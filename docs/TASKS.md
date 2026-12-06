@@ -8,9 +8,9 @@ IDs for Phase 3+ are provisional until the Phase 2 architecture is accepted.
 ## Phase 1 — Research (shared worktree, no commits by workers)
 | ID | Title | Deliverable | Model | Dispatch | Status |
 |---|---|---|---|---|---|
-| R1 | Notability + Goodnotes deep dive | `docs/research/notability-goodnotes.md` | gemini-4-neon-high | ctx_20496a92c735 | running |
+| R1 | Notability + Goodnotes deep dive | `docs/research/notability-goodnotes.md` | gemini-4-neon-high | ctx_20496a92c735 | done |
 | R2 | Apple Notes + other leaders, cross-app matrix | `docs/research/apple-notes-and-others.md` | gemini-4-argon-high (trial) | ctx_ef641db2158f | running |
-| R3 | iPad UX, Liquid Glass, Pencil, gestures, a11y | `docs/research/ipad-ux-gestures.md` | gemini-4-neon-high | ctx_9a7e2d5f67ed | running |
+| R3 | iPad UX, Liquid Glass, Pencil, gestures, a11y | `docs/research/ipad-ux-gestures.md` | gemini-4-neon-high | ctx_9a7e2d5f67ed | done |
 | R4a | Web/WebKit Pencil platform verdict | `docs/research/web-pencil-platform.md` | gemini-4-carbon-high | ctx_a687a707cce1 | running |
 | R4b | Native vs hybrid delivery from Windows | `docs/research/native-hybrid-delivery.md` | gemini-4-carbon-high | ctx_1c545e7e2402 | running |
 | R5 | Google Drive sync, OAuth, CRDTs, durability | `docs/research/sync-drive.md` | claude-opus-5-5-high | ctx_ac80bd031d09 | running |
