@@ -1,6 +1,8 @@
 # ADR-0001: Platform and delivery — TypeScript web core, installable PWA first, thin native shell later
 
 - **Status:** accepted (A4 review may amend)
+- **Amended:** 2026-12-06 (coordinator): recognition models and the ONNX Runtime wasm are runtime-cached on opt-in,
+  never precached (ADR-0005 §6, ADR-0007 §7)
 - **Date:** 2026-12-06
 - **Deciders:** coordinator
 - **Inputs:** `docs/research/native-hybrid-delivery.md` (R4b), `docs/research/web-pencil-platform.md` (R4a),
@@ -35,8 +37,9 @@
    - The app is a static site: `index.html`, hashed assets and a service worker built with `vite-plugin-pwa` 2.x and
      Workbox 7.4.
    - Users install it with *Share → Add to Home Screen* and it runs standalone.
-   - The app shell, fonts, icons and wasm/model files the user opted into are precached, so the app starts and works
-     fully offline.
+   - The app shell, fonts and icons are precached (≤ 12 MB raw, ADR-0007 §7), so the app starts and works fully
+     offline. Recognition models and the ONNX Runtime wasm are downloaded only when the user opts in, into a runtime
+     cache that persists offline; they are never precached (ADR-0005 §6).
    - Google APIs are **never** cached by the service worker.
    - **Browser floor:** Safari / iPadOS **18.4**. Primary target: iPadOS **26/27**. Vite `build.target` =
      `['safari18', 'chrome130', 'firefox130', 'edge130']`.
