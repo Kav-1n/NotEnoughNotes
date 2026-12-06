@@ -14,7 +14,7 @@ IDs for Phase 3+ are provisional until the Phase 2 architecture is accepted.
 | R4a | Web/WebKit Pencil platform verdict | `docs/research/web-pencil-platform.md` | gemini-4-carbon-high | ctx_a687a707cce1 | running |
 | R4b | Native vs hybrid delivery from Windows | `docs/research/native-hybrid-delivery.md` | gemini-4-carbon-high | ctx_1c545e7e2402 | running |
 | R5 | Google Drive sync, OAuth, CRDTs, durability | `docs/research/sync-drive.md` | claude-opus-5-5-high | ctx_ac80bd031d09 | running |
-| R6 | Ink, recognition, search, PDF, text, audio tech | `docs/research/ink-and-content-tech.md` | claude-opus-5-5-high | ctx_15a4a2fa83f0 | running |
+| R6 | Ink, recognition, search, PDF, text, audio tech | `docs/research/ink-and-content-tech.md` | claude-opus-5-5-high | ctx_15a4a2fa83f0 | done |
 
 ## Phase 2 — Decide (coordinator, max effort)
 | ID | Title | Deliverable | Model | Status |
