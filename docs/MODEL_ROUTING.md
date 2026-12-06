@@ -1,0 +1,47 @@
+# Model routing (coordinator-owned)
+
+## Hard rules (user's)
+- **Never** use ChatGPT, Codex or GitHub Copilot (Orca agents `codex`, `copilot` are forbidden), in any form.
+- Use the **whole Antigravity lineup** (Gemini + Claude + others). Do not rely only on Claude models.
+- The separate **Claude Code account** (Orca agent `claude`, Claude Pro) only when genuinely necessary
+  (e.g. Antigravity quota exhausted on all suitable models and the task is blocking).
+- Existing subscriptions only. **No paid API credits.**
+- Max reasoning effort only for hard architecture, design and engineering decisions.
+
+## Antigravity lineup (`agy models`, ids verbatim; effort is the suffix)
+| Model | Ids | Use for |
+|---|---|---|
+| Gemini 4 Neon | `gemini-4-neon-{low,medium,high,xhigh}` | Product/UX research, UI & visual front-end, design (xhigh for design-system and hard UI) |
+| Gemini 4 Carbon | `gemini-4-carbon-{low,medium,high}` | Technical verification research, correctness-critical code, reviews of Claude-authored work |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen-{low,medium,high}` | Tests, fix loops, medium features, mechanical-but-careful edits |
+| Gemini 4 Argon | `gemini-4-argon-{low,medium,high}` | Unknown strengths — trial on small/medium tasks first, then promote |
+| Gemini 3.8 Flash | `gemini-3.8-flash-{low,medium,high}` | Mechanical edits, formatting, simple lookups |
+| Claude Opus 5.5 | `claude-opus-5-5-{low,medium,high,max}` | Sync/CRDT design & code, security review, hard engineering, reviews of Gemini-authored work |
+| Claude Sonnet 5.5 | `claude-sonnet-5-5-{low,medium,high,max}` | Feature implementation, UI fallback, reviews |
+| Gemini Pro orchestrator | `gemini-pro-orchestrator` | Not used (coordinator is Claude Opus 5.5 Max in Antigravity) |
+
+## Routing table
+| Task type | Primary | Fallback |
+|---|---|---|
+| Product / UX / competitor research | gemini-4-neon-high | gemini-4-argon-high |
+| Technical verification research | gemini-4-carbon-high | claude-sonnet-5-5-high |
+| Sync / CRDT / storage durability (design + code) | claude-opus-5-5-high | gemini-4-carbon-high |
+| UI / visual front-end, design system, mockups | gemini-4-neon-high (xhigh for hard parts) | claude-sonnet-5-5-high |
+| Ink engine (perf-critical) | claude-opus-5-5-high | gemini-4-carbon-high |
+| Feature implementation | claude-sonnet-5-5-high / gemini-4-neon-high (split by module) | gemini-4-hydrogen-high |
+| Tests, fix loops | gemini-4-hydrogen-high | gemini-4-argon-high |
+| Mechanical edits | gemini-3.8-flash-high / gemini-4-hydrogen-low | — |
+| Code review | **different model family from the author** (Gemini ↔ Claude) | — |
+| Security review | claude-opus-5-5-high (if Gemini authored) / gemini-4-carbon-high (if Claude authored) | — |
+| Architecture, ADRs, integration, final calls | coordinator (Claude Opus 5.5 Max) | — |
+
+## Concurrency
+- ≤ 4 workers started per batch; ≤ ~6 live at once (quota is shared with other projects on this machine:
+  a fitness app and a Purdue study project run their own agents concurrently).
+- Each build worker gets its own `new-child` worktree and a distinct port range (see build specs).
+
+## Quota log (append; `agy usage` shows *remaining* %)
+| When (EST) | Antigravity | Claude Code (Pro) | Notes |
+|---|---|---|---|
+| 2026-12-06 14:50 | all buckets 100% | session 2% used (resets 18:19), weekly 33% used (resets Sat 14:59) | Account ravi104@purdue.edu (fallback kav1nraavii@gmail.com) |
+| 2026-12-06 15:07 | all buckets 100% | — | Before research wave 1 |
