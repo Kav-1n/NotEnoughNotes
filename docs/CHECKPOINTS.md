@@ -13,3 +13,13 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - Decisions: Orca orchestration with Antigravity workers (Gemini + Claude mix; Codex/Copilot/ChatGPT forbidden;
   Claude Code account last resort). Stack decision deferred to Phase 2 ADR-0001 after research.
 - Next: launch research wave 1 (R1, R3, R4a, R5), then wave 2 (R2, R4b, R6).
+
+## CP-1 — 2026-12-06 15:40 — Phase 1 research complete
+- Landed (commits `88de836`, `5d2f6ec`, `af3caae`, and the R4a commit): research docs R1 (Notability + Goodnotes),
+  R2 (Apple Notes + 13 other apps), R3 (iPad UX, Pencil, gestures), R4a (WebKit Pencil platform), R4b (native vs
+  hybrid delivery), R5 (Drive sync, OAuth, CRDTs), R6 (ink, recognition, search, PDF, text, audio), with notes in
+  `docs/notes/R*.md`. All reviewed by the coordinator.
+- Decisions: ADR-0001 accepted — TypeScript web core, installable PWA first (floor Safari/iPadOS 18.4), optional thin
+  Capacitor shell later with the user's OK. Light-mode accent text needs `#7151B8` (R3 contrast check).
+- Running: D1 design system (ctx_7a409fac2c2f).
+- Next: ADR-0002..0007, PRD, ARCHITECTURE (coordinator); A4 review; B0 scaffold; D2 mockups after D1.

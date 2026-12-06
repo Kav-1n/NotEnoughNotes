@@ -1,25 +1,21 @@
 # STATUS (coordinator-owned) — read this second, after AGENTS.md
 
-**Phase:** 1 — Research · **Last checkpoint:** CP-0 (2026-12-06 15:07) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app`
+**Phase:** 2 — Decide (ADRs, PRD, architecture) with Phase 3 design running · **Last checkpoint:** CP-1
+(2026-12-06 15:40) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app`
 
 ## Where we are
-- Bootstrap done (docs skeleton, rules, research specs R1–R6).
-- Research wave 1 being launched via Orca (see `docs/TASKS.md` for dispatch ids).
+- Research R1–R6 is done and committed (`docs/research/`). Read executive summaries only.
+- ADR-0001 is accepted: TypeScript web core, installable PWA first, optional Capacitor shell later (user OK).
+- The coordinator is writing ADR-0002..0007, `docs/PRD.md` and `docs/ARCHITECTURE.md`.
+- D1 (design system) is running in the shared worktree (dispatch ctx_7a409fac2c2f).
 
 ## Exact next steps
-1. Wait for `worker_done` from R1, R3, R4a, R5 (wave 1). Start R2, R4b, R6 (wave 2) as slots free.
-2. Review each `docs/research/*.md` (executive summary first), fix gaps via follow-up, commit
-   `docs(research): …`, log a checkpoint.
-3. Phase 2 (coordinator, max effort): ADR-0001 platform/stack, ADR-0002 frontend + ink engine, ADR-0003 data model
-   + local storage, ADR-0004 Drive sync + auth, ADR-0005 recognition/search/PDF/audio; `docs/PRD.md`,
-   `docs/ARCHITECTURE.md`; independent review (A4).
-
-## Leading hypothesis (NOT decided — ADR-0001 decides after research)
-TypeScript web core (React + Vite, custom Canvas ink engine, Yjs CRDT per notebook, IndexedDB/OPFS, Drive appData
-or folder sync) + optional Capacitor iOS shell for Pencil double-tap/squeeze, native OAuth, edge-gesture deferral.
-Reason: no Mac here — a web core can be built, run and screenshot-tested on this machine.
+1. Finish and commit ADR-0002..0007, PRD and ARCHITECTURE.
+2. Review D1 when it reports (shots, `python docs/design/tools/contrast.py` must exit 0), then start D2.
+3. Start A4 (independent architecture review, gemini-4-carbon-high) and B0 (scaffold, own worktree).
+4. Then build waves B1 (ink engine) ∥ B2 (model/storage/undo) ∥ app shell per `docs/TASKS.md`.
 
 ## Blockers / questions for the user (ask only when work reaches them)
-- Google Cloud OAuth client for Drive (needs the user's login) — later, at B11.
-- Approval + host for deployment (needs login + explicit OK) — later.
-- Approval to create a GitHub repo for macOS CI builds of a native shell — later, at B15.
+- Google Cloud OAuth client for Drive (needs the user's login) — at B11 and for the OAuth spike.
+- Approval + host for deployment (needs login + explicit OK) — at H1.
+- Approval to create a GitHub repo for macOS CI builds of a native shell — at B15.
