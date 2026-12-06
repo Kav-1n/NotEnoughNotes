@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="NotEnoughNotes monochrome tinted app icon">
+  <defs>
+    <mask id="pageCutout">
+      <rect width="1024" height="1024" fill="#FFFFFF" />
+      <!-- Cut out stylus silhouette + quiet margin so the stylus separates cleanly in monochrome tinting -->
+      <g transform="translate(724 532) rotate(36)">
+        <rect x="-66" y="-284" width="132" height="430" rx="64" fill="#000000" />
+        <path d="M-64 116 L-16 254 C-8 274 8 274 16 254 L64 116 Z" fill="#000000" />
+      </g>
+      <!-- Cut out bookmark notch & ruled lines into negative space -->
+      <path d="M262 164 H322 V234 L292 214 L262 234 Z" fill="#000000" />
+      <g stroke="#000000" stroke-width="14" stroke-linecap="round">
+        <line x1="252" y1="346" x2="652" y2="346" />
+        <line x1="252" y1="452" x2="612" y2="452" />
+        <line x1="252" y1="664" x2="540" y2="664" />
+        <line x1="252" y1="770" x2="480" y2="770" />
+      </g>
+      <!-- Cut out expressive ink flourish -->
+      <path d="M266 544 C312 464, 360 462, 392 532 C416 584, 466 586, 514 514 C536 481, 562 488, 594 532" fill="none" stroke="#000000" stroke-width="32" stroke-linecap="round" stroke-linejoin="round" />
+    </mask>
+  </defs>
+
+  <!-- iPadOS 18+/26/27 Tinted & Monochrome template: pure currentColor (#FFFFFF default) alpha layers -->
+  <g fill="currentColor" color="#FFFFFF">
+    <!-- Subtle depth back sheet -->
+    <rect x="234" y="202" width="522" height="670" rx="70" opacity="0.28" transform="rotate(3.5 495 537)" mask="url(#pageCutout)" />
+
+    <!-- Primary notebook sheet -->
+    <path d="M256 164 H612 L732 284 V788 C732 827.76 699.76 860 660 860 H256 C216.24 860 184 827.76 184 788 V236 C184 196.24 216.24 164 256 164 Z" opacity="0.92" mask="url(#pageCutout)" />
+
+    <!-- Dog-ear highlight -->
+    <path d="M612 164 V246 C612 266.99 629.01 284 650 284 H732 L612 164 Z" opacity="0.45" />
+
+    <!-- Sculpted Apple Pencil foreground silhouette -->
+    <g transform="translate(724 532) rotate(36)">
+      <rect x="-46" y="-264" width="92" height="58" rx="46" opacity="0.96" />
+      <rect x="-46" y="-174" width="92" height="278" rx="14" opacity="0.96" />
+      <path d="M-46 122 L-10 236 C-5 248 5 248 10 236 L46 122 Z" opacity="0.72" />
+    </g>
+  </g>
+</svg>

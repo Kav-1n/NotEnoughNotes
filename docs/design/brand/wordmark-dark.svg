@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="56" viewBox="0 0 320 56" role="img" aria-label="NotEnoughNotes — Made by Kav1n">
+  <!-- Compact brand mark (dark mode) -->
+  <g transform="translate(4 6)">
+    <rect x="0" y="0" width="44" height="44" rx="11" fill="#2E234A" stroke="#BCA5F2" stroke-opacity="0.32" stroke-width="1" />
+    <!-- Notebook outline -->
+    <path d="M12.5 10.5 H25 L30.5 16 V32.5 C30.5 33.6 29.6 34.5 28.5 34.5 H12.5 C11.4 34.5 10.5 33.6 10.5 32.5 V12.5 C10.5 11.4 11.4 10.5 12.5 10.5 Z" fill="#222129" stroke="#BCA5F2" stroke-width="1.8" stroke-linejoin="round" />
+    <path d="M24.5 10.5 V16 H30.5" fill="none" stroke="#BCA5F2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    <line x1="14.5" y1="19" x2="23.5" y2="19" stroke="#5B4D82" stroke-width="1.6" stroke-linecap="round" />
+    <path d="M14.5 24.5 C16.5 21.8, 18.8 21.8, 20.5 24.5 C21.8 26.6, 23.6 26.6, 25.5 23.8" fill="none" stroke="#BCA5F2" stroke-width="1.8" stroke-linecap="round" />
+    <line x1="14.5" y1="29.5" x2="21.5" y2="29.5" stroke="#5B4D82" stroke-width="1.6" stroke-linecap="round" />
+    <!-- Mini diagonal stylus -->
+    <path d="M33.2 15.2 L36 18 L27.6 26.4 L24.2 27.2 L25 23.8 L33.2 15.2 Z" fill="#BCA5F2" stroke="#222129" stroke-width="1.2" stroke-linejoin="round" />
+  </g>
+
+  <!-- Wordmark + signature attribution line -->
+  <text x="62" y="29" fill="#F5F3FA" font-family="'Plus Jakarta Sans', -apple-system, 'Inter', 'Segoe UI', sans-serif" font-size="22" font-weight="700" letter-spacing="-0.45">NotEnoughNotes</text>
+  <text x="63" y="47" fill="#BEB8CF" font-family="-apple-system, 'Inter', 'Segoe UI', sans-serif" font-size="13" font-weight="400" letter-spacing="0.1">Made by Kav1n</text>
+</svg>

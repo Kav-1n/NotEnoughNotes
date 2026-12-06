@@ -1,0 +1,253 @@
+# NotEnoughNotes Component Inventory
+
+*Version 1.0.0 · 2026-12-06 · Built strictly on [`tokens.json`](./tokens.json) and [`iconography.md`](./iconography.md)*
+
+Every component below is designed for **iPadOS 27.2 first** (touch, Apple Pencil, trackpad pointer, and hardware keyboard across `320 pt` to `1366+ pt` windows), enforces **≥ 44×44 pt interactive hit targets**, supports **Light & Dark themes** plus `prefers-reduced-transparency`, `prefers-contrast: more`, and `prefers-reduced-motion: reduce`, and uses **WCAG 2.2 AA** contrast verified by `contrast.py`.
+
+---
+
+## Global Interaction & State Contract
+
+Unless overridden below, every interactive control implements all 6 states identically:
+
+| State | Visual Behavior | Motion | Accessibility |
+|---|---|---|---|
+| **Default** | Semantic surface + border + crisp `icon.primary` / `text.primary`. | — | Semantic role, visible label or `aria-label`. |
+| **Hover** *(pointer/Pencil hover)* | `@media (hover: hover)` applies `bg.hover` fill and `scale(1.02)` on icon pills; magnetic pointer snap in Capacitor/iPadOS. | `motion.spring.micro` (`175ms`) | Never convey exclusive info on hover; Pencil hover also shows nib preview on canvas. |
+| **Pressed** (`:active`) | `bg.pressed` fill (or `accent.solidHover` on primary buttons) + `scale(0.95)`. | `100ms` down, `micro` spring back | Immediate visual confirmation (iPads have no internal Taptic Engine). |
+| **Selected** (`aria-pressed` / `aria-selected`) | `bg.selected` lavender pill + `icon.accentActive` / `text.accent` + subtle `1px solid border.accent` or active underline/checkmark. | `motion.spring.snappy` (`348ms`) | Never color-only: pair with `aria-pressed="true"` / `aria-selected="true"` and shape/border/check cue. |
+| **Focus-visible** (`:focus-visible`) | `2.5px solid focus.ring` (`#7151B8` light / `#BCA5F2` dark) with `outline-offset: 2px` + `0 0 0 5px focus.halo`. | Instant (`0ms` delay) | ≥ 4.54:1 contrast even over worst-case translucent glass. |
+| **Disabled** (`disabled` / `aria-disabled`) | `text.disabled` / `icon.disabled`, `opacity: 0.48`, pointer-events muted, no hover/press transform. | — | Preserve keyboard focusability via `aria-disabled="true"` when tooltip explains why disabled (e.g., Undo stack empty). |
+
+---
+
+## Group 1 — Toolbar & Writing Tools
+
+### 1.1 Floating Tool Capsule (`ToolbarCapsule`)
+- **Anatomy:** Single-row Lavender Glass pill housing 3 quiet sub-clusters separated by `1px × 20px` `border.subtle` hairlines: *(a) Core Writing Tools* (Pen, Highlighter, Eraser, Lasso, Shapes, Text), *(b) Favorites Presets* (3–6 slots), and *(c) History & Utility* (Undo, Redo, Pencil-Only toggle, Focus Mode, Overflow `ellipsis`). Subtle `grip-vertical` / `grip-horizontal` drag handle lets users dock to any edge.
+- **Variants & Sizes:**
+  - **Docked Top / Bottom (horizontal):** `height: 52px` (`48px` at `compact` 320–506 pt), `padding: 4px`, `border-radius: 9999px` (`radius.2xl` concentric with `44px` buttons). Float `12–16 pt` below top safe area (clearing top-left `72×44 pt` window controls) or `≥ 24 pt` above bottom Home indicator.
+  - **Docked Left / Right (vertical rail):** `width: 52px`, `padding: 4px`, scrollable internally if height < 560 pt; default left edge for right-handed writers, right edge for left-handed writers (non-dominant thumb zone).
+  - **Focus Mode Corner Puck:** Collapses via `snappy` spring into a `44×44 pt` circular Lavender Glass puck (`radius.full`) showing the active tool icon + tiny ink color dot; single tap restores the capsule, long-press opens the Radial Quick Menu.
+- **States:** Default (Lavender Glass), Dragging-to-Dock (`scale(1.03)`, elevated `shadow.lg`, magnetic edge drop-zone outline in `border.accent`), Reduced-Transparency (opaque `reducedTransparency` tokens), High-Contrast (opaque + `1.5px` solid border).
+- **Tokens:** `material.glass.*`, `shadow.*.glass`, `radius.full`, `size.toolbarHeight`, `zIndex.toolbar`.
+- **Accessibility:** `role="toolbar"`, `aria-label="Writing tools"`, `aria-orientation="horizontal" | "vertical"`, roving `tabindex` with Arrow keys; `⌘.` or 4-finger tap toggles Focus Mode with live announcement *"Focus mode on/off"*.
+
+### 1.2 Tool Button (`ToolButton`)
+- **Anatomy:** `44×44 pt` circular/rounded-pill target (`radius.full` inside capsule) centering a `20×20 pt` stroke glyph (`1.75` stroke width). Color-bearing tools (Pen, Fountain, Highlighter) display a `10×3 pt` rounded ink-color bar or `6 pt` dot subtly tucked at the bottom edge of the glyph; tapping an *already-selected* tool opens its tuning popover.
+- **Sizes:** Hitbox `44×44 pt` strict minimum; `gap: 4px` between siblings.
+- **States:** Default (`icon.primary` on transparent), Hover (`bg.hover`), Pressed (`scale(0.95)`), Selected (`bg.selected` pill + `icon.accentActive` + subtle `1px solid border.accent`), Focus-visible (2.5 px `focus.ring`), Disabled (`icon.disabled`).
+- **Tokens:** `size.touchMin`, `size.iconMd`, `bg.selected`, `icon.primary`, `icon.accentActive`, `border.accent`.
+- **Accessibility:** `aria-pressed`, `aria-expanded` (when popover open), `aria-haspopup="dialog"`, tooltip includes shortcut (e.g., *"Ballpoint Pen (1) — Tap again for settings"*).
+
+### 1.3 Favorites Preset Slot (`PresetSlot`)
+- **Anatomy:** Compact `44×44 pt` (or `48×44 pt` pill) button bundling **tool type + ink color + stroke width + opacity** in one tap (e.g., *0.4 mm Obsidian Ballpoint*, *0.6 mm Lavender Fountain*, *Yellow Chisel Highlighter*, *Stroke Eraser*). Displays a crisp mini nib/stroke preview colored with the adapted paper ink + subtle thickness ring or micro-badge (`0.4`).
+- **Sizes:** `44×44 pt` minimum; `3` visible slots at `medium` (`507–743 pt`), `4–6` slots at `regular+` (`≥ 744 pt`), moved into overflow popover at `compact` (`320–506 pt`).
+- **States:** Default (subtle `border.subtle` ring around swatch), Hover (`bg.hover` + `scale(1.02)`), Pressed (`scale(0.95)`), Selected (`2px solid border.accent` outer ring with `2px` inner gap + `bg.selected`), Focus-visible, Disabled (empty `+` slot to pin current pen).
+- **Tokens:** `ink.pen.*`, `ink.highlighter.*`, `bg.selected`, `border.accent`, `size.touchMin`.
+- **Accessibility:** Descriptive `aria-label` combining all attributes (*"Preset 2: Fountain Pen, Lavender, 0.6 mm, selected"*); long-press / right-click offers *Update from Current*, *Rename*, *Remove*.
+
+### 1.4 Color Swatch & Color Picker (`ColorSwatch`, `ColorPicker`)
+- **Anatomy:**
+  - **Swatch:** `26×26 pt` visual circle (`size.swatchVisual`) centered inside a `44×44 pt` interactive button (`size.touchMin`). Displays the **paper-adapted rendering** when editing a dark page, with a subtle subtle `1px` neutral inner border so light/dark swatches never bleed into the popover background. Selected swatch shows an outer `2px` `border.accent` ring + centered crisp `check` icon (auto-contrasted `#FFFFFF` or `#191820`).
+  - **Color Picker Popover:** `288–312 pt` wide Lavender Glass popover with segmented tabs (**Curated 12** · **Okabe-Ito** · **Custom**), recent custom swatches, 2D OKLCH lightness/chroma square + hue slider, hex input, `pipette` eyedropper, and a live side-by-side **Light / Dark paper adaptive preview** chip showing how the custom color adapts on Night Slate!
+- **States:** Default, Hover (`scale(1.08)` on inner circle), Pressed (`scale(0.94)`), Selected (ring + checkmark — never color alone), Focus-visible, Disabled.
+- **Tokens:** `ink.pen.*`, `ink.okabeIto.*`, `ink.highlighter.*`, `ink.adaptiveRule`, `border.accent`, `size.swatchVisual`, `size.touchMin`.
+- **Accessibility:** Every swatch exposes its human name (*"Deep Teal"*, *"OI Vermilion"*), never raw hex only; `role="radiogroup"` with arrow-key navigation; Okabe-Ito preset reachable in 1 tap.
+
+### 1.5 Stroke Width Picker (`WidthPicker`)
+- **Anatomy:** Embedded inside tool settings popovers: (a) 3 quick preset buttons (`0.35 mm`, `0.6 mm`, `1.2 mm`, each `44×44 pt` displaying proportional filled stroke dots), (b) fine-grained `Slider` (`0.2 mm`–`6.0 mm` pen; `4 mm`–`24 mm` highlighter) with tabular `mm` readout, and (c) live 1:1 curved SVG stroke preview strip reacting in real time (plus stabilization & tip-sharpness sliders for Fountain/Calligraphy).
+- **States:** Quick dots follow `ToolButton` selected/hover/focus states; slider follows §3.3.
+- **Tokens:** `bg.surfaceSubtle`, `bg.selected`, `accent.solid`, `typography.scale.caption`, `size.touchMin`.
+- **Accessibility:** Preset buttons use `role="radio"`; fine slider exposes `aria-valuetext="0.6 millimeters"`; keyboard `[` and `]` decrement/increment active stroke width.
+
+### 1.6 Apple Pencil Pro Radial Quick Menu (`RadialQuickMenu`)
+- **Anatomy:** Circular Lavender Glass halo (`216 pt` diameter) anchored around `squeeze.hoverPose.location` (clamped `≥ 20 pt` inside safe area bounds) with **6 evenly spaced `48×48 pt` circular slot buttons** arranged at `72 pt` radius (default slots: *Last Pen*, *Highlighter*, *Stroke Eraser*, *Lasso*, *Undo*, *Color Switch*) plus a quiet `40 pt` center dismiss target showing the current nib.
+- **Sizes:** Outer ring `216×216 pt`; each radial slot `≥ 48×48 pt` (generous for flick-and-release selection).
+- **States:** Blooming (`snappy` spring `scale(0.82 → 1)` + opacity; instant opacity fade under Reduced Motion), Slot Hover/Aimed (`bg.selected` + `scale(1.08)` + tool label tooltip in center hub), Pressed/Committed, Focus-visible (full keyboard tabbing when opened via fallback), Disabled.
+- **Tokens:** `material.glass.*`, `shadow.*.lg`, `motion.spring.snappy`, `size.iconLg`, `zIndex.popover`.
+- **Accessibility:** Also openable without Pencil Pro via long-press on the Focus Puck or customizable toolbar button (`Single-pointer parity`); `Escape` or tapping outside dismisses.
+
+---
+
+## Group 2 — Overlays
+
+### 2.1 Popover (`Popover`)
+- **Anatomy:** Floating Lavender Glass card (`radius.lg: 16px`), `16 pt` internal padding (`space.4`), anchored `8 pt` from its trigger button and automatically flipped away from the active writing wrist (respecting Left/Right Handedness) and clamped within safe bounds.
+- **Sizes:** `260–340 pt` width (`min(340px, 100vw - 32px)` at `compact` width); scrollable body capped at `70vh`.
+- **States:** Opening (`snappy` spring from trigger origin), Open, Closing (`micro` opacity fade), Reduced-Transparency & High-Contrast solid fallbacks.
+- **Tokens:** `material.glass.*`, `radius.lg`, `shadow.*.glass`, `space.4`, `zIndex.popover`.
+- **Accessibility:** `role="dialog"`, `aria-modal="false"` (non-blocking tap-outside dismiss, immediate dismiss when Pencil touches canvas so writing is never blocked), focus trapped while keyboard-navigating, `Escape` returns focus to trigger.
+
+### 2.2 Sheet (`Sheet`)
+- **Anatomy:** Larger multi-section surface (Paper & Templates, Export PDF/Native, App Settings, Drive Sync Log). Header with centered drag-grabber (`36×4 pt`, `border.subtle`, on mobile/compact), `title2` title, optional leading Cancel / trailing Done (`44×44 pt`) buttons, scrollable content body.
+- **Sizes:**
+  - `compact` (`320–506 pt`): bottom sheet at medium (`55%`) or large (`92%`) detent, `radius.xl` top corners.
+  - `medium+` (`≥ 507 pt`): centered floating Lavender Glass/elevated sheet (`540–640 pt` wide, max `84vh`, `radius.xl` all corners) over `bg.scrim`.
+- **States:** Presenting (`motion.spring.smooth`, zero overshoot), Interactive, Dismissing.
+- **Tokens:** `bg.surfaceElevated`, `bg.scrim`, `radius.xl`, `shadow.*.lg`, `space.5`, `zIndex.sheet`.
+- **Accessibility:** `role="dialog"`, `aria-modal="true"`, `aria-labelledby`, focus trap, `Escape` dismisses, reflows to single-column stack at Accessibility Dynamic Type sizes.
+
+### 2.3 Context Menu (`ContextMenu`)
+- **Anatomy:** Compact Lavender Glass vertical menu (`216–248 pt` wide, `radius.lg`, `4 pt` outer padding) triggered by long-press, right-click, or lasso selection pill. Groups related actions (Cut / Copy / Duplicate / Recolor / Convert to Text / Lock) with `1px` `border.subtle` group dividers, leading `16 pt` icon, `callout` label, optional trailing keyboard shortcut in `text.tertiary`, and destructive actions (*Delete*) isolated at the bottom in `status.danger`.
+- **Sizes:** Every row `min-height: 44px`, `padding: 0 12px`, concentric `radius.md` hover/focus highlight (`16 − 4 = 12px`).
+- **States:** Default, Hover (`bg.hover`), Pressed (`bg.pressed`), Focused (`focus.ring`), Destructive Hover (`status.dangerBg` + `status.danger`), Disabled.
+- **Tokens:** `material.glass.*`, `radius.lg`, `radius.md`, `status.danger`, `status.dangerBg`, `zIndex.popover`.
+- **Accessibility:** `role="menu"` / `role="menuitem"`, Up/Down arrow navigation, Home/End, typeahead search, `Escape` closes.
+
+### 2.4 Toast & Undo Pill (`ToastPill`)
+- **Anatomy:** Compact floating pill (`radius.full`) docked `16 pt` above bottom safe area (or below top toolbar if toolbar is bottom-docked) so it never collides with controls. Leading status/action icon (`16 pt`) + concise `subhead` message (*"Undid stroke"*, *"Conflict resolved — merged 2 strokes"*, *"Synced to Drive"*) + optional 1-tap inline action button (*Redo*, *View*, *Retry*, `min-height: 36px` inside `44px` hit band).
+- **Sizes:** `min-height: 44px`, `max-width: 420px`, `padding: 4px 16px`.
+- **States:** Neutral info (Lavender Glass), Success (`status.success` icon), Warning (`status.warning` icon), Danger (`status.danger` icon); auto-dismisses after `2.8 s` (`6 s` if containing an action button; pauses on hover/focus).
+- **Tokens:** `material.glass.*`, `radius.full`, `shadow.*.md`, `status.*`, `motion.spring.micro`, `zIndex.toast`.
+- **Accessibility:** `role="status"` + `aria-live="polite"` (or `role="alert"` for sync errors); never steals keyboard focus from the canvas or text editor.
+
+### 2.5 Dialog (`Dialog`)
+- **Anatomy:** High-focus interruption modal reserved for destructive or irreversible choices (Empty Trash, Disconnect Google Drive, Resolve Unmergeable File Conflict). `title2` heading, concise 1–2 line `body` explanation, and right-aligned action row with Secondary Cancel + at most **one** Primary CTA (`accent.solid` or `status.danger` for destructive confirm).
+- **Sizes:** `width: min(400px, calc(100vw - 32px))`, `padding: 20px` (`space.5`), `radius.xl` (`20px`), buttons `min-height: 44px`, `radius.md`.
+- **States:** Open over `bg.scrim`; button states follow global contract.
+- **Tokens:** `bg.surfaceElevated`, `bg.scrim`, `accent.solid`, `text.onAccent`, `status.danger`, `radius.xl`, `zIndex.modal`.
+- **Accessibility:** `role="alertdialog"`, `aria-modal="true"`, `aria-labelledby`, `aria-describedby`, initial focus placed on the safe Cancel button for destructive dialogs.
+
+---
+
+## Group 3 — Form & Inspector Controls
+
+### 3.1 Segmented Control (`SegmentedControl`)
+- **Anatomy:** Pill/rounded-rectangle track (`bg.surfaceSubtle`, `radius.lg: 16px`, `padding: 4px`) containing 2–4 equal-width segments with a sliding elevated active thumb (`bg.surface` + `shadow.sm`, concentric `radius.md: 12px`). Supports text, icon, or icon+text (e.g., *Light / Dark / System*; *White / Ivory / Mist / Dark / OLED*; *Ruled / Grid / Dot / Blank*).
+- **Sizes:** `min-height: 44px` (outer `44px`, inner thumb `36px` inside full `44px` clickable button hitbox).
+- **States:** Default (`text.secondary`), Hover (`text.primary`), Pressed (`scale(0.98)`), Selected (`bg.surface` thumb + `text.accent` or `text.primary` SemiBold), Focus-visible (`focus.ring`), Disabled.
+- **Tokens:** `bg.surfaceSubtle`, `bg.surface`, `text.accent`, `radius.lg`, `radius.md`, `motion.spring.snappy`.
+- **Accessibility:** `role="radiogroup"` or `role="tablist"` with Left/Right arrow switching.
+
+### 3.2 Switch (`Switch`)
+- **Anatomy:** Tactile iPadOS-inspired toggle pill (`52×32 pt` visual track centered inside a `52×44 pt` hit wrapper) with a `26×26 pt` white circular thumb (`shadow.sm`). Off track uses `bg.surfaceSubtle` with `1.5px solid border.control` (guarantees ≥ 3.28:1 non-text boundary contrast!); On track uses `accent.solid` (`#7151B8` light / `#BCA5F2` dark) with crisp contrasting thumb (`#FFFFFF` light / `#191820` dark).
+- **States:** Off, On, Hover (subtle thumb halo), Pressed (thumb stretches `4px` horizontally during press), Focus-visible (`focus.ring` around track), Disabled.
+- **Tokens:** `accent.solid`, `bg.surfaceSubtle`, `border.control`, `motion.spring.snappy`, `size.touchMin`.
+- **Accessibility:** `role="switch"`, `aria-checked`, paired with full-width clickable `ListRow` label.
+
+### 3.3 Slider (`Slider`)
+- **Anatomy:** Precision range control (stroke width, ink stabilization, audio scrubbing, rapid-undo delay). `44 pt` vertical interactive area centering a `4 pt` rounded track (`bg.surfaceSubtle` / `neutral.150` light, `neutral.750` dark), `accent.solid` active fill, and `24×24 pt` circular thumb (`bg.surface` + `2px solid accent.solid` + `shadow.sm`). Always paired with a leading label and trailing tabular-nums value badge.
+- **States:** Default, Hover (thumb enlarges to `26 pt` + soft lavender halo), Dragging (`28 pt` thumb + floating value readout above finger/Pencil), Focus-visible, Disabled.
+- **Tokens:** `accent.solid`, `bg.surface`, `border.subtle`, `size.touchMin`.
+- **Accessibility:** Native `<input type="range">` or `role="slider"` with `aria-valuemin`/`max`/`now`/`valuetext`; Arrow keys adjust by 1 step, PageUp/PageDown by 10%.
+
+### 3.4 Stepper (`Stepper`)
+- **Anatomy:** Joined `−` / tabular value / `+` capsule (`bg.surfaceSubtle`, `border: 1px solid border.control`, `radius.md`, `min-height: 44px`) for discrete increments (zoom %, ruled-line spacing, page count, font size).
+- **Sizes:** Each `−`/`+` button is `≥ 44×44 pt`, separated by `1px` `border.subtle` hairlines around the center value readout.
+- **States:** Default, Hover (`bg.hover`), Pressed (`bg.pressed` + `scale(0.95)`), Focus-visible per button, Disabled at min/max bounds (`aria-disabled="true"`).
+- **Tokens:** `bg.surfaceSubtle`, `border.control`, `text.primary`, `radius.md`, `size.touchMin`.
+- **Accessibility:** Two explicit `<button>` elements (*"Decrease line spacing"*, *"Increase line spacing"*) + `aria-live="polite"` value readout.
+
+### 3.5 Text Field & Search Field (`TextField`, `SearchField`)
+- **Anatomy:** Single-line input (`min-height: 44px`, `radius.md: 12px`, `padding: 0 12px`, `bg.surface` or `bg.surfaceSubtle`, `1.5px solid border.control`). `SearchField` adds a leading `16 pt` `search` icon, placeholder (*"Search notes, handwriting, PDFs..."* in `text.tertiary`, still ≥ 4.98:1!), optional trailing filter chip, and a `44×44 pt` clear `x` button when non-empty.
+- **States:** Default, Hover (`border.accent` subtle tint), Focused (`border-color: focus.ring` + `0 0 0 3px focus.halo`), Error (`border-color: status.danger` + inline helper error message with `circle-exclamation-point`), Disabled.
+- **Tokens:** `bg.surface`, `border.control`, `focus.ring`, `focus.halo`, `text.primary`, `text.tertiary`, `status.danger`, `radius.md`.
+- **Accessibility:** Explicit `<label>` (or `aria-label` for search); Apple Pencil **Scribble enabled** inside inputs; blurs automatically when Pencil starts inking on canvas (preventing iPadOS 3-finger text gesture collisions per R3 §4).
+
+### 3.6 List Row (`ListRow`)
+- **Anatomy:** Full-width interactive row (`min-height: 48–52px`, `padding: 10px 16px`) for Settings, Outlines, Drive Sync history, and Library List view. Leading `20 pt` icon (optional tinted `32×32 pt` squircle badge), vertical stack of `body`/`headline` primary label + optional `footnote` secondary description, trailing metadata/switch/chevron (`chevron-right`). Inset hairline divider (`1px solid border.subtle`).
+- **States:** Default, Hover (`bg.hover`), Pressed (`bg.pressed`), Selected (`bg.selected` + `text.accent`), Focus-visible, Disabled.
+- **Tokens:** `bg.surface`, `bg.hover`, `bg.selected`, `text.primary`, `text.secondary`, `border.subtle`, `space.4`.
+- **Accessibility:** Entire row is one interactive hit target (unless hosting an independent trailing button); wraps cleanly to multi-line text at Accessibility Dynamic Type sizes without clipping.
+
+---
+
+## Group 4 — Library & Organization
+
+### 4.1 Floating Inset Sidebar (`Sidebar`)
+- **Anatomy:** iPadOS 26/27 inset floating Lavender Glass pane (`radius.xl: 20px`, `margin: 12px`) housing the brand header lockup (or compact mark at narrow widths), `SearchField`, smart filters (*All Notes*, *Favorites*, *Recents*, *Trash*), collapsible nested **Folders** tree (unlimited depth, indented `16 pt` per level with disclosure chevron), **#Tags** section, and bottom footer with `SyncStatusIndicator` + Settings trigger.
+- **Sizes & Responsive Behavior:**
+  - `expanded` / `wide` (`≥ 1024 pt`): Pinned `268–288 pt` width; top padding clears `72×44 pt` iPadOS window traffic lights.
+  - `compact` / `medium` / `regular` (`320–1023 pt`): Slides over canvas as a floating drawer (`width: min(304px, 85vw)`) with `bg.scrim` backdrop and `panel-left-close` toggle.
+- **States:** Expanded/Pinned, Overlay Open, Collapsed; drag-over folder drop target highlights with `2px dashed border.accent` + `bg.selected`.
+- **Tokens:** `material.glass.*`, `radius.xl`, `size.sidebarRegular`, `size.windowControlClearanceHeight`, `zIndex.sidebar`.
+- **Accessibility:** `<nav aria-label="Notebook library">`, `role="tree"` / `role="treeitem"` for nested folders; supports Left/Right expand/collapse and `Escape` to close overlay.
+
+### 4.2 Library Notebook Card (`NotebookCard`)
+- **Anatomy:** Editorial vertical card (`radius.lg: 16px`, `bg.surface`, `border: 1px solid border.subtle`, `shadow.sm`, `padding: 8px`) with: (a) a crisp `3:4` concentric preview frame (`radius.sm: 8px` — shows live miniature page 1 or custom notebook cover with subtle spine crease), (b) top-right floating bookmark/star pill if favorited, (c) footer metadata below preview: `headline` title (max 2 lines), `footnote` date + page count (*"14 pages · 2h ago"*), trailing compact sync status dot + `ellipsis` menu button (`44×44 pt`).
+- **Sizes:** Responsive fluid grid (`minmax(168px, 1fr)` on compact, `minmax(196px, 1fr)` on regular/expanded, `gap: 16px`).
+- **States:** Default, Hover (`translateY(-2px)` + `shadow.md` + `border.accent` tint), Pressed (`scale(0.98)`), Selected (multi-select mode: `2px solid border.accent` + checked badge), Dragging (`opacity: 0.9`, `shadow.lg`, slight `1.5°` tilt), Focus-visible.
+- **Tokens:** `bg.surface`, `border.subtle`, `border.accent`, `radius.lg`, `radius.sm`, `shadow.*.sm`, `shadow.*.md`.
+- **Accessibility:** Primary click opens notebook; secondary context actions reachable via explicit `44×44 pt` `ellipsis` button (never long-press only); `aria-label` summarizes title, folder, page count, and sync state.
+
+### 4.3 Folder Tile (`FolderTile`)
+- **Anatomy:** Horizontal tactile folder pill/card (`min-height: 60px`, `radius.lg: 16px`, `bg.surface`, `border: 1px solid border.subtle`, `padding: 12px 14px`) featuring a `36×36 pt` tinted folder icon badge (`bg.selected` + `icon.accent`, or user-chosen muted category hue), folder name (`headline`), and count (`footnote`: *"6 notebooks"*), plus subtle trailing chevron.
+- **States:** Default, Hover (`bg.hover` + `border.accent`), Pressed (`scale(0.98)`), Drop-Target Active (`2px dashed border.accent` + `bg.selected` when dragging a notebook onto it), Focus-visible.
+- **Tokens:** `bg.surface`, `bg.selected`, `icon.accent`, `border.subtle`, `border.accent`, `radius.lg`.
+- **Accessibility:** Keyboard Enter opens folder; drag-and-drop paired with *"Move to Folder…"* menu action for single-pointer parity.
+
+### 4.4 Tag Chip (`TagChip`)
+- **Anatomy:** Compact rounded chip (`radius.full` or `radius.sm: 8px`) showing leading `#` or `14 pt` `tag` icon + `subhead` tag name (*"#calculus"*, *"#midterm-review"*), optional count badge, and optional dismiss `×` button when used as an active filter.
+- **Sizes:** Visual chip height `32 pt` inside a `44 pt` interactive touch wrapper (`padding-block` or invisible hit area) so tightly stacked tag strips still meet Apple HIG 44 pt tap accuracy!
+- **States:** Default (`bg.surfaceSubtle` + `text.secondary` + `1px solid border.subtle`), Hover (`bg.hover` + `text.primary`), Selected/Active Filter (`bg.selected` + `text.accent` + `1px solid border.accent` + leading `check`), Focus-visible, Disabled.
+- **Tokens:** `bg.surfaceSubtle`, `bg.selected`, `text.secondary`, `text.accent`, `border.accent`, `radius.full`.
+- **Accessibility:** Toggleable filter chips use `aria-pressed`; dismissible chips give the `×` button its own `aria-label="Remove #calculus filter"`.
+
+### 4.5 Page Thumbnail (`PageThumbnail`)
+- **Anatomy:** Miniature portrait/landscape preview of an individual note page inside the Page Navigator (`radius.sm: 8px`, `shadow.sm`, faithful paper color + ruled/grid lines + rendered ink preview), paired below with centered `caption` page number (*"3"*), optional top-right `bookmark-check` badge, and top-left `grip-vertical` drag handle / checkbox in multi-select mode.
+- **Sizes:** `112–136 pt` wide in side drawer; `148–176 pt` wide in full grid view; always surrounded by `≥ 44×44 pt` clickable action buttons for *Duplicate / Rotate / Delete*.
+- **States:** Default (`1px solid border.subtle`), Hover (`border.accent`), Current Page (`2.5px solid border.accent` + `bg.selected` caption pill), Selected in multi-select, Drag-Reordering (`shadow.lg` + insertion bar in `accent.solid`), Focus-visible.
+- **Tokens:** `paper.*`, `border.accent`, `bg.selected`, `radius.sm`, `shadow.*.sm`.
+- **Accessibility:** `aria-current="page"` on active page; single-tap *Move Up / Move Down* buttons in page overflow menu guarantee WCAG 2.2 SC 2.5.7 dragging parity.
+
+### 4.6 Page Navigator (`PageNavigator`)
+- **Anatomy:** Slide-over Lavender Glass panel (`panel-right`, `300–340 pt` wide on regular+, or full grid sheet) featuring a top `SegmentedControl` (**Pages** · **Outlines** · **Bookmarks**), scrollable grid/list of `PageThumbnail` or hierarchical PDF/heading outline items, and a pinned bottom action bar (*+ Add Page*, *Multi-Select*, *Change Template*).
+- **States:** Collapsed, Side Drawer, Expanded Grid View; reflows cleanly into 2 columns on `compact` and 4–6 columns on `expanded`/`wide`.
+- **Tokens:** `material.glass.*`, `radius.xl`, `zIndex.sidebar`, `space.3`.
+- **Accessibility:** `role="region"`, `aria-label="Page navigator"`; selecting an outline item smoothly scrolls the page and announces *"Jumped to page 12: Integration by Parts"*.
+
+---
+
+## Group 5 — Status & Feedback
+
+### 5.1 Sync Status Indicator (`SyncStatusIndicator`)
+- **Anatomy:** Quiet, trustworthy pill (`min-height: 44px` hit target, visual pill `32 pt` tall, `radius.full`, `padding: 0 12px`) showing Google Drive sync health at a glance in the sidebar footer and note header popover. Never hides stalled syncs or silent conflicts!
+- **5 Required States (always icon + semantic color + text label — never color alone):**
+  1. **Synced:** `cloud-check` + `status.success` text/icon on `status.successBg` — *"Synced · 1m ago"*
+  2. **Syncing:** rotating `refresh-cw` (static under Reduced Motion) + `status.info` on `status.infoBg` — *"Syncing 3 changes…"*
+  3. **Offline:** `cloud-off` + `status.warning` on `status.warningBg` — *"Offline · 4 saved locally"*
+  4. **Conflict Resolved:** `cloud-backup` + `status.warning` on `status.warningBg` — *"Merged · Review"* (tapping opens side-by-side CRDT merge log)
+  5. **Error / Re-auth Needed:** `cloud-exclamation-point` + `status.danger` on `status.dangerBg` — *"Sync paused · Tap to fix"*
+- **Tokens:** `status.success*`, `status.info*`, `status.warning*`, `status.danger*`, `radius.full`, `typography.scale.caption`.
+- **Accessibility:** Interactive `<button>` opening the Drive Sync Inspector popover; status changes announce politely via `aria-live="polite"`.
+
+### 5.2 Audio Recording Pill (`RecordingPill`)
+- **Anatomy:** Compact floating Lavender Glass capsule (`height: 48px`, `radius.full`, docked cleanly opposite the tool capsule so it never blocks writing) containing: pulsing `8 pt` `status.recording` dot (static solid dot under Reduced Motion), live `MM:SS` tabular timer (`typography.scale.subhead`), subtle 5-bar real-time level waveform (`audio-lines`), and two `44×44 pt` controls (**Pause/Resume** + **Stop**). When playing back a recorded lecture, morphs into a compact playback pill with `skip-back`, `play/pause`, `skip-forward`, speed (`1×` / `1.5×`), and tap-ink-to-scrub hint.
+- **States:** Recording Active, Paused (amber dot + *"Paused"*), Playback Active, Collapsed mini-badge (during Focus Mode: pulsing dot + `04:18` only).
+- **Tokens:** `material.glass.*`, `status.recording`, `status.warning`, `radius.full`, `size.touchMin`, `zIndex.toolbar`.
+- **Accessibility:** `role="region"`, `aria-label="Audio recording controls"`; does **not** continuously announce every second to VoiceOver (timer updates silently; Start/Pause/Stop announce explicitly).
+
+### 5.3 Empty States (`EmptyState`)
+- **Anatomy:** Centered calm composition inside empty folders, zero-result search, or empty Trash: `56×56 pt` tinted squircle badge (`bg.selected` + `24 pt` `icon.accent`), `title2` concise heading (*"Ready for your first note"* / *"No matches for 'Laplace'"*), 1–2 line helpful `callout` subtitle in `text.secondary`, and at most **one** calm `accent.solid` CTA button (*"New Note"*, *"Clear Filters"*). Zero upsell banners, zero placeholder copy.
+- **Tokens:** `bg.selected`, `icon.accent`, `text.primary`, `text.secondary`, `accent.solid`, `text.onAccent`, `space.4`.
+- **Accessibility:** Proper heading level (`<h2>`/`<h3>`), generous whitespace, keyboard-reachable CTA.
+
+### 5.4 Progress Indicator (`ProgressIndicator`)
+- **Anatomy:**
+  - **Determinate Linear Bar:** `4 pt` tall rounded track (`bg.surfaceSubtle`, `radius.full`) with `accent.solid` fill bar + percentage / item readout (*"Exporting PDF · Page 18 of 42"*). Used for PDF import, OCR indexing, and export.
+  - **Indeterminate Spinner:** `20 pt` subtle lavender arc (`stroke-width: 2`, smooth `0.9s` rotation; gentle opacity pulse under Reduced Motion). Used inside Drive Sync popover or sheet loading states.
+- **Tokens:** `bg.surfaceSubtle`, `accent.solid`, `text.secondary`, `radius.full`.
+- **Accessibility:** `role="progressbar"`, `aria-valuemin="0"`, `aria-valuemax="100"`, `aria-valuenow`, descriptive `aria-label`.
+
+---
+
+## Group 6 — Onboarding & Help
+
+### 6.1 Keyboard-Shortcut Overlay (`ShortcutOverlay`)
+- **Anatomy:** Floating Lavender Glass / elevated modal (`width: min(680px, 92vw)`, `radius.xl`, `padding: 24px`) opened via `⌘/` or `?` menu (complementing iPadOS's native `Hold ⌘` HUD). Displays a 2-column categorized cheat sheet (**Tools**, **Canvas & Zoom**, **Editing & History**, **Navigation**) with crisp keycap pills (`bg.surfaceSubtle`, `border: 1px solid border.control`, `border-bottom-width: 2px`, `radius.xs: 6px`, `min-width: 28px`, `typography.scale.caption` tabular mono). Includes a quick search filter at top.
+- **Sizes:** 2 columns at `regular+` (`≥ 744 pt`), collapses to 1 column at `compact` / `medium`.
+- **States:** Open over `bg.scrim`; matching shortcuts highlight softly when filtered.
+- **Tokens:** `material.glass.*`, `bg.surfaceSubtle`, `border.control`, `radius.xl`, `radius.xs`, `zIndex.tutorial`.
+- **Accessibility:** `role="dialog"`, `aria-modal="true"`, `aria-label="Keyboard shortcuts"`, `Escape` closes.
+
+### 6.2 Gesture Tutorial Card (`GestureTutorialCard`)
+- **Anatomy:** Non-blocking floating Lavender Glass coaching card (`width: 300–340 pt`, `radius.xl`, `padding: 16px`) used inside the interactive **"Welcome Note"** practice canvas and the `?` Gesture Studio. Contains:
+  - Step progress pill (*"2 of 5"* in `bg.selected` + `text.accent`),
+  - Clean vector micro-diagram illustrating the gesture (e.g., 2-finger tap Undo, Draw & Hold shape snap, Scribble-to-erase; looping smoothly normally, static frame with step arrows under `prefers-reduced-motion: reduce`),
+  - `headline` prompt (*"Undo with two fingers"*) + 1-line `callout` instruction + single-tap button parity reminder (*"Or tap Undo in the toolbar"*),
+  - Live completion checkmark badge (`status.success` + `circle-check`) that illuminates immediately when the user performs the gesture on the real canvas,
+  - Persistent **"Skip & Start Writing"** text button (`min-height: 44px`, top-right or footer) so onboarding never traps the user.
+- **States:** Active Prompt, Completed (`status.successBg` border flash + checkmark), Dismissed / Skipped.
+- **Tokens:** `material.glass.*`, `bg.selected`, `text.accent`, `status.success`, `status.successBg`, `radius.xl`, `zIndex.tutorial`.
+- **Accessibility:** Non-modal so users can draw right beside it; polite `aria-live` confirmation (*"Nice! Undo gesture completed"*) when checked off; every step also has a **"Try with button"** / **"Next"** control for single-pointer parity.

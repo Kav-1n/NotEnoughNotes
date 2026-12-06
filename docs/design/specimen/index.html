@@ -1,0 +1,2347 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NotEnoughNotes — Design System Specimen (D1)</title>
+  <link rel="stylesheet" href="./tokens.css" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html { font-size: 100%; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+    body {
+      margin: 0;
+      font-family: var(--font-ui);
+      font-size: var(--text-callout-size);
+      line-height: var(--text-callout-lh);
+      color: var(--text-primary);
+      background: var(--bg-app);
+    }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    .ico { display: inline-block; flex-shrink: 0; vertical-align: middle; }
+
+    /* ======================================================================
+     * EXECUTIVE SHEET (Fits cleanly in 1180x820 Landscape & 820x1180 Portrait)
+     * ====================================================================== */
+    .spec-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 12px 16px 32px;
+    }
+    .spec-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 14px;
+      margin-bottom: 10px;
+      border-radius: var(--radius-xl);
+      flex-wrap: wrap;
+    }
+    .wm-wrap { display: flex; align-items: center; }
+    .wm-svg { height: 42px; width: auto; display: block; }
+    [data-theme="light"] .wm-dark { display: none; }
+    [data-theme="dark"] .wm-light { display: none; }
+
+    .spec-header-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .meta-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: var(--radius-full);
+      background: var(--status-success-bg);
+      color: var(--status-success);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 13px;
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      gap: 2px;
+    }
+    .seg-btn {
+      min-height: 32px;
+      padding: 0 11px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .seg-btn.is-active {
+      background: var(--bg-surface);
+      color: var(--text-accent);
+      font-weight: 600;
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Above-the-fold Executive Bento Grid */
+    .exec-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 11px 13px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+    .exec-card { padding: 10px 12px; gap: 7px; }
+    .span-12 { grid-column: span 12; }
+    .span-8  { grid-column: span 8; }
+    .span-7  { grid-column: span 7; }
+    .span-6  { grid-column: span 6; }
+    .span-5  { grid-column: span 5; }
+    .span-4  { grid-column: span 4; }
+
+    /* Portrait iPad (820x1180) balanced layout fitting all 6 executive cards cleanly without clipping */
+    @media (max-width: 960px) {
+      .spec-shell { padding: 8px 10px 24px; }
+      .spec-header { padding: 6px 12px; margin-bottom: 8px; }
+      .exec-grid { gap: 8px; margin-bottom: 18px; }
+      .exec-card { padding: 8px 11px; gap: 6px; }
+      .exec-grid .span-4,
+      .exec-grid .span-5,
+      .exec-grid .span-6,
+      .exec-grid .span-7,
+      .exec-grid .span-8 { grid-column: span 6; }
+      .exec-grid .p-span-12 { grid-column: span 12; }
+      .exec-grid .p-order-3 { order: 3; }
+      .exec-grid .p-order-4 { order: 4; }
+      .exec-grid .p-order-5 { order: 5; }
+      .exec-grid .p-order-6 { order: 6; }
+      .exec-grid .p-order-7 { order: 7; }
+      .exec-grid .radial-menu { width: 132px; height: 132px; }
+      .exec-grid .radial-slot { width: 32px; height: 32px; }
+      .exec-grid .radial-slot-t { top: 5px !important; left: 50px !important; }
+      .exec-grid .radial-slot-b { bottom: 5px !important; left: 50px !important; }
+      .exec-grid .radial-slot-tr { top: 27px !important; right: 8px !important; }
+      .exec-grid .radial-slot-br { bottom: 27px !important; right: 8px !important; }
+      .exec-grid .radial-slot-bl { bottom: 27px !important; left: 8px !important; }
+      .exec-grid .radial-slot-tl { top: 27px !important; left: 8px !important; }
+      .exec-grid .nb-cover { height: 48px; padding: 5px 6px; }
+      .exec-grid .squircle-sm, .exec-grid .circle-sm { width: 46px; height: 46px; }
+      .deep-grid .span-4,
+      .deep-grid .span-5,
+      .deep-grid .span-6,
+      .deep-grid .span-7,
+      .deep-grid .span-8 { grid-column: span 12; }
+    }
+
+    .sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 5px;
+    }
+    .sec-title {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+    .sec-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sub-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+
+    /* Compact Executive Brand & Glyphs */
+    .icon-trio-sm {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .icon-frame-sm {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 7px 4px;
+      border-radius: 11px;
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+    }
+    .squircle-sm {
+      width: 54px;
+      height: 54px;
+      border-radius: 13px;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+      position: relative;
+      display: grid;
+      place-items: center;
+    }
+    .circle-sm {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+      position: relative;
+    }
+    .safe-ring {
+      position: absolute;
+      inset: 10%;
+      border: 1.25px dashed rgba(255, 255, 255, 0.78);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .mono-bg { background: linear-gradient(145deg, #2D2546, #191820); color: #BCA5F2; }
+    .brand-icon-svg { width: 100%; height: 100%; display: block; }
+    .mono-svg g { color: #BCA5F2; }
+    .icon-cap { font-size: 10px; color: var(--text-secondary); font-weight: 600; }
+
+    .glyph-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .glyph-pill {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 6px;
+      border-radius: 8px;
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      color: var(--icon-accent);
+      font-size: 10.5px;
+      font-weight: 500;
+    }
+    .glyph-pill span { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Compact Executive Swatches */
+    .mini-sw-bar {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .mini-sw {
+      border-radius: 8px;
+      padding: 5px 6px;
+      border: 1px solid rgba(128, 120, 150, 0.18);
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .mini-sw b { font-size: 10px; font-weight: 700; line-height: 1.15; }
+    .mini-sw span { font-family: var(--font-note-mono); font-size: 9px; opacity: 0.9; }
+    .mini-paper-row {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .mini-paper {
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      font-size: 10px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+    .mini-ink-strip {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 5px 7px;
+      border-radius: 8px;
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+    }
+    .mini-ink-lbl { font-size: 10px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
+    .mini-ink-dots { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
+    .mini-ink-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-radius: 5px;
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+    }
+    .mini-ink-pair i { width: 100%; height: 13px; display: block; }
+
+    /* Compact Executive Typography */
+    .type-compact { display: flex; flex-direction: column; gap: 5px; }
+    .tc-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .tc-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .tc-meta { font-family: var(--font-note-mono); font-size: 10px; color: var(--text-secondary); white-space: nowrap; }
+    .note-fonts-mini {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .nf-chip {
+      padding: 5px 8px;
+      border-radius: 8px;
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .nf-chip small { display: block; font-family: var(--font-ui); font-style: normal; font-size: 9.5px; color: var(--text-accent); font-weight: 600; }
+
+    /* Lavender Glass Material Demo */
+    .glass-stage {
+      border-radius: var(--radius-md);
+      padding: 10px;
+      border: 1px solid var(--border-subtle);
+      background: repeating-linear-gradient(
+        -28deg,
+        var(--bg-surface-subtle) 0 14px,
+        var(--accent-subtle) 14px 26px,
+        var(--bg-surface) 26px 40px
+      );
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .mat-tile {
+      border-radius: 12px;
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .mat-tile strong { font-size: 12px; color: var(--text-primary); }
+    .mat-tile span { font-size: 10.5px; color: var(--text-secondary); }
+    .mat-tile b { font-size: 11px; color: var(--text-accent); margin-top: 2px; }
+    .mat-rt { background: var(--glass-rt-bg); border: 1px solid var(--glass-rt-border); }
+    .mat-hc { background: var(--glass-hc-bg); border: 1.5px solid var(--glass-hc-border); }
+
+    /* Toolbar, Presets, Radial Menu, Swatches */
+    .tool-capsule {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: var(--size-toolbar-height);
+      padding: 4px;
+      border-radius: var(--radius-full);
+      max-width: 100%;
+    }
+    .tool-capsule-sm {
+      height: 46px;
+      padding: 3px;
+    }
+    .tool-capsule-sm .tool-btn,
+    .tool-capsule-sm .preset-slot { width: 38px; height: 38px; }
+    .tool-btn {
+      width: 44px;
+      height: 44px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-full);
+      background: transparent;
+      color: var(--icon-primary);
+      display: inline-grid;
+      place-items: center;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .tool-btn.is-selected {
+      background: var(--bg-selected);
+      color: var(--icon-accent-active);
+      border-color: var(--border-accent);
+    }
+    .tool-btn.is-subtle-active { color: var(--icon-accent-active); }
+    .ink-indicator {
+      position: absolute;
+      bottom: 6px;
+      width: 12px;
+      height: 3px;
+      border-radius: 99px;
+    }
+    .capsule-sep { width: 1px; height: 20px; background: var(--border-subtle); margin: 0 2px; flex-shrink: 0; }
+    .preset-slot {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-full);
+      border: 1.5px solid transparent;
+      background: transparent;
+      display: inline-grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .preset-slot.is-selected { background: var(--bg-selected); border-color: var(--border-accent); }
+    .preset-dot { display: block; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-surface); }
+    [data-theme="dark"] .exec-grid .preset-dot-obsidian { background: #F4F2FA !important; }
+    [data-theme="dark"] .exec-grid .preset-dot-lavender { background: #BCA5F2 !important; }
+    [data-theme="dark"] .exec-grid .preset-dot-teal { background: #5AD4DC !important; }
+
+    .focus-puck {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-full);
+      color: var(--icon-accent-active);
+      display: inline-grid;
+      place-items: center;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .puck-dot {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-brand);
+      border: 1.5px solid var(--bg-surface);
+    }
+
+    /* Pencil Pro Radial Quick Menu */
+    .radial-menu {
+      width: 158px;
+      height: 158px;
+      border-radius: 50%;
+      position: relative;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .radial-orbit {
+      position: absolute;
+      inset: 22px;
+      border-radius: 50%;
+      border: 1px dashed var(--border-subtle);
+      pointer-events: none;
+    }
+    .radial-hub {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 700;
+      color: var(--text-accent);
+      box-shadow: var(--shadow-sm);
+      z-index: 1;
+    }
+    .radial-slot {
+      position: absolute;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--icon-primary);
+      display: grid;
+      place-items: center;
+      box-shadow: var(--shadow-sm);
+      z-index: 1;
+    }
+    .radial-slot.is-aimed {
+      background: var(--bg-selected);
+      color: var(--icon-accent-active);
+      border-color: var(--border-accent);
+      transform: scale(1.08);
+    }
+
+    /* Buttons & Controls */
+    .comp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .btn {
+      min-height: 38px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn-lg { min-height: 44px; padding: 0 16px; border-radius: var(--radius-md); font-size: 13.5px; }
+    .btn-primary { background: var(--accent-solid); color: var(--text-on-accent); }
+    .btn-secondary { background: var(--bg-surface-subtle); color: var(--text-primary); border-color: var(--border-control); }
+    .btn-danger { background: var(--status-danger-bg); color: var(--status-danger); border-color: var(--status-danger); }
+    .btn.is-focus-demo { outline: 2.5px solid var(--focus-ring); outline-offset: 2px; box-shadow: 0 0 0 5px var(--focus-halo); }
+    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+
+    .field-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 38px;
+      padding: 0 10px;
+      border-radius: 10px;
+      background: var(--bg-surface-subtle);
+      border: 1.5px solid var(--border-control);
+      color: var(--text-primary);
+      flex: 1;
+      min-width: 140px;
+    }
+    .field-wrap input { border: 0; outline: 0; background: transparent; width: 100%; font-size: 12.5px; }
+    .field-wrap.is-focused {
+      border-color: var(--focus-ring);
+      box-shadow: 0 0 0 3px var(--focus-halo);
+      background: var(--bg-surface);
+    }
+
+    .stepper {
+      display: inline-flex;
+      align-items: center;
+      border: 1.5px solid var(--border-control);
+      border-radius: 10px;
+      background: var(--bg-surface-subtle);
+      overflow: hidden;
+      height: 38px;
+    }
+    .stepper button { width: 34px; height: 38px; border: 0; background: transparent; font-size: 16px; font-weight: 600; }
+    .stepper span {
+      padding: 0 9px;
+      font-family: var(--font-note-mono);
+      font-size: 12px;
+      font-weight: 600;
+      border-left: 1px solid var(--border-subtle);
+      border-right: 1px solid var(--border-subtle);
+      height: 100%;
+      display: grid;
+      place-items: center;
+    }
+
+    .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 500; }
+    .switch-track {
+      width: 44px;
+      height: 26px;
+      border-radius: var(--radius-full);
+      background: var(--bg-surface-subtle);
+      border: 1.5px solid var(--border-control);
+      padding: 2px;
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .switch-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--bg-surface);
+      box-shadow: var(--shadow-sm);
+      border: 1px solid var(--border-subtle);
+    }
+    .switch-track.is-on { background: var(--accent-solid); border-color: var(--accent-solid); }
+    .switch-track.is-on .switch-thumb { transform: translateX(18px); background: var(--text-on-accent); border-color: transparent; }
+
+    .slider-bar {
+      height: 4px;
+      border-radius: 99px;
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      position: relative;
+      margin: 9px 0;
+    }
+    .slider-fill { position: absolute; left: 0; top: -1px; bottom: -1px; width: 64%; border-radius: 99px; background: var(--accent-solid); }
+    .slider-knob {
+      position: absolute;
+      left: 64%;
+      top: 50%;
+      width: 18px;
+      height: 18px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: var(--bg-surface);
+      border: 2px solid var(--accent-solid);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Status Pills & Recording Pill */
+    .sync-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+    .status-pill {
+      min-height: 28px;
+      padding: 0 9px;
+      border-radius: var(--radius-full);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .st-ok { background: var(--status-success-bg); color: var(--status-success); }
+    .st-info { background: var(--status-info-bg); color: var(--status-info); }
+    .st-warn { background: var(--status-warning-bg); color: var(--status-warning); }
+    .st-err { background: var(--status-danger-bg); color: var(--status-danger); }
+
+    .rec-pill {
+      height: 38px;
+      padding: 0 8px 0 11px;
+      border-radius: var(--radius-full);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .rec-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--status-recording);
+      box-shadow: 0 0 0 3px var(--status-danger-bg);
+      flex-shrink: 0;
+    }
+    .rec-time { font-family: var(--font-note-mono); font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+    .wave-bars { display: inline-flex; align-items: center; gap: 2px; height: 15px; }
+    .wave-bars i { display: block; width: 2.5px; border-radius: 99px; background: var(--accent-brand); }
+
+    .prog-track { height: 5px; border-radius: 99px; background: var(--bg-surface-subtle); overflow: hidden; }
+    .prog-fill { height: 100%; width: 68%; border-radius: 99px; background: var(--accent-solid); }
+
+    /* Library Preview */
+    .nb-mini-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .nb-card {
+      border-radius: 12px;
+      padding: 6px;
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .nb-card.is-selected { border: 2px solid var(--border-accent); }
+    .nb-cover {
+      height: 58px;
+      border-radius: 7px;
+      padding: 6px 7px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+    }
+    .nb-cover-lines {
+      background-color: #FFFFFF;
+      background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 12px, #E4E1EE 12px, #E4E1EE 13px);
+      color: #191820;
+    }
+    .nb-cover-dark {
+      background-color: #222129;
+      background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 12px, #33303E 12px, #33303E 13px);
+      color: #F4F2FA;
+    }
+    .nb-cover-ivory {
+      background-color: #FAF6EE;
+      background-image: radial-gradient(#C5BBA3 1px, transparent 1px);
+      background-size: 10px 10px;
+      color: #191820;
+    }
+    .nb-meta strong { display: block; font-size: 11.5px; color: var(--text-primary); line-height: 1.2; }
+    .nb-meta span { font-size: 10px; color: var(--text-secondary); }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+    .tag-chip {
+      min-height: 26px;
+      padding: 0 9px;
+      border-radius: var(--radius-full);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface-subtle);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .tag-chip.is-active { background: var(--bg-selected); color: var(--text-accent); border-color: var(--border-accent); font-weight: 600; }
+
+    /* Compact Tutorial & Shortcuts */
+    .tut-mini {
+      border-radius: 12px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .tut-top { display: flex; align-items: center; justify-content: space-between; }
+    .tut-step { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--bg-selected); color: var(--text-accent); }
+    .tut-check { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--status-success); }
+    kbd {
+      display: inline-grid;
+      place-items: center;
+      min-width: 21px;
+      height: 21px;
+      padding: 0 5px;
+      border-radius: 5px;
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-control);
+      border-bottom-width: 2px;
+      font-family: var(--font-note-mono);
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    /* ======================================================================
+     * DEEP-DIVE CATALOG BELOW THE FOLD (Full Interactive Reference)
+     * ====================================================================== */
+    .catalog-divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 8px 0 14px;
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .catalog-divider::before, .catalog-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border-subtle);
+    }
+    .deep-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .scale-row { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 4px; }
+    @media (max-width: 900px) { .scale-row { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+    .scale-chip {
+      border-radius: 8px;
+      padding: 7px 5px;
+      min-height: 54px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 1px solid rgba(128, 120, 150, 0.16);
+    }
+    .scale-step { font-size: 10.5px; font-weight: 700; display: flex; flex-direction: column; gap: 2px; }
+    .swatch-tag { font-size: 8.5px; font-weight: 700; padding: 1px 4px; border-radius: 4px; border: 1px solid; width: fit-content; }
+    .scale-hex { font-family: var(--font-note-mono); font-size: 9.5px; opacity: 0.92; }
+
+    .paper-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 700px) { .paper-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .paper-swatch-card { border: 1px solid var(--border-subtle); border-radius: 12px; overflow: hidden; background: var(--bg-surface-subtle); }
+    .paper-mini { height: 48px; padding: 7px 9px; display: flex; align-items: flex-end; gap: 6px; font-family: var(--font-note-serif); font-style: italic; font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--border-subtle); }
+    .paper-meta { padding: 6px 8px; display: flex; flex-direction: column; }
+    .paper-meta strong { font-size: 11.5px; }
+    .paper-meta span { font-size: 10px; color: var(--text-secondary); font-family: var(--font-note-mono); }
+
+    .ink-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
+    @media (max-width: 780px) { .ink-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .ink-pair { border: 1px solid var(--border-subtle); border-radius: 8px; padding: 5px; background: var(--bg-surface-subtle); display: flex; flex-direction: column; gap: 3px; }
+    .ink-split { display: grid; grid-template-columns: 1fr 1fr; border-radius: 5px; overflow: hidden; border: 1px solid var(--border-subtle); height: 26px; }
+    .ink-half { display: grid; place-items: center; }
+    .ink-half i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+    .ink-name { font-size: 11px; font-weight: 600; }
+    .ink-hexes { font-family: var(--font-note-mono); font-size: 9px; color: var(--text-secondary); }
+
+    .oi-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .oi-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 99px; background: var(--bg-surface-subtle); border: 1px solid var(--border-subtle); font-size: 11.5px; font-weight: 500; }
+    .oi-dots { display: inline-flex; align-items: center; }
+    .oi-dots i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+    .oi-dots i:last-child { margin-left: -4px; }
+
+    .hl-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
+    @media (max-width: 700px) { .hl-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .hl-card { border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; background: var(--bg-surface-subtle); }
+    .hl-strip { padding: 6px; text-align: center; font-family: var(--font-note-serif); font-size: 12.5px; font-weight: 600; }
+    .hl-strip-light { background: #FFFFFF; }
+    .hl-strip-dark { background: #222129; }
+    .hl-strip mark { padding: 2px 7px; border-radius: 4px; }
+    .hl-label { font-size: 10.5px; text-align: center; padding: 4px; color: var(--text-secondary); }
+
+    .ctx-menu { border-radius: 14px; padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+    .ctx-item { min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--text-primary); }
+    .ctx-item-l { display: inline-flex; align-items: center; gap: 8px; }
+    .ctx-kbd { font-family: var(--font-note-mono); font-size: 11px; color: var(--text-tertiary); }
+    .ctx-item.is-hover { background: var(--bg-hover); }
+    .ctx-item.is-danger { color: var(--status-danger); }
+    .ctx-div { height: 1px; background: var(--border-subtle); margin: 2px 6px; }
+
+    .dialog-card { border-radius: 16px; padding: 14px; background: var(--bg-surface-elevated); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-md); display: flex; flex-direction: column; gap: 8px; }
+    .dialog-card h4 { margin: 0; font-size: 15px; }
+    .dialog-card p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+
+    .page-nav-thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .thumb-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .thumb-page {
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      padding: 6px;
+      position: relative;
+      background-color: var(--paper-surface);
+      background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 10px, var(--paper-rule) 10px, var(--paper-rule) 11px);
+    }
+    .thumb-tile.is-current .thumb-page { border: 2px solid var(--border-accent); box-shadow: var(--shadow-sm); }
+    .thumb-bm { position: absolute; top: 4px; right: 4px; color: var(--icon-accent); }
+    .thumb-num { font-family: var(--font-note-mono); font-size: 10.5px; font-weight: 600; color: var(--text-secondary); }
+    .thumb-tile.is-current .thumb-num { color: var(--text-accent); }
+
+    /* ======================================================================
+     * REALISTIC SAMPLE NOTE PAGE (iPad Canvas Experience)
+     * ====================================================================== */
+    .sample-stage {
+      background: var(--bg-app);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+    .sample-stage-embed {
+      border-radius: var(--radius-xl);
+      border: 1px solid var(--border-subtle);
+      padding: 12px 14px 14px;
+      gap: 10px;
+    }
+    .sample-stage-full {
+      min-height: 100vh;
+      padding: 14px 20px 18px;
+      gap: 12px;
+      justify-content: space-between;
+    }
+    .canvas-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: nowrap;
+      z-index: var(--z-toolbar);
+    }
+    @media (max-width: 960px) { .canvas-topbar { flex-wrap: wrap; } }
+    .topbar-left, .topbar-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+    .window-traffic-clearance { width: 52px; height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; opacity: 0.45; }
+    .window-traffic-clearance span { width: 9px; height: 9px; border-radius: 50%; border: 1.2px solid var(--text-tertiary); }
+    .chrome-pill {
+      height: 44px;
+      padding: 0 13px;
+      border-radius: var(--radius-full);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .sync-mini {
+      height: 28px;
+      padding: 0 9px;
+      border-radius: var(--radius-full);
+      background: var(--status-success-bg);
+      color: var(--status-success);
+      font-size: 11.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .rec-pill-mini {
+      height: 44px;
+      padding: 0 12px;
+      border-radius: var(--radius-full);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--icon-accent);
+    }
+    .icon-circle {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-full);
+      display: inline-grid;
+      place-items: center;
+      color: var(--icon-primary);
+    }
+
+    .paper-workspace { flex: 1; display: flex; justify-content: center; align-items: stretch; }
+    .note-paper {
+      width: 100%;
+      max-width: 980px;
+      border-radius: var(--radius-xl);
+      background-color: var(--paper-surface);
+      background-image: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 37px,
+        var(--paper-rule) 37px,
+        var(--paper-rule) 38px
+      );
+      background-position: 0 46px;
+      box-shadow: var(--shadow-page);
+      padding: 26px 46px 22px 68px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      color: var(--ink-obsidian);
+    }
+    .note-margin-line { position: absolute; top: 0; bottom: 0; left: 48px; width: 1.5px; background: var(--paper-margin); opacity: 0.72; }
+    .note-meta-row { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; color: var(--ink-graphite); }
+    .note-heading { margin: 2px 0 0; font-size: 31px; line-height: 1.18; font-weight: 650; letter-spacing: -0.02em; color: var(--ink-lavender-display); }
+    .note-subtitle { margin: 0; font-family: var(--font-note-serif); font-style: italic; font-size: 23px; line-height: 1.3; color: var(--ink-obsidian); }
+
+    .formula-block { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 2px; }
+    .formula-hl-wrap { position: relative; width: fit-content; padding: 4px 12px 10px 4px; }
+    .hl-stroke-svg { position: absolute; left: -4px; right: -8px; bottom: 0; width: calc(100% + 12px); height: 34px; z-index: 0; pointer-events: none; }
+    .formula-math { position: relative; z-index: 1; font-family: var(--font-note-serif); font-size: 34px; line-height: 1.2; color: var(--ink-obsidian); }
+    .math-sym { font-size: 40px; vertical-align: -2px; }
+    .formula-callout { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 15px; color: var(--ink-graphite); }
+    .liate-badge { padding: 2px 9px; border-radius: 6px; background: var(--hl-lavender); color: var(--ink-obsidian); font-family: var(--font-note-mono); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; }
+
+    .note-two-col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 24px; align-items: center; margin-top: 4px; }
+    @media (max-width: 780px) {
+      .note-paper { padding: 20px 22px 18px 36px; }
+      .note-margin-line { left: 24px; }
+      .note-two-col { grid-template-columns: 1fr; }
+    }
+    .note-worked { display: flex; flex-direction: column; gap: 11px; }
+    .worked-label { font-size: 16px; font-weight: 600; color: var(--ink-obsidian); }
+    .mono-inline { font-family: var(--font-note-serif); font-style: italic; color: var(--ink-lavender); }
+    .worked-steps { display: flex; flex-direction: column; gap: 9px; font-size: 16.5px; }
+    .step-line { display: flex; align-items: center; gap: 12px; font-family: var(--font-note-serif); font-style: italic; font-weight: 600; }
+    .ink-tag-blue { color: var(--ink-cobalt); }
+    .ink-tag-teal { color: var(--ink-teal); }
+    .arrow-ink { color: var(--ink-graphite); font-style: normal; }
+    .step-eq { font-family: var(--font-note-serif); font-size: 18px; line-height: 1.45; margin-top: 2px; }
+    .hl-yellow-span { padding: 2px 7px; border-radius: 6px; background: var(--hl-yellow); color: var(--ink-obsidian); }
+    .margin-handnote { margin: 2px 0 0; font-family: var(--font-note-hand); font-size: 16px; color: var(--ink-forest); }
+    .note-graph-box { border-radius: var(--radius-md); padding: 6px 10px; border: 1px dashed var(--paper-rule); }
+    .ink-graph-svg { width: 100%; height: auto; display: block; }
+
+    .note-bottom-bar { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--paper-rule); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .paper-switcher { display: inline-flex; align-items: center; gap: 8px; }
+    .paper-pill-lbl { font-size: 12px; font-weight: 600; color: var(--ink-graphite); }
+    .paper-dot-btn { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--border-control); padding: 0; }
+    .paper-dot-btn.is-active { box-shadow: 0 0 0 2px var(--paper-surface), 0 0 0 4px var(--border-accent); }
+    .page-pill { font-family: var(--font-note-mono); font-size: 12px; color: var(--ink-graphite); font-weight: 600; }
+    .canvas-floating-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .toast-pill { min-height: 40px; padding: 0 14px; border-radius: var(--radius-full); display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-primary); }
+
+    /* View Modes */
+    body[data-mode="sample-page"] .spec-shell { display: none; }
+    body[data-mode="specimen"] #dedicated-sample { display: none; }
+    body[data-mode="side-by-side"] .spec-shell { max-width: 1520px; }
+    #side-by-side-wrap { display: none; gap: 16px; grid-template-columns: 1fr 1fr; }
+    body[data-mode="side-by-side"] #side-by-side-wrap { display: grid; }
+    body[data-mode="side-by-side"] #specimen-main { display: none; }
+    .sbs-pane { background: var(--bg-app); color: var(--text-primary); border-radius: var(--radius-xl); padding: 14px; border: 1px solid var(--border-subtle); }
+  </style>
+</head>
+<body data-mode="specimen">
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><defs>
+<symbol id="ic-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+<symbol id="ic-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+<symbol id="ic-highlighter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></symbol>
+<symbol id="ic-eraser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/></symbol>
+<symbol id="ic-lasso" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.704 14.467a10 8 0 1 1 3.115 2.375"/><path d="M7 22a5 5 0 0 1-2-3.994"/><circle cx="5" cy="16" r="2"/></symbol>
+<symbol id="ic-shapes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/></symbol>
+<symbol id="ic-type" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></symbol>
+<symbol id="ic-ruler" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></symbol>
+<symbol id="ic-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></symbol>
+<symbol id="ic-undo-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+<symbol id="ic-redo-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13"/></symbol>
+<symbol id="ic-ellipsis" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+<symbol id="ic-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+<symbol id="ic-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="ic-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+<symbol id="ic-panel-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+<symbol id="ic-panel-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
+<symbol id="ic-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+<symbol id="ic-notebook" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M16 2v20"/></symbol>
+<symbol id="ic-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+<symbol id="ic-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/></symbol>
+<symbol id="ic-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="ic-cloud-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m17 15-5.5 5.5L9 18"/><path d="M5.516 16.07A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 3.501 7.327"/></symbol>
+<symbol id="ic-refresh-cw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="ic-cloud-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057"/><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78"/><path d="m2 2 20 20"/></symbol>
+<symbol id="ic-cloud-backup" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15.251A4.5 4.5 0 0 0 17.5 8h-1.79A7 7 0 1 0 3 13.607"/><path d="M7 11v4h4"/><path d="M8 19a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5 4.82 4.82 0 0 0-3.41 1.41L7 15"/></symbol>
+<symbol id="ic-cloud-exclamation-point" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12v4"/><path d="M12 20h.01"/><path d="M8.128 16.949A7 7 0 1 1 15.71 8h1.79a1 1 0 0 1 0 9h-1.642"/></symbol>
+<symbol id="ic-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></symbol>
+<symbol id="ic-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></symbol>
+<symbol id="ic-audio-lines" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></symbol>
+<symbol id="ic-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v13"/><path d="m16 6-4-4-4 4"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/></symbol>
+<symbol id="ic-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+<symbol id="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+<symbol id="ic-keyboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol>
+<symbol id="ic-circle-question-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"/><path d="M12 17h.01"/></symbol>
+<symbol id="ic-bookmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></symbol>
+<symbol id="ic-bookmark-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/><path d="m9 10 2 2 4-4"/></symbol>
+<symbol id="ic-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="ic-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="ic-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+<symbol id="ic-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="ic-pipette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 9-8.414 8.414A2 2 0 0 0 3 18.828v1.344a2 2 0 0 1-.586 1.414A2 2 0 0 1 3.828 21h1.344a2 2 0 0 0 1.414-.586L15 12"/><path d="m18 9 .4.4a1 1 0 1 1-3 3l-3.8-3.8a1 1 0 1 1 3-3l.4.4 3.4-3.4a1 1 0 1 1 3 3z"/><path d="m2 22 .414-.414"/></symbol>
+<symbol id="ic-sliders-horizontal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+<symbol id="ic-grip-vertical" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/></symbol>
+<symbol id="ic-circle-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
+<symbol id="ic-triangle-exclamation-point" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="ic-circle-exclamation-point" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+<symbol id="ic-dock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h20"/><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 16h12"/></symbol>
+<symbol id="ic-columns-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
+<symbol id="ic-file-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M9 15h6"/><path d="M12 18v-6"/></symbol>
+<symbol id="ic-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></symbol>
+<symbol id="ic-zoom-in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
+<symbol id="ic-zoom-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
+<symbol id="ic-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+<symbol id="cg-calligraphy-nib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><!-- Broad chisel / reed calligraphy nib with oblique italic tip -->
+  <path d="M14.5 3.5 20.5 9.5 11.5 18.5 5.5 12.5 14.5 3.5Z" />
+  <path d="M5.5 12.5 3.25 18.75 7.25 20.75 11.5 18.5" />
+  <path d="M11.5 6.5 17.5 12.5" />
+  <path d="M5.25 19.75 9.5 15.5" />
+  <path d="M16 20.5h4.5" /></symbol>
+<symbol id="cg-focus-mode" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><!-- Focus Mode: four minimal corner brackets maximizing paper canvas -->
+  <path d="M3.5 8V5.5a2 2 0 0 1 2-2H8" />
+  <path d="M16 3.5h2.5a2 2 0 0 1 2 2V8" />
+  <path d="M20.5 16v2.5a2 2 0 0 1-2 2H16" />
+  <path d="M8 20.5H5.5a2 2 0 0 1-2-2V16" />
+  <rect x="7.5" y="7" width="9" height="10" rx="1.75" />
+  <path d="M10 10.5h4" />
+  <path d="M10 13.5h2.5" /></symbol>
+<symbol id="cg-fountain-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><!-- Classic faceted fountain pen nib with breather hole and slit -->
+  <path d="M12.5 5.5 18.5 11.5" />
+  <path d="M14.5 3.5a1.5 1.5 0 0 1 2.12 0l3.88 3.88a1.5 1.5 0 0 1 0 2.12l-2 2-6-6 2-2Z" />
+  <path d="M12.5 5.5 6.8 8.3a2 2 0 0 0-1.02 1.24L3.5 20.5l10.96-2.28a2 2 0 0 0 1.24-1.02l2.8-5.7" />
+  <path d="M3.5 20.5 10.6 13.4" />
+  <circle cx="11.75" cy="12.25" r="1.25" /></symbol>
+<symbol id="cg-partial-eraser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><!-- Partial / precision eraser: lifts a clean gap out of a continuous stroke -->
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+  <path d="M11 19.5h2" stroke-dasharray="1.5 2" /></symbol>
+<symbol id="cg-pencil-only" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><!-- Apple Pencil Only: crisp stylus on left + slash-shielded touch dot on bottom-right -->
+  <path d="M13.5 3.8a1.7 1.7 0 0 1 2.4 0l1.3 1.3a1.7 1.7 0 0 1 0 2.4L7.7 17 3.5 18.2 4.7 14l8.8-10.2Z" />
+  <path d="M11.8 5.8 15.2 9.2" />
+  <circle cx="17.5" cy="17.5" r="3.5" />
+  <path d="m15 15 5 5" /></symbol>
+<symbol id="cg-stroke-eraser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><!-- Whole-stroke eraser: eraser crossing out an entire curved stroke -->
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5c3-2.5 6-2.5 9 0s6 2.5 9 0" stroke-dasharray="2.2 2.4" /></symbol>
+<symbol id="cg-study-tape" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><!-- Active-recall study masking tape strip with notched ends and subtle hatch -->
+  <path d="M3 8.5 4.2 7.5 3 6.5h18l-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1H3l1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1Z" />
+  <path d="M8.5 7 6.5 17" />
+  <path d="M13 7l-2 10" />
+  <path d="M17.5 7l-2 10" /></symbol>
+<symbol id="cg-zoom-window" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><!-- Magnified auto-advancing Zoom Writing Window -->
+  <rect x="3" y="3.5" width="8" height="5.5" rx="1.5" />
+  <rect x="3" y="12.5" width="18" height="8" rx="2" />
+  <path d="M6.5 17.5h11" />
+  <path d="M8 16.5c1-1.6 2-1.6 3 0s2 1.6 3 0" />
+  <path d="M14 6.25h4.5a1.5 1.5 0 0 1 1.5 1.5V9.5" />
+  <path d="m18 7.75 2 1.75 2-1.75" /></symbol>
+</defs></svg>
+
+  <!-- Dedicated Sample Note Page View (?mode=sample-page) -->
+  <main id="dedicated-sample">
+    
+    <div class="sample-stage sample-stage-full" data-sample-paper="auto">
+      <div class="canvas-topbar">
+        <div class="topbar-left">
+          <div class="window-traffic-clearance" aria-hidden="true"><span></span><span></span><span></span></div>
+          <button class="chrome-pill nen-glass nen-focusable" aria-label="Back to Library">
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-panel-left"/></svg>
+            <span>MATH 204</span>
+          </button>
+          <div class="sync-mini" title="Synced to Google Drive 1 minute ago">
+            <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-cloud-check"/></svg><span>Synced</span>
+          </div>
+        </div>
+
+        <div class="tool-capsule nen-glass" role="toolbar" aria-label="Writing tools">
+          <button class="tool-btn nen-focusable is-selected" aria-pressed="true" title="Fountain Pen (1)">
+            <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
+            <span class="ink-indicator" style="background:var(--ink-lavender)"></span>
+          </button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Highlighter (2)">
+            <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-highlighter"/></svg>
+            <span class="ink-indicator" style="background:var(--accent-brand)"></span>
+          </button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Eraser (3)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-eraser"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Lasso (4)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-lasso"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Smart Shapes (5)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-shapes"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Text (6)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-type"/></svg></button>
+          <span class="capsule-sep" aria-hidden="true"></span>
+          <button class="preset-slot nen-focusable is-selected" title="Preset 1: 0.45mm Obsidian" aria-pressed="true">
+            <span class="preset-dot" style="background:var(--ink-obsidian);width:9px;height:9px"></span>
+          </button>
+          <button class="preset-slot nen-focusable" title="Preset 2: 0.6mm Lavender" aria-pressed="false">
+            <span class="preset-dot" style="background:var(--ink-lavender);width:12px;height:12px"></span>
+          </button>
+          <button class="preset-slot nen-focusable" title="Preset 3: 0.5mm Teal" aria-pressed="false">
+            <span class="preset-dot" style="background:var(--ink-teal);width:10px;height:10px"></span>
+          </button>
+          <span class="capsule-sep" aria-hidden="true"></span>
+          <button class="tool-btn nen-focusable" title="Undo"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-undo-2"/></svg></button>
+          <button class="tool-btn nen-focusable" title="Redo"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-redo-2"/></svg></button>
+          <button class="tool-btn nen-focusable is-subtle-active" title="Apple Pencil Only" aria-pressed="true"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-pencil-only"/></svg></button>
+          <button class="tool-btn nen-focusable" title="Focus Mode"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-focus-mode"/></svg></button>
+        </div>
+
+        <div class="topbar-right">
+          <div class="rec-pill-mini nen-glass" role="region" aria-label="Audio recording">
+            <span class="rec-dot"></span>
+            <span class="rec-time">14:28</span>
+            <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-audio-lines"/></svg>
+          </div>
+          <button class="icon-circle nen-glass nen-focusable" aria-label="Export note"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-share"/></svg></button>
+          <button class="icon-circle nen-glass nen-focusable" aria-label="Page navigator"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-panel-right"/></svg></button>
+        </div>
+      </div>
+
+      <div class="paper-workspace">
+        <article class="note-paper" aria-label="Calculus II Integration by Parts lecture note">
+          <div class="note-margin-line" aria-hidden="true"></div>
+          <div class="note-meta-row">
+            <span>MATH 204 · Lecture 14</span>
+            <span>Dec 6, 2026 · Page 3 of 8</span>
+          </div>
+
+          <h2 class="note-heading">Calculus notes</h2>
+          <p class="note-subtitle">Integration by parts — product rule in reverse</p>
+
+          <div class="formula-block">
+            <div class="formula-hl-wrap">
+              <svg class="hl-stroke-svg" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M8 28 Q 145 36, 290 27 T 472 26" fill="none" stroke="var(--hl-lavender)" stroke-width="16" stroke-linecap="round" style="mix-blend-mode:var(--hl-blend)" />
+              </svg>
+              <div class="formula-math">
+                <span class="math-sym">∫</span> u&thinsp;dv &nbsp;=&nbsp; uv &nbsp;&minus;&nbsp; <span class="math-sym">∫</span> v&thinsp;du
+              </div>
+            </div>
+            <div class="formula-callout">
+              <span class="liate-badge">LIATE</span>
+              <span>Choose <em>u</em> in order: <strong>L</strong>og · <strong>I</strong>nverse trig · <strong>A</strong>lgebraic · <strong>T</strong>rig · <strong>E</strong>xponential</span>
+            </div>
+          </div>
+
+          <div class="note-two-col">
+            <div class="note-worked">
+              <div class="worked-label">Example 1 — Evaluate <span class="mono-inline">∫ x e<sup>x</sup> dx</span></div>
+              <div class="worked-steps">
+                <div class="step-line">
+                  <span class="ink-tag-blue">Let u = x</span>
+                  <span class="arrow-ink">→</span>
+                  <span class="ink-tag-blue">du = dx</span>
+                </div>
+                <div class="step-line">
+                  <span class="ink-tag-teal">dv = e<sup>x</sup> dx</span>
+                  <span class="arrow-ink">→</span>
+                  <span class="ink-tag-teal">v = e<sup>x</sup></span>
+                </div>
+                <div class="step-eq">
+                  <span class="hl-yellow-span">∫ x e<sup>x</sup> dx = x e<sup>x</sup> &minus; ∫ e<sup>x</sup> dx = e<sup>x</sup>(x &minus; 1) + C</span>
+                </div>
+                <p class="margin-handnote">Check by differentiating: (x&minus;1)e<sup>x</sup> + e<sup>x</sup> = x e<sup>x</sup> ✓</p>
+              </div>
+            </div>
+
+            <div class="note-graph-box">
+              <svg class="ink-graph-svg" viewBox="0 0 330 202" role="img" aria-label="Hand-drawn coordinate graph of y equals x times e to the x with shaded area equals 1">
+                <!-- Under-ink mint shaded integral region from x=0 to x=1 -->
+                <path d="M68 156 C114 154, 158 134, 204 82 L204 156 Z" fill="var(--hl-mint)" style="mix-blend-mode:var(--hl-blend)" />
+                <!-- Dashed vertical guide at x=1 -->
+                <line x1="204" y1="82" x2="204" y2="156" stroke="var(--ink-teal)" stroke-width="1.6" stroke-dasharray="4 4" />
+                <!-- Coordinate axes in brand adaptive lavender ink -->
+                <path d="M68 20 C67.6 70, 68.4 130, 68 182" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" />
+                <path d="M61 28 L68 18 L75 28" fill="none" stroke="var(--ink-lavender)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M28 156 C110 155.4, 214 156.4, 302 156" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" />
+                <path d="M292 149 L303 156 L292 163" fill="none" stroke="var(--ink-lavender)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <!-- Curve y = x e^x -->
+                <path d="M70 156 C116 153, 160 133, 206 80 C228 54, 244 33, 258 15" fill="none" stroke="var(--ink-lavender)" stroke-width="3.2" stroke-linecap="round" />
+                <!-- Point marker at (1, e) -->
+                <circle cx="204" cy="82" r="4.5" fill="var(--ink-teal)" stroke="var(--paper-surface)" stroke-width="1.8" />
+                <!-- Labels cleanly separated from curve -->
+                <text x="78" y="29" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="14">y</text>
+                <text x="294" y="176" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="14">x</text>
+                <text x="199" y="174" fill="var(--ink-teal)" font-family="var(--font-note-mono)" font-size="12" font-weight="600">1</text>
+                <text x="216" y="79" fill="var(--ink-lavender)" font-family="var(--font-note-serif)" font-style="italic" font-size="14.5" font-weight="600">y = x eˣ</text>
+                <text x="132" y="147" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="13" font-weight="600">Area = 1</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="note-bottom-bar">
+            <div class="paper-switcher" role="group" aria-label="Paper color preview">
+              <span class="paper-pill-lbl">Paper:</span>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="white" title="Crisp White" style="background:#FFFFFF"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="ivory" title="Warm Ivory" style="background:#FAF6EE"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="lavenderMist" title="Lavender Mist" style="background:#F5F2FC"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="dark" title="Night Slate" style="background:#222129"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="oled" title="True Black OLED" style="background:#000000"></button>
+            </div>
+            <div class="page-pill">Page 3 / 8 · 100%</div>
+          </div>
+        </article>
+      </div>
+
+      <div class="canvas-floating-footer">
+        <div class="toast-pill nen-glass" role="status">
+          <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-undo-2"/></svg>
+          <span>2-finger tap to Undo · 3-finger tap to Redo</span>
+        </div>
+        <button class="focus-puck nen-glass nen-focusable" title="Focus Mode puck" aria-label="Focus mode puck">
+          <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
+          <span class="puck-dot"></span>
+        </button>
+      </div>
+    </div>
+    
+  </main>
+
+  <div class="spec-shell">
+    <header class="spec-header nen-glass">
+      <div class="wm-wrap" aria-label="NotEnoughNotes — Made by Kav1n">
+        <svg class="wm-svg wm-light" xmlns="http://www.w3.org/2000/svg" width="320" height="56" viewBox="0 0 320 56" role="img" aria-label="NotEnoughNotes — Made by Kav1n">
+  <!-- Compact brand mark: minimal notebook page + ink wave + diagonal stylus -->
+  <g transform="translate(4 6)">
+    <rect x="0" y="0" width="44" height="44" rx="11" fill="#F0EAFA" stroke="#9373D1" stroke-opacity="0.35" stroke-width="1" />
+    <!-- Notebook outline -->
+    <path d="M12.5 10.5 H25 L30.5 16 V32.5 C30.5 33.6 29.6 34.5 28.5 34.5 H12.5 C11.4 34.5 10.5 33.6 10.5 32.5 V12.5 C10.5 11.4 11.4 10.5 12.5 10.5 Z" fill="#FFFFFF" stroke="#9373D1" stroke-width="1.8" stroke-linejoin="round" />
+    <path d="M24.5 10.5 V16 H30.5" fill="none" stroke="#9373D1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    <line x1="14.5" y1="19" x2="23.5" y2="19" stroke="#C8B6F0" stroke-width="1.6" stroke-linecap="round" />
+    <path d="M14.5 24.5 C16.5 21.8, 18.8 21.8, 20.5 24.5 C21.8 26.6, 23.6 26.6, 25.5 23.8" fill="none" stroke="#7151B8" stroke-width="1.8" stroke-linecap="round" />
+    <line x1="14.5" y1="29.5" x2="21.5" y2="29.5" stroke="#C8B6F0" stroke-width="1.6" stroke-linecap="round" />
+    <!-- Mini diagonal stylus -->
+    <path d="M33.2 15.2 L36 18 L27.6 26.4 L24.2 27.2 L25 23.8 L33.2 15.2 Z" fill="#7151B8" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round" />
+  </g>
+
+  <!-- Wordmark + signature attribution line -->
+  <text x="62" y="29" fill="#191820" font-family="'Plus Jakarta Sans', -apple-system, 'Inter', 'Segoe UI', sans-serif" font-size="22" font-weight="700" letter-spacing="-0.45">NotEnoughNotes</text>
+  <text x="63" y="47" fill="#565169" font-family="-apple-system, 'Inter', 'Segoe UI', sans-serif" font-size="13" font-weight="400" letter-spacing="0.1">Made by Kav1n</text>
+</svg>
+        <svg class="wm-svg wm-dark" xmlns="http://www.w3.org/2000/svg" width="320" height="56" viewBox="0 0 320 56" role="img" aria-label="NotEnoughNotes — Made by Kav1n">
+  <!-- Compact brand mark (dark mode) -->
+  <g transform="translate(4 6)">
+    <rect x="0" y="0" width="44" height="44" rx="11" fill="#2E234A" stroke="#BCA5F2" stroke-opacity="0.32" stroke-width="1" />
+    <!-- Notebook outline -->
+    <path d="M12.5 10.5 H25 L30.5 16 V32.5 C30.5 33.6 29.6 34.5 28.5 34.5 H12.5 C11.4 34.5 10.5 33.6 10.5 32.5 V12.5 C10.5 11.4 11.4 10.5 12.5 10.5 Z" fill="#222129" stroke="#BCA5F2" stroke-width="1.8" stroke-linejoin="round" />
+    <path d="M24.5 10.5 V16 H30.5" fill="none" stroke="#BCA5F2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    <line x1="14.5" y1="19" x2="23.5" y2="19" stroke="#5B4D82" stroke-width="1.6" stroke-linecap="round" />
+    <path d="M14.5 24.5 C16.5 21.8, 18.8 21.8, 20.5 24.5 C21.8 26.6, 23.6 26.6, 25.5 23.8" fill="none" stroke="#BCA5F2" stroke-width="1.8" stroke-linecap="round" />
+    <line x1="14.5" y1="29.5" x2="21.5" y2="29.5" stroke="#5B4D82" stroke-width="1.6" stroke-linecap="round" />
+    <!-- Mini diagonal stylus -->
+    <path d="M33.2 15.2 L36 18 L27.6 26.4 L24.2 27.2 L25 23.8 L33.2 15.2 Z" fill="#BCA5F2" stroke="#222129" stroke-width="1.2" stroke-linejoin="round" />
+  </g>
+
+  <!-- Wordmark + signature attribution line -->
+  <text x="62" y="29" fill="#F5F3FA" font-family="'Plus Jakarta Sans', -apple-system, 'Inter', 'Segoe UI', sans-serif" font-size="22" font-weight="700" letter-spacing="-0.45">NotEnoughNotes</text>
+  <text x="63" y="47" fill="#BEB8CF" font-family="-apple-system, 'Inter', 'Segoe UI', sans-serif" font-size="13" font-weight="400" letter-spacing="0.1">Made by Kav1n</text>
+</svg>
+      </div>
+      <div class="spec-header-right">
+        <span class="meta-badge"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-circle-check"/></svg> WCAG 2.2 AA · 244/244</span>
+        <div class="segmented" role="group" aria-label="Theme switcher">
+          <button class="seg-btn is-active nen-focusable" data-theme-btn="light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-sun"/></svg> Light</button>
+          <button class="seg-btn nen-focusable" data-theme-btn="dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-moon"/></svg> Dark</button>
+          <button class="seg-btn nen-focusable" data-mode-btn="side-by-side"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-columns-2"/></svg> Split</button>
+          <button class="seg-btn nen-focusable" data-mode-btn="sample-page"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-notebook"/></svg> Sample Note</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="side-by-side-wrap">
+      <section class="sbs-pane" data-theme="light" data-paper="white">
+        <div class="sub-label">Light Theme · #F8F7FC + Crisp White Paper</div>
+        
+    <div class="sample-stage sample-stage-embed" data-sample-paper="auto">
+      <div class="canvas-topbar">
+        <div class="topbar-left">
+          <div class="window-traffic-clearance" aria-hidden="true"><span></span><span></span><span></span></div>
+          <button class="chrome-pill nen-glass nen-focusable" aria-label="Back to Library">
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-panel-left"/></svg>
+            <span>MATH 204</span>
+          </button>
+          <div class="sync-mini" title="Synced to Google Drive 1 minute ago">
+            <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-cloud-check"/></svg><span>Synced</span>
+          </div>
+        </div>
+
+        <div class="tool-capsule nen-glass" role="toolbar" aria-label="Writing tools">
+          <button class="tool-btn nen-focusable is-selected" aria-pressed="true" title="Fountain Pen (1)">
+            <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
+            <span class="ink-indicator" style="background:var(--ink-lavender)"></span>
+          </button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Highlighter (2)">
+            <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-highlighter"/></svg>
+            <span class="ink-indicator" style="background:var(--accent-brand)"></span>
+          </button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Eraser (3)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-eraser"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Lasso (4)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-lasso"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Smart Shapes (5)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-shapes"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Text (6)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-type"/></svg></button>
+          <span class="capsule-sep" aria-hidden="true"></span>
+          <button class="preset-slot nen-focusable is-selected" title="Preset 1: 0.45mm Obsidian" aria-pressed="true">
+            <span class="preset-dot" style="background:var(--ink-obsidian);width:9px;height:9px"></span>
+          </button>
+          <button class="preset-slot nen-focusable" title="Preset 2: 0.6mm Lavender" aria-pressed="false">
+            <span class="preset-dot" style="background:var(--ink-lavender);width:12px;height:12px"></span>
+          </button>
+          <button class="preset-slot nen-focusable" title="Preset 3: 0.5mm Teal" aria-pressed="false">
+            <span class="preset-dot" style="background:var(--ink-teal);width:10px;height:10px"></span>
+          </button>
+          <span class="capsule-sep" aria-hidden="true"></span>
+          <button class="tool-btn nen-focusable" title="Undo"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-undo-2"/></svg></button>
+          <button class="tool-btn nen-focusable" title="Redo"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-redo-2"/></svg></button>
+          <button class="tool-btn nen-focusable is-subtle-active" title="Apple Pencil Only" aria-pressed="true"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-pencil-only"/></svg></button>
+          <button class="tool-btn nen-focusable" title="Focus Mode"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-focus-mode"/></svg></button>
+        </div>
+
+        <div class="topbar-right">
+          <div class="rec-pill-mini nen-glass" role="region" aria-label="Audio recording">
+            <span class="rec-dot"></span>
+            <span class="rec-time">14:28</span>
+            <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-audio-lines"/></svg>
+          </div>
+          <button class="icon-circle nen-glass nen-focusable" aria-label="Export note"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-share"/></svg></button>
+          <button class="icon-circle nen-glass nen-focusable" aria-label="Page navigator"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-panel-right"/></svg></button>
+        </div>
+      </div>
+
+      <div class="paper-workspace">
+        <article class="note-paper" aria-label="Calculus II Integration by Parts lecture note">
+          <div class="note-margin-line" aria-hidden="true"></div>
+          <div class="note-meta-row">
+            <span>MATH 204 · Lecture 14</span>
+            <span>Dec 6, 2026 · Page 3 of 8</span>
+          </div>
+
+          <h2 class="note-heading">Calculus notes</h2>
+          <p class="note-subtitle">Integration by parts — product rule in reverse</p>
+
+          <div class="formula-block">
+            <div class="formula-hl-wrap">
+              <svg class="hl-stroke-svg" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M8 28 Q 145 36, 290 27 T 472 26" fill="none" stroke="var(--hl-lavender)" stroke-width="16" stroke-linecap="round" style="mix-blend-mode:var(--hl-blend)" />
+              </svg>
+              <div class="formula-math">
+                <span class="math-sym">∫</span> u&thinsp;dv &nbsp;=&nbsp; uv &nbsp;&minus;&nbsp; <span class="math-sym">∫</span> v&thinsp;du
+              </div>
+            </div>
+            <div class="formula-callout">
+              <span class="liate-badge">LIATE</span>
+              <span>Choose <em>u</em> in order: <strong>L</strong>og · <strong>I</strong>nverse trig · <strong>A</strong>lgebraic · <strong>T</strong>rig · <strong>E</strong>xponential</span>
+            </div>
+          </div>
+
+          <div class="note-two-col">
+            <div class="note-worked">
+              <div class="worked-label">Example 1 — Evaluate <span class="mono-inline">∫ x e<sup>x</sup> dx</span></div>
+              <div class="worked-steps">
+                <div class="step-line">
+                  <span class="ink-tag-blue">Let u = x</span>
+                  <span class="arrow-ink">→</span>
+                  <span class="ink-tag-blue">du = dx</span>
+                </div>
+                <div class="step-line">
+                  <span class="ink-tag-teal">dv = e<sup>x</sup> dx</span>
+                  <span class="arrow-ink">→</span>
+                  <span class="ink-tag-teal">v = e<sup>x</sup></span>
+                </div>
+                <div class="step-eq">
+                  <span class="hl-yellow-span">∫ x e<sup>x</sup> dx = x e<sup>x</sup> &minus; ∫ e<sup>x</sup> dx = e<sup>x</sup>(x &minus; 1) + C</span>
+                </div>
+                <p class="margin-handnote">Check by differentiating: (x&minus;1)e<sup>x</sup> + e<sup>x</sup> = x e<sup>x</sup> ✓</p>
+              </div>
+            </div>
+
+            <div class="note-graph-box">
+              <svg class="ink-graph-svg" viewBox="0 0 330 202" role="img" aria-label="Hand-drawn coordinate graph of y equals x times e to the x with shaded area equals 1">
+                <!-- Under-ink mint shaded integral region from x=0 to x=1 -->
+                <path d="M68 156 C114 154, 158 134, 204 82 L204 156 Z" fill="var(--hl-mint)" style="mix-blend-mode:var(--hl-blend)" />
+                <!-- Dashed vertical guide at x=1 -->
+                <line x1="204" y1="82" x2="204" y2="156" stroke="var(--ink-teal)" stroke-width="1.6" stroke-dasharray="4 4" />
+                <!-- Coordinate axes in brand adaptive lavender ink -->
+                <path d="M68 20 C67.6 70, 68.4 130, 68 182" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" />
+                <path d="M61 28 L68 18 L75 28" fill="none" stroke="var(--ink-lavender)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M28 156 C110 155.4, 214 156.4, 302 156" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" />
+                <path d="M292 149 L303 156 L292 163" fill="none" stroke="var(--ink-lavender)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <!-- Curve y = x e^x -->
+                <path d="M70 156 C116 153, 160 133, 206 80 C228 54, 244 33, 258 15" fill="none" stroke="var(--ink-lavender)" stroke-width="3.2" stroke-linecap="round" />
+                <!-- Point marker at (1, e) -->
+                <circle cx="204" cy="82" r="4.5" fill="var(--ink-teal)" stroke="var(--paper-surface)" stroke-width="1.8" />
+                <!-- Labels cleanly separated from curve -->
+                <text x="78" y="29" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="14">y</text>
+                <text x="294" y="176" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="14">x</text>
+                <text x="199" y="174" fill="var(--ink-teal)" font-family="var(--font-note-mono)" font-size="12" font-weight="600">1</text>
+                <text x="216" y="79" fill="var(--ink-lavender)" font-family="var(--font-note-serif)" font-style="italic" font-size="14.5" font-weight="600">y = x eˣ</text>
+                <text x="132" y="147" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="13" font-weight="600">Area = 1</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="note-bottom-bar">
+            <div class="paper-switcher" role="group" aria-label="Paper color preview">
+              <span class="paper-pill-lbl">Paper:</span>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="white" title="Crisp White" style="background:#FFFFFF"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="ivory" title="Warm Ivory" style="background:#FAF6EE"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="lavenderMist" title="Lavender Mist" style="background:#F5F2FC"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="dark" title="Night Slate" style="background:#222129"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="oled" title="True Black OLED" style="background:#000000"></button>
+            </div>
+            <div class="page-pill">Page 3 / 8 · 100%</div>
+          </div>
+        </article>
+      </div>
+
+      <div class="canvas-floating-footer">
+        <div class="toast-pill nen-glass" role="status">
+          <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-undo-2"/></svg>
+          <span>2-finger tap to Undo · 3-finger tap to Redo</span>
+        </div>
+        <button class="focus-puck nen-glass nen-focusable" title="Focus Mode puck" aria-label="Focus mode puck">
+          <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
+          <span class="puck-dot"></span>
+        </button>
+      </div>
+    </div>
+    
+      </section>
+      <section class="sbs-pane" data-theme="dark" data-paper="dark">
+        <div class="sub-label">Dark Theme · #191820 + Night Slate Paper</div>
+        
+    <div class="sample-stage sample-stage-embed" data-sample-paper="auto">
+      <div class="canvas-topbar">
+        <div class="topbar-left">
+          <div class="window-traffic-clearance" aria-hidden="true"><span></span><span></span><span></span></div>
+          <button class="chrome-pill nen-glass nen-focusable" aria-label="Back to Library">
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-panel-left"/></svg>
+            <span>MATH 204</span>
+          </button>
+          <div class="sync-mini" title="Synced to Google Drive 1 minute ago">
+            <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-cloud-check"/></svg><span>Synced</span>
+          </div>
+        </div>
+
+        <div class="tool-capsule nen-glass" role="toolbar" aria-label="Writing tools">
+          <button class="tool-btn nen-focusable is-selected" aria-pressed="true" title="Fountain Pen (1)">
+            <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
+            <span class="ink-indicator" style="background:var(--ink-lavender)"></span>
+          </button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Highlighter (2)">
+            <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-highlighter"/></svg>
+            <span class="ink-indicator" style="background:var(--accent-brand)"></span>
+          </button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Eraser (3)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-eraser"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Lasso (4)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-lasso"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Smart Shapes (5)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-shapes"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Text (6)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-type"/></svg></button>
+          <span class="capsule-sep" aria-hidden="true"></span>
+          <button class="preset-slot nen-focusable is-selected" title="Preset 1: 0.45mm Obsidian" aria-pressed="true">
+            <span class="preset-dot" style="background:var(--ink-obsidian);width:9px;height:9px"></span>
+          </button>
+          <button class="preset-slot nen-focusable" title="Preset 2: 0.6mm Lavender" aria-pressed="false">
+            <span class="preset-dot" style="background:var(--ink-lavender);width:12px;height:12px"></span>
+          </button>
+          <button class="preset-slot nen-focusable" title="Preset 3: 0.5mm Teal" aria-pressed="false">
+            <span class="preset-dot" style="background:var(--ink-teal);width:10px;height:10px"></span>
+          </button>
+          <span class="capsule-sep" aria-hidden="true"></span>
+          <button class="tool-btn nen-focusable" title="Undo"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-undo-2"/></svg></button>
+          <button class="tool-btn nen-focusable" title="Redo"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-redo-2"/></svg></button>
+          <button class="tool-btn nen-focusable is-subtle-active" title="Apple Pencil Only" aria-pressed="true"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-pencil-only"/></svg></button>
+          <button class="tool-btn nen-focusable" title="Focus Mode"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-focus-mode"/></svg></button>
+        </div>
+
+        <div class="topbar-right">
+          <div class="rec-pill-mini nen-glass" role="region" aria-label="Audio recording">
+            <span class="rec-dot"></span>
+            <span class="rec-time">14:28</span>
+            <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-audio-lines"/></svg>
+          </div>
+          <button class="icon-circle nen-glass nen-focusable" aria-label="Export note"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-share"/></svg></button>
+          <button class="icon-circle nen-glass nen-focusable" aria-label="Page navigator"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-panel-right"/></svg></button>
+        </div>
+      </div>
+
+      <div class="paper-workspace">
+        <article class="note-paper" aria-label="Calculus II Integration by Parts lecture note">
+          <div class="note-margin-line" aria-hidden="true"></div>
+          <div class="note-meta-row">
+            <span>MATH 204 · Lecture 14</span>
+            <span>Dec 6, 2026 · Page 3 of 8</span>
+          </div>
+
+          <h2 class="note-heading">Calculus notes</h2>
+          <p class="note-subtitle">Integration by parts — product rule in reverse</p>
+
+          <div class="formula-block">
+            <div class="formula-hl-wrap">
+              <svg class="hl-stroke-svg" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M8 28 Q 145 36, 290 27 T 472 26" fill="none" stroke="var(--hl-lavender)" stroke-width="16" stroke-linecap="round" style="mix-blend-mode:var(--hl-blend)" />
+              </svg>
+              <div class="formula-math">
+                <span class="math-sym">∫</span> u&thinsp;dv &nbsp;=&nbsp; uv &nbsp;&minus;&nbsp; <span class="math-sym">∫</span> v&thinsp;du
+              </div>
+            </div>
+            <div class="formula-callout">
+              <span class="liate-badge">LIATE</span>
+              <span>Choose <em>u</em> in order: <strong>L</strong>og · <strong>I</strong>nverse trig · <strong>A</strong>lgebraic · <strong>T</strong>rig · <strong>E</strong>xponential</span>
+            </div>
+          </div>
+
+          <div class="note-two-col">
+            <div class="note-worked">
+              <div class="worked-label">Example 1 — Evaluate <span class="mono-inline">∫ x e<sup>x</sup> dx</span></div>
+              <div class="worked-steps">
+                <div class="step-line">
+                  <span class="ink-tag-blue">Let u = x</span>
+                  <span class="arrow-ink">→</span>
+                  <span class="ink-tag-blue">du = dx</span>
+                </div>
+                <div class="step-line">
+                  <span class="ink-tag-teal">dv = e<sup>x</sup> dx</span>
+                  <span class="arrow-ink">→</span>
+                  <span class="ink-tag-teal">v = e<sup>x</sup></span>
+                </div>
+                <div class="step-eq">
+                  <span class="hl-yellow-span">∫ x e<sup>x</sup> dx = x e<sup>x</sup> &minus; ∫ e<sup>x</sup> dx = e<sup>x</sup>(x &minus; 1) + C</span>
+                </div>
+                <p class="margin-handnote">Check by differentiating: (x&minus;1)e<sup>x</sup> + e<sup>x</sup> = x e<sup>x</sup> ✓</p>
+              </div>
+            </div>
+
+            <div class="note-graph-box">
+              <svg class="ink-graph-svg" viewBox="0 0 330 202" role="img" aria-label="Hand-drawn coordinate graph of y equals x times e to the x with shaded area equals 1">
+                <!-- Under-ink mint shaded integral region from x=0 to x=1 -->
+                <path d="M68 156 C114 154, 158 134, 204 82 L204 156 Z" fill="var(--hl-mint)" style="mix-blend-mode:var(--hl-blend)" />
+                <!-- Dashed vertical guide at x=1 -->
+                <line x1="204" y1="82" x2="204" y2="156" stroke="var(--ink-teal)" stroke-width="1.6" stroke-dasharray="4 4" />
+                <!-- Coordinate axes in brand adaptive lavender ink -->
+                <path d="M68 20 C67.6 70, 68.4 130, 68 182" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" />
+                <path d="M61 28 L68 18 L75 28" fill="none" stroke="var(--ink-lavender)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M28 156 C110 155.4, 214 156.4, 302 156" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" />
+                <path d="M292 149 L303 156 L292 163" fill="none" stroke="var(--ink-lavender)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <!-- Curve y = x e^x -->
+                <path d="M70 156 C116 153, 160 133, 206 80 C228 54, 244 33, 258 15" fill="none" stroke="var(--ink-lavender)" stroke-width="3.2" stroke-linecap="round" />
+                <!-- Point marker at (1, e) -->
+                <circle cx="204" cy="82" r="4.5" fill="var(--ink-teal)" stroke="var(--paper-surface)" stroke-width="1.8" />
+                <!-- Labels cleanly separated from curve -->
+                <text x="78" y="29" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="14">y</text>
+                <text x="294" y="176" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="14">x</text>
+                <text x="199" y="174" fill="var(--ink-teal)" font-family="var(--font-note-mono)" font-size="12" font-weight="600">1</text>
+                <text x="216" y="79" fill="var(--ink-lavender)" font-family="var(--font-note-serif)" font-style="italic" font-size="14.5" font-weight="600">y = x eˣ</text>
+                <text x="132" y="147" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="13" font-weight="600">Area = 1</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="note-bottom-bar">
+            <div class="paper-switcher" role="group" aria-label="Paper color preview">
+              <span class="paper-pill-lbl">Paper:</span>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="white" title="Crisp White" style="background:#FFFFFF"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="ivory" title="Warm Ivory" style="background:#FAF6EE"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="lavenderMist" title="Lavender Mist" style="background:#F5F2FC"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="dark" title="Night Slate" style="background:#222129"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="oled" title="True Black OLED" style="background:#000000"></button>
+            </div>
+            <div class="page-pill">Page 3 / 8 · 100%</div>
+          </div>
+        </article>
+      </div>
+
+      <div class="canvas-floating-footer">
+        <div class="toast-pill nen-glass" role="status">
+          <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-undo-2"/></svg>
+          <span>2-finger tap to Undo · 3-finger tap to Redo</span>
+        </div>
+        <button class="focus-puck nen-glass nen-focusable" title="Focus Mode puck" aria-label="Focus mode puck">
+          <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
+          <span class="puck-dot"></span>
+        </button>
+      </div>
+    </div>
+    
+      </section>
+    </div>
+
+    <main id="specimen-main">
+      <!-- ================================================================
+           EXECUTIVE SHEET (Above-the-fold balanced for 1180x820 & 820x1180)
+           ================================================================ -->
+      <section class="exec-grid" aria-label="Design System Overview">
+        <!-- Row 1 Left: Brand, App Icons & Custom Glyphs -->
+        <article class="card exec-card span-4">
+          <div class="sec-head">
+            <h2 class="sec-title">Brand &amp; Custom Glyphs</h2>
+            <span class="sec-sub">Lucide v1.88.0 (ISC)</span>
+          </div>
+          <div class="icon-trio-sm">
+            <div class="icon-frame-sm">
+              <div class="squircle-sm"><svg class="brand-icon-svg" xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="NotEnoughNotes app icon">
+  <defs>
+    <!-- Full-bleed opaque lavender gradient (no transparency per iOS App Icon spec) -->
+    <linearGradient id="ai_bgGrad" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#B9A0F2" />
+      <stop offset="48%" stop-color="#8F6ED1" />
+      <stop offset="100%" stop-color="#5E3FA3" />
+    </linearGradient>
+    <radialGradient id="ai_bgGlow" cx="26%" cy="20%" r="65%">
+      <stop offset="0%" stop-color="#D7C8FA" stop-opacity="0.48" />
+      <stop offset="100%" stop-color="#5E3FA3" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="ai_pageFront" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F6F3FC" />
+    </linearGradient>
+    <linearGradient id="ai_dogEar" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E3D8FA" />
+      <stop offset="100%" stop-color="#F4F0FD" />
+    </linearGradient>
+    <linearGradient id="ai_inkWave" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#9373D1" />
+      <stop offset="100%" stop-color="#6948B3" />
+    </linearGradient>
+    <linearGradient id="ai_stylusBody" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#F6F3FD" />
+      <stop offset="100%" stop-color="#DCD2F5" />
+    </linearGradient>
+    <filter id="ai_cardShadow" x="-15%" y="-12%" width="135%" height="135%">
+      <feDropShadow dx="0" dy="26" stdDeviation="28" flood-color="#28164F" flood-opacity="0.30" />
+    </filter>
+    <filter id="ai_stylusShadow" x="-25%" y="-25%" width="155%" height="155%">
+      <feDropShadow dx="-12" dy="22" stdDeviation="20" flood-color="#26144C" flood-opacity="0.34" />
+    </filter>
+  </defs>
+
+  <!-- Opaque full-bleed background (iOS applies the squircle mask automatically) -->
+  <rect width="1024" height="1024" fill="url(#ai_bgGrad)" />
+  <rect width="1024" height="1024" fill="url(#ai_bgGlow)" />
+
+  <!-- Subtle stacked back sheet ("NotEnoughNotes" = endless layered pages) -->
+  <rect x="230" y="198" width="528" height="676" rx="70" fill="#E3D9FA" opacity="0.58" transform="rotate(3.5 494 536)" />
+
+  <!-- Primary notebook page with dog-ear fold -->
+  <g filter="url(#ai_cardShadow)">
+    <path d="M256 164 H612 L732 284 V788 C732 827.76 699.76 860 660 860 H256 C216.24 860 184 827.76 184 788 V236 C184 196.24 216.24 164 256 164 Z" fill="url(#ai_pageFront)" />
+    <!-- Subtle top lavender accent ribbon bookmark -->
+    <path d="M262 164 H322 V234 L292 214 L262 234 Z" fill="#9373D1" />
+    <!-- Dog-ear folded corner -->
+    <path d="M612 164 V246 C612 266.99 629.01 284 650 284 H732 L612 164 Z" fill="url(#ai_dogEar)" />
+    <path d="M612 246 C612 266.99 629.01 284 650 284 H732" fill="none" stroke="#D3C4F5" stroke-width="4" />
+
+    <!-- Calm ruled notebook lines -->
+    <g stroke="#E5DFF5" stroke-width="11" stroke-linecap="round">
+      <line x1="252" y1="346" x2="664" y2="346" />
+      <line x1="252" y1="452" x2="664" y2="452" />
+      <line x1="252" y1="558" x2="664" y2="558" />
+      <line x1="252" y1="664" x2="664" y2="664" />
+      <line x1="252" y1="770" x2="540" y2="770" />
+    </g>
+
+    <!-- Soft pastel lavender highlighter underline -->
+    <path d="M258 552 Q405 538 566 546" fill="none" stroke="#BCA5F2" stroke-width="34" stroke-linecap="round" opacity="0.52" />
+
+    <!-- Fluid handwritten lavender ink flourish -->
+    <path d="M266 534 C312 454, 360 452, 392 522 C416 574, 466 576, 514 504 C536 471, 562 478, 594 522" fill="none" stroke="url(#ai_inkWave)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+
+  <!-- Minimalist sculpted Apple Pencil resting diagonally at right -->
+  <g transform="translate(724 532) rotate(36)" filter="url(#ai_stylusShadow)">
+    <!-- Barrel -->
+    <rect x="-46" y="-264" width="92" height="404" rx="46" fill="url(#ai_stylusBody)" />
+    <!-- Top cap lavender accent ring -->
+    <rect x="-46" y="-202" width="92" height="26" fill="#BCA5F2" />
+    <rect x="-46" y="-176" width="92" height="6" fill="#9373D1" opacity="0.55" />
+    <!-- Subtle specular ridge along barrel -->
+    <rect x="-24" y="-154" width="14" height="270" rx="7" fill="#FFFFFF" opacity="0.72" />
+    <!-- Tapered cone -->
+    <path d="M-46 116 L-11 232 C-6 248 6 248 11 232 L46 116 Z" fill="#F2EDFC" />
+    <!-- Lavender precision nib tip -->
+    <path d="M-19 204 L-9 236 C-5 248 5 248 9 236 L19 204 Z" fill="#7151B8" />
+    <!-- Crisp collar seam -->
+    <line x1="-45" y1="116" x2="45" y2="116" stroke="#D1C2F2" stroke-width="5" />
+  </g>
+</svg></div>
+              <span class="icon-cap">iOS Squircle</span>
+            </div>
+            <div class="icon-frame-sm">
+              <div class="circle-sm"><svg class="brand-icon-svg" xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="NotEnoughNotes PWA maskable app icon">
+  <defs>
+    <linearGradient id="aim_bgGradM" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#B9A0F2" />
+      <stop offset="48%" stop-color="#8F6ED1" />
+      <stop offset="100%" stop-color="#5E3FA3" />
+    </linearGradient>
+    <radialGradient id="aim_bgGlowM" cx="28%" cy="22%" r="62%">
+      <stop offset="0%" stop-color="#D7C8FA" stop-opacity="0.46" />
+      <stop offset="100%" stop-color="#5E3FA3" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="aim_pageFrontM" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F6F3FC" />
+    </linearGradient>
+    <linearGradient id="aim_dogEarM" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E3D8FA" />
+      <stop offset="100%" stop-color="#F4F0FD" />
+    </linearGradient>
+    <linearGradient id="aim_inkWaveM" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#9373D1" />
+      <stop offset="100%" stop-color="#6948B3" />
+    </linearGradient>
+    <linearGradient id="aim_stylusBodyM" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#F6F3FD" />
+      <stop offset="100%" stop-color="#DCD2F5" />
+    </linearGradient>
+    <filter id="aim_cardShadowM" x="-15%" y="-12%" width="135%" height="135%">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#28164F" flood-opacity="0.30" />
+    </filter>
+    <filter id="aim_stylusShadowM" x="-25%" y="-25%" width="155%" height="155%">
+      <feDropShadow dx="-10" dy="18" stdDeviation="18" flood-color="#26144C" flood-opacity="0.34" />
+    </filter>
+  </defs>
+
+  <!-- Full-bleed opaque lavender backdrop for W3C maskable crop safety -->
+  <rect width="1024" height="1024" fill="url(#aim_bgGradM)" />
+  <rect width="1024" height="1024" fill="url(#aim_bgGlowM)" />
+
+  <!-- All foreground artwork scaled 0.78 inside the W3C 80% safe circle (r=409.6 centered at 512,512) -->
+  <g transform="translate(512 512) scale(0.78) translate(-512 -512)">
+    <rect x="230" y="198" width="528" height="676" rx="70" fill="#E3D9FA" opacity="0.58" transform="rotate(3.5 494 536)" />
+
+    <g filter="url(#aim_cardShadowM)">
+      <path d="M256 164 H612 L732 284 V788 C732 827.76 699.76 860 660 860 H256 C216.24 860 184 827.76 184 788 V236 C184 196.24 216.24 164 256 164 Z" fill="url(#aim_pageFrontM)" />
+      <path d="M262 164 H322 V234 L292 214 L262 234 Z" fill="#9373D1" />
+      <path d="M612 164 V246 C612 266.99 629.01 284 650 284 H732 L612 164 Z" fill="url(#aim_dogEarM)" />
+      <path d="M612 246 C612 266.99 629.01 284 650 284 H732" fill="none" stroke="#D3C4F5" stroke-width="4" />
+
+      <g stroke="#E5DFF5" stroke-width="11" stroke-linecap="round">
+        <line x1="252" y1="346" x2="664" y2="346" />
+        <line x1="252" y1="452" x2="664" y2="452" />
+        <line x1="252" y1="558" x2="664" y2="558" />
+        <line x1="252" y1="664" x2="664" y2="664" />
+        <line x1="252" y1="770" x2="540" y2="770" />
+      </g>
+
+      <path d="M258 552 Q405 538 566 546" fill="none" stroke="#BCA5F2" stroke-width="34" stroke-linecap="round" opacity="0.52" />
+      <path d="M266 534 C312 454, 360 452, 392 522 C416 574, 466 576, 514 504 C536 471, 562 478, 594 522" fill="none" stroke="url(#aim_inkWaveM)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+
+    <g transform="translate(724 532) rotate(36)" filter="url(#aim_stylusShadowM)">
+      <rect x="-46" y="-264" width="92" height="404" rx="46" fill="url(#aim_stylusBodyM)" />
+      <rect x="-46" y="-202" width="92" height="26" fill="#BCA5F2" />
+      <rect x="-46" y="-176" width="92" height="6" fill="#9373D1" opacity="0.55" />
+      <rect x="-24" y="-154" width="14" height="270" rx="7" fill="#FFFFFF" opacity="0.72" />
+      <path d="M-46 116 L-11 232 C-6 248 6 248 11 232 L46 116 Z" fill="#F2EDFC" />
+      <path d="M-19 204 L-9 236 C-5 248 5 248 9 236 L19 204 Z" fill="#7151B8" />
+      <line x1="-45" y1="116" x2="45" y2="116" stroke="#D1C2F2" stroke-width="5" />
+    </g>
+  </g>
+</svg><span class="safe-ring"></span></div>
+              <span class="icon-cap">PWA 80%</span>
+            </div>
+            <div class="icon-frame-sm">
+              <div class="squircle-sm mono-bg"><svg class="brand-icon-svg mono-svg" xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="NotEnoughNotes monochrome tinted app icon">
+  <defs>
+    <mask id="aimo_pageCutout">
+      <rect width="1024" height="1024" fill="#FFFFFF" />
+      <!-- Cut out stylus silhouette + quiet margin so the stylus separates cleanly in monochrome tinting -->
+      <g transform="translate(724 532) rotate(36)">
+        <rect x="-66" y="-284" width="132" height="430" rx="64" fill="#000000" />
+        <path d="M-64 116 L-16 254 C-8 274 8 274 16 254 L64 116 Z" fill="#000000" />
+      </g>
+      <!-- Cut out bookmark notch & ruled lines into negative space -->
+      <path d="M262 164 H322 V234 L292 214 L262 234 Z" fill="#000000" />
+      <g stroke="#000000" stroke-width="14" stroke-linecap="round">
+        <line x1="252" y1="346" x2="652" y2="346" />
+        <line x1="252" y1="452" x2="612" y2="452" />
+        <line x1="252" y1="664" x2="540" y2="664" />
+        <line x1="252" y1="770" x2="480" y2="770" />
+      </g>
+      <!-- Cut out expressive ink flourish -->
+      <path d="M266 544 C312 464, 360 462, 392 532 C416 584, 466 586, 514 514 C536 481, 562 488, 594 532" fill="none" stroke="#000000" stroke-width="32" stroke-linecap="round" stroke-linejoin="round" />
+    </mask>
+  </defs>
+
+  <!-- iPadOS 18+/26/27 Tinted & Monochrome template: pure currentColor (#FFFFFF default) alpha layers -->
+  <g fill="currentColor" color="#FFFFFF">
+    <!-- Subtle depth back sheet -->
+    <rect x="234" y="202" width="522" height="670" rx="70" opacity="0.28" transform="rotate(3.5 495 537)" mask="url(#aimo_pageCutout)" />
+
+    <!-- Primary notebook sheet -->
+    <path d="M256 164 H612 L732 284 V788 C732 827.76 699.76 860 660 860 H256 C216.24 860 184 827.76 184 788 V236 C184 196.24 216.24 164 256 164 Z" opacity="0.92" mask="url(#aimo_pageCutout)" />
+
+    <!-- Dog-ear highlight -->
+    <path d="M612 164 V246 C612 266.99 629.01 284 650 284 H732 L612 164 Z" opacity="0.45" />
+
+    <!-- Sculpted Apple Pencil foreground silhouette -->
+    <g transform="translate(724 532) rotate(36)">
+      <rect x="-46" y="-264" width="92" height="58" rx="46" opacity="0.96" />
+      <rect x="-46" y="-174" width="92" height="278" rx="14" opacity="0.96" />
+      <path d="M-46 122 L-10 236 C-5 248 5 248 10 236 L46 122 Z" opacity="0.72" />
+    </g>
+  </g>
+</svg></div>
+              <span class="icon-cap">Tinted</span>
+            </div>
+          </div>
+          <div class="glyph-strip"><div class="glyph-pill" title="Fountain"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-fountain-pen"/></svg><span>Fountain</span></div><div class="glyph-pill" title="Nib"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-calligraphy-nib"/></svg><span>Nib</span></div><div class="glyph-pill" title="Tape"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-study-tape"/></svg><span>Tape</span></div><div class="glyph-pill" title="Zoom"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-zoom-window"/></svg><span>Zoom</span></div><div class="glyph-pill" title="Pencil"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-pencil-only"/></svg><span>Pencil</span></div><div class="glyph-pill" title="Stroke"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-stroke-eraser"/></svg><span>Stroke</span></div><div class="glyph-pill" title="Partial"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-partial-eraser"/></svg><span>Partial</span></div><div class="glyph-pill" title="Focus"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-focus-mode"/></svg><span>Focus</span></div></div>
+        </article>
+
+        <!-- Row 1 Center: Palette, 5 Papers & Adaptive Ink -->
+        <article class="card exec-card span-4">
+          <div class="sec-head">
+            <h2 class="sec-title">Palette, Papers &amp; Ink</h2>
+            <span class="sec-sub">OKLCH Dark Adaptation</span>
+          </div>
+          
+      <div class="mini-sw-bar"><div class="mini-sw" style="background:#F5F2FD;color:#191820" title="50 #F5F2FD"><b>50</b><span>#F5F2FD</span></div><div class="mini-sw" style="background:#BCA5F2;color:#191820" title="300 #BCA5F2"><b>Light</b><span>#BCA5F2</span></div><div class="mini-sw" style="background:#9373D1;color:#FFFFFF" title="500 #9373D1"><b>Brand</b><span>#9373D1</span></div><div class="mini-sw" style="background:#7151B8;color:#FFFFFF" title="600 #7151B8"><b>AA</b><span>#7151B8</span></div><div class="mini-sw" style="background:#2E234A;color:#F5F3FA" title="900 #2E234A"><b>900</b><span>#2E234A</span></div></div>
+      <div class="mini-sw-bar"><div class="mini-sw" style="background:#FFFFFF;color:#191820" title="0 #FFFFFF"><b>Paper</b><span>#FFFFFF</span></div><div class="mini-sw" style="background:#F8F7FC;color:#191820" title="50 #F8F7FC"><b>Lt BG</b><span>#F8F7FC</span></div><div class="mini-sw" style="background:#565169;color:#FFFFFF" title="600 #565169"><b>600</b><span>#565169</span></div><div class="mini-sw" style="background:#222129;color:#F5F3FA" title="850 #222129"><b>Dk Surf</b><span>#222129</span></div><div class="mini-sw" style="background:#191820;color:#F5F3FA" title="950 #191820"><b>Dk BG</b><span>#191820</span></div></div>
+      <div class="mini-paper-row"><span class="mini-paper" style="background-color:#FFFFFF;color:#191820;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 7px,#E4E1EE 7px,#E4E1EE 8px)">White</span><span class="mini-paper" style="background-color:#FAF6EE;color:#191820;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 7px,#E6DFCE 7px,#E6DFCE 8px)">Ivory</span><span class="mini-paper" style="background-color:#F5F2FC;color:#191820;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 7px,#DFD7F2 7px,#DFD7F2 8px)">Mist</span><span class="mini-paper" style="background-color:#222129;color:#F4F2FA;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 7px,#33303E 7px,#33303E 8px)">Slate</span><span class="mini-paper" style="background-color:#000000;color:#F4F2FA;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 7px,#23212C 7px,#23212C 8px)">OLED</span></div>
+      <div class="mini-ink-strip">
+        <span class="mini-ink-lbl">12 Adaptive Pens (Lt/Dk)</span>
+        <div class="mini-ink-dots"><span class="mini-ink-pair" title="Obsidian: #191820 -> #F4F2FA"><i style="background:#191820"></i><i style="background:#F4F2FA"></i></span><span class="mini-ink-pair" title="Graphite: #544F66 -> #B8B2CC"><i style="background:#544F66"></i><i style="background:#B8B2CC"></i></span><span class="mini-ink-pair" title="Lavender: #7151B8 -> #BCA5F2"><i style="background:#7151B8"></i><i style="background:#BCA5F2"></i></span><span class="mini-ink-pair" title="Royal Indigo: #3D4DB7 -> #94A6FA"><i style="background:#3D4DB7"></i><i style="background:#94A6FA"></i></span><span class="mini-ink-pair" title="Cobalt Blue: #1D5EC4 -> #7BB4FF"><i style="background:#1D5EC4"></i><i style="background:#7BB4FF"></i></span><span class="mini-ink-pair" title="Deep Teal: #0E7278 -> #5AD4DC"><i style="background:#0E7278"></i><i style="background:#5AD4DC"></i></span><span class="mini-ink-pair" title="Forest Green: #1B7547 -> #64D99B"><i style="background:#1B7547"></i><i style="background:#64D99B"></i></span><span class="mini-ink-pair" title="Warm Ochre: #8D5900 -> #F5BE58"><i style="background:#8D5900"></i><i style="background:#F5BE58"></i></span><span class="mini-ink-pair" title="Burnt Sienna: #B54516 -> #FA9368"><i style="background:#B54516"></i><i style="background:#FA9368"></i></span><span class="mini-ink-pair" title="Crimson: #BD2B45 -> #FA7A90"><i style="background:#BD2B45"></i><i style="background:#FA7A90"></i></span><span class="mini-ink-pair" title="Berry Plum: #962B78 -> #EC8DCF"><i style="background:#962B78"></i><i style="background:#EC8DCF"></i></span><span class="mini-ink-pair" title="Espresso: #6A4632 -> #D5A88F"><i style="background:#6A4632"></i><i style="background:#D5A88F"></i></span></div>
+      </div>
+    
+        </article>
+
+        <!-- Row 1 Right: Typography & Note Fonts -->
+        <article class="card exec-card span-4 p-order-3">
+          <div class="sec-head">
+            <h2 class="sec-title">Typography &amp; Note Faces</h2>
+            <span class="sec-sub">SF Pro / Inter · rem</span>
+          </div>
+          <div class="type-compact">
+            <div class="tc-row"><span style="font-size:20px;font-weight:700;letter-spacing:-0.02em">Calculus II Seminar</span><span class="tc-meta">32pt / 700</span></div>
+            <div class="tc-row"><span style="font-size:16.5px;font-weight:600;color:var(--text-accent-large)">Integration by Parts</span><span class="tc-meta">24pt / 600</span></div>
+            <div class="tc-row"><span style="font-size:13.5px">17pt body · tabular 0123456789</span><span class="tc-meta">17pt / 400</span></div>
+          </div>
+          <div class="note-fonts-mini">
+            <div class="nf-chip" style="font-family:var(--font-note-sans)"><small>Sans · Inter</small>Clean outlines</div>
+            <div class="nf-chip" style="font-family:var(--font-note-serif);font-style:italic"><small>Serif · Newsreader</small>Theorem 4.2</div>
+            <div class="nf-chip" style="font-family:var(--font-note-mono);font-size:11px"><small>Mono · JetBrains</small>dx = 1e-4;</div>
+            <div class="nf-chip" style="font-family:var(--font-note-hand)"><small>Hand · Patrick Hand</small>Remember +C!</div>
+          </div>
+        </article>
+
+        <!-- Row 2 Left: Floating Toolbar Capsule, Presets, Focus Puck & Radial Menu -->
+        <article class="card exec-card span-7 p-span-12 p-order-5">
+          <div class="sec-head">
+            <h2 class="sec-title">Floating Capsule, Presets &amp; Pencil Pro Radial</h2>
+            <span class="sec-sub">52pt dockable pill · 44×44pt targets · Concentric radii</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+            <div style="display:flex;flex-direction:column;gap:8px;flex:1;min-width:260px">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <div class="tool-capsule tool-capsule-sm nen-glass">
+                  <button class="tool-btn is-selected nen-focusable"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-fountain-pen"/></svg><span class="ink-indicator" style="background:var(--ink-lavender)"></span></button>
+                  <button class="tool-btn nen-focusable"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-highlighter"/></svg></button>
+                  <button class="tool-btn nen-focusable"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-eraser"/></svg></button>
+                  <button class="tool-btn nen-focusable"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-lasso"/></svg></button>
+                  <button class="tool-btn nen-focusable"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-shapes"/></svg></button>
+                  <span class="capsule-sep"></span>
+                  <button class="preset-slot is-selected nen-focusable"><span class="preset-dot preset-dot-obsidian" style="background:var(--ink-obsidian);width:8px;height:8px"></span></button>
+                  <button class="preset-slot nen-focusable"><span class="preset-dot preset-dot-lavender" style="background:var(--ink-lavender);width:11px;height:11px"></span></button>
+                  <button class="preset-slot nen-focusable"><span class="preset-dot preset-dot-teal" style="background:var(--ink-teal);width:9px;height:9px"></span></button>
+                  <span class="capsule-sep"></span>
+                  <button class="tool-btn nen-focusable"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-undo-2"/></svg></button>
+                </div>
+                <button class="focus-puck nen-glass nen-focusable" aria-label="Focus puck"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#cg-fountain-pen"/></svg><span class="puck-dot"></span></button>
+              </div>
+              <!-- Lavender Glass Material trio -->
+              <div class="glass-stage">
+                <div class="mat-tile nen-glass">
+                  <strong>Lavender Glass</strong>
+                  <span>blur(20px) · spec. rim</span>
+                  <b>AA ≥ 4.54:1</b>
+                </div>
+                <div class="mat-tile mat-rt">
+                  <strong>Tinted Solid</strong>
+                  <span>Reduced transp.</span>
+                  <b>iPadOS 27</b>
+                </div>
+                <div class="mat-tile mat-hc">
+                  <strong>High Contrast</strong>
+                  <span>1.5px crisp edge</span>
+                  <b>AAA 16:1+</b>
+                </div>
+              </div>
+            </div>
+            <!-- Pencil Pro Radial Quick Menu -->
+            <div class="radial-menu nen-glass" role="menu" aria-label="Pencil Pro Radial Quick Menu">
+              <div class="radial-orbit"></div>
+              <div class="radial-hub"><svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-sparkles"/></svg><span>Pro</span></div>
+              <button class="radial-slot radial-slot-t is-aimed nen-focusable" style="top:6px;left:61px"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#cg-fountain-pen"/></svg></button>
+              <button class="radial-slot radial-slot-tr nen-focusable" style="top:34px;right:10px"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-highlighter"/></svg></button>
+              <button class="radial-slot radial-slot-br nen-focusable" style="bottom:34px;right:10px"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#cg-stroke-eraser"/></svg></button>
+              <button class="radial-slot radial-slot-b nen-focusable" style="bottom:6px;left:61px"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-lasso"/></svg></button>
+              <button class="radial-slot radial-slot-bl nen-focusable" style="bottom:34px;left:10px"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-undo-2"/></svg></button>
+              <button class="radial-slot radial-slot-tl nen-focusable" style="top:34px;left:10px"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-pipette"/></svg></button>
+            </div>
+          </div>
+        </article>
+
+        <!-- Row 2 Right: Controls & Interactive States -->
+        <article class="card exec-card span-5 p-span-12 p-order-6">
+          <div class="sec-head">
+            <h2 class="sec-title">Controls &amp; States</h2>
+            <span class="sec-sub">Focus ring · Switch · Slider · Stepper</span>
+          </div>
+          <div class="comp-row">
+            <button class="btn btn-primary nen-focusable"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-file-plus"/></svg> New Note</button>
+            <button class="btn btn-secondary nen-focusable">Export</button>
+            <button class="btn btn-primary is-focus-demo nen-focusable">Focused</button>
+            <button class="btn btn-secondary" disabled>Disabled</button>
+          </div>
+          <div class="comp-row">
+            <div class="field-wrap is-focused">
+              <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-search"/></svg>
+              <input type="text" value="Integration by parts" aria-label="Search notes" readonly />
+            </div>
+            <div class="stepper">
+              <button aria-label="Decrease">−</button><span>34 pt</span><button aria-label="Increase">+</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div class="switch-row"><span>Scribble Erase</span><span class="switch-track is-on"><span class="switch-thumb"></span></span></div>
+              <div class="switch-row"><span>Left-Handed</span><span class="switch-track"><span class="switch-thumb"></span></span></div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-secondary)"><span>Stabilization</span><strong style="color:var(--text-primary);font-family:var(--font-note-mono)">64%</strong></div>
+              <div class="slider-bar"><div class="slider-fill"></div><div class="slider-knob"></div></div>
+              <div class="segmented" style="width:100%">
+                <button class="seg-btn is-active" style="flex:1;justify-content:center;min-height:26px;font-size:11px">Ruled</button>
+                <button class="seg-btn" style="flex:1;justify-content:center;min-height:26px;font-size:11px">Grid</button>
+                <button class="seg-btn" style="flex:1;justify-content:center;min-height:26px;font-size:11px">Dot</button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Row 3 Left: Library Cards, Folder, Tags & Sync -->
+        <article class="card exec-card span-7 p-span-12 p-order-7">
+          <div class="sec-head">
+            <h2 class="sec-title">Library Covers, #Tags &amp; Google Drive Sync States</h2>
+            <span class="sec-sub">Decoupled papers · Zero-data-loss CRDT</span>
+          </div>
+          <div class="nb-mini-grid">
+            <div class="nb-card is-selected">
+              <div class="nb-cover nb-cover-lines">
+                <span style="font-size:11px;font-weight:700;color:#7151B8">Calculus II</span>
+                <span style="font-family:var(--font-note-serif);font-size:12.5px">∫ u dv = uv − ∫ v du</span>
+              </div>
+              <div class="nb-meta"><strong>Calculus II</strong><span>8 pages · Synced</span></div>
+            </div>
+            <div class="nb-card">
+              <div class="nb-cover nb-cover-dark">
+                <span style="font-size:11px;font-weight:700;color:#BCA5F2">Linear Algebra</span>
+                <span style="font-family:var(--font-note-mono);font-size:10.5px;color:#5AD4DC">Av = λv</span>
+              </div>
+              <div class="nb-meta"><strong>Linear Algebra</strong><span>14 pages · 1h ago</span></div>
+            </div>
+            <div class="nb-card">
+              <div class="nb-cover nb-cover-ivory">
+                <span style="font-size:11px;font-weight:700;color:#1B7547">Organic Chem</span>
+                <span style="font-family:var(--font-note-hand);font-size:12px">SN2 inversion →</span>
+              </div>
+              <div class="nb-meta"><strong>Organic Chem</strong><span>22 pages · Yesterday</span></div>
+            </div>
+          </div>
+          <div class="sync-grid">
+            <span class="status-pill st-ok"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-cloud-check"/></svg> Synced</span>
+            <span class="status-pill st-info"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-refresh-cw"/></svg> Syncing 3…</span>
+            <span class="status-pill st-warn"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-cloud-off"/></svg> Offline · 4</span>
+            <span class="status-pill st-warn"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-cloud-backup"/></svg> Merged</span>
+            <span class="status-pill st-err"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-cloud-exclamation-point"/></svg> Re-auth</span>
+            <span class="tag-chip is-active"><svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-check"/></svg> #calculus</span>
+            <span class="tag-chip">#exam-prep</span>
+          </div>
+        </article>
+
+        <!-- Row 3 Right: Recording Pill, Progress, Gesture Card & Shortcuts -->
+        <article class="card exec-card span-5 p-order-4">
+          <div class="sec-head">
+            <h2 class="sec-title">Audio Pill, Onboarding &amp; Shortcuts</h2>
+            <span class="sec-sub">Synced ink replay · Welcome Note</span>
+          </div>
+          <div class="comp-row" style="justify-content:space-between">
+            <div class="rec-pill nen-glass">
+              <span class="rec-dot"></span>
+              <span class="rec-time">08:42</span>
+              <span class="wave-bars" aria-hidden="true"><i style="height:5px"></i><i style="height:12px"></i><i style="height:8px"></i><i style="height:14px"></i><i style="height:6px"></i></span>
+              <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-pause"/></svg>
+            </div>
+            <div style="flex:1;min-width:130px">
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);margin-bottom:4px"><span>Export PDF</span><strong style="color:var(--text-primary)">68%</strong></div>
+              <div class="prog-track"><div class="prog-fill"></div></div>
+            </div>
+          </div>
+          <div class="tut-mini nen-glass">
+            <div class="tut-top">
+              <span class="tut-step">Welcome Note · 2/5</span>
+              <span class="tut-check"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-circle-check"/></svg> Done</span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <span style="font-size:12px;font-weight:600">2-finger tap Undo</span>
+              <span style="display:inline-flex;gap:4px;align-items:center;font-size:11px;color:var(--text-secondary)">
+                <kbd>⌘</kbd><kbd>Z</kbd> &nbsp;Focus <kbd>⌘</kbd><kbd>.</kbd> &nbsp;Tools <kbd>1</kbd>–<kbd>6</kbd>
+              </span>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- ================================================================
+           FULL INTERACTIVE REFERENCE CATALOG (Below the fold)
+           ================================================================ -->
+      <div class="catalog-divider">Complete Token &amp; Component Reference Catalog</div>
+
+      <section class="deep-grid">
+        <article class="card span-12">
+          <div class="sec-head">
+            <h2 class="sec-title">Full Lavender &amp; Neutral Scales + All 5 Paper Templates</h2>
+            <span class="sec-sub">Exact tokens.json values</span>
+          </div>
+          <div class="scale-row"><div class="scale-chip" style="background:#F5F2FD;color:#191820"><div class="scale-step">50</div><div class="scale-hex">#F5F2FD</div></div><div class="scale-chip" style="background:#EBE4FA;color:#191820"><div class="scale-step">100</div><div class="scale-hex">#EBE4FA</div></div><div class="scale-chip" style="background:#D6C7F7;color:#191820"><div class="scale-step">200</div><div class="scale-hex">#D6C7F7</div></div><div class="scale-chip" style="background:#BCA5F2;color:#191820"><div class="scale-step">300<span class="swatch-tag" style="color:#191820;border-color:#19182044">Brand Light</span></div><div class="scale-hex">#BCA5F2</div></div><div class="scale-chip" style="background:#A88BE3;color:#FFFFFF"><div class="scale-step">400</div><div class="scale-hex">#A88BE3</div></div><div class="scale-chip" style="background:#9373D1;color:#FFFFFF"><div class="scale-step">500<span class="swatch-tag" style="color:#FFFFFF;border-color:#FFFFFF44">Brand Core</span></div><div class="scale-hex">#9373D1</div></div><div class="scale-chip" style="background:#7151B8;color:#FFFFFF"><div class="scale-step">600<span class="swatch-tag" style="color:#FFFFFF;border-color:#FFFFFF44">Light AA</span></div><div class="scale-hex">#7151B8</div></div><div class="scale-chip" style="background:#5E40A3;color:#FFFFFF"><div class="scale-step">700</div><div class="scale-hex">#5E40A3</div></div><div class="scale-chip" style="background:#422B78;color:#FFFFFF"><div class="scale-step">800</div><div class="scale-hex">#422B78</div></div><div class="scale-chip" style="background:#2E234A;color:#FFFFFF"><div class="scale-step">900</div><div class="scale-hex">#2E234A</div></div><div class="scale-chip" style="background:#1F1833;color:#FFFFFF"><div class="scale-step">950</div><div class="scale-hex">#1F1833</div></div></div>
+          <div class="scale-row"><div class="scale-chip" style="background:#FFFFFF;color:#191820"><div class="scale-step">0</div><div class="scale-hex">#FFFFFF</div></div><div class="scale-chip" style="background:#F8F7FC;color:#191820"><div class="scale-step">50 · Light BG</div><div class="scale-hex">#F8F7FC</div></div><div class="scale-chip" style="background:#F0EEF7;color:#191820"><div class="scale-step">100</div><div class="scale-hex">#F0EEF7</div></div><div class="scale-chip" style="background:#D6D2E3;color:#191820"><div class="scale-step">200</div><div class="scale-hex">#D6D2E3</div></div><div class="scale-chip" style="background:#8C85A3;color:#F5F3FA"><div class="scale-step">400</div><div class="scale-hex">#8C85A3</div></div><div class="scale-chip" style="background:#6D6882;color:#F5F3FA"><div class="scale-step">500</div><div class="scale-hex">#6D6882</div></div><div class="scale-chip" style="background:#565169;color:#F5F3FA"><div class="scale-step">600</div><div class="scale-hex">#565169</div></div><div class="scale-chip" style="background:#322F3F;color:#F5F3FA"><div class="scale-step">750</div><div class="scale-hex">#322F3F</div></div><div class="scale-chip" style="background:#2B2936;color:#F5F3FA"><div class="scale-step">800</div><div class="scale-hex">#2B2936</div></div><div class="scale-chip" style="background:#222129;color:#F5F3FA"><div class="scale-step">850 · Dark Paper</div><div class="scale-hex">#222129</div></div><div class="scale-chip" style="background:#191820;color:#F5F3FA"><div class="scale-step">950 · Dark BG</div><div class="scale-hex">#191820</div></div></div>
+          <div class="paper-row"><div class="paper-swatch-card"><div class="paper-mini" style="background-color:#FFFFFF;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 15px,#E4E1EE 15px,#E4E1EE 16px);"><span style="color:#7151B8">f(x)</span><span style="color:#191820">dx</span></div><div class="paper-meta"><strong>Crisp White</strong><span>#FFFFFF · ruled</span></div></div><div class="paper-swatch-card"><div class="paper-mini" style="background-color:#FAF6EE;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 15px,#E6DFCE 15px,#E6DFCE 16px);"><span style="color:#7151B8">f(x)</span><span style="color:#191820">dx</span></div><div class="paper-meta"><strong>Warm Ivory</strong><span>#FAF6EE · ruled</span></div></div><div class="paper-swatch-card"><div class="paper-mini" style="background-color:#F5F2FC;background-image:radial-gradient(#B6A5DE 1.2px,transparent 1.2px);background-size:14px 14px;"><span style="color:#7151B8">f(x)</span><span style="color:#191820">dx</span></div><div class="paper-meta"><strong>Lavender Mist</strong><span>#F5F2FC · dot</span></div></div><div class="paper-swatch-card"><div class="paper-mini" style="background-color:#222129;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 15px,#33303E 15px,#33303E 16px);"><span style="color:#BCA5F2">f(x)</span><span style="color:#F4F2FA">dx</span></div><div class="paper-meta"><strong>Night Slate</strong><span>#222129 · ruled</span></div></div><div class="paper-swatch-card"><div class="paper-mini" style="background-color:#000000;background-image:linear-gradient(to right,#1D1B25 1px,transparent 1px),linear-gradient(to bottom,#1D1B25 1px,transparent 1px);background-size:14px 14px;"><span style="color:#BCA5F2">f(x)</span><span style="color:#F4F2FA">dx</span></div><div class="paper-meta"><strong>True Black (OLED)</strong><span>#000000 · grid</span></div></div></div>
+        </article>
+
+        <article class="card span-12">
+          <div class="sec-head">
+            <h2 class="sec-title">Adaptive Ink Matrix — 12 Curated Pens, 8 Okabe-Ito &amp; 6 Highlighters</h2>
+            <span class="sec-sub">Every pair verified ≥ 4.5:1 AA on all 5 papers</span>
+          </div>
+          <div class="ink-grid"><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#191820"></i></span><span class="ink-half" style="background:#222129"><i style="background:#F4F2FA"></i></span></div><div class="ink-name">Obsidian</div><div class="ink-hexes">#191820 → #F4F2FA</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#544F66"></i></span><span class="ink-half" style="background:#222129"><i style="background:#B8B2CC"></i></span></div><div class="ink-name">Graphite</div><div class="ink-hexes">#544F66 → #B8B2CC</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#7151B8"></i></span><span class="ink-half" style="background:#222129"><i style="background:#BCA5F2"></i></span></div><div class="ink-name">Lavender</div><div class="ink-hexes">#7151B8 → #BCA5F2</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#3D4DB7"></i></span><span class="ink-half" style="background:#222129"><i style="background:#94A6FA"></i></span></div><div class="ink-name">Royal Indigo</div><div class="ink-hexes">#3D4DB7 → #94A6FA</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#1D5EC4"></i></span><span class="ink-half" style="background:#222129"><i style="background:#7BB4FF"></i></span></div><div class="ink-name">Cobalt Blue</div><div class="ink-hexes">#1D5EC4 → #7BB4FF</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#0E7278"></i></span><span class="ink-half" style="background:#222129"><i style="background:#5AD4DC"></i></span></div><div class="ink-name">Deep Teal</div><div class="ink-hexes">#0E7278 → #5AD4DC</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#1B7547"></i></span><span class="ink-half" style="background:#222129"><i style="background:#64D99B"></i></span></div><div class="ink-name">Forest Green</div><div class="ink-hexes">#1B7547 → #64D99B</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#8D5900"></i></span><span class="ink-half" style="background:#222129"><i style="background:#F5BE58"></i></span></div><div class="ink-name">Warm Ochre</div><div class="ink-hexes">#8D5900 → #F5BE58</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#B54516"></i></span><span class="ink-half" style="background:#222129"><i style="background:#FA9368"></i></span></div><div class="ink-name">Burnt Sienna</div><div class="ink-hexes">#B54516 → #FA9368</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#BD2B45"></i></span><span class="ink-half" style="background:#222129"><i style="background:#FA7A90"></i></span></div><div class="ink-name">Crimson</div><div class="ink-hexes">#BD2B45 → #FA7A90</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#962B78"></i></span><span class="ink-half" style="background:#222129"><i style="background:#EC8DCF"></i></span></div><div class="ink-name">Berry Plum</div><div class="ink-hexes">#962B78 → #EC8DCF</div></div><div class="ink-pair"><div class="ink-split"><span class="ink-half" style="background:#FFFFFF"><i style="background:#6A4632"></i></span><span class="ink-half" style="background:#222129"><i style="background:#D5A88F"></i></span></div><div class="ink-name">Espresso</div><div class="ink-hexes">#6A4632 → #D5A88F</div></div></div>
+          <div class="sub-label" style="margin-top:4px">Okabe-Ito Colorblind-Safe Preset</div>
+          <div class="oi-row"><div class="oi-chip"><span class="oi-dots"><i style="background:#14131A;box-shadow:0 0 0 2px #FFFFFF"></i><i style="background:#F4F2FA;box-shadow:0 0 0 2px #222129"></i></span><span>Black</span></div><div class="oi-chip"><span class="oi-dots"><i style="background:#9A5B00;box-shadow:0 0 0 2px #FFFFFF"></i><i style="background:#F2AE30;box-shadow:0 0 0 2px #222129"></i></span><span>Orange</span></div><div class="oi-chip"><span class="oi-dots"><i style="background:#1B6B9B;box-shadow:0 0 0 2px #FFFFFF"></i><i style="background:#6EC4F5;box-shadow:0 0 0 2px #222129"></i></span><span>Sky Blue</span></div><div class="oi-chip"><span class="oi-dots"><i style="background:#007857;box-shadow:0 0 0 2px #FFFFFF"></i><i style="background:#38CCA0;box-shadow:0 0 0 2px #222129"></i></span><span>Bluish Green</span></div><div class="oi-chip"><span class="oi-dots"><i style="background:#7D6F00;box-shadow:0 0 0 2px #FFFFFF"></i><i style="background:#F0E442;box-shadow:0 0 0 2px #222129"></i></span><span>Ochre Yellow</span></div><div class="oi-chip"><span class="oi-dots"><i style="background:#00649E;box-shadow:0 0 0 2px #FFFFFF"></i><i style="background:#62B3EB;box-shadow:0 0 0 2px #222129"></i></span><span>Deep Blue</span></div><div class="oi-chip"><span class="oi-dots"><i style="background:#B84900;box-shadow:0 0 0 2px #FFFFFF"></i><i style="background:#F58642;box-shadow:0 0 0 2px #222129"></i></span><span>Vermilion</span></div><div class="oi-chip"><span class="oi-dots"><i style="background:#994C78;box-shadow:0 0 0 2px #FFFFFF"></i><i style="background:#E395C2;box-shadow:0 0 0 2px #222129"></i></span><span>Reddish Purple</span></div></div>
+          <div class="sub-label" style="margin-top:4px">Under-Ink Highlighters (Light: multiply · Dark: screen)</div>
+          <div class="hl-row"><div class="hl-card"><div class="hl-strip hl-strip-light"><mark style="background:#FCE87A8F;color:#191820">∫ u dv</mark></div><div class="hl-strip hl-strip-dark"><mark style="background:#C9A5226B;color:#F4F2FA">∫ u dv</mark></div><div class="hl-label">Sunbeam Yellow</div></div><div class="hl-card"><div class="hl-strip hl-strip-light"><mark style="background:#CBB6F78F;color:#191820">∫ u dv</mark></div><div class="hl-strip hl-strip-dark"><mark style="background:#8E6FD46B;color:#F4F2FA">∫ u dv</mark></div><div class="hl-label">Lavender Glow</div></div><div class="hl-card"><div class="hl-strip hl-strip-light"><mark style="background:#9BEAC88F;color:#191820">∫ u dv</mark></div><div class="hl-strip hl-strip-dark"><mark style="background:#33A6786B;color:#F4F2FA">∫ u dv</mark></div><div class="hl-label">Mint Leaf</div></div><div class="hl-card"><div class="hl-strip hl-strip-light"><mark style="background:#9ED5FA8F;color:#191820">∫ u dv</mark></div><div class="hl-strip hl-strip-dark"><mark style="background:#398FD16B;color:#F4F2FA">∫ u dv</mark></div><div class="hl-label">Sky Mist</div></div><div class="hl-card"><div class="hl-strip hl-strip-light"><mark style="background:#FBC1998F;color:#191820">∫ u dv</mark></div><div class="hl-strip hl-strip-dark"><mark style="background:#CC72416B;color:#F4F2FA">∫ u dv</mark></div><div class="hl-label">Peach Coral</div></div><div class="hl-card"><div class="hl-strip hl-strip-light"><mark style="background:#F8B3CC8F;color:#191820">∫ u dv</mark></div><div class="hl-strip hl-strip-dark"><mark style="background:#C458816B;color:#F4F2FA">∫ u dv</mark></div><div class="hl-label">Rose Quartz</div></div></div>
+        </article>
+
+        <article class="card span-6">
+          <div class="sec-head">
+            <h2 class="sec-title">Overlays — Context Menu, Dialog &amp; Undo Toast</h2>
+            <span class="sec-sub">Concentric 16→12pt radii</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="ctx-menu nen-glass" role="menu">
+              <button class="ctx-item is-hover"><span class="ctx-item-l"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-copy"/></svg> Duplicate</span><span class="ctx-kbd">⌘D</span></button>
+              <button class="ctx-item"><span class="ctx-item-l"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-sparkles"/></svg> Convert to Text</span><span class="ctx-kbd">⇧⌘T</span></button>
+              <button class="ctx-item"><span class="ctx-item-l"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-lock"/></svg> Lock Object</span><span class="ctx-kbd">⌘L</span></button>
+              <div class="ctx-div"></div>
+              <button class="ctx-item is-danger"><span class="ctx-item-l"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-trash"/></svg> Delete</span><span class="ctx-kbd">⌫</span></button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <div class="dialog-card">
+                <h4>Move notebook to Trash?</h4>
+                <p>Recoverable for 30 days locally and in Google Drive.</p>
+                <div style="display:flex;justify-content:flex-end;gap:6px">
+                  <button class="btn btn-secondary">Cancel</button>
+                  <button class="btn btn-danger">Trash</button>
+                </div>
+              </div>
+              <div class="toast-pill nen-glass" style="justify-content:space-between">
+                <span style="display:inline-flex;align-items:center;gap:6px"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-undo-2"/></svg> Undid stroke</span>
+                <strong style="color:var(--text-accent);font-size:12px">Redo</strong>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card span-6">
+          <div class="sec-head">
+            <h2 class="sec-title">Page Navigator &amp; Page Thumbnails</h2>
+            <span class="sec-sub">Pages · Outlines · Bookmarks</span>
+          </div>
+          <div class="segmented" style="width:100%">
+            <button class="seg-btn is-active" style="flex:1;justify-content:center">Pages (8)</button>
+            <button class="seg-btn" style="flex:1;justify-content:center">Outlines</button>
+            <button class="seg-btn" style="flex:1;justify-content:center">Bookmarks</button>
+          </div>
+          <div class="page-nav-thumbs">
+            <div class="thumb-tile">
+              <div class="thumb-page"></div>
+              <span class="thumb-num">Page 2</span>
+            </div>
+            <div class="thumb-tile is-current">
+              <div class="thumb-page"><span class="thumb-bm"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-bookmark-check"/></svg></span></div>
+              <span class="thumb-num">Page 3 · Active</span>
+            </div>
+            <div class="thumb-tile">
+              <div class="thumb-page"></div>
+              <span class="thumb-num">Page 4</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card span-12">
+          <div class="sec-head">
+            <h2 class="sec-title">Interactive Sample Note Canvas</h2>
+            <span class="sec-sub">Switch paper color independently of chrome theme</span>
+          </div>
+          
+    <div class="sample-stage sample-stage-embed" data-sample-paper="auto">
+      <div class="canvas-topbar">
+        <div class="topbar-left">
+          <div class="window-traffic-clearance" aria-hidden="true"><span></span><span></span><span></span></div>
+          <button class="chrome-pill nen-glass nen-focusable" aria-label="Back to Library">
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-panel-left"/></svg>
+            <span>MATH 204</span>
+          </button>
+          <div class="sync-mini" title="Synced to Google Drive 1 minute ago">
+            <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-cloud-check"/></svg><span>Synced</span>
+          </div>
+        </div>
+
+        <div class="tool-capsule nen-glass" role="toolbar" aria-label="Writing tools">
+          <button class="tool-btn nen-focusable is-selected" aria-pressed="true" title="Fountain Pen (1)">
+            <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
+            <span class="ink-indicator" style="background:var(--ink-lavender)"></span>
+          </button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Highlighter (2)">
+            <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-highlighter"/></svg>
+            <span class="ink-indicator" style="background:var(--accent-brand)"></span>
+          </button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Eraser (3)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-eraser"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Lasso (4)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-lasso"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Smart Shapes (5)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-shapes"/></svg></button>
+          <button class="tool-btn nen-focusable" aria-pressed="false" title="Text (6)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-type"/></svg></button>
+          <span class="capsule-sep" aria-hidden="true"></span>
+          <button class="preset-slot nen-focusable is-selected" title="Preset 1: 0.45mm Obsidian" aria-pressed="true">
+            <span class="preset-dot" style="background:var(--ink-obsidian);width:9px;height:9px"></span>
+          </button>
+          <button class="preset-slot nen-focusable" title="Preset 2: 0.6mm Lavender" aria-pressed="false">
+            <span class="preset-dot" style="background:var(--ink-lavender);width:12px;height:12px"></span>
+          </button>
+          <button class="preset-slot nen-focusable" title="Preset 3: 0.5mm Teal" aria-pressed="false">
+            <span class="preset-dot" style="background:var(--ink-teal);width:10px;height:10px"></span>
+          </button>
+          <span class="capsule-sep" aria-hidden="true"></span>
+          <button class="tool-btn nen-focusable" title="Undo"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-undo-2"/></svg></button>
+          <button class="tool-btn nen-focusable" title="Redo"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-redo-2"/></svg></button>
+          <button class="tool-btn nen-focusable is-subtle-active" title="Apple Pencil Only" aria-pressed="true"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-pencil-only"/></svg></button>
+          <button class="tool-btn nen-focusable" title="Focus Mode"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-focus-mode"/></svg></button>
+        </div>
+
+        <div class="topbar-right">
+          <div class="rec-pill-mini nen-glass" role="region" aria-label="Audio recording">
+            <span class="rec-dot"></span>
+            <span class="rec-time">14:28</span>
+            <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-audio-lines"/></svg>
+          </div>
+          <button class="icon-circle nen-glass nen-focusable" aria-label="Export note"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-share"/></svg></button>
+          <button class="icon-circle nen-glass nen-focusable" aria-label="Page navigator"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-panel-right"/></svg></button>
+        </div>
+      </div>
+
+      <div class="paper-workspace">
+        <article class="note-paper" aria-label="Calculus II Integration by Parts lecture note">
+          <div class="note-margin-line" aria-hidden="true"></div>
+          <div class="note-meta-row">
+            <span>MATH 204 · Lecture 14</span>
+            <span>Dec 6, 2026 · Page 3 of 8</span>
+          </div>
+
+          <h2 class="note-heading">Calculus notes</h2>
+          <p class="note-subtitle">Integration by parts — product rule in reverse</p>
+
+          <div class="formula-block">
+            <div class="formula-hl-wrap">
+              <svg class="hl-stroke-svg" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M8 28 Q 145 36, 290 27 T 472 26" fill="none" stroke="var(--hl-lavender)" stroke-width="16" stroke-linecap="round" style="mix-blend-mode:var(--hl-blend)" />
+              </svg>
+              <div class="formula-math">
+                <span class="math-sym">∫</span> u&thinsp;dv &nbsp;=&nbsp; uv &nbsp;&minus;&nbsp; <span class="math-sym">∫</span> v&thinsp;du
+              </div>
+            </div>
+            <div class="formula-callout">
+              <span class="liate-badge">LIATE</span>
+              <span>Choose <em>u</em> in order: <strong>L</strong>og · <strong>I</strong>nverse trig · <strong>A</strong>lgebraic · <strong>T</strong>rig · <strong>E</strong>xponential</span>
+            </div>
+          </div>
+
+          <div class="note-two-col">
+            <div class="note-worked">
+              <div class="worked-label">Example 1 — Evaluate <span class="mono-inline">∫ x e<sup>x</sup> dx</span></div>
+              <div class="worked-steps">
+                <div class="step-line">
+                  <span class="ink-tag-blue">Let u = x</span>
+                  <span class="arrow-ink">→</span>
+                  <span class="ink-tag-blue">du = dx</span>
+                </div>
+                <div class="step-line">
+                  <span class="ink-tag-teal">dv = e<sup>x</sup> dx</span>
+                  <span class="arrow-ink">→</span>
+                  <span class="ink-tag-teal">v = e<sup>x</sup></span>
+                </div>
+                <div class="step-eq">
+                  <span class="hl-yellow-span">∫ x e<sup>x</sup> dx = x e<sup>x</sup> &minus; ∫ e<sup>x</sup> dx = e<sup>x</sup>(x &minus; 1) + C</span>
+                </div>
+                <p class="margin-handnote">Check by differentiating: (x&minus;1)e<sup>x</sup> + e<sup>x</sup> = x e<sup>x</sup> ✓</p>
+              </div>
+            </div>
+
+            <div class="note-graph-box">
+              <svg class="ink-graph-svg" viewBox="0 0 330 202" role="img" aria-label="Hand-drawn coordinate graph of y equals x times e to the x with shaded area equals 1">
+                <!-- Under-ink mint shaded integral region from x=0 to x=1 -->
+                <path d="M68 156 C114 154, 158 134, 204 82 L204 156 Z" fill="var(--hl-mint)" style="mix-blend-mode:var(--hl-blend)" />
+                <!-- Dashed vertical guide at x=1 -->
+                <line x1="204" y1="82" x2="204" y2="156" stroke="var(--ink-teal)" stroke-width="1.6" stroke-dasharray="4 4" />
+                <!-- Coordinate axes in brand adaptive lavender ink -->
+                <path d="M68 20 C67.6 70, 68.4 130, 68 182" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" />
+                <path d="M61 28 L68 18 L75 28" fill="none" stroke="var(--ink-lavender)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M28 156 C110 155.4, 214 156.4, 302 156" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" />
+                <path d="M292 149 L303 156 L292 163" fill="none" stroke="var(--ink-lavender)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <!-- Curve y = x e^x -->
+                <path d="M70 156 C116 153, 160 133, 206 80 C228 54, 244 33, 258 15" fill="none" stroke="var(--ink-lavender)" stroke-width="3.2" stroke-linecap="round" />
+                <!-- Point marker at (1, e) -->
+                <circle cx="204" cy="82" r="4.5" fill="var(--ink-teal)" stroke="var(--paper-surface)" stroke-width="1.8" />
+                <!-- Labels cleanly separated from curve -->
+                <text x="78" y="29" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="14">y</text>
+                <text x="294" y="176" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="14">x</text>
+                <text x="199" y="174" fill="var(--ink-teal)" font-family="var(--font-note-mono)" font-size="12" font-weight="600">1</text>
+                <text x="216" y="79" fill="var(--ink-lavender)" font-family="var(--font-note-serif)" font-style="italic" font-size="14.5" font-weight="600">y = x eˣ</text>
+                <text x="132" y="147" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="13" font-weight="600">Area = 1</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="note-bottom-bar">
+            <div class="paper-switcher" role="group" aria-label="Paper color preview">
+              <span class="paper-pill-lbl">Paper:</span>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="white" title="Crisp White" style="background:#FFFFFF"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="ivory" title="Warm Ivory" style="background:#FAF6EE"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="lavenderMist" title="Lavender Mist" style="background:#F5F2FC"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="dark" title="Night Slate" style="background:#222129"></button>
+              <button class="paper-dot-btn nen-focusable" data-set-paper="oled" title="True Black OLED" style="background:#000000"></button>
+            </div>
+            <div class="page-pill">Page 3 / 8 · 100%</div>
+          </div>
+        </article>
+      </div>
+
+      <div class="canvas-floating-footer">
+        <div class="toast-pill nen-glass" role="status">
+          <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-undo-2"/></svg>
+          <span>2-finger tap to Undo · 3-finger tap to Redo</span>
+        </div>
+        <button class="focus-puck nen-glass nen-focusable" title="Focus Mode puck" aria-label="Focus mode puck">
+          <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
+          <span class="puck-dot"></span>
+        </button>
+      </div>
+    </div>
+    
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const body = document.body;
+      const params = new URLSearchParams(window.location.search);
+
+      function syncPaperDots(stage, paper) {
+        stage.querySelectorAll("[data-set-paper]").forEach((b) => {
+          b.classList.toggle("is-active", b.dataset.setPaper === paper);
+        });
+      }
+
+      function applyTheme(theme) {
+        root.setAttribute("data-theme", theme);
+        document.querySelectorAll("[data-sample-paper]").forEach((el) => {
+          if (!el.dataset.pinnedPaper) {
+            const p = theme === "dark" ? "dark" : "white";
+            el.setAttribute("data-paper", p);
+            syncPaperDots(el, p);
+          }
+        });
+        document.querySelectorAll("[data-theme-btn]").forEach((btn) => {
+          btn.classList.toggle("is-active", btn.dataset.themeBtn === theme && body.dataset.mode === "specimen");
+        });
+      }
+
+      function applyMode(mode) {
+        body.setAttribute("data-mode", mode);
+        document.querySelectorAll("[data-mode-btn]").forEach((btn) => {
+          btn.classList.toggle("is-active", btn.dataset.modeBtn === mode);
+        });
+        if (mode === "specimen") {
+          applyTheme(root.getAttribute("data-theme") || "light");
+        }
+      }
+
+      const initTheme = params.get("theme") === "dark" ? "dark" : "light";
+      const initMode = params.get("mode") || "specimen";
+      const initPaper = params.get("paper");
+
+      applyTheme(initTheme);
+      applyMode(initMode);
+      if (initPaper) {
+        document.querySelectorAll("[data-sample-paper]").forEach((el) => {
+          el.dataset.pinnedPaper = initPaper;
+          el.setAttribute("data-paper", initPaper);
+          syncPaperDots(el, initPaper);
+        });
+      }
+
+      document.querySelectorAll("[data-theme-btn]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          applyMode("specimen");
+          applyTheme(btn.dataset.themeBtn);
+        });
+      });
+      document.querySelectorAll("[data-mode-btn]").forEach((btn) => {
+        btn.addEventListener("click", () => applyMode(btn.dataset.modeBtn));
+      });
+      document.querySelectorAll("[data-set-paper]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const stage = btn.closest("[data-sample-paper]");
+          if (!stage) return;
+          const p = btn.dataset.setPaper;
+          stage.dataset.pinnedPaper = p;
+          stage.setAttribute("data-paper", p);
+          syncPaperDots(stage, p);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

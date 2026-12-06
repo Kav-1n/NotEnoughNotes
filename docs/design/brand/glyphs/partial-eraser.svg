@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <!-- Partial / precision eraser: lifts a clean gap out of a continuous stroke -->
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+  <path d="M11 19.5h2" stroke-dasharray="1.5 2" />
+</svg>

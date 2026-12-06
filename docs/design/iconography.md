@@ -1,0 +1,154 @@
+# NotEnoughNotes Iconography & Brand Assets
+
+*Icon library: **Lucide v1.88.0** (`lucide` / `lucide-react` / `lucide-static`) · License: **ISC** · Verified 2026-12-06 against `registry.npmjs.org` and `lucide-static@1.88.0/icon-nodes.json` (2,181 icons).*  
+*Custom glyphs & brand masters: [`docs/design/brand/`](./brand/) (original work, MIT / project-owned).*
+
+---
+
+## 1. Visual Rules, Sizes & Optical Alignment
+
+| Rule | Standard | Rationale |
+|---|---|---|
+| **Artboard & Live Area** | `24×24` viewBox, `2px` minimum optical margin (`20×20` live zone) | Matches Lucide 1.88.0 exactly so standard and custom glyphs sit seamlessly side by side. |
+| **Optical Geometry** | Circles up to `20px`, squares `18px`, wide rectangles `20×14px` | Equalizes visual mass across mixed shapes inside a single toolbar row. |
+| **Stroke Width** | **`1.75px`** at `20px` and `24px`; **`2.0px`** at `16px` | Calm, crisp editorial stroke weight at iPad Retina 2× without thinning out on 1× desktop displays. |
+| **Caps & Joins** | `stroke-linecap="round"`, `stroke-linejoin="round"`, `fill="none"` | Harmonizes with concentric rounded capsules and smooth vector ink. |
+| **Render Size vs. Hitbox** | `16px` (`size.iconSm`) for inline badges/metadata; **`20px`** (`size.iconMd`) for toolbar & controls inside **`≥ 44×44 pt`** hit targets; `24px` (`size.iconLg`) for Pencil Pro radial quick menu & empty states. | Icons remain delicate and calm while touch accuracy meets Apple HIG. |
+| **Color & Selected State** | Default icons use `icon.primary` (`#2D2A3A` light / `#EAE6F5` dark) or `icon.accent` (`#9373D1` / `#BCA5F2`). Active/selected toolbar tools sit inside a `bg.selected` lavender pill with `icon.accentActive` (`#7151B8` light / `#D4C4FA` dark) plus a subtle `1.5px` stroke-width/color reinforcement—never rely on color alone for color-bearing tools (pair with stroke dot/underline indicator). | Satisfies WCAG 2.2 SC 1.4.1 (Use of Color) and SC 1.4.11 (≥ 3:1 UI contrast). |
+| **RTL & Left-Handed Mirroring** | Directional navigation icons (`chevron-left`, `undo-2`, `redo-2`, `panel-left`) respect layout direction; pen/nib icons stay tilted top-right to bottom-left unless user opts into left-handed glyph mirroring. | Natural writing orientation without breaking universal undo/redo muscle memory. |
+
+> **Lucide v1.x Naming Note for Implementers (B0–B15):** Lucide v1.88.0 finalized several v0.x renames. Always use the verified v1.88.0 names below (`trash`, `lock-open`, `rotate-ccw-clock`, `cloud-exclamation-point`, `triangle-exclamation-point`, `circle-exclamation-point`, `circle-question-mark`, `ellipsis`, `circle-person-arms-spread`).
+
+---
+
+## 2. Verified Lucide v1.88.0 Icon Mapping
+
+Every icon name in the tables below was verified directly against `lucide-static@1.88.0/icon-nodes.json` on 2026-12-06.
+
+### 2.1 Writing & Canvas Tools
+| Function | Lucide Icon Name | React Component | Notes |
+|---|---|---|---|
+| **Ballpoint Pen** *(default)* | `pencil` | `<Pencil />` | Matches reference visual direction |
+| **Monoline / Gel Pen** | `pen` | `<Pen />` | Secondary pen preset |
+| **Highlighter** | `highlighter` | `<Highlighter />` | Matches reference visual direction |
+| **Eraser** *(generic)* | `eraser` | `<Eraser />` | Matches reference; pair with custom `stroke-eraser` / `partial-eraser` in popover |
+| **Lasso (Freeform)** | `lasso` | `<Lasso />` | Matches reference visual direction |
+| **Lasso (Active / Filtered)** | `lasso-select` | `<LassoSelect />` | Used when selection filter is active |
+| **Smart Shapes** | `shapes` | `<Shapes />` | Matches reference visual direction |
+| **Typed Text / Text Box** | `type` | `<Type />` | Toggle typed text tool |
+| **Ruler** | `ruler` | `<Ruler />` | Straightedge with angle readout |
+| **Pan / Read-Only Hand** | `hand` | `<Hand />` | Non-inking navigation & link-tap mode |
+| **Laser Pointer** | `laser` | `<Laser />` | Presentation mode dot/trail pointer |
+| **Insert Image** | `image-plus` | `<ImagePlus />` | Photo library / drag-drop media |
+| **Scan Document** | `camera` | `<Camera />` | Camera document scan |
+| **Sticky Note** | `sticky-note` | `<StickyNote />` | Floating note card |
+| **Stickers / Elements** | `sticker` | `<Sticker />` | Reusable saved ink groups |
+| **Eyedropper** | `pipette` | `<Pipette />` | Pick color from canvas or PDF |
+| **Color Palette** | `palette` | `<Palette />` | Open full swatch & OKLCH picker |
+| **Smart Ink / Shape Assist** | `sparkles` | `<Sparkles />` | Stabilization / snap toggle |
+| **Zoom In / Zoom Out** | `zoom-in` / `zoom-out` | `<ZoomIn />` / `<ZoomOut />` | Single-pointer parity for pinch-zoom |
+
+### 2.2 History & Object Manipulation
+| Function | Lucide Icon Name | React Component | Notes |
+|---|---|---|---|
+| **Undo** | `undo-2` | `<Undo2 />` | Matches reference; 1-tap parity for 2-finger tap |
+| **Redo** | `redo-2` | `<Redo2 />` | 1-tap parity for 3-finger tap |
+| **Duplicate / Copy** | `copy` | `<Copy />` | Selection bar & page actions |
+| **Paste** | `clipboard-paste` | `<ClipboardPaste />` | Canvas context menu |
+| **Cut** | `scissors` | `<Scissors />` | Selection bar |
+| **Delete / Trash** | `trash` | `<Trash />` | v1.x canonical name (replaces `trash-2`) |
+| **Rotate Page / Selection** | `rotate-cw` / `rotate-ccw` | `<RotateCw />` / `<RotateCcw />` | 90° page rotation & object rotate |
+| **Layers / Ink Order** | `layers` | `<Layers />` | Future layers / PDF overlay toggle |
+| **Lock / Unlock Object** | `lock` / `lock-open` | `<Lock />` / `<LockOpen />` | Prevent accidental lasso selection |
+| **Pin / Unpin Preset or Note** | `pin` / `pin-off` | `<Pin />` / `<PinOff />` | Pin Favorites or top-of-folder notes |
+
+### 2.3 Document, Audio & Sharing
+| Function | Lucide Icon Name | React Component | Notes |
+|---|---|---|---|
+| **Record Audio** | `mic` / `mic-off` | `<Mic />` / `<MicOff />` | Stroke-synced lecture recording |
+| **Audio Playback** | `play` / `pause` | `<Play />` / `<Pause />` | Synced ink replay controls |
+| **Audio Waveform** | `audio-lines` | `<AudioLines />` | Recording pill & timestamp marker |
+| **Audio Skip ±10 s** | `skip-back` / `skip-forward` | `<SkipBack />` / `<SkipForward />` | Scrubbing during replay |
+| **Share / Export** | `share` | `<Share />` | iPadOS share sheet / PDF export |
+| **Export / Import File** | `download` / `upload` | `<Download />` / `<Upload />` | Local backup & `.nen` import |
+| **New Page / Template** | `file-plus` | `<FilePlus />` | Insert page after current |
+| **Page Outline / TOC** | `file-text` | `<FileText />` | PDF TOC & headings outline |
+| **In-Note Search** | `file-search` | `<FileSearch />` | Search OCR, typed & PDF text |
+| **Print** | `printer` | `<Printer />` | AirPrint export |
+| **Bookmark Page** | `bookmark` / `bookmark-check` | `<Bookmark />` / `<BookmarkCheck />` | Quick jump in page navigator |
+| **Internal Note Link** | `link` / `external-link` | `<Link />` / `<ExternalLink />` | Cross-note hyperlinks & URLs |
+| **Show / Hide Layers or Tape** | `eye` / `eye-off` | `<Eye />` / `<EyeOff />` | Reveal all Study Tape covers |
+
+### 2.4 Library & Navigation
+| Function | Lucide Icon Name | React Component | Notes |
+|---|---|---|---|
+| **Folder / New Folder / Open** | `folder`, `folder-plus`, `folder-open` | `<Folder />`, `<FolderPlus />`, `<FolderOpen />` | Unlimited nested folders |
+| **Notebook / Quick Note** | `notebook`, `notebook-pen` | `<Notebook />`, `<NotebookPen />` | Library notebook item & New Note CTA |
+| **Reading / Page Spread** | `book-open` | `<BookOpen />` | Two-page spread or reading view |
+| **Toggle Sidebar** | `panel-left`, `panel-left-close` | `<PanelLeft />`, `<PanelLeftClose />` | Floating inset library sidebar |
+| **Page Navigator / Inspector** | `panel-right` | `<PanelRight />` | Thumbnails & Outlines drawer |
+| **Split-Note View** | `columns-2` | `<Columns2 />` | Side-by-side notes at ≥ 1024 pt |
+| **Dock Toolbar Edge** | `dock` | `<Dock />` | Switch top / bottom / left / right dock |
+| **Grid / List View** | `layout-grid` / `list` | `<LayoutGrid />` / `<List />` | Library display toggle |
+| **Global Search** | `search` | `<Search />` | Search field leading icon |
+| **Tool Tuning / Filter / Sort** | `sliders-horizontal`, `list-filter`, `arrow-up-down` | `<SlidersHorizontal />`, `<ListFilter />`, `<ArrowUpDown />` | Stabilization, tag filter, sort order |
+| **Native `#Tags`** | `tag` / `tags` | `<Tag />` / `<Tags />` | Cross-folder tagging |
+| **Favorites / Recents** | `star` / `clock` | `<Star />` / `<Clock />` | Smart sidebar sections |
+| **Navigation & Overflow** | `chevron-left`, `chevron-right`, `chevron-down`, `ellipsis`, `ellipsis-vertical` | `<ChevronLeft />`, … `<Ellipsis />` | Disclosure & overflow menus |
+| **Add / Close / Confirm / Drag** | `plus`, `x`, `check`, `grip-vertical` | `<Plus />`, `<X />`, `<Check />`, `<GripVertical />` | Standard UI actions & reorder handle |
+
+### 2.5 Sync, Status, Settings & Help
+| Function | Lucide Icon Name | React Component | Notes |
+|---|---|---|---|
+| **Google Drive: Synced** | `cloud-check` | `<CloudCheck />` | Pair with `status.success` + "Synced" text |
+| **Google Drive: Syncing** | `refresh-cw` | `<RefreshCw />` | Rotates smoothly (static under Reduced Motion) |
+| **Google Drive: Offline** | `cloud-off` | `<CloudOff />` | Pair with `status.warning` + queued change count |
+| **Google Drive: Conflict / Error** | `cloud-exclamation-point` | `<CloudExclamationPoint />` | Pair with `status.warning` (resolved) or `status.danger` (error) |
+| **Backup / Snapshot** | `cloud-backup` | `<CloudBackup />` | Drive snapshot indicator |
+| **Version History** | `rotate-ccw-clock` | `<RotateCcwClock />` | Local & Drive snapshots (v1.x `history` replacement) |
+| **Status Badges** | `circle-check`, `triangle-exclamation-point`, `circle-exclamation-point`, `info` | `<CircleCheck />`, `<TriangleExclamationPoint />`, … | Always paired with non-color text label |
+| **Gesture Cheat Sheet / Help** | `circle-question-mark` | `<CircleQuestionMark />` | Opens `?` Gesture Studio & Welcome Note |
+| **Keyboard Shortcuts HUD** | `keyboard` | `<Keyboard />` | Opens `⌘/` shortcut overlay |
+| **Settings** | `settings` | `<Settings />` | App preferences sheet |
+| **Theme Switcher** | `sun`, `moon`, `monitor` | `<Sun />`, `<Moon />`, `<Monitor />` | Light / Dark / System |
+| **High Contrast / Tinted Chrome** | `contrast` | `<Contrast />` | iPadOS 27 Tinted Chrome & contrast controls |
+| **Accessibility Settings** | `circle-person-arms-spread` | `<CirclePersonArmsSpread />` | Colorblind palette, handedness, Dynamic Type |
+
+---
+
+## 3. Custom Glyphs (`docs/design/brand/glyphs/`)
+
+Eight domain-specific note-taking glyphs unavailable in Lucide are authored as original 24×24 SVGs matching Lucide's exact `1.75` stroke weight, `round` caps/joins, and `2px` optical inset:
+
+| File | Purpose | Visual Motif |
+|---|---|---|
+| [`fountain-pen.svg`](./brand/glyphs/fountain-pen.svg) | Pressure-sensitive Fountain Pen | Faceted nib angled 45° with breather hole and central ink slit |
+| [`calligraphy-nib.svg`](./brand/glyphs/calligraphy-nib.svg) | Barrel-roll Calligraphy / Reed Nib | Broad oblique italic chisel nib with ink channel and baseline stroke |
+| [`study-tape.svg`](./brand/glyphs/study-tape.svg) | Active-Recall Study Tape | Perforated masking tape strip with diagonal translucent hatch lines |
+| [`zoom-window.svg`](./brand/glyphs/zoom-window.svg) | Magnified Auto-Advancing Zoom Box | Small source focus box linked to wide ruled magnified writing frame |
+| [`pencil-only.svg`](./brand/glyphs/pencil-only.svg) | Apple Pencil Only (Palm Rejection) | Stylus paired with crossed-out fingertip gesture icon |
+| [`stroke-eraser.svg`](./brand/glyphs/stroke-eraser.svg) | Whole-Stroke Eraser Mode | Angled eraser lifting an entire dashed ink curve |
+| [`partial-eraser.svg`](./brand/glyphs/partial-eraser.svg) | Precision / Partial Eraser Mode | Angled eraser removing a clean middle segment of a continuous stroke |
+| [`focus-mode.svg`](./brand/glyphs/focus-mode.svg) | 4-Finger / 1-Tap Focus Mode | Four minimal corner expand brackets framing an uncluttered page |
+
+---
+
+## 4. Original App Icon & Wordmark Masters (`docs/design/brand/`)
+
+| Asset | File | Specification |
+|---|---|---|
+| **iOS / iPadOS App Icon** | [`app-icon.svg`](./brand/app-icon.svg) | `1024×1024` full-bleed opaque artboard (zero transparency; iOS applies squircle mask). Features a luminous lavender-to-deep-plum gradient backdrop (`#B9A0F2` → `#5E3FA3`), stacked notebook sheets with a folded dog-ear corner, subtle bookmark ribbon, calm ruled lines, a lavender highlighter wash + handwritten ink flourish, and a minimalist sculpted Apple Pencil resting diagonally at 36°. |
+| **PWA Maskable Icon** | [`app-icon-maskable.svg`](./brand/app-icon-maskable.svg) | `1024×1024` opaque full-bleed background with all foreground artwork scaled to `0.78×` centered cleanly inside the W3C **80% safe circle** (`r = 409.6`), preventing clipping under circular, squircle, or rounded-square masks. |
+| **Monochrome / Tinted Icon** | [`app-icon-mono.svg`](./brand/app-icon-mono.svg) | `1024×1024` layered `currentColor` (`#FFFFFF` default) alpha silhouette with negative-space cutouts for iPadOS 18+/26/27 Tinted and Dark home-screen icons. |
+| **Light Wordmark Lockup** | [`wordmark-light.svg`](./brand/wordmark-light.svg) | Compact `44×44` original notebook+stylus mark + **"NotEnoughNotes"** (`#191820`, Plus Jakarta Sans Bold) + **"Made by Kav1n"** (`#565169`, 13 pt UI regular) directly beneath. |
+| **Dark Wordmark Lockup** | [`wordmark-dark.svg`](./brand/wordmark-dark.svg) | Dark-chrome lockup (`#2E234A` mark container, `#BCA5F2` linework, `#F5F3FA` wordmark, `#BEB8CF` *"Made by Kav1n"*). |
+
+### Brand Clearspace & Minimum Size Rules
+- Maintain at least `0.5×` icon-mark height (`≥ 16 pt`) clear space around the wordmark lockup; never place the wordmark inside the writing canvas chrome once a note is open (display it in the Library header, Welcome Note, About sheet, and splash screen).
+- Minimum wordmark render width: `180 pt` (below that—such as `320 pt` compact sidebar headers—display the `32×32 pt` brand mark alone).
+
+---
+
+## 5. Asset Licenses
+- **Lucide Icons (`v1.88.0`):** ISC License — © Lucide Contributors (https://lucide.dev/license). Free for commercial and open-source use; retain license notice in distributed builds.
+- **Custom Glyphs, App Icon & Wordmarks:** Original vector artwork authored for NotEnoughNotes; project-owned (MIT / repository license).

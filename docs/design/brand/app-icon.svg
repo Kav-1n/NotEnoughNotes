@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="NotEnoughNotes app icon">
+  <defs>
+    <!-- Full-bleed opaque lavender gradient (no transparency per iOS App Icon spec) -->
+    <linearGradient id="bgGrad" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#B9A0F2" />
+      <stop offset="48%" stop-color="#8F6ED1" />
+      <stop offset="100%" stop-color="#5E3FA3" />
+    </linearGradient>
+    <radialGradient id="bgGlow" cx="26%" cy="20%" r="65%">
+      <stop offset="0%" stop-color="#D7C8FA" stop-opacity="0.48" />
+      <stop offset="100%" stop-color="#5E3FA3" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="pageFront" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F6F3FC" />
+    </linearGradient>
+    <linearGradient id="dogEar" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E3D8FA" />
+      <stop offset="100%" stop-color="#F4F0FD" />
+    </linearGradient>
+    <linearGradient id="inkWave" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#9373D1" />
+      <stop offset="100%" stop-color="#6948B3" />
+    </linearGradient>
+    <linearGradient id="stylusBody" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#F6F3FD" />
+      <stop offset="100%" stop-color="#DCD2F5" />
+    </linearGradient>
+    <filter id="cardShadow" x="-15%" y="-12%" width="135%" height="135%">
+      <feDropShadow dx="0" dy="26" stdDeviation="28" flood-color="#28164F" flood-opacity="0.30" />
+    </filter>
+    <filter id="stylusShadow" x="-25%" y="-25%" width="155%" height="155%">
+      <feDropShadow dx="-12" dy="22" stdDeviation="20" flood-color="#26144C" flood-opacity="0.34" />
+    </filter>
+  </defs>
+
+  <!-- Opaque full-bleed background (iOS applies the squircle mask automatically) -->
+  <rect width="1024" height="1024" fill="url(#bgGrad)" />
+  <rect width="1024" height="1024" fill="url(#bgGlow)" />
+
+  <!-- Subtle stacked back sheet ("NotEnoughNotes" = endless layered pages) -->
+  <rect x="230" y="198" width="528" height="676" rx="70" fill="#E3D9FA" opacity="0.58" transform="rotate(3.5 494 536)" />
+
+  <!-- Primary notebook page with dog-ear fold -->
+  <g filter="url(#cardShadow)">
+    <path d="M256 164 H612 L732 284 V788 C732 827.76 699.76 860 660 860 H256 C216.24 860 184 827.76 184 788 V236 C184 196.24 216.24 164 256 164 Z" fill="url(#pageFront)" />
+    <!-- Subtle top lavender accent ribbon bookmark -->
+    <path d="M262 164 H322 V234 L292 214 L262 234 Z" fill="#9373D1" />
+    <!-- Dog-ear folded corner -->
+    <path d="M612 164 V246 C612 266.99 629.01 284 650 284 H732 L612 164 Z" fill="url(#dogEar)" />
+    <path d="M612 246 C612 266.99 629.01 284 650 284 H732" fill="none" stroke="#D3C4F5" stroke-width="4" />
+
+    <!-- Calm ruled notebook lines -->
+    <g stroke="#E5DFF5" stroke-width="11" stroke-linecap="round">
+      <line x1="252" y1="346" x2="664" y2="346" />
+      <line x1="252" y1="452" x2="664" y2="452" />
+      <line x1="252" y1="558" x2="664" y2="558" />
+      <line x1="252" y1="664" x2="664" y2="664" />
+      <line x1="252" y1="770" x2="540" y2="770" />
+    </g>
+
+    <!-- Soft pastel lavender highlighter underline -->
+    <path d="M258 552 Q405 538 566 546" fill="none" stroke="#BCA5F2" stroke-width="34" stroke-linecap="round" opacity="0.52" />
+
+    <!-- Fluid handwritten lavender ink flourish -->
+    <path d="M266 534 C312 454, 360 452, 392 522 C416 574, 466 576, 514 504 C536 471, 562 478, 594 522" fill="none" stroke="url(#inkWave)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+
+  <!-- Minimalist sculpted Apple Pencil resting diagonally at right -->
+  <g transform="translate(724 532) rotate(36)" filter="url(#stylusShadow)">
+    <!-- Barrel -->
+    <rect x="-46" y="-264" width="92" height="404" rx="46" fill="url(#stylusBody)" />
+    <!-- Top cap lavender accent ring -->
+    <rect x="-46" y="-202" width="92" height="26" fill="#BCA5F2" />
+    <rect x="-46" y="-176" width="92" height="6" fill="#9373D1" opacity="0.55" />
+    <!-- Subtle specular ridge along barrel -->
+    <rect x="-24" y="-154" width="14" height="270" rx="7" fill="#FFFFFF" opacity="0.72" />
+    <!-- Tapered cone -->
+    <path d="M-46 116 L-11 232 C-6 248 6 248 11 232 L46 116 Z" fill="#F2EDFC" />
+    <!-- Lavender precision nib tip -->
+    <path d="M-19 204 L-9 236 C-5 248 5 248 9 236 L19 204 Z" fill="#7151B8" />
+    <!-- Crisp collar seam -->
+    <line x1="-45" y1="116" x2="45" y2="116" stroke="#D1C2F2" stroke-width="5" />
+  </g>
+</svg>
