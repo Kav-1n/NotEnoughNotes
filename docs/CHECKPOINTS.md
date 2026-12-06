@@ -23,3 +23,17 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   Capacitor shell later with the user's OK. Light-mode accent text needs `#7151B8` (R3 contrast check).
 - Running: D1 design system (ctx_7a409fac2c2f).
 - Next: ADR-0002..0007, PRD, ARCHITECTURE (coordinator); A4 review; B0 scaffold; D2 mockups after D1.
+
+## CP-2 — 2026-12-06 17:25 — Core ADRs accepted, B0 started
+- Landed: `6d778d4` D1 design system (tokens.json, 244/244 AA contrast checks, iconography, brand, components,
+  specimen, shots); `3ca1440` ADR-0002 (app architecture + ink engine, amended), ADR-0005 (content libraries:
+  exact dependency table, pdf.js, export, TipTap, MiniSearch, recognition, images, audio, licences), ADR-0007
+  (testing + `npm run ci` gate, amended), `_build-common.md`, `_review-template.md`, A2 and B0 specs.
+- Decisions: recognition = in-house TrOCR on `onnxruntime-web` (no transformers.js: sharp/LGPL deps); export =
+  `@cantoo/pdf-lib` + fontkit with static fontsource files (WOFF2 supported); pdf.js 6 has no `isEvalSupported`
+  → `enableXfa:false`, scripting never used; precache ≤ 12 MB raw; `check:deps` (licences + singletons +
+  exclusions); `harness/` added to the ADR-0002 module map.
+- PRD (A2, gemini-4-neon-high) delivered; coordinator resolutions of its 23 *(proposed)* items and 5 open
+  questions are being applied before commit.
+- Running: B0 scaffold + quality gate (gemini-4-carbon-high, worktree `b0-scaffold`, dispatch ctx_ebe75f4be9c5).
+- Next: commit PRD; ADR-0003/0004/0006 + ARCHITECTURE; B0 review and merge; A4, D2; wave 1 (B1 ∥ B2 ∥ U1).
