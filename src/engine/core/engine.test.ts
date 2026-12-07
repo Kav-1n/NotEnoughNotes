@@ -219,6 +219,7 @@ async function setup(options: SetupOptions = {}) {
       pageLabel: (index, total) => [index, total].join(' / '),
       undoAnnounce: (label) => `Undid ${label}`,
       redoAnnounce: (label) => `Redid ${label}`,
+      historyTyping: 'typing',
     },
   };
   let nextFrame = 0;
@@ -1010,6 +1011,104 @@ describe('camera direction (B1b-fix ruling 5)', () => {
     // A positive wheel delta scrolls down, so the content goes up.
     expect(Math.abs(top() - (dragged - 40))).toBeLessThanOrEqual(1);
     expect(runtime.camera.zoom()).toBe(zoom);
+    await engine.destroy();
+  });
+});
+
+describe('history restore (B1b-fix ruling 6)', () => {
+  async function sixPages() {
+    const s = await setup();
+    for (let i = 1; i < 6; i += 1) s.notebook.pages.create({ id: `page-${String(i)}` });
+    let extensionHistory: EngineExtensionContext['history'] | undefined;
+    s.deps.extensions.register('probe', (ctx) => {
+      extensionHistory = ctx.history;
+      return { destroy: () => undefined };
+    });
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    if (!runtime) throw new Error('Engine did not start');
+    const settle = async () => {
+      for (let i = 0; i < 12; i += 1) {
+        await Promise.resolve();
+        s.frames.step();
+      }
+      s.frames.flushAll({ maxFrames: 30 });
+    };
+    await settle();
+    /** Zooms in about the viewport centre and jumps to `pageId`: earlier pages leave the screen. */
+    const zoomAndGo = async (pageId: string) => {
+      runtime.camera.setZoom(runtime.camera.fitWidthZoom() * 1.5);
+      runtime.pages.scrollToPage(pageId);
+      await settle();
+    };
+    const pageTop = (pageId: string) => runtime.camera.toClient(pageId, { x: 0, y: 0 })?.y;
+    return {
+      s,
+      engine,
+      runtime,
+      settle,
+      zoomAndGo,
+      pageTop,
+      extensionHistory: () => extensionHistory,
+    };
+  }
+
+  it('hands out a history whose undo and redo restore and announce, never changing zoom', async () => {
+    const { s, engine, runtime, zoomAndGo, pageTop, extensionHistory } = await sixPages();
+    // One history for the engine, the tools, the installs and the extensions (ruling 6.4).
+    expect(vi.mocked(installTools).mock.lastCall?.[0].history).toBe(engine.history);
+    expect(extensionHistory()).toBe(engine.history);
+    const written = runtime.pages.edit(s.page.id, 'Stroke', (page) => {
+      page.setStroke('s1', encodeStroke(makeStroke({ x: [10, 40], y: [20, 50] })));
+    });
+    expect(written).not.toBeNull();
+    await zoomAndGo('page-4');
+    expect(runtime.pages.currentId()).toBe('page-4');
+    const zoom = runtime.camera.zoom();
+    expect(runtime.camera.isFitWidth()).toBe(false);
+
+    // The first page is off screen: undo jumps to it at the current zoom (its stored camera top, the page top).
+    expect(engine.history.undo()?.label).toBe('Stroke');
+    expect(runtime.pages.page(s.page.id)?.stroke('s1')).toBeNull();
+    expect(s.announce).toHaveBeenLastCalledWith('Undid Stroke');
+    expect(runtime.pages.currentId()).toBe(s.page.id);
+    expect(runtime.camera.zoom()).toBe(zoom);
+    expect(runtime.camera.isFitWidth()).toBe(false);
+
+    // The page is on screen now: redo leaves the camera where it is.
+    runtime.camera.panBy(0, 120);
+    const before = pageTop(s.page.id);
+    expect(engine.history.redo()?.label).toBe('Stroke');
+    expect(runtime.pages.page(s.page.id)?.stroke('s1')).not.toBeNull();
+    expect(s.announce).toHaveBeenLastCalledWith('Redid Stroke');
+    expect(pageTop(s.page.id)).toBe(before);
+    expect(runtime.camera.zoom()).toBe(zoom);
+    expect(s.announce).toHaveBeenCalledTimes(2);
+    await engine.destroy();
+  });
+
+  it("restores an unlabeled typing entry's page from its doc id and announces it as typing", async () => {
+    const { s, engine, runtime, zoomAndGo } = await sixPages();
+    const textOrigin = { plugin: 'text-editor' };
+    s.kit.model.origins.registerText(textOrigin);
+    const doc = await s.docs.open(pageDocId('page-1'));
+    // Typing outside `run()`: the entry has no label and no meta (B5's text entries).
+    doc.transact(() => {
+      doc.getMap('strokes').set('typed', encodeStroke(makeStroke({ x: [10, 40], y: [20, 50] })));
+    }, textOrigin);
+    expect(engine.history.top).toMatchObject({ label: '', meta: undefined });
+    await zoomAndGo('page-5');
+    const zoom = runtime.camera.zoom();
+    expect(engine.history.undo()?.label).toBe('');
+    expect(doc.getMap('strokes').has('typed')).toBe(false);
+    expect(s.announce).toHaveBeenLastCalledWith('Undid typing');
+    expect(runtime.pages.currentId()).toBe('page-1');
+    expect(runtime.camera.zoom()).toBe(zoom);
+    expect(engine.history.redo()).not.toBeNull();
+    expect(s.announce).toHaveBeenLastCalledWith('Redid typing');
+    expect(runtime.pages.currentId()).toBe('page-1');
+    s.docs.release(pageDocId('page-1'));
     await engine.destroy();
   });
 });

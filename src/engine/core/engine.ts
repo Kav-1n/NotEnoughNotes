@@ -7,7 +7,7 @@ import { createCameraModel } from '../camera/camera';
 import { SMOOTH_SCROLL_MS, ZOOM_QUANTUM } from '../camera/constants';
 import { createDiagnostics } from '../diagnostics/diagnostics';
 import { installGestures } from '../gestures';
-import { createEngineHistory } from '../history/engineHistory';
+import { createEngineHistory, routeHistory } from '../history/engineHistory';
 import { resolveInputConfig } from '../input/config';
 import { minimalPanPinch } from '../input/minimalPanPinch';
 import { createRouter, type Router, type RawPointerEvent } from '../input/router';
@@ -344,13 +344,38 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     onChange: () => {
       emit('history');
     },
-    restore(entry) {
-      if (entry.camera?.pageId === entry.pageId) camera.restore(entry.camera);
-      else if (entry.pageId) pages.scrollToPage(entry.pageId);
-      else if (entry.camera) camera.restore(entry.camera);
-      selection.restore(entry.selection);
+    restore(target) {
+      if (target.pageId !== null) revealForHistory(target.pageId, target.camera);
+      selection.restore(target.selection);
     },
   });
+  /** `engine.history` and the history every tool, install and extension sees (ruling 6.4). */
+  const routedHistory = routeHistory(history, engineHistory);
+  /**
+   * Undo/redo never change zoom or `fitWidth` (ADR-0003 §7, ARCH §7.3; B1b-fix ruling 6.2). While any part of the
+   * entry's page is on screen the camera stays; otherwise it jumps, at the current zoom, to the stored camera's top
+   * when that camera belongs to the page, else to the page's top (and, if the page is beside the view, its left).
+   */
+  function revealForHistory(pageId: string, stored: CameraState | null): void {
+    const rect = layout.get(pageId)?.rect;
+    if (rect === undefined) return;
+    const { width, height } = cameraModel.viewport();
+    const a = cameraModel.toWorld({ x: 0, y: 0 });
+    const b = cameraModel.toWorld({ x: width, y: height });
+    const offX = rect.x + rect.w <= a.x || rect.x >= b.x;
+    const offY = rect.y + rect.h <= a.y || rect.y >= b.y;
+    if (!offX && !offY) return;
+    const own = stored?.pageId === pageId ? stored : null;
+    cameraModel.scrollTo(
+      {
+        ...(offX ? { x: rect.x + (own?.xPt ?? 0) } : {}),
+        y: offY ? rect.y + (own?.topPt ?? 0) : a.y,
+      },
+      0,
+      now(),
+    );
+    requestFrame();
+  }
   let pageUnavailable = false;
   let writesRefused = false;
   const pageDocs = createPageDocs({
@@ -516,7 +541,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     hit,
     overlay,
     wet,
-    history,
+    history: routedHistory,
     strings,
     ids: deps.ids,
     hlc: deps.hlc,
@@ -868,7 +893,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     const shared = {
       tools: toolsApi,
       actions,
-      history,
+      history: routedHistory,
       hit,
       overlay,
       camera,
@@ -1183,7 +1208,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   const engine: Engine = {
     mount: () => (mountPromise ??= mount()),
     destroy: () => (destroyPromise ??= destroy()),
-    history,
+    history: routedHistory,
     subscribe: (topic, cb) =>
       signals.subscribe((changed) => {
         if (topic === changed) cb();
