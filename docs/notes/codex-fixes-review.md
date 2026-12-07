@@ -46,3 +46,18 @@ None.
 - Mutation probe (`git show 6ac5349^:src/storage/docStore.ts > src/storage/docStore.ts`, then `retries without advancing the clock` with `--testTimeout=2000`, then `git restore src/storage/docStore.ts`): failed as expected (`AssertionError: expected 'saving' to be 'saved'`, exit code 1).
 - `npx vitest run src/storage/gcPurgeAndTorture.test.ts`: 13/13 passed (7.23s).
 - `npx vitest run src/storage/gcPurgeAndTorture.test.ts -t "protects live items|survives aborts/drops across all 9 spec crash points"` (10-iteration loop): 10/10 passed.
+
+## Follow-up fixes
+
+Both minor findings were fixed on `Kav-1n/codex-fixes-review`:
+
+1. **Minor 1 (`e2e/u1-a11y-and-shell.spec.ts` F4)**: Updated `[APP-1][TOOL-1] F4` to call `page.setViewportSize` before `page.goto('./?case=f4-<N>#/__gallery/toolbar?sync=synced')` and `waitForAppReady(page)` for each matrix entry and for the `820x1180` context-menu check (`?case=f4-context`), removing `goHash` (40 ms sleep) and post-load resizing while keeping all F4 assertions intact.
+2. **Minor 2 (`src/storage/gcPurgeAndTorture.test.ts`)**: Replaced every `await rig.pumpScheduler(); await p;` pattern (where a promise was awaited after the fixed 24-iteration pump) with `await rig.drive(p)` across D5 blob GC, Crash points 2/3/9, BlobStore GC, template-blob GC, and `pinned` tests; passed `random: () => 0.5` to `createDocStore` in `createFullRig`'s `bootInstance`; and moved `open(pgId)` + `rig.clock.advance(5); await rig.pumpScheduler();` before sampling `requestCount()` for Crash point 1 so `onNthRequest` is independent of `bootCompactionCheck`.
+
+### Follow-up verification
+
+- `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh`: passed (Prettier, ESLint `--cache`, incremental `tsc` across all 4 projects, and `vitest related` 13/13 in `src/storage/gcPurgeAndTorture.test.ts`).
+- `npm run build:e2e && E2E_PORT=5871 E2E_WORKERS=2 timeout 900 npx playwright test e2e/u1-a11y-and-shell.spec.ts -g 'F4:' --project chromium-landscape`: 1/1 passed (18.4s).
+- `E2E_PORT=5871 E2E_WORKERS=2 timeout 900 nice -n 10 npx playwright test e2e/u1-a11y-and-shell.spec.ts -g 'F4:' --project webkit-landscape`: 1/1 passed (24.2s).
+- `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5871 -r "$PWD" -c 'for i in $(seq 20); do timeout 300 npx vitest run src/storage/gcPurgeAndTorture.test.ts || exit 1; done'`: 20/20 runs passed (13/13 tests each, 260/260 total).
+
