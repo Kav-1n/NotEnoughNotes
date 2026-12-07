@@ -88,7 +88,7 @@ rules):
 
 | Folder | Owner | Notes |
 |---|---|---|
-| `main.tsx` | U1 (boot skeleton) | B2w adds the storage steps, B11 the auth redirect, B14 the service worker (§5) |
+| `main.tsx` | U1 (boot skeleton) | B2w adds the storage steps, B11w the auth redirect, B14 the service worker (§5) |
 | `app/` shell, router, layout, width classes, theme, splash, live region, composition root | U1 | `app/compose.ts` gains one `install` line per feature |
 | `app/services/**` (`AppServices`, `useServices()`), device-only settings store | B2w | storage boot steps 1, 3, 4 and composition steps 1, 2, 7 (§5); storage status feeds |
 | `app/library/**` | B9 | library, folders, tags, Trash, search entry |
@@ -100,9 +100,9 @@ rules):
 | `ink/**` | B1a | B1a owns all pure ink math (pens, erasers, shapes, lasso, codec v1, colour); B12 adds `ink/scribble.ts` |
 | `engine/**` core | B1b | camera, layout, input router, tiles, wet ink, overlay, spatial index, registries, actions, history wiring, traces |
 | `engine/tools/**`, `engine/selection/**` | B3 | |
-| `engine/palm/**`, `engine/gestures/**`, `engine/input/config.ts` | B12 | B1b ships a minimal 2-finger pan/pinch behind the same interface |
+| `engine/palm/**`, `engine/gestures/**`, `engine/input/config.ts` | B12 | B1b ships a minimal 2-finger pan/pinch behind the same interface and creates `engine/input/config.ts` with only its own entries; B12 owns the file after B1b |
 | `model/**`, `storage/**`, `lib/ids`, `lib/scheduler` | B2 | |
-| `sync/**` | B11 | plus the sync chip, popover and Settings → Sync |
+| `sync/**` | B11 (headless core: `drive/`, `format/`, `engine/`, `testing/`, `config.ts`, `index.ts`, the `auth/` types) | B11w adds the `sync/auth/` implementations, the sync chip, popover and Settings → Sync |
 | `platform/**` | U1 (web bridge, `FakeBridge`) | B14 extends (install, standalone); B15 adds `platform/capacitor/` |
 | `features/templates` | B4 | plus the thumbnail service and `workers/thumbs` |
 | `features/text` | B5 | |
@@ -115,6 +115,8 @@ rules):
 
 > Amended 2026-12-06 (A4 F8): B1a owns all pure ink math; B12 adds only `ink/scribble.ts`.
 > Amended 2026-12-06 (B2w): B2w owns the storage boot steps, `app/services/**` and the device-only settings store.
+> Amended 2026-12-06 (B11 split): B11 owns the headless sync core; B11w adds sign-in, the auth redirect, composition
+> step 6 and the sync UI.
 
 ## 3. State
 ADR-0002 §4 defines three kinds of state that are never mixed. Two persisted, device-only kinds sit beside them:
@@ -172,6 +174,7 @@ any moment (ADR-0004 §6.2, §12).
 > Amended 2026-12-06 (A4 F11): `createWorker` factories, thin feature descriptors, engine and built-in tools in the lazy editor chunk.
 > Amended 2026-12-06 (A4 F14): `completeAuthRedirect` is purely local; the token is verified before sync starts.
 > Amended 2026-12-06 (B2w): boot steps 1, 3, 4 and composition steps 1, 2, 7 are wired by B2w; owners per step.
+> Amended 2026-12-06 (B11 split): boot step 2 and composition step 6 are wired by B11w over B11's sync core.
 
 **`main.tsx`** (in this order; each step is owned by the task in brackets):
 1. Open `LocalStore` (`idb`, database `notenoughnotes`): upgrade and migrate; on `blocked` or `versionchange` show
@@ -180,14 +183,16 @@ any moment (ADR-0004 §6.2, §12).
    `state`, `replaceState` to the saved route after validating it as a `#/…` route, then store
    `{ accessToken, expiresAt, scopes, verified: false }` in `meta.auth`, all **before the router starts**. The
    `AuthProvider` verifies userinfo and `binding.sub` asynchronously later, before `SyncEngine` is enabled
-   (ADR-0004 §13.1) [B11].
+   (ADR-0004 §13.1) [B11w].
 3. Load the device id and HLC from `meta` (created on first run) [B2 API, wired by B2w].
 4. On first run, apply the frozen Welcome seed (origin `seed`: not undoable, stored `local: false, userEdit: false`,
    never makes a doc dirty for push; idempotent, so it is safe before or after "Restore from Google Drive")
    [B2 mechanism, wired by B2w; B13 content].
 5. `createPlatformBridge()` (web, or `platform/capacitor` when `window.Capacitor?.isNativePlatform?.()`) [U1, B15].
 6. Register the service worker (`virtual:pwa-register`) [B14].
-7. Mount `<App boot={{ store, bridge, pwa }} />` [U1].
+7. `const composition = await compose(…)`, once per page load and outside React; then mount
+   `<App boot={{ store, device, bridge, pwa }} composition={composition} />` inside B2w's `ServicesProvider` [U1;
+   B2w adds `store`, `device` and the provider].
 
 **Composition root** (`app/compose.ts`, created once per app):
 1. `scheduler = createScheduler(...)` [B2w];
@@ -202,13 +207,14 @@ any moment (ADR-0004 §6.2, §12).
    receive a `createWorker: () => Worker` factory from `app/compose` (which owns the `new Worker(new URL(…))`
    calls), so no feature imports a `workers/` entry [each feature's task];
 5. the keymap (`app/keyboard`), bound to `actions` [B12];
-6. `AuthProvider` + `SyncEngine` (started only when signed in) [B11], `AudioService` [B8];
+6. `AuthProvider` + `SyncEngine` (started only when signed in) [B11w wires B11's engine], `AudioService` [B8];
 7. open `lib` and `prefs` through `docStore` and build their accessors with the app's `ModelContext` (§6.2) [B2w];
 8. start the router [U1].
 
-`compose()` returns the app's services (`AppServices`, B2w: store, device id, clock, ids, HLC, scheduler, origins,
-`docStore`, `blobStore`, broadcast, `ModelContext`, the `lib` and `prefs` docs with accessors, device settings);
-screens read them through `useServices()`.
+`compose()` is async and resolves to U1's composition `{ router, screens, announce, status, theme, dispose }` plus
+`services: AppServices` (B2w: store, device id, clock, ids, HLC, scheduler, origins, `docStore`, `blobStore`,
+broadcast, `ModelContext`, the `lib` and `prefs` docs with accessors, device settings); App receives it as a prop and
+never calls `compose()`; screens read the services through `useServices()`.
 
 **Per notebook:** the editor route (a lazy chunk that brings the engine and the built-in tools) calls
 `createEngine(deps)` (§6.4) and `engine.destroy()` when it leaves.
@@ -380,6 +386,7 @@ interface EngineDeps {
   scheduler: Scheduler;
   strings: EngineStrings;                         // engine-defined subset of ui/strings
   clock: Clock; ids: IdFactory; hlc: Hlc;
+  model: ModelContext;                            // the app's ModelContext (§6.2) for pageOf() and history origins
   recordingClock?: RecordingClock;                // from features/audio
   announce(message: string): void;               // the app's polite live region
   initial?: { pageId?: string; camera?: CameraState };
@@ -647,10 +654,14 @@ are sent again with the same id; a different checksum = the bytes are re-sent wi
 
 > Amended 2026-12-06 (A4 F13): the 30-day purge uses the wall clock.
 
+> Amended 2026-12-07 (B2w rulings): the startup sweep (`reconcilePurges`) runs after the first render and the first
+> `scheduler.quiet()`, followed by local blob GC (`runBlobGc`), so neither delays the first paint.
+
 Local purge (30 days after `deletedAt` by the wall clock, only when `deletedAt.ms <= clock.now()`, or *Delete now*)
 sets `purgedAt` + `purgeOf`, closes the notebook's editor if it is open, deletes its local `docs`, `ops` and `sync`
 records and unreferenced blobs, keeps the tombstone entry, and moves the notebook's Drive files to Drive's trash.
-A purge seen from another device is handled by an idempotent sweep after every pull and at boot, over every entry
+A purge seen from another device is handled by an idempotent sweep after every pull and at startup (after the first
+render), over every entry
 with `purgedAt` that still has local `docs` or `ops`:
 ```mermaid
 flowchart TD
@@ -712,16 +723,17 @@ ask for a reload (ADR-0003 §5).
 |---|---|---|---|
 | Save status `saved` / `saving` / `error` | `DocStore.status()` | discreet indicator; after 2 s of errors a persistent **Can't save** banner with *Export notebook* (from memory); writing stays possible | U1 (component), B2w (wiring) |
 | Quota exhausted after clearing derived data | `storage.full` code | **Storage full** sheet with guidance; user data is never deleted to make room | U1, B2w |
-| Sync state `off` / `syncing` / `synced` / `offline` / `reconnect` / `error` | `SyncEngine.status()` | chip + popover (account, last sync, pending, activity, problems with actions, *Sync now*); precedence `error` > `reconnect` > `offline` > `syncing` > `synced`; `reconnect` is a quiet chip, never a modal | B11 |
+| Sync state `off` / `syncing` / `synced` / `offline` / `reconnect` / `error` | `SyncEngine.status()` | chip + popover (account, last sync, pending, activity, problems with actions, *Sync now*); precedence `error` > `reconnect` > `offline` > `syncing` > `synced`; `reconnect` is a quiet chip, never a modal | B11w |
 | Saved vs backed up | DocStore / SyncEngine | two different words, never mixed (ADR-0004 §14) | U1 strings |
-| Per-notebook problems | accessors, sync | badge on that notebook's card and row: read-only newer schema ("Update NotEnoughNotes to edit this notebook"), quarantined file, "Update NotEnoughNotes to sync this notebook"; plus one problem row in the sync popover; never a seventh sync state (ADR-0004 §14) | B9 (library), B11 (popover), B1b (editor banner) |
+| Per-notebook problems | accessors, sync | badge on that notebook's card and row: read-only newer schema ("Update NotEnoughNotes to edit this notebook"), quarantined file, "Update NotEnoughNotes to sync this notebook"; plus one problem row in the sync popover; never a seventh sync state (ADR-0004 §14) | B9 (library), B11w (popover), B1b (editor banner) |
 | Missing blob | blob state | placeholder: *Downloading…*, *Available when online*, *Not uploaded yet from <device>* | B6 (images), B7 (PDF) |
-| Moved to Trash elsewhere | sync | one-time toast "<title> was moved to Trash on another device" with *Restore* | B11 |
-| Recovered content | sync, audio | "Recovered <title>", "Recovered notebook", "Recovered recording – <date>" in the library | B11, B8 |
+| Moved to Trash elsewhere | sync | one-time toast "<title> was moved to Trash on another device" with *Restore* | B11w |
+| Recovered content | sync, audio | "Recovered <title>", "Recovered notebook", "Recovered recording – <date>" in the library | B11 (sweep), B9 (library), B8 |
 | Another tab upgraded | `LocalStore.onVersionChange` | "NotEnoughNotes was updated in another tab — reload" | U1, B2w |
 | Recording interrupted | `AudioService` | non-modal "Resume recording" banner | B8 |
 
 > Amended 2026-12-06 (A4 additional 1): per-notebook problems are badges plus one popover row, never a seventh sync state; announcements are polite only.
+> Amended 2026-12-06 (B11 split): the sync chip, popover, problem row and Trash-elsewhere toast are B11w's.
 
 Transitions to `error`, `reconnect` and `offline`, and every undo/redo, are announced through the app's single polite
 live region; `syncing` flicker is not.
@@ -781,7 +793,7 @@ Each invariant has tests named after it; Q3 attacks them with fault injection.
 | `sync` | multi-device simulation with random interleavings, duplicates, crashes and network failures | Vitest, `FakeDrive`, fast-check | 85 / 80 | B11 |
 | `engine` | gesture state machine and palm rules on both sides of every threshold; renderer draw calls; trace replay; pixels at known points | Vitest, recording context, harness + Playwright `pen`/`fingers` | 75 / 65 | B1b, B3, B12 |
 | `features/*` | static text DOM = ProseMirror `DOMSerializer` (property); export determinism; PDF import limits; recognition pipeline; audio chunk recovery | Vitest, Playwright | 75 / 65 | B4–B8, B10 |
-| `ui`, `app`, `platform` | component tests; user flows; axe in light and dark; reduced motion; `@layout` at 320/507/1024/1366; `@desktop` | Vitest (jsdom), Playwright, `FakeBridge` | 60 / 50 | U1, B9, B13, B14 |
+| `ui`, `app`, `platform` | component tests; user flows; axe in light and dark; reduced motion; `@layout` at 320/507/1024/1366; `@desktop` | Vitest (jsdom), Playwright, `FakeBridge` | 60 / 50 | U1, B9, B11w, B13, B14 |
 | Gates outside `ci` | latency and frame budgets (Q1), accessibility (Q2), data-loss audit (Q3), security (S1), visual baselines (V1), real iPad (H1) | `npm run bench`, traces, checklists | — | Q1, Q2, Q3, S1, V1, H1 |
 
 E2E test titles start with PRD ids (`[INK-3][HIST-1] …`); every P0 feature in a task has at least one E2E test.
@@ -804,7 +816,7 @@ flowchart LR
   B2w --> B14
   B2 --> B9["B9 library"]
   U1 --> B9
-  B2 --> B11["B11 Drive sync"]
+  B2 --> B11["B11 Drive sync core"]
   U1 --> B11
   U1 --> B14["B14 PWA shell"]
   B1b --> B3["B3 tools, selection, toolbar"]
@@ -822,25 +834,30 @@ flowchart LR
   B5 --> B7
   B9 --> B7
   B9 --> B10
-  B11 --> B13
+  B11 --> B11w["B11w sign-in, sync wiring and UI"]
+  B9 --> B11w
+  B14 --> B11w
+  B11w --> B13
   B12 --> B13
 ```
 
 > Amended 2026-12-06 (A4 F11): edges B5 → B7, B9 → B7, B9 → B10, B11 → B13 and B12 → B13; B13's `SettingsSlot`.
 > Amended 2026-12-06 (B2w): wave 1.5 task B2w (after B2 and U1) precedes every wave-2 task.
+> Amended 2026-12-06 (B11 split): B11 is the headless sync core (wave 2); B11w (wave 3a, after B11, B9 and B14) adds
+> sign-in, wiring and the sync UI; B13 depends on B11w instead of B11.
 
 B7 needs B5 (PDF-2 exports typed text as selectable text) and B9 (PDF-1 imports from the Library); B10 needs B9
-(SRCH-1 searches from the Library). B13 needs B11 (SET-2 sync status) and B12 (ONB-1 exercises use 2-/3-finger undo
+(SRCH-1 searches from the Library). B13 needs B11w (SET-2 sync status) and B12 (ONB-1 exercises use 2-/3-finger undo
 and scribble-to-erase; SET-1 embeds the Test Pad). B13 renders a `SettingsSlot`, and B10 fills it with the
 handwriting-recognition model card when it merges, so B10 and B13 never edit the same file. The new edges change no
-wave: every new predecessor (B5, B9, B11, B12) is in an earlier wave than its successor (B7, B10, B13 in 3b).
+wave: every new predecessor (B5, B9, B11w, B12) is in an earlier wave than its successor (B7, B10, B13 in 3b).
 
 | Wave | Tasks (parallel) | Starts when |
 |---|---|---|
 | 1 | **B1a** ink math (pure `ink/`: samples, One Euro streaming = batch, vendored perfect-freehand with `algorithmVersion`, pens, ShortStraw shapes, geometry, hit-testing, lasso, precise erase, codec v1, OKLCH colour, quantisation) · **B2** model, storage, history, `lib/ids`, `lib/scheduler`, seed mechanism, resilience, `sync`/`blobSync` stores, `applyRemote`, `lastLocalAt`, purge fields · **U1** UI components, app shell (router, layout, width classes, theme, splash, live region), strings catalog, presentational toolbar, `platform/` web bridge and `FakeBridge` | B0 merged (U1 also needs D2 accepted) |
 | 1.5 | **B2w** storage boot and composition wiring (`app/services`: boot steps 1, 3, 4, composition steps 1, 2, 7, storage status feeds, *Can't save* handlers, persistence request, blob GC and purge reconcile at boot, flush on hide, `SYNC-1` launch E2E, device-only settings store) | B2 and U1 merged |
-| 2 | **B1b** engine core (camera, layout and virtualisation, input router with pen/mouse/wheel and minimal 2-finger pan/pinch, tiles and pool, wet ink and prediction, overlay, rbush, registries, actions, history wiring, traces, harness, editor route, a basic ballpoint tool) · **B9** library · **B11** sync (FakeDrive first; SP1 needs the user's Google Cloud client) · **B14** PWA shell | their inputs merged |
-| 3a | **B3** tools, selection, presets, toolbar binding · **B4** pages, templates, thumbnail service · **B5** text · **B12** palm shield, gestures, keymap, Test Pad, Pencil events | B1b merged |
+| 2 | **B1b** engine core (camera, layout and virtualisation, input router with pen/mouse/wheel and minimal 2-finger pan/pinch, tiles and pool, wet ink and prediction, overlay, rbush, registries, actions, history wiring, traces, harness, editor route, a basic ballpoint tool) · **B9** library · **B11** headless sync core (Drive client, container format, push, pull, snapshots, blobs, purge sweep, leadership, status store, `FakeDrive` and the multi-device simulator; no UI, no live Google) · **B14** PWA shell | their inputs merged |
+| 3a | **B3** tools, selection, presets, toolbar binding · **B4** pages, templates, thumbnail service · **B5** text · **B12** palm shield, gestures, keymap, Test Pad, Pencil events · **B11w** sign-in (`AuthProvider`, `completeAuthRedirect`), composition step 6, push-on-hide wiring, sync chip, popover, Settings → Sync, problem feed, SP1 live OAuth spike (needs the user's Google Cloud client) | B1b merged (B11w: B11, B9 and B14 merged) |
 | 3b | **B6** images · **B7** PDF import and export · **B8** audio · **B10** search, recognition, convert to text · **B13** settings, onboarding, Welcome content | their inputs merged |
 | 4 | Q1, Q2, Q3, S1, V1, then H1 | features complete |
 
@@ -856,7 +873,7 @@ and with the user's OK.
 | Real-iPad Pointer Events and palm geometry: `PointerEvent.width`/`height` = 2 × `UITouch.majorRadius` across models; the 40 pt contact-size cutoff and 300 ms pen lockout reject resting palms but not large thumbs; WebKit Bug 284852 (rejected palm alongside Apple Pencil); Apple Pencil (USB-C) `pressure === 0`; Pencil Pro `twist`; hover without tilt/azimuth | H1 (Test Pad traces), Q1 | before release |
 | Real-iPad cadence, latency and Jetsam: 12–18 ms perceived tip-to-ink lag with `getPredictedEvents()` (240 fps video); Home Screen web app 120 Hz vs 60 Hz cap (R4a Q1) and prediction horizon tuning; Jetsam during a 500-page PDF scroll and recognition inference (≤ 800 ms/line) | Q1, H1 | after B1b |
 | iPadOS system gestures and Scribble: indirect Scribble ignoring static `pointer-events: none` text boxes within 40–60 pt while a TipTap box is focused; `beforeinput` `historyUndo`/`historyRedo` from the 3-finger undo HUD inside `contenteditable`; bottom-corner Quick Note/screenshot `pointercancel` timing; Stage Manager window controls (72 × 44 pt) vs `env(safe-area-inset-top)` at 320–375 pt widths | B5, H1 | wave 3a / before release |
-| Live Google OAuth and Drive: secretless authorization code + PKCE exchange and refresh with CORS in a Home Screen PWA (ADR-0004 §13.3); top-level `prompt=none` redirect inside standalone mode without opening Safari; Web and iOS clients in one Cloud project sharing `drive.file` access; whether `files.get?alt=media` redirects to `*.googleusercontent.com` (would need a `connect-src` amendment) | B11 SP1, B15 | needs the user's Google Cloud project |
+| Live Google OAuth and Drive: secretless authorization code + PKCE exchange and refresh with CORS in a Home Screen PWA (ADR-0004 §13.3); top-level `prompt=none` redirect inside standalone mode without opening Safari; Web and iOS clients in one Cloud project sharing `drive.file` access; whether `files.get?alt=media` redirects to `*.googleusercontent.com` (would need a `connect-src` amendment) | B11w SP1, B15 | needs the user's Google Cloud project |
 | pdf.js 6.5.438 worker: whether the feature-detection `new Function` probe fails silently, without a `securitypolicyviolation` event, under the HTTP header CSP | B7 | wave 3b |
 | Hosting origin and HTTP security headers (workers' CSP) | H1, B14 | needs the user's OK |
 | Which content the `thumbs` worker can draw (DOM text boxes cannot be drawn in a worker) | B4 | wave 3a |
@@ -881,3 +898,6 @@ and with the user's OK.
 - 2026-12-06 · B1a review · §6 · shared geometry types (`Point`, `Rect`, `Matrix`, `Unsubscribe`) live in `lib/pure/geometry.ts`.
 - 2026-12-06 · coordinator (B2 spec rulings) · §6.2, §6.3, §7.4 · accessors take `ModelContext`; `undo()`/`redo()` return the applied entry; history drops > 24-doc entries; `exportState`, `gateRemoteApply` and optional `createDocStore` deps; the text guard sits in `DocStore` after the commit.
 - 2026-12-06 · coordinator (B2w) · §2, §5, §8, §12 · new wave-1.5 task B2w wires boot steps 1, 3, 4 and composition steps 1, 2, 7, owns `app/services/**`, the storage status feeds and the device-only settings store (moved from B13); B9 keeps the library UI.
+- 2026-12-06 · coordinator (B11 split) · §2, §5, §8, §11, §12, §13 · B11 is the headless sync core (wave 2); new task B11w (wave 3a, after B11, B9 and B14) owns the `sync/auth/` implementations, boot step 2, composition step 6, push-on-hide wiring, the sync chip, popover, Settings → Sync, the problem feed and SP1; the edge B11 → B13 becomes B11w → B13. PRD `SYNC` rows owned by "B11" are shared by B11 and B11w.
+- 2026-12-07 · coordinator (B2w spec rulings) · §5, §7.6 · `compose()` is async and resolves to U1's composition plus `services: AppServices`; `main.tsx` awaits it once per page load outside React and App receives it as a prop (StrictMode-safe); boot gains `store` and `device`; the startup purge sweep and local blob GC run after the first render and the first `scheduler.quiet()`.
+- 2026-12-07 · coordinator (B1b spec rulings) · §2, §6.4 · `EngineDeps` gains `model: ModelContext`; B1b creates `engine/input/config.ts` with only its own entries and B12 owns it afterwards.

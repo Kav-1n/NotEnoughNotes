@@ -57,6 +57,15 @@ Drive. Today is 2026-12-06.
   models are self-hosted.
 - Verify library APIs against the installed package (`node_modules/…`) or official docs; never guess an API.
 - Never lose user data: every write path is atomic and durable as ADR-0003 specifies.
+- **Shared files several tasks extend** (coordinator rule, 2026-12-07): add to them only inside your task's marked
+  block, so parallel branches merge cleanly.
+  - UI strings: `src/ui/strings/en.ts` holds the `docs/design/ia.md` §8 catalog verbatim. A key the catalog lacks goes
+    in your block with a provenance comment on the line above (`// src: <doc> §<section>`); U1's parity test checks
+    both, and V1 folds added keys into `ia.md` §8. List added keys in your note.
+  - Device-only settings: `src/app/services/device/keys.ts` (B2w); `AppServices` members: B2w's owner blocks and the
+    matching seam line in `src/app/compose.ts`.
+  - E2E hooks: never edit `src/vite-env.d.ts` after U1. Add a `window.__nen.*` member through a `declare global`
+    augmentation of U1's hooks interface in a file of your own, present only in e2e builds.
 
 ## Hand-off
 - Write `docs/notes/<ID>.md`: outcome; files changed; commands/tests run with results; decisions (and why);

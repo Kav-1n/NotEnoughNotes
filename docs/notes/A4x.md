@@ -92,11 +92,13 @@ Over the seven ADRs, `ARCHITECTURE.md` and `PRD.md` (`Select-String`, case-sensi
   depends on B5 and B9; pdf.js `new Function` probe.
 - **B9:** purge closes the editor and deletes `sync`; "Recovered <title>" with `recoveredFrom`; `recordingId` kept on
   copies; per-notebook badges.
-- **B10 / B13:** B13 renders a `SettingsSlot`; B10 fills it with the recognition model card. B13 depends on B11, B12.
-- **B11:** four-condition skipping and `forceApply`; purge sweep after every pull and at boot; visible-tab leadership,
+- **B10 / B13:** B13 renders a `SettingsSlot`; B10 fills it with the recognition model card. B13 depends on B11w
+  (B11 before the split, see below) and B12.
+- **B11** (headless core) **/ B11w** (sign-in, wiring and UI; split 2026-12-06, ARCH §12): four-condition skipping and
+  `forceApply`; purge sweep after every pull and at boot; visible-tab leadership,
   hidden push ≤ 4 s then release; push-on-hide outside the scheduler; new file id after checksum mismatch; snapshot age
-  from `createdTime` + `Date`; `verified: false` tokens verified before enabling sync; text-guard deferral; §14
-  badges and one popover row; SP1 OAuth/Drive checks (ARCH §13).
+  from `createdTime` + `Date`; `verified: false` tokens verified before enabling sync (B11w); text-guard deferral; §14
+  badges and one popover row (B11w); SP1 OAuth/Drive checks (ARCH §13; B11w).
 - **B12:** INK-6 scribble (`ink/scribble.ts`); INK-9 HUD; palm reclassification releases the contact token; one-finger
   selection passes through the palm shield.
 

@@ -51,3 +51,16 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   below 860 pt; Stage Manager safe-area check moved to H1.
 - B0: licence exception approved for dev-only `caniuse-lite` (CC-BY-4.0); B0 has 4 commits and is finishing ci.
 - Next: A4 architecture review ∥ D3 design review; B0 review + merge; wave 1 (B1a ∥ B2 ∥ U1).
+
+## CP-3b — 2026-12-07 02:35 — Design final, wave-1 specs ready, wave-1.5/2 specs in rulings
+- Landed since CP-3: A4 architecture review (AMEND) and A4x amendments `e281f38`; D3 design review → D2f round 1
+  `f75028f` → D3 re-check (8.2/10) → D2f round 2 `294a69a`, merged `6bb9d27`; wave-1 specs with reviews: B1a
+  `48364f5`, U1 `25c9baa`, B0t `80e31af`, B2 + B2w task `b0a14f5`.
+- Decisions: `docs/design/toolbar-rows.json` is the binding toolbar source (U1 ports it, parity-tested); B11 split into
+  B11 (headless sync core, wave 2) and B11w (sign-in, wiring, sync UI, SP1; wave 3a), B13 depends on B11w; new tasks
+  B9b (Smart Views, 3b) and B11v (versions/backups SYNC-4/5/6, 3b); `compose()` is async and App receives the
+  composition as a prop; `EngineDeps.model`; B1b creates `engine/input/config.ts`, B12 owns it after; shared-file rule
+  (en.ts `// src:` blocks, keys.ts / AppServices owner blocks, `declare global` for `window.__nen`).
+- Running: B0 fix loop `ctx_f9ebc9e57693` (final stress verification); B14 spec draft `ctx_026964cba669`; rulings
+  sessions B2w + B11 (+ ADR-0003/0004, PRD) `ctx_f0f825acc89f` and B1b + B9 `ctx_4d906fe8aa0f`.
+- Next: commit ruled specs + review specs; B14 rulings; B0 merge (CP-4); B0t, then wave 1 (B1a ∥ B2, U1 after B0t).
