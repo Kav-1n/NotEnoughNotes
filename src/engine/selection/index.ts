@@ -62,7 +62,12 @@ export interface SelectionInstall {
   destroy(): void;
 }
 
-export function installSelection(env: SelectionEnv): SelectionInstall {
+/** The engine's entry. `| null` keeps the stub contract (`null` = not installed) that the core tests mock. */
+export function installSelection(env: SelectionEnv): SelectionInstall | null {
+  return createSelection(env);
+}
+
+export function createSelection(env: SelectionEnv): SelectionInstall {
   const ctrl = createSelectionState({
     pages: env.pages,
     items: env.items,

@@ -862,7 +862,13 @@ describe('renderSelection (B1b-fix ruling 3)', () => {
   it("renders the selection's page, not the current one, and frees the canvas only once encoded", async () => {
     const owned: SelectionApi = {
       ...emptySelection,
-      get: () => ({ empty: false, pageId: 'lower', strokeIds: ['picked'], itemIds: [] }),
+      get: () => ({
+        ...emptySelection.get(),
+        empty: false,
+        pageId: 'lower',
+        strokeIds: ['picked'],
+        itemIds: [],
+      }),
     };
     const { s, engine, render } = await twoPages(owned);
     const encodes = holdEncodes();

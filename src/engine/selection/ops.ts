@@ -58,7 +58,10 @@ export function lassoHits(
       continue;
     }
     const kind = env.items.get(item.kind);
-    if (kind !== undefined && lassoAreaFraction(path, rectQuad(kind.bounds(item))) >= LASSO_AREA_FRACTION) {
+    if (
+      kind !== undefined &&
+      lassoAreaFraction(path, rectQuad(kind.bounds(item))) >= LASSO_AREA_FRACTION
+    ) {
       itemIds.push(item.id);
     }
   }
@@ -126,7 +129,11 @@ export function applyMatrixToSelection(
   return res !== null;
 }
 
-export function deleteSelection(env: SelectionEnv, ctrl: SelectionController, label: string): boolean {
+export function deleteSelection(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  label: string,
+): boolean {
   const sel = ctrl.api.get();
   if (sel.empty || sel.pageId === null) {
     return false;
@@ -153,7 +160,10 @@ export function recolorSelection(
   color: string,
   label: string,
 ): boolean {
-  return restyle(env, ctrl, label, (s) => ({ ...s.style, color: color.slice(0, 7) + s.style.color.slice(7) }));
+  return restyle(env, ctrl, label, (s) => ({
+    ...s.style,
+    color: color.slice(0, 7) + s.style.color.slice(7),
+  }));
 }
 
 export function reweightSelection(

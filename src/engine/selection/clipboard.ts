@@ -31,7 +31,10 @@ export const DEDUPE_WINDOW_MS = 500;
 
 let clip: Clip | null = null;
 let fresh = false;
-const stamps: Record<'copy' | 'cut' | 'paste', { at: number; origin: 'keyboard' | 'native' } | null> = {
+const stamps: Record<
+  'copy' | 'cut' | 'paste',
+  { at: number; origin: 'keyboard' | 'native' } | null
+> = {
   copy: null,
   cut: null,
   paste: null,
@@ -74,7 +77,11 @@ function newClipId(env: SelectionEnv): string {
 }
 
 /** True when a native event and a keymap action of the same kind (the other origin) landed within 500 ms. */
-export function isDuplicate(kind: 'copy' | 'cut' | 'paste', origin: 'keyboard' | 'native', now: number): boolean {
+export function isDuplicate(
+  kind: 'copy' | 'cut' | 'paste',
+  origin: 'keyboard' | 'native',
+  now: number,
+): boolean {
   const prev = stamps[kind];
   stamps[kind] = { at: now, origin };
   return prev !== null && prev.origin !== origin && now - prev.at < DEDUPE_WINDOW_MS;
@@ -143,7 +150,8 @@ type ClipboardItemLike = new (items: Record<string, Blob | Promise<Blob>>) => un
 function writeSystemClipboard(env: SelectionEnv, ids: readonly string[], clipId: string): void {
   const doc = env.overlay.element.ownerDocument;
   const nav = doc.defaultView?.navigator;
-  const Ctor = (doc.defaultView as unknown as { ClipboardItem?: ClipboardItemLike } | null)?.ClipboardItem;
+  const Ctor = (doc.defaultView as unknown as { ClipboardItem?: ClipboardItemLike } | null)
+    ?.ClipboardItem;
   if (nav === undefined || Ctor === undefined || typeof nav.clipboard.write !== 'function') {
     return;
   }
@@ -168,7 +176,11 @@ export interface CopyOptions {
 }
 
 /** Copies (or cuts) the selection. Returns false without a selection. */
-export function copySelection(env: SelectionEnv, ctrl: SelectionController, o: CopyOptions): boolean {
+export function copySelection(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  o: CopyOptions,
+): boolean {
   const next = capture(env, ctrl);
   if (next === null) {
     return false;
@@ -226,7 +238,10 @@ function recordClone(record: ItemRecord): CreateItemInput | null {
   return { kind: record.kind, frame: record.frame };
 }
 
-function translate(x: number, y: number): readonly [number, number, number, number, number, number] {
+function translate(
+  x: number,
+  y: number,
+): readonly [number, number, number, number, number, number] {
   return [1, 0, 0, 1, x, y];
 }
 
@@ -313,12 +328,26 @@ async function pasteClip(
 export function pasteInternal(
   env: SelectionEnv,
   ctrl: SelectionController,
-  o: { readonly pageId: string; readonly anchor: Point | null; readonly strings: SelectionStrings; readonly announce: (m: string) => void },
+  o: {
+    readonly pageId: string;
+    readonly anchor: Point | null;
+    readonly strings: SelectionStrings;
+    readonly announce: (m: string) => void;
+  },
 ): Promise<PasteResult | null> {
   if (clip === null || env.status.readOnly() || env.history.busy) {
     return Promise.resolve(null);
   }
-  return pasteClip(env, ctrl, clip, o.pageId, o.strings.pasteLabel, o.anchor, o.strings, o.announce);
+  return pasteClip(
+    env,
+    ctrl,
+    clip,
+    o.pageId,
+    o.strings.pasteLabel,
+    o.anchor,
+    o.strings,
+    o.announce,
+  );
 }
 
 /** Duplicate: capture the selection and paste it at an offset on its own page; the clipboard is untouched. */
@@ -333,7 +362,16 @@ export async function duplicateSelection(
   if (snapshot === null || sel.pageId === null || env.status.readOnly() || env.history.busy) {
     return false;
   }
-  const res = await pasteClip(env, ctrl, snapshot, sel.pageId, strings.duplicateLabel, null, strings, announce);
+  const res = await pasteClip(
+    env,
+    ctrl,
+    snapshot,
+    sel.pageId,
+    strings.duplicateLabel,
+    null,
+    strings,
+    announce,
+  );
   return res !== null;
 }
 
@@ -364,7 +402,12 @@ export async function pasteWithData(
   p: PasteCtx,
 ): Promise<'internal' | 'source' | 'nothing'> {
   const internal = (): Promise<PasteResult | null> =>
-    pasteInternal(env, ctrl, { pageId: p.pageId, anchor: p.anchor, strings: p.strings, announce: p.announce });
+    pasteInternal(env, ctrl, {
+      pageId: p.pageId,
+      anchor: p.anchor,
+      strings: p.strings,
+      announce: p.announce,
+    });
   const inBox = p.besideItemId !== undefined && p.besideItemId !== null;
   // 1. A fresh internal copy.
   if (clipboardIsFresh()) {
@@ -385,7 +428,11 @@ export async function pasteWithData(
       if (source.accepts(data.types)) {
         const files = data.files.filter((f) => source.accepts([f.type]));
         if (files.length > 0) {
-          await source.paste(files, { pageId: p.pageId, at: p.sourceAt, besideItemId: p.besideItemId ?? null });
+          await source.paste(files, {
+            pageId: p.pageId,
+            at: p.sourceAt,
+            besideItemId: p.besideItemId ?? null,
+          });
           return 'source';
         }
       }

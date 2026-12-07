@@ -4,7 +4,7 @@ import type { ItemRecord } from '@/model';
 import type { PageAccessor } from '@/model';
 import type { PointerClaim, ToolPointer } from '../types';
 import { PASTE_OFFSET_PT, ROTATE_SNAP_DEG, SIZE_STEP_PCT } from './constants';
-import { installSelection, type SelectionEnv } from './index';
+import { createSelection, type SelectionEnv } from './index';
 import { lassoHits } from './ops';
 import { createInterceptor } from './claims';
 import { controllerFor, DEFAULT_LASSO_FILTERS } from './state';
@@ -44,13 +44,22 @@ function makeEnv() {
       itemEnv: () => null,
     },
     items: { get: () => undefined },
-    hit: { stroke: (_p: string, id: string) => { const b = strokes.get(id); const r = b ? decodeStroke(b) : null; return r?.ok ? r.stroke : null; } },
+    hit: {
+      stroke: (_p: string, id: string) => {
+        const b = strokes.get(id);
+        const r = b ? decodeStroke(b) : null;
+        return r?.ok ? r.stroke : null;
+      },
+    },
     history: { subscribe: () => () => undefined },
     overlay: { request: vi.fn() },
     camera: { toClient: (_p: string, pt: { x: number; y: number }) => pt, zoom: () => 1 },
     strings: {},
     status: { readOnly: () => false },
-    setPointerInterceptor: (fn: typeof interceptor) => { interceptor = fn; return () => undefined; },
+    setPointerInterceptor: (fn: typeof interceptor) => {
+      interceptor = fn;
+      return () => undefined;
+    },
   } as unknown as SelectionEnv;
   return { env, strokes, changed, runs: () => runs, interceptor: () => interceptor };
 }
@@ -84,7 +93,8 @@ describe('transform measure', () => {
     expect(first.ok).toBe(true);
     const src = must(strokes[0]);
     if (first.ok) {
-      const x0 = must(src.samples.x[0]) * (matrix[0]) + must(src.samples.y[0]) * matrix[2] + matrix[4];
+      const x0 =
+        must(src.samples.x[0]) * matrix[0] + must(src.samples.y[0]) * matrix[2] + matrix[4];
       expect(Math.abs(must(first.stroke.samples.x[0]) - x0)).toBeLessThan(1 / 32);
     }
   });
@@ -95,19 +105,30 @@ describe('lasso selection (D3, thresholds)', () => {
     const { env, strokes } = makeEnv();
     strokes.set('a', encodeStroke(stroke(0)));
     strokes.set('tape', encodeStroke(stroke(1, TOOL.tape)));
-    const big = [{ x: -50, y: -50 }, { x: 500, y: -50 }, { x: 500, y: 500 }, { x: -50, y: 500 }];
+    const big = [
+      { x: -50, y: -50 },
+      { x: 500, y: -50 },
+      { x: 500, y: 500 },
+      { x: -50, y: 500 },
+    ];
     const r = lassoHits(env, 'p', big, DEFAULT_LASSO_FILTERS);
     expect(r.strokeIds).toEqual(['a']);
-    const tiny = [{ x: 900, y: 900 }, { x: 910, y: 900 }, { x: 910, y: 910 }];
+    const tiny = [
+      { x: 900, y: 900 },
+      { x: 910, y: 900 },
+      { x: 910, y: 910 },
+    ];
     expect(lassoHits(env, 'p', tiny, DEFAULT_LASSO_FILTERS).strokeIds).toEqual([]);
-    expect(lassoHits(env, 'p', big, { ...DEFAULT_LASSO_FILTERS, handwriting: false }).strokeIds).toEqual([]);
+    expect(
+      lassoHits(env, 'p', big, { ...DEFAULT_LASSO_FILTERS, handwriting: false }).strokeIds,
+    ).toEqual([]);
   });
 });
 
 describe('selection state, claims and ops', () => {
   it('keeps one stable snapshot, restores meta, and drops vanished ids', () => {
     const { env, strokes } = makeEnv();
-    const sel = installSelection(env).selection;
+    const sel = createSelection(env).selection;
     strokes.set('a', encodeStroke(stroke(0)));
     sel.set({ empty: false, pageId: 'p', strokeIds: ['a', 'gone'], itemIds: [] });
     const snap = sel.get();
@@ -123,7 +144,7 @@ describe('selection state, claims and ops', () => {
 
   it('bakes a transform under the same ids in one run, and recolour skips tape', async () => {
     const { env, strokes, runs } = makeEnv();
-    const sel = installSelection(env).selection;
+    const sel = createSelection(env).selection;
     const ctrl = must(controllerFor(sel));
     strokes.set('a', encodeStroke(stroke(0)));
     strokes.set('tape', encodeStroke(stroke(1, TOOL.tape)));
@@ -144,7 +165,7 @@ describe('selection state, claims and ops', () => {
 
   it('claims every down while the lasso is active, selects on release, and a cancel restores with no write', () => {
     const { env, strokes, runs } = makeEnv();
-    const sel = installSelection(env).selection;
+    const sel = createSelection(env).selection;
     const ctrl = must(controllerFor(sel));
     strokes.set('a', encodeStroke(stroke(0)));
     const onTap = vi.fn();

@@ -56,7 +56,13 @@ export async function moveSelectionToPage(
 ): Promise<boolean> {
   const sel = ctrl.api.get();
   const from = sel.pageId;
-  if (sel.empty || from === null || sel.bounds === null || env.status.readOnly() || env.history.busy) {
+  if (
+    sel.empty ||
+    from === null ||
+    sel.bounds === null ||
+    env.status.readOnly() ||
+    env.history.busy
+  ) {
     return false;
   }
   if (from === targetPageId) {
@@ -65,7 +71,14 @@ export async function moveSelectionToPage(
       : applyMatrixToSelection(
           env,
           ctrl,
-          [1, 0, 0, 1, anchor.x - (sel.bounds.x + sel.bounds.w / 2), anchor.y - (sel.bounds.y + sel.bounds.h / 2)],
+          [
+            1,
+            0,
+            0,
+            1,
+            anchor.x - (sel.bounds.x + sel.bounds.w / 2),
+            anchor.y - (sel.bounds.y + sel.bounds.h / 2),
+          ],
           strings.moveHereLabel,
         );
   }
@@ -75,7 +88,8 @@ export async function moveSelectionToPage(
   }
   const src = env.pages.page(from);
   const dst = env.pages.page(targetPageId);
-  const notebookId = env.pages.itemEnv(targetPageId)?.notebookId ?? env.pages.itemEnv(from)?.notebookId;
+  const notebookId =
+    env.pages.itemEnv(targetPageId)?.notebookId ?? env.pages.itemEnv(from)?.notebookId;
   if (src === null || dst === null || notebookId === undefined) {
     announce(strings.pasteFailed);
     return false;
@@ -135,7 +149,10 @@ export async function moveSelectionToPage(
       dst.ensureMeta({ pageId: targetPageId, notebookId });
     }
     for (const s of strokes) {
-      dst.setStroke(s.id, encodeStroke(dx === 0 && dy === 0 ? s.data : bakeTransform(s.data, [1, 0, 0, 1, dx, dy])));
+      dst.setStroke(
+        s.id,
+        encodeStroke(dx === 0 && dy === 0 ? s.data : bakeTransform(s.data, [1, 0, 0, 1, dx, dy])),
+      );
       src.deleteStroke(s.id);
     }
     for (const it of items) {

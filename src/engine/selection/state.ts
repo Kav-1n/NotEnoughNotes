@@ -120,7 +120,11 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
         const bytes = live.has(id) ? page.stroke(id) : null;
         const decoded = bytes === null ? null : decodeStroke(bytes);
         if (decoded?.ok === true) {
-          strokes.push({ id, rect: strokeBounds(decoded.stroke), shape: decoded.stroke.shape ?? null });
+          strokes.push({
+            id,
+            rect: strokeBounds(decoded.stroke),
+            shape: decoded.stroke.shape ?? null,
+          });
         }
       }
       const items = itemIds

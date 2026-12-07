@@ -19,7 +19,8 @@ import type { SelectionController } from './state';
 import type { SelectionStrings } from './strings';
 import type { SelectionEnv } from './index';
 
-const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
+const EDITABLE =
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
 
 function targetElement(e: Event): Element | null {
   const t = e.target;
@@ -33,7 +34,9 @@ function isEditable(e: Event): boolean {
 /** The B5 box the event landed in: the `data-item-id` of the closest `.text-layer` host. */
 function boxItemId(e: Event): string | null {
   const host = targetElement(e)?.closest<HTMLElement>('.text-layer');
-  return host?.dataset.itemId ?? host?.closest<HTMLElement>('[data-item-id]')?.dataset.itemId ?? null;
+  return (
+    host?.dataset.itemId ?? host?.closest<HTMLElement>('[data-item-id]')?.dataset.itemId ?? null
+  );
 }
 
 function viewportCentre(el: HTMLElement): Point {
@@ -48,7 +51,10 @@ interface Deps {
   readonly s: SelectionStrings;
 }
 
-function target(d: Deps, client: Point | null): { pageId: string; anchor: Point | null; sourceAt: Point } | null {
+function target(
+  d: Deps,
+  client: Point | null,
+): { pageId: string; anchor: Point | null; sourceAt: Point } | null {
   const centre = viewportCentre(d.ctx.overlay.element);
   const at = d.ctx.pages.pageAt(client ?? centre);
   const pageId = at?.pageId ?? d.ctx.pages.currentId();
@@ -96,14 +102,18 @@ export function clipboardActions(d: Deps): Action<never>[] {
   const canPaste = (): boolean =>
     writable() &&
     (clipboardHasContent() ||
-      (ctrl.pasteSources().length > 0 && typeof ctx.overlay.element.ownerDocument.defaultView?.navigator.clipboard.read === 'function'));
-  const copyOrCut = (cut: boolean) => (actx: ActionContext): void => {
-    const kind = cut ? 'cut' : 'copy';
-    if (actx.source === 'keyboard' && isDuplicate(kind, 'keyboard', performance.now())) {
-      return;
-    }
-    copySelection(env, ctrl, { cut, strings: s, announce });
-  };
+      (ctrl.pasteSources().length > 0 &&
+        typeof ctx.overlay.element.ownerDocument.defaultView?.navigator.clipboard.read ===
+          'function'));
+  const copyOrCut =
+    (cut: boolean) =>
+    (actx: ActionContext): void => {
+      const kind = cut ? 'cut' : 'copy';
+      if (actx.source === 'keyboard' && isDuplicate(kind, 'keyboard', performance.now())) {
+        return;
+      }
+      copySelection(env, ctrl, { cut, strings: s, announce });
+    };
   const actions: Action<never>[] = [];
   const add = <A>(a: Action<A>): void => {
     actions.push(a);
@@ -157,7 +167,10 @@ export function clipboardActions(d: Deps): Action<never>[] {
       if (where === null) {
         return;
       }
-      const data = clipboardHasContent() && !keyboard ? null : await readSystemClipboard(ctx.overlay.element.ownerDocument);
+      const data =
+        clipboardHasContent() && !keyboard
+          ? null
+          : await readSystemClipboard(ctx.overlay.element.ownerDocument);
       await pasteWithData(env, ctrl, data, {
         ...where,
         sources: ctrl.pasteSources(),
@@ -219,29 +232,31 @@ export function installClipboardListeners(d: Deps): () => void {
       stale();
     }
   };
-  const onCopyCut = (kind: 'copy' | 'cut') => (e: Event): void => {
-    const ev = e as ClipboardEvent;
-    if (isEditable(ev)) {
-      stale();
-      return;
-    }
-    if (ctrl.api.get().empty) {
-      return;
-    }
-    if (isDuplicate(kind, 'native', performance.now())) {
-      ev.preventDefault();
-      const id = currentClipId();
-      if (id !== null) {
-        ev.clipboardData?.setData('text/html', clipMarker(id));
+  const onCopyCut =
+    (kind: 'copy' | 'cut') =>
+    (e: Event): void => {
+      const ev = e as ClipboardEvent;
+      if (isEditable(ev)) {
+        stale();
+        return;
       }
-      return;
-    }
-    if (kind === 'cut' && (env.status.readOnly() || env.history.busy)) {
-      ev.preventDefault();
-      return;
-    }
-    copySelection(env, ctrl, { cut: kind === 'cut', event: ev, strings: s, announce });
-  };
+      if (ctrl.api.get().empty) {
+        return;
+      }
+      if (isDuplicate(kind, 'native', performance.now())) {
+        ev.preventDefault();
+        const id = currentClipId();
+        if (id !== null) {
+          ev.clipboardData?.setData('text/html', clipMarker(id));
+        }
+        return;
+      }
+      if (kind === 'cut' && (env.status.readOnly() || env.history.busy)) {
+        ev.preventDefault();
+        return;
+      }
+      copySelection(env, ctrl, { cut: kind === 'cut', event: ev, strings: s, announce });
+    };
   const onPaste = (e: Event): void => {
     const ev = e as ClipboardEvent;
     const inEditable = isEditable(ev);

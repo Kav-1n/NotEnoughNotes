@@ -1,11 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
-import { decodeStroke, encodeStroke, TOOL, SHAPE_KIND, type ShapeFit, type StrokeData } from '@/ink';
+import {
+  decodeStroke,
+  encodeStroke,
+  TOOL,
+  SHAPE_KIND,
+  type ShapeFit,
+  type StrokeData,
+} from '@/ink';
 import type { ItemRecord, PageAccessor } from '@/model';
 import type { PointerClaim, ToolPointer } from '../types';
 import { createInterceptor } from './claims';
-import { clipboardHasContent, copySelection, findClipMarker, clipMarker, pasteInternal, resetClipboard } from './clipboard';
-import { installSelection, type SelectionEnv } from './index';
+import {
+  clipboardHasContent,
+  copySelection,
+  findClipMarker,
+  clipMarker,
+  pasteInternal,
+  resetClipboard,
+} from './clipboard';
+import { createSelection, type SelectionEnv } from './index';
 import { applyMatrixToSelection, deleteSelection, lassoHits, recolorSelection } from './ops';
 import { moveNode, shapeNodes, snapEdge } from './shapeEdit';
 import { controllerFor, DEFAULT_LASSO_FILTERS } from './state';
@@ -126,7 +140,7 @@ const BIG = [
 
 function selectA() {
   const h = makeEnv();
-  const sel = installSelection(h.env).selection;
+  const sel = createSelection(h.env).selection;
   const ctrl = must(controllerFor(sel));
   h.strokes.set('a', encodeStroke(stroke(0)));
   sel.set({ empty: false, pageId: 'p', strokeIds: ['a'], itemIds: [] });
@@ -137,7 +151,7 @@ describe('E2: lasso and transform end on blur, hidden and lost capture', () => {
   for (const reason of ['system', 'lifecycle'] as const) {
     it(`ends a lasso on ${reason} without selecting or writing`, () => {
       const { env, strokes, runs } = makeEnv();
-      const sel = installSelection(env).selection;
+      const sel = createSelection(env).selection;
       const ctrl = must(controllerFor(sel));
       strokes.set('a', encodeStroke(stroke(0)));
       ctrl.setLassoActive(true);
@@ -221,15 +235,24 @@ describe('D4: read-only never writes from selection actions', () => {
 describe('D5: pasted image blobs are registered before the item is written', () => {
   it('awaits prepareClone (which registers the asset) before the single run creates the item', async () => {
     const t = makeEnv();
-    const sel = installSelection(t.env).selection;
+    const sel = createSelection(t.env).selection;
     const ctrl = must(controllerFor(sel));
-    t.items.set('i1', { id: 'i1', kind: 'image', frame: { x: 0, y: 0, w: 40, h: 40 } } as unknown as ItemRecord);
+    t.items.set('i1', {
+      id: 'i1',
+      kind: 'image',
+      frame: { x: 0, y: 0, w: 40, h: 40 },
+    } as unknown as ItemRecord);
     sel.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['i1'] });
     const strings = selectionStrings({} as never);
     resetClipboard();
     expect(copySelection(t.env, ctrl, { strings, announce: vi.fn() })).toBe(true);
     expect(clipboardHasContent()).toBe(true);
-    const res = await pasteInternal(t.env, ctrl, { pageId: 'p', anchor: null, strings, announce: vi.fn() });
+    const res = await pasteInternal(t.env, ctrl, {
+      pageId: 'p',
+      anchor: null,
+      strings,
+      announce: vi.fn(),
+    });
     expect(res?.itemIds).toHaveLength(1);
     expect(t.order).toEqual(['prepareClone', 'createItem']);
     expect(t.runs()).toBe(1);
@@ -291,18 +314,24 @@ describe('fast-check properties', () => {
 
   it('undo∘redo of a move is the identity on the stored bytes', () => {
     fc.assert(
-      fc.property(fc.integer({ min: -40, max: 40 }), fc.integer({ min: -40, max: 40 }), (dx, dy) => {
-        const t = selectA();
-        const orig = t.strokes.get('a');
-        applyMatrixToSelection(t.env, t.ctrl, [1, 0, 0, 1, dx, dy], 'Move');
-        applyMatrixToSelection(t.env, t.ctrl, [1, 0, 0, 1, -dx, -dy], 'Move');
-        const a = decodeStroke(must(orig));
-        const b = decodeStroke(must(t.strokes.get('a')));
-        expect(a.ok && b.ok).toBe(true);
-        if (a.ok && b.ok) {
-          expect(Math.abs(must(a.stroke.samples.x[0]) - must(b.stroke.samples.x[0]))).toBeLessThan(0.1);
-        }
-      }),
+      fc.property(
+        fc.integer({ min: -40, max: 40 }),
+        fc.integer({ min: -40, max: 40 }),
+        (dx, dy) => {
+          const t = selectA();
+          const orig = t.strokes.get('a');
+          applyMatrixToSelection(t.env, t.ctrl, [1, 0, 0, 1, dx, dy], 'Move');
+          applyMatrixToSelection(t.env, t.ctrl, [1, 0, 0, 1, -dx, -dy], 'Move');
+          const a = decodeStroke(must(orig));
+          const b = decodeStroke(must(t.strokes.get('a')));
+          expect(a.ok && b.ok).toBe(true);
+          if (a.ok && b.ok) {
+            expect(
+              Math.abs(must(a.stroke.samples.x[0]) - must(b.stroke.samples.x[0])),
+            ).toBeLessThan(0.1);
+          }
+        },
+      ),
       { numRuns: 20 },
     );
   });

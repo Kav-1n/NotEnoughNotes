@@ -26,15 +26,28 @@ export function createInterceptor(deps: ClaimDeps): PointerInterceptor {
     const node = hitNode(deps.env, deps.ctrl, p.client);
     if (node !== null) {
       const str = selectionStrings(deps.env.strings);
-      return startShapeClaim(deps.env, deps.ctrl, node, str.editShapeLabel, (m) => {
-        deps.ctrl.announce(m);
-      }, str.shapeEditFailed);
+      return startShapeClaim(
+        deps.env,
+        deps.ctrl,
+        node,
+        str.editShapeLabel,
+        (m) => {
+          deps.ctrl.announce(m);
+        },
+        str.shapeEditFailed,
+      );
     }
     const box = clientBox(deps.env, deps.ctrl);
     if (box !== null) {
       const handle = hitHandle(box, p.client, !deps.env.status.readOnly());
       if (handle !== null) {
-        return startTransformClaim(deps.env, deps.ctrl, handle, p, selectionStrings(deps.env.strings).sizeLabel);
+        return startTransformClaim(
+          deps.env,
+          deps.ctrl,
+          handle,
+          p,
+          selectionStrings(deps.env.strings).sizeLabel,
+        );
       }
     }
     if (deps.ctrl.lassoActive()) {
@@ -60,7 +73,11 @@ function startMoveHereClaim(deps: ClaimDeps, down: ToolPointer): PointerClaim {
       }
       ctrl.setPhase('idle');
       if (!moved) {
-        void env.actions.invoke('selection.moveTo', { screen: 'editor', source: 'gesture', point: p.client });
+        void env.actions.invoke('selection.moveTo', {
+          screen: 'editor',
+          source: 'gesture',
+          point: p.client,
+        });
       }
     },
     onPointerCancel() {

@@ -1,5 +1,12 @@
 /** Shape vertex editing (B3s item 9, SHP-2 editing): nodes, snapping to 0/45/90 degrees, and the vertex-drag claim. */
-import { decodeStroke, encodeStroke, shapeSamples, SHAPE_KIND, snapAngle, type ShapeFit } from '@/ink';
+import {
+  decodeStroke,
+  encodeStroke,
+  shapeSamples,
+  SHAPE_KIND,
+  snapAngle,
+  type ShapeFit,
+} from '@/ink';
 import type { Point } from '@/lib/pure/geometry';
 import type { PointerClaim, ToolPointer } from '../types';
 import type { SelectionController } from './state';
@@ -54,11 +61,18 @@ export function snapEdge(anchor: Point, to: Point): { point: Point; snapped: boo
     return { point: to, snapped: false };
   }
   const angle = Math.atan2(dy, dx);
-  const snapped = snapAngle(angle, [...EIGHTHS, ...EIGHTHS.map((a) => a - 2 * Math.PI)], (SNAP_TOLERANCE_DEG * Math.PI) / 180);
+  const snapped = snapAngle(
+    angle,
+    [...EIGHTHS, ...EIGHTHS.map((a) => a - 2 * Math.PI)],
+    (SNAP_TOLERANCE_DEG * Math.PI) / 180,
+  );
   if (snapped === angle) {
     return { point: to, snapped: false };
   }
-  return { point: { x: anchor.x + Math.cos(snapped) * len, y: anchor.y + Math.sin(snapped) * len }, snapped: true };
+  return {
+    point: { x: anchor.x + Math.cos(snapped) * len, y: anchor.y + Math.sin(snapped) * len },
+    snapped: true,
+  };
 }
 
 export interface NodeMove {
@@ -103,7 +117,11 @@ export function moveNode(fit: ShapeFit, index: number, to: Point, snap = true): 
 }
 
 /** The node under `client` (44 x 44 pt zones around each node), else null. */
-export function hitNode(env: SelectionEnv, ctrl: SelectionController, client: Point): number | null {
+export function hitNode(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  client: Point,
+): number | null {
   const sel = ctrl.api.get();
   if (sel.empty || sel.pageId === null || !isNodeEditable(sel.shape) || env.status.readOnly()) {
     return null;

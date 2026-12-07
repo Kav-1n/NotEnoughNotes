@@ -5,7 +5,13 @@
 import type { Action } from '../actions/types';
 import type { EngineExtension, EngineExtensionFactory } from '../types';
 import { NUDGE_FAR_PT, NUDGE_PT, SIZE_STEP_PCT } from './constants';
-import { applyMatrixToSelection, deleteSelection, recolorSelection, reweightSelection, selectAll } from './ops';
+import {
+  applyMatrixToSelection,
+  deleteSelection,
+  recolorSelection,
+  reweightSelection,
+  selectAll,
+} from './ops';
 import { clipboardActions, installClipboardListeners } from './clipboardActions';
 import { selectionStrings } from './strings';
 import { controllerFor, type LassoFilters } from './state';

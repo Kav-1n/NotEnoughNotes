@@ -125,7 +125,10 @@ export function hitHandle(
     }
   }
   const inside =
-    client.x >= box.x && client.x <= box.x + box.w && client.y >= box.y && client.y <= box.y + box.h;
+    client.x >= box.x &&
+    client.x <= box.x + box.w &&
+    client.y >= box.y &&
+    client.y <= box.y + box.h;
   return inside ? 'move' : null;
 }
 
@@ -142,9 +145,11 @@ export function dragMatrix(
   const centre = { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 };
   if (handle === 'rotate') {
     const raw =
-      ((Math.atan2(at.y - centre.y, at.x - centre.x) - Math.atan2(start.y - centre.y, start.x - centre.x)) * 180) /
+      ((Math.atan2(at.y - centre.y, at.x - centre.x) -
+        Math.atan2(start.y - centre.y, start.x - centre.x)) *
+        180) /
       Math.PI;
-    const deg = snapRotationDeg(((raw % 360) + 540) % 360 - 180);
+    const deg = snapRotationDeg((((raw % 360) + 540) % 360) - 180);
     return { matrix: rotateAbout((deg * Math.PI) / 180, centre), angleDeg: deg };
   }
   const [ox, oy] = OPPOSITE[handle];
@@ -158,7 +163,9 @@ export function dragMatrix(
     const k = (at.y - anchor.y) / (start.y - anchor.y || 1);
     return { matrix: scaleAbout(1, Math.max(MIN, k), anchor), angleDeg: null };
   }
-  const k = Math.hypot(at.x - anchor.x, at.y - anchor.y) / (Math.hypot(start.x - anchor.x, start.y - anchor.y) || 1);
+  const k =
+    Math.hypot(at.x - anchor.x, at.y - anchor.y) /
+    (Math.hypot(start.x - anchor.x, start.y - anchor.y) || 1);
   return { matrix: scaleAbout(Math.max(MIN, k), Math.max(MIN, k), anchor), angleDeg: null };
 }
 
@@ -170,9 +177,17 @@ export function clientBox(
   const sel = ctrl.api.get();
   if (sel.empty || sel.bounds === null || sel.pageId === null) return null;
   const a = env.camera.toClient(sel.pageId, { x: sel.bounds.x, y: sel.bounds.y });
-  const z = env.camera.toClient(sel.pageId, { x: sel.bounds.x + sel.bounds.w, y: sel.bounds.y + sel.bounds.h });
+  const z = env.camera.toClient(sel.pageId, {
+    x: sel.bounds.x + sel.bounds.w,
+    y: sel.bounds.y + sel.bounds.h,
+  });
   if (a === null || z === null) return null;
-  return { x: Math.min(a.x, z.x), y: Math.min(a.y, z.y), w: Math.abs(z.x - a.x), h: Math.abs(z.y - a.y) };
+  return {
+    x: Math.min(a.x, z.x),
+    y: Math.min(a.y, z.y),
+    w: Math.abs(z.x - a.x),
+    h: Math.abs(z.y - a.y),
+  };
 }
 
 /**
@@ -189,7 +204,11 @@ export function startTransformClaim(
   const sel = ctrl.api.get();
   const { pageId, bounds } = sel;
   if (pageId === null || bounds === null) {
-    return { onPointerMove: () => undefined, onPointerUp: () => undefined, onPointerCancel: () => undefined };
+    return {
+      onPointerMove: () => undefined,
+      onPointerUp: () => undefined,
+      onPointerCancel: () => undefined,
+    };
   }
   const start = { x: p.at.x, y: p.at.y };
   const size = env.pages.record(pageId)?.size ?? { w: 1, h: 1 };
@@ -203,7 +222,10 @@ export function startTransformClaim(
     ctrl.setPreview({ matrix, angleDeg, image, pageSize: size });
   };
   const ids = [...sel.strokeIds, ...sel.itemIds];
-  const scale = Math.min(2, Math.max(0.5, (env.camera.zoom() || 1) * (globalThis.devicePixelRatio || 1)));
+  const scale = Math.min(
+    2,
+    Math.max(0.5, (env.camera.zoom() || 1) * (globalThis.devicePixelRatio || 1)),
+  );
   env.renderSelection(ids, scale).then(
     (blob) => {
       if (done) return;

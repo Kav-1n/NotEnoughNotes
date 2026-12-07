@@ -26,7 +26,12 @@ export function selectAtPoint(
     const rec = env.pages.page(pageId)?.item(itemId) ?? null;
     const kind = rec === null ? undefined : env.items.get(rec.kind);
     const itemEnv = env.pages.itemEnv(pageId);
-    if (rec !== null && kind?.onTap !== undefined && itemEnv !== null && kind.onTap(rec, at, ctx, itemEnv)) {
+    if (
+      rec !== null &&
+      kind?.onTap !== undefined &&
+      itemEnv !== null &&
+      kind.onTap(rec, at, ctx, itemEnv)
+    ) {
       return;
     }
     ctrl.api.set({ empty: false, pageId, strokeIds: [], itemIds: [itemId] });
