@@ -1,6 +1,6 @@
 # `src/lib/`
 
-- **Purpose:** Small shared utilities: assertions, typed event emitter, random IDs / base64url, SHA-256 (WebCrypto + streaming fallback), injectable clock, structured logger (never logs user content), and the ink-first scheduler (`lib/scheduler`, one per app; ADR-0002 section 3). No React.
+- **Purpose:** Small shared utilities: assertions (`lib/pure/assert.ts`), shared geometry types (`lib/pure/geometry.ts`), typed event emitter (`emitter.ts`), random IDs / base64url (`ids.ts`, worker-safe), SHA-256 hashing (`sha256.ts`, WebCrypto + streaming fallback, worker-safe), injectable clock (`clock.ts`), and the ink-first scheduler (`lib/scheduler/`, one per app; ADR-0002 §3). Problems go to injected `onProblem` callbacks (no logger). No React.
 - **May import (`src/`):** `lib/pure` only.
-- **Allowed npm packages:** `@noble/hashes` (lazy; streaming SHA-256 for blobs > 32 MB).
-- **Owning tasks:** B0, B1, B2.
+- **Allowed npm packages:** `@noble/hashes` (lazy; streaming SHA-256 for blobs > 32 MiB).
+- **Owning tasks:** B0, B1a, B2.
