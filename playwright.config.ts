@@ -42,10 +42,12 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: `npx vite preview --mode e2e --outDir dist-e2e --host localhost --port ${String(port)} --strictPort`,
+    command: `"${process.execPath}" ./node_modules/vite/bin/vite.js preview --mode e2e --outDir dist-e2e --host localhost --port ${String(port)} --strictPort`,
     url: baseURL,
     reuseExistingServer: false,
-    timeout: 60_000,
+    timeout: 120_000,
+    stdout: 'pipe',
+    stderr: 'pipe',
   },
   projects: [
     // Full-suite touch projects (DPR 2, hasTouch: true; skip @desktop-only tests)
