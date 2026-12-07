@@ -1,3 +1,5 @@
+import { parseLastView, type LastView } from '@/engine/camera/lastView';
+import { createEditorRegistries } from '@/engine/registries';
 import * as Y from 'yjs';
 import {
   loadNenWriter,
@@ -82,7 +84,7 @@ export interface TestDeviceSettingValueMap {
 
   // --- Per-task owner blocks matching `src/app/services/device/keys.ts` ---
   // region B1b
-  // B1b: editor.lastView
+  readonly 'editor.lastView': LastView;
   // endregion B1b
   // region B3
   // B3: tools.state, toolbar.puckCorner ('auto' | PuckCorner, default 'auto')
@@ -175,7 +177,13 @@ export interface TestServices {
 
   // --- Per-task owner blocks (fill both AppServices and TestServices; _build-common.md) ---
   // region B1b
-  // actions, tools, backgrounds, items, strokeFilters, extensions (filled at composition step 3)
+  readonly bridge: PlatformBridge;
+  readonly actions: ReturnType<typeof createEditorRegistries>['actions'];
+  readonly tools: ReturnType<typeof createEditorRegistries>['tools'];
+  readonly backgrounds: ReturnType<typeof createEditorRegistries>['backgrounds'];
+  readonly items: ReturnType<typeof createEditorRegistries>['items'];
+  readonly strokeFilters: ReturnType<typeof createEditorRegistries>['strokeFilters'];
+  readonly extensions: ReturnType<typeof createEditorRegistries>['extensions'];
   // endregion B1b
   // region B8
   // audio
@@ -265,6 +273,7 @@ const TEST_DEVICE_RULES: {
   edgeProtection: testEnumRule(['none', 'bottom', 'all'] as const, 'bottom'),
   handedness: testEnumRule(['left', 'right'] as const, 'right'),
   penSeen: testBoolRule(false),
+  'editor.lastView': { defaultValue: {}, parse: parseLastView },
 };
 
 function isTestDeviceKey(key: string): key is TestDeviceSettingKey {
@@ -686,6 +695,8 @@ export async function createTestServices(
   };
 
   const services: TestServices = {
+    ...createEditorRegistries(),
+    bridge,
     store,
     deviceId: deviceInfo.deviceId,
     clock,

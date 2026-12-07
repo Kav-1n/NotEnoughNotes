@@ -23,7 +23,7 @@ export function registerEngineActions(options: EngineActionOptions): Unsubscribe
       id: 'history.undo',
       group: 'history',
       title: strings.undo,
-      icon: 'undo',
+      icon: 'undo-2',
       inEditable: true,
       shortcuts: [{ key: 'z', mod: true }],
       enabled: () =>
@@ -36,7 +36,7 @@ export function registerEngineActions(options: EngineActionOptions): Unsubscribe
       id: 'history.redo',
       group: 'history',
       title: strings.redo,
-      icon: 'redo',
+      icon: 'redo-2',
       inEditable: true,
       shortcuts: [{ key: 'z', mod: true, shift: true }],
       enabled: () =>

@@ -49,6 +49,7 @@ export function createEngineDom(container: HTMLElement, label: string) {
     element.setAttribute('aria-label', label);
     Object.assign(element.style, { position: 'absolute', overflow: 'hidden' });
     const ink = layer(doc, 'div', 'page-ink');
+    Object.assign(ink.style, { position: 'absolute', inset: '0' });
     ink.setAttribute('role', 'img');
     ink.setAttribute('aria-label', inkLabel);
     const text = layer(doc, 'div', 'text-layer');

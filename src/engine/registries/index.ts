@@ -40,3 +40,5 @@ export type {
   ToolId,
   ToolRegistry,
 } from '../types';
+
+export { createEditorRegistries } from './editorRegistries';
