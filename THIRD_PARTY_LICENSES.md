@@ -2,7 +2,7 @@
 
 Every runtime library, self-hosted font family, and icon set shipped by NotEnoughNotes uses a permissive open-source licence on the ADR-0007 §8 allowlist (`MIT`, `ISC`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `0BSD`, `CC0-1.0`, `Unlicense`, `BlueOak-1.0.0`, `OFL-1.1`, `Python-2.0`, `Zlib`), verified automatically in `npm run check:deps`.
 
-Opt-in handwriting recognition model weights (`Xenova/trocr-small-handwritten`, MIT) will be added here and in `scripts/models.lock.json` by task B10. Vendored `perfect-freehand` (1.2.3, MIT) will be added in `src/ink/freehand/` by task B1.
+Opt-in handwriting recognition model weights (`Xenova/trocr-small-handwritten`, MIT) will be added here and in `scripts/models.lock.json` by task B10. Vendored `perfect-freehand` (1.2.3, MIT) was adapted into `src/ink/freehand/` by task B1a (see §4).
 
 ---
 
@@ -61,3 +61,14 @@ Opt-in handwriting recognition model weights (`Xenova/trocr-small-handwritten`, 
 |---|---|---|---|---|
 | **Lucide Icons** (`lucide-react`) | `1.88.0` | ISC | https://lucide.dev/license | Standard 24×24 UI icons across toolbar, sidebar, sheets, and status pills |
 | **NotEnoughNotes Custom Glyphs & Brand Masters** | `1.0.0` | Project-owned (MIT) | `docs/design/brand/` & `public/icons/` | App icons (`180`, `192`, `512`, `512-maskable`), header brand mark, and 8 custom note-taking tool glyphs |
+
+---
+
+## 4. Vendored Source
+
+Source code copied into this repository and modified. Each file keeps the upstream licence header, its provenance and a change list.
+
+| Project | Version | Licence | Source URL | Where Used |
+|---|---|---|---|---|
+| `perfect-freehand` (Stephen Ruiz; Copyright (c) 2021 Stephen Ruiz Ltd) | `1.2.3` (gitHead `f56f097e0e211fffa1601b93883e4d9f9dccf122`) | MIT | https://github.com/steveruizok/perfect-freehand | `src/ink/freehand/outline.ts` (stroke outline geometry, adapted from `getStrokeOutlinePoints.ts`, `constants.ts` and `vec.ts`; not an npm dependency) |
+| fdlibm `k_sin.c` / `k_cos.c` (Sun Microsystems; Copyright (C) 1993 by Sun Microsystems, Inc.), as kept in FreeBSD `lib/msun` | FreeBSD `main` branch (exact commit unverified; the kernels are unchanged fdlibm 1993 code) | SunPro (fdlibm notice: "Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.") | https://github.com/freebsd/freebsd-src/blob/main/lib/msun/src/k_sin.c, https://github.com/freebsd/freebsd-src/blob/main/lib/msun/src/k_cos.c | `src/ink/detmath.ts` (deterministic sine and cosine; Sun's notice kept verbatim at the top). Changes: ported to TypeScript; the tail argument `y` is always 0, so its terms are dropped; Cody–Waite two-constant reduction by π/2 instead of `__ieee754_rem_pio2`; new quadrant dispatch (`detSin`, `detCos`) |
