@@ -24,8 +24,9 @@ priority: judge what the user sees, not only what the tests assert.
   run only the relevant test, then `git restore <path>`. If the old file no longer compiles against the new code,
   revert only the fix's hunk by hand and say so. Before you commit, `git status --short` must show nothing but your
   review file.
-- Do not run the full CI: the fixer ran it at the end (log under `~/.local/state/NotEnoughNotes/ci-logs/b9-library-*`);
-  read that log and record the stage results. A multi-project Playwright run goes through the queue only:
+- Do not run the full CI: the fixer ran it at the end, on the branch merged with the integration branch (the last log
+  under `~/.local/state/NotEnoughNotes/ci-logs/b9-library-*`); read that log and record the stage results. A
+  multi-project Playwright run goes through the queue only:
   `NEN_CI_SLOTS=2 scripts/ci-slot.sh -p 5879 -c 'timeout 1800 npx playwright test e2e/library-layout.spec.ts'`. If a
   Playwright worker hangs on teardown after the last test, kill only that process.
 
@@ -40,14 +41,18 @@ priority: judge what the user sees, not only what the tests assert.
 3. **Coordinator exceptions stay minimal.** `git diff cff7465..{COMMIT} -- src/app/editor e2e/u1-a11y-and-shell.spec.ts`
    must show only the `back` branch of `activate` changed to `router.back()` and the two restored hashes. List any
    other file changed outside B9's allowed paths (`docs/task-specs/B9.md`).
-4. **Look at it.** Inspect the screenshots the layout tests write (or take your own in an `e2e/__probe__*` spec) of
+4. **The merge with B14.** The fixer merged the integration branch (with B14, CP-6) into the branch. Check the two
+   conflict resolutions: `src/test/services.ts` keeps the B9 block and the B14 region in `keys.ts` order, and
+   `src/app/services/device/device.test.ts` names B1b, B9 and B14 as filled owner blocks. Check that B14's banners
+   still fit over the new Library header (`e2e/pwa-shell.spec.ts` `@layout` tests in the fixer's last CI).
+5. **Look at it.** Inspect the screenshots the layout tests write (or take your own in an `e2e/__probe__*` spec) of
    the pinned sidebar, the drawer, an open menu at 320 and 1180 pt, the nested tree, `#/trash` and the New Notebook
    sheet, light and dark. Judge them against `docs/design/screens/01-library.md` §2–§4,
    `docs/design/reference/visual-direction.png` and 44 × 44 pt targets. Record what you looked at.
-5. **The review's repros** re-run, each now passing.
-6. **Regressions:** the touched unit tests; typecheck and ESLint; `npm run check:dist` and `npm run check:bundle`;
+6. **The review's repros** re-run, each now passing.
+7. **Regressions:** the touched unit tests; typecheck and ESLint; `npm run check:dist` and `npm run check:bundle`;
    the fixer's full CI log (all 9 stages).
-7. **New issues** the fixes introduced, with the same severity scale as the review.
+8. **New issues** the fixes introduced, with the same severity scale as the review.
 
 ## Output
 
