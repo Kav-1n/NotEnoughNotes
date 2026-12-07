@@ -15,7 +15,7 @@ import {
   strokeBounds,
   strokeTouches,
 } from './hit';
-import { outlineStroke } from './outline';
+import { outlineStroke, strokeSpine } from './outline';
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Point[] => [
   { x: x0, y: y0 },
@@ -205,6 +205,71 @@ describe('lassoSelectsStroke (SEL-1 by length)', () => {
     const lasso = rect(-10, -10, 110, 10);
     expect(lassoSelectsStroke([...lasso, ...lasso], ink)).toBe(true);
     expect(lassoSelectsStroke(lasso.slice(0, 2), ink)).toBe(false);
+  });
+
+  it('[SEL-1] the bounding-box quick reject never changes the answer', () => {
+    // Reference: SEL-1 straight from the spine, with no quick reject.
+    const reference = (lasso: readonly Point[], s: ReturnType<typeof makeStroke>): boolean => {
+      const { x, y } = strokeSpine(s);
+      const n = x.length;
+      let total = 0;
+      let inside = 0;
+      for (let i = 0; i + 1 < n; i++) {
+        const ax = x[i] ?? 0;
+        const ay = y[i] ?? 0;
+        const bx = x[i + 1] ?? 0;
+        const by = y[i + 1] ?? 0;
+        const len = Math.hypot(bx - ax, by - ay);
+        total += len;
+        if (len > 0 && pointInPolygon({ x: (ax + bx) / 2, y: (ay + by) / 2 }, lasso)) {
+          inside += len;
+        }
+      }
+      if (n < LASSO_MIN_SAMPLES || total === 0) {
+        return Array.from(x, (px, i) => ({ x: px, y: y[i] ?? 0 })).some((p) =>
+          pointInPolygon(p, lasso),
+        );
+      }
+      return inside >= LASSO_LENGTH_FRACTION * total;
+    };
+    // Coordinates on a 1/8 pt grid: at denormal scale the floating winding test itself can
+    // misjudge a point outside the lasso's box, where the reject is the right answer.
+    const coord = fc.integer({ min: -160, max: 960 }).map((v) => v / 8);
+    const pointArb = fc.record({ x: coord, y: coord });
+    const strokeArb2 = fc
+      .record({
+        tool: fc.constantFrom<1 | 2 | 3 | 4>(1, 2, 3, 4),
+        stabiliser: fc.constantFrom(0, 30, 100),
+        pts: fc.array(pointArb, { minLength: 1, maxLength: 12 }),
+      })
+      .map(({ tool, stabiliser, pts }) =>
+        makeStroke({
+          tool,
+          style: { stabiliser },
+          x: pts.map((p) => p.x),
+          y: pts.map((p) => p.y),
+        }),
+      );
+    // Shifted lassos exercise the reject; unshifted ones overlap the stroke's box.
+    const lassoArb = fc
+      .tuple(fc.array(pointArb, { minLength: 3, maxLength: 8 }), fc.constantFrom(0, 0, 90, 200))
+      .map(([ps, dx]) => ps.map((p) => ({ x: p.x + dx, y: p.y })));
+    let rejected = 0;
+    let selected = 0;
+    fc.assert(
+      fc.property(lassoArb, strokeArb2, (lasso, s) => {
+        const got = lassoSelectsStroke(lasso, s);
+        expect(got).toBe(reference(lasso, s));
+        if (got) {
+          selected++;
+        } else {
+          rejected++;
+        }
+      }),
+      { seed: INK_SEED, numRuns: 300 },
+    );
+    expect(rejected).toBeGreaterThan(0);
+    expect(selected).toBeGreaterThan(0);
   });
 });
 

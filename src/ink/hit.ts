@@ -5,6 +5,7 @@
 import { inflate, type Point, type Rect } from '@/lib/pure/geometry';
 import { strokeSpine, type Outline } from './outline';
 import { maxFootprintRadius } from './pens';
+import { clampPosition, snapPos } from './quant';
 import type { StrokeData } from './types';
 
 /** Share of a stroke's spine length that must lie inside the lasso (SEL-1). */
@@ -179,12 +180,48 @@ export function strokeTouches(
 }
 
 /**
+ * Exact quick reject for the lasso: every spine point lies in the bounding box of the
+ * grid-snapped samples (the stabiliser output stays between its previous output and the new
+ * input, and snapping a value between two grid points stays between them), and any point
+ * inside the lasso lies in the lasso's bounding box. Disjoint boxes: nothing can be inside.
+ */
+function mayReach(lasso: readonly Point[], stroke: StrokeData): boolean {
+  let lx0 = Infinity;
+  let ly0 = Infinity;
+  let lx1 = -Infinity;
+  let ly1 = -Infinity;
+  for (const p of lasso) {
+    if (p.x < lx0) lx0 = p.x;
+    if (p.x > lx1) lx1 = p.x;
+    if (p.y < ly0) ly0 = p.y;
+    if (p.y > ly1) ly1 = p.y;
+  }
+  const { x, y } = stroke.samples;
+  let sx0 = Infinity;
+  let sy0 = Infinity;
+  let sx1 = -Infinity;
+  let sy1 = -Infinity;
+  for (let i = 0; i < x.length; i++) {
+    const px = snapPos(clampPosition(x[i] ?? 0));
+    const py = snapPos(clampPosition(y[i] ?? 0));
+    if (px < sx0) sx0 = px;
+    if (px > sx1) sx1 = px;
+    if (py < sy0) sy0 = py;
+    if (py > sy1) sy1 = py;
+  }
+  return sx0 <= lx1 && lx0 <= sx1 && sy0 <= ly1 && ly0 <= sy1;
+}
+
+/**
  * SEL-1 by length: each spine segment counts as inside when its midpoint is inside the lasso
  * (nonzero); the stroke is selected when at least 60% of its spine length is inside. A stroke
  * under 5 samples or of zero length is selected when any spine point is inside.
  */
 export function lassoSelectsStroke(lasso: readonly Point[], stroke: StrokeData): boolean {
   if (lasso.length < 3) {
+    return false;
+  }
+  if (!mayReach(lasso, stroke)) {
     return false;
   }
   const poly = flatten(lasso);
