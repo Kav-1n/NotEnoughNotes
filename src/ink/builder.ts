@@ -244,7 +244,17 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
     }
     if (buf.length === 0) {
       t0 = s.t;
-      hasAngles = isPen && s.hasAngles;
+    }
+    // A pen turns its angle planes on at the first sample that reports angles; the samples
+    // before it are stored vertical (altitude π/2, azimuth 0) and the core is rebuilt.
+    const anglesOn = isPen && !hasAngles && s.hasAngles;
+    if (anglesOn) {
+      hasAngles = true;
+      const vertical = dequantAltitude(quantAltitude(HALF_PI));
+      for (let j = 0; j < buf.length; j++) {
+        buf.altitude[j] = vertical;
+        buf.azimuth[j] = 0;
+      }
     }
     const before = source;
     if (source === 'pending') {
@@ -263,7 +273,7 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
     buf.twist[i] = tw;
     buf.length = i + 1;
 
-    if (core === null || (before === 'pending' && source === 'measured')) {
+    if (core === null || anglesOn || (before === 'pending' && source === 'measured')) {
       rebuilt = core !== null;
       core = newCore();
       for (let j = 0; j <= i; j++) {

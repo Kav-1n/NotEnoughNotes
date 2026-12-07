@@ -4,7 +4,7 @@ import type { Rect } from '@/lib/pure/geometry';
 import { createOutlineBuilder, type OutlineBuilderOptions } from './builder';
 import { decodeStroke, encodeStroke } from './codec';
 import { coreAdd, coreRender, createCore } from './core';
-import { coreConfigFor, outlineStroke } from './outline';
+import { coreConfigFor, outlineStroke, toOutline, traceOutline } from './outline';
 import { createSamplePool, type PointerReading, type PointerType } from './sample';
 import type { StrokeData } from './types';
 import { HLC, INK_SEED, reading, readingsArb, style, styleArb, toolArb } from '@/test/ink/fixtures';
@@ -25,43 +25,78 @@ function bitDiff(a: Float64Array, b: Float64Array): string | null {
 }
 
 /**
- * The vertices a redraw must cover when the displayed outline changes from `prev` to `next`:
- * everything outside the common prefix and suffix, plus two neighbours on each side (the
- * traced midpoint quadratics of a changed vertex reach the midpoints of its neighbours),
- * taken cyclically because the path closes.
+ * The traced path's segments (`traceOutline`), each as its points: a quadratic is (start,
+ * control, end) and lies in their convex hull; a line or the closing segment is (start, end).
+ */
+function tracedSegments(points: Float64Array): number[][] {
+  const segs: number[][] = [];
+  let x0 = 0;
+  let y0 = 0;
+  let sx = 0;
+  let sy = 0;
+  traceOutline(toOutline(points), {
+    moveTo(x, y) {
+      x0 = sx = x;
+      y0 = sy = y;
+    },
+    lineTo(x, y) {
+      segs.push([x0, y0, x, y]);
+      x0 = x;
+      y0 = y;
+    },
+    quadraticCurveTo(cx, cy, x, y) {
+      segs.push([x0, y0, cx, cy, x, y]);
+      x0 = x;
+      y0 = y;
+    },
+    closePath() {
+      segs.push([x0, y0, sx, sy]);
+      x0 = sx;
+      y0 = sy;
+    },
+  });
+  return segs;
+}
+
+/**
+ * The points a redraw must cover when the displayed outline changes from `prev` to `next`:
+ * every traced segment of either path that is not present bit for bit in the other (as a
+ * multiset). Covering a segment's points covers the curve. No padding.
  */
 function mustCover(prev: Float64Array | null, next: Float64Array): [number, number][] {
-  const vertices = (arr: Float64Array, from: number, to: number): [number, number][] => {
-    const n = arr.length / 2;
-    const out: [number, number][] = [];
-    if (n === 0) return out;
-    for (let k = from; k <= to; k++) {
-      const i = ((k % n) + n) % n;
-      out.push([arr[i * 2] ?? 0, arr[i * 2 + 1] ?? 0]);
-    }
-    return out;
+  const key = (s: number[]): string =>
+    s.map((v) => (Object.is(v, -0) ? '-0' : String(v))).join(',');
+  const a = prev === null ? [] : tracedSegments(prev);
+  const b = tracedSegments(next);
+  const count = (segs: number[][]): Map<string, number> => {
+    const m = new Map<string, number>();
+    for (const s of segs) m.set(key(s), (m.get(key(s)) ?? 0) + 1);
+    return m;
   };
-  if (prev === null) {
-    return vertices(next, 0, next.length / 2 - 1);
-  }
-  const a = prev.length / 2;
-  const b = next.length / 2;
-  const same = (i: number, j: number): boolean =>
-    prev[i * 2] === next[j * 2] && prev[i * 2 + 1] === next[j * 2 + 1];
-  let p = 0;
-  while (p < a && p < b && same(p, p)) p++;
-  if (p === a && a === b) {
-    return [];
-  }
-  let s = 0;
-  while (s < a - p && s < b - p && same(a - 1 - s, b - 1 - s)) s++;
-  return [...vertices(prev, p - 2, a - s + 1), ...vertices(next, p - 2, b - s + 1)];
+  const inA = count(a);
+  const inB = count(b);
+  const out: [number, number][] = [];
+  const take = (segs: number[][], other: Map<string, number>): void => {
+    const left = new Map(other);
+    for (const s of segs) {
+      const k = key(s);
+      const n = left.get(k) ?? 0;
+      if (n > 0) {
+        left.set(k, n - 1);
+        continue;
+      }
+      for (let i = 0; i + 1 < s.length; i += 2) out.push([s[i] ?? 0, s[i + 1] ?? 0]);
+    }
+  };
+  take(a, inB);
+  take(b, inA);
+  return out;
 }
 
 function covers(r: Rect | null, pts: [number, number][]): string | null {
   if (pts.length === 0) return null;
   if (r === null) return `null bounds for ${String(pts.length)} changed vertices`;
-  const eps = 1e-9;
+  const eps = 0;
   for (const [x, y] of pts) {
     if (x < r.x - eps || x > r.x + r.w + eps || y < r.y - eps || y > r.y + r.h + eps) {
       return `(${String(x)}, ${String(y)}) outside ${JSON.stringify(r)}`;
@@ -110,6 +145,50 @@ const gestureArb: fc.Arbitrary<Gesture> = fc
       audio: fc.boolean(),
     }),
   );
+
+/** Few readings with a sharp turn right after the first commit (dirtyBounds' hard case). */
+const turnGestureArb: fc.Arbitrary<Gesture> = fc
+  .record({
+    tool: toolArb,
+    width: fc.integer({ min: 1, max: 96 }).map((v) => v / 4),
+    stabiliser: fc.constantFrom(0, 0, 10),
+    pointerType: fc.constantFrom<PointerType>('pen', 'touch'),
+    first: fc.integer({ min: 1, max: 4000 }).map((v) => v / 64),
+    turns: fc.array(
+      fc.record({
+        angle: fc.double({ min: -Math.PI, max: Math.PI, noNaN: true }),
+        len: fc.integer({ min: 1, max: 2000 }).map((v) => v / 64),
+      }),
+      { minLength: 1, maxLength: 3 },
+    ),
+    views: fc.array(fc.nat({ max: 2 }), { minLength: 1, maxLength: 4 }),
+  })
+  .map((o) => {
+    const readings: PointerReading[] = [
+      reading(0, 0, 0, { pointerType: o.pointerType }),
+      reading(o.first, 0, 8, { pointerType: o.pointerType }),
+    ];
+    let x = o.first;
+    let y = 0;
+    o.turns.forEach((tn, k) => {
+      x += tn.len * Math.cos(tn.angle);
+      y += tn.len * Math.sin(tn.angle);
+      readings.push(reading(x, y, 16 + 8 * k, { pointerType: o.pointerType }));
+    });
+    return {
+      options: {
+        tool: o.tool,
+        style: style({ width: o.width, stabiliser: o.stabiliser }),
+        pointerType: o.pointerType,
+        twistSeen: false,
+      },
+      readings,
+      cuts: [1],
+      views: o.views,
+      reports: [true],
+      audio: false,
+    };
+  });
 
 /** A prediction like iPadOS's: the next real readings, nudged (or the last one, extrapolated). */
 function predicted(
@@ -219,9 +298,12 @@ describe('createOutlineBuilder', () => {
               s.azimuth?.[i] ?? 0,
               s.twist?.[i] ?? 0,
             );
-            // Every kept point at least a tail window from the end is committed.
+            // Every kept point at least a tail window from the end is committed, once the stroke
+            // is past the pen's short range (and, for the tapered fountain, has 3 kept points).
             const total = core.krun[core.K - 1] ?? 0;
-            for (let k = 0; k + 1 < core.K; k++) {
+            const tapered = core.profile.taperStart > 0 || core.profile.taperEnd > 0;
+            const settled = total >= core.profile.shortRange && (core.K >= 3 || !tapered);
+            for (let k = 0; settled && k + 1 < core.K; k++) {
               if (total - (core.krun[k] ?? 0) >= core.window) {
                 expect(k).toBeLessThan(core.committedK);
               }
@@ -274,6 +356,135 @@ describe('createOutlineBuilder', () => {
     const { stroke } = b.finish({ createdAt: HLC });
     expect(stroke.pressureMode).toBe('measured');
     expect(Array.from(stroke.samples.pressure ?? [])).toEqual([0, 0, 230 / 255]);
+  });
+
+  it('[Issue 2] dirtyBounds covers every changed traced segment when a stroke turns right after its first commit', () => {
+    fc.assert(
+      fc.property(turnGestureArb, (g) => {
+        expect(drive(g).problem).toBeNull();
+      }),
+      { seed: INK_SEED, numRuns: 1500 },
+    );
+  });
+
+  it("[Issue 2] the reviewer's repro: a changed curve next to the start cap is covered", () => {
+    const b = createOutlineBuilder({
+      tool: 3,
+      style: style({ width: 4, stabiliser: 0 }),
+      pointerType: 'pen',
+      twistSeen: false,
+    });
+    b.push([reading(0, 0, 0), reading(5, 0, 8)]);
+    const first = b.current().points.slice();
+    expect(covers(b.dirtyBounds(), mustCover(null, first))).toBeNull();
+    b.push([reading(10, 4, 16)]);
+    const next = b.current().points.slice();
+    const changed = mustCover(first, next);
+    // The curve that moved sits just left of the start point (x ≈ −0.059).
+    expect(changed.some(([x]) => x < 0)).toBe(true);
+    expect(covers(b.dirtyBounds(), changed)).toBeNull();
+  });
+
+  it("[Issue 3] the reviewer's repro: angles that start at the second sample keep both planes", () => {
+    const b = createOutlineBuilder({
+      tool: 2,
+      style: style({ width: 8, nibAngle: 'auto' }),
+      pointerType: 'pen',
+      twistSeen: false,
+    });
+    b.push([
+      reading(0, 0, 0, { tiltX: 0, tiltY: 0 }),
+      reading(4, -4, 8, { tiltX: 35, tiltY: 35 }),
+      reading(8, -8, 16, { tiltX: 35, tiltY: 35 }),
+    ]);
+    const { stroke, outline } = b.finish({ createdAt: HLC });
+    expect(stroke.samples.altitude).toBeDefined();
+    expect(stroke.samples.azimuth).toBeDefined();
+    expect(stroke.samples.altitude?.[0]).toBeCloseTo(Math.PI / 2, 2);
+    expect(stroke.samples.azimuth?.[0]).toBe(0);
+    expect(bitDiff(outlineStroke(stroke).points, outline.points)).toBeNull();
+  });
+
+  it('[Issue 3] angles absent for the first k samples, then present: streaming = batch, both planes, early samples vertical', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 6 }),
+        fc.boolean(),
+        styleArb,
+        readingsArb({ angles: true, minLength: 2, maxLength: 30 }),
+        fc.array(fc.integer({ min: 1, max: 5 }), { minLength: 1, maxLength: 10 }),
+        (k, nonFinite, st, raw, cuts) => {
+          fc.pre(k < raw.length);
+          const readings = raw.map((r, i): PointerReading => {
+            const base: PointerReading = {
+              x: r.x,
+              y: r.y,
+              t: r.t,
+              pressure: r.pressure,
+              tiltX: 0,
+              tiltY: 0,
+              twist: r.twist,
+              buttons: r.buttons,
+              pointerType: 'pen',
+            };
+            if (i >= k) {
+              // Present: a definite tilt.
+              return { ...base, tiltX: 20, tiltY: Number.isFinite(r.tiltY) ? r.tiltY : 0 };
+            }
+            return nonFinite ? { ...base, tiltX: NaN, tiltY: Infinity } : base;
+          });
+          const options = {
+            tool: 2 as const,
+            style: st,
+            pointerType: 'pen' as const,
+            twistSeen: false,
+          };
+          const live = drive({
+            options,
+            readings,
+            cuts,
+            views: [0, 1],
+            reports: [true],
+            audio: false,
+          });
+          expect(live.problem).toBeNull();
+          const batch = createOutlineBuilder(options);
+          batch.push(readings);
+          const once = batch.finish({ createdAt: HLC });
+          expect(bitDiff(once.outline.points, live.outline)).toBeNull();
+          const s = live.stroke.samples;
+          expect(s.altitude).toBeDefined();
+          expect(s.azimuth).toBeDefined();
+          const vertical = s.altitude?.[0] ?? 0;
+          expect(vertical).toBeCloseTo(Math.PI / 2, 2);
+          for (let i = 0; i < k; i++) {
+            expect(s.altitude?.[i]).toBe(vertical);
+            expect(s.azimuth?.[i]).toBe(0);
+          }
+          const back = decodeStroke(encodeStroke(live.stroke));
+          expect(back.ok).toBe(true);
+          if (!back.ok) return;
+          expect(back.stroke.samples.altitude).toEqual(s.altitude);
+          expect(back.stroke.samples.azimuth).toEqual(s.azimuth);
+          expect(bitDiff(outlineStroke(back.stroke).points, live.outline)).toBeNull();
+        },
+      ),
+      RUNS,
+    );
+  });
+
+  it('[Issue 3] touch, mouse and a pen that never reports angles store no angle planes', () => {
+    for (const pointerType of ['touch', 'mouse', 'pen'] as const) {
+      const b = createOutlineBuilder({ tool: 2, style: style(), pointerType, twistSeen: false });
+      const tilt = pointerType === 'pen' ? { tiltX: 0, tiltY: 0 } : { tiltX: 30, tiltY: 30 };
+      b.push([
+        reading(0, 0, 0, { pointerType, ...tilt }),
+        reading(9, 3, 8, { pointerType, ...tilt }),
+      ]);
+      const { stroke } = b.finish({ createdAt: HLC });
+      expect(stroke.samples.altitude).toBeUndefined();
+      expect(stroke.samples.azimuth).toBeUndefined();
+    }
   });
 
   it('[INK-1] a pen reporting zero pressure is simulated (3 readings, or at finish)', () => {
