@@ -183,6 +183,11 @@ describe('createTileManager', () => {
     t.tiles.append('p1', [s]);
     expect(t.renderer.appendInk).toHaveBeenCalledTimes(1);
     expect(t.tasks).toHaveLength(0);
+
+    // A remote redraw is already queued, but the old canvas is still on screen.
+    t.tiles.invalidate('p1', { x: 10, y: 10, w: 20, h: 20 }, 'ink');
+    t.tiles.append('p1', [s]);
+    expect(t.renderer.appendInk).toHaveBeenCalledTimes(2);
   });
 
   it('re-queues a visible tile the pool evicts and frees everything on destroy', async () => {

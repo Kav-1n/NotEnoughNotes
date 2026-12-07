@@ -464,7 +464,9 @@ export function createTileManager<C extends PoolCanvasElement>(
       const marks = strokes.filter((s) => s.highlighter);
       for (const gen of gens()) {
         for (const tile of gen.tiles.values()) {
-          if (tile.pageId !== pageId || tile.state !== 'drawn') continue;
+          // A queued redraw may still have a visible canvas. Draw the contact's commit now
+          // so a concurrent invalidation cannot leave a gap when the wet layer clears.
+          if (tile.pageId !== pageId || (tile.state !== 'drawn' && !tile.placed)) continue;
           if (tile.ink !== null && pens.some((s) => strokeMeets(s, tile.view.rect))) {
             renderer.appendInk(tile.ink.ctx, tile.view, src, pens);
           }

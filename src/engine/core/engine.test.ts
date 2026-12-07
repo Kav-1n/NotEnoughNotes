@@ -95,8 +95,25 @@ async function setup() {
       redoAnnounce: (label) => `Redid ${label}`,
     },
   };
+  let nextFrame = 0;
+  const engineFrames = new Map<number, () => void>();
   const make = () =>
     createEngine(deps, {
+      frames: {
+        request(cb) {
+          const id = ++nextFrame;
+          const unsubscribe = frames.request(() => {
+            engineFrames.delete(id);
+            cb(clock.monotonic());
+          });
+          engineFrames.set(id, unsubscribe);
+          return id;
+        },
+        cancel(id) {
+          engineFrames.get(id)?.();
+          engineFrames.delete(id);
+        },
+      },
       measure: () => ({ left: 20, top: 30, width: 600, height: 800 }),
       makePath: () => ({
         moveTo: vi.fn(),
@@ -311,6 +328,30 @@ describe('engine integration', () => {
     expect(toneChanged).toHaveBeenCalledTimes(2);
     await engine.destroy();
     expect(unmounted.sort()).toEqual(['back', 'front']);
+  });
+
+  it('prefetches two DOM pages, opens six lookahead docs, and releases both when scrolling away', async () => {
+    const s = await setup();
+    for (let i = 1; i < 20; i += 1) s.notebook.pages.create({ id: `page-${String(i)}` });
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    if (!runtime) throw new Error('Missing engine runtime');
+    s.frames.flushAll({ maxFrames: 30 });
+    expect(s.deps.container.querySelectorAll('.page')).toHaveLength(3);
+    expect(runtime.pages.page('page-6')).not.toBeNull();
+    expect(runtime.pages.page('page-7')).toBeNull();
+    runtime.pages.scrollToPage('page-19');
+    for (let i = 0; i < 12; i += 1) {
+      await Promise.resolve();
+      s.frames.step();
+    }
+    s.frames.flushAll({ maxFrames: 30 });
+    expect(runtime.pages.currentId()).toBe('page-19');
+    expect(s.deps.container.querySelectorAll('.page')).toHaveLength(3);
+    expect(s.docs.refCount(pageDocId(s.page.id))).toBe(0);
+    await engine.destroy();
+    expect(s.docs.refCount(pageDocId('page-19'))).toBe(0);
   });
 
   it('balances an interrupted mount and mounts a new engine in the same container', async () => {

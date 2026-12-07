@@ -126,6 +126,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   let backgroundByKind = new Map<string, PageBackground>();
   const cleanup: Unsubscribe[] = [];
   const filters: StrokeEndFilter[] = [];
+  const filterFactories = deps.strokeFilters.entries();
+  const extensionFactories = deps.extensions.entries();
   const signals = createEmitter<EngineTopic>();
   const cameraChanged = createEmitter();
   const pagesChanged = createEmitter();
@@ -160,7 +162,12 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   });
 
   const readOnly = () => docs.isReadOnly(nbId);
-  const current = () => layout.pages[layout.indexAtY(cameraModel.view().y)];
+  const current = () => {
+    const { y, zoom } = cameraModel.view();
+    // An aligned page top can round down by half a device pixel.
+    const halfPixel = 0.5 / (zoom * cameraModel.viewport().dpr);
+    return layout.pages[layout.indexAtY(y + halfPixel)];
+  };
   const toViewport = (pageId: string, at: Point) => {
     const world = layout.toWorld(pageId, at);
     return world === null ? null : cameraModel.toViewport(world);
@@ -500,7 +507,17 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     haptic: (kind, at) => {
       bridge.triggerCanvasHaptic(kind, at);
     },
-    strokeEnd: { run: (candidate) => filters.some((filter) => filter.onStrokeEnd(candidate)) },
+    strokeEnd: {
+      run: (candidate) =>
+        filters.some((filter) => {
+          try {
+            return filter.onStrokeEnd(candidate);
+          } catch (error) {
+            console.error('[engine] stroke-end filter failed', error);
+            return false;
+          }
+        }),
+    },
     emitGesture,
     meta,
     readOnly,
@@ -635,7 +652,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
             run() {
               prefetchPending = false;
               if (!destroyed) updateTiles(false, true);
-              return true;
+              return false;
             },
           },
           abort.signal,
@@ -764,19 +781,6 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       status: { readOnly },
       emit,
     };
-    cleanup.push(
-      ...registerEngineActions({
-        actions,
-        strings,
-        camera,
-        pages,
-        history: engineHistory,
-        enabled: () => !destroyed,
-        readOnly,
-        activeId: () => activeId,
-        select,
-      }),
-    );
     const tools = installTools({ ...shared, wet });
     if (tools !== null) {
       settings = tools.settings;
@@ -898,11 +902,15 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     );
     emit('toolSettings');
     emit('selection');
-    for (const [, factory] of deps.strokeFilters.entries()) {
-      filters.push(factory({ ...toolContext, engine, settings, selection }));
+    for (const [id, factory] of filterFactories) {
+      try {
+        filters.push(factory({ ...toolContext, engine, settings, selection }));
+      } catch (error) {
+        console.error('[engine] stroke-end filter installation failed', id, error);
+      }
     }
     select(BALLPOINT_ID);
-    for (const [id, factory] of deps.extensions.entries()) {
+    for (const [id, factory] of extensionFactories) {
       try {
         const extension = factory({
           ...shared,
@@ -1061,6 +1069,19 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       }),
     getSnapshot: (topic) => snapshots[topic],
   };
+  cleanup.push(
+    ...registerEngineActions({
+      actions,
+      strings,
+      camera,
+      pages,
+      history: engineHistory,
+      enabled: () => !destroyed,
+      readOnly,
+      activeId: () => activeId,
+      select,
+    }),
+  );
   runtimes.set(engine, {
     camera,
     pages,

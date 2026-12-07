@@ -936,6 +936,14 @@ export function createRouter(options: RouterOptions): Router {
     }
   });
 
+  function routeTimedMove(raw: RawPointerEvent, start: number): void {
+    const route = contacts.get(raw.pointerId)?.route;
+    handle(raw, false);
+    if (raw.kind === 'move' && route !== undefined && route !== 'gesture') {
+      host.onMoveTimed?.(performance.now() - start, raw.samples.length, raw.predicted.length);
+    }
+  }
+
   listen('pointermove', (e) => {
     if (editableIds.has(e.pointerId)) return;
     const start = performance.now();
@@ -945,15 +953,7 @@ export function createRouter(options: RouterOptions): Router {
     const raw = normalizePointerEvent(e, kind, host.caps, host.config());
     if (raw === null) return;
     host.tap?.(raw);
-    handle(raw, false);
-    if (
-      kind === 'move' &&
-      host.onMoveTimed !== undefined &&
-      c !== undefined &&
-      c.route !== 'gesture'
-    ) {
-      host.onMoveTimed(performance.now() - start, raw.samples.length, raw.predicted.length);
-    }
+    routeTimedMove(raw, start);
   });
 
   listen('pointerup', (e) => {
@@ -1068,7 +1068,7 @@ export function createRouter(options: RouterOptions): Router {
       spacePan = active;
     },
     inject(event) {
-      handle(event, false);
+      routeTimedMove(event, performance.now());
     },
     endAll,
     get liveTokens() {

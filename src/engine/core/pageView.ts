@@ -145,6 +145,7 @@ export function createPageView(options: PageViewOptions) {
     tiles.dropPage(pageId);
     paths.evictPage(pageId);
     for (const id of hosts.keys()) dropHost(id);
+    envChanged.clear();
     dom?.element.remove();
     dom = null;
   }
@@ -204,7 +205,6 @@ export function createPageView(options: PageViewOptions) {
     destroy() {
       unsubscribe();
       unmount();
-      envChanged.clear();
       index.clear();
     },
   };
