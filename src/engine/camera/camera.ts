@@ -68,8 +68,17 @@ export interface CameraModel {
   /** Ends a drag: momentum from the release velocity (CSS px per ms), or a spring back when over-scrolled. */
   release(vxPxPerMs: number, vyPxPerMs: number, now: number): void;
   /** Moves to world `y` (and optionally `x`); `smoothMs > 0` animates unless reduced motion is on. */
-  scrollTo(target: { readonly x?: number; readonly y: number }, smoothMs: number, now: number): void;
-  restore(view: { readonly x?: number; readonly y: number; readonly zoom: number; readonly fitWidth: boolean }): void;
+  scrollTo(
+    target: { readonly x?: number; readonly y: number },
+    smoothMs: number,
+    now: number,
+  ): void;
+  restore(view: {
+    readonly x?: number;
+    readonly y: number;
+    readonly zoom: number;
+    readonly fitWidth: boolean;
+  }): void;
   stopAnimation(): void;
   animating(): boolean;
   /** Advances animations; returns `true` while still animating. */
@@ -107,7 +116,9 @@ export function rubberBand(distance: number, dimension: number, coefficient = RU
   if (dimension <= 0) {
     return 0;
   }
-  return (1 - 1 / ((Math.abs(distance) * coefficient) / dimension + 1)) * dimension * Math.sign(distance);
+  return (
+    (1 - 1 / ((Math.abs(distance) * coefficient) / dimension + 1)) * dimension * Math.sign(distance)
+  );
 }
 
 export function createCameraModel(options: CameraOptions = {}): CameraModel {
@@ -126,7 +137,8 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
   let rev = 0;
   let cached: WorldView | null = null;
 
-  const maxW = (): number => (extent.maxPageWidth > 0 ? extent.maxPageWidth : DEFAULT_PAGE_WIDTH_PT);
+  const maxW = (): number =>
+    extent.maxPageWidth > 0 ? extent.maxPageWidth : DEFAULT_PAGE_WIDTH_PT;
   const fitZoom = (): number => (vp.width > 0 ? vp.width / (maxW() + 2 * gap) : 1);
   const minZ = (): number => Math.min(fitZoom() * MIN_ZOOM_FIT_FRACTION, MIN_ZOOM_ABSOLUTE);
   const clampZoom = (z: number): number => Math.min(MAX_ZOOM, Math.max(minZ(), z));
@@ -146,7 +158,8 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
     return [0, Math.max(0, extent.contentBottom - (1 - BOTTOM_OVERSCROLL_FRACTION) * vhPt)];
   }
 
-  const clampTo = (v: number, [lo, hi]: readonly [number, number]): number => Math.min(hi, Math.max(lo, v));
+  const clampTo = (v: number, [lo, hi]: readonly [number, number]): number =>
+    Math.min(hi, Math.max(lo, v));
 
   function clampPrecise(): void {
     px = clampTo(px, limitsX(zoom));
@@ -292,7 +305,8 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
       const lx = limitsX(zoom);
       const ly = limitsY(zoom);
       const over =
-        wasDragging && (px < lx[0] - 1e-9 || px > lx[1] + 1e-9 || py < ly[0] - 1e-9 || py > ly[1] + 1e-9);
+        wasDragging &&
+        (px < lx[0] - 1e-9 || px > lx[1] + 1e-9 || py < ly[0] - 1e-9 || py > ly[1] + 1e-9);
       if (reduced) {
         clampPrecise();
         anim = null;

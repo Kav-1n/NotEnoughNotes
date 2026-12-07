@@ -74,7 +74,9 @@ function createOrderedMap<V>(what: string, strict: boolean) {
       return [...entries.keys()];
     },
     entries(): readonly (readonly [string, V])[] {
-      cache ??= Object.freeze([...entries].map(([id, value]) => Object.freeze([id, value] as const)));
+      cache ??= Object.freeze(
+        [...entries].map(([id, value]) => Object.freeze([id, value] as const)),
+      );
       return cache;
     },
     subscribe(cb: () => void): Unsubscribe {
@@ -126,7 +128,10 @@ export function createItemKindRegistry(options?: RegistryOptions): ItemKindRegis
  * previous one, wherever it sits in the stack.
  */
 export function createBackgroundRegistry(): PageBackgroundRegistry {
-  const stacks: Record<BackgroundKind, { readonly factory: BackgroundFactory }[]> = { template: [], pdf: [] };
+  const stacks: Record<BackgroundKind, { readonly factory: BackgroundFactory }[]> = {
+    template: [],
+    pdf: [],
+  };
   const emitter = createEmitter();
   return {
     register(kind: BackgroundKind, factory: BackgroundFactory): Unsubscribe {

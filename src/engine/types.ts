@@ -4,7 +4,14 @@
  * Type-only module: it imports nothing at runtime, so `registries/` and `actions/` can depend on it while staying
  * free of engine core (compose imports them eagerly; the engine itself stays in the lazy editor chunk).
  */
-import type { Outline, PointerReading, PointerType, StrokeData, StrokeStyle, ToolCode } from '@/ink';
+import type {
+  Outline,
+  PointerReading,
+  PointerType,
+  StrokeData,
+  StrokeStyle,
+  ToolCode,
+} from '@/ink';
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { Matrix, Point, Rect, Unsubscribe } from '@/lib/pure/geometry';
@@ -213,7 +220,11 @@ export interface PagesApi {
    * none (a blank page has no doc content until its first edit, B1b item 4). Returns `null` (and writes nothing) when
    * the page is not open, the notebook is read-only or history is busy.
    */
-  edit<T>(pageId: string, label: string, fn: (page: PageAccessor) => T): { readonly value: T } | null;
+  edit<T>(
+    pageId: string,
+    label: string,
+    fn: (page: PageAccessor) => T,
+  ): { readonly value: T } | null;
   subscribe(cb: () => void): Unsubscribe;
 }
 
@@ -625,7 +636,11 @@ export interface ItemKind {
   capture?(item: ItemRecord, page: PageAccessor): unknown;
   prepareClone?(
     item: ItemRecord,
-    o: { readonly notebookId: string; readonly registerAsset: RegisterAsset; readonly payload: unknown },
+    o: {
+      readonly notebookId: string;
+      readonly registerAsset: RegisterAsset;
+      readonly payload: unknown;
+    },
   ): Promise<CreateItemInput>;
   /** `at` in page pt; `true`: consumed. */
   onTap?(item: ItemRecord, at: Point, ctx: ActionContext, env: ItemEnv): boolean;

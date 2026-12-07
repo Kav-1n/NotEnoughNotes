@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { createCameraModel, rubberBand } from './camera';
 import { MAX_ZOOM, PAGE_GAP_PT } from './constants';
 
-const LETTER = { maxPageWidth: 612, contentBottom: PAGE_GAP_PT + 10 * (792 + PAGE_GAP_PT) - PAGE_GAP_PT };
+const LETTER = {
+  maxPageWidth: 612,
+  contentBottom: PAGE_GAP_PT + 10 * (792 + PAGE_GAP_PT) - PAGE_GAP_PT,
+};
 
 function camera(width = 1024, height = 768, dpr = 2, reducedMotion = false) {
   const cam = createCameraModel({ reducedMotion });
@@ -38,7 +41,9 @@ describe('camera clamp', () => {
     const vhPt = 768 / v.zoom;
     const bottomOfView = v.y + vhPt;
     // Display positions snap to device pixels (≤ half a device px).
-    expect(bottomOfView - LETTER.contentBottom).toBeGreaterThanOrEqual(0.35 * vhPt - 0.5 / (v.zoom * 2));
+    expect(bottomOfView - LETTER.contentBottom).toBeGreaterThanOrEqual(
+      0.35 * vhPt - 0.5 / (v.zoom * 2),
+    );
     cam.panBy(0, -1e9);
     expect(cam.view().y).toBe(0);
   });
