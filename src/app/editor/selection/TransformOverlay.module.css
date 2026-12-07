@@ -52,3 +52,15 @@
   font-size: var(--text-footnote-size, 12px);
   box-shadow: var(--shadow-sm);
 }
+
+.node {
+  fill: var(--bg-surface);
+  stroke: var(--border-accent);
+  stroke-width: 2;
+}
+
+.guide {
+  stroke: var(--border-accent);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}

@@ -2,6 +2,7 @@
 import type { JSX } from 'react';
 import type { SlotMap } from '@/app/slots';
 import { SelectionActionBar } from './SelectionActionBar';
+import { CanvasContextMenu } from './CanvasContextMenu';
 import { TransformOverlay } from './TransformOverlay';
 
 export function SelectionOverlay({ engine, widthClass }: SlotMap['editor.overlay']): JSX.Element {
@@ -9,6 +10,7 @@ export function SelectionOverlay({ engine, widthClass }: SlotMap['editor.overlay
     <>
       <TransformOverlay engine={engine} />
       <SelectionActionBar engine={engine} widthClass={widthClass} />
+      <CanvasContextMenu />
     </>
   );
 }

@@ -46,6 +46,14 @@ export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceS
     // region B3
     // endregion B3
     // region B3s
+    get lassoFilters() {
+      return device.get('selection.lassoFilters');
+    },
+    setLassoFilters(filters) {
+      void device.set('selection.lassoFilters', filters).catch((error: unknown) => {
+        console.error('[editor] failed to save lasso filters', error);
+      });
+    },
     // endregion B3s
   };
 }

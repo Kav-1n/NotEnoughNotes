@@ -534,6 +534,9 @@ export interface DeviceSettings {
   // region B3
   // endregion B3
   // region B3s
+  /** Lasso filters (B3s item 14); optional so fixtures need not supply them (all on). */
+  readonly lassoFilters?: { readonly handwriting: boolean; readonly typedText: boolean; readonly images: boolean };
+  setLassoFilters?(filters: { readonly handwriting: boolean; readonly typedText: boolean; readonly images: boolean }): void;
   // endregion B3s
 }
 

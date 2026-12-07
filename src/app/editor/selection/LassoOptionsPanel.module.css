@@ -1,0 +1,29 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.title {
+  margin: 0;
+  font: var(--text-title, inherit);
+  font-weight: 600;
+}
+
+.description {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.filterTitle {
+  margin: var(--space-2) 0 0;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--size-touch-min);
+}

@@ -4,7 +4,8 @@ import type { Engine } from '@/engine';
 import { engineRuntime } from '@/engine/core/engine';
 import type { IconName } from '@/ui/icons';
 import { PEN_PALETTE } from '@/ink';
-import { IconButton } from '@/ui/primitives';
+import { IconButton, Stepper } from '@/ui/primitives';
+import { ContextMenu, Popover, type ContextMenuGroup } from '@/ui/overlays';
 import { t } from '@/ui/strings';
 import { useServices } from '@/app/services/context';
 import { BAR_HEIGHT_COMPACT, BAR_HEIGHT, placeSelectionBar, type BarPlacement } from './placeSelectionBar';
@@ -36,6 +37,11 @@ export function SelectionActionBar({
   );
   const [place, setPlace] = useState<BarPlacement | null>(null);
   const [paletteRaw, setPalette] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [pageOpen, setPageOpen] = useState(false);
+  const [pageNo, setPageNo] = useState(1);
+  const [width, setWidth] = useState(2);
+  const [size, setSize] = useState(100);
   const palette = paletteRaw && !snap.empty;
   const ref = useRef<HTMLDivElement>(null);
   const compact = widthClass === 'compact';
@@ -82,9 +88,55 @@ export function SelectionActionBar({
     { id: 'edit.copy', icon: 'copy', label: t('selection.copy') },
     { id: 'edit.duplicate', icon: 'layers', label: t('selection.duplicate') },
     { id: 'selection.rotate90', icon: 'rotate-cw', label: t('selection.rotateRight'), args: { dir: 'right' } },
+    { id: 'selection.convertToText', icon: 'file-text', label: t('selection.convertToText') },
     { id: 'edit.delete', icon: 'trash', label: t('selection.delete'), danger: true },
   ];
-  const items = all.filter((it) => services.actions.get(it.id) !== undefined);
+  const items = all.filter(
+    (it) =>
+      services.actions.get(it.id) !== undefined && (it.id !== 'selection.convertToText' || snap.hasInk),
+  );
+  const reg = (id: string): boolean => services.actions.get(id) !== undefined;
+  const imagesOnly = snap.kinds.length > 0 && !snap.hasInk && snap.kinds.every((k) => k === 'image');
+  const row = (id: string, label: string, icon: IconName, args?: unknown, danger?: boolean) => ({
+    id: id + JSON.stringify(args ?? ''),
+    label,
+    icon,
+    danger,
+    disabled: !enabledItem({ id, icon, label }),
+    onSelect: () => {
+      run(id, args);
+    },
+  });
+  const groups: ContextMenuGroup[] = [
+    {
+      id: 'move',
+      items: [
+        ...(reg('selection.shareImage') ? [row('selection.shareImage', t('selection.shareImage'), 'copy')] : []),
+        {
+          id: 'moveToPage',
+          label: t('selection.moveToPage'),
+          icon: 'chevron-right',
+          onSelect: () => {
+            setPageOpen(true);
+          },
+        },
+        row('selection.moveHere', t('selection.moveHere'), 'chevron-right'),
+        row('selection.rotate90', t('selection.rotateLeft'), 'rotate-ccw', { dir: 'left' }),
+        row('selection.rotate90', t('selection.rotateRight'), 'rotate-cw', { dir: 'right' }),
+        ...(imagesOnly && reg('image.crop') ? [row('image.crop', t('selection.crop'), 'crop')] : []),
+        ...(imagesOnly && reg('image.bringForward')
+          ? [row('image.bringForward', t('selection.bringForward'), 'layers')]
+          : []),
+        ...(imagesOnly && reg('image.sendBackward')
+          ? [row('image.sendBackward', t('selection.sendBackward'), 'layers')]
+          : []),
+        row('edit.delete', t('selection.delete'), 'trash', undefined, true),
+      ],
+    },
+  ];
+  const resolvePage = (): string | undefined => {
+    return runtime?.pages.list()[pageNo - 1]?.id;
+  };
   const canRecolor = snap.hasInk && services.actions.get('selection.recolor') !== undefined;
   return (
     <div
@@ -159,6 +211,74 @@ export function SelectionActionBar({
           }}
         />
       ))}
+      <IconButton
+        icon="ellipsis-vertical"
+        label={t('selection.more')}
+        pressed={moreOpen}
+        onClick={() => {
+          setMoreOpen((v) => !v);
+        }}
+      />
+      {moreOpen && (
+        <div style={{ position: 'fixed', left: place.left, top: place.top + BAR_HEIGHT + 8, zIndex: 6 }}>
+          <ContextMenu
+            open
+            onClose={() => {
+              setMoreOpen(false);
+            }}
+            label={t('selection.more')}
+            groups={groups}
+            bottomSlotLabel={t('selection.strokeWidth')}
+            bottomSlot={
+              <div>
+                {snap.hasInk && reg('selection.reweight') && (
+                  <Stepper
+                    label={t('selection.strokeWidth')}
+                    value={width}
+                    min={1}
+                    max={4}
+                    step={1}
+                    onChange={(v) => {
+                      setWidth(v);
+                      run('selection.reweight', { width: v });
+                    }}
+                  />
+                )}
+                <Stepper
+                  label={t('selection.size')}
+                  value={size}
+                  min={90}
+                  max={110}
+                  step={10}
+                  displayValue={`${String(size)}%`}
+                  onChange={(v) => {
+                    run('selection.scale', { percent: v });
+                    setSize(100);
+                  }}
+                />
+              </div>
+            }
+          />
+        </div>
+      )}
+      <Popover
+        open={pageOpen}
+        onClose={() => {
+          setPageOpen(false);
+        }}
+        title={t('selection.moveToPageTitle')}
+      >
+        <Stepper label={t('selection.page')} value={pageNo} min={1} max={Math.max(1, runtime?.pages.list().length ?? 1)} onChange={setPageNo} />
+        <IconButton
+          icon="chevron-right"
+          label={t('selection.moveToPageConfirm')}
+          onClick={() => {
+            const id = resolvePage();
+            if (id !== undefined) run('selection.moveToPage', { pageId: id });
+            setPageOpen(false);
+          }}
+        />
+      </Popover>
     </div>
   );
 }

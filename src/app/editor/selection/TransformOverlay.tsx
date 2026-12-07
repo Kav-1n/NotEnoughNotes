@@ -6,6 +6,7 @@ import { useLayoutEffect, useState, useSyncExternalStore, type JSX } from 'react
 import type { Engine } from '@/engine';
 import { engineRuntime } from '@/engine/core/engine';
 import { ROTATE_HANDLE_OFFSET_PX } from '@/engine/selection/transform';
+import { isNodeEditable, shapeNodes } from '@/engine/selection/shapeEdit';
 import { applyMatrix } from '@/lib/pure/geometry';
 import { t } from '@/ui/strings';
 import styles from './TransformOverlay.module.css';
@@ -57,6 +58,18 @@ export function TransformOverlay({ engine }: { engine: Engine }): JSX.Element | 
     }
   }
   const showHandles = snap.phase !== 'lasso';
+  const fit = snap.shapeDraft?.fit ?? snap.shape;
+  const nodes = fit !== null && isNodeEditable(fit) && snap.phase !== 'lasso' ? shapeNodes(fit) : [];
+  const nodeClient = nodes.map((n) => client(n)).filter((n): n is Pt => n !== null);
+  const guide = snap.shapeDraft?.guide ?? null;
+  const g0 = guide === null ? null : client(guide[0]);
+  const g1 = guide === null ? null : client(guide[1]);
+  const draftPts =
+    snap.shapeDraft === null
+      ? null
+      : shapeNodes(snap.shapeDraft.fit)
+          .map((n) => client(n))
+          .filter((n): n is Pt => n !== null);
   return (
     <div className={styles.layer} aria-hidden="true">
       {preview?.image != null && imgStyle !== null && (
@@ -67,6 +80,20 @@ export function TransformOverlay({ engine }: { engine: Engine }): JSX.Element | 
           className={styles.box}
           points={[nw, ne, se, sw].map((p) => `${String(p.x)},${String(p.y)}`).join(' ')}
         />
+        {draftPts !== null && (
+          <polygon
+            className={styles.box}
+            points={draftPts.map((p) => `${String(p.x)},${String(p.y)}`).join(' ')}
+          />
+        )}
+        {g0 !== null && g1 !== null && (
+          <line className={styles.guide} x1={g0.x} y1={g0.y} x2={g1.x} y2={g1.y} />
+        )}
+        {nodeClient.map((p, i) => (
+          <circle key={`n${String(i)}`} className={styles.node} cx={p.x} cy={p.y} r={6}>
+            <title>{t('selection.nodeLabel', { index: i + 1 })}</title>
+          </circle>
+        ))}
         {showHandles &&
           handles.map((p, i) => (
             <rect key={i} className={styles.handle} x={p.x - 6} y={p.y - 6} width={12} height={12} rx={3} />

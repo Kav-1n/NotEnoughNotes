@@ -8,7 +8,7 @@ import { NUDGE_FAR_PT, NUDGE_PT, SIZE_STEP_PCT } from './constants';
 import { applyMatrixToSelection, deleteSelection, recolorSelection, reweightSelection, selectAll } from './ops';
 import { clipboardActions, installClipboardListeners } from './clipboardActions';
 import { selectionStrings } from './strings';
-import { controllerFor } from './state';
+import { controllerFor, type LassoFilters } from './state';
 import { selectAtPoint } from './tap';
 
 type Dir = 'left' | 'right' | 'up' | 'down';
@@ -29,6 +29,9 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
     ctx.announce(message);
   });
   const s = selectionStrings(ctx.strings);
+  if (ctx.device.lassoFilters !== undefined) {
+    ctrl.setFilters(ctx.device.lassoFilters);
+  }
   const writable = (): boolean => !env.status.readOnly() && !ctx.history.busy;
   const has = (): boolean => !ctrl.api.get().empty;
   const canWrite = (): boolean => has() && writable();
@@ -47,12 +50,24 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
     id: 'tool.select:lasso',
     group: 'tools',
     title: s.lassoLabel,
-    icon: 'lasso',
+    get icon() {
+      return ctrl.api.get().filtersActive ? 'lasso-select' : 'lasso';
+    },
     shortcuts: [{ key: 'l' }],
     enabled: () => true,
     checked: () => ctrl.lassoActive(),
     run: () => {
       ctx.tools.select('lasso');
+    },
+  });
+  add<LassoFilters>({
+    id: 'selection.setLassoFilters',
+    group: 'tools',
+    title: s.lassoLabel,
+    enabled: () => true,
+    run: (_c, filters) => {
+      ctrl.setFilters(filters);
+      ctx.device.setLassoFilters?.(filters);
     },
   });
   add({
