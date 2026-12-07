@@ -517,6 +517,88 @@ export const en = {
 
   // --- Per-task owner blocks (add keys only inside your task's block) ---
   // region B1b
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §9
+  'editor.zoom100': 'Actual size',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §5
+  'editor.pageNext': 'Next page',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §5
+  'editor.pagePrev': 'Previous page',
+  // src: docs/PRD.md §7.3
+  'editor.pageLabel': 'Page {current} of {total}',
+  // src: docs/design/screens/02-editor.md §6
+  'editor.canvasLabel': 'Notebook canvas',
+  // src: docs/design/screens/02-editor.md §6
+  'editor.controlsLabel': 'Document controls',
+  // src: docs/design/ia.md §5
+  'editor.undoAnnounce': 'Undid {label}',
+  // src: docs/design/ia.md §5
+  'editor.redoAnnounce': 'Redid {label}',
+  // src: docs/design/ia.md §4.2
+  'editor.opening': 'Opening notebook…',
+  // src: docs/ARCHITECTURE.md §7.6
+  'editor.closedTrashed': 'Notebook moved to Trash',
+  // src: docs/ARCHITECTURE.md §7.6
+  'editor.closedPurged': 'Notebook permanently deleted',
+  // src: docs/adr/0002-app-architecture-and-ink-engine.md §4
+  'editor.notFound': 'Notebook not found',
+  // src: docs/PRD.md §7.3
+  'editor.pageInkLabel': 'Handwriting',
+  // src: docs/design/components.md §2
+  'editor.strokeLabel': 'stroke',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §5
+  'editor.actionNone': 'None',
+  // src: docs/design/tokens.md §2.2
+  'color.obsidian': 'Obsidian',
+  // src: docs/design/tokens.md §2.2
+  'color.graphite': 'Graphite',
+  // src: docs/design/tokens.md §2.2
+  'color.lavender': 'Lavender',
+  // src: docs/design/tokens.md §2.2
+  'color.indigo': 'Royal Indigo',
+  // src: docs/design/tokens.md §2.2
+  'color.cobalt': 'Cobalt Blue',
+  // src: docs/design/tokens.md §2.2
+  'color.teal': 'Deep Teal',
+  // src: docs/design/tokens.md §2.2
+  'color.forest': 'Forest Green',
+  // src: docs/design/tokens.md §2.2
+  'color.ochre': 'Warm Ochre',
+  // src: docs/design/tokens.md §2.2
+  'color.sienna': 'Burnt Sienna',
+  // src: docs/design/tokens.md §2.2
+  'color.crimson': 'Crimson',
+  // src: docs/design/tokens.md §2.2
+  'color.plum': 'Berry Plum',
+  // src: docs/design/tokens.md §2.2
+  'color.espresso': 'Espresso',
+  // src: docs/design/tokens.md §2.3
+  'color.black': 'OI Black',
+  // src: docs/design/tokens.md §2.3
+  'color.orange': 'OI Orange',
+  // src: docs/design/tokens.md §2.3
+  'color.skyBlue': 'OI Sky Blue',
+  // src: docs/design/tokens.md §2.3
+  'color.bluishGreen': 'OI Bluish Green',
+  // src: docs/design/tokens.md §2.3
+  'color.yellow': 'OI Ochre Yellow',
+  // src: docs/design/tokens.md §2.3
+  'color.blue': 'OI Deep Blue',
+  // src: docs/design/tokens.md §2.3
+  'color.vermilion': 'OI Vermilion',
+  // src: docs/design/tokens.md §2.3
+  'color.reddishPurple': 'OI Reddish Purple',
+  // src: docs/design/tokens.md §2.4
+  'color.highlighterYellow': 'Sunbeam Yellow',
+  // src: docs/design/tokens.md §2.4
+  'color.highlighterLavender': 'Lavender Glow',
+  // src: docs/design/tokens.md §2.4
+  'color.mint': 'Mint Leaf',
+  // src: docs/design/tokens.md §2.4
+  'color.sky': 'Sky Mist',
+  // src: docs/design/tokens.md §2.4
+  'color.peach': 'Peach Coral',
+  // src: docs/design/tokens.md §2.4
+  'color.rose': 'Rose Quartz',
   // endregion B1b
   // region B2w
   // endregion B2w

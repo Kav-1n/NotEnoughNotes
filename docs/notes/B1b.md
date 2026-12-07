@@ -160,3 +160,25 @@ touchModified wiring, then the editor E2E specs. Run the final gate through
 A follow-up headless Chromium probe retained 3,000 strokes while scrolling at 54 rAF callbacks in one second.
 A wheel zoom replaced its visible tile generation in 205 ms after the wheel event, including the settle timer.
 The sampled pool held 12 MiB. The 3,000-stroke and zoom figures verify the desktop harness only.
+
+### B1b string keys
+
+The catalog already supplies `editor.zoomIn` and `editor.zoomOut` in U1's block.
+B1b adds these keys with provenance comments in its own block.
+
+| Provenance | Keys |
+|---|---|
+| ADR-0006 §9 | `editor.zoom100` |
+| ADR-0006 §5 | `editor.pageNext`, `editor.pagePrev`, `editor.actionNone` |
+| PRD §7.3 | `editor.pageLabel`, `editor.pageInkLabel` |
+| 02-editor §6 | `editor.canvasLabel`, `editor.controlsLabel` |
+| ia.md §5 / §4.2 | `editor.undoAnnounce`, `editor.redoAnnounce` / `editor.opening` |
+| Architecture §7.6 | `editor.closedTrashed`, `editor.closedPurged` |
+| ADR-0002 §4 | `editor.notFound` |
+| components.md §2 | `editor.strokeLabel` |
+| tokens.md §2.2 | `color.obsidian`, `color.graphite`, `color.lavender`, `color.indigo`, `color.cobalt`, `color.teal`, `color.forest`, `color.ochre`, `color.sienna`, `color.crimson`, `color.plum`, `color.espresso` |
+| tokens.md §2.3 | `color.black`, `color.orange`, `color.skyBlue`, `color.bluishGreen`, `color.yellow`, `color.blue`, `color.vermilion`, `color.reddishPurple` |
+| tokens.md §2.4 | `color.highlighterYellow`, `color.highlighterLavender`, `color.mint`, `color.sky`, `color.peach`, `color.rose` |
+
+The two prefixed highlighter names distinguish swatches that share a B1a palette id with a pen.
+`npx vitest run src/ui/strings/strings.test.ts` passed all seven tests.
