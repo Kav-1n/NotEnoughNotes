@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fontFileKey } from './fonts';
 import { isSafeLinkHref, openSafeLink } from './link';
@@ -65,33 +63,34 @@ describe('fonts', () => {
   });
 });
 
-function walk(dir: string): string[] {
-  return readdirSync(dir).flatMap((n) => {
-    const p = join(dir, n);
-    return statSync(p).isDirectory() ? walk(p) : [p];
-  });
-}
+// eslint-disable-next-line nen/import-boundaries -- test-only source scan of this feature's own files
+const raw = import.meta.glob<string>(
+  ['./**/*.ts', './**/*.tsx', '!./**/*.test.ts', '!./**/*.test.tsx'],
+  {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  },
+);
+const sources = Object.entries(raw);
 
 describe('source scan', () => {
-  const root = __dirname;
-  const files = walk(root).filter((f) => /\.(ts|tsx)$/.test(f) && !f.endsWith('.test.ts'));
+  it('finds the sources', () => {
+    expect(sources.length).toBeGreaterThan(10);
+  });
   it('keeps TipTap and ProseMirror inside editor/', () => {
-    for (const f of files.filter((x) => !x.includes(`${join(root, 'editor')}`))) {
-      expect(readFileSync(f, 'utf8'), f).not.toMatch(
-        /from '(@tiptap\/|prosemirror-|y-tiptap|y-prosemirror)/,
-      );
+    for (const [f, text] of sources.filter(([p]) => !p.startsWith('./editor/'))) {
+      expect(text, f).not.toMatch(/from '(@tiptap\/|prosemirror-|y-tiptap|y-prosemirror)/);
     }
   });
   it('never uses HTML-string injection', () => {
-    for (const f of files) {
-      expect(readFileSync(f, 'utf8'), f).not.toMatch(
-        /innerHTML|outerHTML|insertAdjacentHTML|DOMParser/,
-      );
+    for (const [f, text] of sources) {
+      expect(text, f).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|DOMParser/);
     }
   });
   it('adds no document-level clipboard listeners', () => {
-    for (const f of files) {
-      expect(readFileSync(f, 'utf8'), f).not.toMatch(/addEventListener\(\s*'(copy|cut|paste)'/);
+    for (const [f, text] of sources) {
+      expect(text, f).not.toMatch(/addEventListener\(\s*'(copy|cut|paste)'/);
     }
   });
 });
