@@ -47,7 +47,7 @@ export async function measureText(
   doc.body.append(root);
   try {
     renderStatic(fragment, root);
-    await doc.fonts.load(`${String(style.size)}px ${FACE_VAR[style.face]}`);
+    await (doc as Partial<Document>).fonts?.load(`${String(style.size)}px ${FACE_VAR[style.face]}`);
     const origin = root.getBoundingClientRect();
     const runs: MeasuredTextRun[] = [];
     const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);

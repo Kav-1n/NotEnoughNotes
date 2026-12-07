@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { buildTextContent } from './content';
 import { renderStatic } from './static/render';
 import { checkFragment } from './table';
+import { measureText } from './measure';
+import type { TextItemRecord } from '@/model';
 
 function integrated(fragment: Y.XmlFragment): Y.XmlFragment {
   const doc = new Y.Doc();
@@ -93,5 +95,109 @@ describe('static renderer', () => {
     q.insert(0, [t]);
     t.insert(0, 'x', { sparkle: {} });
     expect(checkFragment(h)).toBe('locked');
+  });
+});
+
+describe('static renderer: rich content', () => {
+  const rich = (): Y.XmlFragment =>
+    buildTextContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'safe',
+              marks: [{ type: 'link', attrs: { href: 'https://a.b' } }],
+            },
+            {
+              type: 'text',
+              text: 'bad',
+              marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }],
+            },
+            {
+              type: 'text',
+              text: 'hl',
+              marks: [
+                { type: 'highlight', attrs: { color: '#FFF59D' } },
+                { type: 'underline' },
+                { type: 'strike' },
+              ],
+            },
+            {
+              type: 'text',
+              text: 'col',
+              marks: [{ type: 'textStyle', attrs: { color: '#C0392B' } }, { type: 'code' }],
+            },
+          ],
+        },
+        { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph' }] }] },
+        {
+          type: 'orderedList',
+          attrs: { start: 3 },
+          content: [
+            {
+              type: 'listItem',
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'n' }] }],
+            },
+          ],
+        },
+        { type: 'blockquote', content: [{ type: 'paragraph' }] },
+        { type: 'codeBlock', content: [{ type: 'text', text: 'x = 1' }] },
+        { type: 'horizontalRule' },
+      ],
+    } as never);
+
+  it('renders safe links as anchors and unsafe ones as plain spans', () => {
+    const out = html(rich());
+    expect(out).toContain('href="https://a.b"');
+    expect(out).not.toContain('javascript:');
+    expect(out).not.toContain('<script');
+  });
+  it('re-renders without leaking nodes', () => {
+    const root = document.createElement('div');
+    const f = integrated(rich());
+    renderStatic(f, root);
+    const first = root.innerHTML;
+    renderStatic(f, root);
+    expect(root.innerHTML).toBe(first);
+  });
+  it('degrades unknown elements instead of throwing', () => {
+    const f = integrated(new Y.XmlFragment());
+    const weird = new Y.XmlElement('mystery');
+    f.insert(0, [weird]);
+    weird.insert(0, [new Y.XmlText('inner')]);
+    const root = document.createElement('div');
+    expect(() => {
+      renderStatic(f, root);
+    }).not.toThrow();
+    expect(root.textContent).toContain('inner');
+  });
+  it('measures runs with markers and marks', async () => {
+    Range.prototype.getClientRects = () =>
+      [{ left: 1, top: 2, width: 3, height: 4 }] as unknown as DOMRectList;
+    const item = {
+      id: 'i',
+      kind: 'text',
+      frame: { x: 0, y: 0, w: 200, h: 50, rot: 0 },
+      style: { v: 1, face: 'inter', size: 17, color: '#191820' },
+      autoWidth: true,
+    } as unknown as TextItemRecord;
+    const runs = await measureText(item, integrated(rich()));
+    expect(runs.map((r) => r.text)).toEqual(expect.arrayContaining(['safe', 'hl', 'n']));
+    expect(runs.find((r) => r.text === 'safe')?.link).toBe('https://a.b');
+    expect(runs.find((r) => r.text === 'hl')).toMatchObject({
+      underline: true,
+      strike: true,
+      highlight: '#FFF59D',
+    });
+    expect(runs.find((r) => r.text === 'n')?.marker).toBe('number');
+    expect(document.body.children).toHaveLength(0);
+    const fixed = await measureText(
+      { ...item, autoWidth: false },
+      integrated(buildTextContent('x')),
+    );
+    expect(fixed).toHaveLength(1);
   });
 });
