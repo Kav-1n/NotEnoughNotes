@@ -1,18 +1,23 @@
-# Screen 06 — Audio Recording & Ink-Synced Playback
+# Screen 06 — Audio Recording & Ink-Aligned Playback
 
-*Presentation: Floating Lavender Glass `RecordingPill` & `PlaybackBar` overlays docked opposite the writing toolbar (`zIndex.toolbar`)*  
+*Presentation: Floating Lavender Glass `RecordingPill`, `Resume recording` banner & `PlaybackBar` overlays docked in the non-writing bottom corner (`zIndex.toolbar`)*  
 *PRD IDs: `AUD-1`, `AUD-2`*  
 *Mockups: [`../mockups/editor.html?state=audio-record`](../mockups/editor.html?state=audio-record), [`../mockups/editor.html?state=audio-play`](../mockups/editor.html?state=audio-play)*
 
+*(Terminology note, D2f R8: the word **"sync"** is reserved strictly for Google Drive. Audio controls use **"Lining up with your audio"** / **"Audio replay"**, never "Syncing ink".)*
+
 ---
 
-## 1. Entry & Non-Blocking Placement
+## 1. Entry, Palm-Safe Placement & Recovery
 
 - **Trigger:** `mic` button (`44×44 pt`) in the Editor Right Utility Pill (`expanded`/`wide`/`regular`) or Overflow menu (`medium`/`compact`).
-- **Safe Non-Colliding Docking:**
-  - When Toolbar is docked **Top** (default), **Left**, or **Right**: Audio Pill / Playback Bar floats centered at **`bottom: 24 pt`** (strictly clearing the 24 pt Home indicator, ≥ 20 pt horizontal margins, and ≥ 16 pt from the bottom-right `PageIndicatorPill`).
-  - When Toolbar is docked **Bottom**: Audio Pill floats cleanly at **`top: 20 pt`**, centered between Left Document Pill and Right Utility Pill (or at `top: 84 pt` on narrow screens so it never touches the toolbar).
-- **Zero-Data-Loss Visual Trust (`AUD-1`):** Local 1-second chunk flushing runs silently in the background (`recChunks` store, ADR-0003 §5); Screen Wake Lock stays active while recording. If iPadOS suspends the app mid-recording, returning shows a calm `ToastPill`: *"Recording saved at 14:28 before backgrounding."*
+- **Palm-Safe Non-Writing Placement (`R12`):**
+  - When Toolbar is docked **Top** (default), **Left**, or **Right**: Audio Pill / Playback Bar sits in the **non-writing bottom corner** (`bottom: 24 pt, left: 20 pt` for right-handed default; `bottom: 24 pt, right: 20 pt` for left-handed `P1`, or centered if wide Playback Bar needs full span, always clearing `24 pt` bottom and `20 pt` side bands).
+  - When Toolbar is docked **Bottom**: Audio Pill floats cleanly at **`top: 20 pt`**, centered between Left Document Pill and Right Utility Pill (or at `top: 84 pt` on narrow screens).
+  - **Palm Guard:** Audio controls carry `.nen-palm-guarded` (`data-pen-active="true"` ignores touches while a pen contact is active and during post-pen touch lockout) and require a deliberate tap so resting palms never pause or stop a lecture recording.
+- **Interrupted Recording Recovery (`AUD-1`, `R2f`, `R2h`):** Local 1-second chunk flushing runs silently (`recChunks` store, ADR-0003 §5); Screen Wake Lock stays active while recording.
+  - **App backgrounded / interrupted (`R2f`):** Returning displays a calm non-modal **`Resume recording`** `SafetyBanner` (*"Recording paused when you left the app"* / *"Everything up to that point is saved."* + **`Resume recording`** / **`Dismiss`**).
+  - **Orphaned chunks after crash (`R2h`):** On next launch, recovered audio appears in the Library as **`"Recovered recording – {date}"`** with the one-time `Recovered` label and **`Keep`** action.
 
 ---
 
@@ -22,9 +27,9 @@
 - **Anatomy (left → right):**
   1. **Status Indicator:** `9 pt` solid `status.recording` circle (gentle opacity pulse; static solid dot under Reduced Motion) + accessible label (`"Recording"` / `"Paused"` in `status.warning` when paused).
   2. **Elapsed Timer:** Tabular monospace `MM:SS` (`14:28`, `typography.scale.subhead`, `tabular-nums`). Does **not** announce every second to VoiceOver.
-  3. **Live Level Waveform:** 5 crisp vertical rounded bars (`height: 4–16 pt`) in `accent.brand` reacting to microphone amplitude (static calm icon under Reduced Motion).
+  3. **Live Level Waveform & Status:** 5 crisp vertical rounded bars (`height: 4–16 pt`) in `accent.brand` + calm `"Lining up with your audio"` caption (never `"Syncing ink"`).
   4. **Pause / Resume (`44×44 pt`):** `pause` (toggles to `play` with amber dot when paused).
-  5. **Stop (`44×44 pt`):** `square` inside subtle `status.dangerBg` circle (`status.danger` icon) — finalizes the recording cleanly and reveals a 3-second `ToastPill`: *"Saved Lecture 14 · 14:28"* with 1-tap `Play`.
+  5. **Stop (`44×44 pt`):** `square` inside subtle `status.dangerBg` circle (`status.danger` icon) — finalizes the recording cleanly and reveals an action `ToastPill` (`≥ 8 s`, pauses on hover/focus, `R11`): *"Saved Lecture 14 · 14:28"* with 1-tap `Play` (permanent path: Recordings menu).
 - **In Focus Mode:** Collapses beside the `44×44` Focus Exit Puck into a compact non-intrusive `recording dot + 14:28` indicator (`height: 44 pt`, tapping expands Pause/Stop).
 
 ---

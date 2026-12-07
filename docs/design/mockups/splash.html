@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NotEnoughNotes — Splash Screen (D2)</title>
+  <title>NotEnoughNotes — Splash Screen (D2f)</title>
   <link rel="stylesheet" href="./kit.css" />
   <style>
     body {
@@ -20,7 +20,8 @@
       align-items: center;
       text-align: center;
       gap: 20px;
-      padding: 32px;
+      padding: 20px;
+      max-width: 100%;
     }
 
     .splash-icon-squircle {
@@ -76,9 +77,9 @@
   </style>
 </head>
 <body>
-  <main class="splash-wrap" role="status" aria-label="Opening NotEnoughNotes">
+  <!-- Clean <main> landmark with child role="status" (fixes axe aria-allowed-role on <main>, R5) -->
+  <main class="splash-wrap" id="splash-main" aria-label="NotEnoughNotes">
     <div class="splash-icon-squircle" aria-hidden="true">
-      <!-- Original NotEnoughNotes App Icon Master (docs/design/brand/app-icon.svg) -->
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
         <defs>
           <linearGradient id="sp_bgGrad" x1="12%" y1="6%" x2="88%" y2="94%">
@@ -139,8 +140,10 @@
     <h1 class="splash-title">NotEnoughNotes</h1>
     <p class="splash-sub">Made by Kav1n</p>
 
-    <div class="splash-quiet-bar" aria-hidden="true">
-      <div class="splash-quiet-bar-fill"></div>
+    <div role="status" aria-live="polite" aria-label="Opening NotEnoughNotes">
+      <div class="splash-quiet-bar" aria-hidden="true">
+        <div class="splash-quiet-bar-fill"></div>
+      </div>
     </div>
   </main>
 

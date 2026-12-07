@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" data-theme="light" data-dock="top" data-hand="right" data-state="writing">
+<html lang="en" data-theme="light" data-dock="top" data-hand="right" data-state="writing" data-sync="synced">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NotEnoughNotes — Notebook Editor (D2)</title>
+  <title>NotEnoughNotes — Notebook Editor (D2f)</title>
   <link rel="stylesheet" href="./kit.css" />
   <style>
     /* ======================================================================
@@ -36,9 +36,15 @@
       padding-right: 32px;
     }
 
-    [data-hand="left"] .editor-viewport {
+    [data-dock="right"] .editor-viewport {
       padding-left: 32px;
       padding-right: 88px;
+    }
+
+    [data-state="cant-save"] .editor-viewport,
+    [data-state="tab-reload"] .editor-viewport,
+    [data-state="resume-recording"] .editor-viewport {
+      padding-top: 168px;
     }
 
     @media (max-width: 506px) {
@@ -48,70 +54,34 @@
       [data-state="focus"] .editor-viewport {
         padding-top: 24px;
       }
+      [data-state="cant-save"] .editor-viewport,
+      [data-state="tab-reload"] .editor-viewport,
+      [data-state="resume-recording"] .editor-viewport {
+        padding-top: 210px;
+      }
     }
 
-    /* Fixed A4/Letter vertical paper page */
+    /* Fixed A4/Letter vertical paper page — scales uniformly as one LTR coordinate space (R13) */
     .editor-page {
       width: 100%;
       max-width: 820px;
-      min-height: 676px;
-      padding: 32px 44px 36px 76px;
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
+      aspect-ratio: 740 / 610;
+      padding: 0;
       position: relative;
     }
 
+    .editor-page .paper-margin-rule {
+      left: 7.5%;
+    }
+
     .editor-page.is-second-page {
-      min-height: 220px;
-      padding-bottom: 24px;
+      aspect-ratio: 740 / 170;
     }
 
-    @media (max-width: 640px) {
-      .editor-page {
-        padding: 24px 20px 28px 34px;
-        min-height: 640px;
-      }
-      .editor-page .paper-margin-rule {
-        left: 22px;
-      }
-    }
-
-    .page-header-meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 12px;
-      font-size: var(--text-caption-size);
-      font-weight: 600;
-      color: var(--ink-graphite);
-      letter-spacing: 0.01em;
-    }
-
-    .page-h1 {
-      margin: 0;
-      font-size: 1.95rem;
-      line-height: 1.15;
-      font-weight: 700;
-      letter-spacing: -0.025em;
-      color: var(--ink-lavender-display);
-    }
-
-    .page-sub {
-      margin: -6px 0 0;
-      font-family: var(--font-note-serif);
-      font-style: italic;
-      font-size: 1.35rem;
-      line-height: 1.3;
-      color: var(--ink-obsidian);
-    }
-
-    /* Variable-width SVG ink hero block */
-    .ink-hero-svg {
+    .page-canvas-svg {
       width: 100%;
-      height: auto;
+      height: 100%;
       display: block;
-      overflow: visible;
     }
 
     .audio-future-dim {
@@ -149,187 +119,29 @@
     }
 
     /* ======================================================================
-     * TOP CHROME: 3 CALM FLOATING LAVENDER GLASS ISLANDS
-     * Clears top-left 72x44 window controls AND 20pt perimeter edge band
+     * BOTTOM NON-WRITING CORNER CLUSTER (R12 Handedness Rule)
+     * Right-handed default -> bottom-left | Left-handed -> bottom-right
      * ====================================================================== */
-    .editor-top-row {
+    .bottom-corner-cluster {
       position: fixed;
-      top: 20px;
-      left: 80px;
-      right: 20px;
-      height: var(--size-toolbar-height);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      z-index: var(--z-toolbar);
-      pointer-events: none;
-    }
-
-    .editor-top-row > * {
-      pointer-events: auto;
-    }
-
-    .chrome-island {
-      height: var(--size-toolbar-height);
-      padding: 4px;
-      border-radius: var(--radius-full);
-      display: inline-flex;
-      align-items: center;
-      gap: 0;
-      flex-shrink: 0;
-    }
-
-    .doc-title-btn {
-      min-height: var(--size-touch-min);
-      padding: 0 12px 0 6px;
-      border: 0;
-      border-radius: var(--radius-full);
-      background: transparent;
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      max-width: 148px;
-    }
-
-    .doc-title-btn:hover {
-      background: var(--bg-hover);
-    }
-
-    .doc-title-text {
-      font-size: var(--text-subhead-size);
-      font-weight: 600;
-      color: var(--text-primary);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .sync-dot-ico {
-      color: var(--status-success);
-      flex-shrink: 0;
-    }
-
-    /* Responsive visibility tiers */
-    .only-wide { display: none; }
-    .hide-regular { display: inline-grid; }
-    .hide-medium { display: inline-grid; }
-    .hide-compact { display: inline-grid; }
-    .only-unified { display: none; }
-
-    @media (min-width: 1366px) {
-      .only-wide { display: inline-grid; }
-    }
-
-    @media (max-width: 1023px) {
-      .hide-regular { display: none !important; }
-    }
-
-    @media (max-width: 859px) {
-      .doc-title-btn { display: none !important; }
-    }
-
-    /* Medium (507–743pt): single unified pill clearing 72x44 on left */
-    @media (max-width: 743px) {
-      .hide-medium { display: none !important; }
-      .left-island, .right-island { display: none !important; }
-      .only-unified { display: inline-grid; }
-      .only-unified-sep { display: block; }
-      .editor-top-row {
-        justify-content: center;
-      }
-    }
-
-    .only-unified-sep { display: none; }
-
-    @media (max-width: 560px) {
-      .hide-small-medium { display: none !important; }
-    }
-
-    /* Compact (320–506pt): 48pt capsule centered below 44pt traffic lights */
-    @media (max-width: 506px) {
-      .hide-compact { display: none !important; }
-      .editor-top-row {
-        top: 48px;
-        left: 20px;
-        right: 20px;
-        height: var(--size-toolbar-compact);
-        justify-content: center;
-      }
-      .chrome-island.center-capsule {
-        height: var(--size-toolbar-compact);
-        padding: 2px;
-      }
-    }
-
-    @media (max-width: 374px) {
-      .hide-320 { display: none !important; }
-    }
-
-    /* ======================================================================
-     * DOCKED LEFT / RIGHT VERTICAL RAIL & BOTTOM DOCK MODES
-     * ====================================================================== */
-    [data-dock="left"] .center-capsule,
-    [data-dock="right"] .center-capsule,
-    [data-hand="left"] .center-capsule {
-      position: fixed;
-      top: 104px;
-      width: var(--size-toolbar-height);
-      height: auto;
-      flex-direction: column;
-      padding: 4px;
-      border-radius: var(--radius-2xl);
-      z-index: var(--z-toolbar);
-    }
-
-    [data-dock="left"] .center-capsule {
+      bottom: var(--size-bottom-safe-min);
       left: var(--size-edge-band);
+      right: auto;
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      z-index: var(--z-page-chrome);
+      max-width: calc(100vw - 40px);
     }
 
-    [data-dock="right"] .center-capsule,
-    [data-hand="left"] .center-capsule {
+    [data-hand="left"] .bottom-corner-cluster {
       left: auto;
       right: var(--size-edge-band);
+      flex-direction: row-reverse;
     }
 
-    [data-dock="left"] .center-capsule .nen-capsule-sep,
-    [data-dock="right"] .center-capsule .nen-capsule-sep,
-    [data-hand="left"] .center-capsule .nen-capsule-sep {
-      width: 20px;
-      height: 1px;
-      margin: 3px 0;
-    }
-
-    [data-dock="bottom"] .center-capsule {
-      position: fixed;
-      bottom: var(--size-bottom-safe-min);
-      left: 50%;
-      transform: translateX(-50%);
-      top: auto;
-      z-index: var(--z-toolbar);
-    }
-
-    /* Left-handed popover preview anchored to LEFT of right rail (away from left wrist) */
-    .lefthand-mirror-hint {
-      display: none;
-      position: fixed;
-      right: 84px;
-      top: 108px;
-      width: 248px;
-      z-index: var(--z-popover);
-    }
-
-    [data-hand="left"] .lefthand-mirror-hint {
-      display: flex;
-    }
-
-    /* ======================================================================
-     * BOTTOM-RIGHT PAGE INDICATOR PILL (1-tap Page Navigator)
-     * ====================================================================== */
     .page-indicator-pill {
-      position: fixed;
-      bottom: var(--size-bottom-safe-min);
-      right: var(--size-edge-band);
       min-height: var(--size-touch-min);
       padding: 0 14px;
       border-radius: var(--radius-full);
@@ -339,32 +151,36 @@
       font-size: var(--text-caption-size);
       font-weight: 600;
       color: var(--text-primary);
-      z-index: var(--z-page-chrome);
+      border: var(--glass-border);
+      white-space: nowrap;
+    }
+
+    /* 744-1087pt (per toolbar-rows.json): 44x44 Add page button sits beside the Page Pill */
+    .regular-add-page-btn {
+      display: none;
+      border-radius: var(--radius-full);
       border: var(--glass-border);
     }
 
-    [data-hand="left"] .page-indicator-pill {
-      right: auto;
-      left: var(--size-edge-band);
+    :root[data-bottom-add-page="true"] .regular-add-page-btn {
+      display: inline-grid;
     }
 
     @media (max-width: 506px) {
       .page-indicator-pill {
-        padding: 0 11px;
-      }
-      .page-indicator-pill .page-zoom-label {
-        display: none;
+        padding: 0 12px;
       }
     }
 
     /* ======================================================================
-     * FOCUS MODE (ONLY 44x44 EXIT PUCK REMAINS -> >= 99% CANVAS)
+     * FOCUS MODE (ONLY 44x44 EXIT PUCK REMAINS -> >= 95% CANVAS)
      * ====================================================================== */
     .focus-exit-puck {
       display: none;
       position: fixed;
       bottom: var(--size-bottom-safe-min);
-      right: var(--size-edge-band);
+      left: var(--size-edge-band);
+      right: auto;
       width: var(--size-focus-puck);
       height: var(--size-focus-puck);
       border-radius: var(--radius-full);
@@ -373,9 +189,14 @@
       z-index: var(--z-toolbar);
     }
 
+    [data-hand="left"] .focus-exit-puck {
+      left: auto;
+      right: var(--size-edge-band);
+    }
+
     .focus-puck-dot {
       position: absolute;
-      right: 8px;
+      inset-inline-end: 8px;
       bottom: 8px;
       width: 8px;
       height: 8px;
@@ -385,7 +206,7 @@
     }
 
     [data-state="focus"] .editor-top-row,
-    [data-state="focus"] .page-indicator-pill {
+    [data-state="focus"] .bottom-corner-cluster {
       display: none !important;
     }
 
@@ -394,29 +215,110 @@
     }
 
     /* ======================================================================
-     * SPECIAL OVERLAY STATES: OVERFLOW, LASSO, TEXTBOX, RADIAL, AUDIO, PDF, FIND
+     * STATE PANELS & SAFETY BANNERS
      * ====================================================================== */
     .state-panel { display: none; }
 
-    /* 1. Compact Overflow Menu (?state=overflow at 375x820) */
-    [data-state="overflow"] .overflow-popover {
+    .editor-banner-slot {
+      display: none;
+      position: fixed;
+      top: 82px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(740px, calc(100vw - 40px));
+      z-index: var(--z-banner);
+    }
+
+    @media (max-width: 506px) {
+      .editor-banner-slot {
+        top: 106px;
+      }
+    }
+
+    [data-state="cant-save"] .banner-cant-save,
+    [data-state="tab-reload"] .banner-tab-reload,
+    [data-state="resume-recording"] .banner-resume-rec {
+      display: block;
+    }
+
+    /* 1. Compact More Sheet (?state=overflow at 375x820 — Medium detent ~45% height, R3) */
+    [data-state="overflow"] .compact-more-backdrop {
       display: flex;
       position: fixed;
-      top: 104px;
-      right: 20px;
-      width: 288px;
-      z-index: var(--z-popover);
+      inset: 0;
+      background: var(--bg-scrim);
+      align-items: flex-end;
+      justify-content: center;
+      z-index: var(--z-sheet);
+    }
+
+    .compact-more-sheet {
+      width: 100%;
+      max-width: 506px;
+      height: 46vh;
+      min-height: 368px;
+      max-height: 440px;
+      background: var(--bg-surface-elevated);
+      border-top: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+      box-shadow: var(--shadow-lg);
+      display: flex;
       flex-direction: column;
+      overflow: hidden;
+    }
+
+    .compact-more-head {
+      padding: 6px 20px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .compact-more-title {
+      margin: 0;
+      font-size: var(--text-headline-size);
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .compact-more-body {
+      padding: 12px 20px 26px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .more-sync-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 10px;
-      padding: 12px;
+      padding: 10px 12px;
       border-radius: var(--radius-lg);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
+    }
+
+    .more-sync-row.is-warning {
+      background: var(--status-warning-bg);
+      border-color: var(--status-warning);
+    }
+
+    .more-sync-row.is-danger {
+      background: var(--status-danger-bg);
+      border-color: var(--status-danger);
     }
 
     .overflow-grid-tools {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
       gap: 4px;
-      justify-items: center;
     }
 
     .overflow-presets-row {
@@ -428,17 +330,34 @@
       background: var(--bg-surface-subtle);
     }
 
-    /* 2. Lasso Selection & Action Bar (?state=lasso) */
+    /* 2. Page Indicator Popover with Zoom Stepper (?state=page-popover) */
+    [data-state="page-popover"] .page-pill-popover {
+      display: flex;
+      position: fixed;
+      bottom: 78px;
+      left: var(--size-edge-band);
+      width: min(300px, calc(100vw - 40px));
+      flex-direction: column;
+      gap: 12px;
+      z-index: var(--z-popover);
+    }
+
+    [data-hand="left"][data-state="page-popover"] .page-pill-popover {
+      left: auto;
+      right: var(--size-edge-band);
+    }
+
+    /* 3. Lasso Selection & Action Bar (?state=lasso) */
     [data-state="lasso"] .lasso-overlay-layer {
       display: block;
     }
 
     .lasso-overlay-layer {
       position: absolute;
-      left: 52px;
-      top: 294px;
-      width: 406px;
-      height: 224px;
+      left: 7%;
+      top: 47%;
+      width: 50%;
+      height: 36%;
       z-index: var(--z-canvas-overlay);
       pointer-events: none;
     }
@@ -499,13 +418,29 @@
       display: inline-flex;
       position: fixed;
       top: 268px;
-      left: 218px;
-      height: var(--size-toolbar-height);
+      left: clamp(20px, 18.5vw, calc(100vw - 480px));
+      min-height: var(--size-toolbar-height);
+      max-width: calc(100vw - 40px);
+      overflow-x: auto;
       padding: 4px;
       border-radius: var(--radius-full);
       align-items: center;
       gap: 2px;
       z-index: var(--z-popover);
+    }
+
+    @media (max-width: 506px) {
+      [data-state="lasso"] .selection-action-bar {
+        left: 20px;
+        right: 20px;
+        width: calc(100vw - 40px);
+        flex-wrap: wrap;
+        border-radius: var(--radius-xl);
+        overflow-x: visible;
+      }
+      [data-state="lasso"] .selection-action-bar > [role="toolbar"] {
+        flex-wrap: wrap;
+      }
     }
 
     .sel-bar-pill-btn {
@@ -532,16 +467,16 @@
       color: var(--text-accent);
     }
 
-    /* 3. Text Box & Visual-Viewport Formatting Bar (?state=textbox) */
+    /* 4. Text Box & Visual-Viewport Formatting Bar (?state=textbox) */
     [data-state="textbox"] .textbox-active-card {
       display: flex;
     }
 
     .textbox-active-card {
       position: absolute;
-      left: 74px;
-      top: 292px;
-      width: 440px;
+      left: 9%;
+      top: 46%;
+      width: 54%;
       padding: 16px 18px 18px;
       border-radius: var(--radius-md);
       background: var(--paper-surface);
@@ -609,7 +544,7 @@
       height: 1.1em;
       background: var(--accent-solid);
       vertical-align: -2px;
-      margin-left: 1px;
+      margin-inline-start: 1px;
     }
 
     [data-state="textbox"] .text-format-bar {
@@ -618,7 +553,7 @@
       bottom: 24px;
       left: 50%;
       transform: translateX(-50%);
-      height: var(--size-toolbar-height);
+      min-height: var(--size-toolbar-height);
       padding: 4px;
       border-radius: var(--radius-full);
       align-items: center;
@@ -627,43 +562,72 @@
       max-width: calc(100vw - 40px);
     }
 
-    [data-state="textbox"] .page-indicator-pill {
+    @media (max-width: 680px) {
+      [data-state="textbox"] .text-format-bar {
+        left: 20px;
+        right: 20px;
+        transform: none;
+        width: calc(100vw - 40px);
+        border-radius: var(--radius-xl);
+      }
+      [data-state="textbox"] .text-format-bar > [role="toolbar"] {
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+    }
+
+    [data-state="textbox"] .bottom-corner-cluster {
       display: none;
     }
 
-    /* 4. Radial Quick Palette (?state=radial) */
+    /* 5. Radial Quick Palette (?state=radial) */
     [data-state="radial"] .radial-stage-overlay {
       display: flex;
       position: fixed;
-      left: 560px;
+      left: clamp(20px, 47vw, calc(100vw - 240px));
       top: 300px;
+      max-width: calc(100vw - 40px);
       z-index: var(--z-popover);
       flex-direction: column;
       align-items: center;
       gap: 10px;
     }
 
+    @media (max-width: 506px) {
+      [data-state="radial"] .radial-stage-overlay {
+        left: 50%;
+        transform: translateX(-50%);
+        top: 220px;
+      }
+    }
+
     .radial-caption-chip {
-      padding: 5px 12px;
+      padding: 6px 12px;
       border-radius: var(--radius-full);
       font-size: var(--text-caption-size);
       font-weight: 600;
       color: var(--text-secondary);
+      text-align: center;
+      max-width: 100%;
     }
 
-    /* 5. Audio Recording Pill (?state=audio-record) */
+    /* 6. Audio Recording Pill (?state=audio-record) — sits in non-writing corner beside page pill (R12) */
     [data-state="audio-record"] .audio-record-pill {
       display: inline-flex;
-      position: fixed;
-      bottom: var(--size-bottom-safe-min);
-      left: 50%;
-      transform: translateX(-50%);
-      height: var(--size-toolbar-height);
-      padding: 4px 4px 4px 16px;
+      min-height: var(--size-toolbar-height);
+      max-width: 100%;
+      flex-wrap: wrap;
+      padding: 4px 4px 4px 14px;
       border-radius: var(--radius-full);
       align-items: center;
-      gap: 10px;
-      z-index: var(--z-toolbar);
+      gap: 8px;
+    }
+
+    @media (max-width: 506px) {
+      [data-state="audio-record"] .audio-record-pill {
+        border-radius: var(--radius-xl);
+        padding: 4px 8px 4px 12px;
+      }
     }
 
     .rec-stop-btn {
@@ -671,44 +635,63 @@
       color: var(--status-danger) !important;
     }
 
-    /* 6. Audio Playback Bar (?state=audio-play) */
+    /* 7. Audio Playback Bar (?state=audio-play) */
     [data-state="audio-play"] .audio-playback-wrap {
       display: flex;
       position: fixed;
       bottom: var(--size-bottom-safe-min);
-      left: 50%;
-      transform: translateX(-50%);
+      left: var(--size-edge-band);
+      right: auto;
       flex-direction: column;
-      align-items: center;
-      gap: 8px;
+      align-items: flex-start;
+      gap: 6px;
       z-index: var(--z-toolbar);
-      width: min(656px, calc(100vw - 40px));
+      width: min(512px, calc(100vw - 40px));
+    }
+
+    [data-hand="left"][data-state="audio-play"] .audio-playback-wrap {
+      left: auto;
+      right: var(--size-edge-band);
+      align-items: flex-end;
     }
 
     .audio-playback-bar {
       width: 100%;
-      min-height: 56px;
-      padding: 6px 8px 6px 12px;
+      min-height: var(--size-toolbar-height);
+      padding: 4px 6px 4px 8px;
       border-radius: var(--radius-full);
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
     }
 
     .audio-scrub-wrap {
       flex: 1;
-      min-width: 140px;
+      min-width: 120px;
       display: flex;
       flex-direction: column;
       gap: 4px;
       padding: 0 6px;
     }
 
+    @media (max-width: 506px) {
+      .audio-playback-bar {
+        flex-wrap: wrap;
+        border-radius: var(--radius-xl);
+        padding: 6px 8px;
+      }
+      .audio-scrub-wrap {
+        flex-basis: 100%;
+        order: -1;
+        padding: 2px 4px 4px;
+      }
+    }
+
     .audio-scrub-meta {
       display: flex;
       justify-content: space-between;
       font-family: var(--font-note-mono);
-      font-size: 11px;
+      font-size: var(--text-caption-size);
       color: var(--text-secondary);
       font-variant-numeric: tabular-nums;
     }
@@ -751,11 +734,11 @@
       opacity: 0.65;
     }
 
-    [data-state="audio-play"] .page-indicator-pill {
+    [data-state="audio-play"] .bottom-corner-cluster {
       display: none;
     }
 
-    /* 7. Annotated PDF with +50% Expandable Right Margin (?state=pdf) */
+    /* 8. Annotated PDF with +50% Expandable Right Margin (?state=pdf) */
     .calculus-workspace {
       width: 100%;
       display: flex;
@@ -763,9 +746,13 @@
       align-items: center;
       gap: var(--space-6);
     }
-    .pdf-workspace { display: none; }
-    [data-state="pdf"] .calculus-workspace { display: none; }
-    [data-state="pdf"] .pdf-workspace {
+    .pdf-workspace, .blobs-workspace { display: none; }
+
+    [data-state="pdf"] .calculus-workspace,
+    [data-state="missing-blobs"] .calculus-workspace { display: none; }
+
+    [data-state="pdf"] .pdf-workspace,
+    [data-state="missing-blobs"] .blobs-workspace {
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -774,6 +761,7 @@
     }
 
     .pdf-expanded-page {
+      direction: ltr;
       width: 100%;
       max-width: 1020px;
       min-height: 650px;
@@ -785,6 +773,19 @@
       position: relative;
     }
 
+    @media (max-width: 743px) {
+      .pdf-expanded-page {
+        grid-template-columns: 1fr;
+      }
+      .pdf-slide-pane {
+        padding: 20px 18px;
+      }
+      .pdf-margin-pane {
+        border-left: 0;
+        border-top: 1.5px dashed var(--paper-border-control);
+      }
+    }
+
     .pdf-slide-pane {
       background: var(--paper-surface);
       color: var(--ink-obsidian);
@@ -793,6 +794,24 @@
       flex-direction: column;
       gap: 16px;
       position: relative;
+      min-width: 0;
+    }
+
+    @media (max-width: 743px) {
+      .pdf-expanded-page {
+        grid-template-columns: 1fr;
+      }
+      .pdf-slide-pane {
+        padding: 18px 16px;
+      }
+      .pdf-slide-header {
+        flex-wrap: wrap;
+      }
+      .pdf-margin-pane {
+        border-left: 0;
+        border-top: 1.5px dashed var(--paper-border-control);
+        padding: 18px 16px;
+      }
     }
 
     .pdf-margin-pane {
@@ -804,7 +823,7 @@
         var(--paper-rule) 31px,
         var(--paper-rule) 32px
       );
-      border-left: 1.5px dashed var(--border-control);
+      border-left: 1.5px dashed var(--paper-border-control);
       padding: 24px 22px;
       display: flex;
       flex-direction: column;
@@ -814,11 +833,11 @@
 
     .pdf-margin-tag {
       align-self: flex-start;
-      padding: 3px 9px;
+      padding: 4px 10px;
       border-radius: var(--radius-full);
-      background: var(--bg-selected);
-      color: var(--text-accent);
-      font-size: 11px;
+      background: var(--paper-badge-bg);
+      color: var(--paper-badge-text);
+      font-size: var(--text-caption-size);
       font-weight: 700;
       letter-spacing: 0.02em;
     }
@@ -827,6 +846,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
       padding-bottom: 10px;
       border-bottom: 2px solid var(--ink-indigo);
     }
@@ -839,14 +859,16 @@
       letter-spacing: -0.02em;
     }
 
+    /* Decoupled paper badge tokens so Dark Mode chrome never lowers contrast on white PDF slide (R9) */
     .pdf-slide-badge {
       font-family: var(--font-note-mono);
-      font-size: 11.5px;
+      font-size: var(--text-caption-size);
       font-weight: 700;
-      color: var(--ink-indigo);
-      background: var(--bg-surface-subtle);
-      padding: 3px 8px;
+      color: var(--paper-badge-text);
+      background: var(--paper-badge-bg);
+      padding: 4px 9px;
       border-radius: 6px;
+      white-space: nowrap;
     }
 
     .pdf-body-list {
@@ -875,24 +897,96 @@
     .pdf-link-pill {
       align-self: flex-start;
       min-height: var(--size-touch-min);
-      padding: 0 12px;
+      max-width: 100%;
+      padding: 6px 12px;
       border-radius: var(--radius-md);
-      background: var(--status-info-bg);
-      color: var(--status-info);
-      border: 1px solid var(--status-info);
+      background: var(--paper-badge-bg);
+      color: var(--paper-badge-text);
+      border: 1.5px solid var(--paper-badge-text);
       font-size: var(--text-footnote-size);
       font-weight: 600;
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      text-align: start;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
-    /* 8. In-Notebook Find Bar (?state=find) */
+    .pdf-margin-note {
+      font-family: var(--font-note-hand);
+      font-size: 1.0625rem;
+      line-height: 1.58;
+      color: var(--ink-obsidian);
+    }
+
+    /* 9. Missing-Blob Placeholders (?state=missing-blobs — R2g) */
+    .blobs-page {
+      width: 100%;
+      max-width: 820px;
+      padding: 36px 40px 40px 72px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    @media (max-width: 506px) {
+      .blobs-page {
+        padding: 24px 16px 24px 20px;
+      }
+    }
+
+    .blob-placeholder-card {
+      border: 1.75px dashed var(--border-control);
+      border-radius: var(--radius-lg);
+      background: var(--bg-surface-subtle);
+      padding: 20px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .blob-placeholder-lead {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .blob-placeholder-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      color: var(--icon-secondary);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .blob-placeholder-lead > div > strong {
+      display: block;
+      font-size: var(--text-callout-size);
+      color: var(--text-primary);
+    }
+
+    .blob-placeholder-lead > div > span {
+      display: block;
+      font-size: var(--text-footnote-size);
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    /* 10. In-Notebook Find Bar (?state=find) */
     [data-state="find"] .find-bar {
       display: flex;
       position: fixed;
       top: 82px;
-      right: 20px;
+      inset-inline-end: 20px;
       width: min(440px, calc(100vw - 40px));
       padding: 4px 6px 4px 12px;
       border-radius: var(--radius-full);
@@ -900,263 +994,219 @@
       gap: 4px;
       z-index: var(--z-popover);
     }
+
+    @media (max-width: 506px) {
+      [data-state="find"] .find-bar {
+        top: 106px;
+        padding: 4px 4px 4px 10px;
+        gap: 2px;
+      }
+    }
   </style>
 </head>
 <body>
+  <a class="nen-skip-link" href="#editor-main">Skip to page</a>
+
   <!-- Non-interactive iPadOS 26/27 window traffic-light clearance cue (top-left 72x44pt) -->
   <div class="ipad-traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
 
   <!-- ======================================================================
-       FLOATING TOP CHROME (Single row, 52pt / 48pt compact)
+       FLOATING TOP CHROME (Rendered via shared NenKit.renderEditorToolbar)
        ====================================================================== -->
-  <header class="editor-top-row" aria-label="Document controls">
-    <!-- Left Document Pill -->
-    <div class="chrome-island left-island nen-glass" data-chrome>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Back to Library" title="Back to Library">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-chevron-left"/></svg>
-      </button>
-      <button class="doc-title-btn nen-focusable" data-hit aria-label="MATH 204 — Synced to Google Drive 1 minute ago">
-        <span class="doc-title-text" id="doc-title-label">MATH 204</span>
-        <svg class="ico sync-dot-ico" width="15" height="15" aria-hidden="true"><use href="#ic-cloud-check"/></svg>
-      </button>
-    </div>
+  <header class="editor-top-row" id="editor-top-bar" aria-label="Document controls"></header>
 
-    <!-- Center Writing Capsule (docks top / bottom / left / right) -->
-    <div class="chrome-island center-capsule nen-glass" data-chrome role="toolbar" aria-label="Writing tools">
-      <!-- Unified-mode Back button (visible <= 743pt) -->
-      <button class="nen-tool-btn only-unified nen-focusable" data-hit aria-label="Back to Library">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-chevron-left"/></svg>
-      </button>
-      <span class="nen-capsule-sep only-unified-sep" aria-hidden="true"></span>
+  <!-- Polite live region for Google Drive sync status changes (R1, never role="alert") -->
+  <div class="sr-only" role="status" aria-live="polite" id="sync-live-region">Synced to Google Drive</div>
 
-      <!-- Cluster A: Writing Tools -->
-      <button id="tool-pen" class="nen-tool-btn is-selected nen-focusable" data-hit aria-pressed="true" aria-label="Fountain Pen, Lavender, 0.6 mm — tap again for options">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
-        <span class="nen-ink-bar" style="background: var(--ink-lavender)"></span>
-      </button>
-      <button id="tool-hl" class="nen-tool-btn hide-320 nen-focusable" data-hit aria-pressed="false" aria-label="Highlighter (H)">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-highlighter"/></svg>
-        <span class="nen-ink-bar" style="background: var(--hl-yellow)"></span>
-      </button>
-      <button id="tool-eraser" class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Eraser (E)">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-eraser"/></svg>
-      </button>
-      <button id="tool-lasso" class="nen-tool-btn hide-compact nen-focusable" data-hit aria-pressed="false" aria-label="Lasso selection (L)">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-lasso"/></svg>
-      </button>
-      <button id="tool-shapes" class="nen-tool-btn hide-medium nen-focusable" data-hit aria-pressed="false" aria-label="Smart Shapes (S)">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-shapes"/></svg>
-      </button>
-      <button id="tool-text" class="nen-tool-btn hide-regular nen-focusable" data-hit aria-pressed="false" aria-label="Typed text box (T)">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-type"/></svg>
-      </button>
-      <button class="nen-tool-btn hide-regular nen-focusable" data-hit aria-pressed="false" aria-label="Insert image">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-image-plus"/></svg>
-      </button>
-
-      <span class="nen-capsule-sep" aria-hidden="true"></span>
-
-      <!-- Cluster B: One-tap Previous Tool (TOOL-3) + Favorites Preset Slots -->
-      <button class="nen-tool-btn is-accent-subtle nen-focusable" data-hit aria-label="Switch to previous tool: Eraser (X)" title="Previous tool (X)">
-        <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-arrow-left-right"/></svg>
-      </button>
-      <button class="nen-preset-slot hide-compact hide-small-medium is-selected nen-focusable" data-hit aria-pressed="true" aria-label="Preset 1: Ballpoint, Obsidian, 0.45 mm">
-        <span class="nen-preset-dot" style="background: var(--ink-obsidian); width: 9px; height: 9px;"></span>
-      </button>
-      <button class="nen-preset-slot hide-medium nen-focusable" data-hit aria-pressed="false" aria-label="Preset 2: Fountain, Lavender, 0.6 mm">
-        <span class="nen-preset-dot" style="background: var(--ink-lavender); width: 12px; height: 12px;"></span>
-      </button>
-      <button class="nen-preset-slot hide-regular nen-focusable" data-hit aria-pressed="false" aria-label="Preset 3: Highlighter, Sunbeam Yellow">
-        <span class="nen-preset-hl" style="background: var(--hl-yellow);"></span>
-      </button>
-      <button class="nen-preset-slot only-wide nen-focusable" data-hit aria-pressed="false" aria-label="Preset 4: Fineliner, Deep Teal, 0.5 mm">
-        <span class="nen-preset-dot" style="background: var(--ink-teal); width: 10px; height: 10px;"></span>
-      </button>
-
-      <span class="nen-capsule-sep" aria-hidden="true"></span>
-
-      <!-- Cluster C: Undo & Redo (+ Unified More <= 743pt) -->
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Undo (⌘Z)">
-        <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-undo-2"/></svg>
-      </button>
-      <button class="nen-tool-btn hide-compact hide-small-medium nen-focusable" data-hit aria-label="Redo (⇧⌘Z)">
-        <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-redo-2"/></svg>
-      </button>
-      <button class="nen-tool-btn only-unified nen-focusable" data-hit aria-label="More tools and document options" aria-expanded="false">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-ellipsis"/></svg>
-      </button>
-    </div>
-
-    <!-- Right Utility Pill (visible >= 744pt) -->
-    <div class="chrome-island right-island nen-glass" data-chrome>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Record synced audio">
-        <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-mic"/></svg>
-      </button>
-      <button class="nen-tool-btn hide-regular nen-focusable" data-hit aria-label="Add new page">
-        <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-file-plus"/></svg>
-      </button>
-      <button class="nen-tool-btn only-wide nen-focusable" data-hit aria-label="Open Page Navigator">
-        <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-panel-right"/></svg>
-      </button>
-      <button class="nen-tool-btn hide-regular nen-focusable" data-hit aria-label="Share and export notebook">
-        <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-share"/></svg>
-      </button>
-      <button class="nen-tool-btn hide-regular nen-focusable" data-hit aria-label="Enter Focus Mode (⌘.)">
-        <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#cg-focus-mode"/></svg>
-      </button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="More options">
-        <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-ellipsis"/></svg>
-      </button>
-    </div>
-  </header>
-
-  <!-- Left-Handed Popover Preview (opens LEFT of right rail, away from left writing wrist) -->
-  <aside class="nen-popover nen-glass lefthand-mirror-hint" aria-label="Left-handed quick options">
-    <div style="display:flex;align-items:center;justify-content:space-between;">
-      <span class="nen-section-overline">Left-Handed Rail</span>
-      <span class="nen-status-pill-compact st-info">Mirrored</span>
-    </div>
-    <p style="margin:0;font-size:var(--text-footnote-size);color:var(--text-secondary);">
-      Tool rail docks on the right for your right thumb. Popovers open leftward, away from your writing wrist.
-    </p>
-    <div class="nen-segmented" role="radiogroup" aria-label="Toolbar dock edge">
-      <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Top</button>
-      <button class="nen-seg-btn is-active nen-focusable" data-hit role="radio" aria-checked="true">Right</button>
+  <!-- ======================================================================
+       SAFETY & SYSTEM BANNERS (R2e, R2f, R2l)
+       ====================================================================== -->
+  <aside class="editor-banner-slot banner-cant-save" aria-label="Save problem">
+    <div class="nen-safety-banner is-danger" role="alert">
+      <div class="nen-safety-copy">
+        <svg class="ico" width="22" height="22" aria-hidden="true"><use href="#ic-triangle-exclamation-point"/></svg>
+        <div>
+          <strong>Changes aren't saving to this iPad</strong>
+          <span>Your recent edits are still in memory. Export a copy before closing.</span>
+        </div>
+      </div>
+      <div class="nen-safety-actions">
+        <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Retry</button>
+        <button class="nen-btn nen-btn-danger nen-btn-pill nen-focusable" data-hit>
+          <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-download"/></svg>
+          <span>Export notebook</span>
+        </button>
+      </div>
     </div>
   </aside>
 
-  <!-- Bottom-Right Page Indicator Pill (1-tap Page Navigator toggle) -->
-  <button class="page-indicator-pill nen-glass nen-focusable" data-chrome data-hit aria-label="Page 3 of 8, open page navigator">
-    <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-panel-right"/></svg>
-    <span class="tabular" id="page-ind-text">3 / 8</span>
-    <span class="page-zoom-label tabular" style="color:var(--text-secondary)">· 100%</span>
-  </button>
+  <aside class="editor-banner-slot banner-tab-reload" aria-label="Tab update notice">
+    <div class="nen-safety-banner is-info" role="status" aria-live="polite">
+      <div class="nen-safety-copy">
+        <svg class="ico" width="22" height="22" aria-hidden="true"><use href="#ic-info"/></svg>
+        <div>
+          <strong>NotEnoughNotes was updated in another tab</strong>
+          <span>Reload this tab so your notes stay up to date.</span>
+        </div>
+      </div>
+      <div class="nen-safety-actions">
+        <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
+          <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-refresh-cw"/></svg>
+          <span>Reload</span>
+        </button>
+      </div>
+    </div>
+  </aside>
 
-  <!-- Focus Mode 44x44 Exit Puck -->
-  <button class="focus-exit-puck nen-glass nen-focusable" data-chrome data-hit aria-label="Focus Mode active. Tap to show writing toolbar.">
-    <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
-    <span class="focus-puck-dot" aria-hidden="true"></span>
-  </button>
+  <aside class="editor-banner-slot banner-resume-rec" aria-label="Paused recording notice">
+    <div class="nen-safety-banner is-warning" role="status" aria-live="polite">
+      <div class="nen-safety-copy">
+        <svg class="ico" width="22" height="22" aria-hidden="true"><use href="#ic-mic-off"/></svg>
+        <div>
+          <strong>Recording paused when you left the app</strong>
+          <span>Everything up to that point is saved.</span>
+        </div>
+      </div>
+      <div class="nen-safety-actions">
+        <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Dismiss</button>
+        <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
+          <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-mic"/></svg>
+          <span>Resume recording</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ======================================================================
+       BOTTOM NON-WRITING CORNER CLUSTER (Page Indicator Pill + Regular Add Page + Audio Recording Pill)
+       ====================================================================== -->
+  <nav class="bottom-corner-cluster" aria-label="Page and recording controls">
+    <button class="page-indicator-pill nen-glass nen-palm-guarded nen-focusable" data-hit id="page-ind-btn" aria-label="3 of 8, page navigator">
+      <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-panel-right"/></svg>
+      <span class="tabular" id="page-ind-text"><bdi>3</bdi> of <bdi>8</bdi></span>
+    </button>
+
+    <!-- Regular (744-1023pt): 1-tap Add page beside Page Pill (R3) -->
+    <button class="nen-tool-btn nen-glass nen-palm-guarded regular-add-page-btn nen-focusable" data-hit aria-label="Add page">
+      <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-file-plus"/></svg>
+    </button>
+
+    <!-- Active Audio Recording Pill (?state=audio-record) — non-writing corner, palm-guarded, never says "sync" -->
+    <div class="audio-record-pill nen-glass nen-palm-guarded state-panel" role="region" aria-label="Audio recording controls">
+      <span class="nen-rec-dot" aria-hidden="true"></span>
+      <span class="tabular" style="font-family:var(--font-note-mono);font-size:var(--text-subhead-size);font-weight:700;color:var(--text-primary);">14:28</span>
+      <span class="nen-wave-bars" aria-hidden="true">
+        <i style="height:6px"></i><i style="height:14px"></i><i style="height:10px"></i><i style="height:16px"></i><i style="height:7px"></i>
+      </span>
+      <span style="font-size:var(--text-caption-size);color:var(--text-secondary);padding-inline-end:4px;">Lining up with your audio</span>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Pause recording"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-pause"/></svg></button>
+      <button class="nen-tool-btn rec-stop-btn nen-focusable" data-hit aria-label="Stop recording"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-square"/></svg></button>
+    </div>
+  </nav>
+
+  <!-- Focus Mode 44x44 Exit Puck (non-writing bottom corner, R12) -->
+  <aside aria-label="Focus mode control">
+    <button class="focus-exit-puck nen-glass nen-palm-guarded nen-focusable" data-hit aria-label="Exit focus mode and show writing toolbar">
+      <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#cg-fountain-pen"/></svg>
+      <span class="focus-puck-dot" aria-hidden="true"></span>
+    </button>
+  </aside>
 
   <!-- ======================================================================
        MAIN CONTINUOUS VERTICAL CANVAS
        ====================================================================== -->
-  <main class="editor-viewport" aria-label="Notebook canvas">
-    <!-- Standard Calculus II Lecture Note (Pages 3 & 4) -->
+  <main class="editor-viewport" id="editor-main" tabindex="-1" aria-label="Notebook canvas">
+    <h1 class="sr-only" id="editor-page-h1">MATH 204 — Page 3 of 8</h1>
+
+    <!-- Standard Calculus II Lecture Note (Pages 3 & 4 — fixed-coordinate SVG pages, R13) -->
     <div class="calculus-workspace">
-      <article class="paper-sheet paper-ruled editor-page" role="img" aria-label="Page 3 of 8: Calculus notes, Integration by parts">
+      <article class="paper-sheet paper-ruled editor-page" aria-label="Page 3 of 8">
         <div class="paper-margin-rule" aria-hidden="true"></div>
 
-        <div class="page-header-meta">
-          <span>MATH 204 · Lecture 14</span>
-          <span class="tabular">Dec 6, 2026 · Page 3 of 8</span>
-        </div>
+        <!-- Uniformly scaling fixed-coordinate page canvas (never reflows ink vs text at 320pt or RTL) -->
+        <svg class="page-canvas-svg" viewBox="0 0 740 610" role="img" aria-label="Page 3 of 8: Calculus notes, Integration by parts formula, worked example for x e to the x, and coordinate graph">
+          <!-- Page title & subtitle inside fixed page coordinates (no app-like header) -->
+          <text x="72" y="64" fill="var(--ink-lavender-display)" font-family="var(--font-ui)" font-size="31" font-weight="700" letter-spacing="-0.025em">Calculus notes</text>
+          <text x="72" y="96" fill="var(--ink-obsidian)" font-family="var(--font-note-serif)" font-style="italic" font-size="21">Integration by parts — reversing the product rule</text>
 
-        <h1 class="page-h1">Calculus notes</h1>
-        <p class="page-sub">Integration by parts — reversing the product rule</p>
+          <g transform="translate(66, 128)">
+            <!-- Find-in-note highlights (visible only when ?state=find) -->
+            <rect class="find-hit is-current" x="6" y="16" width="154" height="44" />
+            <rect class="find-hit" x="28" y="218" width="196" height="36" />
 
-        <!-- Hero Variable-Width Vector Handwriting & Graph SVG (Adaptive Ink Tokens) -->
-        <svg class="ink-hero-svg" viewBox="0 0 700 456" aria-label="Handwritten integration by parts formula, worked example for x e to the x, and coordinate graph">
-          <!-- Find-in-note highlights (visible only when ?state=find) -->
-          <rect class="find-hit is-current" x="6" y="16" width="154" height="44" />
-          <rect class="find-hit" x="28" y="218" width="196" height="36" />
+            <!-- Under-ink Lavender Highlighter Sweep -->
+            <path d="M12 58 C128 65, 240 56, 354 58 C378 58, 396 55, 412 54" fill="none" stroke="var(--hl-lavender)" stroke-width="20" stroke-linecap="round" style="mix-blend-mode: var(--hl-blend)" />
 
-          <!-- Under-ink Lavender Highlighter Sweep (multiply on light, screen on dark) -->
-          <path d="M12 58 C128 65, 240 56, 354 58 C378 58, 396 55, 412 54" fill="none" stroke="var(--hl-lavender)" stroke-width="20" stroke-linecap="round" style="mix-blend-mode: var(--hl-blend)" />
-
-          <!-- Variable-width Fountain-Pen Filled Strokes: Integral Formula ∫ u dv = uv − ∫ v du -->
-          <g fill="var(--ink-obsidian)">
-            <!-- Variable-width hand-drawn integral symbol 1 -->
-            <path d="M35 8 C29 6, 23 11, 22 19 L17 58 C16 66, 13 71, 9 72 C7 73, 8 76, 11 76 C17 75, 22 69, 23 59 L28 20 C29 14, 32 11, 35 12 C37 12, 38 9, 35 8 Z" />
-            <!-- Hand-drawn integral symbol 2 -->
-            <path d="M268 8 C262 6, 256 11, 255 19 L250 58 C249 66, 246 71, 242 72 C240 73, 241 76, 244 76 C250 75, 255 69, 256 59 L261 20 C262 14, 265 11, 268 12 C270 12, 271 9, 268 8 Z" />
-          </g>
-          <text x="48" y="54" fill="var(--ink-obsidian)" font-family="var(--font-note-serif)" font-size="38" letter-spacing="0.02em">u dv  =  uv  −</text>
-          <text x="278" y="54" fill="var(--ink-obsidian)" font-family="var(--font-note-serif)" font-size="38" letter-spacing="0.02em">v du</text>
-
-          <!-- LIATE rule callout in handwritten note style -->
-          <rect x="12" y="88" width="58" height="24" rx="6" fill="var(--hl-lavender)" style="mix-blend-mode: var(--hl-blend)" />
-          <text x="20" y="105" fill="var(--ink-lavender)" font-family="var(--font-note-mono)" font-size="12.5" font-weight="700">LIATE</text>
-          <text x="82" y="105" fill="var(--ink-graphite)" font-family="var(--font-note-hand)" font-size="18.5">Pick u first:  Log · Inverse trig · Algebraic · Trig · Exponential</text>
-
-          <!-- Hand-drawn fountain-pen underline swoop separating formula from worked example -->
-          <path d="M10 132 C120 135, 265 130, 398 133 C402 133.2, 402 135.4, 398 135.5 C262 133, 118 137.5, 10 134.8 Z" fill="var(--ink-lavender)" opacity="0.55" />
-
-          <!-- Left Column: Worked Example 1 (with Audio Sync highlight on active stroke) -->
-          <g>
-            <text x="12" y="174" fill="var(--ink-obsidian)" font-family="var(--font-note-sans)" font-size="16" font-weight="650">Example 1 — Evaluate</text>
-            <text x="192" y="174" fill="var(--ink-lavender)" font-family="var(--font-note-serif)" font-style="italic" font-size="19" font-weight="600">∫ x eˣ dx</text>
-
-            <!-- Active spoken stroke halo (visible during ?state=audio-play) -->
-            <rect class="audio-active-glow" x="6" y="190" width="276" height="34" rx="8" fill="var(--hl-lavender)" style="mix-blend-mode: var(--hl-blend)" />
-
-            <!-- Handwritten substitution lines in Cobalt & Deep Teal -->
-            <text x="18" y="214" fill="var(--ink-cobalt)" font-family="var(--font-note-hand)" font-size="21">Let  u = x</text>
-            <!-- Variable-width handwritten arrow 1 -->
-            <path d="M122 206 C138 205, 152 205.5, 166 206.5 L159 201 C158 200, 160 198.5, 161.5 199.5 L172 207 C173 207.8, 173 209, 172 209.7 L161 216.5 C159.5 217.3, 158 215.5, 159.3 214.5 L166 209.5 C152 208.5, 138 208.5, 122 209 Z" fill="var(--ink-graphite)" />
-            <text x="184" y="214" fill="var(--ink-cobalt)" font-family="var(--font-note-hand)" font-size="21">du = dx</text>
-
-            <text x="18" y="250" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="21">dv = eˣ dx</text>
-            <!-- Variable-width handwritten arrow 2 -->
-            <path d="M122 242 C138 241, 152 241.5, 166 242.5 L159 237 C158 236, 160 234.5, 161.5 235.5 L172 243 C173 243.8, 173 245, 172 245.7 L161 252.5 C159.5 253.3, 158 251.5, 159.3 250.5 L166 245.5 C152 244.5, 138 244.5, 122 245 Z" fill="var(--ink-graphite)" />
-            <text x="184" y="250" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="21">v = eˣ</text>
-
-            <!-- Future strokes dimmed during audio playback -->
-            <g class="audio-future-dim">
-              <!-- Yellow under-ink highlighter strip behind final result -->
-              <path d="M16 300 C118 296, 232 302, 336 298" fill="none" stroke="var(--hl-yellow)" stroke-width="24" stroke-linecap="round" style="mix-blend-mode: var(--hl-blend)" />
-              <text x="18" y="307" fill="var(--ink-obsidian)" font-family="var(--font-note-serif)" font-size="21">= x eˣ − ∫ eˣ dx = eˣ(x − 1) + C</text>
-
-              <!-- Handwritten check note + variable-width checkmark -->
-              <text x="18" y="352" fill="var(--ink-forest)" font-family="var(--font-note-hand)" font-size="18.5">Check d/dx:  (x − 1)eˣ + eˣ = x eˣ</text>
-              <path d="M276 346 L283 354 L298 334 C299.5 332, 302.5 334, 300.5 336.5 L284.5 358 C283.3 359.5, 281.2 359.5, 280 358 L273 349 C271.5 347.2, 274.2 344.2, 276 346 Z" fill="var(--ink-forest)" />
-
-              <!-- Margin reminder note in handwritten script -->
-              <text x="18" y="396" fill="var(--ink-graphite)" font-family="var(--font-note-hand)" font-size="17.5">Note: Definite integral from 0 → 1 evaluates cleanly to 1.</text>
-              <text x="18" y="426" fill="var(--ink-sienna)" font-family="var(--font-note-hand)" font-size="17.5">Exam tip: Watch the minus sign on repeated integration!</text>
+            <!-- Variable-width Fountain-Pen Filled Strokes: Integral Formula ∫ u dv = uv − ∫ v du -->
+            <g fill="var(--ink-obsidian)">
+              <path d="M35 8 C29 6, 23 11, 22 19 L17 58 C16 66, 13 71, 9 72 C7 73, 8 76, 11 76 C17 75, 22 69, 23 59 L28 20 C29 14, 32 11, 35 12 C37 12, 38 9, 35 8 Z" />
+              <path d="M268 8 C262 6, 256 11, 255 19 L250 58 C249 66, 246 71, 242 72 C240 73, 241 76, 244 76 C250 75, 255 69, 256 59 L261 20 C262 14, 265 11, 268 12 C270 12, 271 9, 268 8 Z" />
             </g>
-          </g>
+            <text x="48" y="54" fill="var(--ink-obsidian)" font-family="var(--font-note-serif)" font-size="36" letter-spacing="0.02em">u dv  =  uv  −</text>
+            <text x="278" y="54" fill="var(--ink-obsidian)" font-family="var(--font-note-serif)" font-size="36" letter-spacing="0.02em">v du</text>
 
-          <!-- Right Column: Hand-drawn Coordinate Graph (Variable-Width Fountain Ink + Mint Under-Ink Fill) -->
-          <g transform="translate(366, 152)" class="audio-future-dim">
-            <!-- Soft sketch frame -->
-            <rect x="0" y="0" width="322" height="236" rx="14" fill="none" stroke="var(--paper-rule)" stroke-width="1.2" stroke-dasharray="5 5" />
+            <!-- LIATE rule callout -->
+            <rect x="12" y="88" width="58" height="24" rx="6" fill="var(--hl-lavender)" style="mix-blend-mode: var(--hl-blend)" />
+            <text x="20" y="105" fill="var(--ink-lavender)" font-family="var(--font-note-mono)" font-size="12.5" font-weight="700">LIATE</text>
+            <text x="82" y="105" fill="var(--ink-graphite)" font-family="var(--font-note-hand)" font-size="18">Pick u first:  Log · Inverse trig · Algebraic · Trig · Exponential</text>
 
-            <!-- Under-ink mint area fill for ∫₀¹ x eˣ dx = 1 -->
-            <path d="M64 186 C112 184, 158 162, 206 102 L206 186 Z" fill="var(--hl-mint)" style="mix-blend-mode: var(--hl-blend)" />
+            <!-- Fountain-pen underline swoop -->
+            <path d="M10 132 C120 135, 265 130, 398 133 C402 133.2, 402 135.4, 398 135.5 C262 133, 118 137.5, 10 134.8 Z" fill="var(--ink-lavender)" opacity="0.55" />
 
-            <!-- Dashed guide line at x = 1 -->
-            <line x1="206" y1="102" x2="206" y2="186" stroke="var(--ink-teal)" stroke-width="1.8" stroke-dasharray="4 4" />
+            <!-- Left Column: Worked Example 1 -->
+            <g>
+              <text x="12" y="174" fill="var(--ink-obsidian)" font-family="var(--font-note-sans)" font-size="16" font-weight="650">Example 1 — Evaluate</text>
+              <text x="192" y="174" fill="var(--ink-lavender)" font-family="var(--font-note-serif)" font-style="italic" font-size="19" font-weight="600">∫ x eˣ dx</text>
 
-            <!-- Variable-width hand-drawn Y axis -->
-            <path d="M62.5 28 C62.2 82, 63 148, 62.6 208 C62.6 210, 65.4 210, 65.5 208 C66 148, 65.3 82, 65.5 28 Z" fill="var(--ink-lavender)" />
-            <path d="M55 36 L64 21 L73 36" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+              <!-- Active spoken stroke halo (?state=audio-play) -->
+              <rect class="audio-active-glow" x="6" y="190" width="276" height="34" rx="8" fill="var(--hl-lavender)" style="mix-blend-mode: var(--hl-blend)" />
 
-            <!-- Variable-width hand-drawn X axis -->
-            <path d="M24 184.5 C106 184, 212 185.2, 298 184.6 C300 184.6, 300 187.5, 298 187.6 C212 188, 106 187.2, 24 187.5 Z" fill="var(--ink-lavender)" />
-            <path d="M289 178 L302 186 L289 194" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+              <text x="18" y="214" fill="var(--ink-cobalt)" font-family="var(--font-note-hand)" font-size="20">Let  u = x</text>
+              <path d="M122 206 C138 205, 152 205.5, 166 206.5 L159 201 C158 200, 160 198.5, 161.5 199.5 L172 207 C173 207.8, 173 209, 172 209.7 L161 216.5 C159.5 217.3, 158 215.5, 159.3 214.5 L166 209.5 C152 208.5, 138 208.5, 122 209 Z" fill="var(--ink-graphite)" />
+              <text x="184" y="214" fill="var(--ink-cobalt)" font-family="var(--font-note-hand)" font-size="20">du = dx</text>
 
-            <!-- Variable-width fountain-pen curve y = x e^x (filled tapered outline) -->
-            <path d="M64 185 C112 182.5, 157 160, 205 100 C227 72, 243 48, 258 25 C260 22, 263.5 24, 261.8 27.5 C246.5 51, 230.5 76, 208.5 104 C159.5 165, 113.5 186.5, 64 188 Z" fill="var(--ink-lavender)" />
+              <text x="18" y="250" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="20">dv = eˣ dx</text>
+              <path d="M122 242 C138 241, 152 241.5, 166 242.5 L159 237 C158 236, 160 234.5, 161.5 235.5 L172 243 C173 243.8, 173 245, 172 245.7 L161 252.5 C159.5 253.3, 158 251.5, 159.3 250.5 L166 245.5 C152 244.5, 138 244.5, 122 245 Z" fill="var(--ink-graphite)" />
+              <text x="184" y="250" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="20">v = eˣ</text>
 
-            <!-- Point (1, e) -->
-            <circle cx="206" cy="102" r="5" fill="var(--ink-teal)" stroke="var(--paper-surface)" stroke-width="2" />
+              <g class="audio-future-dim">
+                <path d="M16 300 C118 296, 232 302, 336 298" fill="none" stroke="var(--hl-yellow)" stroke-width="24" stroke-linecap="round" style="mix-blend-mode: var(--hl-blend)" />
+                <text x="18" y="307" fill="var(--ink-obsidian)" font-family="var(--font-note-serif)" font-size="20">= x eˣ − ∫ eˣ dx = eˣ(x − 1) + C</text>
 
-            <!-- Graph labels -->
-            <text x="76" y="34" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="16">y</text>
-            <text x="292" y="208" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="16">x</text>
-            <text x="201" y="207" fill="var(--ink-teal)" font-family="var(--font-note-mono)" font-size="13" font-weight="700">1</text>
-            <text x="219" y="99" fill="var(--ink-lavender)" font-family="var(--font-note-serif)" font-style="italic" font-size="16" font-weight="600">y = x eˣ</text>
-            <text x="142" y="176" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="15.5" font-weight="600">Area = 1</text>
+                <text x="18" y="352" fill="var(--ink-forest)" font-family="var(--font-note-hand)" font-size="18">Check d/dx:  (x − 1)eˣ + eˣ = x eˣ</text>
+                <path d="M276 346 L283 354 L298 334 C299.5 332, 302.5 334, 300.5 336.5 L284.5 358 C283.3 359.5, 281.2 359.5, 280 358 L273 349 C271.5 347.2, 274.2 344.2, 276 346 Z" fill="var(--ink-forest)" />
+
+                <text x="18" y="396" fill="var(--ink-graphite)" font-family="var(--font-note-hand)" font-size="17">Note: Definite integral from 0 → 1 evaluates cleanly to 1.</text>
+                <text x="18" y="426" fill="var(--ink-sienna)" font-family="var(--font-note-hand)" font-size="17">Exam tip: Watch the minus sign on repeated integration!</text>
+              </g>
+            </g>
+
+            <!-- Right Column: Hand-drawn Coordinate Graph -->
+            <g transform="translate(348, 152)" class="audio-future-dim">
+              <rect x="0" y="0" width="302" height="236" rx="14" fill="none" stroke="var(--paper-rule)" stroke-width="1.2" stroke-dasharray="5 5" />
+              <path d="M58 186 C106 184, 152 162, 198 102 L198 186 Z" fill="var(--hl-mint)" style="mix-blend-mode: var(--hl-blend)" />
+              <line x1="198" y1="102" x2="198" y2="186" stroke="var(--ink-teal)" stroke-width="1.8" stroke-dasharray="4 4" />
+              <path d="M56.5 28 C56.2 82, 57 148, 56.6 208 C56.6 210, 59.4 210, 59.5 208 C60 148, 59.3 82, 59.5 28 Z" fill="var(--ink-lavender)" />
+              <path d="M49 36 L58 21 L67 36" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M20 184.5 C100 184, 200 185.2, 282 184.6 C284 184.6, 284 187.5, 282 187.6 C200 188, 100 187.2, 20 187.5 Z" fill="var(--ink-lavender)" />
+              <path d="M273 178 L286 186 L273 194" fill="none" stroke="var(--ink-lavender)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M58 185 C106 182.5, 151 160, 197 100 C219 72, 235 48, 250 25 C252 22, 255.5 24, 253.8 27.5 C238.5 51, 222.5 76, 200.5 104 C153.5 165, 107.5 186.5, 58 188 Z" fill="var(--ink-lavender)" />
+              <circle cx="198" cy="102" r="5" fill="var(--ink-teal)" stroke="var(--paper-surface)" stroke-width="2" />
+              <text x="70" y="34" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="16">y</text>
+              <text x="276" y="208" fill="var(--ink-graphite)" font-family="var(--font-note-serif)" font-style="italic" font-size="16">x</text>
+              <text x="193" y="207" fill="var(--ink-teal)" font-family="var(--font-note-mono)" font-size="13" font-weight="700">1</text>
+              <text x="210" y="99" fill="var(--ink-lavender)" font-family="var(--font-note-serif)" font-style="italic" font-size="16" font-weight="600">y = x eˣ</text>
+              <text x="134" y="176" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="15.5" font-weight="600">Area = 1</text>
+            </g>
           </g>
         </svg>
 
-        <!-- Lasso Selection Overlay (?state=lasso) -->
-        <div class="lasso-overlay-layer state-panel" aria-label="Lasso selection around Example 1">
+        <!-- Lasso Selection Overlay (?state=lasso — decorative frame, aria-hidden) -->
+        <div class="lasso-overlay-layer state-panel" aria-hidden="true">
           <div class="lasso-box"></div>
           <div class="lasso-border-crisp"></div>
           <div class="lasso-rotate-stem"></div>
-          <div class="lasso-rotate-knob"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-rotate-cw"/></svg></div>
+          <div class="lasso-rotate-knob"><svg class="ico" width="13" height="13"><use href="#ic-rotate-cw"/></svg></div>
           <span class="lasso-handle" style="top:-6px;left:-6px;"></span>
           <span class="lasso-handle" style="top:-6px;right:-6px;"></span>
           <span class="lasso-handle" style="bottom:-6px;left:-6px;"></span>
@@ -1170,34 +1220,30 @@
           <div class="tb-drag-pill" aria-hidden="true"></div>
           <h2 class="tb-h2">Midterm Review Checklist</h2>
           <ul class="tb-checklist">
-            <li><span class="tb-chk is-checked"><svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-check"/></svg></span><span>Verify LIATE rule for logarithmic integrals</span></li>
-            <li><span class="tb-chk is-checked"><svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-check"/></svg></span><span>Practice cyclic integration for eˣ sin(x)</span></li>
-            <li><span class="tb-chk"></span><span>Compare tabular DI method on x³ e²ˣ<span class="tb-caret" aria-hidden="true"></span></span></li>
+            <li><span class="tb-chk is-checked" aria-hidden="true"><svg class="ico" width="12" height="12"><use href="#ic-check"/></svg></span><span>Verify LIATE rule for logarithmic integrals</span></li>
+            <li><span class="tb-chk is-checked" aria-hidden="true"><svg class="ico" width="12" height="12"><use href="#ic-check"/></svg></span><span>Practice cyclic integration for eˣ sin(x)</span></li>
+            <li><span class="tb-chk" aria-hidden="true"></span><span>Compare tabular DI method on x³ e²ˣ<span class="tb-caret" aria-hidden="true"></span></span></li>
           </ul>
         </div>
       </article>
 
-      <!-- Peeking Page 4 below 24pt continuous column gap -->
-      <article class="paper-sheet paper-ruled editor-page is-second-page" role="img" aria-label="Page 4 of 8: Tabular Method">
+      <!-- Peeking Page 4 below 24pt continuous column gap (fixed-coordinate SVG, no app header) -->
+      <article class="paper-sheet paper-ruled editor-page is-second-page" aria-label="Page 4 of 8">
         <div class="paper-margin-rule" aria-hidden="true"></div>
-        <div class="page-header-meta">
-          <span>MATH 204 · Lecture 14</span>
-          <span class="tabular">Page 4 of 8</span>
-        </div>
-        <h2 style="margin:0;font-size:1.35rem;font-weight:650;color:var(--ink-lavender-display);">Tabular Method (DI Shortcut)</h2>
-        <p style="margin:0;font-family:var(--font-note-hand);font-size:1.15rem;color:var(--ink-graphite);">
-          Use when differentiating u reaches zero cleanly (polynomials × eˣ, sin x, cos x)…
-        </p>
+        <svg class="page-canvas-svg" viewBox="0 0 740 170" role="img" aria-label="Page 4 of 8: Tabular Method DI Shortcut">
+          <text x="72" y="64" fill="var(--ink-lavender-display)" font-family="var(--font-ui)" font-size="22" font-weight="650">Tabular Method (DI Shortcut)</text>
+          <text x="72" y="106" fill="var(--ink-graphite)" font-family="var(--font-note-hand)" font-size="18.5">Use when differentiating u reaches zero cleanly (polynomials × eˣ, sin x, cos x)…</text>
+        </svg>
       </article>
     </div>
 
     <!-- Annotated PDF Slide + P1 +50% Expandable Right Margin (?state=pdf) -->
     <div class="pdf-workspace" data-paper="white">
-      <article class="pdf-expanded-page" role="img" aria-label="PDF Slide 18: Oxidative Phosphorylation with 50% expanded right margin">
+      <article class="pdf-expanded-page" aria-label="PDF Slide 18: Oxidative Phosphorylation with 50% expanded right margin">
         <!-- Original Printed PDF Slide (stays white even in Dark Mode chrome per PAGE-3) -->
         <section class="pdf-slide-pane">
           <div class="pdf-slide-header">
-            <h1 class="pdf-slide-title">Oxidative Phosphorylation &amp; ATP Synthase</h1>
+            <h2 class="pdf-slide-title">Oxidative Phosphorylation &amp; ATP Synthase</h2>
             <span class="pdf-slide-badge">BIO 302 · SLIDE 18</span>
           </div>
 
@@ -1216,36 +1262,33 @@
             </li>
           </ul>
 
-          <!-- Mini vector diagram inside PDF slide + handwritten red/lavender annotations -->
-          <svg viewBox="0 0 600 175" style="width:100%;height:auto;" aria-label="PDF mitochondrial membrane diagram with handwritten arrows">
-            <!-- Printed membrane bilayer -->
-            <rect x="16" y="64" width="568" height="44" rx="8" fill="var(--bg-surface-subtle)" stroke="var(--border-control)" stroke-width="1.2" />
+          <!-- Mini vector diagram inside PDF slide using decoupled paper tokens (R9) -->
+          <svg viewBox="0 0 600 175" style="width:100%;height:auto;" role="img" aria-label="PDF mitochondrial membrane diagram with handwritten arrows">
+            <rect x="16" y="64" width="568" height="44" rx="8" fill="var(--paper-surface-subtle)" stroke="var(--paper-border-control)" stroke-width="1.2" />
             <text x="26" y="48" fill="var(--ink-graphite)" font-family="var(--font-note-sans)" font-size="12" font-weight="600">Intermembrane Space (High [H⁺])</text>
             <text x="26" y="132" fill="var(--ink-graphite)" font-family="var(--font-note-sans)" font-size="12" font-weight="600">Mitochondrial Matrix (Low [H⁺])</text>
 
-            <!-- Printed Complexes -->
-            <rect x="48" y="54" width="76" height="64" rx="12" fill="var(--bg-selected)" stroke="var(--ink-indigo)" stroke-width="1.5" />
+            <rect x="48" y="54" width="76" height="64" rx="12" fill="var(--paper-selected-bg)" stroke="var(--ink-indigo)" stroke-width="1.5" />
             <text x="86" y="91" text-anchor="middle" fill="var(--ink-indigo)" font-family="var(--font-note-sans)" font-size="13" font-weight="700">Complex I</text>
 
-            <rect x="192" y="54" width="78" height="64" rx="12" fill="var(--bg-selected)" stroke="var(--ink-indigo)" stroke-width="1.5" />
+            <rect x="192" y="54" width="78" height="64" rx="12" fill="var(--paper-selected-bg)" stroke="var(--ink-indigo)" stroke-width="1.5" />
             <text x="231" y="91" text-anchor="middle" fill="var(--ink-indigo)" font-family="var(--font-note-sans)" font-size="13" font-weight="700">Complex III</text>
 
-            <rect x="336" y="54" width="78" height="64" rx="12" fill="var(--bg-selected)" stroke="var(--ink-indigo)" stroke-width="1.5" />
+            <rect x="336" y="54" width="78" height="64" rx="12" fill="var(--paper-selected-bg)" stroke="var(--ink-indigo)" stroke-width="1.5" />
             <text x="375" y="91" text-anchor="middle" fill="var(--ink-indigo)" font-family="var(--font-note-sans)" font-size="13" font-weight="700">Complex IV</text>
 
-            <rect x="478" y="48" width="84" height="76" rx="16" fill="var(--status-success-bg)" stroke="var(--ink-forest)" stroke-width="1.6" />
+            <rect x="478" y="48" width="84" height="76" rx="16" fill="var(--paper-success-bg)" stroke="var(--ink-forest)" stroke-width="1.6" />
             <text x="520" y="84" text-anchor="middle" fill="var(--ink-forest)" font-family="var(--font-note-sans)" font-size="12" font-weight="700">ATP</text>
             <text x="520" y="100" text-anchor="middle" fill="var(--ink-forest)" font-family="var(--font-note-sans)" font-size="12" font-weight="700">Synthase</text>
 
-            <!-- Handwritten cobalt electron flow & lavender circle callout -->
             <path d="M126 84 C150 74, 168 74, 188 82" fill="none" stroke="var(--ink-cobalt)" stroke-width="2.6" stroke-linecap="round" />
             <path d="M272 84 C296 74, 314 74, 332 82" fill="none" stroke="var(--ink-cobalt)" stroke-width="2.6" stroke-linecap="round" />
             <ellipse cx="520" cy="86" rx="52" ry="46" fill="none" stroke="var(--ink-crimson)" stroke-width="2.4" stroke-dasharray="180 8" />
             <text x="418" y="156" fill="var(--ink-crimson)" font-family="var(--font-note-hand)" font-size="15.5">Chemiosmosis → ~28 ATP!</text>
           </svg>
 
-          <!-- Clickable internal PDF link (PDF-3, P1) -->
-          <button class="pdf-link-pill nen-focusable" data-hit aria-label="Internal PDF link: Jump to Figure 18.4 on page 22">
+          <!-- Clickable internal PDF link (PDF-3, P1) — NOT inside role="img" (R5) -->
+          <button class="pdf-link-pill nen-focusable" data-hit aria-label="PDF Link: Fig. 18.4 — Rotenone inhibition, page 22">
             <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-link"/></svg>
             <span>PDF Link: Fig. 18.4 — Rotenone inhibition (p. 22)</span>
           </button>
@@ -1254,16 +1297,16 @@
         <!-- +50% Expandable Right Margin (PAGE-5, P1) -->
         <aside class="pdf-margin-pane" aria-label="Expanded right annotation margin">
           <span class="pdf-margin-tag">+50% Margin</span>
-          <div style="font-family:var(--font-note-hand);font-size:18.5px;line-height:1.62;color:var(--ink-lavender);">
+          <div class="pdf-margin-note" style="color:var(--ink-lavender);">
             <strong>Prof. Chen emphasized:</strong>
           </div>
-          <div style="font-family:var(--font-note-hand);font-size:17.5px;line-height:1.58;color:var(--ink-obsidian);">
+          <div class="pdf-margin-note">
             • Cyanide blocks Complex IV → O₂ can't accept e⁻ → whole chain halts immediately.
           </div>
-          <div style="font-family:var(--font-note-hand);font-size:17.5px;line-height:1.58;color:var(--ink-teal);">
+          <div class="pdf-margin-note" style="color:var(--ink-teal);">
             • Complex II (FADH₂) pumps 0 H⁺, which is why FADH₂ yields ~1.5 ATP vs NADH's ~2.5 ATP.
           </div>
-          <svg viewBox="0 0 260 110" style="width:100%;height:auto;">
+          <svg viewBox="0 0 260 110" style="width:100%;height:auto;" role="img" aria-label="Key quiz formula: 10 NADH yields about 25 ATP, 2 FADH2 yields about 3 ATP">
             <path d="M12 24 C74 14, 134 18, 224 22" fill="none" stroke="var(--hl-lavender)" stroke-width="16" stroke-linecap="round" style="mix-blend-mode:var(--hl-blend)" />
             <text x="16" y="29" fill="var(--ink-obsidian)" font-family="var(--font-note-hand)" font-size="17.5">Key Quiz Formula:</text>
             <text x="16" y="64" fill="var(--ink-indigo)" font-family="var(--font-note-mono)" font-size="14" font-weight="700">10 NADH → ~25 ATP</text>
@@ -1272,125 +1315,213 @@
         </aside>
       </article>
     </div>
+
+    <!-- Missing-Blob Placeholders Workspace (?state=missing-blobs — R2g) -->
+    <div class="blobs-workspace">
+      <article class="paper-sheet paper-ruled blobs-page" aria-label="Page with images and PDF slides waiting to download">
+        <div class="paper-margin-rule" aria-hidden="true"></div>
+        <h2 style="margin:0;font-size:var(--text-title2-size);color:var(--ink-obsidian);">Lab 4 — Microscopy &amp; Reference Slides</h2>
+
+        <div class="blob-placeholder-card" role="status" aria-live="polite">
+          <div class="blob-placeholder-lead">
+            <span class="blob-placeholder-icon" aria-hidden="true"><svg class="ico" width="22" height="22"><use href="#ic-download"/></svg></span>
+            <div>
+              <strong>Downloading…</strong>
+              <span>Slide 4 (mitochondria-stain.png) — 64% complete</span>
+              <div class="nen-progress-track" style="margin-top:8px;max-width:260px;"><div class="nen-progress-fill" style="width:64%;"></div></div>
+            </div>
+          </div>
+          <span class="nen-status-pill-compact st-info">In progress</span>
+        </div>
+
+        <div class="blob-placeholder-card">
+          <div class="blob-placeholder-lead">
+            <span class="blob-placeholder-icon" aria-hidden="true"><svg class="ico" width="22" height="22"><use href="#ic-cloud-off"/></svg></span>
+            <div>
+              <strong>Available when online</strong>
+              <span>PDF page 12 will download automatically as soon as your iPad reconnects.</span>
+            </div>
+          </div>
+          <span class="nen-status-pill-compact st-warning">Offline</span>
+        </div>
+
+        <div class="blob-placeholder-card">
+          <div class="blob-placeholder-lead">
+            <span class="blob-placeholder-icon" aria-hidden="true"><svg class="ico" width="22" height="22"><use href="#ic-clock"/></svg></span>
+            <div>
+              <strong>Not uploaded yet from Maya's iPad Pro</strong>
+              <span>Open NotEnoughNotes on Maya's iPad Pro while online to finish uploading this photo.</span>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
   </main>
 
   <!-- ======================================================================
        FLOATING STATE OVERLAYS (Triggered cleanly via ?state=...)
        ====================================================================== -->
 
-  <!-- A. Compact Overflow Popover (?state=overflow at 375x820) -->
-  <div class="overflow-popover nen-glass state-panel" role="dialog" aria-label="More tools and options">
-    <span class="nen-section-overline" style="padding:0 4px;">More Tools</span>
-    <div class="overflow-grid-tools">
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Lasso"><svg class="ico" width="20" height="20"><use href="#ic-lasso"/></svg></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Shapes"><svg class="ico" width="20" height="20"><use href="#ic-shapes"/></svg></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Text"><svg class="ico" width="20" height="20"><use href="#ic-type"/></svg></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Insert image"><svg class="ico" width="20" height="20"><use href="#ic-image-plus"/></svg></button>
-    </div>
+  <!-- A. Compact More Sheet at Medium Detent (?state=overflow at 375x820 — R1, R3) -->
+  <div class="compact-more-backdrop state-panel" role="presentation">
+    <section class="compact-more-sheet" role="dialog" aria-modal="true" aria-labelledby="compact-more-heading">
+      <div class="nen-grabber" aria-hidden="true"></div>
+      <div class="compact-more-head">
+        <h2 class="compact-more-title" id="compact-more-heading">MATH 204</h2>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-x"/></svg></button>
+      </div>
 
-    <span class="nen-section-overline" style="padding:0 4px;">Favorites Presets</span>
-    <div class="overflow-presets-row">
-      <button class="nen-preset-slot is-selected nen-focusable" data-hit aria-label="Preset 1: Obsidian"><span class="nen-preset-dot" style="background:var(--ink-obsidian);width:9px;height:9px;"></span></button>
-      <button class="nen-preset-slot nen-focusable" data-hit aria-label="Preset 2: Lavender"><span class="nen-preset-dot" style="background:var(--ink-lavender);width:12px;height:12px;"></span></button>
-      <button class="nen-preset-slot nen-focusable" data-hit aria-label="Preset 3: Yellow Highlighter"><span class="nen-preset-hl" style="background:var(--hl-yellow);"></span></button>
-      <button class="nen-preset-slot nen-focusable" data-hit aria-label="Preset 4: Deep Teal"><span class="nen-preset-dot" style="background:var(--ink-teal);width:10px;height:10px;"></span></button>
-    </div>
+      <div class="compact-more-body">
+        <!-- First row: current Google Drive sync state + action (populated dynamically by data-sync) -->
+        <div id="more-sync-slot"></div>
 
-    <div class="nen-menu-divider" style="margin:2px 0;"></div>
+        <!-- Switch back to previous tool (moved to top of More at compact per R3) -->
+        <button class="nen-menu-item nen-focusable" data-hit style="background:var(--bg-selected);color:var(--text-accent);font-weight:600;">
+          <span class="nen-menu-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-arrow-left-right"/></svg> Switch back to previous tool</span>
+          <span class="nen-menu-shortcut">X</span>
+        </button>
 
-    <div style="display:flex;flex-direction:column;gap:2px;">
-      <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18"><use href="#ic-redo-2"/></svg> Redo</span><span class="nen-menu-shortcut">⇧⌘Z</span></button>
-      <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18"><use href="#ic-mic"/></svg> Record Audio</span></button>
-      <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18"><use href="#ic-file-plus"/></svg> Add Page</span></button>
-      <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18"><use href="#ic-share"/></svg> Share &amp; Export</span></button>
-      <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18"><use href="#cg-focus-mode"/></svg> Focus Mode</span><span class="nen-menu-shortcut">⌘.</span></button>
-      <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18"><use href="#ic-sparkles"/></svg> Radial Palette</span><span class="nen-menu-shortcut">R</span></button>
-    </div>
+        <!-- Group 1: Tools & Favorite Presets (dynamically includes every tool hidden from bar at this width, m2) -->
+        <span class="nen-section-overline" style="padding:0 4px;">Tools</span>
+        <div class="overflow-grid-tools" id="more-tools-grid">
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Shapes"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-shapes"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Text box"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-type"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Insert image"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-image-plus"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Open radial palette"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-sparkles"/></svg></button>
+        </div>
 
-    <span class="nen-section-overline" style="padding:2px 4px 0;">Toolbar Dock</span>
-    <div class="nen-segmented" role="radiogroup" aria-label="Toolbar dock edge">
-      <button class="nen-seg-btn is-active nen-focusable" data-hit role="radio" aria-checked="true">Top</button>
-      <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Btm</button>
-      <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Left</button>
-      <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Right</button>
-    </div>
+        <span class="nen-section-overline" style="padding:0 4px;">Favorite presets</span>
+        <div class="overflow-presets-row">
+          <button class="nen-preset-slot is-selected nen-focusable" data-hit aria-label="Favorite preset 1: Obsidian"><span class="nen-preset-dot" style="background:var(--ink-obsidian);width:9px;height:9px;"></span></button>
+          <button class="nen-preset-slot nen-focusable" data-hit aria-label="Favorite preset 2: Lavender"><span class="nen-preset-dot" style="background:var(--ink-lavender);width:12px;height:12px;"></span></button>
+          <button class="nen-preset-slot nen-focusable" data-hit aria-label="Favorite preset 3: Yellow Highlighter"><span class="nen-preset-hl" style="background:var(--hl-yellow);"></span></button>
+          <button class="nen-preset-slot nen-focusable" data-hit aria-label="Favorite preset 4: Deep Teal"><span class="nen-preset-dot" style="background:var(--ink-teal);width:10px;height:10px;"></span></button>
+        </div>
+
+        <div class="nen-menu-divider" style="margin:0;"></div>
+
+        <!-- Group 2: Page & Zoom -->
+        <span class="nen-section-overline" style="padding:0 4px;">Page</span>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px;">
+          <span style="font-size:var(--text-callout-size);font-weight:500;">Zoom</span>
+          <div class="nen-stepper" role="group" aria-label="Zoom level">
+            <button class="nen-focusable" data-hit aria-label="Zoom out"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-minus"/></svg></button>
+            <span class="nen-stepper-val">100%</span>
+            <button class="nen-focusable" data-hit aria-label="Zoom in"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-plus"/></svg></button>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:2px;">
+          <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-redo-2"/></svg> Redo</span><span class="nen-menu-shortcut">⇧⌘Z</span></button>
+          <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-file-plus"/></svg> Add page</span></button>
+          <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-search"/></svg> Find in notebook</span><span class="nen-menu-shortcut">⌘F</span></button>
+          <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-mic"/></svg> Record audio</span></button>
+          <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#cg-focus-mode"/></svg> Focus mode</span><span class="nen-menu-shortcut">⌘.</span></button>
+        </div>
+
+        <div class="nen-menu-divider" style="margin:0;"></div>
+
+        <!-- Group 3: Share & Dock -->
+        <span class="nen-section-overline" style="padding:0 4px;">Share</span>
+        <div style="display:flex;flex-direction:column;gap:2px;">
+          <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-share"/></svg> Share &amp; export</span></button>
+          <button class="nen-menu-item nen-focusable" data-hit><span class="nen-menu-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-keyboard"/></svg> Gestures &amp; shortcuts</span></button>
+        </div>
+
+        <span class="nen-section-overline" style="padding:2px 4px 0;">Toolbar dock</span>
+        <div class="nen-segmented" role="radiogroup" aria-label="Toolbar dock edge" style="width:100%;">
+          <button class="nen-seg-btn is-active nen-focusable" data-hit role="radio" aria-checked="true" style="padding:0 6px;">Top</button>
+          <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false" style="padding:0 6px;">Bottom</button>
+          <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false" style="padding:0 6px;">Left</button>
+          <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false" style="padding:0 6px;">Right</button>
+        </div>
+      </div>
+    </section>
   </div>
+
+  <!-- A2. Page Indicator Popover with Zoom Stepper (?state=page-popover) -->
+  <section class="nen-popover nen-glass page-pill-popover state-panel" role="dialog" aria-label="Page and zoom controls">
+    <div style="display:flex;align-items:center;justify-content:space-between;">
+      <strong style="font-size:var(--text-callout-size);">Page <bdi>3</bdi> of <bdi>8</bdi></strong>
+      <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Open navigator</button>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+      <span style="font-size:var(--text-subhead-size);color:var(--text-secondary);">Zoom</span>
+      <div class="nen-stepper" role="group" aria-label="Zoom level">
+        <button class="nen-focusable" data-hit aria-label="Zoom out"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-minus"/></svg></button>
+        <span class="nen-stepper-val">100%</span>
+        <button class="nen-focusable" data-hit aria-label="Zoom in"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-plus"/></svg></button>
+      </div>
+      <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Fit width</button>
+    </div>
+  </section>
 
   <!-- B. Contextual Selection Action Bar (?state=lasso) -->
-  <div class="selection-action-bar nen-glass state-panel" role="toolbar" aria-label="Selection actions">
-    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Cut (⌘X)"><svg class="ico" width="19" height="19"><use href="#ic-scissors"/></svg></button>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Copy (⌘C)"><svg class="ico" width="19" height="19"><use href="#ic-copy"/></svg></button>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Duplicate (⌘D)"><svg class="ico" width="19" height="19"><use href="#ic-layers"/></svg></button>
-    <span class="nen-capsule-sep" aria-hidden="true"></span>
-    <button class="nen-swatch-btn nen-focusable" data-hit aria-label="Recolor selected ink"><span class="nen-swatch-dot" style="background:var(--ink-cobalt);"></span></button>
-    <button class="sel-bar-pill-btn is-accent nen-focusable" data-hit aria-label="Convert handwriting to text">
-      <svg class="ico" width="17" height="17"><use href="#ic-sparkles"/></svg>
-      <span>Convert to text</span>
-    </button>
-    <span class="nen-capsule-sep" aria-hidden="true"></span>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Delete selection" style="color:var(--status-danger);"><svg class="ico" width="19" height="19"><use href="#ic-trash"/></svg></button>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-label="More selection actions"><svg class="ico" width="19" height="19"><use href="#ic-ellipsis"/></svg></button>
-  </div>
+  <aside class="selection-action-bar nen-glass state-panel" aria-label="Selection actions">
+    <div role="toolbar" aria-label="Selection tools" style="display:inline-flex;align-items:center;gap:2px;">
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Cut (⌘X)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-scissors"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Copy (⌘C)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-copy"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Duplicate (⌘D)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-layers"/></svg></button>
+      <span class="nen-capsule-sep" aria-hidden="true"></span>
+      <button class="nen-swatch-btn nen-focusable" data-hit aria-label="Recolor selected ink"><span class="nen-swatch-dot" style="background:var(--ink-cobalt);"></span></button>
+      <button class="sel-bar-pill-btn is-accent nen-focusable" data-hit aria-label="Convert to text">
+        <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-sparkles"/></svg>
+        <span>Convert to text</span>
+      </button>
+      <span class="nen-capsule-sep" aria-hidden="true"></span>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Delete selection" style="color:var(--status-danger);"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-trash"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="More selection actions"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
+    </div>
+  </aside>
 
   <!-- C. Adaptive Text Formatting Bar (?state=textbox) -->
-  <div class="text-format-bar nen-glass state-panel" role="toolbar" aria-label="Text formatting">
-    <button class="sel-bar-pill-btn nen-focusable" data-hit aria-label="Paragraph style: Heading 2">H2 <svg class="ico" width="14" height="14"><use href="#ic-chevron-down"/></svg></button>
-    <span class="nen-capsule-sep" aria-hidden="true"></span>
-    <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-pressed="true" aria-label="Bold (⌘B)"><svg class="ico" width="18" height="18"><use href="#ic-bold"/></svg></button>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Italic (⌘I)"><svg class="ico" width="18" height="18"><use href="#ic-italic"/></svg></button>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Underline (⌘U)"><svg class="ico" width="18" height="18"><use href="#ic-underline"/></svg></button>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Strikethrough"><svg class="ico" width="18" height="18"><use href="#ic-strikethrough"/></svg></button>
-    <span class="nen-capsule-sep" aria-hidden="true"></span>
-    <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-pressed="true" aria-label="Checklist"><svg class="ico" width="18" height="18"><use href="#ic-list-checks"/></svg></button>
-    <button class="sel-bar-pill-btn nen-focusable" data-hit aria-label="Font family: Inter">Inter <svg class="ico" width="14" height="14"><use href="#ic-chevron-down"/></svg></button>
-    <span class="tabular" style="padding:0 6px;font-family:var(--font-note-mono);font-size:13px;font-weight:600;white-space:nowrap;">17 pt</span>
-    <button class="nen-swatch-btn nen-focusable" data-hit aria-label="Text color: Obsidian"><span class="nen-swatch-dot" style="background:var(--ink-obsidian);"></span></button>
-    <span class="nen-capsule-sep" aria-hidden="true"></span>
-    <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit aria-label="Finish editing text box">
-      <svg class="ico" width="16" height="16"><use href="#ic-check"/></svg>
-      <span>Done</span>
-    </button>
-  </div>
+  <aside class="text-format-bar nen-glass state-panel" aria-label="Text formatting">
+    <div role="toolbar" aria-label="Text formatting tools" style="display:inline-flex;align-items:center;gap:2px;">
+      <button class="sel-bar-pill-btn nen-focusable" data-hit aria-label="H2, paragraph style">H2 <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-chevron-down"/></svg></button>
+      <span class="nen-capsule-sep" aria-hidden="true"></span>
+      <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-pressed="true" aria-label="Bold (⌘B)"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-bold"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Italic (⌘I)"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-italic"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Underline (⌘U)"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-underline"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Strikethrough"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-strikethrough"/></svg></button>
+      <span class="nen-capsule-sep" aria-hidden="true"></span>
+      <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-pressed="true" aria-label="Checklist"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-list-checks"/></svg></button>
+      <button class="sel-bar-pill-btn nen-focusable" data-hit aria-label="Inter, font family">Inter <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#ic-chevron-down"/></svg></button>
+      <span class="tabular" style="padding:0 6px;font-family:var(--font-note-mono);font-size:var(--text-footnote-size);font-weight:600;white-space:nowrap;">17 pt</span>
+      <button class="nen-swatch-btn nen-focusable" data-hit aria-label="Text color: Obsidian"><span class="nen-swatch-dot" style="background:var(--ink-obsidian);"></span></button>
+      <span class="nen-capsule-sep" aria-hidden="true"></span>
+      <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit aria-label="Done editing text box">
+        <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-check"/></svg>
+        <span>Done</span>
+      </button>
+    </div>
+  </aside>
 
-  <!-- D. Radial Quick Palette (?state=radial) -->
-  <div class="radial-stage-overlay state-panel" role="dialog" aria-label="Radial Quick Palette">
-    <div class="nen-radial nen-glass" role="menu">
+  <!-- D. Radial Quick Palette (?state=radial — every child inside role="menu" is role="menuitem", R5) -->
+  <section class="radial-stage-overlay state-panel" role="dialog" aria-label="Radial Quick Palette">
+    <div class="nen-radial nen-glass" role="menu" aria-label="Quick tools">
       <div class="nen-radial-orbit" aria-hidden="true"></div>
-      <button class="nen-radial-hub nen-focusable" data-hit aria-label="Dismiss radial palette">
+      <button class="nen-radial-hub nen-focusable" data-hit role="menuitem" tabindex="-1" aria-label="Pen, dismiss radial palette">
         <span>Pen</span>
       </button>
-      <button class="nen-radial-slot is-aimed nen-focusable" data-hit style="top:8px;left:84px;" aria-label="Fountain Pen (aimed)"><svg class="ico" width="22" height="22"><use href="#cg-fountain-pen"/></svg></button>
-      <button class="nen-radial-slot nen-focusable" data-hit style="top:46px;right:16px;" aria-label="Highlighter"><svg class="ico" width="22" height="22"><use href="#ic-highlighter"/></svg></button>
-      <button class="nen-radial-slot nen-focusable" data-hit style="bottom:46px;right:16px;" aria-label="Stroke Eraser"><svg class="ico" width="22" height="22"><use href="#cg-stroke-eraser"/></svg></button>
-      <button class="nen-radial-slot nen-focusable" data-hit style="bottom:8px;left:84px;" aria-label="Lasso"><svg class="ico" width="22" height="22"><use href="#ic-lasso"/></svg></button>
-      <button class="nen-radial-slot nen-focusable" data-hit style="bottom:46px;left:16px;" aria-label="Undo"><svg class="ico" width="22" height="22"><use href="#ic-undo-2"/></svg></button>
-      <button class="nen-radial-slot nen-focusable" data-hit style="top:46px;left:16px;" aria-label="Switch Ink Color"><svg class="ico" width="22" height="22"><use href="#ic-palette"/></svg></button>
+      <button class="nen-radial-slot is-aimed nen-focusable" data-hit role="menuitem" tabindex="0" style="top:8px;left:84px;" aria-label="Fountain Pen"><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#cg-fountain-pen"/></svg></button>
+      <button class="nen-radial-slot nen-focusable" data-hit role="menuitem" tabindex="-1" style="top:46px;right:16px;" aria-label="Highlighter"><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#ic-highlighter"/></svg></button>
+      <button class="nen-radial-slot nen-focusable" data-hit role="menuitem" tabindex="-1" style="bottom:46px;right:16px;" aria-label="Stroke Eraser"><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#cg-stroke-eraser"/></svg></button>
+      <button class="nen-radial-slot nen-focusable" data-hit role="menuitem" tabindex="-1" style="bottom:8px;left:84px;" aria-label="Lasso"><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#ic-lasso"/></svg></button>
+      <button class="nen-radial-slot nen-focusable" data-hit role="menuitem" tabindex="-1" style="bottom:46px;left:16px;" aria-label="Undo"><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#ic-undo-2"/></svg></button>
+      <button class="nen-radial-slot nen-focusable" data-hit role="menuitem" tabindex="-1" style="top:46px;left:16px;" aria-label="Switch Ink Color"><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#ic-palette"/></svg></button>
     </div>
-    <div class="radial-caption-chip nen-glass">Drag to a tool or tap · Also in More → Radial Palette (R)</div>
-  </div>
+    <div class="radial-caption-chip nen-glass">Drag to a tool or tap · Also in More → Open radial palette (R)</div>
+  </section>
 
-  <!-- E. Active Audio Recording Pill (?state=audio-record) -->
-  <div class="audio-record-pill nen-glass state-panel" role="region" aria-label="Audio recording controls">
-    <span class="nen-rec-dot" aria-hidden="true"></span>
-    <span class="tabular" style="font-family:var(--font-note-mono);font-size:14px;font-weight:700;color:var(--text-primary);">14:28</span>
-    <span class="nen-wave-bars" aria-hidden="true">
-      <i style="height:6px"></i><i style="height:14px"></i><i style="height:10px"></i><i style="height:16px"></i><i style="height:7px"></i>
-    </span>
-    <span style="font-size:var(--text-caption-size);color:var(--text-secondary);padding-right:4px;">Syncing ink</span>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Pause recording"><svg class="ico" width="18" height="18"><use href="#ic-pause"/></svg></button>
-    <button class="nen-tool-btn rec-stop-btn nen-focusable" data-hit aria-label="Stop recording"><svg class="ico" width="16" height="16"><use href="#ic-square"/></svg></button>
-  </div>
-
-  <!-- F. Synced Audio Playback Bar (?state=audio-play) -->
-  <div class="audio-playback-wrap state-panel" role="region" aria-label="Audio playback controls">
-    <div class="nen-toast nen-glass" style="min-height:34px;padding:0 14px;font-size:12.5px;">
-      <svg class="ico" width="14" height="14" style="color:var(--icon-accent);"><use href="#ic-audio-lines"/></svg>
+  <!-- E. Audio Playback Bar (?state=audio-play — non-writing bottom corner, palm-guarded) -->
+  <aside class="audio-playback-wrap state-panel" role="region" aria-label="Audio playback controls">
+    <div class="nen-toast nen-glass" style="min-height:36px;padding:0 14px;font-size:var(--text-caption-size);">
+      <svg class="ico" width="14" height="14" style="color:var(--icon-accent);" aria-hidden="true"><use href="#ic-audio-lines"/></svg>
       <span>Tap any handwritten stroke to jump to that moment</span>
     </div>
-    <div class="audio-playback-bar nen-glass">
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Skip back 15 seconds"><svg class="ico" width="18" height="18"><use href="#ic-skip-back"/></svg></button>
-      <button class="nen-tool-btn nen-btn-primary nen-focusable" data-hit aria-label="Pause playback" style="background:var(--accent-solid);color:var(--text-on-accent);"><svg class="ico" width="18" height="18"><use href="#ic-pause"/></svg></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Skip forward 15 seconds"><svg class="ico" width="18" height="18"><use href="#ic-skip-forward"/></svg></button>
+    <div class="audio-playback-bar nen-glass nen-palm-guarded">
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Skip back 15 seconds"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-skip-back"/></svg></button>
+      <button class="nen-tool-btn nen-btn-primary nen-focusable" data-hit aria-label="Pause playback" style="background:var(--accent-solid);color:var(--text-on-accent);"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-pause"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Skip forward 15 seconds"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-skip-forward"/></svg></button>
       <div class="audio-scrub-wrap">
         <div class="audio-scrub-meta">
           <span>Lecture 14 · 12:44</span>
@@ -1406,38 +1537,119 @@
           <div class="audio-scrub-knob"></div>
         </div>
       </div>
-      <button class="sel-bar-pill-btn tabular nen-focusable" data-hit aria-label="Playback speed 1.25x">1.25×</button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close playback bar"><svg class="ico" width="18" height="18"><use href="#ic-x"/></svg></button>
+      <button class="sel-bar-pill-btn tabular nen-focusable" data-hit aria-label="1.25×, playback speed">1.25×</button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close playback bar"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-x"/></svg></button>
     </div>
-  </div>
+  </aside>
 
-  <!-- G. In-Notebook Find Bar (?state=find) -->
-  <div class="find-bar nen-glass state-panel" role="search" aria-label="Find in notebook">
-    <svg class="ico" width="17" height="17" style="color:var(--icon-secondary);"><use href="#ic-search"/></svg>
-    <input type="text" value="Integration" aria-label="Search term" style="flex:1;min-width:90px;border:0;outline:0;background:transparent;font-size:var(--text-callout-size);" />
-    <span class="tabular" style="font-family:var(--font-note-mono);font-size:12px;color:var(--text-secondary);padding:0 6px;">1 of 2</span>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Previous match (⇧⌘G)"><svg class="ico" width="18" height="18"><use href="#ic-chevron-up"/></svg></button>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Next match (⌘G)"><svg class="ico" width="18" height="18"><use href="#ic-chevron-down"/></svg></button>
-    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close find bar"><svg class="ico" width="18" height="18"><use href="#ic-x"/></svg></button>
-  </div>
+  <!-- F. In-Notebook Find Bar (?state=find) -->
+  <aside class="find-bar nen-glass state-panel" role="search" aria-label="Find in notebook">
+    <svg class="ico" width="17" height="17" style="color:var(--icon-secondary);flex-shrink:0;" aria-hidden="true"><use href="#ic-search"/></svg>
+    <input type="search" value="Integration" aria-label="Find in notebook" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:var(--text-callout-size);color:var(--text-primary);" />
+    <span class="tabular" style="font-family:var(--font-note-mono);font-size:var(--text-caption-size);color:var(--text-secondary);padding:0 4px;white-space:nowrap;">1 of 2</span>
+    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Previous match (⇧⌘G)"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-chevron-up"/></svg></button>
+    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Next match (⌘G)"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-chevron-down"/></svg></button>
+    <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close find bar"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-x"/></svg></button>
+  </aside>
 
   <script src="./kit.js"></script>
   <script>
     (function () {
-      var st = document.documentElement.getAttribute("data-state");
+      var root = document.documentElement;
+      var st = root.getAttribute("data-state") || "writing";
+      var syncState = root.getAttribute("data-sync") || "synced";
+      var title = root.getAttribute("data-title") || (st === "pdf" ? "BIO 302" : "MATH 204");
+      var activeTool = st === "lasso" ? "lasso" : (st === "textbox" ? "text" : "pen");
+
+      if (window.NenKit) {
+        window.NenKit.renderEditorToolbar(document.getElementById("editor-top-bar"), {
+          title: title,
+          syncState: syncState,
+          activeTool: activeTool,
+          moreExpanded: st === "overflow"
+        });
+      }
+
+      // Dynamically list EVERY writing tool hidden from the bar at the current width (m2)
+      function syncMoreToolsGrid() {
+        var grid = document.getElementById("more-tools-grid");
+        if (!grid || !window.NenKit) return;
+        var row = window.NenKit.getActiveToolbarRow();
+        var moreSet = row && row.moreItems ? row.moreItems : [];
+        var toolDefs = [
+          { id: "highlighter", icon: "#ic-highlighter", label: "Highlighter", ink: '<span class="nen-ink-bar" style="background:var(--hl-yellow)"></span>' },
+          { id: "shapes",      icon: "#ic-shapes",      label: "Shapes",      ink: "" },
+          { id: "text",        icon: "#ic-type",        label: "Text box",    ink: "" },
+          { id: "image",       icon: "#ic-image-plus",  label: "Insert image",ink: "" }
+        ];
+        var html = "";
+        for (var i = 0; i < toolDefs.length; i++) {
+          var td = toolDefs[i];
+          if (moreSet.indexOf(td.id) >= 0) {
+            html += '<button class="nen-tool-btn nen-focusable" data-item-id="more-' + td.id + '" data-hit aria-label="' + td.label + '"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="' + td.icon + '"/></svg>' + td.ink + '</button>';
+          }
+        }
+        html += '<button class="nen-tool-btn nen-focusable" data-item-id="more-radial" data-hit aria-label="Open radial palette"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-sparkles"/></svg></button>';
+        grid.innerHTML = html;
+      }
+      syncMoreToolsGrid();
+      window.addEventListener("resize", syncMoreToolsGrid);
+
+      var pageText = document.getElementById("page-ind-text");
+      var pageBtn = document.getElementById("page-ind-btn");
+      var h1 = document.getElementById("editor-page-h1");
       if (st === "pdf") {
-        var titleEl = document.getElementById("doc-title-label");
-        var pageEl = document.getElementById("page-ind-text");
-        if (titleEl) titleEl.textContent = "BIO 302";
-        if (pageEl) pageEl.textContent = "18 / 44";
-      } else if (st === "lasso" || st === "textbox") {
-        var pen = document.getElementById("tool-pen");
-        var tgt = document.getElementById(st === "lasso" ? "tool-lasso" : "tool-text");
-        if (pen && tgt) {
-          pen.classList.remove("is-selected");
-          pen.setAttribute("aria-pressed", "false");
-          tgt.classList.add("is-selected");
-          tgt.setAttribute("aria-pressed", "true");
+        if (pageText) pageText.innerHTML = "<bdi>18</bdi> of <bdi>44</bdi>";
+        if (pageBtn) pageBtn.setAttribute("aria-label", "18 of 44, page navigator");
+        if (h1) h1.textContent = "BIO 302 — Slide 18 of 44";
+      } else if (st === "missing-blobs") {
+        if (h1) h1.textContent = "Lab 4 — Page 3 of 8";
+      }
+
+      // Populate Compact More Sheet first row with current sync state + action (R1, R3)
+      var moreSyncSlot = document.getElementById("more-sync-slot");
+      if (moreSyncSlot && window.NenKit) {
+        var sm = window.NenKit.getSyncMeta(syncState, "full");
+        if (syncState === "off") {
+          moreSyncSlot.innerHTML =
+            '<div class="more-sync-row">' +
+              '<div style="display:flex;align-items:center;gap:10px;">' +
+                '<svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-cloud-backup"/></svg>' +
+                '<div><strong style="display:block;font-size:var(--text-subhead-size);">Sync is off</strong>' +
+                '<span style="font-size:var(--text-caption-size);color:var(--text-secondary);">All changes saved on this iPad</span></div>' +
+              '</div>' +
+              '<button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Turn on sync</button>' +
+            '</div>';
+        } else if (syncState === "reconnect") {
+          moreSyncSlot.innerHTML =
+            '<div class="more-sync-row is-warning">' +
+              '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:180px;">' +
+                '<svg class="ico" width="19" height="19" style="color:var(--status-warning);" aria-hidden="true"><use href="#ic-cloud-exclamation-point"/></svg>' +
+                '<div><strong style="display:block;font-size:var(--text-subhead-size);color:var(--status-warning);">Reconnect Google Drive</strong>' +
+                '<span style="font-size:var(--text-caption-size);color:var(--text-primary);">All changes saved on this iPad</span></div>' +
+              '</div>' +
+              '<button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit style="width:100%;">Reconnect Google Drive</button>' +
+            '</div>';
+        } else if (syncState === "error") {
+          moreSyncSlot.innerHTML =
+            '<div class="more-sync-row is-danger">' +
+              '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:180px;">' +
+                '<svg class="ico" width="19" height="19" style="color:var(--status-danger);" aria-hidden="true"><use href="#ic-triangle-exclamation-point"/></svg>' +
+                '<div><strong style="display:block;font-size:var(--text-subhead-size);color:var(--status-danger);">Sync needs attention</strong>' +
+                '<span style="font-size:var(--text-caption-size);color:var(--text-primary);">All changes saved on this iPad</span></div>' +
+              '</div>' +
+              '<button class="nen-btn nen-btn-danger nen-btn-pill nen-focusable" data-hit style="width:100%;">View pending</button>' +
+            '</div>';
+        } else {
+          moreSyncSlot.innerHTML =
+            '<div class="more-sync-row">' +
+              '<div style="display:flex;align-items:center;gap:10px;">' +
+                '<svg class="ico" width="18" height="18" style="color:var(--status-success);" aria-hidden="true"><use href="' + sm.icon + '"/></svg>' +
+                '<div><strong style="display:block;font-size:var(--text-subhead-size);">' + sm.label + '</strong>' +
+                '<span style="font-size:var(--text-caption-size);color:var(--text-secondary);">Backed up to Google Drive 2 minutes ago</span></div>' +
+              '</div>' +
+              '<button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Sync now</button>' +
+            '</div>';
         }
       }
     })();

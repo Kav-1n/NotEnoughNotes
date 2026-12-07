@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" data-theme="light" data-state="grid">
+<html lang="en" data-theme="light" data-state="grid" data-sync="synced">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NotEnoughNotes — Library (D2)</title>
+  <title>NotEnoughNotes — Library (D2f)</title>
   <link rel="stylesheet" href="./kit.css" />
   <style>
     body {
@@ -13,12 +13,13 @@
     }
 
     /* ======================================================================
-     * LIBRARY SHELL: FLOATING INSET SIDEBAR (>=1024) + FLUID CONTENT PANE
+     * LIBRARY SHELL: FLOATING INSET SIDEBAR (>=1024 at 100%) + FLUID PANE
+     * At >= 150% text size ([data-large-text="true"]), sidebar collapses to overlay (R13)
      * ====================================================================== */
     .lib-sidebar {
       position: fixed;
       top: 52px; /* strictly below top-left 72x44 window controls */
-      left: 20px;
+      inset-inline-start: 20px;
       bottom: 24px;
       width: var(--size-sidebar-regular);
       border-radius: var(--radius-xl);
@@ -40,7 +41,7 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
-      padding-right: 2px;
+      padding-inline-end: 2px;
     }
 
     .nav-group {
@@ -63,7 +64,7 @@
       justify-content: space-between;
       gap: 8px;
       width: 100%;
-      text-align: left;
+      text-align: start;
     }
 
     .nav-item:hover { background: var(--bg-hover); }
@@ -89,17 +90,18 @@
 
     .nav-count {
       font-family: var(--font-note-mono);
-      font-size: 11.5px;
+      font-size: var(--text-caption-size);
       color: var(--text-tertiary);
       font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
     }
 
     .nav-item.is-active .nav-count {
       color: var(--text-accent);
     }
 
-    .nav-indent-1 { padding-left: 28px; }
-    .nav-indent-2 { padding-left: 44px; }
+    .nav-indent-1 { padding-inline-start: 28px; }
+    .nav-indent-2 { padding-inline-start: 44px; }
 
     .tag-cloud {
       display: flex;
@@ -119,7 +121,7 @@
 
     /* Main Content Column */
     .lib-main {
-      margin-left: 308px;
+      margin-inline-start: 308px;
       padding: 20px 24px 48px 16px;
       display: flex;
       flex-direction: column;
@@ -128,38 +130,109 @@
     }
 
     @media (min-width: 1366px) {
-      .lib-main { margin-left: 328px; }
+      .lib-main { margin-inline-start: 328px; }
     }
 
     .mobile-sidebar-btn { display: none; }
     .header-wordmark { display: none; }
+    .compact-root-lockup { display: none; }
+    .compact-only-btn { display: none; }
+    .compact-search-wrap { display: none; }
 
-    /* Regular / Medium (507–1023pt): sidebar collapses to drawer */
+    /* Regular / Medium (507–1023pt) OR Large Text (>= 150%, R13): sidebar collapses to overlay */
     @media (max-width: 1023px) {
       .lib-sidebar { display: none; }
       .lib-main {
-        margin-left: 0;
+        margin-inline-start: 0;
         padding: 20px 20px 48px 20px;
       }
       .lib-header {
-        padding-left: 60px; /* clears top-left 72x44 traffic lights cleanly */
+        padding-inline-start: 60px; /* clears top-left 72x44 traffic lights cleanly */
       }
       .mobile-sidebar-btn { display: inline-grid; }
       .header-wordmark { display: inline-flex; }
+      .compact-search-wrap { display: flex; }
     }
 
-    /* Compact (320–506pt): header sits below 44pt window controls */
+    :root[data-large-text="true"] .lib-sidebar { display: none; }
+    :root[data-large-text="true"] .lib-main {
+      margin-inline-start: 0;
+      padding: 20px 20px 48px 20px;
+    }
+    :root[data-large-text="true"] .lib-header {
+      padding-inline-start: 60px;
+      flex-wrap: wrap;
+    }
+    :root[data-large-text="true"] .mobile-sidebar-btn { display: inline-grid; }
+    :root[data-large-text="true"] .header-wordmark { display: inline-flex; }
+    :root[data-large-text="true"] .compact-search-wrap { display: flex; }
+    :root[data-large-text="true"] .lib-header-left { flex-wrap: wrap; gap: 10px 14px; }
+    :root[data-large-text="true"] .desktop-only-title { flex-basis: 100%; }
+    :root[data-large-text="true"] .nb-grid {
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    }
+    :root[data-large-text="true"] .folder-grid {
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    }
+
+    /* Compact (320–506pt): 2-line root lockup above single header row (R4) */
     @media (max-width: 506px) {
       .lib-main {
         padding: 48px 20px 40px 20px;
-        gap: 14px;
+        gap: 12px;
       }
       .lib-header {
-        padding-left: 0;
+        padding-inline-start: 0;
+        flex-wrap: nowrap;
+        gap: 6px;
+      }
+      .view-search .lib-header,
+      .view-small-states .lib-header,
+      .view-badges .lib-header,
+      .view-trash .lib-header {
         flex-wrap: wrap;
       }
-      .header-wordmark .nen-wordmark-text { display: none; }
+      .view-badges .nb-grid {
+        grid-template-columns: 1fr;
+      }
+      .view-search .nen-field {
+        flex: 1 1 180px;
+        min-width: 0;
+        max-width: 100%;
+      }
+      .new-nb-meta-grid {
+        grid-template-columns: 1fr !important;
+      }
+      .paper-choice-row {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .tpl-grid-mini {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .trash-toast-dock .nen-toast {
+        flex-wrap: wrap;
+        border-radius: var(--radius-lg);
+        padding: 8px 12px !important;
+      }
+      .select-action-bar {
+        border-radius: var(--radius-xl);
+        padding: 10px 12px;
+      }
+      .header-wordmark { display: none !important; }
+      .compact-root-lockup {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .desktop-only-title {
+        display: block !important;
+        font-size: var(--text-headline-size);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
       .hide-compact { display: none !important; }
+      .compact-only-btn { display: inline-grid; }
     }
 
     .lib-header {
@@ -173,8 +246,9 @@
     .lib-header-left {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       min-width: 0;
+      flex: 1;
     }
 
     .lib-title {
@@ -184,12 +258,20 @@
       font-weight: 700;
       letter-spacing: -0.02em;
       color: var(--text-primary);
+      min-width: 0;
+    }
+
+    @media (max-width: 506px) {
+      .lib-title {
+        font-size: var(--text-headline-size);
+        line-height: var(--text-headline-lh);
+      }
     }
 
     .lib-header-actions {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
       flex-shrink: 0;
     }
 
@@ -220,7 +302,7 @@
     /* Folder Tiles Row */
     .folder-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
       gap: 12px;
     }
 
@@ -239,13 +321,19 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      text-align: left;
+      text-align: start;
       width: 100%;
     }
 
     .folder-tile:hover {
       background: var(--bg-hover);
       border-color: var(--border-accent);
+    }
+
+    .folder-tile-chevron {
+      color: var(--icon-secondary);
+      margin-inline-start: auto;
+      flex-shrink: 0;
     }
 
     .folder-badge {
@@ -262,7 +350,7 @@
     /* Notebook Cover Grid */
     .nb-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
       gap: 16px;
     }
 
@@ -283,6 +371,7 @@
       flex-direction: column;
       gap: 8px;
       position: relative;
+      min-width: 0;
       transition: transform var(--motion-micro-duration) var(--motion-micro-ease),
                   box-shadow var(--motion-micro-duration) var(--motion-micro-ease);
     }
@@ -294,6 +383,7 @@
     }
 
     .nb-preview {
+      direction: ltr;
       aspect-ratio: 3 / 3.45;
       border-radius: var(--radius-sm);
       background-color: var(--paper-surface);
@@ -337,10 +427,10 @@
       left: 12px;
       padding: 2px 7px;
       border-radius: 6px;
-      background: var(--status-info-bg);
-      color: var(--status-info);
+      background: var(--paper-badge-bg);
+      color: var(--paper-badge-text);
       font-family: var(--font-note-mono);
-      font-size: 10px;
+      font-size: var(--text-caption-size);
       font-weight: 700;
     }
 
@@ -377,30 +467,71 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
+      flex-wrap: wrap;
     }
 
     .nb-tag-mini {
       display: inline-block;
-      padding: 1px 7px;
+      padding: 2px 8px;
       border-radius: var(--radius-full);
       background: var(--bg-selected);
       color: var(--text-accent);
-      font-size: 11px;
+      font-size: var(--text-caption-size);
       font-weight: 600;
       width: fit-content;
       margin-top: 2px;
     }
 
+    .nb-status-badge-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 2px;
+    }
+
     /* ======================================================================
-     * STATE VIEWS (?state=grid | empty-folder | search | trash | new-notebook)
+     * STATE VIEWS
      * ====================================================================== */
     .view-section { display: none; }
-    [data-state="grid"] .view-grid { display: flex; flex-direction: column; gap: 18px; }
+    [data-state="grid"] .view-grid { display: flex; flex-direction: column; gap: 16px; }
+    [data-state="folder"] .view-folder { display: flex; flex-direction: column; gap: 14px; }
+    [data-state="badges"] .view-badges { display: flex; flex-direction: column; gap: 14px; }
+    .view-badges .nb-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 743px) {
+      .view-badges .nb-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    .view-badges .nb-preview {
+      aspect-ratio: 3 / 2.25;
+      padding: 12px 12px 10px;
+    }
+    [data-state="first-run"] .view-first-run { display: flex; flex-direction: column; gap: 16px; }
+    [data-state="trash-toast"] .view-grid { display: flex; flex-direction: column; gap: 16px; }
+    [data-state="trash-toast"] .view-trash-toast { display: flex; }
     [data-state="empty-folder"] .view-empty { display: flex; flex-direction: column; gap: 16px; }
     [data-state="search"] .view-search { display: flex; flex-direction: column; gap: 16px; }
     [data-state="trash"] .view-trash { display: flex; flex-direction: column; gap: 16px; }
-    [data-state="new-notebook"] .view-grid { display: flex; flex-direction: column; gap: 18px; }
+    [data-state="trash-delete-confirm"] .view-trash { display: flex; flex-direction: column; gap: 16px; }
+    [data-state="trash-delete-confirm"] .view-trash-confirm { display: flex; }
+    [data-state="new-notebook"] .view-grid { display: flex; flex-direction: column; gap: 16px; }
     [data-state="new-notebook"] .view-new-modal { display: flex; }
+    [data-state="small-states"] .view-small-states { display: flex; flex-direction: column; gap: 16px; }
+
+    /* Moved-to-Trash Toast (R2d) */
+    .trash-toast-dock {
+      position: fixed;
+      bottom: var(--size-bottom-safe-min);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: var(--z-toast);
+      max-width: calc(100vw - 40px);
+    }
 
     /* Search Result Cards */
     .search-result-row {
@@ -411,7 +542,7 @@
       background: var(--bg-surface);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-lg);
-      text-align: left;
+      text-align: start;
       width: 100%;
     }
 
@@ -429,7 +560,7 @@
       flex-shrink: 0;
       display: grid;
       place-items: center;
-      font-size: 10px;
+      font-size: var(--text-caption-size);
       font-weight: 700;
       color: var(--ink-lavender);
     }
@@ -455,6 +586,7 @@
     }
 
     .live-nb-preview {
+      direction: ltr;
       aspect-ratio: 3 / 4;
       border-radius: var(--radius-lg);
       background-color: var(--paper-surface);
@@ -485,7 +617,7 @@
       align-items: center;
       justify-content: center;
       gap: 4px;
-      font-size: 11.5px;
+      font-size: var(--text-caption-size);
       font-weight: 600;
       color: var(--text-secondary);
     }
@@ -506,7 +638,7 @@
       min-height: 46px;
       border-radius: var(--radius-md);
       border: 1.5px solid var(--border-control);
-      font-size: 11px;
+      font-size: var(--text-caption-size);
       font-weight: 700;
       display: grid;
       place-items: center;
@@ -516,19 +648,69 @@
       border: 2.5px solid var(--border-accent);
       box-shadow: 0 0 0 2px var(--focus-halo);
     }
+
+    /* Small States Board (?state=small-states — R2n) */
+    .small-states-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    @media (max-width: 743px) {
+      .small-states-grid { grid-template-columns: 1fr; }
+    }
+
+    .mini-dialog-card {
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-md);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    .mini-dialog-card .nen-field {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    .tag-add-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .tag-add-row .nen-field {
+      flex: 1 1 150px;
+    }
+
+    .trash-btn-row {
+      display: flex;
+      gap: 6px;
+      width: 100%;
+      flex-wrap: wrap;
+    }
   </style>
 </head>
 <body>
+  <a class="nen-skip-link" href="#lib-main">Skip to notebooks</a>
   <div class="ipad-traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
 
   <!-- ======================================================================
-       FLOATING INSET SIDEBAR (Pinned >= 1024pt)
+       FLOATING INSET SIDEBAR (Pinned >= 1024pt at normal text scale)
        ====================================================================== -->
   <nav class="lib-sidebar nen-glass" aria-label="Library navigation">
     <!-- Brand Wordmark Lockup (PRD §8) -->
     <div class="nen-wordmark" style="padding:2px 4px 6px;">
       <span class="nen-wordmark-mark" aria-hidden="true">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/>
           <path d="M14 3v5h5"/>
           <path d="M8 14c1.2-1.8 2.6-1.8 3.6 0s2.4 1.8 3.6-.5"/>
@@ -542,57 +724,59 @@
 
     <!-- Global Search Field -->
     <div class="nen-field is-subtle">
-      <svg class="ico" width="16" height="16" style="color:var(--icon-secondary);"><use href="#ic-search"/></svg>
+      <svg class="ico" width="16" height="16" style="color:var(--icon-secondary);" aria-hidden="true"><use href="#ic-search"/></svg>
       <input type="search" placeholder="Search notes, ink, PDFs…" aria-label="Search library" />
     </div>
 
     <div class="sidebar-scroll">
-      <!-- Smart Sections -->
+      <!-- Smart Sections (R8 vocabulary: All notebooks, Starred, Recent, Trash) -->
       <div class="nav-group">
         <button class="nav-item is-active nen-focusable" data-hit id="nav-all">
-          <span class="nav-item-lead"><svg class="ico" width="18" height="18"><use href="#ic-notebook"/></svg><span>All Notes</span></span>
+          <span class="nav-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-notebook"/></svg><span>All notebooks</span></span>
           <span class="nav-count">14</span>
         </button>
         <button class="nav-item nen-focusable" data-hit>
-          <span class="nav-item-lead"><svg class="ico" width="18" height="18"><use href="#ic-star"/></svg><span>Starred</span></span>
+          <span class="nav-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-star"/></svg><span>Starred</span></span>
           <span class="nav-count">4</span>
         </button>
         <button class="nav-item nen-focusable" data-hit>
-          <span class="nav-item-lead"><svg class="ico" width="18" height="18"><use href="#ic-clock"/></svg><span>Recents</span></span>
+          <span class="nav-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-clock"/></svg><span>Recent</span></span>
           <span class="nav-count">6</span>
         </button>
         <button class="nav-item nen-focusable" data-hit id="nav-trash">
-          <span class="nav-item-lead"><svg class="ico" width="18" height="18"><use href="#ic-trash"/></svg><span>Trash</span></span>
+          <span class="nav-item-lead"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-trash"/></svg><span>Trash</span></span>
           <span class="nav-count">2</span>
         </button>
       </div>
 
-      <!-- Nested Folders Tree (LIB-1) -->
-      <div class="nav-group" role="tree" aria-label="Folders">
+      <!-- Nested Folders Tree (LIB-1 — header OUTSIDE role="tree" for valid ARIA, R5) -->
+      <div class="nav-group">
         <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px 0 12px;">
-          <span class="nen-section-overline">Folders</span>
-          <button class="nen-tool-btn nen-focusable" data-hit aria-label="New folder"><svg class="ico" width="16" height="16"><use href="#ic-folder-plus"/></svg></button>
+          <span class="nen-section-overline" id="folders-tree-label">Folders</span>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="New folder"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-folder-plus"/></svg></button>
         </div>
-        <button class="nav-item nen-focusable" data-hit role="treeitem" aria-expanded="true">
-          <span class="nav-item-lead"><svg class="ico" width="15" height="15"><use href="#ic-chevron-down"/></svg><svg class="ico" width="17" height="17"><use href="#ic-folder-open"/></svg><span>Fall 2026</span></span>
-          <span class="nav-count">7</span>
-        </button>
-        <button class="nav-item nav-indent-1 nen-focusable" data-hit role="treeitem">
-          <span class="nav-item-lead"><svg class="ico" width="17" height="17"><use href="#ic-folder"/></svg><span>MATH 204</span></span>
-          <span class="nav-count">3</span>
-        </button>
-        <button class="nav-item nav-indent-1 nen-focusable" data-hit role="treeitem" id="nav-empty-folder">
-          <span class="nav-item-lead"><svg class="ico" width="17" height="17"><use href="#ic-folder"/></svg><span>Seminar Readings</span></span>
-          <span class="nav-count">0</span>
-        </button>
-        <button class="nav-item nen-focusable" data-hit role="treeitem">
-          <span class="nav-item-lead"><svg class="ico" width="15" height="15"><use href="#ic-chevron-right"/></svg><svg class="ico" width="17" height="17"><use href="#ic-folder"/></svg><span>Work &amp; Projects</span></span>
-          <span class="nav-count">4</span>
-        </button>
-        <button class="nav-item nen-focusable" data-hit role="treeitem">
-          <span class="nav-item-lead"><svg class="ico" width="15" height="15"><use href="#ic-chevron-right"/></svg><svg class="ico" width="17" height="17"><use href="#ic-folder"/></svg><span>Kitchen &amp; Personal</span></span>
-          <span class="nav-count">3</span>
-        </button>
+        <div class="nav-group" role="tree" aria-labelledby="folders-tree-label">
+          <button class="nav-item nen-focusable" data-hit role="treeitem" aria-level="1" aria-expanded="true" aria-selected="false" id="nav-fall-folder">
+            <span class="nav-item-lead"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-chevron-down"/></svg><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-folder-open"/></svg><span>Fall 2026</span></span>
+            <span class="nav-count">7</span>
+          </button>
+          <button class="nav-item nav-indent-1 nen-focusable" data-hit role="treeitem" aria-level="2" aria-selected="false">
+            <span class="nav-item-lead"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-folder"/></svg><span>MATH 204</span></span>
+            <span class="nav-count">3</span>
+          </button>
+          <button class="nav-item nav-indent-1 nen-focusable" data-hit role="treeitem" aria-level="2" aria-selected="false" id="nav-empty-folder">
+            <span class="nav-item-lead"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-folder"/></svg><span>Seminar Readings</span></span>
+            <span class="nav-count">0</span>
+          </button>
+          <button class="nav-item nen-focusable" data-hit role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false">
+            <span class="nav-item-lead"><svg class="ico ico-directional" width="15" height="15" aria-hidden="true"><use href="#ic-chevron-right"/></svg><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-folder"/></svg><span>Work &amp; Projects</span></span>
+            <span class="nav-count">4</span>
+          </button>
+          <button class="nav-item nen-focusable" data-hit role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false">
+            <span class="nav-item-lead"><svg class="ico ico-directional" width="15" height="15" aria-hidden="true"><use href="#ic-chevron-right"/></svg><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-folder"/></svg><span>Kitchen &amp; Personal</span></span>
+            <span class="nav-count">3</span>
+          </button>
+        </div>
       </div>
 
       <!-- Native #Tags (LIB-3) -->
@@ -602,19 +786,19 @@
           <button class="nen-tag-chip nen-focusable" data-hit>#calculus</button>
           <button class="nen-tag-chip nen-focusable" data-hit>#exam-prep</button>
           <button class="nen-tag-chip nen-focusable" data-hit>#biology</button>
-          <button class="nen-tag-chip nen-focusable" data-hit>#meetings</button>
+          <button class="nen-tag-chip nen-focusable" data-hit>#fieldwork</button>
         </div>
       </div>
     </div>
 
-    <!-- Pinned Sidebar Footer: Sync Status + Settings -->
+    <!-- Pinned Sidebar Footer: Sync Status (WCAG 2.5.3 Label in Name, R6) + Settings -->
     <div class="sidebar-footer">
-      <button class="nen-status-pill st-success nen-focusable" data-hit style="flex:1;justify-content:flex-start;" aria-label="Google Drive synced 1 minute ago. Open sync details.">
-        <svg class="ico" width="15" height="15"><use href="#ic-cloud-check"/></svg>
+      <button class="nen-status-pill st-success nen-focusable" data-hit style="flex:1;justify-content:flex-start;" aria-label="Synced · 1m ago, sync details">
+        <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-cloud-check"/></svg>
         <span>Synced · 1m ago</span>
       </button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Open Settings">
-        <svg class="ico" width="19" height="19"><use href="#ic-settings"/></svg>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Settings">
+        <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-settings"/></svg>
       </button>
     </div>
   </nav>
@@ -622,18 +806,31 @@
   <!-- ======================================================================
        MAIN LIBRARY CONTENT AREA
        ====================================================================== -->
-  <main class="lib-main" aria-label="Notebooks">
+  <main class="lib-main" id="lib-main" tabindex="-1" aria-label="Notebooks">
 
-    <!-- 1. STANDARD GRID VIEW (?state=grid and backdrop for ?state=new-notebook) -->
+    <!-- 1. STANDARD GRID VIEW (?state=grid, backdrop for ?state=new-notebook & ?state=trash-toast) -->
     <div class="view-section view-grid">
+      <!-- Compact Root Brand Lockup (visible <= 506pt on root, R4) -->
+      <div class="compact-root-lockup">
+        <span class="nen-wordmark-mark" style="width:36px;height:36px;" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5"/><path d="M8 14c1.2-1.8 2.6-1.8 3.6 0s2.4 1.8 3.6-.5"/>
+          </svg>
+        </span>
+        <span class="nen-wordmark-text">
+          <span class="nen-wordmark-name" style="font-size:1.125rem;">NotEnoughNotes</span>
+          <span class="nen-wordmark-sub">Made by Kav1n</span>
+        </span>
+      </div>
+
       <header class="lib-header">
         <div class="lib-header-left">
           <button class="nen-tool-btn nen-glass mobile-sidebar-btn nen-focusable" data-hit aria-label="Open library sidebar">
-            <svg class="ico" width="20" height="20"><use href="#ic-panel-left"/></svg>
+            <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-panel-left"/></svg>
           </button>
           <div class="nen-wordmark header-wordmark">
             <span class="nen-wordmark-mark" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5"/><path d="M8 14c1.2-1.8 2.6-1.8 3.6 0s2.4 1.8 3.6-.5"/>
               </svg>
             </span>
@@ -642,23 +839,31 @@
               <span class="nen-wordmark-sub">Made by Kav1n</span>
             </span>
           </div>
-          <h1 class="lib-title hide-compact" id="desktop-lib-title">All Notes</h1>
+          <h1 class="lib-title desktop-only-title" id="desktop-lib-title">All notebooks</h1>
         </div>
 
         <div class="lib-header-actions">
-          <button class="nen-tool-btn nen-glass hide-compact nen-focusable" data-hit aria-label="Sort by last modified"><svg class="ico" width="19" height="19"><use href="#ic-arrow-up-down"/></svg></button>
-          <button class="nen-tool-btn nen-glass hide-compact nen-focusable" data-hit aria-label="Switch to list view"><svg class="ico" width="19" height="19"><use href="#ic-list"/></svg></button>
+          <!-- Compact sync icon & More menu (R4) -->
+          <button class="nen-tool-btn nen-glass st-success compact-only-btn nen-focusable" data-hit aria-label="Synced, sync details">
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-cloud-check"/></svg>
+          </button>
+          <button class="nen-tool-btn nen-glass compact-only-btn nen-focusable" data-hit aria-label="More options: Sort, View, Select, Gestures and shortcuts">
+            <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-ellipsis"/></svg>
+          </button>
+          <!-- Medium+ actions -->
+          <button class="nen-tool-btn nen-glass hide-compact nen-focusable" data-hit aria-label="Sort by last edited"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-arrow-up-down"/></svg></button>
+          <button class="nen-tool-btn nen-glass hide-compact nen-focusable" data-hit aria-label="Switch to list view"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-list"/></svg></button>
           <button class="nen-btn nen-btn-secondary nen-btn-pill hide-compact nen-focusable" data-hit>Select</button>
-          <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit aria-label="Create new notebook or import">
-            <svg class="ico" width="17" height="17"><use href="#ic-plus"/></svg>
+          <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit aria-label="New notebook or import">
+            <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-plus"/></svg>
             <span>New</span>
           </button>
         </div>
       </header>
 
-      <!-- Compact/Portrait Search Bar (visible when sidebar is hidden <= 1023pt) -->
-      <div class="nen-field is-subtle" id="compact-search-bar" style="display:none;">
-        <svg class="ico" width="16" height="16" style="color:var(--icon-secondary);"><use href="#ic-search"/></svg>
+      <!-- Compact/Portrait/Large-Text Search Bar -->
+      <div class="nen-field is-subtle compact-search-wrap">
+        <svg class="ico" width="16" height="16" style="color:var(--icon-secondary);" aria-hidden="true"><use href="#ic-search"/></svg>
         <input type="search" placeholder="Search notes, handwriting, PDFs…" aria-label="Search library" />
       </div>
 
@@ -667,35 +872,35 @@
         <div class="folder-grid">
           <button class="folder-tile nen-focusable" data-hit>
             <span style="display:inline-flex;align-items:center;gap:12px;min-width:0;">
-              <span class="folder-badge"><svg class="ico" width="19" height="19"><use href="#ic-folder"/></svg></span>
+              <span class="folder-badge" aria-hidden="true"><svg class="ico" width="19" height="19"><use href="#ic-folder"/></svg></span>
               <span style="display:flex;flex-direction:column;gap:1px;min-width:0;">
                 <strong style="font-size:var(--text-subhead-size);color:var(--text-primary);">Fall 2026</strong>
                 <span style="font-size:var(--text-caption-size);color:var(--text-secondary);">7 notebooks · 2 subfolders</span>
               </span>
             </span>
-            <svg class="ico" width="17" height="17" style="color:var(--icon-secondary);"><use href="#ic-chevron-right"/></svg>
+            <svg class="ico ico-directional folder-tile-chevron" width="17" height="17" aria-hidden="true"><use href="#ic-chevron-right"/></svg>
           </button>
 
           <button class="folder-tile nen-focusable" data-hit>
             <span style="display:inline-flex;align-items:center;gap:12px;min-width:0;">
-              <span class="folder-badge"><svg class="ico" width="19" height="19"><use href="#ic-folder"/></svg></span>
+              <span class="folder-badge" aria-hidden="true"><svg class="ico" width="19" height="19"><use href="#ic-folder"/></svg></span>
               <span style="display:flex;flex-direction:column;gap:1px;min-width:0;">
                 <strong style="font-size:var(--text-subhead-size);color:var(--text-primary);">Work &amp; Projects</strong>
                 <span style="font-size:var(--text-caption-size);color:var(--text-secondary);">4 notebooks</span>
               </span>
             </span>
-            <svg class="ico" width="17" height="17" style="color:var(--icon-secondary);"><use href="#ic-chevron-right"/></svg>
+            <svg class="ico ico-directional folder-tile-chevron" width="17" height="17" aria-hidden="true"><use href="#ic-chevron-right"/></svg>
           </button>
 
           <button class="folder-tile nen-focusable" data-hit>
             <span style="display:inline-flex;align-items:center;gap:12px;min-width:0;">
-              <span class="folder-badge"><svg class="ico" width="19" height="19"><use href="#ic-folder"/></svg></span>
+              <span class="folder-badge" aria-hidden="true"><svg class="ico" width="19" height="19"><use href="#ic-folder"/></svg></span>
               <span style="display:flex;flex-direction:column;gap:1px;min-width:0;">
                 <strong style="font-size:var(--text-subhead-size);color:var(--text-primary);">Kitchen &amp; Personal</strong>
                 <span style="font-size:var(--text-caption-size);color:var(--text-secondary);">3 notebooks</span>
               </span>
             </span>
-            <svg class="ico" width="17" height="17" style="color:var(--icon-secondary);"><use href="#ic-chevron-right"/></svg>
+            <svg class="ico ico-directional folder-tile-chevron" width="17" height="17" aria-hidden="true"><use href="#ic-chevron-right"/></svg>
           </button>
         </div>
       </section>
@@ -703,155 +908,397 @@
       <!-- Notebook Cover Cards -->
       <section aria-label="Notebooks">
         <div class="nb-grid">
-          <!-- Card 1: Calculus II (Light Ruled) -->
+          <!-- Card 1: Calculus II -->
           <article class="nb-card">
-            <div class="nb-preview paper-ruled" data-paper="white">
+            <div class="nb-preview paper-ruled" data-paper="white" aria-hidden="true">
               <div class="nb-spine"></div>
-              <span class="nb-star-pill" title="Starred"><svg class="ico" width="13" height="13"><use href="#ic-star"/></svg></span>
-              <span style="font-size:12px;font-weight:700;color:var(--ink-lavender-display);margin-top:4px;">Calculus notes</span>
-              <span style="font-family:var(--font-note-serif);font-size:15px;color:var(--ink-obsidian);">∫ u dv = uv − ∫ v du</span>
+              <span class="nb-star-pill"><svg class="ico" width="13" height="13"><use href="#ic-star"/></svg></span>
+              <span style="font-size:0.75rem;font-weight:700;color:var(--ink-lavender-display);margin-top:4px;">Calculus notes</span>
+              <span style="font-family:var(--font-note-serif);font-size:0.9375rem;color:var(--ink-obsidian);">∫ u dv = uv − ∫ v du</span>
               <span style="height:7px;width:82%;background:var(--hl-lavender);border-radius:4px;margin-top:-4px;"></span>
               <svg viewBox="0 0 120 56" style="width:100%;height:auto;margin-top:auto;">
-                <path d="M14 48 C42 46, 70 34, 96 10" fill="none" stroke="var(--ink-lavender)" stroke-width="2.4" stroke-linecap="round"/>
-                <line x1="14" y1="48" x2="108" y2="48" stroke="var(--ink-graphite)" stroke-width="1.2"/>
-                <line x1="14" y1="8" x2="14" y2="52" stroke="var(--ink-graphite)" stroke-width="1.2"/>
+                <path d="M14 48 C42 46, 70 34, 96 10" fill="none" stroke="var(--ink-lavender)" stroke-width="2" stroke-linecap="round"/>
+                <line x1="14" y1="48" x2="108" y2="48" stroke="var(--ink-graphite)" stroke-width="1.25"/>
+                <line x1="14" y1="8" x2="14" y2="52" stroke="var(--ink-graphite)" stroke-width="1.25"/>
               </svg>
             </div>
             <div class="nb-card-foot">
               <div class="nb-card-info">
                 <span class="nb-card-title">MATH 204 — Lecture 14</span>
-                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-success);"><use href="#ic-cloud-check"/></svg> 8 pages · 12m ago</span>
+                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-success);" aria-hidden="true"><use href="#ic-cloud-check"/></svg> 8 pages · 12m ago</span>
                 <span class="nb-tag-mini">#calculus</span>
               </div>
-              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for MATH 204 — Lecture 14"><svg class="ico" width="17" height="17"><use href="#ic-ellipsis"/></svg></button>
+              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for MATH 204 — Lecture 14"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
             </div>
           </article>
 
           <!-- Card 2: Annotated Biology PDF -->
           <article class="nb-card">
-            <div class="nb-preview" data-paper="white">
+            <div class="nb-preview" data-paper="white" aria-hidden="true">
               <div class="nb-spine"></div>
               <span class="nb-pdf-chip">PDF</span>
-              <span style="font-size:11.5px;font-weight:700;color:var(--ink-indigo);margin-top:26px;">Oxidative Phosphorylation</span>
-              <span style="font-size:10.5px;color:var(--ink-graphite);line-height:1.4;">Complex I → III → IV proton gradient drives ATP Synthase.</span>
-              <span style="font-family:var(--font-note-hand);font-size:12px;color:var(--ink-crimson);margin-top:4px;">~30–32 ATP / glucose!</span>
+              <span style="font-size:0.75rem;font-weight:700;color:var(--ink-indigo);margin-top:26px;">Oxidative Phosphorylation</span>
+              <span style="font-size:0.6875rem;color:var(--ink-graphite);line-height:1.4;">Complex I → III → IV proton gradient drives ATP Synthase.</span>
+              <span style="font-family:var(--font-note-hand);font-size:0.75rem;color:var(--ink-crimson);margin-top:4px;">~30–32 ATP / glucose!</span>
             </div>
             <div class="nb-card-foot">
               <div class="nb-card-info">
                 <span class="nb-card-title">BIO 302 — Cellular Resp.</span>
-                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-success);"><use href="#ic-cloud-check"/></svg> 44 pages · 2h ago</span>
+                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-success);" aria-hidden="true"><use href="#ic-cloud-check"/></svg> 44 pages · 2h ago</span>
                 <span class="nb-tag-mini">#biology</span>
               </div>
-              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for BIO 302"><svg class="ico" width="17" height="17"><use href="#ic-ellipsis"/></svg></button>
+              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for BIO 302"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
             </div>
           </article>
 
-          <!-- Card 3: Linear Algebra (Night Slate dark paper!) -->
+          <!-- Card 3: Linear Algebra (Night Slate dark paper) -->
           <article class="nb-card">
-            <div class="nb-preview paper-grid" data-paper="dark" style="background-size:14px 14px;">
+            <div class="nb-preview paper-grid" data-paper="dark" style="background-size:14px 14px;" aria-hidden="true">
               <div class="nb-spine"></div>
-              <span class="nb-star-pill" title="Starred"><svg class="ico" width="13" height="13"><use href="#ic-star"/></svg></span>
-              <span style="font-size:12px;font-weight:700;color:var(--ink-lavender);margin-top:4px;">Eigenvalues &amp; SVD</span>
-              <span style="font-family:var(--font-note-mono);font-size:12.5px;color:var(--ink-teal);">A v = λ v</span>
-              <span style="font-family:var(--font-note-hand);font-size:12px;color:var(--ink-obsidian);margin-top:4px;">det(A − λI) = 0</span>
-              <span style="font-family:var(--font-note-mono);font-size:10.5px;color:var(--ink-ochre);margin-top:auto;">A = U Σ Vᵀ</span>
+              <span class="nb-star-pill"><svg class="ico" width="13" height="13"><use href="#ic-star"/></svg></span>
+              <span style="font-size:0.75rem;font-weight:700;color:var(--ink-lavender);margin-top:4px;">Eigenvalues &amp; SVD</span>
+              <span style="font-family:var(--font-note-mono);font-size:0.78rem;color:var(--ink-teal);">A v = λ v</span>
+              <span style="font-family:var(--font-note-hand);font-size:0.75rem;color:var(--ink-obsidian);margin-top:4px;">det(A − λI) = 0</span>
+              <span style="font-family:var(--font-note-mono);font-size:0.6875rem;color:var(--ink-ochre);margin-top:auto;">A = U Σ Vᵀ</span>
             </div>
             <div class="nb-card-foot">
               <div class="nb-card-info">
                 <span class="nb-card-title">Linear Algebra — Ch. 6</span>
-                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-success);"><use href="#ic-cloud-check"/></svg> 14 pages · Yesterday</span>
+                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-success);" aria-hidden="true"><use href="#ic-cloud-check"/></svg> 14 pages · Yesterday</span>
                 <span class="nb-tag-mini">#exam-prep</span>
               </div>
-              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for Linear Algebra"><svg class="ico" width="17" height="17"><use href="#ic-ellipsis"/></svg></button>
+              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for Linear Algebra"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
             </div>
           </article>
 
-          <!-- Card 4: Q4 Product Architecture Sync (Lavender Mist dot grid) -->
+          <!-- Card 4: Field Ecology (Lavender Mist dot grid — clean realistic note copy, no CRDT jargon) -->
           <article class="nb-card">
-            <div class="nb-preview paper-dot" data-paper="lavenderMist" style="background-size:13px 13px;">
+            <div class="nb-preview paper-dot" data-paper="lavenderMist" style="background-size:13px 13px;" aria-hidden="true">
               <div class="nb-spine"></div>
-              <span style="font-size:12px;font-weight:700;color:var(--ink-lavender);margin-top:4px;">Q4 Sync Architecture</span>
-              <span style="font-size:10.5px;color:var(--ink-obsidian);">✓ Per-page Yjs CRDT docs</span>
-              <span style="font-size:10.5px;color:var(--ink-obsidian);">✓ Immutable Drive logs</span>
-              <span style="font-size:10.5px;color:var(--ink-graphite);">□ Offline fault suite</span>
+              <span style="font-size:0.75rem;font-weight:700;color:var(--ink-lavender);margin-top:4px;">Fall Ecology Fieldwork</span>
+              <span style="font-size:0.6875rem;color:var(--ink-obsidian);">✓ River transect samples</span>
+              <span style="font-size:0.6875rem;color:var(--ink-obsidian);">✓ Canopy light readings</span>
+              <span style="font-size:0.6875rem;color:var(--ink-graphite);">□ Soil pH lab summary</span>
             </div>
             <div class="nb-card-foot">
               <div class="nb-card-info">
-                <span class="nb-card-title">Q4 Design &amp; Eng Sync</span>
-                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-info);"><use href="#ic-refresh-cw"/></svg> 5 pages · Dec 5</span>
-                <span class="nb-tag-mini">#meetings</span>
+                <span class="nb-card-title">BIO 214 — Field Ecology</span>
+                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-info);" aria-hidden="true"><use href="#ic-refresh-cw"/></svg> 5 pages · Dec 5</span>
+                <span class="nb-tag-mini">#fieldwork</span>
               </div>
-              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for Q4 Design and Eng Sync"><svg class="ico" width="17" height="17"><use href="#ic-ellipsis"/></svg></button>
+              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for BIO 214 Field Ecology"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
             </div>
           </article>
 
-          <!-- Card 5: History Seminar (Warm Ivory) -->
+          <!-- Card 5: History Seminar -->
           <article class="nb-card">
-            <div class="nb-preview paper-ruled" data-paper="ivory">
+            <div class="nb-preview paper-ruled" data-paper="ivory" aria-hidden="true">
               <div class="nb-spine"></div>
-              <span style="font-size:12px;font-weight:700;color:var(--ink-sienna);margin-top:4px;">Printing Press &amp; Trade</span>
-              <span style="font-family:var(--font-note-serif);font-style:italic;font-size:11.5px;color:var(--ink-obsidian);">Venice, 1490–1530</span>
-              <span style="font-family:var(--font-note-hand);font-size:12px;color:var(--ink-espresso);margin-top:6px;">Aldus Manutius portable octavo editions →</span>
+              <span style="font-size:0.75rem;font-weight:700;color:var(--ink-sienna);margin-top:4px;">Printing Press &amp; Trade</span>
+              <span style="font-family:var(--font-note-serif);font-style:italic;font-size:0.75rem;color:var(--ink-obsidian);">Venice, 1490–1530</span>
+              <span style="font-family:var(--font-note-hand);font-size:0.75rem;color:var(--ink-espresso);margin-top:6px;">Aldus Manutius portable octavo editions →</span>
             </div>
             <div class="nb-card-foot">
               <div class="nb-card-info">
                 <span class="nb-card-title">HIST 218 — Early Modern</span>
-                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-success);"><use href="#ic-cloud-check"/></svg> 19 pages · Dec 4</span>
+                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-success);" aria-hidden="true"><use href="#ic-cloud-check"/></svg> 19 pages · Dec 4</span>
               </div>
-              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for HIST 218"><svg class="ico" width="17" height="17"><use href="#ic-ellipsis"/></svg></button>
+              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for HIST 218"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
             </div>
           </article>
 
-          <!-- Card 6: Sourdough Focaccia Recipe (Warm Ivory) -->
+          <!-- Card 6: Weekend Baking Log -->
           <article class="nb-card">
-            <div class="nb-preview paper-dot" data-paper="ivory" style="background-size:14px 14px;">
+            <div class="nb-preview paper-dot" data-paper="ivory" style="background-size:14px 14px;" aria-hidden="true">
               <div class="nb-spine"></div>
-              <span class="nb-star-pill" title="Starred"><svg class="ico" width="13" height="13"><use href="#ic-star"/></svg></span>
-              <span style="font-size:12px;font-weight:700;color:var(--ink-forest);margin-top:4px;">Rosemary Focaccia</span>
-              <span style="font-family:var(--font-note-hand);font-size:12.5px;color:var(--ink-obsidian);">500g bread flour · 82% hydr.</span>
-              <span style="font-family:var(--font-note-hand);font-size:12px;color:var(--ink-ochre);">Cold proof 24h · 230°C</span>
+              <span class="nb-star-pill"><svg class="ico" width="13" height="13"><use href="#ic-star"/></svg></span>
+              <span style="font-size:0.75rem;font-weight:700;color:var(--ink-forest);margin-top:4px;">Rosemary Focaccia</span>
+              <span style="font-family:var(--font-note-hand);font-size:0.78rem;color:var(--ink-obsidian);">500g bread flour · 82% hydr.</span>
+              <span style="font-family:var(--font-note-hand);font-size:0.75rem;color:var(--ink-ochre);">Cold proof 24h · 230°C</span>
             </div>
             <div class="nb-card-foot">
               <div class="nb-card-info">
                 <span class="nb-card-title">Weekend Baking Log</span>
-                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-success);"><use href="#ic-cloud-check"/></svg> 11 pages · Dec 2</span>
+                <span class="nb-card-meta"><svg class="ico" width="12" height="12" style="color:var(--status-success);" aria-hidden="true"><use href="#ic-cloud-check"/></svg> 11 pages · Dec 2</span>
               </div>
-              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for Weekend Baking Log"><svg class="ico" width="17" height="17"><use href="#ic-ellipsis"/></svg></button>
+              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for Weekend Baking Log"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
             </div>
           </article>
         </div>
       </section>
     </div>
 
+    <!-- 1B. INSIDE FOLDER VIEW (?state=folder — compact & regular folder header, R4) -->
+    <div class="view-section view-folder">
+      <header class="lib-header">
+        <div class="lib-header-left">
+          <button class="nen-tool-btn nen-glass mobile-sidebar-btn nen-focusable" data-hit aria-label="Open library sidebar">
+            <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-panel-left"/></svg>
+          </button>
+          <h1 class="lib-title" style="font-size:var(--text-headline-size);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Fall 2026</h1>
+        </div>
+        <div class="lib-header-actions">
+          <button class="nen-tool-btn nen-glass st-success compact-only-btn nen-focusable" data-hit aria-label="Synced, sync details">
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-cloud-check"/></svg>
+          </button>
+          <button class="nen-tool-btn nen-glass compact-only-btn nen-focusable" data-hit aria-label="More options">
+            <svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-ellipsis"/></svg>
+          </button>
+          <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit aria-label="New notebook in Fall 2026">
+            <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-plus"/></svg>
+            <span>New</span>
+          </button>
+        </div>
+      </header>
+
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <button class="crumb-btn nen-focusable" data-hit>
+          <svg class="ico ico-directional" width="15" height="15" aria-hidden="true"><use href="#ic-chevron-left"/></svg>
+          <span>All notebooks</span>
+        </button>
+        <svg class="ico ico-directional" width="14" height="14" style="color:var(--icon-secondary);" aria-hidden="true"><use href="#ic-chevron-right"/></svg>
+        <span class="crumb-btn is-current" aria-current="location">Fall 2026</span>
+      </nav>
+
+      <div class="folder-grid">
+        <button class="folder-tile nen-focusable" data-hit>
+          <span style="display:inline-flex;align-items:center;gap:12px;min-width:0;">
+            <span class="folder-badge" aria-hidden="true"><svg class="ico" width="19" height="19"><use href="#ic-folder"/></svg></span>
+            <span style="display:flex;flex-direction:column;gap:1px;min-width:0;">
+              <strong style="font-size:var(--text-subhead-size);color:var(--text-primary);">MATH 204</strong>
+              <span style="font-size:var(--text-caption-size);color:var(--text-secondary);">3 notebooks</span>
+            </span>
+          </span>
+          <svg class="ico ico-directional folder-tile-chevron" width="17" height="17" aria-hidden="true"><use href="#ic-chevron-right"/></svg>
+        </button>
+        <button class="folder-tile nen-focusable" data-hit>
+          <span style="display:inline-flex;align-items:center;gap:12px;min-width:0;">
+            <span class="folder-badge" aria-hidden="true"><svg class="ico" width="19" height="19"><use href="#ic-folder"/></svg></span>
+            <span style="display:flex;flex-direction:column;gap:1px;min-width:0;">
+              <strong style="font-size:var(--text-subhead-size);color:var(--text-primary);">Seminar Readings</strong>
+              <span style="font-size:var(--text-caption-size);color:var(--text-secondary);">Empty</span>
+            </span>
+          </span>
+          <svg class="ico ico-directional folder-tile-chevron" width="17" height="17" aria-hidden="true"><use href="#ic-chevron-right"/></svg>
+        </button>
+      </div>
+
+      <div class="nb-grid">
+        <article class="nb-card">
+          <div class="nb-preview paper-ruled" data-paper="white" aria-hidden="true">
+            <div class="nb-spine"></div>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-lavender-display);margin-top:4px;">Calculus notes</span>
+            <span style="font-family:var(--font-note-serif);font-size:0.9375rem;color:var(--ink-obsidian);">∫ u dv = uv − ∫ v du</span>
+          </div>
+          <div class="nb-card-foot">
+            <div class="nb-card-info">
+              <span class="nb-card-title">MATH 204 — Lecture 14</span>
+              <span class="nb-card-meta">8 pages · 12m ago</span>
+            </div>
+            <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for MATH 204"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
+          </div>
+        </article>
+        <article class="nb-card">
+          <div class="nb-preview" data-paper="white" aria-hidden="true">
+            <div class="nb-spine"></div>
+            <span class="nb-pdf-chip">PDF</span>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-indigo);margin-top:26px;">Oxidative Phosphorylation</span>
+          </div>
+          <div class="nb-card-foot">
+            <div class="nb-card-info">
+              <span class="nb-card-title">BIO 302 — Cellular Resp.</span>
+              <span class="nb-card-meta">44 pages · 2h ago</span>
+            </div>
+            <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for BIO 302"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- 1C. PER-NOTEBOOK BADGES & RECOVERED ITEMS (?state=badges — R2c, R2h) -->
+    <div class="view-section view-badges">
+      <header class="lib-header">
+        <div class="lib-header-left">
+          <h1 class="lib-title">All notebooks</h1>
+          <span class="nen-status-pill-compact st-warning">
+            <svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-triangle-exclamation-point"/></svg>
+            <span>2 need attention</span>
+          </span>
+        </div>
+        <div class="lib-header-actions">
+          <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
+            <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-plus"/></svg>
+            <span>New</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="nb-grid">
+        <!-- Badge 1: Update to edit (R2c newer schema) -->
+        <article class="nb-card">
+          <div class="nb-preview paper-ruled" data-paper="white">
+            <div class="nb-spine" aria-hidden="true"></div>
+            <span class="nen-status-pill-compact st-info" style="align-self:flex-start;">
+              <svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-lock"/></svg>
+              <span>Update to edit</span>
+            </span>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-indigo);margin-top:8px;">Organic Synthesis</span>
+            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Update NotEnoughNotes to edit this notebook</span>
+          </div>
+          <div class="nb-card-foot">
+            <div class="nb-card-info">
+              <span class="nb-card-title">CHEM 240 — Mechanisms</span>
+              <span class="nb-card-meta">12 pages · Read-only</span>
+            </div>
+            <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for CHEM 240"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
+          </div>
+        </article>
+
+        <!-- Badge 2: Update to sync (R2c newer sync format) -->
+        <article class="nb-card">
+          <div class="nb-preview paper-grid" data-paper="ivory" style="background-size:14px 14px;">
+            <div class="nb-spine" aria-hidden="true"></div>
+            <span class="nen-status-pill-compact st-warning" style="align-self:flex-start;">
+              <svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-refresh-cw"/></svg>
+              <span>Update to sync</span>
+            </span>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-sienna);margin-top:8px;">Studio Sketchbook</span>
+            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Update NotEnoughNotes to sync this notebook</span>
+          </div>
+          <div class="nb-card-foot">
+            <div class="nb-card-info">
+              <span class="nb-card-title">ARCH 110 — Sketchbook</span>
+              <span class="nb-card-meta">18 pages · Saved on this iPad</span>
+            </div>
+            <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for ARCH 110"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
+          </div>
+        </article>
+
+        <!-- Badge 3: Sync issue (R2c quarantined notebook) -->
+        <article class="nb-card">
+          <div class="nb-preview paper-ruled" data-paper="white">
+            <div class="nb-spine" aria-hidden="true"></div>
+            <span class="nen-status-pill-compact st-danger" style="align-self:flex-start;">
+              <svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-triangle-exclamation-point"/></svg>
+              <span>Sync issue</span>
+            </span>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-obsidian);margin-top:8px;">Part of "PHYS 180" couldn't sync cleanly</span>
+            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Nothing on this iPad was lost. NotEnoughNotes will retry automatically.</span>
+          </div>
+          <div class="nb-card-foot" style="flex-direction:column;gap:8px;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;width:100%;gap:4px;">
+              <div class="nb-card-info">
+                <span class="nb-card-title">PHYS 180 — Problem Set 9</span>
+                <span class="nb-card-meta">6 pages · Saved on this iPad</span>
+              </div>
+              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for PHYS 180"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
+            </div>
+            <button class="nen-btn nen-btn-secondary nen-focusable" data-hit style="width:100%;">Retry now</button>
+          </div>
+        </article>
+
+        <!-- Badge 4: Recovered notebook (R2h — single Keep action) -->
+        <article class="nb-card">
+          <div class="nb-preview paper-dot" data-paper="lavenderMist" style="background-size:13px 13px;">
+            <div class="nb-spine" aria-hidden="true"></div>
+            <span class="nen-status-pill-compact st-info" style="align-self:flex-start;">
+              <svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-cloud-backup"/></svg>
+              <span>Recovered</span>
+            </span>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-lavender);margin-top:8px;">Recovered Lab Notes</span>
+            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Recovered from this iPad — your recent edits were kept safe.</span>
+          </div>
+          <div class="nb-card-foot" style="flex-direction:column;gap:8px;">
+            <div class="nb-card-info">
+              <span class="nb-card-title">Recovered Lab Notes</span>
+              <span class="nb-card-meta">3 pages · From this iPad</span>
+            </div>
+            <button class="nen-btn nen-btn-secondary nen-focusable" data-hit style="width:100%;">Keep</button>
+          </div>
+        </article>
+
+        <!-- Badge 5: Recovered audio recording (R2h — single Keep action) -->
+        <article class="nb-card">
+          <div class="nb-preview" data-paper="white">
+            <div class="nb-spine" aria-hidden="true"></div>
+            <span class="nen-status-pill-compact st-info" style="align-self:flex-start;">
+              <svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-mic"/></svg>
+              <span>Recovered</span>
+            </span>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-obsidian);margin-top:8px;">Recovered recording – Dec 5</span>
+            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Recovered from this iPad — your recent edits were kept safe.</span>
+          </div>
+          <div class="nb-card-foot" style="flex-direction:column;gap:8px;">
+            <div class="nb-card-info">
+              <span class="nb-card-title">Recovered recording – Dec 5</span>
+              <span class="nb-card-meta">21 min audio · From this iPad</span>
+            </div>
+            <button class="nen-btn nen-btn-secondary nen-focusable" data-hit style="width:100%;">Keep</button>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- 1D. FIRST-RUN EMPTY LIBRARY (?state=first-run — R2j) -->
+    <div class="view-section view-first-run">
+      <header class="lib-header">
+        <div class="lib-header-left">
+          <h1 class="lib-title">All notebooks</h1>
+        </div>
+        <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
+          <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-plus"/></svg>
+          <span>New</span>
+        </button>
+      </header>
+
+      <div class="nen-empty" style="max-width:440px;">
+        <div class="nen-empty-icon" aria-hidden="true">
+          <svg class="ico" width="28" height="28"><use href="#ic-notebook-pen"/></svg>
+        </div>
+        <h2 style="margin:0;font-size:var(--text-title2-size);">Start your first notebook</h2>
+        <p>Create a notebook on this iPad, or sign in to restore notebooks already in your Google Drive.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:8px;">
+          <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
+            <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-notebook-pen"/></svg>
+            <span>New notebook</span>
+          </button>
+          <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>
+            <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-cloud-backup"/></svg>
+            <span>Restore from Google Drive</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- 2. EMPTY FOLDER VIEW (?state=empty-folder) -->
     <div class="view-section view-empty">
       <header class="lib-header">
         <div class="breadcrumbs" aria-label="Folder breadcrumb">
-          <button class="crumb-btn nen-focusable" data-hit>All Notes</button>
-          <svg class="ico" width="15" height="15" style="color:var(--icon-secondary);"><use href="#ic-chevron-right"/></svg>
+          <button class="crumb-btn nen-focusable" data-hit>All notebooks</button>
+          <svg class="ico ico-directional" width="15" height="15" style="color:var(--icon-secondary);" aria-hidden="true"><use href="#ic-chevron-right"/></svg>
           <button class="crumb-btn nen-focusable" data-hit>Fall 2026</button>
-          <svg class="ico" width="15" height="15" style="color:var(--icon-secondary);"><use href="#ic-chevron-right"/></svg>
-          <span class="crumb-btn is-current" aria-current="location">Seminar Readings</span>
+          <svg class="ico ico-directional" width="15" height="15" style="color:var(--icon-secondary);" aria-hidden="true"><use href="#ic-chevron-right"/></svg>
+          <h1 class="crumb-btn is-current" style="margin:0;font-size:var(--text-headline-size);" aria-current="location">Seminar Readings</h1>
         </div>
         <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
-          <svg class="ico" width="17" height="17"><use href="#ic-plus"/></svg>
+          <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-plus"/></svg>
           <span>New</span>
         </button>
       </header>
 
       <div class="nen-empty">
-        <div class="nen-empty-icon">
+        <div class="nen-empty-icon" aria-hidden="true">
           <svg class="ico" width="26" height="26"><use href="#ic-folder-open"/></svg>
         </div>
         <h2>This folder is empty</h2>
-        <p>Start a fresh notebook or import a PDF to begin annotating inside Seminar Readings.</p>
+        <p>Start a fresh notebook or import a PDF to begin writing.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px;">
           <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
-            <svg class="ico" width="17" height="17"><use href="#ic-notebook-pen"/></svg>
-            <span>New Notebook</span>
+            <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-notebook-pen"/></svg>
+            <span>New notebook</span>
           </button>
           <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>
-            <svg class="ico" width="17" height="17"><use href="#ic-file-text"/></svg>
+            <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-file-text"/></svg>
             <span>Import PDF</span>
           </button>
         </div>
@@ -860,17 +1307,18 @@
 
     <!-- 3. GLOBAL SEARCH RESULTS (?state=search) -->
     <div class="view-section view-search">
+      <h1 class="sr-only">Search results for Integration</h1>
       <header class="lib-header">
-        <div class="nen-field is-focused" style="flex:1;max-width:560px;">
-          <svg class="ico" width="18" height="18" style="color:var(--icon-accent-active);"><use href="#ic-search"/></svg>
+        <div class="nen-field is-focused" style="flex:1 1 180px;min-width:0;max-width:560px;">
+          <svg class="ico" width="18" height="18" style="color:var(--icon-accent-active);" aria-hidden="true"><use href="#ic-search"/></svg>
           <input type="text" value="Integration" aria-label="Search query" />
-          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Clear search"><svg class="ico" width="17" height="17"><use href="#ic-x"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Clear search"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-x"/></svg></button>
         </div>
         <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Done</button>
       </header>
 
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <button class="nen-tag-chip is-active nen-focusable" data-hit><svg class="ico" width="13" height="13"><use href="#ic-check"/></svg> All (5)</button>
+        <button class="nen-tag-chip is-active nen-focusable" data-hit><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-check"/></svg> All (5)</button>
         <button class="nen-tag-chip nen-focusable" data-hit>Notebooks (1)</button>
         <button class="nen-tag-chip nen-focusable" data-hit>Typed &amp; PDF (2)</button>
         <button class="nen-tag-chip nen-focusable" data-hit>Handwriting (2)</button>
@@ -880,20 +1328,20 @@
       <div style="display:flex;flex-direction:column;gap:8px;">
         <h2 class="nen-section-overline">Notebooks · 1</h2>
         <button class="search-result-row nen-focusable" data-hit>
-          <span class="search-thumb">MATH</span>
+          <span class="search-thumb" aria-hidden="true">MATH</span>
           <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
             <strong style="font-size:var(--text-callout-size);color:var(--text-primary);">MATH 204 — <span class="search-hit-mark">Integration</span> &amp; Series</strong>
             <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">Fall 2026 › MATH 204 · 8 pages · #calculus</span>
           </span>
-          <svg class="ico" width="18" height="18" style="color:var(--icon-secondary);"><use href="#ic-chevron-right"/></svg>
+          <svg class="ico ico-directional" width="18" height="18" style="color:var(--icon-secondary);" aria-hidden="true"><use href="#ic-chevron-right"/></svg>
         </button>
       </div>
 
       <!-- Group 2: Typed Text & PDFs -->
       <div style="display:flex;flex-direction:column;gap:8px;">
-        <h2 class="nen-section-overline">Typed Text &amp; PDFs · 2</h2>
+        <h2 class="nen-section-overline">Typed text &amp; PDFs · 2</h2>
         <button class="search-result-row nen-focusable" data-hit>
-          <span class="search-thumb">p.3</span>
+          <span class="search-thumb" aria-hidden="true">p.3</span>
           <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
             <strong style="font-size:var(--text-callout-size);color:var(--text-primary);">MATH 204 — Lecture 14 · Page 3</strong>
             <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">"<span class="search-hit-mark">Integration</span> by parts — reversing the product rule"</span>
@@ -901,7 +1349,7 @@
           <span class="nen-status-pill-compact st-info">Typed</span>
         </button>
         <button class="search-result-row nen-focusable" data-hit>
-          <span class="search-thumb">p.14</span>
+          <span class="search-thumb" aria-hidden="true">p.14</span>
           <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
             <strong style="font-size:var(--text-callout-size);color:var(--text-primary);">MATH 204 Syllabus.pdf · Page 14</strong>
             <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">"Week 7 Exam Topics: Numerical <span class="search-hit-mark">integration</span> &amp; Simpson's rule"</span>
@@ -910,16 +1358,16 @@
         </button>
       </div>
 
-      <!-- Group 3: Recognised Handwriting (On-Device HWR) -->
+      <!-- Group 3: Handwriting -->
       <div style="display:flex;flex-direction:column;gap:8px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
           <h2 class="nen-section-overline">Handwriting · 2</h2>
-          <span style="font-size:11.5px;color:var(--status-success);font-weight:600;display:inline-flex;align-items:center;gap:4px;">
-            <svg class="ico" width="13" height="13"><use href="#ic-shield-check"/></svg> Indexed on-device
+          <span style="font-size:var(--text-caption-size);color:var(--status-success);font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+            <svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-shield-check"/></svg> Indexed on this iPad
           </span>
         </div>
         <button class="search-result-row nen-focusable" data-hit>
-          <span class="search-thumb" style="font-family:var(--font-note-hand);font-size:13px;">Ink</span>
+          <span class="search-thumb" style="font-family:var(--font-note-hand);" aria-hidden="true">Ink</span>
           <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
             <strong style="font-size:var(--text-callout-size);color:var(--text-primary);">MATH 204 — Lecture 14 · Page 3</strong>
             <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">"Exam tip: Watch the minus sign on repeated <span class="search-hit-mark">integration</span>!"</span>
@@ -927,7 +1375,7 @@
           <span class="nen-status-pill-compact" style="background:var(--bg-selected);color:var(--text-accent);">Handwriting</span>
         </button>
         <button class="search-result-row nen-focusable" data-hit>
-          <span class="search-thumb" style="font-family:var(--font-note-hand);font-size:13px;">Ink</span>
+          <span class="search-thumb" style="font-family:var(--font-note-hand);" aria-hidden="true">Ink</span>
           <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
             <strong style="font-size:var(--text-callout-size);color:var(--text-primary);">Linear Algebra — Ch. 6 · Page 9</strong>
             <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">"Compare discrete sum vs continuous <span class="search-hit-mark">integration</span> inner product"</span>
@@ -937,7 +1385,8 @@
       </div>
     </div>
 
-    <!-- 4. TRASH VIEW (?state=trash) -->
+    <!-- 4. TRASH VIEW (?state=trash and backdrop for ?state=trash-delete-confirm) -->
+    <!-- Fixed R9: NO opacity on .nb-preview so warning/danger countdown pills keep full >= 5.4:1 contrast! -->
     <div class="view-section view-trash">
       <header class="lib-header">
         <div class="lib-header-left">
@@ -945,134 +1394,226 @@
           <span class="nen-status-pill-compact" style="background:var(--bg-surface-subtle);color:var(--text-secondary);">2 items</span>
         </div>
         <button class="nen-btn nen-btn-danger nen-btn-pill nen-focusable" data-hit>
-          <svg class="ico" width="16" height="16"><use href="#ic-trash"/></svg>
+          <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-trash"/></svg>
           <span>Empty Trash</span>
         </button>
       </header>
 
       <div class="nen-safety-banner is-info">
         <div class="nen-safety-copy">
-          <svg class="ico" width="20" height="20"><use href="#ic-info"/></svg>
+          <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-info"/></svg>
           <div>
             <strong>30-day recovery window</strong>
-            <span>Deleted notebooks stay recoverable here for 30 days. Purging also moves their copies to Google Drive Trash.</span>
+            <span>Items in Trash stay recoverable here for 30 days. Deleting now moves their Google Drive files to Google Drive's trash for 30 more days.</span>
           </div>
         </div>
       </div>
 
       <div class="nb-grid">
         <article class="nb-card">
-          <div class="nb-preview paper-ruled" data-paper="white" style="opacity:0.86;">
-            <div class="nb-spine"></div>
+          <div class="nb-preview paper-ruled" data-paper="white">
+            <div class="nb-spine" aria-hidden="true"></div>
             <span class="nen-status-pill-compact st-warning" style="align-self:flex-start;">28 days left</span>
-            <span style="font-size:12px;font-weight:700;color:var(--ink-graphite);margin-top:8px;">Draft Lab Outline</span>
-            <span style="font-family:var(--font-note-hand);font-size:12px;color:var(--ink-graphite);">Titration curve rough sketch…</span>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-graphite);margin-top:8px;">Draft Lab Outline</span>
+            <span style="font-family:var(--font-note-hand);font-size:0.75rem;color:var(--ink-graphite);">Titration curve rough sketch…</span>
           </div>
           <div class="nb-card-foot" style="flex-direction:column;gap:8px;">
             <div class="nb-card-info">
               <span class="nb-card-title">CHEM 101 — Draft Outline</span>
               <span class="nb-card-meta">From Fall 2026 · 3 pages</span>
             </div>
-            <div style="display:flex;gap:6px;width:100%;">
+            <div class="trash-btn-row">
               <button class="nen-btn nen-btn-secondary nen-focusable" data-hit style="flex:1;">Restore</button>
-              <button class="nen-btn nen-btn-danger nen-focusable" data-hit aria-label="Delete CHEM 101 permanently"><svg class="ico" width="16" height="16"><use href="#ic-trash"/></svg></button>
+              <button class="nen-btn nen-btn-danger nen-focusable" data-hit style="flex:1;" aria-label="Delete now: CHEM 101 — Draft Outline">Delete now</button>
             </div>
           </div>
         </article>
 
         <article class="nb-card">
-          <div class="nb-preview paper-dot" data-paper="ivory" style="opacity:0.86;background-size:13px 13px;">
-            <div class="nb-spine"></div>
+          <div class="nb-preview paper-dot" data-paper="ivory" style="background-size:13px 13px;">
+            <div class="nb-spine" aria-hidden="true"></div>
             <span class="nen-status-pill-compact st-danger" style="align-self:flex-start;">3 days left</span>
-            <span style="font-size:12px;font-weight:700;color:var(--ink-graphite);margin-top:8px;">Old Packing List</span>
-            <span style="font-family:var(--font-note-hand);font-size:12px;color:var(--ink-graphite);">Chargers, USB-C cable, passport…</span>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-graphite);margin-top:8px;">Old Packing List</span>
+            <span style="font-family:var(--font-note-hand);font-size:0.75rem;color:var(--ink-graphite);">Chargers, USB-C cable, passport…</span>
           </div>
           <div class="nb-card-foot" style="flex-direction:column;gap:8px;">
             <div class="nb-card-info">
               <span class="nb-card-title">Autumn Trip Notes</span>
               <span class="nb-card-meta">From Kitchen &amp; Personal · 2 pages</span>
             </div>
-            <div style="display:flex;gap:6px;width:100%;">
+            <div class="trash-btn-row">
               <button class="nen-btn nen-btn-secondary nen-focusable" data-hit style="flex:1;">Restore</button>
-              <button class="nen-btn nen-btn-danger nen-focusable" data-hit aria-label="Delete Autumn Trip Notes permanently"><svg class="ico" width="16" height="16"><use href="#ic-trash"/></svg></button>
+              <button class="nen-btn nen-btn-danger nen-focusable" data-hit style="flex:1;" aria-label="Delete now: Autumn Trip Notes">Delete now</button>
             </div>
           </div>
         </article>
       </div>
     </div>
+
+    <!-- 5. SMALL LIBRARY STATES SHOWCASE (?state=small-states — R2n) -->
+    <div class="view-section view-small-states">
+      <header class="lib-header">
+        <div class="lib-header-left">
+          <h1 class="lib-title">Library interactions &amp; dialogs</h1>
+        </div>
+        <span class="nen-status-pill-compact st-info" role="status">
+          <svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-refresh-cw"/></svg>
+          <span>Updating search index…</span>
+        </span>
+      </header>
+
+      <!-- Multi-select action bar with 0 selected (disabled actions + active Done) -->
+      <div class="nen-glass" style="padding:8px 14px;border-radius:var(--radius-full);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;" role="toolbar" aria-label="Multi-select actions">
+        <strong style="font-size:var(--text-subhead-size);padding-inline-start:6px;">0 selected</strong>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button class="nen-btn nen-btn-secondary nen-btn-pill" disabled aria-disabled="true" style="opacity:0.55;">Move</button>
+          <button class="nen-btn nen-btn-secondary nen-btn-pill" disabled aria-disabled="true" style="opacity:0.55;">Tag</button>
+          <button class="nen-btn nen-btn-secondary nen-btn-pill" disabled aria-disabled="true" style="opacity:0.55;">Export</button>
+          <button class="nen-btn nen-btn-danger nen-btn-pill" disabled aria-disabled="true" style="opacity:0.55;">Trash</button>
+          <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Done</button>
+        </div>
+      </div>
+
+      <div class="small-states-grid">
+        <!-- Delete Folder Confirmation -->
+        <section class="mini-dialog-card" aria-labelledby="del-folder-h">
+          <h2 id="del-folder-h" style="margin:0;font-size:var(--text-headline-size);">Move "Fall 2026" and its 7 notebooks to Trash?</h2>
+          <p style="margin:0;font-size:var(--text-footnote-size);color:var(--text-secondary);">The 7 notebooks inside will move to Trash, where you can restore them for 30 days.</p>
+          <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+            <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Cancel</button>
+            <button class="nen-btn nen-btn-danger-solid nen-btn-pill nen-focusable" data-hit>Move to Trash</button>
+          </div>
+        </section>
+
+        <!-- Rename Notebook Dialog -->
+        <section class="mini-dialog-card" aria-labelledby="rename-nb-h">
+          <h2 id="rename-nb-h" style="margin:0;font-size:var(--text-headline-size);">Rename notebook</h2>
+          <div class="nen-field is-focused">
+            <input type="text" value="MATH 204 — Lecture 14" aria-label="Notebook name" />
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+            <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Cancel</button>
+            <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Save</button>
+          </div>
+        </section>
+
+        <!-- Tag Editor Popover -->
+        <section class="mini-dialog-card" aria-labelledby="tag-edit-h" style="grid-column: 1 / -1;">
+          <h2 id="tag-edit-h" style="margin:0;font-size:var(--text-headline-size);">Edit tags for MATH 204 — Lecture 14</h2>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button class="nen-tag-chip is-active nen-focusable" data-hit aria-label="Remove #calculus tag">#calculus <svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-x"/></svg></button>
+            <button class="nen-tag-chip is-active nen-focusable" data-hit aria-label="Remove #exam-prep tag">#exam-prep <svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-x"/></svg></button>
+          </div>
+          <div class="tag-add-row">
+            <div class="nen-field">
+              <input type="text" placeholder="Add a tag…" aria-label="New tag name" />
+            </div>
+            <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Add tag</button>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
 
-  <!-- 5. NEW NOTEBOOK MODAL SHEET (?state=new-notebook) -->
+  <!-- MOVED-TO-TRASH TOAST (?state=trash-toast — R2d) -->
+  <aside class="trash-toast-dock view-section view-trash-toast" aria-label="Notification">
+    <div class="nen-toast nen-glass" role="status" aria-live="polite" style="padding:4px 6px 4px 16px;gap:12px;">
+      <svg class="ico" width="17" height="17" style="color:var(--status-warning);flex-shrink:0;" aria-hidden="true"><use href="#ic-trash"/></svg>
+      <span>MATH 204 was moved to Trash on another device</span>
+      <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Restore</button>
+    </div>
+  </aside>
+
+  <!-- SINGLE-ITEM TRASH DELETE CONFIRMATION (?state=trash-delete-confirm — R2k) -->
+  <div class="nen-scrim view-section view-trash-confirm" role="presentation">
+    <section class="nen-sheet" role="dialog" aria-modal="true" aria-labelledby="trash-del-title" style="width:min(480px, calc(100vw - 40px));">
+      <header class="nen-sheet-head">
+        <h2 class="nen-sheet-title" id="trash-del-title">Delete "CHEM 101 — Draft Outline" permanently?</h2>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-x"/></svg></button>
+      </header>
+      <div class="nen-sheet-body">
+        <p style="margin:0;color:var(--text-secondary);font-size:var(--text-callout-size);">
+          This removes it from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days.
+        </p>
+      </div>
+      <footer class="nen-sheet-foot">
+        <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Cancel</button>
+        <button class="nen-btn nen-btn-danger-solid nen-btn-pill nen-focusable" data-hit>Delete now</button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- NEW NOTEBOOK MODAL SHEET (?state=new-notebook — R5 valid radio roles!) -->
   <div class="nen-scrim view-section view-new-modal" role="presentation">
     <section class="nen-sheet" role="dialog" aria-modal="true" aria-labelledby="new-nb-heading" style="width:min(660px, calc(100vw - 40px));">
       <header class="nen-sheet-head">
-        <h2 class="nen-sheet-title" id="new-nb-heading">New Notebook</h2>
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close"><svg class="ico" width="20" height="20"><use href="#ic-x"/></svg></button>
+        <h2 class="nen-sheet-title" id="new-nb-heading">New notebook</h2>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-x"/></svg></button>
       </header>
 
       <div class="nen-sheet-body">
         <div class="new-nb-grid">
           <!-- Live Cover + Paper Preview -->
           <div style="display:flex;flex-direction:column;gap:8px;">
-            <div class="live-nb-preview paper-ruled" data-paper="ivory">
+            <div class="live-nb-preview paper-ruled" data-paper="ivory" aria-hidden="true">
               <div class="nb-spine" style="background:var(--accent-solid);opacity:0.85;width:10px;"></div>
               <div style="padding-left:8px;">
-                <span style="font-size:11px;font-weight:700;color:var(--text-accent);text-transform:uppercase;letter-spacing:0.04em;">Fall 2026</span>
-                <h3 style="margin:6px 0 0;font-size:1.1rem;line-height:1.25;color:var(--ink-obsidian);">Organic Chemistry Lab</h3>
+                <span style="font-size:var(--text-caption-size);font-weight:700;color:var(--text-accent);text-transform:uppercase;letter-spacing:0.04em;">Fall 2026</span>
+                <div style="margin:6px 0 0;font-size:1.1rem;font-weight:700;line-height:1.25;color:var(--ink-obsidian);">Organic Chemistry Lab</div>
               </div>
-              <div style="padding-left:8px;font-size:11.5px;color:var(--ink-graphite);font-family:var(--font-note-mono);">Warm Ivory · Lined · A4</div>
+              <div style="padding-left:8px;font-size:var(--text-caption-size);color:var(--ink-graphite);font-family:var(--font-note-mono);">Warm Ivory · Lined · A4</div>
             </div>
-            <span style="text-align:center;font-size:11.5px;color:var(--text-secondary);">Live preview</span>
+            <span style="text-align:center;font-size:var(--text-caption-size);color:var(--text-secondary);">Live preview</span>
           </div>
 
           <!-- Form Controls -->
           <div style="display:flex;flex-direction:column;gap:14px;">
             <label style="display:flex;flex-direction:column;gap:6px;">
-              <span class="nen-section-overline">Notebook Title</span>
+              <span class="nen-section-overline">Notebook title</span>
               <div class="nen-field is-focused">
                 <input type="text" value="Organic Chemistry Lab" aria-label="Notebook title" />
               </div>
             </label>
 
             <div style="display:flex;flex-direction:column;gap:6px;">
-              <span class="nen-section-overline">Paper Surface (Decoupled from App Theme)</span>
-              <div class="paper-choice-row" role="radiogroup" aria-label="Paper color">
-                <button class="paper-choice nen-focusable" data-hit data-paper="white" style="background:var(--paper-surface);color:var(--ink-obsidian);">White</button>
-                <button class="paper-choice is-selected nen-focusable" data-hit data-paper="ivory" style="background:var(--paper-surface);color:var(--ink-obsidian);" aria-checked="true">Ivory</button>
-                <button class="paper-choice nen-focusable" data-hit data-paper="lavenderMist" style="background:var(--paper-surface);color:var(--ink-obsidian);">Mist</button>
-                <button class="paper-choice nen-focusable" data-hit data-paper="dark" style="background:var(--paper-surface);color:var(--ink-obsidian);">Slate</button>
-                <button class="paper-choice nen-focusable" data-hit data-paper="oled" style="background:var(--paper-surface);color:var(--ink-obsidian);">OLED</button>
+              <span class="nen-section-overline" id="paper-surface-lbl">Paper color</span>
+              <div class="paper-choice-row" role="radiogroup" aria-labelledby="paper-surface-lbl">
+                <button class="paper-choice nen-focusable" data-hit role="radio" aria-checked="false" data-paper="white" style="background:var(--paper-surface);color:var(--ink-obsidian);">White</button>
+                <button class="paper-choice is-selected nen-focusable" data-hit role="radio" aria-checked="true" data-paper="ivory" style="background:var(--paper-surface);color:var(--ink-obsidian);">Ivory</button>
+                <button class="paper-choice nen-focusable" data-hit role="radio" aria-checked="false" data-paper="lavenderMist" style="background:var(--paper-surface);color:var(--ink-obsidian);">Mist</button>
+                <button class="paper-choice nen-focusable" data-hit role="radio" aria-checked="false" data-paper="dark" style="background:var(--paper-surface);color:var(--ink-obsidian);">Slate</button>
+                <button class="paper-choice nen-focusable" data-hit role="radio" aria-checked="false" data-paper="oled" style="background:var(--paper-surface);color:var(--ink-obsidian);">OLED</button>
               </div>
             </div>
 
             <div style="display:flex;flex-direction:column;gap:6px;">
-              <span class="nen-section-overline">Procedural Template</span>
-              <div class="tpl-grid-mini" role="radiogroup" aria-label="Paper template">
-                <button class="tpl-choice is-selected nen-focusable" data-hit aria-checked="true"><svg class="ico" width="16" height="16"><use href="#ic-align-left"/></svg>Lined</button>
-                <button class="tpl-choice nen-focusable" data-hit><svg class="ico" width="16" height="16"><use href="#ic-layout-grid"/></svg>Grid</button>
-                <button class="tpl-choice nen-focusable" data-hit><svg class="ico" width="16" height="16"><use href="#ic-ellipsis"/></svg>Dot</button>
-                <button class="tpl-choice nen-focusable" data-hit><svg class="ico" width="16" height="16"><use href="#ic-file-text"/></svg>Blank</button>
-                <button class="tpl-choice nen-focusable" data-hit>Cornell</button>
-                <button class="tpl-choice nen-focusable" data-hit>Isometric</button>
-                <button class="tpl-choice nen-focusable" data-hit>Music</button>
-                <button class="tpl-choice nen-focusable" data-hit>Planner</button>
+              <span class="nen-section-overline" id="paper-tpl-lbl">Page template</span>
+              <div class="tpl-grid-mini" role="radiogroup" aria-labelledby="paper-tpl-lbl">
+                <button class="tpl-choice is-selected nen-focusable" data-hit role="radio" aria-checked="true"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-align-left"/></svg>Lined</button>
+                <button class="tpl-choice nen-focusable" data-hit role="radio" aria-checked="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-layout-grid"/></svg>Grid</button>
+                <button class="tpl-choice nen-focusable" data-hit role="radio" aria-checked="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-ellipsis"/></svg>Dot</button>
+                <button class="tpl-choice nen-focusable" data-hit role="radio" aria-checked="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-file-text"/></svg>Blank</button>
+                <button class="tpl-choice nen-focusable" data-hit role="radio" aria-checked="false">Cornell</button>
+                <button class="tpl-choice nen-focusable" data-hit role="radio" aria-checked="false">Isometric</button>
+                <button class="tpl-choice nen-focusable" data-hit role="radio" aria-checked="false">Music</button>
+                <button class="tpl-choice nen-focusable" data-hit role="radio" aria-checked="false">Planner</button>
               </div>
             </div>
 
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="new-nb-meta-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
               <div style="display:flex;flex-direction:column;gap:6px;">
-                <span class="nen-section-overline">Page Size</span>
-                <div class="nen-segmented">
-                  <button class="nen-seg-btn is-active nen-focusable" data-hit>A4</button>
-                  <button class="nen-seg-btn nen-focusable" data-hit>Letter</button>
-                  <button class="nen-seg-btn nen-focusable" data-hit>16:9</button>
+                <span class="nen-section-overline" id="page-size-lbl">Page size</span>
+                <div class="nen-segmented" role="radiogroup" aria-labelledby="page-size-lbl">
+                  <button class="nen-seg-btn is-active nen-focusable" data-hit role="radio" aria-checked="true">A4</button>
+                  <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Letter</button>
+                  <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">16:9</button>
                 </div>
               </div>
               <div style="display:flex;flex-direction:column;gap:6px;">
                 <span class="nen-section-overline">Folder</span>
                 <button class="nen-btn nen-btn-secondary nen-focusable" data-hit style="justify-content:space-between;width:100%;">
-                  <span style="display:inline-flex;align-items:center;gap:6px;"><svg class="ico" width="15" height="15"><use href="#ic-folder"/></svg> Fall 2026</span>
-                  <svg class="ico" width="15" height="15"><use href="#ic-chevron-down"/></svg>
+                  <span style="display:inline-flex;align-items:center;gap:6px;"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-folder"/></svg> Fall 2026</span>
+                  <svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-chevron-down"/></svg>
                 </button>
               </div>
             </div>
@@ -1082,7 +1623,7 @@
 
       <footer class="nen-sheet-foot">
         <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Cancel</button>
-        <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Create Notebook</button>
+        <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Create notebook</button>
       </footer>
     </section>
   </div>
@@ -1091,20 +1632,33 @@
   <script>
     (function () {
       var st = document.documentElement.getAttribute("data-state") || "grid";
-      // Highlight matching sidebar nav item
-      if (st === "trash") {
-        document.getElementById("nav-all").classList.remove("is-active");
-        document.getElementById("nav-trash").classList.add("is-active");
+      var navAll = document.getElementById("nav-all");
+      if (st === "trash" || st === "trash-delete-confirm") {
+        if (navAll) navAll.classList.remove("is-active");
+        var nt = document.getElementById("nav-trash");
+        if (nt) nt.classList.add("is-active");
       } else if (st === "empty-folder") {
-        document.getElementById("nav-all").classList.remove("is-active");
-        document.getElementById("nav-empty-folder").classList.add("is-active");
-      }
-      // Show inline search field below header on narrow/portrait when sidebar is collapsed
-      if (window.innerWidth <= 1023) {
-        var csb = document.getElementById("compact-search-bar");
-        if (csb) csb.style.display = "flex";
-        var dtitle = document.getElementById("desktop-lib-title");
-        if (dtitle) dtitle.style.display = "none";
+        if (navAll) navAll.classList.remove("is-active");
+        var nef = document.getElementById("nav-empty-folder");
+        if (nef) { nef.classList.add("is-active"); nef.setAttribute("aria-selected", "true"); }
+      } else if (st === "folder") {
+        if (navAll) navAll.classList.remove("is-active");
+        var nff = document.getElementById("nav-fall-folder");
+        if (nff) { nff.classList.add("is-active"); nff.setAttribute("aria-selected", "true"); }
+      } else if (st === "first-run") {
+        document.querySelectorAll(".nav-count").forEach(function (el) { el.textContent = "0"; });
+        var foldersTree = document.querySelector("[role='tree']");
+        if (foldersTree && foldersTree.parentElement) foldersTree.parentElement.style.display = "none";
+        var tagCloud = document.querySelector(".tag-cloud");
+        if (tagCloud && tagCloud.parentElement) tagCloud.parentElement.style.display = "none";
+        var footerSync = document.querySelector(".sidebar-footer .nen-status-pill");
+        if (footerSync) {
+          footerSync.classList.remove("st-success");
+          footerSync.style.background = "var(--bg-surface-subtle)";
+          footerSync.style.color = "var(--text-secondary)";
+          footerSync.setAttribute("aria-label", "Sync is off, sync settings");
+          footerSync.innerHTML = '<svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-cloud-backup"/></svg><span>Sync is off</span>';
+        }
       }
     })();
   </script>

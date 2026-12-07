@@ -28,6 +28,13 @@
       root.setAttribute("data-state", state);
     }
 
+    var syncState = params.get("sync");
+    if (syncState) {
+      root.setAttribute("data-sync", syncState);
+    } else if (!root.getAttribute("data-sync")) {
+      root.setAttribute("data-sync", "synced");
+    }
+
     var dock = params.get("dock");
     if (dock === "top" || dock === "bottom" || dock === "left" || dock === "right") {
       root.setAttribute("data-dock", dock);
@@ -49,10 +56,445 @@
       root.setAttribute("data-paper", root.getAttribute("data-theme") === "dark" ? "dark" : "white");
     }
 
-    if (params.get("tinted") === "true") {
-      root.setAttribute("data-tinted-chrome", "true");
+    if (params.get("reduceTransparency") === "true" || params.get("rt") === "true" || params.get("tinted") === "true") {
+      root.setAttribute("data-reduce-transparency", "true");
+    }
+
+    if (params.get("contrast") === "more" || params.get("hc") === "true") {
+      root.setAttribute("data-contrast", "more");
+    }
+
+    if (params.get("penActive") === "true") {
+      root.setAttribute("data-pen-active", "true");
+    }
+
+    var dir = params.get("dir");
+    if (dir === "rtl" || dir === "ltr") {
+      root.setAttribute("dir", dir);
+    }
+
+    var textScale = params.get("textScale") || params.get("zoom");
+    if (textScale) {
+      var pct = parseInt(textScale, 10);
+      if (pct >= 100 && pct <= 300) {
+        root.style.fontSize = pct + "%";
+        root.setAttribute("data-text-scale", String(pct));
+      }
+    }
+
+    var customTitle = params.get("title");
+    if (customTitle) {
+      root.setAttribute("data-title", customTitle);
+    }
+
+    updateWidthAndTextAttrs();
+  }
+
+  function computeWidthClass(w) {
+    if (w <= 506) return "compact";
+    if (w <= 743) return "medium";
+    if (w <= 1023) return "regular";
+    if (w <= 1365) return "expanded";
+    return "wide";
+  }
+
+  // Exact mirror of docs/design/toolbar-rows.json (verified 1:1 by gate_d2f_layout.py)
+  var TOOLBAR_GEOMETRY = {
+    leftInset: 80,
+    rightInset: 20,
+    compactEdgeInset: 20,
+    target: 44,
+    undoRedoGap: 8,
+    separator: 5,
+    verticalSeparator: 7,
+    islandChrome: 10,
+    compactIslandChrome: 6,
+    islandGap: 6,
+    titleMin: 64,
+    syncChipShortMax: 116,
+    syncChipWideMax: 190
+  };
+
+  var HORIZONTAL_ROWS = [
+    {
+      id: "compact-320", layout: "unified", minWidth: 320, maxWidth: 374,
+      syncPresentation: "moreBadge", syncLabelStyle: "none",
+      left: [], center: ["back", "pen", "eraser", "lasso", "undo", "more"], right: [],
+      bottomCorner: ["pagePill"],
+      moreItems: ["highlighter", "shapes", "text", "image", "previousTool", "preset1", "preset2", "preset3", "preset4", "redo", "record", "addPage", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "compact-375", layout: "unified", minWidth: 375, maxWidth: 413,
+      syncPresentation: "moreBadge", syncLabelStyle: "none",
+      left: [], center: ["back", "pen", "highlighter", "eraser", "lasso", "undo", "more"], right: [],
+      bottomCorner: ["pagePill"],
+      moreItems: ["shapes", "text", "image", "previousTool", "preset1", "preset2", "preset3", "preset4", "redo", "record", "addPage", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "compact-414", layout: "unified", minWidth: 414, maxWidth: 506,
+      syncPresentation: "moreBadge", syncLabelStyle: "none",
+      left: [], center: ["back", "pen", "highlighter", "eraser", "lasso", "undo", "redo", "more"], right: [],
+      bottomCorner: ["pagePill"],
+      moreItems: ["shapes", "text", "image", "previousTool", "preset1", "preset2", "preset3", "preset4", "record", "addPage", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "medium-507", layout: "unified", minWidth: 507, maxWidth: 523,
+      syncPresentation: "icon", syncLabelStyle: "none",
+      left: [], center: ["back", "sync", "pen", "eraser", "lasso", "separator", "undo", "redo", "more"], right: [],
+      bottomCorner: ["pagePill"],
+      moreItems: ["highlighter", "shapes", "text", "image", "previousTool", "preset1", "preset2", "preset3", "preset4", "record", "addPage", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "medium-524", layout: "unified", minWidth: 524, maxWidth: 572,
+      syncPresentation: "icon", syncLabelStyle: "none",
+      left: [], center: ["back", "sync", "separator", "pen", "highlighter", "eraser", "lasso", "separator", "undo", "redo", "more"], right: [],
+      bottomCorner: ["pagePill"],
+      moreItems: ["shapes", "text", "image", "previousTool", "preset1", "preset2", "preset3", "preset4", "record", "addPage", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "medium-573", layout: "unified", minWidth: 573, maxWidth: 616,
+      syncPresentation: "icon", syncLabelStyle: "none",
+      left: [], center: ["back", "sync", "separator", "pen", "highlighter", "eraser", "lasso", "separator", "previousTool", "separator", "undo", "redo", "more"], right: [],
+      bottomCorner: ["pagePill"],
+      moreItems: ["shapes", "text", "image", "preset1", "preset2", "preset3", "preset4", "record", "addPage", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "medium-617", layout: "unified", minWidth: 617, maxWidth: 660,
+      syncPresentation: "icon", syncLabelStyle: "none",
+      left: [], center: ["back", "sync", "separator", "pen", "highlighter", "eraser", "lasso", "shapes", "separator", "previousTool", "separator", "undo", "redo", "more"], right: [],
+      bottomCorner: ["pagePill"],
+      moreItems: ["text", "image", "preset1", "preset2", "preset3", "preset4", "record", "addPage", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "medium-661", layout: "unified", minWidth: 661, maxWidth: 704,
+      syncPresentation: "icon", syncLabelStyle: "none",
+      left: [], center: ["back", "sync", "separator", "pen", "highlighter", "eraser", "lasso", "shapes", "separator", "previousTool", "preset1", "separator", "undo", "redo", "more"], right: [],
+      bottomCorner: ["pagePill"],
+      moreItems: ["text", "image", "preset2", "preset3", "preset4", "record", "addPage", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "medium-705", layout: "unified", minWidth: 705, maxWidth: 743,
+      syncPresentation: "icon", syncLabelStyle: "none",
+      left: [], center: ["back", "sync", "separator", "pen", "highlighter", "eraser", "lasso", "shapes", "separator", "previousTool", "preset1", "separator", "undo", "redo", "record", "more"], right: [],
+      bottomCorner: ["pagePill"],
+      moreItems: ["text", "image", "preset2", "preset3", "preset4", "addPage", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "regular-744", layout: "three-island", minWidth: 744, maxWidth: 775,
+      syncPresentation: "icon", syncLabelStyle: "none",
+      left: ["back", "sync"], center: ["pen", "highlighter", "eraser", "lasso", "shapes", "separator", "previousTool", "preset1", "separator", "undo", "redo"], right: ["record", "more"],
+      bottomCorner: ["pagePill", "addPage"],
+      moreItems: ["text", "image", "preset2", "preset3", "preset4", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "regular-776", layout: "three-island", minWidth: 776, maxWidth: 911,
+      syncPresentation: "icon", syncLabelStyle: "none",
+      left: ["back", "sync"], center: ["pen", "highlighter", "eraser", "lasso", "shapes", "separator", "previousTool", "preset1", "preset2", "separator", "undo", "redo"], right: ["record", "more"],
+      bottomCorner: ["pagePill", "addPage"],
+      moreItems: ["text", "image", "preset3", "preset4", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "regular-912", layout: "three-island", minWidth: 912, maxWidth: 955,
+      syncPresentation: "chip", syncLabelStyle: "short",
+      left: ["back", "title", "sync"], center: ["pen", "highlighter", "eraser", "lasso", "shapes", "separator", "previousTool", "preset1", "preset2", "separator", "undo", "redo"], right: ["record", "more"],
+      bottomCorner: ["pagePill", "addPage"],
+      moreItems: ["text", "image", "preset3", "preset4", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "regular-956", layout: "three-island", minWidth: 956, maxWidth: 999,
+      syncPresentation: "chip", syncLabelStyle: "short",
+      left: ["back", "title", "sync"], center: ["pen", "highlighter", "eraser", "lasso", "shapes", "text", "separator", "previousTool", "preset1", "preset2", "separator", "undo", "redo"], right: ["record", "more"],
+      bottomCorner: ["pagePill", "addPage"],
+      moreItems: ["image", "preset3", "preset4", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "row-1000", layout: "three-island", minWidth: 1000, maxWidth: 1043,
+      syncPresentation: "chip", syncLabelStyle: "short",
+      left: ["back", "title", "sync"], center: ["pen", "highlighter", "eraser", "lasso", "shapes", "text", "separator", "previousTool", "preset1", "preset2", "preset3", "separator", "undo", "redo"], right: ["record", "more"],
+      bottomCorner: ["pagePill", "addPage"],
+      moreItems: ["image", "preset4", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "expanded-1044", layout: "three-island", minWidth: 1044, maxWidth: 1087,
+      syncPresentation: "chip", syncLabelStyle: "short",
+      left: ["back", "title", "sync"], center: ["pen", "highlighter", "eraser", "lasso", "shapes", "text", "image", "separator", "previousTool", "preset1", "preset2", "preset3", "separator", "undo", "redo"], right: ["record", "more"],
+      bottomCorner: ["pagePill", "addPage"],
+      moreItems: ["preset4", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "expanded-1088", layout: "three-island", minWidth: 1088, maxWidth: 1179,
+      syncPresentation: "chip", syncLabelStyle: "short",
+      left: ["back", "title", "sync"], center: ["pen", "highlighter", "eraser", "lasso", "shapes", "text", "image", "separator", "previousTool", "preset1", "preset2", "preset3", "separator", "undo", "redo"], right: ["record", "addPage", "more"],
+      bottomCorner: ["pagePill"],
+      moreItems: ["preset4", "pageNavigator", "share", "focus"]
+    },
+    {
+      id: "expanded-1180", layout: "three-island", minWidth: 1180, maxWidth: 1365,
+      syncPresentation: "chip", syncLabelStyle: "short",
+      left: ["back", "title", "sync"], center: ["pen", "highlighter", "eraser", "lasso", "shapes", "text", "image", "separator", "previousTool", "preset1", "preset2", "preset3", "separator", "undo", "redo"], right: ["record", "addPage", "share", "focus", "more"],
+      bottomCorner: ["pagePill"],
+      moreItems: ["preset4", "pageNavigator"]
+    },
+    {
+      id: "wide-1366", layout: "three-island", minWidth: 1366, maxWidth: null,
+      syncPresentation: "chip", syncLabelStyle: "full",
+      left: ["back", "title", "sync"], center: ["pen", "highlighter", "eraser", "lasso", "shapes", "text", "image", "separator", "previousTool", "preset1", "preset2", "preset3", "preset4", "separator", "undo", "redo"], right: ["record", "addPage", "pageNavigator", "share", "focus", "more"],
+      bottomCorner: ["pagePill"],
+      moreItems: []
+    }
+  ];
+
+  var VERTICAL_ROWS = [
+    { id: "vertical-409", minHeight: 409, maxHeight: 547, items: ["pen", "highlighter", "eraser", "lasso", "separator", "undo", "redo"], moreItems: ["shapes", "text", "image", "previousTool", "preset1", "preset2", "preset3", "preset4"] },
+    { id: "vertical-548", minHeight: 548, maxHeight: 591, items: ["pen", "highlighter", "eraser", "lasso", "shapes", "separator", "previousTool", "preset1", "separator", "undo", "redo"], moreItems: ["text", "image", "preset2", "preset3", "preset4"] },
+    { id: "vertical-592", minHeight: 592, maxHeight: 635, items: ["pen", "highlighter", "eraser", "lasso", "shapes", "separator", "previousTool", "preset1", "preset2", "separator", "undo", "redo"], moreItems: ["text", "image", "preset3", "preset4"] },
+    { id: "vertical-636", minHeight: 636, maxHeight: 679, items: ["pen", "highlighter", "eraser", "lasso", "shapes", "text", "separator", "previousTool", "preset1", "preset2", "separator", "undo", "redo"], moreItems: ["image", "preset3", "preset4"] },
+    { id: "vertical-680", minHeight: 680, maxHeight: 723, items: ["pen", "highlighter", "eraser", "lasso", "shapes", "text", "separator", "previousTool", "preset1", "preset2", "preset3", "separator", "undo", "redo"], moreItems: ["image", "preset4"] },
+    { id: "vertical-724", minHeight: 724, maxHeight: 767, items: ["pen", "highlighter", "eraser", "lasso", "shapes", "text", "image", "separator", "previousTool", "preset1", "preset2", "preset3", "separator", "undo", "redo"], moreItems: ["preset4"] },
+    { id: "vertical-768", minHeight: 768, maxHeight: null, items: ["pen", "highlighter", "eraser", "lasso", "shapes", "text", "image", "separator", "previousTool", "preset1", "preset2", "preset3", "preset4", "separator", "undo", "redo"], moreItems: [] }
+  ];
+
+  function getActiveToolbarRow(w) {
+    var width = typeof w === "number" ? w : (window.innerWidth || 1180);
+    for (var i = HORIZONTAL_ROWS.length - 1; i >= 0; i--) {
+      if (width >= HORIZONTAL_ROWS[i].minWidth) return HORIZONTAL_ROWS[i];
+    }
+    return HORIZONTAL_ROWS[0];
+  }
+
+  function getActiveVerticalRow(h) {
+    var height = typeof h === "number" ? h : (window.innerHeight || 820);
+    for (var i = VERTICAL_ROWS.length - 1; i >= 0; i--) {
+      if (height >= VERTICAL_ROWS[i].minHeight) return VERTICAL_ROWS[i];
+    }
+    return VERTICAL_ROWS[0];
+  }
+
+  function measureItemsWidth(items, isCompact) {
+    var g = TOOLBAR_GEOMETRY;
+    var w = isCompact ? g.compactIslandChrome : g.islandChrome;
+    var hasUndo = items.indexOf("undo") >= 0;
+    var hasRedo = items.indexOf("redo") >= 0;
+    for (var i = 0; i < items.length; i++) {
+      w += items[i] === "separator" ? g.separator : g.target;
+    }
+    if (hasUndo && hasRedo) w += g.undoRedoGap;
+    return w;
+  }
+
+  var _lastToolbarMount = null;
+
+  function updateWidthAndTextAttrs() {
+    var root = document.documentElement;
+    var w = window.innerWidth || 1180;
+    var row = getActiveToolbarRow(w);
+    root.setAttribute("data-width", computeWidthClass(w));
+    root.setAttribute("data-toolbar-row", row.id);
+    root.setAttribute("data-bottom-add-page", row.bottomCorner.indexOf("addPage") >= 0 ? "true" : "false");
+    var fs = parseFloat(window.getComputedStyle(root).fontSize) || 16;
+    if (fs >= 24) {
+      root.setAttribute("data-large-text", "true");
+    } else {
+      root.removeAttribute("data-large-text");
+    }
+    if (_lastToolbarMount) {
+      renderEditorToolbar(_lastToolbarMount.container, _lastToolbarMount.opts);
     }
   }
+
+  function getSyncMeta(syncState, labelStyle) {
+    var shortStyle = labelStyle === "short";
+    var map = {
+      off:       { icon: "",                              cls: "",           label: "",                                              aria: "" },
+      syncing:   { icon: "#ic-refresh-cw",                cls: "st-info",    label: "Syncing…",                                      aria: "Syncing…, sync details" },
+      synced:    { icon: "#ic-cloud-check",               cls: "st-success", label: "Synced",                                        aria: "Synced, sync details" },
+      offline:   { icon: "#ic-cloud-off",                 cls: "st-warning", label: "Offline",                                       aria: "Offline · 4 changes saved on this iPad, sync details" },
+      reconnect: {
+        icon: "#ic-cloud-exclamation-point",
+        cls: "st-warning",
+        label: shortStyle ? "Reconnect" : "Reconnect Google Drive",
+        aria: shortStyle ? "Reconnect, Google Drive" : "Reconnect Google Drive"
+      },
+      error: {
+        icon: "#ic-triangle-exclamation-point",
+        cls: "st-danger",
+        label: shortStyle ? "Sync issue" : "Sync needs attention",
+        aria: shortStyle ? "Sync issue, sync needs attention, sync details" : "Sync needs attention, sync details"
+      }
+    };
+    return map[syncState] || map.synced;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function renderEditorToolbar(container, opts) {
+    if (!container) return;
+    opts = opts || {};
+    _lastToolbarMount = { container: container, opts: opts };
+
+    var root = document.documentElement;
+    var w = window.innerWidth || 1180;
+    var h = window.innerHeight || 820;
+    var dock = root.getAttribute("data-dock") || "top";
+    var isVertical = (dock === "left" || dock === "right") && w >= 744;
+    var row = getActiveToolbarRow(w);
+    var vrow = isVertical ? getActiveVerticalRow(h) : null;
+
+    var syncState = opts.syncState || root.getAttribute("data-sync") || "synced";
+    var title = root.getAttribute("data-title") || opts.title || "MATH 204";
+    var activeTool = opts.activeTool || "pen";
+    var popoverExpanded = opts.syncExpanded ? "true" : "false";
+    var moreExpanded = opts.moreExpanded ? "true" : "false";
+    var sm = getSyncMeta(syncState, row.syncLabelStyle);
+    var showMoreBadge = (row.syncPresentation === "moreBadge") && (syncState === "reconnect" || syncState === "error");
+    var moreBadgeHtml = showMoreBadge
+      ? '<span class="more-sync-badge ' + (syncState === "error" ? "is-danger" : "is-warning") + '" aria-hidden="true"></span>'
+      : '';
+    var moreAria = showMoreBadge ? ("More options, " + getSyncMeta(syncState, "full").label) : "More options";
+
+    root.setAttribute("data-toolbar-row", row.id);
+    root.setAttribute("data-bottom-add-page", row.bottomCorner.indexOf("addPage") >= 0 ? "true" : "false");
+    container.setAttribute("data-toolbar-row", row.id);
+    if (vrow) {
+      container.setAttribute("data-vertical-row", vrow.id);
+    } else {
+      container.removeAttribute("data-vertical-row");
+    }
+    container.classList.toggle("is-unified", row.layout === "unified");
+    container.classList.toggle("is-compact", row.minWidth < 507);
+
+    function renderItem(id) {
+      switch (id) {
+        case "back":
+          return '<button class="nen-tool-btn nen-focusable" data-item-id="back" data-hit aria-label="Back to Library" title="Back to Library"><svg class="ico ico-directional" width="20" height="20" aria-hidden="true"><use href="#ic-chevron-left"/></svg></button>';
+        case "title":
+          return '<span class="doc-title-label" id="doc-title-label" data-item-id="title">' + escapeHtml(title) + '</span>';
+        case "sync":
+          if (syncState === "off") return "";
+          if (row.syncPresentation === "chip") {
+            return '<button class="nen-sync-chip ' + sm.cls + ' nen-focusable" data-item-id="sync" data-hit aria-expanded="' + popoverExpanded + '" aria-label="' + escapeHtml(sm.aria) + '"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="' + sm.icon + '"/></svg><span class="sync-chip-text">' + escapeHtml(sm.label) + '</span></button>';
+          }
+          return '<button class="nen-tool-btn nen-sync-icon-btn ' + sm.cls + ' nen-focusable" data-item-id="sync" data-hit aria-expanded="' + popoverExpanded + '" aria-label="' + escapeHtml(sm.aria) + '"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="' + sm.icon + '"/></svg></button>';
+        case "pen": {
+          var sel = activeTool === "pen";
+          return '<button id="tool-pen" class="nen-tool-btn ' + (sel ? 'is-selected ' : '') + 'nen-focusable" data-item-id="pen" data-hit aria-pressed="' + sel + '" aria-label="Pen, Lavender, 2 pt — tap again for options"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#cg-fountain-pen"/></svg><span class="nen-ink-bar" style="background:var(--ink-lavender)"></span></button>';
+        }
+        case "highlighter": {
+          var sel = activeTool === "hl" || activeTool === "highlighter";
+          return '<button id="tool-hl" class="nen-tool-btn ' + (sel ? 'is-selected ' : '') + 'nen-focusable" data-item-id="highlighter" data-hit aria-pressed="' + sel + '" aria-label="Highlighter (H)"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-highlighter"/></svg><span class="nen-ink-bar" style="background:var(--hl-yellow)"></span></button>';
+        }
+        case "eraser": {
+          var sel = activeTool === "eraser";
+          return '<button id="tool-eraser" class="nen-tool-btn ' + (sel ? 'is-selected ' : '') + 'nen-focusable" data-item-id="eraser" data-hit aria-pressed="' + sel + '" aria-label="Eraser (E)"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-eraser"/></svg></button>';
+        }
+        case "lasso": {
+          var sel = activeTool === "lasso";
+          return '<button id="tool-lasso" class="nen-tool-btn ' + (sel ? 'is-selected ' : '') + 'nen-focusable" data-item-id="lasso" data-hit aria-pressed="' + sel + '" aria-label="Lasso (L)"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-lasso"/></svg></button>';
+        }
+        case "shapes": {
+          var sel = activeTool === "shapes";
+          return '<button id="tool-shapes" class="nen-tool-btn ' + (sel ? 'is-selected ' : '') + 'nen-focusable" data-item-id="shapes" data-hit aria-pressed="' + sel + '" aria-label="Shapes (S)"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-shapes"/></svg></button>';
+        }
+        case "text": {
+          var sel = activeTool === "text";
+          return '<button id="tool-text" class="nen-tool-btn ' + (sel ? 'is-selected ' : '') + 'nen-focusable" data-item-id="text" data-hit aria-pressed="' + sel + '" aria-label="Text box (T)"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-type"/></svg></button>';
+        }
+        case "image": {
+          var sel = activeTool === "image";
+          return '<button id="tool-image" class="nen-tool-btn ' + (sel ? 'is-selected ' : '') + 'nen-focusable" data-item-id="image" data-hit aria-pressed="' + sel + '" aria-label="Insert image"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-image-plus"/></svg></button>';
+        }
+        case "previousTool":
+          return '<button class="nen-tool-btn is-accent-subtle nen-focusable" data-item-id="previousTool" data-hit aria-label="Switch back to previous tool (X)" title="Switch back to previous tool"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-arrow-left-right"/></svg></button>';
+        case "preset1":
+          return '<button class="nen-preset-slot is-selected nen-focusable" data-item-id="preset1" data-hit aria-pressed="true" aria-label="Favorite preset 1: Ballpoint, Obsidian, 1.5 pt"><span class="nen-preset-dot" style="background:var(--ink-obsidian);width:9px;height:9px;"></span></button>';
+        case "preset2":
+          return '<button class="nen-preset-slot nen-focusable" data-item-id="preset2" data-hit aria-pressed="false" aria-label="Favorite preset 2: Fountain, Lavender, 2 pt"><span class="nen-preset-dot" style="background:var(--ink-lavender);width:12px;height:12px;"></span></button>';
+        case "preset3":
+          return '<button class="nen-preset-slot nen-focusable" data-item-id="preset3" data-hit aria-pressed="false" aria-label="Favorite preset 3: Highlighter, Sunbeam Yellow"><span class="nen-preset-hl" style="background:var(--hl-yellow);"></span></button>';
+        case "preset4":
+          return '<button class="nen-preset-slot nen-focusable" data-item-id="preset4" data-hit aria-pressed="false" aria-label="Favorite preset 4: Fineliner, Deep Teal, 1.8 pt"><span class="nen-preset-dot" style="background:var(--ink-teal);width:10px;height:10px;"></span></button>';
+        case "undo":
+          return '<button class="nen-tool-btn nen-focusable" data-item-id="undo" data-hit aria-label="Undo (⌘Z)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-undo-2"/></svg></button>';
+        case "redo":
+          return '<button class="nen-tool-btn nen-focusable" data-item-id="redo" data-hit aria-label="Redo (⇧⌘Z)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-redo-2"/></svg></button>';
+        case "record":
+          return '<button class="nen-tool-btn nen-focusable" data-item-id="record" data-hit aria-label="Record audio"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-mic"/></svg></button>';
+        case "addPage":
+          return '<button class="nen-tool-btn nen-focusable" data-item-id="addPage" data-hit aria-label="Add page"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-file-plus"/></svg></button>';
+        case "pageNavigator":
+          return '<button class="nen-tool-btn nen-focusable" data-item-id="pageNavigator" data-hit aria-label="Open page navigator"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-panel-right"/></svg></button>';
+        case "share":
+          return '<button class="nen-tool-btn nen-focusable" data-item-id="share" data-hit aria-label="Share and export"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-share"/></svg></button>';
+        case "focus":
+          return '<button class="nen-tool-btn nen-focusable" data-item-id="focus" data-hit aria-label="Focus mode (⌘.)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#cg-focus-mode"/></svg></button>';
+        case "more":
+          return '<button class="nen-tool-btn nen-focusable" data-item-id="more" data-hit aria-label="' + escapeHtml(moreAria) + '" aria-expanded="' + moreExpanded + '"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-ellipsis"/></svg>' + moreBadgeHtml + '</button>';
+        case "separator":
+          return '<span class="nen-capsule-sep" data-item-id="separator" aria-hidden="true"></span>';
+        default:
+          return "";
+      }
+    }
+
+    function renderItemSequence(list) {
+      var html = "";
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] === "undo" && list[i + 1] === "redo") {
+          html += '<div class="nen-history-pair">' + renderItem("undo") + renderItem("redo") + '</div>';
+          i++;
+        } else {
+          html += renderItem(list[i]);
+        }
+      }
+      return html;
+    }
+
+    if (row.layout === "unified") {
+      container.innerHTML =
+        '<div class="chrome-island center-capsule nen-glass nen-palm-guarded" role="toolbar" aria-label="Writing tools" aria-orientation="horizontal">' +
+          renderItemSequence(row.center) +
+        '</div>';
+    } else {
+      var g = TOOLBAR_GEOMETRY;
+      var avail = w - g.leftInset - g.rightInset;
+      var centerItems = isVertical ? vrow.items : row.center;
+      var centerW = isVertical ? 0 : measureItemsWidth(row.center, false);
+      var rightW = measureItemsWidth(row.right, false);
+      var leftMinW = row.syncPresentation === "chip"
+        ? (g.islandChrome + g.target + g.titleMin + (row.syncLabelStyle === "full" ? g.syncChipWideMax : g.syncChipShortMax))
+        : (g.islandChrome + g.target + g.target);
+      var maxLeftAvail = isVertical ? Math.max(leftMinW, avail - rightW - g.islandGap) : Math.max(leftMinW, avail - centerW - rightW - 2 * g.islandGap);
+      // Deterministic width for .left-slot (depends ONLY on viewport width & row, never on sync state or title length)
+      var leftSlotW = row.syncPresentation === "chip"
+        ? Math.min(maxLeftAvail, leftMinW + 120)
+        : leftMinW;
+
+      container.innerHTML =
+        '<div class="left-slot" style="width:' + leftSlotW + 'px;">' +
+          '<div class="chrome-island left-island nen-glass nen-palm-guarded">' +
+            renderItemSequence(row.left) +
+          '</div>' +
+        '</div>' +
+        '<div class="chrome-island center-capsule nen-glass nen-palm-guarded" role="toolbar" aria-label="Writing tools" aria-orientation="' + (isVertical ? 'vertical' : 'horizontal') + '">' +
+          renderItemSequence(centerItems) +
+        '</div>' +
+        '<div class="chrome-island right-island nen-glass nen-palm-guarded">' +
+          renderItemSequence(row.right) +
+        '</div>';
+    }
+  }
+
+  window.NenKit = {
+    updateWidthAndTextAttrs: updateWidthAndTextAttrs,
+    renderEditorToolbar: renderEditorToolbar,
+    getSyncMeta: getSyncMeta,
+    getActiveToolbarRow: getActiveToolbarRow,
+    getActiveVerticalRow: getActiveVerticalRow,
+    HORIZONTAL_ROWS: HORIZONTAL_ROWS,
+    VERTICAL_ROWS: VERTICAL_ROWS
+  };
 
   function injectSprite() {
     if (document.getElementById("nen-svg-sprite")) return;
@@ -101,12 +543,15 @@
   }
 
   applyParams();
+  window.addEventListener("resize", updateWidthAndTextAttrs);
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
+      updateWidthAndTextAttrs();
       injectSprite();
       wireInteractiveControls();
     });
   } else {
+    updateWidthAndTextAttrs();
     injectSprite();
     wireInteractiveControls();
   }

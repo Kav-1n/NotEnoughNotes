@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" data-theme="light" data-state="navigator">
+<html lang="en" data-theme="light" data-state="navigator" data-sync="synced">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NotEnoughNotes — Page Navigator &amp; Manager (D2)</title>
+  <title>NotEnoughNotes — Page Navigator &amp; Manager (D2f)</title>
   <link rel="stylesheet" href="./kit.css" />
   <style>
     body {
@@ -12,49 +12,28 @@
       overflow-x: hidden;
     }
 
-    .top-bar-row {
-      position: fixed;
-      top: 20px;
-      left: 80px;
-      right: 20px;
-      height: var(--size-toolbar-height);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      z-index: var(--z-toolbar);
-      pointer-events: none;
-    }
-    .top-bar-row > * { pointer-events: auto; }
-    .chrome-pill {
-      height: var(--size-toolbar-height);
-      padding: 4px;
-      border-radius: var(--radius-full);
-      display: inline-flex;
-      align-items: center;
-    }
-
     /* Main paper shifted subtly clear while drawer floats on right */
     .canvas-stage {
       padding: 86px 390px 80px 36px;
       display: flex;
       justify-content: center;
+      min-width: 0;
+      width: 100%;
     }
 
     .active-paper {
       width: 100%;
       max-width: 720px;
-      min-height: 670px;
-      padding: 30px 40px 32px 68px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
+      aspect-ratio: 740 / 560;
+      padding: 0;
+      position: relative;
     }
 
     /* Slide-over Page Navigator Lavender Glass Drawer */
     .page-nav-drawer {
       position: fixed;
       top: 84px;
-      right: 20px;
+      inset-inline-end: 20px;
       bottom: 24px;
       width: 356px;
       border-radius: var(--radius-xl);
@@ -83,10 +62,19 @@
       padding: 10px 14px 6px;
     }
 
+    .nav-zoom-bar {
+      padding: 6px 14px 8px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
     .nav-thumb-scroll {
       flex: 1;
       overflow-y: auto;
-      padding: 8px 14px 14px;
+      padding: 10px 14px 14px;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
@@ -101,6 +89,7 @@
     }
 
     .thumb-preview {
+      direction: ltr;
       aspect-ratio: 3 / 3.85;
       border-radius: var(--radius-sm);
       background-color: var(--paper-surface);
@@ -143,7 +132,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding-left: 4px;
+      padding-inline-start: 4px;
     }
 
     .thumb-num {
@@ -174,17 +163,17 @@
     .page-action-menu {
       position: fixed;
       top: 256px;
-      right: 388px;
+      inset-inline-end: 388px;
       width: 236px;
       z-index: var(--z-popover);
     }
 
-    /* Paper & Template Quick Strip at bottom-left of canvas for visual clarity */
+    /* Paper & Template Quick Strip at non-writing bottom-left */
     .template-mini-card {
       position: fixed;
       bottom: 24px;
-      left: 24px;
-      padding: 10px 14px;
+      inset-inline-start: 20px;
+      padding: 8px 14px;
       border-radius: var(--radius-lg);
       display: flex;
       align-items: center;
@@ -192,187 +181,227 @@
       z-index: var(--z-page-chrome);
     }
 
-    .paper-chip-mini {
-      width: 26px;
-      height: 26px;
-      border-radius: var(--radius-full);
-      border: 1.5px solid var(--border-control);
+    @media (max-width: 960px) {
+      .canvas-stage {
+        padding: 86px 20px 100px;
+      }
+      .page-nav-drawer {
+        width: min(356px, calc(100vw - 40px));
+      }
+      .page-action-menu {
+        inset-inline-end: 20px;
+        top: 264px;
+        width: min(236px, calc(100vw - 40px));
+      }
+    }
+
+    @media (max-width: 743px) {
+      .template-mini-card {
+        display: none;
+      }
+    }
+
+    @media (max-width: 506px) {
+      .canvas-stage {
+        padding: 108px 16px 90px;
+      }
+      .page-nav-drawer {
+        top: 108px;
+        inset-inline-end: 20px;
+        width: calc(100vw - 40px);
+      }
+      .page-action-menu {
+        top: 292px;
+        inset-inline-end: 20px;
+        width: calc(100vw - 40px);
+      }
+      .nav-zoom-bar {
+        flex-wrap: wrap;
+      }
+      .nav-drawer-tabs .nen-seg-btn {
+        padding: 0 6px;
+        font-size: var(--text-caption-size);
+      }
     }
   </style>
 </head>
 <body>
+  <a class="nen-skip-link" href="#pages-drawer">Skip to page navigator</a>
   <div class="ipad-traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
 
-  <header class="top-bar-row" aria-label="Editor toolbar">
-    <div class="chrome-pill nen-glass" data-chrome>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Back to Library"><svg class="ico" width="20" height="20"><use href="#ic-chevron-left"/></svg></button>
-      <span style="padding:0 12px 0 4px;font-size:var(--text-subhead-size);font-weight:600;">MATH 204</span>
-    </div>
+  <!-- Shared Top Editor Chrome -->
+  <header class="editor-top-row" id="pages-editor-bar" aria-label="Document controls"></header>
 
-    <div class="chrome-pill nen-glass" data-chrome role="toolbar" aria-label="Writing tools">
-      <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-label="Pen"><svg class="ico" width="20" height="20"><use href="#cg-fountain-pen"/></svg><span class="nen-ink-bar" style="background:var(--ink-lavender)"></span></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Highlighter"><svg class="ico" width="20" height="20"><use href="#ic-highlighter"/></svg></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Eraser"><svg class="ico" width="20" height="20"><use href="#ic-eraser"/></svg></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Lasso"><svg class="ico" width="20" height="20"><use href="#ic-lasso"/></svg></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Shapes"><svg class="ico" width="20" height="20"><use href="#ic-shapes"/></svg></button>
-      <span class="nen-capsule-sep"></span>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Undo"><svg class="ico" width="19" height="19"><use href="#ic-undo-2"/></svg></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Redo"><svg class="ico" width="19" height="19"><use href="#ic-redo-2"/></svg></button>
-    </div>
-
-    <div class="chrome-pill nen-glass" data-chrome>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Record audio"><svg class="ico" width="19" height="19"><use href="#ic-mic"/></svg></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Add page"><svg class="ico" width="19" height="19"><use href="#ic-file-plus"/></svg></button>
-      <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-pressed="true" aria-label="Page navigator open"><svg class="ico" width="19" height="19"><use href="#ic-panel-right"/></svg></button>
-      <button class="nen-tool-btn nen-focusable" data-hit aria-label="More"><svg class="ico" width="19" height="19"><use href="#ic-ellipsis"/></svg></button>
-    </div>
-  </header>
-
-  <main class="canvas-stage" aria-label="Active page preview">
-    <article class="paper-sheet paper-ruled active-paper">
-      <div class="paper-margin-rule"></div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:var(--ink-graphite);">
-        <span>MATH 204 · Lecture 14</span>
-        <span>Dec 6, 2026 · Page 3 of 8</span>
-      </div>
-      <h1 style="margin:0;font-size:1.85rem;color:var(--ink-lavender-display);">Calculus notes</h1>
-      <p style="margin:-4px 0 0;font-family:var(--font-note-serif);font-style:italic;font-size:1.25rem;">Integration by parts — reversing the product rule</p>
-      <p style="margin:12px 0 0;font-family:var(--font-note-serif);font-size:2rem;">∫ u dv = uv − ∫ v du</p>
-      <p style="margin:8px 0 0;font-family:var(--font-note-hand);font-size:1.2rem;color:var(--ink-cobalt);">Let u = x → du = dx · dv = eˣ dx → v = eˣ</p>
-      <p style="margin:6px 0 0;font-family:var(--font-note-hand);font-size:1.15rem;color:var(--ink-forest);">Check d/dx: (x − 1)eˣ + eˣ = x eˣ ✓</p>
+  <main class="canvas-stage" id="pages-main" tabindex="-1" aria-label="Active page preview">
+    <h1 class="sr-only">MATH 204 — Page Navigator</h1>
+    <article class="paper-sheet paper-ruled active-paper" aria-label="Page 3 of 8">
+      <div class="paper-margin-rule" aria-hidden="true"></div>
+      <svg viewBox="0 0 740 560" style="width:100%;height:100%;display:block;" role="img" aria-label="Page 3: Calculus notes, Integration by parts">
+        <text x="72" y="64" fill="var(--ink-lavender-display)" font-family="var(--font-ui)" font-size="31" font-weight="700">Calculus notes</text>
+        <text x="72" y="96" fill="var(--ink-obsidian)" font-family="var(--font-note-serif)" font-style="italic" font-size="21">Integration by parts — reversing the product rule</text>
+        <text x="72" y="168" fill="var(--ink-obsidian)" font-family="var(--font-note-serif)" font-size="36">∫ u dv  =  uv  −  ∫ v du</text>
+        <text x="72" y="232" fill="var(--ink-cobalt)" font-family="var(--font-note-hand)" font-size="21">Let u = x → du = dx · dv = eˣ dx → v = eˣ</text>
+        <text x="72" y="276" fill="var(--ink-forest)" font-family="var(--font-note-hand)" font-size="19">Check d/dx: (x − 1)eˣ + eˣ = x eˣ ✓</text>
+      </svg>
     </article>
   </main>
 
-  <!-- Quiet Add-Page / Paper Status Card -->
-  <div class="template-mini-card nen-glass">
-    <span class="nen-section-overline">Page 3 Paper</span>
+  <!-- Quiet Paper Status Card -->
+  <aside class="template-mini-card nen-glass" aria-label="Page 3 paper settings">
+    <span class="nen-section-overline">Page 3 paper</span>
     <span style="font-size:var(--text-footnote-size);font-weight:600;color:var(--text-primary);">Crisp White · College Ruled · A4</span>
     <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Change…</button>
-  </div>
+  </aside>
 
-  <!-- Per-Page Action Menu (Explicit Move Up / Move Down 1-tap parity!) -->
-  <div class="nen-menu nen-glass page-action-menu" role="menu" aria-label="Actions for Page 3">
-    <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17"><use href="#ic-file-plus"/></svg> Insert page after</span></button>
-    <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17"><use href="#ic-copy"/></svg> Duplicate page</span></button>
-    <div class="nen-menu-divider"></div>
-    <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17"><use href="#ic-arrow-up"/></svg> Move up</span></button>
-    <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17"><use href="#ic-arrow-down"/></svg> Move down</span></button>
-    <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17"><use href="#ic-rotate-cw"/></svg> Rotate 90°</span></button>
-    <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17"><use href="#ic-bookmark-check"/></svg> Remove bookmark</span></button>
-    <div class="nen-menu-divider"></div>
-    <button class="nen-menu-item is-danger nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17"><use href="#ic-trash"/></svg> Delete page</span></button>
-  </div>
+  <!-- Per-Page Action Menu (Explicit Move Up / Move Down 1-tap parity) -->
+  <aside class="page-action-menu" aria-label="Page 3 menu">
+    <div class="nen-menu nen-glass" role="menu" aria-label="Actions for Page 3" style="width:100%;">
+      <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-file-plus"/></svg> Insert page after</span></button>
+      <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-copy"/></svg> Duplicate page</span></button>
+      <div class="nen-menu-divider" role="separator"></div>
+      <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-arrow-up"/></svg> Move up</span></button>
+      <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-arrow-down"/></svg> Move down</span></button>
+      <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-rotate-cw"/></svg> Rotate 90°</span></button>
+      <button class="nen-menu-item nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-bookmark-check"/></svg> Remove bookmark</span></button>
+      <div class="nen-menu-divider" role="separator"></div>
+      <button class="nen-menu-item is-danger nen-focusable" data-hit role="menuitem"><span class="nen-menu-item-lead"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-trash"/></svg> Delete page</span></button>
+    </div>
+  </aside>
 
-  <!-- Page Navigator Drawer -->
-  <aside class="page-nav-drawer nen-glass" role="region" aria-label="Page navigator">
+  <!-- Page Navigator Drawer (with Zoom Stepper per R3 / D3 18) -->
+  <aside class="page-nav-drawer nen-glass" id="pages-drawer" tabindex="-1" aria-label="Page navigator">
     <div class="nav-drawer-head">
-      <h2 class="nav-drawer-title">Page Navigator</h2>
+      <h2 class="nav-drawer-title">Page navigator</h2>
       <div style="display:inline-flex;align-items:center;">
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Expand full grid manager"><svg class="ico" width="18" height="18"><use href="#ic-layout-grid"/></svg></button>
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close page navigator"><svg class="ico" width="18" height="18"><use href="#ic-x"/></svg></button>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Expand full grid manager"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-layout-grid"/></svg></button>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close page navigator"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-x"/></svg></button>
       </div>
     </div>
 
     <div class="nav-drawer-tabs">
       <div class="nen-segmented" style="width:100%;" role="tablist" aria-label="Navigator view">
-        <button class="nen-seg-btn is-active nen-focusable" data-hit role="tab" aria-selected="true">Pages (8)</button>
+        <button class="nen-seg-btn is-active nen-focusable" data-hit role="tab" aria-selected="true">Pages</button>
         <button class="nen-seg-btn nen-focusable" data-hit role="tab" aria-selected="false">Outlines</button>
-        <button class="nen-seg-btn nen-focusable" data-hit role="tab" aria-selected="false">Saved</button>
+        <button class="nen-seg-btn nen-focusable" data-hit role="tab" aria-selected="false">Bookmarks</button>
+      </div>
+    </div>
+
+    <!-- Accessible 1-tap Zoom Stepper (pinch-zoom parity inside Page Navigator, R3) -->
+    <div class="nav-zoom-bar">
+      <span style="font-size:var(--text-footnote-size);font-weight:600;color:var(--text-secondary);">Zoom</span>
+      <div style="display:inline-flex;align-items:center;gap:6px;">
+        <div class="nen-stepper" role="group" aria-label="Zoom level">
+          <button class="nen-focusable" data-hit aria-label="Zoom out"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-minus"/></svg></button>
+          <span class="nen-stepper-val" style="min-width:50px;">100%</span>
+          <button class="nen-focusable" data-hit aria-label="Zoom in"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-plus"/></svg></button>
+        </div>
+        <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Fit width</button>
       </div>
     </div>
 
     <div class="nav-thumb-scroll">
       <!-- Page 1 -->
       <div class="thumb-card">
-        <div class="thumb-preview">
-          <span style="font-size:10px;font-weight:700;color:var(--ink-lavender);">Syllabus &amp; Review</span>
-          <span style="font-family:var(--font-note-hand);font-size:9.5px;color:var(--ink-obsidian);">u-substitution recap</span>
-          <span style="font-family:var(--font-note-mono);font-size:8.5px;color:var(--ink-teal);">∫ f(g(x))g'(x)dx</span>
+        <div class="thumb-preview" aria-hidden="true">
+          <span style="font-size:0.65rem;font-weight:700;color:var(--ink-lavender);">Syllabus &amp; Review</span>
+          <span style="font-family:var(--font-note-hand);font-size:0.625rem;color:var(--ink-obsidian);">u-substitution recap</span>
+          <span style="font-family:var(--font-note-mono);font-size:0.5625rem;color:var(--ink-teal);">∫ f(g(x))g'(x)dx</span>
         </div>
         <div class="thumb-footer">
           <span class="thumb-num">1</span>
-          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Actions for Page 1"><svg class="ico" width="16" height="16"><use href="#ic-ellipsis"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Actions for Page 1"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
         </div>
       </div>
 
       <!-- Page 2 -->
       <div class="thumb-card">
-        <div class="thumb-preview">
-          <span style="font-size:10px;font-weight:700;color:var(--ink-lavender);">Product Rule Proof</span>
-          <span style="font-family:var(--font-note-serif);font-size:10px;color:var(--ink-obsidian);">(uv)' = u'v + uv'</span>
+        <div class="thumb-preview" aria-hidden="true">
+          <span style="font-size:0.65rem;font-weight:700;color:var(--ink-lavender);">Product Rule Proof</span>
+          <span style="font-family:var(--font-note-serif);font-size:0.65rem;color:var(--ink-obsidian);">(uv)' = u'v + uv'</span>
           <span style="height:6px;width:72%;background:var(--hl-yellow);border-radius:3px;"></span>
         </div>
         <div class="thumb-footer">
           <span class="thumb-num">2</span>
-          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Actions for Page 2"><svg class="ico" width="16" height="16"><use href="#ic-ellipsis"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Actions for Page 2"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
         </div>
       </div>
 
       <!-- Page 3 (Active + Bookmarked) -->
       <div class="thumb-card is-current" aria-current="page">
-        <div class="thumb-preview">
-          <span class="thumb-bookmark" title="Bookmarked"><svg class="ico" width="13" height="13"><use href="#ic-bookmark-check"/></svg></span>
-          <span style="font-size:10px;font-weight:700;color:var(--ink-lavender);">Calculus notes</span>
-          <span style="font-family:var(--font-note-serif);font-size:10.5px;color:var(--ink-obsidian);">∫ u dv = uv − ∫ v du</span>
+        <div class="thumb-preview" aria-hidden="true">
+          <span class="thumb-bookmark"><svg class="ico" width="13" height="13"><use href="#ic-bookmark-check"/></svg></span>
+          <span style="font-size:0.65rem;font-weight:700;color:var(--ink-lavender);">Calculus notes</span>
+          <span style="font-family:var(--font-note-serif);font-size:0.68rem;color:var(--ink-obsidian);">∫ u dv = uv − ∫ v du</span>
           <svg viewBox="0 0 90 42" style="width:100%;height:40px;">
-            <path d="M10 34 C30 33, 52 24, 72 8" fill="none" stroke="var(--ink-lavender)" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M10 34 C30 33, 52 24, 72 8" fill="none" stroke="var(--ink-lavender)" stroke-width="2" stroke-linecap="round"/>
             <line x1="10" y1="34" x2="82" y2="34" stroke="var(--ink-graphite)" stroke-width="1"/>
           </svg>
         </div>
         <div class="thumb-footer">
           <span class="thumb-num">3 · Active</span>
-          <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-expanded="true" aria-label="Actions for Page 3"><svg class="ico" width="16" height="16"><use href="#ic-ellipsis"/></svg></button>
+          <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-expanded="true" aria-label="Actions for Page 3"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
         </div>
       </div>
 
-      <!-- Page 4 (Grid template) -->
+      <!-- Page 4 -->
       <div class="thumb-card">
-        <div class="thumb-preview paper-grid" style="background-size:10px 10px;">
-          <span style="font-size:10px;font-weight:700;color:var(--ink-lavender);">Tabular Method</span>
-          <span style="font-family:var(--font-note-mono);font-size:9px;color:var(--ink-cobalt);">D  |  I  |  Sign</span>
-          <span style="font-family:var(--font-note-mono);font-size:8.5px;color:var(--ink-obsidian);">x²  eˣ   +</span>
+        <div class="thumb-preview paper-grid" style="background-size:10px 10px;" aria-hidden="true">
+          <span style="font-size:0.65rem;font-weight:700;color:var(--ink-lavender);">Tabular Method</span>
+          <span style="font-family:var(--font-note-mono);font-size:0.58rem;color:var(--ink-cobalt);">D  |  I  |  Sign</span>
+          <span style="font-family:var(--font-note-mono);font-size:0.56rem;color:var(--ink-obsidian);">x²  eˣ   +</span>
         </div>
         <div class="thumb-footer">
           <span class="thumb-num">4</span>
-          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Actions for Page 4"><svg class="ico" width="16" height="16"><use href="#ic-ellipsis"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Actions for Page 4"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
         </div>
       </div>
 
-      <!-- Page 5 (Warm Ivory paper) -->
+      <!-- Page 5 -->
       <div class="thumb-card">
-        <div class="thumb-preview" data-paper="ivory">
-          <span class="thumb-bookmark" title="Bookmarked"><svg class="ico" width="13" height="13"><use href="#ic-bookmark-check"/></svg></span>
-          <span style="font-size:10px;font-weight:700;color:var(--ink-forest);">Trig Substitutions</span>
-          <span style="font-family:var(--font-note-serif);font-size:9.5px;color:var(--ink-obsidian);">√(a² − x²) → a sin θ</span>
+        <div class="thumb-preview" data-paper="ivory" aria-hidden="true">
+          <span class="thumb-bookmark"><svg class="ico" width="13" height="13"><use href="#ic-bookmark-check"/></svg></span>
+          <span style="font-size:0.65rem;font-weight:700;color:var(--ink-forest);">Trig Substitutions</span>
+          <span style="font-family:var(--font-note-serif);font-size:0.62rem;color:var(--ink-obsidian);">√(a² − x²) → a sin θ</span>
         </div>
         <div class="thumb-footer">
           <span class="thumb-num">5</span>
-          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Actions for Page 5"><svg class="ico" width="16" height="16"><use href="#ic-ellipsis"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Actions for Page 5"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
         </div>
       </div>
 
-      <!-- Page 6 (Dot grid) -->
+      <!-- Page 6 -->
       <div class="thumb-card">
-        <div class="thumb-preview paper-dot" style="background-size:10px 10px;">
-          <span style="font-size:10px;font-weight:700;color:var(--ink-lavender);">Practice Set 4</span>
-          <span style="font-family:var(--font-note-hand);font-size:9.5px;color:var(--ink-obsidian);">1) ∫ ln(x) dx</span>
+        <div class="thumb-preview paper-dot" style="background-size:10px 10px;" aria-hidden="true">
+          <span style="font-size:0.65rem;font-weight:700;color:var(--ink-lavender);">Practice Set 4</span>
+          <span style="font-family:var(--font-note-hand);font-size:0.62rem;color:var(--ink-obsidian);">1) ∫ ln(x) dx</span>
         </div>
         <div class="thumb-footer">
           <span class="thumb-num">6</span>
-          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Actions for Page 6"><svg class="ico" width="16" height="16"><use href="#ic-ellipsis"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Actions for Page 6"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
         </div>
       </div>
     </div>
 
     <div class="nav-drawer-foot">
       <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit style="flex:1;">
-        <svg class="ico" width="17" height="17"><use href="#ic-plus"/></svg>
-        <span>Add Page</span>
+        <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-plus"/></svg>
+        <span>Add page</span>
       </button>
       <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Select</button>
     </div>
   </aside>
 
   <script src="./kit.js"></script>
+  <script>
+    (function () {
+      if (window.NenKit) {
+        window.NenKit.renderEditorToolbar(document.getElementById("pages-editor-bar"), {
+          title: "MATH 204",
+          syncState: document.documentElement.getAttribute("data-sync") || "synced",
+          activeTool: "pen"
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

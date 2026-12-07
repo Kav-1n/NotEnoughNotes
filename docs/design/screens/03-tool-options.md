@@ -8,7 +8,7 @@
 
 ## 1. Purpose & Trigger Contract
 
-Tapping an **unselected** tool selects it immediately (zero popover, instant writing). Tapping an **already-selected** tool opens its tuning popover (`Popover`, `width: 312 pt`, `padding: 16 pt`, `radius.lg`, Lavender Glass) anchored `8 pt` from the trigger and flipped away from the active writing wrist (honoring Left-Handed mode). At `compact` (`320–506 pt`), every tool popover presents as a bottom `Sheet` (`radius.xl` top corners, centered grabber, `Done` `44×44` button) so sliders and swatches never squeeze or clip.
+Tapping an **unselected** tool selects it immediately (zero popover, instant writing). Tapping an **already-selected** tool opens its tuning popover (`Popover`, `width: 312–340 pt`, `max-height: 60vh` scrollable inside, `padding: 16 pt`, `radius.lg`, Lavender Glass — no pin button) anchored `8 pt` from its trigger and flipped toward the **non-writing side** when there is room. At `compact` (`320–506 pt`), every tool popover presents as a bottom `Sheet` (`radius.xl` top corners, centered grabber, `Done` `44×44` button) so sliders and swatches never squeeze or clip.
 
 **Zero-blocking ink rule:** Touching the paper canvas with Apple Pencil dismisses any open tool popover immediately and starts the stroke on the very same `pointerdown` frame (`components.md §2.1`).
 
@@ -19,30 +19,31 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
 ### 2.1 Pen Options (`INK-1`, `INK-2`, `INK-4`)
 1. **Pen Type (`SegmentedControl`, 3 segments):** **Ballpoint** (`pencil`), **Fountain** (`cg-fountain-pen`), **Fineliner** (`pen`). *(Note for USB-C Pencil without pressure: subtle info caption `"Velocity width active for USB-C Pencil"` appears automatically when `pressure === 0` is detected.)*
 2. **Ink Color Picker (`ColorPicker`):**
-   - Segmented tabs: **Curated** (12 D1 adaptive pens in a 6×2 grid of `44×44` swatch buttons with `26 pt` visual circles) · **Okabe-Ito** (8 AA-tuned colorblind-safe pens with human names) · **Custom** (saved custom swatches + OKLCH lightness/chroma square + hue rail + hex input `#7151B8` + `pipette` eyedropper).
+   - Segmented tabs (`role="tablist"`): **Curated** (12 D1 adaptive pens in a 6×2 grid of `44×44` swatch buttons with `26 pt` visual circles) · **Color-blind safe** (8 AA-tuned Okabe-Ito pens with plain human names; never labeled "Okabe-Ito" in UI chrome, `R8`) · **Custom** (saved custom swatches + OKLCH lightness/chroma square + hue rail + hex input `#7151B8` + `pipette` eyedropper).
    - **Selected cue:** `2 px` `border.accent` outer ring + auto-contrasted centered `check` icon (never color alone).
-   - **Live Adaptive Ink Preview chip:** Compact split pill showing the active color rendered on **Crisp White** vs **Night Slate** (`#222129`) so users see exactly how custom hues adapt via OKLCH (`tokens.md §2.5`).
-3. **Stroke Width (`WidthPicker`):**
-   - 3 quick preset buttons (`0.35 mm`, `0.6 mm`, `1.2 mm`, each `44×44 pt` showing proportional filled stroke dot).
-   - Fine `Slider` (`0.2 mm – 6.0 mm`) with tabular `mm` readout (`0.60 mm`).
-   - **Live 1:1 SVG Stroke Preview Strip** (`height: 44 pt`, rendered on current page's paper surface) reacting instantly to pen type, width, color, nib angle, and stabilizer.
-4. **Stabilizer & Nib Controls:**
-   - **Stabilizer** `Slider` (`0% – 100%`, One Euro filter).
-   - **Nib Angle** (shown for Fountain only): `Auto (tilt/barrel roll)` toggle + manual angle slider (`0°–180°`).
-5. **Favorites Presets Manager (No Long-Press Required):**
-   - Inline **"Save as preset"** button (`44 pt` tall) adds the current tool+color+width+stabilizer combo into the Favorites strip (`TOOL-2`).
-   - Expandable **"Manage presets (3)"** section lists saved presets as reorderable rows with explicit **`↑` Move Up**, **`↓` Move Down**, and **`Trash` Delete** `44×44 pt` buttons (WCAG SC 2.5.7 drag parity — zero hidden long-press required).
+   - **Paper Preview chip:** Compact split pill showing the active color rendered on **Light** vs. **Dark** paper (`"Light"` / `"Dark"`, never mono `"Aa Light"`/`"Aa Dark"` chips, `R8`).
+3. **Stroke Width (`WidthPicker`, unified `pt` scale across all tools, `R13`):**
+   - 3 quick preset buttons (`1 pt`, `2 pt`, `4 pt`, each `44×44 pt` showing proportional filled stroke dot).
+   - Fine `Slider` (`0.5 pt – 16 pt`) with tabular `pt` readout (`2.0 pt`).
+   - **Live 1:1 SVG Stroke Preview Strip** (`height: 44 pt`, rendered on current page's paper surface, `role="img"`) reacting instantly to pen type, width, color, nib angle, and pen smoothing.
+4. **Pen Smoothing & Nib Controls:**
+   - **Pen smoothing** `Slider` (`0% – 100%`; internal One Euro filter name is never shown in UI copy, `R8`).
+   - **Nib angle** (shown for Fountain only): `Auto (tilt/barrel roll)` toggle + manual angle slider (`0°–180°`).
+5. **Favorite Presets Manager (No Long-Press Required):**
+   - Section label: **`Favorite presets`** (`R13`, US English, never `"FAVORITES PRESETS"`).
+   - Inline **"Save current"** button (`44 pt` tall) adds the current tool+color+width+smoothing combo into the Favorites strip (`TOOL-2`).
+   - Expandable **"Manage presets"** section lists saved presets as reorderable rows with explicit **`↑` Move Up**, **`↓` Move Down**, and **`Trash` Delete** `44×44 pt` buttons (WCAG SC 2.5.7 drag parity).
 
 ### 2.2 Highlighter Options (`INK-3`)
-- **6 Behind-Ink Swatches** (`Sunbeam Yellow`, `Lavender Glow`, `Mint Leaf`, `Sky Mist`, `Peach Coral`, `Rose Quartz`) + Custom OKLCH tab. Displays `"Draws behind ink"` caption.
-- **Chisel Width:** 3 quick widths (`8 mm`, `14 mm`, `20 mm`) + `Slider` (`4 mm – 24 mm`).
-- **Hold to Snap Straight Line** `Switch` (default On; snaps within ±5° to 0°/90° on ~450 ms pause).
+- **6 Behind-Ink Swatches** (`Sunbeam Yellow`, `Lavender Glow`, `Mint Leaf`, `Sky Mist`, `Peach Coral`, `Rose Quartz`) + Custom tab. Displays `"Draws behind ink"` caption.
+- **Chisel Width (unified `pt` scale with live preview):** 3 quick widths (`10 pt`, `16 pt`, `24 pt`) + `Slider` (`6 pt – 36 pt`) + live behind-ink preview strip.
+- **Hold to snap straight line** `Switch` (default On; snaps within ±5° to 0°/90° on ~450 ms pause).
 
 ### 2.3 Eraser Options (`INK-5`)
 - **Mode (`SegmentedControl`):** **Whole stroke** (`cg-stroke-eraser`) vs **Precise** (`cg-partial-eraser`).
-- **Eraser Size:** 3 quick circles (`S`, `M`, `L`) + `Slider` (`6 pt – 48 pt`).
-- **P1 Toggles:** **Highlighter only** `Switch` (leaves pen strokes untouched) and **Auto-deselect on lift** `Switch` (returns immediately to previous pen after one erase gesture).
-- **Clear Page** button (`status.danger` subtle row at bottom — undoable in 1 step via `HIST-1`, shows confirmation only if page has > 20 items).
+- **Eraser Size (unified `pt` scale with live preview):** 3 quick circles (`12 pt`, `24 pt`, `40 pt`) + `Slider` (`6 pt – 48 pt`) + live size preview.
+- **P1 Toggles (using exact string-table copy, `R13`):** **Highlighter only** `Switch` and **`Return to previous tool after lifting`** `Switch` (never `"Auto-deselect on lift"`).
+- **Clear page** button (`status.danger` subtle row at bottom — undoable in 1 step via `HIST-1`, shows confirmation only if page has > 20 items).
 
 ### 2.4 Lasso Options (`SEL-1`)
 - **Selection Mode:** Freeform (`lasso`) active description (*"Draw around ink, text, or images to transform or convert"*).
@@ -88,6 +89,6 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
 ---
 
 ## 4. Accessibility & Edge Cases
-- Swatch grid uses `role="radiogroup"` with human color names (`"Deep Teal"`, `"OI Vermilion"`); never raw hex only.
-- Sliders use `<input type="range">` semantics (`aria-valuetext="0.60 millimeters"`) paired with keyboard `[` / `]` width shortcuts.
-- Compact bottom sheet (`375×820`) scrolls vertically inside `max-height: 78vh` with a sticky header (`Pen Options` + `Done` `44×44 pt`) so nothing clips at 200% Dynamic Type.
+- **ARIA (`R5`):** `RadialQuickMenu` uses `role="menu"` with `role="menuitem"` children (roving `tabindex`); Swatch grid uses `role="radiogroup"` with `role="radio"` and human color names (`"Deep Teal"`, `"Vermilion"`); Stroke preview strip uses `role="img"` (never an unlabeled `div` with `aria-label`).
+- Sliders use `<input type="range">` semantics (`aria-valuetext="2.0 points"`) paired with keyboard `[` / `]` width shortcuts.
+- Popover stays capped at `max-height: 60vh` (scrollable inside) so half the page is never hidden (`R13`). Compact bottom sheet (`375×820`) scrolls vertically inside `max-height: 78vh` with a sticky header (`Pen Options` + `Done` `44×44 pt`) so nothing clips at 200% text size.

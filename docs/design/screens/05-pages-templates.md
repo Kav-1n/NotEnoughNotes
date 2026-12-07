@@ -8,10 +8,10 @@
 
 ## 1. Scrolling Page Indicator & End-of-Column Add Page (`PAGE-1`)
 
-- **Floating Page Indicator Pill (`PageIndicatorPill`, `components.md §D2.3`):**
-  - Docks at `bottom: 24 pt, right: 20 pt` (mirrors to `left: 20 pt` in Left-Handed mode).
-  - Height `44 pt`, `min-width: 76 pt` (`compact`) / `116 pt` (`regular+`), Lavender Glass pill showing `panel-right` icon + tabular page position (`"3 / 8"`), expanding briefly to `"3 / 8 · 140%"` whenever zoom ≠ Fit-Width.
-  - Single tap opens `PageNavigator`. Hidden in Focus Mode.
+- **Floating Page Indicator Pill (`PageIndicatorPill`, `components.md §D2.3`, D2f R3/R6/R12):**
+  - Docks in the **non-writing bottom corner**: **`bottom: 24 pt, left: 20 pt`** for right-handed writers (default) and **`bottom: 24 pt, right: 20 pt`** for left-handed writers (`P1`).
+  - Height `44 pt`, `min-width: 84 pt` (`compact`) / `116 pt` (`regular+`), Lavender Glass pill showing `panel-right` icon + tabular page position (`"<bdi>3</bdi> of <bdi>8</bdi>"`), expanding briefly to `"<bdi>3</bdi> of <bdi>8</bdi> · 140%"` whenever zoom ≠ Fit-Width. Accessible name begins with visible text: **`"3 of 8, page navigator"`** (WCAG 2.5.3).
+  - Single tap opens `PageNavigator` (which also houses the **Zoom stepper** `−` / `100%` / `+` / `Fit`). At `regular` (`744–1023 pt`), a `44×44 pt` **Add page** button sits directly beside the pill for 1-tap page creation (`R3`). Hidden in Focus Mode; protected by palm guard (`data-pen-active`).
 - **Add Page End Card:**
   - Directly below the last page in the vertical column (separated by the standard `24 pt` vertical gap, `ADR-0002 §5`, followed by `≥ 35%` viewport overscroll space), renders a calm dashed ghost card (`height: 88 pt`, matching page width, `border: 1.5px dashed border.control`, `radius.lg`) with `+ Add Page` (`44×44` primary button) and a secondary `Choose template…` button.
   - Users can also add a page from any scroll position via the Top-Right `file-plus` button (or More → Add Page).
@@ -26,8 +26,9 @@
 - **Expand to Full Grid Manager:** Tapping `layout-grid` in the drawer header expands it into a centered full-width Grid Sheet (`4–6` thumbnail columns at `expanded`/`wide`, `3` at `regular`, `2` at `compact`) for rapid multi-page reorganization.
 
 ### 2.2 Drawer Anatomy
-1. **Header (`min-height: 56 pt`):** `Page Navigator` title (`headline`), **Grid Manager** expand button (`layout-grid`, `44×44`), **Close** button (`x`, `44×44`).
-2. **Segmented Tab Switcher (`SegmentedControl`):**
+1. **Header (`min-height: 56 pt`):** `Page navigator` title (`headline`), **Grid Manager** expand button (`layout-grid`, `44×44`), **Close** button (`x`, `44×44`).
+2. **Zoom Stepper Strip (`R3`, `D3 15`):** Compact `−` / `100%` / `+` / `Fit` control directly inside the Page Navigator popover/drawer (in addition to More) so single-pointer zoom is always 1 tap from the page pill.
+3. **Segmented Tab Switcher (`SegmentedControl`):**
    - **Pages (`8`)** — Async-rendered `PageThumbnail` cards (`2` columns in drawer, `4–6` in Grid Manager) showing authentic paper tint, procedural template lines, miniature vector ink/PDF content, page number pill, active `2.5 px border.accent` frame (`aria-current="page"`), optional `bookmark-check` corner badge (`PAGE-6`, P1), and an explicit `44×44 pt` **`ellipsis` Page Menu button** on every thumbnail.
    - **Outlines (`PDF-3`, P1)** — Hierarchical PDF Table of Contents + typed Heading list (`H1`/`H2`) with collapse chevrons and page-number badges; 1-tap jumps cleanly and announces `"Jumped to page 12: Integration by Parts"`.
    - **Bookmarks (`PAGE-6`, P1)** — Filtered grid/list of bookmarked pages with editable labels and 1-tap jump.

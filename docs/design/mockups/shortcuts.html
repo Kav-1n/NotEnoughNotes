@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NotEnoughNotes — Keyboard Shortcuts (⌘/) (D2)</title>
+  <title>NotEnoughNotes — Gestures &amp; Shortcuts (⌘/) (D2f)</title>
   <link rel="stylesheet" href="./kit.css" />
   <style>
     body {
@@ -56,97 +56,100 @@
   </style>
 </head>
 <body>
+  <a class="nen-skip-link" href="#shortcuts-main">Skip to gestures and shortcuts</a>
   <div class="ipad-traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
 
-  <div class="nen-scrim" role="presentation">
-    <section class="nen-sheet" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" style="width:min(740px, calc(100vw - 40px));max-height:calc(100vh - 64px);">
-      <header class="nen-sheet-head" style="flex-wrap:wrap;">
-        <div style="display:flex;align-items:center;gap:12px;">
-          <span class="nen-icon-badge" style="width:36px;height:36px;"><svg class="ico" width="19" height="19"><use href="#ic-keyboard"/></svg></span>
-          <h1 class="nen-sheet-title" id="shortcuts-title">Shortcuts &amp; Gestures</h1>
-        </div>
-        <div style="display:inline-flex;align-items:center;gap:8px;">
-          <div class="nen-segmented" role="tablist" aria-label="Help category">
-            <button class="nen-seg-btn is-active nen-focusable" data-hit role="tab" aria-selected="true">Keyboard</button>
-            <button class="nen-seg-btn nen-focusable" data-hit role="tab" aria-selected="false">Touch &amp; Pencil</button>
+  <main id="shortcuts-main" tabindex="-1">
+    <div class="nen-scrim" role="presentation">
+      <section class="nen-sheet" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" style="width:min(740px, calc(100vw - 40px));max-height:calc(100vh - 64px);">
+        <header class="nen-sheet-head" style="flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <span class="nen-icon-badge" style="width:36px;height:36px;" aria-hidden="true"><svg class="ico" width="19" height="19"><use href="#ic-keyboard"/></svg></span>
+            <h1 class="nen-sheet-title" id="shortcuts-title">Gestures &amp; shortcuts</h1>
           </div>
-          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close shortcuts sheet"><svg class="ico" width="20" height="20"><use href="#ic-x"/></svg></button>
-        </div>
-      </header>
-
-      <div class="nen-sheet-body" style="gap:14px;">
-        <div class="nen-field is-subtle">
-          <svg class="ico" width="17" height="17" style="color:var(--icon-secondary);"><use href="#ic-search"/></svg>
-          <input type="search" placeholder="Filter shortcuts (e.g. Undo, Focus, Pen)…" aria-label="Filter keyboard shortcuts" />
-        </div>
-
-        <div class="shortcut-grid">
-          <!-- Column 1 -->
-          <div style="display:flex;flex-direction:column;gap:14px;">
-            <div class="sc-cat">
-              <h2 class="nen-section-overline">Writing Tools</h2>
-              <div class="sc-list">
-                <div class="sc-row"><span>Pen / Highlighter / Eraser</span><span class="sc-keys"><kbd class="nen-kbd">P</kbd><kbd class="nen-kbd">H</kbd><kbd class="nen-kbd">E</kbd></span></div>
-                <div class="sc-row"><span>Lasso / Shapes / Text</span><span class="sc-keys"><kbd class="nen-kbd">L</kbd><kbd class="nen-kbd">S</kbd><kbd class="nen-kbd">T</kbd></span></div>
-                <div class="sc-row"><span>Previous Tool</span><span class="sc-keys"><kbd class="nen-kbd">X</kbd></span></div>
-                <div class="sc-row"><span>Radial Quick Palette</span><span class="sc-keys"><kbd class="nen-kbd">R</kbd></span></div>
-              </div>
+          <div style="display:inline-flex;align-items:center;gap:8px;">
+            <div class="nen-segmented" role="tablist" aria-label="Help category">
+              <button class="nen-seg-btn is-active nen-focusable" data-hit role="tab" aria-selected="true">Keyboard</button>
+              <button class="nen-seg-btn nen-focusable" data-hit role="tab" aria-selected="false">Touch &amp; Pencil</button>
             </div>
+            <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-x"/></svg></button>
+          </div>
+        </header>
 
-            <div class="sc-cat">
-              <h2 class="nen-section-overline">Size &amp; Presets</h2>
-              <div class="sc-list">
-                <div class="sc-row"><span>Decrease / Increase Width</span><span class="sc-keys"><kbd class="nen-kbd">[</kbd><kbd class="nen-kbd">]</kbd></span></div>
-                <div class="sc-row"><span>Favourite Presets 1–9</span><span class="sc-keys"><kbd class="nen-kbd">1</kbd><span style="color:var(--text-tertiary);">–</span><kbd class="nen-kbd">9</kbd></span></div>
-              </div>
-            </div>
-
-            <div class="sc-cat">
-              <h2 class="nen-section-overline">Text Formatting (Focused Box)</h2>
-              <div class="sc-list">
-                <div class="sc-row"><span>Bold / Italic / Underline</span><span class="sc-keys"><kbd class="nen-kbd">⌘B</kbd><kbd class="nen-kbd">⌘I</kbd><kbd class="nen-kbd">⌘U</kbd></span></div>
-              </div>
-            </div>
+        <div class="nen-sheet-body" style="gap:14px;">
+          <div class="nen-field is-subtle">
+            <svg class="ico" width="17" height="17" style="color:var(--icon-secondary);" aria-hidden="true"><use href="#ic-search"/></svg>
+            <input type="search" placeholder="Filter shortcuts (e.g. Undo, Focus, Pen)…" aria-label="Filter keyboard shortcuts" />
           </div>
 
-          <!-- Column 2 -->
-          <div style="display:flex;flex-direction:column;gap:14px;">
-            <div class="sc-cat">
-              <h2 class="nen-section-overline">History &amp; Clipboard</h2>
-              <div class="sc-list">
-                <div class="sc-row"><span>Undo / Redo</span><span class="sc-keys"><kbd class="nen-kbd">⌘Z</kbd><kbd class="nen-kbd">⇧⌘Z</kbd></span></div>
-                <div class="sc-row"><span>Cut / Copy / Paste</span><span class="sc-keys"><kbd class="nen-kbd">⌘X</kbd><kbd class="nen-kbd">⌘C</kbd><kbd class="nen-kbd">⌘V</kbd></span></div>
-                <div class="sc-row"><span>Duplicate / Delete</span><span class="sc-keys"><kbd class="nen-kbd">⌘D</kbd><kbd class="nen-kbd">⌫</kbd></span></div>
+          <div class="shortcut-grid">
+            <!-- Column 1 -->
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div class="sc-cat">
+                <h2 class="nen-section-overline">Writing tools</h2>
+                <div class="sc-list">
+                  <div class="sc-row"><span>Pen / Highlighter / Eraser</span><span class="sc-keys"><kbd class="nen-kbd">P</kbd><kbd class="nen-kbd">H</kbd><kbd class="nen-kbd">E</kbd></span></div>
+                  <div class="sc-row"><span>Lasso / Shapes / Text box</span><span class="sc-keys"><kbd class="nen-kbd">L</kbd><kbd class="nen-kbd">S</kbd><kbd class="nen-kbd">T</kbd></span></div>
+                  <div class="sc-row"><span>Switch back to previous tool</span><span class="sc-keys"><kbd class="nen-kbd">X</kbd></span></div>
+                  <div class="sc-row"><span>Open radial palette</span><span class="sc-keys"><kbd class="nen-kbd">R</kbd></span></div>
+                </div>
+              </div>
+
+              <div class="sc-cat">
+                <h2 class="nen-section-overline">Size &amp; presets</h2>
+                <div class="sc-list">
+                  <div class="sc-row"><span>Decrease / Increase width</span><span class="sc-keys"><kbd class="nen-kbd">[</kbd><kbd class="nen-kbd">]</kbd></span></div>
+                  <div class="sc-row"><span>Favorite presets 1–9</span><span class="sc-keys"><kbd class="nen-kbd">1</kbd><span style="color:var(--text-tertiary);">–</span><kbd class="nen-kbd">9</kbd></span></div>
+                </div>
+              </div>
+
+              <div class="sc-cat">
+                <h2 class="nen-section-overline">Text formatting (focused box)</h2>
+                <div class="sc-list">
+                  <div class="sc-row"><span>Bold / Italic / Underline</span><span class="sc-keys"><kbd class="nen-kbd">⌘B</kbd><kbd class="nen-kbd">⌘I</kbd><kbd class="nen-kbd">⌘U</kbd></span></div>
+                </div>
               </div>
             </div>
 
-            <div class="sc-cat">
-              <h2 class="nen-section-overline">Zoom &amp; Pages</h2>
-              <div class="sc-list">
-                <div class="sc-row"><span>Zoom In / Out / Fit Width</span><span class="sc-keys"><kbd class="nen-kbd">⌘+</kbd><kbd class="nen-kbd">⌘-</kbd><kbd class="nen-kbd">⌘0</kbd></span></div>
-                <div class="sc-row"><span>Previous / Next Page</span><span class="sc-keys"><kbd class="nen-kbd">⌥↑</kbd><kbd class="nen-kbd">⌥↓</kbd></span></div>
-                <div class="sc-row"><span>Hold to Pan Canvas</span><span class="sc-keys"><kbd class="nen-kbd">Space</kbd></span></div>
+            <!-- Column 2 -->
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div class="sc-cat">
+                <h2 class="nen-section-overline">History &amp; clipboard</h2>
+                <div class="sc-list">
+                  <div class="sc-row"><span>Undo / Redo</span><span class="sc-keys"><kbd class="nen-kbd">⌘Z</kbd><kbd class="nen-kbd">⇧⌘Z</kbd></span></div>
+                  <div class="sc-row"><span>Cut / Copy / Paste</span><span class="sc-keys"><kbd class="nen-kbd">⌘X</kbd><kbd class="nen-kbd">⌘C</kbd><kbd class="nen-kbd">⌘V</kbd></span></div>
+                  <div class="sc-row"><span>Duplicate / Delete</span><span class="sc-keys"><kbd class="nen-kbd">⌘D</kbd><kbd class="nen-kbd">⌫</kbd></span></div>
+                </div>
               </div>
-            </div>
 
-            <div class="sc-cat">
-              <h2 class="nen-section-overline">Search &amp; Chrome</h2>
-              <div class="sc-list">
-                <div class="sc-row"><span>Find / Next Match</span><span class="sc-keys"><kbd class="nen-kbd">⌘F</kbd><kbd class="nen-kbd">⌘G</kbd></span></div>
-                <div class="sc-row"><span>Focus Mode / Sidebar</span><span class="sc-keys"><kbd class="nen-kbd">⌘.</kbd><kbd class="nen-kbd">⌘\</kbd></span></div>
-                <div class="sc-row"><span>New Note / Shortcuts</span><span class="sc-keys"><kbd class="nen-kbd">⌘N</kbd><kbd class="nen-kbd">⌘/</kbd></span></div>
+              <div class="sc-cat">
+                <h2 class="nen-section-overline">Zoom &amp; pages</h2>
+                <div class="sc-list">
+                  <div class="sc-row"><span>Zoom in / out / Fit width</span><span class="sc-keys"><kbd class="nen-kbd">⌘+</kbd><kbd class="nen-kbd">⌘-</kbd><kbd class="nen-kbd">⌘0</kbd></span></div>
+                  <div class="sc-row"><span>Previous / Next page</span><span class="sc-keys"><kbd class="nen-kbd">⌥↑</kbd><kbd class="nen-kbd">⌥↓</kbd></span></div>
+                  <div class="sc-row"><span>Hold to pan page</span><span class="sc-keys"><kbd class="nen-kbd">Space</kbd></span></div>
+                </div>
+              </div>
+
+              <div class="sc-cat">
+                <h2 class="nen-section-overline">Search &amp; window</h2>
+                <div class="sc-list">
+                  <div class="sc-row"><span>Find / Next match</span><span class="sc-keys"><kbd class="nen-kbd">⌘F</kbd><kbd class="nen-kbd">⌘G</kbd></span></div>
+                  <div class="sc-row"><span>Focus mode / Sidebar</span><span class="sc-keys"><kbd class="nen-kbd">⌘.</kbd><kbd class="nen-kbd">⌘\</kbd></span></div>
+                  <div class="sc-row"><span>New notebook / Shortcuts</span><span class="sc-keys"><kbd class="nen-kbd">⌘N</kbd><kbd class="nen-kbd">⌘/</kbd></span></div>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <footer class="nen-sheet-foot" style="justify-content:space-between;flex-wrap:wrap;">
-        <span style="font-size:var(--text-caption-size);color:var(--text-tertiary);">Bare letter/digit keys pause automatically inside text fields. iPadOS reserves ⌘W, ⌘T, ⌘Q, and ⌘H.</span>
-        <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Done</button>
-      </footer>
-    </section>
-  </div>
+        <footer class="nen-sheet-foot" style="justify-content:space-between;flex-wrap:wrap;">
+          <span style="font-size:var(--text-caption-size);color:var(--text-tertiary);">Single-letter keys pause automatically while typing. iPadOS reserves ⌘W, ⌘T, ⌘Q, and ⌘H.</span>
+          <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Done</button>
+        </footer>
+      </section>
+    </div>
+  </main>
 
   <script src="./kit.js"></script>
 </body>

@@ -21,7 +21,7 @@
     3. **Duplicate** (`copy-plus` / `layers`, `⌘D`)
     4. **Recolor** (active ink swatch circle; tapping expands a compact 1-row quick palette directly above/below the bar + Stroke Width stepper for ink selections without corrupting text/images)
     5. **Convert to Text** (`sparkles` + `"Text"`, `SEL-3` — shown when ink is included; if the opt-in ~60 MB English HWR model is not yet installed, opens a calm inline prompt offering 1-tap download with progress & Cancel!)
-    6. **More (`ellipsis`)**: *Share as Image*, *Move to Page…* (opens compact page picker), *Lock / Unlock*, and **Delete** (`trash` in `status.danger`, `Backspace`).
+    6. **More (`ellipsis`)**: *Share as image*, *Move to page…* (opens compact page picker), and **Delete** (`trash` in `status.danger`, `Backspace`). *(Note: Lock/Unlock is not in the PRD and is omitted from the shipped menu; see `D2f.md` proposals.)*
   - While actively dragging or resizing the selection, `SelectionActionBar` fades smoothly to `opacity: 0` (`pointer-events: none`) so ink alignment stays unobstructed, reappearing on `pointerup`.
 
 ---
@@ -51,7 +51,7 @@
 ## 3. Image Placement, Transform & Non-Destructive Crop (`IMG-1`, `IMG-2`)
 
 - **Insertion:** Via Toolbar `image-plus`, Library `+ New → Import Images`, `⌘V` Paste, or iPadOS Split View drag-and-drop (drops centered at pointer coordinates).
-- **Selected Image State:** Uses the same unified bounding box + corner/edge resize + top rotate handle as Lasso. Its `SelectionActionBar` shows: **Crop** (`crop`), **Duplicate**, **Copy**, **More** (*Replace Image*, *Bring Forward / Send Backward* [P1], *Alt Text*, *Delete*).
+- **Selected Image State:** Uses the same unified bounding box + corner/edge resize + top rotate handle as Lasso. Its `SelectionActionBar` shows: **Crop** (`crop`), **Duplicate**, **Copy**, **More** (*Replace image*, *Bring forward / Send backward* [P1], *Delete*). *(Note: Alt Text editing is not in the PRD and is omitted from the shipped menu; see `D2f.md` proposals.)*
 - **Non-Destructive Crop Mode (`IMG-2`):**
   - Tapping **Crop** dims the excluded perimeter (`bg.scrim` clipped outside crop rect) and replaces scale dots with high-contrast **L-shaped Lavender crop brackets** (`44×44 pt` hitboxes on all 4 corners + 4 edges).
   - Compact Crop Action Pill floats `12 pt` below the image: **Reset Crop** (`rotate-ccw`), **Cancel**, and **Done** (`accent.solid`). Re-entering Crop later restores the full uncropped original blob bounds.
@@ -66,6 +66,6 @@
 ---
 
 ## 5. Accessibility & Keyboard
+- `SelectionActionBar` and `TextFormatBar` use `role="toolbar"` with descriptive `aria-label`s; decorative bounding-box overlays use `aria-hidden="true"` (no `aria-label` on role-less `div`s, `R5`).
 - All selection actions work via `⌘X`/`⌘C`/`⌘V`/`⌘D`/`Backspace`; Arrow keys nudge selected objects `1 pt` (`Shift + Arrow` nudges `10 pt`).
-- Focus moves into `SelectionActionBar` on `Tab` while an object is selected; `Escape` clears selection and announces `"Selection cleared"`.
-- Images expose editable **Alt Text** in their `More` menu so exported PDFs and VoiceOver read meaningful descriptions.
+- Focus moves into `SelectionActionBar` on `Tab` while an object is selected; `Escape` clears selection and announces `"Selection cleared"` via the polite live region.
