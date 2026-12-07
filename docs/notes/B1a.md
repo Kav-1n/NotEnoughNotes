@@ -581,3 +581,28 @@ fit property took more than the default 5 s once (it takes about 2.7 s unloaded)
 Before committing (all green): `npx vitest run src/ink src/test --project node` (12 files, 234 tests),
 `npx eslint src/ink --max-warnings 0`, `npm run typecheck` (4 projects), `npx prettier --check` on the changed files,
 `python scripts/ink-adaptive-golden.py --check`, and the probes above.
+
+**`npm run ci`** ran on `131ed2a` (the fix commits and the note above) through the CI queue
+(`chinook/scripts/ci-slot.ps1 -Port 5870`, so `E2E_WORKERS=2` and `E2E_PORT=5870`). An earlier run was killed in stage 3
+by the Orca restart; this is the rerun. Only this paragraph was committed after it. Coverage: all files 93.65 / 81.96 /
+90.75 / 94.51 (statements / branches / functions / lines), `ink` 98.34 / 81.38 / 100 / 98.78; thresholds 85/80. Tail:
+
+```text
+==================================================================================
+NotEnoughNotes CI Summary
+==================================================================================
+  [1/9] format:check   PASS     8.46s  Prettier format check
+  [2/9] lint           PASS    67.85s  ESLint (max warnings 0 + boundaries)
+  [3/9] typecheck      PASS    11.96s  TypeScript (4 isolated projects)
+  [4/9] tokens:check   PASS     1.06s  Design tokens & WCAG contrast audit
+  [5/9] test:coverage  PASS   141.87s  Vitest unit tests & coverage thresholds
+         projects: node: 328 ran, 0 skipped · jsdom: 52 ran, 0 skipped
+  [6/9] build          PASS    35.45s  Production build, dist hygiene & bundle budgets
+  [7/9] e2e            PASS   359.35s  E2E build & Playwright (8 WebKit/Chromium projects)
+         projects: webkit-landscape: 24 ran, 2 skipped · webkit-portrait: 24 ran, 2 skipped · chromium-landscape: 26 ran, 0 skipped · webkit-pro13: 2 ran, 0 skipped · webkit-1024: 2 ran, 0 skipped · webkit-split: 2 ran, 0 skipped · webkit-slim: 2 ran, 0 skipped · chromium-desktop: 2 ran, 0 skipped
+  [8/9] check:deps     PASS     5.23s  Licences, singletons & exclusions
+  [9/9] audit          PASS     2.18s  Security vulnerability audit
+----------------------------------------------------------------------------------
+  Result: ALL STAGES PASSED · Total duration: 633.43s
+==================================================================================
+```
