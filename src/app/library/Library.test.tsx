@@ -407,21 +407,26 @@ describe('[SYNC-3] badges, Recovered and seams', () => {
     expect(items()).toHaveLength(3);
 
     // Keyboard: ArrowDown, End, Home, ArrowLeft (collapse / parent), ArrowRight (expand / child).
-    first(items()).focus();
-    fireEvent.keyDown(first(items()), { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(items()[1]);
-    fireEvent.keyDown(items()[1] as HTMLElement, { key: 'End' });
-    expect(document.activeElement).toBe(items()[2]);
-    fireEvent.keyDown(items()[2] as HTMLElement, { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(items()[1]);
-    fireEvent.keyDown(items()[1] as HTMLElement, { key: 'Home' });
-    expect(document.activeElement).toBe(items()[0]);
-    fireEvent.keyDown(first(items()), { key: 'ArrowLeft' });
+    const itemAt = (index: number): HTMLElement => {
+      const el = items()[index];
+      if (!el) throw new Error(`Missing treeitem at ${String(index)}`);
+      return el;
+    };
+    itemAt(0).focus();
+    fireEvent.keyDown(itemAt(0), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(itemAt(1));
+    fireEvent.keyDown(itemAt(1), { key: 'End' });
+    expect(document.activeElement).toBe(itemAt(2));
+    fireEvent.keyDown(itemAt(2), { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(itemAt(1));
+    fireEvent.keyDown(itemAt(1), { key: 'Home' });
+    expect(document.activeElement).toBe(itemAt(0));
+    fireEvent.keyDown(itemAt(0), { key: 'ArrowLeft' });
     expect(items()).toHaveLength(1);
-    fireEvent.keyDown(first(items()), { key: 'ArrowRight' });
+    fireEvent.keyDown(itemAt(0), { key: 'ArrowRight' });
     expect(items()).toHaveLength(3);
-    fireEvent.keyDown(first(items()), { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(items()[1]);
+    fireEvent.keyDown(itemAt(0), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(itemAt(1));
   });
 
   it('Sync issue chip opens quarantine Popover anchored to the chip and retries on click', async () => {
@@ -544,7 +549,7 @@ describe('[SYNC-3] badges, Recovered and seams', () => {
     // Cross-folder All notebooks list view shows the folder pill.
     const article = (await screen.findByRole('link', { name: /^Cells/ })).closest('article');
     expect(article).not.toBeNull();
-    expect(within(article as HTMLElement).getByText('Biology')).toBeTruthy();
+    if (article) expect(within(article).getByText('Biology')).toBeTruthy();
 
     // Open New Notebook sheet and check named radiogroups.
     fireEvent.click(screen.getByRole('button', { name: 'New' }));
