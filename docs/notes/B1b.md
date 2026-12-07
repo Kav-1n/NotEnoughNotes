@@ -190,3 +190,13 @@ B1b adds these keys with provenance comments in its own block.
 
 The two prefixed highlighter names distinguish swatches that share a B1a palette id with a pen.
 `npx vitest run src/ui/strings/strings.test.ts` passed all seven tests.
+
+## Final CI (2026-12-07, Linux server)
+
+Merged reviewed B2w (`origin/Kav1n/feat-notenoughnotes-ipad-app`, merge commit on `Kav-1n/b1b-resume`). B2w's guard tests
+assumed empty B1b seams; updated them (`services.test.tsx` key list and `Step 3 [B1b]`, `device.test.ts` allows the
+filled B1b block and `editor.lastView`, `registries.test.ts` allows `registries/editorRegistries.ts` and
+`builtin/plainBackground.ts`). Run with `scripts/ci-slot.sh -p 5876 -c 'timeout 2700 npm run ci'`:
+
+ALL STAGES PASSED, 398.98 s: format, lint, typecheck, tokens, test:coverage (node 648, jsdom 62), build, e2e (8
+projects, no failures), check:deps, audit. Real-iPad latency remains unverified.
