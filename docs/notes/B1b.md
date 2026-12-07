@@ -217,3 +217,5 @@ Review: `docs/notes/B1b-review.md` (FIX NEEDED: 0 blocker, 3 major, 3 minor, 1 n
 
 Not done: a two-tab E2E with a stroke in flight (the unit tests cover the close path; the storage outcome of a
 purge mid-stroke stays unverified in a real browser).
+
+Full CI after the review fixes: ALL STAGES PASSED, 384.44 s (node 655, jsdom 68 unit tests; e2e on 8 projects).
