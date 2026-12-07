@@ -1,6 +1,6 @@
 # ADR-0007: Testing, quality gates and the `npm run ci` merge gate
 
-- **Status:** accepted (A4 review may amend)
+- **Status:** accepted (A4 review may amend) · Amended 2026-12-06 (A4)
 - **Amended:** 2026-12-06 (coordinator): `tokens:check` also runs the contrast audit; `check:licenses` became
   `check:deps` (licences + singletons + exclusions); Zlib allowed; precache budget 12 MB raw; transformers.js replaced
   by `onnxruntime-web` (ADR-0005)
@@ -35,6 +35,8 @@
   erasable syntax (no enums, no namespaces, no parameter properties).
 
 ### 2. TypeScript
+> Amended 2026-12-06 (A4 F6): no `composite` and no root `references`; `scripts/typecheck.ts` checks four configs independently.
+
 - TypeScript **6.0.3** (typescript-eslint 8.74 supports `<6.1`; TS 7 is not supported yet).
 - Base flags: `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`,
   `noFallthroughCasesInSwitch`, `noImplicitReturns`, `verbatimModuleSyntax`, `isolatedModules`,
@@ -49,7 +51,14 @@
   | `tsconfig.worker.json` | `src/workers/**` (and what they import) | ES2023, WebWorker | worker code must not touch the DOM |
   | `tsconfig.node.json` | `scripts/**`, `e2e/**`, root config files | ES2023, `@types/node` | tooling |
 
-  The app project may import `src/ink` (it is type-checked again there); the ink project must compile on its own.
+  The projects are **not** composite: no config sets `composite` and the root `tsconfig.json` has no `references`
+  (a composite project rejects any imported file outside its own file list with TS6307, and a `noEmit` project cannot
+  be referenced). `tsconfig.json` is a plain IDE config that extends `tsconfig.app.json` and covers all of `src`.
+  `npm run typecheck` runs `scripts/typecheck.ts`, which runs `tsc --noEmit -p <config>` on each of the four configs
+  independently and fails if any fails. A config's includes are its roots: files it imports from other folders are
+  type-checked again under the importing config. So the app project type-checks the `src/ink` files it imports,
+  worker-reachable code (`features/<x>/worker.ts`, `ink`, worker-safe `lib`, ADR-0002 §2) is checked against the
+  WebWorker lib, and the ink project must compile on its own. B0 applies this now.
 - `any` only with a comment that says why. `@ts-expect-error` only with a reason; `@ts-ignore` is banned.
 
 ### 3. Lint and format
@@ -179,12 +188,14 @@ the opt-in recognition models and the ORT wasm files, which are runtime-cached i
   exception needs an ADR amendment.
 
 ### 9. Performance and device verification (outside the gate)
+> Amended 2026-12-06 (A4 F8): B1b defines the input-trace format (the single ink owner is retired).
+
 - Performance numbers are not asserted in `npm run ci` (timing on a shared Windows machine is noisy). `npm run
   bench` (Vitest bench + a Playwright `@perf` project) measures the ADR-0002 budgets; Q1 owns it and records
   results with hardware details.
 - **Input traces:** the engine records and replays normalised input sample streams (`.nentrace.json`: pointer
   type, id, x/y in CSS px, pressure, altitude/azimuth/twist, width/height, timestamps, plus viewport). The hidden
-  diagnostics HUD (P1) exports traces from a real iPad; tests and benchmarks replay them. B1 defines the format.
+  diagnostics HUD (P1) exports traces from a real iPad; tests and benchmarks replay them. B1b defines the format.
 - The real-iPad checklist (H1) covers what automation cannot: Pencil latency (240 fps slow-motion video), palm
   rejection while resting a hand, hover, Scribble interference, Home Screen install, offline start, storage
   persistence, memory on a 500-page PDF, rotation and Split View.
@@ -199,15 +210,23 @@ the opt-in recognition models and the ORT wasm files, which are runtime-cached i
 | Retries in E2E | Greener runs | Hides real races in input/sync code | Rejected |
 
 ## Consequences
+> Amended 2026-12-06 (A4 F8): B1b defines the trace format and the `pen` helper semantics (the single ink owner is retired).
+
 - **Positive:** one command defines "done" for every worker; WebKit runs in every gate; purity and import rules are
   machine-checked; parallel worktrees never fight over ports.
 - **Negative / risks:** the gate gets slower as E2E grows (mitigation: `@layout`/`@desktop` subsets, 2+ workers,
   E2E specs that seed state through the test hooks instead of long UI setups). Synthetic input cannot prove real
   Pencil behaviour (mitigation: trusted CDP pen events in Chromium, trace replay, H1/Q1 on a real iPad).
-- **Follow-ups:** B0 builds all of this; B1 defines the trace format and the `pen` helper semantics; Q1 adds
+- **Follow-ups:** B0 builds all of this; B1b defines the trace format and the `pen` helper semantics; Q1 adds
   `npm run bench`; V1 adds visual baselines.
 
 ## Verification
 - B0's note shows a green `npm run ci` on a clean clone, with every stage executed and WebKit included.
 - A deliberately broken import, a DOM call inside `src/ink`, a CSP violation and an axe violation each make the
   gate fail (B0 demonstrates each once, then reverts).
+
+## Amendment log
+- 2026-12-06 · A4 F6 · §2 · no `composite`, no root `references`; `tsconfig.json` is a plain IDE config;
+  `scripts/typecheck.ts` runs `tsc --noEmit -p` on the four configs independently; imported files are checked under
+  the importing config.
+- 2026-12-06 · A4 F8 · §9, Consequences · the retired single ink owner replaced by B1b (trace format, `pen` helper semantics).

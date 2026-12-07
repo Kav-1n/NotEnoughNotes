@@ -1,6 +1,6 @@
 # NotEnoughNotes — Product Requirements Document (PRD)
 
-**Product:** NotEnoughNotes ("Made by Kav1n") · **Date:** 2026-12-06 · **Status:** Accepted (coordinator review 2026-12-06)  
+**Product:** NotEnoughNotes ("Made by Kav1n") · **Date:** 2026-12-06 · **Status:** Accepted (coordinator review 2026-12-06) · Amended 2026-12-06 (A4)  
 **Target:** iPadOS 18.4+ (primary 26/27, Safari / Home Screen PWA; optional Capacitor shell later) · **Secondary:** Desktop browsers (best effort)  
 **Inputs:** `AGENTS.md`, `ADR-0001` (and parallel `ADR-0002`–`0007`), Research `R1`–`R6`, `docs/design/reference/visual-direction.png`  
 **Priorities:** **P0** = required for "done"; **P1** = planned differentiators; **P2** = later. A (`P1`) tag on part of a `P0` feature marks that part as P1.
@@ -120,17 +120,21 @@
   - Playwright: Zoom-to-content frames all strokes cleanly alongside fixed pages.
   - Playwright: PDF export scales or tiles Whiteboard content without arbitrarily slicing strokes.
 
-### 5.3 Ink, Highlighter, Erasers, Stabilizer & Colours (`INK` — Owners: `B1`, `B3`)
+### 5.3 Ink, Highlighter, Erasers, Stabilizer & Colours (`INK` — Owners: `B1a`, `B1b`, `B3`, `B12`)
 
-- **`INK-1` — Core Pens (Ballpoint, Fountain, Fineliner)** (`P0` · `B1`): *As a writer, I get Ballpoint, Fountain, and Fineliner pens responding to pressure, tilt, and nib angle.*
+> Amended 2026-12-06 (A4 F8): split the retired single ink owner into `B1a` (pure ink math), `B1b` (engine), `B3` (tools and P0 E2E) and `B12` (scribble).
+
+`B1a` and `B1b` ship the unit and engine tests; `B3` (`INK-1`/`2`/`3`/`5`) and `B12` (`INK-6`) own completion of the P0 end-to-end tests.
+
+- **`INK-1` — Core Pens (Ballpoint, Fountain, Fineliner)** (`P0` · `B1a`, `B1b`, `B3`): *As a writer, I get Ballpoint, Fountain, and Fineliner pens responding to pressure, tilt, and nib angle.*
   - Vitest: Distinct width profiles for Ballpoint (mild pressure), Fountain (pressure + azimuth/barrel-roll nib angle), and Fineliner (uniform width).
   - Vitest: Active `pointerType === 'pen'` with `pressure === 0` (USB-C Pencil, `R4a §1`) falls back to `0.5` + velocity width.
   - Playwright + iPad Check (Q1/H1): WebKit golden snapshots verify crisp outlines at 1×/4×; real iPad confirms pressure, tilt, and azimuth.
-- **`INK-2` — Stabilizer & Wet-Ink Rendering** (`P0` · `B1`): *As a writer, I can tune smoothing and see crisp ink under my tip with minimal lag.*
+- **`INK-2` — Stabilizer & Wet-Ink Rendering** (`P0` · `B1a`, `B1b`, `B3`): *As a writer, I can tune smoothing and see crisp ink under my tip with minimal lag.*
   - Playwright: Stabilizer slider (0%–100%, One Euro) measurably reduces lateral variance on synthetic jittered strokes.
   - Vitest: Ingests `getCoalescedEvents()` (falling back to `[event]` on WebKit Bug 284852) and draws `getPredictedEvents()` transiently without persisting predicted points.
   - Playwright + iPad Check (Q1): Wet ink appears same frame; per-event JS ≤ 4 ms p95; perceived lag ≤ 18 ms at 60 Hz on 240 fps video.
-- **`INK-3` — Chisel Highlighter (Behind Ink & Snap)** (`P0` · `B1`): *As a reader, I can highlight beneath ink without muddying strokes and snap straight lines on hold.*
+- **`INK-3` — Chisel Highlighter (Behind Ink & Snap)** (`P0` · `B1a`, `B1b`, `B3`): *As a reader, I can highlight beneath ink without muddying strokes and snap straight lines on hold.*
   - Playwright: Dedicated under-ink layer blends `multiply` on light pages and `screen` on dark pages, chosen by the page's own background (paper mode, or a PDF page's measured luminance) and never by the app theme; ink stays crisp and overlapping passes never muddy.
   - Playwright: Holding ~450 ms snaps highlighter to a straight chisel line (0°/90° lock within ±5°).
   - Vitest: Non-zero `twist`/barrel roll rotates chisel nib angle accurately.
@@ -138,11 +142,11 @@
   - Playwright: Pick from the curated palette, the Okabe-Ito colourblind-safe preset, or saved custom swatches (hex input or OKLCH picker, D1 `ColorPicker`).
   - Playwright: Switching Light ↔ Dark paper adapts ink luminance to ≥ 4.5:1 contrast while preserving hue.
   - Vitest: Dark-paper adaptation is deterministic and non-destructive to stored canonical colour.
-- **`INK-5` — Stroke & Precise (Partial) Erasers** (`P0` · `B1`): *As a writer, I can erase whole strokes or split partial segments cleanly with adjustable size.*
+- **`INK-5` — Stroke & Precise (Partial) Erasers** (`P0` · `B1a`, `B3`): *As a writer, I can erase whole strokes or split partial segments cleanly with adjustable size.*
   - Playwright: Stroke mode deletes intersected strokes and the size slider updates hit radius; (`P1`) Highlighter-only filter and Auto-deselect-on-lift toggles work cleanly.
   - Playwright: Precise mode splits strokes cleanly along capsule path preserving style/audio timestamps.
   - Vitest: `rbush` updates accurately on delete/split; Undo (`HIST-1`) restores exact prior strokes.
-- **`INK-6` — Scribble-to-Erase Gesture** (`P0` · `B1`): *As a writer, I can scratch out mistakes with any pen without switching tools.*
+- **`INK-6` — Scribble-to-Erase Gesture** (`P0` · `B12`): *As a writer, I can scratch out mistakes with any pen without switching tools.*
   - Vitest + Playwright: Rapid scribble (≥ 3 reversals in 700 ms over ink) erases intersected strokes and discards the scribble; 1 Undo restores them.
   - Vitest: Cursive corpus (`m`, `w`, `t`-crosses, underlines) triggers 0 false-positive erases.
   - Playwright: Enabled by default; disabling in Settings turns it off immediately.
@@ -154,7 +158,7 @@
   - Playwright: Writing in docked magnified Zoom Box renders accurately inside the page target box.
   - Playwright: Reaching the right auto-advance zone shifts the target frame right; Return wraps to next line.
   - Playwright: Closing restores full canvas height.
-- **`INK-9` — Ink Diagnostics HUD** (`P1` · `B1`): *As a tester, I can toggle a hidden HUD showing Hz, coalesced/predicted counts, and tile MB.*
+- **`INK-9` — Ink Diagnostics HUD** (`P1` · `B1b`, `B12`): *As a tester, I can toggle a hidden HUD showing Hz, coalesced/predicted counts, and tile MB.*
   - Playwright: Hidden by default; displays live `rAF` Hz, coalesced/predicted counts, JS ms, pen telemetry, and tile MB.
   - Playwright: Uses `pointer-events: none` so it never intercepts input.
   - iPad Check (Q1): Verified live on real iPad without Web Inspector.
@@ -217,12 +221,14 @@
 
 ### 5.8 PDF Import, Annotation & Export (`PDF` — Owner: `B7`)
 
+> Amended 2026-12-06 (A4 F9): `PDF-2` size budget is ≤ 180 KB per 1,000 variable-width strokes (≤ 60 KB per 1,000 uniform-width strokes).
+
 - **`PDF-1` — PDF Import & Lossless Annotation** (`P0` · `B7`): *As a user, I can import PDFs quickly as notebooks or inserted pages and annotate them with every tool.*
   - Playwright: Import as "New Notebook" or "Insert at page N"; Page 1 of a 100-page PDF renders ≤ 2.0 s while remaining thumbnails/text index in background.
   - Playwright: Every pen, highlighter, eraser, lasso, shape, text box, and image works over PDFs; PDF text stays sharp at 400% zoom and uninverted in Dark Mode (`PAGE-3`).
   - Playwright + iPad Check (Q1/H1): Password-protected PDFs ask for the password on import, keep it in memory only (never stored or synced) and ask again in a new session or on another device; corrupt PDFs fail cleanly; 500-page scroll stays ≤ 250 MB tiles with 0 Jetsam kills.
 - **`PDF-2` — Compact Vector PDF Export & Share** (`P0` · `B7`): *As a user, I can export a notebook or page range as a compact searchable vector PDF via Share Sheet.*
-  - Playwright + Vitest: Export whole notebook or page range; parsed PDF confirms **vector** ink paths, highlights in each page's blend mode (`INK-3`), searchable text (typed text is real, selectable text in embedded subsets of the note fonts; glyphs no font covers are rasterised at 300 dpi), pages of password-protected PDFs rasterised at 300 dpi unless the PDF library can decrypt them (`B7` checks), and size ≤ 2× source PDF + ≤ 50 KB per 1,000 strokes (images, font subsets and rasterised pages excluded).
+  - Playwright + Vitest: Export whole notebook or page range; parsed PDF confirms **vector** ink paths, highlights in each page's blend mode (`INK-3`), searchable text (typed text is real, selectable text in embedded subsets of the note fonts; glyphs no font covers are rasterised at 300 dpi), pages of password-protected PDFs rasterised at 300 dpi unless the PDF library can decrypt them (`B7` checks), and size ≤ 2× source PDF + ≤ 180 KB per 1,000 variable-width strokes (≤ 60 KB per 1,000 uniform-width strokes; images, font subsets and rasterised pages excluded; outline method in ADR-0005 §3).
   - Playwright: Export defaults to WYSIWYG; a "Print-friendly" option exports white paper, light-paper ink colours and light template lines ((`P1`) "Include paper lines" toggle); when export finishes, the sheet offers **Share** (`navigator.share` with the file, where supported) and **Save** (download) as a second step, because sharing needs a fresh tap.
   - iPad Check (H1): Exported PDF renders razor-sharp vector ink in Apple Files/Preview at 800% zoom.
 - **`PDF-3` — Interactive PDF Links & Outline** (`P1` · `B7`): *As a textbook/planner user, I can tap PDF links and navigate via the PDF TOC outline.*
@@ -258,16 +264,19 @@
 
 ### 5.11 Google Drive Sync, Backup, Trash & Versions (`SYNC` — Owners: `B2`, `B11`)
 
+> Amended 2026-12-06 (A4 F12): `SYNC-1` requests `navigator.storage.persist()` asynchronously after first render, and again from Settings.
+> Amended 2026-12-06 (A4 additional 2): `SYNC-3` indicator states are Off, Syncing, Synced, Offline, Reconnect and Error (ADR-0004 §14).
+
 - **`SYNC-1` — Crash-Safe Local-First Persistence** (`P0` · `B2`): *As a writer, I want every finished stroke committed locally before any network sync.*
   - Vitest (benchmark + crash injection): Finished strokes commit to IndexedDB (`ops`) in ≤ 50 ms p95 on `pointerup`; crashing at any boundary loses at most the single in-progress stroke and replays ops idempotently on restart.
   - Vitest: WebKit IndexedDB `UnknownError`/`InvalidStateError` triggers automatic reopen-and-retry without op loss.
-  - Playwright: Calls `navigator.storage.persist()` at launch and displays status in Settings (`SET-2`).
+  - Playwright: Requests `navigator.storage.persist()` asynchronously at launch after first render, offers it again from Settings, and displays status in Settings (`SET-2`) (ADR-0003 §5).
 - **`SYNC-2` — Google Sign-In & Two-Way Drive Sync** (`P0` · `B11`): *As a user, I want everything synced conflict-free to visible `NotEnoughNotes/` in my own Drive.*
   - Vitest (Fake Drive v3 + `fast-check`, `Q3`): Multi-device offline edits under faults (5xx, 429, duplicate creates, stale lists, truncated downloads) converge bit-identically with **0 lost strokes** and verified `sha256` hashes.
   - Vitest: Uses non-sensitive `drive.file` scope and the layout `NotEnoughNotes/README.txt` (explains the folder; includes "Made by Kav1n"), `NotEnoughNotes/Exports/` (human-readable PDF exports) and `NotEnoughNotes/sync/v1/{devices,log,snap,blobs}` (machine data, not for manual editing); immutable/single-writer files only; refuses writes to newer `schemaVersion` ("Update app to sync").
   - Playwright: Google Sign-In (redirect-based Google OAuth with `drive.file` scope in the PWA and desktop browsers; `ASWebAuthenticationSession` + PKCE in the native shell, `APP-2`) syncs folders, notebooks, tags, blobs, and audio automatically.
 - **`SYNC-3` — Quiet Status, Reconnect & Recovery** (`P0` · `B11`): *As a user, I want quiet sync status, non-modal reconnect, 2-layer Trash, and PDF backup exports.*
-  - Playwright: Quiet indicator shows `Synced` / `Syncing` / `Offline` / `Reconnect` / `Error`; popover shows account, last sync, and pending count.
+  - Playwright: Quiet indicator shows one of six states, `Off` / `Syncing` / `Synced` / `Offline` / `Reconnect` / `Error` (ADR-0004 §14); popover shows account, last sync, and pending count; per-notebook problems (quarantined, or read-only because of a newer schema) are badges on that notebook's card and row plus one problem row in the popover, never a seventh state.
   - Playwright: The PWA access token lasts 1 hour and there is no refresh token; silent renewal is a top-level `prompt=none` redirect run only at a safe idle moment (changes waiting to upload, no pen/finger contact, no recording, no focused text box, all local writes flushed); otherwise a non-modal "Reconnect" chip appears; writing is never blocked and local saving never depends on sign-in.
   - Vitest + Playwright: Permanent Trash purge soft-trashes remote Drive files (`trashed: true`) first; "Export PDF Backups" writes readable vector PDFs locally or to `NotEnoughNotes/Exports/`.
 - **`SYNC-4` — Version History ("Restore as Copy")** (`P1` · `B11`): *As a user, I can restore an older snapshot as a new copy without losing current edits.*
@@ -436,10 +445,12 @@ Every gesture has a 1-tap UI equivalent (WCAG 2.2 SC 2.5.1/2.5.7) and is customi
 | **Offline cold start** | Installed PWA cold start to Library ≤ **1.5 s** offline | Playwright (`Q1`) |
 | **PDF import** | First page of 100-page PDF visible ≤ **2.0 s** (rest backgrounded) | Playwright (`B7`/`Q1`) |
 | **Search latency** | Results update ≤ **150 ms**/keystroke (10,000 pages) | Vitest (`B10`/`Q1`) |
-| **Tile cache & Jetsam** | ≤ **250 MB** tile cache; 0 Jetsam kills on **500-page PDF scroll** | Unit LRU (`B1`) + real-iPad (`Q1`/`H1`) |
+| **Tile cache & Jetsam** | ≤ **250 MB** tile cache; 0 Jetsam kills on **500-page PDF scroll** | Unit LRU (`B1b`) + real-iPad (`Q1`/`H1`) |
 | **Precache & bundle size** | Total precache ≤ **12 MB** raw (uncompressed), excluding the opt-in recognition models and ORT wasm; initial library JS ≤ **200 KB** gz; editor chunk ≤ **250 KB** gz (ADR-0007 §7) | CI bundle check (`scripts/check-bundle.ts`) |
 | **PDF export speed** | 20 annotated pages ≤ **5.0 s** desktop / ≤ **8.0 s** iPad | Playwright / real-iPad (`B7`) |
 | **HWR speed** | ≤ **800 ms**/line in Worker (unverified until real-iPad test) | Real-iPad (`Q1`/`H1`) |
+
+> Amended 2026-12-06 (A4 F8): the tile-cache LRU unit test is owned by `B1b`.
 
 ### 7.2 Reliability & Zero Data Loss
 
@@ -517,3 +528,12 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 3. **Review Items (`docs/notes/A2.md` §5):** All 23 items flagged for review in the draft are resolved; most are accepted as written. `P1`: page-level tags, the eraser highlighter-only filter and auto-deselect, lasso type-filter pills, vertex handles, image z-order, the "Include paper lines" export toggle, 4-finger Focus (default off), the fast pinch-in Fit-Width snap (default on) and handedness. `P0`: WYSIWYG and "Print-friendly" export, and the in-app "Reduce transparency" toggle. Changed: audio controls (±15 s skip, 0.5×–2× speeds, 2 s lead-in) and the precache and bundle budgets (ADR-0007 §7).
 4. **HWR Baseline (`SRCH-2`, `SEL-3`, `ADR-0005`):** The English-only, opt-in TrOCR model is `P0`; `B10`/`Q1` benchmark it against PP-OCRv5.
 5. **Drive, OAuth & Hosting (`SYNC-2`, `APP-1`, `H1`):** `B11` develops sync against a fake Drive. The user is asked for the Google Cloud OAuth client, and for publishing the OAuth app to Production, when `B11`'s OAuth spike (`SP1`) starts. Hosting is chosen at `H1`.
+
+---
+
+## Amendment log
+
+- 2026-12-06 · A4 F8 · §5.3, §7.1 · Replaced the retired single ink owner with `B1a`/`B1b`/`B3`/`B12` per requirement; tile LRU unit test → `B1b`.
+- 2026-12-06 · A4 F9 · §5.8 (`PDF-2`) · Size budget ≤ 180 KB per 1,000 variable-width strokes (≤ 60 KB uniform-width).
+- 2026-12-06 · A4 F12 · §5.11 (`SYNC-1`) · `persist()` requested asynchronously after first render and again from Settings.
+- 2026-12-06 · A4 additional 2 · §5.11 (`SYNC-3`) · Six indicator states (Off, Syncing, Synced, Offline, Reconnect, Error); per-notebook problems are badges, not a state.

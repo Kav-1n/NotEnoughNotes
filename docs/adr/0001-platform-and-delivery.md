@@ -1,6 +1,6 @@
 # ADR-0001: Platform and delivery — TypeScript web core, installable PWA first, thin native shell later
 
-- **Status:** accepted (A4 review may amend)
+- **Status:** accepted (A4 review may amend) · Amended 2026-12-06 (A4)
 - **Amended:** 2026-12-06 (coordinator): recognition models and the ONNX Runtime wasm are runtime-cached on opt-in,
   never precached (ADR-0005 §6, ADR-0007 §7)
 - **Date:** 2026-12-06
@@ -29,54 +29,61 @@
   (`UICanvasFeedbackGenerator`), system-edge gesture deferral and Keychain-held Google refresh tokens.
 
 ## Decision
-1. **One TypeScript web core** contains 100% of product logic and UI:
-   - TypeScript **6.0.x** strict (typescript-eslint 8.74 supports `<6.1`), React **19.3**, Vite **8.4**.
-   - A custom Canvas2D ink engine (ADR-0002) and Yjs documents (ADR-0003).
-   - Versions verified on npm on 2026-12-06. B0 pins exact versions in `package.json`.
-2. **Stage A — installable PWA (ships first; required for "done").**
-   - The app is a static site: `index.html`, hashed assets and a service worker built with `vite-plugin-pwa` 2.x and
-     Workbox 7.4.
-   - Users install it with *Share → Add to Home Screen* and it runs standalone.
-   - The app shell, fonts and icons are precached (≤ 12 MB raw, ADR-0007 §7), so the app starts and works fully
-     offline. Recognition models and the ONNX Runtime wasm are downloaded only when the user opts in, into a runtime
-     cache that persists offline; they are never precached (ADR-0005 §6).
-   - Google APIs are **never** cached by the service worker.
-   - **Browser floor:** Safari / iPadOS **18.4**. Primary target: iPadOS **26/27**. Vite `build.target` =
-     `['safari18', 'chrome130', 'firefox130', 'edge130']`.
-   - Why 18.4: it guarantees coalesced/predicted events, altitude/azimuth, Screen Wake Lock in Home Screen apps and
-     `MediaRecorder` with AAC and Opus. Sub-pixel coordinates (26) and WebGPU (26) are progressive enhancements.
-   - **Feature detection, not UA sniffing**, for every optional API (coalesced/predicted events, hover, `twist`,
-     OffscreenCanvas, `storage.persist`, Wake Lock). Never rely on `desynchronized`.
-3. **Secondary targets, best effort.**
-   - Desktop Safari, Chrome, Edge and Firefox, with mouse, trackpad and Windows pen. This comes "for free", must not
-     break, and is our main local test vehicle.
-   - iPhone is not a design target, but the compact layout (≥ 320 pt wide, ADR-0006) keeps it usable.
-4. **Stage B — optional native shell (task B15). It is built only after Stage A is complete, and only with the
-   user's explicit OK.** The OK is needed because the shell requires a GitHub repo for macOS CI and an Apple ID for
-   signing, both behind the user's login.
-   - **Capacitor** wraps the same web bundle. npm shows `@capacitor/ios` **9.1.0** on 2026-12-06. R4b researched
-     Capacitor 8, so B15 must re-verify every API against the Capacitor 9 docs.
-   - The shell is a custom `CAPBridgeViewController` plus one local Swift plugin of about 350 LOC. It contains **zero
-     business logic**. It adds:
-     - `UIPencilInteraction` double-tap and squeeze;
-     - `UICanvasFeedbackGenerator` haptics;
-     - `preferredScreenEdgesDeferringSystemGestures`;
-     - Google OAuth via `ASWebAuthenticationSession` + PKCE, with the refresh token in the Keychain;
-     - `beginBackgroundTask` to flush sync on app switch;
-     - optionally Apple Vision handwriting recognition.
-   - The unsigned `.ipa` is built on GitHub Actions `macos-latest` and installed with SideStore (or Sideloadly)
-     using the user's own Apple ID.
-   - The PWA stays installed as the zero-expiry fallback. Both talk to the same Drive folder.
-5. **`PlatformBridge` (ADR-0006) is the only seam between core and native.**
-   - Every native capability has a web implementation or a graceful fallback.
-   - The core never imports Capacitor directly. A `capacitor` bridge module is loaded only when
-     `window.Capacitor?.isNativePlatform()` is true.
-6. **Hosting is undecided until the user approves it (task H1).**
-   - The app needs only static HTTPS hosting; there is no server code.
-   - Candidates: GitHub Pages, Cloudflare Pages, Netlify (free tiers; each needs the user's account and OK).
-   - Real-iPad testing before hosting needs a trusted HTTPS origin, for example a LAN dev server with a locally
-     trusted certificate that the user installs. The options go to the user at H1.
-   - Nothing is deployed, tunnelled or published without the user's explicit OK.
+> Amended 2026-12-06 (A4 F16): decision items 1–6 promoted to `###` subheadings; text unchanged.
+
+### 1. One TypeScript web core contains 100% of product logic and UI
+- TypeScript **6.0.x** strict (typescript-eslint 8.74 supports `<6.1`), React **19.3**, Vite **8.4**.
+- A custom Canvas2D ink engine (ADR-0002) and Yjs documents (ADR-0003).
+- Versions verified on npm on 2026-12-06. B0 pins exact versions in `package.json`.
+
+### 2. Stage A — installable PWA (ships first; required for "done")
+- The app is a static site: `index.html`, hashed assets and a service worker built with `vite-plugin-pwa` 2.x and
+  Workbox 7.4.
+- Users install it with *Share → Add to Home Screen* and it runs standalone.
+- The app shell, fonts and icons are precached (≤ 12 MB raw, ADR-0007 §7), so the app starts and works fully
+  offline. Recognition models and the ONNX Runtime wasm are downloaded only when the user opts in, into a runtime
+  cache that persists offline; they are never precached (ADR-0005 §6).
+- Google APIs are **never** cached by the service worker.
+- **Browser floor:** Safari / iPadOS **18.4**. Primary target: iPadOS **26/27**. Vite `build.target` =
+  `['safari18', 'chrome130', 'firefox130', 'edge130']`.
+- Why 18.4: it guarantees coalesced/predicted events, altitude/azimuth, Screen Wake Lock in Home Screen apps and
+  `MediaRecorder` with AAC and Opus. Sub-pixel coordinates (26) and WebGPU (26) are progressive enhancements.
+- **Feature detection, not UA sniffing**, for every optional API (coalesced/predicted events, hover, `twist`,
+  OffscreenCanvas, `storage.persist`, Wake Lock). Never rely on `desynchronized`.
+
+### 3. Secondary targets, best effort
+- Desktop Safari, Chrome, Edge and Firefox, with mouse, trackpad and Windows pen. This comes "for free", must not
+  break, and is our main local test vehicle.
+- iPhone is not a design target, but the compact layout (≥ 320 pt wide, ADR-0006) keeps it usable.
+
+### 4. Stage B — optional native shell (task B15)
+**It is built only after Stage A is complete, and only with the user's explicit OK.** The OK is needed because the
+shell requires a GitHub repo for macOS CI and an Apple ID for signing, both behind the user's login.
+- **Capacitor** wraps the same web bundle. npm shows `@capacitor/ios` **9.1.0** on 2026-12-06. R4b researched
+  Capacitor 8, so B15 must re-verify every API against the Capacitor 9 docs.
+- The shell is a custom `CAPBridgeViewController` plus one local Swift plugin of about 350 LOC. It contains **zero
+  business logic**. It adds:
+  - `UIPencilInteraction` double-tap and squeeze;
+  - `UICanvasFeedbackGenerator` haptics;
+  - `preferredScreenEdgesDeferringSystemGestures`;
+  - Google OAuth via `ASWebAuthenticationSession` + PKCE, with the refresh token in the Keychain;
+  - `beginBackgroundTask` to flush sync on app switch;
+  - optionally Apple Vision handwriting recognition.
+- The unsigned `.ipa` is built on GitHub Actions `macos-latest` and installed with SideStore (or Sideloadly)
+  using the user's own Apple ID.
+- The PWA stays installed as the zero-expiry fallback. Both talk to the same Drive folder.
+
+### 5. `PlatformBridge` (ADR-0006) is the only seam between core and native
+- Every native capability has a web implementation or a graceful fallback.
+- The core never imports Capacitor directly. A `capacitor` bridge module is loaded only when
+  `window.Capacitor?.isNativePlatform()` is true.
+
+### 6. Hosting is undecided until the user approves it (task H1)
+- The app needs only static HTTPS hosting; there is no server code.
+- Candidates: GitHub Pages, Cloudflare Pages, Netlify (free tiers; each needs the user's account and OK).
+- Real-iPad testing before hosting needs a trusted HTTPS origin, for example a LAN dev server with a locally
+  trusted certificate that the user installs. The options go to the user at H1.
+- Nothing is deployed, tunnelled or published without the user's explicit OK.
 
 ## Options considered
 | Option | Pros | Cons | Verdict |
@@ -116,3 +123,6 @@
 - Lighthouse-style PWA checks pass: manifest, SW and offline reload in Playwright with the network off.
 - The real-iPad checklist (H1) confirms install, offline start, Pencil pressure/tilt/hover, palm rejection and
   storage persistence.
+
+## Amendment log
+- 2026-12-06 · A4 F16 · Decision · Promoted decision items 1–6 to `### 1.`…`### 6.` subheadings; text unchanged.

@@ -1,6 +1,6 @@
 # ADR-0002: App architecture, rendering and the ink engine
 
-- **Status:** accepted (A4 review may amend)
+- **Status:** accepted (A4 review may amend) · Amended 2026-12-06 (A4)
 - **Amended:** 2026-12-06 (coordinator): handwriting recognition runs on `onnxruntime-web` directly instead of
   transformers.js, and export embeds static `@fontsource` font files (both ADR-0005); `harness/` (E2E-only) added
   to the module map
@@ -60,6 +60,9 @@
 React is allowed only in `main.tsx`, `app/`, `ui/`, `harness/`, `features/text/**` and `features/*/ui/**`.
 
 ### 2. Dependency rules (enforced by ESLint `no-restricted-imports`, ADR-0007 §3)
+> Amended 2026-12-06 (A4 F1): `model` and `storage` never import `@tiptap/*`; text origins reach them through the origin registry.
+> Amended 2026-12-06 (A4 F6): `workers` may import only `features/<x>/worker.ts`, `ink`, `lib/pure`, `lib/ids` and `lib/sha256`.
+
 Imports between folders use the `@/` alias; relative imports may not leave the importing folder.
 
 | Folder | May import from `src/` | Notable npm packages allowed |
@@ -75,7 +78,7 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 | `design` | `lib` | `@fontsource*` (CSS imports) |
 | `ui` | `design`, `lib` | `react`, `lucide-react` |
 | `features/<x>` | `engine`, `model`, `storage`, `ink`, `ui`, `design`, `platform`, `lib`, and **another feature only through its `index.ts`** | its own libraries only: `pdfjs-dist` → `features/pdf`; `@cantoo/pdf-lib`, `@pdf-lib/fontkit`, `fflate` and static `@fontsource/*` font files (`?url` imports) → `features/export`; `@tiptap/*` (including `@tiptap/pm` and `@tiptap/y-tiptap`), `katex` → `features/text`; `minisearch` → `features/search`; `onnxruntime-web` → `features/recognition` (full list: ADR-0005 §1) |
-| `workers` | `features/*` (their `index.ts` or `worker.ts`), `ink`, `lib` | as the hosted feature |
+| `workers` | `features/<x>/worker.ts` only (never a feature's `index.ts`), `ink`, `lib/pure`, `lib/ids`, `lib/sha256` | as the hosted feature |
 | `app` | everything above | `react`, `zustand`, `lucide-react` |
 | `harness` | everything except `app` | as the hosted feature, `react` |
 | `main.tsx` | `app`, `design`, `platform`, `storage`, `sync` (`completeAuthRedirect()` only; reviewers check) | `virtual:pwa-register` (vite-plugin-pwa; uses `workbox-window`) |
@@ -83,10 +86,18 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 - Nothing imports `app` except `main.tsx`. Nothing in `src/` imports `test/` except `*.test.ts(x)` files.
 - Raw `yjs` types appear only in `model`, `storage`, `sync`, `engine` and `features/text`; everything else uses the
   typed accessors from `model`.
+- `model` and `storage` never import `@tiptap/*` (including `@tiptap/y-tiptap`). `features/text` registers its
+  `ySyncPluginKey` with the origin registry when its lazy chunk loads (ADR-0003 §4), so TipTap stays out of `model`,
+  `storage` and the initial Library chunk.
+- `workers` entry points import a feature only through its `features/<x>/worker.ts` (never `index.ts`, which may pull
+  DOM or React code); ESLint enforces this, and `tsconfig.worker.json` type-checks that reachable code against the
+  WebWorker lib (ADR-0007 §2).
 - **The engine never imports a feature.** Features plug into the engine through registries (§9), wired up by
   `app/` (the composition root).
 
 ### 3. Threads
+> Amended 2026-12-06 (A4 F10): contact tokens (`beginContact(): Unsubscribe`), lane order `visible | compaction | sync | prefetch | thumbnails | indexing`, starvation slice, thumbnail debounce, push-on-hide outside the scheduler.
+
 | Thread | Work |
 |---|---|
 | Main | Input, wet ink, camera, tile rendering (time-sliced), React chrome, Yjs docs, IndexedDB writes, sync orchestration (network and `CompressionStream` are asynchronous) |
@@ -97,12 +108,18 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 | `thumbs` worker | Page thumbnails via `OffscreenCanvas` 2D (Safari ≥ 16.4) where the content allows; otherwise main thread at idle |
 
 - **Ink-first scheduler (`lib/scheduler`, one per app).** `app/` creates it at boot and passes it to the engine,
-  `DocStore`, `SyncEngine` and features; the engine reports pen/finger contact start and end. Priorities: input
-  handling → wet ink → visible tile renders → local durability writes → prefetch tiles → thumbnails → sync →
-  indexing. While any pen or finger is down, only the first four run; everything else waits until 150 ms after the
-  last contact ends. Background tasks run in slices of at most 8 ms per frame. (`requestIdleCallback` is not
-  assumed; the scheduler uses `setTimeout`/rAF.) It lives in `lib/` because sync and storage compaction need it and
-  may not import `engine`, and because it outlives any one open notebook.
+  `DocStore`, `SyncEngine` and features. The engine takes one token per non-palm pen/finger contact with
+  `beginContact(): Unsubscribe` and releases it (idempotently) on palm reclassification, `pointerup`/`pointercancel`,
+  `engine.destroy()`, window blur and `visibility → hidden`, so a leaked contact can never freeze background work.
+  Priorities: input handling → wet ink → local durability writes (never queued) → lanes `visible` (tile renders) →
+  `compaction` → `sync` → `prefetch` → `thumbnails` → `indexing`. While any contact is held, only input, wet ink,
+  durability writes and the `visible` lane run; everything else waits until 150 ms after the last contact ends. A
+  non-`visible` lane that has waited more than 2,000 ms of quiet time gets one 8 ms slice ahead of the lanes before
+  it. Page thumbnail regeneration is debounced by ≥ 1,000 ms. Background tasks run in slices of at most 8 ms per
+  frame. (`requestIdleCallback` is not assumed; the scheduler uses `setTimeout`/rAF.) It lives in `lib/` because
+  sync and storage compaction need it and may not import `engine`, and because it outlives any one open notebook.
+- **Push-on-hide** (`docStore.flush()` plus the push payload build) runs directly on `visibility → hidden`, not
+  through the scheduler, because hidden pages get throttled timers (ADR-0004 §12).
 - Sync starts on the main thread behind the `SyncEngine` interface; it may move to a worker later without API
   changes.
 
@@ -134,6 +151,9 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   spring back, snapping only at fit-width. Reduced motion: no momentum, no spring (instant clamp).
 
 ### 6. Rendering pipeline
+> Amended 2026-12-06 (A4 F8): text crispness is verified by B1b.
+> Amended 2026-12-06 (A4 F15): per-stroke `Path2D` cache and one shared highlighter scratch canvas.
+
 **DOM structure** (inside the editor viewport):
 ```
 .viewport (touch-action: none; captures pointers)
@@ -153,8 +173,12 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   pixel-crisp. During pinch/pan the `.world` transform changes on the compositor and existing tiles are scaled;
   about 120 ms after the gesture settles, visible tiles re-render at the new zoom, visible first, then margin,
   time-sliced (≤ 8 ms per frame). Translation is rounded to device pixels.
-- **Highlighter compositing.** Per base tile, all highlighter strokes are drawn opaque into a scratch canvas, then
-  composited once onto the base (under the ink layer) with the blend and alpha from `docs/design/tokens.json`
+- **Stroke path cache.** The engine keeps an in-memory cache of `(Path2D, bbox, createdAt)` per stroke, built once
+  from the stored record and reused by every tile render and hit-test. Entries are evicted when the page unmounts or
+  the stroke is removed; the cache is never persisted.
+- **Highlighter compositing.** Per base tile, all highlighter strokes are drawn opaque into a single shared
+  512×512 scratch canvas (one per engine, reused tile by tile; skipped when the tile's rbush query returns no
+  highlighter strokes), then composited once onto the base (under the ink layer) with the blend and alpha from `docs/design/tokens.json`
   (`ink.highlighter`): `multiply` at α 0.48 over a light background, `screen` at α 0.42 over a dark one. "Light" or
   "dark" is the **page's own background** (the paper's `mode`, or for a PDF page its measured luminance), never
   the app theme, so a white PDF page in dark chrome still gets `multiply` (D1 open question 3). Overlapping
@@ -170,13 +194,15 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 - **Dirty-rect invalidation.** Any content change (local or remote) computes the affected page-local bounds and
   re-renders only the intersecting tiles (stroke bboxes include half the stroke width plus 1 device px).
 - **Text crispness.** `will-change: transform` is applied to `.world` only during gestures and removed after
-  settle, so WebKit re-rasterises DOM text at the new scale (B1 verifies in WebKit).
+  settle, so WebKit re-rasterises DOM text at the new scale (B1b verifies in WebKit).
 - **Thumbnails** (page manager, library covers) use the same layer renderers at a small zoom, cached in IDB
   `derived` keyed by page id + content hash.
 - A worker/`OffscreenCanvas` tile renderer can be added later behind the same `TileRenderer` interface; v1 renders
   on the main thread because transferring stroke data per tile costs more than it saves at our budgets.
 
 ### 7. Ink: capture, math and pens
+> Amended 2026-12-06 (A4 F11): palette, ink pairs and the adaptive rule are pure constants in `ink/color.ts`, parity-tested against `tokens.json`.
+
 - **Input samples** (`ink/sample.ts`): `{ x, y, t, pressure, altitude?, azimuth?, twist? }` in page-local pt and ms.
   For each `pointermove`, take `getCoalescedEvents()` (if it returns `[]`, use `[event]`, R4a Bug 284852). Use
   `altitudeAngle`/`azimuthAngle` when present, else derive them from `tiltX`/`tiltY`. `twist` is used only when
@@ -212,14 +238,19 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   result is stored as a normal stroke with regenerated samples plus `shape` parameters, keeps the pen style and
   stays editable.
 - **Dark paper.** Ink colours are stored as chosen on light paper (canonical hex). On dark paper, `ink/color.ts`
-  implements `resolvePenInk` exactly as specified in `docs/design/tokens.md` §2.5: the curated pens and the
-  Okabe-Ito pens use their designer-tuned light/dark pairs from `tokens.json`; any other colour goes through the
+  implements `resolvePenInk` exactly as specified in `docs/design/tokens.md` §2.5. `ink/` may not import `design/`,
+  so the curated palette, the Okabe-Ito pairs, the highlighter pairs and the adaptive-rule parameters are pure
+  constants in `src/ink/color.ts` (owner B1a); `src/ink/color.test.ts` checks exact parity with
+  `docs/design/tokens.json`. No `lib/pure/inkTokens.ts` is generated. The curated pens and the Okabe-Ito pens use
+  their designer-tuned light/dark pairs; any other colour goes through the
   pure OKLCH rule (`ink.adaptiveRule`: neutral colours with C < 0.035 get a lightness inversion; chromatic colours
   get a hue-preserving lightness lift, chroma × 0.90, sRGB gamut clamp, and a ≥ 4.8:1 contrast floor against the
   paper). Property tests check ≥ 4.5:1 on `#222129` and `#000000` for arbitrary inputs. Highlighters use their own
   token pairs. PDF pages keep their printed colours, and ink on a light PDF page is not adapted.
 
 ### 8. Tools, selection and hit-testing
+> Amended 2026-12-06 (A4 F8): transform re-encode budget is measured by B3 (selection owner).
+
 - A tool implements `Tool` (`onPointerDown/Move/Up/Cancel`, `onHover`, `cursor`, `renderOverlay`, `deactivate`).
   Built-in tools: pen, highlighter, eraser, lasso, shape, text, image, hand (pan). Later: tape (P1), zoom box (P1),
   laser (P2). Tools are registered by id (§9).
@@ -229,7 +260,7 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   shorter than 5 samples); images and text boxes when ≥ 50% of their area is inside. A tap on an object selects it.
 - **Transforms** (move, scale, rotate) preview on the overlay (selected content is lifted off its tiles and drawn in
   an overlay canvas moved by CSS transform), then are **baked** into the stored samples/geometry on release (same
-  ids; one undo step). Re-encoding 1,000 strokes must take < 20 ms (B1 measures).
+  ids; one undo step). Re-encoding 1,000 strokes must take < 20 ms (B3 measures).
 
 ### 9. Extension points (how features plug in)
 `app/` registers features with the engine at start-up:
@@ -302,14 +333,25 @@ The engine never imports `storage`, `ui` or a feature. `app/` injects what it ne
 | Per-stroke transform map (cheap moves) | Small sync updates for big moves | Every consumer must apply transforms | Rejected for v1 (baking is fast enough) |
 
 ## Consequences
+> Amended 2026-12-06 (A4 F8): the follow-up of the retired single ink owner is split into B1a, B1b and B12.
+
 - **Positive:** deterministic rendering from raw data on any device or worker; bounded memory; features stay
   decoupled from the engine; purity and boundaries are machine-checked.
 - **Negative / risks:** main-thread rendering competes with input (mitigation: ink-first scheduler, time slicing);
   typed text always above ink is a deliberate simplification; 60 Hz cap remains (ADR-0001).
-- **Follow-ups:** B1 (ink + engine core), B3 (tools/toolbar), B4 (templates), B5 (text), B6 (images), B7 (PDF),
-  Q1 (benchmarks and HUD).
+- **Follow-ups:** B1a (pure ink math: pens, erasers, shapes, lasso, codec v1, colour), B1b (engine core), B3
+  (tools/toolbar), B4 (templates), B5 (text), B6 (images), B7 (PDF), B12 (`ink/scribble.ts`, gestures), Q1
+  (benchmarks and HUD).
 
 ## Verification
 - Unit/property tests for all `ink/` math (ADR-0007 §4); renderer tests via the recording context; Playwright
   harness tests that draw with the `pen` helper and compare pixels at known points.
 - Q1 measures every §11 budget on the user's iPad (traces + slow-motion video) and in WebKit locally.
+
+## Amendment log
+- 2026-12-06 · A4 F1 · §2 · `model` and `storage` never import `@tiptap/*`; `features/text` registers `ySyncPluginKey` with the origin registry.
+- 2026-12-06 · A4 F6 · §2 · `workers` import only `features/<x>/worker.ts`, `ink`, `lib/pure`, `lib/ids`, `lib/sha256` (ESLint-enforced).
+- 2026-12-06 · A4 F8 · §6, §8, Consequences · Replaced the retired single ink owner with B1a/B1b/B3/B12.
+- 2026-12-06 · A4 F10 · §3 · `beginContact(): Unsubscribe` tokens; lane order `visible | compaction | sync | prefetch | thumbnails | indexing`; 2,000 ms starvation slice; thumbnail debounce; push-on-hide runs directly.
+- 2026-12-06 · A4 F11 · §7 · Ink colour constants live in `src/ink/color.ts` with a parity test against `tokens.json`; no generated `inkTokens.ts`.
+- 2026-12-06 · A4 F15 · §6 · Per-stroke `Path2D` cache and one shared 512×512 highlighter scratch canvas.

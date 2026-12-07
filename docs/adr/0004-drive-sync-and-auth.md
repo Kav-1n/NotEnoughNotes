@@ -1,6 +1,6 @@
 # ADR-0004: Google Drive sync, sign-in and backup
 
-- **Status:** accepted (A4 review may amend; SP1 decides §13.3)
+- **Status:** accepted (A4 review may amend; SP1 decides §13.3) · Amended 2026-12-06 (A4)
 - **Date:** 2026-12-06
 - **Deciders:** coordinator
 - **Inputs:** `docs/research/sync-drive.md` (R5, all sections); ADR-0001 (PWA first, Capacitor shell in Stage B);
@@ -49,6 +49,8 @@
   documented for self-hosting. **No client secret exists anywhere in the app or repo.**
 
 ### 3. Drive layout and file metadata
+> Amended 2026-12-06 (A4 F4): *Use a new folder* snapshots set `forceApply: true`.
+
 ```
 NotEnoughNotes/                 folder in My Drive (the user may move or rename it)
   README.txt                    what this folder is, how to restore, "Made by Kav1n" (written once by its creator)
@@ -81,8 +83,8 @@ NotEnoughNotes/                 folder in My Drive (the user may move or rename 
 - **User actions on the folder:** moving or renaming it changes nothing. If the root is **trashed**, sync stops with
   the problem "Your NotEnoughNotes folder is in Google Drive's trash" and two actions: *Restore it* (`files.update
   {trashed:false}`) or *Use a new folder*. If it was **permanently deleted** (404), only *Use a new folder*. *Use a
-  new folder* creates a new root and uploads a full snapshot of every local doc plus every local blob. Local data is
-  never touched.
+  new folder* creates a new root and uploads a full snapshot of every local doc (header `forceApply: true`, §4, §8)
+  plus every local blob. Local data is never touched.
 - Files the user adds by hand are invisible under `drive.file` and are never touched.
 
 ### 4. File container (`sync/format`, pure, total decoder)
@@ -96,8 +98,13 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 | 6 | payload codec: 0 none, 1 gzip (`CompressionStream`) |
 | 7 | flags: bit 0 encrypted (P2); other bits 0 |
 | 8–11 | header length H (u32 LE, ≤ 1 MiB) |
-| 12… | header: UTF-8 JSON `{ doc, nb?, dev, schema, at, app, covers?, supersedes? }` |
+| 12… | header: UTF-8 JSON `{ doc, nb?, dev, schema, at, app, covers?, supersedes?, forceApply? }` |
 | then | payload: a Yjs **V2** update (log) or `encodeStateAsUpdateV2` state (snapshot) |
+
+> Amended 2026-12-06 (A4 F4): snapshot header gains `forceApply?: true`.
+
+- `forceApply?: true` (snapshots only) marks a recovery snapshot (§10) or a *Use a new folder* snapshot (§3). Such a
+  snapshot is never skipped (§8); every device downloads and applies it.
 
 - `sha` = SHA-256 of **all** stored bytes. It is written to `appProperties`, compared with Drive's `sha256Checksum`
   in the upload response and recomputed after every download.
@@ -108,16 +115,22 @@ Log and snapshot files share one binary container; blobs are stored as their raw
   shows "Update NotEnoughNotes to sync".
 
 ### 5. Local bookkeeping (IndexedDB, ADR-0003 §5 stores)
+> Amended 2026-12-06 (A4 F2): `lastLocalAt` is a full `HlcTimestamp` from `userEdit: true` ops, never lowered.
+> Amended 2026-12-06 (A4 F4): local purge deletes the doc's `sync` record.
+
 - **`sync`** (key `docId`): `{ docId, uploadedOpId, compactedLocalThrough, syncedSV, applied: fileId[], pending?,
-  pendingSnap?, lastLocalAt, problem? }`.
+  pendingSnap?, lastLocalAt: HlcTimestamp | null, problem? }`. A local purge deletes the record together with
+  `docs[docId]` and the doc's `ops` (§10), so a later restore never skips files on stale `applied` ids.
   - `applied` = Drive file ids of logs and snapshots whose content is in the local stored state (downloaded and
     committed, uploaded by this device, or skipped as already contained, §8). Ids are removed when the change feed
     reports the file deleted, which keeps the list small.
   - `syncedSV` = a **conservative lower bound** of the state vector known to be on Drive. It only advances for
     client ranges proven contiguous; any lower bound is safe (uploads get bigger, never incomplete).
   - `pending` = the upload in flight: `{ fileId, name, bytes, opIdMax, svAfter }`, written **before** the request.
-  - `lastLocalAt` = the newest `at` (HLC ms) of the local ops compaction removed; `DocStore.lastLocalAt(docId)` also
-    looks at the local ops still stored (ADR-0003 §4). Used by the purge rule in §10.
+  - `lastLocalAt` = the newest `at` (full `HlcTimestamp`) of the `userEdit: true` ops that compaction removed.
+    Compaction sets it to `maxHlc(existing, maxUserEditAtInBatch)` and never clears or lowers it; `seed`, `system` and
+    `remote` ops never advance it. `DocStore.lastLocalAt(docId)` also looks at the `userEdit: true` ops still stored
+    (ADR-0003 §4). All comparisons use `compareHlc`. Used by the purge rule in §10.
 - **`blobSync`** (key `sha256`): `{ state: 'local' | 'uploading' | 'uploaded' | 'remote' | 'downloading' |
   'present', fileId?, session?: { uri, offset, startedAt }, owners: (notebookId | 'lib')[], lazy, attempts,
   problem? }`.
@@ -126,10 +139,21 @@ Log and snapshot files share one binary container; blobs are stored as their raw
   `sync.lastPullAt`.
 
 ### 6. Push
+> Amended 2026-12-06 (A4 F2): `seed` ops never make a doc dirty; seed structs reach Drive only inside other uploads.
+> Amended 2026-12-06 (A4 F5): sibling-tab local commits start the leader's push timer; push-on-hide follows §12.
+> Amended 2026-12-06 (A4 F10): push-on-hide runs directly, not through the scheduler.
+> Amended 2026-12-06 (A4 F13): a checksum mismatch re-uploads under a new file id.
+
 1. **Dirty docs.** A doc needs an upload when it has `local: true` ops with `id > uploadedOpId`, or
-   `compactedLocalThrough > uploadedOpId`. Pending blobs are tracked in `blobSync`.
+   `compactedLocalThrough > uploadedOpId`. Pending blobs are tracked in `blobSync`. Origin `seed` ops are stored
+   `local: false, userEdit: false` and never make a doc dirty: every device applies the identical frozen Welcome
+   bytes, so Yjs deduplicates them, and the seed structs reach Drive only inside a snapshot or a full-state
+   (catch-up) upload made for another reason (ADR-0003 §1, §4).
 2. **When.** Per doc: 4 s after its last local op, at most 30 s after its oldest unuploaded op, or as soon as 256 KB
-   are pending; immediately on `visibilitychange → hidden` (best effort, the page may be frozen) and on "Sync now".
+   are pending. Local ops committed in a sibling tab count: the leader starts the same 4 s timer when it receives a
+   `{ type: 'committed', docIds, local: true }` message on `nen-docs` (§12). Immediately on `visibilitychange →
+   hidden` (best effort, the page may be frozen; the flush and payload build run directly, not through the scheduler,
+   ADR-0002 §3; lock rules in §12) and on "Sync now".
 3. **Payload** (built from **stored data**, never from memory, in one `readonly` transaction):
    - *Fast path* (no unuploaded op was compacted): `mergeUpdatesV2` of the doc's local ops after `uploadedOpId`.
    - *Catch-up path* (otherwise, or after any doubt): `diffUpdateV2(stored state + all ops, syncedSV)`. It always
@@ -139,7 +163,8 @@ Log and snapshot files share one binary container; blobs are stored as their raw
    persisted so uploads resume across launches for up to a week). After a timeout, network error or crash it first
    calls `files.get(id)`: if the file exists with the same `sha` it counts as uploaded; otherwise the same bytes are
    sent again with the same id. A response whose `sha256Checksum` differs from ours means the file is deleted and
-   re-sent.
+   the bytes are re-sent under a **new** id taken from `idPool`; `pending.fileId` is updated to that id before the
+   request.
 5. **Confirm** (one `readwrite` transaction on `sync`): set `uploadedOpId = opIdMax`, advance `syncedSV`, add the
    file id to `applied`, clear `pending`. Only now is the change **backed up** (§14).
 6. **Order.** All pending blobs owned by a notebook are uploaded before that notebook's logs (`lib` logs wait only
@@ -149,6 +174,9 @@ Log and snapshot files share one binary container; blobs are stored as their raw
    ops), and any doc whose `meta.schema` is newer than this app supports (ADR-0003 §8).
 
 ### 7. Pull
+> Amended 2026-12-06 (A4 F3): §7.8 defers remote applies to a page whose text box is being typed in.
+> Amended 2026-12-06 (A4 F4): every pull runs the remote-purge sweep (§10).
+
 1. **Change feed.** `changes.list` from `sync.pageToken` with `spaces=drive`, `includeRemoved=true`, `pageSize=1000`
    and `fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,parents,trashed,appProperties,
    size,sha256Checksum,createdTime))`. `changes.watch` needs a server and is not used.
@@ -174,24 +202,35 @@ Log and snapshot files share one binary container; blobs are stored as their raw
    not in `applied` (§8 for snapshot choice), in the order `lib`, `prefs`, `nb:*`, page docs of the open notebook,
    then the rest. Opening a notebook calls `prioritize(notebookId)`.
 8. **Cost control.** While a pen or finger is down nothing is applied; applying waits 150 ms after the last contact
-   (ADR-0002 §3). An update larger than 256 KB for a loaded doc waits for 1 s without contact.
+   (ADR-0002 §3). An update larger than 256 KB for a loaded doc waits for 1 s without contact. **Text guard:**
+   `applyRemote` for a loaded page doc that has a focused text box is deferred while `isComposing` is true or less
+   than 150 ms has passed since the last keystroke; the deferral is capped at 2 s, so sync never stalls. The `ops`
+   append is not deferred, only the apply to the loaded doc (ADR-0005 §4).
+9. **Purge sweep.** After each pull commits, the remote-purge sweep of §10 runs (also at boot).
 
 ### 8. Snapshots and compaction
+> Amended 2026-12-06 (A4 F4): skipping requires all four conditions; `forceApply` snapshots are always applied.
+> Amended 2026-12-06 (A4 F13): snapshot age comes from Drive `createdTime` and the response `Date` header.
+
 - **When.** A device writes a snapshot of a doc when it has ≥ 32 live logs or ≥ 1 MB of logs, no log for 10 min, and
   **no pending local changes** for that doc, after it has applied (or skipped, below) **every live snapshot** of the
   doc. Concurrent snapshots from two devices are valid and simply both retained.
 - **Content.** `encodeStateAsUpdateV2` of the stored state, with header `covers` = the log ids in `applied` and
   `supersedes` = the snapshot ids in `applied`.
-- **Skipping.** A device that already has every id in a snapshot's `covers ∪ supersedes` in `applied` adds the
-  snapshot id to `applied` without downloading it (the no-pending-changes rule guarantees it holds nothing else).
+- **Skipping.** A device may add a snapshot id to `applied` without downloading it **only if all hold**:
+  (1) `covers ∪ supersedes` is non-empty; (2) the header lacks `forceApply: true` (recovery snapshots, §10, and
+  *Use a new folder* snapshots, §3, set it); (3) the device has local stored state (`docs[docId]` or `ops`) for the
+  doc; (4) every id in `covers ∪ supersedes` is in `sync[docId].applied`. The no-pending-changes rule guarantees such
+  a snapshot holds nothing else. Otherwise the snapshot is downloaded and applied.
 - **Bootstrap choice.** Download live snapshots newest first and skip any listed in the `supersedes` of one already
   applied; then apply every live log not covered.
 - **Deleting covered logs.** A log may be **deleted** (`files.delete`) only when a retained snapshot lists it in
   `covers`, the snapshot's upload was confirmed, and the snapshot is ≥ 24 h old (so active devices apply small logs
-  instead of the snapshot). Normally the snapshot author does this; any device may after 7 days. A 404 means already
+  instead of the snapshot). Age is Drive's `createdTime` measured against the `Date` header of the current Drive
+  response, never `header.at` or the device clock. Normally the snapshot author does this; any device may after 7 days. A 404 means already
   deleted.
 - **Retiring snapshots.** A snapshot may be deleted when another retained snapshot lists it in `supersedes` (directly
-  or transitively) and that one is ≥ 24 h old, unless a retained version (P1, §11) references it. There is therefore
+  or transitively) and that one is ≥ 24 h old (age as above), unless a retained version (P1, §11) references it. There is therefore
   always a chain of retained snapshots covering every deleted log.
 - Device files play no part in these rules: there are no acknowledgements and no "retired devices" (R5 proposed
   them; exact coverage lists make them unnecessary). A device offline for months downloads the latest snapshots.
@@ -213,6 +252,9 @@ Log and snapshot files share one binary container; blobs are stored as their raw
   purged notebook or has `unrefAt` older than 90 days, and no retained version references it.
 
 ### 10. Deletion, purge and recovery
+> Amended 2026-12-06 (A4 F2): the recovery check compares `lastLocalAt` as `HlcTimestamp` with `compareHlc`.
+> Amended 2026-12-06 (A4 F4): local purge deletes `sync`; remote purge is an idempotent sweep; recovery snapshots set `forceApply`.
+
 - **Two layers of trash.** In-app Trash keeps deleted items for 30 days (ADR-0003 §10); a purge moves the notebook's
   Drive files (`files.list` by `nb`) to **Drive's trash** (`files.update {trashed:true}`) for 30 more days.
 - **Purge leaves a marker, never deletes the entry** (amends ADR-0003 §2 and §10). Purging a notebook, page or
@@ -220,14 +262,21 @@ Log and snapshot files share one binary container; blobs are stored as their raw
   tiny hidden tombstone. A purge is **valid only while `deletedAt` still equals `purgeOf`**.
 - **Restore-versus-purge race:** if a device restores the item (clearing `deletedAt`) concurrently with a purge, the
   merged entry has a void marker. Any device that sees a void marker clears it, untrashes the item's Drive files and
-  uploads full snapshots of the docs it still has; the purging device downloads them again. Nothing vanishes.
-- **Remote purge on another device:** a valid marker makes a device delete its local copies, **unless it changed the
-  item after `deletedAt` or still has unuploaded changes to it** (unuploaded: local ops beyond `uploadedOpId`;
-  changed after: the newest `DocStore.lastLocalAt` of the item's docs — for a notebook its `nb:` doc and page docs,
-  for a page its `pg:` doc, for a recording its `nb:` doc — compared as HLC). Then it first saves that content as a
-  copy with new ids ("Recovered <title>"), uploads it, and only then purges. Clock skew can only make the time check
-  create an unneeded copy, or miss changes that were already uploaded, which then sat in Trash on every device for
-  30 days.
+  uploads full snapshots (header `forceApply: true`, §8) of the docs it still has; the purging device downloads them
+  again. Nothing vanishes.
+- **Local purge** deletes, for each purged doc, `docs[docId]`, its `ops` and `sync[docId]` together. If the editor
+  for that notebook is open, it closes or navigates away first.
+- **Remote purge on another device** is an idempotent **reconciliation sweep**, run after every pull (§7.9) and at
+  boot, over every `lib`/`nb:` entry that has a valid `purgedAt` but still has local `docs` or `ops`. A crash at any
+  point only makes the next sweep repeat the work. For each such item the device deletes its local copies, **unless
+  it changed the item after `deletedAt` or still has unuploaded changes to it** (unuploaded: local ops beyond
+  `uploadedOpId`; changed after: the newest `DocStore.lastLocalAt` of the item's docs — for a notebook its `nb:` doc
+  and page docs, for a page its `pg:` doc, for a recording its `nb:` doc — a full `HlcTimestamp` compared with
+  `compareHlc`). In that case it first saves the content as a copy with new ids ("Recovered <title>", with
+  `recoveredFrom: oldId` on the new `lib` entry, so a repeated sweep finds the copy instead of making a second one).
+  The copy commits through `DocStore` **before** the old `docs`, `ops` and `sync` are deleted; it uploads like any
+  local change. Clock skew can only make the time check create an unneeded copy, or miss changes that were already
+  uploaded, which then sat in Trash on every device for 30 days.
 - Log or snapshot files of a validly purged notebook that appear later (an offline device catching up) are trashed by
   whoever sees them.
 - **Account binding.** The first successful sign-in binds the library to the account (`sync.binding.sub`). Signing in
@@ -247,18 +296,26 @@ Log and snapshot files share one binary container; blobs are stored as their raw
   never read back. Automatic periodic export is a later option.
 
 ### 12. Scheduling, triggers and failures
+> Amended 2026-12-06 (A4 F5): only a visible tab holds `nen-sync`; hidden tabs push once and release; `committed` broadcast.
+
 | Setting | Value (tunable in `sync/config.ts`) |
 |---|---|
 | Poll while the editor is open and used in the last 5 min | every 15 s |
 | Poll otherwise, in the foreground | every 60 s |
-| Hidden | no polling; one push attempt on hide |
+| Hidden | no polling; flush, one push attempt bounded to 4 s, then release `nen-sync` |
 | Other triggers | app visible, `online`, local change (§6.2), token renewed, "Sync now" |
 | Backoff | full jitter, 1 s doubling to 5 min; honour `Retry-After`; on 429, 403 rate limits, 5xx, network errors |
 | Timeouts | 30 s for metadata; 30 s + 10 s per MB for media |
 | Parallelism | 2 uploads, 4 downloads |
 
-- **One leader.** Only the tab holding the `nen-sync` Web Lock talks to Drive (ADR-0003 §5). Every update it writes
-  to `ops` (including direct appends for unloaded docs) is posted on `nen-docs`, so other tabs stay current.
+- **One leader.** Only the tab holding the `nen-sync` Web Lock talks to Drive (ADR-0003 §5). Only a **visible** tab
+  holds `nen-sync` continuously. When the leader becomes hidden it runs `docStore.flush()` and one push attempt
+  bounded to 4 s, then **releases** the lock so any visible tab takes leadership at once. A hidden tab acquires the
+  lock only for the duration of its own push-on-hide. Every update the leader writes to `ops` (including direct
+  appends for unloaded docs) is posted on `nen-docs`, so other tabs stay current.
+- **Committed broadcast.** `DocStore` posts `{ type: 'committed', docIds, local }` on `nen-docs` after every `ops`
+  commit in any tab (ADR-0003 §5). The leader starts its 4 s push timer (§6.2) for `local: true` commits made in
+  sibling tabs.
 - A cycle pushes first (get data off the device), then pulls. One cycle runs at a time.
 - **Offline** is detected from failed requests and `navigator.onLine`; recovery probes with
   `changes.getStartPageToken` on `online`, on focus and on the backoff timer.
@@ -269,15 +326,22 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 - The service worker never caches Google API traffic.
 
 ### 13. Sign-in and tokens
+> Amended 2026-12-06 (A4 F14): `completeAuthRedirect` is purely local; userinfo is verified asynchronously before sync starts; no-referrer meta.
+
 **13.1 PWA and desktop browsers (default, P0): OAuth redirect with the token response, no Google script.**
 - Sign-in navigates the top-level page to `https://accounts.google.com/o/oauth2/v2/auth` with `client_id`,
   `redirect_uri` = the app's own URL (registered exactly, works on any static host), `response_type=token`, the §2
   scopes, `include_granted_scopes=true`, a random 128-bit `state`, `prompt=select_account` on first sign-in and
   `login_hint=<email>` afterwards. The pending `state` and the route to return to are stored in `meta`.
-- `main.tsx` parses the returned fragment **before the router starts** (ADR-0002 §4): it checks `state` (single use,
-  < 10 min old), stores `{ accessToken, expiresAt, scopes }` in `meta.auth`, replaces the URL with the saved route and
-  then reads `sub`/`email` from `https://www.googleapis.com/oauth2/v3/userinfo`. A missing `drive.file` grant
-  (granular consent) shows "NotEnoughNotes needs access to its own Drive folder" with *Try again*.
+- `main.tsx` calls `completeAuthRedirect()` **before the router starts** (ADR-0002 §4). It is purely local (no
+  network): it checks `state` (single use, < 10 min old), first runs `history.replaceState` to the saved route after
+  validating it as a `#/…` app route (so the token fragment leaves the URL at once), then stores
+  `{ accessToken, expiresAt, scopes, verified: false }` in `meta.auth`.
+- `AuthProvider` then verifies the token asynchronously: it reads `sub`/`email` from
+  `https://www.googleapis.com/oauth2/v3/userinfo` and checks `sub` against `sync.binding.sub` (§10). Only then is the
+  token marked `verified: true` and `SyncEngine` enabled. A missing `drive.file` grant (granular consent) shows
+  "NotEnoughNotes needs access to its own Drive folder" with *Try again*.
+- `index.html` carries `<meta name="referrer" content="no-referrer">` (added by B0).
 - **Silent renewal** is a top-level `prompt=none` redirect, run only at a **safe moment**: online; token expired or
   expiring within 5 min; changes waiting to upload **or** the last successful pull older than 10 min; no pen or
   finger contact and no input for ≥ 60 s, **or** the app has just become visible after ≥ 60 s in the background and
@@ -303,6 +367,8 @@ explicitly approves hosting one.
 - All three implement one `AuthProvider` interface (§15); the engine never knows which one it has.
 
 ### 14. Status and UI contract (`SYNC-3`)
+> Amended 2026-12-06 (A4 additional 1): six global states unchanged; per-notebook problems are badges plus one popover row; announcements are polite only.
+
 | State | Meaning |
 |---|---|
 | `off` | not signed in (local only; Settings offers *Turn on sync*) |
@@ -310,15 +376,17 @@ explicitly approves hosting one.
 | `synced` | nothing pending and a pull succeeded within two poll intervals |
 | `offline` | no network; pending work waits |
 | `reconnect` | a token is needed and cannot be renewed silently right now |
-| `error` | needs attention: folder trashed or deleted, Drive full, app update needed, quarantined files, failures for > 30 min |
+| `error` | needs attention: folder trashed or deleted, Drive full, app update needed, failures for > 30 min |
 
 - Precedence: `error` > `reconnect` > `offline` > `syncing` > `synced`. The popover shows the account, last
   successful sync, pending changes and files, current activity, problems with their actions, and *Sync now*.
 - **Saved** (committed to IndexedDB, ADR-0003) and **backed up** (confirmed on Drive, §6.5) are different words and
-  never mixed. Per-notebook problems (read-only newer schema, quarantined file) appear as notebook badges, not as a
-  global error.
-- Transitions to `error`, `reconnect` and `offline` are announced politely to assistive technologies; `syncing`
-  flicker is not.
+  never mixed.
+- **Per-notebook problems** (a quarantined file, or read-only because of a newer schema) appear as a badge on that
+  notebook's card and row, plus one problem row in the sync popover. They never become a seventh global state and
+  never set `error`.
+- Transitions to `error`, `reconnect` and `offline` are announced to assistive technologies with polite
+  announcements only (never assertive); `syncing` flicker is not announced.
 
 ### 15. Module structure (`src/sync/`)
 | Path | Contents |
@@ -392,6 +460,10 @@ P2 work starts.
 | Native shell auth | Durable, invisible renewal | Needs Stage B (Mac CI, Apple ID) | Planned (`APP-2`) |
 
 ## Consequences
+> Amended 2026-12-06 (A4 F2): amendments list names `HlcTimestamp`, `userEdit` and the `seed` origin.
+> Amended 2026-12-06 (A4 F4): B11 follow-up names the skipping conditions and the purge sweep.
+> Amended 2026-12-06 (A4 F5): B2 follow-up adds the `committed` broadcast; B11 adds visible-tab leadership.
+
 - **Positive:** no write can be lost to a concurrent writer; any device can be lost or replaced; the user owns a
   readable folder with a README and PDF exports; works offline indefinitely; no server and no cost; every failure
   is visible with a recovery action.
@@ -400,13 +472,15 @@ P2 work starts.
   within a poll interval, not instantly; compaction logic is subtle and depends on property tests; files added to
   the folder by hand are ignored.
 - **Amendments:** ADR-0003 §2/§10 (trash fields and purge markers, recovery rule), §4/§5 (`DocStore.applyRemote`
-  writes remote ops and bookkeeping in one transaction; `lastLocalAt`; `ops.at` is HLC ms) and §1 (seeded content is
-  a frozen pre-built update applied identically on every device, so concurrent seeding converges instead of
-  duplicating text and arrays; defaults are never written) are updated with this ADR. If SP1
+  writes remote ops and bookkeeping in one transaction; `lastLocalAt`; `ops.at` is a full `HlcTimestamp`;
+  `ops.userEdit`) and §1 (seeded content is a frozen pre-built update, applied identically on every device with
+  origin `seed`, so concurrent seeding converges instead of duplicating text and arrays; defaults are never written)
+  are updated with this ADR. If SP1
   shows that media downloads redirect to `*.googleusercontent.com`, ADR-0002 §10 `connect-src` is amended.
 - **Follow-ups:** B2 builds the `sync`/`blobSync` stores and the `DocStore` hooks (append remote ops with bookkeeping
-  in one transaction, broadcast every `ops` write, `lastLocalAt`). B11 implements this ADR against `FakeDrive`
-  (including SP1). ADR-0006 defines the `PlatformBridge` auth and visibility hooks. D2/B13 design the status chip,
+  in one transaction, broadcast every `ops` write and a `committed` message after every `ops` commit, `lastLocalAt`
+  as `HlcTimestamp`, `sync[docId]` deleted on local purge). B11 implements this ADR against `FakeDrive`
+  (including SP1, the §8 skipping conditions, the §10 sweep and visible-tab leadership). ADR-0006 defines the `PlatformBridge` auth and visibility hooks. D2/B13 design the status chip,
   popover and Settings → Sync & storage. Q3 runs the sync torture tests. H1 runs the real-device checks.
 - **Needs the user:** the Google Cloud project, consent screen, Web client (and later iOS client), publishing to
   Production (SP1/B11), and the hosting origin for redirect URIs (H1).
@@ -437,3 +511,19 @@ P2 work starts.
   hour; large PDF upload resumes after the app is killed. Targets: backed up ≤ 10 s p95 after the user pauses (good
   network); remote edits visible on another foreground device ≤ 20 s p95; no sync step takes more than one 8 ms
   slice on the main thread except a single Yjs apply (≤ 30 ms for logs; snapshots wait for idle).
+
+## Amendment log
+- 2026-12-06 · A4 F2 · §5, §6, §10, Consequences · `lastLocalAt` is a full `HlcTimestamp` from `userEdit: true` ops,
+  never lowered; `seed` ops never make a doc dirty; comparisons use `compareHlc`.
+- 2026-12-06 · A4 F3 · §7 · text guard defers remote applies to a page with a focused text box (≤ 2 s).
+- 2026-12-06 · A4 F4 · §3, §4, §5, §7, §8, §10, Consequences · four-condition snapshot skipping; `forceApply` header;
+  local purge deletes `sync`; remote purge is an idempotent sweep with `recoveredFrom`.
+- 2026-12-06 · A4 F5 · §6, §12, Consequences · only a visible tab holds `nen-sync`; hidden leader pushes once (4 s)
+  and releases; `committed` broadcast starts the leader's push timer.
+- 2026-12-06 · A4 F10 · §6 · push-on-hide flush and payload build run directly, not through the scheduler.
+- 2026-12-06 · A4 F13 · §6, §8 · checksum mismatch re-uploads under a new id from `idPool`; snapshot age from Drive
+  `createdTime` and the response `Date` header.
+- 2026-12-06 · A4 F14 · §13 · `completeAuthRedirect` purely local (`verified: false`); `AuthProvider` verifies
+  userinfo and `binding.sub` before sync; no-referrer meta in `index.html`.
+- 2026-12-06 · A4 additional 1 · §14 · six states unchanged; per-notebook problems are card/row badges plus one
+  popover row, never a seventh state or `error`; announcements polite only.

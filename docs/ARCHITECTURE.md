@@ -1,6 +1,6 @@
 # NotEnoughNotes — Architecture
 
-- **Status:** accepted (task A3; the A4 review may amend)
+- **Status:** accepted (task A3; the A4 review may amend) · Amended 2026-12-06 (A4)
 - **Date:** 2026-12-06 · **Owner:** coordinator
 - **Inputs:** ADR-0001 … ADR-0007, `docs/PRD.md`, the D1 design system (`docs/design/`), the D2 information
   architecture and screen specs (`docs/design/ia.md`, `docs/design/screens/`)
@@ -12,17 +12,20 @@ task may rename members, add members and tighten types; a change that affects an
 (`docs/notes/<ID>.md`) and the coordinator's OK, and the coordinator then updates §6.
 
 ## Executive summary
+> Amended 2026-12-06 (A4 F1): typed text may be coalesced for up to 250 ms before its `ops` write.
+> Amended 2026-12-06 (A4 F10): lane order `visible | compaction | sync | prefetch | thumbnails | indexing`.
+
 - **One TypeScript web core** (React 19 shell + an imperative Canvas2D ink engine), shipped as an installable,
   offline-first PWA for iPadOS 26/27 (floor: Safari 18.4). An optional Capacitor shell (B15) wraps the same bundle and
   reaches native code only through `PlatformBridge` (ADR-0001, ADR-0006).
 - **Content is Yjs.** One doc for the library, one per notebook, one per page with content, one for synced
-  preferences. Every change is an update V2 that is appended to an IndexedDB op log within one frame and is
-  **saved** when that transaction commits (ADR-0003).
+  preferences. Every change is an update V2 that is appended to an IndexedDB op log within one frame (typed text:
+  within 250 ms) and is **saved** when that transaction commits (ADR-0003).
 - **Sync is a separate reader of committed data.** It uploads immutable log and snapshot files to the user's own
   Google Drive (`drive.file`) and applies remote files through the same op-log path. A change is **backed up** when
   Drive confirms a file containing it (ADR-0004).
 - **Ink first.** Wet ink is drawn inside the pointer handler with a predicted tail; one app-wide scheduler
-  (`lib/scheduler`) holds back every background job (compaction, prefetch, thumbnails, sync, indexing) while a pen or
+  (`lib/scheduler`) holds back every background job (compaction, sync, prefetch, thumbnails, indexing) while a pen or
   finger is down (ADR-0002 §3).
 - **Features plug in; the engine never imports them.** Tools, page backgrounds and item kinds are registries; every
   command is an action; each feature exposes `install(deps)` and `app/` is the only composition root (ADR-0002 §9).
@@ -41,6 +44,8 @@ task may rename members, add members and tighten types; a change that affects an
 | [0007](adr/0007-testing-quality-ci.md) | Repo shape; TypeScript projects; lint; Vitest and fast-check; Playwright projects and fixtures; ports; the merge gate; licences; device verification | coverage 85/80, 75/65, 60/50; 8 Playwright projects |
 
 ## 2. Module map and dependencies
+> Amended 2026-12-06 (A4 F6): `workers` import only feature `worker.ts` files, `ink` and worker-safe `lib`.
+
 The full table of folders and allowed imports is ADR-0002 §1–§2 (enforced by ESLint). In short:
 
 ```mermaid
@@ -74,8 +79,9 @@ flowchart TD
 ```
 
 Every folder may also import `lib` (and `lib/pure`); features may import `model`, `ink` and `design` too, and
-another feature only through its `index.ts`. Nothing imports `app` except `main.tsx`; `main.tsx` imports `sync` only
-for `completeAuthRedirect()`.
+another feature only through its `index.ts`. `workers` import only `features/<x>/worker.ts` (never a feature's
+`index.ts`), `ink` and the worker-safe `lib/pure`, `lib/ids` and `lib/sha256` (ADR-0002 §2). Nothing imports `app`
+except `main.tsx`; `main.tsx` imports `sync` only for `completeAuthRedirect()`.
 
 **Folder owners** (the task that creates the folder and owns its contracts; later tasks extend it under the same
 rules):
@@ -90,7 +96,7 @@ rules):
 | `app/keyboard/**` | B12 | keymap, cheat sheet |
 | `ui/**`, `ui/strings/en.ts`, `ui/icons/**` | U1 | every task adds its strings to the catalog |
 | `design/**` | B0 | generated `tokens.css`; tokens change only through `docs/design/tokens.json` |
-| `ink/**` | B1a | B3 adds pen and eraser math, B12 `ink/scribble.ts` |
+| `ink/**` | B1a | B1a owns all pure ink math (pens, erasers, shapes, lasso, codec v1, colour); B12 adds `ink/scribble.ts` |
 | `engine/**` core | B1b | camera, layout, input router, tiles, wet ink, overlay, spatial index, registries, actions, history wiring, traces |
 | `engine/tools/**`, `engine/selection/**` | B3 | |
 | `engine/palm/**`, `engine/gestures/**`, `engine/input/config.ts` | B12 | B1b ships a minimal 2-finger pan/pinch behind the same interface |
@@ -105,6 +111,8 @@ rules):
 | `features/search`, `features/recognition` | B10 | |
 | `harness/` | B1b | E2E-only |
 | `test/`, `e2e/support/` | B0 | extended by every task |
+
+> Amended 2026-12-06 (A4 F8): B1a owns all pure ink math; B12 adds only `ink/scribble.ts`.
 
 ## 3. State
 ADR-0002 §4 defines three kinds of state that are never mixed. Two persisted, device-only kinds sit beside them:
@@ -121,6 +129,8 @@ ADR-0002 §4 defines three kinds of state that are never mixed. Two persisted, d
 Accessors return defaults for missing or invalid keys and **never write defaults** ("Reset to defaults" deletes keys).
 
 ## 4. Threads and the ink-first scheduler
+> Amended 2026-12-06 (A4 F10): contact tokens, `sync` lane ahead of `prefetch`/`thumbnails`, starvation slice, thumbnail debounce, push-on-hide outside the scheduler.
+
 | Thread | Work |
 |---|---|
 | Main | input, wet ink, camera, tiles (time-sliced), React chrome, Yjs docs, IndexedDB writes, sync orchestration |
@@ -137,53 +147,78 @@ slices that share **8 ms per frame**. Work happens in this order:
 2. **DocStore op writes**: never queued and never delayed (they are the durability path);
 3. lane `visible`: tile renders for what is on screen (including PDF rasters); the only lane that runs during contact;
 4. lane `compaction`: DocStore compaction (ADR-0003 §4);
-5. lane `prefetch`: margin tiles, neighbouring page docs and blobs;
-6. lane `thumbnails`: page thumbnails and library covers;
-7. lane `sync`: CPU work of the sync engine (decode, merge, diff); network and hashing are asynchronous;
+5. lane `sync`: CPU work of the sync engine (decode, merge, diff); network and hashing are asynchronous;
+6. lane `prefetch`: margin tiles, neighbouring page docs and blobs;
+7. lane `thumbnails`: page thumbnails and library covers (page thumbnail regeneration is debounced by ≥ 1,000 ms);
 8. lane `indexing`: search updates and handwriting recognition.
 
-While any pen or finger is down, lanes 4–8 wait until **150 ms after the last contact ends**. Asynchronous jobs gate
+While any pen or finger holds a contact token (`beginContact()`, §6.1), lanes 4–8 wait until **150 ms after the
+last contact ends**. Outside contact, a non-`visible` lane that has waited more than 2,000 ms of quiet time gets one
+8 ms slice ahead of the lanes before it, so no lane starves. Asynchronous jobs gate
 themselves with `await scheduler.quiet(ms)`: remote apply waits 150 ms (1 s for updates over 256 KB to a loaded doc,
-ADR-0004 §7.8), recognition 2 s (ADR-0005 §6), silent token renewal 60 s without input (ADR-0004 §13). `rAF` drives
-slices while the page is visible and `setTimeout` while it is hidden (`requestIdleCallback` is not assumed).
+ADR-0004 §7.8; while a text box is being typed in, up to 2 s more), recognition 2 s (ADR-0005 §6), silent token
+renewal 60 s without input (ADR-0004 §13). `rAF` drives slices while the page is visible and `setTimeout` while it
+is hidden (`requestIdleCallback` is not assumed). **Push-on-hide** (`docStore.flush()` plus building the push
+payload) runs directly on `visibility → hidden`, not through the scheduler, because a hidden page may be frozen at
+any moment (ADR-0004 §6.2, §12).
 
 ## 5. Boot and composition
+> Amended 2026-12-06 (A4 F1): the composition root creates the origin registry and passes it to `DocStore`.
+> Amended 2026-12-06 (A4 F2): Welcome seeding uses origin `seed`.
+> Amended 2026-12-06 (A4 F5): push-on-hide takes `nen-sync` only for its one bounded push.
+> Amended 2026-12-06 (A4 F10): push-on-hide runs directly, not through the scheduler.
+> Amended 2026-12-06 (A4 F11): `createWorker` factories, thin feature descriptors, engine and built-in tools in the lazy editor chunk.
+> Amended 2026-12-06 (A4 F14): `completeAuthRedirect` is purely local; the token is verified before sync starts.
+
 **`main.tsx`** (in this order; each step is owned by the task in brackets):
 1. Open `LocalStore` (`idb`, database `notenoughnotes`): upgrade and migrate; on `blocked` or `versionchange` show
    "NotEnoughNotes was updated in another tab — reload" [B2 API, wired by B9].
-2. `completeAuthRedirect(localStore)`: if the URL fragment carries an OAuth response, check `state`, store the token
-   in `meta.auth`, and restore the saved route **before the router starts** [B11].
+2. `completeAuthRedirect(localStore)`: purely local, no network. If the URL fragment carries an OAuth response, check
+   `state`, `replaceState` to the saved route after validating it as a `#/…` route, then store
+   `{ accessToken, expiresAt, scopes, verified: false }` in `meta.auth`, all **before the router starts**. The
+   `AuthProvider` verifies userinfo and `binding.sub` asynchronously later, before `SyncEngine` is enabled
+   (ADR-0004 §13.1) [B11].
 3. Load the device id and HLC from `meta` (created on first run) [B2].
-4. On first run, apply the frozen Welcome seed (origin `system`; idempotent, so it is safe before or after "Restore
-   from Google Drive") [B2 mechanism, B13 content].
+4. On first run, apply the frozen Welcome seed (origin `seed`: not undoable, stored `local: false, userEdit: false`,
+   never makes a doc dirty for push; idempotent, so it is safe before or after "Restore from Google Drive")
+   [B2 mechanism, B13 content].
 5. `createPlatformBridge()` (web, or `platform/capacitor` when `window.Capacitor?.isNativePlatform?.()`) [U1, B15].
 6. Register the service worker (`virtual:pwa-register`) [B14].
 7. Mount `<App boot={{ store, bridge, pwa }} />` [U1].
 
 **Composition root** (`app/compose.ts`, created once per app):
 1. `scheduler = createScheduler(...)`;
-2. `docStore = createDocStore({ store, scheduler, hlc, clock, broadcast })`, `blobStore = createBlobStore(...)`;
-3. `actions = createActionRegistry()` and the three engine registries (tools, backgrounds, item kinds); built-in
-   engine tools are registered here too, like any other tool;
+2. `origins = createOriginRegistry()` (§6.2); `docStore = createDocStore({ store, scheduler, hlc, clock, broadcast,
+   origins })`, `blobStore = createBlobStore(...)`;
+3. `actions = createActionRegistry()` and the three engine registries (tools, backgrounds, item kinds). The `engine`
+   and the built-in engine tools are **not** imported here: they load with the lazy editor route chunk and register
+   their tools when it loads, so the Library's initial JS stays within 200 KB gzip;
 4. feature installs: `templates`, `pdf`, `images`, `text`, `export`, `audio`, `search`, `recognition`, each
-   `install(deps)` with exactly the services it needs, each returning an uninstall function;
+   `install(deps)` with exactly the services it needs, each returning an uninstall function. A feature's
+   `index.ts` is a thin descriptor that loads its heavy code with `import()` on first use. Features that use a worker
+   receive a `createWorker: () => Worker` factory from `app/compose` (which owns the `new Worker(new URL(…))`
+   calls), so no feature imports a `workers/` entry;
 5. the keymap (`app/keyboard`), bound to `actions`;
 6. `AuthProvider` + `SyncEngine` (started only when signed in), `AudioService`;
 7. open `lib` and `prefs` through `docStore` and build their accessors;
 8. start the router.
 
-**Per notebook:** the editor route calls `createEngine(deps)` (§6.4) and `engine.destroy()` when it leaves.
-`destroy()` registers nothing new, removes the engine's actions, releases its docs (queued writes still commit) and
-frees every canvas. On `visibility → hidden` the app calls `docStore.flush()` and the sync engine makes one push
-attempt (ADR-0004 §12).
+**Per notebook:** the editor route (a lazy chunk that brings the engine and the built-in tools) calls
+`createEngine(deps)` (§6.4) and `engine.destroy()` when it leaves.
+`destroy()` registers nothing new, removes the engine's actions, releases its docs (queued writes still commit),
+releases every open contact token and frees every canvas. On `visibility → hidden` the app calls `docStore.flush()`
+directly (not through the scheduler) and the sync engine makes one push attempt bounded to 4 s, holding `nen-sync`
+only for that push (ADR-0004 §12).
 
 ## 6. Interface contracts
 Signatures are TypeScript sketches. Types not spelled out (`Rect`, `Point`, `Unsubscribe = () => void`, …) are
 owned by the module that declares the interface.
 
 ### 6.1 `lib/scheduler` (owner B2)
+> Amended 2026-12-06 (A4 F10): `beginContact(): Unsubscribe` replaces the separate start and end calls; lane order changed.
+
 ```ts
-type Lane = 'visible' | 'compaction' | 'prefetch' | 'thumbnails' | 'sync' | 'indexing';
+type Lane = 'visible' | 'compaction' | 'sync' | 'prefetch' | 'thumbnails' | 'indexing';
 interface Deadline { timeRemaining(): number }          // ms left in this frame's shared 8 ms budget
 interface Task {
   lane: Lane;
@@ -191,17 +226,25 @@ interface Task {
   run(deadline: Deadline): boolean;                     // true = more work left, call again in a later slice
 }
 interface Scheduler {
-  contactStarted(): void;                               // reference-counted; the engine calls it per contact
-  contactEnded(): void;
-  readonly inContact: boolean;
+  beginContact(): Unsubscribe;                          // one token per non-palm contact; release is idempotent
+  readonly inContact: boolean;                          // true while any token is unreleased
   enqueue(task: Task, signal?: AbortSignal): Promise<void>;     // resolves when run() returns false
   quiet(minMs?: number, signal?: AbortSignal): Promise<void>;   // default 150: no contact for at least minMs
   subscribe(listener: () => void): Unsubscribe;                 // contact and queue changes (diagnostics HUD)
 }
 function createScheduler(opts: { clock: Clock; frames: FrameSource; budgetMs?: number }): Scheduler;
 ```
+- The engine releases a token on palm reclassification, `pointerup`/`pointercancel`, and every open token on
+  `engine.destroy()`, window blur and `visibility → hidden` (ADR-0006 §1).
+- A non-`visible` lane that has waited more than 2,000 ms of quiet time gets one 8 ms slice ahead of earlier lanes
+  (§4).
 
 ### 6.2 `model` (owner B2)
+> Amended 2026-12-06 (A4 F1): origin registry; `pageOf(doc, { origins })`; `OriginKind` classification.
+> Amended 2026-12-06 (A4 F2): `OriginKind` gains `seed` and `audio`.
+> Amended 2026-12-06 (A4 F3): accessors and item iteration skip causally deleted items.
+> Amended 2026-12-06 (A4 F7): event-driven `NotebookHistory`; groups with `end(meta?)` and `cancel()`; busy lock.
+
 ```ts
 type DocId = 'lib' | 'prefs' | `nb:${string}` | `pg:${string}`;
 
@@ -215,26 +258,50 @@ interface DocProvider {
 
 function libraryOf(doc: Y.Doc): LibraryAccessor;
 function notebookOf(doc: Y.Doc): NotebookAccessor;
-function pageOf(doc: Y.Doc): PageAccessor;
+function pageOf(doc: Y.Doc, opts: { origins: OriginRegistry }): PageAccessor;
 function prefsOf(doc: Y.Doc): PrefsAccessor;
+
+interface OriginRegistry {            // pure; one per app, created by app/compose (ADR-0003 §4)
+  registerText(origin: object): void; // features/text: registerText(ySyncPluginKey) when its lazy chunk loads
+  classify(origin: unknown): OriginKind;
+  attach(manager: Y.UndoManager): Unsubscribe;   // adds every registered text origin, now and later, to trackedOrigins
+}
+function createOriginRegistry(): OriginRegistry;
 ```
 - Accessors validate on read, fall back to defaults, never throw on bad data and never write defaults. Writes take an
   explicit origin and run in one `transact`.
 - Observers deliver **change events with ids and origin**, for example
   `PageChange { strokes: { added, updated, removed }; items: { added, updated, removed }; origin: OriginKind }` with
-  `OriginKind = 'local' | 'text' | 'system' | 'remote' | 'tab' | 'load'` (`text` = TipTap's `ySyncPluginKey`).
-  The engine uses them for dirty-rect invalidation and the spatial index.
-- **`NotebookHistory`** (`model/history`, ADR-0003 §7): `createNotebookHistory({ docs, trackedOrigins })`
-  (`app` adds `features/text`'s `ySyncPluginKey` to `trackedOrigins`), with `attach(id, doc)` for every doc the
-  notebook's engine opens, `run(label, meta, fn)`, `undo()`, `redo()`, `canUndo`, `canRedo`, `subscribe`. It pins
+  `OriginKind = 'local' | 'text' | 'system' | 'seed' | 'audio' | 'remote' | 'tab' | 'load'`. String origins map to
+  their own name; a `Y.UndoManager` instance (undo/redo) → `'local'`; a registered text origin (TipTap's
+  `ySyncPluginKey`) → `'text'`; any other unknown origin → `'local'`. `model` and `storage` never import
+  `@tiptap/*`. The engine uses the events for dirty-rect invalidation and the spatial index.
+- **Items** carry `edits` and an optional causal `deleted` tombstone (ADR-0003 §2): deleting an item keeps its key
+  and content, and an edit on another device voids the delete. Accessors and item iteration skip causally deleted
+  items; a restored item reappears with all its content, and an item becoming deleted or restored is reported as
+  `removed` or `added`.
+- **`NotebookHistory`** (`model/history`, ADR-0003 §7): `createNotebookHistory({ docs, origins })`, with
+  `attach(id, doc)` for every doc the notebook's engine opens, `run(label, meta, fn)`, `undo()`, `redo()`,
+  `canUndo`, `canRedo`, `busy`, `subscribe`. Entries are `{ steps: Array<{ docId, count }>, label, meta }`, driven
+  by the per-doc managers' `stack-item-added`/`stack-item-updated` events; typing outside a `run()` pushes one-step
+  entries; any new addition clears every attached redo stack; a `run()` that changes nothing pushes nothing. It pins
   docs through `docs.retain`/`release` (depth 500, ≤ 24 pinned docs).
-- A long, yielding operation that must be one undo step (PDF import in batches of 25 pages) uses a history **group**
-  (`history.group(label)` → `{ run(fn), end() }`). While a group is open the notebook is read-only and shows a
-  progress chip with *Cancel*, so no other edit interleaves with it (B2 and B7 implement this; A4 checks it).
+- A long, yielding operation that must be one undo step (PDF import in batches of 25 pages) uses a history **group**:
+  `history.group(label)` → `{ run(fn), end(meta?), cancel() }`. Steps accumulate across batches however long they
+  take; `cancel()` undoes every accumulated step and clears the redo stacks. While a group is active `busy` is true:
+  local input and typing are blocked and a progress chip offers *Cancel*, while remote apply continues. `busy` is
+  separate from `isReadOnly`.
+- A draw-and-hold shape snap is two `history.run` calls (raw stroke, then the shape under the same `strokeId`), so it
+  undoes in two steps (`SHP-1`, ADR-0006 §4).
 - `lib/ids` (`newId(): string`, 16 base64url characters), `model/hlc` (`now()`, `observe(remote)`), `lib/clock`
   (`now()`) are injected everywhere, so tests are deterministic.
 
 ### 6.3 `storage` (owner B2)
+> Amended 2026-12-06 (A4 F1): persist by default; text coalescing keeps status `saving`.
+> Amended 2026-12-06 (A4 F2): `lastLocalAt` returns a full `HlcTimestamp`; `userEdit` on ops; monotonic compaction.
+> Amended 2026-12-06 (A4 F5): `committed` message on `nen-docs`; sibling-tab commits reach the sync leader.
+> Amended 2026-12-06 (A4 F16): blob GC sentence fixed.
+
 ```ts
 interface LocalStore {                // typed stores (ADR-0003 §5) + the resilience wrapper
   tx<T>(stores: StoreName[], mode: 'readonly' | 'readwrite', fn: (t: Tx) => Promise<T>,
@@ -246,11 +313,14 @@ interface DocStore extends DocProvider {
   flush(): Promise<void>;                                   // every queued update committed
   status(): 'saved' | 'saving' | 'error';
   subscribe(cb: () => void): Unsubscribe;
-  subscribeCommitted(cb: (e: { docIds: DocId[]; local: boolean }) => void): Unsubscribe;  // sync trigger
+  subscribeCommitted(cb: (e: { docIds: DocId[]; local: boolean }) => void): Unsubscribe;  // sync trigger, own + sibling tabs
   applyRemote(docId: DocId, updateV2: Uint8Array,
               mutate: (rec: SyncRecord) => SyncRecord): Promise<void>;  // one txn: ops + sync record, then apply
-  lastLocalAt(docId: DocId): Promise<number | null>;        // HLC ms (ADR-0003 §4)
+  lastLocalAt(docId: DocId): Promise<HlcTimestamp | null>;  // newest userEdit op, compareHlc (ADR-0003 §4)
 }
+type DocsMessage =                                          // the nen-docs BroadcastChannel
+  | { type: 'update'; docId: DocId; updateV2: Uint8Array }  // applied by other tabs with origin `tab`
+  | { type: 'committed'; docIds: DocId[]; local: boolean }; // after every ops commit
 interface BlobStore {
   put(data: Blob, mime: string): Promise<string>;          // returns the SHA-256 hex; idempotent
   get(sha256: string): Promise<Blob | null>;
@@ -259,9 +329,19 @@ interface BlobStore {
 ```
 - `SyncRecord` and the `blobSync` record types are declared in `storage` (the schema owner); `sync` owns their
   meaning. Sync reads stored state and ops through `LocalStore` for push payloads (ADR-0004 §6.3).
+- `DocStore` persists **every** transaction whose origin is not `remote`, `tab` or `load`; an unknown or unregistered
+  origin is stored as `local: true, userEdit: true`, so a missed registration can lose coalescing but never data
+  (ADR-0003 §4, invariant 9). Each op row stores `local`, `userEdit` and `at` (`HlcTimestamp`); `userEdit` is true
+  for `local`, text, undo/redo, unknown and `audio` origins and false for `seed`, `system` and `remote`.
 - `DocStore` batches updates from one task up to the next frame into one `readwrite` transaction on `ops`
-  (`strict`), posts them on the `nen-docs` `BroadcastChannel`, and compacts in the `compaction` lane.
-- Local blob GC runs in the `thumbnails`… no: in the `compaction` lane, under ADR-0003 §6 rules.
+  (`strict`); updates from registered text origins may first be coalesced in memory for up to 250 ms. While anything
+  is queued or coalescing, `status()` is `'saving'`; `flush()` drains the coalescing buffers at once. Updates are
+  posted on `nen-docs` (`DocsMessage`), and after every `ops` commit a `committed` message follows, so the sync leader
+  starts its 4 s push timer for local commits made in sibling tabs (ADR-0004 §6.2, §12). `subscribeCommitted` fires
+  for this tab's commits and for sibling tabs' `committed` messages.
+- Compaction runs in the `compaction` lane in three steps (read, yieldable merge, short commit) and never clears or
+  lowers `compactedLocalThrough` or `lastLocalAt` (ADR-0003 §4, invariant 10).
+- Local blob GC runs in the compaction lane, under ADR-0003 §6 rules.
 
 ### 6.4 `engine` (owner B1b)
 ```ts
@@ -304,6 +384,8 @@ Commands are not methods: the engine registers actions (`history.undo`, `tool.se
 the UI invokes them through the registry.
 
 ### 6.5 Registries (types in `engine/registries`, owner B1b)
+> Amended 2026-12-06 (A4 F11): `ExportItem` and `ExportEnv` defined.
+
 ```ts
 interface ToolRegistry { register(id: ToolId, factory: (ctx: ToolContext) => Tool): Unsubscribe; ids(): ToolId[] }
 interface ToolContext {
@@ -343,7 +425,18 @@ interface ItemKind {                                  // stateless descriptor (c
   transform(item: ItemRecord, m: Matrix): ItemPatch;  // baked on release (ADR-0002 §8)
   exportPart(item: ItemRecord, env: ExportEnv): Promise<ExportItem>;   // used by features/export
 }
+type ExportItem =
+  | { kind: 'image'; sha256: string; mime: 'image/jpeg' | 'image/png'; frame: Frame; crop: NormRect | null }
+  | { kind: 'text'; frame: Frame; runs: readonly MeasuredTextRun[] };
+interface ExportEnv {
+  readBlob(sha256: string): Promise<Blob>;                                   // (proposed)
+  fontBytes(face: string, weight: number, style: 'normal' | 'italic'): Promise<ArrayBuffer>;   // (proposed) WOFF2
+}
 ```
+`Frame` is the item `frame` value `{ x, y, w, h, rot }` and `NormRect` the normalised crop rectangle (ADR-0003 §2).
+`MeasuredTextRun` is a run of text with its font, size, colour and per-line boxes measured with
+`Range.getClientRects()` at zoom 1 (§7.8); B5 defines its fields with B7. Stored images are already JPEG or PNG
+(import re-encodes, ADR-0005 §3 and §7). Kinds without an `exportPart` are not exported.
 
 ### 6.6 Actions (`engine/actions`, owner B1b; keymap B12)
 `Action` and `ActionContext` are exactly ADR-0006 §5. The registry:
@@ -360,21 +453,31 @@ interface ActionRegistry {
 Every gesture-bound or keyboard-bound action also has a visible control (ADR-0006 §9).
 
 ### 6.7 Features
+> Amended 2026-12-06 (A4 F11): `index.ts` is a thin descriptor that loads heavy code with `import()`; workers come from `createWorker` factories.
+
 ```ts
-// features/<x>/index.ts — the only file other folders may import
-export interface ImagesDeps {                      // each feature declares exactly what it needs
-  items: ItemKindRegistry; tools: ToolRegistry; actions: ActionRegistry;
+// features/<x>/index.ts — the only file other folders may import; a thin descriptor
+export interface ExportDeps {                      // each feature declares exactly what it needs
+  items: ItemKindRegistry; actions: ActionRegistry;
   blobs: BlobStore; requestBlob: (sha256: string, priority: 'visible' | 'soon' | 'background') => Promise<Blob>;
-  bridge: PlatformBridge; scheduler: Scheduler; strings: ImagesStrings;
+  bridge: PlatformBridge; scheduler: Scheduler; strings: ExportStrings;
+  createWorker: () => Worker;                      // app/compose: () => new Worker(new URL('../workers/export.ts', import.meta.url), { type: 'module' })
 }
-export function install(deps: ImagesDeps): () => void;   // returns uninstall
+export function install(deps: ExportDeps): () => void;   // returns uninstall; registers descriptors only
+// heavy code loads on first use: const { buildPdf } = await import('./pdf');
 ```
 There is no shared "feature context" type. Features never import `sync`; anything from sync arrives as a function in
-`deps` (for example `requestBlob`).
+`deps` (for example `requestBlob`). `install()` registers actions, tool factories and item kinds whose heavy
+implementation (TipTap, pdf.js, pdf-lib, ORT) loads with `import()` the first time it is needed, and workers are
+created only through the `createWorker` factories `app/compose` passes in. `engine` and the built-in tools load with
+the lazy editor route chunk, so Library JS stays within its 200 KB gz budget (ADR-0007 §7).
 
 ### 6.8 Sync, platform and audio
+> Amended 2026-12-06 (A4 F14): `completeAuthRedirect` is purely local; verification is asynchronous.
+
 - `SyncEngine` and `AuthProvider`: ADR-0004 §15. `completeAuthRedirect(store: LocalStore): Promise<void>` is
-  exported from `sync/auth` for `main.tsx` only.
+  exported from `sync/auth` for `main.tsx` only. It is purely local (validated `#/…` `replaceState`, token stored
+  with `verified: false`); `AuthProvider` verifies it before `SyncEngine` is enabled (ADR-0004 §13.1).
 - `PlatformBridge`: ADR-0006 §8 (optional members are absent, never throwing stubs). Tests use `FakeBridge`.
 - Audio (owner B8):
   ```ts
@@ -397,6 +500,10 @@ There is no shared "feature context" type. Features never import `sync`; anythin
 
 ## 7. Key flows
 ### 7.1 Stroke commit
+> Amended 2026-12-06 (A4 F10): the router holds a contact token from `beginContact()` and releases it.
+
+> Amended 2026-12-06 (A4 F5): `DocStore` posts `update` and `committed` on `nen-docs`.
+
 ```mermaid
 sequenceDiagram
   participant P as Pencil
@@ -408,7 +515,7 @@ sequenceDiagram
   participant I as IndexedDB
   participant S as SyncEngine
   P->>R: pointerdown (pen)
-  R->>R: claim tool, scheduler.contactStarted()
+  R->>R: claim tool, release = scheduler.beginContact()
   R->>T: onPointerDown
   loop every pointermove
     P->>R: coalesced and predicted samples
@@ -419,15 +526,16 @@ sequenceDiagram
   R->>T: onPointerUp
   T->>A: history.run - encode codec v1, set stroke (origin local)
   T->>W: draw into ink tiles and clear wet layer in the same frame
-  R->>R: scheduler.contactEnded()
+  R->>R: release()
   A-->>D: updateV2 event
   D->>I: one readwrite txn on ops, batched up to 16 ms, strict
   I-->>D: complete
-  D-->>D: status saved, post on nen-docs
+  D-->>D: status saved, post update and committed on nen-docs
   D-->>S: committed (docIds, local)
   S->>S: push 4 s later (ADR-0004 6.2)
 ```
-Budget: pen lift → durable ≤ 50 ms p95 (ADR-0002 §11).
+Budget: pen lift → durable ≤ 50 ms p95 (ADR-0002 §11). The token is also released on palm reclassification,
+`pointercancel`, `engine.destroy()`, `blur` and `hidden`; release is idempotent (§6.1).
 
 ### 7.2 Page virtualisation and doc lifecycle
 | Distance from the viewport | Page DOM and tiles | Page doc |
@@ -441,13 +549,25 @@ A page without a doc is a blank page (template only). The first content on it op
 `meta` in the same transaction. Tile memory is one LRU pool capped at 250 MB.
 
 ### 7.3 Undo and redo
+> Amended 2026-12-06 (A4 F7): event-driven entries, cancellable groups with a busy lock, SHP-1 two-step undo.
+
+> Amended 2026-12-06 (A4 F2): `seed` and `audio` origins are never undone.
+
 `history.run(label, meta, fn)` records one entry across every doc `fn` touches; each stroke, erase gesture, paste or
-transform is exactly one entry. `undo()` calls the involved docs' `Y.UndoManager`s, restores the selection from
-`meta`, scrolls the affected page into view and announces the result. Only `local` and `text` origins are undoable;
-remote, tab, system and load changes are never undone (ADR-0003 §7). In a focused text box ⌘Z / ⇧⌘Z and
-`beforeinput` `historyUndo`/`historyRedo` go to the same history (ADR-0005 §4, ADR-0006 §3).
+transform is exactly one entry, and a no-op `run()` records nothing. Entries are built from the per-doc managers'
+`stack-item-added`/`stack-item-updated` events, so typing outside `run()` becomes its own one-step entry; any new
+entry clears every redo stack. `undo()` calls the involved docs' `Y.UndoManager`s, restores the selection from
+`meta`, scrolls the affected page into view and announces the result. Only `local` and registered text origins are
+undoable (undo/redo themselves run with the `Y.UndoManager` origin); remote, tab, system, seed, audio and load
+changes are never undone (ADR-0003 §7). Long operations (imports) use `history.group(label)`: one entry whatever
+their length, `cancel()` rolls them back, and the group's busy lock blocks local input but not remote apply. A
+draw-and-hold shape snap is two entries: the raw stroke, then the shape under the same `strokeId` (SHP-1). In a
+focused text box ⌘Z / ⇧⌘Z and `beforeinput` `historyUndo`/`historyRedo` go to the same history (ADR-0005 §4,
+ADR-0006 §3).
 
 ### 7.4 Remote apply
+> Amended 2026-12-06 (A4 F3): the text guard defers `applyRemote` to a page with a focused text box (at most 2 s).
+
 ```mermaid
 sequenceDiagram
   participant S as SyncEngine (leader tab)
@@ -462,6 +582,7 @@ sequenceDiagram
   S->>G: download log or snapshot
   S->>S: verify sha, container and scratch decode
   S->>Q: quiet(150 ms), 1 s for big updates to loaded docs
+  S->>S: text guard - wait while composing or < 150 ms since a keystroke, at most 2 s
   S->>D: applyRemote(docId, update, mutate adds fileId to applied)
   D->>I: one readwrite txn - append ops (local false) and sync record
   I-->>D: committed
@@ -472,6 +593,8 @@ sequenceDiagram
 ```
 
 ### 7.5 Push
+> Amended 2026-12-06 (A4 F13): after a checksum mismatch the bytes are re-sent under a new file id.
+
 ```mermaid
 sequenceDiagram
   participant D as DocStore
@@ -489,22 +612,34 @@ sequenceDiagram
   S->>I: confirm txn - uploadedOpId, syncedSV, applied, clear pending
   S-->>S: these changes are now backed up
 ```
-After a timeout or crash the engine first asks Drive for the file id: same hash = uploaded; otherwise the same bytes
-are sent again with the same id (ADR-0004 §6.4).
+After a timeout or crash the engine first asks Drive for the file id: same hash = uploaded; missing = the same bytes
+are sent again with the same id; a different checksum = the bytes are re-sent with a **new** id from `idPool` and
+`pending.fileId` is updated (ADR-0004 §6.4).
 
 ### 7.6 Trash, purge and recovery
-Local purge (30 days after `deletedAt`, or *Delete now*) sets `purgedAt` + `purgeOf`, deletes local docs and
-unreferenced blobs, keeps the tombstone entry, and moves the notebook's Drive files to Drive's trash. A purge seen
-from another device:
+> Amended 2026-12-06 (A4 F4): local purge deletes `sync` records; remote purges run as an idempotent sweep with `recoveredFrom`; void markers re-upload `forceApply` snapshots.
+
+> Amended 2026-12-06 (A4 F2): "changed here after `deletedAt`" compares `lastLocalAt` as `HlcTimestamp`.
+
+> Amended 2026-12-06 (A4 F13): the 30-day purge uses the wall clock.
+
+Local purge (30 days after `deletedAt` by the wall clock, only when `deletedAt.ms <= clock.now()`, or *Delete now*)
+sets `purgedAt` + `purgeOf`, closes the notebook's editor if it is open, deletes its local `docs`, `ops` and `sync`
+records and unreferenced blobs, keeps the tombstone entry, and moves the notebook's Drive files to Drive's trash.
+A purge seen from another device is handled by an idempotent sweep after every pull and at boot, over every entry
+with `purgedAt` that still has local `docs` or `ops`:
 ```mermaid
 flowchart TD
-  A["Pull applies an entry with purgedAt"] --> B{"deletedAt still equals purgeOf?"}
-  B -- "no: void marker" --> C["Clear the marker, untrash its Drive files, upload full snapshots of local docs"]
-  B -- yes --> D{"Changed here after deletedAt, or not uploaded yet?"}
-  D -- yes --> E["Save the content as a copy with new ids: Recovered title, upload it"]
-  E --> F["Delete local docs and unreferenced blobs, keep the tombstone"]
+  A["Sweep: entry with purgedAt and local docs or ops"] --> B{"deletedAt still equals purgeOf?"}
+  B -- "no: void marker" --> C["Clear the marker, untrash its Drive files, upload full snapshots with forceApply"]
+  B -- yes --> D{"lastLocalAt after deletedAt (compareHlc), or ops not uploaded yet?"}
+  D -- yes --> G{"lib entry with recoveredFrom = this id exists?"}
+  G -- no --> E["Commit a copy with new ids through DocStore: Recovered title, recoveredFrom, uploads like any change"]
+  G -- yes --> F
+  E --> F["Delete local docs, ops, sync records and unreferenced blobs, keep the tombstone"]
   D -- no --> F
 ```
+A crash at any point only makes the next sweep repeat the work.
 A device never deletes content because data is missing from a remote doc. Notebook docs that still have no `lib`
 entry after a full reconciliation are re-linked as "Recovered notebook" (ADR-0003 §10, ADR-0004 §10).
 
@@ -529,16 +664,24 @@ at a time in the `recognition` worker; results go to `derived` (not synced), the
 accessible label. *Convert to text* runs at foreground priority with a preview (ADR-0005 §5–§6).
 
 ### 7.10 Audio
+> Amended 2026-12-06 (A4 F2): segment commits use origin `audio` (`userEdit: true`).
+
 `AudioService.record()` → `MediaRecorder.start(1000)` → each 1 s chunk appended to `recChunks` → strokes drawn
 meanwhile carry `{ recordingId, offsetMs }` from the `RecordingClock` → on stop, chunks are joined, hashed, stored in
-`blobs`, the segment is appended to the recording (origin `system`), then the chunks are deleted → the blob uploads
+`blobs`, the segment is appended to the recording (origin `audio`, not undoable), then the chunks are deleted → the blob uploads
 eagerly. Hiding the app finalises the segment; a "Resume recording" banner starts the next one. Orphaned chunks at
 start-up become "Recovered recording – <date>" (ADR-0005 §8).
 
 ### 7.11 Several tabs
+> Amended 2026-12-06 (A4 F5): only a visible tab holds `nen-sync`; a hidden leader pushes once and releases; `committed` messages start the leader's push timer.
+
 Every committed update is posted on `nen-docs`, and other tabs apply it with origin `tab` (never persisted or
-uploaded again). Only the tab holding the `nen-sync` Web Lock talks to Drive. A `versionchange` from a newer tab makes
-the old tab flush, close and ask for a reload (ADR-0003 §5).
+uploaded again). After every `ops` commit `DocStore` also posts `{ type: 'committed', docIds, local }` (§6.3); the
+leader starts its 4 s push timer for local commits made in sibling tabs. Only the tab holding the `nen-sync` Web Lock
+talks to Drive, and only a **visible** tab holds it continuously: when the leader becomes hidden it flushes, makes
+one push attempt bounded to 4 s, then releases the lock so a visible tab takes over. A hidden tab acquires the lock
+only for its own push-on-hide (ADR-0004 §12). A `versionchange` from a newer tab makes the old tab flush, close and
+ask for a reload (ADR-0003 §5).
 
 ## 8. Status model
 | Signal | Source | Shown as | UI owner |
@@ -547,12 +690,14 @@ the old tab flush, close and ask for a reload (ADR-0003 §5).
 | Quota exhausted after clearing derived data | `storage.full` code | **Storage full** sheet with guidance; user data is never deleted to make room | U1, B9 |
 | Sync state `off` / `syncing` / `synced` / `offline` / `reconnect` / `error` | `SyncEngine.status()` | chip + popover (account, last sync, pending, activity, problems with actions, *Sync now*); precedence `error` > `reconnect` > `offline` > `syncing` > `synced`; `reconnect` is a quiet chip, never a modal | B11 |
 | Saved vs backed up | DocStore / SyncEngine | two different words, never mixed (ADR-0004 §14) | U1 strings |
-| Per-notebook problems | accessors, sync | notebook badges: read-only newer schema ("Update NotEnoughNotes to edit this notebook"), quarantined file, "Update NotEnoughNotes to sync this notebook" | B9 (library), B1b (editor banner) |
+| Per-notebook problems | accessors, sync | badge on that notebook's card and row: read-only newer schema ("Update NotEnoughNotes to edit this notebook"), quarantined file, "Update NotEnoughNotes to sync this notebook"; plus one problem row in the sync popover; never a seventh sync state (ADR-0004 §14) | B9 (library), B11 (popover), B1b (editor banner) |
 | Missing blob | blob state | placeholder: *Downloading…*, *Available when online*, *Not uploaded yet from <device>* | B6 (images), B7 (PDF) |
 | Moved to Trash elsewhere | sync | one-time toast "<title> was moved to Trash on another device" with *Restore* | B11 |
 | Recovered content | sync, audio | "Recovered <title>", "Recovered notebook", "Recovered recording – <date>" in the library | B11, B8 |
 | Another tab upgraded | `LocalStore.onVersionChange` | "NotEnoughNotes was updated in another tab — reload" | U1, B9 |
 | Recording interrupted | `AudioService` | non-modal "Resume recording" banner | B8 |
+
+> Amended 2026-12-06 (A4 additional 1): per-notebook problems are badges plus one popover row, never a seventh sync state; announcements are polite only.
 
 Transitions to `error`, `reconnect` and `offline`, and every undo/redo, are announced through the app's single polite
 live region; `syncing` flicker is not.
@@ -575,6 +720,12 @@ Each invariant has tests named after it; Q3 attacks them with fault injection.
 | E2 | Visible ink is never silently dropped: hide, blur or lost capture end the stroke like `pointercancel` | ADR-0006 §1–§2 | B1b, B12 |
 | E3 | A contact reclassified as palm has everything it did rolled back | ADR-0006 §1 | B12 |
 | E4 | During contact only input, wet ink, visible tiles and op writes run | ADR-0002 §3 | B2 (scheduler), B1b |
+| D9 | Every transaction whose origin is not `remote`, `tab` or `load` is persisted; unknown origins as `local: true, userEdit: true` | ADR-0003 §11.9 | B2 |
+| D10 | Compaction bookkeeping is monotonic: `compactedLocalThrough` and `lastLocalAt` are never cleared or lowered | ADR-0003 §11.10 | B2 |
+
+> Amended 2026-12-06 (A4 F1): D9 persist by default.
+
+> Amended 2026-12-06 (A4 F2): D10 monotonic compaction bookkeeping.
 
 ## 10. Where does X go?
 | I need to… | Put it in | Rules |
@@ -638,7 +789,20 @@ flowchart LR
   B3 --> B13["B13 settings, onboarding, Welcome"]
   B5 --> B13
   B9 --> B13
+  B5 --> B7
+  B9 --> B7
+  B9 --> B10
+  B11 --> B13
+  B12 --> B13
 ```
+
+> Amended 2026-12-06 (A4 F11): edges B5 → B7, B9 → B7, B9 → B10, B11 → B13 and B12 → B13; B13's `SettingsSlot`.
+
+B7 needs B5 (PDF-2 exports typed text as selectable text) and B9 (PDF-1 imports from the Library); B10 needs B9
+(SRCH-1 searches from the Library). B13 needs B11 (SET-2 sync status) and B12 (ONB-1 exercises use 2-/3-finger undo
+and scribble-to-erase; SET-1 embeds the Test Pad). B13 renders a `SettingsSlot`, and B10 fills it with the
+handwriting-recognition model card when it merges, so B10 and B13 never edit the same file. The new edges change no
+wave: every new predecessor (B5, B9, B11, B12) is in an earlier wave than its successor (B7, B10, B13 in 3b).
 
 | Wave | Tasks (parallel) | Starts when |
 |---|---|---|
@@ -653,12 +817,32 @@ model family and a `--no-ff` merge after a green `npm run ci`. B15 (native shell
 and with the user's OK.
 
 ## 13. Open items
+> Amended 2026-12-06 (A4 additional 3): imports as one undo step resolved (ADR-0003 §7 groups); A4's five unverified items added with the task that verifies each.
+
 | Item | Owner | When |
 |---|---|---|
-| Palm thresholds and contact `width` semantics on a real iPad | H1 (Test Pad traces) | before release |
-| Home Screen web app 120 Hz behaviour (R4a Q1), prediction horizon tuning | Q1, H1 | after B1b |
-| `drive.file` visibility across web and iOS clients; authorization-code upgrade (ADR-0004 §13.3) | B11 SP1, B15 | needs the user's Google Cloud project |
+| Real-iPad Pointer Events and palm geometry: `PointerEvent.width`/`height` = 2 × `UITouch.majorRadius` across models; the 40 pt contact-size cutoff and 300 ms pen lockout reject resting palms but not large thumbs; WebKit Bug 284852 (rejected palm alongside Apple Pencil); Apple Pencil (USB-C) `pressure === 0`; Pencil Pro `twist`; hover without tilt/azimuth | H1 (Test Pad traces), Q1 | before release |
+| Real-iPad cadence, latency and Jetsam: 12–18 ms perceived tip-to-ink lag with `getPredictedEvents()` (240 fps video); Home Screen web app 120 Hz vs 60 Hz cap (R4a Q1) and prediction horizon tuning; Jetsam during a 500-page PDF scroll and recognition inference (≤ 800 ms/line) | Q1, H1 | after B1b |
+| iPadOS system gestures and Scribble: indirect Scribble ignoring static `pointer-events: none` text boxes within 40–60 pt while a TipTap box is focused; `beforeinput` `historyUndo`/`historyRedo` from the 3-finger undo HUD inside `contenteditable`; bottom-corner Quick Note/screenshot `pointercancel` timing; Stage Manager window controls (72 × 44 pt) vs `env(safe-area-inset-top)` at 320–375 pt widths | B5, H1 | wave 3a / before release |
+| Live Google OAuth and Drive: secretless authorization code + PKCE exchange and refresh with CORS in a Home Screen PWA (ADR-0004 §13.3); top-level `prompt=none` redirect inside standalone mode without opening Safari; Web and iOS clients in one Cloud project sharing `drive.file` access; whether `files.get?alt=media` redirects to `*.googleusercontent.com` (would need a `connect-src` amendment) | B11 SP1, B15 | needs the user's Google Cloud project |
+| pdf.js 6.5.438 worker: whether the feature-detection `new Function` probe fails silently, without a `securitypolicyviolation` event, under the HTTP header CSP | B7 | wave 3b |
 | Hosting origin and HTTP security headers (workers' CSP) | H1, B14 | needs the user's OK |
-| Yielding imports as one undo step (history group, read-only notebook meanwhile) | B2, B7; A4 checks | wave 1 / 3b |
 | Which content the `thumbs` worker can draw (DOM text boxes cannot be drawn in a worker) | B4 | wave 3a |
 | Welcome notebook content (strokes through the codec, text through B5's schema) | B13 | wave 3b |
+
+## Amendment log
+- 2026-12-06 · A4 F1 · Executive summary, §5, §6.2, §6.3, §9 · origin registry from `app/compose`; `pageOf(doc, { origins })`; persist by default (D9); text coalescing ≤ 250 ms keeps status `saving`.
+- 2026-12-06 · A4 F2 · §5, §6.2, §6.3, §7.3, §7.6, §7.10, §9 · `seed` and `audio` origins; `ops.userEdit`; `lastLocalAt` as `HlcTimestamp`; monotonic three-step compaction (D10).
+- 2026-12-06 · A4 F3 · §6.2, §7.4 · item tombstones skipped by accessors; text guard on remote apply.
+- 2026-12-06 · A4 F4 · §7.6 · local purge deletes `sync`; idempotent remote-purge sweep with `recoveredFrom`; `forceApply` snapshots on void markers.
+- 2026-12-06 · A4 F5 · §5, §6.3, §7.1, §7.11 · visible-tab `nen-sync` leadership; `committed` message on `nen-docs`.
+- 2026-12-06 · A4 F6 · §2 · `workers` import only feature `worker.ts`, `ink` and worker-safe `lib`.
+- 2026-12-06 · A4 F7 · §6.2, §7.3 · event-driven `NotebookHistory`; cancellable groups with a busy lock; SHP-1 two-step undo.
+- 2026-12-06 · A4 F8 · §2 · B1a owns all pure ink math; B12 adds `ink/scribble.ts`.
+- 2026-12-06 · A4 F10 · Executive summary, §4, §5, §6.1, §7.1 · `beginContact()` tokens; lane order `visible | compaction | sync | prefetch | thumbnails | indexing`; starvation slice; thumbnail debounce; push-on-hide outside the scheduler.
+- 2026-12-06 · A4 F11 · §5, §6.5, §6.7, §12 · `createWorker` factories and thin feature descriptors; lazy editor chunk; `ExportItem`/`ExportEnv`; five DAG edges and `SettingsSlot`.
+- 2026-12-06 · A4 F13 · §7.5, §7.6 · new file id after a checksum mismatch; wall-clock 30-day purge.
+- 2026-12-06 · A4 F14 · §5, §6.8 · `completeAuthRedirect` purely local; asynchronous verification.
+- 2026-12-06 · A4 F16 · §6.3 · "Local blob GC runs in the compaction lane."
+- 2026-12-06 · A4 additional 1 · §8 · per-notebook problems as badges plus one popover row, never a seventh sync state.
+- 2026-12-06 · A4 additional 3 · §13 · resolved import-undo item removed; A4's five unverified items added with owners.

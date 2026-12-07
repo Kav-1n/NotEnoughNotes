@@ -1,6 +1,6 @@
 # ADR-0003: Document model, local storage and undo history
 
-- **Status:** accepted (A4 review may amend)
+- **Status:** accepted (A4 review may amend) · Amended 2026-12-06 (A4)
 - **Date:** 2026-12-06
 - **Deciders:** coordinator
 - **Inputs:** ADR-0001; ADR-0002 (§1 module map, §5 coordinates, §6 fixed z-order by kind, §7 stored data is raw,
@@ -23,6 +23,9 @@
 ## Decision
 
 ### 1. Documents
+> Amended 2026-12-06 (A4 F2): the Welcome seed is applied with origin `seed`, which is never a user edit and never makes a doc dirty for push.
+> Amended 2026-12-06 (A4 F13): `hlc.observe(remote)` never advances the device HLC past `now + 24 h`.
+
 Content lives in **Yjs 13.6.33** documents (`gc: true`). There are four kinds, each with a stable string id that is
 also its Yjs `guid`:
 
@@ -48,13 +51,22 @@ also its Yjs `guid`:
   it. (Inserting locally would not: concurrent seeding duplicates text and array content, and edits inside a nested
   map lose to last-writer-wins.) A shipped seed never changes: a new Welcome version gets a new seed client id and
   new notebook and page ids (golden-hash test), and `DocStore` never runs a live doc with a reserved client id.
+  The seed is applied with origin `seed` (§4): not undoable, persisted with `local: false, userEdit: false`, it never
+  makes a doc dirty for push and never advances `lastLocalAt`. Every device applies the identical frozen seed bytes,
+  so Yjs deduplicates them; the seed structs reach Drive **only** inside a snapshot or full-state upload made for
+  another reason (ADR-0004 §5).
   **Defaults are never written:** accessors return them when a key is missing, so the synced `prefs` doc stores only
   real choices.
-- **HLC** (`model/hlc`): a hybrid logical clock `{ ms, counter }` per device. It never goes backwards, and it
-  advances past any timestamp seen in a remote change. HLC values are used for `createdAt`/`deletedAt` fields and
+- **HLC** (`model/hlc`): a hybrid logical clock `{ ms, counter }` (`HlcTimestamp`) per device, compared with
+  `compareHlc`. It never goes backwards, and it advances past any timestamp seen in a remote change, with one cap:
+  `hlc.observe(remote)` never advances the device HLC past `now + 24 h` (wall clock); a remote timestamp further
+  ahead is kept as data but does not move the clock. HLC values are used for `createdAt`/`deletedAt` fields and
   for stroke order. Where only a display time is needed, the `ms` part is stored.
 
 ### 2. Schemas (owned by `model/`, accessed only through typed accessors)
+> Amended 2026-12-06 (A4 F3): items carry `edits` and a causal `deleted` tombstone; a concurrent edit beats a delete, and text survives a delete.
+> Amended 2026-12-06 (A4 F4): notebook entries may carry `recoveredFrom` (§10).
+
 Raw Yjs types are visible only in `model`, `storage`, `sync`, `engine` and `features/text` (ADR-0002 §2). All other
 code uses the accessors. **Every value read from a doc is untrusted** (it may come from a buggy or newer device):
 accessors validate and fall back to defaults, and never throw on bad data.
@@ -66,7 +78,8 @@ accessors validate and fall back to defaults, and never throw on bad data.
 - `notebooks: Y.Map<notebookId, Y.Map>`: `title`, `folder` (folderId or `null`), `order`, `cover` (JSON), `starred`,
   `tags` (`Y.Map<tagId, true>`), `createdAt`, trash fields, `pageCount` (display hint, recomputed on open), and
   `modified: Y.Map<deviceId, ms>`. Each device writes only its own key; the library shows the maximum. This is a
-  conflict-free "last modified".
+  conflict-free "last modified". A copy made by remote-purge recovery also carries `recoveredFrom` (the old
+  notebook id, §10).
 - `tags: Y.Map<tagId, Y.Map>`: `name`, `color`, `order`.
 - **Trash fields** (folders and notebooks here; pages and recordings in `nb:`): `deletedAt?` (HLC, soft delete) and
   the purge marker `purgedAt?` (HLC) with `purgeOf?` (the `deletedAt` value the purge acted on). A purged entry stays
@@ -95,11 +108,23 @@ accessors validate and fall back to defaults, and never throw on bad data.
   semantics), so the bias is towards keeping ink.
 - `items: Y.Map<itemId, Y.Map>`, with fields common to both kinds: `kind`, `frame` (one JSON value
   `{ x, y, w, h, rot }` in pt and radians, so concurrent moves never mix x from one device with y from another),
-  `z` (fractional key: order among items of the same kind, ADR-0002 §6) and `createdAt`.
+  `z` (fractional key: order among items of the same kind, ADR-0002 §6), `createdAt`, `edits` and `deleted?`
+  (below).
   - `image`: `blob` (sha256), `crop` (normalised rectangle or `null`, non-destructive), `px` `{ w, h }`, `mime`,
     `alt?`.
   - `text`: `content` (a **nested `Y.XmlFragment`**, bound to TipTap through `@tiptap/y-tiptap`, ADR-0005 §4) and
-    `style` (default font, size, colour, alignment), `autoWidth`. Deleting the item deletes its text.
+    `style` (default font, size, colour, alignment), `autoWidth`. Deleting the item keeps its text (below).
+  - **Edits and deletes.** `edits: Y.Map<deviceId, HlcTimestamp>`: a device sets its own key to `hlc.now()` whenever
+    it changes the item's `frame`, `style`, `crop` or content (`features/text`: once per typing burst, origin
+    `system`, ADR-0005 §4).
+    `deleted?: { at: HlcTimestamp; seen: Record<deviceId, HlcTimestamp> }`: deleting an item sets
+    `deleted = { at: hlc.now(), seen: edits.toJSON() }`, keeps the key and does not clear the content. An item **is
+    deleted** iff `deleted` exists and `compareHlc(deleted.seen[dev], ts) >= 0` for every `[dev, ts]` in `edits` (a
+    missing `seen` entry is older than any timestamp). An edit on another device that the delete has not seen
+    therefore voids the delete on every device (edit wins). Undo of a delete reverts `deleted` in one step.
+    Accessors and `itemsOf` skip deleted items; a restored item reappears with all its content. The hard delete
+    `items.delete(itemId)` happens only when `deleted.at.ms` is more than 30 days older than the wall clock and the
+    page has no pending local ops. Strokes keep the map semantics above.
 - **Order of strokes** is creation order: sort by `(createdAt.ms, createdAt.counter, strokeId)`. Strokes are never
   reordered (ADR-0002 §6). Because the HLC advances past remote timestamps, a stroke drawn on top of another
   device's ink always sorts above it, even with clock skew.
@@ -142,23 +167,50 @@ record. Little-endian:
   encoding); decoding random bytes never throws.
 
 ### 4. Write path and origins
-Every change runs inside `doc.transact(fn, origin)` through an accessor. Origins:
+> Amended 2026-12-06 (A4 F1): `Y.UndoManager` origin row; runtime origin registry for text origins; DocStore persists every non-`remote`/`tab`/`load` transaction by default; text coalescing keeps status `saving`.
+> Amended 2026-12-06 (A4 F2): `seed` and `audio` origin rows; `ops.userEdit`; full `HlcTimestamp` for `lastLocalAt`; three-step compaction with monotonic `sync` fields.
+> Amended 2026-12-06 (A4 F15): `DocStore.open` dedupes in-flight opens and `applyRemote` waits for them.
 
-| Origin | Who | Undoable | Persisted to `ops` | Uploaded |
-|---|---|---|---|---|
-| `local` | user edits through the engine and features | yes | yes (`local: true`) | yes |
-| `ySyncPluginKey` | TipTap edits in a text box | yes | yes (`local: true`) | yes |
-| `system` | migrations, recording segments, repairs, seeding | no | yes (`local: true`) | yes |
-| `remote` | sync engine applying Drive data | no | yes (`local: false`) | no |
-| `tab` | another tab's change via `BroadcastChannel` | no | no (that tab persisted it) | no |
-| `load` | hydrating a doc from IndexedDB | no | no | no |
+Every change runs inside `doc.transact(fn, origin)`, through an accessor or, for undo and redo, a per-doc
+`Y.UndoManager` (§7). Origins:
+
+| Origin | Who | Undoable | Persisted to `ops` | `userEdit` | Uploaded |
+|---|---|---|---|---|---|
+| `local` | user edits through the engine and features | yes | yes (`local: true`) | `true` | yes |
+| registered text origin (TipTap's `ySyncPluginKey`) | TipTap edits in a text box | yes | yes (`local: true`) | `true` | yes |
+| the doc's `Y.UndoManager` instance | `undo()` / `redo()` on the per-doc manager (§7) | — (it is undo/redo) | yes (`local: true`) | `true` | yes |
+| `audio` | recording segment commits (`features/audio`, ADR-0005 §8) | no | yes (`local: true`) | `true` | yes |
+| `system` | migrations, repairs, creating a recording | no | yes (`local: true`) | `false` | yes |
+| `seed` | applying the frozen Welcome update (§1) | no | yes (`local: false`) | `false` | no: never makes a doc dirty for push; reaches Drive only inside a snapshot or full-state upload made for another reason |
+| `remote` | sync engine applying Drive data | no | yes (`local: false`, by `applyRemote`) | `false` | no |
+| `tab` | another tab's change via `BroadcastChannel` | no | no (that tab persisted it) | — | no |
+| `load` | hydrating a doc from IndexedDB | no | no | — | no |
+| any other (unknown or unregistered) origin | a missed registration or a new code path | no | yes (`local: true`) | `true` | yes |
+
+- `UndoManager.clear()` does not transact, so it writes nothing.
+- **Origin registry.** `model` exports a pure `createOriginRegistry(): OriginRegistry`. `app/compose` creates one and
+  passes it to `createDocStore({ …, origins })`, to `pageOf(doc, { origins })` and to `NotebookHistory`.
+  `features/text` calls `origins.registerText(ySyncPluginKey)` when its lazy chunk loads, before any text box
+  mounts, so `@tiptap/y-tiptap` stays out of `model`, `storage` and the initial Library chunk (ADR-0002 §2). The
+  registry also adds each registered key to the `trackedOrigins` of every attached per-doc `Y.UndoManager` (and of
+  managers attached later), so typing is undoable.
+- **Classification** (`OriginKind`, reported to observers): the string origins map to their own name;
+  `instanceof Y.UndoManager` → `'local'`; a registered text origin → `'text'`; any other unknown origin → `'local'`.
+- **Persist by default** (invariant 9, §11). `DocStore` persists **every** transaction whose origin is not one of
+  the known non-persisted kinds `remote` (already appended by `applyRemote`), `tab` and `load`. An unknown or
+  unregistered origin is persisted as `local: true, userEdit: true`. A missed registration may lose coalescing; it
+  can never lose data.
+- **`userEdit`** is `true` for `local`, registered text origins, `Y.UndoManager`, unknown origins and `audio`, and
+  `false` for `seed`, `system` and `remote`. `lastLocalAt` advances only on `userEdit: true` ops.
 
 **Committing a stroke** (target ≤ 50 ms p95 from pen lift to durable):
 1. On `pointerup` the engine encodes the stroke and sets it in the page doc (origin `local`), draws it into its
    tiles and clears the wet layer in the same frame (ADR-0002 §6).
 2. `DocStore` receives the `updateV2` event and queues the update. Updates queued in the same task and up to the next
-   frame (16 ms) are written together in **one `readwrite` transaction on `ops`** with `durability: 'strict'`.
-   Text updates (`ySyncPluginKey`) may be coalesced for up to 250 ms first (`mergeUpdatesV2`).
+   frame (16 ms) are written together in **one `readwrite` transaction on `ops`** with `durability: 'strict'`. Each op
+   row stores `local`, `userEdit` and `at` (the full `HlcTimestamp`, §5). Updates from registered text origins may
+   be coalesced in memory for up to 250 ms first (`mergeUpdatesV2`). While any update is queued or coalescing,
+   `status()` is `'saving'`; `flush()` moves the coalescing buffers into the `ops` transaction immediately.
 3. When the transaction completes, the change counts as **saved**. Saved / saving / error status is an observable
    `DocStore` state that the UI shows discreetly.
 4. A change that touches several docs (move strokes to another page, delete a page with content) is written in the
@@ -167,15 +219,24 @@ Every change runs inside `doc.transact(fn, origin)` through an accessor. Origins
 
 **Loading a doc:** one `readonly` transaction reads `docs[docId]` and all `ops` for that doc. The app creates the
 `Y.Doc`, applies the state and then the ops (origin `load`; replay is idempotent), and attaches persistence.
+`DocStore.open(docId)` dedupes in-flight opens: concurrent callers share one load and one `Y.Doc`.
 
-**Compaction** (per doc, when it has ≥ 50 ops, or 10 s after its last op; only while no pen or finger is down,
-ADR-0002 §3): in **one `readwrite` transaction** on `docs`, `ops` and `sync`:
-1. read the stored state and the doc's ops;
-2. apply them to a temporary `Y.Doc({ gc: true })`;
-3. write `encodeStateAsUpdateV2` plus the state vector to `docs`;
-4. delete exactly the ops that were read;
-5. record in `sync` the highest local op id removed (`compactedLocalThrough`, used by ADR-0004 to know what still
-   needs uploading) and the newest `at` of the local ops removed (`lastLocalAt`).
+**Compaction** (per doc, when it has ≥ 50 ops, or 10 s after its last op; in the `compaction` lane, so never while a
+pen or finger is down, ADR-0002 §3) runs in three steps:
+1. **Read:** one `readonly` transaction reads `docs[docId]` and the doc's `ops` up to `maxOpId` (the highest op id
+   for that doc at read time).
+2. **Merge:** apply them to a scratch `Y.Doc({ gc: true })` and encode `encodeStateAsUpdateV2` plus the state
+   vector, in yieldable `compaction`-lane slices.
+3. **Commit:** one short `readwrite` transaction on `['docs','ops','sync']`. If `docs[docId]` changed since step 1
+   (another tab compacted, or a purge deleted it), or the lowest op id read in step 1 is no longer in `ops` (another
+   tab's compaction or a purge removed it), it writes nothing and the doc is rescheduled. The check compares
+   `docs[docId].throughOpId` (the `maxOpId` that record covers; absent when there is no record) with the value read in
+   step 1 and reads one `ops` key (coordinator, A4x review). Otherwise it writes `docs[docId]` (with `throughOpId =
+   maxOpId`); deletes
+   only the ops for that `docId` with `id <= maxOpId`; sets
+   `compactedLocalThrough = max(existing, maxLocalOpIdInBatch)` (used by ADR-0004 to know what still needs uploading)
+   and `lastLocalAt = maxHlc(existing, maxUserEditAtInBatch)`. Neither field is ever cleared or lowered: a batch with
+   no local ops, or no `userEdit` ops, leaves the corresponding field unchanged.
 
 Compaction works from **stored data, not from the in-memory doc**, so it can never drop an op written by another tab
 that this tab has not applied yet.
@@ -183,20 +244,25 @@ that this tab has not applied yet.
 **Remote updates** go through `DocStore.applyRemote`: one transaction appends the update to `ops` (`local: false`)
 together with the sync engine's bookkeeping (ADR-0004 §7). Then, if the doc is loaded, the update is applied to it
 (origin `remote`, not persisted again) and broadcast to other tabs. Docs that are not loaded need no `Y.Doc`. A crash
-before the commit leads to a harmless re-download; after it, nothing is lost.
+before the commit leads to a harmless re-download; after it, nothing is lost. `applyRemote(docId)` is serialised
+after any in-flight `open(docId)`, so a remote update is never lost between a load's read and its attach.
 
-**Last local change:** `DocStore.lastLocalAt(docId)` is the newest `at` among the doc's local ops, or
-`sync.lastLocalAt` when compaction has removed them. ADR-0004 §10 uses it to tell whether this device changed an item
-after it was deleted elsewhere. The stroke commit path still writes only `ops`.
+**Last local change:** `DocStore.lastLocalAt(docId): Promise<HlcTimestamp | null>` is the later (`compareHlc`) of
+the newest `at` among the doc's remaining `userEdit: true` ops and `sync.lastLocalAt` (set by compaction). ADR-0004
+§10 uses it to tell whether this device changed an item after it was deleted elsewhere. Every comparison uses
+`compareHlc`. The stroke commit path still writes only `ops`.
 
 ### 5. IndexedDB layout (`storage/`, `idb` 8.0.4)
+> Amended 2026-12-06 (A4 F5): only a visible tab holds the sync lock continuously; DocStore broadcasts `committed` messages.
+> Amended 2026-12-06 (A4 F12): `persist()` is requested after first render at launch, and again from Settings.
+
 Database `notenoughnotes`, version 1:
 
 | Store | Key | Value | Notes |
 |---|---|---|---|
-| `docs` | `docId` | `{ docId, kind, state (V2), sv, schema, bytes, compactedAt }` | compacted state per doc |
-| `ops` | auto-increment `id` | `{ id, docId, u (V2 update), local, at (HLC ms) }` | index `byDoc` on `[docId, id]`; append-only between compactions |
-| `sync` | `docId` | `{ docId, uploadedOpId, compactedLocalThrough, lastLocalAt, syncedSV, applied, … }` (full list: ADR-0004 §5) | the sync engine's bookkeeping; compaction writes only `compactedLocalThrough` and `lastLocalAt` |
+| `docs` | `docId` | `{ docId, kind, state (V2), sv, schema, bytes, compactedAt, throughOpId }` | compacted state per doc; `throughOpId` = highest op id merged into it (§4) |
+| `ops` | auto-increment `id` | `{ id, docId, u (V2 update), local, userEdit, at (HlcTimestamp) }` | index `byDoc` on `[docId, id]`; append-only between compactions |
+| `sync` | `docId` | `{ docId, uploadedOpId, compactedLocalThrough, lastLocalAt (HlcTimestamp), syncedSV, applied, … }` (full list: ADR-0004 §5) | the sync engine's bookkeeping; compaction writes only `compactedLocalThrough` and `lastLocalAt`, and never lowers them (§4) |
 | `blobs` | `sha256` | `{ hash, data (Blob), mime, bytes, createdAt }` | content-addressed, immutable |
 | `blobSync` | `sha256` | upload/download state | ADR-0004 §5, §9 |
 | `meta` | string | device id, HLC state, install time, migration markers, persistence status | |
@@ -205,6 +271,8 @@ Database `notenoughnotes`, version 1:
 | `derived` | `[kind, id, contentKey]` | thumbnails, PDF text, recognition results | disposable; may be cleared at any time |
 | `search` | notebook id | serialised MiniSearch index (owned by the search worker) | disposable, rebuildable |
 | `versions` | `[notebookId, versionId]` | local version snapshots (P1, §10) | |
+
+> Amended 2026-12-06 (A4 F2): `ops` rows store `userEdit` and the full `HlcTimestamp`; `sync.lastLocalAt` is an `HlcTimestamp`.
 
 - **Durability:** content stores (`ops`, `docs`, `blobs`, `recChunks`, `sync`) use `durability: 'strict'`;
   `derived` and `search` use `'relaxed'`. The stroke commit path writes only `ops`.
@@ -215,11 +283,15 @@ Database `notenoughnotes`, version 1:
   stays possible.
 - **Quota:** on `QuotaExceededError` the app first clears `derived` and `search`, then retries. If it still fails,
   it shows a "Storage full" sheet with guidance. **User data is never deleted automatically to make room.**
-- **Tabs:** one tab at a time is the sync leader (Web Locks, `navigator.locks.request('nen-sync')`). The leader
-  broadcasts the remote updates it applies, so other tabs stay current. A `versionchange` from an upgrading tab
-  makes the old tab flush and close its connection, then show "NotEnoughNotes was updated in another tab — reload".
-- **Persistence:** `navigator.storage.persist()` is requested when the first notebook is created (and again from
-  Settings). Settings shows the result and `navigator.storage.estimate()`.
+- **Tabs:** one tab at a time is the sync leader (Web Locks, `navigator.locks.request('nen-sync')`). Only a visible
+  tab holds the lock continuously; a leader that becomes hidden flushes, makes one push attempt bounded to 4 s and
+  releases the lock, and a hidden tab acquires it only for its own push-on-hide (ADR-0004 §12). The leader
+  broadcasts the remote updates it applies, so other tabs stay current. After every `ops` commit, `DocStore`
+  broadcasts `{ type: 'committed', docIds, local }` on `nen-docs`; the leader starts its 4 s push timer for a
+  sibling tab's local commits. A `versionchange` from an upgrading tab makes the old tab flush and close its
+  connection, then show "NotEnoughNotes was updated in another tab — reload".
+- **Persistence:** `navigator.storage.persist()` is requested asynchronously at app launch, after the first render
+  (and again from Settings). Settings shows the result and `navigator.storage.estimate()`.
 - **Loss of local data** (eviction, a new device): the first-run screen offers "Restore from Google Drive"
   (ADR-0004).
 
@@ -237,18 +309,36 @@ Database `notenoughnotes`, version 1:
   undo stack references it, and ADR-0004 allows it. Undo of an image deletion therefore always finds its blob.
 
 ### 7. Undo and redo: `NotebookHistory` (`model/history`)
+> Amended 2026-12-06 (A4 F1): tracked origins come from the origin registry; undo/redo transactions are persisted and uploaded.
+> Amended 2026-12-06 (A4 F7): event-driven entries of `{ docId, count }` steps, cross-doc redo clearing, groups with `cancel()` and a busy lock, two-step shape snap.
+
 - **One linear history per open notebook, local changes only, kept for the session only.** It spans the notebook doc
-  and every page doc. Remote, `tab`, `system` and `load` changes are never undone.
-- Each loaded doc has a `Y.UndoManager` scoped to its content types, with tracked origins `local` and
-  `ySyncPluginKey` and `captureTimeout: 500` (so typing merges into words and phrases). The engine calls
-  `stopCapturing()` after every committed ink or object operation, so **each stroke, erase gesture, paste or
-  transform is exactly one undo step**.
-- `NotebookHistory` keeps a notebook-level stack of entries `{ docIds, label, meta }`.
-  - `history.run(label, fn)` groups every change that `fn` makes, across any number of docs, into one entry
-    (`stopCapturing()` on the involved managers before and after).
-  - `undo()` pops the top entry and calls `undo()` on each involved doc's manager. `redo()` does the reverse.
-  - The per-doc stacks stay in lockstep with the notebook stack, because every tracked change goes through an
-    accessor.
+  and every page doc. Remote, `tab`, `system`, `seed`, `audio` and `load` changes are never undone.
+- Each loaded doc has a `Y.UndoManager` scoped to its content types, with `trackedOrigins` = `local` plus every text
+  origin registered with the origin registry (§4), and `captureTimeout: 500` (so typing merges into words and
+  phrases). Undo and redo transact with the manager itself as origin, so they are persisted and uploaded (§4). The
+  engine calls `stopCapturing()` after every committed ink or object operation, so **each stroke, erase gesture,
+  paste or transform is exactly one undo step**.
+- `NotebookHistory` keeps a notebook-level stack of entries `{ steps: Array<{ docId, count }>, label, meta }`,
+  driven by each manager's `stack-item-added` and `stack-item-updated` events, so the notebook stack always mirrors
+  what the per-doc managers recorded.
+  - `history.run(label, meta, fn)` groups every stack item that `fn` causes, across any number of docs, into one
+    entry (`stopCapturing()` on the involved managers before and after). A `run()` that changes nothing pushes no
+    entry.
+  - A `stack-item-added` from a registered text origin outside any `run()` (typing) pushes a one-step entry;
+    `stack-item-updated` (a `captureTimeout` merge) extends the entry it belongs to.
+  - Any new addition clears the redo stack of every attached manager, so a redo never lands on top of a newer change
+    in another doc.
+  - `undo()` pops the top entry and calls `undo()` `count` times on each step's manager. `redo()` does the reverse.
+- **Groups.** `history.group(label)` returns `{ run(fn), end(meta?), cancel() }` for a long, yielding operation that
+  must be one undo step (PDF import in batches). Each `run(fn)` adds its stack items to the group's step counts,
+  however much time passes between batches; `end(meta)` pushes one entry; `cancel()` undoes every accumulated step
+  and clears the redo stacks. While a group is active the notebook holds a **busy lock**: local input and typing are
+  blocked and a progress chip offers *Cancel*; remote apply continues. The busy lock is separate from `isReadOnly`
+  (§8).
+- **Shape snap (SHP-1, ADR-0006 §4).** The raw stroke commits in one `history.run`; the snapped shape then replaces
+  it under the same `strokeId` in a second `history.run`, so the first undo restores the raw ink and the second
+  removes the stroke.
 - `meta` stores the selection and the affected page and bounds. Undo/redo restores the selection, scrolls the
   affected page into view if it is off screen, and briefly highlights the changed bounds (no motion with reduced
   motion).
@@ -256,7 +346,8 @@ Database `notenoughnotes`, version 1:
   more than 24 docs would be pinned, the oldest entries that reference the extra docs are dropped.
 - TipTap's own undo plugin is **not installed**. In a focused text box, ⌘Z / ⇧⌘Z and the undo gestures call
   `NotebookHistory`, so typing and ink share one history. B5 stores the text selection in the entry `meta`.
-- Not undoable (origin `system`): creating a recording (deleting one is undoable), migrations, seeding, repairs.
+- Not undoable: creating a recording (origin `system`; deleting one is undoable), recording segment commits
+  (`audio`), migrations and repairs (`system`), the Welcome seed (`seed`).
 
 ### 8. Schema versions and migrations
 - Each doc has `meta.schema`; the app knows the current schema per doc kind.
@@ -273,18 +364,31 @@ with Pencil only"** and palm-rejection settings (they depend on the hardware); h
 downloads; persistence status; tutorial progress on this device.
 
 ### 10. Trash, versions and backup files
+> Amended 2026-12-06 (A4 F3): items are tombstoned, not hard-deleted; strokes stay hard-deleted.
+> Amended 2026-12-06 (A4 F4): local purge deletes `sync[docId]`; remote purges are handled by an idempotent reconciliation sweep with `recoveredFrom`.
+> Amended 2026-12-06 (A4 F13): Trash purge needs `clock.now() - deletedAt.ms >= 30 d` and a non-future `deletedAt`.
+> Amended 2026-12-06 (A4 F14): `.nen`/`.nenbackup` import rejects bad archives before allocating.
+> Amended 2026-12-06 (A4 F15): copy with new ids rewrites notebook and page ids and keeps recording ids.
+
 - **Soft delete everywhere.** Deleting a notebook, folder, page or recording sets `deletedAt` (HLC). The item is
-  hidden and listed in Trash for 30 days, and restore clears the field. Ink and items inside a page are hard-deleted
-  (recoverable through undo or versions).
-- **Purge** (30 days after `deletedAt`, or "Delete now" with confirmation) is the **only** path that deletes
-  notebook content (amended by ADR-0004). It never deletes the entry: it sets the purge marker (`purgedAt`, and
-  `purgeOf` = the `deletedAt` it acted on), which leaves a hidden tombstone. Then it deletes the local docs and the
-  blobs no longer referenced anywhere, and ADR-0004 §10 moves the Drive files to Drive's own trash. A purge is
+  hidden and listed in Trash for 30 days, and restore clears the field. Ink inside a page is hard-deleted
+  (recoverable through undo or versions); images and text boxes are tombstoned with `deleted` and hard-deleted only
+  after 30 days (§2).
+- **Purge** (when `clock.now() - deletedAt.ms >= 30 d` and `deletedAt.ms <= clock.now()`, so a future-dated deletion
+  never purges early; or "Delete now" with confirmation) is the **only** path that deletes notebook content (amended
+  by ADR-0004). It never deletes the entry: it sets the purge marker (`purgedAt`, and `purgeOf` = the `deletedAt` it
+  acted on), which leaves a hidden tombstone. Then it deletes the local docs together with their `ops` and their
+  `sync[docId]` records (an open editor on that content closes or navigates away first), and the blobs no longer
+  referenced anywhere, and ADR-0004 §10 moves the Drive files to Drive's own trash. A purge is
   **valid only while `deletedAt` still equals `purgeOf`**: if a concurrent restore cleared or changed `deletedAt`, the
   marker is void, and any device that sees it clears it and re-uploads what it still has (ADR-0004 §10).
-- **Remote purges keep local work.** Before applying a valid purge made elsewhere, a device saves any content of the
-  item that it changed after `deletedAt` or has not uploaded yet (`lastLocalAt`, §4) as a copy with new ids
-  ("Recovered <title>"). A device never deletes content because data is merely missing from a remote doc; local
+- **Remote purges keep local work.** An idempotent **reconciliation sweep** runs on every pull and at boot over every
+  `lib` and `nb:` entry. For each entry with a valid purge marker whose content still has local docs or ops: if this
+  device changed that content after `deletedAt` (`lastLocalAt`, an `HlcTimestamp` compared with `compareHlc`, §4) or
+  has not uploaded it yet, the sweep first writes a copy with new ids ("Recovered <title>") whose `lib` entry carries
+  `recoveredFrom: <oldId>`; that write commits through `DocStore` before the old docs, ops and `sync` records are
+  deleted. The sweep looks for an existing `recoveredFrom` first, so a crash between the two steps never creates a
+  duplicate copy. A device never deletes content because data is merely missing from a remote doc; local
   notebook docs that still have no `lib` entry after a full reconciliation (ADR-0004 §7) are re-linked as
   "Recovered notebook". Nothing can vanish in a restore-versus-purge race.
 - When a pull moves to Trash an item this device changed in the last 7 days, the app says so once ("<title> was
@@ -295,11 +399,19 @@ downloads; persistence status; tutorial progress on this device.
   restored the same way (ADR-0004).
 - **`.nen` (one notebook) and `.nenbackup` (library, P1)** are ZIP files (`fflate`): `manifest.json` (`format`,
   `version`, app version, `exportedAt`, notebook entries, a doc list, and a blob list with SHA-256 and sizes),
-  `docs/<docId>.ybin` (V2 state) and `blobs/<sha256>`. Import verifies every hash, decodes every doc in a scratch
-  `Y.Doc` before writing anything, and always creates new ids (the same copy mechanism as restore and "Duplicate
-  notebook").
+  `docs/<docId>.ybin` (V2 state) and `blobs/<sha256>`. Import first rejects the archive, before allocating anything,
+  when: an entry path is not `manifest.json`, `docs/<docId>.ybin` or `blobs/<sha256>`; `manifest.json` is larger than
+  4 MiB; any `.ybin` is larger than 64 MiB uncompressed; or the total uncompressed size exceeds the manifest's
+  declaration or 512 MiB. It then verifies every hash, decodes every doc in a scratch `Y.Doc` before writing
+  anything, and always creates new ids (the same copy mechanism as restore and "Duplicate notebook").
+- **Copy with new ids** (Duplicate, Restore as copy, `.nen` import, Recovered): the copy gets a new `notebookId` and
+  new `pageId`s, rewriting `meta` and the `pages` keys, but keeps the `recordingId` keys in
+  `nb:<newId>.recordings`, so the 12-byte recording references inside stroke records (§3) stay valid.
 
 ### 11. Data-safety invariants (each one has tests)
+> Amended 2026-12-06 (A4 F1): invariant 9, persist by default.
+> Amended 2026-12-06 (A4 F2): invariant 10, monotonic compaction bookkeeping.
+
 1. A change is reported **saved** only after its `ops` transaction completes.
 2. No code path deletes an op unless the same transaction writes a `docs` state that contains it.
 3. Undecodable or unknown records are preserved byte for byte.
@@ -311,6 +423,10 @@ downloads; persistence status; tutorial progress on this device.
 8. Purge is the only deletion of notebook content. It acts only on a valid purge marker, never because data is
    missing from a remote doc, and content this device changed after the deletion, or has not uploaded, is saved as a
    copy first.
+9. `DocStore` persists every transaction whose origin is not `remote`, `tab` or `load`; an unknown or unregistered
+   origin is persisted as `local: true, userEdit: true`. A missed origin registration can lose coalescing, never data.
+10. Compaction never clears or lowers `sync.compactedLocalThrough` or `sync.lastLocalAt`, and deletes only ops with
+    `id <= maxOpId` that the `docs` state it writes contains.
 
 ## Options considered
 | Option | Pros | Cons | Verdict |
@@ -326,6 +442,8 @@ downloads; persistence status; tutorial progress on this device.
 | `captureTimeout` grouping only | Built-in | Fast handwriting would undo several strokes at once | Rejected (`stopCapturing()` per operation) |
 
 ## Consequences
+> Amended 2026-12-06 (A4 F8): `ink/codec` removed from B2; B1a owns it, and B2's `PageAccessor` handles raw stroke bytes.
+
 - **Positive:** a stroke is durable in one small IndexedDB write; any update can be applied in any order, any
   number of times; pages load independently; storage failures are visible and recoverable; old and corrupt data is
   never destroyed; undo matches users' expectation of one step per stroke.
@@ -334,8 +452,10 @@ downloads; persistence status; tutorial progress on this device.
   in memory (capped at 24). Multi-tab use needs `BroadcastChannel` and Web Locks (Safari ≥ 15.4, below our 18.4
   floor). A purge can leave Drive files in Drive's trash for 30 more days (intended).
 - **Follow-ups:** B2 implements `model/` (schemas, accessors, HLC, ids, fractional order, migrations framework,
-  `NotebookHistory`), `ink/codec` and `storage/` (`DocStore`, `LocalStore`, `BlobStore`, status, GC). B9 builds trash
-  and duplicate on these accessors. B11 uses `sync` and `blobSync` (ADR-0004). Versions and `.nenbackup` are P1.
+  origin registry, `NotebookHistory`) and `storage/` (`DocStore`, `LocalStore`, `BlobStore`, status, GC). B2's
+  `PageAccessor` stores and returns raw `Uint8Array` stroke records and imports nothing from `src/ink`; B1a owns
+  `ink/codec`. B9 builds trash and duplicate on these accessors. B11 uses `sync` and `blobSync` (ADR-0004). Versions
+  and `.nenbackup` are P1.
 
 ## Verification
 - fast-check (ADR-0007 §4): codec round trips and fuzzing; HLC monotonicity under skew; fractional order with
@@ -348,3 +468,17 @@ downloads; persistence status; tutorial progress on this device.
   fail → error banner → writes recover → nothing lost; two tabs edit the same page → both converge.
 - Benchmarks (Q1): pen lift → `ops` commit ≤ 50 ms p95 on a real iPad; page load from IndexedDB within the
   ADR-0002 §11 budgets.
+
+## Amendment log
+- 2026-12-06 · A4 F1 · §4, §7, §11 · `Y.UndoManager` origin row; pure `createOriginRegistry()` with runtime text-origin registration; persist-by-default invariant; `OriginKind` classification; text coalescing keeps status `saving` and `flush()` drains it.
+- 2026-12-06 · A4 F2 · §1, §4, §5, §11 · `seed` origin; `ops.userEdit`; full `HlcTimestamp` for `ops.at` and `sync.lastLocalAt`; three-step compaction with monotonic `compactedLocalThrough`/`lastLocalAt`.
+- 2026-12-06 · A4 F3 · §2, §10 · Item `edits` and causal `deleted` tombstones (edit wins); 30-day hard delete.
+- 2026-12-06 · A4 F4 · §2, §10 · Local purge deletes `sync[docId]` after closing the editor; idempotent reconciliation sweep with `recoveredFrom`.
+- 2026-12-06 · A4 F5 · §5 · Visible-tab sync leadership; `committed` broadcast on `nen-docs`.
+- 2026-12-06 · A4 F7 · §7 · Event-driven history entries, cross-doc redo clearing, `group` with `cancel()` and busy lock, two-step shape snap.
+- 2026-12-06 · A4 F8 · Consequences · `ink/codec` moved from B2 to B1a; B2 handles raw stroke bytes only.
+- 2026-12-06 · A4 F12 · §5 · `persist()` requested asynchronously after first render, and from Settings.
+- 2026-12-06 · A4 F13 · §1, §10 · HLC observe capped at `now + 24 h`; Trash purge needs 30 days elapsed and a non-future `deletedAt`.
+- 2026-12-06 · A4 F14 · §10 · Archive import size and path guards before allocation.
+- 2026-12-06 · A4 F15 · §4, §10 · `open` dedupe and `applyRemote` serialisation; copy-with-new-ids keeps recording ids.
+- 2026-12-06 · coordinator (A4x review) · §2, §4, §5 · Compaction step 3 also aborts when the lowest op read in step 1 is gone (concurrent compaction or purge); `docs.throughOpId`; text `edits` stamps use origin `system` (ADR-0005 §4).

@@ -1,6 +1,6 @@
 # ADR-0006: Input, gestures, layout classes and platform bridge
 
-- **Status:** accepted (A4 review may amend; H1 calibrates the palm thresholds on real iPads)
+- **Status:** accepted (A4 review may amend; H1 calibrates the palm thresholds on real iPads) · Amended 2026-12-06 (A4)
 - **Amended:** 2026-12-06 (coordinator, after D2): bare `R` runs `palette.radial` in the editor outside editable
   elements (at the pointer when known, else the canvas centre); PRD §6.3 lists it with the other bare keys
 - **Date:** 2026-12-06
@@ -35,6 +35,9 @@ ADR-0002 §5). Times are in ms. Every number is a tunable default with a range (
 ## Decision
 
 ### 1. Input pipeline (`engine/input`)
+> Amended 2026-12-06 (A4 F10): each non-palm contact holds one scheduler contact token, released idempotently.
+> Amended 2026-12-06 (A4 F15): one-finger selection drags and taps pass through the palm shield first.
+
 - One `InputRouter` per editor engine, attached to `.viewport` (ADR-0002 §6):
   - `pointerdown/move/up/cancel`, `pointerover/out/leave` (hover) and `lostpointercapture`; pointer capture on
     down for pen and mouse;
@@ -60,15 +63,25 @@ ADR-0002 §5). Times are in ms. Every number is a tunable default with a range (
   - **Mouse/trackpad** → left button = active tool; middle button, or left drag while Space is held = pan; wheel =
     scroll; ctrl/⌘ + wheel and trackpad pinch = zoom; right click = context menu.
 - **Selections are direct.** In every 1-finger mode, a touch that starts on the current selection (inside its
-  bounds or on a handle) moves or transforms it, and a tap on it opens its action bar.
+  bounds or on a handle) moves or transforms it, and a tap on it opens its action bar. Such touches still pass
+  through the palm shield (§2) first: they wait out the grazing buffer like any touch, and a move or transform is
+  reverted if the contact is reclassified as palm.
 - Finger drawing (Draw mode) and mouse drawing use velocity-simulated pressure (ADR-0002 §7).
 - **Lifecycle safety.** If the page is hidden, the window blurs or pointer capture is lost mid-stroke, the stroke
   ends exactly as on `pointercancel` (§2), so visible ink is never silently dropped.
+- **Contact tokens.** Every contact that is not palm takes one token from the scheduler,
+  `const release = scheduler.beginContact()` (ADR-0002 §3), so background lanes pause while a pen or finger is down.
+  `release` is idempotent and is called on palm reclassification (§2), `pointerup` or `pointercancel`, and for every
+  open token on `engine.destroy()`, window `blur` and `visibilitychange → hidden`. A lost `pointerup` can therefore
+  never leave the scheduler paused.
 - Budgets (INK-2): ≤ 4 ms p95 per input event including wet ink; no per-sample allocations beyond the sample
   buffers (pooled). With the diagnostics flag on, the router records input traces (ADR-0002 §1) that replay
   deterministically.
 
 ### 2. Palm shield (`engine/palm`)
+> Amended 2026-12-06 (A4 F10): palm reclassification releases the contact's scheduler token.
+> Amended 2026-12-06 (A4 F15): selection touches are classified like any other touch.
+
 **1-finger mode** (device-only, ADR-0003 §9): `scroll` (default) | `draw` | `nothing`. Two-finger pan and pinch and
 multi-finger taps work in every mode. On a device where no pen has ever been seen (`penSeen` false), the first
 1-finger drag on the canvas with an ink tool shows a one-time tip, "Drawing with your finger? Turn on Draw with
@@ -104,6 +117,8 @@ Rationale:
   continuous; Q1 measures the effect.
 - The **20 pt perimeter band** holds no controls or app triggers (PRD §6), so edge system gestures never collide
   with ours.
+- **Reclassification** as palm rolls back what the contact did (§1), including a selection move or transform, and
+  releases its scheduler contact token (§1).
 
 ### 3. Gesture recogniser (`engine/gestures`)
 A pure state machine, `(state, event, config) → (state, effects)`, with no DOM access, fed with surviving touch
@@ -149,6 +164,8 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
     ProseMirror sees them. B5 verifies the events in WebKit; H1 on a device.
 
 ### 4. Apple Pencil
+> Amended 2026-12-06 (A4 F7): a draw-and-hold snap is two `history.run` calls, so undo takes two steps.
+
 - **Telemetry** per ADR-0002 §7. **Hover** (`pointermove` with `buttons === 0` on hover-capable iPads) drives the
   hover preview (nib footprint at the current width and colour, eraser ring at the eraser size; device setting,
   default on), tool cursors, the pen lockout (§2) and the last pen position for palettes.
@@ -165,7 +182,9 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
   morphs into it over 120 ms (instant with reduced motion) and the native shell fires
   `triggerCanvasHaptic('alignment')`; moving on before lifting adjusts the shape (line end, rectangle corner,
   ellipse corner). If nothing is recognised, nothing happens. The highlighter snaps to a straight line, locking to
-  0°/90° within ±5° (`INK-3`). Erasers and lasso ignore holds. Circle-to-lasso is not in v1.
+  0°/90° within ±5° (`INK-3`). Erasers and lasso ignore holds. Circle-to-lasso is not in v1. **History:** when a
+  stroke snaps, the raw stroke commits in one `history.run`, then the shape replaces it under the same `strokeId` in
+  a second `history.run` (ADR-0003 §7). Undo therefore first restores the raw stroke, then removes it (`SHP-1`).
 - **Double-tap and squeeze** (native shell only, `GEST-5`): the shell forwards `UIPencilInteraction` events through
   the bridge (§8) with the user's iPadOS preferred action. The synced override `prefs.pencil.doubleTap` /
   `squeeze` is `system` (default) | `eraserToggle` | `previousTool` | `colorPalette` | `radialPalette` | `off`.
@@ -184,6 +203,8 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
   too slow for 240 Hz); B15 checks whether WKWebView exposes `twist`.
 
 ### 5. Action registry and keyboard (`engine/actions`, `app/keyboard`)
+> Amended 2026-12-06 (A4 F15): `Action.icon` is a `string`, so `engine` never imports `ui/`.
+
 Every command is an action, invoked the same way from the toolbar, menus, the radial palette, gestures, the Pencil
 bridge, the keymap and the cheat sheet, so labels, disabled states and announcements match everywhere (`HIST-1`).
 
@@ -191,7 +212,7 @@ bridge, the keymap and the cheat sheet, so labels, disabled states and announcem
 interface Action<A = void> {
   id: ActionId;                       // 'history.undo', 'tool.select:pen', 'preset.apply:3', …
   title: string;                      // label for buttons, menus, cheat sheet, aria-label
-  icon?: IconName;
+  icon?: string;                      // icon name; `ui` maps it to a Lucide icon, so `engine` never imports `ui/`
   group: 'history' | 'tools' | 'presets' | 'edit' | 'view' | 'pages' | 'find' | 'notebook' | 'app' | 'text';
   shortcuts?: Shortcut[];             // PRD §6.3 defaults
   inEditable?: boolean;               // also runs while focus is in an editable element
@@ -366,6 +387,8 @@ boundary (for example 240/241 ms, 12/12.01 pt).
 | **General gesture map, constrained Settings UI** | Future remapping without a migration | Newer versions can store unknown ids | **Chosen** (unknowns read as defaults) |
 
 ## Consequences
+> Amended 2026-12-06 (A4 F8): follow-ups split the retired single ink owner's work between B1b, B3 and B12.
+
 - **Positive:** the pen never competes with touches; in the default mode palms cannot scroll, draw or undo; every
   command behaves the same from any trigger; every threshold is tested and tunable; the native shell adds abilities
   without touching the core.
@@ -375,8 +398,9 @@ boundary (for example 240/241 ms, 12/12.01 pt).
 - **Amendments:** ADR-0005 §4 (the text feature intercepts `beforeinput` `historyUndo`/`historyRedo` and runs the
   notebook's undo and redo) and ADR-0003 §2 (`prefs.gestures` holds action ids and the parameters of §5, validated
   on read) are updated with this ADR.
-- **Follow-ups:** B1 builds the input router, pen path, hover preview, scribble-to-erase and draw-and-hold; B12 the
-  palm shield, recogniser, gesture settings, Test Pad, keymap and cheat sheet; B3 the toolbar, Previous-tool button
+- **Follow-ups:** B1b builds the input router, the pen path and contact tokens; B3 the hover preview and
+  draw-and-hold; B12 scribble-to-erase (`ink/scribble.ts`), the palm shield, recogniser, gesture settings, Test Pad,
+  keymap and cheat sheet; B3 the toolbar, Previous-tool button
   and radial palette; B5 the text-box interplay (§3, §7); B13 onboarding exercises and Settings; B14 the viewport
   meta and root CSS; B15 the native bridge; Q1 input latency and Bug 284852; H1 calibration on real iPads.
 
@@ -403,3 +427,13 @@ boundary (for example 240/241 ms, 12/12.01 pt).
   Home Screen frame rate; bottom-corner Quick Note and screenshot swipes; Safari edge swipes; 3-finger HUD and undo in
   a text box; Scribble only in inputs and the focused box; hover preview; draw-and-hold; scribble-to-erase; and in
   Stage B double-tap, squeeze, haptics and edge deferral.
+
+## Amendment log
+- 2026-12-06 · A4 F7 · §4 · draw-and-hold snap commits raw stroke and shape in two `history.run` calls (two-step
+  undo).
+- 2026-12-06 · A4 F8 · Consequences · follow-ups name B1b (router, pen path), B3 (hover preview, draw-and-hold) and
+  B12 (scribble-to-erase) instead of the retired single ink owner.
+- 2026-12-06 · A4 F10 · §1, §2 · `scheduler.beginContact()` token per non-palm contact; idempotent release on palm,
+  `pointerup`/`pointercancel`, `engine.destroy()`, blur and hidden.
+- 2026-12-06 · A4 F15 · §1, §2, §5 · one-finger selection touches pass through the palm shield (reverted on palm);
+  `Action.icon?: string`.

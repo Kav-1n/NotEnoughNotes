@@ -1,6 +1,6 @@
 # ADR-0005: Content libraries (PDF, export, typed text, search, recognition, images, audio)
 
-- **Status:** accepted (A4 review may amend)
+- **Status:** accepted (A4 review may amend) · Amended 2026-12-06 (A4)
 - **Date:** 2026-12-06
 - **Deciders:** coordinator
 - **Inputs:** ADR-0001; ADR-0002 (§1 module map, §2 dependency rules, §3 threads, §6 rendering, §10 security);
@@ -38,7 +38,7 @@ Runtime `dependencies`:
 | `idb` | 8.0.4 | ISC | `storage` | initial |
 | `fractional-indexing` | 4.0.0 | CC0-1.0 | `model` | initial |
 | `workbox-window` | 7.4.1 | MIT | `main.tsx` (through `virtual:pwa-register`) | initial |
-| `rbush` | 4.0.1 | MIT (ships its own types) | `engine` | editor |
+| `rbush` | 4.0.1 | MIT (typed via src/engine/rbush.d.ts, B1b) | `engine` | editor |
 | `@tiptap/core`, `@tiptap/pm`, `@tiptap/starter-kit`, `@tiptap/extension-list`, `@tiptap/extension-text-style`, `@tiptap/extension-highlight`, `@tiptap/extension-text-align`, `@tiptap/extensions` | 3.35.1 | MIT | `features/text` | lazy (prefetched at idle in the editor) |
 | `@tiptap/y-tiptap` | 3.3.1 | MIT | `features/text` | lazy (with TipTap) |
 | `y-protocols` | 1.0.7 | MIT | peer of `@tiptap/y-tiptap` only; our code never imports it | lazy |
@@ -53,6 +53,12 @@ Runtime `dependencies`:
 | `@fontsource-variable/inter`, `@fontsource-variable/plus-jakarta-sans`, `@fontsource-variable/newsreader`, `@fontsource-variable/jetbrains-mono` | 5.3.1 | OFL-1.1 | `design` (UI, wordmark, note faces) | precached font files |
 | `@fontsource/patrick-hand` | 5.3.1 | OFL-1.1 | `design` (note face) and `features/export` | precached font files |
 | `@fontsource/inter`, `@fontsource/newsreader`, `@fontsource/jetbrains-mono` (static instances) | 5.3.1 | OFL-1.1 | `features/export` (font files imported with `?url`) | precached font files |
+
+> Amended 2026-12-06 (A4 F6): `rbush@4.0.1` ships no type declarations; B1b adds `src/engine/rbush.d.ts`.
+
+- **rbush types:** `rbush@4.0.1` ships **no** type declarations. B1b adds a checked-in ambient declaration at
+  `src/engine/rbush.d.ts` that matches the installed `rbush` source API, covered by a type-level or usage test.
+  `@types/rbush` stays banned.
 
 Tooling `devDependencies` (ADR-0007): `typescript` 6.0.3, `vite` 8.4.1, `@vitejs/plugin-react` 6.3.1,
 `vite-plugin-pwa` 2.0.0, `workbox-build` 7.4.1, `vitest` 5.1.2, `@vitest/coverage-v8` 5.1.2, `@playwright/test`
@@ -73,7 +79,8 @@ Rules:
 - **Deliberately not installed:** `@huggingface/transformers` (see Context); `y-prosemirror` (replaced by
   `@tiptap/y-tiptap`); `@tiptap/react` and `@tiptap/extension-collaboration` (we mount one imperative editor and bind
   Yjs ourselves, §4); `y-indexeddb` (our own `DocStore`, ADR-0003); `happy-dom` (we use jsdom);
-  `eslint-plugin-jsx-a11y` (no ESLint 10 support, ADR-0007 §3); `@types/rbush` (rbush ships types); `@capacitor/*`
+  `eslint-plugin-jsx-a11y` (no ESLint 10 support, ADR-0007 §3); `@types/rbush` (banned; B1b's ambient
+  `src/engine/rbush.d.ts` types rbush); `@capacitor/*`
   (only in B15, with the user's OK, ADR-0001).
 
 ### 2. PDF viewing and import: pdf.js
@@ -112,6 +119,8 @@ Rules:
 - Scale: imports of up to 2,000 pages must work; H1 checks memory with a 500-page PDF on the iPad.
 
 ### 3. Vector PDF export: `@cantoo/pdf-lib` + fontkit
+> Amended 2026-12-06 (A4 F9): outline simplification, grouped Flate content streams, WOFF2 export fonts.
+
 - Export runs in the `export` worker. The main thread builds a serialisable **export plan**: pages with size and
   background; stroke records in the binary v1 codec (ADR-0003); image blob references, transforms and crops; text
   runs with measured positions; options. Blob bytes are transferred. The worker uses the same pure `ink/` outline
@@ -127,13 +136,17 @@ Rules:
   3. highlighters: one transparency group per page with the token blend mode and alpha (`/BM /Multiply`, α 0.48 on
      light pages; `/Screen`, α 0.42 on dark pages), strokes drawn opaque inside the group so overlaps do not darken.
      If a target viewer mis-renders groups, B7 falls back to per-stroke alpha;
-  4. pen ink: filled outline polygons;
+  4. pen ink: filled outline polygons, simplified with ε = 0.15 pt and coordinates rounded to 0.1 pt. Strokes are
+     grouped into Flate-compressed content streams that share `ExtGState` dictionaries; `page.drawSvgPath` is never
+     called per stroke. Size budget: PRD `PDF-2`;
   5. typed text: real, selectable and searchable text.
-- **Fonts:** subsets of the static WOFF files from `@fontsource/inter`, `@fontsource/newsreader`,
+- **Fonts:** subsets of the static WOFF2 files from `@fontsource/inter`, `@fontsource/newsreader`,
   `@fontsource/jetbrains-mono` and `@fontsource/patrick-hand` (latin and latin-ext subsets; 400 and 700, normal and
   italic where the family has them; about 30–50 KB per file), embedded with `embedFont(bytes, { subset: true })`
-  after `registerFontkit(fontkit)`. fontkit 1.1.1 reads both WOFF and WOFF2 (it bundles a Brotli decoder); B7 starts
-  with WOFF1 and may switch to WOFF2 if its subsetting tests pass. Each run has a fallback chain: the chosen face →
+  after `registerFontkit(fontkit)`. `@pdf-lib/fontkit` 1.1.1 decodes WOFF2 (it bundles a Brotli decoder), and the
+  existing `**/*.woff2` precache pattern already covers these files. If a WOFF1 file is ever needed, KaTeX's files are
+  excluded with `globIgnores` rather than by dropping `.woff` from `globPatterns`. Each run has a fallback chain: the
+  chosen face →
   Inter → glyphs that no embedded font covers (for example emoji or CJK) are rasterised at 300 dpi and placed as
   images.
 - **Text positions** are measured on the main thread: the static renderer (§4) lays each box out at zoom 1 in an
@@ -156,6 +169,10 @@ Rules:
   (P1 may add an option).
 
 ### 4. Typed text: TipTap 3 bound to Yjs
+> Amended 2026-12-06 (A4 F1): `ySyncPluginKey` is registered through the origin registry when the text chunk loads.
+> Amended 2026-12-06 (A4 F3): item `edits` per typing burst; a causally deleted focused box unmounts without a blur write.
+> Amended 2026-12-06 (A4 F9): KaTeX font exclusion uses the WOFF2-only precache pattern, `globIgnores` if WOFF1 is ever added.
+
 - A text box's content is a `Y.XmlFragment` in its page doc (ADR-0003). Only the **focused** box has a live editor:
   an imperative `new Editor({ element, extensions, injectCSS: false })` from `@tiptap/core`, mounted by the text-box
   component through a ref and destroyed on blur after its last transaction. Every other box is drawn by the static
@@ -164,11 +181,22 @@ Rules:
 - **Yjs binding:** a small in-house extension adds `ySyncPlugin(fragment)` from `@tiptap/y-tiptap`. There is no
   `yUndoPlugin`; StarterKit runs with its undo/redo extension disabled (`undoRedo: false`; B5 confirms the option
   name in the installed version). Undo is the notebook's single history (`NotebookHistory`, ADR-0003), which tracks
-  `ySyncPluginKey` as an origin, so typing and ink share one undo stack. ⌘Z and ⇧⌘Z inside the editor are taken by
+  `ySyncPluginKey` as an origin, so typing and ink share one undo stack. `features/text` calls
+  `origins.registerText(ySyncPluginKey)` on the origin registry (ADR-0003 §4) when its lazy chunk loads, before any
+  text box mounts; the registry adds the key to the `trackedOrigins` of every attached per-doc `Y.UndoManager`.
+  `model` and `storage` never import `@tiptap/*` (ADR-0002 §2). ⌘Z and ⇧⌘Z inside the editor are taken by
   the keymap and run the notebook's undo and redo actions. The text feature also intercepts `beforeinput` events
   with `inputType` `historyUndo` or `historyRedo` (three-finger swipe, the undo HUD, shake to undo, the keyboard's
   undo key, the Edit menu), calls `preventDefault()` and runs the same actions (ADR-0006 §3), so no system undo path
   can bypass the notebook history.
+- **Edits and deletes** (ADR-0003 §2 item tombstones): the text feature sets `edits[deviceId] = hlc.now()` on the
+  item once per typing burst, not per keystroke. A burst ends 1 s after the last keystroke, on blur or on
+  `docStore.flush()`; the stamp is written when it ends, in a transaction with origin `system` (persisted and
+  uploaded, never an undo step). If a remote update deletes the focused box while a burst is open, the feature ends
+  the burst at once: its fresh stamp voids the delete (edit wins), so the box stays open with everything typed. If
+  no burst is open, TipTap blurs and unmounts cleanly without writing a blur transaction (coordinator, A4x review).
+  An edit made on another device voids a concurrent delete, so the box reappears with its content. Remote applies to
+  the page while the user types are deferred by the ADR-0004 §7.8 text guard.
 - **Schema:** paragraphs; headings (levels 1–3); bold, italic, underline, strike, inline code; code block (no syntax
   highlighting in P0); bulleted, numbered and check lists; blockquote; hard break; links (`http:`, `https:`,
   `mailto:` only; opened from a link chip, never by a tap while editing); text colour (pen palette); highlight
@@ -184,7 +212,9 @@ Rules:
   box never waits for download or parsing.
 - **KaTeX (P1):** inline and block maths nodes rendered with `katex.render(tex, el, { throwOnError: false,
   trust: false, strict: 'warn', maxSize: 20, maxExpand: 1000, output: 'htmlAndMathml' })`. The KaTeX CSS loads with
-  the maths chunk; only its WOFF2 fonts (≈ 250 KB) are precached (the Workbox globs exclude KaTeX's `.woff`/`.ttf`).
+  the maths chunk; only its WOFF2 fonts (≈ 250 KB) are precached: the precache `globPatterns` match `**/*.woff2`, so
+  KaTeX's `.woff`/`.ttf` files are never precached. If a WOFF1 file is ever added to the precache, KaTeX's files are
+  excluded with `globIgnores` (§3).
 
 ### 5. Search: MiniSearch in a worker
 - The `search` worker owns the index: one document per page (`text`: recognised handwriting, typed text, PDF text)
@@ -201,6 +231,8 @@ Rules:
   same index filtered by `notebookId`.
 
 ### 6. Handwriting recognition: in-house TrOCR on onnxruntime-web
+> Amended 2026-12-06 (A4 F14): P0 ships only `ort-wasm-simd-threaded.{wasm,mjs}`; a later WebGPU build is chunked.
+
 - **Opt-in:** Settings → Handwriting recognition → download the English model (≈ 61 MB). Nothing is downloaded before
   that. English only in P0.
 - **Model:** TrOCR-small-handwritten (MIT), ONNX export `Xenova/trocr-small-handwritten` (quantised encoder ≈ 22 MB,
@@ -208,8 +240,10 @@ Rules:
 - **Runtime:** `onnxruntime-web` imported as `onnxruntime-web/wasm` inside the `recognition` worker, with
   `env.wasm.numThreads = 1` (threads would need cross-origin isolation, which we do not enable),
   `env.wasm.proxy = false` (we already are in a worker) and `env.wasm.wasmPaths = '/ort/'`. The CSP's
-  `'wasm-unsafe-eval'` allows the WebAssembly compile. The WebGPU build (`onnxruntime-web/webgpu`) is used only if
-  B10/Q1 benchmarks on the iPad justify it.
+  `'wasm-unsafe-eval'` allows the WebAssembly compile. P0 ships only ORT's `ort-wasm-simd-threaded.wasm` and
+  `ort-wasm-simd-threaded.mjs` in `/ort/`. The WebGPU build (`onnxruntime-web/webgpu`) is used only if B10/Q1
+  benchmarks on the iPad justify it; its files are then chunked with the same ≤ 20 MB splitter as the model weights
+  (Model hosting, below).
 - **Pipeline** (about 300 lines in `features/recognition`):
   1. *Segmentation:* the page's pen strokes (not highlighters, shapes or very large strokes) are grouped into lines by
      vertical overlap relative to the median stroke height, then split at large horizontal gaps;
@@ -345,6 +379,20 @@ Rules:
 - **Follow-ups:** B0 installs the table and builds `check:deps`; B5 typed text; B6 images; B7 PDF import and export;
   B8 audio; B10 search, recognition, convert-to-text and `fetch:models`; B14 precache configuration for the pdf.js
   and KaTeX assets and the CSP header file; Q1 benchmarks (recognition speed, search, export).
+
+## Amendment log
+- 2026-12-06 · A4 F1 · §4 · `ySyncPluginKey` registered via `origins.registerText` when the text chunk loads; `model`
+  and `storage` never import `@tiptap/*`.
+- 2026-12-06 · A4 F3 · §4 · `edits[deviceId]` once per typing burst; a causally deleted focused box commits unflushed
+  text, then unmounts without a blur write.
+- 2026-12-06 · A4 F6 · §1 · rbush ships no types: B1b adds `src/engine/rbush.d.ts` with a test; `@types/rbush` stays
+  banned.
+- 2026-12-06 · A4 F9 · §3, §4 · outline simplification (ε 0.15 pt, 0.1 pt rounding), grouped Flate content streams
+  with shared `ExtGState`, no per-stroke `drawSvgPath`; WOFF2 export fonts; `globIgnores` for KaTeX if WOFF1 is added.
+- 2026-12-06 · A4 F14 · §6 · P0 ships only `ort-wasm-simd-threaded.{wasm,mjs}`; a later WebGPU build uses the
+  ≤ 20 MB splitter.
+- 2026-12-06 · coordinator (A4x review) · §4 · a typing burst ends after 1 s idle, on blur or on `flush()`; its stamp
+  uses origin `system`; an open burst voids a remote delete of the focused box (edit wins).
 
 ## Verification
 - **PDF round trip (E2E):** import fixture PDFs (text, a link, a rotated page, a password-protected file, 100 pages),
