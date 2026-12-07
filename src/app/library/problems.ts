@@ -14,3 +14,15 @@ export interface NotebookProblemSource {
 
 export const notebookProblemSource = createLibrarySeam<NotebookProblemSource>();
 export const registerNotebookProblemSource = notebookProblemSource.register;
+
+declare global {
+  interface NenTestHooks {
+    library?: {
+      registerProblemSource: typeof registerNotebookProblemSource;
+    };
+  }
+}
+
+if (import.meta.env.MODE === 'e2e' && typeof window !== 'undefined' && window.__nen) {
+  window.__nen.library = { registerProblemSource: registerNotebookProblemSource };
+}

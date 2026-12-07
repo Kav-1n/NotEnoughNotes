@@ -129,6 +129,7 @@ test.describe('[LIB-2] sort and views', () => {
     await page.getByRole('textbox', { name: /title/i }).fill('Physics 101');
     await page.getByRole('combobox', { name: /cover/i }).selectOption({ label: 'Deep Teal' });
     await page.getByRole('radio', { name: 'Ivory', exact: true }).check({ timeout: 5000 });
+    await expect(page.getByRole('button', { name: 'Create notebook' })).toBeVisible();
     await page.getByRole('button', { name: 'Create notebook' }).click();
     await expect
       .poll(async () =>
@@ -153,6 +154,33 @@ test.describe('[LIB-2] sort and views', () => {
       )
       .toEqual([['Physics 101', JSON.stringify({ kind: 'palette', id: 'teal' })]]);
   });
+
+  test('[LIB-2] notebook rename, move to folder, and duplicate', async ({ page }) => {
+    await open(page);
+    const targetFolder = await createFolder(page, 'Science');
+    const origId = await seedRealNotebook(page, 'BioDraft');
+    await reload(page);
+
+    // Rename
+    await pick(page, 'Options for BioDraft', 'Rename');
+    await page.getByRole('textbox').fill('Biology');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('link', { name: /^Biology/ })).toBeVisible();
+
+    // Duplicate
+    await pick(page, 'Options for Biology', 'Duplicate');
+    await expect(page.getByRole('link', { name: /^Biology copy/ })).toBeVisible();
+
+    // Move original to Science folder; copy stays at root
+    await page.getByRole('button', { name: 'Options for Biology', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Move to folder…' }).click();
+    await page.getByRole('combobox').selectOption(targetFolder);
+    await page.getByRole('button', { name: 'Move', exact: true }).click();
+    await open(page, `./#/?folder=${targetFolder}`);
+    await expect(page.getByRole('link', { name: /^Biology,/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Biology copy/ })).toHaveCount(0);
+    expect(origId).toBeTruthy();
+  });
 });
 
 test.describe('[LIB-3] tags, starred, recent, search', () => {
@@ -175,6 +203,105 @@ test.describe('[LIB-3] tags, starred, recent, search', () => {
     await expect(page.getByRole('link', { name: /^History/ })).toBeVisible();
     await page.getByRole('searchbox').first().fill('');
     await expect(page.getByRole('link', { name: /^Algebra/ })).toBeVisible();
+  });
+
+  test('[LIB-3] tags can be added, filtered, and removed', async ({ page }) => {
+    await open(page);
+    await seedLibraryEntries(page, [{ title: 'TaggedNote' }, { title: 'PlainNote' }]);
+    await reload(page);
+
+    await pick(page, 'Options for TaggedNote', 'Edit tags');
+    await page.getByRole('textbox').fill('midterm');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText(/^#?midterm$/).first()).toBeVisible();
+
+    // Filter via sidebar/tag route
+    const width = page.viewportSize()?.width ?? 1024;
+    if (width < 1024) {
+      await page.getByRole('button', { name: 'Open sidebar' }).click();
+    }
+    await page
+      .getByRole('navigation', { name: 'Library navigation' })
+      .getByRole('button', { name: /midterm/i })
+      .click();
+    await expect(page.getByRole('link', { name: /^TaggedNote/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^PlainNote/ })).toHaveCount(0);
+
+    // Clear tag filter, then remove tag from the notebook
+    await page.getByRole('button', { name: 'Clear tag filter' }).click();
+    await expect(page.getByRole('link', { name: /^PlainNote/ })).toBeVisible();
+    await pick(page, 'Options for TaggedNote', 'Edit tags');
+    await page.getByRole('button', { name: '#midterm, remove tag' }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('main').getByText(/^#?midterm$/)).toHaveCount(0);
+  });
+
+  test('[LIB-3] Editor Back returns to nested folder, Starred, and #/ on cold deep link', async ({
+    page,
+  }) => {
+    await open(page);
+    const parent = await createFolder(page, 'Term');
+    const nested = await createFolder(page, 'Lectures', parent);
+    const inFolderId = await seedRealNotebook(page, 'Week1');
+    const starredId = await seedRealNotebook(page, 'StarNote');
+    await page.evaluate(
+      async ({ fId, nId, sId }) => {
+        const { services } = (
+          globalThis as unknown as {
+            __nen: {
+              services: {
+                services: {
+                  docStore: { flush(): Promise<void> };
+                  library: {
+                    doc: { transact(fn: () => void, origin: string): void };
+                    accessor: {
+                      notebooks: {
+                        move(id: string, folder: string | null): void;
+                        update(id: string, patch: { starred: boolean }): void;
+                      };
+                    };
+                  };
+                };
+              };
+            };
+          }
+        ).__nen.services;
+        services.library.doc.transact(() => {
+          services.library.accessor.notebooks.move(nId, fId);
+          services.library.accessor.notebooks.update(sId, { starred: true });
+        }, 'local');
+        await services.docStore.flush();
+      },
+      { fId: nested, nId: inFolderId, sId: starredId },
+    );
+
+    // 1. Nested folder -> open notebook -> Back returns to #/?folder=<nested>
+    await open(page, `./#/?folder=${nested}`);
+    await page.getByRole('link', { name: /^Week1/ }).click();
+    await expect(page).toHaveURL(new RegExp(`#/n/${inFolderId}`));
+    await page.getByRole('button', { name: 'Back to Library' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/?\\?folder=${nested}`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Lectures' })).toBeVisible();
+
+    // 2. #/starred -> open notebook -> Back returns to #/starred
+    await open(page, './#/starred');
+    await page.getByRole('link', { name: /^StarNote/ }).click();
+    await expect(page).toHaveURL(new RegExp(`#/n/${starredId}`));
+    await page.getByRole('button', { name: 'Back to Library' }).click();
+    await expect(page).toHaveURL(/#\/starred$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Starred' })).toBeVisible();
+
+    // 3. Cold deep link #/n/<id> in a fresh tab (no prior Library history) -> Back lands on #/
+    const coldPage = await page.context().newPage();
+    try {
+      await coldPage.goto(`./#/n/${inFolderId}`);
+      await waitForAppReady(coldPage);
+      await coldPage.getByRole('button', { name: 'Back to Library' }).click();
+      await expect(coldPage).toHaveURL(/#\/$/);
+      await expect(coldPage.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
+    } finally {
+      await coldPage.close();
+    }
   });
 
   test('[LIB-3] opening a notebook navigates to #/n/<id> and Recent lists it first', async ({
@@ -259,7 +386,7 @@ test.describe('[LIB-4] Trash', () => {
     await page.getByRole('button', { name: 'Restore Restorable' }).click();
     await expect(page.getByTestId('nen-toast-pill')).toContainText('Restored to Work');
 
-    await page.getByRole('button', { name: 'Delete Doomed now' }).click();
+    await page.getByRole('button', { name: 'Delete now, Doomed' }).click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await dialog.getByRole('button', { name: 'Delete now' }).click();
@@ -302,5 +429,58 @@ test.describe('[SYNC-3] badges', () => {
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     await page.getByRole('button', { name: 'Keep' }).click();
     await expect(page.getByText('Recovered', { exact: true })).toHaveCount(0);
+  });
+
+  test('[SYNC-3] renders the three problem badges and opens the quarantine popover', async ({
+    page,
+  }) => {
+    await open(page);
+    const [roId, syncId, quarId] = await seedLibraryEntries(page, [
+      { title: 'NewerNote' },
+      { title: 'SyncFormatNote' },
+      { title: 'QuarantinedNote' },
+    ]);
+    await page.evaluate(
+      ({ ro, su, q }) => {
+        const g = globalThis as unknown as {
+          __nen?: {
+            library?: {
+              registerProblemSource: (src: {
+                get(id: string):
+                  | { readOnly?: boolean; syncUpdate?: boolean; quarantined?: boolean }
+                  | undefined;
+                subscribe(fn: () => void): () => void;
+                retry?: (id: string) => void;
+              }) => () => void;
+            };
+          };
+        };
+        const map = new Map([
+          [ro, { readOnly: true }],
+          [su, { syncUpdate: true }],
+          [q, { quarantined: true }],
+        ]);
+        g.__nen?.library?.registerProblemSource({
+          get: (id) => map.get(id),
+          subscribe: () => () => undefined,
+          retry: () => undefined,
+        });
+      },
+      { ro: roId ?? '', su: syncId ?? '', q: quarId ?? '' },
+    );
+
+    await expect(page.getByText('Update to edit')).toBeVisible();
+    await expect(page.getByText('Update to sync')).toBeVisible();
+    const chip = page.getByRole('button', { name: /Sync issue/ });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    await expect(
+      page.getByRole('dialog', { name: /Part of "QuarantinedNote" couldn't sync cleanly/i }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry now' })).toBeVisible();
+    await page.getByRole('button', { name: 'Retry now' }).click();
+    await expect(
+      page.getByRole('dialog', { name: /Part of "QuarantinedNote" couldn't sync cleanly/i }),
+    ).toHaveCount(0);
   });
 });
