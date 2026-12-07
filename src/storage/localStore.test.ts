@@ -9,6 +9,7 @@ import {
   createManualFrames,
   createMemoryBroadcastHub,
   createTestSeedBundle,
+  installUnhandledRejectionGuard,
   TEST_SEED_ID,
   TEST_SEED_NOTEBOOK_ID,
   TEST_SEED_PAGE_ID,
@@ -55,6 +56,8 @@ import {
 import * as Y from 'yjs';
 
 const openResources: (() => void)[] = [];
+
+installUnhandledRejectionGuard();
 
 function tickMacrotask(): Promise<void> {
   return new Promise((resolve) => {
@@ -122,11 +125,15 @@ describe('storage/localStore (schema, strict durability, resilience, quota, vers
     expect(STORE_NAMES).toHaveLength(11);
     expect(actualStores).toEqual(expectedStores);
 
-    const inspectTx = rawDb.transaction(['ops'], 'readonly');
+    const inspectTx = rawDb.transaction(['ops', 'blobs'], 'readonly');
     const opsStore = inspectTx.objectStore('ops');
     expect([...opsStore.indexNames]).toEqual(['byDoc']);
     expect(opsStore.autoIncrement).toBe(true);
     expect(opsStore.keyPath).toBe('id');
+
+    const blobsStore = inspectTx.objectStore('blobs');
+    expect([...blobsStore.indexNames]).toEqual(['byTouchedAt']);
+    expect(blobsStore.keyPath).toBe('hash');
 
     const txBaseline = faulty.transactions.length;
 
@@ -240,6 +247,25 @@ describe('storage/localStore (schema, strict durability, resilience, quota, vers
     await expect(
       store.tx(['meta'], 'readonly', () => Promise.reject(new TypeError('Caller bug'))),
     ).rejects.toThrow('Caller bug');
+
+    // Ruling 2: `AbortError` whose `tx.error` is `AbortError` or `null` IS transient and retries cleanly!
+    faulty.failNextTx('AbortError', 2);
+    const writeAfterAbort = store.tx(['meta'], 'readwrite', async (tx) => {
+      await tx.objectStore('meta').put('v3-after-abort', 'sync.pageToken');
+      return 'recovered';
+    });
+    expect(await driveWithClock(writeAfterAbort, clock)).toBe('recovered');
+    expect(
+      await store.tx(['meta'], 'readonly', (tx) => tx.objectStore('meta').get('sync.pageToken')),
+    ).toBe('v3-after-abort');
+
+    // Non-transient IDB `ConstraintError` is NOT retried by `LocalStore.tx`
+    faulty.failNextTx('ConstraintError', 1);
+    await expect(
+      store.tx(['meta'], 'readwrite', async (tx) => {
+        await tx.objectStore('meta').put('v-fail', 'sync.pageToken');
+      }),
+    ).rejects.toThrow(/ConstraintError/);
   });
 
   it('evicts derived and search once on QuotaExceededError, emits storage.full, and keeps user content intact', async () => {

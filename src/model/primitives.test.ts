@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createIdFactory } from '@/lib/ids';
-import { createFakeClock } from '@/test/data';
+import { createFakeClock, installUnhandledRejectionGuard } from '@/test/data';
 import {
   AUDIO_ORIGIN,
   buildSeedBundle,
@@ -45,6 +45,8 @@ import {
   TAB_ORIGIN,
   TRASH_RETENTION_MS,
 } from './index';
+
+installUnhandledRejectionGuard();
 
 describe('model/docId', () => {
   it('constructs and parses canonical DocIds and returns null for unknown or malformed IDs (D3)', () => {

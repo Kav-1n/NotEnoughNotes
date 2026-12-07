@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createIdFactory } from '@/lib/ids';
-import { createFakeClock } from '@/test/data';
+import { createFakeClock, installUnhandledRejectionGuard } from '@/test/data';
 import {
   createHlc,
   createOriginRegistry,
@@ -19,6 +19,8 @@ import {
   runMigrations,
 } from './index';
 import { deepEqualValue, setMapFieldIfChanged } from './yHelpers';
+
+installUnhandledRejectionGuard();
 
 function makeCtx(): { ctx: ModelContext; clock: ReturnType<typeof createFakeClock> } {
   const clock = createFakeClock(200_000, 0);

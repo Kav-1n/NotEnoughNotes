@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createIdFactory } from '@/lib/ids';
-import { createFakeClock } from '@/test/data';
+import { createFakeClock, installUnhandledRejectionGuard } from '@/test/data';
 import {
   createHlc,
   createNotebookHistory,
@@ -39,6 +39,8 @@ import {
   SYSTEM_ORIGIN,
   TRASH_RETENTION_MS,
 } from './index';
+
+installUnhandledRejectionGuard();
 
 function makeContext(opts?: {
   deviceId?: string;
@@ -1086,5 +1088,32 @@ describe('model convergence & fuzz properties (fast-check)', () => {
       }),
       { numRuns: 50 },
     );
+  });
+
+  it('truncates oversized remotely stored PageEntry.bookmarkLabel to MAX_BOOKMARK_LABEL_LENGTH on read without rewriting (Nit 11)', () => {
+    const nbDoc = new Y.Doc({ guid: 'nb:bml-cap' });
+    const { ctx } = makeContext({ deviceId: 'dev-cap' });
+    const nb = notebookOf(nbDoc, ctx);
+    nb.ensureMeta({ notebookId: 'bml-cap' });
+    nb.pages.create({ id: 'p-long' });
+
+    const oversized = 'B'.repeat(MAX_BOOKMARK_LABEL_LENGTH + 35);
+    nbDoc.transact(() => {
+      const pageMap = nbDoc.getMap('pages').get('p-long');
+      if (pageMap instanceof Y.Map) {
+        (pageMap as Y.Map<unknown>).set('bookmarkLabel', oversized);
+      }
+    }, REMOTE_ORIGIN);
+
+    const readSingle = nb.pages.get('p-long');
+    expect(readSingle?.bookmarkLabel).toHaveLength(MAX_BOOKMARK_LABEL_LENGTH);
+    expect(readSingle?.bookmarkLabel).toBe('B'.repeat(MAX_BOOKMARK_LABEL_LENGTH));
+    expect(nb.pages.list()[0]?.bookmarkLabel).toBe('B'.repeat(MAX_BOOKMARK_LABEL_LENGTH));
+
+    // Underlying stored Y.Map value stays untouched (D3).
+    const rawPageMap = nbDoc.getMap('pages').get('p-long') as Y.Map<unknown>;
+    expect(rawPageMap.get('bookmarkLabel')).toBe(oversized);
+
+    nbDoc.destroy();
   });
 });
