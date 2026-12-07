@@ -41,8 +41,9 @@ describe('createIdleGate in a Node environment (no window)', () => {
     scheduler.setContact(true);
     vi.advanceTimersByTime(10);
     scheduler.setContact(false);
-    // The first timer would fire here on the old code and wrongly report idle.
-    vi.advanceTimersByTime(IDLE_QUIET_MS / 3 + 5);
+    // Now 10 ms past the first contact's quiet window and 50 ms before the second one ends: the old code's stale
+    // first timer has fired here and wrongly reported idle.
+    vi.advanceTimersByTime((IDLE_QUIET_MS * 2) / 3);
     expect(gate.isIdle()).toBe(false);
     vi.advanceTimersByTime(IDLE_QUIET_MS);
     expect(gate.isIdle()).toBe(true);
