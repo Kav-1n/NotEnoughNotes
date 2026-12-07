@@ -143,6 +143,9 @@ Orca checked out `Kav-1n/b1b-resume` at the requested `0d5a529` base, so the res
 |---|---|
 | `npx vitest run src/engine/core/engine.test.ts` | Nine passed. Includes coordinate properties, exclusion refcounts, remote apply, item hosts, virtualisation, history and interrupted mount. |
 | `npx vitest run src/engine/input/router.test.ts` | 29 passed. |
+| `npx vitest run src/engine/layout/docs.test.ts` | Seven passed, including teardown with an in-flight page open. |
+| `npx vitest run src/engine/render/tiles.test.ts` | Six passed, including a local append while a visible tile is queued to redraw. |
+| `npm run typecheck` | All four TypeScript projects passed. |
 | `npm run build:e2e` | Passed. |
 | `npx playwright test e2e/harness.spec.ts --project=chromium-landscape` | Two passed. |
 | `npx playwright test e2e/harness.spec.ts --project=webkit-landscape` | One passed. The Chromium-only trusted CDP test was skipped. |
@@ -154,13 +157,17 @@ Orca checked out `Kav-1n/b1b-resume` at the requested `0d5a529` base, so the res
 Merge the reviewed integration tip when the coordinator confirms B2w is in. Add composition step 3,
 the B1b AppServices and TestServices members, the device adapter and `editor.lastView`, the editor route,
 slots including docked pane and puck accessory, the marked B8 recording clock line, strings, purge and
-touchModified wiring, then the editor E2E specs. Run the final gate through
+touchModified wiring, then the editor E2E specs. The current screen outlet passes only `route` and `router`; pass the original composition
+bridge through the B1b services seam to preserve the literal editor loader and share the same bridge. Render the
+docked pane in a permanent in-flow host before the engine appends `.viewport`, and use the runtime footer as the
+React portal target for the column footer slot. Run the final gate through
 `scripts/ci-slot.sh -p 5876 -c 'timeout 2700 npm run ci'` after the coordinator's second message.
 
 Two headless Chromium probes retained 3,000 strokes while scrolling at 54 rAF callbacks in one second.
 This was one frame below the ADR's 55 fps target. Visible tile generations swapped in 205–206 ms after the wheel
 zoom event, including the settle timer, and the sampled pool held 12 MiB. These runs leave real-iPad performance
-and the 3,000-stroke p95 frame interval unverified.
+unverified. A follow-up after a 500 ms wait for the bulk replay to settle measured 61 frames with 16.7 ms frame
+p95, 208 ms zoom-to-swap and 12 MiB in the tile pool.
 
 ### B1b string keys
 

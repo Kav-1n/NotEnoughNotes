@@ -34,7 +34,7 @@ export interface PageDocs {
   opened(pageId: string): Promise<PageAccessor | null>;
   isReadOnly(pageId: string): boolean;
   openIds(): string[];
-  destroy(): void;
+  destroy(): Promise<void>;
 }
 
 interface Entry {
@@ -49,6 +49,7 @@ interface Entry {
 export function createPageDocs(deps: PageDocsDeps): PageDocs {
   const entries = new Map<string, Entry>();
   let destroyed = false;
+  let closing: Promise<void> | undefined;
 
   function close(pageId: string, entry: Entry): void {
     entries.delete(pageId);
@@ -136,13 +137,18 @@ export function createPageDocs(deps: PageDocsDeps): PageDocs {
       return [...entries].filter(([, e]) => e.accessor !== null).map(([id]) => id);
     },
     destroy() {
-      if (destroyed) return;
+      if (closing !== undefined) return closing;
       destroyed = true;
+      const pending: Promise<PageAccessor | null>[] = [];
       for (const [pageId, entry] of [...entries]) {
         entry.wanted = false;
-        if (entry.doc !== null) close(pageId, entry);
+        if (entry.doc === null) pending.push(entry.ready);
+        else close(pageId, entry);
       }
       entries.clear();
+      // The pending open callbacks balance their own references when they resolve.
+      closing = Promise.allSettled(pending).then(() => undefined);
+      return closing;
     },
   };
 }

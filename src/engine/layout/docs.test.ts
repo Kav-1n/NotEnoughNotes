@@ -83,12 +83,25 @@ describe('createPageDocs', () => {
     expect(t.docs.refCount(pageDocId('a'))).toBe(0);
   });
 
+  it('waits for pending opens to release their provider references on destroy', async () => {
+    const t = setup();
+    const id = pageDocId('a');
+    const release = t.docs.hold(id);
+    t.pages.setWanted(['a']);
+    const closing = t.pages.destroy();
+    expect(t.pages.destroy()).toBe(closing);
+    release();
+    await closing;
+    expect(t.docs.refCount(id)).toBe(0);
+    expect(t.onOpened).not.toHaveBeenCalled();
+  });
+
   it('destroy releases every open document once and is idempotent', async () => {
     const t = setup();
     t.pages.setWanted(['a', 'b']);
     await Promise.all([t.pages.opened('a'), t.pages.opened('b')]);
-    t.pages.destroy();
-    t.pages.destroy();
+    await t.pages.destroy();
+    await t.pages.destroy();
     expect(t.docs.refCount(pageDocId('a'))).toBe(0);
     expect(t.docs.refCount(pageDocId('b'))).toBe(0);
     expect(t.pages.isReadOnly('a')).toBe(false);

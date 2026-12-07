@@ -1068,7 +1068,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     dom.wet.width = dom.wet.height = 0;
     overlay.destroy();
     exclusions.clear();
-    pageDocs.destroy();
+    const closingDocs = pageDocs.destroy();
     tiles.destroy();
     for (const instance of backgroundByKind.values()) instance.destroy();
     backgroundByKind.clear();
@@ -1083,7 +1083,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     signals.clear();
     cameraChanged.clear();
     pagesChanged.clear();
-    await mountPromise?.catch(() => undefined);
+    await Promise.all([closingDocs, mountPromise?.catch(() => undefined)]);
   }
 
   const engine: Engine = {
