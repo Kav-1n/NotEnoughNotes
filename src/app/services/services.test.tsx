@@ -138,7 +138,7 @@ describe('src/app/services — AppServices & TestServices mutual assignability a
     const composeSrc = fs.readFileSync(path.join(root, 'src', 'app', 'compose.ts'), 'utf8');
 
     for (const src of [appTypesSrc, testServicesSrc]) {
-      for (const owner of ['B1b', 'B8', 'B11w', 'B12', 'B14']) {
+      for (const owner of ['B1b', 'B8', 'B11w', 'B12', 'B14', 'B7', 'B10']) {
         expect(src).toContain(`// region ${owner}`);
         expect(src).toContain(`// endregion ${owner}`);
       }

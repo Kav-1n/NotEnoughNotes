@@ -125,6 +125,12 @@ export interface TestDeviceSettingValueMap {
   readonly 'pwa.installDismissed': boolean;
   readonly 'pwa.installRemindAfter': number | null;
   // endregion B14
+  // region B3x
+  // B3x: tape.lassoFilter, zoomBox.magnification, zoomBox.autoAdvance
+  // endregion B3x
+  // region B7
+  // B7: PDF / export device-only state
+  // endregion B7
 }
 
 export type TestDeviceSettingKey = keyof TestDeviceSettingValueMap;
@@ -207,6 +213,10 @@ export interface TestServices {
   // region B14
   idle: TestIdleGate;
   // endregion B14
+  // region B7
+  // endregion B7
+  // region B10
+  // endregion B10
 }
 
 export interface TestDeviceBroadcastMessage {
@@ -340,6 +350,16 @@ const TEST_DEVICE_RULES: {
       typeof raw === 'number' && Number.isFinite(raw) ? raw : null,
   },
   // endregion B14
+  // region B3x
+  // endregion B3x
+  // region B7
+  // endregion B7
+  // region B8
+  // endregion B8
+  // region B10
+  // endregion B10
+  // region B13
+  // endregion B13
 };
 
 function isTestDeviceKey(key: string): key is TestDeviceSettingKey {

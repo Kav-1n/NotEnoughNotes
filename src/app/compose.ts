@@ -110,6 +110,14 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // Step 3 [B1b]: editor registries and lazy route.
   const editor = createEditorRegistries();
   // Seam [B4..B10]: step 4 — feature install(deps) descriptors & servicesFoundation.blobPins.register(...)
+  // region B6
+  // endregion B6
+  // region B7
+  // endregion B7
+  // region B8
+  // endregion B8
+  // region B10
+  // endregion B10
   // Seam [B12]: step 5 — keymap (src/app/keyboard) bound to actions + closeTopOverlay
 
   // Step 7 [B2w]: open `lib` & `prefs` docs, build ModelContext & accessors, load DeviceSettings
@@ -119,6 +127,8 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
   cleanups.push(startLayoutObserver(win));
   cleanups.push(startVisualViewportSync(win));
+  // region B13 theme
+  // endregion B13 theme
   cleanups.push(bindThemeToDocument(win.document));
 
   // Seam [B14]: after step 7 — bind update controller to pwaStatus, idle, services.docStore, and statusStore
@@ -132,7 +142,11 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     }),
   ); // B14
   // Seam [B8]: step 6 — AudioService
+  // region B8 step6
+  // endregion B8 step6
   // Seam [B11w]: step 6 — AuthProvider + SyncEngine, services.canCollect = createCanCollect(services.store), pushOnHide beside hidden flush, sync slot fills
+  // region B13 onboarding
+  // endregion B13 onboarding
   // B9
   cleanups.push(
     registerScreen('library', {
@@ -154,6 +168,8 @@ export async function compose(input: ComposeInput): Promise<Composition> {
       skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToPage' },
     }),
   );
+  // region B13 screen
+  // endregion B13 screen
 
   // E2E-only UI-kit gallery screen registration (dead-code eliminated from production `dist/`).
   if (allowGallery && import.meta.env.MODE === 'e2e') {

@@ -81,6 +81,10 @@ export interface AppServices {
   // region B14
   readonly idle: IdleGate; // the app's one shared idle gate
   // endregion B14
+  // region B7
+  // endregion B7
+  // region B10
+  // endregion B10
 }
 
 export interface ServicesWindowTarget {

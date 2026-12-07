@@ -28,5 +28,11 @@ export function engineStrings(translate: typeof t): EngineStrings {
     // endregion B5
     // region B12
     // endregion B12
+    // region B3x
+    // endregion B3x
+    // region B7
+    // endregion B7
+    // region B10
+    // endregion B10
   };
 }

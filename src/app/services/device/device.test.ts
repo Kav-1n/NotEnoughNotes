@@ -51,9 +51,11 @@ const EXPECTED_OWNER_BLOCKS = [
   { id: 'B12', mentions: ['palm.fingerDrawTipShown', 'diagnostics.hud'] },
   { id: 'B13', mentions: ['B13'] },
   { id: 'B14', mentions: ['pwa.installDismissed', 'pwa.installRemindAfter'] },
+  { id: 'B3x', mentions: ['tape.lassoFilter', 'zoomBox.magnification', 'zoomBox.autoAdvance'] },
+  { id: 'B7', mentions: ['B7'] },
 ] as const;
 
-describe('src/app/services/device — keys.ts schema & 11 owner blocks', () => {
+describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
   it('declares the exact 13 B2w keys with ADR-0006 §2 / §10 defaults and ranges', () => {
     // Filled owner blocks (B1b, B9, B14) append their own keys after B2w's thirteen.
     expect(Object.keys(DEVICE_KEY_SPECS)).toEqual([
@@ -86,7 +88,7 @@ describe('src/app/services/device — keys.ts schema & 11 owner blocks', () => {
     });
   });
 
-  it('contains all 11 empty, commented owner blocks in keys.ts with required key notes', () => {
+  it('contains all 13 owner blocks in keys.ts with required key notes', () => {
     const fs = getNodeFs();
     const path = getNodePath();
     const source = fs.readFileSync(
