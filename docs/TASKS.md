@@ -39,7 +39,7 @@ Every feature task follows `docs/task-specs/_build-common.md` and `docs/task-spe
 ## Phase 4 — Build
 | ID | Wave | Title | Author model | Reviewer | Dispatch | Status |
 |---|---|---|---|---|---|---|
-| B0 | 0 | Scaffold + `npm run ci` quality gate (tooling, tokens, fonts, CSP, PWA, Vitest, Playwright 8 projects, scripts) | gemini-4-carbon-high | claude-sonnet-5-5-high | ctx_ebe75f4be9c5 (worktree `b0-scaffold`) | running (5 commits; clean-clone ci, then note) |
+| B0 | 0 | Scaffold + `npm run ci` quality gate (tooling, tokens, fonts, CSP, PWA, Vitest, Playwright 8 projects, scripts) | gemini-4-carbon-high | claude-sonnet-5-5-high | ctx_ebe75f4be9c5 (worktree `b0-scaffold`) | author done (861808a; clean-clone `npm ci` + `npm run ci` 9/9 green incl. A4 F6/F14 fixes); review running (ctx_d23260f46dfb) |
 | B1a | 1 | Ink math (pure `ink/`): samples, One Euro, perfect-freehand vendored, pens, shapes, geometry, hit-testing, lasso, erase, codec v1, OKLCH, quantisation | claude-opus-5-5-high | gemini-4-carbon-high | | planned (after B0) |
 | B2 | 1 | Model, storage, history, `lib/ids`, `lib/scheduler`, seed, resilience, sync stores, `applyRemote`, `lastLocalAt`, purge fields | gemini-4-carbon-high | claude-opus-5-5-high | | planned (after B0 + A4) |
 | U1 | 1 | UI kit, app shell (router, layout, width classes, theme, splash, live region), strings catalog, presentational toolbar, web bridge + FakeBridge | gemini-4-neon-high | claude-sonnet-5-5-high | | planned (after B0 + D2f) |
