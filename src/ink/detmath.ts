@@ -1,11 +1,37 @@
+/*
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunSoft, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice
+ * is preserved.
+ * ====================================================
+ *
+ * The kernels below are adapted from fdlibm as kept in FreeBSD:
+ *   https://github.com/freebsd/freebsd-src/blob/main/lib/msun/src/k_sin.c
+ *   https://github.com/freebsd/freebsd-src/blob/main/lib/msun/src/k_cos.c
+ * taken from the `main` branch (the exact commit is unverified; the polynomial coefficients
+ * S1–S6 and C1–C6 are fdlibm's, unchanged since 1993).
+ *
+ * Adaptations (NotEnoughNotes, 2026):
+ *   1. Ported from C to TypeScript; `__kernel_sin` / `__kernel_cos` become `kernelSin` /
+ *      `kernelCos`.
+ *   2. The tail argument `y` is always 0 (and `iy` is 0), so the `y` terms are dropped:
+ *      `kernelSin` is upstream's `iy == 0` branch and `kernelCos` drops `- x*y`.
+ *   3. Argument reduction is not fdlibm's `__ieee754_rem_pio2`: a two-constant Cody–Waite
+ *      reduction by π/2 (`reduce`), enough for |x| ≤ 1e6.
+ *   4. The quadrant dispatch (`detSin`, `detCos`) is new code.
+ */
+
 /**
  * Deterministic sine and cosine for the outline core.
  *
  * `Math.sin` and `Math.cos` are not required to be correctly rounded, so engines may differ in
  * the last bit. Outlines must be bit-identical everywhere (ADR-0002 §7, "old strokes keep
  * rendering identically"), so the core uses these instead: a Cody–Waite reduction by π/2 and
- * the fdlibm minimax kernels (FreeBSD `k_sin.c` / `k_cos.c`, public domain, Sun
- * Microsystems), using only `+ − ×` and `Math.round`, which IEEE 754 fixes exactly.
+ * the fdlibm minimax kernels (Sun Microsystems' notice above), using only `+ − ×` and
+ * `Math.round`, which IEEE 754 fixes exactly.
  * Accurate to about 1 ulp for |x| ≤ 1e6 (ink angles stay within a few turns).
  */
 
