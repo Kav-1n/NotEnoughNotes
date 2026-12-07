@@ -83,7 +83,7 @@
   --border-subtle: var(--nen-neutral-200);
   --border-control: var(--nen-neutral-400);
   --border-accent: var(--nen-lavender-500);
-  --border-glass: rgba(147, 115, 209, 0.24);
+  --border-glass: rgba(147, 115, 209, 0.22);
   --focus-ring: var(--nen-lavender-600);
   --focus-halo: rgba(113, 81, 184, 0.20);
 
@@ -246,12 +246,12 @@
   --ink-oi-reddish-purple: #994C78;
 
   /* Highlighters (Light Paper Mode — multiply under ink) */
-  --hl-yellow: rgba(252, 232, 122, 0.56);
-  --hl-lavender: rgba(203, 182, 247, 0.54);
-  --hl-mint: rgba(155, 234, 200, 0.52);
-  --hl-sky: rgba(158, 213, 250, 0.52);
-  --hl-peach: rgba(251, 193, 153, 0.52);
-  --hl-rose: rgba(248, 179, 204, 0.52);
+  --hl-yellow: rgba(252, 232, 122, 0.48);
+  --hl-lavender: rgba(203, 182, 247, 0.48);
+  --hl-mint: rgba(155, 234, 200, 0.48);
+  --hl-sky: rgba(158, 213, 250, 0.48);
+  --hl-peach: rgba(251, 193, 153, 0.48);
+  --hl-rose: rgba(248, 179, 204, 0.48);
   --hl-blend: multiply;
   --paper-badge-bg: #F0EEF7;
   --paper-badge-text: #3D4DB7;
@@ -301,7 +301,7 @@
   --border-subtle: var(--nen-neutral-750);
   --border-control: var(--nen-neutral-650);
   --border-accent: var(--nen-lavender-300);
-  --border-glass: rgba(188, 165, 242, 0.20);
+  --border-glass: rgba(188, 165, 242, 0.18);
   --focus-ring: var(--nen-lavender-300);
   --focus-halo: rgba(188, 165, 242, 0.25);
 
@@ -353,12 +353,12 @@
   --ink-plum: #962B78;
   --ink-espresso: #6A4632;
 
-  --hl-yellow: rgba(252, 232, 122, 0.56);
-  --hl-lavender: rgba(203, 182, 247, 0.54);
-  --hl-mint: rgba(155, 234, 200, 0.52);
-  --hl-sky: rgba(158, 213, 250, 0.52);
-  --hl-peach: rgba(251, 193, 153, 0.52);
-  --hl-rose: rgba(248, 179, 204, 0.52);
+  --hl-yellow: rgba(252, 232, 122, 0.48);
+  --hl-lavender: rgba(203, 182, 247, 0.48);
+  --hl-mint: rgba(155, 234, 200, 0.48);
+  --hl-sky: rgba(158, 213, 250, 0.48);
+  --hl-peach: rgba(251, 193, 153, 0.48);
+  --hl-rose: rgba(248, 179, 204, 0.48);
   --hl-blend: multiply;
   --paper-badge-bg: #F0EEF7;
   --paper-badge-text: #3D4DB7;
@@ -420,12 +420,12 @@
   --ink-oi-vermilion: #F58642;
   --ink-oi-reddish-purple: #E395C2;
 
-  --hl-yellow: rgba(201, 165, 34, 0.44);
-  --hl-lavender: rgba(142, 111, 212, 0.46);
-  --hl-mint: rgba(51, 166, 120, 0.44);
-  --hl-sky: rgba(57, 143, 209, 0.44);
-  --hl-peach: rgba(204, 114, 65, 0.44);
-  --hl-rose: rgba(196, 88, 129, 0.44);
+  --hl-yellow: rgba(201, 165, 34, 0.42);
+  --hl-lavender: rgba(142, 111, 212, 0.42);
+  --hl-mint: rgba(51, 166, 120, 0.42);
+  --hl-sky: rgba(57, 143, 209, 0.42);
+  --hl-peach: rgba(204, 114, 65, 0.42);
+  --hl-rose: rgba(196, 88, 129, 0.42);
   --hl-blend: screen;
   --paper-badge-bg: #2B2936;
   --paper-badge-text: #94A6FA;
@@ -469,8 +469,7 @@
   }
 }
 
-:root[data-reduce-transparency]:not([data-reduce-transparency="false"]),
-:root[data-tinted-chrome="true"] {
+:root[data-reduce-transparency]:not([data-reduce-transparency="false"]) {
   --glass-bg: var(--glass-rt-bg);
   --glass-backdrop: none;
   --glass-border: 1px solid var(--glass-rt-border);
