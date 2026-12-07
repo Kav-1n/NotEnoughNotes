@@ -17,6 +17,12 @@ function initServiceWorker(): void {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
     return;
   }
+  // B14 boot step 6: runs before compose(); every callback only writes to `pwaStatus`, which buffers.
+  pwaStatus.setHadControllerAtBoot(navigator.serviceWorker.controller !== null); // B14
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault(); // B14: never reload from here (no loop); the update controller shows the banner
+    pwaStatus.notifyPreloadError();
+  });
   const updateSW = registerSW({
     immediate: true,
     onNeedRefresh() {
@@ -25,8 +31,26 @@ function initServiceWorker(): void {
     onOfflineReady() {
       pwaStatus.notifyOfflineReady();
     },
+    onRegisteredSW(_swUrl, registration) {
+      pwaStatus.setRegistration(registration ?? null); // B14
+    },
+    onNeedReload() {
+      pwaStatus.notifyControllerChange(); // B14: initiator reloads once, other tabs show `anotherTab`
+    },
   });
   pwaStatus.setUpdateHandler(updateSW);
+  // B14: a sibling tab that never saw `waiting` gets no `onNeedReload` from vite-plugin-pwa, so listen directly.
+  if (navigator.serviceWorker.controller !== null) {
+    // B14
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      pwaStatus.notifyControllerChange(); // B14: idempotent with onNeedReload
+    });
+  }
+  if (import.meta.env.MODE === 'e2e') {
+    void import('@/app/pwa/e2e').then((m) => {
+      m.installPwaE2eHook(pwaStatus);
+    }); // B14
+  }
 }
 
 /**

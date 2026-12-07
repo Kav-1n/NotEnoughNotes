@@ -12,14 +12,204 @@
     <meta name="apple-mobile-web-app-title" content="NotEnoughNotes" />
     <meta
       name="description"
-      content="NotEnoughNotes — Made by Kav1n. Offline-first iPad handwriting and PDF study notes built around Apple Pencil."
+      content="NotEnoughNotes — Made by Kav1n. Handwriting and PDF notes for iPad and Apple Pencil. Works without a connection."
     />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <title>NotEnoughNotes</title>
+    <style id="nen-prejs-splash-style">
+      /* B14 pre-JS splash. Literal colours equal THEME_COLORS (scripts/prejs-splash.test.ts): no tokens exist before
+         the bundle runs, so this follows prefers-color-scheme only until the app applies data-theme. */
+      html,
+      body,
+      #root {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
+        background: #f8f7fc;
+        color: #191820;
+      }
+      .nen-boot-splash {
+        box-sizing: border-box;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 20px;
+        text-align: center;
+        background: #f8f7fc;
+        color: #191820;
+        font-family:
+          ui-rounded,
+          -apple-system,
+          BlinkMacSystemFont,
+          'SF Pro Rounded',
+          system-ui,
+          sans-serif;
+        opacity: 1;
+        transition: opacity 120ms ease-out;
+      }
+      .nen-boot-mark {
+        width: 88px;
+        height: 88px;
+        border-radius: 22px;
+        overflow: hidden;
+        flex: none;
+      }
+      .nen-boot-mark svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .nen-boot-title {
+        margin: 0;
+        font-size: 2rem;
+        line-height: 1.15;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
+      .nen-boot-sub {
+        margin: -8px 0 0;
+        font-size: 1rem;
+        color: #565169;
+      }
+      @media (prefers-color-scheme: dark) {
+        html,
+        body,
+        #root,
+        .nen-boot-splash {
+          background: #191820;
+          color: #f5f3fa;
+        }
+        .nen-boot-sub {
+          color: #beb8cf;
+        }
+      }
+      :root[data-theme='light'],
+      :root[data-theme='light'] body,
+      :root[data-theme='light'] #root,
+      :root[data-theme='light'] .nen-boot-splash {
+        background: #f8f7fc;
+        color: #191820;
+      }
+      :root[data-theme='light'] .nen-boot-sub {
+        color: #565169;
+      }
+      :root[data-theme='dark'],
+      :root[data-theme='dark'] body,
+      :root[data-theme='dark'] #root,
+      :root[data-theme='dark'] .nen-boot-splash {
+        background: #191820;
+        color: #f5f3fa;
+      }
+      :root[data-theme='dark'] .nen-boot-sub {
+        color: #beb8cf;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .nen-boot-splash {
+          transition: none;
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="nen-boot-splash" aria-label="NotEnoughNotes">
+        <div class="nen-boot-mark" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" focusable="false">
+            <defs>
+              <linearGradient id="sp_bgGrad" x1="12%" y1="6%" x2="88%" y2="94%">
+                <stop offset="0%" stop-color="#B9A0F2" />
+                <stop offset="48%" stop-color="#8F6ED1" />
+                <stop offset="100%" stop-color="#5E3FA3" />
+              </linearGradient>
+              <radialGradient id="sp_bgGlow" cx="26%" cy="20%" r="65%">
+                <stop offset="0%" stop-color="#D7C8FA" stop-opacity="0.48" />
+                <stop offset="100%" stop-color="#5E3FA3" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="sp_pageFront" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#FFFFFF" />
+                <stop offset="100%" stop-color="#F6F3FC" />
+              </linearGradient>
+              <linearGradient id="sp_dogEar" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#E3D8FA" />
+                <stop offset="100%" stop-color="#F4F0FD" />
+              </linearGradient>
+              <linearGradient id="sp_inkWave" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#9373D1" />
+                <stop offset="100%" stop-color="#6948B3" />
+              </linearGradient>
+              <linearGradient id="sp_stylusBody" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#FFFFFF" />
+                <stop offset="55%" stop-color="#F6F3FD" />
+                <stop offset="100%" stop-color="#DCD2F5" />
+              </linearGradient>
+            </defs>
+            <rect width="1024" height="1024" fill="url(#sp_bgGrad)" />
+            <rect width="1024" height="1024" fill="url(#sp_bgGlow)" />
+            <rect
+              x="230"
+              y="198"
+              width="528"
+              height="676"
+              rx="70"
+              fill="#E3D9FA"
+              opacity="0.58"
+              transform="rotate(3.5 494 536)"
+            />
+            <g>
+              <path
+                d="M256 164 H612 L732 284 V788 C732 827.76 699.76 860 660 860 H256 C216.24 860 184 827.76 184 788 V236 C184 196.24 216.24 164 256 164 Z"
+                fill="url(#sp_pageFront)"
+              />
+              <path d="M262 164 H322 V234 L292 214 L262 234 Z" fill="#9373D1" />
+              <path
+                d="M612 164 V246 C612 266.99 629.01 284 650 284 H732 L612 164 Z"
+                fill="url(#sp_dogEar)"
+              />
+              <g stroke="#E5DFF5" stroke-width="11" stroke-linecap="round">
+                <line x1="252" y1="346" x2="664" y2="346" />
+                <line x1="252" y1="452" x2="664" y2="452" />
+                <line x1="252" y1="558" x2="664" y2="558" />
+                <line x1="252" y1="664" x2="664" y2="664" />
+                <line x1="252" y1="770" x2="540" y2="770" />
+              </g>
+              <path
+                d="M258 552 Q405 538 566 546"
+                fill="none"
+                stroke="#BCA5F2"
+                stroke-width="34"
+                stroke-linecap="round"
+                opacity="0.52"
+              />
+              <path
+                d="M266 534 C312 454, 360 452, 392 522 C416 574, 466 576, 514 504 C536 471, 562 478, 594 522"
+                fill="none"
+                stroke="url(#sp_inkWave)"
+                stroke-width="26"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </g>
+            <g transform="translate(724 532) rotate(36)">
+              <rect x="-46" y="-264" width="92" height="404" rx="46" fill="url(#sp_stylusBody)" />
+              <rect x="-46" y="-202" width="92" height="26" fill="#BCA5F2" />
+              <rect x="-46" y="-176" width="92" height="6" fill="#9373D1" opacity="0.55" />
+              <rect x="-24" y="-154" width="14" height="270" rx="7" fill="#FFFFFF" opacity="0.72" />
+              <path d="M-46 116 L-11 232 C-6 248 6 248 11 232 L46 116 Z" fill="#F2EDFC" />
+              <path d="M-19 204 L-9 236 C-5 248 5 248 9 236 L19 204 Z" fill="#7151B8" />
+            </g>
+          </svg>
+        </div>
+        <h1 class="nen-boot-title">NotEnoughNotes</h1>
+        <p class="nen-boot-sub">Made by Kav1n</p>
+        <div role="status" aria-live="polite" aria-label="Opening NotEnoughNotes"></div>
+      </main>
+    </div>
     <noscript>
       NotEnoughNotes requires JavaScript to render vector handwriting, pages, and offline storage on
       your iPad.

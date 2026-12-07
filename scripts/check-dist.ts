@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { extractPrecacheUrlsFromSw } from './check-bundle.ts';
-import { CSP_POLICY } from './csp.ts';
+import { CSP_POLICY, formatHeadersFile } from './csp.ts';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DIST_DIR = path.resolve(SCRIPT_DIR, '..', 'dist');
@@ -215,6 +215,31 @@ function collectFilesRecursively(dir: string, baseDir = dir): string[] {
   return out.sort();
 }
 
+/**
+ * Verifies the generated `dist/_headers` (B14): byte-equal to `formatHeadersFile()`, carries
+ * `frame-ancestors 'none'` and `Referrer-Policy: no-referrer`, and is never precached.
+ */
+export function validateHeadersFile(
+  content: string | null,
+  precacheUrls: readonly string[],
+): string[] {
+  if (content === null) return ['Missing generated "_headers" in dist/ (B14, ARCH §13).'];
+  const errors: string[] = [];
+  if (content !== formatHeadersFile()) {
+    errors.push('_headers: content does not equal formatHeadersFile() from scripts/csp.ts.');
+  }
+  if (!content.includes("frame-ancestors 'none'")) {
+    errors.push("_headers: missing frame-ancestors 'none' in the Content-Security-Policy header.");
+  }
+  if (!/^\s*Referrer-Policy: no-referrer\s*$/m.test(content)) {
+    errors.push('_headers: missing "Referrer-Policy: no-referrer".');
+  }
+  if (precacheUrls.some((u) => /(?:^|\/)_headers(?:\?|$)/.test(u))) {
+    errors.push('sw.js: "_headers" must never be precached.');
+  }
+  return errors;
+}
+
 export function auditDistDirectory(
   distDir: string,
   expectedCsp: string = CSP_POLICY,
@@ -255,6 +280,16 @@ export function auditDistDirectory(
         errors.push(`sw.js: ".vite/manifest.json" ("${rawUrl}") must never be precached.`);
       }
     }
+  }
+
+  {
+    const headersContent = allFilesSet.has('_headers')
+      ? fs.readFileSync(path.join(distDir, '_headers'), 'utf-8')
+      : null;
+    const swUrls = allFilesSet.has('sw.js')
+      ? extractPrecacheUrlsFromSw(fs.readFileSync(path.join(distDir, 'sw.js'), 'utf-8'))
+      : [];
+    errors.push(...validateHeadersFile(headersContent, swUrls));
   }
 
   for (const requiredPdfPrefix of [
