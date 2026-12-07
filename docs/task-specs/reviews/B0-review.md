@@ -33,6 +33,14 @@ copies and trusts**, so a gate that silently passes is the worst possible defect
    may also import `sync` (for `completeAuthRedirect()` only) in the ADR-0002 §2 table; the ink-first scheduler
    lives in `lib/scheduler`, not `engine/` (ADR-0002 §1, §3); ids are 16 base64url characters (ADR-0005 §9,
    ADR-0003 §1); the library route accepts `?q=` (ADR-0002 §4). Report every place where B0 follows the older text.
+   **A4 amendments that touch B0** (rulings in `docs/task-specs/A4x.md`; the coordinator sent them to the author
+   during B0):
+   - F6: no `composite` and no root `references`. `tsconfig.json` is a plain IDE config extending
+     `tsconfig.app.json`. `scripts/typecheck.ts` runs `tsc --noEmit -p` on each config independently.
+   - F6: `src/workers` may import only `@/features/<x>/worker` (never the feature `index`), `@/ink`, `@/lib/pure`,
+     `@/lib/ids` and `@/lib/sha256`.
+   - F14: `index.html` has a referrer meta tag with `no-referrer`.
+   - `rbush` types: B1b adds `src/engine/rbush.d.ts` later. B0 adds nothing, and `@types/rbush` stays banned.
 4. The diff. Read every changed file, tests and scripts included.
 
 ## Do
@@ -50,11 +58,13 @@ copies and trusts**, so a gate that silently passes is the worst possible defect
 4. **Focus for B0 — prove each gate fails when it should** (create a `__probe__` violation, run the single gate,
    record the exit code and message, delete the probe):
    - **typecheck:** a DOM reference (`document`) in `src/ink/` and in a worker file must fail; `any` misuse as the
-     spec says.
+     spec says. **Regression probe for A4 F6:** cross-folder imports must **pass**. Use one probe where
+     `src/model` imports from `src/ink`, and one where `src/workers` imports a `src/features/<x>/worker.ts`. Either
+     one failing with TS6307 is a blocker.
    - **lint boundaries:** one probe per ADR-0002 §2 rule family (cross-folder import not allowed by the table,
      relative import leaving its top-level folder, feature-to-feature import not through `index.ts`, importing
      `app` from outside `main.tsx`, React in a non-React folder, `@capacitor/*` outside `platform/capacitor/`, an
-     ADR-0005 §10 excluded package, `src/test` imported by non-test code). Confirm the rules come from **one
+     ADR-0005 §10 excluded package, `src/test` imported by non-test code, a worker importing a feature `index` or `@/lib/scheduler`). Confirm the rules come from **one
      table** and that the table matches ADR-0002 §2 exactly (list any mismatch).
    - **format, unit, coverage thresholds, E2E (WebKit and Chromium):** a failing probe test fails `ci`.
    - **check:deps / licences:** the allowlist equals ADR-0007 §8; a disallowed licence fails (inspect the code path
@@ -66,7 +76,7 @@ copies and trusts**, so a gate that silently passes is the worst possible defect
    - **CSP and PWA:** `index.html` and Vite config give the CSP of ADR-0002 §10 in dev, preview and the e2e build
      (no inline scripts, no third-party origins except the Google APIs sync will need, workers allowed as the ADR
      says); manifest (`name`, icons incl. 80 % maskable, display, theme colours light/dark), iPadOS meta tags per
-     R4a; the service worker precaches the shell and the app loads offline in the E2E smoke test.
+     R4a; the referrer meta tag (`no-referrer`); the service worker precaches the shell and the app loads offline in the E2E smoke test.
    - **ports:** `scripts/port.ts` derives a stable port in 5310–5809 per checkout path, honours `E2E_PORT`, and
      fails clearly (or moves on) when the port is taken; two worktrees cannot collide silently.
    - **tokens:** the generator output equals `docs/design/specimen/tokens.css` (or the documented superset) and

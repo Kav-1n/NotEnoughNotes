@@ -22,10 +22,11 @@ Every feature task follows `docs/task-specs/_build-common.md` and `docs/task-spe
 ## Phase 2 — Decide
 | ID | Title | Deliverable | Model | Dispatch | Status |
 |---|---|---|---|---|---|
-| A1 | ADRs 0001 platform, 0002 app/ink, 0003 model/storage/history, 0004 sync/auth, 0005 content libraries, 0006 input/gestures/bridge, 0007 testing/CI | `docs/adr/*.md` | coordinator | — | done (7/7 accepted; A4 may amend) |
+| A1 | ADRs 0001 platform, 0002 app/ink, 0003 model/storage/history, 0004 sync/auth, 0005 content libraries, 0006 input/gestures/bridge, 0007 testing/CI | `docs/adr/*.md` | coordinator | — | done (7/7 accepted; A4 amendments being applied by A4x) |
 | A2 | PRD (65 features, P0/P1/P2, acceptance criteria) | `docs/PRD.md`, `docs/notes/A2.md` | gemini-4-neon-high + coordinator edits | ctx_f0f25f91cf76 | done |
 | A3 | Architecture (module map, flows, interface contracts, build order) | `docs/ARCHITECTURE.md` | coordinator | — | done |
-| A4 | Independent architecture review (other model family) | `docs/notes/A4.md` | gemini-4-carbon-high | ctx_0453e5f5d791 | running |
+| A4 | Independent architecture review (other model family) | `docs/notes/A4.md` | gemini-4-carbon-high | ctx_0453e5f5d791 | done (AMEND: 6 blocker, 5 major, 4 minor, 1 nit; all accepted, rulings in `docs/task-specs/A4x.md`) |
+| A4x | Apply the A4 rulings to ADR-0001…0007, ARCHITECTURE, PRD | ADRs, `docs/ARCHITECTURE.md`, `docs/PRD.md`, `docs/notes/A4x.md` | claude-opus-5-5-high | ctx_c1af04f16f3f | running (coordinator reviews the diff) |
 
 ## Phase 3 — Design
 | ID | Title | Model | Dispatch | Status |
