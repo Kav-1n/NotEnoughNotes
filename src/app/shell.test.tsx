@@ -1,4 +1,4 @@
-import { StrictMode, useEffect } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { THEME_COLORS } from '@/design/tokens';
@@ -342,6 +342,166 @@ describe('src/app/App & compose — EmptyLibrary, unregistered redirects, Settin
       // Focus returned to invoker
       expect(document.activeElement).toBe(openBtn);
     }
+
+    composition.dispose();
+  });
+
+  it('P1: Settings focus observer disconnects after placement and never steals focus from an outside-layer surface on Settings mutations', async () => {
+    let mutateSettings!: () => void;
+
+    function MutatingSettings() {
+      const [rows, setRows] = useState<readonly string[]>(['Initial row']);
+      mutateSettings = () => {
+        setRows((prev) => [...prev, `Async row ${String(prev.length + 1)}`]);
+      };
+      return (
+        <div data-testid="mutating-settings">
+          <button type="button">Settings primary</button>
+          {rows.map((label) => (
+            <div key={label}>
+              <button type="button">{label}</button>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    const bridge = createFakeBridge();
+    const composition = await compose({ bridge, pwa: pwaStatus, allowGallery: false });
+    composition.screens.register('settings', {
+      load: () => Promise.resolve({ default: MutatingSettings }),
+      skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToContent' },
+    });
+    registerSlotFill('app.overlay', {
+      id: 'outside-banner',
+      Component: () => (
+        <div data-testid="outside-overlay">
+          <button type="button">Outside overlay action</button>
+        </div>
+      ),
+    });
+
+    render(<App boot={{ bridge, pwa: pwaStatus }} composition={composition} />);
+
+    // Open Settings and confirm initial focus lands inside Settings
+    act(() => {
+      composition.router.navigate({ kind: 'settings', section: 'general' });
+    });
+    const settingsBtn = await screen.findByRole('button', { name: 'Settings primary' });
+    expect(document.activeElement).toBe(settingsBtn);
+
+    // Move focus to a button in an outside-layer surface (app.overlay)
+    const outsideBtn = screen.getByRole('button', { name: 'Outside overlay action' });
+    outsideBtn.focus();
+    expect(document.activeElement).toBe(outsideBtn);
+
+    // Mutate Settings content twice and flush MutationObserver microtasks: focus must stay outside
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        mutateSettings();
+        await Promise.resolve();
+      });
+      expect(document.activeElement).toBe(outsideBtn);
+    }
+    expect(screen.getByRole('button', { name: 'Async row 3' })).toBeTruthy();
+
+    // Also verify when Settings initially renders with no focusable children (observer still attached):
+    // focusing an outside surface before Settings renders controls must still keep focus there.
+    act(() => {
+      composition.router.back();
+    });
+    let revealControls!: () => void;
+    function DelayedControlSettings() {
+      const [ready, setReady] = useState(0);
+      revealControls = () => {
+        setReady((n) => n + 1);
+      };
+      return (
+        <div data-testid="delayed-settings">
+          {ready >= 1 ? <button type="button">Delayed control 1</button> : <span>Loading</span>}
+          {ready >= 2 ? <button type="button">Delayed control 2</button> : null}
+        </div>
+      );
+    }
+    composition.screens.register('settings', {
+      load: () => Promise.resolve({ default: DelayedControlSettings }),
+      skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToContent' },
+    });
+
+    act(() => {
+      composition.router.navigate({ kind: 'settings', section: 'sync' });
+    });
+    await screen.findByTestId('delayed-settings');
+
+    outsideBtn.focus();
+    expect(document.activeElement).toBe(outsideBtn);
+
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        revealControls();
+        await Promise.resolve();
+      });
+      expect(document.activeElement).toBe(outsideBtn);
+    }
+    expect(screen.getByRole('button', { name: 'Delayed control 2' })).toBeTruthy();
+
+    composition.dispose();
+  });
+
+  it('P2: programmatic router.navigate to Settings from a timer captures the focused base invoker and restores it on close', async () => {
+    function BaseScreen() {
+      return (
+        <main id="nen-main" tabIndex={-1}>
+          <h1>Base Library</h1>
+          <button type="button">Focused Base Control</button>
+        </main>
+      );
+    }
+
+    function TimerSettings() {
+      return (
+        <div data-testid="timer-settings">
+          <button type="button">Done</button>
+        </div>
+      );
+    }
+
+    const bridge = createFakeBridge();
+    const composition = await compose({ bridge, pwa: pwaStatus, allowGallery: false });
+    composition.screens.register('library', {
+      load: () => Promise.resolve({ default: BaseScreen }),
+      skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToNotebooks' },
+    });
+    composition.screens.register('settings', {
+      load: () => Promise.resolve({ default: TimerSettings }),
+      skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToContent' },
+    });
+
+    render(<App boot={{ bridge, pwa: pwaStatus }} composition={composition} />);
+
+    const baseControl = await screen.findByRole('button', { name: 'Focused Base Control' });
+    baseControl.focus();
+    expect(document.activeElement).toBe(baseControl);
+
+    // Trigger programmatic router.navigate from a timer while baseControl holds focus
+    await new Promise<void>((resolve) => {
+      window.setTimeout(() => {
+        act(() => {
+          composition.router.navigate({ kind: 'settings', section: 'general' });
+        });
+        resolve();
+      }, 10);
+    });
+
+    const doneBtn = await screen.findByRole('button', { name: 'Done' });
+    expect(document.activeElement).toBe(doneBtn);
+
+    // Closing Settings returns focus directly to baseControl
+    act(() => {
+      composition.router.back();
+    });
+    expect(screen.queryByTestId('timer-settings')).toBeNull();
+    expect(document.activeElement).toBe(baseControl);
 
     composition.dispose();
   });
