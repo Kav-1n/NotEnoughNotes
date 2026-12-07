@@ -326,3 +326,51 @@ was clean. The feature branch's head is the commit that adds this note (CP-4f).
 - **Last CI results on the laptop:** B1a 9/9 on `131ed2a` (633 s), B2 9/9 on `b52c695` (1377 s), U1 P5 9/9 on
   `9e6c713` (474 s). B2w and B1b have not run the full CI.
 - **No worker was left running.** The idle laptop sessions hold no uncommitted work.
+
+## 10. Server coordinator hand-over (2026-12-07, ~20:40 UTC; CP-5c)
+
+The first Linux coordinator (Claude Sonnet 5.5) hands over to an Antigravity coordinator. Read this section first; it
+overrides sections 2, 3 and 9 where they differ.
+
+### Machine and rules (now in force)
+- Linux, bash: `. scripts/env.sh`; CI only via `scripts/ci-slot.sh -p <port> -c 'timeout 2700 npm run ci'` (flock, 1 slot,
+  `-s` status). Push: `git push --no-verify origin <branch>` (gh over HTTPS works; workers never push). Git identity is
+  set repo-locally (Kav1n). `AGENTS.md` Environment and `_build-common.md` Environment were rewritten for Linux.
+- Owner rules: <= 2 workers at once and <= 1 full CI at once (fitnessAppAttempt shares the machine and the Claude/Codex
+  accounts), disk > 10 GB free (`df -h /home`; 51 GB free now), remove `node_modules` of merged workspaces, never delete
+  branches, never force-push the integration branch. **Codex is allowed for NotEnoughNotes** (Kavin, 2026-12-07);
+  ChatGPT and Copilot are not. Codex hit its session limit and resets at 2026-12-07 23:15 UTC.
+- Worker launch pattern: `orca orchestration worker-start --spec-file <brief> --worktree new-child --base-branch
+  Kav1n/feat-notenoughnotes-ipad-app --name <ws> --agent <a> [--model <m>] --task-title <t>`; retry on another agent:
+  `--task <taskId> --retry-of <dispatchId> --agent <other>`; continue an idle worker: `orca orchestration send --to
+  dispatch:<id>`. Briefs live in `docs/notes/server-handoff/brief-*.md` (`brief-build-common-linux.md` is the generic build brief).
+- Playwright on Linux WebKit is stricter than on Windows: resize races in specs need explicit waits (LX1).
+  Do not run `pkill -f` with a pattern that matches your own shell.
+
+### Server workspaces (`~/orca/workspaces/NotEnoughNotes/`; `node_modules` removed where merged)
+`b2-recheck` (merged), `lx1-e2e` (merged), `b2w-int` (merged), `b1b-resume` (merged), `b9-library`, `b14-pwa`.
+Branch names the workers created use the prefix `Kav-1n/` (typo-like variant of `Kav1n/`); all are pushed to origin.
+
+### Task state
+| Task | State | Built by | Reviewed by | Notes |
+|---|---|---|---|---|
+| B1a | merged `f63c191`, CI 9/9 | claude-opus-5-5 | gemini-4-carbon | leftovers R2-1/R2-2 go to B1p |
+| LX1 | merged (`7fc942d`) | Codex | none (small test-fixture fix) | Linux WebKit F3 spec race |
+| B2 | merged `769f450`, CI 9/9 (451 s) | gemini-4-carbon | claude-opus-5-5, re-check claude-sonnet-5-5 | flaky Ruling 2 test was a real flush-vs-retry race, fixed by Codex `6ac5349`; open: blob GC / crash-point test timeouts in some focused runs (`docs/notes/B2-flaky-fix.md`) |
+| B2w | merged `9b4951d`, CI 9/9 (343 s) | gemini-4-carbon, integration + fixes Codex | claude-sonnet-5-5 (1 major fixed), re-check PASS | nits in KNOWN_ISSUES |
+| B1b | merged `6febf07`, CI 9/9 (384 s) | claude-opus-5-5 started, Codex continued, Claude Sonnet finished + fixes | claude-sonnet-5-5 review (3 major fixed), re-check PASS | **same family as part of the builders: consider an independent Gemini/Codex re-review**; open: two-tab purge-mid-stroke E2E, one minor (notice on finger/pan down), real-iPad latency |
+| B9 library | built, **branch `Kav-1n/b9-library` @ `efc291a`, CI NOT confirmed** | Codex began, Claude Sonnet finished | none yet | first full CI had failures that were fixed (preload, duplicate wordmark, Quick note timing, create-notebook test, one U1 deep-link spec edited); singly-run specs green; second full CI never completed (queue). Next: full CI via the queue (port 5877), then review (not Claude: use Gemini or Codex), then merge. See `docs/notes/B9.md` Wind-down state. Post-merge: Library -> editor -> Back check with B1b |
+| B14 PWA shell | built, **branch `Kav-1n/b14-pwa` @ `e04db6d`, full CI 9/9 on the branch** | Claude Sonnet | none yet (planned: Codex after 23:15 UTC, or a Gemini model) | decisions to confirm: "Update ready" stays visible once shown; U1 wordmark font-swap CLS 0.0002; two added en.ts strings and a 10-onboarding title mismatch (V1). Details `docs/notes/B14.md` |
+| B11 sync core | not started | - | - | spec final, port 5874; B2w is merged so it may start |
+| B1p, B3, B3s, B3x, B4, B5, B6, B8, B11w, B12 | not started | - | - | start-after rules in section 3 are unchanged; B3/B3s/B4/B5/B12 may start now that B1b is merged (B4, B12 also need B9; B5 needs B14) |
+| B7, B10, B13, B9b, B11v | not drafted; AM3b amendment pass and the owner-blocks commit (section 5, items 2 and 5) still pending | - | - | |
+
+### What the new coordinator must know
+- **Re-review candidates** (built or reviewed by Claude/Codex rather than the planned other family): B1b (Claude built and
+  reviewed), B14 (Claude built, not reviewed), B9 (Claude/Codex built, not reviewed), LX1 and the B2 flaky fix (Codex, no
+  independent review). Merges were done only after a green full CI; two merges skipped the second CI because the merge's
+  non-docs tree equalled the tested commit (checked with `git diff <tested> HEAD -- . ':!docs'`).
+- The previous Windows coordinator's e2e helper (`setViewportAndFlush`) was stashed and then dropped; LX1 fixed the same
+  race differently. Recoverable only through `git fsck --lost-found` if wanted.
+- CHECKPOINTS has CP-5, CP-5b, CP-5c. Wave 1 is complete. Reports to Arasan (the bot) went out as passive status notes.
+- Quota: on the Pro plans both Claude and Codex are tight; keep turns short and run single specs while debugging.
