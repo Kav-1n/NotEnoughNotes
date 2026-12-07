@@ -260,3 +260,42 @@ at lint on a non-null assertion in the fallback cursor. The final run includes t
 standalone unit suite reproduced the known B2 crash-point timeout documented in `docs/notes/B2-flaky-fix.md`.
 That test passed in the final gate. The informational audit reported four moderate development dependency
 findings in the existing Workbox toolchain.
+
+## Review fixes (server)
+
+- **1. Stalled hide flush.** Each hidden or pagehide request reaches B2 immediately, even with a flush pending.
+  The window capture and bubble listeners suppress only the web bridge's forwarding of the same pagehide event.
+  The regression holds an IndexedDB write open, fires pagehide after hidden, and verifies both callbacks run and
+  the second stamp is stored. Restoring the old guard reproduced one flush call where the test expected two.
+- **2 and 4. Shared boot and late failure.** Production and unit tests use `runAppBoot`. A terminal failure
+  from platform setup or composition shows the existing storage failure screen. Failed step 7 releases its
+  document resources before boot closes the store. Composition installs layout and theme observers after
+  successful service initialization. The regression injects a transaction error after device load and checks
+  that storage closes, the splash disappears, and Reload is available.
+- **3. Export under total failure.** Page and blob reads share one concurrent timeout window. The D7 test
+  starts two cold-page reads and a blob read, advances the fake clock once by 2 seconds, and checks the omissions
+  and preserved in-memory stroke.
+- **5. Test store.** Vite's test-mode guard allows the fallback only in unit tests. The production bundle
+  excludes it, verified by checking for the fallback store's unique error text. Initial gzip JavaScript is
+  155.4 KB.
+- **6 and 7. V1 follow-ups.** Recorded the default-setting and trashed-notebook export behavior in
+  `docs/KNOWN_ISSUES.md`.
+
+Full lint, TypeScript, and Prettier checks passed. Focused Vitest passed 32 tests and the focused boot
+suite passed 21 tests in 31.2 seconds across the three target projects on port 5873.
+
+Full queued CI on `fc8b682` passed 9/9 in 343.13 seconds using
+`scripts/ci-slot.sh -p 5873 -c 'timeout 2700 npm run ci'`. The log is
+`~/.local/state/NotEnoughNotes/ci-logs/b2w-int-20261207-184724.log`.
+
+| Stage | Time | Result |
+| --- | ---: | --- |
+| Format | 5.56 s | PASS |
+| Lint | 28.02 s | PASS |
+| Typecheck | 10.60 s | PASS, all four projects |
+| Tokens | 0.55 s | PASS |
+| Coverage | 129.36 s | PASS, 501 unit tests |
+| Production build | 3.03 s | PASS |
+| E2E | 162.81 s | PASS, 117 passed and four expected skips across eight projects |
+| Dependencies | 1.55 s | PASS |
+| Audit | 1.64 s | PASS, zero production findings and four existing informational dev findings |
