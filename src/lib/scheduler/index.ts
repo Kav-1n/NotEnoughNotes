@@ -299,7 +299,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     waiter.cancelTimer = scheduleClockTimer(clock, remaining, () => {
       waiter.cancelTimer = null;
       const wakeNow = monotonicNow(clock);
-      if (activeContacts === 0 && (lastContactEndedAt === null || wakeNow - lastContactEndedAt >= waiter.minMs)) {
+      if (
+        activeContacts === 0 &&
+        (lastContactEndedAt === null || wakeNow - lastContactEndedAt >= waiter.minMs)
+      ) {
         settleWaiter(waiter);
       } else {
         rearmQuietWaiter(waiter, wakeNow);
@@ -312,7 +315,11 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       return;
     }
     for (const waiter of [...quietWaiters]) {
-      if (lastContactEndedAt === null || waiter.minMs <= 0 || now - lastContactEndedAt >= waiter.minMs) {
+      if (
+        lastContactEndedAt === null ||
+        waiter.minMs <= 0 ||
+        now - lastContactEndedAt >= waiter.minMs
+      ) {
         settleWaiter(waiter);
       } else if (waiter.cancelTimer === null) {
         rearmQuietWaiter(waiter, now);

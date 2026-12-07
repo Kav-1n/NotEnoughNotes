@@ -25,18 +25,21 @@ export interface IdFactory {
  */
 export function encodeIdBytes(bytes: Uint8Array): string {
   if (bytes.byteLength !== ID_BYTE_LENGTH) {
-    throw new RangeError(`Expected ${String(ID_BYTE_LENGTH)} bytes for ID, got ${String(bytes.byteLength)}.`);
+    throw new RangeError(
+      `Expected ${String(ID_BYTE_LENGTH)} bytes for ID, got ${String(bytes.byteLength)}.`,
+    );
   }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, ID_BYTE_LENGTH);
   let out = '';
   for (let i = 0; i < ID_BYTE_LENGTH; i += 3) {
-    const b0 = bytes[i] ?? 0;
-    const b1 = bytes[i + 1] ?? 0;
-    const b2 = bytes[i + 2] ?? 0;
+    const b0 = view.getUint8(i);
+    const b1 = view.getUint8(i + 1);
+    const b2 = view.getUint8(i + 2);
     const triple = (b0 << 16) | (b1 << 8) | b2;
-    out += BASE64URL_ALPHABET[(triple >>> 18) & 0x3f] ?? '';
-    out += BASE64URL_ALPHABET[(triple >>> 12) & 0x3f] ?? '';
-    out += BASE64URL_ALPHABET[(triple >>> 6) & 0x3f] ?? '';
-    out += BASE64URL_ALPHABET[triple & 0x3f] ?? '';
+    out += BASE64URL_ALPHABET.charAt((triple >>> 18) & 0x3f);
+    out += BASE64URL_ALPHABET.charAt((triple >>> 12) & 0x3f);
+    out += BASE64URL_ALPHABET.charAt((triple >>> 6) & 0x3f);
+    out += BASE64URL_ALPHABET.charAt(triple & 0x3f);
   }
   return out;
 }

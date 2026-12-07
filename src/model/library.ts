@@ -1,12 +1,7 @@
 import * as Y from 'yjs';
 import type { Unsubscribe } from '@/lib/emitter';
 import { invariant } from '@/lib/pure/assert';
-import {
-  assertWritable,
-  FolderCycleError,
-  type IdDiff,
-  type ModelContext,
-} from './context';
+import { assertWritable, FolderCycleError, type IdDiff, type ModelContext } from './context';
 import type { HlcTimestamp } from './hlc';
 import { CURRENT_SCHEMA } from './migrations';
 import { compareOrderAndId, isValidOrderKey, orderBetween } from './order';
@@ -137,9 +132,7 @@ export interface LibraryChange {
   readonly origin: OriginKind;
 }
 
-export type LibraryTarget =
-  | string
-  | { readonly kind: 'notebook' | 'folder'; readonly id: string };
+export type LibraryTarget = string | { readonly kind: 'notebook' | 'folder'; readonly id: string };
 
 export interface LibraryNotebooksApi {
   get(id: string): NotebookEntry | null;
@@ -213,9 +206,7 @@ export interface LibraryAccessor {
  * Computes cycle-free folder parent mappings (ADR-0003 §2):
  * In any cycle, the folder with the lexicographically greatest ID has its effective parent broken to `null`.
  */
-export function resolveFolderCycles(
-  rawParents: ReadonlyMap<string, string | null>,
-): {
+export function resolveFolderCycles(rawParents: ReadonlyMap<string, string | null>): {
   readonly effectiveParents: Map<string, string | null>;
   readonly brokenToRoot: Set<string>;
 } {
@@ -550,7 +541,11 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       return created;
     },
 
-    update(id: string, patch: FolderPatch, origin: WriteOrigin = LOCAL_ORIGIN): FolderRecord | null {
+    update(
+      id: string,
+      patch: FolderPatch,
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): FolderRecord | null {
       assertWritable(ctx, DOC_ID);
       const existing = foldersMap.get(id);
       if (!isYMap(existing)) {
@@ -656,7 +651,12 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
               const nbMap = rawNb as Y.Map<unknown>;
               const folder = readNullableString(nbMap.get('folder'));
               const trash = readTrashFields(nbMap, ctx.hlc);
-              if (folder !== null && targetFolders.has(folder) && !isPurgeValid(trash) && trash.deletedAt === undefined) {
+              if (
+                folder !== null &&
+                targetFolders.has(folder) &&
+                !isPurgeValid(trash) &&
+                trash.deletedAt === undefined
+              ) {
                 nbMap.set('deletedAt', stamp);
               }
             }
@@ -681,7 +681,10 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
         const rootParentId = effectiveParents.get(id) ?? null;
         if (rootParentId !== null) {
           const parentRaw = foldersMap.get(rootParentId);
-          if (!(parentRaw instanceof Y.Map) || isPurgeValid(readTrashFields(parentRaw as Y.Map<unknown>, ctx.hlc))) {
+          if (
+            !(parentRaw instanceof Y.Map) ||
+            isPurgeValid(readTrashFields(parentRaw as Y.Map<unknown>, ctx.hlc))
+          ) {
             rootMap.set('parent', null);
           }
         }
@@ -690,7 +693,7 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
           if (fm instanceof Y.Map) {
             const fMap = fm as Y.Map<unknown>;
             const trash = readTrashFields(fMap, ctx.hlc);
-            if (!isPurgeValid(trash) && fMap.has('deletedAt')) {
+            if ((fid === id || !isPurgeValid(trash)) && fMap.has('deletedAt')) {
               fMap.delete('deletedAt');
             }
           }
@@ -701,7 +704,12 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
               const nbMap = rawNb as Y.Map<unknown>;
               const folder = readNullableString(nbMap.get('folder'));
               const trash = readTrashFields(nbMap, ctx.hlc);
-              if (folder !== null && targetFolders.has(folder) && !isPurgeValid(trash) && nbMap.has('deletedAt')) {
+              if (
+                folder !== null &&
+                targetFolders.has(folder) &&
+                !isPurgeValid(trash) &&
+                nbMap.has('deletedAt')
+              ) {
                 nbMap.delete('deletedAt');
               }
             }
@@ -769,7 +777,10 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       return list;
     },
 
-    create(inputOrId: CreateNotebookInput | string, origin: WriteOrigin = LOCAL_ORIGIN): NotebookEntry {
+    create(
+      inputOrId: CreateNotebookInput | string,
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): NotebookEntry {
       assertWritable(ctx, DOC_ID);
       const input: CreateNotebookInput =
         typeof inputOrId === 'string' ? { id: inputOrId } : inputOrId;
@@ -837,7 +848,11 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       return created;
     },
 
-    update(id: string, patch: NotebookPatch, origin: WriteOrigin = LOCAL_ORIGIN): NotebookEntry | null {
+    update(
+      id: string,
+      patch: NotebookPatch,
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): NotebookEntry | null {
       assertWritable(ctx, DOC_ID);
       const raw = notebooksMap.get(id);
       if (!isYMap(raw)) {
@@ -1116,7 +1131,9 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
     },
   };
 
-  function resolveTarget(target: LibraryTarget): { kind: 'notebook' | 'folder'; id: string } | null {
+  function resolveTarget(
+    target: LibraryTarget,
+  ): { kind: 'notebook' | 'folder'; id: string } | null {
     if (typeof target !== 'string') {
       return target;
     }

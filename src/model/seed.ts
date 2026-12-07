@@ -23,10 +23,7 @@ export interface SeedBundle {
  */
 export const RESERVED_CLIENT_IDS: ReadonlySet<number> = new Set<number>();
 
-export function isReservedClientId(
-  clientId: number,
-  extraReserved?: ReadonlySet<number>,
-): boolean {
+export function isReservedClientId(clientId: number, extraReserved?: ReadonlySet<number>): boolean {
   return RESERVED_CLIENT_IDS.has(clientId) || (extraReserved?.has(clientId) ?? false);
 }
 

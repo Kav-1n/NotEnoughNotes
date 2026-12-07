@@ -77,6 +77,7 @@ export {
   type CreateRecordingInput,
   DEFAULT_PAGE_SIZE,
   type EnsureNotebookMetaInit,
+  MAX_BOOKMARK_LABEL_LENGTH,
   type NotebookAccessor,
   type NotebookChange,
   type NotebookDefaults,
@@ -118,6 +119,7 @@ export {
   type CreateUnknownItemInput,
   type EnsurePageMetaInit,
   type ImageItemRecord,
+  IntegratedFragmentError,
   isItemCausallyDeleted,
   type ItemFrame,
   type ItemPatch,
@@ -135,6 +137,10 @@ export {
 } from './page';
 export {
   DEFAULT_GESTURES,
+  GESTURE_ACTION_KEYS,
+  GESTURE_RANGES,
+  type GestureActionKey,
+  type GestureRange,
   type GestureSettings,
   type PaletteSwatch,
   PREFS_KEYS,

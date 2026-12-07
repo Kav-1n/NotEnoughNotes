@@ -20,12 +20,7 @@ import {
 import { runBlobGc } from './blobGc';
 import { deleteOpsAndDocsInTx, raiseMetaHlcInTx } from './deleteHelpers';
 import type { DocStore } from './docStore';
-import {
-  DocInUseError,
-  type LocalStore,
-  PurgeInvalidError,
-  type StoredOpRecord,
-} from './types';
+import { DocInUseError, type LocalStore, PurgeInvalidError, type StoredOpRecord } from './types';
 
 /**
  * Local purge, remote-purge reconciliation sweep, and deep copy with new IDs
@@ -321,7 +316,11 @@ export async function copyNotebookWithNewIds(
       if (typeof folderVal === 'string') {
         const libAcc = libraryOf(libScratch, model);
         const folderEntry = libAcc.folders.get(folderVal);
-        if (folderEntry !== null && !isPurgeValid(folderEntry) && folderEntry.deletedAt === undefined) {
+        if (
+          folderEntry !== null &&
+          !isPurgeValid(folderEntry) &&
+          folderEntry.deletedAt === undefined
+        ) {
           sourceFolderId = folderVal;
         }
       }
@@ -365,8 +364,7 @@ export async function copyNotebookWithNewIds(
     // Step 1: write all copied `pg:<newPageId>` docs FIRST.
     for (const { oldPageId, newPageId } of pageIdPairs) {
       const oldPgDocId = pageDocId(oldPageId);
-      const hasPageDoc =
-        docStore.isOpen(oldPgDocId) || (await docHasStoredData(store, oldPgDocId));
+      const hasPageDoc = docStore.isOpen(oldPgDocId) || (await docHasStoredData(store, oldPgDocId));
       if (!hasPageDoc) {
         continue;
       }
@@ -549,10 +547,7 @@ async function hasUnuploadedOrLaterLocalChanges(
       if (compactedLocalThrough > uploadedOpId) {
         return true;
       }
-      const range = IDBKeyRange.bound(
-        [docId, uploadedOpId + 1],
-        [docId, Number.MAX_SAFE_INTEGER],
-      );
+      const range = IDBKeyRange.bound([docId, uploadedOpId + 1], [docId, Number.MAX_SAFE_INTEGER]);
       const ops = await byDoc.getAll(range);
       if (ops.some((op) => op.local)) {
         return true;
@@ -651,7 +646,12 @@ export async function reconcilePurges(
       if (deletedAt === undefined) {
         continue;
       }
-      const changedHere = await hasUnuploadedOrLaterLocalChanges(store, docStore, docIds, deletedAt);
+      const changedHere = await hasUnuploadedOrLaterLocalChanges(
+        store,
+        docStore,
+        docIds,
+        deletedAt,
+      );
       if (changedHere && !(await findExistingRecovery(nbEntry.id))) {
         const copied = await copyNotebookWithNewIds(deps, nbEntry.id, {
           title: options.recoveredTitle(nbEntry.title),

@@ -11,7 +11,11 @@ export interface ManualFrames extends FrameSource {
   /** Runs one animation frame generation (all callbacks currently queued before this frame began). */
   step(advanceClock?: (ms: number) => void, frameMs?: number): number;
   /** Runs frames up to `maxFrames` until no callbacks remain queued. */
-  flushAll(opts?: { maxFrames?: number; advanceClock?: (ms: number) => void; frameMs?: number }): number;
+  flushAll(opts?: {
+    maxFrames?: number;
+    advanceClock?: (ms: number) => void;
+    frameMs?: number;
+  }): number;
   /** Number of currently active frame callbacks waiting. */
   pendingCount(): number;
 }

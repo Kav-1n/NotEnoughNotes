@@ -46,7 +46,9 @@ export class FolderCycleError extends Error {
   readonly targetParentId: string;
 
   constructor(folderId: string, targetParentId: string) {
-    super(`Cannot move folder "${folderId}" into "${targetParentId}" because it would create a cycle.`);
+    super(
+      `Cannot move folder "${folderId}" into "${targetParentId}" because it would create a cycle.`,
+    );
     this.name = 'FolderCycleError';
     this.folderId = folderId;
     this.targetParentId = targetParentId;

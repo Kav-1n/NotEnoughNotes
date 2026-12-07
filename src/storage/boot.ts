@@ -1,13 +1,6 @@
 import { type Clock, systemClock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
-import {
-  createHlc,
-  type Hlc,
-  type HlcTimestamp,
-  isHlc,
-  maxHlc,
-  type SeedBundle,
-} from '@/model';
+import { createHlc, type Hlc, type HlcTimestamp, isHlc, maxHlc, type SeedBundle } from '@/model';
 import { raiseMetaHlcInTx } from './deleteHelpers';
 import type {
   DeviceMetaRecord,

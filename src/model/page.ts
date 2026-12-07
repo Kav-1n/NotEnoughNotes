@@ -6,12 +6,7 @@ import { type DocId, isDocId, pageDocId } from './docId';
 import { compareHlc, type Hlc, type HlcTimestamp, isHlc } from './hlc';
 import { CURRENT_SCHEMA } from './migrations';
 import { compareOrderAndId, isValidOrderKey, orderBetween } from './order';
-import {
-  LOCAL_ORIGIN,
-  type OriginKind,
-  SYSTEM_ORIGIN,
-  type WriteOrigin,
-} from './origins';
+import { LOCAL_ORIGIN, type OriginKind, SYSTEM_ORIGIN, type WriteOrigin } from './origins';
 import { TRASH_RETENTION_MS } from './trash';
 import {
   getTransactionChangedKeys,
@@ -111,12 +106,22 @@ export interface CreateImageItemInput {
   readonly extra?: Readonly<Record<string, unknown>>;
 }
 
+export class IntegratedFragmentError extends Error {
+  constructor(
+    message = 'CreateTextItemInput.content must be a preliminary Y.XmlFragment (fragment.doc === null).',
+  ) {
+    super(message);
+    this.name = 'IntegratedFragmentError';
+  }
+}
+
 export interface CreateTextItemInput {
   readonly id?: string;
   readonly kind: 'text';
   readonly frame: ItemFrame;
   readonly z?: string;
   readonly createdAt?: HlcTimestamp;
+  readonly content?: Y.XmlFragment;
   readonly style?: unknown;
   readonly autoWidth?: boolean;
   readonly extra?: Readonly<Record<string, unknown>>;
@@ -131,10 +136,7 @@ export interface CreateUnknownItemInput {
   readonly extra?: Readonly<Record<string, unknown>>;
 }
 
-export type CreateItemInput =
-  | CreateImageItemInput
-  | CreateTextItemInput
-  | CreateUnknownItemInput;
+export type CreateItemInput = CreateImageItemInput | CreateTextItemInput | CreateUnknownItemInput;
 
 export interface ItemPatch {
   readonly frame?: ItemFrame;
@@ -450,7 +452,10 @@ export function pageOf(doc: Y.Doc, ctx: ModelContext): PageAccessor {
 
   ensureEditStamperInstalled(doc, itemsMap, ctx, resolveDocId);
 
-  function readItemFromMap(id: string, raw: unknown): { record: ItemRecord; deleted: boolean } | null {
+  function readItemFromMap(
+    id: string,
+    raw: unknown,
+  ): { record: ItemRecord; deleted: boolean } | null {
     if (!(raw instanceof Y.Map)) {
       return null;
     }
@@ -625,6 +630,21 @@ export function pageOf(doc: Y.Doc, ctx: ModelContext): PageAccessor {
 
     createItem(input: CreateItemInput, origin: WriteOrigin = LOCAL_ORIGIN): ItemRecord {
       assertWritable(ctx, resolveDocId());
+      let initialTextFragment: Y.XmlFragment | undefined;
+      if (input.kind === 'text') {
+        const txt = input as CreateTextItemInput;
+        if (txt.content !== undefined) {
+          if (
+            !(txt.content instanceof Y.XmlFragment) ||
+            txt.content.doc !== null ||
+            txt.content._item !== null
+          ) {
+            throw new IntegratedFragmentError();
+          }
+          initialTextFragment = txt.content;
+        }
+      }
+
       const id = input.id ?? ctx.ids.newId();
       const sameKindItems = this.items().filter((i) => i.kind === input.kind);
       const lastZ = sameKindItems[sameKindItems.length - 1]?.z ?? null;
@@ -653,7 +673,7 @@ export function pageOf(doc: Y.Doc, ctx: ModelContext): PageAccessor {
           }
         } else if (input.kind === 'text') {
           const txt = input as CreateTextItemInput;
-          m.set('content', new Y.XmlFragment());
+          m.set('content', initialTextFragment ?? new Y.XmlFragment());
           m.set('style', txt.style ?? null);
           m.set('autoWidth', txt.autoWidth ?? false);
         }
@@ -674,7 +694,11 @@ export function pageOf(doc: Y.Doc, ctx: ModelContext): PageAccessor {
       return created;
     },
 
-    updateItem(itemId: string, patch: ItemPatch, origin: WriteOrigin = LOCAL_ORIGIN): ItemRecord | null {
+    updateItem(
+      itemId: string,
+      patch: ItemPatch,
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): ItemRecord | null {
       assertWritable(ctx, resolveDocId());
       const raw = itemsMap.get(itemId);
       if (!(raw instanceof Y.Map)) {
@@ -888,11 +912,7 @@ export function pageOf(doc: Y.Doc, ctx: ModelContext): PageAccessor {
             ) {
               // Ignore pure `edits`-only stamps when visibility did not flip.
               const isItemMapItself = itemsMap.get(owner.itemId) === changedType;
-              if (
-                isItemMapItself &&
-                changedKeys.size === 1 &&
-                changedKeys.has('edits')
-              ) {
+              if (isItemMapItself && changedKeys.size === 1 && changedKeys.has('edits')) {
                 continue;
               }
               itemsUpdatedSet.add(owner.itemId);

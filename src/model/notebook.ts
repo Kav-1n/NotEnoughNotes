@@ -38,6 +38,7 @@ export interface PageSize {
 }
 
 export const DEFAULT_PAGE_SIZE: PageSize = { w: 595.28, h: 841.89 }; // A4 in PDF pt
+export const MAX_BOOKMARK_LABEL_LENGTH = 120;
 
 export interface NotebookDefaults {
   readonly size: PageSize;
@@ -70,6 +71,7 @@ export interface PageEntry extends TrashFields {
   readonly paper: string;
   readonly pdf?: PdfPageRef | undefined;
   readonly bookmarked: boolean;
+  readonly bookmarkLabel?: string | undefined;
   readonly createdAt: HlcTimestamp;
 }
 
@@ -81,6 +83,7 @@ export interface CreatePageInput {
   readonly paper?: string;
   readonly pdf?: PdfPageRef;
   readonly bookmarked?: boolean;
+  readonly bookmarkLabel?: string;
   readonly createdAt?: HlcTimestamp;
 }
 
@@ -91,6 +94,7 @@ export interface PagePatch {
   readonly paper?: string;
   readonly pdf?: PdfPageRef | undefined;
   readonly bookmarked?: boolean;
+  readonly bookmarkLabel?: string | null;
 }
 
 export interface AssetEntry {
@@ -223,6 +227,14 @@ function shouldInclude(entry: TrashFields, options?: ListFilterOptions): boolean
   return true;
 }
 
+function validateBookmarkLabel(label: string | null | undefined): void {
+  if (typeof label === 'string' && label.length > MAX_BOOKMARK_LABEL_LENGTH) {
+    throw new RangeError(
+      `Page bookmarkLabel exceeds ${String(MAX_BOOKMARK_LABEL_LENGTH)} UTF-16 code units (${String(label.length)}).`,
+    );
+  }
+}
+
 export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
   const metaMap = doc.getMap<unknown>('meta');
   const pagesMap = doc.getMap<unknown>('pages');
@@ -271,6 +283,11 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
     const defaults = readDefaults();
     const orderRaw = raw.get('order');
     const pdf = readPdfRef(raw.get('pdf'));
+    const rawBookmarkLabel = raw.get('bookmarkLabel');
+    const bookmarkLabel =
+      typeof rawBookmarkLabel === 'string' && rawBookmarkLabel.length > 0
+        ? rawBookmarkLabel
+        : undefined;
     const createdAt = readObservedHlc(raw.get('createdAt'), ctx.hlc);
     const trash = readTrashFields(raw, ctx.hlc);
     return {
@@ -281,6 +298,7 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
       paper: readString(raw.get('paper'), defaults.paper),
       ...(pdf !== undefined ? { pdf } : {}),
       bookmarked: readBoolean(raw.get('bookmarked'), false),
+      ...(bookmarkLabel !== undefined ? { bookmarkLabel } : {}),
       createdAt,
       ...trash,
     };
@@ -369,6 +387,7 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
 
     create(input: CreatePageInput = {}, origin: WriteOrigin = LOCAL_ORIGIN): PageEntry {
       assertWritable(ctx, resolveDocId());
+      validateBookmarkLabel(input.bookmarkLabel);
       const id = input.id ?? ctx.ids.newId();
       const defaults = readDefaults();
       const existingPages = this.list();
@@ -405,6 +424,15 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
             setMapFieldIfChanged(m, 'bookmarked', input.bookmarked);
           }
         }
+        if (input.bookmarkLabel !== undefined) {
+          if (input.bookmarkLabel === '') {
+            if (m.has('bookmarkLabel')) {
+              m.delete('bookmarkLabel');
+            }
+          } else {
+            setMapFieldIfChanged(m, 'bookmarkLabel', input.bookmarkLabel);
+          }
+        }
         if (!m.has('createdAt')) {
           m.set('createdAt', createdAt);
         }
@@ -417,6 +445,7 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
 
     update(pageId: string, patch: PagePatch, origin: WriteOrigin = LOCAL_ORIGIN): PageEntry | null {
       assertWritable(ctx, resolveDocId());
+      validateBookmarkLabel(patch.bookmarkLabel);
       const raw = pagesMap.get(pageId);
       if (!(raw instanceof Y.Map)) {
         return null;
@@ -440,6 +469,15 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
         }
         if (patch.bookmarked !== undefined) {
           setMapFieldIfChanged(m, 'bookmarked', patch.bookmarked);
+        }
+        if (patch.bookmarkLabel !== undefined) {
+          if (patch.bookmarkLabel === null || patch.bookmarkLabel === '') {
+            if (m.has('bookmarkLabel')) {
+              m.delete('bookmarkLabel');
+            }
+          } else {
+            setMapFieldIfChanged(m, 'bookmarkLabel', patch.bookmarkLabel);
+          }
         }
       }, origin);
 
@@ -855,7 +893,10 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
     },
 
     observe(cb: (change: NotebookChange) => void): Unsubscribe {
-      const collectKeys = (map: Y.Map<unknown>, validator: (v: unknown) => boolean): Set<string> => {
+      const collectKeys = (
+        map: Y.Map<unknown>,
+        validator: (v: unknown) => boolean,
+      ): Set<string> => {
         const s = new Set<string>();
         map.forEach((v, k) => {
           if (validator(v)) s.add(k);

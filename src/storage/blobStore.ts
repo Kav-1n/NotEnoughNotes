@@ -1,5 +1,6 @@
 import type { Clock } from '@/lib/clock';
 import { sha256Hex } from '@/lib/sha256';
+import { isUnsupportedIdbBlobError } from './localStore';
 import type { BlobRecord, LocalStore } from './types';
 
 /**
@@ -7,6 +8,8 @@ import type { BlobRecord, LocalStore } from './types';
  * - Hashes outside the IndexedDB transaction (`sha256Hex`).
  * - Writes immutable `{ hash, data, mime, bytes, createdAt }` once and refreshes `touchedAt`
  *   on repeated `put()` calls so GC cannot collect a deduplicated blob before its doc reference commits.
+ * - Stores native `Blob` instances by default and falls back to `Uint8Array` only if the host
+ *   IndexedDB rejects `Blob` structured cloning (e.g. Windows WinCairo WebKit in Playwright).
  */
 
 export interface BlobStore {
@@ -22,6 +25,7 @@ export interface CreateBlobStoreOptions {
 
 export function createBlobStore(options: CreateBlobStoreOptions): BlobStore {
   const { store, clock } = options;
+  let preferBytesFallback = false;
 
   return {
     async put(data: Blob, mime: string): Promise<string> {
@@ -29,35 +33,54 @@ export function createBlobStore(options: CreateBlobStoreOptions): BlobStore {
       const normalizedBlob = data.type === mime ? data : new Blob([data], { type: mime });
       const now = clock.now();
 
-      await store.tx(
-        ['blobs'],
-        'readwrite',
-        async (tx) => {
-          const blobsStore = tx.objectStore('blobs');
-          const existing = await blobsStore.get(hash);
-          if (existing !== undefined) {
-            const refreshedTouchedAt = Math.max(existing.touchedAt, now);
-            if (refreshedTouchedAt !== existing.touchedAt) {
-              await blobsStore.put({
-                ...existing,
-                touchedAt: refreshedTouchedAt,
-              });
+      const writePayload = async (payload: Blob | Uint8Array): Promise<void> => {
+        await store.tx(
+          ['blobs'],
+          'readwrite',
+          async (tx) => {
+            const blobsStore = tx.objectStore('blobs');
+            const existing = await blobsStore.get(hash);
+            if (existing !== undefined) {
+              const refreshedTouchedAt = Math.max(existing.touchedAt, now);
+              if (refreshedTouchedAt !== existing.touchedAt) {
+                await blobsStore.put({
+                  ...existing,
+                  touchedAt: refreshedTouchedAt,
+                });
+              }
+              return;
             }
-            return;
-          }
 
-          const record: BlobRecord = {
-            hash,
-            data: normalizedBlob,
-            mime,
-            bytes: normalizedBlob.size,
-            createdAt: now,
-            touchedAt: now,
-          };
-          await blobsStore.put(record);
-        },
-        { durability: 'strict' },
-      );
+            const record: BlobRecord = {
+              hash,
+              data: payload,
+              mime,
+              bytes: normalizedBlob.size,
+              createdAt: now,
+              touchedAt: now,
+            };
+            await blobsStore.put(record);
+          },
+          { durability: 'strict' },
+        );
+      };
+
+      if (preferBytesFallback) {
+        const bytes = new Uint8Array(await normalizedBlob.arrayBuffer());
+        await writePayload(bytes);
+        return hash;
+      }
+
+      try {
+        await writePayload(normalizedBlob);
+      } catch (err: unknown) {
+        if (!isUnsupportedIdbBlobError(err)) {
+          throw err;
+        }
+        preferBytesFallback = true;
+        const bytes = new Uint8Array(await normalizedBlob.arrayBuffer());
+        await writePayload(bytes);
+      }
 
       return hash;
     },
@@ -69,7 +92,13 @@ export function createBlobStore(options: CreateBlobStoreOptions): BlobStore {
       if (record === undefined) {
         return null;
       }
-      return record.data instanceof Blob ? record.data : null;
+      if (record.data instanceof Blob) {
+        return record.data;
+      }
+      if (record.data instanceof Uint8Array) {
+        return new Blob([new Uint8Array(record.data)], { type: record.mime });
+      }
+      return null;
     },
 
     async has(sha256: string): Promise<boolean> {

@@ -10,6 +10,7 @@ export interface MemoryBroadcastHub<M = unknown> {
   connect(): BroadcastPeer<M>;
   closeAll(): void;
   peerCount(): number;
+  readonly BroadcastChannel: typeof BroadcastChannel;
 }
 
 function clonePayload<M>(message: M): M {
@@ -27,8 +28,52 @@ export function createMemoryBroadcastHub<M = unknown>(): MemoryBroadcastHub<M> {
   }
 
   const peers = new Set<PeerEntry>();
+  const channelsByName = new Map<string, Set<MockChannel>>();
+
+  class MockChannel extends EventTarget {
+    readonly name: string;
+    private isClosed = false;
+
+    constructor(name: string) {
+      super();
+      this.name = name;
+      let set = channelsByName.get(name);
+      if (set === undefined) {
+        set = new Set();
+        channelsByName.set(name, set);
+      }
+      set.add(this);
+    }
+
+    postMessage(message: unknown): void {
+      if (this.isClosed) {
+        throw new DOMException('BroadcastChannel is closed.', 'InvalidStateError');
+      }
+      const group = channelsByName.get(this.name);
+      if (group === undefined) return;
+      for (const target of [...group]) {
+        if (target === this || target.isClosed) continue;
+        const cloned = clonePayload(message);
+        const ev = new MessageEvent('message', { data: cloned });
+        target.dispatchEvent(ev);
+        if (typeof target.onmessage === 'function') {
+          target.onmessage(ev);
+        }
+      }
+    }
+
+    close(): void {
+      if (this.isClosed) return;
+      this.isClosed = true;
+      channelsByName.get(this.name)?.delete(this);
+    }
+
+    onmessage: ((this: BroadcastChannel, ev: MessageEvent) => unknown) | null = null;
+    onmessageerror: ((this: BroadcastChannel, ev: MessageEvent) => unknown) | null = null;
+  }
 
   return {
+    BroadcastChannel: MockChannel,
     connect(): BroadcastPeer<M> {
       const self: PeerEntry = {
         closed: false,
@@ -81,6 +126,13 @@ export function createMemoryBroadcastHub<M = unknown>(): MemoryBroadcastHub<M> {
         peer.listeners.clear();
       }
       peers.clear();
+      for (const group of channelsByName.values()) {
+        for (const ch of [...group]) {
+          ch.close();
+        }
+        group.clear();
+      }
+      channelsByName.clear();
     },
 
     peerCount(): number {

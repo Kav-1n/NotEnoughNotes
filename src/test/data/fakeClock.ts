@@ -22,7 +22,10 @@ export interface FakeClock extends Clock {
 /**
  * Deterministic injectable clock for unit and property tests (`src/test/data/fakeClock.ts`).
  */
-export function createFakeClock(initialWallMs = 1_700_000_000_000, initialMonotonicMs = 0): FakeClock {
+export function createFakeClock(
+  initialWallMs = 1_700_000_000_000,
+  initialMonotonicMs = 0,
+): FakeClock {
   let wallMs = initialWallMs;
   let monoMs = initialMonotonicMs;
   let nextTimerId = 1;
@@ -88,7 +91,9 @@ export function createFakeClock(initialWallMs = 1_700_000_000_000, initialMonoto
     },
     advance(ms: number): void {
       if (!Number.isFinite(ms) || ms < 0) {
-        throw new RangeError(`FakeClock.advance requires a non-negative finite number, got ${String(ms)}.`);
+        throw new RangeError(
+          `FakeClock.advance requires a non-negative finite number, got ${String(ms)}.`,
+        );
       }
       const targetMono = monoMs + ms;
       const targetWall = wallMs + ms;

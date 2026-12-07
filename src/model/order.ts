@@ -8,15 +8,17 @@ import { BASE_62_DIGITS, generateKeyBetween, generateNKeysBetween } from 'fracti
  */
 
 const SECOND_DIGIT = BASE_62_DIGITS[1] ?? '1'; // '1' > '0' (no trailing zero)
+const BASE_62_KEY_RE = /^[0-9A-Za-z]+$/;
 
 export function isValidOrderKey(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0) {
+  if (typeof value !== 'string' || value.length === 0 || !BASE_62_KEY_RE.test(value)) {
     return false;
   }
   try {
-    // Validating via `generateKeyBetween(value, null)` checks head, integer length,
+    // Validating via both bounds checks BASE-62 digits, head, integer length,
     // smallest-integer ban, and trailing-zero ban in fractional-indexing 4.0.0.
     generateKeyBetween(value, null);
+    generateKeyBetween(null, value);
     return true;
   } catch {
     return false;
@@ -43,10 +45,7 @@ function normalizeBounds(
   return [a, b];
 }
 
-export function orderBetween(
-  a: string | null | undefined,
-  b: string | null | undefined,
-): string {
+export function orderBetween(a: string | null | undefined, b: string | null | undefined): string {
   const [lo, hi] = normalizeBounds(a, b);
   try {
     return generateKeyBetween(lo, hi);

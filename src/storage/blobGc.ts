@@ -33,6 +33,7 @@ export interface RunBlobGcOptions {
   readonly scheduler: Scheduler;
   readonly clock: Clock;
   readonly canCollect?: (sha256: string) => boolean | Promise<boolean>;
+  readonly pinned?: () => Iterable<string> | Promise<Iterable<string>>;
 }
 
 export interface BlobGcReport {
@@ -99,6 +100,20 @@ function isScratchNewerSchema(doc: Y.Doc, kind: 'lib' | 'prefs' | 'nb' | 'pg'): 
   );
 }
 
+const SHA256_LOWER_HEX_RE = /^[0-9a-f]{64}$/;
+
+function extractTemplateBlobHash(template: unknown): string | null {
+  if (template instanceof Y.Map) {
+    const raw = (template as Y.Map<unknown>).get('blob');
+    return typeof raw === 'string' && SHA256_LOWER_HEX_RE.test(raw) ? raw : null;
+  }
+  if (typeof template === 'object' && template !== null && 'blob' in template) {
+    const raw = (template as { readonly blob?: unknown }).blob;
+    return typeof raw === 'string' && SHA256_LOWER_HEX_RE.test(raw) ? raw : null;
+  }
+  return null;
+}
+
 function collectPageBlobReferences(pageDoc: Y.Doc, out: Set<string>): void {
   const itemsMap = pageDoc.getMap<unknown>('items');
   // ADR-0003 §6 & B2 §6: include ALL image items, causally deleted tombstones included!
@@ -142,10 +157,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     list.sort((a, b) => a.id - b.id);
   }
 
-  const allStoredDocIds = new Set<string>([
-    ...docRecordById.keys(),
-    ...opsByDocId.keys(),
-  ]);
+  const allStoredDocIds = new Set<string>([...docRecordById.keys(), ...opsByDocId.keys()]);
 
   const watermarks = new Map<string, StoredDocWatermark>();
   for (const docId of allStoredDocIds) {
@@ -287,8 +299,14 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
               protectedByOpenNotebook.add(asset.sha256);
             }
             for (const p of allPages) {
-              if (!isPurgeValid(p) && p.pdf !== undefined) {
-                protectedByOpenNotebook.add(p.pdf.blob);
+              if (!isPurgeValid(p)) {
+                if (p.pdf !== undefined) {
+                  protectedByOpenNotebook.add(p.pdf.blob);
+                }
+                const templateBlob = extractTemplateBlobHash(p.template);
+                if (templateBlob !== null) {
+                  protectedByOpenNotebook.add(templateBlob);
+                }
               }
               const pgId = pageDocId(p.id);
               visitedPgDocIds.add(pgId);
@@ -312,7 +330,10 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
                 }
               }
             }
-            for (const rec of nbAcc.recordings.list({ includeTrashed: true, includePurged: true })) {
+            for (const rec of nbAcc.recordings.list({
+              includeTrashed: true,
+              includePurged: true,
+            })) {
               if (!isPurgeValid(rec)) {
                 for (const seg of rec.segments) {
                   protectedByOpenNotebook.add(seg.blob);
@@ -332,6 +353,11 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
             if (p.pdf !== undefined && p.pdf.blob.length > 0) {
               nbRefs.add(p.pdf.blob);
               globalReferencedHashes.add(p.pdf.blob);
+            }
+            const templateBlob = extractTemplateBlobHash(p.template);
+            if (templateBlob !== null) {
+              nbRefs.add(templateBlob);
+              globalReferencedHashes.add(templateBlob);
             }
             if (allStoredDocIds.has(pgId)) {
               if (docs.isReadOnly(pgId)) {
@@ -501,6 +527,20 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     watermarks.set(mut.nbDocId, updatedWm);
   }
 
+  const pinnedHashes = new Set<string>();
+  if (options.pinned !== undefined) {
+    try {
+      const iterable = await options.pinned();
+      for (const hash of iterable) {
+        if (typeof hash === 'string' && hash.length > 0) {
+          pinnedHashes.add(hash);
+        }
+      }
+    } catch {
+      deletionBlocked = true;
+    }
+  }
+
   if (deletionBlocked) {
     return {
       deletedHashes: [],
@@ -532,8 +572,12 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
   for (const blobRec of blobState.allBlobs) {
     const hash = blobRec.hash;
 
-    // 1. Referenced in any live/trashed item, PDF background, or recording -> keep!
-    if (globalReferencedHashes.has(hash) || protectedByOpenNotebook.has(hash)) {
+    // 1. Referenced in any live/trashed item, PDF/custom-template background, recording, or pinned -> keep!
+    if (
+      globalReferencedHashes.has(hash) ||
+      protectedByOpenNotebook.has(hash) ||
+      pinnedHashes.has(hash)
+    ) {
       continue;
     }
 
@@ -547,9 +591,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     if (ages !== undefined && ages.length > 0) {
       const allExpired = ages.every(
         (unrefAt) =>
-          unrefAt !== undefined &&
-          unrefAt <= nowMs &&
-          nowMs - unrefAt > BLOB_UNREF_RETENTION_MS,
+          unrefAt !== undefined && unrefAt <= nowMs && nowMs - unrefAt > BLOB_UNREF_RETENTION_MS,
       );
       if (!allExpired) {
         continue;

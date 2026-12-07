@@ -5,11 +5,7 @@ export {
   runBlobGc,
   type RunBlobGcOptions,
 } from './blobGc';
-export {
-  type BlobStore,
-  createBlobStore,
-  type CreateBlobStoreOptions,
-} from './blobStore';
+export { type BlobStore, createBlobStore, type CreateBlobStoreOptions } from './blobStore';
 export {
   applySeed,
   type ApplySeedOptions,
@@ -43,6 +39,7 @@ export {
 } from './docStore';
 export {
   computeRetryBackoffMs,
+  isUnsupportedIdbBlobError,
   openLocalStore,
   type OpenLocalStoreOptions,
   RETRY_INITIAL_BACKOFF_MS,
@@ -50,11 +47,7 @@ export {
   RETRY_MAX_BACKOFF_MS,
   VERSION_CHANGE_FLUSH_TIMEOUT_MS,
 } from './localStore';
-export {
-  getPersistence,
-  requestPersistence,
-  type RequestPersistenceOptions,
-} from './persistence';
+export { getPersistence, requestPersistence, type RequestPersistenceOptions } from './persistence';
 export {
   type CopyNotebookOptions,
   type CopyNotebookResult,

@@ -35,6 +35,8 @@ export interface NotebookHistory<M = unknown> {
   run<T>(label: string, meta: M, fn: () => T): T;
   undo(): HistoryEntry<M> | null;
   redo(): HistoryEntry<M> | null;
+  discardTop(entry: HistoryEntry<M>): boolean;
+  readonly top: HistoryEntry<M> | null;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly busy: boolean;
@@ -82,7 +84,12 @@ function getScopeForDoc(id: DocId, doc: Y.Doc): Y.Map<unknown>[] {
   if (id === 'lib') {
     return [doc.getMap('notebooks'), doc.getMap('folders'), doc.getMap('tags')];
   }
-  return [doc.getMap('prefs'), doc.getMap('presets'), doc.getMap('gestures'), doc.getMap('palette')];
+  return [
+    doc.getMap('prefs'),
+    doc.getMap('presets'),
+    doc.getMap('gestures'),
+    doc.getMap('palette'),
+  ];
 }
 
 function appendStep(steps: MutableStep[], docId: DocId): void {
@@ -260,7 +267,11 @@ export function createNotebookHistory<M = unknown>(
     }
   }
 
-  function commitEntry(rawSteps: readonly MutableStep[], label: string, meta: M): HistoryEntry<M> | null {
+  function commitEntry(
+    rawSteps: readonly MutableStep[],
+    label: string,
+    meta: M,
+  ): HistoryEntry<M> | null {
     if (rawSteps.length === 0) {
       return null;
     }
@@ -343,7 +354,13 @@ export function createNotebookHistory<M = unknown>(
       const detachOrigins = origins.attach(manager);
 
       const onStackItemAdded = (event: { readonly type: 'undo' | 'redo' }): void => {
-        if (destroyed || applyingUndoOrRedo || manager.undoing || manager.redoing || event.type !== 'undo') {
+        if (
+          destroyed ||
+          applyingUndoOrRedo ||
+          manager.undoing ||
+          manager.redoing ||
+          event.type !== 'undo'
+        ) {
           return;
         }
 
@@ -370,7 +387,13 @@ export function createNotebookHistory<M = unknown>(
       };
 
       const onStackItemUpdated = (event: { readonly type: 'undo' | 'redo' }): void => {
-        if (destroyed || applyingUndoOrRedo || manager.undoing || manager.redoing || event.type !== 'undo') {
+        if (
+          destroyed ||
+          applyingUndoOrRedo ||
+          manager.undoing ||
+          manager.redoing ||
+          event.type !== 'undo'
+        ) {
           return;
         }
         if (checkAndClearIfReadOnly()) {
@@ -532,6 +555,69 @@ export function createNotebookHistory<M = unknown>(
       syncPins();
       events.emit();
       return entry;
+    },
+
+    discardTop(entry: HistoryEntry<M>): boolean {
+      assertNotBusy();
+      if (destroyed || checkAndClearIfReadOnly()) {
+        return false;
+      }
+      const newest = undoEntries[undoEntries.length - 1];
+      if (newest === undefined || newest !== entry) {
+        return false;
+      }
+      undoEntries.pop();
+
+      const redoLengthsBefore = new Map<Y.UndoManager, number>();
+      for (const step of entry.steps) {
+        const att = attached.get(step.docId);
+        if (att !== undefined && !redoLengthsBefore.has(att.manager)) {
+          redoLengthsBefore.set(att.manager, att.manager.redoStack.length);
+        }
+      }
+
+      stopCapturingAll();
+      applyingUndoOrRedo = true;
+      try {
+        for (let i = entry.steps.length - 1; i >= 0; i--) {
+          const step = entry.steps[i];
+          if (step === undefined) continue;
+          const att = attached.get(step.docId);
+          if (att !== undefined) {
+            for (let c = 0; c < step.count; c++) {
+              att.manager.undo();
+            }
+          }
+        }
+      } finally {
+        applyingUndoOrRedo = false;
+        stopCapturingAll();
+      }
+
+      for (const [manager, lenBefore] of redoLengthsBefore) {
+        if (manager.redoStack.length > lenBefore) {
+          if (lenBefore === 0 && manager.undoStack.length === 0) {
+            manager.clear(false, true);
+          } else {
+            manager.redoStack.length = lenBefore;
+          }
+        }
+      }
+
+      if (checkAndClearIfReadOnly()) {
+        return false;
+      }
+
+      syncPins();
+      events.emit();
+      return true;
+    },
+
+    get top(): HistoryEntry<M> | null {
+      if (destroyed || hasReadOnlyReferencedOrAttachedDoc()) {
+        return null;
+      }
+      return undoEntries[undoEntries.length - 1] ?? null;
     },
 
     get canUndo(): boolean {

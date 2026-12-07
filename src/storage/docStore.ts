@@ -59,16 +59,17 @@ export interface CommittedEvent {
 
 export interface DocStore extends DocProvider {
   flush(): Promise<void>;
+  onBeforeFlush(cb: () => void): Unsubscribe;
   status(): SaveStatus;
   subscribe(cb: () => void): Unsubscribe;
   subscribeCommitted(cb: (e: CommittedEvent) => void): Unsubscribe;
   applyRemote(
-    docId: DocId,
+    docId: DocId | (string & {}),
     updateV2: Uint8Array,
     mutate: (rec: SyncRecord) => SyncRecord,
   ): Promise<void>;
   lastLocalAt(docId: DocId): Promise<HlcTimestamp | null>;
-  exportState(docId: DocId): Promise<Uint8Array>;
+  exportState(docId: DocId | (string & {})): Promise<Uint8Array>;
   gateRemoteApply(gate: (docId: DocId) => boolean): Unsubscribe;
   isOpen(docId: DocId): boolean;
   compactNow(docId: DocId): Promise<boolean>;
@@ -85,6 +86,7 @@ export interface CreateDocStoreOptions {
   readonly frames?: FrameSource;
   readonly migrations?: MigrationsMap;
   readonly onProblem?: (problem: StorageProblem) => void;
+  readonly onCallbackError?: (error: unknown) => void;
   readonly reservedClientIds?: ReadonlySet<number>;
 }
 
@@ -134,7 +136,7 @@ function randomPositiveClientId(avoid: ReadonlySet<number> | undefined): number 
   for (let i = 0; i < 64; i++) {
     globalThis.crypto.getRandomValues(buf);
     // Yjs clientIDs are positive 31-bit unsigned integers (`1 .. 0x7fff_ffff`).
-    const candidate = ((buf[0] ?? 1) & 0x7fff_ffff) || 1;
+    const candidate = (buf[0] ?? 1) & 0x7fff_ffff || 1;
     if (!isReservedClientId(candidate, avoid)) {
       return candidate;
     }
@@ -149,6 +151,8 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
 
   const statusEmitter = createEmitter();
   const committedEmitter = createEmitter<CommittedEvent>();
+  const beforeFlushListeners = new Set<() => void>();
+  let runningBeforeFlushPromise: Promise<void> | null = null;
 
   const loaded = new Map<DocId, LoadedDocEntry>();
   const opening = new Map<DocId, OpeningDocEntry>();
@@ -192,10 +196,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
 
   function isDocReadOnlyInternal(docId: string): boolean {
     return (
-      store.closed ||
-      store.versionChanged ||
-      readOnlyDocs.has(docId) ||
-      corruptDocs.has(docId)
+      store.closed || store.versionChanged || readOnlyDocs.has(docId) || corruptDocs.has(docId)
     );
   }
 
@@ -469,12 +470,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
 
   async function runSingleCompaction(docId: DocId): Promise<boolean> {
     const parsed = parseDocId(docId);
-    if (
-      destroyed ||
-      parsed === null ||
-      isDocReadOnlyInternal(docId) ||
-      corruptDocs.has(docId)
-    ) {
+    if (destroyed || parsed === null || isDocReadOnlyInternal(docId) || corruptDocs.has(docId)) {
       return false;
     }
 
@@ -1254,8 +1250,65 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       return isDocReadOnlyInternal(id);
     },
 
-    async flush(): Promise<void> {
-      await flushInternal();
+    flush(): Promise<void> {
+      if (runningBeforeFlushPromise !== null) {
+        return runningBeforeFlushPromise;
+      }
+
+      if (!destroyed && beforeFlushListeners.size > 0) {
+        const deferredFlush: {
+          resolve: (() => void) | null;
+          reject: ((err: unknown) => void) | null;
+        } = { resolve: null, reject: null };
+        const joinedPromise = new Promise<void>((resolve, reject) => {
+          deferredFlush.resolve = resolve;
+          deferredFlush.reject = reject;
+        });
+        runningBeforeFlushPromise = joinedPromise;
+
+        const snapshot = [...beforeFlushListeners];
+        try {
+          for (const cb of snapshot) {
+            if (isDestroyed()) {
+              break;
+            }
+            try {
+              cb();
+            } catch (err: unknown) {
+              options.onCallbackError?.(err);
+            }
+          }
+        } finally {
+          runningBeforeFlushPromise = null;
+        }
+
+        flushInternal().then(
+          () => {
+            deferredFlush.resolve?.();
+          },
+          (err: unknown) => {
+            deferredFlush.reject?.(err);
+          },
+        );
+        return joinedPromise;
+      }
+
+      return flushInternal();
+    },
+
+    onBeforeFlush(cb: () => void): Unsubscribe {
+      if (destroyed) {
+        return () => {
+          /* already destroyed */
+        };
+      }
+      beforeFlushListeners.add(cb);
+      let active = true;
+      return () => {
+        if (!active) return;
+        active = false;
+        beforeFlushListeners.delete(cb);
+      };
     },
 
     status(): SaveStatus {
@@ -1271,12 +1324,12 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
     },
 
     async applyRemote(
-      docId: DocId,
+      docId: DocId | (string & {}),
       updateV2: Uint8Array,
       mutate: (rec: SyncRecord) => SyncRecord,
     ): Promise<void> {
       const copy = new Uint8Array(updateV2);
-      const prev = remoteChains.get(docId) ?? Promise.resolve();
+      const prev = remoteChains.get(docId as DocId) ?? Promise.resolve();
 
       const currentOp = prev
         .catch(() => {
@@ -1284,7 +1337,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
         })
         .then(async () => {
           // Wait for any in-flight `open(docId)` so remote ops never race between read and attach (A4 F15).
-          const inFlightOpen = opening.get(docId);
+          const inFlightOpen = isDocId(docId) ? opening.get(docId) : undefined;
           if (inFlightOpen !== undefined) {
             await inFlightOpen.promise.catch(() => {
               /* open failure handled by open caller */
@@ -1348,12 +1401,12 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
           }
         });
 
-      remoteChains.set(docId, currentOp);
+      remoteChains.set(docId as DocId, currentOp);
       try {
         await currentOp;
       } finally {
-        if (remoteChains.get(docId) === currentOp) {
-          remoteChains.delete(docId);
+        if (remoteChains.get(docId as DocId) === currentOp) {
+          remoteChains.delete(docId as DocId);
         }
       }
     },
@@ -1375,10 +1428,10 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       });
     },
 
-    async exportState(docId: DocId): Promise<Uint8Array> {
+    async exportState(docId: DocId | (string & {})): Promise<Uint8Array> {
       // Loaded doc: build V2 state purely from memory (including unsaved & deferred updates) without touching IDB (D7).
-      const loadedEntry = loaded.get(docId);
-      if (loadedEntry !== undefined) {
+      const loadedEntry = isDocId(docId) ? loaded.get(docId) : undefined;
+      if (loadedEntry !== undefined && isDocId(docId)) {
         const inMemoryState = Y.encodeStateAsUpdateV2(loadedEntry.doc);
         const deferred = deferredByDoc.get(docId);
         if (deferred === undefined || deferred.length === 0) {
@@ -1387,7 +1440,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
         return Y.mergeUpdatesV2([inMemoryState, ...deferred.map((d) => d.updateV2)]);
       }
 
-      const unsavedClosed = unsavedAfterClose.get(docId);
+      const unsavedClosed = isDocId(docId) ? unsavedAfterClose.get(docId) : undefined;
 
       const stored = await store.tx(['docs', 'ops'], 'readonly', async (tx) => {
         const docRec = await tx.objectStore('docs').get(docId);
@@ -1495,6 +1548,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
 
       statusEmitter.clear();
       committedEmitter.clear();
+      beforeFlushListeners.clear();
       settleFlushWaiters();
     },
   };

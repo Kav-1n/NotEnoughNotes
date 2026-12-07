@@ -24,6 +24,7 @@ export const PREFS_KEYS = [
   'pencil',
   'palette',
   'defaults',
+  'textDefaults',
 ] as const;
 
 export type PrefsKey = (typeof PREFS_KEYS)[number];
@@ -72,7 +73,17 @@ export const DEFAULT_GESTURES: GestureSettings = {
   'pinch.snapFit': true,
 };
 
-const GESTURE_ACTION_KEYS = [
+export interface GestureRange {
+  readonly min: number;
+  readonly max: number;
+}
+
+export const GESTURE_RANGES = {
+  'hold.delayMs': { min: 400, max: 1200 },
+  'snap.delayMs': { min: 300, max: 1000 },
+} as const satisfies Readonly<Record<'hold.delayMs' | 'snap.delayMs', GestureRange>>;
+
+export const GESTURE_ACTION_KEYS = [
   'touch.tap2',
   'touch.tap3',
   'touch.doubleTap2',
@@ -83,6 +94,8 @@ const GESTURE_ACTION_KEYS = [
   'touch.tap4',
 ] as const;
 
+export type GestureActionKey = (typeof GESTURE_ACTION_KEYS)[number];
+
 export interface PrefsValueMap {
   readonly presets: readonly PresetEntry[];
   readonly toolbar: unknown;
@@ -90,6 +103,7 @@ export interface PrefsValueMap {
   readonly pencil: unknown;
   readonly palette: readonly PaletteSwatch[];
   readonly defaults: unknown;
+  readonly textDefaults: unknown;
 }
 
 export interface PrefsChange {
@@ -168,16 +182,16 @@ export function prefsOf(doc: Y.Doc, ctx: ModelContext): PrefsAccessor {
       'touch.tap4': actionMap['touch.tap4'] ?? DEFAULT_GESTURES['touch.tap4'],
       'hold.delayMs': readRangeNumber(
         gesturesMap.get('hold.delayMs'),
-        400,
-        1200,
+        GESTURE_RANGES['hold.delayMs'].min,
+        GESTURE_RANGES['hold.delayMs'].max,
         DEFAULT_GESTURES['hold.delayMs'],
       ),
       'snap.enabled':
         typeof snapEnabled === 'boolean' ? snapEnabled : DEFAULT_GESTURES['snap.enabled'],
       'snap.delayMs': readRangeNumber(
         gesturesMap.get('snap.delayMs'),
-        300,
-        1000,
+        GESTURE_RANGES['snap.delayMs'].min,
+        GESTURE_RANGES['snap.delayMs'].max,
         DEFAULT_GESTURES['snap.delayMs'],
       ),
       'scribbleErase.enabled':
@@ -202,7 +216,7 @@ export function prefsOf(doc: Y.Doc, ctx: ModelContext): PrefsAccessor {
     return swatches;
   }
 
-  function readJsonSetting(key: 'toolbar' | 'pencil' | 'defaults'): unknown {
+  function readJsonSetting(key: 'toolbar' | 'pencil' | 'defaults' | 'textDefaults'): unknown {
     if (!valuesMap.has(key)) {
       return null;
     }
@@ -222,13 +236,14 @@ export function prefsOf(doc: Y.Doc, ctx: ModelContext): PrefsAccessor {
         case 'toolbar':
         case 'pencil':
         case 'defaults':
+        case 'textDefaults':
           return readJsonSetting(key) as PrefsValueMap[K];
       }
     },
 
     set(key: PrefsKey, value: unknown, origin: WriteOrigin = LOCAL_ORIGIN): void {
       assertWritable(ctx, DOC_ID);
-      if (key === 'toolbar' || key === 'pencil' || key === 'defaults') {
+      if (key === 'toolbar' || key === 'pencil' || key === 'defaults' || key === 'textDefaults') {
         doc.transact(() => {
           setMapFieldIfChanged(valuesMap, key, value);
         }, origin);
@@ -366,6 +381,7 @@ export function prefsOf(doc: Y.Doc, ctx: ModelContext): PrefsAccessor {
           case 'toolbar':
           case 'pencil':
           case 'defaults':
+          case 'textDefaults':
             if (valuesMap.has(key)) {
               valuesMap.delete(key);
             }
@@ -388,7 +404,7 @@ export function prefsOf(doc: Y.Doc, ctx: ModelContext): PrefsAccessor {
         }
         const valChanged = getTransactionChangedKeys(tr, valuesMap);
         if (valChanged !== undefined) {
-          for (const k of ['toolbar', 'pencil', 'defaults'] as const) {
+          for (const k of ['toolbar', 'pencil', 'defaults', 'textDefaults'] as const) {
             if (valChanged.has(k)) {
               changedKeys.add(k);
             }

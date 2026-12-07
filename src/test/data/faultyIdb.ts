@@ -6,11 +6,7 @@ import {
 } from 'fake-indexeddb';
 
 export type InjectedIdbErrorName =
-  | 'UnknownError'
-  | 'InvalidStateError'
-  | 'QuotaExceededError'
-  | 'AbortError'
-  | (string & {});
+  'UnknownError' | 'InvalidStateError' | 'QuotaExceededError' | 'AbortError' | (string & {});
 
 export type RequestFaultAction =
   | { readonly kind: 'error'; readonly errorName: InjectedIdbErrorName }
@@ -87,7 +83,11 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
   }
   const hungControls = new Set<HungControl>();
 
-  function createFailingRequest(rawReq: IDBRequest, err: DOMException, rawTx?: IDBTransaction): IDBRequest {
+  function createFailingRequest(
+    rawReq: IDBRequest,
+    err: DOMException,
+    rawTx?: IDBTransaction,
+  ): IDBRequest {
     const errorListeners: EventListenerOrEventListenerObject[] = [];
     let fired = false;
 
@@ -117,10 +117,7 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           return err;
         }
         if (prop === 'addEventListener') {
-          return (
-            type: string,
-            listener: EventListenerOrEventListenerObject | null,
-          ): void => {
+          return (type: string, listener: EventListenerOrEventListenerObject | null): void => {
             if (listener === null) return;
             if (type === 'error') {
               errorListeners.push(listener);
@@ -129,10 +126,7 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           };
         }
         if (prop === 'removeEventListener') {
-          return (
-            type: string,
-            listener: EventListenerOrEventListenerObject | null,
-          ): void => {
+          return (type: string, listener: EventListenerOrEventListenerObject | null): void => {
             if (type === 'error' && listener !== null) {
               const idx = errorListeners.indexOf(listener);
               if (idx !== -1) {
@@ -142,7 +136,9 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           };
         }
         const val = Reflect.get(target, prop, target) as unknown;
-        return typeof val === 'function' ? (val as (...args: unknown[]) => unknown).bind(target) : val;
+        return typeof val === 'function'
+          ? (val as (...args: unknown[]) => unknown).bind(target)
+          : val;
       },
     });
 
@@ -210,10 +206,7 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           return abortError;
         }
         if (prop === 'addEventListener') {
-          return (
-            type: string,
-            listener: EventListenerOrEventListenerObject | null,
-          ): void => {
+          return (type: string, listener: EventListenerOrEventListenerObject | null): void => {
             if (listener === null) return;
             if (type === 'success') {
               successListeners.push(listener);
@@ -223,12 +216,10 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           };
         }
         if (prop === 'removeEventListener') {
-          return (
-            type: string,
-            listener: EventListenerOrEventListenerObject | null,
-          ): void => {
+          return (type: string, listener: EventListenerOrEventListenerObject | null): void => {
             if (listener === null) return;
-            const list = type === 'success' ? successListeners : type === 'error' ? errorListeners : null;
+            const list =
+              type === 'success' ? successListeners : type === 'error' ? errorListeners : null;
             if (list !== null) {
               const idx = list.indexOf(listener);
               if (idx !== -1) list.splice(idx, 1);
@@ -236,7 +227,9 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           };
         }
         const val = Reflect.get(target, prop, target) as unknown;
-        return typeof val === 'function' ? (val as (...args: unknown[]) => unknown).bind(target) : val;
+        return typeof val === 'function'
+          ? (val as (...args: unknown[]) => unknown).bind(target)
+          : val;
       },
     });
 
@@ -253,7 +246,11 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
     return new Proxy(rawIndex, {
       get(target, prop) {
         const val = Reflect.get(target, prop, target) as unknown;
-        if (typeof prop === 'string' && STORE_REQUEST_METHODS.has(prop) && typeof val === 'function') {
+        if (
+          typeof prop === 'string' &&
+          STORE_REQUEST_METHODS.has(prop) &&
+          typeof val === 'function'
+        ) {
           return (...args: unknown[]): unknown => {
             return interceptStoreOrIndexRequest(
               () => (val as (...a: unknown[]) => IDBRequest).apply(target, args),
@@ -264,7 +261,9 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
             );
           };
         }
-        return typeof val === 'function' ? (val as (...args: unknown[]) => unknown).bind(target) : val;
+        return typeof val === 'function'
+          ? (val as (...args: unknown[]) => unknown).bind(target)
+          : val;
       },
     });
   }
@@ -318,7 +317,11 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           };
         }
         const val = Reflect.get(target, prop, target) as unknown;
-        if (typeof prop === 'string' && STORE_REQUEST_METHODS.has(prop) && typeof val === 'function') {
+        if (
+          typeof prop === 'string' &&
+          STORE_REQUEST_METHODS.has(prop) &&
+          typeof val === 'function'
+        ) {
           return (...args: unknown[]): unknown => {
             return interceptStoreOrIndexRequest(
               () => (val as (...a: unknown[]) => IDBRequest).apply(target, args),
@@ -329,7 +332,9 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
             );
           };
         }
-        return typeof val === 'function' ? (val as (...args: unknown[]) => unknown).bind(target) : val;
+        return typeof val === 'function'
+          ? (val as (...args: unknown[]) => unknown).bind(target)
+          : val;
       },
     });
   }
@@ -407,7 +412,13 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           return (name: string): IDBObjectStore => {
             let cached = storeCache.get(name);
             if (cached === undefined) {
-              cached = wrapObjectStore(target.objectStore(name), rawDb, target, txFaultError, txState);
+              cached = wrapObjectStore(
+                target.objectStore(name),
+                rawDb,
+                target,
+                txFaultError,
+                txState,
+              );
               storeCache.set(name, cached);
             }
             return cached;
@@ -459,7 +470,9 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           };
         }
         const val = Reflect.get(target, prop, target) as unknown;
-        return typeof val === 'function' ? (val as (...args: unknown[]) => unknown).bind(target) : val;
+        return typeof val === 'function'
+          ? (val as (...args: unknown[]) => unknown).bind(target)
+          : val;
       },
     });
 
@@ -502,7 +515,10 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
                 pendingTxFault = null;
               }
               if (errName === 'InvalidStateError') {
-                throw makeDomException('InvalidStateError', 'Injected InvalidStateError on transaction()');
+                throw makeDomException(
+                  'InvalidStateError',
+                  'Injected InvalidStateError on transaction()',
+                );
               }
               txFaultError = makeDomException(errName);
             }
@@ -512,7 +528,9 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           };
         }
         const val = Reflect.get(target, prop, target) as unknown;
-        return typeof val === 'function' ? (val as (...args: unknown[]) => unknown).bind(target) : val;
+        return typeof val === 'function'
+          ? (val as (...args: unknown[]) => unknown).bind(target)
+          : val;
       },
     });
   }
@@ -531,7 +549,9 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           return rawRes;
         }
         const val = Reflect.get(target, prop, target) as unknown;
-        return typeof val === 'function' ? (val as (...args: unknown[]) => unknown).bind(target) : val;
+        return typeof val === 'function'
+          ? (val as (...args: unknown[]) => unknown).bind(target)
+          : val;
       },
     });
   }
@@ -586,7 +606,9 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           };
         }
         const val = Reflect.get(target, prop, target) as unknown;
-        return typeof val === 'function' ? (val as (...args: unknown[]) => unknown).bind(target) : val;
+        return typeof val === 'function'
+          ? (val as (...args: unknown[]) => unknown).bind(target)
+          : val;
       },
     });
 
@@ -611,7 +633,9 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
         };
       }
       const val = Reflect.get(target, prop, target) as unknown;
-      return typeof val === 'function' ? (val as (...args: unknown[]) => unknown).bind(target) : val;
+      return typeof val === 'function'
+        ? (val as (...args: unknown[]) => unknown).bind(target)
+        : val;
     },
   });
 

@@ -67,10 +67,7 @@ export function createTestSeedBundle(seedId = TEST_SEED_ID): SeedBundle {
 
       const pgDoc = openDoc(pageDocId(TEST_SEED_PAGE_ID));
       const pg = pageOf(pgDoc, ctx);
-      pg.ensureMeta(
-        { pageId: TEST_SEED_PAGE_ID, notebookId: TEST_SEED_NOTEBOOK_ID },
-        SEED_ORIGIN,
-      );
+      pg.ensureMeta({ pageId: TEST_SEED_PAGE_ID, notebookId: TEST_SEED_NOTEBOOK_ID }, SEED_ORIGIN);
       pg.setStroke(TEST_SEED_STROKE_ID, new Uint8Array([1, 1, 0, 0, 1, 2, 3, 4]), SEED_ORIGIN);
     },
   });

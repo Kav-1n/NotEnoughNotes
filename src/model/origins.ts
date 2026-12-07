@@ -28,15 +28,7 @@ export type StringOrigin = (typeof STRING_ORIGINS)[number];
 
 export type WriteOrigin = 'local' | 'system' | 'seed' | 'audio';
 
-export type OriginKind =
-  | 'local'
-  | 'text'
-  | 'system'
-  | 'seed'
-  | 'audio'
-  | 'remote'
-  | 'tab'
-  | 'load';
+export type OriginKind = 'local' | 'text' | 'system' | 'seed' | 'audio' | 'remote' | 'tab' | 'load';
 
 export interface OriginPolicy {
   readonly persist: boolean;

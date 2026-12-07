@@ -45,7 +45,10 @@ function isDocCompletelyEmpty(doc: Y.Doc): boolean {
   }
   for (const sharedType of doc.share.values()) {
     const asMap = sharedType as unknown as { readonly size?: number; readonly length?: number };
-    if ((typeof asMap.size === 'number' && asMap.size > 0) || (typeof asMap.length === 'number' && asMap.length > 0)) {
+    if (
+      (typeof asMap.size === 'number' && asMap.size > 0) ||
+      (typeof asMap.length === 'number' && asMap.length > 0)
+    ) {
       return false;
     }
   }

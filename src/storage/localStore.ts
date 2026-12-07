@@ -46,9 +46,7 @@ export interface OpenLocalStoreOptions {
 export function computeRetryBackoffMs(attempt: number, randomSample: number): number {
   const safeAttempt = Math.max(0, Math.min(20, Math.floor(attempt)));
   const base = Math.min(RETRY_MAX_BACKOFF_MS, RETRY_INITIAL_BACKOFF_MS * 2 ** safeAttempt);
-  const clampedRand = Number.isFinite(randomSample)
-    ? Math.max(0, Math.min(1, randomSample))
-    : 0.5;
+  const clampedRand = Number.isFinite(randomSample) ? Math.max(0, Math.min(1, randomSample)) : 0.5;
   // ±25% jitter -> multiplier in [0.75, 1.25]
   const multiplier = 1 - RETRY_JITTER_RATIO + 2 * RETRY_JITTER_RATIO * clampedRand;
   return Math.max(1, Math.round(base * multiplier));
@@ -71,9 +69,29 @@ function getErrorName(error: unknown): string {
   return '';
 }
 
+function getErrorMessage(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { readonly message?: unknown }).message;
+    if (typeof message === 'string') {
+      return message;
+    }
+  }
+  return '';
+}
+
+export function isUnsupportedIdbBlobError(error: unknown): boolean {
+  return (
+    getErrorName(error) === 'UnknownError' &&
+    /preparing Blob\/File data/i.test(getErrorMessage(error))
+  );
+}
+
 function isTransientConnectionError(error: unknown, connectionDropped: boolean): boolean {
   if (connectionDropped) {
     return true;
+  }
+  if (isUnsupportedIdbBlobError(error)) {
+    return false;
   }
   const name = getErrorName(error);
   return name === 'UnknownError' || name === 'InvalidStateError';
@@ -116,8 +134,7 @@ function upgradeSchemaStepwise(
 export async function openLocalStore(options?: OpenLocalStoreOptions): Promise<LocalStore> {
   const dbName = options?.name ?? DB_NAME;
   const factory: IDBFactory | undefined =
-    options?.indexedDB ??
-    (globalThis as { readonly indexedDB?: IDBFactory }).indexedDB;
+    options?.indexedDB ?? (globalThis as { readonly indexedDB?: IDBFactory }).indexedDB;
 
   if (factory === undefined) {
     throw new StorageUnavailableError();
@@ -387,7 +404,10 @@ export async function openLocalStore(options?: OpenLocalStoreOptions): Promise<L
               ? underlyingTxError
               : err;
 
-          if (errName === 'QuotaExceededError' || getErrorName(underlyingTxError) === 'QuotaExceededError') {
+          if (
+            errName === 'QuotaExceededError' ||
+            getErrorName(underlyingTxError) === 'QuotaExceededError'
+          ) {
             if (!clearedDisposableForQuota) {
               clearedDisposableForQuota = true;
               await clearDisposableStoresOnce(db);
@@ -420,6 +440,9 @@ export async function openLocalStore(options?: OpenLocalStoreOptions): Promise<L
           }
 
           // Non-transient error (e.g. caller domain error, ConstraintError, DataError): do not retry.
+          if (isUnsupportedIdbBlobError(effectiveErr)) {
+            throw effectiveErr;
+          }
           throw err;
         } finally {
           rawSnapshot?.removeEventListener('close', onDrop);

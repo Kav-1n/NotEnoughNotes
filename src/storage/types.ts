@@ -83,7 +83,7 @@ export function emptySyncRecord(docId: string): SyncRecord {
 
 export interface BlobRecord {
   readonly hash: string;
-  readonly data: Blob;
+  readonly data: Blob | Uint8Array;
   readonly mime: string;
   readonly bytes: number;
   readonly createdAt: number;
@@ -91,12 +91,7 @@ export interface BlobRecord {
 }
 
 export type BlobSyncState =
-  | 'local'
-  | 'uploading'
-  | 'uploaded'
-  | 'remote'
-  | 'downloading'
-  | 'present';
+  'local' | 'uploading' | 'uploaded' | 'remote' | 'downloading' | 'present';
 
 export interface BlobUploadSession {
   readonly uri: string;
