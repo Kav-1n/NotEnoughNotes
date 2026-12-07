@@ -24,18 +24,18 @@ Drive. Today is 2026-12-07.
 - **Never edit coordinator-owned files:** `docs/STATUS.md`, `docs/TASKS.md`, `docs/CHECKPOINTS.md`,
   `docs/MODEL_ROUTING.md`. Don't edit ADRs, PRD, ARCHITECTURE or design docs; propose changes in your note.
 
-## Environment (Windows 11, PowerShell 5.1)
-- Start every shell with `. .\scripts\env.ps1` from the worktree root (puts Node 26.14 / npm 11 on PATH).
-- No `&&`/`||` (use `;` and check `$LASTEXITCODE`), no heredocs (write files), no POSIX tools.
-- Python 3.12 is available. Playwright browsers live in `%LOCALAPPDATA%\ms-playwright`; if the installed revisions
-  don't match `@playwright/test` 1.65.2, run `npx playwright install webkit chromium`.
+## Environment (Linux server, bash)
+- Start every shell with `. scripts/env.sh` from the worktree root (nvm puts Node 26.14 / npm 11 on PATH); run
+  `npm ci` once per worktree. Python 3 is available. Playwright browsers live in `~/.cache/ms-playwright`; if the
+  revisions don't match `@playwright/test`, run `npx playwright install webkit chromium`.
 - Other worktrees and projects run dev servers and Playwright at the same time. Ports come from `scripts/port.ts`
-  (5310–5809, derived from your checkout path). If a port is still taken, set your own (`$env:E2E_PORT = 5850`).
-- **At most 2 full CI/E2E runs at once on this machine (user rule).** Run every `npm run ci`, `npm run e2e` and
-  multi-project Playwright run through the queue, from your worktree root, in the background:
-  `powershell -NoProfile -NonInteractive -File C:\Users\kav1n\orca\workspaces\NotEnoughNotes\chinook\scripts\ci-slot.ps1
-  -Port <your port>` (one line; `-Command 'npm run ci -- --from e2e'` resumes from a stage, `-Status` lists the
-  holders). It sets `E2E_WORKERS=2`; set it yourself on any other Playwright run.
+  (5310-5809); use your task's fixed `E2E_PORT` from the spec.
+- **Only 1 full CI/E2E run at once on this machine (owner rule, shared server).** Run every `npm run ci`,
+  `npm run e2e` and multi-project Playwright run through the queue, from your worktree root:
+  `scripts/ci-slot.sh -p <your port> -c 'timeout 2700 npm run ci'` (`-c 'npm run ci -- --from e2e'` resumes from a
+  stage; `-s` lists slots). It sets `E2E_WORKERS=2`; set it yourself on any other Playwright run. If a Playwright
+  worker hangs on teardown after the last test, kill only that process.
+- Legacy `.ps1` / PowerShell instructions in older specs and briefs mean these bash equivalents.
 - No Docker, WSL, Mac or iPad. No logins of any kind (Google, GitHub, Apple): if something needs one, stop and
   report it.
 - **Never use ChatGPT, Codex or GitHub Copilot** in any form (user's rule).
