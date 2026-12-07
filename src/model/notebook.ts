@@ -286,7 +286,7 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
     const rawBookmarkLabel = raw.get('bookmarkLabel');
     const bookmarkLabel =
       typeof rawBookmarkLabel === 'string' && rawBookmarkLabel.length > 0
-        ? rawBookmarkLabel
+        ? rawBookmarkLabel.slice(0, MAX_BOOKMARK_LABEL_LENGTH)
         : undefined;
     const createdAt = readObservedHlc(raw.get('createdAt'), ctx.hlc);
     const trash = readTrashFields(raw, ctx.hlc);
