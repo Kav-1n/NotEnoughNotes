@@ -1,0 +1,97 @@
+# B1b-review — Independent review of task B1b
+
+You are an **independent reviewer** on NotEnoughNotes ("Made by Kav1n"), an offline-first iPad note-taking PWA
+with Apple Pencil handwriting and Google Drive sync. The author was **claude-opus-5-5 (high)**; you are
+**gemini-4-carbon (high)**, a different model family on purpose. Today is 2026-12-07. Review as the student who
+writes every lecture with a Pencil, and as the engineer who will maintain the engine. B1b is the canvas engine and
+the editor route: if a stroke lags, drops, renders differently after lift or is lost on a lifecycle event, the app
+fails its main promise, and every later tool (B3), gesture (B12) and page feature (B4) builds on this core.
+
+## Where you are
+- You run in the author's worktree: `C:\Users\kav1n\orca\workspaces\NotEnoughNotes\b1b-engine`
+  (branch `Kav1n/b1b-engine`). The author has finished and is idle.
+- Base: `git merge-base HEAD Kav1n/feat-notenoughnotes-ipad-app`. The change under review is
+  `git diff <base>...HEAD` plus `git log <base>..HEAD`.
+- `node_modules` is installed. Start every shell with `. .\scripts\env.ps1` from the worktree root. Windows
+  PowerShell 5.1: no `&&`/`||` (use `;` and `$LASTEXITCODE`), no heredocs, no POSIX tools. Python 3.12 is `python`.
+- Other worktrees run Playwright at the same time. If the port from `scripts/port.ts` is taken, set a free one in
+  `$env:E2E_PORT`.
+
+## Hard rules
+- **Read-only** except one file: `docs/notes/B1b-review.md`. Do not edit source, tests or configs; do not stash,
+  reset, checkout or switch branches. When the review is written, commit **only that file** as
+  `docs(notes): B1b review`.
+- Probe scripts go in the OS temp dir (`$env:TEMP\nen-b1br\`). **Exception for probes:** you may create temporary
+  test files inside the worktree (`src/engine/__probe__*.test.ts`, `src/app/editor/__probe__*.test.ts`,
+  `e2e/__probe__*.spec.ts`), run them, and delete them immediately. Before you commit, `git status --short` must show
+  nothing but your review file.
+- No logins, no deploys, no network services that need accounts. Never use ChatGPT, Codex or GitHub Copilot.
+
+## Read
+1. `AGENTS.md`, `docs/task-specs/_build-common.md`, `docs/task-specs/_feature-common.md`: the bar the author met.
+2. The task spec `docs/task-specs/B1b.md` (the contract, including "Coordinator rulings (2026-12-07)") and the
+   author's note `docs/notes/B1b.md`.
+3. The sections the spec names: ARCHITECTURE §2, §4, §5, §6.1–§6.6 (as amended 2026-12-07: `EngineDeps.model`,
+   `engine/input/config.ts`), §7.1–§7.4, §7.6, §8, §9 (D4, E1–E4), §11; ADR-0002 §5, §6, §7, §8, §11; ADR-0006 §1,
+   §2, §3, §5, §6, §7, §8, §9, §11; ADR-0007 §4, §5, §9; PRD INK-1, INK-2, INK-9, HIST-1, GEST-1, §7.1, §7.3;
+   `U1.md` §6 (`overflowFor`, `toolbar-rows.json`), §9, §10, §13. Accepted ADRs are binding.
+4. The diff. Read every changed file, tests included.
+
+## Do
+1. Run `npm run ci` once and record the tail of the output and its wall-clock time. If it fails, say exactly where.
+2. **Deliverables:** check every numbered deliverable (1–23), every public name in "Wave-1 names used" and every
+   listed test in B1b.md: done, partly done or missing, with file:line evidence. Check `createEngine`, `Engine`,
+   `EngineDeps`, the snapshots and the registries against ARCH §6.4–§6.6; every addition or widening must be in the
+   note.
+3. **Defects, highest value first:** lost or altered strokes; input latency; leaked contact tokens, canvases or docs;
+   ADR-0002 §2 import rules and edits outside the allowed paths; test quality (tests that cannot fail, synthetic
+   events that hide real-browser behaviour, missing negative cases, coverage gaps on risky branches).
+4. **Focus for B1b.** Prove each claim with your own probe, not only by reading the author's tests:
+   - **Pointer path latency:** coalesced samples consumed (with the `[event]` fallback), predicted tail capped at
+     2 samples / 16 ms and never committed, pressure and tilt carried into `PointerReading`; no layout read
+     (`getBoundingClientRect`, `offset*`, computed style) and no allocation-heavy work per `pointermove`; wet ink drawn
+     in `pointermove`, not rAF. Time a 500-sample trace replay against the ADR-0002 §11 budgets (≤ 4 ms p95 per move,
+     wet draw ≤ 1.5 ms) and compare with the note's numbers.
+   - **E1:** a committed stroke renders exactly like its wet preview (recording-context calls, plus a pixel probe).
+   - **E2 and E4:** `blur`, hidden, `lostpointercapture` and `pointercancel` end strokes per ADR-0006 §2; every
+     `beginContact()` token is released exactly once on each exit, including `destroy()` mid-stroke.
+   - **StrictMode mount/destroy:** mount, destroy and remount the editor under StrictMode; no duplicate actions in the
+     registry, no live tokens, no retained docs, no leaked canvases (pool back to 0 MB), listeners removed.
+   - **The page never reflows:** resize, toolbar overflow changes and text size 200% never move ink relative to the
+     page; fit-width stays fit-width on resize (ADR-0006 §6).
+   - **Back restores the exact view:** open, scroll and zoom, go back to the library, reopen: same page, zoom and top
+     point from `editor.lastView`; the map stays bounded at 200 notebooks; `?page=` wins.
+   - **Sibling-tab purge:** with the editor open in tab A, trash and then purge the notebook from tab B (or a second
+     `createTestServices` sharing the IDB factory and broadcast); A flushes, closes to the library and announces;
+     nothing is written to the purged notebook afterwards.
+   - **Boundaries:** `git grep` for imports from `src/app/library`, `src/features`, `@/app/library` in `src/engine`
+     and `src/app/editor`; `registries/` and `actions/` import no engine core; no new packages; `rbush.d.ts` is a
+     shim with a type test.
+   - **Lazy editor chunk:** `npm run check:bundle` green; the engine is absent from the library's initial closure and
+     the editor chunk is within its budget (B0-fix 3); the editor entry is `src/app/editor/index.tsx` loaded by a
+     literal `import('@/app/editor')`.
+   - **Toolbar:** rows come only from U1's `overflowFor` over `toolbar-rows.json` (no local row logic); only items
+     whose action exists render; nothing clips at 860–1179 pt; read-only disables drawing items with
+     `aria-disabled`.
+   - **Accessibility:** axe on the editor route in light and dark; skip link to the canvas, canvas `tabindex="-1"`
+     outside the Tab order; pages `role="img"` with their label; undo/redo announced once in the polite region;
+     page zoom prevented only inside `.viewport` (the library still zooms).
+   - **Harness:** `src/harness/` builds the engine from the real B2 factories (no `app` or `test` imports), and
+     `window.__nen.storage` and `window.__nen.services` still work.
+   - **E2E:** `e2e/editor-*.spec.ts` pass on webkit-landscape, webkit-portrait, chromium-landscape, `@layout` and
+     `@desktop`; any skip is reasoned and limited to the project that lacks the API.
+5. Where you claim a bug, prove it: a failing input, a quoted line, or a short script you ran.
+
+## Output: `docs/notes/B1b-review.md`
+- First line: `VERDICT: PASS` or `VERDICT: FIX NEEDED`.
+- `npm run ci` result.
+- A **probe table**: property → your probe → expected → actual → OK or DEFECT.
+- Numbered issues, most severe first. For each: **severity** (blocker / major / minor / nit), **file:line**,
+  **what is wrong**, **evidence**, **suggested fix**.
+- Missing deliverables (if any), and your view on each deviation or proposal in the author's note.
+- "Checked and fine": what you verified and found correct, so the coordinator knows your coverage.
+- Mark anything you could not verify as **unverified** (real-iPad Pencil latency, Jetsam and WebKit-on-iPadOS
+  pointer behaviour always are; ARCH §13).
+
+Time box: 60–90 minutes. Then report with `worker_done`: the verdict, issue counts by severity, the top 3 issues in
+one line each, and the commit hash of the review.
