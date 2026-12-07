@@ -258,6 +258,7 @@ for (const [groupName, fixtures] of [
       'status/update-ready',
       'status/read-only',
       'status/another-tab',
+      'status/notice',
       'status/storage-full',
       'status/reconnect',
       'status/sync',
@@ -287,6 +288,47 @@ for (const [groupName, fixtures] of [
         for (const [w, h] of widths) {
           await setViewportAndFlush(page, w, h);
           await expectGeometryPass(page);
+          if (fixture === 'status/notice' && w === 320) {
+            const resumeBanner = page.locator('[data-notice-id="b8.resume"]');
+            await expect(resumeBanner).toBeVisible();
+            const metrics = await resumeBanner.evaluate((el: unknown) => {
+              interface Box {
+                left: number;
+                right: number;
+                width: number;
+                height: number;
+              }
+              interface ElLike {
+                scrollWidth: number;
+                clientWidth: number;
+                getBoundingClientRect: () => Box;
+                querySelectorAll: (sel: string) => Iterable<ElLike>;
+              }
+              const root = el as ElLike;
+              const box = root.getBoundingClientRect();
+              const buttons = [...root.querySelectorAll('button')].map((b) => {
+                const r = b.getBoundingClientRect();
+                return { width: r.width, height: r.height, left: r.left, right: r.right };
+              });
+              return {
+                scrollWidth: root.scrollWidth,
+                clientWidth: root.clientWidth,
+                left: box.left,
+                right: box.right,
+                buttons,
+              };
+            });
+            expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+            expect(metrics.left).toBeGreaterThanOrEqual(0);
+            expect(metrics.right).toBeLessThanOrEqual(320 + 1);
+            expect(metrics.buttons).toHaveLength(2);
+            for (const btn of metrics.buttons) {
+              expect(btn.width).toBeGreaterThanOrEqual(44);
+              expect(btn.height).toBeGreaterThanOrEqual(44);
+              expect(btn.left).toBeGreaterThanOrEqual(0);
+              expect(btn.right).toBeLessThanOrEqual(320 + 1);
+            }
+          }
         }
       }
     }
