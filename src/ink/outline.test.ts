@@ -163,10 +163,14 @@ describe('golden outlines (algorithmVersion 1)', () => {
 });
 
 describe('outlineStroke, strokeSpine and traceOutline', () => {
-  it('gives an empty outline for tools P0 cannot draw and throws on bad input', () => {
+  it('draws every valid tool (pencil and tape since B1p) and throws on bad input', () => {
     const pencil = makeStroke({ tool: 5, x: [0, 10], y: [0, 0] });
-    expect(outlineStroke(pencil).points).toHaveLength(0);
-    expect(outlineStroke(pencil).contours).toHaveLength(0);
+    expect(outlineStroke(pencil).points.length).toBeGreaterThan(0);
+    expect(outlineStroke(pencil).bodyContours).toBe(1);
+    const tape = makeStroke({ tool: 6, x: [0, 10], y: [0, 0] });
+    expect(outlineStroke(tape).contours).toHaveLength(1);
+    expect(outlineStroke(tape).bodyContours).toBeUndefined();
+    expect(() => outlineStroke({ ...pencil, tool: 7 as ToolCode })).toThrow(/tool/);
     expect(() => outlineStroke({ ...pencil, algorithmVersion: 2 })).toThrow(/algorithmVersion/);
     expect(() => outlineStroke({ ...pencil, pressureMode: 'measured' })).toThrow();
     expect(() => strokeSpine({ ...pencil, tool: 9 as ToolCode })).toThrow(/tool/);

@@ -96,16 +96,46 @@ export {
   FOUNTAIN_DEFAULT_NIB_DEG,
   HIGHLIGHTER_DEFAULT_NIB_DEG,
   MIN_RADIUS,
+  PENCIL_MAX_TILT_WIDEN,
+  PENCIL_PRESSURE_WIDTH_MIN,
+  PENCIL_SMOOTHING,
+  PENCIL_TILT_ONSET,
+  TAPE_REVEALED_ALPHA,
+  TAPE_SMOOTHING,
   calligraphyToPageRadians,
   canRender,
+  isTapeRevealed,
   maxFootprintRadius,
   maxHalfWidth,
   nibAngleFor,
   penHalfWidth,
   penProfile,
+  pencilPressureWiden,
+  pencilTilt,
+  pencilTiltWiden,
   type CapStyle,
   type PenProfile,
 } from './pens';
+
+// Pencil shading and grain.
+export {
+  PENCIL_FULL_PRESSURE,
+  PENCIL_GRAIN_AREA_PT,
+  PENCIL_GRAIN_CELL_PT,
+  PENCIL_GRAIN_HOLE_PT,
+  PENCIL_GRAIN_JITTER,
+  PENCIL_GRAIN_MARGIN,
+  PENCIL_GRAIN_MAX_CELLS,
+  PENCIL_GRAIN_TURNS,
+  PENCIL_MAX_COVERAGE,
+  PENCIL_MIN_COVERAGE,
+  PENCIL_TILT_LIGHTEN,
+  grainCell,
+  grainClearance,
+  grainHoleSide,
+  pencilCoverage,
+  toothAt,
+} from './pencil';
 
 // Stroke validation.
 export {
@@ -132,6 +162,7 @@ export {
   type Outline,
   type PathSink,
   type StrokeSpine,
+  type TraceOptions,
 } from './outline';
 export {
   createOutlineBuilder,
