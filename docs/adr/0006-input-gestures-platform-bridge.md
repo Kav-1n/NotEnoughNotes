@@ -1,6 +1,8 @@
 # ADR-0006: Input, gestures, layout classes and platform bridge
 
 - **Status:** accepted (A4 review may amend; H1 calibrates the palm thresholds on real iPads)
+- **Amended:** 2026-12-06 (coordinator, after D2): bare `R` runs `palette.radial` in the editor outside editable
+  elements (at the pointer when known, else the canvas centre); PRD §6.3 lists it with the other bare keys
 - **Date:** 2026-12-06
 - **Deciders:** coordinator
 - **Inputs:** `docs/research/ipad-ux-gestures.md` (R3 §3 Pencil rules, §4 gesture inventory, §5 system conflicts and

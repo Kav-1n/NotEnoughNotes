@@ -197,7 +197,7 @@
   - Vitest: Text box content is a `Y.XmlFragment` bound with `@tiptap/y-tiptap`; concurrent edits merge cleanly across devices.
 - **`TXT-2` — Scribble Isolation & Keyboard Focus** (`P0` · `B5`): *As an iPad user, I can type or Scribble inside focused text boxes without Scribble hijacking nearby ink.*
   - Playwright: During ink/eraser/lasso modes, unfocused text boxes omit `contenteditable` and set `pointer-events: none` (`R4a §4`).
-  - Playwright: Focused text boxes suspend bare tool shortcuts (`P`/`H`/`E`/`L`/`S`/`T`/`[`/`]`/`1`–`9`) and yield 3-finger text gestures to iPadOS.
+  - Playwright: Focused text boxes suspend bare tool shortcuts (`P`/`H`/`E`/`L`/`S`/`T`/`X`/`R`/`[`/`]`/`1`–`9`) and yield 3-finger text gestures to iPadOS.
   - iPad Check (H1): Writing 10 pt from an unfocused box draws ink; writing inside a focused box uses Scribble normally.
 - **`TXT-3` — Inline Math Eval & Ink-to-LaTeX** (`P2` · `B5`): *As a student/engineer, I can evaluate inline math and convert handwritten formulas to LaTeX on-device.*
   - Vitest + Playwright: Typing `24 * 15 =` offers deterministic offline inline result (`360`).
@@ -414,7 +414,7 @@ Every gesture has a 1-tap UI equivalent (WCAG 2.2 SC 2.5.1/2.5.7) and is customi
 | Category | Shortcut | Action |
 |---|---|---|
 | **Tools** | `P` / `H` / `E` / `L` / `S` / `T` | Pen / Highlighter / Eraser / Lasso / Shapes / Text |
-| **Size & Presets** | `[` / `]` · `1`–`9` · `X` | Width down/up · Favourite Presets 1–9 · Previous tool |
+| **Size & Presets** | `[` / `]` · `1`–`9` · `X` · `R` | Width down/up · Favourite Presets 1–9 · Previous tool · Radial palette (at the pointer, else the canvas centre) |
 | **History & Clipboard** | `⌘Z` / `⇧⌘Z` · `⌘X`/`C`/`V`/`D` · `Backspace` | Undo/Redo · Cut/Copy/Paste/Duplicate · Delete |
 | **Zoom & Pages** | `⌘+` / `⌘-` / `⌘0` · `PageUp`/`PageDown` (`⌥↑`/`⌥↓`) · `Space` | Zoom / Fit · Prev/Next page · Hold to pan |
 | **Search & Chrome** | `⌘F` · `⌘G`/`⇧⌘G` · `⌘.` · `⌘N` · `⌘\` · `⌘/` | Find · Next/Prev · Focus · New Note · Sidebar · Cheat Sheet |

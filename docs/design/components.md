@@ -62,7 +62,7 @@ Unless overridden below, every interactive control implements all 6 states ident
 - **Accessibility:** Preset buttons use `role="radio"`; fine slider exposes `aria-valuetext="0.6 millimeters"`; keyboard `[` and `]` decrement/increment active stroke width.
 
 ### 1.6 Apple Pencil Pro Radial Quick Menu (`RadialQuickMenu`)
-- **Anatomy:** Circular Lavender Glass halo (`216 pt` diameter) anchored around `squeeze.hoverPose.location` (clamped `≥ 20 pt` inside safe area bounds) with **6 evenly spaced `48×48 pt` circular slot buttons** arranged at `72 pt` radius (default slots: *Last Pen*, *Highlighter*, *Stroke Eraser*, *Lasso*, *Undo*, *Color Switch*) plus a quiet `40 pt` center dismiss target showing the current nib.
+- **Anatomy:** Circular Lavender Glass halo (`216 pt` diameter) anchored around `squeeze.hoverPose.location` (clamped `≥ 20 pt` inside safe area bounds) with **6 evenly spaced `48×48 pt` circular slot buttons** arranged at `72 pt` radius (default slots: *Last Pen*, *Highlighter*, *Stroke Eraser*, *Lasso*, *Undo*, *Color Switch*) plus a quiet `44×44 pt` center dismiss target showing the current nib (raised from `40 pt` after D2 so every target meets `size.touchMin`).
 - **Sizes:** Outer ring `216×216 pt`; each radial slot `≥ 48×48 pt` (generous for flick-and-release selection).
 - **States:** Blooming (`snappy` spring `scale(0.82 → 1)` + opacity; instant opacity fade under Reduced Motion), Slot Hover/Aimed (`bg.selected` + `scale(1.08)` + tool label tooltip in center hub), Pressed/Committed, Focus-visible (full keyboard tabbing when opened via fallback), Disabled.
 - **Tokens:** `material.glass.*`, `shadow.*.lg`, `motion.spring.snappy`, `size.iconLg`, `zIndex.popover`.

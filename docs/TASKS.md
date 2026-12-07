@@ -5,7 +5,8 @@ Dispatch = Orca dispatch id (read output with `orca orchestration worker-read --
 Orca Run: `run_78f7d7ddb508` (all NotEnoughNotes workers join it via `--run`).
 Build tasks run in their own worktree (`../<name>`, branch `Kav1n/<name>`), get an independent review by the other
 model family (`docs/task-specs/reviews/<ID>-review.md` → `docs/notes/<ID>-review.md`), and merge `--no-ff` into
-`Kav1n/feat-notenoughnotes-ipad-app` only after a green `npm run ci`.
+`Kav1n/feat-notenoughnotes-ipad-app` only after a green `npm run ci`. Build order and waves: `docs/ARCHITECTURE.md` §12.
+Every feature task follows `docs/task-specs/_build-common.md` and `docs/task-specs/_feature-common.md`.
 
 ## Phase 1 — Research (shared worktree, no commits by workers)
 | ID | Title | Deliverable | Model | Dispatch | Status |
@@ -18,51 +19,53 @@ model family (`docs/task-specs/reviews/<ID>-review.md` → `docs/notes/<ID>-revi
 | R5 | Google Drive sync, OAuth, CRDTs, durability | `docs/research/sync-drive.md` | claude-opus-5-5-high | ctx_ac80bd031d09 | done |
 | R6 | Ink, recognition, search, PDF, text, audio tech | `docs/research/ink-and-content-tech.md` | claude-opus-5-5-high | ctx_15a4a2fa83f0 | done |
 
-## Phase 2 — Decide (coordinator, max effort)
+## Phase 2 — Decide
 | ID | Title | Deliverable | Model | Dispatch | Status |
 |---|---|---|---|---|---|
-| A1 | ADRs: 0001 platform ✔, 0002 app/ink ✔, 0005 content libraries ✔, 0007 testing/CI ✔; 0003 model/storage/history, 0004 sync/auth, 0006 input/gestures/bridge | `docs/adr/*.md` | coordinator | — | running (4/7 accepted) |
-| A2 | PRD (65 features, P0/P1/P2, acceptance criteria) | `docs/PRD.md`, `docs/notes/A2.md` | gemini-4-neon-high + coordinator edits | ctx_f0f25f91cf76 | review (coordinator edits in progress) |
-| A3 | Architecture (module map, flows, interface contracts) | `docs/ARCHITECTURE.md` | coordinator | — | planned (after 0003/0004/0006) |
-| A4 | Independent architecture review (other model family) | `docs/notes/A4.md` | gemini-4-carbon-high | | planned |
+| A1 | ADRs 0001 platform, 0002 app/ink, 0003 model/storage/history, 0004 sync/auth, 0005 content libraries, 0006 input/gestures/bridge, 0007 testing/CI | `docs/adr/*.md` | coordinator | — | done (7/7 accepted; A4 may amend) |
+| A2 | PRD (65 features, P0/P1/P2, acceptance criteria) | `docs/PRD.md`, `docs/notes/A2.md` | gemini-4-neon-high + coordinator edits | ctx_f0f25f91cf76 | done |
+| A3 | Architecture (module map, flows, interface contracts, build order) | `docs/ARCHITECTURE.md` | coordinator | — | done |
+| A4 | Independent architecture review (other model family) | `docs/notes/A4.md` | gemini-4-carbon-high | | ready |
 
 ## Phase 3 — Design
 | ID | Title | Model | Dispatch | Status |
 |---|---|---|---|---|
 | D1 | Design system: tokens (light/dark, lavender scale), type, icons, motion, brand, specimen | gemini-4-neon-xhigh | ctx_7a409fac2c2f | done |
-| D2 | IA + screen specs + HTML mockups at iPad sizes (portrait/landscape/Split View, light/dark) | gemini-4-neon-high | | planned |
-| D3 | Design review (other family) | claude-sonnet-5-5-high | | planned |
+| D2 | IA + 12 screen specs + HTML mockups + 42 verified shots | gemini-4-neon-xhigh | ctx_eeae35e9fb45 | done (proposals 1–7 accepted, 8 → H1) |
+| D3 | Design review (other family) | claude-sonnet-5-5-high | | ready |
 
 ## Phase 4 — Build
-| ID | Title | Author model | Reviewer | Dispatch | Status |
-|---|---|---|---|---|---|
-| B0 | Scaffold + `npm run ci` quality gate (tooling, tokens, fonts, CSP, PWA, Vitest, Playwright 8 projects, scripts) | gemini-4-carbon-high | claude-sonnet-5-5-high | ctx_ebe75f4be9c5 (worktree `b0-scaffold`) | running |
-| B1 | Ink engine: input pipeline, smoothing, wet ink, tiles, spatial index, traces | claude-opus-5-5-high | gemini-4-carbon-high | | planned (after B0) |
-| B2 | Document model, local storage, undo/redo (ADR-0003) | gemini-4-carbon-high | claude-opus-5-5-high | | planned (after B0 + ADR-0003) |
-| U1 | UI shell and design-system components (from D2) | gemini-4-neon-high | claude-sonnet-5-5-high | | planned (after B0 + D2) |
-| B3 | Tools: pens, highlighters, erasers, lasso, shapes, presets, toolbar | | | | planned |
-| B4 | Pages & paper templates | | | | planned |
-| B5 | Typed text boxes | | | | planned |
-| B6 | Images | | | | planned |
-| B7 | PDF import, annotation, export | | | | planned |
-| B8 | Audio recording + synced replay | | | | planned |
-| B9 | Library & organization (folders, tags, favourites, trash) | | | | planned |
-| B10 | Search, handwriting recognition, convert-to-text, `fetch:models` | | | | planned |
-| B11 | Google Drive sync, backups, conflict handling (+ SP1 OAuth spike: needs the user's GCP client) | claude-opus-5-5-high | | | planned |
-| B12 | Gestures engine, customization, keyboard shortcuts | | | | planned |
-| B13 | First-run tutorial, settings, themes | | | | planned |
-| B14 | PWA shell: update prompt, splash, persistence, install, CSP header file | | | | planned |
-| B15 | Native shell (Capacitor; only with the user's OK) | | | | planned |
+| ID | Wave | Title | Author model | Reviewer | Dispatch | Status |
+|---|---|---|---|---|---|---|
+| B0 | 0 | Scaffold + `npm run ci` quality gate (tooling, tokens, fonts, CSP, PWA, Vitest, Playwright 8 projects, scripts) | gemini-4-carbon-high | claude-sonnet-5-5-high | ctx_ebe75f4be9c5 (worktree `b0-scaffold`) | running (4 commits; finishing ci + note) |
+| B1a | 1 | Ink math (pure `ink/`): samples, One Euro, perfect-freehand vendored, pens, shapes, geometry, hit-testing, lasso, erase, codec v1, OKLCH, quantisation | claude-opus-5-5-high | gemini-4-carbon-high | | planned (after B0) |
+| B2 | 1 | Model, storage, history, `lib/ids`, `lib/scheduler`, seed, resilience, sync stores, `applyRemote`, `lastLocalAt`, purge fields | gemini-4-carbon-high | claude-opus-5-5-high | | planned (after B0 + A4) |
+| U1 | 1 | UI kit, app shell (router, layout, width classes, theme, splash, live region), strings catalog, presentational toolbar, web bridge + FakeBridge | gemini-4-neon-high | claude-sonnet-5-5-high | | planned (after B0 + D3) |
+| B1b | 2 | Engine core: camera, layout/virtualisation, input router, tiles, wet ink + prediction, overlay, rbush, registries, actions, history wiring, traces, harness, editor route, basic ballpoint | claude-opus-5-5-high | gemini-4-carbon-high | | planned (after B1a + B2 + U1) |
+| B9 | 2 | Library & organization (folders, tags, favourites, trash) + storage boot wiring | | | | planned (after B2 + U1) |
+| B11 | 2 | Google Drive sync, backups, conflict handling (FakeDrive first; SP1 OAuth spike needs the user's GCP client) | claude-opus-5-5-high | | | planned (after B2 + U1) |
+| B14 | 2 | PWA shell: update prompt, splash, persistence, install, CSP header file | | | | planned (after U1) |
+| B3 | 3a | Tools, selection, presets, toolbar binding | | | | planned (after B1b) |
+| B4 | 3a | Pages, templates, thumbnail service | | | | planned (after B1b) |
+| B5 | 3a | Typed text boxes | | | | planned (after B1b) |
+| B12 | 3a | Palm shield, gestures, keymap, Test Pad, Pencil events | | | | planned (after B1b) |
+| B6 | 3b | Images | | | | planned (after B1b) |
+| B7 | 3b | PDF import, annotation, export | | | | planned (after B4) |
+| B8 | 3b | Audio recording + synced replay | | | | planned (after B1b) |
+| B10 | 3b | Search, handwriting recognition, convert-to-text, `fetch:models` | | | | planned (after B3 + B5) |
+| B13 | 3b | Settings, onboarding, Welcome content, themes | | | | planned (after B3 + B5 + B9) |
+| B15 | — | Native shell (Capacitor; only with the user's OK) | | | | planned |
 
-## Phase 5 — QA & refinement
+## Phase 5 — QA, security & refinement (wave 4)
 | ID | Title | Status |
 |---|---|---|
 | Q1 | Ink latency / frame-time benchmarks, HUD, `npm run bench` | planned |
-| Q2 | Accessibility + security review (axe, VoiceOver semantics, contrast, reduced motion; OAuth tokens, CSP, XSS via text/PDF) | planned |
+| Q2 | Accessibility review (axe, VoiceOver semantics, contrast, reduced motion and transparency, keyboard) | planned |
 | Q3 | Offline + sync fault-injection audit | planned |
+| S1 | Security review (OAuth tokens, CSP, XSS via text/PDF/SVG, `.nen` import, dependency audit) — PRD security gate owner | planned |
 | V1 | Visual refinement loops + committed baselines | planned |
 
 ## Phase 6 — Hand-off
 | ID | Title | Status |
 |---|---|---|
-| H1 | Install/deploy guide + real-iPad test checklist (hosting needs the user's OK) | planned |
+| H1 | Install/deploy guide + real-iPad test checklist incl. Stage Manager safe areas (hosting needs the user's OK) | planned |

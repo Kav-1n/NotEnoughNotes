@@ -363,6 +363,11 @@ Every state pairs an icon + semantic color + clear text label (never color alone
 | `sync.restoreFromDrive` | `Restore from Google Drive` |
 | `sync.versionsTitle` | `Version history` |
 | `sync.restoreAsCopy` | `Restore as copy` |
+| `sync.folderTrashed` | `Your NotEnoughNotes folder is in Google Drive's trash` |
+| `sync.folderDeleted` | `Your NotEnoughNotes folder was deleted from Google Drive` |
+| `sync.folderRestore` | `Restore it` |
+| `sync.folderUseNew` | `Use a new folder` |
+| `sync.updateRequired` | `Update NotEnoughNotes to sync` |
 | `state.cantSaveTitle` | `Changes aren't saving to this iPad` |
 | `state.cantSaveBody` | `Your recent edits are still in memory. Export a copy before closing.` |
 | `state.exportFromMemory` | `Export notebook` |
@@ -394,6 +399,7 @@ Every state pairs an icon + semantic color + clear text label (never color alone
 | `onboarding.progress` | `{done} of 5 completed` |
 | `onboarding.tipUndo` | `Tip: 2-finger tap anywhere to Undo` |
 | `onboarding.tipShortcuts` | `Tip: Press ⌘/ anytime for keyboard shortcuts` |
+| `onboarding.tipFingerDraw` | `Drawing with your finger? Turn on Draw with finger` |
 | `onboarding.installTitle` | `Add NotEnoughNotes to your Home Screen` |
 | `onboarding.installBody` | `Installing gives you full-screen writing without browser bars and protects your local notebooks from Safari storage cleanup.` |
 | `onboarding.installStep1` | `1. Tap the Share button in Safari's toolbar` |

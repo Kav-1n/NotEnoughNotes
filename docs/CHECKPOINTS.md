@@ -37,3 +37,17 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   questions are being applied before commit.
 - Running: B0 scaffold + quality gate (gemini-4-carbon-high, worktree `b0-scaffold`, dispatch ctx_ebe75f4be9c5).
 - Next: commit PRD; ADR-0003/0004/0006 + ARCHITECTURE; B0 review and merge; A4, D2; wave 1 (B1 ∥ B2 ∥ U1).
+
+## CP-3 — 2026-12-06 20:05 — All ADRs, PRD, architecture and D2 design accepted
+- Landed: `c58e45c` PRD accepted + ADR-0003 (document model, storage, history); `e5781e9` ADR-0004 (Drive sync and
+  auth), ADR-0006 (input, gestures, layout classes, platform bridge), `docs/ARCHITECTURE.md` (module map, flows, §6
+  interface contracts, §12 build waves), `_feature-common.md`; `dc480ec` D2 (IA, 12 screen specs, 12 zero-network
+  HTML mockups, 42 verified shots: 0 px overflow, 0 hit-target violations, canvas 93.6–96.2 %, Focus 99.8 %).
+- Decisions: B1 split into B1a (pure ink math) and B1b (engine core); B2 owns `lib/ids` and `lib/scheduler`;
+  features plug in via `install(deps)` and registries, never import `sync`; one strings catalog
+  `src/ui/strings/en.ts`; S1 owns the security gate, Q2 is accessibility only. D2 proposals accepted: radial hub
+  44 pt (components.md §5.3), bare `R` → `palette.radial` (PRD §6.3, ADR-0006 amended), library `?q=` param
+  (ADR-0002 amended), Drive-folder-trashed / update-required / finger-draw tip strings (ia.md §8), title hidden
+  below 860 pt; Stage Manager safe-area check moved to H1.
+- B0: licence exception approved for dev-only `caniuse-lite` (CC-BY-4.0); B0 has 4 commits and is finishing ci.
+- Next: A4 architecture review ∥ D3 design review; B0 review + merge; wave 1 (B1a ∥ B2 ∥ U1).

@@ -8,6 +8,8 @@
   to `lib/scheduler` (one per app, also used by storage compaction, sync, search, recognition and thumbnails);
   `main.tsx` may import `sync` for `completeAuthRedirect()` only; the engine receives page docs, UI strings and the
   recording clock by injection, and features plug in through `install(deps)` functions (§3, §9)
+- **Amended:** 2026-12-06 (coordinator, after D2): the library route also accepts an optional `?q=<text>` search
+  parameter (§4) so a search survives reload and Back; it is not a new route
 - **Date:** 2026-12-06
 - **Deciders:** coordinator
 - **Inputs:** ADR-0001; `docs/research/web-pencil-platform.md` (R4a: §1 Pointer Events, §2 rendering cadence, §3
@@ -106,7 +108,7 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 
 ### 4. App shell, routing and state
 - **Hash routing** with a small in-house router (`app/router`), because hosting is undecided and static hosts may
-  lack SPA fallbacks: `#/` library (with `?folder=`, `#/tag/<id>`, `#/starred`, `#/recent`, `#/trash`),
+  lack SPA fallbacks: `#/` library (with `?folder=` and `?q=`, `#/tag/<id>`, `#/starred`, `#/recent`, `#/trash`),
   `#/n/<notebookId>` editor (with `?page=<pageId>`), `#/settings/<section>`. The OAuth redirect fragment is parsed
   and removed in `main.tsx` before the router starts (ADR-0004).
 - **Three kinds of state, never mixed:**
