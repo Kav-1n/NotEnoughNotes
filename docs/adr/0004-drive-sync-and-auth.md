@@ -102,6 +102,7 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 | then | payload: a Yjs **V2** update (log) or `encodeStateAsUpdateV2` state (snapshot) |
 
 > Amended 2026-12-06 (A4 F4): snapshot header gains `forceApply?: true`.
+> Amended 2026-12-07 (B11 rulings): gunzip is capped at 64 MiB per payload.
 
 - `forceApply?: true` (snapshots only) marks a recovery snapshot (§10) or a *Use a new folder* snapshot (§3). Such a
   snapshot is never skipped (§8); every device downloads and applies it.
@@ -111,12 +112,15 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 - The decoder returns `ok`, `unsupported` (newer container version, unknown codec or flag) or `corrupt` (bad magic,
   truncation, hash mismatch, invalid header, payload that fails to decode in a scratch `Y.Doc`). It never throws and
   never allocates more than the stored length allows.
+- Gunzip streams and aborts as `corrupt` once a payload's decompressed size passes 64 MiB (the ADR-0003 §10 `.ybin`
+  cap reused), so a small hostile file cannot exhaust memory.
 - Breaking format changes create `sync/v2/`; an app that finds a format it does not support stops writing it and
   shows "Update NotEnoughNotes to sync".
 
 ### 5. Local bookkeeping (IndexedDB, ADR-0003 §5 stores)
 > Amended 2026-12-06 (A4 F2): `lastLocalAt` is a full `HlcTimestamp` from `userEdit: true` ops, never lowered.
 > Amended 2026-12-06 (A4 F4): local purge deletes the doc's `sync` record.
+> Amended 2026-12-07 (B11 rulings): additive meta key `sync.purgeTrashed`.
 
 - **`sync`** (key `docId`): `{ docId, uploadedOpId, compactedLocalThrough, syncedSV, applied: fileId[], pending?,
   pendingSnap?, lastLocalAt: HlcTimestamp | null, problem? }`. A local purge deletes the record together with
@@ -136,7 +140,8 @@ Log and snapshot files share one binary container; blobs are stored as their raw
   problem? }`.
 - **`meta`** (device-only): `auth` (§13), `sync.binding` `{ sub, email, rootId }`, `sync.folders`,
   `sync.pageToken`, `sync.idPool` (pre-generated file ids), `sync.counter`, `sync.lastReconcileAt`,
-  `sync.lastPullAt`.
+  `sync.lastPullAt`, `sync.purgeTrashed` (additive: Drive-trash progress of a local purge, §10, so a restarted
+  sweep skips files it already trashed).
 
 ### 6. Push
 > Amended 2026-12-06 (A4 F2): `seed` ops never make a doc dirty; seed structs reach Drive only inside other uploads.
@@ -368,6 +373,7 @@ explicitly approves hosting one.
 
 ### 14. Status and UI contract (`SYNC-3`)
 > Amended 2026-12-06 (A4 additional 1): six global states unchanged; per-notebook problems are badges plus one popover row; announcements are polite only.
+> Amended 2026-12-07 (B11 rulings): followers mirror the leader's status over the `nen-sync-status` channel.
 
 | State | Meaning |
 |---|---|
@@ -387,15 +393,21 @@ explicitly approves hosting one.
   never set `error`.
 - Transitions to `error`, `reconnect` and `offline` are announced to assistive technologies with polite
   announcements only (never assertive); `syncing` flicker is not announced.
+- **Status across tabs:** only the leader (§12) runs cycles. It posts its status snapshot on the `nen-sync-status`
+  `BroadcastChannel` (codes, counts and timestamps only; never a token, header, title or payload). Followers mirror
+  it; after two poll intervals without a leader message they compute their status locally from `meta` and `sync`.
 
 ### 15. Module structure (`src/sync/`)
+> Amended 2026-12-07 (B11 rulings): `SyncHandle`; fast-check arbitraries and the device factory move to
+> `src/test/sync/`.
 | Path | Contents |
 |---|---|
 | `drive/` | `DriveClient`: typed REST over `fetch` (create multipart/resumable, get, media with `Range`, list, update, delete, generateIds, changes, userinfo), error classes, backoff, timeouts, `AbortSignal` |
 | `auth/` | `AuthProvider` interface; `WebTokenAuth` (§13.1), `WebCodeAuth` (§13.3, only if SP1 passes), `NativeAuth` (§13.2 via `platform`); `completeAuthRedirect()` for `main.tsx` |
 | `format/` | container codec, names, `appProperties` schema, device file schema, README text |
 | `engine/` | `SyncEngine`, push, pull, reconcile, compactor, blobs, purge, status store |
-| `testing/` | `FakeDrive` (in-memory Drive v3 behind a `fetch` handler), multi-device simulator, fast-check arbitraries |
+| `testing/` | `FakeDrive` (Drive v3 behind a `fetch` handler), `FakeAuth` and other fakes, simulator core |
+| `src/test/sync/` | fast-check arbitraries and the simulated-device factory (test-only, outside `src/sync/`) |
 | `config.ts`, `index.ts` | constants (§12); public API |
 
 ```ts
@@ -414,7 +426,18 @@ interface AuthProvider {
   renewSilently(): Promise<'renewed' | 'navigating' | 'unavailable'>;
   signIn(): Promise<void>; signOut(): Promise<void>;    // user gesture; may navigate
 }
+interface SyncHandle {                                  // returned by createSyncEngine(deps)
+  readonly engine: SyncEngine;
+  pushOnHide(): Promise<'pushed' | 'nothing' | 'timedOut' | 'notLeader'>;
+  resolve(action: 'restoreFolder' | 'useNewFolder' | 'repair' | 'retryNow' | 'adoptAccount'): Promise<void>;
+  writeExport(notebookId: string, title: string, pdf: Blob): Promise<void>;
+  dispose(): Promise<void>;
+}
 ```
+- `SyncHandle` keeps `SyncEngine` as accepted and carries the extra entry points. `pushOnHide()` first awaits
+  `docStore.flush()`, then runs one push bounded to 4 s directly (§6, §12). A tab that is not the leader tries the
+  `nen-sync` lock with `ifAvailable` for that push only, and returns `'notLeader'` when the lock is unavailable.
+  `resolve('adoptAccount')` runs only after the user confirms the §10 different-account prompt.
 - Dependencies follow ADR-0002 §2 (`storage`, `model`, `platform`, `lib`, `yjs`). Sync runs on the main thread in
   scheduler slices (ADR-0002 §3); hashing, compression and network are asynchronous.
 - **Device file** (`devices/<deviceId>.json`, written ≤ 1 per hour and on version change): `{ deviceId, name,
@@ -463,6 +486,7 @@ P2 work starts.
 > Amended 2026-12-06 (A4 F2): amendments list names `HlcTimestamp`, `userEdit` and the `seed` origin.
 > Amended 2026-12-06 (A4 F4): B11 follow-up names the skipping conditions and the purge sweep.
 > Amended 2026-12-06 (A4 F5): B2 follow-up adds the `committed` broadcast; B11 adds visible-tab leadership.
+> Amended 2026-12-07 (B11 rulings): SP1 moves from B11 to B11w (sign-in, push-on-hide wiring and sync UI).
 
 - **Positive:** no write can be lost to a concurrent writer; any device can be lost or replaced; the user owns a
   readable folder with a README and PDF exports; works offline indefinitely; no server and no cost; every failure
@@ -479,11 +503,13 @@ P2 work starts.
   shows that media downloads redirect to `*.googleusercontent.com`, ADR-0002 §10 `connect-src` is amended.
 - **Follow-ups:** B2 builds the `sync`/`blobSync` stores and the `DocStore` hooks (append remote ops with bookkeeping
   in one transaction, broadcast every `ops` write and a `committed` message after every `ops` commit, `lastLocalAt`
-  as `HlcTimestamp`, `sync[docId]` deleted on local purge). B11 implements this ADR against `FakeDrive`
-  (including SP1, the §8 skipping conditions, the §10 sweep and visible-tab leadership). ADR-0006 defines the `PlatformBridge` auth and visibility hooks. D2/B13 design the status chip,
+  as `HlcTimestamp`, `sync[docId]` deleted on local purge). B11 implements this ADR headlessly against `FakeDrive`
+  (the §8 skipping conditions, the §10 sweep and visible-tab leadership); B11w wires it into the app (sign-in,
+  push-on-hide, status UI) and owns SP1. B11v adds versions and backups (§11). ADR-0006 defines the
+  `PlatformBridge` auth and visibility hooks. D2/B13 design the status chip,
   popover and Settings → Sync & storage. Q3 runs the sync torture tests. H1 runs the real-device checks.
 - **Needs the user:** the Google Cloud project, consent screen, Web client (and later iOS client), publishing to
-  Production (SP1/B11), and the hosting origin for redirect URIs (H1).
+  Production (SP1/B11w), and the hosting origin for redirect URIs (H1).
 
 ## Verification
 - **`FakeDrive`** (Vitest and Playwright via `page.route`): files.create (multipart, resumable, client-chosen ids,
@@ -527,3 +553,7 @@ P2 work starts.
   userinfo and `binding.sub` before sync; no-referrer meta in `index.html`.
 - 2026-12-06 · A4 additional 1 · §14 · six states unchanged; per-notebook problems are card/row badges plus one
   popover row, never a seventh state or `error`; announcements polite only.
+- 2026-12-07 · coordinator (B11 rulings) · §4, §5, §14, §15, Consequences · gunzip capped at 64 MiB per payload
+  (`corrupt` above); additive meta key `sync.purgeTrashed`; followers mirror the leader over `nen-sync-status` and
+  compute locally after two poll intervals; `SyncHandle` (`pushOnHide` flushes first, `'notLeader'` without the
+  lock); arbitraries and device factory in `src/test/sync/`; SP1 owned by B11w; B11v named for §11.

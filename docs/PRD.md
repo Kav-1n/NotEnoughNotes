@@ -262,32 +262,34 @@
   - Playwright (network audit): Model files come only from our own origin (never `huggingface.co`) and are runtime-cached, never precached; once cached, line segmentation, inference, and indexing emit zero network requests.
   - Vitest + Playwright: The in-house TrOCR pipeline on `onnxruntime-web` (ADR-0005 §6) runs debounced on idle in a Web Worker over changed lines only, keeping ink JS ≤ 4 ms p95.
 
-### 5.11 Google Drive Sync, Backup, Trash & Versions (`SYNC` — Owners: `B2`, `B11`)
+### 5.11 Google Drive Sync, Backup, Trash & Versions (`SYNC` — Owners: `B2`, `B11`, `B11w`, `B11v`)
 
 > Amended 2026-12-06 (A4 F12): `SYNC-1` requests `navigator.storage.persist()` asynchronously after first render, and again from Settings.
 > Amended 2026-12-06 (A4 additional 2): `SYNC-3` indicator states are Off, Syncing, Synced, Offline, Reconnect and Error (ADR-0004 §14).
+> Amended 2026-12-07 (B11 rulings): `SYNC-2`/`SYNC-3` rows on UI, sign-in or push-on-hide wiring → `B11w`.
+> Amended 2026-12-07 (B11 rulings): `SYNC-4`, `SYNC-5`, `SYNC-6` → `B11v` (versions and backups, after `B11w`).
 
 - **`SYNC-1` — Crash-Safe Local-First Persistence** (`P0` · `B2`): *As a writer, I want every finished stroke committed locally before any network sync.*
   - Vitest (benchmark + crash injection): Finished strokes commit to IndexedDB (`ops`) in ≤ 50 ms p95 on `pointerup`; crashing at any boundary loses at most the single in-progress stroke and replays ops idempotently on restart.
   - Vitest: WebKit IndexedDB `UnknownError`/`InvalidStateError` triggers automatic reopen-and-retry without op loss.
   - Playwright: Requests `navigator.storage.persist()` asynchronously at launch after first render, offers it again from Settings, and displays status in Settings (`SET-2`) (ADR-0003 §5).
-- **`SYNC-2` — Google Sign-In & Two-Way Drive Sync** (`P0` · `B11`): *As a user, I want everything synced conflict-free to visible `NotEnoughNotes/` in my own Drive.*
-  - Vitest (Fake Drive v3 + `fast-check`, `Q3`): Multi-device offline edits under faults (5xx, 429, duplicate creates, stale lists, truncated downloads) converge bit-identically with **0 lost strokes** and verified `sha256` hashes.
-  - Vitest: Uses non-sensitive `drive.file` scope and the layout `NotEnoughNotes/README.txt` (explains the folder; includes "Made by Kav1n"), `NotEnoughNotes/Exports/` (human-readable PDF exports) and `NotEnoughNotes/sync/v1/{devices,log,snap,blobs}` (machine data, not for manual editing); immutable/single-writer files only; refuses writes to newer `schemaVersion` ("Update app to sync").
-  - Playwright: Google Sign-In (redirect-based Google OAuth with `drive.file` scope in the PWA and desktop browsers; `ASWebAuthenticationSession` + PKCE in the native shell, `APP-2`) syncs folders, notebooks, tags, blobs, and audio automatically.
-- **`SYNC-3` — Quiet Status, Reconnect & Recovery** (`P0` · `B11`): *As a user, I want quiet sync status, non-modal reconnect, 2-layer Trash, and PDF backup exports.*
-  - Playwright: Quiet indicator shows one of six states, `Off` / `Syncing` / `Synced` / `Offline` / `Reconnect` / `Error` (ADR-0004 §14); popover shows account, last sync, and pending count; per-notebook problems (quarantined, or read-only because of a newer schema) are badges on that notebook's card and row plus one problem row in the popover, never a seventh state.
-  - Playwright: The PWA access token lasts 1 hour and there is no refresh token; silent renewal is a top-level `prompt=none` redirect run only at a safe idle moment (changes waiting to upload, no pen/finger contact, no recording, no focused text box, all local writes flushed); otherwise a non-modal "Reconnect" chip appears; writing is never blocked and local saving never depends on sign-in.
-  - Vitest + Playwright: Permanent Trash purge soft-trashes remote Drive files (`trashed: true`) first; "Export PDF Backups" writes readable vector PDFs locally or to `NotEnoughNotes/Exports/`.
-- **`SYNC-4` — Version History ("Restore as Copy")** (`P1` · `B11`): *As a user, I can restore an older snapshot as a new copy without losing current edits.*
+- **`SYNC-2` — Google Sign-In & Two-Way Drive Sync** (`P0` · `B11`, `B11w`): *As a user, I want everything synced conflict-free to visible `NotEnoughNotes/` in my own Drive.*
+  - Vitest (`B11`; Fake Drive v3 + `fast-check`, `Q3`): Multi-device offline edits under faults (5xx, 429, duplicate creates, stale lists, truncated downloads) converge bit-identically with **0 lost strokes** and verified `sha256` hashes.
+  - Vitest (`B11`): Uses non-sensitive `drive.file` scope and the layout `NotEnoughNotes/README.txt` (explains the folder; includes "Made by Kav1n"), `NotEnoughNotes/Exports/` (human-readable PDF exports) and `NotEnoughNotes/sync/v1/{devices,log,snap,blobs}` (machine data, not for manual editing); immutable/single-writer files only; refuses writes to newer `schemaVersion` ("Update app to sync").
+  - Playwright (`B11w`): Google Sign-In (redirect-based Google OAuth with `drive.file` scope in the PWA and desktop browsers; `ASWebAuthenticationSession` + PKCE in the native shell, `APP-2`) syncs folders, notebooks, tags, blobs, and audio automatically.
+- **`SYNC-3` — Quiet Status, Reconnect & Recovery** (`P0` · `B11`, `B11w`): *As a user, I want quiet sync status, non-modal reconnect, 2-layer Trash, and PDF backup exports.*
+  - Playwright (`B11w`): Quiet indicator shows one of six states, `Off` / `Syncing` / `Synced` / `Offline` / `Reconnect` / `Error` (ADR-0004 §14); popover shows account, last sync, and pending count; per-notebook problems (quarantined, or read-only because of a newer schema) are badges on that notebook's card and row plus one problem row in the popover, never a seventh state.
+  - Playwright (`B11w`): The PWA access token lasts 1 hour and there is no refresh token; silent renewal is a top-level `prompt=none` redirect run only at a safe idle moment (changes waiting to upload, no pen/finger contact, no recording, no focused text box, all local writes flushed); otherwise a non-modal "Reconnect" chip appears; writing is never blocked and local saving never depends on sign-in.
+  - Vitest (`B11`, engine) + Playwright (`B11w`, UI): Permanent Trash purge soft-trashes remote Drive files (`trashed: true`) first; "Export PDF Backups" writes readable vector PDFs locally or to `NotEnoughNotes/Exports/`.
+- **`SYNC-4` — Version History ("Restore as Copy")** (`P1` · `B11v`): *As a user, I can restore an older snapshot as a new copy without losing current edits.*
   - Vitest: Compaction keeps latest + daily/weekly/monthly snapshots without deleting uncovered logs.
   - Playwright: Version History lists snapshots; "Restore as Copy" creates an independent restored notebook leaving the current one intact.
   - Playwright: Works offline for cached snapshots and fetches remote snapshots cleanly online.
-- **`SYNC-5` — Full Local Backup (`.nenbackup`)** (`P1` · `B11`): *As a user, I can export and re-import my entire library locally as a portable archive.*
+- **`SYNC-5` — Full Local Backup (`.nenbackup`)** (`P1` · `B11v`): *As a user, I can export and re-import my entire library locally as a portable archive.*
   - Playwright + Vitest: `.nenbackup` exports all notebooks, folders, tags, media, and audio with integrity checksums.
   - Vitest: Importing into empty or populated libraries restores 100% cleanly without duplicating IDs.
   - Playwright: Corrupt `.nenbackup` files abort safely before mutating IndexedDB.
-- **`SYNC-6` — Optional End-to-End Encryption** (`P2` · `B11`): *As a user, I can opt in to encrypt synced Drive files client-side with a passphrase.*
+- **`SYNC-6` — Optional End-to-End Encryption** (`P2` · `B11v`): *As a user, I can opt in to encrypt synced Drive files client-side with a passphrase.*
   - Vitest: AES-256-GCM (random IV/file, PBKDF2-SHA256 ≥ 600k) ensures zero plaintext uploads.
   - Playwright: Opt-in requires explicit acknowledgement that lost passphrases cannot be recovered.
   - Vitest: Wrong passphrase fails cleanly without corrupting local data.
@@ -537,4 +539,8 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 - 2026-12-06 · A4 F9 · §5.8 (`PDF-2`) · Size budget ≤ 180 KB per 1,000 variable-width strokes (≤ 60 KB uniform-width).
 - 2026-12-06 · A4 F12 · §5.11 (`SYNC-1`) · `persist()` requested asynchronously after first render and again from Settings.
 - 2026-12-06 · A4 additional 2 · §5.11 (`SYNC-3`) · Six indicator states (Off, Syncing, Synced, Offline, Reconnect, Error); per-notebook problems are badges, not a state.
+- 2026-12-07 · coordinator (B11 rulings) · §5.11 (`SYNC-2`, `SYNC-3`) · Rows on UI, sign-in or push-on-hide
+  wiring owned by `B11w`; `B11` keeps the headless engine tests (Vitest).
+- 2026-12-07 · coordinator (B11 rulings) · §5.11 (`SYNC-4`, `SYNC-5`, `SYNC-6`) · Owner `B11v` (versions and
+  backups, after `B11w`).
 - 2026-12-06 · B1a review · §5.4 (`SEL-1`), §5.5 (`SHP-1`) · Lasso selects ink by ≥ 60% of stroke length; polygons have 4–8 corners (matches ADR-0002 §7).

@@ -369,6 +369,8 @@ downloads; persistence status; tutorial progress on this device.
 > Amended 2026-12-06 (A4 F13): Trash purge needs `clock.now() - deletedAt.ms >= 30 d` and a non-future `deletedAt`.
 > Amended 2026-12-06 (A4 F14): `.nen`/`.nenbackup` import rejects bad archives before allocating.
 > Amended 2026-12-06 (A4 F15): copy with new ids rewrites notebook and page ids and keeps recording ids.
+> Amended 2026-12-07 (B2w rulings): `.nen` manifest `version: 1`, `totalBytes`, `omitted`; writer in
+> `features/export`.
 
 - **Soft delete everywhere.** Deleting a notebook, folder, page or recording sets `deletedAt` (HLC). The item is
   hidden and listed in Trash for 30 days, and restore clears the field. Ink inside a page is hard-deleted
@@ -399,7 +401,11 @@ downloads; persistence status; tutorial progress on this device.
   restored the same way (ADR-0004).
 - **`.nen` (one notebook) and `.nenbackup` (library, P1)** are ZIP files (`fflate`): `manifest.json` (`format`,
   `version`, app version, `exportedAt`, notebook entries, a doc list, and a blob list with SHA-256 and sizes),
-  `docs/<docId>.ybin` (V2 state) and `blobs/<sha256>`. Import first rejects the archive, before allocating anything,
+  `docs/<docId>.ybin` (V2 state) and `blobs/<sha256>`. The `.nen` manifest also has `version: 1` (the first
+  format), `totalBytes` (the archive's total uncompressed size, which import checks below) and `omitted` (the docs
+  and blobs an export from memory could not read in time, D7; empty otherwise). The writer is
+  `features/export/nen`, loaded lazily so `fflate` stays out of the initial chunk. Import first rejects the archive,
+  before allocating anything,
   when: an entry path is not `manifest.json`, `docs/<docId>.ybin` or `blobs/<sha256>`; `manifest.json` is larger than
   4 MiB; any `.ybin` is larger than 64 MiB uncompressed; or the total uncompressed size exceeds the manifest's
   declaration or 512 MiB. It then verifies every hash, decodes every doc in a scratch `Y.Doc` before writing
@@ -482,3 +488,5 @@ downloads; persistence status; tutorial progress on this device.
 - 2026-12-06 · A4 F14 · §10 · Archive import size and path guards before allocation.
 - 2026-12-06 · A4 F15 · §4, §10 · `open` dedupe and `applyRemote` serialisation; copy-with-new-ids keeps recording ids.
 - 2026-12-06 · coordinator (A4x review) · §2, §4, §5 · Compaction step 3 also aborts when the lowest op read in step 1 is gone (concurrent compaction or purge); `docs.throughOpId`; text `edits` stamps use origin `system` (ADR-0005 §4).
+- 2026-12-07 · coordinator (B2w rulings) · §10 · `.nen` manifest `version: 1`, additive `totalBytes` and
+  `omitted` (export from memory, D7); writer in `features/export/nen` behind a lazy loader.
