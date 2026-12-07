@@ -172,7 +172,8 @@ async function applyRegistry(
     }
     for (const [sha, refs] of registry) {
       const rec = existing.get(sha);
-      const others = full || rec === undefined ? [] : rec.owners.filter((owner) => !scanned.has(owner));
+      const others =
+        full || rec === undefined ? [] : rec.owners.filter((owner) => !scanned.has(owner));
       const owners = [...new Set([...others, ...refs.map((r) => r.notebookId)])].sort();
       const refsLazy = refs.every((r) => r.lazy || r.unrefAt !== undefined);
       const lazy = rec !== undefined && others.length > 0 ? rec.lazy && refsLazy : refsLazy;
@@ -198,7 +199,10 @@ export async function scanAssets(ctx: Ctx, notebookIds: readonly string[]): Prom
 /** Ids of every notebook doc with local state (stored state or ops). */
 export async function localNotebookIds(ctx: Ctx): Promise<string[]> {
   const docIds = await ctx.deps.store.tx(['docs', 'ops'], 'readonly', async (t) => {
-    const [keys, ops] = await Promise.all([t.objectStore('docs').getAllKeys(), t.objectStore('ops').getAll()]);
+    const [keys, ops] = await Promise.all([
+      t.objectStore('docs').getAllKeys(),
+      t.objectStore('ops').getAll(),
+    ]);
     return new Set<string>([...keys, ...ops.map((op) => op.docId)]);
   });
   return [...docIds]
@@ -270,7 +274,12 @@ function withoutTransient(rec: BlobSyncRecord): Omit<BlobSyncRecord, 'session' |
   return rest;
 }
 
-async function markUploaded(ctx: Ctx, sha: string, fileId: string, fallback: BlobSyncRecord): Promise<void> {
+async function markUploaded(
+  ctx: Ctx,
+  sha: string,
+  fileId: string,
+  fallback: BlobSyncRecord,
+): Promise<void> {
   await putRow(ctx, sha, (rec) => ({
     ...withoutTransient(rec ?? fallback),
     state: 'uploaded',
@@ -281,7 +290,10 @@ async function markUploaded(ctx: Ctx, sha: string, fileId: string, fallback: Blo
 
 // --- Upload ---------------------------------------------------------------------------------------------
 
-async function readLocalBytes(ctx: Ctx, sha: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
+async function readLocalBytes(
+  ctx: Ctx,
+  sha: string,
+): Promise<{ bytes: Uint8Array; mime: string } | null> {
   const blob = await ctx.deps.blobStore.get(sha);
   if (blob === null) {
     return null;
@@ -311,7 +323,9 @@ function blobCallbacks(ctx: Ctx, sha: string): UploadCallbacks {
       });
     },
     loadSession: async (fileId) => {
-      const rec = await store.tx(['blobSync'], 'readonly', async (t) => t.objectStore('blobSync').get(sha));
+      const rec = await store.tx(['blobSync'], 'readonly', async (t) =>
+        t.objectStore('blobSync').get(sha),
+      );
       return rec?.fileId === fileId && rec.session !== undefined ? rec.session : null;
     },
     saveSession: async (fileId, session) => {
@@ -327,12 +341,21 @@ function blobCallbacks(ctx: Ctx, sha: string): UploadCallbacks {
 }
 
 /** Uploads one blob row (dedupe → persisted `uploading` → confirmed upload). */
-async function uploadOne(ctx: Ctx, sha: string, row: BlobSyncRecord, blobsFolder: string): Promise<void> {
+async function uploadOne(
+  ctx: Ctx,
+  sha: string,
+  row: BlobSyncRecord,
+  blobsFolder: string,
+): Promise<void> {
   const local = await readLocalBytes(ctx, sha);
   if (local === null) {
     // The bytes are gone or damaged locally: another device may still upload them.
     ctx.diag('sync.blobMissing');
-    await putRow(ctx, sha, (rec) => ({ ...withoutTransient(rec ?? row), state: 'remote', attempts: 0 }));
+    await putRow(ctx, sha, (rec) => ({
+      ...withoutTransient(rec ?? row),
+      state: 'remote',
+      attempts: 0,
+    }));
     return;
   }
   const existing = await findBlobFiles(ctx, sha);
@@ -416,7 +439,9 @@ export async function uploadBlobs(ctx: Ctx): Promise<Set<string>> {
       if (isGlobalFailure(error)) {
         throw error;
       }
-      ctx.diag('sync.blobUploadFailed', { code: error instanceof DriveError ? error.code : 'error' });
+      ctx.diag('sync.blobUploadFailed', {
+        code: error instanceof DriveError ? error.code : 'error',
+      });
       const attempts = row.attempts + 1;
       await putRow(ctx, sha, (rec) => (rec === undefined ? null : { ...rec, attempts }));
       if (attempts < CORRUPT_RETRY_LIMIT) {
@@ -437,7 +462,10 @@ async function downloadRanged(ctx: Ctx, fileId: string, size: number): Promise<U
     ctx.alive();
     const end = Math.min(size, offset + BLOB_RANGE_THRESHOLD_BYTES) - 1;
     try {
-      const { value } = await ctx.drive.getMedia(fileId, { signal: ctx.signal, range: [offset, end] });
+      const { value } = await ctx.drive.getMedia(fileId, {
+        signal: ctx.signal,
+        range: [offset, end],
+      });
       if (value.byteLength === 0 || offset + value.byteLength > size) {
         throw new RetryableError(null, 'range');
       }
@@ -493,7 +521,12 @@ async function fetchRemote(ctx: Ctx, sha: string): Promise<RemoteBlob> {
   return corrupt ? { status: 'corrupt' } : { status: 'missing' };
 }
 
-async function storeDownloaded(ctx: Ctx, sha: string, bytes: Uint8Array, file: DriveFile): Promise<void> {
+async function storeDownloaded(
+  ctx: Ctx,
+  sha: string,
+  bytes: Uint8Array,
+  file: DriveFile,
+): Promise<void> {
   const mime = file.mimeType ?? OCTET;
   await ctx.deps.blobStore.put(new Blob([new Uint8Array(bytes)], { type: mime }), mime);
   await putRow(ctx, sha, (rec) => ({
@@ -542,7 +575,9 @@ export async function downloadBlobs(ctx: Ctx): Promise<number> {
       if (isGlobalFailure(error)) {
         throw error;
       }
-      ctx.diag('sync.blobDownloadFailed', { code: error instanceof DriveError ? error.code : 'error' });
+      ctx.diag('sync.blobDownloadFailed', {
+        code: error instanceof DriveError ? error.code : 'error',
+      });
       if (error instanceof RetryableError) {
         break;
       }
@@ -570,7 +605,10 @@ export interface BlobMaintenance {
 }
 
 function isLiveRef(ref: AssetRef, purged: ReadonlySet<string>, now: number): boolean {
-  return !purged.has(ref.notebookId) && (ref.unrefAt === undefined || now - ref.unrefAt <= REMOTE_BLOB_GC_AGE_MS);
+  return (
+    !purged.has(ref.notebookId) &&
+    (ref.unrefAt === undefined || now - ref.unrefAt <= REMOTE_BLOB_GC_AGE_MS)
+  );
 }
 
 /**
@@ -653,7 +691,14 @@ export async function maintainRemoteBlobs(ctx: Ctx, input: BlobMaintenance): Pro
  */
 export function createCanCollect(store: LocalStore): (sha256: string) => Promise<boolean> {
   return async (sha256) => {
-    const rec = await store.tx(['blobSync'], 'readonly', async (t) => t.objectStore('blobSync').get(sha256));
-    return rec === undefined || rec.state === 'uploaded' || rec.state === 'present' || rec.state === 'remote';
+    const rec = await store.tx(['blobSync'], 'readonly', async (t) =>
+      t.objectStore('blobSync').get(sha256),
+    );
+    return (
+      rec === undefined ||
+      rec.state === 'uploaded' ||
+      rec.state === 'present' ||
+      rec.state === 'remote'
+    );
   };
 }

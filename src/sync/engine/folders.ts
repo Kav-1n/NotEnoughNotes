@@ -39,7 +39,11 @@ interface DirSpec {
 
 const DIRS: Readonly<Record<FolderKey, DirSpec>> = {
   sync: { name: 'sync', parent: 'root', dir: 'sync' },
-  v1: { name: `v${String(SYNC_FORMAT_VERSION)}`, parent: 'sync', dir: `v${String(SYNC_FORMAT_VERSION)}` },
+  v1: {
+    name: `v${String(SYNC_FORMAT_VERSION)}`,
+    parent: 'sync',
+    dir: `v${String(SYNC_FORMAT_VERSION)}`,
+  },
   devices: { name: 'devices', parent: 'v1', dir: 'devices' },
   log: { name: 'log', parent: 'v1', dir: 'log' },
   snap: { name: 'snap', parent: 'v1', dir: 'snap' },
@@ -47,7 +51,15 @@ const DIRS: Readonly<Record<FolderKey, DirSpec>> = {
   exports: { name: 'Exports', parent: 'root', dir: 'exports' },
 };
 
-const CREATE_ORDER: readonly FolderKey[] = ['sync', 'v1', 'devices', 'log', 'snap', 'blobs', 'exports'];
+const CREATE_ORDER: readonly FolderKey[] = [
+  'sync',
+  'v1',
+  'devices',
+  'log',
+  'snap',
+  'blobs',
+  'exports',
+];
 
 export function byCreated(a: DriveFile, b: DriveFile): number {
   const ta = a.createdTime ?? '';
@@ -87,7 +99,10 @@ async function setBoundRoot(t: LocalTx<'readwrite'>, rootId: string): Promise<vo
   }
 }
 
-function resolveDirs(rootId: string, dirs: readonly DriveFile[]): Partial<Record<FolderKey, string>> {
+function resolveDirs(
+  rootId: string,
+  dirs: readonly DriveFile[],
+): Partial<Record<FolderKey, string>> {
   const out: Partial<Record<FolderKey, string>> = {};
   const sorted = [...dirs].sort(byCreated);
   for (const key of CREATE_ORDER) {
@@ -97,7 +112,9 @@ function resolveDirs(rootId: string, dirs: readonly DriveFile[]): Partial<Record
       continue;
     }
     const match = sorted.find(
-      (f) => parseAppProperties(f.appProperties)?.dir === spec.dir && (f.parents ?? []).includes(parentId),
+      (f) =>
+        parseAppProperties(f.appProperties)?.dir === spec.dir &&
+        (f.parents ?? []).includes(parentId),
     );
     if (match !== undefined) {
       out[key] = match.id;
@@ -119,7 +136,10 @@ async function createFolderIfMissing(
 ): Promise<void> {
   ctx.alive();
   try {
-    await ctx.drive.createFolder({ id, name, parents, appProperties: props }, { signal: ctx.signal });
+    await ctx.drive.createFolder(
+      { id, name, parents, appProperties: props },
+      { signal: ctx.signal },
+    );
   } catch (error) {
     if (!(error instanceof ConflictError)) {
       throw error;
@@ -144,7 +164,13 @@ async function ensureDirs(
     if (parentId === undefined) {
       throw new Error(`sync folders: parent of ${key} is missing`);
     }
-    await createFolderIfMissing(ctx, id, spec.name, [parentId], buildAppProperties({ k: 'dir', dir: spec.dir }));
+    await createFolderIfMissing(
+      ctx,
+      id,
+      spec.name,
+      [parentId],
+      buildAppProperties({ k: 'dir', dir: spec.dir }),
+    );
     ids[key] = id;
   }
   if (!isComplete(ids)) {
@@ -187,11 +213,23 @@ export async function createRootFromPlan(ctx: Ctx): Promise<void> {
     ctx.step('folders:plan');
   }
   const fixed = plan;
-  await createFolderIfMissing(ctx, fixed.root, ROOT_FOLDER_NAME, [], buildAppProperties({ k: 'root' }));
+  await createFolderIfMissing(
+    ctx,
+    fixed.root,
+    ROOT_FOLDER_NAME,
+    [],
+    buildAppProperties({ k: 'root' }),
+  );
   for (const key of CREATE_ORDER) {
     const spec = DIRS[key];
     const parentId = spec.parent === 'root' ? fixed.root : fixed[spec.parent];
-    await createFolderIfMissing(ctx, fixed[key], spec.name, [parentId], buildAppProperties({ k: 'dir', dir: spec.dir }));
+    await createFolderIfMissing(
+      ctx,
+      fixed[key],
+      spec.name,
+      [parentId],
+      buildAppProperties({ k: 'dir', dir: spec.dir }),
+    );
   }
   ctx.alive();
   try {
@@ -251,68 +289,79 @@ export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<v
     }
   }
   ctx.alive();
-  ctx.folders = await store.tx(['docs', 'ops', 'sync', 'blobSync', 'meta'], 'readwrite', async (t) => {
-    const [docKeys, ops, syncs] = await Promise.all([
-      t.objectStore('docs').getAllKeys(),
-      t.objectStore('ops').getAll(),
-      t.objectStore('sync').getAll(),
-    ]);
-    const withState = new Set<string>(docKeys.map(String));
-    for (const op of ops) {
-      withState.add(op.docId);
-    }
-    for (const rec of syncs) {
-      const { pending: _pending, pendingSnap: _snap, problem, ...rest } = rec;
-      const kept = readProblem(problem).newerSchema;
-      const encoded = encodeProblem({ quarantined: [], unsupported: [], newerSchema: kept });
-      const next: SyncRecord = {
-        ...rest,
-        syncedSV: new Uint8Array(0),
-        applied: [],
-        ...(encoded !== undefined ? { problem: encoded } : {}),
-      };
-      await t.objectStore('sync').put(next);
-    }
-    const blobSync = t.objectStore('blobSync');
-    let cursor = await blobSync.openCursor();
-    while (cursor !== null) {
-      const row = cursor.value;
-      const sha = cursor.key;
-      if (row.state !== 'local' && row.state !== 'remote') {
-        const { fileId: _fileId, session: _session, ...rest } = row;
-        const next: BlobSyncRecord = { ...rest, state: present.has(sha) ? 'local' : 'remote', attempts: 0 };
-        await cursor.update(next);
+  ctx.folders = await store.tx(
+    ['docs', 'ops', 'sync', 'blobSync', 'meta'],
+    'readwrite',
+    async (t) => {
+      const [docKeys, ops, syncs] = await Promise.all([
+        t.objectStore('docs').getAllKeys(),
+        t.objectStore('ops').getAll(),
+        t.objectStore('sync').getAll(),
+      ]);
+      const withState = new Set<string>(docKeys.map(String));
+      for (const op of ops) {
+        withState.add(op.docId);
       }
-      cursor = await cursor.continue();
-    }
-    const current = readFolders(await metaGet(t, 'sync.folders'));
-    const reseed = sortDocIds([...withState].filter((id) => isDocId(id)), ctx);
-    const value: FoldersRecord = options.adopt
-      ? { ...EMPTY_FOLDERS, reseed }
-      : {
-          ...current,
-          rootId: options.rootId,
-          ids: null,
-          plan: options.newFolder === true ? null : current.plan,
-          reseed,
+      for (const rec of syncs) {
+        const { pending: _pending, pendingSnap: _snap, problem, ...rest } = rec;
+        const kept = readProblem(problem).newerSchema;
+        const encoded = encodeProblem({ quarantined: [], unsupported: [], newerSchema: kept });
+        const next: SyncRecord = {
+          ...rest,
+          syncedSV: new Uint8Array(0),
+          applied: [],
+          ...(encoded !== undefined ? { problem: encoded } : {}),
         };
-    await metaPut(t, 'sync.folders', value);
-    await metaDelete(t, 'sync.lastReconcileAt');
-    await metaDelete(t, 'sync.pageToken');
-    if (options.adopt !== undefined) {
-      await metaDelete(t, 'sync.idPool');
-      await metaPut(t, 'sync.binding', { sub: options.adopt.sub, email: options.adopt.email });
-    } else if (options.rootId !== null) {
-      await setBoundRoot(t, options.rootId);
-    } else if (options.newFolder === true) {
-      // Forget the old root so a crash before the new one exists still creates it (never re-prompts).
-      const binding = readBinding(await metaGet(t, 'sync.binding'));
-      if (binding !== null) {
-        await metaPut(t, 'sync.binding', { sub: binding.sub, email: binding.email });
+        await t.objectStore('sync').put(next);
       }
-    }
-    return value;
-  });
+      const blobSync = t.objectStore('blobSync');
+      let cursor = await blobSync.openCursor();
+      while (cursor !== null) {
+        const row = cursor.value;
+        const sha = cursor.key;
+        if (row.state !== 'local' && row.state !== 'remote') {
+          const { fileId: _fileId, session: _session, ...rest } = row;
+          const next: BlobSyncRecord = {
+            ...rest,
+            state: present.has(sha) ? 'local' : 'remote',
+            attempts: 0,
+          };
+          await cursor.update(next);
+        }
+        cursor = await cursor.continue();
+      }
+      const current = readFolders(await metaGet(t, 'sync.folders'));
+      const reseed = sortDocIds(
+        [...withState].filter((id) => isDocId(id)),
+        ctx,
+      );
+      const value: FoldersRecord = options.adopt
+        ? { ...EMPTY_FOLDERS, reseed }
+        : {
+            ...current,
+            rootId: options.rootId,
+            ids: null,
+            plan: options.newFolder === true ? null : current.plan,
+            reseed,
+          };
+      await metaPut(t, 'sync.folders', value);
+      await metaDelete(t, 'sync.lastReconcileAt');
+      await metaDelete(t, 'sync.pageToken');
+      if (options.adopt !== undefined) {
+        await metaDelete(t, 'sync.idPool');
+        await metaPut(t, 'sync.binding', { sub: options.adopt.sub, email: options.adopt.email });
+      } else if (options.rootId !== null) {
+        await setBoundRoot(t, options.rootId);
+      } else if (options.newFolder === true) {
+        // Forget the old root so a crash before the new one exists still creates it (never re-prompts).
+        const binding = readBinding(await metaGet(t, 'sync.binding'));
+        if (binding !== null) {
+          await metaPut(t, 'sync.binding', { sub: binding.sub, email: binding.email });
+        }
+      }
+      return value;
+    },
+  );
   ctx.covers.clear();
 }
 
@@ -335,7 +384,9 @@ export async function discoverRoot(ctx: Ctx): Promise<void> {
     const version = formatVersionOf(parseAppProperties(d.appProperties)?.dir);
     return version !== null && version > SYNC_FORMAT_VERSION;
   });
-  const live = roots.value.filter((f) => parseAppProperties(f.appProperties)?.k === 'root' && f.trashed !== true);
+  const live = roots.value.filter(
+    (f) => parseAppProperties(f.appProperties)?.k === 'root' && f.trashed !== true,
+  );
   live.sort(byCreated);
   let rootId = live[0]?.id ?? null;
   if (rootId === null) {
@@ -366,7 +417,8 @@ export async function discoverRoot(ctx: Ctx): Promise<void> {
   }
   const found = resolveDirs(rootId, dirs.value);
   const ids = isComplete(found) ? found : await ensureDirs(ctx, rootId, found);
-  const sameIds = ctx.folders.ids !== null && CREATE_ORDER.every((key) => ctx.folders.ids?.[key] === ids[key]);
+  const sameIds =
+    ctx.folders.ids !== null && CREATE_ORDER.every((key) => ctx.folders.ids?.[key] === ids[key]);
   if (ctx.folders.rootId !== rootId || !sameIds) {
     const fixedRoot = rootId;
     ctx.alive();

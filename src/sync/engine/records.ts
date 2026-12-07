@@ -113,23 +113,33 @@ export function readProblem(raw: unknown): DocProblem {
   }
   return {
     quarantined: entries(raw.quarantined, (item) =>
-      typeof item.fileId === 'string' && typeof item.reason === 'string' && typeof item.at === 'number'
+      typeof item.fileId === 'string' &&
+      typeof item.reason === 'string' &&
+      typeof item.at === 'number'
         ? { fileId: item.fileId, reason: item.reason, at: item.at }
         : null,
     ),
     unsupported: entries(raw.unsupported, (item) =>
-      typeof item.fileId === 'string' && typeof item.reason === 'string' && typeof item.app === 'string'
+      typeof item.fileId === 'string' &&
+      typeof item.reason === 'string' &&
+      typeof item.app === 'string'
         ? { fileId: item.fileId, reason: item.reason, app: item.app }
         : null,
     ),
     newerSchema:
-      typeof raw.newerSchema === 'number' && Number.isInteger(raw.newerSchema) ? raw.newerSchema : null,
+      typeof raw.newerSchema === 'number' && Number.isInteger(raw.newerSchema)
+        ? raw.newerSchema
+        : null,
   };
 }
 
 /** `undefined` when there is nothing to record (the field is then omitted). */
 export function encodeProblem(problem: DocProblem): unknown {
-  if (problem.quarantined.length === 0 && problem.unsupported.length === 0 && problem.newerSchema === null) {
+  if (
+    problem.quarantined.length === 0 &&
+    problem.unsupported.length === 0 &&
+    problem.newerSchema === null
+  ) {
     return undefined;
   }
   return {
@@ -141,7 +151,9 @@ export function encodeProblem(problem: DocProblem): unknown {
 }
 
 export function hasProblem(problem: DocProblem): boolean {
-  return problem.quarantined.length > 0 || problem.unsupported.length > 0 || problem.newerSchema !== null;
+  return (
+    problem.quarantined.length > 0 || problem.unsupported.length > 0 || problem.newerSchema !== null
+  );
 }
 
 // --- Pending snapshot -----------------------------------------------------------------------------
@@ -253,7 +265,10 @@ export function readFolders(raw: unknown): FoldersRecord {
   const ids = folderIds(raw.ids);
   const planIds = folderIds(raw.plan);
   const plan =
-    planIds !== null && isRecord(raw.plan) && typeof raw.plan.root === 'string' && typeof raw.plan.readme === 'string'
+    planIds !== null &&
+    isRecord(raw.plan) &&
+    typeof raw.plan.root === 'string' &&
+    typeof raw.plan.readme === 'string'
       ? { ...planIds, root: raw.plan.root, readme: raw.plan.readme }
       : null;
   const device =
@@ -287,7 +302,9 @@ export async function metaDelete(t: LocalTx<'readwrite'>, key: string): Promise<
 }
 
 export function readIdPool(raw: unknown): string[] {
-  return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && x.length > 0) : [];
+  return Array.isArray(raw)
+    ? raw.filter((x): x is string => typeof x === 'string' && x.length > 0)
+    : [];
 }
 
 export function readNumber(raw: unknown): number | null {

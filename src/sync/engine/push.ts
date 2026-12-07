@@ -174,7 +174,10 @@ export async function pushDoc(ctx: Ctx, docId: string): Promise<boolean> {
       return false;
     }
     const header = await headerFor(ctx, docId);
-    const bytes = await encodeContainer(header, built.payload, { kind: 'log', codec: chooseCodec(built.payload) });
+    const bytes = await encodeContainer(header, built.payload, {
+      kind: 'log',
+      codec: chooseCodec(built.payload),
+    });
     await ensureIdPool(ctx, 1);
     ctx.alive();
     pending = await deps.store.tx(['sync', 'meta'], 'readwrite', async (t) => {
@@ -250,7 +253,12 @@ export interface SnapshotRequest {
   readonly supersedes?: readonly string[];
 }
 
-async function uploadPendingSnap(ctx: Ctx, docId: string, snap: PendingSnap, resumed: boolean): Promise<string> {
+async function uploadPendingSnap(
+  ctx: Ctx,
+  docId: string,
+  snap: PendingSnap,
+  resumed: boolean,
+): Promise<string> {
   const { deps } = ctx;
   const ids = ctx.folders.ids;
   if (ids === null) {
@@ -318,7 +326,11 @@ async function uploadPendingSnap(ctx: Ctx, docId: string, snap: PendingSnap, res
  * abort when the doc is dirty; `forceApply` snapshots also back up local ops (`opIdMax`).
  * Returns the confirmed file id, or `null` when nothing was written.
  */
-export async function writeSnapshot(ctx: Ctx, docId: string, request: SnapshotRequest): Promise<string | null> {
+export async function writeSnapshot(
+  ctx: Ctx,
+  docId: string,
+  request: SnapshotRequest,
+): Promise<string | null> {
   const { deps } = ctx;
   const existing = await deps.store.tx(['sync'], 'readonly', async (t) =>
     readPendingSnap((await t.objectStore('sync').get(docId))?.pendingSnap),
@@ -347,7 +359,9 @@ export async function writeSnapshot(ctx: Ctx, docId: string, request: SnapshotRe
   };
   const bytes = await encodeContainer(header, full, { kind: 'snap', codec: chooseCodec(full) });
   const sha = await sha256Hex(bytes);
-  const opIdMax = request.forceApply ? Math.max(maxOpId(snapshot), snapshot.sync.compactedLocalThrough) : 0;
+  const opIdMax = request.forceApply
+    ? Math.max(maxOpId(snapshot), snapshot.sync.compactedLocalThrough)
+    : 0;
   const svAfter = Y.encodeStateVectorFromUpdateV2(full);
   await ensureIdPool(ctx, 1);
   ctx.alive();
@@ -380,7 +394,10 @@ export async function writeSnapshot(ctx: Ctx, docId: string, request: SnapshotRe
 /** Docs with unuploaded local changes or a pending log upload (§6.1), in push order. */
 export async function listDirtyDocs(ctx: Ctx): Promise<string[]> {
   const { ops, syncs } = await ctx.deps.store.tx(['ops', 'sync'], 'readonly', async (t) => {
-    const [allOps, allSyncs] = await Promise.all([t.objectStore('ops').getAll(), t.objectStore('sync').getAll()]);
+    const [allOps, allSyncs] = await Promise.all([
+      t.objectStore('ops').getAll(),
+      t.objectStore('sync').getAll(),
+    ]);
     return { ops: allOps, syncs: allSyncs };
   });
   const byDoc = new Map(syncs.map((rec) => [rec.docId, rec]));
@@ -409,11 +426,21 @@ export interface PushResult {
  * pg:*), skipping read-only and newer-schema docs and docs of notebooks whose blobs failed.
  * Uploads are sequential (deviation from "≤ 2 in parallel", recorded in the B11 note).
  */
-export async function pushDocs(ctx: Ctx, deferredNotebooks: ReadonlySet<string>): Promise<PushResult> {
+export async function pushDocs(
+  ctx: Ctx,
+  deferredNotebooks: ReadonlySet<string>,
+): Promise<PushResult> {
   let uploaded = 0;
+  let remaining = 0;
   const reseed = ctx.folders.reseed ?? [];
   for (const docId of reseed) {
     ctx.alive();
+    const reseedNb = await resolveNotebookId(ctx, docId);
+    if (reseedNb !== null && deferredNotebooks.has(reseedNb)) {
+      // Its blobs are not on Drive yet (§6.6 "owned blobs first"): keep it in `reseed`.
+      remaining++;
+      continue;
+    }
     const written = await writeSnapshot(ctx, docId, { forceApply: true });
     if (written === null) {
       await dropReseed(ctx, docId);
@@ -422,7 +449,6 @@ export async function pushDocs(ctx: Ctx, deferredNotebooks: ReadonlySet<string>)
     }
   }
   const dirty = await listDirtyDocs(ctx);
-  let remaining = 0;
   for (const docId of dirty) {
     ctx.alive();
     const nb = await resolveNotebookId(ctx, docId);

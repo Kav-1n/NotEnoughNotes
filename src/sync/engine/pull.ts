@@ -19,7 +19,14 @@ import { type ContainerHeader, verifyAndDecode } from '../format/container';
 import { scanAssets } from './blobs';
 import { type Ctx, hasLocalState, readDocSnapshot, sortDocIds, unionIds } from './context';
 import { byCreated } from './folders';
-import { advanceSV, type DocProblem, encodeProblem, metaGet, metaPut, readProblem } from './records';
+import {
+  advanceSV,
+  type DocProblem,
+  encodeProblem,
+  metaGet,
+  metaPut,
+  readProblem,
+} from './records';
 
 /**
  * Pull (ADR-0004 §7): the change feed from `sync.pageToken`, and the apply path shared with
@@ -59,7 +66,9 @@ export function orderCandidates(ctx: Ctx, list: readonly Candidate[]): Candidate
   const out: Candidate[] = [];
   for (const docId of sortDocIds(byDoc.keys(), ctx)) {
     const group = byDoc.get(docId) ?? [];
-    out.push(...group.filter((c) => c.props.k === 'snap').sort((a, b) => byCreated(b.file, a.file)));
+    out.push(
+      ...group.filter((c) => c.props.k === 'snap').sort((a, b) => byCreated(b.file, a.file)),
+    );
     out.push(...group.filter((c) => c.props.k === 'log').sort((a, b) => byCreated(a.file, b.file)));
   }
   return out;
@@ -95,7 +104,9 @@ async function fetchVerified(ctx: Ctx, cand: Candidate): Promise<Fetched> {
     ctx.alive();
     let bytes: Uint8Array;
     try {
-      bytes = (await ctx.drive.getMedia(file.id, { signal: ctx.signal, expectedBytes: sizeOf(file) })).value;
+      bytes = (
+        await ctx.drive.getMedia(file.id, { signal: ctx.signal, expectedBytes: sizeOf(file) })
+      ).value;
     } catch (error) {
       if (error instanceof NotFoundError) {
         return { status: 'gone' };
@@ -179,7 +190,12 @@ async function quarantine(ctx: Ctx, docId: string, fileId: string, reason: strin
   }));
 }
 
-async function recordUnsupported(ctx: Ctx, docId: string, fileId: string, reason: string): Promise<void> {
+async function recordUnsupported(
+  ctx: Ctx,
+  docId: string,
+  fileId: string,
+  reason: string,
+): Promise<void> {
   ctx.diag('sync.unsupported', { fileId });
   const app = ctx.deps.device.appVersion;
   await updateProblem(ctx, docId, (p) => ({
@@ -210,13 +226,7 @@ function notebookOfCandidate(cand: Candidate): string | null {
 }
 
 export type ApplyOutcome =
-  | 'applied'
-  | 'skipped'
-  | 'already'
-  | 'quarantined'
-  | 'unsupported'
-  | 'gone'
-  | 'purged';
+  'applied' | 'skipped' | 'already' | 'quarantined' | 'unsupported' | 'gone' | 'purged';
 
 /** Applies one remote log or snapshot (§7.3–§7.6). Safe to repeat (S10). */
 export async function applyCandidate(
@@ -227,7 +237,9 @@ export async function applyCandidate(
   const { file, props } = cand;
   const docId = props.doc;
   const { deps } = ctx;
-  const rec = await deps.store.tx(['sync'], 'readonly', async (t) => t.objectStore('sync').get(docId));
+  const rec = await deps.store.tx(['sync'], 'readonly', async (t) =>
+    t.objectStore('sync').get(docId),
+  );
   if (rec?.applied.includes(file.id) === true) {
     return 'already';
   }
@@ -440,7 +452,9 @@ async function processChanges(ctx: Ctx, changes: readonly DriveChange[]): Promis
       if (isOwnFolder(ctx, file.id)) {
         ctx.needsDiscovery = true;
       }
-    } else if ((props.k === 'log' || props.k === 'snap') && props.dev !== ctx.deps.deviceId) {
+    } else if (props.k === 'log' || props.k === 'snap') {
+      // Own files too: they are normally in `applied` already (no download), but a local purge
+      // deletes the sync record, and an undone purge (void marker) must be able to re-apply them.
       const cand = toCandidate(file);
       if (cand !== null) {
         candidates.push(cand);

@@ -89,6 +89,11 @@ export const SNAPSHOT_QUIET_MS = 10 * MINUTE;
 export const LOG_DELETE_MIN_AGE_MS = 1 * DAY;
 /** §8: normally the snapshot author deletes; any device may after 7 days. */
 export const FOREIGN_DELETE_MIN_AGE_MS = 7 * DAY;
+/**
+ * §8 says compaction runs "when idle" without a period; B11 decision: at most one compaction pass
+ * (one listing of the live logs and snapshots) per hour, plus one after every reconciliation.
+ */
+export const COMPACTION_INTERVAL_MS = 1 * HOUR;
 
 // --- ADR-0004 §9 Blobs -------------------------------------------------------------------------
 

@@ -15,7 +15,11 @@ export function readBinding(raw: unknown): SyncBindingRecord | null {
     return null;
   }
   const record = raw as Record<string, unknown>;
-  if (typeof record.sub !== 'string' || record.sub.length === 0 || typeof record.email !== 'string') {
+  if (
+    typeof record.sub !== 'string' ||
+    record.sub.length === 0 ||
+    typeof record.email !== 'string'
+  ) {
     return null;
   }
   return {
@@ -41,7 +45,11 @@ export async function checkBinding(store: LocalStore, account: AuthAccount): Pro
  * Writes `sync.binding`. For the same account an omitted `rootId` keeps the bound root; for a
  * different account the old root is dropped.
  */
-export async function bindAccount(store: LocalStore, account: AuthAccount, rootId?: string): Promise<void> {
+export async function bindAccount(
+  store: LocalStore,
+  account: AuthAccount,
+  rootId?: string,
+): Promise<void> {
   await store.tx(['meta'], 'readwrite', async (t) => {
     const existing = readBinding(await metaGet(t, 'sync.binding'));
     const keptRoot = existing?.sub === account.sub ? existing.rootId : undefined;

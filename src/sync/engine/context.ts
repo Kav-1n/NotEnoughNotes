@@ -5,7 +5,14 @@ import { emptySyncRecord } from '@/storage';
 import { ID_POOL_BATCH, ID_POOL_LOW_WATER } from '../config';
 import type { DriveClient } from '../drive/client';
 import { AbortedError } from '../drive/errors';
-import { type FoldersRecord, EMPTY_FOLDERS, metaGet, metaPut, readIdPool, readNumber } from './records';
+import {
+  type FoldersRecord,
+  EMPTY_FOLDERS,
+  metaGet,
+  metaPut,
+  readIdPool,
+  readNumber,
+} from './records';
 import type { SyncActivityKind, SyncDiagnosticDetail, SyncEngineDeps } from './types';
 
 /**
@@ -140,8 +147,13 @@ export function docRank(docId: string, ctx: Pick<Ctx, 'prioritized' | 'nbOf'>): 
   }
 }
 
-export function sortDocIds(docIds: Iterable<string>, ctx: Pick<Ctx, 'prioritized' | 'nbOf'>): string[] {
-  return [...docIds].sort((a, b) => docRank(a, ctx) - docRank(b, ctx) || (a < b ? -1 : a > b ? 1 : 0));
+export function sortDocIds(
+  docIds: Iterable<string>,
+  ctx: Pick<Ctx, 'prioritized' | 'nbOf'>,
+): string[] {
+  return [...docIds].sort(
+    (a, b) => docRank(a, ctx) - docRank(b, ctx) || (a < b ? -1 : a > b ? 1 : 0),
+  );
 }
 
 /** Notebook id that owns a doc id, from the doc id alone (`nb:`) or the cache (`pg:`). */

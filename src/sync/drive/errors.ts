@@ -22,7 +22,9 @@ export class DriveError extends Error {
   readonly reason: string | null;
 
   constructor(code: DriveErrorCode, status: number | null, reason: string | null) {
-    super(`Drive request failed (${code}${status === null ? '' : ` ${String(status)}`}${reason === null ? '' : ` ${reason}`})`);
+    super(
+      `Drive request failed (${code}${status === null ? '' : ` ${String(status)}`}${reason === null ? '' : ` ${reason}`})`,
+    );
     this.name = 'DriveError';
     this.code = code;
     this.status = status;
@@ -200,7 +202,8 @@ export function parseRetryAfter(value: string | null | undefined, now: number): 
 export function classifyResponse(input: ClassifyInput): DriveError {
   const { status } = input;
   const { reasons, locations, texts } = errorItems(input.body);
-  const reason = reasons.find((r) => r !== 'PERMISSION_DENIED' && r !== 'UNAUTHENTICATED') ?? reasons[0] ?? null;
+  const reason =
+    reasons.find((r) => r !== 'PERMISSION_DENIED' && r !== 'UNAUTHENTICATED') ?? reasons[0] ?? null;
   const retryAfterMs = parseRetryAfter(input.retryAfter, input.now);
   const has = (set: ReadonlySet<string>): boolean => reasons.some((r) => set.has(r));
 

@@ -10,7 +10,10 @@ import { AbortedError, RetryableError } from './errors';
  */
 
 export function backoffDelayMs(attempt: number, random: () => number): number {
-  const cap = Math.min(BACKOFF_MAX_MS, BACKOFF_INITIAL_MS * 2 ** Math.min(Math.max(attempt, 0), 30));
+  const cap = Math.min(
+    BACKOFF_MAX_MS,
+    BACKOFF_INITIAL_MS * 2 ** Math.min(Math.max(attempt, 0), 30),
+  );
   return Math.floor(Math.min(Math.max(random(), 0), 0.999_999) * cap);
 }
 

@@ -433,7 +433,10 @@ function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
-function parseMultipart(body: Uint8Array, contentType: string): { meta: unknown; media: Uint8Array } {
+function parseMultipart(
+  body: Uint8Array,
+  contentType: string,
+): { meta: unknown; media: Uint8Array } {
   const match = /boundary=([^;]+)/.exec(contentType);
   if (match?.[1] === undefined) {
     throw new HttpError(400, 'badContent');
@@ -537,7 +540,8 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       }
       seen.add(current.id);
       const parentId: string | undefined = current.parents[0];
-      const parent: FileRecord | undefined = parentId === undefined ? undefined : acc.files.get(parentId);
+      const parent: FileRecord | undefined =
+        parentId === undefined ? undefined : acc.files.get(parentId);
       current = parent === undefined ? null : at === null ? parent.current : stateAt(parent, at);
     }
     return false;
@@ -607,7 +611,11 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
     return state;
   }
 
-  async function createFile(acc: Account, body: CreateBody, content: Uint8Array): Promise<FileState> {
+  async function createFile(
+    acc: Account,
+    body: CreateBody,
+    content: Uint8Array,
+  ): Promise<FileState> {
     let id: string;
     if (body.id !== undefined) {
       if (acc.files.get(body.id)?.current != null) {
@@ -648,7 +656,11 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
   function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
     return new Response(JSON.stringify(body), {
       status,
-      headers: { 'content-type': 'application/json', date: new Date(clock.now()).toUTCString(), ...headers },
+      headers: {
+        'content-type': 'application/json',
+        date: new Date(clock.now()).toUTCString(),
+        ...headers,
+      },
     });
   }
 
@@ -707,7 +719,9 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       case 'invalidPageToken':
         return route === 'changes';
       case 'storageFull':
-        return route === 'createMultipart' || route === 'uploadChunk' || route === 'createResumable';
+        return (
+          route === 'createMultipart' || route === 'uploadChunk' || route === 'createResumable'
+        );
       case 'conflict409':
         return route === 'createMultipart' || route === 'create';
       default:
@@ -721,7 +735,12 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
         continue;
       }
       const { rule } = entry;
-      const routes = rule.route === undefined ? null : typeof rule.route === 'string' ? [rule.route] : rule.route;
+      const routes =
+        rule.route === undefined
+          ? null
+          : typeof rule.route === 'string'
+            ? [rule.route]
+            : rule.route;
       if (routes !== null && !routes.includes(info.route)) {
         continue;
       }
@@ -784,7 +803,11 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
         run: (acc) => Promise.resolve(json(200, { sub: acc.sub, email: acc.email })),
       };
     }
-    if (path === '/upload/drive/v3/files' && method === 'POST' && params.get('uploadType') === 'multipart') {
+    if (
+      path === '/upload/drive/v3/files' &&
+      method === 'POST' &&
+      params.get('uploadType') === 'multipart'
+    ) {
       const body = new Uint8Array(await request.arrayBuffer());
       const { meta, media } = parseMultipart(body, request.headers.get('content-type') ?? '');
       const create = parseCreateBody(meta);
@@ -794,7 +817,11 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
         run: async (acc) => json(200, resource(acc, await createFile(acc, create, media), null)),
       };
     }
-    if (path === '/upload/drive/v3/files' && method === 'POST' && params.get('uploadType') === 'resumable') {
+    if (
+      path === '/upload/drive/v3/files' &&
+      method === 'POST' &&
+      params.get('uploadType') === 'resumable'
+    ) {
       const create = parseCreateBody(JSON.parse(await request.text()) as unknown);
       const total = Number(request.headers.get('x-upload-content-length') ?? 'NaN');
       return {
@@ -863,7 +890,10 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
             throw new HttpError(400, 'badContent');
           }
           const start = Number(m[1]);
-          if (start !== session.received.byteLength || Number(m[2]) - start + 1 !== chunk.byteLength) {
+          if (
+            start !== session.received.byteLength ||
+            Number(m[2]) - start + 1 !== chunk.byteLength
+          ) {
             throw new HttpError(400, 'badContent');
           }
           if (acc.quota !== null && usedBytes(acc) + start + chunk.byteLength > acc.quota) {
@@ -884,7 +914,8 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       return {
         route: 'create',
         fileId: create.id ?? null,
-        run: async (acc) => json(200, resource(acc, await createFile(acc, create, new Uint8Array(0)), null)),
+        run: async (acc) =>
+          json(200, resource(acc, await createFile(acc, create, new Uint8Array(0)), null)),
       };
     }
     if (path === '/drive/v3/files/generateIds' && method === 'GET') {
@@ -927,7 +958,8 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
           }
           if (orderBy?.startsWith('createdTime') === true) {
             matches.sort(
-              (a, b) => a.state.createdTime - b.state.createdTime || (a.state.id < b.state.id ? -1 : 1),
+              (a, b) =>
+                a.state.createdTime - b.state.createdTime || (a.state.id < b.state.id ? -1 : 1),
             );
             if (orderBy.includes('desc')) {
               matches.reverse();
@@ -1023,7 +1055,10 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
         fileId: id,
         run: async (acc) => {
           const state = live(acc, id);
-          if (acc.quota !== null && usedBytes(acc) - state.content.byteLength + content.byteLength > acc.quota) {
+          if (
+            acc.quota !== null &&
+            usedBytes(acc) - state.content.byteLength + content.byteLength > acc.quota
+          ) {
             throw new HttpError(403, 'storageQuotaExceeded');
           }
           const next: FileState = {
@@ -1055,7 +1090,10 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
           };
           removeTree(id);
           return Promise.resolve(
-            new Response(null, { status: 204, headers: { date: new Date(clock.now()).toUTCString() } }),
+            new Response(null, {
+              status: 204,
+              headers: { date: new Date(clock.now()).toUTCString() },
+            }),
           );
         },
       };
@@ -1105,7 +1143,12 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
               const state = acc.files.get(c.fileId)?.current ?? null;
               return state === null
                 ? { kind: 'drive#change', fileId: c.fileId, removed: true }
-                : { kind: 'drive#change', fileId: c.fileId, removed: false, file: resource(acc, state, null) };
+                : {
+                    kind: 'drive#change',
+                    fileId: c.fileId,
+                    removed: false,
+                    file: resource(acc, state, null),
+                  };
             });
           return Promise.resolve(
             json(200, {
@@ -1129,23 +1172,45 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       routed = await route(request, url);
     } catch (error: unknown) {
       if (error instanceof HttpError) {
-        requests.push({ route: 'unknown', method: request.method, fileId: null, status: error.status, fault: null });
+        requests.push({
+          route: 'unknown',
+          method: request.method,
+          fileId: null,
+          status: error.status,
+          fault: null,
+        });
         return errorResponse(error);
       }
       throw error;
     }
     if (routed === null) {
-      requests.push({ route: 'unknown', method: request.method, fileId: null, status: 404, fault: null });
+      requests.push({
+        route: 'unknown',
+        method: request.method,
+        fileId: null,
+        status: 404,
+        fault: null,
+      });
       return errorResponse(new HttpError(404, 'notFound'));
     }
     const log = (status: FakeRequestLogEntry['status'], fault: FakeFault | null): void => {
-      requests.push({ route: routed.route, method: request.method, fileId: routed.fileId, status, fault });
+      requests.push({
+        route: routed.route,
+        method: request.method,
+        fileId: routed.fileId,
+        status,
+        fault,
+      });
     };
     const auth = request.headers.get('authorization') ?? '';
     const tokenInfo = tokens.get(auth.replace(/^Bearer /, ''));
     if (tokenInfo === undefined || tokenInfo.revoked) {
       log(401, null);
-      return errorResponse(new HttpError(401, 'authError', { headers: { 'www-authenticate': 'Bearer error="invalid_token"' } }));
+      return errorResponse(
+        new HttpError(401, 'authError', {
+          headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
+        }),
+      );
     }
     const acc = account(tokenInfo.sub);
     if (tokenInfo.insufficientScope && routed.route !== 'userinfo') {
@@ -1156,7 +1221,8 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
         }),
       );
     }
-    const fileState = routed.fileId === null ? null : (acc.files.get(routed.fileId)?.current ?? null);
+    const fileState =
+      routed.fileId === null ? null : (acc.files.get(routed.fileId)?.current ?? null);
     const info: FakeRequestInfo = {
       route: routed.route,
       method: request.method,
@@ -1203,7 +1269,8 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
     }
     if ((fault === 'truncate' || fault === 'alter') && response.ok) {
       const bytes = new Uint8Array(await response.arrayBuffer());
-      const mutated = fault === 'truncate' ? bytes.slice(0, Math.floor(bytes.byteLength / 2)) : bytes.slice();
+      const mutated =
+        fault === 'truncate' ? bytes.slice(0, Math.floor(bytes.byteLength / 2)) : bytes.slice();
       if (fault === 'alter' && mutated.byteLength > 0) {
         const index = prng.int(mutated.byteLength);
         mutated[index] = (mutated[index] ?? 0) ^ 0xff;
@@ -1237,7 +1304,11 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
     issueToken(sub, opts) {
       account(sub);
       const token = `tok_${sub}_${String(++tokenCounter)}`;
-      tokens.set(token, { sub, insufficientScope: opts?.insufficientScope === true, revoked: false });
+      tokens.set(token, {
+        sub,
+        insufficientScope: opts?.insufficientScope === true,
+        revoked: false,
+      });
       return token;
     },
 

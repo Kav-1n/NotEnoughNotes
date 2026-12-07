@@ -1,4 +1,9 @@
-import { MULTIPART_MAX_BYTES, REQUEST_MAX_ATTEMPTS, RESUMABLE_CHUNK_BYTES, UPLOAD_SESSION_MAX_AGE_MS } from '../config';
+import {
+  MULTIPART_MAX_BYTES,
+  REQUEST_MAX_ATTEMPTS,
+  RESUMABLE_CHUNK_BYTES,
+  UPLOAD_SESSION_MAX_AGE_MS,
+} from '../config';
 import { backoffDelayMs, sleep } from '../drive/backoff';
 import type { CreateMeta, DriveFile } from '../drive/client';
 import { ConflictError, NotFoundError, RetryableError } from '../drive/errors';
@@ -99,9 +104,15 @@ async function uploadResumable(
     ctx.alive();
     const end = Math.min(total, offset + RESUMABLE_CHUNK_BYTES);
     try {
-      const { value } = await drive.uploadChunk(session.uri, spec.bytes.subarray(offset, end), offset, total, {
-        signal: ctx.signal,
-      });
+      const { value } = await drive.uploadChunk(
+        session.uri,
+        spec.bytes.subarray(offset, end),
+        offset,
+        total,
+        {
+          signal: ctx.signal,
+        },
+      );
       if (value.done) {
         await callbacks.saveSession(fileId, null);
         return value.file;
@@ -152,7 +163,11 @@ export async function uploadConfirmed(
     try {
       const file =
         spec.bytes.byteLength <= MULTIPART_MAX_BYTES
-          ? (await ctx.drive.createMultipart(createMeta(fileId, spec), spec.bytes, { signal: ctx.signal })).value
+          ? (
+              await ctx.drive.createMultipart(createMeta(fileId, spec), spec.bytes, {
+                signal: ctx.signal,
+              })
+            ).value
           : await uploadResumable(ctx, fileId, spec, callbacks);
       if (file.sha256Checksum === spec.sha) {
         return { fileId, file };

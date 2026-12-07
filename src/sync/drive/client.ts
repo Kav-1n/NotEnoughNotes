@@ -90,9 +90,20 @@ export type UploadProgress =
   | { readonly done: false; readonly nextOffset: number };
 
 export interface DriveClient {
-  createMultipart(meta: CreateMeta, body: Uint8Array, options?: CallOptions): Promise<DriveResult<DriveFile>>;
-  createFolder(meta: Omit<CreateMeta, 'mimeType'>, options?: CallOptions): Promise<DriveResult<DriveFile>>;
-  createResumable(meta: CreateMeta, size: number, options?: CallOptions): Promise<DriveResult<string>>;
+  createMultipart(
+    meta: CreateMeta,
+    body: Uint8Array,
+    options?: CallOptions,
+  ): Promise<DriveResult<DriveFile>>;
+  createFolder(
+    meta: Omit<CreateMeta, 'mimeType'>,
+    options?: CallOptions,
+  ): Promise<DriveResult<DriveFile>>;
+  createResumable(
+    meta: CreateMeta,
+    size: number,
+    options?: CallOptions,
+  ): Promise<DriveResult<string>>;
   uploadChunk(
     sessionUri: string,
     chunk: Uint8Array,
@@ -100,7 +111,11 @@ export interface DriveClient {
     total: number,
     options?: CallOptions,
   ): Promise<DriveResult<UploadProgress>>;
-  querySession(sessionUri: string, total: number, options?: CallOptions): Promise<DriveResult<UploadProgress>>;
+  querySession(
+    sessionUri: string,
+    total: number,
+    options?: CallOptions,
+  ): Promise<DriveResult<UploadProgress>>;
   get(fileId: string, options?: CallOptions): Promise<DriveResult<DriveFile>>;
   getMedia(
     fileId: string,
@@ -113,8 +128,17 @@ export interface DriveClient {
     query: DriveQuery,
     options?: CallOptions & { readonly orderBy?: string },
   ): Promise<DriveResult<DriveFile[]>>;
-  update(fileId: string, patch: UpdatePatch, options?: CallOptions): Promise<DriveResult<DriveFile>>;
-  updateMedia(fileId: string, body: Uint8Array, mimeType: string, options?: CallOptions): Promise<DriveResult<DriveFile>>;
+  update(
+    fileId: string,
+    patch: UpdatePatch,
+    options?: CallOptions,
+  ): Promise<DriveResult<DriveFile>>;
+  updateMedia(
+    fileId: string,
+    body: Uint8Array,
+    mimeType: string,
+    options?: CallOptions,
+  ): Promise<DriveResult<DriveFile>>;
   delete(fileId: string, options?: CallOptions): Promise<DriveResult<null>>;
   generateIds(count: number, options?: CallOptions): Promise<DriveResult<string[]>>;
   getStartPageToken(options?: CallOptions): Promise<DriveResult<string>>;
@@ -259,7 +283,11 @@ export function createDriveClient(deps: DriveClientDeps): DriveClient {
     return deps.clock.now() + skewMs;
   }
 
-  async function exchangeOnce(ex: Exchange, token: string, signal: AbortSignal | undefined): Promise<ExchangeResult> {
+  async function exchangeOnce(
+    ex: Exchange,
+    token: string,
+    signal: AbortSignal | undefined,
+  ): Promise<ExchangeResult> {
     if (signal?.aborted === true) {
       throw new AbortedError();
     }
@@ -356,10 +384,7 @@ export function createDriveClient(deps: DriveClientDeps): DriveClient {
     }
   }
 
-  function call<T>(
-    options: CallOptions | undefined,
-    run: () => Promise<T>,
-  ): Promise<T> {
+  function call<T>(options: CallOptions | undefined, run: () => Promise<T>): Promise<T> {
     if (options?.retry === false) {
       return run();
     }
@@ -569,7 +594,9 @@ export function createDriveClient(deps: DriveClientDeps): DriveClient {
                 `${API}/drive/v3/files?q=${encodeURIComponent(query.text)}` +
                 `&fields=${encodeURIComponent(`nextPageToken,files(${FILE_FIELDS})`)}` +
                 `&pageSize=${String(CHANGES_PAGE_SIZE)}&spaces=drive` +
-                (options?.orderBy !== undefined ? `&orderBy=${encodeURIComponent(options.orderBy)}` : '') +
+                (options?.orderBy !== undefined
+                  ? `&orderBy=${encodeURIComponent(options.orderBy)}`
+                  : '') +
                 (token !== undefined ? `&pageToken=${encodeURIComponent(token)}` : ''),
               expect: 'json',
               timeoutMs: METADATA_TIMEOUT_MS,
@@ -655,7 +682,11 @@ export function createDriveClient(deps: DriveClientDeps): DriveClient {
           options?.signal,
         );
         const data = result.data;
-        if (!isRecord(data) || !Array.isArray(data.ids) || !data.ids.every((id) => typeof id === 'string' && id.length > 0)) {
+        if (
+          !isRecord(data) ||
+          !Array.isArray(data.ids) ||
+          !data.ids.every((id) => typeof id === 'string' && id.length > 0)
+        ) {
           throw malformed();
         }
         return { value: [...(data.ids as string[])], date: result.date };
@@ -713,7 +744,8 @@ export function createDriveClient(deps: DriveClientDeps): DriveClient {
           changes.push({ fileId: raw.fileId, removed, ...(file !== undefined ? { file } : {}) });
         }
         const next = typeof data.nextPageToken === 'string' ? data.nextPageToken : undefined;
-        const fresh = typeof data.newStartPageToken === 'string' ? data.newStartPageToken : undefined;
+        const fresh =
+          typeof data.newStartPageToken === 'string' ? data.newStartPageToken : undefined;
         if (next === undefined && fresh === undefined) {
           throw malformed();
         }

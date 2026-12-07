@@ -60,7 +60,11 @@ export function createFakeLockManager(): FakeLockManager {
       return {
         request<T>(
           name: string,
-          options: { readonly mode?: 'exclusive'; readonly ifAvailable?: boolean; readonly signal?: AbortSignal },
+          options: {
+            readonly mode?: 'exclusive';
+            readonly ifAvailable?: boolean;
+            readonly signal?: AbortSignal;
+          },
           callback: (lock: SyncLock | null) => Promise<T>,
         ): Promise<T> {
           const run = async (): Promise<T> => {
