@@ -108,3 +108,66 @@ VERDICT: FIX NEEDED
 - **Live static host HTTP response headers** (`dist/_headers` on Cloudflare Pages / Netlify; nothing deployed per rules, deferred to H1).
 - **Full 9-stage `npm run ci`** (not run per review task instructions; ran targeted Vitest suites, `check:dist`, `check:bundle`, and `e2e/pwa-shell.spec.ts`).
 - **Visual inspection of `.shots/B14/` screenshots** (only automated geometry/axe checks were run).
+
+---
+
+## Re-check (2026-12-07)
+
+RE-CHECK: PASS
+
+- **Commits verified:** `cf1089b..fd70984` (`437cd9f`, `a4ed792`, `fd70984`) on `Kav-1n/b14-pwa` against baseline `8085508` (ignoring merged docs-only commits from the integration branch). 14 files changed, +411/−26 lines.
+- **Reviewer:** Antigravity Gemini 4 Neon (different model family from the fixer, Claude Sonnet 5.5).
+- **Summary:** All 9 rulings from `docs/task-specs/reviews/B14-fix.md` are met in production code, all review repros (P3, P4, P6) now pass, the WebKit dark-mode flake passed **10/10**, `dist/` contains zero `e2e.ts`/`__nen` leaks, and `e2e/pwa-shell.spec.ts` (61 passed, 2 skipped), touched unit tests (89/89), typecheck, ESLint, `check:dist`, and `check:bundle` are all green. One non-blocking **nit** was found in a new unit test's timing arithmetic (`idleGate.node.test.ts:45`, detailed below); the production fix itself is proven by the sibling `dispose()` test in the same file and by our P3 repro probe.
+
+### Ruling verification & mutation probes
+
+| Issue | Ruling | Fix evidence (file, symbol) | Test | Mutation probe (`8085508` -> `fd70984`) | Status |
+|---|---|---|---|---|---|
+| 1 (major) | WebKit dark-mode axe flake: add-only `settleTransitions(page)` ignoring CSS animations, bounded; call after every `setColorScheme` in `e2e/pwa-*.spec.ts`; 10/10 repeat | `e2e/support/media.ts` (`settleTransitions`, `timeoutMs = 3_000`, checks `CSSTransition` + `playState === 'running'`; existing helpers unchanged); `e2e/pwa-shell.spec.ts:80,370,549,555` | `e2e/pwa-shell.spec.ts` (`Update ready waits for pen contact`) | n/a (flake repeat: **10/10 passed** on `webkit-portrait`) | **OK** |
+| 2 (minor) | `idleGate.ts` `clearQuiet()` uses `(win ?? globalThis)` including in `dispose()`; Node-env unit test | `src/app/pwa/idleGate.ts:67` (`clearQuiet`) | `src/app/pwa/idleGate.node.test.ts` (`dispose() clears the pending quiet timer`; `two contacts inside IDLE_QUIET_MS...`) | `idleGate.ts` @ `8085508`: `dispose()` test **FAILED** (`expected 1 to be +0`) -> **PASSED** on `fd70984`. *(Note: the two-contacts test passed on `8085508` due to nit #1 below; our P3 repro probe passed on `fd70984`.)* | **OK** (see nit #1) |
+| 3 (minor) | Single-flight `applyUpdate()` sharing in-flight promise, clearing guard on abort/error, `clearFallback()` before timer | `src/app/pwaEvents.ts:47,142-174` (`PwaStatusStore.applying`, `applyUpdate`, `runApply`) | `src/app/pwa/updateController.test.tsx:247-300` (double tap, abort retry, failing worker message) | `pwaEvents.ts` @ `8085508`: double-tap test **FAILED** (5000 ms timeout from 2nd `preflight()` overwriting `release`) -> **PASSED** on `fd70984`. Repro P4 **PASSED**. | **OK** |
+| 4 (minor) | E2E gaps: `Another tab` at every `@layout` width; `InstallCoachMark` R10 + axe light/dark via `e2e.ts` (`MODE === 'e2e'` only, nothing in `dist/`); Cache Storage bypass list | `e2e/pwa-shell.spec.ts:224-273,527-579`; `src/app/pwa/e2e.ts:29-30,72-87` (`mountCoachMark`); `src/main.tsx:49-53` | `e2e/pwa-shell.spec.ts` (`@layout` tests across 7 projects; Google bypass test with 4 URLs) | n/a; verified `npm run build` + `grep` on `dist/`: **0 matches** for `__nen`, `mountCoachMark`, `nen-coach-host`, `installPwaE2eHook`, `nen-install-coach`; U1 gallery untouched | **OK** |
+| 5 (nit) | `InstallCoachMark` top-right with `safe-area-inset-top` on regular/expanded, bottom card on compact | `src/app/pwa/installHint.module.css:1-26` (`.card`, `:root[data-width='compact'] .card`) | `e2e/pwa-shell.spec.ts:558-573` (bounding-box position assertion across all 7 projects) | n/a; passed across all 7 projects (light + dark) | **OK** |
+| 6 (nit) | `whenIdle()` on disposed gate never resolves; pending waiters stay pending; JSDoc updated | `src/app/pwa/idleGate.ts:21-25,159-168` (`IdleGate.whenIdle`) | `src/app/pwa/idleGate.node.test.ts:62-82` (`whenIdle() on a disposed gate...`, `waiters pending at dispose...`) | `idleGate.ts` @ `8085508`: `whenIdle()` on disposed gate **FAILED** (`spy` called 1 time) -> **PASSED** on `fd70984` | **OK** |
+| 7 (nit) | Failed boot disposes `idle` in `finishStep7()` catch | `src/app/services/createAppServices.ts:168` (`beginAppServices` -> `finishStep7`) | `src/app/services/services.test.tsx:412-431` (`disposes the idle gate when finishStep7 fails`) | `createAppServices.ts` @ `8085508`: **FAILED** (`dispose` called 0 times) -> **PASSED** on `fd70984` | **OK** |
+| 8 (nit) | Raw `controllerchange` listener in `src/main.tsx` (guarded by controller at boot); idempotent `notifyControllerChange()`; `unbind` clears `onReload` it set | `src/main.tsx:43-48` (`initServiceWorker`); `src/app/pwaEvents.ts:46,128-129` (`controllerChangeNotified`, `notifyControllerChange`); `src/app/pwa/updateController.ts:118-126` (`bindUpdateController`) | `src/app/pwa/updateController.test.tsx:302-337` (idempotence, first install, unbind) | `pwaEvents.ts` @ `8085508`: idempotence **FAILED** (called 2 times) -> **PASSED**. `updateController.ts` @ `8085508`: unbind **FAILED** (`onReload` still defined) -> **PASSED**. | **OK** |
+| 9 (nit) | Hand-off note: reviewer name, Chromium `offline-cold-start-ms`, `src/app/README.md` lists `pwa/` | `docs/notes/B14.md:3,120`; `src/app/README.md:16` | n/a | n/a | **OK** |
+
+### Flake repeat, fixer's CI log, and targeted runs
+
+- **Flake repeat (re-check):** `E2E_PORT=5876 E2E_WORKERS=2 npx playwright test e2e/pwa-shell.spec.ts --project=webkit-portrait -g "Update ready waits for pen contact" --repeat-each=10 --reporter=list` → **10/10 passed** (47.3 s).
+- **Fixer's final CI log (`~/.local/state/NotEnoughNotes/ci-logs/b14-pwa-20261207-205001.log`):** **ALL 9/9 STAGES PASSED** in 873.14 s:
+  1. `format:check` PASS (8.26 s)
+  2. `lint` PASS (37.46 s)
+  3. `typecheck` PASS (12.62 s)
+  4. `tokens:check` PASS (0.57 s)
+  5. `test:coverage` PASS (175.17 s; node 672 / jsdom 112, 0 skipped)
+  6. `build` PASS (8.60 s)
+  7. `e2e` PASS (623.90 s; 201 passed, 6 skipped across 8 projects)
+  8. `check:deps` PASS (3.55 s; 597 packages, 105 runtime)
+  9. `audit` PASS (3.00 s; 0 production high/critical vulnerabilities)
+- **Targeted re-check runs at `fd70984`:**
+  - `npm run build` + `npm run check:dist`: **PASS** (`222 files checked; CSP verified in index.html`).
+  - `npm run check:bundle`: **PASS** (Initial JS `163.4 KB` gz ≤ 200 KB; Editor `51.8 KB` gz ≤ 250 KB; Precache `4.55 MB` raw / 218 files ≤ 12 MB).
+  - Production `dist/` hygiene grep (`__nen|mountCoachMark|nen-coach-host|installPwaE2eHook|nen-install-coach`): **0 matches**.
+  - `npx vitest run src/app/pwa src/app/services/services.test.tsx scripts/csp.test.ts scripts/prejs-splash.test.ts scripts/check-dist.test.ts src/platform/platform.test.ts`: **PASS** — 9 files, 89/89 tests (19.78 s).
+  - Temporary repro probe (`P3` Node `clearQuiet` two-contacts + `P4` concurrent `applyUpdate`): **PASS** — 2/2 tests, probe deleted.
+  - `npm run typecheck`: **PASS** — all 4 TypeScript projects.
+  - `npm run lint`: **PASS** — 0 errors, 0 warnings.
+  - `E2E_WORKERS=2 NEN_CI_SLOTS=2 scripts/ci-slot.sh -p 5876 -c 'timeout 1500 npx playwright test e2e/pwa-shell.spec.ts'`: **PASS** — **61 passed**, 2 skipped (Chromium-only real-SW test skipped on WebKit) across all 7 projects (2.6 m).
+
+### New issues introduced by the fixes
+
+1. **[nit, test] `idleGate.node.test.ts` two-contacts test advances to `t = 115 ms` (before Timer 1 fires at `t = 150 ms`)**
+   - **File:** [src/app/pwa/idleGate.node.test.ts:35-50](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b14-pwa/src/app/pwa/idleGate.node.test.ts#L35-L50).
+   - **What:** Contact 1 ends at `t = 0` (Timer 1 due at `t = 150`). Contact 2 runs `t = 50..60` (Timer 2 due at `t = 210`). Line 45 advances by `IDLE_QUIET_MS / 3 + 5` (`55 ms`) to `t = 115`, which is 35 ms *before* stale Timer 1 would fire on the old code.
+   - **Evidence:** During the mutation probe (`idleGate.ts` reverted to `8085508`), `two contacts inside IDLE_QUIET_MS keep the gate busy for a full quiet window after the second` still passed, while `dispose() clears the pending quiet timer` in the same file failed (`expected 1 to be +0`) and caught the old bug. Our own P3 repro (checking at `t = 160`) confirms the production fix in `idleGate.ts:67` works.
+   - **Suggested fix:** Advance past `t = 150` while staying before `t = 210` (e.g., `vi.advanceTimersByTime(IDLE_QUIET_MS - 50)` -> `t = 160`) in a follow-up cleanup.
+
+**New issue counts:** 0 blocker, 0 major, 0 minor, 1 nit.
+
+### Unverified
+
+- **Real-iPad behaviour** (offline cold start ≤ 1.5 s, iPadOS Safari `navigator.standalone`, 7-day storage eviction, Safari Share-button alignment for `InstallCoachMark`) — **unverified** (no Mac/iPad on this Linux server; deferred to Q1/H1).
+- **Live static host HTTP response headers** (`dist/_headers` on Cloudflare Pages / Netlify) — **unverified** (nothing deployed; deferred to H1).
+- **Visual inspection of `.shots/B14/` screenshots** — **unverified** (automated geometry and axe checks passed).
