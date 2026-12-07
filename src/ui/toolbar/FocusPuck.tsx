@@ -214,8 +214,9 @@ export function FocusPuck({
     clearTimer();
     const wasDragging = pointerRef.current?.dragging === true;
     pointerRef.current = null;
+    longPressedRef.current = false;
+    suppressClickRef.current = false;
     if (wasDragging) {
-      suppressClickRef.current = true;
       setDragOffset(null);
       setSnapping(false);
     }
@@ -226,8 +227,9 @@ export function FocusPuck({
       event.preventDefault();
       return;
     }
-    if (suppressClickRef.current) {
-      suppressClickRef.current = false;
+    const shouldSuppress = suppressClickRef.current && event.detail !== 0;
+    suppressClickRef.current = false;
+    if (shouldSuppress) {
       event.preventDefault();
       return;
     }
@@ -239,6 +241,8 @@ export function FocusPuck({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
+    suppressClickRef.current = false;
+    longPressedRef.current = false;
     if (event.shiftKey && event.key === 'F10' && onOpenMenu) {
       event.preventDefault();
       onOpenMenu();

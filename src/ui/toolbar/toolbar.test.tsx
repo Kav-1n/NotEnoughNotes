@@ -482,8 +482,8 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
       expect(screen.getByTestId('nen-focus-puck-wrap').getAttribute('data-dragging')).toBe('true');
 
       fireEvent.pointerUp(btn, { pointerId: 2, pointerType: 'touch', clientX: tx, clientY: ty });
-      // Click after drag is suppressed
-      fireEvent.click(btn);
+      // Pointer click (detail === 1) right after drag is suppressed
+      fireEvent.click(btn, { detail: 1 });
       expect(onRestore).toHaveBeenCalledTimes(1);
 
       if (expectedCorner !== currentCorner) {
@@ -534,6 +534,78 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
     fireEvent.pointerMove(puck, { pointerId: 5, pointerType: 'touch', clientX: 900, clientY: 100 });
     fireEvent.pointerUp(puck, { pointerId: 5, pointerType: 'touch', clientX: 900, clientY: 100 });
     expect(onDragEnd).toHaveBeenCalledTimes(callsBeforePalm);
+  });
+
+  it('F7: FocusPuck drag does not swallow subsequent keyboard Enter or assistive detail===0 activation or post-cancel click', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1000 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+
+    const onRestore = vi.fn();
+    const onDragEnd = vi.fn<(corner: PuckCorner) => void>();
+
+    render(
+      <FocusPuck
+        longPressMs={450}
+        onRestore={onRestore}
+        corner="bottomLeft"
+        onDragEnd={onDragEnd}
+      />,
+    );
+
+    const puck = screen.getByRole('button', { name: 'Show toolbar' });
+
+    // 1. Drag completes without browser firing a trailing click; keyboard Enter must restore immediately.
+    fireEvent.pointerDown(puck, { pointerId: 10, pointerType: 'touch', clientX: 40, clientY: 750 });
+    fireEvent.pointerMove(puck, {
+      pointerId: 10,
+      pointerType: 'touch',
+      clientX: 900,
+      clientY: 100,
+    });
+    fireEvent.pointerUp(puck, { pointerId: 10, pointerType: 'touch', clientX: 900, clientY: 100 });
+    expect(onDragEnd).toHaveBeenCalledWith('topRight');
+
+    fireEvent.keyDown(puck, { key: 'Enter' });
+    fireEvent.click(puck, { detail: 0 });
+    expect(onRestore).toHaveBeenCalledTimes(1);
+
+    // 2. Even a bare detail===0 (assistive/VoiceOver) click right after drag restores immediately.
+    fireEvent.pointerDown(puck, {
+      pointerId: 11,
+      pointerType: 'touch',
+      clientX: 900,
+      clientY: 100,
+    });
+    fireEvent.pointerMove(puck, { pointerId: 11, pointerType: 'touch', clientX: 40, clientY: 750 });
+    fireEvent.pointerUp(puck, { pointerId: 11, pointerType: 'touch', clientX: 40, clientY: 750 });
+    fireEvent.click(puck, { detail: 0 });
+    expect(onRestore).toHaveBeenCalledTimes(2);
+
+    // 3. A trailing pointer click (detail===1) right after drag IS suppressed, and next tap restores.
+    fireEvent.pointerDown(puck, { pointerId: 12, pointerType: 'touch', clientX: 40, clientY: 750 });
+    fireEvent.pointerMove(puck, {
+      pointerId: 12,
+      pointerType: 'touch',
+      clientX: 900,
+      clientY: 750,
+    });
+    fireEvent.pointerUp(puck, { pointerId: 12, pointerType: 'touch', clientX: 900, clientY: 750 });
+    fireEvent.click(puck, { detail: 1 });
+    expect(onRestore).toHaveBeenCalledTimes(2);
+    fireEvent.click(puck, { detail: 1 });
+    expect(onRestore).toHaveBeenCalledTimes(3);
+
+    // 4. pointercancel mid-drag clears suppression so a subsequent tap restores immediately.
+    fireEvent.pointerDown(puck, { pointerId: 13, pointerType: 'touch', clientX: 40, clientY: 750 });
+    fireEvent.pointerMove(puck, {
+      pointerId: 13,
+      pointerType: 'touch',
+      clientX: 900,
+      clientY: 100,
+    });
+    fireEvent.pointerCancel(puck, { pointerId: 13, pointerType: 'touch' });
+    fireEvent.click(puck, { detail: 1 });
+    expect(onRestore).toHaveBeenCalledTimes(4);
   });
 
   it('Amendment 7: supports drag-to-dock on tools capsule blank background (>24pt), ignores buttons, handles pointercancel and reduced motion', () => {
@@ -777,7 +849,9 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
         const nextKey = isVert ? 'ArrowDown' : 'ArrowRight';
         const prevKey = isVert ? 'ArrowUp' : 'ArrowLeft';
 
-        const rovingAll = Array.from(bar.querySelectorAll<HTMLElement>('[data-roving-item="true"]'));
+        const rovingAll = Array.from(
+          bar.querySelectorAll<HTMLElement>('[data-roving-item="true"]'),
+        );
         const enabled = Array.from(
           bar.querySelectorAll<HTMLElement>(
             '[data-roving-item="true"]:not([disabled]):not([aria-disabled="true"])',
@@ -786,9 +860,9 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
         expect(enabled.length).toBeGreaterThanOrEqual(1);
 
         // Exactly ONE tab stop in the entire toolbar, on its very first item in DOM order
-        const tabStops = Array.from(bar.querySelectorAll<HTMLElement>('button, [tabindex="0"]')).filter(
-          (el) => el.tabIndex === 0,
-        );
+        const tabStops = Array.from(
+          bar.querySelectorAll<HTMLElement>('button, [tabindex="0"]'),
+        ).filter((el) => el.tabIndex === 0);
         expect(tabStops).toEqual([rovingAll[0]]);
 
         // At 507..743 unified, sync button MUST be inside rovingAll (second item, right after Back)
