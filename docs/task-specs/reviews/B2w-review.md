@@ -30,8 +30,8 @@ storage fails. A bug here shows "Saved" when nothing was saved, or hides the onl
 ## Read
 1. `AGENTS.md`, `docs/task-specs/_build-common.md` (including "Shared files several tasks extend") and
    `_feature-common.md`: the bar the author had to meet.
-2. The task spec `docs/task-specs/B2w.md` (the contract, including "Coordinator rulings (2026-12-07)") and the
-   author's note `docs/notes/B2w.md`.
+2. The task spec `docs/task-specs/B2w.md` (the contract, including "Coordinator rulings (2026-12-07)" and
+   "Coordinator amendments (2026-12-07, B11w rulings)") and the author's note `docs/notes/B2w.md`.
 3. The sections the spec names: ARCHITECTURE §2, §4, §5 and §7.6 (as amended 2026-12-07), §8, §9 (D1, D7, D8, E4);
    U1.md §5 and §10–§13; B2.md Deliverables 1, 2, 4–7; ADR-0003 §5, §9, §10 (the `.nen` bullet, as amended
    2026-12-07); ADR-0006 §2, §8, §10; ADR-0002 §1–§3 (§2 import rules are binding); ADR-0007 §4–§5; PRD `SYNC-1`
@@ -77,6 +77,13 @@ storage fails. A bug here shows "Saved" when nothing was saved, or hides the onl
      no new dependencies.
    - **E2E:** `e2e/b2w-boot.spec.ts` passes in `webkit-landscape`, `webkit-portrait` and `chromium-landscape`; any
      skip is reasoned and limited to the project that lacks the API.
+   - **Coordinator amendments (2026-12-07, B11w rulings):**
+     1. The B11w owner block of both `AppServices` and `TestServices` holds exactly one member, the optional
+        `canCollect?` typed from B2's `runBlobGc` option; B2w never assigns it; `auth` and `sync` stay comments.
+     2. A probe that assigns `services.canCollect` after `createAppServices` returns but before the GC runs sees
+        the GC use it; with it absent, the GC uses B2's default (the GC reads it at run time, not at creation).
+     3. B2w runs `reconcilePurges` only at boot (after first render and `quiet()`), never after a pull; nothing
+        in B2w's code or note claims a B11w purge sweep.
 5. Where you claim a bug, prove it: a failing input, a quoted line, or a short script you ran.
 
 ## Output: `docs/notes/B2w-review.md`

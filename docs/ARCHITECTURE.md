@@ -91,6 +91,9 @@ rules):
 | `main.tsx` | U1 (boot skeleton) | B2w adds the storage steps, B11w the auth redirect, B14 the service worker (§5) |
 | `app/` shell, router, layout, width classes, theme, splash, live region, composition root | U1 | `app/compose.ts` gains one `install` line per feature |
 | `app/services/**` (`AppServices`, `useServices()`), device-only settings store | B2w | storage boot steps 1, 3, 4 and composition steps 1, 2, 7 (§5); storage status feeds |
+| `app/slots/` | U1 | slot registry (`SlotMap`, `registerSlotFill`, `<Slot>`); owners declare names in their block |
+| `app/status/toasts.ts` | U1 | `showToast`, the one app-wide toast queue, beside `statusStore` |
+| `app/sync/**` | B11w | sync UI (chip, popover, sheets, banners, Settings → Sync), session, composition, e2e hooks |
 | `app/library/**` | B9 | library, folders, tags, Trash, search entry |
 | `app/editor/**` | B1b (screen, engine mount), B3 (toolbar binding, tool options) | |
 | `app/settings/**`, `app/onboarding/**` | B13 | Settings UI over B2w's device settings store; Test Pad UI with B12 |
@@ -117,6 +120,8 @@ rules):
 > Amended 2026-12-06 (B2w): B2w owns the storage boot steps, `app/services/**` and the device-only settings store.
 > Amended 2026-12-06 (B11 split): B11 owns the headless sync core; B11w adds sign-in, the auth redirect, composition
 > step 6 and the sync UI.
+> Amended 2026-12-07 (B11w rulings): new rows `app/slots/` and `app/status/toasts.ts` (U1) and `app/sync/**`
+> (B11w: sync UI, session, composition helpers, e2e hooks).
 
 ## 3. State
 ADR-0002 §4 defines three kinds of state that are never mixed. Two persisted, device-only kinds sit beside them:
@@ -928,3 +933,7 @@ and with the user's OK.
 - 2026-12-07 · coordinator (wave-3a rulings) · §5, §6.4, §6.5, §6.6 · fourth engine registry `StrokeFilterRegistry`
   (`EngineDeps.strokeFilters`, `ToolContext.strokeEnd`): pens run stroke-end filters before committing, so B12's
   scribble-to-erase plugs in without editing B3's tools.
+- 2026-12-07 · coordinator (B11w rulings) · §2 · module map gains `app/slots/` (U1 slot registry),
+  `app/status/toasts.ts` (U1, the one toast queue) and `app/sync/**` (B11w: sync UI, session, composition helpers,
+  e2e hooks), where B11w's UI code lives. §5 and §7.6 unchanged: B11's engine already runs the purge sweep after
+  every pull, and `canCollect` is a B2w/B11w seam detail (B2w §2).
