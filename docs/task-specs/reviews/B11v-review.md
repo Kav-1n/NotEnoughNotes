@@ -128,11 +128,13 @@ Data safety comes first: a restore or import must never overwrite or lose anythi
        `totalBytes`, `omitted`) exact, and `prefs.ybin` present;
      - above `MAX_BACKUP_TOTAL_BYTES` (512 MiB), export writes **nothing** (no file saved, no partial `Blob` handed to
        `bridge.saveFile`), says why, and points to per-notebook `.nen` export and Drive sync; test at the cap, one byte
-       over and far over, and with the estimate summed from sizes instead of by building the archive;
+       over and far over, and with the estimate summed from sizes instead of by building the archive; the same for more
+       than `MAX_ARCHIVE_ENTRIES` entries (V12, test at 65,535 and 65,536), and B2w's `.nen` writer refuses above the
+       cap too;
      - peak memory stays near one notebook: spy on the largest single allocation with a 20-notebook fixture; purged
        notebooks are excluded and `omitted` says so;
-     - an export interrupted by an exception in the middle, by `AbortSignal` if the author added one, or by the user
-       closing the tab leaves **no file and no blocker** behind, and the idle blocker `backup` is released in a
+     - an export interrupted by an exception in the middle, by the **Cancel** button (`AbortSignal`, V14), or by the
+       user closing the tab leaves **no file and no blocker** behind, and the idle blocker `backup` is released in a
        `finally`.
    - **Importer guards, hostile archive suite (`V6`, ADR-0003 §10, `A4 F14`, `D3`, `D5`):**
      - each of these is refused before any buffer of the declared size is allocated (spy on `Uint8Array` and
@@ -144,7 +146,8 @@ Data safety comes first: a restore or import must never overwrite or lose anythi
        truncated ZIP, a trailing-garbage ZIP, an encrypted ZIP entry, a zip64 and a multi-disk header; a manifest with
        `format` unknown, `version: 2` or missing, an inventory that differs from the entries, a `sha256` or length that
        differs from the file name or the manifest; corrupt Yjs bytes; a doc with `meta.schema` newer than
-       `CURRENT_SCHEMA`; an entry count far above any plausible library (the ADR-0003 §10 entry count);
+       `CURRENT_SCHEMA`; more than `MAX_ARCHIVE_ENTRIES` (65,535) entries, or a count that differs from the manifest
+       (V12);
      - a refusal in the **second** pass (a bad blob after good docs) still leaves the library untouched because pass one
        verifies everything first; count `put` calls to prove it;
      - **entry-count, size and path limits are constants** in one place the note lists for S1;
@@ -161,21 +164,24 @@ Data safety comes first: a restore or import must never overwrite or lose anythi
        chip and is not dropped); a Smart View whose id already exists is not overwritten;
      - the folder tree is recreated with fresh `folderId`s only where an id already exists, nesting kept, and a notebook
        whose backup folder is missing lands in the root;
-     - a purge marker or a trashed notebook in the backup is handled as the spec says; record what happens where the
-       spec is silent as a question, not a defect;
+     - a trashed notebook in the backup lands in Trash with `deletedAt` set to the import time, and a purged notebook is
+       never exported or imported (V13);
      - `prefs.ybin` is read for nothing and settings are never changed (V7); a live `lib` write by another tab during
        import does not lose the import's entries.
    - **What an interrupted import leaves (`D5`):** inject a failure after the blobs, after the first notebook, in the
-     middle of a notebook and before the `lib` entries: the library is never half-shown (no `lib` entry without
-     its docs), existing data is untouched, blobs written early are orphans that blob GC may collect, and a re-run
-     of the same import completes with no duplicates of the notebooks that did finish (if the author claims
-     idempotence) or says clearly that it makes copies; record which.
+     middle of a notebook and before the `lib` entries: the library is never half-shown (no `lib` entry without its
+     docs), existing data is untouched, blobs written early are orphans that blob GC may collect, and a re-run of the
+     same import makes new copies of the notebooks that did finish, as V13 says and `KNOWN_ISSUES.md` records; a
+     notebook cut off after its `nb:` write stays hidden until the ADR-0003 §10 orphan rule re-links it.
    - **Idle blocker and progress (`B14` §2):**
      - the blocker `{ id: 'backup', isBusy, subscribe }` is busy for the whole export or import and released on
        success, refusal and exception; sync and compaction defer while it is busy and resume after (`FakeDrive`);
      - the progress state in the backup card updates between notebook batches on the `compaction` lane, the buttons
        are disabled while busy (no second export or import starts), the live region announces start, finish and
-       failure, and a refusal shows the toast and a readable reason, never a raw error.
+       failure, and a refusal shows the toast and a readable reason, never a raw error;
+     - **Cancel** (V14) is a 44 pt button in the progress state: an export cancelled at any point saves no file; an
+       import cancelled before its first write changes nothing, and after it keeps only complete notebooks and shows one
+       toast with the count; the blocker is released either way.
    - **UI (deliverables 2 and 4):**
      - `VersionHistorySheet` opens from the Sync popover footer and from Settings; in the editor it targets
        `services.session.currentNotebookId`, from Library or Settings `lastNotebookId` with a notebook selector;

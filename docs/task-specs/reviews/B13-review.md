@@ -78,8 +78,9 @@ first.
        result is one Welcome notebook with unchanged bytes; only a clean first run seeds (§10.1), and a boot with the
        marker present does not;
      - two devices that both boot clean and then sync end with **one** Welcome notebook (same `WELCOME_NOTEBOOK_ID`,
-       reserved seed client id; `isReservedClientId` true; no user-origin write may use it); a device where the user
-       has trashed or purged Welcome does not get it back from a reload;
+       reserved seed client id; `isReservedClientId` true; no user-origin write may use it); a device where the user has
+       trashed or purged Welcome does not get it back from a reload, and a new device shows it in Trash (or not at all
+       when purged) after its first sync, with R15's unit test present;
      - a seed failure reports `storage.seedFailed`, starts unseeded and leaves the Library empty state working;
      - the constants live only in the `// region B13 ids` and `// region B13 reserved` blocks, and
        `WELCOME_NOTEBOOK_ID` is accepted by `parseDocId`;
@@ -147,20 +148,20 @@ first.
      - the `[SET-1]` E2E with the OS light and the app dark records that `data-theme` is never `light` and the splash
        never paints light (run on WebKit too);
      - measure contrast for text, icons, chips, the meter, the progress pill, the exercise states and the licence rows
-       in
-       **light, dark and system-dark** against WCAG 2.2 AA (4.5:1 text, 3:1 non-text); light text accent is `#7151B8`,
-       never `#9373D1` on `#F8F7FC`; success and warning states are never colour-only; B13 never sets `data-contrast`.
-   - **Licences and About (`SET-2`, R8, R9, §9):**
+       in **light, dark and system-dark** against WCAG 2.2 AA (4.5:1 text, 3:1 non-text); light text accent is
+       `#7151B8`, never `#9373D1` on `#F8F7FC`; success and warning states are never colour-only; B13 never sets
+       `data-contrast`.
+   - **Licences and About (`SET-2`, R8, R9, R14, §9):**
+     - `SET-2` is met by the whole screen (R14): check the mount points of Sync (B11w's section), the Storage rows (§8),
+       `settings.recognition` (hidden while empty; a missing B10 fill is not a B13 defect) and About;
      - run `npm run gen:licenses` into a scratch copy and diff against the checked-in `licenses.json`: identical, under
        200 KB, each distinct licence text stored once and referenced by key;
      - cross-check the list against `package-lock.json` yourself: every non-dev package (transitive included) is present
        with the same version, dev-only packages are absent, and the entries from `scripts/licence-exceptions.json` and
-       vendored code (perfect-freehand) are present; delete one entry in a scratch copy and `licenses.test.ts`
-       fails with
-       "run npm run gen:licenses"; bump a version and it fails too;
-     - the viewer loads `licenses.json` through a literal `import()`, searches by name, shows name, version, SPDX
-       and the
-       full text in an expandable row, rows are `role="list"` items at least 44 pt, and no link opens silently;
+       vendored code (perfect-freehand) are present; delete one entry in a scratch copy and `licenses.test.ts` fails
+       with "run npm run gen:licenses"; bump a version and it fails too;
+     - the viewer loads `licenses.json` through a literal `import()`, searches by name, shows name, version, SPDX and
+       the full text in an expandable row, rows are `role="list"` items at least 44 pt, and no link opens silently;
      - About shows the 64×64 icon, **NotEnoughNotes**, **Made by Kav1n** and the version from `__NEN_APP_VERSION__`
        through `src/app/settings/version.ts`; `package.json` is never imported into the bundle and `VITE_APP_VERSION` is
        unused; `scripts/ci.ts` and `scripts/check-deps.ts` are untouched; the generator uses `node:fs` only.
@@ -179,8 +180,7 @@ first.
      inside the `check-bundle` budget.
    - **Accessibility and layout:**
      - axe clean in light and dark themes at `320`, `507`, `1024` and `1366 pt` on every section, the onboarding
-       overlay,
-       the Test Pad and the licences viewer, plus `744 pt` where the sheet and the stack switch;
+       overlay, the Test Pad and the licences viewer, plus `744 pt` where the sheet and the stack switch;
      - all targets `>= 44×44 pt` (rows at least 52 pt), VoiceOver names from the string catalog, a keyboard-only run
        completes every exercise except freehand writing, focus moves into the Settings layer and returns on close;
      - zero horizontal overflow at 320 pt (the `@layout` test) in portrait and landscape;
