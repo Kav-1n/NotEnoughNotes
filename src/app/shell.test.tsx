@@ -232,4 +232,84 @@ describe('src/app/App & compose — EmptyLibrary, unregistered redirects, Settin
 
     composition.dispose();
   });
+
+  it('F2: opening and closing Settings twice never unmounts/remounts the base screen, toggles inert, and restores focus', async () => {
+    let libraryMounts = 0;
+    let libraryUnmounts = 0;
+
+    function CountingLibrary() {
+      useEffect(() => {
+        libraryMounts += 1;
+        return () => {
+          libraryUnmounts += 1;
+        };
+      }, []);
+      return (
+        <main id="nen-main" tabIndex={-1}>
+          <h1>Library Root</h1>
+          <button type="button">Open Settings</button>
+        </main>
+      );
+    }
+
+    function TestSettings() {
+      return (
+        <div data-testid="settings-screen">
+          <button type="button">Close Settings</button>
+        </div>
+      );
+    }
+
+    const bridge = createFakeBridge();
+    const composition = await compose({ bridge, pwa: pwaStatus, allowGallery: false });
+    composition.screens.register('library', {
+      load: () => Promise.resolve({ default: CountingLibrary }),
+      skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToNotebooks' },
+    });
+    composition.screens.register('settings', {
+      load: () => Promise.resolve({ default: TestSettings }),
+      skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToContent' },
+    });
+
+    const { container } = render(
+      <App boot={{ bridge, pwa: pwaStatus }} composition={composition} />,
+    );
+
+    const openBtn = await screen.findByRole('button', { name: 'Open Settings' });
+    const baseWrapper = container.querySelector<HTMLElement>('[data-base-outlet="true"]');
+    expect(baseWrapper).toBeTruthy();
+    expect(libraryMounts).toBe(1);
+    expect(libraryUnmounts).toBe(0);
+    expect(baseWrapper?.hasAttribute('inert')).toBe(false);
+
+    // Open and close Settings TWICE
+    for (let i = 0; i < 2; i++) {
+      openBtn.focus();
+      expect(document.activeElement).toBe(openBtn);
+
+      act(() => {
+        composition.router.navigate({ kind: 'settings', section: 'general' });
+      });
+
+      const closeSettingsBtn = await screen.findByRole('button', { name: 'Close Settings' });
+      expect(baseWrapper?.hasAttribute('inert')).toBe(true);
+      expect(libraryMounts).toBe(1);
+      expect(libraryUnmounts).toBe(0);
+      // Focus moved into Settings
+      expect(document.activeElement).toBe(closeSettingsBtn);
+
+      act(() => {
+        composition.router.back();
+      });
+
+      expect(screen.queryByTestId('settings-screen')).toBeNull();
+      expect(baseWrapper?.hasAttribute('inert')).toBe(false);
+      expect(libraryMounts).toBe(1);
+      expect(libraryUnmounts).toBe(0);
+      // Focus returned to invoker
+      expect(document.activeElement).toBe(openBtn);
+    }
+
+    composition.dispose();
+  });
 });

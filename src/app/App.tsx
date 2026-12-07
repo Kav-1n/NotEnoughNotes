@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore, type JSX } from 'react';
 import type { PlatformBridge } from '@/platform';
 import { LiveRegion } from '@/ui/a11y';
-import { OverlayHost } from '@/ui/overlays';
+import { getFocusableElements, OverlayHost } from '@/ui/overlays';
 import { SkipLink } from '@/ui/primitives';
 import { t, type StringKeyWithoutParams } from '@/ui/strings';
 import styles from './App.module.css';
@@ -66,6 +66,8 @@ export function App({ boot, composition }: AppProps): JSX.Element {
   const { router } = composition;
   const widthClass = useWidthClass();
   const firstRenderFiredRef = useRef(false);
+  const settingsLayerRef = useRef<HTMLDivElement>(null);
+  const settingsInvokerRef = useRef<HTMLElement | null>(null);
 
   const route = useSyncExternalStore(
     (cb) => router.subscribe(cb),
@@ -103,6 +105,51 @@ export function App({ boot, composition }: AppProps): JSX.Element {
   const skipLink = resolveSkipLink(route);
   const isCompact = widthClass === 'compact';
   const isSettingsSheet = widthClass !== 'compact' && widthClass !== 'medium';
+  const settingsOpen = route.kind === 'settings' && registered;
+  const activeBaseRoute = settingsOpen ? baseRoute : route;
+  const baseScreenKey = screenKindForRoute(activeBaseRoute);
+
+  // F2: move focus into Settings when opened and restore focus to the invoker on close
+  useEffect(() => {
+    if (!settingsOpen) return;
+
+    const invoker = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    settingsInvokerRef.current = invoker;
+
+    const focusIntoSettings = (): void => {
+      const layer = settingsLayerRef.current;
+      if (!layer) return;
+      if (layer.contains(document.activeElement) && document.activeElement !== layer) {
+        return;
+      }
+      const first = getFocusableElements(layer)[0];
+      if (first) {
+        first.focus();
+      } else {
+        layer.focus();
+      }
+    };
+
+    focusIntoSettings();
+
+    let observer: MutationObserver | null = null;
+    const layer = settingsLayerRef.current;
+    if (layer && typeof MutationObserver === 'function') {
+      observer = new MutationObserver(() => {
+        focusIntoSettings();
+      });
+      observer.observe(layer, { childList: true, subtree: true });
+    }
+
+    return () => {
+      observer?.disconnect();
+      const target = settingsInvokerRef.current;
+      settingsInvokerRef.current = null;
+      if (target?.isConnected) {
+        target.focus();
+      }
+    };
+  }, [settingsOpen]);
 
   const renderScreen = (targetRoute: Route): JSX.Element => {
     const kind = screenKindForRoute(targetRoute);
@@ -112,29 +159,28 @@ export function App({ boot, composition }: AppProps): JSX.Element {
     return <EmptyLibrary compact={isCompact} />;
   };
 
-  let outlet: JSX.Element;
-  if (route.kind === 'settings' && registered) {
-    outlet = (
-      <>
-        <div className={styles.inertBase} aria-hidden="true" inert>
-          {renderScreen(baseRoute)}
-        </div>
+  return (
+    <div className={styles.shell}>
+      <SkipLink targetId={skipLink.targetId} label={t(skipLink.labelKey)} />
+      <div
+        key={baseScreenKey}
+        data-base-outlet="true"
+        className={settingsOpen ? styles.inertBase : styles.baseOutlet}
+        aria-hidden={settingsOpen ? true : undefined}
+        inert={settingsOpen}
+      >
+        {renderScreen(activeBaseRoute)}
+      </div>
+      {settingsOpen ? (
         <div
+          ref={settingsLayerRef}
+          tabIndex={-1}
           className={isSettingsSheet ? styles.settingsOverlaySheet : styles.settingsOverlayStack}
           data-settings-presentation={isSettingsSheet ? 'sheet' : 'stack'}
         >
           {renderScreen(route)}
         </div>
-      </>
-    );
-  } else {
-    outlet = renderScreen(route);
-  }
-
-  return (
-    <div className={styles.shell}>
-      <SkipLink targetId={skipLink.targetId} label={t(skipLink.labelKey)} />
-      {outlet}
+      ) : null}
       <OverlayHost>
         <StatusHost />
         <Slot name="app.overlay" />
