@@ -1,0 +1,231 @@
+import { createEmitter, type Emitter, type Unsubscribe } from '@/lib/emitter';
+import type { LocalStore, StorageProblem } from '@/storage';
+import { createDeviceBroadcast, type DeviceBroadcast } from './broadcast';
+import {
+  DEVICE_KEY_SPECS,
+  type DeviceKeySpec,
+  type DeviceSettingKey,
+  type DeviceSettingValue,
+} from './keys';
+
+export type DeviceStorageProblem =
+  | StorageProblem
+  | { readonly code: 'device.writeFailed'; readonly key: string; readonly error: unknown }
+  | { readonly code: 'device.broadcastInvalid'; readonly reason: string };
+
+export interface DeviceSettingsStore {
+  get<K extends DeviceSettingKey>(key: K): DeviceSettingValue<K>;
+  set<K extends DeviceSettingKey>(key: K, value: DeviceSettingValue<K>): Promise<void>;
+  reset(key: DeviceSettingKey): Promise<void>;
+  subscribe(key: DeviceSettingKey, cb: () => void): Unsubscribe;
+}
+
+export interface OpenDeviceSettingsResult {
+  readonly device: DeviceSettingsStore;
+  readonly broadcast: DeviceBroadcast;
+  dispose(): void;
+}
+
+export interface OpenDeviceSettingsOptions {
+  readonly store: LocalStore;
+  readonly broadcast?: DeviceBroadcast;
+  readonly onProblem?: (problem: DeviceStorageProblem) => void;
+}
+
+function isKnownDeviceKey(key: string): key is DeviceSettingKey {
+  return Object.prototype.hasOwnProperty.call(DEVICE_KEY_SPECS, key);
+}
+
+function getSpec<K extends DeviceSettingKey>(key: K): DeviceKeySpec<DeviceSettingValue<K>> {
+  return DEVICE_KEY_SPECS[key] as unknown as DeviceKeySpec<DeviceSettingValue<K>>;
+}
+
+/**
+ * Loads all rows of the IDB `prefs` store once (step 7), validates/clamps every value on read,
+ * never writes defaults, updates memory + subscribers before strict `prefs` writes, and syncs
+ * key changes across tabs over `nen-device` (ADR-0003 §9, ADR-0006 §10, B2w §5).
+ */
+export async function openDeviceSettings(
+  options: OpenDeviceSettingsOptions,
+): Promise<OpenDeviceSettingsResult> {
+  const { store, onProblem } = options;
+  const values = new Map<DeviceSettingKey, unknown>();
+  const keyEmitters = new Map<DeviceSettingKey, Emitter>();
+  const keyGenerations = new Map<DeviceSettingKey, number>();
+  let disposed = false;
+  const isStopped = (): boolean => disposed || store.closed;
+
+  const bumpGeneration = (key: DeviceSettingKey): number => {
+    const next = (keyGenerations.get(key) ?? 0) + 1;
+    keyGenerations.set(key, next);
+    return next;
+  };
+
+  const notifyKey = (key: DeviceSettingKey): void => {
+    if (disposed) return;
+    keyEmitters.get(key)?.emit();
+  };
+
+  // Step 7 initial load: read every row in `prefs` once via cursor (out-of-line keys).
+  await store.tx(['prefs'], 'readonly', async (tx) => {
+    let cursor = await tx.objectStore('prefs').openCursor();
+    while (cursor !== null) {
+      const rawKey = cursor.key;
+      if (typeof rawKey === 'string' && isKnownDeviceKey(rawKey)) {
+        const parsed = getSpec(rawKey).parse(cursor.value);
+        values.set(rawKey, parsed);
+      }
+      cursor = await cursor.continue();
+    }
+  });
+
+  const broadcast: DeviceBroadcast =
+    options.broadcast ??
+    createDeviceBroadcast('nen-device', {
+      onInvalidMessage(reason) {
+        onProblem?.({ code: 'device.broadcastInvalid', reason });
+      },
+    });
+
+  const reloadKeyFromStore = async (key: DeviceSettingKey): Promise<void> => {
+    if (isStopped()) {
+      return;
+    }
+    const genAtStart = keyGenerations.get(key) ?? 0;
+    try {
+      const raw = await store.tx(['prefs'], 'readonly', async (tx) =>
+        tx.objectStore('prefs').get(key),
+      );
+      if (isStopped() || (keyGenerations.get(key) ?? 0) !== genAtStart) {
+        return;
+      }
+      const spec = getSpec(key);
+      const prevEffective = values.has(key)
+        ? (values.get(key) as DeviceSettingValue<typeof key>)
+        : spec.defaultValue;
+
+      let nextEffective: DeviceSettingValue<typeof key>;
+      if (raw === undefined) {
+        values.delete(key);
+        nextEffective = spec.defaultValue;
+      } else {
+        nextEffective = spec.parse(raw);
+        values.set(key, nextEffective);
+      }
+
+      if (!Object.is(prevEffective, nextEffective)) {
+        notifyKey(key);
+      }
+    } catch (error: unknown) {
+      if (!isStopped()) {
+        onProblem?.({ code: 'device.writeFailed', key, error });
+      }
+    }
+  };
+
+  const unsubBroadcast = broadcast.subscribe((msg) => {
+    if (disposed || !isKnownDeviceKey(msg.key)) {
+      return;
+    }
+    void reloadKeyFromStore(msg.key);
+  });
+
+  const device: DeviceSettingsStore = {
+    get<K extends DeviceSettingKey>(key: K): DeviceSettingValue<K> {
+      const spec = getSpec(key);
+      if (values.has(key)) {
+        return values.get(key) as DeviceSettingValue<K>;
+      }
+      return spec.defaultValue;
+    },
+
+    async set<K extends DeviceSettingKey>(key: K, value: DeviceSettingValue<K>): Promise<void> {
+      const spec = getSpec(key);
+      const validated = spec.parse(value);
+      const isDefault = Object.is(validated, spec.defaultValue);
+      const prevEffective = values.has(key)
+        ? (values.get(key) as DeviceSettingValue<K>)
+        : spec.defaultValue;
+
+      bumpGeneration(key);
+      if (isDefault) {
+        values.delete(key);
+      } else {
+        values.set(key, validated);
+      }
+      if (!Object.is(prevEffective, validated)) {
+        notifyKey(key);
+      }
+
+      try {
+        await store.tx(
+          ['prefs'],
+          'readwrite',
+          async (tx) => {
+            if (isDefault) {
+              await tx.objectStore('prefs').delete(key);
+            } else {
+              await tx.objectStore('prefs').put(validated, key);
+            }
+          },
+          { durability: 'strict' },
+        );
+        broadcast.post({ key });
+      } catch (error: unknown) {
+        onProblem?.({ code: 'device.writeFailed', key, error });
+      }
+    },
+
+    async reset(key: DeviceSettingKey): Promise<void> {
+      const spec = getSpec(key);
+      const prevEffective = values.has(key)
+        ? (values.get(key) as DeviceSettingValue<typeof key>)
+        : spec.defaultValue;
+
+      bumpGeneration(key);
+      values.delete(key);
+      if (!Object.is(prevEffective, spec.defaultValue)) {
+        notifyKey(key);
+      }
+
+      try {
+        await store.tx(
+          ['prefs'],
+          'readwrite',
+          async (tx) => {
+            await tx.objectStore('prefs').delete(key);
+          },
+          { durability: 'strict' },
+        );
+        broadcast.post({ key });
+      } catch (error: unknown) {
+        onProblem?.({ code: 'device.writeFailed', key, error });
+      }
+    },
+
+    subscribe(key: DeviceSettingKey, cb: () => void): Unsubscribe {
+      let emitter = keyEmitters.get(key);
+      if (emitter === undefined) {
+        emitter = createEmitter();
+        keyEmitters.set(key, emitter);
+      }
+      return emitter.subscribe(cb);
+    },
+  };
+
+  return {
+    device,
+    broadcast,
+    dispose(): void {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      unsubBroadcast();
+      for (const emitter of keyEmitters.values()) {
+        emitter.clear();
+      }
+      keyEmitters.clear();
+    },
+  };
+}

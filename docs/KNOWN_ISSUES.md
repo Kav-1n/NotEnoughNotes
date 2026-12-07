@@ -31,6 +31,8 @@ the coordinator moves them to **Resolved**.
 - (U1) WebKit `click` `pointerType`/`detail` (review fix F6) is unverified on real iPadOS Safari and the PWA (H1).
 - (U1) The real `inert` focus fix-up and the Settings invoker focus return are covered in jsdom and Chromium only;
   B13 adds the WebKit E2E.
+- (B2w) Device settings remove the row when the user selects the current default. That choice follows any later default change (V1).
+- (B2w) Explicit exports and exports from the current route can include trashed notebooks. The last-opened fallback skips them (V1).
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
