@@ -110,3 +110,26 @@ None found. Every `AppServices` member, device key, owner block and listed test 
 - Real-iPad behaviour: quota estimates, Safari `persist()` answer, storage eviction, real `pagehide` timing on iPadOS.
 - Export duration under failure (#3) was read, not timed.
 - Initial-chunk size before B2w.
+
+## Re-check
+
+RE-CHECK: PASS
+
+Re-checked `858e2d1` (fix `fc8b682`). No full CI. Ran: `vitest run src/app src/features/export src/test` (49 pass),
+`playwright test e2e/b2w-boot.spec.ts` on port 5873 (21 pass, 0 skipped, now through `runAppBoot`), `npm run build`,
+`npm run check:bundle` (initial chunk 155.4 KB gz, was 156.3). Probe file and mutations removed/restored; tree clean.
+
+| # | Ruling | Result |
+|---|---|---|
+| 1 major, hide-flush dedupe | Fixed. `createAppServices.ts:~204-230`: the in-flight guard is gone; a capture-phase `pagehide` marker suppresses only the web bridge's forwarded `hidden`, `onPageHide` resets it and flushes. My original probe (stalled flush, edit, pagehide) now gives 2 flush calls (was 1). The reworked test (`invariants.test.ts:367`, hangs the first request) fails under three mutations: re-adding an in-flight guard, removing the pagehide-forward suppression (double flush), and removing the `onPageHide` flush. | met |
+| 2 minor, boot copy | Fixed. `main.tsx` now calls `runAppBoot`; the unit boot tests exercise the real path. | met |
+| 3 minor, sequential export | Fixed. `exportNotebook.ts:~245-290` starts all cold page/blob reads together; the D7 test asserts all three reads start before any clock advance and lists both cold pages and the blob in `omitted`. | met |
+| 4 minor, compose rejection | Fixed. `runAppBoot` wraps steps 3-7 in the try; the catch disposes a composition, closes the store, shows the `storageUnavailable` screen and resolves ready. New test covers it. `compose()` now binds layout/theme observers after step 7 so a rejection leaks nothing, and `finishStep7` destroys the DocStore and broadcast on failure. | met |
+| 5 minor, fallback store | Fixed. `compose.ts:~71-74` allows the fallback only when `MODE === 'test'`, otherwise throws. Production dist has no `__nen.services`, `failNextTx` or `seedNotebook`. | met |
+| 6, 7 nits | In `docs/KNOWN_ISSUES.md` (V1). | deferred as ruled |
+
+Regressions looked for (none blocking):
+- **Nit:** `flushDirectlyOnHide` now does `void docStore.flush()` with no `.catch`. B2's flush does not reject in practice (the Retry handler already does the same), but a rejection would surface as an unhandled rejection. Consider a trailing `.catch(() => {})`.
+- **Nit:** theme/viewport observers now start after step 7 instead of before it, so the splash is unthemed for the (normally short) step-7 window; it was already unthemed during steps 1-4 before. Cosmetic.
+- Parallel blob reads hold every asset in memory at once; the `.nen` writer needs them all anyway, so peak memory is unchanged in practice. **(unverified on a real iPad)**
+- The pagehide marker relies on capture listeners firing before bubble listeners on `window` (modern spec behaviour); the worst case if a browser ordered them the other way is one extra flush, never a missed one. **(unverified on iPadOS Safari)**
