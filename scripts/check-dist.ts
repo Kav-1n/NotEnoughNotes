@@ -52,6 +52,24 @@ export function extractCspMetaContents(html: string): string[] {
 }
 
 /**
+ * Checks whether `<meta name="referrer" content="no-referrer">` is present in `<head>`.
+ */
+export function hasNoReferrerMeta(html: string): boolean {
+  const metaTagRe = /<meta\b[^>]*>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = metaTagRe.exec(html)) !== null) {
+    const tag = match[0];
+    if (
+      /\bname\s*=\s*(?:"referrer"|'referrer')(?=\s|>|\/)/i.test(tag) &&
+      /\bcontent\s*=\s*(?:"no-referrer"|'no-referrer')(?=\s|>|\/)/i.test(tag)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Scans a text asset in `dist/` for forbidden test hooks and leaked OAuth/API secrets.
  */
 export function scanTextForForbiddenTokens(relPath: string, content: string): string[] {
@@ -163,6 +181,9 @@ export function auditDistDirectory(
           errors.push(
             `${relPath}: CSP <meta> content does not match ADR-0002 §10.\n  Expected: ${expectedCsp}\n  Actual:   ${cspMetas[0] ?? ''}`,
           );
+        }
+        if (relPath === 'index.html' && !hasNoReferrerMeta(text)) {
+          errors.push(`${relPath}: missing <meta name="referrer" content="no-referrer"> tag.`);
         }
       }
     }

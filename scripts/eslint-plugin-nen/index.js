@@ -182,8 +182,10 @@ const importBoundariesRule = {
         'Files at src/ root must use "@/" aliases instead of relative folder import "{{source}}" (ADR-0002 §2).',
       featureDeepImport:
         'Cross-module import "{{source}}" bypasses "features/{{feature}}/index.ts"; import "@/features/{{feature}}" instead (ADR-0002 §2).',
-      workerFeatureDeepImport:
-        'Worker import "{{source}}" may only access "@/features/{{feature}}" (index.ts) or "@/features/{{feature}}/worker" (ADR-0002 §2).',
+      workerFeatureImport:
+        'Worker import "{{source}}" may only access "@/features/{{feature}}/worker", never the feature index or UI/internal modules (ADR-0002 §2).',
+      workerLibImport:
+        'Worker import "{{source}}" is not worker-safe; src/workers may only import "@/lib/pure", "@/lib/ids", or "@/lib/sha256" from lib (ADR-0002 §2).',
     },
   },
   create(context) {
@@ -233,7 +235,7 @@ const importBoundariesRule = {
         if (!match || !match[1]) {
           context.report({
             node,
-            messageId: 'featureDeepImport',
+            messageId: isWorkerImporter ? 'workerFeatureImport' : 'featureDeepImport',
             data: { source: rawSource, feature: '<unknown>' },
           });
           return;
@@ -247,16 +249,11 @@ const importBoundariesRule = {
         }
 
         if (isWorkerImporter) {
-          const allowedInWorker =
-            rest === '' ||
-            rest === 'index' ||
-            rest === 'index.ts' ||
-            rest === 'worker' ||
-            rest === 'worker.ts';
+          const allowedInWorker = rest === 'worker' || rest === 'worker.ts';
           if (!allowedInWorker) {
             context.report({
               node,
-              messageId: 'workerFeatureDeepImport',
+              messageId: 'workerFeatureImport',
               data: { source: rawSource, feature: targetFeature },
             });
           }
@@ -269,6 +266,18 @@ const importBoundariesRule = {
             node,
             messageId: 'featureDeepImport',
             data: { source: rawSource, feature: targetFeature },
+          });
+        }
+        return;
+      }
+
+      if (isWorkerImporter && (clean === '@/lib' || clean.startsWith('@/lib/'))) {
+        const allowedWorkerLib = /^@\/lib\/(?:pure|ids|sha256)(?:\.ts|\/.*)?$/.test(clean);
+        if (!allowedWorkerLib) {
+          context.report({
+            node,
+            messageId: 'workerLibImport',
+            data: { source: rawSource },
           });
         }
       }
@@ -590,13 +599,32 @@ export function buildRestrictedImportsRule({ label, selfFolder, allowedSrc, allo
   for (const folder of ALL_TOP_SRC_FOLDERS) {
     if (folder === 'lib') {
       const fullLibAllowed = allowedSrcSet.has('lib');
-      const pureLibAllowed = allowedSrcSet.has('lib/pure');
-      if (!fullLibAllowed && !pureLibAllowed) {
+      const allowedLibSubmodules = [...allowedSrcSet]
+        .filter((item) => item.startsWith('lib/'))
+        .map((item) => item.slice('lib/'.length));
+      if (!fullLibAllowed && allowedLibSubmodules.length === 0) {
         disallowedFolders.push('@/lib', '@/lib/**');
-      } else if (!fullLibAllowed && pureLibAllowed) {
+      } else if (!fullLibAllowed) {
+        const subAlt = allowedLibSubmodules.join('|');
         patterns.push({
-          regex: '^@/lib(?:/(?!pure(?:/|$)).*)?$',
-          message: `"${label}" may only import "@/lib/pure/*" from lib, not DOM-dependent "@/lib/*" (ADR-0002 §2).`,
+          regex: `^@/lib(?:/(?!(?:${subAlt})(?:\\.ts|/|$)).*)?$`,
+          message: `"${label}" may only import ${allowedLibSubmodules
+            .map((s) => `"@/lib/${s}"`)
+            .join(', ')} from lib (ADR-0002 §2).`,
+        });
+      }
+      continue;
+    }
+
+    if (folder === 'features') {
+      const fullFeaturesAllowed = allowedSrcSet.has('features');
+      const workerFeaturesOnly = allowedSrcSet.has('features/*/worker');
+      if (!fullFeaturesAllowed && !workerFeaturesOnly) {
+        disallowedFolders.push('@/features', '@/features/**');
+      } else if (!fullFeaturesAllowed && workerFeaturesOnly) {
+        patterns.push({
+          regex: '^@/features(?:/(?:[^/]+(?:/(?!worker(?:\\.ts)?$).*)?)?)?$',
+          message: `"${label}" may only import "@/features/<x>/worker", never a feature index or internal module (ADR-0002 §2).`,
         });
       }
       continue;

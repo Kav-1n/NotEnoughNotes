@@ -223,7 +223,7 @@ export const MODULE_BOUNDARIES = [
     selfFolder: 'workers',
     files: ['src/workers/**/*.ts', 'src/workers/**/*.tsx'],
     testFiles: ['src/workers/**/*.test.ts'],
-    allowedSrc: ['features', 'ink', 'lib'],
+    allowedSrc: ['features/*/worker', 'ink', 'lib/pure', 'lib/ids', 'lib/sha256'],
     allowedPackages: WORKER_FEATURE_PACKAGES,
     react: false,
   },
@@ -324,7 +324,12 @@ const config = [
     files: ['**/*.ts', '**/*.tsx'],
     languageOptions: {
       parserOptions: {
-        projectService: true,
+        project: [
+          './tsconfig.ink.json',
+          './tsconfig.worker.json',
+          './tsconfig.app.json',
+          './tsconfig.node.json',
+        ],
         tsconfigRootDir: import.meta.dirname,
       },
     },

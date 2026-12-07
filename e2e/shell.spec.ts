@@ -94,6 +94,9 @@ test('[APP-1] enforces exact CSP meta policy and blocks inline script injection'
     .getAttribute('content');
   expect(metaContent).toBe(CSP_POLICY);
 
+  const referrerContent = await page.locator('meta[name="referrer"]').getAttribute('content');
+  expect(referrerContent).toBe('no-referrer');
+
   errorGuard.allowCspViolation('script-src');
 
   const executed = await page.evaluate(async () => {

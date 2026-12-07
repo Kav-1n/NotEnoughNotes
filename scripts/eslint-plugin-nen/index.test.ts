@@ -30,7 +30,7 @@ describe('eslint-plugin-nen RuleTester suite', () => {
         },
         {
           filename: 'C:\\repo\\src\\workers\\search.ts',
-          code: "import { runWorker } from '@/features/search/worker';",
+          code: "import { runWorker } from '@/features/search/worker'; import { k } from '@/ink'; import { p } from '@/lib/pure/assert'; import { id } from '@/lib/ids'; import { h } from '@/lib/sha256';",
         },
       ],
       invalid: [
@@ -61,8 +61,23 @@ describe('eslint-plugin-nen RuleTester suite', () => {
         },
         {
           filename: 'C:\\repo\\src\\workers\\search.ts',
+          code: "import { api } from '@/features/search';",
+          errors: [{ messageId: 'workerFeatureImport' }],
+        },
+        {
+          filename: 'C:\\repo\\src\\workers\\search.ts',
+          code: "import { api } from '@/features/search/index';",
+          errors: [{ messageId: 'workerFeatureImport' }],
+        },
+        {
+          filename: 'C:\\repo\\src\\workers\\search.ts',
           code: "import { ui } from '@/features/search/ui/SearchBox';",
-          errors: [{ messageId: 'workerFeatureDeepImport' }],
+          errors: [{ messageId: 'workerFeatureImport' }],
+        },
+        {
+          filename: 'C:\\repo\\src\\workers\\search.ts',
+          code: "import { sched } from '@/lib/scheduler';",
+          errors: [{ messageId: 'workerLibImport' }],
         },
       ],
     });
@@ -164,7 +179,7 @@ describe('eslint-plugin-nen RuleTester suite', () => {
     });
   });
 
-  it('generates no-restricted-imports patterns from the boundary table', () => {
+  it('generates no-restricted-imports patterns from the boundary table (ink & workers)', () => {
     const [severity, options] = buildRestrictedImportsRule({
       label: 'ink',
       selfFolder: 'ink',
@@ -173,6 +188,31 @@ describe('eslint-plugin-nen RuleTester suite', () => {
     });
     expect(severity).toBe('error');
     const patterns = (options as { patterns: Record<string, unknown>[] }).patterns;
-    expect(patterns.some((p) => p.regex === '^@/lib(?:/(?!pure(?:/|$)).*)?$')).toBe(true);
+    const inkLibRegexStr = patterns.find((p) => typeof p.regex === 'string')?.regex as string;
+    expect(inkLibRegexStr).toBe('^@/lib(?:/(?!(?:pure)(?:\\.ts|/|$)).*)?$');
+    const inkLibRe = new RegExp(inkLibRegexStr);
+    expect(inkLibRe.test('@/lib/pure')).toBe(false);
+    expect(inkLibRe.test('@/lib/pure/assert')).toBe(false);
+    expect(inkLibRe.test('@/lib/scheduler')).toBe(true);
+
+    const [, workerOpts] = buildRestrictedImportsRule({
+      label: 'workers',
+      selfFolder: 'workers',
+      allowedSrc: ['features/*/worker', 'ink', 'lib/pure', 'lib/ids', 'lib/sha256'],
+      allowedPackages: [],
+    });
+    const workerPatterns = (workerOpts as { patterns: Record<string, unknown>[] }).patterns;
+    const workerRegexes = workerPatterns
+      .filter((p) => typeof p.regex === 'string')
+      .map((p) => new RegExp(p.regex as string));
+    expect(workerRegexes).toHaveLength(2);
+    const isRestrictedInWorker = (spec: string) => workerRegexes.some((re) => re.test(spec));
+    expect(isRestrictedInWorker('@/features/x/worker')).toBe(false);
+    expect(isRestrictedInWorker('@/features/x')).toBe(true);
+    expect(isRestrictedInWorker('@/features/x/index')).toBe(true);
+    expect(isRestrictedInWorker('@/lib/pure')).toBe(false);
+    expect(isRestrictedInWorker('@/lib/ids')).toBe(false);
+    expect(isRestrictedInWorker('@/lib/sha256')).toBe(false);
+    expect(isRestrictedInWorker('@/lib/scheduler')).toBe(true);
   });
 });

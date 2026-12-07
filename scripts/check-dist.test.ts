@@ -23,7 +23,7 @@ function createCompliantFixtureDist(): string {
 
   fs.writeFileSync(
     path.join(dir, 'index.html'),
-    `<!doctype html><html lang="en"><head><meta http-equiv="Content-Security-Policy" content="${CSP_POLICY}"><title>NotEnoughNotes</title></head><body><div id="root"></div></body></html>`,
+    `<!doctype html><html lang="en"><head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="${CSP_POLICY}"><title>NotEnoughNotes</title></head><body><div id="root"></div></body></html>`,
     'utf-8',
   );
   fs.writeFileSync(path.join(dir, 'manifest.webmanifest'), '{"name":"NotEnoughNotes"}', 'utf-8');
@@ -97,5 +97,6 @@ describe('scripts/check-dist.ts', () => {
     const res = auditDistDirectory(dir);
     expect(res.ok).toBe(false);
     expect(res.errors.some((e) => e.includes('CSP <meta> content does not match'))).toBe(true);
+    expect(res.errors.some((e) => e.includes('no-referrer'))).toBe(true);
   });
 });
