@@ -298,7 +298,9 @@ test.describe('[LIB-3] tags, starred, recent, search', () => {
       await waitForAppReady(coldPage);
       await coldPage.getByRole('button', { name: 'Back to Library' }).click();
       await expect(coldPage).toHaveURL(/#\/$/);
-      await expect(coldPage.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
+      await expect(
+        coldPage.getByRole('heading', { level: 1, name: 'All notebooks' }),
+      ).toBeVisible();
     } finally {
       await coldPage.close();
     }
@@ -446,9 +448,9 @@ test.describe('[SYNC-3] badges', () => {
           __nen?: {
             library?: {
               registerProblemSource: (src: {
-                get(id: string):
-                  | { readOnly?: boolean; syncUpdate?: boolean; quarantined?: boolean }
-                  | undefined;
+                get(
+                  id: string,
+                ): { readOnly?: boolean; syncUpdate?: boolean; quarantined?: boolean } | undefined;
                 subscribe(fn: () => void): () => void;
                 retry?: (id: string) => void;
               }) => () => void;

@@ -192,11 +192,7 @@ export function NewNotebookSheet({
               ))}
             </select>
           </label>
-          <fieldset
-            className={styles.choices}
-            role="radiogroup"
-            aria-labelledby={paperLegendId}
-          >
+          <fieldset className={styles.choices} role="radiogroup" aria-labelledby={paperLegendId}>
             <legend id={paperLegendId}>{t('newNotebook.paperLabel')}</legend>
             {Object.entries(papers).map(([id, label]) => (
               <label key={id} data-checked={paper === id ? 'true' : undefined}>
@@ -212,11 +208,7 @@ export function NewNotebookSheet({
               </label>
             ))}
           </fieldset>
-          <fieldset
-            className={styles.choices}
-            role="radiogroup"
-            aria-labelledby={templateLegendId}
-          >
+          <fieldset className={styles.choices} role="radiogroup" aria-labelledby={templateLegendId}>
             <legend id={templateLegendId}>{t('newNotebook.templateLabel')}</legend>
             {templates.map((item) => (
               <label key={item.id} data-checked={item.id === templateId ? 'true' : undefined}>
