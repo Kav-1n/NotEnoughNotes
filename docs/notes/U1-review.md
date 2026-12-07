@@ -1,4 +1,4 @@
-﻿VERDICT: FIX NEEDED
+VERDICT: FIX NEEDED
 
 # U1 review (reviewer run 2026-12-07, commit under review `bef6b17`, base `9119395`)
 
@@ -176,3 +176,78 @@ Views on the author's note:
 4. Issue 4 (`bottomSlot` outside `role="menu"`) plus an axe-with-More-open e2e at 375 and 820 pt.
 5. Issues 5–9 as time allows.
 
+
+## Re-check (2026-12-07)
+
+RE-CHECK: PASS
+
+Re-checked `bef6b17..bd7c9a3` (merged docs-only commits ignored; `bd7c9a3` is notes-only on top of `4fdba6a`, so CI at `bd7c9a3` equals CI at `4fdba6a` plus docs). All eight rulings are met. Each new test for F1–F4 fails on the old source and passes on the new source. I found no blocker or major regression and no new major issue; the new issues are minor or nit.
+
+### R1. Rulings table
+
+Mutation probe = I overwrote the one source file with its `bef6b17` version, ran only the named test file, then `git restore`d it (tree clean afterwards, no `__probe__` files left).
+
+| # | Ruling | Fix evidence | Test | Mutation probe | Result |
+|---|---|---|---|---|---|
+| F1 | Overlays survive parent re-renders | `src/ui/overlays/OverlayHost.tsx:57-74` latest-value refs (`onCloseRef.current = onClose`, registered `onClose` calls the ref); register effect deps `[id, open, containerRef]` at `:119` | `overlays.test.tsx` "F1: Sheet, Popover, Dialog, and ContextMenu preserve focus and latest onClose across parent re-renders" and "F1: Dialog stacked over Sheet keeps stack order…restores each invoker" | Old `OverlayHost.tsx`: both F1 tests FAIL (focus bounced to first control); 6 other tests pass | OK |
+| F2 | Settings never remounts base | `src/app/App.tsx:108-110` (`settingsOpen`, `baseScreenKey`), `:165-173` stable `div key={baseScreenKey} data-base-outlet inert={settingsOpen}`, `:174-183` Settings sibling only while open, `:113-152` focus in and restore | `shell.test.tsx` "F2: opening and closing Settings twice never unmounts/remounts…" (mount counter 1/0, inert toggles, focus enters Settings, returns to invoker) | Old `App.tsx`: F2 test FAILS at the first assertion (`[data-base-outlet]` is null) | OK (see note N3: the probe fails on a missing marker, not on the mount count) |
+| F3 | One roving index space per toolbar | `src/ui/toolbar/ToolbarCapsule.tsx:25-33` `ToolbarRovingProps` + `SyncSlotRenderer(presentation, rovingProps)`, `:132` `data-roving-item`, `:203-214` shared `[data-roving-item]` list for tab stop and key handler, `:262` sync entry takes the next roving position; `src/ui/status/SyncStatusIndicator.tsx:19,137,148` spreads the props on all presentations | `toolbar.test.tsx` "F3 & F8…" (375, 507, 600, 743, 820, 1024, 1366 and vertical dock; exactly one tab stop on the first DOM item; ArrowRight/Down visits every enabled item incl. sync, wrap, Home/End, disabled skipped) and E2E `u1-a11y-and-shell.spec.ts` "[TOOL-1] F3…" (same widths + `dock=left`, Chromium Tab out / Shift+Tab back) | Old `ToolbarCapsule.tsx`: F3 unit test FAILS (`expected 0 >= 1`, no `data-roving-item` markers) | OK (N3 applies; E2E not mutated) |
+| F4 | Menus pass axe, menu items rove | `src/ui/overlays/ContextMenu.tsx:121` `role="menu"` holds only groups/items; `:129-130` separators directly under the menu, groups `group`/`none`; `:142` items; `:177-183` `bottomSlot` in a sibling named `role="group"` (`bottomSlotLabel ?? t('a11y.menuControls')`); `MoreMenu.tsx` passes `editor.zoomLabel`; `en.ts` +`a11y.menuControls` | `overlays.test.tsx` "ContextMenu uses roving focus (single tab stop in menu), renders bottomSlot outside role=menu…(F4)"; E2E "[APP-1][TOOL-1] F4…" (More open at 375/600/820/1366 × light/dark on chromium-landscape, 820 light on every other project, Amendment 5 item menu at 820) | Old `ContextMenu.tsx`: F4 unit test FAILS (`expected true to be false`: bottomSlot still inside the menu) | OK (E2E axe not mutated; green in CI) |
+| F5 | AST literal scanner | `src/ui/strings/noLiterals.test.ts` on `ts.createSourceFile(..., ScriptKind.TSX)`; attrs `alt,title,placeholder,aria-label,aria-description,aria-roledescription,aria-valuetext`; scope `src/ui`, `src/app`, `src/features/*/ui` minus tests/`gallery`/`strings`; raw-colour check kept; `src/test/nodeFs.ts` loads TS via `createRequire` | The scanner file itself (3 tests incl. a self-test of flagged and allowed forms); my own probe (R3) | Not applicable (see R3) | OK. Lint rule is named a Q1-backlog item in `docs/notes/U1.md` "Deferred" |
+| F6 | Palm guard | `src/ui/a11y/palmGuard.ts:78-82`: touch → block; pen/mouse → allow; missing/empty `pointerType` → `detail !== 0` blocks, `detail === 0` allows | `a11y.test.tsx` branch test (pen, mouse, touch, keyboard `detail 0`, unknown with `detail>0`, `{}`) | Not run | OK. Real-iPad WebKit click `detail`/`pointerType`: **unverified**, and the author notes it |
+| F7 | Cleanup batch | `StatusHost.tsx:29,82` + `SafetyBanner.tsx:11,122` Export only when handler defined; `slots/index.tsx:231` boundary `key={fill.id:fill.seq}`; `FocusPuck.tsx:214-247` clears suppression on pointerdown/keydown/pointercancel and suppresses only `detail !== 0`; `GalleryScreen.tsx:49-51` relative imports; `e2e/support/geometry.ts` +`slider/option/link/contenteditable`; MoreMenu grouping untouched | `status.test.tsx` F7 export (both cases); `shell.test.tsx` F7 boundary recovery (throw → re-register → renders); `toolbar.test.tsx` "F7: FocusPuck…" (4 cases); geometry gate green with new selectors, no exemptions | Not run | OK |
+| F8 | Tests cover issue 8; config | New F3 unit + E2E extend roving beyond Pen/Highlighter; `playwright.config.ts` diff is exactly `globalTimeout: 1_800_000` plus a one-line comment | See F3 | n/a | OK |
+
+Also confirmed: `overflow.ts`, `rows.ts`, `docs/design/toolbar-rows.json`, `src/design/**`, `package.json` and `src/app/editor/` are unchanged. The only edits to `MoreMenu.tsx` and `en.ts` are 2 lines each.
+
+### R2. ContextMenu landmark (commit `4fdba6a`) — recommendation
+
+`ContextMenu.tsx:113` wraps every non-inline menu in `role="region"` with the same `aria-label` as the inner `role="menu"`. It is needed: the floating More menu lives in `morePopoverAnchor`, outside any `<header>`, `<main>` or `role="dialog"`, so axe's `region` rule would fire without it. Costs I expect for VoiceOver (**unverified**, no device): a transient landmark shows in the rotor while a menu is open, and the name is announced twice ("More options, region" then "More options, menu"). Focus order is unaffected because the region has no `tabindex`.
+
+Recommendation: keep the region for U1 (correct, axe-clean in CI, short-lived) and make one small change in V1: give the wrapper a different or no accessible name than the menu, for example `aria-label={t('a11y.menuRegion')}`, or `aria-labelledby` pointing at the menu's heading, so the name is not read twice. Longer term, render floating menus inside the same non-modal `role="dialog"` shape `Popover` already uses; dialogs already pass `region` and add no rotor landmark. That alternative needs an axe and focus run, so I did not adopt it here. Do not move the whole overlay layer into a landmark: a menu would then sit under the page's `<main>` order.
+
+### R3. F5 scanner probe (temp file, deleted)
+
+I called `scanTsxForInlineLiterals` on each form. Flag counts were exact:
+
+- Flagged (1 each): multi-line JSX text, `alt`, `title`, `placeholder`, `aria-label`, `aria-description`, `aria-roledescription`, `aria-valuetext`, `aria-label={'…'}`, ``aria-label={`…`}``, ``aria-label={`Item ${n} ready`}``, non-ASCII word text (`Ünïcode`), and a long shortcut-like string (`⌘Esc`).
+- Allowed (0): `+ − 100% 12:30`, `⌘Z`, `⇧⌘Z`, `⌥⌘N`, `⌃⌘F`, `title="⌘F"`.
+- Not flagged, by design of the ruling (nit N2): `<span>{'Save'}</span>` (string in a JSX child expression), `<Foo label="Save" />` (any non-listed prop), and `aria-label={n ? 'Save' : 'Cancel'}` (conditional). I grepped `src/ui`, `src/app` and `src/features` for these shapes outside tests/gallery/strings and found none in shipped code (only `Icon name="…"` identifiers and comments).
+
+### R4. CI at `bd7c9a3` (`E2E_WORKERS=2`, `E2E_PORT=5880`)
+
+`npm run ci`: EXIT 0, ALL 9 STAGES PASSED, total 1072.67 s on a loaded machine (the author's run was 788.87 s).
+
+| Stage | Result | Time |
+|---|---|---|
+| format:check | PASS | 24.93 s |
+| lint | PASS | 232.50 s |
+| typecheck | PASS | 47.64 s |
+| tokens:check | PASS | 14.24 s |
+| test:coverage | PASS (node 90 files, jsdom 48 files, 0 skipped) | 183.15 s |
+| build | PASS | 121.92 s |
+| e2e | PASS | 422.51 s |
+| check:deps | PASS | 19.97 s |
+| audit | PASS (4 moderate advisories, pre-existing `workbox-build` → `minimatch`, not a gate) | 5.80 s |
+
+- Coverage: statements 87.4 %, branches 79.55 %, functions 85.57 %, lines 89.17 %, thresholds met.
+- E2E per project: webkit-landscape 24 ran / 2 skipped, webkit-portrait 24 / 2, chromium-landscape 26 / 0, webkit-pro13 2, webkit-1024 2, webkit-split 2, webkit-slim 2, chromium-desktop 2. The skips per WebKit project include the offline-reload test (the second skip was not identified by me).
+- Bundle: initial JS 99.0 KB gzip (was 98.8 KB) against the 200 KB limit. R10 geometry gate, axe light/dark (including the new More-open cases) and D2f toolbar rows (`rows.ts`/`overflow.ts` untouched, unit test green) all pass.
+
+### R5. New issues, most severe first
+
+None blocker, none major.
+
+1. **Minor — `src/app/App.tsx:119-142` focus observer can pull focus out of an overlay that is outside the Settings layer.** `focusIntoSettings` returns early only when focus is inside the layer. The `MutationObserver` re-runs it on every childList mutation in the layer subtree, so if focus sits in a non-modal surface rendered outside the layer (a `StatusHost` banner or an `app.overlay` fill) and Settings content then mutates (async rows, lazy chunk), focus jumps back to the first Settings control. I could not trigger it with a Dialog opened from inside Settings (overlays render inline, so they are inside the layer: probe showed focus stayed in the Dialog after a mutation). The outside-layer case is therefore reasoned, not reproduced. Suggested fix: disconnect the observer after the first successful focus placement (or after the layer first has a focusable child), or skip when `document.activeElement` is inside the overlay host.
+2. **Minor (unverified) — invoker capture under real `inert`.** `App.tsx:116` reads `document.activeElement` inside a `useEffect`. For a click that is a discrete event and React flushes the effect before the browser's focus fixup, so it works. For a non-discrete navigation (hash change, `router.navigate` from a timer) a browser may already have blurred the element when the base wrapper became `inert`, which would lose the invoker. jsdom cannot show this, and no Settings screen is registered in the app or e2e build yet (only `gallery`), so I could not probe it in Chromium/WebKit. Suggested fix: capture the invoker in the click path or in a `useLayoutEffect`, and add an E2E once the real Settings screen lands.
+3. **Nit — N3: the F2 and F3 mutation proof is weaker than F1/F4.** On old code they fail because the new test selects `[data-base-outlet]` / `[data-roving-item]`, which old code lacks, not because of a mount-count or tab-stop assertion. The tests still assert behaviour on new code, and the old bugs were confirmed in the first review, so this is only about regression strength. Suggested fix: none required.
+4. **Nit — N2: scanner gaps** listed in R3 (JSX child `{'…'}`, other props, conditional strings). Fine until the Q1 lint rule exists; the future rule should cover them.
+5. **Nit — disabled first roving item.** `ToolbarCapsule.tsx:207` and the `ContextMenu` roving index start at 0; if the first item were disabled the container would have no tab stop. I read the code and did not probe it; the current item lists never disable the first item (Back, first menu item). Suggested fix: clamp the initial index to the first enabled item.
+6. **Nit — duplicate accessible name** on the region and the menu (see R2).
+
+### R6. Unverified
+
+- Real iPad / iPadOS Safari behaviour: click `pointerType`/`detail` for F6, VoiceOver for the landmark (R2), focus fixup under real `inert` (R5.2).
+- Settings invoker return in a real browser (no Settings screen registered yet).
+- E2E for F3/F4 and F6/F7 were not mutation-probed; F5–F7 unit tests were not mutated either. They were read and are green in CI.
+- I did not compare screenshots against `docs/design/shots/`.

@@ -13,6 +13,8 @@ engineer who will maintain it.
 - `node_modules` is installed. Start every shell with `. .\scripts\env.ps1` from the worktree root. Windows
   PowerShell 5.1: no `&&`/`||` (use `;` and `$LASTEXITCODE`), no heredocs, no POSIX tools.
 - Other worktrees run Playwright at the same time. If a port is taken, set your own (`$env:E2E_PORT = 5870`).
+- At most 2 full CI/E2E runs at once on this machine (user rule): run `npm run ci` through
+  `C:\Users\kav1n\orca\workspaces\NotEnoughNotes\chinook\scripts\ci-slot.ps1 -Port <port>` (see `_build-common.md`).
 
 ## Hard rules
 - **Read-only** except one file: `docs/notes/{ID}-review.md`. Do not edit source, tests or configs; do not stash,

@@ -58,7 +58,7 @@ export function ContextMenu({
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   useOverlayBehavior({
     id,
@@ -72,11 +72,22 @@ export function ContextMenu({
     return null;
   }
 
-  let totalItems = 0;
+  const itemDisabled: boolean[] = [];
   for (const g of groups) {
-    totalItems += g.items.length;
+    for (const item of g.items) {
+      itemDisabled.push(Boolean(item.disabled));
+    }
   }
-  const clampedActive = totalItems > 0 && activeIndex < totalItems ? activeIndex : 0;
+  const totalItems = itemDisabled.length;
+  // P3 (nit 5): start on the first enabled item; when every item is disabled, keep one tab stop on index 0
+  const firstEnabledIdx = itemDisabled.findIndex((isDisabled) => !isDisabled);
+  const fallbackIndex = firstEnabledIdx === -1 ? 0 : firstEnabledIdx;
+  const activeIsValid =
+    activeIndex !== null &&
+    activeIndex >= 0 &&
+    activeIndex < totalItems &&
+    itemDisabled[activeIndex] === false;
+  const clampedActive = totalItems === 0 ? 0 : activeIsValid ? activeIndex : fallbackIndex;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const items = menuRef.current

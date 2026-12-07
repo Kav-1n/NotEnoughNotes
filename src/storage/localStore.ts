@@ -16,11 +16,13 @@ import {
 } from './types';
 
 /**
- * Resilient IndexedDB `LocalStore` wrapper (ADR-0003 §5 & §8, ARCHITECTURE §6.3, B2 §4).
+ * Resilient IndexedDB `LocalStore` wrapper (ADR-0003 §5 & §8, ARCHITECTURE §6.3, B2 §4, B2-fix Ruling 2).
  * - Opens via injected `IDBFactory.open()` + `idb.wrap()` (`openDB` in idb 8.0.4 uses the global).
  * - Uses `durability: 'strict'` unless only `'derived'` / `'search'` are in scope.
- * - Reopens and retries `fn` on `UnknownError`, `InvalidStateError`, or connection `close`
- *   with exponential backoff (100 ms doubling to 5,000 ms, ±25% jitter).
+ * - Reopens and retries `fn` on `UnknownError`, `InvalidStateError`, connection `close`, or an
+ *   `AbortError` whose `tx.error` is `null` or itself an `AbortError`, with exponential backoff
+ *   (100 ms doubling to 5,000 ms, ±25% jitter). `fn` must have no outside side effects and must
+ *   never call `tx.abort()` — throw a typed error instead, which is rethrown without retry.
  * - On `QuotaExceededError`, clears `'derived'` and `'search'` once, retries, and if still failing
  *   reports `onProblem({ code: 'storage.full' })` while continuing to retry.
  * - On `versionchange`, awaits `onVersionChange` listeners up to 1,000 ms (so `DocStore` flushes),
@@ -120,7 +122,10 @@ function upgradeSchemaStepwise(
       opsStore.createIndex('byDoc', ['docId', 'id'], { unique: false });
     }
     ensureStore('sync', { keyPath: 'docId' });
-    ensureStore('blobs', { keyPath: 'hash' });
+    const blobsStore = ensureStore('blobs', { keyPath: 'hash' });
+    if (!blobsStore.indexNames.contains('byTouchedAt')) {
+      blobsStore.createIndex('byTouchedAt', ['hash', 'touchedAt'], { unique: true });
+    }
     ensureStore('blobSync');
     ensureStore('meta');
     ensureStore('prefs');
@@ -258,7 +263,9 @@ export async function openLocalStore(options?: OpenLocalStoreOptions): Promise<L
       });
 
       rawDb.addEventListener('versionchange', () => {
-        void handleVersionChange();
+        handleVersionChange().catch(() => {
+          /* never produce an unhandled rejection */
+        });
       });
 
       state.currentRawDb = rawDb;
@@ -291,7 +298,7 @@ export async function openLocalStore(options?: OpenLocalStoreOptions): Promise<L
           if (isClosed()) {
             throw new StoreClosedError();
           }
-          if (!isTransientConnectionError(err, false)) {
+          if (getErrorName(err) !== 'AbortError' && !isTransientConnectionError(err, false)) {
             throw err;
           }
           const delay = computeRetryBackoffMs(attempt++, random());
@@ -380,6 +387,7 @@ export async function openLocalStore(options?: OpenLocalStoreOptions): Promise<L
           await donePromise;
           return result;
         } catch (err: unknown) {
+          const txErrorBeforeCleanup: unknown = idbTx?.error ?? null;
           if (idbTx !== null) {
             try {
               idbTx.abort();
@@ -397,17 +405,15 @@ export async function openLocalStore(options?: OpenLocalStoreOptions): Promise<L
             throw new StoreClosedError();
           }
 
-          const underlyingTxError: unknown = idbTx?.error ?? err;
-          const errName = getErrorName(err) || getErrorName(underlyingTxError);
+          const thrownName = getErrorName(err);
+          const txErrName = getErrorName(txErrorBeforeCleanup);
           const effectiveErr =
-            getErrorName(err) === 'AbortError' && getErrorName(underlyingTxError) !== ''
-              ? underlyingTxError
+            thrownName === 'AbortError' && txErrName !== '' && txErrName !== 'AbortError'
+              ? txErrorBeforeCleanup
               : err;
+          const effectiveName = getErrorName(effectiveErr);
 
-          if (
-            errName === 'QuotaExceededError' ||
-            getErrorName(underlyingTxError) === 'QuotaExceededError'
-          ) {
+          if (effectiveName === 'QuotaExceededError' || txErrName === 'QuotaExceededError') {
             if (!clearedDisposableForQuota) {
               clearedDisposableForQuota = true;
               await clearDisposableStoresOnce(db);
@@ -419,7 +425,11 @@ export async function openLocalStore(options?: OpenLocalStoreOptions): Promise<L
             continue;
           }
 
+          const isPlainAbortError =
+            thrownName === 'AbortError' && (txErrName === '' || txErrName === 'AbortError');
+
           if (
+            isPlainAbortError ||
             isTransientConnectionError(
               effectiveErr,
               dropHolder.dropped || state.currentConnectionDropped,
@@ -443,7 +453,7 @@ export async function openLocalStore(options?: OpenLocalStoreOptions): Promise<L
           if (isUnsupportedIdbBlobError(effectiveErr)) {
             throw effectiveErr;
           }
-          throw err;
+          throw effectiveErr;
         } finally {
           rawSnapshot?.removeEventListener('close', onDrop);
         }

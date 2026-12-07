@@ -96,7 +96,7 @@ install stubs, extensions, registries and slots without editing core.
    `backgrounds`, `items`, `actions`, `strokeFilters`, `extensions` = the `AppServices` members of B1b's owner block,
    filled at the composition step 3
    seam line; `bridge` from U1's `AppBoot.bridge`; `announce` from U1 `useAnnounce`; `strings` = `engineStrings(t)`;
-   `device` = `createEngineDeviceSettings(services.device)`; `recordingClock` absent until B6; `initial` from the
+   `device` = `createEngineDeviceSettings(services.device)`; `recordingClock` absent until B8; `initial` from the
    route (`?page=`) or `editor.lastView` (item 14). `Engine` members: `mount()` resolves when the first visible page
    is drawn; `destroy()` per ARCH §5 (removes its actions, releases docs so queued writes commit, releases every
    contact token, frees canvases with width = height = 0 and `ImageBitmap.close()`, registers nothing new, is
@@ -350,7 +350,7 @@ install stubs, extensions, registries and slots without editing core.
   stepper (More keeps the Zoom row as the second place, 02-editor §6).
 - **B5:** the `text` engine extension, `ItemKind` dom layer with `ItemEnv` hosts (item 16), the editable router rule
   (item 7), the page group structure (item 18), `camera.reveal`, `camera.toClient`, `--nen-zoom` (item 15).
-- **B6:** `recordingClock`. **B8, Q1:** traces and `npm run bench` reuse `traces/` and the harness; Q1 reviews the
+- **B8:** `recordingClock`. **B8, Q1:** traces and `npm run bench` reuse `traces/` and the harness; Q1 reviews the
   provisional zoom constants.
 - **B11w (wave 3a):** fills `editor.documentPill.sync`, `editor.more.statusRow` and `editor.banner` from its
   composition step 6 and sets statusStore's `syncState`; it relies on item 14's camera rule for silent renewal.
@@ -492,3 +492,5 @@ These supersede the earlier rulings above where they differ (rulings 2, 12 and 1
 18. `ActionRegistry.changed()` added (item 16); B1b's own action ids are unchanged.
 19. `EngineStrings`, `DeviceSettings`, the adapter, `EngineTopic`/`EngineSnapshots` and `installs.ts` carry marked
     owner blocks (items 2, 14, 17, 21; `_build-common.md` "Shared files").
+20. 2026-12-07 (wave-3b drafting): `recordingClock` comes from B8 (`features/audio`, ARCH §2), not B6 (item 2,
+    Seams).

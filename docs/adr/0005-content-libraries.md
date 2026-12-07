@@ -1,6 +1,6 @@
 # ADR-0005: Content libraries (PDF, export, typed text, search, recognition, images, audio)
 
-- **Status:** accepted (A4 review may amend) · Amended 2026-12-06 (A4)
+- **Status:** accepted (A4 review may amend) · Amended 2026-12-06 (A4) · Amended 2026-12-07 (wave-3a, B6 I3)
 - **Date:** 2026-12-06
 - **Deciders:** coordinator
 - **Inputs:** ADR-0001; ADR-0002 (§1 module map, §2 dependency rules, §3 threads, §6 rendering, §10 security);
@@ -131,7 +131,7 @@ Rules:
      displayed orientation, so the exporter maps them into the source page's unrotated user space (`/Rotate` and the
      CropBox origin). When the page box is enlarged (expandable margin, P1), the source page is embedded with
      `embedPage` and drawn at its offset inside a larger MediaBox;
-  2. images: the stored JPEG/PNG bytes embedded as they are (import already re-encodes to these formats, §7), with
+  2. images: the stored JPEG/PNG bytes embedded as they are (import stores only these two formats, §7), with
      the crop as a clip path;
   3. highlighters: one transparency group per page with the token blend mode and alpha (`/BM /Multiply`, α 0.48 on
      light pages; `/Screen`, α 0.42 on dark pages), strokes drawn opaque inside the group so overlaps do not darken.
@@ -288,13 +288,21 @@ Rules:
   problems are gone).
 
 ### 7. Images
-- Sources: the file picker (`accept="image/*"`; iPadOS offers Photo Library, Take Photo and Files), paste, and drag
-  and drop. Images pasted into a text box become separate items.
-- Decoding: `createImageBitmap(blob, { imageOrientation: 'from-image' })`, so any format the browser decodes works
-  (PNG, JPEG, WebP, HEIC/HEIF where Safari decodes it; GIF shows its first frame). SVG is not accepted in P0.
-- Re-encoding through a canvas: longest side ≤ 4096 px; JPEG (quality 0.9) for opaque images, PNG when there is
-  transparency. This strips EXIF and location data, applies the orientation, and leaves only formats the exporter
-  embeds directly (§3).
+> Amended 2026-12-07 (B6 I3): JPEG and PNG sources ≤ 4096 px with EXIF orientation 1 are stored byte-for-byte after
+> a lossless metadata strip; everything else is re-encoded. Stored bytes are always JPEG or PNG.
+
+- Sources: the file picker (iPadOS offers Photo Library, Take Photo and Files), paste, and drag and drop. Images
+  pasted into a text box become separate items.
+- Accepted formats: PNG, JPEG, WebP and HEIC/HEIF (where Safari decodes it). SVG and GIF are not accepted in P0.
+  Decoding uses `createImageBitmap(blob, { imageOrientation: 'from-image' })`.
+- Stored bytes are always `image/jpeg` or `image/png` and carry no EXIF, XMP, IPTC or GPS data, so the exporter
+  embeds them directly (§3).
+  - **Lossless pass-through:** a JPEG with EXIF orientation 1, or a PNG, whose upright long edge is ≤ 4096 px is
+    stored byte-for-byte after an in-house metadata strip. JPEG drops `APP1` (EXIF, XMP), `APP13` (IPTC) and `COM`
+    and keeps `APP0`, `APP2` (ICC), `APP14`, the tables and `SOS`..`EOI`; PNG drops `eXIf`, `tEXt`, `zTXt`, `iTXt`
+    and `tIME`. If the stripped bytes fail to decode, the image is re-encoded instead.
+  - **Re-encoding through a canvas** (long edge > 4096 px, JPEG with orientation ≠ 1, WebP, HEIC/HEIF): longest
+    side ≤ 4096 px, upright; PNG when the source is PNG or has alpha, otherwise JPEG at quality 0.9.
 - Storage: a content-addressed blob; the item holds the blob hash, natural size, page-local transform, a
   non-destructive crop rectangle and optional alt text. Mip levels (½, ¼, …) are cached as `ImageBitmap`s in the
   tile pool; thumbnails live in `derived`.
@@ -406,6 +414,10 @@ Rules:
   `@tiptap/*` and `prosemirror-*` only in the lazy text chunk (T12); the flush-time burst stamp is written from
   `DocStore.onBeforeFlush` (B2 Amendment 7); links open by a finger tap (text: from the link chip), never by the
   Pencil; there is no hand tool (J5, B3-2).
+- 2026-12-07 · coordinator (B6 ruling I3, revised 10:05) · §7 · JPEG (orientation 1) and PNG sources ≤ 4096 px are
+  stored byte-for-byte after a lossless metadata strip (JPEG `APP1`/`APP13`/`COM`; PNG `eXIf`/`tEXt`/`zTXt`/`iTXt`/
+  `tIME`); everything else re-encodes to PNG (PNG or alpha) or JPEG 0.9; stored bytes are JPEG or PNG only; GIF is
+  not accepted in P0.
 
 ## Verification
 - **PDF round trip (E2E):** import fixture PDFs (text, a link, a rotated page, a password-protected file, 100 pages),

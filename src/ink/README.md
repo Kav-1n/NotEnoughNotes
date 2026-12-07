@@ -25,7 +25,7 @@ stamp, the audio reference and the sample pool.
 | `hit.ts` | `strokeTouches` (eraser), `lassoSelectsStroke` (SEL-1, 60 % of length), `strokeBounds` | B1b, B3 |
 | `erase.ts` | `preciseErase` and `sliceStroke` (INK-5 precise eraser) | B1b, B3 |
 | `transform.ts` | `bakeTransform`, `isSimilarity` (move, scale, rotate, mirror baked into samples) | B3 |
-| `shapes/` | `recognizeShape` (hold-to-shape), `straightLine`, `shapeSamples`, `shapeVertices`, `SHAPE_CONFIG` | B1b, B3, B12 |
+| `shapes/` | `recognizeShape` (hold-to-shape), `straightLine`, `shapeSamples` (returns `null` for a fit `isValidShape` rejects: keep the raw or previous stroke), `shapeVertices`, `SHAPE_CONFIG` | B1b, B3, B12 |
 | `codec/` | `encodeStroke` / `decodeStroke` (binary stroke record v1, ADR-0003 §3), varints | B1b, B7, B10, B13 |
 | `color.ts` | Pen and highlighter palettes, dark-paper adaptation (`resolveInkColor`), contrast helpers | B1b, B7, B13 |
 | `stroke.ts` | `assertValidStroke`, HLC/audio/shape validation, recording-id bytes | codec, builder, B2 |
@@ -48,6 +48,13 @@ stamp, the audio reference and the sample pool.
   `algorithmVersion` 1 is locked by `src/test/ink/outlineGolden.ts` (within 1e-9 pt).
 - **Equivariance.** Outlining a rigidly moved stroke equals moving its outline, within the codec
   grid, the round-cap polygon chord and the outline's vertex decimation (`transform.test.ts`).
+- **Every valid shape can be drawn, sampled and encoded.** `isValidShape` (`stroke.ts`) accepts a
+  fit only when its parameters are finite as f32, its sizes are ≥ 0 and every point it draws lies
+  within ±`MAX_ABS_POSITION` (2⁴⁴ pt). The codec, `recognizeShape`, `straightLine`,
+  `shapeVertices`, `shapeSamples` and `bakeTransform` all use it: the recognisers return `null`
+  beyond the range, `shapeVertices` returns `[]` and `shapeSamples` returns `null` for an invalid
+  fit, and `bakeTransform` drops a shape that baking makes invalid (the samples stay the truth).
+  Tests: `shapes/shapes.test.ts` (`[R1] …`), `transform.test.ts` (`[R1] …`).
 
 ## Short strokes
 

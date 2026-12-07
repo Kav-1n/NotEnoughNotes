@@ -436,11 +436,15 @@ describe('[D3] the decoder is total', () => {
     expectFail(patch(base, 12, 0, 0, 0xc0, 0x7f), 'bad-header'); // width NaN
   });
 
+  /** `base` with a shape block of `kind`, `n` and raw `body` bytes spliced in. */
+  const withShape = (kind: number, n: number, body: number[] = []): Uint8Array => {
+    const h = patch(base.slice(0, HEADER_BYTES), 2, FLAG.shape);
+    return Uint8Array.from([...h, kind, n, ...body, ...base.slice(HEADER_BYTES)]);
+  };
+  /** The little-endian f32 bytes of `v`. */
+  const f32 = (v: number): number[] => Array.from(new Uint8Array(Float32Array.of(v).buffer));
+
   it('bad shape kinds and counts', () => {
-    const withShape = (kind: number, n: number, body: number[] = []): Uint8Array => {
-      const h = patch(base.slice(0, HEADER_BYTES), 2, FLAG.shape);
-      return Uint8Array.from([...h, kind, n, ...body, ...base.slice(HEADER_BYTES)]);
-    };
     for (const kind of [0, 7, 255])
       expectFail(withShape(kind, 4, new Array<number>(16).fill(0)), 'bad-shape');
     const badCounts: [number, number[]][] = [
@@ -456,7 +460,6 @@ describe('[D3] the decoder is total', () => {
         expectFail(withShape(kind, n, new Array<number>(4 * n).fill(0)), 'bad-shape');
     }
     // Non-finite parameters and negative sizes.
-    const f32 = (v: number): number[] => Array.from(new Uint8Array(Float32Array.of(v).buffer));
     expectFail(withShape(1, 4, [...f32(NaN), ...f32(0), ...f32(0), ...f32(0)]), 'bad-shape');
     expectFail(withShape(1, 4, [...f32(Infinity), ...f32(0), ...f32(0), ...f32(0)]), 'bad-shape');
     expectFail(
@@ -473,6 +476,49 @@ describe('[D3] the decoder is total', () => {
     ).toBe(true);
     // Shape block cut short.
     expectFail(withShape(1, 4, [0, 0]).slice(0, HEADER_BYTES + 6), 'truncated');
+  });
+
+  it('[R1] shapes that draw beyond ±2^44 pt fail both ways; shapes at the bound pass', () => {
+    const P = 2 ** 43;
+    const U = 2 ** 20; // the f32 step in [2^43, 2^44)
+    const M = MAX_ABS_POSITION;
+    const NEXT = M + 2 ** 21; // the f32 after 2^44
+    // [kind, params] that draw past the bound, each by one f32 step.
+    const past: [number, number[]][] = [
+      [5, [P, 0, P + U, 0, 0]], // ellipse: |cx| + max(rx, ry)
+      [5, [0, -P, 0, P + U, 1]], // ellipse, on y
+      [4, [P + U, 0, M, 0, 0]], // rectangle: |cx| + (w + h) / 2
+      [4, [0, P + U, P, P, 0.5]], // rectangle, on y, both sizes
+      [1, [0, 0, NEXT, 0]], // line end
+      [1, [-NEXT, 0, 0, 0]], // line start
+      [3, [0, 0, 1, 1, 0, -NEXT]], // triangle, last y
+      [6, [0, 0, 1, 0, 1, 1, NEXT, 1]], // polygon, last x
+      [2, [0, 0, 1, 1, 2, NEXT]], // polyline
+    ];
+    // The same kinds exactly at the bound.
+    const at: [number, number[]][] = [
+      [5, [P, 0, P, 0, 0]],
+      [5, [0, -P, 0, P, 1]],
+      [4, [P, 0, M, 0, 0]],
+      [4, [0, P, P, P, 0.5]],
+      [1, [0, 0, M, -M]],
+      [3, [0, 0, 1, 1, 0, -M]],
+      [6, [0, 0, 1, 0, 1, 1, M, 1]],
+      [2, [0, 0, 1, 1, 2, M]],
+    ];
+    const block = (params: number[]): number[] => params.flatMap(f32);
+    for (const [kind, params] of past) {
+      expectFail(withShape(kind, params.length, block(params)), 'bad-shape');
+      const shape = { kind, params } as ShapeFit;
+      expect(() => encodeStroke({ ...MINIMAL, shape })).toThrow(/bad shape/);
+    }
+    for (const [kind, params] of at) {
+      expect(decodeOk(withShape(kind, params.length, block(params))).shape?.params).toEqual(
+        params.map((v) => Math.fround(v)),
+      );
+      const shape = { kind, params } as ShapeFit;
+      expect(decodeOk(encodeStroke({ ...MINIMAL, shape })).shape?.kind).toBe(kind);
+    }
   });
 
   it('bad counts', () => {

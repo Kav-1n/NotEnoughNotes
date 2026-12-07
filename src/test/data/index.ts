@@ -21,3 +21,4 @@ export {
   TEST_SEED_PAGE_ID,
   TEST_SEED_STROKE_ID,
 } from './seedFixture';
+export { installUnhandledRejectionGuard } from './unhandledRejection';

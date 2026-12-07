@@ -40,6 +40,10 @@
 - ≤ 4 workers started per batch; ≤ ~6 live at once (quota is shared with other projects on this machine:
   a fitness app and a Purdue study project run their own agents concurrently).
 - Each build worker gets its own `new-child` worktree and a distinct port range (see build specs).
+- **Full CI/E2E (user rule, 2026-12-07): at most 2 runs at once, machine-wide.** The 8-project Playwright matrix
+  saturates this 12-thread, 16 GB laptop and brings back WebKit timeouts. Every `npm run ci`, `npm run e2e` and
+  multi-project Playwright run goes through `scripts/ci-slot.ps1 -Port <port>` (chinook path), which queues the third
+  run and sets `E2E_WORKERS=2`. The fitness app (Castiron) is moving to a cloud VM, freeing CPU for this project.
 
 ## Quota log (append; `agy usage` shows *remaining* %)
 | When (EST) | Antigravity | Claude Code (Pro) | Notes |
@@ -51,3 +55,6 @@
 | 2026-12-07 02:40 | all buckets 100% | — | B0 fix loop done; B0 merge |
 | 2026-12-07 03:05 | all buckets 100% | — | Wave 1 launch (B1a, B2), B0t running |
 | 2026-12-07 04:35 | all buckets 100% | — | CP-4; 6 live sessions (B1a, B2, U1 builds; B11w rulings; B12 draft; B3/B3s drafter idle) |
+| 2026-12-07 08:10 | all buckets 100% | — | B2 review in, B1a re-check, B2w and B1b early starts, wave-3b drafting (≈ 8 live sessions) |
+| 2026-12-07 09:55 | all buckets 100% | — | B1a and B2 fix loops, B2w and B1b builds, B6/B8 rulings, U1 P5; the 09:31 "no progress" escalations were model waits under load, not quota |
+| 2026-12-07 12:25 | all buckets 100% | — | Wind-down on the laptop for the move to the Google Cloud server; the server re-checks quota |

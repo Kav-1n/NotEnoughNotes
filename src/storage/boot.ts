@@ -60,11 +60,13 @@ async function readMaxStoredHlcInTx(tx: LocalTx): Promise<HlcTimestamp | null> {
   const rawMetaHlc = await tx.objectStore('meta').get('hlc');
   let best: HlcTimestamp | null = isHlc(rawMetaHlc) ? rawMetaHlc : null;
 
-  const allOps = await tx.objectStore('ops').getAll();
-  for (const op of allOps) {
+  let cursor = await tx.objectStore('ops').openCursor();
+  while (cursor !== null) {
+    const op = cursor.value;
     if (isHlc(op.at)) {
       best = maxHlc(best, op.at);
     }
+    cursor = await cursor.continue();
   }
   return best;
 }

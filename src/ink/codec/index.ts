@@ -43,10 +43,11 @@ import {
   bytesToRecordingId,
   isValidAudio,
   isValidHlc,
+  isValidShape,
   isValidShapeCount,
   recordingIdToBytes,
 } from '../stroke';
-import { SHAPE_KIND, type ShapeKind, type StrokeData, type ToolCode } from '../types';
+import { type ShapeKind, type StrokeData, type ToolCode } from '../types';
 import { ByteWriter, readVarint, unzigzag, zigzag } from './varint';
 
 export { MAX_SAMPLES } from '../stroke';
@@ -100,8 +101,8 @@ function wrapDelta(d: number): number {
 /**
  * Encodes a stroke. Clamps pressure and altitude to their ranges, wraps angles and clamps
  * negative time steps to 0. Throws (`invariant`) on 0 or more than `MAX_SAMPLES` samples,
- * non-finite values, |x| or |y| above 2⁴⁴ pt, an unsupported `algorithmVersion`, a bad shape,
- * id, HLC or offset.
+ * non-finite values, |x| or |y| above 2⁴⁴ pt, an unsupported `algorithmVersion`, a shape that
+ * fails `isValidShape`, or a bad id, HLC or offset.
  */
 export function encodeStroke(stroke: StrokeData): Uint8Array {
   assertValidStroke(stroke);
@@ -117,16 +118,7 @@ export function encodeStroke(stroke: StrokeData): Uint8Array {
   const width = Math.fround(stroke.style.width);
   invariant(Number.isFinite(width) && width > 0, 'width must stay finite and > 0 as f32');
   const shape = stroke.shape;
-  if (shape !== undefined) {
-    const f = shape.params.map((v) => Math.fround(v));
-    invariant(
-      isValidShapeCount(shape.kind, f.length) && f.every((v) => Number.isFinite(v)),
-      'bad shape',
-    );
-    if (shape.kind === SHAPE_KIND.rectangle || shape.kind === SHAPE_KIND.ellipse) {
-      invariant((f[2] ?? -1) >= 0 && (f[3] ?? -1) >= 0, 'shape sizes must be ≥ 0');
-    }
-  }
+  invariant(shape === undefined || isValidShape(shape), 'bad shape');
   for (let i = 0; i < count; i++) {
     invariant(
       Math.abs(s.x[i] ?? 0) <= MAX_ABS_POSITION && Math.abs(s.y[i] ?? 0) <= MAX_ABS_POSITION,
@@ -286,18 +278,11 @@ function decodeUnchecked(bytes: Uint8Array): DecodeResult {
     if (len - pos < n * 4) return fail('truncated');
     const params: number[] = [];
     for (let i = 0; i < n; i++) {
-      const v = view.getFloat32(pos + i * 4, true);
-      if (!Number.isFinite(v)) return fail('bad-shape');
-      params.push(v);
+      params.push(view.getFloat32(pos + i * 4, true));
     }
     pos += n * 4;
-    if (
-      (kind === SHAPE_KIND.rectangle || kind === SHAPE_KIND.ellipse) &&
-      ((params[2] ?? -1) < 0 || (params[3] ?? -1) < 0)
-    ) {
-      return fail('bad-shape');
-    }
     shape = { kind: kind as ShapeKind, params: Object.freeze(params) };
+    if (!isValidShape(shape)) return fail('bad-shape');
   }
 
   const countRead = readVarint(bytes, pos);

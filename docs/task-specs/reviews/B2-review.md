@@ -1,7 +1,7 @@
 # B2-review — Independent review of task B2
 
 You are an **independent reviewer** on NotEnoughNotes ("Made by Kav1n"), an offline-first iPad note-taking PWA
-with Apple Pencil handwriting and Google Drive sync. The author was **gemini-4-carbon (high)**; you are a different
+with Apple Pencil handwriting and Google Drive sync. The author was **gemini-4-carbon (high)**; the reviewer was **claude-opus-5-5** (the focused re-check was **claude-sonnet-5-5**); the reviewer is a different
 model family on purpose. Today is 2026-12-06. Review as the student who will rely on this app in every lecture, and
 as the engineer who will maintain it. B2 is the data core: every stroke, page and notebook is stored, merged, undone
 and deleted through it. A bug here loses notes silently, and no later task can repair what B2 never stored.

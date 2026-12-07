@@ -6,11 +6,13 @@ import { SyncStatusIndicator } from '@/ui/status';
 import {
   EditorChrome,
   FocusPuck,
+  ToolbarCapsule,
   type AnchorRect,
   type DocumentSyncPresentation,
   type DockPosition,
   type MoreRowItem,
   type PuckCorner,
+  type ResolvedRowEntry,
   type SyncSlotRenderer,
   type ToolbarItem,
 } from './index';
@@ -900,5 +902,65 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
         expect(document.activeElement).toBe(enabled[enabled.length - 1]);
       }
     }
+  });
+
+  it('P3: ToolbarCapsule starts roving tabIndex on first enabled item when first item is disabled, and falls back to index 0 when all items are disabled', () => {
+    const onActivate = vi.fn();
+
+    // Case 1: first item disabled, second & third enabled -> single tab stop on second item
+    const entriesFirstDisabled: readonly ResolvedRowEntry[] = [
+      {
+        kind: 'item',
+        item: { id: 'undo', slot: 'undo', label: 'Undo', icon: 'undo-2', disabled: true },
+      },
+      {
+        kind: 'item',
+        item: { id: 'pen', slot: 'pen', label: 'Pen', icon: 'fountain-pen' },
+      },
+      {
+        kind: 'item',
+        item: { id: 'eraser', slot: 'eraser', label: 'Eraser', icon: 'eraser' },
+      },
+    ];
+
+    const { rerender } = render(
+      <ToolbarCapsule entries={entriesFirstDisabled} onActivate={onActivate} />,
+    );
+
+    const undoBtn = screen.getByRole('button', { name: 'Undo' });
+    const penBtn = screen.getByRole('button', { name: 'Pen' });
+    const eraserBtn = screen.getByRole('button', { name: 'Eraser' });
+
+    expect(undoBtn.tabIndex).toBe(-1);
+    expect(penBtn.tabIndex).toBe(0);
+    expect(eraserBtn.tabIndex).toBe(-1);
+
+    // ArrowRight moves focus from Pen -> Eraser and wraps back to Pen (skipping disabled Undo)
+    penBtn.focus();
+    fireEvent.keyDown(penBtn, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(eraserBtn);
+    expect(eraserBtn.tabIndex).toBe(0);
+    expect(penBtn.tabIndex).toBe(-1);
+
+    // Case 2: every item disabled -> keeps exactly one tab stop on index 0
+    const entriesAllDisabled: readonly ResolvedRowEntry[] = [
+      {
+        kind: 'item',
+        item: { id: 'undo', slot: 'undo', label: 'Undo', icon: 'undo-2', disabled: true },
+      },
+      {
+        kind: 'item',
+        item: { id: 'redo', slot: 'redo', label: 'Redo', icon: 'redo-2', disabled: true },
+      },
+    ];
+
+    rerender(<ToolbarCapsule entries={entriesAllDisabled} onActivate={onActivate} />);
+
+    const bar = screen.getByRole('toolbar');
+    const stops = Array.from(bar.querySelectorAll<HTMLElement>('[data-roving-item="true"]')).filter(
+      (el) => el.tabIndex === 0,
+    );
+    expect(stops).toEqual([screen.getByRole('button', { name: 'Undo' })]);
+    expect(screen.getByRole('button', { name: 'Redo' }).tabIndex).toBe(-1);
   });
 });
