@@ -141,7 +141,7 @@ Orca checked out `Kav-1n/b1b-resume` at the requested `0d5a529` base, so the res
 
 | Check | Result |
 |---|---|
-| `npx vitest run src/engine/core/engine.test.ts` | Eight passed. Includes coordinate properties, exclusion refcounts, remote apply, item hosts, virtualisation, history and interrupted mount. |
+| `npx vitest run src/engine/core/engine.test.ts` | Nine passed. Includes coordinate properties, exclusion refcounts, remote apply, item hosts, virtualisation, history and interrupted mount. |
 | `npx vitest run src/engine/input/router.test.ts` | 29 passed. |
 | `npm run build:e2e` | Passed. |
 | `npx playwright test e2e/harness.spec.ts --project=chromium-landscape` | Two passed. |
@@ -157,9 +157,10 @@ slots including docked pane and puck accessory, the marked B8 recording clock li
 touchModified wiring, then the editor E2E specs. Run the final gate through
 `scripts/ci-slot.sh -p 5876 -c 'timeout 2700 npm run ci'` after the coordinator's second message.
 
-A follow-up headless Chromium probe retained 3,000 strokes while scrolling at 54 rAF callbacks in one second.
-A wheel zoom replaced its visible tile generation in 205 ms after the wheel event, including the settle timer.
-The sampled pool held 12 MiB. The 3,000-stroke and zoom figures verify the desktop harness only.
+Two headless Chromium probes retained 3,000 strokes while scrolling at 54 rAF callbacks in one second.
+This was one frame below the ADR's 55 fps target. Visible tile generations swapped in 205–206 ms after the wheel
+zoom event, including the settle timer, and the sampled pool held 12 MiB. These runs leave real-iPad performance
+and the 3,000-stroke p95 frame interval unverified.
 
 ### B1b string keys
 

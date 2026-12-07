@@ -78,11 +78,26 @@ export function createEngineDom(container: HTMLElement, label: string) {
         canvas.remove();
       },
     };
+    let currentRect: Rect | null = null;
+    let currentLabel = label;
+    let currentPaper: string | undefined;
     return {
       element,
       text,
       host,
+      describe(nextLabel: string, paper: string) {
+        if (nextLabel !== currentLabel) {
+          currentLabel = nextLabel;
+          element.setAttribute('aria-label', nextLabel);
+        }
+        if (paper !== currentPaper) {
+          currentPaper = paper;
+          element.dataset.paper = paper;
+        }
+      },
       position(rect: Rect) {
+        if (rect === currentRect) return;
+        currentRect = rect;
         Object.assign(element.style, {
           left: `${String(rect.x)}px`,
           top: `${String(rect.y)}px`,

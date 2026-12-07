@@ -115,6 +115,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   let frame: number | null = null;
   let cancelSettle: Unsubscribe | undefined;
   let lastRevision = -1;
+  let lastZoom = -1;
+  let footerLayout: typeof layout | null = null;
   let prefetchPending = false;
   let mountPromise: Promise<void> | undefined;
   let destroyPromise: Promise<void> | undefined;
@@ -632,11 +634,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
         );
       }
       view.dom?.position(page.rect);
-      view.dom?.element.setAttribute(
-        'aria-label',
-        strings.pageLabel(page.index + 1, layout.pages.length),
-      );
-      view.dom?.element.setAttribute('data-paper', page.record.paper);
+      view.dom?.describe(strings.pageLabel(page.index + 1, layout.pages.length), page.record.paper);
       const { x, y, w, h } = page.rect;
       function coverage(margin: number): Rect {
         const mx = (bottom.x - top.x) * margin;
@@ -691,10 +689,17 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       lastRevision = revision;
       const { x, y } = cameraModel.translatePx();
       dom.world.style.transform = `translate(${String(x)}px, ${String(y)}px) scale(${String(camera.zoom())})`;
-      dom.world.style.setProperty('--nen-zoom', String(camera.zoom()));
-      dom.footer.style.top = `${String(layout.contentBottom)}px`;
-      dom.footer.style.left = `${String(-layout.maxPageWidth / 2)}px`;
-      dom.footer.style.width = `${String(layout.maxPageWidth)}px`;
+      const zoom = camera.zoom();
+      if (zoom !== lastZoom) {
+        lastZoom = zoom;
+        dom.world.style.setProperty('--nen-zoom', String(zoom));
+      }
+      if (footerLayout !== layout) {
+        footerLayout = layout;
+        dom.footer.style.top = `${String(layout.contentBottom)}px`;
+        dom.footer.style.left = `${String(-layout.maxPageWidth / 2)}px`;
+        dom.footer.style.width = `${String(layout.maxPageWidth)}px`;
+      }
       wetLayer?.refresh();
       overlay.request();
       cameraChanged.emit();
@@ -900,6 +905,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
             camera.panBy(x, y);
           },
           rollback() {
+            dom.world.style.willChange = '';
             if (dragStart !== null) camera.restore(dragStart);
           },
         },

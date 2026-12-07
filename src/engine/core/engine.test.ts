@@ -12,7 +12,7 @@ import { makeStroke } from '@/test/ink/fixtures';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createActionRegistry } from '../actions';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
-import type { RawPointerKind } from '../input/router';
+import type { RawPointerKind, Router } from '../input/router';
 import {
   createBackgroundRegistry,
   createEngineExtensionRegistry,
@@ -20,7 +20,7 @@ import {
   createStrokeFilterRegistry,
   createToolRegistry,
 } from '../registries';
-import type { EngineDeps, EngineExtensionContext } from '../types';
+import type { EngineDeps, EngineExtensionContext, Point } from '../types';
 import { createEngine, engineRuntime } from './engine';
 
 afterEach(() => {
@@ -149,6 +149,34 @@ async function setup() {
   };
 }
 
+function drawPointer(router: Router, point: Point) {
+  return (kind: RawPointerKind, t: number, offset: number, buttons: number): void => {
+    const sample = {
+      x: point.x + offset,
+      y: point.y + offset,
+      t,
+      buttons,
+      pressure: 0.5,
+      tiltX: 0,
+      tiltY: 0,
+      twist: 0,
+    };
+    router.inject({
+      ...sample,
+      kind,
+      pointerType: 'pen',
+      pointerId: 1,
+      button: 0,
+      width: 1,
+      height: 1,
+      shiftKey: false,
+      altKey: false,
+      samples: [sample],
+      predicted: [],
+    });
+  };
+}
+
 describe('engine integration', () => {
   it('mounts immutable snapshots, maps coordinates, and releases documents and actions on destroy', async () => {
     const s = await setup();
@@ -199,32 +227,7 @@ describe('engine integration', () => {
     const router = runtime?.router();
     const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
     if (!runtime || !router || !point) throw new Error('Engine did not start');
-    function event(kind: RawPointerKind, t: number, offset: number, buttons: number) {
-      if (!point || !router) throw new Error('Engine did not start');
-      const sample = {
-        x: point.x + offset,
-        y: point.y + offset,
-        t,
-        buttons,
-        pressure: 0.5,
-        tiltX: 0,
-        tiltY: 0,
-        twist: 0,
-      };
-      router.inject({
-        ...sample,
-        kind,
-        pointerType: 'pen',
-        pointerId: 1,
-        button: 0,
-        width: 1,
-        height: 1,
-        shiftKey: false,
-        altKey: false,
-        samples: [sample],
-        predicted: [],
-      });
-    }
+    const event = drawPointer(router, point);
     event('down', 0, 0, 1);
     event('move', 20, 10, 1);
     expect(s.recorder.calls('fill').at(-1)?.args[1]).toBe(OUTLINE_FILL_RULE);
@@ -258,6 +261,41 @@ describe('engine integration', () => {
     expect(runtime.pages.edit(s.page.id, 'Edit', edit)).toBeNull();
     expect(edit).not.toHaveBeenCalled();
     expect(s.announce).toHaveBeenCalledTimes(2);
+    await engine.destroy();
+  });
+
+  it('stops at the first filter that consumes a stroke and clears wet ink without writing', async () => {
+    const s = await setup();
+    const seen: string[] = [];
+    const first = vi.fn(() => {
+      seen.push('first');
+      return false;
+    });
+    const consume = vi.fn(() => {
+      seen.push('consume');
+      return true;
+    });
+    const last = vi.fn(() => true);
+    s.deps.strokeFilters.register('first', () => ({ onStrokeEnd: first }));
+    s.deps.strokeFilters.register('consume', () => ({ onStrokeEnd: consume }));
+    s.deps.strokeFilters.register('last', () => ({ onStrokeEnd: last }));
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const event = drawPointer(router, point);
+    event('down', 0, 0, 1);
+    event('move', 20, 10, 1);
+    s.recorder.reset();
+    event('up', 40, 20, 0);
+    expect(seen).toEqual(['first', 'consume']);
+    expect(last).not.toHaveBeenCalled();
+    expect(runtime.pages.page(s.page.id)?.strokeIds()).toEqual([]);
+    expect(engine.getSnapshot('history').canUndo).toBe(false);
+    expect(s.recorder.calls('fill')).toHaveLength(0);
+    expect(s.recorder.calls('clearRect')).toHaveLength(1);
     await engine.destroy();
   });
 
@@ -424,7 +462,10 @@ describe('engine integration', () => {
     expect(context?.selection.get().empty).toBe(true);
     const tap = vi.fn();
     context?.selection.registerTapHandler(tap)();
+    const paste = vi.fn(() => Promise.resolve());
+    context?.selection.registerPasteSource({ id: 'test', accepts: () => true, paste })();
     expect(tap).not.toHaveBeenCalled();
+    expect(paste).not.toHaveBeenCalled();
     expect(calls).toEqual(['first', 'last']);
     await engine.destroy();
     expect(calls).toEqual(['first', 'last', 'destroy last', 'destroy first']);
