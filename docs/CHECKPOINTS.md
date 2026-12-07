@@ -121,3 +121,15 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   serialises merges, partly offset by the other project leaving this machine.
 - Next: B1a CI then its focused re-check and merge (CP-5, then push); B2 fixes and re-check; U1 P5 review and merge;
   B2w build; B6/B8 rulings then the amendment pass and the B7, B10, B13, B9b and B11v drafts.
+
+## CP-4e — 2026-12-07 12:20 — U1 P5 merged; B6 and B8 specs ruled
+- Merged U1 follow-up P5 `68e9890` (SafetyBanner `notice` variant with info/warning/danger tones and 0–2 actions,
+  one announcement per title; `crop`, `square`, `pencil-line` icons; 320 pt E2E and axe). CI 9/9 on `9e6c713` in
+  474 s through the queue; coordinator diff review GOOD. Post-merge CI skipped: `git diff 9e6c713 68e9890` touches
+  only `docs/` and `scripts/ci-slot.ps1`, which no CI stage lints, formats or tests. Pushed `1a718fd..68e9890`.
+- Landed the B6 (images) and B8 (audio) specs with their review templates and ruling notes (S1–S5, I1–I10, A1–A15).
+  ADR-0005 §7 amended: JPEG (orientation 1) and PNG sources ≤ 4096 px are stored byte-for-byte after a lossless
+  metadata strip; everything else re-encodes to PNG or JPEG 0.9; GIF and SVG are not accepted in P0.
+- Push note: Git Credential Manager hung on a hidden prompt; the GitHub CLI credential helper works (STATUS).
+- In flight: B1a second re-check ctx_970f8930ae9a; B2 fixes ctx_3e6504c8b8ce; B2w ctx_5f2da81099b1; B1b
+  ctx_9b5f3387ab28.
