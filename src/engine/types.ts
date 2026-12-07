@@ -32,7 +32,6 @@ import type {
   PaletteSwatch,
   PrefsAccessor,
 } from '@/model';
-import type { EraserOptions, PenToolId, StoredPreset, ToolsState } from './tools/prefs';
 import type { PlatformBridge } from '@/platform';
 import type { ActionContext, ActionRegistry } from './actions/types';
 
@@ -287,6 +286,39 @@ export interface ToolSettingsSnapshot {
   readonly usbcPressureSeen?: boolean;
   // endregion B3
 }
+
+// region B3 (tool settings & device state types; kept inline so types.ts stays free of ./tools imports)
+export type PenToolId = 'ballpoint' | 'fountain' | 'fineliner';
+export type EraserMode = 'stroke' | 'precise';
+
+export interface EraserOptions {
+  readonly mode: EraserMode;
+  readonly size: number;
+  readonly highlighterOnly: boolean;
+  readonly autoDeselect: boolean;
+}
+
+export interface StoredPreset {
+  readonly id: string;
+  readonly order: string;
+  readonly name?: string;
+  readonly tool: ToolCode;
+  readonly color: string;
+  readonly width: number;
+  readonly stabiliser: number;
+  readonly nibAngle?: number | 'auto';
+}
+
+export interface ToolsState {
+  readonly activeId: string;
+  readonly previousId: string | null;
+  readonly penType: PenToolId;
+  readonly styles: Readonly<Record<string, StrokeStyle>>;
+  readonly eraser: EraserOptions;
+  readonly highlighterStraight: boolean;
+  readonly shapeAngleLock: boolean;
+}
+// endregion B3
 
 export interface ToolSettingsApi {
   style(toolId: ToolId): StrokeStyle;
