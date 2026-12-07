@@ -1,0 +1,6 @@
+# `src/harness/`
+
+- **Purpose:** E2E-only engine test harness mounted by `harness.html`. Built exclusively in `--mode e2e` (`dist-e2e/`) and verified absent from production `dist/` by `scripts/check-dist.ts`. Excluded from unit test coverage.
+- **May import (`src/`):** everything in `src/` **except `app`**.
+- **Allowed npm packages:** `react`, `react-dom`, and feature packages hosted by the harness.
+- **Owning tasks:** B0 (pointer capture surface & `window.__nen` recorder), extended by B1+.

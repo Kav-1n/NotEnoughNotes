@@ -1,0 +1,13 @@
+.surface {
+  position: fixed;
+  inset: var(--space-0);
+  width: 100vw;
+  height: 100dvh;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  background-color: var(--paper-surface);
+  color: var(--text-primary);
+}
