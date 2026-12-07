@@ -170,7 +170,7 @@
 ### 5.4 Lasso & Selection (`SEL` — Owners: `B3`, `B10`)
 
 - **`SEL-1` — Freeform Mixed-Media Lasso & Transform** (`P0` · `B3`): *As a user, I can freeform-lasso ink, text boxes, and images to move, resize, rotate, recolour, and re-weight them.*
-  - Playwright: Freeform loop selects ink (≥ 60% resampled points inside, or any hit for dots), text boxes, and images inside one transform box; (`P1`) type-filter pills exclude unchecked types.
+  - Playwright: Freeform loop selects ink (≥ 60% of its stroke length inside, or any hit for dots), text boxes, and images inside one transform box; (`P1`) type-filter pills exclude unchecked types.
   - Playwright: Drag moves, handles resize/rotate, and style controls recolour/re-weight selected ink without corrupting text/images.
   - Vitest: Committed transforms update `rbush` and revert in one Undo step (`HIST-1`).
 - **`SEL-2` — Selection Clipboard, Duplicate & Delete** (`P0` · `B3`): *As a user, I can cut, copy, paste, duplicate, or delete selections across pages and notebooks.*
@@ -185,7 +185,7 @@
 ### 5.5 Shapes (`SHP` — Owner: `B3`)
 
 - **`SHP-1` — Hold-to-Snap Shapes** (`P0` · `B3`): *As a user, I can pause briefly at stroke end to snap clean geometric shapes without changing tools.*
-  - Vitest + Playwright: Pausing ~450 ms (< 4 pt drift) snaps **line**, **polyline**, **triangle**, **rectangle/square**, **ellipse/circle**, and **polygon** (5–6 sides).
+  - Vitest + Playwright: Pausing ~450 ms (< 4 pt drift) snaps **line**, **polyline**, **triangle**, **rectangle/square**, **ellipse/circle**, and **polygon** (4–8 corners).
   - Playwright: Dragging before lifting adjusts size/angle (0°/45°/90° lock within ±5°) with a subtle flash confirmation.
   - Playwright: First Undo restores raw ink; second Undo removes the stroke.
 - **`SHP-2` — Shape Tool & Ink-Native Editing** (`P0` · `B3`): *As a diagrammer, I can draw instant snapped shapes styled and editable as ink.*
@@ -537,3 +537,4 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 - 2026-12-06 · A4 F9 · §5.8 (`PDF-2`) · Size budget ≤ 180 KB per 1,000 variable-width strokes (≤ 60 KB uniform-width).
 - 2026-12-06 · A4 F12 · §5.11 (`SYNC-1`) · `persist()` requested asynchronously after first render and again from Settings.
 - 2026-12-06 · A4 additional 2 · §5.11 (`SYNC-3`) · Six indicator states (Off, Syncing, Synced, Offline, Reconnect, Error); per-notebook problems are badges, not a state.
+- 2026-12-06 · B1a review · §5.4 (`SEL-1`), §5.5 (`SHP-1`) · Lasso selects ink by ≥ 60% of stroke length; polygons have 4–8 corners (matches ADR-0002 §7).

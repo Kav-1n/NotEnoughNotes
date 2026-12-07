@@ -202,6 +202,7 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 
 ### 7. Ink: capture, math and pens
 > Amended 2026-12-06 (A4 F11): palette, ink pairs and the adaptive rule are pure constants in `ink/color.ts`, parity-tested against `tokens.json`.
+> Amended 2026-12-06 (coordinator, B1a review): nib angle convention and auto rules, rotation-equivariant stabiliser, polygon 4–8 corners.
 
 - **Input samples** (`ink/sample.ts`): `{ x, y, t, pressure, altitude?, azimuth?, twist? }` in page-local pt and ms.
   For each `pointermove`, take `getCoalescedEvents()` (if it returns `[]`, use `[event]`, R4a Bug 284852). Use
@@ -210,7 +211,8 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 - **Pressure quirks.** Apple Pencil (USB-C) reports `pressure: 0` while drawing: if a pen stroke's first 3 samples
   all report 0 with buttons pressed, treat pressure as unavailable and use a constant 0.5 with a velocity taper.
   Finger drawing (Draw mode) and mouse use a velocity-based simulated pressure.
-- **Stabiliser.** A One Euro filter on x/y, parameterised by the user's stabiliser setting (0 = raw … 100 = strong;
+- **Stabiliser.** A One Euro filter on x/y with one cutoff per sample from the speed magnitude, applied to both axes
+  so the filter commutes with rotation, parameterised by the user's stabiliser setting (0 = raw … 100 = strong;
   mapping in `ink/stabilizer.ts`). It runs in streaming form for wet ink and in batch form for committed rendering,
   with identical output for identical samples, so the committed stroke never jumps.
 - **Outline.** A vendored, adapted copy of perfect-freehand (MIT, header kept) turns filtered samples into an
@@ -224,16 +226,16 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   | Pen | Width model | Caps | Notes |
   |---|---|---|---|
   | Ballpoint | base × (0.6 + 0.4·pressure) | round | light smoothing |
-  | Fountain | base × (0.35 + 0.65·\|sin(θ_stroke − θ_nib)\|) × (0.7 + 0.3·pressure); θ_nib from azimuth, else `twist`, else 45° | tapered | nib angle setting overrides |
+  | Fountain | base × (0.35 + 0.65·\|sin(θ_stroke − θ_nib)\|) × (0.7 + 0.3·pressure); θ_nib = the explicit nib angle, else auto: the broad edge perpendicular to the barrel's on-screen direction (azimuth + 90°) plus the barrel roll (`twist`) when present, else 45°; auto is smoothed causally in doubled-angle space, weighted by tilt, with no fixed prior | tapered | nib angles are calligraphy degrees: counter-clockwise from the page horizontal as seen on screen |
   | Fineliner | constant | round | optional dashed (P1) |
-  | Highlighter | constant chisel (rectangular nib, 3:1) | flat | straight line on hold; composited per §6 |
+  | Highlighter | constant chisel (rectangular nib, 3:1); nib angle explicit (set only by transforms), else 90° + barrel roll, else 90° | flat | straight line on hold; composited per §6 |
   | Pencil (P1) | pressure + tilt shading | round | grain texture |
 
 - **Erasers:** stroke eraser removes whole strokes whose outline the eraser path touches; precise eraser splits
   strokes where the eraser circle covers the centreline (inflated by half the stroke width), producing new strokes
   with new ids. Both report the exact set of changed strokes for one undo step.
 - **Shapes** (`ink/shapes`): ShortStraw corner detection + least-squares fitting. Recognised: line, polyline,
-  triangle, rectangle (snaps axis-aligned within 10°), ellipse (circle when axis ratio > 0.9), polygon (≤ 8 corners).
+  triangle, rectangle (snaps axis-aligned within 10°), ellipse (circle when axis ratio > 0.9), polygon (4–8 corners, not a rectangle).
   Triggered by hold-still ≥ 450 ms with < 4 pt drift at the end of a stroke (ADR-0006) or by the Shape tool. The
   result is stored as a normal stroke with regenerated samples plus `shape` parameters, keeps the pen style and
   stays editable.
@@ -250,17 +252,20 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 
 ### 8. Tools, selection and hit-testing
 > Amended 2026-12-06 (A4 F8): transform re-encode budget is measured by B3 (selection owner).
+> Amended 2026-12-06 (coordinator, B1a review): lasso selects by spine length; bakes rotate the nib direction.
 
 - A tool implements `Tool` (`onPointerDown/Move/Up/Cancel`, `onHover`, `cursor`, `renderOverlay`, `deactivate`).
   Built-in tools: pen, highlighter, eraser, lasso, shape, text, image, hand (pan). Later: tape (P1), zoom box (P1),
   laser (P2). Tools are registered by id (§9).
 - **Spatial index:** one rbush per loaded page with entries for strokes, images and text boxes (bounding boxes in
   page pt). Precise tests run after the bbox query.
-- **Lasso:** freeform polygon; a stroke is selected when ≥ 60% of its samples are inside (≥ 1 sample for strokes
-  shorter than 5 samples); images and text boxes when ≥ 50% of their area is inside. A tap on an object selects it.
+- **Lasso:** freeform polygon (nonzero rule); a stroke is selected when ≥ 60% of its filtered-spine length is inside
+  (each segment counts when its midpoint is inside, so dense samples cannot outvote sparse ones; any spine point for
+  strokes shorter than 5 samples or of zero length); images and text boxes when ≥ 50% of their area is inside. A tap on an object selects it.
 - **Transforms** (move, scale, rotate) preview on the overlay (selected content is lifted off its tiles and drawn in
   an overlay canvas moved by CSS transform), then are **baked** into the stored samples/geometry on release (same
-  ids; one undo step). Re-encoding 1,000 strokes must take < 20 ms (B3 measures).
+  ids; one undo step). Baking rotates (or reflects) the term that carries the nib direction, so a rigid motion
+  moves the rendered outline exactly, within quantisation. Re-encoding 1,000 strokes must take < 20 ms (B3 measures).
 
 ### 9. Extension points (how features plug in)
 `app/` registers features with the engine at start-up:
@@ -355,3 +360,5 @@ The engine never imports `storage`, `ui` or a feature. `app/` injects what it ne
 - 2026-12-06 · A4 F10 · §3 · `beginContact(): Unsubscribe` tokens; lane order `visible | compaction | sync | prefetch | thumbnails | indexing`; 2,000 ms starvation slice; thumbnail debounce; push-on-hide runs directly.
 - 2026-12-06 · A4 F11 · §7 · Ink colour constants live in `src/ink/color.ts` with a parity test against `tokens.json`; no generated `inkTokens.ts`.
 - 2026-12-06 · A4 F15 · §6 · Per-stroke `Path2D` cache and one shared 512×512 highlighter scratch canvas.
+- 2026-12-06 · B1a review · §7 · Nib angles in calligraphy degrees; auto fountain nib perpendicular to the barrel plus roll, smoothed in doubled-angle space by tilt weight with no fixed prior; highlighter nib order; stabiliser uses one speed-magnitude cutoff (rotation-equivariant); polygon 4–8 corners.
+- 2026-12-06 · B1a review · §8 · Lasso selects strokes by ≥ 60% of filtered-spine length (segment midpoints), not sample count; bakes rotate the nib direction.

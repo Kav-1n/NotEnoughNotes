@@ -211,7 +211,11 @@ directly (not through the scheduler) and the sync engine makes one push attempt 
 only for that push (ADR-0004 §12).
 
 ## 6. Interface contracts
-Signatures are TypeScript sketches. Types not spelled out (`Rect`, `Point`, `Unsubscribe = () => void`, …) are
+> Amended 2026-12-06 (coordinator, B1a review): the shared geometry types live in `lib/pure/geometry.ts`.
+
+Signatures are TypeScript sketches. The shared geometry types `Point`, `Rect`, `Matrix` and
+`Unsubscribe = () => void` live in `lib/pure/geometry.ts` (owner B1a); until B1a merges, B2 and U1 declare
+structurally equal local copies that the coordinator moves onto it after wave 1. Other types not spelled out are
 owned by the module that declares the interface.
 
 ### 6.1 `lib/scheduler` (owner B2)
@@ -846,3 +850,4 @@ and with the user's OK.
 - 2026-12-06 · A4 F16 · §6.3 · "Local blob GC runs in the compaction lane."
 - 2026-12-06 · A4 additional 1 · §8 · per-notebook problems as badges plus one popover row, never a seventh sync state.
 - 2026-12-06 · A4 additional 3 · §13 · resolved import-undo item removed; A4's five unverified items added with owners.
+- 2026-12-06 · B1a review · §6 · shared geometry types (`Point`, `Rect`, `Matrix`, `Unsubscribe`) live in `lib/pure/geometry.ts`.

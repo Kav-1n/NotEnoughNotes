@@ -34,13 +34,13 @@ Every feature task follows `docs/task-specs/_build-common.md` and `docs/task-spe
 | D1 | Design system: tokens (light/dark, lavender scale), type, icons, motion, brand, specimen | gemini-4-neon-xhigh | ctx_7a409fac2c2f | done |
 | D2 | IA + 12 screen specs + HTML mockups + 42 verified shots | gemini-4-neon-xhigh | ctx_eeae35e9fb45 | done (proposals 1–7 accepted, 8 → H1) |
 | D3 | Design review (other family) | claude-sonnet-5-5-high | ctx_e4e89ed20768 | done (FIX NEEDED, 7.5/10: 0 blocker, 12 major, 16 minor, 8 nit → D2f) |
-| D2f | Design fixes from D3 (sync vocabulary = ADR-0004 §14, missing states, a11y/ARIA, contrast, compact chrome, copy, stricter shoot gate) | gemini-4-neon-high | ctx_4888cf24ad00 (worktree `d2f-design-fixes`) | running (then D3 re-check) |
+| D2f | Design fixes from D3 (sync vocabulary = ADR-0004 §14, missing states, a11y/ARIA, contrast, compact chrome, copy, stricter shoot gate) | gemini-4-neon-high | ctx_4888cf24ad00 (worktree `d2f-design-fixes`) | author done (f75028f); D3 re-check running (ctx_004fc18a7328) |
 
 ## Phase 4 — Build
 | ID | Wave | Title | Author model | Reviewer | Dispatch | Status |
 |---|---|---|---|---|---|---|
-| B0 | 0 | Scaffold + `npm run ci` quality gate (tooling, tokens, fonts, CSP, PWA, Vitest, Playwright 8 projects, scripts) | gemini-4-carbon-high | claude-sonnet-5-5-high | ctx_ebe75f4be9c5 (worktree `b0-scaffold`) | fix loop (review ctx_d23260f46dfb: FIX NEEDED, 0 blocker, 4 major, 7 minor, 1 nit; rulings `docs/task-specs/reviews/B0-fix.md`) |
-| B1a | 1 | Ink math (pure `ink/`): samples, One Euro, perfect-freehand vendored, pens, shapes, geometry, hit-testing, lasso, erase, codec v1, OKLCH, quantisation | claude-opus-5-5-high | gemini-4-carbon-high | | planned (after B0) |
+| B0 | 0 | Scaffold + `npm run ci` quality gate (tooling, tokens, fonts, CSP, PWA, Vitest, Playwright 8 projects, scripts) | gemini-4-carbon-high | claude-sonnet-5-5-high | ctx_ebe75f4be9c5 → fix loop ctx_f9ebc9e57693 (worktree `b0-scaffold`) | fix loop running (review ctx_d23260f46dfb: FIX NEEDED, 0 blocker, 4 major, 7 minor, 1 nit; rulings `docs/task-specs/reviews/B0-fix.md`) |
+| B1a | 1 | Ink math (pure `ink/`): samples, One Euro, perfect-freehand vendored, pens, shapes, geometry, hit-testing, lasso, erase, codec v1, OKLCH, quantisation | claude-opus-5-5-high | gemini-4-carbon-high | | spec ready (`docs/task-specs/B1a.md`, review `reviews/B1a-review.md`); launches after B0 merges |
 | B2 | 1 | Model, storage, history, `lib/ids`, `lib/scheduler`, seed, resilience, sync stores, `applyRemote`, `lastLocalAt`, purge fields | gemini-4-carbon-high | claude-opus-5-5-high | | planned (after B0 + A4) |
 | U1 | 1 | UI kit, app shell (router, layout, width classes, theme, splash, live region), strings catalog, presentational toolbar, web bridge + FakeBridge | gemini-4-neon-high | claude-sonnet-5-5-high | | planned (after B0 + D2f) |
 | B1b | 2 | Engine core: camera, layout/virtualisation, input router, tiles, wet ink + prediction, overlay, rbush, registries, actions, history wiring, traces, harness, editor route, basic ballpoint | claude-opus-5-5-high | gemini-4-carbon-high | | planned (after B1a + B2 + U1) |
