@@ -55,10 +55,10 @@ document, a live evaluator over B9's library snapshot, the sidebar section, the 
    listed test in `B9b.md`: done, partly done or missing, with file:line evidence.
 3. **Defects, highest value first:** any write to a notebook, folder or tag from a Smart View action (`LIB-5`: delete
    removes the view only); a read that writes (`doc.getMap('smartViews')` or a default producing a Yjs update, or any
-   write while `isReadOnly('lib')`, `D4`); unknown keys on a view entry lost on `update` or `move` (`D3`); a whole-record
-   overwrite that loses a concurrent edit (rename on one device, tags or dates on the other); any `docStore.open` of an
-   `nb:` or `pg:` document during evaluation; wrong days across time zones and DST; `CURRENT_SCHEMA.lib` changed; edits
-   outside the allowed paths and marked blocks.
+   write while `isReadOnly('lib')`, `D4`); unknown keys on a view entry lost on `update` or `move` (`D3`); a
+   whole-record overwrite that loses a concurrent edit (rename on one device, tags or dates on the other); any
+   `docStore.open` of an `nb:` or `pg:` document during evaluation; wrong days across time zones and DST;
+   `CURRENT_SCHEMA.lib` changed; edits outside the allowed paths and marked blocks.
 4. **Focus for B9b.** Prove each claim with your own probe, not only by reading the author's tests:
    - **Accessor and CRDT (deliverable 1, R4):**
      - two `Y.Doc`s exchanging `Y.encodeStateAsUpdateV2` updates: a rename on A and a tag add/remove plus date change
