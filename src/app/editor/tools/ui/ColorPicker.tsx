@@ -102,11 +102,11 @@ export function ColorPicker({
 
   const lightPreview =
     mode === 'highlighter'
-      ? resolveHighlighterInk(value, 'light', DEFAULT_DARK_PAPER)
+      ? resolveHighlighterInk(value, 'light')
       : resolvePenInk(value, 'light', DEFAULT_DARK_PAPER);
   const darkPreview =
     mode === 'highlighter'
-      ? resolveHighlighterInk(value, 'dark', DEFAULT_DARK_PAPER)
+      ? resolveHighlighterInk(value, 'dark')
       : resolvePenInk(value, 'dark', DEFAULT_DARK_PAPER);
 
   const selectHex6 = (hex6: string): void => {
@@ -141,7 +141,8 @@ export function ColorPicker({
       >
         {PEN_PALETTE.slice(0, 6).map((sw) => {
           const selected = sw.light.toUpperCase() === currentHex6;
-          const key = PEN_COLOR_KEYS[sw.id as keyof typeof PEN_COLOR_KEYS];
+          const key = PEN_COLOR_KEYS[sw.id as keyof typeof PEN_COLOR_KEYS] as
+            (typeof PEN_COLOR_KEYS)[keyof typeof PEN_COLOR_KEYS] | undefined;
           return (
             <ColorSwatch
               key={sw.id}
@@ -190,7 +191,8 @@ export function ColorPicker({
         >
           {PEN_PALETTE.map((sw) => {
             const selected = sw.light.toUpperCase() === currentHex6;
-            const key = PEN_COLOR_KEYS[sw.id as keyof typeof PEN_COLOR_KEYS];
+            const key = PEN_COLOR_KEYS[sw.id as keyof typeof PEN_COLOR_KEYS] as
+              (typeof PEN_COLOR_KEYS)[keyof typeof PEN_COLOR_KEYS] | undefined;
             return (
               <ColorSwatch
                 key={sw.id}
@@ -216,7 +218,8 @@ export function ColorPicker({
         >
           {HIGHLIGHTER_PALETTE.map((sw) => {
             const selected = sw.light.toUpperCase() === currentHex6;
-            const key = HIGHLIGHTER_COLOR_KEYS[sw.id as keyof typeof HIGHLIGHTER_COLOR_KEYS];
+            const key = HIGHLIGHTER_COLOR_KEYS[sw.id as keyof typeof HIGHLIGHTER_COLOR_KEYS] as
+              (typeof HIGHLIGHTER_COLOR_KEYS)[keyof typeof HIGHLIGHTER_COLOR_KEYS] | undefined;
             return (
               <ColorSwatch
                 key={sw.id}
@@ -242,7 +245,8 @@ export function ColorPicker({
         >
           {OKABE_ITO_PALETTE.map((sw) => {
             const selected = sw.light.toUpperCase() === currentHex6;
-            const key = CB_COLOR_KEYS[sw.id as keyof typeof CB_COLOR_KEYS];
+            const key = CB_COLOR_KEYS[sw.id as keyof typeof CB_COLOR_KEYS] as
+              (typeof CB_COLOR_KEYS)[keyof typeof CB_COLOR_KEYS] | undefined;
             const label = key ? stripOkabePrefix(t(key)) : sw.id;
             return (
               <ColorSwatch

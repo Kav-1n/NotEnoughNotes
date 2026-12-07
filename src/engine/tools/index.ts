@@ -267,9 +267,9 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   }
 
   const s = env.strings;
-  const actionList: Action<unknown>[] = [];
+  const cleanups: Unsubscribe[] = [];
   const pushAction = <A = void>(action: Action<A>): void => {
-    actionList.push(action as Action<unknown>);
+    cleanups.push(env.actions.register(action));
   };
 
   pushAction({
@@ -462,8 +462,6 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     },
     run: () => clearCurrentPage(),
   });
-
-  const cleanups: Unsubscribe[] = actionList.map((action) => env.actions.register(action));
 
   const runtime: ToolsRuntime = {
     settings,

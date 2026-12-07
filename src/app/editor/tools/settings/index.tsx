@@ -206,8 +206,9 @@ export function ToolbarPresetsSection(): JSX.Element {
     if (seenKey.has(key)) return;
     seenKey.add(key);
     const registered = services.actions.get(spec.actionId);
-    const fallbackKey =
-      RADIAL_FALLBACK_LABELS[spec.actionId as keyof typeof RADIAL_FALLBACK_LABELS];
+    const fallbackKey = RADIAL_FALLBACK_LABELS[
+      spec.actionId as keyof typeof RADIAL_FALLBACK_LABELS
+    ] as (typeof RADIAL_FALLBACK_LABELS)[keyof typeof RADIAL_FALLBACK_LABELS] | undefined;
     const fallbackLabel = fallbackKey ? t(fallbackKey) : spec.actionId;
     const label = registered
       ? registered.title
@@ -225,8 +226,9 @@ export function ToolbarPresetsSection(): JSX.Element {
   const labelForSlot = (spec: RadialSlotSpec): string => {
     const registered = services.actions.get(spec.actionId);
     if (registered) return registered.title;
-    const fallbackKey =
-      RADIAL_FALLBACK_LABELS[spec.actionId as keyof typeof RADIAL_FALLBACK_LABELS];
+    const fallbackKey = RADIAL_FALLBACK_LABELS[
+      spec.actionId as keyof typeof RADIAL_FALLBACK_LABELS
+    ] as (typeof RADIAL_FALLBACK_LABELS)[keyof typeof RADIAL_FALLBACK_LABELS] | undefined;
     const fallbackLabel = fallbackKey ? t(fallbackKey) : spec.actionId;
     return t('settings.radialUnavailable', { label: fallbackLabel });
   };
@@ -274,7 +276,8 @@ export function ToolbarPresetsSection(): JSX.Element {
       <div className={styles.section}>
         <p className={styles.sectionTitle}>{t('settings.visibleTools')}</p>
         {orderedTools.map((slot, idx) => {
-          const labelKey = TOOL_SLOT_LABELS[slot as keyof typeof TOOL_SLOT_LABELS];
+          const labelKey = TOOL_SLOT_LABELS[slot as keyof typeof TOOL_SLOT_LABELS] as
+            (typeof TOOL_SLOT_LABELS)[keyof typeof TOOL_SLOT_LABELS] | undefined;
           const label = labelKey ? t(labelKey) : slot;
           const visible = !hiddenSet.has(slot);
           return (
