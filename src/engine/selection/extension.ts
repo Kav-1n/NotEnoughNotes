@@ -6,6 +6,7 @@ import type { Action } from '../actions/types';
 import type { EngineExtension, EngineExtensionFactory } from '../types';
 import { NUDGE_FAR_PT, NUDGE_PT, SIZE_STEP_PCT } from './constants';
 import { applyMatrixToSelection, deleteSelection, recolorSelection, reweightSelection, selectAll } from './ops';
+import { clipboardActions, installClipboardListeners } from './clipboardActions';
 import { selectionStrings } from './strings';
 import { controllerFor } from './state';
 import { selectAtPoint } from './tap';
@@ -166,6 +167,8 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
       applyMatrixToSelection(env, ctrl, about([k, 0, 0, k], centre()), s.sizeLabel);
     },
   });
+  list.push(...clipboardActions({ ctx, env, ctrl, s }));
+  const offClip = installClipboardListeners({ ctx, env, ctrl, s });
   const offs = list.map((a) => ctx.actions.register(a));
   const offSel = ctrl.api.subscribe(() => {
     ctx.actions.changed();
@@ -173,6 +176,7 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
   return {
     destroy() {
       offSel();
+      offClip();
       for (const off of offs) {
         off();
       }
