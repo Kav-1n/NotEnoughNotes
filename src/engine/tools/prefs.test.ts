@@ -148,9 +148,11 @@ describe('engine/tools/prefs validators', () => {
 
     fc.assert(
       fc.property(
-        fc.constantFrom('ballpoint', 'fountain', 'fineliner') as fc.Arbitrary<
-          'ballpoint' | 'fountain' | 'fineliner'
-        >,
+        fc.constantFrom<'ballpoint' | 'fountain' | 'fineliner'>(
+          'ballpoint',
+          'fountain',
+          'fineliner',
+        ),
         fc.double({ min: PEN_WIDTH_RANGE.min, max: PEN_WIDTH_RANGE.max, noNaN: true }),
         fc.integer({ min: 0, max: 100 }),
         fc.boolean(),

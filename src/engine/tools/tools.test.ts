@@ -146,8 +146,9 @@ async function createRig(
     onClosing: () => undefined,
   });
   pageDocs.setWanted(['p1']);
-  const page = await pageDocs.opened('p1');
-  if (!page) throw new Error('page p1 did not open');
+  const openedPage = await pageDocs.opened('p1');
+  if (!openedPage) throw new Error('page p1 did not open');
+  const page = openedPage;
 
   const prefsDoc = await docs.open('prefs');
   const prefs = prefsOf(prefsDoc, kit.model);
@@ -281,7 +282,7 @@ async function createRig(
   };
 
   const topics: string[] = [];
-  const install = installTools({
+  const installed = installTools({
     tools: toolsReg,
     actions,
     history,
@@ -307,6 +308,8 @@ async function createRig(
     },
     activeId: () => activeId,
   });
+  if (!installed) throw new Error('installTools returned null');
+  const install = installed;
 
   const ctx: ToolContext = {
     camera,
@@ -341,7 +344,7 @@ async function createRig(
 
   function storedStrokes(): StrokeData[] {
     return page.strokeIds().map((id) => {
-      const r = decodeStroke(page.stroke(id)!);
+      const r = decodeStroke(page.stroke(id) ?? new Uint8Array());
       if (!r.ok) throw new Error('decode failed');
       return r.stroke;
     });
@@ -423,11 +426,11 @@ describe('B3 engine tools', () => {
     try {
       const pen = snappedRig.makeTool(createFountain);
       const pts = lineReadings(10, 10, 150, 10, 10, 10);
-      pen.onPointerDown(pointer([pts[0]!]));
-      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i]!]));
+      pen.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
       // Hold for default snap.delayMs (450 ms)
       snappedRig.clock.advance(450);
-      pen.onPointerUp(pointer([pts.at(-1)!]));
+      pen.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
       expect(snappedRig.strokeEndCandidates).toHaveLength(0);
       expect(snappedRig.page.strokeIds()).toHaveLength(1);
       expect(snappedRig.storedStrokes()[0]?.shape?.kind).toBe(SHAPE_KIND.line);
@@ -441,15 +444,15 @@ describe('B3 engine tools', () => {
     try {
       const pen = rig.makeTool(createFineliner);
       const pts = lineReadings(20, 40, 220, 42, 12, 10);
-      pen.onPointerDown(pointer([pts[0]!]));
-      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i]!]));
+      pen.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
 
       // delay - 1 ms: no snap yet
       rig.clock.advance(449);
       expect(rig.gestures).toHaveLength(0);
 
       // Drift just over snapDriftPt resets the timer
-      const last = pts.at(-1)!;
+      const last = pts.at(-1) ?? reading(0, 0, 0);
       pen.onPointerMove(
         pointer([reading(last.x + INPUT_CONFIG.snapDriftPt.value + 1, last.y, 200)]),
       );
@@ -468,7 +471,7 @@ describe('B3 engine tools', () => {
 
       pen.onPointerUp(pointer([reading(260, 42, 710)]));
       expect(rig.page.strokeIds()).toHaveLength(1);
-      const id = rig.page.strokeIds()[0]!;
+      const id = rig.page.strokeIds()[0] ?? '';
       expect(rig.storedStrokes()[0]?.shape?.kind).toBe(SHAPE_KIND.line);
 
       // Undo 1 restores raw stroke under same id
@@ -482,31 +485,31 @@ describe('B3 engine tools', () => {
 
       // Live snap.delayMs = 300 ms
       rig.prefs.setGesture('snap.delayMs', 300);
-      pen.onPointerDown(pointer([pts[0]!]));
-      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i]!]));
+      pen.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
       rig.clock.advance(299);
       expect(rig.gestures).toHaveLength(1);
       rig.clock.advance(1);
       expect(rig.gestures).toHaveLength(2);
-      pen.onPointerCancel(pointer([pts.at(-1)!]), 'palm');
+      pen.onPointerCancel(pointer([pts.at(-1) ?? reading(0, 0, 0)]), 'palm');
 
       // Live snap.delayMs = 1000 ms
       rig.prefs.setGesture('snap.delayMs', 1000);
-      pen.onPointerDown(pointer([pts[0]!]));
-      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i]!]));
+      pen.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
       rig.clock.advance(999);
       expect(rig.gestures).toHaveLength(2);
       rig.clock.advance(1);
       expect(rig.gestures).toHaveLength(3);
-      pen.onPointerCancel(pointer([pts.at(-1)!]), 'palm');
+      pen.onPointerCancel(pointer([pts.at(-1) ?? reading(0, 0, 0)]), 'palm');
 
       // snap.enabled = false disables snap
       rig.prefs.setGesture('snap.enabled', false);
-      pen.onPointerDown(pointer([pts[0]!]));
-      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i]!]));
+      pen.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
       rig.clock.advance(2000);
       expect(rig.gestures).toHaveLength(3);
-      pen.onPointerCancel(pointer([pts.at(-1)!]), 'palm');
+      pen.onPointerCancel(pointer([pts.at(-1) ?? reading(0, 0, 0)]), 'palm');
     } finally {
       rig.destroy();
     }
@@ -520,10 +523,10 @@ describe('B3 engine tools', () => {
       // 3 deg from horizontal (within 5 deg tolerance)
       const rad = (3 * Math.PI) / 180;
       const pts = lineReadings(20, 100, 20 + 200 * Math.cos(rad), 100 + 200 * Math.sin(rad));
-      hl.onPointerDown(pointer([pts[0]!]));
-      for (let i = 1; i < pts.length; i++) hl.onPointerMove(pointer([pts[i]!]));
+      hl.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+      for (let i = 1; i < pts.length; i++) hl.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
       rig.clock.advance(450);
-      hl.onPointerUp(pointer([pts.at(-1)!]));
+      hl.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
 
       expect(rig.strokeEndCandidates).toHaveLength(0);
       const strokes = rig.storedStrokes();
@@ -543,18 +546,20 @@ describe('B3 engine tools', () => {
       // Draw a pen stroke and a highlighter stroke
       const pen = rig.makeTool(createBallpoint);
       const penPts = lineReadings(10, 50, 150, 50);
-      pen.onPointerDown(pointer([penPts[0]!]));
-      for (let i = 1; i < penPts.length; i++) pen.onPointerMove(pointer([penPts[i]!]));
-      pen.onPointerUp(pointer([penPts.at(-1)!]));
+      pen.onPointerDown(pointer([penPts[0] ?? reading(0, 0, 0)]));
+      for (let i = 1; i < penPts.length; i++)
+        pen.onPointerMove(pointer([penPts[i] ?? reading(0, 0, 0)]));
+      pen.onPointerUp(pointer([penPts.at(-1) ?? reading(0, 0, 0)]));
 
       const hl = rig.makeTool(createHighlighter);
       const hlPts = lineReadings(10, 120, 150, 120);
-      hl.onPointerDown(pointer([hlPts[0]!]));
-      for (let i = 1; i < hlPts.length; i++) hl.onPointerMove(pointer([hlPts[i]!]));
-      hl.onPointerUp(pointer([hlPts.at(-1)!]));
+      hl.onPointerDown(pointer([hlPts[0] ?? reading(0, 0, 0)]));
+      for (let i = 1; i < hlPts.length; i++)
+        hl.onPointerMove(pointer([hlPts[i] ?? reading(0, 0, 0)]));
+      hl.onPointerUp(pointer([hlPts.at(-1) ?? reading(0, 0, 0)]));
 
       expect(rig.page.strokeIds()).toHaveLength(2);
-      const penStroke = rig.storedStrokes().find((s) => s.tool === TOOL.ballpoint)!;
+      const penStroke = rig.storedStrokes().find((s) => s.tool === TOOL.ballpoint);
 
       // Highlighter-only mode leaves pen stroke intact
       rig.install.settings.setEraser?.({ mode: 'stroke', highlighterOnly: true, size: 24 });
@@ -585,7 +590,7 @@ describe('B3 engine tools', () => {
       const penPieces = rig.storedStrokes().filter((s) => s.tool === TOOL.ballpoint);
       expect(penPieces.length).toBeGreaterThanOrEqual(2);
       for (const piece of penPieces) {
-        expect(piece.createdAt).toEqual(penStroke.createdAt);
+        expect(piece.createdAt).toEqual(penStroke?.createdAt);
         expect(piece.shape).toBeUndefined();
       }
       // Return to previous tool after lifting
@@ -604,9 +609,10 @@ describe('B3 engine tools', () => {
 
       // Recognisable line
       const pts = lineReadings(20, 20, 200, 20);
-      shape.onPointerDown(pointer([pts[0]!]));
-      for (let i = 1; i < pts.length; i++) shape.onPointerMove(pointer([pts[i]!]));
-      shape.onPointerUp(pointer([pts.at(-1)!]));
+      shape.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+      for (let i = 1; i < pts.length; i++)
+        shape.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
+      shape.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
 
       expect(rig.storedStrokes()).toHaveLength(1);
       expect(rig.storedStrokes()[0]?.tool).toBe(TOOL.fountain);
@@ -740,25 +746,27 @@ describe('B3 engine tools', () => {
   it('fast-check: undo∘redo is identity through random eraser and snap gestures', async () => {
     const rig = await createRig();
     try {
-      await fc.assert(
-        fc.asyncProperty(
+      fc.assert(
+        fc.property(
           fc.array(fc.constantFrom('draw', 'snap', 'erase'), { minLength: 2, maxLength: 6 }),
-          async (ops) => {
+          (ops) => {
             const pen = rig.makeTool(createBallpoint);
             const eraser = rig.makeTool(createEraser);
             let y = 20;
             for (const op of ops) {
               if (op === 'draw') {
                 const pts = lineReadings(10, y, 120, y);
-                pen.onPointerDown(pointer([pts[0]!]));
-                for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i]!]));
-                pen.onPointerUp(pointer([pts.at(-1)!]));
+                pen.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+                for (let i = 1; i < pts.length; i++)
+                  pen.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
+                pen.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
               } else if (op === 'snap') {
                 const pts = lineReadings(10, y, 120, y);
-                pen.onPointerDown(pointer([pts[0]!]));
-                for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i]!]));
+                pen.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+                for (let i = 1; i < pts.length; i++)
+                  pen.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
                 rig.clock.advance(450);
-                pen.onPointerUp(pointer([pts.at(-1)!]));
+                pen.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
               } else {
                 eraser.onPointerDown(pointer([reading(60, Math.max(20, y - 20), 0)]));
                 eraser.onPointerUp(pointer([reading(60, Math.max(20, y - 20), 10)]));
@@ -799,15 +807,18 @@ describe('B3 required invariants (E1, E2, E3, D4)', () => {
           name === 'shape'
             ? [reading(20, 20, 0), reading(21, 21, 10)] // raw path for exact outline parity
             : lineReadings(20, 20, 120, 60, 8, 10);
-        tool.onPointerDown(pointer([pts[0]!]));
-        for (let i = 1; i < pts.length; i++) tool.onPointerMove(pointer([pts[i]!]));
+        tool.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+        for (let i = 1; i < pts.length; i++)
+          tool.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
         const lastWet = rig.wetDraws.at(-1)?.outline;
-        tool.onPointerUp(pointer([pts.at(-1)!]));
+        tool.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
         const committed = rig.storedStrokes()[0];
         expect(lastWet).toBeDefined();
         expect(committed).toBeDefined();
-        const wetB = outlineBounds(lastWet!);
-        const committedB = outlineBounds(outlineStroke(committed!));
+        if (!lastWet || !committed) throw new Error('missing outline');
+        const wetB = outlineBounds(lastWet);
+        const committedB = outlineBounds(outlineStroke(committed));
+        if (!wetB || !committedB) throw new Error('missing bounds');
         expect(wetB.w).toBeCloseTo(committedB.w, 1);
         expect(wetB.h).toBeCloseTo(committedB.h, 1);
       } finally {
@@ -849,9 +860,10 @@ describe('B3 required invariants (E1, E2, E3, D4)', () => {
         if (name === 'eraser') {
           const pen = rig.makeTool(createBallpoint);
           const pts = lineReadings(10, 50, 120, 50);
-          pen.onPointerDown(pointer([pts[0]!]));
-          for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i]!]));
-          pen.onPointerUp(pointer([pts.at(-1)!]));
+          pen.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+          for (let i = 1; i < pts.length; i++)
+            pen.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
+          pen.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
           expect(rig.page.strokeIds()).toHaveLength(1);
         }
         const tool = rig.makeTool(factory);
@@ -883,9 +895,10 @@ describe('B3 required invariants (E1, E2, E3, D4)', () => {
       try {
         const tool = rig.makeTool(factory);
         const pts = lineReadings(10, 10, 100, 10);
-        tool.onPointerDown(pointer([pts[0]!]));
-        for (let i = 1; i < pts.length; i++) tool.onPointerMove(pointer([pts[i]!]));
-        tool.onPointerUp(pointer([pts.at(-1)!]));
+        tool.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+        for (let i = 1; i < pts.length; i++)
+          tool.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
+        tool.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
         expect(rig.page.strokeIds()).toHaveLength(0);
       } finally {
         rig.destroy();

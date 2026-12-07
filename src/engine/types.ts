@@ -530,7 +530,7 @@ export interface DeviceSettings {
   readonly edgeProtection: EdgeProtection;
   // endregion B1b
   // region B3
-  readonly toolsState?: ToolsState;
+  readonly toolsState?: ToolsState | undefined;
   setToolsState?(value: ToolsState): void;
   // endregion B3
   // region B3s

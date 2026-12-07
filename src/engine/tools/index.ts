@@ -145,10 +145,12 @@ export function stepQuickWidth(
 
 export function installTools(env: ToolsEnv): ToolsInstall | null {
   let destroyed = false;
+  const envSelect = env.tools.select;
+  const envActiveId = env.tools.activeId;
   let boundSelect: ((id: ToolId) => boolean) | null =
-    env.select ?? (env.tools.select ? (id) => env.tools.select!(id) : null);
+    env.select ?? (envSelect ? (id) => envSelect(id) : null);
   let boundActiveId: (() => ToolId | null) | null =
-    env.activeId ?? (env.tools.activeId ? () => env.tools.activeId!() : null);
+    env.activeId ?? (envActiveId ? () => envActiveId() : null);
   let confirmClear: ClearPageConfirm | null = null;
   let lastPresetIndex = -1;
 
@@ -265,9 +267,9 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   }
 
   const s = env.strings;
-  const actionList: Action<never>[] = [];
+  const actionList: Action<unknown>[] = [];
   const pushAction = <A = void>(action: Action<A>): void => {
-    actionList.push(action as unknown as Action<never>);
+    actionList.push(action as Action<unknown>);
   };
 
   pushAction({
@@ -287,7 +289,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     id: 'tool.select:fountain',
     group: 'tools',
     title: s.fountain ?? 'Fountain',
-    icon: 'cg-fountain-pen',
+    icon: 'fountain-pen',
     enabled: isEnabled,
     checked: () => currentActiveId() === FOUNTAIN_ID,
     run: () => {
@@ -452,7 +454,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     id: 'page.clear',
     group: 'pages',
     title: s.clearPage ?? 'Clear page',
-    icon: 'trash-2',
+    icon: 'trash',
     enabled: () => {
       if (!isEnabled()) return false;
       const info = currentPageContentCount();

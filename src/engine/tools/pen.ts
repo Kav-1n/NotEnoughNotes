@@ -94,9 +94,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
     }
 
     function getOrFinishRaw(c: PenContact): StrokeData {
-      if (c.rawStroke === null) {
-        c.rawStroke = c.builder.finish(finishOptions(c.audioAtDown)).stroke;
-      }
+      c.rawStroke ??= c.builder.finish(finishOptions(c.audioAtDown)).stroke;
       return c.rawStroke;
     }
 

@@ -14,6 +14,8 @@ import {
   createToolsExtension,
 } from '@/engine/tools';
 import type { AppServices } from '@/app/services';
+import { registerSlotFill } from '../slots';
+import { RadialOverlay, ToolsUiOverlay } from './tools';
 
 export function installEditor(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -27,6 +29,10 @@ export function installEditor(services: AppServices): () => void {
   cleanups.push(services.tools.register(ERASER_ID, createEraser));
   cleanups.push(services.tools.register(SHAPE_ID, createShapeTool));
   cleanups.push(services.extensions.register('b3.tools', createToolsExtension));
+  cleanups.push(
+    registerSlotFill('editor.overlay', { id: 'b3.toolsUi', Component: ToolsUiOverlay }),
+    registerSlotFill('editor.overlay', { id: 'b3.radial', Component: RadialOverlay }),
+  );
   // endregion B3
   // region B3s
   // endregion B3s
