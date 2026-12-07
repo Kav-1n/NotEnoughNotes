@@ -368,8 +368,10 @@ export function EditorChrome({
       }
     : undefined;
 
-  const showCornerAddPage = layout.bottomCorner.includes('addPage');
   const addPageItem = items.find((it) => it.slot === 'addPage');
+  const showCornerAddPage =
+    layout.bottomCorner.includes('addPage') &&
+    (addPageItem !== undefined || onAddPage !== undefined);
 
   return (
     <>

@@ -679,4 +679,53 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
     });
     expect(onDockDragEnd).toHaveBeenLastCalledWith('bottom');
   });
+
+  it('Amendment 9: gates bottom-corner Add Page button on addPage item or onAddPage handler while keeping pageIndicator', () => {
+    const itemsWithoutAddPage = SAMPLE_ITEMS.filter((it) => it.slot !== 'addPage');
+    const onActivate = vi.fn<(id: string, rect: AnchorRect) => void>();
+    const onAddPage = vi.fn();
+
+    // 1. Regular width (820 pt -> bottomCorner includes 'addPage'), no addPage item & no onAddPage -> NO button, pageIndicator kept
+    const { rerender } = render(
+      <EditorChrome
+        width={820}
+        items={itemsWithoutAddPage}
+        onActivate={onActivate}
+        title="Chemistry"
+        pageIndicator={<span data-testid="page-ind">1 of 4</span>}
+      />,
+    );
+    expect(screen.getByTestId('page-ind')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add page' })).toBeNull();
+
+    // 2. With onAddPage handler only -> corner Add Page button renders and invokes handler
+    rerender(
+      <EditorChrome
+        width={820}
+        items={itemsWithoutAddPage}
+        onActivate={onActivate}
+        title="Chemistry"
+        pageIndicator={<span data-testid="page-ind">1 of 4</span>}
+        onAddPage={onAddPage}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+    expect(onAddPage).toHaveBeenCalledTimes(1);
+
+    // 3. With addPage item only -> corner Add Page button renders and invokes onActivate with AnchorRect
+    rerender(
+      <EditorChrome
+        width={820}
+        items={SAMPLE_ITEMS}
+        onActivate={onActivate}
+        title="Chemistry"
+        pageIndicator={<span data-testid="page-ind">1 of 4</span>}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+    expect(onActivate).toHaveBeenCalledTimes(1);
+    const [calledId, calledRect] = onActivate.mock.calls[0] ?? [];
+    expect(calledId).toBe('addPage');
+    expect(typeof calledRect?.width).toBe('number');
+  });
 });
