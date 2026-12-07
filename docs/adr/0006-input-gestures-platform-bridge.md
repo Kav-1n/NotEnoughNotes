@@ -121,6 +121,9 @@ Rationale:
   releases its scheduler contact token (§1).
 
 ### 3. Gesture recogniser (`engine/gestures`)
+> Amended 2026-12-07 (wave 3a, B12 J11): the 1-finger tap invokes an action at `ctx.point`; owners handle what
+> lies under it through `ItemKind.onTap?` (ARCHITECTURE §6.5).
+
 A pure state machine, `(state, event, config) → (state, effects)`, with no DOM access, fed with surviving touch
 contacts by the palm shield. Effects are camera changes, action invocations (§5), hit-test requests and HUD text.
 
@@ -134,7 +137,7 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
 | 2/3-finger hold | contacts stay within 12 pt for 600 ms | `touch.hold2/3` → undo/redo, repeated every 120 ms while held; HUD "Undo ×3" |
 | 4-finger tap (P1) | 4 contacts, stationary, same timing | `touch.tap4` → `none` (`view.focusToggle` when enabled) |
 | 1-finger long-press | < 10 pt drift for 450 ms; no pen down, hovering or in cooldown | `touch.longPress1` → `menu.context` |
-| 1-finger tap | ≤ 240 ms, ≤ 12 pt, no second contact within 75 ms | hit-test (below) |
+| 1-finger tap | ≤ 240 ms, ≤ 12 pt, no second contact within 75 ms | tap action (below) |
 | 1-finger double tap on empty canvas | second tap within 300 ms and 24 pt; not in Draw mode | fit-width ↔ previous zoom (ADR-0002 §5) |
 
 - `maxConcurrentFingers` (most contacts down at once) decides the tap kind. A contact that arrives more than 75 ms
@@ -142,10 +145,11 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
   movement past slop cancels pending taps, holds and long-presses.
 - When the undo/redo variant is **Double**, the single-tap key maps to `none` and the double-tap key to the action,
   so a single tap waits for nothing; **Single** fires on lift.
-- **1-finger tap hit-test** (rbush, ADR-0002 §8): link chip → open the link (`rel="noopener"`, http/https/mailto
-  only); text box → select it (a tap on a selected box, a double tap, or any tap with the Text tool active starts
-  editing; with the Text tool, a tap on empty canvas creates a box); image or other item → select it; empty canvas
-  → clear the selection. No delay beyond the 75 ms arrival window.
+- **1-finger tap:** B12 invokes `text.insertAt` when the active tool is Text, otherwise `selection.selectAt`, with
+  `ctx.point`; a missing action does nothing. Opening a link (finger only, `rel="noopener"`, http/https/mailto),
+  selecting an item, starting text editing and clearing the selection belong to those actions' owners (B3s, B5)
+  through `ItemKind.onTap?`. The 1-finger double tap toggles zoom only when both taps hit empty canvas, never in
+  Draw mode or with the Text tool; the first tap is never delayed. No delay beyond the 75 ms arrival window.
 - **Momentum** when the release velocity over the last 80 ms exceeds 0.05 pt/ms: `v *= 0.998^dt`, rubber-band
   overscroll 0.55 and a 300 ms spring back (ADR-0002 §5). Reduced motion: none of these. **Pinch snap (P1):** a fast
   pinch-in ending below 90% of fit-width snaps to fit-width (synced, default on).
@@ -204,6 +208,8 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
 
 ### 5. Action registry and keyboard (`engine/actions`, `app/keyboard`)
 > Amended 2026-12-06 (A4 F15): `Action.icon` is a `string`, so `engine` never imports `ui/`.
+> Amended 2026-12-07 (wave 3a; B12 J5, J10, J12; B5 T17; B4 N2): `point` is in client coordinates; added ids;
+> Space-held pan is `view.panHold`; Escape chain and keymap rules.
 
 Every command is an action, invoked the same way from the toolbar, menus, the radial palette, gestures, the Pencil
 bridge, the keymap and the cheat sheet, so labels, disabled states and announcements match everywhere (`HIST-1`).
@@ -224,7 +230,7 @@ interface Action<A = void> {
 interface ActionContext {
   screen: 'library' | 'editor' | 'settings' | 'onboarding';
   source: 'toolbar' | 'menu' | 'radial' | 'gesture' | 'pencil' | 'keyboard' | 'palette';
-  point?: { x: number; y: number };   // viewport CSS px, for menus and palettes
+  point?: { x: number; y: number };   // client coordinates (clientX/clientY): positional actions, menus, palettes
 }
 ```
 - `engine/actions` defines `Action`, `ActionContext` and `ActionRegistry` (no engine instance needed). `app/` creates
@@ -236,6 +242,18 @@ interface ActionContext {
   `page.insertAfter`, `page.delete`; `edit.cut`, `edit.copy`, `edit.paste`, `edit.duplicate`, `edit.delete`,
   `edit.selectAll`; `find.open`, `find.next`, `find.prev`; `notebook.new`; `menu.context`, `palette.radial`,
   `palette.colors`; `help.shortcuts`; `text.bold`, `text.italic`, `text.underline` (display-only shortcuts); `none`.
+- **Added ids (wave 3a; each owner's spec holds the full table):** B3 `preset.next`, `page.clear`,
+  `toolbar.dockOptions`; B3s `selection.cancel`, `selection.clear`, `selection.selectAt`, `selection.nudge:<dir>`,
+  `selection.nudgeFar:<dir>`, `selection.recolor`, `selection.reweight`, `selection.moveTo`,
+  `selection.moveToPage`, `selection.rotate90`, `selection.scale`; B4 `page.insertBefore`, `page.paperTemplate`,
+  `page.duplicate`, `page.moveUp`, `page.moveDown`, `page.reorder`, `page.goTo`, `page.toggleBookmark`,
+  `page.navigatorToggle`, `page.toggleRightMargin`; B5 `text.insertAt`, `text.stopEditing`, `text.strike`,
+  `text.blockStyle`, `text.list`, `text.face`, `text.size`, `text.color`; B12 `view.panHold`,
+  `view.toggleDiagnosticsHud`. Later blocks register `selection.convertToText` (B10), `selection.shareImage` (B7),
+  `image.insert` and `image.crop` (B6).
+- **Positional actions** (`selection.selectAt`, `selection.moveTo`, `edit.paste`, `text.insertAt`, `menu.context`,
+  `palette.radial`, `page.insertAfter`) read `ctx.point`, never args. Gesture and Pencil invocations pass
+  `source: 'gesture'` or `'pencil'` and the point.
 - **Gesture map** (synced `prefs.gestures`, ADR-0003 §2): keys `touch.tap2`, `touch.tap3`, `touch.doubleTap2`,
   `touch.doubleTap3`, `touch.hold2`, `touch.hold3`, `touch.longPress1`, `touch.tap4` hold action ids; parameter keys
   `hold.delayMs` (600, 400–1200), `snap.enabled` (true), `snap.delayMs` (450, 300–1000), `scribbleErase.enabled`
@@ -248,13 +266,24 @@ interface ActionContext {
     platforms (iPadOS reports `MacIntel` with touch points) and Ctrl elsewhere. `⌘=` and `⌘+` both zoom in.
   - While focus is in an editable element (input, textarea, contenteditable), during IME composition
     (`isComposing` or key `Process`) and while a dialog, menu or popover has focus, only actions marked
-    `inEditable` run (⌘Z, ⇧⌘Z, ⌘F, ⌘G, ⇧⌘G, ⌘/, ⌘., ⌘\, Escape); everything else (bare keys, Backspace, Space,
-    ⌘X/C/V/A, ⌘B/I/U) reaches the element. Display-only shortcuts never run from the keymap, so nothing runs twice.
+    `inEditable` run (⌘Z, ⇧⌘Z, ⌘F, ⌘G, ⇧⌘G, ⌘/, ⌘., ⌘\); Escape follows the chain below; everything else (bare
+    keys, Backspace, Space, ⌘X/C/V/A, ⌘B/I/U) reaches the element. Display-only shortcuts never run from the
+    keymap, so nothing runs twice.
+  - Native text inputs keep native undo: in an `input` or `textarea` the keymap skips ⌘Z and ⇧⌘Z (no action, no
+    `preventDefault`). Canvas text boxes (`contenteditable`) still run the notebook's undo (ADR-0005 §4).
+  - Each chord is declared by at most one action (B12 tests the composed registry; a dev build logs duplicates).
+    A disabled match does nothing, does not call `preventDefault` and never falls through to another action.
+  - Bare navigation keys (arrows, Home, End, PageUp, PageDown, Space, Enter) never run while focus is inside a
+    composite widget (`toolbar`, `menu`, `menubar`, `listbox`, `grid`, `tree`, `tablist`, `radiogroup`, `slider`,
+    `spinbutton`) or a native `input`, `textarea` or `select`.
   - Never registered: ⌘W, ⌘T, ⌘Q, ⌘H (static test). Also avoided: ⌘Space, ⌘Tab, ⌘⇧3/4/5 and Globe combinations.
     In a Safari tab, Safari may take ⌘N and similar keys; they work in the Home Screen app (PRD §6.3).
-  - **Space held** = temporary hand tool (pen, mouse or finger drags pan); release returns to the previous tool.
-  - **Escape order:** close the top popover, menu or sheet → cancel an in-progress lasso or transform → stop
-    editing a text box (it stays selected) → clear the selection → leave Focus mode.
+  - **Space held** runs `view.panHold` (B12, `displayOnly`, args `{ active }`): Space `keydown` (not repeat) →
+    active; `keyup`, window `blur` or hidden → inactive. Pen, mouse and 1-finger drags pan while it is active; the
+    active tool never changes, so there is no hand tool. Never while focus is on a button, link, form control,
+    widget role or editable.
+  - **Escape order:** no action declares Escape. The chain is `closeTopOverlay()` → `selection.cancel` →
+    `text.stopEditing` (the box stays selected) → `selection.clear` → `view.focusToggle` (only while checked).
 - The `⌘/` cheat sheet is generated from the registry (searchable, grouped); toolbar buttons get
   `aria-keyshortcuts` from it; the toolbar is `role="toolbar"` with roving tabindex.
 
@@ -328,8 +357,9 @@ interface PlatformBridge {
 ```
 - Optional members are absent, never throwing stubs; callers fall back (Previous-tool button and radial palette for
   `TOOL-3`, web auth for ADR-0004). Native handwriting recognition (P2, ADR-0005) will be another optional member.
-- The editor sets edge deferral to `bottom` while a notebook is open (device setting Off / Bottom / All edges,
-  native only) and `none` elsewhere.
+- The editor (B1b) applies the device setting `edgeProtection` (Off / Bottom / All edges, default Bottom, native
+  only) with `setEdgeDeferral` when a notebook opens and on every change, and resets to `none` on destroy (amended
+  2026-12-07, B12 J6).
 - Native events and calls go through one Capacitor plugin (`PencilShellPlugin`, R4b) with the same names; the shell
   holds no business logic (ADR-0001). R4b's `oauthSignIn` / `oauthRefreshToken` / `flushOnBackground` became
   `nativeAuth.signIn` / `nativeAuth.getAccessToken` / `runInBackground`.
@@ -341,9 +371,9 @@ interface PlatformBridge {
   under 2.5.1); lasso has "Select all on page".
 - Keyboard: every action is reachable through the registry; visible focus (D1 focus ring); roving toolbar; no traps;
   Escape order (§5).
-- VoiceOver: page containers per PRD (`role="img"`, labels); action results are announced through one polite live
-  region. Reduced motion: no momentum, springs, morphs or fades (instant). Mouse and trackpad get tool cursors
-  (`Tool.cursor`, ADR-0002 §8).
+- VoiceOver: page containers per PRD §7.3 (`role="group"`, ink in a `role="img"` element, text beside it; amended
+  2026-12-07, B5 T11); action results are announced through one polite live region. Reduced motion: no momentum,
+  springs, morphs or fades (instant). Mouse and trackpad get tool cursors (`Tool.cursor`, ADR-0002 §8).
 
 ### 10. Settings ownership
 | Setting | Stored | Default |
@@ -364,9 +394,13 @@ interface PlatformBridge {
   The same overlay is available in the editor from the diagnostics HUD (`INK-9`).
 
 ### 11. Thresholds in code
-Every number in this ADR lives once in `engine/input/config.ts` as `{ value, min, max }`. Device overrides (IDB) and
-synced parameters are clamped to the range on read. Tests import the same constants and cover both sides of every
-boundary (for example 240/241 ms, 12/12.01 pt).
+> Amended 2026-12-07 (wave 3a, B12 J1): synced gesture values live in `model/prefs.ts`; palm overrides mirrored.
+
+Every number in this ADR lives once in `engine/input/config.ts` as `{ value, min, max }`, except the synced gesture
+parameters, which live once in `model/prefs.ts` (`DEFAULT_GESTURES`, `GESTURE_RANGES`). The eight `palm.*` device
+overrides are mirrored in B2w's `keys.ts` (it builds first) and tested equal to `config.ts` (B1b, B12). Device
+overrides (IDB) and synced parameters are clamped to the range on read. Tests import the same constants and cover
+both sides of every boundary (for example 240/241 ms, 12/12.01 pt).
 
 ## Options considered
 | Option | Pros | Cons | Verdict |
@@ -437,3 +471,8 @@ boundary (for example 240/241 ms, 12/12.01 pt).
   `pointerup`/`pointercancel`, `engine.destroy()`, blur and hidden.
 - 2026-12-06 · A4 F15 · §1, §2, §5 · one-finger selection touches pass through the palm shield (reverted on palm);
   `Action.icon?: string`.
+- 2026-12-07 · wave 3a (B12 J1, J5, J6, J10, J11, J12; B5 T11, T17; B4 N2) · §3, §5, §8, §9, §11 · 1-finger tap
+  invokes `text.insertAt` or `selection.selectAt` (owners use `ItemKind.onTap?`); `ActionContext.point` in
+  client coordinates; added ids; positional actions; Space held is `view.panHold` (no hand tool); Escape chain;
+  keymap rules; B1b applies `edgeProtection`; page `role="group"`; synced gesture values live in `model/prefs.ts`,
+  palm overrides mirrored and tested.

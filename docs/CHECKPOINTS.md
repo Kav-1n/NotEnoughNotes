@@ -92,3 +92,17 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   B4 draft ctx_4379481b1cf4 (gemini-4-argon); B5 draft ctx_f644d6776651 (claude-opus-5-5).
 - Next: B4 + B5 rulings and the consolidated amendment pass (B1b, B2w, `_build-common.md`, ARCH, PRD, ADR-0002/3/5/6,
   B12 wording); B1a fix loop and merge (CP-5); B2 + U1 reviews and merges; then B2w.
+
+## CP-4c — 2026-12-07 07:30 — wave-3a specs complete, companion amendments landed, wave-1 fix loops running
+- Landed since CP-4b: B1a fix rulings `20eaeb8`; B5 spec with rulings T1–T19 and review spec `aadd688`; B4 spec with
+  rulings N1–N12 and review spec `6795767`; wave-3a companion amendments AM3a (B1b, B2w, `_build-common.md`, ARCH,
+  PRD, ADR-0002/0003/0005/0006, B3/B3s/B5/B12, KNOWN_ISSUES; 13 conflicts resolved by source priority, logged in
+  `docs/notes/amend-w3a.md`).
+- Decisions: `page.rotate90` deferred and picker templates stay device-local (KNOWN_ISSUES); `DocStore.onBeforeFlush`
+  (B2 amendment 7) lets B5 stamp a pending text burst before every flush; engine `point` values are client
+  coordinates; B1b exports the frozen `INPUT_CONFIG` record with `clampConfig`; the ESLint rule
+  `nen/no-inline-ui-literals` moves to Q1 while U1 rewrites its literal scan on the TypeScript compiler API.
+- Running: U1 fix loop ctx_afe4075f31f4 (rulings F1–F8); B1a fix loop ctx_003f4c7056d0; B2 build ctx_c63a177ab751.
+- Next: U1 and B1a re-checks and merges (CP-5); B2 review and merge; then B2w and wave 2. V1 picks up the 11-settings
+  hold range (400–1200 ms), the 05-pages drawer (320 pt, no Rotate or "Move to another notebook" rows) and the More
+  menu Record/Focus grouping.

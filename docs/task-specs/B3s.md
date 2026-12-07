@@ -76,15 +76,16 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
    are never selected and never touched. A path shorter than `INPUT_CONFIG.panSlopPt` (8) is a tap at its start
    point (item 3). Empty result clears. `phase` is `lasso` while drawing; palm cancel or lost capture aborts with
    no state change (E2, E3). Lasso never calls `strokeEnd`.
-3. **Tap to select (J11).** `selection.selectAt` takes no args and reads `ctx.point` (viewport CSS px; absent →
-   viewport centre). B12's 1-finger tap invokes `text.insertAt` when the Text tool is active, otherwise
-   `selection.selectAt` with `ctx.point` and `source: 'gesture'`; the lasso's short path does the same. Hit test
-   (ADR-0006 §3): topmost item by `ItemKind.hitTest` (tolerance 8 pt = `panSlopPt`), else topmost stroke by
-   `HitTestApi`. On an item, B3s first calls the kind's optional `ItemKind.onTap?(item, at: Point, ctx:
-   ActionContext): boolean` (`at` in page pt); `true` means the kind consumed the tap (for example B5 opening a
-   safe `http:`/`https:`/`mailto:` link or starting to edit an already-selected text box) and B3s does nothing
-   more. Otherwise it selects the hit; a snapped shape stroke shows vertex handles (item 9). On empty canvas it
-   runs `selection.clear` when a selection exists and otherwise does nothing. B3s imports no B5 code.
+3. **Tap to select (J11, T9).** `selection.selectAt` takes no args and reads `ctx.point` (client coordinates;
+   absent → viewport centre). B12's 1-finger tap invokes `text.insertAt` when the Text tool is active, otherwise
+   `selection.selectAt` with `ctx.point` and `source: 'gesture'`; the lasso's short path does the same, with
+   `source: 'pencil'` for a pen tap and `'gesture'` for a touch or mouse tap. Hit test (ADR-0006 §3): topmost
+   item by `ItemKind.hitTest` (tolerance 8 pt = `panSlopPt`), else topmost stroke by `HitTestApi`. On an item,
+   B3s first calls the kind's optional `ItemKind.onTap?(item, at: Point, ctx: ActionContext, env: ItemEnv):
+   boolean` (`at` in page pt; `env` from `pages.itemEnv(pageId)`); `true` means the kind consumed the tap (for
+   example B5 opening a safe `http:`/`https:`/`mailto:` link or starting to edit an already-selected text box) and
+   B3s does nothing more. Otherwise it selects the hit; a snapped shape stroke shows vertex handles (item 9). On
+   empty canvas it runs `selection.clear` when a selection exists and otherwise does nothing. B3s imports no B5 code.
 4. **Transform box (`selection/transform.ts`; 04 §1.1; ADR-0002 §8).** Bounding box 1.5 px `border.accent` with
    `bg.selected` 14% fill (`aria-hidden`); 4 corner proportional handles and 4 edge handles (10 pt visuals inside
    44×44 hit zones), top rotate handle (26 pt pill on a 16 pt stem, 44×44) with a degree badge and magnetic snaps
@@ -118,21 +119,26 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
    (ADR-0003 §2).
 8. **Clipboard (`selection/clipboard.ts`; SEL-2).** Module-level within the tab, survives page and notebook
    switches (`resetClipboard()` for tests): `{ version: 1, sourceNotebookId, sourcePageId, bounds, strokes:
-   StrokeData[] (relative to bounds), items: { kind, record (JSON clone), blobRefs: string[] }[] }`. Copy also
+   StrokeData[] (relative to bounds), items: { kind, record (JSON clone), blobRefs: string[], payload?: unknown
+   }[] }`. **Capture (T18):** at copy, cut, duplicate and Move to page, before any delete, B3s calls
+   `ItemKind.capture?(item, page)` for each selected item whose kind defines it and keeps the result as `payload`
+   (a JSON clone loses a text item's `Y.XmlFragment`). Copy also
    writes a transparent PNG of the selection to the system clipboard via `ClipboardItem` inside the user gesture
    (`SelectionEnv.renderSelection`); WebKit support is unverified (Chromium E2E only; KNOWN_ISSUES has the entry;
    H1 checks on a real iPad). A failed PNG write is silent; the internal copy never fails silently. **Paste**
    (`edit.paste`, no args): at `ctx.point` when present; otherwise offset by `PASTE_OFFSET_PT` from the source
    position on the source page, or at the viewport centre for a cross-page paste; clamped to the page. Every
    stroke gets a new id from `ids` and `createdAt` = `hlc.now()` in source order; items get new ids via
-   `createItem`. Same notebook: one `history.run`. Other notebook: each item kind's
-   `prepareClone?(item, { notebookId, registerAsset })` runs first so blobs are registered in the target (D5); a
-   kind without the hook, or not registered, is skipped with `selection.pasteSkipped`; if any `prepareClone`
-   rejects, the whole paste aborts with a status message and writes nothing; then one run. Never a partial
-   write. The pasted content becomes the selection. **Cut** = copy + delete in one run. **Duplicate** (⌘D) skips
-   the clipboard, offsets by `PASTE_OFFSET_PT`. **Delete**: `deleteStroke` and `deleteItem` (tombstone) in one
-   run. **Move to page…**: U1 Popover with a Stepper of page numbers. Before the run, B3s loads the target page
-   through B1b's page API and awaits its attachment to the notebook history; then delete + write with new ids in
+   `createItem`. **Clone (T18):** for every pasted, duplicated or moved item whose kind defines
+   `prepareClone?(item, { notebookId, registerAsset, payload })`, in the same notebook too, B3s awaits it (blobs
+   are registered in the target first, D5) and writes the returned `CreateItemInput`; a kind without the hook gets
+   a same-notebook record clone with a new id and is skipped across notebooks with `selection.pasteSkipped`.
+   Every `prepareClone` is awaited first; if any rejects, the whole operation aborts with a status message and
+   writes nothing; then one synchronous `history.run`. Never a partial write. The pasted content becomes the
+   selection. **Cut** = copy + delete in one run. **Duplicate** (⌘D) skips the clipboard, offsets by
+   `PASTE_OFFSET_PT`. **Delete**: `deleteStroke` and `deleteItem` (tombstone) in one run. **Move to page…**: U1
+   Popover with a Stepper of page numbers. Before the run, B3s loads the target page through B1b's page API,
+   awaits its attachment to the notebook history and every `prepareClone`; then delete + write with new ids in
    one multi-doc `history.run` (B2's run folds the `stack-item-added` events of every attached manager into one
    entry, B2.md §3). One undo restores both pages; one redo re-applies both. The target is the page's top-left
    area at the same offset.
@@ -142,7 +148,7 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
    release rewrites the stroke under the same id from `shapeSamples` of the edited fit in one `history.run`.
    Ellipses get the transform box only.
 10. **Mixed media.** Every non-stroke object goes through `ItemKind` only (`bounds`, `hitTest`, `transform`, and
-    the optional `prepareClone?` and `onTap?` of the ARCH §6.5 amendment); B3s imports no B5 or B6 code. Items
+    the optional `capture?`, `prepareClone?` and `onTap?` of ARCH §6.5); B3s imports no B5 or B6 code. Items
     whose kind is not registered are left alone and unselectable (D3 spirit).
 11. **Canvas context menu (`menu.context`; 03-tool-options §3.2; ADR-0006 §3).** UI action from B3s's overlay
     fill; opens U1 ContextMenu at `ctx.point` (absent → viewport centre). U1's `topSlot` holds the pill "Open
@@ -237,9 +243,9 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
 - **B2:** page and notebook accessors, `registerAsset`, and `history.run` folding every attached manager's
   `stack-item-added` events into one entry (B2.md §3). **B2w:** B3s's new `keys.ts` block
   (`selection.lassoFilters`). **U1:** no change; ContextMenu `topSlot`, Popover, Stepper as shipped.
-- **ItemKind (ARCH §6.5 amendment by the coordinator):** `prepareClone?(item: ItemRecord, target: { notebookId,
-  registerAsset }): Promise<ItemRecordInput>` (item 8) and `onTap?(item, at: Point, ctx: ActionContext): boolean`
-  (item 3).
+- **ItemKind (ARCH §6.5 as amended 2026-12-07):** `capture?(item, page: PageAccessor): unknown` and
+  `prepareClone?(item: ItemRecord, target: { notebookId, registerAsset, payload }): Promise<CreateItemInput>`
+  (item 8); `onTap?(item, at: Point, ctx: ActionContext, env: ItemEnv): boolean` (item 3).
 - **B3 (parallel):** maps the `lasso` toolbar row and radial slot to `tool.select:lasso`; draws the filter dot
   from the `selection` snapshot's `filtersActive`; registers `palette.radial` for the context menu pill. No
   imports either way.
@@ -261,8 +267,9 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
   selection, empty canvas clears only when a selection exists; transform bake keeps ids, one `history.run`, rbush
   updated; recolour (mixed → pens only, highlighter-only palette) and re-weight one run, text untouched;
   clipboard: new ids, new `createdAt` in order, relative coordinates, paste at `ctx.point`, same-page offset,
-  cross-page viewport centre, clamp; cross-notebook with fake kinds with and without `prepareClone?`, and one
-  whose `prepareClone?` rejects (nothing written, status shown); delete tombstones; Move to page: one undo
+  cross-page viewport centre, clamp; same- and cross-notebook with fake kinds with and without `capture?` and
+  `prepareClone?` (payload passed through; copy once, paste twice), and one whose `prepareClone?` rejects
+  (nothing written, status shown); delete tombstones; Move to page: one undo
   restores both pages and one redo re-applies both, target attached before the run; read-only; nudges disabled
   without a selection; `placeSelectionBar` clamps; every action's declared values (no positional `args`); Escape
   actions' enabled rules; undo restores the selection; constants file values.
@@ -335,6 +342,14 @@ item 18 constants for Q1; the WebKit `ClipboardItem` result; the string keys wit
 - B3s-13/J12: one action per chord; disabled match does nothing and skips `preventDefault`; no fall-through.
 - J11: B3s registers `menu.context` for B12's `touch.longPress1` binding; B12 binds and invokes.
 - No cross-imports: B3, B3s and B12 meet only through action ids, B1b types and slots, `prefs` and device keys.
+- 2026-12-07 (wave-3a amendments, T17): `ctx.point` is in client coordinates, not viewport CSS px (item 3).
+- 2026-12-07 (wave-3a amendments, T9): the lasso short path passes `'pencil'` for pen taps, `'gesture'` for touch
+  and mouse taps (item 3).
+- 2026-12-07 (wave-3a amendments, T18): `onTap?` gains `env` from `pages.itemEnv` (item 3, Seams).
+- 2026-12-07 (wave-3a amendments, T18, N8): `capture?` before any delete; `prepareClone?` with `payload` for every
+  paste, duplicate and Move to page, same notebook too; hook-less kinds record-cloned in the same notebook and
+  skipped across notebooks; await all, then one synchronous run. Replaces S5's skip rule (item 8, Seams, Tests).
+- 2026-12-07 (wave-3a amendments, T6): `ItemRecordInput` is B2's `CreateItemInput` (item 8, Wave-1/2 names).
 
 ## Wave-1/2 names used
 - B1a §4, §5, §7: `StrokeData`, `encodeStroke`, `decodeStroke`, `canRender`, `strokeBounds`, `strokeSpine`,
@@ -348,8 +363,9 @@ item 18 constants for Q1; the WebKit `ClipboardItem` result; the string keys wit
   `ItemKindRegistry`, `history.run`/`group`, `HistoryBusyError`, `INPUT_CONFIG` (`panSlopPt`,
   `angleLockToleranceDeg`), `renderPageToCanvas`, `EngineStrings`, `DeviceSettings`.
 - B2 §2, §3: page accessor `item`, `items`, `createItem`, `updateItem`, `deleteItem`, `setStroke`,
-  `deleteStroke`; notebook `registerAsset`; item `frame`; multi-doc `history.run`. ARCH §6.5: `ItemKind`
-  (`bounds`, `hitTest`, `transform`, `prepareClone?`, `onTap?`), `ItemRecord`, `ItemRecordInput`.
+  `deleteStroke`; notebook `registerAsset`; item `frame`; multi-doc `history.run`; `CreateItemInput`. ARCH §6.5
+  (as amended 2026-12-07): `ItemKind` (`bounds`, `hitTest`, `transform`, `capture?`, `prepareClone?`, `onTap?`),
+  `ItemRecord`, `ItemEnv`, `pages.itemEnv`.
 - U1: ContextMenu (`topSlot`), Popover, Stepper, Switch, `closeTopOverlay`, `announce`, `registerSlotFill`,
   `SlotMap`, `t`, `useServices`, `WidthClass`, `WritingHand`. Scaffold: `drawPenStroke`, `fingerDrag`,
   `waitForAppReady`, `expectNoAxeViolations`, `EDITOR_ROUTE_ENTRY`.

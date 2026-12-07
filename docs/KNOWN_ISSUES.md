@@ -12,6 +12,13 @@ the coordinator moves them to **Resolved**.
 - (B3) Pencil tool (codec tool 5) is deferred: B1a has no pencil model. Follow-up: B1a pencil model, then B3x.
 - (B3s) WebKit `ClipboardItem` PNG write inside a user gesture is unverified on iPadOS; B3s records the result, Q1
   confirms on a real iPad (unverified).
+- (B4) Page rotation (`page.rotate90`) is not in v1: PRD `PAGE-2` does not ask for it and rotating every stroke,
+  item and PDF background is a risky bulk rewrite (B4 ruling N7). Backlog; V1 removes the Rotate rows from
+  `05-pages-templates.md`.
+- (B4) Custom picker templates are device-local in v1 (device key `pages.customTemplates`, pinned from blob GC
+  through `blobPins`); pages that use one still carry its blob to other devices as a notebook asset (N5).
+- (B5) A text style field written by a newer client is kept but not adjusted when B5 rewrites the style (for
+  example `size` on a uniform scale), because writes spread the raw stored object (D3; B5 ruling T16).
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).

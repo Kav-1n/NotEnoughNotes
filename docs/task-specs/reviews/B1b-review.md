@@ -30,9 +30,11 @@ fails its main promise, and every later tool (B3), gesture (B12) and page featur
 ## Read
 1. `AGENTS.md`, `docs/task-specs/_build-common.md`, `docs/task-specs/_feature-common.md`: the bar the author met.
 2. The task spec `docs/task-specs/B1b.md` (the contract, including "Coordinator rulings (2026-12-07)" and
-   "Coordinator amendments (2026-12-07, B11w rulings)") and the author's note `docs/notes/B1b.md`.
+   "Coordinator amendments (2026-12-07, B11w rulings)" and "Coordinator amendments (2026-12-07, wave-3a)") and the
+   author's note `docs/notes/B1b.md`.
 3. The sections the spec names: ARCHITECTURE §2, §4, §5, §6.1–§6.6 (as amended 2026-12-07: `EngineDeps.model`,
-   `engine/input/config.ts`), §7.1–§7.4, §7.6, §8, §9 (D4, E1–E4), §11; ADR-0002 §5, §6, §7, §8, §11; ADR-0006 §1,
+   `engine/input/config.ts`, extensions, install stubs, `ItemEnv`), §7.1–§7.4, §7.6, §8, §9 (D4, E1–E4), §11;
+   ADR-0002 §5, §6, §7, §8, §11; ADR-0006 §1,
    §2, §3, §5, §6, §7, §8, §9, §11; ADR-0007 §4, §5, §9; PRD INK-1, INK-2, INK-9, HIST-1, GEST-1, §7.1, §7.3;
    `U1.md` §6 (`overflowFor`, `toolbar-rows.json`), §9, §10, §13. Accepted ADRs are binding.
 4. The diff. Read every changed file, tests included.
@@ -74,7 +76,9 @@ fails its main promise, and every later tool (B3), gesture (B12) and page featur
      whose action exists render; nothing clips at 860–1179 pt; read-only disables drawing items with
      `aria-disabled`.
    - **Accessibility:** axe on the editor route in light and dark; skip link to the canvas, canvas `tabindex="-1"`
-     outside the Tab order; pages `role="img"` with their label; undo/redo announced once in the polite region;
+     outside the Tab order; each `.page` `role="group"` labelled `editor.pageLabel` with its canvases in a
+     `role="img"` wrapper labelled `editor.pageInkLabel` and `.text-layer` beside it; undo/redo announced once in the
+     polite region;
      page zoom prevented only inside `.viewport` (the library still zooms).
    - **Harness:** `src/harness/` builds the engine from the real B2 factories (no `app` or `test` imports), and
      `window.__nen.storage` and `window.__nen.services` still work.
@@ -90,8 +94,49 @@ fails its main promise, and every later tool (B3), gesture (B12) and page featur
      3. `?page=` equal to the stored `editor.lastView` `pageId` restores `zoom` and `topPt`; a different `?page=`
         does not; both cases are tested and can fail.
      4. Item 7 and the Read list cite PRD §11 (1-finger default Scroll), not §9.
-     5. "Wave-1 names used" lists `Slot`, `registerSlotFill`/`SlotMap` and statusStore `syncState`; no B3, B3s or
-        B12 slot names appear in B1b's owner block.
+     5. "Wave-1 names used" lists `Slot`, `registerSlotFill`/`SlotMap` and statusStore `syncState`; B1b's owner
+        block declares only the generic slots its amendments name, never an owner-prefixed fill id (`b3.*`, `b12.*`).
+   - **Coordinator amendments (2026-12-07, wave-3a):**
+     1. **Install stubs:** `tools/index.ts`, `selection/index.ts` and `gestures/index.ts` exist with the spec's
+        signatures and return `null`; with all three `null` the engine keeps its in-memory `ToolSettingsApi`, the empty
+        `SelectionApi`, `minimalPanPinch` and the pen-lockout filter; no `palm/` file; each install's `destroy()` runs
+        from `engine.destroy()` (probe with fake installs).
+     2. **Interceptor:** a fake `setPointerInterceptor` sees pen and mouse downs before the tool, and 1-finger touch
+        downs only after a fake `PalmShield` releases them; a claimed contact never reaches the tool or the
+        recogniser; `reclassifyAsPalm` calls `onPointerCancel(p, 'palm')` once and releases the contact token.
+     3. **`PalmShield`:** a fake shield can hold a touch for `grazingMs` and release it with samples replayed in
+        timestamp order, reject it, and roll back a camera pan younger than `penArrivalMs`.
+     4. **Editable rule (T4):** with a focused contenteditable in `.text-layer`, pen, mouse and single-touch downs
+        inside it (and their `touchstart`, `selectstart`, `contextmenu`, `dragstart`) are never claimed, captured or
+        `preventDefault`ed under every registered tool; outside it the normal routing holds.
+     5. **Config:** every `INPUT_CONFIG` entry the spec lists is present as `{ value, min, max }` with a source
+        comment; no `holdDelayMs`, `snapDelayMs` or `highlighterLockDeg`; the palm-mirror test fails when a
+        `keys.ts` default or range is changed on one side only.
+     6. **Topics and settings:** `toolSettings` and `gesture` topics are reference-stable; `emitGesture` from a
+        tool and from `GesturesEnv` bumps `seq`; `ToolSettingsApi` has no snap members; the `Engine` interface has
+        no new member.
+     7. **Extensions:** factories run once per engine in registration order before `mount()` resolves; a throwing
+        factory is logged and the others still run; `destroy()` runs in reverse order before docs are released; a
+        registration after an engine exists affects only later engines; the context has no `emit`, `activateTool`,
+        `page()` or `pageAt()`.
+     8. **`ItemEnv`:** a fake `dom` kind gets one host per item in z-order with `data-item-id`; `update` on each
+        record change; `unmount` on delete, trash, virtualisation and destroy, then the host is removed;
+        `pages.itemEnv` is `null` for an unmounted page; `subscribe` fires on tone and read-only changes.
+     9. **Coordinates:** `ActionContext.point` is in client coordinates at several zooms and scroll positions;
+        `pages.pageAt` and `camera.toClient` round-trip; `camera.reveal` pans minimally, never zooms, is instant
+        under reduced motion and respects the visual viewport; `--nen-zoom` is written at most once per frame.
+     10. **Backgrounds:** a second `'template'` registration wins and its `Unsubscribe` restores B1b's built-in.
+     11. **Slots and toolbar:** `editor.overlay`, `editor.toolOptionsPanel`, `editor.pageIndicator` (reaching
+         `EditorChrome`'s `pageIndicator` prop) and `editor.columnFooter` (last child of `.world`) render probe
+         fills with the spec's props; pre-wired rows (`text`, `addPage`, `pageNavigator`, `page.paperTemplate`,
+         `page.toggleRightMargin`, `help.shortcuts`) appear only after a probe registers the action id.
+     12. **Shortcuts:** B1b's actions declare exactly the PRD §6.3 chords in the spec (undo and redo `inEditable`).
+     13. **Edge protection:** changing `edgeProtection` reaches `FakeBridge.setEdgeDeferral` on open and on each
+         change, and `'none'` on destroy; nothing sets a fixed `'bottom'`.
+     14. **Strings and blocks:** 15 keys plus `color.<name>` for every `tokens.md` §2 name, each with `// src:`;
+         empty marked owner blocks exist in `installs.ts`, `EngineStrings` and its builder, `DeviceSettings` and the
+         adapter, `EngineTopic`/`EngineSnapshots`, `ToolSettingsApi` and the `// B12` input files.
+     15. `actions.changed()` notifies subscribers; B1b's action ids are unchanged.
 5. Where you claim a bug, prove it: a failing input, a quoted line, or a short script you ran.
 
 ## Output: `docs/notes/B1b-review.md`

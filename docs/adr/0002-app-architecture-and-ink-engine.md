@@ -253,9 +253,12 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 ### 8. Tools, selection and hit-testing
 > Amended 2026-12-06 (A4 F8): transform re-encode budget is measured by B3 (selection owner).
 > Amended 2026-12-06 (coordinator, B1a review): lasso selects by spine length; bakes rotate the nib direction.
+> Amended 2026-12-07 (wave-3a amendments, S3, J5, B3-2): B3s measures the re-encode budget (lasso and selection
+> owner); pan is a gesture and a held key (Space, `view.panHold`), not a tool.
 
 - A tool implements `Tool` (`onPointerDown/Move/Up/Cancel`, `onHover`, `cursor`, `renderOverlay`, `deactivate`).
-  Built-in tools: pen, highlighter, eraser, lasso, shape, text, image, hand (pan). Later: tape (P1), zoom box (P1),
+  Built-in tools: pen, highlighter, eraser, lasso, shape, text, image. Panning is a gesture (ADR-0006 §3) or Space
+  held (B12's `view.panHold`), never a toolbar tool. Later: tape (P1), zoom box (P1),
   laser (P2). Tools are registered by id (§9).
 - **Spatial index:** one rbush per loaded page with entries for strokes, images and text boxes (bounding boxes in
   page pt). Precise tests run after the bbox query.
@@ -265,7 +268,7 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 - **Transforms** (move, scale, rotate) preview on the overlay (selected content is lifted off its tiles and drawn in
   an overlay canvas moved by CSS transform), then are **baked** into the stored samples/geometry on release (same
   ids; one undo step). Baking rotates (or reflects) the term that carries the nib direction, so a rigid motion
-  moves the rendered outline exactly, within quantisation. Re-encoding 1,000 strokes must take < 20 ms (B3 measures).
+  moves the rendered outline exactly, within quantisation. Re-encoding 1,000 strokes must take < 20 ms (B3s measures).
 
 ### 9. Extension points (how features plug in)
 `app/` registers features with the engine at start-up:
@@ -362,3 +365,5 @@ The engine never imports `storage`, `ui` or a feature. `app/` injects what it ne
 - 2026-12-06 · A4 F15 · §6 · Per-stroke `Path2D` cache and one shared 512×512 highlighter scratch canvas.
 - 2026-12-06 · B1a review · §7 · Nib angles in calligraphy degrees; auto fountain nib perpendicular to the barrel plus roll, smoothed in doubled-angle space by tilt weight with no fixed prior; highlighter nib order; stabiliser uses one speed-magnitude cutoff (rotation-equivariant); polygon 4–8 corners.
 - 2026-12-06 · B1a review · §8 · Lasso selects strokes by ≥ 60% of filtered-spine length (segment midpoints), not sample count; bakes rotate the nib direction.
+- 2026-12-07 · coordinator (wave-3a amendments) · §8 · B3s (lasso and selection owner) measures the re-encode
+  budget (S3); pan is a gesture and B12's Space-held `view.panHold`, not a toolbar tool (J5, B3-2).
