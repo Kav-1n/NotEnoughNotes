@@ -2,6 +2,7 @@
  * Shared ink test fixtures and seeded fast-check arbitraries (B1a). Pure: no DOM, no Node.
  */
 import fc from 'fast-check';
+import { maxFootprintRadius, penProfile } from '@/ink/pens';
 import type { PointerReading, PointerType } from '@/ink/sample';
 import type { ShapeFit, StrokeData, StrokeStyle, ToolCode } from '@/ink/types';
 import type { Matrix } from '@/lib/pure/geometry';
@@ -423,4 +424,27 @@ export function mapPairs(m: Matrix, points: ArrayLike<number>): Float64Array {
     out[i + 1] = m[1] * x + m[3] * y + m[5];
   }
   return out;
+}
+
+/**
+ * The documented equivariance bound for a stroke with footprint radius R (pt):
+ * - position: the input snap differs by ≤ 2 × √2/128 (both sides within √2/128 of the exact
+ *   point); the One Euro filter is a convex combination, so the filtered spines differ by
+ *   at most that, and the output snap adds another 2 × √2/128: √2/32 in all;
+ * - width: angles snap to 2π/256, so a nib (azimuth or twist) is off by ≤ π/256 rad, which
+ *   moves an outline point by ≤ R × π/256 (the chisel corner and the fountain's
+ *   0.65·|sin| term are both 1-Lipschitz in the angle, scaled by ≤ R);
+ * - polygon chords: dots are fixed 13-gons and caps are 13-step arcs, so rotating a round end
+ *   moves the polygon by up to its chord sagitta R × (1 − cos(π/13));
+ * - decimation: the vendored outline skips an offset vertex when
+ *   `dlx² + dly² <= minDistance` against the last kept vertex, with
+ *   `minDistance = (width × smoothing)²` (core.ts). A rotated copy can keep a vertex the original
+ *   skips (or the reverse), and each skipped vertex lies within √minDistance = width × smoothing
+ *   of a kept one, so the polygons differ by at most width × smoothing.
+ */
+export function equivarianceBound(stroke: StrokeData): number {
+  const r = maxFootprintRadius(stroke);
+  const width = Math.fround(stroke.style.width);
+  const decimation = width * penProfile(stroke.tool, width).smoothing;
+  return Math.SQRT2 / 32 + r * (Math.PI / 256) + r * (1 - Math.cos(Math.PI / 13)) + decimation;
 }

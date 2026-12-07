@@ -7,12 +7,12 @@ import { applyMatrix, type Matrix } from '@/lib/pure/geometry';
 import {
   INK_SEED,
   boundaryHausdorff,
+  equivarianceBound,
   makeStroke,
   mapPairs,
   rigidMotionArb,
 } from '@/test/ink/fixtures';
 import { outlineStroke, strokeSpine } from './outline';
-import { maxFootprintRadius } from './pens';
 import { filterBatch } from './stabilizer';
 import { SIMILARITY_TOLERANCE, bakeTransform, isSimilarity } from './transform';
 import { SHAPE_KIND, type StrokeData, type ToolCode } from './types';
@@ -77,22 +77,6 @@ const walkStrokeArb: fc.Arbitrary<StrokeData> = fc
     });
   });
 
-/**
- * The documented equivariance bound for a stroke with footprint radius R (pt):
- * - position: the input snap differs by ≤ 2 × √2/128 (both sides within √2/128 of the exact
- *   point); the One Euro filter is a convex combination, so the filtered spines differ by
- *   at most that, and the output snap adds another 2 × √2/128: √2/32 in all;
- * - width: angles snap to 2π/256, so a nib (azimuth or twist) is off by ≤ π/256 rad, which
- *   moves an outline point by ≤ R × π/256 (the chisel corner and the fountain's
- *   0.65·|sin| term are both 1-Lipschitz in the angle, scaled by ≤ R);
- * - polygon chords: dots are fixed 13-gons and caps are 13-step arcs, so rotating a round end
- *   moves the polygon by up to its chord sagitta R × (1 − cos(π/13)).
- */
-function equivarianceBound(stroke: StrokeData): number {
-  const r = maxFootprintRadius(stroke);
-  return Math.SQRT2 / 32 + r * (Math.PI / 256) + r * (1 - Math.cos(Math.PI / 13));
-}
-
 describe('equivariance (B1a §4)', () => {
   it('[ADR-0002] outlineStroke(bakeTransform(s, m)) = m · outlineStroke(s) within the documented bound', () => {
     fc.assert(
@@ -104,6 +88,60 @@ describe('equivariance (B1a §4)', () => {
       }),
       { seed: INK_SEED, numRuns: 150 },
     );
+  });
+
+  it('[Issue 4] the bound covers decimation: width 0.25 with sub-point steps (seed 0x20261207)', () => {
+    // The reviewer's case (0.071 pt against the old 0.049 bound) came from the pre-fix short-stroke
+    // paths (dot fallback, flat caps); after the fixes no search finds a case above the old bound,
+    // but the width x smoothing term stays as the proven upper bound. Property over sub-point steps:
+    const step = fc.double({ min: -1, max: 1, noNaN: true });
+    const thin = fc
+      .record({
+        tool: fc.constantFrom<ToolCode>(1, 2, 3, 4),
+        stabiliser: fc.integer({ min: 0, max: 100 }),
+        pts: fc.array(
+          fc.record({ dx: step, dy: step, p: fc.double({ min: 0, max: 1, noNaN: true }) }),
+          {
+            minLength: 2,
+            maxLength: 30,
+          },
+        ),
+      })
+      .map((r) => {
+        let x = 100;
+        let y = 100;
+        const xs: number[] = [];
+        const ys: number[] = [];
+        for (const p of r.pts) {
+          xs.push((x += p.dx));
+          ys.push((y += p.dy));
+        }
+        return makeStroke({
+          tool: r.tool,
+          style: { width: 0.25, stabiliser: r.stabiliser },
+          x: xs,
+          y: ys,
+          pressure: r.pts.map((p) => p.p),
+        });
+      });
+    fc.assert(
+      fc.property(thin, rigidMotionArb, (s, m) => {
+        const baked = outlineStroke(bakeTransform(s, m)).points;
+        const moved = mapPairs(m, outlineStroke(s).points);
+        expect(boundaryHausdorff(baked, moved)).toBeLessThanOrEqual(equivarianceBound(s));
+      }),
+      { seed: 0x20261207, numRuns: 1000 },
+    );
+  });
+
+  it('[Issue 4] a 2-point stroke crossing the old endNoise length no longer jumps to a dot', () => {
+    const s = makeStroke({ tool: 1, style: { width: 16 }, x: [0, -191.5000001 / 64], y: [0, 0] });
+    const c = Math.cos(1e-3);
+    const sn = Math.sin(1e-3);
+    const m: Matrix = [c, sn, -sn, c, 0, 0];
+    const baked = outlineStroke(bakeTransform(s, m)).points;
+    const moved = mapPairs(m, outlineStroke(s).points);
+    expect(boundaryHausdorff(baked, moved)).toBeLessThanOrEqual(equivarianceBound(s));
   });
 
   it('[ADR-0002] the filtered spine moves with the stroke: positions within √2/32 pt, pressure exact', () => {
