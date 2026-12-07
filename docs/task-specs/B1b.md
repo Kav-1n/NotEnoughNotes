@@ -159,7 +159,11 @@ by named tests, wave-2 siblings (B9, B11, B14) are untouched, and B3/B12 fill th
     paper `template` background (paper colour from the page's paper token, tone from the paper); B4 adds templates
     and PDF. Engine actions, registered on creation and removed on destroy: `history.undo`, `history.redo`,
     `tool.select:ballpoint`, `view.zoomIn`, `view.zoomOut`, `view.zoomFit`, `view.zoom100`, `page.next`,
-    `page.prev`, `none`. Each has a visible control (item 17; ADR-0006 §9).
+    `page.prev`, `none`. Each has a visible control (item 17; ADR-0006 §9). Stroke-end filters (ARCH §6.5–§6.6,
+    amended 2026-12-07): `createStrokeFilterRegistry`, `EngineDeps.strokeFilters` and `ToolContext.strokeEnd.run`,
+    which runs the engine's filter instances (created once per engine, `destroy()`ed with it) in registration order
+    and returns `true` when one consumed the stroke. The ballpoint calls it in `onPointerUp` before committing; on
+    `true` it commits nothing and clears its wet ink in the same frame. B1b registers no filter (B12 adds `scribble`).
 17. **Editor screen (`src/app/editor/`).** `index.tsx` is the fixed entry (B0-fix 3) and default-exports the screen;
     B1b's compose.ts line is `registerScreen('editor', { load: () => import('@/app/editor'), skipLink })` with a
     literal `import()` (B0-fix 4). `EditorScreen.tsx` mounts the engine (`mountEngine.ts`) and renders U1
@@ -205,10 +209,11 @@ by named tests, wave-2 siblings (B9, B11, B14) are untouched, and B3/B12 fill th
 ## Seams with parallel and later tasks
 - **B9, B11, B14 (wave 2, parallel):** no imports either way; E2E seeds through `__nen.services.seedNotebook` and
   navigates `#/n/<id>`. B11's remote apply reaches B1b only as `PageChange` origin `remote` and `lib` updates.
-- **B3:** fills `tools/` and `selection/`, registers tools and actions; uses `ToolContext` unchanged; may move
-  `builtin/ballpoint.ts`. **B12:** palm, gestures, `config.ts`, recogniser swap (item 9), `reclassifyAsPalm`, HUD,
-  1-finger modes. **B4:** backgrounds, `renderPageToCanvas`, page pill and zoom stepper (More keeps the Zoom row as
-  the second place, 02-editor §6). **B5:** `ItemKind` dom layer. **B6:** `recordingClock`. **B8, Q1:** traces and
+- **B3:** fills `tools/` and `selection/`, registers tools and actions; uses `ToolContext` unchanged; its pens call
+  `strokeEnd.run` like the ballpoint; may move `builtin/ballpoint.ts`. **B12:** palm, gestures, `config.ts`,
+  recogniser swap (item 9), `reclassifyAsPalm`, the `scribble` stroke-end filter (item 16), HUD, 1-finger modes.
+  **B4:** backgrounds, `renderPageToCanvas`, page pill and zoom stepper (More keeps the Zoom row as the second
+  place, 02-editor §6). **B5:** `ItemKind` dom layer. **B6:** `recordingClock`. **B8, Q1:** traces and
   `npm run bench` reuse `traces/` and the harness; Q1 reviews the provisional zoom constants.
 - **Coordinator post-merge check (B1b + B9):** open a notebook from the library, Back restores the exact library
   view and reopening restores the editor view; a purge in a sibling tab closes the editor.
@@ -218,7 +223,8 @@ by named tests, wave-2 siblings (B9, B11, B14) are untouched, and B3/B12 fill th
   pool LRU, cap and release (PRD §7.1); Path2D eviction; router state machine; every token exit named
   `E4: releases contact on <exit>`; config clamp boundaries on both sides; registries (dupes throw in dev);
   `rbush.d.ts` type test; registries/actions import-graph test (no core); adapter clamping; `editor.lastView` bound
-  at 200; purge watcher (trash, purge, sibling `createTestServices` sharing the IDB factory and broadcast).
+  at 200; purge watcher (trash, purge, sibling `createTestServices` sharing the IDB factory and broadcast);
+  stroke-end filters (registration order, first `true` wins, a consumed stroke commits nothing, no wet ink left).
 - **fast-check:** camera screen↔page round-trip < 0.01 pt (PAGE-1); undo∘redo through the engine restores the doc.
 - **Invariants:** `E1` recording-context draw calls equal for wet and committed; `E2` blur, hidden and lost capture
   end strokes as cancel; `E4` above; `D4` read-only never writes.
@@ -260,7 +266,8 @@ seam. 12. No disabled placeholders; 1-finger ignored until B12; layout only via 
 light; U1's single `main` id. 14. 14 keys in B1b's en.ts block with `// src:` comments; `EngineStrings` is B1b's.
 15. Engine `DeviceSettings` plus app adapter; `DocStore` is a structural `DocProvider`. 16. Zoom and page rows in
 More until B4. 17. Scaffold fixes as in Allowed paths and item 22; benches are Q1's. 18. Selection boundary as
-item 15.
+item 15. 19. (Wave-3a rulings) Stroke-end filters as item 16; `strokeFilters` joins B1b's `AppServices` block at
+composition step 3 (ARCH §5, §6.4–§6.6 amended), so B12's scribble-to-erase never edits B3's pens.
 
 ## Wave-1 names used
 - `src/ink` (B1a §1–§7): `PointerReading`, `toSample`, `pressureSource`, `createOutlineBuilder` (`push`, `peek`,

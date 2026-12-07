@@ -175,6 +175,8 @@ any moment (ADR-0004 §6.2, §12).
 > Amended 2026-12-06 (A4 F14): `completeAuthRedirect` is purely local; the token is verified before sync starts.
 > Amended 2026-12-06 (B2w): boot steps 1, 3, 4 and composition steps 1, 2, 7 are wired by B2w; owners per step.
 > Amended 2026-12-06 (B11 split): boot step 2 and composition step 6 are wired by B11w over B11's sync core.
+> Amended 2026-12-07 (B14 rulings): B14 creates the one shared idle gate after composition step 2 and binds its
+> update controller after step 7.
 
 **`main.tsx`** (in this order; each step is owned by the task in brackets):
 1. Open `LocalStore` (`idb`, database `notenoughnotes`): upgrade and migrate; on `blocked` or `versionchange` show
@@ -197,8 +199,12 @@ any moment (ADR-0004 §6.2, §12).
 **Composition root** (`app/compose.ts`, created once per app):
 1. `scheduler = createScheduler(...)` [B2w];
 2. `origins = createOriginRegistry()` (§6.2); `docStore = createDocStore({ store, scheduler, hlc, clock, broadcast,
-   origins })`, `blobStore = createBlobStore(...)`, the `nen-docs` broadcast [B2w];
-3. `actions = createActionRegistry()` and the three engine registries (tools, backgrounds, item kinds) [B1b]. The
+   origins })`, `blobStore = createBlobStore(...)`, the `nen-docs` broadcast [B2w]; then
+   `idle = createIdleGate({ scheduler, docStore })`, the app's one shared idle gate: B11w's silent renewal, B13's
+   tips and the busy blockers of B5, B7 and B8 use it, and `sync` and `features` receive a structural slice of it
+   [B14];
+3. `actions = createActionRegistry()` and the four engine registries (tools, backgrounds, item kinds, stroke filters)
+   [B1b]. The
    `engine` and the built-in engine tools are **not** imported here: they load with the lazy editor route chunk and
    register their tools when it loads, so the Library's initial JS stays within 200 KB gzip;
 4. feature installs: `templates`, `pdf`, `images`, `text`, `export`, `audio`, `search`, `recognition`, each
@@ -209,12 +215,13 @@ any moment (ADR-0004 §6.2, §12).
 5. the keymap (`app/keyboard`), bound to `actions` [B12];
 6. `AuthProvider` + `SyncEngine` (started only when signed in) [B11w wires B11's engine], `AudioService` [B8];
 7. open `lib` and `prefs` through `docStore` and build their accessors with the app's `ModelContext` (§6.2) [B2w];
+   then bind the update controller to `pwaStatus`, `idle`, `docStore` and the status store [B14];
 8. start the router [U1].
 
 `compose()` is async and resolves to U1's composition `{ router, screens, announce, status, theme, dispose }` plus
 `services: AppServices` (B2w: store, device id, clock, ids, HLC, scheduler, origins, `docStore`, `blobStore`,
-broadcast, `ModelContext`, the `lib` and `prefs` docs with accessors, device settings); App receives it as a prop and
-never calls `compose()`; screens read the services through `useServices()`.
+broadcast, `ModelContext`, the `lib` and `prefs` docs with accessors, device settings; B14 adds `idle`); App receives it
+as a prop and never calls `compose()`; screens read the services through `useServices()`.
 
 **Per notebook:** the editor route (a lazy chunk that brings the engine and the built-in tools) calls
 `createEngine(deps)` (§6.4) and `engine.destroy()` when it leaves.
@@ -379,6 +386,7 @@ interface EngineDeps {
   container: HTMLElement;
   docs: DocProvider;                              // implemented by storage's DocStore
   tools: ToolRegistry; backgrounds: PageBackgroundRegistry; items: ItemKindRegistry;
+  strokeFilters: StrokeFilterRegistry;            // §6.5; B12 registers scribble-to-erase
   actions: ActionRegistry;                        // the engine registers its actions; removes them on destroy
   bridge: PlatformBridge;
   prefs: PrefsAccessor;                           // synced: presets, gestures, pencil, palette
@@ -414,6 +422,7 @@ the UI invokes them through the registry.
 
 ### 6.5 Registries (types in `engine/registries`, owner B1b)
 > Amended 2026-12-06 (A4 F11): `ExportItem` and `ExportEnv` defined.
+> Amended 2026-12-07 (wave-3a rulings): stroke-end filters, so B12's scribble-to-erase needs no change to B3's pens.
 
 ```ts
 interface ToolRegistry { register(id: ToolId, factory: (ctx: ToolContext) => Tool): Unsubscribe; ids(): ToolId[] }
@@ -425,7 +434,13 @@ interface ToolContext {
   invalidate(pageId: string, rect: Rect): void;
   haptic(kind: 'alignment' | 'pathCompleted', at: Point): void;   // bridge, or the web opacity pulse
   strings: EngineStrings;
+  strokeEnd: { run(c: StrokeEndCandidate): boolean };   // true: a filter consumed the stroke, nothing commits
 }
+interface StrokeFilterRegistry {
+  register(id: string, factory: (ctx: ToolContext) => StrokeEndFilter): Unsubscribe; ids(): string[];
+}
+interface StrokeEndFilter { onStrokeEnd(c: StrokeEndCandidate): boolean; destroy?(): void }
+interface StrokeEndCandidate { pageId: string; toolId: ToolId; data: StrokeData; bounds: Rect }  // page pt
 interface Tool {
   onPointerDown(p: ToolPointer): void;
   onPointerMove(p: ToolPointer): void;             // p.samples = coalesced, p.predicted = predicted
@@ -480,6 +495,14 @@ interface ActionRegistry {
 }
 ```
 Every gesture-bound or keyboard-bound action also has a visible control (ADR-0006 §9).
+
+**Stroke-end filters.** Each engine instantiates the registered filter factories once, in registration order.
+The pen tools that ADR-0006 §4 names for scribble-to-erase (ballpoint, fountain, fineliner, pencil) call
+`ctx.strokeEnd.run(candidate)` in `onPointerUp` before committing; the first filter that returns `true` consumes the
+stroke, and the tool then commits nothing and clears its wet ink in the same frame. A consuming filter performs its own
+writes in one `history.run`. The highlighter, erasers, lasso, the shape tool and a stroke already committed by
+draw-and-hold never call it. B1b ships the registry and the call in its ballpoint with no filter registered; B3's
+pens make the same call; B12 registers `scribble` from the editor chunk.
 
 ### 6.7 Features
 > Amended 2026-12-06 (A4 F11): `index.ts` is a thin descriptor that loads heavy code with `import()`; workers come from `createWorker` factories.
@@ -901,3 +924,7 @@ and with the user's OK.
 - 2026-12-06 · coordinator (B11 split) · §2, §5, §8, §11, §12, §13 · B11 is the headless sync core (wave 2); new task B11w (wave 3a, after B11, B9 and B14) owns the `sync/auth/` implementations, boot step 2, composition step 6, push-on-hide wiring, the sync chip, popover, Settings → Sync, the problem feed and SP1; the edge B11 → B13 becomes B11w → B13. PRD `SYNC` rows owned by "B11" are shared by B11 and B11w.
 - 2026-12-07 · coordinator (B2w spec rulings) · §5, §7.6 · `compose()` is async and resolves to U1's composition plus `services: AppServices`; `main.tsx` awaits it once per page load outside React and App receives it as a prop (StrictMode-safe); boot gains `store` and `device`; the startup purge sweep and local blob GC run after the first render and the first `scheduler.quiet()`.
 - 2026-12-07 · coordinator (B1b spec rulings) · §2, §6.4 · `EngineDeps` gains `model: ModelContext`; B1b creates `engine/input/config.ts` with only its own entries and B12 owns it afterwards.
+- 2026-12-07 · coordinator (B14 spec rulings) · §5 · composition creates the one shared idle gate (`createIdleGate`, `app/pwa`) right after step 2 as the `AppServices` member `idle` and binds B14's update controller after step 7; `sync` and `features` take a structural slice of the gate and never import `app`; `TestServices` mirrors the `AppServices` owner blocks.
+- 2026-12-07 · coordinator (wave-3a rulings) · §5, §6.4, §6.5, §6.6 · fourth engine registry `StrokeFilterRegistry`
+  (`EngineDeps.strokeFilters`, `ToolContext.strokeEnd`): pens run stroke-end filters before committing, so B12's
+  scribble-to-erase plugs in without editing B3's tools.
