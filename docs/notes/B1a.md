@@ -19,8 +19,8 @@ the index.
 | Area | Files |
 |---|---|
 | Ink module | `src/ink/{types,quant,detmath,sample,stabilizer,pens,core,outline,builder,stroke,hit,erase,transform,color,index}.ts`, `src/ink/freehand/outline.ts`, `src/ink/shapes/{index,config}.ts`, `src/ink/codec/{index,varint}.ts`, `src/ink/README.md` |
-| Ink tests | `src/ink/{builder,color,erase,hit,index,outline,stroke,transform}.test.ts`, `src/ink/codec/codec.test.ts`, `src/ink/shapes/shapes.test.ts` |
-| Shared fixtures | `src/test/ink/{fixtures,outlineGolden,shapeCorpus,adaptiveGolden,designTokens}.ts`, `src/test/ink/ink.bench.ts` |
+| Ink tests | `src/ink/{builder,color,erase,hit,index,outline,short,stroke,transform}.test.ts`, `src/ink/codec/codec.test.ts`, `src/ink/shapes/shapes.test.ts` |
+| Shared fixtures | `src/test/ink/{fixtures,outlineGolden,shapeCorpus,adaptiveGolden,designTokens,raster}.ts`, `src/test/ink/ink.bench.ts` |
 | Geometry | `src/lib/pure/geometry.ts`, `src/lib/pure/geometry.test.ts`, the owners line of `src/lib/pure/README.md` |
 | Other | `scripts/ink-adaptive-golden.py`, `THIRD_PARTY_LICENSES.md` (intro sentence and new §4 "Vendored Source") |
 
@@ -44,7 +44,7 @@ Consumer key: **B1b** engine core (wet ink, tiles, rbush, router), **B3** tools 
 | `erase` | `preciseErase`, `sliceStroke`, `SampleRange`, `ERASE_MIN_STEPS`, `ERASE_CUT_STEPS` | INK-5 precise eraser; `sliceStroke` is also B1b's split above 20,000 samples | B1b, B3 |
 | `transform` | `bakeTransform`, `BakeOptions`, `isSimilarity`, `SIMILARITY_TOLERANCE` | Bakes a matrix into the samples; width scales by √\|det\| | B3 |
 | `shapes` | `recognizeShape`, `RecognizeOptions`, `straightLine`, `snapAngle`, `shapeSamples`, `shapeVertices`, `PointColumns`, `SHAPE_CONFIG`, `ShapeConfig` | SHP-1/2 recogniser and the shape-to-samples conversion | B3, B12 |
-| `codec` | `encodeStroke`, `decodeStroke`, `DecodeResult`, `DecodeFailure`, `CODEC_VERSION`, `HEADER_BYTES`, `CODEC_FLAG` | Codec v1 (ADR-0003 §3); decode is total and never throws | B1b, B2 (through the engine), B7, B13 |
+| `codec` | `encodeStroke`, `decodeStroke`, `DecodeResult`, `DecodeFailure`, `CODEC_VERSION`, `HEADER_BYTES`, `CODEC_FLAG` | Codec v1 (ADR-0003 §3); decode is total and never throws | B1b, B7, B10, B13 |
 | `color` | `resolveInkColor`, `resolvePenInk`, `resolveHighlighterInk`, `adaptCustomInk`, `highlighterComposite`, `HighlighterCompositeSpec`, `HighlighterBlend`, `splitInkHex`, `srgbToOklch`, `oklchToHexClamped`, `contrastRatio`, `relativeLuminance`, `PEN_PALETTE`, `HIGHLIGHTER_PALETTE`, `OKABE_ITO_PALETTE`, `ADAPTIVE_RULE`, `DEFAULT_DARK_PAPER`, the rule constants (`CHROMATIC_LIFT*`, `CONTRAST_LOOP_*`, `GAMUT_*`, `HIGHLIGHTER_*`, `NEUTRAL_*`), `InkRole`, `PaperMode`, `PenSwatch`, `HighlighterSwatch`, `OkabeItoSwatch` | INK-4 adaptive ink, a TypeScript port of `contrast.py` | B1b, B3 (pickers), B7, B10 |
 
 `src/ink/index.test.ts` checks that every runtime name above is exported; `tsc` checks the types.
@@ -105,7 +105,8 @@ Consumer key: **B1b** engine core (wet ink, tiles, rbush, router), **B3** tools 
 
 - **E1** (`builder.test.ts`): streaming equals batch across random settings and chunkings. `finish()` with random
   `peek` calls equals `outlineStroke(decodeStroke(encodeStroke(s)))` bit for bit. `peek` mutates nothing. The prefix
-  beyond the tail window never changes. `dirtyBounds` covers every changed vertex, including the peeked tail.
+  beyond the tail window never changes. `dirtyBounds` covers every changed traced quadratic segment, including the
+  peeked tail, with no padding (review fix 3).
 - **D3** (`codec.test.ts`): decode is total. Every malformed case in the spec returns `{ ok: false }` and does not
   throw or mutate its input, including truncation at every byte, overlong varints, huge counts (checked before
   allocation), reserved and conflicting flags, and unknown tools and versions.
@@ -113,11 +114,19 @@ Consumer key: **B1b** engine core (wet ink, tiles, rbush, router), **B3** tools 
   so outlines are bit-identical on every engine.
 - **Equivariance** (`transform.test.ts`): random strokes of every pen and random rigid motions, reflections included.
   The test checks that the boundary Hausdorff distance between `outlineStroke(bakeTransform(s, m))` and
-  `m · outlineStroke(s)` is at most √2/32 + R·π/256 + R·(1 − cos(π/13)), where R is the footprint radius.
+  `m · outlineStroke(s)` is at most √2/32 + R·π/256 + R·(1 − cos(π/13)) + width·smoothing, where R is the footprint
+  radius.
   - √2/32 covers the input and output position snaps.
   - R·π/256 is the effect on width of a half step in angle.
   - R·(1 − cos(π/13)) is the sagitta of the 13-gon chord for caps and dots. The spec named only the first two terms;
     I added this third one (deviation 12).
+  - width·smoothing (review fix 5) is the vertex decimation: the vendored outline skips an offset vertex when
+    `dlx² + dly² <= minDistance` against the last kept one, and `minDistance = (width × smoothing)²` (`core.ts`). A
+    moved copy can keep a vertex the original skips, and every skipped vertex lies within √minDistance =
+    width·smoothing of a kept one. Regression: a property test at seed `0x20261207` (width 0.25, sub-point steps,
+    every pen, 1,000 runs) asserts the new bound. The reviewer's case (0.071 pt against the old 0.049 bound) came
+    from the pre-fix short-stroke paths (the dot fallback and flat caps). After those fixes, searches (3,000 runs, widths 0.25 to 2, step
+    scales 0.02 to 3) found no case above the old bound. The term stays because it is a proven upper bound.
   - The measured maximum is 0.5 × the bound over 2,000 runs; the worst cases are fineliner dots.
 - **INK-5 precise eraser** (`erase.test.ts`, the documented window): pieces store the filtered spine (stabiliser 0)
   and the effective pressure. Positions and pressure are therefore kept exactly. Half-widths and outline vertices
@@ -332,3 +341,133 @@ These are flagged for review. None of them changes an accepted ADR.
   stroke. **B3 and B1b** should cull with rbush and cache spines and bounds per stroke id. The new bounding-box reject
   helps only for strokes outside the lasso's box.
 - **The bench numbers are desktop numbers under heavy load.** Q1 must verify them on an iPad (unverified).
+
+## Review fixes
+
+Review: `docs/notes/B1a-review.md` (commit `c563088`), FIX NEEDED. Rulings: `docs/task-specs/reviews/B1a-fix.md`. I
+merged `Kav1n/feat-notenoughnotes-ipad-app` first (merge `1a5ddfa`), then applied every ruling.
+
+### Issue → fix → files → test → result
+
+| Issue | Fix | Files | Test | Result |
+|---|---|---|---|---|
+| C1 short strokes | Per-pen short range `S`; the weight `σ = 1 − L/S` blends the radius towards the tap radius, ends stay round (chiselled for the highlighter) while `σ > 0`; upstream's two-point view (2 → 5 lerp) restored; no commits while `L < S` or a tapering stroke has < 3 points; short highlighter strokes get chisel ends that blend from the dot to the flat cap | `pens.ts`, `core.ts`, `README.md` § Short strokes | `short.test.ts` `[C1a]` ×2, `[C1b]`, `[C1d]`, `[C1]`; existing E1, prefix-stability, dirtyBounds and OUTLINE_GOLDEN tests | pass |
+| 1 erase slivers | Cuts are snapped to the 1/64 pt grid before pieces are built; zero-length pieces are dropped; `null` when untouched, `[]` when fully erased | `erase.ts` | `erase.test.ts` `[Issue 1]` ×2 (repro + codec round-trip property) | pass |
+| 2 dirtyBounds | `full` until `committedLeft ≥ 2` and `committedRight ≥ 2`; new `span(lo, hi)` rounds a rect's width up so `x + w ≥ maxX` (fixes 1-ulp misses in `union`, `fromPoints` and `vertexBounds`) | `core.ts`, `outline.ts`, `src/lib/pure/geometry.ts` | `builder.test.ts` `[Issue 2]` ×2 (segment property with no pad, reviewer repro); `geometry.test.ts` span unit test and containment property | pass |
+| 3 angle planes | Angles turn on at the first sample that reports them; earlier samples store altitude π/2 and azimuth 0; the set is rebuilt | `builder.ts` | `builder.test.ts` `[Issue 3]` ×3 (reviewer repro, first-k property streaming = batch, touch/mouse/no-angle pens) | pass |
+| 4 equivariance bound | Added the `width × smoothing` decimation term (derivation in §4); the bound moved to `src/test/ink/fixtures.ts` | `src/test/ink/fixtures.ts`, `transform.test.ts` | `[Issue 4]` width-0.25 property (seed `0x20261207`, 1,000 runs); `[Issue 4]` endNoise repro (width 16, `x = [0, −191.5000001/64]`, rotated 1e-3) | pass |
+| 5 shapes | No argument spread (loops instead of `Math.min(...xs)`); `null` on any non-finite parameter; `isValidShape` guard on every return | `shapes/index.ts` | `shapes.test.ts` `[Issue 5] extreme input`: 3 reviewer repros, a 70,000-sample stroke, property over scales 1e-300…1e300 (seed `0x20261207`, 500 runs) | pass |
+| 6 fdlibm notice | The fdlibm copyright and permission notice added to `detmath.ts` and THIRD_PARTY §4 | `detmath.ts`, `THIRD_PARTY_LICENSES.md` | review | done |
+| Nits | README: 1/64 pt; erase consumers B1b and B3; codec row cites ADR-0003 §3 and lists B1b, B7, B10, B13. Note §2 codec row adds B10. Mojibake fixed (no `â€`/`Ã` sequences and no BOM in any touched file) | `README.md`, this note | scripted check | done |
+
+### Repros (all pass)
+
+- C1: the 4 × 3 × 6 grid below; `[C1d]` taps bit for bit.
+- Issue 1: `tool 3, width 4, x = [0, 10]`, erase at `(−0.001, 0)` radius 8 → `[]` (was a zero-length piece after the
+  codec).
+- Issue 2: `builder.test.ts` "the reviewer's repro: a changed curve next to the start cap is covered".
+- Issue 3: `builder.test.ts` "the reviewer's repro: angles that start at the second sample keep both planes".
+- Issue 4: the endNoise repro above. The reviewer's decimation case (0.071 pt against the old 0.049 bound) came from
+  the pre-fix short-stroke paths (the dot fallback and flat caps). After those fixes no search (3,000 runs, widths 0.25 to 2, step scales
+  0.02 to 3) finds a case above the old bound. The new term stays because it is a proven upper bound, and the
+  property asserts it.
+- Issue 5: `recognizeShape` at `1e155` and `1e39` scales and `straightLine` at `1e39` return `null`.
+
+### C1 before/after
+
+Filled area in pt² (ratio to the L = 0 area): straight horizontal stroke, 5 evenly spaced samples, pressure 0.5,
+nonzero fill rasterised with 400 scanlines (`filledArea` in `src/test/ink/raster.ts`). Before = `1a5ddfa`, measured
+with the same probe.
+
+| Pen | Width | | L = 0 | L = 0.5 | L = 1 | L = 2 | L = 3 | L = 6 |
+|---|---|---|---|---|---|---|---|---|
+| ballpoint | 2 | before | 1.90 (1.00) | 2.78 (1.46) | 3.58 (1.88) | 5.17 (2.72) | 6.78 (3.57) | 11.58 (6.10) |
+| | | after | 1.90 (1.00) | 2.78 (1.46) | 3.58 (1.88) | 5.17 (2.72) | 6.78 (3.57) | 11.58 (6.10) |
+| ballpoint | 4 | before | 7.60 (1.00) | 7.60 (1.00) | 11.10 (1.46) | 14.30 (1.88) | 17.50 (2.30) | 27.11 (3.57) |
+| | | after | 7.60 (1.00) | 9.50 (1.25) | 11.10 (1.46) | 14.30 (1.88) | 17.50 (2.30) | 27.11 (3.57) |
+| ballpoint | 8 | before | 30.40 (1.00) | 30.40 (1.00) | 30.40 (1.00) | 44.40 (1.46) | 50.81 (1.67) | 70.00 (2.30) |
+| | | after | 30.40 (1.00) | 34.82 (1.15) | 38.01 (1.25) | 44.40 (1.46) | 50.81 (1.67) | 70.00 (2.30) |
+| fountain | 2 | before | 2.14 (1.00) | **0.01 (0.00)** | **0.09 (0.04)** | **0.56 (0.26)** | **1.44 (0.67)** | 4.67 (2.18) |
+| | | after | 2.14 (1.00) | 2.70 (1.26) | 3.09 (1.44) | 3.73 (1.74) | 4.33 (2.02) | 5.97 (2.79) |
+| fountain | 4 | before | 8.57 (1.00) | 8.57 (1.00) | **0.02 (0.00)** | **0.33 (0.04)** | **0.71 (0.08)** | **5.73 (0.67)** |
+| | | after | 8.57 (1.00) | 9.91 (1.16) | 10.80 (1.26) | 12.36 (1.44) | 13.61 (1.59) | 17.31 (2.02) |
+| fountain | 8 | before | 34.30 (1.00) | 34.30 (1.00) | 34.30 (1.00) | **0.03 (0.00)** | **0.72 (0.02)** | **2.76 (0.08)** |
+| | | after | 34.30 (1.00) | 37.70 (1.10) | 39.62 (1.16) | 43.19 (1.26) | 46.49 (1.36) | 54.46 (1.59) |
+| fineliner | 2 | before | 2.96 (1.00) | 4.08 (1.38) | 5.08 (1.71) | 7.08 (2.39) | 9.08 (3.06) | 15.07 (5.09) |
+| | | after | 2.96 (1.00) | 4.08 (1.38) | 5.08 (1.71) | 7.08 (2.39) | 9.08 (3.06) | 15.07 (5.09) |
+| fineliner | 4 | before | 11.85 (1.00) | 11.85 (1.00) | 16.32 (1.38) | 20.32 (1.71) | 24.31 (2.05) | 36.31 (3.06) |
+| | | after | 11.85 (1.00) | 14.32 (1.21) | 16.32 (1.38) | 20.32 (1.71) | 24.31 (2.05) | 36.31 (3.06) |
+| fineliner | 8 | before | 47.40 (1.00) | 47.40 (1.00) | 47.40 (1.00) | 65.28 (1.38) | 73.28 (1.55) | 97.24 (2.05) |
+| | | after | 47.40 (1.00) | 53.31 (1.12) | 57.30 (1.21) | 65.28 (1.38) | 73.28 (1.55) | 97.24 (2.05) |
+| highlighter | 2 | before | 1.33 (1.00) | 1.00 (0.75) | 2.00 (1.50) | 4.00 (3.01) | 6.00 (4.51) | 12.00 (9.02) |
+| | | after | 1.33 (1.00) | 1.99 (1.50) | 2.66 (2.00) | 4.00 (3.01) | 6.00 (4.51) | 12.00 (9.02) |
+| highlighter | 4 | before | 5.31 (1.00) | 5.31 (1.00) | 4.00 (0.75) | 8.00 (1.51) | 12.00 (2.26) | 24.00 (4.52) |
+| | | after | 5.31 (1.00) | 6.63 (1.25) | 7.96 (1.50) | 10.61 (2.00) | 13.27 (2.50) | 24.00 (4.52) |
+| highlighter | 8 | before | 21.28 (1.00) | 21.28 (1.00) | 21.28 (1.00) | 16.00 (0.75) | 24.00 (1.13) | 48.00 (2.26) |
+| | | after | 21.28 (1.00) | 23.94 (1.13) | 26.60 (1.25) | 31.92 (1.50) | 37.24 (1.75) | 53.20 (2.50) |
+
+Before, every pen stayed a dot until the old `endNoise` length `min(3, 0.2 × width)` (the "(1.00)" cells at L > 0),
+then jumped. The fountain then vanished to 0–8 % of its tap until its tapers fitted, and the highlighter dipped to
+0.75. After, every row grows
+monotonically and continuously from the tap.
+
+**Minimum area ratio over the full C1a grid** (every pen; widths 0.5–16, highlighter also 24; pressure 0.2/0.5/1;
+2–8 samples; L 0–40): ballpoint 1.000, fineliner 1.000, highlighter 0.998, fountain 1.000 horizontally and 0.873 at
+−45° (width 8, 3 samples, pressure 1, where the nib's thin direction lies along the stroke). All are ≥ 0.7.
+
+### Goldens
+
+- `OUTLINE_GOLDEN`: `src/test/ink/outlineGolden.ts` is unchanged and `outline.test.ts` passes. The golden strokes are
+  all longer than their short range, so the rule leaves them untouched.
+- Codec golden vectors: unchanged; `codec.test.ts` passes.
+- `python scripts/ink-adaptive-golden.py --check`: passes ("src\test\ink\adaptiveGolden.ts is up to date").
+- Taps: `[C1d]` compares an FNV-1a digest of the outline bits of the L = 0 grid (4 pens, all widths and pressures,
+  1–8 coincident samples) with `35098e35`, computed from `1a5ddfa`.
+
+### Benchmarks
+
+Same command as §9 (node project), same machine. The machine was loaded (CPU at about 56 % from other projects), so I
+ran the base (`1a5ddfa`, a clean extraction) and this branch back to back. Run-to-run noise is 5–13 % rme, and the
+base's own node and jsdom runs differ by up to 60 %.
+
+| Bench | §9 (original) | Base, this session | After fixes, this session |
+|---|---|---|---|
+| push + peek per pointermove, p95 | 0.023 ms | 0.050 ms | 0.054 ms |
+| push + peek per pointermove, p50 | 0.010 ms | 0.018 ms | 0.022 ms |
+| `outlineStroke` mean: ballpoint / fountain / fineliner / highlighter | 0.22 / 0.29 / 0.37 / 0.47 ms | 0.24 / 0.30 / 0.25 / 0.30 ms | 0.26 / 0.36 / 0.33 / 0.40 ms |
+| Whole fountain stroke (240 moves + finish), mean | 5.7 ms | 7.9 ms | 7.5 ms |
+| `strokeTouches`, 3,000 outlines, mean | 3.4 ms | 2.6 ms | 3.2 ms |
+| decode + outline, 1,000 strokes, mean | 269 ms | 255 ms | 228 ms |
+| bake + encode, 1,000 strokes, mean | 109 ms | 97 ms | 103 ms |
+
+No regression beyond the noise. The fineliner's `outlineStroke` moved as much as the highlighter's, and its code path
+is unchanged (short range 0, so the rule is skipped), which shows the size of the noise. Long strokes pay only one
+length comparison per sample for the rule. The highlighter's chisel ends (16 vertices each) are built only while
+`σ > 0`, so they cost nothing on the 120-sample bench stroke. All budgets in §9 are still met with the same margins
+(p95 0.054 ms against 4 ms).
+
+### Decisions (review fixes)
+
+1. **The handwriting look wins.** A short fountain or highlighter stroke now renders as a full-width mark that grows
+   from the tap, rather than the taper-correct sliver. Users expect a comma or i-dot to show, and a real broad nib
+   also leaves a full-width mark on a short stop.
+2. **Short range per pen.** Fountain `max(2 × taper, 4 × width)`: both tapers must fit, and at width 16 the nib needs
+   4 widths before the tapered outline reaches 0.7 × the tap (2 widths gave 0.595). Highlighter `width`: its chisel
+   dot. Ballpoint and fineliner 0: without tapers their short strokes are already capsules at least as wide as a tap.
+3. **Two-point view.** Upstream perfect-freehand interpolates a 2-point stroke into 5 points; the port had dropped
+   it. Restoring it removes the K = 2 fountain sliver without a special case.
+4. **Short highlighter strokes get chisel ends** (`CHISEL_END_VERTICES = 16`), a half-parallelogram chain whose
+   corners reach out by `σ`. The base drew any non-dot highlighter stroke with flat caps, so a stroke just past the
+   dot covered only 0.75 × the chisel dot. The ends blend continuously from the dot (`σ = 1`) to the flat cap
+   (`σ = 0`), and the minimum ratio is now 0.998.
+5. **`algorithmVersion` stays 1.** Short-stroke outlines changed, which §8 and the README say needs a new version.
+   No build has persisted a stroke yet (B2 storage is not built) and `OUTLINE_GOLDEN` is unchanged, so no stored ink
+   can render differently. From B2 on, the rule in §8 applies unchanged.
+6. **`span` in `@/lib/pure/geometry`.** The 1-ulp `minX + (maxX − minX) < maxX` rounding affected every rect builder,
+   so the fix belongs in the shared helper, not in the ink module.
+7. **C1b sampling.** Hausdorff distance is measured on outlines sampled every `max(0.1, w/20)` pt, so the limit adds
+   half that spacing to `step + equivarianceBound`. Exact polygon Hausdorff over the full sweep took 190 s.
+
+### Commands (review fixes)
+
+CI_TAIL
