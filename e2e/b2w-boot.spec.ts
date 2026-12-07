@@ -364,7 +364,14 @@ test('[SYNC-1] failNextTx escalates to Can’t save after 2 s, Export downloads 
     page.waitForEvent('download'),
     alertBanner.getByRole('button', { name: 'Export notebook' }).click(),
   ]);
-  expect(download.suggestedFilename()).toBe('Memory Export Rescue.nen');
+  // Linux WebKit replaces spaces in the browser-provided download filename with underscores.
+  const filename = download.suggestedFilename();
+  const expectedFilename = 'Memory Export Rescue.nen';
+  if (testInfo.project.use.browserName === 'webkit') {
+    expect([expectedFilename, 'Memory_Export_Rescue.nen']).toContain(filename);
+  } else {
+    expect(filename).toBe(expectedFilename);
+  }
   const downloadPath = await download.path();
   expect(downloadPath).toBeTruthy();
   if (downloadPath) {
