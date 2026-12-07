@@ -40,9 +40,9 @@ every later task.
 
 ## Do
 1. Run `npm run ci` once and record the tail of the output and its wall-clock time. If it fails, say exactly where.
-2. **Deliverables:** check every numbered deliverable (§1–§15), every test the spec lists and every acceptance
-   checklist line: done, partly done or missing, with file:line evidence. Check the note's API table against the
-   real exports.
+2. **Deliverables:** check every numbered deliverable (§1–§15 and amendment 3, slots), every test the spec lists
+   and every acceptance checklist line: done, partly done or missing, with file:line evidence. Check the note's API
+   table against the real exports.
 3. **Defects, highest value first:** wrong behaviour against the spec and design docs; accessibility failures;
    edits outside the allowed paths (the spec's "Allowed paths"; there must be no `src/app/editor/` directory, B1b
    creates it); ADR-0002 §2 import rules; test quality (tests that cannot fail, snapshot-only tests, missing negative
@@ -90,6 +90,10 @@ every later task.
    - **Design fidelity:** compare the gallery screenshots with `docs/design/shots/D2-*.png` and the post-D2f mockups;
      none of the "never ship" artefacts in D3 guidance item 18 appears; the brand lockup shows at the library root at
      every width and never in the editor.
+   - **Coordinator amendments (end of the spec):** probe slots yourself (two fills with different `order`s, one that
+     throws, unsubscribe, a duplicate `id`, StrictMode double mount, `dispose()`); the en.ts owner blocks match the
+     amended list; `theme.css` does not duplicate the root hooks that `tokens.css` already emits, and nothing sets
+     `data-contrast`.
 5. Where you claim a bug, prove it: a failing input, a quoted line, a screenshot path or a short script you ran.
 
 ## Output: `docs/notes/U1-review.md`
