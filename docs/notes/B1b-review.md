@@ -171,3 +171,42 @@ Real-iPad Pencil latency and feel, WebKit-on-iPadOS pointer capture and `pointer
 lost-capture path with a real captured pointer, the purge-mid-stroke storage outcome (issue 2), and the
 read-only `aria-disabled` rendering of drawing items in `EditorChrome` (I only read the `disabled` prop mapping in
 `toolbarItems.ts`).
+
+## Re-check
+
+RE-CHECK: PASS
+
+Re-check of `a8e8bef` and `0e2642d` on `Kav-1n/b1b-resume`, 2026-12-07 (claude-sonnet-5-5). I read the fix diff, ran the
+engine and editor tests (`npx vitest run src/engine/core/engine.test.ts src/app/editor`: 4 files, 24 tests passed), ran
+mutation and regression probes, and deleted every probe (`git status` clean). No full CI (the note records 9/9, 384 s;
+I did not reproduce it).
+
+| # | Issue | Status | Evidence |
+|---|---|---|---|
+| 1 | Major: stroke silently dropped when the page doc is not open | **Met** | The router host's `ownerAt` (`engine.ts:872-882`) returns `null` before any ink is drawn, announces once and sets `status.pageUnavailable`; the flag clears in `onOpened`; `EditorScreen` shows the banner. Mutation: restoring `ownerAt: pages.pageAt` fails `refuses pen input with a notice when the page document did not open…`. |
+| 2 | Major: in-flight ink committed into a purged notebook | **Met** (storage outcome in a real browser still unverified, as the author says) | `refuseWrites()` makes `pages.edit` return `null`; `close(keepView, discard)` calls it; `EditorScreen` passes `discard` for `closedPurged` and `notFound`, not for trash. Mutations, each caught by a different test: removing `writesRefused` from `pages.edit` fails `drops in-flight ink…` (engine.test); removing the `refuseWrites()` call fails `refuses in-flight writes when discarding` (mountEngine.test); passing `false` instead of the purge/notFound reasons fails `discards in-flight ink when another tab purges the notebook, but keeps it on a trash` (EditorScreen.test). |
+| 3 | Major: missing editor-route tests | **Met** | `mountEngine.test.ts` and `EditorScreen.test.tsx` added (13 tests in `src/app/editor` beyond the adapter). Mutation: forcing the `?page=` condition to `true` fails `opens the requested page without the saved zoom when ?page= differs`. StrictMode, `syncState`, the slot fills and the banner are covered by the same files (read, not mutated one by one). |
+| 4 | Minor: E1 test did not compare wet and committed output | **Met** | The note states the test now compares `moveTo` and `quadraticCurveTo` calls; I proved equality with my own probe in the first review and the suite passes. I did not mutate this test. |
+| 5 | Minor: `touch` bumped `modified` on trashed or purged notebooks | **Met** | Removing the `isTrashed`/`isPurgeValid` guard fails `does not bump modified on a trashed notebook`. |
+| 6 | Minor: duplicate landmark name | **Met** | `dom.ts` now uses `role="group"` on `.viewport` (diff read); the axe E2E is reported green in the author's full CI. |
+| 7 | Nit: stale note header | **Met** | `docs/notes/B1b.md:3` now says "Superseded" and points to the final sections. |
+
+**Regression probes (pen refusal must not block finger, pan or valid pages)**
+
+- With a page document that failed to open: a two-finger pan moved the camera (`topPt` −24 → −31.5) and a middle-mouse
+  pan moved it (−31.5 → −100.6), both with 0 live tokens. Pan is decided before the owner check in `router.ts` and the
+  finger route does not need an owner, so neither is blocked.
+- Valid pages: the existing commit, undo and redo, and E1 tests still pass; the refusal only triggers when
+  `pageDocs.get(owner.pageId)` is `null`, and read-only notebooks keep their old path.
+- Pen hover over a page whose document is still loading (page 2 held open): 0 announcements, `pageUnavailable` stays
+  `false`, because the ballpoint has no `onHover` and the router returns before asking for the owner.
+
+**Remaining observations (none block the verdict)**
+
+1. Minor: the first pointer-down of any type on a page with no open document (including a finger or middle-mouse pan)
+   announces the notice once and shows the banner, even though the pan still works. On a genuinely failed page this is
+   truthful; on a page that is only loading for a moment after a fast scroll, a pen-down shows the banner until the
+   page opens. It never loses ink. Suggest announcing only for pen and left-mouse downs. Not required for this task.
+2. The two-tab E2E with a stroke in flight is still not written (deferred by the author). The unit tests cover the
+   close path; the real purge outcome in IndexedDB remains unverified.
+3. Real-iPad Pencil behaviour remains unverified, as before.
