@@ -238,6 +238,7 @@ export function classifyResponse(input: ClassifyInput): DriveError {
   return new FatalError(status, reason);
 }
 
+/** An `AbortedError`, or a DOM `AbortError` (e.g. from `Scheduler.quiet` or `AbortSignal`). */
 export function isAbort(error: unknown): boolean {
-  return error instanceof AbortedError;
+  return error instanceof AbortedError || (error instanceof Error && error.name === 'AbortError');
 }

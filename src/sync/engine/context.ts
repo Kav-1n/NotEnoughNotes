@@ -70,6 +70,14 @@ export interface Ctx {
   /** A `dir=vN` folder with N > 1 exists: pushes stop, pulls continue. */
   updateRequired: boolean;
   folderProblem: 'sync.folderTrashed' | 'sync.folderDeleted' | null;
+  /** A root or folder changed on Drive: run root discovery before the next push. */
+  needsDiscovery: boolean;
+  /** Something was applied since the last purge sweep (§10: a sweep follows every pull). */
+  purgeDue: boolean;
+  /** Retry quarantined files regardless of their age (`resolve('repair')`). */
+  forceRetry: boolean;
+  /** Notebooks already reported as trashed elsewhere (once per session, §10). */
+  readonly notifiedTrash: Set<string>;
   setActivity(kind: SyncActivityKind, done?: number, total?: number): void;
   diag(code: string, detail?: SyncDiagnosticDetail): void;
   step(name: StepName): void;
@@ -79,7 +87,17 @@ export interface Ctx {
 
 export function createCtxState(): Pick<
   Ctx,
-  'covers' | 'nbOf' | 'sessions' | 'folders' | 'prioritized' | 'updateRequired' | 'folderProblem'
+  | 'covers'
+  | 'nbOf'
+  | 'sessions'
+  | 'folders'
+  | 'prioritized'
+  | 'updateRequired'
+  | 'folderProblem'
+  | 'needsDiscovery'
+  | 'purgeDue'
+  | 'forceRetry'
+  | 'notifiedTrash'
 > {
   return {
     covers: new Map(),
@@ -89,6 +107,10 @@ export function createCtxState(): Pick<
     prioritized: null,
     updateRequired: false,
     folderProblem: null,
+    needsDiscovery: false,
+    purgeDue: true,
+    forceRetry: false,
+    notifiedTrash: new Set(),
   };
 }
 
