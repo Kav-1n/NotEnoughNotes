@@ -1,0 +1,393 @@
+/**
+ * The live outline builder (B1a §3): wet ink for one stroke. It snaps readings to the codec
+ * grid on ingest, stores them in pooled buffers, and runs the same core as `outlineStroke`,
+ * so `finish().outline` equals `outlineStroke(decodeStroke(encodeStroke(stroke)))` bit for
+ * bit (E1).
+ */
+import { invariant } from '@/lib/pure/assert';
+import { union, type Rect } from '@/lib/pure/geometry';
+import {
+  coreAdd,
+  coreCommit,
+  coreRender,
+  coreRestore,
+  coreSnapshot,
+  createCore,
+  type CoreRender,
+  type InkCore,
+} from './core';
+import { canRender } from './pens';
+import { INK_ALGORITHM_VERSION, toOutline, vertexBounds, type Outline } from './outline';
+import {
+  HALF_PI,
+  clampPosition,
+  dequantAltitude,
+  dequantAngle,
+  dequantPressure,
+  dequantTime,
+  quantAltitude,
+  quantAngle,
+  quantPressure,
+  quantTime,
+  snapNib,
+  snapPos,
+} from './quant';
+import {
+  createSamplePool,
+  pressureSource,
+  reserveSample,
+  toSample,
+  type PointerReading,
+  type PointerType,
+  type PressureSource,
+  type Sample,
+  type SampleBuffer,
+  type SamplePool,
+} from './sample';
+import { assertValidStroke, isValidAudio, isValidHlc } from './stroke';
+import type { AudioRef, HlcStamp, SampleColumns, StrokeData, StrokeStyle, ToolCode } from './types';
+
+/** Builder options. `twistSeen` is `PlatformBridge.caps.twistSeen` (ADR-0006 §8). */
+export interface OutlineBuilderOptions {
+  readonly tool: ToolCode;
+  readonly style: StrokeStyle;
+  readonly pointerType: PointerType;
+  readonly twistSeen: boolean;
+  readonly pool?: SamplePool;
+}
+
+/** What `finish` needs from the caller: the HLC stamp and, while recording, the audio reference. */
+export interface FinishOptions {
+  readonly createdAt: HlcStamp;
+  readonly audio?: AudioRef;
+}
+
+/** The committed stroke and its outline. */
+export interface FinishedStroke {
+  readonly stroke: StrokeData;
+  readonly outline: Outline;
+}
+
+/** Wet ink for one stroke. */
+export interface OutlineBuilder {
+  /** Adds coalesced readings (readings with a non-finite x, y or t are dropped). */
+  push(readings: readonly PointerReading[]): void;
+  /** The outline with a predicted tail. Stores nothing and changes nothing (INK-2). */
+  peek(predicted: readonly PointerReading[]): Outline;
+  /** The outline of the stored samples. */
+  current(): Outline;
+  /**
+   * The union of outline changes since the previous call (`null` when nothing changed),
+   * relative to the latest outline `current()` or `peek()` returned, or the current one.
+   * The engine adds 1 device px.
+   */
+  dirtyBounds(): Rect | null;
+  /** Ends the stroke. Needs at least one stored sample; the builder is unusable afterwards. */
+  finish(options: FinishOptions): FinishedStroke;
+  /** Samples stored so far. */
+  readonly sampleCount: number;
+  /** The stroke's pressure source (`'pending'` until a pen's first readings decide). */
+  readonly pressureSource: PressureSource;
+}
+
+interface DirtyState {
+  readonly points: Float64Array;
+  readonly full: boolean;
+  readonly committedLeft: number;
+  readonly committedRight: number;
+  readonly fullBounds: Rect | null;
+  readonly volatileBounds: Rect | null;
+}
+
+function unionNullable(a: Rect | null, b: Rect | null): Rect | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return union(a, b);
+}
+
+function sameArray(a: Float64Array, b: Float64Array): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Index range of the vertices that may still change: the provisional sides (plus two
+ * committed vertices whose curves touch them) and the end cap. */
+function volatileRange(r: CoreRender, fromLeft: number, fromRight: number): [number, number] {
+  return [Math.max(0, fromLeft - 2), r.left + r.endCap + r.right - Math.max(0, fromRight - 2)];
+}
+
+function dirtyState(r: CoreRender): DirtyState {
+  const fullBounds = vertexBounds(r.points, 0, r.points.length / 2);
+  const [from, to] = volatileRange(r, r.committedLeft, r.committedRight);
+  return {
+    points: r.points,
+    full: r.full,
+    committedLeft: r.committedLeft,
+    committedRight: r.committedRight,
+    fullBounds,
+    volatileBounds: r.full ? fullBounds : vertexBounds(r.points, from, to),
+  };
+}
+
+function normaliseStyle(style: StrokeStyle): StrokeStyle {
+  return {
+    color: style.color.toUpperCase(),
+    width: Math.fround(style.width),
+    stabiliser: style.stabiliser,
+    dashed: style.dashed,
+    nibAngle: snapNib(style.nibAngle),
+  };
+}
+
+/** Starts a stroke. */
+export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBuilder {
+  const { tool, pointerType } = options;
+  const style = normaliseStyle(options.style);
+  // Validates tool and style up front (the probe stroke has one dummy sample).
+  assertValidStroke({
+    tool,
+    style,
+    algorithmVersion: INK_ALGORITHM_VERSION,
+    createdAt: { ms: 0, counter: 0 },
+    pressureMode: 'none',
+    samples: { x: Float64Array.of(0), y: Float64Array.of(0), t: Float64Array.of(0) },
+  });
+  const isPen = pointerType === 'pen';
+  const pool = options.pool ?? createSamplePool();
+  const buf: SampleBuffer = pool.acquire();
+  const probe: Pick<PointerReading, 'pressure' | 'buttons'>[] = [];
+  let source: PressureSource = pressureSource(pointerType, probe);
+  let twistOn = isPen && options.twistSeen;
+  let hasAngles = false;
+  let t0 = 0;
+  let lastTq = 0;
+  let prevP = 0;
+  let prevAlt = HALF_PI;
+  let prevAz = 0;
+  let prevTw = 0;
+  let core: InkCore | null = null;
+  let cached: CoreRender | null = null;
+  let shown: CoreRender | null = null;
+  let reported: DirtyState | null = null;
+  let rebuilt = false;
+  let finished = false;
+
+  function newCore(): InkCore {
+    const c = createCore({
+      tool,
+      width: style.width,
+      stabiliser: style.stabiliser,
+      nibAngle: style.nibAngle,
+      pressureMode: source === 'measured' ? 'measured' : 'simulated',
+      hasAngles,
+      trackSamples: false,
+    });
+    c.commitsEnabled = source !== 'pending';
+    return c;
+  }
+
+  function feed(c: InkCore, i: number): void {
+    coreAdd(
+      c,
+      buf.x[i] ?? 0,
+      buf.y[i] ?? 0,
+      buf.t[i] ?? 0,
+      buf.pressure[i] ?? 0,
+      buf.altitude[i] ?? 0,
+      buf.azimuth[i] ?? 0,
+      buf.twist[i] ?? 0,
+    );
+  }
+
+  /** Snaps a sample with the running quantiser state; `commit` updates that state. */
+  function quantise(
+    s: Sample,
+    commit: boolean,
+  ): [x: number, y: number, t: number, p: number, alt: number, az: number, tw: number] {
+    const tq = Math.max(lastTq, quantTime(s.t - t0));
+    const p = dequantPressure(quantPressure(s.pressure ?? prevP));
+    const alt = hasAngles ? dequantAltitude(quantAltitude(s.altitude ?? prevAlt)) : 0;
+    const az = hasAngles ? dequantAngle(quantAngle(s.azimuth ?? prevAz)) : 0;
+    const tw = isPen ? dequantAngle(quantAngle(s.twist ?? prevTw)) : 0;
+    if (commit) {
+      lastTq = tq;
+      prevP = p;
+      prevAlt = alt;
+      prevAz = az;
+      prevTw = tw;
+      if (tw !== 0) {
+        twistOn = true;
+      }
+    }
+    return [
+      snapPos(clampPosition(s.x)),
+      snapPos(clampPosition(s.y)),
+      dequantTime(tq),
+      p,
+      alt,
+      az,
+      tw,
+    ];
+  }
+
+  function accept(reading: PointerReading): void {
+    const s = toSample(reading);
+    if (s === null) {
+      return;
+    }
+    if (buf.length === 0) {
+      t0 = s.t;
+      hasAngles = isPen && s.hasAngles;
+    }
+    const before = source;
+    if (source === 'pending') {
+      probe.push({ pressure: reading.pressure, buttons: reading.buttons });
+      source = pressureSource(pointerType, probe);
+    }
+    const [x, y, t, p, alt, az, tw] = quantise(s, true);
+    reserveSample(buf);
+    const i = buf.length;
+    buf.x[i] = x;
+    buf.y[i] = y;
+    buf.t[i] = t;
+    buf.pressure[i] = p;
+    buf.altitude[i] = alt;
+    buf.azimuth[i] = az;
+    buf.twist[i] = tw;
+    buf.length = i + 1;
+
+    if (core === null || (before === 'pending' && source === 'measured')) {
+      rebuilt = core !== null;
+      core = newCore();
+      for (let j = 0; j <= i; j++) {
+        feed(core, j);
+      }
+      return;
+    }
+    feed(core, i);
+    if (before === 'pending' && source === 'simulated') {
+      core.commitsEnabled = true;
+      coreCommit(core);
+    }
+  }
+
+  function render(): CoreRender {
+    cached ??=
+      core !== null && canRender({ tool })
+        ? coreRender(core)
+        : {
+            points: new Float64Array(0),
+            full: true,
+            committedLeft: 0,
+            committedRight: 0,
+            left: 0,
+            right: 0,
+            endCap: 0,
+          };
+    return cached;
+  }
+
+  return {
+    get sampleCount() {
+      return buf.length;
+    },
+    get pressureSource() {
+      return source;
+    },
+    push(readings) {
+      invariant(!finished, 'push after finish');
+      for (const r of readings) {
+        accept(r);
+      }
+      cached = null;
+      shown = null;
+    },
+    peek(predicted) {
+      invariant(!finished, 'peek after finish');
+      if (core === null || predicted.length === 0 || !canRender({ tool })) {
+        shown = render();
+        return toOutline(shown.points);
+      }
+      const c = core;
+      const snap = coreSnapshot(c);
+      c.commitsEnabled = false;
+      for (const r of predicted) {
+        const s = toSample(r);
+        if (s !== null) {
+          const [x, y, t, p, alt, az, tw] = quantise(s, false);
+          // Advance the running time maximum locally so predicted times stay monotone.
+          coreAdd(c, x, y, Math.max(t, c.lastT), p, alt, az, tw);
+        }
+      }
+      shown = coreRender(c);
+      coreRestore(c, snap);
+      return toOutline(shown.points);
+    },
+    current() {
+      shown = render();
+      return toOutline(shown.points);
+    },
+    dirtyBounds() {
+      const now = shown ?? render();
+      const prev = reported;
+      if (prev !== null && !rebuilt && sameArray(prev.points, now.points)) {
+        reported = dirtyState(now);
+        return null;
+      }
+      const next = dirtyState(now);
+      reported = next;
+      if (prev === null) {
+        rebuilt = false;
+        return next.fullBounds;
+      }
+      if (rebuilt || prev.full || now.full) {
+        rebuilt = false;
+        return unionNullable(prev.fullBounds, next.fullBounds);
+      }
+      const [from, to] = volatileRange(now, prev.committedLeft, prev.committedRight);
+      return unionNullable(prev.volatileBounds, vertexBounds(now.points, from, to));
+    },
+    finish({ createdAt, audio }) {
+      invariant(!finished, 'finish called twice');
+      invariant(buf.length >= 1, 'finish needs at least one sample');
+      invariant(isValidHlc(createdAt), 'createdAt out of range');
+      invariant(audio === undefined || isValidAudio(audio), 'bad audio reference');
+      if (source === 'pending') {
+        source = 'simulated';
+      }
+      const n = buf.length;
+      const samples: SampleColumns = {
+        x: buf.x.slice(0, n),
+        y: buf.y.slice(0, n),
+        t: buf.t.slice(0, n),
+        ...(source === 'measured' ? { pressure: buf.pressure.slice(0, n) } : {}),
+        ...(hasAngles
+          ? { altitude: buf.altitude.slice(0, n), azimuth: buf.azimuth.slice(0, n) }
+          : {}),
+        ...(twistOn ? { twist: buf.twist.slice(0, n) } : {}),
+      };
+      const outline = toOutline(render().points);
+      const stroke: StrokeData = {
+        tool,
+        style,
+        algorithmVersion: INK_ALGORITHM_VERSION,
+        createdAt: { ms: createdAt.ms, counter: createdAt.counter },
+        ...(audio === undefined
+          ? {}
+          : { audio: { recordingId: audio.recordingId, offsetMs: audio.offsetMs } }),
+        pressureMode: source === 'measured' ? 'measured' : 'simulated',
+        samples,
+      };
+      finished = true;
+      pool.release(buf);
+      return { stroke, outline };
+    },
+  };
+}
