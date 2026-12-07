@@ -60,7 +60,8 @@ describe('src/lib/pure/geometry.ts', () => {
     const b = { x: 8, y: -2, w: 4, h: 4 };
     expect(union(a, b)).toEqual({ x: 0, y: -2, w: 12, h: 7 });
     expect(inflate(a, 1)).toEqual({ x: -1, y: -1, w: 12, h: 7 });
-    expect(inflate(a, -4)).toEqual({ x: 5, y: 2.5, w: 2, h: 0 });
+    // Shrinking keeps the centre (5, 2.5) and clamps the size at 0.
+    expect(inflate(a, -4)).toEqual({ x: 4, y: 2.5, w: 2, h: 0 });
     expect(intersects(a, b)).toBe(true);
     expect(intersects(a, { x: 10, y: 5, w: 1, h: 1 })).toBe(true);
     expect(intersects(a, { x: 10.5, y: 0, w: 1, h: 1 })).toBe(false);
