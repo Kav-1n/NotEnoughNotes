@@ -4,6 +4,7 @@ import { createNotebookHistory, type PageAccessor } from '@/model';
 import { createFakeClock } from '@/test/data';
 import { makeStroke } from '@/test/ink/fixtures';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
+import { createDefaultToolSettings, DEFAULT_TOOL_ID, DEFAULT_TOOL_STYLE } from '../core/defaults';
 import { createPageDocs } from '../layout/docs';
 import type { HistoryMeta, StrokeEndCandidate, ToolContext, ToolPointer, WetPaint } from '../types';
 import {
@@ -171,5 +172,12 @@ describe('built-in ballpoint (B1b item 11)', () => {
       recordingId: 'AAAAAAAAAAAAAAAA',
       offsetMs: 1200,
     });
+  });
+
+  it("matches the engine core's default tool id and fallback style (B1b-fix ruling 1.5)", () => {
+    expect(DEFAULT_TOOL_ID).toBe(BALLPOINT_ID);
+    expect(DEFAULT_TOOL_STYLE).toEqual(BALLPOINT_DEFAULT_STYLE);
+    expect(Object.isFrozen(DEFAULT_TOOL_STYLE)).toBe(true);
+    expect(createDefaultToolSettings().style(BALLPOINT_ID)).toEqual(BALLPOINT_DEFAULT_STYLE);
   });
 });

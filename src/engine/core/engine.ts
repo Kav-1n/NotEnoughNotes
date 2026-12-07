@@ -2,7 +2,6 @@ import { monotonicNow, scheduleClockTimer } from '@/lib/clock';
 import { createEmitter } from '@/lib/emitter';
 import { union } from '@/lib/pure/geometry';
 import { createNotebookHistory, notebookDocId, notebookOf } from '@/model';
-import { BALLPOINT_ID, createBallpoint } from '../builtin/ballpoint';
 import { plainBackground } from '../builtin/plainBackground';
 import { createCameraModel } from '../camera/camera';
 import { SMOOTH_SCROLL_MS, ZOOM_QUANTUM } from '../camera/constants';
@@ -31,6 +30,7 @@ import type {
   Engine,
   EngineDeps,
   EngineSnapshots,
+  EngineToolRegistry,
   EngineTopic,
   GestureEvent,
   HistoryMeta,
@@ -51,6 +51,7 @@ import { createWetLayer } from '../wet/wetLayer';
 import {
   createDefaultToolSettings,
   createEngineFrames,
+  DEFAULT_TOOL_ID,
   emptySelection,
   type EngineFrames,
 } from './defaults';
@@ -124,6 +125,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   let destroyPromise: Promise<void> | undefined;
   let activeId: ToolId | null = null;
   let activeTool: Tool | null = null;
+  /** True while the installs and extensions run: a tool selected then is built once they all have (ruling 1.4). */
+  let installing = false;
   let router: Router | null = null;
   let interceptor: PointerInterceptor | null = null;
   let selection = emptySelection;
@@ -544,9 +547,21 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   function select(id: ToolId): boolean {
     if (destroyed) return false;
     if (activeId === id) return true;
-    const factory = deps.tools.get(id) ?? (id === BALLPOINT_ID ? createBallpoint : undefined);
+    // The core never imports a tool (ruling 1.5): without a registered factory no tool is active and pen input is ignored.
+    const factory = deps.tools.get(id);
     if (factory === undefined) return false;
-    const next = factory({ ...toolContext, engine, settings, selection });
+    if (installing) {
+      // An install restored a tool before the installed settings and selection exist: `install` builds it after them.
+      activeId = id;
+      return true;
+    }
+    let next: Tool;
+    try {
+      next = factory({ ...toolContext, engine, settings, selection });
+    } catch (error) {
+      console.error('[engine] tool failed to start', id, error);
+      return false;
+    }
     router?.endAll();
     activeTool?.deactivate();
     activeTool = next;
@@ -556,6 +571,16 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     overlay.request();
     return true;
   }
+
+  /** One object for every install env and extension context (ruling 1.3); no spread of `this`-bound methods. */
+  const toolsApi: EngineToolRegistry = {
+    register: (id, factory) => deps.tools.register(id, factory),
+    ids: () => deps.tools.ids(),
+    get: (id) => deps.tools.get(id),
+    subscribe: (cb) => deps.tools.subscribe(cb),
+    activeId: () => activeId,
+    select: (id) => select(id),
+  };
 
   function refreshBackgrounds(): void {
     const next = new Map<string, PageBackground>();
@@ -796,9 +821,25 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     });
   }
 
+  /**
+   * Runs the installs and extensions, then builds the tool one of them selected, else the default (ruling 1.4). A
+   * missing default factory leaves no tool active: pen input is ignored and nothing throws.
+   */
   function install(): void {
+    installing = true;
+    try {
+      runInstalls();
+    } finally {
+      installing = false;
+    }
+    const selected = activeId;
+    activeId = null;
+    if (selected === null || !select(selected)) select(DEFAULT_TOOL_ID);
+  }
+
+  function runInstalls(): void {
     const shared = {
-      tools: deps.tools,
+      tools: toolsApi,
       actions,
       history,
       hit,
@@ -953,14 +994,12 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
         console.error('[engine] stroke-end filter installation failed', id, error);
       }
     }
-    select(BALLPOINT_ID);
     for (const [id, factory] of extensionFactories) {
       try {
         const extension = factory({
           ...shared,
           engine,
           notebookId,
-          tools: { activeId: () => activeId, select },
           selection,
           items: deps.items,
           model,
@@ -1132,6 +1171,11 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       readOnly,
       activeId: () => activeId,
       select,
+      hasTool: (id) => deps.tools.get(id) !== undefined,
+    }),
+    // `tool.select:ballpoint` is enabled only while a factory is registered for it.
+    deps.tools.subscribe(() => {
+      actions.changed();
     }),
   );
   runtimes.set(engine, {
