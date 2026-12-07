@@ -4,6 +4,7 @@
 import fc from 'fast-check';
 import type { PointerReading, PointerType } from '@/ink/sample';
 import type { ShapeFit, StrokeData, StrokeStyle, ToolCode } from '@/ink/types';
+import type { Matrix } from '@/lib/pure/geometry';
 
 /** The seed every ink property test uses. */
 export const INK_SEED = 0xb1a;
@@ -332,4 +333,94 @@ export function hausdorff(a: Float64Array, b: Float64Array): number {
     return worst;
   };
   return Math.max(one(a, b), one(b, a));
+}
+
+function segPointDistance(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const l2 = dx * dx + dy * dy;
+  let u = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+  u = u < 0 ? 0 : u > 1 ? 1 : u;
+  return Math.hypot(ax + u * dx - px, ay + u * dy - py);
+}
+
+/** Distance from (px, py) to the closed polygon `b` (x, y pairs) as a curve. */
+export function distanceToBoundary(px: number, py: number, b: Float64Array): number {
+  const m = b.length / 2;
+  let best = Infinity;
+  for (let j = 0; j < m; j++) {
+    const q = (j + 1) % m;
+    best = Math.min(
+      best,
+      segPointDistance(px, py, b[j * 2] ?? 0, b[j * 2 + 1] ?? 0, b[q * 2] ?? 0, b[q * 2 + 1] ?? 0),
+    );
+  }
+  return best;
+}
+
+/** Distance from (px, py) to the nearest vertex of `b` (x, y pairs). */
+export function distanceToVertex(px: number, py: number, b: Float64Array): number {
+  let best = Infinity;
+  for (let j = 0; j + 1 < b.length; j += 2) {
+    best = Math.min(best, Math.hypot(px - (b[j] ?? 0), py - (b[j + 1] ?? 0)));
+  }
+  return best;
+}
+
+/**
+ * Hausdorff distance between two closed polygons as curves (x, y pairs): every edge is
+ * sampled at most `step` apart, so the result is within `step` / 2 of the exact value.
+ */
+export function boundaryHausdorff(a: Float64Array, b: Float64Array, step = 0.01): number {
+  const one = (p: Float64Array, q: Float64Array): number => {
+    const n = p.length / 2;
+    let worst = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = p[i * 2] ?? 0;
+      const ay = p[i * 2 + 1] ?? 0;
+      const bx = p[j * 2] ?? 0;
+      const by = p[j * 2 + 1] ?? 0;
+      const k = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+      for (let s = 0; s < k; s++) {
+        const d = distanceToBoundary(ax + ((bx - ax) * s) / k, ay + ((by - ay) * s) / k, q);
+        if (d > worst) worst = d;
+      }
+    }
+    return worst;
+  };
+  return Math.max(one(a, b), one(b, a));
+}
+
+/** A random rigid motion of the page: rotation, optional reflection and translation. */
+export const rigidMotionArb: fc.Arbitrary<Matrix> = fc
+  .record({
+    angle: fc.double({ min: 0, max: 2 * Math.PI, noNaN: true }),
+    reflect: fc.boolean(),
+    tx: fc.double({ min: -1000, max: 1000, noNaN: true }),
+    ty: fc.double({ min: -1000, max: 1000, noNaN: true }),
+  })
+  .map(({ angle, reflect, tx, ty }): Matrix => {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    return reflect ? [c, s, s, -c, tx, ty] : [c, s, -s, c, tx, ty];
+  });
+
+/** Applies `m` to x, y pairs. */
+export function mapPairs(m: Matrix, points: ArrayLike<number>): Float64Array {
+  const out = new Float64Array(points.length);
+  for (let i = 0; i + 1 < points.length; i += 2) {
+    const x = points[i] ?? 0;
+    const y = points[i + 1] ?? 0;
+    out[i] = m[0] * x + m[2] * y + m[4];
+    out[i + 1] = m[1] * x + m[3] * y + m[5];
+  }
+  return out;
 }
