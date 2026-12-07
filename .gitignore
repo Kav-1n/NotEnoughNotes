@@ -52,3 +52,4 @@ desktop.ini
 npm-debug.log*
 .cache/
 tmp/
+__pycache__/

@@ -1,10 +1,18 @@
 # STATUS (coordinator-owned) — read this second, after AGENTS.md
 
-**Phase:** 4 — Build (wave-1 fix loops, early starts of B2w and B1b, wave-3b specs) · **Last checkpoint:** CP-4d
-(2026-12-07 11:55, Orca restart recovered) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed to `origin`)
-· **Target:** feature-complete, tested PWA ≈ 2026-12-09 evening (± 1 day)
+**Phase:** 4 — Build, **paused on the laptop 2026-12-07 ≈ 12:30 for the move to the Google Cloud server** ·
+**Last checkpoint:** CP-4f (wind-down) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed to `origin`) ·
+**Target:** feature-complete, tested PWA ≈ 2026-12-09 evening (± 1 day; re-estimate on the server)
 
-## Machine rules (user, 2026-12-07)
+## Moved to the server (2026-12-07)
+- The owner moved NotEnoughNotes and its coordinator to `google-cloud-orca-server` (Linux). **Start with
+  `docs/notes/server-handoff.md`**: per-task state and next step, open findings, pending rulings, owner items, and
+  what was laptop-specific. Every branch is on `origin`; no laptop workspace had uncommitted work.
+- Orca run, dispatch and session ids below and in `docs/TASKS.md` belong to the laptop's Orca. The machine rules
+  below are the laptop's: confirm the CI cap, the Linux replacements for `scripts/env.ps1` and `scripts/ci-slot.ps1`
+  and the push method with the owner before the first server CI run.
+
+## Machine rules (user, 2026-12-07; laptop)
 - **At most 2 full CI/E2E runs at once, machine-wide.** Every `npm run ci`, `npm run e2e` and multi-project
   Playwright run goes through `scripts/ci-slot.ps1` (call it by its chinook path from any worktree root:
   `powershell -NoProfile -NonInteractive -File <chinook>\scripts\ci-slot.ps1 -Port <port>`; `-Status` lists
@@ -23,43 +31,44 @@
 - **Merged:** B0 scaffold + quality gate (`f53cfa6`), B0t post-D2f token generator (`f17051b`), U1 UI kit and app
   shell (`d0deb93`, re-check PASS) plus its re-check follow-ups P1–P3 (`a48b6b4`; P4 → V1) and P5 (`68e9890`:
   SafetyBanner `notice` variant; `crop`, `square`, `pencil-line` icons).
-- **Wave 1 (all built, CI green):**
-  - B1a ink math: focused re-check FIX NEEDED at `8290804` (only Ruling 6: shape bounds; 1 minor, 2 nits) →
-    rulings R1–R3 (`cff9d4b`) → fixed at `28cd986` (CI 9/9 on `131ed2a`) → second re-check ctx_970f8930ae9a
-    (session 308278fa) running; default ruling for the open NaN case: `bakeTransform` returns the input unchanged.
+- **Wave 1:**
+  - B1a ink math: second re-check **PASS** at `76c30da` (9/9 items; 0 blocker, 0 major; minor R2-1 and nit R2-2
+    are now B1p's ruling 8). Ready to merge; the merge needs a full CI because it brings U1 P5's `src/ui` changes.
   - B2 model, storage and history: built `a9433bf`; review FIX NEEDED (3 major, 5 minor, 5 nits; no data lost in
-    the torture probes) → rulings `docs/task-specs/reviews/B2-fix.md` → fix loop ctx_3e6504c8b8ce (session
-    e723ee0e), then a focused re-check by session 52922a0e. The API changes went to B2w (also in B2w.md's
-    amendments).
-- **Early starts (on unmerged, reviewed-in-parallel bases):**
-  - B2w ctx_5f2da81099b1 (gemini-4-carbon, worktree `b2w-storage-wiring`) merges B2 `a9433bf` + U1 `bd7c9a3`.
-  - B1b ctx_9b5f3387ab28 (claude-opus-5-5, worktree `b1b-engine`) merges B1a `b05e76b` + B2 + U1; builds the
-    engine against `EngineDeps` first and leaves everything that needs `@/app/services` until B2w lands. It got
-    the wave-3b seams message (2026-12-07): one `Path2D` outline fill, `editor.dockedPane`, `editor.puckAccessory`,
-    `excludeFromTiles`, the B8 clock line, `ctx.selection`, paste-source and tap-handler registries.
-  - Both hold their final `npm run ci` until the coordinator says the reviewed versions merged. Send them: (1) any
-    **API** finding from the B2 review at once; (2) B1b: "B2w built, merge `Kav1n/b2w-storage-wiring`"; (3) both:
-    "reviewed versions merged, merge the feature branch".
+    the torture probes) → rulings `docs/task-specs/reviews/B2-fix.md` → B2 fixed at `b52c695` (full CI 9/9 in 1377 s
+    through the queue) → focused re-check next. The API changes went to B2w
+    (also in B2w.md's amendments).
+- **Early starts (on unmerged bases):**
+  - B2w (gemini-4-carbon, worktree `b2w-storage-wiring`, on B2 `a9433bf` + U1 `bd7c9a3`): built at `7a9d304`;
+    typecheck, ESLint, Vitest with coverage, `check:dist`, `check:bundle` and its boot E2E green at `cbb281f`; the
+    full CI has not run. Next: merge the reviewed B2 and the feature branch, full CI, review by claude-sonnet-5-5.
+  - B1b (claude-opus-5-5, worktree `b1b-engine`, on B1a `b05e76b` + B2 + U1): mid-work, stopped cleanly at
+    `0d5a529`. The engine building blocks are done and tested; `createEngine`, the harness, `src/app/editor`, E2E
+    and the README are not started. Resume from "Wind-down state (2026-12-07)" in `docs/notes/B1b.md`; its seven
+    seams are in `docs/notes/server-handoff/b1b-seams-2026-12-07.md`.
+  - Both hold their final `npm run ci` until the coordinator says the reviewed versions merged. Send them: (1) B1b:
+    "B2w built, merge `Kav1n/b2w-storage-wiring`"; (2) both: "reviewed versions merged, merge the feature branch".
 - **Specs ready:** B9, B11, B14 (wave 2); B3, B3s, B4, B5, B11w, B12 (wave 3a). AM3a companion amendments landed
   (`docs/notes/amend-w3a.md`).
-- **Wave-3b specs** (common rules in the coordinator scratch `w3b-common.txt`): B1p + B3x ruled (P1–P7, X1–X12;
-  stickers moved to a new B3e after wave 3b); B6 + B8 ruled (S1–S5, I1–I10, A1–A15; stored images JPEG/PNG only
-  after a lossless metadata strip, ADR-0005 §7 amended 2026-12-07).
+- **Wave-3b specs** (common drafter rules in `docs/notes/server-handoff/brief-w3b-drafter-common.txt`): B1p + B3x
+  ruled (P1–P8, X1–X12; stickers moved to a new B3e after wave 3b); B6 + B8 ruled (S1–S5, I1–I10, A1–A15;
+  stored images JPEG/PNG only after a lossless metadata strip, ADR-0005 §7 amended 2026-12-07).
   Next batches: B13, B9b + B11v, B7, B10. Before wave 3b builds, the coordinator pre-creates empty wave-3b owner
-  blocks in shared files and runs one amendment pass (B1b seams, B3/B3s/B12 clipboard and tape exceptions,
-  ADR-0006 §5 actions, PRD owners, KNOWN_ISSUES, V1 backlog).
+  blocks in shared files and runs one amendment pass, AM3b (list in `docs/notes/server-handoff.md` §5).
 
 ## Exact next steps
-1. B1a re-check fix → focused re-check (308278fa) → if PASS: merge `Kav1n/b1a-ink-math` `--no-ff`, CI on the merge
-   → CP-5 → start B1p (fresh opus, `b1p-pencil`, port 5886).
-2. B2 fix loop → re-check → merge after green CI → tell B2w and B1b "reviewed versions merged".
-3. Amendment pass (B1b seams, B3/B3s/B12 clipboard and tape exceptions, ADR-0006 §5 actions, PRD owners,
-   KNOWN_ISSUES, V1 backlog, B11w uses the `notice` variant); then the drafts of B13, B9b + B11v, B7, B10.
-4. When B2w's build is green (before its review): start B9, B11, B14 the same early way on top of B2w; B2w review
-   by claude-sonnet-5-5.
-5. Then wave 3a (B3, B3s, B4, B5, B12, B11w) on B1b → 3b (B1p, B3x, B6, B7, B8, B10, B13, B9b, B11v) → 4 (Q1, Q2,
-   Q3, S1, V1) → H1. Builders: `--worktree new-child --base-branch Kav1n/feat-notenoughnotes-ipad-app`. Reuse idle
-   sessions with `--terminal` (add `--worktree path:<dir>` to move them) when fresh starts fail under load.
+0. On the server: read `docs/notes/server-handoff.md`. Before the first CI run, confirm the machine rules with the
+   owner: the CI cap, the Linux replacements for `scripts/env.ps1` and `scripts/ci-slot.ps1`, and the push method.
+1. Merge `Kav1n/b1a-ink-math` `--no-ff`, full CI on the merge (the first server baseline) → CP-5 → push → start
+   B1p (fresh opus, `b1p-pencil`, port 5886; ruling 8 carries B1a's R2-1 and R2-2) → tell B1b to merge.
+2. B2: focused re-check by a Claude reviewer → merge after a green CI → push → tell B2w and B1b "reviewed versions
+   merged".
+3. B2w: merge the feature branch, full CI, review (claude-sonnet-5-5), fix loop, merge. When its build is green,
+   start B9, B11 and B14 early on top of it.
+4. B1b: resume; merge the reviewed B1a, B2 and B2w as they land; final CI; review (gemini-4-carbon); merge.
+5. AM3b amendment pass and owner blocks (server-handoff §5), then the drafts of B13, B9b + B11v, B7, B10.
+6. Then wave 3a (B3, B3s, B4, B5, B12, B11w) on B1b → 3b (B1p, B3x, B6, B7, B8, B10, B13, B9b, B11v) → 4 (Q1, Q2,
+   Q3, S1, V1) → H1. Builders: `--worktree new-child --base-branch Kav1n/feat-notenoughnotes-ipad-app`.
 
 ## Blockers / questions for the user (ask only when work reaches them)
 - Google Cloud OAuth web client for Drive (needs the user's login) — at B11w Deliverable 9 (SP1 live spike).

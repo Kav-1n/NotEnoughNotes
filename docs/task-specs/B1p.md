@@ -198,3 +198,13 @@ on every paper of tokens §1.4 (white and OLED black included; the darkest light
 6. **Confirmed (P6):** tool 6 geometry; seedless page-anchored lattice and its equivariance exception; self-overlap;
    `bodyContours` / `bodyOnly`; `strokeTouches` on body contours only.
 7. **Logistics (P7):** as in the header; port 5886 reserved, no E2E; builds when B1a has merged.
+8. **B1a leftovers (added 2026-12-07 at the server move):** B1p also fixes Issues R2-1 (minor) and R2-2 (nit) from
+   "Second re-check (2026-12-07)" in `docs/notes/B1a-review.md` (its sections 2 and 4). B3 cannot take them: it
+   does not own `src/ink/**`.
+   - `isSimilarity` is false when `scale` is not finite.
+   - `bakeTransform` returns the input stroke unchanged when any raw mapped coordinate (before `clampPosition`), the
+     f32 scaled width (it must stay finite and > 0) or a baked shape parameter is not finite. A finite shape outside
+     ±2^44 keeps R1.6: the shape is dropped and the samples are clamped.
+   - `shapeSamples` returns null when its duration is not finite, and computes `(acc / perimeter) * duration`.
+   - Document both in `src/ink/README.md`. Add the reviewer's test from section 2 and a `shapeSamples` case with
+     `t = [-1e308, 1e308]`. Goldens and codec vectors stay unchanged.

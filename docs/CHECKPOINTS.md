@@ -133,3 +133,18 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - Push note: Git Credential Manager hung on a hidden prompt; the GitHub CLI credential helper works (STATUS).
 - In flight: B1a second re-check ctx_970f8930ae9a; B2 fixes ctx_3e6504c8b8ce; B2w ctx_5f2da81099b1; B1b
   ctx_9b5f3387ab28.
+
+## CP-4f — 2026-12-07 12:45 — wind-down on the laptop for the move to the Google Cloud server
+- The owner moved NotEnoughNotes and its coordinator to `google-cloud-orca-server` (Linux). From 12:16 no new worker
+  or task started; running workers finished their step or stopped, and committed. The coordinator pushed every branch
+  with the GitHub CLI credential helper (workers never push). Hand-off: `docs/notes/server-handoff.md`.
+- B1a second re-check PASS at `76c30da` (9/9; 0 blocker, 0 major). Its minor R2-1 and nit R2-2 become B1p's ruling 8,
+  because B3 does not own `src/ink/**`. Not merged on the laptop: the merge brings U1 P5's `src/ui` changes, so it
+  needs a full CI, which the server runs as its first baseline.
+- B2 fixes `8ca3345..b52c695`, full CI 9/9 on `b52c695` in 1377 s (one Playwright worker hung in teardown after the
+  last test; the coordinator stopped it and the runner reported that test as its designed skip); note `ce32159`.
+  Re-check next.
+- B2w built at `7a9d304` (gates green at `cbb281f`; full CI not run). B1b mid-work, stopped cleanly at `0d5a529`.
+- Also: the coordinator's briefs, rulings and the B1b seams copied into `docs/notes/server-handoff/`; `__pycache__/`
+  added to `.gitignore`.
+- Next (server): confirm the machine rules with the owner, then STATUS "Exact next steps".
