@@ -165,3 +165,12 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   same non-docs tree as that tested commit (`git diff ad791d7 HEAD -- . ':!docs'` empty), so no second CI was run.
 - Open nits (KNOWN_ISSUES / review note): uncaught `void flush()` in the hide handler; observers bind after step 7.
 - Next: B1b finishes editor route + E2E + CI; wave 2 (B9, B11, B14) may start now.
+
+## CP-5c — 2026-12-07 (B1b merged; wave 1 complete)
+- B1b engine core: built (Codex then Claude Sonnet after Codex's quota ended), full CI 9/9 (399 s); Sonnet review
+  FIX NEEDED (3 major: silent stroke drop when the page doc fails to open, in-flight stroke committed to a purged
+  notebook, missing editor-route tests; 3 minor, 1 nit); fixed, full CI 9/9 (384 s), Sonnet re-check PASS (`055689e`).
+  Note: reviewer and (part-)builder are both Claude, a deviation from the family rule, forced by Codex's quota window.
+- Merged without a second CI: the merge's non-docs tree equals the tested commit. Open: two-tab purge-mid-stroke E2E
+  not written; one minor (notice also fires on finger/pan down on an unavailable page); real-iPad checks (Q1).
+- Wave 1 (B0, B0t, U1, B1a, B2, B2w, B1b) is complete. B9 build in progress; B14, B11 next.
