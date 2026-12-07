@@ -70,6 +70,7 @@ const EXPECTED_APP_SERVICES_KEYS = [
   'exportNotebook',
   'extensions',
   'hlc',
+  'idle',
   'ids',
   'items',
   'library',

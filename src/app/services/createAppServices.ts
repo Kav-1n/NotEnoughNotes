@@ -25,6 +25,7 @@ import { t } from '@/ui/strings';
 import type { Router } from '../router';
 import { statusStore } from '../status';
 import { type BlobPins, createBlobPins } from './blobPins';
+import { createIdleGate, type IdleGate } from '../pwa'; // B14
 import { openDeviceSettings } from './device';
 import { exportNotebookFromMemory } from './exportNotebook';
 import { createSessionController } from './session';
@@ -62,6 +63,8 @@ export interface ServicesFoundation {
   readonly blobStore: BlobStore;
   readonly model: ModelContext;
   readonly blobPins: BlobPins;
+  /** B14: compose.ts creates the shared idle gate right after step 2 and hands it over before step 7. */
+  attachIdle(idle: IdleGate): void; // B14
   finishStep7(editor?: ReturnType<typeof createEditorRegistries>): Promise<AppServicesRuntime>;
 }
 
@@ -131,6 +134,8 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
   const storageActionsController = createStorageActionsController();
   const sessionController = createSessionController();
 
+  let attachedIdle: IdleGate | null = null; // B14
+
   return {
     scheduler,
     origins,
@@ -140,7 +145,13 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
     model,
     blobPins,
 
+    attachIdle(idle: IdleGate): void {
+      attachedIdle = idle; // B14
+    },
+
     async finishStep7(editor = createEditorRegistries()): Promise<AppServicesRuntime> {
+      // B14: services.idle (fallback only for callers that bypass compose(), e.g. unit tests)
+      const idle = attachedIdle ?? createIdleGate({ scheduler, docStore });
       // Composition step 7 [B2w]: open `lib` and `prefs` docs + load device-only settings before router starts
       const [libDoc, prefsDoc, deviceResult] = await (async () => {
         try {
@@ -254,6 +265,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
         disposePromise = (async () => {
           // 1. Unsubscribe feeds and listeners
           statusFeeds.dispose();
+          idle.dispose(); // B14
           unsubVisibility();
           win?.removeEventListener('pagehide', markPageHide, { capture: true });
           win?.removeEventListener('pagehide', onPageHide);
@@ -312,6 +324,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
         storageActions: storageActionsController.storageActions,
         blobPins,
         exportNotebook: runExportNotebook,
+        idle, // B14
         dispose,
       };
 

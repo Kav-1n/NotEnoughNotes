@@ -1,0 +1,72 @@
+.card {
+  position: fixed;
+  inset-block-end: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  inset-inline: auto;
+  inset-inline-end: calc(var(--space-4) + env(safe-area-inset-right, 0px));
+  z-index: var(--z-toast);
+  box-sizing: border-box;
+  inline-size: min(440px, calc(100vw - 40px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-backdrop);
+  box-shadow: var(--shadow-lg), var(--glass-inner-highlight);
+  color: var(--text-primary);
+}
+
+:root[data-width='compact'] .card {
+  inset-inline: var(--space-5);
+  inline-size: auto;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: 1.3;
+}
+
+.body,
+.benefits,
+.steps {
+  margin: 0;
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+}
+
+.benefits {
+  padding-inline-start: var(--space-5);
+}
+
+.steps {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--text-primary);
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}

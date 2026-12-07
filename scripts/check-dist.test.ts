@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CSP_POLICY } from './csp.ts';
+import { CSP_POLICY, formatHeadersFile } from './csp.ts';
 import {
   auditDistDirectory,
   extractCspMetaContents,
   scanTextForForbiddenTokens,
+  validateHeadersFile,
 } from './check-dist.ts';
 
 const tempDirs: string[] = [];
@@ -53,6 +54,7 @@ function createCompliantFixtureDist(): string {
     'utf-8',
   );
   fs.writeFileSync(path.join(dir, '.vite', 'manifest.json'), '{}', 'utf-8');
+  fs.writeFileSync(path.join(dir, '_headers'), formatHeadersFile(), 'utf-8');
   fs.writeFileSync(
     path.join(dir, 'sw.js'),
     'self.__WB_MANIFEST = [{"url":"index.html","revision":"1"}];',
@@ -79,6 +81,19 @@ afterEach(() => {
 });
 
 describe('scripts/check-dist.ts', () => {
+  it('validates the generated _headers file', () => {
+    expect(validateHeadersFile(formatHeadersFile(), ['index.html'])).toEqual([]);
+    expect(validateHeadersFile(null, [])).toHaveLength(1);
+    expect(validateHeadersFile('/*\n  X: y\n', [])).not.toEqual([]);
+    expect(validateHeadersFile(formatHeadersFile(), ['_headers'])).toHaveLength(1);
+  });
+
+  it('fails an audit when dist/_headers is missing', () => {
+    const dir = createCompliantFixtureDist();
+    fs.rmSync(path.join(dir, '_headers'));
+    expect(auditDistDirectory(dir).errors.join('\n')).toContain('_headers');
+  });
+
   it('extracts CSP meta content regardless of attribute order', () => {
     const htmlA = `<meta http-equiv="Content-Security-Policy" content="${CSP_POLICY}">`;
     const htmlB = `<meta content="${CSP_POLICY}" http-equiv='Content-Security-Policy' />`;
