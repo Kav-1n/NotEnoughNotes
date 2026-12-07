@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Shape recognition and regeneration (B1a Â§5, ADR-0002 Â§7). `recognizeShape` finds corners
  * with ShortStraw (Wolin, Eoff, Hammond 2008) and fits lines, vertices and ellipses by least
  * squares. `shapeSamples` turns a fit back into a stroke B3 stores under the raw stroke's id.
