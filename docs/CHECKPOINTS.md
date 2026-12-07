@@ -106,3 +106,18 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - Next: U1 and B1a re-checks and merges (CP-5); B2 review and merge; then B2w and wave 2. V1 picks up the 11-settings
   hold range (400–1200 ms), the 05-pages drawer (320 pt, no Rotate or "Move to another notebook" rows) and the More
   menu Record/Focus grouping.
+
+## CP-4d — 2026-12-07 11:55 — Orca restart recovered; CI queue; remote push rule
+- An Orca restart (between 10:00 and 11:15) ended every worker and killed its CI runs and timers. No work was lost:
+  worktrees and branches were untouched, and the user also snapshotted uncommitted files into `wip/*` branches
+  (never merged). `orchestration send` revived all six dispatches with a re-run handoff (B1a fix ctx_607e0cdab171,
+  B1b ctx_9b5f3387ab28, B2 fix ctx_3e6504c8b8ce, B2w ctx_5f2da81099b1, U1 P5 ctx_305b0ab18496, B6/B8 rulings
+  ctx_1edbbb60ce90).
+- Landed: B1p + B3x specs ruled `1a718fd`; CI queue `scripts/ci-slot.ps1` `cd52053` (two OS-held slot locks that free
+  themselves when a holder dies, a turnstile so waiters keep their place, UTF-8 logs, `-Status`).
+- Decisions (user): at most 2 full CI/E2E runs machine-wide with `E2E_WORKERS=2`; `origin` =
+  `github.com/Kav-1n/NotEnoughNotes` (private); the coordinator pushes the feature branch after each merge, workers
+  never push. Target moves to ≈ 2026-12-09 evening (± 1 day): about 2 h lost to the restart, and the CI cap
+  serialises merges, partly offset by the other project leaving this machine.
+- Next: B1a CI then its focused re-check and merge (CP-5, then push); B2 fixes and re-check; U1 P5 review and merge;
+  B2w build; B6/B8 rulings then the amendment pass and the B7, B10, B13, B9b and B11v drafts.

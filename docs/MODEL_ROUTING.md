@@ -40,6 +40,10 @@
 - ≤ 4 workers started per batch; ≤ ~6 live at once (quota is shared with other projects on this machine:
   a fitness app and a Purdue study project run their own agents concurrently).
 - Each build worker gets its own `new-child` worktree and a distinct port range (see build specs).
+- **Full CI/E2E (user rule, 2026-12-07): at most 2 runs at once, machine-wide.** The 8-project Playwright matrix
+  saturates this 12-thread, 16 GB laptop and brings back WebKit timeouts. Every `npm run ci`, `npm run e2e` and
+  multi-project Playwright run goes through `scripts/ci-slot.ps1 -Port <port>` (chinook path), which queues the third
+  run and sets `E2E_WORKERS=2`. The fitness app (Castiron) is moving to a cloud VM, freeing CPU for this project.
 
 ## Quota log (append; `agy usage` shows *remaining* %)
 | When (EST) | Antigravity | Claude Code (Pro) | Notes |

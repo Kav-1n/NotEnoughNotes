@@ -31,6 +31,11 @@ Drive. Today is 2026-12-07.
   don't match `@playwright/test` 1.65.2, run `npx playwright install webkit chromium`.
 - Other worktrees and projects run dev servers and Playwright at the same time. Ports come from `scripts/port.ts`
   (5310–5809, derived from your checkout path). If a port is still taken, set your own (`$env:E2E_PORT = 5850`).
+- **At most 2 full CI/E2E runs at once on this machine (user rule).** Run every `npm run ci`, `npm run e2e` and
+  multi-project Playwright run through the queue, from your worktree root, in the background:
+  `powershell -NoProfile -NonInteractive -File C:\Users\kav1n\orca\workspaces\NotEnoughNotes\chinook\scripts\ci-slot.ps1
+  -Port <your port>` (one line; `-Command 'npm run ci -- --from e2e'` resumes from a stage, `-Status` lists the
+  holders). It sets `E2E_WORKERS=2`; set it yourself on any other Playwright run.
 - No Docker, WSL, Mac or iPad. No logins of any kind (Google, GitHub, Apple): if something needs one, stop and
   report it.
 - **Never use ChatGPT, Codex or GitHub Copilot** in any form (user's rule).

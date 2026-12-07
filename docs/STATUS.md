@@ -1,8 +1,20 @@
 # STATUS (coordinator-owned) — read this second, after AGENTS.md
 
-**Phase:** 4 — Build (wave-1 fix loops, early starts of B2w and B1b, wave-3b specs) · **Last checkpoint:** CP-4c
-(2026-12-07 07:30) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` · **Target:** feature-complete, tested PWA ≈
-2026-12-09 midday
+**Phase:** 4 — Build (wave-1 fix loops, early starts of B2w and B1b, wave-3b specs) · **Last checkpoint:** CP-4d
+(2026-12-07 11:55, Orca restart recovered) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed to `origin`)
+· **Target:** feature-complete, tested PWA ≈ 2026-12-09 evening (± 1 day)
+
+## Machine rules (user, 2026-12-07)
+- **At most 2 full CI/E2E runs at once, machine-wide.** Every `npm run ci`, `npm run e2e` and multi-project
+  Playwright run goes through `scripts/ci-slot.ps1` (call it by its chinook path from any worktree root:
+  `powershell -NoProfile -NonInteractive -File <chinook>\scripts\ci-slot.ps1 -Port <port>`; `-Status` lists
+  holders). It sets `E2E_WORKERS=2`. Every brief and handoff says so.
+- **Remote:** `origin` = `https://github.com/Kav-1n/NotEnoughNotes` (private). After each merge into the feature
+  branch the coordinator pushes it (`git push --no-verify origin Kav1n/feat-notenoughnotes-ipad-app`; if Git
+  Credential Manager prompts, add `-c credential.helper= -c 'credential.helper=!gh auth git-credential'`). Workers
+  never push.
+- **Restart recovery:** an Orca restart (10:00–11:15) killed every worker and its CI. `orchestration send` to each
+  dispatch revived it (11:55). Snapshot branches `wip/*` exist; never merge them.
 
 ## Where we are
 - Research R1–R6, ADRs 0001–0007, the PRD, `docs/ARCHITECTURE.md` and design (D1, D2, D2f) are done and accepted.
@@ -32,7 +44,8 @@
 - **Specs ready:** B9, B11, B14 (wave 2); B3, B3s, B4, B5, B11w, B12 (wave 3a). AM3a companion amendments landed
   (`docs/notes/amend-w3a.md`).
 - **Wave-3b specs** (common rules in the coordinator scratch `w3b-common.txt`): B1p + B3x ruled (P1–P7, X1–X12;
-  stickers moved to a new B3e after wave 3b); B6 + B8 rulings ctx_1edbbb60ce90 being applied (session e9e45add).
+  stickers moved to a new B3e after wave 3b); B6 + B8 rulings ctx_1edbbb60ce90 being applied (session e9e45add),
+  including the 10:05 I3/I8 correction (stored images JPEG/PNG only, metadata stripped; ADR-0005 §7 amendment due).
   Next batches: B13, B9b + B11v, B7, B10. Before wave 3b builds, the coordinator pre-creates empty wave-3b owner
   blocks in shared files and runs one amendment pass (B1b seams, B3/B3s/B12 clipboard and tape exceptions,
   ADR-0006 §5 actions, PRD owners, KNOWN_ISSUES, V1 backlog).
