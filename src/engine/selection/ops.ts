@@ -1,0 +1,207 @@
+/** Pure-ish selection operations: each write is ONE `pages.edit` run (one undo step). */
+import {
+  bakeTransform,
+  decodeStroke,
+  encodeStroke,
+  lassoAreaFraction,
+  lassoSelectsStroke,
+  TOOL,
+  type StrokeData,
+} from '@/ink';
+import type { Matrix, Point, Rect } from '@/lib/pure/geometry';
+import type { ItemRecord } from '@/model';
+import { TAP_TOLERANCE_PT } from './constants';
+import { isHandwriting, type LassoFilters, type SelectionController } from './state';
+import type { SelectionEnv } from './index';
+
+export const LASSO_AREA_FRACTION = 0.5;
+
+export function rectQuad(r: Rect): Point[] {
+  return [
+    { x: r.x, y: r.y },
+    { x: r.x + r.w, y: r.y },
+    { x: r.x + r.w, y: r.y + r.h },
+    { x: r.x, y: r.y + r.h },
+  ];
+}
+
+function itemAllowed(kind: string, filters: LassoFilters): boolean {
+  return kind === 'text' ? filters.typedText : filters.images;
+}
+
+/** What a closed lasso `path` (page pt) selects on `pageId`: ink by B1a's 60% rule, items by area (D3 strokes never). */
+export function lassoHits(
+  env: SelectionEnv,
+  pageId: string,
+  path: readonly Point[],
+  filters: LassoFilters,
+): { strokeIds: string[]; itemIds: string[] } {
+  const page = env.pages.page(pageId);
+  const strokeIds: string[] = [];
+  const itemIds: string[] = [];
+  if (page === null || path.length < 3) {
+    return { strokeIds, itemIds };
+  }
+  if (filters.handwriting) {
+    for (const id of page.strokeIds()) {
+      const stroke = env.hit.stroke(pageId, id);
+      if (stroke === null || stroke.tool === TOOL.tape || !isHandwriting(stroke.tool)) {
+        continue;
+      }
+      if (lassoSelectsStroke(path, stroke)) {
+        strokeIds.push(id);
+      }
+    }
+  }
+  for (const item of page.items()) {
+    if (page.isDeleted(item.id) || !itemAllowed(item.kind, filters)) {
+      continue;
+    }
+    const kind = env.items.get(item.kind);
+    if (kind !== undefined && lassoAreaFraction(path, rectQuad(kind.bounds(item))) >= LASSO_AREA_FRACTION) {
+      itemIds.push(item.id);
+    }
+  }
+  return { strokeIds, itemIds };
+}
+
+/** Tap hit-test: top-most item first, else top-most valid, non-tape stroke. */
+export function hitAt(
+  env: SelectionEnv,
+  pageId: string,
+  at: Point,
+): { itemId: string | null; strokeId: string | null } {
+  const item = env.hit
+    .itemsAt(pageId, at, TAP_TOLERANCE_PT)
+    .find((rec) => env.items.get(rec.kind) !== undefined);
+  if (item !== undefined) {
+    return { itemId: item.id, strokeId: null };
+  }
+  for (const id of env.hit.strokesAt(pageId, at, TAP_TOLERANCE_PT)) {
+    const stroke = env.hit.stroke(pageId, id);
+    if (stroke !== null && stroke.tool !== TOOL.tape) {
+      return { itemId: null, strokeId: id };
+    }
+  }
+  return { itemId: null, strokeId: null };
+}
+
+function decode(bytes: Uint8Array | null): StrokeData | null {
+  if (bytes === null) {
+    return null;
+  }
+  const r = decodeStroke(bytes);
+  return r.ok ? r.stroke : null;
+}
+
+/** Bakes `m` into every selected stroke (same ids) and routes items through `ItemKind.transform`, in ONE run. */
+export function applyMatrixToSelection(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  m: Matrix,
+  label: string,
+): boolean {
+  const sel = ctrl.api.get();
+  if (sel.empty || sel.pageId === null) {
+    return false;
+  }
+  const pageId = sel.pageId;
+  const res = env.pages.edit(pageId, label, (page) => {
+    for (const id of sel.strokeIds) {
+      const stroke = decode(page.stroke(id));
+      if (stroke !== null) {
+        page.setStroke(id, encodeStroke(bakeTransform(stroke, m)));
+      }
+    }
+    for (const id of sel.itemIds) {
+      const rec: ItemRecord | null = page.item(id);
+      const kind = rec === null ? undefined : env.items.get(rec.kind);
+      if (rec !== null && kind !== undefined) {
+        page.updateItem(id, kind.transform(rec, m));
+      }
+    }
+    return true;
+  });
+  ctrl.refresh();
+  return res !== null;
+}
+
+export function deleteSelection(env: SelectionEnv, ctrl: SelectionController, label: string): boolean {
+  const sel = ctrl.api.get();
+  if (sel.empty || sel.pageId === null) {
+    return false;
+  }
+  const res = env.pages.edit(sel.pageId, label, (page) => {
+    for (const id of sel.strokeIds) {
+      page.deleteStroke(id);
+    }
+    for (const id of sel.itemIds) {
+      page.deleteItem(id);
+    }
+    return true;
+  });
+  if (res !== null) {
+    ctrl.api.clear();
+  }
+  return res !== null;
+}
+
+/** Recolours ink strokes only (never tape); a mixed selection changes pens only. */
+export function recolorSelection(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  color: string,
+  label: string,
+): boolean {
+  return restyle(env, ctrl, label, (s) => ({ ...s.style, color }));
+}
+
+export function reweightSelection(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  width: number,
+  label: string,
+): boolean {
+  return restyle(env, ctrl, label, (s) => ({ ...s.style, width }));
+}
+
+function restyle(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  label: string,
+  style: (s: StrokeData) => StrokeData['style'],
+): boolean {
+  const sel = ctrl.api.get();
+  if (sel.empty || sel.pageId === null || !sel.hasInk) {
+    return false;
+  }
+  const res = env.pages.edit(sel.pageId, label, (page) => {
+    let changed = 0;
+    for (const id of sel.strokeIds) {
+      const stroke = decode(page.stroke(id));
+      if (stroke !== null && stroke.tool !== TOOL.tape) {
+        page.setStroke(id, encodeStroke({ ...stroke, style: style(stroke) }));
+        changed += 1;
+      }
+    }
+    return changed;
+  });
+  ctrl.refresh();
+  return res !== null && res.value > 0;
+}
+
+export function selectAll(env: SelectionEnv, ctrl: SelectionController, pageId: string): void {
+  const page = env.pages.page(pageId);
+  if (page === null) {
+    return;
+  }
+  const strokeIds = page.strokeIds().filter((id) => {
+    const s = env.hit.stroke(pageId, id);
+    return s !== null && s.tool !== TOOL.tape;
+  });
+  const itemIds = page
+    .items()
+    .filter((rec) => !page.isDeleted(rec.id) && env.items.get(rec.kind) !== undefined)
+    .map((rec) => rec.id);
+  ctrl.api.set({ empty: strokeIds.length + itemIds.length === 0, pageId, strokeIds, itemIds });
+}

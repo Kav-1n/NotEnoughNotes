@@ -1,8 +1,6 @@
 /**
- * Selection install stub (B1b item 1, S1). **Owner: B3s**, who replaces this file whole.
- *
- * `createEngine` calls `installSelection` once per engine. `null` means not installed: the engine keeps its empty
- * `SelectionApi` stub and no pointer interceptor.
+ * Selection install (B3s). `createEngine` calls `installSelection` once per engine. It owns the selection state,
+ * the pointer interceptor (lasso claims), the engine actions, and the `lasso` tool factory's shared controller.
  */
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
@@ -21,8 +19,16 @@ import type {
   PagesApi,
   PointerInterceptor,
   SelectionApi,
+  ToolPointer,
   ToolRegistry,
 } from '../types';
+import { createInterceptor } from './claims';
+import { createSelectionState } from './state';
+import { selectAtPoint } from './tap';
+
+export { selectionExtension } from './extension';
+export { lassoToolFactory } from './lasso';
+export { transformMeasureFixture } from './transform';
 
 export interface SelectionEnv {
   readonly tools: ToolRegistry;
@@ -56,6 +62,37 @@ export interface SelectionInstall {
   destroy(): void;
 }
 
-export function installSelection(_env: SelectionEnv): SelectionInstall | null {
-  return null;
+export function installSelection(env: SelectionEnv): SelectionInstall {
+  const ctrl = createSelectionState({
+    pages: env.pages,
+    items: env.items,
+    onChange: () => {
+      env.actions.changed();
+    },
+  });
+  const onTap = (p: ToolPointer): void => {
+    selectAtPoint(env, ctrl, { pageId: p.pageId, at: p.at }, p.pointerType, {
+      screen: 'editor',
+      source: 'gesture',
+      point: p.client,
+    });
+  };
+  const offInterceptor = env.setPointerInterceptor(createInterceptor({ env, ctrl, onTap }));
+  ctrl.bindEnv(env);
+  // Page edits (undo, redo, remote) can remove selected ids or move bounds: keep the snapshot true.
+  const offPages = env.pages.subscribe(() => {
+    ctrl.refresh();
+  });
+  const offHistory = env.history.subscribe(() => {
+    ctrl.refresh();
+  });
+  return {
+    selection: ctrl.api,
+    destroy() {
+      offInterceptor();
+      offPages();
+      offHistory();
+      ctrl.destroy();
+    },
+  };
 }

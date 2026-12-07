@@ -7,6 +7,7 @@
 import type {
   Outline,
   PointerReading,
+  ShapeFit,
   PointerType,
   StrokeData,
   StrokeStyle,
@@ -33,6 +34,7 @@ import type {
 } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { ActionContext, ActionRegistry } from './actions/types';
+import type { SelectionStrings } from './selection/strings';
 
 export type { Point, Rect, Matrix, Unsubscribe };
 
@@ -286,17 +288,32 @@ export interface ToolSettingsApi {
   // endregion B3
 }
 
-export interface SelectionSnapshot {
+/** What a caller hands to `SelectionApi.set` (the page and the ids); B3s derives the rest. */
+export interface SelectionInput {
   readonly empty: boolean;
   readonly pageId: string | null;
   readonly strokeIds: readonly string[];
   readonly itemIds: readonly string[];
 }
 
+/** The `selection` topic snapshot (B3s item 1). Reference-stable between changes. */
+export interface SelectionSnapshot extends SelectionInput {
+  /** Union of the selected strokes' and items' page-pt bounds; `null` when empty. */
+  readonly bounds: Rect | null;
+  /** Item kinds in the selection (`'ink'` is not listed; see `hasInk`). */
+  readonly kinds: readonly string[];
+  readonly hasInk: boolean;
+  /** The snapped shape of a single selected shape stroke (vertex handles), else `null`. */
+  readonly shape: ShapeFit | null;
+  readonly phase: 'idle' | 'lasso' | 'transform';
+  /** Any lasso filter is off. */
+  readonly filtersActive: boolean;
+}
+
 /** Typed stub until B3s's `installSelection` supplies one (always empty). */
 export interface SelectionApi {
   get(): SelectionSnapshot;
-  set(selection: SelectionSnapshot): void;
+  set(selection: SelectionInput): void;
   clear(): void;
   /** Serialisable value stored in history meta. */
   toMeta(): unknown;
@@ -458,6 +475,8 @@ export interface EngineStrings {
   // region B3
   // endregion B3
   // region B3s
+  /** Selection strings; optional so fixtures need not supply them (B3s falls back to English defaults). */
+  readonly selection?: SelectionStrings;
   // endregion B3s
   // region B5
   // endregion B5

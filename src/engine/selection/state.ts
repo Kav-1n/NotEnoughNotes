@@ -1,0 +1,292 @@
+/**
+ * Selection state (B3s item 1): one selection per engine, on one page. `get()` returns a reference-stable
+ * snapshot that only changes when the selection, its geometry, the phase or the filters change.
+ */
+import { decodeStroke, strokeBounds, TOOL } from '@/ink';
+import type { ItemRecord } from '@/model';
+import { createEmitter } from '@/lib/emitter';
+import { union, type Rect } from '@/lib/pure/geometry';
+import type {
+  ItemKindRegistry,
+  PagesApi,
+  PasteSource,
+  SelectionApi,
+  SelectionInput,
+  SelectionSnapshot,
+  TapEvent,
+  Unsubscribe,
+} from '../types';
+import type { SelectionEnv } from './index';
+
+export interface LassoFilters {
+  readonly handwriting: boolean;
+  readonly typedText: boolean;
+  readonly images: boolean;
+}
+
+export const DEFAULT_LASSO_FILTERS: LassoFilters = Object.freeze({
+  handwriting: true,
+  typedText: true,
+  images: true,
+});
+
+export type SelectionPhase = SelectionSnapshot['phase'];
+
+const EMPTY: SelectionSnapshot = Object.freeze({
+  empty: true,
+  pageId: null,
+  strokeIds: Object.freeze([]),
+  itemIds: Object.freeze([]),
+  bounds: null,
+  kinds: Object.freeze([]),
+  hasInk: false,
+  shape: null,
+  phase: 'idle',
+  filtersActive: false,
+});
+
+/** The engine-internal side of the selection: everything the tools, claims and actions share. */
+export interface SelectionController {
+  readonly api: SelectionApi;
+  phase(): SelectionPhase;
+  setPhase(phase: SelectionPhase): void;
+  lassoActive(): boolean;
+  setLassoActive(active: boolean): void;
+  filters(): LassoFilters;
+  setFilters(filters: LassoFilters): void;
+  /** Recomputes bounds and drops ids that no longer exist (after undo, remote edits, deletes). */
+  refresh(): void;
+  /** The install's env, bound by `installSelection` so engine extensions can share it. */
+  bindEnv(env: SelectionEnv): void;
+  env(): SelectionEnv | null;
+  setAnnouncer(fn: (message: string) => void): void;
+  announce(message: string): void;
+  tapHandlers(): readonly ((tap: TapEvent) => boolean)[];
+  pasteSources(): readonly PasteSource[];
+  destroy(): void;
+}
+
+const controllers = new WeakMap<SelectionApi, SelectionController>();
+
+/** The controller behind a `SelectionApi` made by `createSelectionState`, else `undefined` (the engine stub). */
+export function controllerFor(api: SelectionApi): SelectionController | undefined {
+  return controllers.get(api);
+}
+
+export interface SelectionStateDeps {
+  readonly pages: PagesApi;
+  readonly items: ItemKindRegistry;
+  readonly onChange: () => void;
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+export function createSelectionState(deps: SelectionStateDeps): SelectionController {
+  const changed = createEmitter();
+  const tapHandlers: ((tap: TapEvent) => boolean)[] = [];
+  const pasteSources: PasteSource[] = [];
+  let input = { pageId: null as string | null, strokeIds: [] as string[], itemIds: [] as string[] };
+  let phase: SelectionPhase = 'idle';
+  let lassoActive = false;
+  let filters = DEFAULT_LASSO_FILTERS;
+  let snapshot: SelectionSnapshot = EMPTY;
+  let bound: SelectionEnv | null = null;
+  let announcer: (message: string) => void = () => undefined;
+
+  const compute = (): SelectionSnapshot => {
+    const { pageId } = input;
+    const page = pageId === null ? null : deps.pages.page(pageId);
+    let strokeIds = input.strokeIds;
+    let itemIds = input.itemIds;
+    let bounds: Rect | null = null;
+    let hasInk = false;
+    let shape: SelectionSnapshot['shape'] = null;
+    const kinds = new Set<string>();
+    if (page !== null) {
+      const live = new Set(page.strokeIds());
+      const strokes: { id: string; rect: Rect; shape: SelectionSnapshot['shape'] }[] = [];
+      for (const id of strokeIds) {
+        const bytes = live.has(id) ? page.stroke(id) : null;
+        const decoded = bytes === null ? null : decodeStroke(bytes);
+        if (decoded?.ok === true) {
+          strokes.push({ id, rect: strokeBounds(decoded.stroke), shape: decoded.stroke.shape ?? null });
+        }
+      }
+      const items = itemIds
+        .map((id) => page.item(id))
+        .filter((rec): rec is ItemRecord => rec !== null && !page.isDeleted(rec.id));
+      strokeIds = strokes.map((s) => s.id);
+      itemIds = items.map((rec) => rec.id);
+      for (const s of strokes) {
+        bounds = bounds === null ? s.rect : union(bounds, s.rect);
+        hasInk = true;
+      }
+      for (const rec of items) {
+        const kind = deps.items.get(rec.kind);
+        if (kind !== undefined) {
+          const rect = kind.bounds(rec);
+          bounds = bounds === null ? rect : union(bounds, rect);
+          kinds.add(rec.kind);
+        }
+      }
+      if (strokes.length === 1 && items.length === 0) {
+        shape = strokes[0]?.shape ?? null;
+      }
+    } else {
+      strokeIds = [];
+      itemIds = [];
+    }
+    const empty = strokeIds.length === 0 && itemIds.length === 0;
+    if (empty && phase !== 'lasso') {
+      phase = 'idle';
+    }
+    const filtersActive = !(filters.handwriting && filters.typedText && filters.images);
+    if (empty) {
+      return phase === EMPTY.phase && !filtersActive
+        ? EMPTY
+        : Object.freeze({ ...EMPTY, phase, filtersActive });
+    }
+    return Object.freeze({
+      empty: false,
+      pageId,
+      strokeIds: Object.freeze(strokeIds),
+      itemIds: Object.freeze(itemIds),
+      bounds,
+      kinds: Object.freeze([...kinds]),
+      hasInk,
+      shape,
+      phase,
+      filtersActive,
+    });
+  };
+
+  const same = (a: SelectionSnapshot, b: SelectionSnapshot): boolean =>
+    a.empty === b.empty &&
+    a.pageId === b.pageId &&
+    a.phase === b.phase &&
+    a.hasInk === b.hasInk &&
+    a.filtersActive === b.filtersActive &&
+    a.shape === b.shape &&
+    sameIds(a.strokeIds, b.strokeIds) &&
+    sameIds(a.itemIds, b.itemIds) &&
+    sameIds(a.kinds, b.kinds) &&
+    JSON.stringify(a.bounds) === JSON.stringify(b.bounds);
+
+  const publish = (): void => {
+    const next = compute();
+    input = {
+      pageId: next.pageId,
+      strokeIds: [...next.strokeIds],
+      itemIds: [...next.itemIds],
+    };
+    if (same(snapshot, next)) {
+      return;
+    }
+    snapshot = next;
+    changed.emit();
+    deps.onChange();
+  };
+
+  const set = (selection: SelectionInput): void => {
+    input = {
+      pageId: selection.pageId,
+      strokeIds: [...selection.strokeIds],
+      itemIds: [...selection.itemIds],
+    };
+    publish();
+  };
+
+  const api: SelectionApi = {
+    get: () => snapshot,
+    set,
+    clear: () => {
+      set({ empty: true, pageId: null, strokeIds: [], itemIds: [] });
+    },
+    toMeta: () => ({
+      pageId: input.pageId,
+      strokeIds: [...input.strokeIds],
+      itemIds: [...input.itemIds],
+    }),
+    restore: (meta) => {
+      const m = meta as Partial<{ pageId: unknown; strokeIds: unknown; itemIds: unknown }> | null;
+      if (
+        m === null ||
+        typeof m !== 'object' ||
+        typeof m.pageId !== 'string' ||
+        !Array.isArray(m.strokeIds) ||
+        !Array.isArray(m.itemIds)
+      ) {
+        set({ empty: true, pageId: null, strokeIds: [], itemIds: [] });
+        return;
+      }
+      set({
+        empty: false,
+        pageId: m.pageId,
+        strokeIds: m.strokeIds.filter((id): id is string => typeof id === 'string'),
+        itemIds: m.itemIds.filter((id): id is string => typeof id === 'string'),
+      });
+    },
+    subscribe: (cb) => changed.subscribe(cb),
+    registerPasteSource: (source): Unsubscribe => {
+      pasteSources.push(source);
+      return () => {
+        const i = pasteSources.indexOf(source);
+        if (i >= 0) {
+          pasteSources.splice(i, 1);
+        }
+      };
+    },
+    registerTapHandler: (handler): Unsubscribe => {
+      tapHandlers.unshift(handler);
+      return () => {
+        const i = tapHandlers.indexOf(handler);
+        if (i >= 0) {
+          tapHandlers.splice(i, 1);
+        }
+      };
+    },
+  };
+
+  const controller: SelectionController = {
+    api,
+    phase: () => phase,
+    setPhase: (next) => {
+      phase = next;
+      publish();
+    },
+    lassoActive: () => lassoActive,
+    setLassoActive: (active) => {
+      lassoActive = active;
+    },
+    filters: () => filters,
+    setFilters: (next) => {
+      filters = next;
+      publish();
+    },
+    refresh: publish,
+    bindEnv: (e) => {
+      bound = e;
+    },
+    env: () => bound,
+    setAnnouncer: (fn) => {
+      announcer = fn;
+    },
+    announce: (message) => {
+      announcer(message);
+    },
+    tapHandlers: () => tapHandlers,
+    pasteSources: () => pasteSources,
+    destroy: () => {
+      controllers.delete(api);
+    },
+  };
+  controllers.set(api, controller);
+  return controller;
+}
+
+/** Whether a stroke counts as handwriting for the lasso filter (every tool except tape, D3). */
+export function isHandwriting(tool: number): boolean {
+  return tool !== TOOL.tape;
+}

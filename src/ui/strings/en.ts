@@ -617,6 +617,56 @@ export const en = {
   // region B3
   // endregion B3
   // region B3s
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.paste': 'Paste',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.selectAll': 'Select all',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.cancel': 'Cancel selection gesture',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.clear': 'Clear selection',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.select': 'Select',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.nudge': 'Nudge',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.moveHere': 'Move here',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.rotateLeft': 'Rotate left 90°',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.rotateRight': 'Rotate right 90°',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.size': 'Size',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'editor.contextMenu': 'Canvas menu',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.cleared': 'Selection cleared',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.barLabel': 'Selection actions',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.moveHerePrompt': 'Tap where the selection should go',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.pasteSkipped': 'Some items could not be pasted into this notebook',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.pasteFailed': "Couldn't paste",
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.nothingToPaste': 'Nothing to paste',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.degrees': '{value}°',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'toolOptions.lassoTitle': 'Lasso',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'toolOptions.lassoDescription': 'Draw around ink and objects to select them.',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'toolOptions.lassoHandwriting': 'Handwriting',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'toolOptions.lassoTypedText': 'Typed text',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'toolOptions.lassoImages': 'Images',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'editor.insertTextBox': 'Insert text box',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'editor.insertImage': 'Insert image',
   // endregion B3s
   // region B3x
   // endregion B3x
