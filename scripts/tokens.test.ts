@@ -57,11 +57,19 @@ describe('scripts/tokens.ts', () => {
     expect(tsA).toContain("brandSubtitle: 'Made by Kav1n'");
   });
 
-  it('covers 100% of specimen CSS custom properties without missing any', () => {
+  it('covers 100% of specimen CSS custom properties without missing any (raw and formatted)', () => {
     const css = generateTokensCss(TOKENS_JSON);
     const report = compareWithSpecimen(css, SPECIMEN_CSS);
     expect(report.missingInGenerated).toEqual([]);
     // Only the known tokens.json vs hand-made specimen alpha discrepancies exist (2 border-glass + 12 highlighter alphas).
     expect(report.valueDifferences).toHaveLength(14);
+
+    const committedCss = fs.readFileSync(
+      path.join(ROOT_DIR, 'src', 'design', 'tokens.css'),
+      'utf-8',
+    );
+    const formattedReport = compareWithSpecimen(committedCss, SPECIMEN_CSS);
+    expect(formattedReport.missingInGenerated).toEqual([]);
+    expect(formattedReport.valueDifferences).toHaveLength(14);
   });
 });

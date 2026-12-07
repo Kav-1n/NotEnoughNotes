@@ -968,13 +968,13 @@ export function parseCssVariablesByScope(css: string): Map<string, Map<string, s
   const scopes = new Map<string, Map<string, string>>();
 
   function recordBlock(scopeKey: string, body: string): void {
-    const normalizedScope = scopeKey.replace(/\s+/g, ' ').trim();
+    const normalizedScope = scopeKey.replaceAll("'", '"').replace(/\s+/g, ' ').trim();
     const map = scopes.get(normalizedScope) ?? new Map<string, string>();
     const declRe = /(--[A-Za-z0-9-]+)\s*:\s*([^;]+);/g;
     let m: RegExpExecArray | null;
     while ((m = declRe.exec(body)) !== null) {
       if (m[1] && m[2]) {
-        map.set(m[1].trim(), m[2].trim());
+        map.set(m[1].trim(), m[2].replace(/\s+/g, ' ').trim());
       }
     }
     if (map.size > 0) {
@@ -1022,6 +1022,18 @@ export function parseCssVariablesByScope(css: string): Map<string, Map<string, s
   return scopes;
 }
 
+function normalizeCssValue(val: string): string {
+  return val
+    .replaceAll("'", '"')
+    .replace(/\s+/g, ' ')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .trim()
+    .replace(/#([0-9a-fA-F]{3,8})\b/g, (_, hex: string) => `#${hex.toUpperCase()}`)
+    .replace(/\b(\d+\.\d*?[1-9])0+\b/g, '$1')
+    .replace(/\b(\d+)\.0+\b/g, '$1');
+}
+
 export function compareWithSpecimen(generatedCss: string, specimenCss: string): SpecimenDiffReport {
   const genScopes = parseCssVariablesByScope(generatedCss);
   const specScopes = parseCssVariablesByScope(specimenCss);
@@ -1047,7 +1059,7 @@ export function compareWithSpecimen(generatedCss: string, specimenCss: string): 
       const genVal = genVars.get(prop);
       if (genVal === undefined) {
         missingInGenerated.push({ scope, prop, specimen: specVal });
-      } else if (genVal !== specVal) {
+      } else if (normalizeCssValue(genVal) !== normalizeCssValue(specVal)) {
         valueDifferences.push({ scope, prop, generated: genVal, specimen: specVal });
       }
     }
