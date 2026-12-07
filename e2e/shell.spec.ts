@@ -136,8 +136,10 @@ test('[APP-1] registers service worker and precaches index.html', async ({ page 
       };
     };
     const reg = await g.navigator.serviceWorker.ready;
-    // Wait briefly if workbox precache population is still completing during activate
-    const deadline = Date.now() + 10_000;
+    // navigator.serviceWorker.ready resolves as soon as reg.active exists (which may still be
+    // in 'activating' state whileinstall precache is already populated); wait for both 'activated'
+    // and index.html in the Workbox precache.
+    const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
       const cacheNames = await g.caches.keys();
       const precacheName = cacheNames.find((n) => n.includes('workbox-precache'));
@@ -145,9 +147,9 @@ test('[APP-1] registers service worker and precaches index.html', async ({ page 
         const cache = await g.caches.open(precacheName);
         const requests = await cache.keys();
         const hasIndex = requests.some((r) => r.url.includes('/index.html'));
-        if (hasIndex) {
+        if (hasIndex && reg.active?.state === 'activated') {
           return {
-            activeState: reg.active?.state ?? 'none',
+            activeState: reg.active.state,
             hasIndex,
             cachedCount: requests.length,
           };
@@ -179,18 +181,22 @@ test('[APP-1] offline reload renders shell from service worker precache', async 
 
   await page.goto('./');
   await waitForAppReady(page);
-  // Ensure SW controls the page before going offline
+  // Ensure SW is fully activated before reloading so it controls the page before going offline
   await page.evaluate(async () => {
     const g = globalThis as unknown as {
       navigator: {
         serviceWorker: {
-          ready: Promise<unknown>;
-          controller: unknown;
-          addEventListener: (type: string, fn: () => void, opts?: { once?: boolean }) => void;
+          ready: Promise<{ active: { state: string } | null }>;
         };
       };
     };
-    await g.navigator.serviceWorker.ready;
+    const reg = await g.navigator.serviceWorker.ready;
+    const deadline = Date.now() + 30_000;
+    while (reg.active?.state !== 'activated' && Date.now() < deadline) {
+      await new Promise<void>((r) => {
+        setTimeout(r, 100);
+      });
+    }
   });
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'NotEnoughNotes' })).toBeVisible();
