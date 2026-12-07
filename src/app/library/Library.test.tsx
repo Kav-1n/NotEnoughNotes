@@ -13,13 +13,18 @@ import { ServicesProvider, type AppServices } from '../services';
 import { registerSlotFill, resetSlots } from '../slots';
 import { getActiveToast, resetToasts } from '../status/toasts';
 import { COVERS } from './covers';
-import Library, { getLibraryActionHandlers, registerNotebookProblemSource } from './index';
+import Library, {
+  getLibraryActionHandlers,
+  registerLibraryImportAction,
+  registerNotebookProblemSource,
+} from './index';
 import { CoverPreview } from './NewNotebookSheet';
 import { createNotebook } from './operations';
 import { deleteFromTrash } from './trash';
 
 const handles: TestServicesHandle[] = [];
 let routers: Router[] = [];
+const cleanups: (() => void)[] = [];
 
 function Harness({ services, router }: { services: AppServices; router: Router }): JSX.Element {
   const route = useSyncExternalStore(
@@ -80,6 +85,7 @@ afterEach(async () => {
   resetToasts();
   resetOverlayStack();
   resetLiveRegion();
+  while (cleanups.length > 0) cleanups.pop()?.();
   for (const router of routers) router.dispose();
   routers = [];
   while (handles.length > 0) await handles.pop()?.dispose();
@@ -561,5 +567,25 @@ describe('[SYNC-3] badges, Recovered and seams', () => {
       expect(labelledBy).toBeTruthy();
       expect(document.getElementById(labelledBy ?? '')?.tagName).toBe('LEGEND');
     }
+  });
+
+  it('shows separately registered pdf and images import actions in the New menu and drops one on unsubscribe', async () => {
+    const { services, router } = await mount();
+    const unsubPdf = registerLibraryImportAction('pdf', vi.fn());
+    const unsubImages = registerLibraryImportAction('images', vi.fn());
+    cleanups.push(unsubPdf, unsubImages);
+
+    show(services, router);
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    expect(await screen.findByRole('menuitem', { name: 'Import PDF' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Import images' })).toBeTruthy();
+
+    act(() => {
+      unsubPdf();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('menuitem', { name: 'Import PDF' })).toBeNull();
+    });
+    expect(screen.getByRole('menuitem', { name: 'Import images' })).toBeTruthy();
   });
 });
