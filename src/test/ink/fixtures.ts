@@ -252,6 +252,59 @@ export const strokeArb: fc.Arbitrary<StrokeData> = fc
     return { ...s, createdAt: { ms: r.ms, counter: r.counter } };
   });
 
+/** A named fixed stroke for the golden-outline lock. */
+export interface GoldenStroke {
+  readonly name: string;
+  readonly stroke: StrokeData;
+}
+
+/**
+ * The fixed strokes whose outlines `src/test/ink/outlineGolden.ts` locks for
+ * `algorithmVersion` 1: per pen, a 24-sample S-curve with every plane, the same curve with
+ * simulated pressure, and a dot.
+ */
+export function goldenStrokes(): GoldenStroke[] {
+  const out: GoldenStroke[] = [];
+  const n = 24;
+  const idx = Array.from({ length: n }, (_, i) => i);
+  const x = idx.map((i) => 10 + 6 * i);
+  const y = idx.map((i) => 50 + 20 * Math.sin(i / 4));
+  const t = idx.map((i) => 8 * i);
+  for (const tool of [1, 2, 3, 4] as const) {
+    const width = tool === 4 ? 12 : 6;
+    out.push({
+      name: `tool ${String(tool)} measured`,
+      stroke: makeStroke({
+        tool,
+        style: { width, stabiliser: 30 },
+        x,
+        y,
+        t,
+        pressure: idx.map((i) => 0.3 + (0.6 * i) / (n - 1)),
+        altitude: idx.map(() => 0.9),
+        azimuth: idx.map((i) => Math.PI / 4 + 0.02 * i),
+        twist: idx.map((i) => 0.1 * i),
+      }),
+    });
+    out.push({
+      name: `tool ${String(tool)} simulated`,
+      stroke: makeStroke({
+        tool,
+        style: { width, nibAngle: tool === 2 || tool === 4 ? 30 : 'auto' },
+        x,
+        y,
+        t,
+        pressureMode: 'simulated',
+      }),
+    });
+    out.push({
+      name: `tool ${String(tool)} dot`,
+      stroke: makeStroke({ tool, style: { width }, x: [40], y: [40], pressure: [0.7] }),
+    });
+  }
+  return out;
+}
+
 /** Max |a − b| over two equal-length arrays (Infinity on a length mismatch). */
 export function maxAbsDiff(a: ArrayLike<number>, b: ArrayLike<number>): number {
   if (a.length !== b.length) return Infinity;
