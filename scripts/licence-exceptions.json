@@ -1,0 +1,10 @@
+{
+  "exceptions": [
+    {
+      "pkg": "caniuse-lite@1.0.30001830",
+      "license": "CC-BY-4.0",
+      "reason": "dev-only transitive data package (eslint-plugin-react-hooks -> @babel/core -> browserslist), never bundled into dist",
+      "approvedDate": "2026-12-06"
+    }
+  ]
+}

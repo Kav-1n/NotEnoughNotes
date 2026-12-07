@@ -1,0 +1,13 @@
+# `src/features/`
+
+- **Purpose:** Self-contained product feature modules registered into the engine by `src/app/` (ADR-0002 §1, §2, §9).
+- **May import (`src/`):** `engine`, `model`, `storage`, `ink`, `ui`, `design`, `platform`, `lib` (`lib/pure`), and **another feature only through its `index.ts`**. React and `.tsx` files are allowed in `features/text/**` and `features/*/ui/**` only.
+- **Feature folders & allowed npm packages (created by their owning tasks):**
+  - `features/templates/` — Procedural paper templates and page sizes (Owner: B4; npm: none beyond React/Lucide in `ui/`).
+  - `features/text/` — Typed rich text boxes (TipTap 3 + Yjs) and static renderer, KaTeX in P1 (Owner: B5; npm: `@tiptap/*` including `@tiptap/pm/*` — never direct `prosemirror-*` — `katex`, `yjs`, React/Lucide).
+  - `features/images/` — Image import pipeline and item renderer (Owner: B6; npm: React/Lucide in `ui/`).
+  - `features/pdf/` — PDF import, rasterisation, text extraction, links/outline (Owner: B7; npm: `pdfjs-dist`, React/Lucide in `ui/`).
+  - `features/export/` — Vector PDF export and `.nenbackup` archives (Owner: B7; npm: `@cantoo/pdf-lib`, `@pdf-lib/fontkit`, `fflate`, static `@fontsource/*` font `?url` imports, React/Lucide in `ui/`).
+  - `features/audio/` — Lecture audio recording, chunk persistence, synced replay (Owner: B8; npm: React/Lucide in `ui/`).
+  - `features/search/` — MiniSearch full-text index and hit highlighting (Owner: B10; npm: `minisearch`, React/Lucide in `ui/`).
+  - `features/recognition/` — On-device TrOCR handwriting recognition and convert-to-text (Owner: B10; npm: `onnxruntime-web`, React/Lucide in `ui/`).

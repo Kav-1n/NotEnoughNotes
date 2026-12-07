@@ -4,6 +4,7 @@ node_modules/
 
 # Build output
 dist/
+dist-e2e/
 build/
 out/
 coverage/
@@ -15,10 +16,16 @@ test-results/
 playwright-report/
 blob-report/
 .playwright/
+.shots/
+
+# Generated / downloaded runtime assets
+public/models/
+public/ort/
 
 # Environment and secrets
 .env
 .env.*
+.env*
 !.env.example
 *.pem
 *.p12
