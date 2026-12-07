@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { decodeStroke, encodeStroke, TOOL, type StrokeData } from '@/ink';
+import { decodeStroke, encodeStroke, SHAPE_KIND, TOOL, type StrokeData } from '@/ink';
 import type { ItemRecord, PageAccessor } from '@/model';
 import type { PointerClaim, ToolPointer } from '../types';
 import type { Action, ActionContext } from '../actions/types';
 import type { EngineExtensionContext } from '../types';
+import { createInterceptor } from './claims';
 import { resetClipboard } from './clipboard';
 import { selectionExtension } from './extension';
 import { createSelection, type SelectionEnv } from './index';
@@ -28,6 +29,7 @@ function makeEnv(opts: { readOnly?: boolean } = {}) {
   const order: string[] = [];
   let runs = 0;
   const histRuns: string[] = [];
+  const invoke = vi.fn();
   let readOnly = opts.readOnly === true;
   let n = 0;
   const page = {
@@ -53,7 +55,7 @@ function makeEnv(opts: { readOnly?: boolean } = {}) {
   });
   let interceptor: ((p: ToolPointer) => PointerClaim | null) | null = null;
   const env = {
-    actions: { changed: vi.fn() },
+    actions: { changed: vi.fn(), invoke },
     pages: {
       page: () => page,
       subscribe: () => () => undefined,
@@ -122,6 +124,7 @@ function makeEnv(opts: { readOnly?: boolean } = {}) {
     registerAsset,
     runs: () => runs,
     histRuns,
+    invoke,
     setReadOnly: (v: boolean) => {
       readOnly = v;
     },
@@ -178,7 +181,9 @@ function setup() {
     await (a.run as (c: ActionContext, a?: unknown) => unknown)(actx(point), args);
   };
   const enabled = (id: string) => get(id).enabled(actx());
-  const pick = (ids: string[]) => { sel.set({ empty: false, pageId: 'p', strokeIds: ids, itemIds: [] }); };
+  const pick = (ids: string[]) => {
+    sel.set({ empty: false, pageId: 'p', strokeIds: ids, itemIds: [] });
+  };
   return {
     ...h,
     sel,
@@ -384,5 +389,52 @@ describe('tap select and move to page', () => {
     t.pick(['a']);
     await t.run('selection.moveToPage', { pageId: 'q' });
     expect(t.histRuns.length).toBe(1);
+  });
+});
+
+describe('pointer claims', () => {
+  const at = (x: number, y: number): ToolPointer =>
+    ({ pageId: 'p', at: { x, y }, client: { x, y }, pointerType: 'pen' }) as ToolPointer;
+
+  it('drags a shape vertex and rewrites the stroke under the same id in one run', () => {
+    const t = setup();
+    const base = stroke(0);
+    const tri = { kind: SHAPE_KIND.triangle, params: [0, 0, 100, 0, 50, 80] };
+    t.strokes.set('a', encodeStroke({ ...base, shape: tri }));
+    t.pick(['a']);
+    const ask = createInterceptor({ env: t.env, ctrl: t.ctrl, onTap: vi.fn() });
+    const claim = must(ask(at(50, 80)));
+    expect(t.ctrl.phase()).toBe('shape');
+    const runs0 = t.runs();
+    claim.onPointerMove(at(60, 95));
+    claim.onPointerUp(at(60, 95));
+    expect(t.runs()).toBe(runs0 + 1);
+    expect(t.ctrl.phase()).toBe('idle');
+    const cancelled = must(ask(at(50, 80)));
+    cancelled.onPointerMove(at(70, 70));
+    cancelled.onPointerCancel(at(70, 70), 'system');
+    expect(t.runs()).toBe(runs0 + 1);
+  });
+
+  it('places the selection with the next tap in move-here mode and disarms on a drag', () => {
+    const t = setup();
+    t.pick(['a']);
+    t.ctrl.setPhase('moveHere');
+    const ask = createInterceptor({ env: t.env, ctrl: t.ctrl, onTap: vi.fn() });
+    const drag = must(ask(at(10, 10)));
+    drag.onPointerMove(at(200, 200));
+    drag.onPointerUp(at(200, 200));
+    expect(t.ctrl.phase()).toBe('idle');
+    expect(t.invoke).not.toHaveBeenCalled();
+    t.ctrl.setPhase('moveHere');
+    const tap = must(ask(at(20, 20)));
+    tap.onPointerCancel(at(20, 20), 'system');
+    expect(t.ctrl.phase()).toBe('moveHere');
+    const tap2 = must(ask(at(20, 20)));
+    tap2.onPointerUp(at(20, 20));
+    expect(t.invoke).toHaveBeenCalledWith(
+      'selection.moveTo',
+      expect.objectContaining({ point: { x: 20, y: 20 } }),
+    );
   });
 });
