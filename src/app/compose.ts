@@ -7,7 +7,8 @@ import { type DeviceInfo, type DocBroadcast, loadDevice, type LocalStore } from 
 import { announce } from '@/ui/a11y';
 import { t } from '@/ui/strings';
 import { startLayoutObserver, startVisualViewportSync } from './layout';
-import { type pwaStatus } from './pwaEvents';
+import { bindUpdateController, createIdleGate } from './pwa'; // B14
+import { pwaStatus as sharedPwaStatus, type pwaStatus } from './pwaEvents'; // B14
 import {
   createRouter,
   getRegisteredScreen,
@@ -100,6 +101,12 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   }); // B2w
 
   // Seam [B14]: right after step 2 — create shared idle gate (`idle = createIdleGate({ scheduler, docStore, win })`)
+  const idle = createIdleGate({
+    scheduler: servicesFoundation.scheduler,
+    docStore: servicesFoundation.docStore,
+    win,
+  }); // B14
+  servicesFoundation.attachIdle(idle); // B14
   // Step 3 [B1b]: editor registries and lazy route.
   const editor = createEditorRegistries();
   // Seam [B4..B10]: step 4 — feature install(deps) descriptors & servicesFoundation.blobPins.register(...)
@@ -115,6 +122,15 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   cleanups.push(bindThemeToDocument(win.document));
 
   // Seam [B14]: after step 7 — bind update controller to pwaStatus, idle, services.docStore, and statusStore
+  cleanups.push(
+    bindUpdateController({
+      pwa: input.pwa ?? sharedPwaStatus,
+      idle,
+      docStore: services.docStore,
+      status: statusStore,
+      win,
+    }),
+  ); // B14
   // Seam [B8]: step 6 — AudioService
   // Seam [B11w]: step 6 — AuthProvider + SyncEngine, services.canCollect = createCanCollect(services.store), pushOnHide beside hidden flush, sync slot fills
   // B9

@@ -13,6 +13,7 @@ import type {
   runBlobGc,
   StorageProblem,
 } from '@/storage';
+import type { IdleGate } from '../pwa'; // B14
 import type { BlobPins } from './blobPins';
 import type { DeviceBroadcast, DeviceSettingsStore, DeviceStorageProblem } from './device';
 import type { AppSession } from './session';
@@ -78,7 +79,7 @@ export interface AppServices {
   // keymap
   // endregion B12
   // region B14
-  // idle (the app's one shared idle gate)
+  readonly idle: IdleGate; // the app's one shared idle gate
   // endregion B14
 }
 

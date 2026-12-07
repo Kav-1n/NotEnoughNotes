@@ -219,7 +219,13 @@ export const DEVICE_KEY_SPECS = {
   // B13: settings / onboarding device-only state
   // endregion B13
   // region B14
-  // B14: pwa.installDismissed, pwa.installRemindAfter
+  'pwa.installDismissed': booleanSpec(false),
+  'pwa.installRemindAfter': {
+    defaultValue: null as number | null,
+    parse(raw: unknown): number | null {
+      return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+    },
+  },
   // endregion B14
 } as const satisfies Readonly<Record<string, DeviceKeySpec<unknown>>>;
 

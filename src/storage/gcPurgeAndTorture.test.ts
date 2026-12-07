@@ -374,7 +374,7 @@ describe('D5: a blob is never deleted while a live doc, trash entry, version or 
     const gcConcurrent = await gcConcurrentP;
     expect(gcConcurrent.cancelledByConcurrentOps).toBe(true);
     expect(await blobStore.has(hFreshOrphan)).toBe(true);
-  }, 20_000);
+  }, 60_000);
 });
 
 describe('D8: purge is the only deletion of notebook content, only on a valid marker, after saving later or unuploaded changes', () => {
@@ -802,7 +802,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
     await rig.pumpScheduler();
     const cleanGc9 = await cleanGc9P;
     expect(cleanGc9.deletedHashes).toContain(blobHash);
-  }, 20_000);
+  }, 60_000);
 
   it('[SYNC-1] property: zero lost or duplicated strokes under interleaved writes, 2-DocStore compaction, reloads, and injected faults', async () => {
     type Step =

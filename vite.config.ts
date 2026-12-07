@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
-import { CSP_POLICY } from './scripts/csp.ts';
+import { CSP_POLICY, formatHeadersFile } from './scripts/csp.ts';
 import { resolvePort } from './scripts/port.ts';
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -82,6 +82,20 @@ function nenCspPlugin(): Plugin {
     transformIndexHtml(html) {
       const metaTag = `<meta http-equiv="Content-Security-Policy" content="${CSP_POLICY}" />`;
       return html.replace(/(<head[^>]*>)/i, `$1\n    ${metaTag}`);
+    },
+  };
+}
+
+/**
+ * B14: emits `dist/_headers` (Netlify / Cloudflare Pages) from the single CSP source in `scripts/csp.ts`.
+ * Never committed under `public/`; never precached (`globIgnores`). H1 adapts it per host.
+ */
+function nenHeadersFilePlugin(): Plugin {
+  return {
+    name: 'nen:headers-file',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: '_headers', source: formatHeadersFile() });
     },
   };
 }
@@ -177,6 +191,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       nenCspPlugin(),
+      nenHeadersFilePlugin(), // B14
       nenVendorAssetsPlugin(vendorAssets, base),
       VitePWA({
         strategies: 'generateSW',
@@ -192,7 +207,7 @@ export default defineConfig(({ mode }) => {
           name: 'NotEnoughNotes',
           short_name: 'NotEnoughNotes',
           description:
-            'Offline-first iPad handwriting and PDF note-taking built around Apple Pencil — Made by Kav1n.',
+            'Handwriting and PDF notes for iPad and Apple Pencil. Works without a connection. Made by Kav1n.',
           display: 'standalone',
           orientation: 'any',
           id: base,
@@ -237,10 +252,11 @@ export default defineConfig(({ mode }) => {
             '**/harness-*',
             'models/**',
             'ort/**',
+            '_headers',
             '**/*.map',
           ],
           navigateFallback: 'index.html',
-          navigateFallbackDenylist: [/\/models\//, /\/ort\//, /\/harness\.html$/],
+          navigateFallbackDenylist: [/\/models\//, /\/ort\//, /\/harness\.html$/, /^\/__/],
           runtimeCaching: [
             {
               urlPattern: ({ sameOrigin, url }) =>

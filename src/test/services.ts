@@ -32,6 +32,7 @@ import {
 } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import { createFakeBridge, type FakeBridge } from '@/platform/testing';
+import { createTestIdleGate, type TestIdleGate, type TestIdleGateHandle } from './idle'; // B14
 import {
   type BlobStore,
   createBlobStore,
@@ -121,7 +122,8 @@ export interface TestDeviceSettingValueMap {
   // B13: settings / onboarding device-only state
   // endregion B13
   // region B14
-  // B14: pwa.installDismissed, pwa.installRemindAfter
+  readonly 'pwa.installDismissed': boolean;
+  readonly 'pwa.installRemindAfter': number | null;
   // endregion B14
 }
 
@@ -203,7 +205,7 @@ export interface TestServices {
   // keymap
   // endregion B12
   // region B14
-  // idle (the app's one shared idle gate)
+  idle: TestIdleGate;
   // endregion B14
 }
 
@@ -330,6 +332,14 @@ const TEST_DEVICE_RULES: {
         : [];
     },
   },
+  // region B14
+  'pwa.installDismissed': testBoolRule(false),
+  'pwa.installRemindAfter': {
+    defaultValue: null,
+    parse: (raw: unknown): number | null =>
+      typeof raw === 'number' && Number.isFinite(raw) ? raw : null,
+  },
+  // endregion B14
 };
 
 function isTestDeviceKey(key: string): key is TestDeviceSettingKey {
@@ -469,6 +479,7 @@ export interface TestServicesHandle {
   readonly frames: ManualFrames;
   readonly bridge: FakeBridge | PlatformBridge;
   readonly faultyIdb: FaultyIdbController;
+  readonly idle: TestIdleGateHandle; // B14
   readonly docBroadcastHub: MemoryBroadcastHub<DocsMessage>;
   readonly deviceBroadcastHub: MemoryBroadcastHub<TestDeviceBroadcastMessage>;
   setCurrentNotebookId(notebookId: string | null): void;
@@ -750,6 +761,7 @@ export async function createTestServices(
     return disposePromise;
   };
 
+  const idle = createTestIdleGate(); // B14
   const services: TestServices = {
     ...createEditorRegistries(),
     bridge,
@@ -777,6 +789,7 @@ export async function createTestServices(
     storageActions,
     blobPins,
     exportNotebook,
+    idle, // B14
     dispose,
   };
 
@@ -787,6 +800,7 @@ export async function createTestServices(
     frames,
     bridge,
     faultyIdb,
+    idle, // B14
     docBroadcastHub,
     deviceBroadcastHub,
     setCurrentNotebookId(notebookId: string | null): void {

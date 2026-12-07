@@ -37,13 +37,19 @@
 | Architecture, ADRs, integration, final calls | coordinator (Claude Opus 5.5 Max) | — |
 
 ## Concurrency
-- ≤ 4 workers started per batch; ≤ ~6 live at once (quota is shared with other projects on this machine:
-  a fitness app and a Purdue study project run their own agents concurrently).
-- Each build worker gets its own `new-child` worktree and a distinct port range (see build specs).
-- **Full CI/E2E (user rule, 2026-12-07): at most 2 runs at once, machine-wide.** The 8-project Playwright matrix
-  saturates this 12-thread, 16 GB laptop and brings back WebKit timeouts. Every `npm run ci`, `npm run e2e` and
-  multi-project Playwright run goes through `scripts/ci-slot.ps1 -Port <port>` (chinook path), which queues the third
-  run and sets `E2E_WORKERS=2`. The fitness app (Castiron) is moving to a cloud VM, freeing CPU for this project.
+- **Owner rule (2026-12-07 16:25 EST): no fixed worker cap** for this project or the other one on the server. Add a
+  worker whenever the schedule needs it, including docs-only spec drafters. Hold back only when another worker would
+  slow the whole server (8 cores, 31 GB RAM, shared with fitnessAppAttempt): agents are light, full CI and E2E runs
+  are heavy.
+- **Owner CPU plan (2026-12-07 21:42 UTC; replaces the load-12 rule):** the server stays at 8 vCPU / 31 GB. Heavy
+  runs (full CI, full or multi-spec Playwright suites, coverage, repeat loops) go one at a time through the main
+  checkout's `scripts/ci-slot.sh` (`nice -n 10`, `E2E_WORKERS` capped at 2) until the shared server queue
+  `/home/kav1nraavii/orca/shared/heavy.sh` (at most 2 heavy runs server-wide) is ready. Vitest keeps
+  `maxWorkers` at 1. Builders check only changed files while building (`scripts/check-changed.sh`); full lint,
+  typecheck and CI run once at the pre-review or pre-merge gate. WebKit only where Safari behaviour matters. Full
+  rules in `AGENTS.md` (Environment). When the queue is long, prefer workers that run no browsers.
+- Each build worker gets its own `new-child` worktree and a fixed E2E port (see build specs). Keep `df -h /home`
+  above 10 GB and release each finished worker.
 
 ## Quota log (append; `agy usage` shows *remaining* %)
 | When (EST) | Antigravity | Claude Code (Pro) | Notes |

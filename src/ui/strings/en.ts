@@ -759,6 +759,11 @@ export const en = {
   // region B13
   // endregion B13
   // region B14
+  // src: docs/design/screens/10-onboarding.md §4 (storage protection reason; ia.md §8 has only the lead-in)
+  'onboarding.installBenefitStorageBody':
+    "Safari can clear a website's saved data after a long time away. The Home Screen app is much less likely to lose it.",
+  // src: docs/design/screens/10-onboarding.md §4 (full-screen reason; ia.md §8 has only the lead-in)
+  'onboarding.installBenefitFullBody': 'No browser bars, so the page gets all of the screen.',
   // endregion B14
 } as const;
 
