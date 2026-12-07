@@ -53,17 +53,20 @@ excellent Apple Pencil handwriting. Learn from Notability, Goodnotes, Apple Note
    shipped UI. 44×44 pt minimum touch targets.
 7. **Never** commit secrets, `.env` files, OAuth client secrets, large binaries (> 1 MB) or `node_modules`.
 
-## Environment (Windows 11, PowerShell 5.1, no Mac)
-- Node.js 26 LTS is installed user-locally. **Every PowerShell session must first run** `. .\scripts\env.ps1`
-  (from the repo root) to put `node`/`npm` on PATH. Example: `. .\scripts\env.ps1; npm test`.
-- No `&&`/`||` in PowerShell 5.1 — use `;` and check `$LASTEXITCODE`. No heredocs: write a file, then pass it.
-- Python 3.12 is available (`python`). Playwright browsers (Chromium, WebKit) live in `%LOCALAPPDATA%\ms-playwright`.
-- There is **no Mac, no Xcode, no admin rights, no Docker/WSL** on this machine.
-- Other projects run agents on this machine at the same time: use the dev/test ports your spec gives you.
+## Environment (Linux server, bash; the project began on Windows/PowerShell)
+- Node comes from nvm (`.node-version`). **Every shell must first run** `. scripts/env.sh` from the repo root.
+  Example: `. scripts/env.sh && npm test`. (`scripts/env.ps1` is the legacy Windows equivalent.)
+- Run the full CI only through the queue: `scripts/ci-slot.sh -p <task port> [-c 'npm run ci -- --from e2e']`
+  (flock; `NEN_CI_SLOTS` defaults to 1 slot on the server; `-s` prints status). `scripts/ci-slot.ps1` is the legacy
+  Windows version. Wrap CI commands in `timeout`; a Playwright worker can hang on teardown, so kill only that process.
+- Playwright browsers live in `~/.cache/ms-playwright` (`npx playwright install chromium webkit`).
+- There is **no Mac and no Xcode**. Other projects (fitnessAppAttempt) run agents on this machine: use the ports your
+  spec gives you, and keep `df -h /home` above 10 GB free (remove merged workspaces' `node_modules`).
+- Any `.ps1`/PowerShell instruction in older specs and briefs means the bash equivalent above.
 
 ## Safety & access (user's rules)
 - If anything needs a login, signup, 2FA, payment or account approval (Google Cloud, Apple ID, GitHub repo
   creation, hosting), **stop and ask the coordinator** (who asks the user). Never work around it.
 - Never deploy, publish or push anything without the user's explicit OK.
 - Respect licenses. Record the license of every dependency, dataset, font, icon set or model you add.
-- **Never use ChatGPT, Codex or GitHub Copilot** in any form (user's rule).
+- **Never use ChatGPT or GitHub Copilot** in any form (user's rule). **Codex is allowed** for this project (Kavin, 2026-12-07); keep within the Pro-plan quota.

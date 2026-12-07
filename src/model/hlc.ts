@@ -106,6 +106,8 @@ export function createHlc(options: CreateHlcOptions): Hlc {
       } else if (last.counter < MAX_HLC_COUNTER) {
         last = { ms: last.ms, counter: last.counter + 1 };
       } else {
+        // At `ms = MAX_HLC_MS` (2^48 - 1, year 10889 CE) with `counter = 65535`, clamping `nextMs`
+        // wraps to `{ MAX_HLC_MS, 0 }`; unreachable in practice because `observe` rejects values past `now + 24 h`.
         const nextMs = Math.min(MAX_HLC_MS, last.ms + 1);
         last = { ms: nextMs, counter: 0 };
       }

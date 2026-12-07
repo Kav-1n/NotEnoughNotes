@@ -197,14 +197,27 @@ export function ToolbarCapsule({
   onPointerCancel,
 }: ToolbarCapsuleProps): JSX.Element {
   const barRef = useRef<HTMLDivElement>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   const hasSyncControl = Boolean(syncSlot && syncPresentation !== null);
-  const totalRoving = entries.filter(
-    (e) => e.kind === 'item' || (e.kind === 'sync' && hasSyncControl),
-  ).length;
-  // Reset to 0 (first item in DOM order) if entries shrink past activeIndex (F3)
-  const clampedActive = totalRoving > 0 && activeIndex < totalRoving ? activeIndex : 0;
+  const rovingDisabled: boolean[] = [];
+  for (const entry of entries) {
+    if (entry.kind === 'item') {
+      rovingDisabled.push(Boolean(entry.item.disabled));
+    } else if (entry.kind === 'sync' && hasSyncControl) {
+      rovingDisabled.push(false);
+    }
+  }
+  const totalRoving = rovingDisabled.length;
+  // P3 (nit 5): start on the first enabled item; when every item is disabled, keep one tab stop on index 0
+  const firstEnabledIdx = rovingDisabled.findIndex((isDisabled) => !isDisabled);
+  const fallbackIndex = firstEnabledIdx === -1 ? 0 : firstEnabledIdx;
+  const activeIsValid =
+    activeIndex !== null &&
+    activeIndex >= 0 &&
+    activeIndex < totalRoving &&
+    rovingDisabled[activeIndex] === false;
+  const clampedActive = totalRoving === 0 ? 0 : activeIsValid ? activeIndex : fallbackIndex;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const root = barRef.current;

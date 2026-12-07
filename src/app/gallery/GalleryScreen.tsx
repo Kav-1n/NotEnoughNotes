@@ -507,6 +507,45 @@ function StatusFixture({ id }: { readonly id: string }): JSX.Element {
         />
       ) : null}
 
+      {id === 'notice' ? (
+        <section className={styles.section}>
+          <SafetyBanner
+            variant={{
+              kind: 'notice',
+              id: 'b11w.updateRequired',
+              tone: 'info',
+              icon: 'info',
+              title: t('sync.notebookUpdateRequired'),
+            }}
+          />
+          <SafetyBanner
+            variant={{
+              kind: 'notice',
+              id: 'b8.resume',
+              tone: 'warning',
+              icon: 'mic-off',
+              title: t('audio.resumeBannerTitle'),
+              body: t('audio.resumeBannerBody'),
+              actions: [
+                { label: t('audio.resumeBannerCta'), onPress: () => undefined },
+                { label: t('common.dismiss'), onPress: () => undefined },
+              ],
+            }}
+          />
+          <SafetyBanner
+            variant={{
+              kind: 'notice',
+              id: 'b11w.quarantined',
+              tone: 'danger',
+              icon: 'cloud-exclamation-point',
+              title: t('sync.quarantinedTitle', { title: t('newNotebook.namePlaceholder') }),
+              body: t('sync.quarantinedBody'),
+              actions: [{ label: t('sync.retryNow'), onPress: () => undefined }],
+            }}
+          />
+        </section>
+      ) : null}
+
       {id === 'storage-full' ? (
         <>
           <Button

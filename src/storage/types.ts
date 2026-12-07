@@ -137,6 +137,13 @@ export interface SeedMetaRecord {
   readonly appliedAt: number;
 }
 
+export interface PurgeRecoveryMetaEntry {
+  readonly copyNotebookId: string;
+  readonly maxOpByDoc: Readonly<Record<string, number>>;
+}
+
+export type PurgeRecoveryMetaMap = Readonly<Record<string, PurgeRecoveryMetaEntry>>;
+
 export interface KnownMetaValueMap {
   readonly device: DeviceMetaRecord;
   readonly hlc: HlcTimestamp;
@@ -151,6 +158,7 @@ export interface KnownMetaValueMap {
   readonly 'sync.lastReconcileAt': number;
   readonly 'sync.lastPullAt': number;
   readonly 'sync.purgeTrashed': unknown;
+  readonly 'purge.recoveries': PurgeRecoveryMetaMap;
 }
 
 export type SeedMetaKey = `seed.${string}`;
@@ -181,6 +189,9 @@ export interface NenDbSchema extends DBSchema {
   blobs: {
     key: string;
     value: BlobRecord;
+    indexes: {
+      byTouchedAt: [string, number];
+    };
   };
   blobSync: {
     key: string;
@@ -223,6 +234,16 @@ export interface TxOptions {
 }
 
 export interface LocalStore {
+  /**
+   * Runs `fn` inside an IndexedDB transaction (`'strict'` durability by default unless only
+   * `'derived'` / `'search'` are in scope).
+   *
+   * `fn` must have no outside side effects because transient errors (`UnknownError`,
+   * `InvalidStateError`, connection `close`, and `AbortError` whose `tx.error` is `null`
+   * or itself an `AbortError`) reopen the connection and re-run `fn`.
+   * Code inside `fn` must never call `tx.abort()` — to cancel a transaction, throw a typed
+   * error (e.g. `DocInUseError`), which is rethrown without retry.
+   */
   tx<T, Mode extends 'readonly' | 'readwrite' = 'readonly' | 'readwrite'>(
     stores: readonly StoreName[],
     mode: Mode,
@@ -237,6 +258,7 @@ export interface LocalStore {
 
 export type StorageProblemCode =
   | 'storage.full'
+  | 'storage.writeFailed'
   | 'storage.corruptDoc'
   | 'storage.readOnlyWrite'
   | 'storage.seedFailed'
@@ -244,6 +266,11 @@ export type StorageProblemCode =
 
 export type StorageProblem =
   | { readonly code: 'storage.full'; readonly error?: unknown }
+  | {
+      readonly code: 'storage.writeFailed';
+      readonly docIds: readonly string[];
+      readonly error?: unknown;
+    }
   | { readonly code: 'storage.corruptDoc'; readonly docId: string; readonly reason: string }
   | { readonly code: 'storage.readOnlyWrite'; readonly docId: string }
   | { readonly code: 'storage.seedFailed'; readonly error?: unknown }

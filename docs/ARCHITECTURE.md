@@ -344,6 +344,8 @@ function createOriginRegistry(): OriginRegistry;
 > Amended 2026-12-06 (A4 F16): blob GC sentence fixed.
 > Amended 2026-12-06 (B2 spec): `exportState`, `gateRemoteApply` (the text guard); optional `createDocStore` deps.
 > Amended 2026-12-07 (B2 Amendment 7): `onBeforeFlush`, so B5's end-of-burst stamp is part of a hide flush.
+> Amended 2026-12-07 (B2 review, B2-fix): `applyRemote` resolves once its transaction commits and its messages are
+> posted; the in-memory apply follows, FIFO per doc behind the text guard. New problem code `storage.writeFailed`.
 
 ```ts
 interface LocalStore {                // typed stores (ADR-0003 §5) + the resilience wrapper

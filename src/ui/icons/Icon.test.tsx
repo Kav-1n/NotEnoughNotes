@@ -9,6 +9,9 @@ describe('src/ui/icons/Icon', () => {
     expect(ICON_NAMES.length).toBeGreaterThanOrEqual(110);
     const sample = [
       'pencil',
+      'pencil-line',
+      'crop',
+      'square',
       'cloud-check',
       'triangle-exclamation-point',
       'fountain-pen',
@@ -42,6 +45,9 @@ describe('src/ui/icons/Icon', () => {
 
   it('narrows Action.icon strings via isIconName', () => {
     expect(isIconName('pencil')).toBe(true);
+    expect(isIconName('pencil-line')).toBe(true);
+    expect(isIconName('crop')).toBe(true);
+    expect(isIconName('square')).toBe(true);
     expect(isIconName('fountain-pen')).toBe(true);
     expect(isIconName('focus-mode')).toBe(true);
     expect(isIconName('nonexistent-icon')).toBe(false);

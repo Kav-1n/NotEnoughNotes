@@ -106,3 +106,45 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - Next: U1 and B1a re-checks and merges (CP-5); B2 review and merge; then B2w and wave 2. V1 picks up the 11-settings
   hold range (400–1200 ms), the 05-pages drawer (320 pt, no Rotate or "Move to another notebook" rows) and the More
   menu Record/Focus grouping.
+
+## CP-4d — 2026-12-07 11:55 — Orca restart recovered; CI queue; remote push rule
+- An Orca restart (between 10:00 and 11:15) ended every worker and killed its CI runs and timers. No work was lost:
+  worktrees and branches were untouched, and the user also snapshotted uncommitted files into `wip/*` branches
+  (never merged). `orchestration send` revived all six dispatches with a re-run handoff (B1a fix ctx_607e0cdab171,
+  B1b ctx_9b5f3387ab28, B2 fix ctx_3e6504c8b8ce, B2w ctx_5f2da81099b1, U1 P5 ctx_305b0ab18496, B6/B8 rulings
+  ctx_1edbbb60ce90).
+- Landed: B1p + B3x specs ruled `1a718fd`; CI queue `scripts/ci-slot.ps1` `cd52053` (two OS-held slot locks that free
+  themselves when a holder dies, a turnstile so waiters keep their place, UTF-8 logs, `-Status`).
+- Decisions (user): at most 2 full CI/E2E runs machine-wide with `E2E_WORKERS=2`; `origin` =
+  `github.com/Kav-1n/NotEnoughNotes` (private); the coordinator pushes the feature branch after each merge, workers
+  never push. Target moves to ≈ 2026-12-09 evening (± 1 day): about 2 h lost to the restart, and the CI cap
+  serialises merges, partly offset by the other project leaving this machine.
+- Next: B1a CI then its focused re-check and merge (CP-5, then push); B2 fixes and re-check; U1 P5 review and merge;
+  B2w build; B6/B8 rulings then the amendment pass and the B7, B10, B13, B9b and B11v drafts.
+
+## CP-4e — 2026-12-07 12:20 — U1 P5 merged; B6 and B8 specs ruled
+- Merged U1 follow-up P5 `68e9890` (SafetyBanner `notice` variant with info/warning/danger tones and 0–2 actions,
+  one announcement per title; `crop`, `square`, `pencil-line` icons; 320 pt E2E and axe). CI 9/9 on `9e6c713` in
+  474 s through the queue; coordinator diff review GOOD. Post-merge CI skipped: `git diff 9e6c713 68e9890` touches
+  only `docs/` and `scripts/ci-slot.ps1`, which no CI stage lints, formats or tests. Pushed `1a718fd..68e9890`.
+- Landed the B6 (images) and B8 (audio) specs with their review templates and ruling notes (S1–S5, I1–I10, A1–A15).
+  ADR-0005 §7 amended: JPEG (orientation 1) and PNG sources ≤ 4096 px are stored byte-for-byte after a lossless
+  metadata strip; everything else re-encodes to PNG or JPEG 0.9; GIF and SVG are not accepted in P0.
+- Push note: Git Credential Manager hung on a hidden prompt; the GitHub CLI credential helper works (STATUS).
+- In flight: B1a second re-check ctx_970f8930ae9a; B2 fixes ctx_3e6504c8b8ce; B2w ctx_5f2da81099b1; B1b
+  ctx_9b5f3387ab28.
+
+## CP-4f — 2026-12-07 12:45 — wind-down on the laptop for the move to the Google Cloud server
+- The owner moved NotEnoughNotes and its coordinator to `google-cloud-orca-server` (Linux). From 12:16 no new worker
+  or task started; running workers finished their step or stopped, and committed. The coordinator pushed every branch
+  with the GitHub CLI credential helper (workers never push). Hand-off: `docs/notes/server-handoff.md`.
+- B1a second re-check PASS at `76c30da` (9/9; 0 blocker, 0 major). Its minor R2-1 and nit R2-2 become B1p's ruling 8,
+  because B3 does not own `src/ink/**`. Not merged on the laptop: the merge brings U1 P5's `src/ui` changes, so it
+  needs a full CI, which the server runs as its first baseline.
+- B2 fixes `8ca3345..b52c695`, full CI 9/9 on `b52c695` in 1377 s (one Playwright worker hung in teardown after the
+  last test; the coordinator stopped it and the runner reported that test as its designed skip); note `ce32159`.
+  Re-check next.
+- B2w built at `7a9d304` (gates green at `cbb281f`; full CI not run). B1b mid-work, stopped cleanly at `0d5a529`.
+- Also: the coordinator's briefs, rulings and the B1b seams copied into `docs/notes/server-handoff/`; `__pycache__/`
+  added to `.gitignore`.
+- Next (server): confirm the machine rules with the owner, then STATUS "Exact next steps".

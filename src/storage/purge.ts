@@ -20,11 +20,19 @@ import {
 import { runBlobGc } from './blobGc';
 import { deleteOpsAndDocsInTx, raiseMetaHlcInTx } from './deleteHelpers';
 import type { DocStore } from './docStore';
-import { DocInUseError, type LocalStore, PurgeInvalidError, type StoredOpRecord } from './types';
+import {
+  DocInUseError,
+  type LocalStore,
+  type LocalTx,
+  PurgeInvalidError,
+  type PurgeRecoveryMetaEntry,
+  type PurgeRecoveryMetaMap,
+} from './types';
 
 /**
  * Local purge, remote-purge reconciliation sweep, and deep copy with new IDs
- * (ADR-0003 §10, ADR-0004 §10 as amended A4 F4, F13 & F15; ARCHITECTURE §7.6; B2 §7; Invariant D8).
+ * (ADR-0003 §10, ADR-0004 §10 as amended A4 F4, F13 & F15; ARCHITECTURE §7.6; B2 §7;
+ * Invariant D8; B2-fix Rulings 3, 4 & 6).
  */
 
 export interface PurgeDeps {
@@ -69,11 +77,75 @@ export interface CopyNotebookResult {
   readonly pageIds: readonly string[];
 }
 
-async function decodeDocFromStore(docStore: DocStore, docId: DocId): Promise<Y.Doc> {
-  const bytes = await docStore.exportState(docId);
+interface CachedNbSummary {
+  readonly pages: ReturnType<ReturnType<typeof notebookOf>['pages']['list']>;
+  readonly recordings: ReturnType<ReturnType<typeof notebookOf>['recordings']['list']>;
+}
+
+interface SweepIndex {
+  readonly nbSummaries: Map<`nb:${string}`, CachedNbSummary>;
+  orphanPagesByNb: Map<string, `pg:${string}`[]> | null;
+}
+
+function createSweepIndex(): SweepIndex {
+  return {
+    nbSummaries: new Map(),
+    orphanPagesByNb: null,
+  };
+}
+
+async function yieldPurgeSlice(scheduler: Scheduler | undefined): Promise<void> {
+  if (scheduler !== undefined) {
+    await scheduler.enqueue({
+      lane: 'compaction',
+      label: 'purge.sweep',
+      run(): boolean {
+        return false;
+      },
+    });
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    globalThis.setTimeout(resolve, 0);
+  });
+}
+
+async function withReadOnlyDoc<T>(
+  store: LocalStore,
+  docStore: DocStore,
+  docId: DocId,
+  fn: (doc: Y.Doc) => T,
+): Promise<T> {
+  if (docStore.isOpen(docId)) {
+    const liveDoc = await docStore.open(docId);
+    try {
+      return fn(liveDoc);
+    } finally {
+      docStore.release(docId);
+    }
+  }
+
   const scratch = new Y.Doc({ guid: docId, gc: true });
-  Y.applyUpdateV2(scratch, bytes, LOAD_ORIGIN);
-  return scratch;
+  try {
+    await store.tx(['docs', 'ops'], 'readonly', async (tx) => {
+      const docRec = await tx.objectStore('docs').get(docId);
+      const docState = docRec?.state;
+      if (docState instanceof Uint8Array) {
+        Y.applyUpdateV2(scratch, docState, LOAD_ORIGIN);
+      }
+      const range = IDBKeyRange.bound([docId, 0], [docId, Number.MAX_SAFE_INTEGER]);
+      let cursor = await tx.objectStore('ops').index('byDoc').openCursor(range);
+      while (cursor !== null) {
+        if (cursor.value.u instanceof Uint8Array) {
+          Y.applyUpdateV2(scratch, cursor.value.u, LOAD_ORIGIN);
+        }
+        cursor = await cursor.continue();
+      }
+    });
+    return fn(scratch);
+  } finally {
+    scratch.destroy();
+  }
 }
 
 async function docHasStoredData(store: LocalStore, docId: string): Promise<boolean> {
@@ -88,61 +160,249 @@ async function docHasStoredData(store: LocalStore, docId: string): Promise<boole
   });
 }
 
-async function collectNotebookOwnedDocIds(
+async function readNewestOpKeyInTx(tx: LocalTx, docId: string): Promise<number> {
+  const range = IDBKeyRange.bound([docId, 0], [docId, Number.MAX_SAFE_INTEGER]);
+  const cursor = await tx.objectStore('ops').index('byDoc').openKeyCursor(range, 'prev');
+  return cursor !== null ? cursor.primaryKey : 0;
+}
+
+async function readDocWatermarkForCheckInTx(
+  tx: LocalTx,
+  docId: string,
+  expectedMaxOp: number,
+): Promise<number> {
+  const newestOp = await readNewestOpKeyInTx(tx, docId);
+  if (newestOp > 0) {
+    return newestOp;
+  }
+  if (expectedMaxOp > 0) {
+    // If `ops` became empty after `expectedMaxOp > 0`, a sibling tab compacted; check `throughOpId`.
+    const docRec = await tx.objectStore('docs').get(docId);
+    return docRec?.throughOpId ?? 0;
+  }
+  return 0;
+}
+
+async function snapshotNewestOpKeys(
   store: LocalStore,
-  docStore: DocStore,
-  model: ModelContext,
+  docIds: readonly string[],
+): Promise<Map<string, number>> {
+  return store.tx(['docs', 'ops'], 'readonly', async (tx) => {
+    const map = new Map<string, number>();
+    for (const docId of docIds) {
+      const newestOp = await readNewestOpKeyInTx(tx, docId);
+      if (newestOp > 0) {
+        map.set(docId, newestOp);
+      } else {
+        const docRec = await tx.objectStore('docs').get(docId);
+        map.set(docId, docRec?.throughOpId ?? 0);
+      }
+    }
+    return map;
+  });
+}
+
+function isPurgeRecoveryMetaEntry(raw: unknown): raw is PurgeRecoveryMetaEntry {
+  if (typeof raw !== 'object' || raw === null) {
+    return false;
+  }
+  const rec = raw as { readonly copyNotebookId?: unknown; readonly maxOpByDoc?: unknown };
+  if (
+    typeof rec.copyNotebookId !== 'string' ||
+    rec.copyNotebookId.length === 0 ||
+    typeof rec.maxOpByDoc !== 'object' ||
+    rec.maxOpByDoc === null
+  ) {
+    return false;
+  }
+  for (const val of Object.values(rec.maxOpByDoc as Record<string, unknown>)) {
+    if (typeof val !== 'number' || !Number.isFinite(val)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function readPurgeRecoveryMap(store: LocalStore): Promise<PurgeRecoveryMetaMap> {
+  const raw = await store.tx(['meta'], 'readonly', async (tx) =>
+    tx.objectStore('meta').get('purge.recoveries'),
+  );
+  if (typeof raw !== 'object' || raw === null) {
+    return {};
+  }
+  const out: Record<string, PurgeRecoveryMetaEntry> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (isPurgeRecoveryMetaEntry(val)) {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+async function writePurgeRecoveryEntry(
+  store: LocalStore,
+  recoveryKey: string,
+  entry: PurgeRecoveryMetaEntry,
+): Promise<void> {
+  await store.tx(
+    ['meta'],
+    'readwrite',
+    async (tx) => {
+      const metaStore = tx.objectStore('meta');
+      const rawExisting = await metaStore.get('purge.recoveries');
+      const next: Record<string, PurgeRecoveryMetaEntry> = {};
+      if (typeof rawExisting === 'object' && rawExisting !== null) {
+        for (const [k, v] of Object.entries(rawExisting as Record<string, unknown>)) {
+          if (isPurgeRecoveryMetaEntry(v)) {
+            next[k] = v;
+          }
+        }
+      }
+      next[recoveryKey] = entry;
+      await metaStore.put(next, 'purge.recoveries');
+    },
+    { durability: 'strict' },
+  );
+}
+
+async function getNbSummary(
+  deps: PurgeDeps,
+  index: SweepIndex,
+  nbDocId: `nb:${string}`,
+  yieldBeforeDecode: boolean,
+): Promise<CachedNbSummary> {
+  const cached = index.nbSummaries.get(nbDocId);
+  if (cached !== undefined) {
+    return cached;
+  }
+  if (yieldBeforeDecode) {
+    await yieldPurgeSlice(deps.scheduler);
+  }
+  const summary = await withReadOnlyDoc(deps.store, deps.docStore, nbDocId, (doc) => {
+    const nbAcc = notebookOf(doc, deps.model);
+    return {
+      pages: nbAcc.pages.list({ includeTrashed: true, includePurged: true }),
+      recordings: nbAcc.recordings.list({ includeTrashed: true, includePurged: true }),
+    };
+  });
+  index.nbSummaries.set(nbDocId, summary);
+  return summary;
+}
+
+async function ensureOrphanPagesByNb(
+  deps: PurgeDeps,
+  index: SweepIndex,
+  yieldBetweenDocs: boolean,
+): Promise<Map<string, `pg:${string}`[]>> {
+  if (index.orphanPagesByNb !== null) {
+    return index.orphanPagesByNb;
+  }
+
+  // Key-only scan over `docs` and `ops.byDoc` (`nextunique` + key jump, zero `ops.getAll` or op values).
+  const { storedNbDocIds, storedPgDocIds } = await deps.store.tx(
+    ['docs', 'ops'],
+    'readonly',
+    async (tx) => {
+      const nbSet = new Set<`nb:${string}`>();
+      const pgSet = new Set<`pg:${string}`>();
+
+      let docCursor = await tx.objectStore('docs').openKeyCursor();
+      while (docCursor !== null) {
+        const key = docCursor.key;
+        if (key.startsWith('nb:')) {
+          nbSet.add(key as `nb:${string}`);
+        } else if (key.startsWith('pg:')) {
+          pgSet.add(key as `pg:${string}`);
+        }
+        docCursor = await docCursor.continue();
+      }
+
+      const byDoc = tx.objectStore('ops').index('byDoc');
+      let opCursor = await byDoc.openKeyCursor(null, 'nextunique');
+      while (opCursor !== null) {
+        const rawDocId = opCursor.key[0];
+        if (rawDocId.startsWith('nb:')) {
+          nbSet.add(rawDocId as `nb:${string}`);
+        } else if (rawDocId.startsWith('pg:')) {
+          pgSet.add(rawDocId as `pg:${string}`);
+        }
+        opCursor = await opCursor.continue([rawDocId, Number.MAX_VALUE]);
+      }
+
+      return {
+        storedNbDocIds: [...nbSet],
+        storedPgDocIds: [...pgSet],
+      };
+    },
+  );
+
+  const listedPgDocIds = new Set<`pg:${string}`>();
+  for (const nbDocId of storedNbDocIds) {
+    try {
+      const summary = await getNbSummary(deps, index, nbDocId, yieldBetweenDocs);
+      for (const p of summary.pages) {
+        listedPgDocIds.add(pageDocId(p.id));
+      }
+    } catch {
+      // Corrupt unrelated notebook doc: leave untouched.
+    }
+  }
+
+  const orphanMap = new Map<string, `pg:${string}`[]>();
+  for (const pgDocId of storedPgDocIds) {
+    if (listedPgDocIds.has(pgDocId)) {
+      continue;
+    }
+    if (yieldBetweenDocs) {
+      await yieldPurgeSlice(deps.scheduler);
+    }
+    try {
+      const ownerNbId = await withReadOnlyDoc(deps.store, deps.docStore, pgDocId, (pgDoc) => {
+        const raw = pgDoc.getMap('meta').get('notebookId');
+        return typeof raw === 'string' && raw.length > 0 ? raw : null;
+      });
+      if (ownerNbId !== null) {
+        let arr = orphanMap.get(ownerNbId);
+        if (arr === undefined) {
+          arr = [];
+          orphanMap.set(ownerNbId, arr);
+        }
+        arr.push(pgDocId);
+      }
+    } catch {
+      // Corrupt unrelated page doc: leave untouched.
+    }
+  }
+
+  index.orphanPagesByNb = orphanMap;
+  return orphanMap;
+}
+
+async function collectNotebookOwnedDocIds(
+  deps: PurgeDeps,
   notebookId: string,
+  index: SweepIndex,
+  yieldBetweenDocs: boolean,
 ): Promise<DocId[]> {
   const nbDocId = notebookDocId(notebookId);
   const result = new Set<DocId>([nbDocId]);
 
-  if (docStore.isOpen(nbDocId) || (await docHasStoredData(store, nbDocId))) {
-    const nbScratch = await decodeDocFromStore(docStore, nbDocId);
-    try {
-      const nbAcc = notebookOf(nbScratch, model);
-      for (const p of nbAcc.pages.list({ includeTrashed: true, includePurged: true })) {
-        result.add(pageDocId(p.id));
-      }
-    } finally {
-      nbScratch.destroy();
+  if (
+    deps.docStore.isOpen(nbDocId) ||
+    index.nbSummaries.has(nbDocId) ||
+    (await docHasStoredData(deps.store, nbDocId))
+  ) {
+    const summary = await getNbSummary(deps, index, nbDocId, yieldBetweenDocs);
+    for (const p of summary.pages) {
+      result.add(pageDocId(p.id));
     }
   }
 
-  // Also discover any stored `pg:` docs whose `meta.notebookId === notebookId`.
-  const allCandidatePageDocIds = await store.tx(['docs', 'ops'], 'readonly', async (tx) => {
-    const ids = new Set<string>();
-    for (const key of await tx.objectStore('docs').getAllKeys()) {
-      if (key.startsWith('pg:')) {
-        ids.add(key);
-      }
-    }
-    const allOps = (await tx.objectStore('ops').getAll()) as StoredOpRecord[];
-    for (const op of allOps) {
-      if (op.docId.startsWith('pg:')) {
-        ids.add(op.docId);
-      }
-    }
-    return [...ids];
-  });
-
-  for (const rawPgDocId of allCandidatePageDocIds) {
-    const pgDocId = rawPgDocId as `pg:${string}`;
-    if (result.has(pgDocId)) {
-      continue;
-    }
-    try {
-      const pgScratch = await decodeDocFromStore(docStore, pgDocId);
-      try {
-        const metaNb = pgScratch.getMap('meta').get('notebookId');
-        if (metaNb === notebookId) {
-          result.add(pgDocId);
-        }
-      } finally {
-        pgScratch.destroy();
-      }
-    } catch {
-      // Corrupt unrelated page doc: leave untouched.
+  const orphanMap = await ensureOrphanPagesByNb(deps, index, yieldBetweenDocs);
+  const orphans = orphanMap.get(notebookId);
+  if (orphans !== undefined) {
+    for (const pgDocId of orphans) {
+      result.add(pgDocId);
     }
   }
 
@@ -164,50 +424,70 @@ function scheduleBackgroundBlobGc(deps: PurgeDeps): void {
   });
 }
 
-/**
- * Deletes local `docs`, `ops`, and `sync` records for a validly purged target in ONE `strict`
- * transaction, raises `meta.hlc`, keeps the tombstone entry, and schedules blob GC (B2 §7, D8).
- */
-export async function purgeLocal(deps: PurgeDeps, target: PurgeTarget): Promise<void> {
+async function purgeLocalInternal(
+  deps: PurgeDeps,
+  target: PurgeTarget,
+  sweepIndex: SweepIndex,
+  expectedMaxOpByDoc?: ReadonlyMap<string, number>,
+  knownOwnedDocIds?: readonly DocId[],
+): Promise<void> {
   const { store, docStore, model } = deps;
 
   if (target.kind === 'notebook') {
-    const libScratch = await decodeDocFromStore(docStore, 'lib');
-    let entryDeletedAt: HlcTimestamp | undefined;
-    let entryPurgedAt: HlcTimestamp | undefined;
-    try {
-      const libAcc = libraryOf(libScratch, model);
-      const nbEntry = libAcc.notebooks.get(target.notebookId);
-      if (nbEntry === null || !isPurgeValid(nbEntry)) {
-        throw new PurgeInvalidError(target.notebookId);
-      }
-      entryDeletedAt = nbEntry.deletedAt;
-      entryPurgedAt = nbEntry.purgedAt;
-    } finally {
-      libScratch.destroy();
-    }
+    const { entryDeletedAt, entryPurgedAt } = await withReadOnlyDoc(
+      store,
+      docStore,
+      'lib',
+      (libDoc) => {
+        const libAcc = libraryOf(libDoc, model);
+        const nbEntry = libAcc.notebooks.get(target.notebookId);
+        if (nbEntry === null || !isPurgeValid(nbEntry)) {
+          throw new PurgeInvalidError(target.notebookId);
+        }
+        return {
+          entryDeletedAt: nbEntry.deletedAt,
+          entryPurgedAt: nbEntry.purgedAt,
+        };
+      },
+    );
 
-    const docIds = await collectNotebookOwnedDocIds(store, docStore, model, target.notebookId);
+    const docIds =
+      knownOwnedDocIds ??
+      (await collectNotebookOwnedDocIds(deps, target.notebookId, sweepIndex, false));
     for (const id of docIds) {
       if (docStore.isOpen(id)) {
         throw new DocInUseError(id);
       }
     }
 
+    const baselineMaxOp = expectedMaxOpByDoc ?? (await snapshotNewestOpKeys(store, docIds));
+
     await store.tx(
       ['docs', 'ops', 'sync', 'meta'],
       'readwrite',
       async (tx) => {
+        for (const docId of docIds) {
+          if (docStore.isOpen(docId)) {
+            throw new DocInUseError(docId);
+          }
+          const expectedOp = baselineMaxOp.get(docId) ?? 0;
+          const currentOp = await readDocWatermarkForCheckInTx(tx, docId, expectedOp);
+          if (currentOp > expectedOp) {
+            throw new DocInUseError(docId);
+          }
+        }
+
         const byDoc = tx.objectStore('ops').index('byDoc');
         await raiseMetaHlcInTx(tx, entryDeletedAt);
         await raiseMetaHlcInTx(tx, entryPurgedAt);
         for (const docId of docIds) {
           const range = IDBKeyRange.bound([docId, 0], [docId, Number.MAX_SAFE_INTEGER]);
-          const ops = await byDoc.getAll(range);
-          for (const op of ops) {
-            if (isHlc(op.at)) {
-              await raiseMetaHlcInTx(tx, op.at);
+          let cursor = await byDoc.openCursor(range);
+          while (cursor !== null) {
+            if (isHlc(cursor.value.at)) {
+              await raiseMetaHlcInTx(tx, cursor.value.at);
             }
+            cursor = await cursor.continue();
           }
         }
         await deleteOpsAndDocsInTx(tx, {
@@ -225,38 +505,52 @@ export async function purgeLocal(deps: PurgeDeps, target: PurgeTarget): Promise<
 
   if (target.kind === 'page') {
     const nbDocId = notebookDocId(target.notebookId);
-    const nbScratch = await decodeDocFromStore(docStore, nbDocId);
-    let pageDeletedAt: HlcTimestamp | undefined;
-    let pagePurgedAt: HlcTimestamp | undefined;
-    try {
-      const nbAcc = notebookOf(nbScratch, model);
-      const pageEntry = nbAcc.pages.get(target.pageId);
-      if (pageEntry === null || !isPurgeValid(pageEntry)) {
-        throw new PurgeInvalidError(target.pageId);
-      }
-      pageDeletedAt = pageEntry.deletedAt;
-      pagePurgedAt = pageEntry.purgedAt;
-    } finally {
-      nbScratch.destroy();
-    }
+    const { pageDeletedAt, pagePurgedAt } = await withReadOnlyDoc(
+      store,
+      docStore,
+      nbDocId,
+      (nbDoc) => {
+        const nbAcc = notebookOf(nbDoc, model);
+        const pageEntry = nbAcc.pages.get(target.pageId);
+        if (pageEntry === null || !isPurgeValid(pageEntry)) {
+          throw new PurgeInvalidError(target.pageId);
+        }
+        return {
+          pageDeletedAt: pageEntry.deletedAt,
+          pagePurgedAt: pageEntry.purgedAt,
+        };
+      },
+    );
 
     const pgId = pageDocId(target.pageId);
     if (docStore.isOpen(pgId)) {
       throw new DocInUseError(pgId);
     }
 
+    const baselineMaxOp = expectedMaxOpByDoc ?? (await snapshotNewestOpKeys(store, [pgId]));
+
     await store.tx(
       ['docs', 'ops', 'sync', 'meta'],
       'readwrite',
       async (tx) => {
+        if (docStore.isOpen(pgId)) {
+          throw new DocInUseError(pgId);
+        }
+        const expectedOp = baselineMaxOp.get(pgId) ?? 0;
+        const currentOp = await readDocWatermarkForCheckInTx(tx, pgId, expectedOp);
+        if (currentOp > expectedOp) {
+          throw new DocInUseError(pgId);
+        }
+
         await raiseMetaHlcInTx(tx, pageDeletedAt);
         await raiseMetaHlcInTx(tx, pagePurgedAt);
         const range = IDBKeyRange.bound([pgId, 0], [pgId, Number.MAX_SAFE_INTEGER]);
-        const ops = await tx.objectStore('ops').index('byDoc').getAll(range);
-        for (const op of ops) {
-          if (isHlc(op.at)) {
-            await raiseMetaHlcInTx(tx, op.at);
+        let cursor = await tx.objectStore('ops').index('byDoc').openCursor(range);
+        while (cursor !== null) {
+          if (isHlc(cursor.value.at)) {
+            await raiseMetaHlcInTx(tx, cursor.value.at);
           }
+          cursor = await cursor.continue();
         }
         await deleteOpsAndDocsInTx(tx, {
           reason: 'purge',
@@ -273,67 +567,90 @@ export async function purgeLocal(deps: PurgeDeps, target: PurgeTarget): Promise<
 
   // `recording`: owns no Yjs docs; validates marker and schedules GC so segment blobs release.
   const nbDocId = notebookDocId(target.notebookId);
-  const nbScratch = await decodeDocFromStore(docStore, nbDocId);
-  try {
-    const nbAcc = notebookOf(nbScratch, model);
+  await withReadOnlyDoc(store, docStore, nbDocId, (nbDoc) => {
+    const nbAcc = notebookOf(nbDoc, model);
     const recEntry = nbAcc.recordings.get(target.recordingId);
     if (recEntry === null || !isPurgeValid(recEntry)) {
       throw new PurgeInvalidError(target.recordingId);
     }
-  } finally {
-    nbScratch.destroy();
-  }
+  });
 
   scheduleBackgroundBlobGc(deps);
 }
 
 /**
- * Copies a notebook (or a subset of its pages) under fresh `notebookId` and `pageId`s through
- * `DocStore`, keeping `recordingId` keys, stroke bytes, and unknown fields, and writing the
- * `lib` entry **last** so a crash never leaves a `recoveredFrom` pointing at a partial copy (B2 §7).
+ * Deletes local `docs`, `ops`, and `sync` records for a validly purged target in ONE `strict`
+ * transaction, verifies no target doc gained ops since validation (`DocInUseError`), raises
+ * `meta.hlc`, keeps the tombstone entry, and schedules blob GC (B2 §7, D8, B2-fix Rulings 3 & 6).
  */
-export async function copyNotebookWithNewIds(
+export async function purgeLocal(deps: PurgeDeps, target: PurgeTarget): Promise<void> {
+  await purgeLocalInternal(deps, target, createSweepIndex());
+}
+
+async function copyNotebookWithNewIdsInternal(
   deps: PurgeDeps,
   sourceId: string,
   options: CopyNotebookOptions,
-): Promise<CopyNotebookResult> {
+  targetWatermarkDocIds?: readonly DocId[],
+): Promise<{
+  readonly result: CopyNotebookResult;
+  readonly coveredMaxOpByDoc: Map<string, number>;
+}> {
   const { store, docStore, model } = deps;
   const origin: WriteOrigin = options.origin ?? SYSTEM_ORIGIN;
 
-  const libScratch = await decodeDocFromStore(docStore, 'lib');
-  const sourceLibEntries: [string, unknown][] = [];
-  let hasSourceLibEntries = false;
-  let sourceFolderId: string | null = null;
-  try {
-    const rawLibEntry = libScratch.getMap<unknown>('notebooks').get(sourceId);
-    if (rawLibEntry instanceof Y.Map) {
-      const typedRawLib = rawLibEntry as Y.Map<unknown>;
-      hasSourceLibEntries = true;
-      typedRawLib.forEach((val, key) => {
-        sourceLibEntries.push([key, deepCloneYValue(val)]);
-      });
-      const folderVal = typedRawLib.get('folder');
-      if (typeof folderVal === 'string') {
-        const libAcc = libraryOf(libScratch, model);
-        const folderEntry = libAcc.folders.get(folderVal);
-        if (
-          folderEntry !== null &&
-          !isPurgeValid(folderEntry) &&
-          folderEntry.deletedAt === undefined
-        ) {
-          sourceFolderId = folderVal;
+  const { sourceLibEntries, hasSourceLibEntries, sourceFolderId } = await withReadOnlyDoc(
+    store,
+    docStore,
+    'lib',
+    (libScratch) => {
+      const entries: [string, unknown][] = [];
+      let hasEntries = false;
+      let folderId: string | null = null;
+      const rawLibEntry = libScratch.getMap<unknown>('notebooks').get(sourceId);
+      if (rawLibEntry instanceof Y.Map) {
+        const typedRawLib = rawLibEntry as Y.Map<unknown>;
+        hasEntries = true;
+        typedRawLib.forEach((val, key) => {
+          entries.push([key, deepCloneYValue(val)]);
+        });
+        const folderVal = typedRawLib.get('folder');
+        if (typeof folderVal === 'string') {
+          const libAcc = libraryOf(libScratch, model);
+          const folderEntry = libAcc.folders.get(folderVal);
+          if (
+            folderEntry !== null &&
+            !isPurgeValid(folderEntry) &&
+            folderEntry.deletedAt === undefined
+          ) {
+            folderId = folderVal;
+          }
         }
       }
-    }
-  } finally {
-    libScratch.destroy();
-  }
+      return {
+        sourceLibEntries: entries,
+        hasSourceLibEntries: hasEntries,
+        sourceFolderId: folderId,
+      };
+    },
+  );
 
   const sourceNbDocId = notebookDocId(sourceId);
-  const sourceNbScratch = await decodeDocFromStore(docStore, sourceNbDocId);
-
   const newNotebookId = model.ids.newId();
   const pageIdPairs: { readonly oldPageId: string; readonly newPageId: string }[] = [];
+
+  // Record newest op keys BEFORE reading source content so any concurrent sibling-tab write
+  // during or after the copy is detected by `purgeLocal` and triggers a fresh copy on retry (Ruling 6).
+  let coveredMaxOpByDoc = new Map<string, number>();
+  if (options.recoveredFrom !== undefined && targetWatermarkDocIds !== undefined) {
+    coveredMaxOpByDoc = await snapshotNewestOpKeys(store, targetWatermarkDocIds);
+  }
+
+  // Decode source `nb:` once into a local scratch doc so we can copy its maps and iterate pages cleanly.
+  const sourceNbScratch = new Y.Doc({ guid: sourceNbDocId, gc: true });
+  await withReadOnlyDoc(store, docStore, sourceNbDocId, (srcDoc) => {
+    Y.applyUpdateV2(sourceNbScratch, Y.encodeStateAsUpdateV2(srcDoc), LOAD_ORIGIN);
+  });
 
   try {
     const sourceNbAcc = notebookOf(sourceNbScratch, model);
@@ -361,6 +678,14 @@ export async function copyNotebookWithNewIds(
       }
     }
 
+    if (options.recoveredFrom !== undefined && targetWatermarkDocIds === undefined) {
+      const inferredIds: DocId[] =
+        explicitFilter !== null
+          ? pageIdPairs.map((p) => pageDocId(p.oldPageId))
+          : [sourceNbDocId, ...pageIdPairs.map((p) => pageDocId(p.oldPageId))];
+      coveredMaxOpByDoc = await snapshotNewestOpKeys(store, inferredIds);
+    }
+
     // Step 1: write all copied `pg:<newPageId>` docs FIRST.
     for (const { oldPageId, newPageId } of pageIdPairs) {
       const oldPgDocId = pageDocId(oldPageId);
@@ -369,7 +694,10 @@ export async function copyNotebookWithNewIds(
         continue;
       }
 
-      const oldPgScratch = await decodeDocFromStore(docStore, oldPgDocId);
+      const oldPgScratch = new Y.Doc({ guid: oldPgDocId, gc: true });
+      await withReadOnlyDoc(store, docStore, oldPgDocId, (srcPg) => {
+        Y.applyUpdateV2(oldPgScratch, Y.encodeStateAsUpdateV2(srcPg), LOAD_ORIGIN);
+      });
       try {
         const newPgDocId = pageDocId(newPageId);
         const newPgDoc = await docStore.open(newPgDocId);
@@ -524,10 +852,38 @@ export async function copyNotebookWithNewIds(
 
   await docStore.flush();
 
+  if (options.recoveredFrom !== undefined) {
+    const maxOpRecord: Record<string, number> = {};
+    for (const [docId, maxOp] of coveredMaxOpByDoc) {
+      maxOpRecord[docId] = maxOp;
+    }
+    await writePurgeRecoveryEntry(store, options.recoveredFrom, {
+      copyNotebookId: newNotebookId,
+      maxOpByDoc: maxOpRecord,
+    });
+  }
+
   return {
-    notebookId: newNotebookId,
-    pageIds: pageIdPairs.map((p) => p.newPageId),
+    result: {
+      notebookId: newNotebookId,
+      pageIds: pageIdPairs.map((p) => p.newPageId),
+    },
+    coveredMaxOpByDoc,
   };
+}
+
+/**
+ * Copies a notebook (or a subset of its pages) under fresh `notebookId` and `pageId`s through
+ * `DocStore`, keeping `recordingId` keys, stroke bytes, and unknown fields, and writing the
+ * `lib` entry **last** so a crash never leaves a `recoveredFrom` pointing at a partial copy (B2 §7).
+ */
+export async function copyNotebookWithNewIds(
+  deps: PurgeDeps,
+  sourceId: string,
+  options: CopyNotebookOptions,
+): Promise<CopyNotebookResult> {
+  const { result } = await copyNotebookWithNewIdsInternal(deps, sourceId, options);
+  return result;
 }
 
 async function hasUnuploadedOrLaterLocalChanges(
@@ -548,9 +904,12 @@ async function hasUnuploadedOrLaterLocalChanges(
         return true;
       }
       const range = IDBKeyRange.bound([docId, uploadedOpId + 1], [docId, Number.MAX_SAFE_INTEGER]);
-      const ops = await byDoc.getAll(range);
-      if (ops.some((op) => op.local)) {
-        return true;
+      let cursor = await byDoc.openCursor(range);
+      while (cursor !== null) {
+        if (cursor.value.local) {
+          return true;
+        }
+        cursor = await cursor.continue();
       }
     }
     return false;
@@ -570,12 +929,26 @@ async function hasUnuploadedOrLaterLocalChanges(
   return false;
 }
 
+function hasNewerOpsThanRecovery(
+  currentMaxOpByDoc: ReadonlyMap<string, number>,
+  recoveryMeta: PurgeRecoveryMetaEntry,
+): boolean {
+  for (const [docId, currentMax] of currentMaxOpByDoc) {
+    const recordedMax = recoveryMeta.maxOpByDoc[docId] ?? 0;
+    if (currentMax > recordedMax) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Idempotent remote-purge reconciliation sweep (ARCHITECTURE §7.6, ADR-0004 §7.9 & §10, B2 §7).
- * - Reports void markers without clearing them (B11 re-uploads snapshots and calls `clearVoidMarker`).
- * - Skips entries whose target docs are currently open in `docStore`.
- * - Saves content with unuploaded local ops or `lastLocalAt > deletedAt` as a new copy with
- *   `recoveredFrom` (unless `findRecoveredFrom` already finds one), flushes, and runs `purgeLocal`.
+ * Idempotent remote-purge reconciliation sweep (ARCHITECTURE §7.6, ADR-0004 §7.9 & §10, B2 §7,
+ * B2-fix Rulings 3 & 6).
+ * - Runs in the `compaction` lane when `deps.scheduler` is given, yielding between docs (or macrotasks without scheduler).
+ * - Checks key-only `nb:<id>` stored data first so already-purged tombstones do 0 decodes and 0 op scans.
+ * - Builds the orphan page index at most once per sweep, decoding each stored `nb:` doc at most once and only unlisted `pg:` docs.
+ * - Guards against sibling-tab write races via `byDoc` op-key watermarks and `meta['purge.recoveries']`.
  */
 export async function reconcilePurges(
   deps: PurgeDeps,
@@ -592,16 +965,15 @@ export async function reconcilePurges(
     return { purged, recovered, voidMarkers, skippedInUse };
   }
 
-  const libScratch = await decodeDocFromStore(docStore, 'lib');
-  let allNotebooks: ReturnType<ReturnType<typeof libraryOf>['notebooks']['list']>;
-  let allFolders: ReturnType<ReturnType<typeof libraryOf>['folders']['list']>;
-  try {
-    const libAcc = libraryOf(libScratch, model);
-    allNotebooks = libAcc.notebooks.list({ includeTrashed: true, includePurged: true });
-    allFolders = libAcc.folders.list({ includeTrashed: true, includePurged: true });
-  } finally {
-    libScratch.destroy();
-  }
+  await yieldPurgeSlice(deps.scheduler);
+
+  const { allNotebooks, allFolders } = await withReadOnlyDoc(store, docStore, 'lib', (libDoc) => {
+    const libAcc = libraryOf(libDoc, model);
+    return {
+      allNotebooks: libAcc.notebooks.list({ includeTrashed: true, includePurged: true }),
+      allFolders: libAcc.folders.list({ includeTrashed: true, includePurged: true }),
+    };
+  });
 
   for (const folder of allFolders) {
     if (isVoidMarker(folder)) {
@@ -610,12 +982,19 @@ export async function reconcilePurges(
   }
 
   const findExistingRecovery = async (oldKey: string): Promise<boolean> => {
-    const currentLib = await decodeDocFromStore(docStore, 'lib');
-    try {
-      return libraryOf(currentLib, model).findRecoveredFrom(oldKey) !== null;
-    } finally {
-      currentLib.destroy();
-    }
+    return withReadOnlyDoc(
+      store,
+      docStore,
+      'lib',
+      (libDoc) => libraryOf(libDoc, model).findRecoveredFrom(oldKey) !== null,
+    );
+  };
+
+  const sweepIndex = createSweepIndex();
+  let cachedRecoveryMap: PurgeRecoveryMetaMap | null = null;
+  const getRecoveryMeta = async (key: string): Promise<PurgeRecoveryMetaEntry | undefined> => {
+    cachedRecoveryMap ??= await readPurgeRecoveryMap(store);
+    return cachedRecoveryMap[key];
   };
 
   for (const nbEntry of allNotebooks) {
@@ -624,19 +1003,19 @@ export async function reconcilePurges(
       continue;
     }
 
+    const nbDocId = notebookDocId(nbEntry.id);
+
     if (isPurgeValid(nbEntry)) {
-      const docIds = await collectNotebookOwnedDocIds(store, docStore, model, nbEntry.id);
-      let anyStored = false;
-      for (const docId of docIds) {
-        if (await docHasStoredData(store, docId)) {
-          anyStored = true;
-          break;
-        }
+      // Ruling 3: key-only check on `nb:<id>` first; if gone and not open, skip immediately with 0 decodes!
+      if (docStore.isOpen(nbDocId)) {
+        skippedInUse.push(nbEntry.id);
+        continue;
       }
-      if (!anyStored) {
+      if (!(await docHasStoredData(store, nbDocId))) {
         continue;
       }
 
+      const docIds = await collectNotebookOwnedDocIds(deps, nbEntry.id, sweepIndex, true);
       if (docIds.some((d) => docStore.isOpen(d))) {
         skippedInUse.push(nbEntry.id);
         continue;
@@ -646,24 +1025,50 @@ export async function reconcilePurges(
       if (deletedAt === undefined) {
         continue;
       }
+
+      const preWatermarks = await snapshotNewestOpKeys(store, docIds);
       const changedHere = await hasUnuploadedOrLaterLocalChanges(
         store,
         docStore,
         docIds,
         deletedAt,
       );
-      if (changedHere && !(await findExistingRecovery(nbEntry.id))) {
-        const copied = await copyNotebookWithNewIds(deps, nbEntry.id, {
-          title: options.recoveredTitle(nbEntry.title),
-          recoveredFrom: nbEntry.id,
-          origin: SYSTEM_ORIGIN,
-        });
-        await docStore.flush();
-        recovered.push(copied.notebookId);
+      const existingInLib = changedHere ? await findExistingRecovery(nbEntry.id) : false;
+      const prevRecoveryMeta = existingInLib ? await getRecoveryMeta(nbEntry.id) : undefined;
+
+      const needsCopy =
+        changedHere &&
+        (!existingInLib ||
+          (prevRecoveryMeta !== undefined &&
+            hasNewerOpsThanRecovery(preWatermarks, prevRecoveryMeta)));
+
+      let expectedWatermarks: ReadonlyMap<string, number> = preWatermarks;
+      if (needsCopy) {
+        const copied = await copyNotebookWithNewIdsInternal(
+          deps,
+          nbEntry.id,
+          {
+            title: options.recoveredTitle(nbEntry.title),
+            recoveredFrom: nbEntry.id,
+            origin: SYSTEM_ORIGIN,
+          },
+          docIds,
+        );
+        cachedRecoveryMap = null;
+        recovered.push(copied.result.notebookId);
+        expectedWatermarks = copied.coveredMaxOpByDoc;
+      } else if (prevRecoveryMeta !== undefined) {
+        expectedWatermarks = new Map(Object.entries(prevRecoveryMeta.maxOpByDoc));
       }
 
       try {
-        await purgeLocal(deps, { kind: 'notebook', notebookId: nbEntry.id });
+        await purgeLocalInternal(
+          deps,
+          { kind: 'notebook', notebookId: nbEntry.id },
+          sweepIndex,
+          expectedWatermarks,
+          docIds,
+        );
         purged.push(nbEntry.id);
       } catch (err: unknown) {
         if (err instanceof DocInUseError) {
@@ -676,22 +1081,15 @@ export async function reconcilePurges(
     }
 
     // Non-purged notebook: sweep its `nb:<id>` pages and recordings for void markers and valid page purges.
-    const nbDocId = notebookDocId(nbEntry.id);
-    const hasNbData = docStore.isOpen(nbDocId) || (await docHasStoredData(store, nbDocId));
+    const hasNbData =
+      docStore.isOpen(nbDocId) ||
+      sweepIndex.nbSummaries.has(nbDocId) ||
+      (await docHasStoredData(store, nbDocId));
     if (!hasNbData) {
       continue;
     }
 
-    const nbScratch = await decodeDocFromStore(docStore, nbDocId);
-    let pages: ReturnType<ReturnType<typeof notebookOf>['pages']['list']>;
-    let recordings: ReturnType<ReturnType<typeof notebookOf>['recordings']['list']>;
-    try {
-      const nbAcc = notebookOf(nbScratch, model);
-      pages = nbAcc.pages.list({ includeTrashed: true, includePurged: true });
-      recordings = nbAcc.recordings.list({ includeTrashed: true, includePurged: true });
-    } finally {
-      nbScratch.destroy();
-    }
+    const { pages, recordings } = await getNbSummary(deps, sweepIndex, nbDocId, true);
 
     for (const rec of recordings) {
       if (isVoidMarker(rec)) {
@@ -718,12 +1116,11 @@ export async function reconcilePurges(
       }
 
       const pgDocId = pageDocId(pageEntry.id);
-      if (!(await docHasStoredData(store, pgDocId))) {
-        continue;
-      }
-
       if (docStore.isOpen(pgDocId)) {
         skippedInUse.push(pgDocId);
+        continue;
+      }
+      if (!(await docHasStoredData(store, pgDocId))) {
         continue;
       }
 
@@ -732,6 +1129,7 @@ export async function reconcilePurges(
         continue;
       }
       const pageRecoveryKey = `pg:${pageEntry.id}`;
+      const prePageWatermarks = await snapshotNewestOpKeys(store, [pgDocId]);
       const changedHere = await hasUnuploadedOrLaterLocalChanges(
         store,
         docStore,
@@ -739,27 +1137,50 @@ export async function reconcilePurges(
         pageDeletedAt,
       );
 
-      if (
+      const existingPageRecovery = changedHere
+        ? (await findExistingRecovery(pageRecoveryKey)) ||
+          (await findExistingRecovery(pageEntry.id))
+        : false;
+      const prevPageMeta = existingPageRecovery
+        ? ((await getRecoveryMeta(pageRecoveryKey)) ?? (await getRecoveryMeta(pageEntry.id)))
+        : undefined;
+
+      const needsPageCopy =
         changedHere &&
-        !(await findExistingRecovery(pageRecoveryKey)) &&
-        !(await findExistingRecovery(pageEntry.id))
-      ) {
-        const copied = await copyNotebookWithNewIds(deps, nbEntry.id, {
-          pageIds: [pageEntry.id],
-          title: options.recoveredTitle(nbEntry.title),
-          recoveredFrom: pageRecoveryKey,
-          origin: SYSTEM_ORIGIN,
-        });
-        await docStore.flush();
-        recovered.push(copied.notebookId);
+        (!existingPageRecovery ||
+          (prevPageMeta !== undefined && hasNewerOpsThanRecovery(prePageWatermarks, prevPageMeta)));
+
+      let expectedPageWatermarks: ReadonlyMap<string, number> = prePageWatermarks;
+      if (needsPageCopy) {
+        const copied = await copyNotebookWithNewIdsInternal(
+          deps,
+          nbEntry.id,
+          {
+            pageIds: [pageEntry.id],
+            title: options.recoveredTitle(nbEntry.title),
+            recoveredFrom: pageRecoveryKey,
+            origin: SYSTEM_ORIGIN,
+          },
+          [pgDocId],
+        );
+        cachedRecoveryMap = null;
+        recovered.push(copied.result.notebookId);
+        expectedPageWatermarks = copied.coveredMaxOpByDoc;
+      } else if (prevPageMeta !== undefined) {
+        expectedPageWatermarks = new Map(Object.entries(prevPageMeta.maxOpByDoc));
       }
 
       try {
-        await purgeLocal(deps, {
-          kind: 'page',
-          notebookId: nbEntry.id,
-          pageId: pageEntry.id,
-        });
+        await purgeLocalInternal(
+          deps,
+          {
+            kind: 'page',
+            notebookId: nbEntry.id,
+            pageId: pageEntry.id,
+          },
+          sweepIndex,
+          expectedPageWatermarks,
+        );
         purged.push(pgDocId);
       } catch (err: unknown) {
         if (err instanceof DocInUseError) {

@@ -1,0 +1,151 @@
+COMMON BRIEF FOR WAVE-3B SPEC DRAFTERS (B1p, B3x, B6, B7, B8, B9b, B10, B11v, B13)
+
+You are drafting a build-task spec for NotEnoughNotes ("Made by Kav1n"): an offline-first iPad note-taking PWA with
+excellent Apple Pencil ink. It syncs to the user's own Google Drive. I am the coordinator. Today is 2026-12-07.
+Your task brief above names the spec or specs you write. The build itself starts later, in its own worktree.
+
+REPO
+Coordinator worktree (you run here): C:\Users\kav1n\orca\workspaces\NotEnoughNotes\chinook
+  (branch Kav1n/feat-notenoughnotes-ipad-app).
+- Merged into chinook: B0 scaffold and quality gate, B0t token generator, U1 UI kit and app shell (src/ui, src/app
+  shell, router, slots, strings catalog, platform bridge). Read U1's real code there, not only U1.md.
+- Built, in review, merged soon (read-only sibling worktrees; their code is the truth for names):
+  - B1a pure ink math: ..\b1a-ink-math (src/ink/**), note docs/notes/B1a.md there.
+  - B2 model, storage, history, scheduler: ..\b2-model-storage (src/model, src/storage, src/lib), docs/notes/B2.md.
+    Its review may still rename an exported API; the rulings will land in chinook as
+    docs/task-specs/reviews/B2-fix.md. Use B2's names; flag any you depend on heavily.
+- Being built now (partial code, do NOT rely on it; use the final specs): B2w (..\b2w-storage-wiring) and B1b
+  (..\b1b-engine).
+- Final specs, not built yet: wave 2 B9, B11, B14; wave 3a B3, B3s, B4, B5, B11w, B12. Each ends with a
+  "Coordinator rulings" section; the matching docs/notes/rulings-<ID>.md and docs/notes/amend-w3a.md explain them.
+- Design: chinook's docs/design (README.md first; screens/, components.md, ia.md, tokens.md, toolbar-rows.json,
+  mockups/*.html).
+
+HARD RULES FOR YOU
+- Write only the spec file(s) your brief names: docs/task-specs/<ID>.md in chinook. Edit nothing else, in any
+  worktree.
+- No git commands that change state (no add, commit, stash, reset, checkout, switch, merge). Read-only git is fine.
+- Do not start workers, servers, builds or test runs. Do not install packages. No logins of any kind.
+- Other agents work at the same time (other drafters in chinook's docs/task-specs/, builders and reviewers in their
+  own worktrees). Never touch their files.
+- Never use ChatGPT, Codex or GitHub Copilot.
+- PowerShell 5.1: no && or ||, no heredocs. Prefer your file-reading tool over shell commands.
+
+WHAT TO READ (stop when you have what you need, but verify every section you cite)
+- AGENTS.md.
+- docs/task-specs/_build-common.md and _feature-common.md, all of both. Your spec must not repeat them, only add.
+  Note the "Shared files several tasks extend" rule (owner blocks in en.ts, keys.ts, AppServices/TestServices,
+  installs.ts, SlotMap, EngineStrings, device settings, topics; e2e hooks).
+- The final specs your task builds on, including their "Coordinator rulings" sections. They define every name you
+  may use. At least: U1.md, B1a.md, B2.md, B2w.md, B1b.md, plus the ones your brief names.
+- docs/task-specs/reviews/B0-fix.md (binding rulings, for example the literal import() in registerScreen).
+- docs/notes/A4x.md "Follow-ups for build specs" and docs/notes/D3-recheck.md: every item addressed to your task
+  must appear in your spec.
+- docs/ARCHITECTURE.md: section 2 owners, 4 scheduler, 5 boot and composition, 6 contracts, 7 flows, 8 status,
+  9 invariants, 10 where does X go, 11 testing, 12 build order, 13 open items, and the amendment log.
+- The ADRs and PRD features your brief names. docs/research/*.md only where useful (Executive summary first).
+- docs/KNOWN_ISSUES.md (Open items that touch your task).
+
+WAVE FACTS (binding)
+- Wave 3b = B1p, B3x, B6, B7, B8, B9b, B10, B11v, B13. They run IN PARALLEL in separate child worktrees, each
+  starting when its own inputs have merged:
+  - B1p after B1a. B3x after B3, B3s and B1p. B6 after B1b and B3s. B7 after B4, B5 and B9. B8 after B1b.
+    B9b after B9. B10 after B3s, B5 and B9. B11v after B11w. B13 after B3, B5, B9, B11w and B12.
+  - No wave-3b task may depend on another wave-3b task's unmerged code or edit another wave-3b task's files, except
+    B3x, which builds on merged B1p. Define the seams so each task builds and tests alone (fakes, fixtures,
+    injection points), and say which later task wires what.
+  - Wave 4 follows: Q1 (latency and frame-time benches, real-iPad checks), Q2 (accessibility audit), Q3 (offline and
+    sync fault injection), S1 (security review), V1 (visual refinement and baselines), then H1 (deploy guide).
+- Earlier tasks are final and mostly being built. A missing seam in an earlier task is now EXPENSIVE. In this order:
+  1. use what exists: registries, actions (Action<A> with typed args), topics and snapshots, slots, install(deps)
+     at composition step 4 (ARCHITECTURE section 6.7), owner blocks, ItemKind hooks;
+  2. extend an earlier task's file only where its spec explicitly lets later tasks extend it, inside your own
+     marked block;
+  3. otherwise propose the seam in your report and mark the spec line "(coordinator: confirm)". I decide whether it
+     becomes an amendment for that task's fix loop or a companion edit in yours.
+- Owner blocks for wave-3b tasks: shared files whose owner blocks were cut for waves 1-3a (installs.ts, the SlotMap
+  block list, EngineStrings, en.ts, toolbarItems.ts row mapping, AppServices/TestServices, keys.ts where your task
+  has none) get EMPTY marked blocks for every wave-3b owner in one coordinator commit before wave 3b starts, so
+  parallel branches merge cleanly. List every block your task needs (file, block name, what goes in it). Never
+  plan to append to a shared file outside a block.
+- Toolbar and More rows: after B1b only B3 edits toolbarItems.ts and the EditorChrome binding; an item renders only
+  while its action id is registered. If your row (for example record, share, insert image) has no row-to-action
+  mapping in B1b.md item 17, say so and list it among the blocks above.
+- Settings: B13 builds the Settings screens and onboarding. A wave-3b task with Settings content exports a
+  self-contained section component from its own folder, named in its spec, and B13 mounts it, or fills B13's
+  SettingsSlot (ARCHITECTURE section 12 note; B10's handwriting-model card works this way). No temporary Settings
+  screens. Anything users need before B13 merges is reachable from an in-context entry point your spec names.
+- Shortcuts live on actions (ADR-0006 section 5; B12 owns matching, J12 rules: one chord per action, no action
+  declares Escape). Register only your own action ids. An id ADR-0006 section 5 does not list is a proposal: list
+  it in your report with group, title key, shortcut and enabled rule.
+- Background work runs through B2's scheduler lanes (ARCHITECTURE section 4) and never blocks ink; long tasks that
+  must not be interrupted (export, import, recording) register an idle blocker on services.idle (B14.md).
+- Workers: created through composition's createWorker factories (A4x); worker code imports only
+  features/<x>/worker.ts, ink and the worker-safe lib (ARCHITECTURE section 2 import rules).
+- E2E ports: each spec states its fixed E2E_PORT from your brief. Builders run full CI only through the machine-wide
+  queue (at most 2 full CI/E2E runs at once, user rule): scripts/ci-slot.ps1 -Port <port>, chinook path, as in
+  _build-common.md; it sets E2E_WORKERS=2.
+- Lint folder table (scripts/eslint-plugin-nen/index.js): bare packages are deny-by-default per folder; literal
+  import() only; import.meta.glob is banned; lower layers never import app. A new package or import the table
+  forbids: say who changes the table, and mark it. New dependencies must be free and open source (record the
+  licence and size; check the version with npm view, which you may run read-only).
+
+GENERAL RULES FOR EVERY SPEC
+- Every task:
+  - has its own worktree and branch, and commits there;
+  - writes docs/notes/<ID>.md;
+  - ends with `npm run ci` green;
+  - then gets an independent review by the other model family, a fix loop and a --no-ff merge.
+- Folder owners: ARCHITECTURE section 2. Coverage thresholds: ARCHITECTURE section 11 and ADR-0007 section 4.
+- Accepted ADRs are binding. If two docs conflict, do not resolve it silently. Pick the reading most consistent with
+  the ADRs, mark it "(coordinator: confirm)" only if it truly matters, and list it in your report.
+- Persisted formats: a new field in a Yjs doc, a codec change or a new blob kind follows ADR-0003 (schemaVersion,
+  unknown-field preservation, migrations through B2). Say exactly which doc and field, and whether an ADR amendment
+  is needed (draft its text in your report, never in the ADR).
+- User-visible copy comes only from docs/design/ia.md section 8, through U1's catalog. Name catalog keys; never
+  paste copy that is not in section 8. List new keys as proposals for your en.ts block.
+- Never invent APIs or numbers. Every threshold, budget, schema field and version comes from a doc you cite.
+- In the spec, cite sections, function names or constants, never line numbers. (Your report may cite file:line.)
+- UI: 44x44 pt targets, light and dark, portrait, landscape and narrow Split View (320 pt), WCAG 2.2 AA including a
+  single-pointer alternative for every drag (2.5.7), VoiceOver names, keyboard operation, reduced motion.
+
+SPEC FORMAT (mirror the house style of B4.md, B5.md and B11w.md)
+- Title line `# <ID> — <name>`.
+- Bullet header: Agent/model; Worktree (`..\<name>`, new child branch `Kav1n/<name>` of
+  Kav1n/feat-notenoughnotes-ipad-app); Reviewer and review file (`reviews/<ID>-review.md`); E2E port; Date;
+  Depends on; Blocks.
+- Then this line: "Read `docs/task-specs/_build-common.md` and `docs/task-specs/_feature-common.md` first. Their
+  rules apply in full."
+- Sections:
+  - Goal.
+  - Read: exact ADR, ARCHITECTURE, PRD and design sections, nothing vague.
+  - Allowed paths: explicit globs and named blocks of shared files, plus what is explicitly NOT yours and who owns
+    it.
+  - Deliverables: numbered and concrete. Name every module and file, every public member that must exist, the
+    behaviours, error handling and edge cases. Reference contract signatures by section instead of pasting them,
+    but name every member.
+  - Seams with parallel and later tasks.
+  - Tests:
+    - unit tests;
+    - fast-check property tests where ADR-0007 requires them;
+    - Playwright E2E on B0's projects, with titles tagged by PRD id;
+    - invariant tests named exactly after the ARCHITECTURE section 9 ids;
+    - coverage numbers, and benches if any.
+  - Out of scope: who does it later.
+  - Acceptance checklist: objective and tickable.
+  - Hand-off extras: what the note must contain beyond the common files.
+  - Wave-1/2/3a names used: every module path and member you rely on, with the spec (and section) or the merged
+    code file it comes from.
+- Dense and precise: no fluff, no repetition of the common files. A blank line before every heading. Lines of at most
+  120 characters. Target 180-300 lines per spec.
+
+YOUR REPORT (send it with worker_done after writing the file(s); keep it under 80 lines in total)
+1. Path and line count of each spec.
+2. Conflicts, gaps or ambiguities you found between docs or between a spec and merged code (with file:line), and
+   how the spec handles each.
+3. Decisions you made that I should confirm, one line each.
+4. Seams you need from earlier tasks: exact names and members, which task owns them, and whether they exist
+   already (spec or code).
+5. Owner blocks you need in shared files (file, block, contents).
+6. Action ids, catalog keys, keys.ts entries, persisted fields and new dependencies you add.
+7. Anything in the scaffold, the merged code, those specs or the design that looked wrong or missing for your task.
