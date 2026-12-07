@@ -1,5 +1,6 @@
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PORT_MAX, PORT_MIN, derivePortFromPath, resolvePort } from './port.ts';
+import { PORT_MAX, PORT_MIN, REPO_ROOT, derivePortFromPath, resolvePort } from './port.ts';
 
 describe('scripts/port.ts', () => {
   it('derives deterministic ports inside 5310..5809', () => {
@@ -22,6 +23,16 @@ describe('scripts/port.ts', () => {
     const a = derivePortFromPath('C:\\Users\\Kav1n\\Repo\\Worktree');
     const b = derivePortFromPath('c:/users/kav1n/repo/worktree');
     expect(a).toBe(b);
+  });
+
+  it('hashes REPO_ROOT resolved from script location regardless of process.cwd()', () => {
+    const origCwd = process.cwd();
+    try {
+      process.chdir(path.join(REPO_ROOT, 'scripts'));
+      expect(resolvePort({})).toBe(derivePortFromPath(REPO_ROOT));
+    } finally {
+      process.chdir(origCwd);
+    }
   });
 
   it('honours E2E_PORT over PORT over derived checkout port and rejects invalid values', () => {

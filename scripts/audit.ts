@@ -1,27 +1,19 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveNpmInvocation } from './npm.ts';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const NPM_CLI = path.join(
-  path.dirname(process.execPath),
-  'node_modules',
-  'npm',
-  'bin',
-  'npm-cli.js',
-);
 
 process.stdout.write(
   'Running production vulnerability gate (`npm audit --audit-level=high --omit=dev`)...\n',
 );
-const prodAudit = spawnSync(
-  process.execPath,
-  [NPM_CLI, 'audit', '--audit-level=high', '--omit=dev'],
-  {
-    cwd: ROOT_DIR,
-    stdio: 'inherit',
-  },
-);
+const prodNpm = resolveNpmInvocation(['audit', '--audit-level=high', '--omit=dev']);
+const prodAudit = spawnSync(prodNpm.command, prodNpm.args, {
+  cwd: ROOT_DIR,
+  stdio: 'inherit',
+  shell: prodNpm.shell,
+});
 
 if (prodAudit.status !== 0) {
   process.stderr.write('Production `npm audit --audit-level=high --omit=dev` failed.\n');
@@ -29,7 +21,9 @@ if (prodAudit.status !== 0) {
 }
 
 process.stdout.write('\nRunning informational full audit (`npm audit`)...\n');
-spawnSync(process.execPath, [NPM_CLI, 'audit'], {
+const infoNpm = resolveNpmInvocation(['audit']);
+spawnSync(infoNpm.command, infoNpm.args, {
   cwd: ROOT_DIR,
   stdio: 'inherit',
+  shell: infoNpm.shell,
 });

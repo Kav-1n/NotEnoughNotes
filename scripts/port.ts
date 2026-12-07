@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const PORT_MIN = 5310;
 export const PORT_MAX = 5809;
 const PORT_SPAN = PORT_MAX - PORT_MIN + 1; // 500 ports: 5310..5809
+
+/**
+ * Canonical repository root resolved from `scripts/port.ts`, never `process.cwd()`.
+ */
+export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
  * Derives a deterministic port in 5310..5809 from a checkout directory path.
@@ -30,11 +35,11 @@ function parseOverridePort(raw: string, varName: string): number {
 }
 
 /**
- * Resolves the active dev/preview/E2E port: E2E_PORT -> PORT -> hash of checkoutPath.
+ * Resolves the active dev/preview/E2E port: E2E_PORT -> PORT -> hash of REPO_ROOT (ADR-0007 §6).
  */
 export function resolvePort(
   env: NodeJS.ProcessEnv = process.env,
-  checkoutPath: string = process.cwd(),
+  checkoutPath: string = REPO_ROOT,
 ): number {
   if (env.E2E_PORT && env.E2E_PORT.trim() !== '') {
     return parseOverridePort(env.E2E_PORT, 'E2E_PORT');

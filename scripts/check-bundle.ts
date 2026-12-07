@@ -4,11 +4,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_DIST_DIR = path.resolve(SCRIPT_DIR, '..', 'dist');
+const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
+const DEFAULT_DIST_DIR = path.join(REPO_ROOT, 'dist');
+const DEFAULT_EDITOR_SRC_DIR = path.join(REPO_ROOT, 'src', 'app', 'editor');
 
 export const INITIAL_JS_GZIP_BUDGET_BYTES = 200 * 1024; // 200 KB gzip
 export const EDITOR_JS_GZIP_BUDGET_BYTES = 250 * 1024; // 250 KB gzip
 export const PRECACHE_RAW_BUDGET_BYTES = 12 * 1024 * 1024; // 12 MB raw
+
+/**
+ * Fixed editor route entry path (created in B1b and dynamically imported by the router).
+ * Documented in `src/app/README.md` so the editor bundle budget always fails closed.
+ */
+export const EDITOR_ROUTE_ENTRY = 'src/app/editor/index.tsx';
+export const EDITOR_MANIFEST_SRC_PATTERN = /^(?:src\/)?app\/editor\/index\.[jt]sx?$/;
 
 export interface ViteManifestChunk {
   readonly file: string;
@@ -23,7 +32,7 @@ export interface ViteManifestChunk {
 
 export type ViteManifest = Readonly<Record<string, ViteManifestChunk>>;
 
-function collectStaticJsFiles(
+export function collectStaticJsFiles(
   manifest: ViteManifest,
   entryKey: string,
   visited = new Set<string>(),
@@ -49,15 +58,31 @@ function collectStaticJsFiles(
   return files;
 }
 
-function findEditorManifestKey(manifest: ViteManifest): string | null {
+export function findEditorManifestKey(manifest: ViteManifest): string | null {
   for (const [key, chunk] of Object.entries(manifest)) {
     if (key === 'index.html') continue;
-    const src = chunk.src ?? key;
-    if (chunk.name === 'editor' || /(?:^|\/)(?:app\/editor|engine\/index)\.[jt]sx?$/.test(src)) {
+    const src = (chunk.src ?? key).replaceAll('\\', '/');
+    if (EDITOR_MANIFEST_SRC_PATTERN.test(src)) {
       return key;
     }
   }
   return null;
+}
+
+function hasAnyFileRecursively(dir: string): boolean {
+  if (!fs.existsSync(dir)) {
+    return false;
+  }
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isFile()) {
+      return true;
+    }
+    if (entry.isDirectory() && hasAnyFileRecursively(full)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function extractPrecacheUrlsFromSw(swSource: string): string[] {
@@ -80,6 +105,10 @@ function formatMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+export interface BundleCheckOptions {
+  readonly editorSrcDir?: string;
+}
+
 export interface BundleCheckResult {
   readonly ok: boolean;
   readonly errors: readonly string[];
@@ -90,8 +119,12 @@ export interface BundleCheckResult {
   readonly table: string;
 }
 
-export function checkBundleBudgets(distDir: string): BundleCheckResult {
+export function checkBundleBudgets(
+  distDir: string,
+  options: BundleCheckOptions = {},
+): BundleCheckResult {
   const errors: string[] = [];
+  const editorSrcDir = options.editorSrcDir ?? DEFAULT_EDITOR_SRC_DIR;
   const manifestPath = path.join(distDir, '.vite', 'manifest.json');
   const swPath = path.join(distDir, 'sw.js');
 
@@ -125,13 +158,23 @@ export function checkBundleBudgets(distDir: string): BundleCheckResult {
     errors.push('Vite manifest is missing the "index.html" entry.');
   }
 
-  const initialJsFiles = manifest['index.html']
-    ? collectStaticJsFiles(manifest, 'index.html')
-    : new Set<string>();
+  let initialJsFiles = new Set<string>();
+  if (manifest['index.html']) {
+    try {
+      initialJsFiles = collectStaticJsFiles(manifest, 'index.html');
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   let initialJsGzipBytes = 0;
   for (const relFile of initialJsFiles) {
-    const raw = fs.readFileSync(path.join(distDir, relFile));
+    const chunkPath = path.join(distDir, relFile);
+    if (!fs.existsSync(chunkPath)) {
+      errors.push(`Initial JS chunk "${relFile}" does not exist on disk at "${chunkPath}".`);
+      continue;
+    }
+    const raw = fs.readFileSync(chunkPath);
     initialJsGzipBytes += zlib.gzipSync(raw, { level: 9 }).byteLength;
   }
 
@@ -142,21 +185,38 @@ export function checkBundleBudgets(distDir: string): BundleCheckResult {
   }
 
   const editorKey = findEditorManifestKey(manifest);
+  const editorSourcesExist = hasAnyFileRecursively(editorSrcDir);
   let editorJsGzipBytes: number | null = null;
+  let editorMissingEntryError = false;
+
   if (editorKey !== null) {
-    const editorFiles = collectStaticJsFiles(manifest, editorKey);
-    let sum = 0;
-    for (const relFile of editorFiles) {
-      if (initialJsFiles.has(relFile)) continue;
-      const raw = fs.readFileSync(path.join(distDir, relFile));
-      sum += zlib.gzipSync(raw, { level: 9 }).byteLength;
+    try {
+      const editorFiles = collectStaticJsFiles(manifest, editorKey);
+      let sum = 0;
+      for (const relFile of editorFiles) {
+        if (initialJsFiles.has(relFile)) continue;
+        const chunkPath = path.join(distDir, relFile);
+        if (!fs.existsSync(chunkPath)) {
+          errors.push(`Editor JS chunk "${relFile}" does not exist on disk at "${chunkPath}".`);
+          continue;
+        }
+        const raw = fs.readFileSync(chunkPath);
+        sum += zlib.gzipSync(raw, { level: 9 }).byteLength;
+      }
+      editorJsGzipBytes = sum;
+      if (editorJsGzipBytes > EDITOR_JS_GZIP_BUDGET_BYTES) {
+        errors.push(
+          `Editor chunk JS (${formatKb(editorJsGzipBytes)} gzip) exceeds budget of ${formatKb(EDITOR_JS_GZIP_BUDGET_BYTES)}.`,
+        );
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
     }
-    editorJsGzipBytes = sum;
-    if (editorJsGzipBytes > EDITOR_JS_GZIP_BUDGET_BYTES) {
-      errors.push(
-        `Editor chunk JS (${formatKb(editorJsGzipBytes)} gzip) exceeds budget of ${formatKb(EDITOR_JS_GZIP_BUDGET_BYTES)}.`,
-      );
-    }
+  } else if (editorSourcesExist) {
+    editorMissingEntryError = true;
+    errors.push(
+      `Files exist under "${editorSrcDir}", but Vite manifest has no matching editor entry for "${EDITOR_ROUTE_ENTRY}" (${String(EDITOR_MANIFEST_SRC_PATTERN)}). Ensure the router dynamically imports "${EDITOR_ROUTE_ENTRY}".`,
+    );
   }
 
   const swSource = fs.readFileSync(swPath, 'utf-8');
@@ -179,6 +239,8 @@ export function checkBundleBudgets(distDir: string): BundleCheckResult {
     }
     if (
       cleanUrl === 'harness.html' ||
+      cleanUrl === '.vite/manifest.json' ||
+      cleanUrl.startsWith('.vite/') ||
       cleanUrl.startsWith('models/') ||
       cleanUrl.startsWith('ort/') ||
       cleanUrl.includes('quickjs-eval')
@@ -206,6 +268,14 @@ export function checkBundleBudgets(distDir: string): BundleCheckResult {
     );
   }
 
+  const editorStatus = editorMissingEntryError
+    ? 'FAIL (missing entry)'
+    : editorJsGzipBytes === null
+      ? 'N/A (not built yet)'
+      : editorJsGzipBytes <= EDITOR_JS_GZIP_BUDGET_BYTES
+        ? 'PASS'
+        : 'FAIL';
+
   const rows: (readonly [string, string, string, string])[] = [
     [
       'Initial JS (library entry, gzip)',
@@ -217,11 +287,7 @@ export function checkBundleBudgets(distDir: string): BundleCheckResult {
       'Editor chunk JS (gzip)',
       editorJsGzipBytes === null ? 'not built yet' : formatKb(editorJsGzipBytes),
       `<= ${formatKb(EDITOR_JS_GZIP_BUDGET_BYTES)}`,
-      editorJsGzipBytes === null
-        ? 'N/A (not built yet)'
-        : editorJsGzipBytes <= EDITOR_JS_GZIP_BUDGET_BYTES
-          ? 'PASS'
-          : 'FAIL',
+      editorStatus,
     ],
     [
       `Precache raw total (${String(precacheUrls.length)} files)`,

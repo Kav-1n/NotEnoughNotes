@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { extractPrecacheUrlsFromSw } from './check-bundle.ts';
 import { CSP_POLICY } from './csp.ts';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -69,8 +70,12 @@ export function hasNoReferrerMeta(html: string): boolean {
   return false;
 }
 
+const CLIENT_SECRET_LITERAL_RE = /\bclient_?secret\b\s*["']?\s*[:=]\s*["'][^"'\r\n]{16,}["']/i;
+
 /**
  * Scans a text asset in `dist/` for forbidden test hooks and leaked OAuth/API secrets.
+ * `client_secret` is scoped to assignments/properties with a quoted literal >= 16 characters
+ * so benign PKCE parameter names or comments do not false-positive.
  */
 export function scanTextForForbiddenTokens(relPath: string, content: string): string[] {
   const errors: string[] = [];
@@ -80,9 +85,120 @@ export function scanTextForForbiddenTokens(relPath: string, content: string): st
   if (content.includes('GOCSPX-')) {
     errors.push(`${relPath}: contains forbidden Google OAuth secret prefix "GOCSPX-".`);
   }
-  if (/client_secret/i.test(content)) {
-    errors.push(`${relPath}: contains forbidden "client_secret" token.`);
+  if (CLIENT_SECRET_LITERAL_RE.test(content)) {
+    errors.push(
+      `${relPath}: contains forbidden "client_secret" assignment with a >=16-char literal.`,
+    );
   }
+  return errors;
+}
+
+interface ManifestIconEntry {
+  readonly src?: unknown;
+  readonly sizes?: unknown;
+  readonly purpose?: unknown;
+}
+
+export function validateWebManifest(rawJson: string, allFilesSet: ReadonlySet<string>): string[] {
+  const errors: string[] = [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return ['manifest.webmanifest: invalid JSON.'];
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return ['manifest.webmanifest: root value must be a JSON object.'];
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  const requiredStrings = [
+    'name',
+    'short_name',
+    'id',
+    'start_url',
+    'scope',
+    'theme_color',
+    'background_color',
+  ] as const;
+
+  for (const field of requiredStrings) {
+    const val = obj[field];
+    if (typeof val !== 'string' || val.trim() === '') {
+      errors.push(`manifest.webmanifest: missing or empty required string field "${field}".`);
+    }
+  }
+
+  if (obj.display !== 'standalone') {
+    errors.push(
+      `manifest.webmanifest: expected "display" to be "standalone", got "${String(obj.display)}".`,
+    );
+  }
+
+  if (!Array.isArray(obj.icons) || obj.icons.length === 0) {
+    errors.push('manifest.webmanifest: missing non-empty "icons" array.');
+    return errors;
+  }
+
+  const scopePrefix =
+    typeof obj.scope === 'string' && obj.scope.startsWith('/') && obj.scope !== '/'
+      ? obj.scope.replace(/\/+$/, '/')
+      : '';
+
+  let has192Any = false;
+  let has512Any = false;
+  let has512Maskable = false;
+
+  for (const rawIcon of obj.icons as unknown[]) {
+    if (typeof rawIcon !== 'object' || rawIcon === null) {
+      errors.push('manifest.webmanifest: icon entry must be an object.');
+      continue;
+    }
+    const icon = rawIcon as ManifestIconEntry;
+    const src = typeof icon.src === 'string' ? icon.src.trim() : '';
+    if (!src) {
+      errors.push('manifest.webmanifest: icon entry is missing "src".');
+      continue;
+    }
+
+    let cleanSrc = src.split('?')[0] ?? src;
+    if (scopePrefix && cleanSrc.startsWith(scopePrefix)) {
+      cleanSrc = cleanSrc.slice(scopePrefix.length);
+    }
+    cleanSrc = cleanSrc.replace(/^(?:\.\/|\/)+/, '');
+
+    if (!allFilesSet.has(cleanSrc)) {
+      errors.push(`manifest.webmanifest: icon "${src}" does not exist in dist/ ("${cleanSrc}").`);
+    }
+
+    const sizes =
+      typeof icon.sizes === 'string' ? icon.sizes.trim().toLowerCase().split(/\s+/) : [];
+    const purposes =
+      typeof icon.purpose === 'string' && icon.purpose.trim() !== ''
+        ? icon.purpose.trim().toLowerCase().split(/\s+/)
+        : ['any'];
+
+    if (sizes.includes('192x192') && purposes.includes('any')) {
+      has192Any = true;
+    }
+    if (sizes.includes('512x512') && purposes.includes('any')) {
+      has512Any = true;
+    }
+    if (sizes.includes('512x512') && purposes.includes('maskable')) {
+      has512Maskable = true;
+    }
+  }
+
+  if (!has192Any) {
+    errors.push('manifest.webmanifest: missing 192x192 icon with purpose "any".');
+  }
+  if (!has512Any) {
+    errors.push('manifest.webmanifest: missing 512x512 icon with purpose "any".');
+  }
+  if (!has512Maskable) {
+    errors.push('manifest.webmanifest: missing 512x512 icon with purpose "maskable".');
+  }
+
   return errors;
 }
 
@@ -116,11 +232,28 @@ export function auditDistDirectory(
   }
 
   const allFiles = collectFilesRecursively(distDir);
+  const allFilesSet = new Set(allFiles);
   const htmlFilesChecked: string[] = [];
 
-  for (const required of ['index.html', 'manifest.webmanifest', 'sw.js']) {
-    if (!allFiles.includes(required)) {
+  for (const required of ['index.html', 'manifest.webmanifest', 'sw.js', '.vite/manifest.json']) {
+    if (!allFilesSet.has(required)) {
       errors.push(`Missing required production artifact "${required}" in dist/.`);
+    }
+  }
+
+  if (allFilesSet.has('manifest.webmanifest')) {
+    const rawManifest = fs.readFileSync(path.join(distDir, 'manifest.webmanifest'), 'utf-8');
+    errors.push(...validateWebManifest(rawManifest, allFilesSet));
+  }
+
+  if (allFilesSet.has('sw.js')) {
+    const swText = fs.readFileSync(path.join(distDir, 'sw.js'), 'utf-8');
+    const precacheUrls = extractPrecacheUrlsFromSw(swText);
+    for (const rawUrl of precacheUrls) {
+      const cleanUrl = (rawUrl.split('?')[0] ?? rawUrl).replace(/^\/+/, '');
+      if (cleanUrl === '.vite/manifest.json' || cleanUrl.startsWith('.vite/')) {
+        errors.push(`sw.js: ".vite/manifest.json" ("${rawUrl}") must never be precached.`);
+      }
     }
   }
 

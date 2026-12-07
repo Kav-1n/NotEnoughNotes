@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { EXCLUDED_EXACT_PACKAGES, isExcludedPackage } from './excluded-packages.js';
+import { resolveNpmInvocation } from './npm.ts';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(SCRIPT_DIR, '..');
@@ -34,16 +36,16 @@ export const DEV_ALLOWED_LICENSES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Licences that may never be approved even via dev exceptions (ADR-0005 §10 & ADR-0007 §8).
+ * Normalised licence families that may never be approved even via dev exceptions (ADR-0005 §10 & ADR-0007 §8).
  */
-export const FORBIDDEN_LICENSE_PREFIXES = [
+export const FORBIDDEN_LICENSE_FAMILIES: ReadonlySet<string> = new Set([
   'AGPL',
   'GPL',
   'LGPL',
   'SSPL',
   'BUSL',
   'CC-BY-SA',
-] as const;
+]);
 
 /**
  * Singleton packages that must never have more than one installed version (ADR-0005 §1, ADR-0007 §8).
@@ -57,25 +59,9 @@ export const SINGLETON_PACKAGES = [
 ] as const;
 
 /**
- * Packages explicitly excluded by ADR-0005 §1, §10.
+ * Re-exported from the shared `scripts/excluded-packages.js` module (ADR-0005 §1, §10).
  */
-export const EXCLUDED_PACKAGES: ReadonlySet<string> = new Set([
-  'mupdf',
-  'tldraw',
-  'texify',
-  'myscript',
-  'lamejs',
-  'waveform-data',
-  'lunr',
-  '@huggingface/transformers',
-  'y-prosemirror',
-  'y-indexeddb',
-  '@tiptap/react',
-  '@tiptap/extension-collaboration',
-  'happy-dom',
-  'eslint-plugin-jsx-a11y',
-  '@types/rbush',
-]);
+export const EXCLUDED_PACKAGES: ReadonlySet<string> = EXCLUDED_EXACT_PACKAGES;
 
 export interface LicenceExceptionEntry {
   readonly pkg: string; // exact `name@version`
@@ -150,12 +136,74 @@ function tokenizeSpdx(expression: string): SpdxToken[] {
   return tokens;
 }
 
+/**
+ * Normalises a licence identifier to its canonical uppercase family:
+ * case-insensitive, `WITH ...` exception stripped, `+`/`-only`/`-or-later` suffixes stripped,
+ * and version suffixes (`v3`, `-3.0`, `-2.1`, `-4.0`, etc.) stripped.
+ */
+export function normalizeLicenseFamily(id: string): string {
+  const withoutWith = (id.split(/\s+WITH\s+/i)[0] ?? id).trim().toUpperCase();
+  const withoutGnu = withoutWith.replace(/^GNU[- ]+/g, '');
+  const withoutRangeSuffix = withoutGnu.replace(/(?:\+|-OR-LATER|-ONLY)+$/g, '');
+  return withoutRangeSuffix.replace(/(?:[- ]?V?\d+(?:\.\d+)*)+$/g, '');
+}
+
 export function isNeverAllowedLicenseId(id: string): boolean {
-  const upper = id.toUpperCase();
-  return FORBIDDEN_LICENSE_PREFIXES.some(
-    (prefix) =>
-      upper === prefix || upper.startsWith(`${prefix}-`) || upper.startsWith(`${prefix} `),
-  );
+  const family = normalizeLicenseFamily(id);
+  return FORBIDDEN_LICENSE_FAMILIES.has(family);
+}
+
+function expressionContainsNeverAllowed(expression: string): boolean {
+  try {
+    const tokens = tokenizeSpdx(expression);
+    return tokens.some((tok) => tok.kind === 'id' && isNeverAllowedLicenseId(tok.value));
+  } catch {
+    return true;
+  }
+}
+
+const NPM_PACKAGE_NAME_RE = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
+const EXACT_SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * Validates that an exception package key is `name@exact-version` (scoped names included).
+ */
+export function isValidExactPackageKey(pkg: string): boolean {
+  const atIdx = pkg.lastIndexOf('@');
+  if (atIdx <= 0) {
+    return false;
+  }
+  const name = pkg.slice(0, atIdx);
+  const version = pkg.slice(atIdx + 1);
+  return NPM_PACKAGE_NAME_RE.test(name) && EXACT_SEMVER_RE.test(version);
+}
+
+export function getLocalIsoDate(now: Date = new Date()): string {
+  const year = String(now.getFullYear());
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Validates that `approvedDate` is a real calendar `YYYY-MM-DD` date not after `todayIso`.
+ */
+export function isValidApprovedDate(
+  dateStr: string,
+  todayIso: string = getLocalIsoDate(),
+): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return false;
+  }
+  const parts = dateStr.split('-');
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== dateStr) {
+    return false;
+  }
+  return dateStr <= todayIso;
 }
 
 /**
@@ -241,24 +289,44 @@ export interface InstalledPackageInfo {
 export interface DepsAuditResult {
   readonly ok: boolean;
   readonly errors: readonly string[];
+  readonly warnings: readonly string[];
   readonly singletonVersions: Readonly<Record<string, readonly string[]>>;
 }
 
 export function auditDependencies(
   packages: readonly InstalledPackageInfo[],
   exceptions: readonly LicenceExceptionEntry[] = [],
+  todayIso: string = getLocalIsoDate(),
 ): DepsAuditResult {
   const errors: string[] = [];
+  const warnings: string[] = [];
   const exceptionMap = new Map<string, LicenceExceptionEntry>();
 
   for (const ex of exceptions) {
-    if (!ex.pkg.includes('@') || !ex.reason.trim() || !ex.approvedDate.trim()) {
+    if (!isValidExactPackageKey(ex.pkg)) {
       errors.push(
-        `Invalid entry in scripts/licence-exceptions.json for "${ex.pkg}": requires exact name@version, license, reason, and approvedDate.`,
+        `Invalid package key "${ex.pkg}" in scripts/licence-exceptions.json: must be exact "name@version" (scoped names included).`,
       );
       continue;
     }
-    if (isNeverAllowedLicenseId(ex.license)) {
+    if (!ex.license.trim() || !ex.reason.trim()) {
+      errors.push(
+        `Invalid entry in scripts/licence-exceptions.json for "${ex.pkg}": requires non-empty license and reason.`,
+      );
+      continue;
+    }
+    if (!isValidApprovedDate(ex.approvedDate, todayIso)) {
+      errors.push(
+        `Invalid approvedDate "${ex.approvedDate}" for "${ex.pkg}" in scripts/licence-exceptions.json: must be an ISO YYYY-MM-DD date not in the future.`,
+      );
+      continue;
+    }
+    if (
+      isNeverAllowedLicenseId(ex.license) ||
+      expressionContainsNeverAllowed(ex.license) ||
+      ex.license.trim().toUpperCase() === 'UNKNOWN' ||
+      ex.license.trim().toUpperCase() === 'UNLICENSED'
+    ) {
       errors.push(
         `Forbidden copyleft/source-available licence "${ex.license}" on "${ex.pkg}" may never be exempted.`,
       );
@@ -268,14 +336,16 @@ export function auditDependencies(
   }
 
   const versionsByName = new Map<string, Set<string>>();
+  const installedIds = new Set<string>();
 
   for (const pkg of packages) {
     const id = `${pkg.name}@${pkg.version}`;
+    installedIds.add(id);
     const verSet = versionsByName.get(pkg.name) ?? new Set<string>();
     verSet.add(pkg.version);
     versionsByName.set(pkg.name, verSet);
 
-    if (EXCLUDED_PACKAGES.has(pkg.name) || pkg.name.startsWith('@tldraw/')) {
+    if (isExcludedPackage(pkg.name)) {
       errors.push(`${id}: package is on the ADR-0005 §10 exclusion list.`);
     }
 
@@ -285,6 +355,11 @@ export function auditDependencies(
     }
 
     if (pkg.isRuntime) {
+      if (exceptionMap.has(id)) {
+        errors.push(
+          `${id} (runtime): runtime packages may never be exempted in scripts/licence-exceptions.json (ADR-0007 §8).`,
+        );
+      }
       if (!evaluateSpdxExpression(pkg.license, RUNTIME_ALLOWED_LICENSES)) {
         errors.push(
           `${id} (runtime): licence "${pkg.license}" is not on the ADR-0007 §8 runtime allowlist.`,
@@ -302,6 +377,14 @@ export function auditDependencies(
     }
   }
 
+  for (const pkgKey of exceptionMap.keys()) {
+    if (!installedIds.has(pkgKey)) {
+      warnings.push(
+        `Stale licence exception "${pkgKey}" in scripts/licence-exceptions.json matches no installed package.`,
+      );
+    }
+  }
+
   const singletonVersions: Record<string, readonly string[]> = {};
   for (const singleton of SINGLETON_PACKAGES) {
     const versions = [...(versionsByName.get(singleton) ?? new Set<string>())].sort();
@@ -316,6 +399,7 @@ export function auditDependencies(
   return {
     ok: errors.length === 0,
     errors,
+    warnings,
     singletonVersions,
   };
 }
@@ -326,17 +410,12 @@ interface NpmLsNode {
 }
 
 function runNpmLsJson(extraArgs: readonly string[]): NpmLsNode {
-  const npmCli = path.join(
-    path.dirname(process.execPath),
-    'node_modules',
-    'npm',
-    'bin',
-    'npm-cli.js',
-  );
-  const res = spawnSync(process.execPath, [npmCli, 'ls', '--all', '--json', ...extraArgs], {
+  const npm = resolveNpmInvocation(['ls', '--all', '--json', ...extraArgs]);
+  const res = spawnSync(npm.command, npm.args, {
     cwd: ROOT_DIR,
     encoding: 'utf-8',
     maxBuffer: 64 * 1024 * 1024,
+    shell: npm.shell,
   });
   if (res.status !== 0) {
     throw new Error(`\`npm ls ${extraArgs.join(' ')}\` failed:\n${res.stderr || res.stdout}`);
@@ -460,6 +539,9 @@ function runCli(): void {
   ) as LicenceExceptionsFile;
 
   const result = auditDependencies(packages, exceptionsFile.exceptions);
+  for (const warn of result.warnings) {
+    process.stderr.write(`WARN: ${warn}\n`);
+  }
   if (!result.ok) {
     process.stderr.write('check:deps FAILED:\n');
     for (const err of result.errors) {

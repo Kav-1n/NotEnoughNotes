@@ -231,7 +231,14 @@ export default defineConfig(({ mode }) => {
             '**/*.{js,mjs,css,html,woff2,png,svg,webmanifest}',
             'pdfjs/**/*.{bcmap,pfb,ttf,otf,wasm,icc,js}',
           ],
-          globIgnores: ['harness.html', '**/harness-*', 'models/**', 'ort/**', '**/*.map'],
+          globIgnores: [
+            '.vite/**',
+            'harness.html',
+            '**/harness-*',
+            'models/**',
+            'ort/**',
+            '**/*.map',
+          ],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/\/models\//, /\/ort\//, /\/harness\.html$/],
           runtimeCaching: [
