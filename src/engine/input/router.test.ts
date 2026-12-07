@@ -732,7 +732,12 @@ describe('router: touch, wheel and mouse', () => {
     firePointer(rig.viewport, 'pointermove', { ...t2, clientX: 200, clientY: 180, timeStamp: 31 });
     expect(rig.cam.begin).toHaveBeenCalledTimes(1);
     firePointer(rig.viewport, 'pointermove', { ...t2, clientX: 260, clientY: 180, timeStamp: 40 });
-    expect(rig.cam.zoomAt).toHaveBeenCalled();
+    // Zoom unlocks on the second consecutive move past the pinch slop and zooms from the next one (B1b-fix 5.2).
+    firePointer(rig.viewport, 'pointermove', { ...t2, clientX: 300, clientY: 180, timeStamp: 41 });
+    expect(rig.cam.zoomAt).not.toHaveBeenCalled();
+    firePointer(rig.viewport, 'pointermove', { ...t1, clientX: 60, clientY: 180, timeStamp: 42 });
+    expect(rig.cam.zoomAt).toHaveBeenCalledTimes(1);
+    expect(rig.cam.zoomAt.mock.calls[0]?.[0]).toBeCloseTo(240 / 200, 9);
     expect(rig.cam.dragBy).toHaveBeenCalled();
     firePointer(rig.viewport, 'pointerup', { ...t1, timeStamp: 50 });
     expect(rig.cam.release).toHaveBeenCalled();

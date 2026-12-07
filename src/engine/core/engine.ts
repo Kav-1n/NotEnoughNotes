@@ -982,8 +982,11 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
             dom.world.style.willChange = 'transform';
             cameraModel.stopAnimation();
           },
+          // The router speaks in content direction (content follows the fingers and the cursor); the camera model
+          // moves the camera, so drags and flings are negated here (B1b-fix ruling 5.1). Wheel scrolling below
+          // keeps the platform direction.
           dragBy(x, y) {
-            cameraModel.dragBy(x, y);
+            cameraModel.dragBy(-x, -y);
             requestFrame();
           },
           zoomAt: (factor, x, y) => {
@@ -991,7 +994,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
           },
           release(x, y) {
             dom.world.style.willChange = '';
-            cameraModel.release(x, y, now());
+            cameraModel.release(-x, -y, now());
             requestFrame();
           },
           scrollBy: (x, y) => {

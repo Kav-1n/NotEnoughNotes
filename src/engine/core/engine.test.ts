@@ -260,6 +260,7 @@ async function setup(options: SetupOptions = {}) {
     deps,
     docs,
     kit,
+    clock,
     id,
     notebook,
     page,
@@ -906,6 +907,109 @@ describe('renderSelection (B1b-fix ruling 3)', () => {
     });
     await expect(render(['picked'], 1)).rejects.toThrow('The canvas is tainted');
     expect(canvases.map((canvas) => [canvas.width, canvas.height])).toEqual([[0, 0]]);
+    await engine.destroy();
+  });
+});
+
+/** Raw touch or mouse events for the router, as `drawPointer` builds pen events (client px). */
+function rawPointer(router: Router, pointerType: 'touch' | 'mouse', pointerId: number, button = 0) {
+  return (kind: RawPointerKind, t: number, x: number, y: number, buttons: number): void => {
+    const sample = {
+      x,
+      y,
+      t,
+      buttons,
+      pressure: buttons === 0 ? 0 : 0.5,
+      tiltX: 0,
+      tiltY: 0,
+      twist: 0,
+    };
+    router.inject({
+      ...sample,
+      kind,
+      pointerType,
+      pointerId,
+      button,
+      width: 1,
+      height: 1,
+      shiftKey: false,
+      altKey: false,
+      samples: [sample],
+      predicted: [],
+    });
+  };
+}
+
+describe('camera direction (B1b-fix ruling 5)', () => {
+  async function scrollable() {
+    const s = await setup();
+    for (let i = 1; i < 6; i += 1) s.notebook.pages.create({ id: `page-${String(i)}` });
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    if (!runtime || !router) throw new Error('Engine did not start');
+    // Where the first page's top-left corner shows on screen: it moves the way the content moves.
+    const top = () => runtime.camera.toClient(s.page.id, { x: 0, y: 0 })?.y ?? Number.NaN;
+    const frame = () =>
+      s.frames.step((ms) => {
+        s.clock.advance(ms);
+      });
+    return { s, engine, runtime, router, top, frame };
+  }
+
+  it('moves the content with two fingers and keeps a fling going the same way, without zooming', async () => {
+    const { engine, runtime, router, top, frame } = await scrollable();
+    const zoom = runtime.camera.zoom();
+    const fitWidth = runtime.camera.isFitWidth();
+    const start = top();
+    const a = rawPointer(router, 'touch', 21);
+    const b = rawPointer(router, 'touch', 22);
+    a('down', 0, 200, 600, 1);
+    b('down', 1, 320, 600, 1);
+    // Interleaved per-finger moves, 20 px up every 8 ms. The gesture starts at the first move (centroid 590) and
+    // follows the centroid to 400: the content goes 190 px up with the fingers (the view scrolls down).
+    for (let i = 1; i <= 10; i += 1) {
+      a('move', i * 8, 200, 600 - i * 20, 1);
+      b('move', i * 8 + 1, 320, 600 - i * 20, 1);
+    }
+    expect(Math.abs(top() - (start - 190))).toBeLessThanOrEqual(1);
+    a('up', 82, 200, 400, 0);
+    b('up', 83, 320, 400, 0);
+    const lifted = top();
+    for (let i = 0; i < 4; i += 1) frame();
+    // The fling carries on upwards.
+    expect(top()).toBeLessThan(lifted - 10);
+    expect(runtime.camera.zoom()).toBe(zoom);
+    expect(runtime.camera.isFitWidth()).toBe(fitWidth);
+    await engine.destroy();
+  });
+
+  it('moves the content with a middle-button drag, and a wheel keeps the platform direction', async () => {
+    const { s, engine, runtime, router, top } = await scrollable();
+    const zoom = runtime.camera.zoom();
+    const start = top();
+    const m = rawPointer(router, 'mouse', 31, 1);
+    m('down', 0, 300, 500, 4);
+    m('move', 10, 300, 450, 4);
+    m('move', 20, 300, 380, 4);
+    m('up', 30, 300, 380, 0);
+    expect(Math.abs(top() - (start - 120))).toBeLessThanOrEqual(1);
+    const viewport = s.deps.container.querySelector('.viewport');
+    if (!viewport) throw new Error('Missing viewport');
+    const dragged = top();
+    viewport.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: 40,
+        clientX: 300,
+        clientY: 380,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    // A positive wheel delta scrolls down, so the content goes up.
+    expect(Math.abs(top() - (dragged - 40))).toBeLessThanOrEqual(1);
+    expect(runtime.camera.zoom()).toBe(zoom);
     await engine.destroy();
   });
 });
