@@ -368,9 +368,6 @@ test('[TOOL-1] F3: single roving tab stop per toolbar across widths & vertical d
   page,
 }, testInfo) => {
   await setColorScheme(page, 'light');
-  await page.goto('./#/__gallery/toolbar?sync=synced');
-  await waitForAppReady(page);
-  await expect(page.locator('[aria-label="Writing tools"]')).toBeVisible({ timeout: 15000 });
 
   const configs: readonly {
     readonly width: number;
@@ -397,7 +394,10 @@ test('[TOOL-1] F3: single roving tab stop per toolbar across widths & vertical d
     const cfg = configs[cfgIdx];
     if (!cfg) continue;
     await page.setViewportSize({ width: cfg.width, height: cfg.height });
-    await goHash(page, `${cfg.hash}&case=${String(cfgIdx)}`);
+    // A new document reads the viewport at boot. A hash-only transition can commit before
+    // WebKit delivers the resize, changing the toolbar row during keyboard traversal.
+    await page.goto(`./?case=${String(cfgIdx)}${cfg.hash}`);
+    await waitForAppReady(page);
     await expect(page.locator('[aria-label="Writing tools"]')).toBeVisible({ timeout: 15000 });
 
     const toolbarCount = await page.locator('[role="toolbar"]').count();
