@@ -8,8 +8,8 @@ The fixer is claude-opus-5-5; gemini-4-carbon re-checks the fixes. Work in **two
 B3s, which are building now on `Kav-1n/b3-tools` and `Kav-1n/b3s-selection` against B1b's seams; the coordinator
 merges Stage A early, then sends Stage B to you as a follow-up.
 
-**Paths.** B1b's allowed paths (`docs/task-specs/B1b.md` "Allowed paths"), plus the one named exception in ruling
-1.2. While B3 and B3s are in flight:
+**Paths.** B1b's allowed paths (`docs/task-specs/B1b.md` "Allowed paths"), plus the named exceptions in rulings 1.2
+and 15. While B3 and B3s are in flight:
 - Keep every seam shape stable unless a ruling below changes it.
 - In `src/app/editor/EditorScreen.tsx`, keep your edits away from the EditorChrome props, the dock and the Focus
   binding, which B3 edits now.
@@ -157,6 +157,41 @@ First, merge the integration branch as the follow-up message tells you.
     remounting it, so undo survives. Test.
 14. **Nit 13 (optional).** Add one unmocked StrictMode test of `EditorScreen` with `createTestServices`. It checks
     a clean mount and unmount, and that Pen and Undo are disabled in read-only mode.
+
+15. **Ruling 11's finding: WebKit drops an `ops` transaction still open at unload (data loss, blocker).** Your
+    probes showed that a reload landing before DocStore's frame-batched commit loses the last op on WebKit: the
+    `pagehide` flush issues the `add`, the page unloads 1 to 15 ms later, and the transaction never settles.
+    `tx.commit()` does not help; a synchronous `localStorage` write in `pagehide` survives. Fix it in B2 and B2w
+    code as a named exception to B1b's paths: `src/storage/docStore.ts`, `src/app/services/createAppServices.ts`,
+    their unit tests, and a new `e2e/editor-reload.spec.ts`. ADR-0003 §11 invariant 11 records the design.
+    - **Stash.** On `pagehide` and on hidden, right after the synchronous part of `docStore.flush()` (its
+      `onBeforeFlush` callbacks and the text-buffer drain), synchronously copy every op not yet committed (the
+      in-flight batch, then the pending queue) into `localStorage` under a per-page key: a versioned prefix plus a
+      random id per page load. Keep each op's `docId`, `local`, `userEdit` and `at` beside its base64 update, so
+      sync treats a recovered op like any other.
+    - **Cap and errors.** Stash in queue order and stop at about 1 MB of update bytes. Catch every `localStorage`
+      error (quota, security, missing storage): a failed stash is never worse than today.
+    - **Saved status.** The stash never makes a change count as saved (invariant 1); the status still waits for
+      the `ops` transaction.
+    - **Clear.** Once every stashed op has committed (`committedUpToSeq` reaches the stash's highest `seq`),
+      remove the page's key. A later stash replaces it.
+    - **Recover.** DocStore recovers every key with the prefix, not only its own page's, before any doc opens and
+      before compaction or a purge sweep can run: `open()` and those paths await the recovery. Add the ops in one
+      `strict` transaction on `ops` and `meta`, raise the `meta` HLC to their highest `at` (`raiseMetaHlcInTx`,
+      as compaction does) and `hlc.observe` it, then remove each key only if its value is unchanged (compare and
+      remove). Replay is idempotent (invariant 6), so a duplicate of an op that did commit is harmless.
+    - **Failures.** A value that does not decode stays in place, untouched (invariant 3). If the recovery
+      transaction fails, keep the keys, boot anyway, and retry at the next start.
+    - **Purge.** A recovered op for a doc with a purge marker follows invariant 8 like any other un-uploaded local
+      op.
+    - **Tests.** Unit: round trip with flags, cap and order, quota error, no `localStorage`, compare and remove,
+      clear after commit, `open()` waiting for recovery, and the purge case. E2E `e2e/editor-reload.spec.ts` on
+      webkit-portrait and chromium-landscape: your deterministic repro (frames blocked, Redo and reload in one
+      task). Show in the note that it fails without the fix. Keep `editor-core.spec.ts:7` strict and unchanged.
+    - **Out of scope.** `unsavedAfterClose` (the closed-store path) and deferred remote updates stay as they are;
+      list them as follow-ups in the note.
+    - **Order.** Finish and commit rulings 5 to 10 and 12 to 14 first, and send the coordinator one message with
+      that head (B12 may branch from it). Then do ruling 15, then the Stage B checks below.
 
 **Stage B checks.**
 - Use changed-file checks while building.
