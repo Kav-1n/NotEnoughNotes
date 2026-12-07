@@ -9,6 +9,13 @@
  * 5. the committed outline: points further than the tail window from the end are final and
  *    are stepped once into a resumable cursor; the tail is re-stepped on every render.
  *
+ * Short strokes (spine shorter than the pen's `shortRange`) blend toward the tap's shape with
+ * the weight `shortWeight`; nothing commits until the stroke is past that range, because the
+ * blend moves every point. End noise never skips the first point (`min(endNoise, total)`).
+ * A tapering pen with only two kept points renders through `twoPointView` (upstream's
+ * two-into-five lerp) and does not commit until a third point arrives. See README § Short
+ * strokes.
+ *
  * Rendering never depends on when commits happened, so streaming equals batch bit for bit.
  */
 import { detCos, detSin } from './detmath';
@@ -31,6 +38,7 @@ import {
   nibAngleFor,
   penHalfWidth,
   penProfile,
+  tapHalfWidth,
   type PenProfile,
 } from './pens';
 import { HALF_PI, dequantPressure, quantPressure } from './quant';
@@ -349,8 +357,61 @@ export function pointRadius(core: InkCore, k: number): number {
   return penHalfWidth(tool, width, core.kep[k] ?? 0, core.kvx[k] ?? 1, core.kvy[k] ?? 0, nx, ny);
 }
 
+/**
+ * The short-stroke weight σ of a stroke whose kept spine is `total` pt long: `1 − total /
+ * shortRange` below the pen's short range, 0 from there on (and for pens without one). At
+ * σ = 1 (a vanishing stroke) the outline is the tap swept along the spine; at σ = 0 it is the
+ * regular outline, unchanged.
+ */
+export function shortWeight(profile: PenProfile, total: number): number {
+  return total < profile.shortRange ? 1 - total / profile.shortRange : 0;
+}
+
+/** Upstream's taper strength (the easings of `freehand/outline.ts`), min of start and end. */
+function taperStrength(run: number, total: number, taperStart: number, taperEnd: number): number {
+  let start = 1;
+  if (run < taperStart) {
+    const t = run / taperStart;
+    start = t * (2 - t);
+  }
+  let end = 1;
+  if (total - run < taperEnd) {
+    const u = (total - run) / taperEnd - 1;
+    end = u * u * u + 1;
+  }
+  return Math.min(start, end);
+}
+
+/**
+ * Steps kept point `k`. While the stroke is short (σ > 0) the half-width moves toward the
+ * tap's (`tapHalfWidth`) by σ and the taper strength is lifted to at least σ (the caller then
+ * draws round caps instead of tapers); at σ = 0 this is upstream's step exactly.
+ */
 function stepPoint(core: InkCore, cur: OutlineCursor, k: number, isLast: boolean): void {
   const total = core.krun[core.K - 1] ?? 0;
+  const run = core.krun[k] ?? 0;
+  const { profile } = core;
+  const sigma = shortWeight(profile, total);
+  let radius = pointRadius(core, k);
+  let taperStart = profile.taperStart;
+  let taperEnd = profile.taperEnd;
+  if (sigma > 0) {
+    const tap = tapHalfWidth(
+      core.cfg.tool,
+      core.cfg.width,
+      core.kep[k] ?? 0,
+      core.kvx[k] ?? 1,
+      core.kvy[k] ?? 0,
+      core.knx[k] ?? 1,
+      core.kny[k] ?? 0,
+    );
+    radius += sigma * (tap - radius);
+    if (taperStart > 0 || taperEnd > 0) {
+      radius *= sigma + (1 - sigma) * taperStrength(run, total, taperStart, taperEnd);
+      taperStart = 0;
+      taperEnd = 0;
+    }
+  }
   stepOutlinePoint(
     cur,
     core.bufs,
@@ -363,22 +424,30 @@ function stepPoint(core: InkCore, cur: OutlineCursor, k: number, isLast: boolean
     isLast ? 0 : (core.kvx[k + 1] ?? 1),
     isLast ? 0 : (core.kvy[k + 1] ?? 0),
     isLast,
-    pointRadius(core, k),
-    core.krun[k] ?? 0,
+    radius,
+    run,
     total,
-    core.profile.taperStart,
-    core.profile.taperEnd,
-    core.profile.endNoise,
+    taperStart,
+    taperEnd,
+    // Never skips point 0: below the end-noise length the stroke keeps its two end points.
+    Math.min(profile.endNoise, total),
     core.minDistance,
   );
 }
 
-/** Steps every kept point that is now final into the committed cursor. */
+/**
+ * Steps every kept point that is now final into the committed cursor. Nothing is final while
+ * the stroke is shorter than the pen's short range.
+ */
 export function coreCommit(core: InkCore): void {
-  if (!core.commitsEnabled) {
+  const total = core.krun[core.K - 1] ?? 0;
+  if (
+    !core.commitsEnabled ||
+    total < core.profile.shortRange ||
+    (core.K < 3 && tapers(core.profile))
+  ) {
     return;
   }
-  const total = core.krun[core.K - 1] ?? 0;
   while (core.committedK + 1 < core.K && total - (core.krun[core.committedK] ?? 0) >= core.window) {
     stepPoint(core, core.cursor, core.committedK, false);
     core.committedK++;
@@ -455,12 +524,80 @@ function dotRadius(core: InkCore): number {
   );
 }
 
+/** True for pens whose outline tapers (the fountain). */
+function tapers(profile: PenProfile): boolean {
+  return profile.taperStart > 0 || profile.taperEnd > 0;
+}
+
+/** Points of the two-point view: upstream's `getStrokePoints` lerps 2 points into 5. */
+const TWO_POINT_VIEW = 5;
+
+/**
+ * A tapered two-point stroke as upstream draws it: `getStrokePoints` turns two input points
+ * into five (lerps at i/4), so the middle of a quick flick keeps its width instead of both
+ * tapers meeting at zero. Pressure is lerped as upstream does; the nib (our addition) is the
+ * nearer end's. Only rendered (nothing commits while a tapered stroke has two kept points).
+ */
+function twoPointView(core: InkCore): InkCore {
+  const n = TWO_POINT_VIEW;
+  const kx = new Float64Array(n);
+  const ky = new Float64Array(n);
+  const krun = new Float64Array(n);
+  const kvx = new Float64Array(n);
+  const kvy = new Float64Array(n);
+  const kep = new Float64Array(n);
+  const knx = new Float64Array(n);
+  const kny = new Float64Array(n);
+  const x0 = core.kx[0] ?? 0;
+  const y0 = core.ky[0] ?? 0;
+  const x1 = core.kx[1] ?? 0;
+  const y1 = core.ky[1] ?? 0;
+  const p0 = core.kep[0] ?? 0;
+  const p1 = core.kep[1] ?? 0;
+  const total = core.krun[1] ?? 0;
+  const last = n - 1;
+  for (let i = 0; i < n; i++) {
+    const f = i / last;
+    kx[i] = i === last ? x1 : x0 + (x1 - x0) * f;
+    ky[i] = i === last ? y1 : y0 + (y1 - y0) * f;
+    krun[i] = i === last ? total : total * f;
+    kvx[i] = core.kvx[1] ?? 1;
+    kvy[i] = core.kvy[1] ?? 0;
+    kep[i] = i === last ? p1 : p0 + (p1 - p0) * f;
+    const end = i * 2 < last ? 0 : 1;
+    knx[i] = core.knx[end] ?? 1;
+    kny[i] = core.kny[end] ?? 0;
+  }
+  return {
+    ...core,
+    K: n,
+    kx,
+    ky,
+    krun,
+    kvx,
+    kvy,
+    kep,
+    knx,
+    kny,
+    cursor: createCursor(),
+    committedK: 0,
+  };
+}
+
 /**
  * The outline of everything added so far. One kept point (or a stroke too short to keep two
  * offset points per side, like upstream's `isVeryShort`) is a dot: a 13-gon for round pens, a
- * chisel rectangle for the highlighter.
+ * chisel rectangle for the highlighter. A tapered two-point stroke renders through
+ * `twoPointView`.
  */
 export function coreRender(core: InkCore): CoreRender {
+  if (core.K === 2 && tapers(core.profile)) {
+    return renderKept(twoPointView(core));
+  }
+  return renderKept(core);
+}
+
+function renderKept(core: InkCore): CoreRender {
   const K = core.K;
   if (K === 0) {
     return {
@@ -483,8 +620,12 @@ export function coreRender(core: InkCore): CoreRender {
   if (cur.leftLen <= 1 || cur.rightLen <= 1) {
     return dotRender(core);
   }
-  const { taperStart, taperEnd, cap } = core.profile;
-  const points = assembleOutline(
+  const { cap } = core.profile;
+  const sigma = shortWeight(core.profile, core.krun[K - 1] ?? 0);
+  // A short stroke has the tap's ends: round caps instead of tapers, chisel ends for flat caps.
+  const taperStart = sigma > 0 ? 0 : core.profile.taperStart;
+  const taperEnd = sigma > 0 ? 0 : core.profile.taperEnd;
+  let points = assembleOutline(
     cur,
     core.bufs,
     CAP_TABLES,
@@ -496,17 +637,186 @@ export function coreRender(core: InkCore): CoreRender {
     core.kvx[K - 1] ?? 1,
     core.kvy[K - 1] ?? 0,
   );
+  let endCap = taperEnd > 0 ? 1 : cap === 'round' ? END_CAP_STEPS : 4;
+  if (sigma > 0 && cap === 'flat') {
+    points = chiselEnds(core, cur, points, sigma);
+    endCap = CHISEL_END_VERTICES;
+  }
   const committedLeft = core.cursor.leftLen;
   const committedRight = core.cursor.rightLen;
   return {
     points,
-    full: core.committedK < 1 || committedLeft < 1 || committedRight < 1,
+    // Two committed vertices per side keep every changed curve off the start cap.
+    full: core.committedK < 1 || committedLeft < 2 || committedRight < 2,
     committedLeft,
     committedRight,
     left: cur.leftLen,
     right: cur.rightLen,
-    endCap: taperEnd > 0 ? 1 : cap === 'round' ? END_CAP_STEPS : 4,
+    endCap,
   };
+}
+
+/** Key points of one chisel end: side, half-chisel (crossing, 2 corners, crossing), side. */
+const CHISEL_END_KEYS = 6;
+/** Vertices of one chisel end: the key points, each edge with near-corner points (sharp). */
+const CHISEL_END_VERTICES = CHISEL_END_KEYS + (CHISEL_END_KEYS - 1) * 2;
+
+/**
+ * Writes one chisel end at `o`: the chain from P + d·r to P − d·r (d unit) around the half of
+ * the highlighter tap's chisel parallelogram on the outward side `u` (corners with a positive
+ * reach along u, and the two points where its boundary crosses the cap line), each pushed out
+ * along u by σ × its reach. At σ = 1 the two ends of a stroke of length → 0 together are the
+ * tap's whole parallelogram; at σ = 0 the chain lies on the flat cap's line.
+ */
+function chiselEnd(
+  out: Float64Array,
+  o: number,
+  core: InkCore,
+  k: number,
+  px: number,
+  py: number,
+  ux: number,
+  uy: number,
+  dx: number,
+  dy: number,
+  r: number,
+  sigma: number,
+): void {
+  const w = core.cfg.width;
+  const nx = core.knx[k] ?? 1;
+  const ny = core.kny[k] ?? 0;
+  // The chisel's corners in cycle order, as in `chiselDot`: ±(w/2)·nib ± (w/6)·perp(nib),
+  // as (reach along u, offset along d).
+  const hx = (nx * w) / 2;
+  const hy = (ny * w) / 2;
+  const sx = (-ny * w) / 6;
+  const sy = (nx * w) / 6;
+  const qa: number[] = [];
+  const qb: number[] = [];
+  for (const [cx, cy] of [
+    [hx + sx, hy + sy],
+    [-hx + sx, -hy + sy],
+    [-hx - sx, -hy - sy],
+    [hx - sx, hy - sy],
+  ] as const) {
+    qa.push(cx * ux + cy * uy);
+    qb.push(cx * dx + cy * dy);
+  }
+  const a = (i: number): number => qa[(i + 4) % 4] ?? 0;
+  const b = (i: number): number => qb[(i + 4) % 4] ?? 0;
+  // The run of corners with a > 0 (1 or 2, contiguous: the parallelogram is convex and
+  // centred on P). Start it right after a corner with a <= 0.
+  let first = -1;
+  for (let i = 0; i < 4; i++) {
+    if (a(i) > 0 && !(a(i - 1) > 0)) {
+      first = i;
+    }
+  }
+  const keys: number[] = [];
+  if (first < 0) {
+    // u is degenerate: no reach, the end stays on the cap line.
+    for (let i = 0; i < 4; i++) keys.push(0, 0);
+  } else {
+    const last = a(first + 1) > 0 ? first + 1 : first;
+    const cross = (i: number, j: number): void => {
+      // The point on edge i → j where a = 0 (a(i) <= 0 < a(j) or the reverse).
+      const t = a(i) === a(j) ? 0 : a(i) / (a(i) - a(j));
+      keys.push(0, b(i) + (b(j) - b(i)) * t);
+    };
+    cross(first - 1, first);
+    keys.push(a(first), b(first), a(last), b(last));
+    cross(last, last + 1);
+    if ((keys[1] ?? 0) < (keys[7] ?? 0)) {
+      // Walk from the +d side to the −d side.
+      for (let i = 0; i < 2; i++) {
+        const j = 3 - i;
+        const ta = keys[i * 2] ?? 0;
+        const tb = keys[i * 2 + 1] ?? 0;
+        keys[i * 2] = keys[j * 2] ?? 0;
+        keys[i * 2 + 1] = keys[j * 2 + 1] ?? 0;
+        keys[j * 2] = ta;
+        keys[j * 2 + 1] = tb;
+      }
+    }
+  }
+  const chain: number[] = [px + dx * r, py + dy * r];
+  for (let i = 0; i < 4; i++) {
+    const reach = sigma * (keys[i * 2] ?? 0);
+    const across = Math.max(-r, Math.min(r, keys[i * 2 + 1] ?? 0));
+    chain.push(px + dx * across + ux * reach, py + dy * across + uy * reach);
+  }
+  chain.push(px - dx * r, py - dy * r);
+  let at = o;
+  for (let i = 0; i < CHISEL_END_KEYS; i++) {
+    const ax = chain[i * 2] ?? 0;
+    const ay = chain[i * 2 + 1] ?? 0;
+    out[at++] = ax;
+    out[at++] = ay;
+    if (i + 1 < CHISEL_END_KEYS) {
+      const bx = chain[i * 2 + 2] ?? 0;
+      const by = chain[i * 2 + 3] ?? 0;
+      out[at++] = ax + (bx - ax) * 0.01;
+      out[at++] = ay + (by - ay) * 0.01;
+      out[at++] = ax + (bx - ax) * 0.99;
+      out[at++] = ay + (by - ay) * 0.99;
+    }
+  }
+}
+
+/**
+ * Replaces a short highlighter outline's flat caps (4 vertices each, as `assembleOutline`
+ * draws them) with chisel ends, so a short flick keeps the chisel tap's extent.
+ */
+function chiselEnds(
+  core: InkCore,
+  cur: OutlineCursor,
+  flat: Float64Array,
+  sigma: number,
+): Float64Array {
+  const L = cur.leftLen;
+  const R = cur.rightLen;
+  const E = CHISEL_END_VERTICES;
+  const out = new Float64Array((L + E + R + E) * 2);
+  out.set(flat.subarray(0, L * 2), 0);
+  out.set(flat.subarray((L + 4) * 2, (L + 4 + R) * 2), (L + E) * 2);
+  const K = core.K;
+  // End: from the left side (+d) to the right side (−d), pushed out along −lastVector.
+  const lvx = core.kvx[K - 1] ?? 1;
+  const lvy = core.kvy[K - 1] ?? 0;
+  chiselEnd(
+    out,
+    L * 2,
+    core,
+    K - 1,
+    core.kx[K - 1] ?? 0,
+    core.ky[K - 1] ?? 0,
+    -lvx,
+    -lvy,
+    -lvy,
+    lvx,
+    cur.radius,
+    sigma,
+  );
+  // Start: from the right side to the left side (as the flat start cap), pushed out along
+  // the first vector.
+  const cx = (core.bufs.left[0] ?? 0) - (core.bufs.right[0] ?? 0);
+  const cy = (core.bufs.left[1] ?? 0) - (core.bufs.right[1] ?? 0);
+  const c = Math.sqrt(cx * cx + cy * cy);
+  chiselEnd(
+    out,
+    (L + E + R) * 2,
+    core,
+    0,
+    core.kx[0] ?? 0,
+    core.ky[0] ?? 0,
+    core.kvx[0] ?? 1,
+    core.kvy[0] ?? 0,
+    c > 0 ? -cx / c : 0,
+    c > 0 ? -cy / c : 0,
+    c / 2,
+    sigma,
+  );
+  return out;
 }
 
 /** The scalar state `peek` must restore (buffers beyond the committed lengths may be overwritten). */

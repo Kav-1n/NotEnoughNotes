@@ -10,6 +10,7 @@ import {
   intersects,
   invertMatrix,
   multiplyMatrix,
+  span,
   union,
   type Matrix,
 } from './geometry';
@@ -80,5 +81,45 @@ describe('src/lib/pure/geometry.ts', () => {
         { x: 2, y: -2 },
       ]),
     ).toEqual({ x: -1, y: -2, w: 4, h: 6 });
+  });
+
+  it('span rounds up so the far edge stays inside the rect', () => {
+    // Plain subtraction loses the far edge here: lo + (hi - lo) < hi.
+    const lo = -4.098685425380173;
+    const hi = 0.07945146787509788;
+    expect(lo + (hi - lo)).toBeLessThan(hi);
+    expect(lo + span(lo, hi)).toBeGreaterThanOrEqual(hi);
+    expect(span(lo, hi) - (hi - lo)).toBeLessThan(1e-14);
+    expect(span(0, 4)).toBe(4);
+    expect(span(3, 3)).toBe(0);
+    expect(span(-Infinity, 1)).toBe(Infinity);
+    expect(Number.isNaN(span(NaN, 1))).toBe(true);
+    const box = fromPoints([
+      { x: lo, y: lo },
+      { x: hi, y: hi },
+    ]);
+    expect(box !== null && containsPoint(box, { x: hi, y: hi })).toBe(true);
+    const joined = union({ x: lo, y: lo, w: 1, h: 1 }, { x: hi, y: hi, w: 0, h: 0 });
+    expect(containsPoint(joined, { x: hi, y: hi })).toBe(true);
+  });
+
+  it('fromPoints and union contain every input point exactly', () => {
+    const coord = fc.double({ min: -1e6, max: 1e6, noNaN: true, noDefaultInfinity: true });
+    const pointArb = fc.record({ x: coord, y: coord });
+    fc.assert(
+      fc.property(fc.array(pointArb, { minLength: 1, maxLength: 8 }), pointArb, (pts, extra) => {
+        const box = fromPoints(pts);
+        expect(box).not.toBeNull();
+        if (box === null) return;
+        for (const p of pts) {
+          expect(containsPoint(box, p)).toBe(true);
+        }
+        const joined = union(box, { x: extra.x, y: extra.y, w: 0, h: 0 });
+        for (const p of [...pts, extra]) {
+          expect(containsPoint(joined, p)).toBe(true);
+        }
+      }),
+      { seed: 7, numRuns: 500 },
+    );
   });
 });

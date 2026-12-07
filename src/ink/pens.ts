@@ -34,6 +34,11 @@ export interface PenProfile {
   readonly cap: CapStyle;
   /** End points closer than this to the end are skipped as noise (pt). */
   readonly endNoise: number;
+  /**
+   * Length (pt) below which the short-stroke rule blends the outline toward the tap's shape
+   * (0 = the pen needs no blend). See `shortWeight` in `core.ts` and the ink README.
+   */
+  readonly shortRange: number;
 }
 
 /** True for tools P0 can draw (1–4). Pencil (5) and tape (6) decode and are kept but not drawn yet. */
@@ -45,18 +50,38 @@ export function canRender(stroke: Pick<StrokeData, 'tool'>): boolean {
  * Freehand settings for a pen at `width`. Smoothing 0.5 is upstream's default; the fountain
  * uses 0.35 so its angle-driven width changes keep more outline points. End noise is
  * upstream's 3 pt, scaled to 0.2 × width for thin pens. The fountain tapers both ends over
- * 2 × width, clamped to 2–16 pt (bounded windows instead of the total length).
+ * 2 × width, clamped to 2–16 pt (bounded windows instead of the total length). Short-stroke
+ * ranges: the fountain blends until its two tapers stop overlapping (taperStart + taperEnd)
+ * and the stroke is at least four widths long (so even a stroke drawn along the nib, at its
+ * thinnest, covers most of the round tap's area once the blend ends);
+ * the highlighter until the chisel's long side (one width), where its flat-capped band already
+ * covers at least the chisel tap's area; the round untapered pens need no blend (their round
+ * caps already reach the tap's radius).
  */
 export function penProfile(tool: ToolCode, width: number): PenProfile {
   const endNoise = Math.min(3, 0.2 * width);
   if (tool === TOOL.fountain) {
     const taper = Math.min(16, Math.max(2, 2 * width));
-    return { smoothing: 0.35, taperStart: taper, taperEnd: taper, cap: 'round', endNoise };
+    return {
+      smoothing: 0.35,
+      taperStart: taper,
+      taperEnd: taper,
+      cap: 'round',
+      endNoise,
+      shortRange: Math.max(2 * taper, 4 * width),
+    };
   }
   if (tool === TOOL.highlighter) {
-    return { smoothing: 0.5, taperStart: 0, taperEnd: 0, cap: 'flat', endNoise };
+    return {
+      smoothing: 0.5,
+      taperStart: 0,
+      taperEnd: 0,
+      cap: 'flat',
+      endNoise,
+      shortRange: width,
+    };
   }
-  return { smoothing: 0.5, taperStart: 0, taperEnd: 0, cap: 'round', endNoise };
+  return { smoothing: 0.5, taperStart: 0, taperEnd: 0, cap: 'round', endNoise, shortRange: 0 };
 }
 
 /**
@@ -91,6 +116,25 @@ export function penHalfWidth(
     default:
       return half;
   }
+}
+
+/**
+ * Half the tap's extent across a stroke moving along (ux, uy): the round dot's radius for the
+ * round pens (the fountain's dot is its full width), and the chisel's sweep half-width
+ * (`penHalfWidth`) for the highlighter, whose tap is the chisel itself.
+ */
+export function tapHalfWidth(
+  tool: ToolCode,
+  width: number,
+  p: number,
+  ux: number,
+  uy: number,
+  nx: number,
+  ny: number,
+): number {
+  return tool === TOOL.highlighter
+    ? penHalfWidth(tool, width, p, ux, uy, nx, ny)
+    : penHalfWidth(tool, width, p, -ny, nx, nx, ny);
 }
 
 /** The largest half-width any sample of the stroke can reach (before the 1.02 cap factor). */

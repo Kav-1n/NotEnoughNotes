@@ -70,6 +70,24 @@ export function invertMatrix(m: Matrix): Matrix | null {
   return inv.every(Number.isFinite) ? inv : null;
 }
 
+/**
+ * The size from `lo` to `hi`, rounded up so that `lo + span(lo, hi) >= hi` holds in floating
+ * point. Plain `hi - lo` can round down by one ulp, which would leave `hi` just outside a rect
+ * built as `{ x: lo, w: hi - lo }`. Non-finite inputs return `hi - lo` unchanged.
+ */
+export function span(lo: number, hi: number): number {
+  let w = hi - lo;
+  if (!Number.isFinite(w)) {
+    return w;
+  }
+  let step = Math.max(Number.MIN_VALUE, Math.max(Math.abs(hi), Math.abs(w)) * Number.EPSILON);
+  while (lo + w < hi) {
+    w += step;
+    step *= 2;
+  }
+  return w;
+}
+
 /** The smallest rectangle containing both `a` and `b`. */
 export function union(a: Rect, b: Rect): Rect {
   const x = Math.min(a.x, b.x);
@@ -77,8 +95,8 @@ export function union(a: Rect, b: Rect): Rect {
   return {
     x,
     y,
-    w: Math.max(a.x + a.w, b.x + b.w) - x,
-    h: Math.max(a.y + a.h, b.y + b.h) - y,
+    w: span(x, Math.max(a.x + a.w, b.x + b.w)),
+    h: span(y, Math.max(a.y + a.h, b.y + b.h)),
   };
 }
 
@@ -114,5 +132,5 @@ export function fromPoints(points: readonly Point[]): Rect | null {
   if (minX > maxX) {
     return null;
   }
-  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  return { x: minX, y: minY, w: span(minX, maxX), h: span(minY, maxY) };
 }

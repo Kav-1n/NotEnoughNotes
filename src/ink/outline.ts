@@ -2,7 +2,7 @@
  * Outlines: the public shape, the canonical path, and `outlineStroke` / `strokeSpine`, which
  * run the same core as the live builder (E1).
  */
-import type { Rect } from '@/lib/pure/geometry';
+import { span, type Rect } from '@/lib/pure/geometry';
 import { invariant } from '@/lib/pure/assert';
 import { coreAdd, coreRender, createCore, pointRadius, type InkCore } from './core';
 import { canRender } from './pens';
@@ -108,7 +108,7 @@ export function vertexBounds(points: Float64Array, from: number, to: number): Re
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
   }
-  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  return { x: minX, y: minY, w: span(minX, maxX), h: span(minY, maxY) };
 }
 
 /**
