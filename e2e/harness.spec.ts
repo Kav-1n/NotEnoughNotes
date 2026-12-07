@@ -1,6 +1,6 @@
 import { fingerDrag, fingerHold, fingerPinch, fingerTap, palmContact } from './support/fingers.ts';
 import { drawPenStroke } from './support/pen.ts';
-import { expect, test, type Page } from './support/test.ts';
+import { expect, test, waitForAppReady, type Page } from './support/test.ts';
 
 interface RecordedSample {
   readonly type: string;
@@ -38,10 +38,7 @@ test('[APP-1] synthetic pen and multi-finger helpers record pointer events on ha
   page,
 }) => {
   await page.goto('./harness.html');
-  await page.evaluate(async () => {
-    const g = globalThis as unknown as { __nen?: { ready: Promise<void> } };
-    await g.__nen?.ready;
-  });
+  await waitForAppReady(page);
 
   const surface = page.getByTestId('ink-harness-surface');
   await expect(surface).toBeVisible();
@@ -152,10 +149,7 @@ test('[APP-1] trusted CDP pen helper dispatches isTrusted pen events in Chromium
   );
 
   await page.goto('./harness.html');
-  await page.evaluate(async () => {
-    const g = globalThis as unknown as { __nen?: { ready: Promise<void> } };
-    await g.__nen?.ready;
-  });
+  await waitForAppReady(page);
 
   const surface = page.getByTestId('ink-harness-surface');
   await expect(surface).toBeVisible();

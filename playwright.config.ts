@@ -32,6 +32,7 @@ const baseURL = `http://localhost:${String(port)}${base}`;
 export default defineConfig({
   testDir: './e2e',
   timeout: 120_000,
+  globalTimeout: 600_000,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,

@@ -106,9 +106,7 @@ function HarnessSurface(): JSX.Element {
     }
     el.addEventListener('touchstart', preventNativeTouch, { passive: false });
 
-    requestAnimationFrame(() => {
-      markHarnessReady?.();
-    });
+    markHarnessReady?.();
 
     return () => {
       for (const type of POINTER_EVENT_TYPES) {
