@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { PAPER_TOKENS, type PaperId } from '../src/design/tokens.ts';
 import {
   compareWithSpecimen,
   formatCssColorValue,
   generateTokensCss,
   generateTokensTs,
   hexWithAlphaToRgba,
+  parseCssVariablesByScope,
   resolveTokenValue,
   toKebabCase,
 } from './tokens.ts';
@@ -20,6 +22,10 @@ const SPECIMEN_CSS = fs.readFileSync(
   path.join(ROOT_DIR, 'docs', 'design', 'specimen', 'tokens.css'),
   'utf-8',
 );
+
+function upperHex(val: string | undefined): string | undefined {
+  return val?.replace(/#([0-9a-fA-F]{3,8})\b/g, (_, hex: string) => `#${hex.toUpperCase()}`);
+}
 
 describe('scripts/tokens.ts', () => {
   it('converts camelCase and dotted keys to kebab-case', () => {
@@ -34,10 +40,28 @@ describe('scripts/tokens.ts', () => {
     expect(hexWithAlphaToRgba('#FCE87A', 0.48)).toBe('rgba(252, 232, 122, 0.48)');
   });
 
-  it('resolves nested DTCG token aliases', () => {
+  it('resolves nested DTCG token aliases including paper-bound UI tokens', () => {
     expect(resolveTokenValue(TOKENS_JSON, 'color.semantic.light.bg.app')).toBe('#F8F7FC');
     expect(resolveTokenValue(TOKENS_JSON, 'color.semantic.dark.bg.app')).toBe('#191820');
     expect(resolveTokenValue(TOKENS_JSON, 'color.semantic.light.text.accent')).toBe('#7151B8');
+
+    for (const paperKey of ['white', 'ivory', 'lavenderMist'] as const) {
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.badgeBg`)).toBe('#F0EEF7');
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.badgeText`)).toBe('#3D4DB7');
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.surfaceSubtle`)).toBe('#F0EEF7');
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.borderControl`)).toBe('#8C85A3');
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.selectedBg`)).toBe('#EBE4FA');
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.successBg`)).toBe('#E6F6EF');
+    }
+
+    for (const paperKey of ['dark', 'oled'] as const) {
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.badgeBg`)).toBe('#2B2936');
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.badgeText`)).toBe('#94A6FA');
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.surfaceSubtle`)).toBe('#1D1C24');
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.borderControl`)).toBe('#7A748F');
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.selectedBg`)).toBe('#2E234A');
+      expect(resolveTokenValue(TOKENS_JSON, `paper.${paperKey}.successBg`)).toBe('#173329');
+    }
   });
 
   it('generates deterministic CSS and TypeScript outputs with generated headers', () => {
@@ -57,12 +81,193 @@ describe('scripts/tokens.ts', () => {
     expect(tsA).toContain("brandSubtitle: 'Made by Kav1n'");
   });
 
-  it('covers 100% of specimen CSS custom properties without missing any (raw and formatted)', () => {
+  it('emits post-D2f theme, paper, and Okabe-Ito variables in the expected scopes with tokens.json values', () => {
+    const committedCss = fs.readFileSync(
+      path.join(ROOT_DIR, 'src', 'design', 'tokens.css'),
+      'utf-8',
+    );
+    for (const css of [generateTokensCss(TOKENS_JSON), committedCss]) {
+      const scopes = parseCssVariablesByScope(css);
+
+      const lightScope = scopes.get(':root, [data-theme="light"]');
+      expect(lightScope).toBeDefined();
+      expect(upperHex(lightScope?.get('--glass-rt-scrim'))).toBe(
+        String(resolveTokenValue(TOKENS_JSON, 'material.glass.reducedTransparency.lightScrim')),
+      );
+      expect(upperHex(lightScope?.get('--focus-ring-hc'))).toBe(
+        String(resolveTokenValue(TOKENS_JSON, 'material.glass.highContrast.lightFocusRing')),
+      );
+      expect(upperHex(lightScope?.get('--glass-hc-border'))).toBe(
+        String(resolveTokenValue(TOKENS_JSON, 'material.glass.highContrast.lightBorder')),
+      );
+      expect(upperHex(lightScope?.get('--status-warning'))).toBe(
+        String(resolveTokenValue(TOKENS_JSON, 'color.primitive.status.warningLight')),
+      );
+      expect(upperHex(lightScope?.get('--status-danger'))).toBe(
+        String(resolveTokenValue(TOKENS_JSON, 'color.primitive.status.dangerLight')),
+      );
+      expect(upperHex(lightScope?.get('--paper-badge-bg'))).toBe('#F0EEF7');
+      expect(upperHex(lightScope?.get('--paper-badge-text'))).toBe('#3D4DB7');
+      expect(upperHex(lightScope?.get('--paper-surface-subtle'))).toBe('#F0EEF7');
+      expect(upperHex(lightScope?.get('--paper-border-control'))).toBe('#8C85A3');
+      expect(upperHex(lightScope?.get('--paper-selected-bg'))).toBe('#EBE4FA');
+      expect(upperHex(lightScope?.get('--paper-success-bg'))).toBe('#E6F6EF');
+      expect(upperHex(lightScope?.get('--ink-oi-black'))).toBe('#14131A');
+      expect(upperHex(lightScope?.get('--ink-oi-reddish-purple'))).toBe('#994C78');
+
+      for (const darkScopeKey of [
+        '[data-theme="dark"]',
+        '@media (prefers-color-scheme: dark) :: :root:not([data-theme="light"])',
+      ]) {
+        const darkScope = scopes.get(darkScopeKey);
+        expect(darkScope).toBeDefined();
+        expect(upperHex(darkScope?.get('--glass-rt-scrim'))).toBe(
+          String(resolveTokenValue(TOKENS_JSON, 'material.glass.reducedTransparency.darkScrim')),
+        );
+        expect(upperHex(darkScope?.get('--focus-ring-hc'))).toBe(
+          String(resolveTokenValue(TOKENS_JSON, 'material.glass.highContrast.darkFocusRing')),
+        );
+        expect(upperHex(darkScope?.get('--glass-hc-border'))).toBe(
+          String(resolveTokenValue(TOKENS_JSON, 'material.glass.highContrast.darkBorder')),
+        );
+      }
+
+      const expectedPaperTail = [
+        '--paper-badge-bg',
+        '--paper-badge-text',
+        '--paper-surface-subtle',
+        '--paper-border-control',
+        '--paper-selected-bg',
+        '--paper-success-bg',
+      ];
+
+      const lightPapersScope = scopes.get(
+        '[data-paper="white"], [data-paper="ivory"], [data-paper="lavenderMist"]',
+      );
+      expect(lightPapersScope).toBeDefined();
+      expect(Array.from(lightPapersScope?.keys() ?? []).slice(-6)).toEqual(expectedPaperTail);
+      expect(upperHex(lightPapersScope?.get('--paper-badge-bg'))).toBe('#F0EEF7');
+      expect(upperHex(lightPapersScope?.get('--paper-badge-text'))).toBe('#3D4DB7');
+      expect(upperHex(lightPapersScope?.get('--paper-surface-subtle'))).toBe('#F0EEF7');
+      expect(upperHex(lightPapersScope?.get('--paper-border-control'))).toBe('#8C85A3');
+      expect(upperHex(lightPapersScope?.get('--paper-selected-bg'))).toBe('#EBE4FA');
+      expect(upperHex(lightPapersScope?.get('--paper-success-bg'))).toBe('#E6F6EF');
+
+      const darkPapersScope = scopes.get('[data-paper="dark"], [data-paper="oled"]');
+      expect(darkPapersScope).toBeDefined();
+      expect(Array.from(darkPapersScope?.keys() ?? []).slice(-6)).toEqual(expectedPaperTail);
+      expect(upperHex(darkPapersScope?.get('--ink-oi-black'))).toBe('#F4F2FA');
+      expect(upperHex(darkPapersScope?.get('--ink-oi-reddish-purple'))).toBe('#E395C2');
+      expect(upperHex(darkPapersScope?.get('--paper-badge-bg'))).toBe('#2B2936');
+      expect(upperHex(darkPapersScope?.get('--paper-badge-text'))).toBe('#94A6FA');
+      expect(upperHex(darkPapersScope?.get('--paper-surface-subtle'))).toBe('#1D1C24');
+      expect(upperHex(darkPapersScope?.get('--paper-border-control'))).toBe('#7A748F');
+      expect(upperHex(darkPapersScope?.get('--paper-selected-bg'))).toBe('#2E234A');
+      expect(upperHex(darkPapersScope?.get('--paper-success-bg'))).toBe('#173329');
+    }
+  });
+
+  it('matches accessibility attribute hooks declaration-for-declaration with their media blocks and omits data-tinted-chrome', () => {
+    const rawCss = generateTokensCss(TOKENS_JSON);
+    const committedCss = fs.readFileSync(
+      path.join(ROOT_DIR, 'src', 'design', 'tokens.css'),
+      'utf-8',
+    );
+    const rawTs = generateTokensTs(TOKENS_JSON);
+
+    expect(rawCss).not.toContain('data-tinted-chrome');
+    expect(committedCss).not.toContain('data-tinted-chrome');
+    expect(rawTs).not.toContain('data-tinted-chrome');
+    expect(SPECIMEN_CSS).not.toContain('data-tinted-chrome');
+
+    for (const css of [rawCss, committedCss]) {
+      const scopes = parseCssVariablesByScope(css);
+
+      const rtMedia = scopes.get(
+        '@media (prefers-reduced-transparency: reduce) :: :root, [data-theme="light"], [data-theme="dark"]',
+      );
+      const rtHook = scopes.get(
+        ':root[data-reduce-transparency]:not([data-reduce-transparency="false"])',
+      );
+      expect(rtMedia).toBeDefined();
+      expect(rtHook).toBeDefined();
+      const rtEntries = Array.from(rtMedia?.entries() ?? []);
+      expect(Array.from(rtHook?.entries() ?? [])).toEqual(rtEntries);
+      expect(rtEntries).toEqual([
+        ['--glass-bg', 'var(--glass-rt-bg)'],
+        ['--glass-backdrop', 'none'],
+        ['--glass-border', '1px solid var(--glass-rt-border)'],
+        ['--glass-inner-highlight', 'none'],
+        ['--border-glass', 'var(--glass-rt-border)'],
+        ['--bg-scrim', 'var(--glass-rt-scrim)'],
+      ]);
+
+      const hcMedia = scopes.get(
+        '@media (prefers-contrast: more) :: :root, [data-theme="light"], [data-theme="dark"]',
+      );
+      const hcHook = scopes.get(':root[data-contrast="more"]');
+      expect(hcMedia).toBeDefined();
+      expect(hcHook).toBeDefined();
+      const hcEntries = Array.from(hcMedia?.entries() ?? []);
+      expect(Array.from(hcHook?.entries() ?? [])).toEqual(hcEntries);
+      expect(hcEntries).toEqual([
+        ['--glass-bg', 'var(--glass-hc-bg)'],
+        ['--glass-backdrop', 'none'],
+        ['--glass-border', '2px solid var(--glass-hc-border)'],
+        ['--glass-inner-highlight', 'none'],
+        ['--border-subtle', 'var(--glass-hc-border)'],
+        ['--border-control', 'var(--glass-hc-border)'],
+        ['--border-glass', 'var(--glass-hc-border)'],
+        ['--text-secondary', 'var(--text-primary)'],
+        ['--focus-ring', 'var(--focus-ring-hc)'],
+      ]);
+    }
+  });
+
+  it('exposes the exact same 14 keys on every paper in PAPER_TOKENS and preserves PaperId', () => {
+    const expectedPaperIds = [
+      'white',
+      'ivory',
+      'lavenderMist',
+      'dark',
+      'oled',
+    ] as const satisfies readonly PaperId[];
+    type AssertExactPaperId = [
+      Exclude<PaperId, (typeof expectedPaperIds)[number]>,
+      Exclude<(typeof expectedPaperIds)[number], PaperId>,
+    ] extends [never, never]
+      ? true
+      : never;
+    const isExactPaperId: AssertExactPaperId = true;
+    expect(isExactPaperId).toBe(true);
+    expect(Object.keys(PAPER_TOKENS)).toEqual([...expectedPaperIds]);
+
+    const expectedKeys = [
+      'label',
+      'mode',
+      'surface',
+      'ruleLine',
+      'marginLine',
+      'gridMinor',
+      'gridMajor',
+      'dotGrid',
+      'badgeBg',
+      'badgeText',
+      'surfaceSubtle',
+      'borderControl',
+      'selectedBg',
+      'successBg',
+    ];
+    for (const id of expectedPaperIds) {
+      expect(Object.keys(PAPER_TOKENS[id])).toEqual(expectedKeys);
+    }
+  });
+
+  it('covers 100% of specimen CSS custom properties with zero missing and zero value differences (raw and formatted)', () => {
     const css = generateTokensCss(TOKENS_JSON);
     const report = compareWithSpecimen(css, SPECIMEN_CSS);
     expect(report.missingInGenerated).toEqual([]);
-    // Only the known tokens.json vs hand-made specimen alpha discrepancies exist (2 border-glass + 12 highlighter alphas).
-    expect(report.valueDifferences).toHaveLength(14);
+    expect(report.valueDifferences).toEqual([]);
 
     const committedCss = fs.readFileSync(
       path.join(ROOT_DIR, 'src', 'design', 'tokens.css'),
@@ -70,6 +275,6 @@ describe('scripts/tokens.ts', () => {
     );
     const formattedReport = compareWithSpecimen(committedCss, SPECIMEN_CSS);
     expect(formattedReport.missingInGenerated).toEqual([]);
-    expect(formattedReport.valueDifferences).toHaveLength(14);
+    expect(formattedReport.valueDifferences).toEqual([]);
   });
 });

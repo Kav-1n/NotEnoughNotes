@@ -184,6 +184,7 @@ Both `@media (prefers-reduced-transparency: reduce)` **and** the root attribute 
 ### 3.2 Paper-Local Surface & Status Token Updates (D2f)
 - **Status light contrast strengthening:** `color.primitive.status.warningLight` darkened `#8C5200 → #844D00` (`6.23:1` on `#FDF2E0`) and `dangerLight` darkened `#BE2A40 → #B5263B` (`5.49:1` on `#FCEAEF`). Status badges never inherit reduced opacity from dimmed thumbnail previews.
 - **Paper-local slide badges:** `paper.white.badgeBg` (`#F0EEF7`) + `paper.white.badgeText` (`#3D4DB7`, `6.21:1`) and `paper.dark.badgeBg` (`#2B2936`) + `paper.dark.badgeText` (`#94A6FA`, `6.17:1`) decouple printed PDF slide badges from Dark Mode chrome so a white PDF slide never inherits dark `#1D1C24` chrome tokens.
+- **Paper-bound UI tokens (D2f R9):** Every paper (`white`, `ivory`, `lavenderMist` aliasing `color.semantic.light.*` and `paper.white.badge*`; `dark`, `oled` aliasing `color.semantic.dark.*` and `paper.dark.badge*`) defines `badgeBg`, `badgeText`, `surfaceSubtle` (`bg.surfaceSubtle`), `borderControl` (`border.control`), `selectedBg` (`bg.selected`), and `successBg` (`status.successBg`), emitted as `--paper-badge-bg`, `--paper-badge-text`, `--paper-surface-subtle`, `--paper-border-control`, `--paper-selected-bg`, and `--paper-success-bg` so on-page controls, selections, and status fills match the paper tone rather than the surrounding chrome theme.
 
 ---
 
