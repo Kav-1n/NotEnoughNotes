@@ -51,16 +51,33 @@ export function usePalmGuard(): boolean {
 
 /**
  * Returns true if an incoming pointer/touch event should be ignored by chrome because
- * Apple Pencil is currently active or in post-pen touch lockout.
+ * Apple Pencil is currently active or in post-pen touch lockout (ADR-0006 §2, F6).
+ * - Blocks `pointerType === 'touch'`; never blocks `'pen'` or `'mouse'`.
+ * - For missing or empty `pointerType`, allows keyboard/assistive activations (`detail === 0`)
+ *   and blocks otherwise.
  */
 export function isTouchBlockedByPalmGuard(event: unknown, doc?: Document): boolean {
   if (!isPenActive(doc)) {
     return false;
   }
   const obj = event as
-    | { readonly pointerType?: unknown; readonly nativeEvent?: { readonly pointerType?: unknown } }
+    | {
+        readonly pointerType?: unknown;
+        readonly detail?: unknown;
+        readonly nativeEvent?: {
+          readonly pointerType?: unknown;
+          readonly detail?: unknown;
+        };
+      }
     | null
     | undefined;
   const pt = obj?.pointerType ?? obj?.nativeEvent?.pointerType;
-  return pt === 'touch' || pt === undefined;
+  if (pt === 'pen' || pt === 'mouse') {
+    return false;
+  }
+  if (pt === 'touch') {
+    return true;
+  }
+  const detail = obj?.detail ?? obj?.nativeEvent?.detail;
+  return detail !== 0;
 }

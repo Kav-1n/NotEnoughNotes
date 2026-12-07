@@ -89,9 +89,17 @@ describe('src/ui/a11y — Palm guard', () => {
 
     expect(isPenActive()).toBe(true);
     expect(screen.getByTestId('palm').textContent).toBe('active');
+    // F6: explicit pointerType branches
     expect(isTouchBlockedByPalmGuard({ pointerType: 'touch' })).toBe(true);
     expect(isTouchBlockedByPalmGuard({ pointerType: 'pen' })).toBe(false);
     expect(isTouchBlockedByPalmGuard({ pointerType: 'mouse' })).toBe(false);
+    // F6: missing or empty pointerType -> allow keyboard/assistive (detail === 0), block otherwise
+    expect(isTouchBlockedByPalmGuard({ pointerType: undefined, detail: 0 })).toBe(false);
+    expect(isTouchBlockedByPalmGuard({ pointerType: '', detail: 0 })).toBe(false);
+    expect(isTouchBlockedByPalmGuard({ nativeEvent: { pointerType: '', detail: 0 } })).toBe(false);
+    expect(isTouchBlockedByPalmGuard({ pointerType: undefined, detail: 1 })).toBe(true);
+    expect(isTouchBlockedByPalmGuard({ pointerType: '', detail: 1 })).toBe(true);
+    expect(isTouchBlockedByPalmGuard({})).toBe(true);
 
     await act(async () => {
       setPenActive(false);
