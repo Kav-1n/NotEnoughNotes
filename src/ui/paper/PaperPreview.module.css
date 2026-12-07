@@ -1,0 +1,82 @@
+.paper {
+  direction: ltr;
+  background-color: var(--paper-surface);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--paper-border-control);
+  box-shadow: var(--shadow-page);
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+}
+
+.lined {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 15px,
+    var(--paper-rule) 15px,
+    var(--paper-rule) 16px
+  );
+  background-position: 0 24px;
+}
+
+.grid {
+  background-image:
+    linear-gradient(to right, var(--paper-grid-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--paper-grid-minor) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+.dot {
+  background-image: radial-gradient(var(--paper-dot) 1.25px, transparent 1.25px);
+  background-size: 14px 14px;
+}
+
+.cornell {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 15px,
+    var(--paper-rule) 15px,
+    var(--paper-rule) 16px
+  );
+  background-position: 0 24px;
+}
+
+.marginLine {
+  position: absolute;
+  inset-block: 0;
+  left: 24%;
+  width: 1.5px;
+  background: var(--paper-margin);
+  pointer-events: none;
+}
+
+.cornellHeader {
+  position: absolute;
+  inset-inline: 0;
+  top: 16%;
+  height: 1.5px;
+  background: var(--paper-margin);
+  pointer-events: none;
+}
+
+.cornellCue {
+  position: absolute;
+  top: 16%;
+  bottom: 20%;
+  left: 30%;
+  width: 1.5px;
+  background: var(--paper-margin);
+  pointer-events: none;
+}
+
+.cornellSummary {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 20%;
+  height: 1.5px;
+  background: var(--paper-margin);
+  pointer-events: none;
+}

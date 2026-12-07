@@ -1,0 +1,135 @@
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  text-decoration: none;
+  color: inherit;
+  min-width: 0;
+}
+
+.compact {
+  gap: var(--space-2);
+}
+
+.hero {
+  flex-direction: column;
+  text-align: center;
+  gap: var(--space-4);
+}
+
+.mark {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  flex-shrink: 0;
+  display: block;
+}
+
+.compact .mark {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+}
+
+.hero .mark {
+  width: 88px;
+  height: 88px;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+}
+
+.markContainer {
+  fill: var(--bg-selected);
+  stroke: var(--border-glass);
+  stroke-width: 1;
+}
+
+.hero .markContainer {
+  fill: var(--accent-solid);
+  stroke: var(--border-glass);
+}
+
+.markSheet {
+  fill: var(--bg-surface);
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+}
+
+.markFold {
+  fill: var(--bg-surface-subtle);
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+.markRule {
+  stroke: var(--border-subtle);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.markWave {
+  fill: none;
+  stroke: var(--accent-brand);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.markStylus {
+  fill: var(--accent-solid);
+}
+
+.hero .markStylus {
+  fill: var(--accent-wash);
+}
+
+.copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-width: 0;
+}
+
+.name {
+  margin: var(--space-0);
+  font-family: var(--font-wordmark);
+  font-size: var(--text-title2-size);
+  line-height: 1.15;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--text-display-ls);
+  color: var(--text-primary);
+}
+
+.compact .name {
+  font-size: var(--text-headline-size);
+}
+
+.hero .name {
+  font-size: var(--text-display-size);
+  line-height: var(--text-display-lh);
+}
+
+.subtitle {
+  margin: var(--space-0);
+  font-family: var(--font-ui);
+  font-size: var(--text-footnote-size);
+  line-height: 1.2;
+  font-weight: var(--font-weight-regular);
+  color: var(--text-secondary);
+}
+
+.hero .subtitle {
+  font-size: var(--text-subhead-size);
+}
+
+/* Automatic 2-line wrap at compact widths and at >= 150% text size (D2f R4, R13) */
+:root[data-width='compact'] .wordmark:not(.hero),
+:root[data-large-text='true'] .wordmark:not(.hero) {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+}
+
+:root[data-large-text='true'] .wordmark:not(.hero) .copy {
+  flex-basis: 100%;
+}

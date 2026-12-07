@@ -1,0 +1,399 @@
+.topLane {
+  position: fixed;
+  inset-block-start: var(--size-edge-band);
+  inset-inline-start: calc(var(--size-window-controls-w) + var(--space-2));
+  inset-inline-end: var(--size-edge-band);
+  height: var(--size-toolbar-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+  z-index: var(--z-toolbar);
+  pointer-events: none;
+}
+
+.topLaneUnified {
+  justify-content: center;
+}
+
+.topLaneCompact {
+  inset-block-start: calc(var(--size-window-controls-h) + var(--space-1));
+  inset-inline-start: var(--size-edge-band);
+  inset-inline-end: var(--size-edge-band);
+  height: var(--size-toolbar-compact);
+  justify-content: center;
+}
+
+/* Offset top chrome cleanly when SkipLink is focused so SkipLink covers zero controls (D3 re-check n1) */
+:root[data-skip-link-focused='true'] .topLane {
+  inset-block-start: calc(var(--size-window-controls-h) + var(--size-touch-min) + var(--space-3));
+}
+
+.leftSlot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-shrink: 0;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.island {
+  height: var(--size-toolbar-height);
+  padding: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0);
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+  pointer-events: auto;
+}
+
+.islandCompact {
+  height: var(--size-toolbar-compact);
+  padding: var(--space-0-5);
+}
+
+.islandVertical {
+  position: fixed;
+  inset-block-start: 96px;
+  width: var(--size-toolbar-height);
+  height: auto;
+  max-height: calc(100dvh - 120px);
+  flex-direction: column;
+  padding: var(--space-1);
+  border-radius: var(--radius-2xl);
+  z-index: var(--z-toolbar);
+}
+
+.dockLeft {
+  inset-inline-start: var(--size-edge-band);
+  inset-inline-end: auto;
+}
+
+.dockRight {
+  inset-inline-start: auto;
+  inset-inline-end: var(--size-edge-band);
+}
+
+.dockBottom {
+  position: fixed;
+  inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  inset-block-start: auto;
+  z-index: var(--z-toolbar);
+}
+
+.docTitle {
+  padding-inline: var(--space-1) var(--space-1-5);
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.syncWrap {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.separator {
+  width: 1px;
+  height: 20px;
+  background: var(--border-subtle);
+  margin-inline: var(--space-0-5);
+  flex-shrink: 0;
+}
+
+.separatorVertical {
+  width: 20px;
+  height: 1px;
+  background: var(--border-subtle);
+  margin-block: 3px;
+  flex-shrink: 0;
+}
+
+/* 8pt separation between Undo and Redo (D2f R3 / D3 15) */
+.historyPair {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.historyPairVertical {
+  flex-direction: column;
+}
+
+/* Bottom non-writing corner lane (PageIndicatorPill + regular Add page, R12) */
+.bottomCorner {
+  position: fixed;
+  inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
+  z-index: var(--z-page-chrome);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.bottomCorner > * {
+  pointer-events: auto;
+}
+
+.cornerRightHand {
+  inset-inline-start: var(--size-edge-band);
+  inset-inline-end: auto;
+}
+
+.cornerLeftHand {
+  inset-inline-start: auto;
+  inset-inline-end: var(--size-edge-band);
+}
+
+.cornerBtn {
+  width: var(--size-touch-min);
+  height: var(--size-touch-min);
+  border-radius: var(--radius-full);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  display: inline-grid;
+  place-items: center;
+}
+
+/* FocusPuck positioned wrapper & four safe corners (TOOL-2, 02-editor.md §3.3, Amendment 6) */
+.focusPuckWrap {
+  position: fixed;
+  z-index: var(--z-toolbar);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.focusPuckRowLeft {
+  flex-direction: row;
+}
+
+.focusPuckRowRight {
+  flex-direction: row-reverse;
+}
+
+.puckTopLeft {
+  inset-block-start: max(env(safe-area-inset-top, var(--space-0)), 56px);
+  inset-inline-start: max(env(safe-area-inset-left, var(--space-0)), var(--size-edge-band));
+}
+
+.puckTopRight {
+  inset-block-start: max(env(safe-area-inset-top, var(--space-0)), var(--size-edge-band));
+  inset-inline-end: max(env(safe-area-inset-right, var(--space-0)), var(--size-edge-band));
+}
+
+.puckBottomLeft {
+  inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
+  inset-inline-start: max(env(safe-area-inset-left, var(--space-0)), var(--size-edge-band));
+}
+
+.puckBottomRight {
+  inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
+  inset-inline-end: max(env(safe-area-inset-right, var(--space-0)), var(--size-edge-band));
+}
+
+.focusPuckDragging {
+  transition: none;
+  z-index: var(--z-popover);
+}
+
+.focusPuckSnap {
+  transition: transform var(--motion-snappy-duration) var(--motion-snappy-ease);
+}
+
+.focusPuckAccessory {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.focusPuck {
+  position: relative;
+  width: var(--size-focus-puck);
+  height: var(--size-focus-puck);
+  min-width: var(--size-touch-min);
+  min-height: var(--size-touch-min);
+  padding: var(--space-0);
+  border-radius: var(--radius-full);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  color: var(--icon-primary);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.focusPuckDot {
+  position: absolute;
+  inset-block-end: 6px;
+  inset-inline-end: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--bg-surface);
+  pointer-events: none;
+}
+
+/* Drag-to-dock state & drop-zone outlines (02-editor.md §3.1, components.md §1.1, Amendment 7) */
+.islandDragging {
+  box-shadow: var(--shadow-lg);
+  transition: none;
+  z-index: var(--z-popover);
+}
+
+.islandSnap {
+  transition: transform var(--motion-snappy-duration) var(--motion-snappy-ease);
+}
+
+.dockDropZones {
+  position: fixed;
+  inset: var(--space-0);
+  z-index: var(--z-canvas-overlay);
+  pointer-events: none;
+}
+
+.dockDropZone {
+  position: fixed;
+  border: 2px dashed var(--border-accent);
+  border-radius: var(--radius-full);
+  background: transparent;
+  pointer-events: none;
+}
+
+.dockDropZoneActive {
+  background: var(--bg-selected);
+}
+
+.dockDropZoneTop {
+  inset-block-start: var(--size-edge-band);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100vw - 120px));
+  height: var(--size-toolbar-height);
+}
+
+.dockDropZoneBottom {
+  inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100vw - 120px));
+  height: var(--size-toolbar-height);
+}
+
+.dockDropZoneLeft {
+  inset-block-start: 50%;
+  inset-inline-start: var(--size-edge-band);
+  transform: translateY(-50%);
+  width: var(--size-toolbar-height);
+  height: min(320px, calc(100dvh - 160px));
+  border-radius: var(--radius-2xl);
+}
+
+.dockDropZoneRight {
+  inset-block-start: 50%;
+  inset-inline-end: var(--size-edge-band);
+  transform: translateY(-50%);
+  width: var(--size-toolbar-height);
+  height: min(320px, calc(100dvh - 160px));
+  border-radius: var(--radius-2xl);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focusPuckSnap,
+  .islandSnap {
+    transition: none;
+  }
+}
+
+/* MoreMenu rows */
+.moreZoomRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-1-5);
+  padding-inline: var(--space-3);
+}
+
+.moreZoomLabel {
+  font-size: var(--text-subhead-size);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-secondary);
+}
+
+.morePopoverAnchor {
+  position: fixed;
+  inset-block-start: calc(var(--size-edge-band) + var(--size-toolbar-height) + var(--space-2));
+  inset-inline-end: var(--size-edge-band);
+  z-index: var(--z-popover);
+}
+
+/* High contrast border budget preserves identical 10px/6px chrome width (D2f F1) */
+@media (prefers-contrast: more) {
+  .island,
+  .focusPuck,
+  .cornerBtn {
+    background: var(--glass-hc-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 2px solid var(--glass-hc-border);
+    box-shadow: none;
+  }
+
+  .island {
+    padding: 3px;
+  }
+
+  .islandCompact {
+    padding: 1px;
+  }
+}
+
+:root[data-contrast='more'] .island,
+:root[data-contrast='more'] .focusPuck,
+:root[data-contrast='more'] .cornerBtn {
+  background: var(--glass-hc-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 2px solid var(--glass-hc-border);
+  box-shadow: none;
+}
+
+:root[data-contrast='more'] .island {
+  padding: 3px;
+}
+
+:root[data-contrast='more'] .islandCompact {
+  padding: 1px;
+}
+
+/* Palm guard: chrome ignores touch activations while root carries data-pen-active="true" (D2f R12) */
+:root[data-pen-active='true'] .palmGuarded {
+  pointer-events: none;
+}
