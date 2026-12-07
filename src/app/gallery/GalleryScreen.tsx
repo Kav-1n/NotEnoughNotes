@@ -837,7 +837,7 @@ export default function GalleryScreen({ route }: ScreenComponentProps): JSX.Elem
     return <StatusFixture key={id} id={id} />;
   }
   if (fixture === 'toolbar') {
-    const toolbarKey = `${params.focus ?? ''}:${params.dock ?? ''}:${params.more ?? ''}`;
+    const toolbarKey = `${params.focus ?? ''}:${params.dock ?? ''}:${params.more ?? ''}:${params.case ?? ''}`;
     return <ToolbarFixture key={toolbarKey} params={params} />;
   }
   if (fixture === 'splash') {

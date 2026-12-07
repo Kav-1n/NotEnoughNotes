@@ -392,9 +392,11 @@ test('[TOOL-1] F3: single roving tab stop per toolbar across widths & vertical d
           { width: 1024, height: 768, hash: '#/__gallery/toolbar?sync=synced&dock=left' },
         ];
 
-  for (const cfg of configs) {
+  for (let cfgIdx = 0; cfgIdx < configs.length; cfgIdx++) {
+    const cfg = configs[cfgIdx];
+    if (!cfg) continue;
     await page.setViewportSize({ width: cfg.width, height: cfg.height });
-    await goHash(page, cfg.hash);
+    await goHash(page, `${cfg.hash}&case=${String(cfgIdx)}`);
     await expect(page.locator('[aria-label="Writing tools"]')).toBeVisible({ timeout: 15000 });
 
     const toolbarCount = await page.locator('[role="toolbar"]').count();
@@ -483,13 +485,20 @@ test('[APP-1][TOOL-1] F4: More menu and item context menu pass WCAG 2.2 AA axe w
   await waitForAppReady(page);
   await expect(page.locator('[aria-label="Writing tools"]')).toBeVisible({ timeout: 15000 });
 
-  for (const entry of matrix) {
+  for (let entryIdx = 0; entryIdx < matrix.length; entryIdx++) {
+    const entry = matrix[entryIdx];
+    if (!entry) continue;
     await setColorScheme(page, entry.theme);
     await page.setViewportSize({ width: entry.width, height: entry.height });
-    await goHash(page, '#/__gallery/toolbar?sync=synced&more=1');
-    await expect(page.getByRole('menu', { name: 'More options' })).toBeVisible({ timeout: 15000 });
+    await goHash(page, `#/__gallery/toolbar?sync=synced&case=f4-${String(entryIdx)}`);
+    const moreBtn = page.getByRole('button', { name: 'More options' });
+    await expect(moreBtn).toBeVisible({ timeout: 15000 });
+    await moreBtn.click();
+    const menu = page.getByRole('menu', { name: 'More options' });
+    await expect(menu).toBeVisible({ timeout: 15000 });
     await expectNoAxeViolations(page);
     await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
   }
 
   // Amendment 5 item context menu open at 820 pt light -> zero axe violations

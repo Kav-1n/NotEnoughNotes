@@ -108,7 +108,12 @@ export function ContextMenu({
   let flatIdx = 0;
 
   return (
-    <div ref={containerRef} className={[styles.menu, className ?? ''].filter(Boolean).join(' ')}>
+    <div
+      ref={containerRef}
+      role={inline ? undefined : 'region'}
+      aria-label={inline ? undefined : label}
+      className={[styles.menu, className ?? ''].filter(Boolean).join(' ')}
+    >
       {header ? <div className={styles.menuHeader}>{header}</div> : null}
       {topSlot}
       <div
