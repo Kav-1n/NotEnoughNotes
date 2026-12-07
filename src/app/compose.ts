@@ -1,4 +1,8 @@
+import type { Clock } from '@/lib/clock'; // B2w
+import type { IdFactory } from '@/lib/ids'; // B2w
+import type { FrameSource } from '@/lib/scheduler'; // B2w
 import type { PlatformBridge } from '@/platform';
+import { type DeviceInfo, type DocBroadcast, loadDevice, type LocalStore } from '@/storage'; // B2w
 import { announce } from '@/ui/a11y';
 import { startLayoutObserver, startVisualViewportSync } from './layout';
 import { type pwaStatus } from './pwaEvents';
@@ -12,6 +16,14 @@ import {
   type ScreenKind,
   type ScreenRegistration,
 } from './router';
+import {
+  type AppServices,
+  type AppStorageProblem,
+  beginAppServices,
+  createBootLoadDeviceOptions,
+  createFallbackMemoryLocalStore,
+  type DeviceBroadcast,
+} from './services'; // B2w
 import { resetSlots } from './slots';
 import { resetStatusStore, resetToasts, statusStore } from './status';
 import { bindThemeToDocument, themeStore } from './theme';
@@ -21,7 +33,14 @@ export interface ComposeInput {
   readonly pwa?: typeof pwaStatus;
   readonly win?: Window;
   readonly allowGallery?: boolean;
-  // Seam [B2w]: store?: LocalStore; device?: DeviceIdentity;
+  readonly store?: LocalStore; // B2w
+  readonly device?: DeviceInfo; // B2w
+  readonly clock?: Clock; // B2w
+  readonly ids?: IdFactory; // B2w
+  readonly frames?: FrameSource; // B2w
+  readonly broadcast?: DocBroadcast; // B2w
+  readonly deviceBroadcast?: DeviceBroadcast; // B2w
+  readonly onProblem?: (problem: AppStorageProblem) => void; // B2w
 }
 
 export interface ScreenRegistryFacade {
@@ -36,14 +55,13 @@ export interface Composition {
   readonly announce: typeof announce;
   readonly status: typeof statusStore;
   readonly theme: typeof themeStore;
-  // Seam [B2w]: readonly services: AppServices;
+  readonly services: AppServices; // B2w
   dispose(): void;
 }
 
 /**
- * Application composition root (ARCH §5, U1 §12, A4x F11).
+ * Application composition root (ARCH §5, U1 §12, B2w §2, A4x F11).
  * Async from day one; awaited once per page load in `src/main.tsx` outside React.
- * Steps 1–7 are typed seams filled by later tasks without breaking U1's contract.
  */
 export async function compose(input: ComposeInput): Promise<Composition> {
   const win = input.win ?? window;
@@ -55,15 +73,45 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   cleanups.push(startVisualViewportSync(win));
   cleanups.push(bindThemeToDocument(win.document));
 
-  // Step 1 [B2w]: scheduler = createScheduler({ clock, frames })
-  // Step 2 [B2w]: origins = createOriginRegistry(); docStore = createDocStore(...); blobStore = createBlobStore(...); nen-docs broadcast
-  // Step 2b [B14]: idle = createIdleGate({ scheduler, docStore })
-  // Step 3 [B1b]: actions = createActionRegistry() + ToolRegistry, PageBackgroundRegistry, ItemKindRegistry, StrokeFilterRegistry
-  //               (engine & built-in tools stay out of compose so they load with the lazy editor chunk <= 200 KB Library budget)
-  // Step 4 [B4..B10]: feature install(deps) descriptors passing origins & createWorker factories (thin lazy descriptors per A4x F11)
-  // Step 5 [B12]: keymap (src/app/keyboard) bound to actions + closeTopOverlay
-  // Step 6 [B11w, B8]: AuthProvider + SyncEngine (started only when signed in), sync slot fills, AudioService
-  // Step 7 [B2w, B14]: open lib & prefs docs, build ModelContext & accessors, bind B14 update controller
+  // Fallback ephemeral store when `compose()` is called directly by U1 unit tests without `store`
+  const store = input.store ?? createFallbackMemoryLocalStore(); // B2w
+  const device =
+    input.device ??
+    (await loadDevice(
+      store,
+      createBootLoadDeviceOptions({
+        ...(input.clock !== undefined ? { clock: input.clock } : {}),
+        ...(input.ids !== undefined ? { ids: input.ids } : {}),
+      }),
+    )); // B2w
+
+  // Step 1 & Step 2 [B2w]: scheduler, origins, nen-docs broadcast, docStore, blobStore
+  const servicesFoundation = beginAppServices({
+    store,
+    device,
+    bridge: input.bridge,
+    win,
+    ...(input.clock !== undefined ? { clock: input.clock } : {}),
+    ...(input.ids !== undefined ? { ids: input.ids } : {}),
+    ...(input.frames !== undefined ? { frames: input.frames } : {}),
+    ...(input.broadcast !== undefined ? { broadcast: input.broadcast } : {}),
+    ...(input.deviceBroadcast !== undefined ? { deviceBroadcast: input.deviceBroadcast } : {}),
+    ...(input.onProblem !== undefined ? { onProblem: input.onProblem } : {}),
+  }); // B2w
+
+  // Seam [B14]: right after step 2 — create shared idle gate (`idle = createIdleGate({ scheduler, docStore, win })`)
+  // Seam [B1b]: step 3 — createActionRegistry() + ToolRegistry, PageBackgroundRegistry, ItemKindRegistry, StrokeFilterRegistry, EngineExtensionRegistry & registerScreen('editor', ...)
+  // Seam [B4..B10]: step 4 — feature install(deps) descriptors & servicesFoundation.blobPins.register(...)
+  // Seam [B12]: step 5 — keymap (src/app/keyboard) bound to actions + closeTopOverlay
+
+  // Step 7 [B2w]: open `lib` & `prefs` docs, build ModelContext & accessors, load DeviceSettings
+  const servicesRuntime = await servicesFoundation.finishStep7(); // B2w
+  const { services } = servicesRuntime; // B2w
+
+  // Seam [B14]: after step 7 — bind update controller to pwaStatus, idle, services.docStore, and statusStore
+  // Seam [B8]: step 6 — AudioService
+  // Seam [B11w]: step 6 — AuthProvider + SyncEngine, services.canCollect = createCanCollect(services.store), pushOnHide beside hidden flush, sync slot fills
+  // Seam [B9]: registerScreen('library', ...), router.setFolderParentLookup(...), and lazy services.storageActions.register('emptyTrash', ...)
 
   // E2E-only UI-kit gallery screen registration (dead-code eliminated from production `dist/`).
   if (allowGallery && import.meta.env.MODE === 'e2e') {
@@ -78,6 +126,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // Step 8 [U1]: build router from registered screens and start it (after boot step 2 completeAuthRedirect)
   const router = createRouter(win, { allowGallery });
   router.start();
+  servicesRuntime.bindRouter(router); // B2w
   cleanups.push(() => {
     router.dispose();
   });
@@ -104,9 +153,8 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     resetToasts();
     resetStatusStore();
     resetScreens();
+    void services.dispose(); // B2w: called last
   };
-
-  await Promise.resolve();
 
   return {
     router,
@@ -114,6 +162,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     announce,
     status: statusStore,
     theme: themeStore,
+    services, // B2w
     dispose,
   };
 }

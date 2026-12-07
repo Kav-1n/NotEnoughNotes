@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore, type JSX } from 'react';
 import type { PlatformBridge } from '@/platform';
+import type { DeviceInfo, LocalStore } from '@/storage'; // B2w
 import { LiveRegion } from '@/ui/a11y';
 import { getFocusableElements, OverlayHost } from '@/ui/overlays';
 import { SkipLink } from '@/ui/primitives';
@@ -23,7 +24,8 @@ export interface AppBoot {
   readonly bridge: PlatformBridge;
   readonly pwa: typeof pwaStatus;
   readonly onFirstRender?: () => void;
-  // Seam [B2w]: readonly store?: LocalStore; readonly device?: DeviceIdentity;
+  readonly store?: LocalStore; // B2w
+  readonly device?: DeviceInfo; // B2w
   // Seam [B11w]: readonly sync?: ...;
 }
 
