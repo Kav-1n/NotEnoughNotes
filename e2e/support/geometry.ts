@@ -231,6 +231,10 @@ export async function auditPageGeometry(
       "[role='switch']",
       "[role='checkbox']",
       "[role='treeitem']",
+      "[role='slider']",
+      "[role='option']",
+      "[role='link']",
+      "[contenteditable]:not([contenteditable='false'])",
       "[tabindex]:not([tabindex='-1'])",
     ].join(',');
 
