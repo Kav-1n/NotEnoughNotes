@@ -1,0 +1,439 @@
+# ADR-0004: Google Drive sync, sign-in and backup
+
+- **Status:** accepted (A4 review may amend; SP1 decides §13.3)
+- **Date:** 2026-12-06
+- **Deciders:** coordinator
+- **Inputs:** `docs/research/sync-drive.md` (R5, all sections); ADR-0001 (PWA first, Capacitor shell in Stage B);
+  ADR-0002 (§1 `sync/` module, §2 dependency rules, §3 threads and ink-first scheduler, §4 OAuth fragment handled in
+  `main.tsx`, §10 CSP); ADR-0003 (documents, `ops`/`docs`/`sync`/`blobSync` stores, origins, compaction, blobs, trash,
+  invariants); ADR-0005 (§8 audio segments); PRD `SYNC-1`…`SYNC-6`, `HIST-1`, §11.5; R4b (native auth in the shell)
+
+## Context
+- Notes live on the device first (ADR-0003). Google Drive is the user's own replica and backup: every device must
+  converge to the same notes, any single device may be lost, and nothing may ever be lost silently.
+- **Drive v3 has no compare-and-swap** (no ETag/If-Match), batch requests are not transactional, lists can be briefly
+  stale and names are not unique (R5 §3). A shared file that two devices rewrite would lose one device's changes.
+- A browser PWA gets **1-hour access tokens and no refresh token** from Google's documented browser flows. Hidden
+  iframes are blocked by third-party-cookie rules and our CSP (`frame-src 'none'`); popups are unreliable in Home
+  Screen apps (R5 §1). Whether a Web client can exchange an authorization code from the browser without a secret is
+  **unverified**.
+- The app must never block writing on the network or on sign-in, and must cost nothing (Standard quota tier, no
+  billing, no server of ours).
+
+## Decision
+
+### 1. Principles
+1. **Local first.** Saving never depends on sync. Sync only reads what `DocStore` has already committed and writes
+   remote changes through the same `ops` path (ADR-0003 §4).
+2. **Every Drive file is immutable or has exactly one writer.** Content files are never rewritten; the only rewritten
+   files are a device's own device file and derived PDF exports (§3).
+3. **CRDT merges, not locks.** Applying any file is idempotent and order-independent (Yjs V2 updates).
+4. **Err towards duplicates.** When bookkeeping is uncertain (crash, timeout, lost response) the engine uploads or
+   downloads again. Duplicates are harmless; gaps are bugs.
+5. **Paths are cosmetic; `appProperties` are authoritative.** Folders keep Drive tidy for humans; the engine finds its
+   files by `appProperties` queries and the change feed, so duplicate folders never matter.
+6. **Deletion is the most dangerous operation.** Remote files are deleted only when provably covered by a retained
+   snapshot (§8), or moved to Drive's trash for user-initiated purges (§10).
+
+### 2. Google project, scopes and publishing
+- Scopes: **`https://www.googleapis.com/auth/drive.file` + `openid` + `email`** — all non-sensitive. `drive.appdata`
+  is not used (its folder is deleted when the user removes the app). Restricted scopes (`drive`, `drive.readonly`,
+  `drive.metadata*`) are never requested.
+- With `drive.file` the app sees only files it created. Web and iOS clients **must live in the same Cloud project**
+  so both see the same files (**unverified**, checked in SP1/B15).
+- The OAuth app is **published to Production** (Testing gives 7-day refresh tokens), stays on the **Standard quota
+  tier** (free), and no billing account is ever linked. A sync poll every 15 s costs ≈ 400 of the 325,000 units per
+  user per minute.
+- The **user** creates the project, the consent screen and the clients (Cloud Console steps in R5 §2). Workers never
+  do this. The Web client ID is public, not a secret: it is injected at build time (`VITE_GOOGLE_CLIENT_ID`) and
+  documented for self-hosting. **No client secret exists anywhere in the app or repo.**
+
+### 3. Drive layout and file metadata
+```
+NotEnoughNotes/                 folder in My Drive (the user may move or rename it)
+  README.txt                    what this folder is, how to restore, "Made by Kav1n" (written once by its creator)
+  Exports/                      human-readable PDF backups (§11), never read by sync
+  sync/v1/                      machine data — not for manual editing
+    devices/<deviceId>.json     single writer: that device
+    log/<doc>.<deviceId>.<n>.nenlog     immutable Yjs update batches
+    snap/<doc>.<deviceId>.<n>.nensnap   immutable full-state snapshots
+    blobs/<sha256>[.ext]        immutable content-addressed blobs (raw bytes)
+```
+- In names, `<doc>` is the doc id with `:` replaced by `_` (Windows-safe); `<n>` is a per-device counter. Names are
+  for humans only.
+- **`appProperties`** (each key + value ≤ 124 bytes) on every machine file and folder:
+
+| Key | Value | On |
+|---|---|---|
+| `nen` | `1` | everything the engine owns |
+| `k` | `root`, `dir`, `dev`, `log`, `snap`, `blob`, `export`, `ver` (P1), `keys` (P2) | everything |
+| `dir` | `sync`, `v1`, `devices`, `log`, `snap`, `blobs`, `exports` | folders |
+| `doc` | doc id (`lib`, `prefs`, `nb:<id>`, `pg:<id>`) | `log`, `snap` |
+| `nb` | notebook id | `log`/`snap` of `nb:`/`pg:` docs, `export` |
+| `dev` | writer's device id | `log`, `snap`, `dev` |
+| `sha` | SHA-256 (lowercase hex) of the stored bytes | `log`, `snap`, `blob` |
+| `sch` | doc schema version at write time | `log`, `snap` |
+
+- **Root discovery:** `files.list` with `appProperties has { key='k' and value='root' } and trashed=false`. If none
+  exists the device creates the root and its folders (pre-generated ids, §6.4). If several exist (two devices set up
+  at the same moment), **all are read**; new files go to the **oldest** (`createdTime`, then id); nothing is moved.
+  Duplicate subfolders are handled the same way.
+- **User actions on the folder:** moving or renaming it changes nothing. If the root is **trashed**, sync stops with
+  the problem "Your NotEnoughNotes folder is in Google Drive's trash" and two actions: *Restore it* (`files.update
+  {trashed:false}`) or *Use a new folder*. If it was **permanently deleted** (404), only *Use a new folder*. *Use a
+  new folder* creates a new root and uploads a full snapshot of every local doc plus every local blob. Local data is
+  never touched.
+- Files the user adds by hand are invisible under `drive.file` and are never touched.
+
+### 4. File container (`sync/format`, pure, total decoder)
+Log and snapshot files share one binary container; blobs are stored as their raw bytes.
+
+| Bytes | Field |
+|---|---|
+| 0–3 | ASCII `NEN1` |
+| 4 | container version = 1 |
+| 5 | kind: 1 log, 2 snapshot, 3 version (P1) |
+| 6 | payload codec: 0 none, 1 gzip (`CompressionStream`) |
+| 7 | flags: bit 0 encrypted (P2); other bits 0 |
+| 8–11 | header length H (u32 LE, ≤ 1 MiB) |
+| 12… | header: UTF-8 JSON `{ doc, nb?, dev, schema, at, app, covers?, supersedes? }` |
+| then | payload: a Yjs **V2** update (log) or `encodeStateAsUpdateV2` state (snapshot) |
+
+- `sha` = SHA-256 of **all** stored bytes. It is written to `appProperties`, compared with Drive's `sha256Checksum`
+  in the upload response and recomputed after every download.
+- The decoder returns `ok`, `unsupported` (newer container version, unknown codec or flag) or `corrupt` (bad magic,
+  truncation, hash mismatch, invalid header, payload that fails to decode in a scratch `Y.Doc`). It never throws and
+  never allocates more than the stored length allows.
+- Breaking format changes create `sync/v2/`; an app that finds a format it does not support stops writing it and
+  shows "Update NotEnoughNotes to sync".
+
+### 5. Local bookkeeping (IndexedDB, ADR-0003 §5 stores)
+- **`sync`** (key `docId`): `{ docId, uploadedOpId, compactedLocalThrough, syncedSV, applied: fileId[], pending?,
+  pendingSnap?, lastLocalAt, problem? }`.
+  - `applied` = Drive file ids of logs and snapshots whose content is in the local stored state (downloaded and
+    committed, uploaded by this device, or skipped as already contained, §8). Ids are removed when the change feed
+    reports the file deleted, which keeps the list small.
+  - `syncedSV` = a **conservative lower bound** of the state vector known to be on Drive. It only advances for
+    client ranges proven contiguous; any lower bound is safe (uploads get bigger, never incomplete).
+  - `pending` = the upload in flight: `{ fileId, name, bytes, opIdMax, svAfter }`, written **before** the request.
+  - `lastLocalAt` = the newest `at` (HLC ms) of the local ops compaction removed; `DocStore.lastLocalAt(docId)` also
+    looks at the local ops still stored (ADR-0003 §4). Used by the purge rule in §10.
+- **`blobSync`** (key `sha256`): `{ state: 'local' | 'uploading' | 'uploaded' | 'remote' | 'downloading' |
+  'present', fileId?, session?: { uri, offset, startedAt }, owners: (notebookId | 'lib')[], lazy, attempts,
+  problem? }`.
+- **`meta`** (device-only): `auth` (§13), `sync.binding` `{ sub, email, rootId }`, `sync.folders`,
+  `sync.pageToken`, `sync.idPool` (pre-generated file ids), `sync.counter`, `sync.lastReconcileAt`,
+  `sync.lastPullAt`.
+
+### 6. Push
+1. **Dirty docs.** A doc needs an upload when it has `local: true` ops with `id > uploadedOpId`, or
+   `compactedLocalThrough > uploadedOpId`. Pending blobs are tracked in `blobSync`.
+2. **When.** Per doc: 4 s after its last local op, at most 30 s after its oldest unuploaded op, or as soon as 256 KB
+   are pending; immediately on `visibilitychange → hidden` (best effort, the page may be frozen) and on "Sync now".
+3. **Payload** (built from **stored data**, never from memory, in one `readonly` transaction):
+   - *Fast path* (no unuploaded op was compacted): `mergeUpdatesV2` of the doc's local ops after `uploadedOpId`.
+   - *Catch-up path* (otherwise, or after any doubt): `diffUpdateV2(stored state + all ops, syncedSV)`. It always
+     carries the whole delete set, so pure deletions are never missed.
+4. **Idempotent create.** Ids come from `files.generateIds` (pooled in `meta`). The engine writes `pending` (bytes
+   and id), then creates the file with that id: multipart for ≤ 5 MB, resumable above (4 MiB chunks, session URI
+   persisted so uploads resume across launches for up to a week). After a timeout, network error or crash it first
+   calls `files.get(id)`: if the file exists with the same `sha` it counts as uploaded; otherwise the same bytes are
+   sent again with the same id. A response whose `sha256Checksum` differs from ours means the file is deleted and
+   re-sent.
+5. **Confirm** (one `readwrite` transaction on `sync`): set `uploadedOpId = opIdMax`, advance `syncedSV`, add the
+   file id to `applied`, clear `pending`. Only now is the change **backed up** (§14).
+6. **Order.** All pending blobs owned by a notebook are uploaded before that notebook's logs (`lib` logs wait only
+   for `lib`-owned blobs). Docs upload in the order `lib`, `prefs`, `nb:*`, `pg:*`. Uploads per doc are sequential;
+   up to 2 requests run in parallel overall.
+7. **Never uploaded:** origin `remote`, `tab` and `load` data on its own (it is already on Drive or in another tab's
+   ops), and any doc whose `meta.schema` is newer than this app supports (ADR-0003 §8).
+
+### 7. Pull
+1. **Change feed.** `changes.list` from `sync.pageToken` with `spaces=drive`, `includeRemoved=true`, `pageSize=1000`
+   and `fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,parents,trashed,appProperties,
+   size,sha256Checksum,createdTime))`. `changes.watch` needs a server and is not used.
+2. **Filter.** Only files with `nen=1` matter; own files (`dev` = this device) are skipped; the root's `trashed`
+   state is watched (§3).
+3. **Apply** each `log`/`snap` (snapshots per §8): download (`alt=media`, up to 4 in parallel), decode and verify,
+   then call `DocStore.applyRemote(docId, update, mutate)` (ADR-0003 §4). It is **always** one `readwrite`
+   transaction that appends the update to `ops` (`local: false`) and, through the synchronous `mutate` callback,
+   adds the file id to `applied`. Only after that transaction commits is the update applied to the doc if it is
+   loaded (origin `remote`, which DocStore does not persist a second time) and broadcast to other tabs. A file id
+   therefore enters `applied` only in the transaction that commits its `ops` write. Trashed files are still
+   applied: they can be read for 30 days.
+4. **Page token.** The next token is persisted only after every change in the page has committed (including
+   `blobSync` records for new blobs). A crash re-processes the page; applying is idempotent.
+5. **Bad files.** `corrupt` → re-download up to 3 times with backoff, then quarantine (`sync.problem`, diagnostics,
+   retried daily); the rest of the doc keeps syncing. `unsupported` → kept unapplied, retried after an app update;
+   the notebook shows "Update NotEnoughNotes to sync this notebook".
+6. **Newer schema.** Updates are CRDT data, so they are applied even when the doc's `meta.schema` becomes newer; the
+   doc then opens read-only (ADR-0003 §8) and is never uploaded. Unknown doc kinds are stored and preserved, never
+   interpreted.
+7. **Reconciliation** (bootstrap on a new device or after data loss, every 24 h, after an invalid page token, and on
+   *Repair sync*): take a new start page token first, then list every live `snap` and `log` file and apply what is
+   not in `applied` (§8 for snapshot choice), in the order `lib`, `prefs`, `nb:*`, page docs of the open notebook,
+   then the rest. Opening a notebook calls `prioritize(notebookId)`.
+8. **Cost control.** While a pen or finger is down nothing is applied; applying waits 150 ms after the last contact
+   (ADR-0002 §3). An update larger than 256 KB for a loaded doc waits for 1 s without contact.
+
+### 8. Snapshots and compaction
+- **When.** A device writes a snapshot of a doc when it has ≥ 32 live logs or ≥ 1 MB of logs, no log for 10 min, and
+  **no pending local changes** for that doc, after it has applied (or skipped, below) **every live snapshot** of the
+  doc. Concurrent snapshots from two devices are valid and simply both retained.
+- **Content.** `encodeStateAsUpdateV2` of the stored state, with header `covers` = the log ids in `applied` and
+  `supersedes` = the snapshot ids in `applied`.
+- **Skipping.** A device that already has every id in a snapshot's `covers ∪ supersedes` in `applied` adds the
+  snapshot id to `applied` without downloading it (the no-pending-changes rule guarantees it holds nothing else).
+- **Bootstrap choice.** Download live snapshots newest first and skip any listed in the `supersedes` of one already
+  applied; then apply every live log not covered.
+- **Deleting covered logs.** A log may be **deleted** (`files.delete`) only when a retained snapshot lists it in
+  `covers`, the snapshot's upload was confirmed, and the snapshot is ≥ 24 h old (so active devices apply small logs
+  instead of the snapshot). Normally the snapshot author does this; any device may after 7 days. A 404 means already
+  deleted.
+- **Retiring snapshots.** A snapshot may be deleted when another retained snapshot lists it in `supersedes` (directly
+  or transitively) and that one is ≥ 24 h old, unless a retained version (P1, §11) references it. There is therefore
+  always a chain of retained snapshots covering every deleted log.
+- Device files play no part in these rules: there are no acknowledgements and no "retired devices" (R5 proposed
+  them; exact coverage lists make them unnecessary). A device offline for months downloads the latest snapshots.
+- Compaction is background work: foreground, online, idle, never while a pen or finger is down.
+
+### 9. Blobs (images, PDFs, audio)
+- **Upload eagerly**, every kind, before the logs that reference them (§6.6). Before uploading, `files.list` by
+  `sha` dedupes against blobs another device already uploaded. Audio segments upload as each segment is finalised
+  (ADR-0005 §8).
+- **Download:** images and PDFs eagerly in the background (visible pages first, then the open notebook, recent
+  notebooks, the rest); **audio lazily** when played or exported (a device-only setting to keep audio offline is
+  P1). A missing blob renders the ADR-0003 §6 placeholder in one of three states: *downloading*, *available when
+  online* or *not uploaded yet from <device>*.
+- **Verification:** SHA-256 of the received bytes must equal the name/`sha` and Drive's `sha256Checksum`; large files
+  are hashed in a stream (ADR-0003 §6). Downloads above 32 MB resume with `Range`.
+- **Self-healing:** a device that references a blob in a live asset-registry entry and sees its Drive file trashed or
+  deleted untrashes it or uploads it again.
+- **Remote GC:** a Drive blob is trashed (not deleted) only when every asset-registry entry for its hash is in a
+  purged notebook or has `unrefAt` older than 90 days, and no retained version references it.
+
+### 10. Deletion, purge and recovery
+- **Two layers of trash.** In-app Trash keeps deleted items for 30 days (ADR-0003 §10); a purge moves the notebook's
+  Drive files (`files.list` by `nb`) to **Drive's trash** (`files.update {trashed:true}`) for 30 more days.
+- **Purge leaves a marker, never deletes the entry** (amends ADR-0003 §2 and §10). Purging a notebook, page or
+  recording sets `purgedAt` (HLC) and `purgeOf` (the `deletedAt` value it acted on) on the entry, which stays as a
+  tiny hidden tombstone. A purge is **valid only while `deletedAt` still equals `purgeOf`**.
+- **Restore-versus-purge race:** if a device restores the item (clearing `deletedAt`) concurrently with a purge, the
+  merged entry has a void marker. Any device that sees a void marker clears it, untrashes the item's Drive files and
+  uploads full snapshots of the docs it still has; the purging device downloads them again. Nothing vanishes.
+- **Remote purge on another device:** a valid marker makes a device delete its local copies, **unless it changed the
+  item after `deletedAt` or still has unuploaded changes to it** (unuploaded: local ops beyond `uploadedOpId`;
+  changed after: the newest `DocStore.lastLocalAt` of the item's docs — for a notebook its `nb:` doc and page docs,
+  for a page its `pg:` doc, for a recording its `nb:` doc — compared as HLC). Then it first saves that content as a
+  copy with new ids ("Recovered <title>"), uploads it, and only then purges. Clock skew can only make the time check
+  create an unneeded copy, or miss changes that were already uploaded, which then sat in Trash on every device for
+  30 days.
+- Log or snapshot files of a validly purged notebook that appear later (an offline device catching up) are trashed by
+  whoever sees them.
+- **Account binding.** The first successful sign-in binds the library to the account (`sync.binding.sub`). Signing in
+  with a different account never merges silently: the app asks "Merge this iPad's notes into <email>'s Google
+  Drive?" (*Merge* / *Cancel*). Signing out stops sync and keeps all local data and bookkeeping, so signing in again
+  resumes without a full upload.
+
+### 11. Versions and backups
+- **Version history (P1, `SYNC-4`):** once a day for each notebook changed that day, when it is idle, the device
+  snapshots every doc of the notebook that has uncovered logs and writes a version manifest (`k=ver`, JSON: notebook
+  id, time, the snapshot id and `sha` of every doc, the blob hashes) **after** those snapshots. Retention: the latest,
+  plus daily for 7 days, weekly for 8 weeks and monthly for 12 months; snapshots and blobs referenced by a retained
+  manifest are retained. Restore always creates a copy (ADR-0003 §10).
+- **`.nenbackup`** (P1, `SYNC-5`) is local (ADR-0003 §10) and does not depend on Drive.
+- **PDF exports** (`SYNC-3`): "Export PDF backups" writes vector PDFs to `Exports/<notebook title>.pdf` (`k=export`,
+  `nb`), updated in place by the exporting device. Exports are derived, so last-writer-wins is acceptable; they are
+  never read back. Automatic periodic export is a later option.
+
+### 12. Scheduling, triggers and failures
+| Setting | Value (tunable in `sync/config.ts`) |
+|---|---|
+| Poll while the editor is open and used in the last 5 min | every 15 s |
+| Poll otherwise, in the foreground | every 60 s |
+| Hidden | no polling; one push attempt on hide |
+| Other triggers | app visible, `online`, local change (§6.2), token renewed, "Sync now" |
+| Backoff | full jitter, 1 s doubling to 5 min; honour `Retry-After`; on 429, 403 rate limits, 5xx, network errors |
+| Timeouts | 30 s for metadata; 30 s + 10 s per MB for media |
+| Parallelism | 2 uploads, 4 downloads |
+
+- **One leader.** Only the tab holding the `nen-sync` Web Lock talks to Drive (ADR-0003 §5). Every update it writes
+  to `ops` (including direct appends for unloaded docs) is posted on `nen-docs`, so other tabs stay current.
+- A cycle pushes first (get data off the device), then pulls. One cycle runs at a time.
+- **Offline** is detected from failed requests and `navigator.onLine`; recovery probes with
+  `changes.getStartPageToken` on `online`, on focus and on the backoff timer.
+- **Error classes** (`DriveClient`): retryable (5xx, 429, rate-limit 403, network, timeout); auth (401, revoked);
+  storage full (403 `storageQuotaExceeded` → problem "Your Google Drive is full", retried every 30 min);
+  not found (folder handling §3, missing blob §9); conflict (§6.4); fatal (logged without content, shown in
+  diagnostics).
+- The service worker never caches Google API traffic.
+
+### 13. Sign-in and tokens
+**13.1 PWA and desktop browsers (default, P0): OAuth redirect with the token response, no Google script.**
+- Sign-in navigates the top-level page to `https://accounts.google.com/o/oauth2/v2/auth` with `client_id`,
+  `redirect_uri` = the app's own URL (registered exactly, works on any static host), `response_type=token`, the §2
+  scopes, `include_granted_scopes=true`, a random 128-bit `state`, `prompt=select_account` on first sign-in and
+  `login_hint=<email>` afterwards. The pending `state` and the route to return to are stored in `meta`.
+- `main.tsx` parses the returned fragment **before the router starts** (ADR-0002 §4): it checks `state` (single use,
+  < 10 min old), stores `{ accessToken, expiresAt, scopes }` in `meta.auth`, replaces the URL with the saved route and
+  then reads `sub`/`email` from `https://www.googleapis.com/oauth2/v3/userinfo`. A missing `drive.file` grant
+  (granular consent) shows "NotEnoughNotes needs access to its own Drive folder" with *Try again*.
+- **Silent renewal** is a top-level `prompt=none` redirect, run only at a **safe moment**: online; token expired or
+  expiring within 5 min; changes waiting to upload **or** the last successful pull older than 10 min; no pen or
+  finger contact and no input for ≥ 60 s, **or** the app has just become visible after ≥ 60 s in the background and
+  has had no input yet; no recording or playback; no focused text box or IME composition; no open form with unsaved
+  input; `DocStore` saved. At most one attempt per 30 min. Before leaving, the app flushes and stores the route,
+  page and camera, so it comes back exactly where it was.
+- If renewal is not possible, or returns `login_required`/`interaction_required`/`consent_required`, the status
+  becomes **Reconnect**: a quiet, non-modal chip; tapping it runs the interactive redirect. Writing is never blocked.
+- Tokens are device-only (`meta.auth`), never logged and never synced; sign-out revokes the token (best effort) and
+  deletes it.
+
+**13.2 Native shell (Stage B, `APP-2`):** an iOS-type client in the same project; `ASWebAuthenticationSession` +
+PKCE (GoogleSignIn-iOS or AppAuth-iOS, both Apache-2.0); refresh token in the Keychain. JavaScript receives access
+tokens through `PlatformBridge` (ADR-0006), so silent renewal is invisible. If Google APIs reject the
+`capacitor://` origin for CORS, `DriveClient` uses the bridge's native HTTP.
+
+**13.3 Upgrade if SP1 proves it:** authorization code + PKCE (+ DPoP with a non-extractable WebCrypto key, if Google
+supports it) exchanged from the browser, with the refresh token in IndexedDB in Home Screen apps. Adopted only if a
+real Web client shows: secretless exchange works, `oauth2.googleapis.com` answers browser requests with CORS, refresh
+works, and all of it works in an iPadOS 27 Home Screen app. A token relay server is **not** used unless the user
+explicitly approves hosting one.
+
+- All three implement one `AuthProvider` interface (§15); the engine never knows which one it has.
+
+### 14. Status and UI contract (`SYNC-3`)
+| State | Meaning |
+|---|---|
+| `off` | not signed in (local only; Settings offers *Turn on sync*) |
+| `syncing` | uploading or downloading |
+| `synced` | nothing pending and a pull succeeded within two poll intervals |
+| `offline` | no network; pending work waits |
+| `reconnect` | a token is needed and cannot be renewed silently right now |
+| `error` | needs attention: folder trashed or deleted, Drive full, app update needed, quarantined files, failures for > 30 min |
+
+- Precedence: `error` > `reconnect` > `offline` > `syncing` > `synced`. The popover shows the account, last
+  successful sync, pending changes and files, current activity, problems with their actions, and *Sync now*.
+- **Saved** (committed to IndexedDB, ADR-0003) and **backed up** (confirmed on Drive, §6.5) are different words and
+  never mixed. Per-notebook problems (read-only newer schema, quarantined file) appear as notebook badges, not as a
+  global error.
+- Transitions to `error`, `reconnect` and `offline` are announced politely to assistive technologies; `syncing`
+  flicker is not.
+
+### 15. Module structure (`src/sync/`)
+| Path | Contents |
+|---|---|
+| `drive/` | `DriveClient`: typed REST over `fetch` (create multipart/resumable, get, media with `Range`, list, update, delete, generateIds, changes, userinfo), error classes, backoff, timeouts, `AbortSignal` |
+| `auth/` | `AuthProvider` interface; `WebTokenAuth` (§13.1), `WebCodeAuth` (§13.3, only if SP1 passes), `NativeAuth` (§13.2 via `platform`); `completeAuthRedirect()` for `main.tsx` |
+| `format/` | container codec, names, `appProperties` schema, device file schema, README text |
+| `engine/` | `SyncEngine`, push, pull, reconcile, compactor, blobs, purge, status store |
+| `testing/` | `FakeDrive` (in-memory Drive v3 behind a `fetch` handler), multi-device simulator, fast-check arbitraries |
+| `config.ts`, `index.ts` | constants (§12); public API |
+
+```ts
+interface SyncEngine {
+  start(): void; stop(): Promise<void>;
+  status(): SyncStatus; subscribe(listener: () => void): () => void;
+  syncNow(): Promise<void>;
+  prioritize(notebookId: string): void;
+  requestBlob(sha256: string, priority: 'visible' | 'soon' | 'background'): Promise<Blob>;
+  signIn(): Promise<void>; signOut(): Promise<void>;
+}
+interface AuthProvider {
+  readonly kind: 'web-token' | 'web-code' | 'native';
+  state(): AuthState; subscribe(listener: () => void): () => void;
+  getAccessToken(): Promise<string | null>;            // never navigates or shows UI
+  renewSilently(): Promise<'renewed' | 'navigating' | 'unavailable'>;
+  signIn(): Promise<void>; signOut(): Promise<void>;    // user gesture; may navigate
+}
+```
+- Dependencies follow ADR-0002 §2 (`storage`, `model`, `platform`, `lib`, `yjs`). Sync runs on the main thread in
+  scheduler slices (ADR-0002 §3); hashing, compression and network are asynchronous.
+- **Device file** (`devices/<deviceId>.json`, written ≤ 1 per hour and on version change): `{ deviceId, name,
+  platform, appVersion, schemas, container, createdAt, lastSeen }`. It is informational (Settings, "your other iPad
+  uses a newer version" notices, diagnostics) and plays no part in correctness.
+
+### 16. End-to-end encryption (P2, `SYNC-6`, outline)
+Opt-in, with an explicit warning that a lost passphrase cannot be recovered. A random data key encrypts each payload
+and blob with AES-256-GCM (random 96-bit IV per file, container flag bit 0); the data key is wrapped with a key
+derived from the passphrase by PBKDF2-SHA256 (≥ 600,000 iterations) and stored in immutable `keys` files. `sha` is
+computed over ciphertext and blob names become an HMAC of the plaintext hash. Details come in an amendment before
+P2 work starts.
+
+### 17. Sync invariants (each one has tests)
+1. Saving never waits for sync or sign-in.
+2. No Drive file is ever rewritten except a device's own device file and PDF exports.
+3. A local change counts as backed up only after Drive confirmed a file containing it with a matching hash.
+4. A remote file counts as applied only after its `ops` write committed; the page token advances only after that.
+5. Every file is verified (hash, container, scratch decode) before it is applied; bad files never reach a doc.
+6. A log is deleted only when a retained, confirmed, ≥ 24 h old snapshot lists it in `covers`; a snapshot only when
+   a retained one supersedes it.
+7. Remote changes never delete local data; purges follow §10 and never erase changes made after the deletion.
+8. A doc with a newer schema is never uploaded to, and an unsupported file is never applied or deleted.
+9. A blob referenced by a live asset-registry entry on any device is eventually present and untrashed on Drive.
+10. Repeating any sync step (after a crash, timeout or duplicate) never changes the converged result.
+
+## Options considered
+| Option | Pros | Cons | Verdict |
+|---|---|---|---|
+| **Immutable per-device logs + snapshots in a visible `drive.file` folder** | No lost writes without CAS; user-visible backup; free | More files; compaction needed | **Chosen** |
+| One Drive file per doc, rewritten | Simple | Concurrent writers overwrite each other (no ETag/If-Match) | Rejected |
+| `appDataFolder` as the store | Hidden, tidy | Deleted when the app is removed; invisible to the user | Rejected |
+| Full `drive` scope | Can see manual uploads | Restricted scope: verification and security assessment | Rejected |
+| Device acknowledgements + retirement for compaction (R5) | Well known | Needs every device current; stalls when one is offline | Replaced by exact `covers`/`supersedes` lists |
+| Per-doc subfolders | Browsable | Hundreds of folders, duplicate-folder races, extra requests | Rejected (flat + `appProperties`) |
+| One log file spanning several docs | Fewer requests | Complicates coverage and purge | Rejected |
+| `changes.watch` push | Instant | Needs an HTTPS webhook server | Rejected (polling) |
+| Own sync server (y-websocket etc.) | Real time | Hosting cost; not the user's own Drive | Rejected |
+| Google Identity Services script | Official helper | Third-party script (CSP), popups unreliable in Home Screen apps | Rejected (plain redirect) |
+| Hidden-iframe `prompt=none` | Invisible renewal | Blocked by third-party-cookie rules and `frame-src 'none'` | Rejected |
+| Browser code + PKCE | Refresh tokens, invisible renewal | Secretless exchange and CORS unverified | Conditional on SP1 (§13.3) |
+| Token relay server | Refresh tokens in any browser | Hosting, a secret to guard, third-party service | Only with the user's explicit approval |
+| Native shell auth | Durable, invisible renewal | Needs Stage B (Mac CI, Apple ID) | Planned (`APP-2`) |
+
+## Consequences
+- **Positive:** no write can be lost to a concurrent writer; any device can be lost or replaced; the user owns a
+  readable folder with a README and PDF exports; works offline indefinitely; no server and no cost; every failure
+  is visible with a recovery action.
+- **Negative / risks:** in the PWA, renewal reloads the app about once an hour of use (at safe moments) or shows the
+  Reconnect chip; Drive accumulates snapshots (bounded by compaction and retention); changes reach other devices
+  within a poll interval, not instantly; compaction logic is subtle and depends on property tests; files added to
+  the folder by hand are ignored.
+- **Amendments:** ADR-0003 §2/§10 (trash fields and purge markers, recovery rule), §4/§5 (`DocStore.applyRemote`
+  writes remote ops and bookkeeping in one transaction; `lastLocalAt`; `ops.at` is HLC ms) and §1 (seeded content is
+  a frozen pre-built update applied identically on every device, so concurrent seeding converges instead of
+  duplicating text and arrays; defaults are never written) are updated with this ADR. If SP1
+  shows that media downloads redirect to `*.googleusercontent.com`, ADR-0002 §10 `connect-src` is amended.
+- **Follow-ups:** B2 builds the `sync`/`blobSync` stores and the `DocStore` hooks (append remote ops with bookkeeping
+  in one transaction, broadcast every `ops` write, `lastLocalAt`). B11 implements this ADR against `FakeDrive`
+  (including SP1). ADR-0006 defines the `PlatformBridge` auth and visibility hooks. D2/B13 design the status chip,
+  popover and Settings → Sync & storage. Q3 runs the sync torture tests. H1 runs the real-device checks.
+- **Needs the user:** the Google Cloud project, consent screen, Web client (and later iOS client), publishing to
+  Production (SP1/B11), and the hosting origin for redirect URIs (H1).
+
+## Verification
+- **`FakeDrive`** (Vitest and Playwright via `page.route`): files.create (multipart, resumable, client-chosen ids,
+  conflict on a duplicate id), get (metadata, media, `Range`), list (`in parents`, `trashed`, `appProperties has`,
+  `name`, `mimeType`, `and`), update (metadata, trash, media), delete, generateIds, changes (ordered, current file
+  state, `removed`), `sha256Checksum`, `version`. Quirks: no ETags, duplicate names, stale lists, delayed changes.
+  Faults: 5xx, 429, rate-limit 403, storage full, timeout before or after commit, truncated or altered media, expired
+  upload sessions, 401, invalid page token, root trashed or deleted.
+- **Property tests** (fast-check, ADR-0007 §4) with 2–4 simulated devices, random edits (strokes, erase, move,
+  pages, text, images, delete/restore/purge), sync cycles, offline periods, faults, token expiry, compaction and
+  **crashes at every await point**, then quiescence. Assert: identical content on every device; no lost strokes; no
+  resurrected deletions; at every step the live Drive files plus retained snapshots reconstruct every confirmed
+  upload; idempotence; newer-schema docs never uploaded; every referenced blob present with a matching hash.
+- **Crash injection** between every step of push (pending write, upload, confirm), pull (download, append, applied,
+  token), compaction (snapshot, deletion) and purge (marker, local delete, Drive trash).
+- **E2E (Playwright):** sign-in redirect against a fake auth endpoint; two browser contexts converge; offline →
+  `offline` → online → `synced`; token expiry → silent renewal at a safe moment or the Reconnect chip; restore from
+  Drive into an empty context; a corrupt file is quarantined while the rest syncs; the root trashed → problem and
+  both actions.
+- **SP1 (real Web client, needs the user's project):** redirect sign-in and `prompt=none` renewal in Safari and in an
+  iPadOS 27 Home Screen app; secretless code + PKCE (and DPoP) exchange, refresh and CORS; Web and iOS clients
+  sharing `drive.file` files; access after "Remove access" and re-consent; duplicate-id create behaviour; resumable
+  session without an `Authorization` header; whether media downloads redirect to another host.
+- **H1 / Q1 on real devices:** two devices (iPad + Mac or second iPad) converge; airplane mode; renewal after an
+  hour; large PDF upload resumes after the app is killed. Targets: backed up ≤ 10 s p95 after the user pauses (good
+  network); remote edits visible on another foreground device ≤ 20 s p95; no sync step takes more than one 8 ms
+  slice on the main thread except a single Yjs apply (≤ 30 ms for logs; snapshots wait for idle).

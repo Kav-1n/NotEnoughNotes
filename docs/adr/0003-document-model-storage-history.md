@@ -41,9 +41,15 @@ also its Yjs `guid`:
   recents) never goes into synced docs (§9).
 - **Ids** (`lib/ids`): 12 random bytes from `crypto.getRandomValues`, encoded as 16 base64url characters. The same
   format is used for notebooks, pages, strokes, items, recordings, folders, tags and the device id.
-- **Seeded content uses deterministic ids.** Anything the app creates automatically on a fresh device (the
-  `lib`/`prefs` defaults, the Welcome notebook, its pages and strokes) uses fixed ids derived from a constant seed.
-  Two devices that both seed before their first sync therefore converge to one copy instead of duplicates.
+- **Seeded content is a frozen, pre-built update** (amended by ADR-0004). The Welcome notebook (its `lib` entry,
+  notebook doc and page docs) is generated once at build time as Yjs updates written by a reserved seed client id,
+  and a fresh device applies those exact bytes instead of inserting the content itself. Applying identical updates
+  is idempotent, so devices that seed before their first sync converge to one copy and keep the edits made on top of
+  it. (Inserting locally would not: concurrent seeding duplicates text and array content, and edits inside a nested
+  map lose to last-writer-wins.) A shipped seed never changes: a new Welcome version gets a new seed client id and
+  new notebook and page ids (golden-hash test), and `DocStore` never runs a live doc with a reserved client id.
+  **Defaults are never written:** accessors return them when a key is missing, so the synced `prefs` doc stores only
+  real choices.
 - **HLC** (`model/hlc`): a hybrid logical clock `{ ms, counter }` per device. It never goes backwards, and it
   advances past any timestamp seen in a remote change. HLC values are used for `createdAt`/`deletedAt` fields and
   for stroke order. Where only a display time is needed, the `ms` part is stored.
@@ -56,12 +62,15 @@ accessors validate and fall back to defaults, and never throw on bad data.
 **`lib`**
 - `meta`: `{ schema, createdAt }`.
 - `folders: Y.Map<folderId, Y.Map>`: `name`, `parent` (folderId or `null`), `order` (fractional key), `color?`,
-  `createdAt`, `deletedAt?`.
+  `createdAt`, trash fields (below).
 - `notebooks: Y.Map<notebookId, Y.Map>`: `title`, `folder` (folderId or `null`), `order`, `cover` (JSON), `starred`,
-  `tags` (`Y.Map<tagId, true>`), `createdAt`, `deletedAt?`, `pageCount` (display hint, recomputed on open), and
+  `tags` (`Y.Map<tagId, true>`), `createdAt`, trash fields, `pageCount` (display hint, recomputed on open), and
   `modified: Y.Map<deviceId, ms>`. Each device writes only its own key; the library shows the maximum. This is a
   conflict-free "last modified".
 - `tags: Y.Map<tagId, Y.Map>`: `name`, `color`, `order`.
+- **Trash fields** (folders and notebooks here; pages and recordings in `nb:`): `deletedAt?` (HLC, soft delete) and
+  the purge marker `purgedAt?` (HLC) with `purgeOf?` (the `deletedAt` value the purge acted on). A purged entry stays
+  as a hidden tombstone of about 100 bytes (§10, ADR-0004 §10).
 - Folder cycles from concurrent moves (A into B on one device, B into A on another) are broken deterministically
   when read: the folder with the greater id in the cycle is shown at the root, and the next local write there
   repairs it.
@@ -70,9 +79,9 @@ accessors validate and fall back to defaults, and never throw on bad data.
 - `meta`: `{ schema, notebookId, defaults: { size, template, paper } }`.
 - `pages: Y.Map<pageId, Y.Map>`: `order` (fractional key; ties broken by page id), `size` `{ w, h }` in pt,
   `template` (JSON: kind and parameters, ADR-0005 / B4), `paper` (paper theme id from `tokens.json`), `pdf?`
-  `{ blob, pageIndex, rotation }`, `bookmarked?`, `createdAt`, `deletedAt?`. A page list is a map with fractional
+  `{ blob, pageIndex, rotation }`, `bookmarked?`, `createdAt`, trash fields. A page list is a map with fractional
   order, not a `Y.Array`: a move is one field write, so concurrent moves never duplicate or drop pages.
-- `recordings: Y.Map<recordingId, Y.Map>`: `title`, `createdAt`, `deletedAt?`, `segments` (`Y.Array` of
+- `recordings: Y.Map<recordingId, Y.Map>`: `title`, `createdAt`, trash fields, `segments` (`Y.Array` of
   `{ blob, startMs, durationMs, mime }`, appended by the recording device only).
 - `assets: Y.Map<sha256, { kind, mime, bytes, unrefAt? }>`: every blob any page, PDF reference or recording of this
   notebook uses. Sync and garbage collection read this registry without loading page docs. The registry entry is
@@ -96,8 +105,10 @@ accessors validate and fall back to defaults, and never throw on bad data.
   device's ink always sorts above it, even with clock skew.
 
 **`prefs`**: `presets` (`Y.Map<presetId, JSON>` with `order`), `toolbar` (JSON, last writer wins), `gestures`
-(`Y.Map<gestureId, actionId>`), `pencil` (double-tap and squeeze actions), `palette` (`Y.Map<colorId, { hex,
-order }>`), `defaults` (new-notebook size, template, paper). Device-dependent settings never sync (§9).
+(`Y.Map<key, actionId | number | boolean>`: gesture keys map to action ids, plus named parameters such as hold delay
+and snap; the keys and their validation are in ADR-0006 §5, and unknown keys or out-of-range values read as the
+defaults), `pencil` (double-tap and squeeze actions), `palette` (`Y.Map<colorId, { hex, order }>`), `defaults`
+(new-notebook size, template, paper). Device-dependent settings never sync (§9).
 
 ### 3. Stroke codec v1 (`ink/codec`, pure)
 Strokes store **quantised raw samples** plus render parameters (ADR-0002 §7). Rendering is a pure function of the
@@ -164,15 +175,19 @@ ADR-0002 §3): in **one `readwrite` transaction** on `docs`, `ops` and `sync`:
 3. write `encodeStateAsUpdateV2` plus the state vector to `docs`;
 4. delete exactly the ops that were read;
 5. record in `sync` the highest local op id removed (`compactedLocalThrough`, used by ADR-0004 to know what still
-   needs uploading).
+   needs uploading) and the newest `at` of the local ops removed (`lastLocalAt`).
 
 Compaction works from **stored data, not from the in-memory doc**, so it can never drop an op written by another tab
 that this tab has not applied yet.
 
-**Remote updates:** if the doc is loaded, the sync engine applies the update (origin `remote`) and `DocStore`
-persists it like any other update. If the doc is not loaded, the sync engine appends the update to `ops` directly
-(no `Y.Doc` needed). A remote file is marked as applied only after its `ops` write commits (ADR-0004), so a crash
-in between leads to a harmless re-download.
+**Remote updates** go through `DocStore.applyRemote`: one transaction appends the update to `ops` (`local: false`)
+together with the sync engine's bookkeeping (ADR-0004 §7). Then, if the doc is loaded, the update is applied to it
+(origin `remote`, not persisted again) and broadcast to other tabs. Docs that are not loaded need no `Y.Doc`. A crash
+before the commit leads to a harmless re-download; after it, nothing is lost.
+
+**Last local change:** `DocStore.lastLocalAt(docId)` is the newest `at` among the doc's local ops, or
+`sync.lastLocalAt` when compaction has removed them. ADR-0004 §10 uses it to tell whether this device changed an item
+after it was deleted elsewhere. The stroke commit path still writes only `ops`.
 
 ### 5. IndexedDB layout (`storage/`, `idb` 8.0.4)
 Database `notenoughnotes`, version 1:
@@ -180,10 +195,10 @@ Database `notenoughnotes`, version 1:
 | Store | Key | Value | Notes |
 |---|---|---|---|
 | `docs` | `docId` | `{ docId, kind, state (V2), sv, schema, bytes, compactedAt }` | compacted state per doc |
-| `ops` | auto-increment `id` | `{ id, docId, u (V2 update), local, at }` | index `byDoc` on `[docId, id]`; append-only between compactions |
-| `sync` | `docId` | `{ docId, syncedSV, uploadedOpId, compactedLocalThrough, … }` | the sync engine's bookkeeping (ADR-0004); compaction writes only `compactedLocalThrough` |
+| `ops` | auto-increment `id` | `{ id, docId, u (V2 update), local, at (HLC ms) }` | index `byDoc` on `[docId, id]`; append-only between compactions |
+| `sync` | `docId` | `{ docId, uploadedOpId, compactedLocalThrough, lastLocalAt, syncedSV, applied, … }` (full list: ADR-0004 §5) | the sync engine's bookkeeping; compaction writes only `compactedLocalThrough` and `lastLocalAt` |
 | `blobs` | `sha256` | `{ hash, data (Blob), mime, bytes, createdAt }` | content-addressed, immutable |
-| `blobSync` | `sha256` | upload/download state | ADR-0004 |
+| `blobSync` | `sha256` | upload/download state | ADR-0004 §5, §9 |
 | `meta` | string | device id, HLC state, install time, migration markers, persistence status | |
 | `prefs` | string | device-only preferences (§9) | |
 | `recChunks` | `[recordingId, segment, chunk]` | 1 s audio chunks while recording (ADR-0005 §8) | |
@@ -262,10 +277,18 @@ downloads; persistence status; tutorial progress on this device.
   hidden and listed in Trash for 30 days, and restore clears the field. Ink and items inside a page are hard-deleted
   (recoverable through undo or versions).
 - **Purge** (30 days after `deletedAt`, or "Delete now" with confirmation) is the **only** path that deletes
-  notebook content. It removes the lib entry, the local docs and the blobs no longer referenced anywhere, and lets
-  ADR-0004 move the Drive files to Drive's own trash. A device never deletes local docs because of a remote change
-  alone: notebook docs found locally without a lib entry, with unsynced local changes, are re-linked as
+  notebook content (amended by ADR-0004). It never deletes the entry: it sets the purge marker (`purgedAt`, and
+  `purgeOf` = the `deletedAt` it acted on), which leaves a hidden tombstone. Then it deletes the local docs and the
+  blobs no longer referenced anywhere, and ADR-0004 §10 moves the Drive files to Drive's own trash. A purge is
+  **valid only while `deletedAt` still equals `purgeOf`**: if a concurrent restore cleared or changed `deletedAt`, the
+  marker is void, and any device that sees it clears it and re-uploads what it still has (ADR-0004 §10).
+- **Remote purges keep local work.** Before applying a valid purge made elsewhere, a device saves any content of the
+  item that it changed after `deletedAt` or has not uploaded yet (`lastLocalAt`, §4) as a copy with new ids
+  ("Recovered <title>"). A device never deletes content because data is merely missing from a remote doc; local
+  notebook docs that still have no `lib` entry after a full reconciliation (ADR-0004 §7) are re-linked as
   "Recovered notebook". Nothing can vanish in a restore-versus-purge race.
+- When a pull moves to Trash an item this device changed in the last 7 days, the app says so once ("<title> was
+  moved to Trash on another device", **Restore**).
 - **Versions (P1):** when a notebook closes after changes, and at most every 10 minutes, the app stores a local
   snapshot of all its docs in `versions` (the last 20, plus one per day for 7 days). **Restoring creates a copy**
   ("<title> (restored Dec 6, 3:40 PM)") with new ids, so restoring never overwrites anything. Drive snapshots are
@@ -285,7 +308,9 @@ downloads; persistence status; tutorial progress on this device.
 6. Loading = stored state + all remaining ops. Replay is idempotent and order-independent.
 7. Storage errors never drop data: the change stays in memory, writes are retried, the error is visible, and export
    works from memory.
-8. Purge is the only deletion of notebook content, and it never runs because of a remote change alone.
+8. Purge is the only deletion of notebook content. It acts only on a valid purge marker, never because data is
+   missing from a remote doc, and content this device changed after the deletion, or has not uploaded, is saved as a
+   copy first.
 
 ## Options considered
 | Option | Pros | Cons | Verdict |

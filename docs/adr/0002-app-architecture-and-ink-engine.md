@@ -4,6 +4,10 @@
 - **Amended:** 2026-12-06 (coordinator): handwriting recognition runs on `onnxruntime-web` directly instead of
   transformers.js, and export embeds static `@fontsource` font files (both ADR-0005); `harness/` (E2E-only) added
   to the module map
+- **Amended:** 2026-12-06 (coordinator, with `docs/ARCHITECTURE.md`): the ink-first scheduler moves from `engine/`
+  to `lib/scheduler` (one per app, also used by storage compaction, sync, search, recognition and thumbnails);
+  `main.tsx` may import `sync` for `completeAuthRedirect()` only; the engine receives page docs, UI strings and the
+  recording clock by injection, and features plug in through `install(deps)` functions (§3, §9)
 - **Date:** 2026-12-06
 - **Deciders:** coordinator
 - **Inputs:** ADR-0001; `docs/research/web-pencil-platform.md` (R4a: §1 Pointer Events, §2 rendering cadence, §3
@@ -33,7 +37,7 @@
 | `ui/` | Design-system components (buttons, icon buttons, toolbar capsule, popover, sheet, menu, dialog, slider, segmented control, switch, colour swatch, toast, tooltip). Tokens only, no business logic | yes | yes |
 | `design/` | `tokens.css` (generated from `docs/design/tokens.json`), `global.css`, `fonts.css`, theme helpers | yes | — |
 | `ink/` | **Pure TypeScript**: input samples, One Euro filter, outline generation (vendored, adapted perfect-freehand), pen models, shape recognition, geometry and hit-testing math, stroke codec (binary v1), colour adaptation (OKLCH), quantisation | **no** | no |
-| `engine/` | Imperative editor engine: camera, page layout and virtualisation, input router, palm shield, gesture recogniser, tools, selection, spatial index (rbush), tile renderer, wet-ink layer, overlay layer, scheduler, trace recording/replay | yes | **no** |
+| `engine/` | Imperative editor engine: camera, page layout and virtualisation, input router, palm shield, gesture recogniser, tools, selection, spatial index (rbush), tile renderer, wet-ink layer, overlay layer, trace recording/replay | yes | **no** |
 | `model/` | Yjs document schemas and typed accessors (library, notebook, page, prefs), ids, HLC, fractional ordering, migrations, `NotebookHistory` (ADR-0003) | no | no |
 | `storage/` | IndexedDB (`idb`): `LocalStore`, `DocStore` (load/persist Yjs docs, op log, compaction), `BlobStore`, persistence status (ADR-0003) | minimal (IDB only) | no |
 | `sync/` | `DriveClient`, `AuthProvider`s, `SyncEngine`, bundle/snapshot/checkpoint codecs, fake Drive server for tests (ADR-0004) | minimal (fetch) | no |
@@ -47,7 +51,7 @@
 | `features/search` | MiniSearch index (worker), query, hit highlighting | worker-safe | `ui/` only |
 | `features/recognition` | Handwriting recognition (in-house TrOCR pipeline on `onnxruntime-web`, in a worker), line segmentation, convert-to-text | worker-safe | `ui/` only |
 | `workers/` | Thin worker entry points (`search`, `recognition`, `export`, `thumbs`) | no (WebWorker lib) | no |
-| `lib/` | Small shared utilities: assertions, typed event emitter, ids/base64url, sha256 (WebCrypto), clock, logger (no user content). `lib/pure/` is DOM-free | `lib/pure`: no | no |
+| `lib/` | Small shared utilities: assertions, typed event emitter, ids/base64url, sha256 (WebCrypto), clock, logger (no user content), the ink-first scheduler (`lib/scheduler`, §3). `lib/pure/` is DOM-free | `lib/pure`: no | no |
 | `test/` | Shared unit-test helpers (recording 2D context, fixtures, generators) | — | — |
 | `harness/` | E2E-only engine harness page (`harness.html`): built only in `--mode e2e`, never in `dist/` (`check:dist`, ADR-0007 §5) | yes | yes |
 
@@ -72,7 +76,7 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 | `workers` | `features/*` (their `index.ts` or `worker.ts`), `ink`, `lib` | as the hosted feature |
 | `app` | everything above | `react`, `zustand`, `lucide-react` |
 | `harness` | everything except `app` | as the hosted feature, `react` |
-| `main.tsx` | `app`, `design`, `platform`, `storage` | `virtual:pwa-register` (vite-plugin-pwa; uses `workbox-window`) |
+| `main.tsx` | `app`, `design`, `platform`, `storage`, `sync` (`completeAuthRedirect()` only; reviewers check) | `virtual:pwa-register` (vite-plugin-pwa; uses `workbox-window`) |
 
 - Nothing imports `app` except `main.tsx`. Nothing in `src/` imports `test/` except `*.test.ts(x)` files.
 - Raw `yjs` types appear only in `model`, `storage`, `sync`, `engine` and `features/text`; everything else uses the
@@ -90,10 +94,13 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 | `export` worker | Vector PDF export (pure ink math + pdf-lib) |
 | `thumbs` worker | Page thumbnails via `OffscreenCanvas` 2D (Safari ≥ 16.4) where the content allows; otherwise main thread at idle |
 
-- **Ink-first scheduler (`engine/scheduler`).** Priorities: input handling → wet ink → visible tile renders → local
-  durability writes → prefetch tiles → thumbnails → sync → indexing. While any pen or finger is down, only the first
-  four run; everything else waits until 150 ms after the last contact ends. Background tasks run in slices of at
-  most 8 ms per frame. (`requestIdleCallback` is not assumed; the scheduler uses `setTimeout`/rAF.)
+- **Ink-first scheduler (`lib/scheduler`, one per app).** `app/` creates it at boot and passes it to the engine,
+  `DocStore`, `SyncEngine` and features; the engine reports pen/finger contact start and end. Priorities: input
+  handling → wet ink → visible tile renders → local durability writes → prefetch tiles → thumbnails → sync →
+  indexing. While any pen or finger is down, only the first four run; everything else waits until 150 ms after the
+  last contact ends. Background tasks run in slices of at most 8 ms per frame. (`requestIdleCallback` is not
+  assumed; the scheduler uses `setTimeout`/rAF.) It lives in `lib/` because sync and storage compaction need it and
+  may not import `engine`, and because it outlives any one open notebook.
 - Sync starts on the main thread behind the `SyncEngine` interface; it may move to a worker later without API
   changes.
 
@@ -231,6 +238,15 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   render, hit-test, transform and export hooks;
 - the **action registry** (ADR-0006) — every command (undo, tool switch, zoom, insert page…) has an id and is
   invoked the same way from toolbar, menus, gestures and keyboard.
+
+Each feature exports an `install(deps)` function from `features/<x>/index.ts`; `app/` calls it with exactly the
+services that feature needs (there is no shared "feature context" type). Tools are registered as **factories**
+(`create(ctx) → Tool`) because a tool keeps per-engine state; item kinds are stateless descriptors.
+
+The engine never imports `storage`, `ui` or a feature. `app/` injects what it needs when it creates an engine: a
+`DocProvider` (opens and releases notebook and page docs; implemented by `storage`), the `EngineStrings` it shows
+(action titles, page labels; taken from `ui/strings`), the ink-first scheduler, and an optional recording clock
+(from `features/audio`, to stamp strokes with audio time). Contracts: `docs/ARCHITECTURE.md` §6.
 
 ### 10. Security baseline
 - **CSP** is set by a `<meta http-equiv="Content-Security-Policy">` tag injected only in production/e2e builds

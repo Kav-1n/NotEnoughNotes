@@ -164,8 +164,11 @@ Rules:
 - **Yjs binding:** a small in-house extension adds `ySyncPlugin(fragment)` from `@tiptap/y-tiptap`. There is no
   `yUndoPlugin`; StarterKit runs with its undo/redo extension disabled (`undoRedo: false`; B5 confirms the option
   name in the installed version). Undo is the notebook's single history (`NotebookHistory`, ADR-0003), which tracks
-  `ySyncPluginKey` as an origin, so typing and ink share one undo stack. ⌘Z inside the editor runs the notebook's
-  undo action (ADR-0006).
+  `ySyncPluginKey` as an origin, so typing and ink share one undo stack. ⌘Z and ⇧⌘Z inside the editor are taken by
+  the keymap and run the notebook's undo and redo actions. The text feature also intercepts `beforeinput` events
+  with `inputType` `historyUndo` or `historyRedo` (three-finger swipe, the undo HUD, shake to undo, the keyboard's
+  undo key, the Edit menu), calls `preventDefault()` and runs the same actions (ADR-0006 §3), so no system undo path
+  can bypass the notebook history.
 - **Schema:** paragraphs; headings (levels 1–3); bold, italic, underline, strike, inline code; code block (no syntax
   highlighting in P0); bulleted, numbered and check lists; blockquote; hard break; links (`http:`, `https:`,
   `mailto:` only; opened from a link chip, never by a tap while editing); text colour (pen palette); highlight
@@ -287,8 +290,8 @@ Rules:
   `src/design/fonts.css`, pointing at the packages' `latin` and `latin-ext` WOFF2 files only (with the packages'
   `unicode-range` values), so the precache holds only those subsets. Sizes use the rem scale from `tokens.json`; H1
   checks behaviour with larger system text sizes.
-- **IDs and hashes:** 128-bit random ids from `crypto.getRandomValues`, base64url-encoded; SHA-256 with
-  `crypto.subtle.digest` (streaming `@noble/hashes` for large blobs).
+- **IDs and hashes:** 96-bit (12-byte) random ids from `crypto.getRandomValues`, base64url-encoded as 16 characters
+  (ADR-0003 §1); SHA-256 with `crypto.subtle.digest` (streaming `@noble/hashes` for large blobs).
 - **Compression:** `CompressionStream` / `DecompressionStream` (gzip) for sync bundles (ADR-0004); `fflate` for zip
   containers (`.nen`, `.nenbackup`; P1).
 
