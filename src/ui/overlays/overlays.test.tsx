@@ -480,4 +480,74 @@ describe('src/ui/overlays — OverlayHost, focus return, Escape & closeTopOverla
     expect(closedOrder).toEqual(['dialog', 'dialog', 'sheet:3']);
     expect(document.activeElement).toBe(openSheetBtn);
   });
+
+  it('P3: ContextMenu starts roving tabIndex on first enabled item when first item is disabled, and keeps index 0 tab stop when all items are disabled', () => {
+    const onClose = vi.fn();
+
+    // Case 1: first item disabled -> initial tab stop lands on first enabled item ("Duplicate")
+    const { rerender } = render(
+      <OverlayHost>
+        <ContextMenu
+          open
+          onClose={onClose}
+          label="Notebook actions"
+          groups={[
+            {
+              id: 'actions',
+              items: [
+                { id: 'rename', label: 'Rename', disabled: true, onSelect: () => undefined },
+                { id: 'dup', label: 'Duplicate', onSelect: () => undefined },
+                { id: 'del', label: 'Delete', danger: true, onSelect: () => undefined },
+              ],
+            },
+          ]}
+        />
+      </OverlayHost>,
+    );
+
+    const rename = screen.getByRole('menuitem', { name: 'Rename' });
+    const dup = screen.getByRole('menuitem', { name: 'Duplicate' });
+    const del = screen.getByRole('menuitem', { name: 'Delete' });
+
+    expect(rename.tabIndex).toBe(-1);
+    expect(dup.tabIndex).toBe(0);
+    expect(del.tabIndex).toBe(-1);
+    expect(document.activeElement).toBe(dup);
+
+    // ArrowDown moves to Delete and wraps back to Duplicate (skipping disabled Rename)
+    fireEvent.keyDown(dup, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(del);
+    expect(del.tabIndex).toBe(0);
+    expect(dup.tabIndex).toBe(-1);
+
+    fireEvent.keyDown(del, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(dup);
+
+    // Case 2: every item disabled -> keeps exactly one tab stop on the first item
+    rerender(
+      <OverlayHost>
+        <ContextMenu
+          open
+          onClose={onClose}
+          label="Notebook actions"
+          groups={[
+            {
+              id: 'actions',
+              items: [
+                { id: 'rename', label: 'Rename', disabled: true, onSelect: () => undefined },
+                { id: 'dup', label: 'Duplicate', disabled: true, onSelect: () => undefined },
+              ],
+            },
+          ]}
+        />
+      </OverlayHost>,
+    );
+
+    const menu = screen.getByRole('menu', { name: 'Notebook actions' });
+    const stops = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
+      (el) => el.tabIndex === 0,
+    );
+    expect(stops).toEqual([screen.getByRole('menuitem', { name: 'Rename' })]);
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' }).tabIndex).toBe(-1);
+  });
 });

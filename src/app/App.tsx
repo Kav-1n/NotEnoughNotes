@@ -1,4 +1,11 @@
-import { useEffect, useRef, useSyncExternalStore, type JSX } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type JSX,
+} from 'react';
 import type { PlatformBridge } from '@/platform';
 import { LiveRegion } from '@/ui/a11y';
 import { getFocusableElements, OverlayHost } from '@/ui/overlays';
@@ -66,16 +73,34 @@ export function App({ boot, composition }: AppProps): JSX.Element {
   const { router } = composition;
   const widthClass = useWidthClass();
   const firstRenderFiredRef = useRef(false);
+  const baseOutletRef = useRef<HTMLDivElement>(null);
   const settingsLayerRef = useRef<HTMLDivElement>(null);
   const settingsInvokerRef = useRef<HTMLElement | null>(null);
+  const pendingInvokerRef = useRef<HTMLElement | null>(null);
+  const prevRouteKindRef = useRef<Route['kind']>(router.current().kind);
+
+  const subscribeRoute = useCallback(
+    (cb: () => void) =>
+      router.subscribe(() => {
+        const nextKind = router.current().kind;
+        // P2 (R5.2): capture the invoker synchronously at navigation time before base becomes inert
+        if (prevRouteKindRef.current !== 'settings' && nextKind === 'settings') {
+          pendingInvokerRef.current =
+            document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }
+        prevRouteKindRef.current = nextKind;
+        cb();
+      }),
+    [router],
+  );
 
   const route = useSyncExternalStore(
-    (cb) => router.subscribe(cb),
+    subscribeRoute,
     () => router.current(),
     () => router.current(),
   );
   const baseRoute = useSyncExternalStore(
-    (cb) => router.subscribe(cb),
+    subscribeRoute,
     () => router.base(),
     () => router.base(),
   );
@@ -109,34 +134,65 @@ export function App({ boot, composition }: AppProps): JSX.Element {
   const activeBaseRoute = settingsOpen ? baseRoute : route;
   const baseScreenKey = screenKindForRoute(activeBaseRoute);
 
-  // F2: move focus into Settings when opened and restore focus to the invoker on close
-  useEffect(() => {
-    if (!settingsOpen) return;
+  // F2 / P1 / P2: capture invoker before base becomes inert (via router transition or layout effect),
+  // move focus into Settings without stealing focus from outside-layer surfaces, and restore on close.
+  useLayoutEffect(() => {
+    if (!settingsOpen) {
+      pendingInvokerRef.current = null;
+      return;
+    }
 
-    const invoker = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const invoker =
+      pendingInvokerRef.current ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     settingsInvokerRef.current = invoker;
 
-    const focusIntoSettings = (): void => {
+    const canMoveFocusIntoSettings = (): boolean => {
+      const active = document.activeElement;
+      if (active === null || active === document.body || active === document.documentElement) {
+        return true;
+      }
+      const base = baseOutletRef.current;
+      if (base?.contains(active)) {
+        return true;
+      }
+      // Allow upgrading fallback focus on the Settings layer container once a lazy chunk renders controls
       const layer = settingsLayerRef.current;
-      if (!layer) return;
+      if (layer && active === layer) {
+        return true;
+      }
+      // Focus is in a surface outside the inert base wrapper (e.g. StatusHost, app.overlay, toast): leave it
+      return false;
+    };
+
+    const focusIntoSettings = (): boolean => {
+      const layer = settingsLayerRef.current;
+      if (!layer) return false;
       if (layer.contains(document.activeElement) && document.activeElement !== layer) {
-        return;
+        return true;
+      }
+      if (!canMoveFocusIntoSettings()) {
+        return false;
       }
       const first = getFocusableElements(layer)[0];
       if (first) {
         first.focus();
-      } else {
-        layer.focus();
+        return layer.contains(document.activeElement) && document.activeElement !== layer;
       }
+      layer.focus();
+      return false;
     };
 
-    focusIntoSettings();
+    const placed = focusIntoSettings();
 
     let observer: MutationObserver | null = null;
     const layer = settingsLayerRef.current;
-    if (layer && typeof MutationObserver === 'function') {
+    if (!placed && layer && typeof MutationObserver === 'function') {
       observer = new MutationObserver(() => {
-        focusIntoSettings();
+        if (focusIntoSettings()) {
+          observer?.disconnect();
+          observer = null;
+        }
       });
       observer.observe(layer, { childList: true, subtree: true });
     }
@@ -164,6 +220,7 @@ export function App({ boot, composition }: AppProps): JSX.Element {
       <SkipLink targetId={skipLink.targetId} label={t(skipLink.labelKey)} />
       <div
         key={baseScreenKey}
+        ref={baseOutletRef}
         data-base-outlet="true"
         className={settingsOpen ? styles.inertBase : styles.baseOutlet}
         aria-hidden={settingsOpen ? true : undefined}
