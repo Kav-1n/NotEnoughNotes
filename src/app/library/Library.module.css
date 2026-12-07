@@ -6,6 +6,11 @@
   color: var(--text-primary);
 }
 
+/* Keep theme color switches in lockstep with .shell so dark-mode flips never flash mid-transition contrast. */
+.shell button {
+  transition-property: transform;
+}
+
 .content {
   flex: 1 1 auto;
   min-width: 0;
