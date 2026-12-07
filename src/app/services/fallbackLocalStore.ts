@@ -29,6 +29,40 @@ function ensureMinimalIdbKeyRange(): void {
   };
 }
 
+type OpIndexKey = [docId: string, opId: number];
+
+function compareOpKeys(a: OpIndexKey, b: OpIndexKey): number {
+  return a[0] === b[0] ? a[1] - b[1] : a[0] < b[0] ? -1 : 1;
+}
+
+function cursorFrom<T, Key>(
+  rows: readonly T[],
+  keyOf: (row: T) => Key,
+  compare?: (a: Key, b: Key) => number,
+  primaryKeyOf: (row: T) => unknown = keyOf,
+) {
+  let index = 0;
+  const step = () => {
+    const row = rows[index++];
+    return row === undefined
+      ? null
+      : {
+          key: keyOf(row),
+          primaryKey: primaryKeyOf(row),
+          value: row,
+          continue(nextKey?: Key) {
+            if (nextKey !== undefined && compare !== undefined) {
+              while (index < rows.length && compare(keyOf(rows[index]!), nextKey) < 0) {
+                index++;
+              }
+            }
+            return Promise.resolve(step());
+          },
+        };
+  };
+  return Promise.resolve(step());
+}
+
 /**
  * Ephemeral in-memory `LocalStore` fallback used ONLY when `compose(input)` is invoked in
  * unit tests without an explicit `store` (e.g. U1's `src/app/shell.test.tsx` in jsdom).
@@ -48,7 +82,20 @@ export function createFallbackMemoryLocalStore(): LocalStore {
 
   const makeStoreFacade = (storeName: StoreName): Record<string, unknown> => {
     if (storeName === 'ops') {
+      const rowsInRange = (range?: BoundRangeLike | null): StoredOpRecord[] => {
+        if (!range || !Array.isArray(range.lower) || !Array.isArray(range.upper)) {
+          return [...opsRows];
+        }
+        const docId = String(range.lower[0]);
+        const minId = Number(range.lower[1]);
+        const maxId = Number(range.upper[1]);
+        return opsRows.filter((op) => op.docId === docId && op.id >= minId && op.id <= maxId);
+      };
+      const indexKey = (op: StoredOpRecord): OpIndexKey => [op.docId, op.id];
       return {
+        openCursor() {
+          return cursorFrom(opsRows, (op) => op.id);
+        },
         getAll(): Promise<StoredOpRecord[]> {
           return Promise.resolve([...opsRows]);
         },
@@ -74,28 +121,24 @@ export function createFallbackMemoryLocalStore(): LocalStore {
           }
           return {
             getAll(range?: BoundRangeLike): Promise<StoredOpRecord[]> {
-              if (!range || !Array.isArray(range.lower) || !Array.isArray(range.upper)) {
-                return Promise.resolve([...opsRows]);
-              }
-              const docId = String(range.lower[0]);
-              const minId = Number(range.lower[1]);
-              const maxId = Number(range.upper[1]);
-              return Promise.resolve(
-                opsRows.filter((op) => op.docId === docId && op.id >= minId && op.id <= maxId),
-              );
+              return Promise.resolve(rowsInRange(range));
             },
-            getKey(range?: BoundRangeLike): Promise<[string, number] | undefined> {
-              if (!range || !Array.isArray(range.lower) || !Array.isArray(range.upper)) {
-                const first = opsRows[0];
-                return Promise.resolve(first ? [first.docId, first.id] : undefined);
-              }
-              const docId = String(range.lower[0]);
-              const minId = Number(range.lower[1]);
-              const maxId = Number(range.upper[1]);
-              const found = opsRows.find(
-                (op) => op.docId === docId && op.id >= minId && op.id <= maxId,
+            getKey(range?: BoundRangeLike): Promise<number | undefined> {
+              return Promise.resolve(rowsInRange(range)[0]?.id);
+            },
+            openCursor(range?: BoundRangeLike) {
+              return cursorFrom(rowsInRange(range), indexKey, compareOpKeys, (op) => op.id);
+            },
+            openKeyCursor(range?: BoundRangeLike | null, direction?: IDBCursorDirection) {
+              const rows = rowsInRange(range).sort((a, b) =>
+                compareOpKeys(indexKey(a), indexKey(b)),
               );
-              return Promise.resolve(found ? [found.docId, found.id] : undefined);
+              return cursorFrom(
+                direction === 'prev' ? rows.reverse() : rows,
+                indexKey,
+                direction === 'prev' ? (a, b) => compareOpKeys(b, a) : compareOpKeys,
+                (op) => op.id,
+              );
             },
           };
         },
@@ -145,6 +188,29 @@ export function createFallbackMemoryLocalStore(): LocalStore {
       clear(): Promise<void> {
         map.clear();
         return Promise.resolve();
+      },
+      openKeyCursor() {
+        return cursorFrom([...map.keys()], (key) => key);
+      },
+      index(indexName: string) {
+        if (storeName !== 'blobs' || indexName !== 'byTouchedAt') {
+          throw new Error(`Unknown index "${indexName}" on fallback ${storeName} store.`);
+        }
+        return {
+          openKeyCursor(range?: BoundRangeLike) {
+            const blobs = [...map.values()] as { hash: string; touchedAt: number }[];
+            const lower = range?.lower;
+            const selected = Array.isArray(lower)
+              ? blobs.filter((blob) => blob.hash === lower[0])
+              : blobs;
+            return cursorFrom(
+              selected,
+              (blob) => [blob.hash, blob.touchedAt],
+              undefined,
+              (blob) => blob.hash,
+            );
+          },
+        };
       },
       openCursor(): Promise<unknown> {
         const entries = [...map.entries()];

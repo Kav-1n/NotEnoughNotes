@@ -457,7 +457,7 @@ describe('src/app/services — statusStore feeds, dynamic Export gating, and sto
       expect(statusStore.getState().handlers.onExportNotebook).toBeTypeOf('function');
 
       // 3. Failing transactions escalate DocStore to 'error' after 2 s -> Can't save with Export & Retry
-      faulty.failNextTx('UnknownError', 100);
+      faulty.failNextTx('ConstraintError', 100);
       act(() => {
         composition.services.library.accessor.notebooks.create({ title: 'Unsaved Note' }, 'local');
       });
@@ -472,26 +472,26 @@ describe('src/app/services — statusStore feeds, dynamic Export gating, and sto
       expect(screen.getByRole('alert')).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Export notebook' })).toBeTruthy();
 
+      // B2 reports the failure streak for diagnostics. The save status alone drives the UI.
+      await vi.waitFor(() => {
+        expect(recordedProblems).toContainEqual(
+          expect.objectContaining({ code: 'storage.writeFailed', docIds: ['lib'] }),
+        );
+      });
+      expect(statusStore.getState().storageFull).toBe(false);
+
       // Retry calls docStore.flush() and clears Can't save once faults are cleared
       const flushSpy = vi.spyOn(composition.services.docStore, 'flush');
       faulty.clearFaults();
       act(() => {
         fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-        clock.advance(500);
       });
       expect(flushSpy).toHaveBeenCalled();
       await vi.waitFor(() => {
         expect(statusStore.getState().save).toBe('saved');
       });
 
-      // 4. Non-UI StorageProblem codes (including upcoming B2 `storage.writeFailed`) are recorded with no UI
-      act(() => {
-        problemBuffer.onProblem({ code: 'storage.writeFailed', docIds: ['lib'] });
-      });
-      expect(statusStore.getState().storageFull).toBe(false);
-      expect(recordedProblems.some((p) => p.code === 'storage.writeFailed')).toBe(true);
-
-      // 5. Real QuotaExceededError -> LocalStore onProblem({ code: 'storage.full' }) -> StorageFullSheet & storageActions
+      // 4. QuotaExceededError still opens StorageFullSheet and exposes storageActions.
       faulty.failNextTx('QuotaExceededError', 10);
       act(() => {
         composition.services.library.accessor.notebooks.create({ title: 'Over Quota' }, 'local');
