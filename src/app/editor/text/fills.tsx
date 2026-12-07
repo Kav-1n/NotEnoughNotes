@@ -15,7 +15,9 @@ export function TextFormatBarFill({ engine }: SlotMap['editor.overlay']): JSX.El
   );
 }
 
-export function TextToolOptionsFill({ toolId }: SlotMap['editor.toolOptionsPanel']): JSX.Element | null {
+export function TextToolOptionsFill({
+  toolId,
+}: SlotMap['editor.toolOptionsPanel']): JSX.Element | null {
   const services = useServices();
   if (toolId !== 'text') return null;
   return (

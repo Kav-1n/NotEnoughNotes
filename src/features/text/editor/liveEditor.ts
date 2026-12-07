@@ -28,7 +28,9 @@ function ySyncExtension(fragment: Y.XmlFragment, onInvalid: () => void): Extensi
 }
 
 function blockOf(editor: Editor): BlockStyle {
-  for (const level of [1, 2, 3] as const) if (editor.isActive('heading', { level })) return `h${level}`;
+  for (const level of [1, 2, 3] as const)
+    if (editor.isActive('heading', { level }))
+      return level === 1 ? 'h1' : level === 2 ? 'h2' : 'h3';
   if (editor.isActive('paragraph')) return 'paragraph';
   return 'other';
 }
@@ -45,7 +47,11 @@ export function createLiveEditor(o: LiveEditorOptions): LiveEditor {
   let composing = false;
   const editor = new Editor({
     element: o.element,
-    extensions: [...textExtensions(), ySyncExtension(o.fragment, cb.invalid), escapeExtension(cb.escape)],
+    extensions: [
+      ...textExtensions(),
+      ySyncExtension(o.fragment, cb.invalid),
+      escapeExtension(cb.escape),
+    ],
     editable: o.editable,
     injectCSS: false,
     editorProps: {
@@ -57,7 +63,7 @@ export function createLiveEditor(o: LiveEditorOptions): LiveEditor {
       },
       handleDOMEvents: {
         beforeinput(_view, event) {
-          const type = (event as InputEvent).inputType;
+          const type = event.inputType;
           if (type === 'historyUndo' || type === 'historyRedo') {
             event.preventDefault();
             if (type === 'historyUndo') cb.undo();
@@ -110,7 +116,9 @@ export function createLiveEditor(o: LiveEditorOptions): LiveEditor {
       } else editor.commands.focus('end');
     },
     isComposing: () => composing,
-    setEditable: (editable) => editor.setEditable(editable),
+    setEditable: (editable) => {
+      editor.setEditable(editable);
+    },
     run(command: TextCommand) {
       const chain = editor.chain().focus();
       switch (command.type) {

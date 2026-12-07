@@ -1,6 +1,11 @@
 /** Box style (`TextItemRecord.style`, ADR-0003 §2). Parsing never throws; writes spread the raw object (D3). */
 export type NoteFace = 'inter' | 'newsreader' | 'jetbrains-mono' | 'patrick-hand';
-export const NOTE_FACES: readonly NoteFace[] = ['inter', 'newsreader', 'jetbrains-mono', 'patrick-hand'];
+export const NOTE_FACES: readonly NoteFace[] = [
+  'inter',
+  'newsreader',
+  'jetbrains-mono',
+  'patrick-hand',
+];
 
 export interface TextBoxStyle {
   readonly v: 1;
@@ -43,13 +48,21 @@ export interface ParsedTextStyle {
   readonly locked: boolean;
 }
 
-export function parseTextStyle(raw: unknown, fallback: TextBoxStyle = DEFAULT_TEXT_STYLE): ParsedTextStyle {
+export function parseTextStyle(
+  raw: unknown,
+  fallback: TextBoxStyle = DEFAULT_TEXT_STYLE,
+): ParsedTextStyle {
   if (!isRecord(raw)) return { style: fallback, locked: false };
-  const v = raw['v'];
+  const v = raw.v;
   const locked = typeof v === 'number' && Number.isFinite(v) && v > 1;
-  const size = typeof raw['size'] === 'number' && Number.isFinite(raw['size']) ? clampSize(raw['size']) : fallback.size;
-  const color = typeof raw['color'] === 'string' && HEX.test(raw['color']) ? raw['color'].toUpperCase() : fallback.color;
-  return { style: { v: 1, face: isNoteFace(raw['face']) ? raw['face'] : fallback.face, size, color }, locked };
+  const size =
+    typeof raw.size === 'number' && Number.isFinite(raw.size) ? clampSize(raw.size) : fallback.size;
+  const color =
+    typeof raw.color === 'string' && HEX.test(raw.color) ? raw.color.toUpperCase() : fallback.color;
+  return {
+    style: { v: 1, face: isNoteFace(raw.face) ? raw.face : fallback.face, size, color },
+    locked,
+  };
 }
 
 /** Pref `textDefaults` (JSON LWW, `unknown`): same shape; never throws. */
@@ -58,7 +71,10 @@ export function parseTextDefaults(raw: unknown): TextBoxStyle {
 }
 
 /** D3: spread the raw stored object; replace only a non-object value with a full style. */
-export function writeTextStyle(raw: unknown, patch: Partial<Omit<TextBoxStyle, 'v'>>): Record<string, unknown> {
+export function writeTextStyle(
+  raw: unknown,
+  patch: Partial<Omit<TextBoxStyle, 'v'>>,
+): Record<string, unknown> {
   if (!isRecord(raw)) return { ...DEFAULT_TEXT_STYLE, ...patch };
   return { ...raw, ...patch };
 }

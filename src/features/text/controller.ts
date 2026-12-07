@@ -1,4 +1,5 @@
 /** Editing controller (item 6): one live box at a time, stop triggers, empty-box discard, burst ownership. */
+import type { XmlFragment } from 'yjs';
 import type { EngineExtensionContext } from '@/engine/types';
 import type { Point } from '@/lib/pure/geometry';
 import { pageDocId } from '@/model/docId';
@@ -41,7 +42,7 @@ interface Session {
   stopObserve: () => void;
 }
 
-function isEmptyFragment(fragment: import('yjs').XmlFragment): boolean {
+function isEmptyFragment(fragment: XmlFragment): boolean {
   const walk = (nodes: readonly unknown[]): boolean => {
     for (const n of nodes) {
       const node = n as { toArray?: () => unknown[]; length?: number; nodeName?: string };
@@ -59,9 +60,8 @@ export function createController(
   ctx: EngineExtensionContext,
   deps: TextDeps,
   state: MutableTextState,
-  now: () => number = () => performance.now(),
+  _now: () => number = () => performance.now(),
 ): TextController {
-  void now;
   let session: Session | null = null;
   let token = 0;
   let endedEdit = false;
@@ -69,11 +69,10 @@ export function createController(
   const keyOf = (p: string, i: string): string => `${p}/${i}`;
   const doc = (): Document => document;
   const readOnly = (): boolean => ctx.engine.getSnapshot('status').readOnly;
-  const meta = (pageId: string) => ({ pageId, camera: ctx.camera.state(), selection: ctx.selection.toMeta() });
 
   const textItem = (page: PageAccessor, id: string): TextItemRecord | null => {
     const item = page.item(id);
-    return item && item.kind === 'text' && !page.isDeleted(id) ? (item as TextItemRecord) : null;
+    return item?.kind === 'text' && !page.isDeleted(id) ? (item as TextItemRecord) : null;
   };
 
   const publishStyle = (item: TextItemRecord): void => {
@@ -84,10 +83,10 @@ export function createController(
   const insideUi = (target: EventTarget | null): boolean => {
     const el = target instanceof Element ? target : null;
     if (!el) return false;
-    return !!el.closest(`[${UI_ATTR}]`) || (session !== null && session.handle.host.contains(el));
+    return !!el.closest(`[${UI_ATTR}]`) || (session?.handle.host.contains(el) ?? false);
   };
 
-  function stopEditing(reason: StopReason, skipStamp = false): void {
+  function stopEditing(_reason: StopReason, skipStamp = false): void {
     const s = session;
     if (!s) return;
     session = null;
@@ -104,15 +103,23 @@ export function createController(
       const fragment = s.page.textFragment(s.itemId);
       if (fragment && isEmptyFragment(fragment)) {
         const entry = s.created as Parameters<typeof ctx.history.discardTop>[0] | null;
-        const discarded = entry !== null && ctx.history.top === entry && ctx.history.discardTop(entry);
-        if (!discarded) ctx.pages.edit(s.pageId, 'text.discard', (page) => page.deleteItem(s.itemId));
+        const discarded =
+          entry !== null && ctx.history.top === entry && ctx.history.discardTop(entry);
+        if (!discarded)
+          ctx.pages.edit(s.pageId, 'text.discard', (page) => {
+            page.deleteItem(s.itemId);
+          });
       }
     }
-    void reason;
   }
 
-  async function startEditing(pageId: string, itemId: string, caretAt?: Point, created: unknown = null): Promise<boolean> {
-    if (session && session.pageId === pageId && session.itemId === itemId) {
+  async function startEditing(
+    pageId: string,
+    itemId: string,
+    caretAt?: Point,
+    created: unknown = null,
+  ): Promise<boolean> {
+    if (session?.pageId === pageId && session.itemId === itemId) {
       session.editor?.focus(caretAt);
       return true;
     }
@@ -129,7 +136,11 @@ export function createController(
       ctx.announce(t('text.cannotEdit'));
       return false;
     };
-    if (locked.has(keyOf(pageId, itemId)) || checkFragment(fragment) === 'locked' || parseTextStyle(item.style).locked) {
+    if (
+      locked.has(keyOf(pageId, itemId)) ||
+      checkFragment(fragment) === 'locked' ||
+      parseTextStyle(item.style).locked
+    ) {
       return refuse();
     }
     const mine = ++token;
@@ -138,8 +149,8 @@ export function createController(
 
     const live = doc().createElement('div');
     live.className = handle.root.className;
-    live.dataset['tone'] = handle.root.dataset['tone'] ?? 'light';
-    live.dataset['editing'] = 'true';
+    live.dataset.tone = handle.root.dataset.tone ?? 'light';
+    live.dataset.editing = 'true';
     live.style.cssText = handle.root.style.cssText;
     handle.root.hidden = true;
     handle.host.append(live);
@@ -162,7 +173,18 @@ export function createController(
         if (next) publishStyle(next);
       }
     });
-    const s: Session = { pageId, itemId, handle, page, live, burst, editor: null, created, createdHere: created !== null, stopObserve };
+    const s: Session = {
+      pageId,
+      itemId,
+      handle,
+      page,
+      live,
+      burst,
+      editor: null,
+      created,
+      createdHere: created !== null,
+      stopObserve,
+    };
     session = s;
     publishStyle(item);
     state.set({ editing: { pageId, itemId } });
@@ -173,8 +195,12 @@ export function createController(
       label,
       editable: true,
       callbacks: {
-        localEdit: () => burst.touch(),
-        state: (partial) => state.set(partial),
+        localEdit: () => {
+          burst.touch();
+        },
+        state: (partial) => {
+          state.set(partial);
+        },
         invalid: () => {
           locked.set(keyOf(pageId, itemId), () => undefined);
           const f = page.textFragment(itemId);
@@ -186,11 +212,19 @@ export function createController(
           ctx.announce(t('text.cannotEdit'));
           stopEditing('invalid', true);
         },
-        undo: () => void ctx.actions.invoke('history.undo', { screen: 'editor', source: 'keyboard' }),
-        redo: () => void ctx.actions.invoke('history.redo', { screen: 'editor', source: 'keyboard' }),
-        reveal: (rect) => ctx.camera.reveal(rect, { marginPx: 24 }),
-        escape: () => stopEditing('escape'),
-        composing: (active) => burst.setComposing(active),
+        undo: () =>
+          void ctx.actions.invoke('history.undo', { screen: 'editor', source: 'keyboard' }),
+        redo: () =>
+          void ctx.actions.invoke('history.redo', { screen: 'editor', source: 'keyboard' }),
+        reveal: (rect) => {
+          ctx.camera.reveal(rect, { marginPx: 24 });
+        },
+        escape: () => {
+          stopEditing('escape');
+        },
+        composing: (active) => {
+          burst.setComposing(active);
+        },
         blur: () => {
           requestAnimationFrame(() => {
             if (session !== s) return;
@@ -226,7 +260,12 @@ export function createController(
 
   function defaults(): { style: TextBoxStyle; autoWidth: boolean } {
     const raw: unknown = ctx.prefs.get('textDefaults');
-    const autoWidth = typeof raw === 'object' && raw !== null && (raw as Record<string, unknown>)['autoWidth'] === false ? false : true;
+    const autoWidth =
+      typeof raw === 'object' &&
+      raw !== null &&
+      (raw as Record<string, unknown>).autoWidth === false
+        ? false
+        : true;
     return { style: parseTextDefaults(raw), autoWidth };
   }
 
@@ -271,7 +310,9 @@ export function createController(
 
   return {
     startEditing: (p, i, at) => startEditing(p, i, at),
-    stopEditing: (reason) => stopEditing(reason),
+    stopEditing: (reason) => {
+      stopEditing(reason);
+    },
     editing: () => (session ? { pageId: session.pageId, itemId: session.itemId } : null),
     run: (command) => session?.editor?.run(command),
     insertAt,

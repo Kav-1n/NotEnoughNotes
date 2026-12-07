@@ -27,7 +27,11 @@ export interface BurstOptions {
 
 export function createBurst(o: BurstOptions): Burst {
   const setTimer = o.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-  const clearTimer = o.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  const clearTimer =
+    o.clearTimer ??
+    ((h) => {
+      clearTimeout(h as ReturnType<typeof setTimeout>);
+    });
   const tick = (): number => o.clock.monotonic?.() ?? o.clock.now();
   let open = false;
   let dirty = false;

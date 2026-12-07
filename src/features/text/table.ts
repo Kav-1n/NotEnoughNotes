@@ -5,13 +5,7 @@
 import * as Y from 'yjs';
 
 export type BlockName =
-  | 'paragraph'
-  | 'heading'
-  | 'codeBlock'
-  | 'blockquote'
-  | 'bulletList'
-  | 'orderedList'
-  | 'taskList';
+  'paragraph' | 'heading' | 'codeBlock' | 'blockquote' | 'bulletList' | 'orderedList' | 'taskList';
 export type ElementName = BlockName | 'listItem' | 'taskItem' | 'hardBreak';
 
 export const BLOCKS: readonly BlockName[] = [
@@ -56,7 +50,16 @@ export const ELEMENT_CHILDREN: Readonly<Record<ElementName, readonly Child[]>> =
 };
 
 /** Mark names in schema rank order (outer to inner); the property test pins this to the TipTap schema. */
-export const MARK_ORDER = ['bold', 'code', 'italic', 'strike', 'underline', 'link', 'highlight', 'textStyle'] as const;
+export const MARK_ORDER = [
+  'bold',
+  'code',
+  'italic',
+  'strike',
+  'underline',
+  'link',
+  'highlight',
+  'textStyle',
+] as const;
 export type MarkName = (typeof MARK_ORDER)[number];
 
 export const MARK_ATTRS: Readonly<Record<MarkName, readonly string[]>> = {

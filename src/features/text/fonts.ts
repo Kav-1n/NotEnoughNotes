@@ -12,5 +12,5 @@ export function fontFileKey(face: NoteFace, weight: 400 | 700, style: 'normal' |
   const pkg = PKG[face];
   const w = face === 'patrick-hand' ? 400 : weight;
   const s = face === 'patrick-hand' ? 'normal' : style;
-  return `@fontsource/${pkg}/files/${pkg}-latin-${w}-${s}.woff2`;
+  return `@fontsource/${pkg}/files/${pkg}-latin-${String(w)}-${s}.woff2`;
 }

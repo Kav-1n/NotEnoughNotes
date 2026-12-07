@@ -35,7 +35,10 @@ export function createTextState(onChange: () => void): MutableTextState {
     getSnapshot: () => snapshot,
     set(patch) {
       const next = { ...snapshot, ...patch };
-      if ((Object.keys(next) as (keyof TextSnapshot)[]).every((k) => Object.is(next[k], snapshot[k]))) return;
+      if (
+        (Object.keys(next) as (keyof TextSnapshot)[]).every((k) => Object.is(next[k], snapshot[k]))
+      )
+        return;
       snapshot = next;
       onChange();
       for (const l of [...listeners]) l();

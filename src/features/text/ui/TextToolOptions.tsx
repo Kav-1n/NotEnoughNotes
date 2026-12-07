@@ -17,11 +17,17 @@ const FACE_KEY: Record<NoteFace, StringKeyWithoutParams> = {
 export function TextToolOptions({ prefs }: { readonly prefs: PrefsAccessor }): JSX.Element {
   const read = (): { style: ReturnType<typeof parseTextDefaults>; autoWidth: boolean } => {
     const raw: unknown = prefs.get('textDefaults');
-    const autoWidth = !(typeof raw === 'object' && raw !== null && (raw as Record<string, unknown>)['autoWidth'] === false);
+    const autoWidth = !(
+      typeof raw === 'object' &&
+      raw !== null &&
+      (raw as Record<string, unknown>).autoWidth === false
+    );
     return { style: parseTextDefaults(raw), autoWidth };
   };
   const [cur, setCur] = useState(read);
-  const write = (patch: Partial<{ face: NoteFace; size: number; color: string; autoWidth: boolean }>): void => {
+  const write = (
+    patch: Partial<{ face: NoteFace; size: number; color: string; autoWidth: boolean }>,
+  ): void => {
     const next = { ...cur.style, autoWidth: cur.autoWidth, ...patch };
     prefs.set('textDefaults', next);
     setCur(read());
@@ -32,14 +38,18 @@ export function TextToolOptions({ prefs }: { readonly prefs: PrefsAccessor }): J
         label={t('toolOptions.textFont')}
         value={cur.style.face}
         options={NOTE_FACES.map((f) => ({ value: f, label: t(FACE_KEY[f]) }))}
-        onChange={(face) => write({ face })}
+        onChange={(face) => {
+          write({ face });
+        }}
       />
       <Stepper
         label={t('toolOptions.textSize')}
         value={cur.style.size}
         min={MIN_SIZE_PT}
         max={MAX_SIZE_PT}
-        onChange={(size) => write({ size })}
+        onChange={(size) => {
+          write({ size });
+        }}
       />
       <div role="radiogroup" aria-label={t('toolOptions.textColor')}>
         {PEN_PALETTE.map((s) => (
@@ -49,7 +59,9 @@ export function TextToolOptions({ prefs }: { readonly prefs: PrefsAccessor }): J
             color={s.light}
             label={t(`color.${s.id}` as StringKeyWithoutParams)}
             selected={cur.style.color.toLowerCase() === s.light.toLowerCase()}
-            onSelect={() => write({ color: s.light })}
+            onSelect={() => {
+              write({ color: s.light });
+            }}
           />
         ))}
       </div>
@@ -60,7 +72,9 @@ export function TextToolOptions({ prefs }: { readonly prefs: PrefsAccessor }): J
           { value: 'auto', label: t('toolOptions.textAutoWidth') },
           { value: 'fixed', label: t('toolOptions.textFixedWidth') },
         ]}
-        onChange={(v) => write({ autoWidth: v === 'auto' })}
+        onChange={(v) => {
+          write({ autoWidth: v === 'auto' });
+        }}
       />
     </div>
   );

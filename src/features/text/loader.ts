@@ -1,7 +1,9 @@
 /** Lazy chunks: the only eager-code doors to TipTap, y-tiptap and the editor-only React UI. */
 import type { TextDeps } from './types';
+import type * as UiModule from './ui';
+import type * as LiveEditorModule from './editor/liveEditor';
 
-type EditorModule = typeof import('./editor/liveEditor');
+type EditorModule = typeof LiveEditorModule;
 
 let deps: TextDeps | null = null;
 let registered = false;
@@ -27,6 +29,6 @@ export function loadTextEditor(): Promise<EditorModule> {
   return loading;
 }
 
-export function loadTextUi(): Promise<typeof import('./ui')> {
+export function loadTextUi(): Promise<typeof UiModule> {
   return import('./ui');
 }

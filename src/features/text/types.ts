@@ -1,13 +1,14 @@
+import type { EngineExtensionFactory, ItemKind, ToolFactory } from '@/engine/types';
 import type { Unsubscribe } from '@/lib/pure/geometry';
 import type { Rect, Point } from '@/lib/pure/geometry';
 import type { NoteFace } from './style';
 
 /** A structural slice of the composition services B5 needs (item 20). */
 export interface TextDeps {
-  readonly items: { register(kind: import('@/engine/types').ItemKind): Unsubscribe };
-  readonly tools: { register(id: string, factory: import('@/engine/types').ToolFactory): Unsubscribe };
+  readonly items: { register(kind: ItemKind): Unsubscribe };
+  readonly tools: { register(id: string, factory: ToolFactory): Unsubscribe };
   readonly extensions: {
-    register(id: string, factory: import('@/engine/types').EngineExtensionFactory): Unsubscribe;
+    register(id: string, factory: EngineExtensionFactory): Unsubscribe;
   };
   /** `ModelContext.origins` (the merged member name is `registerText`). */
   readonly origins: { registerText(origin: object): void };
@@ -30,13 +31,22 @@ export type ListKind = 'bullet' | 'ordered' | 'task' | null;
 
 export interface TextSnapshot {
   readonly editing: { readonly pageId: string; readonly itemId: string } | null;
-  readonly marks: { readonly bold: boolean; readonly italic: boolean; readonly underline: boolean; readonly strike: boolean };
+  readonly marks: {
+    readonly bold: boolean;
+    readonly italic: boolean;
+    readonly underline: boolean;
+    readonly strike: boolean;
+  };
   readonly block: BlockStyle;
   readonly list: ListKind;
   readonly face: NoteFace;
   readonly size: number;
   readonly color: string;
-  readonly linkPrompt: { readonly href: string; readonly label: string; readonly anchor: Rect } | null;
+  readonly linkPrompt: {
+    readonly href: string;
+    readonly label: string;
+    readonly anchor: Rect;
+  } | null;
 }
 
 export type TextCommand =
@@ -66,13 +76,13 @@ export interface LiveEditorCallbacks {
   /** Selection or marks changed. */
   state(partial: Pick<TextSnapshot, 'marks' | 'block' | 'list'>): void;
   /** y-tiptap found content outside the schema. */
-  invalid(): void;
+  readonly invalid: () => void;
   undo(): void;
   redo(): void;
   /** Caret rect in client px (for `camera.reveal`). */
   reveal(rect: Rect): void;
   /** Escape pressed inside the box. */
-  escape(): void;
+  readonly escape: () => void;
   /** IME composition started or ended (feeds the remote-apply text guard). */
   composing(active: boolean): void;
   /** Focus left the editor DOM (checked by the controller with a frame recheck). */

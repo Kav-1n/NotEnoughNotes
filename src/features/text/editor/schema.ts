@@ -26,7 +26,7 @@ function colorAttr(
       return v !== null && HEX.test(v) ? v : null;
     },
     renderHTML: (attrs) => {
-      const hex = attrs['color'];
+      const hex = attrs.color;
       if (typeof hex !== 'string' || !HEX.test(hex)) return {};
       return {
         'data-color': hex,

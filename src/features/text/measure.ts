@@ -32,19 +32,22 @@ function ancestors(node: Node, root: HTMLElement): HTMLElement[] {
   return out;
 }
 
-export async function measureText(item: TextItemRecord, fragment: Y.XmlFragment): Promise<MeasuredTextRun[]> {
+export async function measureText(
+  item: TextItemRecord,
+  fragment: Y.XmlFragment,
+): Promise<MeasuredTextRun[]> {
   const { style } = parseTextStyle(item.style);
   const doc = document;
   const root = doc.createElement('div');
-  root.style.cssText = `position:fixed;left:-100000px;top:0;visibility:hidden;width:${item.autoWidth ? 'max-content' : `${item.frame.w}px`};`;
+  root.style.cssText = `position:fixed;left:-100000px;top:0;visibility:hidden;width:${item.autoWidth ? 'max-content' : `${String(item.frame.w)}px`};`;
   root.style.fontFamily = FACE_VAR[style.face];
-  root.style.fontSize = `${style.size}px`;
+  root.style.fontSize = `${String(style.size)}px`;
   root.style.lineHeight = '1.45';
   root.style.whiteSpace = 'pre-wrap';
   doc.body.append(root);
   try {
     renderStatic(fragment, root);
-    await doc.fonts?.load(`${style.size}px ${FACE_VAR[style.face]}`);
+    await doc.fonts.load(`${String(style.size)}px ${FACE_VAR[style.face]}`);
     const origin = root.getBoundingClientRect();
     const runs: MeasuredTextRun[] = [];
     const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -62,14 +65,14 @@ export async function measureText(item: TextItemRecord, fragment: Y.XmlFragment)
         h: r.height,
       }));
       const tag = (t: string): boolean => chain.some((e) => e.tagName.toLowerCase() === t);
-      const colored = chain.find((e) => e.tagName === 'SPAN' && e.dataset['color']);
+      const colored = chain.find((e) => e.tagName === 'SPAN' && e.dataset.color);
       const hl = chain.find((e) => e.tagName === 'MARK');
       const anchor = chain.find((e) => e.tagName === 'A');
       const li = chain.find((e) => e.tagName === 'LI');
       const weight = Number.parseInt(cs.fontWeight, 10) >= 600 || tag('strong') ? 700 : 400;
       const marker: Pick<MeasuredTextRun, 'marker' | 'checked'> =
-        li?.dataset['type'] === 'taskItem'
-          ? { marker: 'check', checked: li.dataset['checked'] === 'true' }
+        li?.dataset.type === 'taskItem'
+          ? { marker: 'check', checked: li.dataset.checked === 'true' }
           : li
             ? { marker: li.parentElement?.tagName === 'OL' ? 'number' : 'bullet' }
             : {};
@@ -79,10 +82,10 @@ export async function measureText(item: TextItemRecord, fragment: Y.XmlFragment)
         weight,
         style: tag('em') || cs.fontStyle === 'italic' ? 'italic' : 'normal',
         sizePt: Number.parseFloat(cs.fontSize) || style.size,
-        color: colored?.dataset['color'] ?? style.color,
+        color: colored?.dataset.color ?? style.color,
         underline: tag('u'),
         strike: tag('s'),
-        highlight: hl?.dataset['color'] ?? null,
+        highlight: hl?.dataset.color ?? null,
         link: anchor?.getAttribute('href') ?? null,
         ...marker,
         boxes,

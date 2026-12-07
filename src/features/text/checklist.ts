@@ -6,7 +6,7 @@ export function taskItemsOf(fragment: Y.XmlFragment): Y.XmlElement[] {
   const walk = (nodes: readonly unknown[]): void => {
     for (const n of nodes) {
       if (!(n instanceof Y.XmlElement)) continue;
-      if (n.nodeName === 'taskItem') out.push(n);
+      if (n.nodeName === 'taskItem') out.push(n as Y.XmlElement);
       walk(n.toArray());
     }
   };
@@ -19,6 +19,6 @@ export function toggleTask(fragment: Y.XmlFragment, index: number): boolean {
   const item = taskItemsOf(fragment)[index];
   if (!item) return false;
   const checked = item.getAttribute('checked') === (true as unknown as string);
-  item.setAttribute('checked', (!checked) as unknown as string);
+  item.setAttribute('checked', !checked as unknown as string);
   return true;
 }

@@ -14,9 +14,15 @@ function el(doc: Document, tag: string): HTMLElement {
   return doc.createElement(tag);
 }
 
-function colorVars(node: HTMLElement, hex: unknown, role: 'pen' | 'highlighter', light: string, dark: string): void {
+function colorVars(
+  node: HTMLElement,
+  hex: unknown,
+  role: 'pen' | 'highlighter',
+  light: string,
+  dark: string,
+): void {
   if (typeof hex !== 'string' || !HEX.test(hex)) return;
-  node.dataset['color'] = hex;
+  node.dataset.color = hex;
   node.style.setProperty(light, resolveInkColor(hex, 'light', role));
   node.style.setProperty(dark, resolveInkColor(hex, 'dark', role));
 }
@@ -36,21 +42,21 @@ function markElement(doc: Document, mark: MarkRun): HTMLElement {
     case 'code':
       return el(doc, 'code');
     case 'link': {
-      if (!isSafeLinkHref(a['href'])) return el(doc, 'span');
+      if (!isSafeLinkHref(a.href)) return el(doc, 'span');
       const link = el(doc, 'a');
-      link.setAttribute('href', a['href'].trim());
+      link.setAttribute('href', a.href.trim());
       link.setAttribute('target', '_blank');
       link.setAttribute('rel', 'noopener noreferrer');
       return link;
     }
     case 'highlight': {
       const m = el(doc, 'mark');
-      colorVars(m, a['color'], 'highlighter', '--nen-hl-light', '--nen-hl-dark');
+      colorVars(m, a.color, 'highlighter', '--nen-hl-light', '--nen-hl-dark');
       return m;
     }
     case 'textStyle': {
       const s = el(doc, 'span');
-      colorVars(s, a['color'], 'pen', '--nen-text-light', '--nen-text-dark');
+      colorVars(s, a.color, 'pen', '--nen-text-light', '--nen-text-dark');
       return s;
     }
   }
@@ -63,17 +69,23 @@ function sameMark(a: MarkRun, b: MarkRun): boolean {
 function renderText(doc: Document, parent: HTMLElement, text: Y.XmlText): void {
   const segments = segmentsOf(text);
   if (segments === null) {
-    parent.append(doc.createTextNode(text.toString()));
+    parent.append(doc.createTextNode(String(text.toString())));
     return;
   }
   const open: { mark: MarkRun; node: HTMLElement }[] = [];
   for (const seg of segments) {
     let keep = 0;
-    while (keep < open.length && keep < seg.marks.length && sameMark(open[keep]!.mark, seg.marks[keep]!)) keep += 1;
+    while (keep < open.length && keep < seg.marks.length) {
+      const o = open[keep];
+      const m = seg.marks[keep];
+      if (!o || !m || !sameMark(o.mark, m)) break;
+      keep += 1;
+    }
     open.length = keep;
-    let host: HTMLElement = keep > 0 ? open[keep - 1]!.node : parent;
+    let host: HTMLElement = (keep > 0 ? open[keep - 1]?.node : undefined) ?? parent;
     for (let i = keep; i < seg.marks.length; i += 1) {
-      const mark = seg.marks[i]!;
+      const mark = seg.marks[i];
+      if (!mark) continue;
       const node = markElement(doc, mark);
       host.append(node);
       open.push({ mark, node });
@@ -84,7 +96,8 @@ function renderText(doc: Document, parent: HTMLElement, text: Y.XmlText): void {
 }
 
 function align(node: HTMLElement, value: unknown): void {
-  if (typeof value === 'string' && (ALIGNS as readonly string[]).includes(value)) node.style.textAlign = value;
+  if (typeof value === 'string' && (ALIGNS as readonly string[]).includes(value))
+    node.style.textAlign = value;
 }
 
 function num(v: unknown, fallback: number): number {
@@ -92,14 +105,25 @@ function num(v: unknown, fallback: number): number {
   return typeof n === 'number' && Number.isFinite(n) ? n : fallback;
 }
 
-function renderChildren(doc: Document, parent: HTMLElement, children: readonly unknown[], inline: boolean): void {
+function renderChildren(
+  doc: Document,
+  parent: HTMLElement,
+  children: readonly unknown[],
+  inline: boolean,
+): void {
   for (const child of children) {
     if (child instanceof Y.XmlText) renderText(doc, parent, child);
-    else if (child instanceof Y.XmlElement) renderElement(doc, parent, child, inline);
+    else if (child instanceof Y.XmlElement)
+      renderElement(doc, parent, child as Y.XmlElement, inline);
   }
 }
 
-function renderElement(doc: Document, parent: HTMLElement, node: Y.XmlElement, inline: boolean): void {
+function renderElement(
+  doc: Document,
+  parent: HTMLElement,
+  node: Y.XmlElement,
+  inline: boolean,
+): void {
   const name = node.nodeName;
   const attrs = node.getAttributes() as Record<string, unknown>;
   if (!isElementName(name)) {
@@ -112,15 +136,15 @@ function renderElement(doc: Document, parent: HTMLElement, node: Y.XmlElement, i
   switch (name) {
     case 'paragraph': {
       const p = el(doc, 'p');
-      align(p, attrs['textAlign']);
+      align(p, attrs.textAlign);
       parent.append(p);
       renderChildren(doc, p, kids, true);
       return;
     }
     case 'heading': {
-      const level = Math.min(3, Math.max(1, Math.trunc(num(attrs['level'], 1))));
-      const h = el(doc, `h${level}`);
-      align(h, attrs['textAlign']);
+      const level = Math.min(3, Math.max(1, Math.trunc(num(attrs.level, 1))));
+      const h = el(doc, `h${String(level)}`);
+      align(h, attrs.textAlign);
       parent.append(h);
       renderChildren(doc, h, kids, true);
       return;
@@ -128,8 +152,8 @@ function renderElement(doc: Document, parent: HTMLElement, node: Y.XmlElement, i
     case 'codeBlock': {
       const pre = el(doc, 'pre');
       const code = el(doc, 'code');
-      if (typeof attrs['language'] === 'string' && /^[\w+#.-]{1,32}$/.test(attrs['language'])) {
-        code.className = `language-${attrs['language']}`;
+      if (typeof attrs.language === 'string' && /^[\w+#.-]{1,32}$/.test(attrs.language)) {
+        code.className = `language-${attrs.language}`;
       }
       pre.append(code);
       parent.append(pre);
@@ -145,16 +169,16 @@ function renderElement(doc: Document, parent: HTMLElement, node: Y.XmlElement, i
     case 'bulletList':
     case 'taskList': {
       const ul = el(doc, 'ul');
-      if (name === 'taskList') ul.dataset['type'] = 'taskList';
+      if (name === 'taskList') ul.dataset.type = 'taskList';
       parent.append(ul);
       renderChildren(doc, ul, kids, false);
       return;
     }
     case 'orderedList': {
       const ol = el(doc, 'ol');
-      const start = Math.trunc(num(attrs['start'], 1));
+      const start = Math.trunc(num(attrs.start, 1));
       if (start !== 1) ol.setAttribute('start', String(start));
-      if (typeof attrs['type'] === 'string' && attrs['type'] !== '1') ol.setAttribute('type', attrs['type']);
+      if (typeof attrs.type === 'string' && attrs.type !== '1') ol.setAttribute('type', attrs.type);
       parent.append(ol);
       renderChildren(doc, ol, kids, false);
       return;
@@ -167,9 +191,9 @@ function renderElement(doc: Document, parent: HTMLElement, node: Y.XmlElement, i
     }
     case 'taskItem': {
       const li = el(doc, 'li');
-      const checked = attrs['checked'] === true;
-      li.dataset['type'] = 'taskItem';
-      li.dataset['checked'] = String(checked);
+      const checked = attrs.checked === true;
+      li.dataset.type = 'taskItem';
+      li.dataset.checked = String(checked);
       const label = el(doc, 'label');
       const box = el(doc, 'input') as HTMLInputElement;
       box.type = 'checkbox';

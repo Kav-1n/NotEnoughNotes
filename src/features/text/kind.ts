@@ -39,12 +39,14 @@ function corners(f: ItemFrame): Point[] {
   const cy = f.y + f.h / 2;
   const cos = Math.cos(f.rot);
   const sin = Math.sin(f.rot);
-  return [
-    [-f.w / 2, -f.h / 2],
-    [f.w / 2, -f.h / 2],
-    [f.w / 2, f.h / 2],
-    [-f.w / 2, f.h / 2],
-  ].map(([dx, dy]) => ({ x: cx + dx! * cos - dy! * sin, y: cy + dx! * sin + dy! * cos }));
+  return (
+    [
+      [-f.w / 2, -f.h / 2],
+      [f.w / 2, -f.h / 2],
+      [f.w / 2, f.h / 2],
+      [-f.w / 2, f.h / 2],
+    ] as const
+  ).map(([dx, dy]) => ({ x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos }));
 }
 
 export function textBounds(item: ItemRecord): Rect {
@@ -105,22 +107,22 @@ function applyBox(handle: BoxHandle, item: TextItemRecord): void {
   const { style } = parseTextStyle(item.style);
   const f = item.frame;
   host.style.position = 'absolute';
-  host.style.left = `${f.x}px`;
-  host.style.top = `${f.y}px`;
+  host.style.left = `${String(f.x)}px`;
+  host.style.top = `${String(f.y)}px`;
   host.style.boxSizing = 'border-box';
-  host.style.minHeight = `${f.h}px`;
+  host.style.minHeight = `${String(f.h)}px`;
   host.style.transformOrigin = 'center';
-  host.style.transform = f.rot === 0 ? '' : `rotate(${f.rot}rad)`;
+  host.style.transform = f.rot === 0 ? '' : `rotate(${String(f.rot)}rad)`;
   if (item.autoWidth) {
     host.style.width = 'max-content';
-    host.style.maxWidth = `calc(100% - ${f.x}px)`;
+    host.style.maxWidth = `calc(100% - ${String(f.x)}px)`;
   } else {
-    host.style.width = `${f.w}px`;
+    host.style.width = `${String(f.w)}px`;
     host.style.maxWidth = '';
   }
-  root.dataset['tone'] = env.tone();
+  root.dataset.tone = env.tone();
   root.style.fontFamily = FACE_VAR[style.face];
-  root.style.fontSize = `${style.size}px`;
+  root.style.fontSize = `${String(style.size)}px`;
   root.style.setProperty('--nen-box-light', style.color);
   root.style.setProperty('--nen-box-dark', resolveInkColor(style.color, 'dark', 'pen'));
 }
@@ -128,8 +130,8 @@ function applyBox(handle: BoxHandle, item: TextItemRecord): void {
 function mountText(el: HTMLElement, item: ItemRecord, env: ItemEnv): ItemMount {
   const doc = el.ownerDocument;
   const root = doc.createElement('div');
-  root.className = styles['root'] ?? '';
-  root.dataset['textRoot'] = 'true';
+  root.className = styles.root ?? '';
+  root.dataset.textRoot = 'true';
   el.append(root);
   const handle: BoxHandle = { pageId: env.pageId, itemId: item.id, host: el, root, env };
   const registry = boxes.get(env.engine) ?? new Map<string, BoxHandle>();
@@ -156,7 +158,9 @@ function mountText(el: HTMLElement, item: ItemRecord, env: ItemEnv): ItemMount {
     applyBox(handle, text);
     rerender();
   };
-  const stopEnv = env.subscribe(() => applyBox(handle, current as TextItemRecord));
+  const stopEnv = env.subscribe(() => {
+    applyBox(handle, current as TextItemRecord);
+  });
   apply(item);
   return {
     update: apply,
@@ -170,8 +174,7 @@ function mountText(el: HTMLElement, item: ItemRecord, env: ItemEnv): ItemMount {
   };
 }
 
-function tapCheckbox(item: ItemRecord, at: Point, ctx: ActionContext, env: ItemEnv): boolean {
-  void ctx;
+function tapCheckbox(item: ItemRecord, at: Point, _ctx: ActionContext, env: ItemEnv): boolean {
   const handle = boxHandleOf(env.engine, env.pageId, item.id);
   const fragment = env.page.textFragment(item.id);
   if (!handle || !fragment || env.readOnly()) return false;
@@ -184,10 +187,14 @@ function tapCheckbox(item: ItemRecord, at: Point, ctx: ActionContext, env: ItemE
     return at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom;
   });
   if (index < 0 || index >= taskItemsOf(fragment).length) return false;
-  env.engine.history.run('text.check', { pageId: env.pageId, camera: null, selection: null }, () => {
-    toggleTask(fragment, index);
-    env.page.markEdited(item.id, 'system');
-  });
+  env.engine.history.run(
+    'text.check',
+    { pageId: env.pageId, camera: null, selection: null },
+    () => {
+      toggleTask(fragment, index);
+      env.page.markEdited(item.id, 'system');
+    },
+  );
   return true;
 }
 
@@ -202,10 +209,9 @@ export function createTextKind(): ItemKind {
     onTap: tapCheckbox,
     capture: captureText,
     prepareClone: (item, o) => prepareTextClone(item, o.payload),
-    async exportPart(item: ItemRecord, env: ExportEnv): Promise<ExportItem> {
+    exportPart(item: ItemRecord, _env: ExportEnv): Promise<ExportItem> {
       // The fragment is not reachable from `ExportEnv`; B7 calls `measureText(item, fragment)` itself (note).
-      void env;
-      return { kind: 'text', frame: item.frame, runs: [] };
+      return Promise.resolve({ kind: 'text', frame: item.frame, runs: [] });
     },
   };
 }

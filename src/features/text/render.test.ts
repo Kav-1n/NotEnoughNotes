@@ -34,7 +34,11 @@ describe('static renderer', () => {
           {
             type: 'taskList',
             content: [
-              { type: 'taskItem', attrs: { checked: true }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] },
+              {
+                type: 'taskItem',
+                attrs: { checked: true },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }],
+              },
             ],
           },
         ],
@@ -50,7 +54,16 @@ describe('static renderer', () => {
       buildTextContent({
         type: 'doc',
         content: [
-          { type: 'paragraph', content: [{ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }] }] },
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: 'x',
+                marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }],
+              },
+            ],
+          },
         ],
       }),
     );
