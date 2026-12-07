@@ -1,0 +1,137 @@
+import { defineConfig } from '@playwright/test';
+import { resolvePort } from './scripts/port.ts';
+
+function normalizeBase(raw: string | undefined): string {
+  const trimmed = raw?.trim();
+  if (!trimmed || trimmed === '/') {
+    return '/';
+  }
+  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+}
+
+function resolveWorkerCount(): number {
+  const raw = process.env.E2E_WORKERS?.trim();
+  if (!raw) {
+    return 2;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    throw new Error(`Invalid E2E_WORKERS="${raw}": expected a positive integer.`);
+  }
+  return parsed;
+}
+
+const port = resolvePort();
+const base = normalizeBase(process.env.NEN_BASE);
+const baseURL = `http://localhost:${String(port)}${base}`;
+
+/**
+ * Playwright configuration implementing the exact 8 projects from ADR-0007 §5.
+ */
+export default defineConfig({
+  testDir: './e2e',
+  timeout: 60_000,
+  fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
+  retries: 0,
+  workers: resolveWorkerCount(),
+  reporter: [['list']],
+  use: {
+    baseURL,
+    trace: 'retain-on-failure',
+  },
+  webServer: {
+    command: `npx vite preview --mode e2e --outDir dist-e2e --host localhost --port ${String(port)} --strictPort`,
+    url: baseURL,
+    reuseExistingServer: false,
+    timeout: 60_000,
+  },
+  projects: [
+    // Full-suite touch projects (DPR 2, hasTouch: true; skip @desktop-only tests)
+    {
+      name: 'webkit-landscape',
+      grepInvert: /@desktop/,
+      use: {
+        browserName: 'webkit',
+        viewport: { width: 1180, height: 820 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'webkit-portrait',
+      grepInvert: /@desktop/,
+      use: {
+        browserName: 'webkit',
+        viewport: { width: 820, height: 1180 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'chromium-landscape',
+      grepInvert: /@desktop/,
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 1180, height: 820 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+      },
+    },
+
+    // @layout responsive matrix projects (DPR 2, hasTouch: true)
+    {
+      name: 'webkit-pro13',
+      grep: /@layout/,
+      use: {
+        browserName: 'webkit',
+        viewport: { width: 1366, height: 1024 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'webkit-1024',
+      grep: /@layout/,
+      use: {
+        browserName: 'webkit',
+        viewport: { width: 1024, height: 768 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'webkit-split',
+      grep: /@layout/,
+      use: {
+        browserName: 'webkit',
+        viewport: { width: 507, height: 1180 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'webkit-slim',
+      grep: /@layout/,
+      use: {
+        browserName: 'webkit',
+        viewport: { width: 320, height: 800 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+      },
+    },
+
+    // @desktop pointer/keyboard project (1440x900, no touch, DPR 1)
+    {
+      name: 'chromium-desktop',
+      grep: /@desktop/,
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: 1,
+        hasTouch: false,
+      },
+    },
+  ],
+});
