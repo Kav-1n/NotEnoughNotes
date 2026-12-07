@@ -4,6 +4,11 @@
 **Last checkpoint:** CP-4f (wind-down) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed to `origin`) ·
 **Target:** feature-complete, tested PWA ≈ 2026-12-09 evening (± 1 day; re-estimate on the server)
 
+## Server state (CP-5, 2026-12-07)
+- Merged and green (full CI 9/9 on `769f450`): B1a, LX1, B2. Next: B2w (worker integrating + full CI, then Sonnet
+  review), then B1b resume, then wave 2. Machine rules are now: `scripts/env.sh`, `scripts/ci-slot.sh -p <port>`
+  (1 slot), 2 workers max, Codex builds / Claude Sonnet reviews, `df -h /home` > 10 GB. See `AGENTS.md` Environment.
+
 ## Moved to the server (2026-12-07)
 - The owner moved NotEnoughNotes and its coordinator to `google-cloud-orca-server` (Linux). **Start with
   `docs/notes/server-handoff.md`**: per-task state and next step, open findings, pending rulings, owner items, and

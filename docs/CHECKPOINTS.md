@@ -148,3 +148,13 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - Also: the coordinator's briefs, rulings and the B1b seams copied into `docs/notes/server-handoff/`; `__pycache__/`
   added to `.gitignore`.
 - Next (server): confirm the machine rules with the owner, then STATUS "Exact next steps".
+
+## CP-5 — 2026-12-07 (server coordinator, first Linux baseline)
+- Server coordinator took over (Linux, nvm Node 26.14, `scripts/env.sh`, `scripts/ci-slot.sh`). Codex allowed by the
+  owner (Kavin, 2026-12-07); builders on Codex, reviews on Claude Sonnet, no Opus; 2 workers, 1 CI at a time.
+- B1a merged (`f63c191`). LX1 (`7fc942d`): the Linux WebKit F3 failure was a resize race in the test fixture.
+- B2 focused re-check (Claude Sonnet): all 9 rulings met, mutation probes on the 3 majors fail on old code; the
+  Ruling 2 test was flaky because of a real flush-vs-retry race, fixed at `6ac5349` (30/30 runs). Open: blob GC and
+  crash-point test timeouts seen in some focused runs (see `docs/notes/B2-flaky-fix.md`). B2 merged.
+- Full CI on the merge `769f450`: 9/9 PASS in 451 s (coverage 167 s, e2e 200 s). Next: B2w integration + CI + review,
+  then B1b resume.
