@@ -333,11 +333,13 @@ The first Linux coordinator (Claude Sonnet 5.5) hands over to an Antigravity coo
 overrides sections 2, 3 and 9 where they differ.
 
 ### Machine and rules (now in force)
-- Linux, bash: `. scripts/env.sh`; CI only via `scripts/ci-slot.sh -p <port> -c 'timeout 2700 npm run ci'` (flock, 1 slot,
-  `-s` status). Push: `git push --no-verify origin <branch>` (gh over HTTPS works; workers never push). Git identity is
+- Linux, bash: `. scripts/env.sh`; CI only via `scripts/ci-slot.sh -p <port> -c 'timeout 2700 npm run ci'` (flock,
+  at most 2 runs, each started only at a 1-minute load <= 12; `-s` status). Push:
+  `git push --no-verify origin <branch>` (gh over HTTPS works; workers never push). Git identity is
   set repo-locally (Kav1n). `AGENTS.md` Environment and `_build-common.md` Environment were rewritten for Linux.
-- Owner rules: <= 2 workers at once and <= 1 full CI at once (fitnessAppAttempt shares the machine and the Claude/Codex
-  accounts), disk > 10 GB free (`df -h /home`; 51 GB free now), remove `node_modules` of merged workspaces, never delete
+- Owner rules: the worker and CI caps were replaced on 2026-12-07 16:25 EST by the server load rule in `AGENTS.md`
+  (no fixed worker cap; full CI or E2E only at a 1-minute load <= 12, else focused specs only), disk > 10 GB free
+  (`df -h /home`; 51 GB free now), remove `node_modules` of merged workspaces, never delete
   branches, never force-push the integration branch. **Codex is allowed for NotEnoughNotes** (Kavin, 2026-12-07);
   ChatGPT and Copilot are not. Codex hit its session limit and resets at 2026-12-07 23:15 UTC.
 - Worker launch pattern: `orca orchestration worker-start --spec-file <brief> --worktree new-child --base-branch

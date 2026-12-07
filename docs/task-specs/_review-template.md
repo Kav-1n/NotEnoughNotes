@@ -10,11 +10,11 @@ engineer who will maintain it.
 ## Where you are
 - You run in the author's worktree: `{WORKTREE}` (branch `{BRANCH}`). The author has finished and is idle.
 - Base: `{BASE}`. The change under review is `git diff {BASE}...HEAD` plus `git log {BASE}..HEAD`.
-- `node_modules` is installed. Start every shell with `. .\scripts\env.ps1` from the worktree root. Windows
-  PowerShell 5.1: no `&&`/`||` (use `;` and `$LASTEXITCODE`), no heredocs, no POSIX tools.
-- Other worktrees run Playwright at the same time. If a port is taken, set your own (`$env:E2E_PORT = 5870`).
-- At most 2 full CI/E2E runs at once on this machine (user rule): run `npm run ci` through
-  `C:\Users\kav1n\orca\workspaces\NotEnoughNotes\chinook\scripts\ci-slot.ps1 -Port <port>` (see `_build-common.md`).
+- `node_modules` is installed. Start every shell with `. scripts/env.sh` from the worktree root (Linux, bash).
+- Other worktrees run Playwright at the same time. Use the `E2E_PORT` your brief gives you.
+- Full CI and multi-project E2E runs go only through `scripts/ci-slot.sh -p <port> -c '<command>'` (see
+  `_build-common.md`): at most 2 at once, started only while the 1-minute load is at most 12 (owner rule). When the
+  load is higher, run only the focused specs you need.
 
 ## Hard rules
 - **Read-only** except one file: `docs/notes/{ID}-review.md`. Do not edit source, tests or configs; do not stash,

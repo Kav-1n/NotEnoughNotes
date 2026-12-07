@@ -57,8 +57,11 @@ excellent Apple Pencil handwriting. Learn from Notability, Goodnotes, Apple Note
 - Node comes from nvm (`.node-version`). **Every shell must first run** `. scripts/env.sh` from the repo root.
   Example: `. scripts/env.sh && npm test`. (`scripts/env.ps1` is the legacy Windows equivalent.)
 - Run the full CI only through the queue: `scripts/ci-slot.sh -p <task port> [-c 'npm run ci -- --from e2e']`
-  (flock; `NEN_CI_SLOTS` defaults to 1 slot on the server; `-s` prints status). `scripts/ci-slot.ps1` is the legacy
-  Windows version. Wrap CI commands in `timeout`; a Playwright worker can hang on teardown, so kill only that process.
+  (flock, at most 2 runs at once; `-s` prints the slots and the load). `scripts/ci-slot.ps1` is the legacy Windows
+  version. Wrap CI commands in `timeout`; a Playwright worker can hang on teardown, so kill only that process.
+- **Server load rule (owner, 2026-12-07):** there is no fixed worker count, but a full CI or multi-project E2E run
+  starts only while the 1-minute load (`uptime`) is at most 12; the queue script waits for that itself. When the load
+  is above 12, run only the focused specs you need.
 - Playwright browsers live in `~/.cache/ms-playwright` (`npx playwright install chromium webkit`).
 - There is **no Mac and no Xcode**. Other projects (fitnessAppAttempt) run agents on this machine: use the ports your
   spec gives you, and keep `df -h /home` above 10 GB free (remove merged workspaces' `node_modules`).

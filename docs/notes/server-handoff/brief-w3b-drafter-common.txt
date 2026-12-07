@@ -81,8 +81,8 @@ WAVE FACTS (binding)
 - Workers: created through composition's createWorker factories (A4x); worker code imports only
   features/<x>/worker.ts, ink and the worker-safe lib (ARCHITECTURE section 2 import rules).
 - E2E ports: each spec states its fixed E2E_PORT from your brief. Builders run full CI only through the machine-wide
-  queue (at most 2 full CI/E2E runs at once, user rule):
-  `NEN_CI_SLOTS=2 scripts/ci-slot.sh -p <port> -c 'timeout 2700 npm run ci'`, with E2E_WORKERS=2.
+  queue, `scripts/ci-slot.sh -p <port> -c 'timeout 2700 npm run ci'` with E2E_WORKERS=2: at most 2 runs at once,
+  started only while the 1-minute load is at most 12 (owner rule); above 12 they run only focused specs.
 - Lint folder table (scripts/eslint-plugin-nen/index.js): bare packages are deny-by-default per folder; literal
   import() only; import.meta.glob is banned; lower layers never import app. A new package or import the table
   forbids: say who changes the table, and mark it. New dependencies must be free and open source (record the

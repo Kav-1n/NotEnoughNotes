@@ -25,16 +25,16 @@ priority: judge what the user sees, not only what the tests assert.
   revert only the fix's hunk by hand and say so. Before you commit, `git status --short` must show nothing but your
   review file.
 - Do not run the full CI: the fixer ran it at the end, on the branch merged with the integration branch (the last log
-  under `~/.local/state/NotEnoughNotes/ci-logs/b9-library-*`); read that log and record the stage results. A
-  multi-project Playwright run goes through the queue only:
-  `NEN_CI_SLOTS=2 scripts/ci-slot.sh -p 5879 -c 'timeout 1800 npx playwright test e2e/library-layout.spec.ts'`. If a
-  Playwright worker hangs on teardown after the last test, kill only that process.
+  under `~/.local/state/NotEnoughNotes/ci-logs/b9-library-*`); read that log and record the stage results. Focused
+  Playwright runs (one spec on all projects) are allowed at any load (owner load rule) and run directly:
+  `E2E_PORT=5879 E2E_WORKERS=2 timeout 1800 npx playwright test e2e/library-layout.spec.ts`. If a Playwright worker
+  hangs on teardown after the last test, kill only that process.
 
 ## Check
 
 1. **Per ruling (1–13 in `B9-fix.md`):** met in full? Cite file and symbol. For rulings 1 to 6 and 8 run a mutation
    probe and record that the new test fails on the old code and passes on the new.
-2. **Ruling 1, the CI blocker.** `e2e/library-layout.spec.ts` on all projects through the queue. Confirm the gate in
+2. **Ruling 1, the CI blocker.** `e2e/library-layout.spec.ts` on all projects (focused run above). Confirm the gate in
    `e2e/support/geometry.ts` and the `library-layout` assertions were not weakened (`git diff cff7465..{COMMIT} --
    e2e/support`), that the pinned sidebar matches `01-library.md` §2 (inset panel, tokens instead of raw numbers) and
    that the drawer's top row clears the window-controls zone.

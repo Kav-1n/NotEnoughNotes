@@ -30,11 +30,13 @@ Drive. Today is 2026-12-07.
   revisions don't match `@playwright/test`, run `npx playwright install webkit chromium`.
 - Other worktrees and projects run dev servers and Playwright at the same time. Ports come from `scripts/port.ts`
   (5310-5809); use your task's fixed `E2E_PORT` from the spec.
-- **Only 1 full CI/E2E run at once on this machine (owner rule, shared server).** Run every `npm run ci`,
-  `npm run e2e` and multi-project Playwright run through the queue, from your worktree root:
+- **Server load rule (owner, 2026-12-07; the server is shared).** Run every `npm run ci`, `npm run e2e` and
+  multi-project Playwright run through the queue, from your worktree root:
   `scripts/ci-slot.sh -p <your port> -c 'timeout 2700 npm run ci'` (`-c 'npm run ci -- --from e2e'` resumes from a
-  stage; `-s` lists slots). It sets `E2E_WORKERS=2`; set it yourself on any other Playwright run. If a Playwright
-  worker hangs on teardown after the last test, kill only that process.
+  stage; `-s` lists the slots and the load). It runs at most 2 at once and starts a run only while the 1-minute load
+  (`uptime`) is at most 12, so it may wait. When the load is above 12, run only the focused specs you need. It sets
+  `E2E_WORKERS=2`; set it yourself on any other Playwright run. If a Playwright worker hangs on teardown after the
+  last test, kill only that process.
 - Legacy `.ps1` / PowerShell instructions in older specs and briefs mean these bash equivalents.
 - No Docker, WSL, Mac or iPad. No logins of any kind (Google, GitHub, Apple): if something needs one, stop and
   report it.

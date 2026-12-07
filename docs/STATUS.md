@@ -8,7 +8,8 @@ dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoin
 ## Server state (2026-12-07 ≈ 21:20 UTC)
 
 - **Merged and green:** B0, B0t, U1 (+ P1–P3, P5), B1a, LX1, B2, B2w, B1b (wave 1), B14 (CP-6, `3ae30bc`).
-- **In flight** (at most 3 workers; at most 2 full CI runs, through `scripts/ci-slot.sh` with `NEN_CI_SLOTS=2`):
+- **In flight** (no fixed worker cap; full CI only through `scripts/ci-slot.sh`, which starts a run only while the
+  1-minute load is at most 12):
   - **B9 Library** (`Kav-1n/b9-library`): merged with the feature branch at `fcae510`; its full CI failed only in
     `e2e/library-layout.spec.ts` (window-controls zone). Review FIX NEEDED (`docs/notes/B9-review.md`: 1 blocker,
     4 major) → rulings `docs/task-specs/reviews/B9-fix.md` → fixer gemini-4-neon (`ctx_e6bf2cd6e1c6`, port 5877) →
@@ -31,8 +32,12 @@ dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoin
 - `--agent antigravity` only (the claude and codex agents are the owner's backup). The reviewer's model family
   (Gemini or Claude) differs from the builder's. If Antigravity hits a usage limit, stop dispatching and report the
   reset time.
-- At most 3 workers at once, at most 2 on full CI or E2E; keep `df -h /home` above 10 GB; release each settled
-  worker; push with `git push --no-verify origin <branch>`; never delete branches or force-push the feature branch.
+- **Server load rule (owner, 2026-12-07 16:25 EST):** no fixed worker cap; add a worker whenever the schedule
+  needs it, including docs-only drafters. Before a full CI or E2E run check `uptime`: above a 1-minute load of 12,
+  wait or run only focused specs (`scripts/ci-slot.sh` waits for this itself, at most 2 runs at once). When the
+  load is high, prefer workers that run no browsers (specs, reviews, unit-only fixes).
+- Keep `df -h /home` above 10 GB; release each settled worker; push with `git push --no-verify origin <branch>`;
+  never delete branches or force-push the feature branch.
 - Briefs live in `docs/notes/server-handoff/brief-*.md`; launch pattern in `docs/notes/server-handoff.md` §10.
 - Merge: `--no-ff`, full CI on the merge unless its non-docs tree equals the tested commit, checkpoint, push.
 
