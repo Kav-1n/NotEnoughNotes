@@ -141,13 +141,13 @@ Orca checked out `Kav-1n/b1b-resume` at the requested `0d5a529` base, so the res
 
 | Check | Result |
 |---|---|
-| `npx vitest run src/engine/core/engine.test.ts` | Seven passed. Includes coordinate properties, exclusion refcounts, remote apply, item hosts, virtualisation, history and interrupted mount. |
+| `npx vitest run src/engine/core/engine.test.ts` | Eight passed. Includes coordinate properties, exclusion refcounts, remote apply, item hosts, virtualisation, history and interrupted mount. |
 | `npx vitest run src/engine/input/router.test.ts` | 29 passed. |
 | `npm run build:e2e` | Passed. |
 | `npx playwright test e2e/harness.spec.ts --project=chromium-landscape` | Two passed. |
 | `npx playwright test e2e/harness.spec.ts --project=webkit-landscape` | One passed. The Chromium-only trusted CDP test was skipped. |
 | Chromium desktop harness probe, 1180×820 | A real mouse stroke drew on the committed ink layer, preserved its id across reload, and replaying its 32-event trace added a second stroke. |
-| Chromium desktop 100-page warm mount and 500-move synchronous trace replay | 86.7 ms from navigation to harness ready, 0.20 ms move p95, 0.20 ms wet draw p95, 10.51 MiB tile pool. This was one headless run. Real-iPad latency, re-render timings and 3,000-stroke frame rate remain unverified. |
+| Chromium desktop 100-page warm mount and 500-move synchronous trace replay | 86.7 ms from navigation to harness ready, 0.20 ms move p95, 0.20 ms wet draw p95, 10.51 MiB tile pool. This was one headless run. Real-iPad latency remains unverified. See the follow-up desktop stress and zoom measurements below. |
 
 ### Next after B2w
 
@@ -156,3 +156,7 @@ the B1b AppServices and TestServices members, the device adapter and `editor.las
 slots including docked pane and puck accessory, the marked B8 recording clock line, strings, purge and
 touchModified wiring, then the editor E2E specs. Run the final gate through
 `scripts/ci-slot.sh -p 5876 -c 'timeout 2700 npm run ci'` after the coordinator's second message.
+
+A follow-up headless Chromium probe retained 3,000 strokes while scrolling at 54 rAF callbacks in one second.
+A wheel zoom replaced its visible tile generation in 205 ms after the wheel event, including the settle timer.
+The sampled pool held 12 MiB. The 3,000-stroke and zoom figures verify the desktop harness only.

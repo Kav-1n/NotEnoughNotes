@@ -326,6 +326,10 @@ describe('engine integration', () => {
     expect([...hosts].map((host) => host.dataset.itemId)).toEqual(['back', 'front']);
     s.notebook.pages.update(s.page.id, { paper: 'dark' });
     expect(toneChanged).toHaveBeenCalledTimes(2);
+    s.docs.readOnly.add(s.id);
+    runtime?.refreshStorageState();
+    expect(engine.getSnapshot('status').readOnly).toBe(true);
+    expect(toneChanged).toHaveBeenCalledTimes(4);
     await engine.destroy();
     expect(unmounted.sort()).toEqual(['back', 'front']);
   });
@@ -352,6 +356,28 @@ describe('engine integration', () => {
     expect(s.docs.refCount(pageDocId(s.page.id))).toBe(0);
     await engine.destroy();
     expect(s.docs.refCount(pageDocId('page-19'))).toBe(0);
+  });
+
+  it('finishes mounting without waiting for an offscreen page document', async () => {
+    const s = await setup();
+    const other = s.notebook.pages.create({ id: 'held-page' });
+    const release = s.docs.hold(pageDocId(other.id));
+    const engine = s.make();
+    let ready = false;
+    const pending = engine.mount().then(() => {
+      ready = true;
+    });
+    try {
+      for (let i = 0; i < 12; i += 1) {
+        await Promise.resolve();
+        s.frames.step();
+      }
+      expect(ready).toBe(true);
+    } finally {
+      release();
+      await pending;
+      await engine.destroy();
+    }
   });
 
   it('balances an interrupted mount and mounts a new engine in the same container', async () => {

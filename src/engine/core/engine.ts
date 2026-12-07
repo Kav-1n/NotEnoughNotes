@@ -83,6 +83,7 @@ interface EngineRuntime {
   readonly diagnostics: ReturnType<typeof createDiagnostics>;
   readonly trace: ReturnType<typeof createTraceRecorder>;
   readonly footer: HTMLElement;
+  refreshStorageState(): void;
   router(): Router | null;
   tileBytes(): number;
 }
@@ -563,6 +564,12 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       const before = previous.get(id)?.record;
       const after = layout.get(id)?.record;
       if (
+        before !== undefined &&
+        (after === undefined || (before.pdf === undefined) !== (after.pdf === undefined))
+      ) {
+        backgroundByKind.get(before.pdf === undefined ? 'template' : 'pdf')?.release(id);
+      }
+      if (
         before?.paper !== after?.paper ||
         before?.pdf !== after?.pdf ||
         before?.template !== after?.template
@@ -577,6 +584,12 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     emit('page');
     emit('status');
     requestFrame();
+  }
+
+  function refreshStorageState(): void {
+    if (destroyed) return;
+    for (const view of views.values()) view.refreshEnv();
+    emit('status');
   }
 
   function updateTiles(settled: boolean, allowPrefetch = false): void {
@@ -1004,7 +1017,15 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     });
     updateTiles(true);
     install();
-    await Promise.all(wanted.map((id) => pageDocs.opened(id)));
+    const { height } = cameraModel.viewport();
+    const top = cameraModel.toWorld({ x: 0, y: 0 }).y;
+    const bottom = cameraModel.toWorld({ x: 0, y: height }).y;
+    const visible = layout.rangeForRows(top, bottom);
+    if (visible !== null) {
+      await Promise.all(
+        layout.pages.slice(visible[0], visible[1] + 1).map(({ id }) => pageDocs.opened(id)),
+      );
+    }
     if (stopped()) return;
     updateTiles(true);
     await tiles.whenVisibleDrawn();
@@ -1088,6 +1109,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     diagnostics,
     trace,
     footer: dom.footer,
+    refreshStorageState,
     router: () => router,
     tileBytes: () => tiles.bytes(),
   });
