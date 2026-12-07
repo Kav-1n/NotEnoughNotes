@@ -48,6 +48,8 @@ export function engineStrings(translate: typeof t): EngineStrings {
       rotateRightLabel: translate('selection.rotateRight'),
       sizeLabel: translate('selection.size'),
       contextMenuAction: translate('editor.contextMenu'),
+      editShapeLabel: translate('selection.editShape'),
+      shapeEditFailed: translate('selection.shapeEditFailed'),
     },
     // endregion B3s
     // region B5

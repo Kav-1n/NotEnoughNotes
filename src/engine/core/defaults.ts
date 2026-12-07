@@ -22,6 +22,7 @@ const empty: SelectionSnapshot = Object.freeze({
   shape: null,
   phase: 'idle',
   preview: null,
+  shapeDraft: null,
   filtersActive: false,
 });
 

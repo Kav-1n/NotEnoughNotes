@@ -26,6 +26,8 @@ export interface SelectionStrings {
   readonly rotateRightLabel: string;
   readonly sizeLabel: string;
   readonly contextMenuAction: string;
+  readonly editShapeLabel: string;
+  readonly shapeEditFailed: string;
 }
 
 export const DEFAULT_SELECTION_STRINGS: SelectionStrings = {
@@ -53,6 +55,8 @@ export const DEFAULT_SELECTION_STRINGS: SelectionStrings = {
   rotateRightLabel: 'Rotate right 90°',
   sizeLabel: 'Size',
   contextMenuAction: 'Canvas menu',
+  editShapeLabel: 'Edit shape',
+  shapeEditFailed: "Couldn't edit that shape",
 };
 
 export function selectionStrings(strings: EngineStrings): SelectionStrings {

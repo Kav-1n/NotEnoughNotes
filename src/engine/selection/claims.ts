@@ -5,6 +5,7 @@
  */
 import type { PointerClaim, PointerInterceptor, ToolPointer } from '../types';
 import { startLassoClaim } from './lasso';
+import { hitNode, startShapeClaim } from './shapeEdit';
 import { clientBox, hitHandle, startTransformClaim } from './transform';
 import { selectionStrings } from './strings';
 import type { SelectionController } from './state';
@@ -19,6 +20,13 @@ export interface ClaimDeps {
 
 export function createInterceptor(deps: ClaimDeps): PointerInterceptor {
   return (p: ToolPointer): PointerClaim | null => {
+    const node = hitNode(deps.env, deps.ctrl, p.client);
+    if (node !== null) {
+      const str = selectionStrings(deps.env.strings);
+      return startShapeClaim(deps.env, deps.ctrl, node, str.editShapeLabel, (m) => {
+        deps.ctrl.announce(m);
+      }, str.shapeEditFailed);
+    }
     const box = clientBox(deps.env, deps.ctrl);
     if (box !== null) {
       const handle = hitHandle(box, p.client, !deps.env.status.readOnly());

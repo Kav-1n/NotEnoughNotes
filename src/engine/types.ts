@@ -306,6 +306,12 @@ export interface SelectionPreview {
   readonly pageSize: { readonly w: number; readonly h: number };
 }
 
+/** A shape being edited by a vertex drag: the draft fit and the dashed snap guide (page pt), when snapped. */
+export interface ShapeDraft {
+  readonly fit: ShapeFit;
+  readonly guide: readonly [Point, Point] | null;
+}
+
 /** The `selection` topic snapshot (B3s item 1). Reference-stable between changes. */
 export interface SelectionSnapshot extends SelectionInput {
   /** Union of the selected strokes' and items' page-pt bounds; `null` when empty. */
@@ -315,9 +321,11 @@ export interface SelectionSnapshot extends SelectionInput {
   readonly hasInk: boolean;
   /** The snapped shape of a single selected shape stroke (vertex handles), else `null`. */
   readonly shape: ShapeFit | null;
-  readonly phase: 'idle' | 'lasso' | 'transform';
+  readonly phase: 'idle' | 'lasso' | 'transform' | 'shape' | 'moveHere';
   /** Live transform preview while a handle or the box is dragged; `null` otherwise. */
   readonly preview: SelectionPreview | null;
+  /** Live vertex-edit draft while a shape node is dragged; `null` otherwise. */
+  readonly shapeDraft: ShapeDraft | null;
   /** Any lasso filter is off. */
   readonly filtersActive: boolean;
 }

@@ -640,6 +640,28 @@ export const en = {
   // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
   'editor.contextMenu': 'Canvas menu',
   // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.editShape': 'Edit shape',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.shapeEditFailed': "Couldn't edit that shape",
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.more': 'More selection actions',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.bringForward': 'Bring forward',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.sendBackward': 'Send backward',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.strokeWidth': 'Stroke width',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.page': 'Page',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.moveToPageTitle': 'Move to page',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.moveToPageConfirm': 'Move',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.convertToTextLabel': 'Convert to text',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  'selection.nodeLabel': 'Shape point {index}',
+  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
   'selection.cleared': 'Selection cleared',
   // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
   'selection.barLabel': 'Selection actions',

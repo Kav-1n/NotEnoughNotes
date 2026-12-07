@@ -14,6 +14,7 @@ import type {
   SelectionInput,
   SelectionPreview,
   SelectionSnapshot,
+  ShapeDraft,
   TapEvent,
   Unsubscribe,
 } from '../types';
@@ -44,6 +45,7 @@ const EMPTY: SelectionSnapshot = Object.freeze({
   shape: null,
   phase: 'idle',
   preview: null,
+  shapeDraft: null,
   filtersActive: false,
 });
 
@@ -54,6 +56,7 @@ export interface SelectionController {
   setPhase(phase: SelectionPhase): void;
   setPreview(preview: SelectionPreview | null): void;
   preview(): SelectionPreview | null;
+  setShapeDraft(draft: ShapeDraft | null): void;
   lassoActive(): boolean;
   setLassoActive(active: boolean): void;
   filters(): LassoFilters;
@@ -94,6 +97,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
   let input = { pageId: null as string | null, strokeIds: [] as string[], itemIds: [] as string[] };
   let phase: SelectionPhase = 'idle';
   let preview: SelectionPreview | null = null;
+  let shapeDraft: ShapeDraft | null = null;
   let lassoActive = false;
   let filters = DEFAULT_LASSO_FILTERS;
   let snapshot: SelectionSnapshot = EMPTY;
@@ -149,9 +153,9 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     }
     const filtersActive = !(filters.handwriting && filters.typedText && filters.images);
     if (empty) {
-      return phase === EMPTY.phase && !filtersActive && preview === null
+      return phase === EMPTY.phase && !filtersActive && preview === null && shapeDraft === null
         ? EMPTY
-        : Object.freeze({ ...EMPTY, phase, filtersActive, preview });
+        : Object.freeze({ ...EMPTY, phase, filtersActive, preview, shapeDraft });
     }
     return Object.freeze({
       empty: false,
@@ -164,6 +168,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       shape,
       phase,
       preview,
+      shapeDraft,
       filtersActive,
     });
   };
@@ -173,6 +178,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     a.pageId === b.pageId &&
     a.phase === b.phase &&
     a.preview === b.preview &&
+    a.shapeDraft === b.shapeDraft &&
     a.hasInk === b.hasInk &&
     a.filtersActive === b.filtersActive &&
     a.shape === b.shape &&
@@ -265,6 +271,10 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     },
     setPreview: (next) => {
       preview = next;
+      publish();
+    },
+    setShapeDraft: (next) => {
+      shapeDraft = next;
       publish();
     },
     preview: () => preview,
