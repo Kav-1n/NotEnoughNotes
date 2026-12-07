@@ -1,14 +1,33 @@
 import { monotonicNow, type Clock } from '@/lib/clock';
 import { createEmitter } from '@/lib/emitter';
 import { createFrameSource } from '@/lib/scheduler';
-import { BALLPOINT_DEFAULT_STYLE, BALLPOINT_ID } from '../builtin/ballpoint';
+import type { StrokeStyle } from '@/ink';
 import type {
   SelectionApi,
   SelectionSnapshot,
+  ToolId,
   ToolSettingsApi,
   ToolSettingsSnapshot,
   Unsubscribe,
 } from '../types';
+
+/**
+ * The tool the engine selects when no install selected one (B1b-fix ruling 1). The core never imports a tool: the
+ * factory comes from the tool registry, and without one no tool is active.
+ */
+export const DEFAULT_TOOL_ID: ToolId = 'ballpoint';
+
+/**
+ * Fallback style of the in-memory tool settings: the ballpoint's default, Obsidian `ink.pen.obsidian` (tokens.md
+ * §2.2), 2 pt (03-tool-options §2.1), stabiliser 0. `ballpoint.test.ts` pins it equal to `BALLPOINT_DEFAULT_STYLE`.
+ */
+export const DEFAULT_TOOL_STYLE: StrokeStyle = Object.freeze({
+  color: '#191820FF',
+  width: 2,
+  stabiliser: 0,
+  dashed: false,
+  nibAngle: 'auto',
+});
 
 const noop = () => undefined;
 const empty: SelectionSnapshot = Object.freeze({
@@ -40,12 +59,12 @@ export const emptySelection: SelectionApi = {
 export function createDefaultToolSettings(): ToolSettingsApi {
   const changed = createEmitter();
   let snapshot: ToolSettingsSnapshot = Object.freeze({
-    styles: Object.freeze({ [BALLPOINT_ID]: BALLPOINT_DEFAULT_STYLE }),
+    styles: Object.freeze({ [DEFAULT_TOOL_ID]: DEFAULT_TOOL_STYLE }),
   });
   const style: ToolSettingsApi['style'] = (id) =>
     Object.hasOwn(snapshot.styles, id)
-      ? (snapshot.styles[id] ?? BALLPOINT_DEFAULT_STYLE)
-      : BALLPOINT_DEFAULT_STYLE;
+      ? (snapshot.styles[id] ?? DEFAULT_TOOL_STYLE)
+      : DEFAULT_TOOL_STYLE;
 
   return {
     style,

@@ -20,7 +20,7 @@ import type {
   PointerInterceptor,
   SelectionApi,
   ToolPointer,
-  ToolRegistry,
+  EngineToolRegistry,
 } from '../types';
 import { createInterceptor } from './claims';
 import { createSelectionState } from './state';
@@ -31,7 +31,7 @@ export { lassoToolFactory } from './lasso';
 export { transformMeasureFixture } from './transform';
 
 export interface SelectionEnv {
-  readonly tools: ToolRegistry;
+  readonly tools: EngineToolRegistry;
   readonly actions: ActionRegistry;
   readonly history: NotebookHistory<HistoryMeta>;
   readonly hit: HitTestApi;
