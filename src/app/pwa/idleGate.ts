@@ -158,7 +158,13 @@ export function createIdleGate(options: CreateIdleGateOptions): IdleGate {
       if (signal?.aborted === true) return Promise.reject(abortError());
       if (disposed)
         return new Promise<void>((_, reject) => {
-          signal?.addEventListener('abort', () => { reject(abortError()); }, { once: true });
+          signal?.addEventListener(
+            'abort',
+            () => {
+              reject(abortError());
+            },
+            { once: true },
+          );
         });
       if (compute()) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
