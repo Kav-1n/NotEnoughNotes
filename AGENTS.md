@@ -56,12 +56,22 @@ excellent Apple Pencil handwriting. Learn from Notability, Goodnotes, Apple Note
 ## Environment (Linux server, bash; the project began on Windows/PowerShell)
 - Node comes from nvm (`.node-version`). **Every shell must first run** `. scripts/env.sh` from the repo root.
   Example: `. scripts/env.sh && npm test`. (`scripts/env.ps1` is the legacy Windows equivalent.)
-- Run the full CI only through the queue: `scripts/ci-slot.sh -p <task port> [-c 'npm run ci -- --from e2e']`
-  (flock, at most 2 runs at once; `-s` prints the slots and the load). `scripts/ci-slot.ps1` is the legacy Windows
-  version. Wrap CI commands in `timeout`; a Playwright worker can hang on teardown, so kill only that process.
-- **Server load rule (owner, 2026-12-07):** there is no fixed worker count, but a full CI or multi-project E2E run
-  starts only while the 1-minute load (`uptime`) is at most 12; the queue script waits for that itself. When the load
-  is above 12, run only the focused specs you need.
+- **Server CPU rules (owner, 2026-12-07 21:42 UTC; they replace the old load-12 rule).** No fixed worker count, but
+  heavy runs are queued and every run is thread-capped:
+  1. Heavy runs (full CI, full or multi-spec Playwright suites, coverage runs, 10x/20x repeat or flake loops) go
+     only through the queue, one at a time for this project:
+     `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <task port> -r "$PWD" [-c '<command>']`
+     (default command `npm run ci`; `-s` prints the slots). Use that absolute path even if your worktree has an
+     older copy. Wrap commands in `timeout`; a Playwright worker can hang on teardown, so kill only that process.
+  2. Threads: Playwright at most `--workers=2` (`E2E_WORKERS`, default 2), Vitest at most `--maxWorkers=2`
+     (`vitest.config.ts` uses 1).
+  3. While building, check only what changed: `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh`
+     (Prettier and ESLint `--cache` on changed files, incremental `tsc`, `vitest related`). Full lint, typecheck and
+     CI run once, at the pre-review or pre-merge gate, through the queue.
+  4. Long loops and long WebKit runs under `nice -n 10` (the queue adds it). Run WebKit only where a check needs
+     Safari behaviour; use `chromium-landscape` otherwise.
+  5. E2E runs against one `npm run build:e2e` output served by `vite preview` (Playwright starts it); rebuild only
+     after source changes, never a dev server.
 - Playwright browsers live in `~/.cache/ms-playwright` (`npx playwright install chromium webkit`).
 - There is **no Mac and no Xcode**. Other projects (fitnessAppAttempt) run agents on this machine: use the ports your
   spec gives you, and keep `df -h /home` above 10 GB free (remove merged workspaces' `node_modules`).

@@ -25,10 +25,14 @@ priority: judge what the user sees, not only what the tests assert.
   revert only the fix's hunk by hand and say so. Before you commit, `git status --short` must show nothing but your
   review file.
 - Do not run the full CI: the fixer ran it at the end, on the branch merged with the integration branch (the last log
-  under `~/.local/state/NotEnoughNotes/ci-logs/b9-library-*`); read that log and record the stage results. Focused
-  Playwright runs (one spec on all projects) are allowed at any load (owner load rule) and run directly:
-  `E2E_PORT=5879 E2E_WORKERS=2 timeout 1800 npx playwright test e2e/library-layout.spec.ts`. If a Playwright worker
-  hangs on teardown after the last test, kill only that process.
+  under `~/.local/state/NotEnoughNotes/ci-logs/b9-library-*`); read that log and record the stage results. The
+  layout spec on all projects is a heavy run (owner CPU rules), so it goes through the queue, which runs one heavy
+  run at a time and adds `nice -n 10` (one command line, with
+  `NEN_MAIN=/home/kav1nraavii/orca/projects/NotEnoughNotes`):
+  `$NEN_MAIN/scripts/ci-slot.sh -p 5879 -r "$PWD" -c 'timeout 1800 npx playwright test e2e/library-layout.spec.ts'`.
+  Other focused runs: one spec,
+  `E2E_PORT=5879 E2E_WORKERS=2`, on `chromium-landscape` unless the check needs Safari behaviour. If a Playwright
+  worker hangs on teardown after the last test, kill only that process.
 
 ## Check
 

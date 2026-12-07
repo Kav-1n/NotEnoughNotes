@@ -333,12 +333,17 @@ The first Linux coordinator (Claude Sonnet 5.5) hands over to an Antigravity coo
 overrides sections 2, 3 and 9 where they differ.
 
 ### Machine and rules (now in force)
-- Linux, bash: `. scripts/env.sh`; CI only via `scripts/ci-slot.sh -p <port> -c 'timeout 2700 npm run ci'` (flock,
-  at most 2 runs, each started only at a 1-minute load <= 12; `-s` status). Push:
+- Linux, bash: `. scripts/env.sh`; heavy runs only via the main checkout's queue (one heavy run at a time,
+  `nice -n 10`; `-s` status; see the CPU rules below):
+  `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD" -c 'timeout 2700 npm run ci'`.
+  Push:
   `git push --no-verify origin <branch>` (gh over HTTPS works; workers never push). Git identity is
   set repo-locally (Kav1n). `AGENTS.md` Environment and `_build-common.md` Environment were rewritten for Linux.
-- Owner rules: the worker and CI caps were replaced on 2026-12-07 16:25 EST by the server load rule in `AGENTS.md`
-  (no fixed worker cap; full CI or E2E only at a 1-minute load <= 12, else focused specs only), disk > 10 GB free
+- Owner rules: the worker and CI caps were replaced on 2026-12-07 16:25 EST (no fixed worker cap), and the load-12
+  rule was replaced on 2026-12-07 21:42 UTC by the server CPU rules in `AGENTS.md` (queued heavy runs, Playwright
+  and Vitest at most 2 workers, changed-file checks while building, `nice` and WebKit only where needed, one
+  production build per E2E run; the shared server queue `/home/kav1nraavii/orca/shared/heavy.sh` comes from
+  fitnessAppAttempt's coordinator), disk > 10 GB free
   (`df -h /home`; 51 GB free now), remove `node_modules` of merged workspaces, never delete
   branches, never force-push the integration branch. **Codex is allowed for NotEnoughNotes** (Kavin, 2026-12-07);
   ChatGPT and Copilot are not. Codex hit its session limit and resets at 2026-12-07 23:15 UTC.

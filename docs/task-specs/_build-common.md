@@ -30,13 +30,28 @@ Drive. Today is 2026-12-07.
   revisions don't match `@playwright/test`, run `npx playwright install webkit chromium`.
 - Other worktrees and projects run dev servers and Playwright at the same time. Ports come from `scripts/port.ts`
   (5310-5809); use your task's fixed `E2E_PORT` from the spec.
-- **Server load rule (owner, 2026-12-07; the server is shared).** Run every `npm run ci`, `npm run e2e` and
-  multi-project Playwright run through the queue, from your worktree root:
-  `scripts/ci-slot.sh -p <your port> -c 'timeout 2700 npm run ci'` (`-c 'npm run ci -- --from e2e'` resumes from a
-  stage; `-s` lists the slots and the load). It runs at most 2 at once and starts a run only while the 1-minute load
-  (`uptime`) is at most 12, so it may wait. When the load is above 12, run only the focused specs you need. It sets
-  `E2E_WORKERS=2`; set it yourself on any other Playwright run. If a Playwright worker hangs on teardown after the
-  last test, kill only that process.
+- **Server CPU rules (owner, 2026-12-07 21:42 UTC; the server is shared and stays at 8 vCPU).** Run the main
+  checkout's scripts by absolute path from your worktree root, even if your worktree has older copies:
+  `NEN_MAIN=/home/kav1nraavii/orca/projects/NotEnoughNotes`.
+  1. **Heavy runs go through the queue, one at a time for this project:** full CI, full or multi-spec Playwright
+     suites, coverage runs and 10x/20x repeat or flake loops.
+     `$NEN_MAIN/scripts/ci-slot.sh -p <your port> -r "$PWD" -c 'timeout 2700 npm run ci'`
+     (`-c 'npm run ci -- --from e2e'` resumes from a stage; `-s` lists the slots). It may wait; give the waiting
+     command a long timeout. It adds `nice -n 10` and caps `E2E_WORKERS` at 2.
+  2. **Threads:** Playwright at most `--workers=2` (`E2E_WORKERS`, default 2); Vitest at most `--maxWorkers=2`
+     (`vitest.config.ts` uses 1; do not raise it).
+  3. **While building, check only what changed:** `$NEN_MAIN/scripts/check-changed.sh` (Prettier and ESLint
+     `--cache` on the files changed since the integration branch, incremental `tsc` for the four projects,
+     `vitest related` on the changed code; `-T` skips tsc, `-V` skips Vitest), plus the specific test files you are
+     working on. Full lint, typecheck and CI run once, at your pre-review gate (and again only after a fix), through
+     the queue.
+  4. **Focused Playwright runs** (one or two specs) run directly:
+     `E2E_PORT=<port> E2E_WORKERS=2 timeout 900 npx playwright test <spec> --project chromium-landscape`. Use a
+     WebKit project only where the check needs Safari behaviour, and run long WebKit runs and any loop under
+     `nice -n 10`.
+  5. **E2E serves one production build:** `npm run build:e2e` once, then Playwright starts `vite preview` on
+     `dist-e2e/`; rebuild only after source changes. Never run E2E against a dev server.
+  6. If a Playwright worker hangs on teardown after the last test, kill only that process.
 - Legacy `.ps1` / PowerShell instructions in older specs and briefs mean these bash equivalents.
 - No Docker, WSL, Mac or iPad. No logins of any kind (Google, GitHub, Apple): if something needs one, stop and
   report it.

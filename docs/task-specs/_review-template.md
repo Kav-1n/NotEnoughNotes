@@ -12,9 +12,12 @@ engineer who will maintain it.
 - Base: `{BASE}`. The change under review is `git diff {BASE}...HEAD` plus `git log {BASE}..HEAD`.
 - `node_modules` is installed. Start every shell with `. scripts/env.sh` from the worktree root (Linux, bash).
 - Other worktrees run Playwright at the same time. Use the `E2E_PORT` your brief gives you.
-- Full CI and multi-project E2E runs go only through `scripts/ci-slot.sh -p <port> -c '<command>'` (see
-  `_build-common.md`): at most 2 at once, started only while the 1-minute load is at most 12 (owner rule). When the
-  load is higher, run only the focused specs you need.
+- Server CPU rules (owner; full text in `_build-common.md`): heavy runs (full CI, full or multi-spec Playwright
+  suites, coverage, repeat loops) only through the queue, one at a time:
+  `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD" -c '<command>'`.
+  Reviews rely on focused runs: one or two specs, `E2E_WORKERS=2`, `--project chromium-landscape` unless the check
+  needs Safari behaviour; WebKit runs and loops under `nice -n 10`. The author's CI log is the full-suite evidence;
+  run a full CI only if the log is missing or stale.
 
 ## Hard rules
 - **Read-only** except one file: `docs/notes/{ID}-review.md`. Do not edit source, tests or configs; do not stash,
