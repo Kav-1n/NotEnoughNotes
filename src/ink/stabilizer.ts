@@ -12,7 +12,11 @@ export interface StabilizerParams {
   readonly dCutoff: number;
 }
 
-/** Time step used when consecutive samples share (or reverse) a timestamp: 1/4 ms. */
+/**
+ * Shortest time step: steps under 1/4 ms (shared, reversed or sub-grid timestamps) count as
+ * 1/4 ms, so the velocity estimate never divides by an underflowed step. Grid-snapped input
+ * (ink's 1/4 ms clock) only ever has 0 or ≥ 1/4 ms.
+ */
 export const MIN_DT_MS = 0.25;
 
 /**
@@ -76,7 +80,7 @@ export function stepStabilizer(
     state.t = t;
     return;
   }
-  const dtMs = t - state.t > 0 ? t - state.t : MIN_DT_MS;
+  const dtMs = t - state.t >= MIN_DT_MS ? t - state.t : MIN_DT_MS;
   const dts = dtMs / 1000;
   const ad = smoothing(params.dCutoff, dts);
   state.dx += ad * ((x - state.x) / dts - state.dx);
