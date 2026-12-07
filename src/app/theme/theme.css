@@ -1,0 +1,55 @@
+/*
+ * App-shell interaction & accessibility rules (`src/app/theme/theme.css`).
+ *
+ * NOTE (Coordinator Amendment 1 / B0t):
+ * `src/design/tokens.css` already emits `:root[data-reduce-transparency]:not([data-reduce-transparency='false'])`
+ * and `:root[data-contrast='more']` with the same variable declarations as their `@media` blocks.
+ * Never duplicate those root token overrides here.
+ */
+
+/* ADR-0006 §7: App root non-selection + touch-callout guard (page zoom stays enabled outside editor surface) */
+body {
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Re-enable native text selection and Apple Pencil Scribble inside real inputs & focused text boxes */
+input,
+textarea,
+[contenteditable='true'] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* High-contrast stronger focus ring (D2f R7) */
+@media (prefers-contrast: more) {
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--focus-ring-hc);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+}
+
+:root[data-contrast='more']
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--focus-ring-hc);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* ADR-0006 §9 Reduced motion: transform & opacity changes are instant; only color may transition */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-property: color, background-color, border-color, fill, stroke !important;
+  }
+}
+
+/* Palm guard attribute hook (D2f R12) */
+:root[data-pen-active='true'] [data-palm-guarded='true'] {
+  pointer-events: none;
+}

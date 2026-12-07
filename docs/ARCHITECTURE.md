@@ -102,7 +102,8 @@ rules):
 | `design/**` | B0 | generated `tokens.css`; tokens change only through `docs/design/tokens.json` |
 | `ink/**` | B1a | B1a owns all pure ink math (pens, erasers, shapes, lasso, codec v1, colour); B12 adds `ink/scribble.ts` |
 | `engine/**` core | B1b | camera, layout, input router, tiles, wet ink, overlay, spatial index, registries, actions, history wiring, traces |
-| `engine/tools/**`, `engine/selection/**` | B3 | |
+| `engine/tools/**` | B3 | |
+| `engine/selection/**` | B3s | lasso, selection state, selection bar, transforms |
 | `engine/palm/**`, `engine/gestures/**`, `engine/input/config.ts` | B12 | B1b ships a minimal 2-finger pan/pinch behind the same interface and creates `engine/input/config.ts` with only its own entries; B12 owns the file after B1b |
 | `model/**`, `storage/**`, `lib/ids`, `lib/scheduler` | B2 | |
 | `sync/**` | B11 (headless core: `drive/`, `format/`, `engine/`, `testing/`, `config.ts`, `index.ts`, the `auth/` types) | B11w adds the `sync/auth/` implementations, the sync chip, popover and Settings → Sync |
@@ -122,6 +123,7 @@ rules):
 > step 6 and the sync UI.
 > Amended 2026-12-07 (B11w rulings): new rows `app/slots/` and `app/status/toasts.ts` (U1) and `app/sync/**`
 > (B11w: sync UI, session, composition helpers, e2e hooks).
+> Amended 2026-12-07 (wave-3a amendments, S3): `engine/selection/**` is B3s's (lasso and selection split from B3).
 
 ## 3. State
 ADR-0002 §4 defines three kinds of state that are never mixed. Two persisted, device-only kinds sit beside them:
@@ -134,8 +136,11 @@ ADR-0002 §4 defines three kinds of state that are never mixed. Two persisted, d
 | **Device-only** | IndexedDB `meta` and `prefs` stores | device id, HLC, last notebook and page, camera per notebook, recents, panel state, 1-finger mode, palm overrides, hover preview, handedness, `penSeen`, edge protection, auth token, sync binding, model downloads, tutorial progress | never synced (ADR-0003 §9, ADR-0004 §5, ADR-0006 §10) |
 | **Derived** | IndexedDB `derived` and `search` | thumbnails, PDF text, recognition results, search index | disposable and rebuildable; `relaxed` durability; cleared first on quota errors |
 
-**Synced settings** are the `prefs` doc keys: `presets`, `toolbar`, `gestures`, `pencil`, `palette`, `defaults`.
+**Synced settings** are the `prefs` doc keys: `presets`, `toolbar`, `gestures`, `pencil`, `palette`, `defaults`,
+`textDefaults` (B5's typed-text defaults, a JSON LWW value parsed by B5; amended 2026-12-07).
 Accessors return defaults for missing or invalid keys and **never write defaults** ("Reset to defaults" deletes keys).
+A page entry's optional `bookmarkLabel` (at most 120 UTF-16 code units, LWW, independent of `bookmarked`) is
+content like the rest of the entry (ADR-0003 §2, amended 2026-12-07).
 
 ## 4. Threads and the ink-first scheduler
 > Amended 2026-12-06 (A4 F10): contact tokens, `sync` lane ahead of `prefetch`/`thumbnails`, starvation slice, thumbnail debounce, push-on-hide outside the scheduler.
@@ -338,6 +343,9 @@ function createOriginRegistry(): OriginRegistry;
 > Amended 2026-12-06 (A4 F5): `committed` message on `nen-docs`; sibling-tab commits reach the sync leader.
 > Amended 2026-12-06 (A4 F16): blob GC sentence fixed.
 > Amended 2026-12-06 (B2 spec): `exportState`, `gateRemoteApply` (the text guard); optional `createDocStore` deps.
+> Amended 2026-12-07 (B2 Amendment 7): `onBeforeFlush`, so B5's end-of-burst stamp is part of a hide flush.
+> Amended 2026-12-07 (B2 review, B2-fix): `applyRemote` resolves once its transaction commits and its messages are
+> posted; the in-memory apply follows, FIFO per doc behind the text guard. New problem code `storage.writeFailed`.
 
 ```ts
 interface LocalStore {                // typed stores (ADR-0003 §5) + the resilience wrapper
@@ -356,6 +364,7 @@ interface DocStore extends DocProvider {
   lastLocalAt(docId: DocId): Promise<HlcTimestamp | null>;  // newest userEdit op, compareHlc (ADR-0003 §4)
   exportState(docId: DocId): Promise<Uint8Array>;          // V2 state; a loaded doc's includes unsaved and deferred updates
   gateRemoteApply(gate: (docId: DocId) => boolean): Unsubscribe;  // text guard (§7.4); the ops append never waits
+  onBeforeFlush(cb: () => void): Unsubscribe;               // run first by every public flush() call
 }
 type DocsMessage =                                          // the nen-docs BroadcastChannel
   | { type: 'update'; docId: DocId; updateV2: Uint8Array }  // applied by other tabs with origin `tab`
@@ -382,8 +391,17 @@ interface BlobStore {
   lowers `compactedLocalThrough` or `lastLocalAt` (ADR-0003 §4, invariant 10).
 - Local blob GC runs in the compaction lane, under ADR-0003 §6 rules.
 - `createDocStore` also takes optional `frames` (a `FrameSource`, for tests), `migrations` and `onProblem`.
+- `onBeforeFlush`: the public `flush()` first calls every registered callback synchronously, in registration order,
+  then commits pending work; writes a callback makes to an open doc are part of that flush (coalescing never defers
+  them past it). The coalescing timer and compaction never run the callbacks. A throwing callback is caught and
+  reported like other non-fatal callback errors; the rest still run. A `flush()` from inside a callback joins the
+  flush in progress without running the callbacks again. Changes made while callbacks run apply from the next flush;
+  `destroy()` clears them. Every `DocStore` implementation and test double has the method.
 
 ### 6.4 `engine` (owner B1b)
+> Amended 2026-12-07 (wave-3a amendments, T1, J2, J4, J7, J8, S1): `EngineDeps.extensions`; `toolSettings` and
+> `gesture` topics; install stubs for `tools/`, `selection/` and `gestures/`.
+
 ```ts
 function createEngine(deps: EngineDeps): Engine;
 interface EngineDeps {
@@ -392,6 +410,7 @@ interface EngineDeps {
   docs: DocProvider;                              // implemented by storage's DocStore
   tools: ToolRegistry; backgrounds: PageBackgroundRegistry; items: ItemKindRegistry;
   strokeFilters: StrokeFilterRegistry;            // §6.5; B12 registers scribble-to-erase
+  extensions: EngineExtensionRegistry;            // §6.5; per-engine extensions (B5's text editing)
   actions: ActionRegistry;                        // the engine registers its actions; removes them on destroy
   bridge: PlatformBridge;
   prefs: PrefsAccessor;                           // synced: presets, gestures, pencil, palette
@@ -411,7 +430,8 @@ interface Engine {
   subscribe(topic: EngineTopic, cb: () => void): Unsubscribe;
   getSnapshot<K extends EngineTopic>(topic: K): EngineSnapshots[K];
 }
-type EngineTopic = 'tool' | 'selection' | 'history' | 'page' | 'viewport' | 'status';  // viewport ≤ 10 Hz
+type EngineTopic = 'tool' | 'selection' | 'history' | 'page' | 'viewport' | 'status'  // viewport ≤ 10 Hz
+  | 'toolSettings' | 'gesture';                    // plus marked owner blocks (B1b item 2)
 interface DeviceSettings {                        // engine-defined; values clamped to engine/input/config ranges
   readonly oneFingerMode: 'scroll' | 'draw' | 'nothing';
   readonly palm: Partial<PalmThresholds>;
@@ -425,9 +445,16 @@ interface DeviceSettings {                        // engine-defined; values clam
 Commands are not methods: the engine registers actions (`history.undo`, `tool.select:<id>`, `view.zoomFit`, …) and
 the UI invokes them through the registry.
 
+**Install stubs.** B1b creates `engine/tools/index.ts` (`installTools`, B3), `engine/selection/index.ts`
+(`installSelection`, B3s) and `engine/gestures/index.ts` (`installGestures`, B12), each returning `null` until its
+owner replaces the file. `createEngine` calls each once, treats `null` as not installed and runs each install's
+`destroy()` from `engine.destroy()`; the env types are B1b item 1. The `Engine` interface gains no member.
+
 ### 6.5 Registries (types in `engine/registries`, owner B1b)
 > Amended 2026-12-06 (A4 F11): `ExportItem` and `ExportEnv` defined.
 > Amended 2026-12-07 (wave-3a rulings): stroke-end filters, so B12's scribble-to-erase needs no change to B3's pens.
+> Amended 2026-12-07 (wave-3a amendments, T1, T3, T18, B3s-12, N3, J8): `EngineExtensionRegistry`; `ItemEnv`;
+> `ItemKind.capture?`, `prepareClone?` and `onTap?`; `ToolContext.engine` and `emitGesture`; a background stack.
 
 ```ts
 interface ToolRegistry { register(id: ToolId, factory: (ctx: ToolContext) => Tool): Unsubscribe; ids(): ToolId[] }
@@ -440,12 +467,18 @@ interface ToolContext {
   haptic(kind: 'alignment' | 'pathCompleted', at: Point): void;   // bridge, or the web opacity pulse
   strings: EngineStrings;
   strokeEnd: { run(c: StrokeEndCandidate): boolean };   // true: a filter consumed the stroke, nothing commits
+  engine: Engine;                                  // read snapshots and subscribe
+  emitGesture(event: GestureEvent): void;          // feeds the 'gesture' topic (B1b item 2)
 }
 interface StrokeFilterRegistry {
   register(id: string, factory: (ctx: ToolContext) => StrokeEndFilter): Unsubscribe; ids(): string[];
 }
 interface StrokeEndFilter { onStrokeEnd(c: StrokeEndCandidate): boolean; destroy?(): void }
 interface StrokeEndCandidate { pageId: string; toolId: ToolId; data: StrokeData; bounds: Rect }  // page pt
+interface EngineExtensionRegistry {               // id rules as StrokeFilterRegistry
+  register(id: string, factory: (ctx: EngineExtensionContext) => EngineExtension): Unsubscribe; ids(): string[];
+}
+interface EngineExtension { destroy(): void }
 interface Tool {
   onPointerDown(p: ToolPointer): void;
   onPointerMove(p: ToolPointer): void;             // p.samples = coalesced, p.predicted = predicted
@@ -457,6 +490,7 @@ interface Tool {
   deactivate(): void;
 }
 interface PageBackgroundRegistry { register(kind: 'template' | 'pdf', factory: BackgroundFactory): Unsubscribe }
+                                                // a stack per kind: newest wins, Unsubscribe restores the previous
 interface BackgroundFactory { create(env: BackgroundEnv): PageBackground }      // one per engine
 interface PageBackground {
   render(ctx: Ctx2D, page: PageRecord, tile: TileView): 'done' | 'pending';    // pending: env.invalidate later
@@ -473,6 +507,15 @@ interface ItemKind {                                  // stateless descriptor (c
   mount?(el: HTMLElement, item: ItemRecord, env: ItemEnv): { update(item: ItemRecord): void; unmount(): void };
   transform(item: ItemRecord, m: Matrix): ItemPatch;  // baked on release (ADR-0002 §8)
   exportPart(item: ItemRecord, env: ExportEnv): Promise<ExportItem>;   // used by features/export
+  capture?(item: ItemRecord, page: PageAccessor): unknown;            // at copy, cut, duplicate, move; before delete
+  prepareClone?(item: ItemRecord, o: { notebookId: string; registerAsset: RegisterAsset; // B2's notebook member
+    payload: unknown }): Promise<CreateItemInput>;  // every paste, duplicate or move, same notebook too
+  onTap?(item: ItemRecord, at: Point, ctx: ActionContext, env: ItemEnv): boolean;   // at in page pt; true: consumed
+}
+interface ItemEnv {
+  engine: Engine; pageId: string; notebookId: string;
+  tone(): 'light' | 'dark' | 'unknown'; readOnly(): boolean; page: PageAccessor;
+  subscribe(cb: () => void): Unsubscribe;          // fires when tone() or readOnly() changes
 }
 type ExportItem =
   | { kind: 'image'; sha256: string; mime: 'image/jpeg' | 'image/png'; frame: Frame; crop: NormRect | null }
@@ -487,7 +530,19 @@ interface ExportEnv {
 `Range.getClientRects()` at zoom 1 (§7.8); B5 defines its fields with B7. Stored images are already JPEG or PNG
 (import re-encodes, ADR-0005 §3 and §7). Kinds without an `exportPart` are not exported.
 
+**Engine extensions.** Factories run once per engine, in registration order, after the engine registers its own
+actions and before `mount()` resolves; `destroy()` runs in reverse order before docs are released; a throw is caught
+and logged; a later registration applies only to later engines. `EngineExtensionContext` is B1b item 16 (no `emit`,
+no tool activation besides `tools.select`). **Item hooks.** B1b gives each `dom` item one host element in the page's
+`.text-layer` and passes the same `ItemEnv` to `render?` and `mount?`; `pages.itemEnv(pageId)` is `null` while the
+page is unmounted. `capture?` returns an opaque payload (a text item's is its fragment as Yjs update bytes) that B3s
+hands back to `prepareClone?`; kinds without `prepareClone?` get a same-notebook record clone and are skipped
+across notebooks. B3s's tap routing (`selection.selectAt`) calls the hit kind's `onTap?` first; `true` stops it
+(B5 links and text editing).
+
 ### 6.6 Actions (`engine/actions`, owner B1b; keymap B12)
+> Amended 2026-12-07 (wave-3a amendments, T17, N2): `ActionContext.point` is in client coordinates (ADR-0006 §5).
+
 `Action` and `ActionContext` are exactly ADR-0006 §5. The registry:
 ```ts
 interface ActionRegistry {
@@ -527,7 +582,9 @@ There is no shared "feature context" type. Features never import `sync`; anythin
 `deps` (for example `requestBlob`). `install()` registers actions, tool factories and item kinds whose heavy
 implementation (TipTap, pdf.js, pdf-lib, ORT) loads with `import()` the first time it is needed, and workers are
 created only through the `createWorker` factories `app/compose` passes in. `engine` and the built-in tools load with
-the lazy editor route chunk, so Library JS stays within its 200 KB gz budget (ADR-0007 §7).
+the lazy editor route chunk, so Library JS stays within its 200 KB gz budget (ADR-0007 §7). `@tiptap/*` and
+`prosemirror-*` load only through B5's literal `import()` (`loadTextEditor()`); B5's eager code, static renderer and
+engine extension import neither (T12, amended 2026-12-07).
 
 ### 6.8 Sync, platform and audio
 > Amended 2026-12-06 (A4 F14): `completeAuthRedirect` is purely local; verification is asynchronous.
@@ -819,7 +876,7 @@ Each invariant has tests named after it; Q3 attacks them with fault injection.
 | `model` | merge convergence in any delivery order, no lost strokes, undo∘redo identity, migrations converge, accessors on garbage | Vitest, fast-check | 85 / 80 | B2 |
 | `storage` | crash points, `UnknownError`/`InvalidStateError`/close/quota injection, compaction vs concurrent tab | Vitest, `fake-indexeddb` | 85 / 80 | B2 |
 | `sync` | multi-device simulation with random interleavings, duplicates, crashes and network failures | Vitest, `FakeDrive`, fast-check | 85 / 80 | B11 |
-| `engine` | gesture state machine and palm rules on both sides of every threshold; renderer draw calls; trace replay; pixels at known points | Vitest, recording context, harness + Playwright `pen`/`fingers` | 75 / 65 | B1b, B3, B12 |
+| `engine` | gesture state machine and palm rules on both sides of every threshold; renderer draw calls; trace replay; pixels at known points | Vitest, recording context, harness + Playwright `pen`/`fingers` | 75 / 65 | B1b, B3, B3s, B12 |
 | `features/*` | static text DOM = ProseMirror `DOMSerializer` (property); export determinism; PDF import limits; recognition pipeline; audio chunk recovery | Vitest, Playwright | 75 / 65 | B4–B8, B10 |
 | `ui`, `app`, `platform` | component tests; user flows; axe in light and dark; reduced motion; `@layout` at 320/507/1024/1366; `@desktop` | Vitest (jsdom), Playwright, `FakeBridge` | 60 / 50 | U1, B9, B11w, B13, B14 |
 | Gates outside `ci` | latency and frame budgets (Q1), accessibility (Q2), data-loss audit (Q3), security (S1), visual baselines (V1), real iPad (H1) | `npm run bench`, traces, checklists | — | Q1, Q2, Q3, S1, V1, H1 |
@@ -847,14 +904,15 @@ flowchart LR
   B2 --> B11["B11 Drive sync core"]
   U1 --> B11
   U1 --> B14["B14 PWA shell"]
-  B1b --> B3["B3 tools, selection, toolbar"]
+  B1b --> B3["B3 tools, presets, toolbar"]
+  B1b --> B3s["B3s lasso and selection"]
   B1b --> B4["B4 pages, templates, thumbnails"]
   B1b --> B5["B5 text"]
   B1b --> B6["B6 images"]
   B1b --> B8["B8 audio"]
   B1b --> B12["B12 palm, gestures, keymap"]
   B4 --> B7["B7 PDF and export"]
-  B3 --> B10["B10 search and recognition"]
+  B3s --> B10["B10 search and recognition"]
   B5 --> B10
   B3 --> B13["B13 settings, onboarding, Welcome"]
   B5 --> B13
@@ -873,6 +931,8 @@ flowchart LR
 > Amended 2026-12-06 (B2w): wave 1.5 task B2w (after B2 and U1) precedes every wave-2 task.
 > Amended 2026-12-06 (B11 split): B11 is the headless sync core (wave 2); B11w (wave 3a, after B11, B9 and B14) adds
 > sign-in, wiring and the sync UI; B13 depends on B11w instead of B11.
+> Amended 2026-12-07 (wave-3a amendments, S3): B3s (lasso, selection, wave 3a, after B1b) split from B3; the edge
+> B3 → B10 becomes B3s → B10 (convert to text acts on a selection).
 
 B7 needs B5 (PDF-2 exports typed text as selectable text) and B9 (PDF-1 imports from the Library); B10 needs B9
 (SRCH-1 searches from the Library). B13 needs B11w (SET-2 sync status) and B12 (ONB-1 exercises use 2-/3-finger undo
@@ -885,7 +945,7 @@ wave: every new predecessor (B5, B9, B11w, B12) is in an earlier wave than its s
 | 1 | **B1a** ink math (pure `ink/`: samples, One Euro streaming = batch, vendored perfect-freehand with `algorithmVersion`, pens, ShortStraw shapes, geometry, hit-testing, lasso, precise erase, codec v1, OKLCH colour, quantisation) · **B2** model, storage, history, `lib/ids`, `lib/scheduler`, seed mechanism, resilience, `sync`/`blobSync` stores, `applyRemote`, `lastLocalAt`, purge fields · **U1** UI components, app shell (router, layout, width classes, theme, splash, live region), strings catalog, presentational toolbar, `platform/` web bridge and `FakeBridge` | B0 merged (U1 also needs D2 accepted) |
 | 1.5 | **B2w** storage boot and composition wiring (`app/services`: boot steps 1, 3, 4, composition steps 1, 2, 7, storage status feeds, *Can't save* handlers, persistence request, blob GC and purge reconcile at boot, flush on hide, `SYNC-1` launch E2E, device-only settings store) | B2 and U1 merged |
 | 2 | **B1b** engine core (camera, layout and virtualisation, input router with pen/mouse/wheel and minimal 2-finger pan/pinch, tiles and pool, wet ink and prediction, overlay, rbush, registries, actions, history wiring, traces, harness, editor route, a basic ballpoint tool) · **B9** library · **B11** headless sync core (Drive client, container format, push, pull, snapshots, blobs, purge sweep, leadership, status store, `FakeDrive` and the multi-device simulator; no UI, no live Google) · **B14** PWA shell | their inputs merged |
-| 3a | **B3** tools, selection, presets, toolbar binding · **B4** pages, templates, thumbnail service · **B5** text · **B12** palm shield, gestures, keymap, Test Pad, Pencil events · **B11w** sign-in (`AuthProvider`, `completeAuthRedirect`), composition step 6, push-on-hide wiring, sync chip, popover, Settings → Sync, problem feed, SP1 live OAuth spike (needs the user's Google Cloud client) | B1b merged (B11w: B11, B9 and B14 merged) |
+| 3a | **B3** tools, presets, toolbar binding · **B3s** lasso, selection, selection bar, transforms · **B4** pages, templates, thumbnail service · **B5** text · **B12** palm shield, gestures, keymap, Test Pad, Pencil events · **B11w** sign-in (`AuthProvider`, `completeAuthRedirect`), composition step 6, push-on-hide wiring, sync chip, popover, Settings → Sync, problem feed, SP1 live OAuth spike (needs the user's Google Cloud client) | B1b merged (B11w: B11, B9 and B14 merged) |
 | 3b | **B6** images · **B7** PDF import and export · **B8** audio · **B10** search, recognition, convert to text · **B13** settings, onboarding, Welcome content | their inputs merged |
 | 4 | Q1, Q2, Q3, S1, V1, then H1 | features complete |
 
@@ -937,3 +997,10 @@ and with the user's OK.
   `app/status/toasts.ts` (U1, the one toast queue) and `app/sync/**` (B11w: sync UI, session, composition helpers,
   e2e hooks), where B11w's UI code lives. §5 and §7.6 unchanged: B11's engine already runs the purge sweep after
   every pull, and `canCollect` is a B2w/B11w seam detail (B2w §2).
+- 2026-12-07 · coordinator (wave-3a amendments) · §2, §3, §6.3–§6.7, §11, §12 · `engine/selection/**` and the
+  selection work are B3s's (S3; B3s → B10 replaces B3 → B10); synced `textDefaults` and page `bookmarkLabel` (B2
+  Amendment 6); `DocStore.onBeforeFlush` (B2 Amendment 7); `EngineDeps.extensions` and `EngineExtensionRegistry`
+  (T1); `toolSettings` and `gesture` topics and install stubs (J2, J4, J7, J8, S1); `ToolContext.engine` and
+  `emitGesture`; `ItemEnv` and `ItemKind.capture?`, `prepareClone?` (payload, `CreateItemInput`) and `onTap?` with
+  `env` (T3, T18, B3s-12); a background stack per kind (N3); `ActionContext.point` in client coordinates (T17, N2);
+  TipTap and ProseMirror only in B5's lazy chunk (T12).

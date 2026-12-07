@@ -28,6 +28,11 @@ interface NenHarnessHooks {
   clearEvents: () => void;
 }
 
+/**
+ * Global E2E test hooks interface (`window.__nen`).
+ * Later tasks augment this interface via `declare global { interface NenTestHooks { ... } }`
+ * in their own E2E-only files and never edit `src/vite-env.d.ts` after U1.
+ */
 interface NenTestHooks {
   readonly ready: Promise<void>;
   readonly build: {

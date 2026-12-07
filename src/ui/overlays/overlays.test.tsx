@@ -1,0 +1,553 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LiveRegion, resetLiveRegion } from '@/ui/a11y';
+import {
+  closeTopOverlay,
+  computePopoverPosition,
+  ContextMenu,
+  Dialog,
+  EmptyState,
+  OverlayHost,
+  Popover,
+  ProgressIndicator,
+  resetOverlayStack,
+  Sheet,
+  ToastPill,
+} from './index';
+
+afterEach(() => {
+  cleanup();
+  resetOverlayStack();
+  resetLiveRegion();
+  vi.useRealTimers();
+});
+
+describe('src/ui/overlays — OverlayHost, focus return, Escape & closeTopOverlay', () => {
+  it('moves focus into Sheet, closes on Escape unless defaultPrevented, and returns focus to invoker', () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <OverlayHost />
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(true);
+            }}
+          >
+            Open sheet
+          </button>
+          <Sheet
+            open={open}
+            onClose={() => {
+              setOpen(false);
+            }}
+            title="Export & share"
+          >
+            <p>Read-only body without buttons</p>
+          </Sheet>
+        </>
+      );
+    }
+
+    render(<Harness />);
+    expect(closeTopOverlay()).toBe(false);
+
+    const trigger = screen.getByRole('button', { name: 'Open sheet' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: 'Export & share' });
+    expect(dialog).toBeTruthy();
+    // m5: scrollable body without focusable children gets role="region" + tabindex="0"
+    const bodyRegion = screen.getByRole('region', { name: 'Export & share' });
+    expect(bodyRegion.getAttribute('tabindex')).toBe('0');
+
+    // Escape with defaultPrevented does NOT close
+    const prevented = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    prevented.preventDefault();
+    act(() => {
+      document.dispatchEvent(prevented);
+    });
+    expect(screen.getByRole('dialog', { name: 'Export & share' })).toBeTruthy();
+
+    // Unprevented Escape closes and restores focus to trigger
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // Re-open and close programmatically via closeTopOverlay() (B12 contract)
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    act(() => {
+      expect(closeTopOverlay()).toBe(true);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Popover positions toward non-writing side (R12) and renders as Sheet at compact', () => {
+    const anchor = { left: 500, top: 60, right: 544, bottom: 104, width: 44, height: 44 };
+    const rightHandPos = computePopoverPosition(anchor, 'right', 1180, 820, 320);
+    const leftHandPos = computePopoverPosition(anchor, 'left', 1180, 820, 320);
+    expect(Number.parseInt(String(rightHandPos.insetInlineStart), 10)).toBeLessThan(
+      Number.parseInt(String(leftHandPos.insetInlineStart), 10),
+    );
+
+    const onClose = vi.fn();
+    render(
+      <Popover open onClose={onClose} title="Pen options" compact>
+        <p>Body</p>
+      </Popover>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Pen options' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('data-sheet-detent')).toBe('medium');
+  });
+
+  it('ContextMenu uses roving focus (single tab stop in menu), renders bottomSlot outside role="menu" inside a named group, and invokes selection (F4)', () => {
+    const onCut = vi.fn();
+    const onDelete = vi.fn();
+    const onClose = vi.fn();
+    const onFooter = vi.fn();
+
+    render(
+      <ContextMenu
+        open
+        onClose={onClose}
+        label="Actions"
+        header="MATH 204"
+        groups={[
+          {
+            id: 'edit',
+            label: 'Edit',
+            items: [
+              { id: 'cut', label: 'Cut', icon: 'scissors', shortcut: '⌘X', onSelect: onCut },
+              { id: 'copy', label: 'Copy', icon: 'copy', disabled: true, onSelect: vi.fn() },
+              { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: onDelete },
+            ],
+          },
+        ]}
+        bottomSlot={
+          <button type="button" onClick={onFooter}>
+            Reset zoom
+          </button>
+        }
+        bottomSlotLabel="Zoom"
+      />,
+    );
+
+    const menu = screen.getByRole('menu', { name: 'Actions' });
+    const cut = screen.getByRole('menuitem', { name: 'Cut' });
+    const del = screen.getByRole('menuitem', { name: 'Delete' });
+    const footerBtn = screen.getByRole('button', { name: 'Reset zoom' });
+
+    // bottomSlot lives OUTSIDE role="menu", inside a named role="group"
+    expect(menu.contains(footerBtn)).toBe(false);
+    const footerGroup = screen.getByRole('group', { name: 'Zoom' });
+    expect(footerGroup.contains(footerBtn)).toBe(true);
+
+    // Exactly ONE tab stop inside role="menu" (starts on first item)
+    const tabStops = Array.from(menu.querySelectorAll<HTMLElement>('[tabindex="0"]'));
+    expect(tabStops).toEqual([cut]);
+    expect(del.getAttribute('tabindex')).toBe('-1');
+
+    // ArrowDown skips disabled item, moves focus & tabIndex=0 to Delete
+    cut.focus();
+    fireEvent.keyDown(cut, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(del);
+    expect(Array.from(menu.querySelectorAll<HTMLElement>('[tabindex="0"]'))).toEqual([del]);
+    expect(cut.getAttribute('tabindex')).toBe('-1');
+
+    // Home returns to Cut, End jumps to Delete
+    fireEvent.keyDown(del, { key: 'Home' });
+    expect(document.activeElement).toBe(cut);
+    fireEvent.keyDown(cut, { key: 'End' });
+    expect(document.activeElement).toBe(del);
+
+    fireEvent.click(del);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('Dialog places initial focus on Cancel when destructive and confirms safely', () => {
+    const onClose = vi.fn();
+    const onConfirm = vi.fn();
+
+    render(
+      <Dialog
+        open
+        destructive
+        onClose={onClose}
+        onConfirm={onConfirm}
+        title="Empty Trash permanently?"
+        body="This removes 3 items."
+        confirmLabel="Empty Trash"
+      />,
+    );
+
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(cancelBtn);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Empty Trash' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('ToastPill announces politely, enforces >= 8s for action toasts, and pauses on hover/focus (R11)', () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    const onRestore = vi.fn();
+
+    render(
+      <>
+        <LiveRegion />
+        <ToastPill
+          open
+          message="MATH 204 was moved to Trash on another device"
+          tone="warning"
+          durationMs={2000}
+          action={{ label: 'Restore', onAction: onRestore }}
+          onDismiss={onDismiss}
+        />
+      </>,
+    );
+
+    // Announced via polite live region, never role="alert"
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status').textContent.replaceAll('\u200B', '')).toBe(
+      'MATH 204 was moved to Trash on another device',
+    );
+
+    // Enforces >= 8000ms even though durationMs=2000 was passed
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    // Hover pauses countdown indefinitely
+    const toast = screen.getByTestId('nen-toast-pill');
+    fireEvent.mouseEnter(toast);
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    // Mouse leave resumes remaining 3000ms
+    fireEvent.mouseLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(2500);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    // Focus pauses again
+    const restoreBtn = screen.getByRole('button', { name: 'Restore' });
+    fireEvent.focus(restoreBtn);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    fireEvent.blur(restoreBtn);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('EmptyState and ProgressIndicator render accessible semantics', () => {
+    render(
+      <>
+        <EmptyState
+          icon="folder-open"
+          title="This folder is empty"
+          body="Start a fresh notebook."
+        />
+        <ProgressIndicator label="Exporting PDF" value={60} showLabel />
+        <ProgressIndicator label="Syncing" />
+      </>,
+    );
+
+    expect(screen.getByRole('heading', { level: 2, name: 'This folder is empty' })).toBeTruthy();
+    const bars = screen.getAllByRole('progressbar');
+    expect(bars.length).toBe(2);
+    expect(bars[0]?.getAttribute('aria-valuenow')).toBe('60');
+    expect(bars[1]?.getAttribute('aria-valuenow')).toBeNull();
+  });
+
+  it('F1: Sheet, Popover, Dialog, and ContextMenu preserve focus and latest onClose across parent re-renders', () => {
+    const closeTags: string[] = [];
+
+    function OverlayReRenderHarness({
+      kind,
+    }: {
+      readonly kind: 'sheet' | 'popover' | 'dialog' | 'menu';
+    }) {
+      const [open, setOpen] = useState(true);
+      const [tick, setTick] = useState(0);
+      const currentTick = tick;
+      const handleClose = (): void => {
+        closeTags.push(`${kind}:${String(currentTick)}`);
+        setOpen(false);
+      };
+
+      return (
+        <>
+          <OverlayHost />
+          <button
+            type="button"
+            data-testid="bump"
+            onClick={() => {
+              setTick((n) => n + 1);
+            }}
+          >
+            Bump
+          </button>
+          {kind === 'sheet' ? (
+            <Sheet open={open} onClose={handleClose} title="Export sheet">
+              <button type="button">Action 1</button>
+              <button type="button">Action 2</button>
+            </Sheet>
+          ) : null}
+          {kind === 'popover' ? (
+            <Popover open={open} onClose={handleClose} title="Pen popover" compact={false}>
+              <button type="button">First control</button>
+              <button type="button">Second control</button>
+            </Popover>
+          ) : null}
+          {kind === 'dialog' ? (
+            <Dialog
+              open={open}
+              onClose={handleClose}
+              onConfirm={() => undefined}
+              title="Confirm action"
+              body="Are you sure?"
+              confirmLabel="Proceed"
+            />
+          ) : null}
+          {kind === 'menu' ? (
+            <ContextMenu
+              open={open}
+              onClose={handleClose}
+              label="Item actions"
+              groups={[
+                {
+                  id: 'g',
+                  items: [
+                    { id: 'one', label: 'First item', onSelect: () => undefined },
+                    { id: 'two', label: 'Second item', onSelect: () => undefined },
+                  ],
+                },
+              ]}
+            />
+          ) : null}
+        </>
+      );
+    }
+
+    const secondControlLabel: Record<'sheet' | 'popover' | 'dialog' | 'menu', string> = {
+      sheet: 'Action 1', // 1st control is sheet Close button; 2nd is Action 1
+      popover: 'Second control',
+      dialog: 'Proceed',
+      menu: 'Second item',
+    };
+
+    for (const kind of ['sheet', 'popover', 'dialog', 'menu'] as const) {
+      cleanup();
+      resetOverlayStack();
+      render(<OverlayReRenderHarness kind={kind} />);
+
+      const secondCtrl =
+        kind === 'menu'
+          ? screen.getByRole('menuitem', { name: secondControlLabel[kind] })
+          : screen.getByRole('button', { name: secondControlLabel[kind] });
+      secondCtrl.focus();
+      expect(document.activeElement).toBe(secondCtrl);
+
+      // Re-render parent 3 times with fresh inline onClose closures
+      const bump = screen.getByTestId('bump');
+      fireEvent.click(bump);
+      fireEvent.click(bump);
+      fireEvent.click(bump);
+
+      // Focus must remain on the second control
+      expect(document.activeElement).toBe(secondCtrl);
+
+      // Escape invokes the LATEST onClose (tick === 3)
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+      expect(closeTags[closeTags.length - 1]).toBe(`${kind}:3`);
+    }
+  });
+
+  it('F1: Dialog stacked over Sheet keeps stack order when only Sheet parent re-renders and restores each invoker', () => {
+    const closedOrder: string[] = [];
+
+    function StackedHarness() {
+      const [sheetOpen, setSheetOpen] = useState(false);
+      const [sheetTick, setSheetTick] = useState(0);
+      const [dialogOpen, setDialogOpen] = useState(false);
+
+      return (
+        <>
+          <OverlayHost />
+          <button
+            type="button"
+            onClick={() => {
+              setSheetOpen(true);
+            }}
+          >
+            Open Sheet
+          </button>
+          <button
+            type="button"
+            data-testid="bump-sheet"
+            onClick={() => {
+              setSheetTick((n) => n + 1);
+            }}
+          >
+            Bump Sheet
+          </button>
+          <Sheet
+            open={sheetOpen}
+            onClose={() => {
+              closedOrder.push(`sheet:${String(sheetTick)}`);
+              setSheetOpen(false);
+            }}
+            title="Parent Sheet"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setDialogOpen(true);
+              }}
+            >
+              Open Dialog
+            </button>
+          </Sheet>
+          <Dialog
+            open={dialogOpen}
+            onClose={() => {
+              closedOrder.push('dialog');
+              setDialogOpen(false);
+            }}
+            onConfirm={() => undefined}
+            title="Child Dialog"
+            body="Delete?"
+            confirmLabel="Delete"
+          />
+        </>
+      );
+    }
+
+    render(<StackedHarness />);
+    const openSheetBtn = screen.getByRole('button', { name: 'Open Sheet' });
+    openSheetBtn.focus();
+    fireEvent.click(openSheetBtn);
+
+    const openDialogBtn = screen.getByRole('button', { name: 'Open Dialog' });
+    openDialogBtn.focus();
+    fireEvent.click(openDialogBtn);
+
+    // Re-render only Sheet's parent state (fresh inline onClose on Sheet)
+    fireEvent.click(screen.getByTestId('bump-sheet'));
+    fireEvent.click(screen.getByTestId('bump-sheet'));
+
+    // First Escape closes Dialog (NOT Sheet) and returns focus to Open Dialog button
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    });
+    expect(closedOrder).toEqual(['dialog']);
+    expect(document.activeElement).toBe(openDialogBtn);
+
+    // Re-open Dialog, bump Sheet again, verify closeTopOverlay() also closes Dialog first then Sheet
+    fireEvent.click(openDialogBtn);
+    fireEvent.click(screen.getByTestId('bump-sheet'));
+
+    act(() => {
+      expect(closeTopOverlay()).toBe(true);
+    });
+    expect(closedOrder).toEqual(['dialog', 'dialog']);
+    expect(document.activeElement).toBe(openDialogBtn);
+
+    act(() => {
+      expect(closeTopOverlay()).toBe(true);
+    });
+    expect(closedOrder).toEqual(['dialog', 'dialog', 'sheet:3']);
+    expect(document.activeElement).toBe(openSheetBtn);
+  });
+
+  it('P3: ContextMenu starts roving tabIndex on first enabled item when first item is disabled, and keeps index 0 tab stop when all items are disabled', () => {
+    const onClose = vi.fn();
+
+    // Case 1: first item disabled -> initial tab stop lands on first enabled item ("Duplicate")
+    const { rerender } = render(
+      <OverlayHost>
+        <ContextMenu
+          open
+          onClose={onClose}
+          label="Notebook actions"
+          groups={[
+            {
+              id: 'actions',
+              items: [
+                { id: 'rename', label: 'Rename', disabled: true, onSelect: () => undefined },
+                { id: 'dup', label: 'Duplicate', onSelect: () => undefined },
+                { id: 'del', label: 'Delete', danger: true, onSelect: () => undefined },
+              ],
+            },
+          ]}
+        />
+      </OverlayHost>,
+    );
+
+    const rename = screen.getByRole('menuitem', { name: 'Rename' });
+    const dup = screen.getByRole('menuitem', { name: 'Duplicate' });
+    const del = screen.getByRole('menuitem', { name: 'Delete' });
+
+    expect(rename.tabIndex).toBe(-1);
+    expect(dup.tabIndex).toBe(0);
+    expect(del.tabIndex).toBe(-1);
+    expect(document.activeElement).toBe(dup);
+
+    // ArrowDown moves to Delete and wraps back to Duplicate (skipping disabled Rename)
+    fireEvent.keyDown(dup, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(del);
+    expect(del.tabIndex).toBe(0);
+    expect(dup.tabIndex).toBe(-1);
+
+    fireEvent.keyDown(del, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(dup);
+
+    // Case 2: every item disabled -> keeps exactly one tab stop on the first item
+    rerender(
+      <OverlayHost>
+        <ContextMenu
+          open
+          onClose={onClose}
+          label="Notebook actions"
+          groups={[
+            {
+              id: 'actions',
+              items: [
+                { id: 'rename', label: 'Rename', disabled: true, onSelect: () => undefined },
+                { id: 'dup', label: 'Duplicate', disabled: true, onSelect: () => undefined },
+              ],
+            },
+          ]}
+        />
+      </OverlayHost>,
+    );
+
+    const menu = screen.getByRole('menu', { name: 'Notebook actions' });
+    const stops = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
+      (el) => el.tabIndex === 0,
+    );
+    expect(stops).toEqual([screen.getByRole('menuitem', { name: 'Rename' })]);
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' }).tabIndex).toBe(-1);
+  });
+});

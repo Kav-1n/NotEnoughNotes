@@ -34,7 +34,7 @@ also its Yjs `guid`:
 | `lib` | user | folders, notebook entries (title, folder, order, cover, tags, star, trash state), tags |
 | `nb:<notebookId>` | notebook | page list (order, size, template, paper, PDF reference, soft delete), recordings, asset registry, notebook defaults |
 | `pg:<pageId>` | page with content | strokes, images, text boxes |
-| `prefs` | user | synced preferences: tool presets, toolbar layout, gesture map, Pencil actions, palette, new-notebook defaults |
+| `prefs` | user | synced preferences: tool presets, toolbar layout, gesture map, Pencil actions, palette, new-notebook defaults, text defaults |
 
 - A page doc is created lazily on the page's first content. A page without a doc is a blank page (template only).
 - **All persisted and transmitted Yjs data uses update format V2** (`updateV2` event, `applyUpdateV2`,
@@ -66,6 +66,8 @@ also its Yjs `guid`:
 ### 2. Schemas (owned by `model/`, accessed only through typed accessors)
 > Amended 2026-12-06 (A4 F3): items carry `edits` and a causal `deleted` tombstone; a concurrent edit beats a delete, and text survives a delete.
 > Amended 2026-12-06 (A4 F4): notebook entries may carry `recoveredFrom` (§10).
+> Amended 2026-12-07 (wave-3a amendments, B2 Amendment 6, T5): page entries may carry `bookmarkLabel`; `prefs`
+> gains `textDefaults`.
 
 Raw Yjs types are visible only in `model`, `storage`, `sync`, `engine` and `features/text` (ADR-0002 §2). All other
 code uses the accessors. **Every value read from a doc is untrusted** (it may come from a buggy or newer device):
@@ -92,8 +94,11 @@ accessors validate and fall back to defaults, and never throw on bad data.
 - `meta`: `{ schema, notebookId, defaults: { size, template, paper } }`.
 - `pages: Y.Map<pageId, Y.Map>`: `order` (fractional key; ties broken by page id), `size` `{ w, h }` in pt,
   `template` (JSON: kind and parameters, ADR-0005 / B4), `paper` (paper theme id from `tokens.json`), `pdf?`
-  `{ blob, pageIndex, rotation }`, `bookmarked?`, `createdAt`, trash fields. A page list is a map with fractional
-  order, not a `Y.Array`: a move is one field write, so concurrent moves never duplicate or drop pages.
+  `{ blob, pageIndex, rotation }`, `bookmarked?`, `bookmarkLabel?`, `createdAt`, trash fields. A page list is a map
+  with fractional order, not a `Y.Array`: a move is one field write, so concurrent moves never duplicate or drop
+  pages. `bookmarkLabel` is an optional string of at most 120 UTF-16 code units (last writer wins), independent of
+  `bookmarked` (un-bookmarking keeps it); writing `null` or `''` deletes it, a longer string is rejected and writes
+  nothing, and any non-string stored value reads as absent and is never rewritten on read.
 - `recordings: Y.Map<recordingId, Y.Map>`: `title`, `createdAt`, trash fields, `segments` (`Y.Array` of
   `{ blob, startMs, durationMs, mime }`, appended by the recording device only).
 - `assets: Y.Map<sha256, { kind, mime, bytes, unrefAt? }>`: every blob any page, PDF reference or recording of this
@@ -133,7 +138,8 @@ accessors validate and fall back to defaults, and never throw on bad data.
 (`Y.Map<key, actionId | number | boolean>`: gesture keys map to action ids, plus named parameters such as hold delay
 and snap; the keys and their validation are in ADR-0006 §5, and unknown keys or out-of-range values read as the
 defaults), `pencil` (double-tap and squeeze actions), `palette` (`Y.Map<colorId, { hex, order }>`), `defaults`
-(new-notebook size, template, paper). Device-dependent settings never sync (§9).
+(new-notebook size, template, paper), `textDefaults` (typed-text defaults, JSON, last writer wins; B5 parses it and
+falls back to defaults on any bad value). Device-dependent settings never sync (§9).
 
 ### 3. Stroke codec v1 (`ink/codec`, pure)
 Strokes store **quantised raw samples** plus render parameters (ADR-0002 §7). Rendering is a pure function of the
@@ -359,7 +365,11 @@ Database `notenoughnotes`, version 1:
   user data.
 
 ### 9. Device-only state (IndexedDB `meta` / `prefs`, never synced)
-Device id; HLC; last opened notebook and page; camera per notebook; recents; panel and toolbar UI state; **"draw
+> Amended 2026-12-07 (wave-3a amendments, S1, B3-4): "toolbar UI state" is transient per-device tool state.
+
+Device id; HLC; last opened notebook and page; camera per notebook; recents; panel and toolbar UI state (transient
+per-device tool state such as `tools.state` and `toolbar.puckCorner`; the toolbar layout itself is the synced
+`prefs.toolbar`, §2); **"draw
 with Pencil only"** and palm-rejection settings (they depend on the hardware); handedness (P1); recognition model
 downloads; persistence status; tutorial progress on this device.
 
@@ -490,3 +500,7 @@ downloads; persistence status; tutorial progress on this device.
 - 2026-12-06 · coordinator (A4x review) · §2, §4, §5 · Compaction step 3 also aborts when the lowest op read in step 1 is gone (concurrent compaction or purge); `docs.throughOpId`; text `edits` stamps use origin `system` (ADR-0005 §4).
 - 2026-12-07 · coordinator (B2w rulings) · §10 · `.nen` manifest `version: 1`, additive `totalBytes` and
   `omitted` (export from memory, D7); writer in `features/export/nen` behind a lazy loader.
+- 2026-12-07 · coordinator (wave-3a amendments) · §2, §9 · page `bookmarkLabel?` (≤ 120 UTF-16 code units, LWW,
+  `null` or `''` deletes; B2 Amendment 6); synced `prefs.textDefaults` (JSON LWW, B5 T5); device-only "toolbar UI
+  state" means transient tool state (`tools.state`, `toolbar.puckCorner`), while the layout is synced `prefs.toolbar`
+  (S1, B3-4).

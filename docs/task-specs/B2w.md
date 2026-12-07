@@ -3,7 +3,7 @@
 - **Agent/model:** Antigravity `gemini-4-carbon` (high). **Reviewer:** `claude-sonnet-5-5` (high), review file
   `reviews/B2w-review.md`.
 - **Worktree:** new child branch `b2w-storage-wiring` of `Kav1n/feat-notenoughnotes-ipad-app`. **Date:** 2026-12-06
-  (coordinator rulings applied 2026-12-07).
+  (coordinator rulings applied 2026-12-07; wave-3a amendments 2026-12-07, see the end).
 - **Depends on:** B2 and U1 merged (U1 itself after B0t). **Blocks:** B1b, B9, B11, B14 (all of wave 2).
 - **PRD:** `SYNC-1` (launch half: reload persistence, persistence request); ARCH §8 rows Save status, Quota and
   Another tab.
@@ -76,10 +76,12 @@ on the real app, not the harness page. B2w adds no new storage behaviour: every 
   (`isReadOnly` = `docStore.isReadOnly`). Step 7 and the device settings load finish before the router starts.
 - `AppServices` (readonly members, exactly): `store`, `deviceId`, `clock`, `ids`, `hlc`, `scheduler`, `origins`,
   `docStore`, `blobStore`, `broadcast`, `model` (the `ModelContext`), `library: { doc, accessor }`,
-  `prefs: { doc, accessor }`, `device` (§5), `session` (§4), `storageActions` (§3), `exportNotebook(id?)` (§6),
-  `dispose()`. Doc types come from `DocStore` signatures (`app` may not import `yjs`, lint table `app` row).
+  `prefs: { doc, accessor }`, `device` (§5), `session` (§4), `storageActions` (§3), `blobPins` (§4),
+  `exportNotebook(id?)` (§6), `dispose()`. Doc types come from `DocStore` signatures (`app` may not import `yjs`,
+  lint table `app` row).
 - Owner blocks: the `AppServices` interface ends with commented, empty blocks for members later tasks add, each
-  naming its owner: B1b `actions`, `tools`, `backgrounds`, `items`, `strokeFilters` (filled at composition step 3);
+  naming its owner: B1b `actions`, `tools`, `backgrounds`, `items`, `strokeFilters`, `extensions` (filled at
+  composition step 3);
   B8 `audio`; B11w `auth`, `sync`; B12 `keymap`; B14 `idle` (the app's one shared idle gate). `compose.ts` gets the
   matching marked seam lines: B14 right after step 2 (`idle`) and after step 7 (binding its update controller), B1b
   at step 3 (after step 2), B8 and B11w at step 6 (after step 7), B12 at step 5, and B9's lazy
@@ -115,10 +117,16 @@ on the real app, not the harness page. B2w adds no new storage behaviour: every 
 - In `onFirstRender`: `requestPersistence({ store, persist: bridge.persistStorage, clock })`, never awaited by
   rendering. Then, after the first `scheduler.quiet()`: `reconcilePurges(deps, { recoveredTitle: (title) =>
   t('library.recoveredNotebookTitle', { title }) })`, then `runBlobGc(...)` once per session. The GC call reads
-  `services.canCollect` when it runs (not when `createAppServices` returns); absent means B2's default. First
+  `services.canCollect` when it runs (not when `createAppServices` returns); absent means B2's default. Every GC
+  run gets `pinned: () => blobPins.collect()` (B2's `RunBlobGcOptions.pinned`). First
   render never waits for either (APP-1; E4; ARCH §7.6 as amended 2026-12-07).
-- `bridge.onVisibility('hidden')` → `docStore.flush()` directly, not through the scheduler (ARCH §5 "Per
-  notebook"); B11w adds its push in its own seam line beside it.
+- `blobPins` (N5): `{ register(provider: () => Iterable<string> | Promise<Iterable<string>>): Unsubscribe;
+  collect(): Promise<Set<string>> }`. `collect()` awaits every registered provider and returns the union of their
+  hashes; the returned `Unsubscribe` removes only its own provider. B4 registers one for its device-local custom
+  templates; B2w registers none.
+- `bridge.onVisibility('hidden')` and the window `pagehide` event → `docStore.flush()` directly, not through the
+  scheduler (ARCH §5 "Per notebook"). That `flush()` first runs the `DocStore.onBeforeFlush` callbacks (B2
+  Amendment 7), so B5's pending typing stamp is part of it; B11w adds its push in its own seam line beside it.
 - `session`: `currentNotebookId` (from `#/n/<id>` via the router's `subscribe`) and `lastNotebookId` (last opened
   in this tab this session), for Export.
 
@@ -131,10 +139,13 @@ on the real app, not the harness page. B2w adds no new storage behaviour: every 
   `palm.cancelShortMs`, `palm.cornerPt`, `palm.edgeGuardPt`, `palm.handoverMs` (defaults and ranges from the §2
   Rules table); `hoverPreview` (`true`); `edgeProtection` (`none` | `bottom` | `all`, `bottom`); `handedness`
   (`left` | `right`, `right`); `penSeen` (`false`).
-- Below them, `keys.ts` has commented, empty owner blocks for B1b, B3, B8, B9, B10, B12, B13 and B14, each saying
-  what will go there where known: B9 `library.view`, `library.sort`, `library.sidebarCollapsed`, `library.recents`
-  (max 50) and `library.recoveredDismissed`; B1b `editor.lastView`; B14 `pwa.installDismissed` and
-  `pwa.installRemindAfter`. Later tasks add keys only inside their block.
+- Below them, `keys.ts` has commented, empty owner blocks for B1b, B3, B3s, B4, B5, B8, B9, B10, B12, B13 and B14,
+  each saying what will go there where known: B9 `library.view`, `library.sort`, `library.sidebarCollapsed`,
+  `library.recents` (max 50) and `library.recoveredDismissed`; B1b `editor.lastView`; B3 `tools.state` and
+  `toolbar.puckCorner` (`'auto' | PuckCorner`, default `'auto'`); B3s `selection.lassoFilters` (default all true);
+  B4 `pages.navigatorTab` and `pages.customTemplates`; B5 none yet; B12 `palm.fingerDrawTipShown` (`false`) and
+  `diagnostics.hud` (`false`); B14 `pwa.installDismissed` and `pwa.installRemindAfter`. B2w writes no key into
+  them; later tasks add keys only inside their block.
 - `set` updates memory and subscribers first, then one `strict` `prefs` transaction; a failure goes to `onProblem`
   and the value stays in memory. Cross-tab: changes post `{ key }` on a `nen-device` channel built on B2's broadcast
   abstraction (the injectable `{ post, subscribe, close }` shape of `createDocBroadcast`, so tests pass
@@ -174,8 +185,11 @@ on the real app, not the harness page. B2w adds no new storage behaviour: every 
 ## Seams with parallel and later tasks
 - **U1 (merged):** B2w only feeds `statusStore`, passes callbacks and wraps App; components and copy stay U1's.
 - **B1b:** composition step 3 after step 2, filling its `AppServices` owner block (`actions`, `tools`,
-  `backgrounds`, `items`, `strokeFilters`); opens notebook and page docs through `services.docStore`; reads palm
-  keys from `services.device`; adds `editor.lastView` in its `keys.ts` block; never opens its own `LocalStore`.
+  `backgrounds`, `items`, `strokeFilters`, `extensions`); opens notebook and page docs through `services.docStore`;
+  reads palm and `edgeProtection` keys from `services.device`; adds `editor.lastView` in its `keys.ts` block; never
+  opens its own `LocalStore`.
+- **B3, B3s, B4, B5, B12 (wave 3a):** add their device keys only in their `keys.ts` blocks (§5). B4 registers its
+  `blobPins` provider at composition step 4. B5 registers `docStore.onBeforeFlush` per engine for its typing stamp.
 - **B9:** reads `library` and `session`; registers `emptyTrash` through `storageActions` from its compose seam line;
   adds its `library.*` keys in its `keys.ts` block; owns `markPurged` → `flush` → `purgeLocal`.
 - **B11 / B11w:** B11 is headless over `AppServices` types; B11w adds boot step 2 between steps 1 and 3, composition
@@ -195,9 +209,12 @@ on the real app, not the harness page. B2w adds no new storage behaviour: every 
   once; `dispose` order; every feed (save, Can't save with both actions, storage full sheet, almost full with a `null`
   and a fake estimate on both sides of 0.1, another tab from `onBlocked` and `onVersionChange`); `storageActions`
   with zero, one and two registered kinds (buttons match, unsubscribe removes only its own); Retry calls `flush`;
-  flush on `hidden`; `requestPersistence` only after first render; `reconcilePurges` then `runBlobGc` only after
-  first render and `quiet()`; `DeviceSettings` validation, clamping, reset, no default writes, cross-tab re-read over
-  `memoryBroadcast`; `keys.ts` has the eight owner blocks; export target order; the `TestServices` assignability test;
+  flush on `hidden` and on `pagehide`; `requestPersistence` only after first render; `reconcilePurges` then
+  `runBlobGc` only after first render and `quiet()`; `blobPins` (zero, one and two providers, a sync and an async
+  provider, union of hashes, unsubscribe removes only its own; every GC run receives `pinned` and a pinned hash is
+  never collected); `DeviceSettings` validation, clamping, reset, no default writes, cross-tab re-read over
+  `memoryBroadcast`; `keys.ts` has the eleven owner blocks; export target order; the `TestServices` assignability
+  test;
   `runBlobGc` gets B2's default when `services.canCollect` is absent and the assigned function when it is set before
   the GC runs.
 - **Invariants:** `D1` the save slice is never `saved` before the `ops` commit; `D7` with every transaction failing,
@@ -230,8 +247,9 @@ worker and pre-JS splash.
    `useServices()` works in every screen; one `ModelContext` per app.
 4. Can't save, Storage full, Storage almost full and Another tab show from real storage events with catalog copy;
    Export notebook and Retry work while IndexedDB fails (D7); the sheet shows only registered storage actions.
-5. Persistence request, `reconcilePurges` and `runBlobGc` never delay first render; flush runs on every `hidden`.
-6. `DeviceSettings` holds the §5 keys, validated, never writing defaults; `keys.ts` has the eight owner blocks.
+5. Persistence request, `reconcilePurges` and `runBlobGc` never delay first render; flush runs on every `hidden` and
+   `pagehide`; every GC run receives `pinned: () => blobPins.collect()`.
+6. `DeviceSettings` holds the §5 keys, validated, never writing defaults; `keys.ts` has the eleven owner blocks.
 7. `fflate` is absent from the initial chunk (`check:bundle`); `__nen.services` is absent from `dist/`
    (`check:dist`); `app` imports no `yjs`; lint, typecheck, unit, coverage and E2E green on all three projects.
 8. No new dependencies; `package.json` and lockfile unchanged; no file outside Allowed paths changed; `en.ts`
@@ -239,7 +257,7 @@ worker and pre-JS splash.
 
 ## Hand-off extras
 - The `AppServices` and `DeviceSettings` key tables with types and defaults; the seam lines and owner blocks left for
-  B1b, B3, B8, B9, B10, B11w, B12, B13, B14 and B7; the two added catalog keys with their provenance.
+  B1b, B3, B3s, B4, B5, B8, B9, B10, B11w, B12, B13, B14 and B7; the two added catalog keys with their provenance.
 - Whether `nen-device` reused `createDocBroadcast` directly or a same-shape wrapper (§5), and why.
 - Time to `__nen.ready` before and after B2w (B0/U1 baseline vs now) and the initial JS gz.
 - Screenshots in `.shots/B2w/` (`SHOTS=1`, `NEN_TASK=B2w`): Can't save, Storage full sheet, Another tab, boot
@@ -263,13 +281,16 @@ worker and pre-JS splash.
 10. (B14 rulings) `AppServices` and `TestServices` get a B14 `idle` owner block (the one shared idle gate);
     `compose.ts` gets B14's seam lines after steps 2 and 7; owners fill both owner blocks (ARCH §5 amended).
 11. (Wave-3a rulings) B1b's owner block also holds `strokeFilters`, the fourth engine registry (ARCH §6.5 amended).
+12. 2026-12-07 (wave-3a amendments, N5, B2 Amendment 7, T1, S1, J13, J14, N11): `blobPins`, flush on `pagehide`
+    through `onBeforeFlush`, the B1b `extensions` member and the B3, B3s, B4, B5 and B12 `keys.ts` blocks.
 
 ## Wave-1 names used
 - B2 Deliverable 1: `createScheduler`, `createFrameSource`, `quiet`, `systemClock`, `createIdFactory`. Deliverable 2:
   `createOriginRegistry`, `libraryOf`, `prefsOf`, `ModelContext`. Deliverable 4: `openLocalStore` (with
   `indexedDB?`), `StoreClosedError`, `onVersionChange`. Deliverable 5: `createDocStore`, `exportState`, `status`,
-  `flush`, `isReadOnly`, `createDocBroadcast`. Deliverable 6: `loadDevice`, `requestPersistence`, `createBlobStore`,
-  `runBlobGc`. Deliverable 7: `reconcilePurges`. Deliverable 8 and Tests: `src/test/data/*` (`memoryBroadcast`,
+  `flush`, `isReadOnly`, `createDocBroadcast`, and as amended `onBeforeFlush` (Amendment 7). Deliverable 6:
+  `loadDevice`, `requestPersistence`, `createBlobStore`, `runBlobGc` (`RunBlobGcOptions.pinned`). Deliverable 7:
+  `reconcilePurges`. Deliverable 8 and Tests: `src/test/data/*` (`memoryBroadcast`,
   `fakeClock`, `manualFrames`) and `__nen.storage`.
 - U1 §10: `App({ boot, composition })`, `AppBoot`, `onFirstRender`. U1 §5: `statusStore` slices `save`,
   `storageFull`, `anotherTab`, `storageAlmostFull`; StorageFullSheet. U1 §12: the `compose()` result. U1 §1: `t`,
@@ -282,3 +303,27 @@ worker and pre-JS splash.
 2. The GC call reads `services.canCollect` when it runs; absent means B2's default (§4, with a unit test).
 3. Seams: B11's engine runs `reconcilePurges` after each pull (B11 Deliverable 9); B11w adds none, and it assigns
    `services.canCollect` in its step-6 seam.
+
+## Coordinator amendments (2026-12-07, wave-3a)
+1. N5: `AppServices` and `TestServices` gain `blobPins { register(provider): Unsubscribe; collect():
+   Promise<Set<string>> }`; every GC run gets `pinned: () => blobPins.collect()` (§2, §4, Tests).
+2. B2 Amendment 7: `docStore.flush()` runs on `hidden` and on `pagehide`, and runs the `onBeforeFlush` callbacks
+   first (§4).
+3. T1: B1b's `AppServices` owner block also lists `extensions` (§2, Seams).
+4. S1, B3-4, B3s-8, N11, J13, J14: `keys.ts` gains empty owner blocks for B3 (`tools.state`,
+   `toolbar.puckCorner`), B3s (`selection.lassoFilters`), B4 (`pages.navigatorTab`, `pages.customTemplates`) and B5,
+   and the B12 block names `palm.fingerDrawTipShown` and `diagnostics.hud`; eleven blocks in all (§5, Tests,
+   Acceptance). B12's `keymap` block is unchanged.
+
+## Coordinator amendments (2026-12-07, B2 review and B2w questions)
+1. Export availability (§3, §6): `handlers.onExportNotebook` is set only while §6's target resolution finds a
+   notebook, and it is re-evaluated when the session or the `lib` doc changes. With no target it is omitted, on
+   both surfaces. "With Export always" (§3) means a full or failing store never hides Export. A click resolves the
+   target again with the same function.
+2. `App.tsx` (Allowed paths): B2w replaces U1's `// Seam [B2w]` comment in `AppBoot` with `readonly store?:
+   LocalStore; readonly device?: DeviceInfo;` (B2's `loadDevice` result type; type-only imports), marked `// B2w`.
+   It makes no other change to `App.tsx` and uses no module augmentation.
+3. From `reviews/B2-fix.md`, landing with the fixed B2: a new problem `{ code: 'storage.writeFailed'; docIds;
+   error? }`, recorded like the other codes and shown nowhere (the save status drives Can't save), so keep a
+   default branch; `applyRemote` resolves after its commit; `destroy()` commits what is queued without waiting
+   (`dispose()` still awaits `flush()` first); `purgeLocal` may throw `DocInUseError` after a sibling tab's write.

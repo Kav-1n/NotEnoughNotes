@@ -167,28 +167,33 @@
   - Playwright: Deleting an element leaves existing stamped copies intact.
   - Vitest: Element library serializes and syncs via Drive (`SYNC-2`).
 
-### 5.4 Lasso & Selection (`SEL` — Owners: `B3`, `B10`)
+### 5.4 Lasso & Selection (`SEL` — Owners: `B3s`, `B10`)
 
-- **`SEL-1` — Freeform Mixed-Media Lasso & Transform** (`P0` · `B3`): *As a user, I can freeform-lasso ink, text boxes, and images to move, resize, rotate, recolour, and re-weight them.*
+> Amended 2026-12-07 (wave-3a amendments, S3): lasso and selection moved from `B3` to `B3s` (split task).
+
+- **`SEL-1` — Freeform Mixed-Media Lasso & Transform** (`P0` · `B3s`): *As a user, I can freeform-lasso ink, text boxes, and images to move, resize, rotate, recolour, and re-weight them.*
   - Playwright: Freeform loop selects ink (≥ 60% of its stroke length inside, or any hit for dots), text boxes, and images inside one transform box; (`P1`) type-filter pills exclude unchecked types.
   - Playwright: Drag moves, handles resize/rotate, and style controls recolour/re-weight selected ink without corrupting text/images.
   - Vitest: Committed transforms update `rbush` and revert in one Undo step (`HIST-1`).
-- **`SEL-2` — Selection Clipboard, Duplicate & Delete** (`P0` · `B3`): *As a user, I can cut, copy, paste, duplicate, or delete selections across pages and notebooks.*
+- **`SEL-2` — Selection Clipboard, Duplicate & Delete** (`P0` · `B3s`): *As a user, I can cut, copy, paste, duplicate, or delete selections across pages and notebooks.*
   - Playwright: Selection bar and `⌘X`/`⌘C`/`⌘V`/`⌘D`/`Backspace` cut, copy, paste (same page, other page, other notebook), duplicate, and delete cleanly.
   - Playwright: Copy also places transparent PNG onto system clipboard.
   - Playwright: Cross-notebook paste preserves referenced image blobs cleanly.
 - **`SEL-3` — Convert Handwriting to Text** (`P0` · `B10`): *As a user, I can convert lassoed handwriting into an editable typed text box on-device.*
-  - Playwright: With the English HWR model installed (`SRCH-2`), the lasso action "Convert to Text" (action hook from `B3`) replaces lassoed ink with a `TXT-1` box at ink bounds; Undo restores original ink.
+  - Playwright: With the English HWR model installed (`SRCH-2`), the lasso action "Convert to Text" (action hook from `B3s`) replaces lassoed ink with a `TXT-1` box at ink bounds; Undo restores original ink.
   - Playwright: Without the model, the action offers the opt-in English model download (~60 MB, non-blocking) instead of converting.
   - Playwright: Conversion makes zero network requests offline.
 
-### 5.5 Shapes (`SHP` — Owner: `B3`)
+### 5.5 Shapes (`SHP` — Owners: `B3`, `B3s`)
+
+> Amended 2026-12-07 (wave-3a amendments, S3): `B3` owns snapping and the Shape tool; lasso, transforms and the
+> (`P1`) vertex handles on selected snapped shapes are `B3s`'s.
 
 - **`SHP-1` — Hold-to-Snap Shapes** (`P0` · `B3`): *As a user, I can pause briefly at stroke end to snap clean geometric shapes without changing tools.*
   - Vitest + Playwright: Pausing ~450 ms (< 4 pt drift) snaps **line**, **polyline**, **triangle**, **rectangle/square**, **ellipse/circle**, and **polygon** (4–8 corners).
   - Playwright: Dragging before lifting adjusts size/angle (0°/45°/90° lock within ±5°) with a subtle flash confirmation.
   - Playwright: First Undo restores raw ink; second Undo removes the stroke.
-- **`SHP-2` — Shape Tool & Ink-Native Editing** (`P0` · `B3`): *As a diagrammer, I can draw instant snapped shapes styled and editable as ink.*
+- **`SHP-2` — Shape Tool & Ink-Native Editing** (`P0` · `B3`, `B3s`): *As a diagrammer, I can draw instant snapped shapes styled and editable as ink.*
   - Playwright: Shape tool snaps supported shapes immediately on `pointerup` with no pause.
   - Playwright: Snapped shapes retain active pen style (type/colour/width) and support lasso, recolour, resize, and erase.
   - Playwright: Snapped shapes export as vector paths (`PDF-2`); (`P1`) selected snapped shapes expose draggable vertex handles.
@@ -307,6 +312,9 @@
   - Playwright: Gestures (`GEST-1`), toolbar buttons, and `⌘Z`/`⇧⌘Z` behave identically with disabled states and VoiceOver live announcements.
 
 ### 5.13 Toolbar, Presets & Customization (`TOOL` — Owner: `B3`)
+
+> Amended 2026-12-07 (wave-3a amendments, B3-6): in `TOOL-1`, "collapsible" means Focus Mode (`TOOL-2`); in
+> `TOOL-2`, the contextual bars are `B3s`'s selection bar and `B5`'s text format bar, each tested by its owner.
 
 - **`TOOL-1` — Floating, Dockable, Collapsible Capsule** (`P0` · `B3`): *As an iPad user, I want a slim ~48–52 pt floating toolbar dockable to any edge to maximize writing space.*
   - Playwright: Translucent capsule (~48–52 pt tall horizontal; slim rail vertical) with ≥ 44×44 pt targets, dockable to Top/Bottom/Left/Right and collapsible.
@@ -470,7 +478,7 @@ Every gesture has a 1-tap UI equivalent (WCAG 2.2 SC 2.5.1/2.5.7) and is customi
 
 - **Conformance:** All chrome passes **WCAG 2.2 AA** (0 critical/serious `axe-core` violations in `Q2`).
 - **Contrast tokens:** Light accent text & white-on-lavender buttons use **`#7151B8`** (5.52–5.88:1; `#9373D1` fails 4.5:1 on light and is restricted to icons/borders/large text/ink). Dark accent uses **`#BCA5F2`** (7.44–8.22:1, AAA).
-- **Operation:** ≥ **44×44 pt** touch targets; VoiceOver labels and live announcements; each page container has `role="img"` and a label ("Page n of N", plus recognised text when handwriting recognition is on); freehand drawing is the WCAG 2.1.1 path-dependent exception and every other function is keyboard-operable; single-pointer parity; dynamic text scaling (`rem`); `prefers-reduced-motion` and `prefers-reduced-transparency` honored (plus the in-app toggle, `SET-1`).
+- **Operation:** ≥ **44×44 pt** touch targets; VoiceOver labels and live announcements; each page container has `role="group"` and a label ("Page n of N"); its ink canvases sit in a `role="img"` element labelled "Handwriting" (plus recognised text when handwriting recognition is on), with typed text beside it, never inside it; freehand drawing is the WCAG 2.1.1 path-dependent exception and every other function is keyboard-operable; single-pointer parity; dynamic text scaling (`rem`); `prefers-reduced-motion` and `prefers-reduced-transparency` honored (plus the in-app toggle, `SET-1`).
 
 ### 7.4 Privacy & Security
 
@@ -551,3 +559,8 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 - 2026-12-06 · B1a review · §5.4 (`SEL-1`), §5.5 (`SHP-1`) · Lasso selects ink by ≥ 60% of stroke length; polygons have 4–8 corners (matches ADR-0002 §7).
 - 2026-12-07 · coordinator (B11w rulings) · §5.11 (`SYNC-3`) · The "Export PDF Backups" Playwright check is `B7`'s;
   `B11w` shows the Settings row only while `B7`'s exporter is registered.
+- 2026-12-07 · coordinator (wave-3a amendments) · §5.4, §5.5, §5.13, §7.3 · Lasso, selection, transforms and
+  snapped-shape vertex handles owned by `B3s` (S3); `TOOL-1` collapse = Focus Mode and `TOOL-2` context bars =
+  `B3s`'s selection bar and `B5`'s format bar (B3-6); page container `role="group"` with the ink in a
+  `role="img"` "Handwriting" element and typed text beside it (T11). `PAGE-2` unchanged: no page rotation in v1
+  (N7; `KNOWN_ISSUES.md`).
