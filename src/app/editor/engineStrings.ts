@@ -21,6 +21,21 @@ export function engineStrings(translate: typeof t): EngineStrings {
     undoAnnounce: (label) => translate('editor.undoAnnounce', { label }),
     redoAnnounce: (label) => translate('editor.redoAnnounce', { label }),
     // region B3
+    pen: translate('editor.toolPen'),
+    fountain: translate('editor.toolFountain'),
+    fineliner: translate('editor.toolFineliner'),
+    highlighter: translate('editor.toolHighlighter'),
+    eraser: translate('editor.toolEraser'),
+    shapes: translate('editor.toolShapes'),
+    previousTool: translate('editor.previousTool'),
+    toggleEraser: translate('editor.toggleEraser'),
+    widthDecrease: translate('editor.widthDecrease'),
+    widthIncrease: translate('editor.widthIncrease'),
+    nextPreset: translate('editor.nextPreset'),
+    clearPage: translate('toolOptions.clearPage'),
+    eraseLabel: translate('toolOptions.eraseLabel'),
+    shapeLabel: translate('toolOptions.shapeLabel'),
+    applyPreset: (n) => translate('editor.applyPreset', { n }),
     // endregion B3
     // region B3s
     // endregion B3s

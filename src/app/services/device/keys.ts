@@ -1,4 +1,5 @@
 import { parseLastView } from '@/engine/camera/lastView';
+import { DEFAULT_TOOLS_STATE, parseToolsState } from '@/engine/tools/prefs';
 
 /**
  * Device-only settings schema, defaults, ranges, and per-task owner blocks
@@ -143,7 +144,11 @@ export const DEVICE_KEY_SPECS = {
   'editor.lastView': { defaultValue: {}, parse: parseLastView },
   // endregion B1b
   // region B3
-  // B3: tools.state, toolbar.puckCorner ('auto' | PuckCorner, default 'auto')
+  'tools.state': { defaultValue: DEFAULT_TOOLS_STATE, parse: parseToolsState },
+  'toolbar.puckCorner': enumSpec(
+    ['auto', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as const,
+    'auto',
+  ),
   // endregion B3
   // region B3s
   // B3s: selection.lassoFilters (default all true)

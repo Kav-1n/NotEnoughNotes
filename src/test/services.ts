@@ -1,5 +1,6 @@
 import { parseLastView, type LastView } from '@/engine/camera/lastView';
 import { createEditorRegistries } from '@/engine/registries';
+import { DEFAULT_TOOLS_STATE, parseToolsState, type ToolsState } from '@/engine/tools/prefs';
 import * as Y from 'yjs';
 import {
   loadNenWriter,
@@ -88,7 +89,8 @@ export interface TestDeviceSettingValueMap {
   readonly 'editor.lastView': LastView;
   // endregion B1b
   // region B3
-  // B3: tools.state, toolbar.puckCorner ('auto' | PuckCorner, default 'auto')
+  readonly 'tools.state': ToolsState;
+  readonly 'toolbar.puckCorner': 'auto' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
   // endregion B3
   // region B3s
   // B3s: selection.lassoFilters (default all true)
@@ -276,6 +278,13 @@ const TEST_DEVICE_RULES: {
   handedness: testEnumRule(['left', 'right'] as const, 'right'),
   penSeen: testBoolRule(false),
   'editor.lastView': { defaultValue: {}, parse: parseLastView },
+  // region B3
+  'tools.state': { defaultValue: DEFAULT_TOOLS_STATE, parse: parseToolsState },
+  'toolbar.puckCorner': testEnumRule(
+    ['auto', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as const,
+    'auto',
+  ),
+  // endregion B3
   // region B14
   'pwa.installDismissed': testBoolRule(false),
   'pwa.installRemindAfter': {

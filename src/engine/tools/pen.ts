@@ -1,0 +1,290 @@
+/**
+ * Shared pen core (`ballpoint`, `fountain`, `fineliner`, and factory accepts code 5 for B1p/B3x;
+ * B3 items 1, 2, 3, 8; ADR-0002 §7; ADR-0006 §4).
+ *
+ * Uses B1a `createOutlineBuilder`, B1b wet-ink/prediction/history/`sliceStroke` rules,
+ * draw-and-hold shape snap (`createDrawHold`), stroke-end filter order (item 2), and hover preview.
+ */
+import {
+  MAX_SAMPLES,
+  TOOL,
+  createOutlineBuilder,
+  encodeStroke,
+  outlineStroke,
+  shapeSamples,
+  sliceStroke,
+  strokeBounds,
+  type FinishOptions,
+  type OutlineBuilder,
+  type StrokeData,
+  type StrokeStyle,
+  type ToolCode,
+} from '@/ink';
+import type { CancelReason, Tool, ToolContext, ToolFactory, ToolPointer } from '../types';
+import { createDrawHold, type DrawHoldController } from './drawHold';
+import { createHoverPreview } from './hover';
+import { DEFAULT_PEN_STYLE, type PenToolId } from './prefs';
+
+export const BALLPOINT_ID = 'ballpoint';
+export const FOUNTAIN_ID = 'fountain';
+export const FINELINER_ID = 'fineliner';
+
+/** Obsidian `ink.pen.obsidian` (tokens.md §2.2), 2 pt (03-tool-options §2.1), stabiliser 0. */
+export const BALLPOINT_DEFAULT_STYLE: StrokeStyle = DEFAULT_PEN_STYLE;
+
+/** Splits a stroke into pieces of at most `MAX_SAMPLES` samples that share their boundary sample. */
+export function splitForStorage(stroke: StrokeData, max = MAX_SAMPLES): StrokeData[] {
+  const n = stroke.samples.x.length;
+  if (n <= max) return [stroke];
+  const ranges: { from: number; to: number }[] = [];
+  // Consecutive pieces share one sample so the line stays continuous.
+  for (let from = 0; from < n - 1; from += max - 1) {
+    ranges.push({ from, to: Math.min(n - 1, from + max - 1) });
+  }
+  return sliceStroke(stroke, ranges);
+}
+
+interface PenContact {
+  readonly pageId: string;
+  readonly builder: OutlineBuilder;
+  readonly style: StrokeStyle;
+  readonly pointsX: number[];
+  readonly pointsY: number[];
+  readonly hold: DrawHoldController;
+  readonly audioAtDown: { readonly recordingId: string; readonly offsetMs: number } | null;
+  rawStroke: StrokeData | null;
+}
+
+export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
+  return (ctx: ToolContext): Tool => {
+    const contacts = new Map<number, PenContact>();
+    const hover = createHoverPreview(() => {
+      ctx.overlay.request();
+    });
+    const paint = (style: StrokeStyle) => ({ color: style.color, tool: code });
+
+    function finishOptions(
+      audioAtDown: { readonly recordingId: string; readonly offsetMs: number } | null,
+    ): FinishOptions {
+      return audioAtDown === null
+        ? { createdAt: ctx.hlc.now() }
+        : {
+            createdAt: ctx.hlc.now(),
+            audio: { recordingId: audioAtDown.recordingId, offsetMs: audioAtDown.offsetMs },
+          };
+    }
+
+    function drawWet(c: PenContact, p: ToolPointer): void {
+      if (c.hold.snapped && c.hold.snappedStroke !== null) {
+        const outline = outlineStroke(c.hold.snappedStroke);
+        ctx.wet.draw(c.pageId, outline, paint(c.style), null);
+        return;
+      }
+      const outline = c.builder.peek(p.predicted);
+      ctx.wet.draw(c.pageId, outline, paint(c.style), c.builder.dirtyBounds());
+    }
+
+    function drop(pointerId: number): void {
+      const c = contacts.get(pointerId);
+      if (c !== undefined) {
+        c.hold.cancel();
+        contacts.delete(pointerId);
+      }
+      if (contacts.size === 0) ctx.wet.clear();
+    }
+
+    function getOrFinishRaw(c: PenContact): StrokeData {
+      if (c.rawStroke === null) {
+        c.rawStroke = c.builder.finish(finishOptions(c.audioAtDown)).stroke;
+      }
+      return c.rawStroke;
+    }
+
+    function commit(c: PenContact): void {
+      if ((c.rawStroke === null && c.builder.sampleCount === 0) || ctx.readOnly()) return;
+      const raw = getOrFinishRaw(c);
+
+      // Item 2(a): If draw-and-hold snapped, commit raw then shape under same strokeId; never call strokeEnd.
+      if (c.hold.snapped && c.hold.fit !== null) {
+        const snapped = shapeSamples(c.hold.fit, raw);
+        const rawPieces = splitForStorage(raw);
+        if (snapped === null || rawPieces.length > 1) {
+          // B1p ruling 8: null shapeSamples keeps the raw stroke only.
+          const rawBytes = rawPieces.map((piece) => encodeStroke(piece));
+          ctx.pages.edit(c.pageId, ctx.strings.strokeLabel, (page) => {
+            for (const b of rawBytes) page.setStroke(ctx.ids.newId(), b, 'local');
+          });
+          return;
+        }
+        const strokeId = ctx.ids.newId();
+        const rawBytes = encodeStroke(raw);
+        const shapeBytes = encodeStroke(snapped);
+        // History per A4 F7: raw in run 1, shape replaces under same strokeId in run 2.
+        const first = ctx.pages.edit(c.pageId, ctx.strings.strokeLabel, (page) => {
+          page.setStroke(strokeId, rawBytes, 'local');
+        });
+        if (first !== null) {
+          ctx.pages.edit(c.pageId, ctx.strings.shapeLabel ?? ctx.strings.strokeLabel, (page) => {
+            page.setStroke(strokeId, shapeBytes, 'local');
+          });
+        }
+        return;
+      }
+
+      // Item 2(b): Offer stroke to strokeEnd filters; consumed → commit nothing, clear wet ink.
+      const consumed = ctx.strokeEnd.run({
+        pageId: c.pageId,
+        toolId: id,
+        data: raw,
+        bounds: strokeBounds(raw),
+      });
+      if (consumed) return;
+
+      // Item 2(c): Commit raw stroke in one history.run.
+      const pieces = splitForStorage(raw);
+      const bytes = pieces.map((piece) => encodeStroke(piece));
+      ctx.pages.edit(c.pageId, ctx.strings.strokeLabel, (page) => {
+        for (const b of bytes) page.setStroke(ctx.ids.newId(), b, 'local');
+      });
+    }
+
+    function checkUsbcPressure(p: ToolPointer): void {
+      if (p.pointerType !== 'pen') return;
+      for (const s of p.samples) {
+        if (s.pressure === 0) {
+          ctx.settings.markUsbcPressureSeen?.();
+          return;
+        }
+      }
+    }
+
+    return {
+      onPointerDown(p) {
+        hover.clear();
+        if (contacts.has(p.pointerId)) return;
+        checkUsbcPressure(p);
+        const style = ctx.settings.style(id);
+        const builder = createOutlineBuilder({
+          tool: code,
+          style,
+          pointerType: p.pointerType,
+          twistSeen: p.twistSeen,
+        });
+        const pointsX: number[] = [];
+        const pointsY: number[] = [];
+        const snapEnabled = ctx.settings.snapEnabled?.() ?? true;
+        const snapDelayMs = ctx.settings.snapDelayMs?.() ?? 450;
+        const angleLock =
+          (typeof ctx.settings.snapshot === 'function'
+            ? ctx.settings.snapshot().shapeAngleLock
+            : undefined) ?? true;
+        const hasClock = (ctx.clock as unknown) !== undefined;
+        const reducedMotion =
+          (ctx.camera as { readonly reducedMotion?: boolean } | undefined)?.reducedMotion ?? false;
+
+        const audioAtDown = ctx.recordingClock?.current() ?? null;
+        let cachedRaw: StrokeData | null = null;
+        const hold = createDrawHold({
+          mode: 'shape',
+          clock: ctx.clock,
+          enabled: snapEnabled && hasClock,
+          delayMs: snapDelayMs,
+          angleLock,
+          reducedMotion,
+          getPoints: () => ({ x: pointsX, y: pointsY }),
+          getRawStroke: () => {
+            if (cachedRaw === null) {
+              cachedRaw = builder.finish(finishOptions(audioAtDown)).stroke;
+              c.rawStroke = cachedRaw;
+            }
+            return cachedRaw;
+          },
+          onSnap: (_fit, snappedStroke, atTime) => {
+            ctx.wet.draw(p.pageId, outlineStroke(snappedStroke), paint(style), null);
+            const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
+            const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
+            ctx.haptic('alignment', { x: lastX, y: lastY });
+            ctx.emitGesture({ kind: 'holdShape', at: atTime });
+          },
+          onAdjust: (_fit, snappedStroke) => {
+            ctx.wet.draw(p.pageId, outlineStroke(snappedStroke), paint(style), null);
+          },
+        });
+
+        const c: PenContact = {
+          pageId: p.pageId,
+          builder,
+          style,
+          pointsX,
+          pointsY,
+          hold,
+          audioAtDown,
+          rawStroke: null,
+        };
+        contacts.set(p.pointerId, c);
+        builder.push(p.samples);
+        for (const s of p.samples) {
+          pointsX.push(s.x);
+          pointsY.push(s.y);
+        }
+        hold.onPoint(p.at, p.t);
+        drawWet(c, p);
+      },
+      onPointerMove(p) {
+        const c = contacts.get(p.pointerId);
+        if (c === undefined) return;
+        checkUsbcPressure(p);
+        if (!c.hold.snapped) {
+          c.builder.push(p.samples);
+          for (const s of p.samples) {
+            c.pointsX.push(s.x);
+            c.pointsY.push(s.y);
+          }
+        }
+        c.hold.onPoint(p.at, p.t);
+        drawWet(c, p);
+      },
+      onPointerUp(p) {
+        const c = contacts.get(p.pointerId);
+        if (c === undefined) return;
+        if (!c.hold.snapped) {
+          c.builder.push(p.samples);
+        }
+        try {
+          commit(c);
+        } finally {
+          drop(p.pointerId);
+        }
+      },
+      onPointerCancel(p, _reason: CancelReason) {
+        if (!contacts.has(p.pointerId)) return;
+        drop(p.pointerId);
+      },
+      onHover(p) {
+        if (contacts.size > 0) {
+          hover.clear();
+          return;
+        }
+        hover.update(p);
+      },
+      renderOverlay(o) {
+        const style = ctx.settings.style(id);
+        hover.render(o, ctx.settings.hoverPreview?.() ?? true, {
+          kind: 'nib',
+          diameterPt: style.width,
+          color: style.color,
+        });
+      },
+      cursor: () => ({ css: 'crosshair', hoverRadiusPt: ctx.settings.style(id).width / 2 }),
+      deactivate() {
+        for (const c of contacts.values()) c.hold.cancel();
+        contacts.clear();
+        hover.clear();
+        ctx.wet.clear();
+      },
+    };
+  };
+}
+
+export const createFountain: ToolFactory = createPenTool(FOUNTAIN_ID, TOOL.fountain);
+export const createFineliner: ToolFactory = createPenTool(FINELINER_ID, TOOL.fineliner);

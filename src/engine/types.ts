@@ -29,8 +29,10 @@ import type {
   NotebookHistory,
   PageAccessor,
   PageEntry,
+  PaletteSwatch,
   PrefsAccessor,
 } from '@/model';
+import type { EraserOptions, PenToolId, StoredPreset, ToolsState } from './tools/prefs';
 import type { PlatformBridge } from '@/platform';
 import type { ActionContext, ActionRegistry } from './actions/types';
 
@@ -274,6 +276,15 @@ export interface WetInkApi {
 export interface ToolSettingsSnapshot {
   readonly styles: Readonly<Record<ToolId, StrokeStyle>>;
   // region B3 (tool settings snapshot members; no snap members, J2)
+  readonly activeId?: ToolId;
+  readonly previousId?: ToolId | null;
+  readonly penType?: PenToolId;
+  readonly eraser?: EraserOptions;
+  readonly highlighterStraight?: boolean;
+  readonly shapeAngleLock?: boolean;
+  readonly presets?: readonly StoredPreset[];
+  readonly customColors?: readonly PaletteSwatch[];
+  readonly usbcPressureSeen?: boolean;
   // endregion B3
 }
 
@@ -283,6 +294,17 @@ export interface ToolSettingsApi {
   snapshot(): ToolSettingsSnapshot;
   subscribe(cb: () => void): Unsubscribe;
   // region B3 (presets, widths, colour state)
+  setPenType?(penType: PenToolId): void;
+  setEraser?(patch: Partial<EraserOptions>): void;
+  setHighlighterStraight?(enabled: boolean): void;
+  setShapeAngleLock?(enabled: boolean): void;
+  markUsbcPressureSeen?(): void;
+  activePenStyle?(): StrokeStyle;
+  activePenType?(): PenToolId;
+  snapEnabled?(): boolean;
+  snapDelayMs?(): number;
+  hoverPreview?(): boolean;
+  returnToPrevious?(): void;
   // endregion B3
 }
 
@@ -456,6 +478,21 @@ export interface EngineStrings {
   undoAnnounce(label: string): string;
   redoAnnounce(label: string): string;
   // region B3
+  readonly pen?: string;
+  readonly fountain?: string;
+  readonly fineliner?: string;
+  readonly highlighter?: string;
+  readonly eraser?: string;
+  readonly shapes?: string;
+  readonly previousTool?: string;
+  readonly toggleEraser?: string;
+  readonly widthDecrease?: string;
+  readonly widthIncrease?: string;
+  readonly nextPreset?: string;
+  readonly clearPage?: string;
+  readonly eraseLabel?: string;
+  readonly shapeLabel?: string;
+  applyPreset?(n: number): string;
   // endregion B3
   // region B3s
   // endregion B3s
@@ -493,6 +530,8 @@ export interface DeviceSettings {
   readonly edgeProtection: EdgeProtection;
   // endregion B1b
   // region B3
+  readonly toolsState?: ToolsState;
+  setToolsState?(value: ToolsState): void;
   // endregion B3
   // region B3s
   // endregion B3s

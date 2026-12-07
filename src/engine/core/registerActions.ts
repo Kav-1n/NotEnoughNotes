@@ -1,5 +1,5 @@
 import type { Action, ActionRegistry } from '../actions';
-import { BALLPOINT_ID } from '../builtin/ballpoint';
+import { BALLPOINT_ID } from '../tools/ballpoint';
 import { ZOOM_STEP } from '../camera/constants';
 import type { EngineHistory } from '../history/engineHistory';
 import type { CameraApi, EngineStrings, PagesApi, ToolId, Unsubscribe } from '../types';

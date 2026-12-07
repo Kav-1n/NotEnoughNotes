@@ -2,7 +2,7 @@ import { monotonicNow, scheduleClockTimer } from '@/lib/clock';
 import { createEmitter } from '@/lib/emitter';
 import { union } from '@/lib/pure/geometry';
 import { createNotebookHistory, notebookDocId, notebookOf } from '@/model';
-import { BALLPOINT_ID, createBallpoint } from '../builtin/ballpoint';
+import { BALLPOINT_ID, createBallpoint } from '../tools/ballpoint';
 import { plainBackground } from '../builtin/plainBackground';
 import { createCameraModel } from '../camera/camera';
 import { SMOOTH_SCROLL_MS, ZOOM_QUANTUM } from '../camera/constants';

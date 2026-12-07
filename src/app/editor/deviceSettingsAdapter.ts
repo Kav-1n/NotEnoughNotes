@@ -2,7 +2,14 @@ import type { DeviceSettings } from '@/engine';
 import { clampConfig, PALM_CONFIG_NAMES } from '@/engine/input/config';
 import type { DeviceSettingsStore } from '@/app/services';
 
-const keys = ['oneFingerMode', 'hoverPreview', 'handedness', 'penSeen', 'edgeProtection'] as const;
+const keys = [
+  'oneFingerMode',
+  'hoverPreview',
+  'handedness',
+  'penSeen',
+  'edgeProtection',
+  'tools.state',
+] as const;
 
 export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceSettings {
   return {
@@ -44,6 +51,14 @@ export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceS
     },
     // endregion B1b
     // region B3
+    get toolsState() {
+      return device.get('tools.state');
+    },
+    setToolsState(value) {
+      void device.set('tools.state', value).catch((error: unknown) => {
+        console.error('[editor] failed to save tools state', error);
+      });
+    },
     // endregion B3
     // region B3s
     // endregion B3s

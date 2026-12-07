@@ -1,7 +1,7 @@
 import { monotonicNow, type Clock } from '@/lib/clock';
 import { createEmitter } from '@/lib/emitter';
 import { createFrameSource } from '@/lib/scheduler';
-import { BALLPOINT_DEFAULT_STYLE, BALLPOINT_ID } from '../builtin/ballpoint';
+import { BALLPOINT_DEFAULT_STYLE, BALLPOINT_ID } from '../tools/ballpoint';
 import type {
   SelectionApi,
   SelectionSnapshot,
