@@ -5,7 +5,7 @@
 import { invariant } from '@/lib/pure/assert';
 import type { Point } from '@/lib/pure/geometry';
 import { strokeSpine } from './outline';
-import { TWO_PI } from './quant';
+import { TWO_PI, clampPosition, snapPos } from './quant';
 import { MAX_AUDIO_OFFSET_MS, assertValidStroke } from './stroke';
 import type { SampleColumns, StrokeData } from './types';
 
@@ -51,7 +51,7 @@ function angleAt(col: Float64Array, u: number): number {
 /**
  * Cuts a stroke into pieces, one per range of fractional sample indices (clamped to the
  * stroke). Integer positions keep their samples; fractional ends are interpolated (azimuth
- * and twist along the shorter arc). Each piece keeps tool, style, `algorithmVersion`,
+ * and twist along the shorter arc; x and y snapped to the 1/64 pt grid). Each piece keeps tool, style, `algorithmVersion`,
  * `createdAt` and pressure mode, drops the shape, restarts `t` at 0 and advances
  * `audio.offsetMs` by the piece's start time (whole ms).
  */
@@ -75,10 +75,16 @@ export function sliceStroke(stroke: StrokeData, ranges: readonly SampleRange[]):
     const tFrom = lerpAt(s.t, from);
     const col = (src: Float64Array, angle: boolean): Float64Array =>
       Float64Array.from(at, (u) => (angle ? angleAt(src, u) : lerpAt(src, u)));
+    // Interpolated cut positions snap to the codec's 1/64 pt grid, so a piece is stored
+    // exactly as it was measured (and a sliver shorter than the grid collapses to length 0).
+    const pos = (src: Float64Array): Float64Array =>
+      Float64Array.from(at, (u) =>
+        u === Math.floor(u) ? lerpAt(src, u) : snapPos(clampPosition(lerpAt(src, u))),
+      );
     const t = Float64Array.from(at, (u) => Math.max(0, lerpAt(s.t, u) - tFrom));
     const samples: SampleColumns = {
-      x: col(s.x, false),
-      y: col(s.y, false),
+      x: pos(s.x),
+      y: pos(s.y),
       t,
       ...(s.pressure ? { pressure: col(s.pressure, false) } : {}),
       ...(s.altitude && s.azimuth
@@ -129,6 +135,7 @@ function distToPath2(path: readonly Point[], px: number, py: number): number {
   return best;
 }
 
+/** The length of a piece's (snapped) spine; pieces of length 0 are dropped. */
 function pieceLength(piece: StrokeData): number {
   const { x, y } = piece.samples;
   let len = 0;

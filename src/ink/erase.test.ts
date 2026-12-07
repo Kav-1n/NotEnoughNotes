@@ -12,6 +12,7 @@ import {
   style,
 } from '@/test/ink/fixtures';
 import { createOutlineBuilder } from './builder';
+import { decodeStroke, encodeStroke } from './codec';
 import { tailWindow } from './core';
 import { preciseErase, sliceStroke } from './erase';
 import { outlineStroke, strokeSpine } from './outline';
@@ -222,6 +223,76 @@ describe('preciseErase', () => {
     }
   });
 
+  it('[Issue 1] a sliver shorter than the 1/64 pt grid is dropped, not kept at length 0 after the codec', () => {
+    // The reviewer's repro: the cut lands 1e-13 pt from the end before snapping.
+    const s = makeStroke({
+      tool: 3,
+      style: { width: 4, stabiliser: 0 },
+      x: [0, 10],
+      y: [0, 0],
+      t: [0, 80],
+    });
+    expect(preciseErase(s, [{ x: -0.001, y: 0 }], 8)).toEqual([]);
+    // Two cuts within 1/64 pt of each other leave no sliver between them.
+    const long = ink({ style: { width: 2, stabiliser: 0 } });
+    const reach = 2 + (strokeSpine(long).halfWidth[50] ?? 0);
+    const second = 40 + 2 * reach + 0.005;
+    const two = preciseErase(
+      long,
+      [
+        { x: 40, y: -20 },
+        { x: 40, y: 20 },
+        { x: second, y: 20 },
+        { x: second, y: -20 },
+      ],
+      2,
+    );
+    expect(two).toHaveLength(2);
+    for (const piece of two ?? []) {
+      expect(length(piece)).toBeGreaterThan(0);
+    }
+  });
+
+  it('[Issue 1] every piece has a non-zero snapped spine and survives the codec round trip unchanged', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<ToolCode>(1, 2, 3, 4),
+        fc.double({ min: 0.5, max: 16, noNaN: true }),
+        fc.integer({ min: 0, max: 40 }),
+        readingsArb({ minLength: 2, maxLength: 30 }),
+        fc.array(
+          fc.record({
+            x: fc.double({ min: -20, max: 220, noNaN: true }),
+            y: fc.double({ min: -20, max: 220, noNaN: true }),
+          }),
+          { minLength: 1, maxLength: 4 },
+        ),
+        fc.double({ min: 0.001, max: 12, noNaN: true }),
+        (tool, width, stabiliser, readings, path, radius) => {
+          const b = createOutlineBuilder({
+            tool,
+            style: style({ width, stabiliser }),
+            pointerType: 'pen',
+            twistSeen: false,
+          });
+          b.push(readings);
+          const { stroke } = b.finish({ createdAt: HLC });
+          const pieces = preciseErase(stroke, path, radius);
+          for (const piece of pieces ?? []) {
+            expect(length(piece)).toBeGreaterThan(0);
+            const decoded = decodeStroke(encodeStroke(piece));
+            expect(decoded.ok).toBe(true);
+            if (!decoded.ok) return;
+            expect(Array.from(decoded.stroke.samples.x)).toEqual(Array.from(piece.samples.x));
+            expect(Array.from(decoded.stroke.samples.y)).toEqual(Array.from(piece.samples.y));
+            expect(length(decoded.stroke)).toBeGreaterThan(0);
+          }
+        },
+      ),
+      { seed: INK_SEED, numRuns: 300 },
+    );
+  });
+
   it('[INK-5] never returns zero-length pieces, and kept ink stays put outside the documented window', () => {
     let checkedVertices = 0;
     fc.assert(
@@ -248,6 +319,13 @@ describe('preciseErase', () => {
           const { stroke, outline } = b.finish({ createdAt: HLC, audio: AUDIO });
           const sp = strokeSpine(stroke);
           const last = sp.x.length - 1;
+          let spTotal = 0;
+          for (let i = 1; i <= last; i++) {
+            spTotal += Math.hypot(
+              (sp.x[i] ?? 0) - (sp.x[i - 1] ?? 0),
+              (sp.y[i] ?? 0) - (sp.y[i - 1] ?? 0),
+            );
+          }
           const k = Math.floor(where * last);
           const cx = sp.x[k] ?? 0;
           const cy = sp.y[k] ?? 0;
@@ -298,9 +376,20 @@ describe('preciseErase', () => {
             }
             const total = runs[n - 1] ?? 0;
             const autoNib = tool === 2 && nibAngle === 'auto';
+            // A piece (or an original) shorter than the pen's short range is blended toward the
+            // tap's shape as a whole (src/ink/README.md), so all of it is volatile; so is a
+            // fountain piece with two distinct points (drawn through upstream's 2 → 5 lerp).
+            const shortRange = penProfile(tool, Math.fround(width)).shortRange;
+            let distinct = 1;
+            for (let j = 1; j < n; j++) {
+              if (ps.x[j] !== ps.x[j - 1] || ps.y[j] !== ps.y[j - 1]) distinct++;
+            }
+            const whole =
+              total < shortRange || spTotal < shortRange || (tool === 2 && distinct < 3);
             // The documented window (docs/notes/B1a.md): near a new end, the first two
             // samples after a new start, and the auto nib's smoothing restart (10 τ).
             const unsettled = (j: number): boolean =>
+              whole ||
               (newStart &&
                 (j < 2 ||
                   (runs[j] ?? 0) < W + 2 * R ||
@@ -317,6 +406,7 @@ describe('preciseErase', () => {
                 ).toBeLessThanOrEqual(1 / 128);
               }
             }
+            if (whole) continue;
             const po = outlineStroke(piece).points;
             for (let v = 0; v + 1 < po.length; v += 2) {
               const vx = po[v] ?? 0;
