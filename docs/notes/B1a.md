@@ -470,4 +470,30 @@ length comparison per sample for the rule. The highlighter's chisel ends (16 ver
 
 ### Commands (review fixes)
 
-CI_TAIL
+Run before committing the fixes (all green): `npx vitest run src/ink src/lib src/test --project node` (14 files, 236
+tests), `npm run lint`, `npm run typecheck`, `npm run format:check`, `python scripts/ink-adaptive-golden.py --check`
+and the benches above.
+
+**`npm run ci`** ran on `5fd13f1`, which is the fix commits plus a merge of the latest feature branch (docs only),
+with `E2E_WORKERS=2` and `E2E_PORT=5870`. Only this note was committed after it. Coverage: all files 98.42 / 83.7 /
+100 / 98.69 (statements / branches / functions / lines), `ink` 98.32 / 80.9 / 100 / 98.76; thresholds 85/80. Tail:
+
+```text
+==================================================================================
+NotEnoughNotes CI Summary
+==================================================================================
+  [1/9] format:check   PASS    21.71s  Prettier format check
+  [2/9] lint           PASS   119.79s  ESLint (max warnings 0 + boundaries)
+  [3/9] typecheck      PASS    25.69s  TypeScript (4 isolated projects)
+  [4/9] tokens:check   PASS     2.12s  Design tokens & WCAG contrast audit
+  [5/9] test:coverage  PASS   314.87s  Vitest unit tests & coverage thresholds
+         projects: node: 283 ran, 0 skipped · jsdom: 3 ran, 0 skipped
+  [6/9] build          PASS    40.83s  Production build, dist hygiene & bundle budgets
+  [7/9] e2e            PASS   160.27s  E2E build & Playwright (8 WebKit/Chromium projects)
+         projects: webkit-landscape: 6 ran, 2 skipped · webkit-portrait: 6 ran, 2 skipped · chromium-landscape: 8 ran, 0 skipped · webkit-pro13: 1 ran, 0 skipped · webkit-1024: 1 ran, 0 skipped · webkit-split: 1 ran, 0 skipped · webkit-slim: 1 ran, 0 skipped · chromium-desktop: 1 ran, 0 skipped
+  [8/9] check:deps     PASS    14.47s  Licences, singletons & exclusions
+  [9/9] audit          PASS     5.83s  Security vulnerability audit
+----------------------------------------------------------------------------------
+  Result: ALL STAGES PASSED · Total duration: 705.57s
+==================================================================================
+```
