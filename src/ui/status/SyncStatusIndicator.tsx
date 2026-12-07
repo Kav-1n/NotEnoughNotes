@@ -14,6 +14,9 @@ export interface SyncStatusIndicatorProps {
   readonly presentation: SyncIndicatorPresentation;
   readonly expanded?: boolean;
   readonly onActivate?: () => void;
+  readonly tabIndex?: number | undefined;
+  readonly onFocus?: (() => void) | undefined;
+  readonly 'data-roving-item'?: string | undefined;
   readonly className?: string;
 }
 
@@ -129,6 +132,9 @@ export function SyncStatusIndicator({
   presentation,
   expanded,
   onActivate,
+  tabIndex,
+  onFocus,
+  'data-roving-item': rovingItem,
   className,
 }: SyncStatusIndicatorProps): JSX.Element | null {
   if (state === 'off') {
@@ -136,6 +142,11 @@ export function SyncStatusIndicator({
   }
 
   const meta = getSyncDisplayMeta(state, presentation, pendingCount);
+  const rovingAttrs = {
+    ...(tabIndex !== undefined ? { tabIndex } : {}),
+    ...(onFocus !== undefined ? { onFocus } : {}),
+    ...(rovingItem !== undefined ? { 'data-roving-item': rovingItem } : {}),
+  };
 
   if (presentation === 'icon') {
     return (
@@ -147,6 +158,7 @@ export function SyncStatusIndicator({
         aria-expanded={expanded}
         className={[styles.syncIconBtn, meta.toneClass, className ?? ''].filter(Boolean).join(' ')}
         onClick={onActivate}
+        {...rovingAttrs}
       >
         <span className={meta.spin ? styles.spinIcon : undefined} aria-hidden="true">
           <Icon name={meta.icon} size="sm" />
@@ -164,6 +176,7 @@ export function SyncStatusIndicator({
         aria-label={meta.ariaLabel}
         className={[styles.syncMoreRow, meta.toneClass, className ?? ''].filter(Boolean).join(' ')}
         onClick={onActivate}
+        {...rovingAttrs}
       >
         <span className={styles.syncMoreLead}>
           <span className={meta.spin ? styles.spinIcon : undefined} aria-hidden="true">
@@ -193,6 +206,7 @@ export function SyncStatusIndicator({
         .filter(Boolean)
         .join(' ')}
       onClick={onActivate}
+      {...rovingAttrs}
     >
       <span className={meta.spin ? styles.spinIcon : undefined} aria-hidden="true">
         <Icon name={meta.icon} size="sm" />

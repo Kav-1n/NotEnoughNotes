@@ -18,6 +18,7 @@ export {
   type SyncSlotRenderer,
   type ToolbarCapsuleProps,
   type ToolbarItemButtonProps,
+  type ToolbarRovingProps,
 } from './ToolbarCapsule';
 export {
   elementToAnchorRect,

@@ -11,6 +11,7 @@ import {
   type DockPosition,
   type MoreRowItem,
   type PuckCorner,
+  type SyncSlotRenderer,
   type ToolbarItem,
 } from './index';
 
@@ -727,5 +728,103 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
     const [calledId, calledRect] = onActivate.mock.calls[0] ?? [];
     expect(calledId).toBe('addPage');
     expect(typeof calledRect?.width).toBe('number');
+  });
+
+  it('F3 & F8: every role="toolbar" has one roving tab stop starting on its first item, traverses every item in DOM order including syncSlot, and supports Home/End/wrap & disabled skipping', () => {
+    const onActivate = vi.fn();
+    const itemsWithDisabled: readonly ToolbarItem[] = SAMPLE_ITEMS.map((it) =>
+      it.slot === 'eraser' ? { ...it, disabled: true } : it,
+    );
+    const renderSync: SyncSlotRenderer = (p, rovingProps) => (
+      <SyncStatusIndicator
+        state="synced"
+        presentation={p}
+        onActivate={() => undefined}
+        {...rovingProps}
+      />
+    );
+
+    // Test unified compact (375), unified medium with sync slot (507, 600, 743), three-island (820, 1024, 1366), and vertical dock
+    for (const cfg of [
+      { width: 375, dock: 'top' as const },
+      { width: 507, dock: 'top' as const },
+      { width: 600, dock: 'top' as const },
+      { width: 743, dock: 'top' as const },
+      { width: 820, dock: 'top' as const },
+      { width: 1024, dock: 'top' as const },
+      { width: 1366, dock: 'top' as const },
+      { width: 1024, dock: 'left' as const },
+    ]) {
+      cleanup();
+      render(
+        <EditorChrome
+          width={cfg.width}
+          height={820}
+          dock={cfg.dock}
+          items={itemsWithDisabled}
+          onActivate={onActivate}
+          title="MATH 204"
+          syncState="synced"
+          syncSlot={renderSync}
+        />,
+      );
+
+      const toolbars = screen.getAllByRole('toolbar');
+      expect(toolbars.length).toBeGreaterThanOrEqual(1);
+
+      for (const bar of toolbars) {
+        const isVert = bar.getAttribute('aria-orientation') === 'vertical';
+        const nextKey = isVert ? 'ArrowDown' : 'ArrowRight';
+        const prevKey = isVert ? 'ArrowUp' : 'ArrowLeft';
+
+        const rovingAll = Array.from(bar.querySelectorAll<HTMLElement>('[data-roving-item="true"]'));
+        const enabled = Array.from(
+          bar.querySelectorAll<HTMLElement>(
+            '[data-roving-item="true"]:not([disabled]):not([aria-disabled="true"])',
+          ),
+        );
+        expect(enabled.length).toBeGreaterThanOrEqual(1);
+
+        // Exactly ONE tab stop in the entire toolbar, on its very first item in DOM order
+        const tabStops = Array.from(bar.querySelectorAll<HTMLElement>('button, [tabindex="0"]')).filter(
+          (el) => el.tabIndex === 0,
+        );
+        expect(tabStops).toEqual([rovingAll[0]]);
+
+        // At 507..743 unified, sync button MUST be inside rovingAll (second item, right after Back)
+        if (cfg.width >= 507 && cfg.width <= 743) {
+          expect(rovingAll[0]?.getAttribute('data-item-id')).toBe('back');
+          expect(rovingAll[1]?.getAttribute('data-sync-state')).toBe('synced');
+        }
+
+        // Traverse EVERY enabled item in DOM order via ArrowRight/ArrowDown and wrap back to first
+        const first = enabled[0];
+        if (!first) continue;
+        first.focus();
+        expect(document.activeElement).toBe(first);
+
+        for (let i = 1; i < enabled.length; i++) {
+          fireEvent.keyDown(document.activeElement as HTMLElement, { key: nextKey });
+          expect(document.activeElement).toBe(enabled[i]);
+          // Still strictly one tab stop, moved to current item
+          const currentStops = Array.from(bar.querySelectorAll<HTMLElement>('button')).filter(
+            (el) => el.tabIndex === 0,
+          );
+          expect(currentStops).toEqual([enabled[i]]);
+        }
+
+        // Wrap around from last -> first
+        fireEvent.keyDown(document.activeElement as HTMLElement, { key: nextKey });
+        expect(document.activeElement).toBe(first);
+
+        // Prev wraps from first -> last; Home -> first; End -> last
+        fireEvent.keyDown(first, { key: prevKey });
+        expect(document.activeElement).toBe(enabled[enabled.length - 1]);
+        fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Home' });
+        expect(document.activeElement).toBe(first);
+        fireEvent.keyDown(first, { key: 'End' });
+        expect(document.activeElement).toBe(enabled[enabled.length - 1]);
+      }
+    }
   });
 });

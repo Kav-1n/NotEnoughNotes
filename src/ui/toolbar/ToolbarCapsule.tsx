@@ -22,7 +22,16 @@ import {
   type ToolbarItem,
 } from './types';
 
-export type SyncSlotRenderer = (presentation: DocumentSyncPresentation) => ReactNode;
+export interface ToolbarRovingProps {
+  readonly tabIndex: 0 | -1;
+  readonly 'data-roving-item': 'true';
+  readonly onFocus: () => void;
+}
+
+export type SyncSlotRenderer = (
+  presentation: DocumentSyncPresentation,
+  rovingProps?: ToolbarRovingProps,
+) => ReactNode;
 
 const MENU_DRIFT_PT = 10;
 
@@ -120,6 +129,7 @@ export function ToolbarItemButton({
   return (
     <ToolButton
       data-item-id={item.slot}
+      data-roving-item={tabIndex !== undefined ? 'true' : undefined}
       icon={item.icon}
       label={item.label}
       selected={item.pressed}
@@ -189,25 +199,34 @@ export function ToolbarCapsule({
   const barRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const focusableCount = entries.filter((e) => e.kind === 'item').length;
-  const clampedActive = focusableCount > 0 ? Math.min(activeIndex, focusableCount - 1) : 0;
+  const hasSyncControl = Boolean(syncSlot && syncPresentation !== null);
+  const totalRoving = entries.filter(
+    (e) => e.kind === 'item' || (e.kind === 'sync' && hasSyncControl),
+  ).length;
+  // Reset to 0 (first item in DOM order) if entries shrink past activeIndex (F3)
+  const clampedActive = totalRoving > 0 && activeIndex < totalRoving ? activeIndex : 0;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const root = barRef.current;
     if (!root) return;
-    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
+    const buttons = Array.from(
+      root.querySelectorAll<HTMLElement>(
+        '[data-roving-item]:not([disabled]):not([aria-disabled="true"])',
+      ),
+    );
     if (buttons.length === 0) return;
 
-    const currentIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const currentIdx = buttons.indexOf(document.activeElement as HTMLElement);
     const isVert = orientation === 'vertical';
     const nextKey = isVert ? 'ArrowDown' : 'ArrowRight';
     const prevKey = isVert ? 'ArrowUp' : 'ArrowLeft';
 
     let targetIdx: number | null = null;
     if (event.key === nextKey) {
-      targetIdx = (currentIdx + 1) % buttons.length;
+      targetIdx = currentIdx === -1 ? 0 : (currentIdx + 1) % buttons.length;
     } else if (event.key === prevKey) {
-      targetIdx = (currentIdx - 1 + buttons.length) % buttons.length;
+      targetIdx =
+        currentIdx === -1 ? buttons.length - 1 : (currentIdx - 1 + buttons.length) % buttons.length;
     } else if (event.key === 'Home') {
       targetIdx = 0;
     } else if (event.key === 'End') {
@@ -216,7 +235,6 @@ export function ToolbarCapsule({
 
     if (targetIdx === null) return;
     event.preventDefault();
-    setActiveIndex(targetIdx);
     buttons[targetIdx]?.focus();
   };
 
@@ -241,9 +259,17 @@ export function ToolbarCapsule({
 
     if (entry.kind === 'sync') {
       if (syncSlot && syncPresentation !== null) {
+        const syncPos = itemIdx++;
+        const rovingProps: ToolbarRovingProps = {
+          tabIndex: syncPos === clampedActive ? 0 : -1,
+          'data-roving-item': 'true',
+          onFocus: () => {
+            setActiveIndex(syncPos);
+          },
+        };
         rendered.push(
           <span key={`sync-${String(i)}`} data-item-id="sync" className={styles.syncWrap}>
-            {syncSlot(syncPresentation)}
+            {syncSlot(syncPresentation, rovingProps)}
           </span>,
         );
       }
