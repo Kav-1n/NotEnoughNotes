@@ -217,8 +217,11 @@ export interface FolderPlan extends FolderIds {
 
 export interface DeviceFileState {
   readonly fileId: string;
+  /** Wall ms of the last confirmed write; `0` while the id is reserved but not written yet. */
   readonly at: number;
   readonly app: string;
+  /** Wall ms when this device file was first written (`createdAt` in its body). */
+  readonly createdAt: number;
 }
 
 export interface FoldersRecord {
@@ -276,7 +279,13 @@ export function readFolders(raw: unknown): FoldersRecord {
     typeof raw.device.fileId === 'string' &&
     typeof raw.device.at === 'number' &&
     typeof raw.device.app === 'string'
-      ? { fileId: raw.device.fileId, at: raw.device.at, app: raw.device.app }
+      ? {
+          fileId: raw.device.fileId,
+          at: raw.device.at,
+          app: raw.device.app,
+          createdAt:
+            typeof raw.device.createdAt === 'number' ? raw.device.createdAt : raw.device.at,
+        }
       : null;
   return {
     rootId: typeof raw.rootId === 'string' ? raw.rootId : null,

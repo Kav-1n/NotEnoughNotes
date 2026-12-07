@@ -342,6 +342,8 @@ export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<v
             rootId: options.rootId,
             ids: null,
             plan: options.newFolder === true ? null : current.plan,
+            // The device file lives in the old root's devices folder: write a new one.
+            device: null,
             reseed,
           };
       await metaPut(t, 'sync.folders', value);

@@ -117,6 +117,11 @@ export const FOLLOWER_FALLBACK_POLL_INTERVALS = 2;
 export const STATUS_CHANNEL_NAME = 'nen-sync-status';
 /** §12: the Web Lock only the leader holds. */
 export const SYNC_LOCK_NAME = 'nen-sync';
+/**
+ * §14 sets no refresh rate; B11 decision: the commit-driven status refresh (pending counts) and the
+ * §6.2 256 KB check run at most once per second.
+ */
+export const STATUS_REFRESH_MS = 1 * SECOND;
 
 // --- ADR-0004 §15 Module structure -------------------------------------------------------------
 

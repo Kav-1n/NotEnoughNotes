@@ -274,8 +274,12 @@ async function compactDoc(
   return true;
 }
 
-/** One compaction pass over every doc with live files. */
-export async function compact(ctx: Ctx): Promise<void> {
+/**
+ * One compaction pass over every doc with live files. `true` only when the pass covered every doc
+ * (the engine's hourly clock advances only then); `false` when it did not start or yielded to the
+ * pen.
+ */
+export async function compact(ctx: Ctx): Promise<boolean> {
   const { deps } = ctx;
   if (
     ctx.folders.ids === null ||
@@ -283,20 +287,24 @@ export async function compact(ctx: Ctx): Promise<void> {
     deps.scheduler.inContact ||
     !deps.online.online()
   ) {
-    return;
+    return false;
   }
   if (!(await gate(ctx))) {
-    return;
+    return false;
   }
   ctx.setActivity('compacting');
-  const { files, date } = await listLiveSyncFiles(ctx);
-  const byDoc = groupByDoc(files);
-  for (const docId of sortDocIds(byDoc.keys(), ctx)) {
-    ctx.alive();
-    const group = byDoc.get(docId);
-    if (group !== undefined && !(await compactDoc(ctx, docId, group, date))) {
-      break;
+  try {
+    const { files, date } = await listLiveSyncFiles(ctx);
+    const byDoc = groupByDoc(files);
+    for (const docId of sortDocIds(byDoc.keys(), ctx)) {
+      ctx.alive();
+      const group = byDoc.get(docId);
+      if (group !== undefined && !(await compactDoc(ctx, docId, group, date))) {
+        return false;
+      }
     }
+    return true;
+  } finally {
+    ctx.setActivity('idle');
   }
-  ctx.setActivity('idle');
 }

@@ -314,7 +314,8 @@ export async function runPurges(ctx: Ctx, options: PurgeRunOptions): Promise<voi
     });
     ctx.step('purge:local');
   }
-  if (ctx.folders.ids !== null) {
+  // A newer `sync/vN` on Drive stops every Drive write (§3); the local half above still runs.
+  if (ctx.folders.ids !== null && !ctx.updateRequired) {
     for (const marker of result.voidMarkers) {
       await undoVoidMarker(ctx, marker);
     }

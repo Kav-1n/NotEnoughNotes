@@ -99,8 +99,11 @@ export async function reconcile(ctx: Ctx): Promise<void> {
   await settleProblems(ctx, new Set(files.map((file) => file.id)));
   await runPurges(ctx, { listing: files, orphans: true });
   const registry = await fullAssetScan(ctx);
-  const { purged } = await readLibraryView(ctx);
-  await maintainRemoteBlobs(ctx, { registry, purged, gcAllowed: await blobGcAllowed(ctx) });
+  if (!ctx.updateRequired) {
+    // Self-heal uploads and remote GC are Drive writes, stopped by a newer `sync/vN` (§3).
+    const { purged } = await readLibraryView(ctx);
+    await maintainRemoteBlobs(ctx, { registry, purged, gcAllowed: await blobGcAllowed(ctx) });
+  }
   ctx.alive();
   const now = deps.clock.now();
   await deps.store.tx(['meta'], 'readwrite', async (t) => {
@@ -109,6 +112,6 @@ export async function reconcile(ctx: Ctx): Promise<void> {
     await metaPut(t, 'sync.lastPullAt', now);
   });
   ctx.step('pull:token');
-  ctx.forceRetry = false;
+  // `ctx.forceRetry` (Repair) is cleared by the engine once the whole cycle succeeded.
   ctx.setActivity('idle');
 }
