@@ -783,13 +783,16 @@ export default function GalleryScreen({ route }: ScreenComponentProps): JSX.Elem
     return <PrimitivesFixture />;
   }
   if (fixture.startsWith('overlays/')) {
-    return <OverlayFixture id={fixture.slice('overlays/'.length)} params={params} />;
+    const id = fixture.slice('overlays/'.length);
+    return <OverlayFixture key={id} id={id} params={params} />;
   }
   if (fixture.startsWith('status/')) {
-    return <StatusFixture id={fixture.slice('status/'.length)} />;
+    const id = fixture.slice('status/'.length);
+    return <StatusFixture key={id} id={id} />;
   }
   if (fixture === 'toolbar') {
-    return <ToolbarFixture params={params} />;
+    const toolbarKey = `${params.focus ?? ''}:${params.dock ?? ''}:${params.more ?? ''}`;
+    return <ToolbarFixture key={toolbarKey} params={params} />;
   }
   if (fixture === 'splash') {
     return <Splash forceIndicator={params.slow === '1'} />;

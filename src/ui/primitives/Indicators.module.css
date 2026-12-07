@@ -194,12 +194,15 @@ button.statusPill:active:not(:disabled) {
   flex-shrink: 0;
 }
 
-/* SkipLink — clears 20pt edge band & 72x44 top-left window controls at all widths (320-1366pt) */
-.skipLink {
+/* SkipLink — clears 20pt edge band & 72x44 top-left window controls at all widths (320-1366pt).
+   Double-class selector overrides global.css .nen-skip-link cascade deterministically. */
+.skipLink.skipLink {
   position: fixed;
+  top: calc(var(--size-window-controls-h) + var(--space-1));
   inset-block-start: calc(var(--size-window-controls-h) + var(--space-1));
   inset-inline-start: 50%;
   transform: translateX(-50%) translateY(-250%);
+  transition: none;
   min-height: var(--size-touch-min);
   min-width: var(--size-touch-min);
   padding-block: var(--space-2);
@@ -221,8 +224,8 @@ button.statusPill:active:not(:disabled) {
   max-width: calc(100vw - (2 * var(--size-edge-band)));
 }
 
-.skipLink:focus,
-.skipLink:focus-visible {
+.skipLink.skipLink:focus,
+.skipLink.skipLink:focus-visible {
   transform: translateX(-50%) translateY(0);
 }
 

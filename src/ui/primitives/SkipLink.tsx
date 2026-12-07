@@ -18,11 +18,9 @@ const SKIP_FOCUSED_ATTR = 'data-skip-link-focused';
  */
 export function SkipLink({ targetId, label, className }: SkipLinkProps): JSX.Element {
   const handleClick = (event: MouseEvent<HTMLAnchorElement>): void => {
+    event.preventDefault();
     const target = document.getElementById(targetId);
-    if (target) {
-      event.preventDefault();
-      target.focus();
-    }
+    target?.focus();
   };
 
   return (

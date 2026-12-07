@@ -52,7 +52,7 @@ export function DocumentPill({
           if (entry.kind === 'sync') {
             if (!syncSlot || syncPresentation === null) return null;
             return (
-              <span key={`sync-${String(idx)}`} data-item-id="sync">
+              <span key={`sync-${String(idx)}`} data-item-id="sync" className={styles.syncWrap}>
                 {syncSlot(syncPresentation)}
               </span>
             );

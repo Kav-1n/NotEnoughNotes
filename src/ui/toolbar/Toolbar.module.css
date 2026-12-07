@@ -105,6 +105,12 @@
   min-width: 0;
 }
 
+.syncWrap {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .separator {
   width: 1px;
   height: 20px;

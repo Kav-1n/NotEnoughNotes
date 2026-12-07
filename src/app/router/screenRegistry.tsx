@@ -94,14 +94,14 @@ function DelayedScreenFallback(): JSX.Element | null {
     };
   }, []);
 
-  if (!visible) {
-    return null;
-  }
-
   return (
-    <div style={{ display: 'grid', placeItems: 'center', minHeight: '50dvh' }}>
-      <ProgressIndicator label={t('a11y.loading')} />
-    </div>
+    <main
+      id="nen-main"
+      tabIndex={-1}
+      style={{ display: 'grid', placeItems: 'center', minHeight: '50dvh' }}
+    >
+      {visible ? <ProgressIndicator label={t('a11y.loading')} /> : null}
+    </main>
   );
 }
 

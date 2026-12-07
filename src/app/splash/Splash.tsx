@@ -41,6 +41,8 @@ export function Splash({
 
   return (
     <main
+      id="nen-main"
+      tabIndex={-1}
       aria-label={t('brand.name')}
       data-testid="nen-splash"
       className={[styles.splash, exiting ? styles.exiting : ''].filter(Boolean).join(' ')}

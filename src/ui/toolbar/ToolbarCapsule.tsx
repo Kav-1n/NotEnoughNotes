@@ -242,7 +242,7 @@ export function ToolbarCapsule({
     if (entry.kind === 'sync') {
       if (syncSlot && syncPresentation !== null) {
         rendered.push(
-          <span key={`sync-${String(i)}`} data-item-id="sync">
+          <span key={`sync-${String(i)}`} data-item-id="sync" className={styles.syncWrap}>
             {syncSlot(syncPresentation)}
           </span>,
         );
