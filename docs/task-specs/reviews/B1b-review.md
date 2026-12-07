@@ -29,9 +29,10 @@ fails its main promise, and every later tool (B3), gesture (B12) and page featur
 
 ## Read
 1. `AGENTS.md`, `docs/task-specs/_build-common.md`, `docs/task-specs/_feature-common.md`: the bar the author met.
-2. The task spec `docs/task-specs/B1b.md` (the contract, including "Coordinator rulings (2026-12-07)" and
-   "Coordinator amendments (2026-12-07, B11w rulings)" and "Coordinator amendments (2026-12-07, wave-3a)") and the
-   author's note `docs/notes/B1b.md`.
+2. The task spec `docs/task-specs/B1b.md` (the contract, including "Coordinator rulings (2026-12-07)",
+   "Coordinator amendments (2026-12-07, B11w rulings)", "Coordinator amendments (2026-12-07, wave-3a)" and
+   "Coordinator amendments (2026-12-07, wave-3b seams)") and the author's note `docs/notes/B1b.md` ("Seams added
+   2026-12-07").
 3. The sections the spec names: ARCHITECTURE §2, §4, §5, §6.1–§6.6 (as amended 2026-12-07: `EngineDeps.model`,
    `engine/input/config.ts`, extensions, install stubs, `ItemEnv`), §7.1–§7.4, §7.6, §8, §9 (D4, E1–E4), §11;
    ADR-0002 §5, §6, §7, §8, §11; ADR-0006 §1,
@@ -137,6 +138,22 @@ fails its main promise, and every later tool (B3), gesture (B12) and page featur
          empty marked owner blocks exist in `installs.ts`, `EngineStrings` and its builder, `DeviceSettings` and the
          adapter, `EngineTopic`/`EngineSnapshots`, `ToolSettingsApi` and the `// B12` input files.
      15. `actions.changed()` notifies subscribers; B1b's action ids are unchanged.
+   - **Coordinator amendments (2026-12-07, wave-3b seams):**
+     1. **Fill rule:** tiles, the wet canvas and `renderPageToCanvas` each fill one `Path2D` from `traceOutline`
+        exactly once with `OUTLINE_FILL_RULE` (recording context); role `'highlighter'` only for tool 4; a
+        reverse-wound inner contour renders as a hole on all three paths.
+     2. **`editor.dockedPane`:** a probe fill renders as a flex sibling directly above `.viewport` with `engine` and
+        `notebookId`; with no fill nothing renders and the viewport keeps its height.
+     3. **`editor.puckAccessory`:** two probe fills render in order inside `EditorChrome`'s `puckAccessory`.
+     4. **`excludeFromTiles`:** two holders exclude the same id; the stroke or item stays out of live tiles until
+        both have unsubscribed; thumbnails and `renderPageToCanvas` still draw it; `SelectionEnv.excludeFromTiles`
+        delegates to it.
+     5. **`recordingClock`:** `src/app/editor/mountEngine.ts` has exactly one `recordingClock: undefined, // B8`
+        line in the `createEngine` deps, and nothing else sets it.
+     6. **`EngineExtensionContext.selection`:** an extension gets the installed `SelectionApi` when
+        `installSelection` supplies one, else the stub.
+     7. **Selection stub:** `registerPasteSource` and `registerTapHandler` do nothing and return a no-op
+        `Unsubscribe`; `PasteTarget`, `PasteSource` and `TapEvent` match the spec (`at` in page pt).
 5. Where you claim a bug, prove it: a failing input, a quoted line, or a short script you ran.
 
 ## Output: `docs/notes/B1b-review.md`
