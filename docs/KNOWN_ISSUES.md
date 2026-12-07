@@ -19,6 +19,16 @@ the coordinator moves them to **Resolved**.
   through `blobPins`); pages that use one still carry its blob to other devices as a notebook asset (N5).
 - (B5) A text style field written by a newer client is kept but not adjusted when B5 rewrites the style (for
   example `size` on a uniform scale), because writes spread the raw stored object (D3; B5 ruling T16).
+- (U1) The `pickFiles` cancel path (`<input type="file">` `cancel` event, `focus` fallback) is unverified on real
+  iPadOS Safari and the installed PWA (H1).
+- (U1) WebKit support for the `prefers-reduced-transparency: reduce` media query is unverified on iPadOS; the in-app
+  `[data-reduce-transparency]` path is covered by E2E (H1).
+- (U1) `visualViewport` `height`/`offsetTop` during on-screen keyboard and Scribble transitions is unverified (H1).
+- (U1) Real Pencil hover (`buttons === 0`), barrel roll (`twist`) and palm-touch timing are unverified on hardware
+  (H1, Q1).
+- (U1) WebKit `click` `pointerType`/`detail` (review fix F6) is unverified on real iPadOS Safari and the PWA (H1).
+- (U1) The real `inert` focus fix-up and the Settings invoker focus return are covered in jsdom and Chromium only;
+  B13 adds the WebKit E2E.
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).

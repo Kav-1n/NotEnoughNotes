@@ -7,11 +7,11 @@
 - Research R1–R6, ADRs 0001–0007, the PRD, `docs/ARCHITECTURE.md` and design (D1, D2, D2f) are done and accepted.
   Build rules: `docs/task-specs/_build-common.md` + `_feature-common.md`. Binding toolbar source:
   `docs/design/toolbar-rows.json`.
-- **Merged:** B0 scaffold + quality gate (`f53cfa6`), B0t post-D2f token generator (`f17051b`).
+- **Merged:** B0 scaffold + quality gate (`f53cfa6`), B0t post-D2f token generator (`f17051b`), U1 UI kit and app
+  shell (`d0deb93`, re-check PASS). U1 follow-ups P1–P3 ctx_c40baeb268c9 running (author session c1936766).
 - **Wave 1 (all built, CI green):**
   - B1a ink math: review fixes (incl. coordinator finding C1, short fountain strokes) at `b05e76b` → focused
     re-check ctx_bd2b67fbcd9b running (reviewer session 308278fa).
-  - U1 UI kit and app shell: review fixes F1–F8 at `bd7c9a3` → focused re-check ctx_905d506d6925 running (890f7303).
   - B2 model, storage and history: built `a9433bf` with amendments 1–7 → review ctx_af7738573b62 running
     (claude-opus-5-5, session 52922a0e); findings that change exported APIs are tagged **API**.
 - **Early starts (on unmerged, reviewed-in-parallel bases):**
@@ -25,7 +25,7 @@
   (`docs/notes/amend-w3a.md`).
 
 ## Exact next steps
-1. U1 re-check → if PASS: merge `Kav1n/u1-ui-shell` `--no-ff` (worker CI covers it if only docs landed since).
+1. U1 follow-ups report → merge `Kav1n/u1-ui-shell` `--no-ff` again (CI on the merge only if code landed since).
 2. B1a re-check → if PASS: merge `Kav1n/b1a-ink-math` `--no-ff` → CP-5.
 3. B2 review → rulings → fix loop by the author session 604cbb5b (ctx_c63a177ab751's chat) → merge after green CI.
    Relay **API** findings to B2w and B1b immediately.
