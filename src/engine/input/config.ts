@@ -119,3 +119,14 @@ export function clampConfig(name: InputConfigName, override?: number): number {
   }
   return Math.min(e.max, Math.max(e.min, raw));
 }
+
+/** Every entry resolved through `clampConfig`, with optional per-device overrides (palm thresholds). */
+export function resolveInputConfig(
+  overrides: Partial<Record<InputConfigName, number>> = {},
+): Readonly<Record<InputConfigName, number>> {
+  const out = {} as Record<InputConfigName, number>;
+  for (const name of Object.keys(INPUT_CONFIG) as InputConfigName[]) {
+    out[name] = clampConfig(name, overrides[name]);
+  }
+  return Object.freeze(out);
+}

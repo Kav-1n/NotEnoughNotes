@@ -1,0 +1,523 @@
+/**
+ * Tile manager (ADR-0002 §6; B1b item 5). Splits every mounted page into 512 × 512 device-px tiles (the last row and
+ * column partial) at the settled scale `zoom × dpr`, renders them on the scheduler's `visible` lane (tiles meeting the
+ * viewport) and `prefetch` lane (the half-viewport margin), time-sliced by the scheduler's frame budget, and keeps
+ * every canvas in the shared LRU pool.
+ *
+ * Zoom changes use generations: while a gesture runs, the current generation keeps drawing at its scale (the browser
+ * scales its canvases with the `.world` transform); once the engine reports a settled new scale, a pending generation
+ * renders detached and is swapped in atomically when all of its visible tiles are drawn, so the page never flashes
+ * blank or half-sharp. The first generation attaches tile by tile.
+ */
+import type { Rect } from '@/lib/pure/geometry';
+import type { Lane, Scheduler } from '@/lib/scheduler';
+import type { IndexedStroke } from '../spatial/strokeIndex';
+import type { TileView } from '../types';
+import type { CanvasPool, PoolCanvasElement, PooledCanvas } from './pool';
+import type { TileRenderer, TileSource } from './tileRenderer';
+
+export const TILE_PX = 512;
+
+export type TileLayer = 'base' | 'ink';
+
+/** Where one page's tile canvases live (the engine's `.page` element). */
+export interface TilePageHost<C extends PoolCanvasElement = PoolCanvasElement> {
+  /** Shows `canvas` at `rect` (page pt) in `layer`; called again when a canvas moves to a new tile. */
+  place(canvas: C, layer: TileLayer, rect: Rect): void;
+  remove(canvas: C): void;
+}
+
+/** One mounted page's wanted coverage, in page pt (`null`: none). */
+export interface TilePageView {
+  readonly pageId: string;
+  readonly size: { readonly w: number; readonly h: number };
+  readonly visible: Rect | null;
+  readonly margin: Rect | null;
+}
+
+export interface TileViewport {
+  /** The zoom tiles render at (the engine passes the settled, 1/64-quantised zoom). */
+  readonly zoom: number;
+  readonly dpr: number;
+  /** `false` while the camera moves: the current generation keeps its scale and only fills new coverage. */
+  readonly settled: boolean;
+  readonly pages: readonly TilePageView[];
+}
+
+export interface TileManagerDeps<C extends PoolCanvasElement = PoolCanvasElement> {
+  readonly pool: CanvasPool<C>;
+  readonly renderer: TileRenderer;
+  readonly scheduler: Pick<Scheduler, 'enqueue'>;
+  source(pageId: string): TileSource | null;
+  host(pageId: string): TilePageHost<C> | null;
+}
+
+export interface TileManager {
+  update(view: TileViewport): void;
+  /** Re-renders tiles meeting `rect` (page pt, grown by 1 device px); `null` = the whole page. */
+  invalidate(pageId: string, rect: Rect | null, layers?: 'base' | 'ink' | 'both'): void;
+  /**
+   * The local commit path: draws `strokes` onto the drawn ink tiles now (same frame as the wet clear). Highlighters
+   * re-render the affected base tiles synchronously.
+   */
+  append(pageId: string, strokes: readonly IndexedStroke[]): void;
+  /** Releases every tile of a page (unmount). */
+  dropPage(pageId: string): void;
+  /** Resolves once every visible tile of the current generation is drawn. */
+  whenVisibleDrawn(): Promise<void>;
+  /** Number of visible tiles still waiting for a render (all generations). */
+  pendingVisible(): number;
+  /** The settled scale shown on screen (`0` before the first update). */
+  scale(): number;
+  bytes(): number;
+  destroy(): void;
+}
+
+type TileState = 'queued' | 'drawn';
+
+interface Tile<C extends PoolCanvasElement> {
+  readonly key: string;
+  readonly pageId: string;
+  readonly view: TileView;
+  readonly gen: Generation<C>;
+  state: TileState;
+  needsBase: boolean;
+  needsInk: boolean;
+  priority: Lane;
+  base: PooledCanvas<C> | null;
+  ink: PooledCanvas<C> | null;
+  placed: boolean;
+}
+
+interface Generation<C extends PoolCanvasElement> {
+  readonly id: number;
+  readonly zoom: number;
+  readonly dpr: number;
+  readonly scale: number;
+  readonly tiles: Map<string, Tile<C>>;
+  /** Keys of tiles meeting the viewport at the last update. */
+  visible: Set<string>;
+  attached: boolean;
+}
+
+function meets(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+function strokeMeets(s: IndexedStroke, r: Rect): boolean {
+  return s.minX < r.x + r.w && r.x < s.maxX && s.minY < r.y + r.h && r.y < s.maxY;
+}
+
+/** Column/row range of tiles meeting `rect` (page pt) at `scale`. */
+function tileRange(
+  rect: Rect,
+  size: { w: number; h: number },
+  scale: number,
+): { c0: number; c1: number; r0: number; r1: number } | null {
+  const widthPx = Math.max(1, Math.ceil(size.w * scale));
+  const heightPx = Math.max(1, Math.ceil(size.h * scale));
+  const x0 = Math.max(0, rect.x * scale);
+  const y0 = Math.max(0, rect.y * scale);
+  const x1 = Math.min(widthPx, (rect.x + rect.w) * scale);
+  const y1 = Math.min(heightPx, (rect.y + rect.h) * scale);
+  if (!(x1 > x0) || !(y1 > y0)) return null;
+  return {
+    c0: Math.floor(x0 / TILE_PX),
+    c1: Math.ceil(x1 / TILE_PX) - 1,
+    r0: Math.floor(y0 / TILE_PX),
+    r1: Math.ceil(y1 / TILE_PX) - 1,
+  };
+}
+
+export function createTileManager<C extends PoolCanvasElement>(
+  deps: TileManagerDeps<C>,
+): TileManager {
+  const { pool, renderer, scheduler } = deps;
+  let nextGen = 1;
+  let current: Generation<C> | null = null;
+  let pending: Generation<C> | null = null;
+  const byPoolKey = new Map<string, Tile<C>>();
+  const queues: Record<'visible' | 'prefetch', Set<Tile<C>>> = {
+    visible: new Set(),
+    prefetch: new Set(),
+  };
+  const outstanding: Record<'visible' | 'prefetch', boolean> = { visible: false, prefetch: false };
+  const abort = new AbortController();
+  let waiters: (() => void)[] = [];
+  let destroyed = false;
+
+  const unEvict = pool.onEvict((key) => {
+    const tile = byPoolKey.get(key);
+    if (tile === undefined) return;
+    byPoolKey.delete(key);
+    const host = deps.host(tile.pageId);
+    const lost = key.endsWith(':b') ? tile.base : tile.ink;
+    if (lost !== null) host?.remove(lost.canvas);
+    if (key.endsWith(':b')) tile.base = null;
+    else tile.ink = null;
+    if (!tile.gen.visible.has(tile.key)) {
+      // Whatever survives of the pair is dropped too: a tile renders and shows both layers together.
+      forget(tile);
+      return;
+    }
+    // A visible tile is drawn again from scratch on the visible lane.
+    unplace(tile);
+    for (const pooled of [tile.base, tile.ink]) {
+      if (pooled === null) continue;
+      byPoolKey.delete(pooled.key);
+      pool.release(pooled.key);
+    }
+    tile.base = null;
+    tile.ink = null;
+    tile.needsBase = true;
+    tile.needsInk = true;
+    enqueue(tile, 'visible');
+  });
+
+  function makeGen(zoom: number, dpr: number): Generation<C> {
+    return {
+      id: nextGen++,
+      zoom,
+      dpr,
+      scale: zoom * dpr,
+      tiles: new Map(),
+      visible: new Set(),
+      attached: false,
+    };
+  }
+
+  function tileView(
+    pageId: string,
+    size: { w: number; h: number },
+    gen: Generation<C>,
+    col: number,
+    row: number,
+  ): TileView {
+    const widthPx = Math.max(1, Math.ceil(size.w * gen.scale));
+    const heightPx = Math.max(1, Math.ceil(size.h * gen.scale));
+    const x = col * TILE_PX;
+    const y = row * TILE_PX;
+    const w = Math.min(TILE_PX, widthPx - x);
+    const h = Math.min(TILE_PX, heightPx - y);
+    return {
+      pageId,
+      rect: { x: x / gen.scale, y: y / gen.scale, w: w / gen.scale, h: h / gen.scale },
+      zoom: gen.zoom,
+      dpr: gen.dpr,
+      scale: gen.scale,
+      widthPx: w,
+      heightPx: h,
+    };
+  }
+
+  function unplace(tile: Tile<C>): void {
+    if (!tile.placed) return;
+    tile.placed = false;
+    const host = deps.host(tile.pageId);
+    if (host === null) return;
+    if (tile.base !== null) host.remove(tile.base.canvas);
+    if (tile.ink !== null) host.remove(tile.ink.canvas);
+  }
+
+  /** Releases a tile's canvases and removes it from its generation. */
+  function forget(tile: Tile<C>): void {
+    unplace(tile);
+    queues.visible.delete(tile);
+    queues.prefetch.delete(tile);
+    tile.gen.tiles.delete(tile.key);
+    tile.gen.visible.delete(tile.key);
+    for (const pooled of [tile.base, tile.ink]) {
+      if (pooled === null) continue;
+      byPoolKey.delete(pooled.key);
+      pool.release(pooled.key);
+    }
+    tile.base = null;
+    tile.ink = null;
+    settleWaiters();
+  }
+
+  function dropGen(gen: Generation<C>): void {
+    for (const tile of [...gen.tiles.values()]) forget(tile);
+  }
+
+  function place(tile: Tile<C>): void {
+    if (tile.placed || tile.base === null || tile.ink === null) return;
+    const host = deps.host(tile.pageId);
+    if (host === null) return;
+    host.place(tile.base.canvas, 'base', tile.view.rect);
+    host.place(tile.ink.canvas, 'ink', tile.view.rect);
+    tile.placed = true;
+  }
+
+  function schedule(lane: 'visible' | 'prefetch'): void {
+    if (outstanding[lane] || destroyed) return;
+    outstanding[lane] = true;
+    scheduler
+      .enqueue(
+        {
+          lane,
+          label: `tiles:${lane}`,
+          run: (deadline) => {
+            const more = drain(lane, deadline);
+            if (!more) outstanding[lane] = false;
+            return more;
+          },
+        },
+        abort.signal,
+      )
+      .catch(() => {
+        outstanding[lane] = false;
+      });
+  }
+
+  function enqueue(tile: Tile<C>, lane: 'visible' | 'prefetch'): void {
+    tile.state = 'queued';
+    if (queues.visible.has(tile)) return;
+    if (lane === 'visible') queues.prefetch.delete(tile);
+    tile.priority = lane;
+    queues[lane].add(tile);
+    schedule(lane);
+  }
+
+  /** Renders queued tiles while the frame budget lasts; `true` when work remains. */
+  function drain(lane: 'visible' | 'prefetch', deadline: { timeRemaining(): number }): boolean {
+    const queue = queues[lane];
+    for (const tile of queue) {
+      if (deadline.timeRemaining() <= 0) return true;
+      queue.delete(tile);
+      renderTile(tile);
+    }
+    return queue.size > 0;
+  }
+
+  function renderTile(tile: Tile<C>): void {
+    const src = deps.source(tile.pageId);
+    if (src === null) {
+      forget(tile);
+      return;
+    }
+    const { widthPx, heightPx } = tile.view;
+    const prefix = `${String(tile.gen.id)}:${tile.key}`;
+    let fresh = false;
+    if (tile.base === null) {
+      tile.base = pool.acquire(`${prefix}:b`, widthPx, heightPx);
+      if (tile.base !== null) byPoolKey.set(tile.base.key, tile);
+      tile.needsBase = true;
+      fresh = true;
+    }
+    if (tile.ink === null) {
+      tile.ink = pool.acquire(`${prefix}:i`, widthPx, heightPx);
+      if (tile.ink !== null) byPoolKey.set(tile.ink.key, tile);
+      tile.needsInk = true;
+      fresh = true;
+    }
+    if (tile.base === null || tile.ink === null) {
+      // Over the size limit or out of pool space: the page shows its paper colour here.
+      forget(tile);
+      return;
+    }
+    if (fresh) tile.placed = false;
+    try {
+      if (tile.needsBase) renderer.renderBase(tile.base.ctx, tile.view, src);
+      if (tile.needsInk) renderer.renderInk(tile.ink.ctx, tile.view, src);
+    } catch (err) {
+      console.error('[engine] tile render failed', err);
+    }
+    tile.needsBase = false;
+    tile.needsInk = false;
+    tile.state = 'drawn';
+    pool.touch(tile.base.key);
+    pool.touch(tile.ink.key);
+    if (tile.gen === current) place(tile);
+    if (tile.gen === pending) maybePromote();
+    settleWaiters();
+  }
+
+  function genReady(gen: Generation<C>): boolean {
+    for (const key of gen.visible) {
+      const tile = gen.tiles.get(key);
+      if (tile?.state !== 'drawn') return false;
+    }
+    return true;
+  }
+
+  function maybePromote(): void {
+    if (pending === null || !genReady(pending)) return;
+    const next = pending;
+    pending = null;
+    const old = current;
+    current = next;
+    next.attached = true;
+    for (const tile of next.tiles.values()) if (tile.state === 'drawn') place(tile);
+    if (old !== null) dropGen(old);
+  }
+
+  function settleWaiters(): void {
+    if (waiters.length === 0) return;
+    if (current !== null && pending === null && !genReady(current)) return;
+    if (pending !== null) return;
+    const ready = waiters;
+    waiters = [];
+    for (const w of ready) w();
+  }
+
+  function cover(gen: Generation<C>, view: TileViewport): void {
+    const visible = new Set<string>();
+    for (const page of view.pages) {
+      for (const [rect, lane] of [
+        [page.visible, 'visible'],
+        [page.margin, 'prefetch'],
+      ] as const) {
+        if (rect === null) continue;
+        const range = tileRange(rect, page.size, gen.scale);
+        if (range === null) continue;
+        for (let row = range.r0; row <= range.r1; row++) {
+          for (let col = range.c0; col <= range.c1; col++) {
+            const key = `${page.pageId}:${String(col)}:${String(row)}`;
+            if (lane === 'prefetch' && visible.has(key)) continue;
+            if (lane === 'visible') visible.add(key);
+            let tile = gen.tiles.get(key);
+            if (tile === undefined) {
+              tile = {
+                key,
+                pageId: page.pageId,
+                view: tileView(page.pageId, page.size, gen, col, row),
+                gen,
+                state: 'queued',
+                needsBase: true,
+                needsInk: true,
+                priority: lane,
+                base: null,
+                ink: null,
+                placed: false,
+              };
+              gen.tiles.set(key, tile);
+              enqueue(tile, lane);
+            } else {
+              if (tile.state === 'queued' && tile.priority !== lane) enqueue(tile, lane);
+              if (tile.base !== null) pool.touch(tile.base.key);
+              if (tile.ink !== null) pool.touch(tile.ink.key);
+            }
+          }
+        }
+      }
+    }
+    gen.visible = visible;
+  }
+
+  function update(view: TileViewport): void {
+    if (destroyed) return;
+    const scale = view.zoom * view.dpr;
+    if (!(scale > 0) || !Number.isFinite(scale)) return;
+    if (current === null) {
+      current = makeGen(view.zoom, view.dpr);
+      current.attached = true;
+    } else if (view.settled && current.scale !== scale) {
+      if (pending?.scale !== scale) {
+        if (pending !== null) dropGen(pending);
+        pending = makeGen(view.zoom, view.dpr);
+      }
+    } else if (view.settled && pending !== null && current.scale === scale) {
+      // Settled back at the shown scale: the pending generation is obsolete.
+      dropGen(pending);
+      pending = null;
+    }
+    cover(current, view);
+    if (pending !== null) {
+      cover(pending, view);
+      maybePromote();
+    }
+    settleWaiters();
+  }
+
+  function grow(rect: Rect, scale: number): Rect {
+    const d = 1 / scale;
+    return { x: rect.x - d, y: rect.y - d, w: rect.w + 2 * d, h: rect.h + 2 * d };
+  }
+
+  function gens(): Generation<C>[] {
+    const out: Generation<C>[] = [];
+    if (current !== null) out.push(current);
+    if (pending !== null) out.push(pending);
+    return out;
+  }
+
+  return {
+    update,
+    invalidate(pageId, rect, layers = 'both') {
+      for (const gen of gens()) {
+        const r = rect === null ? null : grow(rect, gen.scale);
+        for (const tile of gen.tiles.values()) {
+          if (tile.pageId !== pageId) continue;
+          if (r !== null && !meets(tile.view.rect, r)) continue;
+          if (layers !== 'ink') tile.needsBase = true;
+          if (layers !== 'base') tile.needsInk = true;
+          enqueue(tile, gen.visible.has(tile.key) ? 'visible' : 'prefetch');
+        }
+      }
+    },
+    append(pageId, strokes) {
+      if (strokes.length === 0) return;
+      const src = deps.source(pageId);
+      if (src === null) return;
+      const pens = strokes.filter((s) => !s.highlighter);
+      const marks = strokes.filter((s) => s.highlighter);
+      for (const gen of gens()) {
+        for (const tile of gen.tiles.values()) {
+          if (tile.pageId !== pageId || tile.state !== 'drawn') continue;
+          if (tile.ink !== null && pens.some((s) => strokeMeets(s, tile.view.rect))) {
+            renderer.appendInk(tile.ink.ctx, tile.view, src, pens);
+          }
+          if (tile.base !== null && marks.some((s) => strokeMeets(s, tile.view.rect))) {
+            if (gen === current) renderer.renderBase(tile.base.ctx, tile.view, src);
+            else {
+              tile.needsBase = true;
+              enqueue(tile, gen.visible.has(tile.key) ? 'visible' : 'prefetch');
+            }
+          }
+        }
+      }
+    },
+    dropPage(pageId) {
+      for (const gen of gens()) {
+        for (const tile of [...gen.tiles.values()]) if (tile.pageId === pageId) forget(tile);
+      }
+      maybePromote();
+      settleWaiters();
+    },
+    whenVisibleDrawn() {
+      if (destroyed) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        waiters.push(resolve);
+        settleWaiters();
+      });
+    },
+    pendingVisible() {
+      let n = 0;
+      for (const gen of gens()) {
+        for (const key of gen.visible) if (gen.tiles.get(key)?.state !== 'drawn') n++;
+      }
+      return n;
+    },
+    scale() {
+      return current?.scale ?? 0;
+    },
+    bytes() {
+      return pool.bytes;
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      abort.abort();
+      unEvict();
+      for (const gen of gens()) dropGen(gen);
+      current = null;
+      pending = null;
+      queues.visible.clear();
+      queues.prefetch.clear();
+      const ready = waiters;
+      waiters = [];
+      for (const w of ready) w();
+    },
+  };
+}

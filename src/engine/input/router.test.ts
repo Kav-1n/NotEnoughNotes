@@ -1,0 +1,835 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PageAt, PointerClaim, PointerInterceptor, Tool, ToolPointer } from '../types';
+import { resolveInputConfig } from './config';
+import type {
+  GestureConfig,
+  PalmContactEvent,
+  PalmHooks,
+  PalmShield,
+  PalmVerdict,
+} from './gesture';
+import { minimalPanPinch } from './minimalPanPinch';
+import { createRouter, type RawPointerEvent, type Router, type RouterHost } from './router';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------------------------------------------
+
+interface PointerInit {
+  pointerId?: number;
+  pointerType?: 'pen' | 'touch' | 'mouse';
+  clientX?: number;
+  clientY?: number;
+  timeStamp?: number;
+  button?: number;
+  buttons?: number;
+  pressure?: number;
+  coalesced?: { x: number; y: number; t: number }[];
+  predicted?: { x: number; y: number; t: number }[];
+  target?: Element;
+}
+
+function sub(x: number, y: number, t: number): object {
+  return {
+    clientX: x,
+    clientY: y,
+    timeStamp: t,
+    pressure: 0.5,
+    tiltX: 0,
+    tiltY: 0,
+    twist: 0,
+    buttons: 1,
+  };
+}
+
+function firePointer(el: Element, type: string, init: PointerInit = {}): Event {
+  const e = new Event(type, { bubbles: true, cancelable: true });
+  const props: Record<string, unknown> = {
+    pointerId: init.pointerId ?? 1,
+    pointerType: init.pointerType ?? 'pen',
+    clientX: init.clientX ?? 100,
+    clientY: init.clientY ?? 100,
+    button: init.button ?? 0,
+    buttons: init.buttons ?? (type === 'pointerup' ? 0 : 1),
+    pressure: init.pressure ?? 0.5,
+    tiltX: 0,
+    tiltY: 0,
+    twist: 0,
+    width: 1,
+    height: 1,
+    shiftKey: false,
+    altKey: false,
+    timeStamp: init.timeStamp ?? 0,
+  };
+  if (init.coalesced !== undefined) {
+    const list = init.coalesced.map((c) => sub(c.x, c.y, c.t));
+    props.getCoalescedEvents = () => list;
+  }
+  if (init.predicted !== undefined) {
+    const list = init.predicted.map((c) => sub(c.x, c.y, c.t));
+    props.getPredictedEvents = () => list;
+  }
+  for (const [k, v] of Object.entries(props)) {
+    Object.defineProperty(e, k, { value: v, configurable: true });
+  }
+  (init.target ?? el).dispatchEvent(e);
+  return e;
+}
+
+function fireSimple(el: Element, type: string, extra: Record<string, unknown> = {}): Event {
+  const e = new Event(type, { bubbles: true, cancelable: true });
+  for (const [k, v] of Object.entries(extra)) Object.defineProperty(e, k, { value: v });
+  el.dispatchEvent(e);
+  return e;
+}
+
+interface ToolSpy {
+  readonly tool: Tool;
+  readonly down: ReturnType<typeof vi.fn<(p: ToolPointer) => void>>;
+  readonly move: ReturnType<typeof vi.fn<(p: ToolPointer) => void>>;
+  readonly up: ReturnType<typeof vi.fn<(p: ToolPointer) => void>>;
+  readonly cancel: ReturnType<typeof vi.fn<(p: ToolPointer, reason: string) => void>>;
+  readonly hover: ReturnType<typeof vi.fn<(p: ToolPointer | null) => void>>;
+}
+
+function toolSpy(): ToolSpy {
+  const down = vi.fn<(p: ToolPointer) => void>();
+  const move = vi.fn<(p: ToolPointer) => void>();
+  const up = vi.fn<(p: ToolPointer) => void>();
+  const cancel = vi.fn<(p: ToolPointer, reason: string) => void>();
+  const hover = vi.fn<(p: ToolPointer | null) => void>();
+  const tool: Tool = {
+    onPointerDown: down,
+    onPointerMove: move,
+    onPointerUp: up,
+    onPointerCancel: cancel,
+    onHover: hover,
+    cursor: () => ({ css: 'crosshair' }),
+    deactivate: () => undefined,
+  };
+  return { tool, down, move, up, cancel, hover };
+}
+
+function claimSpy(): {
+  claim: PointerClaim;
+  move: ReturnType<typeof vi.fn<(p: ToolPointer) => void>>;
+  up: ReturnType<typeof vi.fn<(p: ToolPointer) => void>>;
+  cancel: ReturnType<typeof vi.fn<(p: ToolPointer, reason: string) => void>>;
+} {
+  const move = vi.fn<(p: ToolPointer) => void>();
+  const up = vi.fn<(p: ToolPointer) => void>();
+  const cancel = vi.fn<(p: ToolPointer, reason: string) => void>();
+  return {
+    claim: { onPointerMove: move, onPointerUp: up, onPointerCancel: cancel },
+    move,
+    up,
+    cancel,
+  };
+}
+
+interface Rig {
+  viewport: HTMLElement;
+  router: Router;
+  host: RouterHost;
+  spy: ToolSpy;
+  begin: ReturnType<typeof vi.fn<() => () => void>>;
+  released: number[];
+  cam: {
+    begin: ReturnType<typeof vi.fn<(t: number) => void>>;
+    dragBy: ReturnType<typeof vi.fn<(dx: number, dy: number) => void>>;
+    zoomAt: ReturnType<typeof vi.fn<(f: number, x: number, y: number) => void>>;
+    release: ReturnType<typeof vi.fn<(vx: number, vy: number) => void>>;
+    scrollBy: ReturnType<typeof vi.fn<(dx: number, dy: number) => void>>;
+    rollback: ReturnType<typeof vi.fn<(t: number) => void>>;
+  };
+  penActive: boolean[];
+  markPenSeen: ReturnType<typeof vi.fn<() => void>>;
+  setVisibility(state: 'visible' | 'hidden'): void;
+  setInterceptor(fn: PointerInterceptor | null): void;
+  timers: { at: number; cb: () => void }[];
+  advance(ms: number): void;
+  setNow(t: number): void;
+}
+
+function makeRig(
+  opts: {
+    palm?: PalmShield | null;
+    caps?: { coalescedEvents?: boolean; predictedEvents?: boolean };
+    config?: GestureConfig;
+  } = {},
+): Rig {
+  const viewport = document.createElement('div');
+  viewport.className = 'viewport';
+  document.body.append(viewport);
+  const spy = toolSpy();
+  const released: number[] = [];
+  let tokenSeq = 0;
+  const begin = vi.fn(() => {
+    const id = ++tokenSeq;
+    return () => {
+      released.push(id);
+    };
+  });
+  const cam = {
+    begin: vi.fn<(t: number) => void>(),
+    dragBy: vi.fn<(dx: number, dy: number) => void>(),
+    zoomAt: vi.fn<(f: number, x: number, y: number) => void>(),
+    release: vi.fn<(vx: number, vy: number) => void>(),
+    scrollBy: vi.fn<(dx: number, dy: number) => void>(),
+    rollback: vi.fn<(t: number) => void>(),
+  };
+  const penActive: boolean[] = [];
+  const markPenSeen = vi.fn<() => void>();
+  let interceptor: PointerInterceptor | null = null;
+  let visibility: ((s: 'visible' | 'hidden') => void) | null = null;
+  const timers: { at: number; cb: () => void }[] = [];
+  let now = 0;
+  const config = opts.config ?? resolveInputConfig();
+  const host: RouterHost = {
+    tool: () => spy.tool,
+    interceptor: () => interceptor,
+    // One page at client y ≥ 0; page pt = client px / 2 (zoom 2).
+    ownerAt: (x, y): PageAt | null => (y < 0 ? null : { pageId: 'p1', at: { x: x / 2, y: y / 2 } }),
+    toPage: (_id, x, y) => ({ x: x / 2, y: y / 2 }),
+    config: () => config,
+    caps: {
+      coalescedEvents: opts.caps?.coalescedEvents ?? true,
+      predictedEvents: opts.caps?.predictedEvents ?? true,
+      twistSeen: false,
+    },
+    markPenSeen,
+    setPenActive: (a) => penActive.push(a),
+    beginContact: begin,
+    camera: cam,
+    invoke: () => undefined,
+    screen: () => ({ width: 1000, height: 800 }),
+    isCanvasTarget: () => true,
+    now: () => now,
+  };
+  const router = createRouter({
+    viewport,
+    window,
+    onVisibility: (cb) => {
+      visibility = cb;
+      return () => {
+        visibility = null;
+      };
+    },
+    clock: {
+      now: () => now,
+      setTimer: (ms, cb) => {
+        const entry = { at: now + ms, cb };
+        timers.push(entry);
+        return () => {
+          const i = timers.indexOf(entry);
+          if (i >= 0) timers.splice(i, 1);
+        };
+      },
+    },
+    host,
+    recognizer: minimalPanPinch,
+    palm: opts.palm ?? null,
+  });
+  return {
+    viewport,
+    router,
+    host,
+    spy,
+    begin,
+    released,
+    cam,
+    penActive,
+    markPenSeen,
+    setVisibility: (s) => visibility?.(s),
+    setInterceptor: (fn) => {
+      interceptor = fn;
+    },
+    timers,
+    advance(ms) {
+      now += ms;
+      for (const t of [...timers]) {
+        if (t.at <= now) {
+          timers.splice(timers.indexOf(t), 1);
+          t.cb();
+        }
+      }
+    },
+    setNow(t) {
+      now = t;
+    },
+  };
+}
+
+let rig: Rig;
+afterEach(() => {
+  rig.router.destroy();
+  rig.viewport.remove();
+  document.body.replaceChildren();
+});
+
+/** A pen stroke from t=0 to t=`duration` starting at (`x`, `y`). */
+function penStroke(r: Rig, duration: number, x = 100, y = 100, id = 1): void {
+  firePointer(r.viewport, 'pointerdown', { pointerId: id, clientX: x, clientY: y, timeStamp: 0 });
+  firePointer(r.viewport, 'pointermove', {
+    pointerId: id,
+    clientX: x + 10,
+    clientY: y + 10,
+    timeStamp: duration,
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------------------------------------------
+
+describe('router: pen path', () => {
+  beforeEach(() => {
+    rig = makeRig();
+  });
+
+  it('routes pen down/move/up to the tool in page pt with coalesced samples', () => {
+    firePointer(rig.viewport, 'pointerdown', { clientX: 100, clientY: 200, timeStamp: 1 });
+    firePointer(rig.viewport, 'pointermove', {
+      clientX: 120,
+      clientY: 220,
+      timeStamp: 9,
+      coalesced: [
+        { x: 110, y: 210, t: 5 },
+        { x: 120, y: 220, t: 9 },
+      ],
+    });
+    firePointer(rig.viewport, 'pointerup', { clientX: 120, clientY: 220, timeStamp: 12 });
+    expect(rig.spy.down).toHaveBeenCalledTimes(1);
+    const down = rig.spy.down.mock.calls[0]?.[0];
+    expect(down?.pageId).toBe('p1');
+    expect(down?.at).toEqual({ x: 50, y: 100 });
+    const move = rig.spy.move.mock.calls[0]?.[0];
+    expect(move?.samples.map((s) => [s.x, s.y, s.t])).toEqual([
+      [55, 105, 5],
+      [60, 110, 9],
+    ]);
+    expect(move?.samples[0]?.pressure).toBe(0.5);
+    expect(rig.spy.up).toHaveBeenCalledTimes(1);
+    expect(rig.spy.cancel).not.toHaveBeenCalled();
+    expect(rig.markPenSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to [event] without coalesced events', () => {
+    firePointer(rig.viewport, 'pointerdown', { timeStamp: 0 });
+    firePointer(rig.viewport, 'pointermove', { clientX: 140, clientY: 160, timeStamp: 8 });
+    const move = rig.spy.move.mock.calls[0]?.[0];
+    expect(move?.samples).toHaveLength(1);
+    expect(move?.samples[0]).toMatchObject({ x: 70, y: 80, t: 8 });
+  });
+
+  it('caps predicted samples at 2 and 16 ms and never sends them without the capability', () => {
+    firePointer(rig.viewport, 'pointerdown', { timeStamp: 0 });
+    firePointer(rig.viewport, 'pointermove', {
+      timeStamp: 10,
+      predicted: [
+        { x: 1, y: 1, t: 14 },
+        { x: 2, y: 2, t: 18 },
+        { x: 3, y: 3, t: 22 },
+      ],
+    });
+    firePointer(rig.viewport, 'pointermove', {
+      timeStamp: 20,
+      predicted: [{ x: 1, y: 1, t: 40 }],
+    });
+    expect(rig.spy.move.mock.calls[0]?.[0].predicted).toHaveLength(2);
+    expect(rig.spy.move.mock.calls[1]?.[0].predicted).toHaveLength(0);
+    rig.router.destroy();
+    rig.viewport.remove();
+    rig = makeRig({ caps: { predictedEvents: false } });
+    firePointer(rig.viewport, 'pointerdown', { timeStamp: 0 });
+    firePointer(rig.viewport, 'pointermove', { timeStamp: 10, predicted: [{ x: 1, y: 1, t: 12 }] });
+    expect(rig.spy.move.mock.calls[0]?.[0].predicted).toHaveLength(0);
+  });
+
+  it('sets data-pen-active while the pen is down plus penLockoutMs', () => {
+    firePointer(rig.viewport, 'pointerdown', { timeStamp: 0 });
+    expect(rig.penActive.at(-1)).toBe(true);
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 50 });
+    expect(rig.penActive.at(-1)).toBe(true);
+    rig.advance(299);
+    expect(rig.penActive.at(-1)).toBe(true);
+    rig.advance(2);
+    expect(rig.penActive.at(-1)).toBe(false);
+  });
+
+  it('ignores touches while the pen is down and within penLockoutMs after it lifts', () => {
+    firePointer(rig.viewport, 'pointerdown', { pointerId: 1, timeStamp: 0 });
+    firePointer(rig.viewport, 'pointerdown', { pointerId: 2, pointerType: 'touch', timeStamp: 10 });
+    firePointer(rig.viewport, 'pointerdown', { pointerId: 3, pointerType: 'touch', timeStamp: 11 });
+    firePointer(rig.viewport, 'pointermove', {
+      pointerId: 2,
+      pointerType: 'touch',
+      clientX: 200,
+      timeStamp: 20,
+    });
+    expect(rig.cam.begin).not.toHaveBeenCalled();
+    firePointer(rig.viewport, 'pointerup', { pointerId: 2, pointerType: 'touch', timeStamp: 21 });
+    firePointer(rig.viewport, 'pointerup', { pointerId: 3, pointerType: 'touch', timeStamp: 22 });
+    firePointer(rig.viewport, 'pointerup', { pointerId: 1, timeStamp: 100 });
+    // 200 ms after lift: still locked out.
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 4,
+      pointerType: 'touch',
+      timeStamp: 300,
+    });
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 5,
+      pointerType: 'touch',
+      timeStamp: 301,
+    });
+    firePointer(rig.viewport, 'pointermove', {
+      pointerId: 4,
+      pointerType: 'touch',
+      clientX: 300,
+      timeStamp: 310,
+    });
+    expect(rig.cam.begin).not.toHaveBeenCalled();
+  });
+});
+
+describe('router: E4 contact tokens', () => {
+  beforeEach(() => {
+    rig = makeRig();
+  });
+
+  function expectOneReleased(): void {
+    expect(rig.begin).toHaveBeenCalledTimes(1);
+    expect(rig.released).toEqual([1]);
+    expect(rig.router.liveTokens).toBe(0);
+  }
+
+  it('E4: releases contact on pointerup', () => {
+    penStroke(rig, 200);
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 210 });
+    rig.router.destroy();
+    expectOneReleased();
+  });
+
+  it('E4: releases contact on pointercancel', () => {
+    penStroke(rig, 200);
+    firePointer(rig.viewport, 'pointercancel', { timeStamp: 210 });
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 220 });
+    rig.router.destroy();
+    expectOneReleased();
+  });
+
+  it('E4: releases contact on lostpointercapture', () => {
+    let captured = false;
+    rig.viewport.setPointerCapture = () => {
+      captured = true;
+    };
+    rig.viewport.hasPointerCapture = () => captured;
+    rig.viewport.releasePointerCapture = () => {
+      captured = false;
+    };
+    penStroke(rig, 200);
+    expect(captured).toBe(true);
+    firePointer(rig.viewport, 'lostpointercapture', { timeStamp: 210 });
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 220 });
+    rig.router.destroy();
+    expectOneReleased();
+  });
+
+  it('E4: releases contact on blur', () => {
+    penStroke(rig, 200);
+    window.dispatchEvent(new Event('blur'));
+    rig.router.destroy();
+    expectOneReleased();
+  });
+
+  it('E4: releases contact on hidden', () => {
+    penStroke(rig, 200);
+    rig.setVisibility('hidden');
+    rig.router.destroy();
+    expectOneReleased();
+  });
+
+  it('E4: releases contact on reclassifyAsPalm', () => {
+    penStroke(rig, 200);
+    rig.router.reclassifyAsPalm(1);
+    rig.router.reclassifyAsPalm(1);
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 220 });
+    rig.router.destroy();
+    expectOneReleased();
+    expect(rig.spy.cancel).toHaveBeenCalledTimes(1);
+    expect(rig.spy.cancel.mock.calls[0]?.[1]).toBe('palm');
+    expect(rig.spy.up).not.toHaveBeenCalled();
+  });
+
+  it('E4: releases contact on destroy mid-stroke', () => {
+    penStroke(rig, 200);
+    expect(rig.router.liveTokens).toBe(1);
+    rig.router.destroy();
+    rig.router.destroy();
+    expectOneReleased();
+    // A long stroke commits on destroy (never lose visible ink).
+    expect(rig.spy.up).toHaveBeenCalledTimes(1);
+    // Listeners are gone: further events do nothing.
+    firePointer(rig.viewport, 'pointerdown', { pointerId: 9, timeStamp: 500 });
+    expect(rig.spy.down).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('router: E2 lifecycle exits and cancel rules', () => {
+  beforeEach(() => {
+    rig = makeRig();
+  });
+
+  it('E2: blur, hidden and lost capture end strokes as cancel', () => {
+    // Short strokes are discarded with reason `lifecycle`.
+    rig.setNow(40);
+    penStroke(rig, 30, 100, 100, 1);
+    window.dispatchEvent(new Event('blur'));
+    expect(rig.spy.cancel.mock.calls.at(-1)?.[1]).toBe('lifecycle');
+
+    penStroke(rig, 30, 100, 100, 2);
+    rig.setVisibility('hidden');
+    expect(rig.spy.cancel).toHaveBeenCalledTimes(2);
+    expect(rig.spy.cancel.mock.calls.at(-1)?.[1]).toBe('lifecycle');
+
+    let captured = false;
+    rig.viewport.setPointerCapture = () => {
+      captured = true;
+    };
+    rig.viewport.hasPointerCapture = () => captured;
+    rig.viewport.releasePointerCapture = () => {
+      captured = false;
+    };
+    penStroke(rig, 30, 100, 100, 3);
+    firePointer(rig.viewport, 'lostpointercapture', { pointerId: 3, timeStamp: 40 });
+    expect(rig.spy.cancel).toHaveBeenCalledTimes(3);
+    expect(rig.spy.up).not.toHaveBeenCalled();
+
+    // A longer stroke commits its visible ink on a lifecycle exit.
+    rig.setNow(500);
+    penStroke(rig, 300, 100, 100, 4);
+    window.dispatchEvent(new Event('blur'));
+    expect(rig.spy.up).toHaveBeenCalledTimes(1);
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('pointercancel discards a stroke shorter than cancelShortMs', () => {
+    penStroke(rig, 30);
+    firePointer(rig.viewport, 'pointercancel', { timeStamp: 60 });
+    expect(rig.spy.cancel.mock.calls[0]?.[1]).toBe('system');
+    expect(rig.spy.up).not.toHaveBeenCalled();
+  });
+
+  it('pointercancel discards a stroke that started in a bottom corner', () => {
+    penStroke(rig, 400, 20, 790);
+    firePointer(rig.viewport, 'pointercancel', { timeStamp: 500 });
+    expect(rig.spy.cancel).toHaveBeenCalledTimes(1);
+    penStroke(rig, 400, 985, 780, 2);
+    firePointer(rig.viewport, 'pointercancel', { pointerId: 2, timeStamp: 500 });
+    expect(rig.spy.cancel).toHaveBeenCalledTimes(2);
+    expect(rig.spy.up).not.toHaveBeenCalled();
+  });
+
+  it('pointercancel commits any other stroke', () => {
+    penStroke(rig, 400, 500, 790);
+    firePointer(rig.viewport, 'pointercancel', { timeStamp: 500 });
+    expect(rig.spy.cancel).not.toHaveBeenCalled();
+    expect(rig.spy.up).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('router: interceptor and palm shield', () => {
+  it('asks the interceptor before the tool for pen and mouse downs; a claim never reaches the tool', () => {
+    rig = makeRig();
+    const order: string[] = [];
+    const c = claimSpy();
+    rig.setInterceptor((p) => {
+      order.push(`intercept:${p.pointerType}`);
+      return p.pointerType === 'pen' ? c.claim : null;
+    });
+    rig.spy.down.mockImplementation(() => order.push('tool'));
+    penStroke(rig, 200);
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 210 });
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 7,
+      pointerType: 'mouse',
+      timeStamp: 300,
+    });
+    firePointer(rig.viewport, 'pointerup', { pointerId: 7, pointerType: 'mouse', timeStamp: 320 });
+    expect(order).toEqual(['intercept:pen', 'intercept:mouse', 'tool']);
+    expect(c.move).toHaveBeenCalledTimes(1);
+    expect(c.up).toHaveBeenCalledTimes(1);
+    expect(rig.spy.move).not.toHaveBeenCalled();
+  });
+
+  it('reclassifyAsPalm cancels a claim with reason palm once and releases its token', () => {
+    rig = makeRig();
+    const c = claimSpy();
+    rig.setInterceptor(() => c.claim);
+    penStroke(rig, 200);
+    expect(rig.router.liveTokens).toBe(1);
+    rig.router.reclassifyAsPalm(1);
+    rig.router.reclassifyAsPalm(1);
+    firePointer(rig.viewport, 'pointermove', { timeStamp: 230 });
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 240 });
+    expect(c.cancel).toHaveBeenCalledTimes(1);
+    expect(c.cancel.mock.calls[0]?.[1]).toBe('palm');
+    expect(c.move).toHaveBeenCalledTimes(1);
+    expect(c.up).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  function fakeShield(verdicts: (e: PalmContactEvent) => PalmVerdict): {
+    shield: PalmShield;
+    hooks: () => PalmHooks;
+    seen: PalmContactEvent[];
+  } {
+    let hooks: PalmHooks | null = null;
+    const seen: PalmContactEvent[] = [];
+    return {
+      shield: {
+        see: (e) => {
+          seen.push(e);
+          return verdicts(e);
+        },
+        connect: (h) => {
+          hooks = h;
+          return () => {
+            hooks = null;
+          };
+        },
+      },
+      hooks: () => {
+        if (hooks === null) throw new Error('not connected');
+        return hooks;
+      },
+      seen,
+    };
+  }
+
+  it('a held 1-finger touch reaches the interceptor only after release, replayed in timestamp order', () => {
+    const palm = fakeShield((e) =>
+      e.pointerType === 'touch' && e.kind === 'down' ? 'hold' : 'pass',
+    );
+    rig = makeRig({ palm: palm.shield });
+    const c = claimSpy();
+    const asked = vi.fn((_p: ToolPointer) => c.claim);
+    rig.setInterceptor(asked);
+    const touch = { pointerId: 5, pointerType: 'touch' as const };
+    firePointer(rig.viewport, 'pointerdown', { ...touch, clientX: 100, timeStamp: 0 });
+    firePointer(rig.viewport, 'pointermove', { ...touch, clientX: 110, timeStamp: 10 });
+    firePointer(rig.viewport, 'pointermove', { ...touch, clientX: 120, timeStamp: 20 });
+    expect(asked).not.toHaveBeenCalled();
+    expect(palm.seen.map((e) => e.kind)).toEqual(['down', 'move', 'move']);
+    palm.hooks().release(5);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(c.move.mock.calls.map((call) => call[0].client.x)).toEqual([110, 120]);
+    firePointer(rig.viewport, 'pointermove', { ...touch, clientX: 130, timeStamp: 30 });
+    expect(c.move).toHaveBeenCalledTimes(3);
+    expect(rig.spy.down).not.toHaveBeenCalled();
+  });
+
+  it('a rejected touch reaches nothing; rollbackCamera reaches the camera', () => {
+    const palm = fakeShield((e) =>
+      e.pointerType === 'touch' && e.kind === 'down' ? 'hold' : 'pass',
+    );
+    rig = makeRig({ palm: palm.shield });
+    const c = claimSpy();
+    const asked = vi.fn((_p: ToolPointer) => c.claim);
+    rig.setInterceptor(asked);
+    firePointer(rig.viewport, 'pointerdown', { pointerId: 5, pointerType: 'touch', timeStamp: 0 });
+    palm.hooks().reject(5);
+    firePointer(rig.viewport, 'pointermove', { pointerId: 5, pointerType: 'touch', timeStamp: 10 });
+    firePointer(rig.viewport, 'pointerup', { pointerId: 5, pointerType: 'touch', timeStamp: 20 });
+    expect(asked).not.toHaveBeenCalled();
+    palm.hooks().rollbackCamera(123);
+    expect(rig.cam.rollback).toHaveBeenCalledWith(123);
+  });
+
+  it('a rejected pen down never reaches the tool', () => {
+    const palm = fakeShield((e) => (e.kind === 'down' ? 'reject' : 'pass'));
+    rig = makeRig({ palm: palm.shield });
+    penStroke(rig, 200);
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
+});
+
+describe('router: editable rule (T4)', () => {
+  let editable: HTMLElement;
+  let outside: HTMLElement;
+  beforeEach(() => {
+    rig = makeRig();
+    const world = document.createElement('div');
+    const layer = document.createElement('div');
+    layer.className = 'text-layer';
+    editable = document.createElement('div');
+    editable.setAttribute('contenteditable', 'true');
+    editable.tabIndex = 0;
+    layer.append(editable);
+    outside = document.createElement('div');
+    world.append(layer, outside);
+    rig.viewport.append(world);
+    editable.focus();
+  });
+
+  it('never routes or prevents pen, mouse and single-touch downs inside the focused editable', () => {
+    for (const pointerType of ['pen', 'mouse', 'touch'] as const) {
+      const e = firePointer(rig.viewport, 'pointerdown', {
+        pointerId: 3,
+        pointerType,
+        target: editable,
+        timeStamp: 0,
+      });
+      firePointer(rig.viewport, 'pointermove', {
+        pointerId: 3,
+        pointerType,
+        target: editable,
+        timeStamp: 5,
+      });
+      firePointer(rig.viewport, 'pointerup', {
+        pointerId: 3,
+        pointerType,
+        target: editable,
+        timeStamp: 9,
+      });
+      expect(e.defaultPrevented).toBe(false);
+    }
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    expect(rig.begin).not.toHaveBeenCalled();
+    for (const type of ['touchstart', 'selectstart', 'contextmenu', 'dragstart']) {
+      const e = fireSimple(editable, type, { touches: { length: 1 } });
+      expect(e.defaultPrevented).toBe(false);
+    }
+  });
+
+  it('routes and prevents normally outside the editable', () => {
+    const e = firePointer(rig.viewport, 'pointerdown', { target: outside, timeStamp: 0 });
+    expect(e.defaultPrevented).toBe(true);
+    expect(rig.spy.down).toHaveBeenCalledTimes(1);
+    for (const type of ['touchstart', 'selectstart', 'contextmenu', 'dragstart']) {
+      const ev = fireSimple(outside, type, { touches: { length: 1 } });
+      expect(ev.defaultPrevented).toBe(true);
+    }
+  });
+});
+
+describe('router: touch, wheel and mouse', () => {
+  beforeEach(() => {
+    rig = makeRig();
+  });
+
+  it('ignores one finger and pans/pinches with two', () => {
+    const t1 = { pointerId: 11, pointerType: 'touch' as const };
+    const t2 = { pointerId: 12, pointerType: 'touch' as const };
+    firePointer(rig.viewport, 'pointerdown', { ...t1, clientX: 100, clientY: 100, timeStamp: 0 });
+    firePointer(rig.viewport, 'pointermove', { ...t1, clientX: 100, clientY: 160, timeStamp: 10 });
+    expect(rig.cam.dragBy).not.toHaveBeenCalled();
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    firePointer(rig.viewport, 'pointerdown', { ...t2, clientX: 200, clientY: 160, timeStamp: 20 });
+    firePointer(rig.viewport, 'pointermove', { ...t1, clientX: 100, clientY: 180, timeStamp: 30 });
+    firePointer(rig.viewport, 'pointermove', { ...t2, clientX: 200, clientY: 180, timeStamp: 31 });
+    expect(rig.cam.begin).toHaveBeenCalledTimes(1);
+    firePointer(rig.viewport, 'pointermove', { ...t2, clientX: 260, clientY: 180, timeStamp: 40 });
+    expect(rig.cam.zoomAt).toHaveBeenCalled();
+    expect(rig.cam.dragBy).toHaveBeenCalled();
+    firePointer(rig.viewport, 'pointerup', { ...t1, timeStamp: 50 });
+    expect(rig.cam.release).toHaveBeenCalled();
+    expect(rig.begin).not.toHaveBeenCalled();
+  });
+
+  it('wheel scrolls, ctrl-wheel zooms around the pointer', () => {
+    const w = fireSimple(rig.viewport, 'wheel', {
+      deltaX: 0,
+      deltaY: 30,
+      deltaMode: 0,
+      clientX: 10,
+      clientY: 20,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+    });
+    expect(w.defaultPrevented).toBe(true);
+    expect(rig.cam.scrollBy).toHaveBeenCalledWith(0, 30);
+    fireSimple(rig.viewport, 'wheel', {
+      deltaX: 0,
+      deltaY: -10,
+      deltaMode: 0,
+      clientX: 10,
+      clientY: 20,
+      ctrlKey: true,
+      metaKey: false,
+      shiftKey: false,
+    });
+    const [factor, cx, cy] = rig.cam.zoomAt.mock.calls[0] ?? [];
+    expect(factor).toBeGreaterThan(1);
+    expect([cx, cy]).toEqual([10, 20]);
+  });
+
+  it('middle mouse pans; left mouse draws', () => {
+    const m = { pointerId: 2, pointerType: 'mouse' as const };
+    firePointer(rig.viewport, 'pointerdown', {
+      ...m,
+      button: 1,
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(rig.viewport, 'pointermove', {
+      ...m,
+      buttons: 4,
+      clientX: 90,
+      clientY: 70,
+      timeStamp: 10,
+    });
+    firePointer(rig.viewport, 'pointerup', { ...m, timeStamp: 20 });
+    expect(rig.cam.begin).toHaveBeenCalledTimes(1);
+    expect(rig.cam.dragBy).toHaveBeenCalledWith(-10, -30);
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    firePointer(rig.viewport, 'pointerdown', { ...m, button: 0, timeStamp: 30 });
+    expect(rig.spy.down).toHaveBeenCalledTimes(1);
+  });
+
+  it('space-pan turns pen downs into camera drags', () => {
+    rig.router.setSpacePanActive(true);
+    penStroke(rig, 100);
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    expect(rig.cam.dragBy).toHaveBeenCalledWith(10, 10);
+  });
+
+  it('pen hover reaches onHover and a leave clears it', () => {
+    firePointer(rig.viewport, 'pointermove', {
+      buttons: 0,
+      clientX: 40,
+      clientY: 60,
+      timeStamp: 1,
+    });
+    expect(rig.spy.hover.mock.calls[0]?.[0]?.at).toEqual({ x: 20, y: 30 });
+    firePointer(rig.viewport, 'pointerleave', { buttons: 0, timeStamp: 2 });
+    expect(rig.spy.hover.mock.calls[1]?.[0]).toBeNull();
+    expect(rig.markPenSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it('inject routes a normalised event without the DOM', () => {
+    const base: Omit<RawPointerEvent, 'kind' | 't'> = {
+      pointerId: 4,
+      pointerType: 'pen',
+      button: 0,
+      buttons: 1,
+      x: 100,
+      y: 100,
+      width: 1,
+      height: 1,
+      pressure: 0.5,
+      shiftKey: false,
+      altKey: false,
+      samples: [],
+      predicted: [],
+    };
+    rig.router.inject({ ...base, kind: 'down', t: 0 });
+    rig.router.inject({ ...base, kind: 'up', t: 100 });
+    expect(rig.spy.down).toHaveBeenCalledTimes(1);
+    expect(rig.spy.up).toHaveBeenCalledTimes(1);
+  });
+});

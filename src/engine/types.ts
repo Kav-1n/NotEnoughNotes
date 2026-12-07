@@ -138,7 +138,12 @@ export interface Tool {
   /** `p.samples` = coalesced, `p.predicted` = predicted. */
   onPointerMove(p: ToolPointer): void;
   onPointerUp(p: ToolPointer): void;
-  /** `palm` = roll back everything; `system`/`lifecycle` follow ADR-0006 §2 (B1b item 8). */
+  /**
+   * Roll back the contact's work (wet ink, provisional state). The router applies ADR-0006 §2 itself (B1b item 8):
+   * a `pointercancel` (`system`) or a lifecycle exit (`lifecycle`: blur, hidden, lost capture, destroy) of a stroke
+   * shorter than `cancelShortMs` or started in a bottom corner arrives here; any other such stroke arrives as
+   * `onPointerUp` so visible ink commits. `palm` (B12 reclassification) always arrives here.
+   */
   onPointerCancel(p: ToolPointer, reason: CancelReason): void;
   onHover?(p: ToolPointer | null): void;
   cursor(): CursorSpec;
@@ -225,6 +230,11 @@ export interface PagesApi {
     label: string,
     fn: (page: PageAccessor) => T,
   ): { readonly value: T } | null;
+  /**
+   * Leaves strokes or items (by id) out of the live editor tiles until every holder has unsubscribed; ref-counted per
+   * id (seam added 2026-12-07 for B8's ink replay). Thumbnails and `renderPageToCanvas` are not affected.
+   */
+  excludeFromTiles(pageId: string, ids: readonly string[]): Unsubscribe;
   subscribe(cb: () => void): Unsubscribe;
 }
 
@@ -292,6 +302,32 @@ export interface SelectionApi {
   toMeta(): unknown;
   restore(meta: unknown): void;
   subscribe(cb: () => void): Unsubscribe;
+  /** B3s asks paste sources in registration order (seam added 2026-12-07 for B6). */
+  registerPasteSource(source: PasteSource): Unsubscribe;
+  /** Newest handler first; `true` consumes the tap (seam added 2026-12-07). */
+  registerTapHandler(handler: (tap: TapEvent) => boolean): Unsubscribe;
+}
+
+/** Where a paste lands; `at` is in page pt. */
+export interface PasteTarget {
+  readonly pageId: string;
+  readonly at: Point;
+  readonly besideItemId: string | null;
+}
+
+export interface PasteSource {
+  readonly id: string;
+  accepts(types: readonly string[]): boolean;
+  paste(files: readonly Blob[], target: PasteTarget): Promise<void>;
+}
+
+/** A tap on a page; `at` is in page pt. */
+export interface TapEvent {
+  readonly pageId: string;
+  readonly at: Point;
+  readonly pointerType: 'pen' | 'touch' | 'mouse';
+  readonly itemId: string | null;
+  readonly strokeId: string | null;
 }
 
 /** Live recording clock from `features/audio` (ARCH §7.7; B6). */
@@ -531,6 +567,8 @@ export interface EngineExtensionContext {
   readonly pages: PagesApi;
   readonly hit: HitTestApi;
   readonly overlay: OverlayApi;
+  /** The installed selection (B3s), else the engine's stub (seam added 2026-12-07 for B6). */
+  readonly selection: SelectionApi;
   readonly items: ItemKindRegistry;
   readonly model: ModelContext;
   readonly prefs: PrefsAccessor;
@@ -676,7 +714,8 @@ export interface EngineDeps {
   readonly ids: IdFactory;
   readonly hlc: Hlc;
   readonly model: ModelContext;
-  readonly recordingClock?: RecordingClock;
+  /** `undefined` until B8 wires `services.audio.clockFor(notebookId)` (seam added 2026-12-07). */
+  readonly recordingClock?: RecordingClock | undefined;
   announce(message: string): void;
   readonly initial?: { readonly pageId?: string; readonly camera?: CameraState };
 }
