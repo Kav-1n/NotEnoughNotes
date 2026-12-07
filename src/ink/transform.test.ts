@@ -417,6 +417,41 @@ describe('bakeTransform', () => {
     expect(bakeTransform(s, [2, 0, 0, 2, 0, 0]).shape?.params).toEqual([0, 0, 20, 10]);
   });
 
+  it('[P8] extreme finite matrices that would not encode return the input stroke (R2-1)', () => {
+    // B1a review "Second re-check" §2: NaN positions (Infinity − Infinity), an f32 width
+    // overflow and an f32 width underflow.
+    const s = makeStroke({
+      x: [0, 1e9],
+      y: [0, -1e9],
+      style: { width: 4 },
+      shape: { kind: SHAPE_KIND.line, params: [0, 0, 10, -10] },
+    });
+    for (const m of [
+      [1e300, 0, 1e300, 1e-300, 0, 0],
+      [1e40, 0, 0, 1e40, 0, 0],
+      [1e-46, 0, 0, 1e-46, 0, 0],
+    ] as const) {
+      const out = bakeTransform(s, m);
+      expect(out).toBe(s);
+      expect(decodeStroke(encodeStroke(out)).ok).toBe(true);
+    }
+    expect(isSimilarity([1e200, 0, 0, 1e-100, 0, 0])).toBe(false);
+    expect(isSimilarity([Infinity, 0, 0, Infinity, 0, 0])).toBe(false);
+    // A non-finite baked shape parameter keeps the stroke; with `scaleWidth: false` the width
+    // stays valid and only the shape overflows (the samples alone would clamp).
+    const shaped = makeStroke({
+      x: [0, 1],
+      y: [0, 1],
+      shape: { kind: SHAPE_KIND.line, params: [0, 0, 1e300, 0] },
+    });
+    expect(bakeTransform(shaped, [1e10, 0, 0, 1, 0, 0], { scaleWidth: false })).toBe(shaped);
+    // R1.6 still holds for a finite shape outside ±2^44: shape dropped, samples clamped.
+    const clamped = bakeTransform(shaped, [1e-200, 0, 0, 1e200, 0, 0], { scaleWidth: false });
+    expect(clamped).not.toBe(shaped);
+    expect(clamped.shape).toBeUndefined();
+    expect(Array.from(clamped.samples.y)).toEqual([0, MAX_ABS_POSITION]);
+  });
+
   it('turns a sheared rectangle into a polygon and refits a sheared ellipse through the SVD', () => {
     const shear: Matrix = [1, 0.2, 0.5, 1, 10, 20];
     const rect = bakeTransform(
