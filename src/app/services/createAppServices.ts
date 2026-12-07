@@ -165,6 +165,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
           });
           return [lib, prefs, device] as const;
         } catch (error) {
+          idle.dispose(); // B14: failed boot must not leave idle listeners attached
           docStore.destroy();
           broadcast.close();
           throw error;

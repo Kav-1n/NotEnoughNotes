@@ -23,6 +23,7 @@ import {
   ALMOST_FULL_FREE_RATIO,
   type AppServices,
   type AppStorageProblem,
+  beginAppServices,
   createAppServices,
   createBootProblemBuffer,
   forwardProblemToServices,
@@ -405,6 +406,27 @@ describe('src/app/services — ServicesProvider, useServices, StrictMode & Boot 
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
     expect(onReady).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('src/app/services — failed boot cleanup (B14 idle)', () => {
+  it('disposes the idle gate when finishStep7 fails', async () => {
+    const faulty = createFaultyIdb();
+    const clock = createFakeClock();
+    const store = await openLocalStore({ indexedDB: faulty.indexedDB, clock });
+    const device = await loadDevice(store, { clock, ids: { newId: () => 'dev_b14_00000001' } });
+    const foundation = beginAppServices({ store, device, bridge: createFakeBridge(), clock });
+    const dispose = vi.fn();
+    foundation.attachIdle({
+      isIdle: () => true,
+      whenIdle: () => Promise.resolve(),
+      subscribe: () => () => undefined,
+      registerBlocker: () => () => undefined,
+      dispose,
+    });
+    faulty.failNextTx('ConstraintError');
+    await expect(foundation.finishStep7()).rejects.toBeDefined();
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 });
 

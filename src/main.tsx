@@ -39,6 +39,13 @@ function initServiceWorker(): void {
     },
   });
   pwaStatus.setUpdateHandler(updateSW);
+  // B14: a sibling tab that never saw `waiting` gets no `onNeedReload` from vite-plugin-pwa, so listen directly.
+  if (navigator.serviceWorker.controller !== null) {
+    // B14
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      pwaStatus.notifyControllerChange(); // B14: idempotent with onNeedReload
+    });
+  }
   if (import.meta.env.MODE === 'e2e') {
     void import('@/app/pwa/e2e').then((m) => {
       m.installPwaE2eHook(pwaStatus);

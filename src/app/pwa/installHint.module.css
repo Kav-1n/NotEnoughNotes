@@ -1,6 +1,7 @@
 .card {
   position: fixed;
-  inset-block-end: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  /* 10-onboarding.md §4: top-right below Safari's Share button; bottom card on compact. */
+  inset-block-start: calc(var(--space-4) + env(safe-area-inset-top, 0px));
   inset-inline: auto;
   inset-inline-end: calc(var(--space-4) + env(safe-area-inset-right, 0px));
   z-index: var(--z-toast);
@@ -19,6 +20,8 @@
 }
 
 :root[data-width='compact'] .card {
+  inset-block-start: auto;
+  inset-block-end: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
   inset-inline: var(--space-5);
   inline-size: auto;
 }

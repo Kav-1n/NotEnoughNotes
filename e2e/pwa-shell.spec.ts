@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expectNoAxeViolations } from './support/axe.ts';
 import { expectGeometryPass } from './support/geometry.ts';
-import { setColorScheme, setReducedMotion } from './support/media.ts';
+import { setColorScheme, setReducedMotion, settleTransitions } from './support/media.ts';
 import { shot } from './support/shot.ts';
 import { expect, test, waitForAppReady, type Page } from './support/test.ts';
 
@@ -32,6 +32,7 @@ interface PwaTestWindow {
       siblingControllerChange(): void;
       preloadError(): boolean;
       instrument(onSkipWaiting?: () => void): PwaInstrumentation;
+      mountCoachMark(): () => void;
       snapshot(): { needRefresh: boolean; dismissed: boolean };
     };
   };
@@ -76,6 +77,7 @@ test.describe('pre-JS splash', () => {
       errorGuard.allowConsoleError(BLOCKED_BUNDLE_ERROR);
       errorGuard.allowPageError(BLOCKED_BUNDLE_ERROR);
       await setColorScheme(page, scheme);
+      await settleTransitions(page);
       // Block the bundle so only index.html's inline splash can render.
       await page.route(/\/assets\/.*\.js$/, (route) => route.abort());
       await page.goto('./', { waitUntil: 'domcontentloaded' });
@@ -219,13 +221,15 @@ test('[APP-1] Google API requests never touch Cache Storage', async ({
 }) => {
   errorGuard.allowConsoleError(/googleapis|Access-Control|access control|Failed to load resource/);
   errorGuard.allowPageError(/googleapis|access control|Load failed/);
-  await context.route(/https:\/\/(www|oauth2)\.googleapis\.com\/.*/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      headers: { 'access-control-allow-origin': '*' },
-      body: '{}',
-    }),
+  await context.route(
+    /https:\/\/(www\.googleapis\.com|oauth2\.googleapis\.com|accounts\.google\.com|lh3\.googleusercontent\.com)\/.*/,
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: '{}',
+      }),
   );
   await openApp(page);
   await waitForSwActive(page);
@@ -243,6 +247,8 @@ test('[APP-1] Google API requests never touch Cache Storage', async ({
     for (const u of [
       'https://www.googleapis.com/drive/v3/about',
       'https://oauth2.googleapis.com/token',
+      'https://accounts.google.com/o/oauth2/v2/auth',
+      'https://lh3.googleusercontent.com/a/avatar',
     ]) {
       statuses.push(
         await g.fetch(u).then(
@@ -255,9 +261,14 @@ test('[APP-1] Google API requests never touch Cache Storage', async ({
     for (const n of await g.caches.keys()) {
       for (const r of await (await g.caches.open(n)).keys()) urls.push(r.url);
     }
-    return { statuses, google: urls.filter((u) => u.includes('googleapis.com')) };
+    return {
+      statuses,
+      google: urls.filter((u) =>
+        /googleapis\.com|accounts\.google\.com|googleusercontent\.com/.test(u),
+      ),
+    };
   });
-  expect(result.statuses).toHaveLength(2);
+  expect(result.statuses).toHaveLength(4);
   expect(result.google).toEqual([]);
 });
 
@@ -320,6 +331,17 @@ test('[APP-1] offline cold start reaches ready and keeps locally authored notes'
   }
 });
 
+async function expectFits(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      innerWidth: number;
+      document: { documentElement: { scrollWidth: number } };
+    };
+    return g.document.documentElement.scrollWidth - g.innerWidth;
+  });
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
 test.describe('update flow', () => {
   test('[APP-1] Update ready waits for pen contact and the 150 ms quiet window', async ({
     page,
@@ -343,6 +365,7 @@ test.describe('update flow', () => {
     await expectGeometryPass(page);
     await shot(page, testInfo, 'update-ready-light');
     await setColorScheme(page, 'dark');
+    await settleTransitions(page);
     await expectNoAxeViolations(page);
     await shot(page, testInfo, 'update-ready-dark');
   });
@@ -494,19 +517,64 @@ test.describe('update flow', () => {
         (globalThis as unknown as PwaTestWindow).__nen?.pwa?.needRefresh();
       });
       await expect(page.getByTestId('nen-status-host').getByText('Update ready')).toBeVisible();
-      const overflow = await page.evaluate(() => {
-        const g = globalThis as unknown as {
-          innerWidth: number;
-          document: { documentElement: { scrollWidth: number } };
-        };
-        return g.document.documentElement.scrollWidth - g.innerWidth;
-      });
-      expect(overflow).toBeLessThanOrEqual(0);
+      await expectFits(page);
       await expectGeometryPass(page);
       await expectNoAxeViolations(page);
       await shot(page, testInfo, 'update-ready-layout');
+
+      // Dismiss `Update ready`, then the queued `Another tab` banner must fit too.
+      await page.getByRole('button', { name: 'Later' }).click();
+      await page.evaluate(() => {
+        (globalThis as unknown as PwaTestWindow).__nen?.pwa?.siblingControllerChange();
+      });
+      await expect(
+        page.getByTestId('nen-status-host').getByText('NotEnoughNotes was updated in another tab'),
+      ).toBeVisible();
+      await expectFits(page);
+      await expectGeometryPass(page);
+      await expectNoAxeViolations(page);
+      await shot(page, testInfo, 'another-tab-layout');
     },
   );
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(
+      `[APP-1] @layout InstallCoachMark fits every width and passes axe (${scheme})`,
+      { tag: '@layout' },
+      async ({ page }, testInfo) => {
+        await openApp(page);
+        await setColorScheme(page, scheme);
+        await settleTransitions(page);
+        await page.evaluate(() => {
+          (globalThis as unknown as PwaTestWindow).__nen?.pwa?.mountCoachMark();
+        });
+        const card = page.getByTestId('nen-install-coach');
+        await expect(card).toBeVisible();
+        await settleTransitions(page);
+        await expectFits(page);
+        // 10-onboarding.md §4: top-right on regular/expanded, a bottom card on compact.
+        const box = await card.boundingBox();
+        const viewport = page.viewportSize();
+        expect(box).not.toBeNull();
+        expect(viewport).not.toBeNull();
+        if (box !== null && viewport !== null) {
+          const compact = await page.evaluate(
+            () =>
+              (
+                globalThis as unknown as {
+                  document: { documentElement: { dataset: Record<string, string | undefined> } };
+                }
+              ).document.documentElement.dataset.width === 'compact',
+          );
+          if (compact) expect(box.y + box.height).toBeGreaterThan(viewport.height / 2);
+          else expect(box.y).toBeLessThan(viewport.height / 3);
+        }
+        await expectGeometryPass(page);
+        await expectNoAxeViolations(page);
+        await shot(page, testInfo, `install-coach-${scheme}`);
+      },
+    );
+  }
 });
 
 test('[APP-1] real service worker: SKIP_WAITING promotes a waiting worker (Chromium)', async ({

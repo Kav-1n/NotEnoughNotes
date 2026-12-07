@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { InstallCoachMark } from './installHint';
 import type { PwaOutdatedReason, PwaStatusSnapshot, PwaStatusStore } from '../pwaEvents';
 
 /**
@@ -23,6 +26,8 @@ export interface NenPwaHook {
   preloadError(): boolean;
   /** Replaces the worker message and the reload with recorders; `onSkipWaiting` runs when the message is sent. */
   instrument(onSkipWaiting?: () => void): NenPwaInstrumentation;
+  /** Mounts `InstallCoachMark` (visible) in its own root for geometry/axe checks; returns the unmount function. */
+  mountCoachMark(): () => void;
   snapshot(): PwaStatusSnapshot;
   /** Calls `pwaStatus.applyUpdate()` directly. */
   apply(): Promise<string>;
@@ -63,6 +68,22 @@ export function installPwaE2eHook(pwa: PwaStatusStore): void {
         inst.log.push('reload');
       });
       return inst;
+    },
+    mountCoachMark: () => {
+      const host = document.createElement('div');
+      host.dataset.testid = 'nen-coach-host';
+      document.body.append(host);
+      const root = createRoot(host);
+      const noop = (): void => undefined;
+      root.render(
+        createElement(InstallCoachMark, {
+          hint: { visible: true, remindLater: noop, dontShowAgain: noop, close: noop },
+        }),
+      );
+      return () => {
+        root.unmount();
+        host.remove();
+      };
     },
     snapshot: () => pwa.getSnapshot(),
     apply: () => pwa.applyUpdate(),

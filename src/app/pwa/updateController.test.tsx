@@ -242,3 +242,95 @@ describe('startUpdateCadence', () => {
     stop();
   });
 });
+
+describe('PwaStatusStore — single-flight applyUpdate and idempotent controller change', () => {
+  it('two taps while the flush is pending flush once, send SKIP_WAITING once, keep one fallback timer', async () => {
+    const pwa = new PwaStatusStore();
+    const log: string[] = [];
+    pwa.setUpdateHandler(() => {
+      log.push('skipWaiting');
+      return Promise.resolve();
+    });
+    pwa.setReloadFn(() => {
+      log.push('reload');
+    });
+    let release: (ok: boolean) => void = () => undefined;
+    const preflight = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    );
+    pwa.setPreflight(preflight);
+    const a = pwa.applyUpdate();
+    const b = pwa.applyUpdate();
+    release(true);
+    await expect(Promise.all([a, b])).resolves.toEqual(['applied', 'applied']);
+    expect(preflight).toHaveBeenCalledTimes(1);
+    expect(log).toEqual(['skipWaiting']);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(PWA_CONTROLLING_FALLBACK_MS);
+    expect(log).toEqual(['skipWaiting', 'reload']);
+  });
+
+  it('an aborted flush clears the guard so a later tap can retry', async () => {
+    const pwa = new PwaStatusStore();
+    const handler = vi.fn(() => Promise.resolve());
+    pwa.setUpdateHandler(handler);
+    pwa.setReloadFn(() => undefined);
+    const results = [false, true];
+    pwa.setPreflight(() => Promise.resolve(results.shift() ?? true));
+    await expect(pwa.applyUpdate()).resolves.toBe('aborted');
+    expect(handler).not.toHaveBeenCalled();
+    await expect(pwa.applyUpdate()).resolves.toBe('applied');
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failing worker message clears the guard and the fallback timer', async () => {
+    const pwa = new PwaStatusStore();
+    const handler = vi
+      .fn<(r?: boolean) => Promise<void>>()
+      .mockRejectedValueOnce(new Error('x'))
+      .mockResolvedValue(undefined);
+    pwa.setUpdateHandler(handler);
+    pwa.setReloadFn(() => undefined);
+    await expect(pwa.applyUpdate()).resolves.toBe('aborted');
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(pwa.applyUpdate()).resolves.toBe('applied');
+  });
+
+  it('notifyControllerChange reports outdated once per page life', () => {
+    const pwa = new PwaStatusStore();
+    pwa.setHadControllerAtBoot(true);
+    const handler = vi.fn();
+    pwa.setOutdatedHandler(handler);
+    pwa.notifyControllerChange(); // onNeedReload
+    pwa.notifyControllerChange(); // raw controllerchange
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith('controllerChange');
+  });
+
+  it('notifyControllerChange ignores a first install', () => {
+    const pwa = new PwaStatusStore();
+    const handler = vi.fn();
+    pwa.setOutdatedHandler(handler);
+    pwa.notifyControllerChange();
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe('bindUpdateController — unbind', () => {
+  it('clears the Reload handler it set, but not a later owner’s', () => {
+    const { pwa, idle, docStore } = setup();
+    const unbind = bindUpdateController({ pwa, idle, docStore, status: statusStore, win: window });
+    expect(statusStore.getState().handlers.onReload).toBeDefined();
+    unbind();
+    expect(statusStore.getState().handlers.onReload).toBeUndefined();
+
+    const again = bindUpdateController({ pwa, idle, docStore, status: statusStore, win: window });
+    const other = vi.fn();
+    statusStore.getState().setHandlers({ onReload: other });
+    again();
+    expect(statusStore.getState().handlers.onReload).toBe(other);
+  });
+});

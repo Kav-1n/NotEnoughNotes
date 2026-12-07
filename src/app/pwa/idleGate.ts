@@ -18,7 +18,11 @@ export interface IdleBlocker {
 
 export interface IdleGate {
   isIdle(): boolean;
-  /** Resolves once idle (immediately if already idle); rejects with `AbortError` on `signal`. */
+  /**
+   * Resolves once idle (immediately if already idle); rejects with `AbortError` on `signal`.
+   * Like `isIdle()`, a disposed gate is never idle: after `dispose()` the promise never resolves, and waiters
+   * pending at dispose stay pending (they may still reject on `signal`).
+   */
   whenIdle(signal?: AbortSignal): Promise<void>;
   subscribe(cb: () => void): Unsubscribe;
   registerBlocker(blocker: IdleBlocker): Unsubscribe;
@@ -60,7 +64,7 @@ export function createIdleGate(options: CreateIdleGateOptions): IdleGate {
 
   const clearQuiet = (): void => {
     if (quietTimer !== null) {
-      win?.clearTimeout(quietTimer);
+      (win ?? globalThis).clearTimeout(quietTimer);
       quietTimer = null;
     }
   };
@@ -152,6 +156,10 @@ export function createIdleGate(options: CreateIdleGateOptions): IdleGate {
     isIdle: () => !disposed && compute(),
     whenIdle(signal): Promise<void> {
       if (signal?.aborted === true) return Promise.reject(abortError());
+      if (disposed)
+        return new Promise<void>((_, reject) => {
+          signal?.addEventListener('abort', () => { reject(abortError()); }, { once: true });
+        });
       if (compute()) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
         const finish = (): void => {

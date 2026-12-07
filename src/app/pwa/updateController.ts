@@ -115,6 +115,15 @@ export function bindUpdateController(deps: UpdateControllerDeps): Unsubscribe {
     });
   };
   status.getState().setHandlers({ onReload });
+  cleanups.push(() => {
+    // Only clear what this binding set (a later owner's handler must survive).
+    if (status.getState().handlers.onReload !== onReload) return;
+    status.setState((prev) => {
+      const handlers = { ...prev.handlers };
+      delete handlers.onReload;
+      return { handlers };
+    });
+  });
 
   cleanups.push(
     startUpdateCadence({

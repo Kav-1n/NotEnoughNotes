@@ -43,6 +43,8 @@ export class PwaStatusStore {
   private hadController = false;
   private selfInitiated = false;
   private reloadStarted = false;
+  private controllerChangeNotified = false;
+  private applying: Promise<PwaApplyResult> | null = null;
   private fallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private reloadFn: () => void = () => {
     window.location.reload();
@@ -123,6 +125,8 @@ export class PwaStatusStore {
       return;
     }
     if (!this.hadController) return;
+    if (this.controllerChangeNotified) return; // once per page life (onNeedReload and the raw controllerchange)
+    this.controllerChangeNotified = true;
     this.reportOutdated('controllerChange');
   }
 
@@ -135,19 +139,32 @@ export class PwaStatusStore {
    * Applies the waiting update: flush first (abort without `SKIP_WAITING` when the flush fails or takes > 2 s),
    * then message the worker; the reload happens once on `controlling` (or after a 2 s fallback).
    */
-  public async applyUpdate(): Promise<PwaApplyResult> {
-    if (this.updateCallback === null) return 'unavailable';
-    if (this.selfInitiated) return 'applied';
+  public applyUpdate(): Promise<PwaApplyResult> {
+    if (this.updateCallback === null) return Promise.resolve('unavailable');
+    if (this.selfInitiated) return Promise.resolve('applied');
+    // Single flight: taps while a flush is pending share the in-flight promise (cleared on any outcome).
+    if (this.applying !== null) return this.applying;
+    const run = this.runApply().finally(() => {
+      this.applying = null;
+    });
+    this.applying = run;
+    return run;
+  }
+
+  private async runApply(): Promise<PwaApplyResult> {
+    const callback = this.updateCallback;
+    if (callback === null) return 'unavailable';
     if (this.preflight !== null) {
       const ok = await this.preflight().catch(() => false);
       if (!ok) return 'aborted';
     }
     this.selfInitiated = true;
+    this.clearFallback();
     this.fallbackTimer = setTimeout(() => {
       this.reloadOnce();
     }, PWA_CONTROLLING_FALLBACK_MS);
     try {
-      await this.updateCallback(false);
+      await callback(false);
     } catch {
       this.selfInitiated = false;
       this.clearFallback();
