@@ -68,7 +68,8 @@ export async function createNotebook(
     const entry = commitLibrary(() =>
       lib.create({ id, title: input.title, folder, cover: input.cover }, 'local'),
     );
-    await services.docStore.flush();
+    // Publishing is durable via the lib doc's own debounced/hidden flush; do not block opening on it.
+    services.docStore.flush().catch(() => undefined);
     return entry;
   } finally {
     services.docStore.release(docId);

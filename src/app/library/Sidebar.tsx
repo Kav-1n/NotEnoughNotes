@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { FolderRecord, TagRecord } from '@/model';
-import { Wordmark } from '@/ui/brand';
 import { Icon, type IconName } from '@/ui/icons';
 import { useOverlayBehavior } from '@/ui/overlays';
 import { Button, IconButton, TagChip } from '@/ui/primitives';
@@ -110,10 +109,11 @@ export function Sidebar({
       tabIndex={overlay ? -1 : undefined}
     >
       <nav aria-label={t('library.navLabel')} className={styles.sidebarNav}>
-        <div className={styles.sidebarBrand}>
-          <Wordmark variant="compact" />
-          {overlay && <IconButton icon="x" label={t('library.closeSidebar')} onClick={close} />}
-        </div>
+        {overlay && (
+          <div className={styles.sidebarBrand}>
+            <IconButton icon="x" label={t('library.closeSidebar')} onClick={close} />
+          </div>
+        )}
         {search}
         <div className={styles.navViews}>
           {views.map(({ route: target, label, icon }) => {

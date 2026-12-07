@@ -2,7 +2,6 @@ import {
   countNotebookRecords,
   createFolder,
   installNavLog,
-  pageNow,
   readNavLog,
   seedLibraryEntries,
   seedRealNotebook,
@@ -33,8 +32,24 @@ test.describe('[LIB-5] Quick note', () => {
     await page.getByRole('button', { name: 'New', exact: true }).click();
     const menuItem = page.getByRole('menuitem', { name: 'Quick note' });
     await expect(menuItem).toBeVisible();
-    const clickedAt = await pageNow(page);
+    // Time from the page's own click event, so Playwright's actionability/scroll overhead is excluded.
+    await page.evaluate(() => {
+      const g = globalThis as unknown as {
+        document: { addEventListener: (t: string, f: () => void, c: boolean) => void };
+        __clickedAt?: number;
+      };
+      g.document.addEventListener(
+        'click',
+        () => {
+          g.__clickedAt ??= performance.now();
+        },
+        true,
+      );
+    });
     await menuItem.click();
+    const clickedAt = await page.evaluate(
+      () => (globalThis as unknown as { __clickedAt?: number }).__clickedAt ?? 0,
+    );
     await expect.poll(async () => (await readNavLog(page)).length).toBeGreaterThan(0);
     const nav = (await readNavLog(page)).find((entry) => entry.hash.startsWith('#/n/'));
     expect(nav).toBeDefined();
@@ -113,10 +128,7 @@ test.describe('[LIB-2] sort and views', () => {
     await page.getByRole('menuitem', { name: 'New notebook' }).click();
     await page.getByRole('textbox', { name: /title/i }).fill('Physics 101');
     await page.getByRole('combobox', { name: /cover/i }).selectOption({ label: 'Deep Teal' });
-    await page
-      .getByRole('radio', { name: 'Warm Ivory' })
-      .check()
-      .catch(() => undefined);
+    await page.getByRole('radio', { name: 'Ivory', exact: true }).check({ timeout: 5000 });
     await page.getByRole('button', { name: 'Create notebook' }).click();
     await expect
       .poll(async () =>

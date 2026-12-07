@@ -285,10 +285,8 @@ test('[APP-1] Router deep links, deterministic Back, unregistered redirects, and
   await waitForAppReady(page);
 
   // Unregistered deep-link routes redirect cleanly to #/ without console errors
+  // B9 registers the library, folder, search and trash routes, so only still-unregistered ones redirect.
   for (const deepHash of [
-    '#/folder/f-1',
-    '#/search?q=calc',
-    '#/trash',
     '#/settings',
     '#/notebook/nb-1',
     '#/notebook/nb-1/p/3',

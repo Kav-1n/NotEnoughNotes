@@ -10,6 +10,7 @@ import {
   createRouter,
   getRegisteredScreen,
   listRegisteredScreens,
+  preloadScreen,
   registerScreen,
   resetScreens,
   type Router,
@@ -124,6 +125,9 @@ export async function compose(input: ComposeInput): Promise<Composition> {
       await emptyTrash(services);
     }),
   );
+
+  // Warm the Library chunk before first render so the root screen paints its heading and skip target at once.
+  await preloadScreen('library');
 
   // E2E-only UI-kit gallery screen registration (dead-code eliminated from production `dist/`).
   if (allowGallery && import.meta.env.MODE === 'e2e') {

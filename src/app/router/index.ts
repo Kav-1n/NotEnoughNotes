@@ -23,6 +23,7 @@ export {
   getRegisteredScreen,
   listRegisteredScreens,
   RegisteredScreenOutlet,
+  preloadScreen,
   registerScreen,
   resetScreens,
   subscribeScreens,
