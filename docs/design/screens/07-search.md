@@ -34,9 +34,9 @@
 ### 2.1 Anatomy & Placement
 - **Trigger:** Keyboard `⌘F` or Editor **More (`ellipsis`) → Find in notebook**.
 - **Placement:** Compact floating Lavender Glass pill (`height: 52 pt`, `width: min(440px, calc(100vw - 40px))`, `radius.full`, `top: 82 pt, right: 20 pt` on `regular+`; `top: 104 pt`, centered at `compact`), clearing top chrome and `20 pt` edges.
-- **Controls (all `≥ 44×44 pt`):**
-  1. Leading `search` icon + focused query `<input>` (Scribble enabled; bare single-letter shortcuts suspended while focused)
-  2. Tabular hit readout (`"1 of 2"`, or `"0 matches"` in `text.secondary`)
+- **Controls (all `≥ 44×44 pt`, including `<input min-height: 44px>`, `R10`):**
+  1. Leading `search` icon + focused query `<input>` (`min-height: 44px`, Scribble enabled; bare single-letter shortcuts suspended while focused)
+  2. Tabular hit readout (`"<bdi>1</bdi> of <bdi>2</bdi>"`, or `"0 matches"` in `text.secondary`)
   3. **Previous Hit** (`chevron-up`, `⇧⌘G`)
   4. **Next Hit** (`chevron-down`, `⌘G`)
   5. **Close** (`x`, `Escape`)
@@ -46,6 +46,8 @@
 
 ---
 
-## 3. Accessibility & Edge Cases
+## 3. Accessibility, Indexing & Edge Cases (`R2n`)
+- **Search Indexing State (`R2n`):** While the search index builds after a large import or restore, display a calm inline row above results: `refresh-cw` + **`"Updating search index…"`** (polite status, never blocks partial results).
+- **Handwriting Recognition Progress (`R2n`):** When the English handwriting model is installed and processing new pages while idle, show **`"Recognizing handwriting · {done} of {total} pages"`** in Settings → Handwriting recognition (and optionally as a quiet footer caption in Search).
 - Search result count announces once after debounce (`aria-live="polite"`: *"5 matches found across 3 notebooks"*), never speaking on every single keystroke.
-- Zero matches shows a calm `EmptyState` (`"No matches for 'Laplace'"` + `Clear filters`), and if HWR is not installed mentions that enabling on-device handwriting recognition can include handwritten matches.
+- Zero matches shows a calm `EmptyState` (`"No matches for 'Laplace'"` + `Clear filters`), and if handwriting recognition is not installed mentions that enabling on-device handwriting recognition can include handwritten matches.

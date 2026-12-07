@@ -249,6 +249,7 @@ def main() -> int:
         rt_bg = resolve(tokens, f"material.glass.reducedTransparency.{theme}Bg")
         hc_bg = resolve(tokens, f"material.glass.highContrast.{theme}Bg")
         hc_border = resolve(tokens, f"material.glass.highContrast.{theme}Border")
+        hc_focus = resolve(tokens, f"material.glass.highContrast.{theme}FocusRing")
 
         sec = f"{theme.upper()} THEME — SEMANTIC UI & GLASS"
         audit.check(sec, "text.primary on bg.app", resolve(tokens, f"{t}.text.primary"), bg_app, 4.5)
@@ -259,6 +260,8 @@ def main() -> int:
         audit.check(sec, "text.primary on reduced-transparency glass", resolve(tokens, f"{t}.text.primary"), rt_bg, 4.5)
         audit.check(sec, "text.primary on high-contrast glass", resolve(tokens, f"{t}.text.primary"), hc_bg, 7.0)
         audit.check(sec, "high-contrast glass border on bg.app", hc_border, bg_app, 4.5)
+        audit.check(sec, "high-contrast glass border on bg.surface", hc_border, bg_surf, 4.5)
+        audit.check(sec, "high-contrast focus ring on high-contrast glass", hc_focus, hc_bg, 4.5)
 
         audit.check(sec, "text.secondary on bg.app", resolve(tokens, f"{t}.text.secondary"), bg_app, 4.5)
         audit.check(sec, "text.secondary on bg.surface", resolve(tokens, f"{t}.text.secondary"), bg_surf, 4.5)
@@ -295,11 +298,24 @@ def main() -> int:
         for st in ("success", "warning", "danger", "info"):
             st_fg = resolve(tokens, f"{t}.status.{st}")
             st_bg = resolve(tokens, f"{t}.status.{st}Bg")
+            audit.check(sec, f"status.{st} on bg.app", st_fg, bg_app, 4.5)
             audit.check(sec, f"status.{st} on bg.surface", st_fg, bg_surf, 4.5)
+            audit.check(sec, f"status.{st} on bg.surfaceSubtle", st_fg, bg_sub, 4.5)
+            audit.check(sec, f"status.{st} on bg.surfaceElevated", st_fg, bg_elev, 4.5)
+            audit.check(sec, f"status.{st} on reduced-transparency glass", st_fg, rt_bg, 4.5)
             audit.check(sec, f"status.{st} on status.{st}Bg", st_fg, st_bg, 4.5)
+            audit.check(sec, f"text.primary on status.{st}Bg", resolve(tokens, f"{t}.text.primary"), st_bg, 4.5)
+
+        audit.check(sec, "text.onAccent on status.danger (solid CTA)", resolve(tokens, f"{t}.text.onAccent"), resolve(tokens, f"{t}.status.danger"), 4.5)
 
         rec_fg = resolve(tokens, f"{t}.status.recording")
         audit.check(sec, "status.recording icon on bg.surface", rec_fg, bg_surf, 3.0)
+        audit.check(sec, "status.recording icon on glass (worst-case PDF)", rec_fg, glass_worst, 3.0)
+
+    # 1b. Paper-local slide badges (decoupled from chrome theme, D2f R9)
+    sec_badge = "PAPER-LOCAL SLIDE BADGES (DECOUPLED FROM CHROME THEME)"
+    audit.check(sec_badge, "paper.white.badgeText on paper.white.badgeBg", resolve(tokens, "paper.white.badgeText"), resolve(tokens, "paper.white.badgeBg"), 4.5)
+    audit.check(sec_badge, "paper.dark.badgeText on paper.dark.badgeBg", resolve(tokens, "paper.dark.badgeText"), resolve(tokens, "paper.dark.badgeBg"), 4.5)
 
     # 2. Papers collection
     papers = {

@@ -1,6 +1,6 @@
 # Screen 10 — Onboarding (Welcome Notebook, Tips & Install Coach Mark)
 
-*Routes / Presentation: `#/n/welcome` (seeded deterministic Welcome Notebook, `ADR-0003 §1`); non-modal `ToastPill` tips (`ONB-2`); non-modal Safari tab Install Coach Mark card*  
+*Routes / Presentation: `#/n/WELCOME_NOTEBOOK_ID` (`WELCOME_NOTEBOOK_ID` is a 16-character base64url constant exported from `src/model/seed.ts`, `ADR-0003 §1`); non-modal `ToastPill` tips (`ONB-2`); non-modal Safari tab Install Coach Mark card*  
 *PRD IDs: `ONB-1`, `ONB-2`, `SET-2`, `APP-1`*  
 *Mockup: [`../mockups/onboarding.html`](../mockups/onboarding.html)*
 
@@ -18,7 +18,7 @@ Per `R3 §6` and `ONB-1`, NotEnoughNotes **never** shows upfront marketing swipe
 - **Always-Visible Exit & Progress:**
   - Floating top-right pill (`top: 20 pt, right: 20 pt`, clearing `72×44` and `20 pt` edges): progress pill (`"3 of 5 done"`) + **`Skip & Start Writing`** (`accent.solid` pill button, `height: 44 pt`).
 - **Five Live Interactive Exercises on Real Paper** (each inside a subtle dashed zone with live `status.success` checkmark on completion AND a single-pointer/keyboard button equivalent for WCAG SC 2.5.1 parity):
-  1. **Write your name** — blank ruled signature line (`✓ Done` lights up on first stroke; auto-detects Pencil vs finger; offers quiet 1-tap `Right / Left-handed` toggle!).
+  1. **Write your name** — blank ruled signature line. Accepts **any** pen or finger stroke and checks off with **`"Pen strokes work ✓"`** (`R13`, `D3 14`); a subtle `"Pressure active"` line appears **only** when non-zero pressure is actually detected (never shown by default, so finger and USB-C Apple Pencil users pass cleanly). *(No handedness question during onboarding — keeps onboarding short; Writing hand is a P1 setting in Settings → Pencil & Touch, `R12`.)*
   2. **Undo & Redo** — pre-drawn lavender squiggle; prompt *"2-finger tap to Undo, 3-finger tap to Redo — or tap Undo above."*
   3. **Scribble to erase** — handwritten `"typooo"` word; prompt *"Scratch back and forth over the typo with your pen — no tool switch needed."*
   4. **Draw & hold a circle** — dashed ring guide; prompt *"Draw a rough circle and pause briefly to snap it clean."*
@@ -27,9 +27,14 @@ Per `R3 §6` and `ONB-1`, NotEnoughNotes **never** shows upfront marketing swipe
 
 ---
 
-## 3. Contextual One-Time Tip Pills (`ONB-2`)
+## 3. Contextual One-Time Tip Pills (`ONB-2`, `R13`)
 
-- **Trigger Examples:** Tapping toolbar Undo 3× → *"Tip: 2-finger tap anywhere to Undo"*; switching to Eraser 4× → *"Tip: Scribble over ink with any pen to erase"*; first hardware keyboard keypress → *"Tip: Press ⌘/ anytime for keyboard shortcuts"*.
+- **Core Trigger Examples:** Tapping toolbar Undo 3× → *"Tip: 2-finger tap anywhere to Undo"*; first hardware keyboard keypress → *"Tip: Press ⌘/ anytime for keyboard shortcuts"*; first 1-finger drag with no pen seen → *"Drawing with your finger? Turn on Draw with finger"*.
+- **Three Post-Onboarding Discovery Tips (each shown once on first relevant use, for `B13`, `D3 14`):**
+  1. **Radial quick palette:** shown once on first tool-switch session after onboarding — *"Tip: Press R or open More for the radial quick palette"*.
+  2. **Focus mode:** shown once after opening a second notebook — *"Tip: Tap Focus mode (or press ⌘.) to hide the toolbar while writing"*.
+  3. **Previous tool:** shown once after manually switching back and forth between two tools twice — *"Tip: Tap Switch back to previous tool (or press X) to jump between two tools"*.
+- **Help Entry:** **Gestures & shortcuts** is reachable from the Library overflow menu (`…`), Editor More, Settings → Help, and `⌘/`.
 - **Appearance:** Compact `ToastPill` (`bottom: 24 pt`, Lavender Glass, `sparkles` icon, text, `44×44` dismiss `×`).
 - **Strict Non-Interruption Invariant:** Tips **never** appear between `pointerdown` and `pointerup`, while audio is recording, or in Focus Mode. Permanently disableable in Settings → General.
 
@@ -42,7 +47,7 @@ Shown **only** when running inside a regular iPad Safari browser tab (hidden aut
 - **Plain-Language "Why It Matters":**
   - Title: **"Add NotEnoughNotes to your Home Screen"**
   - Two honest reasons:
-    1. **Storage protection:** iPadOS protects Home Screen web apps from Safari's 7-day automatic storage cleanup.
+    1. **Storage protection:** Adding to the Home Screen helps protect your local notebooks from being cleared by Safari if you haven't opened the site for 7 days or when storage is low *(exact iPadOS 27.2 eviction timing is unverified until real-iPad test H1)*.
     2. **Full-screen writing:** Removes browser bars for maximum paper space and clean `⌘N` / `⌘F` shortcuts.
   - **2 Visual Steps:**
     - `1.` Tap Safari's **Share** (`share`) button in the toolbar

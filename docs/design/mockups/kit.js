@@ -28,6 +28,13 @@
       root.setAttribute("data-state", state);
     }
 
+    var syncState = params.get("sync");
+    if (syncState) {
+      root.setAttribute("data-sync", syncState);
+    } else if (!root.getAttribute("data-sync")) {
+      root.setAttribute("data-sync", "synced");
+    }
+
     var dock = params.get("dock");
     if (dock === "top" || dock === "bottom" || dock === "left" || dock === "right") {
       root.setAttribute("data-dock", dock);
@@ -49,10 +56,205 @@
       root.setAttribute("data-paper", root.getAttribute("data-theme") === "dark" ? "dark" : "white");
     }
 
-    if (params.get("tinted") === "true") {
-      root.setAttribute("data-tinted-chrome", "true");
+    if (params.get("reduceTransparency") === "true" || params.get("rt") === "true" || params.get("tinted") === "true") {
+      root.setAttribute("data-reduce-transparency", "true");
+    }
+
+    if (params.get("contrast") === "more" || params.get("hc") === "true") {
+      root.setAttribute("data-contrast", "more");
+    }
+
+    if (params.get("penActive") === "true") {
+      root.setAttribute("data-pen-active", "true");
+    }
+
+    var dir = params.get("dir");
+    if (dir === "rtl" || dir === "ltr") {
+      root.setAttribute("dir", dir);
+    }
+
+    var textScale = params.get("textScale") || params.get("zoom");
+    if (textScale) {
+      var pct = parseInt(textScale, 10);
+      if (pct >= 100 && pct <= 300) {
+        root.style.fontSize = pct + "%";
+        root.setAttribute("data-text-scale", String(pct));
+      }
+    }
+
+    updateWidthAndTextAttrs();
+  }
+
+  function computeWidthClass(w) {
+    if (w <= 506) return "compact";
+    if (w <= 743) return "medium";
+    if (w <= 1023) return "regular";
+    if (w <= 1365) return "expanded";
+    return "wide";
+  }
+
+  function updateWidthAndTextAttrs() {
+    var root = document.documentElement;
+    var w = window.innerWidth || 1180;
+    root.setAttribute("data-width", computeWidthClass(w));
+    root.setAttribute("data-narrow-title", w < 860 ? "true" : "false");
+    root.setAttribute("data-compact-tier", w <= 374 ? "320" : (w <= 413 ? "375" : (w <= 506 ? "414" : "wide")));
+    var fs = parseFloat(window.getComputedStyle(root).fontSize) || 16;
+    if (fs >= 24) {
+      root.setAttribute("data-large-text", "true");
+    } else {
+      root.removeAttribute("data-large-text");
     }
   }
+
+  function getSyncMeta(syncState) {
+    var map = {
+      off:       { icon: "",                           cls: "",           label: "",                                        aria: "" },
+      syncing:   { icon: "#ic-refresh-cw",             cls: "st-info",    label: "Syncing…",                                aria: "Syncing…, sync details" },
+      synced:    { icon: "#ic-cloud-check",            cls: "st-success", label: "Synced",                                  aria: "Synced, sync details" },
+      offline:   { icon: "#ic-cloud-off",              cls: "st-warning", label: "Offline",                                 aria: "Offline · 4 changes saved on this iPad, sync details" },
+      reconnect: { icon: "#ic-cloud-exclamation-point",cls: "st-warning", label: "Reconnect Google Drive",                  aria: "Reconnect Google Drive" },
+      error:     { icon: "#ic-triangle-exclamation-point", cls: "st-danger", label: "Sync needs attention",                 aria: "Sync needs attention, sync details" }
+    };
+    return map[syncState] || map.synced;
+  }
+
+  function renderEditorToolbar(container, opts) {
+    if (!container) return;
+    opts = opts || {};
+    var root = document.documentElement;
+    var syncState = opts.syncState || root.getAttribute("data-sync") || "synced";
+    var title = opts.title || "MATH 204";
+    var activeTool = opts.activeTool || "pen";
+    var popoverExpanded = opts.syncExpanded ? "true" : "false";
+    var moreExpanded = opts.moreExpanded ? "true" : "false";
+    var sm = getSyncMeta(syncState);
+    var showBadge = (syncState === "reconnect" || syncState === "error");
+
+    var syncBtnWide = syncState === "off" ? "" : (
+      '<button class="nen-sync-chip ' + sm.cls + ' nen-focusable" data-hit aria-expanded="' + popoverExpanded + '" aria-label="' + sm.aria + '">' +
+        '<svg class="ico" width="16" height="16" aria-hidden="true"><use href="' + sm.icon + '"/></svg>' +
+        '<span class="sync-chip-text">' + sm.label + '</span>' +
+      '</button>'
+    );
+
+    var syncBtnIcon = syncState === "off" ? "" : (
+      '<button class="nen-tool-btn nen-sync-icon-btn ' + sm.cls + ' only-icon-sync nen-focusable" data-hit aria-expanded="' + popoverExpanded + '" aria-label="' + sm.aria + '">' +
+        '<svg class="ico" width="18" height="18" aria-hidden="true"><use href="' + sm.icon + '"/></svg>' +
+      '</button>'
+    );
+
+    var syncBtnUnified = syncState === "off" ? "" : (
+      '<button class="nen-tool-btn nen-sync-icon-btn ' + sm.cls + ' only-medium-sync nen-focusable" data-hit aria-expanded="' + popoverExpanded + '" aria-label="' + sm.aria + '">' +
+        '<svg class="ico" width="18" height="18" aria-hidden="true"><use href="' + sm.icon + '"/></svg>' +
+      '</button>'
+    );
+
+    var moreBadgeHtml = showBadge
+      ? '<span class="more-sync-badge ' + (syncState === "error" ? "is-danger" : "is-warning") + '" aria-hidden="true"></span>'
+      : '';
+
+    var moreAria = showBadge
+      ? ("More options, " + sm.label)
+      : "More options";
+
+    function toolBtn(id, icon, label, extraCls, inkBar) {
+      var sel = activeTool === id;
+      return (
+        '<button id="tool-' + id + '" class="nen-tool-btn ' + (sel ? 'is-selected ' : '') + (extraCls || '') + ' nen-focusable" data-hit aria-pressed="' + (sel ? 'true' : 'false') + '" aria-label="' + label + '">' +
+          '<svg class="ico" width="20" height="20" aria-hidden="true"><use href="' + icon + '"/></svg>' +
+          (inkBar || '') +
+        '</button>'
+      );
+    }
+
+    container.innerHTML =
+      '<div class="chrome-island left-island nen-glass nen-palm-guarded">' +
+        '<button class="nen-tool-btn nen-focusable" data-hit aria-label="Back to Library" title="Back to Library">' +
+          '<svg class="ico ico-directional" width="20" height="20" aria-hidden="true"><use href="#ic-chevron-left"/></svg>' +
+        '</button>' +
+        '<span class="doc-title-label" id="doc-title-label">' + title + '</span>' +
+        syncBtnWide +
+        syncBtnIcon +
+      '</div>' +
+
+      '<div class="chrome-island center-capsule nen-glass nen-palm-guarded" role="toolbar" aria-label="Writing tools">' +
+        '<button class="nen-tool-btn only-unified nen-focusable" data-hit aria-label="Back to Library">' +
+          '<svg class="ico ico-directional" width="20" height="20" aria-hidden="true"><use href="#ic-chevron-left"/></svg>' +
+        '</button>' +
+        syncBtnUnified +
+        '<span class="nen-capsule-sep only-medium-sep" aria-hidden="true"></span>' +
+
+        toolBtn("pen", "#cg-fountain-pen", "Pen, Lavender, 2 pt — tap again for options", "", '<span class="nen-ink-bar" style="background:var(--ink-lavender)"></span>') +
+        toolBtn("hl", "#ic-highlighter", "Highlighter (H)", "hide-320 hide-small-medium", '<span class="nen-ink-bar" style="background:var(--hl-yellow)"></span>') +
+        toolBtn("eraser", "#ic-eraser", "Eraser (E)", "", "") +
+        toolBtn("lasso", "#ic-lasso", "Lasso (L)", "", "") +
+        toolBtn("shapes", "#ic-shapes", "Shapes (S)", "hide-medium", "") +
+        toolBtn("text", "#ic-type", "Text box (T)", "hide-regular", "") +
+        toolBtn("image", "#ic-image-plus", "Insert image", "hide-regular", "") +
+
+        '<span class="nen-capsule-sep hide-compact hide-lt-630" aria-hidden="true"></span>' +
+
+        '<button class="nen-tool-btn is-accent-subtle hide-compact hide-lt-630 nen-focusable" data-hit aria-label="Switch back to previous tool (X)" title="Switch back to previous tool">' +
+          '<svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-arrow-left-right"/></svg>' +
+        '</button>' +
+        '<button class="nen-preset-slot hide-medium is-selected nen-focusable" data-hit aria-pressed="true" aria-label="Favorite preset 1: Ballpoint, Obsidian, 1.5 pt">' +
+          '<span class="nen-preset-dot" style="background:var(--ink-obsidian);width:9px;height:9px;"></span>' +
+        '</button>' +
+        '<button class="nen-preset-slot hide-narrow-regular hide-medium nen-focusable" data-hit aria-pressed="false" aria-label="Favorite preset 2: Fountain, Lavender, 2 pt">' +
+          '<span class="nen-preset-dot" style="background:var(--ink-lavender);width:12px;height:12px;"></span>' +
+        '</button>' +
+        '<button class="nen-preset-slot hide-regular nen-focusable" data-hit aria-pressed="false" aria-label="Favorite preset 3: Highlighter, Sunbeam Yellow">' +
+          '<span class="nen-preset-hl" style="background:var(--hl-yellow);"></span>' +
+        '</button>' +
+        '<button class="nen-preset-slot only-wide nen-focusable" data-hit aria-pressed="false" aria-label="Favorite preset 4: Fineliner, Deep Teal, 1.8 pt">' +
+          '<span class="nen-preset-dot" style="background:var(--ink-teal);width:10px;height:10px;"></span>' +
+        '</button>' +
+
+        '<span class="nen-capsule-sep hide-compact" aria-hidden="true"></span>' +
+
+        '<div class="nen-history-pair">' +
+          '<button class="nen-tool-btn nen-focusable" data-hit aria-label="Undo (⌘Z)">' +
+            '<svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-undo-2"/></svg>' +
+          '</button>' +
+          '<button class="nen-tool-btn hide-lt-414 nen-focusable" data-hit aria-label="Redo (⇧⌘Z)">' +
+            '<svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-redo-2"/></svg>' +
+          '</button>' +
+        '</div>' +
+
+        '<button class="nen-tool-btn only-unified nen-focusable" data-hit aria-label="' + moreAria + '" aria-expanded="' + moreExpanded + '">' +
+          '<svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-ellipsis"/></svg>' +
+          moreBadgeHtml +
+        '</button>' +
+      '</div>' +
+
+      '<div class="chrome-island right-island nen-glass nen-palm-guarded">' +
+        '<button class="nen-tool-btn nen-focusable" data-hit aria-label="Record audio">' +
+          '<svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-mic"/></svg>' +
+        '</button>' +
+        '<button class="nen-tool-btn hide-regular nen-focusable" data-hit aria-label="Add page">' +
+          '<svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-file-plus"/></svg>' +
+        '</button>' +
+        '<button class="nen-tool-btn only-wide nen-focusable" data-hit aria-label="Open page navigator">' +
+          '<svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-panel-right"/></svg>' +
+        '</button>' +
+        '<button class="nen-tool-btn hide-regular nen-focusable" data-hit aria-label="Share and export">' +
+          '<svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-share"/></svg>' +
+        '</button>' +
+        '<button class="nen-tool-btn hide-regular nen-focusable" data-hit aria-label="Focus mode (⌘.)">' +
+          '<svg class="ico" width="19" height="19" aria-hidden="true"><use href="#cg-focus-mode"/></svg>' +
+        '</button>' +
+        '<button class="nen-tool-btn nen-focusable" data-hit aria-label="More options" aria-expanded="' + moreExpanded + '">' +
+          '<svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-ellipsis"/></svg>' +
+        '</button>' +
+      '</div>';
+  }
+
+  window.NenKit = {
+    updateWidthAndTextAttrs: updateWidthAndTextAttrs,
+    renderEditorToolbar: renderEditorToolbar,
+    getSyncMeta: getSyncMeta
+  };
 
   function injectSprite() {
     if (document.getElementById("nen-svg-sprite")) return;
@@ -101,12 +303,15 @@
   }
 
   applyParams();
+  window.addEventListener("resize", updateWidthAndTextAttrs);
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
+      updateWidthAndTextAttrs();
       injectSprite();
       wireInteractiveControls();
     });
   } else {
+    updateWidthAndTextAttrs();
     injectSprite();
     wireInteractiveControls();
   }

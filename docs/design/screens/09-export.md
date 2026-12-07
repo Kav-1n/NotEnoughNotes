@@ -10,7 +10,7 @@
 
 Because iPadOS Safari requires a **fresh user gesture** to invoke `navigator.share({ files })` after asynchronous PDF generation completes (`PRD §5.8 PDF-2`), Export uses a clean, honest two-step flow:
 - **Step 1 (Configure & Prepare):** Choose format, appearance, page range, and tap **`Prepare Export`** (determinate page progress bar updates smoothly from the `export` worker).
-- **Step 2 (Ready to Share or Save):** Reveals the crisp ready card with file size (`"MATH 204.pdf · 1.4 MB · Vector ink"`) and two explicit `44×44+` buttons: primary **`Share…`** (`navigator.share` where supported) and secondary **`Save to Files`** (direct local download), plus optional **`Save copy to Drive Exports/`** when connected.
+- **Step 2 (Ready to Share or Save):** Reveals the crisp ready card with file size (`"MATH 204.pdf · 1.4 MB · Vector ink"`) and two explicit `44×44+` buttons: primary **`Share…`** (`navigator.share` where supported) and secondary **`Save to Files`** (direct local download), plus optional **`Save copy to Google Drive Exports`** when connected.
 
 ---
 
@@ -19,7 +19,7 @@ Because iPadOS Safari requires a **fresh user gesture** to invoke `navigator.sha
 1. **Header:** Title *"Export & Share"* + subtitle *"MATH 204 — Lecture 14 (8 pages)"* + `44×44` Close (`x`) button.
 2. **Format (`SegmentedControl`):**
    - **Vector PDF** (`file-text`) — sharp vector ink paths, selectable embedded-font typed text, crisp at 800% zoom, zero watermarks.
-   - **NotEnoughNotes Backup (`.nen`)** (`file-archive`) — lossless portable archive preserving raw strokes, recordings, and metadata for re-import (`ADR-0003 §10`).
+   - **NotEnoughNotes notebook (`.nen`)** (`file-archive`) — lossless portable archive of a single notebook preserving raw strokes, recordings, and metadata for re-import (`ADR-0003 §10`; `"backup"` is reserved for full-library `.nenbackup` archives, `R13`).
 3. **PDF Appearance (shown when Vector PDF selected):**
    - Two tactile radio cards (`min-height: 64 pt`, selected ring + checkmark):
      - **As shown (WYSIWYG)** *(default)* — exports exact page paper color (including Night Slate / Warm Ivory), adapted ink, and expanded margins.

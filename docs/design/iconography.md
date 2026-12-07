@@ -15,7 +15,7 @@
 | **Caps & Joins** | `stroke-linecap="round"`, `stroke-linejoin="round"`, `fill="none"` | Harmonizes with concentric rounded capsules and smooth vector ink. |
 | **Render Size vs. Hitbox** | `16px` (`size.iconSm`) for inline badges/metadata; **`20px`** (`size.iconMd`) for toolbar & controls inside **`≥ 44×44 pt`** hit targets; `24px` (`size.iconLg`) for Pencil Pro radial quick menu & empty states. | Icons remain delicate and calm while touch accuracy meets Apple HIG. |
 | **Color & Selected State** | Default icons use `icon.primary` (`#2D2A3A` light / `#EAE6F5` dark) or `icon.accent` (`#9373D1` / `#BCA5F2`). Active/selected toolbar tools sit inside a `bg.selected` lavender pill with `icon.accentActive` (`#7151B8` light / `#D4C4FA` dark) plus a subtle `1.5px` stroke-width/color reinforcement—never rely on color alone for color-bearing tools (pair with stroke dot/underline indicator). | Satisfies WCAG 2.2 SC 1.4.1 (Use of Color) and SC 1.4.11 (≥ 3:1 UI contrast). |
-| **RTL & Left-Handed Mirroring** | Directional navigation icons (`chevron-left`, `undo-2`, `redo-2`, `panel-left`) respect layout direction; pen/nib icons stay tilted top-right to bottom-left unless user opts into left-handed glyph mirroring. | Natural writing orientation without breaking universal undo/redo muscle memory. |
+| **RTL & Left-Handed Mirroring** | Directional navigation icons (`chevron-left`, `chevron-right`) flip automatically under `:dir(rtl)` via `transform: scaleX(-1)`; page content keeps its LTR coordinate space. Icon stroke weight is standardized at `1.75px` (`20px`/`24px`) and `2.0px` (`16px`) across every surface, including library cards. | Natural RTL navigation without breaking universal undo/redo muscle memory or inconsistent card stroke weights. |
 
 > **Lucide v1.x Naming Note for Implementers (B0–B15):** Lucide v1.88.0 finalized several v0.x renames. Always use the verified v1.88.0 names below (`trash`, `lock-open`, `rotate-ccw-clock`, `cloud-exclamation-point`, `triangle-exclamation-point`, `circle-exclamation-point`, `circle-question-mark`, `ellipsis`, `circle-person-arms-spread`).
 
@@ -59,7 +59,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Delete / Trash** | `trash` | `<Trash />` | v1.x canonical name (replaces `trash-2`) |
 | **Rotate Page / Selection** | `rotate-cw` / `rotate-ccw` | `<RotateCw />` / `<RotateCcw />` | 90° page rotation & object rotate |
 | **Layers / Ink Order** | `layers` | `<Layers />` | Future layers / PDF overlay toggle |
-| **Lock / Unlock Object** | `lock` / `lock-open` | `<Lock />` / `<LockOpen />` | Prevent accidental lasso selection |
+| **Lock / Unlock Object** *(proposed P2 — not in P0/P1)* | `lock` / `lock-open` | `<Lock />` / `<LockOpen />` | Reserved for future object locking (not in P0 lasso menu) |
 | **Pin / Unpin Preset or Note** | `pin` / `pin-off` | `<Pin />` / `<PinOff />` | Pin Favorites or top-of-folder notes |
 
 ### 2.3 Document, Audio & Sharing
@@ -93,26 +93,29 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Global Search** | `search` | `<Search />` | Search field leading icon |
 | **Tool Tuning / Filter / Sort** | `sliders-horizontal`, `list-filter`, `arrow-up-down` | `<SlidersHorizontal />`, `<ListFilter />`, `<ArrowUpDown />` | Stabilization, tag filter, sort order |
 | **Native `#Tags`** | `tag` / `tags` | `<Tag />` / `<Tags />` | Cross-folder tagging |
-| **Favorites / Recents** | `star` / `clock` | `<Star />` / `<Clock />` | Smart sidebar sections |
+| **Starred / Recent** | `star` / `clock` | `<Star />` / `<Clock />` | Smart sidebar sections (`Starred`, `Recent`) |
 | **Navigation & Overflow** | `chevron-left`, `chevron-right`, `chevron-down`, `ellipsis`, `ellipsis-vertical` | `<ChevronLeft />`, … `<Ellipsis />` | Disclosure & overflow menus |
 | **Add / Close / Confirm / Drag** | `plus`, `x`, `check`, `grip-vertical` | `<Plus />`, `<X />`, `<Check />`, `<GripVertical />` | Standard UI actions & reorder handle |
 
 ### 2.5 Sync, Status, Settings & Help
+Every signed-in Google Drive sync state uses a **distinct icon shape** so narrow-width (`507–859 pt`) icon-only status buttons never rely on color alone:
+
 | Function | Lucide Icon Name | React Component | Notes |
 |---|---|---|---|
-| **Google Drive: Synced** | `cloud-check` | `<CloudCheck />` | Pair with `status.success` + "Synced" text |
-| **Google Drive: Syncing** | `refresh-cw` | `<RefreshCw />` | Rotates smoothly (static under Reduced Motion) |
-| **Google Drive: Offline** | `cloud-off` | `<CloudOff />` | Pair with `status.warning` + queued change count |
-| **Google Drive: Conflict / Error** | `cloud-exclamation-point` | `<CloudExclamationPoint />` | Pair with `status.warning` (resolved) or `status.danger` (error) |
-| **Backup / Snapshot** | `cloud-backup` | `<CloudBackup />` | Drive snapshot indicator |
-| **Version History** | `rotate-ccw-clock` | `<RotateCcwClock />` | Local & Drive snapshots (v1.x `history` replacement) |
+| **Google Drive: Synced** | `cloud-check` | `<CloudCheck />` | `status.success` · `"Synced"` |
+| **Google Drive: Syncing** | `refresh-cw` | `<RefreshCw />` | `status.info` · `"Syncing…"` (rotates smoothly; static under Reduced Motion) |
+| **Google Drive: Offline** | `cloud-off` | `<CloudOff />` | `status.warning` · `"Offline"` / `"Offline · {count} changes saved on this iPad"` |
+| **Google Drive: Reconnect** | `cloud-exclamation-point` | `<CloudExclamationPoint />` | `status.warning` · `"Reconnect Google Drive"` (quiet non-modal chip) |
+| **Google Drive: Error** | `triangle-exclamation-point` | `<TriangleExclamationPoint />` | `status.danger` · `"Sync needs attention"` (distinct triangle shape vs. cloud for `reconnect`) |
+| **Backup / Recovered** | `cloud-backup` | `<CloudBackup />` | Drive snapshot & recovered-item indicator |
+| **Version History** | `rotate-ccw-clock` | `<RotateCcwClock />` | Local & Google Drive snapshots (v1.x `history` replacement) |
 | **Status Badges** | `circle-check`, `triangle-exclamation-point`, `circle-exclamation-point`, `info` | `<CircleCheck />`, `<TriangleExclamationPoint />`, … | Always paired with non-color text label |
-| **Gesture Cheat Sheet / Help** | `circle-question-mark` | `<CircleQuestionMark />` | Opens `?` Gesture Studio & Welcome Note |
+| **Gestures & Shortcuts / Help** | `circle-question-mark` | `<CircleQuestionMark />` | Opens Gestures & Shortcuts help sheet |
 | **Keyboard Shortcuts HUD** | `keyboard` | `<Keyboard />` | Opens `⌘/` shortcut overlay |
 | **Settings** | `settings` | `<Settings />` | App preferences sheet |
 | **Theme Switcher** | `sun`, `moon`, `monitor` | `<Sun />`, `<Moon />`, `<Monitor />` | Light / Dark / System |
-| **High Contrast / Tinted Chrome** | `contrast` | `<Contrast />` | iPadOS 27 Tinted Chrome & contrast controls |
-| **Accessibility Settings** | `circle-person-arms-spread` | `<CirclePersonArmsSpread />` | Colorblind palette, handedness, Dynamic Type |
+| **Reduced Transparency / Contrast** | `contrast` | `<Contrast />` | Reduce transparency toggle |
+| **Accessibility Settings** | `circle-person-arms-spread` | `<CirclePersonArmsSpread />` | Color-blind safe palette, handedness, Dynamic Type |
 
 ---
 
@@ -144,8 +147,8 @@ Eight domain-specific note-taking glyphs unavailable in Lucide are authored as o
 | **Dark Wordmark Lockup** | [`wordmark-dark.svg`](./brand/wordmark-dark.svg) | Dark-chrome lockup (`#2E234A` mark container, `#BCA5F2` linework, `#F5F3FA` wordmark, `#BEB8CF` *"Made by Kav1n"*). |
 
 ### Brand Clearspace & Minimum Size Rules
-- Maintain at least `0.5×` icon-mark height (`≥ 16 pt`) clear space around the wordmark lockup; never place the wordmark inside the writing canvas chrome once a note is open (display it in the Library header, Welcome Note, About sheet, and splash screen).
-- Minimum wordmark render width: `180 pt` (below that—such as `320 pt` compact sidebar headers—display the `32×32 pt` brand mark alone).
+- Maintain at least `0.5×` icon-mark height (`≥ 16 pt`) clear space around the wordmark lockup; never place the wordmark inside the writing canvas chrome once a note is open (display it in the Library root header at every width, Welcome notebook, Settings → About, and splash screen).
+- At `compact` widths (`320–506 pt`) on the Library root, display the lockup as a compact 2-line row (**NotEnoughNotes** + muted **Made by Kav1n**) directly above the title/controls row that collapses on scroll so the full lockup remains visible at every width (`PRD §8`).
 
 ---
 

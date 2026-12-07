@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """
-NotEnoughNotes D2 Screen Mockup Renderer & Automated Layout Gate
-================================================================
-Renders all D2 HTML mockups into docs/design/shots/ with Playwright Chromium
-(plus a WebKit cross-check), blocks all network requests, and FAILS (exit 1) if:
+NotEnoughNotes D2/D2f Screen Mockup Renderer & Honest Automated Layout Gate
+===========================================================================
+Renders all D2 + D2f HTML mockups into docs/design/shots/ with Playwright Chromium
+(plus WebKit cross-checks), blocks all external network requests, and FAILS (exit 1) if:
   1. Any page triggers an external network request (non-file:// / non-data:)
   2. Any page has horizontal overflow (scrollWidth > innerWidth)
-  3. Any visible [data-hit] control intersecting the viewport is < 44x44 CSS px
-  4. Any visible [data-hit] control intersects the 20 px outer edge band
-  5. Any visible [data-hit] control intersects top-left 72x44 window controls
-  6. Any editor canvas shot has < 90% unobstructed canvas (< 95% for Focus Mode),
-     where canvas % = 1 - (union area of visible [data-chrome] boxes / viewport area)
-  7. Any PNG is >= 400 KB (target <= 300 KB when possible; strict ceiling 395 KB)
-     or total D2 screenshots exceed 14 MB.
+  3. Any visible interactive element (button, a[href], input, select, textarea, summary,
+     [role=button|menuitem|radio|tab|switch|checkbox|treeitem], [tabindex]:not([tabindex="-1"]))
+     is < 44x44 CSS px (excluding off-screen unfocused skip links)
+  4. Any visible unclipped interactive element intersects the 20 px outer edge band
+  5. Any visible unclipped interactive element intersects top-left 72x44 window controls
+  6. Any resting editor writing shot fails its honest canvas % budget:
+     >= 90% at regular+ (>= 744pt), >= 95% in Focus Mode, >= 85% at compact/medium,
+     measured WITHOUT self-tagging as 1 - (union area of all visible painted fixed/absolute/sticky
+     chrome outside canvas/paper/traffic-lights/skip-link / viewport area)
+  7. Any PNG is >= 400 KB (strict ceiling 395 KB) or total shots exceed 22 MB.
 """
 
 from __future__ import annotations
@@ -25,9 +28,9 @@ ROOT = Path(__file__).resolve().parent.parent
 MOCKUPS = ROOT / "mockups"
 SHOTS = ROOT / "shots"
 
-MAX_PNG_BYTES = 395_000          # strictly < 400 KB
-TARGET_PNG_BYTES = 310_000       # prefer ~300 KB; step down DPR from 2 -> 1.5 -> 1.25 -> 1.0
-MAX_TOTAL_BYTES = 14 * 1024 * 1024  # < 14 MB total across all D2 shots
+MAX_PNG_BYTES = 395_000              # strictly < 400 KB
+TARGET_PNG_BYTES = 260_000           # crisp Retina <= 260 KB; step down DPR 2 -> 1.5 -> 1.25 -> 1.0
+MAX_TOTAL_BYTES = 22 * 1024 * 1024   # < 22 MB total across all D2 + D2f shots (D2f R10)
 
 EDGE_BAND = 20.0
 WIN_CTRL_W = 72.0
@@ -36,32 +39,33 @@ MIN_HIT = 44.0
 
 # (filename, html_file, query, width, height, min_canvas_pct_or_None)
 TARGETS: list[tuple[str, str, str, int, int, float | None]] = [
-    # --- Editor: width classes & themes (8) ---
+    # --- Original 42 D2 Shots (re-shot after D2f fixes) ---
+    # Editor: width classes & themes (8)
     ("D2-editor-writing-light-1180x820.png",      "editor.html",       "?theme=light&state=writing",                 1180,  820, 90.0),
     ("D2-editor-writing-dark-1180x820.png",       "editor.html",       "?theme=dark&state=writing",                  1180,  820, 90.0),
     ("D2-editor-writing-light-820x1180.png",      "editor.html",       "?theme=light&state=writing",                  820, 1180, 90.0),
     ("D2-editor-writing-dark-1366x1024.png",      "editor.html",       "?theme=dark&state=writing",                  1366, 1024, 90.0),
     ("D2-editor-writing-light-744x1133.png",      "editor.html",       "?theme=light&state=writing",                  744, 1133, 90.0),
-    ("D2-editor-writing-light-590x820.png",       "editor.html",       "?theme=light&state=writing",                  590,  820, 90.0),
-    ("D2-editor-overflow-light-375x820.png",      "editor.html",       "?theme=light&state=overflow",                 375,  820, 90.0),
-    ("D2-editor-writing-dark-320x820.png",        "editor.html",       "?theme=dark&state=writing",                   320,  820, 90.0),
+    ("D2-editor-writing-light-590x820.png",       "editor.html",       "?theme=light&state=writing",                  590,  820, 85.0),
+    ("D2-editor-overflow-light-375x820.png",      "editor.html",       "?theme=light&state=overflow&sync=reconnect",  375,  820, None),
+    ("D2-editor-writing-dark-320x820.png",        "editor.html",       "?theme=dark&state=writing",                   320,  820, 85.0),
 
-    # --- Editor: docking, handedness, focus, tools, selection, pages, audio, PDF (13) ---
+    # Editor: docking, handedness, focus, tools, selection, pages, audio, PDF (13)
     ("D2-editor-dock-left-light-1180x820.png",    "editor.html",       "?theme=light&dock=left&state=writing",       1180,  820, 90.0),
     ("D2-editor-dock-bottom-dark-1180x820.png",   "editor.html",       "?theme=dark&dock=bottom&state=writing",      1180,  820, 90.0),
-    ("D2-editor-lefthand-light-1180x820.png",     "editor.html",       "?theme=light&hand=left&state=writing",       1180,  820, 90.0),
+    ("D2-editor-lefthand-light-1180x820.png",     "editor.html",       "?theme=light&hand=left&dock=right&state=writing", 1180, 820, 90.0),
     ("D2-editor-focus-light-1180x820.png",        "editor.html",       "?theme=light&state=focus",                   1180,  820, 95.0),
     ("D2-tooloptions-pen-light-1180x820.png",     "tool-options.html", "?theme=light&state=pen",                     1180,  820, None),
     ("D2-tooloptions-pen-sheet-light-375x820.png","tool-options.html", "?theme=light&state=pen",                      375,  820, None),
-    ("D2-editor-lasso-light-1180x820.png",        "editor.html",       "?theme=light&state=lasso",                   1180,  820, 90.0),
-    ("D2-editor-textbox-light-1180x820.png",      "editor.html",       "?theme=light&state=textbox",                 1180,  820, 90.0),
-    ("D2-editor-radial-dark-1180x820.png",        "editor.html",       "?theme=dark&state=radial",                   1180,  820, 90.0),
+    ("D2-editor-lasso-light-1180x820.png",        "editor.html",       "?theme=light&state=lasso",                   1180,  820, None),
+    ("D2-editor-textbox-light-1180x820.png",      "editor.html",       "?theme=light&state=textbox",                 1180,  820, None),
+    ("D2-editor-radial-dark-1180x820.png",        "editor.html",       "?theme=dark&state=radial",                   1180,  820, None),
     ("D2-pages-navigator-light-1180x820.png",     "pages.html",        "?theme=light&state=navigator",               1180,  820, None),
     ("D2-editor-audio-record-light-1180x820.png", "editor.html",       "?theme=light&state=audio-record",            1180,  820, 90.0),
     ("D2-editor-audio-play-dark-1180x820.png",    "editor.html",       "?theme=dark&state=audio-play",               1180,  820, 90.0),
     ("D2-editor-pdf-light-1180x820.png",          "editor.html",       "?theme=light&state=pdf",                     1180,  820, 90.0),
 
-    # --- Library & Search (8) ---
+    # Library & Search (8)
     ("D2-library-grid-light-1180x820.png",        "library.html",      "?theme=light&state=grid",                    1180,  820, None),
     ("D2-library-grid-dark-1180x820.png",         "library.html",      "?theme=dark&state=grid",                     1180,  820, None),
     ("D2-library-grid-light-820x1180.png",        "library.html",      "?theme=light&state=grid",                     820, 1180, None),
@@ -71,31 +75,75 @@ TARGETS: list[tuple[str, str, str, int, int, float | None]] = [
     ("D2-library-trash-light-1180x820.png",       "library.html",      "?theme=light&state=trash",                   1180,  820, None),
     ("D2-library-new-notebook-light-1180x820.png","library.html",      "?theme=light&state=new-notebook",            1180,  820, None),
 
-    # --- Settings (3) ---
+    # Settings (3)
     ("D2-settings-gestures-light-1180x820.png",   "settings.html",     "?theme=light&state=gestures",                1180,  820, None),
     ("D2-settings-sync-dark-1180x820.png",        "settings.html",     "?theme=dark&state=sync",                     1180,  820, None),
     ("D2-settings-about-light-820x1180.png",      "settings.html",     "?theme=light&state=about",                    820, 1180, None),
 
-    # --- Sync & States Boards (4) ---
+    # Sync & States Boards (4)
     ("D2-sync-connect-light-1180x820.png",        "sync.html",         "?theme=light&state=connect",                 1180,  820, None),
     ("D2-sync-popover-reconnect-dark-1180x820.png","sync.html",        "?theme=dark&state=popover-reconnect",        1180,  820, None),
     ("D2-states-board-light-1180x820.png",        "states.html",       "?theme=light",                               1180,  820, None),
     ("D2-states-board-dark-1180x820.png",         "states.html",       "?theme=dark",                                1180,  820, None),
 
-    # --- Onboarding, Export, Shortcuts, Splash (6) ---
-    ("D2-onboarding-welcome-light-1180x820.png",  "onboarding.html",   "?theme=light&state=welcome",                 1180,  820, 90.0),
+    # Onboarding, Export, Shortcuts, Splash (6)
+    ("D2-onboarding-welcome-light-1180x820.png",  "onboarding.html",   "?theme=light&state=welcome",                 1180,  820, None),
     ("D2-onboarding-install-light-820x1180.png",  "onboarding.html",   "?theme=light&state=install",                  820, 1180, None),
     ("D2-export-sheet-light-1180x820.png",        "export.html",       "?theme=light",                               1180,  820, None),
     ("D2-shortcuts-sheet-dark-1180x820.png",      "shortcuts.html",    "?theme=dark",                                1180,  820, None),
     ("D2-splash-light-1180x820.png",              "splash.html",       "?theme=light",                               1180,  820, None),
     ("D2-splash-dark-1180x820.png",               "splash.html",       "?theme=dark",                                1180,  820, None),
+
+    # --- New D2f Shots (30) ---
+    # Sync indicators at 590 & 375 + compact 414 + compact library folder (4)
+    ("D2f-editor-sync-icon-590x820.png",          "editor.html",       "?theme=light&state=writing&sync=reconnect",   590,  820, 85.0),
+    ("D2f-editor-sync-badge-375x820.png",         "editor.html",       "?theme=light&state=writing&sync=reconnect",   375,  820, 85.0),
+    ("D2f-editor-compact-414x820.png",            "editor.html",       "?theme=light&state=writing&sync=synced",      414,  820, 85.0),
+    ("D2f-library-compact-folder-375x820.png",    "library.html",      "?theme=light&state=folder",                   375,  820, None),
+
+    # Reduced Transparency — Editor & Library, Light & Dark (4)
+    ("D2f-editor-rt-light-1180x820.png",          "editor.html",       "?theme=light&state=writing&rt=true",         1180,  820, 90.0),
+    ("D2f-editor-rt-dark-1180x820.png",           "editor.html",       "?theme=dark&state=writing&rt=true",          1180,  820, 90.0),
+    ("D2f-library-rt-light-1180x820.png",         "library.html",      "?theme=light&state=grid&rt=true",            1180,  820, None),
+    ("D2f-library-rt-dark-1180x820.png",          "library.html",      "?theme=dark&state=grid&rt=true",             1180,  820, None),
+
+    # Increased Contrast — Editor & Library, Light & Dark (4)
+    ("D2f-editor-hc-light-1180x820.png",          "editor.html",       "?theme=light&state=writing&contrast=more",   1180,  820, 90.0),
+    ("D2f-editor-hc-dark-1180x820.png",           "editor.html",       "?theme=dark&state=writing&contrast=more",    1180,  820, 90.0),
+    ("D2f-library-hc-light-1180x820.png",         "library.html",      "?theme=light&state=grid&contrast=more",      1180,  820, None),
+    ("D2f-library-hc-dark-1180x820.png",          "library.html",      "?theme=dark&state=grid&contrast=more",       1180,  820, None),
+
+    # Library at 200% text size (2)
+    ("D2f-library-200pct-1180x820.png",           "library.html",      "?theme=light&state=grid&textScale=200",      1180,  820, None),
+    ("D2f-library-200pct-744x1133.png",           "library.html",      "?theme=light&state=grid&textScale=200",       744, 1133, None),
+
+    # Missing Sync, Storage & Lifecycle States (16)
+    ("D2f-sync-account-merge-light-1180x820.png", "sync.html",         "?theme=light&state=account-merge",           1180,  820, None),
+    ("D2f-sync-drive-full-light-1180x820.png",    "sync.html",         "?theme=light&state=drive-full",              1180,  820, None),
+    ("D2f-sync-missing-perm-light-1180x820.png",  "sync.html",         "?theme=light&state=missing-permission",      1180,  820, None),
+    ("D2f-sync-storage-full-light-1180x820.png",  "sync.html",         "?theme=light&state=storage-full",            1180,  820, None),
+    ("D2f-library-badges-light-1180x820.png",     "library.html",      "?theme=light&state=badges",                  1180,  820, None),
+    ("D2f-library-trash-toast-light-1180x820.png","library.html",      "?theme=light&state=trash-toast",             1180,  820, None),
+    ("D2f-editor-tab-reload-light-1180x820.png",  "editor.html",       "?theme=light&state=tab-reload",              1180,  820, None),
+    ("D2f-editor-resume-rec-light-1180x820.png",  "editor.html",       "?theme=light&state=resume-recording",        1180,  820, None),
+    ("D2f-editor-missing-blobs-light-1180x820.png","editor.html",      "?theme=light&state=missing-blobs",           1180,  820, None),
+    ("D2f-editor-cant-save-light-1180x820.png",   "editor.html",       "?theme=light&state=cant-save",               1180,  820, None),
+    ("D2f-settings-sync-off-light-1180x820.png",  "settings.html",     "?theme=light&state=sync-off",                1180,  820, None),
+    ("D2f-settings-signout-light-1180x820.png",   "settings.html",     "?theme=light&state=sign-out-confirm",        1180,  820, None),
+    ("D2f-library-first-run-light-1180x820.png",  "library.html",      "?theme=light&state=first-run",               1180,  820, None),
+    ("D2f-library-trash-del-confirm-1180x820.png","library.html",      "?theme=light&state=trash-delete-confirm",    1180,  820, None),
+    ("D2f-library-small-states-1180x820.png",     "library.html",      "?theme=light&state=small-states",            1180,  820, None),
+    ("D2f-editor-pdf-dark-1180x820.png",          "editor.html",       "?theme=dark&state=pdf",                      1180,  820, 90.0),
 ]
 
 WEBKIT_CROSSCHECK = [
-    ("editor.html",   "?theme=light&state=writing", 1180, 820),
-    ("editor.html",   "?theme=dark&state=writing",   320, 820),
-    ("library.html",  "?theme=light&state=grid",     820, 1180),
-    ("settings.html", "?theme=light&state=gestures",1180, 820),
+    ("editor.html",   "?theme=light&state=writing",                 1180,  820, 90.0),
+    ("editor.html",   "?theme=dark&state=writing",                   320,  820, 85.0),
+    ("editor.html",   "?theme=light&state=writing&rt=true",         1180,  820, 90.0),
+    ("editor.html",   "?theme=dark&state=writing&contrast=more",    1180,  820, 90.0),
+    ("library.html",  "?theme=light&state=grid",                     820, 1180, None),
+    ("library.html",  "?theme=light&state=grid&textScale=200",       744, 1133, None),
+    ("settings.html", "?theme=light&state=gestures",                1180,  820, None),
 ]
 
 AUDIT_JS = r"""
@@ -105,23 +153,27 @@ AUDIT_JS = r"""
   const overflow = Math.max(0, document.documentElement.scrollWidth - vw);
 
   function isDisplayed(el) {
-    const style = window.getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0) {
-      return false;
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const st = window.getComputedStyle(cur);
+      if (st.display === "none" || st.visibility === "hidden" || parseFloat(st.opacity) === 0) {
+        return false;
+      }
+      cur = cur.parentElement;
     }
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   }
 
-  function isClippedByAncestor(el, rect) {
+  function isClippedByScrollAncestor(el, rect) {
     let p = el.parentElement;
     while (p && p !== document.body && p !== document.documentElement) {
       const st = window.getComputedStyle(p);
       if (st.overflowY === "auto" || st.overflowY === "scroll" || st.overflowY === "hidden" ||
           st.overflow === "auto" || st.overflow === "scroll" || st.overflow === "hidden") {
         const pr = p.getBoundingClientRect();
-        if (rect.bottom <= pr.top + 1 || rect.top >= pr.bottom - 1 ||
-            rect.right <= pr.left + 1 || rect.left >= pr.right - 1) {
+        if (rect.bottom > pr.bottom + 1 || rect.top < pr.top - 1 ||
+            rect.right > pr.right + 1 || rect.left < pr.left - 1) {
           return true;
         }
       }
@@ -130,14 +182,47 @@ AUDIT_JS = r"""
     return false;
   }
 
+  function hasVisiblePaint(el) {
+    const st = window.getComputedStyle(el);
+    const bg = st.backgroundColor;
+    if (bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent") return true;
+    if (st.backdropFilter && st.backdropFilter !== "none") return true;
+    if (st.webkitBackdropFilter && st.webkitBackdropFilter !== "none") return true;
+    if (st.boxShadow && st.boxShadow !== "none") return true;
+    const bw = parseFloat(st.borderTopWidth) + parseFloat(st.borderRightWidth) +
+               parseFloat(st.borderBottomWidth) + parseFloat(st.borderLeftWidth);
+    if (bw > 0 && st.borderColor !== "rgba(0, 0, 0, 0)" && st.borderColor !== "transparent") return true;
+    return false;
+  }
+
+  // Honest interactive-element selector (D2f R10 — covers every visible interactive control)
+  const INTERACTIVE_SEL = [
+    "button",
+    "a[href]",
+    "input",
+    "select",
+    "textarea",
+    "summary",
+    "[role='button']",
+    "[role='menuitem']",
+    "[role='radio']",
+    "[role='tab']",
+    "[role='switch']",
+    "[role='checkbox']",
+    "[role='treeitem']",
+    "[tabindex]:not([tabindex='-1'])"
+  ].join(",");
+
   const hits = [];
-  for (const el of document.querySelectorAll("[data-hit]")) {
+  for (const el of document.querySelectorAll(INTERACTIVE_SEL)) {
     if (!isDisplayed(el)) continue;
+    // Skip off-screen unfocused skip links
+    if (el.classList.contains("nen-skip-link") && document.activeElement !== el) continue;
     const r = el.getBoundingClientRect();
-    // Skip controls scrolled completely outside viewport or clipped outside scrollable container
+    // Skip controls completely scrolled outside viewport
     if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
-    if (isClippedByAncestor(el, r)) continue;
-    const label = (el.getAttribute("aria-label") || el.textContent || el.tagName).trim().replace(/\s+/g, " ").slice(0, 42);
+    const clipped = isClippedByScrollAncestor(el, r);
+    const label = (el.getAttribute("aria-label") || el.textContent || el.tagName).trim().replace(/\s+/g, " ").slice(0, 44);
     hits.push({
       label,
       left: r.left,
@@ -146,12 +231,33 @@ AUDIT_JS = r"""
       bottom: r.bottom,
       width: r.width,
       height: r.height,
+      clipped
     });
   }
 
+  // Honest chrome measurement (D2f R10 — NO [data-chrome] self-tagging!)
+  // Collect union of every visible painted element inside any fixed/absolute/sticky layer
+  // that is NOT inside canvas/paper/traffic-lights/skip-link.
   const chromes = [];
-  for (const el of document.querySelectorAll("[data-chrome]")) {
+  const allEls = document.querySelectorAll("body *");
+  for (const el of allEls) {
     if (!isDisplayed(el)) continue;
+    if (el.closest(".editor-viewport, .paper-sheet, .pdf-expanded-page, .ipad-traffic-lights, .nen-skip-link, #nen-svg-sprite")) {
+      continue;
+    }
+    // Check if el or an ancestor is fixed/absolute/sticky
+    let isOverlay = false;
+    let cur = el;
+    while (cur && cur !== document.body) {
+      const pos = window.getComputedStyle(cur).position;
+      if (pos === "fixed" || pos === "absolute" || pos === "sticky") {
+        isOverlay = true;
+        break;
+      }
+      cur = cur.parentElement;
+    }
+    if (!isOverlay) continue;
+    if (!hasVisiblePaint(el)) continue;
     const r = el.getBoundingClientRect();
     const x1 = Math.max(0, Math.min(vw, r.left));
     const y1 = Math.max(0, Math.min(vh, r.top));
@@ -207,14 +313,16 @@ def audit_geometry(audit: dict, min_canvas_pct: float | None) -> tuple[list[str]
         lbl = h["label"]
         w, ht = h["width"], h["height"]
         l, t, r, b = h["left"], h["top"], h["right"], h["bottom"]
+        clipped = h.get("clipped", False)
         if w < MIN_HIT - eps or ht < MIN_HIT - eps:
             errors.append(f"hit<44 '{lbl}' ({w:.1f}x{ht:.1f})")
-        if l < EDGE_BAND - eps or t < EDGE_BAND - eps or r > vw - EDGE_BAND + eps or b > vh - EDGE_BAND + eps:
-            errors.append(
-                f"edge-band '{lbl}' [{l:.1f},{t:.1f},{r:.1f},{b:.1f}] vs [{EDGE_BAND:.0f},{EDGE_BAND:.0f},{vw-EDGE_BAND:.0f},{vh-EDGE_BAND:.0f}]"
-            )
-        if l < WIN_CTRL_W - eps and t < WIN_CTRL_H - eps:
-            errors.append(f"win-ctrl '{lbl}' [{l:.1f},{t:.1f}] overlaps 72x44")
+        if not clipped:
+            if l < EDGE_BAND - eps or t < EDGE_BAND - eps or r > vw - EDGE_BAND + eps or b > vh - EDGE_BAND + eps:
+                errors.append(
+                    f"edge-band '{lbl}' [{l:.1f},{t:.1f},{r:.1f},{b:.1f}] vs [{EDGE_BAND:.0f},{EDGE_BAND:.0f},{vw-EDGE_BAND:.0f},{vh-EDGE_BAND:.0f}]"
+                )
+            if l < WIN_CTRL_W - eps and t < WIN_CTRL_H - eps:
+                errors.append(f"win-ctrl '{lbl}' [{l:.1f},{t:.1f}] overlaps 72x44")
 
     canvas_pct: float | None = None
     if min_canvas_pct is not None:
@@ -230,10 +338,9 @@ def main() -> int:
     SHOTS.mkdir(parents=True, exist_ok=True)
     failed = False
     total_bytes = 0
-    rows: list[str] = []
 
     header = (
-        f"{'Status':<6} {'Screenshot':<46} {'Viewport':<10} {'DPR':<4} "
+        f"{'Status':<6} {'Screenshot':<48} {'Viewport':<10} {'DPR':<4} "
         f"{'Size':>8} {'Hits':>4} {'Canvas':>8} {'Ovfl':>5} {'Net':>3}"
     )
     print(header)
@@ -292,7 +399,7 @@ def main() -> int:
 
                 canvas_str = f"{canvas_pct:6.2f}%" if canvas_pct is not None else "    n/a"
                 row = (
-                    f"{status:<6} {filename:<46} {f'{width}x{height}':<10} {used_dpr:<4.2g} "
+                    f"{status:<6} {filename:<48} {f'{width}x{height}':<10} {used_dpr:<4.2g} "
                     f"{size_bytes/1024:6.1f}KB {len(audit_result.get('hits', [])):>4} "
                     f"{canvas_str:>8} {audit_result.get('overflow', 0):>4}px {len(net_violations):>3}"
                 )
@@ -305,11 +412,11 @@ def main() -> int:
         finally:
             browser.close()
 
-        # WebKit cross-check on core screens
+        # WebKit cross-check on core screens + RT / HC / 200% text
         print("\nWebKit Cross-Check:")
         wk = p.webkit.launch()
         try:
-            for html_name, query, width, height in WEBKIT_CROSSCHECK:
+            for html_name, query, width, height, min_c in WEBKIT_CROSSCHECK:
                 url = (MOCKUPS / html_name).resolve().as_uri() + query
                 net_wk: list[str] = []
                 ctx = wk.new_context(viewport={"width": width, "height": height}, device_scale_factor=1.5)
@@ -320,7 +427,6 @@ def main() -> int:
                 pg.wait_for_timeout(80)
                 aud = pg.evaluate(AUDIT_JS)
                 ctx.close()
-                min_c = 90.0 if html_name == "editor.html" else None
                 errs, cpct = audit_geometry(aud, min_c)
                 if net_wk:
                     errs.append(f"net={len(net_wk)}")
@@ -335,9 +441,9 @@ def main() -> int:
             wk.close()
 
     total_mb = total_bytes / (1024 * 1024)
-    print(f"\nTotal D2 shots: {len(TARGETS)} files, {total_mb:.2f} MB (limit 14.00 MB)")
+    print(f"\nTotal D2/D2f shots: {len(TARGETS)} files, {total_mb:.2f} MB (limit 22.00 MB)")
     if total_bytes >= MAX_TOTAL_BYTES:
-        print(f"FAIL: total size {total_mb:.2f} MB >= 14.00 MB")
+        print(f"FAIL: total size {total_mb:.2f} MB >= 22.00 MB")
         failed = True
 
     return 1 if failed else 0

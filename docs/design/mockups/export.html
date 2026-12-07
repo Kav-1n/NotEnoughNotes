@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NotEnoughNotes — Export &amp; Share (D2)</title>
+  <title>NotEnoughNotes — Export &amp; Share (D2f)</title>
   <link rel="stylesheet" href="./kit.css" />
   <style>
     body {
@@ -30,7 +30,7 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
-      text-align: left;
+      text-align: start;
       width: 100%;
     }
 
@@ -53,105 +53,108 @@
   </style>
 </head>
 <body>
+  <a class="nen-skip-link" href="#export-main">Skip to export options</a>
   <div class="ipad-traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
 
-  <div class="nen-scrim" role="presentation">
-    <section class="nen-sheet" role="dialog" aria-modal="true" aria-labelledby="export-title" style="width:min(580px, calc(100vw - 40px));">
-      <header class="nen-sheet-head">
-        <div>
-          <h1 class="nen-sheet-title" id="export-title">Export &amp; Share</h1>
-          <div style="font-size:var(--text-footnote-size);color:var(--text-secondary);">MATH 204 — Lecture 14 · 8 pages</div>
-        </div>
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close export sheet"><svg class="ico" width="20" height="20"><use href="#ic-x"/></svg></button>
-      </header>
-
-      <div class="nen-sheet-body">
-        <!-- Format Selector -->
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          <span class="nen-section-overline">Format</span>
-          <div class="nen-segmented" role="radiogroup" aria-label="Export format">
-            <button class="nen-seg-btn is-active nen-focusable" data-hit role="radio" aria-checked="true">
-              <svg class="ico" width="16" height="16"><use href="#ic-file-text"/></svg>
-              <span>Vector PDF</span>
-            </button>
-            <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">
-              <svg class="ico" width="16" height="16"><use href="#ic-file-archive"/></svg>
-              <span>NotEnoughNotes (.nen)</span>
-            </button>
+  <main id="export-main" tabindex="-1">
+    <div class="nen-scrim" role="presentation">
+      <section class="nen-sheet" role="dialog" aria-modal="true" aria-labelledby="export-title" style="width:min(580px, calc(100vw - 40px));">
+        <header class="nen-sheet-head">
+          <div>
+            <h1 class="nen-sheet-title" id="export-title">Export &amp; share</h1>
+            <div style="font-size:var(--text-footnote-size);color:var(--text-secondary);">MATH 204 — Lecture 14 · 8 pages</div>
           </div>
-        </div>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-x"/></svg></button>
+        </header>
 
-        <!-- WYSIWYG vs Print-Friendly (PDF-2) -->
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          <span class="nen-section-overline">Appearance</span>
-          <div class="style-grid" role="radiogroup" aria-label="PDF paper appearance">
-            <button class="style-card is-selected nen-focusable" data-hit role="radio" aria-checked="true">
-              <div style="display:flex;align-items:center;justify-content:space-between;">
-                <strong style="font-size:var(--text-subhead-size);color:var(--text-accent);">As shown (WYSIWYG)</strong>
-                <svg class="ico" width="16" height="16" style="color:var(--text-accent);"><use href="#ic-circle-check"/></svg>
+        <div class="nen-sheet-body">
+          <!-- Format Selector (R8: .nen = NotEnoughNotes notebook (.nen)) -->
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <span class="nen-section-overline" id="export-fmt-lbl">Format</span>
+            <div class="nen-segmented" role="radiogroup" aria-labelledby="export-fmt-lbl">
+              <button class="nen-seg-btn is-active nen-focusable" data-hit role="radio" aria-checked="true">
+                <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-file-text"/></svg>
+                <span>PDF</span>
+              </button>
+              <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">
+                <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-file-archive"/></svg>
+                <span>NotEnoughNotes notebook (.nen)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- As shown vs Print-friendly (PDF-2) -->
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <span class="nen-section-overline" id="export-app-lbl">Appearance</span>
+            <div class="style-grid" role="radiogroup" aria-labelledby="export-app-lbl">
+              <button class="style-card is-selected nen-focusable" data-hit role="radio" aria-checked="true">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <strong style="font-size:var(--text-subhead-size);color:var(--text-accent);">As shown</strong>
+                  <svg class="ico" width="16" height="16" style="color:var(--text-accent);" aria-hidden="true"><use href="#ic-circle-check"/></svg>
+                </div>
+                <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">Keeps exact page paper color, adapted ink, and expanded margins.</span>
+              </button>
+
+              <button class="style-card nen-focusable" data-hit role="radio" aria-checked="false">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <strong style="font-size:var(--text-subhead-size);color:var(--text-primary);">Print-friendly</strong>
+                  <svg class="ico" width="16" height="16" style="color:var(--icon-secondary);" aria-hidden="true"><use href="#ic-printer"/></svg>
+                </div>
+                <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">White paper, light-paper ink colors, and soft template lines.</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Page Range & Paper Lines -->
+          <div class="nen-list-card">
+            <div class="nen-list-row" style="flex-direction:column;align-items:stretch;gap:8px;padding:12px 16px;">
+              <span class="nen-list-title" id="export-range-lbl">Page range</span>
+              <div class="nen-segmented" role="radiogroup" aria-labelledby="export-range-lbl">
+                <button class="nen-seg-btn is-active nen-focusable" data-hit role="radio" aria-checked="true">All (8)</button>
+                <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Current (3)</button>
+                <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Custom</button>
               </div>
-              <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">Keeps exact page paper color, adapted ink, and expanded margins.</span>
-            </button>
+            </div>
 
-            <button class="style-card nen-focusable" data-hit role="radio" aria-checked="false">
-              <div style="display:flex;align-items:center;justify-content:space-between;">
-                <strong style="font-size:var(--text-subhead-size);color:var(--text-primary);">Print-friendly</strong>
-                <svg class="ico" width="16" height="16" style="color:var(--icon-secondary);"><use href="#ic-printer"/></svg>
+            <div class="nen-list-row">
+              <div class="nen-list-text">
+                <span class="nen-list-title">Include paper lines &amp; grid</span>
+                <span class="nen-list-sub">Turn off to export strokes and text on blank white paper</span>
               </div>
-              <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">White paper, light-paper ink colors, and soft template lines.</span>
+              <button class="nen-switch-btn is-on nen-focusable" data-hit role="switch" aria-checked="true" aria-label="Include paper lines and grid">
+                <span class="nen-switch-track"><span class="nen-switch-thumb"></span></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Step 2 Ready Strip -->
+          <div class="ready-box" role="status">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <svg class="ico" width="20" height="20" style="color:var(--status-success);" aria-hidden="true"><use href="#ic-circle-check"/></svg>
+              <div>
+                <strong style="display:block;font-size:var(--text-subhead-size);color:var(--status-success);">MATH 204 — Lecture 14.pdf ready</strong>
+                <span style="font-size:var(--text-footnote-size);color:var(--text-primary);">1.4 MB · Crisp ink · Selectable text · No watermark</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="nen-sheet-foot" style="justify-content:space-between;flex-wrap:wrap;">
+          <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Save copy to Google Drive</button>
+          <div style="display:inline-flex;gap:8px;">
+            <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>
+              <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-download"/></svg>
+              <span>Save to Files</span>
+            </button>
+            <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
+              <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-share"/></svg>
+              <span>Share…</span>
             </button>
           </div>
-        </div>
-
-        <!-- Page Range & Paper Lines -->
-        <div class="nen-list-card">
-          <div class="nen-list-row" style="flex-direction:column;align-items:stretch;gap:8px;padding:12px 16px;">
-            <span class="nen-list-title">Page Range</span>
-            <div class="nen-segmented" role="radiogroup" aria-label="Page range">
-              <button class="nen-seg-btn is-active nen-focusable" data-hit role="radio" aria-checked="true">All (8)</button>
-              <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Current (3)</button>
-              <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Custom</button>
-            </div>
-          </div>
-
-          <div class="nen-list-row">
-            <div class="nen-list-text">
-              <span class="nen-list-title">Include paper lines &amp; grid</span>
-              <span class="nen-list-sub">Turn off to export strokes and text on blank white paper</span>
-            </div>
-            <button class="nen-switch-btn is-on nen-focusable" data-hit role="switch" aria-checked="true" aria-label="Include paper lines">
-              <span class="nen-switch-track"><span class="nen-switch-thumb"></span></span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Step 2 Ready Strip (Fresh gesture Share / Save per PRD PDF-2) -->
-        <div class="ready-box" role="status">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <svg class="ico" width="20" height="20" style="color:var(--status-success);"><use href="#ic-circle-check"/></svg>
-            <div>
-              <strong style="display:block;font-size:var(--text-subhead-size);color:var(--status-success);">MATH 204 — Lecture 14.pdf ready</strong>
-              <span style="font-size:var(--text-footnote-size);color:var(--text-primary);">1.4 MB · Vector ink · Selectable text · No watermark</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <footer class="nen-sheet-foot" style="justify-content:space-between;flex-wrap:wrap;">
-        <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Save to Drive Exports/</button>
-        <div style="display:inline-flex;gap:8px;">
-          <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>
-            <svg class="ico" width="17" height="17"><use href="#ic-download"/></svg>
-            <span>Save to Files</span>
-          </button>
-          <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
-            <svg class="ico" width="17" height="17"><use href="#ic-share"/></svg>
-            <span>Share…</span>
-          </button>
-        </div>
-      </footer>
-    </section>
-  </div>
+        </footer>
+      </section>
+    </div>
+  </main>
 
   <script src="./kit.js"></script>
 </body>

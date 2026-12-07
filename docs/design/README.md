@@ -11,8 +11,8 @@ This directory holds the single source of truth for NotEnoughNotes' visual langu
 Each principle pairs a clear design intent with a concrete one-line test any designer or engineer can run during review.
 
 1. **Paper First, Chrome Second**  
-   *The page is the workspace; UI is an invited guest.* Dedicate **≥ 90%** of pixels to the note in standard view and **≥ 97%** in Focus Mode, with generous overscroll margins so writing never hits the bezel.  
-   **Reviewer test:** *Hide the note content in a screenshot—does the remaining chrome occupy less than 10% of the viewport in standard mode and collapse to a single 44×44 pt puck in Focus Mode?*
+   *The page is the workspace; UI is an invited guest.* Dedicate **≥ 90%** of pixels to the note at `regular` and wider (`≥ 85%` target at `compact`/`medium`) and **≥ 95%** in Focus Mode, with generous overscroll margins so writing never hits the bezel.  
+   **Reviewer test:** *Hide the note content in a screenshot—does the remaining fixed/floating chrome occupy less than 10% of the viewport at `regular+` and collapse to a single 44×44 pt puck in Focus Mode?*
 
 2. **Calm Chrome, Zero Clutter**  
    *Never stack dual bars, never show upsells, never compete with ink.* Collapse writing tools and Favorites presets into one single-row floating Lavender Glass capsule dockable to any edge, and reveal tuning sliders only on second tap.  
@@ -35,8 +35,16 @@ Each principle pairs a clear design intent with a concrete one-line test any des
    **Reviewer test:** *Complete a full write-highlight-undo-zoom-focus-export flow using only single taps or keyboard navigation—can every step be reached without a multi-finger gesture or Apple Pencil Pro?*
 
 7. **Respect the Hand, Respect the Window**  
-   *Design continuously for iPadOS 26/27 freeform windows (320 pt to 1366+ pt) and both dominant hands.* Reserve top-left `72×44 pt` for window controls, bottom `≥ 24 pt` for the Home indicator, and mirror docked tool rails and popover directions for left-handed writers.  
-   **Reviewer test:** *Resize the viewport smoothly from 320 pt to 1366 pt and toggle Left-Handed mode—do zero controls clip, overlap window traffic lights, or open underneath the writing wrist?*
+   *Design continuously for iPadOS 26/27 freeform windows (320 pt to 1366+ pt) and both dominant hands.* Reserve top-left `72×44 pt` for window controls, bottom `≥ 24 pt` for the Home indicator, place corner overlays (page pill, Focus exit puck, audio controls) on the **non-writing side** (bottom-left for right-handed default; bottom-right for left-handed), and open popovers away from the writing wrist while keeping toolbar dock edge the user's choice.  
+   **Reviewer test:** *Resize the viewport smoothly from 320 pt to 1366 pt and toggle Left-Handed mode—do zero controls clip, overlap window traffic lights, or sit under the writing palm?*
+
+---
+
+## Mockup-Only Artefacts (U1 Must NOT Ship)
+The HTML mockups in `docs/design/mockups/` include visual staging helpers that exist **only** to verify safe-area clearance in screenshots. Engineering (`U1` and later tasks) must **never** ship:
+1. Faux iPadOS window traffic lights (`.ipad-traffic-lights`, `aria-hidden="true"` in mockups — real iPadOS draws window controls; only keep the `72×44 pt` clearance inset).
+2. Fixed `px` font sizes or self-tagged `[data-hit]`/`[data-chrome]` test shortcuts (U1 tests every interactive element and every fixed/sticky/absolute chrome surface).
+3. Reflowing page text or app-like headers drawn inside paper (the page is a fixed LTR coordinate space that scales uniformly).
 
 ---
 
@@ -60,10 +68,11 @@ Each principle pairs a clear design intent with a concrete one-line test any des
 | [`brand/glyphs/*.svg`](./brand/glyphs/) | 8 Lucide-compatible custom 24×24 glyphs (`fountain-pen`, `calligraphy-nib`, `study-tape`, `zoom-window`, `pencil-only`, `stroke-eraser`, `partial-eraser`, `focus-mode`). |
 | [`specimen/tokens.css`](./specimen/tokens.css) | CSS custom properties mirror derived from `tokens.json` (light + dark themes, reduced-transparency, high-contrast, reduced-motion). |
 | [`specimen/index.html`](./specimen/index.html) | Self-contained, zero-network HTML/CSS design system specimen showcasing both themes, palettes, typography, materials, all components, brand assets, and a realistic Calculus lecture note page. |
-| [`tools/contrast.py`](./tools/contrast.py) | Python 3.12 (stdlib-only) WCAG 2.2 AA & adaptive-ink verifier reading `tokens.json`. Exits non-zero on any failure. |
+| [`tools/contrast.py`](./tools/contrast.py) | Python 3.12 (stdlib-only) WCAG 2.2 AA & adaptive-ink verifier reading `tokens.json` (including status tint pairs, solid danger CTAs, high-contrast tokens, and decoupled paper slide badges). Exits non-zero on any failure. |
 | [`tools/shoot.py`](./tools/shoot.py) | Python Playwright script rendering the D1 specimen into `docs/design/shots/` (each PNG < 400 KB). |
-| [`tools/shoot_d2.py`](./tools/shoot_d2.py) | Python Playwright Chromium + WebKit script rendering all 42 D2 screenshots into `docs/design/shots/` while enforcing zero network, zero overflow, ≥ 44×44 hit targets, 20 pt edge-band & 72×44 window-controls clearance, and > 90% / ≥ 95% canvas area. |
-| [`shots/*.png`](./shots/) | Verified visual snapshots: 6 D1 specimen shots + 42 D2 screen/state shots (`D2-<screen>-<state>-<theme>-<w>x<h>.png`). |
+| [`tools/shoot_d2.py`](./tools/shoot_d2.py) | Python Playwright Chromium + WebKit script rendering all D2/D2f screenshots into `docs/design/shots/` while enforcing zero network, zero overflow, ≥ 44×44 hit targets across all visible interactive elements, 20 pt edge-band & 72×44 window-controls clearance, and honest fixed-chrome canvas %. |
+| [`tools/axe_d2f.py`](./tools/axe_d2f.py) | Python Playwright + `axe-core` runner checking WCAG 2.0/2.1/2.2 A & AA on every mockup state in Light & Dark themes (zero critical, zero serious violations). |
+| [`shots/*.png`](./shots/) | Verified visual snapshots: 6 D1 specimen shots + D2/D2f screen/state shots (`D2-*.png`, `D2f-*.png`). |
 | [`reference/visual-direction.png`](./reference/visual-direction.png) | Binding user visual direction reference. |
 
 ---
@@ -73,9 +82,12 @@ Each principle pairs a clear design intent with a concrete one-line test any des
 Run from the repository root (PowerShell 5.1):
 
 ```powershell
-# 1. Verify all 244 WCAG 2.2 & adaptive-ink contrast rules against tokens.json
+# 1. Verify all WCAG 2.2 & adaptive-ink contrast rules against tokens.json
 python docs/design/tools/contrast.py
 
-# 2. Regenerate all specimen & sample-page screenshots (Chromium, zero network)
-python docs/design/tools/shoot.py
+# 2. Regenerate all D2/D2f screenshots & run honest geometry gate (Chromium + WebKit)
+python docs/design/tools/shoot_d2.py
+
+# 3. Run axe-core WCAG 2.2 AA audit on every mockup state (light & dark)
+python docs/design/tools/axe_d2f.py
 ```

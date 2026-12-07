@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NotEnoughNotes — Onboarding &amp; Install Coach Mark (D2)</title>
+  <title>NotEnoughNotes — Onboarding &amp; Install Coach Mark (D2f)</title>
   <link rel="stylesheet" href="./kit.css" />
   <style>
     body {
@@ -90,7 +90,7 @@
     }
 
     .ex-num {
-      font-size: 11px;
+      font-size: var(--text-caption-size);
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.05em;
@@ -158,7 +158,7 @@
     .install-coach-card {
       position: fixed;
       top: 90px;
-      right: 20px;
+      inset-inline-end: 20px;
       width: min(440px, calc(100vw - 40px));
       border-radius: var(--radius-xl);
       padding: 20px;
@@ -171,11 +171,11 @@
     .install-pointer-arrow {
       position: absolute;
       top: -9px;
-      right: 28px;
+      inset-inline-end: 28px;
       width: 18px;
       height: 18px;
       background: var(--glass-rt-bg);
-      border-left: 1px solid var(--border-glass);
+      border-inline-start: 1px solid var(--border-glass);
       border-top: 1px solid var(--border-glass);
       transform: rotate(45deg);
     }
@@ -190,9 +190,9 @@
       border: 1px solid var(--border-subtle);
     }
 
+    /* Full opacity & WCAG AA chrome tokens so backdrop cards pass contrast in light & dark (R9) */
     .install-bg-library {
       padding: 24px 20px 40px;
-      opacity: 0.72;
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 16px;
@@ -208,217 +208,229 @@
       flex-direction: column;
       gap: 8px;
     }
+
+    .bg-dummy-title {
+      font-size: var(--text-callout-size);
+      font-weight: 700;
+      color: var(--text-accent);
+    }
+
+    .bg-dummy-sub {
+      font-size: var(--text-footnote-size);
+      color: var(--text-secondary);
+    }
   </style>
 </head>
 <body>
+  <a class="nen-skip-link" href="#onb-main">Skip to content</a>
   <div class="ipad-traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
 
-  <!-- ======================================================================
-       VIEW 1: HANDS-ON WELCOME NOTEBOOK (?state=welcome)
-       ====================================================================== -->
-  <div class="onb-view view-welcome">
-    <header class="welcome-top-row" aria-label="Welcome notebook controls">
-      <div class="chrome-pill nen-glass" data-chrome>
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Go to Library"><svg class="ico" width="20" height="20"><use href="#ic-chevron-left"/></svg></button>
-        <span style="padding:0 12px 0 4px;font-size:var(--text-subhead-size);font-weight:600;">Welcome</span>
+  <main id="onb-main" tabindex="-1">
+    <!-- ======================================================================
+         VIEW 1: HANDS-ON WELCOME NOTEBOOK (?state=welcome — no handedness toggle per R12)
+         ====================================================================== -->
+    <div class="onb-view view-welcome">
+      <header class="welcome-top-row" aria-label="Welcome notebook controls">
+        <div class="chrome-pill nen-glass">
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Back to Library"><svg class="ico ico-directional" width="20" height="20" aria-hidden="true"><use href="#ic-chevron-left"/></svg></button>
+          <span style="padding:0 12px 0 4px;font-size:var(--text-subhead-size);font-weight:600;">Welcome</span>
+        </div>
+
+        <div class="chrome-pill nen-glass" role="toolbar" aria-label="Writing tools">
+          <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-pressed="true" aria-label="Fountain Pen"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#cg-fountain-pen"/></svg><span class="nen-ink-bar" style="background:var(--ink-lavender)"></span></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Highlighter"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-highlighter"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Eraser"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-eraser"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Shapes"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-shapes"/></svg></button>
+          <span class="nen-capsule-sep" aria-hidden="true"></span>
+          <div class="nen-history-pair">
+            <button class="nen-tool-btn nen-focusable" data-hit aria-label="Undo (⌘Z)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-undo-2"/></svg></button>
+            <button class="nen-tool-btn nen-focusable" data-hit aria-label="Redo (⇧⌘Z)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-redo-2"/></svg></button>
+          </div>
+        </div>
+
+        <div class="chrome-pill nen-glass" style="gap:6px;padding-inline-start:12px;">
+          <span class="nen-status-pill-compact st-success"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-circle-check"/></svg> 3 of 5 done</span>
+          <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Skip &amp; start writing</button>
+        </div>
+      </header>
+
+      <div class="welcome-canvas" aria-label="Interactive Welcome Notebook">
+        <article class="paper-sheet paper-ruled welcome-page">
+          <div class="paper-margin-rule" aria-hidden="true"></div>
+
+          <!-- Brand Masthead inside Welcome Page 1 (PRD §8 — proper h1, no handedness toggle per R12) -->
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+            <div class="nen-wordmark">
+              <span class="nen-wordmark-mark" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5"/><path d="M8 14c1.2-1.8 2.6-1.8 3.6 0s2.4 1.8 3.6-.5"/>
+                </svg>
+              </span>
+              <span class="nen-wordmark-text">
+                <h1 class="nen-wordmark-name" style="margin:0;font-size:1.35rem;">Welcome to NotEnoughNotes</h1>
+                <span class="nen-wordmark-sub">Made by Kav1n · Try 5 quick exercises right on this real page</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- 5 Live Exercises (ONB-1) -->
+          <div class="ex-grid">
+            <!-- Exercise 1: Write your name ("Pen strokes work ✓" — works on all Pencils, R13 / D3 35) -->
+            <div class="ex-card is-done">
+              <div class="ex-head">
+                <span class="ex-num">1 · Write</span>
+                <span class="nen-status-pill-compact st-success"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-circle-check"/></svg> Completed</span>
+              </div>
+              <h2 class="ex-title">Write your name with Apple Pencil</h2>
+              <svg viewBox="0 0 320 56" style="width:100%;height:50px;" role="img" aria-label="Handwritten name Maya with check mark: Pen strokes work">
+                <line x1="8" y1="46" x2="312" y2="46" stroke="var(--paper-rule)" stroke-width="1.5"/>
+                <path d="M22 40 C26 16, 36 16, 40 36 C44 18, 56 18, 60 38 M72 34 C76 22, 90 22, 92 34 C94 42, 76 42, 72 34 M104 24 C108 38, 118 38, 124 24 M124 24 C122 42, 116 49, 108 50 M136 34 C142 22, 154 22, 156 36 C158 40, 166 39, 174 34" fill="none" stroke="var(--ink-lavender)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <text x="190" y="38" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="16">Pen strokes work ✓</text>
+              </svg>
+            </div>
+
+            <!-- Exercise 2: Undo & Redo -->
+            <div class="ex-card is-done">
+              <div class="ex-head">
+                <span class="ex-num">2 · Undo &amp; Redo</span>
+                <span class="nen-status-pill-compact st-success"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-circle-check"/></svg> Completed</span>
+              </div>
+              <h2 class="ex-title">2-finger tap Undo · 3-finger tap Redo</h2>
+              <p class="ex-hint">Or tap Undo / Redo in the floating capsule above (⌘Z / ⇧⌘Z).</p>
+              <div style="display:flex;align-items:center;gap:8px;margin-top:2px;">
+                <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Try Undo button</button>
+              </div>
+            </div>
+
+            <!-- Exercise 3: Scribble-to-erase -->
+            <div class="ex-card is-done">
+              <div class="ex-head">
+                <span class="ex-num">3 · Scribble-to-erase</span>
+                <span class="nen-status-pill-compact st-success"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-circle-check"/></svg> Completed</span>
+              </div>
+              <h2 class="ex-title">Scratch over a mistake to erase it</h2>
+              <p class="ex-hint">No tool switch needed — scratch back and forth over ink with any pen.</p>
+            </div>
+
+            <!-- Exercise 4: Draw & hold shape snap -->
+            <div class="ex-card">
+              <div class="ex-head">
+                <span class="ex-num">4 · Draw &amp; hold</span>
+                <span class="nen-status-pill-compact" style="background:var(--bg-selected);color:var(--text-accent);">Try next</span>
+              </div>
+              <h2 class="ex-title">Draw a rough circle and pause briefly</h2>
+              <div style="display:flex;align-items:center;gap:14px;">
+                <svg viewBox="0 0 64 64" width="54" height="54" style="flex-shrink:0;" aria-hidden="true">
+                  <circle cx="32" cy="32" r="24" fill="none" stroke="var(--border-accent)" stroke-width="2" stroke-dasharray="5 5"/>
+                </svg>
+                <p class="ex-hint">Hold your tip still for half a second to snap clean lines, rectangles, and circles — or use the Shapes tool.</p>
+              </div>
+            </div>
+
+            <!-- Exercise 5: Pinch to zoom -->
+            <div class="ex-card span-2">
+              <div class="ex-head">
+                <span class="ex-num">5 · Pinch to zoom (25%–800%)</span>
+                <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Zoom in with button</button>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+                <div>
+                  <h2 class="ex-title">Pinch open to read the tiny secret note</h2>
+                  <p class="ex-hint">1 finger scrolls smoothly while Apple Pencil draws; 2 fingers pinch smoothly up to 800%.</p>
+                </div>
+                <div style="padding:8px 14px;border-radius:var(--radius-md);background:var(--paper-surface);border:1px solid var(--border-subtle);font-family:var(--font-note-mono);font-size:var(--text-caption-size);color:var(--ink-lavender);">
+                  Secret: Made by Kav1n · Free, private &amp; offline forever
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         VIEW 2: SAFARI TAB "ADD TO HOME SCREEN" COACH MARK (?state=install, 820x1180)
+         ====================================================================== -->
+    <div class="onb-view view-install">
+      <!-- Simulated iPad Safari Tab Bar showing where the Share button lives -->
+      <div class="safari-sim-bar" aria-hidden="true">
+        <div style="display:inline-flex;align-items:center;gap:10px;color:var(--icon-secondary);">
+          <svg class="ico" width="18" height="18"><use href="#ic-chevron-left"/></svg>
+          <svg class="ico" width="18" height="18"><use href="#ic-chevron-right"/></svg>
+        </div>
+        <div class="safari-url-pill">
+          <svg class="ico" width="13" height="13"><use href="#ic-lock"/></svg>
+          <span>notenoughnotes.app</span>
+        </div>
+        <div class="safari-share-highlight">
+          <svg class="ico" width="20" height="20"><use href="#ic-share"/></svg>
+        </div>
       </div>
 
-      <div class="chrome-pill nen-glass" data-chrome role="toolbar" aria-label="Writing tools">
-        <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-label="Fountain Pen"><svg class="ico" width="20" height="20"><use href="#cg-fountain-pen"/></svg><span class="nen-ink-bar" style="background:var(--ink-lavender)"></span></button>
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Highlighter"><svg class="ico" width="20" height="20"><use href="#ic-highlighter"/></svg></button>
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Eraser"><svg class="ico" width="20" height="20"><use href="#ic-eraser"/></svg></button>
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Shapes"><svg class="ico" width="20" height="20"><use href="#ic-shapes"/></svg></button>
-        <span class="nen-capsule-sep"></span>
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Undo"><svg class="ico" width="19" height="19"><use href="#ic-undo-2"/></svg></button>
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Redo"><svg class="ico" width="19" height="19"><use href="#ic-redo-2"/></svg></button>
-      </div>
-
-      <div class="chrome-pill nen-glass" data-chrome style="gap:6px;padding-left:12px;">
-        <span class="nen-status-pill-compact st-success"><svg class="ico" width="13" height="13"><use href="#ic-circle-check"/></svg> 3 of 5 done</span>
-        <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Skip &amp; Start Writing</button>
-      </div>
-    </header>
-
-    <main class="welcome-canvas" aria-label="Interactive Welcome Notebook">
-      <article class="paper-sheet paper-ruled welcome-page">
-        <div class="paper-margin-rule" aria-hidden="true"></div>
-
-        <!-- Brand Masthead inside Welcome Page 1 (PRD §8) -->
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <!-- Non-Modal Floating Coach Mark Card (<section role="dialog"> fixes axe aria-allowed-role, R5) -->
+      <section class="install-coach-card nen-glass" role="dialog" aria-labelledby="install-coach-title">
+        <div class="install-pointer-arrow" aria-hidden="true"></div>
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
           <div class="nen-wordmark">
             <span class="nen-wordmark-mark" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5"/><path d="M8 14c1.2-1.8 2.6-1.8 3.6 0s2.4 1.8 3.6-.5"/>
               </svg>
             </span>
             <span class="nen-wordmark-text">
-              <span class="nen-wordmark-name" style="font-size:1.35rem;">Welcome to NotEnoughNotes</span>
-              <span class="nen-wordmark-sub">Made by Kav1n · Try 5 quick exercises right on this real page</span>
+              <h1 class="nen-wordmark-name" id="install-coach-title" style="margin:0;font-size:1.125rem;">Add to your Home Screen</h1>
+              <span class="nen-wordmark-sub">Recommended for iPad Safari</span>
             </span>
           </div>
-          <div class="nen-segmented" role="radiogroup" aria-label="Dominant hand">
-            <button class="nen-seg-btn is-active nen-focusable" data-hit role="radio" aria-checked="true">Right-handed</button>
-            <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Left-handed</button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Dismiss install tip"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-x"/></svg></button>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;font-size:var(--text-footnote-size);color:var(--text-secondary);">
+          <div style="display:flex;align-items:flex-start;gap:9px;">
+            <svg class="ico" width="17" height="17" style="color:var(--status-success);margin-top:2px;flex-shrink:0;" aria-hidden="true"><use href="#ic-shield-check"/></svg>
+            <span><strong style="color:var(--text-primary);">Protects your notes on this iPad:</strong> Your iPad won't clear your notes automatically when opened from your Home Screen.</span>
+          </div>
+          <div style="display:flex;align-items:flex-start;gap:9px;">
+            <svg class="ico" width="17" height="17" style="color:var(--icon-accent-active);margin-top:2px;flex-shrink:0;" aria-hidden="true"><use href="#cg-focus-mode"/></svg>
+            <span><strong style="color:var(--text-primary);">Full-screen paper:</strong> Hides Safari's address bar for maximum writing space and clean keyboard shortcuts.</span>
           </div>
         </div>
 
-        <!-- 5 Live Exercises -->
-        <div class="ex-grid">
-          <!-- Exercise 1: Write your name (Completed) -->
-          <div class="ex-card is-done">
-            <div class="ex-head">
-              <span class="ex-num">1 · Write</span>
-              <span class="nen-status-pill-compact st-success"><svg class="ico" width="13" height="13"><use href="#ic-circle-check"/></svg> Completed</span>
-            </div>
-            <h2 class="ex-title">Write your name with Apple Pencil</h2>
-            <svg viewBox="0 0 320 56" style="width:100%;height:50px;">
-              <line x1="8" y1="46" x2="312" y2="46" stroke="var(--paper-rule)" stroke-width="1.5"/>
-              <path d="M22 40 C26 16, 36 16, 40 36 C44 18, 56 18, 60 38 M72 34 C76 22, 90 22, 92 34 C94 42, 76 42, 72 34 M104 24 C108 38, 118 38, 124 24 M124 24 C122 42, 116 49, 108 50 M136 34 C142 22, 154 22, 156 36 C158 40, 166 39, 174 34" fill="none" stroke="var(--ink-lavender)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-              <text x="192" y="38" fill="var(--ink-teal)" font-family="var(--font-note-hand)" font-size="16">Pressure detected ✓</text>
-            </svg>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div class="install-step-row">
+            <span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-share"/></svg></span>
+            <span style="font-size:var(--text-subhead-size);font-weight:600;color:var(--text-primary);">1. Tap the Share icon in Safari's top bar</span>
           </div>
-
-          <!-- Exercise 2: Undo & Redo (Completed) -->
-          <div class="ex-card is-done">
-            <div class="ex-head">
-              <span class="ex-num">2 · Undo &amp; Redo</span>
-              <span class="nen-status-pill-compact st-success"><svg class="ico" width="13" height="13"><use href="#ic-circle-check"/></svg> Completed</span>
-            </div>
-            <h2 class="ex-title">2-finger tap Undo · 3-finger tap Redo</h2>
-            <p class="ex-hint">Or tap Undo / Redo in the floating capsule above (⌘Z / ⇧⌘Z).</p>
-            <div style="display:flex;align-items:center;gap:8px;margin-top:2px;">
-              <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Try Undo button</button>
-            </div>
-          </div>
-
-          <!-- Exercise 3: Scribble-to-erase (Completed) -->
-          <div class="ex-card is-done">
-            <div class="ex-head">
-              <span class="ex-num">3 · Scribble-to-Erase</span>
-              <span class="nen-status-pill-compact st-success"><svg class="ico" width="13" height="13"><use href="#ic-circle-check"/></svg> Completed</span>
-            </div>
-            <h2 class="ex-title">Scratch over a mistake to erase it</h2>
-            <p class="ex-hint">No tool switch needed — scratch back and forth over ink with any pen.</p>
-          </div>
-
-          <!-- Exercise 4: Hold-to-Snap Shape (Next Active!) -->
-          <div class="ex-card">
-            <div class="ex-head">
-              <span class="ex-num">4 · Draw &amp; Hold</span>
-              <span class="nen-status-pill-compact" style="background:var(--bg-selected);color:var(--text-accent);">Try next</span>
-            </div>
-            <h2 class="ex-title">Draw a rough circle and pause briefly</h2>
-            <div style="display:flex;align-items:center;gap:14px;">
-              <svg viewBox="0 0 64 64" width="54" height="54" style="flex-shrink:0;" aria-hidden="true">
-                <circle cx="32" cy="32" r="24" fill="none" stroke="var(--border-accent)" stroke-width="2" stroke-dasharray="5 5"/>
-              </svg>
-              <p class="ex-hint">Hold your tip still for half a second to snap clean lines, rectangles, and circles — or use the Shapes tool.</p>
-            </div>
-          </div>
-
-          <!-- Exercise 5: Pinch to Zoom -->
-          <div class="ex-card span-2">
-            <div class="ex-head">
-              <span class="ex-num">5 · Pinch to Zoom (25%–800%)</span>
-              <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Zoom in with button</button>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
-              <div>
-                <h2 class="ex-title">Pinch open to read the tiny secret note</h2>
-                <p class="ex-hint">1 finger scrolls peacefully while Apple Pencil draws; 2 fingers pinch smoothly up to 800%.</p>
-              </div>
-              <div style="padding:8px 14px;border-radius:var(--radius-md);background:var(--paper-surface);border:1px solid var(--border-subtle);font-family:var(--font-note-mono);font-size:9.5px;color:var(--ink-lavender);">
-                Secret: Made by Kav1n · Free, private &amp; offline forever
-              </div>
-            </div>
+          <div class="install-step-row">
+            <span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-plus"/></svg></span>
+            <span style="font-size:var(--text-subhead-size);font-weight:600;color:var(--text-primary);">2. Tap "Add to Home Screen"</span>
           </div>
         </div>
-      </article>
-    </main>
-  </div>
 
-  <!-- ======================================================================
-       VIEW 2: SAFARI TAB "ADD TO HOME SCREEN" COACH MARK (?state=install, 820x1180)
-       ====================================================================== -->
-  <div class="onb-view view-install">
-    <!-- Simulated iPad Safari Tab Bar showing where the Share button lives -->
-    <div class="safari-sim-bar" aria-label="Safari browser toolbar context">
-      <div style="display:inline-flex;align-items:center;gap:10px;color:var(--icon-secondary);">
-        <svg class="ico" width="18" height="18"><use href="#ic-chevron-left"/></svg>
-        <svg class="ico" width="18" height="18"><use href="#ic-chevron-right"/></svg>
-      </div>
-      <div class="safari-url-pill">
-        <svg class="ico" width="13" height="13"><use href="#ic-lock"/></svg>
-        <span>notenoughnotes.app</span>
-      </div>
-      <div class="safari-share-highlight" aria-label="Safari Share button highlight">
-        <svg class="ico" width="20" height="20"><use href="#ic-share"/></svg>
-      </div>
-    </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;">
+          <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Don't show again</button>
+          <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Remind later</button>
+        </div>
+      </section>
 
-    <!-- Non-Modal Floating Coach Mark Card -->
-    <aside class="install-coach-card nen-glass" role="dialog" aria-labelledby="install-coach-title">
-      <div class="install-pointer-arrow" aria-hidden="true"></div>
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+      <!-- Calm Library Backdrop underneath coach mark (portrait 820x1180 — full WCAG contrast, no jargon) -->
+      <div style="padding:26px 20px 8px;display:flex;align-items:center;justify-content:space-between;" aria-hidden="true">
         <div class="nen-wordmark">
-          <span class="nen-wordmark-mark" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5"/><path d="M8 14c1.2-1.8 2.6-1.8 3.6 0s2.4 1.8 3.6-.5"/>
-            </svg>
-          </span>
-          <span class="nen-wordmark-text">
-            <span class="nen-wordmark-name" id="install-coach-title" style="font-size:1.1rem;">Add to your Home Screen</span>
-            <span class="nen-wordmark-sub">Recommended for iPad Safari</span>
-          </span>
-        </div>
-        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Dismiss install tip"><svg class="ico" width="19" height="19"><use href="#ic-x"/></svg></button>
-      </div>
-
-      <div style="display:flex;flex-direction:column;gap:8px;font-size:var(--text-footnote-size);color:var(--text-secondary);">
-        <div style="display:flex;align-items:flex-start;gap:9px;">
-          <svg class="ico" width="17" height="17" style="color:var(--status-success);margin-top:2px;"><use href="#ic-shield-check"/></svg>
-          <span><strong style="color:var(--text-primary);">Protects your local notes:</strong> iPadOS shields Home Screen apps from Safari's 7-day automatic storage cleanup.</span>
-        </div>
-        <div style="display:flex;align-items:flex-start;gap:9px;">
-          <svg class="ico" width="17" height="17" style="color:var(--icon-accent-active);margin-top:2px;"><use href="#cg-focus-mode"/></svg>
-          <span><strong style="color:var(--text-primary);">Full-screen paper:</strong> Removes Safari's address bar for maximum writing space and clean ⌘N / ⌘F shortcuts.</span>
+          <span class="nen-wordmark-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.75"><path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5"/></svg></span>
+          <span class="nen-wordmark-text"><span class="nen-wordmark-name">NotEnoughNotes</span><span class="nen-wordmark-sub">Made by Kav1n</span></span>
         </div>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        <div class="install-step-row">
-          <span class="nen-icon-badge"><svg class="ico" width="17" height="17"><use href="#ic-share"/></svg></span>
-          <span style="font-size:var(--text-subhead-size);font-weight:600;color:var(--text-primary);">1. Tap the Share icon in Safari's top bar</span>
-        </div>
-        <div class="install-step-row">
-          <span class="nen-icon-badge"><svg class="ico" width="17" height="17"><use href="#ic-plus"/></svg></span>
-          <span style="font-size:var(--text-subhead-size);font-weight:600;color:var(--text-primary);">2. Tap "Add to Home Screen"</span>
-        </div>
-      </div>
-
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;">
-        <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Don't show again</button>
-        <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Remind later</button>
-      </div>
-    </aside>
-
-    <!-- Calm Library Backdrop underneath coach mark (portrait 820x1180) -->
-    <div style="padding:26px 20px 8px;display:flex;align-items:center;justify-content:space-between;">
-      <div class="nen-wordmark">
-        <span class="nen-wordmark-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.8"><path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5"/></svg></span>
-        <span class="nen-wordmark-text"><span class="nen-wordmark-name">NotEnoughNotes</span><span class="nen-wordmark-sub">Made by Kav1n</span></span>
+      <div class="install-bg-library" aria-hidden="true">
+        <div class="bg-dummy-card"><strong class="bg-dummy-title">MATH 204 — Lecture 14</strong><span style="font-family:var(--font-note-serif);font-size:0.95rem;color:var(--text-primary);">∫ u dv = uv − ∫ v du</span></div>
+        <div class="bg-dummy-card"><strong class="bg-dummy-title">BIO 302 — Slides</strong><span class="bg-dummy-sub">44 annotated PDF pages</span></div>
+        <div class="bg-dummy-card"><strong class="bg-dummy-title">Weekend Baking Log</strong><span style="font-family:var(--font-note-hand);font-size:0.95rem;color:var(--text-primary);">Rosemary Focaccia · 82%</span></div>
+        <div class="bg-dummy-card"><strong class="bg-dummy-title">HIST 218 — Venice</strong><span style="font-family:var(--font-note-serif);font-style:italic;color:var(--text-primary);">Early Modern Print</span></div>
+        <div class="bg-dummy-card"><strong class="bg-dummy-title">BIO 214 — Field Ecology</strong><span class="bg-dummy-sub">River transect field notes</span></div>
+        <div class="bg-dummy-card"><strong class="bg-dummy-title">Linear Algebra Ch. 6</strong><span style="font-family:var(--font-note-mono);font-size:0.875rem;color:var(--text-primary);">A v = λ v</span></div>
       </div>
     </div>
-
-    <div class="install-bg-library" aria-hidden="true">
-      <div class="bg-dummy-card"><strong style="color:var(--ink-lavender-display);">MATH 204 — Lecture 14</strong><span style="font-family:var(--font-note-serif);font-size:15px;">∫ u dv = uv − ∫ v du</span></div>
-      <div class="bg-dummy-card"><strong style="color:var(--ink-indigo);">BIO 302 — Slides</strong><span style="font-size:13px;color:var(--text-secondary);">44 annotated PDF pages</span></div>
-      <div class="bg-dummy-card"><strong style="color:var(--ink-forest);">Weekend Baking Log</strong><span style="font-family:var(--font-note-hand);font-size:15px;">Rosemary Focaccia · 82%</span></div>
-      <div class="bg-dummy-card"><strong style="color:var(--ink-sienna);">HIST 218 — Venice</strong><span style="font-family:var(--font-note-serif);font-style:italic;">Early Modern Print</span></div>
-      <div class="bg-dummy-card"><strong style="color:var(--ink-lavender);">Q4 Design Sync</strong><span style="font-size:13px;color:var(--text-secondary);">CRDT sync milestones</span></div>
-      <div class="bg-dummy-card"><strong style="color:var(--ink-teal);">Linear Algebra Ch. 6</strong><span style="font-family:var(--font-note-mono);font-size:13px;">A v = λ v</span></div>
-    </div>
-  </div>
+  </main>
 
   <script src="./kit.js"></script>
 </body>

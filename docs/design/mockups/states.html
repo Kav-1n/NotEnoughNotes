@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NotEnoughNotes — System States Board (D2)</title>
+  <title>NotEnoughNotes — System States (D2f)</title>
   <link rel="stylesheet" href="./kit.css" />
   <style>
     body {
@@ -15,34 +15,35 @@
     .states-shell {
       max-width: 1180px;
       margin: 0 auto;
-      padding: 20px 24px 28px;
+      padding: 20px 24px 32px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 16px;
     }
 
     .states-header {
-      padding-left: 60px; /* clears top-left 72x44 window controls */
+      padding-inline-start: 60px; /* clears top-left 72x44 window controls */
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
       min-height: 48px;
+      flex-wrap: wrap;
     }
 
     .states-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
     }
 
-    @media (max-width: 960px) {
+    @media (max-width: 1023px) {
       .states-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     @media (max-width: 600px) {
       .states-grid { grid-template-columns: 1fr; }
-      .states-header { padding-left: 0; padding-top: 28px; }
+      .states-header { padding-inline-start: 0; padding-top: 28px; }
     }
 
     .state-tile {
@@ -66,23 +67,17 @@
     }
 
     .state-tile-label {
-      font-size: 11px;
+      margin: 0;
+      font-size: var(--text-caption-size);
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--text-tertiary);
     }
 
-    .state-tile-desc {
-      margin: 0;
-      font-size: var(--text-footnote-size);
-      color: var(--text-secondary);
-      line-height: 1.4;
-    }
-
     .state-box {
       border-radius: var(--radius-md);
-      padding: 10px 12px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -124,8 +119,8 @@
 
     .state-box p {
       margin: 0;
-      font-size: 12.5px;
-      line-height: 1.38;
+      font-size: var(--text-footnote-size);
+      line-height: 1.4;
       color: var(--text-primary);
     }
 
@@ -134,37 +129,34 @@
       align-items: center;
       gap: 6px;
       flex-wrap: wrap;
+      margin-top: auto;
     }
   </style>
 </head>
 <body>
+  <a class="nen-skip-link" href="#states-main">Skip to system states</a>
   <div class="ipad-traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
 
-  <main class="states-shell" aria-label="NotEnoughNotes system states catalogue">
+  <main class="states-shell" id="states-main" tabindex="-1" aria-label="NotEnoughNotes system states">
     <header class="states-header">
       <div>
-        <h1 style="margin:0;font-size:var(--text-title2-size);font-weight:700;letter-spacing:-0.02em;">System States Catalogue</h1>
-        <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">Icon + text + semantic surface — never color alone · Never drops local data</span>
+        <h1 style="margin:0;font-size:var(--text-title2-size);font-weight:700;letter-spacing:-0.02em;">System states</h1>
+        <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">Icon + text on every status · Plain language · Notes stay safe on this iPad</span>
       </div>
-      <span class="nen-status-pill-compact st-success">
-        <svg class="ico" width="14" height="14"><use href="#ic-shield-check"/></svg>
-        <span>Zero Silent Data Loss</span>
-      </span>
     </header>
 
-    <section class="states-grid" aria-label="Nine core system states">
-      <!-- 1. CRITICAL: Can't Save -->
+    <section class="states-grid" aria-label="System state examples">
+      <!-- 1. Can't Save -->
       <article class="state-tile">
         <div class="state-tile-head">
-          <span class="state-tile-label">1 · Critical · Can't Save</span>
-          <span class="nen-status-pill-compact st-danger">role="alert"</span>
+          <h2 class="state-tile-label">Can't save</h2>
         </div>
         <div class="state-box is-danger">
           <div class="state-row-top">
-            <svg class="ico" width="18" height="18"><use href="#ic-triangle-exclamation-point"/></svg>
-            <span>Changes aren't saving to iPad</span>
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-triangle-exclamation-point"/></svg>
+            <span>Couldn't save your latest changes</span>
           </div>
-          <p>Recent edits stay in memory. Export a backup copy before closing — writing stays active.</p>
+          <p>Export a copy now so nothing is lost. You can keep writing while we retry.</p>
           <div class="state-actions">
             <button class="nen-btn nen-btn-danger-solid nen-btn-pill nen-focusable" data-hit>Export notebook</button>
             <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Retry</button>
@@ -172,18 +164,17 @@
         </div>
       </article>
 
-      <!-- 2. Storage Full -->
+      <!-- 2. iPad Storage Full -->
       <article class="state-tile">
         <div class="state-tile-head">
-          <span class="state-tile-label">2 · Storage Full</span>
-          <span class="nen-status-pill-compact st-danger">QuotaExceeded</span>
+          <h2 class="state-tile-label">iPad storage full</h2>
         </div>
         <div class="state-box is-danger">
           <div class="state-row-top">
-            <svg class="ico" width="18" height="18"><use href="#ic-hard-drive"/></svg>
-            <span>iPad storage is full</span>
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-hard-drive"/></svg>
+            <span>This iPad is out of storage</span>
           </div>
-          <p>Caches were cleared automatically. We never delete user notes — free space or export.</p>
+          <p>Free up space or export a notebook copy. NotEnoughNotes never deletes your notes on its own.</p>
           <div class="state-actions">
             <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Manage storage</button>
             <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Empty Trash</button>
@@ -191,135 +182,172 @@
         </div>
       </article>
 
-      <!-- 3. Sync Error -->
+      <!-- 3. Sync Needs Attention -->
       <article class="state-tile">
         <div class="state-tile-head">
-          <span class="state-tile-label">3 · Sync Error</span>
-          <span class="nen-status-pill-compact st-danger">Drive 5xx</span>
+          <h2 class="state-tile-label">Sync problem</h2>
         </div>
         <div class="state-box is-danger">
           <div class="state-row-top">
-            <svg class="ico" width="18" height="18"><use href="#ic-cloud-exclamation-point"/></svg>
-            <span>Couldn't sync with Drive</span>
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-triangle-exclamation-point"/></svg>
+            <span>Sync needs attention</span>
           </div>
-          <p>Your notes are safe on this iPad. Google Drive returned a temporary error.</p>
+          <p>Your notes stay safe on this iPad. Google Drive couldn't finish backing up right now.</p>
           <div class="state-actions">
-            <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Retry now</button>
+            <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Try again</button>
             <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Details</button>
           </div>
         </div>
       </article>
 
-      <!-- 4. Offline -->
+      <!-- 4. Google Drive Full -->
       <article class="state-tile">
         <div class="state-tile-head">
-          <span class="state-tile-label">4 · Offline</span>
-          <span class="nen-status-pill-compact st-warning">Local-First</span>
+          <h2 class="state-tile-label">Google Drive full</h2>
+        </div>
+        <div class="state-box is-danger">
+          <div class="state-row-top">
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-cloud-exclamation-point"/></svg>
+            <span>Your Google Drive is full</span>
+          </div>
+          <p>Your notes stay safe on this iPad. Free up space in Google Drive so backups can resume.</p>
+          <div class="state-actions">
+            <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Manage Google Drive storage</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- 5. Offline -->
+      <article class="state-tile">
+        <div class="state-tile-head">
+          <h2 class="state-tile-label">Offline</h2>
         </div>
         <div class="state-box is-warning">
           <div class="state-row-top">
-            <svg class="ico" width="18" height="18"><use href="#ic-cloud-off"/></svg>
-            <span>Offline · 4 saved locally</span>
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-cloud-off"/></svg>
+            <span>Offline · 4 changes saved on this iPad</span>
           </div>
-          <p>Keep writing normally. Changes merge automatically to Google Drive once you're back online.</p>
+          <p>Keep writing normally. Changes back up to Google Drive as soon as you are online.</p>
           <div class="state-actions">
-            <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>View pending</button>
+            <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>View details</button>
           </div>
         </div>
       </article>
 
-      <!-- 5. Syncing -->
+      <!-- 6. Syncing -->
       <article class="state-tile">
         <div class="state-tile-head">
-          <span class="state-tile-label">5 · Syncing</span>
-          <span class="nen-status-pill-compact st-info">Active</span>
+          <h2 class="state-tile-label">Syncing</h2>
         </div>
         <div class="state-box is-info">
           <div class="state-row-top">
-            <svg class="ico" width="18" height="18"><use href="#ic-refresh-cw"/></svg>
-            <span>Syncing 3 changes…</span>
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-refresh-cw"/></svg>
+            <span>Syncing…</span>
           </div>
-          <p>Uploading compact Yjs stroke logs to NotEnoughNotes/sync/v1/ without interrupting ink.</p>
-          <div class="nen-progress-track"><div class="nen-progress-fill" style="width:66%;"></div></div>
+          <p>Backing up 3 changes to Google Drive while you write.</p>
+          <div class="nen-progress-track" style="margin-top:auto;"><div class="nen-progress-fill" style="width:66%;"></div></div>
         </div>
       </article>
 
-      <!-- 6. Read-Only (Newer Schema) -->
+      <!-- 7. Read-Only Newer Notebook -->
       <article class="state-tile">
         <div class="state-tile-head">
-          <span class="state-tile-label">6 · Read-Only Schema</span>
-          <span class="nen-status-pill-compact st-info">Newer App</span>
+          <h2 class="state-tile-label">Read-only notebook</h2>
         </div>
         <div class="state-box is-info">
           <div class="state-row-top">
-            <svg class="ico" width="18" height="18"><use href="#ic-lock"/></svg>
-            <span>Opened read-only</span>
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-lock"/></svg>
+            <span>Update NotEnoughNotes to edit this notebook</span>
           </div>
-          <p>Created by a newer version of NotEnoughNotes. Update the app to edit this notebook.</p>
+          <p>This notebook uses a newer format. You can still read, search, and export it here.</p>
           <div class="state-actions">
-            <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Check update</button>
+            <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Check for update</button>
             <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Export PDF</button>
           </div>
         </div>
       </article>
 
-      <!-- 7. Update Available (Idle Only) -->
+      <!-- 8. App Update Ready -->
       <article class="state-tile">
         <div class="state-tile-head">
-          <span class="state-tile-label">7 · Update Ready (Idle Only)</span>
-          <span class="nen-status-pill-compact" style="background:var(--bg-selected);color:var(--text-accent);">Never mid-stroke</span>
+          <h2 class="state-tile-label">App update</h2>
         </div>
         <div class="state-box is-glass">
           <div class="state-row-top" style="color:var(--text-accent);">
-            <svg class="ico" width="18" height="18"><use href="#ic-refresh-cw"/></svg>
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-refresh-cw"/></svg>
             <span>NotEnoughNotes update ready</span>
           </div>
-          <p>Shown only when idle (never while writing or recording). Reload when convenient.</p>
+          <p>Reload whenever you're ready. All changes are saved on this iPad.</p>
           <div class="state-actions">
-            <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Reload now</button>
+            <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Reload</button>
             <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Later</button>
           </div>
         </div>
       </article>
 
-      <!-- 8. Recovered Notebook -->
+      <!-- 9. Updated in Another Tab -->
       <article class="state-tile">
         <div class="state-tile-head">
-          <span class="state-tile-label">8 · Recovered Notebook</span>
-          <span class="nen-status-pill-compact st-info">Orphan Re-link</span>
+          <h2 class="state-tile-label">Another tab</h2>
         </div>
         <div class="state-box is-info">
           <div class="state-row-top">
-            <svg class="ico" width="18" height="18"><use href="#ic-cloud-backup"/></svg>
-            <span>Recovered from this iPad</span>
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-info"/></svg>
+            <span>NotEnoughNotes was updated in another tab</span>
           </div>
-          <p>Unsynced local pages were preserved safely instead of being dropped after a remote delete.</p>
+          <p>Reload this tab so your library and notebooks stay up to date.</p>
           <div class="state-actions">
-            <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Move to folder…</button>
-            <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Keep</button>
+            <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Reload</button>
           </div>
         </div>
       </article>
 
-      <!-- 9. Import Failure + HWR Model Download -->
+      <!-- 10. Recovered Notebook (Single Keep button per R2h) -->
       <article class="state-tile">
         <div class="state-tile-head">
-          <span class="state-tile-label">9 · Import Error &amp; HWR Model</span>
-          <span class="nen-status-pill-compact st-danger">Damaged PDF</span>
+          <h2 class="state-tile-label">Recovered item</h2>
         </div>
-        <div class="state-box is-danger" style="padding:8px 10px;gap:6px;">
-          <div class="state-row-top" style="font-size:13px;">
-            <svg class="ico" width="16" height="16"><use href="#ic-circle-exclamation-point"/></svg>
+        <div class="state-box is-info">
+          <div class="state-row-top">
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-cloud-backup"/></svg>
+            <span>Recovered from this iPad</span>
+          </div>
+          <p>Unsynced pages were kept safely on this iPad so nothing was lost.</p>
+          <div class="state-actions">
+            <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Keep</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- 11. Import Error (Separate card per R2n, no 20 MB limit per A4 nit) -->
+      <article class="state-tile">
+        <div class="state-tile-head">
+          <h2 class="state-tile-label">Import error</h2>
+        </div>
+        <div class="state-box is-danger">
+          <div class="state-row-top">
+            <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-circle-exclamation-point"/></svg>
             <span>Couldn't import "Scan_09.pdf"</span>
           </div>
-          <p style="font-size:12px;">File appears damaged or password locked. Existing notes unchanged.</p>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:4px;">
-          <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-secondary);">
-            <span>English HWR model (on-device)</span>
-            <strong class="tabular" style="color:var(--text-primary);">38 / 60 MB</strong>
+          <p>The file may be damaged or password protected. Your existing notebooks were not changed.</p>
+          <div class="state-actions">
+            <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Choose another file</button>
           </div>
-          <div class="nen-progress-track"><div class="nen-progress-fill" style="width:63%;"></div></div>
+        </div>
+      </article>
+
+      <!-- 12. Handwriting Model & Recognition Progress (Separate card per R2n) -->
+      <article class="state-tile">
+        <div class="state-tile-head">
+          <h2 class="state-tile-label">Handwriting search</h2>
+        </div>
+        <div class="state-box is-glass">
+          <div class="state-row-top" style="color:var(--text-primary);">
+            <svg class="ico" width="18" height="18" style="color:var(--icon-accent);" aria-hidden="true"><use href="#ic-sparkles"/></svg>
+            <span>Downloading handwriting model</span>
+          </div>
+          <p>Runs privately on this iPad. 38 of 60 MB downloaded · 24 pages queued.</p>
+          <div class="nen-progress-track" style="margin-top:auto;"><div class="nen-progress-fill" style="width:63%;"></div></div>
         </div>
       </article>
     </section>
