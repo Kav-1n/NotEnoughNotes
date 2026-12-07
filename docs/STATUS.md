@@ -9,7 +9,11 @@
 - **D3** design review done: FIX NEEDED, 7.5/10 (`docs/notes/D3.md`). Coordinator rulings in
   `docs/task-specs/D2f.md`; **D2f** is running (gemini-4-neon-high, worktree `../d2f-design-fixes`, dispatch
   `ctx_4888cf24ad00`). After it merges, D3 re-checks (`dispatch:ctx_e4e89ed20768`, note `docs/notes/D3-recheck.md`).
-- **A4** architecture review is running in the shared worktree (dispatch `ctx_0453e5f5d791`, note only).
+- **A4** architecture review done: AMEND (6 blocker, 5 major, 4 minor, 1 nit; `docs/notes/A4.md`). All 16 findings
+  accepted; coordinator rulings (some modified) in `docs/task-specs/A4x.md`. **A4x** is applying them to the ADRs,
+  ARCHITECTURE and PRD in the shared worktree (claude-opus-5-5-high, dispatch `ctx_c1af04f16f3f`); the coordinator
+  reviews the diff and commits. F6 (no `composite` tsconfig), the worker import rule and the referrer meta tag were
+  sent to B0 to fix inside B0; the two `ia.md` nits were sent to D2f.
 - **B0** (scaffold + `npm run ci` gate) is running in `../b0-scaffold` (dispatch `ctx_ebe75f4be9c5`, 5 commits);
   it is fixing a clean-clone E2E failure, then writes `docs/notes/B0.md` and reports. Review spec ready:
   `docs/task-specs/reviews/B0-review.md`.
@@ -18,11 +22,11 @@
 ## Exact next steps
 1. B0 reports → launch the B0 review (claude-sonnet-5-5-high, `--worktree path:../b0-scaffold`), fix loop, merge
    `--no-ff`, `npm install`, `npm run ci` green on the feature branch.
-2. A4 reports → apply amendments (with "Amended" lines) to ADRs/ARCHITECTURE/PRD; also record the ADR-0004 §14
-   clarification (per-notebook quarantine = badge, not global error); update the wave-1 specs.
+2. A4x reports → review `git diff` of ADRs/ARCHITECTURE/PRD against `docs/task-specs/A4x.md`, commit; then align
+   the wave-1 specs (A4 wave-1 table + A4x rulings).
 3. D2f reports → review note and shots, merge `--no-ff`, regenerate `src/design/tokens.css` if tokens changed
    (after B0 is merged), then send D3 the re-check.
-4. Review and commit the wave-1 specs; launch B1a and B2 after B0 (B2 also after A4), U1 after B0 + D2f.
+4. Review and commit the wave-1 specs; launch B1a and B2 after B0 (B2 also after A4x), U1 after B0 + D2f.
    **New worktrees: always pass `--base-branch Kav1n/feat-notenoughnotes-ipad-app`** (otherwise Orca branches from
    the empty `master`).
 5. Then waves 2 → 3a → 3b → 4 (Q1, Q2, Q3, S1, V1) → H1, with other-family reviews and `--no-ff` merges.
