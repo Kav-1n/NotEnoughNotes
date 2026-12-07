@@ -10,7 +10,7 @@ export interface TextDeps {
     register(id: string, factory: import('@/engine/types').EngineExtensionFactory): Unsubscribe;
   };
   /** `ModelContext.origins` (the merged member name is `registerText`). */
-  readonly origins: { registerText(origin: unknown): void };
+  readonly origins: { registerText(origin: object): void };
   readonly docStore: {
     gateRemoteApply(gate: (docId: string) => boolean): Unsubscribe;
     onBeforeFlush(cb: () => void): Unsubscribe;
