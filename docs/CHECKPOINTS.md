@@ -174,3 +174,8 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - Merged without a second CI: the merge's non-docs tree equals the tested commit. Open: two-tab purge-mid-stroke E2E
   not written; one minor (notice also fires on finger/pan down on an unavailable page); real-iPad checks (Q1).
 - Wave 1 (B0, B0t, U1, B1a, B2, B2w, B1b) is complete. B9 build in progress; B14, B11 next.
+
+## CP-5d — 2026-12-07 (hand-over to an Antigravity coordinator)
+- Dispatch frozen. B9 wound down on `Kav-1n/b9-library` @ `efc291a` (code done, CI unconfirmed); B14 finished on
+  `Kav-1n/b14-pwa` @ `e04db6d` (CI 9/9, no review). Both pushed to origin, not merged. Full state in
+  `docs/notes/server-handoff.md` section 10.
