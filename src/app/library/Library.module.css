@@ -37,7 +37,6 @@
   min-width: 0;
 }
 
-.readOnly,
 .trashNotice {
   display: flex;
   align-items: center;
@@ -417,17 +416,28 @@
   overflow-wrap: anywhere;
 }
 
-/* Sidebar */
+/* Sidebar — pinned inset Lavender Glass panel (01-library.md §2) */
 .sidebar {
   flex: 0 0 var(--size-sidebar-regular);
   inline-size: var(--size-sidebar-regular);
-  max-inline-size: calc(100vw - 40px);
-  min-height: 100dvh;
+  max-inline-size: calc(100vw - (2 * var(--size-edge-band)));
+  position: sticky;
+  inset-block-start: calc(var(--size-window-controls-h) + var(--space-2));
+  block-size: calc(
+    100dvh - var(--size-window-controls-h) - var(--space-2) - var(--size-bottom-safe-min)
+  );
+  margin-block: calc(var(--size-window-controls-h) + var(--space-2)) var(--size-bottom-safe-min);
+  margin-inline-start: var(--size-edge-band);
   display: flex;
   flex-direction: column;
+  border-radius: var(--radius-xl);
   background: var(--glass-bg);
-  border-inline-end: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-glass);
   z-index: var(--z-sidebar);
+  overflow: hidden;
 }
 
 :root[data-width='wide'] .shell[data-sidebar='pinned'] .sidebar {
@@ -442,8 +452,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  /* R10: interactive chrome stays out of the 20 pt edge band on every side. */
-  padding: var(--size-edge-band);
+  padding: var(--space-4);
 }
 
 .sidebarNav h2 {
@@ -460,6 +469,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+  min-width: 0;
 }
 
 .navViews,
@@ -469,10 +479,33 @@
   gap: var(--space-0-5);
 }
 
-.treeRow {
-  display: flex;
-  align-items: center;
+.treeItem {
+  padding-inline-end: 0;
+}
+
+.treeLabel {
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.treeDisclosure {
+  flex: 0 0 var(--size-touch-min);
+  inline-size: var(--size-touch-min);
+  block-size: var(--size-touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: auto;
+  border-radius: var(--radius-md);
+  color: var(--icon-secondary);
+}
+
+.treeDisclosure:hover {
+  background: var(--bg-hover);
+  color: var(--icon-primary);
 }
 
 .navLink {
@@ -534,11 +567,71 @@
 }
 
 .drawerScrim .sidebar {
+  position: static;
   flex-basis: 304px;
   inline-size: 304px;
-  max-inline-size: min(296px, calc(100vw - 40px));
+  max-inline-size: min(296px, calc(100vw - (2 * var(--size-edge-band))));
+  block-size: 100dvh;
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  border-inline-end: var(--glass-border);
   background: var(--bg-surface-elevated);
   box-shadow: var(--shadow-lg);
+}
+
+.drawerScrim .sidebarNav {
+  /* Clear top-left 72x44 window controls and 20 pt edge bands */
+  padding-block-start: calc(var(--size-window-controls-h) + var(--space-2));
+  padding-block-end: var(--size-bottom-safe-min);
+  padding-inline: var(--size-edge-band);
+}
+
+/* Popover-hosted menus and quarantine info */
+.menuPopover {
+  padding: var(--space-1-5);
+}
+
+.menuInPopover {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.popoverBody {
+  margin: 0;
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  color: var(--text-secondary);
+}
+
+.popoverActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.folderPill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Sheets and forms */
@@ -617,16 +710,45 @@
 }
 
 .choices label {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2);
+  min-width: var(--size-touch-min);
   min-height: var(--size-touch-min);
-  padding-inline: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.choices label[data-checked='true'] {
+  border-color: var(--border-accent);
+  background: var(--bg-selected);
+  color: var(--text-accent-strong);
+  font-weight: var(--font-weight-semibold);
 }
 
 .choices input {
-  inline-size: var(--size-icon-md);
-  block-size: var(--size-icon-md);
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.choices input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .error {

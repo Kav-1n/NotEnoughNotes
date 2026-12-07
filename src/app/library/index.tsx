@@ -18,8 +18,17 @@ import {
 } from '@/model';
 import { useAnnounce } from '@/ui/a11y';
 import { Icon } from '@/ui/icons';
-import { ContextMenu, Dialog, EmptyState, Sheet, type ContextMenuItem } from '@/ui/overlays';
+import {
+  ContextMenu,
+  Dialog,
+  EmptyState,
+  Popover,
+  type AnchorRect,
+  type ContextMenuGroup,
+  type ContextMenuItem,
+} from '@/ui/overlays';
 import { Button, IconButton, SearchField, TagChip } from '@/ui/primitives';
+import { SafetyBanner } from '@/ui/status';
 import { t } from '@/ui/strings';
 import { formatNumber } from '@/ui/strings/format';
 import { sidebarModeFor, useLargeText, useWidthClass } from '../layout';
@@ -79,10 +88,28 @@ interface Target {
 }
 type Panel =
   | { kind: 'create' | 'newFolder' | 'emptyTrash' }
-  | { kind: 'rename' | 'deleteFolder' | 'quarantine'; target: Target }
+  | { kind: 'rename' | 'deleteFolder'; target: Target }
+  | { kind: 'quarantine'; target: Target; anchorRect: AnchorRect }
   | { kind: 'move'; targets: readonly Target[] }
   | { kind: 'tags'; ids: readonly string[] }
   | { kind: 'deleteNow'; item: TrashItem };
+
+interface OpenMenu {
+  readonly target: 'new' | 'more' | Target;
+  readonly anchorRect: AnchorRect;
+}
+
+function rectOf(event: MouseEvent<HTMLElement>): AnchorRect {
+  const r = event.currentTarget.getBoundingClientRect();
+  return {
+    left: r.left,
+    top: r.top,
+    right: r.right,
+    bottom: r.bottom,
+    width: r.width,
+    height: r.height,
+  };
+}
 
 function useDevice<K extends DeviceSettingKey>(key: K) {
   const { device } = useServices();
@@ -175,7 +202,7 @@ export default function Library({ route, router }: ScreenComponentProps) {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [menu, setMenu] = useState<'new' | 'more' | Target | null>(null);
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [busy, setBusy] = useState(false);
   const [mem] = useState(() => new Scratch());
   const searchId = useId();
@@ -447,21 +474,22 @@ export default function Library({ route, router }: ScreenComponentProps) {
   }
 
   const context = { services, router, folderId };
-  const menuItems: ContextMenuItem[] = [];
+  const menuTarget = menu?.target ?? null;
+  const menuGroups: ContextMenuGroup[] = [];
   const menuTitle =
-    menu === 'new'
+    menuTarget === 'new'
       ? t('library.newButton')
-      : menu === 'more' || menu === null
+      : menuTarget === 'more' || menuTarget === null
         ? t('library.moreMenu')
         : t('library.optionsFor', {
             title:
-              menu.kind === 'folder'
-                ? (folders.byId.get(menu.id)?.name ?? '')
-                : (activeById.get(menu.id)?.title ?? ''),
+              menuTarget.kind === 'folder'
+                ? (folders.byId.get(menuTarget.id)?.name ?? '')
+                : (activeById.get(menuTarget.id)?.title ?? ''),
           });
 
-  if (menu === 'new') {
-    menuItems.push(
+  if (menuTarget === 'new') {
+    const items: ContextMenuItem[] = [
       {
         id: 'notebook',
         label: t('library.newNotebook'),
@@ -487,11 +515,11 @@ export default function Library({ route, router }: ScreenComponentProps) {
           showPanel({ kind: 'newFolder' });
         },
       },
-    );
+    ];
     for (const kind of ['pdf', 'images', 'notebook'] as const) {
       const run = imports?.[kind];
       if (run)
-        menuItems.push({
+        items.push({
           id: kind + '-import',
           label: t(importLabels[kind]),
           disabled: !mutable,
@@ -500,55 +528,65 @@ export default function Library({ route, router }: ScreenComponentProps) {
           },
         });
     }
+    menuGroups.push({ id: 'new', items });
   }
-  if (menu === 'more') {
-    for (const by of ['edited', 'created', 'title'] as const)
-      menuItems.push({
+  if (menuTarget === 'more') {
+    const sortItems: ContextMenuItem[] = [
+      ...(['edited', 'created', 'title'] as const).map((by) => ({
         id: by,
         label: t(sortKeys[by]),
         active: sort.by === by,
         onSelect: () => {
           action(() => services.device.set('library.sort', { ...sort, by }));
         },
-      });
-    for (const dir of ['asc', 'desc'] as const)
-      menuItems.push({
+      })),
+      ...(['asc', 'desc'] as const).map((dir) => ({
         id: dir,
         label: t(dir === 'asc' ? 'library.sortAsc' : 'library.sortDesc'),
         active: sort.dir === dir,
         onSelect: () => {
           action(() => services.device.set('library.sort', { ...sort, dir }));
         },
-      });
-    for (const next of ['grid', 'list'] as const)
-      menuItems.push({
-        id: next,
-        label: t(next === 'grid' ? 'library.viewGrid' : 'library.viewList'),
-        active: view === next,
-        onSelect: () => {
-          action(() => services.device.set('library.view', next));
-        },
-      });
-    menuItems.push({
-      id: 'select',
-      icon: 'check',
-      label: t(selecting ? 'common.done' : 'library.select'),
-      onSelect: toggleSelecting,
-    });
-    if (shortcuts)
-      menuItems.push({
-        id: 'shortcuts',
-        label: t('library.helpGestures'),
-        onSelect: () => {
-          action(() => shortcuts(context));
-        },
-      });
+      })),
+    ];
+    const viewItems: ContextMenuItem[] = (['grid', 'list'] as const).map((next) => ({
+      id: next,
+      label: t(next === 'grid' ? 'library.viewGrid' : 'library.viewList'),
+      active: view === next,
+      onSelect: () => {
+        action(() => services.device.set('library.view', next));
+      },
+    }));
+    const actionItems: ContextMenuItem[] = [
+      {
+        id: 'select',
+        icon: 'check',
+        label: t(selecting ? 'common.done' : 'library.select'),
+        onSelect: toggleSelecting,
+      },
+      ...(shortcuts
+        ? [
+            {
+              id: 'shortcuts',
+              label: t('library.helpGestures'),
+              onSelect: () => {
+                action(() => shortcuts(context));
+              },
+            },
+          ]
+        : []),
+    ];
+    menuGroups.push(
+      { id: 'sort', label: t('library.sortLabel'), items: sortItems },
+      { id: 'view', label: t('library.viewGroupLabel'), items: viewItems },
+      { id: 'actions', label: t('library.actionsGroupLabel'), items: actionItems },
+    );
   }
-  if (menu !== null && typeof menu !== 'string') {
-    const target = menu;
+  if (menuTarget !== null && typeof menuTarget !== 'string') {
+    const target = menuTarget;
     const entry = target.kind === 'notebook' ? activeById.get(target.id) : undefined;
     const disabled = !mutable || (entry !== undefined && isNotebookReadOnly(entry.id));
-    menuItems.push(
+    const items: ContextMenuItem[] = [
       {
         id: 'rename',
         label: t('library.rename'),
@@ -565,9 +603,9 @@ export default function Library({ route, router }: ScreenComponentProps) {
           showPanel({ kind: 'move', targets: [target] });
         },
       },
-    );
+    ];
     if (entry)
-      menuItems.push(
+      items.push(
         {
           id: 'star',
           label: t(entry.starred ? 'library.unstar' : 'library.star'),
@@ -597,14 +635,14 @@ export default function Library({ route, router }: ScreenComponentProps) {
         },
       );
     if (entry && exportItems)
-      menuItems.push({
+      items.push({
         id: 'export',
         label: t('library.exportShort'),
         onSelect: () => {
           action(() => exportItems(context, [entry.id]));
         },
       });
-    menuItems.push({
+    items.push({
       id: 'trash',
       label: t('library.deleteToTrash'),
       icon: 'trash',
@@ -618,6 +656,7 @@ export default function Library({ route, router }: ScreenComponentProps) {
           });
       },
     });
+    menuGroups.push({ id: 'options', items });
   }
 
   function emptyState() {
@@ -895,12 +934,17 @@ export default function Library({ route, router }: ScreenComponentProps) {
       case 'quarantine':
         if (panelNotebook === undefined) return null;
         return (
-          <Sheet
+          <Popover
             open
             title={t('sync.quarantinedTitle', { title: panelNotebook.title })}
+            anchorRect={panel.anchorRect}
+            compact={compact}
+            hand={services.device.get('handedness')}
             onClose={closePanel}
-            footer={
-              problems?.retry ? (
+          >
+            <p className={styles.popoverBody}>{t('sync.quarantinedBody')}</p>
+            {problems?.retry ? (
+              <div className={styles.popoverActions}>
                 <Button
                   onClick={() => {
                     action(() => problems.retry?.(panelNotebook.id));
@@ -909,11 +953,9 @@ export default function Library({ route, router }: ScreenComponentProps) {
                 >
                   {t('sync.retryNow')}
                 </Button>
-              ) : null
-            }
-          >
-            <p>{t('sync.quarantinedBody')}</p>
-          </Sheet>
+              </div>
+            ) : null}
+          </Popover>
         );
     }
   }
@@ -954,6 +996,8 @@ export default function Library({ route, router }: ScreenComponentProps) {
         <LibraryRootHeader
           title={title}
           compact={compact}
+          pinned={sidebarPinned}
+          showWordmark={!sidebarPinned}
           leadingSlot={
             <IconButton
               icon={sidebarPinned ? 'panel-left-close' : 'panel-left'}
@@ -974,8 +1018,8 @@ export default function Library({ route, router }: ScreenComponentProps) {
                   icon="ellipsis"
                   label={t('library.moreMenu')}
                   aria-haspopup="menu"
-                  onClick={() => {
-                    setMenu('more');
+                  onClick={(event) => {
+                    setMenu({ target: 'more', anchorRect: rectOf(event) });
                   }}
                 />
               )}
@@ -986,8 +1030,8 @@ export default function Library({ route, router }: ScreenComponentProps) {
                   icon="plus"
                   aria-haspopup="menu"
                   disabled={!mutable}
-                  onClick={() => {
-                    setMenu('new');
+                  onClick={(event) => {
+                    setMenu({ target: 'new', anchorRect: rectOf(event) });
                   }}
                 >
                   {t('library.newButton')}
@@ -1004,10 +1048,16 @@ export default function Library({ route, router }: ScreenComponentProps) {
         >
           {!sidebarPinned && !trash && <div className={styles.searchRow}>{search(searchId)}</div>}
           {readOnly && (
-            <p className={styles.readOnly}>
-              <Icon name="lock" />
-              {t('library.readOnlyLibrary')}
-            </p>
+            <SafetyBanner
+              variant={{
+                kind: 'notice',
+                id: 'library.readOnly',
+                tone: 'info',
+                icon: 'lock',
+                title: t('library.readOnlyLibrary'),
+                role: 'status',
+              }}
+            />
           )}
           {path.length > 0 && (
             <nav className={styles.breadcrumbs} aria-label={t('library.breadcrumbLabel')}>
@@ -1136,8 +1186,9 @@ export default function Library({ route, router }: ScreenComponentProps) {
                   <Button
                     variant="ghost"
                     icon="arrow-up-down"
-                    onClick={() => {
-                      setMenu('more');
+                    aria-haspopup="menu"
+                    onClick={(event) => {
+                      setMenu({ target: 'more', anchorRect: rectOf(event) });
                     }}
                   >
                     {t(sortKeys[sort.by])}
@@ -1277,8 +1328,9 @@ export default function Library({ route, router }: ScreenComponentProps) {
                         <IconButton
                           icon="ellipsis"
                           label={t('library.optionsFor', { title: entry.name })}
-                          onClick={() => {
-                            setMenu(target);
+                          aria-haspopup="menu"
+                          onClick={(event) => {
+                            setMenu({ target, anchorRect: rectOf(event) });
                           }}
                         />
                       </li>
@@ -1301,12 +1353,19 @@ export default function Library({ route, router }: ScreenComponentProps) {
                   render={(entry) => {
                     const target = { kind: 'notebook', id: entry.id } as const;
                     const canEdit = mutable && !isNotebookReadOnly(entry.id);
+                    const crossFolder =
+                      folderId === null || isSearching || route.kind !== 'library';
+                    const folderName =
+                      crossFolder && entry.folder !== null
+                        ? folders.byId.get(entry.folder)?.name
+                        : undefined;
                     return (
                       <NotebookCard
                         entry={entry}
                         tags={tagById}
                         now={services.clock.now()}
                         view={view}
+                        folderName={folderName}
                         problems={{
                           ...problems?.get(entry.id),
                           readOnly: isNotebookReadOnly(entry.id),
@@ -1331,8 +1390,8 @@ export default function Library({ route, router }: ScreenComponentProps) {
                             });
                           else openNotebook(entry.id);
                         }}
-                        options={() => {
-                          setMenu(target);
+                        options={(event) => {
+                          setMenu({ target, anchorRect: rectOf(event) });
                         }}
                         keep={() => {
                           action(() =>
@@ -1349,8 +1408,8 @@ export default function Library({ route, router }: ScreenComponentProps) {
                               }
                             : undefined
                         }
-                        quarantine={() => {
-                          showPanel({ kind: 'quarantine', target });
+                        quarantine={(event) => {
+                          showPanel({ kind: 'quarantine', target, anchorRect: rectOf(event) });
                         }}
                         drag={
                           canEdit && !selecting
@@ -1369,15 +1428,30 @@ export default function Library({ route, router }: ScreenComponentProps) {
         </main>
       </div>
       {drawerOpen && sidebar(true)}
-      {menuItems.length > 0 && (
-        <ContextMenu
+      {menu !== null && menuGroups.length > 0 && (
+        <Popover
           open
-          label={menuTitle}
-          groups={[{ id: 'options', items: menuItems }]}
+          anchorRect={menu.anchorRect}
+          title={menuTitle}
+          showHeader={false}
+          compact={compact}
+          hand={services.device.get('handedness')}
+          className={styles.menuPopover ?? ''}
           onClose={() => {
             setMenu(null);
           }}
-        />
+        >
+          <ContextMenu
+            open
+            inline
+            label={menuTitle}
+            groups={menuGroups}
+            className={styles.menuInPopover ?? ''}
+            onClose={() => {
+              setMenu(null);
+            }}
+          />
+        </Popover>
       )}
       {renderPanel()}
     </div>

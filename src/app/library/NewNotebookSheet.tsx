@@ -5,7 +5,7 @@ import { PaperPreview } from '@/ui/paper';
 import { Button, TextField } from '@/ui/primitives';
 import { t, type StringKeyWithoutParams } from '@/ui/strings';
 import type { AppServices } from '../services';
-import { COVERS, readCover, type Cover } from './covers';
+import { COVERS, readCover, type Cover, type CoverSpec } from './covers';
 import { notebookDefaults, type NewNotebook } from './operations';
 import { folderRows, type FolderProjection } from './projection';
 import { getTemplateOptions, libraryTemplates } from './templates';
@@ -59,11 +59,12 @@ export function CoverPreview({
   readonly template?: Parameters<typeof PaperPreview>[0]['template'];
 }) {
   if (cover.kind === 'page1') return <PaperPreview paper={paper} template={template} />;
+  const spec: CoverSpec = COVERS[cover.id];
   return (
     <div
       className={styles.cover}
-      data-paper={cover.id === 'ivory' ? 'ivory' : undefined}
-      style={{ backgroundColor: COVERS[cover.id].color }}
+      data-paper={spec.paper}
+      style={{ backgroundColor: spec.color }}
       aria-hidden="true"
     />
   );
@@ -106,7 +107,9 @@ export function NewNotebookSheet({
   const template = templates.find((item) => item.id === templateId);
   const size = sizes.find((item) => item.id === sizeId);
   const paperGroup = useId();
+  const paperLegendId = useId();
   const templateGroup = useId();
+  const templateLegendId = useId();
   const form = useId();
   const templateKind =
     typeof defaults.template === 'object' &&
@@ -189,10 +192,14 @@ export function NewNotebookSheet({
               ))}
             </select>
           </label>
-          <fieldset className={styles.choices} role="radiogroup">
-            <legend>{t('newNotebook.paperLabel')}</legend>
+          <fieldset
+            className={styles.choices}
+            role="radiogroup"
+            aria-labelledby={paperLegendId}
+          >
+            <legend id={paperLegendId}>{t('newNotebook.paperLabel')}</legend>
             {Object.entries(papers).map(([id, label]) => (
-              <label key={id}>
+              <label key={id} data-checked={paper === id ? 'true' : undefined}>
                 <input
                   type="radio"
                   name={paperGroup}
@@ -201,14 +208,18 @@ export function NewNotebookSheet({
                     setPaper(id as PaperId);
                   }}
                 />
-                {t(label)}
+                <span>{t(label)}</span>
               </label>
             ))}
           </fieldset>
-          <fieldset className={styles.choices} role="radiogroup">
-            <legend>{t('newNotebook.templateLabel')}</legend>
+          <fieldset
+            className={styles.choices}
+            role="radiogroup"
+            aria-labelledby={templateLegendId}
+          >
+            <legend id={templateLegendId}>{t('newNotebook.templateLabel')}</legend>
             {templates.map((item) => (
-              <label key={item.id}>
+              <label key={item.id} data-checked={item.id === templateId ? 'true' : undefined}>
                 <input
                   type="radio"
                   name={templateGroup}
@@ -217,7 +228,7 @@ export function NewNotebookSheet({
                     setTemplate(item.id);
                   }}
                 />
-                {t(item.label)}
+                <span>{t(item.label)}</span>
               </label>
             ))}
           </fieldset>

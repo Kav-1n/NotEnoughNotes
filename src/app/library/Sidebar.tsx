@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { FolderRecord, TagRecord } from '@/model';
+import { Wordmark } from '@/ui/brand';
 import { Icon, type IconName } from '@/ui/icons';
 import { useOverlayBehavior } from '@/ui/overlays';
 import { Button, IconButton, TagChip } from '@/ui/primitives';
@@ -89,13 +90,14 @@ export function Sidebar({
         break;
       case 'ArrowLeft':
         if (hasChildren && !closed.has(folder.id)) toggle(folder.id);
-        else target = rows.findIndex((row) => row.folder.id === folder.parent);
+        else if (folder.parent !== null)
+          target = rows.findIndex((row) => row.folder.id === folder.parent);
         break;
       default:
         return;
     }
     event.preventDefault();
-    if (target !== undefined)
+    if (target !== undefined && target >= 0)
       treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]')[target]?.focus();
   }
 
@@ -109,11 +111,10 @@ export function Sidebar({
       tabIndex={overlay ? -1 : undefined}
     >
       <nav aria-label={t('library.navLabel')} className={styles.sidebarNav}>
-        {overlay && (
-          <div className={styles.sidebarBrand}>
-            <IconButton icon="x" label={t('library.closeSidebar')} onClick={close} />
-          </div>
-        )}
+        <div className={styles.sidebarBrand}>
+          <Wordmark variant={overlay ? 'compact' : 'inline'} />
+          {overlay && <IconButton icon="x" label={t('library.closeSidebar')} onClick={close} />}
+        </div>
         {search}
         <div className={styles.navViews}>
           {views.map(({ route: target, label, icon }) => {
@@ -148,64 +149,61 @@ export function Sidebar({
           <div role="tree" aria-labelledby={id + '-folders'} ref={treeRef} className={styles.tree}>
             {rows.map(({ folder, level }, index) => {
               const hasChildren = folders.children.has(folder.id);
+              const isClosed = closed.has(folder.id);
               return (
-                <div
+                <button
                   key={folder.id}
-                  role="presentation"
-                  className={styles.treeRow}
+                  className={`${styles.navLink ?? ''} ${styles.treeItem ?? ''}`}
                   style={{
                     marginInlineStart: `calc(var(--space-4) * ${String(Math.min(level - 1, 10))})`,
                   }}
+                  type="button"
+                  role="treeitem"
+                  tabIndex={tabStop === folder.id ? 0 : -1}
+                  aria-level={level}
+                  aria-expanded={hasChildren ? !isClosed : undefined}
+                  aria-selected={folder.id === activeFolder}
+                  onFocus={() => {
+                    setFocused(folder.id);
+                  }}
+                  onKeyDown={(event) => {
+                    handleTreeKey(event, index, folder);
+                  }}
+                  onDragOver={
+                    drop === undefined
+                      ? undefined
+                      : (event) => {
+                          event.preventDefault();
+                        }
+                  }
+                  onDrop={
+                    drop === undefined
+                      ? undefined
+                      : (event) => {
+                          event.preventDefault();
+                          drop(folder);
+                        }
+                  }
+                  onClick={() => {
+                    if (hasChildren && isClosed) toggle(folder.id);
+                    navigate({ kind: 'library', folderId: folder.id });
+                  }}
                 >
-                  <button
-                    className={styles.navLink}
-                    type="button"
-                    role="treeitem"
-                    tabIndex={tabStop === folder.id ? 0 : -1}
-                    aria-level={level}
-                    aria-expanded={hasChildren ? !closed.has(folder.id) : undefined}
-                    aria-selected={folder.id === activeFolder}
-                    onFocus={() => {
-                      setFocused(folder.id);
-                    }}
-                    onKeyDown={(event) => {
-                      handleTreeKey(event, index, folder);
-                    }}
-                    onDragOver={
-                      drop === undefined
-                        ? undefined
-                        : (event) => {
-                            event.preventDefault();
-                          }
-                    }
-                    onDrop={
-                      drop === undefined
-                        ? undefined
-                        : (event) => {
-                            event.preventDefault();
-                            drop(folder);
-                          }
-                    }
-                    onClick={() => {
-                      navigate({ kind: 'library', folderId: folder.id });
-                    }}
-                  >
-                    <Icon name={folder.id === activeFolder ? 'folder-open' : 'folder'} />
-                    <span>{folder.name}</span>
-                  </button>
+                  <Icon name={folder.id === activeFolder ? 'folder-open' : 'folder'} />
+                  <span className={styles.treeLabel}>{folder.name}</span>
                   {hasChildren && (
-                    <IconButton
-                      icon={closed.has(folder.id) ? 'chevron-right' : 'chevron-down'}
-                      label={t(
-                        closed.has(folder.id) ? 'library.expandFolder' : 'library.collapseFolder',
-                        { folder: folder.name },
-                      )}
-                      onClick={() => {
+                    <span
+                      className={styles.treeDisclosure}
+                      aria-hidden="true"
+                      onClick={(event) => {
+                        event.stopPropagation();
                         toggle(folder.id);
                       }}
-                    />
+                    >
+                      <Icon name={isClosed ? 'chevron-right' : 'chevron-down'} size="sm" />
+                    </span>
                   )}
-                </div>
+                </button>
               );
             })}
           </div>

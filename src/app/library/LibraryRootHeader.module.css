@@ -10,6 +10,10 @@
   background: var(--bg-app);
 }
 
+.header[data-pinned='true'] {
+  padding-inline-start: var(--size-edge-band);
+}
+
 :root[data-width='compact'] .header {
   padding-block-start: calc(var(--size-window-controls-h) + var(--space-1));
   padding-inline-start: var(--size-edge-band);

@@ -680,7 +680,7 @@ export const en = {
   // src: docs/design/screens/01-library.md §4.1
   'library.removeTagFilter': 'Clear tag filter',
   // src: docs/design/screens/01-library.md §4.1
-  'library.deleteNowA11y': 'Delete {title} now',
+  'library.deleteNowA11y': 'Delete now, {title}',
   // src: docs/design/screens/01-library.md §4.1
   'library.restoreA11y': 'Restore {title}',
   // src: docs/design/screens/01-library.md §5
@@ -736,9 +736,13 @@ export const en = {
   // src: docs/design/screens/07-search.md §1
   'library.searchLabel': 'Search notebooks',
   // src: docs/design/screens/01-library.md §4.2
-  'library.removeTag': 'Remove tag {tag}',
+  'library.removeTag': '#{tag}, remove tag',
   // src: docs/design/screens/01-library.md §4.3
   'library.emptyFolderNoImport': 'Start a fresh notebook to begin writing.',
+  // src: docs/design/screens/01-library.md §2
+  'library.viewGroupLabel': 'View',
+  // src: docs/design/screens/01-library.md §2
+  'library.actionsGroupLabel': 'Actions',
   // endregion B9
   // region B9b
   // endregion B9b

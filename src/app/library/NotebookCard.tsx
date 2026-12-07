@@ -25,6 +25,7 @@ export function NotebookCard({
   tags,
   now,
   view,
+  folderName,
   problems,
   recovered,
   selected,
@@ -39,6 +40,7 @@ export function NotebookCard({
   readonly tags: ReadonlyMap<string, TagRecord>;
   readonly now: number;
   readonly view: 'grid' | 'list';
+  readonly folderName?: string | undefined;
   readonly problems: NotebookProblems;
   readonly recovered: boolean;
   readonly selected?: boolean | undefined;
@@ -46,7 +48,7 @@ export function NotebookCard({
   readonly options: (event: MouseEvent<HTMLButtonElement>) => void;
   readonly keep: () => void;
   readonly move?: (() => void) | undefined;
-  readonly quarantine: () => void;
+  readonly quarantine: (event: MouseEvent<HTMLButtonElement>) => void;
   readonly drag?: ((event: DragEvent<HTMLElement>) => void) | undefined;
 }) {
   const Thumbnail = useSyncExternalStore(thumbnailProvider.subscribe, thumbnailProvider.get);
@@ -63,7 +65,7 @@ export function NotebookCard({
     text: string;
     icon: IconName;
     tone: 'info' | 'warning' | 'danger';
-    action?: () => void;
+    action?: (event: MouseEvent<HTMLButtonElement>) => void;
     title?: string;
   }[] = [];
   if (problems.readOnly)
@@ -133,8 +135,14 @@ export function NotebookCard({
         <div className={styles.meta}>
           {t('library.pageMeta', { pages: pageCount, edited: relativeEdit(now, editedAt(entry)) })}
         </div>
-        {tagsOnCard.length > 0 && (
+        {(view === 'list' && folderName) || tagsOnCard.length > 0 ? (
           <div className={styles.chips}>
+            {view === 'list' && folderName && (
+              <span className={styles.folderPill}>
+                <Icon name="folder" size="sm" />
+                {folderName}
+              </span>
+            )}
             {tagsOnCard.slice(0, 2).map((tag) => (
               <TagChip key={tag.id} label={tag.name} />
             ))}
@@ -142,7 +150,7 @@ export function NotebookCard({
               <span>{t('library.extraTags', { count: formatNumber(tagsOnCard.length - 2) })}</span>
             )}
           </div>
-        )}
+        ) : null}
         {badges.length > 0 && (
           <div className={styles.chips}>
             {badges.map((badge) =>
