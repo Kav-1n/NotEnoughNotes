@@ -9,7 +9,8 @@ the coordinator moves them to **Resolved**.
 - (B0) Informational `npm audit` reports 4 moderate dev-only advisories (`glob`/`minimatch` inside
   `workbox-build@7.4.1`, pinned by ADR-0005 §1). The production gate (`--omit=dev`, high) reports 0. Re-check at S1.
 - (B3) Auto-Fill Closed Shapes is not built: codec v1 has no fill field (ADR-0003 §3). Needs a codec amendment first.
-- (B3) Pencil tool (codec tool 5) is deferred: B1a has no pencil model. Follow-up: B1a pencil model, then B3x.
+- (B3) Pencil tool (codec tool 5) is deferred: B1a has no pencil model. Follow-up: B1p's pencil model (wave 3b),
+  then B3x.
 - (B3s) WebKit `ClipboardItem` PNG write inside a user gesture is unverified on iPadOS; B3s records the result, Q1
   confirms on a real iPad (unverified).
 - (B4) Page rotation (`page.rotate90`) is not in v1: PRD `PAGE-2` does not ask for it and rotating every stroke,
@@ -33,6 +34,23 @@ the coordinator moves them to **Resolved**.
   B13 adds the WebKit E2E.
 - (B2w) Device settings remove the row when the user selects the current default. That choice follows any later default change (V1).
 - (B2w) Explicit exports and exports from the current route can include trashed notebooks. The last-opened fallback skips them (V1).
+- (B3x) A Study Tape toggle and a move of the same strip made at the same time on two devices resolve
+  last-writer-wins on the whole stroke record (ADR-0003 §2 map semantics), so the strip keeps only one of the two
+  changes. Accepted as B3x's concurrency limit (X4; `B3x.md` item 4).
+- (B3s) Foreign text or HTML pasted on the canvas is not used in v1: canvas paste takes only our own copies (the
+  `data-nen-clip` marker) and image files a paste source accepts; anything else falls through to the internal
+  clipboard or "nothing to paste" (C1 rule 4). Text boxes and inputs still paste text natively.
+- (B3s, B12) WebKit may not fire the native `copy`, `cut` or `paste` event for ⌘C, ⌘X or ⌘V when nothing editable
+  is focused. The keymap still runs `edit.copy`, `edit.cut` and `edit.paste` once per keystroke, and a keyboard
+  paste that no native event claims reads the clipboard like menu Paste (C1 rules 5 and 7).
+- (B6) HEIC and HEIF import is unverified on a real iPad: iPadOS may hand over HEIC or a converted JPEG, and WebKit
+  may not decode HEIC (ADR-0005 §7 accepts it where Safari decodes it). An undecodable file shows the
+  `state.importError` toast. H1 checks HEIC import (ADR-0005, Verification).
+- (B8) With finger drawing on, a finger tap draws, so it cannot seek to a recorded stroke; seeking there uses the
+  player's scrubber (A6). Tap-to-seek on ink needs finger drawing off.
+- (B8) A recording keeps the format the recording browser chose (ADR-0005 §8), so WebM/Opus recorded in Chromium
+  may not play on another device, such as iPadOS Safari (unverified). H1 checks WebM recorded on Chromium played on
+  iPadOS, and MP4 played on Chromium (A2).
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).

@@ -120,9 +120,11 @@
   - Playwright: Zoom-to-content frames all strokes cleanly alongside fixed pages.
   - Playwright: PDF export scales or tiles Whiteboard content without arbitrarily slicing strokes.
 
-### 5.3 Ink, Highlighter, Erasers, Stabilizer & Colours (`INK` — Owners: `B1a`, `B1b`, `B3`, `B12`)
+### 5.3 Ink, Highlighter, Erasers, Stabilizer & Colours (`INK` — Owners: `B1a`, `B1b`, `B3`, `B3x`, `B3e`, `B12`)
 
 > Amended 2026-12-06 (A4 F8): split the retired single ink owner into `B1a` (pure ink math), `B1b` (engine), `B3` (tools and P0 E2E) and `B12` (scribble).
+> Amended 2026-12-07 (wave-3b amendments, B3x scope, X10): `INK-7` and `INK-8` move from `B3` to `B3x`; `INK-10`
+> (`P2`) moves to `B3e`, scheduled after wave 3b.
 
 `B1a` and `B1b` ship the unit and engine tests; `B3` (`INK-1`/`2`/`3`/`5`) and `B12` (`INK-6`) own completion of the P0 end-to-end tests.
 
@@ -150,11 +152,12 @@
   - Vitest + Playwright: Rapid scribble (≥ 3 reversals in 700 ms over ink) erases intersected strokes and discards the scribble; 1 Undo restores them.
   - Vitest: Cursive corpus (`m`, `w`, `t`-crosses, underlines) triggers 0 false-positive erases.
   - Playwright: Enabled by default; disabling in Settings turns it off immediately.
-- **`INK-7` — Active-Recall Tape Tool** (`P1` · `B3`): *As a student, I can mask terms with tap-to-reveal Tape strips for self-testing.*
+- **`INK-7` — Active-Recall Tape Tool** (`P1` · `B3x`): *As a student, I can mask terms with tap-to-reveal Tape
+  strips for self-testing.*
   - Playwright: Draw opaque Tape strips; finger tap toggles reveal/hide; page menu offers Reveal/Hide All.
   - Playwright: Eraser and Lasso manipulate Tape without harming underlying ink.
   - Vitest: Tape state persists cleanly in page Yjs doc.
-- **`INK-8` — Zoom Box Writing** (`P1` · `B3`): *As a writer, I can write neatly in a magnified auto-advancing strip.*
+- **`INK-8` — Zoom Box Writing** (`P1` · `B3x`): *As a writer, I can write neatly in a magnified auto-advancing strip.*
   - Playwright: Writing in docked magnified Zoom Box renders accurately inside the page target box.
   - Playwright: Reaching the right auto-advance zone shifts the target frame right; Return wraps to next line.
   - Playwright: Closing restores full canvas height.
@@ -162,7 +165,8 @@
   - Playwright: Hidden by default; displays live `rAF` Hz, coalesced/predicted counts, JS ms, pen telemetry, and tile MB.
   - Playwright: Uses `pointer-events: none` so it never intercepts input.
   - iPad Check (Q1): Verified live on real iPad without Web Inspector.
-- **`INK-10` — Sticker / Element Library** (`P2` · `B3`): *As a visual thinker, I can save grouped ink/shapes as reusable stamps.*
+- **`INK-10` — Sticker / Element Library** (`P2` · `B3e`): *As a visual thinker, I can save grouped ink/shapes as
+  reusable stamps.*
   - Playwright: Save a lassoed group into Elements and stamp an editable copy onto another notebook.
   - Playwright: Deleting an element leaves existing stamped copies intact.
   - Vitest: Element library serializes and syncs via Drive (`SYNC-2`).
@@ -243,6 +247,9 @@
 
 ### 5.9 Audio Recording & Synced Replay (`AUD` — Owner: `B8`)
 
+> Amended 2026-12-07 (wave-3b amendments, B8 A1): `AUD-3` is `P2` backlog with no owner; `B8` neither blocks nor
+> waits on `B10`.
+
 - **`AUD-1` — Crash-Safe Audio Recording** (`P0` · `B8`): *As a user, I can record while writing knowing a crash loses at most ~1 second.*
   - Playwright: Record, pause, resume, stop, rename, and delete multiple recordings per notebook.
   - Vitest + Playwright: Flushes ~1 s chunks (`timeslice = 1000 ms`) to local storage; simulated crash recovers playable audio up to ≤ 1 s before termination.
@@ -251,7 +258,8 @@
   - Vitest: Strokes written during recording store `recordingId`, `tStart` (ms), and per-point `dt`.
   - Playwright: Playback progressively highlights ink in sync with audio; offers scrubber, ±15 s skip, and speeds `0.5×`, `0.75×`, `1×`, `1.25×`, `1.5×`, `2×`.
   - Playwright: Tapping a recorded stroke seeks immediately to `max(0, tStart - 2000 ms)` (2 s lead-in).
-- **`AUD-3` — On-Device Audio Transcription** (`P2` · `B8`): *As a user, I can transcribe recordings locally so spoken words are searchable offline.*
+- **`AUD-3` — On-Device Audio Transcription** (`P2` · backlog): *As a user, I can transcribe recordings locally so
+  spoken words are searchable offline.*
   - Playwright: Opt-in local speech model transcribes stored audio in a Web Worker with zero network calls.
   - Playwright: Transcript words link to timestamps and index into `SRCH-1`.
   - Playwright: Model download/delete managed cleanly in Settings (`SET-2`).
@@ -564,3 +572,6 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
   `B3s`'s selection bar and `B5`'s format bar (B3-6); page container `role="group"` with the ink in a
   `role="img"` "Handwriting" element and typed text beside it (T11). `PAGE-2` unchanged: no page rotation in v1
   (N7; `KNOWN_ISSUES.md`).
+- 2026-12-07 · coordinator (wave-3b amendments) · §5.3 (`INK-7`, `INK-8`, `INK-10`), §5.9 (`AUD-3`) · `INK-7`
+  and `INK-8` owned by `B3x`; `INK-10` (`P2`) by `B3e`, scheduled after wave 3b (X10); `AUD-3` is `P2` backlog
+  with no owner, and `B8` neither blocks nor waits on `B10` (B8 A1).
