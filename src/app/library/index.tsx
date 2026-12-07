@@ -74,6 +74,7 @@ export { getLibraryActionHandlers, type LibraryActionHandlers } from './actions'
 export {
   registerLibraryExportAction,
   registerLibraryImportAction,
+  type LibraryImportKind,
   registerRestoreFromDriveHandler,
   registerShortcutSheetAction,
   registerThumbnailProvider,
@@ -517,7 +518,7 @@ export default function Library({ route, router }: ScreenComponentProps) {
       },
     ];
     for (const kind of ['pdf', 'images', 'notebook'] as const) {
-      const run = imports?.[kind];
+      const run = imports[kind];
       if (run)
         items.push({
           id: kind + '-import',
@@ -707,7 +708,7 @@ export default function Library({ route, router }: ScreenComponentProps) {
         title={t(folder ? 'library.emptyFolderTitle' : 'library.firstRunTitle')}
         body={
           folder
-            ? t(imports?.pdf ? 'library.emptyFolderBody' : 'library.emptyFolderNoImport')
+            ? t(imports.pdf ? 'library.emptyFolderBody' : 'library.emptyFolderNoImport')
             : t(driveRestore ? 'library.firstRunBody' : 'library.emptyShellBody')
         }
         actions={
@@ -722,7 +723,7 @@ export default function Library({ route, router }: ScreenComponentProps) {
             >
               {t('library.newNotebook')}
             </Button>
-            {folder && imports?.pdf && (
+            {folder && imports.pdf && (
               <Button
                 disabled={!mutable}
                 onClick={() => {
