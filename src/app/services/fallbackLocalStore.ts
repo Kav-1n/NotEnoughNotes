@@ -52,8 +52,9 @@ function cursorFrom<T, Key>(
           value: row,
           continue(nextKey?: Key) {
             if (nextKey !== undefined && compare !== undefined) {
-              while (index < rows.length && compare(keyOf(rows[index]!), nextKey) < 0) {
-                index++;
+              let next = rows[index];
+              while (next !== undefined && compare(keyOf(next), nextKey) < 0) {
+                next = rows[++index];
               }
             }
             return Promise.resolve(step());
