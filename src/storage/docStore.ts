@@ -26,6 +26,7 @@ import {
 } from '@/model';
 import type { DocBroadcast } from './broadcast';
 import { deleteOpsAndDocsInTx, raiseMetaHlcInTx } from './deleteHelpers';
+import { computeRetryBackoffMs } from './localStore';
 import {
   DocNotOpenError,
   type DocRecord,
@@ -63,6 +64,11 @@ export interface DocStore extends DocProvider {
   status(): SaveStatus;
   subscribe(cb: () => void): Unsubscribe;
   subscribeCommitted(cb: (e: CommittedEvent) => void): Unsubscribe;
+  /**
+   * Commits `updateV2` and `mutate(syncRec)` in one `strict` `['ops', 'sync']` transaction,
+   * posts `update` and `committed`, emits `committed`, schedules compaction, and resolves.
+   * In-memory application to a loaded doc follows FIFO per doc behind `gateRemoteApply` (B2-fix Ruling 1).
+   */
   applyRemote(
     docId: DocId | (string & {}),
     updateV2: Uint8Array,
@@ -73,6 +79,10 @@ export interface DocStore extends DocProvider {
   gateRemoteApply(gate: (docId: DocId) => boolean): Unsubscribe;
   isOpen(docId: DocId): boolean;
   compactNow(docId: DocId): Promise<boolean>;
+  /**
+   * `destroy()` commits what is queued but does not wait for it; `await flush()` first when you
+   * need to know it is saved (B2-fix Ruling 7).
+   */
   destroy(): void;
 }
 
@@ -122,12 +132,12 @@ interface TextCoalesceBuffer {
   cancelTimer: TimerCancel;
 }
 
-interface DeferredApplyItem {
-  readonly docId: DocId;
-  readonly updateV2: Uint8Array;
-  readonly origin: typeof REMOTE_ORIGIN | typeof TAB_ORIGIN;
-  readonly arrivedAtMono: number;
-  readonly resolve: () => void;
+interface DeferredDocQueue {
+  readonly items: {
+    readonly updateV2: Uint8Array;
+    readonly origin: typeof REMOTE_ORIGIN | typeof TAB_ORIGIN;
+  }[];
+  readonly firstQueuedAtMono: number;
   cancelForceTimer: TimerCancel | null;
 }
 
@@ -167,6 +177,9 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
   let nextOpSeq = 1;
   let committedUpToSeq = 0;
   let cancelBatchFrame: Unsubscribe | null = null;
+  let cancelCommitRetryTimer: TimerCancel | null = null;
+  let commitFailureAttempt = 0;
+  let commitFailureStreakReported = false;
   let commitLoopRunning = false;
   let cancelErrorWatchdog: TimerCancel | null = null;
   let currentStatus: SaveStatus = 'saved';
@@ -185,7 +198,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
 
   // Text guard (`gateRemoteApply`) state
   const remoteGates = new Set<(docId: DocId) => boolean>();
-  const deferredByDoc = new Map<DocId, DeferredApplyItem[]>();
+  const deferredByDoc = new Map<DocId, DeferredDocQueue>();
   let cancelDeferredFrame: Unsubscribe | null = null;
 
   // Compaction tracking per docId
@@ -278,7 +291,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       return true;
     }
     const deferred = deferredByDoc.get(docId);
-    if (deferred !== undefined && deferred.length > 0) {
+    if (deferred !== undefined && deferred.items.length > 0) {
       return true;
     }
     return false;
@@ -289,7 +302,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
     if (entry === undefined || entry.refCount > 0) {
       return;
     }
-    if (docHasPendingLocalMemoryWork(docId)) {
+    if (isStoreClosed() || docHasPendingLocalMemoryWork(docId)) {
       return;
     }
     loaded.delete(docId);
@@ -318,6 +331,25 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
     }
   }
 
+  function markDocCorruptAndReadOnly(docId: DocId, reason: string): void {
+    corruptDocs.add(docId);
+    readOnlyDocs.add(docId);
+    const idleTimer = compactionIdleTimers.get(docId);
+    if (idleTimer !== undefined) {
+      idleTimer();
+      compactionIdleTimers.delete(docId);
+    }
+    try {
+      options.onProblem?.({
+        code: 'storage.corruptDoc',
+        docId,
+        reason,
+      });
+    } catch {
+      // Problem listener errors never interrupt apply queues.
+    }
+  }
+
   function applyExternalUpdateInMemory(
     docId: DocId,
     updateV2: Uint8Array,
@@ -332,13 +364,10 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       observeDocHlcFields(entry.doc, hlc);
       checkSchemaReadOnlyAfterApply(docId, entry.doc);
     } catch (err: unknown) {
-      corruptDocs.add(docId);
-      readOnlyDocs.add(docId);
-      options.onProblem?.({
-        code: 'storage.corruptDoc',
+      markDocCorruptAndReadOnly(
         docId,
-        reason: err instanceof Error ? err.message : 'Failed to decode incoming Yjs V2 update.',
-      });
+        err instanceof Error ? err.message : 'Failed to decode incoming Yjs V2 update.',
+      );
     }
     maybeUnloadZeroRefDoc(docId);
   }
@@ -348,45 +377,60 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       return false;
     }
     for (const gate of remoteGates) {
-      if (gate(docId)) {
-        return true;
+      try {
+        if (gate(docId)) {
+          return true;
+        }
+      } catch (err: unknown) {
+        options.onCallbackError?.(err);
       }
     }
     return false;
   }
 
+  function drainDeferredQueueForDoc(docId: DocId): void {
+    const queue = deferredByDoc.get(docId);
+    if (queue === undefined) {
+      return;
+    }
+    queue.cancelForceTimer?.();
+    queue.cancelForceTimer = null;
+
+    if (!loaded.has(docId)) {
+      deferredByDoc.delete(docId);
+      return;
+    }
+
+    while (queue.items.length > 0) {
+      if (!loaded.has(docId)) {
+        break;
+      }
+      const head = queue.items.shift();
+      if (head === undefined) {
+        break;
+      }
+      applyExternalUpdateInMemory(docId, head.updateV2, head.origin);
+    }
+
+    if (queue.items.length === 0 || !loaded.has(docId)) {
+      deferredByDoc.delete(docId);
+      maybeUnloadZeroRefDoc(docId);
+    }
+  }
+
   function flushReadyDeferredUpdates(): void {
     const nowMono = monotonicNow(clock);
-    for (const [docId, list] of [...deferredByDoc.entries()]) {
+    for (const [docId, queue] of [...deferredByDoc.entries()]) {
       if (!loaded.has(docId)) {
-        // Doc unloaded: settle waiters cleanly (ops already durable in IndexedDB).
+        queue.cancelForceTimer?.();
+        queue.cancelForceTimer = null;
         deferredByDoc.delete(docId);
-        for (const item of list) {
-          item.cancelForceTimer?.();
-          item.cancelForceTimer = null;
-          item.resolve();
-        }
         continue;
       }
 
-      const guarded = isDocGuarded(docId);
-      while (list.length > 0) {
-        const head = list[0];
-        if (head === undefined) break;
-        const expired = nowMono - head.arrivedAtMono >= TEXT_GUARD_MAX_WAIT_MS;
-        if (guarded && !expired) {
-          break;
-        }
-        list.shift();
-        head.cancelForceTimer?.();
-        head.cancelForceTimer = null;
-        applyExternalUpdateInMemory(docId, head.updateV2, head.origin);
-        head.resolve();
-      }
-
-      if (list.length === 0) {
-        deferredByDoc.delete(docId);
-        maybeUnloadZeroRefDoc(docId);
+      const expired = nowMono - queue.firstQueuedAtMono >= TEXT_GUARD_MAX_WAIT_MS;
+      if (!isDocGuarded(docId) || expired) {
+        drainDeferredQueueForDoc(docId);
       }
     }
 
@@ -402,43 +446,53 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
     docId: DocId,
     updateV2: Uint8Array,
     origin: typeof REMOTE_ORIGIN | typeof TAB_ORIGIN,
-  ): Promise<void> {
-    if (!loaded.has(docId)) {
-      return Promise.resolve();
-    }
-    if (!isDocGuarded(docId)) {
-      applyExternalUpdateInMemory(docId, updateV2, origin);
-      return Promise.resolve();
+  ): void {
+    if (destroyed || !loaded.has(docId)) {
+      return;
     }
 
-    return new Promise<void>((resolve) => {
-      const arrivedAtMono = monotonicNow(clock);
-      const item: DeferredApplyItem = {
-        docId,
-        updateV2: new Uint8Array(updateV2),
-        origin,
-        arrivedAtMono,
-        resolve,
+    // Drain ready queued items first so a new update NEVER applies ahead of already-queued items!
+    const existingQueue = deferredByDoc.get(docId);
+    if (existingQueue !== undefined) {
+      const expired =
+        monotonicNow(clock) - existingQueue.firstQueuedAtMono >= TEXT_GUARD_MAX_WAIT_MS;
+      if (!isDocGuarded(docId) || expired) {
+        drainDeferredQueueForDoc(docId);
+      }
+    }
+
+    if (!loaded.has(docId)) {
+      return;
+    }
+
+    const stillQueued = deferredByDoc.get(docId);
+    if (stillQueued === undefined && !isDocGuarded(docId)) {
+      applyExternalUpdateInMemory(docId, updateV2, origin);
+      return;
+    }
+
+    const copy = new Uint8Array(updateV2);
+    if (stillQueued !== undefined) {
+      stillQueued.items.push({ updateV2: copy, origin });
+    } else {
+      const queue: DeferredDocQueue = {
+        items: [{ updateV2: copy, origin }],
+        firstQueuedAtMono: monotonicNow(clock),
         cancelForceTimer: null,
       };
-
-      item.cancelForceTimer = scheduleClockTimer(clock, TEXT_GUARD_MAX_WAIT_MS, () => {
-        item.cancelForceTimer = null;
+      queue.cancelForceTimer = scheduleClockTimer(clock, TEXT_GUARD_MAX_WAIT_MS, () => {
+        queue.cancelForceTimer = null;
         flushReadyDeferredUpdates();
       });
+      deferredByDoc.set(docId, queue);
+    }
 
-      let list = deferredByDoc.get(docId);
-      if (list === undefined) {
-        list = [];
-        deferredByDoc.set(docId, list);
-      }
-      list.push(item);
-
-      cancelDeferredFrame ??= frames.request(() => {
+    if (cancelDeferredFrame === null && !isDestroyed()) {
+      cancelDeferredFrame = frames.request(() => {
         cancelDeferredFrame = null;
         flushReadyDeferredUpdates();
       });
-    });
+    }
   }
 
   function scheduleCompactionCheck(docId: DocId, addedCount: number): void {
@@ -745,14 +799,48 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
           break;
         }
       }
+    } catch {
+      // Background compaction never rejects (B2-fix Ruling 2).
+      return false;
     } finally {
       compactingDocs.delete(docId);
     }
     return anyCommitted;
   }
 
+  function stashOpsOnClosedStore(extraBatch?: readonly QueuedOp[]): void {
+    if (extraBatch !== undefined) {
+      for (const op of extraBatch) {
+        let list = unsavedAfterClose.get(op.docId);
+        if (list === undefined) {
+          list = [];
+          unsavedAfterClose.set(op.docId, list);
+        }
+        list.push(op.u);
+      }
+    }
+    for (const op of pendingOps.splice(0, pendingOps.length)) {
+      let list = unsavedAfterClose.get(op.docId);
+      if (list === undefined) {
+        list = [];
+        unsavedAfterClose.set(op.docId, list);
+      }
+      list.push(op.u);
+    }
+  }
+
   function scheduleBatchCommit(): void {
-    if (commitLoopRunning || pendingOps.length === 0 || store.closed) {
+    if (commitLoopRunning || cancelCommitRetryTimer !== null || pendingOps.length === 0) {
+      return;
+    }
+    if (isStoreClosed()) {
+      stashOpsOnClosedStore();
+      updateStatusAndWatchdog();
+      settleFlushWaiters();
+      return;
+    }
+    if (destroyed) {
+      void runCommitLoop();
       return;
     }
     cancelBatchFrame ??= frames.request(() => {
@@ -797,10 +885,26 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
     if (commitLoopRunning) {
       return;
     }
+    if (cancelCommitRetryTimer !== null) {
+      const cancelRetry = cancelCommitRetryTimer;
+      cancelCommitRetryTimer = null;
+      cancelRetry();
+    }
+    if (isStoreClosed()) {
+      stashOpsOnClosedStore();
+      updateStatusAndWatchdog();
+      settleFlushWaiters();
+      return;
+    }
     commitLoopRunning = true;
 
     try {
-      while (pendingOps.length > 0 && !isStoreClosed()) {
+      while (pendingOps.length > 0) {
+        if (isStoreClosed()) {
+          stashOpsOnClosedStore();
+          break;
+        }
+
         const batch = pendingOps.splice(0, pendingOps.length);
         inFlightBatch = batch;
         updateStatusAndWatchdog();
@@ -826,32 +930,46 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
         } catch (err: unknown) {
           if (err instanceof StoreClosedError || isStoreClosed()) {
             // Preserve unsaved updates in memory so `exportState` (D7) keeps every stroke.
-            for (const op of batch) {
-              let list = unsavedAfterClose.get(op.docId);
-              if (list === undefined) {
-                list = [];
-                unsavedAfterClose.set(op.docId, list);
-              }
-              list.push(op.u);
-            }
-            for (const op of pendingOps.splice(0, pendingOps.length)) {
-              let list = unsavedAfterClose.get(op.docId);
-              if (list === undefined) {
-                list = [];
-                unsavedAfterClose.set(op.docId, list);
-              }
-              list.push(op.u);
-            }
+            stashOpsOnClosedStore(batch);
             inFlightBatch = null;
             updateStatusAndWatchdog();
             settleFlushWaiters();
             return;
           }
-          // Put batch back at the front and retry if somehow non-StoreClosedError escaped.
+
+          // Non-transient error escaped `LocalStore.tx`: never rethrow or drop data (B2-fix Ruling 2).
           pendingOps.unshift(...batch);
           inFlightBatch = null;
-          throw err;
+
+          const errName =
+            typeof err === 'object' && err !== null && 'name' in err
+              ? (err as { readonly name?: unknown }).name
+              : undefined;
+          if (!commitFailureStreakReported && errName !== 'QuotaExceededError') {
+            commitFailureStreakReported = true;
+            const failedDocIds = [...new Set(batch.map((op) => op.docId))];
+            try {
+              options.onProblem?.({
+                code: 'storage.writeFailed',
+                docIds: failedDocIds,
+                error: err,
+              });
+            } catch {
+              // Listener errors never block commit recovery.
+            }
+          }
+
+          const delay = computeRetryBackoffMs(commitFailureAttempt++, Math.random());
+          cancelCommitRetryTimer = scheduleClockTimer(clock, delay, () => {
+            cancelCommitRetryTimer = null;
+            void runCommitLoop();
+          });
+          updateStatusAndWatchdog();
+          return;
         }
+
+        commitFailureAttempt = 0;
+        commitFailureStreakReported = false;
 
         const maxSeqInBatch = batch[batch.length - 1]?.seq ?? committedUpToSeq;
         committedUpToSeq = Math.max(committedUpToSeq, maxSeqInBatch);
@@ -905,8 +1023,13 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
         updateStatusAndWatchdog();
         settleFlushWaiters();
       }
+    } catch {
+      // Defensive outer guard: `runCommitLoop` never ends in an unhandled rejection (B2-fix Ruling 2).
     } finally {
       commitLoopRunning = false;
+      if (isStoreClosed() && pendingOps.length > 0) {
+        stashOpsOnClosedStore();
+      }
       updateStatusAndWatchdog();
       settleFlushWaiters();
     }
@@ -1052,8 +1175,85 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
     }
 
     if (loaded.has(msg.docId)) {
-      void enqueueOrApplyInMemory(msg.docId, msg.updateV2, TAB_ORIGIN);
+      enqueueOrApplyInMemory(msg.docId, msg.updateV2, TAB_ORIGIN);
     }
+  });
+
+  // One `compaction`-lane task per session to check leftover stored ops on unloaded docs (B2 §5, B2-fix Ruling 5).
+  let cancelBootScanTimer: TimerCancel | null = scheduleClockTimer(clock, 1, () => {
+    cancelBootScanTimer = null;
+    if (isDestroyed() || isStoreClosed()) {
+      return;
+    }
+    void scheduler
+      .enqueue({
+        lane: 'compaction',
+        label: 'docstore.bootCompactionScan',
+        run(): boolean {
+          if (isDestroyed() || isStoreClosed()) {
+            return false;
+          }
+          void (async () => {
+            try {
+              const candidateDocIds = await store.tx(['ops'], 'readonly', async (tx) => {
+                const found: DocId[] = [];
+                const byDoc = tx.objectStore('ops').index('byDoc');
+                let cursor = await byDoc.openKeyCursor(null, 'nextunique');
+                while (cursor !== null) {
+                  const rawDocId = cursor.key[0];
+                  const parsed = parseDocId(rawDocId);
+                  if (parsed !== null) {
+                    found.push(parsed.docId);
+                  }
+                  cursor = await cursor.continue([rawDocId, Number.MAX_VALUE]);
+                }
+                return found;
+              });
+
+              for (const docId of candidateDocIds) {
+                if (isDestroyed() || isStoreClosed()) {
+                  return;
+                }
+                await scheduler.enqueue({
+                  lane: 'compaction',
+                  label: 'docstore.bootCompactionCheck',
+                  run(): boolean {
+                    return false;
+                  },
+                });
+                if (
+                  isDestroyed() ||
+                  isStoreClosed() ||
+                  isDocReadOnlyInternal(docId) ||
+                  corruptDocs.has(docId) ||
+                  uncompactedCountEstimate.has(docId)
+                ) {
+                  continue;
+                }
+                const count = await store.tx(['ops'], 'readonly', async (tx) => {
+                  const range = IDBKeyRange.bound([docId, 0], [docId, Number.MAX_SAFE_INTEGER]);
+                  return tx.objectStore('ops').index('byDoc').count(range);
+                });
+                if (
+                  count > 0 &&
+                  !isDestroyed() &&
+                  !isStoreClosed() &&
+                  !uncompactedCountEstimate.has(docId)
+                ) {
+                  uncompactedCountEstimate.set(docId, count);
+                  scheduleCompactionCheck(docId, 0);
+                }
+              }
+            } catch {
+              // Best-effort startup check; closed/aborted store never rejects.
+            }
+          })();
+          return false;
+        },
+      })
+      .catch(() => {
+        /* aborted or closed */
+      });
   });
 
   async function flushInternal(): Promise<void> {
@@ -1063,7 +1263,20 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       cancelBatchFrame = null;
       cancel();
     }
-    if (pendingOps.length > 0 && !commitLoopRunning && !store.closed) {
+    if (cancelCommitRetryTimer !== null) {
+      const cancelRetry = cancelCommitRetryTimer;
+      cancelCommitRetryTimer = null;
+      cancelRetry();
+    }
+    if (isStoreClosed()) {
+      if (pendingOps.length > 0) {
+        stashOpsOnClosedStore();
+        updateStatusAndWatchdog();
+      }
+      settleFlushWaiters();
+      return;
+    }
+    if (pendingOps.length > 0 && !commitLoopRunning) {
       void runCommitLoop();
     }
     if (pendingOps.length === 0 && inFlightBatch === null) {
@@ -1080,6 +1293,9 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
 
   return {
     async open(id: DocId): Promise<Y.Doc> {
+      if (destroyed) {
+        throw new StoreClosedError('DocStore has been destroyed.');
+      }
       const parsed = parseDocId(id);
       if (parsed === null) {
         throw new UnknownDocKindError(id);
@@ -1156,6 +1372,12 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
             });
           }
 
+          if (isDestroyed()) {
+            opening.delete(id);
+            doc.destroy();
+            throw new StoreClosedError('DocStore has been destroyed.');
+          }
+
           // Attach persistence listener BEFORE running migrations so `'system'` migration updates persist to `ops`.
           const detachUpdateListener = attachPersistenceToDoc(id, doc);
 
@@ -1179,16 +1401,12 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
 
           // Apply any sibling-tab updates queued while `open(id)` was loading.
           for (const tabUpdate of openState.queuedTabUpdates) {
-            void enqueueOrApplyInMemory(id, tabUpdate, TAB_ORIGIN);
+            enqueueOrApplyInMemory(id, tabUpdate, TAB_ORIGIN);
           }
 
           uncompactedCountEstimate.set(id, stored.opRecs.length);
-          if (
-            stored.opRecs.length >= COMPACTION_OP_THRESHOLD &&
-            !isDocReadOnlyInternal(id) &&
-            !corruptDocs.has(id)
-          ) {
-            void triggerCompaction(id);
+          if (stored.opRecs.length > 0 && !isDocReadOnlyInternal(id) && !corruptDocs.has(id)) {
+            scheduleCompactionCheck(id, 0);
           }
 
           if (parsed.kind === 'pg' && !isDocReadOnlyInternal(id) && !corruptDocs.has(id)) {
@@ -1377,9 +1595,9 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
             { durability: 'strict' },
           );
 
-          // Apply in memory (respecting `gateRemoteApply` up to 2 s when loaded and known kind).
+          // Queue or apply in memory (FIFO per doc behind `gateRemoteApply`, never awaited — B2-fix Ruling 1).
           if (isDocId(docId) && loaded.has(docId)) {
-            await enqueueOrApplyInMemory(docId, copy, REMOTE_ORIGIN);
+            enqueueOrApplyInMemory(docId, copy, REMOTE_ORIGIN);
           }
 
           if (isDocId(docId)) {
@@ -1418,11 +1636,13 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
           syncRec !== undefined && isHlc(syncRec.lastLocalAt) ? syncRec.lastLocalAt : null;
 
         const range = IDBKeyRange.bound([docId, 0], [docId, Number.MAX_SAFE_INTEGER]);
-        const ops = await tx.objectStore('ops').index('byDoc').getAll(range);
-        for (const op of ops) {
+        let cursor = await tx.objectStore('ops').index('byDoc').openCursor(range);
+        while (cursor !== null) {
+          const op = cursor.value;
           if (op.userEdit && isHlc(op.at)) {
             best = maxHlc(best, op.at);
           }
+          cursor = await cursor.continue();
         }
         return best;
       });
@@ -1434,29 +1654,54 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       if (loadedEntry !== undefined && isDocId(docId)) {
         const inMemoryState = Y.encodeStateAsUpdateV2(loadedEntry.doc);
         const deferred = deferredByDoc.get(docId);
-        if (deferred === undefined || deferred.length === 0) {
+        if (deferred === undefined || deferred.items.length === 0) {
           return inMemoryState;
         }
-        return Y.mergeUpdatesV2([inMemoryState, ...deferred.map((d) => d.updateV2)]);
+        return Y.mergeUpdatesV2([inMemoryState, ...deferred.items.map((d) => d.updateV2)]);
       }
 
       const unsavedClosed = isDocId(docId) ? unsavedAfterClose.get(docId) : undefined;
-
-      const stored = await store.tx(['docs', 'ops'], 'readonly', async (tx) => {
-        const docRec = await tx.objectStore('docs').get(docId);
-        const range = IDBKeyRange.bound([docId, 0], [docId, Number.MAX_SAFE_INTEGER]);
-        const opRecs = await tx.objectStore('ops').index('byDoc').getAll(range);
-        return { docRec, opRecs };
-      });
+      const queuedForDoc: Uint8Array[] = [];
+      if (isDocId(docId)) {
+        if (inFlightBatch !== null) {
+          for (const op of inFlightBatch) {
+            if (op.docId === docId) {
+              queuedForDoc.push(op.u);
+            }
+          }
+        }
+        for (const op of pendingOps) {
+          if (op.docId === docId) {
+            queuedForDoc.push(op.u);
+          }
+        }
+      }
 
       const parts: Uint8Array[] = [];
-      if (stored.docRec?.state instanceof Uint8Array) {
-        parts.push(stored.docRec.state);
-      }
-      for (const op of stored.opRecs) {
-        if (op.u instanceof Uint8Array) {
-          parts.push(op.u);
+      if (!isStoreClosed()) {
+        try {
+          const stored = await store.tx(['docs', 'ops'], 'readonly', async (tx) => {
+            const docRec = await tx.objectStore('docs').get(docId);
+            const range = IDBKeyRange.bound([docId, 0], [docId, Number.MAX_SAFE_INTEGER]);
+            const opRecs = await tx.objectStore('ops').index('byDoc').getAll(range);
+            return { docRec, opRecs };
+          });
+          if (stored.docRec?.state instanceof Uint8Array) {
+            parts.push(stored.docRec.state);
+          }
+          for (const op of stored.opRecs) {
+            if (op.u instanceof Uint8Array) {
+              parts.push(op.u);
+            }
+          }
+        } catch (err: unknown) {
+          if (!(err instanceof StoreClosedError) && !isStoreClosed()) {
+            throw err;
+          }
         }
+      }
+      if (queuedForDoc.length > 0) {
+        parts.push(...queuedForDoc);
       }
       if (unsavedClosed !== undefined) {
         parts.push(...unsavedClosed);
@@ -1507,6 +1752,8 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       if (destroyed) {
         return;
       }
+      // Drain every coalescing text buffer into `pendingOps` BEFORE tearing down docs (B2-fix Ruling 7).
+      drainAllTextBuffers();
       destroyed = true;
       unsubVersionChange();
       unsubBroadcast();
@@ -1514,6 +1761,14 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       if (cancelBatchFrame !== null) {
         cancelBatchFrame();
         cancelBatchFrame = null;
+      }
+      if (cancelBootScanTimer !== null) {
+        cancelBootScanTimer();
+        cancelBootScanTimer = null;
+      }
+      if (cancelCommitRetryTimer !== null) {
+        cancelCommitRetryTimer();
+        cancelCommitRetryTimer = null;
       }
       if (cancelErrorWatchdog !== null) {
         cancelErrorWatchdog();
@@ -1527,16 +1782,10 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
         cancelIdle();
       }
       compactionIdleTimers.clear();
-      for (const buf of textBuffers.values()) {
-        buf.cancelTimer();
-      }
-      textBuffers.clear();
 
-      for (const list of deferredByDoc.values()) {
-        for (const item of list) {
-          item.cancelForceTimer?.();
-          item.resolve();
-        }
+      for (const queue of deferredByDoc.values()) {
+        queue.cancelForceTimer?.();
+        queue.cancelForceTimer = null;
       }
       deferredByDoc.clear();
 
@@ -1549,6 +1798,15 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       statusEmitter.clear();
       committedEmitter.clear();
       beforeFlushListeners.clear();
+
+      if (isStoreClosed()) {
+        stashOpsOnClosedStore();
+        settleFlushWaiters();
+        return;
+      }
+      if (pendingOps.length > 0 && !commitLoopRunning) {
+        void runCommitLoop();
+      }
       settleFlushWaiters();
     },
   };

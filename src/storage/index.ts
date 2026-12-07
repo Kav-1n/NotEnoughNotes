@@ -83,6 +83,8 @@ export {
   type PendingUpload,
   type PersistenceRecord,
   PurgeInvalidError,
+  type PurgeRecoveryMetaEntry,
+  type PurgeRecoveryMetaMap,
   type SeedMetaKey,
   type SeedMetaRecord,
   STORE_NAMES,
