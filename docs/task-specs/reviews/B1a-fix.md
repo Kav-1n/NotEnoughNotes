@@ -117,3 +117,72 @@ Add a `## Review fixes` section to `docs/notes/B1a.md` with all of the following
 
 Commit on `Kav1n/b1a-ink-math` with clear messages, then send `worker_done` with the final commit hash. The reviewer
 re-checks the fixes afterwards.
+
+## Re-check rulings (2026-12-07, second round)
+
+The re-check (`docs/notes/B1a-review.md` § Re-check, commit `8290804`) met C1 and Rulings 2–5, 7 and 8. Ruling 6 is
+not met (Issue R1, minor); R2 and R3 are nits. All three are required before merge.
+
+### R1 — every exported shapes function is safe on any finite input (completes Ruling 6)
+
+A `ShapeFit` that `isValidShape` accepts must always be drawable, sampleable and encodable.
+
+1. `isValidShape` (`src/ink/stroke.ts`) accepts a fit only when the kind and count are valid, every parameter is
+   finite as f32 (`Number.isFinite(Math.fround(v))`), rectangle and ellipse sizes are ≥ 0, and every point the fit
+   draws lies within ±`MAX_ABS_POSITION`. Check that bound without trigonometry, on the f32-rounded parameters: each
+   point pair for line, polyline, triangle and polygon; `|cx| + (w + h) / 2` and `|cy| + (w + h) / 2` for a
+   rectangle; `|cx| + max(rx, ry)` and `|cy| + max(rx, ry)` for an ellipse. Import `MAX_ABS_POSITION` without an
+   import cycle (if needed, move it to a leaf module and re-export it under its current name and path).
+2. The codec uses this one predicate: the encoder's shape invariant and the decoder's `bad-shape` check both call
+   `isValidShape`. The version stays 1 (pre-H1 rule); the codec vectors must still pass unchanged.
+3. `recognizeShape` returns `null` when any finite input sample has |x| or |y| above `MAX_ABS_POSITION`;
+   `straightLine` does the same for its two endpoints. Both keep the final `valid(...)` filter.
+4. `shapeVertices(f, spacing)` returns `[]` for a fit that fails `isValidShape`. A `spacing` that is not finite and
+   above 0 becomes `SHAPE_CONFIG.sampleSpacing`. Ellipse `steps` are capped at `MAX_SAMPLES - 2`. Say both in the
+   JSDoc.
+5. `shapeSamples(f, raw)` returns `StrokeData | null`: `null` for a fit that fails `isValidShape` or a non-finite
+   perimeter. Every sample position goes through `clampPosition` (a no-op in range, so outputs for in-range fits stay
+   bit-identical; it absorbs trigonometric rounding at the bound). Update the JSDoc and `src/ink/README.md`. I add
+   the `null` handling to the B3 and B3s specs (keep the raw or the previous stroke).
+6. `bakeTransform` keeps the baked shape only if it passes `isValidShape`; otherwise it drops `shape` (the samples
+   stay the truth, as erase already does). Confirm that baked sample positions are clamped to ±`MAX_ABS_POSITION`;
+   if they are not, clamp them as erase does.
+7. Tests in `src/ink/shapes/shapes.test.ts` (and `src/ink/transform.test.ts` for item 6). Each must fail fast on
+   `b05e76b`. Never write a test that hangs on the old code: for example, assert `recognizeShape(circle1e20) === null`
+   and `isValidShape(oldFit) === false` instead of calling `shapeVertices` on the old fit. Cover:
+   - the reviewer's repros: the 1e20 circle, ellipse `[0, 0, 1e308, 1e308, 0]` and line `[-1e308, 0, 1e308, 0]`;
+   - bound cases: an f32 overflow (`1e39`), an ellipse and a rectangle just past the bound, a line exactly at
+     ±`MAX_ABS_POSITION` (valid), and a valid ellipse touching the bound whose `shapeSamples` output encodes;
+   - `shapeVertices` with spacing `0`, `-1`, `NaN`, `Infinity` and `1e-300` finishes and returns at most
+     `MAX_SAMPLES - 1` vertices;
+   - the property (`±1e300`, `1e-300`, mixed scales, `Number.MAX_VALUE`, values straddling ±`MAX_ABS_POSITION`) and
+     the 70,000-sample stroke both exercise all five functions. `recognizeShape` and `straightLine` return `null` or
+     a fit that passes `isValidShape`. For every non-null fit, `shapeVertices` returns at most `MAX_SAMPLES` finite
+     vertices, and `shapeSamples` returns a stroke that passes `assertValidStroke`, has at most `MAX_SAMPLES` samples
+     and survives `encodeStroke` then `decodeStroke`. `snapAngle` with extreme finite angles, targets and tolerances
+     returns the angle or one of the targets, and returns a non-finite angle unchanged;
+   - a shaped stroke under a `1e30` scale bakes to an encodable stroke with no shape.
+
+### R2 — the Issue 4 tests must catch the old defect (nit, required)
+
+In `src/ink/transform.test.ts`, make the endNoise test fail on `d7732c9`'s `core.ts`: assert that both outlines keep
+more than 26 vertices, or test at width 4, where the bound is below the jump. Add the reviewer's deterministic
+gentle-bend case: `tool: 3`, `width: 16`, `stabiliser: 0`, `x: [0, 20, 24.75, 45, 65]`, `y: [0, 0, 3, 0, 0]`, matrix
+`[cos 0.19, sin 0.19, −sin 0.19, cos 0.19, 0.1, −0.1]`, distance `3.7904 pt`. Prove with mutation probes that the
+endNoise test fails on `d7732c9`'s `core.ts` and that the new case fails when `width × smoothing` is removed from
+`equivarianceBound`.
+
+### R3 — the fdlibm commit (nit, required)
+
+In `src/ink/detmath.ts` and `THIRD_PARTY_LICENSES.md` §4, replace "(the exact commit is unverified)" with FreeBSD
+commit `0dd5a5603e7a33d976f8e6015620bbc79839c609` for `lib/msun/src/k_sin.c` and `k_cos.c`. Note that the reviewer
+verified it through the GitHub commits API on 2026-12-07.
+
+### Proof required (second round)
+
+Add a `## Re-check fixes` section to `docs/notes/B1a.md` with all of the following:
+
+- A table: R1 items 1–7, R2 and R3 → files → tests → mutation-probe result on `b05e76b` (or `d7732c9` for R2).
+- Confirmation that `OUTLINE_GOLDEN`, the codec vectors and the adaptive golden check are unchanged.
+- The `shapeSamples` return-type change, worded for B3 and B3s.
+- The tail of one full, clean `npm run ci` at the final commit (all 9 stages; `E2E_WORKERS=2`, `E2E_PORT=5870`).

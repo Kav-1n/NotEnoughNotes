@@ -1,0 +1,91 @@
+import { useId, useRef, type JSX, type ReactNode } from 'react';
+import { Button } from '@/ui/primitives';
+import { t } from '@/ui/strings';
+import { useOverlayBehavior } from './OverlayHost';
+import styles from './Overlays.module.css';
+
+export interface DialogProps {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly onConfirm: () => void;
+  readonly title: string;
+  readonly body: ReactNode;
+  readonly confirmLabel: string;
+  readonly cancelLabel?: string;
+  readonly destructive?: boolean;
+  readonly className?: string;
+}
+
+export function Dialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  body,
+  confirmLabel,
+  cancelLabel = t('common.cancel'),
+  destructive = false,
+  className,
+}: DialogProps): JSX.Element | null {
+  const id = useId();
+  const titleId = `${id}-title`;
+  const descId = `${id}-desc`;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+
+  // Destructive dialogs place initial focus on the safe Cancel button (components.md §2.5, ia.md S7/S16)
+  useOverlayBehavior({
+    id,
+    open,
+    onClose,
+    containerRef,
+    initialFocusRef: destructive ? cancelBtnRef : undefined,
+    trapFocus: true,
+  });
+
+  if (!open) {
+    return null;
+  }
+
+  return (
+    <div
+      className={[styles.scrim, styles.scrimModal].join(' ')}
+      onMouseDown={(ev) => {
+        if (ev.target === ev.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        ref={containerRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
+        tabIndex={-1}
+        className={[styles.dialog, className ?? ''].filter(Boolean).join(' ')}
+      >
+        <h2 id={titleId} className={styles.dialogTitle}>
+          {title}
+        </h2>
+        <div id={descId} className={styles.dialogBody}>
+          {body}
+        </div>
+        <div className={styles.dialogActions}>
+          <Button ref={cancelBtnRef} variant="secondary" onClick={onClose}>
+            {cancelLabel}
+          </Button>
+          <Button
+            variant={destructive ? 'dangerSolid' : 'primary'}
+            onClick={() => {
+              onConfirm();
+              onClose();
+            }}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

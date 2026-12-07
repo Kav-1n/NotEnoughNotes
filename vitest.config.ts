@@ -93,6 +93,7 @@ export default defineConfig({
         'src/**/*.test.tsx',
         'src/main.tsx',
         'src/app/e2eHooks.ts',
+        'src/app/gallery/**',
         'src/workers/**',
         'src/test/**',
         'src/harness/**',

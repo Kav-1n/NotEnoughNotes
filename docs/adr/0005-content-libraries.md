@@ -111,7 +111,7 @@ Rules:
 - **Text:** `getTextContent()` runs at idle after import. Words with bounding boxes in page pt are stored in IDB
   `derived` (keyed by blob hash and page index; rebuildable, not synced) and feed search (§5) and hit highlighting.
 - **Links and outline (P1):** link annotations from `getAnnotations()` allow only `http:`, `https:`, `mailto:` and
-  internal destinations. A finger tap or the hand tool activates them, never the Pencil; external links open only
+  internal destinations. A finger tap activates them, never the Pencil; external links open only
   after a confirm chip that shows the host.
 - **Encrypted PDFs:** pdf.js's `onPassword` callback opens a password sheet. The password stays in memory for the
   session only (never stored, never synced) and is asked for again in a new session or on another device. The stored
@@ -172,16 +172,21 @@ Rules:
 > Amended 2026-12-06 (A4 F1): `ySyncPluginKey` is registered through the origin registry when the text chunk loads.
 > Amended 2026-12-06 (A4 F3): item `edits` per typing burst; a causally deleted focused box unmounts without a blur write.
 > Amended 2026-12-06 (A4 F9): KaTeX font exclusion uses the WOFF2-only precache pattern, `globIgnores` if WOFF1 is ever added.
+> Amended 2026-12-07 (wave-3a amendments, T16, T12, B2 Amendment 7, J5): mandatory `onInvalidContent`; TipTap and
+> ProseMirror only in the lazy chunk; the flush stamp comes from `onBeforeFlush`; links open by finger from the chip.
 
 - A text box's content is a `Y.XmlFragment` in its page doc (ADR-0003). Only the **focused** box has a live editor:
   an imperative `new Editor({ element, extensions, injectCSS: false })` from `@tiptap/core`, mounted by the text-box
   component through a ref and destroyed on blur after its last transaction. Every other box is drawn by the static
   renderer. Only the focused box is `contenteditable`, so Scribble and the loupe never act on other boxes
   (ADR-0001).
-- **Yjs binding:** a small in-house extension adds `ySyncPlugin(fragment)` from `@tiptap/y-tiptap`. There is no
-  `yUndoPlugin`; StarterKit runs with its undo/redo extension disabled (`undoRedo: false`; B5 confirms the option
-  name in the installed version). Undo is the notebook's single history (`NotebookHistory`, ADR-0003), which tracks
-  `ySyncPluginKey` as an origin, so typing and ink share one undo stack. `features/text` calls
+- **Yjs binding:** a small in-house extension adds `ySyncPlugin(fragment, { onInvalidContent })` from
+  `@tiptap/y-tiptap`; `onInvalidContent` is mandatory, because without it y-tiptap deletes shared content that does
+  not fit the schema (verified in 3.3.1). On that callback the text feature stops editing, shows the static view and
+  locks the box until its fragment changes; a box whose fragment holds an unknown node or mark name is never opened
+  for editing. There is no `yUndoPlugin`; StarterKit runs with its undo/redo extension disabled (`undoRedo: false`;
+  B5 confirms the option name in the installed version). Undo is the notebook's single history (`NotebookHistory`,
+  ADR-0003), which tracks `ySyncPluginKey` as an origin, so typing and ink share one undo stack. `features/text` calls
   `origins.registerText(ySyncPluginKey)` on the origin registry (ADR-0003 §4) when its lazy chunk loads, before any
   text box mounts; the registry adds the key to the `trackedOrigins` of every attached per-doc `Y.UndoManager`.
   `model` and `storage` never import `@tiptap/*` (ADR-0002 §2). ⌘Z and ⇧⌘Z inside the editor are taken by
@@ -192,16 +197,18 @@ Rules:
 - **Edits and deletes** (ADR-0003 §2 item tombstones): the text feature sets `edits[deviceId] = hlc.now()` on the
   item once per typing burst, not per keystroke. A burst ends 1 s after the last keystroke, on blur or on
   `docStore.flush()`; the stamp is written when it ends, in a transaction with origin `system` (persisted and
-  uploaded, never an undo step). If a remote update deletes the focused box while a burst is open, the feature ends
+  uploaded, never an undo step). On `flush()` the stamp is written from a `DocStore.onBeforeFlush` callback, so it
+  is part of that flush (ARCHITECTURE §6.3). If a remote update deletes the focused box while a burst is open, the
+  feature ends
   the burst at once: its fresh stamp voids the delete (edit wins), so the box stays open with everything typed. If
   no burst is open, TipTap blurs and unmounts cleanly without writing a blur transaction (coordinator, A4x review).
   An edit made on another device voids a concurrent delete, so the box reappears with its content. Remote applies to
   the page while the user types are deferred by the ADR-0004 §7.8 text guard.
 - **Schema:** paragraphs; headings (levels 1–3); bold, italic, underline, strike, inline code; code block (no syntax
   highlighting in P0); bulleted, numbered and check lists; blockquote; hard break; links (`http:`, `https:`,
-  `mailto:` only; opened from a link chip, never by a tap while editing); text colour (pen palette); highlight
-  (highlighter palette); text alignment. The box's face (Inter, Newsreader, JetBrains Mono, Patrick Hand), base size
-  and width are stored on the item, not in the fragment.
+  `mailto:` only; opened from a link chip by a finger tap, never by the Pencil and never while editing); text
+  colour (pen palette); highlight (highlighter palette); text alignment. The box's face (Inter, Newsreader,
+  JetBrains Mono, Patrick Hand), base size and width are stored on the item, not in the fragment.
 - **Paste:** HTML is parsed only through the ProseMirror schema (unknown markup is dropped). Images pasted or dropped
   into a text box become separate image items next to the box (§7).
 - **Static renderer** (`features/text/static`): walks the `Y.XmlFragment` and builds DOM with `createElement` and
@@ -209,7 +216,9 @@ Rules:
   chunk and keeps pages with many boxes cheap. A fast-check property test generates random documents and checks that
   the static DOM equals ProseMirror's `DOMSerializer` output (normalised).
 - **Loading:** the TipTap chunk is lazy and prefetched at idle once a notebook is open, so the first tap into a text
-  box never waits for download or parsing.
+  box never waits for download or parsing. `@tiptap/*` and `prosemirror-*` are imported only by that chunk (through
+  one literal `import()`); the static renderer and the eager text code use a hand-written node and mark table over
+  yjs, which property tests keep equal to the schema.
 - **KaTeX (P1):** inline and block maths nodes rendered with `katex.render(tex, el, { throwOnError: false,
   trust: false, strict: 'warn', maxSize: 20, maxExpand: 1000, output: 'htmlAndMathml' })`. The KaTeX CSS loads with
   the maths chunk; only its WOFF2 fonts (≈ 250 KB) are precached: the precache `globPatterns` match `**/*.woff2`, so
@@ -393,6 +402,10 @@ Rules:
   ≤ 20 MB splitter.
 - 2026-12-06 · coordinator (A4x review) · §4 · a typing burst ends after 1 s idle, on blur or on `flush()`; its stamp
   uses origin `system`; an open burst voids a remote delete of the focused box (edit wins).
+- 2026-12-07 · coordinator (wave-3a amendments) · §2, §4 · `ySyncPlugin` always gets `onInvalidContent` (T16);
+  `@tiptap/*` and `prosemirror-*` only in the lazy text chunk (T12); the flush-time burst stamp is written from
+  `DocStore.onBeforeFlush` (B2 Amendment 7); links open by a finger tap (text: from the link chip), never by the
+  Pencil; there is no hand tool (J5, B3-2).
 
 ## Verification
 - **PDF round trip (E2E):** import fixture PDFs (text, a link, a rotated page, a password-protected file, 100 pages),

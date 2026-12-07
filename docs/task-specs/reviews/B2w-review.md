@@ -30,8 +30,9 @@ storage fails. A bug here shows "Saved" when nothing was saved, or hides the onl
 ## Read
 1. `AGENTS.md`, `docs/task-specs/_build-common.md` (including "Shared files several tasks extend") and
    `_feature-common.md`: the bar the author had to meet.
-2. The task spec `docs/task-specs/B2w.md` (the contract, including "Coordinator rulings (2026-12-07)" and
-   "Coordinator amendments (2026-12-07, B11w rulings)") and the author's note `docs/notes/B2w.md`.
+2. The task spec `docs/task-specs/B2w.md` (the contract, including "Coordinator rulings (2026-12-07)",
+   "Coordinator amendments (2026-12-07, B11w rulings)" and "Coordinator amendments (2026-12-07, wave-3a)") and
+   the author's note `docs/notes/B2w.md`.
 3. The sections the spec names: ARCHITECTURE §2, §4, §5 and §7.6 (as amended 2026-12-07), §8, §9 (D1, D7, D8, E4);
    U1.md §5 and §10–§13; B2.md Deliverables 1, 2, 4–7; ADR-0003 §5, §9, §10 (the `.nen` bullet, as amended
    2026-12-07); ADR-0006 §2, §8, §10; ADR-0002 §1–§3 (§2 import rules are binding); ADR-0007 §4–§5; PRD `SYNC-1`
@@ -62,9 +63,9 @@ storage fails. A bug here shows "Saved" when nothing was saved, or hides the onl
      `flush`. Writing stays possible throughout.
    - **`storageActions`:** with zero, one and two registered kinds the sheet shows exactly those buttons plus Export;
      a second registration of a kind replaces the first; each `Unsubscribe` removes only its own.
-   - **`keys.ts` owner blocks:** commented, empty blocks for B1b, B3, B8, B9, B10, B12, B13 and B14, with the B9 and
-     B1b keys the spec names noted; `AppServices` has the B1b, B8, B11w and B12 owner blocks and `compose.ts` the
-     matching seam lines.
+   - **`keys.ts` owner blocks:** commented, empty blocks for B1b, B3, B3s, B4, B5, B8, B9, B10, B12, B13 and B14
+     (eleven), with the keys B2w.md §5 names noted in each; `AppServices` has the B1b (including `extensions`),
+     B8, B11w, B12 and B14 owner blocks and `compose.ts` the matching seam lines.
    - **`__nen.services` absent from production:** build both modes; `git grep`/search `dist/` for `__nen.services`,
      `failNextTx` and `seedNotebook` (none in production); the hook is a `declare global` augmentation in B2w's own
      file and `src/vite-env.d.ts` is unchanged.
@@ -84,6 +85,14 @@ storage fails. A bug here shows "Saved" when nothing was saved, or hides the onl
         the GC use it; with it absent, the GC uses B2's default (the GC reads it at run time, not at creation).
      3. B2w runs `reconcilePurges` only at boot (after first render and `quiet()`), never after a pull; nothing
         in B2w's code or note claims a B11w purge sweep.
+   - **Coordinator amendments (2026-12-07, wave-3a):**
+     1. `blobPins`: `collect()` returns the union of every provider's hashes, awaits async providers, and each
+        `Unsubscribe` removes only its own provider; every GC run receives `pinned`, and a blob whose hash only a
+        provider pins survives the GC.
+     2. Flush: `hidden` and `pagehide` each call `docStore.flush()` once, directly; a value written by an
+        `onBeforeFlush` callback is persisted by that flush.
+     3. The B1b owner block of `AppServices` and `TestServices` lists `extensions`.
+     4. The eleven `keys.ts` owner blocks exist and are empty; B2w writes none of the keys named in them.
 5. Where you claim a bug, prove it: a failing input, a quoted line, or a short script you ran.
 
 ## Output: `docs/notes/B2w-review.md`

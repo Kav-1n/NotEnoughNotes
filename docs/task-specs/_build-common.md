@@ -62,10 +62,18 @@ Drive. Today is 2026-12-07.
   - UI strings: `src/ui/strings/en.ts` holds the `docs/design/ia.md` §8 catalog verbatim. A key the catalog lacks goes
     in your block with a provenance comment on the line above (`// src: <doc> §<section>`); U1's parity test checks
     both, and V1 folds added keys into `ia.md` §8. List added keys in your note.
-  - Device-only settings: `src/app/services/device/keys.ts` (B2w); `AppServices` members: B2w's owner blocks, the
-    matching seam line in `src/app/compose.ts` and the matching owner block of `TestServices` in
+  - Device-only settings: `src/app/services/device/keys.ts` (B2w; eleven owner blocks: B1b, B3, B3s, B4, B5, B8,
+    B9, B10, B12, B13, B14); `AppServices` members: B2w's owner blocks (including `blobPins`, which B4 registers
+    with), the matching seam line in `src/app/compose.ts` and the matching owner block of `TestServices` in
     `src/test/services.ts`. Fill both blocks: a real implementation from a non-`app` folder, or a structural fake in
     `src/test/` when yours lives in `app`, so B2w's mutual-assignability test stays green.
+  - Editor seams (B1b creates them, wave-3a rulings 2026-12-07): the per-owner install blocks of
+    `src/app/editor/installs.ts`; B1b's `SlotMap` owner block (`src/app/slots/`); the `EngineStrings` type and the
+    `engineStrings.ts` builder blocks; the engine `DeviceSettings` type and `deviceSettingsAdapter.ts` blocks; the
+    `EngineTopic`/`EngineSnapshots` blocks and the `ToolSettingsApi` B3 block. An owner (B3, B3s, B4, B5, B12) writes
+    only inside its own block, in the files B1b.md gives it a block in.
+  - B12 only: the marked `// B12` blocks of `src/engine/input/router.ts`, `gesture.ts` and `contacts.ts`, and one
+    line in `src/ink/index.ts` (`export * from './scribble';`), the only edit any later task makes to that file.
   - E2E hooks: never edit `src/vite-env.d.ts` after U1. Add a `window.__nen.*` member through a `declare global`
     augmentation of U1's hooks interface in a file of your own, present only in e2e builds.
 
