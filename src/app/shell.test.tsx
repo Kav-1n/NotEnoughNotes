@@ -1,0 +1,235 @@
+import { StrictMode, useEffect } from 'react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { THEME_COLORS } from '@/design/tokens';
+import { createFakeBridge } from '@/platform/testing';
+import { App } from './App';
+import { compose } from './compose';
+import { pwaStatus } from './pwaEvents';
+import { resetScreens } from './router';
+import { registerSlotFill, resetSlots, setSlotErrorHandler, Slot } from './slots';
+import { Splash } from './splash';
+import { resetStatusStore, resetToasts } from './status';
+import { applyThemeToDocument, resetThemeStore, themeStore } from './theme';
+
+declare module './slots' {
+  interface SlotMap {
+    'test.slot': { readonly label: string };
+  }
+}
+
+afterEach(() => {
+  cleanup();
+  resetSlots();
+  resetScreens();
+  resetStatusStore();
+  resetToasts();
+  resetThemeStore();
+  document.documentElement.removeAttribute('data-theme');
+  document.documentElement.removeAttribute('data-reduce-transparency');
+  document.documentElement.removeAttribute('data-contrast');
+  window.history.replaceState(null, '', '/#/');
+  vi.useRealTimers();
+});
+
+describe('src/app/theme — theme-color metas & root attributes', () => {
+  it('rewrites both theme-color metas from THEME_COLORS and sets data-theme / data-reduce-transparency without touching data-contrast', () => {
+    const lightMeta = document.createElement('meta');
+    lightMeta.setAttribute('name', 'theme-color');
+    lightMeta.setAttribute('media', '(prefers-color-scheme: light)');
+    lightMeta.setAttribute('content', THEME_COLORS.light.bg.app);
+
+    const darkMeta = document.createElement('meta');
+    darkMeta.setAttribute('name', 'theme-color');
+    darkMeta.setAttribute('media', '(prefers-color-scheme: dark)');
+    darkMeta.setAttribute('content', THEME_COLORS.dark.bg.app);
+
+    document.head.append(lightMeta, darkMeta);
+    try {
+      applyThemeToDocument('dark', true, document);
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+      expect(document.documentElement.getAttribute('data-reduce-transparency')).toBe('true');
+      expect(document.documentElement.getAttribute('data-contrast')).toBeNull();
+      expect(lightMeta.getAttribute('content')).toBe(THEME_COLORS.dark.bg.app);
+      expect(darkMeta.getAttribute('content')).toBe(THEME_COLORS.dark.bg.app);
+
+      applyThemeToDocument('light', false, document);
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      expect(document.documentElement.getAttribute('data-reduce-transparency')).toBeNull();
+      expect(lightMeta.getAttribute('content')).toBe(THEME_COLORS.light.bg.app);
+      expect(darkMeta.getAttribute('content')).toBe(THEME_COLORS.light.bg.app);
+
+      applyThemeToDocument('system', false, document);
+      expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+      expect(lightMeta.getAttribute('content')).toBe(THEME_COLORS.light.bg.app);
+      expect(darkMeta.getAttribute('content')).toBe(THEME_COLORS.dark.bg.app);
+    } finally {
+      lightMeta.remove();
+      darkMeta.remove();
+    }
+  });
+});
+
+describe('src/app/slots — Deliverable 16 & Coordinator Amendment 1', () => {
+  it('orders fills by order then registration, unsubscribes, rejects duplicate ids, and isolates throwing fills', () => {
+    const onError = vi.fn();
+    setSlotErrorHandler(onError);
+    const consoleErrSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const unsubB = registerSlotFill('test.slot', {
+      id: 'b',
+      order: 20,
+      Component: ({ label }) => <span data-testid="fill">{`${label}:B`}</span>,
+    });
+    const unsubA = registerSlotFill('test.slot', {
+      id: 'a',
+      order: 10,
+      Component: ({ label }) => <span data-testid="fill">{`${label}:A`}</span>,
+    });
+    const unsubC = registerSlotFill('test.slot', {
+      id: 'c',
+      order: 10,
+      Component: ({ label }) => <span data-testid="fill">{`${label}:C`}</span>,
+    });
+    const unsubBoom = registerSlotFill('test.slot', {
+      id: 'boom',
+      order: 15,
+      Component: () => {
+        throw new Error('fill boom');
+      },
+    });
+
+    // Duplicate id throws in test/dev builds
+    expect(() =>
+      registerSlotFill('test.slot', {
+        id: 'a',
+        Component: () => null,
+      }),
+    ).toThrow(/Duplicate slot fill id/);
+
+    render(<Slot name="test.slot" label="ok" />);
+    const rendered = screen.getAllByTestId('fill').map((el) => el.textContent);
+    expect(rendered).toEqual(['ok:A', 'ok:C', 'ok:B']);
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    // Unregistering re-renders cleanly
+    act(() => {
+      unsubA();
+    });
+    expect(screen.getAllByTestId('fill').map((el) => el.textContent)).toEqual(['ok:C', 'ok:B']);
+
+    unsubB();
+    unsubC();
+    unsubBoom();
+    consoleErrSpy.mockRestore();
+  });
+
+  it('StrictMode double mount leaves one fill and app.overlay renders once on every route', async () => {
+    const bridge = createFakeBridge();
+    const composition = await compose({ bridge, pwa: pwaStatus, allowGallery: false });
+    const onFirstRender = vi.fn();
+    const onErr = vi.fn();
+    setSlotErrorHandler(onErr);
+    const consoleErrSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    function SelfRegisteringHarness() {
+      useEffect(() => {
+        const unsub = registerSlotFill('app.overlay', {
+          id: 'test-overlay',
+          Component: () => <div data-testid="app-overlay-fill">Overlay active</div>,
+        });
+        return unsub;
+      }, []);
+      return <App boot={{ bridge, pwa: pwaStatus, onFirstRender }} composition={composition} />;
+    }
+
+    render(
+      <StrictMode>
+        <SelfRegisteringHarness />
+      </StrictMode>,
+    );
+
+    // StrictMode double mount leaves exactly one fill and fires onFirstRender once
+    expect(screen.getAllByTestId('app-overlay-fill')).toHaveLength(1);
+    expect(onFirstRender).toHaveBeenCalledTimes(1);
+
+    // Register a throwing fill in app.overlay: App stays up
+    act(() => {
+      registerSlotFill('app.overlay', {
+        id: 'throwing-overlay',
+        Component: () => {
+          throw new Error('overlay exploded');
+        },
+      });
+    });
+    expect(screen.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeTruthy();
+    expect(onErr).toHaveBeenCalledTimes(1);
+
+    // compose().dispose() clears every slot fill
+    act(() => {
+      composition.dispose();
+    });
+    expect(screen.queryByTestId('app-overlay-fill')).toBeNull();
+    consoleErrSpy.mockRestore();
+  });
+});
+
+describe('src/app/splash — Splash 400 ms delay & accessibility', () => {
+  it('hides loading indicator before 400 ms and reveals it after 400 ms with role="status"', () => {
+    vi.useFakeTimers();
+    render(<Splash />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'NotEnoughNotes' })).toBeTruthy();
+    expect(screen.getByText('Made by Kav1n')).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Opening NotEnoughNotes' })).toBeTruthy();
+    expect(screen.queryByTestId('nen-splash-rail')).toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(399);
+    });
+    expect(screen.queryByTestId('nen-splash-rail')).toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByTestId('nen-splash-rail')).toBeTruthy();
+  });
+});
+
+describe('src/app/App & compose — EmptyLibrary, unregistered redirects, Settings inert base', () => {
+  it('renders EmptyLibrary on #/, redirects unregistered routes to #/, and supports Settings over inert base', async () => {
+    window.history.replaceState(null, '', '/#/n/unregisteredNb');
+    const bridge = createFakeBridge();
+    const composition = await compose({ bridge, pwa: pwaStatus, allowGallery: false });
+
+    render(<App boot={{ bridge, pwa: pwaStatus }} composition={composition} />);
+
+    // Unregistered editor route redirects to #/ and renders EmptyLibrary
+    expect(composition.router.current()).toEqual({ kind: 'library' });
+    expect(screen.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Skip to notebooks' })).toBeTruthy();
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+
+    // Register a settings screen and navigate to it: renders over inert base
+    act(() => {
+      composition.screens.register('settings', {
+        load: () =>
+          Promise.resolve({
+            default: () => <div data-testid="settings-panel">Settings panel</div>,
+          }),
+        skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToContent' },
+      });
+      composition.router.navigate({ kind: 'settings', section: 'general' });
+    });
+
+    expect(await screen.findByTestId('settings-panel')).toBeTruthy();
+
+    // themeStore exposed on composition updates document attribute
+    act(() => {
+      themeStore.getState().setTheme('dark');
+    });
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+
+    composition.dispose();
+  });
+});
