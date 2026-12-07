@@ -158,3 +158,10 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   crash-point test timeouts seen in some focused runs (see `docs/notes/B2-flaky-fix.md`). B2 merged.
 - Full CI on the merge `769f450`: 9/9 PASS in 451 s (coverage 167 s, e2e 200 s). Next: B2w integration + CI + review,
   then B1b resume.
+
+## CP-5b — 2026-12-07 (B2w merged)
+- B2w: integration + review (1 major hide-flush swallow, 4 minor, 2 nits) + fixes + Sonnet re-check PASS at `858e2d1`
+  (`ad791d7`). Full CI 9/9 on the fixed branch (343 s; 501 unit, 117 browser). The merge into the feature branch has the
+  same non-docs tree as that tested commit (`git diff ad791d7 HEAD -- . ':!docs'` empty), so no second CI was run.
+- Open nits (KNOWN_ISSUES / review note): uncaught `void flush()` in the hide handler; observers bind after step 7.
+- Next: B1b finishes editor route + E2E + CI; wave 2 (B9, B11, B14) may start now.

@@ -1,0 +1,103 @@
+import type { Clock } from '@/lib/clock';
+import type { IdFactory } from '@/lib/ids';
+import type { FrameSource, Scheduler } from '@/lib/scheduler';
+import type { Hlc, LibraryAccessor, ModelContext, OriginRegistry, PrefsAccessor } from '@/model';
+import type { PlatformBridge } from '@/platform';
+import type {
+  BlobStore,
+  DeviceInfo,
+  DocBroadcast,
+  DocStore,
+  LocalStore,
+  runBlobGc,
+  StorageProblem,
+} from '@/storage';
+import type { BlobPins } from './blobPins';
+import type { DeviceBroadcast, DeviceSettingsStore, DeviceStorageProblem } from './device';
+import type { AppSession } from './session';
+import type { StorageActions } from './storageActions';
+
+/** Document type derived from `DocStore` signatures (`src/app` never imports `yjs`, ADR-0002 §2). */
+export type ManagedDoc = Awaited<ReturnType<DocStore['open']>>;
+
+/**
+ * Storage and device-preference problem union. Includes a catch-all shape so additive B2
+ * `StorageProblem` codes (such as `storage.writeFailed`) are recorded without exhaustive switches.
+ */
+export type AppStorageProblem =
+  | StorageProblem
+  | DeviceStorageProblem
+  | { readonly code: string; readonly [key: string]: unknown };
+
+export interface AppServices {
+  readonly store: LocalStore;
+  readonly deviceId: string;
+  readonly clock: Clock;
+  readonly ids: IdFactory;
+  readonly hlc: Hlc;
+  readonly scheduler: Scheduler;
+  readonly origins: OriginRegistry;
+  readonly docStore: DocStore;
+  readonly blobStore: BlobStore;
+  readonly broadcast: DocBroadcast;
+  readonly model: ModelContext;
+  readonly library: {
+    readonly doc: ManagedDoc;
+    readonly accessor: LibraryAccessor;
+  };
+  readonly prefs: {
+    readonly doc: ManagedDoc;
+    readonly accessor: PrefsAccessor;
+  };
+  readonly device: DeviceSettingsStore;
+  readonly session: AppSession;
+  readonly storageActions: StorageActions;
+  readonly blobPins: BlobPins;
+  exportNotebook(id?: string): Promise<void>;
+  dispose(): Promise<void>;
+
+  // --- Per-task owner blocks (fill both AppServices and TestServices; _build-common.md) ---
+  // region B1b
+  // actions, tools, backgrounds, items, strokeFilters, extensions (filled at composition step 3)
+  // endregion B1b
+  // region B8
+  // audio
+  // endregion B8
+  // region B11w
+  // auth, sync
+  canCollect?: Parameters<typeof runBlobGc>[0]['canCollect'];
+  // endregion B11w
+  // region B12
+  // keymap
+  // endregion B12
+  // region B14
+  // idle (the app's one shared idle gate)
+  // endregion B14
+}
+
+export interface ServicesWindowTarget {
+  addEventListener(
+    type: 'pagehide',
+    listener: (ev: Event) => void,
+    options?: { capture?: boolean },
+  ): void;
+  removeEventListener(
+    type: 'pagehide',
+    listener: (ev: Event) => void,
+    options?: { capture?: boolean },
+  ): void;
+}
+
+export interface CreateAppServicesOptions {
+  readonly store: LocalStore;
+  readonly device: DeviceInfo;
+  readonly bridge: PlatformBridge;
+  readonly clock?: Clock;
+  readonly ids?: IdFactory;
+  readonly frames?: FrameSource;
+  readonly broadcast?: DocBroadcast;
+  readonly deviceBroadcast?: DeviceBroadcast;
+  readonly onProblem?: (problem: AppStorageProblem) => void;
+  readonly win?: ServicesWindowTarget;
+  readonly appVersion?: string;
+}

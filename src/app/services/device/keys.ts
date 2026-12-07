@@ -1,0 +1,181 @@
+/**
+ * Device-only settings schema, defaults, ranges, and per-task owner blocks
+ * (`src/app/services/device/keys.ts`; ADR-0003 §9, ADR-0006 §2 & §10, B2w §5).
+ *
+ * Defaults live exclusively in code and are NEVER written to IndexedDB.
+ * Numeric settings are clamped to their ADR-0006 `[min, max]` range on read;
+ * non-finite or wrong-typed values fall back to the default.
+ */
+
+export type OneFingerMode = 'scroll' | 'draw' | 'nothing';
+export type EdgeProtectionMode = 'none' | 'bottom' | 'all';
+export type Handedness = 'left' | 'right';
+
+export interface NumericRangeSpec {
+  readonly defaultValue: number;
+  readonly min: number;
+  readonly max: number;
+}
+
+export interface DeviceKeySpec<T> {
+  readonly defaultValue: T;
+  readonly min?: number;
+  readonly max?: number;
+  parse(raw: unknown): T;
+}
+
+function isOneOf<const T extends readonly [string, ...string[]]>(
+  allowed: T,
+  raw: unknown,
+): raw is T[number] {
+  if (typeof raw !== 'string') {
+    return false;
+  }
+  for (const item of allowed) {
+    if (item === raw) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function enumSpec<const T extends readonly [string, ...string[]]>(
+  allowed: T,
+  defaultValue: T[number],
+): DeviceKeySpec<T[number]> {
+  return {
+    defaultValue,
+    parse(raw: unknown): T[number] {
+      return isOneOf(allowed, raw) ? raw : defaultValue;
+    },
+  };
+}
+
+function booleanSpec(defaultValue: boolean): DeviceKeySpec<boolean> {
+  return {
+    defaultValue,
+    parse(raw: unknown): boolean {
+      return typeof raw === 'boolean' ? raw : defaultValue;
+    },
+  };
+}
+
+function clampedNumberSpec(defaultValue: number, min: number, max: number): DeviceKeySpec<number> {
+  return {
+    defaultValue,
+    min,
+    max,
+    parse(raw: unknown): number {
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+        return defaultValue;
+      }
+      return Math.min(max, Math.max(min, raw));
+    },
+  };
+}
+
+/**
+ * ADR-0006 §2 palm-shield tunable defaults and `[min, max]` ranges.
+ * Exported so B1b/B12's `engine/input/config.ts` parity test can assert equality.
+ */
+export const PALM_KEY_RANGES = {
+  'palm.contactSizePt': { defaultValue: 40, min: 32, max: 56 },
+  'palm.penLockoutMs': { defaultValue: 300, min: 100, max: 600 },
+  'palm.grazingMs': { defaultValue: 50, min: 0, max: 120 },
+  'palm.penArrivalMs': { defaultValue: 750, min: 300, max: 1500 },
+  'palm.cancelShortMs': { defaultValue: 80, min: 40, max: 200 },
+  'palm.cornerPt': { defaultValue: 48, min: 24, max: 96 },
+  'palm.edgeGuardPt': { defaultValue: 24, min: 16, max: 32 },
+  'palm.handoverMs': { defaultValue: 250, min: 150, max: 400 },
+} as const satisfies Readonly<Record<string, NumericRangeSpec>>;
+
+export const DEVICE_KEY_SPECS = {
+  oneFingerMode: enumSpec(['scroll', 'draw', 'nothing'] as const, 'scroll'),
+  'palm.contactSizePt': clampedNumberSpec(
+    PALM_KEY_RANGES['palm.contactSizePt'].defaultValue,
+    PALM_KEY_RANGES['palm.contactSizePt'].min,
+    PALM_KEY_RANGES['palm.contactSizePt'].max,
+  ),
+  'palm.penLockoutMs': clampedNumberSpec(
+    PALM_KEY_RANGES['palm.penLockoutMs'].defaultValue,
+    PALM_KEY_RANGES['palm.penLockoutMs'].min,
+    PALM_KEY_RANGES['palm.penLockoutMs'].max,
+  ),
+  'palm.grazingMs': clampedNumberSpec(
+    PALM_KEY_RANGES['palm.grazingMs'].defaultValue,
+    PALM_KEY_RANGES['palm.grazingMs'].min,
+    PALM_KEY_RANGES['palm.grazingMs'].max,
+  ),
+  'palm.penArrivalMs': clampedNumberSpec(
+    PALM_KEY_RANGES['palm.penArrivalMs'].defaultValue,
+    PALM_KEY_RANGES['palm.penArrivalMs'].min,
+    PALM_KEY_RANGES['palm.penArrivalMs'].max,
+  ),
+  'palm.cancelShortMs': clampedNumberSpec(
+    PALM_KEY_RANGES['palm.cancelShortMs'].defaultValue,
+    PALM_KEY_RANGES['palm.cancelShortMs'].min,
+    PALM_KEY_RANGES['palm.cancelShortMs'].max,
+  ),
+  'palm.cornerPt': clampedNumberSpec(
+    PALM_KEY_RANGES['palm.cornerPt'].defaultValue,
+    PALM_KEY_RANGES['palm.cornerPt'].min,
+    PALM_KEY_RANGES['palm.cornerPt'].max,
+  ),
+  'palm.edgeGuardPt': clampedNumberSpec(
+    PALM_KEY_RANGES['palm.edgeGuardPt'].defaultValue,
+    PALM_KEY_RANGES['palm.edgeGuardPt'].min,
+    PALM_KEY_RANGES['palm.edgeGuardPt'].max,
+  ),
+  'palm.handoverMs': clampedNumberSpec(
+    PALM_KEY_RANGES['palm.handoverMs'].defaultValue,
+    PALM_KEY_RANGES['palm.handoverMs'].min,
+    PALM_KEY_RANGES['palm.handoverMs'].max,
+  ),
+  hoverPreview: booleanSpec(true),
+  edgeProtection: enumSpec(['none', 'bottom', 'all'] as const, 'bottom'),
+  handedness: enumSpec(['left', 'right'] as const, 'right'),
+  penSeen: booleanSpec(false),
+
+  // --- Per-task owner blocks (add keys only inside your task's block; _build-common.md) ---
+  // region B1b
+  // B1b: editor.lastView
+  // endregion B1b
+  // region B3
+  // B3: tools.state, toolbar.puckCorner ('auto' | PuckCorner, default 'auto')
+  // endregion B3
+  // region B3s
+  // B3s: selection.lassoFilters (default all true)
+  // endregion B3s
+  // region B4
+  // B4: pages.navigatorTab, pages.customTemplates
+  // endregion B4
+  // region B5
+  // B5: none yet
+  // endregion B5
+  // region B8
+  // B8: audio device-only state
+  // endregion B8
+  // region B9
+  // B9: library.view, library.sort, library.sidebarCollapsed, library.recents (max 50), library.recoveredDismissed
+  // endregion B9
+  // region B10
+  // B10: search / recognition device-only state
+  // endregion B10
+  // region B12
+  // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false)
+  // endregion B12
+  // region B13
+  // B13: settings / onboarding device-only state
+  // endregion B13
+  // region B14
+  // B14: pwa.installDismissed, pwa.installRemindAfter
+  // endregion B14
+} as const satisfies Readonly<Record<string, DeviceKeySpec<unknown>>>;
+
+export type DeviceSettingKey = keyof typeof DEVICE_KEY_SPECS;
+
+export type DeviceSettingValueMap = {
+  readonly [K in DeviceSettingKey]: ReturnType<(typeof DEVICE_KEY_SPECS)[K]['parse']>;
+};
+
+export type DeviceSettingValue<K extends DeviceSettingKey> = DeviceSettingValueMap[K];
