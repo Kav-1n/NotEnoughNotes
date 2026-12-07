@@ -1,0 +1,83 @@
+.splash {
+  min-height: 100dvh;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  padding: var(--size-edge-band);
+  opacity: 1;
+  transition: opacity var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-5);
+  max-width: 100%;
+}
+
+.statusSlot {
+  min-height: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.rail {
+  width: 112px;
+  height: 3px;
+  border-radius: var(--radius-full);
+  background: var(--border-subtle);
+  overflow: hidden;
+  position: relative;
+}
+
+.railFill {
+  width: 48%;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--accent-brand);
+  animation: nenSplashShimmer 1.2s ease-in-out infinite;
+}
+
+.reducedLabel {
+  display: none;
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+}
+
+@keyframes nenSplashShimmer {
+  0% {
+    transform: translateX(-80%);
+  }
+  50% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash {
+    transition: none;
+  }
+
+  .rail {
+    display: none;
+  }
+
+  .reducedLabel {
+    display: inline;
+  }
+}

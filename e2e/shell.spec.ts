@@ -13,7 +13,8 @@ test('[APP-1] renders NotEnoughNotes branding, landmarks, and E2E ready hooks', 
   await expect(page).toHaveTitle('NotEnoughNotes');
   await expect(page.getByRole('banner')).toBeVisible();
   await expect(page.getByRole('main')).toBeAttached();
-  await expect(page.getByRole('heading', { level: 1, name: 'NotEnoughNotes' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
+  await expect(page.getByText('NotEnoughNotes')).toBeVisible();
   await expect(page.getByText('Made by Kav1n')).toBeVisible();
 
   const buildMeta = await page.evaluate(() => {
@@ -136,9 +137,6 @@ test('[APP-1] registers service worker and precaches index.html', async ({ page 
       };
     };
     const reg = await g.navigator.serviceWorker.ready;
-    // navigator.serviceWorker.ready resolves as soon as reg.active exists (which may still be
-    // in 'activating' state whileinstall precache is already populated); wait for both 'activated'
-    // and index.html in the Workbox precache.
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
       const cacheNames = await g.caches.keys();
@@ -172,8 +170,6 @@ test('[APP-1] offline reload renders shell from service worker precache', async 
   context,
   browserName,
 }) => {
-  // Playwright WebKit on Windows does not route offline navigations through ServiceWorker after
-  // `context.setOffline(true)` (fails at the WinInet/Curl transport layer before SW fetch interception).
   test.skip(
     browserName === 'webkit',
     'Playwright WebKit on Windows aborts navigations at network layer when context.setOffline(true) is active.',
@@ -181,7 +177,6 @@ test('[APP-1] offline reload renders shell from service worker precache', async 
 
   await page.goto('./');
   await waitForAppReady(page);
-  // Ensure SW is fully activated before reloading so it controls the page before going offline
   await page.evaluate(async () => {
     const g = globalThis as unknown as {
       navigator: {
@@ -199,12 +194,12 @@ test('[APP-1] offline reload renders shell from service worker precache', async 
     }
   });
   await page.reload();
-  await expect(page.getByRole('heading', { level: 1, name: 'NotEnoughNotes' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
 
   await context.setOffline(true);
   try {
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'NotEnoughNotes' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
     await expect(page.getByText('Made by Kav1n')).toBeVisible();
   } finally {
     await context.setOffline(false);
@@ -242,12 +237,9 @@ test(
     expect(headerBox.x).toBeGreaterThanOrEqual(0);
     expect(headerBox.x + headerBox.width).toBeLessThanOrEqual(metrics.innerWidth + 1);
 
-    const brandLinkBox = await page.getByRole('link', { name: /NotEnoughNotes/i }).boundingBox();
-    expect(brandLinkBox).not.toBeNull();
-    if (!brandLinkBox) {
-      throw new Error('Expected brand link bounding box.');
-    }
-    expect(brandLinkBox.height).toBeGreaterThanOrEqual(44);
+    await expect(page.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
+    await expect(page.getByText('NotEnoughNotes')).toBeVisible();
+    await expect(page.getByText('Made by Kav1n')).toBeVisible();
 
     await expectNoAxeViolations(page);
     await shot(page, testInfo, 'shell-light');
@@ -266,11 +258,9 @@ test(
     await page.goto('./');
     await waitForAppReady(page);
 
-    const skipLink = page.getByRole('link', { name: 'Skip to main content' });
+    const skipLink = page.getByRole('link', { name: 'Skip to notebooks' });
     await expect(skipLink).toBeAttached();
 
-    // Activate the page and explicitly place focus on document.body (before the skip link)
-    // so sequential Tab navigation never races initial render or starts unfocused under load.
     await page.bringToFront();
     await page.evaluate(() => {
       const g = globalThis as unknown as {
@@ -299,16 +289,11 @@ test(
       )
       .toBe(true);
 
-    // First Tab focuses the accessible skip link
+    // First Tab focuses the accessible skip link with a visible focus ring
     await page.keyboard.press('Tab');
     await expect(skipLink).toBeFocused();
 
-    // Second Tab focuses the header brand link with a visible focus ring
-    await page.keyboard.press('Tab');
-    const brandLink = page.getByRole('link', { name: /NotEnoughNotes/i });
-    await expect(brandLink).toBeFocused();
-
-    const focusOutline = await brandLink.evaluate((el) => {
+    const focusOutline = await skipLink.evaluate((el) => {
       const g = globalThis as unknown as {
         getComputedStyle: (target: unknown) => { outlineStyle: string; outlineWidth: string };
       };
@@ -320,6 +305,10 @@ test(
     });
     expect(focusOutline.outlineStyle).toBe('solid');
     expect(focusOutline.outlineWidthPx).toBeGreaterThanOrEqual(2);
+
+    // Enter activates skip link and focuses the programmatic main target (tabindex="-1")
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('main')).toBeFocused();
 
     await expectNoAxeViolations(page);
     await shot(page, testInfo, 'desktop-focus');
