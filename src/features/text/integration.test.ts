@@ -282,7 +282,7 @@ describe('text feature integration', () => {
     expect(buttons.length).toBeGreaterThan(8);
     for (const b of buttons) fireEvent.click(b);
     for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Escape', 'Tab']) {
-      fireEvent.keyDown(buttons.at(0) as HTMLElement, { key });
+      if (buttons[0]) fireEvent.keyDown(buttons[0], { key });
     }
     controller.stopEditing('done');
     await settle();
