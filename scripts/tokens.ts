@@ -238,10 +238,16 @@ function buildDarkThemeDeclarations(root: JsonRecord): string[] {
     `  --glass-rt-border: ${String(resolveTokenValue(root, rtGlass.darkBorder, 'glass.rt.darkBorder'))};`,
   );
   lines.push(
+    `  --glass-rt-scrim: ${String(resolveTokenValue(root, rtGlass.darkScrim, 'glass.rt.darkScrim'))};`,
+  );
+  lines.push(
     `  --glass-hc-bg: ${String(resolveTokenValue(root, hcGlass.darkBg, 'glass.hc.darkBg'))};`,
   );
   lines.push(
     `  --glass-hc-border: ${String(resolveTokenValue(root, hcGlass.darkBorder, 'glass.hc.darkBorder'))};`,
+  );
+  lines.push(
+    `  --focus-ring-hc: ${String(resolveTokenValue(root, hcGlass.darkFocusRing, 'glass.hc.darkFocusRing'))};`,
   );
   lines.push('');
 
@@ -301,7 +307,39 @@ export function generateTokensCss(root: JsonRecord): string {
   );
   const papers = asRecord(getByDottedPath(root, 'paper'), 'paper');
   const pens = asRecord(getByDottedPath(root, 'ink.pen'), 'ink.pen');
+  const okabeIto = asRecord(getByDottedPath(root, 'ink.okabeIto'), 'ink.okabeIto');
   const highlighters = asRecord(getByDottedPath(root, 'ink.highlighter'), 'ink.highlighter');
+
+  const paperUiEntries = [
+    ['badgeBg', '--paper-badge-bg'],
+    ['badgeText', '--paper-badge-text'],
+    ['surfaceSubtle', '--paper-surface-subtle'],
+    ['borderControl', '--paper-border-control'],
+    ['selectedBg', '--paper-selected-bg'],
+    ['successBg', '--paper-success-bg'],
+  ] as const;
+
+  function buildSharedPaperUiDeclarations(paperKeys: readonly [string, ...string[]]): string[] {
+    const primaryKey = paperKeys[0];
+    const primaryPaper = asRecord(papers[primaryKey], `paper.${primaryKey}`);
+    return paperUiEntries.map(([tokenKey, cssVar]) => {
+      const val = formatCssColorValue(
+        String(resolveTokenValue(root, primaryPaper[tokenKey], `paper.${primaryKey}.${tokenKey}`)),
+      );
+      for (const otherKey of paperKeys.slice(1)) {
+        const otherPaper = asRecord(papers[otherKey], `paper.${otherKey}`);
+        const otherVal = formatCssColorValue(
+          String(resolveTokenValue(root, otherPaper[tokenKey], `paper.${otherKey}.${tokenKey}`)),
+        );
+        if (otherVal !== val) {
+          throw new Error(
+            `Expected paper.${otherKey}.${tokenKey} ("${otherVal}") to match paper.${primaryKey}.${tokenKey} ("${val}").`,
+          );
+        }
+      }
+      return `  ${cssVar}: ${val};`;
+    });
+  }
 
   const lines: string[] = [
     '/*',
@@ -373,10 +411,16 @@ export function generateTokensCss(root: JsonRecord): string {
     `  --glass-rt-border: ${String(resolveTokenValue(root, rtGlass.lightBorder, 'glass.rt.lightBorder'))};`,
   );
   lines.push(
+    `  --glass-rt-scrim: ${String(resolveTokenValue(root, rtGlass.lightScrim, 'glass.rt.lightScrim'))};`,
+  );
+  lines.push(
     `  --glass-hc-bg: ${String(resolveTokenValue(root, hcGlass.lightBg, 'glass.hc.lightBg'))};`,
   );
   lines.push(
     `  --glass-hc-border: ${String(resolveTokenValue(root, hcGlass.lightBorder, 'glass.hc.lightBorder'))};`,
+  );
+  lines.push(
+    `  --focus-ring-hc: ${String(resolveTokenValue(root, hcGlass.lightFocusRing, 'glass.hc.lightFocusRing'))};`,
   );
 
   lines.push('', '  /* Shadows — Light */');
@@ -484,6 +528,7 @@ export function generateTokensCss(root: JsonRecord): string {
   lines.push(
     `  --paper-dot: ${String(resolveTokenValue(root, whitePaper.dotGrid, 'paper.white.dotGrid'))};`,
   );
+  lines.push(...buildSharedPaperUiDeclarations(['white']));
 
   lines.push('', '  /* Adaptive Ink Defaults (Light Paper Mode) */');
   for (const [penKey, penNode] of Object.entries(pens)) {
@@ -497,6 +542,15 @@ export function generateTokensCss(root: JsonRecord): string {
         `  --ink-lavender-display: ${String(resolveTokenValue(root, 'color.primitive.lavender.500', 'lavender.500'))};`,
       );
     }
+  }
+
+  lines.push('', '  /* Okabe-Ito Colorblind-Safe Adaptive Pens (Light Paper Mode) */');
+  for (const [oiKey, oiNode] of Object.entries(okabeIto)) {
+    if (oiKey.startsWith('$')) continue;
+    const oiRec = asRecord(oiNode, `ink.okabeIto.${oiKey}`);
+    lines.push(
+      `  --ink-oi-${toKebabCase(oiKey)}: ${String(resolveTokenValue(root, oiRec.light, `ink.okabeIto.${oiKey}.light`))};`,
+    );
   }
 
   lines.push('', '  /* Highlighters (Light Paper Mode — multiply under ink) */');
@@ -547,6 +601,33 @@ export function generateTokensCss(root: JsonRecord): string {
     ' * ========================================================================== */',
   );
 
+  lines.push('[data-paper="white"],', '[data-paper="ivory"],', '[data-paper="lavenderMist"] {');
+  for (const [penKey, penNode] of Object.entries(pens)) {
+    if (penKey.startsWith('$')) continue;
+    const penRec = asRecord(penNode, `ink.pen.${penKey}`);
+    lines.push(
+      `  --ink-${toKebabCase(penKey)}: ${String(resolveTokenValue(root, penRec.light, `ink.pen.${penKey}.light`))};`,
+    );
+    if (penKey === 'lavender') {
+      lines.push(
+        `  --ink-lavender-display: ${String(resolveTokenValue(root, 'color.primitive.lavender.500', 'lavender.500'))};`,
+      );
+    }
+  }
+  lines.push('');
+  for (const [hlKey, hlNode] of Object.entries(highlighters)) {
+    if (hlKey.startsWith('$')) continue;
+    const hlRec = asRecord(hlNode, `ink.highlighter.${hlKey}`);
+    const hex = String(resolveTokenValue(root, hlRec.light, `ink.highlighter.${hlKey}.light`));
+    const alpha = Number(
+      resolveTokenValue(root, hlRec.lightAlpha, `ink.highlighter.${hlKey}.lightAlpha`),
+    );
+    lines.push(`  --hl-${toKebabCase(hlKey)}: ${hexWithAlphaToRgba(hex, alpha)};`);
+  }
+  lines.push(`  --hl-blend: ${lightHlBlend};`);
+  lines.push(...buildSharedPaperUiDeclarations(['white', 'ivory', 'lavenderMist']));
+  lines.push('}', '');
+
   for (const paperKey of ['white', 'ivory', 'lavenderMist'] as const) {
     const p = asRecord(papers[paperKey], `paper.${paperKey}`);
     lines.push(`[data-paper="${paperKey}"] {`);
@@ -585,6 +666,14 @@ export function generateTokensCss(root: JsonRecord): string {
     }
   }
   lines.push('');
+  for (const [oiKey, oiNode] of Object.entries(okabeIto)) {
+    if (oiKey.startsWith('$')) continue;
+    const oiRec = asRecord(oiNode, `ink.okabeIto.${oiKey}`);
+    lines.push(
+      `  --ink-oi-${toKebabCase(oiKey)}: ${String(resolveTokenValue(root, oiRec.dark, `ink.okabeIto.${oiKey}.dark`))};`,
+    );
+  }
+  lines.push('');
   let darkHlBlend = 'screen';
   for (const [hlKey, hlNode] of Object.entries(highlighters)) {
     if (hlKey.startsWith('$')) continue;
@@ -599,6 +688,7 @@ export function generateTokensCss(root: JsonRecord): string {
     lines.push(`  --hl-${toKebabCase(hlKey)}: ${hexWithAlphaToRgba(hex, alpha)};`);
   }
   lines.push(`  --hl-blend: ${darkHlBlend};`);
+  lines.push(...buildSharedPaperUiDeclarations(['dark', 'oled']));
   lines.push('}', '');
 
   for (const paperKey of ['dark', 'oled'] as const) {
@@ -625,30 +715,53 @@ export function generateTokensCss(root: JsonRecord): string {
     lines.push('}', '');
   }
 
+  const reducedTransparencyDecls = [
+    '--glass-bg: var(--glass-rt-bg);',
+    '--glass-backdrop: none;',
+    '--glass-border: 1px solid var(--glass-rt-border);',
+    '--glass-inner-highlight: none;',
+    '--border-glass: var(--glass-rt-border);',
+    '--bg-scrim: var(--glass-rt-scrim);',
+  ];
+
+  const highContrastDecls = [
+    '--glass-bg: var(--glass-hc-bg);',
+    '--glass-backdrop: none;',
+    '--glass-border: 2px solid var(--glass-hc-border);',
+    '--glass-inner-highlight: none;',
+    '--border-subtle: var(--glass-hc-border);',
+    '--border-control: var(--glass-hc-border);',
+    '--border-glass: var(--glass-hc-border);',
+    '--text-secondary: var(--text-primary);',
+    '--focus-ring: var(--focus-ring-hc);',
+  ];
+
   lines.push(
     '/* ==========================================================================',
-    ' * ACCESSIBILITY MEDIA QUERIES & FALLBACKS',
+    ' * ACCESSIBILITY MEDIA QUERIES & ROOT ATTRIBUTE HOOKS (D2f R7)',
     ' * ========================================================================== */',
     '@media (prefers-reduced-transparency: reduce) {',
     '  :root,',
     '  [data-theme="light"],',
     '  [data-theme="dark"] {',
-    '    --glass-bg: var(--glass-rt-bg);',
-    '    --glass-backdrop: none;',
-    '    --glass-border: 1px solid var(--glass-rt-border);',
-    '    --glass-inner-highlight: none;',
+    ...reducedTransparencyDecls.map((decl) => `    ${decl}`),
     '  }',
+    '}',
+    '',
+    ':root[data-reduce-transparency]:not([data-reduce-transparency="false"]) {',
+    ...reducedTransparencyDecls.map((decl) => `  ${decl}`),
     '}',
     '',
     '@media (prefers-contrast: more) {',
     '  :root,',
     '  [data-theme="light"],',
     '  [data-theme="dark"] {',
-    '    --glass-bg: var(--glass-hc-bg);',
-    '    --glass-backdrop: none;',
-    '    --glass-border: 1.5px solid var(--glass-hc-border);',
-    '    --glass-inner-highlight: none;',
+    ...highContrastDecls.map((decl) => `    ${decl}`),
     '  }',
+    '}',
+    '',
+    ':root[data-contrast="more"] {',
+    ...highContrastDecls.map((decl) => `  ${decl}`),
     '}',
     '',
     '@media (prefers-reduced-motion: reduce) {',

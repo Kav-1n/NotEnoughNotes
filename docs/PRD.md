@@ -268,6 +268,8 @@
 > Amended 2026-12-06 (A4 additional 2): `SYNC-3` indicator states are Off, Syncing, Synced, Offline, Reconnect and Error (ADR-0004 §14).
 > Amended 2026-12-07 (B11 rulings): `SYNC-2`/`SYNC-3` rows on UI, sign-in or push-on-hide wiring → `B11w`.
 > Amended 2026-12-07 (B11 rulings): `SYNC-4`, `SYNC-5`, `SYNC-6` → `B11v` (versions and backups, after `B11w`).
+> Amended 2026-12-07 (B11w rulings): the `SYNC-3` "Export PDF Backups" check → `B7`; `B11w` shows its Settings
+> row only while `B7`'s exporter is registered.
 
 - **`SYNC-1` — Crash-Safe Local-First Persistence** (`P0` · `B2`): *As a writer, I want every finished stroke committed locally before any network sync.*
   - Vitest (benchmark + crash injection): Finished strokes commit to IndexedDB (`ops`) in ≤ 50 ms p95 on `pointerup`; crashing at any boundary loses at most the single in-progress stroke and replays ops idempotently on restart.
@@ -280,7 +282,10 @@
 - **`SYNC-3` — Quiet Status, Reconnect & Recovery** (`P0` · `B11`, `B11w`): *As a user, I want quiet sync status, non-modal reconnect, 2-layer Trash, and PDF backup exports.*
   - Playwright (`B11w`): Quiet indicator shows one of six states, `Off` / `Syncing` / `Synced` / `Offline` / `Reconnect` / `Error` (ADR-0004 §14); popover shows account, last sync, and pending count; per-notebook problems (quarantined, or read-only because of a newer schema) are badges on that notebook's card and row plus one problem row in the popover, never a seventh state.
   - Playwright (`B11w`): The PWA access token lasts 1 hour and there is no refresh token; silent renewal is a top-level `prompt=none` redirect run only at a safe idle moment (changes waiting to upload, no pen/finger contact, no recording, no focused text box, all local writes flushed); otherwise a non-modal "Reconnect" chip appears; writing is never blocked and local saving never depends on sign-in.
-  - Vitest (`B11`, engine) + Playwright (`B11w`, UI): Permanent Trash purge soft-trashes remote Drive files (`trashed: true`) first; "Export PDF Backups" writes readable vector PDFs locally or to `NotEnoughNotes/Exports/`.
+  - Vitest (`B11`, engine) + Playwright (`B11w`, UI): Permanent Trash purge soft-trashes remote Drive files
+    (`trashed: true`) first.
+  - Playwright (`B7`): "Export PDF Backups" writes readable vector PDFs locally or to `NotEnoughNotes/Exports/`.
+    `B11w` shows the Settings row only while `B7`'s exporter is registered.
 - **`SYNC-4` — Version History ("Restore as Copy")** (`P1` · `B11v`): *As a user, I can restore an older snapshot as a new copy without losing current edits.*
   - Vitest: Compaction keeps latest + daily/weekly/monthly snapshots without deleting uncovered logs.
   - Playwright: Version History lists snapshots; "Restore as Copy" creates an independent restored notebook leaving the current one intact.
@@ -544,3 +549,5 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 - 2026-12-07 · coordinator (B11 rulings) · §5.11 (`SYNC-4`, `SYNC-5`, `SYNC-6`) · Owner `B11v` (versions and
   backups, after `B11w`).
 - 2026-12-06 · B1a review · §5.4 (`SEL-1`), §5.5 (`SHP-1`) · Lasso selects ink by ≥ 60% of stroke length; polygons have 4–8 corners (matches ADR-0002 §7).
+- 2026-12-07 · coordinator (B11w rulings) · §5.11 (`SYNC-3`) · The "Export PDF Backups" Playwright check is `B7`'s;
+  `B11w` shows the Settings row only while `B7`'s exporter is registered.

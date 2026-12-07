@@ -14,7 +14,7 @@
 | Gemini 4 Neon | `gemini-4-neon-{low,medium,high,xhigh}` | Product/UX research, UI & visual front-end, design (xhigh for design-system and hard UI) |
 | Gemini 4 Carbon | `gemini-4-carbon-{low,medium,high}` | Technical verification research, correctness-critical code, reviews of Claude-authored work |
 | Gemini 4 Hydrogen | `gemini-4-hydrogen-{low,medium,high}` | Tests, fix loops, medium features, mechanical-but-careful edits |
-| Gemini 4 Argon | `gemini-4-argon-{low,medium,high}` | Unknown strengths — trial on small/medium tasks first, then promote |
+| Gemini 4 Argon | `gemini-4-argon-{low,medium,high}` | Promoted 2026-12-07 after R2 and the B14 spec: spec drafting, medium research (B12 spec) |
 | Gemini 3.8 Flash | `gemini-3.8-flash-{low,medium,high}` | Mechanical edits, formatting, simple lookups |
 | Claude Opus 5.5 | `claude-opus-5-5-{low,medium,high,max}` | Sync/CRDT design & code, security review, hard engineering, reviews of Gemini-authored work |
 | Claude Sonnet 5.5 | `claude-sonnet-5-5-{low,medium,high,max}` | Feature implementation, UI fallback, reviews |
@@ -30,6 +30,7 @@
 | Ink engine (perf-critical) | claude-opus-5-5-high | gemini-4-carbon-high |
 | Feature implementation | claude-sonnet-5-5-high / gemini-4-neon-high (split by module) | gemini-4-hydrogen-high |
 | Tests, fix loops | gemini-4-hydrogen-high | gemini-4-argon-high |
+| Task-spec drafting and rulings application | claude-opus-5-5-high / gemini-4-argon-high | gemini-4-carbon-high |
 | Mechanical edits | gemini-3.8-flash-high / gemini-4-hydrogen-low | — |
 | Code review | **different model family from the author** (Gemini ↔ Claude) | — |
 | Security review | claude-opus-5-5-high (if Gemini authored) / gemini-4-carbon-high (if Claude authored) | — |
@@ -47,3 +48,6 @@
 | 2026-12-06 15:07 | all buckets 100% | — | Before research wave 1 |
 | 2026-12-06 15:40 | all buckets 100% | — | After research wave (R1–R6 done); D1 running |
 | 2026-12-06 20:05 | all buckets 100% | — | CP-3; after A2, D2, B0 (running) |
+| 2026-12-07 02:40 | all buckets 100% | — | B0 fix loop done; B0 merge |
+| 2026-12-07 03:05 | all buckets 100% | — | Wave 1 launch (B1a, B2), B0t running |
+| 2026-12-07 04:35 | all buckets 100% | — | CP-4; 6 live sessions (B1a, B2, U1 builds; B11w rulings; B12 draft; B3/B3s drafter idle) |

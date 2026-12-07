@@ -2,7 +2,7 @@
 
 You are a build worker on **NotEnoughNotes** ("Made by Kav1n"): a free, offline-first iPad note-taking app with
 excellent Apple Pencil handwriting, delivered as an installable PWA (ADR-0001) that syncs to the user's own Google
-Drive. Today is 2026-12-06.
+Drive. Today is 2026-12-07.
 
 ## Read first (in this order; stop when you have what you need)
 1. `AGENTS.md` (repo root): mission, priorities, rules, environment, safety.
@@ -62,8 +62,10 @@ Drive. Today is 2026-12-06.
   - UI strings: `src/ui/strings/en.ts` holds the `docs/design/ia.md` §8 catalog verbatim. A key the catalog lacks goes
     in your block with a provenance comment on the line above (`// src: <doc> §<section>`); U1's parity test checks
     both, and V1 folds added keys into `ia.md` §8. List added keys in your note.
-  - Device-only settings: `src/app/services/device/keys.ts` (B2w); `AppServices` members: B2w's owner blocks and the
-    matching seam line in `src/app/compose.ts`.
+  - Device-only settings: `src/app/services/device/keys.ts` (B2w); `AppServices` members: B2w's owner blocks, the
+    matching seam line in `src/app/compose.ts` and the matching owner block of `TestServices` in
+    `src/test/services.ts`. Fill both blocks: a real implementation from a non-`app` folder, or a structural fake in
+    `src/test/` when yours lives in `app`, so B2w's mutual-assignability test stays green.
   - E2E hooks: never edit `src/vite-env.d.ts` after U1. Add a `window.__nen.*` member through a `declare global`
     augmentation of U1's hooks interface in a file of your own, present only in e2e builds.
 

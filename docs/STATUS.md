@@ -1,36 +1,39 @@
 # STATUS (coordinator-owned) — read this second, after AGENTS.md
 
-**Phase:** 3/4 — B0 fix loop, wave-1.5/2 spec rulings · **Last checkpoint:** CP-3b (2026-12-07 02:35)
-· **Branch:** `Kav1n/feat-notenoughnotes-ipad-app`
+**Phase:** 4 — Build (wave-1 fix loops) · **Last checkpoint:** CP-4 (2026-12-07 04:40)
+· **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` · **Target:** feature-complete, tested PWA ≈ 2026-12-09 midday
 
 ## Where we are
-- Research R1–R6, all seven ADRs (0001–0007), the PRD, `docs/ARCHITECTURE.md` and the design work D1 + D2 are
-  done, accepted and committed. A4 + A4x amendments are applied (`e281f38`). Build rules:
-  `docs/task-specs/_build-common.md` (now with "Shared files several tasks extend") + `_feature-common.md`.
-- **Design is final for building:** D3 → D2f round 1 (`f75028f`) → D3 re-check → D2f round 2 (`294a69a`), merged
-  `6bb9d27`. `docs/design/toolbar-rows.json` is the binding toolbar source (U1 ports it; parity-tested).
-- **B0** review FIX NEEDED (0 blocker, 4 major) → **fix loop running** (dispatch `ctx_f9ebc9e57693`, worktree
-  `../b0-scaffold`, fixes `9d1a350..a668588`; final verification: keyboard ×20 and full Playwright ×3 with
-  `--global-timeout=0` on the overloaded machine, then `npm run ci`).
-- Wave-1 specs ready: `B1a.md`, `B2.md`, `U1.md` (amended 2026-12-07: `toolbar-rows.json`, async `compose()`, B11w
-  ownership, string provenance), `B0t.md`, each with `reviews/<ID>-review.md`.
-- Wave-1.5/2 specs drafted: `B2w.md`, `B1b.md`, `B9.md`, `B11.md` (B14 drafting, `ctx_026964cba669`). Coordinator
-  rulings are being applied by two kept-open sessions: B2w + B11 (+ ADR-0003/0004, PRD amendments, review specs)
-  `ctx_f0f825acc89f`; B1b + B9 (+ review specs) `ctx_4d906fe8aa0f`. ARCH amendments for B2w and B1b are done.
+- Research R1–R6, ADRs 0001–0007, the PRD, `docs/ARCHITECTURE.md` and design (D1, D2, D2f) are done and accepted.
+  Build rules: `docs/task-specs/_build-common.md` + `_feature-common.md`. Binding toolbar source:
+  `docs/design/toolbar-rows.json`.
+- **Merged:** B0 scaffold + quality gate (`f53cfa6`), B0t post-D2f token generator (`f17051b`).
+- **Wave 1:**
+  - B1a ink math: built (`d7732c9`); review FIX NEEDED (3 major) → fix loop ctx_003f4c7056d0 running (rulings
+    `docs/task-specs/reviews/B1a-fix.md`).
+  - U1 UI kit and app shell: built (`bef6b17`, A1–A9, CI green); review FIX NEEDED (4 major, all focus and ARIA) →
+    fix loop ctx_afe4075f31f4 running (rulings F1–F8 against `docs/notes/U1-review.md`).
+  - B2 model, storage and history: building (ctx_c63a177ab751) with build amendments 1–7.
+- **Specs ready:** B2w (wave 1.5); B1b, B9, B11, B14 (wave 2); B3, B3s, B5, B11w, B12 (wave 3a). B4's rulings are
+  being applied (ctx_1a72e98b1499).
+- **Companion amendment pass** AM3a (ctx_a51cdccb56ba) is writing the B1b, B2w, ARCH, PRD and ADR seams that the
+  wave-3a specs import. It must land before B2w and B1b build.
 
 ## Exact next steps
-1. Rulings sessions report → review diffs (rulings applied, no stray edits, lines ≤ 120), commit specs + reviews.
-2. B14 drafter reports → rule on SW strategy, CSP source, idle gate, `connect-src` = B11 `DRIVE_ORIGINS`; review spec.
-3. B0 fix loop reports → check evidence (timeouts must not mask flakes), merge `Kav1n/b0-scaffold` `--no-ff`
-   (expect README/.gitignore conflicts: keep D2's File Map and B0's `## Develop`), `npm ci`, `npm run ci` green,
-   `npm run tokens` (+ `npm run icons` if glyphs changed); CP-4.
-4. Launch **B0t** after B0 merges; **B1a** and **B2** after B0 merges; **U1** after B0t merges. Each in its own
-   worktree — **always pass `--base-branch Kav1n/feat-notenoughnotes-ipad-app`** — with an other-family review and a
-   `--no-ff` merge after green `npm run ci`.
-5. B2w after B2 + U1 merge; then wave 2 (B1b, B9, B11, B14) → 3a (B3, B4, B5, B12, B11w) → 3b (B6, B7, B8, B10, B13,
-   B9b, B11v) → 4 (Q1, Q2, Q3, S1, V1) → H1.
+1. U1 fixes → focused re-check by the reviewer session (890f7303) → CI on the merge → `--no-ff` merge.
+2. B1a fixes → focused re-check (308278fa) → CI on the merge → `--no-ff` merge → CP-5.
+3. B2 report → review by claude-opus-5-5 → fix → merge. Verify amendments 1–7 (`GESTURE_RANGES`,
+   `GESTURE_ACTION_KEYS`, `textDefaults`, `content?`, `top`/`discardTop`, template GC + `pinned`, `bookmarkLabel`,
+   `onBeforeFlush`).
+4. B4 rulings and AM3a → spot-check → commit the B4 and B5 specs and the amendments → update this file, TASKS and
+   CHECKPOINTS.
+5. After B2 and U1 merge: B2w → wave 2 (B1b, B9, B11, B14) → 3a (B3, B3s, B4, B5, B12, B11w) → 3b (B1p, B3x, B6,
+   B7, B8, B10, B13, B9b, B11v) → 4 (Q1, Q2, Q3, S1, V1) → H1.
+   Builders: `--worktree new-child --base-branch Kav1n/feat-notenoughnotes-ipad-app`. Drafters in chinook:
+   `--worktree current` (no `--base-branch`). Reuse idle sessions with `--terminal` when the machine is loaded.
 
 ## Blockers / questions for the user (ask only when work reaches them)
-- Google Cloud OAuth client for Drive (needs the user's login) — at B11w / SP1 spike.
+- Google Cloud OAuth web client for Drive (needs the user's login) — at B11w Deliverable 9 (SP1 live spike).
+- Real-iPad checks (Pencil latency and feel, palm rejection, Stage Manager safe areas) — at Q1 / H1.
 - Approval + host for deployment (needs login + explicit OK) — at H1.
 - Approval to create a GitHub repo for macOS CI builds of a native shell — at B15.
