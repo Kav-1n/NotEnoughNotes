@@ -1,12 +1,12 @@
 /**
- * Shape recognition and regeneration (B1a Â§5, ADR-0002 Â§7). `recognizeShape` finds corners
+ * Shape recognition and regeneration (B1a §5, ADR-0002 §7). `recognizeShape` finds corners
  * with ShortStraw (Wolin, Eoff, Hammond 2008) and fits lines, vertices and ellipses by least
  * squares. `shapeSamples` turns a fit back into a stroke B3 stores under the raw stroke's id.
  * Every constant lives in `config.ts`; hold timing and lock angles are the caller's parameters.
  */
 import { SHAPE_CONFIG } from './config';
 import { strokeSpine } from '../outline';
-import { MAX_SAMPLES } from '../stroke';
+import { MAX_SAMPLES, isValidShape } from '../stroke';
 import { SHAPE_KIND, type ShapeFit, type ShapeKind, type StrokeData } from '../types';
 
 export { SHAPE_CONFIG } from './config';
@@ -68,6 +68,10 @@ function resample(x: readonly number[], y: readonly number[], spacing: number): 
     const qx = at(x, i);
     const qy = at(y, i);
     let d = Math.hypot(qx - px, qy - py);
+    if (!Number.isFinite(d)) {
+      // Unreachable for spans `recognizeShape` accepts; never loop on an infinite step.
+      break;
+    }
     while (d > 0 && acc + d >= spacing) {
       const u = (spacing - acc) / d;
       px += u * (qx - px);
@@ -205,7 +209,7 @@ function shortStraw(p: Path, cfg: ShapeConfig): number[] {
   return corners;
 }
 
-/** The unsigned turn (0â€“Ï€) at `b` going a â†’ b â†’ c. */
+/** The unsigned turn (0–π) at `b` going a → b → c. */
 function turn(p: Path, a: number, b: number, c: number): number {
   const ux = at(p.x, b) - at(p.x, a);
   const uy = at(p.y, b) - at(p.y, a);
@@ -278,7 +282,7 @@ function mergeShort(p: Path, corners: number[], closed: boolean, minLength: numb
   }
 }
 
-/** Total least squares line through path points a..b (inclusive), oriented a â†’ b. */
+/** Total least squares line through path points a..b (inclusive), oriented a → b. */
 function fitLine(p: Path, a: number, b: number): Line {
   let mx = 0;
   let my = 0;
@@ -301,6 +305,10 @@ function fitLine(p: Path, a: number, b: number): Line {
   }
   let dx = at(p.x, b) - at(p.x, a);
   let dy = at(p.y, b) - at(p.y, a);
+  if (!Number.isFinite(sxx + syy + sxy)) {
+    // Overflowed squares (unreachable for accepted spans): a NaN line, rejected at the end.
+    return { mx, my, dx: NaN, dy: NaN };
+  }
   if (sxx + syy > 0) {
     const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
     const cx = Math.cos(th);
@@ -587,7 +595,7 @@ function shoelace(xs: readonly number[], ys: readonly number[]): number {
 
 /** Closed-path corners: rotate to start at the smallest cyclic straw, then run ShortStraw. */
 function closedCorners(p: Path, cfg: ShapeConfig): { path: Path; corners: number[] } {
-  // p is closed: last point â‰ˆ first point. Work on the cycle without the duplicate end.
+  // p is closed: last point ≈ first point. Work on the cycle without the duplicate end.
   const m = p.x.length - 1;
   const w = cfg.strawWindow;
   let start = 0;
@@ -756,7 +764,7 @@ function allow(f: ShapeFit | null, kinds: readonly ShapeKind[] | undefined): Sha
 
 /**
  * Recognises a line, polyline, triangle, rectangle (or square), ellipse (or circle) or
- * polygon (4â€“8 corners, not a rectangle) in raw samples, or returns `null` (a scribble, a
+ * polygon (4–8 corners, not a rectangle) in raw samples, or returns `null` (a scribble, a
  * curve, a dot). Closed strokes have their overshoot trimmed. Near ties between an ellipse
  * and a polygon go to the ellipse. Parameters are rounded to f32 so they round-trip the codec.
  */
@@ -776,8 +784,21 @@ export function recognizeShape(samples: PointColumns, options?: RecognizeOptions
   if (xs.length < 2) {
     return null;
   }
-  const diag = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-  if (!(diag >= cfg.minDiagonal)) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < xs.length; i++) {
+    const x = at(xs, i);
+    const y = at(ys, i);
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  const diag = Math.hypot(maxX - minX, maxY - minY);
+  // Squared distances summed over every sample must stay finite (least squares, ShortStraw).
+  if (!(diag >= cfg.minDiagonal) || !Number.isFinite(diag * diag * xs.length)) {
     return null;
   }
   const fine = smooth(
@@ -804,9 +825,14 @@ export function recognizeShape(samples: PointColumns, options?: RecognizeOptions
     cy.push(at(p.y, 0));
     // Resampled again so the closing seam is spaced like the rest (no doubled points).
     const cycle = resample(cx, cy, diag / cfg.resampleDivisions);
-    return allow(recognizeClosed(cycle, diag, cfg), options?.kinds);
+    return valid(allow(recognizeClosed(cycle, diag, cfg), options?.kinds));
   }
-  return allow(recognizeOpen(p, diag, cfg), options?.kinds);
+  return valid(allow(recognizeOpen(p, diag, cfg), options?.kinds));
+}
+
+/** `f` when it is a valid shape (finite f32 parameters, sizes ≥ 0), else `null`. */
+function valid(f: ShapeFit | null): ShapeFit | null {
+  return f !== null && isValidShape(f) ? f : null;
 }
 
 function wrapPi(a: number): number {
@@ -815,7 +841,7 @@ function wrapPi(a: number): number {
 }
 
 /**
- * The nearest target within `tolerance` (radians, inclusive, compared modulo 2Ï€), else
+ * The nearest target within `tolerance` (radians, inclusive, compared modulo 2π), else
  * `angle` unchanged. A snapped result is the target itself.
  */
 export function snapAngle(angle: number, targets: readonly number[], tolerance: number): number {
@@ -834,7 +860,7 @@ export function snapAngle(angle: number, targets: readonly number[], tolerance: 
 /**
  * The highlighter hold (ADR-0006): a line from the first sample towards the last, its angle
  * snapped to the nearest lock angle within `tolerance` (lines are undirected, so targets
- * count modulo Ï€). The end is the last sample projected on the snapped direction. `null` for
+ * count modulo π). The end is the last sample projected on the snapped direction. `null` for
  * no samples or a zero-length line.
  */
 export function straightLine(
@@ -860,7 +886,7 @@ export function straightLine(
   const c = Math.cos(snapped);
   const s = Math.sin(snapped);
   const reach = (x1 - x0) * c + (y1 - y0) * s;
-  return fit(SHAPE_KIND.line, [x0, y0, x0 + reach * c, y0 + reach * s]);
+  return valid(fit(SHAPE_KIND.line, [x0, y0, x0 + reach * c, y0 + reach * s]));
 }
 
 /**
@@ -916,7 +942,7 @@ export function shapeVertices(f: ShapeFit, spacing: number = SHAPE_CONFIG.sample
 }
 
 /**
- * Regenerates a stroke from a fit (B1a Â§5): exact corners, spacing â‰¤ 2 pt (wider only when
+ * Regenerates a stroke from a fit (B1a §5): exact corners, spacing ≤ 2 pt (wider only when
  * the shape would exceed `MAX_SAMPLES`), `t` spread by arc length over the raw duration, the
  * raw median effective pressure as a constant measured plane, no angle planes, `stabiliser`
  * 0, and the raw tool, style, `createdAt`, audio and `algorithmVersion`; `shape` is the fit.

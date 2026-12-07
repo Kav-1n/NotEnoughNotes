@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   SHAPE_CONFIG,
@@ -10,7 +11,7 @@ import {
 } from './index';
 import { decodeStroke, encodeStroke } from '../codec';
 import { strokeSpine } from '../outline';
-import { MAX_SAMPLES } from '../stroke';
+import { MAX_SAMPLES, isValidShape } from '../stroke';
 import { SHAPE_KIND, type ShapeFit, type ShapeKind } from '../types';
 import { HLC, makeStroke } from '@/test/ink/fixtures';
 import {
@@ -297,6 +298,51 @@ describe('recognizeShape: rejects', () => {
   it('does not read a doubled circle (drawn twice round) as a polygon', () => {
     const f = rec(ellipsePts(200, 200, 80, 80, 0, { turns: 1.08 }));
     expect(f?.kind).toBe(SHAPE_KIND.ellipse);
+  });
+});
+
+describe('[Issue 5] extreme input', () => {
+  it('returns null instead of throwing or fitting non-finite parameters (reviewer repros)', () => {
+    expect(recognizeShape({ x: [0, 1e155, 2e155], y: [0, 1e155, 2e155] })).toBeNull();
+    expect(recognizeShape({ x: [0, 0.5e39, 1e39], y: [0, 0, 0] })).toBeNull();
+    expect(straightLine({ x: [0, 1e39], y: [0, 0] }, [0], 0.1)).toBeNull();
+  });
+
+  it('handles a 70,000-sample stroke without spreading it over call arguments', () => {
+    const n = 70_000;
+    const x = Array.from({ length: n }, (_, i) => 100 + 80 * Math.cos((2 * Math.PI * i) / n));
+    const y = Array.from({ length: n }, (_, i) => 100 + 80 * Math.sin((2 * Math.PI * i) / n));
+    const f = recognizeShape({ x, y });
+    expect(f === null || isValidShape(f)).toBe(true);
+    expect(f?.kind).toBe(SHAPE_KIND.ellipse);
+    const line = straightLine({ x, y }, [0], 0.1);
+    expect(line === null || isValidShape(line)).toBe(true);
+  });
+
+  it('never throws and returns null or a valid shape at any scale (property)', () => {
+    const magnitude = fc.constantFrom(1, 1e-300, 1e-30, 1e30, 1e150, 1e300);
+    const coord = fc.oneof(
+      fc.double({ min: -1, max: 1, noNaN: true }),
+      fc.constantFrom(1e300, -1e300, 1e-300, -1e-300, 0, Number.MAX_VALUE, Number.MIN_VALUE),
+    );
+    const columns = fc
+      .tuple(
+        fc.array(fc.tuple(coord, coord, magnitude), { minLength: 0, maxLength: 60 }),
+        magnitude,
+      )
+      .map(([pts, scale]) => ({
+        x: pts.map(([px, , mag]) => px * mag * scale),
+        y: pts.map(([, py, mag]) => py * mag * scale),
+      }));
+    fc.assert(
+      fc.property(columns, fc.double({ min: 0, max: Math.PI, noNaN: true }), (cols, tol) => {
+        const f = recognizeShape(cols);
+        expect(f === null || isValidShape(f)).toBe(true);
+        const line = straightLine(cols, [0, Math.PI / 4, Math.PI / 2], tol);
+        expect(line === null || isValidShape(line)).toBe(true);
+      }),
+      { seed: 0x20261207, numRuns: 500 },
+    );
   });
 });
 
