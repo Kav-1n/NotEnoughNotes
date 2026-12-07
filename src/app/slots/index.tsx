@@ -46,6 +46,7 @@ export interface SlotMap {
   // region B5
   // endregion B5
   // region B9
+  'library.sync': { presentation: 'sidebarRow' | 'chipFull' | 'icon' };
   // endregion B9
   // region B11w
   // endregion B11w

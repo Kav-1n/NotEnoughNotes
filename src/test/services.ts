@@ -103,7 +103,14 @@ export interface TestDeviceSettingValueMap {
   // B8: audio device-only state
   // endregion B8
   // region B9
-  // B9: library.view, library.sort, library.sidebarCollapsed, library.recents (max 50), library.recoveredDismissed
+  readonly 'library.view': 'grid' | 'list';
+  readonly 'library.sort': {
+    readonly by: 'edited' | 'created' | 'title';
+    readonly dir: 'asc' | 'desc';
+  };
+  readonly 'library.sidebarCollapsed': boolean;
+  readonly 'library.recents': readonly { notebookId: string; openedAt: number }[];
+  readonly 'library.recoveredDismissed': readonly string[];
   // endregion B9
   // region B10
   // B10: search / recognition device-only state
@@ -276,6 +283,55 @@ const TEST_DEVICE_RULES: {
   handedness: testEnumRule(['left', 'right'] as const, 'right'),
   penSeen: testBoolRule(false),
   'editor.lastView': { defaultValue: {}, parse: parseLastView },
+  // B9
+  'library.view': testEnumRule(['grid', 'list'] as const, 'grid'),
+  'library.sort': {
+    defaultValue: { by: 'edited', dir: 'desc' },
+    parse(raw: unknown) {
+      const by = typeof raw === 'object' && raw !== null && 'by' in raw ? raw.by : undefined;
+      const dir = typeof raw === 'object' && raw !== null && 'dir' in raw ? raw.dir : undefined;
+      if (
+        (by === 'edited' || by === 'created' || by === 'title') &&
+        (dir === 'asc' || dir === 'desc')
+      ) {
+        return { by, dir };
+      }
+      return { by: 'edited', dir: 'desc' };
+    },
+  },
+  'library.sidebarCollapsed': testBoolRule(false),
+  'library.recents': {
+    defaultValue: [],
+    parse(raw: unknown) {
+      if (!Array.isArray(raw)) return [];
+      const recents = new Map<string, number>();
+      for (const entry of raw as unknown[]) {
+        if (
+          typeof entry !== 'object' ||
+          entry === null ||
+          !('notebookId' in entry) ||
+          typeof entry.notebookId !== 'string' ||
+          !('openedAt' in entry) ||
+          typeof entry.openedAt !== 'number' ||
+          !Number.isFinite(entry.openedAt)
+        )
+          continue;
+        recents.set(entry.notebookId, Math.max(recents.get(entry.notebookId) ?? 0, entry.openedAt));
+      }
+      return [...recents]
+        .map(([notebookId, openedAt]) => ({ notebookId, openedAt }))
+        .sort((a, b) => b.openedAt - a.openedAt)
+        .slice(0, 50);
+    },
+  },
+  'library.recoveredDismissed': {
+    defaultValue: [],
+    parse(raw: unknown) {
+      return Array.isArray(raw)
+        ? [...new Set((raw as unknown[]).filter((id): id is string => typeof id === 'string'))]
+        : [];
+    },
+  },
   // region B14
   'pwa.installDismissed': testBoolRule(false),
   'pwa.installRemindAfter': {
