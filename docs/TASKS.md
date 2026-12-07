@@ -39,15 +39,16 @@ Every feature task follows `docs/task-specs/_build-common.md` and `docs/task-spe
 ## Phase 4 — Build
 | ID | Wave | Title | Author model | Reviewer | Dispatch | Status |
 |---|---|---|---|---|---|---|
-| B0 | 0 | Scaffold + `npm run ci` quality gate (tooling, tokens, fonts, CSP, PWA, Vitest, Playwright 8 projects, scripts) | gemini-4-carbon-high | claude-sonnet-5-5-high | ctx_ebe75f4be9c5 → fix loop ctx_f9ebc9e57693 (worktree `b0-scaffold`) | fix loop running (review ctx_d23260f46dfb: FIX NEEDED, 0 blocker, 4 major, 7 minor, 1 nit; rulings `docs/task-specs/reviews/B0-fix.md`) |
+| B0 | 0 | Scaffold + `npm run ci` quality gate (tooling, tokens, fonts, CSP, PWA, Vitest, Playwright 8 projects, scripts) | gemini-4-carbon-high | claude-sonnet-5-5-high | ctx_ebe75f4be9c5 → fix loop ctx_f9ebc9e57693 (worktree `b0-scaffold`) | fix loop running (final verification at 23:40: `build:e2e`, keyboard ×20, full Playwright ×3, then `npm run ci`; 7 failure probes fail as expected) (review ctx_d23260f46dfb: FIX NEEDED, 0 blocker, 4 major, 7 minor, 1 nit; rulings `docs/task-specs/reviews/B0-fix.md`) |
 | B0t | 0 | Token generator catch-up after D2f (paper-bound UI tokens, glass scrim, high-contrast focus ring, paper badge vars, accessibility root hooks, specimen alignment) | gemini-4-carbon-high | coordinator | | spec ready (`docs/task-specs/B0t.md`); launches after B0 + D2f merge; blocks U1 |
 | B1a | 1 | Ink math (pure `ink/`): samples, One Euro, perfect-freehand vendored, pens, shapes, geometry, hit-testing, lasso, erase, codec v1, OKLCH, quantisation | claude-opus-5-5-high | gemini-4-carbon-high | | spec ready (`docs/task-specs/B1a.md`, review `reviews/B1a-review.md`); launches after B0 merges |
-| B2 | 1 | Model, storage, history, `lib/ids`, `lib/scheduler`, seed, resilience, sync stores, `applyRemote`, `lastLocalAt`, purge fields | gemini-4-carbon-high | claude-opus-5-5-high | | spec drafting (`docs/task-specs/B2.md`); launches after B0 merges |
+| B2 | 1 | Model, storage, history, `lib/ids`, `lib/scheduler`, seed, resilience, sync stores, `applyRemote`, `lastLocalAt`, purge fields | gemini-4-carbon-high | claude-opus-5-5-high | | spec ready (`docs/task-specs/B2.md` with coordinator rulings, review `reviews/B2-review.md`); launches after B0 merges |
 | U1 | 1 | UI kit, app shell (router, layout, width classes, theme, splash, live region), strings catalog, presentational toolbar, web bridge + FakeBridge | gemini-4-neon-high | claude-sonnet-5-5-high | | spec ready (`docs/task-specs/U1.md`, review `reviews/U1-review.md`); launches after B0t merges |
-| B1b | 2 | Engine core: camera, layout/virtualisation, input router, tiles, wet ink + prediction, overlay, rbush, registries, actions, history wiring, traces, harness, editor route, basic ballpoint | claude-opus-5-5-high | gemini-4-carbon-high | | planned (after B1a + B2 + U1) |
-| B9 | 2 | Library & organization (folders, tags, favourites, trash) + storage boot wiring | | | | planned (after B2 + U1) |
-| B11 | 2 | Google Drive sync, backups, conflict handling (FakeDrive first; SP1 OAuth spike needs the user's GCP client) | claude-opus-5-5-high | | | planned (after B2 + U1) |
-| B14 | 2 | PWA shell: update prompt, splash, persistence, install, CSP header file | | | | planned (after U1) |
+| B2w | 1.5 | Storage boot and composition wiring: `app/services` (`AppServices`, `useServices()`), boot steps 1/3/4, compose steps 1/2/7, storage status feeds, *Can't save* handlers, persistence request, blob GC and purge reconcile at boot, flush on hide, `SYNC-1` launch E2E, device-only settings store (from B13) | gemini-4-carbon-high | claude-sonnet-5-5-high | | spec to draft (binding decisions in ARCH §2, §5, §12 amendments); launches after B2 + U1 merge; blocks wave 2 |
+| B1b | 2 | Engine core: camera, layout/virtualisation, input router, tiles, wet ink + prediction, overlay, rbush, registries, actions, history wiring, traces, harness, editor route, basic ballpoint | claude-opus-5-5-high | gemini-4-carbon-high | | planned (after B1a + B2w) |
+| B9 | 2 | Library & organization (folders, tags, favourites, Trash, Duplicate) | | | | planned (after B2w) |
+| B11 | 2 | Google Drive sync, backups, conflict handling (FakeDrive first; SP1 OAuth spike needs the user's GCP client) | claude-opus-5-5-high | | | planned (after B2w) |
+| B14 | 2 | PWA shell: update prompt, splash, persistence, install, CSP header file | | | | planned (after B2w) |
 | B3 | 3a | Tools, selection, presets, toolbar binding | | | | planned (after B1b) |
 | B4 | 3a | Pages, templates, thumbnail service | | | | planned (after B1b) |
 | B5 | 3a | Typed text boxes | | | | planned (after B1b) |
@@ -56,7 +57,7 @@ Every feature task follows `docs/task-specs/_build-common.md` and `docs/task-spe
 | B7 | 3b | PDF import, annotation, export | | | | planned (after B4) |
 | B8 | 3b | Audio recording + synced replay | | | | planned (after B1b) |
 | B10 | 3b | Search, handwriting recognition, convert-to-text, `fetch:models` | | | | planned (after B3 + B5) |
-| B13 | 3b | Settings, onboarding, Welcome content, themes | | | | planned (after B3 + B5 + B9) |
+| B13 | 3b | Settings UI, onboarding, Welcome content, themes | | | | planned (after B3 + B5 + B9 + B11 + B12) |
 | B15 | — | Native shell (Capacitor; only with the user's OK) | | | | planned |
 
 ## Phase 5 — QA, security & refinement (wave 4)

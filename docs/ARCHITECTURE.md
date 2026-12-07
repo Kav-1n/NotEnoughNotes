@@ -88,11 +88,12 @@ rules):
 
 | Folder | Owner | Notes |
 |---|---|---|
-| `main.tsx` | U1 (boot skeleton) | B9 adds the storage steps, B11 the auth redirect, B14 the service worker (§5) |
+| `main.tsx` | U1 (boot skeleton) | B2w adds the storage steps, B11 the auth redirect, B14 the service worker (§5) |
 | `app/` shell, router, layout, width classes, theme, splash, live region, composition root | U1 | `app/compose.ts` gains one `install` line per feature |
+| `app/services/**` (`AppServices`, `useServices()`), device-only settings store | B2w | storage boot steps 1, 3, 4 and composition steps 1, 2, 7 (§5); storage status feeds |
 | `app/library/**` | B9 | library, folders, tags, Trash, search entry |
 | `app/editor/**` | B1b (screen, engine mount), B3 (toolbar binding, tool options) | |
-| `app/settings/**`, `app/onboarding/**`, device settings store | B13 | Test Pad UI with B12 |
+| `app/settings/**`, `app/onboarding/**` | B13 | Settings UI over B2w's device settings store; Test Pad UI with B12 |
 | `app/keyboard/**` | B12 | keymap, cheat sheet |
 | `ui/**`, `ui/strings/en.ts`, `ui/icons/**` | U1 | every task adds its strings to the catalog |
 | `design/**` | B0 | generated `tokens.css`; tokens change only through `docs/design/tokens.json` |
@@ -113,6 +114,7 @@ rules):
 | `test/`, `e2e/support/` | B0 | extended by every task |
 
 > Amended 2026-12-06 (A4 F8): B1a owns all pure ink math; B12 adds only `ink/scribble.ts`.
+> Amended 2026-12-06 (B2w): B2w owns the storage boot steps, `app/services/**` and the device-only settings store.
 
 ## 3. State
 ADR-0002 §4 defines three kinds of state that are never mixed. Two persisted, device-only kinds sit beside them:
@@ -169,39 +171,44 @@ any moment (ADR-0004 §6.2, §12).
 > Amended 2026-12-06 (A4 F10): push-on-hide runs directly, not through the scheduler.
 > Amended 2026-12-06 (A4 F11): `createWorker` factories, thin feature descriptors, engine and built-in tools in the lazy editor chunk.
 > Amended 2026-12-06 (A4 F14): `completeAuthRedirect` is purely local; the token is verified before sync starts.
+> Amended 2026-12-06 (B2w): boot steps 1, 3, 4 and composition steps 1, 2, 7 are wired by B2w; owners per step.
 
 **`main.tsx`** (in this order; each step is owned by the task in brackets):
 1. Open `LocalStore` (`idb`, database `notenoughnotes`): upgrade and migrate; on `blocked` or `versionchange` show
-   "NotEnoughNotes was updated in another tab — reload" [B2 API, wired by B9].
+   "NotEnoughNotes was updated in another tab — reload" [B2 API, wired by B2w].
 2. `completeAuthRedirect(localStore)`: purely local, no network. If the URL fragment carries an OAuth response, check
    `state`, `replaceState` to the saved route after validating it as a `#/…` route, then store
    `{ accessToken, expiresAt, scopes, verified: false }` in `meta.auth`, all **before the router starts**. The
    `AuthProvider` verifies userinfo and `binding.sub` asynchronously later, before `SyncEngine` is enabled
    (ADR-0004 §13.1) [B11].
-3. Load the device id and HLC from `meta` (created on first run) [B2].
+3. Load the device id and HLC from `meta` (created on first run) [B2 API, wired by B2w].
 4. On first run, apply the frozen Welcome seed (origin `seed`: not undoable, stored `local: false, userEdit: false`,
    never makes a doc dirty for push; idempotent, so it is safe before or after "Restore from Google Drive")
-   [B2 mechanism, B13 content].
+   [B2 mechanism, wired by B2w; B13 content].
 5. `createPlatformBridge()` (web, or `platform/capacitor` when `window.Capacitor?.isNativePlatform?.()`) [U1, B15].
 6. Register the service worker (`virtual:pwa-register`) [B14].
 7. Mount `<App boot={{ store, bridge, pwa }} />` [U1].
 
 **Composition root** (`app/compose.ts`, created once per app):
-1. `scheduler = createScheduler(...)`;
+1. `scheduler = createScheduler(...)` [B2w];
 2. `origins = createOriginRegistry()` (§6.2); `docStore = createDocStore({ store, scheduler, hlc, clock, broadcast,
-   origins })`, `blobStore = createBlobStore(...)`;
-3. `actions = createActionRegistry()` and the three engine registries (tools, backgrounds, item kinds). The `engine`
-   and the built-in engine tools are **not** imported here: they load with the lazy editor route chunk and register
-   their tools when it loads, so the Library's initial JS stays within 200 KB gzip;
+   origins })`, `blobStore = createBlobStore(...)`, the `nen-docs` broadcast [B2w];
+3. `actions = createActionRegistry()` and the three engine registries (tools, backgrounds, item kinds) [B1b]. The
+   `engine` and the built-in engine tools are **not** imported here: they load with the lazy editor route chunk and
+   register their tools when it loads, so the Library's initial JS stays within 200 KB gzip;
 4. feature installs: `templates`, `pdf`, `images`, `text`, `export`, `audio`, `search`, `recognition`, each
    `install(deps)` with exactly the services it needs, each returning an uninstall function. A feature's
    `index.ts` is a thin descriptor that loads its heavy code with `import()` on first use. Features that use a worker
    receive a `createWorker: () => Worker` factory from `app/compose` (which owns the `new Worker(new URL(…))`
-   calls), so no feature imports a `workers/` entry;
-5. the keymap (`app/keyboard`), bound to `actions`;
-6. `AuthProvider` + `SyncEngine` (started only when signed in), `AudioService`;
-7. open `lib` and `prefs` through `docStore` and build their accessors;
-8. start the router.
+   calls), so no feature imports a `workers/` entry [each feature's task];
+5. the keymap (`app/keyboard`), bound to `actions` [B12];
+6. `AuthProvider` + `SyncEngine` (started only when signed in) [B11], `AudioService` [B8];
+7. open `lib` and `prefs` through `docStore` and build their accessors with the app's `ModelContext` (§6.2) [B2w];
+8. start the router [U1].
+
+`compose()` returns the app's services (`AppServices`, B2w: store, device id, clock, ids, HLC, scheduler, origins,
+`docStore`, `blobStore`, broadcast, `ModelContext`, the `lib` and `prefs` docs with accessors, device settings);
+screens read them through `useServices()`.
 
 **Per notebook:** the editor route (a lazy chunk that brings the engine and the built-in tools) calls
 `createEngine(deps)` (§6.4) and `engine.destroy()` when it leaves.
@@ -248,6 +255,7 @@ function createScheduler(opts: { clock: Clock; frames: FrameSource; budgetMs?: n
 > Amended 2026-12-06 (A4 F2): `OriginKind` gains `seed` and `audio`.
 > Amended 2026-12-06 (A4 F3): accessors and item iteration skip causally deleted items.
 > Amended 2026-12-06 (A4 F7): event-driven `NotebookHistory`; groups with `end(meta?)` and `cancel()`; busy lock.
+> Amended 2026-12-06 (B2 spec): accessors take `(doc, ctx: ModelContext)`; `undo()`/`redo()` return the applied entry.
 
 ```ts
 type DocId = 'lib' | 'prefs' | `nb:${string}` | `pg:${string}`;
@@ -260,10 +268,14 @@ interface DocProvider {
   isReadOnly(id: DocId): boolean;     // newer schema (ADR-0003 §8): accessors reject writes
 }
 
-function libraryOf(doc: Y.Doc): LibraryAccessor;
-function notebookOf(doc: Y.Doc): NotebookAccessor;
-function pageOf(doc: Y.Doc, opts: { origins: OriginRegistry }): PageAccessor;
-function prefsOf(doc: Y.Doc): PrefsAccessor;
+interface ModelContext {              // one per app (B2w builds it); stamps (HLC, edits, modified) and read-only checks
+  origins: OriginRegistry; hlc: Hlc; clock: Clock; ids: IdFactory; deviceId: string;
+  isReadOnly(id: DocId): boolean;
+}
+function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor;
+function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor;
+function pageOf(doc: Y.Doc, ctx: ModelContext): PageAccessor;
+function prefsOf(doc: Y.Doc, ctx: ModelContext): PrefsAccessor;
 
 interface OriginRegistry {            // pure; one per app, created by app/compose (ADR-0003 §4)
   registerText(origin: object): void; // features/text: registerText(ySyncPluginKey) when its lazy chunk loads
@@ -285,11 +297,13 @@ function createOriginRegistry(): OriginRegistry;
   items; a restored item reappears with all its content, and an item becoming deleted or restored is reported as
   `removed` or `added`.
 - **`NotebookHistory`** (`model/history`, ADR-0003 §7): `createNotebookHistory({ docs, origins })`, with
-  `attach(id, doc)` for every doc the notebook's engine opens, `run(label, meta, fn)`, `undo()`, `redo()`,
+  `attach(id, doc)` for every doc the notebook's engine opens, `run(label, meta, fn)`, `undo()` and `redo()` (each
+  returns the applied entry or `null`, so the engine restores the entry's `meta`),
   `canUndo`, `canRedo`, `busy`, `subscribe`. Entries are `{ steps: Array<{ docId, count }>, label, meta }`, driven
   by the per-doc managers' `stack-item-added`/`stack-item-updated` events; typing outside a `run()` pushes one-step
   entries; any new addition clears every attached redo stack; a `run()` that changes nothing pushes nothing. It pins
-  docs through `docs.retain`/`release` (depth 500, ≤ 24 pinned docs).
+  docs through `docs.retain`/`release` (depth 500, ≤ 24 pinned docs). An entry alone spanning > 24 docs is applied,
+  not recorded, and clears the stacks; so does a doc turning read-only.
 - A long, yielding operation that must be one undo step (PDF import in batches of 25 pages) uses a history **group**:
   `history.group(label)` → `{ run(fn), end(meta?), cancel() }`. Steps accumulate across batches however long they
   take; `cancel()` undoes every accumulated step and clears the redo stacks. While a group is active `busy` is true:
@@ -305,6 +319,7 @@ function createOriginRegistry(): OriginRegistry;
 > Amended 2026-12-06 (A4 F2): `lastLocalAt` returns a full `HlcTimestamp`; `userEdit` on ops; monotonic compaction.
 > Amended 2026-12-06 (A4 F5): `committed` message on `nen-docs`; sibling-tab commits reach the sync leader.
 > Amended 2026-12-06 (A4 F16): blob GC sentence fixed.
+> Amended 2026-12-06 (B2 spec): `exportState`, `gateRemoteApply` (the text guard); optional `createDocStore` deps.
 
 ```ts
 interface LocalStore {                // typed stores (ADR-0003 §5) + the resilience wrapper
@@ -321,6 +336,8 @@ interface DocStore extends DocProvider {
   applyRemote(docId: DocId, updateV2: Uint8Array,
               mutate: (rec: SyncRecord) => SyncRecord): Promise<void>;  // one txn: ops + sync record, then apply
   lastLocalAt(docId: DocId): Promise<HlcTimestamp | null>;  // newest userEdit op, compareHlc (ADR-0003 §4)
+  exportState(docId: DocId): Promise<Uint8Array>;          // V2 state; a loaded doc's includes unsaved and deferred updates
+  gateRemoteApply(gate: (docId: DocId) => boolean): Unsubscribe;  // text guard (§7.4); the ops append never waits
 }
 type DocsMessage =                                          // the nen-docs BroadcastChannel
   | { type: 'update'; docId: DocId; updateV2: Uint8Array }  // applied by other tabs with origin `tab`
@@ -346,6 +363,7 @@ interface BlobStore {
 - Compaction runs in the `compaction` lane in three steps (read, yieldable merge, short commit) and never clears or
   lowers `compactedLocalThrough` or `lastLocalAt` (ADR-0003 §4, invariant 10).
 - Local blob GC runs in the compaction lane, under ADR-0003 §6 rules.
+- `createDocStore` also takes optional `frames` (a `FrameSource`, for tests), `migrations` and `onProblem`.
 
 ### 6.4 `engine` (owner B1b)
 ```ts
@@ -571,6 +589,8 @@ ADR-0006 §3).
 
 ### 7.4 Remote apply
 > Amended 2026-12-06 (A4 F3): the text guard defers `applyRemote` to a page with a focused text box (at most 2 s).
+> Amended 2026-12-06 (B2 spec): the guard sits in `DocStore` after the commit, so the `ops` append never waits
+> (ADR-0004 §7.8); it also defers applying sibling-tab (`tab`) updates to a guarded doc in memory.
 
 ```mermaid
 sequenceDiagram
@@ -586,10 +606,10 @@ sequenceDiagram
   S->>G: download log or snapshot
   S->>S: verify sha, container and scratch decode
   S->>Q: quiet(150 ms), 1 s for big updates to loaded docs
-  S->>S: text guard - wait while composing or < 150 ms since a keystroke, at most 2 s
   S->>D: applyRemote(docId, update, mutate adds fileId to applied)
   D->>I: one readwrite txn - append ops (local false) and sync record
   I-->>D: committed
+  D->>D: text guard (gateRemoteApply) - wait while composing or < 150 ms since a keystroke, at most 2 s
   D->>E: applyUpdateV2 (origin remote, not persisted again)
   E->>E: PageChange - invalidate tiles, update index
   D->>O: post on nen-docs (origin tab)
@@ -690,15 +710,15 @@ ask for a reload (ADR-0003 §5).
 ## 8. Status model
 | Signal | Source | Shown as | UI owner |
 |---|---|---|---|
-| Save status `saved` / `saving` / `error` | `DocStore.status()` | discreet indicator; after 2 s of errors a persistent **Can't save** banner with *Export notebook* (from memory); writing stays possible | U1 (component), B9 (wiring) |
-| Quota exhausted after clearing derived data | `storage.full` code | **Storage full** sheet with guidance; user data is never deleted to make room | U1, B9 |
+| Save status `saved` / `saving` / `error` | `DocStore.status()` | discreet indicator; after 2 s of errors a persistent **Can't save** banner with *Export notebook* (from memory); writing stays possible | U1 (component), B2w (wiring) |
+| Quota exhausted after clearing derived data | `storage.full` code | **Storage full** sheet with guidance; user data is never deleted to make room | U1, B2w |
 | Sync state `off` / `syncing` / `synced` / `offline` / `reconnect` / `error` | `SyncEngine.status()` | chip + popover (account, last sync, pending, activity, problems with actions, *Sync now*); precedence `error` > `reconnect` > `offline` > `syncing` > `synced`; `reconnect` is a quiet chip, never a modal | B11 |
 | Saved vs backed up | DocStore / SyncEngine | two different words, never mixed (ADR-0004 §14) | U1 strings |
 | Per-notebook problems | accessors, sync | badge on that notebook's card and row: read-only newer schema ("Update NotEnoughNotes to edit this notebook"), quarantined file, "Update NotEnoughNotes to sync this notebook"; plus one problem row in the sync popover; never a seventh sync state (ADR-0004 §14) | B9 (library), B11 (popover), B1b (editor banner) |
 | Missing blob | blob state | placeholder: *Downloading…*, *Available when online*, *Not uploaded yet from <device>* | B6 (images), B7 (PDF) |
 | Moved to Trash elsewhere | sync | one-time toast "<title> was moved to Trash on another device" with *Restore* | B11 |
 | Recovered content | sync, audio | "Recovered <title>", "Recovered notebook", "Recovered recording – <date>" in the library | B11, B8 |
-| Another tab upgraded | `LocalStore.onVersionChange` | "NotEnoughNotes was updated in another tab — reload" | U1, B9 |
+| Another tab upgraded | `LocalStore.onVersionChange` | "NotEnoughNotes was updated in another tab — reload" | U1, B2w |
 | Recording interrupted | `AudioService` | non-modal "Resume recording" banner | B8 |
 
 > Amended 2026-12-06 (A4 additional 1): per-notebook problems are badges plus one popover row, never a seventh sync state; announcements are polite only.
@@ -776,6 +796,12 @@ flowchart LR
   B1a --> B1b["B1b engine core"]
   B2 --> B1b
   U1 --> B1b
+  B2 --> B2w["B2w storage boot and wiring"]
+  U1 --> B2w
+  B2w --> B1b
+  B2w --> B9
+  B2w --> B11
+  B2w --> B14
   B2 --> B9["B9 library"]
   U1 --> B9
   B2 --> B11["B11 Drive sync"]
@@ -801,6 +827,7 @@ flowchart LR
 ```
 
 > Amended 2026-12-06 (A4 F11): edges B5 → B7, B9 → B7, B9 → B10, B11 → B13 and B12 → B13; B13's `SettingsSlot`.
+> Amended 2026-12-06 (B2w): wave 1.5 task B2w (after B2 and U1) precedes every wave-2 task.
 
 B7 needs B5 (PDF-2 exports typed text as selectable text) and B9 (PDF-1 imports from the Library); B10 needs B9
 (SRCH-1 searches from the Library). B13 needs B11 (SET-2 sync status) and B12 (ONB-1 exercises use 2-/3-finger undo
@@ -811,7 +838,8 @@ wave: every new predecessor (B5, B9, B11, B12) is in an earlier wave than its su
 | Wave | Tasks (parallel) | Starts when |
 |---|---|---|
 | 1 | **B1a** ink math (pure `ink/`: samples, One Euro streaming = batch, vendored perfect-freehand with `algorithmVersion`, pens, ShortStraw shapes, geometry, hit-testing, lasso, precise erase, codec v1, OKLCH colour, quantisation) · **B2** model, storage, history, `lib/ids`, `lib/scheduler`, seed mechanism, resilience, `sync`/`blobSync` stores, `applyRemote`, `lastLocalAt`, purge fields · **U1** UI components, app shell (router, layout, width classes, theme, splash, live region), strings catalog, presentational toolbar, `platform/` web bridge and `FakeBridge` | B0 merged (U1 also needs D2 accepted) |
-| 2 | **B1b** engine core (camera, layout and virtualisation, input router with pen/mouse/wheel and minimal 2-finger pan/pinch, tiles and pool, wet ink and prediction, overlay, rbush, registries, actions, history wiring, traces, harness, editor route, a basic ballpoint tool) · **B9** library (+ storage boot wiring) · **B11** sync (FakeDrive first; SP1 needs the user's Google Cloud client) · **B14** PWA shell | their inputs merged |
+| 1.5 | **B2w** storage boot and composition wiring (`app/services`: boot steps 1, 3, 4, composition steps 1, 2, 7, storage status feeds, *Can't save* handlers, persistence request, blob GC and purge reconcile at boot, flush on hide, `SYNC-1` launch E2E, device-only settings store) | B2 and U1 merged |
+| 2 | **B1b** engine core (camera, layout and virtualisation, input router with pen/mouse/wheel and minimal 2-finger pan/pinch, tiles and pool, wet ink and prediction, overlay, rbush, registries, actions, history wiring, traces, harness, editor route, a basic ballpoint tool) · **B9** library · **B11** sync (FakeDrive first; SP1 needs the user's Google Cloud client) · **B14** PWA shell | their inputs merged |
 | 3a | **B3** tools, selection, presets, toolbar binding · **B4** pages, templates, thumbnail service · **B5** text · **B12** palm shield, gestures, keymap, Test Pad, Pencil events | B1b merged |
 | 3b | **B6** images · **B7** PDF import and export · **B8** audio · **B10** search, recognition, convert to text · **B13** settings, onboarding, Welcome content | their inputs merged |
 | 4 | Q1, Q2, Q3, S1, V1, then H1 | features complete |
@@ -851,3 +879,5 @@ and with the user's OK.
 - 2026-12-06 · A4 additional 1 · §8 · per-notebook problems as badges plus one popover row, never a seventh sync state.
 - 2026-12-06 · A4 additional 3 · §13 · resolved import-undo item removed; A4's five unverified items added with owners.
 - 2026-12-06 · B1a review · §6 · shared geometry types (`Point`, `Rect`, `Matrix`, `Unsubscribe`) live in `lib/pure/geometry.ts`.
+- 2026-12-06 · coordinator (B2 spec rulings) · §6.2, §6.3, §7.4 · accessors take `ModelContext`; `undo()`/`redo()` return the applied entry; history drops > 24-doc entries; `exportState`, `gateRemoteApply` and optional `createDocStore` deps; the text guard sits in `DocStore` after the commit.
+- 2026-12-06 · coordinator (B2w) · §2, §5, §8, §12 · new wave-1.5 task B2w wires boot steps 1, 3, 4 and composition steps 1, 2, 7, owns `app/services/**`, the storage status feeds and the device-only settings store (moved from B13); B9 keeps the library UI.
