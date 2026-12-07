@@ -84,6 +84,8 @@ interface EngineRuntime {
   readonly trace: ReturnType<typeof createTraceRecorder>;
   readonly footer: HTMLElement;
   refreshStorageState(): void;
+  /** Refuses every later page write: ink still in flight is dropped (the notebook was purged elsewhere). */
+  refuseWrites(): void;
   router(): Router | null;
   tileBytes(): number;
 }
@@ -302,7 +304,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     itemEnv: (id) => views.get(id)?.itemEnv() ?? null,
     edit(id, label, fn) {
       const page = pageDocs.get(id);
-      if (page === null || pageDocs.isReadOnly(id) || !layout.get(id)) return null;
+      if (writesRefused || page === null || pageDocs.isReadOnly(id) || !layout.get(id)) return null;
       return engineHistory.write(id, label, () => {
         if (page.meta() === null) page.ensureMeta({ notebookId, pageId: id });
         return fn(page);
@@ -346,11 +348,17 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       selection.restore(entry.selection);
     },
   });
+  let pageUnavailable = false;
+  let writesRefused = false;
   const pageDocs = createPageDocs({
     docs,
     model,
     history,
     onOpened(pageId, page) {
+      if (pageUnavailable) {
+        pageUnavailable = false;
+        emit('status');
+      }
       views.set(
         pageId,
         createPageView({
@@ -388,7 +396,13 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     history: engineHistory.snapshot(),
     page: Object.freeze({ index: -1, total: 0, pageId: null }),
     viewport: Object.freeze({ zoom: camera.zoom(), fitWidth: camera.isFitWidth(), topPt: 0 }),
-    status: Object.freeze({ mounted, readOnly: readOnly(), localEditCount, decodeFailures: 0 }),
+    status: Object.freeze({
+      mounted,
+      readOnly: readOnly(),
+      localEditCount,
+      decodeFailures: 0,
+      pageUnavailable: false,
+    }),
     toolSettings: settings.snapshot(),
     gesture: Object.freeze({ seq: 0, last: null }),
   };
@@ -448,6 +462,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
           readOnly: readOnly(),
           localEditCount,
           decodeFailures: [...views.values()].reduce((n, v) => n + v.index.decodeFailures, 0),
+          pageUnavailable,
         });
         break;
     }
@@ -854,7 +869,17 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       host: {
         tool: () => (readOnly() || history.busy ? null : activeTool),
         interceptor: () => (readOnly() || history.busy ? null : interceptor),
-        ownerAt: (x, y) => pages.pageAt({ x, y }),
+        ownerAt: (x, y) => {
+          const owner = pages.pageAt({ x, y });
+          if (owner === null || readOnly() || pageDocs.get(owner.pageId) !== null) return owner;
+          // The page document is not open: refuse the contact before any ink is drawn (never drop a stroke silently).
+          if (!pageUnavailable) {
+            pageUnavailable = true;
+            deps.announce(deps.strings.pageUnavailable);
+            emit('status');
+          }
+          return null;
+        },
         toPage: (id, x, y) => layout.toPage(id, clientToWorld({ x, y })) ?? { x: 0, y: 0 },
         config: () => config,
         get caps() {
@@ -1116,6 +1141,9 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     trace,
     footer: dom.footer,
     refreshStorageState,
+    refuseWrites() {
+      writesRefused = true;
+    },
     router: () => router,
     tileBytes: () => tiles.bytes(),
   });

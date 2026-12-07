@@ -77,6 +77,7 @@ async function setup() {
       },
     },
     strings: {
+      pageUnavailable: 'Page unavailable',
       undo: 'Undo',
       redo: 'Redo',
       ballpoint: 'Ballpoint',
@@ -133,6 +134,7 @@ async function setup() {
   return {
     deps,
     docs,
+    kit,
     id,
     notebook,
     page,
@@ -147,6 +149,11 @@ async function setup() {
       deviceChanged.emit();
     },
   };
+}
+
+interface PathMock {
+  readonly moveTo: { readonly mock: { readonly calls: unknown[] } };
+  readonly quadraticCurveTo: { readonly mock: { readonly calls: unknown[] } };
 }
 
 function drawPointer(router: Router, point: Point) {
@@ -232,8 +239,13 @@ describe('engine integration', () => {
     event('move', 20, 10, 1);
     expect(s.recorder.calls('fill').at(-1)?.args[1]).toBe(OUTLINE_FILL_RULE);
     const callsBeforeUp = s.recorder.calls('fill').length;
-    event('up', 40, 20, 0);
+    const wetPath = s.recorder.calls('fill').at(-1)?.args[0] as PathMock;
+    event('up', 20, 10, 0);
     expect(s.recorder.calls('fill').length).toBeGreaterThan(callsBeforeUp);
+    const committedPath = s.recorder.calls('fill').at(-1)?.args[0] as PathMock;
+    // E1: the committed stroke is drawn with the same outline as its wet preview.
+    expect(committedPath.moveTo.mock.calls).toEqual(wetPath.moveTo.mock.calls);
+    expect(committedPath.quadraticCurveTo.mock.calls).toEqual(wetPath.quadraticCurveTo.mock.calls);
     expect(s.recorder.calls('fill').at(-1)?.args[1]).toBe(OUTLINE_FILL_RULE);
     const page = runtime.pages.page(s.page.id);
     expect(page?.strokeIds()).toHaveLength(1);
@@ -469,5 +481,46 @@ describe('engine integration', () => {
     expect(calls).toEqual(['first', 'last']);
     await engine.destroy();
     expect(calls).toEqual(['first', 'last', 'destroy last', 'destroy first']);
+  });
+
+  it('refuses pen input with a notice when the page document did not open, so no ink is drawn and lost', async () => {
+    const s = await setup();
+    s.docs.fail(pageDocId(s.page.id));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const fills = s.recorder.calls('fill').length;
+    const event = drawPointer(router, point);
+    event('down', 0, 0, 1);
+    event('move', 20, 10, 1);
+    event('up', 40, 20, 0);
+    expect(s.recorder.calls('fill')).toHaveLength(fills);
+    expect(s.announce).toHaveBeenCalledWith('Page unavailable');
+    expect(engine.getSnapshot('status')).toMatchObject({ pageUnavailable: true });
+    expect(router.liveTokens).toBe(0);
+    await engine.destroy();
+  });
+
+  it('drops in-flight ink instead of committing it once writes are refused (purged elsewhere)', async () => {
+    const s = await setup();
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const event = drawPointer(router, point);
+    event('down', 0, 0, 1);
+    for (let i = 1; i <= 12; i += 1) event('move', i * 20, i * 4, 1);
+    runtime.refuseWrites();
+    await engine.destroy();
+    const doc = await s.docs.open(pageDocId(s.page.id));
+    expect(pageOf(doc, s.kit.model).strokeIds()).toHaveLength(0);
+    s.docs.release(pageDocId(s.page.id));
+    expect(engine.getSnapshot('status').localEditCount).toBe(0);
   });
 });

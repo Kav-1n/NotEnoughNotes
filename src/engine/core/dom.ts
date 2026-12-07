@@ -16,7 +16,7 @@ export function createEngineDom(container: HTMLElement, label: string) {
   const viewport = layer(doc, 'div', 'viewport');
   viewport.tabIndex = -1;
   viewport.setAttribute('aria-label', label);
-  viewport.setAttribute('role', 'region');
+  viewport.setAttribute('role', 'group'); // not a landmark: the surrounding <main> already carries this name
   Object.assign(viewport.style, {
     position: 'relative',
     flex: '1 1 0',

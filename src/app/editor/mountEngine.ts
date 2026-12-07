@@ -2,7 +2,7 @@ import { createEngine } from '@/engine';
 import { engineRuntime } from '@/engine/core/engine';
 import { parseLastView } from '@/engine/camera/lastView';
 import type { AppServices } from '@/app/services';
-import { notebookDocId } from '@/model';
+import { isPurgeValid, isTrashed, notebookDocId } from '@/model';
 import { t } from '@/ui/strings';
 import { createEngineDeviceSettings } from './deviceSettingsAdapter';
 import { engineStrings } from './engineStrings';
@@ -56,6 +56,8 @@ export function mountEngine({ services, notebookId, pageId, container, announce 
   function touch(): void {
     const edits = engine.getSnapshot('status').localEditCount;
     if (edits <= touched || services.docStore.isReadOnly('lib')) return;
+    const entry = services.library.accessor.notebooks.get(notebookId);
+    if (entry === null || isTrashed(entry) || isPurgeValid(entry)) return;
     if (services.docStore.isReadOnly(notebookDocId(notebookId))) return;
     services.library.accessor.touchModified(notebookId);
     touched = edits;
@@ -110,11 +112,12 @@ export function mountEngine({ services, notebookId, pageId, container, announce 
     }),
   ];
   let closePromise: Promise<void> | undefined;
-  function close(keepView = true): Promise<void> {
+  function close(keepView = true, discard = false): Promise<void> {
     if (!stopped) {
       stopped = true;
       if (keepView) save();
       for (const cleanup of cleanups) cleanup();
+      if (discard) runtime.refuseWrites();
       closePromise = engine.destroy().then(touch);
       uninstall();
     }

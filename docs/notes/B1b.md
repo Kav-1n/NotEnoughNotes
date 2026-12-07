@@ -1,7 +1,7 @@
 # B1b — engine core and editor route: hand-off note
 
-Branch `Kav1n/b1b-engine` (worktree `b1b-engine`, port 5876). B1b is **not finished**. The work stopped at the
-coordinator's wind-down on 2026-12-07. The section below is the resume point.
+Branch `Kav1n/b1b-engine` (worktree `b1b-engine`, port 5876). **Superseded:** B1b was finished later on 2026-12-07 (see "Final CI" and "Review fixes (server)" at the end of this
+note). The wind-down sections below are historical.
 
 ## Wind-down state (2026-12-07)
 
@@ -200,3 +200,20 @@ filled B1b block and `editor.lastView`, `registries.test.ts` allows `registries/
 
 ALL STAGES PASSED, 398.98 s: format, lint, typecheck, tokens, test:coverage (node 648, jsdom 62), build, e2e (8
 projects, no failures), check:deps, audit. Real-iPad latency remains unverified.
+
+## Review fixes (server)
+
+Review: `docs/notes/B1b-review.md` (FIX NEEDED: 0 blocker, 3 major, 3 minor, 1 nit).
+
+| # | Fix | Test (fails on the old code) |
+|---|---|---|
+| 1 | Pen input is refused **before any ink is drawn** when the page document is not open. The router host's `ownerAt` returns `null`, the engine announces `strings.pageUnavailable` once and sets `StatusSnapshot.pageUnavailable`; `EditorScreen` shows a warning banner (`editor.pageUnavailable*` strings). The flag clears when a page opens. `EngineStrings.pageUnavailable` is a new required member (deviation). | `engine.test.ts` "refuses pen input with a notice when the page document did not open…" |
+| 2 | `EngineRuntime.refuseWrites()` makes `pages.edit` return `null`; `mountEngine.close(keepView, discard)` calls it, and `EditorScreen` passes `discard` for `closedPurged` and `notFound`, so in-flight ink is dropped, not committed. A trash keeps the ink (it is restorable). | `engine.test.ts` "drops in-flight ink…", `mountEngine.test.ts`, `EditorScreen.test.tsx` (purge vs trash) |
+| 3 | New tests: `?page=` equal / different / absent (`mountEngine.test.ts`), StrictMode double mount and unmount close, `syncState` to the chrome, all seven slot fills (`dockedPane`, `puckAccessory`, `pageIndicator`, `overlay`, `columnFooter` with the footer portal target, `documentPill.sync`, `more.statusRow`) and the page-unavailable banner (`EditorScreen.test.tsx`). | same files |
+| 4 | E1 test now compares the last wet fill path with the committed fill path (`moveTo` and `quadraticCurveTo` calls). | `engine.test.ts` E1 case |
+| 5 | `touch()` returns early for a trashed or purged entry. | `mountEngine.test.ts` |
+| 6 | `.viewport` is `role="group"` instead of `region`, so only `<main>` is a landmark with that name. | existing axe E2E |
+| 7 | Header of this note now points to the final state. | n/a |
+
+Not done: a two-tab E2E with a stroke in flight (the unit tests cover the close path; the storage outcome of a
+purge mid-stroke stays unverified in a real browser).

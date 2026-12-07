@@ -3,6 +3,7 @@ import type { t } from '@/ui/strings';
 
 export function engineStrings(translate: typeof t): EngineStrings {
   return {
+    pageUnavailable: translate('editor.pageUnavailableAnnounce'),
     undo: translate('editor.undo'),
     redo: translate('editor.redo'),
     ballpoint: translate('editor.toolPen'),

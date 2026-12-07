@@ -381,6 +381,8 @@ export interface StatusSnapshot {
   readonly readOnly: boolean;
   readonly localEditCount: number;
   readonly decodeFailures: number;
+  /** True after input was refused because a page's document is not open (the editor shows a notice). */
+  readonly pageUnavailable: boolean;
 }
 
 /**
@@ -434,6 +436,8 @@ export interface HistoryMeta {
 
 /** Engine-facing copy, built by `app/editor/engineStrings.ts` from the catalog (B1b item 21). */
 export interface EngineStrings {
+  /** Announced when input is refused because the page's document could not be opened. */
+  readonly pageUnavailable: string;
   readonly undo: string;
   readonly redo: string;
   readonly ballpoint: string;

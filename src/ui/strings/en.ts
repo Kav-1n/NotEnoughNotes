@@ -539,6 +539,13 @@ export const en = {
   'editor.closedTrashed': 'Notebook moved to Trash',
   // src: docs/ARCHITECTURE.md §7.6
   'editor.closedPurged': 'Notebook permanently deleted',
+  // src: docs/PRD.md §7.1 (never lose ink silently)
+  'editor.pageUnavailableAnnounce': "This page isn't ready. Your writing was not recorded.",
+  // src: docs/PRD.md §7.1 (never lose ink silently)
+  'editor.pageUnavailableTitle': "This page can't be written on yet",
+  // src: docs/PRD.md §7.1 (never lose ink silently)
+  'editor.pageUnavailableBody':
+    'Nothing you write here is saved. Scroll away and back, or reopen the notebook.',
   // src: docs/adr/0002-app-architecture-and-ink-engine.md §4
   'editor.notFound': 'Notebook not found',
   // src: docs/PRD.md §7.3

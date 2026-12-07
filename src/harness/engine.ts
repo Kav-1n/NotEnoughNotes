@@ -132,6 +132,7 @@ export async function mountHarness(
       edgeProtection: 'none',
     },
     strings: {
+      pageUnavailable: 'Page unavailable',
       undo: 'Undo',
       redo: 'Redo',
       ballpoint: 'Pen',

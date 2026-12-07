@@ -53,8 +53,8 @@ function NotebookEditor({
     const loading = window.setTimeout(() => {
       if (active) showOpening(true);
     }, 250);
-    const stop = (keep: boolean): Promise<void> => {
-      const pending = session?.close(keep);
+    const stop = (keep: boolean, discard = false): Promise<void> => {
+      const pending = session?.close(keep, discard);
       return pending ?? Promise.resolve();
     };
     const unwatch = watchNotebook(library, notebookId, (reason) => {
@@ -63,7 +63,7 @@ function NotebookEditor({
         router.navigate({ kind: 'library' }, { replace: true });
         announce(t(`editor.${reason}`));
       };
-      void stop(false).then(finish, finish);
+      void stop(false, reason === 'closedPurged' || reason === 'notFound').then(finish, finish);
       if (reason !== 'notFound') {
         const view = Object.fromEntries(
           Object.entries(services.device.get('editor.lastView')).filter(
@@ -174,6 +174,18 @@ function NotebookEditor({
         />
       </header>
       <div className={styles.banners}>
+        {status?.pageUnavailable && (
+          <SafetyBanner
+            variant={{
+              kind: 'notice',
+              id: 'editor.pageUnavailable',
+              tone: 'warning',
+              icon: 'lock',
+              title: t('editor.pageUnavailableTitle'),
+              body: t('editor.pageUnavailableBody'),
+            }}
+          />
+        )}
         {status?.readOnly && (
           <SafetyBanner
             variant={{
