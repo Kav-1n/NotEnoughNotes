@@ -1,21 +1,30 @@
 # STATUS (coordinator-owned) — read this second, after AGENTS.md
 
-**Phase:** 3/4 — design review and build wave 0 · **Last checkpoint:** CP-3 (2026-12-06 20:05) ·
+**Phase:** 3/4 — design fixes, architecture review and build wave 0 · **Last checkpoint:** CP-3 (2026-12-06 20:05) ·
 **Branch:** `Kav1n/feat-notenoughnotes-ipad-app`
 
 ## Where we are
 - Research R1–R6, all seven ADRs (0001–0007), the PRD, `docs/ARCHITECTURE.md` and the design work D1 + D2 are
   done, accepted and committed. Build rules: `docs/task-specs/_build-common.md` + `_feature-common.md`.
-- **B0** (scaffold + `npm run ci` gate) is running in worktree `../b0-scaffold` (dispatch `ctx_ebe75f4be9c5`,
-  4 commits so far); it finishes ci, writes `docs/notes/B0.md` and reports.
-- Reviews next: **A4** (architecture, gemini-4-carbon-high) and **D3** (design, claude-sonnet-5-5-high).
+- **D3** design review done: FIX NEEDED, 7.5/10 (`docs/notes/D3.md`). Coordinator rulings in
+  `docs/task-specs/D2f.md`; **D2f** is running (gemini-4-neon-high, worktree `../d2f-design-fixes`, dispatch
+  `ctx_4888cf24ad00`). After it merges, D3 re-checks (`dispatch:ctx_e4e89ed20768`, note `docs/notes/D3-recheck.md`).
+- **A4** architecture review is running in the shared worktree (dispatch `ctx_0453e5f5d791`, note only).
+- **B0** (scaffold + `npm run ci` gate) is running in `../b0-scaffold` (dispatch `ctx_ebe75f4be9c5`, 5 commits);
+  it is fixing a clean-clone E2E failure, then writes `docs/notes/B0.md` and reports. Review spec ready:
+  `docs/task-specs/reviews/B0-review.md`.
+- Wave-1 specs (`B1a.md`, `B2.md`, `U1.md`) are being drafted; U1 gets a coordinator "D3 guidance" section.
 
 ## Exact next steps
-1. Write `docs/task-specs/A4.md` and `docs/task-specs/D3.md`; launch both in the shared worktree (notes only).
-2. When B0 reports: write `docs/task-specs/reviews/B0-review.md`, launch the review (claude-sonnet-5-5-high in
-   `../b0-scaffold`), fix-loop, merge `--no-ff`, re-run `npm run ci` on the feature branch.
-3. Apply A4 amendments to the ADRs/ARCHITECTURE; apply D3 fixes (mockups/specs) or route them to U1.
-4. Write wave-1 specs (`B1a.md`, `B2.md`, `U1.md`) and launch them in `new-child` worktrees (ARCHITECTURE §12).
+1. B0 reports → launch the B0 review (claude-sonnet-5-5-high, `--worktree path:../b0-scaffold`), fix loop, merge
+   `--no-ff`, `npm install`, `npm run ci` green on the feature branch.
+2. A4 reports → apply amendments (with "Amended" lines) to ADRs/ARCHITECTURE/PRD; also record the ADR-0004 §14
+   clarification (per-notebook quarantine = badge, not global error); update the wave-1 specs.
+3. D2f reports → review note and shots, merge `--no-ff`, regenerate `src/design/tokens.css` if tokens changed
+   (after B0 is merged), then send D3 the re-check.
+4. Review and commit the wave-1 specs; launch B1a and B2 after B0 (B2 also after A4), U1 after B0 + D2f.
+   **New worktrees: always pass `--base-branch Kav1n/feat-notenoughnotes-ipad-app`** (otherwise Orca branches from
+   the empty `master`).
 5. Then waves 2 → 3a → 3b → 4 (Q1, Q2, Q3, S1, V1) → H1, with other-family reviews and `--no-ff` merges.
 
 ## Blockers / questions for the user (ask only when work reaches them)

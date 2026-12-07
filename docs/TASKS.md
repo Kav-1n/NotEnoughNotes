@@ -33,7 +33,7 @@ Every feature task follows `docs/task-specs/_build-common.md` and `docs/task-spe
 | D1 | Design system: tokens (light/dark, lavender scale), type, icons, motion, brand, specimen | gemini-4-neon-xhigh | ctx_7a409fac2c2f | done |
 | D2 | IA + 12 screen specs + HTML mockups + 42 verified shots | gemini-4-neon-xhigh | ctx_eeae35e9fb45 | done (proposals 1–7 accepted, 8 → H1) |
 | D3 | Design review (other family) | claude-sonnet-5-5-high | ctx_e4e89ed20768 | done (FIX NEEDED, 7.5/10: 0 blocker, 12 major, 16 minor, 8 nit → D2f) |
-| D2f | Design fixes from D3 (sync vocabulary = ADR-0004 §14, missing states, a11y/ARIA, contrast, compact chrome, copy, stricter shoot gate) | gemini-4-neon-high | | planned (then D3 re-check) |
+| D2f | Design fixes from D3 (sync vocabulary = ADR-0004 §14, missing states, a11y/ARIA, contrast, compact chrome, copy, stricter shoot gate) | gemini-4-neon-high | ctx_4888cf24ad00 (worktree `d2f-design-fixes`) | running (then D3 re-check) |
 
 ## Phase 4 — Build
 | ID | Wave | Title | Author model | Reviewer | Dispatch | Status |
