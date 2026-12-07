@@ -136,6 +136,11 @@ First, merge the integration branch as the follow-up message tells you.
 11. **Minor 10, the short-cancel flake and missing E2E checks.**
     - `drawPenStroke` stamps deterministic timestamps for short strokes, or warms the canvas before timing them.
       Make `[INK-1]` pass reliably under load.
+    - `editor-core.spec.ts:7` (the `[INK-1][INK-2][HIST-1]` reload test) failed on webkit-portrait in both of B9's
+      CIs: the stroke count stayed 0 for 5 s after the reload. Find out whether the redone stroke was stored before
+      the reload (read IndexedDB after the reload, as probe P9 did) or the boot was slow, and record the finding.
+      - A lost stroke is a blocker: fix its cause.
+      - A slow boot: wait until the editor reports mounted before polling the count.
     - Add the B1b.md E2E checks that are still missing:
       - `[GEST-1]`, `@desktop` middle-drag and wheel scrolling (ruling 5);
       - browser zoom prevented in the editor, while pinch-zoom is left alone in the library;
