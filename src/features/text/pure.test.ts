@@ -33,12 +33,18 @@ describe('link', () => {
   it.each(['https://a.b/c', 'http://x.y', 'mailto:a@b.c'])('allows %s', (h) => {
     expect(isSafeLinkHref(h)).toBe(true);
   });
-  it.each(['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', '', ' ', 'not a url', 'https://a\u0000b', 5])(
-    'refuses %s',
-    (h) => {
-      expect(isSafeLinkHref(h)).toBe(false);
-    },
-  );
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,x',
+    'file:///etc/passwd',
+    '',
+    ' ',
+    'not a url',
+    'https://a\u0000b',
+    5,
+  ])('refuses %s', (h) => {
+    expect(isSafeLinkHref(h)).toBe(false);
+  });
   it('opens with noopener and noreferrer, and refuses unsafe', () => {
     const open = vi.fn();
     expect(openSafeLink('https://a.b', open as never)).toBe(true);
@@ -50,7 +56,9 @@ describe('link', () => {
 
 describe('fonts', () => {
   it('maps faces to fontsource files', () => {
-    expect(fontFileKey('inter', 700, 'italic')).toBe('@fontsource/inter/files/inter-latin-700-italic.woff2');
+    expect(fontFileKey('inter', 700, 'italic')).toBe(
+      '@fontsource/inter/files/inter-latin-700-italic.woff2',
+    );
     expect(fontFileKey('patrick-hand', 700, 'italic')).toBe(
       '@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2',
     );
@@ -69,12 +77,16 @@ describe('source scan', () => {
   const files = walk(root).filter((f) => /\.(ts|tsx)$/.test(f) && !f.endsWith('.test.ts'));
   it('keeps TipTap and ProseMirror inside editor/', () => {
     for (const f of files.filter((x) => !x.includes(`${join(root, 'editor')}`))) {
-      expect(readFileSync(f, 'utf8'), f).not.toMatch(/from '(@tiptap\/|prosemirror-|y-tiptap|y-prosemirror)/);
+      expect(readFileSync(f, 'utf8'), f).not.toMatch(
+        /from '(@tiptap\/|prosemirror-|y-tiptap|y-prosemirror)/,
+      );
     }
   });
   it('never uses HTML-string injection', () => {
     for (const f of files) {
-      expect(readFileSync(f, 'utf8'), f).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|DOMParser/);
+      expect(readFileSync(f, 'utf8'), f).not.toMatch(
+        /innerHTML|outerHTML|insertAdjacentHTML|DOMParser/,
+      );
     }
   });
   it('adds no document-level clipboard listeners', () => {
