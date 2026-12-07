@@ -1,7 +1,4 @@
 import { useMemo, useState, type JSX } from 'react';
-import { useLargeText, useViewportSize } from '@/app/layout';
-import type { ScreenComponentProps } from '@/app/router';
-import { Splash } from '@/app/splash';
 import { Wordmark } from '@/ui/brand';
 import { Icon } from '@/ui/icons';
 import {
@@ -49,6 +46,9 @@ import {
   type PuckCorner,
   type ToolbarItem,
 } from '@/ui/toolbar';
+import { useLargeText, useViewportSize } from '../layout';
+import type { ScreenComponentProps } from '../router';
+import { Splash } from '../splash';
 import styles from './Gallery.module.css';
 
 function buildGalleryToolbarItems(activeTool: string): readonly ToolbarItem[] {
@@ -608,6 +608,7 @@ function ToolbarFixture({
   const [focusMode, setFocusMode] = useState(params.focus === '1');
   const [activeTool, setActiveTool] = useState('pen');
   const [moreOpen, setMoreOpen] = useState(params.more === '1');
+  const [itemMenuId, setItemMenuId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(100);
 
   const syncParam = params.sync;
@@ -658,12 +659,13 @@ function ToolbarFixture({
         items={items}
         title={title}
         syncState={syncState}
-        syncSlot={(presentation) => (
+        syncSlot={(presentation, rovingProps) => (
           <SyncStatusIndicator
             state={syncState}
             pendingCount={4}
             presentation={presentation}
             onActivate={() => undefined}
+            {...rovingProps}
           />
         )}
         statusRow={
@@ -696,7 +698,9 @@ function ToolbarFixture({
         zoomPercent={zoom}
         onZoomChange={setZoom}
         onFind={() => undefined}
-        onItemMenu={() => undefined}
+        onItemMenu={(id) => {
+          setItemMenuId(id);
+        }}
         onActivate={(id) => {
           if (id === 'focus') {
             setFocusMode(true);
@@ -735,6 +739,48 @@ function ToolbarFixture({
         <h1 className={styles.srOnly}>{title}</h1>
         <div className={styles.editorPaper} data-paper="white" aria-hidden="true" />
       </main>
+      {itemMenuId !== null ? (
+        <div className={styles.itemMenuAnchor} data-testid="nen-gallery-item-menu">
+          <ContextMenu
+            open
+            onClose={() => {
+              setItemMenuId(null);
+            }}
+            label={t('editor.moreGroupTools')}
+            groups={[
+              {
+                id: 'preset-actions',
+                label: t('editor.moreGroupTools'),
+                items: [
+                  {
+                    id: 'rename',
+                    label: t('library.rename'),
+                    icon: 'pencil',
+                    onSelect: () => undefined,
+                  },
+                  {
+                    id: 'remove',
+                    label: t('common.delete'),
+                    icon: 'trash',
+                    danger: true,
+                    onSelect: () => undefined,
+                  },
+                ],
+              },
+            ]}
+            bottomSlot={
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setItemMenuId(null);
+                }}
+              >
+                {t('common.done')}
+              </Button>
+            }
+          />
+        </div>
+      ) : null}
     </>
   );
 }

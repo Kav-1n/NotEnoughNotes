@@ -225,6 +225,7 @@ export function MoreMenu({
           label={t('editor.more')}
           groups={groups}
           bottomSlot={zoomControl}
+          bottomSlotLabel={t('editor.zoomLabel')}
         />
       </Sheet>
     );
@@ -239,6 +240,7 @@ export function MoreMenu({
         header={titleHeader}
         groups={groups}
         bottomSlot={zoomControl}
+        bottomSlotLabel={t('editor.zoomLabel')}
       />
     </div>
   );

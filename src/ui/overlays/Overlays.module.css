@@ -171,6 +171,18 @@
   white-space: nowrap;
 }
 
+.menuList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.menuBottomGroup {
+  border-block-start: 1px solid var(--border-subtle);
+  margin-block-start: var(--space-1);
+  padding-block-start: var(--space-1);
+}
+
 .menuGroupLabel {
   padding-block: var(--space-1);
   padding-inline: var(--space-3);

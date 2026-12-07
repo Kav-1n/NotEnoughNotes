@@ -107,10 +107,11 @@ describe('src/ui/overlays — OverlayHost, focus return, Escape & closeTopOverla
     expect(dialog.getAttribute('data-sheet-detent')).toBe('medium');
   });
 
-  it('ContextMenu supports arrow/Home/End navigation and invokes selection', () => {
+  it('ContextMenu uses roving focus (single tab stop in menu), renders bottomSlot outside role="menu" inside a named group, and invokes selection (F4)', () => {
     const onCut = vi.fn();
     const onDelete = vi.fn();
     const onClose = vi.fn();
+    const onFooter = vi.fn();
 
     render(
       <ContextMenu
@@ -124,20 +125,47 @@ describe('src/ui/overlays — OverlayHost, focus return, Escape & closeTopOverla
             label: 'Edit',
             items: [
               { id: 'cut', label: 'Cut', icon: 'scissors', shortcut: '⌘X', onSelect: onCut },
+              { id: 'copy', label: 'Copy', icon: 'copy', disabled: true, onSelect: vi.fn() },
               { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: onDelete },
             ],
           },
         ]}
+        bottomSlot={
+          <button type="button" onClick={onFooter}>
+            Reset zoom
+          </button>
+        }
+        bottomSlotLabel="Zoom"
       />,
     );
 
+    const menu = screen.getByRole('menu', { name: 'Actions' });
     const cut = screen.getByRole('menuitem', { name: 'Cut' });
     const del = screen.getByRole('menuitem', { name: 'Delete' });
+    const footerBtn = screen.getByRole('button', { name: 'Reset zoom' });
+
+    // bottomSlot lives OUTSIDE role="menu", inside a named role="group"
+    expect(menu.contains(footerBtn)).toBe(false);
+    const footerGroup = screen.getByRole('group', { name: 'Zoom' });
+    expect(footerGroup.contains(footerBtn)).toBe(true);
+
+    // Exactly ONE tab stop inside role="menu" (starts on first item)
+    const tabStops = Array.from(menu.querySelectorAll<HTMLElement>('[tabindex="0"]'));
+    expect(tabStops).toEqual([cut]);
+    expect(del.getAttribute('tabindex')).toBe('-1');
+
+    // ArrowDown skips disabled item, moves focus & tabIndex=0 to Delete
     cut.focus();
     fireEvent.keyDown(cut, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(del);
+    expect(Array.from(menu.querySelectorAll<HTMLElement>('[tabindex="0"]'))).toEqual([del]);
+    expect(cut.getAttribute('tabindex')).toBe('-1');
+
+    // Home returns to Cut, End jumps to Delete
     fireEvent.keyDown(del, { key: 'Home' });
     expect(document.activeElement).toBe(cut);
+    fireEvent.keyDown(cut, { key: 'End' });
+    expect(document.activeElement).toBe(del);
 
     fireEvent.click(del);
     expect(onDelete).toHaveBeenCalledTimes(1);

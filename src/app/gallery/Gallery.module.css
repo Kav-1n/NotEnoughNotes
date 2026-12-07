@@ -95,6 +95,14 @@
   white-space: nowrap;
 }
 
+.itemMenuAnchor {
+  position: fixed;
+  inset-block-start: calc(var(--size-edge-band) + var(--size-toolbar-height) + var(--space-2));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-popover);
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

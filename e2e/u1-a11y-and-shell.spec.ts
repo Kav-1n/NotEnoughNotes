@@ -363,6 +363,148 @@ test('[APP-1] Router deep links, deterministic Back, unregistered redirects, and
   });
 });
 
+test('[TOOL-1] F3: single roving tab stop per toolbar across widths & vertical dock (sync slot included)', async ({
+  page,
+}, testInfo) => {
+  await setColorScheme(page, 'light');
+  await page.goto('./#/__gallery/toolbar?sync=synced');
+  await waitForAppReady(page);
+  await expect(page.locator('[aria-label="Writing tools"]')).toBeVisible({ timeout: 15000 });
+
+  const configs: readonly {
+    readonly width: number;
+    readonly height: number;
+    readonly hash: string;
+  }[] =
+    testInfo.project.name === 'webkit-portrait'
+      ? [
+          { width: 600, height: 1024, hash: '#/__gallery/toolbar?sync=synced' },
+          { width: 820, height: 1180, hash: '#/__gallery/toolbar?sync=synced' },
+        ]
+      : [
+          { width: 375, height: 812, hash: '#/__gallery/toolbar?sync=synced' },
+          { width: 507, height: 1180, hash: '#/__gallery/toolbar?sync=synced' },
+          { width: 600, height: 1024, hash: '#/__gallery/toolbar?sync=synced' },
+          { width: 743, height: 1024, hash: '#/__gallery/toolbar?sync=synced' },
+          { width: 820, height: 1180, hash: '#/__gallery/toolbar?sync=synced' },
+          { width: 1024, height: 768, hash: '#/__gallery/toolbar?sync=synced' },
+          { width: 1366, height: 1024, hash: '#/__gallery/toolbar?sync=synced' },
+          { width: 1024, height: 768, hash: '#/__gallery/toolbar?sync=synced&dock=left' },
+        ];
+
+  for (const cfg of configs) {
+    await page.setViewportSize({ width: cfg.width, height: cfg.height });
+    await goHash(page, cfg.hash);
+    await expect(page.locator('[aria-label="Writing tools"]')).toBeVisible({ timeout: 15000 });
+
+    const toolbarCount = await page.locator('[role="toolbar"]').count();
+    expect(toolbarCount).toBeGreaterThanOrEqual(1);
+
+    for (let tIdx = 0; tIdx < toolbarCount; tIdx++) {
+      const bar = page.locator('[role="toolbar"]').nth(tIdx);
+      const orientation = await bar.getAttribute('aria-orientation');
+      const nextKey = orientation === 'vertical' ? 'ArrowDown' : 'ArrowRight';
+
+      // Verify exactly one tabindex="0" in each toolbar, placed on its first roving item in DOM order
+      const initialState = await bar.evaluate((el: unknown) => {
+        interface ElLike {
+          tabIndex: number;
+          getAttribute: (k: string) => string | null;
+          querySelectorAll: (sel: string) => Iterable<ElLike>;
+        }
+        const root = el as ElLike;
+        const roving = [...root.querySelectorAll('[data-roving-item="true"]')];
+        const tabStops = [...root.querySelectorAll('button, [tabindex="0"]')].filter(
+          (b) => b.tabIndex === 0,
+        );
+        return {
+          rovingCount: roving.length,
+          tabStopCount: tabStops.length,
+          firstIsStop: roving.length > 0 && tabStops[0] === roving[0],
+          rovingLabels: roving.map((r) => r.getAttribute('aria-label') ?? ''),
+        };
+      });
+      expect(initialState.rovingCount).toBeGreaterThanOrEqual(1);
+      expect(initialState.tabStopCount).toBe(1);
+      expect(initialState.firstIsStop).toBe(true);
+
+      // Focus first roving item and ArrowRight/ArrowDown through EVERY item in DOM order (sync included)
+      const rovingItems = bar.locator('[data-roving-item="true"]');
+      await rovingItems.first().focus();
+      await expect(rovingItems.first()).toBeFocused();
+
+      for (let i = 1; i < initialState.rovingCount; i++) {
+        await page.keyboard.press(nextKey);
+        await expect(rovingItems.nth(i)).toBeFocused();
+      }
+
+      // On Chromium, verify Tab out + Shift+Tab back returns directly to the active roving item
+      if (
+        testInfo.project.use.browserName === 'chromium' &&
+        initialState.rovingCount >= 3 &&
+        tIdx === 0
+      ) {
+        await page.keyboard.press('Home');
+        await page.keyboard.press(nextKey);
+        const remembered = rovingItems.nth(1);
+        await expect(remembered).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(remembered).not.toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        await expect(remembered).toBeFocused();
+      }
+    }
+  }
+});
+
+test('[APP-1][TOOL-1] F4: More menu and item context menu pass WCAG 2.2 AA axe with zero violations', async ({
+  page,
+}, testInfo) => {
+  const isChromium = testInfo.project.name === 'chromium-landscape';
+  const matrix: readonly {
+    readonly width: number;
+    readonly height: number;
+    readonly theme: 'light' | 'dark';
+  }[] = isChromium
+    ? [
+        { width: 375, height: 812, theme: 'light' },
+        { width: 375, height: 812, theme: 'dark' },
+        { width: 600, height: 1024, theme: 'light' },
+        { width: 600, height: 1024, theme: 'dark' },
+        { width: 820, height: 1180, theme: 'light' },
+        { width: 820, height: 1180, theme: 'dark' },
+        { width: 1366, height: 1024, theme: 'light' },
+        { width: 1366, height: 1024, theme: 'dark' },
+      ]
+    : [{ width: 820, height: 1180, theme: 'light' }];
+
+  await setColorScheme(page, 'light');
+  await page.goto('./#/__gallery/toolbar?sync=synced');
+  await waitForAppReady(page);
+  await expect(page.locator('[aria-label="Writing tools"]')).toBeVisible({ timeout: 15000 });
+
+  for (const entry of matrix) {
+    await setColorScheme(page, entry.theme);
+    await page.setViewportSize({ width: entry.width, height: entry.height });
+    await goHash(page, '#/__gallery/toolbar?sync=synced&more=1');
+    await expect(page.getByRole('menu', { name: 'More options' })).toBeVisible({ timeout: 15000 });
+    await expectNoAxeViolations(page);
+    await page.keyboard.press('Escape');
+  }
+
+  // Amendment 5 item context menu open at 820 pt light -> zero axe violations
+  await setColorScheme(page, 'light');
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await goHash(page, '#/__gallery/toolbar?sync=synced');
+  const prevBtn = page.locator('[data-item-id="previousTool"]');
+  await expect(prevBtn).toBeVisible({ timeout: 15000 });
+  await prevBtn.focus();
+  await page.keyboard.press('Shift+F10');
+  await expect(page.getByTestId('nen-gallery-item-menu')).toBeVisible();
+  await expectNoAxeViolations(page);
+  await page.keyboard.press('Escape');
+});
+
 test('[APP-1][TOOL-1] @desktop keyboard-only pass: skip link, roving toolbar, overlay focus trap and Escape return', async ({
   page,
 }) => {
@@ -377,12 +519,17 @@ test('[APP-1][TOOL-1] @desktop keyboard-only pass: skip link, roving toolbar, ov
   await page.keyboard.press('Enter');
   await expect(page.locator('#nen-main')).toBeFocused();
 
-  // 2. Roving tabindex inside the writing tools toolbar
+  // 2. Roving tabindex inside the writing tools toolbar (including Tab out & Shift+Tab return)
   const penBtn = page.locator('[data-item-id="pen"]');
   await penBtn.focus();
   await expect(penBtn).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('[data-item-id="highlighter"]')).toBeFocused();
+  const hlBtn = page.locator('[data-item-id="highlighter"]');
+  await expect(hlBtn).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(hlBtn).not.toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(hlBtn).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(penBtn).toBeFocused();
 

@@ -471,6 +471,8 @@ export const en = {
   'a11y.stepperIncrease': 'Increase',
   // src: docs/design/ia.md §4.2
   'a11y.loading': 'Loading…',
+  // src: docs/design/components.md §2.3
+  'a11y.menuControls': 'Additional options',
   // src: docs/design/screens/12-help-splash.md §2
   'splash.openingA11y': 'Opening NotEnoughNotes',
   // src: docs/design/screens/12-help-splash.md §2
