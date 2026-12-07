@@ -455,6 +455,10 @@
   padding: var(--space-4);
 }
 
+.sidebarNav .search {
+  flex: 0 0 auto;
+}
+
 .sidebarNav h2 {
   margin: 0;
   font-size: var(--text-footnote-size);
