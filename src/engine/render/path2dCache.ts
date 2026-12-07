@@ -1,0 +1,148 @@
+/**
+ * Per-stroke path cache (ADR-0002 §6, A4 F15): `{ path, bbox, createdAt }` built once per stroke through B1a
+ * `traceOutline` (a `Path2D` is a `PathSink`) and reused by every tile render. Entries are evicted when the page
+ * unmounts or the stroke changes or is removed; nothing is persisted.
+ *
+ * Wet ink and committed tiles both fill through `fillOutline`, so they share the outline, the path commands, the fill
+ * rule and the colour (E1).
+ */
+import {
+  OUTLINE_FILL_RULE,
+  resolveInkColor,
+  TOOL,
+  traceOutline,
+  type HlcStamp,
+  type Outline,
+  type PathSink,
+  type StrokeData,
+  type ToolCode,
+} from '@/ink';
+import type { Rect } from '@/lib/pure/geometry';
+import type { Ctx2D } from '../types';
+
+/** Creates an empty path (`new Path2D()` in browsers; a recording sink in tests). */
+export type PathFactory = () => PathSink;
+
+export const browserPathFactory: PathFactory = () => new Path2D();
+
+export interface CachedPath {
+  readonly path: PathSink;
+  readonly bbox: Rect;
+  readonly createdAt: HlcStamp;
+}
+
+/** Paper tone the colour is resolved for (`unknown` tones arrive here already mapped to light). */
+export type InkTone = 'light' | 'dark';
+
+const colorCache = new Map<string, string>();
+const COLOR_CACHE_MAX = 512;
+
+/**
+ * The stored light-paper colour adapted to the page tone (B1a `resolveInkColor`; `darkPaperHex` is the page's dark
+ * paper surface when known), memoised.
+ */
+export function inkColor(
+  stored: string,
+  tool: ToolCode,
+  tone: InkTone,
+  darkPaperHex?: string,
+): string {
+  const role = tool === TOOL.highlighter ? 'highlighter' : 'pen';
+  const key = `${stored}|${role}|${tone}|${darkPaperHex ?? ''}`;
+  let c = colorCache.get(key);
+  if (c === undefined) {
+    try {
+      c =
+        darkPaperHex === undefined
+          ? resolveInkColor(stored, tone, role)
+          : resolveInkColor(stored, tone, role, darkPaperHex);
+    } catch {
+      // A colour the codec accepted but the resolver rejects renders as stored rather than throwing in a frame.
+      c = stored;
+    }
+    if (colorCache.size >= COLOR_CACHE_MAX) colorCache.clear();
+    colorCache.set(key, c);
+  }
+  return c;
+}
+
+/** Fills a traced outline path with the shared fill rule (E1). */
+export function fillPath(ctx: Ctx2D, path: PathSink, color: string): void {
+  ctx.fillStyle = color;
+  ctx.fill(path as Path2D, OUTLINE_FILL_RULE);
+}
+
+/** Traces `outline` into a fresh path and fills it: the wet-ink path (E1). */
+export function fillOutline(
+  ctx: Ctx2D,
+  outline: Outline,
+  color: string,
+  makePath: PathFactory,
+): PathSink {
+  const path = makePath();
+  traceOutline(outline, path);
+  fillPath(ctx, path, color);
+  return path;
+}
+
+export interface Path2DCache {
+  /** The cached path for `data`, built on first use (rebuilt when `data` is a different record). */
+  get(
+    pageId: string,
+    strokeId: string,
+    data: StrokeData,
+    bbox: Rect,
+    outline: () => Outline | null,
+  ): CachedPath | null;
+  evict(pageId: string, strokeId: string): void;
+  evictPage(pageId: string): void;
+  readonly size: number;
+  clear(): void;
+}
+
+interface Slot {
+  readonly data: StrokeData;
+  readonly entry: CachedPath;
+}
+
+export function createPath2DCache(makePath: PathFactory = browserPathFactory): Path2DCache {
+  const pages = new Map<string, Map<string, Slot>>();
+  let size = 0;
+  return {
+    get(pageId, strokeId, data, bbox, outline) {
+      let page = pages.get(pageId);
+      const hit = page?.get(strokeId);
+      if (hit?.data === data) return hit.entry;
+      const o = outline();
+      if (o === null) return null;
+      const path = makePath();
+      traceOutline(o, path);
+      const entry: CachedPath = Object.freeze({ path, bbox, createdAt: data.createdAt });
+      if (page === undefined) {
+        page = new Map();
+        pages.set(pageId, page);
+      }
+      if (hit === undefined) size += 1;
+      page.set(strokeId, { data, entry });
+      return entry;
+    },
+    evict(pageId, strokeId) {
+      const page = pages.get(pageId);
+      if (page?.delete(strokeId) === true) size -= 1;
+    },
+    evictPage(pageId) {
+      const page = pages.get(pageId);
+      if (page !== undefined) {
+        size -= page.size;
+        pages.delete(pageId);
+      }
+    },
+    get size() {
+      return size;
+    },
+    clear() {
+      pages.clear();
+      size = 0;
+    },
+  };
+}

@@ -1,3 +1,4 @@
+import { createEditorRegistries } from '@/engine/registries';
 import { systemClock } from '@/lib/clock';
 import { createIdFactory } from '@/lib/ids';
 import { createFrameSource, createScheduler, type Scheduler } from '@/lib/scheduler';
@@ -61,7 +62,7 @@ export interface ServicesFoundation {
   readonly blobStore: BlobStore;
   readonly model: ModelContext;
   readonly blobPins: BlobPins;
-  finishStep7(): Promise<AppServicesRuntime>;
+  finishStep7(editor?: ReturnType<typeof createEditorRegistries>): Promise<AppServicesRuntime>;
 }
 
 /**
@@ -139,7 +140,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
     model,
     blobPins,
 
-    async finishStep7(): Promise<AppServicesRuntime> {
+    async finishStep7(editor = createEditorRegistries()): Promise<AppServicesRuntime> {
       // Composition step 7 [B2w]: open `lib` and `prefs` docs + load device-only settings before router starts
       const [libDoc, prefsDoc, deviceResult] = await (async () => {
         try {
@@ -285,6 +286,8 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
       };
 
       const services: AppServices = {
+        ...editor,
+        bridge,
         store,
         deviceId: deviceInfo.deviceId,
         clock,

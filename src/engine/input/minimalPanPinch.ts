@@ -1,0 +1,186 @@
+/**
+ * The minimal recogniser B1b ships until B12 (B1b item 9): two-finger pan and pinch. A gesture starts when a contact
+ * moves more than `panSlopPt` or the finger distance changes more than `pinchSlopPt`; no rotation; on lift a fling
+ * faster than `momentumMinVelocityPtPerMs` over the last `momentumWindowMs` hands the camera a momentum velocity,
+ * otherwise it is released (the camera springs back over `springBackMs`). One finger is ignored; three or more end the
+ * gesture (iPadOS owns three-finger gestures).
+ */
+import type {
+  GestureConfig,
+  GestureContact,
+  GestureEffect,
+  GestureInput,
+  GestureRecognizer,
+  GestureStep,
+} from './gesture';
+
+interface Sample {
+  readonly t: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface PanPinchState {
+  readonly phase: 'idle' | 'pending' | 'active' | 'ended';
+  /** Start positions of the two tracked contacts (pending). */
+  readonly start: readonly GestureContact[];
+  readonly lastCx: number;
+  readonly lastCy: number;
+  readonly lastDist: number;
+  readonly samples: readonly Sample[];
+}
+
+const IDLE: PanPinchState = Object.freeze({
+  phase: 'idle',
+  start: [],
+  lastCx: 0,
+  lastCy: 0,
+  lastDist: 0,
+  samples: [],
+});
+
+function centroid(c: readonly GestureContact[]): { x: number; y: number } {
+  const a = c[0];
+  const b = c[1];
+  if (a === undefined || b === undefined) return { x: a?.x ?? 0, y: a?.y ?? 0 };
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+function distance(c: readonly GestureContact[]): number {
+  const a = c[0];
+  const b = c[1];
+  if (a === undefined || b === undefined) return 0;
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+/** The two tracked contacts in their start order. */
+function tracked(
+  start: readonly GestureContact[],
+  contacts: readonly GestureContact[],
+): GestureContact[] {
+  const out: GestureContact[] = [];
+  for (const s of start) {
+    const c = contacts.find((k) => k.id === s.id);
+    if (c !== undefined) out.push(c);
+  }
+  return out;
+}
+
+function release(state: PanPinchState, t: number, config: GestureConfig): GestureEffect[] {
+  if (state.phase !== 'active') return [];
+  const window = config.momentumWindowMs;
+  const recent = state.samples.filter((s) => t - s.t <= window);
+  const first = recent[0];
+  const last = recent[recent.length - 1];
+  if (first !== undefined && last !== undefined && last.t > first.t) {
+    const dt = last.t - first.t;
+    const vx = (last.x - first.x) / dt;
+    const vy = (last.y - first.y) / dt;
+    if (Math.hypot(vx, vy) > config.momentumMinVelocityPtPerMs) {
+      return [{ kind: 'momentum', vx, vy }];
+    }
+  }
+  return [{ kind: 'release' }];
+}
+
+function step(
+  state: PanPinchState,
+  input: GestureInput,
+  config: GestureConfig,
+): GestureStep<PanPinchState> {
+  switch (input.kind) {
+    case 'penDown': {
+      if (state.phase === 'active')
+        return { state: { ...IDLE, phase: 'ended' }, effects: [{ kind: 'release' }] };
+      return { state: state.phase === 'idle' ? state : { ...IDLE, phase: 'ended' }, effects: [] };
+    }
+    case 'down': {
+      const n = input.contacts.length;
+      if (state.phase === 'ended') return { state, effects: [] };
+      if (n === 2 && state.phase === 'idle') {
+        const c = centroid(input.contacts);
+        return {
+          state: {
+            phase: 'pending',
+            start: input.contacts.slice(0, 2),
+            lastCx: c.x,
+            lastCy: c.y,
+            lastDist: distance(input.contacts),
+            samples: [],
+          },
+          effects: [],
+        };
+      }
+      if (n > 2) {
+        // Three or more fingers belong to iPadOS: end whatever was running and wait for all fingers up.
+        return { state: { ...IDLE, phase: 'ended' }, effects: release(state, input.t, config) };
+      }
+      return { state, effects: [] };
+    }
+    case 'move': {
+      if (state.phase !== 'pending' && state.phase !== 'active') return { state, effects: [] };
+      const pair = tracked(state.start, input.contacts);
+      if (pair.length < 2) return { state, effects: [] };
+      const c = centroid(pair);
+      const d = distance(pair);
+      if (state.phase === 'pending') {
+        const moved = pair.some((p, i) => {
+          const s = state.start[i];
+          return s !== undefined && Math.hypot(p.x - s.x, p.y - s.y) > config.panSlopPt;
+        });
+        const pinched = Math.abs(d - distance(state.start)) > config.pinchSlopPt;
+        if (!moved && !pinched) return { state, effects: [] };
+        // Start from here: no jump by the slop distance.
+        return {
+          state: {
+            ...state,
+            phase: 'active',
+            lastCx: c.x,
+            lastCy: c.y,
+            lastDist: d,
+            samples: [{ t: input.t, x: c.x, y: c.y }],
+          },
+          effects: [{ kind: 'claimCamera', ids: state.start.map((s) => s.id) }],
+        };
+      }
+      const effects: GestureEffect[] = [];
+      if (state.lastDist > 0 && d > 0 && d !== state.lastDist) {
+        effects.push({
+          kind: 'zoom',
+          factor: d / state.lastDist,
+          cx: state.lastCx,
+          cy: state.lastCy,
+        });
+      }
+      const dx = c.x - state.lastCx;
+      const dy = c.y - state.lastCy;
+      if (dx !== 0 || dy !== 0) effects.push({ kind: 'pan', dx, dy });
+      const samples = [...state.samples, { t: input.t, x: c.x, y: c.y }].filter(
+        (s) => input.t - s.t <= config.momentumWindowMs,
+      );
+      return {
+        state: { ...state, lastCx: c.x, lastCy: c.y, lastDist: d, samples },
+        effects,
+      };
+    }
+    case 'up':
+    case 'cancel': {
+      const effects =
+        input.kind === 'up'
+          ? release(state, input.t, config)
+          : state.phase === 'active'
+            ? [{ kind: 'release' } as const]
+            : [];
+      if (input.contacts.length === 0) return { state: IDLE, effects };
+      if (state.phase === 'idle') return { state, effects: [] };
+      const stillTracked = tracked(state.start, input.contacts).length === 2;
+      if (stillTracked && state.phase !== 'ended') return { state, effects: [] };
+      return { state: { ...IDLE, phase: 'ended' }, effects };
+    }
+  }
+}
+
+export const minimalPanPinch: GestureRecognizer<PanPinchState> = {
+  initial: () => IDLE,
+  step,
+};

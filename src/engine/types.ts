@@ -1,0 +1,726 @@
+/**
+ * Engine-wide types (ARCHITECTURE §6.4–§6.6, B1b Deliverables 1, 2, 15, 16).
+ *
+ * Type-only module: it imports nothing at runtime, so `registries/` and `actions/` can depend on it while staying
+ * free of engine core (compose imports them eagerly; the engine itself stays in the lazy editor chunk).
+ */
+import type {
+  Outline,
+  PointerReading,
+  PointerType,
+  StrokeData,
+  StrokeStyle,
+  ToolCode,
+} from '@/ink';
+import type { Clock } from '@/lib/clock';
+import type { IdFactory } from '@/lib/ids';
+import type { Matrix, Point, Rect, Unsubscribe } from '@/lib/pure/geometry';
+import type { Scheduler } from '@/lib/scheduler';
+import type {
+  CreateItemInput,
+  DocProvider,
+  Hlc,
+  ItemFrame,
+  ItemPatch,
+  ItemRecord,
+  ModelContext,
+  NormRect,
+  NotebookAccessor,
+  NotebookHistory,
+  PageAccessor,
+  PageEntry,
+  PrefsAccessor,
+} from '@/model';
+import type { PlatformBridge } from '@/platform';
+import type { ActionContext, ActionRegistry } from './actions/types';
+
+export type { Point, Rect, Matrix, Unsubscribe };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Basic shared shapes
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A 2D context a renderer draws into (main-thread canvas today; OffscreenCanvas behind `TileRenderer` later). */
+export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/** The page record renderers receive (B2 `PageEntry`). */
+export type PageRecord = PageEntry;
+
+/** Tool ids (`'ballpoint'`, `'pen'`, `'highlighter'`, …). */
+export type ToolId = string;
+
+/**
+ * One tile a layer renderer draws. The context it receives is already transformed so drawing happens in page pt
+ * (`setTransform(scale, 0, 0, scale, -rect.x * scale, -rect.y * scale)`) and clipped to `rect`.
+ */
+export interface TileView {
+  readonly pageId: string;
+  /** Tile area in page pt. */
+  readonly rect: Rect;
+  /** Settled zoom (CSS px per pt, rounded to 1/64). */
+  readonly zoom: number;
+  /** Device pixel ratio the tile was rendered at. */
+  readonly dpr: number;
+  /** Device px per page pt (`zoom × dpr`). */
+  readonly scale: number;
+  /** Canvas size in device px. */
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
+
+/** The page tone a background reports; `unknown` is treated as light (B1b ruling 13). */
+export type PageTone = 'light' | 'dark' | 'unknown';
+
+/**
+ * Where the camera is. `topPt` and `xPt` are page-local pt of `pageId` at the viewport's top-left (so a reorder or a
+ * page insertion above never moves the view). `fitWidth` follows the window width on resize (ADR-0006 §6).
+ */
+export interface CameraState {
+  readonly pageId: string;
+  readonly topPt: number;
+  readonly xPt?: number;
+  readonly zoom: number;
+  readonly fitWidth: boolean;
+}
+
+/** A client-space rectangle (CSS px). */
+export interface ClientRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pointers, tools, overlay
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What a tool (or a `PointerClaim`) receives per contact event (ARCH §6.5). */
+export interface ToolPointer {
+  readonly pointerId: number;
+  readonly pointerType: PointerType;
+  /** The page under the contact's first sample; it owns the stroke, which is clipped to it (ADR-0002 §5). */
+  readonly pageId: string;
+  /** Latest position in page pt of `pageId`. */
+  readonly at: Point;
+  /** Latest position in client coordinates (CSS px). */
+  readonly client: Point;
+  /** Coalesced readings of this event in page pt of `pageId` (B1a `PointerReading`). */
+  readonly samples: readonly PointerReading[];
+  /** Predicted readings (capped by `INPUT_CONFIG.predictionMax*`); never committed. */
+  readonly predicted: readonly PointerReading[];
+  /** Event time (ms, `performance.now()` base). */
+  readonly t: number;
+  readonly buttons: number;
+  /** `PlatformCaps.twistSeen`, forwarded to the outline builder. */
+  readonly twistSeen: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+}
+
+/** The cursor a tool asks for. `hoverRadiusPt` draws the Pencil hover preview ring when enabled. */
+export interface CursorSpec {
+  readonly css: string;
+  readonly hoverRadiusPt?: number;
+}
+
+/** What `Tool.renderOverlay` draws with: a viewport-sized canvas context already scaled to CSS px. */
+export interface OverlayContext {
+  readonly ctx: Ctx2D;
+  readonly dpr: number;
+  readonly zoom: number;
+  /** Page pt → overlay (viewport-local CSS px); `null` when the page is not laid out. */
+  toOverlay(pageId: string, at: Point): Point | null;
+}
+
+export interface Tool {
+  onPointerDown(p: ToolPointer): void;
+  /** `p.samples` = coalesced, `p.predicted` = predicted. */
+  onPointerMove(p: ToolPointer): void;
+  onPointerUp(p: ToolPointer): void;
+  /**
+   * Roll back the contact's work (wet ink, provisional state). The router applies ADR-0006 §2 itself (B1b item 8):
+   * a `pointercancel` (`system`) or a lifecycle exit (`lifecycle`: blur, hidden, lost capture, destroy) of a stroke
+   * shorter than `cancelShortMs` or started in a bottom corner arrives here; any other such stroke arrives as
+   * `onPointerUp` so visible ink commits. `palm` (B12 reclassification) always arrives here.
+   */
+  onPointerCancel(p: ToolPointer, reason: CancelReason): void;
+  onHover?(p: ToolPointer | null): void;
+  cursor(): CursorSpec;
+  renderOverlay?(o: OverlayContext): void;
+  deactivate(): void;
+}
+
+export type CancelReason = 'system' | 'palm' | 'lifecycle';
+
+/** A contact owned by the selection interceptor instead of a tool (S1, J3). */
+export interface PointerClaim {
+  onPointerMove(p: ToolPointer): void;
+  onPointerUp(p: ToolPointer): void;
+  onPointerCancel(p: ToolPointer, reason: CancelReason): void;
+}
+
+/** Interceptor function asked first for every pen/mouse down and every 1-finger touch the palm shield lets through. */
+export type PointerInterceptor = (p: ToolPointer) => PointerClaim | null;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Engine APIs handed to tools, extensions and installs (B1b item 15)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface RevealOptions {
+  readonly marginPx?: number;
+}
+
+export interface CameraApi {
+  state(): CameraState;
+  zoom(): number;
+  fitWidthZoom(): number;
+  isFitWidth(): boolean;
+  minZoom(): number;
+  maxZoom(): number;
+  /** Sets the zoom around a client anchor (default: viewport centre). */
+  setZoom(zoom: number, anchor?: Point): void;
+  zoomBy(factor: number, anchor?: Point): void;
+  fitWidth(): void;
+  /** Pans by client px (positive moves content up/left like a scroll). */
+  panBy(dxPx: number, dyPx: number): void;
+  restore(state: CameraState): void;
+  /** Pans minimally so `clientRect` is inside `.viewport` ∩ the visual viewport; never zooms (T17). */
+  reveal(clientRect: ClientRect, options?: RevealOptions): void;
+  /** Page point → client coordinates; `null` when the page is not laid out. */
+  toClient(pageId: string, atPt: Point): Point | null;
+  readonly reducedMotion: boolean;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export interface ScrollToPageOptions {
+  readonly smooth?: boolean;
+}
+
+export interface PageAt {
+  readonly pageId: string;
+  readonly at: Point;
+}
+
+export interface PagesApi {
+  /** Live pages in order. */
+  list(): readonly PageRecord[];
+  record(pageId: string): PageRecord | null;
+  indexOf(pageId: string): number;
+  currentId(): string | null;
+  /** The page's accessor while its doc is open (±6 pages), else `null`. */
+  page(pageId: string): PageAccessor | null;
+  notebook(): NotebookAccessor | null;
+  /** Page bounds in world pt. */
+  bounds(pageId: string): Rect | null;
+  /** Client point → page and page pt; `null` outside every page. */
+  pageAt(clientPt: Point): PageAt | null;
+  scrollToPage(pageId: string, options?: ScrollToPageOptions): void;
+  /** Re-renders backgrounds (one page or all). */
+  invalidateBackground(pageId?: string): void;
+  /** `null` while the page is unmounted (T3, T18). */
+  itemEnv(pageId: string): ItemEnv | null;
+  /**
+   * Runs `fn` inside `history.run(label, meta)` with the page's accessor, writing page meta first when the page has
+   * none (a blank page has no doc content until its first edit, B1b item 4). Returns `null` (and writes nothing) when
+   * the page is not open, the notebook is read-only or history is busy.
+   */
+  edit<T>(
+    pageId: string,
+    label: string,
+    fn: (page: PageAccessor) => T,
+  ): { readonly value: T } | null;
+  /**
+   * Leaves strokes or items (by id) out of the live editor tiles until every holder has unsubscribed; ref-counted per
+   * id (seam added 2026-12-07 for B8's ink replay). Thumbnails and `renderPageToCanvas` are not affected.
+   */
+  excludeFromTiles(pageId: string, ids: readonly string[]): Unsubscribe;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export interface HitTestApi {
+  /** Stroke ids whose outline lies within `tolerancePt` of `at`, top-most first. */
+  strokesAt(pageId: string, at: Point, tolerancePt: number): string[];
+  /** Stroke ids whose bounds intersect `rect` (page pt). */
+  strokesInRect(pageId: string, rect: Rect): string[];
+  /** Stroke ids an eraser path of `radiusPt` touches (B1a `strokeTouches`). */
+  strokesTouching(pageId: string, path: readonly Point[], radiusPt: number): string[];
+  stroke(pageId: string, strokeId: string): StrokeData | null;
+  itemsAt(pageId: string, at: Point, tolerancePt: number): ItemRecord[];
+}
+
+export interface OverlayApi {
+  /** The `.overlay` element (screen space). */
+  readonly element: HTMLElement;
+  /** Asks for a `renderOverlay` pass on the next frame. */
+  request(): void;
+}
+
+/** How wet ink is painted (stored light-paper colour; the engine adapts it to the page tone). */
+export interface WetPaint {
+  readonly color: string;
+  readonly tool: ToolCode;
+}
+
+export interface WetInkApi {
+  /**
+   * Draws `outline` (page pt of `pageId`) into the wet canvas, clearing and redrawing only `dirty` (page pt, from
+   * `builder.dirtyBounds()`, plus the previous predicted tail); the engine adds 1 device px. `null` redraws all.
+   */
+  draw(pageId: string, outline: Outline, paint: WetPaint, dirty: Rect | null): void;
+  clear(): void;
+}
+
+export interface ToolSettingsSnapshot {
+  readonly styles: Readonly<Record<ToolId, StrokeStyle>>;
+  // region B3 (tool settings snapshot members; no snap members, J2)
+  // endregion B3
+}
+
+export interface ToolSettingsApi {
+  style(toolId: ToolId): StrokeStyle;
+  setStyle(toolId: ToolId, patch: Partial<StrokeStyle>): void;
+  snapshot(): ToolSettingsSnapshot;
+  subscribe(cb: () => void): Unsubscribe;
+  // region B3 (presets, widths, colour state)
+  // endregion B3
+}
+
+export interface SelectionSnapshot {
+  readonly empty: boolean;
+  readonly pageId: string | null;
+  readonly strokeIds: readonly string[];
+  readonly itemIds: readonly string[];
+}
+
+/** Typed stub until B3s's `installSelection` supplies one (always empty). */
+export interface SelectionApi {
+  get(): SelectionSnapshot;
+  set(selection: SelectionSnapshot): void;
+  clear(): void;
+  /** Serialisable value stored in history meta. */
+  toMeta(): unknown;
+  restore(meta: unknown): void;
+  subscribe(cb: () => void): Unsubscribe;
+  /** B3s asks paste sources in registration order (seam added 2026-12-07 for B6). */
+  registerPasteSource(source: PasteSource): Unsubscribe;
+  /** Newest handler first; `true` consumes the tap (seam added 2026-12-07). */
+  registerTapHandler(handler: (tap: TapEvent) => boolean): Unsubscribe;
+}
+
+/** Where a paste lands; `at` is in page pt. */
+export interface PasteTarget {
+  readonly pageId: string;
+  readonly at: Point;
+  readonly besideItemId: string | null;
+}
+
+export interface PasteSource {
+  readonly id: string;
+  accepts(types: readonly string[]): boolean;
+  paste(files: readonly Blob[], target: PasteTarget): Promise<void>;
+}
+
+/** A tap on a page; `at` is in page pt. */
+export interface TapEvent {
+  readonly pageId: string;
+  readonly at: Point;
+  readonly pointerType: 'pen' | 'touch' | 'mouse';
+  readonly itemId: string | null;
+  readonly strokeId: string | null;
+}
+
+/** Live recording clock from `features/audio` (ARCH §7.7; B6). */
+export interface RecordingClock {
+  current(): { readonly recordingId: string; readonly offsetMs: number } | null;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Snapshots and topics (B1b item 2)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface GestureEvent {
+  readonly kind: string;
+  readonly at: number;
+  readonly actionId?: string;
+  readonly detail?: Readonly<Record<string, number | string | boolean>>;
+}
+
+export interface GestureSnapshot {
+  readonly seq: number;
+  readonly last: GestureEvent | null;
+}
+
+export interface ToolSnapshot {
+  readonly activeId: ToolId | null;
+}
+
+export interface HistorySnapshot {
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly busy: boolean;
+}
+
+export interface PageSnapshot {
+  /** 0-based index of the current page; -1 while the notebook has no pages. */
+  readonly index: number;
+  readonly total: number;
+  readonly pageId: string | null;
+}
+
+/** `topPt` here is world pt of the viewport top (`CameraState.topPt` is page-local). */
+export interface ViewportSnapshot {
+  readonly zoom: number;
+  readonly fitWidth: boolean;
+  readonly topPt: number;
+}
+
+export interface StatusSnapshot {
+  readonly mounted: boolean;
+  readonly readOnly: boolean;
+  readonly localEditCount: number;
+  readonly decodeFailures: number;
+  /** True after input was refused because a page's document is not open (the editor shows a notice). */
+  readonly pageUnavailable: boolean;
+}
+
+/**
+ * Immutable snapshots, reference-stable while unchanged. `EngineTopic` is `keyof EngineSnapshots`, so an owner adds a
+ * topic by adding a member inside its block below.
+ */
+export interface EngineSnapshots {
+  readonly tool: ToolSnapshot;
+  readonly selection: SelectionSnapshot;
+  readonly history: HistorySnapshot;
+  readonly page: PageSnapshot;
+  readonly viewport: ViewportSnapshot;
+  readonly status: StatusSnapshot;
+  readonly toolSettings: ToolSettingsSnapshot;
+  readonly gesture: GestureSnapshot;
+  // region B3
+  // endregion B3
+  // region B3s
+  // endregion B3s
+  // region B4
+  // endregion B4
+  // region B5
+  // endregion B5
+  // region B12
+  // endregion B12
+}
+
+/** Topics (owner blocks live in `EngineSnapshots`). `viewport` fires at most 10 Hz. */
+export type EngineTopic = keyof EngineSnapshots;
+
+export interface Engine {
+  /** Resolves when the first visible page is drawn. */
+  mount(): Promise<void>;
+  /** Idempotent and StrictMode-safe; releases docs so queued writes commit (ARCH §5). */
+  destroy(): Promise<void>;
+  readonly history: NotebookHistory<HistoryMeta>;
+  subscribe(topic: EngineTopic, cb: () => void): Unsubscribe;
+  getSnapshot<K extends EngineTopic>(topic: K): EngineSnapshots[K];
+}
+
+/** History meta for every engine write (B1b item 12). */
+export interface HistoryMeta {
+  readonly pageId: string | null;
+  readonly camera: CameraState | null;
+  readonly selection: unknown;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Strings and device settings
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Engine-facing copy, built by `app/editor/engineStrings.ts` from the catalog (B1b item 21). */
+export interface EngineStrings {
+  /** Announced when input is refused because the page's document could not be opened. */
+  readonly pageUnavailable: string;
+  readonly undo: string;
+  readonly redo: string;
+  readonly ballpoint: string;
+  readonly none: string;
+  readonly zoomIn: string;
+  readonly zoomOut: string;
+  readonly zoomFit: string;
+  readonly zoom100: string;
+  readonly pageNext: string;
+  readonly pagePrev: string;
+  readonly canvasLabel: string;
+  readonly pageInkLabel: string;
+  /** Write-history label for a stroke (also used by undo announcements). */
+  readonly strokeLabel: string;
+  pageLabel(index1: number, total: number): string;
+  undoAnnounce(label: string): string;
+  redoAnnounce(label: string): string;
+  // region B3
+  // endregion B3
+  // region B3s
+  // endregion B3s
+  // region B5
+  // endregion B5
+  // region B12
+  // endregion B12
+}
+
+/** Palm-shield thresholds (ADR-0006 §2); device overrides are clamped to `INPUT_CONFIG` ranges. */
+export interface PalmThresholds {
+  readonly contactSizePt: number;
+  readonly penLockoutMs: number;
+  readonly grazingMs: number;
+  readonly penArrivalMs: number;
+  readonly cancelShortMs: number;
+  readonly cornerPt: number;
+  readonly edgeGuardPt: number;
+  readonly handoverMs: number;
+}
+
+export type EdgeProtection = 'none' | 'bottom' | 'all';
+
+/** Device-only settings (ARCH §6.4), implemented by the app over the device store. */
+export interface DeviceSettings {
+  readonly oneFingerMode: 'scroll' | 'draw' | 'nothing';
+  readonly palm: Partial<PalmThresholds>;
+  readonly hoverPreview: boolean;
+  readonly handedness: 'right' | 'left';
+  readonly penSeen: boolean;
+  markPenSeen(): void;
+  subscribe(cb: () => void): Unsubscribe;
+  // region B1b
+  /** Edge-swipe deferral applied through `bridge.setEdgeDeferral` (J6). */
+  readonly edgeProtection: EdgeProtection;
+  // endregion B1b
+  // region B3
+  // endregion B3
+  // region B3s
+  // endregion B3s
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Registries (ARCH §6.5)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface ToolContext {
+  readonly camera: CameraApi;
+  readonly pages: PagesApi;
+  readonly hit: HitTestApi;
+  readonly selection: SelectionApi;
+  readonly overlay: OverlayApi;
+  readonly wet: WetInkApi;
+  readonly history: NotebookHistory<HistoryMeta>;
+  readonly ids: IdFactory;
+  readonly hlc: Hlc;
+  readonly clock: Clock;
+  readonly recordingClock?: RecordingClock;
+  readonly settings: ToolSettingsApi;
+  invalidate(pageId: string, rect: Rect): void;
+  haptic(kind: 'alignment' | 'pathCompleted', at: Point): void;
+  readonly strings: EngineStrings;
+  readonly strokeEnd: { run(c: StrokeEndCandidate): boolean };
+  readonly engine: Engine;
+  emitGesture(event: GestureEvent): void;
+  /** Current history meta (page, camera, selection) for `history.run`/`group` calls. */
+  meta(pageId: string | null): HistoryMeta;
+  /** True while the notebook is read-only (D4): tools must not write. */
+  readOnly(): boolean;
+}
+
+export type ToolFactory = (ctx: ToolContext) => Tool;
+
+export interface ToolRegistry {
+  register(id: ToolId, factory: ToolFactory): Unsubscribe;
+  ids(): ToolId[];
+  get(id: ToolId): ToolFactory | undefined;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export interface StrokeEndCandidate {
+  readonly pageId: string;
+  readonly toolId: ToolId;
+  readonly data: StrokeData;
+  /** Page pt. */
+  readonly bounds: Rect;
+}
+
+export interface StrokeEndFilter {
+  onStrokeEnd(c: StrokeEndCandidate): boolean;
+  destroy?(): void;
+}
+
+export type StrokeFilterFactory = (ctx: ToolContext) => StrokeEndFilter;
+
+export interface StrokeFilterRegistry {
+  register(id: string, factory: StrokeFilterFactory): Unsubscribe;
+  ids(): string[];
+  /** Factories in registration order (read by each engine once). */
+  entries(): readonly (readonly [string, StrokeFilterFactory])[];
+}
+
+export interface EngineExtension {
+  destroy(): void;
+}
+
+export interface EngineExtensionContext {
+  readonly engine: Engine;
+  readonly notebookId: string;
+  readonly tools: { activeId(): ToolId | null; select(id: ToolId): boolean };
+  readonly actions: ActionRegistry;
+  readonly history: NotebookHistory<HistoryMeta>;
+  readonly camera: CameraApi;
+  readonly pages: PagesApi;
+  readonly hit: HitTestApi;
+  readonly overlay: OverlayApi;
+  /** The installed selection (B3s), else the engine's stub (seam added 2026-12-07 for B6). */
+  readonly selection: SelectionApi;
+  readonly items: ItemKindRegistry;
+  readonly model: ModelContext;
+  readonly prefs: PrefsAccessor;
+  readonly device: DeviceSettings;
+  readonly ids: IdFactory;
+  readonly hlc: Hlc;
+  readonly clock: Clock;
+  readonly strings: EngineStrings;
+  announce(message: string): void;
+}
+
+export type EngineExtensionFactory = (ctx: EngineExtensionContext) => EngineExtension;
+
+export interface EngineExtensionRegistry {
+  register(id: string, factory: EngineExtensionFactory): Unsubscribe;
+  ids(): string[];
+  entries(): readonly (readonly [string, EngineExtensionFactory])[];
+}
+
+/** What a background factory gets once per engine. */
+export interface BackgroundEnv {
+  /** Re-render the background of one page (or all) later, e.g. after a `'pending'` render. */
+  invalidate(pageId?: string): void;
+  /** Reads a CSS custom property (`--paper-surface`, …) as resolved for `[data-paper=<paper>]`; `''` if unset. */
+  paperVar(paper: string, name: string): string;
+}
+
+export interface PageBackground {
+  /** `pending`: call `env.invalidate` when ready. */
+  render(ctx: Ctx2D, page: PageRecord, tile: TileView): 'done' | 'pending';
+  tone(page: PageRecord): PageTone;
+  release(pageId: string): void;
+  destroy(): void;
+}
+
+export interface BackgroundFactory {
+  create(env: BackgroundEnv): PageBackground;
+}
+
+export type BackgroundKind = 'template' | 'pdf';
+
+export interface PageBackgroundRegistry {
+  /** A stack per kind: the newest registration wins; its `Unsubscribe` restores the previous one (N3). */
+  register(kind: BackgroundKind, factory: BackgroundFactory): Unsubscribe;
+  current(kind: BackgroundKind): BackgroundFactory | null;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export interface ItemEnv {
+  readonly engine: Engine;
+  readonly pageId: string;
+  readonly notebookId: string;
+  tone(): PageTone;
+  readOnly(): boolean;
+  readonly page: PageAccessor;
+  /** Fires when `tone()` or `readOnly()` changes. */
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export type Frame = ItemFrame;
+
+/** A measured text run for export; B5 defines the final fields with B7 (ARCH §7.8). */
+export interface MeasuredTextRun {
+  readonly text: string;
+  readonly font: string;
+  readonly sizePt: number;
+  readonly color: string;
+  readonly boxes: readonly Rect[];
+}
+
+export type ExportItem =
+  | {
+      readonly kind: 'image';
+      readonly sha256: string;
+      readonly mime: 'image/jpeg' | 'image/png';
+      readonly frame: Frame;
+      readonly crop: NormRect | null;
+    }
+  | { readonly kind: 'text'; readonly frame: Frame; readonly runs: readonly MeasuredTextRun[] };
+
+export interface ExportEnv {
+  readBlob(sha256: string): Promise<Blob>;
+  fontBytes(face: string, weight: number, style: 'normal' | 'italic'): Promise<ArrayBuffer>;
+}
+
+export type RegisterAsset = NotebookAccessor['registerAsset'];
+
+export interface ItemMount {
+  update(item: ItemRecord): void;
+  unmount(): void;
+}
+
+export interface ItemKind {
+  readonly kind: string;
+  readonly layer: 'canvas' | 'dom';
+  /** Page pt, rotation included. */
+  bounds(item: ItemRecord): Rect;
+  hitTest(item: ItemRecord, at: Point, tolerancePt: number): boolean;
+  render?(ctx: Ctx2D, item: ItemRecord, tile: TileView, env: ItemEnv): 'done' | 'pending';
+  mount?(el: HTMLElement, item: ItemRecord, env: ItemEnv): ItemMount;
+  transform(item: ItemRecord, m: Matrix): ItemPatch;
+  exportPart(item: ItemRecord, env: ExportEnv): Promise<ExportItem>;
+  capture?(item: ItemRecord, page: PageAccessor): unknown;
+  prepareClone?(
+    item: ItemRecord,
+    o: {
+      readonly notebookId: string;
+      readonly registerAsset: RegisterAsset;
+      readonly payload: unknown;
+    },
+  ): Promise<CreateItemInput>;
+  /** `at` in page pt; `true`: consumed. */
+  onTap?(item: ItemRecord, at: Point, ctx: ActionContext, env: ItemEnv): boolean;
+}
+
+export interface ItemKindRegistry {
+  register(kind: ItemKind): Unsubscribe;
+  get(kind: string): ItemKind | undefined;
+  kinds(): string[];
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Engine dependencies (ARCH §6.4 as amended)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface EngineDeps {
+  readonly notebookId: string;
+  readonly container: HTMLElement;
+  readonly docs: DocProvider;
+  readonly tools: ToolRegistry;
+  readonly backgrounds: PageBackgroundRegistry;
+  readonly items: ItemKindRegistry;
+  readonly strokeFilters: StrokeFilterRegistry;
+  readonly extensions: EngineExtensionRegistry;
+  readonly actions: ActionRegistry;
+  readonly bridge: PlatformBridge;
+  readonly prefs: PrefsAccessor;
+  readonly device: DeviceSettings;
+  readonly scheduler: Scheduler;
+  readonly strings: EngineStrings;
+  readonly clock: Clock;
+  readonly ids: IdFactory;
+  readonly hlc: Hlc;
+  readonly model: ModelContext;
+  /** `undefined` until B8 wires `services.audio.clockFor(notebookId)` (seam added 2026-12-07). */
+  readonly recordingClock?: RecordingClock | undefined;
+  announce(message: string): void;
+  readonly initial?: { readonly pageId?: string; readonly camera?: CameraState };
+}

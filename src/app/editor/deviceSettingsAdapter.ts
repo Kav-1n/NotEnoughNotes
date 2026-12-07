@@ -1,0 +1,51 @@
+import type { DeviceSettings } from '@/engine';
+import { clampConfig, PALM_CONFIG_NAMES } from '@/engine/input/config';
+import type { DeviceSettingsStore } from '@/app/services';
+
+const keys = ['oneFingerMode', 'hoverPreview', 'handedness', 'penSeen', 'edgeProtection'] as const;
+
+export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceSettings {
+  return {
+    get oneFingerMode() {
+      return device.get('oneFingerMode');
+    },
+    get hoverPreview() {
+      return device.get('hoverPreview');
+    },
+    get handedness() {
+      return device.get('handedness');
+    },
+    get penSeen() {
+      return device.get('penSeen');
+    },
+    get palm() {
+      return Object.fromEntries(
+        PALM_CONFIG_NAMES.map((key) => [key, clampConfig(key, device.get(`palm.${key}`))]),
+      );
+    },
+    markPenSeen() {
+      if (!device.get('penSeen'))
+        void device.set('penSeen', true).catch((error: unknown) => {
+          console.error('[editor] failed to save Pencil preference', error);
+        });
+    },
+    subscribe(cb) {
+      const cleanups = [
+        ...keys.map((key) => device.subscribe(key, cb)),
+        ...PALM_CONFIG_NAMES.map((key) => device.subscribe(`palm.${key}`, cb)),
+      ];
+      return () => {
+        for (const cleanup of cleanups) cleanup();
+      };
+    },
+    // region B1b
+    get edgeProtection() {
+      return device.get('edgeProtection');
+    },
+    // endregion B1b
+    // region B3
+    // endregion B3
+    // region B3s
+    // endregion B3s
+  };
+}

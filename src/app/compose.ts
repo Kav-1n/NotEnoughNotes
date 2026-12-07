@@ -1,9 +1,11 @@
+import { createEditorRegistries } from '@/engine/registries';
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
 import type { FrameSource } from '@/lib/scheduler'; // B2w
 import type { PlatformBridge } from '@/platform';
 import { type DeviceInfo, type DocBroadcast, loadDevice, type LocalStore } from '@/storage'; // B2w
 import { announce } from '@/ui/a11y';
+import { t } from '@/ui/strings';
 import { startLayoutObserver, startVisualViewportSync } from './layout';
 import { type pwaStatus } from './pwaEvents';
 import {
@@ -98,12 +100,13 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   }); // B2w
 
   // Seam [B14]: right after step 2 — create shared idle gate (`idle = createIdleGate({ scheduler, docStore, win })`)
-  // Seam [B1b]: step 3 — createActionRegistry() + ToolRegistry, PageBackgroundRegistry, ItemKindRegistry, StrokeFilterRegistry, EngineExtensionRegistry & registerScreen('editor', ...)
+  // Step 3 [B1b]: editor registries and lazy route.
+  const editor = createEditorRegistries();
   // Seam [B4..B10]: step 4 — feature install(deps) descriptors & servicesFoundation.blobPins.register(...)
   // Seam [B12]: step 5 — keymap (src/app/keyboard) bound to actions + closeTopOverlay
 
   // Step 7 [B2w]: open `lib` & `prefs` docs, build ModelContext & accessors, load DeviceSettings
-  const servicesRuntime = await servicesFoundation.finishStep7(); // B2w
+  const servicesRuntime = await servicesFoundation.finishStep7(editor); // B2w
   const { services } = servicesRuntime; // B2w
 
   // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
@@ -129,6 +132,13 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // Warm the Library chunk before first render so the root screen paints its heading and skip target at once.
   await preloadScreen('library');
 
+  cleanups.push(
+    registerScreen('editor', {
+      load: () => import('@/app/editor'),
+      skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToPage' },
+    }),
+  );
+
   // E2E-only UI-kit gallery screen registration (dead-code eliminated from production `dist/`).
   if (allowGallery && import.meta.env.MODE === 'e2e') {
     cleanups.push(
@@ -147,6 +157,14 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     return folders.some((folder) => folder.id === parent) ? (parent ?? null) : null;
   }); // B9
   router.start();
+  const initialRoute = router.current();
+  if (
+    initialRoute.kind === 'editor' &&
+    services.library.accessor.notebooks.get(initialRoute.notebookId) === null
+  ) {
+    router.navigate({ kind: 'library' }, { replace: true });
+    announce(t('editor.notFound'));
+  }
   servicesRuntime.bindRouter(router); // B2w
   cleanups.push(() => {
     router.dispose();

@@ -1,0 +1,197 @@
+import { StrictMode, type ReactNode } from 'react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Engine } from '@/engine';
+import { createTestServices, type TestServicesHandle } from '@/test/services';
+import { ServicesProvider, type AppServices } from '../services';
+import { registerSlotFill, resetSlots } from '../slots';
+import { resetStatusStore, statusStore } from '../status';
+
+interface FakeSession {
+  engine: Engine;
+  runtime: { camera: { zoom(): number }; footer: HTMLElement };
+  ready: Promise<void>;
+  close: ReturnType<typeof vi.fn>;
+}
+
+const sessions: FakeSession[] = [];
+const mountCalls: Record<string, unknown>[] = [];
+let pageUnavailable = false;
+
+vi.mock('./mountEngine', () => ({
+  mountEngine(options: Record<string, unknown>) {
+    mountCalls.push(options);
+    const session: FakeSession = {
+      engine: {
+        getSnapshot: (topic: string) =>
+          topic === 'viewport'
+            ? { zoom: 1.5, fitWidth: true, topPt: 0 }
+            : { mounted: true, readOnly: false, localEditCount: 0, pageUnavailable },
+      } as unknown as Engine,
+      runtime: { camera: { zoom: () => 1.5 }, footer: document.createElement('div') },
+      ready: Promise.resolve(),
+      close: vi.fn(() => Promise.resolve()),
+    };
+    sessions.push(session);
+    return session;
+  },
+}));
+
+vi.mock('@/ui/toolbar', () => ({
+  EditorChrome: (props: {
+    syncState?: string;
+    syncSlot?: (presentation: 'chipShort') => ReactNode;
+    statusRow?: ReactNode;
+    puckAccessory?: ReactNode;
+    pageIndicator?: ReactNode;
+  }) => (
+    <div data-testid="chrome" data-sync={props.syncState}>
+      {props.syncSlot?.('chipShort')}
+      {props.statusRow}
+      {props.puckAccessory}
+      {props.pageIndicator}
+    </div>
+  ),
+}));
+
+const { default: EditorScreen } = await import('./EditorScreen');
+
+const router = {
+  navigate: vi.fn(),
+} as unknown as Parameters<typeof EditorScreen>[0]['router'];
+let handle: TestServicesHandle;
+let services: AppServices;
+
+beforeEach(async () => {
+  sessions.length = 0;
+  mountCalls.length = 0;
+  pageUnavailable = false;
+  handle = await createTestServices();
+  services = handle.services;
+  services.library.accessor.create({ id: 'nb1', title: 'Geometry' });
+});
+
+afterEach(async () => {
+  cleanup();
+  resetSlots();
+  resetStatusStore();
+  vi.clearAllMocks();
+  await handle.dispose();
+});
+
+function screenFor(pageId?: string) {
+  return (
+    <ServicesProvider services={services}>
+      <EditorScreen
+        route={{ kind: 'editor', notebookId: 'nb1', ...(pageId && { pageId }) }}
+        router={router}
+      />
+    </ServicesProvider>
+  );
+}
+
+describe('EditorScreen', () => {
+  it('passes the ?page= route value to the engine mount', async () => {
+    render(screenFor('pg-7'));
+    await act(() => Promise.resolve());
+    expect(mountCalls).toHaveLength(1);
+    expect(mountCalls[0]).toMatchObject({ notebookId: 'nb1', pageId: 'pg-7' });
+  });
+
+  it('closes the first session and mounts a second one under StrictMode, then closes on unmount', async () => {
+    const view = render(<StrictMode>{screenFor()}</StrictMode>);
+    await act(() => Promise.resolve());
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0]?.close).toHaveBeenCalledTimes(1);
+    expect(sessions[1]?.close).not.toHaveBeenCalled();
+    view.unmount();
+    expect(sessions[1]?.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards the sync state to the chrome and updates it', async () => {
+    render(screenFor());
+    await act(() => Promise.resolve());
+    expect(screen.getByTestId('chrome').dataset.sync).toBe('off');
+    act(() => {
+      statusStore.getState().setSyncState('error');
+    });
+    expect(screen.getByTestId('chrome').dataset.sync).toBe('error');
+  });
+
+  it('renders every B1b slot with the engine and notebook id, and the footer into the engine footer', async () => {
+    const seen: string[] = [];
+    for (const name of [
+      'editor.dockedPane',
+      'editor.puckAccessory',
+      'editor.pageIndicator',
+      'editor.overlay',
+      'editor.columnFooter',
+    ] as const) {
+      registerSlotFill(name, {
+        id: `test-${name}`,
+        Component: (props: { engine: Engine; notebookId: string }) => {
+          seen.push(`${name}:${props.notebookId}:${String(props.engine === sessions[0]?.engine)}`);
+          return <span data-testid={name} />;
+        },
+      });
+    }
+    registerSlotFill('editor.documentPill.sync', {
+      id: 'test-sync',
+      Component: () => <span data-testid="sync-fill" />,
+    });
+    registerSlotFill('editor.more.statusRow', {
+      id: 'test-status',
+      Component: () => <span data-testid="status-fill" />,
+    });
+    render(screenFor());
+    await act(() => Promise.resolve());
+    for (const name of [
+      'editor.dockedPane',
+      'editor.puckAccessory',
+      'editor.pageIndicator',
+      'editor.overlay',
+      'editor.columnFooter',
+    ]) {
+      expect(seen).toContain(`${name}:nb1:true`);
+    }
+    expect(screen.getByTestId('sync-fill')).toBeTruthy();
+    expect(screen.getByTestId('status-fill')).toBeTruthy();
+    expect(screen.getByRole('main').contains(screen.getByTestId('editor.dockedPane'))).toBe(true);
+    expect(
+      sessions[0]?.runtime.footer.querySelector('[data-testid="editor.columnFooter"]'),
+    ).not.toBeNull();
+  });
+
+  it('shows a notice when input was refused because a page did not open', async () => {
+    pageUnavailable = true;
+    render(screenFor());
+    await act(() => Promise.resolve());
+    expect(screen.getByText("This page can't be written on yet")).toBeTruthy();
+  });
+
+  it('discards in-flight ink when another tab purges the notebook, but keeps it on a trash', async () => {
+    const lib = services.library.accessor;
+    render(screenFor());
+    await act(() => Promise.resolve());
+    act(() => {
+      lib.trash({ kind: 'notebook', id: 'nb1' } as never);
+    });
+    await act(() => Promise.resolve());
+    expect(sessions[0]?.close).toHaveBeenCalledWith(false, false);
+    cleanup();
+    sessions.length = 0;
+    lib.create({ id: 'nb2', title: 'Other' });
+    lib.trash({ kind: 'notebook', id: 'nb2' } as never);
+    lib.markPurged({ kind: 'notebook', id: 'nb2' } as never);
+    const purged = lib.notebooks.get('nb2');
+    lib.restore({ kind: 'notebook', id: 'nb1' } as never);
+    render(screenFor());
+    await act(() => Promise.resolve());
+    vi.spyOn(lib.notebooks, 'get').mockImplementation((id) => (id === 'nb1' ? purged : null));
+    act(() => {
+      lib.touchModified('nb1');
+    });
+    await act(() => Promise.resolve());
+    expect(sessions[0]?.close).toHaveBeenCalledWith(false, true);
+  });
+});

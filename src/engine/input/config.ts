@@ -1,0 +1,132 @@
+/**
+ * Input tuning constants (ADR-0006 §11; B1b item 10, wave-3a J1). Owner after B1b: B12 (with `config.test.ts`).
+ *
+ * Every entry is `{ value, min, max }`; `clampConfig` clamps on read. Entries without a documented range use
+ * min = max = value and name their source. Other specs' `INPUT_CONFIG.<name>` means that entry's `value`.
+ * Not here (synced, defaults and ranges in B2's `model/prefs.ts`): `holdDelayMs`, `snapDelayMs`; no
+ * `highlighterLockDeg`.
+ */
+
+export interface ConfigEntry {
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+}
+
+function entry(value: number, min: number = value, max: number = value): ConfigEntry {
+  return Object.freeze({ value, min, max });
+}
+
+export const INPUT_CONFIG = Object.freeze({
+  // --- Palm shield (ADR-0006 §2). Device overrides `palm.<name>` arrive through `DeviceSettings.palm`, clamped. ---
+  contactSizePt: entry(40, 32, 56),
+  penLockoutMs: entry(300, 100, 600),
+  grazingMs: entry(50, 0, 120),
+  penArrivalMs: entry(750, 300, 1500),
+  cancelShortMs: entry(80, 40, 200),
+  cornerPt: entry(48, 24, 96),
+  edgeGuardPt: entry(24, 16, 32),
+  handoverMs: entry(250, 150, 400),
+  /** Source: ADR-0006 §2 rule 4 (rollback ease); no range documented. */
+  penArrivalRollbackEaseMs: entry(120),
+
+  // --- Recogniser (ADR-0006 §3); no ranges documented, so min = max = value. ---
+  /** Source: ADR-0006 §3 (pan starts after 8 pt of travel). */
+  panSlopPt: entry(8),
+  /** Source: ADR-0006 §3 (pinch starts after an 8 pt distance change). */
+  pinchSlopPt: entry(8),
+  /** Source: ADR-0006 §3 (multi-finger arrival window). */
+  multiFingerArrivalMs: entry(75),
+  /** Source: ADR-0006 §3 (tap duration). */
+  tapMaxDurationMs: entry(240),
+  /** Source: ADR-0006 §3 (tap slop). */
+  tapSlopPt: entry(12),
+  /** Source: ADR-0006 §3 (double-tap window). */
+  doubleTapWindowMs: entry(300),
+  /** Source: ADR-0006 §3 (double-tap distance). */
+  doubleTapDistancePt: entry(24),
+  /** Source: ADR-0006 §3 (hold-to-repeat interval). */
+  holdRepeatMs: entry(120),
+  /** Source: ADR-0006 §3 (long press; passed to U1 `FocusPuck`). */
+  longPressMs: entry(450),
+  /** Source: ADR-0006 §3 (long-press drift). */
+  longPressDriftPt: entry(10),
+  /** Source: ADR-0006 §3 (momentum sampled over the last 80 ms). */
+  momentumWindowMs: entry(80),
+  /** Source: ADR-0006 §3 (momentum only above 0.05 pt/ms). */
+  momentumMinVelocityPtPerMs: entry(0.05),
+  /** Source: ADR-0006 §3 (300 ms spring back). */
+  springBackMs: entry(300),
+  /** Source: ADR-0006 §3 (pinch snaps to fit width within 0.9–1/0.9 of it). */
+  pinchSnapFitRatio: entry(0.9),
+
+  // --- Pencil, snap and scribble (ADR-0006 §4); no ranges documented. ---
+  /** Source: ADR-0006 §4 (draw-and-hold drift). */
+  snapDriftPt: entry(4),
+  /** Source: ADR-0006 §4 (snap morph animation). */
+  snapMorphMs: entry(120),
+  /** Source: ADR-0006 §4 (angle lock tolerance). */
+  angleLockToleranceDeg: entry(5),
+  /** Source: ADR-0006 §4 (scribble-to-erase reversals). */
+  scribbleMinReversals: entry(3),
+  /** Source: ADR-0006 §4 (scribble turn angle). */
+  scribbleTurnAngleDeg: entry(150),
+  /** Source: ADR-0006 §4 (scribble window). */
+  scribbleWindowMs: entry(700),
+  /** Source: ADR-0006 §4 (path length vs. diagonal ratio). */
+  scribbleMinPathDiagRatio: entry(4),
+  /** Source: ADR-0006 §4 (scribble box inflation). */
+  scribbleBoxInflatePt: entry(4),
+  /** Source: ADR-0006 §4 (target overlap ratio). */
+  scribbleTargetOverlapRatio: entry(0.5),
+  /** Source: ADR-0006 §4 (scribble fade). */
+  scribbleFadeMs: entry(150),
+  /** Source: ADR-0006 §4 (web haptic opacity pulse). */
+  webHapticPulseMs: entry(120),
+
+  // --- Prediction (ADR-0002 §6); no ranges documented. ---
+  /** Source: ADR-0002 §6 (predicted tail capped at 2 samples). */
+  predictionMaxSamples: entry(2),
+  /** Source: ADR-0002 §6 (predicted tail capped at 16 ms). */
+  predictionMaxMs: entry(16),
+});
+
+export type InputConfigName = keyof typeof INPUT_CONFIG;
+
+/** The eight palm thresholds that devices may override (ADR-0006 §2). */
+export const PALM_CONFIG_NAMES = Object.freeze([
+  'contactSizePt',
+  'penLockoutMs',
+  'grazingMs',
+  'penArrivalMs',
+  'cancelShortMs',
+  'cornerPt',
+  'edgeGuardPt',
+  'handoverMs',
+] as const);
+
+export type PalmConfigName = (typeof PALM_CONFIG_NAMES)[number];
+
+/**
+ * Reads entry `name`, optionally with an override, clamped to the entry's range. Non-finite overrides fall back to the
+ * default value.
+ */
+export function clampConfig(name: InputConfigName, override?: number): number {
+  const e = INPUT_CONFIG[name];
+  const raw = override ?? e.value;
+  if (!Number.isFinite(raw)) {
+    return e.value;
+  }
+  return Math.min(e.max, Math.max(e.min, raw));
+}
+
+/** Every entry resolved through `clampConfig`, with optional per-device overrides (palm thresholds). */
+export function resolveInputConfig(
+  overrides: Partial<Record<InputConfigName, number>> = {},
+): Readonly<Record<InputConfigName, number>> {
+  const out = {} as Record<InputConfigName, number>;
+  for (const name of Object.keys(INPUT_CONFIG) as InputConfigName[]) {
+    out[name] = clampConfig(name, overrides[name]);
+  }
+  return Object.freeze(out);
+}

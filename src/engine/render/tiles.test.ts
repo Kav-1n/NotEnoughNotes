@@ -1,0 +1,214 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Rect } from '@/lib/pure/geometry';
+import type { Task } from '@/lib/scheduler';
+import { makeStroke } from '@/test/ink/fixtures';
+import { createStrokeIndex } from '../spatial/strokeIndex';
+import type { PageRecord } from '../types';
+import { createCanvasPool, type PoolCanvasElement } from './pool';
+import type { TileRenderer, TileSource } from './tileRenderer';
+import { createTileManager, TILE_PX, type TileLayer, type TilePageHost } from './tiles';
+
+interface FakeCanvas extends PoolCanvasElement {
+  readonly serial: number;
+}
+
+const PAGE: PageRecord = {
+  id: 'p1',
+  order: 'a',
+  size: { w: 600, h: 800 },
+  template: null,
+  paper: 'white',
+  bookmarked: false,
+  createdAt: { ms: 1, counter: 0 },
+};
+
+function setup(capBytes?: number) {
+  let serial = 0;
+  const pool = createCanvasPool<FakeCanvas>({
+    createCanvas: () => ({
+      serial: serial++,
+      width: 0,
+      height: 0,
+      getContext: () => ({}) as CanvasRenderingContext2D,
+    }),
+    ...(capBytes !== undefined ? { capBytes } : {}),
+  });
+  const tasks: Task[] = [];
+  const scheduler = {
+    enqueue: (task: Task) => {
+      tasks.push(task);
+      return new Promise<void>(() => undefined);
+    },
+  };
+  /** Runs queued tasks; `budget` = tiles per slice. */
+  function run(budget = Infinity): void {
+    let guard = 0;
+    while (tasks.length > 0 && guard++ < 1000) {
+      const task = tasks[0];
+      if (task === undefined) break;
+      let left = budget;
+      const more = task.run({ timeRemaining: () => (left-- > 0 ? 8 : 0) });
+      if (!more) tasks.shift();
+      if (budget !== Infinity) break;
+    }
+  }
+  const placed = new Map<FakeCanvas, { layer: TileLayer; rect: Rect }>();
+  const host: TilePageHost<FakeCanvas> = {
+    place: (canvas, layer, rect) => placed.set(canvas, { layer, rect }),
+    remove: (canvas) => placed.delete(canvas),
+  };
+  const index = createStrokeIndex();
+  const mocks = {
+    renderBase: vi.fn(() => 'done' as const),
+    renderInk: vi.fn(),
+    appendInk: vi.fn(),
+    destroy: vi.fn(),
+  };
+  const renderer: TileRenderer = mocks;
+  const src: TileSource = {
+    pageId: 'p1',
+    page: PAGE,
+    tone: 'light',
+    background: null,
+    strokes: (rect) => index.search(rect),
+    path: () => null,
+    canvasItems: () => [],
+    itemEnv: null,
+    isExcluded: () => false,
+  };
+  const tiles = createTileManager<FakeCanvas>({
+    pool,
+    renderer,
+    scheduler,
+    source: (id) => (id === 'p1' ? src : null),
+    host: (id) => (id === 'p1' ? host : null),
+  });
+  return { pool, tasks, run, placed, renderer: mocks, tiles, index };
+}
+
+const FULL: Rect = { x: 0, y: 0, w: 600, h: 800 };
+
+describe('createTileManager', () => {
+  it('splits a page into 512 device-px tiles with a partial last row and column', () => {
+    const t = setup();
+    t.tiles.update({
+      zoom: 1,
+      dpr: 2,
+      settled: true,
+      pages: [{ pageId: 'p1', size: PAGE.size, visible: FULL, margin: null }],
+    });
+    t.run();
+    // 1200 × 1600 device px → 3 columns × 4 rows.
+    const rects = [...t.placed.values()].filter((p) => p.layer === 'base').map((p) => p.rect);
+    expect(rects).toHaveLength(12);
+    expect(rects).toContainEqual({ x: 0, y: 0, w: 256, h: 256 });
+    expect(rects).toContainEqual({ x: 512, y: 768, w: 88, h: 32 });
+    expect(t.pool.count).toBe(24);
+    expect(t.tiles.pendingVisible()).toBe(0);
+  });
+
+  it('renders visible tiles before margin tiles and slices by the frame budget', () => {
+    const t = setup();
+    t.tiles.update({
+      zoom: 1,
+      dpr: 1,
+      settled: true,
+      pages: [
+        { pageId: 'p1', size: PAGE.size, visible: { x: 0, y: 0, w: 100, h: 100 }, margin: FULL },
+      ],
+    });
+    expect(t.tasks.map((task) => task.lane)).toEqual(['visible', 'prefetch']);
+    t.run(1);
+    expect(t.renderer.renderBase).toHaveBeenCalledTimes(1);
+    expect(t.tiles.pendingVisible()).toBe(0);
+    t.run();
+    expect(t.renderer.renderBase).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the shown generation until a settled new scale is fully drawn, then swaps atomically', () => {
+    const t = setup();
+    const page = { pageId: 'p1', size: PAGE.size, visible: FULL, margin: null };
+    t.tiles.update({ zoom: 1, dpr: 1, settled: true, pages: [page] });
+    t.run();
+    const first = new Set(t.placed.keys());
+    expect(first.size).toBe(8);
+    // During a gesture the shown scale stays.
+    t.tiles.update({ zoom: 1.5, dpr: 1, settled: false, pages: [page] });
+    expect(t.tiles.scale()).toBe(1);
+    t.tiles.update({ zoom: 1.5, dpr: 1, settled: true, pages: [page] });
+    t.run(1);
+    // Nothing of the new generation is attached yet; the old tiles stay.
+    expect(new Set(t.placed.keys())).toEqual(first);
+    t.run();
+    expect(t.tiles.scale()).toBe(1.5);
+    const after = [...t.placed.keys()];
+    // 900 × 1200 device px → 2 × 3 tiles, two canvases each.
+    expect(after).toHaveLength(12);
+    expect(after.some((c) => first.has(c))).toBe(false);
+  });
+
+  it('invalidates only tiles meeting the rect (grown by one device px)', () => {
+    const t = setup();
+    t.tiles.update({
+      zoom: 1,
+      dpr: 1,
+      settled: true,
+      pages: [{ pageId: 'p1', size: PAGE.size, visible: FULL, margin: null }],
+    });
+    t.run();
+    t.renderer.renderInk.mockClear();
+    t.renderer.renderBase.mockClear();
+    t.tiles.invalidate('p1', { x: 10, y: 10, w: 20, h: 20 }, 'ink');
+    t.run();
+    expect(t.renderer.renderInk).toHaveBeenCalledTimes(1);
+    expect(t.renderer.renderBase).not.toHaveBeenCalled();
+    // A rect ending exactly on a tile edge also touches the neighbour (1 device px growth).
+    t.tiles.invalidate('p1', { x: 500, y: 10, w: 12 - 0.5, h: 20 }, 'base');
+    t.run();
+    expect(t.renderer.renderBase).toHaveBeenCalledTimes(2);
+  });
+
+  it('appends committed pen strokes into drawn ink tiles synchronously', () => {
+    const t = setup();
+    t.tiles.update({
+      zoom: 1,
+      dpr: 1,
+      settled: true,
+      pages: [{ pageId: 'p1', size: PAGE.size, visible: FULL, margin: null }],
+    });
+    t.run();
+    const s = t.index.put('s1', makeStroke({ x: [10, 50], y: [10, 50] }));
+    expect(s).not.toBeNull();
+    if (s === null) return;
+    t.tiles.append('p1', [s]);
+    expect(t.renderer.appendInk).toHaveBeenCalledTimes(1);
+    expect(t.tasks).toHaveLength(0);
+
+    // A remote redraw is already queued, but the old canvas is still on screen.
+    t.tiles.invalidate('p1', { x: 10, y: 10, w: 20, h: 20 }, 'ink');
+    t.tiles.append('p1', [s]);
+    expect(t.renderer.appendInk).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-queues a visible tile the pool evicts and frees everything on destroy', async () => {
+    const tileBytes = TILE_PX * TILE_PX * 4;
+    const t = setup(tileBytes * 4);
+    t.tiles.update({
+      zoom: 1,
+      dpr: 1,
+      settled: true,
+      pages: [
+        { pageId: 'p1', size: PAGE.size, visible: { x: 0, y: 0, w: 10, h: 10 }, margin: FULL },
+      ],
+    });
+    t.run();
+    expect(t.pool.bytes).toBeLessThanOrEqual(tileBytes * 4);
+    await expect(t.tiles.whenVisibleDrawn()).resolves.toBeUndefined();
+    t.tiles.dropPage('p1');
+    expect(t.placed.size).toBe(0);
+    expect(t.pool.count).toBe(0);
+    t.tiles.destroy();
+    t.tiles.destroy();
+    expect(t.pool.bytes).toBe(0);
+  });
+});

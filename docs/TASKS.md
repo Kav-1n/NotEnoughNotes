@@ -3,6 +3,8 @@
 Status: `planned` → `ready` → `running` → `review` → `done` (or `blocked` / `failed`).
 Dispatch = Orca dispatch id (read output with `orca orchestration worker-read --dispatch <id>`).
 Orca Run: `run_78f7d7ddb508` (all NotEnoughNotes workers join it via `--run`).
+Server update (CP-5c): B1a, B2, B2w, B1b are `done` (merged, CI 9/9); B9 and B14 are built on `Kav-1n/b9-library` and
+`Kav-1n/b14-pwa` and await CI/review; see `docs/notes/server-handoff.md` section 10.
 Every run, dispatch and session id below belongs to the laptop's Orca. The project moved to the Google Cloud server on
 2026-12-07; start from `docs/notes/server-handoff.md`.
 Build tasks run in their own worktree (`../<name>`, branch `Kav1n/<name>`), get an independent review by the other

@@ -6,7 +6,10 @@ import {
   type JSX,
   type ReactNode,
 } from 'react';
+import type { Engine } from '@/engine';
 import type { Unsubscribe } from '@/platform';
+import type { WritingHand } from '@/ui/overlays';
+import type { WidthClass } from '../layout';
 
 /**
  * Typed named extension slots (`Deliverable 16`, Coordinator Amendments 2026-12-07).
@@ -19,6 +22,20 @@ export interface SlotMap {
   // U1-owned app-wide overlay slot (Coordinator amendment 1 during build)
   'app.overlay': Record<string, never>;
   // region B1b
+  'editor.documentPill.sync': { presentation: 'chipShort' | 'chipFull' | 'icon' };
+  'editor.more.statusRow': Record<string, never>;
+  'editor.banner': { notebookId: string };
+  'editor.overlay': {
+    engine: Engine;
+    notebookId: string;
+    widthClass: WidthClass;
+    hand: WritingHand;
+  };
+  'editor.toolOptionsPanel': { toolId: string; close(): void };
+  'editor.pageIndicator': SlotMap['editor.overlay'];
+  'editor.columnFooter': { engine: Engine; notebookId: string };
+  'editor.dockedPane': SlotMap['editor.columnFooter'];
+  'editor.puckAccessory': SlotMap['editor.columnFooter'];
   // endregion B1b
   // region B3
   // endregion B3

@@ -4,6 +4,7 @@ import '@/design/tokens.css';
 import '@/design/fonts.css';
 import '@/design/global.css';
 import styles from './Harness.module.css';
+import { mountHarness } from './engine';
 import { installStorageHooks } from './storage';
 
 declare const __NEN_APP_VERSION__: string;
@@ -12,8 +13,10 @@ const appVersion = typeof __NEN_APP_VERSION__ === 'string' ? __NEN_APP_VERSION__
 
 const recordedEvents: NenRecordedPointerSample[] = [];
 let markHarnessReady: (() => void) | null = null;
-const harnessReadyPromise = new Promise<void>((resolve) => {
+let failHarness: ((reason: unknown) => void) | null = null;
+const harnessReadyPromise = new Promise<void>((resolve, reject) => {
   markHarnessReady = resolve;
+  failHarness = reject;
 });
 
 window.__nen = {
@@ -88,7 +91,11 @@ function HarnessSurface(): JSX.Element {
 
     const onPointer = (event: Event): void => {
       if (event instanceof PointerEvent) {
-        if (event.type === 'pointerdown' && typeof el.setPointerCapture === 'function') {
+        if (
+          event.target === el &&
+          event.type === 'pointerdown' &&
+          typeof el.setPointerCapture === 'function'
+        ) {
           try {
             el.setPointerCapture(event.pointerId);
           } catch {
@@ -108,9 +115,21 @@ function HarnessSurface(): JSX.Element {
     }
     el.addEventListener('touchstart', preventNativeTouch, { passive: false });
 
-    markHarnessReady?.();
+    const controller = new AbortController();
+    const hooks = window.__nen?.harness;
+    if (hooks !== undefined) {
+      void mountHarness(el, hooks, controller.signal).then(
+        () => {
+          if (!controller.signal.aborted) markHarnessReady?.();
+        },
+        (error: unknown) => {
+          if (!controller.signal.aborted) failHarness?.(error);
+        },
+      );
+    }
 
     return () => {
+      controller.abort();
       for (const type of POINTER_EVENT_TYPES) {
         el.removeEventListener(type, onPointer);
       }
