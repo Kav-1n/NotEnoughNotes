@@ -52,6 +52,80 @@ export function getNodePath(): NodePathLike {
   return mod as NodePathLike;
 }
 
+export interface TsNodeLike {
+  readonly kind: number;
+}
+
+export interface TsJsxTextLike extends TsNodeLike {
+  readonly text: string;
+}
+
+export interface TsIdentifierLike extends TsNodeLike {
+  readonly text: string;
+}
+
+export interface TsJsxAttributeLike extends TsNodeLike {
+  readonly name: TsIdentifierLike;
+  readonly initializer?: TsNodeLike | undefined;
+}
+
+export interface TsStringLiteralLike extends TsNodeLike {
+  readonly text: string;
+}
+
+export interface TsJsxExpressionLike extends TsNodeLike {
+  readonly expression?: TsNodeLike | undefined;
+}
+
+export interface TsTemplateSpanLike extends TsNodeLike {
+  readonly literal: TsStringLiteralLike;
+}
+
+export interface TsTemplateExpressionLike extends TsNodeLike {
+  readonly head: TsStringLiteralLike;
+  readonly templateSpans: readonly TsTemplateSpanLike[];
+}
+
+export interface TsSourceFileLike extends TsNodeLike {
+  getLineAndCharacterOfPosition(pos: number): { readonly line: number; readonly character: number };
+}
+
+export interface TsCompilerLike {
+  readonly ScriptTarget: { readonly Latest: number };
+  readonly ScriptKind: { readonly TSX: number };
+  createSourceFile(
+    fileName: string,
+    sourceText: string,
+    languageVersion: number,
+    setParentNodes?: boolean,
+    scriptKind?: number,
+  ): TsSourceFileLike;
+  forEachChild<T>(node: TsNodeLike, cbNode: (node: TsNodeLike) => T | undefined): T | undefined;
+  isJsxText(node: TsNodeLike): node is TsJsxTextLike;
+  isJsxAttribute(node: TsNodeLike): node is TsJsxAttributeLike;
+  isStringLiteral(node: TsNodeLike): node is TsStringLiteralLike;
+  isNoSubstitutionTemplateLiteral(node: TsNodeLike): node is TsStringLiteralLike;
+  isTemplateExpression(node: TsNodeLike): node is TsTemplateExpressionLike;
+  isJsxExpression(node: TsNodeLike): node is TsJsxExpressionLike;
+  isIdentifier(node: TsNodeLike): node is TsIdentifierLike;
+}
+
+interface NodeModuleBuiltinLike {
+  createRequire(filename: string): (id: string) => unknown;
+}
+
+export function getTypeScript(): TsCompilerLike {
+  const mod = getNodeProcess().getBuiltinModule?.('node:module') as
+    | NodeModuleBuiltinLike
+    | undefined;
+  if (!mod || typeof mod.createRequire !== 'function') {
+    throw new Error('Failed to load node:module via process.getBuiltinModule.');
+  }
+  const path = getNodePath();
+  const req = mod.createRequire(path.join(getRepoRoot(), 'package.json'));
+  return req('typescript') as TsCompilerLike;
+}
+
 export function getRepoRoot(): string {
   return getNodeProcess().cwd();
 }

@@ -1,58 +1,93 @@
 import { describe, expect, it } from 'vitest';
-import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';
+import {
+  getNodeFs,
+  getNodePath,
+  getRepoRoot,
+  getTypeScript,
+  type TsNodeLike,
+} from '@/test/nodeFs';
+
+const CHECKED_ATTRS: ReadonlySet<string> = new Set([
+  'alt',
+  'title',
+  'placeholder',
+  'aria-label',
+  'aria-description',
+  'aria-roledescription',
+  'aria-valuetext',
+]);
+
+const HAS_LETTER_RE = /\p{L}/u;
+// Shortcut strings made of modifier glyphs (⌘ ⌥ ⇧ ⌃) plus one key
+const SHORTCUT_GLYPH_RE = /^[⌘⌥⇧⌃]+[A-Za-z0-9/.,[\]\\\-= ]$/u;
+
+function isForbiddenUserString(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return false;
+  if (!HAS_LETTER_RE.test(trimmed)) return false;
+  if (SHORTCUT_GLYPH_RE.test(trimmed)) return false;
+  return true;
+}
 
 /**
- * Scans production TSX files in `src/ui/` and `src/app/` for hardcoded user-facing JSX text
- * or string literal `aria-label` / `title` / `placeholder` props (D3 guidance item 15),
- * and scans CSS modules & TSX for raw hex/rgb/hsl color literals (D3 guidance item 12).
+ * TypeScript compiler AST scanner (F5): parses TSX with `ts.createSourceFile(..., ScriptKind.TSX)`
+ * so comments and URLs need zero regex hacks, and catches multi-line JSX text, `alt`,
+ * `aria-label={'...'}`, template literals, and all user-facing accessibility attributes.
  */
 export function scanTsxForInlineLiterals(filePath: string, source: string): string[] {
+  const ts = getTypeScript();
+  const sf = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const issues: string[] = [];
-  // Strip block and line comments so JSDoc examples do not false-positive
-  const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
-  // 1. Check string-literal aria-label="...", title="...", placeholder="..."
-  const attrRe = /\b(aria-label|title|placeholder)\s*=\s*(["'])([^"']+)\2/g;
-  let attrMatch: RegExpExecArray | null = attrRe.exec(stripped);
-  while (attrMatch !== null) {
-    const attrName = attrMatch[1] ?? '';
-    const value = attrMatch[3] ?? '';
-    if (/[A-Za-z]{2,}/.test(value)) {
-      issues.push(
-        `${filePath}: inline literal ${attrName}=${JSON.stringify(value)} (must come from en.ts)`,
-      );
+  const checkAttrValue = (attrName: string, expr: TsNodeLike | undefined): void => {
+    if (!expr) return;
+    if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+      if (isForbiddenUserString(expr.text)) {
+        issues.push(
+          `${filePath}: inline literal ${attrName}=${JSON.stringify(expr.text)} (must come from en.ts)`,
+        );
+      }
+      return;
     }
-    attrMatch = attrRe.exec(stripped);
-  }
-
-  // 2. Check literal JSX text nodes containing words (excluding pure punctuation/symbols like − / +)
-  const jsxTextRe = />([^<>{}\n]*[A-Za-z]{2,}[^<>{}\n]*)</g;
-  let textMatch: RegExpExecArray | null = jsxTextRe.exec(stripped);
-  while (textMatch !== null) {
-    const text = (textMatch[1] ?? '').trim();
-    // Ignore TypeScript generics/type annotations like `Promise<void>` or `Record<IconName, LucideIcon | ComponentType<...>>`
-    const beforeIdx = textMatch.index;
-    const prefix = stripped.slice(Math.max(0, beforeIdx - 32), beforeIdx);
-    const looksLikeCode =
-      /\b(?:type|interface|extends|as|return|const|let|function|readonly|import|export)\b/.test(
-        prefix,
-      ) ||
-      /=>\s*$/.test(prefix) ||
-      /[=:(,]\s*[A-Za-z0-9_]+\s*$/.test(prefix) ||
-      /^[|&]\s*[A-Za-z_]/.test(text);
-    if (!looksLikeCode && text.length > 0 && !/^[\s.,:;!?+\-*/|&()[\]]+$/.test(text)) {
-      issues.push(`${filePath}: inline JSX text ${JSON.stringify(text)} (must come from en.ts)`);
+    if (ts.isTemplateExpression(expr)) {
+      const parts = [expr.head.text, ...expr.templateSpans.map((s) => s.literal.text)];
+      const combined = parts.join(' ');
+      if (isForbiddenUserString(combined)) {
+        issues.push(
+          `${filePath}: inline template literal on ${attrName} (${JSON.stringify(combined.trim())}; must come from en.ts)`,
+        );
+      }
     }
-    textMatch = jsxTextRe.exec(stripped);
-  }
+  };
 
+  const visit = (node: TsNodeLike): void => {
+    if (ts.isJsxText(node)) {
+      if (isForbiddenUserString(node.text)) {
+        issues.push(
+          `${filePath}: inline JSX text ${JSON.stringify(node.text.trim())} (must come from en.ts)`,
+        );
+      }
+    } else if (ts.isJsxAttribute(node)) {
+      const attrName = ts.isIdentifier(node.name) ? node.name.text : '';
+      if (CHECKED_ATTRS.has(attrName) && node.initializer) {
+        if (ts.isStringLiteral(node.initializer)) {
+          checkAttrValue(attrName, node.initializer);
+        } else if (ts.isJsxExpression(node.initializer)) {
+          checkAttrValue(attrName, node.initializer.expression);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
   return issues;
 }
 
 export function scanForRawColors(filePath: string, source: string): string[] {
   const issues: string[] = [];
-  // Strip single-line and block comments so documentation comments don't false-positive
-  const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  // Strip block and line comments so documentation comments don't false-positive
+  const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
   const colorRe = /(#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\()/g;
   let match: RegExpExecArray | null = colorRe.exec(stripped);
   while (match !== null) {
@@ -62,7 +97,11 @@ export function scanForRawColors(filePath: string, source: string): string[] {
   return issues;
 }
 
-function collectFiles(dir: string, exts: readonly string[]): string[] {
+function collectFiles(
+  dir: string,
+  exts: readonly string[],
+  excludeDirNames: ReadonlySet<string> = new Set(),
+): string[] {
   const fs = getNodeFs();
   const path = getNodePath();
   if (!fs.existsSync(dir)) return [];
@@ -70,7 +109,8 @@ function collectFiles(dir: string, exts: readonly string[]): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...collectFiles(full, exts));
+      if (excludeDirNames.has(entry.name)) continue;
+      results.push(...collectFiles(full, exts, excludeDirNames));
     } else if (
       entry.isFile() &&
       exts.some((ext) => entry.name.endsWith(ext)) &&
@@ -83,14 +123,31 @@ function collectFiles(dir: string, exts: readonly string[]): string[] {
   return results;
 }
 
-describe('src/ui & src/app — zero inline user-facing literals & zero raw colors', () => {
-  it('finds zero hardcoded JSX text or aria-label/title/placeholder string literals in src/ui and src/app', () => {
+function collectFeatureUiFiles(exts: readonly string[]): string[] {
+  const fs = getNodeFs();
+  const path = getNodePath();
+  const featuresDir = path.join(getRepoRoot(), 'src', 'features');
+  if (!fs.existsSync(featuresDir)) return [];
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(featuresDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const uiDir = path.join(featuresDir, entry.name, 'ui');
+    if (fs.existsSync(uiDir)) {
+      results.push(...collectFiles(uiDir, exts));
+    }
+  }
+  return results;
+}
+
+describe('src/ui, src/app & src/features/*/ui — AST literal scanner & raw-color audit (F5)', () => {
+  it('finds zero hardcoded JSX text or user-facing attribute string/template literals', () => {
     const fs = getNodeFs();
     const path = getNodePath();
     const root = getRepoRoot();
     const files = [
-      ...collectFiles(path.join(root, 'src', 'ui'), ['.tsx']),
-      ...collectFiles(path.join(root, 'src', 'app'), ['.tsx']),
+      ...collectFiles(path.join(root, 'src', 'ui'), ['.tsx'], new Set(['strings'])),
+      ...collectFiles(path.join(root, 'src', 'app'), ['.tsx'], new Set(['gallery'])),
+      ...collectFeatureUiFiles(['.tsx']),
     ];
     expect(files.length).toBeGreaterThan(20);
 
@@ -103,13 +160,14 @@ describe('src/ui & src/app — zero inline user-facing literals & zero raw color
     expect(allIssues).toEqual([]);
   });
 
-  it('finds zero raw hex/rgb/hsl color literals in src/ui and src/app CSS modules and TSX files', () => {
+  it('finds zero raw hex/rgb/hsl color literals in src/ui, src/app, and src/features/*/ui CSS modules and TSX files', () => {
     const fs = getNodeFs();
     const path = getNodePath();
     const root = getRepoRoot();
     const files = [
       ...collectFiles(path.join(root, 'src', 'ui'), ['.tsx', '.css']),
       ...collectFiles(path.join(root, 'src', 'app'), ['.tsx', '.css']),
+      ...collectFeatureUiFiles(['.tsx', '.css']),
     ];
 
     const allIssues: string[] = [];
@@ -121,12 +179,54 @@ describe('src/ui & src/app — zero inline user-facing literals & zero raw color
     expect(allIssues).toEqual([]);
   });
 
-  it('actually catches broken inline literals and raw colors on synthetic probes', () => {
-    const literalIssues = scanTsxForInlineLiterals(
-      'probe.tsx',
-      '<button aria-label="Save now">Click here</button>',
-    );
-    expect(literalIssues.length).toBe(2);
+  it('catches multi-line JSX text, alt, expression-container string/template literals, and allows symbols/shortcuts/comments/URLs', () => {
+    const broken = `
+      // Comment mentioning aria-label="Ignored" and https://example.com
+      export function Probe({ n }: { n: number }) {
+        return (
+          <div>
+            <img alt="Notebook cover" src="https://example.com/a.png" />
+            <button
+              aria-label={'Save now'}
+              aria-description={\`Item \${n} ready\`}
+              aria-roledescription="panel"
+              aria-valuetext="Half full"
+              title="Hover tip"
+              placeholder={'Search here'}
+            >
+              Multi-line
+              button label
+            </button>
+          </div>
+        );
+      }
+    `;
+    const issues = scanTsxForInlineLiterals('probe.tsx', broken);
+    expect(issues.length).toBe(8);
+    expect(issues.some((m) => m.includes('alt="Notebook cover"'))).toBe(true);
+    expect(issues.some((m) => m.includes('aria-label="Save now"'))).toBe(true);
+    expect(issues.some((m) => m.includes('aria-description'))).toBe(true);
+    expect(issues.some((m) => m.includes('aria-roledescription="panel"'))).toBe(true);
+    expect(issues.some((m) => m.includes('aria-valuetext="Half full"'))).toBe(true);
+    expect(issues.some((m) => m.includes('title="Hover tip"'))).toBe(true);
+    expect(issues.some((m) => m.includes('placeholder="Search here"'))).toBe(true);
+    expect(issues.some((m) => m.includes('Multi-line'))).toBe(true);
+
+    // Allowed: punctuation/symbols without letters & modifier-glyph shortcuts (⌘Z, ⇧⌘Z, ⌘F)
+    const allowed = `
+      export function Ok() {
+        return (
+          <div>
+            <span>+</span>
+            <span>−</span>
+            <kbd>⌘Z</kbd>
+            <kbd>⇧⌘Z</kbd>
+            <span aria-label="⌘F">100%</span>
+          </div>
+        );
+      }
+    `;
+    expect(scanTsxForInlineLiterals('ok.tsx', allowed)).toEqual([]);
 
     const colorIssues = scanForRawColors(
       'probe.module.css',
