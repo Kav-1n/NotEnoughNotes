@@ -249,4 +249,207 @@ describe('src/ui/overlays — OverlayHost, focus return, Escape & closeTopOverla
     expect(bars[0]?.getAttribute('aria-valuenow')).toBe('60');
     expect(bars[1]?.getAttribute('aria-valuenow')).toBeNull();
   });
+
+  it('F1: Sheet, Popover, Dialog, and ContextMenu preserve focus and latest onClose across parent re-renders', () => {
+    const closeTags: string[] = [];
+
+    function OverlayReRenderHarness({
+      kind,
+    }: {
+      readonly kind: 'sheet' | 'popover' | 'dialog' | 'menu';
+    }) {
+      const [open, setOpen] = useState(true);
+      const [tick, setTick] = useState(0);
+      const currentTick = tick;
+      const handleClose = (): void => {
+        closeTags.push(`${kind}:${String(currentTick)}`);
+        setOpen(false);
+      };
+
+      return (
+        <>
+          <OverlayHost />
+          <button
+            type="button"
+            data-testid="bump"
+            onClick={() => {
+              setTick((n) => n + 1);
+            }}
+          >
+            Bump
+          </button>
+          {kind === 'sheet' ? (
+            <Sheet open={open} onClose={handleClose} title="Export sheet">
+              <button type="button">Action 1</button>
+              <button type="button">Action 2</button>
+            </Sheet>
+          ) : null}
+          {kind === 'popover' ? (
+            <Popover open={open} onClose={handleClose} title="Pen popover" compact={false}>
+              <button type="button">First control</button>
+              <button type="button">Second control</button>
+            </Popover>
+          ) : null}
+          {kind === 'dialog' ? (
+            <Dialog
+              open={open}
+              onClose={handleClose}
+              onConfirm={() => undefined}
+              title="Confirm action"
+              body="Are you sure?"
+              confirmLabel="Proceed"
+            />
+          ) : null}
+          {kind === 'menu' ? (
+            <ContextMenu
+              open={open}
+              onClose={handleClose}
+              label="Item actions"
+              groups={[
+                {
+                  id: 'g',
+                  items: [
+                    { id: 'one', label: 'First item', onSelect: () => undefined },
+                    { id: 'two', label: 'Second item', onSelect: () => undefined },
+                  ],
+                },
+              ]}
+            />
+          ) : null}
+        </>
+      );
+    }
+
+    const secondControlLabel: Record<'sheet' | 'popover' | 'dialog' | 'menu', string> = {
+      sheet: 'Action 1', // 1st control is sheet Close button; 2nd is Action 1
+      popover: 'Second control',
+      dialog: 'Proceed',
+      menu: 'Second item',
+    };
+
+    for (const kind of ['sheet', 'popover', 'dialog', 'menu'] as const) {
+      cleanup();
+      resetOverlayStack();
+      render(<OverlayReRenderHarness kind={kind} />);
+
+      const secondCtrl =
+        kind === 'menu'
+          ? screen.getByRole('menuitem', { name: secondControlLabel[kind] })
+          : screen.getByRole('button', { name: secondControlLabel[kind] });
+      secondCtrl.focus();
+      expect(document.activeElement).toBe(secondCtrl);
+
+      // Re-render parent 3 times with fresh inline onClose closures
+      const bump = screen.getByTestId('bump');
+      fireEvent.click(bump);
+      fireEvent.click(bump);
+      fireEvent.click(bump);
+
+      // Focus must remain on the second control
+      expect(document.activeElement).toBe(secondCtrl);
+
+      // Escape invokes the LATEST onClose (tick === 3)
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+      expect(closeTags[closeTags.length - 1]).toBe(`${kind}:3`);
+    }
+  });
+
+  it('F1: Dialog stacked over Sheet keeps stack order when only Sheet parent re-renders and restores each invoker', () => {
+    const closedOrder: string[] = [];
+
+    function StackedHarness() {
+      const [sheetOpen, setSheetOpen] = useState(false);
+      const [sheetTick, setSheetTick] = useState(0);
+      const [dialogOpen, setDialogOpen] = useState(false);
+
+      return (
+        <>
+          <OverlayHost />
+          <button
+            type="button"
+            onClick={() => {
+              setSheetOpen(true);
+            }}
+          >
+            Open Sheet
+          </button>
+          <button
+            type="button"
+            data-testid="bump-sheet"
+            onClick={() => {
+              setSheetTick((n) => n + 1);
+            }}
+          >
+            Bump Sheet
+          </button>
+          <Sheet
+            open={sheetOpen}
+            onClose={() => {
+              closedOrder.push(`sheet:${String(sheetTick)}`);
+              setSheetOpen(false);
+            }}
+            title="Parent Sheet"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setDialogOpen(true);
+              }}
+            >
+              Open Dialog
+            </button>
+          </Sheet>
+          <Dialog
+            open={dialogOpen}
+            onClose={() => {
+              closedOrder.push('dialog');
+              setDialogOpen(false);
+            }}
+            onConfirm={() => undefined}
+            title="Child Dialog"
+            body="Delete?"
+            confirmLabel="Delete"
+          />
+        </>
+      );
+    }
+
+    render(<StackedHarness />);
+    const openSheetBtn = screen.getByRole('button', { name: 'Open Sheet' });
+    openSheetBtn.focus();
+    fireEvent.click(openSheetBtn);
+
+    const openDialogBtn = screen.getByRole('button', { name: 'Open Dialog' });
+    openDialogBtn.focus();
+    fireEvent.click(openDialogBtn);
+
+    // Re-render only Sheet's parent state (fresh inline onClose on Sheet)
+    fireEvent.click(screen.getByTestId('bump-sheet'));
+    fireEvent.click(screen.getByTestId('bump-sheet'));
+
+    // First Escape closes Dialog (NOT Sheet) and returns focus to Open Dialog button
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    });
+    expect(closedOrder).toEqual(['dialog']);
+    expect(document.activeElement).toBe(openDialogBtn);
+
+    // Re-open Dialog, bump Sheet again, verify closeTopOverlay() also closes Dialog first then Sheet
+    fireEvent.click(openDialogBtn);
+    fireEvent.click(screen.getByTestId('bump-sheet'));
+
+    act(() => {
+      expect(closeTopOverlay()).toBe(true);
+    });
+    expect(closedOrder).toEqual(['dialog', 'dialog']);
+    expect(document.activeElement).toBe(openDialogBtn);
+
+    act(() => {
+      expect(closeTopOverlay()).toBe(true);
+    });
+    expect(closedOrder).toEqual(['dialog', 'dialog', 'sheet:3']);
+    expect(document.activeElement).toBe(openSheetBtn);
+  });
 });

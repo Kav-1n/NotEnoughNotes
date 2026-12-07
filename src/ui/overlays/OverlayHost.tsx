@@ -1,4 +1,11 @@
-import { useEffect, type JSX, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { closeTopOverlay, getFocusableElements, registerOverlay } from './overlayStack';
 
 export interface OverlayHostProps {
@@ -35,6 +42,7 @@ export function OverlayHost({ children }: OverlayHostProps): JSX.Element {
 /**
  * Shared overlay lifecycle hook: registers in the LIFO stack, moves focus into the overlay,
  * traps Tab cycling when `trapFocus` is true, and restores focus to the invoker on close.
+ * Callback and option refs keep parent re-renders from unregistering, re-ordering, or resetting focus (F1).
  */
 export function useOverlayBehavior(opts: {
   readonly id: string;
@@ -46,19 +54,32 @@ export function useOverlayBehavior(opts: {
 }): void {
   const { id, open, onClose, containerRef, initialFocusRef, trapFocus = true } = opts;
 
+  const onCloseRef = useRef(onClose);
+  const initialFocusRefRef = useRef(initialFocusRef);
+  const trapFocusRef = useRef(trapFocus);
+
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose;
+    initialFocusRefRef.current = initialFocusRef;
+    trapFocusRef.current = trapFocus;
+  });
+
   useEffect(() => {
     if (!open) return;
 
     const invoker = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const unregister = registerOverlay({
       id,
-      onClose,
+      onClose: () => {
+        onCloseRef.current();
+      },
       returnFocusTo: invoker,
     });
 
     const container = containerRef.current;
-    if (initialFocusRef?.current) {
-      initialFocusRef.current.focus();
+    const initialTarget = initialFocusRefRef.current?.current;
+    if (initialTarget) {
+      initialTarget.focus();
     } else if (container) {
       const focusables = getFocusableElements(container);
       const first = focusables[0];
@@ -70,7 +91,7 @@ export function useOverlayBehavior(opts: {
     }
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!trapFocus || event.key !== 'Tab' || !containerRef.current) return;
+      if (!trapFocusRef.current || event.key !== 'Tab' || !containerRef.current) return;
       const focusables = getFocusableElements(containerRef.current);
       if (focusables.length === 0) {
         event.preventDefault();
@@ -95,5 +116,5 @@ export function useOverlayBehavior(opts: {
       document.removeEventListener('keydown', onKeyDown);
       unregister();
     };
-  }, [id, open, onClose, containerRef, initialFocusRef, trapFocus]);
+  }, [id, open, containerRef]);
 }
