@@ -24,6 +24,7 @@ import {
   createFaultyIdb,
   createManualFrames,
   createMemoryBroadcastHub,
+  installUnhandledRejectionGuard,
 } from '@/test/data';
 import {
   COMPACTION_IDLE_MS,
@@ -34,6 +35,7 @@ import {
   ERROR_STATUS_DELAY_MS,
   openLocalStore,
   type SaveStatus,
+  StoreClosedError,
   type StorageProblem,
   TEXT_COALESCE_MAX_MS,
   TEXT_GUARD_MAX_WAIT_MS,
@@ -41,6 +43,8 @@ import {
 } from './index';
 
 const cleanups: (() => void)[] = [];
+
+installUnhandledRejectionGuard();
 
 function tickMacrotask(): Promise<void> {
   return new Promise((resolve) => {
@@ -493,16 +497,16 @@ describe('D6: loading = stored state + remaining ops; replay is idempotent and o
     expect(inDbWhileGuarded.opsCount).toBe(1);
     expect(inDbWhileGuarded.sync?.applied).toEqual(['f1']);
 
-    // Yet in-memory `page` has NOT applied `s-rem-1` yet!
+    // `applyRemote` resolves immediately after the commit + posts while in-memory `page` stays deferred!
     expect(page.stroke('s-rem-1')).toBeNull();
-    expect(applyResolved).toBe(false);
+    expect(applyResolved).toBe(true);
 
     // Re-checked per frame while < 2,000 ms: still deferred
     env.clock.advance(500);
     env.frames.step();
     expect(page.stroke('s-rem-1')).toBeNull();
 
-    // Release gate -> next frame applies immediately!
+    // Release gate -> applies immediately!
     guardActive = false;
     ungate();
     await applyPromise;
@@ -528,6 +532,140 @@ describe('D6: loading = stored state + remaining ops; replay is idempotent and o
     await applyPromise2;
     expect(page.stroke('s-rem-forced')).toEqual(new Uint8Array([88]));
     ungate2();
+  });
+
+  it('commits 3 concurrent applyRemote calls while gate holds, applies FIFO on gate open or within 2 s, and isolates throwing applies (Ruling 1 / P1)', async () => {
+    const env = createEnv();
+    const tabA = await env.bootTab('tab-A');
+    const tabB = await env.bootTab('tab-B');
+
+    const pgId = pageDocId('p-ruling1');
+    const doc = await tabA.docStore.open(pgId);
+    const page = pageOf(doc, tabA.ctx);
+
+    const observedOrder: string[] = [];
+    page.observe((ev) => {
+      for (const added of ev.strokes.added) {
+        observedOrder.push(`${ev.origin}:${added}`);
+      }
+      for (const updated of ev.strokes.updated) {
+        observedOrder.push(`${ev.origin}:${updated}`);
+      }
+    });
+
+    let held = true;
+    const ungate = tabA.docStore.gateRemoteApply((id) => id === pgId && held);
+
+    const makeRemoteUpdate = (clientId: number, strokeId: string, byte: number): Uint8Array => {
+      const rem = new Y.Doc({ guid: pgId });
+      rem.clientID = clientId;
+      rem.getMap('strokes').set(strokeId, new Uint8Array([byte]));
+      const u = Y.encodeStateAsUpdateV2(rem);
+      rem.destroy();
+      return u;
+    };
+
+    const u1 = makeRemoteUpdate(1001, 's-1', 1);
+    const u2 = makeRemoteUpdate(1002, 's-2', 2);
+    const u3 = makeRemoteUpdate(1003, 's-3', 3);
+
+    // Fire 3 concurrent `applyRemote` calls while the gate holds and the clock does NOT advance (P1)!
+    await Promise.all([
+      tabA.docStore.applyRemote(pgId, u1, (r) => ({ ...r, applied: [...r.applied, 'f1'] })),
+      tabA.docStore.applyRemote(pgId, u2, (r) => ({ ...r, applied: [...r.applied, 'f2'] })),
+      tabA.docStore.applyRemote(pgId, u3, (r) => ({ ...r, applied: [...r.applied, 'f3'] })),
+    ]);
+
+    // All 3 ops AND sync mutations are durably stored while the gate STILL holds and 0 applied in memory!
+    const dbCheck = await tabA.store.tx(['ops', 'sync'], 'readonly', async (tx) => ({
+      ops: await tx
+        .objectStore('ops')
+        .index('byDoc')
+        .getAll(IDBKeyRange.bound([pgId, 0], [pgId, Number.MAX_SAFE_INTEGER])),
+      sync: await tx.objectStore('sync').get(pgId),
+    }));
+    expect(dbCheck.ops).toHaveLength(3);
+    expect(dbCheck.ops.every((op) => !op.local && !op.userEdit)).toBe(true);
+    expect(dbCheck.sync?.applied).toEqual(['f1', 'f2', 'f3']);
+    expect(page.strokeIds()).toEqual([]);
+
+    // Also queue a `tab` update from sibling `tabB` while the gate still holds (shared FIFO queue)!
+    tabB.broadcast.post({
+      type: 'update',
+      docId: pgId,
+      updateV2: makeRemoteUpdate(1004, 's-tab-4', 4),
+    });
+    expect(page.strokeIds()).toEqual([]);
+
+    // Flip `held = false` WITHOUT calling `ungate()`, then send `u5`: `u5` must NEVER jump ahead of `s-1..s-tab-4`!
+    held = false;
+    await tabA.docStore.applyRemote(pgId, makeRemoteUpdate(1005, 's-5', 5), (r) => r);
+
+    expect(observedOrder).toEqual([
+      'remote:s-1',
+      'remote:s-2',
+      'remote:s-3',
+      'tab:s-tab-4',
+      'remote:s-5',
+    ]);
+    ungate();
+
+    // Sub-case B: gate NEVER opens -> staggered updates at +0 ms, +400 ms, +900 ms ALL apply by +2,000 ms (never 3 * 2s)!
+    observedOrder.length = 0;
+    const ungateNever = tabA.docStore.gateRemoteApply((id) => id === pgId);
+    await tabA.docStore.applyRemote(pgId, makeRemoteUpdate(2001, 's-cap-1', 11), (r) => r);
+    env.clock.advance(400);
+    await tabA.docStore.applyRemote(pgId, makeRemoteUpdate(2002, 's-cap-2', 12), (r) => r);
+    env.clock.advance(500);
+    await tabA.docStore.applyRemote(pgId, makeRemoteUpdate(2003, 's-cap-3', 13), (r) => r);
+
+    // At +900 ms (< 2,000 ms), none of `s-cap-1..3` have applied in memory yet
+    expect(page.stroke('s-cap-1')).toBeNull();
+    expect(page.stroke('s-cap-2')).toBeNull();
+    expect(page.stroke('s-cap-3')).toBeNull();
+
+    // Advance the remaining 1,100 ms (total 2,000 ms since `s-cap-1` was queued): ALL 3 apply in order!
+    env.clock.advance(1_100);
+    expect(observedOrder).toEqual(['remote:s-cap-1', 'remote:s-cap-2', 'remote:s-cap-3']);
+    ungateNever();
+
+    // Sub-case C: a throwing/corrupt apply in the deferred queue reports `storage.corruptDoc`, makes doc read-only & non-compactable, and still applies the next queued update with 0 unhandled rejections!
+    const pgBad = pageDocId('p-bad-apply');
+    const badDoc = await tabA.docStore.open(pgBad);
+    const badPage = pageOf(badDoc, tabA.ctx);
+    const ungateBad = tabA.docStore.gateRemoteApply((id) => id === pgBad);
+
+    const validBefore = (() => {
+      const d = new Y.Doc({ guid: pgBad });
+      d.clientID = 3001;
+      d.getMap('strokes').set('before-corrupt', new Uint8Array([1]));
+      const u = Y.encodeStateAsUpdateV2(d);
+      d.destroy();
+      return u;
+    })();
+    const corruptUpdate = new Uint8Array([0xff, 0xfe, 0xfd, 0xfc]);
+    const validAfter = (() => {
+      const d = new Y.Doc({ guid: pgBad });
+      d.clientID = 3002;
+      d.getMap('strokes').set('after-corrupt', new Uint8Array([2]));
+      const u = Y.encodeStateAsUpdateV2(d);
+      d.destroy();
+      return u;
+    })();
+
+    await tabA.docStore.applyRemote(pgBad, validBefore, (r) => r);
+    await tabA.docStore.applyRemote(pgBad, corruptUpdate, (r) => r);
+    await tabA.docStore.applyRemote(pgBad, validAfter, (r) => r);
+
+    ungateBad();
+
+    expect(badPage.stroke('before-corrupt')).toEqual(new Uint8Array([1]));
+    expect(badPage.stroke('after-corrupt')).toEqual(new Uint8Array([2]));
+    expect(tabA.docStore.isReadOnly(pgBad)).toBe(true);
+    expect(
+      env.problems.some((p) => p.code === 'storage.corruptDoc' && p.docId === pgBad),
+    ).toBe(true);
+    expect(await tabA.docStore.compactNow(pgBad)).toBe(false);
   });
 });
 
@@ -576,6 +714,153 @@ describe('D7: storage errors never drop data; the error is visible and export wo
     await remApply;
     await docStore.flush();
     expect(store.closed).toBe(false);
+  });
+
+  it('recovers from P2 (ConstraintError), P3 (plain AbortError), P4 (hung -> abort), and persistent failure streaks (Ruling 2)', async () => {
+    const env = createEnv({ initialWallMs: 50_000 });
+    const { store, docStore, ctx } = await env.bootTab('d7-ruling2');
+
+    const driveFlush = async <T>(p: Promise<T>, stepMs = 200, maxRounds = 150): Promise<T> => {
+      const state = { settled: false };
+      const isSettled = (): boolean => state.settled;
+      void p.then(
+        () => {
+          state.settled = true;
+        },
+        () => {
+          state.settled = true;
+        },
+      );
+      let round = 0;
+      while (!isSettled() && round < maxRounds) {
+        round += 1;
+        await tickMacrotask();
+        env.frames.flushAll({
+          advanceClock: (ms) => {
+            env.clock.advance(ms);
+          },
+        });
+        if (!isSettled() && env.clock.pendingTimers() > 0) {
+          env.clock.advance(stepMs);
+        }
+      }
+      return p;
+    };
+
+    const pgId = pageDocId('p-probes');
+    const doc = await docStore.open(pgId);
+    const page = pageOf(doc, ctx);
+
+    // Drain initial session boot compaction scan so request counts are exact for P4.
+    await driveFlush(Promise.resolve());
+
+    // Probe P2: `failNextTx('ConstraintError')` -> stroke -> `flush()` -> saved, status `'saved'`, 0 unhandled rejections!
+    env.problems.length = 0;
+    env.faulty.failNextTx('ConstraintError', 1);
+    page.setStroke('s-p2', new Uint8Array([2]));
+    await driveFlush(docStore.flush());
+    expect(docStore.status()).toBe('saved');
+    expect(
+      env.problems.filter((p) => p.code === 'storage.writeFailed'),
+    ).toHaveLength(1);
+
+    // Probe P3: plain `AbortError` -> stroke -> `flush()` -> saved, status `'saved'`, 0 unhandled rejections!
+    env.problems.length = 0;
+    env.faulty.failNextTx('AbortError', 1);
+    page.setStroke('s-p3', new Uint8Array([3]));
+    await driveFlush(docStore.flush());
+    expect(docStore.status()).toBe('saved');
+    // Plain `AbortError` is retried transparently inside `LocalStore.tx` without triggering `storage.writeFailed`!
+    expect(env.problems.filter((p) => p.code === 'storage.writeFailed')).toEqual([]);
+
+    // Probe P4: hang next request -> `saving` at 1.9 s -> `error` at 2.1 s -> `releaseHungRequests('abort')` -> recovers to `saved`!
+    const baseReq = env.faulty.requestCount();
+    env.faulty.hangOnNthRequest(baseReq + 1);
+    page.setStroke('s-p4', new Uint8Array([4]));
+    const p4Flush = docStore.flush();
+    const p4State = { settled: false };
+    void p4Flush.then(() => {
+      p4State.settled = true;
+    });
+
+    await tickMacrotask();
+    await tickMacrotask();
+    env.clock.advance(1_900);
+    expect(docStore.status()).toBe('saving');
+    expect(p4State.settled).toBe(false);
+
+    env.clock.advance(200); // 2,100 ms total
+    expect(docStore.status()).toBe('error');
+    expect(p4State.settled).toBe(false);
+
+    env.faulty.releaseHungRequests('abort');
+    await driveFlush(p4Flush);
+    expect(docStore.status()).toBe('saved');
+    expect(p4State.settled).toBe(true);
+
+    // Persistent failure streak that later recovers + public `flush()` Retry button cancelling backoff wait:
+    env.problems.length = 0;
+    env.faulty.failNextTx('ConstraintError', 15);
+    page.setStroke('s-persist-1', new Uint8Array([10]));
+    const persistFlush = docStore.flush();
+    const persistState = { settled: false };
+    void persistFlush.then(() => {
+      persistState.settled = true;
+    });
+
+    // Advance 2.5 s across multiple failing retry backoffs (still < 15 attempts)
+    for (let i = 0; i < 6; i++) {
+      await tickMacrotask();
+      await tickMacrotask();
+      env.clock.advance(450);
+    }
+    expect(docStore.status()).toBe('error');
+    expect(persistState.settled).toBe(false);
+    // Writing while in `'error'` stays possible, and `exportState` has every queued stroke!
+    page.setStroke('s-persist-2', new Uint8Array([20]));
+    const midFailureExport = await docStore.exportState(pgId);
+    const checkMid = new Y.Doc({ guid: pgId });
+    Y.applyUpdateV2(checkMid, midFailureExport, LOAD_ORIGIN);
+    expect(checkMid.getMap('strokes').get('s-persist-1')).toEqual(new Uint8Array([10]));
+    expect(checkMid.getMap('strokes').get('s-persist-2')).toEqual(new Uint8Array([20]));
+    checkMid.destroy();
+
+    // Exactly ONE `storage.writeFailed` emitted across the entire failure streak!
+    const writeFailedDuringStreak = env.problems.filter((p) => p.code === 'storage.writeFailed');
+    expect(writeFailedDuringStreak).toHaveLength(1);
+    expect(writeFailedDuringStreak[0]).toMatchObject({
+      code: 'storage.writeFailed',
+      docIds: [pgId],
+    });
+
+    // Clear fault during backoff wait and call public `flush()` (B2w Retry button): retries AT ONCE without advancing clock!
+    env.faulty.clearFaults();
+    const retryFlush = docStore.flush();
+    await Promise.all([persistFlush, retryFlush]);
+    expect(docStore.status()).toBe('saved');
+
+    // Verify all strokes (`s-p2`, `s-p3`, `s-p4`, `s-persist-1`, `s-persist-2`) are durably stored in `ops`!
+    const storedOps = await store.tx(['ops'], 'readonly', (tx) =>
+      tx
+        .objectStore('ops')
+        .index('byDoc')
+        .getAll(IDBKeyRange.bound([pgId, 0], [pgId, Number.MAX_SAFE_INTEGER])),
+    );
+    expect(storedOps.length).toBeGreaterThanOrEqual(4);
+    const coldCheck = new Y.Doc({ guid: pgId });
+    for (const op of storedOps) {
+      Y.applyUpdateV2(coldCheck, op.u, LOAD_ORIGIN);
+    }
+    for (const [id, expected] of [
+      ['s-p2', 2],
+      ['s-p3', 3],
+      ['s-p4', 4],
+      ['s-persist-1', 10],
+      ['s-persist-2', 20],
+    ] as const) {
+      expect(coldCheck.getMap('strokes').get(id)).toEqual(new Uint8Array([expected]));
+    }
+    coldCheck.destroy();
   });
 });
 
@@ -873,5 +1158,171 @@ describe('D10: compaction bookkeeping is monotonic: compactedLocalThrough and la
     unsubAfterDestroy();
     await docStore.flush();
     expect(addedDuringFlushCalls).toBe(1);
+  });
+
+  it('compacts 1..49 leftover ops after reload for both opened and unloaded docs (Ruling 5)', async () => {
+    const env = createEnv({ initialWallMs: 300_000 });
+    const session1 = await env.bootTab('s1');
+
+    const pgOpened = pageDocId('p-leftover-opened');
+    const pgUnloaded = pageDocId('p-leftover-unloaded');
+
+    const dOpen1 = await session1.docStore.open(pgOpened);
+    const dUnload1 = await session1.docStore.open(pgUnloaded);
+    for (let i = 0; i < 7; i++) {
+      pageOf(dOpen1, session1.ctx).setStroke(`so-${String(i)}`, new Uint8Array([i]));
+      pageOf(dUnload1, session1.ctx).setStroke(`su-${String(i)}`, new Uint8Array([i + 50]));
+      await session1.docStore.flush();
+    }
+    session1.docStore.release(pgOpened);
+    session1.docStore.release(pgUnloaded);
+    // Destroy BEFORE the 10 s idle compaction timer fires (simulating app kill / iPad lock)!
+    session1.docStore.destroy();
+    session1.broadcast.close();
+    session1.store.close();
+
+    // Verify both docs have 7 uncompacted ops and no `docs` row yet
+    const preReload = await openLocalStore({ indexedDB: env.faulty.indexedDB, clock: env.clock });
+    cleanups.push(() => {
+      preReload.close();
+    });
+    const beforeCounts = await preReload.tx(['docs', 'ops'], 'readonly', async (tx) => ({
+      openDoc: await tx.objectStore('docs').get(pgOpened),
+      unloadedDoc: await tx.objectStore('docs').get(pgUnloaded),
+      openOps: await tx
+        .objectStore('ops')
+        .index('byDoc')
+        .count(IDBKeyRange.bound([pgOpened, 0], [pgOpened, Number.MAX_SAFE_INTEGER])),
+      unloadedOps: await tx
+        .objectStore('ops')
+        .index('byDoc')
+        .count(IDBKeyRange.bound([pgUnloaded, 0], [pgUnloaded, Number.MAX_SAFE_INTEGER])),
+    }));
+    expect(beforeCounts.openDoc).toBeUndefined();
+    expect(beforeCounts.unloadedDoc).toBeUndefined();
+    expect(beforeCounts.openOps).toBe(7);
+    expect(beforeCounts.unloadedOps).toBe(7);
+
+    // Boot session 2: open ONLY `pgOpened`, leaving `pgUnloaded` completely unloaded!
+    const session2 = await env.bootTab('s2');
+    await session2.docStore.open(pgOpened);
+
+    // Pump initial boot compaction scan slices, advance past 10 s `COMPACTION_IDLE_MS`, and pump compaction slices
+    for (let i = 0; i < 10; i++) {
+      await tickMacrotask();
+      env.frames.flushAll({
+        advanceClock: (ms) => {
+          env.clock.advance(ms);
+        },
+      });
+    }
+    env.clock.advance(COMPACTION_IDLE_MS + 100);
+    for (let i = 0; i < 15; i++) {
+      await tickMacrotask();
+      env.frames.flushAll({
+        advanceClock: (ms) => {
+          env.clock.advance(ms);
+        },
+      });
+    }
+
+    const afterCounts = await session2.store.tx(['docs', 'ops'], 'readonly', async (tx) => ({
+      openDoc: await tx.objectStore('docs').get(pgOpened),
+      unloadedDoc: await tx.objectStore('docs').get(pgUnloaded),
+      openOps: await tx
+        .objectStore('ops')
+        .index('byDoc')
+        .count(IDBKeyRange.bound([pgOpened, 0], [pgOpened, Number.MAX_SAFE_INTEGER])),
+      unloadedOps: await tx
+        .objectStore('ops')
+        .index('byDoc')
+        .count(IDBKeyRange.bound([pgUnloaded, 0], [pgUnloaded, Number.MAX_SAFE_INTEGER])),
+    }));
+    expect(afterCounts.openDoc).toBeDefined();
+    expect(afterCounts.unloadedDoc).toBeDefined();
+    expect(afterCounts.openOps).toBe(0);
+    expect(afterCounts.unloadedOps).toBe(0);
+  });
+
+  it('drains text buffers and commits queued changes on destroy() without flush(), and settles pending flush() only after commit (Ruling 7)', async () => {
+    const env = createEnv({ initialWallMs: 500_000 });
+    const textOrigin = { pmKey: 'destroy-text-origin' };
+    env.origins.registerText(textOrigin);
+
+    // Case 1: stroke + text edit inside 250 ms window, then `destroy()` WITHOUT `flush()` or `frames.step()`!
+    const tab1 = await env.bootTab('destroy-no-flush');
+    const pgId = pageDocId('p-destroy-commit');
+    const doc1 = await tab1.docStore.open(pgId);
+    const page1 = pageOf(doc1, tab1.ctx);
+
+    page1.setStroke('s-queued', new Uint8Array([1, 2, 3]));
+    page1.createItem({
+      id: 'txt-queued',
+      kind: 'text',
+      frame: { x: 0, y: 0, w: 120, h: 40, rot: 0 },
+    });
+    const frag1 = page1.textFragment('txt-queued');
+    doc1.transact(() => {
+      const xt = new Y.XmlText();
+      xt.insert(0, 'Typed right before destroy');
+      frag1?.insert(0, [xt]);
+    }, textOrigin);
+
+    // Destroy immediately before 250 ms coalesce timer or animation frame!
+    tab1.docStore.destroy();
+    await expect(tab1.docStore.open(pgId)).rejects.toBeInstanceOf(StoreClosedError);
+
+    // Allow the immediately-started commit loop's IDB transaction to finish
+    for (let i = 0; i < 6; i++) {
+      await tickMacrotask();
+    }
+
+    // Read from a brand-new `DocStore` on the same database: BOTH stroke and text edit are saved!
+    const reader = await env.bootTab('destroy-reader');
+    const readDoc = await reader.docStore.open(pgId);
+    const readPage = pageOf(readDoc, reader.ctx);
+    expect(readPage.stroke('s-queued')).toEqual(new Uint8Array([1, 2, 3]));
+    const readFrag = readPage.textFragment('txt-queued');
+    const firstNode = readFrag?.get(0);
+    const recoveredText =
+      firstNode instanceof Y.XmlText
+        ? (firstNode.toDelta() as { insert?: unknown }[])
+            .map((d) => (typeof d.insert === 'string' ? d.insert : ''))
+            .join('')
+        : '';
+    expect(recoveredText).toBe('Typed right before destroy');
+
+    // Case 2: a `flush()` pending at `destroy()` resolves ONLY AFTER the commit completes (even across retry)!
+    const tab2 = await env.bootTab('destroy-pending-flush');
+    const pgId2 = pageDocId('p-destroy-flush-wait');
+    const doc2 = await tab2.docStore.open(pgId2);
+    pageOf(doc2, tab2.ctx).setStroke('s-wait', new Uint8Array([99]));
+
+    env.faulty.failNextTx('UnknownError', 1);
+    const pendingFlush = tab2.docStore.flush();
+    const waitState = { settled: false };
+    void pendingFlush.then(() => {
+      waitState.settled = true;
+    });
+
+    tab2.docStore.destroy();
+    // Still in backoff on the transient `UnknownError`: `pendingFlush` MUST NOT have resolved prematurely!
+    await tickMacrotask();
+    expect(waitState.settled).toBe(false);
+
+    // Pump macrotasks + backoff clock so the `LocalStore.tx` retry finishes -> NOW `pendingFlush` resolves!
+    let guard = 0;
+    while (!waitState.settled && guard < 50) {
+      guard += 1;
+      await tickMacrotask();
+      if (!waitState.settled && env.clock.pendingTimers() > 0) {
+        env.clock.advance(250);
+      }
+    }
+    await pendingFlush;
+    expect(waitState.settled).toBe(true);
+
+    const readDoc2 = await reader.docStore.open(pgId2);
+    expect(pageOf(readDoc2, reader.ctx).stroke('s-wait')).toEqual(new Uint8Array([99]));
   });
 });

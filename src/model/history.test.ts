@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createIdFactory } from '@/lib/ids';
-import { createFakeClock } from '@/test/data';
+import { createFakeClock, installUnhandledRejectionGuard } from '@/test/data';
 import {
   AUDIO_ORIGIN,
   createHlc,
@@ -36,6 +36,8 @@ interface TestHarness {
 }
 
 const activeHarnesses: TestHarness[] = [];
+
+installUnhandledRejectionGuard();
 
 function createHistoryHarness(): TestHarness {
   const docsMap = new Map<DocId, { doc: Y.Doc; refs: number; readOnly: boolean }>();
@@ -837,5 +839,92 @@ describe('model/history ([HIST-1] depth, pin cap, groups, text, read-only)', () 
       }),
       { numRuns: 45 },
     );
+  });
+
+  it('clears Yjs Item.keep flags on discarded redo stack items while preserving older redo keep flags (Nit 9)', () => {
+    interface InternalYItem {
+      readonly deleted: boolean;
+      readonly keep: boolean;
+    }
+    const getAllDeletedKeepStates = (doc: Y.Doc): boolean[] => {
+      const clients = (doc.store as unknown as { readonly clients: Map<number, InternalYItem[]> })
+        .clients;
+      const keeps: boolean[] = [];
+      for (const structs of clients.values()) {
+        for (const s of structs) {
+          if (s.deleted) {
+            keeps.push(s.keep);
+          }
+        }
+      }
+      return keeps;
+    };
+
+    const h = createHistoryHarness();
+    const history = createNotebookHistory<{ step: number }>({
+      docs: h.provider,
+      origins: h.origins,
+    });
+    const pgId = pageDocId('p-keep');
+    const doc = h.openDoc(pgId);
+    const unsub = history.attach(pgId, doc);
+    const page = pageOf(doc, h.ctx);
+
+    // 1. Create a stroke inside `history.run`, then `discardTop` it (B5 empty text-box discard flow):
+    // `undo()` deletes the created struct and pushes a redo StackItem; `dropNewestRedoStackItems`
+    // clears its `keep` flag via `manager.clear(false, true)` so 0 deleted structs stay kept!
+    history.run('create-ephemeral', { step: 1 }, () => {
+      page.setStroke('s-ephemeral', new Uint8Array([42]));
+    });
+    const top1 = history.top;
+    expect(top1).not.toBeNull();
+    if (top1 !== null) {
+      expect(history.discardTop(top1)).toBe(true);
+    }
+    expect(page.stroke('s-ephemeral')).toBeNull();
+    expect(history.canRedo).toBe(false);
+    expect(getAllDeletedKeepStates(doc)).toEqual([false]);
+
+    // 2. Also verify when an older redo entry ALREADY exists on the same UndoManager before `discardTop`:
+    // Create step A + step B, undo step B (so `redoStack` has 1 preserved item with `keep === true`),
+    // then discard step A (`top`)! Older redo's `keep === true` stays preserved while step A's clears to `false`!
+    const h2 = createHistoryHarness();
+    const history2 = createNotebookHistory<{ step: number }>({
+      docs: h2.provider,
+      origins: h2.origins,
+    });
+    const doc2 = h2.openDoc(pgId);
+    const unsub2 = history2.attach(pgId, doc2);
+    const page2 = pageOf(doc2, h2.ctx);
+
+    history2.run('step-A', { step: 1 }, () => {
+      page2.setStroke('s-A', new Uint8Array([1]));
+    });
+    history2.run('step-B', { step: 2 }, () => {
+      page2.setStroke('s-B', new Uint8Array([2]));
+    });
+    // Undo `step-B` -> `redoStack` has 1 older item (`s-B` deleted with `keep === true`), `top` is now `step-A`!
+    history2.undo();
+    expect(history2.canRedo).toBe(true);
+    expect(getAllDeletedKeepStates(doc2)).toEqual([true]);
+
+    const topA = history2.top;
+    expect(topA?.label).toBe('step-A');
+    if (topA !== null) {
+      expect(history2.discardTop(topA)).toBe(true);
+    }
+    // `s-A` was deleted & discarded (`keep === false`), while `s-B` remains redoable (`keep === true`)!
+    expect(history2.canRedo).toBe(true);
+    expect(getAllDeletedKeepStates(doc2).sort()).toEqual([false, true]);
+    history2.redo();
+    expect(page2.stroke('s-B')).toEqual(new Uint8Array([2]));
+    expect(page2.stroke('s-A')).toBeNull();
+
+    unsub();
+    unsub2();
+    history.destroy();
+    history2.destroy();
+    h.cleanup();
+    h2.cleanup();
   });
 });

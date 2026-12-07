@@ -115,6 +115,19 @@ function dropOldestUndoStackItems(manager: Y.UndoManager, count: number): void {
   manager.undoStack = kept;
 }
 
+function dropNewestRedoStackItems(manager: Y.UndoManager, keepLength: number): void {
+  if (manager.redoStack.length <= keepLength) {
+    return;
+  }
+  const kept = manager.redoStack.slice(0, keepLength);
+  const dropped = manager.redoStack.slice(keepLength);
+  // Release Yjs internal GC `keep` flags on discarded items via `manager.clear(false, true)`,
+  // then restore the preserved older redo stack items (B2-fix Nit 9).
+  manager.redoStack = dropped;
+  manager.clear(false, true);
+  manager.redoStack = kept;
+}
+
 export function createNotebookHistory<M = unknown>(
   options: CreateNotebookHistoryOptions,
 ): NotebookHistory<M> {
@@ -595,13 +608,7 @@ export function createNotebookHistory<M = unknown>(
       }
 
       for (const [manager, lenBefore] of redoLengthsBefore) {
-        if (manager.redoStack.length > lenBefore) {
-          if (lenBefore === 0 && manager.undoStack.length === 0) {
-            manager.clear(false, true);
-          } else {
-            manager.redoStack.length = lenBefore;
-          }
-        }
+        dropNewestRedoStackItems(manager, lenBefore);
       }
 
       if (checkAndClearIfReadOnly()) {

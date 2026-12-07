@@ -17,11 +17,14 @@ import {
   TRASH_RETENTION_MS,
 } from '@/model';
 import type { DocStore } from './docStore';
-import type { BlobSyncRecord, DocRecord, LocalStore, StoredOpRecord } from './types';
+import type { BlobSyncRecord, LocalStore } from './types';
 
 /**
  * Local content-addressed blob garbage collection in the `compaction` lane
- * (ADR-0003 §6, ARCHITECTURE §6.3, B2 §6, Invariant D5).
+ * (ADR-0003 §6, ARCHITECTURE §6.3, B2 §6, Invariant D5, B2-fix Ruling 4).
+ * - Walks `docs` with a cursor one record at a time and streams `ops` per doc via `byDoc`,
+ *   yielding between docs in the `compaction` lane so it never holds all records at once.
+ * - Reads blob metadata via key cursors on `blobs.byTouchedAt` without loading blob data bytes.
  */
 
 export const BLOB_UNREF_RETENTION_MS = TRASH_RETENTION_MS; // 30 days
@@ -58,26 +61,66 @@ function defaultCanCollectFromSyncRecord(rec: BlobSyncRecord | undefined): boole
   return rec.state === 'uploaded' || rec.state === 'present';
 }
 
-function buildScratchDoc(
+async function yieldGcSlice(scheduler: Scheduler, label: string): Promise<void> {
+  await scheduler.enqueue({
+    lane: 'compaction',
+    label,
+    run(): boolean {
+      return false;
+    },
+  });
+}
+
+async function loadSingleScratchDoc(
+  store: LocalStore,
   docId: string,
-  docRec: DocRecord | undefined,
-  ops: readonly StoredOpRecord[],
-): { readonly ok: true; readonly doc: Y.Doc } | { readonly ok: false } {
+  watermarks: Map<string, StoredDocWatermark>,
+): Promise<{ readonly ok: true; readonly doc: Y.Doc } | { readonly ok: false }> {
   const scratch = new Y.Doc({ guid: docId, gc: true });
   try {
-    if (docRec !== undefined) {
-      if (!(docRec.state instanceof Uint8Array)) {
-        scratch.destroy();
-        return { ok: false };
+    const outcome = await store.tx(['docs', 'ops'], 'readonly', async (tx) => {
+      const docRec = await tx.objectStore('docs').get(docId);
+      let maxOpId = 0;
+      if (docRec !== undefined) {
+        if (!(docRec.state instanceof Uint8Array)) {
+          return { ok: false as const };
+        }
+        try {
+          Y.applyUpdateV2(scratch, docRec.state, LOAD_ORIGIN);
+        } catch {
+          return { ok: false as const };
+        }
       }
-      Y.applyUpdateV2(scratch, docRec.state, LOAD_ORIGIN);
-    }
-    for (const op of ops) {
-      if (!(op.u instanceof Uint8Array)) {
-        scratch.destroy();
-        return { ok: false };
+
+      const range = IDBKeyRange.bound([docId, 0], [docId, Number.MAX_SAFE_INTEGER]);
+      let cursor = await tx.objectStore('ops').index('byDoc').openCursor(range);
+      while (cursor !== null) {
+        const op = cursor.value;
+        maxOpId = cursor.primaryKey;
+        if (!(op.u instanceof Uint8Array)) {
+          return { ok: false as const };
+        }
+        try {
+          Y.applyUpdateV2(scratch, op.u, LOAD_ORIGIN);
+        } catch {
+          return { ok: false as const };
+        }
+        cursor = await cursor.continue();
       }
-      Y.applyUpdateV2(scratch, op.u, LOAD_ORIGIN);
+
+      if (!watermarks.has(docId)) {
+        watermarks.set(docId, {
+          docId,
+          throughOpId: docRec?.throughOpId,
+          maxOpId,
+        });
+      }
+      return { ok: true as const };
+    });
+
+    if (!outcome.ok) {
+      scratch.destroy();
+      return { ok: false };
     }
     return { ok: true, doc: scratch };
   } catch {
@@ -131,46 +174,51 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
   const { store, docs, scheduler, clock } = options;
   const nowMs = clock.now();
 
-  // Step 1: read stored docs, ops, and versions count in one readonly snapshot.
-  const snapshot = await store.tx(['docs', 'ops', 'versions'], 'readonly', async (tx) => {
-    const allDocs = await tx.objectStore('docs').getAll();
-    const allOps = (await tx.objectStore('ops').getAll()) as StoredOpRecord[];
-    const versionsCount = await tx.objectStore('versions').count();
-    return { allDocs, allOps, versionsCount };
+  // Step 1: walk `docs` one record at a time with a cursor and `ops.byDoc` with key cursors
+  // to record lightweight watermarks without holding doc states or op values in memory (Ruling 4).
+  const watermarks = new Map<string, StoredDocWatermark>();
+  const versionsCount = await store.tx(['docs', 'ops', 'versions'], 'readonly', async (tx) => {
+    const vCount = await tx.objectStore('versions').count();
+
+    const throughOpByDoc = new Map<string, number | undefined>();
+    let docCursor = await tx.objectStore('docs').openCursor();
+    while (docCursor !== null) {
+      const rec = docCursor.value;
+      throughOpByDoc.set(rec.docId, rec.throughOpId);
+      docCursor = await docCursor.continue();
+    }
+
+    const opDocIds: string[] = [];
+    const byDoc = tx.objectStore('ops').index('byDoc');
+    let uniqueCursor = await byDoc.openKeyCursor(null, 'nextunique');
+    while (uniqueCursor !== null) {
+      const rawDocId = uniqueCursor.key[0];
+      opDocIds.push(rawDocId);
+      uniqueCursor = await uniqueCursor.continue([rawDocId, Number.MAX_VALUE]);
+    }
+
+    const maxOpByDoc = new Map<string, number>();
+    for (const docId of opDocIds) {
+      const range = IDBKeyRange.bound([docId, 0], [docId, Number.MAX_SAFE_INTEGER]);
+      const newest = await byDoc.openKeyCursor(range, 'prev');
+      if (newest !== null) {
+        maxOpByDoc.set(docId, newest.primaryKey);
+      }
+    }
+
+    const allDocIds = new Set<string>([...throughOpByDoc.keys(), ...opDocIds]);
+    for (const docId of allDocIds) {
+      watermarks.set(docId, {
+        docId,
+        throughOpId: throughOpByDoc.get(docId),
+        maxOpId: maxOpByDoc.get(docId) ?? 0,
+      });
+    }
+
+    return vCount;
   });
 
-  const docRecordById = new Map<string, DocRecord>();
-  for (const d of snapshot.allDocs) {
-    docRecordById.set(d.docId, d);
-  }
-
-  const opsByDocId = new Map<string, StoredOpRecord[]>();
-  for (const op of snapshot.allOps) {
-    let list = opsByDocId.get(op.docId);
-    if (list === undefined) {
-      list = [];
-      opsByDocId.set(op.docId, list);
-    }
-    list.push(op);
-  }
-  for (const list of opsByDocId.values()) {
-    list.sort((a, b) => a.id - b.id);
-  }
-
-  const allStoredDocIds = new Set<string>([...docRecordById.keys(), ...opsByDocId.keys()]);
-
-  const watermarks = new Map<string, StoredDocWatermark>();
-  for (const docId of allStoredDocIds) {
-    const docRec = docRecordById.get(docId);
-    const ops = opsByDocId.get(docId) ?? [];
-    const lastOp = ops[ops.length - 1];
-    const maxOpId = lastOp !== undefined ? lastOp.id : 0;
-    watermarks.set(docId, {
-      docId,
-      throughOpId: docRec?.throughOpId,
-      maxOpId,
-    });
-  }
+  const allStoredDocIds = new Set<string>(watermarks.keys());
 
   const readCtx: ModelContext = {
     origins: createOriginRegistry(),
@@ -181,18 +229,15 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     isReadOnly: (id) => docs.isReadOnly(id),
   };
 
-  let deletionBlocked = snapshot.versionsCount > 0;
+  let deletionBlocked = versionsCount > 0;
   const validlyPurgedNotebooks = new Set<string>();
 
   if (allStoredDocIds.has('lib')) {
+    await yieldGcSlice(scheduler, 'blobGc.scanLib');
     if (docs.isReadOnly('lib')) {
       deletionBlocked = true;
     } else {
-      const libScratch = buildScratchDoc(
-        'lib',
-        docRecordById.get('lib'),
-        opsByDocId.get('lib') ?? [],
-      );
+      const libScratch = await loadSingleScratchDoc(store, 'lib', watermarks);
       if (!libScratch.ok) {
         deletionBlocked = true;
       } else {
@@ -230,7 +275,6 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
 
   const globalReferencedHashes = new Set<string>();
   const protectedByOpenNotebook = new Set<string>();
-  // For each hash in non-purged notebooks, track every registry entry's `unrefAt` (undefined if still referenced/unset).
   const registryUnrefAges = new Map<string, (number | undefined)[]>();
   const skippedOpenNotebooks: string[] = [];
 
@@ -242,253 +286,216 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
   const pendingMutations: PendingRegistryMutation[] = [];
   const visitedPgDocIds = new Set<`pg:${string}`>();
 
-  // Step 2: scan stored `nb:` and `pg:` docs in `compaction`-lane slices.
-  let nbIdx = 0;
-  await scheduler.enqueue({
-    lane: 'compaction',
-    label: 'blobGc.scanNotebooks',
-    run(deadline): boolean {
-      while (nbIdx < nbDocIds.length) {
-        const nbDocId = nbDocIds[nbIdx];
-        if (nbDocId === undefined) break;
-        nbIdx += 1;
-        const nbId = nbDocId.slice(3);
+  // Step 2: scan stored `nb:` and `pg:` docs one record at a time, yielding between docs in `compaction`.
+  for (const nbDocId of nbDocIds) {
+    await yieldGcSlice(scheduler, 'blobGc.scanNotebooks');
+    const nbId = nbDocId.slice(3);
 
-        if (docs.isReadOnly(nbDocId)) {
-          deletionBlocked = true;
-          continue;
-        }
+    if (docs.isReadOnly(nbDocId)) {
+      deletionBlocked = true;
+      continue;
+    }
 
-        const nbScratch = buildScratchDoc(
-          nbDocId,
-          docRecordById.get(nbDocId),
-          opsByDocId.get(nbDocId) ?? [],
-        );
-        if (!nbScratch.ok) {
-          deletionBlocked = true;
-          continue;
-        }
+    const nbScratch = await loadSingleScratchDoc(store, nbDocId, watermarks);
+    if (!nbScratch.ok) {
+      deletionBlocked = true;
+      continue;
+    }
 
-        try {
-          if (isScratchNewerSchema(nbScratch.doc, 'nb')) {
-            deletionBlocked = true;
-            continue;
-          }
+    let allPages: ReturnType<ReturnType<typeof notebookOf>['pages']['list']>;
+    let allRecordings: ReturnType<ReturnType<typeof notebookOf>['recordings']['list']>;
+    let allAssets: ReturnType<ReturnType<typeof notebookOf>['assets']>;
+    let newerNbSchema = false;
 
-          if (validlyPurgedNotebooks.has(nbId)) {
-            continue;
-          }
+    try {
+      newerNbSchema = isScratchNewerSchema(nbScratch.doc, 'nb');
+      const nbAcc = notebookOf(nbScratch.doc, readCtx);
+      allPages = nbAcc.pages.list({ includeTrashed: true, includePurged: true });
+      allRecordings = nbAcc.recordings.list({ includeTrashed: true, includePurged: true });
+      allAssets = nbAcc.assets();
+    } finally {
+      nbScratch.doc.destroy();
+    }
 
-          const nbAcc = notebookOf(nbScratch.doc, readCtx);
-          const allPages = nbAcc.pages.list({ includeTrashed: true, includePurged: true });
+    if (newerNbSchema) {
+      deletionBlocked = true;
+      continue;
+    }
 
-          // Check if this notebook or any of its page docs is open in this tab.
-          let isOpenHere = docs.isOpen(nbDocId);
-          if (!isOpenHere) {
-            for (const p of allPages) {
-              if (docs.isOpen(pageDocId(p.id))) {
-                isOpenHere = true;
-                break;
-              }
-            }
-          }
+    if (validlyPurgedNotebooks.has(nbId)) {
+      continue;
+    }
 
-          if (isOpenHere) {
-            skippedOpenNotebooks.push(nbId);
-            for (const asset of nbAcc.assets()) {
-              protectedByOpenNotebook.add(asset.sha256);
-            }
-            for (const p of allPages) {
-              if (!isPurgeValid(p)) {
-                if (p.pdf !== undefined) {
-                  protectedByOpenNotebook.add(p.pdf.blob);
-                }
-                const templateBlob = extractTemplateBlobHash(p.template);
-                if (templateBlob !== null) {
-                  protectedByOpenNotebook.add(templateBlob);
-                }
-              }
-              const pgId = pageDocId(p.id);
-              visitedPgDocIds.add(pgId);
-              if (allStoredDocIds.has(pgId)) {
-                const pgScratch = buildScratchDoc(
-                  pgId,
-                  docRecordById.get(pgId),
-                  opsByDocId.get(pgId) ?? [],
-                );
-                if (!pgScratch.ok) {
-                  deletionBlocked = true;
-                } else {
-                  try {
-                    if (isScratchNewerSchema(pgScratch.doc, 'pg') || docs.isReadOnly(pgId)) {
-                      deletionBlocked = true;
-                    }
-                    collectPageBlobReferences(pgScratch.doc, protectedByOpenNotebook);
-                  } finally {
-                    pgScratch.doc.destroy();
-                  }
-                }
-              }
-            }
-            for (const rec of nbAcc.recordings.list({
-              includeTrashed: true,
-              includePurged: true,
-            })) {
-              if (!isPurgeValid(rec)) {
-                for (const seg of rec.segments) {
-                  protectedByOpenNotebook.add(seg.blob);
-                }
-              }
-            }
-            continue;
-          }
-
-          const nbRefs = new Set<string>();
-          for (const p of allPages) {
-            const pgId = pageDocId(p.id);
-            visitedPgDocIds.add(pgId);
-            if (isPurgeValid(p)) {
-              continue;
-            }
-            if (p.pdf !== undefined && p.pdf.blob.length > 0) {
-              nbRefs.add(p.pdf.blob);
-              globalReferencedHashes.add(p.pdf.blob);
-            }
-            const templateBlob = extractTemplateBlobHash(p.template);
-            if (templateBlob !== null) {
-              nbRefs.add(templateBlob);
-              globalReferencedHashes.add(templateBlob);
-            }
-            if (allStoredDocIds.has(pgId)) {
-              if (docs.isReadOnly(pgId)) {
-                deletionBlocked = true;
-                continue;
-              }
-              const pgScratch = buildScratchDoc(
-                pgId,
-                docRecordById.get(pgId),
-                opsByDocId.get(pgId) ?? [],
-              );
-              if (!pgScratch.ok) {
-                deletionBlocked = true;
-                continue;
-              }
-              try {
-                if (isScratchNewerSchema(pgScratch.doc, 'pg')) {
-                  deletionBlocked = true;
-                  continue;
-                }
-                const pageBlobs = new Set<string>();
-                collectPageBlobReferences(pgScratch.doc, pageBlobs);
-                for (const sha of pageBlobs) {
-                  nbRefs.add(sha);
-                  globalReferencedHashes.add(sha);
-                }
-              } finally {
-                pgScratch.doc.destroy();
-              }
-            }
-          }
-
-          for (const rec of nbAcc.recordings.list({ includeTrashed: true, includePurged: true })) {
-            if (isPurgeValid(rec)) {
-              continue;
-            }
-            for (const seg of rec.segments) {
-              if (seg.blob.length > 0) {
-                nbRefs.add(seg.blob);
-                globalReferencedHashes.add(seg.blob);
-              }
-            }
-          }
-
-          const toMarkUnref: string[] = [];
-          const toClearUnref: string[] = [];
-
-          for (const asset of nbAcc.assets()) {
-            const referencedInNb = nbRefs.has(asset.sha256);
-            let effectiveUnrefAt = asset.unrefAt;
-            if (referencedInNb) {
-              if (asset.unrefAt !== undefined) {
-                toClearUnref.push(asset.sha256);
-              }
-              effectiveUnrefAt = undefined;
-            } else if (asset.unrefAt === undefined) {
-              toMarkUnref.push(asset.sha256);
-              effectiveUnrefAt = nowMs;
-            }
-
-            let ages = registryUnrefAges.get(asset.sha256);
-            if (ages === undefined) {
-              ages = [];
-              registryUnrefAges.set(asset.sha256, ages);
-            }
-            ages.push(effectiveUnrefAt);
-          }
-
-          if (toMarkUnref.length > 0 || toClearUnref.length > 0) {
-            pendingMutations.push({
-              nbDocId,
-              toMarkUnref,
-              toClearUnref,
-            });
-          }
-        } finally {
-          nbScratch.doc.destroy();
-        }
-
-        if (nbIdx < nbDocIds.length && deadline.timeRemaining() <= 0) {
-          return true;
+    // Check if this notebook or any of its page docs is open in this tab.
+    let isOpenHere = docs.isOpen(nbDocId);
+    if (!isOpenHere) {
+      for (const p of allPages) {
+        if (docs.isOpen(pageDocId(p.id))) {
+          isOpenHere = true;
+          break;
         }
       }
-      return false;
-    },
-  });
+    }
 
-  // Also scan any unlinked/orphan `pg:` docs so no orphan page's blobs can ever be prematurely collected.
-  const orphanPgIds = [...allPgDocIds].filter((id) => !visitedPgDocIds.has(id));
-  if (orphanPgIds.length > 0) {
-    let orphanIdx = 0;
-    await scheduler.enqueue({
-      lane: 'compaction',
-      label: 'blobGc.scanOrphanPages',
-      run(deadline): boolean {
-        while (orphanIdx < orphanPgIds.length) {
-          const pgId = orphanPgIds[orphanIdx];
-          if (pgId === undefined) break;
-          orphanIdx += 1;
-          if (docs.isOpen(pgId)) {
-            deletionBlocked = true;
-            continue;
+    if (isOpenHere) {
+      skippedOpenNotebooks.push(nbId);
+      for (const asset of allAssets) {
+        protectedByOpenNotebook.add(asset.sha256);
+      }
+      for (const p of allPages) {
+        if (!isPurgeValid(p)) {
+          if (p.pdf !== undefined) {
+            protectedByOpenNotebook.add(p.pdf.blob);
           }
-          if (docs.isReadOnly(pgId)) {
-            deletionBlocked = true;
-            continue;
-          }
-          const pgScratch = buildScratchDoc(
-            pgId,
-            docRecordById.get(pgId),
-            opsByDocId.get(pgId) ?? [],
-          );
-          if (!pgScratch.ok) {
-            deletionBlocked = true;
-            continue;
-          }
-          try {
-            if (isScratchNewerSchema(pgScratch.doc, 'pg')) {
-              deletionBlocked = true;
-            }
-            collectPageBlobReferences(pgScratch.doc, globalReferencedHashes);
-          } finally {
-            pgScratch.doc.destroy();
-          }
-          if (orphanIdx < orphanPgIds.length && deadline.timeRemaining() <= 0) {
-            return true;
+          const templateBlob = extractTemplateBlobHash(p.template);
+          if (templateBlob !== null) {
+            protectedByOpenNotebook.add(templateBlob);
           }
         }
-        return false;
-      },
-    });
+        const pgId = pageDocId(p.id);
+        visitedPgDocIds.add(pgId);
+        if (allStoredDocIds.has(pgId)) {
+          await yieldGcSlice(scheduler, 'blobGc.scanPage');
+          const pgScratch = await loadSingleScratchDoc(store, pgId, watermarks);
+          if (!pgScratch.ok) {
+            deletionBlocked = true;
+          } else {
+            try {
+              if (isScratchNewerSchema(pgScratch.doc, 'pg') || docs.isReadOnly(pgId)) {
+                deletionBlocked = true;
+              }
+              collectPageBlobReferences(pgScratch.doc, protectedByOpenNotebook);
+            } finally {
+              pgScratch.doc.destroy();
+            }
+          }
+        }
+      }
+      for (const rec of allRecordings) {
+        if (!isPurgeValid(rec)) {
+          for (const seg of rec.segments) {
+            protectedByOpenNotebook.add(seg.blob);
+          }
+        }
+      }
+      continue;
+    }
+
+    const nbRefs = new Set<string>();
+    for (const p of allPages) {
+      const pgId = pageDocId(p.id);
+      visitedPgDocIds.add(pgId);
+      if (isPurgeValid(p)) {
+        continue;
+      }
+      if (p.pdf !== undefined && p.pdf.blob.length > 0) {
+        nbRefs.add(p.pdf.blob);
+        globalReferencedHashes.add(p.pdf.blob);
+      }
+      const templateBlob = extractTemplateBlobHash(p.template);
+      if (templateBlob !== null) {
+        nbRefs.add(templateBlob);
+        globalReferencedHashes.add(templateBlob);
+      }
+      if (allStoredDocIds.has(pgId)) {
+        await yieldGcSlice(scheduler, 'blobGc.scanPage');
+        if (docs.isReadOnly(pgId)) {
+          deletionBlocked = true;
+          continue;
+        }
+        const pgScratch = await loadSingleScratchDoc(store, pgId, watermarks);
+        if (!pgScratch.ok) {
+          deletionBlocked = true;
+          continue;
+        }
+        try {
+          if (isScratchNewerSchema(pgScratch.doc, 'pg')) {
+            deletionBlocked = true;
+            continue;
+          }
+          const pageBlobs = new Set<string>();
+          collectPageBlobReferences(pgScratch.doc, pageBlobs);
+          for (const sha of pageBlobs) {
+            nbRefs.add(sha);
+            globalReferencedHashes.add(sha);
+          }
+        } finally {
+          pgScratch.doc.destroy();
+        }
+      }
+    }
+
+    for (const rec of allRecordings) {
+      if (isPurgeValid(rec)) {
+        continue;
+      }
+      for (const seg of rec.segments) {
+        if (seg.blob.length > 0) {
+          nbRefs.add(seg.blob);
+          globalReferencedHashes.add(seg.blob);
+        }
+      }
+    }
+
+    const toMarkUnref: string[] = [];
+    const toClearUnref: string[] = [];
+
+    for (const asset of allAssets) {
+      const referencedInNb = nbRefs.has(asset.sha256);
+      let effectiveUnrefAt = asset.unrefAt;
+      if (referencedInNb) {
+        if (asset.unrefAt !== undefined) {
+          toClearUnref.push(asset.sha256);
+        }
+        effectiveUnrefAt = undefined;
+      } else if (asset.unrefAt === undefined) {
+        toMarkUnref.push(asset.sha256);
+        effectiveUnrefAt = nowMs;
+      }
+
+      let ages = registryUnrefAges.get(asset.sha256);
+      if (ages === undefined) {
+        ages = [];
+        registryUnrefAges.set(asset.sha256, ages);
+      }
+      ages.push(effectiveUnrefAt);
+    }
+
+    if (toMarkUnref.length > 0 || toClearUnref.length > 0) {
+      pendingMutations.push({
+        nbDocId,
+        toMarkUnref,
+        toClearUnref,
+      });
+    }
+  }
+
+  // Also scan any unlinked/orphan `pg:` docs one at a time, yielding between docs.
+  const orphanPgIds = [...allPgDocIds].filter((id) => !visitedPgDocIds.has(id));
+  for (const pgId of orphanPgIds) {
+    await yieldGcSlice(scheduler, 'blobGc.scanOrphanPages');
+    if (docs.isOpen(pgId) || docs.isReadOnly(pgId)) {
+      deletionBlocked = true;
+      continue;
+    }
+    const pgScratch = await loadSingleScratchDoc(store, pgId, watermarks);
+    if (!pgScratch.ok) {
+      deletionBlocked = true;
+      continue;
+    }
+    try {
+      if (isScratchNewerSchema(pgScratch.doc, 'pg')) {
+        deletionBlocked = true;
+      }
+      collectPageBlobReferences(pgScratch.doc, globalReferencedHashes);
+    } finally {
+      pgScratch.doc.destroy();
+    }
+  }
+
+  // Ensure at least one `compaction`-lane slice ran even when the DB has 0 docs.
+  if (!allStoredDocIds.has('lib') && nbDocIds.length === 0 && orphanPgIds.length === 0) {
+    await yieldGcSlice(scheduler, 'blobGc.idle');
   }
 
   // Step 3: apply `markUnref` / `clearUnref` registry updates (`system` origin) on closed notebooks.
@@ -515,13 +522,12 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     }
     await docs.flush();
 
-    // Refresh watermark for `mut.nbDocId` to account for our own `'system'` registry update.
+    // Refresh watermark for `mut.nbDocId` via key cursor (no `getAll`) to account for our own `'system'` registry update.
     const updatedWm = await store.tx(['docs', 'ops'], 'readonly', async (tx) => {
       const docRec = await tx.objectStore('docs').get(mut.nbDocId);
       const range = IDBKeyRange.bound([mut.nbDocId, 0], [mut.nbDocId, Number.MAX_SAFE_INTEGER]);
-      const ops = (await tx.objectStore('ops').index('byDoc').getAll(range)) as StoredOpRecord[];
-      const lastOp = ops[ops.length - 1];
-      const maxOpId = lastOp !== undefined ? lastOp.id : 0;
+      const newest = await tx.objectStore('ops').index('byDoc').openKeyCursor(range, 'prev');
+      const maxOpId = newest !== null ? newest.primaryKey : 0;
       return { docId: mut.nbDocId, throughOpId: docRec?.throughOpId, maxOpId };
     });
     watermarks.set(mut.nbDocId, updatedWm);
@@ -552,25 +558,22 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     };
   }
 
-  // Step 4: evaluate candidate blobs against all D5 / ADR-0003 §6 conditions.
-  const blobState = await store.tx(['blobs', 'blobSync'], 'readonly', async (tx) => {
-    const allBlobs = await tx.objectStore('blobs').getAll();
-    const syncByHash = new Map<string, BlobSyncRecord>();
-    const syncStore = tx.objectStore('blobSync');
-    const syncKeys = await syncStore.getAllKeys();
-    for (const key of syncKeys) {
-      const val = await syncStore.get(key);
-      if (val !== undefined) {
-        syncByHash.set(key, val);
-      }
+  // Step 4: read blob metadata (`[hash, touchedAt]`) via key cursor on `blobs.byTouchedAt` (zero blob data bytes loaded!).
+  const blobMetaEntries = await store.tx(['blobs'], 'readonly', async (tx) => {
+    const entries: { readonly hash: string; readonly touchedAt: number }[] = [];
+    let cursor = await tx.objectStore('blobs').index('byTouchedAt').openKeyCursor();
+    while (cursor !== null) {
+      const [hash, touchedAt] = cursor.key;
+      entries.push({ hash, touchedAt });
+      cursor = await cursor.continue();
     }
-    return { allBlobs, syncByHash };
+    return entries;
   });
 
   const candidateHashes: string[] = [];
 
-  for (const blobRec of blobState.allBlobs) {
-    const hash = blobRec.hash;
+  for (const blobMeta of blobMetaEntries) {
+    const { hash, touchedAt } = blobMeta;
 
     // 1. Referenced in any live/trashed item, PDF/custom-template background, recording, or pinned -> keep!
     if (
@@ -582,7 +585,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     }
 
     // 2. `touchedAt` must be > 24 h old (non-future).
-    if (!(blobRec.touchedAt <= nowMs && nowMs - blobRec.touchedAt > BLOB_TOUCHED_GRACE_MS)) {
+    if (!(touchedAt <= nowMs && nowMs - touchedAt > BLOB_TOUCHED_GRACE_MS)) {
       continue;
     }
 
@@ -599,10 +602,15 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     }
 
     // 4. `canCollect(hash)` predicate (ADR-0004 §9 / B11 seam).
-    const allowed =
-      options.canCollect !== undefined
-        ? await options.canCollect(hash)
-        : defaultCanCollectFromSyncRecord(blobState.syncByHash.get(hash));
+    let allowed: boolean;
+    if (options.canCollect !== undefined) {
+      allowed = await options.canCollect(hash);
+    } else {
+      const syncRec = await store.tx(['blobSync'], 'readonly', async (tx) =>
+        tx.objectStore('blobSync').get(hash),
+      );
+      allowed = defaultCanCollectFromSyncRecord(syncRec);
+    }
     if (!allowed) {
       continue;
     }
@@ -621,7 +629,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     };
   }
 
-  // Step 5: atomic delete re-checking `versions` empty and that scanned docs gained no ops!
+  // Step 5: atomic delete re-checking `versions` empty and that scanned docs gained no ops (key cursors, no `getAll`).
   const step5State = { cancelledByConcurrentOps: false };
   const deletedHashes: string[] = [];
 
@@ -635,34 +643,35 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
         return;
       }
 
-      const currentDocKeys = await tx.objectStore('docs').getAllKeys();
-      for (const dk of currentDocKeys) {
-        if (!watermarks.has(dk)) {
+      let docKeyCursor = await tx.objectStore('docs').openKeyCursor();
+      while (docKeyCursor !== null) {
+        if (!watermarks.has(docKeyCursor.key)) {
           step5State.cancelledByConcurrentOps = true;
           return;
         }
+        docKeyCursor = await docKeyCursor.continue();
       }
 
-      const allCurrentOps = (await tx.objectStore('ops').getAll()) as StoredOpRecord[];
-      const currentMaxOpByDoc = new Map<string, number>();
-      for (const op of allCurrentOps) {
-        if (!watermarks.has(op.docId)) {
+      const byDoc = tx.objectStore('ops').index('byDoc');
+      let opUniqueCursor = await byDoc.openKeyCursor(null, 'nextunique');
+      while (opUniqueCursor !== null) {
+        const rawDocId = opUniqueCursor.key[0];
+        if (!watermarks.has(rawDocId)) {
           step5State.cancelledByConcurrentOps = true;
           return;
         }
-        const prev = currentMaxOpByDoc.get(op.docId) ?? 0;
-        if (op.id > prev) {
-          currentMaxOpByDoc.set(op.docId, op.id);
-        }
+        opUniqueCursor = await opUniqueCursor.continue([rawDocId, Number.MAX_VALUE]);
       }
 
       for (const [docId, wm] of watermarks) {
-        const currentDoc = await tx.objectStore('docs').get(docId);
-        const currentMaxOp = currentMaxOpByDoc.get(docId) ?? 0;
+        const range = IDBKeyRange.bound([docId, 0], [docId, Number.MAX_SAFE_INTEGER]);
+        const newestCursor = await byDoc.openKeyCursor(range, 'prev');
+        const currentMaxOp = newestCursor !== null ? newestCursor.primaryKey : 0;
         if (currentMaxOp > wm.maxOpId) {
           step5State.cancelledByConcurrentOps = true;
           return;
         }
+        const currentDoc = await tx.objectStore('docs').get(docId);
         if (
           currentDoc !== undefined &&
           wm.throughOpId !== currentDoc.throughOpId &&
@@ -674,15 +683,16 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
       }
 
       const blobsStore = tx.objectStore('blobs');
+      const byTouchedAt = blobsStore.index('byTouchedAt');
       for (const hash of candidateHashes) {
-        const currentBlob = await blobsStore.get(hash);
-        if (
-          currentBlob !== undefined &&
-          currentBlob.touchedAt <= nowMs &&
-          nowMs - currentBlob.touchedAt > BLOB_TOUCHED_GRACE_MS
-        ) {
-          await blobsStore.delete(hash);
-          deletedHashes.push(hash);
+        const metaRange = IDBKeyRange.bound([hash, -Infinity], [hash, Number.MAX_VALUE]);
+        const metaCursor = await byTouchedAt.openKeyCursor(metaRange);
+        if (metaCursor !== null) {
+          const currentTouchedAt = metaCursor.key[1];
+          if (currentTouchedAt <= nowMs && nowMs - currentTouchedAt > BLOB_TOUCHED_GRACE_MS) {
+            await blobsStore.delete(hash);
+            deletedHashes.push(hash);
+          }
         }
       }
     },

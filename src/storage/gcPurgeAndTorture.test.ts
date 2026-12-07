@@ -25,6 +25,7 @@ import {
   createManualFrames,
   createMemoryBroadcastHub,
   createTestSeedBundle,
+  installUnhandledRejectionGuard,
   TEST_SEED_ID,
 } from '@/test/data';
 import {
@@ -50,6 +51,8 @@ import {
 } from './index';
 
 const cleanups: (() => void)[] = [];
+
+installUnhandledRejectionGuard();
 
 function tickMacrotask(): Promise<void> {
   return new Promise((resolve) => {
@@ -115,7 +118,7 @@ function createFullRig(initialWallMs = 10_000_000) {
   }
 
   async function pumpScheduler() {
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 32; i++) {
       await tickMacrotask();
       frames.flushAll({
         advanceClock: (ms) => {
@@ -460,9 +463,11 @@ describe('D8: purge is the only deletion of notebook content, only on a valid ma
     expect(heldPage).toBeDefined();
 
     // `reconcilePurges` skips open docs (`skippedInUse`) without throwing!
-    const sweepWhileOpen = await reconcilePurges(deps, {
-      recoveredTitle: (t) => `Recovered ${t}`,
-    });
+    const sweepWhileOpen = await rig.drive(
+      reconcilePurges(deps, {
+        recoveredTitle: (t) => `Recovered ${t}`,
+      }),
+    );
     expect(sweepWhileOpen.skippedInUse).toContain('nb-src');
     expect(sweepWhileOpen.purged).toEqual([]);
 
@@ -472,17 +477,21 @@ describe('D8: purge is the only deletion of notebook content, only on a valid ma
     docStore.release(pageDocId('p-1'));
 
     // 3. `nb-src` has unuploaded local ops (`uploadedOpId === 0`), so `reconcilePurges` MUST save a recovery copy FIRST, then purge!
-    const sweep1 = await reconcilePurges(deps, {
-      recoveredTitle: (t) => `Recovered ${t}`,
-    });
+    const sweep1 = await rig.drive(
+      reconcilePurges(deps, {
+        recoveredTitle: (t) => `Recovered ${t}`,
+      }),
+    );
     await rig.pumpScheduler();
     expect(sweep1.recovered).toHaveLength(1);
     expect(sweep1.purged).toEqual(['nb-src']);
 
     // Running `reconcilePurges` a SECOND time is completely idempotent (0 new copies, 0 purges)!
-    const sweep2 = await reconcilePurges(deps, {
-      recoveredTitle: (t) => `Recovered ${t}`,
-    });
+    const sweep2 = await rig.drive(
+      reconcilePurges(deps, {
+        recoveredTitle: (t) => `Recovered ${t}`,
+      }),
+    );
     expect(sweep2.recovered).toEqual([]);
     expect(sweep2.purged).toEqual([]);
 
@@ -517,7 +526,7 @@ describe('D8: purge is the only deletion of notebook content, only on a valid ma
     docStore.release('lib');
     await docStore.flush();
 
-    const sweepVoid = await reconcilePurges(deps, { recoveredTitle: (t) => t });
+    const sweepVoid = await rig.drive(reconcilePurges(deps, { recoveredTitle: (t) => t }));
     expect(sweepVoid.voidMarkers).toContainEqual({ kind: 'notebook', notebookId: 'nb-src' });
     const libDoc4 = await docStore.open('lib');
     expect(isVoidMarker(libraryOf(libDoc4, model).notebooks.get('nb-src'))).toBe(true);
@@ -562,7 +571,9 @@ describe('D8: purge is the only deletion of notebook content, only on a valid ma
     docStore.release(notebookDocId('nb-live'));
     await docStore.flush();
 
-    const res = await reconcilePurges(deps, { recoveredTitle: (t) => `Recovered from ${t}` });
+    const res = await rig.drive(
+      reconcilePurges(deps, { recoveredTitle: (t) => `Recovered from ${t}` }),
+    );
     await rig.pumpScheduler();
     expect(res.recovered).toHaveLength(1);
     expect(res.purged).toEqual(['pg:pg-purged-with-edits']);
@@ -763,9 +774,11 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
     await inst.docStore.flush();
 
     // Also test `purgeLocal` mid-transaction abort (Crash point 5) -> rolls back, then `reconcilePurges` finishes!
-    const sweepAfterPreCrashCopy = await reconcilePurges(
-      { store: inst.store, docStore: inst.docStore, model: inst.model, scheduler: rig.scheduler },
-      { recoveredTitle: (t) => `Recovered ${t}` },
+    const sweepAfterPreCrashCopy = await rig.drive(
+      reconcilePurges(
+        { store: inst.store, docStore: inst.docStore, model: inst.model, scheduler: rig.scheduler },
+        { recoveredTitle: (t) => `Recovered ${t}` },
+      ),
     );
     // `findRecoveredFrom` found `manualPreCrashCopy`, so ZERO duplicate copies were created, and `nb-sweep-crash` was purged!
     expect(sweepAfterPreCrashCopy.recovered).toEqual([]);
@@ -1041,7 +1054,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
       });
     });
 
-    const sweepRes = await reconcilePurges(deps, { recoveredTitle: (t) => `Rec ${t}` });
+    const sweepRes = await rig.drive(reconcilePurges(deps, { recoveredTitle: (t) => `Rec ${t}` }));
     await rig.pumpScheduler();
     expect(sweepRes.recovered).toEqual([]);
     expect(sweepRes.purged).toEqual(['nb-uploaded']);
@@ -1400,4 +1413,734 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
     reloaded.store.close();
     reloaded.store.close();
   });
+
+  it('skips 30 gone tombstones with 0 decodes and 0 ops.getAll across 200 stored pages, and decodes each stored nb: at most once and only unlisted pg: docs (Ruling 3)', async () => {
+    const baseRig = createFullRig(210_000_000);
+
+    // Instrument `IDBFactory` to count `ops.getAll` calls and actual Yjs `DocRecord.state` decodes!
+    let opsGetAllCalls = 0;
+    const valueReadsByDoc = new Map<string, number>();
+    let countingActive = false;
+
+    const recordDocDecode = (docId: string): void => {
+      if (!countingActive) return;
+      valueReadsByDoc.set(docId, (valueReadsByDoc.get(docId) ?? 0) + 1);
+    };
+
+    const wrapDocGetRequest = (rawReq: IDBRequest, key: string): IDBRequest => {
+      let countedThisGet = false;
+      return new Proxy(rawReq, {
+        get(reqTarget, reqProp) {
+          if (reqProp === 'result') {
+            const rawVal = reqTarget.result as unknown;
+            if (typeof rawVal === 'object' && rawVal !== null && 'state' in rawVal) {
+              return new Proxy(rawVal as Record<string, unknown>, {
+                get(recTarget, recProp) {
+                  if (recProp === 'state' && !countedThisGet) {
+                    countedThisGet = true;
+                    recordDocDecode(key);
+                  }
+                  return Reflect.get(recTarget, recProp, recTarget);
+                },
+              });
+            }
+            return rawVal;
+          }
+          const v = Reflect.get(reqTarget, reqProp, reqTarget) as unknown;
+          return typeof v === 'function'
+            ? (v as (...a: unknown[]) => unknown).bind(reqTarget)
+            : v;
+        },
+      });
+    };
+
+    const wrapCountedStore = (rawStore: IDBObjectStore, storeName: string): IDBObjectStore =>
+      new Proxy(rawStore, {
+        get(target, prop) {
+          if (prop === 'getAll' && storeName === 'ops') {
+            return (...args: unknown[]) => {
+              if (countingActive) opsGetAllCalls += 1;
+              return (target.getAll as (...a: unknown[]) => IDBRequest).apply(target, args);
+            };
+          }
+          if (prop === 'get' && storeName === 'docs') {
+            return (key: IDBValidKey) => {
+              const req = target.get(key);
+              return typeof key === 'string' ? wrapDocGetRequest(req, key) : req;
+            };
+          }
+          const val = Reflect.get(target, prop, target) as unknown;
+          return typeof val === 'function' ? (val as (...a: unknown[]) => unknown).bind(target) : val;
+        },
+      });
+
+    const countedIdb = new Proxy(baseRig.faulty.indexedDB, {
+      get(target, prop) {
+        if (prop === 'open') {
+          return (name: string, version?: number): IDBOpenDBRequest => {
+            const openReq = version !== undefined ? target.open(name, version) : target.open(name);
+            let wrappedDb: IDBDatabase | null = null;
+            return new Proxy(openReq, {
+              get(reqTarget, reqProp) {
+                if (reqProp === 'result') {
+                  const res = reqTarget.result;
+                  if (res instanceof IDBDatabase) {
+                    wrappedDb ??= new Proxy(res, {
+                      get(dbTarget, dbProp) {
+                        if (dbProp === 'transaction') {
+                          return (
+                            names: string | Iterable<string>,
+                            mode?: IDBTransactionMode,
+                            opts?: IDBTransactionOptions,
+                          ): IDBTransaction => {
+                            const tx = dbTarget.transaction(names, mode, opts);
+                            return new Proxy(tx, {
+                              get(txTarget, txProp) {
+                                if (txProp === 'objectStore') {
+                                  return (sName: string) =>
+                                    wrapCountedStore(txTarget.objectStore(sName), sName);
+                                }
+                                const tv = Reflect.get(txTarget, txProp, txTarget) as unknown;
+                                return typeof tv === 'function'
+                                  ? (tv as (...a: unknown[]) => unknown).bind(txTarget)
+                                  : tv;
+                              },
+                            });
+                          };
+                        }
+                        const dv = Reflect.get(dbTarget, dbProp, dbTarget) as unknown;
+                        return typeof dv === 'function'
+                          ? (dv as (...a: unknown[]) => unknown).bind(dbTarget)
+                          : dv;
+                      },
+                    });
+                    return wrappedDb;
+                  }
+                  return res;
+                }
+                const rv = Reflect.get(reqTarget, reqProp, reqTarget) as unknown;
+                return typeof rv === 'function'
+                  ? (rv as (...a: unknown[]) => unknown).bind(reqTarget)
+                  : rv;
+              },
+            });
+          };
+        }
+        const fv = Reflect.get(target, prop, target) as unknown;
+        return typeof fv === 'function' ? (fv as (...a: unknown[]) => unknown).bind(target) : fv;
+      },
+    });
+
+    const store = await openLocalStore({ indexedDB: countedIdb, clock: baseRig.clock });
+    const broadcast = createDocBroadcast('nen-docs', {
+      BroadcastChannel: baseRig.hub.BroadcastChannel,
+    });
+    const hlc = createHlc({ clock: baseRig.clock });
+    const docStore = createDocStore({
+      store,
+      scheduler: baseRig.scheduler,
+      hlc,
+      clock: baseRig.clock,
+      frames: baseRig.frames,
+      broadcast,
+      origins: createOriginRegistry(),
+    });
+    cleanups.push(() => {
+      docStore.destroy();
+      broadcast.close();
+      store.close();
+    });
+    const model: ModelContext = {
+      origins: createOriginRegistry(),
+      hlc,
+      clock: baseRig.clock,
+      ids: createIdFactory(),
+      deviceId: 'sweep-cost-dev',
+      isReadOnly: (id) => docStore.isReadOnly(id),
+    };
+
+    // Populate `lib` (kept open, as in B2w) with 30 validly purged tombstones whose `nb:` docs are GONE!
+    const libDoc = await docStore.open('lib');
+    const lib = libraryOf(libDoc, model);
+    for (let t = 0; t < 30; t++) {
+      const id = `gone-nb-${String(t)}`;
+      lib.notebooks.create({ id, title: `Gone ${String(t)}` });
+      baseRig.clock.advance(5);
+      lib.trash(id);
+      lib.markPurged(id);
+    }
+
+    // Write 200 compacted `pg:` docs directly in `docs`!
+    await store.tx(['docs'], 'readwrite', async (tx) => {
+      const docsStore = tx.objectStore('docs');
+      for (let p = 0; p < 200; p++) {
+        const pgId = pageDocId(`pg-stored-${String(p)}`);
+        const ownerNb = p < 198 ? `live-nb-${String(Math.floor(p / 20))}` : p === 198 ? 'still-stored-purged' : 'unlisted-live';
+        const d = new Y.Doc({ guid: pgId });
+        d.getMap('meta').set('notebookId', ownerNb);
+        d.getMap('strokes').set('s1', new Uint8Array([p & 0xff]));
+        const state = Y.encodeStateAsUpdateV2(d);
+        const sv = Y.encodeStateVector(d);
+        d.destroy();
+        await docsStore.put({
+          docId: pgId,
+          kind: 'pg',
+          state,
+          sv,
+          schema: 1,
+          bytes: state.byteLength,
+          compactedAt: 1,
+          throughOpId: 1,
+        });
+      }
+    });
+    await docStore.flush();
+    // Drain any background setup compaction of `'lib'` (90 ops >= 50 threshold) BEFORE measuring sweep!
+    await baseRig.pumpScheduler();
+
+    // Case A: 30 tombstones whose notebooks are gone + 200 stored pages -> 0 decodes and 0 `ops.getAll`!
+    opsGetAllCalls = 0;
+    valueReadsByDoc.clear();
+    countingActive = true;
+
+    const sweepGone = await baseRig.drive(
+      reconcilePurges(
+        { store, docStore, model, scheduler: baseRig.scheduler },
+        { recoveredTitle: (t) => t },
+      ),
+    );
+    countingActive = false;
+
+    expect(sweepGone.purged).toEqual([]);
+    expect(opsGetAllCalls).toBe(0);
+    expect(valueReadsByDoc.size).toBe(0); // 0 decodes across all 30 tombstones & 200 pages!
+
+    // Case B: add 10 live `nb:` docs listing `pg-stored-0..197` + 1 validly purged `nb:still-stored-purged`
+    // (whose `pg-stored-198` is an UNLISTED orphan page, and `pg-stored-199` is another unlisted page)!
+    for (let n = 0; n < 10; n++) {
+      const nbId = `live-nb-${String(n)}`;
+      lib.notebooks.create({ id: nbId, title: `Live ${String(n)}` });
+      const nbDoc = new Y.Doc({ guid: notebookDocId(nbId) });
+      const nbAcc = notebookOf(nbDoc, model);
+      nbAcc.ensureMeta({ notebookId: nbId });
+      for (let k = n * 20; k < Math.min(198, (n + 1) * 20); k++) {
+        nbAcc.pages.create({ id: `pg-stored-${String(k)}` });
+      }
+      const state = Y.encodeStateAsUpdateV2(nbDoc);
+      const sv = Y.encodeStateVector(nbDoc);
+      nbDoc.destroy();
+      await store.tx(['docs'], 'readwrite', async (tx) => {
+        await tx.objectStore('docs').put({
+          docId: notebookDocId(nbId),
+          kind: 'nb',
+          state,
+          sv,
+          schema: 1,
+          bytes: state.byteLength,
+          compactedAt: 1,
+          throughOpId: 1,
+        });
+      });
+    }
+
+    // Add 2 more purged tombstones WITH stored `nb:` docs (`still-stored-purged` and `still-stored-purged-2`)
+    // to prove the orphan index is built ONCE per sweep regardless of tombstone count!
+    for (const purgedId of ['still-stored-purged', 'still-stored-purged-2']) {
+      lib.notebooks.create({ id: purgedId, title: purgedId });
+      baseRig.clock.advance(5);
+      lib.trash(purgedId);
+      lib.markPurged(purgedId);
+      const pNbDoc = new Y.Doc({ guid: notebookDocId(purgedId) });
+      notebookOf(pNbDoc, model).ensureMeta({ notebookId: purgedId });
+      const state = Y.encodeStateAsUpdateV2(pNbDoc);
+      const sv = Y.encodeStateVector(pNbDoc);
+      pNbDoc.destroy();
+      await store.tx(['docs', 'sync'], 'readwrite', async (tx) => {
+        await tx.objectStore('docs').put({
+          docId: notebookDocId(purgedId),
+          kind: 'nb',
+          state,
+          sv,
+          schema: 1,
+          bytes: state.byteLength,
+          compactedAt: 1,
+          throughOpId: 1,
+        });
+        await tx.objectStore('sync').put({
+          docId: notebookDocId(purgedId),
+          uploadedOpId: 100,
+          compactedLocalThrough: 0,
+          syncedSV: new Uint8Array(0),
+          applied: [],
+          lastLocalAt: null,
+        });
+      });
+    }
+    await docStore.flush();
+    await baseRig.pumpScheduler();
+
+    opsGetAllCalls = 0;
+    valueReadsByDoc.clear();
+    countingActive = true;
+
+    const sweepWithStored = await baseRig.drive(
+      reconcilePurges(
+        { store, docStore, model, scheduler: baseRig.scheduler },
+        { recoveredTitle: (t) => t },
+      ).finally(() => {
+        countingActive = false;
+      }),
+    );
+
+    expect([...sweepWithStored.purged].sort()).toEqual([
+      'still-stored-purged',
+      'still-stored-purged-2',
+    ]);
+    expect(opsGetAllCalls).toBe(0);
+
+    // Every stored `nb:` doc was decoded AT MOST ONCE across BOTH the orphan index AND the live-notebook sweep!
+    for (const [docId, count] of valueReadsByDoc) {
+      if (docId.startsWith('nb:')) {
+        expect(count).toBe(1);
+      }
+    }
+    // Listed `pg:` docs (`pg-stored-0..197`) were NEVER decoded (0 reads)!
+    const decodedPgIds = [...valueReadsByDoc.keys()].filter((k) => k.startsWith('pg:')).sort();
+    expect(decodedPgIds).toEqual(['pg:pg-stored-198', 'pg:pg-stored-199']);
+    expect(valueReadsByDoc.get('pg:pg-stored-198')).toBe(1);
+    expect(valueReadsByDoc.get('pg:pg-stored-199')).toBe(1);
+  });
+
+  it('never calls getAll() on docs/ops/blobs or get() on blobs during runBlobGc and loadDevice (Ruling 4 & Nit 13)', async () => {
+    const rig = createFullRig(250_000_000);
+    let getAllCalls = 0;
+    let blobsValueGetCalls = 0;
+    let guardActive = false;
+
+    const guardedIdb = new Proxy(rig.faulty.indexedDB, {
+      get(target, prop) {
+        if (prop === 'open') {
+          return (name: string, version?: number): IDBOpenDBRequest => {
+            const openReq = version !== undefined ? target.open(name, version) : target.open(name);
+            let wrappedDb: IDBDatabase | null = null;
+            return new Proxy(openReq, {
+              get(reqTarget, reqProp) {
+                if (reqProp === 'result') {
+                  const res = reqTarget.result;
+                  if (res instanceof IDBDatabase) {
+                    wrappedDb ??= new Proxy(res, {
+                      get(dbTarget, dbProp) {
+                        if (dbProp === 'transaction') {
+                          return (
+                            names: string | Iterable<string>,
+                            mode?: IDBTransactionMode,
+                            opts?: IDBTransactionOptions,
+                          ): IDBTransaction => {
+                            const tx = dbTarget.transaction(names, mode, opts);
+                            return new Proxy(tx, {
+                              get(txTarget, txProp) {
+                                if (txProp === 'objectStore') {
+                                  return (sName: string) => {
+                                    const rawStore = txTarget.objectStore(sName);
+                                    return new Proxy(rawStore, {
+                                      get(sTarget, sProp) {
+                                        if (sProp === 'getAll' && guardActive) {
+                                          return (...args: unknown[]) => {
+                                            getAllCalls += 1;
+                                            return (
+                                              sTarget.getAll as (...a: unknown[]) => IDBRequest
+                                            ).apply(sTarget, args);
+                                          };
+                                        }
+                                        if (sProp === 'get' && sName === 'blobs' && guardActive) {
+                                          return (key: IDBValidKey) => {
+                                            blobsValueGetCalls += 1;
+                                            return sTarget.get(key);
+                                          };
+                                        }
+                                        const sv = Reflect.get(sTarget, sProp, sTarget) as unknown;
+                                        return typeof sv === 'function'
+                                          ? (sv as (...a: unknown[]) => unknown).bind(sTarget)
+                                          : sv;
+                                      },
+                                    });
+                                  };
+                                }
+                                const tv = Reflect.get(txTarget, txProp, txTarget) as unknown;
+                                return typeof tv === 'function'
+                                  ? (tv as (...a: unknown[]) => unknown).bind(txTarget)
+                                  : tv;
+                              },
+                            });
+                          };
+                        }
+                        const dv = Reflect.get(dbTarget, dbProp, dbTarget) as unknown;
+                        return typeof dv === 'function'
+                          ? (dv as (...a: unknown[]) => unknown).bind(dbTarget)
+                          : dv;
+                      },
+                    });
+                    return wrappedDb;
+                  }
+                  return res;
+                }
+                const rv = Reflect.get(reqTarget, reqProp, reqTarget) as unknown;
+                return typeof rv === 'function'
+                  ? (rv as (...a: unknown[]) => unknown).bind(reqTarget)
+                  : rv;
+              },
+            });
+          };
+        }
+        const fv = Reflect.get(target, prop, target) as unknown;
+        return typeof fv === 'function' ? (fv as (...a: unknown[]) => unknown).bind(target) : fv;
+      },
+    });
+
+    const store = await openLocalStore({ indexedDB: guardedIdb, clock: rig.clock });
+    const broadcast = createDocBroadcast('nen-docs', {
+      BroadcastChannel: rig.hub.BroadcastChannel,
+    });
+    const hlc = createHlc({ clock: rig.clock });
+    const docStore = createDocStore({
+      store,
+      scheduler: rig.scheduler,
+      hlc,
+      clock: rig.clock,
+      frames: rig.frames,
+      broadcast,
+      origins: createOriginRegistry(),
+    });
+    const blobStore = createBlobStore({ store, clock: rig.clock });
+    cleanups.push(() => {
+      docStore.destroy();
+      broadcast.close();
+      store.close();
+    });
+
+    const model: ModelContext = {
+      origins: createOriginRegistry(),
+      hlc,
+      clock: rig.clock,
+      ids: createIdFactory(),
+      deviceId: 'ruling4-dev',
+      isReadOnly: (id) => docStore.isReadOnly(id),
+    };
+
+    const hKeep = await blobStore.put(new Blob([new Uint8Array(1024).fill(7)]), 'image/png');
+    const hCollect = await blobStore.put(new Blob([new Uint8Array(1024).fill(9)]), 'image/png');
+
+    // Also rewrite `hCollect` with a `Uint8Array` payload to verify `BlobRecord.data` bytes are never materialised!
+    await store.tx(['blobs'], 'readwrite', async (tx) => {
+      await tx.objectStore('blobs').put({
+        hash: hCollect,
+        data: new Uint8Array(4096).fill(0xab),
+        mime: 'image/png',
+        bytes: 4096,
+        createdAt: rig.clock.now(),
+        touchedAt: rig.clock.now(),
+      });
+    });
+
+    const libDoc = await docStore.open('lib');
+    libraryOf(libDoc, model).notebooks.create({ id: 'nb-r4', title: 'R4 Note' });
+    docStore.release('lib');
+
+    const nbDoc = await docStore.open(notebookDocId('nb-r4'));
+    const nb = notebookOf(nbDoc, model);
+    nb.ensureMeta({ notebookId: 'nb-r4' });
+    nb.registerAsset({ sha256: hKeep, kind: 'image', mime: 'image/png', bytes: 1024 });
+    nb.pages.create({ id: 'p-r4' });
+    docStore.release(notebookDocId('nb-r4'));
+
+    const pgDoc = await docStore.open(pageDocId('p-r4'));
+    pageOf(pgDoc, model).createItem({
+      id: 'img-keep',
+      kind: 'image',
+      frame: { x: 0, y: 0, w: 50, h: 50, rot: 0 },
+      blob: hKeep,
+      mime: 'image/png',
+      px: { w: 50, h: 50 },
+    });
+    docStore.release(pageDocId('p-r4'));
+    await docStore.flush();
+
+    rig.clock.advance(BLOB_TOUCHED_GRACE_MS + 5_000);
+
+    guardActive = true;
+    const dev = await loadDevice(store, { clock: rig.clock, ids: createIdFactory() });
+    expect(dev.hlc.current().ms).toBeGreaterThanOrEqual(250_000_000);
+
+    const gcReport = await rig.drive(
+      runBlobGc({
+        store,
+        docs: docStore,
+        scheduler: rig.scheduler,
+        clock: rig.clock,
+      }),
+    );
+    guardActive = false;
+
+    expect(getAllCalls).toBe(0);
+    expect(blobsValueGetCalls).toBe(0);
+    expect(gcReport.deletedHashes).toEqual([hCollect]);
+    expect(await blobStore.has(hKeep)).toBe(true);
+    expect(await blobStore.has(hCollect)).toBe(false);
+  });
+
+  it('aborts purge when a sibling tab writes between recovery copy and purge, then makes a second copy on retry before purging (Ruling 6)', async () => {
+    const rig = createFullRig(300_000_000);
+    const tabA = await rig.bootInstance('tab-A');
+    const tabB = await rig.bootInstance('tab-B');
+
+    const nbId = 'nb-sibling-race';
+    const pgId = pageDocId('p-sibling-race');
+
+    // Create `nb-sibling-race` with `s-before` on `p-sibling-race`
+    const libDocA = await tabA.docStore.open('lib');
+    libraryOf(libDocA, tabA.model).notebooks.create({ id: nbId, title: 'Physics Lab' });
+    tabA.docStore.release('lib');
+
+    const nbDocA = await tabA.docStore.open(notebookDocId(nbId));
+    const nbA = notebookOf(nbDocA, tabA.model);
+    nbA.ensureMeta({ notebookId: nbId });
+    nbA.pages.create({ id: 'p-sibling-race' });
+    tabA.docStore.release(notebookDocId(nbId));
+
+    const pgDocA = await tabA.docStore.open(pgId);
+    pageOf(pgDocA, tabA.model).setStroke('s-before', new Uint8Array([1]));
+    tabA.docStore.release(pgId);
+    await tabA.docStore.flush();
+
+    // Tab B holds `pg:p-sibling-race` open!
+    const pgDocB = await tabB.docStore.open(pgId);
+    expect(tabA.docStore.isOpen(pgId)).toBe(false);
+    expect(tabB.docStore.isOpen(pgId)).toBe(true);
+
+    // Mark `nb-sibling-race` validly purged in `lib` (simulating a remote purge arriving via sync)
+    rig.clock.advance(100);
+    const libDocMark = await tabA.docStore.open('lib');
+    libraryOf(libDocMark, tabA.model).trash(nbId);
+    libraryOf(libDocMark, tabA.model).markPurged(nbId);
+    tabA.docStore.release('lib');
+    await tabA.docStore.flush();
+
+    // Arm Tab B to write `s-between` to `pg:p-sibling-race` RIGHT WHEN `copyNotebookWithNewIds` commits the recovery copy to `'lib'` (between copy and purge)!
+    let injectedSiblingWrite = false;
+    const unsubCommit = tabA.docStore.subscribeCommitted((ev) => {
+      if (!injectedSiblingWrite && ev.docIds.includes('lib')) {
+        injectedSiblingWrite = true;
+        pageOf(pgDocB, tabB.model).setStroke('s-between', new Uint8Array([2]));
+        void tabB.docStore.flush();
+      }
+    });
+
+    const sweep1 = await rig.drive(
+      reconcilePurges(
+        {
+          store: tabA.store,
+          docStore: tabA.docStore,
+          model: tabA.model,
+          scheduler: rig.scheduler,
+        },
+        { recoveredTitle: (t) => `Recovered ${t}` },
+      ),
+    );
+    unsubCommit();
+
+    // First copy succeeded, `s-between` committed before `purgeLocal` tx, so `purgeLocal` threw `DocInUseError` and `nb-sibling-race` was NOT purged!
+    expect(injectedSiblingWrite).toBe(true);
+    expect(sweep1.recovered).toHaveLength(1);
+    expect(sweep1.purged).toEqual([]);
+    expect(sweep1.skippedInUse).toContain(nbId);
+
+    // Verify `s-between` is STILL safely stored in IndexedDB on `pg:p-sibling-race`!
+    const survivingOps = await tabA.store.tx(['ops'], 'readonly', (tx) =>
+      tx
+        .objectStore('ops')
+        .index('byDoc')
+        .getAll(IDBKeyRange.bound([pgId, 0], [pgId, Number.MAX_SAFE_INTEGER])),
+    );
+    expect(survivingOps.length).toBeGreaterThanOrEqual(2);
+
+    // Now Tab B closes/releases `pg:p-sibling-race`, and Tab A runs the next sweep!
+    await tabB.docStore.flush();
+    tabB.docStore.release(pgId);
+
+    const sweep2 = await rig.drive(
+      reconcilePurges(
+        {
+          store: tabA.store,
+          docStore: tabA.docStore,
+          model: tabA.model,
+          scheduler: rig.scheduler,
+        },
+        { recoveredTitle: (t) => `Recovered ${t}` },
+      ),
+    );
+
+    // Sweep 2 detects `pg:p-sibling-race` has a newer op than `sweep1.recovered[0]` covered, makes a SECOND copy with `s-between`, and purges!
+    expect(sweep2.recovered).toHaveLength(1);
+    expect(sweep2.recovered[0]).not.toBe(sweep1.recovered[0]);
+    expect(sweep2.purged).toEqual([nbId]);
+    expect(sweep2.skippedInUse).toEqual([]);
+
+    // Both recovered notebooks exist in `lib`, and the second copy holds BOTH `s-before` AND `s-between`!
+    const firstCopyId = sweep1.recovered[0] ?? '';
+    const secondCopyId = sweep2.recovered[0] ?? '';
+    const libVerify = await tabA.docStore.open('lib');
+    expect(libraryOf(libVerify, tabA.model).notebooks.get(firstCopyId)).not.toBeNull();
+    expect(libraryOf(libVerify, tabA.model).notebooks.get(secondCopyId)).not.toBeNull();
+    tabA.docStore.release('lib');
+
+    const secondNbDoc = await tabA.docStore.open(notebookDocId(secondCopyId));
+    const secondPages = notebookOf(secondNbDoc, tabA.model).pages.list();
+    expect(secondPages).toHaveLength(1);
+    tabA.docStore.release(notebookDocId(secondCopyId));
+
+    const secondPg0 = secondPages[0];
+    expect(secondPg0).toBeDefined();
+    if (secondPg0 !== undefined) {
+      const secondPgDoc = await tabA.docStore.open(pageDocId(secondPg0.id));
+      const secondPg = pageOf(secondPgDoc, tabA.model);
+      expect(secondPg.stroke('s-before')).toEqual(new Uint8Array([1]));
+      expect(secondPg.stroke('s-between')).toEqual(new Uint8Array([2]));
+      tabA.docStore.release(pageDocId(secondPg0.id));
+    }
+  });
+
+  it('[SYNC-1] Probe P5: 3 seeds x 260 strokes across 2 tabs with hang-abort, AbortError, ConstraintError, QuotaExceededError, forceClose, +11s compaction, and reloads (0 lost, 0 extra, 0 unhandled rejections)', async () => {
+    const makePrng = (seed: number): (() => number) => {
+      let s = seed >>> 0;
+      return () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    };
+
+    for (const seed of [101, 202, 303]) {
+      const rand = makePrng(seed);
+      const rig = createFullRig(400_000_000 + seed * 1_000_000);
+      let tab0 = await rig.bootInstance(`p5-0-${String(seed)}`);
+      let tab1 = await rig.bootInstance(`p5-1-${String(seed)}`);
+      const pgId = pageDocId(`p5-page-${String(seed)}`);
+
+      let doc0 = await tab0.docStore.open(pgId);
+      let doc1 = await tab1.docStore.open(pgId);
+      const expectedStrokes = new Set<string>();
+
+      const driveP5 = async <T>(p: Promise<T>): Promise<T> => {
+        const state = { settled: false };
+        const isSettled = (): boolean => state.settled;
+        void p.then(
+          () => {
+            state.settled = true;
+          },
+          () => {
+            state.settled = true;
+          },
+        );
+        let guard = 0;
+        while (!isSettled() && guard < 150) {
+          guard += 1;
+          await tickMacrotask();
+          rig.frames.flushAll({
+            advanceClock: (ms) => {
+              rig.clock.advance(ms);
+            },
+          });
+          if (!isSettled()) {
+            rig.faulty.releaseHungRequests(rand() < 0.5 ? 'abort' : 'complete');
+            if (rig.clock.pendingTimers() > 0) {
+              rig.clock.advance(300);
+            }
+          }
+        }
+        return p;
+      };
+
+      for (let i = 1; i <= 260; i++) {
+        const useTab0 = rand() < 0.5;
+        const activeTab = useTab0 ? tab0 : tab1;
+        const activeDoc = useTab0 ? doc0 : doc1;
+
+        const r = rand();
+        if (r < 0.06) {
+          rig.faulty.failNextTx('UnknownError', 1 + Math.floor(rand() * 2));
+        } else if (r < 0.1) {
+          rig.faulty.failNextTx('InvalidStateError', 1);
+        } else if (r < 0.14) {
+          rig.faulty.failNextTx('QuotaExceededError', 2);
+        } else if (r < 0.18) {
+          rig.faulty.failNextTx('AbortError', 1);
+        } else if (r < 0.21) {
+          rig.faulty.failNextTx('ConstraintError', 1);
+        } else if (r < 0.25) {
+          const base = rig.faulty.requestCount();
+          rig.faulty.onNthRequest(base + 1, { kind: 'forceClose' });
+        } else if (r < 0.3) {
+          const base = rig.faulty.requestCount();
+          rig.faulty.hangOnNthRequest(base + 1);
+        }
+
+        const strokeId = `p5-s-${String(i)}`;
+        pageOf(activeDoc, activeTab.model).setStroke(strokeId, new Uint8Array([i & 0xff]));
+        expectedStrokes.add(strokeId);
+
+        rig.frames.step((ms) => {
+          rig.clock.advance(ms);
+        });
+        await tickMacrotask();
+        // Occasionally let hung tx sit past 2 s error escalation before releasing as abort/complete!
+        if (r >= 0.25 && r < 0.3) {
+          rig.clock.advance(2_100);
+        }
+        rig.faulty.releaseHungRequests(rand() < 0.5 ? 'abort' : 'complete');
+
+        if (i % 45 === 0) {
+          // +11 s idle compaction
+          rig.faulty.clearFaults();
+          await driveP5(Promise.all([tab0.docStore.flush(), tab1.docStore.flush()]));
+          rig.clock.advance(11_000);
+          await rig.pumpScheduler();
+        } else if (i % 55 === 0) {
+          // Reload one tab
+          rig.faulty.clearFaults();
+          const reloadZero = rand() < 0.5;
+          const closing = reloadZero ? tab0 : tab1;
+          await driveP5(closing.docStore.flush());
+          closing.docStore.release(pgId);
+          closing.closeInstance();
+          const fresh = await driveP5(rig.bootInstance(`p5-reload-${String(i)}`));
+          const freshDoc = await driveP5(fresh.docStore.open(pgId));
+          if (reloadZero) {
+            tab0 = fresh;
+            doc0 = freshDoc;
+          } else {
+            tab1 = fresh;
+            doc1 = freshDoc;
+          }
+        }
+      }
+
+      rig.faulty.clearFaults();
+      await driveP5(Promise.all([tab0.docStore.flush(), tab1.docStore.flush()]));
+      expect(tab0.docStore.status()).toBe('saved');
+      expect(tab1.docStore.status()).toBe('saved');
+
+      const verifier = await rig.bootInstance(`p5-verify-${String(seed)}`);
+      const vDoc = await verifier.docStore.open(pgId);
+      const actualIds = new Set(pageOf(vDoc, verifier.model).strokeIds());
+      expect(actualIds.size).toBe(260);
+      for (const expected of expectedStrokes) {
+        expect(actualIds.has(expected)).toBe(true);
+      }
+
+      tab0.closeInstance();
+      tab1.closeInstance();
+      verifier.closeInstance();
+    }
+  }, 60_000);
 });
