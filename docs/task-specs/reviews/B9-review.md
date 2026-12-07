@@ -28,8 +28,8 @@ decides how fast the app opens.
 
 ## Read
 1. `AGENTS.md`, `docs/task-specs/_build-common.md`, `docs/task-specs/_feature-common.md`: the bar the author met.
-2. The task spec `docs/task-specs/B9.md` (the contract, including "Coordinator rulings (2026-12-07)" R1–R8) and the
-   author's note `docs/notes/B9.md`.
+2. The task spec `docs/task-specs/B9.md` (the contract, including "Coordinator rulings (2026-12-07)" R1–R8 and
+   "Coordinator amendments (2026-12-07, B11w rulings)" 1–5) and the author's note `docs/notes/B9.md`.
 3. The sections the spec names: PRD §5.1 (LIB-1–LIB-5), §5.11 SYNC-3, §6.3, §7.1, §7.3; ARCHITECTURE §2, §3, §5,
    §6.2, §6.3, §7.6, §8, §9 (D4, D8), §11; ADR-0003 §2, §9, §10; ADR-0006 §5, §6, §9, §10; ADR-0007 §4, §5, §7;
    `B2.md` §2, §5, §7; `U1.md` §1, §7, §9, §10; `reviews/B0-fix.md` items 3–5; design `screens/01-library.md`,
@@ -72,6 +72,17 @@ decides how fast the app opens.
      recovered-dismissed live in B9's keys.ts block, never in the synced `prefs` doc.
    - **Boundaries:** no imports from `src/app/editor`, `src/engine`, `src/sync` or other wave-2 code; no new packages;
      strings only from `ia.md` §8 or B9's en.ts block with `// src:` comments.
+   - **Coordinator amendments (2026-12-07, B11w rulings):**
+     1. `git grep registerSyncIndicatorSlot` finds nothing; `library.sync` is declared in B9's `SlotMap` owner block
+        with `{ presentation: 'sidebarRow' | 'chipFull' | 'icon' }`; a probe fill renders in the footer
+        (`sidebarRow`) and in the header (`chipFull` at ≥ 744 pt with the sidebar collapsed, `icon` below 744 pt).
+     2. `src/app/library/restore.ts` exports `restoreTrashedNotebook(services, notebookId)`, imports no React or
+        screen module, and the Trash UI's Restore calls it.
+     3. Every B9 toast goes through `showToast` with catalog keys; `git grep ToastPill src/app/library` is empty.
+     4. The tests exist and can fail: folder toast versus root toast; the slot in both places; a fill that renders
+        nothing leaves no gap or empty target in the header.
+     5. "Wave-1 names used" lists `Slot`, `registerSlotFill`/`SlotMap` and `showToast`; the only `src/app/slots/`
+        change is B9's owner block.
    - **E2E:** `e2e/library-*.spec.ts` pass on webkit-landscape, webkit-portrait, chromium-landscape and `@layout`;
      the seeded 1,000-notebook test scrolls and opens a card; any skip is reasoned.
 5. Where you claim a bug, prove it: a failing input, a quoted line, or a short script you ran.

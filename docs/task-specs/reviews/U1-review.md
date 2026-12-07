@@ -94,6 +94,27 @@ every later task.
      throws, unsubscribe, a duplicate `id`, StrictMode double mount, `dispose()`); the en.ts owner blocks match the
      amended list; `theme.css` does not duplicate the root hooks that `tokens.css` already emits, and nothing sets
      `data-contrast`.
+   - **Coordinator amendments during build (2026-12-07):**
+     - A1 `app.overlay`: App renders it exactly once, outside the router, inside the overlay host after StatusHost;
+       it is the only U1 name in SlotMap; one fill renders once on every route, survives a StrictMode double mount
+       as one, and a throwing fill leaves App up.
+     - A2 toast queue: `showToast` is FIFO with one ToastPill visible; action toasts stay ≥ 8 s and pause on hover
+       and focus; each toast announces once, politely; keys only; it survives navigation; `resetToasts()` and
+       `dispose()` clear it.
+     - A3 `syncState`: statusStore defaults to `'off'`; EditorChrome shows the compact More badge only for
+       `'reconnect'` and `'error'` and adds the state to the More button's accessible name; no `editor.more.badge`.
+     - A4 presentation: `syncSlot` is a render prop called with the row's presentation, only at ≥ 507 pt; the row
+       unit tests and one `@layout` check cover it; `statusRow` stays the first More row at compact.
+     - A5 activation: every `onActivate` passes the activated element's `AnchorRect` (More rows pass the More
+       button's); `expanded`/`hasPopover` reach `aria-expanded`/`aria-haspopup`; a `menu` item's hold, right-click
+       and Shift+F10 call `onItemMenu` once and the click that follows does not also call `onActivate`.
+     - A6 FocusPuck: drag only when `onDragEnd` is supplied; under 10 pt is still a tap; no long-press after the drag
+       starts; snaps to the nearest of the four 02-editor §3.3 corners; calls back only on a change; pointercancel
+       restores; reduced motion is instant; `accessory` moves with the puck and stays outside the button.
+     - A7 dock drag: never starts on a button; needs 24 pt; shows four drop zones; picks the nearest edge; calls
+       back only on a change; pointercancel aborts; the Dragging state passes the `@layout` check.
+     - A8 extra More rows: rendered at every width including 1366+; group placement as specified; the Help group
+       comes last with `editor.moreGroupHelp`; no `slot` field required.
 5. Where you claim a bug, prove it: a failing input, a quoted line, a screenshot path or a short script you ran.
 
 ## Output: `docs/notes/U1-review.md`

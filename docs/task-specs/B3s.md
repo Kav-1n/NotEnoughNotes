@@ -1,0 +1,355 @@
+# B3s — Selection and objects
+
+- **Agent/model:** `claude-sonnet-5-5` (high)
+- **Worktree:** `..\b3s-selection`, new child branch `Kav1n/b3s-selection`
+- **Reviewer:** `gemini-4-carbon` (high), review file `reviews/B3s-review.md`
+- **Date:** 2026-12-07
+- **Depends on:** B1b merged as amended 2026-12-07 (and so B1a, B2, B2w, U1)
+- **Blocks:** B6 (images ride ItemKind transforms and the selection bar), B10 (the SEL-3 Convert-to-Text hook),
+  B3x (stickers save a selection)
+
+Read `docs/task-specs/_build-common.md` and `docs/task-specs/_feature-common.md` first. Their rules apply in full.
+
+## Goal
+Everything that acts on what is already on the page: the lasso and tap-to-select, the real selection state behind
+B1b's stub, the transform box (move, scale, rotate) that bakes on release, recolour and re-weight, the
+`SelectionActionBar`, cut/copy/paste/duplicate/delete across pages and notebooks, shape vertex editing, mixed
+media through `ItemKind`, the canvas context menu and the Escape-chain actions. B3s is the exact continuation of
+B1b item 15 (lasso, selection state, the selection bar, transforms and the transform measure; wave-3a decision 1
+moves them here) and of the selection parts of B1b's B3 Seams bullet and items 16 and 17. Tools, toolbar and
+palettes are B3's; B3s needs none of B3's code.
+
+## Read
+- B1b.md as amended 2026-12-07: items 1–8, 11, 12, 15–17, 21, 23, Seams, rulings and Coordinator amendments;
+  B1a.md §4 (`StrokeData`, codec), §5 (`lassoSelectsStroke`, `lassoAreaFraction`, `bakeTransform`, `shapeSamples`,
+  `ShapeFit`), §7 (colour) and Seams.
+- U1.md §3, §4, §6 (ContextMenu with `topSlot`, Popover, Stepper, overlay host, `closeTopOverlay`, `announce`),
+  Seams, Out of scope, amendments 2–3 and 5–8 (shipped). B2.md §2 (page and notebook accessors, `registerAsset`),
+  §3 (history, multi-doc runs). B2w.md §2, §5.
+- PRD §5.4 (SEL-1–SEL-3), §5.5 (SHP-2 editing), §6.1–§6.3, §7.3. ADR-0002 §5–§9 (§8 transform and lasso
+  rules); ADR-0003 §2, §4, §6 (assets), §7 (history), §9; ADR-0006 §3, §4, §5, §9, §10; ADR-0007 §3–§5, §9.
+- ARCHITECTURE §2, §5, §6.4–§6.6 (as amended 2026-12-07), §9 (`E3`), §10, §11.
+- Design: `screens/04-selection-objects.md` §1, §3 (image bar items only), §4, §5; `03-tool-options.md` §2.4,
+  §3.2; `components.md` D2.1, 2.3 and the global invariants; `tokens.md` §2; `iconography.md`; `ia.md` §8.
+- `docs/notes/A4x.md` follow-ups (transform measure, A4 F8, routed here); `D3-recheck.md` (nothing for B3s).
+- This spec's "Coordinator rulings (2026-12-07)" section, which lists the joint rulings with B3 and B12.
+
+## Allowed paths
+B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07):
+- `src/engine/selection/**` (B1b creates `index.ts` as a typed stub; B3s fills it) and its README.
+- `src/app/editor/selection/**` (B3s's own folder: bar, transform overlay UI, context menu, move-to-page popover,
+  lasso options panel, UI actions).
+- B3s's marked blocks only: `src/app/editor/installs.ts`, `SlotMap` in `src/app/slots/`, `EngineStrings` type and
+  `engineStrings.ts` builder, `src/ui/strings/en.ts`, a new B3s block in `src/app/services/device/keys.ts`, and the
+  B3s blocks that B1b as amended declares in engine `DeviceSettings` plus its adapter and `EngineTopic` /
+  `EngineSnapshots`.
+- `e2e/b3s-*.spec.ts`; new exports (never forks) in `e2e/support/`; `docs/notes/B3s.md`.
+- **Not yours:** `src/engine/tools/**`, `toolbarItems.ts`, `EditorScreen.tsx` chrome binding (B3);
+  `engine/input/config.ts` (read only), router, keymap, gestures, palm (B1b, B12); `src/ink/**` (B1a);
+  `src/model/**` (B2); `src/ui/**` (U1; compose, never fork); text (B5); images and crop (B6); recognition (B10);
+  share and export (B7). No new packages.
+
+## Deliverables
+1. **Selection state and pointer claims (`selection/state.ts`, `selection/claims.ts`; replaces B1b's stub,
+   decision 7).** One selection per engine, on one page. Snapshot for the `selection` topic (immutable,
+   reference-stable): `{ empty, pageId, strokeIds, itemIds, bounds (page pt), kinds, hasInk, shape: ShapeFit |
+   null, phase: 'idle' | 'lasso' | 'transform', filtersActive }`. `SelectionApi` = { `get()`, `set(pageId,
+   strokeIds, itemIds)`, `clear()`, `toMeta()` → `{ pageId, strokeIds, itemIds }` for history meta,
+   `restore(meta)` (drops ids that no longer exist) }, with no pointer or hit-test members. Undo and redo restore
+   the selection from meta (ADR-0003 §7). Changing page, remote deletion of every selected id, or entering
+   read-only clears it. Selecting never writes the document and never adds history.
+   **Pointer claims (J3).** B3s installs one interceptor through
+   `SelectionEnv.setPointerInterceptor(fn: (p: ToolPointer) => PointerClaim | null)`. The router asks it first
+   for every pen and mouse down, and for every 1-finger touch down that the palm shield lets through, in any
+   1-finger mode (`scroll`, `draw`, `nothing`); a claimed contact never reaches the tool or the recogniser. The
+   interceptor returns a claim for: a down on the active selection's box, a handle or a vertex node (move, scale,
+   rotate, vertex drag); with the lasso active, a down anywhere on the page (lasso claim); the next tap after
+   "Move here" (one-shot claim, item 13); otherwise `null`. `PointerClaim` = { `onPointerMove(p)`,
+   `onPointerUp(p)`, `onPointerCancel(p, reason: 'system' | 'palm' | 'lifecycle')` }. Any cancel, including
+   `router.reclassifyAsPalm(pointerId)` and B12's draw-mode handover (a second finger within `handoverMs`), reverts
+   the preview with no history and no announcement (ARCH §9 `E3`).
+2. **Lasso tool (`selection/lasso.ts`; SEL-1; ADR-0002 §8; 03-tool-options §2.4).** Tool id `lasso`, factory in
+   B3s's installs block; its input arrives through the lasso claim, so a pen, a mouse or a 1-finger touch draws
+   the path in the overlay as a 1.5 px dashed `border.accent` line (04 §1.1). On lift: rbush rect query on the
+   path bounds, then B1a `lassoSelectsStroke` (≥ 60% of the spine inside; strokes under 5 samples need any point)
+   and `lassoAreaFraction` ≥ 0.5 for items via `ItemKind.bounds`. Strokes that fail `canRender` or decode (D3)
+   are never selected and never touched. A path shorter than `INPUT_CONFIG.panSlopPt` (8) is a tap at its start
+   point (item 3). Empty result clears. `phase` is `lasso` while drawing; palm cancel or lost capture aborts with
+   no state change (E2, E3). Lasso never calls `strokeEnd`.
+3. **Tap to select (J11).** `selection.selectAt` takes no args and reads `ctx.point` (viewport CSS px; absent →
+   viewport centre). B12's 1-finger tap invokes `text.insertAt` when the Text tool is active, otherwise
+   `selection.selectAt` with `ctx.point` and `source: 'gesture'`; the lasso's short path does the same. Hit test
+   (ADR-0006 §3): topmost item by `ItemKind.hitTest` (tolerance 8 pt = `panSlopPt`), else topmost stroke by
+   `HitTestApi`. On an item, B3s first calls the kind's optional `ItemKind.onTap?(item, at: Point, ctx:
+   ActionContext): boolean` (`at` in page pt); `true` means the kind consumed the tap (for example B5 opening a
+   safe `http:`/`https:`/`mailto:` link or starting to edit an already-selected text box) and B3s does nothing
+   more. Otherwise it selects the hit; a snapped shape stroke shows vertex handles (item 9). On empty canvas it
+   runs `selection.clear` when a selection exists and otherwise does nothing. B3s imports no B5 code.
+4. **Transform box (`selection/transform.ts`; 04 §1.1; ADR-0002 §8).** Bounding box 1.5 px `border.accent` with
+   `bg.selected` 14% fill (`aria-hidden`); 4 corner proportional handles and 4 edge handles (10 pt visuals inside
+   44×44 hit zones), top rotate handle (26 pt pill on a 16 pt stem, 44×44) with a degree badge and magnetic snaps
+   at 0°/90°/180°/270° within `ROTATE_SNAP_DEG` (item 18). Dragging inside the box moves. Every drag is a pointer
+   claim (item 1), for pen, mouse and 1-finger touch. Live preview is an overlay matrix over a lifted bitmap; the
+   selected strokes leave the tiles while lifted (`SelectionEnv.excludeFromTiles`). On release: strokes through
+   `bakeTransform` + `encodeStroke` and `setStroke` with the **same ids**, items through `ItemKind.transform` →
+   `updateItem`, all in **one** `history.run` (one undo step). A cancelled claim restores the box exactly (E3);
+   read-only hides handles.
+5. **Transform measure (ADR-0002 §8, A4 F8; A4x follow-up).** Both, per B0 rules: a CI unit test asserts
+   correctness for 1,000 strokes (bake + encode, same ids, decode equals the baked samples within quantisation),
+   with no timing assertion (ADR-0007 §9: perf is not asserted in `npm run ci`); the pure fixture
+   `transformMeasureFixture(n)` is exported for Q1's `npm run bench`. B3s records local WebKit timings on the
+   harness in its note against the < 20 ms target; over target → note plus KNOWN_ISSUES proposal, never a skip.
+6. **Recolour and re-weight (04 §1 item 4; D2.1).** Bar **Recolor** opens a one-row quick palette above or below
+   the bar: B1a `PEN_PALETTE` for ink, `HIGHLIGHTER_PALETTE` for a highlighter-only selection; applying rewrites
+   the style of selected ink strokes only (text and images untouched; a mixed pen + highlighter selection changes
+   pens only) in one `history.run`. **Stroke width** (bar More, ink only) uses U1 Stepper over the pen quick
+   widths 1/2/4 pt (03-tool-options §2.1), one `history.run` per change; no step size is invented.
+7. **SelectionActionBar (`app/editor/selection/SelectionActionBar.tsx`; D2.1; 04 §1).** Fill `b3s.selectionBar`
+   of the slot `editor.overlay`. Lavender Glass, 52 pt (48 compact), max `min(460px, 100vw − 40px)`, 14 pt above
+   the box (04 §1 wins over D2.1's 12 pt; V1 aligns D2.1), flips below within 136 pt of the top, clamps ≥ 20 pt
+   from every edge and ≥ 24 pt from the bottom (pure `placeSelectionBar`); fades to 0 with
+   `pointer-events: none` while transforming. `role="toolbar"`, name `selection.barLabel`, roving arrow focus,
+   Tab from the canvas enters it. Items map to action ids and render only when the action exists (like
+   `toolbarItems`): Cut `edit.cut`, Copy `edit.copy`, Duplicate `edit.duplicate`, Recolor `selection.recolor`
+   (ink), Convert to Text `selection.convertToText` (**SEL-3 hook**, B10 registers; group `edit`, no shortcut,
+   enabled when the selection has ink), More: Share as image `selection.shareImage` (B7), Move to page…, Move
+   here, Stroke width, Rotate 90°, Size (the item 16 ids), Crop (`image.crop`, B6, images only), Delete
+   `edit.delete` in `status.danger`. Bring Forward/Send Backward (P1) is not built: strokes are never reordered
+   (ADR-0003 §2).
+8. **Clipboard (`selection/clipboard.ts`; SEL-2).** Module-level within the tab, survives page and notebook
+   switches (`resetClipboard()` for tests): `{ version: 1, sourceNotebookId, sourcePageId, bounds, strokes:
+   StrokeData[] (relative to bounds), items: { kind, record (JSON clone), blobRefs: string[] }[] }`. Copy also
+   writes a transparent PNG of the selection to the system clipboard via `ClipboardItem` inside the user gesture
+   (`SelectionEnv.renderSelection`); WebKit support is unverified (Chromium E2E only; KNOWN_ISSUES has the entry;
+   H1 checks on a real iPad). A failed PNG write is silent; the internal copy never fails silently. **Paste**
+   (`edit.paste`, no args): at `ctx.point` when present; otherwise offset by `PASTE_OFFSET_PT` from the source
+   position on the source page, or at the viewport centre for a cross-page paste; clamped to the page. Every
+   stroke gets a new id from `ids` and `createdAt` = `hlc.now()` in source order; items get new ids via
+   `createItem`. Same notebook: one `history.run`. Other notebook: each item kind's
+   `prepareClone?(item, { notebookId, registerAsset })` runs first so blobs are registered in the target (D5); a
+   kind without the hook, or not registered, is skipped with `selection.pasteSkipped`; if any `prepareClone`
+   rejects, the whole paste aborts with a status message and writes nothing; then one run. Never a partial
+   write. The pasted content becomes the selection. **Cut** = copy + delete in one run. **Duplicate** (⌘D) skips
+   the clipboard, offsets by `PASTE_OFFSET_PT`. **Delete**: `deleteStroke` and `deleteItem` (tombstone) in one
+   run. **Move to page…**: U1 Popover with a Stepper of page numbers. Before the run, B3s loads the target page
+   through B1b's page API and awaits its attachment to the notebook history; then delete + write with new ids in
+   one multi-doc `history.run` (B2's run folds the `stack-item-added` events of every attached manager into one
+   entry, B2.md §3). One undo restores both pages; one redo re-applies both. The target is the page's top-left
+   area at the same offset.
+9. **Shape vertex editing (`selection/shapeEdit.ts`; SHP-2 editing, P1; 04 §4).** A selected stroke with a
+   `shape` (line, polyline, triangle, rectangle, polygon) shows 12 pt vertex nodes (44×44 hit zones); a vertex
+   drag is a pointer claim (item 1) that snaps the edge to 0°/45°/90° with dashed guides (B1a `snapAngle`) and on
+   release rewrites the stroke under the same id from `shapeSamples` of the edited fit in one `history.run`.
+   Ellipses get the transform box only.
+10. **Mixed media.** Every non-stroke object goes through `ItemKind` only (`bounds`, `hitTest`, `transform`, and
+    the optional `prepareClone?` and `onTap?` of the ARCH §6.5 amendment); B3s imports no B5 or B6 code. Items
+    whose kind is not registered are left alone and unselectable (D3 spirit).
+11. **Canvas context menu (`menu.context`; 03-tool-options §3.2; ADR-0006 §3).** UI action from B3s's overlay
+    fill; opens U1 ContextMenu at `ctx.point` (absent → viewport centre). U1's `topSlot` holds the pill "Open
+    Radial Palette" (`palette.radial`, B3). Rows: Paste (`edit.paste`), Insert Text Box (`text.insertAt`, B5),
+    Insert Image (`image.insert`, B6), Add Page (`page.insertAfter`, B4), Paper & Template
+    (`page.paperTemplate`, B4). The menu passes its opening point as `ctx.point` to the pill and every row it
+    invokes. Each renders only when its id is registered; disabled ones are `aria-disabled`.
+    `touch.longPress1` → `menu.context` is B12's default binding (ADR-0006 §3); B3s only registers.
+12. **Escape chain and keyboard (decision 4; 04 §5; J12).** `selection.cancel`: enabled only while `phase` is
+    `lasso` or `transform`; aborts with no history. `selection.clear`: enabled while a selection exists; clears and
+    announces `selection.cleared` politely, focus back to the canvas. Neither declares Escape. Arrow nudge 1 pt,
+    Shift+Arrow 10 pt, each nudge one `history.run` (key repeat coalesced into one entry per held key through
+    `history.group`). Each chord is declared by exactly one action; with no selection a nudge is disabled, and a
+    disabled match does nothing and does not call `preventDefault`, so the browser default runs. B12's keymap
+    never runs bare navigation keys (arrows, Home, End, PageUp/PageDown, Space, Enter) while focus is inside a
+    composite widget or a native input, so nudges never fight the toolbar's or the bar's roving focus.
+13. **Single-pointer alternatives (WCAG 2.5.7).** Move: More → "Move here" arms a one-shot claim (item 1) for the
+    next canvas tap, which invokes `selection.moveTo` with that tap as `ctx.point` and places the box's centre
+    there (`selection.moveHerePrompt` announced); plus Move to page…. Scale: More → Size Stepper (percent, step
+    `SIZE_STEP_PCT`). Rotate: More → Rotate 90° left/right (the snap angles of 04 §1). Vertex drag: tap a node,
+    then tap the target. All 44×44, all keyboard reachable.
+14. **Lasso options panel (03-tool-options §2.4).** Fills B1b's `editor.toolOptionsPanel` slot (`{ toolId,
+    close() }`) for `lasso`: description, P1 filter switches Handwriting, Typed Text, Images (all on); the Study
+    Tape row is B3x's. Stored in the device key `selection.lassoFilters` (`{ handwriting, typedText, images }`,
+    validated, default all true) in B3s's new `keys.ts` block, read through engine `DeviceSettings`
+    `lassoFilters` / `setLassoFilters`. Any filter off → the lasso action's dynamic `icon` becomes `lasso-select`
+    and `filtersActive` is true; B3's toolbar item draws its dot from that snapshot field.
+15. **Read-only (D4).** Lasso, tap-select, copy, Share as image work; every writing action reports `enabled`
+    false and its control is `aria-disabled`; handles and vertex nodes are not drawn and claim nothing.
+16. **Actions (decisions 3, 4, 6; ADR-0006 §5).** Engine ones register in `engine/selection/index.ts`, UI ones in
+    the one app-wide registry (ARCH §6.6) from the overlay fill. None is `inEditable`; `displayOnly` unset; none
+    declares Escape. Positional actions read `ctx.point` and never take the point in `args`. Unit-tested:
+
+    | Id | Group | Title key | Shortcut | Enabled / checked / args |
+    |---|---|---|---|---|
+    | `tool.select:lasso` | tools | `editor.toolLasso` | `L` | checked when active |
+    | `edit.cut` | edit | `selection.cut` | `⌘X` | selection, writable |
+    | `edit.copy` | edit | `selection.copy` | `⌘C` | selection (read-only too) |
+    | `edit.paste` | edit | `selection.paste` | `⌘V` | clipboard non-empty, writable; reads `ctx.point` |
+    | `edit.duplicate` | edit | `selection.duplicate` | `⌘D` | selection, writable |
+    | `edit.delete` | edit | `selection.delete` | `Backspace` | selection, writable |
+    | `edit.selectAll` | edit | `selection.selectAll` | `⌘A` | page has selectable content |
+    | `menu.context` | edit | `editor.contextMenu` | — | always; reads `ctx.point` |
+    | `selection.cancel` | edit | `selection.cancel` | — | `phase` lasso or transform |
+    | `selection.clear` | edit | `selection.clear` | — | selection non-empty |
+    | `selection.selectAt` | edit | `selection.select` | — | always; reads `ctx.point` |
+    | `selection.nudge:<dir>` | edit | `selection.nudge` | Arrow keys | selection, writable |
+    | `selection.nudgeFar:<dir>` | edit | `selection.nudge` | Shift+Arrow | selection, writable |
+    | `selection.recolor` | edit | `selection.recolor` | — | ink selected; `{ color }` |
+    | `selection.reweight` | edit | `toolOptions.width` | — | ink selected; `{ width }` |
+    | `selection.moveTo` | edit | `selection.moveHere` | — | selection, writable; reads `ctx.point` |
+    | `selection.moveToPage` | edit | `selection.moveToPage` | — | > 1 page; `{ pageId }` |
+    | `selection.rotate90` | edit | `selection.rotateLeft`/`Right` | — | `{ dir: 'left' \| 'right' }` |
+    | `selection.scale` | edit | `selection.size` | — | `{ percent }` |
+
+    `<dir>` is `left|right|up|down`. Hooks registered by others: `selection.convertToText` (B10; group `edit`, no
+    shortcut, enabled when the selection has ink), `selection.shareImage` (B7), `image.insert` and `image.crop`
+    (B6), `text.insertAt` (B5; reads `ctx.point`), `page.insertAfter` (reads `ctx.point`) and
+    `page.paperTemplate` (B4).
+17. **Strings (S6).** Reuse `ia.md` §8: `editor.toolLasso`, `selection.cut`, `copy`, `duplicate`, `recolor`,
+    `convertToText`, `shareImage`, `moveToPage`, `delete`, `crop`, `toolOptions.lassoFilterTitle`,
+    `toolOptions.width`, `editor.more`, `editor.radialPalette`, `editor.addPage`, `editor.paperTemplate`,
+    `editor.toolText`, `editor.toolImage`, `common.*`. New keys go in B3s's `en.ts` `// src:` block, each citing
+    the design section that gives the copy: the table's new title keys (`selection.paste`, `selectAll`, `cancel`,
+    `clear`, `select`, `nudge`, `moveHere`, `rotateLeft`, `rotateRight`, `size`, `editor.contextMenu`) plus
+    `selection.cleared` ("Selection cleared", 04 §5), `selection.barLabel` ("Selection actions", D2.1),
+    `selection.moveHerePrompt`, `selection.pasteSkipped`, `selection.pasteFailed`, `selection.degrees`
+    (`{value}`), `toolOptions.lassoTitle`, `lassoDescription` (03 §2.4 copy), `lassoHandwriting`,
+    `lassoTypedText`, `lassoImages`, `editor.insertTextBox`, `editor.insertImage` (context-menu fallback labels).
+    Where no design doc gives copy, use the shortest plain label and list the key in the note for V1.
+18. **Constants (`engine/selection/constants.ts`).** Each commented "provisional; Q1 tunes":
+    `ROTATE_SNAP_DEG = INPUT_CONFIG.angleLockToleranceDeg` (5; the same tolerance, imported rather than repeated),
+    `PASTE_OFFSET_PT = 16`, `SIZE_STEP_PCT = 10`.
+
+## Seams with parallel and later tasks
+- **Uses (B1b as amended 2026-12-07).** `engine/selection/index.ts` `installSelection(env: SelectionEnv):
+  SelectionInstall | null`, called from `createEngine`; `null` keeps the empty stub. `SelectionEnv` = { `tools`,
+  `actions`, `history`, `hit`, `overlay`, `camera`, `pages`, `items: ItemKindRegistry`, `model` (page and
+  notebook accessors), `ids`, `hlc`, `clock`, `strings`, `status`, `emit(topic)`,
+  `setPointerInterceptor(fn: (p: ToolPointer) => PointerClaim | null): Unsubscribe`,
+  `excludeFromTiles(pageId, ids): Unsubscribe`, `renderSelection(ids, scale): Promise<Blob>` (over B1b's render
+  code) }; `PointerClaim` as item 1, cancel reasons as ARCH §6.5 `Tool`; `router.reclassifyAsPalm(pointerId)`
+  calls `claim.onPointerCancel(p, 'palm')`. `SelectionInstall` = { `selection: SelectionApi`, `destroy()` };
+  `SelectionApi` = { `get`, `set`, `clear`, `toMeta`, `restore` }. The B3s blocks: `installs.ts` (lasso factory;
+  fills `b3s.selectionBar`, `b3s.transformUi`, `b3s.contextMenu` of `editor.overlay`, and
+  `editor.toolOptionsPanel` for `lasso`), `EngineStrings`, engine `DeviceSettings` + adapter (`lassoFilters`,
+  `setLassoFilters`). SlotMap `editor.overlay` props `{ engine: Engine; notebookId: string; widthClass:
+  WidthClass; hand: WritingHand }` and `editor.toolOptionsPanel` `{ toolId: string; close(): void }`; fills read
+  state through `engine.subscribe` / `engine.getSnapshot` and run actions through
+  `useServices().actions.invoke(id, ctx, args?)`. `INPUT_CONFIG` (`panSlopPt`, `angleLockToleranceDeg`) read
+  only. If B1b ships a different name, B3s uses the shipped name and records the mapping in its note.
+- **B2:** page and notebook accessors, `registerAsset`, and `history.run` folding every attached manager's
+  `stack-item-added` events into one entry (B2.md §3). **B2w:** B3s's new `keys.ts` block
+  (`selection.lassoFilters`). **U1:** no change; ContextMenu `topSlot`, Popover, Stepper as shipped.
+- **ItemKind (ARCH §6.5 amendment by the coordinator):** `prepareClone?(item: ItemRecord, target: { notebookId,
+  registerAsset }): Promise<ItemRecordInput>` (item 8) and `onTap?(item, at: Point, ctx: ActionContext): boolean`
+  (item 3).
+- **B3 (parallel):** maps the `lasso` toolbar row and radial slot to `tool.select:lasso`; draws the filter dot
+  from the `selection` snapshot's `filtersActive`; registers `palette.radial` for the context menu pill. No
+  imports either way.
+- **B12 (parallel):** binds the 1-finger tap (`text.insertAt` with the Text tool, else `selection.selectAt`) and
+  `touch.longPress1` → `menu.context`; its router-side palm shield and draw-mode handover (rule 8) reclassify a
+  claimed 1-finger contact as palm; its keymap enforces one action per chord, never runs bare navigation keys
+  inside composite widgets or native inputs, and adds the chord-uniqueness test; Escape chain per decision 4. No
+  imports either way.
+- **B4:** `page.insertAfter` (reads `ctx.point`), `page.paperTemplate`. **B5:** text `ItemKind` with `onTap?`,
+  `text.insertAt` (reads `ctx.point`), `text.stopEditing` between `selection.cancel` and `selection.clear`.
+- **Later:** B6 image `ItemKind` + `prepareClone?`, `image.insert`, `image.crop`; B10 `selection.convertToText`
+  reading the `selection` snapshot; B7 `selection.shareImage`; B3x stickers from the clipboard shape and the
+  Study Tape filter row; Q1 the item 18 constants.
+
+## Tests
+- **Unit (Vitest):** lasso thresholds (60% / 59.9% spine, 4- and 5-sample strokes, items 0.5 / 0.49 area);
+  D3 strokes unselectable; tap path just under / at `panSlopPt`; tap picks topmost item over stroke;
+  `selection.selectAt` reads `ctx.point` (and the viewport centre without one), `onTap?` returning `true` stops
+  selection, empty canvas clears only when a selection exists; transform bake keeps ids, one `history.run`, rbush
+  updated; recolour (mixed → pens only, highlighter-only palette) and re-weight one run, text untouched;
+  clipboard: new ids, new `createdAt` in order, relative coordinates, paste at `ctx.point`, same-page offset,
+  cross-page viewport centre, clamp; cross-notebook with fake kinds with and without `prepareClone?`, and one
+  whose `prepareClone?` rejects (nothing written, status shown); delete tombstones; Move to page: one undo
+  restores both pages and one redo re-applies both, target attached before the run; read-only; nudges disabled
+  without a selection; `placeSelectionBar` clamps; every action's declared values (no positional `args`); Escape
+  actions' enabled rules; undo restores the selection; constants file values.
+- **Pointer claims (fake router):** pen, mouse and 1-finger touch downs on the box, a handle and a vertex node
+  return claims; lasso active → claim anywhere on the page; "Move here" claims exactly the next tap; elsewhere
+  `null`; `onPointerCancel(p, 'palm' | 'system' | 'lifecycle')` mid-drag restores the box and selection exactly,
+  with no history entry and no announcement.
+- **fast-check (ADR-0007 §3):** undo∘redo is identity for random transforms, pastes and deletes; bake round-trip
+  stays within codec quantisation; `placeSelectionBar` stays inside the safe area for any box and viewport.
+- **Invariants:** `E2: lasso and transform end on blur, hidden and lost capture`; `E3: palm cancel rolls back
+  lasso and transform` (pen and touch claims); `D3: undecodable strokes are never selected or rewritten`; `D4:
+  read-only never writes from selection actions`; `D5: pasted image blobs are registered before the item is
+  written`.
+- **Transform measure:** item 5 (CI correctness test; local timing in the note; fixture for Q1).
+- **E2E (Playwright, B0 projects, `drawPenStroke`, `fingerDrag`, seeded strokes and a fake item kind), port 5882
+  (`$env:E2E_PORT = 5882`):** `[SEL-1]` loop selects ink and items with pen and finger, move/scale/rotate with the
+  degree badge, recolour, re-weight, one undo each; `[SEL-2]` bar and ⌘X/⌘C/⌘V/⌘D/Backspace on the same page,
+  another page and another notebook, PNG on the system clipboard (Chromium only); `[SEL-3]` the bar item appears
+  only when a fake `selection.convertToText` is registered; `[SHP-2]` vertex drag snaps, one undo (P1); context
+  menu rows and pill render only for registered ids, Paste lands at the menu's point; 2.5.7 paths (Move here,
+  Size, Rotate 90°); keyboard: Tab into the bar, nudge, Escape announces "Selection cleared"; axe light and dark
+  on the bar, popovers and menu; `@layout` bar clamp at 320/507/744/1024/1366.
+- **Coverage:** `src/engine/**` 75/65, `src/app/**` 60/50 (ADR-0007 §4). Editor chunk stays ≤ 250 KB gz.
+
+## Out of scope
+Pens, erasers, shapes creation, toolbar, radial palette, Focus Mode (B3); text boxes and `text.*` (B5); images,
+crop and image insert (B6); Convert-to-Text recognition (B10); Share as image (B7); tape, zoom box, stickers and
+the Study Tape filter (B3x); router, keymap, gestures, palm, Space pan (B1b, B12); Bring Forward/Send Backward
+(needs reorderable items; not for strokes); Lock/Unlock (not in PRD, 04 §1).
+
+## Acceptance checklist
+- [ ] Deliverables 1–18 present; `npm run ci`, `check:bundle`, fast-check and coverage green.
+- [ ] Transforms keep ids and are one undo step; paste mints ids and `createdAt`; no partial cross-notebook write.
+- [ ] Pointer claims cover pen, mouse and touch; every cancel reverts with no history; `SelectionApi` has no
+      pointer members.
+- [ ] Positional actions read `ctx.point`; bar, context menu and pill render items only for registered ids;
+      nothing declares Escape.
+- [ ] E2, E3, D3, D4, D5 tests named exactly; transform measure test present and timings in the note.
+- [ ] All E2E pass on webkit-landscape, webkit-portrait, chromium-landscape, `@layout`, `@desktop` (port 5882).
+- [ ] Every drag has its single-pointer alternative; 44×44 targets; portrait, landscape and Split View widths.
+- [ ] New keys carry `// src:`; device keys only in B3s's block; no B3, B5, B6 or B12 imports; no U1 fork.
+
+## Hand-off extras
+The `selection` snapshot and `SelectionApi` as shipped; B1b's shipped names with any mapping; the clipboard shape;
+the `prepareClone?` and `onTap?` contracts for B5 and B6; the bar item map for B10 and B7; transform timings; the
+item 18 constants for Q1; the WebKit `ClipboardItem` result; the string keys without design copy (for V1).
+
+## Coordinator rulings (2026-12-07)
+- S1/J3: one pointer seam, `setPointerInterceptor` with `PointerClaim`; `SelectionApi` has no pointer members.
+- S1/J9: slots `editor.overlay` and `editor.toolOptionsPanel` with fixed props; actions via the one registry.
+- S1/J10: `selection.selectAt`, `selection.moveTo`, `edit.paste` and `menu.context` read `ctx.point`.
+- S1/J8: B3s emits no gesture events.
+- S3: pre-split owner names are fixed by the coordinator; this spec cites wave-3a decision 1.
+- S4: all drafted B3s ids accepted; hooks by B10, B7, B6, B5 and B4 as item 16.
+- S5: `ItemKind.prepareClone?` accepted; no hook → skipped; any rejection aborts the paste, nothing written.
+- S6: new keys in B3s's `en.ts` `// src:` block; keys without design copy listed for V1.
+- S7: E2E port 5882; reviewer `gemini-4-carbon` (high).
+- B3s-1: one page per selection; mixed recolour changes pens only; highlighter-only shows `HIGHLIGHTER_PALETTE`.
+- B3s-2: module-level clipboard within the tab; cross-notebook paste per S5.
+- B3s-3: Move to page is one multi-doc run after the target page is attached; one undo and one redo cover both.
+- B3s-4: transform measure is a CI correctness test plus the Q1 fixture; local WebKit timings in the note.
+- B3s-5: `ROTATE_SNAP_DEG`, `PASTE_OFFSET_PT`, `SIZE_STEP_PCT` in `engine/selection/constants.ts` (item 18).
+- B3s-6: bar 14 pt above the box, flips below within 136 pt of the top; V1 aligns D2.1.
+- B3s-7: the radial pill renders in U1 ContextMenu's `topSlot`.
+- B3s-8: B3s owns the selection paths of B1b item 15; `selection.lassoFilters` in a new B3s `keys.ts` block.
+- B3s-9: `ClipboardItem` PNG on WebKit unverified; Chromium E2E only; failed PNG silent, internal copy never.
+- B3s-10/J3: claims for pen, mouse and 1-finger touch; any cancel reverts with no history or announcement.
+- B3s-11/J10: positional ids take no point in `args`; the context menu passes its point to every row.
+- B3s-12/J11: tap routing via `selection.selectAt`, `ItemKind.onTap?` first, empty canvas clears.
+- B3s-13/J12: one action per chord; disabled match does nothing and skips `preventDefault`; no fall-through.
+- J11: B3s registers `menu.context` for B12's `touch.longPress1` binding; B12 binds and invokes.
+- No cross-imports: B3, B3s and B12 meet only through action ids, B1b types and slots, `prefs` and device keys.
+
+## Wave-1/2 names used
+- B1a §4, §5, §7: `StrokeData`, `encodeStroke`, `decodeStroke`, `canRender`, `strokeBounds`, `strokeSpine`,
+  `lassoSelectsStroke`, `lassoAreaFraction`, `bakeTransform`, `shapeSamples`, `ShapeFit`, `snapAngle`,
+  `PEN_PALETTE`, `HIGHLIGHTER_PALETTE`; geometry `Matrix`, `applyMatrix`, `multiplyMatrix`, `invertMatrix`,
+  `pointInPolygon`, `Point`, `Rect`, `Unsubscribe`.
+- B1b items 6–8, 11, 12, 15–17, 21, 23 (as amended 2026-12-07): `ToolContext`, `Tool`, `ToolPointer`,
+  `ToolRegistry`, `ActionRegistry` (`register`, `changed`), `Action` (`icon`), `ActionContext` (`point`,
+  `source`), `HitTestApi`, `OverlayApi`, `CameraApi`, `PagesApi`, `SelectionApi`, `SelectionEnv`,
+  `SelectionInstall`, `installSelection`, `PointerClaim`, `reclassifyAsPalm`, the `selection` topic,
+  `ItemKindRegistry`, `history.run`/`group`, `HistoryBusyError`, `INPUT_CONFIG` (`panSlopPt`,
+  `angleLockToleranceDeg`), `renderPageToCanvas`, `EngineStrings`, `DeviceSettings`.
+- B2 §2, §3: page accessor `item`, `items`, `createItem`, `updateItem`, `deleteItem`, `setStroke`,
+  `deleteStroke`; notebook `registerAsset`; item `frame`; multi-doc `history.run`. ARCH §6.5: `ItemKind`
+  (`bounds`, `hitTest`, `transform`, `prepareClone?`, `onTap?`), `ItemRecord`, `ItemRecordInput`.
+- U1: ContextMenu (`topSlot`), Popover, Stepper, Switch, `closeTopOverlay`, `announce`, `registerSlotFill`,
+  `SlotMap`, `t`, `useServices`, `WidthClass`, `WritingHand`. Scaffold: `drawPenStroke`, `fingerDrag`,
+  `waitForAppReady`, `expectNoAxeViolations`, `EDITOR_ROUTE_ENTRY`.

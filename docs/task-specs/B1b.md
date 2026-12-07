@@ -2,8 +2,8 @@
 
 - **Agent / model:** Antigravity `claude-opus-5-5` (high) · **Worktree:** new child branch `b1b-engine` of
   `Kav1n/feat-notenoughnotes-ipad-app` · **Reviewer:** `gemini-4-carbon` (high) (`reviews/B1b-review.md`)
-- **Date:** 2026-12-06, amended 2026-12-07 (coordinator rulings) · **Depends on:** B1a, B2, U1 (after B0t) and B2w
-  merged · **Blocks:** B3, B4, B5, B12 (wave 3a), B6, B8 (wave 3b), Q1
+- **Date:** 2026-12-06, amended 2026-12-07 (coordinator rulings; B11w rulings, see the end) · **Depends on:** B1a,
+  B2, U1 (after B0t) and B2w merged · **Blocks:** B3, B4, B5, B12 (wave 3a), B6, B8 (wave 3b), Q1
 
 Read `docs/task-specs/_build-common.md` and `docs/task-specs/_feature-common.md` first. Their rules apply in full.
 
@@ -25,7 +25,7 @@ by named tests, wave-2 siblings (B9, B11, B14) are untouched, and B3/B12 fill th
    (thresholds and the `pointercancel` rule), §3, §5, §6, §7, §8, §9, §10, §11. **ADR-0003** §2–§3 (page, stroke and
    item records, codec bytes), the history parts of §6–§7, §9 (device-only state). **ADR-0007** §4–§6, §9.
 3. **PRD** §5.3 INK-1, INK-2, INK-3, INK-9; §5.2 PAGE-1 (zoom range, overscroll, round-trip numbers only); §5.12
-   HIST-1; §5.14 GEST-1 (2-finger pan and pinch only); §7.1; §7.3; §9 (1-finger default).
+   HIST-1; §5.14 GEST-1 (2-finger pan and pinch only); §7.1; §7.3; §11 (1-finger default).
 4. **Specs:** `B1a.md` §1–§7 and its Seams (B1b bullet); `B2.md` §1–§3, §5, §7 and its Seams; `U1.md` §1, §5, §6,
    §9, §10, §12, §13, Seams and D3 re-check items 4–6; `B2w.md` §2, §4, §5, §7 and its Seams; `reviews/B0-fix.md`
    items 3 and 4; `docs/notes/A4x.md` "Follow-ups for build specs" (B1b bullet; every item is in this spec).
@@ -42,7 +42,8 @@ by named tests, wave-2 siblings (B9, B11, B14) are untouched, and B3/B12 fill th
   afterwards (ARCH §2 as amended).
 - `src/app/editor/**`; `src/harness/**`; B1b's seam lines in `src/app/compose.ts` (the editor `registerScreen` line
   and composition step 3) and B1b's owner block of `AppServices` in `src/app/services/`; B1b's block in
-  `src/app/services/device/keys.ts`; B1b's block in `src/ui/strings/en.ts` (`_build-common.md` "Shared files").
+  `src/app/services/device/keys.ts`; B1b's block in `src/ui/strings/en.ts` (`_build-common.md` "Shared files"); B1b's
+  owner block in U1's `SlotMap` (`src/app/slots/`, U1 Deliverable 16; never the registry itself).
 - `e2e/editor-*.spec.ts`; additions (new exports, never forks) in `e2e/support/pen.ts`, `fingers.ts` and a new
   `e2e/support/editor.ts`; `src/engine/README.md`, `src/harness/README.md` (replace the stale "B1"/"B1+" owners);
   `docs/notes/B1b.md`.
@@ -109,7 +110,7 @@ by named tests, wave-2 siblings (B9, B11, B14) are untouched, and B3/B12 fill th
    tool | gesture | palm | cancelled. Client → viewport → page pt; builds B1a `PointerReading`s and forwards
    `caps.twistSeen`. Pen → active tool; pen-down ends touch gestures; touches are ignored while the pen is down,
    hovering or in the `penLockoutMs` cooldown. Mouse: left = tool (mouse as pen on desktop), middle = pan. Touch:
-   1 finger is ignored until B12 (PRD §9 default Scroll is B12's); 2 fingers → recogniser. `data-pen-active="true"`
+   1 finger is ignored until B12 (PRD §11 default Scroll is B12's); 2 fingers → recogniser. `data-pen-active="true"`
    on the editor root while the pen is down plus `penLockoutMs` (02-editor §3.2). The first pen event calls
    `device.markPenSeen()`.
 8. **Lifecycle safety (E2) and contact tokens (E4).** `blur`, hidden (via `bridge.onVisibility`) and
@@ -146,7 +147,9 @@ by named tests, wave-2 siblings (B9, B11, B14) are untouched, and B3/B12 fill th
     `createEngineDeviceSettings(device)`, mapping B2w's store (B2w §5) to the engine `DeviceSettings` and clamping
     `palm.*` to config. B1b's keys.ts block adds `editor.lastView: Record<notebookId, {pageId, zoom, topPt,
     openedAt}>`, bounded to the 200 most recently opened notebooks (oldest `openedAt` dropped on write; purged
-    notebooks dropped too); written when the viewport settles, on hidden and on destroy; `?page=` wins on open. Back
+    notebooks dropped too); written when the viewport settles, on hidden and on destroy; `?page=` wins on open. When
+    `?page=` equals `editor.lastView[notebookId].pageId`, the stored `zoom` and `topPt` apply too, so a silent OAuth
+    renewal (B11w) or a reload comes back to the exact view; a different page opens as `?page=` alone does. Back
     to the library and reopening restores the exact view.
 15. **Spatial index and the selection boundary.** One rbush per loaded page indexing `strokeBounds` + 1 device px;
     `rbush.d.ts` shim typed for the members used plus a type test (no new package). B1b ships `HitTestApi` (point and
@@ -175,17 +178,24 @@ by named tests, wave-2 siblings (B9, B11, B14) are untouched, and B3/B12 fill th
     previousTool, presets (B3); addPage, page pill, pageNavigator, zoom stepper (B4; page navigation then moves to
     the pill); text (B5); record (B6/B8); share (B7); focus (B12). `aria-keyshortcuts` from the registry. Read-only:
     drawing items `aria-disabled`, scroll and zoom stay.
+    **Sync slots (B11w rulings):** B1b's `SlotMap` owner block declares `editor.documentPill.sync`
+    `{ presentation: 'chipShort' | 'chipFull' | 'icon' }`, `editor.more.statusRow` `{}` and `editor.banner`
+    `{ notebookId }`. `EditorScreen` passes
+    `syncSlot={(p) => <Slot name='editor.documentPill.sync' presentation={p} />}`
+    and `statusRow={<Slot name='editor.more.statusRow' />}` to `EditorChrome`, plus statusStore's `syncState` as its
+    `syncState` prop (U1 picks the presentation and the compact More badge; B1b never recomputes width rules).
 18. **A11y and zoom prevention.** The skip link `a11y.skipToPage` focuses the canvas region, which has
     `tabindex="-1"` and is no Tab stop (m8, n1); pages are `role="img"` labelled with `editor.pageLabel` (PRD §7.3).
     The editor uses U1's single `main` and its id. Page zoom is prevented only inside `.viewport` (`touch-action:
     none`, gesture*, ctrl-wheel), never through the viewport meta (ADR-0006 §7); the library and settings keep
     browser zoom. `bridge.setEdgeDeferral('bottom')` while open, reset on destroy (ADR-0006 §8).
 19. **Banner, trash and purge.** Read-only (`docs.isReadOnly`, D4) shows U1 `SafetyBanner` with
-    `state.readOnlyBanner`, `state.readOnlyBody`, `state.checkUpdate` (ARCH §8). `purgeWatch.ts` is the permanent
-    mechanism: it observes `services.library.accessor` and checks B2 `isTrashed`/`isPurgeValid` for the open
-    notebook. A sibling tab's `markPurged` + `flush()` broadcasts `lib` on `nen-docs`, and sync applies arrive the
-    same way, so one path covers this tab, other tabs and devices. On trash or purge: `engine.destroy()` (queued
-    writes commit), `router.navigate` to the library with replace, then a polite announcement
+    `state.readOnlyBanner`, `state.readOnlyBody`, `state.checkUpdate` (ARCH §8). The banner area also renders
+    `<Slot name='editor.banner' notebookId={id} />` beside it (B11w's quarantine banner fills it). `purgeWatch.ts` is
+    the permanent mechanism: it observes `services.library.accessor` and checks B2 `isTrashed`/`isPurgeValid` for
+    the open notebook. A sibling tab's `markPurged` + `flush()` broadcasts `lib` on `nen-docs`, and sync applies
+    arrive the same way, so one path covers this tab, other tabs and devices. On trash or purge: `engine.destroy()`
+    (queued writes commit), `router.navigate` to the library with replace, then a polite announcement
     (`editor.closedTrashed` or `editor.closedPurged`). An unknown notebook id goes to the library with
     `editor.notFound`. B1b imports nothing from B9.
 20. **`touchModified` cadence (B2 §2: "cadence is B1b's").** On the first local edit after open, then on hidden and
@@ -215,6 +225,9 @@ by named tests, wave-2 siblings (B9, B11, B14) are untouched, and B3/B12 fill th
   **B4:** backgrounds, `renderPageToCanvas`, page pill and zoom stepper (More keeps the Zoom row as the second
   place, 02-editor §6). **B5:** `ItemKind` dom layer. **B6:** `recordingClock`. **B8, Q1:** traces and
   `npm run bench` reuse `traces/` and the harness; Q1 reviews the provisional zoom constants.
+- **B11w (wave 3a):** fills `editor.documentPill.sync`, `editor.more.statusRow` and `editor.banner` from its
+  composition step 6 and sets statusStore's `syncState`; it relies on item 14's camera rule for silent renewal.
+  B1b imports nothing from `src/app/sync/**`.
 - **Coordinator post-merge check (B1b + B9):** open a notebook from the library, Back restores the exact library
   view and reopening restores the editor view; a purge in a sibling tab closes the editor.
 
@@ -224,7 +237,11 @@ by named tests, wave-2 siblings (B9, B11, B14) are untouched, and B3/B12 fill th
   `E4: releases contact on <exit>`; config clamp boundaries on both sides; registries (dupes throw in dev);
   `rbush.d.ts` type test; registries/actions import-graph test (no core); adapter clamping; `editor.lastView` bound
   at 200; purge watcher (trash, purge, sibling `createTestServices` sharing the IDB factory and broadcast);
-  stroke-end filters (registration order, first `true` wins, a consumed stroke commits nothing, no wet ink left).
+  stroke-end filters (registration order, first `true` wins, a consumed stroke commits nothing, no wet ink left);
+  `editor.lastView` camera rule (`?page=` matching the stored `pageId` restores `zoom` and `topPt`; a non-matching
+  `?page=` does not); the three sync slots (a test fill appears in DocumentPill at ≥ 507 pt with the presentation
+  U1 passes, as the first More row at compact, and in the banner area with the right `notebookId`); statusStore's
+  `syncState` reaches `EditorChrome`.
 - **fast-check:** camera screen↔page round-trip < 0.01 pt (PAGE-1); undo∘redo through the engine restores the doc.
 - **Invariants:** `E1` recording-context draw calls equal for wet and committed; `E2` blur, hidden and lost capture
   end strokes as cancel; `E4` above; `D4` read-only never writes.
@@ -285,8 +302,21 @@ composition step 3 (ARCH §5, §6.4–§6.6 amended), so B12's scribble-to-erase
   `oneFingerMode`, `palm.*`, `hoverPreview`, `handedness`, `penSeen`, `createTestServices`, `window.__nen.services`
   (`seedNotebook`, `snapshot`, `failNextTx`, `clearFaults`).
 - U1: `registerScreen` (§9), `t` and en.ts blocks (§1), `EngineStrings` slot (§1, Seams), `isIconName` (§2),
-  `ToolbarItem`, `onActivate`, `FocusPuck`, `EditorChrome`, `overflowFor` (§6), `useWidthClass` (§7), `statusStore`,
-  `SafetyBanner` (§5), `AppBoot` (§10), `announce`/`useAnnounce` (§10), `NenTestHooks` (§13), `PlatformBridge`
+  `ToolbarItem`, `onActivate`, `FocusPuck`, `EditorChrome` (with its `syncState` prop), `overflowFor`, DocumentPill
+  `syncSlot` render prop, MoreMenu `statusRow` (§6), `useWidthClass` (§7), `statusStore` (with `syncState`),
+  `SafetyBanner` (§5), `Slot`, `registerSlotFill`, `SlotMap` (Deliverable 16), `AppBoot` (§10),
+  `announce`/`useAnnounce` (§10), `NenTestHooks` (§13), `PlatformBridge`
   (§14, ADR-0006 §8).
 - Scaffold: `createRecordingContext`, `drawPenStroke`, `fingerDrag`, `fingerPinch`, `test`, `expect`,
   `waitForAppReady`, `expectNoAxeViolations`, `EDITOR_ROUTE_ENTRY`.
+
+## Coordinator amendments (2026-12-07, B11w rulings)
+1. B1b's `SlotMap` owner block declares `editor.documentPill.sync` `{ presentation }`, `editor.more.statusRow` `{}`
+   and `editor.banner` `{ notebookId }`; B1b renders them through `syncSlot`, `statusRow` and the banner area
+   beside the read-only `SafetyBanner` (items 17 and 19). Allowed paths gain that owner block.
+2. B1b passes statusStore's `syncState` into `EditorChrome`'s `syncState` prop (item 17).
+3. Item 14: when `?page=` equals `editor.lastView[notebookId].pageId`, the stored `zoom` and `topPt` apply too;
+   tests cover the matching and the non-matching page.
+4. "PRD §9" becomes "PRD §11" (the 1-finger default is Scroll; Read item 3 and item 7).
+5. Wave-1/2 names gain `Slot`, `registerSlotFill`/`SlotMap` and statusStore `syncState`. No B3, B3s or B12 slots
+   are added here.

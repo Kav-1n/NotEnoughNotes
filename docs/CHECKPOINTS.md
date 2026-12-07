@@ -64,3 +64,31 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - Running: B0 fix loop `ctx_f9ebc9e57693` (final stress verification); B14 spec draft `ctx_026964cba669`; rulings
   sessions B2w + B11 (+ ADR-0003/0004, PRD) `ctx_f0f825acc89f` and B1b + B9 `ctx_4d906fe8aa0f`.
 - Next: commit ruled specs + review specs; B14 rulings; B0 merge (CP-4); B0t, then wave 1 (B1a ∥ B2, U1 after B0t).
+
+## CP-4 — 2026-12-07 04:40 — B0 + B0t merged, wave 1 building, wave-2 specs ready, wave-3a specs in rulings
+- Landed since CP-3b: B1b + B9 specs with rulings and review specs `8ff56a7`; B2w + B11 specs with rulings,
+  ADR-0003/0004 + PRD amendments and review specs `5490527`; B0 review fixes (12 fixes `23b3d65`, 7 failure probes
+  fail closed, repeat-each stress runs green) merged `f53cfa6`; `src/design` regenerated `5123c8a`; B14 spec with
+  rulings R1–R14 and review spec `3e9d905`; B0t post-D2f tokens (`559dade`: 0 specimen diffs, contrast 294/294)
+  merged `f17051b`; U1 amendments before build `e4b274d`. `npm run ci` 9/9 green after the merges (267 s).
+- Decisions: wave 3a splits tools (B3) from selection and objects (B3s); B3x (tape, zoom box, stickers) is 3b; B6
+  waits for B1b + B3s and B10 for B3s + B5; B11w names the restore seam `restoreTrashedNotebook` in
+  `src/app/library/restore.ts` and the `library.sync` slot props `{presentation}`; E2E ports 5870 B0/B1a, 5872 B2,
+  5873 B2w, 5874 B11, 5875 B14, 5876 B1b, 5877 B9, 5878 B11w, 5880 U1, 5881 B3, 5882 B3s, 5883 B12.
+- Running: builders B1a (claude-opus-5-5), B2 (gemini-4-carbon), U1 (gemini-4-neon); B11w rulings ctx_0afcfc69ddef;
+  B12 spec draft ctx_748c4e81cb33 (gemini-4-argon). B3 + B3s drafts are in, rulings pending.
+- Next: B3/B3s/B12 rulings; commit B11w; consolidated amendment pass; wave-1 reviews and merges; B2w; B4 + B5 drafts.
+
+## CP-4b — 2026-12-07 05:40 — B1a built, wave-3a specs B3/B3s/B11w/B12 ready, B4 + B5 drafting
+- Landed since CP-4: B11w spec with rulings, cross-spec amendments A1–A8 and U1 build amendments 5–8 `0fae09b`;
+  B3, B3s and B12 specs with rulings and review specs `cb2c192`. B1a ink math built on `Kav1n/b1a-ink-math`
+  (`d7732c9`; CI 9/9 green; coverage 98.9 % lines, 85.4 % branches; open: octagon and noisy-polyline recognition,
+  bake + re-encode and unindexed lasso over budget on desktop, to measure on iPad in Q1).
+- Decisions: no hand tool (Space held = `view.panHold`, B12); links open on a finger tap only, through a confirm chip
+  that shows the host, for PDF and text-box links alike; X is B3's `tool.previous` chord and B12 binds only the
+  Pencil double-tap; E2E ports 5884 B4, 5885 B5. Machine load (CPU 100 %, < 1 GB free RAM) makes new agent starts
+  fail, so idle sessions are reused with `--terminal` and starts are staggered.
+- Running: B1a review ctx_86a3043ea52c (gemini-4-carbon); builders B2 (gemini-4-carbon) and U1 (gemini-4-neon);
+  B4 draft ctx_4379481b1cf4 (gemini-4-argon); B5 draft ctx_f644d6776651 (claude-opus-5-5).
+- Next: B4 + B5 rulings and the consolidated amendment pass (B1b, B2w, `_build-common.md`, ARCH, PRD, ADR-0002/3/5/6,
+  B12 wording); B1a fix loop and merge (CP-5); B2 + U1 reviews and merges; then B2w.
