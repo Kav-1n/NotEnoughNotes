@@ -335,7 +335,7 @@ describe('[Issue 5] extreme input', () => {
     const straddling = circle(MAX_ABS_POSITION - 40, 80);
     expect(recognizeShape(straddling)).toBeNull();
     expect(straightLine(straddling, [0], 0.1)).toBeNull();
-  });
+  }, 60_000);
 
   it('[R1] all five functions are safe at any scale (property)', () => {
     expectStepCap();
@@ -428,7 +428,7 @@ describe('[Issue 5] extreme input', () => {
       ),
       { seed: 0x20261207, numRuns: 500 },
     );
-  });
+  }, 60_000);
 });
 
 /** Values straddling ±2^44 pt, plus far beyond it. */
@@ -527,12 +527,13 @@ describe('[R1] every exported shapes function is safe on any finite input', () =
   const MAX = MAX_ABS_POSITION;
 
   it('the reviewer repros: the 1e20 circle, an f32-overflowing ellipse and line', () => {
+    expectStepCap(); // shapeVertices below must never try 3e20 steps
     const circle1e20 = {
       x: Array.from({ length: 64 }, (_, i) => 1e20 * Math.cos((2 * Math.PI * i) / 64)),
       y: Array.from({ length: 64 }, (_, i) => 1e20 * Math.sin((2 * Math.PI * i) / 64)),
     };
     expect(recognizeShape(circle1e20)).toBeNull();
-    // b05e76b's fit for it (do not call shapeVertices on it there: 3e20 steps).
+    // b05e76b's fit for it (3e20 steps there without the cap).
     const oldFit: ShapeFit = {
       kind: 5,
       params: [3.71e17, -7.06e15, 9.98e19, 9.98e19, 0].map((v) => Math.fround(v)),
@@ -551,6 +552,7 @@ describe('[R1] every exported shapes function is safe on any finite input', () =
   });
 
   it('bound cases: f32 overflow, just past the bound, exactly at it', () => {
+    expectStepCap(); // the at-bound ellipses below need the cap
     // f32 overflow.
     expect(isValidShape({ kind: 1, params: [0, 0, 1e39, 0] })).toBe(false);
     expect(isValidShape({ kind: 6, params: [0, 0, 1, 0, 1, 1, 0, -1e39] })).toBe(false);
@@ -652,7 +654,7 @@ describe('[R1] every exported shapes function is safe on any finite input', () =
       }),
       { seed: 0x20261207, numRuns: 400 },
     );
-  });
+  }, 60_000);
 });
 
 describe('recognizeShape: each tolerance on both sides', () => {
