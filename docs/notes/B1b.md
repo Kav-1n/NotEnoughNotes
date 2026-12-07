@@ -1,0 +1,115 @@
+# B1b — engine core and editor route: hand-off note
+
+Branch `Kav1n/b1b-engine` (worktree `b1b-engine`, port 5876). B1b is **not finished**. The work stopped at the
+coordinator's wind-down on 2026-12-07. The section below is the resume point.
+
+## Wind-down state (2026-12-07)
+
+### Done and tested
+
+All of these are committed. Each commit was checked before it was made, with these commands:
+`npx vitest run <the changed test files>` (all passed), `npx tsc --noEmit` (0 errors) and `npx eslint <changed files>`
+(clean). The full `src/engine` eslint run was skipped because it takes about 19 minutes on this machine.
+
+| Commit | What it adds (all under `src/engine/`) | Tests |
+|---|---|---|
+| `2d1ad0c`, `fdbf408`, `bc6bd48` | Merges of B1a, B2 and U1 (needed to build on) | — |
+| `a2920dc` | `types.ts` (every engine contract), `actions/` (registry, `ariaKeyShortcuts`), `registries/`, `input/config.ts`, `camera/` (camera model and constants) | `registries`, `config`, `camera` |
+| `ad72e62` | `layout/layout.ts`, `spatial/strokeIndex.ts` (rbush), `render/pool.ts`, `render/path2dCache.ts`, `render/highlighterScratch.ts`, `render/tileRenderer.ts`, `render/items.ts` | `layout`, `strokeIndex`, `rbush.types`, `pool`, `path2dCache`, `tileRenderer` |
+| `eae262a` | `render/tiles.ts` (tile manager, zoom generations), `render/renderPage.ts`, `layout/docs.ts` (page doc lifecycle), `wet/wetLayer.ts`, `__fixtures__/model.ts`, `input/{router,contacts,gesture,minimalPanPinch}.ts`, the install stubs (`tools/`, `selection/`, `gestures/`), `render/exclusions.ts`, the seam types in `types.ts` | `tiles`, `renderPage`, `docs`, `wetLayer`, `router`, `minimalPanPinch`, `exclusions` |
+| `c528417` | `history/engineHistory.ts` (writes in `history.run`, undo/redo announced once) | `engineHistory` |
+| `e1c9f0d` | `builtin/ballpoint.ts`, `builtin/plainBackground.ts` | `ballpoint`, `plainBackground` |
+| `f0e8378` | `overlay/overlay.ts`, `diagnostics/{diagnostics,probe}.ts`, `traces/trace.ts` (`.nentrace.json` record and replay) | `overlay`, `diagnostics`, `trace` |
+
+`npm run typecheck` at `f0e8378` (run once at wind-down): "All 4 TypeScript projects passed." (ink, worker, app,
+node).
+
+### Seams added 2026-12-07 (state)
+
+| # | Seam | State |
+|---|---|---|
+| 1 | Fill rule: one `Path2D` from `traceOutline`, filled once with `OUTLINE_FILL_RULE`; `'highlighter'` role for tool 4 only | **Done** in `path2dCache.ts`, `wetLayer.ts` and `renderPage.ts`. Tests: `wetLayer.test.ts` and the `renderPage.test.ts` case "seam 2026-12-07 fill rule". Thumbnails will use `renderPageToCanvas`. |
+| 2 | SlotMap `editor.dockedPane {engine, notebookId}` above `.viewport` | Not started (EditorScreen work) |
+| 3 | SlotMap `editor.puckAccessory {engine, notebookId}` via `<Slot>` into `EditorChrome.puckAccessory` | Not started (EditorScreen work) |
+| 4 | `PagesApi.excludeFromTiles`, ref-counted | **Half done.** The type is in `types.ts`; `render/exclusions.ts` (`createTileExclusions`) is done and tested. Not yet wired in the engine core (see next steps). |
+| 5 | `recordingClock: undefined, // B8` in EditorScreen's EngineDeps | Not started. `EngineDeps.recordingClock` is typed. |
+| 6 | `EngineExtensionContext.selection` | Typed in `types.ts`. Needs the engine core. |
+| 7 | `SelectionApi.registerPasteSource` / `registerTapHandler` (+ `PasteTarget`, `PasteSource`, `TapEvent`) | Typed in `types.ts`. The engine's selection stub (no-ops returning a no-op `Unsubscribe`) is part of the engine core. |
+
+None of the seven clashes with what is built.
+
+### Half-done
+
+Nothing is half-written on disk: the worktree was clean at `f0e8378` when the wind-down arrived. The only partial
+items are the seams marked above, whose remaining parts all belong to the engine core.
+
+### Not started
+
+1. **Engine core** (`createEngine`): `src/engine/core/{dom,defaults,pageView,engine}.ts`, optional
+   `core/snapshots.ts`, the public `src/engine/index.ts`, and `src/engine/core/engine.test.ts`. The design was settled
+   (see "Engine core design" below); no code was written.
+2. **Harness** (`src/harness/`): mount from the real B2 factories, `__nen.harness.trace` and the probes; both READMEs.
+3. **Everything that needs B2w** (not merged yet): `deviceSettingsAdapter.ts`, the `editor.lastView` key in
+   `keys.ts`, the AppServices B1b block and TestServices, `compose.ts` step 3 with
+   `registerScreen('editor', { load: () => import('@/app/editor'), skipLink })`, all of `src/app/editor/`
+   (EditorScreen, mountEngine, toolbarItems, installs with owner blocks, engineStrings, purgeWatch, e2e hooks, CSS
+   module), the SlotMap B1b block, and the en.ts B1b string block.
+4. **E2E** `e2e/editor-*.spec.ts`, `e2e/support/editor.ts`, and the additions to `pen.ts` and `fingers.ts`.
+5. **Docs:** `src/engine/README.md` is stale (it says owners "B1, B3, B12"; it should say B1b, B3, B3s, B12).
+6. **Final full CI** never ran. It was to run after the coordinator confirmed that the reviewed B1a, B2 and B2w are
+   merged into `Kav1n/feat-notenoughnotes-ipad-app`. No `npm run ci` or `npm run e2e` was run at any point.
+
+### Exact next steps to finish B1b
+
+1. Write the engine core:
+   - `core/dom.ts`: `.viewport` (touch-action none, tabindex -1, aria-label `canvasLabel`) > `.world` (transform
+     `translate(tx,ty) scale(zoom)` from `camera.translatePx()`, `--nen-zoom` at most once per frame) > per page
+     `.page[role=group]` with `.page-ink[role=img]` (tile canvases `tile base|ink`) and a sibling `.text-layer`;
+     `.column-footer` last in `.world`; then `canvas.wet` and `.overlay` (canvas, pointer-events none). Hidden
+     `data-paper` probes feed `BackgroundEnv.paperVar`.
+   - `core/defaults.ts`: in-memory `ToolSettingsApi` (ballpoint default), selection stub (seam 7 no-ops), frame
+     adapter around `createFrameSource()` (it passes no timestamp; overlay and diagnostics need ids and cancel).
+   - `core/pageView.ts`: per-page `StrokeIndex`, `page.observe` handling (local/text added: upsert then
+     `tiles.append` synchronously; remote/tab: upsert, `hlc.observe`, invalidate prev ∪ next bounds, evict path, never
+     touch wet; removed: remove, invalidate, evict; items: relayer and DOM item hosts in z-order), `ItemEnv`.
+   - `core/engine.ts`: `createEngine(deps, host?)`. Wire camera, layout, `createPageDocs` (call `setWanted` only
+     when the set changes: a failed open is retried on every call), tiles with `TileSource.isExcluded` from
+     `createTileExclusions` (on change: `tiles.invalidate(pageId, union bounds of the ids, 'both')`), wet, overlay,
+     diagnostics, traces, router (gestures install gets a forwarding router proxy, since the router is made after the
+     install), the three installs (null keeps defaults), engine history, actions, extensions (in order, each in
+     try/catch, destroyed in reverse), edge deferral from `device.edgeProtection` ('none' on destroy), and an
+     idempotent StrictMode-safe `destroy()` that releases every doc.
+   - Add `readonly none: string` to `EngineStrings` (B1b area) for the `none` action; list it as a deviation.
+   - Tests in `core/engine.test.ts` (jsdom, memory docs, fake clock, manual frames, recording context): extension
+     order and failures, pageAt/reveal/toClient, camera round-trip (fast-check), undo/redo, read-only never writes,
+     null installs, edge protection, `excludeFromTiles` integration, `ctx.selection`, stub no-ops, remote apply, E1
+     (wet and committed draw calls equal), item hosts, stroke-end filters, StrictMode double mount, destroy leaves no
+     tokens, 0 pool bytes, no listeners and doc refCount 0.
+2. Harness and READMEs.
+3. After B2w is merged (`git merge --no-ff Kav1n/b2w-storage-wiring`): the `src/app/**` work listed in "Not started"
+   item 3, including seams 2, 3 and 5.
+4. E2E specs on the five projects (webkit-landscape, webkit-portrait, chromium-landscape, @layout, @desktop).
+5. After the reviewed B1a/B2/B2w are merged into the feature branch: merge it with `--no-ff`, run `npm run ci`
+   through `ci-slot.ps1 -Port 5876` (if that machine rule still applies), fix, and put the CI tail in this note.
+6. Check every item of `docs/task-specs/reviews/B1b-review.md` before sending `worker_done`.
+
+### Engine core design (decided, not yet coded)
+
+- `createEngine(deps, host?)`: the optional second argument (`frames`, `makePath`, `createCanvas`, `measure`, guarded
+  `devicePixelRatio`/`matchMedia`/`ResizeObserver`) is a deviation from B1b.md, needed for jsdom tests.
+- Layout reads (`getBoundingClientRect`) happen only at mount, on `ResizeObserver` and on window resize, never per move.
+- One frame callback: `camera.step` → apply the transform if the revision changed → virtualise → `tiles.update`
+  (unsettled). A 120 ms settle timer runs the settled update at the 1/64-rounded zoom and emits `viewport` (10 Hz max).
+- Docs wanted for visible ±6 pages; DOM mounted for ±2. Unmount drops tiles, evicts paths and unmounts items.
+- Haptics: `ToolContext.haptic(kind, at)` takes client coordinates.
+- `oneFingerMode` is not handled by B1b: the router sends every touch to the recogniser (`minimalPanPinch` scrolls
+  with two fingers); one-finger draw belongs to B12 through the interceptor.
+
+### Open questions
+
+1. How should owners (B3, B3s, B4, B5, B12) add `getSnapshot` sources for their `EngineSnapshots` blocks without
+   editing core? The plan was an owner region in `core/engine.ts` with a provider record per topic. A cleaner
+   alternative is for each install result to return optional snapshot providers.
+2. Desktop benches only so far; the ADR-0002 §11 budgets (move ≤4 ms p95 for 500-sample replay, wet draw ≤1.5 ms) are
+   unverified on an iPad.
+3. Renames versus the B1b.md seams are not yet collected; do this when the engine core lands (branch code wins).
