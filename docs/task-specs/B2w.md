@@ -314,3 +314,16 @@ worker and pre-JS splash.
    `toolbar.puckCorner`), B3s (`selection.lassoFilters`), B4 (`pages.navigatorTab`, `pages.customTemplates`) and B5,
    and the B12 block names `palm.fingerDrawTipShown` and `diagnostics.hud`; eleven blocks in all (§5, Tests,
    Acceptance). B12's `keymap` block is unchanged.
+
+## Coordinator amendments (2026-12-07, B2 review and B2w questions)
+1. Export availability (§3, §6): `handlers.onExportNotebook` is set only while §6's target resolution finds a
+   notebook, and it is re-evaluated when the session or the `lib` doc changes. With no target it is omitted, on
+   both surfaces. "With Export always" (§3) means a full or failing store never hides Export. A click resolves the
+   target again with the same function.
+2. `App.tsx` (Allowed paths): B2w replaces U1's `// Seam [B2w]` comment in `AppBoot` with `readonly store?:
+   LocalStore; readonly device?: DeviceInfo;` (B2's `loadDevice` result type; type-only imports), marked `// B2w`.
+   It makes no other change to `App.tsx` and uses no module augmentation.
+3. From `reviews/B2-fix.md`, landing with the fixed B2: a new problem `{ code: 'storage.writeFailed'; docIds;
+   error? }`, recorded like the other codes and shown nowhere (the save status drives Can't save), so keep a
+   default branch; `applyRemote` resolves after its commit; `destroy()` commits what is queued without waiting
+   (`dispose()` still awaits `flush()` first); `purgeLocal` may throw `DocInUseError` after a sibling tab's write.

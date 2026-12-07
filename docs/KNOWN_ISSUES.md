@@ -19,6 +19,8 @@ the coordinator moves them to **Resolved**.
   through `blobPins`); pages that use one still carry its blob to other devices as a notebook asset (N5).
 - (B5) A text style field written by a newer client is kept but not adjusted when B5 rewrites the style (for
   example `size` on a uniform scale), because writes spread the raw stored object (D3; B5 ruling T16).
+- (B2) A page doc of a purged notebook whose `nb:` doc never reached this device stays stored: hidden, not lost,
+  because the purge sweep skips tombstones with no stored `nb:` doc (B2-fix ruling 3). Q3 decides if Repair clears it.
 - (U1) The `pickFiles` cancel path (`<input type="file">` `cancel` event, `focus` fallback) is unverified on real
   iPadOS Safari and the installed PWA (H1).
 - (U1) WebKit support for the `prefers-reduced-transparency: reduce` media query is unverified on iPadOS; the in-app
