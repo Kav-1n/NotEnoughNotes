@@ -297,7 +297,7 @@ export function ColorPicker({
             role="group"
             aria-label={t('toolOptions.colorSquare')}
             style={{
-              background: `linear-gradient(to top, #191820, transparent), linear-gradient(to right, #F8F7FC, ${oklchToHexClamped(0.65, 0.24, hue)})`,
+              background: `linear-gradient(to top, var(--ink-obsidian), transparent), linear-gradient(to right, var(--surface-canvas), ${oklchToHexClamped(0.65, 0.24, hue)})`,
             }}
             onPointerDown={handleSquarePointer}
             onPointerMove={handleSquarePointer}

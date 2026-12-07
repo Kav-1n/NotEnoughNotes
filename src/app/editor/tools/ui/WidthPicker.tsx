@@ -29,13 +29,13 @@ export function WidthPicker({
   max,
   step = 0.5,
   quickWidths,
-  color = '#191820',
+  color = 'var(--ink-obsidian)',
   mode,
   onChange,
   compact = false,
 }: WidthPickerProps): JSX.Element {
   const formatted = value.toFixed(1);
-  const strokeColor = color.slice(0, 7);
+  const strokeColor = color.startsWith('#') ? color.slice(0, 7) : color;
 
   return (
     <div className={styles.section}>
