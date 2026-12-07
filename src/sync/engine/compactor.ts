@@ -125,18 +125,19 @@ export function planCompaction(input: CompactionInput): CompactionPlan {
     }
   }
   // Newest first: the newest qualifying snapshot of every chain is always kept, so a retired
-  // snapshot's content stays in a retained one (even with a malformed supersedes cycle).
+  // snapshot's content stays in a retained one (even with a malformed supersedes cycle). Only a
+  // retained snapshot's covers delete logs (S6); a log only a retired one lists waits for the next.
   qualifying.sort(([a], [b]) => byCreated(b, a));
   const deleteLogs = new Set<string>();
   const retireSnaps = new Set<string>();
   for (const [snap, header] of qualifying) {
+    if (retireSnaps.has(snap.id)) {
+      continue;
+    }
     for (const id of header.covers) {
       if (liveLogIds.has(id)) {
         deleteLogs.add(id);
       }
-    }
-    if (retireSnaps.has(snap.id)) {
-      continue;
     }
     for (const id of supersededClosure(header, input.headers)) {
       if (id !== snap.id && liveSnapIds.has(id)) {
