@@ -170,8 +170,14 @@ includes the pdf.js cMaps, standard fonts and wasm decoders, the KaTeX fonts and
 the opt-in recognition models and the ORT wasm files, which are runtime-cached in `nen-models` (ADR-0005 §6).
 
 ### 8. Licences
+> Amended 2026-12-07 (B1a review): vendored source may also use the SunPro (fdlibm) notice licence.
+
 - `THIRD_PARTY_LICENSES.md` lists every runtime dependency, font, icon set and model: name, version, licence,
   source URL, and where it is used.
+- Vendored source (upstream code copied or adapted into `src/`) follows the same allowlist, plus **SunPro** (the
+  fdlibm notice: "Permission to use, copy, modify, and distribute this software is freely granted, provided that
+  this notice is preserved"). The upstream notice stays verbatim in the file, and `THIRD_PARTY_LICENSES.md` §4 lists
+  the file, source URL and commit, licence, and what was changed.
 - `scripts/check-deps.ts` (`npm run check:deps`) reads the installed dependency tree (`npm ls --all --json` plus each
   package's `package.json`) and fails on:
   1. a licence outside the allowlist: MIT, ISC, Apache-2.0, BSD-2-Clause, BSD-3-Clause, 0BSD, CC0-1.0, Unlicense,
@@ -230,3 +236,5 @@ the opt-in recognition models and the ORT wasm files, which are runtime-cached i
   `scripts/typecheck.ts` runs `tsc --noEmit -p` on the four configs independently; imported files are checked under
   the importing config.
 - 2026-12-06 · A4 F8 · §9, Consequences · the retired single ink owner replaced by B1b (trace format, `pen` helper semantics).
+- 2026-12-07 · B1a review · §8 · vendored source may use SunPro (fdlibm, `src/ink/detmath.ts`) with the notice kept
+  verbatim and a `THIRD_PARTY_LICENSES.md` §4 entry.

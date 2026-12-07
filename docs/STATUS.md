@@ -1,6 +1,6 @@
 # STATUS (coordinator-owned) — read this second, after AGENTS.md
 
-**Phase:** 4 — Build (wave 1 running) · **Last checkpoint:** CP-4 (2026-12-07 04:40)
+**Phase:** 4 — Build (wave 1 finishing) · **Last checkpoint:** CP-4 (2026-12-07 04:40)
 · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` · **Target:** feature-complete, tested PWA ≈ 2026-12-09 midday
 
 ## Where we are
@@ -9,25 +9,32 @@
   `docs/design/toolbar-rows.json`.
 - **Merged:** B0 scaffold + quality gate (`f53cfa6`), B0t post-D2f token generator (`f17051b`). `npm run ci` is green
   after both merges (9/9 stages, 267 s, `E2E_WORKERS=2`).
-- **Wave 1 building**, each in its own worktree: B1a ink math (`b1a-ink-math`, ctx_c42edf23bf92), B2 model, storage
-  and history (`b2-model-storage`, ctx_c63a177ab751), U1 UI kit and app shell (`u1-ui-shell`, ctx_11b03eeec34f; spec
-  amended `e4b274d`).
-- **Specs ready** (coordinator rulings + `reviews/<ID>-review.md`): B2w (wave 1.5); B1b, B9, B11, B14 (wave 2).
-- **Wave-3a specs:** B11w drafted, rulings being applied by ctx_0afcfc69ddef (which also amends U1, B9, B2w, B14,
-  B1b, ARCHITECTURE, PRD and ADR-0004; do not edit those files until it reports); B3 + B3s drafted, rulings next;
-  B12 drafted (ctx_748c4e81cb33, report pending); B4 and B5 drafts next.
+- **Wave 1:** B1a ink math is built (`Kav1n/b1a-ink-math` at `d7732c9`, CI green); its review is running
+  (ctx_86a3043ea52c, gemini-4-carbon). Still building: B2 model, storage and history (`b2-model-storage`,
+  ctx_c63a177ab751) and U1 UI kit and app shell (`u1-ui-shell`, ctx_11b03eeec34f; amendments A1–A8 built at
+  `80cb968`, final E2E in progress).
+- **Specs ready** (coordinator rulings + `reviews/<ID>-review.md`): B2w (wave 1.5); B1b, B9, B11, B14 (wave 2);
+  B3, B3s, B11w, B12 (wave 3a).
+- **Wave-3a drafts in progress:** B4 (ctx_4379481b1cf4, gemini-4-argon) and B5 (ctx_f644d6776651, claude-opus-5-5).
 
 ## Exact next steps
-1. B12 report → joint B3/B3s/B12 rulings (WritingHandRows owner, arrow-key fall-through, `config.ts` snap entries,
-   Settings row groups assembled by B13) → dispatch to the drafter sessions with review specs (ports 5881–5883).
-2. B11w rulings report → review the diffs → commit B11w.md, its review spec and every amended spec.
-3. One consolidated amendment pass: B1b (installs, tool/selection stubs, owner blocks, slots, snap config), B2w keys
-   blocks, `_build-common.md` shared files, ARCH §6.4/§6.5/§11/§12, PRD §5.4/§5.5/§5.13, ADR-0002 §8 (no hand tool),
-   ADR-0003 §9 (toolbar layout is synced), ADR-0006 §5 (new action ids). One batched additive message to U1.
-4. Builders report → other-family review per `reviews/<ID>-review.md` → fix loop → `--no-ff` merge after green
-   `npm run ci` (**always pass `--base-branch Kav1n/feat-notenoughnotes-ipad-app`** when starting workers).
-5. Then B2w → wave 2 (B1b, B9, B11, B14) → 3a (B3, B3s, B4, B5, B12, B11w) → 3b (B3x, B6, B7, B8, B10, B13, B9b,
-   B11v) → 4 (Q1, Q2, Q3, S1, V1) → H1. Draft B4 and B5 specs while wave 1 builds.
+1. B1a review → fix loop in the author's session (ctx_c42edf23bf92) → `--no-ff` merge after a green
+   `npm run ci` (`E2E_WORKERS=2`) → CP-5.
+2. B2 and U1 reports → other-family reviews (B2 by claude-opus-5-5, U1 by claude-sonnet-5-5 including A1–A8) → fix
+   → merge. Check that B2 exports `GESTURE_RANGES` and `GESTURE_ACTION_KEYS` from `src/model/index.ts`.
+3. B4 and B5 drafts → rulings → review specs.
+4. One consolidated amendment pass before B1b builds:
+   - B1b: install blocks and stubs for tools, selection (pointer interceptor) and gestures, slots, the
+     `toolbarItems.ts` row table, `INPUT_CONFIG`, EngineStrings blocks, device settings, shortcuts;
+   - B2w `keys.ts` blocks; `_build-common.md` shared-file blocks;
+   - ARCH §6.4, §6.5, §11, §12, §13; PRD §5.4, §5.5, §5.13;
+   - ADR-0002 §8 and ADR-0006 §3 (no hand tool; Space held = `view.panHold`), ADR-0005 (links open on a finger tap,
+     never the Pencil), ADR-0003 §9, ADR-0006 §5 and §11;
+   - B12 item 9 wording: X is B3's `tool.previous` chord; B12 binds only the Pencil double-tap.
+5. After B2 and U1 merge: B2w → wave 2 (B1b, B9, B11, B14) → 3a (B3, B3s, B4, B5, B12, B11w) → 3b (B1p, B3x, B6,
+   B7, B8, B10, B13, B9b, B11v) → 4 (Q1, Q2, Q3, S1, V1) → H1.
+   Builders: `--worktree new-child --base-branch Kav1n/feat-notenoughnotes-ipad-app`. Drafters in chinook:
+   `--worktree current` (no `--base-branch`). Reuse idle sessions with `--terminal` when the machine is loaded.
 
 ## Blockers / questions for the user (ask only when work reaches them)
 - Google Cloud OAuth web client for Drive (needs the user's login) — at B11w Deliverable 9 (SP1 live spike).

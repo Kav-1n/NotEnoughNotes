@@ -78,3 +78,17 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - Running: builders B1a (claude-opus-5-5), B2 (gemini-4-carbon), U1 (gemini-4-neon); B11w rulings ctx_0afcfc69ddef;
   B12 spec draft ctx_748c4e81cb33 (gemini-4-argon). B3 + B3s drafts are in, rulings pending.
 - Next: B3/B3s/B12 rulings; commit B11w; consolidated amendment pass; wave-1 reviews and merges; B2w; B4 + B5 drafts.
+
+## CP-4b — 2026-12-07 05:40 — B1a built, wave-3a specs B3/B3s/B11w/B12 ready, B4 + B5 drafting
+- Landed since CP-4: B11w spec with rulings, cross-spec amendments A1–A8 and U1 build amendments 5–8 `0fae09b`;
+  B3, B3s and B12 specs with rulings and review specs `cb2c192`. B1a ink math built on `Kav1n/b1a-ink-math`
+  (`d7732c9`; CI 9/9 green; coverage 98.9 % lines, 85.4 % branches; open: octagon and noisy-polyline recognition,
+  bake + re-encode and unindexed lasso over budget on desktop, to measure on iPad in Q1).
+- Decisions: no hand tool (Space held = `view.panHold`, B12); links open on a finger tap only, through a confirm chip
+  that shows the host, for PDF and text-box links alike; X is B3's `tool.previous` chord and B12 binds only the
+  Pencil double-tap; E2E ports 5884 B4, 5885 B5. Machine load (CPU 100 %, < 1 GB free RAM) makes new agent starts
+  fail, so idle sessions are reused with `--terminal` and starts are staggered.
+- Running: B1a review ctx_86a3043ea52c (gemini-4-carbon); builders B2 (gemini-4-carbon) and U1 (gemini-4-neon);
+  B4 draft ctx_4379481b1cf4 (gemini-4-argon); B5 draft ctx_f644d6776651 (claude-opus-5-5).
+- Next: B4 + B5 rulings and the consolidated amendment pass (B1b, B2w, `_build-common.md`, ARCH, PRD, ADR-0002/3/5/6,
+  B12 wording); B1a fix loop and merge (CP-5); B2 + U1 reviews and merges; then B2w.
