@@ -45,19 +45,21 @@ import type {
 import { createDefaultToolSettings, DEFAULT_TOOL_ID, emptySelection } from './defaults';
 import { createEngine, engineRuntime } from './engine';
 
-// Pass-through spies on the install seams: a test can stand in for B3, B3s or B12 and read the env each one gets.
-vi.mock(import('../tools'), async (importOriginal) => {
-  const actual = await importOriginal();
-  return { ...actual, installTools: vi.fn(actual.installTools) };
-});
-vi.mock(import('../selection'), async (importOriginal) => {
-  const actual = await importOriginal();
-  return { ...actual, installSelection: vi.fn(actual.installSelection) };
-});
-vi.mock(import('../gestures'), async (importOriginal) => {
-  const actual = await importOriginal();
-  return { ...actual, installGestures: vi.fn(actual.installGestures) };
-});
+// Stand-ins for the B3, B3s and B12 installs. Like B1b's stubs they install nothing, so the core tests never run a
+// tool, selection or gesture implementation (their owners may not edit this file); a test replaces one with
+// `mockImplementationOnce` and reads the env the engine hands it.
+vi.mock(import('../tools'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  installTools: vi.fn(() => null),
+}));
+vi.mock(import('../selection'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  installSelection: vi.fn(() => null),
+}));
+vi.mock(import('../gestures'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  installGestures: vi.fn(() => null),
+}));
 
 afterEach(() => {
   vi.restoreAllMocks();
