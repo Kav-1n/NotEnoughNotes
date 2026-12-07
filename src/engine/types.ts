@@ -575,6 +575,20 @@ export interface ToolRegistry {
   subscribe(cb: () => void): Unsubscribe;
 }
 
+/** The engine's active tool (B1b-fix ruling 1). */
+export interface ActiveToolApi {
+  activeId(): ToolId | null;
+  /**
+   * Makes `id` the active tool; `false` when no factory is registered for it. A tool selected while the installs
+   * run (B3 restores the persisted tool this way) is built once every install and extension has run, so it sees the
+   * installed settings and selection; the default tool is chosen only if none was selected by then.
+   */
+  select(id: ToolId): boolean;
+}
+
+/** The tool registry as the engine hands it to every install env (B1b-fix ruling 1). */
+export type EngineToolRegistry = ToolRegistry & ActiveToolApi;
+
 export interface StrokeEndCandidate {
   readonly pageId: string;
   readonly toolId: ToolId;
@@ -604,7 +618,7 @@ export interface EngineExtension {
 export interface EngineExtensionContext {
   readonly engine: Engine;
   readonly notebookId: string;
-  readonly tools: { activeId(): ToolId | null; select(id: ToolId): boolean };
+  readonly tools: ActiveToolApi;
   readonly actions: ActionRegistry;
   readonly history: NotebookHistory<HistoryMeta>;
   readonly camera: CameraApi;

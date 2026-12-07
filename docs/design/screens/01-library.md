@@ -1,6 +1,6 @@
 # Screen 01 — Library, Folders, Trash & New Notebook
 
-*Routes: `#/` (optional `?folder=<id>`), `#/tag/<id>`, `#/starred`, `#/recent`, `#/trash`*  
+*Routes: `#/` (optional `?folder=<id>`), `#/tag/<id>`, `#/view/<id>` (Smart View, B9b R1), `#/starred`, `#/recent`, `#/trash`*  
 *Presentation: Full-screen Library Shell with floating inset `Sidebar` (pinned at `≥ 1024 pt`, overlay drawer at `< 1024 pt`), plus `New` popover menu and centered/bottom `New Notebook` sheet*  
 *PRD IDs: `LIB-1`, `LIB-2`, `LIB-3`, `LIB-4`, `LIB-5` (P1), `IMG-1`, `PDF-1`, `SYNC-3`*  
 *Mockup: [`../mockups/library.html`](../mockups/library.html)*
@@ -34,7 +34,7 @@ The Library is the calm home for all notebooks, nested folders, `#tags`, Starred
    - **Starred** (`star`, count)
    - **Recent** (`clock`)
    - **Trash** (`trash`, count badge when non-empty)
-   - *(P1 Smart Views `LIB-5`: custom saved tag/date views list beneath Smart Views)*
+   - *(P1 Smart Views `LIB-5`: custom saved tag/date views list beneath Smart Views; each row opens `#/view/<id>`, B9b)*
 4. **Nested Folders Tree (`role="tree"`, `LIB-1`):**
    - Each row uses `role="treeitem"` with `aria-expanded`, `aria-level`, and `aria-selected` (or renders as a plain list of buttons). Header row lives outside `role="tree"` so `tree` contains only valid `treeitem` children (WCAG / axe R5).
    - Supports unlimited nesting depth (indented `16 pt` per level with disclosure chevrons using `margin-inline-start`).

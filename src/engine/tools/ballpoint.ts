@@ -4,7 +4,13 @@
  */
 import { TOOL } from '@/ink';
 import type { ToolFactory } from '../types';
-import { BALLPOINT_DEFAULT_STYLE, BALLPOINT_ID, createPenTool, splitForStorage } from './pen';
+import {
+  BALLPOINT_DEFAULT_STYLE,
+  BALLPOINT_ID,
+  audioAtPenDown,
+  createPenTool,
+  splitForStorage,
+} from './pen';
 
-export { BALLPOINT_DEFAULT_STYLE, BALLPOINT_ID, splitForStorage };
+export { BALLPOINT_DEFAULT_STYLE, BALLPOINT_ID, audioAtPenDown, splitForStorage };
 export const createBallpoint: ToolFactory = createPenTool(BALLPOINT_ID, TOOL.ballpoint);

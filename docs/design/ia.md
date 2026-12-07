@@ -22,6 +22,7 @@ flowchart TD
     LibRoot --> Starred["Starred (#/starred, LIB-3)"]
     LibRoot --> Recent["Recent (#/recent, LIB-3)"]
     LibRoot --> Trash["Trash · 30-Day Recovery (#/trash, LIB-4)"]
+    LibRoot --> SmartView["Smart View (#/view/id, LIB-5)"]
     LibRoot --> GlobalSearch["Global Search Overlay (SRCH-1)"]
     LibRoot --> NewSheet["New Notebook / Import Sheet (LIB-2, PDF-1, IMG-1)"]
     LibRoot --> SyncConnect["Google Drive Connect Sheet (SYNC-2)"]
@@ -33,6 +34,7 @@ flowchart TD
   TagView --> Editor
   Starred --> Editor
   Recent --> Editor
+  SmartView --> Editor
   GlobalSearch -->|"Jump to hit"| Editor
   NewSheet -->|"Create / Import"| Editor
 
@@ -57,12 +59,15 @@ flowchart TD
 
 ### 1.1 Hash Routes & Presentation Rules (ADR-0002 §4)
 
+> Amended 2026-12-07 (B9b R1): `#/view/<viewId>` (a saved Smart View) joins the library routes, with ADR-0002 §4.
+
 No new top-level routes are invented beyond ADR-0002 §4. Ephemeral UI (open popovers, active tool, in-note find bar, selection state, modal sheets) lives in UI state (`zustand` in `app/`, ADR-0002 §4) rather than polluting browser history, so returning from an overlay never breaks navigation.
 
 | Hash Route | Presentation | In-App Way Back (Standalone PWA) | Notes |
 |---|---|---|---|
 | `#/` | Full-screen Library (All notebooks) | Root screen (no back arrow) | Optional `?folder=<folderId>` drills into nested folders with clickable breadcrumb trail (`All notebooks › Fall 2026 › MATH 204`). Optional `?q=<term>` for shareable Library search. |
 | `#/tag/<tagId>` | Full-screen Library filtered by `#tag` | Sidebar switch + top-left `‹ All notebooks` pill at `compact`/`medium` | Active `TagChip` shown removable at top of grid. |
+| `#/view/<viewId>` | Full-screen Library filtered by a saved Smart View (`LIB-5`) | Sidebar switch + `‹ All notebooks` at `compact`/`medium` | Live updates as notebooks change; an unknown or deleted view shows an empty state with **All notebooks**, never a redirect (B9b R2). |
 | `#/starred` | Full-screen Library filtered to starred | Sidebar switch + `‹ All notebooks` at `compact`/`medium` | Live updates on star/unstar (`LIB-3`). |
 | `#/recent` | Full-screen Library ordered most-recent-first | Sidebar switch + `‹ All notebooks` at `compact`/`medium` | Uses device-local recents store (ADR-0003 §9). |
 | `#/trash` | Full-screen Library Trash view | Sidebar switch + `‹ All notebooks` at `compact`/`medium` | Displays 30-day countdown badges, **Restore**, **Delete now** (visible text at `≥ 744 pt`), and **Empty Trash** (`LIB-4`). |

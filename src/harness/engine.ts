@@ -1,5 +1,6 @@
 import { createEngine } from '@/engine';
 import { createActionRegistry } from '@/engine/actions';
+import { BALLPOINT_ID, createBallpoint } from '@/engine/tools/ballpoint';
 import { engineRuntime } from '@/engine/core/engine';
 import type { DiagnosticsSnapshot } from '@/engine/diagnostics/diagnostics';
 import { probeCanvases } from '@/engine/diagnostics/probe';
@@ -100,6 +101,9 @@ export async function mountHarness(
   const prefsDoc = await docs.open('prefs');
   const bridge = (webBridge ??= createWebBridge());
   let penSeen = false;
+  // The engine core imports no tool (B1b-fix ruling 1.6): the harness registers the ballpoint it draws with.
+  const tools = createToolRegistry();
+  tools.register(BALLPOINT_ID, createBallpoint);
   const engine = createEngine({
     container,
     notebookId,
@@ -112,7 +116,7 @@ export async function mountHarness(
     bridge,
     prefs: prefsOf(prefsDoc, model),
     actions: createActionRegistry(),
-    tools: createToolRegistry(),
+    tools,
     backgrounds: createBackgroundRegistry(),
     items: createItemKindRegistry(),
     strokeFilters: createStrokeFilterRegistry(),

@@ -456,6 +456,9 @@ item 18 constants for Q1; the WebKit `ClipboardItem` result; the string keys wit
 - 2026-12-07 (wave-3b amendments, C1 rule 9): clipboard unit and E2E tests (Tests, Acceptance checklist).
 - 2026-12-07 (wave-3b amendments, B1p ruling 8): a null `shapeSamples` leaves the stroke unwritten (item 9).
 - 2026-12-07 (wave-3b amendments, B3x X10): stickers move to B3e (header, Seams, Out of scope).
+- 2026-12-07 (B1b re-review, `reviews/B1b-fix.md` rulings 1 and 3): `SelectionEnv.tools` is
+  `EngineToolRegistry` (`ToolRegistry` plus `activeId()` and `select(id)`); declare that type inline until the B1b
+  fix lands. Once it lands, `renderSelection` renders the selection's own page.
 
 ## Wave-1/2 names used
 - B1a §4, §5, §7: `StrokeData`, `encodeStroke`, `decodeStroke`, `canRender`, `strokeBounds`, `strokeSpine`,

@@ -20,7 +20,7 @@ import {
 import type { CancelReason, Tool, ToolContext, ToolFactory, ToolPointer } from '../types';
 import { createDrawHold, type DrawHoldController } from './drawHold';
 import { createHoverPreview } from './hover';
-import { splitForStorage } from './pen';
+import { audioAtPenDown, splitForStorage } from './pen';
 
 export const HIGHLIGHTER_ID = 'highlighter';
 
@@ -124,7 +124,7 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
       const snapStraight = ctx.settings.snapshot().highlighterStraight ?? true;
       const snapDelayMs = ctx.settings.snapDelayMs?.() ?? 450;
 
-      const audioAtDown = ctx.recordingClock?.current() ?? null;
+      const audioAtDown = audioAtPenDown(ctx.recordingClock);
       let cachedRaw: StrokeData | null = null;
       const hold = createDrawHold({
         mode: 'straight',

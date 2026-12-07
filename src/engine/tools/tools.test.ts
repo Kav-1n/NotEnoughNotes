@@ -283,7 +283,15 @@ async function createRig(
 
   const topics: string[] = [];
   const installed = installTools({
-    tools: toolsReg,
+    tools: {
+      ...toolsReg,
+      activeId: () => activeId,
+      select: (id) => {
+        if (toolsReg.get(id) === undefined) return false;
+        activeId = id;
+        return true;
+      },
+    },
     actions,
     history,
     hit,

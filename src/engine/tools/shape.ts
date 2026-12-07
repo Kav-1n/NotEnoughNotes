@@ -22,7 +22,7 @@ import {
 import { INPUT_CONFIG } from '../input/config';
 import type { CancelReason, Tool, ToolContext, ToolFactory, ToolPointer } from '../types';
 import { createHoverPreview } from './hover';
-import { splitForStorage } from './pen';
+import { audioAtPenDown, splitForStorage } from './pen';
 import { TOOL_ID_TO_CODE } from './prefs';
 
 export const SHAPE_ID = 'shape';
@@ -142,7 +142,7 @@ export const createShapeTool: ToolFactory = (ctx: ToolContext): Tool => {
         builder,
         style,
         code,
-        audioAtDown: ctx.recordingClock?.current() ?? null,
+        audioAtDown: audioAtPenDown(ctx.recordingClock),
       };
       contacts.set(p.pointerId, c);
       builder.push(p.samples);

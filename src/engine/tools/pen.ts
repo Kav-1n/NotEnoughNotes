@@ -10,17 +10,26 @@ import {
   TOOL,
   createOutlineBuilder,
   encodeStroke,
+  isValidAudio,
   outlineStroke,
   shapeSamples,
   sliceStroke,
   strokeBounds,
+  type AudioRef,
   type FinishOptions,
   type OutlineBuilder,
   type StrokeData,
   type StrokeStyle,
   type ToolCode,
 } from '@/ink';
-import type { CancelReason, Tool, ToolContext, ToolFactory, ToolPointer } from '../types';
+import type {
+  CancelReason,
+  RecordingClock,
+  Tool,
+  ToolContext,
+  ToolFactory,
+  ToolPointer,
+} from '../types';
 import { createDrawHold, type DrawHoldController } from './drawHold';
 import { createHoverPreview } from './hover';
 import { DEFAULT_PEN_STYLE, type PenToolId } from './prefs';
@@ -44,6 +53,20 @@ export function splitForStorage(stroke: StrokeData, max = MAX_SAMPLES): StrokeDa
   return sliceStroke(stroke, ranges);
 }
 
+/**
+ * Samples the recording clock once, at pen-down: `null` while nothing records. The offset is rounded to whole ms; a
+ * reference the codec would refuse is dropped, so it can never cost the stroke (B1b-fix ruling 2).
+ */
+export function audioAtPenDown(clock: RecordingClock | undefined): AudioRef | null {
+  const current = clock?.current() ?? null;
+  if (current === null) return null;
+  const audio = {
+    recordingId: current.recordingId,
+    offsetMs: Math.max(0, Math.round(current.offsetMs)),
+  };
+  return isValidAudio(audio) ? audio : null;
+}
+
 interface PenContact {
   readonly pageId: string;
   readonly builder: OutlineBuilder;
@@ -51,7 +74,7 @@ interface PenContact {
   readonly pointsX: number[];
   readonly pointsY: number[];
   readonly hold: DrawHoldController;
-  readonly audioAtDown: { readonly recordingId: string; readonly offsetMs: number } | null;
+  readonly audioAtDown: AudioRef | null;
   rawStroke: StrokeData | null;
 }
 
@@ -180,7 +203,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         const reducedMotion =
           (ctx.camera as { readonly reducedMotion?: boolean } | undefined)?.reducedMotion ?? false;
 
-        const audioAtDown = ctx.recordingClock?.current() ?? null;
+        const audioAtDown = audioAtPenDown(ctx.recordingClock);
         let cachedRaw: StrokeData | null = null;
         const hold = createDrawHold({
           mode: 'shape',

@@ -16,13 +16,13 @@ import type {
   DeviceSettings,
   EngineExtensionFactory,
   EngineStrings,
+  EngineToolRegistry,
   EngineTopic,
   HistoryMeta,
   HitTestApi,
   OverlayApi,
   PagesApi,
   ToolId,
-  ToolRegistry,
   ToolSettingsApi,
   Unsubscribe,
   WetInkApi,
@@ -72,10 +72,7 @@ export interface InstallStatus {
 }
 
 export interface ToolsEnv {
-  readonly tools: ToolRegistry & {
-    readonly activeId?: () => ToolId | null;
-    readonly select?: (id: ToolId) => boolean;
-  };
+  readonly tools: EngineToolRegistry;
   readonly actions: ActionRegistry;
   readonly history: NotebookHistory<HistoryMeta>;
   readonly hit: HitTestApi;
@@ -145,12 +142,8 @@ export function stepQuickWidth(
 
 export function installTools(env: ToolsEnv): ToolsInstall | null {
   let destroyed = false;
-  const envSelect = env.tools.select;
-  const envActiveId = env.tools.activeId;
-  let boundSelect: ((id: ToolId) => boolean) | null =
-    env.select ?? (envSelect ? (id) => envSelect(id) : null);
-  let boundActiveId: (() => ToolId | null) | null =
-    env.activeId ?? (envActiveId ? () => envActiveId() : null);
+  let boundSelect: (id: ToolId) => boolean = env.select ?? ((id) => env.tools.select(id));
+  let boundActiveId: () => ToolId | null = env.activeId ?? (() => env.tools.activeId());
   let confirmClear: ClearPageConfirm | null = null;
   let lastPresetIndex = -1;
 
@@ -171,19 +164,14 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   });
 
   function currentActiveId(): ToolId {
-    return boundActiveId?.() ?? settings.state.activeId;
+    return boundActiveId() ?? settings.state.activeId;
   }
 
   function selectTool(id: ToolId): boolean {
     if (destroyed) return false;
-    if (boundSelect !== null) {
-      const ok = boundSelect(id);
-      if (ok) settings.recordActiveTool(id);
-      return ok;
-    }
-    if (env.tools.get(id) === undefined && id !== BALLPOINT_ID) return false;
-    settings.recordActiveTool(id);
-    return true;
+    const ok = boundSelect(id);
+    if (ok) settings.recordActiveTool(id);
+    return ok;
   }
 
   function applyPresetEntry(preset: StoredPreset): void {
@@ -486,22 +474,20 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
       });
       return () => {
         unsub();
-        boundSelect = env.select ?? null;
-        boundActiveId = env.activeId ?? null;
+        boundSelect = env.select ?? ((id) => env.tools.select(id));
+        boundActiveId = env.activeId ?? (() => env.tools.activeId());
       };
     },
   };
 
   runtimes.set(env.actions, runtime);
 
-  // Restore persisted active tool when env.tools.select is available (B1b Stage A ruling).
-  if (env.tools.select !== undefined) {
-    const persisted = settings.state.activeId;
-    const persistedPrev = settings.state.previousId;
-    if (env.tools.get(persisted) !== undefined || persisted === BALLPOINT_ID) {
-      env.tools.select(persisted);
-      settings.setActiveAndPrevious(persisted, persistedPrev);
-    }
+  // Restore persisted active tool via env.tools.select (B1b Stage A ruling).
+  const persisted = settings.state.activeId;
+  const persistedPrev = settings.state.previousId;
+  if (env.tools.get(persisted) !== undefined) {
+    env.tools.select(persisted);
+    settings.setActiveAndPrevious(persisted, persistedPrev);
   }
 
   return {
