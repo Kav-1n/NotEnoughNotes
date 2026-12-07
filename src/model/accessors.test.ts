@@ -1,0 +1,1090 @@
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import { createIdFactory } from '@/lib/ids';
+import { createFakeClock } from '@/test/data';
+import {
+  createHlc,
+  createNotebookHistory,
+  createOriginRegistry,
+  DEFAULT_GESTURES,
+  DEFAULT_PAGE_SIZE,
+  FolderCycleError,
+  GESTURE_ACTION_KEYS,
+  GESTURE_RANGES,
+  type GestureActionKey,
+  IntegratedFragmentError,
+  isItemCausallyDeleted,
+  isPurgeValid,
+  isTrashed,
+  isVoidMarker,
+  type LibraryChange,
+  libraryOf,
+  LOAD_ORIGIN,
+  LOCAL_ORIGIN,
+  MAX_BOOKMARK_LABEL_LENGTH,
+  type ModelContext,
+  type NotebookChange,
+  notebookDocId,
+  notebookOf,
+  type PageChange,
+  pageDocId,
+  pageOf,
+  PREFS_KEYS,
+  type PrefsChange,
+  prefsOf,
+  REMOTE_ORIGIN,
+  resolveFolderCycles,
+  sweepDeletedItems,
+  SYSTEM_ORIGIN,
+  TRASH_RETENTION_MS,
+} from './index';
+
+function makeContext(opts?: {
+  deviceId?: string;
+  initialMs?: number;
+  readOnlyIds?: ReadonlySet<string>;
+}): { ctx: ModelContext; clock: ReturnType<typeof createFakeClock> } {
+  const clock = createFakeClock(opts?.initialMs ?? 1_700_000_000_000, 0);
+  const hlc = createHlc({ clock });
+  const ctx: ModelContext = {
+    origins: createOriginRegistry(),
+    hlc,
+    clock,
+    ids: createIdFactory(),
+    deviceId: opts?.deviceId ?? 'dev-1',
+    isReadOnly: (id) => opts?.readOnlyIds?.has(id) ?? false,
+  };
+  return { ctx, clock };
+}
+
+describe('model/library (libraryOf)', () => {
+  it('performs CRUD on folders, notebooks, tags, touchModified, trash/restore/purge, and emits diffs', () => {
+    const doc = new Y.Doc({ guid: 'lib' });
+    const { ctx, clock } = makeContext({ deviceId: 'ipad-1', initialMs: 10_000 });
+    const lib = libraryOf(doc, ctx);
+
+    const changes: LibraryChange[] = [];
+    const unsub = lib.observe((c) => changes.push(c));
+
+    expect(lib.meta()).toBeNull();
+    const meta = lib.ensureMeta();
+    expect(meta.schema).toBe(1);
+
+    lib.folders.create({ id: 'f1', name: 'Semester 1', color: '#9373D1' });
+    lib.folders.create({ id: 'f2', name: 'Physics', parent: 'f1' });
+    expect(lib.folders.list().map((f) => f.id)).toEqual(['f1', 'f2']);
+
+    // Preventing cycles on local move/update
+    expect(lib.folders.canMove('f1', 'f1')).toBe(false);
+    expect(lib.folders.canMove('f1', 'f2')).toBe(false);
+    expect(() => lib.folders.move('f1', 'f2')).toThrow(FolderCycleError);
+    expect(() => lib.folders.update('f1', { parent: 'f2' })).toThrow(FolderCycleError);
+
+    // Tags CRUD + cascade cleanup from notebooks on tag delete
+    const t1 = lib.tags.create({ id: 'tag-exam', name: 'Exam', color: '#BCA5F2' });
+    expect(lib.tags.get(t1.id)?.name).toBe('Exam');
+    lib.tags.update(t1.id, { name: 'Midterm' });
+    expect(lib.tags.list()[0]?.name).toBe('Midterm');
+
+    // Notebook creation (including bare string existingId overload for B11 orphan re-link)
+    const nb1 = lib.notebooks.create({
+      id: 'nb-1',
+      title: 'Electrostatics',
+      folder: 'f2',
+      tags: [t1.id],
+      starred: true,
+      pageCount: 3,
+    });
+    expect(nb1.tags).toEqual(['tag-exam']);
+    expect(nb1.starred).toBe(true);
+
+    const relinked = lib.create('nb-orphan');
+    expect(relinked.id).toBe('nb-orphan');
+    expect(relinked.title).toBe('Untitled');
+
+    // Monotonic touchModified per deviceId without no-op Yjs transactions
+    let txCount = 0;
+    doc.on('updateV2', () => {
+      txCount += 1;
+    });
+    lib.touchModified('nb-1', 20_000);
+    expect(lib.notebooks.get('nb-1')?.lastModifiedMs).toBe(20_000);
+    const afterFirstTouch = txCount;
+    lib.touchModified('nb-1', 19_000); // older timestamp -> ignored, 0 transactions!
+    lib.touchModified('nb-1', 20_000); // equal timestamp -> ignored, 0 transactions!
+    expect(txCount).toBe(afterFirstTouch);
+
+    // Touch-only-changed-fields on update
+    lib.notebooks.update('nb-1', { title: 'Electrostatics' });
+    expect(txCount).toBe(afterFirstTouch);
+
+    // Tag delete strips tag from notebook
+    lib.tags.delete(t1.id);
+    expect(lib.notebooks.get('nb-1')?.tags).toEqual([]);
+
+    // Trash / restore / markPurged / clearVoidMarker
+    clock.advance(100);
+    lib.trash('nb-1');
+    expect(lib.notebooks.list().map((n) => n.id)).toEqual(['nb-orphan']);
+    expect(lib.listTrash().map((x) => x.id)).toEqual(['nb-1']);
+
+    lib.markPurged('nb-1');
+    const purgedNb = lib.notebooks.get('nb-1');
+    expect(isPurgeValid(purgedNb)).toBe(true);
+    expect(lib.listTrash()).toEqual([]);
+
+    // Concurrent restore turns purge marker into void marker
+    lib.restore('nb-1');
+    const restoredNb = lib.notebooks.get('nb-1');
+    expect(isVoidMarker(restoredNb)).toBe(true);
+    expect(isTrashed(restoredNb)).toBe(false);
+
+    lib.clearVoidMarker('nb-1');
+    expect(isVoidMarker(lib.notebooks.get('nb-1'))).toBe(false);
+
+    // Folder cascade trash & restore
+    lib.folders.trash('f1', { cascade: true });
+    expect(isTrashed(lib.folders.get('f1'))).toBe(true);
+    expect(isTrashed(lib.folders.get('f2'))).toBe(true);
+    lib.folders.restore('f1', { cascade: true });
+    expect(isTrashed(lib.folders.get('f1'))).toBe(false);
+    expect(isTrashed(lib.folders.get('f2'))).toBe(false);
+
+    // findRecoveredFrom skips trashed/purged copies and returns live recovery copy
+    const recCopy = lib.notebooks.create({
+      id: 'nb-rec',
+      title: 'Electrostatics (Recovered)',
+      recoveredFrom: 'old-nb-99',
+    });
+    expect(lib.findRecoveredFrom('old-nb-99')?.id).toBe(recCopy.id);
+
+    expect(changes.length).toBeGreaterThan(0);
+    unsub();
+    doc.destroy();
+  });
+
+  it('deterministically breaks concurrent folder cycles on read and repairs them on next local write', () => {
+    // Replica A moves fA under fB while Replica B concurrently moves fB under fA!
+    const base = new Y.Doc({ guid: 'lib' });
+    base.clientID = 1;
+    const { ctx: baseCtx } = makeContext({ deviceId: 'dev-0' });
+    const baseLib = libraryOf(base, baseCtx);
+    baseLib.folders.create({ id: 'fA', name: 'Folder A' });
+    baseLib.folders.create({ id: 'fB', name: 'Folder B' });
+    const snap = Y.encodeStateAsUpdateV2(base);
+    base.destroy();
+
+    const doc1 = new Y.Doc({ guid: 'lib' });
+    doc1.clientID = 10;
+    Y.applyUpdateV2(doc1, snap, LOAD_ORIGIN);
+    const { ctx: ctx1 } = makeContext({ deviceId: 'dev-1' });
+    libraryOf(doc1, ctx1).folders.move('fA', 'fB');
+
+    const doc2 = new Y.Doc({ guid: 'lib' });
+    doc2.clientID = 20;
+    Y.applyUpdateV2(doc2, snap, LOAD_ORIGIN);
+    const { ctx: ctx2 } = makeContext({ deviceId: 'dev-2' });
+    libraryOf(doc2, ctx2).folders.move('fB', 'fA');
+
+    // Exchange updates -> raw cycle fA <-> fB!
+    const u1 = Y.encodeStateAsUpdateV2(doc1);
+    const u2 = Y.encodeStateAsUpdateV2(doc2);
+    Y.applyUpdateV2(doc1, u2, REMOTE_ORIGIN);
+    Y.applyUpdateV2(doc2, u1, REMOTE_ORIGIN);
+
+    const lib1 = libraryOf(doc1, ctx1);
+    const lib2 = libraryOf(doc2, ctx2);
+
+    // Lexicographically greatest ID in cycle ('fB' > 'fA') has effective parent broken to null on both replicas!
+    expect(lib1.folders.get('fA')?.parent).toBe('fB');
+    expect(lib1.folders.get('fB')?.parent).toBeNull();
+    expect(lib2.folders.get('fA')?.parent).toBe('fB');
+    expect(lib2.folders.get('fB')?.parent).toBeNull();
+
+    // Next local folder write repairs the underlying Y.Map parent of 'fB' to null
+    lib1.folders.update('fA', { name: 'Folder A Renamed' });
+    const rawFb = doc1.getMap<unknown>('folders').get('fB') as Y.Map<unknown>;
+    expect(rawFb.get('parent')).toBeNull();
+
+    doc1.destroy();
+    doc2.destroy();
+  });
+});
+
+describe('D3: unknown item kinds and unknown fields survive reads, updates, and re-saves', () => {
+  it('preserves unknown fields on notebooks and unknown item kinds + fields on pages', () => {
+    const pageDoc = new Y.Doc({ guid: 'pg:p1' });
+    const { ctx } = makeContext({ deviceId: 'dev-1' });
+    const page = pageOf(pageDoc, ctx);
+    page.ensureMeta({ notebookId: 'nb-1' });
+
+    const created = page.createItem({
+      id: 'item-equation',
+      kind: 'future-latex-widget',
+      frame: { x: 10, y: 20, w: 200, h: 80, rot: 0 },
+      extra: {
+        latexSource: '\\int_0^\\infty e^{-x^2} dx',
+        futureNested: { version: 3, flags: ['inline'] },
+      },
+    });
+
+    expect(created.kind).toBe('future-latex-widget');
+    expect(created.unknownFields).toEqual({
+      latexSource: '\\int_0^\\infty e^{-x^2} dx',
+      futureNested: { version: 3, flags: ['inline'] },
+    });
+
+    // Updating known fields (`frame`) leaves unknown fields and `kind` completely intact!
+    const updated = page.updateItem('item-equation', {
+      frame: { x: 30, y: 40, w: 200, h: 80, rot: 0 },
+    });
+    expect(updated?.frame.x).toBe(30);
+    expect(updated?.unknownFields).toEqual({
+      latexSource: '\\int_0^\\infty e^{-x^2} dx',
+      futureNested: { version: 3, flags: ['inline'] },
+    });
+
+    // Round-trip through Yjs binary V2 state into a fresh Y.Doc
+    const encoded = Y.encodeStateAsUpdateV2(pageDoc);
+    const reloadedDoc = new Y.Doc({ guid: 'pg:p1' });
+    Y.applyUpdateV2(reloadedDoc, encoded, LOAD_ORIGIN);
+    const reloadedPage = pageOf(reloadedDoc, ctx);
+    expect(reloadedPage.item('item-equation')?.unknownFields).toEqual({
+      latexSource: '\\int_0^\\infty e^{-x^2} dx',
+      futureNested: { version: 3, flags: ['inline'] },
+    });
+
+    pageDoc.destroy();
+    reloadedDoc.destroy();
+  });
+});
+
+describe('model/notebook & model/page (causal item tombstones, UndoManager stamp, sweep)', () => {
+  it('manages notebook pages, assets (unrefAt lifecycle), and recordings', () => {
+    const nbDoc = new Y.Doc({ guid: 'nb:n1' });
+    const { ctx, clock } = makeContext({ deviceId: 'dev-1', initialMs: 50_000 });
+    const nb = notebookOf(nbDoc, ctx);
+
+    const events: NotebookChange[] = [];
+    const unsub = nb.observe((e) => events.push(e));
+
+    const meta = nb.ensureMeta({ notebookId: 'n1' });
+    expect(meta.defaults.size).toEqual(DEFAULT_PAGE_SIZE);
+
+    const p1 = nb.pages.create({ id: 'p1', paper: 'cream' });
+    const p2 = nb.pages.create({
+      id: 'p2',
+      pdf: { blob: 'a'.repeat(64), pageIndex: 0, rotation: 90 },
+      bookmarked: true,
+    });
+    expect(nb.pages.list().map((p) => p.id)).toEqual([p1.id, p2.id]);
+    expect(nb.pages.get('p2')?.pdf).toEqual({
+      blob: 'a'.repeat(64),
+      pageIndex: 0,
+      rotation: 90,
+    });
+
+    nb.pages.trash('p1');
+    expect(nb.pages.list().map((p) => p.id)).toEqual(['p2']);
+    expect(nb.pages.listTrash().map((p) => p.id)).toEqual(['p1']);
+    nb.pages.restore('p1');
+    expect(nb.pages.list().map((p) => p.id)).toEqual(['p1', 'p2']);
+
+    // Assets & unrefAt
+    const sha = 'b'.repeat(64);
+    nb.registerAsset({ sha256: sha, kind: 'image', mime: 'image/png', bytes: 1024 });
+    expect(nb.asset(sha)?.unrefAt).toBeUndefined();
+
+    nb.markUnref(sha, 60_000);
+    expect(nb.asset(sha)?.unrefAt).toBe(60_000);
+    // Re-marking does not overwrite original unrefAt!
+    nb.markUnref(sha, 99_000);
+    expect(nb.asset(sha)?.unrefAt).toBe(60_000);
+
+    // Re-registering clears unrefAt
+    nb.registerAsset({ sha256: sha, kind: 'image', mime: 'image/png', bytes: 1024 });
+    expect(nb.asset(sha)?.unrefAt).toBeUndefined();
+
+    // Recordings
+    const rec = nb.createRecording({ id: 'rec-1', title: 'Lecture 1' });
+    nb.appendSegment(rec.id, {
+      blob: 'c'.repeat(64),
+      startMs: 0,
+      durationMs: 5_000,
+      mime: 'audio/mp4',
+      peaks: new Uint8Array([10, 20, 30]),
+    });
+    expect(nb.recordings.get(rec.id)?.segments).toHaveLength(1);
+    expect(nb.recordings.get(rec.id)?.segments[0]?.peaks).toEqual(new Uint8Array([10, 20, 30]));
+
+    clock.advance(10);
+    nb.recordings.trash(rec.id);
+    expect(nb.recordings.listTrash().map((r) => r.id)).toEqual([rec.id]);
+    nb.recordings.markPurged(rec.id);
+    expect(isPurgeValid(nb.recordings.get(rec.id))).toBe(true);
+
+    expect(events.length).toBeGreaterThan(0);
+    unsub();
+    nbDoc.destroy();
+  });
+
+  it('resolves concurrent item edit vs delete causally (edit wins, XmlFragment survives, observe emits added/removed)', () => {
+    const base = new Y.Doc({ guid: 'pg:p1' });
+    base.clientID = 1;
+    const { ctx: ctxBase } = makeContext({ deviceId: 'dev-0', initialMs: 1_000 });
+    const pBase = pageOf(base, ctxBase);
+    pBase.ensureMeta({ notebookId: 'nb-1' });
+    pBase.createItem({
+      id: 'txt-1',
+      kind: 'text',
+      frame: { x: 0, y: 0, w: 200, h: 100, rot: 0 },
+    });
+    const baseFrag = pBase.textFragment('txt-1');
+    const xmlText = new Y.XmlText('Hello lecture');
+    base.transact(() => {
+      baseFrag?.insert(0, [xmlText]);
+    }, LOCAL_ORIGIN);
+    const snap = Y.encodeStateAsUpdateV2(base);
+    base.destroy();
+
+    // Replica A deletes `txt-1` having only seen `dev-0`'s creation HLC
+    const repA = new Y.Doc({ guid: 'pg:p1' });
+    repA.clientID = 11;
+    Y.applyUpdateV2(repA, snap, LOAD_ORIGIN);
+    const { ctx: ctxA, clock: clockA } = makeContext({ deviceId: 'dev-A', initialMs: 2_000 });
+    const pageA = pageOf(repA, ctxA);
+
+    const changesA: PageChange[] = [];
+    pageA.observe((ch) => changesA.push(ch));
+
+    pageA.deleteItem('txt-1');
+    expect(pageA.item('txt-1')).toBeNull();
+    expect(pageA.isDeleted('txt-1')).toBe(true);
+    expect(changesA.some((c) => c.items.removed.includes('txt-1'))).toBe(true);
+
+    // Replica B concurrently moves `txt-1` (stamping `edits['dev-B']` in a separate `'system'` tx!)
+    const repB = new Y.Doc({ guid: 'pg:p1' });
+    repB.clientID = 22;
+    Y.applyUpdateV2(repB, snap, LOAD_ORIGIN);
+    const { ctx: ctxB } = makeContext({ deviceId: 'dev-B', initialMs: 1_500 });
+    const pageB = pageOf(repB, ctxB);
+
+    const originsOnB: unknown[] = [];
+    repB.on('afterTransaction', (tr: Y.Transaction) => {
+      originsOnB.push(tr.origin);
+    });
+    pageB.updateItem('txt-1', { frame: { x: 50, y: 60, w: 200, h: 100, rot: 0 } });
+    // Verify separate `'system'` stamp transaction ran!
+    expect(originsOnB).toContain(LOCAL_ORIGIN);
+    expect(originsOnB).toContain(SYSTEM_ORIGIN);
+
+    // Sync B -> A and A -> B: concurrent edit wins over delete on BOTH replicas, and XmlFragment text is intact!
+    const uA = Y.encodeStateAsUpdateV2(repA);
+    const uB = Y.encodeStateAsUpdateV2(repB);
+    Y.applyUpdateV2(repA, uB, REMOTE_ORIGIN);
+    Y.applyUpdateV2(repB, uA, REMOTE_ORIGIN);
+
+    expect(pageA.isDeleted('txt-1')).toBe(false);
+    expect(pageB.isDeleted('txt-1')).toBe(false);
+    expect(pageA.item('txt-1')?.frame.x).toBe(50);
+    expect(pageB.item('txt-1')?.frame.x).toBe(50);
+    const restoredTextNode = pageA.textFragment('txt-1')?.get(0);
+    expect(restoredTextNode instanceof Y.XmlText ? restoredTextNode.toDelta() : []).toEqual([
+      { insert: 'Hello lecture' },
+    ]);
+    // Replica A's observer saw `txt-1` resurrected as `added`!
+    expect(changesA.some((c) => c.items.added.includes('txt-1'))).toBe(true);
+
+    // Now delete again on A AFTER observing B's edit -> `seen['dev-B'] >= edits['dev-B']` -> causally deleted!
+    clockA.advance(500);
+    pageA.deleteItem('txt-1');
+    expect(pageA.isDeleted('txt-1')).toBe(true);
+
+    // `sweepDeletedItems` keeps tombstones <= 30 days old, and removes > 30 days old
+    expect(sweepDeletedItems(repA, clockA.now() + TRASH_RETENTION_MS)).toEqual([]);
+    expect(sweepDeletedItems(repA, clockA.now() + TRASH_RETENTION_MS + 1)).toEqual(['txt-1']);
+    expect(repA.getMap('items').has('txt-1')).toBe(false);
+
+    repA.destroy();
+    repB.destroy();
+  });
+
+  it('stamps edits[deviceId] on undo and redo of frame/style/crop so undone geometry beats concurrent delete', () => {
+    const doc = new Y.Doc({ guid: 'pg:p1' });
+    const { ctx, clock } = makeContext({ deviceId: 'dev-undo', initialMs: 5_000 });
+    const page = pageOf(doc, ctx);
+    const um = new Y.UndoManager([doc.getMap('strokes'), doc.getMap('items')], {
+      trackedOrigins: new Set([LOCAL_ORIGIN]),
+    });
+
+    page.createItem({
+      id: 'img-1',
+      kind: 'image',
+      frame: { x: 0, y: 0, w: 100, h: 100, rot: 0 },
+      blob: 'd'.repeat(64),
+      px: { w: 400, h: 400 },
+      mime: 'image/png',
+    });
+    um.stopCapturing();
+
+    clock.advance(100);
+    page.updateItem('img-1', { crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } });
+    um.stopCapturing();
+    const editAfterUpdate = page.item('img-1')?.edits['dev-undo'];
+    expect(editAfterUpdate).toBeDefined();
+
+    // Undo crop change -> stamps a newer HLC in `'system'` tx without clearing redoStack!
+    clock.advance(100);
+    um.undo();
+    expect(um.redoStack.length).toBe(1);
+    const editAfterUndo = page.item('img-1')?.edits['dev-undo'];
+    expect(
+      editAfterUndo !== undefined &&
+        editAfterUpdate !== undefined &&
+        editAfterUndo.ms > editAfterUpdate.ms,
+    ).toBe(true);
+
+    // Redo crop change -> stamps an even newer HLC!
+    clock.advance(100);
+    um.redo();
+    const editAfterRedo = page.item('img-1')?.edits['dev-undo'];
+    expect(
+      editAfterRedo !== undefined &&
+        editAfterUndo !== undefined &&
+        editAfterRedo.ms > editAfterUndo.ms,
+    ).toBe(true);
+
+    // Verify helper `isItemCausallyDeleted` directly on edge cases
+    expect(isItemCausallyDeleted(undefined, {})).toBe(false);
+
+    um.destroy();
+    doc.destroy();
+  });
+});
+
+describe('model/prefs (prefsOf)', () => {
+  it('enforces exact GESTURE_RANGES boundaries and exports GESTURE_ACTION_KEYS', () => {
+    const doc = new Y.Doc({ guid: 'prefs' });
+    const { ctx } = makeContext({ deviceId: 'dev-bounds' });
+    const prefs = prefsOf(doc, ctx);
+
+    const expectedActionKeys: readonly GestureActionKey[] = [
+      'touch.tap2',
+      'touch.tap3',
+      'touch.doubleTap2',
+      'touch.doubleTap3',
+      'touch.hold2',
+      'touch.hold3',
+      'touch.longPress1',
+      'touch.tap4',
+    ];
+    expect(GESTURE_ACTION_KEYS).toEqual(expectedActionKeys);
+    expect(GESTURE_RANGES).toEqual({
+      'hold.delayMs': { min: 400, max: 1200 },
+      'snap.delayMs': { min: 300, max: 1000 },
+    });
+
+    const holdRange = GESTURE_RANGES['hold.delayMs'];
+    prefs.setGesture('hold.delayMs', holdRange.min - 1); // 399 -> rejected, falls back to default
+    expect(prefs.get('gestures')['hold.delayMs']).toBe(DEFAULT_GESTURES['hold.delayMs']);
+    prefs.setGesture('hold.delayMs', holdRange.min); // 400 -> accepted
+    expect(prefs.get('gestures')['hold.delayMs']).toBe(400);
+    prefs.setGesture('hold.delayMs', holdRange.max); // 1200 -> accepted
+    expect(prefs.get('gestures')['hold.delayMs']).toBe(1200);
+    prefs.setGesture('hold.delayMs', holdRange.max + 1); // 1201 -> rejected, falls back to default
+    expect(prefs.get('gestures')['hold.delayMs']).toBe(DEFAULT_GESTURES['hold.delayMs']);
+
+    const snapRange = GESTURE_RANGES['snap.delayMs'];
+    prefs.setGesture('snap.delayMs', snapRange.min - 1); // 299 -> rejected, falls back to default
+    expect(prefs.get('gestures')['snap.delayMs']).toBe(DEFAULT_GESTURES['snap.delayMs']);
+    prefs.setGesture('snap.delayMs', snapRange.min); // 300 -> accepted
+    expect(prefs.get('gestures')['snap.delayMs']).toBe(300);
+    prefs.setGesture('snap.delayMs', snapRange.max); // 1000 -> accepted
+    expect(prefs.get('gestures')['snap.delayMs']).toBe(1000);
+    prefs.setGesture('snap.delayMs', snapRange.max + 1); // 1001 -> rejected, falls back to default
+    expect(prefs.get('gestures')['snap.delayMs']).toBe(DEFAULT_GESTURES['snap.delayMs']);
+
+    doc.destroy();
+  });
+
+  it('returns validated defaults without writing, merges concurrent map edits, and deletes keys on reset', () => {
+    const doc = new Y.Doc({ guid: 'prefs' });
+    const { ctx } = makeContext({ deviceId: 'dev-1' });
+    const prefs = prefsOf(doc, ctx);
+
+    const events: PrefsChange[] = [];
+    const unsub = prefs.observe((e) => events.push(e));
+
+    // Reading defaults writes 0 transactions!
+    let writes = 0;
+    doc.on('updateV2', () => {
+      writes += 1;
+    });
+    expect(prefs.get('gestures')).toEqual(DEFAULT_GESTURES);
+    expect(prefs.get('palette')).toEqual([]);
+    expect(prefs.get('presets')).toEqual([]);
+    expect(prefs.get('toolbar')).toBeNull();
+    expect(writes).toBe(0);
+
+    // Per-entry setters validate and store cleanly
+    prefs.setGesture('touch.tap2', 'tool.eraser');
+    prefs.setGesture('hold.delayMs', 750);
+    expect(prefs.get('gestures')['touch.tap2']).toBe('tool.eraser');
+    expect(prefs.get('gestures')['hold.delayMs']).toBe(750);
+
+    // Invalid hex color rejected cleanly without throwing
+    prefs.setPaletteColor('sw-bad', { hex: 'not-a-color' });
+    expect(prefs.get('palette')).toEqual([]);
+    prefs.setPaletteColor('sw-1', { hex: '#9373D1' });
+    expect(prefs.get('palette')).toEqual([{ id: 'sw-1', hex: '#9373D1', order: 'a0' }]);
+
+    prefs.setPreset('pen-1', { tool: 'pen', size: 2.5 });
+    expect(prefs.get('presets')).toHaveLength(1);
+    prefs.deletePreset('pen-1');
+    expect(prefs.get('presets')).toEqual([]);
+
+    prefs.set('toolbar', { dock: 'top' });
+    expect(prefs.get('toolbar')).toEqual({ dock: 'top' });
+
+    // `reset` deletes stored keys rather than writing default literals
+    prefs.reset('gestures');
+    expect(doc.getMap('gestures').size).toBe(0);
+    expect(prefs.get('gestures')).toEqual(DEFAULT_GESTURES);
+
+    prefs.reset('palette');
+    expect(doc.getMap('palette').size).toBe(0);
+    prefs.reset('toolbar');
+    expect(doc.getMap('prefs').has('toolbar')).toBe(false);
+
+    expect(events.length).toBeGreaterThan(0);
+    unsub();
+    doc.destroy();
+  });
+
+  it('supports textDefaults round-trip, reset, missing null read, and 2-doc concurrent convergence', () => {
+    expect(PREFS_KEYS).toContain('textDefaults');
+
+    const docA = new Y.Doc({ guid: 'prefs' });
+    docA.clientID = 101;
+    const docB = new Y.Doc({ guid: 'prefs' });
+    docB.clientID = 202;
+
+    const prefsA = prefsOf(docA, makeContext({ deviceId: 'dev-a' }).ctx);
+    const prefsB = prefsOf(docB, makeContext({ deviceId: 'dev-b' }).ctx);
+
+    // Missing value reads as null without mutating doc
+    expect(prefsA.get('textDefaults')).toBeNull();
+    expect(docA.getMap('prefs').has('textDefaults')).toBe(false);
+
+    const observedKeys: string[][] = [];
+    const unsub = prefsA.observe((ch) => observedKeys.push([...ch.keys]));
+
+    // Round-trip + reset
+    const sampleDefaults = { fontFamily: 'Inter', fontSize: 16, color: '#222129', align: 'left' };
+    prefsA.set('textDefaults', sampleDefaults);
+    expect(prefsA.get('textDefaults')).toEqual(sampleDefaults);
+    expect(observedKeys).toContainEqual(['textDefaults']);
+
+    prefsA.reset('textDefaults');
+    expect(docA.getMap('prefs').has('textDefaults')).toBe(false);
+    expect(prefsA.get('textDefaults')).toBeNull();
+
+    // Concurrent writes on 2 docs converge to one deterministic LWW JSON value
+    prefsA.set('textDefaults', { fontFamily: 'Serif', fontSize: 18 });
+    prefsB.set('textDefaults', { fontFamily: 'Mono', fontSize: 14 });
+
+    const upA = Y.encodeStateAsUpdateV2(docA);
+    const upB = Y.encodeStateAsUpdateV2(docB);
+    Y.applyUpdateV2(docA, upB, REMOTE_ORIGIN);
+    Y.applyUpdateV2(docB, upA, REMOTE_ORIGIN);
+
+    expect(prefsA.get('textDefaults')).toEqual(prefsB.get('textDefaults'));
+    expect(prefsA.get('textDefaults')).not.toBeNull();
+
+    unsub();
+    docA.destroy();
+    docB.destroy();
+  });
+
+  it('integrates preliminary CreateTextItemInput.content, supports clone(), rejects integrated fragments with IntegratedFragmentError, and undoes cleanly', () => {
+    const docId = pageDocId('p-content');
+    const doc = new Y.Doc({ guid: docId });
+    const { ctx } = makeContext({ deviceId: 'dev-text' });
+    const page = pageOf(doc, ctx);
+
+    const readParagraphText = (frag: Y.XmlFragment | null): string => {
+      if (frag === null || frag.length === 0) return '';
+      const first = frag.get(0);
+      if (first instanceof Y.XmlElement) {
+        return first
+          .toArray()
+          .map((n) => {
+            if (!(n instanceof Y.XmlText)) return '';
+            const deltas = n.toDelta() as { insert?: unknown }[];
+            return deltas.map((d) => (typeof d.insert === 'string' ? d.insert : '')).join('');
+          })
+          .join('');
+      }
+      return '';
+    };
+
+    const persistedUpdates: Uint8Array[] = [];
+    doc.on('updateV2', (u: Uint8Array) => {
+      persistedUpdates.push(u);
+    });
+
+    const history = createNotebookHistory({
+      docs: {
+        open: () => Promise.resolve(doc),
+        retain: () => undefined,
+        release: () => undefined,
+        isReadOnly: () => false,
+      },
+      origins: ctx.origins,
+    });
+    history.attach(docId, doc);
+
+    // 1. Preliminary Y.XmlFragment built in memory integrates and round-trips
+    const prelim = new Y.XmlFragment();
+    const para = new Y.XmlElement('paragraph');
+    const textNode = new Y.XmlText();
+    textNode.insert(0, 'Converted handwriting');
+    para.insert(0, [textNode]);
+    prelim.insert(0, [para]);
+    expect(prelim.doc).toBeNull();
+
+    history.run('create-text-with-content', null, () => {
+      page.createItem({
+        id: 'txt-prelim',
+        kind: 'text',
+        frame: { x: 10, y: 20, w: 200, h: 60, rot: 0 },
+        content: prelim,
+      });
+    });
+
+    const integratedFrag = page.textFragment('txt-prelim');
+    expect(integratedFrag).toBe(prelim);
+    expect(integratedFrag?.doc).toBe(doc);
+    expect(readParagraphText(integratedFrag)).toBe('Converted handwriting');
+
+    // Survives reload from persisted ops
+    const reloadedDoc = new Y.Doc({ guid: docId });
+    for (const u of persistedUpdates) {
+      Y.applyUpdateV2(reloadedDoc, u, LOAD_ORIGIN);
+    }
+    const reloadedPage = pageOf(reloadedDoc, makeContext({ deviceId: 'dev-reload' }).ctx);
+    expect(readParagraphText(reloadedPage.textFragment('txt-prelim'))).toBe(
+      'Converted handwriting',
+    );
+    reloadedDoc.destroy();
+
+    // 2. `clone()` of an integrated fragment works
+    if (integratedFrag === null) {
+      throw new Error('Expected integratedFrag to be non-null');
+    }
+    const clonedFrag = integratedFrag.clone();
+    expect(clonedFrag.doc).toBeNull();
+    history.run('clone-text-item', null, () => {
+      page.createItem({
+        id: 'txt-cloned',
+        kind: 'text',
+        frame: { x: 30, y: 90, w: 200, h: 60, rot: 0 },
+        content: clonedFrag,
+      });
+    });
+    expect(readParagraphText(page.textFragment('txt-cloned'))).toBe('Converted handwriting');
+
+    // 3. Passing an already-integrated fragment throws `IntegratedFragmentError` and writes nothing!
+    const updatesBeforeThrow = persistedUpdates.length;
+    expect(() =>
+      page.createItem({
+        id: 'txt-illegal',
+        kind: 'text',
+        frame: { x: 0, y: 0, w: 100, h: 40, rot: 0 },
+        content: integratedFrag,
+      }),
+    ).toThrow(IntegratedFragmentError);
+    expect(persistedUpdates.length).toBe(updatesBeforeThrow);
+    expect(page.item('txt-illegal')).toBeNull();
+
+    // 4. Undo of create removes the content with the item
+    history.undo(); // undoes `txt-cloned`
+    expect(page.item('txt-cloned')).toBeNull();
+    expect(page.textFragment('txt-cloned')).toBeNull();
+
+    history.undo(); // undoes `txt-prelim`
+    expect(page.item('txt-prelim')).toBeNull();
+    expect(page.textFragment('txt-prelim')).toBeNull();
+
+    history.destroy();
+    doc.destroy();
+  });
+
+  it('supports PageEntry.bookmarkLabel create/patch round-trip, null/empty delete, 120/121 code-unit limit, D3 non-string preservation, independence from bookmarked, and 2-doc convergence', () => {
+    const docId = notebookDocId('nb-bookmarks');
+    const docA = new Y.Doc({ guid: docId });
+    docA.clientID = 301;
+    const docB = new Y.Doc({ guid: docId });
+    docB.clientID = 302;
+
+    const nbA = notebookOf(docA, makeContext({ deviceId: 'dev-bm-a' }).ctx);
+    const nbB = notebookOf(docB, makeContext({ deviceId: 'dev-bm-b' }).ctx);
+    nbA.ensureMeta({ notebookId: 'nb-bookmarks' });
+
+    let updatesA = 0;
+    docA.on('updateV2', () => {
+      updatesA += 1;
+    });
+
+    // 1. Create and patch round-trip + independent of `bookmarked`
+    const created = nbA.pages.create({
+      id: 'pg-bm-1',
+      bookmarked: true,
+      bookmarkLabel: 'Lecture 4: Eigenvalues',
+    });
+    expect(created.bookmarked).toBe(true);
+    expect(created.bookmarkLabel).toBe('Lecture 4: Eigenvalues');
+
+    // Un-bookmarking keeps `bookmarkLabel`; re-bookmarking restores it
+    const unbookmarked = nbA.pages.update('pg-bm-1', { bookmarked: false });
+    expect(unbookmarked?.bookmarked).toBe(false);
+    expect(unbookmarked?.bookmarkLabel).toBe('Lecture 4: Eigenvalues');
+    const rebookmarked = nbA.pages.update('pg-bm-1', { bookmarked: true });
+    expect(rebookmarked?.bookmarked).toBe(true);
+    expect(rebookmarked?.bookmarkLabel).toBe('Lecture 4: Eigenvalues');
+
+    // Changing `template` does not overwrite `bookmarkLabel`
+    nbA.pages.update('pg-bm-1', { template: { kind: 'grid' } });
+    expect(nbA.pages.get('pg-bm-1')?.bookmarkLabel).toBe('Lecture 4: Eigenvalues');
+
+    // 2. `null` and `''` delete the field
+    const clearedNull = nbA.pages.update('pg-bm-1', { bookmarkLabel: null });
+    expect(clearedNull?.bookmarkLabel).toBeUndefined();
+    expect('bookmarkLabel' in (clearedNull ?? {})).toBe(false);
+    const rawPageMap = docA.getMap<unknown>('pages').get('pg-bm-1') as Y.Map<unknown>;
+    expect(rawPageMap.has('bookmarkLabel')).toBe(false);
+
+    nbA.pages.update('pg-bm-1', { bookmarkLabel: 'Midterm Review' });
+    expect(nbA.pages.get('pg-bm-1')?.bookmarkLabel).toBe('Midterm Review');
+    const clearedEmpty = nbA.pages.update('pg-bm-1', { bookmarkLabel: '' });
+    expect(clearedEmpty?.bookmarkLabel).toBeUndefined();
+    expect(rawPageMap.has('bookmarkLabel')).toBe(false);
+
+    // `create` with `''` also omits/deletes the field
+    const createdEmpty = nbA.pages.create({ id: 'pg-bm-empty', bookmarkLabel: '' });
+    expect(createdEmpty.bookmarkLabel).toBeUndefined();
+    expect(
+      (docA.getMap<unknown>('pages').get('pg-bm-empty') as Y.Map<unknown>).has('bookmarkLabel'),
+    ).toBe(false);
+
+    // 3. 120 UTF-16 code units succeeds; 121 throws RangeError and writes nothing
+    const exact120 = 'a'.repeat(MAX_BOOKMARK_LABEL_LENGTH);
+    const tooLong121 = 'b'.repeat(MAX_BOOKMARK_LABEL_LENGTH + 1);
+    expect(exact120.length).toBe(120);
+    expect(tooLong121.length).toBe(121);
+
+    const p120 = nbA.pages.create({ id: 'pg-bm-120', bookmarkLabel: exact120 });
+    expect(p120.bookmarkLabel).toBe(exact120);
+
+    const countBeforeCreateThrow = updatesA;
+    expect(() => nbA.pages.create({ id: 'pg-bm-121', bookmarkLabel: tooLong121 })).toThrow(
+      RangeError,
+    );
+    expect(updatesA).toBe(countBeforeCreateThrow);
+    expect(nbA.pages.get('pg-bm-121')).toBeNull();
+
+    const countBeforePatchThrow = updatesA;
+    expect(() =>
+      nbA.pages.update('pg-bm-120', { bookmarked: true, bookmarkLabel: tooLong121 }),
+    ).toThrow(RangeError);
+    expect(updatesA).toBe(countBeforePatchThrow);
+    expect(nbA.pages.get('pg-bm-120')?.bookmarkLabel).toBe(exact120);
+    expect(nbA.pages.get('pg-bm-120')?.bookmarked).toBe(false);
+
+    // 4. Non-string stored value reads as `undefined` and stays untouched on read (D3)
+    docA.transact(() => {
+      rawPageMap.set('bookmarkLabel', { futureStruct: 42 });
+    }, REMOTE_ORIGIN);
+    const countBeforeRead = updatesA;
+    const readBad = nbA.pages.get('pg-bm-1');
+    expect(readBad?.bookmarkLabel).toBeUndefined();
+    expect(updatesA).toBe(countBeforeRead);
+    expect(rawPageMap.get('bookmarkLabel')).toEqual({ futureStruct: 42 });
+
+    // 5. Two docs writing different labels concurrently converge to one value
+    Y.applyUpdateV2(docB, Y.encodeStateAsUpdateV2(docA), REMOTE_ORIGIN);
+    nbA.pages.update('pg-bm-1', { bookmarkLabel: 'Label from Device A' });
+    nbB.pages.update('pg-bm-1', { bookmarkLabel: 'Label from Device B' });
+
+    const upA = Y.encodeStateAsUpdateV2(docA);
+    const upB = Y.encodeStateAsUpdateV2(docB);
+    Y.applyUpdateV2(docA, upB, REMOTE_ORIGIN);
+    Y.applyUpdateV2(docB, upA, REMOTE_ORIGIN);
+
+    expect(nbA.pages.get('pg-bm-1')?.bookmarkLabel).toBe(nbB.pages.get('pg-bm-1')?.bookmarkLabel);
+    expect(['Label from Device A', 'Label from Device B']).toContain(
+      nbA.pages.get('pg-bm-1')?.bookmarkLabel,
+    );
+
+    docA.destroy();
+    docB.destroy();
+  });
+});
+
+describe('model convergence & fuzz properties (fast-check)', () => {
+  it('property: 3 replicas converge on folders, moves, cycles, trash/purge/restore, and modified under random delivery & duplication', () => {
+    type Op =
+      | {
+          readonly kind: 'createFolder';
+          readonly replica: 0 | 1 | 2;
+          readonly id: string;
+          readonly parent: string | null;
+        }
+      | {
+          readonly kind: 'moveFolder';
+          readonly replica: 0 | 1 | 2;
+          readonly id: string;
+          readonly parent: string | null;
+        }
+      | {
+          readonly kind: 'createNb';
+          readonly replica: 0 | 1 | 2;
+          readonly id: string;
+          readonly folder: string | null;
+        }
+      | {
+          readonly kind: 'touchMod';
+          readonly replica: 0 | 1 | 2;
+          readonly id: string;
+          readonly ms: number;
+        }
+      | { readonly kind: 'trashNb'; readonly replica: 0 | 1 | 2; readonly id: string }
+      | { readonly kind: 'restoreNb'; readonly replica: 0 | 1 | 2; readonly id: string }
+      | { readonly kind: 'purgeNb'; readonly replica: 0 | 1 | 2; readonly id: string };
+
+    const folderIds = ['f1', 'f2', 'f3', 'f4'];
+    const nbIds = ['n1', 'n2', 'n3'];
+    const repArb = fc.constantFrom<0 | 1 | 2>(0, 1, 2);
+
+    const opArb: fc.Arbitrary<Op> = fc.oneof(
+      fc.record({
+        kind: fc.constant('createFolder' as const),
+        replica: repArb,
+        id: fc.constantFrom(...folderIds),
+        parent: fc.constantFrom(null, ...folderIds),
+      }),
+      fc.record({
+        kind: fc.constant('moveFolder' as const),
+        replica: repArb,
+        id: fc.constantFrom(...folderIds),
+        parent: fc.constantFrom(null, ...folderIds),
+      }),
+      fc.record({
+        kind: fc.constant('createNb' as const),
+        replica: repArb,
+        id: fc.constantFrom(...nbIds),
+        folder: fc.constantFrom(null, ...folderIds),
+      }),
+      fc.record({
+        kind: fc.constant('touchMod' as const),
+        replica: repArb,
+        id: fc.constantFrom(...nbIds),
+        ms: fc.integer({ min: 1_000, max: 500_000 }),
+      }),
+      fc.record({
+        kind: fc.constant('trashNb' as const),
+        replica: repArb,
+        id: fc.constantFrom(...nbIds),
+      }),
+      fc.record({
+        kind: fc.constant('restoreNb' as const),
+        replica: repArb,
+        id: fc.constantFrom(...nbIds),
+      }),
+      fc.record({
+        kind: fc.constant('purgeNb' as const),
+        replica: repArb,
+        id: fc.constantFrom(...nbIds),
+      }),
+    );
+
+    fc.assert(
+      fc.property(
+        fc.array(opArb, { minLength: 3, maxLength: 35 }),
+        fc.array(fc.nat({ max: 100 }), { minLength: 5, maxLength: 20 }),
+        (ops, shuffleSeeds) => {
+          const docs = [0, 1, 2].map((i) => {
+            const d = new Y.Doc({ guid: 'lib' });
+            d.clientID = 100 + i;
+            return d;
+          });
+          const libs = docs.map((d, i) =>
+            libraryOf(
+              d,
+              makeContext({ deviceId: `dev-${String(i)}`, initialMs: 10_000 + i * 10 }).ctx,
+            ),
+          );
+
+          const capturedUpdates: { from: number; bytes: Uint8Array }[] = [];
+          docs.forEach((d, idx) => {
+            d.on('updateV2', (u: Uint8Array, origin: unknown) => {
+              if (origin !== REMOTE_ORIGIN) {
+                capturedUpdates.push({ from: idx, bytes: u });
+              }
+            });
+          });
+
+          for (const op of ops) {
+            const lib = libs[op.replica];
+            if (lib === undefined) continue;
+            try {
+              switch (op.kind) {
+                case 'createFolder':
+                  lib.folders.create({ id: op.id, name: op.id, parent: op.parent });
+                  break;
+                case 'moveFolder':
+                  lib.folders.move(op.id, op.parent);
+                  break;
+                case 'createNb':
+                  lib.notebooks.create({ id: op.id, title: op.id, folder: op.folder });
+                  break;
+                case 'touchMod':
+                  lib.touchModified(op.id, op.ms);
+                  break;
+                case 'trashNb':
+                  lib.notebooks.trash(op.id);
+                  break;
+                case 'restoreNb':
+                  lib.notebooks.restore(op.id);
+                  break;
+                case 'purgeNb':
+                  lib.notebooks.markPurged(op.id);
+                  break;
+              }
+            } catch (err: unknown) {
+              // Local cycle error or markPurged-before-trash is expected and valid
+              if (!(err instanceof FolderCycleError) && !(err instanceof Error)) {
+                throw err;
+              }
+            }
+          }
+
+          // Deliver all updates to every replica in pseudo-random order AND with duplicate deliveries!
+          for (let pass = 0; pass < 2; pass++) {
+            for (let i = 0; i < capturedUpdates.length; i++) {
+              const pick =
+                (i + (shuffleSeeds[i % shuffleSeeds.length] ?? 0) + pass * 7) %
+                capturedUpdates.length;
+              const pkt = capturedUpdates[pick];
+              if (pkt !== undefined) {
+                for (const d of docs) {
+                  Y.applyUpdateV2(d, pkt.bytes, REMOTE_ORIGIN);
+                }
+              }
+            }
+            for (const pkt of capturedUpdates) {
+              for (const d of docs) {
+                Y.applyUpdateV2(d, pkt.bytes, REMOTE_ORIGIN);
+              }
+            }
+          }
+
+          const [l0, l1, l2] = libs;
+          if (l0 !== undefined && l1 !== undefined && l2 !== undefined) {
+            const f0 = l0.folders.list({ includeTrashed: true, includePurged: true });
+            const f1 = l1.folders.list({ includeTrashed: true, includePurged: true });
+            const f2 = l2.folders.list({ includeTrashed: true, includePurged: true });
+            expect(f0).toEqual(f1);
+            expect(f1).toEqual(f2);
+
+            // Verify zero cycles remain in the resolved folder tree!
+            const parentMap = new Map(f0.map((f) => [f.id, f.parent]));
+            expect(resolveFolderCycles(parentMap).brokenToRoot.size).toBe(0);
+
+            const n0 = l0.notebooks.list({ includeTrashed: true, includePurged: true });
+            const n1 = l1.notebooks.list({ includeTrashed: true, includePurged: true });
+            const n2 = l2.notebooks.list({ includeTrashed: true, includePurged: true });
+            expect(n0).toEqual(n1);
+            expect(n1).toEqual(n2);
+          }
+
+          for (const d of docs) {
+            d.destroy();
+          }
+        },
+      ),
+      { numRuns: 50 },
+    );
+  });
+
+  it('property: accessors never throw when reading arbitrary untrusted values in Y.Maps', () => {
+    const arbJson = fc.anything({ maxDepth: 2 });
+
+    fc.assert(
+      fc.property(fc.dictionary(fc.string({ minLength: 1, maxLength: 8 }), arbJson), (junk) => {
+        const { ctx } = makeContext();
+
+        const libDoc = new Y.Doc({ guid: 'lib' });
+        const nbDoc = new Y.Doc({ guid: 'nb:n1' });
+        const pgDoc = new Y.Doc({ guid: 'pg:p1' });
+        const prDoc = new Y.Doc({ guid: 'prefs' });
+
+        for (const [k, v] of Object.entries(junk)) {
+          libDoc.getMap('meta').set(k, v);
+          libDoc.getMap('notebooks').set(k, v);
+          libDoc.getMap('folders').set(k, v);
+          libDoc.getMap('tags').set(k, v);
+
+          nbDoc.getMap('meta').set(k, v);
+          nbDoc.getMap('pages').set(k, v);
+          nbDoc.getMap('assets').set(k, v);
+          nbDoc.getMap('recordings').set(k, v);
+
+          pgDoc.getMap('meta').set(k, v);
+          pgDoc.getMap('strokes').set(k, v);
+          pgDoc.getMap('items').set(k, v);
+
+          prDoc.getMap('prefs').set(k, v);
+          prDoc.getMap('presets').set(k, v);
+          prDoc.getMap('gestures').set(k, v);
+          prDoc.getMap('palette').set(k, v);
+        }
+
+        const lib = libraryOf(libDoc, ctx);
+        expect(() => lib.meta()).not.toThrow();
+        expect(() =>
+          lib.notebooks.list({ includeTrashed: true, includePurged: true }),
+        ).not.toThrow();
+        expect(() => lib.folders.list({ includeTrashed: true, includePurged: true })).not.toThrow();
+        expect(() => lib.tags.list()).not.toThrow();
+        expect(() => lib.listTrash()).not.toThrow();
+
+        const nb = notebookOf(nbDoc, ctx);
+        expect(() => nb.meta()).not.toThrow();
+        expect(() => nb.pages.list({ includeTrashed: true, includePurged: true })).not.toThrow();
+        expect(() => nb.assets()).not.toThrow();
+        expect(() =>
+          nb.recordings.list({ includeTrashed: true, includePurged: true }),
+        ).not.toThrow();
+
+        const pg = pageOf(pgDoc, ctx);
+        expect(() => pg.meta()).not.toThrow();
+        expect(() => pg.strokeIds()).not.toThrow();
+        expect(() => pg.items()).not.toThrow();
+
+        const pr = prefsOf(prDoc, ctx);
+        expect(() => pr.get('gestures')).not.toThrow();
+        expect(() => pr.get('palette')).not.toThrow();
+        expect(() => pr.get('presets')).not.toThrow();
+        expect(() => pr.get('toolbar')).not.toThrow();
+
+        libDoc.destroy();
+        nbDoc.destroy();
+        pgDoc.destroy();
+        prDoc.destroy();
+      }),
+      { numRuns: 50 },
+    );
+  });
+});
