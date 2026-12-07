@@ -298,7 +298,7 @@ them.
   6. Merge `--no-ff`, then the full CI on the merge. It may be skipped only when the merge differs from the tested
      commit in `docs/` or `scripts/ci-slot.ps1` alone; record why.
   7. A checkpoint, then push.
-- **Never:** ChatGPT, Codex or Copilot, or paid APIs.
+- **Never:** ChatGPT or Copilot, or paid APIs. Codex is allowed (Kavin, 2026-12-07).
 
 ## 9. Final state at wind-down
 
