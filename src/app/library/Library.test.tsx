@@ -2,16 +2,21 @@ import 'fake-indexeddb/auto';
 import { useSyncExternalStore, type JSX } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createIsolatedIdb } from '@/test/data';
+import type { DocsMessage } from '@/storage';
+import { createIsolatedIdb, createMemoryBroadcastHub } from '@/test/data';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
 import { LiveRegion, resetLiveRegion } from '@/ui/a11y';
 import { OverlayHost, resetOverlayStack } from '@/ui/overlays';
+import { startLayoutObserver } from '../layout';
 import { createRouter, type Router } from '../router';
 import { ServicesProvider, type AppServices } from '../services';
 import { registerSlotFill, resetSlots } from '../slots';
 import { getActiveToast, resetToasts } from '../status/toasts';
+import { COVERS } from './covers';
 import Library, { getLibraryActionHandlers, registerNotebookProblemSource } from './index';
+import { CoverPreview } from './NewNotebookSheet';
 import { createNotebook } from './operations';
+import { deleteFromTrash } from './trash';
 
 const handles: TestServicesHandle[] = [];
 let routers: Router[] = [];
@@ -254,7 +259,7 @@ describe('[LIB-4] Trash view', () => {
     await screen.findByText('Gone');
     expect(screen.getByText(/30 days left/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Gone now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete now, Gone' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -341,11 +346,215 @@ describe('[SYNC-3] badges, Recovered and seams', () => {
     expect(getLibraryActionHandlers()).toBeNull();
   });
 
-  it('D4: a read-only library disables mutations and shows the update banner', async () => {
+  it('D4: a read-only library disables mutations and shows U1 SafetyBanner notice', async () => {
     const { services, router } = await mount();
     vi.spyOn(services.model, 'isReadOnly').mockImplementation((id) => id === 'lib');
     show(services, router);
-    await screen.findByText('Update NotEnoughNotes to edit your library');
+    const title = await screen.findByText('Update NotEnoughNotes to edit your library');
+    const banner = title.closest('[data-safety-banner="notice"]');
+    expect(banner?.getAttribute('data-notice-id')).toBe('library.readOnly');
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'New' }).disabled).toBe(true);
+  });
+
+  it('hosts menus in Popover with grouped More menu, Escape closes and returns focus', async () => {
+    const { services, router } = await mount();
+    show(services, router);
+    const moreBtn = screen.getByRole('button', { name: 'Library options' });
+    moreBtn.focus();
+    fireEvent.click(moreBtn);
+    const dialog = await screen.findByRole('dialog', { name: 'Library options' });
+    expect(within(dialog).getByRole('group', { name: 'Sort' })).toBeTruthy();
+    expect(within(dialog).getByRole('group', { name: 'View' })).toBeTruthy();
+    expect(within(dialog).getByRole('group', { name: 'Actions' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Library options' })).toBeNull();
+    });
+    expect(document.activeElement).toBe(moreBtn);
+  });
+
+  it('folder tree owns only treeitems, supports keyboard navigation, chevron toggle and activation expand', async () => {
+    const { services, router } = await mount();
+    const a = services.library.accessor.folders.create({ name: 'RootA' }, 'local');
+    const b = services.library.accessor.folders.create({ name: 'ChildB', parent: a.id }, 'local');
+    services.library.accessor.folders.create({ name: 'LeafC', parent: b.id }, 'local');
+    show(services, router);
+
+    const tree = await screen.findByRole('tree', { name: 'Folders' });
+    // Every direct child of role="tree" is a role="treeitem" (no sibling buttons).
+    expect(Array.from(tree.children).every((el) => el.getAttribute('role') === 'treeitem')).toBe(
+      true,
+    );
+    const items = () => within(tree).getAllByRole('treeitem');
+    expect(items()).toHaveLength(3);
+    // Single roving tab stop.
+    expect(items().filter((el) => el.tabIndex === 0)).toHaveLength(1);
+
+    // Chevron click collapses RootA without navigating.
+    const rootItem = first(items());
+    const chevron = rootItem.querySelector('[aria-hidden="true"]:not(svg)');
+    expect(chevron).not.toBeNull();
+    expect(chevron?.getAttribute('tabindex')).toBeNull();
+    if (chevron) fireEvent.click(chevron);
+    expect(items()).toHaveLength(1);
+    expect(router.current()).toEqual({ kind: 'library' });
+
+    // Activating a collapsed folder with children expands it and navigates; activating again never collapses.
+    fireEvent.click(first(items()));
+    expect(items()).toHaveLength(3);
+    expect(router.current()).toEqual({ kind: 'library', folderId: a.id });
+    fireEvent.click(first(items()));
+    expect(items()).toHaveLength(3);
+
+    // Keyboard: ArrowDown, End, Home, ArrowLeft (collapse / parent), ArrowRight (expand / child).
+    first(items()).focus();
+    fireEvent.keyDown(first(items()), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items()[1]);
+    fireEvent.keyDown(items()[1] as HTMLElement, { key: 'End' });
+    expect(document.activeElement).toBe(items()[2]);
+    fireEvent.keyDown(items()[2] as HTMLElement, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(items()[1]);
+    fireEvent.keyDown(items()[1] as HTMLElement, { key: 'Home' });
+    expect(document.activeElement).toBe(items()[0]);
+    fireEvent.keyDown(first(items()), { key: 'ArrowLeft' });
+    expect(items()).toHaveLength(1);
+    fireEvent.keyDown(first(items()), { key: 'ArrowRight' });
+    expect(items()).toHaveLength(3);
+    fireEvent.keyDown(first(items()), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(items()[1]);
+  });
+
+  it('Sync issue chip opens quarantine Popover anchored to the chip and retries on click', async () => {
+    const { services, router } = await mount();
+    const broken = await addNotebook(services, 'Broken');
+    const retry = vi.fn(() => Promise.resolve());
+    const unregister = registerNotebookProblemSource({
+      get: (id) => (id === broken.id ? { quarantined: true } : undefined),
+      subscribe: () => () => undefined,
+      retry,
+    });
+    show(services, router);
+    const chip = await screen.findByRole('button', { name: /Sync issue/ });
+    fireEvent.click(chip);
+    const pop = await screen.findByRole('dialog', {
+      name: /Part of "Broken" couldn't sync cleanly/i,
+    });
+    expect(within(pop).getByText(/Nothing on this iPad was lost/)).toBeTruthy();
+    fireEvent.click(within(pop).getByRole('button', { name: 'Retry now' }));
+    await waitFor(() => {
+      expect(retry).toHaveBeenCalledWith(broken.id);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    unregister();
+  });
+
+  it('library.sync renders chipFull when collapsed at >=744, icon below 744, and null fill leaves no wrapper', async () => {
+    const { services, router } = await mount();
+    await services.device.set('library.sidebarCollapsed', true);
+    const stopLayout = startLayoutObserver(window);
+    try {
+      const seen: string[] = [];
+      registerSlotFill('library.sync', {
+        id: 'sync-test',
+        Component: ({ presentation }) => {
+          seen.push(presentation);
+          return <span data-testid="sync-header">{presentation}</span>;
+        },
+      });
+
+      Object.defineProperty(window, 'innerWidth', { value: 1180, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+      const view1 = show(services, router);
+      expect((await screen.findByTestId('sync-header')).textContent).toBe('chipFull');
+      view1.unmount();
+
+      Object.defineProperty(window, 'innerWidth', { value: 600, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+      const view2 = show(services, router);
+      expect((await screen.findByTestId('sync-header')).textContent).toBe('icon');
+      view2.unmount();
+
+      // Null fill leaves no extra wrapper or gap in header actions / lockup.
+      resetSlots();
+      registerSlotFill('library.sync', {
+        id: 'null-fill',
+        Component: () => null,
+      });
+      Object.defineProperty(window, 'innerWidth', { value: 1180, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+      const view3 = show(services, router);
+      const moreBtn = await screen.findByRole('button', { name: 'Library options' });
+      expect(moreBtn.parentElement?.children).toHaveLength(2);
+      view3.unmount();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: 1180, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+      stopLayout();
+    }
+  });
+
+  it('sibling-tab purge over shared IDB and broadcast drops the card live', async () => {
+    const idb = createIsolatedIdb().indexedDB;
+    const hub = createMemoryBroadcastHub<DocsMessage>();
+    const dbName = 'nen-sibling-purge-test';
+    const h1 = await createTestServices({ dbName, indexedDB: idb, docBroadcastHub: hub });
+    const h2 = await createTestServices({ dbName, indexedDB: idb, docBroadcastHub: hub });
+    handles.push(h1, h2);
+
+    const entry = await addNotebook(h1.services, 'SharedNote');
+    await h1.services.docStore.flush();
+
+    window.history.replaceState(null, '', '/#/');
+    const router = createRouter(window);
+    router.start();
+    routers.push(router);
+    show(h1.services, router);
+    await screen.findByRole('link', { name: /^SharedNote/ });
+
+    // Tab 2 trashes and purges the notebook.
+    await waitFor(() => {
+      expect(h2.services.library.accessor.notebooks.get(entry.id)).not.toBeNull();
+    });
+    h2.services.library.accessor.trash(entry.id, 'local');
+    const trashed = h2.services.library.accessor.listTrash()[0];
+    expect(trashed).toBeDefined();
+    if (trashed) await deleteFromTrash(h2.services, trashed);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: /^SharedNote/ })).toBeNull();
+    });
+  });
+
+  it('NewNotebookSheet names radiogroups via aria-labelledby, COVERS.ivory carries paper, and list view shows folder pill', async () => {
+    expect(COVERS.ivory.paper).toBe('ivory');
+    const { container: coverContainer } = render(
+      <CoverPreview cover={{ kind: 'palette', id: 'ivory' }} />,
+    );
+    expect(coverContainer.firstElementChild?.getAttribute('data-paper')).toBe('ivory');
+    cleanup();
+
+    const { services, router } = await mount();
+    const folder = services.library.accessor.folders.create({ name: 'Biology' }, 'local');
+    await addNotebook(services, 'Cells', folder.id);
+    await services.device.set('library.view', 'list');
+    show(services, router);
+
+    // Cross-folder All notebooks list view shows the folder pill.
+    const article = (await screen.findByRole('link', { name: /^Cells/ })).closest('article');
+    expect(article).not.toBeNull();
+    expect(within(article as HTMLElement).getByText('Biology')).toBeTruthy();
+
+    // Open New Notebook sheet and check named radiogroups.
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New notebook' }));
+    const groups = await screen.findAllByRole('radiogroup');
+    expect(groups).toHaveLength(2);
+    for (const group of groups) {
+      const labelledBy = group.getAttribute('aria-labelledby');
+      expect(labelledBy).toBeTruthy();
+      expect(document.getElementById(labelledBy ?? '')?.tagName).toBe('LEGEND');
+    }
   });
 });

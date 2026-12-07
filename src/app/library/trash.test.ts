@@ -1,12 +1,12 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DocInUseError, type LocalStore } from '@/storage';
-import { notebookDocId, TRASH_RETENTION_MS } from '@/model';
+import { notebookDocId, notebookOf, pageDocId, pageOf, TRASH_RETENTION_MS } from '@/model';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
 import { createIsolatedIdb } from '@/test/data';
 import { resetToasts, getActiveToast } from '../status/toasts';
 import type { AppServices } from '../services';
-import { createNotebook } from './operations';
+import { createNotebook, duplicateNotebooks } from './operations';
 import { restoreTrashedNotebook } from './restore';
 import { deleteFromTrash, emptyTrash, runTrashExpirySweep, trashDaysLeft } from './trash';
 
@@ -109,11 +109,7 @@ describe('LIB-4 trash expiry and purge (D8)', () => {
     expect(services.library.accessor.notebooks.get(entry.id)?.purgedAt).toBeDefined();
 
     services.docStore.release(docId);
-    await deleteFromTrash(services, {
-      kind: 'notebook',
-      id: entry.id,
-      entry: services.library.accessor.notebooks.get(entry.id) ?? entry,
-    });
+    await runTrashExpirySweep(services);
     expect(await docExists(handle.services.store, docId)).toBe(false);
     expect(DocInUseError).toBeDefined();
   });
@@ -177,5 +173,42 @@ describe('restore.ts (B11w seam)', () => {
     await restoreTrashedNotebook(services, entry.id);
     expect(services.library.accessor.notebooks.get(entry.id)?.folder).toBeNull();
     expect(getActiveToast()?.message).toBe('Restored to Library because its folder was deleted');
+  });
+});
+
+describe('LIB-2 duplicateNotebooks (recordingId preservation & edit isolation)', () => {
+  it('preserves recordingId keys and keeps edits on the copy isolated from the original', async () => {
+    const { services } = await setup();
+    const original = await addNotebook(services, 'Orig');
+
+    const origNbDoc = await services.docStore.open(notebookDocId(original.id));
+    const origNb = notebookOf(origNbDoc, services.model);
+    origNb.recordings.create({ id: 'rec-keep-1', title: 'Lecture 1' }, 'local');
+    const origPageId = origNb.pages.list()[0]?.id ?? '';
+    services.docStore.release(notebookDocId(original.id));
+    await services.docStore.flush();
+
+    await duplicateNotebooks(services, [original]);
+    const copy = services.library.accessor.notebooks
+      .list()
+      .find((entry) => entry.id !== original.id);
+    expect(copy?.title).toBe('Orig copy');
+    expect(copy).toBeDefined();
+    if (!copy) return;
+
+    const copyNbDoc = await services.docStore.open(notebookDocId(copy.id));
+    const copyNb = notebookOf(copyNbDoc, services.model);
+    expect(copyNb.recordings.get('rec-keep-1')?.title).toBe('Lecture 1');
+    const copyPageId = copyNb.pages.list()[0]?.id ?? '';
+    expect(copyPageId).not.toBe(origPageId);
+
+    const copyPgDoc = await services.docStore.open(pageDocId(copyPageId));
+    pageOf(copyPgDoc, services.model).setStroke('s-copy', new Uint8Array([1, 2, 3, 4]), 'local');
+    services.docStore.release(pageDocId(copyPageId));
+    services.docStore.release(notebookDocId(copy.id));
+
+    const origPgDoc = await services.docStore.open(pageDocId(origPageId));
+    expect(pageOf(origPgDoc, services.model).strokeIds()).toEqual([]);
+    services.docStore.release(pageDocId(origPageId));
   });
 });
