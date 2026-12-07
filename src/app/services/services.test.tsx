@@ -56,8 +56,11 @@ afterEach(() => {
 });
 
 const EXPECTED_APP_SERVICES_KEYS = [
+  'actions',
+  'backgrounds',
   'blobPins',
   'blobStore',
+  'bridge',
   'broadcast',
   'clock',
   'device',
@@ -65,8 +68,10 @@ const EXPECTED_APP_SERVICES_KEYS = [
   'dispose',
   'docStore',
   'exportNotebook',
+  'extensions',
   'hlc',
   'ids',
+  'items',
   'library',
   'model',
   'origins',
@@ -75,6 +80,8 @@ const EXPECTED_APP_SERVICES_KEYS = [
   'session',
   'storageActions',
   'store',
+  'strokeFilters',
+  'tools',
 ] as const;
 
 describe('src/app/services — AppServices & TestServices mutual assignability and owner blocks', () => {
@@ -140,7 +147,7 @@ describe('src/app/services — AppServices & TestServices mutual assignability a
 
     expect(composeSrc).toContain('Seam [B14]: right after step 2');
     expect(composeSrc).toContain('Seam [B14]: after step 7');
-    expect(composeSrc).toContain('Seam [B1b]: step 3');
+    expect(composeSrc).toContain('Step 3 [B1b]');
     expect(composeSrc).toContain('Seam [B12]: step 5');
     expect(composeSrc).toContain('Seam [B8]: step 6');
     expect(composeSrc).toContain('Seam [B11w]: step 6');

@@ -148,6 +148,8 @@ describe('registries/actions import graph (no engine core)', () => {
   const files = [
     'registries/index.ts',
     'registries/registries.ts',
+    'registries/editorRegistries.ts',
+    'builtin/plainBackground.ts',
     'actions/index.ts',
     'actions/registry.ts',
     'actions/types.ts',
