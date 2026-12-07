@@ -1,4 +1,6 @@
 .surface {
+  display: flex;
+  flex-direction: column;
   position: fixed;
   inset: var(--space-0);
   width: 100vw;

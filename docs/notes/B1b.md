@@ -113,3 +113,46 @@ items are the seams marked above, whose remaining parts all belong to the engine
 2. Desktop benches only so far; the ADR-0002 §11 budgets (move ≤4 ms p95 for 500-sample replay, wet draw ≤1.5 ms) are
    unverified on an iPad.
 3. Renames versus the B1b.md seams are not yet collected; do this when the engine core lands (branch code wins).
+
+## Linux resume checkpoint (2026-12-07)
+
+Merged the reviewed B1a, B2 and U1 P5 integration tip `fcd0fcc` with merge commit `1549d01`.
+Orca checked out `Kav-1n/b1b-resume` at the requested `0d5a529` base, so the resume commits are on that local branch.
+
+- `src/engine/core` assembles the camera, virtual page and document windows, tile and wet rendering, actions,
+  history, install stubs, extension and filter instances, overlays, snapshots, trace capture and diagnostics.
+  `src/engine/index.ts` is the public surface. The engine remains independent of app services.
+- Seven seams from the prior wind-down now have these states. 1 was already implemented. 4 is connected to live
+  tile invalidation and covered by the engine integration test. 6 and 7 are connected through the extension context
+  and empty selection implementation. 2, 3 and 5 belong to the editor route and await the B2w merge.
+- The browser harness opens a real B2 notebook in a separate database, preserves the B0 event recorder and B2
+  storage hooks, and exposes trace replay, snapshots, diagnostics and pixel probes. The existing harness had no
+  `__nen.services` member. B2w's app service hooks stay on the app entry point.
+- The engine uses reviewed B2's `PageEntry.pdf` to choose the PDF renderer, while templates use the background
+  registry stack. It passes the reviewed `DocProvider` and `NotebookHistory` contracts through unchanged. The
+  headless test host adapter and the private `engineRuntime(engine)` helper give the editor and harness access to
+  probes and footer mounting without adding members to `Engine`. The engine strings also supply `none` for the
+  `none` action.
+- The live canvases use the existing B1a outline and fill rule. Canvas and page refs are released
+  on teardown. The engine skips failed page opens for the current wanted window and retries when the page leaves
+  and re-enters that window.
+
+### Focused verification
+
+| Check | Result |
+|---|---|
+| `npx vitest run src/engine/core/engine.test.ts` | Seven passed. Includes coordinate properties, exclusion refcounts, remote apply, item hosts, virtualisation, history and interrupted mount. |
+| `npx vitest run src/engine/input/router.test.ts` | 29 passed. |
+| `npm run build:e2e` | Passed. |
+| `npx playwright test e2e/harness.spec.ts --project=chromium-landscape` | Two passed. |
+| `npx playwright test e2e/harness.spec.ts --project=webkit-landscape` | One passed. The Chromium-only trusted CDP test was skipped. |
+| Chromium desktop harness probe, 1180×820 | A real mouse stroke drew on the committed ink layer, preserved its id across reload, and replaying its 32-event trace added a second stroke. |
+| Chromium desktop 100-page warm mount and 500-move synchronous trace replay | 86.7 ms from navigation to harness ready, 0.20 ms move p95, 0.20 ms wet draw p95, 10.51 MiB tile pool. This was one headless run. Real-iPad latency, re-render timings and 3,000-stroke frame rate remain unverified. |
+
+### Next after B2w
+
+Merge the reviewed integration tip when the coordinator confirms B2w is in. Add composition step 3,
+the B1b AppServices and TestServices members, the device adapter and `editor.lastView`, the editor route,
+slots including docked pane and puck accessory, the marked B8 recording clock line, strings, purge and
+touchModified wiring, then the editor E2E specs. Run the final gate through
+`scripts/ci-slot.sh -p 5876 -c 'timeout 2700 npm run ci'` after the coordinator's second message.
