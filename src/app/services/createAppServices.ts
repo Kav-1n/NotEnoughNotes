@@ -1,0 +1,389 @@
+import { systemClock } from '@/lib/clock';
+import { createIdFactory } from '@/lib/ids';
+import { createFrameSource, createScheduler, type Scheduler } from '@/lib/scheduler';
+import {
+  createOriginRegistry,
+  libraryOf,
+  type ModelContext,
+  type OriginRegistry,
+  prefsOf,
+} from '@/model';
+import {
+  type BlobStore,
+  createBlobStore,
+  createDocBroadcast,
+  createDocStore,
+  type DocBroadcast,
+  type DocStore,
+  reconcilePurges,
+  requestPersistence,
+  runBlobGc,
+  type StorageProblem,
+} from '@/storage';
+import { t } from '@/ui/strings';
+import type { Router } from '../router';
+import { statusStore } from '../status';
+import { type BlobPins, createBlobPins } from './blobPins';
+import { openDeviceSettings } from './device';
+import { exportNotebookFromMemory } from './exportNotebook';
+import { createSessionController } from './session';
+import { wireStatusFeeds } from './statusFeeds';
+import { createStorageActionsController } from './storageActions';
+import type { AppServices, AppStorageProblem, CreateAppServicesOptions } from './types';
+
+declare const __NEN_APP_VERSION__: string;
+
+const DEFAULT_APP_VERSION = typeof __NEN_APP_VERSION__ === 'string' ? __NEN_APP_VERSION__ : '0.1.0';
+
+const firstRenderHooks = new WeakMap<AppServices, () => void>();
+
+export function notifyServicesFirstRender(services: AppServices): void {
+  firstRenderHooks.get(services)?.();
+}
+
+export interface AppServicesRuntime {
+  readonly services: AppServices;
+  bindRouter(router: Router): void;
+  onFirstRender(): void;
+  recordProblem(problem: AppStorageProblem): void;
+}
+
+export interface ServicesFoundation {
+  readonly scheduler: Scheduler;
+  readonly origins: OriginRegistry;
+  readonly broadcast: DocBroadcast;
+  readonly docStore: DocStore;
+  readonly blobStore: BlobStore;
+  readonly model: ModelContext;
+  readonly blobPins: BlobPins;
+  finishStep7(): Promise<AppServicesRuntime>;
+}
+
+/**
+ * Stages composition steps 1 & 2 synchronously (`scheduler`, `origins`, `nen-docs` broadcast,
+ * `docStore`, `blobStore`, `model`, `blobPins`), exposing `finishStep7()` to open `lib`/`prefs`
+ * and load `DeviceSettings` so `compose.ts` seams between steps 2 and 7 sit in exact ARCH §5 order.
+ */
+export function beginAppServices(options: CreateAppServicesOptions): ServicesFoundation {
+  const { store, device: deviceInfo, bridge } = options;
+  const clock = options.clock ?? systemClock;
+  const ids = options.ids ?? createIdFactory();
+  const frames = options.frames ?? createFrameSource();
+  const appVersion = options.appVersion ?? DEFAULT_APP_VERSION;
+  const win = options.win ?? (typeof window !== 'undefined' ? window : undefined);
+
+  let statusFeedsRef: ReturnType<typeof wireStatusFeeds> | null = null;
+  const pendingEarlyProblems: AppStorageProblem[] = [];
+
+  const emitProblem = (problem: AppStorageProblem): void => {
+    options.onProblem?.(problem);
+    if (statusFeedsRef !== null) {
+      statusFeedsRef.handleProblem(problem);
+    } else {
+      pendingEarlyProblems.push(problem);
+    }
+  };
+
+  const forwardStorageProblem = (problem: StorageProblem): void => {
+    emitProblem(problem);
+  };
+
+  // Composition step 1 [B2w]: ink-first scheduler
+  const scheduler = createScheduler({ clock, frames });
+
+  // Composition step 2 [B2w]: origin registry, nen-docs broadcast, DocStore, and BlobStore
+  const origins = createOriginRegistry();
+  const broadcast =
+    options.broadcast ??
+    createDocBroadcast('nen-docs', {
+      onProblem: forwardStorageProblem,
+    });
+
+  const docStore = createDocStore({
+    store,
+    scheduler,
+    hlc: deviceInfo.hlc,
+    clock,
+    broadcast,
+    origins,
+    frames,
+    onProblem: forwardStorageProblem,
+  });
+
+  const blobStore = createBlobStore({ store, clock });
+
+  const model: ModelContext = {
+    origins,
+    hlc: deviceInfo.hlc,
+    clock,
+    ids,
+    deviceId: deviceInfo.deviceId,
+    isReadOnly: (id) => docStore.isReadOnly(id),
+  };
+
+  const blobPins = createBlobPins();
+  const storageActionsController = createStorageActionsController();
+  const sessionController = createSessionController();
+
+  return {
+    scheduler,
+    origins,
+    broadcast,
+    docStore,
+    blobStore,
+    model,
+    blobPins,
+
+    async finishStep7(): Promise<AppServicesRuntime> {
+      // Composition step 7 [B2w]: open `lib` and `prefs` docs + load device-only settings before router starts
+      const [libDoc, prefsDoc, deviceResult] = await Promise.all([
+        docStore.open('lib'),
+        docStore.open('prefs'),
+        openDeviceSettings({
+          store,
+          ...(options.deviceBroadcast !== undefined ? { broadcast: options.deviceBroadcast } : {}),
+          onProblem: emitProblem,
+        }),
+      ]);
+
+      const libraryAccessor = libraryOf(libDoc, model);
+      const prefsAccessor = prefsOf(prefsDoc, model);
+
+      let disposed = false;
+      let firstRenderStarted = false;
+      const isStopped = (): boolean => disposed || store.closed;
+      let disposePromise: Promise<void> | null = null;
+      const startupAbort = new AbortController();
+
+      const runExportNotebook = async (explicitId?: string): Promise<void> => {
+        if (disposed) return;
+        await exportNotebookFromMemory(
+          {
+            docStore,
+            blobStore,
+            model,
+            library: libraryAccessor,
+            session: sessionController.session,
+            bridge,
+            clock,
+            appVersion,
+          },
+          explicitId,
+        );
+      };
+
+      const statusFeeds = wireStatusFeeds({
+        docStore,
+        library: libraryAccessor,
+        session: sessionController.session,
+        storageActions: storageActionsController,
+        bridge,
+        exportNotebook: () => runExportNotebook(),
+        status: statusStore,
+      });
+      statusFeedsRef = statusFeeds;
+
+      for (const early of pendingEarlyProblems) {
+        statusFeeds.handleProblem(early);
+      }
+      pendingEarlyProblems.length = 0;
+
+      // Flush directly on `hidden` and `pagehide` (not through scheduler; ARCH §5, B2w §4).
+      // Deduplicate in-flight synchronous dispatch so `createWebBridge`'s internal pagehide->hidden
+      // forwarding and the explicit `window` `pagehide` listener call `docStore.flush()` once.
+      let activeHideFlush: Promise<void> | null = null;
+      const flushDirectlyOnHide = (): void => {
+        if (isStopped() || activeHideFlush !== null) {
+          return;
+        }
+        const p = docStore
+          .flush()
+          .catch(() => {
+            /* ignore closed store during hide */
+          })
+          .finally(() => {
+            if (activeHideFlush === p) {
+              activeHideFlush = null;
+            }
+          });
+        activeHideFlush = p;
+      };
+
+      const unsubVisibility = bridge.onVisibility((state) => {
+        if (disposed) return;
+        if (state === 'hidden') {
+          flushDirectlyOnHide();
+        } else {
+          void statusFeeds.checkStorageQuota();
+        }
+      });
+
+      const onPageHide = (): void => {
+        flushDirectlyOnHide();
+      };
+      win?.addEventListener('pagehide', onPageHide);
+
+      // Flush queued ops on `versionchange` before setting `anotherTab` (B2w §1; <= 1 s budget in B2).
+      const unsubVersionChange = store.onVersionChange(async () => {
+        if (!disposed) {
+          try {
+            await docStore.flush();
+          } catch {
+            // Connection closing; proceed to anotherTab banner.
+          }
+          statusStore.getState().setAnotherTab(true);
+        }
+      });
+
+      const dispose = (): Promise<void> => {
+        if (disposePromise !== null) {
+          return disposePromise;
+        }
+        disposed = true;
+        startupAbort.abort();
+
+        disposePromise = (async () => {
+          // 1. Unsubscribe feeds and listeners
+          statusFeeds.dispose();
+          unsubVisibility();
+          win?.removeEventListener('pagehide', onPageHide);
+          unsubVersionChange();
+          sessionController.dispose();
+          storageActionsController.dispose();
+          deviceResult.dispose();
+
+          // 2. Await docStore.flush() (then release/destroy docStore timers cleanly)
+          try {
+            if (!store.closed) {
+              await docStore.flush();
+            }
+          } catch {
+            // Ignore flush error when closing an already-closed store.
+          }
+          docStore.release('lib');
+          docStore.release('prefs');
+          docStore.destroy();
+
+          // 3. Close the broadcasts
+          broadcast.close();
+          deviceResult.broadcast.close();
+
+          // 4. Close LocalStore
+          store.close();
+        })();
+
+        return disposePromise;
+      };
+
+      const services: AppServices = {
+        store,
+        deviceId: deviceInfo.deviceId,
+        clock,
+        ids,
+        hlc: deviceInfo.hlc,
+        scheduler,
+        origins,
+        docStore,
+        blobStore,
+        broadcast,
+        model,
+        library: {
+          doc: libDoc,
+          accessor: libraryAccessor,
+        },
+        prefs: {
+          doc: prefsDoc,
+          accessor: prefsAccessor,
+        },
+        device: deviceResult.device,
+        session: sessionController.session,
+        storageActions: storageActionsController.storageActions,
+        blobPins,
+        exportNotebook: runExportNotebook,
+        dispose,
+      };
+
+      const onFirstRender = (): void => {
+        if (disposed || firstRenderStarted) {
+          return;
+        }
+        firstRenderStarted = true;
+
+        // 1. Request storage persistence asynchronously after first render (SYNC-1, A4x F12)
+        void requestPersistence({
+          store,
+          persist: () => bridge.persistStorage(),
+          clock,
+        }).catch(() => {
+          /* ignore if store closes during startup */
+        });
+
+        // 2. Check initial storage quota estimate after first render (B2w §3)
+        void statusFeeds.checkStorageQuota();
+
+        // 3. After first `scheduler.quiet()`: run `reconcilePurges` then `runBlobGc` once per session.
+        // Note: `scheduler` is intentionally omitted from `reconcilePurges` deps so `purgeLocal` does
+        // not spawn a second unpinned background GC; the single `runBlobGc` below passes `pinned`.
+        void (async () => {
+          try {
+            await scheduler.quiet(undefined, startupAbort.signal);
+            if (isStopped()) return;
+
+            await reconcilePurges(
+              {
+                store,
+                docStore,
+                model,
+                ...(services.canCollect !== undefined ? { canCollect: services.canCollect } : {}),
+              },
+              {
+                recoveredTitle: (title) => t('library.recoveredNotebookTitle', { title }),
+              },
+            );
+
+            if (isStopped()) return;
+
+            // Read `services.canCollect` at run time (B11w assigns it in compose step 6; absent = B2 default).
+            await runBlobGc({
+              store,
+              docs: docStore,
+              scheduler,
+              clock,
+              pinned: () => blobPins.collect(),
+              ...(services.canCollect !== undefined ? { canCollect: services.canCollect } : {}),
+            });
+          } catch {
+            // Aborted on dispose or closed store; never log console.error for expected lifecycle stops.
+          }
+        })();
+      };
+
+      firstRenderHooks.set(services, onFirstRender);
+
+      return {
+        services,
+        bindRouter(router: Router): void {
+          sessionController.bindRouter(router);
+        },
+        onFirstRender,
+        recordProblem: emitProblem,
+      };
+    },
+  };
+}
+
+/**
+ * Builds `AppServices` (composition steps 1, 2, and 7; ARCH §5, B2w §2).
+ */
+export async function createAppServices(options: CreateAppServicesOptions): Promise<AppServices> {
+  const runtime = await beginAppServices(options).finishStep7();
+  return runtime.services;
+}
+
+export { createAppServicesWithRuntime };
+
+async function createAppServicesWithRuntime(
+  options: CreateAppServicesOptions,
+): Promise<AppServicesRuntime> {
+  return beginAppServices(options).finishStep7();
+}

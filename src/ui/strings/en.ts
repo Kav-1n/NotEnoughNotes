@@ -519,6 +519,11 @@ export const en = {
   // region B1b
   // endregion B1b
   // region B2w
+  // src: docs/task-specs/B2w.md §1
+  'state.storageUnavailableTitle': "NotEnoughNotes can't open local storage",
+  // src: docs/task-specs/B2w.md §1
+  'state.storageUnavailableBody':
+    'Browser storage is blocked or unavailable in this window. Turn off Private Browsing or check browser settings, then reload.',
   // endregion B2w
   // region B3
   // endregion B3
