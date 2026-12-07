@@ -25,22 +25,23 @@ Every feature task follows `docs/task-specs/_build-common.md` and `docs/task-spe
 | A1 | ADRs 0001 platform, 0002 app/ink, 0003 model/storage/history, 0004 sync/auth, 0005 content libraries, 0006 input/gestures/bridge, 0007 testing/CI | `docs/adr/*.md` | coordinator | — | done (7/7 accepted; A4 may amend) |
 | A2 | PRD (65 features, P0/P1/P2, acceptance criteria) | `docs/PRD.md`, `docs/notes/A2.md` | gemini-4-neon-high + coordinator edits | ctx_f0f25f91cf76 | done |
 | A3 | Architecture (module map, flows, interface contracts, build order) | `docs/ARCHITECTURE.md` | coordinator | — | done |
-| A4 | Independent architecture review (other model family) | `docs/notes/A4.md` | gemini-4-carbon-high | | ready |
+| A4 | Independent architecture review (other model family) | `docs/notes/A4.md` | gemini-4-carbon-high | ctx_0453e5f5d791 | running |
 
 ## Phase 3 — Design
 | ID | Title | Model | Dispatch | Status |
 |---|---|---|---|---|
 | D1 | Design system: tokens (light/dark, lavender scale), type, icons, motion, brand, specimen | gemini-4-neon-xhigh | ctx_7a409fac2c2f | done |
 | D2 | IA + 12 screen specs + HTML mockups + 42 verified shots | gemini-4-neon-xhigh | ctx_eeae35e9fb45 | done (proposals 1–7 accepted, 8 → H1) |
-| D3 | Design review (other family) | claude-sonnet-5-5-high | | ready |
+| D3 | Design review (other family) | claude-sonnet-5-5-high | ctx_e4e89ed20768 | done (FIX NEEDED, 7.5/10: 0 blocker, 12 major, 16 minor, 8 nit → D2f) |
+| D2f | Design fixes from D3 (sync vocabulary = ADR-0004 §14, missing states, a11y/ARIA, contrast, compact chrome, copy, stricter shoot gate) | gemini-4-neon-high | | planned (then D3 re-check) |
 
 ## Phase 4 — Build
 | ID | Wave | Title | Author model | Reviewer | Dispatch | Status |
 |---|---|---|---|---|---|---|
-| B0 | 0 | Scaffold + `npm run ci` quality gate (tooling, tokens, fonts, CSP, PWA, Vitest, Playwright 8 projects, scripts) | gemini-4-carbon-high | claude-sonnet-5-5-high | ctx_ebe75f4be9c5 (worktree `b0-scaffold`) | running (4 commits; finishing ci + note) |
+| B0 | 0 | Scaffold + `npm run ci` quality gate (tooling, tokens, fonts, CSP, PWA, Vitest, Playwright 8 projects, scripts) | gemini-4-carbon-high | claude-sonnet-5-5-high | ctx_ebe75f4be9c5 (worktree `b0-scaffold`) | running (5 commits; clean-clone ci, then note) |
 | B1a | 1 | Ink math (pure `ink/`): samples, One Euro, perfect-freehand vendored, pens, shapes, geometry, hit-testing, lasso, erase, codec v1, OKLCH, quantisation | claude-opus-5-5-high | gemini-4-carbon-high | | planned (after B0) |
 | B2 | 1 | Model, storage, history, `lib/ids`, `lib/scheduler`, seed, resilience, sync stores, `applyRemote`, `lastLocalAt`, purge fields | gemini-4-carbon-high | claude-opus-5-5-high | | planned (after B0 + A4) |
-| U1 | 1 | UI kit, app shell (router, layout, width classes, theme, splash, live region), strings catalog, presentational toolbar, web bridge + FakeBridge | gemini-4-neon-high | claude-sonnet-5-5-high | | planned (after B0 + D3) |
+| U1 | 1 | UI kit, app shell (router, layout, width classes, theme, splash, live region), strings catalog, presentational toolbar, web bridge + FakeBridge | gemini-4-neon-high | claude-sonnet-5-5-high | | planned (after B0 + D2f) |
 | B1b | 2 | Engine core: camera, layout/virtualisation, input router, tiles, wet ink + prediction, overlay, rbush, registries, actions, history wiring, traces, harness, editor route, basic ballpoint | claude-opus-5-5-high | gemini-4-carbon-high | | planned (after B1a + B2 + U1) |
 | B9 | 2 | Library & organization (folders, tags, favourites, trash) + storage boot wiring | | | | planned (after B2 + U1) |
 | B11 | 2 | Google Drive sync, backups, conflict handling (FakeDrive first; SP1 OAuth spike needs the user's GCP client) | claude-opus-5-5-high | | | planned (after B2 + U1) |
