@@ -370,4 +370,124 @@ describe('lib/scheduler', () => {
     });
     expect(called).toBe(true);
   });
+
+  it('handles rAF visibilitychange fallback, mid-run task aborts, and pre-aborted signals', async () => {
+    // 1. Pre-aborted signals & mid-run abort
+    const clock = createFakeClock(0, 0);
+    const frames = createManualFrames();
+    const scheduler = createScheduler({ clock, frames });
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(
+      scheduler.enqueue({ lane: 'sync', label: 'pre', run: () => false }, preAborted.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(scheduler.quiet(100, preAborted.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+
+    // Mid-run self-abort
+    const selfAc = new AbortController();
+    const midPromise = scheduler.enqueue(
+      {
+        lane: 'sync',
+        label: 'mid-abort',
+        run: () => {
+          selfAc.abort();
+          return true;
+        },
+      },
+      selfAc.signal,
+    );
+    frames.step();
+    await expect(midPromise).rejects.toMatchObject({ name: 'AbortError' });
+
+    // quiet(0) and already-elapsed quiet after contact
+    const r = scheduler.beginContact();
+    r();
+    await scheduler.quiet(0);
+    clock.advance(500);
+    await scheduler.quiet(100);
+
+    // 2. Mocked rAF + document visibility transition ('visible' -> 'hidden')
+    const savedRaf = globalThis.requestAnimationFrame;
+    const savedCaf = globalThis.cancelAnimationFrame;
+    const savedDoc = (globalThis as { document?: unknown }).document;
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const cancelledIds: number[] = [];
+    let visState = 'visible';
+    const docListeners = new Set<() => void>();
+
+    try {
+      globalThis.requestAnimationFrame = (cb: FrameRequestCallback): number => {
+        rafCallbacks.push(cb);
+        return rafCallbacks.length;
+      };
+      globalThis.cancelAnimationFrame = (id: number): void => {
+        cancelledIds.push(id);
+      };
+      Object.defineProperty(globalThis, 'document', {
+        configurable: true,
+        writable: true,
+        value: {
+          get visibilityState() {
+            return visState;
+          },
+          addEventListener(_type: string, fn: () => void) {
+            docListeners.add(fn);
+          },
+          removeEventListener(_type: string, fn: () => void) {
+            docListeners.delete(fn);
+          },
+        },
+      });
+
+      const fs = createFrameSource();
+
+      // Normal rAF fire + cancel
+      let fired1 = false;
+      const cancel1 = fs.request(() => {
+        fired1 = true;
+      });
+      cancel1();
+      cancel1();
+      expect(cancelledIds).toEqual([1]);
+      expect(fired1).toBe(false);
+
+      let fired2 = false;
+      fs.request(() => {
+        fired2 = true;
+      });
+      rafCallbacks[1]?.(16);
+      expect(fired2).toBe(true);
+
+      // Transition to hidden while waiting on rAF -> cancels rAF and fires via setTimeout!
+      let firedHidden = false;
+      const hiddenDone = new Promise<void>((resolve) => {
+        fs.request(() => {
+          firedHidden = true;
+          resolve();
+        });
+      });
+      visState = 'hidden';
+      for (const l of [...docListeners]) {
+        l();
+      }
+      await hiddenDone;
+      expect(firedHidden).toBe(true);
+    } finally {
+      globalThis.requestAnimationFrame = savedRaf;
+      globalThis.cancelAnimationFrame = savedCaf;
+      if (savedDoc === undefined) {
+        Reflect.deleteProperty(globalThis, 'document');
+      } else {
+        Object.defineProperty(globalThis, 'document', {
+          configurable: true,
+          writable: true,
+          value: savedDoc,
+        });
+      }
+    }
+  });
 });

@@ -4,6 +4,7 @@ import '@/design/tokens.css';
 import '@/design/fonts.css';
 import '@/design/global.css';
 import styles from './Harness.module.css';
+import { installStorageHooks } from './storage';
 
 declare const __NEN_APP_VERSION__: string;
 
@@ -28,6 +29,7 @@ window.__nen = {
     },
   },
 };
+installStorageHooks(window.__nen);
 
 function serializePointerEvent(event: PointerEvent): NenRecordedPointerSample {
   const coalesced =

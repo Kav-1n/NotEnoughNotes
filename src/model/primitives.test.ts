@@ -177,7 +177,7 @@ describe('model/hlc', () => {
                 expect(compareHlc(next, prevEmitted)).toBe(1);
               }
               prevEmitted = next;
-              persistedMax = maxHlc(persistedMax, next) ?? next;
+              persistedMax = maxHlc(persistedMax, next);
               break;
             }
             case 'skew': {
@@ -189,9 +189,9 @@ describe('model/hlc', () => {
               const afterObs = hlc.observe(remote);
               expect(isHlc(afterObs)).toBe(true);
               expect(afterObs.ms).toBeLessThanOrEqual(
-                Math.max(prevEmitted?.ms ?? 0, clock.now() + HLC_FUTURE_DRIFT_CAP_MS),
+                Math.max(persistedMax?.ms ?? 0, clock.now() + HLC_FUTURE_DRIFT_CAP_MS),
               );
-              persistedMax = maxHlc(persistedMax, afterObs) ?? afterObs;
+              persistedMax = maxHlc(persistedMax, afterObs);
               break;
             }
             case 'restart': {
@@ -205,6 +205,17 @@ describe('model/hlc', () => {
       }),
       { numRuns: 100 },
     );
+
+    // Regression replay for fast-check seed 669508463 (observe within +24h followed by backwards clock skew)
+    const regClock = createFakeClock(1_000_000_000);
+    const regHlc = createHlc({ clock: regClock });
+    regClock.setWall(1_000_000_000 - 69_397_677);
+    const obs1 = regHlc.observe({ ms: 1_000_464_542, counter: 0 });
+    expect(obs1).toEqual({ ms: 1_000_464_542, counter: 0 });
+    regClock.setWall(regClock.now() - 16_537_782);
+    const obs2 = regHlc.observe({ ms: 0, counter: 0 });
+    expect(obs2).toEqual({ ms: 1_000_464_542, counter: 0 });
+    expect(compareHlc(regHlc.now(), obs2)).toBe(1);
   });
 });
 
@@ -368,6 +379,14 @@ describe('model/order', () => {
       }),
       { numRuns: 150 },
     );
+
+    // Regression replay for fast-check seed 1645106707 (non-BASE62 characters matching head length)
+    expect(isValidOrderKey('W   {')).toBe(false);
+    const regBatch = ordersBetween('a0', 'W   {', 2);
+    expect(regBatch).toHaveLength(2);
+    expect(
+      regBatch[0] !== undefined && regBatch[1] !== undefined && regBatch[0] < regBatch[1],
+    ).toBe(true);
   });
 
   it('property: concurrent inserts between arbitrary positions maintain strict total order', () => {

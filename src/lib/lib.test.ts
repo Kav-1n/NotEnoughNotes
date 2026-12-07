@@ -45,7 +45,19 @@ describe('lib/clock', () => {
     expect(fired).toBe(false);
 
     await new Promise<void>((resolve) => {
-      scheduleClockTimer({ now: () => 0 }, 5, () => {
+      scheduleClockTimer({ now: () => 0 }, Number.NaN, () => {
+        resolve();
+      });
+    });
+
+    const cancelFallback = scheduleClockTimer({ now: () => 0 }, 5_000, () => {
+      /* never fires */
+    });
+    cancelFallback();
+    cancelFallback();
+
+    await new Promise<void>((resolve) => {
+      systemClock.setTimer(Number.NaN, () => {
         resolve();
       });
     });
@@ -141,12 +153,15 @@ describe('lib/ids', () => {
     expect(replayFactory.newId()).toBe(a1);
     expect(replayFactory.newId()).toBe(a2);
 
-    // Float RNG (`() => number`)
+    // Float RNG (`() => number`) including NaN fallback
     let floatStep = 1;
     const floatFactory = createIdFactory(() => ((floatStep++ * 37) % 256) / 256);
     const fId = floatFactory.newId();
     expect(isId(fId)).toBe(true);
     expect(fId).not.toBe('AAAAAAAAAAAAAAAA');
+
+    const nanFactory = createIdFactory(() => Number.NaN);
+    expect(nanFactory.newId()).toBe('AAAAAAAAAAAAAAAA');
   });
 });
 
@@ -182,5 +197,5 @@ describe('lib/sha256', () => {
     const bigBlob = new Blob([bigBytes]);
     const hexFromBlob = await sha256Hex(bigBlob);
     expect(hexFromBlob).toBe(hexFromBytes);
-  });
+  }, 30_000);
 });

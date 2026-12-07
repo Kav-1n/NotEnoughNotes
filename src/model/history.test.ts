@@ -44,6 +44,9 @@ function createHistoryHarness(): TestHarness {
   const hlc = createHlc({ clock });
 
   const provider: DocProvider = {
+    open(id: DocId): Promise<Y.Doc> {
+      return Promise.resolve(harness.openDoc(id));
+    },
     retain(id: DocId): void {
       const entry = docsMap.get(id);
       if (entry !== undefined) {
@@ -114,7 +117,7 @@ afterEach(() => {
   }
 });
 
-describe('D6: undo/redo operates only on local and text origins and never reverts remote/tab/system/seed/audio/load', () => {
+describe('[HIST-1]: undo/redo operates only on local and text origins and never reverts remote/tab/system/seed/audio/load', () => {
   it('[HIST-1] preserves changes made under remote, tab, system, seed, audio, and load across undo and redo', () => {
     const h = createHistoryHarness();
     const history = createNotebookHistory<{ pageId: string }>({
@@ -392,20 +395,29 @@ describe('model/history ([HIST-1] depth, pin cap, groups, text, read-only)', () 
     }, textOrigin);
     expect(history.canRedo).toBe(false);
 
+    const readFragText = (): string => {
+      const node = frag?.get(0);
+      if (node instanceof Y.XmlText) {
+        const deltas = node.toDelta() as { insert?: unknown }[];
+        return deltas.map((d) => (typeof d.insert === 'string' ? d.insert : '')).join('');
+      }
+      return '';
+    };
+
     // Unwrapped keystroke 2 within captureTimeout -> triggers `stack-item-updated` (same single HistoryEntry!)
     doc1.transact(() => {
       xmlText.insert(5, ' world');
     }, textOrigin);
-    expect(frag?.toString()).toContain('Hello world');
+    expect(readFragText()).toBe('Hello world');
 
     // One undo reverts the entire coalesced typing burst ('Hello world' -> ''), leaving the text box itself!
     history.undo();
-    expect(frag?.toString()).toBe('');
+    expect(readFragText()).toBe('');
     expect(page1.item('tb-1')).not.toBeNull();
 
     // Redo restores 'Hello world'
     history.redo();
-    expect(frag?.toString()).toContain('Hello world');
+    expect(readFragText()).toBe('Hello world');
 
     history.destroy();
   });
@@ -435,7 +447,9 @@ describe('model/history ([HIST-1] depth, pin cap, groups, text, read-only)', () 
     expect(history.canRedo).toBe(false);
 
     // Re-entrant run / undo / redo / group while busy MUST throw HistoryBusyError
-    expect(() => history.run('illegal', 'x', () => undefined)).toThrow(HistoryBusyError);
+    expect(() => {
+      history.run('illegal', 'x', () => undefined);
+    }).toThrow(HistoryBusyError);
     expect(() => history.undo()).toThrow(HistoryBusyError);
     expect(() => history.redo()).toThrow(HistoryBusyError);
     expect(() => history.group('nested')).toThrow(HistoryBusyError);
@@ -508,14 +522,196 @@ describe('model/history ([HIST-1] depth, pin cap, groups, text, read-only)', () 
     history.destroy();
   });
 
+  it('[HIST-1] exposes top and discardTop() for single-doc and multi-doc entries without leaving redo, while preserving older redo entries', () => {
+    const h = createHistoryHarness();
+    const history = createNotebookHistory<string>({ docs: h.provider, origins: h.origins });
+
+    const p1 = pageDocId('p1');
+    const p2 = pageDocId('p2');
+    const doc1 = h.openDoc(p1);
+    const doc2 = h.openDoc(p2);
+    const unsub1 = history.attach(p1, doc1);
+    const unsub2 = history.attach(p2, doc2);
+    const page1 = pageOf(doc1, h.ctx);
+    const page2 = pageOf(doc2, h.ctx);
+
+    expect(history.top).toBeNull();
+
+    // 1. Single-doc discard returns to pre-entry state, leaves canRedo/redo unchanged, and notifies once
+    history.run('stroke-base', 'm-base', () => {
+      page1.setStroke('s-base', new Uint8Array([1]));
+    });
+    const baseEntry = history.top;
+    expect(baseEntry?.label).toBe('stroke-base');
+
+    history.run('empty-textbox', 'm-empty', () => {
+      page1.createItem({
+        id: 'tb-empty',
+        kind: 'text',
+        frame: { x: 0, y: 0, w: 120, h: 40, rot: 0 },
+      });
+    });
+    const topSingle = history.top;
+    expect(topSingle?.label).toBe('empty-textbox');
+    expect(page1.item('tb-empty')).not.toBeNull();
+
+    // Non-top entry returns false without mutating anything
+    if (baseEntry === null || topSingle === null) {
+      throw new Error('Expected baseEntry and topSingle to be non-null');
+    }
+    expect(history.discardTop(baseEntry)).toBe(false);
+    expect(page1.item('tb-empty')).not.toBeNull();
+
+    // Throws HistoryBusyError while a group is open
+    const grp = history.group('open-group');
+    expect(() => history.discardTop(topSingle)).toThrow(HistoryBusyError);
+    grp.cancel();
+
+    let notifications = 0;
+    const unsubNotify = history.subscribe(() => {
+      notifications += 1;
+    });
+
+    expect(history.canRedo).toBe(false);
+    expect(history.discardTop(topSingle)).toBe(true);
+    expect(notifications).toBe(1);
+    expect(page1.item('tb-empty')).toBeNull();
+    expect(page1.stroke('s-base')).toEqual(new Uint8Array([1]));
+    expect(history.top).toBe(baseEntry);
+    expect(history.canRedo).toBe(false);
+    expect(history.redo()).toBeNull();
+
+    // Discarding the same entry again returns false
+    expect(history.discardTop(topSingle)).toBe(false);
+    expect(notifications).toBe(1);
+
+    // 2. Multi-doc entry returns both docs to pre-entry state and syncs pins
+    const p3 = pageDocId('p3');
+    const doc3 = h.openDoc(p3);
+    const unsub3 = history.attach(p3, doc3);
+    const page3 = pageOf(doc3, h.ctx);
+
+    history.run('multi-doc-temp', 'm-multi', () => {
+      page1.setStroke('s-multi-1', new Uint8Array([10]));
+      page3.setStroke('s-multi-3', new Uint8Array([30]));
+    });
+    unsub3(); // unmount p3 from viewport; history still pins p3 while `multi-doc-temp` is on stack
+    expect(h.docsMap.get(p3)?.refs).toBe(1);
+
+    const topMulti = history.top;
+    if (topMulti === null) {
+      throw new Error('Expected topMulti to be non-null');
+    }
+    expect(topMulti.label).toBe('multi-doc-temp');
+    notifications = 0;
+    expect(history.discardTop(topMulti)).toBe(true);
+    expect(notifications).toBe(1);
+    expect(page1.stroke('s-multi-1')).toBeNull();
+    expect(page3.stroke('s-multi-3')).toBeNull();
+    expect(h.docsMap.get(p3)?.refs).toBe(0); // pin released by syncPins()!
+    expect(history.canRedo).toBe(false);
+    expect(history.redo()).toBeNull();
+
+    // 3. Already-undone entry returns false, AND an older redo entry still redoes accurately after a discard!
+    history.run('temp-mid', 'm-mid', () => {
+      page1.createItem({
+        id: 'tb-mid',
+        kind: 'text',
+        frame: { x: 5, y: 5, w: 100, h: 40, rot: 0 },
+      });
+    });
+    const midEntry = history.top;
+    if (midEntry === null) {
+      throw new Error('Expected midEntry to be non-null');
+    }
+
+    history.run('later-stroke', 'm-later', () => {
+      page1.setStroke('s-later', new Uint8Array([99]));
+      page2.setStroke('s-later-p2', new Uint8Array([88]));
+    });
+    const undoneEntry = history.undo();
+    if (undoneEntry === null) {
+      throw new Error('Expected undoneEntry to be non-null');
+    }
+    expect(undoneEntry.label).toBe('later-stroke');
+    expect(history.canRedo).toBe(true);
+    expect(history.top).toBe(midEntry);
+
+    // `undoneEntry` is already undone -> discardTop returns false and keeps redo intact
+    expect(history.discardTop(undoneEntry)).toBe(false);
+    expect(history.canRedo).toBe(true);
+
+    // Now discard `midEntry` while `undoneEntry` sits on the redo stack!
+    notifications = 0;
+    expect(history.discardTop(midEntry)).toBe(true);
+    expect(notifications).toBe(1);
+    expect(page1.item('tb-mid')).toBeNull();
+    expect(history.top).toBe(baseEntry);
+    expect(history.canRedo).toBe(true);
+
+    // Older redo entry (`later-stroke`) still redoes accurately!
+    const redone = history.redo();
+    expect(redone).toBe(undoneEntry);
+    expect(page1.stroke('s-later')).toEqual(new Uint8Array([99]));
+    expect(page2.stroke('s-later-p2')).toEqual(new Uint8Array([88]));
+    expect(page1.item('tb-mid')).toBeNull();
+    expect(history.canRedo).toBe(false);
+
+    // 4. Read-only doc and destroyed history both return false / top === null
+    const topBeforeRo = history.top;
+    if (topBeforeRo === null) {
+      throw new Error('Expected topBeforeRo to be non-null');
+    }
+    h.setReadOnly(p1, true);
+    expect(history.top).toBeNull();
+    expect(history.discardTop(topBeforeRo)).toBe(false);
+    h.setReadOnly(p1, false);
+
+    history.run('before-destroy', 'm-d', () => {
+      page1.setStroke('s-d', new Uint8Array([5]));
+    });
+    const topBeforeDestroy = history.top;
+    if (topBeforeDestroy === null) {
+      throw new Error('Expected topBeforeDestroy to be non-null');
+    }
+    unsubNotify();
+    unsub1();
+    unsub2();
+    history.destroy();
+
+    expect(history.top).toBeNull();
+    expect(history.discardTop(topBeforeDestroy)).toBe(false);
+    h.cleanup();
+  });
+
   it('property: undo o redo is identity on local edits and never reverts interleaved remote/tab edits', () => {
     type HistAction =
-      | { readonly kind: 'local'; readonly pageIdx: 0 | 1 | 2; readonly key: string; readonly val: number }
-      | { readonly kind: 'remote'; readonly pageIdx: 0 | 1 | 2; readonly key: string; readonly val: number }
-      | { readonly kind: 'tab'; readonly pageIdx: 0 | 1 | 2; readonly key: string; readonly val: number }
+      | {
+          readonly kind: 'local';
+          readonly pageIdx: 0 | 1 | 2;
+          readonly key: string;
+          readonly val: number;
+        }
+      | {
+          readonly kind: 'remote';
+          readonly pageIdx: 0 | 1 | 2;
+          readonly key: string;
+          readonly val: number;
+        }
+      | {
+          readonly kind: 'tab';
+          readonly pageIdx: 0 | 1 | 2;
+          readonly key: string;
+          readonly val: number;
+        }
       | { readonly kind: 'undo' }
       | { readonly kind: 'redo' }
-      | { readonly kind: 'groupCancel'; readonly pageIdx: 0 | 1 | 2; readonly key: string; readonly val: number };
+      | {
+          readonly kind: 'groupCancel';
+          readonly pageIdx: 0 | 1 | 2;
+          readonly key: string;
+          readonly val: number;
+        };
 
     const actArb: fc.Arbitrary<HistAction> = fc.oneof(
       fc.record({
