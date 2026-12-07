@@ -437,6 +437,7 @@ export interface EngineStrings {
   readonly undo: string;
   readonly redo: string;
   readonly ballpoint: string;
+  readonly none: string;
   readonly zoomIn: string;
   readonly zoomOut: string;
   readonly zoomFit: string;

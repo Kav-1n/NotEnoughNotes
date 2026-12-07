@@ -1,0 +1,119 @@
+import type { Rect } from '@/lib/pure/geometry';
+import type { TilePageHost } from '../render/tiles';
+
+function layer<K extends keyof HTMLElementTagNameMap>(
+  doc: Document,
+  tag: K,
+  className: string,
+): HTMLElementTagNameMap[K] {
+  const element = doc.createElement(tag);
+  element.className = className;
+  return element;
+}
+
+export function createEngineDom(container: HTMLElement, label: string) {
+  const doc = container.ownerDocument;
+  const viewport = layer(doc, 'div', 'viewport');
+  viewport.tabIndex = -1;
+  viewport.setAttribute('aria-label', label);
+  viewport.setAttribute('role', 'region');
+  Object.assign(viewport.style, {
+    position: 'relative',
+    flex: '1 1 0',
+    minHeight: '0',
+    overflow: 'hidden',
+    touchAction: 'none',
+  });
+  const world = layer(doc, 'div', 'world');
+  Object.assign(world.style, { position: 'absolute', inset: '0', transformOrigin: '0 0' });
+  const footer = layer(doc, 'div', 'column-footer');
+  footer.style.position = 'absolute';
+  world.append(footer);
+  const wet = layer(doc, 'canvas', 'wet');
+  const overlay = layer(doc, 'div', 'overlay');
+  const overlayCanvas = doc.createElement('canvas');
+  for (const element of [wet, overlay]) {
+    Object.assign(element.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
+    element.setAttribute('aria-hidden', 'true');
+  }
+  overlay.append(overlayCanvas);
+  viewport.append(world, wet, overlay);
+  const probes = doc.createElement('div');
+  probes.hidden = true;
+  viewport.append(probes);
+
+  function createPage(id: string, label: string, inkLabel: string) {
+    const element = layer(doc, 'div', 'page');
+    element.dataset.pageId = id;
+    element.setAttribute('role', 'group');
+    element.setAttribute('aria-label', label);
+    Object.assign(element.style, { position: 'absolute', overflow: 'hidden' });
+    const ink = layer(doc, 'div', 'page-ink');
+    ink.setAttribute('role', 'img');
+    ink.setAttribute('aria-label', inkLabel);
+    const text = layer(doc, 'div', 'text-layer');
+    Object.assign(text.style, {
+      position: 'absolute',
+      inset: '0',
+      pointerEvents: 'none',
+      zIndex: '2',
+    });
+    element.append(ink, text);
+    world.insertBefore(element, footer);
+    const host: TilePageHost<HTMLCanvasElement> = {
+      place(canvas, tileLayer, rect) {
+        canvas.className = `tile ${tileLayer}`;
+        Object.assign(canvas.style, {
+          position: 'absolute',
+          left: `${String(rect.x)}px`,
+          top: `${String(rect.y)}px`,
+          width: `${String(rect.w)}px`,
+          height: `${String(rect.h)}px`,
+          zIndex: tileLayer === 'ink' ? '1' : '0',
+          pointerEvents: 'none',
+        });
+        ink.append(canvas);
+      },
+      remove: (canvas) => {
+        canvas.remove();
+      },
+    };
+    return {
+      element,
+      text,
+      host,
+      position(rect: Rect) {
+        Object.assign(element.style, {
+          left: `${String(rect.x)}px`,
+          top: `${String(rect.y)}px`,
+          width: `${String(rect.w)}px`,
+          height: `${String(rect.h)}px`,
+        });
+      },
+    };
+  }
+
+  const papers = new Map<string, HTMLElement>();
+  const surfaces = new Map<string, string>();
+  function paperVar(paper: string, name: string): string {
+    let probe = papers.get(paper);
+    if (probe === undefined) {
+      probe = doc.createElement('div');
+      probe.dataset.paper = paper;
+      probes.append(probe);
+      papers.set(paper, probe);
+    }
+    if (name !== '--paper-surface') {
+      return doc.defaultView?.getComputedStyle(probe).getPropertyValue(name).trim() ?? '';
+    }
+    const cached = surfaces.get(paper);
+    if (cached !== undefined) return cached;
+    const value = doc.defaultView?.getComputedStyle(probe).getPropertyValue(name).trim() ?? '';
+    surfaces.set(paper, value);
+    return value;
+  }
+
+  return { viewport, world, footer, wet, overlay, overlayCanvas, createPage, paperVar };
+}
+
+export type PageDom = ReturnType<ReturnType<typeof createEngineDom>['createPage']>;
