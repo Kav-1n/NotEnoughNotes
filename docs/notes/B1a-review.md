@@ -377,3 +377,87 @@ NotEnoughNotes CI Summary
 
 - **Real-iPad performance budgets (ADR-0002 §11 `<= 4 ms p95` per `pointermove`, ADR-0002 §8 `< 20 ms` transform re-encode) and WebKit JSC 65,536-argument stack limit on physical iPadOS:** **unverified** (measured on Windows 11 desktop Node/WebKit only; owned by Q1/B3).
 - **Apple Pencil Pro barrel roll (`twist`) zero angle and rotation sense, and Apple Pencil (USB-C) `pressure === 0` stream on physical iPad hardware:** **unverified** (owned by H1/B15/Q1).
+
+
+---
+
+## Second re-check (2026-12-07)
+
+RE-CHECK 2: PASS
+
+- **Reviewed commit:** `28cd986` on `Kav1n/b1a-ink-math` (author changes over merge `a7564b2`: 11 files in `src/ink/`, `THIRD_PARTY_LICENSES.md`, and `docs/notes/B1a.md`; `131ed2a..28cd986` changes only `docs/notes/B1a.md`)
+- **Second-round items (`docs/task-specs/reviews/B1a-fix.md` § Re-check rulings):** **9 met, 0 not met** (`R1.1`–`R1.7`, `R2`, `R3`)
+- **Issues found:** 0 blockers · 0 major · 1 minor (the pre-existing `bakeTransform` extreme-matrix open point, non-blocking for B1a merge; B3 follow-up below) · 1 nit
+
+### 1. Item Verification Table
+
+| Item | Fix evidence (`file:line`) | Test (`file:line`) | Mutation probe (`b05e76b` / `d7732c9` → test) | Status |
+|---|---|---|---|---|
+| **R1.1** (`isValidShape` f32 + trig-free `±2^44` bounds, no import cycle) | `src/ink/stroke.ts:6, 108-135` (`MAX_ABS_POSITION` imported from leaf `src/ink/quant.ts:18`; DFS over 22 non-test `.ts` modules found `0` cycles) | `src/ink/shapes/shapes.test.ts:529-593, 624-657` | `stroke.ts → b05e76b`: repros failed (`exit 1`, `1.76s`), bound cases failed (`exit 1`, `1.88s`), arbitrary-fits property failed (`exit 1`, `1.77s`); `28cd986`: all passed | **OK** |
+| **R1.2** (codec encoder & decoder both gate on `isValidShape`; v1 & vectors kept) | `src/ink/codec/index.ts:46, 121, 285` | `src/ink/codec/codec.test.ts:481-522` (9 past-bound fits fail both ways, 8 at-bound fits round-trip) | `codec/index.ts → b05e76b`: failed (`exit 1`, `1.60s`); `stroke.ts → b05e76b`: failed (`exit 1`, `1.64s`); `28cd986`: passed (`1.33s`) | **OK** |
+| **R1.3** (`recognizeShape` & `straightLine` reject `> MAX_ABS_POSITION` and keep `valid(...)`) | `src/ink/shapes/index.ts:783-786, 835-843, 887-905` | `src/ink/shapes/shapes.test.ts:321-338, 587-592` (plus reviewer probe of `(2^44, 2^44)` snapped to `30°` → `null`) | `shapes/index.ts → b05e76b`: `70,000`-sample test failed (`exit 1`, `2.92s`), scale property failed (`exit 1`, `2.07s`); `28cd986`: both passed | **OK** |
+| **R1.4** (`shapeVertices` invalid fit → `[]`, bad spacing → default, steps `<= MAX_SAMPLES - 2`, JSDoc) | `src/ink/shapes/index.ts:908-968` | `src/ink/shapes/shapes.test.ts:520-522, 529-552, 595-622` | `shapes/index.ts → b05e76b`: spacing test failed (`exit 1`, `1.73s`), repros failed fast via `expectStepCap` (`exit 1`, `1.94s`, no hang); `28cd986`: passed | **OK** |
+| **R1.5** (`shapeSamples` → `StrokeData \| null`, `clampPosition` per sample, JSDoc + `README.md` + note) | `src/ink/shapes/index.ts:970-1051`; `src/ink/README.md:28, 51-57`; `docs/notes/B1a.md:548-559` | `src/ink/shapes/shapes.test.ts:479-503, 529-593, 624-657` (plus reviewer bit-exact parity probe on 10 in-range fits across kinds 1–6 vs `b05e76b`: 10/10 bit-identical, and 127-vertex `±2^44` zigzag polyline → `19,999` samples) | `shapes/index.ts → b05e76b`: bound cases failed fast (`exit 1`, `2.47s`, no hang), arbitrary-fits property failed fast (`exit 1`, `1.95s`); `28cd986`: passed | **OK** |
+| **R1.6** (`bakeTransform` drops invalid baked shapes & clamps positions to `±MAX_ABS_POSITION`) | `src/ink/transform.ts:153-154, 190, 201` | `src/ink/transform.test.ts:404-418` | `transform.ts → b05e76b`: `1e30` bake test failed (`exit 1`, `1.61s`); `28cd986`: passed (`1.70s`) | **OK** |
+| **R1.7** (full fast-failing test suite across all 5 shapes functions, codec, and bake) | `src/ink/shapes/shapes.test.ts:321-658`; `src/ink/codec/codec.test.ts:481-522`; `src/ink/transform.test.ts:404-418` | All 8 `[R1]` tests above (`STRADDLE`, `figures` + `scattered` 500 runs, arbitrary fits 400 runs, 70k stroke, `snapAngle` finite + non-finite) | Every single-file revert failed in `1.60s–2.92s` with zero hangs; all pass at `28cd986` | **OK** |
+| **R2** (`Issue 4` `endNoise` vertex check + deterministic `3.7904 pt` gentle-bend decimation test) | `src/ink/transform.test.ts:140-175` | `src/ink/transform.test.ts:140-152` (`> 26` vertices), `154-175` (`[R2] a gentle bend needs the decimation term`) | `core.ts → d7732c9`: `endNoise` failed (`exit 1`, `1.56s`, `13 <= 26`); `+ decimation` removed in `fixtures.ts`: bend test failed (`exit 1`, `2.28s`, `3.7904 > 0.3814`); `28cd986`: both passed | **OK** |
+| **R3** (FreeBSD commit `0dd5a5603e7a33d976f8e6015620bbc79839c609` recorded) | `src/ink/detmath.ts:14-16`; `THIRD_PARTY_LICENSES.md:74` | Direct inspection against upstream FreeBSD `main` | n/a (documentation/licence) | **OK** |
+
+---
+
+### 2. Author's Open Point: `bakeTransform` on Extreme Finite Matrices
+
+- **Confirmation:** Confirmed, and extended with two sister cases on the same save path:
+  1. **`Infinity − Infinity = NaN` position:** On an in-range stroke `s = makeStroke({ x: [0, 1e9], y: [0, -1e9] })` (`1e9 <= 2^44`) and `m = [1e300, 0, 1e300, 1e-300, 0, 0]` (`det = 1`), `m[0] * 1e9 + m[2] * (-1e9) = Infinity + (-Infinity) = NaN`, `clampPosition(NaN)` is `NaN`, and `encodeStroke` throws `Invariant failed: samples must be finite`.
+  2. **Scaled `width` f32 overflow / underflow (`src/ink/transform.ts:195`):** On `s = makeStroke({ x: [0, 10], y: [0, 5], style: { width: 4 } })`, `m = [1e40, 0, 0, 1e40, 0, 0]` (`det = 1e80`, finite) and `m = [1e-46, 0, 0, 1e-46, 0, 0]` (`det = 1e-92`, finite) keep sample positions clamped in range, **but** `Math.fround(style.width)` becomes `Infinity` (`4e40`) or `0` (`4e-46`), causing `encodeStroke` to throw `Invariant failed: width must stay finite and > 0 as f32` (`src/ink/codec/index.ts:119`).
+  3. **`isSimilarity` overflow (`src/ink/transform.ts:47-53`):** On `m = [1e200, 0, 0, 1e-100, 0, 0]` (`det = 1e100`), `p = a² + b² = Infinity`, so `Math.abs(p - q) <= SIMILARITY_TOLERANCE * scale` evaluates `Infinity <= Infinity` (`true`) on a `10^300 : 1` non-uniform stretch.
+- **Severity:** **minor** (pre-existing from `d7732c9`, non-blocking for merging `B1a`; UI pinch/drag/rotate gestures in B3 cannot produce `1e40`–`1e300` or `1e-46` matrices, so user data is not at risk in practice, though hardening `bakeTransform` in B3 makes the save-path guarantee total for every finite invertible matrix).
+- **Recommended smallest fix (refining the coordinator's default ruling so `width`, `isSimilarity`, and R1.6 all compose cleanly):**
+  - Add `Number.isFinite(scale) &&` to `isSimilarity` (`transform.ts:50`).
+  - In `bakeTransform` (`transform.ts:147-204`), compute the raw mapped sample coordinates `rx, ry` before `clampPosition`, the scaled `width` (`f32` checked), and `shape = stroke.shape ? bakeShape(stroke.shape, m) : undefined`: if any `rx` or `ry` is not finite, or `!(Math.fround(width) > 0 && Number.isFinite(Math.fround(width)))`, or `shape !== undefined && !shape.params.every(Number.isFinite)`, **return `stroke` unchanged** (and document it). Note that when `shape.params` are finite f64 values that merely exceed `±2^44` or `f32` (as in `[R1]`'s `1e30` scale test, where `10 * 1e30 = 1e31` is finite), `shape.params.every(Number.isFinite)` is `true` and `isValidShape(shape)` still drops `shape` while keeping the clamped samples, preserving R1.6.
+  - **Suggested test (for B3):**
+    ```ts
+    const s = makeStroke({ x: [0, 1e9], y: [0, -1e9], style: { width: 4 }, shape: { kind: 1, params: [0, 0, 10, -10] } });
+    for (const m of [
+      [1e300, 0, 1e300, 1e-300, 0, 0],
+      [1e40, 0, 0, 1e40, 0, 0],
+      [1e-46, 0, 0, 1e-46, 0, 0],
+    ] as const) {
+      const out = bakeTransform(s, m);
+      expect(out).toBe(s);
+      expect(decodeStroke(encodeStroke(out)).ok).toBe(true);
+    }
+    expect(isSimilarity([1e200, 0, 0, 1e-100, 0, 0])).toBe(false);
+    ```
+
+---
+
+### 3. CI Log Verification & Targeted Runs (`28cd986`)
+
+- **Queued CI log check (`C:\Users\kav1n\AppData\Local\NotEnoughNotes\ci-logs\b1a-ink-math-20261207-115357.log`):**
+  - Header verified: `C:\Users\kav1n\orca\workspaces\NotEnoughNotes\b1a-ink-math @ 131ed2a (Kav1n/b1a-ink-math, 1 dirty) E2E_PORT=5870 E2E_WORKERS=2`.
+  - All 9 stages passed in `633.43s` (`format:check` `8.46s`, `lint` `67.85s`, `typecheck` `11.96s`, `tokens:check` `1.06s`, `test:coverage` `141.87s` [`node: 328`, `jsdom: 52`], `build` `35.45s`, `e2e` `359.35s` [`84 passed, 4 skipped`], `check:deps` `5.23s`, `audit` `2.18s`; exit `0`).
+  - `git diff --name-only 131ed2a..28cd986` verified: `docs/notes/B1a.md` only.
+- **Reviewer targeted runs at `28cd986` (all passed, exit `0`):**
+  - `npx vitest run src/ink --project node --coverage --coverage.include="src/ink/**"`: **11 test files, 232 tests passed** (`71.29s`). `src/ink/**` coverage: **`98.35%` statements · `84.02%` branches · `100%` functions · `98.61%` lines** (`ink` `98.34 / 81.38 / 100 / 98.78`, `ink/codec` `99.64 / 90.76 / 100 / 99.57`, `ink/freehand` `100 / 100 / 100 / 100`, `ink/shapes` `97.41 / 86.68 / 100 / 97.50`; thresholds `85 / 80`).
+  - `npm run typecheck`: all 4 isolated TypeScript projects (`tsconfig.ink.json`, `tsconfig.worker.json`, `tsconfig.app.json`, `tsconfig.node.json`) passed.
+  - `npx eslint src/ink --max-warnings 0`: passed (`0` errors, `0` warnings).
+  - `python scripts/ink-adaptive-golden.py --check`: passed (`src\test\ink\adaptiveGolden.ts is up to date`); `src/test/ink/outlineGolden.ts` and codec golden vectors unchanged.
+
+---
+
+### 4. New Issues
+
+#### Issue R2-1 — **minor** (pre-existing open point, see §2 above) — `src/ink/transform.ts:47-53, 153-154, 195`
+- **Summary:** Extreme finite invertible matrices can produce `NaN` sample positions (`[1e300, 0, 1e300, 1e-300, 0, 0]` on `(1e9, -1e9)`), `f32`-overflowed/underflowed `style.width` (`[1e40, 0, 0, 1e40, 0, 0]` or `[1e-46, 0, 0, 1e-46, 0, 0]`), or false-positive `isSimilarity` (`[1e200, 0, 0, 1e-100, 0, 0]`). Non-blocking for B1a merge; fold the §2 guard into B3.
+
+#### Issue R2-2 — **nit** — `src/ink/shapes/index.ts:1029, 1034`
+- **What is wrong:** In `shapeSamples(f, raw)`, `const duration = Math.max(0, (rt[rt.length - 1] ?? 0) - (rt[0] ?? 0))` can overflow to `Infinity` on a synthetic unencodable `raw` stroke with `t = [-1e308, 1e308]`, making `(duration * acc) / perimeter` evaluate to `NaN` (when `acc === 0` on a zero-length edge) or `Infinity`. Real builder/decoded strokes always start at `t[0] = 0` with `duration <= MAX_SAFE_INTEGER / 4`, so this is unreachable in practice.
+- **Suggested fix:** Return `null` (or treat `duration` as `0`) when `!Number.isFinite(duration)`, and compute `(acc / perimeter) * duration` instead of `(duration * acc) / perimeter`.
+
+---
+
+### 5. Unverified Items
+
+- **Full `npm run ci` on the final merged feature branch:** **unverified** in this worker session per dispatch instructions (verified via the queued `131ed2a` CI log; coordinator runs full CI on merge).
+- **Real-iPad performance budgets (ADR-0002 §11, ADR-0002 §8) and Apple Pencil Pro `twist` / Apple Pencil (USB-C) `pressure === 0` hardware streams:** **unverified** (owned by Q1/H1/B15).
