@@ -2,16 +2,13 @@ import { CSP_POLICY } from '../scripts/csp.ts';
 import { expectNoAxeViolations } from './support/axe.ts';
 import { setColorScheme, setReducedMotion } from './support/media.ts';
 import { shot } from './support/shot.ts';
-import { expect, test } from './support/test.ts';
+import { expect, test, waitForAppReady } from './support/test.ts';
 
 test('[APP-1] renders NotEnoughNotes branding, landmarks, and E2E ready hooks', async ({
   page,
 }) => {
   await page.goto('./');
-  await page.evaluate(async () => {
-    const g = globalThis as unknown as { __nen?: { ready: Promise<void> } };
-    await g.__nen?.ready;
-  });
+  await waitForAppReady(page);
 
   await expect(page).toHaveTitle('NotEnoughNotes');
   await expect(page.getByRole('banner')).toBeVisible();
@@ -33,6 +30,7 @@ test('[APP-1] passes WCAG 2.2 AA axe checks in light, dark, and reduced-motion m
 }) => {
   await setColorScheme(page, 'light');
   await page.goto('./');
+  await waitForAppReady(page);
   await expectNoAxeViolations(page);
 
   const lightBg = await page.evaluate(() => {
@@ -123,6 +121,7 @@ test('[APP-1] enforces exact CSP meta policy and blocks inline script injection'
 
 test('[APP-1] registers service worker and precaches index.html', async ({ page }) => {
   await page.goto('./');
+  await waitForAppReady(page);
 
   const precacheStatus = await page.evaluate(async () => {
     const g = globalThis as unknown as {
@@ -179,6 +178,7 @@ test('[APP-1] offline reload renders shell from service worker precache', async 
   );
 
   await page.goto('./');
+  await waitForAppReady(page);
   // Ensure SW controls the page before going offline
   await page.evaluate(async () => {
     const g = globalThis as unknown as {
@@ -211,10 +211,7 @@ test(
   async ({ page }, testInfo) => {
     await setColorScheme(page, 'light');
     await page.goto('./');
-    await page.evaluate(async () => {
-      const g = globalThis as unknown as { __nen?: { ready: Promise<void> } };
-      await g.__nen?.ready;
-    });
+    await waitForAppReady(page);
 
     const metrics = await page.evaluate(() => {
       const g = globalThis as unknown as {
@@ -261,10 +258,43 @@ test(
   async ({ page }, testInfo) => {
     await setColorScheme(page, 'light');
     await page.goto('./');
+    await waitForAppReady(page);
+
+    const skipLink = page.getByRole('link', { name: 'Skip to main content' });
+    await expect(skipLink).toBeAttached();
+
+    // Activate the page and explicitly place focus on document.body (before the skip link)
+    // so sequential Tab navigation never races initial render or starts unfocused under load.
+    await page.bringToFront();
+    await page.evaluate(() => {
+      const g = globalThis as unknown as {
+        focus: () => void;
+        document: {
+          activeElement?: { blur?: () => void } | null;
+          body: {
+            tabIndex: number;
+            focus: () => void;
+            removeAttribute: (attr: string) => void;
+          };
+        };
+      };
+      g.document.activeElement?.blur?.();
+      g.focus();
+      g.document.body.tabIndex = -1;
+      g.document.body.focus();
+      g.document.body.removeAttribute('tabindex');
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const g = globalThis as unknown as { document: { hasFocus: () => boolean } };
+          return g.document.hasFocus();
+        }),
+      )
+      .toBe(true);
 
     // First Tab focuses the accessible skip link
     await page.keyboard.press('Tab');
-    const skipLink = page.getByRole('link', { name: 'Skip to main content' });
     await expect(skipLink).toBeFocused();
 
     // Second Tab focuses the header brand link with a visible focus ring

@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { App } from '@/app/App';
@@ -27,6 +27,13 @@ function initServiceWorker(): void {
   pwaStatus.setUpdateHandler(updateSW);
 }
 
+function ReadySignal({ onReady }: { readonly onReady: () => void }): null {
+  useEffect(() => {
+    onReady();
+  }, [onReady]);
+  return null;
+}
+
 async function boot(): Promise<void> {
   let resolveE2eReady: (() => void) | null = null;
 
@@ -47,15 +54,9 @@ async function boot(): Promise<void> {
   root.render(
     <StrictMode>
       <App />
+      {resolveE2eReady !== null ? <ReadySignal onReady={resolveE2eReady} /> : null}
     </StrictMode>,
   );
-
-  if (resolveE2eReady !== null) {
-    const notifyReady = resolveE2eReady;
-    requestAnimationFrame(() => {
-      notifyReady();
-    });
-  }
 }
 
 void boot();

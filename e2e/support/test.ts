@@ -22,16 +22,31 @@ export interface ErrorGuard {
   /** Declares an expected uncaught `pageerror` message (substring or RegExp) for the current test. */
   allowPageError: (matcher: string | RegExp) => void;
   /**
-   * Declares an expected CSP `securitypolicyviolation` event (matching `effectiveDirective` or `violatedDirective`,
-   * plus the browser's companion console CSP error message).
+   * Declares an expected CSP `securitypolicyviolation` matching `expected` (substring or RegExp
+   * tested against directive/URI and the browser's companion CSP `console.error`).
+   * Unrelated CSP violations still fail the test.
    */
-  allowCspViolation: (directiveMatcher?: string | RegExp) => void;
+  allowCspViolation: (expected: string | RegExp) => void;
   /** Returns all CSP `securitypolicyviolation` events captured during the test so far. */
   cspViolations: () => readonly SecurityPolicyViolationRecord[];
 }
 
-function matchesAny(text: string, matchers: readonly (string | RegExp)[]): boolean {
-  return matchers.some((m) => (typeof m === 'string' ? text.includes(m) : m.test(text)));
+function matchesPattern(text: string, pattern: string | RegExp): boolean {
+  return typeof pattern === 'string' ? text.includes(pattern) : pattern.test(text);
+}
+
+/**
+ * Waits until `window.__nen` is installed by `main.tsx` and its post-commit `ready` promise resolves.
+ */
+export async function waitForAppReady(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const g = globalThis as unknown as { __nen?: { ready?: Promise<void> } };
+    return Boolean(g.__nen?.ready);
+  });
+  await page.evaluate(async () => {
+    const g = globalThis as unknown as { __nen: { ready: Promise<void> } };
+    await g.__nen.ready;
+  });
 }
 
 interface NenFixtures {
@@ -41,9 +56,9 @@ interface NenFixtures {
 
 export const test = base.extend<NenFixtures>({
   errorGuard: async ({ page }, use) => {
-    const allowedConsole: (string | RegExp)[] = [];
-    const allowedPageErrors: (string | RegExp)[] = [];
-    const allowedCspDirectives: (string | RegExp)[] = [];
+    const allowedConsolePredicates: ((text: string) => boolean)[] = [];
+    const allowedPageErrorPredicates: ((text: string) => boolean)[] = [];
+    const allowedCspMatchers: (string | RegExp)[] = [];
 
     const unexpectedConsoleErrors: string[] = [];
     const unexpectedPageErrors: string[] = [];
@@ -52,8 +67,8 @@ export const test = base.extend<NenFixtures>({
 
     await page.exposeFunction('__nenRecordCspViolation', (rec: SecurityPolicyViolationRecord) => {
       allCspViolations.push(rec);
-      const text = `${rec.effectiveDirective} ${rec.violatedDirective} ${rec.blockedURI}`;
-      if (!matchesAny(text, allowedCspDirectives)) {
+      const summary = `${rec.effectiveDirective} ${rec.violatedDirective} ${rec.blockedURI} ${rec.sourceFile}`;
+      if (!allowedCspMatchers.some((m) => matchesPattern(summary, m))) {
         unexpectedCspViolations.push(rec);
       }
     });
@@ -80,29 +95,43 @@ export const test = base.extend<NenFixtures>({
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;
       const text = msg.text();
-      if (!matchesAny(text, allowedConsole)) {
+      if (!allowedConsolePredicates.some((pred) => pred(text))) {
         unexpectedConsoleErrors.push(text);
       }
     });
 
     page.on('pageerror', (err) => {
       const text = `${err.name}: ${err.message}`;
-      if (!matchesAny(text, allowedPageErrors)) {
+      if (!allowedPageErrorPredicates.some((pred) => pred(text))) {
         unexpectedPageErrors.push(text);
       }
     });
 
     const guard: ErrorGuard = {
       allowConsoleError(matcher) {
-        allowedConsole.push(matcher);
+        if (typeof matcher === 'string' && matcher.trim() === '') {
+          throw new Error('allowConsoleError requires a non-empty string or RegExp.');
+        }
+        allowedConsolePredicates.push((text) => matchesPattern(text, matcher));
       },
       allowPageError(matcher) {
-        allowedPageErrors.push(matcher);
+        if (typeof matcher === 'string' && matcher.trim() === '') {
+          throw new Error('allowPageError requires a non-empty string or RegExp.');
+        }
+        allowedPageErrorPredicates.push((text) => matchesPattern(text, matcher));
       },
-      allowCspViolation(directiveMatcher = /.*/) {
-        allowedCspDirectives.push(directiveMatcher);
-        // Browsers also log a companion console.error when blocking a CSP violation.
-        allowedConsole.push(/Content[ -]Security[ -]Policy/i);
+      allowCspViolation(expected) {
+        if (typeof expected === 'string' && expected.trim() === '') {
+          throw new Error(
+            'allowCspViolation requires a non-empty expected directive or message matcher.',
+          );
+        }
+        allowedCspMatchers.push(expected);
+        // Browsers log a companion console.error when blocking a CSP violation; allow only
+        // console CSP messages that also match the declared expected directive/message.
+        allowedConsolePredicates.push(
+          (text) => /Content[ -]Security[ -]Policy/i.test(text) && matchesPattern(text, expected),
+        );
       },
       cspViolations() {
         return allCspViolations;

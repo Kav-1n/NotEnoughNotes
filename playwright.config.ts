@@ -36,7 +36,7 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   workers: resolveWorkerCount(),
-  reporter: [['list']],
+  reporter: [['list'], ['json', { outputFile: 'test-results/playwright-report.json' }]],
   use: {
     baseURL,
     trace: 'retain-on-failure',

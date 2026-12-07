@@ -4,7 +4,7 @@ Every spec in `e2e/**/*.spec.ts` **must** import `test` and `expect` from `./sup
 
 ## Modules
 
-- **`test.ts`** — Exports `test`, `expect`, and Playwright types (`Page`, `Locator`, `TestInfo`). Installs an automatic `autoErrorMonitor` fixture that fails the test on any unexpected `console.error`, uncaught `pageerror`, or DOM `securitypolicyviolation`. Tests testing deliberate errors/CSP blocks declare them through the `errorGuard` fixture (`errorGuard.allowCspViolation(...)`, `errorGuard.allowConsoleError(...)`, `errorGuard.allowPageError(...)`).
+- **`test.ts`** — Exports `test`, `expect`, `waitForAppReady(page)`, and Playwright types (`Page`, `Locator`, `TestInfo`). Installs an automatic `autoErrorMonitor` fixture that fails the test on any unexpected `console.error`, uncaught `pageerror`, or DOM `securitypolicyviolation`. Tests testing deliberate errors/CSP blocks declare them through the `errorGuard` fixture (`errorGuard.allowCspViolation(expectedDirectiveOrMessage)`, `errorGuard.allowConsoleError(matcher)`, `errorGuard.allowPageError(matcher)`).
 - **`axe.ts`** — `expectNoAxeViolations(page, options?)` runs `@axe-core/playwright` with tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`, and `best-practice`. Any violation of any impact fails the test.
 - **`media.ts`** — `setColorScheme(page, 'light' | 'dark')` and `setReducedMotion(page, 'reduce' | 'no-preference')`.
 - **`pen.ts`** — `drawPenStroke(page, target, points, { mode })`:
