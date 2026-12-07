@@ -73,7 +73,7 @@ export function setSlotErrorHandler(fn: SlotErrorHandler | null): void {
   errorHandler = fn ?? DEFAULT_ERROR_HANDLER;
 }
 
-const EMPTY_FILLS: readonly SlotFill[] = [];
+const EMPTY_FILLS: readonly StoredFill[] = [];
 
 function notifySlot(name: SlotName): void {
   const set = listeners.get(name);
@@ -143,19 +143,23 @@ function subscribeSlot(name: SlotName, listener: () => void): () => void {
   };
 }
 
-function getSlotSnapshot<K extends SlotName>(name: K): readonly SlotFill<K>[] {
+function getStoredSlotSnapshot<K extends SlotName>(name: K): readonly StoredFill<K>[] {
   return (
-    (registry.get(name) as readonly SlotFill<K>[] | undefined) ??
-    (EMPTY_FILLS as readonly SlotFill<K>[])
+    (registry.get(name) as readonly StoredFill<K>[] | undefined) ??
+    (EMPTY_FILLS as readonly StoredFill<K>[])
+  );
+}
+
+function useStoredSlotFills<K extends SlotName>(name: K): readonly StoredFill<K>[] {
+  return useSyncExternalStore(
+    (onStoreChange) => subscribeSlot(name, onStoreChange),
+    () => getStoredSlotSnapshot(name),
+    () => getStoredSlotSnapshot(name),
   );
 }
 
 export function useSlotFills<K extends SlotName>(name: K): readonly SlotFill<K>[] {
-  return useSyncExternalStore(
-    (onStoreChange) => subscribeSlot(name, onStoreChange),
-    () => getSlotSnapshot(name),
-    () => getSlotSnapshot(name),
-  );
+  return useStoredSlotFills(name);
 }
 
 /** Clears every registered slot fill and resets the error handler (`compose().dispose()` & tests). */
@@ -213,7 +217,7 @@ export type SlotProps<K extends SlotName> = [SlotMap[K][keyof SlotMap[K]]] exten
  */
 export function Slot<K extends SlotName>(props: SlotProps<K>): JSX.Element | null {
   const { name, ...rest } = props;
-  const fills = useSlotFills(name);
+  const fills = useStoredSlotFills(name);
   if (fills.length === 0) {
     return null;
   }
@@ -224,7 +228,7 @@ export function Slot<K extends SlotName>(props: SlotProps<K>): JSX.Element | nul
       {fills.map((fill) => {
         const FillComponent = fill.Component;
         return (
-          <FillErrorBoundary key={fill.id} slot={name} fillId={fill.id}>
+          <FillErrorBoundary key={`${fill.id}:${String(fill.seq)}`} slot={name} fillId={fill.id}>
             <FillComponent {...fillProps} />
           </FillErrorBoundary>
         );

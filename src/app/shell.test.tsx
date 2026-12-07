@@ -172,6 +172,39 @@ describe('src/app/slots — Deliverable 16 & Coordinator Amendment 1', () => {
     expect(screen.queryByTestId('app-overlay-fill')).toBeNull();
     consoleErrSpy.mockRestore();
   });
+
+  it('F7: re-registering a previously throwing fill under the same id gets a fresh error boundary and renders', () => {
+    const onError = vi.fn();
+    setSlotErrorHandler(onError);
+    const consoleErrSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const unsubBroken = registerSlotFill('test.slot', {
+      id: 'flaky',
+      Component: () => {
+        throw new Error('first mount failed');
+      },
+    });
+
+    render(<Slot name="test.slot" label="recovered" />);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('recovered-fill')).toBeNull();
+
+    // Unregister and re-register under the SAME id -> fresh per-registration boundary key allows render
+    act(() => {
+      unsubBroken();
+    });
+    let unsubFixed!: () => void;
+    act(() => {
+      unsubFixed = registerSlotFill('test.slot', {
+        id: 'flaky',
+        Component: ({ label }) => <span data-testid="recovered-fill">{label}</span>,
+      });
+    });
+
+    expect(screen.getByTestId('recovered-fill').textContent).toBe('recovered');
+    unsubFixed();
+    consoleErrSpy.mockRestore();
+  });
 });
 
 describe('src/app/splash — Splash 400 ms delay & accessibility', () => {
