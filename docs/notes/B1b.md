@@ -124,7 +124,7 @@ Orca checked out `Kav-1n/b1b-resume` at the requested `0d5a529` base, so the res
   `src/engine/index.ts` is the public surface. The engine remains independent of app services.
 - Seven seams from the prior wind-down now have these states. 1 was already implemented. 4 is connected to live
   tile invalidation and covered by the engine integration test. 6 and 7 are connected through the extension context
-  and empty selection implementation. 2, 3 and 5 belong to the editor route and await the B2w merge.
+  and empty selection implementation. 2 and 3 have typed SlotMap declarations. Their rendering and the marked line for 5 await the B2w merge.
 - The browser harness opens a real B2 notebook in a separate database, preserves the B0 event recorder and B2
   storage hooks, and exposes trace replay, snapshots, diagnostics and pixel probes. The existing harness had no
   `__nen.services` member. B2w's app service hooks stay on the app entry point.
