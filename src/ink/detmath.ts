@@ -11,7 +11,8 @@
  * The kernels below are adapted from fdlibm as kept in FreeBSD:
  *   https://github.com/freebsd/freebsd-src/blob/main/lib/msun/src/k_sin.c
  *   https://github.com/freebsd/freebsd-src/blob/main/lib/msun/src/k_cos.c
- * taken from the `main` branch (the exact commit is unverified; the polynomial coefficients
+ * at FreeBSD commit 0dd5a5603e7a33d976f8e6015620bbc79839c609 for both files (verified by the
+ * B1a reviewer through the GitHub commits API on 2026-12-07; the polynomial coefficients
  * S1–S6 and C1–C6 are fdlibm's, unchanged since 1993).
  *
  * Adaptations (NotEnoughNotes, 2026):
