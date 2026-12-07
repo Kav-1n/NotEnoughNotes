@@ -22,26 +22,29 @@ import type { SyncActivityKind, SyncDiagnosticDetail, SyncEngineDeps } from './t
  */
 
 /** Points between durable steps where the simulator may inject a crash (B11 Deliverable 12). */
-export type StepName =
-  | 'folders:plan'
-  | 'push:pending'
-  | 'push:uploaded'
-  | 'push:confirmed'
-  | 'snap:pending'
-  | 'snap:uploaded'
-  | 'snap:confirmed'
-  | 'pull:downloaded'
-  | 'pull:applied'
-  | 'pull:token'
-  | 'compact:delete'
-  | 'purge:local'
-  | 'purge:trash'
-  | 'void:untrash'
-  | 'void:snapshot'
-  | 'void:clear'
-  | 'blob:uploading'
-  | 'blob:uploaded'
-  | 'blob:downloaded';
+export const STEP_NAMES = [
+  'folders:plan',
+  'push:pending',
+  'push:uploaded',
+  'push:confirmed',
+  'snap:pending',
+  'snap:uploaded',
+  'snap:confirmed',
+  'pull:downloaded',
+  'pull:applied',
+  'pull:token',
+  'compact:delete',
+  'purge:local',
+  'purge:trash',
+  'void:untrash',
+  'void:snapshot',
+  'void:clear',
+  'blob:uploading',
+  'blob:uploaded',
+  'blob:downloaded',
+] as const;
+
+export type StepName = (typeof STEP_NAMES)[number];
 
 export interface EngineHooks {
   /** Called after each durable step; throwing simulates a crash at that point. */
