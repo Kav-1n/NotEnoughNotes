@@ -89,9 +89,9 @@
   /* Semantic — Light Theme Status */
   --status-success: #15734e;
   --status-success-bg: #e6f6ef;
-  --status-warning: #8c5200;
+  --status-warning: #844d00;
   --status-warning-bg: #fdf2e0;
-  --status-danger: #be2a40;
+  --status-danger: #b5263b;
   --status-danger-bg: #fceaef;
   --status-info: #2558a8;
   --status-info-bg: #e9f0fc;
@@ -105,7 +105,7 @@
   --glass-rt-bg: #f2effa;
   --glass-rt-border: #cfc7e3;
   --glass-hc-bg: #ffffff;
-  --glass-hc-border: #565169;
+  --glass-hc-border: #191820;
 
   /* Shadows — Light */
   --shadow-sm: 0 1px 2px rgba(25, 24, 32, 0.05), 0 1px 3px rgba(25, 24, 32, 0.04);
@@ -206,6 +206,7 @@
   --size-window-controls-w: 72px;
   --size-window-controls-h: 44px;
   --size-bottom-safe-min: 24px;
+  --size-edge-band: 20px;
 
   /* z-Index Layers */
   --z-canvas: 0;
@@ -379,7 +380,7 @@
     --glass-rt-bg: #2a2736;
     --glass-rt-border: #4b4561;
     --glass-hc-bg: #191820;
-    --glass-hc-border: #bca5f2;
+    --glass-hc-border: #f5f3fa;
 
     --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.32);
     --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.28);
@@ -453,7 +454,7 @@
   --glass-rt-bg: #2a2736;
   --glass-rt-border: #4b4561;
   --glass-hc-bg: #191820;
-  --glass-hc-border: #bca5f2;
+  --glass-hc-border: #f5f3fa;
 
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.32);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.28);

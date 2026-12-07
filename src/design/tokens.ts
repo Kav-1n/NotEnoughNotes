@@ -61,9 +61,9 @@ export const THEME_COLORS = {
     status: {
       success: '#15734E',
       successBg: '#E6F6EF',
-      warning: '#8C5200',
+      warning: '#844D00',
       warningBg: '#FDF2E0',
-      danger: '#BE2A40',
+      danger: '#B5263B',
       dangerBg: '#FCEAEF',
       info: '#2558A8',
       infoBg: '#E9F0FC',
@@ -140,6 +140,8 @@ export const PAPER_TOKENS = {
     gridMinor: '#EAE7F2',
     gridMajor: '#D8D3E8',
     dotGrid: '#C7C0DA',
+    badgeBg: '#F0EEF7',
+    badgeText: '#3D4DB7',
   },
   ivory: {
     label: 'Warm Ivory',
@@ -170,6 +172,8 @@ export const PAPER_TOKENS = {
     gridMinor: '#2E2C39',
     gridMajor: '#3D3A4C',
     dotGrid: '#4E4A61',
+    badgeBg: '#2B2936',
+    badgeText: '#94A6FA',
   },
   oled: {
     label: 'True Black (OLED)',
@@ -416,6 +420,7 @@ export const SIZE_PX = {
   windowControlClearanceWidth: 72,
   windowControlClearanceHeight: 44,
   bottomSafeMin: 24,
+  edgeBand: 20,
 } as const;
 
 export const SPACE_PX = {
