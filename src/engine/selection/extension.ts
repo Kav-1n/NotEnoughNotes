@@ -22,7 +22,7 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
   const ctrl = controllerFor(ctx.selection);
   const env = ctrl?.env() ?? null;
   if (ctrl === undefined || env === null) {
-    return { destroy() {} };
+    return { destroy: () => undefined };
   }
   ctrl.setAnnouncer((message) => {
     ctx.announce(message);
@@ -33,7 +33,7 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
   const canWrite = (): boolean => has() && writable();
   const list: Action<never>[] = [];
   const add = <A>(action: Action<A>): void => {
-    list.push(action as unknown as Action<never>);
+    list.push(action);
   };
   const centre = (): { x: number; y: number } => {
     const b = ctrl.api.get().bounds;
@@ -42,7 +42,7 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
   const about = (m: readonly [number, number, number, number], c: { x: number; y: number }) =>
     [m[0], m[1], m[2], m[3], c.x - m[0] * c.x - m[2] * c.y, c.y - m[1] * c.x - m[3] * c.y] as const;
 
-  add<void>({
+  add({
     id: 'tool.select:lasso',
     group: 'tools',
     title: s.lassoLabel,
@@ -54,18 +54,18 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
       ctx.tools.select('lasso');
     },
   });
-  add<void>({
+  add({
     id: 'edit.delete',
     group: 'edit',
     title: s.deleteLabel,
-    icon: 'trash-2',
+    icon: 'trash',
     shortcuts: [{ key: 'Backspace' }, { key: 'Delete' }],
     enabled: canWrite,
     run: () => {
       deleteSelection(env, ctrl, s.deleteLabel);
     },
   });
-  add<void>({
+  add({
     id: 'edit.selectAll',
     group: 'edit',
     title: s.selectAllLabel,
@@ -78,7 +78,7 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
       }
     },
   });
-  add<void>({
+  add({
     id: 'selection.selectAt',
     group: 'edit',
     title: s.selectAllLabel,
@@ -91,7 +91,7 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
       }
     },
   });
-  add<void>({
+  add({
     id: 'selection.cancel',
     group: 'edit',
     title: s.cancelLabel,
@@ -100,7 +100,7 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
       ctrl.setPhase('idle');
     },
   });
-  add<void>({
+  add({
     id: 'selection.clear',
     group: 'edit',
     title: s.clearLabel,
@@ -114,7 +114,7 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
   for (const d of DIRS) {
     for (const far of [false, true]) {
       const step = far ? NUDGE_FAR_PT : NUDGE_PT;
-      add<void>({
+      add({
         id: `${far ? 'selection.nudgeFar' : 'selection.nudge'}:${d.dir}`,
         group: 'edit',
         title: s.nudgeLabel,

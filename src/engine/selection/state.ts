@@ -12,6 +12,7 @@ import type {
   PasteSource,
   SelectionApi,
   SelectionInput,
+  SelectionPreview,
   SelectionSnapshot,
   TapEvent,
   Unsubscribe,
@@ -42,6 +43,7 @@ const EMPTY: SelectionSnapshot = Object.freeze({
   hasInk: false,
   shape: null,
   phase: 'idle',
+  preview: null,
   filtersActive: false,
 });
 
@@ -50,6 +52,8 @@ export interface SelectionController {
   readonly api: SelectionApi;
   phase(): SelectionPhase;
   setPhase(phase: SelectionPhase): void;
+  setPreview(preview: SelectionPreview | null): void;
+  preview(): SelectionPreview | null;
   lassoActive(): boolean;
   setLassoActive(active: boolean): void;
   filters(): LassoFilters;
@@ -89,6 +93,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
   const pasteSources: PasteSource[] = [];
   let input = { pageId: null as string | null, strokeIds: [] as string[], itemIds: [] as string[] };
   let phase: SelectionPhase = 'idle';
+  let preview: SelectionPreview | null = null;
   let lassoActive = false;
   let filters = DEFAULT_LASSO_FILTERS;
   let snapshot: SelectionSnapshot = EMPTY;
@@ -144,9 +149,9 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     }
     const filtersActive = !(filters.handwriting && filters.typedText && filters.images);
     if (empty) {
-      return phase === EMPTY.phase && !filtersActive
+      return phase === EMPTY.phase && !filtersActive && preview === null
         ? EMPTY
-        : Object.freeze({ ...EMPTY, phase, filtersActive });
+        : Object.freeze({ ...EMPTY, phase, filtersActive, preview });
     }
     return Object.freeze({
       empty: false,
@@ -158,6 +163,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       hasInk,
       shape,
       phase,
+      preview,
       filtersActive,
     });
   };
@@ -166,6 +172,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     a.empty === b.empty &&
     a.pageId === b.pageId &&
     a.phase === b.phase &&
+    a.preview === b.preview &&
     a.hasInk === b.hasInk &&
     a.filtersActive === b.filtersActive &&
     a.shape === b.shape &&
@@ -256,6 +263,11 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       phase = next;
       publish();
     },
+    setPreview: (next) => {
+      preview = next;
+      publish();
+    },
+    preview: () => preview,
     lassoActive: () => lassoActive,
     setLassoActive: (active) => {
       lassoActive = active;

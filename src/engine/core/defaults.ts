@@ -21,6 +21,7 @@ const empty: SelectionSnapshot = Object.freeze({
   hasInk: false,
   shape: null,
   phase: 'idle',
+  preview: null,
   filtersActive: false,
 });
 

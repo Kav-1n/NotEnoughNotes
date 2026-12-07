@@ -296,6 +296,16 @@ export interface SelectionInput {
   readonly itemIds: readonly string[];
 }
 
+/** The live matrix (page pt) of a drag in progress, a rotation badge, and the lifted bitmap of the page once ready. */
+export interface SelectionPreview {
+  readonly matrix: Matrix;
+  /** Rotation in degrees while the rotate handle is dragged, else `null`. */
+  readonly angleDeg: number | null;
+  /** Object URL of the page-sized PNG of the selection (`PagesApi.page` pt at `scale` px per pt); `null` until ready. */
+  readonly image: string | null;
+  readonly pageSize: { readonly w: number; readonly h: number };
+}
+
 /** The `selection` topic snapshot (B3s item 1). Reference-stable between changes. */
 export interface SelectionSnapshot extends SelectionInput {
   /** Union of the selected strokes' and items' page-pt bounds; `null` when empty. */
@@ -306,6 +316,8 @@ export interface SelectionSnapshot extends SelectionInput {
   /** The snapped shape of a single selected shape stroke (vertex handles), else `null`. */
   readonly shape: ShapeFit | null;
   readonly phase: 'idle' | 'lasso' | 'transform';
+  /** Live transform preview while a handle or the box is dragged; `null` otherwise. */
+  readonly preview: SelectionPreview | null;
   /** Any lasso filter is off. */
   readonly filtersActive: boolean;
 }

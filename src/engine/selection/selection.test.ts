@@ -47,6 +47,7 @@ function makeEnv() {
     hit: { stroke: (_p: string, id: string) => { const b = strokes.get(id); const r = b ? decodeStroke(b) : null; return r?.ok ? r.stroke : null; } },
     history: { subscribe: () => () => undefined },
     overlay: { request: vi.fn() },
+    camera: { toClient: (_p: string, pt: { x: number; y: number }) => pt, zoom: () => 1 },
     strings: {},
     status: { readOnly: () => false },
     setPointerInterceptor: (fn: typeof interceptor) => { interceptor = fn; return () => undefined; },
@@ -54,8 +55,14 @@ function makeEnv() {
   return { env, strokes, changed, runs: () => runs, interceptor: () => interceptor };
 }
 
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error('expected a value');
+  return v;
+}
+
 function stroke(i: number, tool: StrokeData['tool'] = TOOL.ballpoint, x0 = 10): StrokeData {
-  const f = transformMeasureFixture(i + 1).strokes[i] as StrokeData;
+  const f = transformMeasureFixture(i + 1).strokes[i];
+  if (f === undefined) throw new Error('fixture');
   const x = f.samples.x.map((v) => v - (i % 40) * 12 + x0);
   return { ...f, tool, samples: { ...f.samples, x } };
 }
@@ -73,12 +80,12 @@ describe('transform measure', () => {
     const { strokes, matrix } = transformMeasureFixture(1000);
     const out = bakeAll(strokes, matrix);
     expect(out).toHaveLength(1000);
-    const first = decodeStroke(out[0] as Uint8Array);
+    const first = decodeStroke(must(out[0]));
     expect(first.ok).toBe(true);
-    const src = strokes[0] as StrokeData;
+    const src = must(strokes[0]);
     if (first.ok) {
-      const x0 = (src.samples.x[0] as number) * (matrix[0]) + (src.samples.y[0] as number) * matrix[2] + matrix[4];
-      expect(Math.abs((first.stroke.samples.x[0] as number) - x0)).toBeLessThan(1 / 32);
+      const x0 = must(src.samples.x[0]) * (matrix[0]) + must(src.samples.y[0]) * matrix[2] + matrix[4];
+      expect(Math.abs(must(first.stroke.samples.x[0]) - x0)).toBeLessThan(1 / 32);
     }
   });
 });
@@ -117,7 +124,7 @@ describe('selection state, claims and ops', () => {
   it('bakes a transform under the same ids in one run, and recolour skips tape', async () => {
     const { env, strokes, runs } = makeEnv();
     const sel = installSelection(env).selection;
-    const ctrl = controllerFor(sel)!;
+    const ctrl = must(controllerFor(sel));
     strokes.set('a', encodeStroke(stroke(0)));
     strokes.set('tape', encodeStroke(stroke(1, TOOL.tape)));
     sel.set({ empty: false, pageId: 'p', strokeIds: ['a', 'tape'], itemIds: [] });
@@ -125,12 +132,12 @@ describe('selection state, claims and ops', () => {
     expect(ops.applyMatrixToSelection(env, ctrl, [1, 0, 0, 1, 5, 7], 'Move')).toBe(true);
     expect(runs()).toBe(1);
     expect([...strokes.keys()].sort()).toEqual(['a', 'tape']);
-    const a = decodeStroke(strokes.get('a') as Uint8Array);
-    expect(a.ok && Math.abs((a.stroke.samples.x[0] as number) - 15)).toBeLessThan(1 / 32);
+    const a = decodeStroke(must(strokes.get('a')));
+    expect(a.ok && Math.abs(must(a.stroke.samples.x[0]) - 15)).toBeLessThan(1 / 32);
     expect(ops.recolorSelection(env, ctrl, '#FF0000FF', 'Recolor')).toBe(true);
-    const tape = decodeStroke(strokes.get('tape') as Uint8Array);
+    const tape = decodeStroke(must(strokes.get('tape')));
     expect(tape.ok && tape.stroke.style.color).not.toBe('#FF0000FF');
-    const recolored = decodeStroke(strokes.get('a') as Uint8Array);
+    const recolored = decodeStroke(must(strokes.get('a')));
     expect(recolored.ok && recolored.stroke.style.color).toBe('#FF0000FF');
     expect(runs()).toBe(2);
   });
@@ -138,7 +145,7 @@ describe('selection state, claims and ops', () => {
   it('claims every down while the lasso is active, selects on release, and a cancel restores with no write', () => {
     const { env, strokes, runs } = makeEnv();
     const sel = installSelection(env).selection;
-    const ctrl = controllerFor(sel)!;
+    const ctrl = must(controllerFor(sel));
     strokes.set('a', encodeStroke(stroke(0)));
     const onTap = vi.fn();
     const ask = createInterceptor({ env, ctrl, onTap });
@@ -146,7 +153,7 @@ describe('selection state, claims and ops', () => {
       ({ pageId: 'p', at: { x, y }, client: { x, y }, pointerType: 'pen' }) as ToolPointer;
     expect(ask(ptr(0, 0))).toBeNull();
     ctrl.setLassoActive(true);
-    const claim = ask(ptr(-50, -50))!;
+    const claim = must(ask(ptr(-50, -50)));
     expect(claim).not.toBeNull();
     expect(ctrl.phase()).toBe('lasso');
     claim.onPointerMove(ptr(500, -50));
@@ -154,13 +161,36 @@ describe('selection state, claims and ops', () => {
     claim.onPointerUp(ptr(-50, 500));
     expect(sel.get().strokeIds).toEqual(['a']);
     expect(ctrl.phase()).toBe('idle');
-    const c2 = ask(ptr(900, 900))!;
+    const c2 = must(ask(ptr(900, 900)));
     c2.onPointerMove(ptr(950, 950));
     c2.onPointerCancel(ptr(950, 950), 'palm');
     expect(sel.get().strokeIds).toEqual(['a']);
     expect(runs()).toBe(0);
-    const c3 = ask(ptr(10, 10))!;
+    sel.clear();
+    const c3 = must(ask(ptr(10, 10)));
     c3.onPointerUp(ptr(11, 11));
     expect(onTap).toHaveBeenCalledOnce();
+  });
+});
+
+import { dragMatrix, hitHandle, snapRotationDeg } from './transform';
+
+describe('transform box maths', () => {
+  const box = { x: 100, y: 100, w: 200, h: 100 };
+  it('hits 44pt handle zones before the box interior', () => {
+    expect(hitHandle(box, { x: 100, y: 100 }, true)).toBe('nw');
+    expect(hitHandle(box, { x: 120, y: 120 }, true)).toBe('nw');
+    expect(hitHandle(box, { x: 200, y: 150 }, true)).toBe('move');
+    expect(hitHandle(box, { x: 200, y: 64 }, true)).toBe('rotate');
+    expect(hitHandle(box, { x: 700, y: 700 }, true)).toBeNull();
+    expect(hitHandle(box, { x: 100, y: 100 }, false)).toBe('move');
+  });
+  it('scales proportionally about the opposite corner and snaps rotation', () => {
+    const r = dragMatrix('se', box, { x: 300, y: 200 }, { x: 500, y: 300 });
+    expect(r.matrix[0]).toBeCloseTo(2);
+    expect(r.matrix[3]).toBeCloseTo(2);
+    expect(snapRotationDeg(87)).toBe(90);
+    expect(snapRotationDeg(80)).toBe(80);
+    expect(snapRotationDeg(-3)).toBe(0);
   });
 });

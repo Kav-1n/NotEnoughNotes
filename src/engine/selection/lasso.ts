@@ -104,10 +104,10 @@ export function lassoToolFactory(ctx: ToolContext): Tool {
   ctrl?.setLassoActive(true);
   const cursor: CursorSpec = { css: 'crosshair' };
   return {
-    onPointerDown() {},
-    onPointerMove() {},
-    onPointerUp() {},
-    onPointerCancel() {},
+    onPointerDown: () => undefined,
+    onPointerMove: () => undefined,
+    onPointerUp: () => undefined,
+    onPointerCancel: () => undefined,
     cursor: () => cursor,
     renderOverlay(o: OverlayContext) {
       const s = sessions.get(ctx.selection);

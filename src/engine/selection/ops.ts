@@ -153,7 +153,7 @@ export function recolorSelection(
   color: string,
   label: string,
 ): boolean {
-  return restyle(env, ctrl, label, (s) => ({ ...s.style, color }));
+  return restyle(env, ctrl, label, (s) => ({ ...s.style, color: color.slice(0, 7) + s.style.color.slice(7) }));
 }
 
 export function reweightSelection(
