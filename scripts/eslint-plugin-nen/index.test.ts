@@ -1,11 +1,9 @@
 import { RuleTester } from 'eslint';
-import tseslint from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
 import { buildRestrictedImportsRule, nenPlugin } from './index.js';
 
 const ruleTester = new RuleTester({
   languageOptions: {
-    parser: tseslint.parser,
     ecmaVersion: 2023,
     sourceType: 'module',
     parserOptions: {

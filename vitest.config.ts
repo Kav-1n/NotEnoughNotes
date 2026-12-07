@@ -13,6 +13,10 @@ export default defineConfig({
     },
   },
   test: {
+    // Run one reusable worker process per project (`node`, then `jsdom`) so Windows Defender
+    // scans on fresh `npm ci` checkouts and parallel worktrees never cause fork startup contention.
+    pool: 'forks',
+    maxWorkers: 1,
     projects: [
       {
         extends: true,
