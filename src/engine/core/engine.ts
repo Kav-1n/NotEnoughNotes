@@ -1,0 +1,1151 @@
+import { monotonicNow, scheduleClockTimer } from '@/lib/clock';
+import { createEmitter } from '@/lib/emitter';
+import { union } from '@/lib/pure/geometry';
+import { createNotebookHistory, notebookDocId, notebookOf } from '@/model';
+import { BALLPOINT_ID, createBallpoint } from '../builtin/ballpoint';
+import { plainBackground } from '../builtin/plainBackground';
+import { createCameraModel } from '../camera/camera';
+import { SMOOTH_SCROLL_MS, ZOOM_QUANTUM } from '../camera/constants';
+import { createDiagnostics } from '../diagnostics/diagnostics';
+import { installGestures } from '../gestures';
+import { createEngineHistory } from '../history/engineHistory';
+import { resolveInputConfig } from '../input/config';
+import { minimalPanPinch } from '../input/minimalPanPinch';
+import { createRouter, type Router, type RawPointerEvent } from '../input/router';
+import { createPageDocs } from '../layout/docs';
+import { computeLayout, OPEN_PAGES, PREFETCH_PAGES } from '../layout/layout';
+import { createOverlay } from '../overlay/overlay';
+import { createTileExclusions } from '../render/exclusions';
+import { createHighlighterScratch } from '../render/highlighterScratch';
+import { createPath2DCache, type PathFactory } from '../render/path2dCache';
+import { renderPageToCanvas, renderedPageSize } from '../render/renderPage';
+import { createCanvasPool, MAX_CANVAS_SIDE_PX } from '../render/pool';
+import { createTileRenderer } from '../render/tileRenderer';
+import { createTileManager, type TilePageView } from '../render/tiles';
+import { installSelection } from '../selection';
+import { createTraceRecorder } from '../traces/trace';
+import { installTools } from '../tools';
+import type {
+  CameraApi,
+  CameraState,
+  Engine,
+  EngineDeps,
+  EngineSnapshots,
+  EngineTopic,
+  GestureEvent,
+  HistoryMeta,
+  HitTestApi,
+  PageBackground,
+  PagesApi,
+  Point,
+  PointerInterceptor,
+  Rect,
+  StrokeEndFilter,
+  Tool,
+  ToolContext,
+  ToolId,
+  Unsubscribe,
+  WetInkApi,
+} from '../types';
+import { createWetLayer } from '../wet/wetLayer';
+import {
+  createDefaultToolSettings,
+  createEngineFrames,
+  emptySelection,
+  type EngineFrames,
+} from './defaults';
+import { createEngineDom } from './dom';
+import { createPageView } from './pageView';
+import { registerEngineActions } from './registerActions';
+
+const SETTLE_MS = 120;
+
+function getMatchMedia(win: Window): Window['matchMedia'] | undefined {
+  // jsdom and older hosts may lack this API despite the DOM declaration.
+  return (win as Partial<Window>).matchMedia?.bind(win);
+}
+
+export interface EngineHost {
+  readonly frames?: EngineFrames;
+  readonly makePath?: PathFactory;
+  readonly createCanvas?: () => HTMLCanvasElement;
+  readonly measure?: (viewport: HTMLElement) => {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  };
+}
+
+interface EngineRuntime {
+  readonly camera: CameraApi;
+  readonly pages: PagesApi;
+  readonly diagnostics: ReturnType<typeof createDiagnostics>;
+  readonly trace: ReturnType<typeof createTraceRecorder>;
+  readonly footer: HTMLElement;
+  refreshStorageState(): void;
+  /** Refuses every later page write: ink still in flight is dropped (the notebook was purged elsewhere). */
+  refuseWrites(): void;
+  router(): Router | null;
+  tileBytes(): number;
+}
+
+const runtimes = new WeakMap<Engine, EngineRuntime>();
+
+export function engineRuntime(engine: Engine): EngineRuntime | undefined {
+  return runtimes.get(engine);
+}
+
+export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
+  const { container, notebookId, docs, model, clock, strings, actions, bridge, device } = deps;
+  const win = container.ownerDocument.defaultView ?? window;
+  const dom = createEngineDom(container, strings.canvasLabel);
+  const now = () => monotonicNow(clock);
+  const frames = host.frames ?? createEngineFrames(clock);
+  const makeCanvas = host.createCanvas ?? (() => container.ownerDocument.createElement('canvas'));
+  const motion = getMatchMedia(win)?.('(prefers-reduced-motion: reduce)');
+  const cameraModel = createCameraModel({ reducedMotion: motion?.matches ?? false });
+  const nbId = notebookDocId(notebookId);
+  let notebook: ReturnType<typeof notebookOf> | null = null;
+  let layout = computeLayout([]);
+  let origin = { left: 0, top: 0 };
+  let wanted: readonly string[] = [];
+  let destroyed = false;
+  let mounted = false;
+  let notebookOpened = false;
+  let localEditCount = 0;
+  let frame: number | null = null;
+  let cancelSettle: Unsubscribe | undefined;
+  let lastRevision = -1;
+  let lastZoom = -1;
+  let footerLayout: typeof layout | null = null;
+  let prefetchPending = false;
+  let mountPromise: Promise<void> | undefined;
+  let destroyPromise: Promise<void> | undefined;
+  let activeId: ToolId | null = null;
+  let activeTool: Tool | null = null;
+  let router: Router | null = null;
+  let interceptor: PointerInterceptor | null = null;
+  let selection = emptySelection;
+  let settings = createDefaultToolSettings();
+  let backgroundByKind = new Map<string, PageBackground>();
+  const cleanup: Unsubscribe[] = [];
+  const filters: StrokeEndFilter[] = [];
+  const filterFactories = deps.strokeFilters.entries();
+  const extensionFactories = deps.extensions.entries();
+  const signals = createEmitter<EngineTopic>();
+  const cameraChanged = createEmitter();
+  const pagesChanged = createEmitter();
+  const views = new Map<string, ReturnType<typeof createPageView>>();
+  const abort = new AbortController();
+  const history = createNotebookHistory<HistoryMeta>({ docs, origins: model.origins });
+  const paths = createPath2DCache(host.makePath);
+  const pool = createCanvasPool({ createCanvas: makeCanvas });
+  const renderer = createTileRenderer(createHighlighterScratch(makeCanvas));
+  const tiles = createTileManager({
+    pool,
+    renderer,
+    scheduler: deps.scheduler,
+    host: (id) => views.get(id)?.dom?.host ?? null,
+    source: (id) => views.get(id)?.source() ?? null,
+  });
+  const diagnostics = createDiagnostics({
+    now,
+    requestFrame: (cb) => frames.request(cb),
+    cancelFrame: (id) => {
+      frames.cancel(id);
+    },
+    tileBytes: () => tiles.bytes(),
+  });
+  const exclusions = createTileExclusions((pageId, ids) => {
+    let bounds: Rect | undefined;
+    for (const id of ids) {
+      const rect = views.get(pageId)?.bounds(id);
+      if (rect !== undefined) bounds = bounds === undefined ? rect : union(bounds, rect);
+    }
+    if (bounds !== undefined) tiles.invalidate(pageId, bounds, 'both');
+  });
+
+  const readOnly = () => docs.isReadOnly(nbId);
+  const current = () => {
+    const { y, zoom } = cameraModel.view();
+    // An aligned page top can round down by half a device pixel.
+    const halfPixel = 0.5 / (zoom * cameraModel.viewport().dpr);
+    return layout.pages[layout.indexAtY(y + halfPixel)];
+  };
+  const toViewport = (pageId: string, at: Point) => {
+    const world = layout.toWorld(pageId, at);
+    return world === null ? null : cameraModel.toViewport(world);
+  };
+  const clientToWorld = (p: Point) =>
+    cameraModel.toWorld({ x: p.x - origin.left, y: p.y - origin.top });
+  const cameraState = (): CameraState => {
+    const view = cameraModel.view();
+    const page = current();
+    return {
+      pageId: page?.id ?? '',
+      topPt: view.y - (page?.rect.y ?? 0),
+      xPt: view.x - (page?.rect.x ?? 0),
+      zoom: view.zoom,
+      fitWidth: cameraModel.isFitWidth(),
+    };
+  };
+  const camera: CameraApi = {
+    state: cameraState,
+    zoom: () => cameraModel.view().zoom,
+    fitWidthZoom: () => cameraModel.fitWidthZoom(),
+    isFitWidth: () => cameraModel.isFitWidth(),
+    minZoom: () => cameraModel.minZoom(),
+    maxZoom: () => cameraModel.maxZoom(),
+    get reducedMotion() {
+      return cameraModel.reducedMotion();
+    },
+    setZoom(zoom, anchor) {
+      cameraModel.setZoom(zoom, anchor && { x: anchor.x - origin.left, y: anchor.y - origin.top });
+      requestFrame();
+    },
+    zoomBy(factor, anchor) {
+      camera.setZoom(camera.zoom() * factor, anchor);
+    },
+    fitWidth() {
+      cameraModel.fitWidth();
+      requestFrame();
+    },
+    panBy(x, y) {
+      cameraModel.panBy(x, y);
+      requestFrame();
+    },
+    restore(state) {
+      const bounds = layout.get(state.pageId)?.rect;
+      if (bounds === undefined) return;
+      cameraModel.restore({
+        ...(state.xPt === undefined ? {} : { x: bounds.x + state.xPt }),
+        y: bounds.y + state.topPt,
+        zoom: state.zoom,
+        fitWidth: state.fitWidth,
+      });
+      requestFrame();
+    },
+    toClient(pageId, at) {
+      const p = toViewport(pageId, at);
+      return p === null ? null : { x: p.x + origin.left, y: p.y + origin.top };
+    },
+    reveal(rect, options) {
+      const { width, height } = cameraModel.viewport();
+      const vv = win.visualViewport;
+      const margin = Math.max(0, options?.marginPx ?? 0);
+      const left = Math.max(origin.left, vv?.offsetLeft ?? 0) + margin;
+      const top = Math.max(origin.top, vv?.offsetTop ?? 0) + margin;
+      const right =
+        Math.min(origin.left + width, vv ? vv.offsetLeft + vv.width : Infinity) - margin;
+      const bottom =
+        Math.min(origin.top + height, vv ? vv.offsetTop + vv.height : Infinity) - margin;
+      if (right <= left || bottom <= top) return;
+      const dx = rect.x < left ? rect.x - left : Math.max(0, rect.x + rect.w - right);
+      const dy = rect.y < top ? rect.y - top : Math.max(0, rect.y + rect.h - bottom);
+      camera.panBy(dx, dy);
+    },
+    subscribe: (cb) => cameraChanged.subscribe(cb),
+  };
+  const overlay = createOverlay({
+    element: dom.overlay,
+    canvas: dom.overlayCanvas,
+    requestFrame: (cb) => frames.request(cb),
+    cancelFrame: (id) => {
+      frames.cancel(id);
+    },
+    size: () => ({ w: cameraModel.viewport().width, h: cameraModel.viewport().height }),
+    dpr: () => cameraModel.viewport().dpr,
+    zoom: () => camera.zoom(),
+    toOverlay: toViewport,
+    tool: () => activeTool,
+  });
+
+  function background(id: string): PageBackground | null {
+    const record = layout.get(id)?.record;
+    return record === undefined
+      ? null
+      : (backgroundByKind.get(record.pdf !== undefined ? 'pdf' : 'template') ?? null);
+  }
+
+  let wetLayer: ReturnType<typeof createWetLayer> | undefined;
+  const wet: WetInkApi = {
+    draw(...args) {
+      wetLayer?.draw(...args);
+      if (wetLayer) diagnostics.recordWet(wetLayer.lastDrawMs);
+    },
+    clear: () => wetLayer?.clear(),
+  };
+  const pages: PagesApi = {
+    list: () => layout.pages.map(({ record }) => record),
+    record: (id) => layout.get(id)?.record ?? null,
+    indexOf: (id) => layout.get(id)?.index ?? -1,
+    currentId: () => current()?.id ?? null,
+    page: (id) => pageDocs.get(id),
+    notebook: () => notebook,
+    bounds: (id) => layout.get(id)?.rect ?? null,
+    pageAt(p) {
+      const result = layout.pageAt(clientToWorld(p));
+      return result === null ? null : { pageId: result.page.id, at: result.at };
+    },
+    scrollToPage(id, options) {
+      const page = layout.get(id);
+      if (page === undefined) return;
+      cameraModel.scrollTo({ y: page.rect.y }, options?.smooth ? SMOOTH_SCROLL_MS : 0, now());
+      requestFrame();
+    },
+    invalidateBackground(id) {
+      for (const [pageId, view] of views) {
+        if (id !== undefined && id !== pageId) continue;
+        view.refreshEnv();
+        tiles.invalidate(pageId, null, 'both');
+      }
+    },
+    itemEnv: (id) => views.get(id)?.itemEnv() ?? null,
+    edit(id, label, fn) {
+      const page = pageDocs.get(id);
+      if (writesRefused || page === null || pageDocs.isReadOnly(id) || !layout.get(id)) return null;
+      return engineHistory.write(id, label, () => {
+        if (page.meta() === null) page.ensureMeta({ notebookId, pageId: id });
+        return fn(page);
+      });
+    },
+    excludeFromTiles: (id, ids) => exclusions.exclude(id, ids),
+    subscribe: (cb) => pagesChanged.subscribe(cb),
+  };
+  const hit: HitTestApi = {
+    strokesAt: (id, at, tolerance) => views.get(id)?.index.strokesAt(at, tolerance) ?? [],
+    strokesInRect: (id, rect) =>
+      views
+        .get(id)
+        ?.index.search(rect)
+        .reverse()
+        .map((entry) => entry.id) ?? [],
+    strokesTouching: (id, path, radius) => views.get(id)?.index.strokesTouching(path, radius) ?? [],
+    stroke: (id, stroke) => views.get(id)?.index.get(stroke)?.data ?? null,
+    itemsAt: (id, at, tolerance) => views.get(id)?.itemsAt(at, tolerance) ?? [],
+  };
+  const meta = (pageId: string | null): HistoryMeta => ({
+    pageId,
+    camera: cameraState(),
+    selection: selection.toMeta(),
+  });
+  const engineHistory = createEngineHistory({
+    history,
+    strings,
+    announce: (message) => {
+      deps.announce(message);
+    },
+    meta,
+    writable: () => !readOnly(),
+    onChange: () => {
+      emit('history');
+    },
+    restore(entry) {
+      if (entry.camera?.pageId === entry.pageId) camera.restore(entry.camera);
+      else if (entry.pageId) pages.scrollToPage(entry.pageId);
+      else if (entry.camera) camera.restore(entry.camera);
+      selection.restore(entry.selection);
+    },
+  });
+  let pageUnavailable = false;
+  let writesRefused = false;
+  const pageDocs = createPageDocs({
+    docs,
+    model,
+    history,
+    onOpened(pageId, page) {
+      if (pageUnavailable) {
+        pageUnavailable = false;
+        emit('status');
+      }
+      views.set(
+        pageId,
+        createPageView({
+          engine,
+          deps,
+          page,
+          pageId,
+          tiles,
+          paths,
+          background: () => background(pageId),
+          paperVar: dom.paperVar,
+          record: () => pages.record(pageId),
+          readOnly: () => readOnly() || pageDocs.isReadOnly(pageId),
+          isExcluded: (id) => exclusions.isExcluded(pageId, id),
+          onChange(local) {
+            if (local) localEditCount += 1;
+            emit('status');
+          },
+        }),
+      );
+      emit('status');
+      requestFrame();
+    },
+    onClosing(id) {
+      views.get(id)?.destroy();
+      views.delete(id);
+      background(id)?.release(id);
+      emit('status');
+    },
+  });
+
+  let snapshots: EngineSnapshots = {
+    tool: Object.freeze({ activeId }),
+    selection: selection.get(),
+    history: engineHistory.snapshot(),
+    page: Object.freeze({ index: -1, total: 0, pageId: null }),
+    viewport: Object.freeze({ zoom: camera.zoom(), fitWidth: camera.isFitWidth(), topPt: 0 }),
+    status: Object.freeze({
+      mounted,
+      readOnly: readOnly(),
+      localEditCount,
+      decodeFailures: 0,
+      pageUnavailable: false,
+    }),
+    toolSettings: settings.snapshot(),
+    gesture: Object.freeze({ seq: 0, last: null }),
+  };
+
+  function setSnapshot<K extends EngineTopic>(topic: K, value: EngineSnapshots[K]): void {
+    const prev = snapshots[topic];
+    if (
+      Object.entries(value).every(([key, entry]) =>
+        Object.is(entry, prev[key as keyof typeof prev]),
+      )
+    )
+      return;
+    snapshots = { ...snapshots, [topic]: Object.freeze(value) };
+    signals.emit(topic);
+    if (
+      topic === 'history' ||
+      topic === 'tool' ||
+      topic === 'page' ||
+      topic === 'status' ||
+      topic === 'viewport'
+    ) {
+      actions.changed();
+    }
+  }
+
+  function emit(topic: EngineTopic): void {
+    switch (topic) {
+      case 'history':
+        setSnapshot(topic, engineHistory.snapshot());
+        break;
+      case 'selection':
+        setSnapshot(topic, selection.get());
+        break;
+      case 'toolSettings':
+        setSnapshot(topic, settings.snapshot());
+        break;
+      case 'tool':
+        setSnapshot(topic, { activeId });
+        break;
+      case 'page':
+        setSnapshot(topic, {
+          index: current()?.index ?? -1,
+          total: layout.pages.length,
+          pageId: pages.currentId(),
+        });
+        break;
+      case 'viewport':
+        setSnapshot(topic, {
+          zoom: camera.zoom(),
+          fitWidth: camera.isFitWidth(),
+          topPt: cameraModel.view().y,
+        });
+        break;
+      case 'status':
+        setSnapshot(topic, {
+          mounted,
+          readOnly: readOnly(),
+          localEditCount,
+          decodeFailures: [...views.values()].reduce((n, v) => n + v.index.decodeFailures, 0),
+          pageUnavailable,
+        });
+        break;
+    }
+  }
+
+  function emitGesture(event: GestureEvent): void {
+    setSnapshot('gesture', {
+      seq: snapshots.gesture.seq + 1,
+      last: Object.freeze({
+        ...event,
+        ...(event.detail && { detail: Object.freeze({ ...event.detail }) }),
+      }),
+    });
+  }
+
+  const trace = createTraceRecorder({
+    enabled: () => diagnostics.enabled,
+    origin: () => origin,
+    now,
+    isoNow: () => new Date(clock.now()).toISOString(),
+    userAgent: () => win.navigator.userAgent,
+    viewport: () => ({
+      ...cameraModel.viewport(),
+      zoom: camera.zoom(),
+      fitWidth: camera.isFitWidth(),
+      pageId: pages.currentId(),
+      topPt: camera.state().topPt,
+    }),
+  });
+  function onPointer(event: RawPointerEvent): void {
+    trace.tap(event);
+    if (!diagnostics.enabled) return;
+    const sample = event.samples.at(-1);
+    diagnostics.recordPen({
+      pointerType: event.pointerType,
+      pressure: event.pressure,
+      altitude: sample?.altitudeAngle ?? null,
+      azimuth: sample?.azimuthAngle ?? null,
+      twist: sample?.twist ?? 0,
+      widthPx: event.width,
+      heightPx: event.height,
+    });
+  }
+
+  const toolContext: Omit<ToolContext, 'engine' | 'settings' | 'selection'> = {
+    camera,
+    pages,
+    hit,
+    overlay,
+    wet,
+    history,
+    strings,
+    ids: deps.ids,
+    hlc: deps.hlc,
+    clock,
+    ...(deps.recordingClock === undefined ? {} : { recordingClock: deps.recordingClock }),
+    invalidate: (id, rect) => {
+      tiles.invalidate(id, rect, 'both');
+    },
+    haptic: (kind, at) => {
+      bridge.triggerCanvasHaptic(kind, at);
+    },
+    strokeEnd: {
+      run: (candidate) =>
+        filters.some((filter) => {
+          try {
+            return filter.onStrokeEnd(candidate);
+          } catch (error) {
+            console.error('[engine] stroke-end filter failed', error);
+            return false;
+          }
+        }),
+    },
+    emitGesture,
+    meta,
+    readOnly,
+  };
+
+  function select(id: ToolId): boolean {
+    if (destroyed) return false;
+    if (activeId === id) return true;
+    const factory = deps.tools.get(id) ?? (id === BALLPOINT_ID ? createBallpoint : undefined);
+    if (factory === undefined) return false;
+    const next = factory({ ...toolContext, engine, settings, selection });
+    router?.endAll();
+    activeTool?.deactivate();
+    activeTool = next;
+    activeId = id;
+    dom.viewport.style.cursor = next.cursor().css;
+    emit('tool');
+    overlay.request();
+    return true;
+  }
+
+  function refreshBackgrounds(): void {
+    const next = new Map<string, PageBackground>();
+    const env = {
+      paperVar: dom.paperVar,
+      invalidate: (id?: string) => {
+        pages.invalidateBackground(id);
+      },
+    };
+    next.set('template', (deps.backgrounds.current('template') ?? plainBackground).create(env));
+    const pdf = deps.backgrounds.current('pdf');
+    if (pdf !== null) next.set('pdf', pdf.create(env));
+    for (const old of backgroundByKind.values()) old.destroy();
+    backgroundByKind = next;
+    pages.invalidateBackground();
+  }
+
+  function refreshLayout(): void {
+    const anchor = cameraState();
+    const previous = layout;
+    layout = computeLayout(notebook?.pages.list() ?? []);
+    for (const [id, view] of views) {
+      const before = previous.get(id)?.record;
+      const after = layout.get(id)?.record;
+      if (
+        before !== undefined &&
+        (after === undefined || (before.pdf === undefined) !== (after.pdf === undefined))
+      ) {
+        backgroundByKind.get(before.pdf === undefined ? 'template' : 'pdf')?.release(id);
+      }
+      if (
+        before?.paper !== after?.paper ||
+        before?.pdf !== after?.pdf ||
+        before?.template !== after?.template
+      ) {
+        view.refreshEnv();
+        tiles.invalidate(id, null, 'both');
+      }
+    }
+    cameraModel.setExtent(layout);
+    if (layout.get(anchor.pageId)) camera.restore(anchor);
+    pagesChanged.emit();
+    emit('page');
+    emit('status');
+    requestFrame();
+  }
+
+  function refreshStorageState(): void {
+    if (destroyed) return;
+    for (const view of views.values()) view.refreshEnv();
+    emit('status');
+  }
+
+  function updateTiles(settled: boolean, allowPrefetch = false): void {
+    const { width, height, dpr } = cameraModel.viewport();
+    const top = cameraModel.toWorld({ x: 0, y: 0 });
+    const bottom = cameraModel.toWorld({ x: width, y: height });
+    const fallback = current()?.index ?? 0;
+    const [first, last] = layout.rangeForRows(top.y, bottom.y) ?? [fallback, fallback];
+    const next = layout.pages
+      .slice(Math.max(0, first - OPEN_PAGES), last + OPEN_PAGES + 1)
+      .map(({ id }) => id);
+    if (next.length !== wanted.length || next.some((id, i) => id !== wanted[i])) {
+      wanted = next;
+      pageDocs.setWanted(wanted);
+    }
+    const pageTiles: TilePageView[] = [];
+    let needsPrefetch = false;
+    for (const [id, view] of views) {
+      const page = layout.get(id);
+      if (
+        page === undefined ||
+        page.index < first - PREFETCH_PAGES ||
+        page.index > last + PREFETCH_PAGES
+      ) {
+        if (view.dom !== null) view.unmount();
+        continue;
+      }
+      const visible = page.index >= first && page.index <= last;
+      if (view.dom === null) {
+        if (!visible && !allowPrefetch) {
+          needsPrefetch = true;
+          continue;
+        }
+        view.mount(
+          dom.createPage(
+            id,
+            strings.pageLabel(page.index + 1, layout.pages.length),
+            strings.pageInkLabel,
+          ),
+        );
+      }
+      view.dom?.position(page.rect);
+      view.dom?.describe(strings.pageLabel(page.index + 1, layout.pages.length), page.record.paper);
+      const { x, y, w, h } = page.rect;
+      function coverage(margin: number): Rect {
+        const mx = (bottom.x - top.x) * margin;
+        const my = (bottom.y - top.y) * margin;
+        return {
+          x: top.x - x - mx,
+          y: top.y - y - my,
+          w: bottom.x - top.x + 2 * mx,
+          h: bottom.y - top.y + 2 * my,
+        };
+      }
+      pageTiles.push({
+        pageId: id,
+        size: { w, h },
+        visible: visible ? coverage(0) : null,
+        margin: coverage(0.5),
+      });
+    }
+    if (needsPrefetch && !prefetchPending) {
+      prefetchPending = true;
+      void deps.scheduler
+        .enqueue(
+          {
+            lane: 'prefetch',
+            label: 'Mount nearby pages',
+            run() {
+              prefetchPending = false;
+              if (!destroyed) updateTiles(false, true);
+              return false;
+            },
+          },
+          abort.signal,
+        )
+        .catch((error: unknown) => {
+          if (!abort.signal.aborted) console.error('[engine] page prefetch failed', error);
+        });
+    }
+    tiles.update({
+      zoom: Math.round(camera.zoom() * ZOOM_QUANTUM) / ZOOM_QUANTUM,
+      dpr,
+      settled,
+      pages: pageTiles,
+    });
+  }
+
+  function drawFrame(time: number): void {
+    frame = null;
+    if (destroyed) return;
+    const moving = cameraModel.step(time);
+    const revision = cameraModel.revision();
+    if (revision !== lastRevision) {
+      lastRevision = revision;
+      const { x, y } = cameraModel.translatePx();
+      dom.world.style.transform = `translate(${String(x)}px, ${String(y)}px) scale(${String(camera.zoom())})`;
+      const zoom = camera.zoom();
+      if (zoom !== lastZoom) {
+        lastZoom = zoom;
+        dom.world.style.setProperty('--nen-zoom', String(zoom));
+      }
+      if (footerLayout !== layout) {
+        footerLayout = layout;
+        dom.footer.style.top = `${String(layout.contentBottom)}px`;
+        dom.footer.style.left = `${String(-layout.maxPageWidth / 2)}px`;
+        dom.footer.style.width = `${String(layout.maxPageWidth)}px`;
+      }
+      wetLayer?.refresh();
+      overlay.request();
+      cameraChanged.emit();
+      emit('page');
+      cancelSettle?.();
+      cancelSettle = scheduleClockTimer(clock, SETTLE_MS, () => {
+        if (destroyed) return;
+        updateTiles(true);
+        emit('viewport');
+      });
+    }
+    updateTiles(false);
+    if (moving) requestFrame();
+  }
+
+  function stopped(): boolean {
+    return destroyed;
+  }
+
+  function requestFrame(): void {
+    if (!destroyed && frame === null) frame = frames.request(drawFrame);
+  }
+
+  function measure(): void {
+    const { left, top, width, height } =
+      host.measure?.(dom.viewport) ?? dom.viewport.getBoundingClientRect();
+    origin = { left, top };
+    const dpr = win.devicePixelRatio || 1;
+    cameraModel.setViewport({ width, height, dpr });
+    dom.wet.style.width = `${String(width)}px`;
+    dom.wet.style.height = `${String(height)}px`;
+    dom.wet.width = Math.ceil(width * dpr);
+    dom.wet.height = Math.ceil(height * dpr);
+    wetLayer?.refresh();
+    overlay.request();
+    requestFrame();
+  }
+
+  function renderSelection(ids: readonly string[], scale: number): Promise<Blob> {
+    const record = current()?.record;
+    const page = record === undefined ? null : pageDocs.get(record.id);
+    if (!record || !page || !Number.isFinite(scale) || scale <= 0) {
+      return Promise.reject(new Error('Selection requires an open page and a positive scale'));
+    }
+    const { widthPx, heightPx } = renderedPageSize(record, scale);
+    if (Math.max(widthPx, heightPx) > MAX_CANVAS_SIDE_PX) {
+      return Promise.reject(new Error('Selection image exceeds the canvas size limit'));
+    }
+    const wanted = new Set(ids);
+    const canvas = makeCanvas();
+    const scratch = createHighlighterScratch(makeCanvas);
+    return new Promise<Blob>((resolve, reject) => {
+      canvas.width = widthPx;
+      canvas.height = heightPx;
+      try {
+        const ctx = canvas.getContext('2d');
+        if (ctx === null) throw new Error('Selection image requires a 2D context');
+        const itemEnv = pages.itemEnv(record.id);
+        renderPageToCanvas(ctx, record, scale, {
+          accessor: {
+            ...page,
+            strokeIds: () => page.strokeIds().filter((id) => wanted.has(id)),
+            items: () => page.items().filter((item) => wanted.has(item.id)),
+          },
+          background: null,
+          scratch,
+          items: deps.items,
+          ...(itemEnv && { itemEnv }),
+          ...(host.makePath && { makePath: host.makePath }),
+        });
+        canvas.toBlob((blob) => {
+          if (blob === null) reject(new Error('Unable to encode the selection image'));
+          else resolve(blob);
+        }, 'image/png');
+      } finally {
+        scratch.destroy();
+        canvas.width = canvas.height = 0;
+      }
+    });
+  }
+
+  function install(): void {
+    const shared = {
+      tools: deps.tools,
+      actions,
+      history,
+      hit,
+      overlay,
+      camera,
+      pages,
+      prefs: deps.prefs,
+      device,
+      ids: deps.ids,
+      hlc: deps.hlc,
+      clock,
+      strings,
+      status: { readOnly },
+      emit,
+    };
+    const tools = installTools({ ...shared, wet });
+    if (tools !== null) {
+      settings = tools.settings;
+      cleanup.push(() => {
+        tools.destroy();
+      });
+    }
+    const selectionInstall = installSelection({
+      ...shared,
+      items: deps.items,
+      model,
+      excludeFromTiles: (id, ids) => exclusions.exclude(id, ids),
+      setPointerInterceptor(fn) {
+        interceptor = fn;
+        return () => {
+          if (interceptor === fn) interceptor = null;
+        };
+      },
+      renderSelection,
+    });
+    if (selectionInstall !== null) {
+      selection = selectionInstall.selection;
+      cleanup.push(() => {
+        selectionInstall.destroy();
+      });
+    }
+    const gestures = installGestures({
+      ...shared,
+      bridge,
+      scheduler: deps.scheduler,
+      announce: (message) => {
+        deps.announce(message);
+      },
+      emitGesture,
+      router: {
+        reclassifyAsPalm: (id) => router?.reclassifyAsPalm(id),
+        setSpacePanActive: (active) => router?.setSpacePanActive(active),
+      },
+    });
+    if (gestures !== null)
+      cleanup.push(() => {
+        gestures.destroy();
+      });
+    let dragStart: CameraState | null = null;
+    const root = container.ownerDocument.documentElement;
+    router = createRouter({
+      viewport: dom.viewport,
+      window: win,
+      clock,
+      onVisibility: (cb) => bridge.onVisibility(cb),
+      recognizer: gestures?.recognizer ?? minimalPanPinch,
+      palm: gestures?.palm ?? null,
+      host: {
+        tool: () => (readOnly() || history.busy ? null : activeTool),
+        interceptor: () => (readOnly() || history.busy ? null : interceptor),
+        ownerAt: (x, y) => {
+          const owner = pages.pageAt({ x, y });
+          if (owner === null || readOnly() || pageDocs.get(owner.pageId) !== null) return owner;
+          // The page document is not open: refuse the contact before any ink is drawn (never drop a stroke silently).
+          if (!pageUnavailable) {
+            pageUnavailable = true;
+            deps.announce(deps.strings.pageUnavailable);
+            emit('status');
+          }
+          return null;
+        },
+        toPage: (id, x, y) => layout.toPage(id, clientToWorld({ x, y })) ?? { x: 0, y: 0 },
+        config: () => config,
+        get caps() {
+          return bridge.caps;
+        },
+        markPenSeen: () => {
+          device.markPenSeen();
+        },
+        setPenActive(active) {
+          container.toggleAttribute('data-pen-active', active);
+          if (active) {
+            container.dataset.penActive = 'true';
+            root.dataset.penActive = 'true';
+          } else {
+            delete root.dataset.penActive;
+          }
+        },
+        beginContact: () => deps.scheduler.beginContact(),
+        isCanvasTarget: (target) => target instanceof Node && dom.viewport.contains(target),
+        screen: () => ({ width: win.innerWidth, height: win.innerHeight }),
+        invoke: (id, point) => {
+          void actions.invoke(id, { screen: 'editor', source: 'gesture', point });
+        },
+        onMoveTimed: (ms, count, predicted) => {
+          diagnostics.recordMove(ms, count, predicted);
+        },
+        tap: onPointer,
+        now,
+        camera: {
+          begin() {
+            dragStart = cameraState();
+            dom.world.style.willChange = 'transform';
+            cameraModel.stopAnimation();
+          },
+          dragBy(x, y) {
+            cameraModel.dragBy(x, y);
+            requestFrame();
+          },
+          zoomAt: (factor, x, y) => {
+            camera.zoomBy(factor, { x, y });
+          },
+          release(x, y) {
+            dom.world.style.willChange = '';
+            cameraModel.release(x, y, now());
+            requestFrame();
+          },
+          scrollBy: (x, y) => {
+            camera.panBy(x, y);
+          },
+          rollback() {
+            dom.world.style.willChange = '';
+            if (dragStart !== null) camera.restore(dragStart);
+          },
+        },
+      },
+    });
+    cleanup.push(
+      settings.subscribe(() => {
+        emit('toolSettings');
+      }),
+      selection.subscribe(() => {
+        emit('selection');
+      }),
+    );
+    emit('toolSettings');
+    emit('selection');
+    for (const [id, factory] of filterFactories) {
+      try {
+        filters.push(factory({ ...toolContext, engine, settings, selection }));
+      } catch (error) {
+        console.error('[engine] stroke-end filter installation failed', id, error);
+      }
+    }
+    select(BALLPOINT_ID);
+    for (const [id, factory] of extensionFactories) {
+      try {
+        const extension = factory({
+          ...shared,
+          engine,
+          notebookId,
+          tools: { activeId: () => activeId, select },
+          selection,
+          items: deps.items,
+          model,
+          announce: (message) => {
+            deps.announce(message);
+          },
+        });
+        cleanup.push(() => {
+          extension.destroy();
+        });
+      } catch (error) {
+        console.error('[engine] extension failed', id, error);
+      }
+    }
+  }
+
+  let config = resolveInputConfig(device.palm);
+
+  async function mount(): Promise<void> {
+    if (destroyed) return;
+    container.append(dom.viewport);
+    measure();
+    const wetContext = dom.wet.getContext('2d');
+    if (wetContext !== null) {
+      wetLayer = createWetLayer({
+        ctx: wetContext,
+        size: () => ({ widthPx: dom.wet.width, heightPx: dom.wet.height }),
+        ...(host.makePath && { makePath: host.makePath }),
+        now,
+        placement(id) {
+          const page = layout.get(id);
+          const placement = toViewport(id, { x: 0, y: 0 });
+          if (page === undefined || placement === null) return null;
+          const { dpr } = cameraModel.viewport();
+          const dark = background(id)?.tone(page.record) === 'dark';
+          return {
+            scale: dpr * camera.zoom(),
+            originX: dpr * placement.x,
+            originY: dpr * placement.y,
+            size: page.rect,
+            tone: dark ? 'dark' : 'light',
+            ...(dark ? { darkPaperHex: dom.paperVar(page.record.paper, '--paper-surface') } : {}),
+          };
+        },
+      });
+    }
+    const doc = await docs.open(nbId);
+    if (abort.signal.aborted) {
+      docs.release(nbId);
+      return;
+    }
+    notebookOpened = true;
+    notebook = notebookOf(doc, model);
+    cleanup.push(history.attach(nbId, doc), notebook.observe(refreshLayout));
+    refreshBackgrounds();
+    refreshLayout();
+    const initialCamera = deps.initial?.camera;
+    const initialPage = deps.initial?.pageId ?? initialCamera?.pageId;
+    if (initialCamera && initialCamera.pageId === initialPage) camera.restore(initialCamera);
+    else if (initialPage) pages.scrollToPage(initialPage);
+    const refreshDevice = () => {
+      config = resolveInputConfig(device.palm);
+      bridge.setEdgeDeferral(device.edgeProtection);
+    };
+    refreshDevice();
+    cleanup.push(
+      device.subscribe(refreshDevice),
+      deps.backgrounds.subscribe(refreshBackgrounds),
+      deps.items.subscribe(() => {
+        for (const view of views.values()) view.refreshItems();
+      }),
+    );
+    win.addEventListener('resize', measure);
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    resize?.observe(dom.viewport);
+    const onMotion = () => {
+      cameraModel.setReducedMotion(motion?.matches ?? false);
+      requestFrame();
+    };
+    motion?.addEventListener('change', onMotion);
+    cleanup.push(() => {
+      win.removeEventListener('resize', measure);
+      resize?.disconnect();
+      motion?.removeEventListener('change', onMotion);
+    });
+    updateTiles(true);
+    install();
+    const { height } = cameraModel.viewport();
+    const top = cameraModel.toWorld({ x: 0, y: 0 }).y;
+    const bottom = cameraModel.toWorld({ x: 0, y: height }).y;
+    const visible = layout.rangeForRows(top, bottom);
+    if (visible !== null) {
+      await Promise.all(
+        layout.pages.slice(visible[0], visible[1] + 1).map(({ id }) => pageDocs.opened(id)),
+      );
+    }
+    if (stopped()) return;
+    updateTiles(true);
+    await tiles.whenVisibleDrawn();
+    if (stopped()) return;
+    mounted = true;
+    emit('viewport');
+    emit('status');
+  }
+
+  async function destroy(): Promise<void> {
+    destroyed = true;
+    abort.abort();
+    if (frame !== null) frames.cancel(frame);
+    cancelSettle?.();
+    router?.destroy();
+    activeTool?.deactivate();
+    for (const callback of cleanup.reverse()) {
+      try {
+        callback();
+      } catch (error) {
+        console.error('[engine] cleanup failed', error);
+      }
+    }
+    for (const filter of filters.reverse()) {
+      try {
+        filter.destroy?.();
+      } catch (error) {
+        console.error('[engine] filter cleanup failed', error);
+      }
+    }
+    diagnostics.destroy();
+    trace.stop();
+    wet.clear();
+    dom.wet.width = dom.wet.height = 0;
+    overlay.destroy();
+    exclusions.clear();
+    const closingDocs = pageDocs.destroy();
+    tiles.destroy();
+    for (const instance of backgroundByKind.values()) instance.destroy();
+    backgroundByKind.clear();
+    engineHistory.destroy();
+    history.destroy();
+    if (notebookOpened) docs.release(nbId);
+    bridge.setEdgeDeferral('none');
+    delete container.dataset.penActive;
+    dom.viewport.remove();
+    mounted = false;
+    emit('status');
+    signals.clear();
+    cameraChanged.clear();
+    pagesChanged.clear();
+    await Promise.all([closingDocs, mountPromise?.catch(() => undefined)]);
+  }
+
+  const engine: Engine = {
+    mount: () => (mountPromise ??= mount()),
+    destroy: () => (destroyPromise ??= destroy()),
+    history,
+    subscribe: (topic, cb) =>
+      signals.subscribe((changed) => {
+        if (topic === changed) cb();
+      }),
+    getSnapshot: (topic) => snapshots[topic],
+  };
+  cleanup.push(
+    ...registerEngineActions({
+      actions,
+      strings,
+      camera,
+      pages,
+      history: engineHistory,
+      enabled: () => !destroyed,
+      readOnly,
+      activeId: () => activeId,
+      select,
+    }),
+  );
+  runtimes.set(engine, {
+    camera,
+    pages,
+    diagnostics,
+    trace,
+    footer: dom.footer,
+    refreshStorageState,
+    refuseWrites() {
+      writesRefused = true;
+    },
+    router: () => router,
+    tileBytes: () => tiles.bytes(),
+  });
+  return engine;
+}

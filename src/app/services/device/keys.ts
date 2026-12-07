@@ -1,3 +1,5 @@
+import { parseLastView } from '@/engine/camera/lastView';
+
 /**
  * Device-only settings schema, defaults, ranges, and per-task owner blocks
  * (`src/app/services/device/keys.ts`; ADR-0003 §9, ADR-0006 §2 & §10, B2w §5).
@@ -138,7 +140,7 @@ export const DEVICE_KEY_SPECS = {
 
   // --- Per-task owner blocks (add keys only inside your task's block; _build-common.md) ---
   // region B1b
-  // B1b: editor.lastView
+  'editor.lastView': { defaultValue: {}, parse: parseLastView },
   // endregion B1b
   // region B3
   // B3: tools.state, toolbar.puckCorner ('auto' | PuckCorner, default 'auto')

@@ -28,6 +28,8 @@ const EXPECTED_B2W_KEYS: readonly DeviceSettingKey[] = [
   'penSeen',
 ];
 
+const FILLED_OWNER_BLOCKS = new Set(['B1b']);
+
 const EXPECTED_OWNER_BLOCKS = [
   { id: 'B1b', mentions: ['editor.lastView'] },
   { id: 'B3', mentions: ['tools.state', 'toolbar.puckCorner'] },
@@ -53,7 +55,7 @@ const EXPECTED_OWNER_BLOCKS = [
 
 describe('src/app/services/device — keys.ts schema & 11 owner blocks', () => {
   it('declares the exact 13 B2w keys with ADR-0006 §2 / §10 defaults and ranges', () => {
-    expect(Object.keys(DEVICE_KEY_SPECS)).toEqual([...EXPECTED_B2W_KEYS]);
+    expect(Object.keys(DEVICE_KEY_SPECS)).toEqual([...EXPECTED_B2W_KEYS, 'editor.lastView']);
 
     expect(DEVICE_KEY_SPECS.oneFingerMode.defaultValue).toBe('scroll');
     expect(DEVICE_KEY_SPECS.hoverPreview.defaultValue).toBe(true);
@@ -95,7 +97,7 @@ describe('src/app/services/device — keys.ts schema & 11 owner blocks', () => {
       // Every line inside each owner block must be blank or a `//` comment (empty block).
       for (const line of body.split(/\r?\n/)) {
         const trimmed = line.trim();
-        if (trimmed.length > 0) {
+        if (trimmed.length > 0 && !FILLED_OWNER_BLOCKS.has(expected.id)) {
           expect(trimmed.startsWith('//')).toBe(true);
         }
       }

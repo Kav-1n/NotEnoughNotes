@@ -22,6 +22,7 @@ export interface PenStrokePoint extends PenSubSample {
 export interface DrawPenStrokeOptions {
   readonly mode?: 'synthetic' | 'trusted';
   readonly pointerId?: number;
+  readonly terminal?: 'up' | 'cancel';
 }
 
 interface SerializedSample {
@@ -118,6 +119,8 @@ export async function drawPenStroke(
   }));
 
   if (mode === 'trusted') {
+    if (options.terminal === 'cancel')
+      throw new Error('Cancellation requires synthetic pointer input');
     const cdp = await page.context().newCDPSession(page);
     try {
       const first = normalized[0];
@@ -179,7 +182,7 @@ export async function drawPenStroke(
   }
 
   await target.evaluate(
-    async (el, payload: { samples: SerializedSample[]; pointerId: number }) => {
+    async (el, payload: { samples: SerializedSample[]; pointerId: number; terminal: string }) => {
       const PointerEventCtor = (
         globalThis as unknown as {
           PointerEvent: new (type: string, init?: Record<string, unknown>) => unknown;
@@ -343,8 +346,12 @@ export async function drawPenStroke(
       }
 
       const last = payload.samples[payload.samples.length - 1] ?? first;
-      targetEl.dispatchEvent(makeEvent('pointerup', last, 0, 0, false));
+      targetEl.dispatchEvent(makeEvent(payload.terminal, last, 0, 0, false));
     },
-    { samples: normalized, pointerId },
+    {
+      samples: normalized,
+      pointerId,
+      terminal: options.terminal === 'cancel' ? 'pointercancel' : 'pointerup',
+    },
   );
 }

@@ -1,0 +1,526 @@
+// @vitest-environment jsdom
+import fc from 'fast-check';
+import * as Y from 'yjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { encodeStroke, OUTLINE_FILL_RULE } from '@/ink';
+import { createEmitter } from '@/lib/emitter';
+import { createScheduler } from '@/lib/scheduler';
+import { notebookDocId, notebookOf, pageDocId, pageOf, prefsOf } from '@/model';
+import { createFakeBridge } from '@/platform/testing';
+import { createFakeClock, createManualFrames } from '@/test/data';
+import { makeStroke } from '@/test/ink/fixtures';
+import { createRecordingContext } from '@/test/recordingContext';
+import { createActionRegistry } from '../actions';
+import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
+import type { RawPointerKind, Router } from '../input/router';
+import {
+  createBackgroundRegistry,
+  createEngineExtensionRegistry,
+  createItemKindRegistry,
+  createStrokeFilterRegistry,
+  createToolRegistry,
+} from '../registries';
+import type { EngineDeps, EngineExtensionContext, Point } from '../types';
+import { createEngine, engineRuntime } from './engine';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+});
+
+async function setup() {
+  const clock = createFakeClock();
+  const frames = createManualFrames();
+  const docs = createMemoryDocs();
+  const kit = createModelKit(docs, clock);
+  const notebookId = 'test-notebook';
+  const id = notebookDocId(notebookId);
+  const doc = await docs.open(id);
+  const notebook = notebookOf(doc, kit.model);
+  const page = notebook.pages.create({ id: 'test-page' });
+  docs.release(id);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const bridge = createFakeBridge();
+  const announce = vi.fn();
+  const deviceChanged = createEmitter();
+  let edge: EngineDeps['device']['edgeProtection'] = 'bottom';
+  const recorder = createRecordingContext();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    recorder as unknown as CanvasRenderingContext2D,
+  );
+  const deps: EngineDeps = {
+    ...kit,
+    docs,
+    notebookId,
+    container,
+    bridge,
+    scheduler: createScheduler({ clock, frames }),
+    prefs: prefsOf(new Y.Doc({ guid: 'prefs' }), kit.model),
+    tools: createToolRegistry(),
+    backgrounds: createBackgroundRegistry(),
+    items: createItemKindRegistry(),
+    extensions: createEngineExtensionRegistry(),
+    strokeFilters: createStrokeFilterRegistry(),
+    actions: createActionRegistry(),
+    announce,
+    device: {
+      oneFingerMode: 'scroll',
+      palm: {},
+      hoverPreview: true,
+      handedness: 'right',
+      penSeen: false,
+      markPenSeen: vi.fn(),
+      subscribe: (cb) => deviceChanged.subscribe(cb),
+      get edgeProtection() {
+        return edge;
+      },
+    },
+    strings: {
+      pageUnavailable: 'Page unavailable',
+      undo: 'Undo',
+      redo: 'Redo',
+      ballpoint: 'Ballpoint',
+      none: 'None',
+      zoomIn: 'Zoom in',
+      zoomOut: 'Zoom out',
+      zoomFit: 'Fit width',
+      zoom100: 'Actual size',
+      pageNext: 'Next page',
+      pagePrev: 'Previous page',
+      canvasLabel: 'Notebook',
+      pageInkLabel: 'Ink',
+      strokeLabel: 'Stroke',
+      pageLabel: (index, total) => [index, total].join(' / '),
+      undoAnnounce: (label) => `Undid ${label}`,
+      redoAnnounce: (label) => `Redid ${label}`,
+    },
+  };
+  let nextFrame = 0;
+  const engineFrames = new Map<number, () => void>();
+  const make = () =>
+    createEngine(deps, {
+      frames: {
+        request(cb) {
+          const id = ++nextFrame;
+          const unsubscribe = frames.request(() => {
+            engineFrames.delete(id);
+            cb(clock.monotonic());
+          });
+          engineFrames.set(id, unsubscribe);
+          return id;
+        },
+        cancel(id) {
+          engineFrames.get(id)?.();
+          engineFrames.delete(id);
+        },
+      },
+      measure: () => ({ left: 20, top: 30, width: 600, height: 800 }),
+      makePath: () => ({
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        closePath: vi.fn(),
+        quadraticCurveTo: vi.fn(),
+      }),
+    });
+  async function mount(engine: ReturnType<typeof make>) {
+    const ready = engine.mount();
+    for (let i = 0; i < 12; i += 1) {
+      await Promise.resolve();
+      frames.step();
+    }
+    await ready;
+  }
+  return {
+    deps,
+    docs,
+    kit,
+    id,
+    notebook,
+    page,
+    make,
+    mount,
+    recorder,
+    frames,
+    bridge,
+    announce,
+    setEdge(next: typeof edge) {
+      edge = next;
+      deviceChanged.emit();
+    },
+  };
+}
+
+interface PathMock {
+  readonly moveTo: { readonly mock: { readonly calls: unknown[] } };
+  readonly quadraticCurveTo: { readonly mock: { readonly calls: unknown[] } };
+}
+
+function drawPointer(router: Router, point: Point) {
+  return (kind: RawPointerKind, t: number, offset: number, buttons: number): void => {
+    const sample = {
+      x: point.x + offset,
+      y: point.y + offset,
+      t,
+      buttons,
+      pressure: 0.5,
+      tiltX: 0,
+      tiltY: 0,
+      twist: 0,
+    };
+    router.inject({
+      ...sample,
+      kind,
+      pointerType: 'pen',
+      pointerId: 1,
+      button: 0,
+      width: 1,
+      height: 1,
+      shiftKey: false,
+      altKey: false,
+      samples: [sample],
+      predicted: [],
+    });
+  };
+}
+
+describe('engine integration', () => {
+  it('mounts immutable snapshots, maps coordinates, and releases documents and actions on destroy', async () => {
+    const s = await setup();
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    if (!runtime) throw new Error('Missing engine runtime');
+    const point = runtime.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!point) throw new Error('Missing page position');
+    const mapped = runtime.pages.pageAt(point);
+    expect(mapped?.pageId).toBe(s.page.id);
+    expect(mapped?.at.x).toBeCloseTo(42, 5);
+    expect(mapped?.at.y).toBeCloseTo(51, 5);
+    expect(runtime.pages.page(s.page.id)?.meta()).toBeNull();
+    expect(runtime.tileBytes()).toBeGreaterThan(0);
+    expect(engine.getSnapshot('status')).toMatchObject({ mounted: true, localEditCount: 0 });
+    expect(engine.getSnapshot('page')).toBe(engine.getSnapshot('page'));
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 500 }), fc.integer({ min: 1, max: 700 }), (x, y) => {
+        const client = runtime.camera.toClient(s.page.id, { x, y });
+        if (!client) return false;
+        const hit = runtime.pages.pageAt(client);
+        return (
+          hit?.pageId === s.page.id &&
+          Math.abs(hit.at.x - x) < 0.01 &&
+          Math.abs(hit.at.y - y) < 0.01
+        );
+      }),
+    );
+    s.setEdge('all');
+    expect(s.bridge.edgeDeferrals).toEqual(['bottom', 'all']);
+    await engine.destroy();
+    await engine.destroy();
+    expect(s.bridge.edgeDeferrals).toEqual(['bottom', 'all', 'none']);
+    expect(runtime.router()?.liveTokens).toBe(0);
+    expect(runtime.tileBytes()).toBe(0);
+    expect(s.deps.actions.list()).toHaveLength(0);
+    expect(s.docs.refCount(s.id)).toBe(0);
+    expect(s.docs.refCount(pageDocId(s.page.id))).toBe(0);
+    expect(s.deps.container.childElementCount).toBe(0);
+  });
+
+  it('commits one stroke, undoes and redoes it, and refuses a read-only edit', async () => {
+    const s = await setup();
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const event = drawPointer(router, point);
+    event('down', 0, 0, 1);
+    event('move', 20, 10, 1);
+    expect(s.recorder.calls('fill').at(-1)?.args[1]).toBe(OUTLINE_FILL_RULE);
+    const callsBeforeUp = s.recorder.calls('fill').length;
+    const wetPath = s.recorder.calls('fill').at(-1)?.args[0] as PathMock;
+    event('up', 20, 10, 0);
+    expect(s.recorder.calls('fill').length).toBeGreaterThan(callsBeforeUp);
+    const committedPath = s.recorder.calls('fill').at(-1)?.args[0] as PathMock;
+    // E1: the committed stroke is drawn with the same outline as its wet preview.
+    expect(committedPath.moveTo.mock.calls).toEqual(wetPath.moveTo.mock.calls);
+    expect(committedPath.quadraticCurveTo.mock.calls).toEqual(wetPath.quadraticCurveTo.mock.calls);
+    expect(s.recorder.calls('fill').at(-1)?.args[1]).toBe(OUTLINE_FILL_RULE);
+    const page = runtime.pages.page(s.page.id);
+    expect(page?.strokeIds()).toHaveLength(1);
+    expect(engine.getSnapshot('history').canUndo).toBe(true);
+    const strokeId = page?.strokeIds()[0];
+    if (!strokeId) throw new Error('Stroke did not commit');
+    const first = runtime.pages.excludeFromTiles(s.page.id, [strokeId]);
+    const second = runtime.pages.excludeFromTiles(s.page.id, [strokeId]);
+    const fills = s.recorder.calls('fill').length;
+    s.frames.flushAll();
+    expect(s.recorder.calls('fill')).toHaveLength(fills);
+    first();
+    s.frames.flushAll();
+    expect(s.recorder.calls('fill')).toHaveLength(fills);
+    second();
+    s.frames.flushAll();
+    expect(s.recorder.calls('fill').length).toBeGreaterThan(fills);
+    const context = { screen: 'editor', source: 'toolbar' } as const;
+    await s.deps.actions.invoke('history.undo', context);
+    expect(page.strokeIds()).toHaveLength(0);
+    await s.deps.actions.invoke('history.redo', context);
+    expect(page.strokeIds()).toHaveLength(1);
+    s.docs.readOnly.add(s.id);
+    const edit = vi.fn();
+    expect(runtime.pages.edit(s.page.id, 'Edit', edit)).toBeNull();
+    expect(edit).not.toHaveBeenCalled();
+    expect(s.announce).toHaveBeenCalledTimes(2);
+    await engine.destroy();
+  });
+
+  it('stops at the first filter that consumes a stroke and clears wet ink without writing', async () => {
+    const s = await setup();
+    const seen: string[] = [];
+    const first = vi.fn(() => {
+      seen.push('first');
+      return false;
+    });
+    const consume = vi.fn(() => {
+      seen.push('consume');
+      return true;
+    });
+    const last = vi.fn(() => true);
+    s.deps.strokeFilters.register('first', () => ({ onStrokeEnd: first }));
+    s.deps.strokeFilters.register('consume', () => ({ onStrokeEnd: consume }));
+    s.deps.strokeFilters.register('last', () => ({ onStrokeEnd: last }));
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const event = drawPointer(router, point);
+    event('down', 0, 0, 1);
+    event('move', 20, 10, 1);
+    s.recorder.reset();
+    event('up', 40, 20, 0);
+    expect(seen).toEqual(['first', 'consume']);
+    expect(last).not.toHaveBeenCalled();
+    expect(runtime.pages.page(s.page.id)?.strokeIds()).toEqual([]);
+    expect(engine.getSnapshot('history').canUndo).toBe(false);
+    expect(s.recorder.calls('fill')).toHaveLength(0);
+    expect(s.recorder.calls('clearRect')).toHaveLength(1);
+    await engine.destroy();
+  });
+
+  it('draws remote updates in tiles without touching wet ink or local history', async () => {
+    const s = await setup();
+    const engine = s.make();
+    await s.mount(engine);
+    const pageId = pageDocId(s.page.id);
+    const local = s.docs.docs.get(pageId);
+    if (!local) throw new Error('Missing local page doc');
+    const peer = new Y.Doc({ guid: pageId });
+    const page = pageOf(peer, s.deps.model);
+    page.ensureMeta({ notebookId: s.deps.notebookId });
+    const stamp = { ms: s.deps.clock.now() + 100, counter: 1 };
+    page.setStroke(
+      'remote-stroke',
+      encodeStroke({ ...makeStroke({ x: [10, 20], y: [20, 30] }), createdAt: stamp }),
+    );
+    const observe = vi.spyOn(s.deps.hlc, 'observe');
+    s.recorder.reset();
+    Y.applyUpdateV2(local, Y.encodeStateAsUpdateV2(peer), 'tab');
+    expect(s.recorder.calls('fill')).toHaveLength(0);
+    expect(observe).toHaveBeenCalledWith(stamp);
+    expect(engine.getSnapshot('history').canUndo).toBe(false);
+    expect(engine.getSnapshot('status').localEditCount).toBe(0);
+    s.frames.flushAll();
+    expect(s.recorder.calls('fill')).not.toHaveLength(0);
+    peer.destroy();
+    await engine.destroy();
+  });
+
+  it('keeps DOM item hosts in z-order and unmounts them before removing the elements', async () => {
+    const s = await setup();
+    const unmounted: string[] = [];
+    const toneChanged = vi.fn();
+    s.deps.items.register({
+      kind: 'test-kind',
+      layer: 'dom',
+      bounds: (item) => item.frame,
+      hitTest: () => true,
+      transform: () => ({}),
+      exportPart: () => Promise.reject(new Error('Unused in this test')),
+      mount(el, item, env) {
+        const unsubscribe = env.subscribe(() => {
+          toneChanged();
+        });
+        return {
+          update: () => undefined,
+          unmount() {
+            expect(el.isConnected).toBe(true);
+            unmounted.push(item.id);
+            unsubscribe();
+          },
+        };
+      },
+    });
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const frame = { x: 10, y: 20, w: 20, h: 10, rot: 0 };
+    runtime?.pages.edit(s.page.id, 'Items', (page) => {
+      page.createItem({ kind: 'test-kind', id: 'front', frame, z: 'b' });
+      page.createItem({ kind: 'test-kind', id: 'back', frame, z: 'a' });
+    });
+    const hosts = s.deps.container.querySelectorAll<HTMLElement>('.text-layer > [data-item-id]');
+    expect([...hosts].map((host) => host.dataset.itemId)).toEqual(['back', 'front']);
+    s.notebook.pages.update(s.page.id, { paper: 'dark' });
+    expect(toneChanged).toHaveBeenCalledTimes(2);
+    s.docs.readOnly.add(s.id);
+    runtime?.refreshStorageState();
+    expect(engine.getSnapshot('status').readOnly).toBe(true);
+    expect(toneChanged).toHaveBeenCalledTimes(4);
+    await engine.destroy();
+    expect(unmounted.sort()).toEqual(['back', 'front']);
+  });
+
+  it('prefetches two DOM pages, opens six lookahead docs, and releases both when scrolling away', async () => {
+    const s = await setup();
+    for (let i = 1; i < 20; i += 1) s.notebook.pages.create({ id: `page-${String(i)}` });
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    if (!runtime) throw new Error('Missing engine runtime');
+    s.frames.flushAll({ maxFrames: 30 });
+    expect(s.deps.container.querySelectorAll('.page')).toHaveLength(3);
+    expect(runtime.pages.page('page-6')).not.toBeNull();
+    expect(runtime.pages.page('page-7')).toBeNull();
+    runtime.pages.scrollToPage('page-19');
+    for (let i = 0; i < 12; i += 1) {
+      await Promise.resolve();
+      s.frames.step();
+    }
+    s.frames.flushAll({ maxFrames: 30 });
+    expect(runtime.pages.currentId()).toBe('page-19');
+    expect(s.deps.container.querySelectorAll('.page')).toHaveLength(3);
+    expect(s.docs.refCount(pageDocId(s.page.id))).toBe(0);
+    await engine.destroy();
+    expect(s.docs.refCount(pageDocId('page-19'))).toBe(0);
+  });
+
+  it('finishes mounting without waiting for an offscreen page document', async () => {
+    const s = await setup();
+    const other = s.notebook.pages.create({ id: 'held-page' });
+    const release = s.docs.hold(pageDocId(other.id));
+    const engine = s.make();
+    let ready = false;
+    const pending = engine.mount().then(() => {
+      ready = true;
+    });
+    try {
+      for (let i = 0; i < 12; i += 1) {
+        await Promise.resolve();
+        s.frames.step();
+      }
+      expect(ready).toBe(true);
+    } finally {
+      release();
+      await pending;
+      await engine.destroy();
+    }
+  });
+
+  it('balances an interrupted mount and mounts a new engine in the same container', async () => {
+    const s = await setup();
+    const first = s.make();
+    const starting = first.mount();
+    const stopping = first.destroy();
+    const second = s.make();
+    await s.mount(second);
+    await Promise.all([starting, stopping]);
+    expect(s.docs.refCount(s.id)).toBeGreaterThan(0);
+    expect(s.deps.container.querySelectorAll('.viewport')).toHaveLength(1);
+    await second.destroy();
+    expect(s.docs.refCount(s.id)).toBe(0);
+  });
+
+  it('isolates extension failures, exposes the empty selection, and cleans up in reverse order', async () => {
+    const s = await setup();
+    const calls: string[] = [];
+    let context: EngineExtensionContext | undefined;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    s.deps.extensions.register('first', (ctx) => {
+      context = ctx;
+      calls.push('first');
+      return {
+        destroy() {
+          calls.push('destroy first');
+        },
+      };
+    });
+    s.deps.extensions.register('broken', () => {
+      throw new Error('extension failed');
+    });
+    s.deps.extensions.register('last', () => {
+      calls.push('last');
+      return {
+        destroy() {
+          calls.push('destroy last');
+        },
+      };
+    });
+    const engine = s.make();
+    await s.mount(engine);
+    expect(context?.selection.get().empty).toBe(true);
+    const tap = vi.fn();
+    context?.selection.registerTapHandler(tap)();
+    const paste = vi.fn(() => Promise.resolve());
+    context?.selection.registerPasteSource({ id: 'test', accepts: () => true, paste })();
+    expect(tap).not.toHaveBeenCalled();
+    expect(paste).not.toHaveBeenCalled();
+    expect(calls).toEqual(['first', 'last']);
+    await engine.destroy();
+    expect(calls).toEqual(['first', 'last', 'destroy last', 'destroy first']);
+  });
+
+  it('refuses pen input with a notice when the page document did not open, so no ink is drawn and lost', async () => {
+    const s = await setup();
+    s.docs.fail(pageDocId(s.page.id));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const fills = s.recorder.calls('fill').length;
+    const event = drawPointer(router, point);
+    event('down', 0, 0, 1);
+    event('move', 20, 10, 1);
+    event('up', 40, 20, 0);
+    expect(s.recorder.calls('fill')).toHaveLength(fills);
+    expect(s.announce).toHaveBeenCalledWith('Page unavailable');
+    expect(engine.getSnapshot('status')).toMatchObject({ pageUnavailable: true });
+    expect(router.liveTokens).toBe(0);
+    await engine.destroy();
+  });
+
+  it('drops in-flight ink instead of committing it once writes are refused (purged elsewhere)', async () => {
+    const s = await setup();
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const event = drawPointer(router, point);
+    event('down', 0, 0, 1);
+    for (let i = 1; i <= 12; i += 1) event('move', i * 20, i * 4, 1);
+    runtime.refuseWrites();
+    await engine.destroy();
+    const doc = await s.docs.open(pageDocId(s.page.id));
+    expect(pageOf(doc, s.kit.model).strokeIds()).toHaveLength(0);
+    s.docs.release(pageDocId(s.page.id));
+    expect(engine.getSnapshot('status').localEditCount).toBe(0);
+  });
+});

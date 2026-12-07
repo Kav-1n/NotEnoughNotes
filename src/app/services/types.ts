@@ -1,3 +1,4 @@
+import type { createEditorRegistries } from '@/engine/registries';
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { FrameSource, Scheduler } from '@/lib/scheduler';
@@ -58,7 +59,13 @@ export interface AppServices {
 
   // --- Per-task owner blocks (fill both AppServices and TestServices; _build-common.md) ---
   // region B1b
-  // actions, tools, backgrounds, items, strokeFilters, extensions (filled at composition step 3)
+  readonly bridge: PlatformBridge;
+  readonly actions: ReturnType<typeof createEditorRegistries>['actions'];
+  readonly tools: ReturnType<typeof createEditorRegistries>['tools'];
+  readonly backgrounds: ReturnType<typeof createEditorRegistries>['backgrounds'];
+  readonly items: ReturnType<typeof createEditorRegistries>['items'];
+  readonly strokeFilters: ReturnType<typeof createEditorRegistries>['strokeFilters'];
+  readonly extensions: ReturnType<typeof createEditorRegistries>['extensions'];
   // endregion B1b
   // region B8
   // audio
