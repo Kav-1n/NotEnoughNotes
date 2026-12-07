@@ -811,3 +811,99 @@ describe('active tool (B1b-fix ruling 1)', () => {
     await engine.destroy();
   });
 });
+
+describe('renderSelection (B1b-fix ruling 3)', () => {
+  /** Two pages on screen, the top one current, and stroke `picked` on the lower one. */
+  async function twoPages(selection?: SelectionApi) {
+    const s = await setup();
+    s.notebook.pages.create({ id: 'lower' });
+    if (selection) {
+      vi.mocked(installSelection).mockImplementationOnce(() => ({
+        selection,
+        destroy: () => undefined,
+      }));
+    }
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const env = vi.mocked(installSelection).mock.lastCall?.[0];
+    if (!runtime || !env) throw new Error('Engine did not start');
+    const render = (ids: readonly string[], scale: number) => env.renderSelection(ids, scale);
+    // Zoom out about the viewport's top-left corner: the top page stays current and the lower page comes on screen.
+    runtime.camera.setZoom(runtime.camera.fitWidthZoom() * 0.5, { x: 20, y: 30 });
+    for (let i = 0; i < 12; i += 1) {
+      await Promise.resolve();
+      s.frames.step();
+    }
+    s.frames.flushAll({ maxFrames: 30 });
+    expect(runtime.pages.currentId()).toBe(s.page.id);
+    expect(runtime.camera.toClient('lower', { x: 0, y: 0 })?.y).toBeLessThan(30 + 800);
+    const written = runtime.pages.edit('lower', 'Stroke', (page) => {
+      page.setStroke('picked', encodeStroke(makeStroke({ x: [10, 40], y: [20, 50] })));
+    });
+    expect(written).not.toBeNull();
+    return { s, engine, render };
+  }
+
+  /** `toBlob` that holds the callback, as a browser does while it encodes. */
+  function holdEncodes() {
+    const encodes: { canvas: HTMLCanvasElement; done: BlobCallback }[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+      this: HTMLCanvasElement,
+      done: BlobCallback,
+    ) {
+      encodes.push({ canvas: this, done });
+    });
+    return encodes;
+  }
+
+  it("renders the selection's page, not the current one, and frees the canvas only once encoded", async () => {
+    const owned: SelectionApi = {
+      ...emptySelection,
+      get: () => ({ empty: false, pageId: 'lower', strokeIds: ['picked'], itemIds: [] }),
+    };
+    const { s, engine, render } = await twoPages(owned);
+    const encodes = holdEncodes();
+    s.recorder.reset();
+    const image = render(['picked'], 2);
+    const encode = encodes[0];
+    if (encode === undefined) throw new Error('The image was not encoded');
+    // The lower page's stroke was drawn, and the canvas keeps its pixels while `toBlob` reads them.
+    expect(s.recorder.calls('fill').length).toBeGreaterThan(0);
+    expect(encode.canvas.width).toBeGreaterThan(0);
+    expect(encode.canvas.height).toBeGreaterThan(0);
+    encode.done(new Blob(['png'], { type: 'image/png' }));
+    await expect(image).resolves.toBeInstanceOf(Blob);
+    expect([encode.canvas.width, encode.canvas.height]).toEqual([0, 0]);
+    await engine.destroy();
+  });
+
+  it('finds the open page that holds the ids when the selection names no page', async () => {
+    const { s, engine, render } = await twoPages();
+    const encodes = holdEncodes();
+    s.recorder.reset();
+    const image = render(['picked'], 1);
+    expect(s.recorder.calls('fill').length).toBeGreaterThan(0);
+    const encode = encodes[0];
+    if (encode === undefined) throw new Error('The image was not encoded');
+    expect(encode.canvas.width).toBeGreaterThan(0);
+    encode.done(null);
+    await expect(image).rejects.toThrow('Unable to encode the selection image');
+    expect([encode.canvas.width, encode.canvas.height]).toEqual([0, 0]);
+    await engine.destroy();
+  });
+
+  it('frees the canvas and rejects when encoding throws', async () => {
+    const { engine, render } = await twoPages();
+    const canvases: HTMLCanvasElement[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+      this: HTMLCanvasElement,
+    ) {
+      canvases.push(this);
+      throw new Error('The canvas is tainted');
+    });
+    await expect(render(['picked'], 1)).rejects.toThrow('The canvas is tainted');
+    expect(canvases.map((canvas) => [canvas.width, canvas.height])).toEqual([[0, 0]]);
+    await engine.destroy();
+  });
+});

@@ -778,8 +778,28 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     requestFrame();
   }
 
+  /**
+   * The page a selection image is drawn from (ruling 3): the selection's own page, else the open page that holds
+   * one of the ids, else the current page.
+   */
+  function selectionPageId(ids: readonly string[]): string | null {
+    const owner = selection.get().pageId;
+    if (owner !== null) return owner;
+    for (const id of pageDocs.openIds()) {
+      const page = pageDocs.get(id);
+      if (
+        page !== null &&
+        ids.some((key) => page.stroke(key) !== null || page.item(key) !== null)
+      ) {
+        return id;
+      }
+    }
+    return current()?.record.id ?? null;
+  }
+
   function renderSelection(ids: readonly string[], scale: number): Promise<Blob> {
-    const record = current()?.record;
+    const pageId = selectionPageId(ids);
+    const record = pageId === null ? undefined : layout.get(pageId)?.record;
     const page = record === undefined ? null : pageDocs.get(record.id);
     if (!record || !page || !Number.isFinite(scale) || scale <= 0) {
       return Promise.reject(new Error('Selection requires an open page and a positive scale'));
@@ -791,6 +811,10 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     const wanted = new Set(ids);
     const canvas = makeCanvas();
     const scratch = createHighlighterScratch(makeCanvas);
+    // The canvas is released once encoded (or on a synchronous failure), never while `toBlob` may still read it.
+    const release = () => {
+      canvas.width = canvas.height = 0;
+    };
     return new Promise<Blob>((resolve, reject) => {
       canvas.width = widthPx;
       canvas.height = heightPx;
@@ -811,12 +835,15 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
           ...(host.makePath && { makePath: host.makePath }),
         });
         canvas.toBlob((blob) => {
+          release();
           if (blob === null) reject(new Error('Unable to encode the selection image'));
           else resolve(blob);
         }, 'image/png');
+      } catch (error) {
+        release();
+        reject(error instanceof Error ? error : new Error(String(error)));
       } finally {
         scratch.destroy();
-        canvas.width = canvas.height = 0;
       }
     });
   }
