@@ -53,7 +53,10 @@ const EXPECTED_OWNER_BLOCKS = [
 
 describe('src/app/services/device — keys.ts schema & 11 owner blocks', () => {
   it('declares the exact 13 B2w keys with ADR-0006 §2 / §10 defaults and ranges', () => {
-    expect(Object.keys(DEVICE_KEY_SPECS)).toEqual([...EXPECTED_B2W_KEYS]);
+    // Owner blocks (B9 so far) append their own keys after B2w's thirteen.
+    expect(Object.keys(DEVICE_KEY_SPECS).slice(0, EXPECTED_B2W_KEYS.length)).toEqual([
+      ...EXPECTED_B2W_KEYS,
+    ]);
 
     expect(DEVICE_KEY_SPECS.oneFingerMode.defaultValue).toBe('scroll');
     expect(DEVICE_KEY_SPECS.hoverPreview.defaultValue).toBe(true);
@@ -92,8 +95,8 @@ describe('src/app/services/device — keys.ts schema & 11 owner blocks', () => {
       if (!expected || !match) continue;
 
       const body = match[2] ?? '';
-      // Every line inside each owner block must be blank or a `//` comment (empty block).
-      for (const line of body.split(/\r?\n/)) {
+      // Every line inside a not-yet-filled owner block must be blank or a `//` comment (B9 is filled).
+      for (const line of expected.id === 'B9' ? [] : body.split(/\r?\n/)) {
         const trimmed = line.trim();
         if (trimmed.length > 0) {
           expect(trimmed.startsWith('//')).toBe(true);

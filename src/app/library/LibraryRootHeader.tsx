@@ -1,8 +1,7 @@
 import type { JSX, ReactNode } from 'react';
 import { Wordmark } from '@/ui/brand';
-import { EmptyState } from '@/ui/overlays';
 import { t } from '@/ui/strings';
-import styles from './EmptyLibrary.module.css';
+import styles from './LibraryRootHeader.module.css';
 
 export interface LibraryRootHeaderProps {
   readonly title?: string;
@@ -30,7 +29,7 @@ export function LibraryRootHeader({
     <header className={styles.header}>
       <div className={styles.lockupRow}>
         <Wordmark variant={compact ? 'compact' : 'inline'} />
-        {compact && syncSlot ? <div>{syncSlot}</div> : null}
+        {compact ? syncSlot : null}
       </div>
       <div className={styles.titleRow}>
         {leadingSlot}
@@ -41,34 +40,5 @@ export function LibraryRootHeader({
         </div>
       </div>
     </header>
-  );
-}
-
-export interface EmptyLibraryProps {
-  readonly compact?: boolean;
-}
-
-/**
- * Temporary empty Library root rendered at `#/` until B9 registers the full Library screen (U1 §9).
- * Renders the Library root header ("All notebooks" h1 + brand lockup) and the first-run empty state
- * without actions or copy referencing controls that do not exist yet.
- */
-export function EmptyLibrary({ compact = false }: EmptyLibraryProps): JSX.Element {
-  return (
-    <div className={styles.shell}>
-      <LibraryRootHeader compact={compact} />
-      <main
-        id="nen-main"
-        tabIndex={-1}
-        aria-label={t('a11y.notebooksMain')}
-        className={styles.main}
-      >
-        <EmptyState
-          icon="notebook-pen"
-          title={t('library.firstRunTitle')}
-          body={t('library.emptyShellBody')}
-        />
-      </main>
-    </div>
   );
 }
