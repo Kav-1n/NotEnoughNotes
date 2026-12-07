@@ -223,3 +223,157 @@ Checked every deliverable (`B1a.md` §1–§8), every allowed path (`B1a.md` lin
 - **Real-iPad performance budgets (ADR-0002 §11, ADR-0002 §8 `< 20 ms` re-encode):** **unverified** (Windows 11 desktop under parallel load only; owned by Q1/B3 on physical iPad).
 - **Apple Pencil Pro barrel roll (`twist`) zero angle and rotation sense on WebKit / WKWebView:** **unverified** (`pens.ts:119`, ADR-0006 §4; owned by H1/B15 on physical Pencil Pro).
 - **Apple Pencil (USB-C) real-device `pressure === 0` event stream and WebKit Bug 284852 coalesced-event behavior:** **unverified** on physical iPad hardware (owned by H1/Q1).
+
+
+---
+
+## Re-check (2026-12-07)
+
+RE-CHECK: FIX NEEDED
+
+- **Reviewed commit:** `b05e76b` on `Kav1n/b1a-ink-math` (diff from `d7732c9`: 19 files in `src/`, `THIRD_PARTY_LICENSES.md`, and `docs/notes/B1a.md`; zero edits outside B1a's allowed paths)
+- **Rulings (`docs/task-specs/reviews/B1a-fix.md`):** 7 met (`C1`, Rulings 2, 3, 4, 5, 7, 8) · **1 not met** (Ruling 6 / Issue 5)
+- **New / remaining issues:** 0 blockers · 0 major · 1 minor · 2 nits
+
+### 1. Rulings Verification Table
+
+| Issue | Ruling (`B1a-fix.md`) | Fix evidence (`file:line`) | Test (`file:line`) | Mutation probe (`d7732c9` source → test) | Status |
+|---|---|---|---|---|---|
+| **C1** (fountain taps & short strokes vanish) | Ruling 1: short-stroke rule documented in README + note; (a) area `>= 0.7 × tap` across sweep under `OUTLINE_FILL_RULE`; (b) continuous within `step + equivarianceBound`; (c) `OUTLINE_GOLDEN` & E1/prefix/`dirtyBounds` hold; (d) `L = 0` taps bit-exact | `src/ink/pens.ts:38-41, 61-85, 126-138`; `src/ink/core.ts:366-435, 442-450, 541-656, 671-820`; `src/ink/README.md:52-76`; `docs/notes/B1a.md:354, 376-416, 451-470` | `src/ink/short.test.ts:104-164`; `src/test/ink/raster.ts:12-110` | `core.ts → d7732c9`: `[C1a]` failed (`exit 1`), `[C1b]` failed (`exit 1`); `b05e76b`: both passed (`exit 0`); independent unpadded Hausdorff sweep (`max d/limit = 0.685`) and `L = 0` digest (`35098e35` on both `d7732c9` and `b05e76b`) passed | **OK** |
+| **Issue 1** (zero-length erase pieces) | Ruling 2: snap interpolated cuts to `1/64 pt` grid via `snapPos(clampPosition(...))`; drop zero-length snapped pieces; `null` untouched, `[]` fully erased; repro + `< 1/64 pt` double-cut + codec round-trip property | `src/ink/erase.ts:80-83, 139-146, 284` | `src/ink/erase.test.ts:226-294` (300 runs: 222 hits, 34 fractional-cut pieces) | `erase.ts → d7732c9`: unit repro failed (`exit 1`) and property failed (`exit 1`); `b05e76b`: both passed (`exit 0`) | **OK** |
+| **Issue 2** (`dirtyBounds` & start-cap curves) | Ruling 3: `full` until 2 committed vertices per side + `span(lo, hi)` 1-ulp rounding guard; check every changed traced segment `(start, control, end)` including peeked tail with zero pad; targeted turn generator + 3-reading repro | `src/ink/core.ts:650`; `src/ink/outline.ts:111`; `src/lib/pure/geometry.ts:78-100, 135`; `docs/notes/B1a.md:356, 466-467` | `src/ink/builder.test.ts:66-106, 150-191, 361-386`; `src/lib/pure/geometry.test.ts:86-124` | `core.ts → d7732c9`: 3-reading repro failed (`exit 1`) and `turnGestureArb` property failed (`exit 1`); `b05e76b`: both passed (`exit 0`), plus 300-run independent control-hull probe (`eps = 0`) | **OK** |
+| **Issue 3** (angle planes turn on mid-stroke) | Ruling 4: pen turns angles on at first reporting sample; earlier samples stored vertical (`π/2, 0`, zero tilt weight); core rebuilt over `0..i`; touch/mouse/no-angle pen omit planes | `src/ink/builder.ts:168, 250-258, 276-282` | `src/ink/builder.test.ts:388-488` | `builder.ts → d7732c9`: repro failed (`exit 1`) and first-`k` property failed (`exit 1`); `b05e76b`: all 3 tests passed (`exit 0`) | **OK** |
+| **Issue 4** (`minDistance` decimation term) | Ruling 5: derive `width × smoothing` from `dlx² + dly² > minDistance` (`(width × smoothing)²`), add to `equivarianceBound` and note §4, add `seed = 0x20261207`, `width = 0.25` test | `src/test/ink/fixtures.ts:439-450`; `docs/notes/B1a.md:123-129, 358` | `src/ink/transform.test.ts:93-145` | `0x20261207` `thin` property passes against `d7732c9`'s bound on both `b05e76b` (`max 0.448×`) and `d7732c9` (`0.501×`), and `endNoise` test passes on `d7732c9` (`8.38 pt` bound `> 3.11 pt` jump); see Coordinator Open Points & Nit R2 for the deterministic `3.79 pt` (`9.94×` old bound) decimation case | **OK** |
+| **Issue 5** (shapes on extreme input) | Ruling 6: scalar min/max loops (no call spread in `src/ink`); `null` on non-finite intermediates/f32 params; `isValidShape` guard; property (`±1e300`, `1e-300`, mixed scales) + `70,000`-sample test over **every exported shapes function** | `src/ink/shapes/index.ts:787-803, 828-836, 880, 889` (`recognizeShape` & `straightLine` guarded; `shapeVertices` & `shapeSamples` unguarded at extreme scales) | `src/ink/shapes/shapes.test.ts:304-347` (tests only `recognizeShape` & `straightLine`; omits `snapAngle`, `shapeVertices`, `shapeSamples`) | `shapes/index.ts → d7732c9`: repros (`exit 1`) and property (`exit 1`) failed (`70k` passed in Node V8 since V8's stack limit is ~125k vs WebKit's 65k); **however**, `shapeVertices` hangs (`3.14e20` steps) on a `1e20` circle fit and `shapeSamples` returns 0-sample invalid strokes or unencodable `> 2^44 pt` strokes (Issue R1) | **NOT MET** |
+| **Issue 6** (`fdlibm` notice) | Ruling 7: verbatim Sun 1993 notice at top of `detmath.ts` with FreeBSD URLs, commit, and adaptations; `THIRD_PARTY_LICENSES.md` §4 entry (`SunPro`) | `src/ink/detmath.ts:1-25`; `THIRD_PARTY_LICENSES.md:74` | Inspected against upstream FreeBSD `k_sin.c` / `k_cos.c` | n/a (documentation/licence; Sun notice is verbatim; commit marked `unverified` offline — verified SHA in Nit R3) | **OK** |
+| **Issues 7 & 8** (README, note §2, UTF-8 mojibake) | Ruling 8: `README.md` `1/64 pt`, `erase.ts` `B1b, B3`, `codec/` `ADR-0003 §3` & `B1b, B7, B10, B13`; note §2 `B10`; clean UTF-8 in `shapes/index.ts` | `src/ink/README.md:17, 26, 29`; `docs/notes/B1a.md:47`; `src/ink/shapes/index.ts:2-5, 212, 245, 556, 598, 767, 844, 862, 945` | Scripted scan across `src/ink/**` for `Â`, `â€`, `Ï`, `Ã`, and BOM → `0` hits | n/a (documentation/comments) | **OK** |
+
+**Coordinator open points:**
+1. **`algorithmVersion` stays `1`:** Confirmed `src/test/ink/outlineGolden.ts`, `src/ink/codec/codec.test.ts`, `src/test/ink/adaptiveGolden.ts`, and `src/ink/freehand/outline.ts` have **zero diff** from `d7732c9`, `python scripts/ink-adaptive-golden.py --check` exits `0`, and no test pins the old short-stroke shapes.
+2. **Issue 4 `seed = 0x20261207` property vs `d7732c9` bound:** Running `transform.test.ts:93-135`'s `thin` property (`1,000` runs) against `d7732c9`'s bound formula (`√2/32 + R·π/256 + R·(1 − cos(π/13))`) passes all 1,000 runs on both `b05e76b` (`max d/oldBound = 0.448`) and `d7732c9` (`0.501`), because its custom `thin` generator omits `simulated` pressure, `angles`, `twist`, and explicit `nibAngle` — it would **not** have caught the original defect. A deterministic gentle-bend case that **does** exceed the `d7732c9` bound on `b05e76b` purely via `dlx² + dly² > minDistance` decimation (`50` vs `51` vertices, no `90°` corner) is `makeStroke({ tool: 3, style: { width: 16, stabiliser: 0 }, x: [0, 20, 24.75, 45, 65], y: [0, 0, 3, 0, 0] })` under `[cos 0.19, sin 0.19, −sin 0.19, cos 0.19, 0.1, −0.1]`: `boundaryHausdorff = 3.7904 pt` (`9.94×` the old `0.3814 pt` bound, within the new `8.3814 pt` bound).
+
+---
+
+### 2. Independent C1 Table & Visual Judgement
+
+Measured with an independent reviewer Bezier flattener (32 subdivisions per quadratic) and 512-scanline nonzero rasteriser (`pressure = 0.5`, `5` evenly spaced horizontal samples; cell format `area pt² (ratio to L = 0)`), comparing `d7732c9` (`core.ts`) against `b05e76b`:
+
+| Pen | Width | Version | L = 0 | L = 0.5 pt | L = 1 pt | L = 2 pt | L = 3 pt | L = 6 pt |
+|---|---|---|---|---|---|---|---|---|
+| ballpoint | 2 | `d7732c9` | 1.90 (1.00) | 2.78 (1.46) | 3.58 (1.88) | 5.17 (2.72) | 6.78 (3.57) | 11.58 (6.09) |
+| | | `b05e76b` | 1.90 (1.00) | 2.78 (1.46) | 3.58 (1.88) | 5.17 (2.72) | 6.78 (3.57) | 11.58 (6.09) |
+| ballpoint | 4 | `d7732c9` | 7.60 (1.00) | 7.60 (1.00) | 11.10 (1.46) | 14.30 (1.88) | 17.50 (2.30) | 27.11 (3.57) |
+| | | `b05e76b` | 7.60 (1.00) | 9.50 (1.25) | 11.10 (1.46) | 14.30 (1.88) | 17.50 (2.30) | 27.11 (3.57) |
+| ballpoint | 8 | `d7732c9` | 30.40 (1.00) | 30.40 (1.00) | 30.40 (1.00) | 44.41 (1.46) | 50.81 (1.67) | 70.00 (2.30) |
+| | | `b05e76b` | 30.40 (1.00) | 34.82 (1.15) | 38.02 (1.25) | 44.41 (1.46) | 50.81 (1.67) | 70.00 (2.30) |
+| fountain | 2 | `d7732c9` | 2.14 (1.00) | **0.01 (0.00)** | **0.09 (0.04)** | **0.56 (0.26)** | **1.44 (0.67)** | 4.67 (2.18) |
+| | | `b05e76b` | 2.14 (1.00) | 2.70 (1.26) | 3.09 (1.44) | 3.73 (1.74) | 4.33 (2.02) | 5.98 (2.79) |
+| fountain | 4 | `d7732c9` | 8.57 (1.00) | 8.57 (1.00) | **0.02 (0.00)** | **0.33 (0.04)** | **0.71 (0.08)** | **5.73 (0.67)** |
+| | | `b05e76b` | 8.57 (1.00) | 9.91 (1.16) | 10.80 (1.26) | 12.36 (1.44) | 13.61 (1.59) | 17.31 (2.02) |
+| fountain | 8 | `d7732c9` | 34.30 (1.00) | 34.30 (1.00) | 34.30 (1.00) | **0.03 (0.00)** | **0.72 (0.02)** | **2.77 (0.08)** |
+| | | `b05e76b` | 34.30 (1.00) | 37.70 (1.10) | 39.62 (1.16) | 43.19 (1.26) | 46.49 (1.36) | 54.46 (1.59) |
+| fineliner | 2 | `d7732c9` | 2.96 (1.00) | 4.08 (1.38) | 5.08 (1.71) | 7.08 (2.39) | 9.08 (3.06) | 15.07 (5.09) |
+| | | `b05e76b` | 2.96 (1.00) | 4.08 (1.38) | 5.08 (1.71) | 7.08 (2.39) | 9.08 (3.06) | 15.07 (5.09) |
+| fineliner | 4 | `d7732c9` | 11.85 (1.00) | 11.85 (1.00) | 16.32 (1.38) | 20.32 (1.71) | 24.31 (2.05) | 36.31 (3.06) |
+| | | `b05e76b` | 11.85 (1.00) | 14.32 (1.21) | 16.32 (1.38) | 20.32 (1.71) | 24.31 (2.05) | 36.31 (3.06) |
+| fineliner | 8 | `d7732c9` | 47.41 (1.00) | 47.41 (1.00) | 47.41 (1.00) | 65.28 (1.38) | 73.28 (1.55) | 97.24 (2.05) |
+| | | `b05e76b` | 47.41 (1.00) | 53.31 (1.12) | 57.30 (1.21) | 65.28 (1.38) | 73.28 (1.55) | 97.24 (2.05) |
+| highlighter | 2 | `d7732c9` | 1.33 (1.00) | 1.00 (0.75) | 2.00 (1.50) | 3.99 (2.99) | 5.99 (4.49) | 11.98 (8.98) |
+| | | `b05e76b` | 1.33 (1.00) | 2.00 (1.50) | 2.67 (2.00) | 3.99 (2.99) | 5.99 (4.49) | 11.98 (8.98) |
+| highlighter | 4 | `d7732c9` | 5.33 (1.00) | 5.33 (1.00) | 3.99 (0.75) | 7.99 (1.50) | 11.98 (2.25) | 23.96 (4.49) |
+| | | `b05e76b` | 5.33 (1.00) | 6.67 (1.25) | 8.00 (1.50) | 10.67 (2.00) | 13.33 (2.50) | 23.96 (4.49) |
+| highlighter | 8 | `d7732c9` | 21.33 (1.00) | 21.33 (1.00) | 21.33 (1.00) | 15.97 (0.75) | 23.96 (1.12) | 47.91 (2.25) |
+| | | `b05e76b` | 21.33 (1.00) | 24.00 (1.13) | 26.67 (1.25) | 32.00 (1.50) | 37.33 (1.75) | 53.33 (2.50) |
+
+Across our independent multi-direction sweep (`pressures = 0.2, 0.5, 1.0`; `widths = 0.5–16` plus `24` for highlighter; `2–8` samples; `0–40 pt`; `0°, −45°, +45°, 90°`), minimum area ratios were **ballpoint `1.000`**, **fineliner `1.000`**, **highlighter `0.969`** (at `90°`, `w = 2, p = 0.2, n = 3, L = 63/64`), and **fountain `0.873`** (at `−45°` hairline axis, `w = 8, p = 1, n = 3, L = 31.98 pt`), all comfortably above `0.70`, and exact unpadded Hausdorff stayed within `0.685 × (step + equivarianceBound)`.
+
+**Visual judgement (`$env:TEMP\nen-b1ar\fountain_short_strokes.png`, 4×4 supersampled at 10 px/pt):** Short fountain marks look like natural, confident pen ink across widths 2, 4, 6, and 8 pt. Stationary taps (`L = 0`) and slightly drifted i-dots (`0.5–1 pt`) render as clean round/oval drops without pinching; 2–6 pt commas, apostrophes, and acute accents form smooth capsules and teardrops with rounded heads and gentle tapers; and as strokes approach `shortRange` (`4 × width`), the rounded ends narrow seamlessly into the classic double-tapered italic profile with no blobs, notches, or sudden width jumps (sharp >90° corners near `shortRange`, such as a tight check-mark vertex transitioning from broad downstroke to hairline upstroke, show upstream `perfect-freehand`'s standard semicircular corner cap, unchanged from `d7732c9`). Short highlighter marks keep crisp chisel ends throughout `0 < L < width`.
+
+---
+
+### 3. `npm run ci` Result & Benchmark Comparison (`b05e76b`)
+
+Ran `. .\scripts\env.ps1; $env:E2E_WORKERS = '2'; $env:E2E_PORT = '5870'; npm run ci` once at `b05e76b`. All 9 stages passed in **789.22s** (`13m13s` wall-clock).
+
+```text
+==================================================================================
+NotEnoughNotes CI Summary
+==================================================================================
+  [1/9] format:check   PASS    20.13s  Prettier format check
+  [2/9] lint           PASS   185.52s  ESLint (max warnings 0 + boundaries)
+  [3/9] typecheck      PASS    25.45s  TypeScript (4 isolated projects)
+  [4/9] tokens:check   PASS     3.13s  Design tokens & WCAG contrast audit
+  [5/9] test:coverage  PASS   344.31s  Vitest unit tests & coverage thresholds
+         projects: node: 283 ran, 0 skipped · jsdom: 3 ran, 0 skipped
+  [6/9] build          PASS    70.05s  Production build, dist hygiene & bundle budgets
+  [7/9] e2e            PASS   129.06s  E2E build & Playwright (8 WebKit/Chromium projects)
+         projects: webkit-landscape: 6 ran, 2 skipped · webkit-portrait: 6 ran, 2 skipped · chromium-landscape: 8 ran, 0 skipped · webkit-pro13: 1 ran, 0 skipped · webkit-1024: 1 ran, 0 skipped · webkit-split: 1 ran, 0 skipped · webkit-slim: 1 ran, 0 skipped · chromium-desktop: 1 ran, 0 skipped
+  [8/9] check:deps     PASS     7.80s  Licences, singletons & exclusions
+  [9/9] audit          PASS     3.77s  Security vulnerability audit
+----------------------------------------------------------------------------------
+  Result: ALL STAGES PASSED · Total duration: 789.22s
+==================================================================================
+```
+
+- **Coverage (`b05e76b`, thresholds 85% statements/lines/functions, 80% branches):**
+  - All files: `98.42%` stmts · `83.70%` branches · `100%` funcs · `98.69%` lines
+  - `src/ink`: `98.32%` stmts · `80.90%` branches · `100%` funcs · `98.76%` lines
+  - `src/ink/codec`: `99.65%` stmts · `89.86%` branches · `100%` funcs · `99.58%` lines
+  - `src/ink/freehand`: `100%` · `100%` · `100%` · `100%`
+  - `src/ink/shapes`: `97.52%` · `85.84%` · `100%` · `97.63%`
+  - `src/lib/pure`: `100%` · `100%` · `100%` · `100%`
+
+- **Benchmark comparison (`npx vitest bench --run src/test/ink/ink.bench.ts --project "node*"`, run once):**
+
+| Benchmark | Review (`d7732c9`) | Re-check (`b05e76b`) | Assessment |
+|---|---|---|---|
+| Builder `push + peek` per `pointermove` (`p50` / `p95`) | `0.0214 ms` / `0.1013 ms` | `0.0220 ms` / **`0.0682 ms`** | No regression (`<< 4 ms` ADR-0002 §11 budget) |
+| Whole 240-move fountain stroke + `finish` (`min` / `mean`) | `6.15 ms` / `20.64 ms` | `4.33 ms` / `9.16 ms` | Faster (lighter machine load; zero regression) |
+| `outlineStroke` 120 samples `mean`: ballpoint / fineliner / fountain / highlighter | `0.47–0.83 ms` (`min 0.13–0.18 ms`) | `0.237 / 0.247 / 0.330 / 0.331 ms` (`min 0.088–0.121 ms`) | No regression |
+| `strokeTouches` (3,000 outlines) `mean` | `3.67 ms` | `2.50 ms` | Unchanged code, faster under lower load |
+| `lassoSelectsStroke` (3,000 strokes) `mean` | `460.83 ms` | `208.29 ms` | Unchanged code, faster under lower load |
+| `bakeTransform + encodeStroke` (1,000 strokes) `mean` | `304.87 ms` | `58.61 ms` | Unchanged code, faster under lower load |
+| `decodeStroke + outlineStroke` (1,000 strokes) `mean` | `1,052.46 ms` | `183.30 ms` | Faster under lower load |
+
+---
+
+### 4. New & Remaining Issues (Most Severe First)
+
+#### Issue R1 — **minor** — `src/ink/shapes/index.ts:801, 880, 931, 954-989`, `src/ink/stroke.ts:100-109`, and `src/ink/shapes/shapes.test.ts:311-346` (Ruling 6 NOT MET)
+- **What is wrong:** Ruling 6 required a property test over arbitrary finite coordinates (`±1e300`, `1e-300`, mixed scales) and a `70,000`-sample stroke verifying that **every exported shapes function** (`recognizeShape`, `snapAngle`, `straightLine`, `shapeVertices`, `shapeSamples`) returns `null` or a valid result and never throws. `shapes.test.ts:311-346` tests only `recognizeShape` and `straightLine`, omitting `snapAngle`, `shapeVertices`, and `shapeSamples`. When the omitted functions are called on extreme finite inputs:
+  1. **Unbounded loop / unencodable output on `recognizeShape` fits above `2^44 pt`:** `recognizeShape` and `straightLine` accept coordinates up to `FLT_MAX` (`3.4e38 pt`), far above `MAX_ABS_POSITION` (`2^44 ≈ 1.76e13 pt`). On a 64-point circle of radius `1e20`, `recognizeShape` returns `{ kind: 5, params: [3.71e17, -7.06e15, 9.98e19, 9.98e19, 0] }` (`isValidShape === true`), for which `shapeVertices(fit)` (`shapes/index.ts:931`, default `spacing = 2`) attempts `steps = Math.ceil(2π · rx / 2) ≈ 3.14 × 10²⁰` loop iterations (hang / OOM), and `encodeStroke(shapeSamples(fit, raw))` throws `Invariant failed: |x|, |y| must be ≤ 2^44 pt`.
+  2. **Overflow to `NaN` steps and invalid 0- or 1-sample `StrokeData` in `shapeSamples`:** `isValidShape` (`stroke.ts:100-109`) checks `Number.isFinite(v)` rather than finite `f32` or `MAX_ABS_POSITION` bounds, so `isValidShape({ kind: 5, params: [0, 0, 1e308, 1e308, 0] })` is `true`. Passing that fit to `shapeSamples` (`shapes/index.ts:954-956`) overflows `2 * Math.PI * 1e308` to `Infinity`, computes `steps = Math.max(8, Math.ceil(Infinity / Infinity)) = NaN` in `shapeVertices`, and returns an invalid **0-sample** `StrokeData` (`assertValidStroke` throws `'a stroke needs at least one sample'`). Similarly, `shapeSamples({ kind: 1, params: [-1e308, 0, 1e308, 0] }, raw)` overflows `perimeter = Math.hypot(2e308, 0)` to `Infinity` (`steps = NaN`) and drops the second endpoint (`samples.x = [-1e308]`).
+- **Evidence:**
+  ```ts
+  const circle1e20 = {
+    x: Array.from({ length: 64 }, (_, i) => 1e20 * Math.cos((2 * Math.PI * i) / 64)),
+    y: Array.from({ length: 64 }, (_, i) => 1e20 * Math.sin((2 * Math.PI * i) / 64)),
+  };
+  const fit = recognizeShape(circle1e20); // => { kind: 5, params: [..., 9.98e19, 9.98e19, 0] }
+  // shapeVertices(fit) => steps = 3.1358e20 (hangs / OOMs)
+  // encodeStroke(shapeSamples(fit, raw)) => throws "Invariant failed: |x|, |y| must be ≤ 2^44 pt"
+
+  const s0 = shapeSamples({ kind: 5, params: [0, 0, 1e308, 1e308, 0] }, raw);
+  // isValidShape(...) === true, s0.samples.x.length === 0 => assertValidStroke(s0) throws!
+  ```
+- **Suggested fix:** Reject inputs whose bounding box exceeds `±MAX_ABS_POSITION` (`2^44 pt`) in `recognizeShape` and `straightLine` (or enforce finite `f32` and `<= MAX_ABS_POSITION` vertex bounds in `isValidShape` so every valid `ShapeFit` can be outlined, sampled, and encoded); cap `shapeVertices`'s ellipse `steps` (e.g. `invariant(spacing > 0 && Number.isFinite(spacing))` and cap steps at `MAX_SAMPLES` unless overridden, or validate `isValidShape(f)` up front) and guard non-finite `perimeter`/`steps` in `shapeSamples`; and exercise all 5 exported functions (`recognizeShape`, `snapAngle`, `straightLine`, `shapeVertices`, `shapeSamples`) in both the `70,000`-sample test and the `±1e300` property test in `src/ink/shapes/shapes.test.ts:311-346`.
+
+---
+
+#### Issue R2 — **nit** — `src/ink/transform.test.ts:93-145`
+- **What is wrong:** `[Issue 4] a 2-point stroke crossing the old endNoise length no longer jumps to a dot` (`transform.test.ts:137-145`) passes even against `d7732c9` `core.ts` (`exit 0`), because at `width = 16` the new `equivarianceBound(s)` is `8.3814 pt` (`> 3.11 pt` dot jump), and `[Issue 4] the bound covers decimation` (`transform.test.ts:93-135`) never exceeds `d7732c9`'s old bound (`max 0.448×`).
+- **Suggested fix:** In `transform.test.ts:137-145`, also assert `baked.length > 26` and `moved.length > 26` (proving neither collapsed to a 13-gon dot) or test at `width = 4` (`equivarianceBound = 2.10 pt < 3 pt`), and add the deterministic 5-sample gentle-bend decimation stroke (`tool: 3, width: 16, x: [0, 20, 24.75, 45, 65], y: [0, 0, 3, 0, 0]`, rotated `0.19 rad`, `d = 3.7904 pt > 0.3814 pt`) so removing `width × smoothing` fails the test.
+
+---
+
+#### Issue R3 — **nit** — `src/ink/detmath.ts:14` and `THIRD_PARTY_LICENSES.md:74`
+- **What is wrong:** Both files note `(the exact commit is unverified)` for FreeBSD `lib/msun/src/k_sin.c` and `k_cos.c` (understandable in an offline worker sandbox under `AGENTS.md` rule 5, whereas Ruling 7 asked for the commit hash).
+- **Evidence:** Verified against `https://api.github.com/repos/freebsd/freebsd-src/commits?path=lib/msun/src/k_sin.c` and `k_cos.c`: both files on `main` are at commit `0dd5a5603e7a33d976f8e6015620bbc79839c609` (`2024-01-28T15:00:23Z`).
+- **Suggested fix:** Record commit `0dd5a5603e7a33d976f8e6015620bbc79839c609` in `src/ink/detmath.ts:14` and `THIRD_PARTY_LICENSES.md:74`.
+
+---
+
+### 5. Unverified Items
+
+- **Real-iPad performance budgets (ADR-0002 §11 `<= 4 ms p95` per `pointermove`, ADR-0002 §8 `< 20 ms` transform re-encode) and WebKit JSC 65,536-argument stack limit on physical iPadOS:** **unverified** (measured on Windows 11 desktop Node/WebKit only; owned by Q1/B3).
+- **Apple Pencil Pro barrel roll (`twist`) zero angle and rotation sense, and Apple Pencil (USB-C) `pressure === 0` stream on physical iPad hardware:** **unverified** (owned by H1/B15/Q1).
