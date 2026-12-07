@@ -20,6 +20,9 @@ export interface ClaimDeps {
 
 export function createInterceptor(deps: ClaimDeps): PointerInterceptor {
   return (p: ToolPointer): PointerClaim | null => {
+    if (deps.ctrl.phase() === 'moveHere') {
+      return startMoveHereClaim(deps, p);
+    }
     const node = hitNode(deps.env, deps.ctrl, p.client);
     if (node !== null) {
       const str = selectionStrings(deps.env.strings);
@@ -38,5 +41,30 @@ export function createInterceptor(deps: ClaimDeps): PointerInterceptor {
       return startLassoClaim(deps.env, deps.ctrl, p, deps.onTap);
     }
     return null;
+  };
+}
+
+/** The one-shot "Move here" claim (item 13): the next tap places the selection's centre; a drag or cancel only disarms. */
+function startMoveHereClaim(deps: ClaimDeps, down: ToolPointer): PointerClaim {
+  const { env, ctrl } = deps;
+  let moved = false;
+  return {
+    onPointerMove(p) {
+      if (Math.hypot(p.client.x - down.client.x, p.client.y - down.client.y) > 10) {
+        moved = true;
+      }
+    },
+    onPointerUp(p) {
+      if (ctrl.phase() !== 'moveHere') {
+        return;
+      }
+      ctrl.setPhase('idle');
+      if (!moved) {
+        void env.actions.invoke('selection.moveTo', { screen: 'editor', source: 'gesture', point: p.client });
+      }
+    },
+    onPointerCancel() {
+      // A cancelled tap leaves the claim armed; Escape (selection.cancel) disarms it.
+    },
   };
 }

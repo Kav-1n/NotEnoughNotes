@@ -190,6 +190,16 @@ export function clipboardActions(d: Deps): Action<never>[] {
       }
     },
   });
+  add<undefined>({
+    id: 'selection.moveHere',
+    group: 'edit',
+    title: s.moveHereLabel,
+    enabled: () => has() && writable(),
+    run: () => {
+      ctrl.setPhase('moveHere');
+      announce(s.moveHerePrompt);
+    },
+  });
   return actions;
 }
 
