@@ -3,7 +3,7 @@
  * the builder, the codec and the slicing and transform helpers.
  */
 import { invariant } from '@/lib/pure/assert';
-import { isColorHex } from './quant';
+import { MAX_ABS_POSITION, isColorHex } from './quant';
 import { SHAPE_KIND, type AudioRef, type HlcStamp, type ShapeFit, type StrokeData } from './types';
 
 /** Largest HLC milliseconds (u48). */
@@ -96,14 +96,40 @@ export function isValidShapeCount(kind: number, n: number): boolean {
   }
 }
 
-/** True for a known kind with its parameter count, finite values and non-negative sizes. */
+/**
+ * True for a fit that can always be drawn, sampled and encoded: a known kind with its
+ * parameter count, every parameter finite as f32, non-negative rectangle and ellipse sizes,
+ * and every point the fit draws within ±`MAX_ABS_POSITION`. The bound is checked on the
+ * f32-rounded parameters without trigonometry: each point pair for line, polyline, triangle
+ * and polygon; `|cx| + (w + h) / 2` and `|cy| + (w + h) / 2` for a rectangle;
+ * `|cx| + max(rx, ry)` and `|cy| + max(rx, ry)` for an ellipse. The codec's encoder and
+ * decoder use this predicate.
+ */
 export function isValidShape(fit: ShapeFit): boolean {
-  const p = fit.params;
-  if (!isValidShapeCount(fit.kind, p.length) || !p.every((v) => Number.isFinite(v))) {
+  const n = fit.params.length;
+  if (!isValidShapeCount(fit.kind, n)) {
     return false;
   }
+  const p: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const v = Math.fround(fit.params[i] ?? NaN);
+    if (!Number.isFinite(v)) {
+      return false;
+    }
+    p.push(v);
+  }
   if (fit.kind === SHAPE_KIND.rectangle || fit.kind === SHAPE_KIND.ellipse) {
-    return (p[2] ?? -1) >= 0 && (p[3] ?? -1) >= 0;
+    const [cx = 0, cy = 0, a = -1, b = -1] = p;
+    if (!(a >= 0 && b >= 0)) {
+      return false;
+    }
+    const reach = fit.kind === SHAPE_KIND.rectangle ? (a + b) / 2 : Math.max(a, b);
+    return Math.abs(cx) + reach <= MAX_ABS_POSITION && Math.abs(cy) + reach <= MAX_ABS_POSITION;
+  }
+  for (const v of p) {
+    if (Math.abs(v) > MAX_ABS_POSITION) {
+      return false;
+    }
   }
   return true;
 }

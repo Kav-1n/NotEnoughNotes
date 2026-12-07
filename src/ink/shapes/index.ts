@@ -6,6 +6,7 @@
  */
 import { SHAPE_CONFIG } from './config';
 import { strokeSpine } from '../outline';
+import { MAX_ABS_POSITION, clampPosition } from '../quant';
 import { MAX_SAMPLES, isValidShape } from '../stroke';
 import { SHAPE_KIND, type ShapeFit, type ShapeKind, type StrokeData } from '../types';
 
@@ -767,6 +768,8 @@ function allow(f: ShapeFit | null, kinds: readonly ShapeKind[] | undefined): Sha
  * polygon (4–8 corners, not a rectangle) in raw samples, or returns `null` (a scribble, a
  * curve, a dot). Closed strokes have their overshoot trimmed. Near ties between an ellipse
  * and a polygon go to the ellipse. Parameters are rounded to f32 so they round-trip the codec.
+ * Non-finite samples are skipped; any finite sample with |x| or |y| above `MAX_ABS_POSITION`
+ * gives `null`. A non-null result always passes `isValidShape`.
  */
 export function recognizeShape(samples: PointColumns, options?: RecognizeOptions): ShapeFit | null {
   const cfg = resolveConfig(options);
@@ -777,6 +780,10 @@ export function recognizeShape(samples: PointColumns, options?: RecognizeOptions
     const x = samples.x[i] ?? NaN;
     const y = samples.y[i] ?? NaN;
     if (Number.isFinite(x) && Number.isFinite(y)) {
+      if (Math.abs(x) > MAX_ABS_POSITION || Math.abs(y) > MAX_ABS_POSITION) {
+        // Beyond the codec's position range: no fit could be stored or drawn.
+        return null;
+      }
       xs.push(x);
       ys.push(y);
     }
@@ -830,7 +837,7 @@ export function recognizeShape(samples: PointColumns, options?: RecognizeOptions
   return valid(allow(recognizeOpen(p, diag, cfg), options?.kinds));
 }
 
-/** `f` when it is a valid shape (finite f32 parameters, sizes ≥ 0), else `null`. */
+/** `f` when it is a valid shape (`isValidShape`: finite f32 parameters, sizes ≥ 0, in range), else `null`. */
 function valid(f: ShapeFit | null): ShapeFit | null {
   return f !== null && isValidShape(f) ? f : null;
 }
@@ -861,7 +868,8 @@ export function snapAngle(angle: number, targets: readonly number[], tolerance: 
  * The highlighter hold (ADR-0006): a line from the first sample towards the last, its angle
  * snapped to the nearest lock angle within `tolerance` (lines are undirected, so targets
  * count modulo π). The end is the last sample projected on the snapped direction. `null` for
- * no samples or a zero-length line.
+ * no samples, a zero-length line, or an endpoint with |x| or |y| above `MAX_ABS_POSITION`.
+ * A non-null result always passes `isValidShape`.
  */
 export function straightLine(
   samples: PointColumns,
@@ -876,6 +884,14 @@ export function straightLine(
   const y0 = samples.y[0] ?? NaN;
   const x1 = samples.x[n - 1] ?? NaN;
   const y1 = samples.y[n - 1] ?? NaN;
+  if (
+    Math.abs(x0) > MAX_ABS_POSITION ||
+    Math.abs(y0) > MAX_ABS_POSITION ||
+    Math.abs(x1) > MAX_ABS_POSITION ||
+    Math.abs(y1) > MAX_ABS_POSITION
+  ) {
+    return null;
+  }
   const len = Math.hypot(x1 - x0, y1 - y0);
   if (!(len > 0) || !Number.isFinite(len)) {
     return null;
@@ -891,9 +907,16 @@ export function straightLine(
 
 /**
  * The outline a fit draws, as vertices (closed kinds repeat the first vertex at the end).
- * Ellipses are polygons with edges of at most `spacing` pt (and at least 8 edges).
+ * Ellipses are polygons with edges of at most `spacing` pt and at least 8 edges, capped at
+ * `MAX_SAMPLES - 2` edges (so at most `MAX_SAMPLES - 1` vertices; edges grow past `spacing`
+ * only for an ellipse that would need more). A `spacing` that is not finite and above 0
+ * becomes `SHAPE_CONFIG.sampleSpacing`. Returns `[]` for a fit that fails `isValidShape`.
  */
 export function shapeVertices(f: ShapeFit, spacing: number = SHAPE_CONFIG.sampleSpacing): Vertex[] {
+  if (!isValidShape(f)) {
+    return [];
+  }
+  const step = Number.isFinite(spacing) && spacing > 0 ? spacing : SHAPE_CONFIG.sampleSpacing;
   const p = f.params;
   const pairs = (closed: boolean): Vertex[] => {
     const vs: Vertex[] = [];
@@ -928,7 +951,10 @@ export function shapeVertices(f: ShapeFit, spacing: number = SHAPE_CONFIG.sample
       const [cx = 0, cy = 0, rx = 0, ry = 0, th = 0] = p;
       const c = Math.cos(th);
       const s = Math.sin(th);
-      const steps = Math.max(8, Math.ceil((2 * Math.PI * Math.max(rx, ry)) / spacing));
+      const steps = Math.min(
+        MAX_SAMPLES - 2,
+        Math.max(8, Math.ceil((2 * Math.PI * Math.max(rx, ry)) / step)),
+      );
       const vs: Vertex[] = [];
       for (let i = 0; i <= steps; i++) {
         const phi = i === steps ? 0 : (2 * Math.PI * i) / steps;
@@ -946,8 +972,15 @@ export function shapeVertices(f: ShapeFit, spacing: number = SHAPE_CONFIG.sample
  * the shape would exceed `MAX_SAMPLES`), `t` spread by arc length over the raw duration, the
  * raw median effective pressure as a constant measured plane, no angle planes, `stabiliser`
  * 0, and the raw tool, style, `createdAt`, audio and `algorithmVersion`; `shape` is the fit.
+ * Every sample position goes through `clampPosition` (a no-op for an in-range fit; it absorbs
+ * trigonometric rounding at ±`MAX_ABS_POSITION`), so the result always encodes. Returns
+ * `null` for a fit that fails `isValidShape` or whose perimeter is not finite; the caller
+ * then keeps the raw (or previous) stroke.
  */
-export function shapeSamples(f: ShapeFit, raw: StrokeData): StrokeData {
+export function shapeSamples(f: ShapeFit, raw: StrokeData): StrokeData | null {
+  if (!isValidShape(f)) {
+    return null;
+  }
   // An ellipse's vertices are already its samples: keep their count under MAX_SAMPLES.
   const round =
     f.kind === SHAPE_KIND.ellipse
@@ -962,6 +995,10 @@ export function shapeSamples(f: ShapeFit, raw: StrokeData): StrokeData {
       perimeter += Math.hypot(b.x - a.x, b.y - a.y);
     }
   }
+  if (!Number.isFinite(perimeter)) {
+    // Unreachable for a fit within ±MAX_ABS_POSITION; kept so no step count is ever NaN.
+    return null;
+  }
   const spacing = Math.max(
     SHAPE_CONFIG.sampleSpacing,
     perimeter / Math.max(1, MAX_SAMPLES - vs.length - 1),
@@ -970,8 +1007,8 @@ export function shapeSamples(f: ShapeFit, raw: StrokeData): StrokeData {
   const ys: number[] = [];
   const first = vs[0];
   if (first !== undefined) {
-    xs.push(first.x);
-    ys.push(first.y);
+    xs.push(clampPosition(first.x));
+    ys.push(clampPosition(first.y));
   }
   for (let i = 1; i < vs.length; i++) {
     const a = vs[i - 1];
@@ -983,8 +1020,8 @@ export function shapeSamples(f: ShapeFit, raw: StrokeData): StrokeData {
     const steps = Math.max(1, Math.ceil(len / spacing));
     for (let k = 1; k <= steps; k++) {
       const u = k / steps;
-      xs.push(k === steps ? b.x : a.x + u * (b.x - a.x));
-      ys.push(k === steps ? b.y : a.y + u * (b.y - a.y));
+      xs.push(clampPosition(k === steps ? b.x : a.x + u * (b.x - a.x)));
+      ys.push(clampPosition(k === steps ? b.y : a.y + u * (b.y - a.y)));
     }
   }
   const n = xs.length;

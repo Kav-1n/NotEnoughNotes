@@ -16,8 +16,8 @@ import {
   FOUNTAIN_DEFAULT_NIB_DEG,
   HIGHLIGHTER_DEFAULT_NIB_DEG,
 } from './pens';
-import { TWO_PI, snapNib } from './quant';
-import { assertValidStroke } from './stroke';
+import { TWO_PI, clampPosition, snapNib } from './quant';
+import { assertValidStroke, isValidShape } from './stroke';
 import { SHAPE_KIND, TOOL, type SampleColumns, type ShapeFit, type StrokeData } from './types';
 
 /** Options for `bakeTransform`. */
@@ -126,8 +126,9 @@ function bakeShape(fit: ShapeFit, m: Matrix): ShapeFit {
  * `scaleWidth` is false), the azimuth plane follows the matrix's rotation and reflection, the
  * nib direction rotates through the term that carries it (see the file header), a default
  * nib becomes explicit, and the shape follows (a similarity keeps its kind; otherwise a
- * rectangle becomes a polygon and an ellipse is refitted). `createdAt` is unchanged. Throws
- * when `m` is singular or not finite.
+ * rectangle becomes a polygon and an ellipse is refitted; a baked shape that fails
+ * `isValidShape` is dropped). Sample positions are clamped to ±`MAX_ABS_POSITION`.
+ * `createdAt` is unchanged. Throws when `m` is singular or not finite.
  */
 export function bakeTransform(
   stroke: StrokeData,
@@ -148,8 +149,9 @@ export function bakeTransform(
   for (let i = 0; i < n; i++) {
     const xi = s.x[i] ?? 0;
     const yi = s.y[i] ?? 0;
-    x[i] = m[0] * xi + m[2] * yi + m[4];
-    y[i] = m[1] * xi + m[3] * yi + m[5];
+    // Clamped to the codec's range as erase and ingest do (a no-op for in-range results).
+    x[i] = clampPosition(m[0] * xi + m[2] * yi + m[4]);
+    y[i] = clampPosition(m[1] * xi + m[3] * yi + m[5]);
   }
   const azimuth = s.azimuth ? s.azimuth.map((a) => wrap(mapAngle(m, a))) : undefined;
 
@@ -183,6 +185,9 @@ export function bakeTransform(
     ...(twist ? { twist } : {}),
   };
   const scaleWidth = options.scaleWidth ?? true;
+  // The samples stay the truth: a baked shape that is no longer valid (out of range, f32
+  // overflow) is dropped, as erase drops shapes.
+  const shape = stroke.shape ? bakeShape(stroke.shape, m) : undefined;
   return {
     tool,
     style: {
@@ -193,7 +198,7 @@ export function bakeTransform(
     algorithmVersion: stroke.algorithmVersion,
     createdAt: stroke.createdAt,
     ...(stroke.audio ? { audio: stroke.audio } : {}),
-    ...(stroke.shape ? { shape: bakeShape(stroke.shape, m) } : {}),
+    ...(shape !== undefined && isValidShape(shape) ? { shape } : {}),
     pressureMode: stroke.pressureMode,
     samples,
   };
