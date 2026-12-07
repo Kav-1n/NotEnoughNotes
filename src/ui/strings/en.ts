@@ -665,6 +665,8 @@ export const en = {
   'selection.cleared': 'Selection cleared',
   // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
   'selection.barLabel': 'Selection actions',
+  // src: docs/task-specs/B3s.md §17 (landmark name for the floating bar; V1 to confirm)
+  'selection.region': 'Selection',
   // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
   'selection.moveHerePrompt': 'Tap where the selection should go',
   // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)

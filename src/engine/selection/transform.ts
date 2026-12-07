@@ -112,9 +112,11 @@ export function hitHandle(
   client: Pt,
   withHandles: boolean,
 ): HandleId | null {
-  const half = HANDLE_ZONE_PT / 2;
+  // Zones shrink on small boxes (never past a third of a side) so the middle always stays a move zone.
+  const halfX = Math.min(HANDLE_ZONE_PT / 2, box.w / 3);
+  const halfY = Math.min(HANDLE_ZONE_PT / 2, box.h / 3);
   const near = (px: number, py: number): boolean =>
-    Math.abs(client.x - px) <= half && Math.abs(client.y - py) <= half;
+    Math.abs(client.x - px) <= halfX && Math.abs(client.y - py) <= halfY;
   if (withHandles) {
     if (near(box.x + box.w / 2, box.y - ROTATE_HANDLE_OFFSET_PX)) return 'rotate';
     for (const id of ['nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w'] as const) {

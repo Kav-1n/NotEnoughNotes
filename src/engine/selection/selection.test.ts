@@ -185,6 +185,10 @@ describe('transform box maths', () => {
     expect(hitHandle(box, { x: 700, y: 700 }, true)).toBeNull();
     expect(hitHandle(box, { x: 100, y: 100 }, false)).toBe('move');
   });
+  it('keeps the middle of a small box a move zone', () => {
+    const small = { x: 100, y: 100, w: 160, h: 30 };
+    expect(hitHandle(small, { x: 180, y: 115 }, true)).toBe('move');
+  });
   it('scales proportionally about the opposite corner and snaps rotation', () => {
     const r = dragMatrix('se', box, { x: 300, y: 200 }, { x: 500, y: 300 });
     expect(r.matrix[0]).toBeCloseTo(2);
