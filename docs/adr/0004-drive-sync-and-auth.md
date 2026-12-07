@@ -121,6 +121,7 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 > Amended 2026-12-06 (A4 F2): `lastLocalAt` is a full `HlcTimestamp` from `userEdit: true` ops, never lowered.
 > Amended 2026-12-06 (A4 F4): local purge deletes the doc's `sync` record.
 > Amended 2026-12-07 (B11 rulings): additive meta key `sync.purgeTrashed`.
+> Amended 2026-12-07 (B11w rulings): additive meta key `auth.redirect` (device-only, written only by B11w).
 
 - **`sync`** (key `docId`): `{ docId, uploadedOpId, compactedLocalThrough, syncedSV, applied: fileId[], pending?,
   pendingSnap?, lastLocalAt: HlcTimestamp | null, problem? }`. A local purge deletes the record together with
@@ -141,7 +142,10 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 - **`meta`** (device-only): `auth` (§13), `sync.binding` `{ sub, email, rootId }`, `sync.folders`,
   `sync.pageToken`, `sync.idPool` (pre-generated file ids), `sync.counter`, `sync.lastReconcileAt`,
   `sync.lastPullAt`, `sync.purgeTrashed` (additive: Drive-trash progress of a local purge, §10, so a restarted
-  sweep skips files it already trashed).
+  sweep skips files it already trashed), `auth.redirect` (additive, device-only, never synced: one record
+  `{ pending: { state, createdAt, returnRoute, mode: 'interactive' | 'silent', resume? } | null,
+  lastOutcome?: { outcome, at }, lastSilentAt? }` for the §13.1 redirect; B2 types the value `unknown`; only B11w's
+  redirect code reads and writes it, and `lastSilentAt` survives reloads so the 30-min limit holds).
 
 ### 6. Push
 > Amended 2026-12-06 (A4 F2): `seed` ops never make a doc dirty; seed structs reach Drive only inside other uploads.
@@ -332,12 +336,14 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 
 ### 13. Sign-in and tokens
 > Amended 2026-12-06 (A4 F14): `completeAuthRedirect` is purely local; userinfo is verified asynchronously before sync starts; no-referrer meta.
+> Amended 2026-12-07 (B11w rulings): the pending `state` and return route live in the `auth.redirect` meta key (§5).
 
 **13.1 PWA and desktop browsers (default, P0): OAuth redirect with the token response, no Google script.**
 - Sign-in navigates the top-level page to `https://accounts.google.com/o/oauth2/v2/auth` with `client_id`,
   `redirect_uri` = the app's own URL (registered exactly, works on any static host), `response_type=token`, the §2
   scopes, `include_granted_scopes=true`, a random 128-bit `state`, `prompt=select_account` on first sign-in and
-  `login_hint=<email>` afterwards. The pending `state` and the route to return to are stored in `meta`.
+  `login_hint=<email>` afterwards. The pending `state` and the route to return to are stored in `meta` under
+  `auth.redirect` (§5).
 - `main.tsx` calls `completeAuthRedirect()` **before the router starts** (ADR-0002 §4). It is purely local (no
   network): it checks `state` (single use, < 10 min old), first runs `history.replaceState` to the saved route after
   validating it as a `#/…` app route (so the token fragment leaves the URL at once), then stores
@@ -557,3 +563,6 @@ P2 work starts.
   (`corrupt` above); additive meta key `sync.purgeTrashed`; followers mirror the leader over `nen-sync-status` and
   compute locally after two poll intervals; `SyncHandle` (`pushOnHide` flushes first, `'notLeader'` without the
   lock); arbitraries and device factory in `src/test/sync/`; SP1 owned by B11w; B11v named for §11.
+- 2026-12-07 · coordinator (B11w rulings) · §5, §13 · additive device-only meta key `auth.redirect`
+  (`{ pending | null, lastOutcome?, lastSilentAt? }`, written only by B11w's redirect code); §13.1's pending `state`
+  and return route name that key.

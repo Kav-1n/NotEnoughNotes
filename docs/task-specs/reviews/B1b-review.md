@@ -29,8 +29,8 @@ fails its main promise, and every later tool (B3), gesture (B12) and page featur
 
 ## Read
 1. `AGENTS.md`, `docs/task-specs/_build-common.md`, `docs/task-specs/_feature-common.md`: the bar the author met.
-2. The task spec `docs/task-specs/B1b.md` (the contract, including "Coordinator rulings (2026-12-07)") and the
-   author's note `docs/notes/B1b.md`.
+2. The task spec `docs/task-specs/B1b.md` (the contract, including "Coordinator rulings (2026-12-07)" and
+   "Coordinator amendments (2026-12-07, B11w rulings)") and the author's note `docs/notes/B1b.md`.
 3. The sections the spec names: ARCHITECTURE §2, §4, §5, §6.1–§6.6 (as amended 2026-12-07: `EngineDeps.model`,
    `engine/input/config.ts`), §7.1–§7.4, §7.6, §8, §9 (D4, E1–E4), §11; ADR-0002 §5, §6, §7, §8, §11; ADR-0006 §1,
    §2, §3, §5, §6, §7, §8, §9, §11; ADR-0007 §4, §5, §9; PRD INK-1, INK-2, INK-9, HIST-1, GEST-1, §7.1, §7.3;
@@ -80,6 +80,18 @@ fails its main promise, and every later tool (B3), gesture (B12) and page featur
      `window.__nen.storage` and `window.__nen.services` still work.
    - **E2E:** `e2e/editor-*.spec.ts` pass on webkit-landscape, webkit-portrait, chromium-landscape, `@layout` and
      `@desktop`; any skip is reasoned and limited to the project that lacks the API.
+   - **Coordinator amendments (2026-12-07, B11w rulings):**
+     1. B1b's `SlotMap` owner block declares `editor.documentPill.sync`, `editor.more.statusRow` and `editor.banner`
+        with the spec's props; a probe fill shows in DocumentPill at ≥ 507 pt with the presentation U1 passes, as
+        the first More row at compact, and in the banner area beside `SafetyBanner` with the open `notebookId`; the
+        only `src/app/slots/` change is B1b's owner block.
+     2. Setting statusStore's `syncState` to `reconnect` changes `EditorChrome`'s `syncState` prop (the compact More
+        badge appears); B1b adds no width logic of its own.
+     3. `?page=` equal to the stored `editor.lastView` `pageId` restores `zoom` and `topPt`; a different `?page=`
+        does not; both cases are tested and can fail.
+     4. Item 7 and the Read list cite PRD §11 (1-finger default Scroll), not §9.
+     5. "Wave-1 names used" lists `Slot`, `registerSlotFill`/`SlotMap` and statusStore `syncState`; no B3, B3s or
+        B12 slot names appear in B1b's owner block.
 5. Where you claim a bug, prove it: a failing input, a quoted line, or a short script you ran.
 
 ## Output: `docs/notes/B1b-review.md`
