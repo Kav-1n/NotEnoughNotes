@@ -26,9 +26,7 @@ export function StatusHost(): JSX.Element {
   if (activeKind === 'cantSave') {
     variant = {
       kind: 'cantSave',
-      onExportNotebook: () => {
-        handlers.onExportNotebook?.();
-      },
+      ...(handlers.onExportNotebook ? { onExportNotebook: handlers.onExportNotebook } : {}),
       ...(handlers.onRetrySave ? { onRetry: handlers.onRetrySave } : {}),
     };
   } else if (activeKind === 'anotherTab') {

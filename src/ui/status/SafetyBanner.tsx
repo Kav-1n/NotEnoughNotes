@@ -8,7 +8,7 @@ import styles from './Status.module.css';
 export type SafetyBannerVariant =
   | {
       readonly kind: 'cantSave';
-      readonly onExportNotebook: () => void;
+      readonly onExportNotebook?: () => void;
       readonly onRetry?: () => void;
     }
   | {
@@ -119,9 +119,11 @@ export function SafetyBanner({ variant, className }: SafetyBannerProps): JSX.Ele
       <div className={styles.bannerActions}>
         {variant.kind === 'cantSave' ? (
           <>
-            <Button variant="dangerSolid" onClick={variant.onExportNotebook}>
-              {t('state.exportFromMemory')}
-            </Button>
+            {variant.onExportNotebook ? (
+              <Button variant="dangerSolid" onClick={variant.onExportNotebook}>
+                {t('state.exportFromMemory')}
+              </Button>
+            ) : null}
             {variant.onRetry ? (
               <Button variant="secondary" onClick={variant.onRetry}>
                 {t('state.retry')}

@@ -254,4 +254,30 @@ describe('src/ui/status & src/app/status', () => {
     });
     expect(screen.queryByTestId('nen-toast-pill')).toBeNull();
   });
+
+  it("F7: Can't save banner renders its Export button only while handlers.onExportNotebook is defined", () => {
+    const onExport = vi.fn();
+
+    render(
+      <>
+        <LiveRegion />
+        <StatusHost />
+      </>,
+    );
+
+    // Without onExportNotebook handler: Can't save alert renders, Export button is omitted
+    act(() => {
+      statusStore.getState().setSave('error');
+    });
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Export notebook' })).toBeNull();
+
+    // Once B2w sets onExportNotebook: Export button renders and calls handler
+    act(() => {
+      statusStore.getState().setHandlers({ onExportNotebook: onExport });
+    });
+    const exportBtn = screen.getByRole('button', { name: 'Export notebook' });
+    fireEvent.click(exportBtn);
+    expect(onExport).toHaveBeenCalledTimes(1);
+  });
 });
