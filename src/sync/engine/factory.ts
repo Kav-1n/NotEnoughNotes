@@ -35,7 +35,7 @@ import { CONTAINER_VERSION } from '../format/container';
 import { encodeDeviceFile } from '../format/deviceFile';
 import { deviceFileName, exportName } from '../format/names';
 import { bindAccount, checkBinding } from './binding';
-import { downloadBlob, downloadBlobs, scanAssets, uploadBlobs } from './blobs';
+import { downloadBlob, downloadBlobs, ensureNotebookBlobs, scanAssets, uploadBlobs } from './blobs';
 import { compact } from './compactor';
 import {
   checkAlive,
@@ -209,6 +209,8 @@ export function createSyncEngineInternal(
   let repairPending = false;
   let nextDelay: number | null = null;
   let hidePushPending = false;
+  /** A local `lib`/`nb:` change (where purge markers live) awaits upload; sweep once it is up. */
+  let purgeAfterPush = false;
 
   // --- Failures ---
   let failures = 0;
@@ -974,6 +976,9 @@ export function createSyncEngineInternal(
           notebooks.add(parsed.id);
         }
       }
+      if (dirty.some((docId) => docId === 'lib' || parseDocId(docId)?.kind === 'nb')) {
+        purgeAfterPush = true;
+      }
       if (notebooks.size > 0) {
         await scanAssets(ctx, [...notebooks].sort());
       }
@@ -982,7 +987,16 @@ export function createSyncEngineInternal(
       if (total > 0) {
         ctx.setActivity('uploading', 0, total);
       }
-      await pushDocs(ctx, deferredNotebooks);
+      await pushDocs(ctx, deferredNotebooks, {
+        beforeNotebook: (notebookId) => ensureNotebookBlobs(ctx, notebookId),
+      });
+      if (purgeAfterPush) {
+        // "Delete forever" here marks lib/nb locally: once that marker is on Drive, the sweep
+        // after this cycle's pull trashes the purged files (§10) instead of waiting for a pull
+        // that applies something or the daily reconcile.
+        purgeAfterPush = false;
+        ctx.purgeDue = true;
+      }
       ctx.setActivity('idle');
       clearDriveFull();
       return true;

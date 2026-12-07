@@ -155,23 +155,40 @@ async function fileProps(
   });
 }
 
-/** Uploads one log for `docId` (resuming a pending one first). Returns true when a file was confirmed. */
-export async function pushDoc(ctx: Ctx, docId: string): Promise<boolean> {
+/** What one log or snapshot write did. */
+export type WriteOutcome = 'confirmed' | 'skipped' | 'deferred';
+
+/**
+ * Runs after a payload was read from the store and before it is committed as pending; `false`
+ * defers the write. The push uses it for "owned blobs first" (§6.6): every asset-registry entry
+ * in a notebook payload gets its blob row and upload before the payload can reach Drive, even
+ * when the asset was registered while the pass was already running.
+ */
+export type WriteGate = () => Promise<boolean>;
+
+/**
+ * Uploads one log for `docId` (resuming a pending one first, which skips `gate`: that payload
+ * passed it when it was built).
+ */
+export async function pushDoc(ctx: Ctx, docId: string, gate?: WriteGate): Promise<WriteOutcome> {
   const { deps } = ctx;
   const ids = ctx.folders.ids;
   if (ids === null) {
-    return false;
+    return 'skipped';
   }
   const snapshot = await readDocSnapshot(ctx, docId);
   if (!canUpload(ctx, docId, snapshot.sync)) {
-    return false;
+    return 'skipped';
   }
   let pending: PendingUpload | null = snapshot.sync.pending ?? null;
   const resumed = pending !== null;
   if (pending === null) {
     const built = buildLogPayload(snapshot);
     if (built === null) {
-      return false;
+      return 'skipped';
+    }
+    if (gate !== undefined && !(await gate())) {
+      return 'deferred';
     }
     const header = await headerFor(ctx, docId);
     const bytes = await encodeContainer(header, built.payload, {
@@ -244,13 +261,15 @@ export async function pushDoc(ctx: Ctx, docId: string): Promise<boolean> {
     });
   });
   ctx.step('push:confirmed');
-  return true;
+  return 'confirmed';
 }
 
 export interface SnapshotRequest {
   readonly forceApply: boolean;
   readonly covers?: readonly string[];
   readonly supersedes?: readonly string[];
+  /** Checked after the state is read, before a new snapshot is committed as pending. */
+  readonly gate?: WriteGate | undefined;
 }
 
 async function uploadPendingSnap(
@@ -324,29 +343,33 @@ async function uploadPendingSnap(
  * Writes one snapshot of `docId` (§8.2, §10): resumes an existing `pendingSnap` first, then (unless
  * that one already satisfied the request) builds the full stored state. Compaction snapshots
  * abort when the doc is dirty; `forceApply` snapshots also back up local ops (`opIdMax`).
- * Returns the confirmed file id, or `null` when nothing was written.
+ * `confirmed` once a snapshot satisfying the request is on Drive, `skipped` when there was
+ * nothing to write, `deferred` when the request's gate held it back.
  */
 export async function writeSnapshot(
   ctx: Ctx,
   docId: string,
   request: SnapshotRequest,
-): Promise<string | null> {
+): Promise<WriteOutcome> {
   const { deps } = ctx;
   const existing = await deps.store.tx(['sync'], 'readonly', async (t) =>
     readPendingSnap((await t.objectStore('sync').get(docId))?.pendingSnap),
   );
   if (existing !== null) {
-    const fileId = await uploadPendingSnap(ctx, docId, existing, true);
+    await uploadPendingSnap(ctx, docId, existing, true);
     if (existing.forceApply || !request.forceApply) {
-      return fileId;
+      return 'confirmed';
     }
   }
   const snapshot = await readDocSnapshot(ctx, docId);
   if (!hasLocalState(snapshot) || !canUpload(ctx, docId, snapshot.sync)) {
-    return null;
+    return 'skipped';
   }
   if (!request.forceApply && isDirty(snapshot)) {
-    return null;
+    return 'skipped';
+  }
+  if (request.gate !== undefined && !(await request.gate())) {
+    return 'deferred';
   }
   const full = fullState(snapshot);
   const covers = request.forceApply ? [] : [...(request.covers ?? [])];
@@ -388,7 +411,8 @@ export async function writeSnapshot(
     return value;
   });
   ctx.step('snap:pending');
-  return uploadPendingSnap(ctx, docId, pendingSnap, false);
+  await uploadPendingSnap(ctx, docId, pendingSnap, false);
+  return 'confirmed';
 }
 
 /** Docs with unuploaded local changes or a pending log upload (§6.1), in push order. */
@@ -421,44 +445,67 @@ export interface PushResult {
   readonly remaining: number;
 }
 
+export interface PushOptions {
+  /**
+   * The gate of every notebook doc's log or re-seed snapshot (§6.6 "owned blobs first", see
+   * `WriteGate`); `false` defers the notebook and its pages to the next pass.
+   */
+  readonly beforeNotebook?: (notebookId: string) => Promise<boolean>;
+}
+
 /**
  * One push pass (§6.6): re-seed snapshots first, then every dirty doc in order (lib, prefs, nb:*,
- * pg:*), skipping read-only and newer-schema docs and docs of notebooks whose blobs failed.
+ * pg:*), skipping read-only and newer-schema docs and docs of notebooks whose blobs failed
+ * (`deferredNotebooks`, plus every notebook whose gate fails during the pass).
  * Uploads are sequential (deviation from "≤ 2 in parallel", recorded in the B11 note).
  */
 export async function pushDocs(
   ctx: Ctx,
   deferredNotebooks: ReadonlySet<string>,
+  options: PushOptions = {},
 ): Promise<PushResult> {
   let uploaded = 0;
   let remaining = 0;
+  const deferred = new Set(deferredNotebooks);
+  const gateOf = (docId: string): WriteGate | undefined => {
+    const parsed = parseDocId(docId);
+    const before = options.beforeNotebook;
+    return parsed?.kind === 'nb' && before !== undefined ? () => before(parsed.id) : undefined;
+  };
+  const count = (outcome: WriteOutcome, nb: string | null): void => {
+    if (outcome === 'confirmed') {
+      uploaded++;
+    } else if (outcome === 'deferred') {
+      remaining++;
+      if (nb !== null) {
+        deferred.add(nb);
+      }
+    }
+  };
   const reseed = ctx.folders.reseed ?? [];
   for (const docId of reseed) {
     ctx.alive();
     const reseedNb = await resolveNotebookId(ctx, docId);
-    if (reseedNb !== null && deferredNotebooks.has(reseedNb)) {
+    if (reseedNb !== null && deferred.has(reseedNb)) {
       // Its blobs are not on Drive yet (§6.6 "owned blobs first"): keep it in `reseed`.
       remaining++;
       continue;
     }
-    const written = await writeSnapshot(ctx, docId, { forceApply: true });
-    if (written === null) {
+    const outcome = await writeSnapshot(ctx, docId, { forceApply: true, gate: gateOf(docId) });
+    if (outcome === 'skipped') {
       await dropReseed(ctx, docId);
-    } else {
-      uploaded++;
     }
+    count(outcome, reseedNb);
   }
   const dirty = await listDirtyDocs(ctx);
   for (const docId of dirty) {
     ctx.alive();
     const nb = await resolveNotebookId(ctx, docId);
-    if (nb !== null && deferredNotebooks.has(nb)) {
+    if (nb !== null && deferred.has(nb)) {
       remaining++;
       continue;
     }
-    if (await pushDoc(ctx, docId)) {
-      uploaded++;
-    }
+    count(await pushDoc(ctx, docId, gateOf(docId)), nb);
   }
   return { uploaded, remaining };
 }

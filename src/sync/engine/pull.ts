@@ -375,17 +375,21 @@ export async function applyAll(ctx: Ctx, list: readonly Candidate[]): Promise<Ap
     return { applied: 0, touchedNotebooks: new Set() };
   }
   const before = await readLibraryView(ctx);
+  // `lib` files come first (§6.6); a library change in this batch (a restore that voids a purge
+  // marker, §10) is seen before any notebook file is judged "late for a purged notebook".
+  let purged = before.purged;
   let applied = 0;
   let libTouched = false;
   const touched = new Set<string>();
   ctx.setActivity('downloading', 0, ordered.length);
   for (const [index, cand] of ordered.entries()) {
-    const outcome = await applyCandidate(ctx, cand, before.purged);
+    const outcome = await applyCandidate(ctx, cand, purged);
     if (outcome === 'applied') {
       applied++;
       const parsed = parseDocId(cand.props.doc);
       if (parsed?.kind === 'lib') {
         libTouched = true;
+        purged = (await readLibraryView(ctx)).purged;
       } else if (parsed?.kind === 'nb') {
         touched.add(parsed.id);
       }

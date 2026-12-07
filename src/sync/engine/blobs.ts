@@ -134,7 +134,9 @@ export async function listBlobRows(store: LocalStore): Promise<[string, BlobSync
 
 /**
  * Writes the rows for a registry: owners are the scanned notebooks that reference the sha (plus,
- * for a partial scan, owners that were not scanned); `lazy` = every entry is audio or unreferenced.
+ * for a partial scan, owners that were not scanned); `lazy` = every entry is audio (spec §8). An
+ * `unrefAt` mark does not make a blob lazy: B2's GC may set it on a device that has not pulled the
+ * referencing page yet, and the mark syncs everywhere until a device holding the page clears it.
  * A full scan drops rows nobody references unless their bytes still await upload.
  */
 async function applyRegistry(
@@ -175,7 +177,7 @@ async function applyRegistry(
       const others =
         full || rec === undefined ? [] : rec.owners.filter((owner) => !scanned.has(owner));
       const owners = [...new Set([...others, ...refs.map((r) => r.notebookId)])].sort();
-      const refsLazy = refs.every((r) => r.lazy || r.unrefAt !== undefined);
+      const refsLazy = refs.every((r) => r.lazy);
       const lazy = rec !== undefined && others.length > 0 ? rec.lazy && refsLazy : refsLazy;
       const state = scannedState(rec, has.get(sha) === true);
       const next: BlobSyncRecord =
@@ -412,16 +414,30 @@ function isGlobalFailure(error: unknown): boolean {
   return isAbort(error) || error instanceof AuthError || error instanceof StorageFullError;
 }
 
+export interface UploadBlobsOptions {
+  /** Only the rows this notebook owns. */
+  readonly owner?: string;
+  /** Skips rows that already failed `CORRUPT_RETRY_LIMIT` times (they no longer hold docs back). */
+  readonly skipExhausted?: boolean;
+}
+
 /**
  * Uploads every `local`/`uploading` blob (§6.6: before the docs that reference them). Returns the
  * notebooks whose docs must wait because one of their blobs failed; after
  * `CORRUPT_RETRY_LIMIT` failed attempts a blob no longer holds its docs back (their changes
  * matter more than a temporarily missing picture on other devices).
  */
-export async function uploadBlobs(ctx: Ctx): Promise<Set<string>> {
+export async function uploadBlobs(
+  ctx: Ctx,
+  options: UploadBlobsOptions = {},
+): Promise<Set<string>> {
   const deferred = new Set<string>();
+  const { owner, skipExhausted = false } = options;
   const rows = (await listBlobRows(ctx.deps.store)).filter(
-    ([, row]) => row.state === 'local' || row.state === 'uploading',
+    ([, row]) =>
+      (row.state === 'local' || row.state === 'uploading') &&
+      (owner === undefined || row.owners.includes(owner)) &&
+      (!skipExhausted || row.attempts < CORRUPT_RETRY_LIMIT),
   );
   const blobsFolder = ctx.folders.ids?.blobs;
   if (blobsFolder === undefined) {
@@ -450,6 +466,19 @@ export async function uploadBlobs(ctx: Ctx): Promise<Set<string>> {
     }
   }
   return deferred;
+}
+
+/**
+ * The push gate of one notebook doc (§6.6 "owned blobs first", `WriteGate` in `push.ts`): scans
+ * its asset registry again, after its payload was read, so every entry in that payload has a
+ * row, then uploads the notebook's new blobs. `false` when one of them failed: the notebook's
+ * docs wait for the next pass. Without it an asset registered while a pass runs would reach
+ * Drive in the notebook's log with no row behind it, and its blob would stay on this device.
+ */
+export async function ensureNotebookBlobs(ctx: Ctx, notebookId: string): Promise<boolean> {
+  await scanAssets(ctx, [notebookId]);
+  const deferred = await uploadBlobs(ctx, { owner: notebookId, skipExhausted: true });
+  return !deferred.has(notebookId);
 }
 
 // --- Download -----------------------------------------------------------------------------------------
