@@ -124,10 +124,12 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   changes.
 
 ### 4. App shell, routing and state
+> Amended 2026-12-07 (B9b rulings): `#/view/<id>` (a saved Smart View, B9b R1) joins the library routes.
+
 - **Hash routing** with a small in-house router (`app/router`), because hosting is undecided and static hosts may
-  lack SPA fallbacks: `#/` library (with `?folder=` and `?q=`, `#/tag/<id>`, `#/starred`, `#/recent`, `#/trash`),
-  `#/n/<notebookId>` editor (with `?page=<pageId>`), `#/settings/<section>`. The OAuth redirect fragment is parsed
-  and removed in `main.tsx` before the router starts (ADR-0004).
+  lack SPA fallbacks: `#/` library (with `?folder=` and `?q=`, `#/tag/<id>`, `#/view/<id>` for a saved Smart View,
+  `#/starred`, `#/recent`, `#/trash`), `#/n/<notebookId>` editor (with `?page=<pageId>`), `#/settings/<section>`. The
+  OAuth redirect fragment is parsed and removed in `main.tsx` before the router starts (ADR-0004).
 - **Three kinds of state, never mixed:**
   1. *Content* lives in Yjs docs (ADR-0003). It is the only source of truth for notes.
   2. *Engine state* (camera, active tool, selection, wet ink, hover) lives inside the imperative engine. React
@@ -367,3 +369,5 @@ The engine never imports `storage`, `ui` or a feature. `app/` injects what it ne
 - 2026-12-06 · B1a review · §8 · Lasso selects strokes by ≥ 60% of filtered-spine length (segment midpoints), not sample count; bakes rotate the nib direction.
 - 2026-12-07 · coordinator (wave-3a amendments) · §8 · B3s (lasso and selection owner) measures the re-encode
   budget (S3); pan is a gesture and B12's Space-held `view.panHold`, not a toolbar tool (J5, B3-2).
+- 2026-12-07 · coordinator (B9b rulings) · §4 · library route `#/view/<id>` for a saved Smart View, built like
+  `#/tag/<id>` (Back goes to `#/`; a missing id shows an empty state, never a redirect).

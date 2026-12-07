@@ -50,6 +50,8 @@
 
 ### 3. Drive layout and file metadata
 > Amended 2026-12-06 (A4 F4): *Use a new folder* snapshots set `forceApply: true`.
+> Amended 2026-12-07 (B11v rulings): `versions/` holds flat `k=ver` manifests; `ver` files carry `nb`, `dev`, `sha`,
+> `sch`.
 
 ```
 NotEnoughNotes/                 folder in My Drive (the user may move or rename it)
@@ -59,22 +61,23 @@ NotEnoughNotes/                 folder in My Drive (the user may move or rename 
     devices/<deviceId>.json     single writer: that device
     log/<doc>.<deviceId>.<n>.nenlog     immutable Yjs update batches
     snap/<doc>.<deviceId>.<n>.nensnap   immutable full-state snapshots
+    versions/<nb>.<deviceId>.<n>.nenver  immutable version manifests (P1, §11)
     blobs/<sha256>[.ext]        immutable content-addressed blobs (raw bytes)
 ```
-- In names, `<doc>` is the doc id with `:` replaced by `_` (Windows-safe); `<n>` is a per-device counter. Names are
-  for humans only.
+- In names, `<doc>` is the doc id with `:` replaced by `_` (Windows-safe), `<nb>` is a notebook id and `<n>` is a
+  per-device counter. Names are for humans only.
 - **`appProperties`** (each key + value ≤ 124 bytes) on every machine file and folder:
 
 | Key | Value | On |
 |---|---|---|
 | `nen` | `1` | everything the engine owns |
 | `k` | `root`, `dir`, `dev`, `log`, `snap`, `blob`, `export`, `ver` (P1), `keys` (P2) | everything |
-| `dir` | `sync`, `v1`, `devices`, `log`, `snap`, `blobs`, `exports` | folders |
+| `dir` | `sync`, `v1`, `devices`, `log`, `snap`, `blobs`, `versions`, `exports` | folders |
 | `doc` | doc id (`lib`, `prefs`, `nb:<id>`, `pg:<id>`) | `log`, `snap` |
-| `nb` | notebook id | `log`/`snap` of `nb:`/`pg:` docs, `export` |
-| `dev` | writer's device id | `log`, `snap`, `dev` |
-| `sha` | SHA-256 (lowercase hex) of the stored bytes | `log`, `snap`, `blob` |
-| `sch` | doc schema version at write time | `log`, `snap` |
+| `nb` | notebook id | `log`/`snap` of `nb:`/`pg:` docs, `export`, `ver` |
+| `dev` | writer's device id | `log`, `snap`, `dev`, `ver` |
+| `sha` | SHA-256 (lowercase hex) of the stored bytes | `log`, `snap`, `blob`, `ver` |
+| `sch` | doc schema version at write time (`ver`: the `nb:` schema) | `log`, `snap`, `ver` |
 
 - **Root discovery:** `files.list` with `appProperties has { key='k' and value='root' } and trashed=false`. If none
   exists the device creates the root and its folders (pre-generated ids, §6.4). If several exist (two devices set up
@@ -99,13 +102,16 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 | 7 | flags: bit 0 encrypted (P2); other bits 0 |
 | 8–11 | header length H (u32 LE, ≤ 1 MiB) |
 | 12… | header: UTF-8 JSON `{ doc, nb?, dev, schema, at, app, covers?, supersedes?, forceApply? }` |
-| then | payload: a Yjs **V2** update (log) or `encodeStateAsUpdateV2` state (snapshot) |
+| then | payload: a Yjs **V2** update (log), `encodeStateAsUpdateV2` state (snapshot) or a UTF-8 JSON manifest (version, §11) |
 
 > Amended 2026-12-06 (A4 F4): snapshot header gains `forceApply?: true`.
 > Amended 2026-12-07 (B11 rulings): gunzip is capped at 64 MiB per payload.
+> Amended 2026-12-07 (B11v rulings): a kind 3 payload is a UTF-8 JSON version manifest of at most 1 MiB.
 
 - `forceApply?: true` (snapshots only) marks a recovery snapshot (§10) or a *Use a new folder* snapshot (§3). Such a
   snapshot is never skipped (§8); every device downloads and applies it.
+- A version (kind 3) header has `doc` = `nb:<id>` and `nb`; its payload is the §11 manifest as UTF-8 JSON of at most
+  1 MiB, validated field by field (`corrupt` otherwise) instead of the scratch `Y.Doc` decode.
 
 - `sha` = SHA-256 of **all** stored bytes. It is written to `appProperties`, compared with Drive's `sha256Checksum`
   in the upload response and recomputed after every download.
@@ -294,11 +300,16 @@ Log and snapshot files share one binary container; blobs are stored as their raw
   resumes without a full upload.
 
 ### 11. Versions and backups
+> Amended 2026-12-07 (B11v rulings): flat `versions/` files; UTC buckets keep their oldest manifest; every device
+> reads the retained manifests before §8 and §9 deletions.
+
 - **Version history (P1, `SYNC-4`):** once a day for each notebook changed that day, when it is idle, the device
-  snapshots every doc of the notebook that has uncovered logs and writes a version manifest (`k=ver`, JSON: notebook
-  id, time, the snapshot id and `sha` of every doc, the blob hashes) **after** those snapshots. Retention: the latest,
-  plus daily for 7 days, weekly for 8 weeks and monthly for 12 months; snapshots and blobs referenced by a retained
-  manifest are retained. Restore always creates a copy (ADR-0003 §10).
+  snapshots every doc of the notebook that has uncovered logs and writes a version manifest (`k=ver`, kind 3, flat in
+  `versions/`, §3, §4; JSON: notebook id, time, the snapshot id and `sha` of every doc, the blob hashes) **after**
+  those snapshots. Retention: the latest, plus daily for 7 days, weekly for 8 weeks and monthly for 12 months, in UTC
+  day, ISO week and calendar month buckets that each keep their **oldest** manifest, so two devices pruning at once
+  agree. Snapshots and blobs referenced by a retained manifest are retained, and every device reads all retained
+  manifests before §8 snapshot retirement and §9 remote blob GC. Restore always creates a copy (ADR-0003 §10).
 - **`.nenbackup`** (P1, `SYNC-5`) is local (ADR-0003 §10) and does not depend on Drive.
 - **PDF exports** (`SYNC-3`): "Export PDF backups" writes vector PDFs to `Exports/<notebook title>.pdf` (`k=export`,
   `nb`), updated in place by the exporting device. Exports are derived, so last-writer-wins is acceptable; they are
@@ -451,6 +462,8 @@ interface SyncHandle {                                  // returned by createSyn
   uses a newer version" notices, diagnostics) and plays no part in correctness.
 
 ### 16. End-to-end encryption (P2, `SYNC-6`, outline)
+> Amended 2026-12-07 (B11v rulings): owner is the backlog task B11e; B11v builds no encryption.
+
 Opt-in, with an explicit warning that a lost passphrase cannot be recovered. A random data key encrypts each payload
 and blob with AES-256-GCM (random 96-bit IV per file, container flag bit 0); the data key is wrapped with a key
 derived from the passphrase by PBKDF2-SHA256 (≥ 600,000 iterations) and stored in immutable `keys` files. `sha` is
@@ -566,3 +579,7 @@ P2 work starts.
 - 2026-12-07 · coordinator (B11w rulings) · §5, §13 · additive device-only meta key `auth.redirect`
   (`{ pending | null, lastOutcome?, lastSilentAt? }`, written only by B11w's redirect code); §13.1's pending `state`
   and return route name that key.
+- 2026-12-07 · coordinator (B9b/B11v rulings) · §3, §4, §11, §16 · flat `versions/<nb>.<deviceId>.<n>.nenver`
+  manifests (`dir=versions`; `ver` files carry `nb`, `dev`, `sha`, `sch`); a kind 3 payload is UTF-8 JSON of at
+  most 1 MiB; retention buckets (UTC day, ISO week, month) keep their oldest manifest plus the latest overall;
+  manifests are read before §8 retirement and §9 blob GC; `SYNC-6` is owned by the backlog task B11e.
