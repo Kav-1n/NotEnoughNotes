@@ -1,0 +1,1388 @@
+import * as Y from 'yjs';
+import type { Unsubscribe } from '@/lib/emitter';
+import { invariant } from '@/lib/pure/assert';
+import {
+  assertWritable,
+  FolderCycleError,
+  type IdDiff,
+  type ModelContext,
+} from './context';
+import type { HlcTimestamp } from './hlc';
+import { CURRENT_SCHEMA } from './migrations';
+import { compareOrderAndId, isValidOrderKey, orderBetween } from './order';
+import { LOCAL_ORIGIN, type OriginKind, SYSTEM_ORIGIN, type WriteOrigin } from './origins';
+import { isPurgeValid, isTrashed, type TrashFields } from './trash';
+import {
+  getYTypeParent,
+  hasTransactionChanged,
+  isYMap,
+  iterTransactionChanged,
+  readBoolean,
+  readNonNegativeInt,
+  readNullableString,
+  readObservedHlc,
+  readOptionalString,
+  readString,
+  readTrashFields,
+  setMapFieldIfChanged,
+} from './yHelpers';
+
+export interface LibraryMeta {
+  readonly schema: number;
+  readonly createdAt: HlcTimestamp;
+}
+
+export interface FolderRecord extends TrashFields {
+  readonly id: string;
+  readonly name: string;
+  readonly parent: string | null;
+  readonly order: string;
+  readonly color?: string | undefined;
+  readonly createdAt: HlcTimestamp;
+}
+
+export interface NotebookEntry extends TrashFields {
+  readonly id: string;
+  readonly title: string;
+  readonly folder: string | null;
+  readonly order: string;
+  readonly cover: unknown;
+  readonly starred: boolean;
+  readonly tags: readonly string[];
+  readonly createdAt: HlcTimestamp;
+  readonly pageCount: number;
+  readonly modified: Readonly<Record<string, number>>;
+  readonly lastModifiedMs: number | null;
+  readonly recoveredFrom?: string | undefined;
+}
+
+export interface TagRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
+  readonly order: string;
+}
+
+export type TrashItem =
+  | { readonly kind: 'notebook'; readonly id: string; readonly entry: NotebookEntry }
+  | { readonly kind: 'folder'; readonly id: string; readonly entry: FolderRecord };
+
+export interface ListFilterOptions {
+  readonly includeTrashed?: boolean;
+  readonly includePurged?: boolean;
+}
+
+export interface NotebookListOptions extends ListFilterOptions {
+  readonly folderId?: string | null;
+  readonly tagId?: string;
+}
+
+export interface CreateFolderInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly parent?: string | null;
+  readonly order?: string;
+  readonly color?: string;
+  readonly createdAt?: HlcTimestamp;
+}
+
+export interface FolderPatch {
+  readonly name?: string;
+  readonly parent?: string | null;
+  readonly order?: string;
+  readonly color?: string | undefined;
+}
+
+export interface CreateNotebookInput {
+  readonly id?: string;
+  readonly title?: string;
+  readonly folder?: string | null;
+  readonly order?: string;
+  readonly cover?: unknown;
+  readonly starred?: boolean;
+  readonly tags?: readonly string[];
+  readonly createdAt?: HlcTimestamp;
+  readonly pageCount?: number;
+  readonly recoveredFrom?: string;
+}
+
+export interface NotebookPatch {
+  readonly title?: string;
+  readonly folder?: string | null;
+  readonly order?: string;
+  readonly cover?: unknown;
+  readonly starred?: boolean;
+  readonly pageCount?: number;
+  readonly recoveredFrom?: string | undefined;
+}
+
+export interface CreateTagInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly color?: string;
+  readonly order?: string;
+}
+
+export interface TagPatch {
+  readonly name?: string;
+  readonly color?: string;
+  readonly order?: string;
+}
+
+export interface LibraryChange {
+  readonly metaChanged: boolean;
+  readonly notebooks: IdDiff;
+  readonly folders: IdDiff;
+  readonly tags: IdDiff;
+  readonly origin: OriginKind;
+}
+
+export type LibraryTarget =
+  | string
+  | { readonly kind: 'notebook' | 'folder'; readonly id: string };
+
+export interface LibraryNotebooksApi {
+  get(id: string): NotebookEntry | null;
+  list(options?: NotebookListOptions): NotebookEntry[];
+  create(input: CreateNotebookInput | string, origin?: WriteOrigin): NotebookEntry;
+  update(id: string, patch: NotebookPatch, origin?: WriteOrigin): NotebookEntry | null;
+  move(
+    id: string,
+    folderId: string | null,
+    order?: string,
+    origin?: WriteOrigin,
+  ): NotebookEntry | null;
+  addTag(id: string, tagId: string, origin?: WriteOrigin): void;
+  removeTag(id: string, tagId: string, origin?: WriteOrigin): void;
+  setTags(id: string, tagIds: readonly string[], origin?: WriteOrigin): void;
+  trash(id: string, origin?: WriteOrigin): void;
+  restore(id: string, origin?: WriteOrigin): void;
+  markPurged(id: string, origin?: WriteOrigin): void;
+  clearVoidMarker(id: string, origin?: WriteOrigin): void;
+}
+
+export interface LibraryFoldersApi {
+  get(id: string): FolderRecord | null;
+  list(options?: ListFilterOptions): FolderRecord[];
+  create(input: CreateFolderInput, origin?: WriteOrigin): FolderRecord;
+  update(id: string, patch: FolderPatch, origin?: WriteOrigin): FolderRecord | null;
+  move(
+    id: string,
+    parentId: string | null,
+    order?: string,
+    origin?: WriteOrigin,
+  ): FolderRecord | null;
+  canMove(id: string, newParentId: string | null): boolean;
+  trash(id: string, options?: { readonly cascade?: boolean; readonly origin?: WriteOrigin }): void;
+  restore(
+    id: string,
+    options?: { readonly cascade?: boolean; readonly origin?: WriteOrigin },
+  ): void;
+  markPurged(id: string, origin?: WriteOrigin): void;
+  clearVoidMarker(id: string, origin?: WriteOrigin): void;
+}
+
+export interface LibraryTagsApi {
+  get(id: string): TagRecord | null;
+  list(): TagRecord[];
+  create(input: CreateTagInput, origin?: WriteOrigin): TagRecord;
+  update(id: string, patch: TagPatch, origin?: WriteOrigin): TagRecord | null;
+  move(id: string, order: string, origin?: WriteOrigin): TagRecord | null;
+  delete(id: string, origin?: WriteOrigin): void;
+}
+
+export interface LibraryAccessor {
+  meta(): LibraryMeta | null;
+  ensureMeta(origin?: WriteOrigin): LibraryMeta;
+  readonly notebooks: LibraryNotebooksApi;
+  readonly folders: LibraryFoldersApi;
+  readonly tags: LibraryTagsApi;
+  /** Convenience alias for `notebooks.create` (including B11's `create(existingId)` orphan re-link). */
+  create(input: CreateNotebookInput | string, origin?: WriteOrigin): NotebookEntry;
+  touchModified(notebookId: string, atMs?: number, origin?: WriteOrigin): void;
+  trash(target: LibraryTarget, origin?: WriteOrigin): void;
+  restore(target: LibraryTarget, origin?: WriteOrigin): void;
+  markPurged(target: LibraryTarget, origin?: WriteOrigin): void;
+  clearVoidMarker(target: LibraryTarget, origin?: WriteOrigin): void;
+  listTrash(): TrashItem[];
+  findRecoveredFrom(oldId: string): NotebookEntry | null;
+  observe(cb: (change: LibraryChange) => void): Unsubscribe;
+}
+
+/**
+ * Computes cycle-free folder parent mappings (ADR-0003 §2):
+ * In any cycle, the folder with the lexicographically greatest ID has its effective parent broken to `null`.
+ */
+export function resolveFolderCycles(
+  rawParents: ReadonlyMap<string, string | null>,
+): {
+  readonly effectiveParents: Map<string, string | null>;
+  readonly brokenToRoot: Set<string>;
+} {
+  const effectiveParents = new Map<string, string | null>(rawParents);
+  const brokenToRoot = new Set<string>();
+  const globallyVisited = new Set<string>();
+
+  const sortedIds = [...rawParents.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const startId of sortedIds) {
+    if (globallyVisited.has(startId)) {
+      continue;
+    }
+    const path: string[] = [];
+    const indexInPath = new Map<string, number>();
+    let curr: string | null = startId;
+
+    while (curr !== null && rawParents.has(curr)) {
+      if (brokenToRoot.has(curr)) {
+        break;
+      }
+      const cycleStartIdx = indexInPath.get(curr);
+      if (cycleStartIdx !== undefined) {
+        const cycle = path.slice(cycleStartIdx);
+        let maxId = cycle[0] ?? curr;
+        for (const nodeId of cycle) {
+          if (nodeId > maxId) {
+            maxId = nodeId;
+          }
+        }
+        brokenToRoot.add(maxId);
+        effectiveParents.set(maxId, null);
+        break;
+      }
+      if (globallyVisited.has(curr)) {
+        break;
+      }
+      indexInPath.set(curr, path.length);
+      path.push(curr);
+      curr = effectiveParents.get(curr) ?? null;
+    }
+
+    for (const visitedId of path) {
+      globallyVisited.add(visitedId);
+    }
+  }
+
+  return { effectiveParents, brokenToRoot };
+}
+
+/**
+ * Pure check for whether moving `folderId` under `newParentId` preserves an acyclic folder tree.
+ */
+export function canMoveFolder(
+  folders: Iterable<{ readonly id: string; readonly parent: string | null }>,
+  folderId: string,
+  newParentId: string | null,
+): boolean {
+  if (newParentId === null) {
+    return true;
+  }
+  if (newParentId === folderId) {
+    return false;
+  }
+  const rawParents = new Map<string, string | null>();
+  for (const f of folders) {
+    rawParents.set(f.id, f.parent);
+  }
+  if (!rawParents.has(newParentId)) {
+    return false;
+  }
+  const { effectiveParents } = resolveFolderCycles(rawParents);
+  let curr: string | null = newParentId;
+  const seen = new Set<string>();
+  while (curr !== null) {
+    if (curr === folderId) {
+      return false;
+    }
+    if (seen.has(curr)) {
+      return false;
+    }
+    seen.add(curr);
+    curr = effectiveParents.get(curr) ?? null;
+  }
+  return true;
+}
+
+function shouldIncludeEntry(entry: TrashFields, options?: ListFilterOptions): boolean {
+  if (isPurgeValid(entry)) {
+    return options?.includePurged === true;
+  }
+  if (isTrashed(entry)) {
+    return options?.includeTrashed === true;
+  }
+  return true;
+}
+
+export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
+  const DOC_ID = 'lib' as const;
+  const metaMap = doc.getMap<unknown>('meta');
+  const foldersMap = doc.getMap<unknown>('folders');
+  const notebooksMap = doc.getMap<unknown>('notebooks');
+  const tagsMap = doc.getMap<unknown>('tags');
+
+  function ensureMetaFieldsInTx(): void {
+    if (!metaMap.has('schema')) {
+      metaMap.set('schema', CURRENT_SCHEMA.lib);
+    }
+    if (!metaMap.has('createdAt')) {
+      metaMap.set('createdAt', ctx.hlc.now());
+    }
+  }
+
+  function readRawFolderParents(): Map<string, string | null> {
+    const raw = new Map<string, string | null>();
+    foldersMap.forEach((val, id) => {
+      if (val instanceof Y.Map) {
+        const parent = readNullableString(val.get('parent'));
+        raw.set(id, parent);
+      }
+    });
+    return raw;
+  }
+
+  function repairBrokenFolderCyclesInTx(brokenToRoot: ReadonlySet<string>): void {
+    for (const id of brokenToRoot) {
+      const m = foldersMap.get(id);
+      if (m instanceof Y.Map && m.get('parent') !== null) {
+        m.set('parent', null);
+      }
+    }
+  }
+
+  function readFolderEntry(
+    id: string,
+    raw: unknown,
+    effectiveParents: ReadonlyMap<string, string | null>,
+  ): FolderRecord | null {
+    if (!isYMap(raw)) {
+      return null;
+    }
+    const orderRaw = raw.get('order');
+    const order = isValidOrderKey(orderRaw) ? orderRaw : 'a0';
+    const color = readOptionalString(raw.get('color'));
+    const parent = effectiveParents.get(id) ?? null;
+    const createdAt = readObservedHlc(raw.get('createdAt'), ctx.hlc);
+    const trash = readTrashFields(raw, ctx.hlc);
+    return {
+      id,
+      name: readString(raw.get('name'), 'Untitled'),
+      parent,
+      order,
+      ...(color !== undefined ? { color } : {}),
+      createdAt,
+      ...trash,
+    };
+  }
+
+  function readNotebookEntry(id: string, raw: unknown): NotebookEntry | null {
+    if (!isYMap(raw)) {
+      return null;
+    }
+    const orderRaw = raw.get('order');
+    const order = isValidOrderKey(orderRaw) ? orderRaw : 'a0';
+    const tagsVal = raw.get('tags');
+    const tagIds: string[] = [];
+    if (isYMap(tagsVal)) {
+      tagsVal.forEach((flag, tagId) => {
+        if (flag === true) {
+          tagIds.push(tagId);
+        }
+      });
+      tagIds.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    }
+
+    const modifiedVal = raw.get('modified');
+    const modified: Record<string, number> = {};
+    let lastModifiedMs: number | null = null;
+    if (isYMap(modifiedVal)) {
+      modifiedVal.forEach((msVal, devId) => {
+        if (typeof msVal === 'number' && Number.isFinite(msVal) && msVal >= 0) {
+          modified[devId] = msVal;
+          if (lastModifiedMs === null || msVal > lastModifiedMs) {
+            lastModifiedMs = msVal;
+          }
+        }
+      });
+    }
+
+    const createdAt = readObservedHlc(raw.get('createdAt'), ctx.hlc);
+    const recoveredFrom = readOptionalString(raw.get('recoveredFrom'));
+    const trash = readTrashFields(raw, ctx.hlc);
+
+    return {
+      id,
+      title: readString(raw.get('title'), 'Untitled'),
+      folder: readNullableString(raw.get('folder')),
+      order,
+      cover: raw.has('cover') ? raw.get('cover') : { kind: 'page1' },
+      starred: readBoolean(raw.get('starred'), false),
+      tags: tagIds,
+      createdAt,
+      pageCount: readNonNegativeInt(raw.get('pageCount'), 0),
+      modified,
+      lastModifiedMs,
+      ...(recoveredFrom !== undefined ? { recoveredFrom } : {}),
+      ...trash,
+    };
+  }
+
+  function readTagEntry(id: string, raw: unknown): TagRecord | null {
+    if (!isYMap(raw)) {
+      return null;
+    }
+    const orderRaw = raw.get('order');
+    return {
+      id,
+      name: readString(raw.get('name'), 'tag'),
+      color: readString(raw.get('color'), '#9373D1'),
+      order: isValidOrderKey(orderRaw) ? orderRaw : 'a0',
+    };
+  }
+
+  function applyMarkPurgedOnMap(entryMap: Y.Map<unknown>): boolean {
+    const trash = readTrashFields(entryMap, ctx.hlc);
+    if (isPurgeValid(trash)) {
+      return false;
+    }
+    if (trash.deletedAt === undefined) {
+      throw new Error('Cannot mark an active (non-trashed) entry as purged.');
+    }
+    entryMap.set('purgedAt', ctx.hlc.now());
+    entryMap.set('purgeOf', { ms: trash.deletedAt.ms, counter: trash.deletedAt.counter });
+    return true;
+  }
+
+  function applyClearVoidMarkerOnMap(entryMap: Y.Map<unknown>): boolean {
+    let changed = false;
+    if (entryMap.has('purgedAt')) {
+      entryMap.delete('purgedAt');
+      changed = true;
+    }
+    if (entryMap.has('purgeOf')) {
+      entryMap.delete('purgeOf');
+      changed = true;
+    }
+    return changed;
+  }
+
+  function collectSubtreeFolderIds(
+    rootFolderId: string,
+    effectiveParents: ReadonlyMap<string, string | null>,
+  ): Set<string> {
+    const result = new Set<string>([rootFolderId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const [id, parent] of effectiveParents) {
+        if (parent !== null && result.has(parent) && !result.has(id)) {
+          result.add(id);
+          grew = true;
+        }
+      }
+    }
+    return result;
+  }
+
+  const foldersApi: LibraryFoldersApi = {
+    get(id: string): FolderRecord | null {
+      const raw = foldersMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return null;
+      }
+      const { effectiveParents } = resolveFolderCycles(readRawFolderParents());
+      return readFolderEntry(id, raw, effectiveParents);
+    },
+
+    list(options?: ListFilterOptions): FolderRecord[] {
+      const { effectiveParents } = resolveFolderCycles(readRawFolderParents());
+      const list: FolderRecord[] = [];
+      foldersMap.forEach((raw, id) => {
+        const rec = readFolderEntry(id, raw, effectiveParents);
+        if (rec !== null && shouldIncludeEntry(rec, options)) {
+          list.push(rec);
+        }
+      });
+      list.sort((a, b) => compareOrderAndId(a.order, a.id, b.order, b.id));
+      return list;
+    },
+
+    create(input: CreateFolderInput, origin: WriteOrigin = LOCAL_ORIGIN): FolderRecord {
+      assertWritable(ctx, DOC_ID);
+      const id = input.id ?? ctx.ids.newId();
+      const parent = input.parent ?? null;
+      if (parent !== null && !this.canMove(id, parent)) {
+        throw new FolderCycleError(id, parent);
+      }
+
+      const existingSiblings = this.list().filter((f) => f.parent === parent);
+      const lastOrder = existingSiblings[existingSiblings.length - 1]?.order ?? null;
+      const order = input.order ?? orderBetween(lastOrder, null);
+      const createdAt = input.createdAt ?? ctx.hlc.now();
+
+      const { brokenToRoot } = resolveFolderCycles(readRawFolderParents());
+      doc.transact(() => {
+        ensureMetaFieldsInTx();
+        if (origin === LOCAL_ORIGIN) {
+          repairBrokenFolderCyclesInTx(brokenToRoot);
+        }
+        const existing = foldersMap.get(id);
+        let m: Y.Map<unknown>;
+        if (isYMap(existing)) {
+          m = existing;
+        } else {
+          m = new Y.Map<unknown>();
+          foldersMap.set(id, m);
+        }
+        setMapFieldIfChanged(m, 'name', input.name);
+        setMapFieldIfChanged(m, 'parent', parent);
+        if (!m.has('order') || input.order !== undefined) {
+          setMapFieldIfChanged(m, 'order', order);
+        }
+        if (input.color !== undefined) {
+          setMapFieldIfChanged(m, 'color', input.color);
+        }
+        if (!m.has('createdAt')) {
+          m.set('createdAt', createdAt);
+        }
+      }, origin);
+
+      const created = this.get(id);
+      invariant(created !== null, 'Created folder entry must exist');
+      return created;
+    },
+
+    update(id: string, patch: FolderPatch, origin: WriteOrigin = LOCAL_ORIGIN): FolderRecord | null {
+      assertWritable(ctx, DOC_ID);
+      const existing = foldersMap.get(id);
+      if (!isYMap(existing)) {
+        return null;
+      }
+      const m = existing;
+      if (patch.parent !== undefined && !this.canMove(id, patch.parent)) {
+        throw new FolderCycleError(id, String(patch.parent));
+      }
+
+      const { brokenToRoot } = resolveFolderCycles(readRawFolderParents());
+      doc.transact(() => {
+        if (origin === LOCAL_ORIGIN) {
+          repairBrokenFolderCyclesInTx(brokenToRoot);
+        }
+        if (patch.name !== undefined) {
+          setMapFieldIfChanged(m, 'name', patch.name);
+        }
+        if (patch.parent !== undefined) {
+          setMapFieldIfChanged(m, 'parent', patch.parent);
+        }
+        if (patch.order !== undefined) {
+          setMapFieldIfChanged(m, 'order', patch.order);
+        }
+        if ('color' in patch) {
+          setMapFieldIfChanged(m, 'color', patch.color);
+        }
+      }, origin);
+
+      return this.get(id);
+    },
+
+    move(
+      id: string,
+      parentId: string | null,
+      order?: string,
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): FolderRecord | null {
+      assertWritable(ctx, DOC_ID);
+      const existing = foldersMap.get(id);
+      if (!(existing instanceof Y.Map)) {
+        return null;
+      }
+      if (!this.canMove(id, parentId)) {
+        throw new FolderCycleError(id, String(parentId));
+      }
+
+      const m = existing as Y.Map<unknown>;
+      const targetOrder =
+        order ??
+        (() => {
+          const siblings = this.list().filter((f) => f.parent === parentId && f.id !== id);
+          const last = siblings[siblings.length - 1]?.order ?? null;
+          return orderBetween(last, null);
+        })();
+
+      const { brokenToRoot } = resolveFolderCycles(readRawFolderParents());
+      doc.transact(() => {
+        if (origin === LOCAL_ORIGIN) {
+          repairBrokenFolderCyclesInTx(brokenToRoot);
+        }
+        setMapFieldIfChanged(m, 'parent', parentId);
+        setMapFieldIfChanged(m, 'order', targetOrder);
+      }, origin);
+
+      return this.get(id);
+    },
+
+    canMove(id: string, newParentId: string | null): boolean {
+      const rawParents = readRawFolderParents();
+      const entries: { id: string; parent: string | null }[] = [];
+      for (const [fid, parent] of rawParents) {
+        entries.push({ id: fid, parent });
+      }
+      return canMoveFolder(entries, id, newParentId);
+    },
+
+    trash(id: string, options): void {
+      assertWritable(ctx, DOC_ID);
+      const existing = foldersMap.get(id);
+      if (!(existing instanceof Y.Map)) {
+        return;
+      }
+      const origin = options?.origin ?? LOCAL_ORIGIN;
+      const cascade = options?.cascade ?? true;
+      const { effectiveParents } = resolveFolderCycles(readRawFolderParents());
+      const targetFolders = cascade ? collectSubtreeFolderIds(id, effectiveParents) : new Set([id]);
+      const stamp = ctx.hlc.now();
+
+      doc.transact(() => {
+        for (const fid of targetFolders) {
+          const fm = foldersMap.get(fid);
+          if (fm instanceof Y.Map) {
+            const trash = readTrashFields(fm as Y.Map<unknown>, ctx.hlc);
+            if (!isPurgeValid(trash) && trash.deletedAt === undefined) {
+              (fm as Y.Map<unknown>).set('deletedAt', stamp);
+            }
+          }
+        }
+        if (cascade) {
+          notebooksMap.forEach((rawNb) => {
+            if (rawNb instanceof Y.Map) {
+              const nbMap = rawNb as Y.Map<unknown>;
+              const folder = readNullableString(nbMap.get('folder'));
+              const trash = readTrashFields(nbMap, ctx.hlc);
+              if (folder !== null && targetFolders.has(folder) && !isPurgeValid(trash) && trash.deletedAt === undefined) {
+                nbMap.set('deletedAt', stamp);
+              }
+            }
+          });
+        }
+      }, origin);
+    },
+
+    restore(id: string, options): void {
+      assertWritable(ctx, DOC_ID);
+      const existing = foldersMap.get(id);
+      if (!(existing instanceof Y.Map)) {
+        return;
+      }
+      const origin = options?.origin ?? LOCAL_ORIGIN;
+      const cascade = options?.cascade ?? true;
+      const { effectiveParents } = resolveFolderCycles(readRawFolderParents());
+      const targetFolders = cascade ? collectSubtreeFolderIds(id, effectiveParents) : new Set([id]);
+
+      doc.transact(() => {
+        const rootMap = existing as Y.Map<unknown>;
+        const rootParentId = effectiveParents.get(id) ?? null;
+        if (rootParentId !== null) {
+          const parentRaw = foldersMap.get(rootParentId);
+          if (!(parentRaw instanceof Y.Map) || isPurgeValid(readTrashFields(parentRaw as Y.Map<unknown>, ctx.hlc))) {
+            rootMap.set('parent', null);
+          }
+        }
+        for (const fid of targetFolders) {
+          const fm = foldersMap.get(fid);
+          if (fm instanceof Y.Map) {
+            const fMap = fm as Y.Map<unknown>;
+            const trash = readTrashFields(fMap, ctx.hlc);
+            if (!isPurgeValid(trash) && fMap.has('deletedAt')) {
+              fMap.delete('deletedAt');
+            }
+          }
+        }
+        if (cascade) {
+          notebooksMap.forEach((rawNb) => {
+            if (rawNb instanceof Y.Map) {
+              const nbMap = rawNb as Y.Map<unknown>;
+              const folder = readNullableString(nbMap.get('folder'));
+              const trash = readTrashFields(nbMap, ctx.hlc);
+              if (folder !== null && targetFolders.has(folder) && !isPurgeValid(trash) && nbMap.has('deletedAt')) {
+                nbMap.delete('deletedAt');
+              }
+            }
+          });
+        }
+      }, origin);
+    },
+
+    markPurged(id: string, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      const raw = foldersMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return;
+      }
+      const entryMap = raw as Y.Map<unknown>;
+      const trash = readTrashFields(entryMap, ctx.hlc);
+      if (isPurgeValid(trash)) {
+        return;
+      }
+      if (trash.deletedAt === undefined) {
+        throw new Error(`Folder "${id}" must be trashed before calling markPurged.`);
+      }
+      doc.transact(() => {
+        applyMarkPurgedOnMap(entryMap);
+      }, origin);
+    },
+
+    clearVoidMarker(id: string, origin: WriteOrigin = SYSTEM_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      const raw = foldersMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return;
+      }
+      const entryMap = raw as Y.Map<unknown>;
+      if (!entryMap.has('purgedAt') && !entryMap.has('purgeOf')) {
+        return;
+      }
+      doc.transact(() => {
+        applyClearVoidMarkerOnMap(entryMap);
+      }, origin);
+    },
+  };
+
+  const notebooksApi: LibraryNotebooksApi = {
+    get(id: string): NotebookEntry | null {
+      return readNotebookEntry(id, notebooksMap.get(id));
+    },
+
+    list(options?: NotebookListOptions): NotebookEntry[] {
+      const list: NotebookEntry[] = [];
+      notebooksMap.forEach((raw, id) => {
+        const rec = readNotebookEntry(id, raw);
+        if (rec === null || !shouldIncludeEntry(rec, options)) {
+          return;
+        }
+        if (options?.folderId !== undefined && rec.folder !== options.folderId) {
+          return;
+        }
+        if (options?.tagId !== undefined && !rec.tags.includes(options.tagId)) {
+          return;
+        }
+        list.push(rec);
+      });
+      list.sort((a, b) => compareOrderAndId(a.order, a.id, b.order, b.id));
+      return list;
+    },
+
+    create(inputOrId: CreateNotebookInput | string, origin: WriteOrigin = LOCAL_ORIGIN): NotebookEntry {
+      assertWritable(ctx, DOC_ID);
+      const input: CreateNotebookInput =
+        typeof inputOrId === 'string' ? { id: inputOrId } : inputOrId;
+      const id = input.id ?? ctx.ids.newId();
+      const folder = input.folder ?? null;
+      const siblings = this.list({ folderId: folder });
+      const lastOrder = siblings[siblings.length - 1]?.order ?? null;
+      const defaultOrder = input.order ?? orderBetween(lastOrder, null);
+      const createdAt = input.createdAt ?? ctx.hlc.now();
+
+      doc.transact(() => {
+        ensureMetaFieldsInTx();
+        const existing = notebooksMap.get(id);
+        let m: Y.Map<unknown>;
+        if (isYMap(existing)) {
+          m = existing;
+        } else {
+          m = new Y.Map<unknown>();
+          notebooksMap.set(id, m);
+        }
+
+        if (!m.has('title') || input.title !== undefined) {
+          setMapFieldIfChanged(m, 'title', input.title ?? 'Untitled');
+        }
+        if (!m.has('folder') || input.folder !== undefined) {
+          setMapFieldIfChanged(m, 'folder', folder);
+        }
+        if (!m.has('order') || input.order !== undefined) {
+          setMapFieldIfChanged(m, 'order', defaultOrder);
+        }
+        if (!m.has('cover') || input.cover !== undefined) {
+          setMapFieldIfChanged(m, 'cover', input.cover ?? { kind: 'page1' });
+        }
+        if (!m.has('starred') || input.starred !== undefined) {
+          setMapFieldIfChanged(m, 'starred', input.starred ?? false);
+        }
+        if (!m.has('createdAt')) {
+          m.set('createdAt', createdAt);
+        }
+        if (!m.has('pageCount') || input.pageCount !== undefined) {
+          setMapFieldIfChanged(m, 'pageCount', input.pageCount ?? 1);
+        }
+        if (input.recoveredFrom !== undefined) {
+          setMapFieldIfChanged(m, 'recoveredFrom', input.recoveredFrom);
+        }
+
+        let nbTags = m.get('tags');
+        if (!isYMap(nbTags)) {
+          nbTags = new Y.Map<unknown>();
+          m.set('tags', nbTags);
+        }
+        if (input.tags !== undefined) {
+          for (const tagId of input.tags) {
+            (nbTags as Y.Map<unknown>).set(tagId, true);
+          }
+        }
+
+        if (!isYMap(m.get('modified'))) {
+          m.set('modified', new Y.Map<unknown>());
+        }
+      }, origin);
+
+      const created = this.get(id);
+      invariant(created !== null, 'Created notebook entry must exist');
+      return created;
+    },
+
+    update(id: string, patch: NotebookPatch, origin: WriteOrigin = LOCAL_ORIGIN): NotebookEntry | null {
+      assertWritable(ctx, DOC_ID);
+      const raw = notebooksMap.get(id);
+      if (!isYMap(raw)) {
+        return null;
+      }
+      const m = raw;
+      doc.transact(() => {
+        if (patch.title !== undefined) {
+          setMapFieldIfChanged(m, 'title', patch.title);
+        }
+        if (patch.folder !== undefined) {
+          setMapFieldIfChanged(m, 'folder', patch.folder);
+        }
+        if (patch.order !== undefined) {
+          setMapFieldIfChanged(m, 'order', patch.order);
+        }
+        if ('cover' in patch && patch.cover !== undefined) {
+          setMapFieldIfChanged(m, 'cover', patch.cover);
+        }
+        if (patch.starred !== undefined) {
+          setMapFieldIfChanged(m, 'starred', patch.starred);
+        }
+        if (patch.pageCount !== undefined) {
+          setMapFieldIfChanged(m, 'pageCount', patch.pageCount);
+        }
+        if ('recoveredFrom' in patch) {
+          setMapFieldIfChanged(m, 'recoveredFrom', patch.recoveredFrom);
+        }
+      }, origin);
+
+      return this.get(id);
+    },
+
+    move(
+      id: string,
+      folderId: string | null,
+      order?: string,
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): NotebookEntry | null {
+      assertWritable(ctx, DOC_ID);
+      const raw = notebooksMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return null;
+      }
+      const targetOrder =
+        order ??
+        (() => {
+          const siblings = this.list({ folderId }).filter((n) => n.id !== id);
+          const last = siblings[siblings.length - 1]?.order ?? null;
+          return orderBetween(last, null);
+        })();
+      const m = raw as Y.Map<unknown>;
+      doc.transact(() => {
+        setMapFieldIfChanged(m, 'folder', folderId);
+        setMapFieldIfChanged(m, 'order', targetOrder);
+      }, origin);
+      return this.get(id);
+    },
+
+    addTag(id: string, tagId: string, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      const raw = notebooksMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return;
+      }
+      const m = raw as Y.Map<unknown>;
+      doc.transact(() => {
+        let nbTags = m.get('tags');
+        if (!(nbTags instanceof Y.Map)) {
+          nbTags = new Y.Map<unknown>();
+          m.set('tags', nbTags);
+        }
+        const tagMap = nbTags as Y.Map<unknown>;
+        if (tagMap.get(tagId) !== true) {
+          tagMap.set(tagId, true);
+        }
+      }, origin);
+    },
+
+    removeTag(id: string, tagId: string, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      const raw = notebooksMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return;
+      }
+      const nbTags = (raw as Y.Map<unknown>).get('tags');
+      if (!(nbTags instanceof Y.Map) || !nbTags.has(tagId)) {
+        return;
+      }
+      doc.transact(() => {
+        nbTags.delete(tagId);
+      }, origin);
+    },
+
+    setTags(id: string, tagIds: readonly string[], origin: WriteOrigin = LOCAL_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      const raw = notebooksMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return;
+      }
+      const m = raw as Y.Map<unknown>;
+      const desired = new Set(tagIds);
+      doc.transact(() => {
+        let nbTags = m.get('tags');
+        if (!(nbTags instanceof Y.Map)) {
+          nbTags = new Y.Map<unknown>();
+          m.set('tags', nbTags);
+        }
+        const tagMap = nbTags as Y.Map<unknown>;
+        for (const existingKey of [...tagMap.keys()]) {
+          if (!desired.has(existingKey)) {
+            tagMap.delete(existingKey);
+          }
+        }
+        for (const tagId of desired) {
+          if (tagMap.get(tagId) !== true) {
+            tagMap.set(tagId, true);
+          }
+        }
+      }, origin);
+    },
+
+    trash(id: string, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      const raw = notebooksMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return;
+      }
+      const m = raw as Y.Map<unknown>;
+      const trash = readTrashFields(m, ctx.hlc);
+      if (isPurgeValid(trash)) {
+        return;
+      }
+      doc.transact(() => {
+        m.set('deletedAt', ctx.hlc.now());
+      }, origin);
+    },
+
+    restore(id: string, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      const raw = notebooksMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return;
+      }
+      const m = raw as Y.Map<unknown>;
+      if (!m.has('deletedAt')) {
+        return;
+      }
+      doc.transact(() => {
+        m.delete('deletedAt');
+      }, origin);
+    },
+
+    markPurged(id: string, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      const raw = notebooksMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return;
+      }
+      const entryMap = raw as Y.Map<unknown>;
+      const trash = readTrashFields(entryMap, ctx.hlc);
+      if (isPurgeValid(trash)) {
+        return;
+      }
+      if (trash.deletedAt === undefined) {
+        throw new Error(`Notebook "${id}" must be trashed before calling markPurged.`);
+      }
+      doc.transact(() => {
+        applyMarkPurgedOnMap(entryMap);
+      }, origin);
+    },
+
+    clearVoidMarker(id: string, origin: WriteOrigin = SYSTEM_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      const raw = notebooksMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return;
+      }
+      const entryMap = raw as Y.Map<unknown>;
+      if (!entryMap.has('purgedAt') && !entryMap.has('purgeOf')) {
+        return;
+      }
+      doc.transact(() => {
+        applyClearVoidMarkerOnMap(entryMap);
+      }, origin);
+    },
+  };
+
+  const tagsApi: LibraryTagsApi = {
+    get(id: string): TagRecord | null {
+      return readTagEntry(id, tagsMap.get(id));
+    },
+
+    list(): TagRecord[] {
+      const list: TagRecord[] = [];
+      tagsMap.forEach((raw, id) => {
+        const rec = readTagEntry(id, raw);
+        if (rec !== null) {
+          list.push(rec);
+        }
+      });
+      list.sort((a, b) => compareOrderAndId(a.order, a.id, b.order, b.id));
+      return list;
+    },
+
+    create(input: CreateTagInput, origin: WriteOrigin = LOCAL_ORIGIN): TagRecord {
+      assertWritable(ctx, DOC_ID);
+      const id = input.id ?? ctx.ids.newId();
+      const existingList = this.list();
+      const lastOrder = existingList[existingList.length - 1]?.order ?? null;
+      const order = input.order ?? orderBetween(lastOrder, null);
+
+      doc.transact(() => {
+        ensureMetaFieldsInTx();
+        const existing = tagsMap.get(id);
+        let m: Y.Map<unknown>;
+        if (isYMap(existing)) {
+          m = existing;
+        } else {
+          m = new Y.Map<unknown>();
+          tagsMap.set(id, m);
+        }
+        setMapFieldIfChanged(m, 'name', input.name);
+        setMapFieldIfChanged(m, 'color', input.color ?? '#9373D1');
+        if (!m.has('order') || input.order !== undefined) {
+          setMapFieldIfChanged(m, 'order', order);
+        }
+      }, origin);
+
+      const created = this.get(id);
+      invariant(created !== null, 'Created tag entry must exist');
+      return created;
+    },
+
+    update(id: string, patch: TagPatch, origin: WriteOrigin = LOCAL_ORIGIN): TagRecord | null {
+      assertWritable(ctx, DOC_ID);
+      const raw = tagsMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return null;
+      }
+      const m = raw as Y.Map<unknown>;
+      doc.transact(() => {
+        if (patch.name !== undefined) {
+          setMapFieldIfChanged(m, 'name', patch.name);
+        }
+        if (patch.color !== undefined) {
+          setMapFieldIfChanged(m, 'color', patch.color);
+        }
+        if (patch.order !== undefined) {
+          setMapFieldIfChanged(m, 'order', patch.order);
+        }
+      }, origin);
+      return this.get(id);
+    },
+
+    move(id: string, order: string, origin: WriteOrigin = LOCAL_ORIGIN): TagRecord | null {
+      return this.update(id, { order }, origin);
+    },
+
+    delete(id: string, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      if (!tagsMap.has(id)) {
+        return;
+      }
+      doc.transact(() => {
+        tagsMap.delete(id);
+        notebooksMap.forEach((rawNb) => {
+          if (rawNb instanceof Y.Map) {
+            const nbTags = (rawNb as Y.Map<unknown>).get('tags');
+            if (nbTags instanceof Y.Map && nbTags.has(id)) {
+              nbTags.delete(id);
+            }
+          }
+        });
+      }, origin);
+    },
+  };
+
+  function resolveTarget(target: LibraryTarget): { kind: 'notebook' | 'folder'; id: string } | null {
+    if (typeof target !== 'string') {
+      return target;
+    }
+    if (notebooksMap.has(target)) {
+      return { kind: 'notebook', id: target };
+    }
+    if (foldersMap.has(target)) {
+      return { kind: 'folder', id: target };
+    }
+    return null;
+  }
+
+  return {
+    meta(): LibraryMeta | null {
+      if (metaMap.size === 0) {
+        return null;
+      }
+      return {
+        schema: readNonNegativeInt(metaMap.get('schema'), CURRENT_SCHEMA.lib) || CURRENT_SCHEMA.lib,
+        createdAt: readObservedHlc(metaMap.get('createdAt'), ctx.hlc),
+      };
+    },
+
+    ensureMeta(origin: WriteOrigin = LOCAL_ORIGIN): LibraryMeta {
+      if (!metaMap.has('schema') || !metaMap.has('createdAt')) {
+        assertWritable(ctx, DOC_ID);
+        doc.transact(() => {
+          ensureMetaFieldsInTx();
+        }, origin);
+      }
+      const meta = this.meta();
+      invariant(meta !== null, 'Library meta must exist after ensureMeta');
+      return meta;
+    },
+
+    notebooks: notebooksApi,
+    folders: foldersApi,
+    tags: tagsApi,
+
+    create(input: CreateNotebookInput | string, origin: WriteOrigin = LOCAL_ORIGIN): NotebookEntry {
+      return notebooksApi.create(input, origin);
+    },
+
+    touchModified(
+      notebookId: string,
+      atMs: number = ctx.clock.now(),
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): void {
+      assertWritable(ctx, DOC_ID);
+      const raw = notebooksMap.get(notebookId);
+      if (!isYMap(raw)) {
+        return;
+      }
+      const m = raw;
+      const nextMs = Math.max(0, Math.floor(atMs));
+      const existingMod = m.get('modified');
+      if (isYMap(existingMod)) {
+        const prev = existingMod.get(ctx.deviceId);
+        if (typeof prev === 'number' && prev >= nextMs) {
+          return;
+        }
+      }
+
+      doc.transact(() => {
+        let modMap = m.get('modified');
+        if (!(modMap instanceof Y.Map)) {
+          modMap = new Y.Map<unknown>();
+          m.set('modified', modMap);
+        }
+        const typedMod = modMap as Y.Map<unknown>;
+        const prev = typedMod.get(ctx.deviceId);
+        if (typeof prev !== 'number' || nextMs > prev) {
+          typedMod.set(ctx.deviceId, nextMs);
+        }
+      }, origin);
+    },
+
+    trash(target: LibraryTarget, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      const resolved = resolveTarget(target);
+      if (resolved === null) return;
+      if (resolved.kind === 'notebook') {
+        notebooksApi.trash(resolved.id, origin);
+      } else {
+        foldersApi.trash(resolved.id, { origin });
+      }
+    },
+
+    restore(target: LibraryTarget, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      const resolved = resolveTarget(target);
+      if (resolved === null) return;
+      if (resolved.kind === 'notebook') {
+        notebooksApi.restore(resolved.id, origin);
+      } else {
+        foldersApi.restore(resolved.id, { origin });
+      }
+    },
+
+    markPurged(target: LibraryTarget, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      const resolved = resolveTarget(target);
+      if (resolved === null) return;
+      if (resolved.kind === 'notebook') {
+        notebooksApi.markPurged(resolved.id, origin);
+      } else {
+        foldersApi.markPurged(resolved.id, origin);
+      }
+    },
+
+    clearVoidMarker(target: LibraryTarget, origin: WriteOrigin = SYSTEM_ORIGIN): void {
+      const resolved = resolveTarget(target);
+      if (resolved === null) return;
+      if (resolved.kind === 'notebook') {
+        notebooksApi.clearVoidMarker(resolved.id, origin);
+      } else {
+        foldersApi.clearVoidMarker(resolved.id, origin);
+      }
+    },
+
+    listTrash(): TrashItem[] {
+      const { effectiveParents } = resolveFolderCycles(readRawFolderParents());
+      const items: TrashItem[] = [];
+      notebooksMap.forEach((raw, id) => {
+        const entry = readNotebookEntry(id, raw);
+        if (entry !== null && isTrashed(entry)) {
+          items.push({ kind: 'notebook', id, entry });
+        }
+      });
+      foldersMap.forEach((raw, id) => {
+        const entry = readFolderEntry(id, raw, effectiveParents);
+        if (entry !== null && isTrashed(entry)) {
+          items.push({ kind: 'folder', id, entry });
+        }
+      });
+      items.sort((a, b) => compareOrderAndId(a.entry.order, a.id, b.entry.order, b.id));
+      return items;
+    },
+
+    findRecoveredFrom(oldId: string): NotebookEntry | null {
+      let found: NotebookEntry | null = null;
+      notebooksMap.forEach((raw, id) => {
+        if (found !== null) return;
+        const entry = readNotebookEntry(id, raw);
+        if (
+          entry !== null &&
+          !isPurgeValid(entry) &&
+          !isTrashed(entry) &&
+          entry.recoveredFrom === oldId
+        ) {
+          found = entry;
+        }
+      });
+      return found;
+    },
+
+    observe(cb: (change: LibraryChange) => void): Unsubscribe {
+      const collectValidKeys = (map: Y.Map<unknown>): Set<string> => {
+        const keys = new Set<string>();
+        map.forEach((val, key) => {
+          if (val instanceof Y.Map) {
+            keys.add(key);
+          }
+        });
+        return keys;
+      };
+
+      let prevNotebooks = collectValidKeys(notebooksMap);
+      let prevFolders = collectValidKeys(foldersMap);
+      let prevTags = collectValidKeys(tagsMap);
+
+      const computeDiff = (
+        map: Y.Map<unknown>,
+        prevSet: Set<string>,
+        tr: Y.Transaction,
+      ): { diff: IdDiff; nextSet: Set<string> } => {
+        const nextSet = collectValidKeys(map);
+        const added: string[] = [];
+        const removed: string[] = [];
+        const updatedSet = new Set<string>();
+
+        for (const id of nextSet) {
+          if (!prevSet.has(id)) {
+            added.push(id);
+          }
+        }
+        for (const id of prevSet) {
+          if (!nextSet.has(id)) {
+            removed.push(id);
+          }
+        }
+
+        for (const [changedType, changedKeys] of iterTransactionChanged(tr)) {
+          if (changedType === map) {
+            for (const key of changedKeys) {
+              if (typeof key === 'string' && prevSet.has(key) && nextSet.has(key)) {
+                updatedSet.add(key);
+              }
+            }
+          } else {
+            // Nested Y.Map (`tags`, `modified`, or entry map itself)
+            let cursor: object | null = changedType;
+            while (cursor !== null) {
+              const parent = getYTypeParent(cursor);
+              if (parent === map) {
+                map.forEach((v, k) => {
+                  if (v === cursor && prevSet.has(k) && nextSet.has(k)) {
+                    updatedSet.add(k);
+                  }
+                });
+                break;
+              }
+              cursor = parent;
+            }
+          }
+        }
+
+        const updated = [...updatedSet].sort();
+        added.sort();
+        removed.sort();
+
+        return {
+          diff: { added, updated, removed },
+          nextSet,
+        };
+      };
+
+      const onAfterTransaction = (tr: Y.Transaction): void => {
+        const metaChanged = hasTransactionChanged(tr, metaMap);
+        const nbRes = computeDiff(notebooksMap, prevNotebooks, tr);
+        const fldRes = computeDiff(foldersMap, prevFolders, tr);
+        const tagRes = computeDiff(tagsMap, prevTags, tr);
+
+        prevNotebooks = nbRes.nextSet;
+        prevFolders = fldRes.nextSet;
+        prevTags = tagRes.nextSet;
+
+        const hasChanges =
+          metaChanged ||
+          nbRes.diff.added.length > 0 ||
+          nbRes.diff.updated.length > 0 ||
+          nbRes.diff.removed.length > 0 ||
+          fldRes.diff.added.length > 0 ||
+          fldRes.diff.updated.length > 0 ||
+          fldRes.diff.removed.length > 0 ||
+          tagRes.diff.added.length > 0 ||
+          tagRes.diff.updated.length > 0 ||
+          tagRes.diff.removed.length > 0;
+
+        if (!hasChanges) {
+          return;
+        }
+
+        cb({
+          metaChanged,
+          notebooks: nbRes.diff,
+          folders: fldRes.diff,
+          tags: tagRes.diff,
+          origin: ctx.origins.classify(tr.origin),
+        });
+      };
+
+      doc.on('afterTransaction', onAfterTransaction);
+      let active = true;
+      return () => {
+        if (!active) return;
+        active = false;
+        doc.off('afterTransaction', onAfterTransaction);
+      };
+    },
+  };
+}
