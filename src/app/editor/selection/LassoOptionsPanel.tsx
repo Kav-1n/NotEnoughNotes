@@ -12,15 +12,23 @@ interface Filters {
   images: boolean;
 }
 
-export function LassoOptionsPanel({ toolId }: SlotMap['editor.toolOptionsPanel']): JSX.Element | null {
+export function LassoOptionsPanel({
+  toolId,
+}: SlotMap['editor.toolOptionsPanel']): JSX.Element | null {
   const services = useServices();
   const titleId = useId();
-  const [filters, setFilters] = useState<Filters>(() => ({ ...services.device.get('selection.lassoFilters') }));
+  const [filters, setFilters] = useState<Filters>(() => ({
+    ...services.device.get('selection.lassoFilters'),
+  }));
   if (toolId !== 'lasso') return null;
   const set = (patch: Partial<Filters>): void => {
     const next = { ...filters, ...patch };
     setFilters(next);
-    void services.actions.invoke('selection.setLassoFilters', { screen: 'editor', source: 'toolbar' }, next);
+    void services.actions.invoke(
+      'selection.setLassoFilters',
+      { screen: 'editor', source: 'toolbar' },
+      next,
+    );
   };
   const rows: { key: keyof Filters; label: string }[] = [
     { key: 'handwriting', label: t('toolOptions.lassoHandwriting') },

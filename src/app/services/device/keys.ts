@@ -151,7 +151,11 @@ export const DEVICE_KEY_SPECS = {
     parse(raw: unknown): { handwriting: boolean; typedText: boolean; images: boolean } {
       const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
       const flag = (v: unknown): boolean => (typeof v === 'boolean' ? v : true);
-      return { handwriting: flag(o.handwriting), typedText: flag(o.typedText), images: flag(o.images) };
+      return {
+        handwriting: flag(o.handwriting),
+        typedText: flag(o.typedText),
+        images: flag(o.images),
+      };
     },
   },
   // endregion B3s

@@ -17,11 +17,19 @@ export function installEditor(services: AppServices): () => void {
   cleanups.push(services.tools.register('lasso', lassoToolFactory));
   cleanups.push(services.extensions.register('b3s.selection', selectionExtension));
   cleanups.push(
-    registerSlotFill('editor.overlay', { id: 'b3s.selectionOverlay', order: 20, Component: SelectionOverlay }),
+    registerSlotFill('editor.overlay', {
+      id: 'b3s.selectionOverlay',
+      order: 20,
+      Component: SelectionOverlay,
+    }),
   );
   cleanups.push(services.actions.register(canvasMenuAction));
   cleanups.push(
-    registerSlotFill('editor.toolOptionsPanel', { id: 'b3s.lassoOptions', order: 20, Component: LassoOptionsPanel }),
+    registerSlotFill('editor.toolOptionsPanel', {
+      id: 'b3s.lassoOptions',
+      order: 20,
+      Component: LassoOptionsPanel,
+    }),
   );
   // endregion B3s
   // region B4

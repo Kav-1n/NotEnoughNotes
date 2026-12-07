@@ -23,7 +23,13 @@ export function TransformOverlay({ engine }: { engine: Engine }): JSX.Element | 
   );
   const runtime = engineRuntime(engine);
   const [, tick] = useState(0);
-  useLayoutEffect(() => runtime?.camera.subscribe(() => { tick((n) => n + 1); }), [runtime]);
+  useLayoutEffect(
+    () =>
+      runtime?.camera.subscribe(() => {
+        tick((n) => n + 1);
+      }),
+    [runtime],
+  );
   const cam = runtime?.camera;
   const b = snap.bounds;
   if (snap.empty || b === null || snap.pageId === null || cam === undefined) return null;
@@ -59,7 +65,8 @@ export function TransformOverlay({ engine }: { engine: Engine }): JSX.Element | 
   }
   const showHandles = snap.phase !== 'lasso';
   const fit = snap.shapeDraft?.fit ?? snap.shape;
-  const nodes = fit !== null && isNodeEditable(fit) && snap.phase !== 'lasso' ? shapeNodes(fit) : [];
+  const nodes =
+    fit !== null && isNodeEditable(fit) && snap.phase !== 'lasso' ? shapeNodes(fit) : [];
   const nodeClient = nodes.map((n) => client(n)).filter((n): n is Pt => n !== null);
   const guide = snap.shapeDraft?.guide ?? null;
   const g0 = guide === null ? null : client(guide[0]);
@@ -96,7 +103,15 @@ export function TransformOverlay({ engine }: { engine: Engine }): JSX.Element | 
         ))}
         {showHandles &&
           handles.map((p, i) => (
-            <rect key={i} className={styles.handle} x={p.x - 6} y={p.y - 6} width={12} height={12} rx={3} />
+            <rect
+              key={i}
+              className={styles.handle}
+              x={p.x - 6}
+              y={p.y - 6}
+              width={12}
+              height={12}
+              rx={3}
+            />
           ))}
         {showHandles && rotate !== null && (
           <>
@@ -106,7 +121,10 @@ export function TransformOverlay({ engine }: { engine: Engine }): JSX.Element | 
         )}
       </svg>
       {preview?.angleDeg != null && (
-        <span className={styles.badge} style={{ left: top.x, top: top.y - ROTATE_HANDLE_OFFSET_PX }}>
+        <span
+          className={styles.badge}
+          style={{ left: top.x, top: top.y - ROTATE_HANDLE_OFFSET_PX }}
+        >
           {t('selection.degrees', { value: Math.round(preview.angleDeg) })}
         </span>
       )}
