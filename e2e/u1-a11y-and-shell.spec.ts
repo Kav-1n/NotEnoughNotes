@@ -51,6 +51,7 @@ const AXE_GROUPS: readonly (readonly [string, readonly AxeFixtureEntry[]])[] = [
       { hash: '#/__gallery/status/update-ready' },
       { hash: '#/__gallery/status/read-only' },
       { hash: '#/__gallery/status/another-tab' },
+      { hash: '#/__gallery/status/notice', portraitCore: true },
       { hash: '#/__gallery/status/storage-full', portraitCore: true },
     ],
   ],
