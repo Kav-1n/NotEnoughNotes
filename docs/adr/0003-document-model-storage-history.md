@@ -68,6 +68,7 @@ also its Yjs `guid`:
 > Amended 2026-12-06 (A4 F4): notebook entries may carry `recoveredFrom` (§10).
 > Amended 2026-12-07 (wave-3a amendments, B2 Amendment 6, T5): page entries may carry `bookmarkLabel`; `prefs`
 > gains `textDefaults`.
+> Amended 2026-12-07 (B9b/B11v rulings): `lib` gains the additive `smartViews` map (B9b); `lib` stays schema 1.
 
 Raw Yjs types are visible only in `model`, `storage`, `sync`, `engine` and `features/text` (ADR-0002 §2). All other
 code uses the accessors. **Every value read from a doc is untrusted** (it may come from a buggy or newer device):
@@ -83,6 +84,10 @@ accessors validate and fall back to defaults, and never throw on bad data.
   conflict-free "last modified". A copy made by remote-purge recovery also carries `recoveredFrom` (the old
   notebook id, §10).
 - `tags: Y.Map<tagId, Y.Map>`: `name`, `color`, `order`.
+- `smartViews: Y.Map<smartViewId, Y.Map>` (B9b, `LIB-5`; additive, so `lib` stays schema 1): `name`, `order`,
+  `createdAt`, `tags` (`Y.Map<tagId, true>`), `tagMode` (`any`/`all`), `starred` (`true`/`false`/`null`),
+  `dateField` (`edited`/`created`/`null`), `datePreset` (`today`/`last7d`/`last30d`/`custom`/`null`), `dateFrom`
+  and `dateTo` (`YYYY-MM-DD` or `null`). A Smart View is a saved filter only: deleting it never touches notebooks.
 - **Trash fields** (folders and notebooks here; pages and recordings in `nb:`): `deletedAt?` (HLC, soft delete) and
   the purge marker `purgedAt?` (HLC) with `purgeOf?` (the `deletedAt` value the purge acted on). A purged entry stays
   as a hidden tombstone of about 100 bytes (§10, ADR-0004 §10).
@@ -381,6 +386,7 @@ downloads; persistence status; tutorial progress on this device.
 > Amended 2026-12-06 (A4 F15): copy with new ids rewrites notebook and page ids and keeps recording ids.
 > Amended 2026-12-07 (B2w rulings): `.nen` manifest `version: 1`, `totalBytes`, `omitted`; writer in
 > `features/export`.
+> Amended 2026-12-07 (B9b/B11v rulings): local version rows and blob GC (B11v V2, V3).
 
 - **Soft delete everywhere.** Deleting a notebook, folder, page or recording sets `deletedAt` (HLC). The item is
   hidden and listed in Trash for 30 days, and restore clears the field. Ink inside a page is hard-deleted
@@ -406,7 +412,9 @@ downloads; persistence status; tutorial progress on this device.
 - When a pull moves to Trash an item this device changed in the last 7 days, the app says so once ("<title> was
   moved to Trash on another device", **Restore**).
 - **Versions (P1):** when a notebook closes after changes, and at most every 10 minutes, the app stores a local
-  snapshot of all its docs in `versions` (the last 20, plus one per day for 7 days). **Restoring creates a copy**
+  snapshot of all its docs in `versions` (the last 20, plus one per day for 7 days). A row holds every doc's V2
+  state in one `Blob` with an index of offsets and SHA-256s, plus the blob hashes it references; rows are immutable,
+  and blob GC reads every row's hashes inside its own transaction (B11v V2, V3). **Restoring creates a copy**
   ("<title> (restored Dec 6, 3:40 PM)") with new ids, so restoring never overwrites anything. Drive snapshots are
   restored the same way (ADR-0004).
 - **`.nen` (one notebook) and `.nenbackup` (library, P1)** are ZIP files (`fflate`): `manifest.json` (`format`,
@@ -504,3 +512,6 @@ downloads; persistence status; tutorial progress on this device.
   `null` or `''` deletes; B2 Amendment 6); synced `prefs.textDefaults` (JSON LWW, B5 T5); device-only "toolbar UI
   state" means transient tool state (`tools.state`, `toolbar.puckCorner`), while the layout is synced `prefs.toolbar`
   (S1, B3-4).
+- 2026-12-07 · coordinator (B9b/B11v rulings) · §2, §10 · additive `lib.smartViews` map (B9b R4; `lib` stays
+  schema 1); a local version row holds its docs in one indexed `Blob`, rows are immutable, and blob GC scans
+  their hashes instead of halting while `versions` is non-empty (B11v V2, V3).

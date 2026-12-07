@@ -9,6 +9,46 @@
 
 Follow `docs/task-specs/_build-common.md` and `docs/task-specs/_feature-common.md`.
 
+## Coordinator rulings (2026-12-07; binding, they override the text below where it differs)
+
+- **R1 Route, not component state.** A Smart View is the library route `#/view/<viewId>`, a `Route` member
+  `{ kind: 'view'; viewId: string }` built exactly like `#/tag/<id>`: parse a non-empty decoded id (anything else
+  normalises to `#/`), format `#/view/${encodeURIComponent(viewId)}`, map it to `'library'` in `screenKindForRoute` (so
+  `isLibraryFamilyRoute` holds and the Editor's Back returns to the view), and send `back()` from a view to `#/` as
+  tag, starred, recent and trash do. Named exception: B9b edits `src/app/router/routes.ts`, `router.ts` and
+  `router.test.ts` only for this member. Router tests: parse and format round trip with percent-encoding, an empty id
+  normalises, Back from a view, and Editor Back to a view. Reload and deep links then work as they do for tags. There
+  is no `activeSmartViewId` state: sidebar rows navigate to the route and carry `aria-current="page"` when it matches,
+  and choosing a built-in view, folder or tag simply navigates away. The coordinator has amended ADR-0002 §4, `ia.md`
+  §1.1 and the routes line of `01-library.md`.
+- **R2 Missing view.** An unknown or deleted id (a deep link, or a delete on another device while the view is open)
+  renders U1's `EmptyState` (`library.smartViewMissingTitle`, `library.smartViewMissingBody`, action **All notebooks**
+  to `#/`) and updates live if the view arrives by sync. It never redirects on its own. Deleting the open view on this
+  device navigates to `#/` with `replace: true`.
+- **R3 Marked blocks.** B9b writes its own fenced `// region B9b` … `// endregion B9b` blocks (as many small ones as
+  needed) in `src/model/library.ts`, `src/model/index.ts`, `src/model/accessors.test.ts`,
+  `src/app/library/Sidebar.tsx` and `src/app/library/index.tsx`, plus the import lines those blocks need. The note
+  lists every block and its purpose. `en.ts` uses the empty `// region B9b` block that the coordinator adds after B9
+  merges. `LibraryChange.smartViews` is a required field (only `library.ts` builds a `LibraryChange`).
+- **R4 Schema.** Confirmed: `CURRENT_SCHEMA.lib` stays `1` and `smartViews` is an additive top-level map (the
+  coordinator has amended ADR-0003 §2). Reading never writes: `doc.getMap('smartViews')` creates no update, and
+  nothing is written while `isReadOnly('lib')`. Every field falls back to its default on bad data. A filter with no
+  active predicate (possible only from another device or a bug, because Save needs one) matches every active notebook.
+  Tag ids that no longer name a live tag are kept, evaluated as stored, and shown in the sheet as a removable chip
+  (`library.smartViewDeletedTag`). Nothing is rewritten automatically.
+- **R5 Dates.** `nowMs` comes from `services.clock.now()`. Relative presets are re-evaluated when the local date
+  changes while the app is open: on `visibilitychange` to visible and at the next local midnight (one timer, cleared on
+  unmount). `dateFrom` and `dateTo` are stored only as valid `YYYY-MM-DD` strings (otherwise `null`), and both bounds
+  are inclusive.
+- **R6 Writes.** Confirmed: every create, update, move and delete goes through B9's `commit(label, write)` helper, so
+  library undo, redo and sync behave as they do for folders and tags. Undo labels are new `en.ts` keys.
+- **R7 Backups.** B11v's `.nenbackup` import copies Smart Views through `library.smartViews` (remapping tag ids). Keep
+  the accessor shape stable and document it in the note.
+- **R8 Tests.** Use the repo's real Playwright projects: `e2e/b9b-smart-views.spec.ts` runs on the default projects
+  (webkit-landscape, webkit-portrait, chromium-landscape), and the 320 pt overflow check is a separate test tagged
+  `@layout` (it runs in webkit-split and webkit-slim). Focused single-spec runs need no queue. The gate is one full CI
+  through `scripts/ci-slot.sh -p 5893`.
+
 ## Goal
 
 Build **Smart Views** (`LIB-5` P1 Smart Views half; Quick Note is B9's): saved library filters combining `#tag`
@@ -38,12 +78,12 @@ a Sidebar section and result view that reuse B9's grid/list layout, sort, and ba
   - `src/model/library.ts`, `src/model/index.ts`, and `src/model/accessors.test.ts` (adding `LibrarySmartViewsApi`,
     `SmartViewRecord`, `SmartViewFilter`, `CreateSmartViewInput`, `SmartViewPatch`, and `LibraryChange.smartViews`).
   - `src/app/library/Sidebar.tsx` and `src/app/library/index.tsx` (mounting the Smart Views sidebar section beneath
-    built-in views and routing active Smart View selection, header actions, and filtered notebooks into B9's
-    collection view) `(coordinator: confirm)`.
+    built-in views and feeding the `#/view/<viewId>` route's Smart View, header actions, and filtered notebooks into
+    B9's collection view; R1, R3).
   - `src/ui/strings/en.ts` (`// region B9b` block; every key must carry a `// src:` citation comment).
 - `e2e/b9b-smart-views.spec.ts`; `docs/notes/B9b.md`.
-- **Not B9b's:** any other file in `src/app/library/**`; `src/app/router/**`; `src/storage/**`; `src/sync/**`;
-  `src/engine/**`; `src/features/**`; `package.json` or lockfiles.
+- **Not B9b's:** any other file in `src/app/library/**`; `src/app/router/**` (except R1); `src/storage/**`;
+  `src/sync/**`; `src/engine/**`; `src/features/**`; `package.json` or lockfiles.
 
 ## Deliverables
 
@@ -51,8 +91,8 @@ a Sidebar section and result view that reuse B9's grid/list layout, sort, and ba
 
 - **Top-level map in `lib`:** `doc.getMap<unknown>('smartViews')` (`Y.Map<smartViewId, Y.Map<unknown>>`).
   `CURRENT_SCHEMA.lib` remains `1`: `smartViews` is an additive top-level `Y.Map` initialized on demand by `libraryOf`,
-  so v1 readers ignore it while `DocStore` preserves unknown maps and keys byte-for-byte (`D3`, `D4`)
-  `(coordinator: confirm)`.
+  so v1 readers ignore it while `DocStore` preserves unknown maps and keys byte-for-byte (`D3`, `D4`;
+  R4).
 - **Per-field CRDT layout (`SmartViewRecord`):** Each `smartViews.get(id)` entry is a `Y.Map<unknown>` storing fields
   as separate keys so concurrent edits on two devices (e.g. rename on Device A vs tag or order update on Device B)
   merge per-field without clobbering each other:
@@ -117,15 +157,11 @@ a Sidebar section and result view that reuse B9's grid/list layout, sort, and ba
 
 ### 3. Sidebar section, result view & B9 seam (`src/app/library/smartViews/`, `01-library.md` §3)
 
-- **B9 seam (`Sidebar.tsx` and `index.tsx` `// B9b` blocks) `(coordinator: confirm)`:**
+- **B9 seam (`Sidebar.tsx` and `index.tsx` `// B9b` blocks; R1, R3):**
   - In `src/app/library/Sidebar.tsx`, immediately beneath the built-in views list (`All notebooks`, `Starred`,
     `Recent`, `Trash`) per `01-library.md` §3 item 3 (*"custom saved tag/date views list beneath Smart Views"*), render
     `<SmartViewsSidebarSection />`.
-  - Active Smart View selection is held as `activeSmartViewId: string | null` in `LibraryView` (cleared whenever the
-    user selects a built-in sidebar view, folder, or `#tag`, and switching the route to `#/` if currently on
-    `#/starred`, `#/recent`, `#/trash`, or `#/tags/:tag` before activating the Smart View so U1's `src/app/router/`
-    stays untouched). If the active Smart View is deleted locally or by remote sync, reset `activeSmartViewId` to
-    `null` (`All notebooks`).
+  - The active Smart View is the route `#/view/<viewId>` (R1); a missing id renders the R2 empty state.
 - **Sidebar section (`SmartViewsSidebarSection.tsx`):**
   - Header row with `t('library.smartViewsHeading')` (`Smart Views`) and a `44×44 pt` `IconButton` (`icon="plus"`,
     `aria-label={t('library.newSmartView')}`, disabled when `readOnly`), opening `SmartViewSheet` in create mode.
@@ -207,16 +243,17 @@ a Sidebar section and result view that reuse B9's grid/list layout, sort, and ba
   - Live snapshot reactivity: creating or tagging a notebook in `lib` updates `SmartViewsSidebarSection` match counts
     and the active Smart View list without loading any `nb:` doc (`vi.spyOn(services.docStore, 'open')` not called).
   - Read-only `lib` (`D4`) disables create/edit/rename/delete; `axe` 0 violations on `SmartViewSheet` and sidebar rows.
-- **Playwright (`e2e/b9b-smart-views.spec.ts` on `ipad-landscape`, `ipad-portrait`, and 320 pt Split View):**
+- **Playwright (`e2e/b9b-smart-views.spec.ts`, projects per R8):**
   - Create a Smart View filtering by `#tag` + `Starred only` + `Last 7 days`, verify the live count and filtered
     cards, create a new matching notebook and verify it appears automatically, edit and rename the Smart View, reload
-    offline and verify persistence in IndexedDB, then delete the Smart View and verify the underlying notebooks remain
-    in `All notebooks`. Verify zero horizontal overflow at 320 pt width (F2).
+    offline on `#/view/<id>` and verify persistence, then delete the Smart View and verify the underlying notebooks
+    remain in `All notebooks`. Open `#/view/<unknown id>` and verify the R2 empty state.
+  - A separate `@layout` test verifies zero horizontal overflow at 320 pt width (F2, R8).
 
 ## Out of scope
 
 - Full-text or handwriting query predicates inside Smart Views (search is `B10`).
-- Modifying U1's router (`src/app/router/**`) or opening per-notebook `nb:` / `pg:` documents during evaluation.
+- Router changes beyond R1, or opening per-notebook `nb:` / `pg:` documents during evaluation.
 
 ## Acceptance checklist
 
@@ -226,12 +263,13 @@ a Sidebar section and result view that reuse B9's grid/list layout, sort, and ba
       Vitest suite (`UTC`, `America/Los_Angeles`, `Asia/Tokyo`, `Pacific/Auckland`).
 - [ ] Create, edit, rename, and delete UI works across iPad portrait, landscape, and 320 pt Split View with 44×44 pt
       targets and 0 `axe` violations.
-- [ ] Scoped lint, `tsc --noEmit`, Vitest, and `e2e/b9b-smart-views.spec.ts` (via `scripts/ci-slot.sh -p 5893`) pass.
+- [ ] `scripts/check-changed.sh` passes while building, and one full CI through `scripts/ci-slot.sh -p 5893` passes
+      (R8).
 
 ## Hand-off extras (`docs/notes/B9b.md`)
 
-- Record the exact `// B9b` seam lines touched in `Sidebar.tsx`, `index.tsx`, and `src/model/library.ts`, the new
-  `en.ts` keys added, and any visual polish notes for **V1**.
+- Record the exact `// B9b` seam lines touched in `Sidebar.tsx`, `index.tsx`, and `src/model/library.ts`, the R1
+  router lines, the new `en.ts` keys added, and any visual polish notes for **V1**.
 
 ## Wave-1 / Wave-2 / Wave-3a names used
 
