@@ -134,6 +134,12 @@ TARGETS: list[tuple[str, str, str, int, int, float | None]] = [
     ("D2f-library-trash-del-confirm-1180x820.png","library.html",      "?theme=light&state=trash-delete-confirm",    1180,  820, None),
     ("D2f-library-small-states-1180x820.png",     "library.html",      "?theme=light&state=small-states",            1180,  820, None),
     ("D2f-editor-pdf-dark-1180x820.png",          "editor.html",       "?theme=dark&state=pdf",                      1180,  820, 90.0),
+
+    # Round 2 F1 & F2 Additions (4)
+    ("D2f-editor-writing-light-1024x768.png",     "editor.html",       "?theme=light&state=writing",                 1024,  768, 90.0),
+    ("D2f-editor-writing-light-1133x744.png",     "editor.html",       "?theme=light&state=writing",                 1133,  744, 90.0),
+    ("D2f-library-search-light-320x820.png",      "library.html",      "?theme=light&state=search",                   320,  820, None),
+    ("D2f-library-small-states-light-320x820.png","library.html",      "?theme=light&state=small-states",             320,  820, None),
 ]
 
 WEBKIT_CROSSCHECK = [
@@ -166,9 +172,11 @@ AUDIT_JS = r"""
   }
 
   function isClippedByScrollAncestor(el, rect) {
+    let isOverlay = false;
     let p = el.parentElement;
     while (p && p !== document.body && p !== document.documentElement) {
       const st = window.getComputedStyle(p);
+      if (st.position === "fixed" || st.position === "sticky") isOverlay = true;
       if (st.overflowY === "auto" || st.overflowY === "scroll" || st.overflowY === "hidden" ||
           st.overflow === "auto" || st.overflow === "scroll" || st.overflow === "hidden") {
         const pr = p.getBoundingClientRect();
@@ -178,6 +186,10 @@ AUDIT_JS = r"""
         }
       }
       p = p.parentElement;
+    }
+    // Normal document-flow items straddling the bottom fold of a scrollable page are viewport-clipped vertically
+    if (!isOverlay && rect.bottom > vh + 1 && rect.left >= 0 && rect.right <= vw) {
+      return true;
     }
     return false;
   }
@@ -219,9 +231,17 @@ AUDIT_JS = r"""
     // Skip off-screen unfocused skip links
     if (el.classList.contains("nen-skip-link") && document.activeElement !== el) continue;
     const r = el.getBoundingClientRect();
-    // Skip controls completely scrolled outside viewport
-    if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
+    // Skip controls completely scrolled outside viewport vertically (never skip horizontal clipping!)
+    if (r.bottom <= 0 || r.top >= vh) continue;
     const clipped = isClippedByScrollAncestor(el, r);
+    let isOverlay = false;
+    let cur = el;
+    while (cur && cur !== document.body) {
+      const pos = window.getComputedStyle(cur).position;
+      if (pos === "fixed" || pos === "sticky") { isOverlay = true; break; }
+      cur = cur.parentElement;
+    }
+    const bottomFold = !isOverlay && document.documentElement.scrollHeight > vh + 1 && r.bottom > vh - 20;
     const label = (el.getAttribute("aria-label") || el.textContent || el.tagName).trim().replace(/\s+/g, " ").slice(0, 44);
     hits.push({
       label,
@@ -231,7 +251,8 @@ AUDIT_JS = r"""
       bottom: r.bottom,
       width: r.width,
       height: r.height,
-      clipped
+      clipped,
+      bottomFold
     });
   }
 
@@ -314,10 +335,12 @@ def audit_geometry(audit: dict, min_canvas_pct: float | None) -> tuple[list[str]
         w, ht = h["width"], h["height"]
         l, t, r, b = h["left"], h["top"], h["right"], h["bottom"]
         clipped = h.get("clipped", False)
+        bottom_fold = h.get("bottomFold", False)
         if w < MIN_HIT - eps or ht < MIN_HIT - eps:
             errors.append(f"hit<44 '{lbl}' ({w:.1f}x{ht:.1f})")
         if not clipped:
-            if l < EDGE_BAND - eps or t < EDGE_BAND - eps or r > vw - EDGE_BAND + eps or b > vh - EDGE_BAND + eps:
+            bottom_bad = (not bottom_fold) and (b > vh - EDGE_BAND + eps)
+            if l < EDGE_BAND - eps or t < EDGE_BAND - eps or r > vw - EDGE_BAND + eps or bottom_bad:
                 errors.append(
                     f"edge-band '{lbl}' [{l:.1f},{t:.1f},{r:.1f},{b:.1f}] vs [{EDGE_BAND:.0f},{EDGE_BAND:.0f},{vw-EDGE_BAND:.0f},{vh-EDGE_BAND:.0f}]"
                 )

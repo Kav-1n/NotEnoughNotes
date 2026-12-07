@@ -41,11 +41,35 @@
     }
 
     @media (max-width: 743px) {
+      .settings-stage {
+        padding: 48px 12px 24px;
+      }
       .settings-window {
         grid-template-columns: 1fr;
       }
       .settings-nav { display: none; }
       .mobile-back-btn { display: inline-flex !important; }
+      .settings-detail-head {
+        padding: 10px 14px;
+        flex-wrap: wrap;
+      }
+      .settings-detail-body {
+        padding: 14px 12px 20px;
+      }
+      .nen-list-row {
+        flex-wrap: wrap;
+        padding: 10px 12px;
+      }
+      .nen-segmented {
+        max-width: 100%;
+        flex-wrap: wrap;
+      }
+      .test-pad-head {
+        flex-wrap: wrap;
+      }
+      .license-row {
+        flex-wrap: wrap;
+      }
     }
 
     .mobile-back-btn { display: none !important; }
@@ -258,13 +282,13 @@
       <!-- Left Master Navigation -->
       <nav class="settings-nav" aria-label="Settings sections">
         <div class="settings-nav-title">Settings</div>
-        <button class="settings-nav-item nen-focusable" data-hit id="snav-general"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-sun"/></svg></span><span>General &amp; Appearance</span></button>
-        <button class="settings-nav-item nen-focusable" data-hit id="snav-pencil"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#cg-pencil-only"/></svg></span><span>Pencil &amp; Touch</span></button>
+        <button class="settings-nav-item nen-focusable" data-hit id="snav-general"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-sun"/></svg></span><span>General &amp; appearance</span></button>
+        <button class="settings-nav-item nen-focusable" data-hit id="snav-pencil"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#cg-pencil-only"/></svg></span><span>Pencil &amp; touch</span></button>
         <button class="settings-nav-item nen-focusable" data-hit id="snav-gestures"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-hand"/></svg></span><span>Gestures</span></button>
-        <button class="settings-nav-item nen-focusable" data-hit id="snav-toolbar"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-dock"/></svg></span><span>Toolbar &amp; Presets</span></button>
-        <button class="settings-nav-item nen-focusable" data-hit id="snav-sync"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-cloud-check"/></svg></span><span>Sync &amp; Storage</span></button>
-        <button class="settings-nav-item nen-focusable" data-hit id="snav-hwr"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-sparkles"/></svg></span><span>Handwriting Search</span></button>
-        <button class="settings-nav-item nen-focusable" data-hit id="snav-help"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-circle-question-mark"/></svg></span><span>Gestures &amp; Shortcuts</span></button>
+        <button class="settings-nav-item nen-focusable" data-hit id="snav-toolbar"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-dock"/></svg></span><span>Toolbar &amp; presets</span></button>
+        <button class="settings-nav-item nen-focusable" data-hit id="snav-sync"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-cloud-check"/></svg></span><span>Sync &amp; storage</span></button>
+        <button class="settings-nav-item nen-focusable" data-hit id="snav-hwr"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-sparkles"/></svg></span><span>Handwriting search</span></button>
+        <button class="settings-nav-item nen-focusable" data-hit id="snav-help"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-circle-question-mark"/></svg></span><span>Gestures &amp; shortcuts</span></button>
         <button class="settings-nav-item nen-focusable" data-hit id="snav-about"><span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="17" height="17"><use href="#ic-info"/></svg></span><span>About</span></button>
       </nav>
 
@@ -398,7 +422,7 @@
                   <span class="nen-list-title">Export readable PDFs to Google Drive</span>
                   <span class="nen-list-sub">Saves readable PDF copies in your NotEnoughNotes folder on Drive</span>
                 </div>
-                <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Export PDFs</button>
+                <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Export PDF backups</button>
               </div>
               <div class="nen-list-row">
                 <div class="nen-list-text">
@@ -525,7 +549,7 @@
               </div>
               <span class="nen-status-pill-compact" style="background:var(--bg-selected);color:var(--text-accent);font-family:var(--font-note-mono);">Version 1.0.0 · iPadOS 27</span>
               <p style="margin:4px 0 0;max-width:460px;font-size:var(--text-subhead-size);color:var(--text-secondary);">
-                Calm, offline-first handwriting &amp; PDF notes backed by your own Google Drive. Free, private, and built for Apple Pencil.
+                Calm handwriting &amp; PDF notes that work without a connection and back up to your own Google Drive. Free, private, and built for Apple Pencil.
               </p>
               <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center;">
                 <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Reopen Welcome notebook</button>
@@ -541,7 +565,7 @@
                   <span class="license-badge">MIT</span>
                 </div>
                 <div class="license-row">
-                  <div><strong style="font-size:var(--text-subhead-size);">Yjs &amp; TipTap</strong><div style="font-size:var(--text-caption-size);color:var(--text-secondary);">Conflict-free CRDT sync &amp; rich text · v13.6.33 / v3.35.1</div></div>
+                  <div><strong style="font-size:var(--text-subhead-size);">Yjs &amp; TipTap</strong><div style="font-size:var(--text-caption-size);color:var(--text-secondary);">Automatic multi-device merging &amp; rich text · v13.6.33 / v3.35.1</div></div>
                   <span class="license-badge">MIT</span>
                 </div>
                 <div class="license-row">
@@ -593,9 +617,9 @@
       var st = document.documentElement.getAttribute("data-state") || "gestures";
       var map = {
         gestures: { nav: "snav-gestures", title: "Gestures" },
-        sync: { nav: "snav-sync", title: "Sync & Storage" },
-        "sync-off": { nav: "snav-sync", title: "Sync & Storage" },
-        "sign-out-confirm": { nav: "snav-sync", title: "Sync & Storage" },
+        sync: { nav: "snav-sync", title: "Sync & storage" },
+        "sync-off": { nav: "snav-sync", title: "Sync & storage" },
+        "sign-out-confirm": { nav: "snav-sync", title: "Sync & storage" },
         about: { nav: "snav-about", title: "About" }
       };
       var cur = map[st] || map.gestures;

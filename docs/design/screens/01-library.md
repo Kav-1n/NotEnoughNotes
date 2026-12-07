@@ -65,13 +65,13 @@ The Library is the calm home for all notebooks, nested folders, `#tags`, Starred
     6. **Import `.nen` notebook** (`file-archive`, `ADR-0003 §10`)
 
 ### 4.2 Folder Tiles (`FolderTile`), Notebook Cards (`NotebookCard`) & Per-Notebook Badges (`R2c`, `R2h`)
-- **Folder Tiles Row:** Appears above notebooks whenever the current folder has child folders (`min-height: 60 pt`, tinted folder badge, name, item count, trailing chevron with `margin-inline-start`). Supports drag-and-drop drop-target outline (`2px dashed border.accent` + `bg.selected`). Deleting a folder opens a confirmation dialog (*"Move '{folder}' and its {count} notebooks to Trash?"*).
+- **Folder Tiles Row:** Appears above notebooks whenever the current folder has child folders (`min-height: 60 pt`, tinted folder badge, name, item count, trailing chevron with `margin-inline-start`). Supports drag-and-drop drop-target outline (`2px dashed border.accent` + `bg.selected`). Deleting a folder opens a confirmation dialog (`Move "{folder}" and its {count} notebooks to Trash?` / `Move "{folder}" and its 1 notebook to Trash?` / `Move "{folder}" to Trash?` with button **`Move to Trash`**).
 - **Notebook Cards (`3:4` concentric preview):**
   - Renders miniature live page 1 or custom colored cover with subtle spine crease (`radius.sm` inside `radius.lg` card with `8 pt` padding). All icons use the standardized `iconography.md` stroke weight (`1.75` at 20px, `2.0` at 16px).
   - **Per-Notebook Status Badges (`icon + text`, full opacity `1.0`, never color alone — `R2c`):**
     1. **Read-only newer schema** (`lock` + `"Update to edit"` in `status.info`): tooltip/banner `"Update NotEnoughNotes to edit this notebook"`.
     2. **Newer sync format** (`refresh-cw` + `"Update to sync"` in `status.warning`): tooltip/row `"Update NotEnoughNotes to sync this notebook"`.
-    3. **Quarantined file** (`triangle-exclamation-point` + `"Sync issue"` in `status.danger`): popover explains part of the notebook couldn't download cleanly, nothing on this iPad was lost, and offers **Retry now**.
+    3. **Quarantined file** (`triangle-exclamation-point` + `"Sync issue"` in `status.danger`): popover displays `Part of "{title}" couldn't sync cleanly` and `Nothing on this iPad was lost. NotEnoughNotes will retry automatically.` with **`Retry now`**.
     4. **Recovered item (`R2h`):** Library items named **`"Recovered {title}"`**, **`"Recovered notebook"`**, or **`"Recovered recording – {date}"`** display a one-time `Recovered` badge (`cloud-backup` + `"Recovered"`, `status.info`) and a single dismiss action **`Keep`** (plus `Move to folder…`).
   - Footer: `headline` title (max 2 lines), `footnote` metadata (`"8 pages · 12m ago"`), tag chips (up to 2 visible + `+N`), quiet sync icon, and an explicit **`44×44 pt` `ellipsis` Menu Button** (Rename dialog, Star/Unstar, Edit tags popover, Move to folder…, Duplicate, Export PDF / `.nen`, Move to Trash).
 
@@ -79,9 +79,9 @@ The Library is the calm home for all notebooks, nested folders, `#tags`, Starred
 - **First-Run Empty Library (`R2j`):** Centered `EmptyState` (`notebook-pen`, *"Start your first notebook"*, primary **`New notebook`** CTA, and secondary **`Restore from Google Drive`** button entering existing `SYNC-2` sign-in for users who already have notes in Google Drive).
 - **Empty Folder:** Centered `EmptyState` (`folder-open` squircle, *"This folder is empty"*, *"Start a fresh notebook or import a PDF to begin writing."*, primary **`New notebook`** CTA + secondary **`Import PDF`**).
 - **Trash View (`#/trash`):**
-  - Calm notice bar at top: *"Items in Trash are permanently deleted after 30 days."* paired with **`Empty Trash`** (`nen-btn-danger`, opens destructive `Dialog` with initial focus on `Cancel`).
+  - Calm notice bar at top: *"Items in Trash stay recoverable here for 30 days. Deleting now moves their Google Drive files to Google Drive's trash for 30 more days."* paired with **`Empty Trash`** (`nen-btn-danger`, opens destructive `Dialog` with initial focus on `Cancel`).
   - Each trashed card displays a full-opacity tabular countdown pill (`"28 days left"` in `status.warning` or `"3 days left"` in `status.danger` at ≤ 3 days — never dimmed by card opacity!) and explicit 1-tap **`Restore`** and **`Delete now`** buttons (`44×44 pt`, showing visible text **`"Delete now"`** at `≥ 744 pt`, `D3 33`).
-  - **Single-Item Delete Now Confirmation (`R2k`):** `Dialog` (`role="alertdialog"`, initial focus on `Cancel`): *"Delete '{title}' permanently?"* / *"This removes it from this iPad and moves its files to Google Drive Trash."* (`Delete now` / `Cancel`).
+  - **Single-Item Delete Now Confirmation (`R2k`, ADR-0004 §10):** `Dialog` (`role="alertdialog"`, initial focus on `Cancel`): *"Delete \"{title}\" permanently?"* / *"This removes it from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days."* (`Delete now` / `Cancel`).
   - **Restore Toast (`R2k`, `R11`):** Shows *"Restored to {folder}"* when its original folder exists, or *"Restored to Library because its folder was deleted"* when its folder is gone.
   - **Moved to Trash on Another Device (`R2d`):** One-time toast *"{title} was moved to Trash on another device"* with **`Restore`** (`≥ 8 s`, pauses on hover/focus; permanent path: Trash).
 

@@ -36,7 +36,7 @@ Each principle pairs a clear design intent with a concrete one-line test any des
 
 7. **Respect the Hand, Respect the Window**  
    *Design continuously for iPadOS 26/27 freeform windows (320 pt to 1366+ pt) and both dominant hands.* Reserve top-left `72×44 pt` for window controls, bottom `≥ 24 pt` for the Home indicator, place corner overlays (page pill, Focus exit puck, audio controls) on the **non-writing side** (bottom-left for right-handed default; bottom-right for left-handed), and open popovers away from the writing wrist while keeping toolbar dock edge the user's choice.  
-   **Reviewer test:** *Resize the viewport smoothly from 320 pt to 1366 pt and toggle Left-Handed mode—do zero controls clip, overlap window traffic lights, or sit under the writing palm?*
+   **Reviewer test:** *Run `python -B docs/design/tools/gate_d2f_layout.py` (sweeps `320–1440 pt` step 4, every `toolbar-rows.json` threshold ±1, all real iPad widths & vertical dock heights, and every mockup state across `320–1366 pt`) and toggle Left-Handed mode—do zero controls clip, overflow, overlap window traffic lights, or sit under the writing palm?*
 
 ---
 
@@ -45,6 +45,7 @@ The HTML mockups in `docs/design/mockups/` include visual staging helpers that e
 1. Faux iPadOS window traffic lights (`.ipad-traffic-lights`, `aria-hidden="true"` in mockups — real iPadOS draws window controls; only keep the `72×44 pt` clearance inset).
 2. Fixed `px` font sizes or self-tagged `[data-hit]`/`[data-chrome]` test shortcuts (U1 tests every interactive element and every fixed/sticky/absolute chrome surface).
 3. Reflowing page text or app-like headers drawn inside paper (the page is a fixed LTR coordinate space that scales uniformly).
+4. Multiple `<h1>` elements across hidden board views: multi-state mockup boards (`library.html`, `sync.html`, `states.html`) hold several view sections in one HTML file, each with its own `<h1>` (only one view is displayed at a time); every shipped screen renders **one `<h1>`**.
 
 ---
 
@@ -58,6 +59,7 @@ The HTML mockups in `docs/design/mockups/` include visual staging helpers that e
 | [`iconography.md`](./iconography.md) | Verified **Lucide v1.88.0** (ISC) icon mapping, optical rules, custom glyph catalog, and brand asset specs. |
 | [`components.md`](./components.md) | Complete component inventory (29 D1 components across 6 groups + 6 D2 additions): anatomy, sizes, states, tokens, and accessibility rules. |
 | [`ia.md`](./ia.md) | Information architecture (Mermaid sitemap), hash routes & presentation rules, width-class layout rules, screen inventory, 13-state system catalogue, accessibility, motion, voice/tone, and complete English string table (`src/ui/strings/en.ts`). |
+| [`toolbar-rows.json`](./toolbar-rows.json) | Single source of truth for editor toolbar rows across `320–1366+ pt` widths and `dock=left\|right` vertical heights (`F1`). |
 | [`screens/*.md`](./screens/) | 12 engineering-ready screen & surface specs (`01-library.md` through `12-help-splash.md`) with pt measurements, PRD IDs, states, 1-tap gesture parity, keyboard/VoiceOver behavior, and edge cases. |
 | [`mockups/`](./mockups/) | Self-contained, zero-network D2 HTML/CSS mockups (`index.html`, `kit.css`, `kit.js` with inline Lucide v1.88.0 + custom glyph sprite, vendored OFL 1.1 `latin` WOFF2 `fonts/`, and 11 interactive screen pages). |
 | [`brand/app-icon.svg`](./brand/app-icon.svg) | Original `1024×1024` opaque iOS/iPadOS app icon master (stacked notebook + lavender ink flourish + Apple Pencil). |
@@ -72,6 +74,7 @@ The HTML mockups in `docs/design/mockups/` include visual staging helpers that e
 | [`tools/shoot.py`](./tools/shoot.py) | Python Playwright script rendering the D1 specimen into `docs/design/shots/` (each PNG < 400 KB). |
 | [`tools/shoot_d2.py`](./tools/shoot_d2.py) | Python Playwright Chromium + WebKit script rendering all D2/D2f screenshots into `docs/design/shots/` while enforcing zero network, zero overflow, ≥ 44×44 hit targets across all visible interactive elements, 20 pt edge-band & 72×44 window-controls clearance, and honest fixed-chrome canvas %. |
 | [`tools/axe_d2f.py`](./tools/axe_d2f.py) | Python Playwright + `axe-core` runner checking WCAG 2.0/2.1/2.2 A & AA on every mockup state in Light & Dark themes (zero critical, zero serious violations). |
+| [`tools/gate_d2f_layout.py`](./tools/gate_d2f_layout.py) | Real clipping, `toolbar-rows.json` parity, non-jitter, vertical dock, and full state × width matrix overflow gate (`320–1440 pt`). |
 | [`shots/*.png`](./shots/) | Verified visual snapshots: 6 D1 specimen shots + D2/D2f screen/state shots (`D2-*.png`, `D2f-*.png`). |
 | [`reference/visual-direction.png`](./reference/visual-direction.png) | Binding user visual direction reference. |
 
@@ -89,5 +92,8 @@ python docs/design/tools/contrast.py
 python docs/design/tools/shoot_d2.py
 
 # 3. Run axe-core WCAG 2.2 AA audit on every mockup state (light & dark)
-python docs/design/tools/axe_d2f.py
+python -B docs/design/tools/axe_d2f.py
+
+# 4. Run real clipping, toolbar-rows.json parity & state x width overflow gate
+python -B docs/design/tools/gate_d2f_layout.py
 ```

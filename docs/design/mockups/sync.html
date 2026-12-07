@@ -77,6 +77,13 @@
         left: 20px;
         top: 108px;
       }
+      .nen-list-row {
+        flex-wrap: wrap;
+        padding: 10px 12px;
+      }
+      .nen-sheet-foot {
+        flex-wrap: wrap;
+      }
     }
 
     .sync-kv-row {
@@ -105,14 +112,14 @@
         <header class="nen-sheet-head">
           <div style="display:flex;align-items:center;gap:10px;">
             <span class="nen-icon-badge" style="width:36px;height:36px;" aria-hidden="true"><svg class="ico" width="19" height="19"><use href="#ic-cloud-backup"/></svg></span>
-            <h1 class="nen-sheet-title" id="drive-connect-title">Back up with Google Drive</h1>
+            <h1 class="nen-sheet-title" id="drive-connect-title">Sync with your Google Drive</h1>
           </div>
           <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-x"/></svg></button>
         </header>
 
         <div class="nen-sheet-body">
           <p style="margin:0;color:var(--text-secondary);font-size:var(--text-callout-size);">
-            Keep your notebooks backed up and in sync across your iPads using your own Google Drive — free, private, and offline-first.
+            Keep your notebooks backed up and synced across iPads using your own Google Drive — free, private, and ready whenever you are offline.
           </p>
 
           <div style="display:flex;flex-direction:column;gap:10px;">
@@ -120,7 +127,7 @@
               <span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="18" height="18"><use href="#ic-folder-open"/></svg></span>
               <div>
                 <strong>Your own NotEnoughNotes folder</strong>
-                <span>Notebooks and exported PDFs live in a visible NotEnoughNotes folder inside your Google Drive.</span>
+                <span>Stored in a visible NotEnoughNotes folder in your Google Drive.</span>
               </div>
             </div>
 
@@ -128,26 +135,26 @@
               <span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="18" height="18"><use href="#ic-shield-check"/></svg></span>
               <div>
                 <strong>Only files this app creates</strong>
-                <span>NotEnoughNotes can only access its own folder — it can never read, list, or change your other Google Drive files.</span>
+                <span>Only accesses files this app creates — never your other Drive files.</span>
               </div>
             </div>
 
             <div class="connect-bullet">
               <span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="18" height="18"><use href="#ic-cloud-off"/></svg></span>
               <div>
-                <strong>Offline-first with no lost edits</strong>
-                <span>Every stroke is saved on this iPad right away and merges cleanly whenever you are back online.</span>
+                <strong>Works without a connection</strong>
+                <span>Keeps every change on this iPad right away and merges cleanly when you are back online.</span>
               </div>
             </div>
           </div>
 
           <div style="padding:10px 14px;border-radius:var(--radius-md);background:var(--bg-surface-subtle);">
-            <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">Setting up a new iPad? Signing in restores your notebooks automatically.</span>
+            <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">Create a notebook on this iPad, or sign in to restore notebooks already in your Google Drive.</span>
           </div>
         </div>
 
         <footer class="nen-sheet-foot" style="justify-content:space-between;flex-wrap:wrap;">
-          <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Not now</button>
+          <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Not now — keep on this iPad</button>
           <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
             <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-cloud-check"/></svg>
             <span>Connect Google Drive</span>
@@ -210,7 +217,7 @@
             <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-refresh-cw"/></svg>
             <span>Reconnect Google Drive</span>
           </button>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="flex:1;">Version history</button>
             <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="flex:1;">Sync settings</button>
           </div>
@@ -249,15 +256,8 @@
             Merge this iPad's notes into alex.chen@gmail.com's Google Drive?
           </p>
           <p style="margin:0;color:var(--text-secondary);font-size:var(--text-callout-size);">
-            This iPad was previously synced with <strong>maya.patel@gmail.com</strong>. If you merge, the 6 notebooks currently on this iPad will be uploaded to <strong>alex.chen@gmail.com</strong>'s Google Drive alongside any notebooks already there.
+            Nothing is deleted. Choosing Cancel keeps sync turned off.
           </p>
-          <div class="connect-bullet">
-            <span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="18" height="18"><use href="#ic-shield-check"/></svg></span>
-            <div>
-              <strong>Nothing is deleted</strong>
-              <span>Choosing Cancel keeps your notes safely on this iPad and lets you sign in with maya.patel@gmail.com instead.</span>
-            </div>
-          </div>
         </div>
 
         <footer class="nen-sheet-foot" style="justify-content:flex-end;">
@@ -345,15 +345,15 @@
             NotEnoughNotes needs access to its own Drive folder
           </p>
           <p style="margin:0;color:var(--text-secondary);font-size:var(--text-callout-size);">
-            Google Drive access was left unchecked on the sign-in screen. Check the permission box on the next step so NotEnoughNotes can back up its folder — it still cannot see any of your other Drive files.
+            It can only see files NotEnoughNotes creates, never the rest of your Drive.
           </p>
           <p style="margin:0;color:var(--text-secondary);font-size:var(--text-footnote-size);">
-            All your notebooks remain safely saved on this iPad.
+            All changes saved on this iPad.
           </p>
         </div>
 
-        <footer class="nen-sheet-foot" style="justify-content:space-between;">
-          <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Not now</button>
+        <footer class="nen-sheet-foot" style="justify-content:space-between;flex-wrap:wrap;">
+          <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Not now — keep on this iPad</button>
           <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
             <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-refresh-cw"/></svg>
             <span>Try again</span>
@@ -370,14 +370,14 @@
         <header class="nen-sheet-head">
           <div style="display:flex;align-items:center;gap:10px;">
             <span class="nen-icon-badge" style="width:36px;height:36px;background:var(--status-danger-bg);color:var(--status-danger);" aria-hidden="true"><svg class="ico" width="19" height="19"><use href="#ic-hard-drive"/></svg></span>
-            <h1 class="nen-sheet-title" id="storage-full-title">This iPad is out of storage</h1>
+            <h1 class="nen-sheet-title" id="storage-full-title">iPad storage is full</h1>
           </div>
           <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-x"/></svg></button>
         </header>
 
         <div class="nen-sheet-body">
           <p style="margin:0;color:var(--text-secondary);font-size:var(--text-callout-size);">
-            NotEnoughNotes couldn't save new pages or attachments because this iPad is full. Free up space below or export a copy of your current notebook right away.
+            NotEnoughNotes never deletes your notes to make room. Free space on this iPad, empty Trash, or export a notebook.
           </p>
 
           <div class="nen-list-card">
@@ -386,7 +386,7 @@
                 <span class="nen-icon-badge" style="background:var(--status-danger-bg);color:var(--status-danger);" aria-hidden="true"><svg class="ico" width="18" height="18"><use href="#ic-trash"/></svg></span>
                 <div class="nen-list-text">
                   <span class="nen-list-title">Empty Trash</span>
-                  <span class="nen-list-sub">Frees 184 MB across 3 deleted notebooks</span>
+                  <span class="nen-list-sub">184 MB across 3 deleted notebooks</span>
                 </div>
               </div>
               <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Empty Trash</button>
@@ -397,10 +397,10 @@
                 <span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="18" height="18"><use href="#ic-sparkles"/></svg></span>
                 <div class="nen-list-text">
                   <span class="nen-list-title">Remove handwriting model</span>
-                  <span class="nen-list-sub">Frees 58 MB · You can download it again anytime</span>
+                  <span class="nen-list-sub">58 MB on this iPad</span>
                 </div>
               </div>
-              <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Remove</button>
+              <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Remove handwriting model</button>
             </div>
 
             <div class="nen-list-row">
@@ -408,7 +408,7 @@
                 <span class="nen-icon-badge" aria-hidden="true"><svg class="ico" width="18" height="18"><use href="#ic-download"/></svg></span>
                 <div class="nen-list-text">
                   <span class="nen-list-title">Export notebook</span>
-                  <span class="nen-list-sub">Save a .nen file to iPad Files or external drive</span>
+                  <span class="nen-list-sub">NotEnoughNotes notebook (.nen)</span>
                 </div>
               </div>
               <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Export notebook</button>

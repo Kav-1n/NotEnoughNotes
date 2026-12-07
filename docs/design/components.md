@@ -32,12 +32,12 @@ Unless overridden below, every interactive control implements all 6 states ident
 ## Group 1 — Toolbar & Writing Tools
 
 ### 1.1 Floating Tool Capsule (`ToolbarCapsule`)
-- **Anatomy:** Single-row Lavender Glass pill housing 3 quiet sub-clusters separated by `1px × 20px` `border.subtle` hairlines: *(a) Core Writing Tools* (Pen, Highlighter, Eraser, Lasso, Shapes, Text), *(b) Favorites Presets* (3–6 slots), and *(c) History & Utility* (Undo, Redo, Pencil-Only toggle, Focus Mode, Overflow `ellipsis`). Subtle `grip-vertical` / `grip-horizontal` drag handle lets users dock to any edge.
+- **Anatomy:** Single-row Lavender Glass pill housing 3 quiet sub-clusters separated by `1px × 20px` `border.subtle` hairlines: *(a) Core Writing Tools* (Pen, Highlighter, Eraser, Lasso, Shapes, Text, Image), *(b) Quick Switch & Favorite Presets* (Previous tool + 1–4 slots), and *(c) History* (Undo, `8 pt` gap, Redo). Exact visible items, order, and drop thresholds across `320–1366+ pt` (and vertical dock heights `409–768+ pt`) are specified in [`toolbar-rows.json`](./toolbar-rows.json). Subtle drag handle lets users dock to any edge.
 - **Variants & Sizes:**
-  - **Docked Top / Bottom (horizontal):** `height: 52px` (`48px` at `compact` 320–506 pt), `padding: 4px`, `border-radius: 9999px` (`radius.2xl` concentric with `44px` buttons). Float `12–16 pt` below top safe area (clearing top-left `72×44 pt` window controls) or `≥ 24 pt` above bottom Home indicator.
-  - **Docked Left / Right (vertical rail):** `width: 52px`, `padding: 4px`, scrollable internally if height < 560 pt; default left edge for right-handed writers, right edge for left-handed writers (non-dominant thumb zone).
+  - **Docked Top / Bottom (horizontal):** `height: 52px` (`48px` at `compact` 320–506 pt), `padding: 4px` (`2px` at `compact`), `border-radius: 9999px` (`radius.2xl` concentric with `44px` buttons). Top row sits at `top: 20 pt, left: 80 pt, right: 20 pt` on `medium+` (clearing top-left `72×44 pt` window controls) and `top: 48 pt, left: 20 pt, right: 20 pt` at `compact`. On 3-island rows (`≥ 744 pt`), the Left slot keeps a deterministic width purely from viewport width so tool buttons never shift when sync state or title length changes.
+  - **Docked Left / Right (vertical rail):** `width: 52px`, `padding: 4px`, `top: 96 pt, bottom: 24 pt`, items chosen deterministically by viewport height from `toolbar-rows.json` (`verticalRows`) so zero buttons clip at any iPad height (`744–1024+ pt`).
   - **Focus Mode Corner Puck:** Collapses via `snappy` spring into a `44×44 pt` circular Lavender Glass puck (`radius.full`) showing the active tool icon + tiny ink color dot; single tap restores the capsule, long-press opens the Radial Quick Menu.
-- **States:** Default (Lavender Glass), Dragging-to-Dock (`scale(1.03)`, elevated `shadow.lg`, magnetic edge drop-zone outline in `border.accent`), Reduced-Transparency (opaque `reducedTransparency` tokens), High-Contrast (opaque + `1.5px` solid border).
+- **States:** Default (Lavender Glass), Dragging-to-Dock (`scale(1.03)`, elevated `shadow.lg`, magnetic edge drop-zone outline in `border.accent`), Reduced-Transparency (opaque `reducedTransparency` tokens), High-Contrast (opaque + `2px` solid border with `3px` pad so outer box size never shifts).
 - **Tokens:** `material.glass.*`, `shadow.*.glass`, `radius.full`, `size.toolbarHeight`, `zIndex.toolbar`.
 - **Accessibility:** `role="toolbar"`, `aria-label="Writing tools"`, `aria-orientation="horizontal" | "vertical"`, roving `tabindex` with Arrow keys; `⌘.` or 4-finger tap toggles Focus Mode with live announcement *"Focus mode on/off"*.
 
@@ -211,9 +211,10 @@ Unless overridden below, every interactive control implements all 6 states ident
 
 ### 5.1 Sync Status Indicator (`SyncStatusIndicator`, ADR-0004 §14)
 - **Anatomy:** Quiet, trustworthy interactive control (`min-height: 44px`, `radius.full`) following the exact ADR-0004 §14 state set (`off | syncing | synced | offline | reconnect | error`) with precedence **`error > reconnect > offline > syncing > synced`**.
-- **Presentation per Width Class (when signed in):**
-  - `≥ 860 pt` (Editor) / Library header & sidebar: text + icon chip (`padding: 0 12px`).
-  - `507–859 pt` (Editor): icon-only `44×44 pt` status button using a **distinct icon shape per state** (`cloud-check`, `refresh-cw`, `cloud-off`, `cloud-exclamation-point`, `triangle-exclamation-point`) with accessible name beginning with the state text (e.g. `"Synced, sync details"`).
+- **Presentation per Width Class (when signed in, matching [`toolbar-rows.json`](./toolbar-rows.json)):**
+  - `≥ 1366 pt` (`wide` Editor) / Library header & sidebar: full text + icon chip (`"Reconnect Google Drive"`, `"Sync needs attention"`, etc., `padding: 0 9px`).
+  - `912–1365 pt` (Editor): short text + icon chip (`"Synced"`, `"Syncing…"`, `"Offline"`, `"Reconnect"` with `aria-label="Reconnect, Google Drive"`, `"Sync issue"` with `aria-label="Sync issue, sync needs attention, sync details"`) so the full 1180 tool set fits with zero clipping.
+  - `507–911 pt` (Editor): icon-only `44×44 pt` status button using a **distinct icon shape per state** (`cloud-check`, `refresh-cw`, `cloud-off`, `cloud-exclamation-point`, `triangle-exclamation-point`) with accessible name beginning with the state text (e.g. `"Synced, sync details"`).
   - `compact` (`320–506 pt`): in Editor, no separate chip — the More button displays a badge for `reconnect` and `error` only (never `off` or `syncing`), and the first row of the More sheet shows the full state with its action. In Library header, icon-only `44×44 pt` status button.
   - `off` (not signed in): no chip anywhere in the editor; Settings → Sync shows `"Sync is off"` with a **Turn on sync** button.
 - **6 ADR-0004 §14 States (distinct icon + semantic color + exact string):**
@@ -287,7 +288,7 @@ Added during D2 screen architecture & mockup design to cover editor selection, t
 - **Accessibility:** `role="toolbar"`, `aria-label="Text formatting"`; tapping **Done** or `Escape` blurs `contenteditable` immediately so Pencil strokes never trigger iPadOS Scribble (`TXT-2`).
 
 ### D2.3 Floating Page Indicator Pill (`PageIndicatorPill`)
-- **Anatomy:** Calm, low-profile Lavender Glass capsule docked in the **non-writing bottom corner** (`bottom: 24px`, `left: 20px` for right-handed default; `right: 20px` for left-handed P1) displaying `panel-right` icon + tabular page position (`"<bdi>3</bdi> of <bdi>8</bdi>"`) and zoom readout when zoomed away from Fit-Width (`"· 140%"`). Single tap opens the `PageNavigator` popover/drawer, which also includes the Zoom stepper (`−` / `100%` / `+` / `Fit`); at `744–1023 pt` a `44×44 pt` 1-tap **Add page** button sits directly beside the pill. Hidden automatically in Focus Mode; protected by the palm guard (`data-pen-active`).
+- **Anatomy:** Calm, low-profile Lavender Glass capsule docked in the **non-writing bottom corner** (`bottom: 24px`, `left: 20px` for right-handed default; `right: 20px` for left-handed P1) displaying `panel-right` icon + tabular page position (`"<bdi>3</bdi> of <bdi>8</bdi>"`) and zoom readout when zoomed away from Fit-Width (`"· 140%"`). Single tap opens the `PageNavigator` popover/drawer, which also includes the Zoom stepper (`−` / `100%` / `+` / `Fit`); at `744–1087 pt` (per [`toolbar-rows.json`](./toolbar-rows.json)) a `44×44 pt` 1-tap **Add page** button sits directly beside the pill. Hidden automatically in Focus Mode; protected by the palm guard (`data-pen-active`).
 - **Sizes:** `min-height: 44px`, `min-width: 84px`, `padding: 0 14px`, `radius.full`.
 - **States:** Default, Active Scrolling, Navigator Open (`bg.selected` + `border.accent`), Focus-visible.
 - **Tokens:** `material.glass.*`, `typography.scale.caption`, `bg.selected`, `border.accent`, `size.touchMin`, `size.bottomSafeMin`, `size.edgeBand`, `zIndex.pageChrome`.
@@ -298,7 +299,7 @@ Added during D2 screen architecture & mockup design to cover editor selection, t
   - **Can't Save (`status.dangerBg` + `1.5px solid status.danger`, after 2 s of save errors):** `triangle-exclamation-point` + *"Changes aren't saving to this iPad"* + 1-tap **`Export notebook`** (from memory, ADR-0003 §5) + **`Retry`**. Writing stays active.
   - **Read-Only Newer Schema (`status.infoBg` + `1px solid status.info`):** `lock` + *"Update NotEnoughNotes to edit this notebook"* + **`Export PDF`**.
   - **Another Tab Updated (`status.infoBg` + `1px solid status.info`):** `refresh-cw` + *"NotEnoughNotes was updated in another tab"* + **`Reload`** (stays until reload).
-  - **Resume Recording (`status.warningBg` + `1px solid status.warning`):** `mic` + *"Recording paused when you switched apps"* + **`Resume recording`** + **`Dismiss`**.
+  - **Resume Recording (`status.warningBg` + `1px solid status.warning`):** `mic-off` + *"Recording paused when you left the app"* / *"Everything up to that point is saved."* + **`Resume recording`** + **`Dismiss`**.
   - **Update Available (Idle-only pill, Lavender Glass):** `refresh-cw` + *"Update ready"* + **`Reload`** + dismiss `×` (never shown mid-stroke or while recording audio, `APP-1`).
 - **Sizes:** Every inline action and dismiss control `≥ 44×44 pt`; stacks cleanly to 2 rows at `compact` (`320–506 pt`) without clipping.
 - **States:** Info, Warning, Danger, Idle Update Pill; zero modal scrim (never traps user).

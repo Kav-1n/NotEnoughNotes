@@ -24,7 +24,7 @@
       top: 20px;
       left: 80px;
       right: 20px;
-      height: var(--size-toolbar-height);
+      min-height: var(--size-toolbar-height);
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -33,11 +33,12 @@
     }
 
     .chrome-pill {
-      height: var(--size-toolbar-height);
+      min-height: var(--size-toolbar-height);
       padding: 4px;
       border-radius: var(--radius-full);
       display: inline-flex;
       align-items: center;
+      max-width: 100%;
     }
 
     .welcome-canvas {
@@ -219,6 +220,66 @@
       font-size: var(--text-footnote-size);
       color: var(--text-secondary);
     }
+
+    @media (max-width: 960px) {
+      .welcome-top-row {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .welcome-canvas {
+        padding-top: 148px;
+      }
+    }
+
+    @media (max-width: 743px) {
+      .ex-grid {
+        grid-template-columns: 1fr;
+      }
+      .ex-card.span-2 {
+        grid-column: auto;
+      }
+      .welcome-page {
+        padding: 20px 20px 26px 28px;
+      }
+      .install-bg-library {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 506px) {
+      .welcome-top-row {
+        top: 48px;
+        left: 20px;
+        right: 20px;
+        gap: 6px;
+      }
+      .welcome-tool-extra {
+        display: none !important;
+      }
+      .welcome-progress-pill {
+        flex-wrap: wrap;
+        border-radius: var(--radius-lg);
+        padding: 4px 8px;
+      }
+      .welcome-canvas {
+        padding: 184px 16px 40px;
+      }
+      .safari-sim-bar {
+        margin: 48px 20px 0 20px;
+      }
+      .install-coach-card {
+        top: 112px;
+        inset-inline: 20px;
+        width: auto;
+        padding: 16px;
+      }
+      .install-coach-actions {
+        flex-wrap: wrap;
+      }
+      .install-bg-library {
+        grid-template-columns: 1fr;
+      }
+    }
   </style>
 </head>
 <body>
@@ -236,11 +297,11 @@
           <span style="padding:0 12px 0 4px;font-size:var(--text-subhead-size);font-weight:600;">Welcome</span>
         </div>
 
-        <div class="chrome-pill nen-glass" role="toolbar" aria-label="Writing tools">
+        <div class="chrome-pill nen-glass welcome-tools-pill" role="toolbar" aria-label="Writing tools">
           <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-pressed="true" aria-label="Fountain Pen"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#cg-fountain-pen"/></svg><span class="nen-ink-bar" style="background:var(--ink-lavender)"></span></button>
-          <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Highlighter"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-highlighter"/></svg></button>
+          <button class="nen-tool-btn nen-focusable welcome-tool-extra" data-hit aria-pressed="false" aria-label="Highlighter"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-highlighter"/></svg></button>
           <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Eraser"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-eraser"/></svg></button>
-          <button class="nen-tool-btn nen-focusable" data-hit aria-pressed="false" aria-label="Shapes"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-shapes"/></svg></button>
+          <button class="nen-tool-btn nen-focusable welcome-tool-extra" data-hit aria-pressed="false" aria-label="Shapes"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-shapes"/></svg></button>
           <span class="nen-capsule-sep" aria-hidden="true"></span>
           <div class="nen-history-pair">
             <button class="nen-tool-btn nen-focusable" data-hit aria-label="Undo (⌘Z)"><svg class="ico" width="19" height="19" aria-hidden="true"><use href="#ic-undo-2"/></svg></button>
@@ -248,7 +309,7 @@
           </div>
         </div>
 
-        <div class="chrome-pill nen-glass" style="gap:6px;padding-inline-start:12px;">
+        <div class="chrome-pill nen-glass welcome-progress-pill" style="gap:6px;padding-inline-start:12px;">
           <span class="nen-status-pill-compact st-success"><svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-circle-check"/></svg> 3 of 5 done</span>
           <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Skip &amp; start writing</button>
         </div>
@@ -407,7 +468,7 @@
           </div>
         </div>
 
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;">
+        <div class="install-coach-actions" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;">
           <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Don't show again</button>
           <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Remind later</button>
         </div>

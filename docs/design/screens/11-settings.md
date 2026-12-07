@@ -49,7 +49,7 @@
 ### 2.4 Toolbar & Presets (`#/settings/toolbar`, `TOOL-2`)
 - **Default Dock Position (`SegmentedControl`):** `Top` · `Bottom` · `Left` · `Right`.
 - **Visible Toolbar Tools:** Reorderable list (`↑` / `↓` buttons + drag handles) with visibility `Switch` per tool (including optional pinned **Radial Palette** trigger).
-- **Favorites Presets Manager:** List of saved tool+color+width+stabilizer combos with Rename, Reorder (`↑`/`↓`), and Delete.
+- **Favorite presets:** List of saved tool, color, width, and pen smoothing presets with Rename, Reorder (`↑`/`↓`), and Delete.
 
 ### 2.5 Sync & Storage (`#/settings/sync`, `SET-2`, `SYNC-2`, `SYNC-3`, `SYNC-5`, `R1`, `R2i`, `R8`)
 - **Google Drive Sync Card — Three States (`R2i`):**
@@ -64,12 +64,12 @@
 ### 2.6 Handwriting Recognition (`#/settings/recognition`, `SRCH-2`, `SEL-3`, `R2n`)
 - **English Handwriting Model (`~60 MB`):**
   - Clear privacy card: *"Runs on this iPad. Nothing downloads until you turn it on, and your handwriting never leaves your device."*
-  - States: *Not installed* (`Download (~60 MB)`), *Downloading* (`ProgressIndicator` + `"Downloading English handwriting model · 38 of 60 MB"` + `Cancel`), *Installed* (`status.success` badge + `"Recognizing handwriting · 4 of 8 pages"` when indexing idle pages + `Remove model` button).
+  - States: *Not installed* (`Download (~60 MB)`), *Downloading* (`ProgressIndicator` + `"Downloading English handwriting model · 38 of 60 MB"` + `Cancel`), *Installed* (`status.success` badge + `"Recognizing handwriting · 4 of 8 pages"` when indexing idle pages + `Remove handwriting model` button).
 
 ### 2.7 Help (`#/settings/help`)
 - **`Gestures & shortcuts (⌘/)`** → opens `ShortcutOverlay`.
 - **`Reopen Welcome notebook`** → navigates to `#/n/WELCOME_NOTEBOOK_ID`.
 
 ### 2.8 About (`#/settings/about`, `SET-2`, PRD §8)
-- Centered **NotEnoughNotes** app icon (`64×64` squircle), wordmark **"NotEnoughNotes"**, muted subtitle **"Made by Kav1n"**, Version `1.0.0`, and calm philosophy statement (*"Free, open-source, offline-first note-taking. No subscriptions, no paywalls, no ads, no telemetry."*).
+- Centered **NotEnoughNotes** app icon (`64×64` squircle), wordmark **"NotEnoughNotes"**, muted subtitle **"Made by Kav1n"**, Version `1.0.0`, and calm philosophy statement (*"Calm handwriting & PDF notes that work without a connection and back up to your own Google Drive. Free, private, and built for Apple Pencil."*).
 - **Open-Source Credits Viewer:** The only place in the app where internal library names appear (`R8`): React (MIT), Yjs (MIT), TipTap (MIT), Lucide v1.88.0 (ISC), PDF.js (Apache-2.0), `@cantoo/pdf-lib` (MIT), MiniSearch (MIT), ONNX Runtime Web (MIT), Inter / Plus Jakarta Sans / Newsreader / JetBrains Mono / Patrick Hand (SIL OFL 1.1).

@@ -129,6 +129,7 @@
       right: auto;
       display: inline-flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
       z-index: var(--z-page-chrome);
       max-width: calc(100vw - 40px);
@@ -154,17 +155,15 @@
       white-space: nowrap;
     }
 
-    /* Regular (744-1023pt): 44x44 Add page button sits beside the Page Pill (R3) */
+    /* 744-1087pt (per toolbar-rows.json): 44x44 Add page button sits beside the Page Pill */
     .regular-add-page-btn {
       display: none;
       border-radius: var(--radius-full);
       border: var(--glass-border);
     }
 
-    @media (min-width: 744px) and (max-width: 1023px) {
-      .regular-add-page-btn {
-        display: inline-grid;
-      }
+    :root[data-bottom-add-page="true"] .regular-add-page-btn {
+      display: inline-grid;
     }
 
     @media (max-width: 506px) {
@@ -315,10 +314,11 @@
     }
 
     .overflow-grid-tools {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
       gap: 4px;
-      justify-items: center;
     }
 
     .overflow-presets-row {
@@ -418,13 +418,29 @@
       display: inline-flex;
       position: fixed;
       top: 268px;
-      left: 218px;
-      height: var(--size-toolbar-height);
+      left: clamp(20px, 18.5vw, calc(100vw - 480px));
+      min-height: var(--size-toolbar-height);
+      max-width: calc(100vw - 40px);
+      overflow-x: auto;
       padding: 4px;
       border-radius: var(--radius-full);
       align-items: center;
       gap: 2px;
       z-index: var(--z-popover);
+    }
+
+    @media (max-width: 506px) {
+      [data-state="lasso"] .selection-action-bar {
+        left: 20px;
+        right: 20px;
+        width: calc(100vw - 40px);
+        flex-wrap: wrap;
+        border-radius: var(--radius-xl);
+        overflow-x: visible;
+      }
+      [data-state="lasso"] .selection-action-bar > [role="toolbar"] {
+        flex-wrap: wrap;
+      }
     }
 
     .sel-bar-pill-btn {
@@ -537,13 +553,27 @@
       bottom: 24px;
       left: 50%;
       transform: translateX(-50%);
-      height: var(--size-toolbar-height);
+      min-height: var(--size-toolbar-height);
       padding: 4px;
       border-radius: var(--radius-full);
       align-items: center;
       gap: 2px;
       z-index: var(--z-popover);
       max-width: calc(100vw - 40px);
+    }
+
+    @media (max-width: 680px) {
+      [data-state="textbox"] .text-format-bar {
+        left: 20px;
+        right: 20px;
+        transform: none;
+        width: calc(100vw - 40px);
+        border-radius: var(--radius-xl);
+      }
+      [data-state="textbox"] .text-format-bar > [role="toolbar"] {
+        flex-wrap: wrap;
+        justify-content: center;
+      }
     }
 
     [data-state="textbox"] .bottom-corner-cluster {
@@ -554,12 +584,21 @@
     [data-state="radial"] .radial-stage-overlay {
       display: flex;
       position: fixed;
-      left: 560px;
+      left: clamp(20px, 47vw, calc(100vw - 240px));
       top: 300px;
+      max-width: calc(100vw - 40px);
       z-index: var(--z-popover);
       flex-direction: column;
       align-items: center;
       gap: 10px;
+    }
+
+    @media (max-width: 506px) {
+      [data-state="radial"] .radial-stage-overlay {
+        left: 50%;
+        transform: translateX(-50%);
+        top: 220px;
+      }
     }
 
     .radial-caption-chip {
@@ -568,16 +607,27 @@
       font-size: var(--text-caption-size);
       font-weight: 600;
       color: var(--text-secondary);
+      text-align: center;
+      max-width: 100%;
     }
 
     /* 6. Audio Recording Pill (?state=audio-record) — sits in non-writing corner beside page pill (R12) */
     [data-state="audio-record"] .audio-record-pill {
       display: inline-flex;
-      height: var(--size-toolbar-height);
-      padding: 4px 4px 4px 16px;
+      min-height: var(--size-toolbar-height);
+      max-width: 100%;
+      flex-wrap: wrap;
+      padding: 4px 4px 4px 14px;
       border-radius: var(--radius-full);
       align-items: center;
-      gap: 10px;
+      gap: 8px;
+    }
+
+    @media (max-width: 506px) {
+      [data-state="audio-record"] .audio-record-pill {
+        border-radius: var(--radius-xl);
+        padding: 4px 8px 4px 12px;
+      }
     }
 
     .rec-stop-btn {
@@ -596,7 +646,7 @@
       align-items: flex-start;
       gap: 6px;
       z-index: var(--z-toolbar);
-      width: min(556px, calc(100vw - 40px));
+      width: min(512px, calc(100vw - 40px));
     }
 
     [data-hand="left"][data-state="audio-play"] .audio-playback-wrap {
@@ -607,7 +657,7 @@
 
     .audio-playback-bar {
       width: 100%;
-      height: var(--size-toolbar-height);
+      min-height: var(--size-toolbar-height);
       padding: 4px 6px 4px 8px;
       border-radius: var(--radius-full);
       display: flex;
@@ -617,11 +667,24 @@
 
     .audio-scrub-wrap {
       flex: 1;
-      min-width: 140px;
+      min-width: 120px;
       display: flex;
       flex-direction: column;
       gap: 4px;
       padding: 0 6px;
+    }
+
+    @media (max-width: 506px) {
+      .audio-playback-bar {
+        flex-wrap: wrap;
+        border-radius: var(--radius-xl);
+        padding: 6px 8px;
+      }
+      .audio-scrub-wrap {
+        flex-basis: 100%;
+        order: -1;
+        padding: 2px 4px 4px;
+      }
     }
 
     .audio-scrub-meta {
@@ -710,6 +773,19 @@
       position: relative;
     }
 
+    @media (max-width: 743px) {
+      .pdf-expanded-page {
+        grid-template-columns: 1fr;
+      }
+      .pdf-slide-pane {
+        padding: 20px 18px;
+      }
+      .pdf-margin-pane {
+        border-left: 0;
+        border-top: 1.5px dashed var(--paper-border-control);
+      }
+    }
+
     .pdf-slide-pane {
       background: var(--paper-surface);
       color: var(--ink-obsidian);
@@ -718,6 +794,24 @@
       flex-direction: column;
       gap: 16px;
       position: relative;
+      min-width: 0;
+    }
+
+    @media (max-width: 743px) {
+      .pdf-expanded-page {
+        grid-template-columns: 1fr;
+      }
+      .pdf-slide-pane {
+        padding: 18px 16px;
+      }
+      .pdf-slide-header {
+        flex-wrap: wrap;
+      }
+      .pdf-margin-pane {
+        border-left: 0;
+        border-top: 1.5px dashed var(--paper-border-control);
+        padding: 18px 16px;
+      }
     }
 
     .pdf-margin-pane {
@@ -803,7 +897,8 @@
     .pdf-link-pill {
       align-self: flex-start;
       min-height: var(--size-touch-min);
-      padding: 0 12px;
+      max-width: 100%;
+      padding: 6px 12px;
       border-radius: var(--radius-md);
       background: var(--paper-badge-bg);
       color: var(--paper-badge-text);
@@ -813,6 +908,9 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      text-align: start;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     .pdf-margin-note {
@@ -830,6 +928,12 @@
       display: flex;
       flex-direction: column;
       gap: 20px;
+    }
+
+    @media (max-width: 506px) {
+      .blobs-page {
+        padding: 24px 16px 24px 20px;
+      }
     }
 
     .blob-placeholder-card {
@@ -890,6 +994,14 @@
       gap: 4px;
       z-index: var(--z-popover);
     }
+
+    @media (max-width: 506px) {
+      [data-state="find"] .find-bar {
+        top: 106px;
+        padding: 4px 4px 4px 10px;
+        gap: 2px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -914,8 +1026,8 @@
       <div class="nen-safety-copy">
         <svg class="ico" width="22" height="22" aria-hidden="true"><use href="#ic-triangle-exclamation-point"/></svg>
         <div>
-          <strong>Couldn't save your latest changes</strong>
-          <span>Your iPad couldn't write this notebook. Export a copy now so nothing is lost.</span>
+          <strong>Changes aren't saving to this iPad</strong>
+          <span>Your recent edits are still in memory. Export a copy before closing.</span>
         </div>
       </div>
       <div class="nen-safety-actions">
@@ -952,11 +1064,11 @@
         <svg class="ico" width="22" height="22" aria-hidden="true"><use href="#ic-mic-off"/></svg>
         <div>
           <strong>Recording paused when you left the app</strong>
-          <span>Resume recording to continue lining up notes with audio, or stop to keep what you recorded.</span>
+          <span>Everything up to that point is saved.</span>
         </div>
       </div>
       <div class="nen-safety-actions">
-        <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Stop</button>
+        <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Dismiss</button>
         <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
           <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-mic"/></svg>
           <span>Resume recording</span>
@@ -1269,9 +1381,9 @@
           <span class="nen-menu-shortcut">X</span>
         </button>
 
-        <!-- Group 1: Tools & Favorite Presets -->
+        <!-- Group 1: Tools & Favorite Presets (dynamically includes every tool hidden from bar at this width, m2) -->
         <span class="nen-section-overline" style="padding:0 4px;">Tools</span>
-        <div class="overflow-grid-tools">
+        <div class="overflow-grid-tools" id="more-tools-grid">
           <button class="nen-tool-btn nen-focusable" data-hit aria-label="Shapes"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-shapes"/></svg></button>
           <button class="nen-tool-btn nen-focusable" data-hit aria-label="Text box"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-type"/></svg></button>
           <button class="nen-tool-btn nen-focusable" data-hit aria-label="Insert image"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-image-plus"/></svg></button>
@@ -1339,7 +1451,7 @@
         <span class="nen-stepper-val">100%</span>
         <button class="nen-focusable" data-hit aria-label="Zoom in"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#ic-plus"/></svg></button>
       </div>
-      <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Fit</button>
+      <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Fit width</button>
     </div>
   </section>
 
@@ -1433,8 +1545,8 @@
   <!-- F. In-Notebook Find Bar (?state=find) -->
   <aside class="find-bar nen-glass state-panel" role="search" aria-label="Find in notebook">
     <svg class="ico" width="17" height="17" style="color:var(--icon-secondary);flex-shrink:0;" aria-hidden="true"><use href="#ic-search"/></svg>
-    <input type="search" value="Integration" aria-label="Find in notebook" style="flex:1;min-width:90px;border:0;outline:0;background:transparent;font-size:var(--text-callout-size);color:var(--text-primary);" />
-    <span class="tabular" style="font-family:var(--font-note-mono);font-size:var(--text-caption-size);color:var(--text-secondary);padding:0 6px;white-space:nowrap;">1 of 2</span>
+    <input type="search" value="Integration" aria-label="Find in notebook" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:var(--text-callout-size);color:var(--text-primary);" />
+    <span class="tabular" style="font-family:var(--font-note-mono);font-size:var(--text-caption-size);color:var(--text-secondary);padding:0 4px;white-space:nowrap;">1 of 2</span>
     <button class="nen-tool-btn nen-focusable" data-hit aria-label="Previous match (⇧⌘G)"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-chevron-up"/></svg></button>
     <button class="nen-tool-btn nen-focusable" data-hit aria-label="Next match (⌘G)"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-chevron-down"/></svg></button>
     <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close find bar"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#ic-x"/></svg></button>
@@ -1446,7 +1558,7 @@
       var root = document.documentElement;
       var st = root.getAttribute("data-state") || "writing";
       var syncState = root.getAttribute("data-sync") || "synced";
-      var title = st === "pdf" ? "BIO 302" : "MATH 204";
+      var title = root.getAttribute("data-title") || (st === "pdf" ? "BIO 302" : "MATH 204");
       var activeTool = st === "lasso" ? "lasso" : (st === "textbox" ? "text" : "pen");
 
       if (window.NenKit) {
@@ -1457,6 +1569,31 @@
           moreExpanded: st === "overflow"
         });
       }
+
+      // Dynamically list EVERY writing tool hidden from the bar at the current width (m2)
+      function syncMoreToolsGrid() {
+        var grid = document.getElementById("more-tools-grid");
+        if (!grid || !window.NenKit) return;
+        var row = window.NenKit.getActiveToolbarRow();
+        var moreSet = row && row.moreItems ? row.moreItems : [];
+        var toolDefs = [
+          { id: "highlighter", icon: "#ic-highlighter", label: "Highlighter", ink: '<span class="nen-ink-bar" style="background:var(--hl-yellow)"></span>' },
+          { id: "shapes",      icon: "#ic-shapes",      label: "Shapes",      ink: "" },
+          { id: "text",        icon: "#ic-type",        label: "Text box",    ink: "" },
+          { id: "image",       icon: "#ic-image-plus",  label: "Insert image",ink: "" }
+        ];
+        var html = "";
+        for (var i = 0; i < toolDefs.length; i++) {
+          var td = toolDefs[i];
+          if (moreSet.indexOf(td.id) >= 0) {
+            html += '<button class="nen-tool-btn nen-focusable" data-item-id="more-' + td.id + '" data-hit aria-label="' + td.label + '"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="' + td.icon + '"/></svg>' + td.ink + '</button>';
+          }
+        }
+        html += '<button class="nen-tool-btn nen-focusable" data-item-id="more-radial" data-hit aria-label="Open radial palette"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-sparkles"/></svg></button>';
+        grid.innerHTML = html;
+      }
+      syncMoreToolsGrid();
+      window.addEventListener("resize", syncMoreToolsGrid);
 
       var pageText = document.getElementById("page-ind-text");
       var pageBtn = document.getElementById("page-ind-btn");
@@ -1472,7 +1609,7 @@
       // Populate Compact More Sheet first row with current sync state + action (R1, R3)
       var moreSyncSlot = document.getElementById("more-sync-slot");
       if (moreSyncSlot && window.NenKit) {
-        var sm = window.NenKit.getSyncMeta(syncState);
+        var sm = window.NenKit.getSyncMeta(syncState, "full");
         if (syncState === "off") {
           moreSyncSlot.innerHTML =
             '<div class="more-sync-row">' +
@@ -1488,7 +1625,7 @@
             '<div class="more-sync-row is-warning">' +
               '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:180px;">' +
                 '<svg class="ico" width="19" height="19" style="color:var(--status-warning);" aria-hidden="true"><use href="#ic-cloud-exclamation-point"/></svg>' +
-                '<div><strong style="display:block;font-size:var(--text-subhead-size);color:var(--status-warning);">Google Drive paused</strong>' +
+                '<div><strong style="display:block;font-size:var(--text-subhead-size);color:var(--status-warning);">Reconnect Google Drive</strong>' +
                 '<span style="font-size:var(--text-caption-size);color:var(--text-primary);">All changes saved on this iPad</span></div>' +
               '</div>' +
               '<button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit style="width:100%;">Reconnect Google Drive</button>' +
@@ -1501,7 +1638,7 @@
                 '<div><strong style="display:block;font-size:var(--text-subhead-size);color:var(--status-danger);">Sync needs attention</strong>' +
                 '<span style="font-size:var(--text-caption-size);color:var(--text-primary);">All changes saved on this iPad</span></div>' +
               '</div>' +
-              '<button class="nen-btn nen-btn-danger nen-btn-pill nen-focusable" data-hit style="width:100%;">Open sync details</button>' +
+              '<button class="nen-btn nen-btn-danger nen-btn-pill nen-focusable" data-hit style="width:100%;">View pending</button>' +
             '</div>';
         } else {
           moreSyncSlot.innerHTML =
@@ -1511,7 +1648,7 @@
                 '<div><strong style="display:block;font-size:var(--text-subhead-size);">' + sm.label + '</strong>' +
                 '<span style="font-size:var(--text-caption-size);color:var(--text-secondary);">Backed up to Google Drive 2 minutes ago</span></div>' +
               '</div>' +
-              '<button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Details</button>' +
+              '<button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Sync now</button>' +
             '</div>';
         }
       }

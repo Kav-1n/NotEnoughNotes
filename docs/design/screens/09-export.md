@@ -22,7 +22,7 @@ Because iPadOS Safari requires a **fresh user gesture** to invoke `navigator.sha
    - **NotEnoughNotes notebook (`.nen`)** (`file-archive`) — lossless portable archive of a single notebook preserving raw strokes, recordings, and metadata for re-import (`ADR-0003 §10`; `"backup"` is reserved for full-library `.nenbackup` archives, `R13`).
 3. **PDF Appearance (shown when Vector PDF selected):**
    - Two tactile radio cards (`min-height: 64 pt`, selected ring + checkmark):
-     - **As shown (WYSIWYG)** *(default)* — exports exact page paper color (including Night Slate / Warm Ivory), adapted ink, and expanded margins.
+     - **As shown** *(default)* — exports exact page paper color (including Night Slate / Warm Ivory), adapted ink, and expanded margins.
      - **Print-friendly** — converts pages to crisp white paper, light-paper ink colors, and light template lines to save printer ink (`PDF-2`).
    - **Include paper lines (`P1`):** `Switch` (default On; off exports clean ink/text/PDF on blank paper).
 4. **Page Range (`SegmentedControl` + conditional range input):**

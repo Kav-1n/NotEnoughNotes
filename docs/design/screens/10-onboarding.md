@@ -8,7 +8,7 @@
 
 ## 1. Design Philosophy (Zero Carousels, Zero Traps)
 
-Per `R3 §6` and `ONB-1`, NotEnoughNotes **never** shows upfront marketing swipe decks or blocking modal tours. Clean first launch opens directly onto a real, editable ruled notebook (**"Welcome to NotEnoughNotes"**) so the user's Apple Pencil works on the very first second, with an always-visible **`Skip & Start Writing`** button (`44×44+ pt`) pinned top-right.
+Per `R3 §6` and `ONB-1`, NotEnoughNotes **never** shows upfront marketing swipe decks or blocking modal tours. Clean first launch opens directly onto a real, editable ruled notebook (**"Welcome to NotEnoughNotes"**) so the user's Apple Pencil works on the very first second, with an always-visible **`Skip & start writing`** button (`44×44+ pt`) pinned top-right.
 
 ---
 
@@ -16,7 +16,7 @@ Per `R3 §6` and `ONB-1`, NotEnoughNotes **never** shows upfront marketing swipe
 
 - **Masthead on Page 1:** Compact brand lockup (**NotEnoughNotes** + muted **Made by Kav1n**), subtitle *"Learn five quiet shortcuts right on this page—or skip anytime."*
 - **Always-Visible Exit & Progress:**
-  - Floating top-right pill (`top: 20 pt, right: 20 pt`, clearing `72×44` and `20 pt` edges): progress pill (`"3 of 5 done"`) + **`Skip & Start Writing`** (`accent.solid` pill button, `height: 44 pt`).
+  - Floating top-right pill (`top: 20 pt, right: 20 pt`, clearing `72×44` and `20 pt` edges): progress pill (`"3 of 5 done"`) + **`Skip & start writing`** (`accent.solid` pill button, `height: 44 pt`).
 - **Five Live Interactive Exercises on Real Paper** (each inside a subtle dashed zone with live `status.success` checkmark on completion AND a single-pointer/keyboard button equivalent for WCAG SC 2.5.1 parity):
   1. **Write your name** — blank ruled signature line. Accepts **any** pen or finger stroke and checks off with **`"Pen strokes work ✓"`** (`R13`, `D3 14`); a subtle `"Pressure active"` line appears **only** when non-zero pressure is actually detected (never shown by default, so finger and USB-C Apple Pencil users pass cleanly). *(No handedness question during onboarding — keeps onboarding short; Writing hand is a P1 setting in Settings → Pencil & Touch, `R12`.)*
   2. **Undo & Redo** — pre-drawn lavender squiggle; prompt *"2-finger tap to Undo, 3-finger tap to Redo — or tap Undo above."*

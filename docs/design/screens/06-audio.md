@@ -16,7 +16,7 @@
   - When Toolbar is docked **Bottom**: Audio Pill floats cleanly at **`top: 20 pt`**, centered between Left Document Pill and Right Utility Pill (or at `top: 84 pt` on narrow screens).
   - **Palm Guard:** Audio controls carry `.nen-palm-guarded` (`data-pen-active="true"` ignores touches while a pen contact is active and during post-pen touch lockout) and require a deliberate tap so resting palms never pause or stop a lecture recording.
 - **Interrupted Recording Recovery (`AUD-1`, `R2f`, `R2h`):** Local 1-second chunk flushing runs silently (`recChunks` store, ADR-0003 §5); Screen Wake Lock stays active while recording.
-  - **App backgrounded / interrupted (`R2f`):** Returning displays a calm non-modal **`Resume recording`** `SafetyBanner` (*"Recording paused when you left the app"* + **`Resume recording`** / **`Dismiss`**).
+  - **App backgrounded / interrupted (`R2f`):** Returning displays a calm non-modal **`Resume recording`** `SafetyBanner` (*"Recording paused when you left the app"* / *"Everything up to that point is saved."* + **`Resume recording`** / **`Dismiss`**).
   - **Orphaned chunks after crash (`R2h`):** On next launch, recovered audio appears in the Library as **`"Recovered recording – {date}"`** with the one-time `Recovered` label and **`Keep`** action.
 
 ---

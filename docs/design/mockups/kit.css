@@ -1029,9 +1029,16 @@ button.nen-list-row:hover {
 }
 
 .nen-menu-shortcut {
+  display: none;
   font-family: var(--font-note-mono);
   font-size: var(--text-caption-size);
   color: var(--text-tertiary);
+}
+
+@media (any-pointer: fine) {
+  .nen-menu-shortcut {
+    display: inline;
+  }
 }
 
 .nen-menu-divider {
@@ -1409,8 +1416,8 @@ button.nen-list-row:hover {
 }
 
 /* ==========================================================================
- * 12. SHARED EDITOR TOP CHROME (Used by editor.html, sync.html, tool-options.html, pages.html)
- *     Guarantees identical toolbar across all editor-context screens (D2f R1, R3, R13 / D3 31)
+ * 12. SHARED EDITOR TOP CHROME (Driven by docs/design/toolbar-rows.json via kit.js)
+ *     Guarantees identical toolbar across all editor-context screens & zero clipping (F1)
  * ========================================================================== */
 .editor-top-row {
   position: fixed;
@@ -1430,6 +1437,32 @@ button.nen-list-row:hover {
   pointer-events: auto;
 }
 
+.editor-top-row.is-unified {
+  justify-content: center;
+}
+
+.editor-top-row.is-compact {
+  top: 48px;
+  left: 20px;
+  right: 20px;
+  height: var(--size-toolbar-compact);
+  justify-content: center;
+}
+
+.left-slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-shrink: 0;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.left-slot > .chrome-island {
+  pointer-events: auto;
+  max-width: 100%;
+}
+
 .chrome-island {
   height: var(--size-toolbar-height);
   padding: 4px;
@@ -1438,30 +1471,42 @@ button.nen-list-row:hover {
   align-items: center;
   gap: 0;
   flex-shrink: 0;
+  min-width: 0;
+}
+
+.editor-top-row.is-compact .chrome-island.center-capsule {
+  height: var(--size-toolbar-compact);
+  padding: 2px;
 }
 
 :root[data-contrast="more"] .chrome-island {
   padding: 3px;
 }
 
+:root[data-contrast="more"] .editor-top-row.is-compact .chrome-island.center-capsule {
+  padding: 1px;
+}
+
 .doc-title-label {
-  padding-inline: 4px 8px;
+  padding-inline: 4px 6px;
   font-size: var(--text-subhead-size);
   font-weight: 600;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 112px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .nen-sync-chip {
   min-height: var(--size-touch-min);
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: var(--radius-full);
   border: 1.5px solid transparent;
   font-size: var(--text-caption-size);
   font-weight: 700;
+  letter-spacing: -0.01em;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1492,111 +1537,6 @@ button.nen-list-row:hover {
   background: var(--status-danger);
 }
 
-/* More badge only shows at compact (<= 506pt), where sync icon is not in the bar (R1) */
-@media (min-width: 507px) {
-  .more-sync-badge { display: none; }
-}
-
-/* Default visibility (wide >= 1366pt) */
-.only-wide { display: none; }
-.only-unified { display: none; }
-.only-medium-sync { display: none; }
-.only-medium-sep { display: none; }
-.only-icon-sync { display: none; }
-.hide-regular { display: inline-grid; }
-.hide-narrow-regular { display: inline-grid; }
-.hide-medium { display: inline-grid; }
-.hide-lt-630 { display: inline-grid; }
-.hide-small-medium { display: inline-grid; }
-.hide-compact { display: inline-grid; }
-.hide-lt-414 { display: inline-grid; }
-.hide-320 { display: inline-grid; }
-
-@media (min-width: 1366px) {
-  .only-wide { display: inline-grid; }
-}
-
-/* At 1024-1279pt, if sync chip has long text (reconnect/error), drop doc-title so writing tools never shift */
-@media (max-width: 1279px) {
-  :root[data-sync="reconnect"] .doc-title-label,
-  :root[data-sync="error"] .doc-title-label {
-    display: none;
-  }
-  .nen-sync-chip {
-    padding: 0 9px;
-    letter-spacing: -0.01em;
-  }
-}
-
-/* Regular (744-1023pt) */
-@media (max-width: 1023px) {
-  .hide-regular { display: none !important; }
-}
-
-/* Below 860pt: title moves to More header, sync chip becomes 44x44 icon-only button */
-@media (max-width: 859px) {
-  .doc-title-label { display: none !important; }
-  .nen-sync-chip { display: none !important; }
-  .only-icon-sync { display: inline-grid; }
-}
-
-/* Narrow Regular (744-819pt): keep 1 preset so center capsule fits cleanly beside left/right pills */
-@media (max-width: 819px) {
-  .hide-narrow-regular { display: none !important; }
-}
-
-/* Medium (507-743pt): single unified pill clearing 72x44 on left */
-@media (max-width: 743px) {
-  .left-island, .right-island { display: none !important; }
-  .hide-medium { display: none !important; }
-  .only-unified { display: inline-grid; }
-  .only-medium-sync { display: inline-grid; }
-  .only-medium-sep { display: block; }
-  .editor-top-row {
-    justify-content: center;
-  }
-}
-
-/* Medium < 630pt: hide Previous tool to guarantee <= 490pt at 590pt */
-@media (max-width: 629px) {
-  .hide-lt-630 { display: none !important; }
-}
-
-/* Small Medium (507-559pt): drop Highlighter so 8 targets fit in 407pt */
-@media (min-width: 507px) and (max-width: 559px) {
-  .hide-small-medium { display: none !important; }
-  .only-medium-sep { display: none !important; }
-}
-
-/* Compact (320-506pt): 48pt centered capsule below 44pt traffic lights */
-@media (max-width: 506px) {
-  .hide-compact { display: none !important; }
-  .only-medium-sync { display: none !important; }
-  .only-medium-sep { display: none !important; }
-  .editor-top-row {
-    top: 48px;
-    left: 20px;
-    right: 20px;
-    height: var(--size-toolbar-compact);
-    justify-content: center;
-  }
-  .chrome-island.center-capsule {
-    height: var(--size-toolbar-compact);
-    padding: 2px;
-  }
-}
-
-/* Compact < 414pt (375pt = 7 targets: Back, Pen, HL, Eraser, Lasso, Undo, More) */
-@media (max-width: 413px) {
-  .hide-lt-414 { display: none !important; }
-  .nen-history-pair { gap: 0; }
-}
-
-/* Compact < 375pt (320pt = 6 targets: Back, Pen, Eraser, Lasso, Undo, More) */
-@media (max-width: 374px) {
-  .hide-320 { display: none !important; }
-}
-
 /* Docked Left / Right Vertical Rail & Bottom Dock */
 [data-dock="left"] .center-capsule,
 [data-dock="right"] .center-capsule {
@@ -1604,11 +1544,16 @@ button.nen-list-row:hover {
   top: 96px;
   width: var(--size-toolbar-height);
   height: auto;
-  max-height: calc(100vh - 132px);
+  max-height: calc(100vh - 120px);
   flex-direction: column;
   padding: 4px;
   border-radius: var(--radius-2xl);
   z-index: var(--z-toolbar);
+}
+
+:root[data-contrast="more"][data-dock="left"] .center-capsule,
+:root[data-contrast="more"][data-dock="right"] .center-capsule {
+  padding: 3px;
 }
 
 [data-dock="left"] .center-capsule {

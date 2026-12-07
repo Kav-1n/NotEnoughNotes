@@ -186,6 +186,38 @@
         flex-wrap: nowrap;
         gap: 6px;
       }
+      .view-search .lib-header,
+      .view-small-states .lib-header,
+      .view-badges .lib-header,
+      .view-trash .lib-header {
+        flex-wrap: wrap;
+      }
+      .view-badges .nb-grid {
+        grid-template-columns: 1fr;
+      }
+      .view-search .nen-field {
+        flex: 1 1 180px;
+        min-width: 0;
+        max-width: 100%;
+      }
+      .new-nb-meta-grid {
+        grid-template-columns: 1fr !important;
+      }
+      .paper-choice-row {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .tpl-grid-mini {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .trash-toast-dock .nen-toast {
+        flex-wrap: wrap;
+        border-radius: var(--radius-lg);
+        padding: 8px 12px !important;
+      }
+      .select-action-bar {
+        border-radius: var(--radius-xl);
+        padding: 10px 12px;
+      }
       .header-wordmark { display: none !important; }
       .compact-root-lockup {
         display: flex;
@@ -470,6 +502,11 @@
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;
     }
+    @media (max-width: 743px) {
+      .view-badges .nb-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
     .view-badges .nb-preview {
       aspect-ratio: 3 / 2.25;
       padding: 12px 12px 10px;
@@ -632,6 +669,26 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    .mini-dialog-card .nen-field {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    .tag-add-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .tag-add-row .nen-field {
+      flex: 1 1 150px;
     }
 
     .trash-btn-row {
@@ -1086,7 +1143,7 @@
               <span>Update to edit</span>
             </span>
             <span style="font-size:0.75rem;font-weight:700;color:var(--ink-indigo);margin-top:8px;">Organic Synthesis</span>
-            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Created on a newer version of NotEnoughNotes.</span>
+            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Update NotEnoughNotes to edit this notebook</span>
           </div>
           <div class="nb-card-foot">
             <div class="nb-card-info">
@@ -1106,7 +1163,7 @@
               <span>Update to sync</span>
             </span>
             <span style="font-size:0.75rem;font-weight:700;color:var(--ink-sienna);margin-top:8px;">Studio Sketchbook</span>
-            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Update NotEnoughNotes to pull newer changes from Drive.</span>
+            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Update NotEnoughNotes to sync this notebook</span>
           </div>
           <div class="nb-card-foot">
             <div class="nb-card-info">
@@ -1125,15 +1182,18 @@
               <svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-triangle-exclamation-point"/></svg>
               <span>Sync issue</span>
             </span>
-            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-obsidian);margin-top:8px;">Physics Problem Set 9</span>
-            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Safe on this iPad. Tap to export or retry sync.</span>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-obsidian);margin-top:8px;">Part of "PHYS 180" couldn't sync cleanly</span>
+            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Nothing on this iPad was lost. NotEnoughNotes will retry automatically.</span>
           </div>
-          <div class="nb-card-foot">
-            <div class="nb-card-info">
-              <span class="nb-card-title">PHYS 180 — Problem Set 9</span>
-              <span class="nb-card-meta">6 pages · Saved on this iPad</span>
+          <div class="nb-card-foot" style="flex-direction:column;gap:8px;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;width:100%;gap:4px;">
+              <div class="nb-card-info">
+                <span class="nb-card-title">PHYS 180 — Problem Set 9</span>
+                <span class="nb-card-meta">6 pages · Saved on this iPad</span>
+              </div>
+              <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for PHYS 180"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
             </div>
-            <button class="nen-tool-btn nen-focusable" data-hit aria-label="Options for PHYS 180"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-ellipsis"/></svg></button>
+            <button class="nen-btn nen-btn-secondary nen-focusable" data-hit style="width:100%;">Retry now</button>
           </div>
         </article>
 
@@ -1146,7 +1206,7 @@
               <span>Recovered</span>
             </span>
             <span style="font-size:0.75rem;font-weight:700;color:var(--ink-lavender);margin-top:8px;">Recovered Lab Notes</span>
-            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Unsynced pages kept safely on this iPad.</span>
+            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Recovered from this iPad — your recent edits were kept safe.</span>
           </div>
           <div class="nb-card-foot" style="flex-direction:column;gap:8px;">
             <div class="nb-card-info">
@@ -1165,8 +1225,8 @@
               <svg class="ico" width="12" height="12" aria-hidden="true"><use href="#ic-mic"/></svg>
               <span>Recovered</span>
             </span>
-            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-obsidian);margin-top:8px;">Audio saved after exit</span>
-            <span style="font-size:0.6875rem;color:var(--ink-graphite);">21:14 recording preserved from Dec 5 lecture.</span>
+            <span style="font-size:0.75rem;font-weight:700;color:var(--ink-obsidian);margin-top:8px;">Recovered recording – Dec 5</span>
+            <span style="font-size:0.6875rem;color:var(--ink-graphite);">Recovered from this iPad — your recent edits were kept safe.</span>
           </div>
           <div class="nb-card-foot" style="flex-direction:column;gap:8px;">
             <div class="nb-card-info">
@@ -1195,8 +1255,8 @@
         <div class="nen-empty-icon" aria-hidden="true">
           <svg class="ico" width="28" height="28"><use href="#ic-notebook-pen"/></svg>
         </div>
-        <h2 style="margin:0;font-size:var(--text-title2-size);">Your library is ready</h2>
-        <p>Start a new notebook right on this iPad, or sign in to restore notebooks you backed up to Google Drive.</p>
+        <h2 style="margin:0;font-size:var(--text-title2-size);">Start your first notebook</h2>
+        <p>Create a notebook on this iPad, or sign in to restore notebooks already in your Google Drive.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:8px;">
           <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
             <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-notebook-pen"/></svg>
@@ -1231,7 +1291,7 @@
           <svg class="ico" width="26" height="26"><use href="#ic-folder-open"/></svg>
         </div>
         <h2>This folder is empty</h2>
-        <p>Start a fresh notebook or import a PDF to begin annotating inside Seminar Readings.</p>
+        <p>Start a fresh notebook or import a PDF to begin writing.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px;">
           <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
             <svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-notebook-pen"/></svg>
@@ -1249,7 +1309,7 @@
     <div class="view-section view-search">
       <h1 class="sr-only">Search results for Integration</h1>
       <header class="lib-header">
-        <div class="nen-field is-focused" style="flex:1;max-width:560px;">
+        <div class="nen-field is-focused" style="flex:1 1 180px;min-width:0;max-width:560px;">
           <svg class="ico" width="18" height="18" style="color:var(--icon-accent-active);" aria-hidden="true"><use href="#ic-search"/></svg>
           <input type="text" value="Integration" aria-label="Search query" />
           <button class="nen-tool-btn nen-focusable" data-hit aria-label="Clear search"><svg class="ico" width="17" height="17" aria-hidden="true"><use href="#ic-x"/></svg></button>
@@ -1344,7 +1404,7 @@
           <svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-info"/></svg>
           <div>
             <strong>30-day recovery window</strong>
-            <span>Deleted notebooks stay recoverable here for 30 days. Deleting now also moves their copies to Google Drive Trash.</span>
+            <span>Items in Trash stay recoverable here for 30 days. Deleting now moves their Google Drive files to Google Drive's trash for 30 more days.</span>
           </div>
         </div>
       </div>
@@ -1417,9 +1477,9 @@
       <div class="small-states-grid">
         <!-- Delete Folder Confirmation -->
         <section class="mini-dialog-card" aria-labelledby="del-folder-h">
-          <h2 id="del-folder-h" style="margin:0;font-size:var(--text-headline-size);">Delete folder "Fall 2026"?</h2>
+          <h2 id="del-folder-h" style="margin:0;font-size:var(--text-headline-size);">Move "Fall 2026" and its 7 notebooks to Trash?</h2>
           <p style="margin:0;font-size:var(--text-footnote-size);color:var(--text-secondary);">The 7 notebooks inside will move to Trash, where you can restore them for 30 days.</p>
-          <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
             <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Cancel</button>
             <button class="nen-btn nen-btn-danger-solid nen-btn-pill nen-focusable" data-hit>Move to Trash</button>
           </div>
@@ -1431,7 +1491,7 @@
           <div class="nen-field is-focused">
             <input type="text" value="MATH 204 — Lecture 14" aria-label="Notebook name" />
           </div>
-          <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
             <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit>Cancel</button>
             <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Save</button>
           </div>
@@ -1444,8 +1504,8 @@
             <button class="nen-tag-chip is-active nen-focusable" data-hit aria-label="Remove #calculus tag">#calculus <svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-x"/></svg></button>
             <button class="nen-tag-chip is-active nen-focusable" data-hit aria-label="Remove #exam-prep tag">#exam-prep <svg class="ico" width="13" height="13" aria-hidden="true"><use href="#ic-x"/></svg></button>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <div class="nen-field" style="flex:1;">
+          <div class="tag-add-row">
+            <div class="nen-field">
               <input type="text" placeholder="Add a tag…" aria-label="New tag name" />
             </div>
             <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>Add tag</button>
@@ -1468,12 +1528,12 @@
   <div class="nen-scrim view-section view-trash-confirm" role="presentation">
     <section class="nen-sheet" role="dialog" aria-modal="true" aria-labelledby="trash-del-title" style="width:min(480px, calc(100vw - 40px));">
       <header class="nen-sheet-head">
-        <h2 class="nen-sheet-title" id="trash-del-title">Delete "CHEM 101 — Draft Outline" now?</h2>
+        <h2 class="nen-sheet-title" id="trash-del-title">Delete "CHEM 101 — Draft Outline" permanently?</h2>
         <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#ic-x"/></svg></button>
       </header>
       <div class="nen-sheet-body">
         <p style="margin:0;color:var(--text-secondary);font-size:var(--text-callout-size);">
-          This removes the notebook from this iPad right away and moves its Google Drive copy to Google Drive Trash. You can still recover it from Google Drive Trash for up to 30 days.
+          This removes it from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days.
         </p>
       </div>
       <footer class="nen-sheet-foot">
@@ -1540,7 +1600,7 @@
               </div>
             </div>
 
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="new-nb-meta-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
               <div style="display:flex;flex-direction:column;gap:6px;">
                 <span class="nen-section-overline" id="page-size-lbl">Page size</span>
                 <div class="nen-segmented" role="radiogroup" aria-labelledby="page-size-lbl">

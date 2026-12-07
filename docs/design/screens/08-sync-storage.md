@@ -39,10 +39,11 @@
 
 Follows [`ia.md §4.1`](../ia.md#41-google-drive-sync-status-contract-adr-0004-14-d2f-r1) (`off | syncing | synced | offline | reconnect | error`, precedence **`error > reconnect > offline > syncing > synced`**):
 - **"Saved"** = committed on this iPad; **"Backed up"** = confirmed on Google Drive. Never mix these two words.
-- **Editor placement by width class:**
+- **Editor placement by width class (exact rows in [`toolbar-rows.json`](../toolbar-rows.json)):**
   - `off`: no chip anywhere in the editor (Settings → Sync shows `"Sync is off"` + **`Turn on sync`**).
-  - `≥ 860 pt`: text + icon chip (`"Synced"`, `"Syncing…"`, `"Offline · {count} changes saved on this iPad"`, `"Reconnect Google Drive"`, `"Sync needs attention"`).
-  - `507–859 pt`: `44×44` icon-only status button with a distinct icon shape per state (`cloud-check`, `refresh-cw`, `cloud-off`, `cloud-exclamation-point`, `triangle-exclamation-point`) and accessible name starting with the state text (`"Synced, sync details"`, `"Reconnect Google Drive"`).
+  - `≥ 1366 pt`: full text + icon chip (`"Synced"`, `"Syncing…"`, `"Offline"`, `"Reconnect Google Drive"`, `"Sync needs attention"`).
+  - `912–1365 pt`: short text + icon chip (`"Synced"`, `"Syncing…"`, `"Offline"`, `"Reconnect"` with `aria-label="Reconnect, Google Drive"`, `"Sync issue"` with `aria-label="Sync issue, sync needs attention, sync details"`).
+  - `507–911 pt`: `44×44` icon-only status button with a distinct icon shape per state (`cloud-check`, `refresh-cw`, `cloud-off`, `cloud-exclamation-point`, `triangle-exclamation-point`) and accessible name starting with the state text (`"Synced, sync details"`, `"Reconnect Google Drive"`).
   - `compact` (`320–506 pt`): no chip — the More button shows a badge for `reconnect` and `error` only (never `off` or `syncing`), and the first row of the More sheet displays the current state with its action.
 - **Sync Status Popover (`width: 348 pt`, `max-height: 60vh` scrollable, Lavender Glass — `ADR-0004 §14`):**
   - Account email (`maya.patel@gmail.com`) + semantic status badge (`icon + text`).
@@ -70,7 +71,7 @@ Version History sheet splits snapshots cleanly into **two explicit sections** so
 
 All system states use plain language (zero developer badges, zero error codes, zero internal jargon) and are covered on the States Board and dedicated shots:
 1. **Can't save (`R2l`)** — persistent banner after 2 s of save errors + **`Export notebook`** from memory + **`Retry`** (writing stays possible).
-2. **iPad Storage full (`R2l`)** — dedicated sheet with guidance + **`Empty Trash`** / **`Remove handwriting model`** / **`Export notebook`** (user data is never deleted to make room).
+2. **iPad storage is full (`R2l`)** — dedicated sheet (`"iPad storage is full"`) with guidance + **`Empty Trash`** / **`Remove handwriting model`** / **`Export notebook`** (user data is never deleted to make room).
 3. **Google Drive is full (`R2b`)** — problem card (*"Your notes stay safe on this iPad."*) + **`Manage Google Drive storage`**.
 4. **Sync needs attention (`R1`)** — ADR-0004 §14 error state (folder trashed/deleted, Drive full, update needed, >30 min failure).
 5. **Offline (`R1`)** — `"Offline · 4 changes saved on this iPad"` + **`View pending`**.
@@ -78,7 +79,7 @@ All system states use plain language (zero developer badges, zero error codes, z
 7. **Per-notebook badges (`R2c`)** — Read-only newer schema (`"Update NotEnoughNotes to edit this notebook"`), newer sync format (`"Update NotEnoughNotes to sync this notebook"`), and quarantined file (plain explanation that nothing was lost + **`Retry now`**).
 8. **Another tab updated (`R2e`)** — persistent banner `"NotEnoughNotes was updated in another tab"` + **`Reload`**.
 9. **Update available (idle-only, `APP-1`)** — `"Update ready"` + **`Reload`** / **`Later`**.
-10. **Resume recording (`R2f`)** — non-modal `"Recording paused when you left the app"` + **`Resume recording`**.
+10. **Resume recording (`R2f`)** — non-modal `"Recording paused when you left the app"` / `"Everything up to that point is saved."` + **`Resume recording`** / **`Dismiss`**.
 11. **Moved to Trash on another device (`R2d`)** — one-time toast `"{title} was moved to Trash on another device"` + **`Restore`** (`≥ 8 s`, pauses on hover/focus).
 12. **Recovered content (`R2h`)** — `"Recovered {title}"`, `"Recovered notebook"`, `"Recovered recording – {date}"` + **`Move to folder…`** / **`Keep`**.
 13. **Missing-blob placeholders (`R2g`)** — `"Downloading…"`, `"Available when online"`, `"Not uploaded yet from {device}"`.

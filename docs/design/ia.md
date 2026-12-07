@@ -84,17 +84,17 @@ No new top-level routes are invented beyond ADR-0002 §4. Ephemeral UI (open pop
 
 ---
 
-## 2. Width Classes & Safe-Area Geometry (ADR-0006 §6, D2f R3)
+## 2. Width Classes & Safe-Area Geometry (ADR-0006 §6, D2f R3, F1)
 
-Layouts respond continuously to window width (exposed on root as `data-width="compact|medium|regular|expanded|wide"` via `ResizeObserver`).
+Layouts respond continuously to window width (exposed on root as `data-width="compact|medium|regular|expanded|wide"` via `ResizeObserver`). **ADR-0006 §6 width-class ranges remain unchanged.** Editor toolbar contents are a deterministic function of exact viewport width (and viewport height for `dock=left|right`) specified in [`toolbar-rows.json`](./toolbar-rows.json) so **zero controls clip** at any width from `320 pt` to `1366+ pt` (`320`–`1440` sweep verified by `gate_d2f_layout.py`).
 
-| Width Class | Width Range (pt) | Representative Viewports | Library Header & Grid | Sidebar | Editor Toolbar & Sync Indicator | Popovers / Tool Options | Settings Layout |
+| Width Class | Width Range (pt) | Representative Viewports | Library Header & Grid | Sidebar | Editor Toolbar & Sync Indicator (exact rows in [`toolbar-rows.json`](./toolbar-rows.json)) | Popovers / Tool Options | Settings Layout |
 |---|---|---|---|---|---|---|---|
-| **compact** | `320–506` | `320×820`, `375×820`, `414×820`, `506×820` | 2-line root lockup (collapses on scroll) + `[toggle][title][sync icon][…][New]`; 2-col grid | Overlay drawer + `‹ Back` | `48 pt` centered at `top: 48 pt`; priority row: **Back, Pen, Eraser, Undo, More** → Lasso → Highlighter → Redo (`8 pt` gap Undo/Redo). Sync: More badge (`reconnect`/`error` only) + first row of More sheet. Previous tool at top of More. | Bottom Sheet (`medium` detent `≈ 45%` for More, expandable; `max-height: 80vh` for tool options) | 1-pane nav stack (`List → Detail`) |
-| **medium** | `507–743` | `590×820` | `[toggle][lockup][sync icon][Sort/View/Select/New]`; 2–3 col grid | Overlay drawer (`304 pt`) | `52 pt` unified pill at `top: 20 pt` (`left ≥ 80 pt`): Back, Sync icon (`44×44`), Pen, Highlighter, Eraser, Lasso, Prev, Preset 1 (`≥ 640`), Undo + `8 pt` gap + Redo, More. Title in More header. | Anchored Popover (`max-height: 60vh`, scrollable) | 1-pane nav stack |
-| **regular** | `744–1023` | `744×1133`, `820×1180` | `[toggle][lockup][sync chip][Sort/View/Select/New]`; 3 col grid | Overlay drawer (`304 pt`) | `52 pt` 3-island row at `top: 20 pt` (`left ≥ 80 pt`). `≥ 860`: Title + text sync chip; `744–859`: Back + `44×44` icon-only sync button (title in More header). 1-tap **Add page** beside Page Pill (`744–1023`). Undo + `8 pt` gap + Redo. | Anchored Popover (`max-height: 60vh`), centered sheets (`560 pt`) | 2-pane sheet (`232 pt` master + detail) |
-| **expanded** | `1024–1365` | `1180×820` | Pinned sidebar (`268 pt`, lockup + sync footer) + header actions; 3–4 col grid | Pinned inset (`268 pt`, overlay at `≥ 150%` text) | `52 pt` 3-island row: Left (Back, Title, text sync chip), Center (7 tools + Prev + 3 presets + Undo `8 pt` Redo), Right (Record, Add page, Share, Focus, More). | Anchored Popover (`max-height: 60vh`), centered sheets (`600 pt`) | 2-pane sheet (`260 pt` master + detail) |
-| **wide** | `1366+` | `1366×1024` | Pinned sidebar (`288 pt`) + header actions; 4–5 col grid | Pinned inset (`288 pt`, overlay at `≥ 150%` text) | `52 pt` 3-island row: Left (Back, Title, text sync chip), Center (7 tools + Prev + 4 presets + Undo `8 pt` Redo), Right (Record, Add page, Page Nav, Share, Focus, More). | Anchored Popover (`max-height: 60vh`), centered sheets (`640 pt`) | 2-pane sheet (`280 pt` master + detail) |
+| **compact** | `320–506` | `320×820`, `375×820`, `414×820`, `506×820` | 2-line root lockup (collapses on scroll) + `[toggle][title][sync icon][…][New]`; 2-col grid | Overlay drawer + `‹ Back` | `48 pt` centered at `top: 48 pt` (`20 pt` margins); priority row: **Back, Pen, Eraser, Lasso, Undo, More** (`320–374`) → +Highlighter (`375–413`) → +Redo with `8 pt` gap (`414–506`). Sync: More badge (`reconnect`/`error` only) + first row of More sheet. Previous tool + hidden tools in More. | Bottom Sheet (`medium` detent `≈ 45%` for More, expandable; `max-height: 80vh` for tool options) | 1-pane nav stack (`List → Detail`) |
+| **medium** | `507–743` | `507×820`, `590×820` | `[toggle][lockup][sync icon][Sort/View/Select/New]`; 2–3 col grid | Overlay drawer (`304 pt`) | `52 pt` unified pill at `top: 20 pt` (`left: 80 pt`, `right: 20 pt`): starts with Back, Sync icon (`44×44`), Pen, Eraser, Lasso, Undo `8 pt` Redo, More (`507–523`), adding Highlighter (`524+`), Prev (`573+`), Shapes (`617+`), Preset 1 (`661+`), Record (`705+`). Title in More header. | Anchored Popover (`max-height: 60vh`, scrollable) | 1-pane nav stack |
+| **regular** | `744–1023` | `744×1133`, `820×1180`, `1000×820` | `[toggle][lockup][sync chip][Sort/View/Select/New]`; 3 col grid | Overlay drawer (`304 pt`) | `52 pt` 3-island row (`left: 80 pt`, `right: 20 pt`): `744–775` (5 tools + Prev + 1 preset + Undo/Redo + Record/More, icon sync); `776–911` (+Preset 2, icon sync); `912–955` (Title + short text sync chip); `956–999` (+Text); `1000–1043` (+Preset 3). **Add page (`44×44`)** beside Page Pill (`744–1087`). | Anchored Popover (`max-height: 60vh`), centered sheets (`560 pt`) | 2-pane sheet (`232 pt` master + detail) |
+| **expanded** | `1024–1365` | `1024×768`, `1080×810`, `1133×744`, `1180×820` | Pinned sidebar (`268 pt`, lockup + sync footer) + header actions; 3–4 col grid | Pinned inset (`268 pt`, overlay at `≥ 150%` text) | `52 pt` 3-island row with deterministic non-jitter Left slot (short text sync chip below `1366`): `1024–1043` (6 tools + 3 presets, Add page bottom); `1044–1087` (+Image, Add page bottom); `1088–1179` (+Add page top-right); `1180–1365` (**full set**: 7 tools + Prev + 3 presets + Undo `8 pt` Redo + Record, Add page, Share, Focus, More). | Anchored Popover (`max-height: 60vh`), centered sheets (`600 pt`) | 2-pane sheet (`260 pt` master + detail) |
+| **wide** | `1366+` | `1366×1024`, `1376×1032` | Pinned sidebar (`288 pt`) + header actions; 4–5 col grid | Pinned inset (`288 pt`, overlay at `≥ 150%` text) | `52 pt` 3-island row: Left (Back, Title, full-label text sync chip), Center (7 tools + Prev + 4 presets + Undo `8 pt` Redo), Right (Record, Add page, Page Nav, Share, Focus, More). | Anchored Popover (`max-height: 60vh`), centered sheets (`640 pt`) | 2-pane sheet (`280 pt` master + detail) |
 
 ### Hard Spatial Invariants (Machine-Verified by `shoot_d2.py`, D2f R10)
 1. **Perimeter Edge Band (`size.edgeBand = 20 pt`, PRD `GEST-1`):** Zero visible interactive elements intersect the outer `20 pt` band along the top, right, bottom, or left window edges.
@@ -133,14 +133,14 @@ Layouts respond continuously to window width (exposed on root as `data-width="co
 **Retry rule:** Server errors, rate limits, network drops, and timeouts are retried silently and only become `error` after `> 30 min` of failures. A revoked, expired, or non-renewable sign-in token is always **`reconnect`**, never `error`.  
 **Per-notebook scope:** Quarantined files and read-only newer-schema notebooks tied to one notebook show a **per-notebook badge** in Library (plus a problem row in the Sync popover), not a global `error`.
 
-| State | Trigger (ADR-0004 §14) | Editor `≥ 860` / Library `≥ 507` | Editor `507–859` / Library `compact` | Editor `compact` (`320–506`) | Action | VoiceOver Announcement (Polite) |
+| State | Trigger (ADR-0004 §14) | Editor `≥ 912` / Library `≥ 507` | Editor `507–911` / Library `compact` | Editor `compact` (`320–506`) | Action | VoiceOver Announcement (Polite) |
 |---|---|---|---|---|---|---|
 | **`off`** | Not signed in (local only) | Editor: **no chip** · Settings → Sync: `"Sync is off"` + **Turn on sync** | Editor: **no chip** · Library: no chip | No chip, no More badge | Settings → Sync: **Turn on sync** (`44 pt` filled button) | *(none)* |
 | **`syncing`** | Uploading or downloading | `refresh-cw` + `"Syncing…"` (`status.info`) | `44×44` `refresh-cw` icon (`"Syncing…, sync details"`) | No badge; first row of More sheet shows `"Syncing…"` | Opens Sync popover (shows current activity) | *(not announced — avoids flicker)* |
 | **`synced`** | Nothing pending and a pull succeeded within two poll intervals | `cloud-check` + `"Synced"` (`status.success`) | `44×44` `cloud-check` icon (`"Synced, sync details"`) | No badge; first row of More sheet shows `"Synced"` | Opens Sync popover (shows `"Backed up to Google Drive {time}"` + **Sync now**) | *(not announced)* |
-| **`offline`** | No network; pending work waits | `cloud-off` + `"Offline · {count} changes saved on this iPad"` (`"Offline"` when 0 pending) (`status.warning`) | `44×44` `cloud-off` icon (`"Offline, sync details"`) | No badge; first row of More sheet shows offline status | Opens Sync popover (lists pending count, reassures writing stays saved on iPad) | `"Offline. {count} changes saved on this iPad."` (or `"Offline."`) |
-| **`reconnect`** | Access token needed and cannot be renewed silently right now (including expired/revoked token) | Quiet non-modal chip: `cloud-exclamation-point` + **`"Reconnect Google Drive"`** (`status.warning`) | `44×44` `cloud-exclamation-point` icon (`"Reconnect Google Drive"`) | Badge on More button + first row of More sheet with **`Reconnect Google Drive`** filled button | Tap runs interactive sign-in redirect; writing is never blocked | `"Reconnect Google Drive to resume backup. Your notes stay saved on this iPad."` |
-| **`error`** | Only: sync folder trashed or deleted, Google Drive full, app update needed, quarantined files not tied to one notebook, or failures for `> 30 min` | `triangle-exclamation-point` + **`"Sync needs attention"`** (`status.danger`) | `44×44` `triangle-exclamation-point` icon (`"Sync needs attention, sync details"`) | Badge on More button + first row of More sheet with problem + action | Opens Sync popover listing each problem with its `44 pt` filled action button | `"Sync needs attention. Open sync details for actions."` |
+| **`offline`** | No network; pending work waits | `cloud-off` + `"Offline"` in editor bar (`"Offline · {count} changes saved on this iPad"` in Library/popover) (`status.warning`) | `44×44` `cloud-off` icon (`"Offline, sync details"`) | No badge; first row of More sheet shows offline status | Opens Sync popover (lists pending count, reassures writing stays saved on iPad) | `"Offline. {count} changes saved on this iPad."` (or `"Offline."`) |
+| **`reconnect`** | Access token needed and cannot be renewed silently right now (including expired/revoked token) | Quiet non-modal chip: `cloud-exclamation-point` + **`"Reconnect"`** (`912–1365`, `aria-label="Reconnect, Google Drive"`) / **`"Reconnect Google Drive"`** (`1366+` & popover) (`status.warning`) | `44×44` `cloud-exclamation-point` icon (`"Reconnect Google Drive"`) | Badge on More button + first row of More sheet with **`Reconnect Google Drive`** filled button | Tap runs interactive sign-in redirect; writing is never blocked | `"Reconnect Google Drive to resume backup. Your notes stay saved on this iPad."` |
+| **`error`** | Only: sync folder trashed or deleted, Google Drive full, app update needed, quarantined files not tied to one notebook, or failures for `> 30 min` | `triangle-exclamation-point` + **`"Sync issue"`** (`912–1365`, `aria-label="Sync issue, sync needs attention, sync details"`) / **`"Sync needs attention"`** (`1366+` & popover) (`status.danger`) | `44×44` `triangle-exclamation-point` icon (`"Sync needs attention, sync details"`) | Badge on More button + first row of More sheet with problem + action | Opens Sync popover listing each problem with its `44 pt` filled action button | `"Sync needs attention. Open sync details for actions."` |
 
 **Sync Popover Contents (ADR-0004 §14):** Account email, last backup time (`"Backed up to Google Drive {time}"`), local save reassurance (`"All changes saved on this iPad"`), pending changes and files, current activity, problems with `44 pt` filled action buttons (never text links), and **`Sync now`**.
 
@@ -158,14 +158,14 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
 | **S6** | **Sync folder trashed / deleted** (ADR-0004 §3) | `NotEnoughNotes` Drive folder trashed or permanently deleted | Problem row in Sync popover + `error` chip | Trashed: *"Your NotEnoughNotes folder is in Google Drive's trash"* (**`Restore it`** / **`Use a new folder`**). Deleted: *"Your NotEnoughNotes folder was deleted from Google Drive"* (**`Use a new folder`**). | Never touches local data. |
 | **S7** | **Account binding (merge confirmation)** (`R2a`, ADR-0004 §10) | Signing in with a different Google account than previously bound | Modal `Dialog` (`role="alertdialog"`, initial focus on Cancel) | Title verbatim: **`"Merge this iPad's notes into {email}'s Google Drive?"`** · Body: *"Nothing is deleted. Choosing Cancel keeps sync turned off."* · Actions: **`Merge`** / **`Cancel`**. | Never merges a different account silently. |
 | **S8** | **Missing Google Drive folder permission** (`R2m`, ADR-0004 §13.1) | User declined the per-folder Drive permission during sign-in | Inline alert card in Drive Connect / Sync sheet | **`"NotEnoughNotes needs access to its own Drive folder"`** · *"It can only see files NotEnoughNotes creates."* · Action: **`Try again`**. | Never asks for full Drive access. |
-| **S9** | **Per-notebook badges** (`R2c`, ADR-0003 §8, ADR-0004 §4/§7) | Newer-schema notebook, newer sync format, or quarantined file tied to one notebook | Badge (`icon + text`, full opacity) on Library card/row + Editor banner + Sync popover row | Read-only newer schema: **`"Update NotEnoughNotes to edit this notebook"`** (badge: `Update to edit`). Newer sync format: **`"Update NotEnoughNotes to sync this notebook"`** (badge: `Update to sync`). Quarantined file: *"Part of this notebook couldn't be downloaded cleanly. Nothing on this iPad was lost; NotEnoughNotes will retry automatically."* (badge: `Sync issue`, action: **`Retry now`**). | Never raises a global sync error for a single notebook; never relies on color alone. |
+| **S9** | **Per-notebook badges** (`R2c`, ADR-0003 §8, ADR-0004 §4/§7) | Newer-schema notebook, newer sync format, or quarantined file tied to one notebook | Badge (`icon + text`, full opacity) on Library card/row + Editor banner + Sync popover row | Read-only newer schema: **`"Update NotEnoughNotes to edit this notebook"`** (badge: `Update to edit`). Newer sync format: **`"Update NotEnoughNotes to sync this notebook"`** (badge: `Update to sync`). Quarantined file: **`"Part of \"{title}\" couldn't sync cleanly"`** · **`"Nothing on this iPad was lost. NotEnoughNotes will retry automatically."`** (badge: `Sync issue`, action: **`Retry now`**). | Never raises a global sync error for a single notebook; never relies on color alone. |
 | **S10** | **Moved to Trash on another device** (`R2d`, ARCH §8) | Remote pull moves a recently edited item to Trash | One-time `ToastPill` (`≥ 8 s`, pauses on hover/focus; polite live region) | **`"{title} was moved to Trash on another device"`** · Action: **`Restore`** (permanent path: Library → Trash). | Never vanishes without notice. |
-| **S11** | **Updated in another tab** (`R2e`, ARCH §8) | Another browser tab upgraded local storage | Persistent `SafetyBanner` (`status.info`) until reload | **`"NotEnoughNotes was updated in another tab"`** · Action: **`Reload`**. | Never continues writing to a closed connection. |
-| **S12** | **Update available (idle-gated)** (`APP-1`) | New app version waiting — shown **only when idle** | Quiet Lavender Glass `SafetyBanner` | *"Update ready"* · Actions: **`Reload`**, **`Later`**. | Never appears or reloads mid-stroke or while recording. |
-| **S13** | **Resume recording** (`R2f`, ARCH §8) | App backgrounded or interrupted during recording | Non-modal `SafetyBanner` (`status.warning`) | *"Your recording was saved when you left the app."* · Actions: **`Resume recording`**, **`Dismiss`**. | Never blocks editing or discards recorded segments. |
+| **S11** | **Updated in another tab** (`R2e`, ARCH §8) | Another browser tab upgraded local storage | Persistent `SafetyBanner` (`status.info`) until reload | **`"NotEnoughNotes was updated in another tab"`** · *"Reload this tab so your notes stay up to date."* · Action: **`Reload`**. | Never continues writing to a closed connection. |
+| **S12** | **Update available (idle-gated)** (`APP-1`) | New app version waiting — shown **only when idle** | Quiet Lavender Glass `SafetyBanner` | *"Update ready"* · *"Reload whenever you're ready. All changes are saved on this iPad."* · Actions: **`Reload`**, **`Later`**. | Never appears or reloads mid-stroke or while recording. |
+| **S13** | **Resume recording** (`R2f`, ARCH §8) | App backgrounded or interrupted during recording | Non-modal `SafetyBanner` (`status.warning`) | **`"Recording paused when you left the app"`** · **`"Everything up to that point is saved."`** · Actions: **`Resume recording`**, **`Dismiss`**. | Never blocks editing or discards recorded segments. |
 | **S14** | **Recovered content** (`R2h`, D3 16, ARCH §8) | Remote purge with unuploaded local edits, orphan notebook, or interrupted audio chunks | Library items named **`"Recovered {title}"`**, **`"Recovered notebook"`**, or **`"Recovered recording – {date}"`** + one-time `Recovered` badge/banner | Banner: *"Recovered from this iPad — your recent edits were kept safe."* · Actions: **`Move to folder…`** + **`Keep`** (single consistent label everywhere). | Never discards local work on remote purge. |
 | **S15** | **Settings → Sync `off` & Sign-out confirm** (`R2i`) | Not signed in, or user taps Sign out | Settings → Sync card + `Dialog` | Off state: *"Sync is off"* + **`Turn on sync`**. Sign-out confirm: *"Sign out of Google Drive?"* · *"Your notes stay on this iPad. Sync stops until you sign in again."* · **`Sign out`** / **`Cancel`**. | Never deletes local notes on sign-out. |
-| **S16** | **Trash: Delete now & Restore destinations** (`R2k`, D3 33) | Deleting a single item in Trash or restoring an item | `Dialog` (Delete now) + `ToastPill` (Restore) | Delete now confirm: *"Delete "{title}" permanently?"* · *"This removes it from this iPad and moves its Drive files to Google Drive Trash."* · **`Delete now`** / **`Cancel`**. Restore toast: *"Restored to {folder}"* or *"Restored to Library because its folder was deleted"*. Trash row shows visible **`Delete now`** text at `≥ 744 pt`. | Never deletes without confirmation. |
+| **S16** | **Trash: Delete now & Restore destinations** (`R2k`, D3 33, ADR-0004 §10) | Deleting a single item in Trash or restoring an item | `Dialog` (Delete now) + `ToastPill` (Restore) | Delete now confirm: *"Delete "{title}" permanently?"* · **`"This removes it from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days."`** · **`Delete now`** / **`Cancel`**. Restore toast: *"Restored to {folder}"* or *"Restored to Library because its folder was deleted"*. Trash row shows visible **`Delete now`** text at `≥ 744 pt`. | Never deletes without confirmation. |
 | **S17** | **Import progress & failure** (`PDF-1`) | Importing PDF, images, or `.nen` notebook; encrypted or damaged file | `ToastPill` progress / password `Dialog` / inline error banner | Password: *"This PDF is password-protected"* (*"Kept in memory for this session only — never stored or synced."*). Failure: *"Couldn't import "{filename}" — the file appears damaged or unsupported."* *(Note: the 20 MB limit applies only to single-page custom templates `PAGE-4`, not `PDF-1` imports.)* | Never leaves partial records or persists PDF passwords. |
 | **S18** | **Handwriting model download & recognition progress** (`R2n`, `SRCH-2`) | Opt-in ~60 MB English model download; idle recognition indexing | Dedicated card in Settings → Handwriting & States Board (separate from Import error) | Download: *"Downloading English handwriting model · {done} of {total} MB · Runs on this iPad"* + **`Cancel`**. Recognition: *"Recognizing handwriting · {done} of {total} pages"*. | Never downloads without opt-in; never mixed into Import error card. |
 | **S19** | **Small library & search states** (`R2n`) | Indexing search, deleting a folder, renaming, empty multi-select, editing tags | Inline status / `Dialog` / batch bar / popover | Search indexing: *"Updating search index…"*. Delete folder confirm: *"Move "{folder}" and its {count} notebooks to Trash?"* (**`Move to Trash`** / **`Cancel`**). Rename dialog: title input + **`Save`** / **`Cancel`**. Empty multi-select: *"Select notebooks to move, tag, duplicate, or delete"* (actions disabled). Tag editor: add/remove `#tags` with `44 pt` input and chips. | Never traps focus or uses `< 44 pt` inputs. |
@@ -275,17 +275,24 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `library.select` | `Select` |
 | `library.selectedCount` | `{count} selected` |
 | `library.selectEmptyHint` | `Select notebooks to move, tag, duplicate, or delete` |
+| `library.moveShort` | `Move` |
+| `library.tagShort` | `Tag` |
+| `library.exportShort` | `Export` |
 | `library.moveToFolder` | `Move to folder…` |
 | `library.folderCycleError` | `A folder can't be moved inside itself` |
 | `library.editTags` | `Edit tags` |
+| `library.editTagsFor` | `Edit tags for {title}` |
 | `library.tagPlaceholder` | `Add a tag…` |
+| `library.addTag` | `Add tag` |
 | `library.duplicate` | `Duplicate` |
 | `library.rename` | `Rename` |
 | `library.renameTitle` | `Rename notebook` |
 | `library.renameFolderTitle` | `Rename folder` |
 | `library.deleteToTrash` | `Move to Trash` |
-| `library.deleteFolderTitle` | `Move "{folder}" to Trash?` |
-| `library.deleteFolderBody` | `This moves "{folder}" and its {count} notebooks to Trash. You can restore them for 30 days.` |
+| `library.deleteFolderTitle` | `Move "{folder}" and its {count} notebooks to Trash?` |
+| `library.deleteFolderTitleOne` | `Move "{folder}" and its 1 notebook to Trash?` |
+| `library.deleteFolderTitleEmpty` | `Move "{folder}" to Trash?` |
+| `library.deleteFolderBody` | `The {count} notebooks inside will move to Trash, where you can restore them for 30 days.` |
 | `library.emptyFolderTitle` | `This folder is empty` |
 | `library.emptyFolderBody` | `Start a fresh notebook or import a PDF to begin writing.` |
 | `library.firstRunTitle` | `Start your first notebook` |
@@ -294,7 +301,8 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `library.emptySearchBody` | `Check spelling or clear tag filters to broaden your search.` |
 | `library.clearFilters` | `Clear filters` |
 | `library.trashTitle` | `Trash` |
-| `library.trashNotice` | `Items in Trash are permanently deleted after 30 days.` |
+| `library.trashWindowTitle` | `30-day recovery window` |
+| `library.trashNotice` | `Items in Trash stay recoverable here for 30 days. Deleting now moves their Google Drive files to Google Drive's trash for 30 more days.` |
 | `library.trashEmptyTitle` | `Trash is empty` |
 | `library.trashEmptyBody` | `Deleted notebooks and folders stay recoverable here for 30 days.` |
 | `library.trashDaysLeft` | `{days} days left` |
@@ -303,10 +311,10 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `library.restoredToLibrary` | `Restored to Library because its folder was deleted` |
 | `library.deleteNow` | `Delete now` |
 | `library.deleteNowTitle` | `Delete "{title}" permanently?` |
-| `library.deleteNowBody` | `This removes it from this iPad and moves its files to Google Drive Trash.` |
+| `library.deleteNowBody` | `This removes it from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days.` |
 | `library.emptyTrash` | `Empty Trash` |
 | `library.emptyTrashConfirmTitle` | `Empty Trash permanently?` |
-| `library.emptyTrashConfirmBody` | `This permanently deletes {count} items from this iPad and moves their Google Drive files to Drive Trash.` |
+| `library.emptyTrashConfirmBody` | `This removes {count} items from this iPad and moves their Google Drive files to Google Drive's trash for 30 more days.` |
 | `library.badgeReadOnly` | `Update to edit` |
 | `library.badgeSyncUpdate` | `Update to sync` |
 | `library.badgeQuarantined` | `Sync issue` |
@@ -327,6 +335,22 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `newNotebook.sizeLabel` | `Page size` |
 | `newNotebook.folderLabel` | `Folder` |
 | `newNotebook.createCta` | `Create notebook` |
+| `paper.white` | `White` |
+| `paper.ivory` | `Ivory` |
+| `paper.mist` | `Mist` |
+| `paper.slate` | `Slate` |
+| `paper.oled` | `OLED` |
+| `template.lined` | `Lined` |
+| `template.grid` | `Grid` |
+| `template.dot` | `Dot` |
+| `template.blank` | `Blank` |
+| `template.cornell` | `Cornell` |
+| `template.isometric` | `Isometric` |
+| `template.music` | `Music` |
+| `template.planner` | `Planner` |
+| `pageSize.a4` | `A4` |
+| `pageSize.letter` | `Letter` |
+| `pageSize.widescreen` | `16:9` |
 | `editor.toolsLabel` | `Writing tools` |
 | `editor.toolPen` | `Pen` |
 | `editor.toolBallpoint` | `Ballpoint` |
@@ -368,6 +392,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `editor.backToPage` | `Back to page {page}` |
 | `editor.addPageEndCard` | `Add new page` |
 | `editor.chooseTemplate` | `Choose template…` |
+| `toolOptions.penTitle` | `Pen options` |
 | `toolOptions.curatedColors` | `Curated` |
 | `toolOptions.colorBlindSafe` | `Color-blind safe` |
 | `toolOptions.customColor` | `Custom` |
@@ -398,15 +423,20 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `selection.resetCrop` | `Reset crop` |
 | `text.formatDone` | `Done` |
 | `pages.title` | `Page navigator` |
+| `pages.openNavigator` | `Open navigator` |
+| `pages.change` | `Change…` |
 | `pages.tabPages` | `Pages` |
 | `pages.tabOutlines` | `Outlines` |
 | `pages.tabBookmarks` | `Bookmarks` |
 | `pages.insertBefore` | `Insert page before` |
 | `pages.insertAfter` | `Insert page after` |
+| `pages.duplicatePage` | `Duplicate page` |
 | `pages.moveUp` | `Move up` |
 | `pages.moveDown` | `Move down` |
 | `pages.rotate` | `Rotate 90°` |
 | `pages.bookmark` | `Bookmark page` |
+| `pages.removeBookmark` | `Remove bookmark` |
+| `pages.deletePage` | `Delete page` |
 | `pages.applyCurrent` | `This page` |
 | `pages.applyAll` | `All pages` |
 | `pages.applyDefault` | `New page default` |
@@ -420,8 +450,13 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `audio.savedToast` | `Saved {title} · {duration}` |
 | `audio.backgroundSavedToast` | `Recording saved at {duration} before leaving the app` |
 | `audio.resumeBannerTitle` | `Recording paused when you left the app` |
+| `audio.resumeBannerBody` | `Everything up to that point is saved.` |
 | `audio.resumeBannerCta` | `Resume recording` |
 | `audio.micPermissionDenied` | `Microphone access is turned off. Turn it on in iPad Settings → Privacy & Security → Microphone.` |
+| `search.filterAll` | `All ({count})` |
+| `search.filterNotebooks` | `Notebooks ({count})` |
+| `search.filterTextPdf` | `Typed & PDF ({count})` |
+| `search.filterHandwriting` | `Handwriting ({count})` |
 | `search.groupNotebooks` | `Notebooks` |
 | `search.groupTextPdf` | `Typed text & PDFs` |
 | `search.groupHandwriting` | `Handwriting` |
@@ -440,32 +475,49 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `sync.offlineMany` | `Offline · {count} changes saved on this iPad` |
 | `sync.offlineA11y` | `Offline, sync details` |
 | `sync.reconnect` | `Reconnect Google Drive` |
+| `sync.reconnectShort` | `Reconnect` |
+| `sync.reconnectShortA11y` | `Reconnect, Google Drive` |
+| `sync.reconnectBannerTitle` | `Google Drive needs a quick reconnect` |
+| `sync.reconnectBannerBody` | `All changes saved on this iPad. Keep writing — tap below when you are ready to back up again.` |
 | `sync.error` | `Sync needs attention` |
+| `sync.errorShort` | `Sync issue` |
+| `sync.errorShortA11y` | `Sync issue, sync needs attention, sync details` |
 | `sync.errorA11y` | `Sync needs attention, sync details` |
+| `sync.errorBody` | `Your notes stay safe on this iPad. Google Drive couldn't finish backing up right now.` |
 | `sync.savedOnIpad` | `All changes saved on this iPad` |
 | `sync.backedUpAt` | `Backed up to Google Drive {time}` |
 | `sync.syncNow` | `Sync now` |
+| `sync.syncSettings` | `Sync settings` |
+| `sync.details` | `Details` |
 | `sync.viewPending` | `View pending` |
 | `sync.signOut` | `Sign out` |
 | `sync.signOutConfirmTitle` | `Sign out of Google Drive?` |
 | `sync.signOutConfirmBody` | `Your notes stay on this iPad. Sync stops until you sign in again.` |
 | `sync.exportPdfBackups` | `Export PDF backups` |
 | `sync.connectTitle` | `Sync with your Google Drive` |
-| `sync.connectLead` | `Keep your notebooks backed up and synced across iPads using your own Google Drive — free, private, and offline-first.` |
+| `sync.connectLead` | `Keep your notebooks backed up and synced across iPads using your own Google Drive — free, private, and ready whenever you are offline.` |
+| `sync.connectBulletOwnTitle` | `Your own NotEnoughNotes folder` |
 | `sync.connectBulletOwn` | `Stored in a visible NotEnoughNotes folder in your Google Drive.` |
+| `sync.connectBulletScopeTitle` | `Only files this app creates` |
 | `sync.connectBulletScope` | `Only accesses files this app creates — never your other Drive files.` |
-| `sync.connectBulletOffline` | `Works 100% offline; changes merge automatically when you're online.` |
+| `sync.connectBulletOfflineTitle` | `Works without a connection` |
+| `sync.connectBulletOffline` | `Keeps every change on this iPad right away and merges cleanly when you are back online.` |
 | `sync.connectCta` | `Connect Google Drive` |
 | `sync.connectSkip` | `Not now — keep on this iPad` |
 | `sync.restoreFromDrive` | `Restore from Google Drive` |
+| `sync.panelTitle` | `Google Drive sync` |
+| `sync.accountMergeHeading` | `Switch Google account?` |
 | `sync.accountMergeTitle` | `Merge this iPad's notes into {email}'s Google Drive?` |
 | `sync.accountMergeBody` | `Nothing is deleted. Choosing Cancel keeps sync turned off.` |
 | `sync.accountMergeCta` | `Merge` |
+| `sync.missingPermissionHeading` | `Folder permission needed` |
 | `sync.missingPermissionTitle` | `NotEnoughNotes needs access to its own Drive folder` |
 | `sync.missingPermissionBody` | `It can only see files NotEnoughNotes creates, never the rest of your Drive.` |
 | `sync.tryAgain` | `Try again` |
+| `sync.retryNow` | `Retry now` |
+| `sync.driveFullBadge` | `Storage full` |
 | `sync.driveFullTitle` | `Your Google Drive is full` |
-| `sync.driveFullBody` | `Your notes stay safe on this iPad.` |
+| `sync.driveFullBody` | `Your notes stay safe on this iPad. Free up space in Google Drive so backups can resume.` |
 | `sync.driveFullCta` | `Manage Google Drive storage` |
 | `sync.folderTrashed` | `Your NotEnoughNotes folder is in Google Drive's trash` |
 | `sync.folderDeleted` | `Your NotEnoughNotes folder was deleted from Google Drive` |
@@ -486,58 +538,69 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `state.cantSaveTitle` | `Changes aren't saving to this iPad` |
 | `state.cantSaveBody` | `Your recent edits are still in memory. Export a copy before closing.` |
 | `state.exportFromMemory` | `Export notebook` |
+| `state.exportPdf` | `Export PDF` |
 | `state.retry` | `Retry` |
 | `state.manageStorage` | `Manage storage` |
 | `state.storageAlmostFull` | `iPad storage is almost full ({free} left)` |
-| `state.storageFullTitle` | `Storage is full` |
+| `state.storageFullTitle` | `iPad storage is full` |
 | `state.storageFullBody` | `NotEnoughNotes never deletes your notes to make room. Free space on this iPad, empty Trash, or export a notebook.` |
 | `state.readOnlyBanner` | `Update NotEnoughNotes to edit this notebook` |
+| `state.readOnlyBody` | `This notebook uses a newer format. You can still read, search, and export it here.` |
 | `state.checkUpdate` | `Check for update` |
 | `state.anotherTabUpdated` | `NotEnoughNotes was updated in another tab` |
+| `state.anotherTabUpdatedBody` | `Reload this tab so your notes stay up to date.` |
 | `state.updateReady` | `Update ready` |
+| `state.updateReadyBody` | `Reload whenever you're ready. All changes are saved on this iPad.` |
 | `state.reload` | `Reload` |
 | `state.later` | `Later` |
 | `state.pdfPasswordTitle` | `Enter PDF password` |
 | `state.pdfPasswordNote` | `Kept in memory for this session only — never stored or synced.` |
 | `state.importError` | `Couldn't import "{filename}" — the file appears damaged or unsupported.` |
+| `state.chooseAnotherFile` | `Choose another file` |
 | `export.title` | `Export & share` |
-| `export.formatPdf` | `Vector PDF` |
+| `export.formatPdf` | `PDF` |
 | `export.formatNen` | `NotEnoughNotes notebook (.nen)` |
-| `export.styleWysiwyg` | `As shown (WYSIWYG)` |
-| `export.stylePrint` | `Print-friendly (white paper)` |
-| `export.includeLines` | `Include paper lines` |
-| `export.rangeAll` | `All pages ({count})` |
-| `export.rangeCurrent` | `Current page ({page})` |
-| `export.rangeCustom` | `Custom range` |
+| `export.styleAsShown` | `As shown` |
+| `export.styleAsShownDesc` | `Keeps exact page paper color, adapted ink, and expanded margins.` |
+| `export.stylePrint` | `Print-friendly` |
+| `export.stylePrintDesc` | `White paper, light-paper ink colors, and soft template lines.` |
+| `export.includeLines` | `Include paper lines & grid` |
+| `export.rangeAll` | `All ({count})` |
+| `export.rangeCurrent` | `Current ({page})` |
+| `export.rangeCustom` | `Custom` |
 | `export.prepareCta` | `Prepare export` |
 | `export.shareCta` | `Share…` |
 | `export.saveCta` | `Save to Files` |
-| `export.saveToDriveExports` | `Save copy to Google Drive Exports` |
-| `export.noWatermarkNote` | `Vector ink · Selectable text · No watermark` |
+| `export.saveToDriveExports` | `Save copy to Google Drive` |
+| `export.noWatermarkNote` | `Crisp ink · Selectable text · No watermark` |
 | `onboarding.welcomeTitle` | `Welcome to NotEnoughNotes` |
-| `onboarding.skipCta` | `Skip & Start Writing` |
-| `onboarding.progress` | `{done} of 5 completed` |
-| `onboarding.ex1Title` | `Write your name` |
+| `onboarding.skipCta` | `Skip & start writing` |
+| `onboarding.progress` | `{done} of 5 done` |
+| `onboarding.ex1Title` | `Write your name with Apple Pencil` |
 | `onboarding.ex1Passed` | `Pen strokes work ✓` |
 | `onboarding.ex1Pressure` | `Pressure active` |
-| `onboarding.ex2Title` | `Undo & redo` |
-| `onboarding.ex2Hint` | `2-finger tap to Undo, 3-finger tap to Redo — or tap Undo above.` |
-| `onboarding.ex3Title` | `Scribble to erase` |
-| `onboarding.ex3Hint` | `Scratch back and forth over ink with any pen — no tool switch needed.` |
-| `onboarding.ex4Title` | `Draw & hold a circle` |
-| `onboarding.ex4Hint` | `Draw a rough circle and pause briefly to snap it clean.` |
-| `onboarding.ex5Title` | `Pinch to zoom` |
-| `onboarding.ex5Hint` | `Pinch open (or press ⌘+) to read the tiny note.` |
+| `onboarding.ex2Title` | `2-finger tap Undo · 3-finger tap Redo` |
+| `onboarding.ex2Hint` | `Or tap Undo / Redo in the floating capsule above (⌘Z / ⇧⌘Z).` |
+| `onboarding.ex2TryUndo` | `Try Undo button` |
+| `onboarding.ex3Title` | `Scratch over a mistake to erase it` |
+| `onboarding.ex3Hint` | `No tool switch needed — scratch back and forth over ink with any pen.` |
+| `onboarding.ex4Title` | `Draw a rough circle and pause briefly` |
+| `onboarding.ex4Hint` | `Hold your tip still for half a second to snap clean lines, rectangles, and circles — or use the Shapes tool.` |
+| `onboarding.ex5Title` | `Pinch open to read the tiny secret note` |
+| `onboarding.ex5Hint` | `1 finger scrolls smoothly while Apple Pencil draws; 2 fingers pinch smoothly up to 800%.` |
+| `onboarding.ex5ZoomBtn` | `Zoom in with button` |
 | `onboarding.tipUndo` | `Tip: 2-finger tap anywhere to Undo` |
 | `onboarding.tipShortcuts` | `Tip: Press ⌘/ anytime for keyboard shortcuts` |
 | `onboarding.tipFingerDraw` | `Drawing with your finger? Turn on Draw with finger` |
 | `onboarding.tipRadial` | `Tip: Press R or open More for the radial quick palette` |
 | `onboarding.tipFocus` | `Tip: Tap Focus mode (or press ⌘.) to hide the toolbar while writing` |
 | `onboarding.tipPreviousTool` | `Tip: Tap Switch back to previous tool (or press X) to jump between two tools` |
-| `onboarding.installTitle` | `Add NotEnoughNotes to your Home Screen` |
+| `onboarding.installTitle` | `Add to your Home Screen` |
+| `onboarding.installBenefitStorageTitle` | `Protects your notes on this iPad:` |
+| `onboarding.installBenefitFullTitle` | `Full-screen paper:` |
 | `onboarding.installBody` | `Installing gives you full-screen writing without browser bars and helps protect your local notebooks from being cleared by Safari.` |
-| `onboarding.installStep1` | `1. Tap the Share button in Safari's toolbar` |
-| `onboarding.installStep2` | `2. Choose "Add to Home Screen"` |
+| `onboarding.installStep1` | `1. Tap the Share icon in Safari's top bar` |
+| `onboarding.installStep2` | `2. Tap "Add to Home Screen"` |
 | `onboarding.remindLater` | `Remind later` |
 | `onboarding.dontShowAgain` | `Don't show again` |
 | `settings.title` | `Settings` |
@@ -546,9 +609,14 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `settings.gestures` | `Gestures` |
 | `settings.toolbar` | `Toolbar & presets` |
 | `settings.syncStorage` | `Sync & storage` |
-| `settings.recognition` | `Handwriting recognition` |
-| `settings.help` | `Help & shortcuts` |
+| `settings.recognition` | `Handwriting search` |
+| `settings.help` | `Gestures & shortcuts` |
 | `settings.about` | `About` |
+| `settings.optSingle` | `Single` |
+| `settings.optDouble` | `Double` |
+| `settings.optOff` | `Off` |
+| `settings.optMenu` | `Menu` |
+| `settings.optRadial` | `Radial` |
 | `settings.themeLabel` | `Appearance` |
 | `settings.reduceTransparency` | `Reduce transparency` |
 | `settings.handednessLabel` | `Writing hand` |
@@ -558,26 +626,39 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `settings.oneFingerScroll` | `Scroll (recommended)` |
 | `settings.oneFingerDraw` | `Draw` |
 | `settings.oneFingerNothing` | `Nothing` |
-| `settings.testPadTitle` | `Gesture test pad` |
-| `settings.testPadHint` | `Try 2-finger tap, 3-finger tap, scribble-to-erase, or draw and hold right here.` |
+| `settings.testPadTitle` | `Live gesture test pad` |
+| `settings.testPadHint` | `Changes above apply here right away — try tapping or sketching below` |
 | `settings.clearPad` | `Clear pad` |
-| `settings.resetDefaults` | `Reset to defaults` |
+| `settings.resetDefaults` | `Reset gestures to defaults` |
+| `settings.ipadStorageTitle` | `iPad storage` |
+| `settings.savedOnHomeScreen` | `Saved on your Home Screen` |
 | `settings.storageProtected` | `Protected` |
 | `settings.storageProtectedSub` | `Your iPad won't clear your notes automatically.` |
 | `settings.storageMayClear` | `May be cleared` |
 | `settings.storageMayClearSub` | `Safari may clear browser data if you don't open this site for 7 days or when storage is low.` |
 | `settings.requestProtection` | `Request protection` |
 | `settings.libraryBackupTitle` | `Library backup (.nenbackup)` |
-| `settings.libraryBackupSub` | `Save or restore your entire library locally in one file.` |
+| `settings.libraryBackupSub` | `Save or restore an archive of all notebooks, folders, tags, and audio` |
+| `settings.backupImport` | `Import` |
+| `settings.backupExport` | `Export` |
 | `settings.hwrTitle` | `English handwriting model` |
 | `settings.hwrPrivacyNote` | `~60 MB download · Runs on this iPad. Your handwriting never leaves your device.` |
 | `settings.hwrDownload` | `Download (~60 MB)` |
 | `settings.hwrDownloading` | `Downloading English handwriting model · {done} of {total} MB` |
 | `settings.hwrRecognizing` | `Recognizing handwriting · {done} of {total} pages` |
-| `settings.hwrRemove` | `Remove model` |
+| `settings.hwrRemove` | `Remove handwriting model` |
 | `settings.reopenWelcome` | `Reopen Welcome notebook` |
 | `settings.licenses` | `Open-source credits` |
+| `settings.aboutTagline` | `Calm handwriting & PDF notes that work without a connection and back up to your own Google Drive. Free, private, and built for Apple Pencil.` |
 | `shortcuts.title` | `Gestures & shortcuts` |
+| `shortcuts.tabKeyboard` | `Keyboard` |
+| `shortcuts.tabTouchPencil` | `Touch & Pencil` |
+| `shortcuts.catTools` | `Writing tools` |
+| `shortcuts.catSizePresets` | `Size & presets` |
+| `shortcuts.catTextFormat` | `Text formatting (focused box)` |
+| `shortcuts.catHistoryClipboard` | `History & clipboard` |
+| `shortcuts.catZoomPages` | `Zoom & pages` |
+| `shortcuts.catSearchWindow` | `Search & window` |
 | `shortcuts.searchPlaceholder` | `Filter shortcuts…` |
 | `shortcuts.reservedNote` | `System shortcuts ⌘W, ⌘T, ⌘Q, and ⌘H remain reserved by iPadOS.` |
 | `common.cancel` | `Cancel` |

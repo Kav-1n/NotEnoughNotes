@@ -36,8 +36,8 @@
     .tool-pop-card {
       position: fixed;
       top: 84px;
-      left: 248px;
-      width: 344px;
+      left: min(248px, max(20px, calc(100vw - 364px)));
+      width: min(344px, calc(100vw - 40px));
       max-height: 60vh;
       overflow-y: auto;
       border-radius: var(--radius-lg);

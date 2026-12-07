@@ -13,7 +13,7 @@
 - **Performance & Scope:** Queries MiniSearch in the `search` worker (`≤ 150 ms`/keystroke across 10,000 pages) with prefix + fuzzy tolerance across:
   1. **Notebooks & Folders** (titles and `#tags`)
   2. **Typed Text & PDFs** (all typed text boxes and extracted PDF text)
-  3. **Handwriting** (recognised ink lines when the opt-in ~60 MB on-device English HWR model is installed)
+  3. **Handwriting** (recognized ink lines when the opt-in ~60 MB on-device English HWR model is installed)
 - **Filter Strip:** Below the search input, interactive `TagChip` and source filter pills (**All**, **Titles**, **Typed & PDF**, **Handwriting**) refine hits in one tap.
 
 ### 1.2 Grouped Results & Jump-to-Hit
@@ -41,7 +41,7 @@
   4. **Next Hit** (`chevron-down`, `⌘G`)
   5. **Close** (`x`, `Escape`)
 - **On-Page Hit Highlights:**
-  - All matches on visible pages render translucent warm-yellow highlight rectangles (`var(--hl-yellow)` + `status.warning` border) over the exact matched typed text, PDF bounding box, or recognised handwriting strokes.
+  - All matches on visible pages render translucent warm-yellow highlight rectangles (`var(--hl-yellow)` + `status.warning` border) over the exact matched typed text, PDF bounding box, or recognized handwriting strokes.
   - The **active hit** receives a crisp `2.2 px solid var(--accent-solid)` focus frame and scrolls smoothly into center view (`motion.spring.smooth`, instant jump under Reduced Motion).
 
 ---

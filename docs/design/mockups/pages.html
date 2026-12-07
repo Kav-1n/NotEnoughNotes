@@ -17,6 +17,8 @@
       padding: 86px 390px 80px 36px;
       display: flex;
       justify-content: center;
+      min-width: 0;
+      width: 100%;
     }
 
     .active-paper {
@@ -178,6 +180,49 @@
       gap: 10px;
       z-index: var(--z-page-chrome);
     }
+
+    @media (max-width: 960px) {
+      .canvas-stage {
+        padding: 86px 20px 100px;
+      }
+      .page-nav-drawer {
+        width: min(356px, calc(100vw - 40px));
+      }
+      .page-action-menu {
+        inset-inline-end: 20px;
+        top: 264px;
+        width: min(236px, calc(100vw - 40px));
+      }
+    }
+
+    @media (max-width: 743px) {
+      .template-mini-card {
+        display: none;
+      }
+    }
+
+    @media (max-width: 506px) {
+      .canvas-stage {
+        padding: 108px 16px 90px;
+      }
+      .page-nav-drawer {
+        top: 108px;
+        inset-inline-end: 20px;
+        width: calc(100vw - 40px);
+      }
+      .page-action-menu {
+        top: 292px;
+        inset-inline-end: 20px;
+        width: calc(100vw - 40px);
+      }
+      .nav-zoom-bar {
+        flex-wrap: wrap;
+      }
+      .nav-drawer-tabs .nen-seg-btn {
+        padding: 0 6px;
+        font-size: var(--text-caption-size);
+      }
+    }
   </style>
 </head>
 <body>
@@ -235,9 +280,9 @@
 
     <div class="nav-drawer-tabs">
       <div class="nen-segmented" style="width:100%;" role="tablist" aria-label="Navigator view">
-        <button class="nen-seg-btn is-active nen-focusable" data-hit role="tab" aria-selected="true">Pages (8)</button>
+        <button class="nen-seg-btn is-active nen-focusable" data-hit role="tab" aria-selected="true">Pages</button>
         <button class="nen-seg-btn nen-focusable" data-hit role="tab" aria-selected="false">Outlines</button>
-        <button class="nen-seg-btn nen-focusable" data-hit role="tab" aria-selected="false">Saved</button>
+        <button class="nen-seg-btn nen-focusable" data-hit role="tab" aria-selected="false">Bookmarks</button>
       </div>
     </div>
 
@@ -250,7 +295,7 @@
           <span class="nen-stepper-val" style="min-width:50px;">100%</span>
           <button class="nen-focusable" data-hit aria-label="Zoom in"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#ic-plus"/></svg></button>
         </div>
-        <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Fit</button>
+        <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Fit width</button>
       </div>
     </div>
 
