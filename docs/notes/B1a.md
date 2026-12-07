@@ -497,3 +497,87 @@ NotEnoughNotes CI Summary
   Result: ALL STAGES PASSED · Total duration: 705.57s
 ==================================================================================
 ```
+
+## Re-check fixes
+
+Re-check: `docs/notes/B1a-review.md` § Re-check, FIX NEEDED (R1 minor, R2 and R3 nits). Rulings:
+`docs/task-specs/reviews/B1a-fix.md` § Re-check rulings (second round). I took over from the original author's session,
+merged `Kav1n/feat-notenoughnotes-ipad-app` (`cff9d4b`) first (merge `a7564b2`, no conflicts, lockfile unchanged so
+no `npm install`), then applied R3, R1 and R2. `src/ink/**` at `b05e76b` equals the merge base of this work, so "on
+`b05e76b`" below means the four R1 source files checked out from `b05e76b` over this branch.
+
+Commits: `2552e2b` (R3), `46c350f` (R1 source and README), `f60a73e` (R1 shapes and codec tests), `e9f707a` (R1
+bake test, R2 tests), `76cf236` (test hardening: step-cap canary before every huge-fit call, 60 s timeouts on the
+heavy shape properties), then this note.
+
+### Ruling → files → tests → mutation probe
+
+Probes ran `npx vitest run src/ink/shapes/shapes.test.ts src/ink/codec/codec.test.ts src/ink/transform.test.ts
+--project node -t "R1"` (8 tests). "All four" = `stroke.ts`, `codec/index.ts`, `shapes/index.ts` and `transform.ts`
+from `b05e76b`; the per-file rows revert one file at a time. Every probe finished in seconds with an assertion
+failure, none hung, and every file was restored with `git checkout HEAD -- <file>` (`git status` clean after each).
+
+| Ruling | Files | Tests (all pass at HEAD) | Probe result |
+|---|---|---|---|
+| R1.1 `isValidShape` bound | `stroke.ts` | `shapes.test.ts` "bound cases: f32 overflow, just past the bound, exactly at it" (P = 2^43, U = 2^20, next f32 above 2^44 = 2^44 + 2^21; ellipse and rectangle on x and y, vertex kinds, at-bound line and circle); "the reviewer repros" (`isValidShape` false for the 1e20 fit, 1e308 ellipse, ±1e308 line) | All four: 8/8 fail. `stroke.ts` only: 6/8 fail (bound cases, repros, both properties, codec test, 1e30 bake) |
+| R1.2 codec uses `isValidShape` | `codec/index.ts` | `codec.test.ts` "[R1] shapes that draw beyond ±2^44 pt fail both ways; shapes at the bound pass": 9 past-bound fits (ellipse, rectangle, line, triangle, polygon, polyline) give `bad-shape` on decode and throw `bad shape` on encode; 8 at-bound fits decode and encode | `codec/index.ts` only: the codec test fails (`expected true to be false`: the old decoder accepts `[2^43, 0, 2^43 + 2^20, 0, 0]`) |
+| R1.3 recognisers refuse out-of-range input | `shapes/index.ts` | "[R1] a 70,000-sample stroke runs through all five functions" (an in-range circle fits and is usable; the same circle centred at 2^44 − 40 gives `null` from both recognisers); bound cases (`recognizeShape` with a sample at 2^44 + 1, `straightLine` with either endpoint past, an at-bound `straightLine`) | All four: fails (`expected { kind: 5 … } to be null`). `shapes/index.ts` only: fails (`straightLine` returns a line at 2^44) |
+| R1.4 `shapeVertices` | `shapes/index.ts` | "shapeVertices: any spacing finishes; bad spacings become the default; steps are capped": spacings NaN, Infinity, −1, 0 equal the default (33 vertices for `[0, 0, 10, 5, 0]`); 1e-300 gives `MAX_SAMPLES − 1` = 19,999; 5 fits × 7 spacings (0, −1, NaN, ∞, 1e-300, 2, 1e300) finish with 1…19,999 finite vertices; invalid fits give `[]` (repros, property) | All four and `shapes/index.ts` only: fails at once (NaN spacing gave `[]`; the step-cap canary got 25,134 vertices instead of 19,999) |
+| R1.5 `shapeSamples` → `StrokeData \| null`, clamped | `shapes/index.ts`, `README.md` | Repros and the arbitrary-fit property: invalid fits give `null`; every valid fit's samples pass `assertValidStroke`, have ≤ `MAX_SAMPLES` samples and round-trip the codec; a circle touching 2^44 reaches exactly 2^44, a rotated one stays encodable | All four: fails (repros: old fit not rejected; property: canary) |
+| R1.6 `bakeTransform` drops invalid shapes, clamps samples | `transform.ts` | `transform.test.ts` "[R1] a shaped stroke under a 1e30 scale bakes to an encodable stroke with no shape" (samples `[0, 2^44]`, encode/decode ok; a ×2 bake keeps `[0, 0, 20, 10]`) | `transform.ts` only: fails (`expected { kind: 1 … } to be undefined`) |
+| R1.7 coverage | `shapes.test.ts`, `codec.test.ts`, `transform.test.ts` | The tests above, plus "[R1] all five functions are safe at any scale (property)" (scattered points at 1e-300…1e300 and recognisable figures centred across ±2^44, `snapAngle` with NaN, ±∞, ±MAX_VALUE angles and arbitrary targets/tolerances; seed `0x20261207`, 500 runs) and "arbitrary fits: valid ones draw, sample and encode; invalid ones give [] and null (property)" (every kind and count, values incl. NaN, ±∞, 1e-300, the straddle set; seed `0x20261207`, 400 runs) | All four: both properties fail on the canary (25,134 ≠ 19,999) |
+| R2 Issue 4 tests | `transform.test.ts` | endNoise test now asserts both outlines have > 26 vertices; new "[R2] a gentle bend needs the decimation term" (tool 3, width 16, stabiliser 0, `x = [0, 20, 24.75, 45, 65]`, `y = [0, 0, 3, 0, 0]`, rotation 0.19 rad plus (0.1, −0.1)): distance 3.7904 pt, bound 8.3814 pt, bound without the decimation term 0.3814 pt | `core.ts` from `d7732c9`: the endNoise test fails (`expected 13 to be greater than 26`); the bend test passes. `+ decimation` removed from `equivarianceBound`: the bend test fails (`expected 3.790440123699336 to be less than or equal to 0.3814472094607495`); the endNoise test passes |
+| R3 FreeBSD commit | `detmath.ts`, `THIRD_PARTY_LICENSES.md` | review | Recorded `0dd5a5603e7a33d976f8e6015620bbc79839c609` (verified by the reviewer through the GitHub commits API on 2026-12-07) |
+
+**Hang safety.** On `b05e76b`, `shapeVertices` loops for spacing 0 or 1e-300 and for any huge ellipse. Every test
+that could reach such a call first runs `expectStepCap()` (an 8,000 pt circle must give 19,999 vertices; `b05e76b`
+returns 25,134 at once) or puts the NaN/∞/−1 spacings first. A first mixed probe (`shapes/index.ts` only, before
+`76cf236`) ran the reviewer-repro test into an out-of-memory crash because the new `isValidShape` let it reach the old
+`shapeVertices(oldFit)`; `76cf236` adds the canary there and in the bound-cases test, and the rerun failed in 2.6 s.
+The same commit gives the two shape properties and the 70k test a 60 s timeout: under the machine's load the arbitrary
+fit property took more than the default 5 s once (it takes about 2.7 s unloaded).
+
+### Goldens
+
+- `OUTLINE_GOLDEN`: `git diff b05e76b HEAD -- src/test/ink` is empty, and `outline.test.ts` passes.
+- Codec vectors: unchanged. The only removed lines in `codec.test.ts` are the `withShape` and `f32` helpers, which
+  moved from the "bad shape kinds and counts" test to the describe scope so the new test can share them. The version
+  stays 1.
+- `python scripts/ink-adaptive-golden.py --check`: "src\test\ink\adaptiveGolden.ts is up to date".
+
+### For B3 and B3s: `shapeSamples` now returns `StrokeData | null`
+
+- `shapeSamples(fit, raw)` returns `null` when `fit` fails `isValidShape` (a parameter not finite as f32, a negative
+  size, or a point drawn beyond ±2^44 pt). On `null`, keep the raw stroke (B3 hold-to-shape) or the previous stroke
+  (B3s edit release); do not commit anything else. Fits from `recognizeShape` and `straightLine` always pass, so
+  `null` only happens for fits built or edited elsewhere (for example a B3s handle drag far off the page).
+- Every returned sample position goes through `clampPosition`, so the result always encodes.
+- `shapeVertices` returns `[]` for an invalid fit, falls back to `SHAPE_CONFIG.sampleSpacing` (2 pt) for a spacing that
+  is not finite and > 0, and caps an ellipse at `MAX_SAMPLES − 2` edges (edges then grow past the spacing).
+- `bakeTransform` may now drop `shape` (when the baked fit is invalid, for example under a 1e30 scale) and clamps
+  baked positions to ±2^44 pt. The samples stay the truth, as with erase.
+
+### Decisions (re-check)
+
+1. **The bake clamps but does not snap.** Clamping is a no-op for in-range results, so in-range bakes stay bit-identical
+   and the existing "maps samples exactly" test is unchanged.
+2. **The decoder keeps its early `isValidShapeCount` check.** It must know the parameter count before the truncation
+   check; `isValidShape` then runs on the decoded block.
+3. **The rectangle bound is conservative.** `(w + h) / 2` bounds the rotated half-extent for any angle without trig,
+   as the ruling asks. It can refuse a rotated rectangle whose true reach is just inside the limit, but only when
+   `|c| + (w + h) / 2` exceeds 2^44 pt, which no page comes near.
+4. **`isValidShape` rounds internally.** `bakeShape` keeps returning unrounded params (existing tests compare them);
+   the predicate checks the f32 values, which is what the codec stores.
+
+### Open issues (re-check)
+
+- A finite, non-singular matrix such as `[1e300, 0, 1e300, 1e-300, 0, 0]` (determinant 1) can make a baked
+  position `∞ − ∞ = NaN` before the clamp (for a sample with x = −y and |x| above about 2e8), and `clampPosition(NaN)` is NaN. Derived from
+  the code, not tested. `bakeTransform` does not guard this (the ruling does not cover it, and no UI gesture produces
+  such matrices). A follow-up could reject matrices whose products overflow.
+
+### Commands (re-check)
+
+Before committing (all green): `npx vitest run src/ink src/test --project node` (12 files, 234 tests),
+`npx eslint src/ink --max-warnings 0`, `npm run typecheck` (4 projects), `npx prettier --check` on the changed files,
+`python scripts/ink-adaptive-golden.py --check`, and the probes above.
