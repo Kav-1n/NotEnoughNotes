@@ -1,34 +1,7 @@
 /** Engine-side selection strings (B3s item 17). The app supplies them from the catalog; the defaults keep fixtures working. */
-import type { EngineStrings } from '../types';
+import type { EngineStrings, SelectionStrings } from '../types';
 
-export interface SelectionStrings {
-  readonly selectionCleared: string;
-  readonly contextMenuLabel: string;
-  readonly pasteSkipped: string;
-  readonly pasteFailed: string;
-  readonly nothingToPaste: string;
-  readonly moveHerePrompt: string;
-  readonly cutLabel: string;
-  readonly copyLabel: string;
-  readonly pasteLabel: string;
-  readonly duplicateLabel: string;
-  readonly deleteLabel: string;
-  readonly selectAllLabel: string;
-  readonly cancelLabel: string;
-  readonly clearLabel: string;
-  readonly nudgeLabel: string;
-  readonly lassoLabel: string;
-  readonly recolorLabel: string;
-  readonly reweightLabel: string;
-  readonly moveHereLabel: string;
-  readonly moveToPageLabel: string;
-  readonly rotateLeftLabel: string;
-  readonly rotateRightLabel: string;
-  readonly sizeLabel: string;
-  readonly contextMenuAction: string;
-  readonly editShapeLabel: string;
-  readonly shapeEditFailed: string;
-}
+export type { SelectionStrings };
 
 export const DEFAULT_SELECTION_STRINGS: SelectionStrings = {
   selectionCleared: 'Selection cleared',

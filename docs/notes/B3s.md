@@ -29,3 +29,11 @@ All 18 deliverables have code. Engine in `src/engine/selection/**`, UI in `src/a
 - Some spec unit tests (paste order 1-5 with synthetic ClipboardEvents, tap handler order, Move-to-page undo/redo,
   fake-router claims test) not written. Transform timing on local WebKit not recorded.
 - Stage A not merged at time of writing.
+
+## Merge of B1b Stage A (1f4e771)
+- `src/engine/selection/index.ts`: kept mine; `SelectionEnv.tools` is now `EngineToolRegistry`. `tool.select:lasso` selects through `ctx.tools.select('lasso')` (`EngineExtensionContext.tools` is `ActiveToolApi`).
+- `src/engine/core/defaults.ts`: auto-merged; Stage A's tool defaults kept and my new empty-snapshot fields kept (named exception, limited to that snapshot).
+- `src/engine/types.ts`: both sides kept. `SelectionStrings` moved into the B3s region here (re-exported from `selection/strings.ts`) because the registries import-graph guard allows `types.ts` only sibling imports.
+- `installSelection` returns `SelectionInstall | null` (stub contract the core tests mock); `createSelection` is the non-null entry my tests use.
+- One test edit in `src/engine/core/engine.test.ts` line ~865: the literal selection snapshot spreads `emptySelection.get()` because `SelectionSnapshot` gained fields.
+- After merge: tsc clean, eslint clean, `vitest run src/engine src/app/editor`: 260/260.

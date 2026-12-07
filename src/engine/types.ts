@@ -34,7 +34,6 @@ import type {
 } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { ActionContext, ActionRegistry } from './actions/types';
-import type { SelectionStrings } from './selection/strings';
 
 export type { Point, Rect, Matrix, Unsubscribe };
 
@@ -535,8 +534,16 @@ export interface DeviceSettings {
   // endregion B3
   // region B3s
   /** Lasso filters (B3s item 14); optional so fixtures need not supply them (all on). */
-  readonly lassoFilters?: { readonly handwriting: boolean; readonly typedText: boolean; readonly images: boolean };
-  setLassoFilters?(filters: { readonly handwriting: boolean; readonly typedText: boolean; readonly images: boolean }): void;
+  readonly lassoFilters?: {
+    readonly handwriting: boolean;
+    readonly typedText: boolean;
+    readonly images: boolean;
+  };
+  setLassoFilters?(filters: {
+    readonly handwriting: boolean;
+    readonly typedText: boolean;
+    readonly images: boolean;
+  }): void;
   // endregion B3s
 }
 
@@ -780,3 +787,35 @@ export interface EngineDeps {
   announce(message: string): void;
   readonly initial?: { readonly pageId?: string; readonly camera?: CameraState };
 }
+
+// region B3s
+/** Engine-side selection strings (B3s item 17); lives here so this file imports only siblings. */
+export interface SelectionStrings {
+  readonly selectionCleared: string;
+  readonly contextMenuLabel: string;
+  readonly pasteSkipped: string;
+  readonly pasteFailed: string;
+  readonly nothingToPaste: string;
+  readonly moveHerePrompt: string;
+  readonly cutLabel: string;
+  readonly copyLabel: string;
+  readonly pasteLabel: string;
+  readonly duplicateLabel: string;
+  readonly deleteLabel: string;
+  readonly selectAllLabel: string;
+  readonly cancelLabel: string;
+  readonly clearLabel: string;
+  readonly nudgeLabel: string;
+  readonly lassoLabel: string;
+  readonly recolorLabel: string;
+  readonly reweightLabel: string;
+  readonly moveHereLabel: string;
+  readonly moveToPageLabel: string;
+  readonly rotateLeftLabel: string;
+  readonly rotateRightLabel: string;
+  readonly sizeLabel: string;
+  readonly contextMenuAction: string;
+  readonly editShapeLabel: string;
+  readonly shapeEditFailed: string;
+}
+// endregion B3s
