@@ -12,17 +12,29 @@ export {
   type OverflowResult,
 } from './overflow';
 export { HORIZONTAL_ROWS, TOOLBAR_GEOMETRY, VERTICAL_ROWS } from './rows';
-export { ToolbarCapsule, type SyncSlotRenderer, type ToolbarCapsuleProps } from './ToolbarCapsule';
-export type {
-  DockPosition,
-  DocumentSyncPresentation,
-  HorizontalToolbarRow,
-  ResolvedRowEntry,
-  RowToken,
-  ToolbarItem,
-  ToolbarSlotId,
-  ToolbarSyncLabelStyle,
-  ToolbarSyncPresentation,
-  VerticalToolbarRow,
+export {
+  ToolbarCapsule,
+  ToolbarItemButton,
+  type SyncSlotRenderer,
+  type ToolbarCapsuleProps,
+  type ToolbarItemButtonProps,
+} from './ToolbarCapsule';
+export {
+  elementToAnchorRect,
+  EMPTY_ANCHOR_RECT,
+  type AnchorRect,
+  type DockPosition,
+  type DocumentSyncPresentation,
+  type HorizontalToolbarRow,
+  type MoreRowGroup,
+  type MoreRowItem,
+  type PuckCorner,
+  type ResolvedRowEntry,
+  type RowToken,
+  type ToolbarItem,
+  type ToolbarSlotId,
+  type ToolbarSyncLabelStyle,
+  type ToolbarSyncPresentation,
+  type VerticalToolbarRow,
 } from './types';
 export { UtilityPill, type UtilityPillProps } from './UtilityPill';

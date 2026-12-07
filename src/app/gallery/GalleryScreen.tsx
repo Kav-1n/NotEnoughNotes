@@ -42,7 +42,13 @@ import {
   type SyncIndicatorState,
 } from '@/ui/status';
 import { t } from '@/ui/strings';
-import { EditorChrome, type DockPosition, type ToolbarItem } from '@/ui/toolbar';
+import {
+  EditorChrome,
+  type DockPosition,
+  type MoreRowItem,
+  type PuckCorner,
+  type ToolbarItem,
+} from '@/ui/toolbar';
 import styles from './Gallery.module.css';
 
 function buildGalleryToolbarItems(activeTool: string): readonly ToolbarItem[] {
@@ -104,9 +110,16 @@ function buildGalleryToolbarItems(activeTool: string): readonly ToolbarItem[] {
       slot: 'previousTool',
       label: t('editor.previousTool'),
       icon: 'arrow-left-right',
+      menu: true,
       ariaKeyShortcuts: 'X',
     },
-    { id: 'preset1', slot: 'preset1', label: t('editor.toolBallpoint'), icon: 'pencil' },
+    {
+      id: 'preset1',
+      slot: 'preset1',
+      label: t('editor.toolBallpoint'),
+      icon: 'pencil',
+      menu: true,
+    },
     { id: 'preset2', slot: 'preset2', label: t('editor.toolFountain'), icon: 'fountain-pen' },
     { id: 'preset3', slot: 'preset3', label: t('editor.toolHighlighter'), icon: 'highlighter' },
     { id: 'preset4', slot: 'preset4', label: t('editor.toolFineliner'), icon: 'pen' },
@@ -609,13 +622,33 @@ function ToolbarFixture({
       : 'synced';
 
   const dockParam = params.dock;
-  const dock: DockPosition =
+  const initialDock: DockPosition =
     dockParam === 'bottom' || dockParam === 'left' || dockParam === 'right' ? dockParam : 'top';
+  const [dock, setDock] = useState<DockPosition>(initialDock);
+  const [puckCorner, setPuckCorner] = useState<PuckCorner | undefined>(undefined);
   const hand: WritingHand = params.hand === 'left' ? 'left' : 'right';
   const title =
     params.title === 'long' ? t('settings.aboutTagline') : t('newNotebook.namePlaceholder');
 
   const items = useMemo(() => buildGalleryToolbarItems(activeTool), [activeTool]);
+  const moreExtraItems: readonly MoreRowItem[] = useMemo(
+    () => [
+      {
+        id: 'dockToolbar',
+        label: t('editor.dockToolbar'),
+        icon: 'dock',
+        group: 'tools',
+      },
+      {
+        id: 'help.shortcuts',
+        label: t('shortcuts.title'),
+        icon: 'keyboard',
+        group: 'help',
+        ariaKeyShortcuts: 'Meta+/',
+      },
+    ],
+    [],
+  );
 
   return (
     <>
@@ -642,7 +675,7 @@ function ToolbarFixture({
           />
         }
         focusMode={focusMode}
-        focusLongPressMs={450}
+        longPressMs={450}
         onExitFocus={() => {
           setFocusMode(false);
         }}
@@ -651,14 +684,19 @@ function ToolbarFixture({
         }}
         activeToolIcon="fountain-pen"
         activeInkColor="var(--ink-lavender)"
+        {...(puckCorner !== undefined ? { puckCorner } : {})}
+        onPuckDragEnd={setPuckCorner}
         dock={dock}
+        onDockDragEnd={setDock}
         hand={hand}
         largeText={largeText}
         moreOpen={moreOpen}
         onMoreOpenChange={setMoreOpen}
+        moreExtraItems={moreExtraItems}
         zoomPercent={zoom}
         onZoomChange={setZoom}
         onFind={() => undefined}
+        onItemMenu={() => undefined}
         onActivate={(id) => {
           if (id === 'focus') {
             setFocusMode(true);

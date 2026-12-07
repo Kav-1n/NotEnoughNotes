@@ -1,4 +1,7 @@
 import type { IconName } from '@/ui/icons';
+import type { AnchorRect } from '@/ui/overlays';
+
+export type { AnchorRect };
 
 export type ToolbarSlotId =
   | 'back'
@@ -29,9 +32,13 @@ export type RowToken = ToolbarSlotId | 'separator';
 
 export type DockPosition = 'top' | 'bottom' | 'left' | 'right';
 
+export type PuckCorner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+
 export type ToolbarSyncPresentation = 'moreBadge' | 'icon' | 'chip';
 export type ToolbarSyncLabelStyle = 'none' | 'short' | 'full';
 export type DocumentSyncPresentation = 'chipShort' | 'chipFull' | 'icon';
+
+export type MoreRowGroup = 'tools' | 'page' | 'share' | 'help';
 
 export interface ToolbarItem {
   readonly id: string;
@@ -39,12 +46,26 @@ export interface ToolbarItem {
   readonly label: string;
   readonly icon: IconName;
   readonly pressed?: boolean;
+  readonly expanded?: boolean;
+  readonly hasPopover?: boolean;
+  /** When true, touch/pen long-press, right-click, Shift+F10, or ContextMenu invokes `onItemMenu`. */
+  readonly menu?: boolean;
   readonly disabled?: boolean;
   readonly ariaKeyShortcuts?: string;
   readonly badge?: 'warning' | 'danger';
   /** Optional ink color CSS variable (e.g. `var(--ink-lavender)`) for pen/highlighter bars. */
   readonly inkColor?: string;
   readonly group?: 'tools' | 'page' | 'share';
+}
+
+export interface MoreRowItem {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconName;
+  readonly group: MoreRowGroup;
+  readonly pressed?: boolean;
+  readonly disabled?: boolean;
+  readonly ariaKeyShortcuts?: string;
 }
 
 export interface HorizontalToolbarRow {
@@ -77,3 +98,24 @@ export type ResolvedRowEntry =
   | { readonly kind: 'separator' }
   | { readonly kind: 'title' }
   | { readonly kind: 'sync' };
+
+export const EMPTY_ANCHOR_RECT: AnchorRect = {
+  left: 0,
+  top: 0,
+  right: 0,
+  bottom: 0,
+  width: 0,
+  height: 0,
+};
+
+export function elementToAnchorRect(el: HTMLElement): AnchorRect {
+  const r = el.getBoundingClientRect();
+  return {
+    left: r.left,
+    top: r.top,
+    right: r.right,
+    bottom: r.bottom,
+    width: r.width,
+    height: r.height,
+  };
+}

@@ -1,66 +1,190 @@
-import { Fragment, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type JSX,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 import { isTouchBlockedByPalmGuard } from '@/ui/a11y';
 import { ToolButton } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import styles from './Toolbar.module.css';
-import type { DocumentSyncPresentation, ResolvedRowEntry, ToolbarItem } from './types';
+import {
+  elementToAnchorRect,
+  type AnchorRect,
+  type DocumentSyncPresentation,
+  type ResolvedRowEntry,
+  type ToolbarItem,
+} from './types';
 
 export type SyncSlotRenderer = (presentation: DocumentSyncPresentation) => ReactNode;
 
-export interface ToolbarCapsuleProps {
-  readonly entries: readonly ResolvedRowEntry[];
-  readonly onActivate: (id: string) => void;
-  readonly orientation?: 'horizontal' | 'vertical' | undefined;
-  readonly label?: string | undefined;
-  readonly compact?: boolean | undefined;
-  readonly syncSlot?: SyncSlotRenderer | undefined;
-  readonly syncPresentation?: DocumentSyncPresentation | null | undefined;
-  readonly className?: string | undefined;
+const MENU_DRIFT_PT = 10;
+
+export interface ToolbarItemButtonProps {
+  readonly item: ToolbarItem;
+  readonly onActivate: (id: string, anchorRect: AnchorRect) => void;
+  readonly onItemMenu?: ((id: string, anchorRect: AnchorRect) => void) | undefined;
+  readonly longPressMs?: number | undefined;
+  readonly tabIndex?: number | undefined;
+  readonly onFocus?: (() => void) | undefined;
 }
 
-export function renderToolbarButton(
-  item: ToolbarItem,
-  onActivate: (id: string) => void,
-  tabIndex: number,
-  onFocus: () => void,
-): JSX.Element {
+export function ToolbarItemButton({
+  item,
+  onActivate,
+  onItemMenu,
+  longPressMs = 450,
+  tabIndex,
+  onFocus,
+}: ToolbarItemButtonProps): JSX.Element {
+  const timerRef = useRef<number | null>(null);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  const clearTimer = (): void => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    startRef.current = null;
+  };
+
+  useEffect(() => clearTimer, []);
+
+  const canMenu = Boolean(item.menu && onItemMenu && !item.disabled);
+
+  const handlePointerDown = (ev: PointerEvent<HTMLButtonElement>): void => {
+    if (isTouchBlockedByPalmGuard(ev)) return;
+    suppressClickRef.current = false;
+    clearTimer();
+    if (!canMenu || !onItemMenu || longPressMs <= 0) return;
+    if (ev.pointerType !== 'touch' && ev.pointerType !== 'pen') return;
+
+    const target = ev.currentTarget;
+    startRef.current = { x: ev.clientX, y: ev.clientY };
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      suppressClickRef.current = true;
+      onItemMenu(item.id, elementToAnchorRect(target));
+    }, longPressMs);
+  };
+
+  const handlePointerMove = (ev: PointerEvent<HTMLButtonElement>): void => {
+    if (!startRef.current || timerRef.current === null) return;
+    const dist = Math.hypot(ev.clientX - startRef.current.x, ev.clientY - startRef.current.y);
+    if (dist > MENU_DRIFT_PT) {
+      clearTimer();
+    }
+  };
+
+  const handlePointerEnd = (): void => {
+    clearTimer();
+  };
+
+  const handleContextMenu = (ev: MouseEvent<HTMLButtonElement>): void => {
+    if (!canMenu || !onItemMenu) return;
+    ev.preventDefault();
+    clearTimer();
+    suppressClickRef.current = true;
+    onItemMenu(item.id, elementToAnchorRect(ev.currentTarget));
+  };
+
+  const handleKeyDown = (ev: KeyboardEvent<HTMLButtonElement>): void => {
+    if (!canMenu || !onItemMenu) return;
+    if ((ev.shiftKey && ev.key === 'F10') || ev.key === 'ContextMenu') {
+      ev.preventDefault();
+      clearTimer();
+      onItemMenu(item.id, elementToAnchorRect(ev.currentTarget));
+    }
+  };
+
+  const handleClick = (ev: MouseEvent<HTMLButtonElement>): void => {
+    if (isTouchBlockedByPalmGuard(ev)) {
+      ev.preventDefault();
+      return;
+    }
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      ev.preventDefault();
+      return;
+    }
+    onActivate(item.id, elementToAnchorRect(ev.currentTarget));
+  };
+
   return (
     <ToolButton
-      key={item.id}
       data-item-id={item.slot}
       icon={item.icon}
       label={item.label}
       selected={item.pressed}
+      expanded={item.expanded}
+      hasPopover={item.hasPopover}
       disabled={item.disabled}
       ariaKeyShortcuts={item.ariaKeyShortcuts}
       badge={item.badge}
       inkColor={item.inkColor}
       tabIndex={tabIndex}
       onFocus={onFocus}
-      onClick={(ev) => {
-        if (isTouchBlockedByPalmGuard(ev)) {
-          ev.preventDefault();
-          return;
-        }
-        onActivate(item.id);
-      }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onPointerLeave={handlePointerEnd}
+      onContextMenu={handleContextMenu}
+      onKeyDown={handleKeyDown}
+      onClick={handleClick}
     />
   );
 }
 
+export interface ToolbarCapsuleProps {
+  readonly entries: readonly ResolvedRowEntry[];
+  readonly onActivate: (id: string, anchorRect: AnchorRect) => void;
+  readonly onItemMenu?: ((id: string, anchorRect: AnchorRect) => void) | undefined;
+  readonly longPressMs?: number | undefined;
+  readonly orientation?: 'horizontal' | 'vertical' | undefined;
+  readonly label?: string | undefined;
+  readonly compact?: boolean | undefined;
+  readonly syncSlot?: SyncSlotRenderer | undefined;
+  readonly syncPresentation?: DocumentSyncPresentation | null | undefined;
+  readonly className?: string | undefined;
+  readonly style?: CSSProperties | undefined;
+  readonly dockDragging?: boolean | undefined;
+  readonly dockSnapping?: boolean | undefined;
+  readonly onPointerDown?: ((event: PointerEvent<HTMLDivElement>) => void) | undefined;
+  readonly onPointerMove?: ((event: PointerEvent<HTMLDivElement>) => void) | undefined;
+  readonly onPointerUp?: ((event: PointerEvent<HTMLDivElement>) => void) | undefined;
+  readonly onPointerCancel?: ((event: PointerEvent<HTMLDivElement>) => void) | undefined;
+}
+
 /**
  * Floating Tool Capsule (`components.md` §1.1): named `role="toolbar"` with roving `tabindex`,
- * `aria-orientation`, 8 pt Undo–Redo separation, and palm-guard touch suppression.
+ * `aria-orientation`, 8 pt Undo–Redo separation, item context menus, and palm-guard suppression.
  */
 export function ToolbarCapsule({
   entries,
   onActivate,
+  onItemMenu,
+  longPressMs = 450,
   orientation = 'horizontal',
   label = t('editor.toolsLabel'),
   compact = false,
   syncSlot,
   syncPresentation = null,
   className,
+  style,
+  dockDragging = false,
+  dockSnapping = false,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
 }: ToolbarCapsuleProps): JSX.Element {
   const barRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -146,12 +270,26 @@ export function ToolbarCapsule({
             .filter(Boolean)
             .join(' ')}
         >
-          {renderToolbarButton(entry.item, onActivate, undoPos === clampedActive ? 0 : -1, () => {
-            setActiveIndex(undoPos);
-          })}
-          {renderToolbarButton(next.item, onActivate, redoPos === clampedActive ? 0 : -1, () => {
-            setActiveIndex(redoPos);
-          })}
+          <ToolbarItemButton
+            item={entry.item}
+            onActivate={onActivate}
+            onItemMenu={onItemMenu}
+            longPressMs={longPressMs}
+            tabIndex={undoPos === clampedActive ? 0 : -1}
+            onFocus={() => {
+              setActiveIndex(undoPos);
+            }}
+          />
+          <ToolbarItemButton
+            item={next.item}
+            onActivate={onActivate}
+            onItemMenu={onItemMenu}
+            longPressMs={longPressMs}
+            tabIndex={redoPos === clampedActive ? 0 : -1}
+            onFocus={() => {
+              setActiveIndex(redoPos);
+            }}
+          />
         </div>,
       );
       i++;
@@ -161,9 +299,16 @@ export function ToolbarCapsule({
     const pos = itemIdx++;
     rendered.push(
       <Fragment key={entry.item.id}>
-        {renderToolbarButton(entry.item, onActivate, pos === clampedActive ? 0 : -1, () => {
-          setActiveIndex(pos);
-        })}
+        <ToolbarItemButton
+          item={entry.item}
+          onActivate={onActivate}
+          onItemMenu={onItemMenu}
+          longPressMs={longPressMs}
+          tabIndex={pos === clampedActive ? 0 : -1}
+          onFocus={() => {
+            setActiveIndex(pos);
+          }}
+        />
       </Fragment>,
     );
   }
@@ -175,12 +320,20 @@ export function ToolbarCapsule({
       aria-label={label}
       aria-orientation={orientation}
       data-palm-guarded="true"
+      data-dock-dragging={dockDragging ? 'true' : undefined}
       onKeyDown={handleKeyDown}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      style={style}
       className={[
         styles.island,
         styles.palmGuarded,
         compact ? styles.islandCompact : '',
         orientation === 'vertical' ? styles.islandVertical : '',
+        dockDragging ? styles.islandDragging : '',
+        dockSnapping ? styles.islandSnap : '',
         className ?? '',
       ]
         .filter(Boolean)

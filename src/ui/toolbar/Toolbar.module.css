@@ -170,11 +170,62 @@
   place-items: center;
 }
 
-/* FocusPuck (44x44, TOOL-2) */
-.focusPuck {
+/* FocusPuck positioned wrapper & four safe corners (TOOL-2, 02-editor.md §3.3, Amendment 6) */
+.focusPuckWrap {
   position: fixed;
-  inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
   z-index: var(--z-toolbar);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.focusPuckRowLeft {
+  flex-direction: row;
+}
+
+.focusPuckRowRight {
+  flex-direction: row-reverse;
+}
+
+.puckTopLeft {
+  inset-block-start: max(env(safe-area-inset-top, var(--space-0)), 56px);
+  inset-inline-start: max(env(safe-area-inset-left, var(--space-0)), var(--size-edge-band));
+}
+
+.puckTopRight {
+  inset-block-start: max(env(safe-area-inset-top, var(--space-0)), var(--size-edge-band));
+  inset-inline-end: max(env(safe-area-inset-right, var(--space-0)), var(--size-edge-band));
+}
+
+.puckBottomLeft {
+  inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
+  inset-inline-start: max(env(safe-area-inset-left, var(--space-0)), var(--size-edge-band));
+}
+
+.puckBottomRight {
+  inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
+  inset-inline-end: max(env(safe-area-inset-right, var(--space-0)), var(--size-edge-band));
+}
+
+.focusPuckDragging {
+  transition: none;
+  z-index: var(--z-popover);
+}
+
+.focusPuckSnap {
+  transition: transform var(--motion-snappy-duration) var(--motion-snappy-ease);
+}
+
+.focusPuckAccessory {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.focusPuck {
+  position: relative;
   width: var(--size-focus-puck);
   height: var(--size-focus-puck);
   min-width: var(--size-touch-min);
@@ -189,6 +240,7 @@
   color: var(--icon-primary);
   display: inline-grid;
   place-items: center;
+  flex-shrink: 0;
 }
 
 .focusPuckDot {
@@ -200,6 +252,77 @@
   border-radius: var(--radius-full);
   border: 1px solid var(--bg-surface);
   pointer-events: none;
+}
+
+/* Drag-to-dock state & drop-zone outlines (02-editor.md §3.1, components.md §1.1, Amendment 7) */
+.islandDragging {
+  box-shadow: var(--shadow-lg);
+  transition: none;
+  z-index: var(--z-popover);
+}
+
+.islandSnap {
+  transition: transform var(--motion-snappy-duration) var(--motion-snappy-ease);
+}
+
+.dockDropZones {
+  position: fixed;
+  inset: var(--space-0);
+  z-index: var(--z-canvas-overlay);
+  pointer-events: none;
+}
+
+.dockDropZone {
+  position: fixed;
+  border: 2px dashed var(--border-accent);
+  border-radius: var(--radius-full);
+  background: transparent;
+  pointer-events: none;
+}
+
+.dockDropZoneActive {
+  background: var(--bg-selected);
+}
+
+.dockDropZoneTop {
+  inset-block-start: var(--size-edge-band);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100vw - 120px));
+  height: var(--size-toolbar-height);
+}
+
+.dockDropZoneBottom {
+  inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100vw - 120px));
+  height: var(--size-toolbar-height);
+}
+
+.dockDropZoneLeft {
+  inset-block-start: 50%;
+  inset-inline-start: var(--size-edge-band);
+  transform: translateY(-50%);
+  width: var(--size-toolbar-height);
+  height: min(320px, calc(100dvh - 160px));
+  border-radius: var(--radius-2xl);
+}
+
+.dockDropZoneRight {
+  inset-block-start: 50%;
+  inset-inline-end: var(--size-edge-band);
+  transform: translateY(-50%);
+  width: var(--size-toolbar-height);
+  height: min(320px, calc(100dvh - 160px));
+  border-radius: var(--radius-2xl);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focusPuckSnap,
+  .islandSnap {
+    transition: none;
+  }
 }
 
 /* MoreMenu rows */

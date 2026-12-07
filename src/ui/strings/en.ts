@@ -500,6 +500,8 @@ export const en = {
   'sync.announceError': 'Sync needs attention. Open sync details for actions.',
   // src: docs/design/ia.md §4.1
   'editor.moreWithStatus': 'More options, {status}',
+  // src: docs/design/screens/12-help-splash.md §1
+  'editor.moreGroupHelp': 'Help',
   // src: docs/design/screens/02-editor.md §6
   'editor.zoomOut': 'Zoom out',
   // src: docs/design/screens/02-editor.md §6

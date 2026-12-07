@@ -1,14 +1,14 @@
 import type { JSX } from 'react';
-import { isTouchBlockedByPalmGuard } from '@/ui/a11y';
-import { ToolButton } from '@/ui/primitives';
 import styles from './Toolbar.module.css';
-import type { SyncSlotRenderer } from './ToolbarCapsule';
-import type { DocumentSyncPresentation, ResolvedRowEntry } from './types';
+import { ToolbarItemButton, type SyncSlotRenderer } from './ToolbarCapsule';
+import type { AnchorRect, DocumentSyncPresentation, ResolvedRowEntry } from './types';
 
 export interface DocumentPillProps {
   readonly entries: readonly ResolvedRowEntry[];
   readonly title: string;
-  readonly onActivate: (id: string) => void;
+  readonly onActivate: (id: string, anchorRect: AnchorRect) => void;
+  readonly onItemMenu?: ((id: string, anchorRect: AnchorRect) => void) | undefined;
+  readonly longPressMs?: number | undefined;
   /**
    * Render prop called with the width-chosen sync presentation (`'chipShort' | 'chipFull' | 'icon'`),
    * invoked only at 507 pt and wider (Coordinator amendment 4).
@@ -24,6 +24,8 @@ export function DocumentPill({
   entries,
   title,
   onActivate,
+  onItemMenu,
+  longPressMs,
   syncSlot,
   syncPresentation,
   slotWidth,
@@ -56,24 +58,13 @@ export function DocumentPill({
             );
           }
           if (entry.kind === 'item') {
-            const { item } = entry;
             return (
-              <ToolButton
-                key={item.id}
-                data-item-id={item.slot}
-                icon={item.icon}
-                label={item.label}
-                selected={item.pressed}
-                disabled={item.disabled}
-                ariaKeyShortcuts={item.ariaKeyShortcuts}
-                badge={item.badge}
-                onClick={(ev) => {
-                  if (isTouchBlockedByPalmGuard(ev)) {
-                    ev.preventDefault();
-                    return;
-                  }
-                  onActivate(item.id);
-                }}
+              <ToolbarItemButton
+                key={entry.item.id}
+                item={entry.item}
+                onActivate={onActivate}
+                onItemMenu={onItemMenu}
+                longPressMs={longPressMs}
               />
             );
           }
