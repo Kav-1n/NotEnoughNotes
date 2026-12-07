@@ -179,3 +179,18 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - Dispatch frozen. B9 wound down on `Kav-1n/b9-library` @ `efc291a` (code done, CI unconfirmed); B14 finished on
   `Kav-1n/b14-pwa` @ `e04db6d` (CI 9/9, no review). Both pushed to origin, not merged. Full state in
   `docs/notes/server-handoff.md` section 10.
+
+## CP-6 — 2026-12-07 (B14 merged; first merge on the Antigravity server)
+- B14 PWA shell: built by Claude (`e04db6d`, CI 9/9); gemini-4-neon review FIX NEEDED (1 major: WebKit dark-mode axe
+  flake; 3 minor: Node `clearQuiet`, double-tap `applyUpdate`, E2E gaps; 5 nits) → rulings `reviews/B14-fix.md` →
+  fixer claude-sonnet-5-5 (`437cd9f..fd70984`), full CI 9/9 in 873 s → gemini-4-neon re-check PASS (`4110d10`:
+  mutation probes on rulings 2, 3, 6, 7, 8; flake 10/10; `dist/` free of e2e hooks; 1 test nit).
+- Merged `--no-ff` at `3ae30bc` without a second full CI: the merge's non-docs diff from the tested `fd70984` is only
+  `98f4b52` (longer timeouts in `src/ink/builder.test.ts` and `src/storage/gcPurgeAndTorture.test.ts`, which B14
+  does not touch). Re-run on the merge: those two files, `src/app/pwa` (75/75) and typecheck, all green.
+- The re-check nit is fixed (`c87c85f`): the `idleGate` two-contacts test now checks past the stale first timer; it
+  fails on `8085508` and passes now. Coordinator looked at `.shots/B14/` (Update ready, Another tab dark, pre-JS
+  splash, boot failure): on-brand.
+- Open: real-iPad offline cold start, standalone detection and storage eviction (Q1/H1); live host headers (H1).
+- In flight: B9 fixer, B11 builder, AM3b (`ctx_c228a3dbe420`). B5 may start now (B1b and B14 merged; AM3b does not
+  touch `B5.md`).
