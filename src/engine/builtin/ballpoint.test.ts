@@ -6,13 +6,39 @@ import { makeStroke } from '@/test/ink/fixtures';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
 import { createDefaultToolSettings, DEFAULT_TOOL_ID, DEFAULT_TOOL_STYLE } from '../core/defaults';
 import { createPageDocs } from '../layout/docs';
-import type { HistoryMeta, StrokeEndCandidate, ToolContext, ToolPointer, WetPaint } from '../types';
+import type {
+  HistoryMeta,
+  RecordingClock,
+  StrokeEndCandidate,
+  ToolContext,
+  ToolPointer,
+  WetPaint,
+} from '../types';
 import {
+  audioAtPenDown,
   BALLPOINT_DEFAULT_STYLE,
   BALLPOINT_ID,
   createBallpoint,
   splitForStorage,
 } from './ballpoint';
+
+const RECORDING_ID = 'AAAAAAAAAAAAAAAA';
+
+/** A recording clock the test moves by hand; `null` while nothing records. */
+function manualRecording(offsetMs: number | null) {
+  let position: { recordingId: string; offsetMs: number } | null =
+    offsetMs === null ? null : { recordingId: RECORDING_ID, offsetMs };
+  const clock: RecordingClock = {
+    current: () => position,
+    subscribe: () => () => undefined,
+  };
+  return {
+    clock,
+    set(next: number | null) {
+      position = next === null ? null : { recordingId: RECORDING_ID, offsetMs: next };
+    },
+  };
+}
 
 function reading(x: number, y: number, t: number): PointerReading {
   return { x, y, t, pressure: 0.5, tiltX: 0, tiltY: 0, twist: 0, buttons: 1, pointerType: 'pen' };
@@ -36,7 +62,9 @@ function pointer(samples: PointerReading[], predicted: PointerReading[] = []): T
   };
 }
 
-async function setup(opts: { readOnly?: boolean; consume?: boolean; recording?: boolean } = {}) {
+async function setup(
+  opts: { readOnly?: boolean; consume?: boolean; recording?: RecordingClock } = {},
+) {
   const docs = createMemoryDocs();
   const kit = createModelKit(docs, createFakeClock());
   const history = createNotebookHistory<HistoryMeta>({ docs, origins: kit.model.origins });
@@ -69,13 +97,7 @@ async function setup(opts: { readOnly?: boolean; consume?: boolean; recording?: 
     ids: kit.ids,
     strings: { strokeLabel: 'Stroke' },
     readOnly: () => opts.readOnly === true,
-    recordingClock:
-      opts.recording === true
-        ? {
-            current: () => ({ recordingId: 'AAAAAAAAAAAAAAAA', offsetMs: 1200 }),
-            subscribe: () => () => undefined,
-          }
-        : undefined,
+    recordingClock: opts.recording,
     strokeEnd: {
       run: (c: StrokeEndCandidate) => {
         candidates.push(c);
@@ -165,13 +187,69 @@ describe('built-in ballpoint (B1b item 11)', () => {
   });
 
   it('records the audio reference while a recording clock runs', async () => {
-    const t = await setup({ recording: true });
+    const recording = manualRecording(1200);
+    const t = await setup({ recording: recording.clock });
     t.tool.onPointerDown(pointer([reading(10, 10, 0)]));
     t.tool.onPointerUp(pointer([reading(30, 10, 20)]));
     expect(storedStrokes(t.page)[0]?.audio).toEqual({
-      recordingId: 'AAAAAAAAAAAAAAAA',
+      recordingId: RECORDING_ID,
       offsetMs: 1200,
     });
+  });
+
+  it('links a stroke to the recording offset at pen-down, even when recording pauses or stops before lift', async () => {
+    const recording = manualRecording(1000);
+    const t = await setup({ recording: recording.clock });
+    t.tool.onPointerDown(pointer([reading(10, 10, 0)]));
+    recording.set(2500);
+    t.tool.onPointerMove(pointer([reading(20, 10, 1500)]));
+    recording.set(4500);
+    t.tool.onPointerUp(pointer([reading(30, 10, 3500)]));
+    // Pen-down offset, not the lift offset (erase splits add each piece's start time to it).
+    expect(storedStrokes(t.page)[0]?.audio).toEqual({ recordingId: RECORDING_ID, offsetMs: 1000 });
+
+    recording.set(6000);
+    t.tool.onPointerDown(pointer([reading(10, 40, 5000)]));
+    t.tool.onPointerMove(pointer([reading(20, 40, 5100)]));
+    recording.set(null);
+    t.tool.onPointerUp(pointer([reading(30, 40, 5200)]));
+    expect(
+      storedStrokes(t.page)
+        .map((stroke) => stroke.audio?.offsetMs ?? -1)
+        .sort((a, b) => a - b),
+    ).toEqual([1000, 6000]);
+  });
+
+  it('does not link a stroke when the recording starts mid-stroke', async () => {
+    const recording = manualRecording(null);
+    const t = await setup({ recording: recording.clock });
+    t.tool.onPointerDown(pointer([reading(10, 10, 0)]));
+    recording.set(0);
+    t.tool.onPointerMove(pointer([reading(20, 10, 8)]));
+    recording.set(40);
+    t.tool.onPointerUp(pointer([reading(30, 10, 16)]));
+    const [stroke] = storedStrokes(t.page);
+    expect(stroke).toBeDefined();
+    expect(stroke?.audio).toBeUndefined();
+  });
+
+  it('rounds the pen-down offset and drops a malformed reference instead of the stroke', async () => {
+    expect(audioAtPenDown(undefined)).toBeNull();
+    expect(audioAtPenDown(manualRecording(1200.6).clock)).toEqual({
+      recordingId: RECORDING_ID,
+      offsetMs: 1201,
+    });
+    const broken: RecordingClock = {
+      current: () => ({ recordingId: 'not-a-recording-id', offsetMs: 10 }),
+      subscribe: () => () => undefined,
+    };
+    expect(audioAtPenDown(broken)).toBeNull();
+    const t = await setup({ recording: broken });
+    t.tool.onPointerDown(pointer([reading(10, 10, 0)]));
+    t.tool.onPointerUp(pointer([reading(30, 10, 20)]));
+    const [stroke] = storedStrokes(t.page);
+    expect(stroke).toBeDefined();
+    expect(stroke?.audio).toBeUndefined();
   });
 
   it("matches the engine core's default tool id and fallback style (B1b-fix ruling 1.5)", () => {
