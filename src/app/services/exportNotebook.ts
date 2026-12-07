@@ -242,61 +242,55 @@ export async function exportNotebookFromMemory(
     }
   }
 
-  for (const pageId of pageIds) {
-    const pgId = pageDocId(pageId);
-    const pgOutcome = await raceWithClockTimeout(
-      deps.docStore.exportState(pgId),
-      deps.clock,
-      timeoutMs,
-    );
-    if (pgOutcome.ok) {
-      docs.push({ docId: pgId, state: pgOutcome.value });
+  // Start cold reads together so a storage outage costs one timeout window.
+  // Loaded pages still export from memory, even when every cold read fails.
+  const [pageReads, assetReads] = await Promise.all([
+    Promise.all(
+      pageIds.map(async (pageId) => {
+        const docId = pageDocId(pageId);
+        const outcome = await raceWithClockTimeout(
+          deps.docStore.exportState(docId),
+          deps.clock,
+          timeoutMs,
+        );
+        return { docId, outcome };
+      }),
+    ),
+    Promise.all(
+      assets.map(async ({ sha256, mime }) => {
+        const outcome = await raceWithClockTimeout(
+          deps.blobStore.get(sha256).then(async (blob) => {
+            if (blob === null) return null;
+            return {
+              sha256,
+              mime: mime || blob.type || 'application/octet-stream',
+              data: new Uint8Array(await blob.arrayBuffer()),
+            };
+          }),
+          deps.clock,
+          timeoutMs,
+        );
+        return { sha256, outcome };
+      }),
+    ),
+  ]);
+
+  for (const { docId, outcome } of pageReads) {
+    if (outcome.ok) {
+      docs.push({ docId, state: outcome.value });
     } else {
-      omitted.push({
-        kind: 'doc',
-        docId: pgId,
-        reason: pgOutcome.reason,
-      });
+      omitted.push({ kind: 'doc', docId, reason: outcome.reason });
     }
   }
 
-  for (const asset of assets) {
-    const blobOutcome = await raceWithClockTimeout(
-      deps.blobStore.get(asset.sha256),
-      deps.clock,
-      timeoutMs,
-    );
-    if (!blobOutcome.ok) {
-      omitted.push({
-        kind: 'blob',
-        sha256: asset.sha256,
-        reason: blobOutcome.reason,
-      });
-      continue;
+  for (const { sha256, outcome } of assetReads) {
+    if (!outcome.ok) {
+      omitted.push({ kind: 'blob', sha256, reason: outcome.reason });
+    } else if (outcome.value === null) {
+      omitted.push({ kind: 'blob', sha256, reason: 'missing' });
+    } else {
+      blobs.push(outcome.value);
     }
-    const blob = blobOutcome.value;
-    if (blob === null) {
-      omitted.push({
-        kind: 'blob',
-        sha256: asset.sha256,
-        reason: 'missing',
-      });
-      continue;
-    }
-    const bytesOutcome = await raceWithClockTimeout(blob.arrayBuffer(), deps.clock, timeoutMs);
-    if (!bytesOutcome.ok) {
-      omitted.push({
-        kind: 'blob',
-        sha256: asset.sha256,
-        reason: bytesOutcome.reason,
-      });
-      continue;
-    }
-    blobs.push({
-      sha256: asset.sha256,
-      mime: asset.mime || blob.type || 'application/octet-stream',
-      data: new Uint8Array(bytesOutcome.value),
-    });
   }
 
   const exportedAt = deps.clock.now();

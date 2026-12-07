@@ -49,14 +49,6 @@ export async function openDeviceSettings(
   options: OpenDeviceSettingsOptions,
 ): Promise<OpenDeviceSettingsResult> {
   const { store, onProblem } = options;
-  const broadcast: DeviceBroadcast =
-    options.broadcast ??
-    createDeviceBroadcast('nen-device', {
-      onInvalidMessage(reason) {
-        onProblem?.({ code: 'device.broadcastInvalid', reason });
-      },
-    });
-
   const values = new Map<DeviceSettingKey, unknown>();
   const keyEmitters = new Map<DeviceSettingKey, Emitter>();
   const keyGenerations = new Map<DeviceSettingKey, number>();
@@ -86,6 +78,14 @@ export async function openDeviceSettings(
       cursor = await cursor.continue();
     }
   });
+
+  const broadcast: DeviceBroadcast =
+    options.broadcast ??
+    createDeviceBroadcast('nen-device', {
+      onInvalidMessage(reason) {
+        onProblem?.({ code: 'device.broadcastInvalid', reason });
+      },
+    });
 
   const reloadKeyFromStore = async (key: DeviceSettingKey): Promise<void> => {
     if (isStopped()) {

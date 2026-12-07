@@ -68,13 +68,10 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   const allowGallery = input.allowGallery ?? import.meta.env.MODE === 'e2e';
   const cleanups: (() => void)[] = [];
 
-  // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
-  cleanups.push(startLayoutObserver(win));
-  cleanups.push(startVisualViewportSync(win));
-  cleanups.push(bindThemeToDocument(win.document));
-
-  // Fallback ephemeral store when `compose()` is called directly by U1 unit tests without `store`
-  const store = input.store ?? createFallbackMemoryLocalStore(); // B2w
+  // Only shell unit tests may compose without an IndexedDB-backed store.
+  const store =
+    input.store ?? (import.meta.env.MODE === 'test' ? createFallbackMemoryLocalStore() : undefined); // B2w
+  if (store === undefined) throw new Error('compose() requires a LocalStore.'); // B2w
   const device =
     input.device ??
     (await loadDevice(
@@ -107,6 +104,11 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // Step 7 [B2w]: open `lib` & `prefs` docs, build ModelContext & accessors, load DeviceSettings
   const servicesRuntime = await servicesFoundation.finishStep7(); // B2w
   const { services } = servicesRuntime; // B2w
+
+  // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
+  cleanups.push(startLayoutObserver(win));
+  cleanups.push(startVisualViewportSync(win));
+  cleanups.push(bindThemeToDocument(win.document));
 
   // Seam [B14]: after step 7 — bind update controller to pwaStatus, idle, services.docStore, and statusStore
   // Seam [B8]: step 6 — AudioService

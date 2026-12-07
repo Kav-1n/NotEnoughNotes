@@ -76,8 +76,16 @@ export interface AppServices {
 }
 
 export interface ServicesWindowTarget {
-  addEventListener(type: 'pagehide', listener: (ev: Event) => void): void;
-  removeEventListener(type: 'pagehide', listener: (ev: Event) => void): void;
+  addEventListener(
+    type: 'pagehide',
+    listener: (ev: Event) => void,
+    options?: { capture?: boolean },
+  ): void;
+  removeEventListener(
+    type: 'pagehide',
+    listener: (ev: Event) => void,
+    options?: { capture?: boolean },
+  ): void;
 }
 
 export interface CreateAppServicesOptions {

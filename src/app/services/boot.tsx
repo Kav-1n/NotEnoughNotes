@@ -110,6 +110,7 @@ export interface RunAppBootOptions {
   readonly onReload?: () => void;
   readonly onProblem?: (problem: AppStorageProblem) => void;
   readonly onReady?: () => void;
+  readonly onComposed?: (composition: Composition) => void;
   readonly allowGallery?: boolean;
 }
 
@@ -146,7 +147,8 @@ export async function runAppBoot(options: RunAppBootOptions): Promise<RunAppBoot
 
   const problemBuffer = createBootProblemBuffer(options.onProblem);
   let store: LocalStore | null = null;
-  let device: DeviceInfo;
+  let composition: Composition | undefined;
+  let openingStorage = true;
 
   try {
     // Boot step 1 [B2w]: open LocalStore
@@ -158,8 +160,10 @@ export async function runAppBoot(options: RunAppBootOptions): Promise<RunAppBoot
       onProblem: problemBuffer.onProblem,
     });
 
+    // Boot step 2 [B11w]: complete the local auth redirect before the router starts.
+
     // Boot steps 3–4 [B2w]: load/create device id and HLC (loadSeed absent until B13)
-    device = await loadDev(
+    const device = await loadDev(
       store,
       createBootLoadDeviceOptions({
         ...(options.clock !== undefined ? { clock: options.clock } : {}),
@@ -167,9 +171,67 @@ export async function runAppBoot(options: RunAppBootOptions): Promise<RunAppBoot
         onProblem: problemBuffer.onProblem,
       }),
     );
+    openingStorage = false;
+
+    // Boot step 5 [U1]: platform bridge
+    const bridge = await makeBridge();
+
+    // Boot step 6 [B0, B14]: service worker registration
+    options.initServiceWorkerFn?.();
+
+    // Boot step 7 [U1, B2w]: await compose() once per page load outside React, then mount <App />
+    const appComposition = await runCompose({
+      store,
+      device,
+      bridge,
+      pwa: pwaStatus,
+      ...(options.allowGallery !== undefined ? { allowGallery: options.allowGallery } : {}),
+      ...(options.clock !== undefined ? { clock: options.clock } : {}),
+      ...(options.ids !== undefined ? { ids: options.ids } : {}),
+      ...(options.onProblem !== undefined ? { onProblem: options.onProblem } : {}),
+    });
+
+    composition = appComposition;
+    if (options.onReload !== undefined) {
+      statusStore.getState().setHandlers({ onReload: options.onReload });
+    }
+    problemBuffer.attachConsumer((problem) => {
+      forwardProblemToServices(appComposition.services, problem);
+    });
+
+    options.onComposed?.(appComposition);
+
+    options.root.render(
+      <StrictMode>
+        <ServicesProvider services={appComposition.services}>
+          <App
+            boot={{
+              store,
+              device,
+              bridge,
+              pwa: pwaStatus,
+              onFirstRender() {
+                notifyServicesFirstRender(appComposition.services);
+                options.onReady?.();
+              },
+            }}
+            composition={appComposition}
+          />
+        </ServicesProvider>
+      </StrictMode>,
+    );
+
+    return {
+      ok: true,
+      store,
+      device,
+      bridge,
+      composition: appComposition,
+    };
   } catch (error: unknown) {
+    composition?.dispose();
     store?.close();
-    const reason = classifyBootFailure(error);
+    const reason = openingStorage ? classifyBootFailure(error) : 'storageUnavailable';
     options.root.render(
       <StrictMode>
         <BootFailureScreen
@@ -181,57 +243,4 @@ export async function runAppBoot(options: RunAppBootOptions): Promise<RunAppBoot
     );
     return { ok: false, reason, error };
   }
-
-  // Boot step 5 [U1]: platform bridge
-  const bridge = await makeBridge();
-
-  // Boot step 6 [B0, B14]: service worker registration
-  options.initServiceWorkerFn?.();
-
-  // Boot step 7 [U1, B2w]: await compose() once per page load outside React, then mount <App />
-  const composition = await runCompose({
-    store,
-    device,
-    bridge,
-    pwa: pwaStatus,
-    ...(options.allowGallery !== undefined ? { allowGallery: options.allowGallery } : {}),
-    ...(options.clock !== undefined ? { clock: options.clock } : {}),
-    ...(options.ids !== undefined ? { ids: options.ids } : {}),
-    ...(options.onProblem !== undefined ? { onProblem: options.onProblem } : {}),
-  });
-
-  if (options.onReload !== undefined) {
-    statusStore.getState().setHandlers({ onReload: options.onReload });
-  }
-  problemBuffer.attachConsumer((problem) => {
-    forwardProblemToServices(composition.services, problem);
-  });
-
-  options.root.render(
-    <StrictMode>
-      <ServicesProvider services={composition.services}>
-        <App
-          boot={{
-            store,
-            device,
-            bridge,
-            pwa: pwaStatus,
-            onFirstRender() {
-              notifyServicesFirstRender(composition.services);
-              options.onReady?.();
-            },
-          }}
-          composition={composition}
-        />
-      </ServicesProvider>
-    </StrictMode>,
-  );
-
-  return {
-    ok: true,
-    store,
-    device,
-    bridge,
-    composition,
-  };
 }

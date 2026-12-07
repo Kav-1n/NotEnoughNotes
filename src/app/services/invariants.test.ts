@@ -97,9 +97,9 @@ describe('B2w Invariants (D1, D7, D8, E4), lifecycle flushes, blobPins, canColle
     });
 
     try {
-      // Seed 1 notebook with 2 pages (1 kept open, 1 unloaded) and 1 registered asset blob
+      // Seed a notebook with one loaded page, two cold pages, and a registered asset.
       const nbEntry = services.library.accessor.notebooks.create(
-        { title: 'Lecture 07 / Calculus', pageCount: 2 },
+        { title: 'Lecture 07 / Calculus', pageCount: 3 },
         'local',
       );
       const nbId = notebookDocId(nbEntry.id);
@@ -109,6 +109,7 @@ describe('B2w Invariants (D1, D7, D8, E4), lifecycle flushes, blobPins, canColle
 
       const openPage = nbAcc.pages.create(undefined, 'local');
       const coldPage = nbAcc.pages.create(undefined, 'local');
+      const secondColdPgId = pageDocId(nbAcc.pages.create(undefined, 'local').id);
 
       const coldPgId = pageDocId(coldPage.id);
       const coldPgDoc = await services.docStore.open(coldPgId);
@@ -151,18 +152,22 @@ describe('B2w Invariants (D1, D7, D8, E4), lifecycle flushes, blobPins, canColle
       expect(statusStore.getState().save).toBe('error');
 
       // Start Export from memory: open `nb:` and `openPage` succeed from memory; `coldPage` & `imgSha` race 2 s timeout
+      const exportState = vi.spyOn(services.docStore, 'exportState');
+      const getBlob = vi.spyOn(services.blobStore, 'get');
       const exportPromise = services.exportNotebook();
 
       // Writing continues while Export runs
       openPgAcc.setStroke('unsaved-stroke-during-export', new Uint8Array([9, 9, 9]), 'local');
       expect(openPgAcc.strokeIds()).toEqual(['unsaved-stroke-1', 'unsaved-stroke-during-export']);
 
-      // Advance fake clock + yield macrotasks until both sequential 2 s read timeouts (`coldPage`, then `imgSha`) resolve
-      for (let step = 0; step < 10 && bridge.savedFiles.length === 0; step++) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        clock.advance(2_100);
-      }
-      await exportPromise;
+      // All cold reads start before the first timeout, even with no clock advancement.
+      await vi.waitFor(() => {
+        expect(exportState).toHaveBeenCalledWith(coldPgId);
+        expect(exportState).toHaveBeenCalledWith(secondColdPgId);
+        expect(getBlob).toHaveBeenCalledWith(imgSha);
+      });
+      clock.advance(2_000);
+      await expect(exportPromise).resolves.toBeUndefined();
 
       expect(bridge.savedFiles).toHaveLength(1);
       const saved = bridge.savedFiles[0];
@@ -184,6 +189,7 @@ describe('B2w Invariants (D1, D7, D8, E4), lifecycle flushes, blobPins, canColle
       // Missed cold page doc and missed blob are listed in `manifest.omitted`
       expect(manifest.omitted).toEqual([
         { kind: 'doc', docId: coldPgId, reason: 'timeout' },
+        { kind: 'doc', docId: secondColdPgId, reason: 'timeout' },
         { kind: 'blob', sha256: imgSha, reason: 'timeout' },
       ]);
 
@@ -358,8 +364,8 @@ describe('B2w Invariants (D1, D7, D8, E4), lifecycle flushes, blobPins, canColle
     }
   });
 
-  it('calls docStore.flush() once directly on hidden and once on pagehide (including createWebBridge), persisting onBeforeFlush writes', async () => {
-    const idb = createIsolatedIdb();
+  it('calls docStore.flush() once directly on hidden and once on pagehide while the hidden save is stalled', async () => {
+    const idb = createFaultyIdb();
     const clock = createFakeClock();
     const frames = createManualFrames();
 
@@ -427,17 +433,17 @@ describe('B2w Invariants (D1, D7, D8, E4), lifecycle flushes, blobPins, canColle
         services.prefs.accessor.set('defaults', { burstStamp: stampCounter }, 'local');
       });
 
+      const requestCount = idb.requestCount();
+      idb.hangOnNthRequest(requestCount + 1);
+
       // 1. visibilitychange -> hidden calls docStore.flush() ONCE directly (no frame flush needed!)
       visibilityState = 'hidden';
       for (const cb of [...(docListeners.get('visibilitychange') ?? [])]) {
         cb(new Event('visibilitychange'));
       }
       expect(flushSpy).toHaveBeenCalledTimes(1);
-      await vi.waitFor(async () => {
-        const storedOps = await store.tx(['ops'], 'readonly', (tx) =>
-          tx.objectStore('ops').getAll(),
-        );
-        expect(storedOps.length).toBeGreaterThanOrEqual(1);
+      await vi.waitFor(() => {
+        expect(idb.requestCount()).toBeGreaterThan(requestCount);
       });
 
       // Return to visible
@@ -447,11 +453,14 @@ describe('B2w Invariants (D1, D7, D8, E4), lifecycle flushes, blobPins, canColle
       }
 
       // 2. window `pagehide` calls docStore.flush() ONCE directly (even though createWebBridge also listens to pagehide)
+      const pagehide = new Event('pagehide');
       for (const cb of [...(winListeners.get('pagehide') ?? [])]) {
-        cb(new Event('pagehide'));
+        cb(pagehide);
+        await Promise.resolve();
       }
       expect(flushSpy).toHaveBeenCalledTimes(2);
       expect(stampCounter).toBe(2);
+      idb.releaseHungRequests('complete');
 
       // Verify the value written inside `onBeforeFlush` was persisted to IndexedDB by that flush
       await vi.waitFor(async () => {
@@ -474,6 +483,7 @@ describe('B2w Invariants (D1, D7, D8, E4), lifecycle flushes, blobPins, canColle
         }
       });
     } finally {
+      idb.releaseHungRequests('complete');
       await services.dispose();
       resetStatusStore();
     }

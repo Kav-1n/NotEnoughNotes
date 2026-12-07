@@ -141,15 +141,23 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
 
     async finishStep7(): Promise<AppServicesRuntime> {
       // Composition step 7 [B2w]: open `lib` and `prefs` docs + load device-only settings before router starts
-      const [libDoc, prefsDoc, deviceResult] = await Promise.all([
-        docStore.open('lib'),
-        docStore.open('prefs'),
-        openDeviceSettings({
-          store,
-          ...(options.deviceBroadcast !== undefined ? { broadcast: options.deviceBroadcast } : {}),
-          onProblem: emitProblem,
-        }),
-      ]);
+      const [libDoc, prefsDoc, deviceResult] = await (async () => {
+        try {
+          const [lib, prefs] = await Promise.all([docStore.open('lib'), docStore.open('prefs')]);
+          const device = await openDeviceSettings({
+            store,
+            ...(options.deviceBroadcast !== undefined
+              ? { broadcast: options.deviceBroadcast }
+              : {}),
+            onProblem: emitProblem,
+          });
+          return [lib, prefs, device] as const;
+        } catch (error) {
+          docStore.destroy();
+          broadcast.close();
+          throw error;
+        }
+      })();
 
       const libraryAccessor = libraryOf(libDoc, model);
       const prefsAccessor = prefsOf(prefsDoc, model);
@@ -193,37 +201,32 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
       }
       pendingEarlyProblems.length = 0;
 
-      // Flush directly on `hidden` and `pagehide` (not through scheduler; ARCH §5, B2w §4).
-      // Deduplicate in-flight synchronous dispatch so `createWebBridge`'s internal pagehide->hidden
-      // forwarding and the explicit `window` `pagehide` listener call `docStore.flush()` once.
-      let activeHideFlush: Promise<void> | null = null;
+      // A pagehide is also forwarded as hidden by the web bridge. Suppress only that
+      // forwarding, even if the browser runs microtasks between the event listeners.
+      let dispatchingPageHide = false;
+      const markPageHide = (): void => {
+        dispatchingPageHide = true;
+      };
+      win?.addEventListener('pagehide', markPageHide, { capture: true });
+
       const flushDirectlyOnHide = (): void => {
-        if (isStopped() || activeHideFlush !== null) {
-          return;
+        if (!isStopped()) {
+          // B2 accepts overlapping flush requests and retries a stalled commit immediately.
+          void docStore.flush();
         }
-        const p = docStore
-          .flush()
-          .catch(() => {
-            /* ignore closed store during hide */
-          })
-          .finally(() => {
-            if (activeHideFlush === p) {
-              activeHideFlush = null;
-            }
-          });
-        activeHideFlush = p;
       };
 
       const unsubVisibility = bridge.onVisibility((state) => {
         if (disposed) return;
         if (state === 'hidden') {
-          flushDirectlyOnHide();
+          if (!dispatchingPageHide) flushDirectlyOnHide();
         } else {
           void statusFeeds.checkStorageQuota();
         }
       });
 
       const onPageHide = (): void => {
+        dispatchingPageHide = false;
         flushDirectlyOnHide();
       };
       win?.addEventListener('pagehide', onPageHide);
@@ -251,6 +254,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
           // 1. Unsubscribe feeds and listeners
           statusFeeds.dispose();
           unsubVisibility();
+          win?.removeEventListener('pagehide', markPageHide, { capture: true });
           win?.removeEventListener('pagehide', onPageHide);
           unsubVersionChange();
           sessionController.dispose();

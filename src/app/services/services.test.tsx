@@ -367,6 +367,37 @@ describe('src/app/services — ServicesProvider, useServices, StrictMode & Boot 
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
     expect(onReloadVersion).toHaveBeenCalledTimes(1);
   });
+
+  it('closes storage and replaces the splash when composition fails after device load', async () => {
+    const faulty = createFaultyIdb();
+    const store = await openLocalStore({ indexedDB: faulty.indexedDB });
+    const onReady = vi.fn();
+    const view = render(<></>);
+    const result = await runAppBoot({
+      root: {
+        render(node) {
+          view.rerender(<>{node}</>);
+        },
+      },
+      openLocalStoreFn: () => Promise.resolve(store),
+      createPlatformBridgeFn: () => Promise.resolve(createFakeBridge()),
+      composeFn(input) {
+        expect(screen.getByTestId('nen-splash')).toBeTruthy();
+        faulty.failNextTx('ConstraintError');
+        return compose(input);
+      },
+      onReady,
+    });
+
+    expect(result).toMatchObject({ ok: false, reason: 'storageUnavailable' });
+    expect(store.closed).toBe(true);
+    expect(screen.queryByTestId('nen-splash')).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: "NotEnoughNotes can't open local storage" }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('src/app/services — statusStore feeds, dynamic Export gating, and storageActions', () => {
