@@ -3,7 +3,7 @@ VERDICT: FIX NEEDED
 # B2 review: model, storage, history (independent reviewer)
 
 - **Commit reviewed:** `a9433bf` on `Kav1n/b2-model-storage`. The merge-base with `Kav1n/feat-notenoughnotes-ipad-app` is `6795767`. The change is 52 files, +20,081/−3 lines.
-- **Reviewer:** a different model family from the author (gemini-4-carbon). Review date: 2026-12-07.
+- **Reviewer:** claude-opus-5-5 (a different model family from the author, gemini-4-carbon). Focused re-check on 2026-12-07: claude-sonnet-5-5. Review date: 2026-12-07.
 - **Scope:** the B2 spec deliverables, the seven coordinator amendments, and the author's two additions: the BASE62 hardening and the `Uint8Array` blob fallback.
 - **Method:** I read the code. I ran `npm run ci` once. I wrote my own probe tests against the real modules; they were temporary `src/**/__probe__*.test.ts` files and are deleted now. Copies are in `%TEMP%\nen-b2r\`.
 
@@ -250,3 +250,59 @@ It is exported at [docStore.ts:90](file:///C:/Users/kav1n/orca/workspaces/NotEno
 - **Whether real iPadOS Safari still throws "Error preparing Blob/File data"** in any state.
 - **The actual main-thread cost of issue 3 on an iPad:** estimated from code, not measured.
 - **Fake-indexeddb Blob round-trip** in Node: CI E2E covers blob bytes in Chromium and WebKit.
+
+## Re-check (2026-12-07)
+
+RE-CHECK: FIX NEEDED
+
+Reviewer of the re-check: claude-sonnet-5-5. Code under check: `b52c695` (head `ce32159`), base `e6db58b`. Every ruling is implemented, and each of the three majors has a test that fails on the pre-fix source. One problem blocks a PASS: the Ruling 2 test is **flaky**. It failed in 3 of 4 full runs of the focused suite and in 5 of 12 isolated runs on this machine (8 cores), each time as a 20 s timeout. The coordinator's `npm run ci` would be at risk. The author's CI run was green, so the test passes only part of the time.
+
+### Ruling table
+
+Mutation = restore the `e6db58b` file byte-exact, run only the named test, then `git restore`.
+
+| Ruling | Evidence (code) | Test | Mutation result | Verdict |
+|---|---|---|---|---|
+| 1 `applyRemote` resolves after commit and posts; apply queued FIFO behind the gate, forced at 2 s; throwing apply caught | `docStore.ts:392-440` (drain), `:455-500` (`enqueueOrApplyInMemory`: FIFO, forced timer at `TEXT_GUARD_MAX_WAIT_MS`), `:1567-1598` (commit, then queue, never awaited), corrupt report `:605-640` | `docStore.test.ts` "commits 3 concurrent applyRemote calls while gate holds…" | `docStore.ts` pre-fix: **fails** (timeout) | OK |
+| 2 `AbortError` transient; commit loop never rethrows; `storage.writeFailed` once per streak; flush stays pending; retry at once on flush | `localStore.ts:301,411-432` (plain `AbortError` retried), TSDoc `:23-25`; `docStore.ts:884-1033` (batch back at front, backoff, one report `:954-960`), `types.ts` (`storage.writeFailed`); flush cancels wait `docStore.ts:1265-1270` | "recovers from P2…P4…persistent failure streaks (Ruling 2)" | `docStore.ts` pre-fix: **fails** (timeout + unhandled `ConstraintError`). `localStore.ts` pre-fix alone: **fails** (`storage.writeFailed` count differs, because plain `AbortError` is no longer retried inside the store) | **Mostly met. Test is flaky** (see issue R1). One clause is not met when an attempt is in flight (R2) |
+| 3 purge sweep skips gone tombstones, builds the orphan index once, `compaction` lane | `purge.ts:97-104` (yield in `compaction`), `:295-360` (key cursors only), `:385-401`, `:985-1000` (`docHasStoredData` first, one `sweepIndex`) | "skips 30 gone tombstones with 0 decodes and 0 ops.getAll…" | `purge.ts` pre-fix: **fails** (`expected 30 to be 0`) | OK |
+| 4 GC and `loadDevice` with cursors, no whole-store `getAll` | `blobGc.ts:184-203,564,646-689` (cursors, `byTouchedAt` key cursor); `boot.ts:63` (`openCursor` over `ops`); new v1 index `byTouchedAt` `localStore.ts` (schema, `DB_VERSION` unchanged) | "never calls getAll() on docs/ops/blobs … during runBlobGc and loadDevice" | not mutated (minor) | OK |
+| 5 leftover ops compacted after reload | `docStore.ts:1244` (`scheduleCompactionCheck(id, 0)` on session scan using a `nextunique` key cursor `:1201`), `:1409` (on `open()`) | "compacts 1..49 leftover ops after reload for both opened and unloaded docs" | not mutated (minor) | OK |
+| 6 purge vs sibling tab, newest-op-key watermark, second copy | `purge.ts:459-476,527-548` (`DocInUseError` thrown from `fn`), `:644-686,855-871` (snapshot, persisted entry `purge.recoveries` in device meta, `types.ts`), `:1020-1060` (`hasNewerOpsThanRecovery` forces a new copy) | "aborts purge when a sibling tab writes between recovery copy and purge, then makes a second copy…" | not mutated (minor) | OK |
+| 7 `destroy()` commits queued changes | `docStore.ts:1808` (drain, then commit loop at once), TSDoc `:82-85` | "drains text buffers and commits queued changes on destroy() without flush()…" | not mutated (minor) | OK |
+| 8 test gaps; unhandled-rejection guard; SYNC-1 re-run | `src/test/data/unhandledRejection.ts` (guard installed in every `src/storage` and `src/model` test file: `grep -L` finds none without it); P5 suite | "[SYNC-1] Probe P5…" | n/a | OK |
+| 9 nits 9-13 | `history.ts:118-129` (`clear(false, true)` on the dropped items, then restore kept ones), `hlc.ts:109-110` comment, `notebook.ts:289` slice | `history.test.ts` Nit 9, `accessors.test.ts` Nit 11 | not mutated | OK (nit 12 is in `docs/notes/B2.md`; I did not re-read the API table) |
+
+### Probes P1-P5 (my own re-run, temporary file deleted)
+
+| Probe | Result |
+|---|---|
+| P1 gate held, 3 concurrent `applyRemote` | All 3 resolve with the clock not advanced; all 3 ops are stored; the 3rd stroke is in the doc after +2.1 s. **Pass** |
+| P2 `ConstraintError` | 6 of 6 saved, `flush()` resolved, status `saved`, no unhandled rejection (my driver advances 500 ms per round up to 400 rounds). **Pass** |
+| P3 plain `AbortError` | 6 of 6, same. **Pass** |
+| P4 hang, `error` at 2.1 s, release with abort | 6 of 6 recover to `saved`. **Pass** |
+| P5 two tabs, 3 seeds × 260 strokes, faults and reloads | Author's test, 5 runs of 5 pass (0 lost, 0 extra, 0 unhandled rejections). **Pass** |
+
+### Regression run
+
+`npx vitest run --project node --project jsdom src/model src/storage src/lib`: 96 tests. Run 1: **1 failed**, 95 passed. Run 2: 96 passed. Runs 3 and 4: **1 failed each**. The failing test every time is "recovers from P2 …" (Ruling 2). Every other test is stable. I did not run `npm run ci`, as instructed.
+
+### New issues
+
+**R1. [minor, test] The Ruling 2 test is flaky (fails about 40-70 % of runs here).**
+- The test hangs at its last step, `await Promise.all([persistFlush, retryFlush])` (the temporary stage markers showed the run always reached the "Clear fault" stage and never left it). Between the stages the hung state depends on `computeRetryBackoffMs(commitFailureAttempt++, Math.random())` at `docStore.ts:962`: the jitter is not injectable, while `openLocalStore` in the same test gets `random: () => 0.5`. The failing step does not advance the fake clock, so a retry that the state machine schedules behind a backoff timer never fires.
+- Fix: add `random` to `CreateDocStoreOptions` (same type as `LocalStore`'s) and pass it in the test env, and make the final step drive the clock (as `driveFlush` already does) or assert R2.
+- The test is also slow when it hangs (20 s per failure).
+
+**R2. [minor] "A public `flush()` during a backoff wait cancels the wait and retries at once" holds only while no attempt is in flight (`docStore.ts:1265-1270` vs `:960-966`).** If `flush()` is called while a failing attempt is still in progress, the cancel finds no timer, the attempt then fails and schedules a fresh backoff (up to 5 s). Data is never lost, and a real timer fires. B2w's Retry button may therefore wait a few seconds after one click. My reading of the code is that this race is the likely cause of R1, but I did not prove it with a deterministic reproduction. Suggested fix: on failure, if a `flush()` request arrived during the attempt, retry at once with attempt count 0, or skip one backoff.
+
+**R3. [nit] Fixed `Math.random()` in `docStore.ts:962` makes the retry delays untestable and is the only unseeded randomness in the storage layer (see R1).**
+
+No other regressions or data-loss paths found in the fixes. Ruling 6's retry works for a first copy only when device meta has an entry; a copy taken before this fix (no entry) is never refreshed, which is fine because nothing has shipped.
+
+### Unverified
+
+- I did not mutate-test Rulings 4-7 and 9; I read their code and ran their tests green.
+- I did not read the `## Review fixes` section of `docs/notes/B2.md` line by line, nor re-check the API table or the CI tail it quotes.
+- Cause of R1 is inferred from the stage markers and code, not from a deterministic reproduction.
+- WebKit and real-iPad behaviour: same limits as in the first review.
