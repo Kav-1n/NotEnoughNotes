@@ -29,6 +29,72 @@ function touchProjects(testInfo: TestInfo): void {
   );
 }
 
+/** Live contact tokens in the engine's router (`__nen.editor.contactCount()`). */
+async function contactCount(page: Page): Promise<number> {
+  const count = await page.evaluate(() =>
+    (
+      globalThis as unknown as { __nen?: { editor?: { contactCount(): number } } }
+    ).__nen?.editor?.contactCount(),
+  );
+  if (count === undefined) throw new Error('Missing editor hooks');
+  return count;
+}
+
+interface DomBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Two fingers go down on the canvas; the first lifts there and the second lifts over the editor chrome, outside
+ * `.viewport` (a touch has no pointer capture, ADR-0006 §1).
+ */
+async function liftOneFingerOverChrome(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    interface Target {
+      getBoundingClientRect(): DomBox;
+      dispatchEvent(ev: unknown): boolean;
+    }
+    const g = globalThis as unknown as {
+      document: { querySelector(selector: string): Target | null };
+      PointerEvent: new (type: string, init?: Record<string, unknown>) => object;
+    };
+    const canvas = g.document.querySelector('.viewport');
+    const chrome = g.document.querySelector('header[role="banner"]');
+    if (!canvas || !chrome) throw new Error('Missing editor elements');
+    const emit = (el: Target, type: string, pointerId: number, x: number, y: number): void => {
+      const down = type !== 'pointerup';
+      el.dispatchEvent(
+        new g.PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          pointerId,
+          pointerType: 'touch',
+          isPrimary: pointerId === 201,
+          clientX: x,
+          clientY: y,
+          width: 22,
+          height: 22,
+          pressure: down ? 0.5 : 0,
+          button: 0,
+          buttons: down ? 1 : 0,
+        }),
+      );
+    };
+    const box = canvas.getBoundingClientRect();
+    const bar = chrome.getBoundingClientRect();
+    const x = box.x + 300;
+    const y = box.y + 500;
+    emit(canvas, 'pointerdown', 201, x, y);
+    emit(canvas, 'pointerdown', 202, x + 120, y);
+    emit(canvas, 'pointerup', 201, x, y);
+    emit(chrome, 'pointerup', 202, bar.x + bar.width / 2, bar.y + bar.height / 2);
+  });
+}
+
 test('[GEST-1] pans the way two fingers move and keeps a fling going, without zooming', async ({
   page,
 }, testInfo) => {
@@ -53,6 +119,31 @@ test('[GEST-1] pans the way two fingers move and keeps a fling going, without zo
   const after = await viewport(page);
   expect(after.zoom).toBe(before.zoom);
   expect(after.fitWidth).toBe(before.fitWidth);
+});
+
+test('[GEST-1] a finger that lifts over the toolbar ends, and the next two-finger pan works', async ({
+  page,
+}, testInfo) => {
+  touchProjects(testInfo);
+  await openEditor(page, 8);
+  const before = await viewport(page);
+  await liftOneFingerOverChrome(page);
+  // Both contacts ended: no scheduler token is left (B1b-fix ruling 7.1).
+  await expect.poll(() => contactCount(page)).toBe(0);
+  await fingerFling(
+    page.locator('.viewport'),
+    [
+      { x: 300, y: 600 },
+      { x: 420, y: 600 },
+    ],
+    { x: 0, y: -200 },
+  );
+  await expect
+    .poll(async () => ((await viewport(page)).topPt - before.topPt) * before.zoom, {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(150);
+  expect(await contactCount(page)).toBe(0);
 });
 
 test('[GEST-1][PAGE-1] pans with a middle-button drag and scrolls with the wheel @desktop', async ({
