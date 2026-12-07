@@ -1,0 +1,388 @@
+import { describe, expect, it, vi } from 'vitest';
+import { decodeStroke, encodeStroke, TOOL, type StrokeData } from '@/ink';
+import type { ItemRecord, PageAccessor } from '@/model';
+import type { PointerClaim, ToolPointer } from '../types';
+import type { Action, ActionContext } from '../actions/types';
+import type { EngineExtensionContext } from '../types';
+import { resetClipboard } from './clipboard';
+import { selectionExtension } from './extension';
+import { createSelection, type SelectionEnv } from './index';
+import { controllerFor } from './state';
+import { transformMeasureFixture } from './transform';
+
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error('expected a value');
+  return v;
+}
+
+function stroke(i: number, tool: StrokeData['tool'] = TOOL.ballpoint): StrokeData {
+  const f = must(transformMeasureFixture(i + 1).strokes[i]);
+  const x = f.samples.x.map((v) => v - (i % 40) * 12 + 10);
+  return { ...f, tool, samples: { ...f.samples, x } };
+}
+
+function makeEnv(opts: { readOnly?: boolean } = {}) {
+  const strokes = new Map<string, Uint8Array>();
+  const items = new Map<string, ItemRecord>();
+  const deleted = new Set<string>();
+  const order: string[] = [];
+  let runs = 0;
+  const histRuns: string[] = [];
+  let readOnly = opts.readOnly === true;
+  let n = 0;
+  const page = {
+    strokeIds: () => [...strokes.keys()],
+    stroke: (id: string) => strokes.get(id) ?? null,
+    setStroke: (id: string, b: Uint8Array) => void strokes.set(id, b),
+    deleteStroke: (id: string) => void strokes.delete(id),
+    item: (id: string) => items.get(id) ?? null,
+    items: () => [...items.values()],
+    createItem: (input: ItemRecord) => {
+      order.push('createItem');
+      items.set(input.id, input);
+      return input;
+    },
+    updateItem: () => null,
+    meta: () => null,
+    ensureMeta: () => undefined,
+    deleteItem: (id: string) => void deleted.add(id),
+    isDeleted: (id: string) => deleted.has(id),
+  } as unknown as PageAccessor;
+  const registerAsset = vi.fn(() => {
+    order.push('registerAsset');
+  });
+  let interceptor: ((p: ToolPointer) => PointerClaim | null) | null = null;
+  const env = {
+    actions: { changed: vi.fn() },
+    pages: {
+      page: () => page,
+      subscribe: () => () => undefined,
+      notebook: () => ({ registerAsset }),
+      edit: (_id: string, _label: string, fn: (p: PageAccessor) => unknown) => {
+        if (readOnly) return null;
+        runs += 1;
+        return { value: fn(page) };
+      },
+      itemEnv: () => ({ notebookId: 'nb-b' }),
+      record: () => ({ size: { w: 612, h: 792 } }),
+    },
+    items: {
+      get: (kind: string) =>
+        kind === 'image'
+          ? {
+              id: 'image',
+              bounds: (rec: ItemRecord) => ({ ...rec.frame }),
+              prepareClone: (rec: ItemRecord) => {
+                order.push('prepareClone');
+                return Promise.resolve({ kind: 'image', frame: rec.frame });
+              },
+            }
+          : undefined,
+    },
+    hit: {
+      itemsAt: (): ItemRecord[] => [],
+      strokesAt: (): string[] => [],
+      stroke: (_p: string, id: string) => {
+        const b = strokes.get(id);
+        const r = b ? decodeStroke(b) : null;
+        return r?.ok ? r.stroke : null;
+      },
+    },
+    history: {
+      subscribe: () => () => undefined,
+      busy: false,
+      run: (_l: string, _m: unknown, fn: () => void) => {
+        histRuns.push(_l);
+        fn();
+      },
+    },
+    overlay: { request: vi.fn(), element: { ownerDocument: { defaultView: null } } },
+    camera: {
+      state: () => ({}),
+      toClient: (_p: string, pt: { x: number; y: number }) => pt,
+      zoom: () => 1,
+    },
+    strings: {},
+    ids: { newId: () => `n${String((n += 1))}` },
+    hlc: { now: () => ({ ms: 1_700_000_000_000 + n, counter: 0 }) },
+    clock: { now: () => 1_700_000_000_000 },
+    excludeFromTiles: () => () => undefined,
+    renderSelection: () => Promise.reject(new Error('no canvas')),
+    status: { readOnly: () => readOnly },
+    setPointerInterceptor: (fn: typeof interceptor) => {
+      interceptor = fn;
+      return () => undefined;
+    },
+  } as unknown as SelectionEnv;
+  return {
+    env,
+    strokes,
+    items,
+    order,
+    registerAsset,
+    runs: () => runs,
+    histRuns,
+    setReadOnly: (v: boolean) => {
+      readOnly = v;
+    },
+    interceptor: () => interceptor,
+  };
+}
+
+function setup() {
+  resetClipboard();
+  const h = makeEnv();
+  const sel = createSelection(h.env).selection;
+  const ctrl = must(controllerFor(sel));
+  h.strokes.set('a', encodeStroke(stroke(0)));
+  h.strokes.set('b', encodeStroke(stroke(1)));
+  const actions = new Map<string, Action<never>>();
+  const announced: string[] = [];
+  const select = vi.fn(() => true);
+  const setLassoFilters = vi.fn();
+  const doc = Object.assign(new EventTarget(), {
+    defaultView: null,
+    visibilityState: 'visible',
+    querySelector: () => null,
+  });
+  const element = {
+    ownerDocument: doc,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+  };
+  const ctx = {
+    selection: sel,
+    strings: {},
+    device: { setLassoFilters },
+    history: { busy: false },
+    tools: { select, activeId: () => null },
+    pages: {
+      currentId: () => 'p',
+      pageAt: (c: { x: number; y: number }) => ({ pageId: 'p', at: c }),
+    },
+    overlay: { element },
+    actions: {
+      register: (a: Action<never>) => {
+        actions.set(a.id, a);
+        return () => actions.delete(a.id);
+      },
+      changed: vi.fn(),
+    },
+    announce: (m: string) => announced.push(m),
+  } as unknown as EngineExtensionContext;
+  const ext = selectionExtension(ctx);
+  const actx = (point?: { x: number; y: number }) =>
+    ({ source: 'menu', point }) as unknown as ActionContext;
+  const get = (id: string) => must(actions.get(id)) as unknown as Action<unknown>;
+  const run = async (id: string, args?: unknown, point?: { x: number; y: number }) => {
+    const a = get(id);
+    await (a.run as (c: ActionContext, a?: unknown) => unknown)(actx(point), args);
+  };
+  const enabled = (id: string) => get(id).enabled(actx());
+  const pick = (ids: string[]) => { sel.set({ empty: false, pageId: 'p', strokeIds: ids, itemIds: [] }); };
+  return {
+    ...h,
+    sel,
+    ctrl,
+    actions,
+    announced,
+    select,
+    setLassoFilters,
+    ext,
+    run,
+    enabled,
+    pick,
+    get,
+    ctx,
+  };
+}
+
+describe('selection actions (B3s item 16)', () => {
+  it('registers the full action table and removes it on destroy', () => {
+    const t = setup();
+    for (const id of [
+      'tool.select:lasso',
+      'selection.setLassoFilters',
+      'edit.delete',
+      'edit.selectAll',
+      'selection.selectAt',
+      'selection.cancel',
+      'selection.clear',
+      'selection.nudge:left',
+      'selection.nudgeFar:down',
+      'selection.recolor',
+      'selection.reweight',
+      'selection.rotate90',
+      'selection.scale',
+      'edit.copy',
+      'edit.cut',
+      'edit.duplicate',
+      'edit.paste',
+      'selection.moveToPage',
+      'selection.moveTo',
+      'selection.moveHere',
+    ]) {
+      expect(t.actions.has(id), id).toBe(true);
+    }
+    t.ext.destroy();
+    expect(t.actions.size).toBe(0);
+  });
+
+  it('selects the lasso tool through the active-tool API and reflects filters in its icon', async () => {
+    const t = setup();
+    await t.run('tool.select:lasso');
+    expect(t.select).toHaveBeenCalledWith('lasso');
+    expect(t.get('tool.select:lasso').icon).toBe('lasso');
+    await t.run('selection.setLassoFilters', { ink: true, text: false, images: true });
+    expect(t.setLassoFilters).toHaveBeenCalled();
+    expect(t.get('tool.select:lasso').icon).toBe('lasso-select');
+    expect(t.get('tool.select:lasso').checked?.(undefined as never)).toBe(false);
+  });
+
+  it('disables selection-dependent actions without a selection', () => {
+    const t = setup();
+    for (const id of [
+      'edit.delete',
+      'edit.copy',
+      'edit.cut',
+      'edit.duplicate',
+      'selection.nudge:left',
+      'selection.recolor',
+      'selection.clear',
+      'selection.cancel',
+      'selection.moveHere',
+    ]) {
+      expect(t.enabled(id), id).toBe(false);
+    }
+    expect(t.enabled('edit.selectAll')).toBe(true);
+  });
+
+  it('selects all, nudges, recolors, reweights, rotates and scales as one write each', async () => {
+    const t = setup();
+    await t.run('edit.selectAll');
+    expect(t.sel.get().strokeIds.length).toBe(2);
+    const runs0 = t.runs();
+    const before = t.strokes.get('a');
+    await t.run('selection.nudge:right');
+    expect(t.runs()).toBe(runs0 + 1);
+    expect(t.strokes.get('a')).not.toBe(before);
+    await t.run('selection.nudgeFar:up');
+    expect(t.runs()).toBe(runs0 + 2);
+    await t.run('selection.recolor', { color: '#ff0000' });
+    await t.run('selection.reweight', { width: 3 });
+    await t.run('selection.rotate90', { dir: 'right' });
+    await t.run('selection.rotate90', { dir: 'left' });
+    await t.run('selection.scale', { percent: 110 });
+    expect(t.runs()).toBe(runs0 + 7);
+    const decoded = decodeStroke(must(t.strokes.get('a')));
+    expect(decoded.ok).toBe(true);
+  });
+
+  it('disables writes read-only but keeps copy and select-all', () => {
+    const t = setup();
+    t.pick(['a']);
+    t.setReadOnly(true);
+    expect(t.enabled('edit.delete')).toBe(false);
+    expect(t.enabled('selection.nudge:left')).toBe(false);
+    expect(t.enabled('edit.cut')).toBe(false);
+    expect(t.enabled('edit.duplicate')).toBe(false);
+    expect(t.enabled('edit.copy')).toBe(true);
+  });
+
+  it('deletes, clears, cancels and announces', async () => {
+    const t = setup();
+    t.pick(['a']);
+    await t.run('edit.delete');
+    expect(t.strokes.has('a')).toBe(false);
+    t.pick(['b']);
+    await t.run('selection.clear');
+    expect(t.sel.get().empty).toBe(true);
+    expect(t.announced.length).toBeGreaterThan(0);
+    t.pick(['b']);
+    await t.run('selection.moveHere');
+    expect(t.ctrl.phase()).toBe('moveHere');
+    expect(t.enabled('selection.cancel')).toBe(true);
+    await t.run('selection.cancel');
+    expect(t.ctrl.phase()).toBe('idle');
+  });
+
+  it('copies, pastes and duplicates through the actions, and moves to a point', async () => {
+    const t = setup();
+    t.pick(['a']);
+    await t.run('edit.copy');
+    expect(t.enabled('edit.paste')).toBe(true);
+    const n0 = t.strokes.size;
+    await t.run('edit.paste', undefined, { x: 100, y: 100 });
+    expect(t.strokes.size).toBe(n0 + 1);
+    t.pick(['a']);
+    await t.run('edit.duplicate');
+    expect(t.strokes.size).toBe(n0 + 2);
+    t.pick(['a']);
+    await t.run('edit.cut');
+    expect(t.strokes.has('a')).toBe(false);
+    t.pick(['b']);
+    await t.run('selection.moveTo', undefined, { x: 300, y: 300 });
+    await t.run('selection.moveTo');
+    await t.run('selection.moveToPage', { pageId: 'p' });
+  });
+
+  it('selects at a point through selection.selectAt', async () => {
+    const t = setup();
+    const b = decodeStroke(must(t.strokes.get('a')));
+    expect(b.ok).toBe(true);
+    await t.run('selection.selectAt', undefined, { x: 5000, y: 5000 });
+    expect(t.sel.get().empty).toBe(true);
+  });
+
+  it('handles clipboard events on the document and cleans up', () => {
+    const t = setup();
+    t.pick(['a']);
+    const doc = t.ctx.overlay.element.ownerDocument;
+    doc.dispatchEvent(
+      Object.assign(new Event('copy', { cancelable: true }), { clipboardData: null }),
+    );
+    doc.dispatchEvent(
+      Object.assign(new Event('cut', { cancelable: true }), { clipboardData: null }),
+    );
+    doc.dispatchEvent(
+      Object.assign(new Event('paste', { cancelable: true }), { clipboardData: null }),
+    );
+    doc.dispatchEvent(new Event('visibilitychange'));
+    t.ext.destroy();
+  });
+});
+
+describe('tap select and move to page', () => {
+  it('selects the stroke or item under a tap, runs tap handlers first, and clears on empty space', async () => {
+    const t = setup();
+    const hit = t.env.hit as unknown as { strokesAt: () => string[]; itemsAt: () => ItemRecord[] };
+    hit.strokesAt = () => ['a'];
+    await t.run('selection.selectAt', undefined, { x: 5, y: 5 });
+    expect(t.sel.get().strokeIds).toEqual(['a']);
+    const handled = vi.fn(() => true);
+    const off = t.sel.registerTapHandler(handled);
+    t.sel.clear();
+    await t.run('selection.selectAt', undefined, { x: 5, y: 5 });
+    expect(handled).toHaveBeenCalled();
+    expect(t.sel.get().empty).toBe(true);
+    off();
+    t.items.set('i1', {
+      id: 'i1',
+      kind: 'image',
+      frame: { x: 0, y: 0, w: 10, h: 10 },
+    } as ItemRecord);
+    hit.itemsAt = () => [must(t.items.get('i1'))];
+    await t.run('selection.selectAt', undefined, { x: 5, y: 5 });
+    expect(t.sel.get().itemIds).toEqual(['i1']);
+    hit.strokesAt = () => [];
+    hit.itemsAt = () => [];
+    await t.run('selection.selectAt', undefined, { x: 500, y: 500 });
+    expect(t.sel.get().empty).toBe(true);
+  });
+
+  it('moves the selection to another page in one history run', async () => {
+    const t = setup();
+    t.pick(['a']);
+    await t.run('selection.moveToPage', { pageId: 'q' });
+    expect(t.histRuns.length).toBe(1);
+  });
+});
