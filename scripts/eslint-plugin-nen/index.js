@@ -1,4 +1,9 @@
+import { builtinModules } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isExcludedPackage } from '../excluded-packages.js';
+
+const DEFAULT_REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /**
  * Top-level folders under `src/` (ADR-0002 §1).
@@ -20,113 +25,322 @@ export const ALL_TOP_SRC_FOLDERS = [
   'harness',
 ];
 
-/**
- * Packages explicitly excluded from the repository (ADR-0005 §10).
- */
-export const EXCLUDED_NPM_PATTERNS = [
-  'mupdf',
-  'mupdf/**',
-  'tldraw',
-  'tldraw/**',
-  '@tldraw/*',
-  '@tldraw/**',
-  'texify',
-  'texify/**',
-  'myscript',
-  'myscript/**',
-  'lamejs',
-  'lamejs/**',
-  'waveform-data',
-  'waveform-data/**',
-  'lunr',
-  'lunr/**',
-  '@huggingface/transformers',
-  '@huggingface/transformers/**',
-  'y-prosemirror',
-  'y-prosemirror/**',
-  'y-indexeddb',
-  'y-indexeddb/**',
-  '@tiptap/react',
-  '@tiptap/react/**',
-  '@tiptap/extension-collaboration',
-  '@tiptap/extension-collaboration/**',
-  'happy-dom',
-  'happy-dom/**',
-  'eslint-plugin-jsx-a11y',
-  'eslint-plugin-jsx-a11y/**',
-  '@types/rbush',
-  'http://*',
-  'https://*',
+const NODE_BUILTIN_SET = new Set(builtinModules.map((mod) => mod.replace(/^node:/, '')));
+
+const TEST_ONLY_PACKAGES = [
+  'vitest',
+  'fast-check',
+  'fake-indexeddb',
+  '@testing-library/react',
+  '@testing-library/dom',
+  '@testing-library/user-event',
+];
+
+const FEATURE_ALLOWED_SRC = [
+  'engine',
+  'model',
+  'storage',
+  'ink',
+  'ui',
+  'design',
+  'platform',
+  'lib',
+  'features',
+];
+
+const ALL_NON_APP_SRC = [
+  'ui',
+  'design',
+  'ink',
+  'engine',
+  'model',
+  'storage',
+  'sync',
+  'platform',
+  'features',
+  'workers',
+  'lib',
+];
+
+const WORKER_FEATURE_PACKAGES = [
+  '@cantoo/pdf-lib',
+  '@pdf-lib/fontkit',
+  'fflate',
+  '@fontsource/*',
+  'minisearch',
+  'onnxruntime-web',
+  '@noble/hashes',
 ];
 
 /**
- * Known package families mapped to their glob patterns so `no-restricted-imports`
- * blocks every package family not listed in a folder's `allowedPackages`.
+ * Single source-of-truth import boundary table from ADR-0002 §2 & ADR-0005 §1.
+ * Exported here and re-exported by `eslint.config.js` so `nen/import-boundaries`
+ * enforces identical rules for static imports, type-only imports, re-exports, and `import()`.
+ *
+ * @type {Array<{
+ *   folder: string,
+ *   selfFolder?: string | null,
+ *   files: string[],
+ *   testFiles?: string[],
+ *   ignores?: string[],
+ *   allowedSrc: string[],
+ *   allowedPackages: string[],
+ *   react?: boolean | 'ui-only' | 'react-only',
+ * }>}
  */
-export const PACKAGE_FAMILY_PATTERNS = {
-  react: ['react', 'react/**', 'react-dom', 'react-dom/**'],
-  'lucide-react': ['lucide-react', 'lucide-react/**'],
-  zustand: ['zustand', 'zustand/**'],
-  yjs: ['yjs', 'yjs/**'],
-  'y-protocols': ['y-protocols', 'y-protocols/**'],
-  'fractional-indexing': ['fractional-indexing', 'fractional-indexing/**'],
-  idb: ['idb', 'idb/**'],
-  rbush: ['rbush', 'rbush/**'],
-  '@noble/hashes': ['@noble/hashes', '@noble/hashes/**'],
-  '@tiptap/*': ['@tiptap/*', '@tiptap/**'],
-  'prosemirror-*': ['prosemirror-*', 'prosemirror-*/**'],
-  katex: ['katex', 'katex/**'],
-  'pdfjs-dist': ['pdfjs-dist', 'pdfjs-dist/**'],
-  '@cantoo/pdf-lib': ['@cantoo/pdf-lib', '@cantoo/pdf-lib/**'],
-  '@pdf-lib/fontkit': ['@pdf-lib/fontkit', '@pdf-lib/fontkit/**'],
-  fflate: ['fflate', 'fflate/**'],
-  minisearch: ['minisearch', 'minisearch/**'],
-  'onnxruntime-web': ['onnxruntime-web', 'onnxruntime-web/**'],
-  '@fontsource/*': [
-    '@fontsource/*',
-    '@fontsource/**',
-    '@fontsource-variable/*',
-    '@fontsource-variable/**',
-  ],
-  'virtual:pwa-register': [
-    'virtual:pwa-register',
-    'virtual:pwa-register/**',
-    'workbox-window',
-    'workbox-window/**',
-  ],
-  '@capacitor/*': ['@capacitor/*', '@capacitor/**'],
-  '@test': [
-    'vitest',
-    'vitest/**',
-    'fast-check',
-    'fast-check/**',
-    'fake-indexeddb',
-    'fake-indexeddb/**',
-    '@testing-library/*',
-    '@testing-library/**',
-    '@playwright/test',
-    '@playwright/test/**',
-    '@axe-core/*',
-    '@axe-core/**',
-  ],
-};
+export const DEFAULT_MODULE_BOUNDARIES = [
+  {
+    folder: 'lib/pure',
+    selfFolder: 'lib/pure',
+    files: ['src/lib/pure/**/*.ts', 'src/lib/pure/**/*.tsx'],
+    testFiles: ['src/lib/pure/**/*.test.ts'],
+    allowedSrc: [],
+    allowedPackages: [],
+    react: false,
+  },
+  {
+    folder: 'lib',
+    selfFolder: 'lib',
+    files: ['src/lib/**/*.ts', 'src/lib/**/*.tsx'],
+    testFiles: ['src/lib/**/*.test.ts'],
+    ignores: ['src/lib/pure/**'],
+    allowedSrc: ['lib/pure'],
+    allowedPackages: ['@noble/hashes'],
+    react: false,
+  },
+  {
+    folder: 'ink',
+    selfFolder: 'ink',
+    files: ['src/ink/**/*.ts', 'src/ink/**/*.tsx'],
+    testFiles: ['src/ink/**/*.test.ts'],
+    allowedSrc: ['lib/pure'],
+    allowedPackages: [],
+    react: false,
+  },
+  {
+    folder: 'model',
+    selfFolder: 'model',
+    files: ['src/model/**/*.ts', 'src/model/**/*.tsx'],
+    testFiles: ['src/model/**/*.test.ts'],
+    allowedSrc: ['ink', 'lib'],
+    allowedPackages: ['yjs', 'fractional-indexing'],
+    react: false,
+  },
+  {
+    folder: 'storage',
+    selfFolder: 'storage',
+    files: ['src/storage/**/*.ts', 'src/storage/**/*.tsx'],
+    testFiles: ['src/storage/**/*.test.ts'],
+    allowedSrc: ['model', 'lib'],
+    allowedPackages: ['idb', 'yjs'],
+    react: false,
+  },
+  {
+    folder: 'platform',
+    selfFolder: 'platform',
+    files: ['src/platform/**/*.ts', 'src/platform/**/*.tsx'],
+    testFiles: ['src/platform/**/*.test.ts'],
+    ignores: ['src/platform/capacitor/**'],
+    allowedSrc: ['lib'],
+    allowedPackages: [],
+    react: false,
+  },
+  {
+    folder: 'platform/capacitor',
+    selfFolder: 'platform',
+    files: ['src/platform/capacitor/**/*.ts', 'src/platform/capacitor/**/*.tsx'],
+    testFiles: ['src/platform/capacitor/**/*.test.ts'],
+    allowedSrc: ['platform', 'lib'],
+    allowedPackages: ['@capacitor/*'],
+    react: false,
+  },
+  {
+    folder: 'sync',
+    selfFolder: 'sync',
+    files: ['src/sync/**/*.ts', 'src/sync/**/*.tsx'],
+    testFiles: ['src/sync/**/*.test.ts'],
+    allowedSrc: ['storage', 'model', 'platform', 'lib'],
+    allowedPackages: ['yjs'],
+    react: false,
+  },
+  {
+    folder: 'engine',
+    selfFolder: 'engine',
+    files: ['src/engine/**/*.ts', 'src/engine/**/*.tsx'],
+    testFiles: ['src/engine/**/*.test.ts'],
+    allowedSrc: ['ink', 'model', 'platform', 'lib'],
+    allowedPackages: ['rbush', 'yjs'],
+    react: false,
+  },
+  {
+    folder: 'design',
+    selfFolder: 'design',
+    files: ['src/design/**/*.ts', 'src/design/**/*.tsx'],
+    testFiles: ['src/design/**/*.test.ts'],
+    allowedSrc: ['lib'],
+    allowedPackages: ['@fontsource/*', '@fontsource-variable/*'],
+    react: false,
+  },
+  {
+    folder: 'ui',
+    selfFolder: 'ui',
+    files: ['src/ui/**/*.ts', 'src/ui/**/*.tsx'],
+    testFiles: ['src/ui/**/*.test.ts', 'src/ui/**/*.test.tsx'],
+    allowedSrc: ['design', 'lib'],
+    allowedPackages: [],
+    react: true,
+  },
+  {
+    folder: 'features/templates',
+    selfFolder: null,
+    files: ['src/features/templates/**/*.ts', 'src/features/templates/**/*.tsx'],
+    testFiles: ['src/features/templates/**/*.test.ts', 'src/features/templates/**/*.test.tsx'],
+    allowedSrc: FEATURE_ALLOWED_SRC,
+    allowedPackages: [],
+    react: 'ui-only',
+  },
+  {
+    folder: 'features/text',
+    selfFolder: null,
+    files: ['src/features/text/**/*.ts', 'src/features/text/**/*.tsx'],
+    testFiles: ['src/features/text/**/*.test.ts', 'src/features/text/**/*.test.tsx'],
+    allowedSrc: FEATURE_ALLOWED_SRC,
+    // ProseMirror is imported exclusively through `@tiptap/pm/*`; direct `prosemirror-*` is forbidden.
+    allowedPackages: ['@tiptap/*', 'katex', 'yjs'],
+    react: true,
+  },
+  {
+    folder: 'features/images',
+    selfFolder: null,
+    files: ['src/features/images/**/*.ts', 'src/features/images/**/*.tsx'],
+    testFiles: ['src/features/images/**/*.test.ts', 'src/features/images/**/*.test.tsx'],
+    allowedSrc: FEATURE_ALLOWED_SRC,
+    allowedPackages: [],
+    react: 'ui-only',
+  },
+  {
+    folder: 'features/pdf',
+    selfFolder: null,
+    files: ['src/features/pdf/**/*.ts', 'src/features/pdf/**/*.tsx'],
+    testFiles: ['src/features/pdf/**/*.test.ts', 'src/features/pdf/**/*.test.tsx'],
+    allowedSrc: FEATURE_ALLOWED_SRC,
+    allowedPackages: ['pdfjs-dist'],
+    react: 'ui-only',
+  },
+  {
+    folder: 'features/export',
+    selfFolder: null,
+    files: ['src/features/export/**/*.ts', 'src/features/export/**/*.tsx'],
+    testFiles: ['src/features/export/**/*.test.ts', 'src/features/export/**/*.test.tsx'],
+    allowedSrc: FEATURE_ALLOWED_SRC,
+    allowedPackages: ['@cantoo/pdf-lib', '@pdf-lib/fontkit', 'fflate', '@fontsource/*'],
+    react: 'ui-only',
+  },
+  {
+    folder: 'features/audio',
+    selfFolder: null,
+    files: ['src/features/audio/**/*.ts', 'src/features/audio/**/*.tsx'],
+    testFiles: ['src/features/audio/**/*.test.ts', 'src/features/audio/**/*.test.tsx'],
+    allowedSrc: FEATURE_ALLOWED_SRC,
+    allowedPackages: [],
+    react: 'ui-only',
+  },
+  {
+    folder: 'features/search',
+    selfFolder: null,
+    files: ['src/features/search/**/*.ts', 'src/features/search/**/*.tsx'],
+    testFiles: ['src/features/search/**/*.test.ts', 'src/features/search/**/*.test.tsx'],
+    allowedSrc: FEATURE_ALLOWED_SRC,
+    allowedPackages: ['minisearch'],
+    react: 'ui-only',
+  },
+  {
+    folder: 'features/recognition',
+    selfFolder: null,
+    files: ['src/features/recognition/**/*.ts', 'src/features/recognition/**/*.tsx'],
+    testFiles: ['src/features/recognition/**/*.test.ts', 'src/features/recognition/**/*.test.tsx'],
+    allowedSrc: FEATURE_ALLOWED_SRC,
+    allowedPackages: ['onnxruntime-web'],
+    react: 'ui-only',
+  },
+  {
+    folder: 'workers',
+    selfFolder: 'workers',
+    files: ['src/workers/**/*.ts', 'src/workers/**/*.tsx'],
+    testFiles: ['src/workers/**/*.test.ts'],
+    allowedSrc: ['features/*/worker', 'ink', 'lib/pure', 'lib/ids', 'lib/sha256'],
+    allowedPackages: WORKER_FEATURE_PACKAGES,
+    react: false,
+  },
+  {
+    folder: 'app',
+    selfFolder: 'app',
+    files: ['src/app/**/*.ts', 'src/app/**/*.tsx'],
+    testFiles: ['src/app/**/*.test.ts', 'src/app/**/*.test.tsx'],
+    allowedSrc: ALL_NON_APP_SRC,
+    allowedPackages: ['zustand'],
+    react: true,
+  },
+  {
+    folder: 'harness',
+    selfFolder: 'harness',
+    files: ['src/harness/**/*.ts', 'src/harness/**/*.tsx'],
+    testFiles: ['src/harness/**/*.test.ts', 'src/harness/**/*.test.tsx'],
+    allowedSrc: ALL_NON_APP_SRC,
+    allowedPackages: [
+      'rbush',
+      'yjs',
+      'fractional-indexing',
+      'idb',
+      'pdfjs-dist',
+      '@tiptap/*',
+      'katex',
+      'minisearch',
+      'onnxruntime-web',
+    ],
+    react: true,
+  },
+  {
+    folder: 'test',
+    selfFolder: 'test',
+    files: ['src/test/**/*.ts', 'src/test/**/*.tsx'],
+    testFiles: ['src/test/**/*.test.ts'],
+    allowedSrc: [...ALL_NON_APP_SRC, 'test'],
+    allowedPackages: ['@test', 'yjs', 'fractional-indexing', 'idb', 'rbush'],
+    react: 'react-only',
+  },
+  {
+    folder: 'main.tsx',
+    selfFolder: null,
+    files: ['src/main.tsx'],
+    allowedSrc: ['app', 'design', 'platform', 'storage', 'sync'],
+    allowedPackages: ['virtual:pwa-register', 'workbox-window'],
+    react: 'react-only',
+  },
+];
 
 /**
- * Extracts path relative to `src/` with POSIX slashes, or `null` if outside `src/`.
+ * Extracts path relative to `<repoRoot>/src/` with POSIX slashes, or `null` if outside `<repoRoot>/src/`.
+ * Anchored to `repoRoot` rather than `lastIndexOf('/src/')` so nested `.../src/...` folders are never misread.
+ *
  * @param {string} filename
+ * @param {string} [repoRoot]
  * @returns {string | null}
  */
-export function getSrcRelativePath(filename) {
-  const norm = filename.replaceAll('\\', '/');
-  const marker = '/src/';
-  const idx = norm.lastIndexOf(marker);
-  if (idx !== -1) {
-    return norm.slice(idx + marker.length);
+export function getSrcRelativePath(filename, repoRoot = DEFAULT_REPO_ROOT) {
+  if (!filename || filename === '<input>' || filename === '<text>') {
+    return null;
   }
-  if (norm.startsWith('src/')) {
-    return norm.slice('src/'.length);
+  const absFile = path.resolve(filename).replaceAll('\\', '/');
+  const absSrcPrefix = `${path.resolve(repoRoot, 'src').replaceAll('\\', '/')}/`;
+  const isDrivePath = process.platform === 'win32' || /^[A-Za-z]:\//.test(absFile);
+  const matches = isDrivePath
+    ? absFile.toLowerCase().startsWith(absSrcPrefix.toLowerCase())
+    : absFile.startsWith(absSrcPrefix);
+  if (!matches) {
+    return null;
   }
-  return null;
+  return absFile.slice(absSrcPrefix.length);
 }
 
 /**
@@ -162,37 +376,240 @@ function stripQuery(rawSource) {
 }
 
 /**
+ * Finds the matching row in `MODULE_BOUNDARIES` for a `src/`-relative file path.
+ * @param {string} srcRel
+ * @param {typeof DEFAULT_MODULE_BOUNDARIES} table
+ */
+function findBoundaryEntry(srcRel, table) {
+  for (const entry of table) {
+    if (entry.folder === 'main.tsx') {
+      if (srcRel === 'main.tsx') {
+        return entry;
+      }
+      continue;
+    }
+
+    if (!srcRel.startsWith(`${entry.folder}/`)) {
+      continue;
+    }
+
+    const ignored = (entry.ignores ?? []).some((ignoreGlob) => {
+      const cleanPrefix = ignoreGlob.replace(/^src\//, '').replace(/\/\*\*$/, '/');
+      return srcRel.startsWith(cleanPrefix);
+    });
+    if (!ignored) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+/**
+ * Computes effective `allowedSrcSet`, `allowedPackages`, and display label for a `src/` file.
+ * @param {string} srcRel
+ * @param {NonNullable<ReturnType<typeof findBoundaryEntry>>} entry
+ */
+function resolveEffectiveAllowances(srcRel, entry) {
+  const isTestFile = /\.test\.tsx?$/.test(srcRel);
+  const isFeatureUi = entry.react === 'ui-only' && srcRel.startsWith(`${entry.folder}/ui/`);
+  const selfFolder = entry.selfFolder === undefined ? entry.folder : entry.selfFolder;
+
+  const allowedSrcSet = new Set(entry.allowedSrc);
+  if (selfFolder) {
+    allowedSrcSet.add(selfFolder);
+  }
+  if (isTestFile) {
+    allowedSrcSet.add('test');
+  }
+
+  /** @type {string[]} */
+  const rawPkgs = [...entry.allowedPackages];
+  if (entry.react === true || isFeatureUi) {
+    rawPkgs.push('react', 'react-dom', 'lucide-react');
+  } else if (entry.react === 'react-only') {
+    rawPkgs.push('react', 'react-dom');
+  }
+  if (isTestFile) {
+    rawPkgs.push('@test');
+  }
+
+  /** @type {string[]} */
+  const expandedPkgs = [];
+  for (const pkg of rawPkgs) {
+    if (pkg === '@test') {
+      expandedPkgs.push(...TEST_ONLY_PACKAGES);
+    } else {
+      expandedPkgs.push(pkg);
+    }
+  }
+
+  const baseLabel = isFeatureUi ? `${entry.folder}/ui` : entry.folder;
+  const label = isTestFile ? `${baseLabel} (test)` : baseLabel;
+
+  return {
+    label,
+    allowedSrcSet,
+    allowedPackages: [...new Set(expandedPkgs)],
+  };
+}
+
+/**
+ * Extracts the bare package name (or `virtual:*` id) from a bare import specifier.
+ * @param {string} clean
+ * @returns {string | null}
+ */
+function extractBarePackageName(clean) {
+  if (clean.startsWith('virtual:')) {
+    return clean;
+  }
+  if (clean.startsWith('@')) {
+    const parts = clean.split('/');
+    if (parts.length < 2 || !parts[0] || !parts[1]) {
+      return null;
+    }
+    return `${parts[0]}/${parts[1]}`;
+  }
+  const first = clean.split('/')[0];
+  return first || null;
+}
+
+/**
+ * Checks whether a bare package name is explicitly permitted by `allowedPackages` (deny-by-default).
+ * @param {string} pkgName
+ * @param {string} cleanSpecifier
+ * @param {readonly string[]} allowedPackages
+ * @returns {boolean}
+ */
+function isPackageAllowed(pkgName, cleanSpecifier, allowedPackages) {
+  for (const pattern of allowedPackages) {
+    if (pattern.startsWith('virtual:')) {
+      if (cleanSpecifier === pattern) {
+        return true;
+      }
+      continue;
+    }
+    if (pattern.endsWith('/*')) {
+      const scopePrefix = pattern.slice(0, -1); // e.g. `@tiptap/`
+      if (pkgName.startsWith(scopePrefix)) {
+        return true;
+      }
+      continue;
+    }
+    if (pkgName === pattern) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Rule: `nen/import-boundaries`
- * Enforces rules that ESLint's `no-restricted-imports` cannot express directly:
- * 1. Relative imports inside `src/` may not leave the importing top-level folder (or `lib/pure` / `features/<x>`).
- * 2. Cross-module imports into `@/features/<x>` may only go through its `index.ts` (or `worker.ts` from `src/workers/`).
+ * Single table-driven boundary enforcer for all files under `src/`:
+ * - Bans files directly under `src/` except `main.tsx` and `*.d.ts`.
+ * - Bans `import.meta.glob` and non-literal `import()` expressions in `src/`.
+ * - Runs the folder & deny-by-default package table uniformly across `ImportDeclaration` (including `import type`),
+ *   `ExportNamedDeclaration`, `ExportAllDeclaration`, and literal/template-literal `ImportExpression`.
  */
 const importBoundariesRule = {
   meta: {
     type: 'problem',
     docs: {
       description:
-        'Disallow relative imports leaving their src folder and deep imports into another feature.',
+        'Enforce ADR-0002 §2 & ADR-0005 §1 module/package boundaries across static and dynamic imports.',
     },
-    schema: [],
+    schema: [
+      {
+        type: 'object',
+        properties: {
+          repoRoot: { type: 'string' },
+          table: { type: 'array' },
+        },
+        additionalProperties: false,
+      },
+    ],
     messages: {
+      forbiddenRootFile:
+        'File "src/{{file}}" directly under src/ is forbidden (only src/main.tsx and src/*.d.ts are allowed at root; ADR-0002 §1).',
+      unmappedSrcFile:
+        'File "src/{{file}}" is not mapped in MODULE_BOUNDARIES (eslint.config.js); every src/ folder must have an explicit boundary entry.',
+      nonLiteralDynamicImport:
+        'Non-literal dynamic import() is forbidden in src/; use a literal specifier or an explicit eslint-disable -- reason (ADR-0002 §2).',
+      bannedImportMetaGlob:
+        'import.meta.glob is forbidden in src/ because it bypasses module boundaries; use explicit imports or an eslint-disable -- reason (ADR-0002 §2).',
       relativeEscapesRoot:
         'Relative import "{{source}}" leaves "{{root}}/"; use the "@/" alias for cross-folder imports (ADR-0002 §2).',
       relativeFromMain:
         'Files at src/ root must use "@/" aliases instead of relative folder import "{{source}}" (ADR-0002 §2).',
+      absolutePathImport:
+        'Root-absolute import "{{source}}" is forbidden in src/; use "@/" or a folder-local "./" import.',
+      forbiddenMainOrEnvImport: 'Nothing may import src/main.tsx or src/vite-env.d.ts.',
       featureDeepImport:
         'Cross-module import "{{source}}" bypasses "features/{{feature}}/index.ts"; import "@/features/{{feature}}" instead (ADR-0002 §2).',
       workerFeatureImport:
         'Worker import "{{source}}" may only access "@/features/{{feature}}/worker", never the feature index or UI/internal modules (ADR-0002 §2).',
       workerLibImport:
         'Worker import "{{source}}" is not worker-safe; src/workers may only import "@/lib/pure", "@/lib/ids", or "@/lib/sha256" from lib (ADR-0002 §2).',
+      disallowedLibSubpath:
+        '"{{label}}" may only import {{allowed}} from lib, not "{{source}}" (ADR-0002 §2).',
+      disallowedSrcFolder:
+        'Import "{{source}}" violates ADR-0002 §2 module boundaries for "{{label}}". Allowed src folders: {{allowed}}.',
+      nodeBuiltinInSrc:
+        'Node.js built-in module "{{source}}" is forbidden in src/; Node built-ins are limited to scripts/, config files, and e2e/.',
+      excludedPackage: 'Package "{{source}}" is excluded by ADR-0005 §1 / §10.',
+      remoteOrSchemeImport:
+        'Remote URL or unsupported scheme import "{{source}}" is forbidden in src/ (ADR-0002 §10, ADR-0005 §10).',
+      disallowedPackage:
+        'Package "{{source}}" is not allowed in "{{label}}" (deny-by-default per ADR-0002 §2 & ADR-0005 §1). Allowed packages: {{allowed}}.',
     },
   },
   create(context) {
-    const srcRel = getSrcRelativePath(context.filename);
+    const rawOpts =
+      /** @type {{ repoRoot?: string, table?: typeof DEFAULT_MODULE_BOUNDARIES } | undefined} */ (
+        context.options[0]
+      );
+    const repoRoot = rawOpts?.repoRoot ?? context.cwd ?? DEFAULT_REPO_ROOT;
+    const table = rawOpts?.table ?? DEFAULT_MODULE_BOUNDARIES;
+
+    const srcRel = getSrcRelativePath(context.filename, repoRoot);
     if (srcRel === null) {
       return {};
     }
+
+    const isRootFile = !srcRel.includes('/');
+    const isAmbientDts = srcRel.endsWith('.d.ts');
+
+    if (isRootFile && srcRel !== 'main.tsx' && !isAmbientDts) {
+      return {
+        Program(node) {
+          context.report({
+            node,
+            messageId: 'forbiddenRootFile',
+            data: { file: srcRel },
+          });
+        },
+      };
+    }
+
+    const matchedEntry = findBoundaryEntry(srcRel, table);
+    if (!matchedEntry && !isAmbientDts) {
+      return {
+        Program(node) {
+          context.report({
+            node,
+            messageId: 'unmappedSrcFile',
+            data: { file: srcRel },
+          });
+        },
+      };
+    }
+
+    const effective = matchedEntry
+      ? resolveEffectiveAllowances(srcRel, matchedEntry)
+      : {
+          label: `src/${srcRel}`,
+          allowedSrcSet: /** @type {Set<string>} */ (new Set()),
+          allowedPackages: /** @type {string[]} */ ([]),
+        };
 
     const boundaryRoot = getRelativeBoundaryRoot(srcRel);
     const importerDir = path.posix.dirname(srcRel);
@@ -202,8 +619,35 @@ const importBoundariesRule = {
      * @param {import('estree').Node} node
      * @param {string} rawSource
      */
-    function checkSource(node, rawSource) {
-      const clean = stripQuery(rawSource);
+    function checkSpecifier(node, rawSource) {
+      const clean = stripQuery(rawSource).trim();
+
+      if (clean.startsWith('node:')) {
+        context.report({
+          node,
+          messageId: 'nodeBuiltinInSrc',
+          data: { source: rawSource },
+        });
+        return;
+      }
+
+      if (!clean.startsWith('virtual:') && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(clean)) {
+        context.report({
+          node,
+          messageId: 'remoteOrSchemeImport',
+          data: { source: rawSource },
+        });
+        return;
+      }
+
+      if (clean.startsWith('/')) {
+        context.report({
+          node,
+          messageId: 'absolutePathImport',
+          data: { source: rawSource },
+        });
+        return;
+      }
 
       if (clean.startsWith('./') || clean.startsWith('../') || clean === '.' || clean === '..') {
         if (boundaryRoot === '__root__') {
@@ -230,78 +674,248 @@ const importBoundariesRule = {
         return;
       }
 
-      if (clean.startsWith('@/features')) {
-        const match = /^@\/features(?:\/([^/]+)(?:\/(.*))?)?$/.exec(clean);
-        if (!match || !match[1]) {
+      // `@/` internal src imports
+      if (clean === '@' || clean.startsWith('@/')) {
+        const afterAlias = clean === '@' ? '' : clean.slice(2);
+        if (!afterAlias) {
           context.report({
             node,
-            messageId: isWorkerImporter ? 'workerFeatureImport' : 'featureDeepImport',
-            data: { source: rawSource, feature: '<unknown>' },
+            messageId: 'disallowedSrcFolder',
+            data: {
+              source: rawSource,
+              label: effective.label,
+              allowed: [...effective.allowedSrcSet].join(', ') || 'none',
+            },
           });
           return;
         }
-        const targetFeature = match[1];
-        const rest = match[2] ?? '';
 
-        // Intra-feature imports within the same `features/<x>/` folder are permitted.
-        if (boundaryRoot === `features/${targetFeature}`) {
+        if (
+          afterAlias === 'main' ||
+          afterAlias.startsWith('main.') ||
+          afterAlias === 'vite-env' ||
+          afterAlias.startsWith('vite-env.')
+        ) {
+          context.report({
+            node,
+            messageId: 'forbiddenMainOrEnvImport',
+          });
           return;
         }
 
-        if (isWorkerImporter) {
-          const allowedInWorker = rest === 'worker' || rest === 'worker.ts';
-          if (!allowedInWorker) {
+        if (afterAlias === 'features' || afterAlias.startsWith('features/')) {
+          const canImportFeatures = effective.allowedSrcSet.has('features');
+          const canImportWorkerFeatures = effective.allowedSrcSet.has('features/*/worker');
+
+          if (!canImportFeatures && !canImportWorkerFeatures) {
             context.report({
               node,
-              messageId: 'workerFeatureImport',
+              messageId: 'disallowedSrcFolder',
+              data: {
+                source: rawSource,
+                label: effective.label,
+                allowed: [...effective.allowedSrcSet].join(', ') || 'none',
+              },
+            });
+            return;
+          }
+
+          const match = /^features(?:\/([^/]+)(?:\/(.*))?)?$/.exec(afterAlias);
+          if (!match || !match[1]) {
+            context.report({
+              node,
+              messageId: isWorkerImporter ? 'workerFeatureImport' : 'featureDeepImport',
+              data: { source: rawSource, feature: '<unknown>' },
+            });
+            return;
+          }
+          const targetFeature = match[1];
+          const rest = match[2] ?? '';
+
+          if (boundaryRoot === `features/${targetFeature}`) {
+            return;
+          }
+
+          if (isWorkerImporter || !canImportFeatures) {
+            const allowedInWorker = rest === 'worker' || rest === 'worker.ts';
+            if (!allowedInWorker) {
+              context.report({
+                node,
+                messageId: 'workerFeatureImport',
+                data: { source: rawSource, feature: targetFeature },
+              });
+            }
+            return;
+          }
+
+          const allowedPublicEntry = rest === '' || rest === 'index' || rest === 'index.ts';
+          if (!allowedPublicEntry) {
+            context.report({
+              node,
+              messageId: 'featureDeepImport',
               data: { source: rawSource, feature: targetFeature },
             });
           }
           return;
         }
 
-        const allowedPublicEntry = rest === '' || rest === 'index' || rest === 'index.ts';
-        if (!allowedPublicEntry) {
+        if (afterAlias === 'lib' || afterAlias.startsWith('lib/')) {
+          if (effective.allowedSrcSet.has('lib')) {
+            return;
+          }
+          const allowedLibSubs = [...effective.allowedSrcSet]
+            .filter((s) => s.startsWith('lib/'))
+            .map((s) => s.slice('lib/'.length));
+
+          if (allowedLibSubs.length === 0) {
+            context.report({
+              node,
+              messageId: 'disallowedSrcFolder',
+              data: {
+                source: rawSource,
+                label: effective.label,
+                allowed: [...effective.allowedSrcSet].join(', ') || 'none',
+              },
+            });
+            return;
+          }
+
+          const subRe = new RegExp(`^lib/(?:${allowedLibSubs.join('|')})(?:\\.ts|/.*)?$`);
+          if (!subRe.test(afterAlias)) {
+            if (isWorkerImporter) {
+              context.report({
+                node,
+                messageId: 'workerLibImport',
+                data: { source: rawSource },
+              });
+            } else {
+              context.report({
+                node,
+                messageId: 'disallowedLibSubpath',
+                data: {
+                  label: effective.label,
+                  allowed: allowedLibSubs.map((s) => `"@/lib/${s}"`).join(', '),
+                  source: rawSource,
+                },
+              });
+            }
+          }
+          return;
+        }
+
+        const topFolder = afterAlias.split('/')[0] ?? '';
+        if (!ALL_TOP_SRC_FOLDERS.includes(topFolder) || !effective.allowedSrcSet.has(topFolder)) {
           context.report({
             node,
-            messageId: 'featureDeepImport',
-            data: { source: rawSource, feature: targetFeature },
+            messageId: 'disallowedSrcFolder',
+            data: {
+              source: rawSource,
+              label: effective.label,
+              allowed: [...effective.allowedSrcSet].join(', ') || 'none',
+            },
           });
         }
         return;
       }
 
-      if (isWorkerImporter && (clean === '@/lib' || clean.startsWith('@/lib/'))) {
-        const allowedWorkerLib = /^@\/lib\/(?:pure|ids|sha256)(?:\.ts|\/.*)?$/.test(clean);
-        if (!allowedWorkerLib) {
-          context.report({
-            node,
-            messageId: 'workerLibImport',
-            data: { source: rawSource },
-          });
-        }
+      // Bare npm / Node built-in / virtual module specifier (deny-by-default)
+      const pkgName = extractBarePackageName(clean);
+      if (!pkgName) {
+        context.report({
+          node,
+          messageId: 'disallowedPackage',
+          data: {
+            source: rawSource,
+            label: effective.label,
+            allowed: effective.allowedPackages.join(', ') || 'none',
+          },
+        });
+        return;
+      }
+
+      if (NODE_BUILTIN_SET.has(pkgName)) {
+        context.report({
+          node,
+          messageId: 'nodeBuiltinInSrc',
+          data: { source: rawSource },
+        });
+        return;
+      }
+
+      if (isExcludedPackage(pkgName)) {
+        context.report({
+          node,
+          messageId: 'excludedPackage',
+          data: { source: rawSource },
+        });
+        return;
+      }
+
+      if (!isPackageAllowed(pkgName, clean, effective.allowedPackages)) {
+        context.report({
+          node,
+          messageId: 'disallowedPackage',
+          data: {
+            source: rawSource,
+            label: effective.label,
+            allowed: effective.allowedPackages.join(', ') || 'none',
+          },
+        });
       }
     }
 
     return {
       ImportDeclaration(node) {
         if (typeof node.source.value === 'string') {
-          checkSource(node.source, node.source.value);
+          checkSpecifier(node.source, node.source.value);
         }
       },
       ExportNamedDeclaration(node) {
         if (node.source && typeof node.source.value === 'string') {
-          checkSource(node.source, node.source.value);
+          checkSpecifier(node.source, node.source.value);
         }
       },
       ExportAllDeclaration(node) {
         if (typeof node.source.value === 'string') {
-          checkSource(node.source, node.source.value);
+          checkSpecifier(node.source, node.source.value);
         }
       },
       ImportExpression(node) {
         if (node.source.type === 'Literal' && typeof node.source.value === 'string') {
-          checkSource(node.source, node.source.value);
+          checkSpecifier(node.source, node.source.value);
+          return;
+        }
+        if (node.source.type === 'TemplateLiteral' && node.source.expressions.length === 0) {
+          const onlyQuasi = node.source.quasis[0];
+          const val = onlyQuasi?.value.cooked ?? onlyQuasi?.value.raw ?? '';
+          checkSpecifier(node.source, val);
+          return;
+        }
+        context.report({
+          node: node.source,
+          messageId: 'nonLiteralDynamicImport',
+        });
+      },
+      MemberExpression(node) {
+        if (
+          node.object.type === 'MetaProperty' &&
+          node.object.meta.name === 'import' &&
+          node.object.property.name === 'meta'
+        ) {
+          const propName =
+            !node.computed && node.property.type === 'Identifier'
+              ? node.property.name
+              : node.computed &&
+                  node.property.type === 'Literal' &&
+                  typeof node.property.value === 'string'
+                ? node.property.value
+                : null;
+          if (propName === 'glob' || propName === 'globEager') {
+            context.report({
+              node,
+              messageId: 'bannedImportMetaGlob',
+            });
+          }
         }
       },
     };
@@ -318,14 +932,24 @@ const tsxPlacementRule = {
     docs: {
       description: 'Allow .tsx files only in React folders (ADR-0002 §1).',
     },
-    schema: [],
+    schema: [
+      {
+        type: 'object',
+        properties: {
+          repoRoot: { type: 'string' },
+        },
+        additionalProperties: false,
+      },
+    ],
     messages: {
       forbiddenTsx:
         'React .tsx file "{{file}}" is not allowed here. JSX is restricted to src/main.tsx, src/app/, src/ui/, src/harness/, src/features/text/, and src/features/*/ui/ (ADR-0002 §1).',
     },
   },
   create(context) {
-    const srcRel = getSrcRelativePath(context.filename);
+    const rawOpts = /** @type {{ repoRoot?: string } | undefined} */ (context.options[0]);
+    const repoRoot = rawOpts?.repoRoot ?? context.cwd ?? DEFAULT_REPO_ROOT;
+    const srcRel = getSrcRelativePath(context.filename, repoRoot);
     if (srcRel === null || !srcRel.endsWith('.tsx')) {
       return {};
     }
@@ -392,14 +1016,15 @@ const requireDisableReasonRule = {
 
 /**
  * Rule: `nen/no-unsafe-dom`
- * Bans HTML-parsing DOM sinks (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `dangerouslySetInnerHTML`) per ADR-0002 §10.
+ * Bans HTML-parsing DOM sinks (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`,
+ * `parseHTMLUnsafe`, `document.write`, `dangerouslySetInnerHTML`) per ADR-0002 §10.
  */
 const noUnsafeDomRule = {
   meta: {
     type: 'problem',
     docs: {
       description:
-        'Ban innerHTML, outerHTML, insertAdjacentHTML, document.write, and dangerouslySetInnerHTML.',
+        'Ban innerHTML, outerHTML, insertAdjacentHTML, setHTMLUnsafe, parseHTMLUnsafe, document.write, and dangerouslySetInnerHTML.',
     },
     schema: [],
     messages: {
@@ -456,11 +1081,15 @@ const noUnsafeDomRule = {
       CallExpression(node) {
         if (node.callee.type === 'MemberExpression') {
           const prop = getPropertyName(node.callee);
-          if (prop === 'insertAdjacentHTML') {
+          if (
+            prop === 'insertAdjacentHTML' ||
+            prop === 'setHTMLUnsafe' ||
+            prop === 'parseHTMLUnsafe'
+          ) {
             context.report({
               node,
               messageId: 'unsafeSink',
-              data: { sink: 'insertAdjacentHTML' },
+              data: { sink: prop },
             });
           } else if (
             (prop === 'write' || prop === 'writeln') &&
@@ -472,6 +1101,15 @@ const noUnsafeDomRule = {
               data: { sink: `document.${prop}` },
             });
           }
+        } else if (
+          node.callee.type === 'Identifier' &&
+          (node.callee.name === 'setHTMLUnsafe' || node.callee.name === 'parseHTMLUnsafe')
+        ) {
+          context.report({
+            node,
+            messageId: 'unsafeSink',
+            data: { sink: node.callee.name },
+          });
         }
       },
       JSXAttribute(node) {
@@ -567,232 +1205,123 @@ const lucidePerIconImportsRule = {
   },
 };
 
-/**
- * Builds the `no-restricted-imports` rule configuration for one folder scope.
- * @param {object} opts
- * @param {string} opts.label
- * @param {string | null} opts.selfFolder
- * @param {string[]} opts.allowedSrc
- * @param {string[]} opts.allowedPackages
- */
-export function buildRestrictedImportsRule({ label, selfFolder, allowedSrc, allowedPackages }) {
-  const allowedSrcSet = new Set(allowedSrc);
-  if (selfFolder) {
-    allowedSrcSet.add(selfFolder);
-  }
-  const allowedPkgSet = new Set(allowedPackages);
-
-  /** @type {Array<Record<string, unknown>>} */
-  const patterns = [
-    {
-      group: EXCLUDED_NPM_PATTERNS,
-      message: 'This package or remote URL is excluded by ADR-0005 §10.',
-    },
-    {
-      group: ['@/main', '@/main.*', '@/vite-env', '@/vite-env.*'],
-      message: 'Nothing may import src/main.tsx or src/vite-env.d.ts.',
-    },
-  ];
-
-  // Cross-folder `src/` restrictions
-  const disallowedFolders = [];
-  for (const folder of ALL_TOP_SRC_FOLDERS) {
-    if (folder === 'lib') {
-      const fullLibAllowed = allowedSrcSet.has('lib');
-      const allowedLibSubmodules = [...allowedSrcSet]
-        .filter((item) => item.startsWith('lib/'))
-        .map((item) => item.slice('lib/'.length));
-      if (!fullLibAllowed && allowedLibSubmodules.length === 0) {
-        disallowedFolders.push('@/lib', '@/lib/**');
-      } else if (!fullLibAllowed) {
-        const subAlt = allowedLibSubmodules.join('|');
-        patterns.push({
-          regex: `^@/lib(?:/(?!(?:${subAlt})(?:\\.ts|/|$)).*)?$`,
-          message: `"${label}" may only import ${allowedLibSubmodules
-            .map((s) => `"@/lib/${s}"`)
-            .join(', ')} from lib (ADR-0002 §2).`,
-        });
-      }
-      continue;
-    }
-
-    if (folder === 'features') {
-      const fullFeaturesAllowed = allowedSrcSet.has('features');
-      const workerFeaturesOnly = allowedSrcSet.has('features/*/worker');
-      if (!fullFeaturesAllowed && !workerFeaturesOnly) {
-        disallowedFolders.push('@/features', '@/features/**');
-      } else if (!fullFeaturesAllowed && workerFeaturesOnly) {
-        patterns.push({
-          regex: '^@/features(?:/(?:[^/]+(?:/(?!worker(?:\\.ts)?$).*)?)?)?$',
-          message: `"${label}" may only import "@/features/<x>/worker", never a feature index or internal module (ADR-0002 §2).`,
-        });
-      }
-      continue;
-    }
-
-    if (!allowedSrcSet.has(folder)) {
-      disallowedFolders.push(`@/${folder}`, `@/${folder}/**`);
-    }
-  }
-
-  if (disallowedFolders.length > 0) {
-    patterns.push({
-      group: disallowedFolders,
-      message: `Import violates ADR-0002 §2 module boundaries for "${label}". Allowed src folders: ${
-        [...allowedSrcSet].join(', ') || 'none'
-      }.`,
-    });
-  }
-
-  // npm package restrictions
-  const disallowedPkgGlobs = [];
-  for (const [family, globs] of Object.entries(PACKAGE_FAMILY_PATTERNS)) {
-    if (!allowedPkgSet.has(family)) {
-      disallowedPkgGlobs.push(...globs);
-    }
-  }
-
-  if (disallowedPkgGlobs.length > 0) {
-    patterns.push({
-      group: disallowedPkgGlobs,
-      message: `Package is not allowed in "${label}" per ADR-0002 §2. Allowed packages: ${
-        [...allowedPkgSet].filter((p) => p !== '@test').join(', ') || 'none'
-      }.`,
-    });
-  }
-
-  // Even where lucide-react is allowed, dynamic and `icons` map imports remain banned.
-  if (allowedPkgSet.has('lucide-react')) {
-    patterns.push({
-      group: ['lucide-react/dynamic', 'lucide-react/dynamic/**'],
-      message:
-        'Dynamic icon imports are banned; use named per-icon imports from "lucide-react" (ADR-0005 §9).',
-    });
-  }
-
-  const paths = allowedPkgSet.has('lucide-react')
-    ? [
-        {
-          name: 'lucide-react',
-          importNames: ['icons'],
-          message:
-            'Importing "icons" from "lucide-react" is banned; use named per-icon imports (ADR-0005 §9).',
-        },
-      ]
-    : [];
-
-  return ['error', { paths, patterns }];
-}
+const FOCUSED_TEST_ROOTS = new Set(['it', 'test', 'describe', 'suite']);
 
 /**
- * Generates flat-config blocks from the single ADR-0002 §2 boundary table.
- * Each table row generates:
- * - a production/source block (blocking `@/test` and test libraries)
- * - a `*.test.ts(x)` block (adding `@/test` and test libraries while keeping architectural boundaries intact)
- * - if `react: 'ui-only'`, a companion `ui/**` block granting React + Lucide only inside `ui/`.
- *
- * @param {Array<{
- *   folder: string,
- *   selfFolder?: string,
- *   files: string[],
- *   testFiles?: string[],
- *   ignores?: string[],
- *   allowedSrc: string[],
- *   allowedPackages: string[],
- *   react?: boolean | 'ui-only' | 'react-only',
- * }>} table
+ * Rule: `nen/no-only-tests`
+ * Bans `.only` on `it`, `test`, `describe`, `suite`, `test.describe`, and `test.describe.serial`/`parallel`.
  */
-export function buildBoundaryConfigs(table) {
-  /** @type {Array<Record<string, unknown>>} */
-  const configs = [];
+const noOnlyTestsRule = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description:
+        'Disallow focused `.only` tests in unit and E2E suites so sibling tests cannot be silently skipped.',
+    },
+    schema: [],
+    messages: {
+      noFocusedTest:
+        'Focused test modifier ".only" on "{{root}}" is forbidden because it silently skips other tests.',
+    },
+  },
+  create(context) {
+    return {
+      MemberExpression(node) {
+        const propName =
+          !node.computed && node.property.type === 'Identifier'
+            ? node.property.name
+            : node.computed &&
+                node.property.type === 'Literal' &&
+                typeof node.property.value === 'string'
+              ? node.property.value
+              : null;
 
-  for (const entry of table) {
-    const selfFolder = entry.selfFolder === undefined ? entry.folder : entry.selfFolder;
-    const baseIgnores = entry.ignores ?? [];
-    const isUiOnlyReact = entry.react === 'ui-only';
+        if (propName !== 'only') {
+          return;
+        }
 
-    const nonUiPackages = [
-      ...entry.allowedPackages,
-      ...(entry.react === true ? ['react', 'lucide-react'] : []),
-      ...(entry.react === 'react-only' ? ['react'] : []),
-    ];
-
-    const prodIgnores = [
-      ...baseIgnores,
-      ...(isUiOnlyReact ? [`src/${entry.folder}/ui/**`] : []),
-      '**/*.test.ts',
-      '**/*.test.tsx',
-    ];
-
-    configs.push({
-      name: `nen/boundary:${entry.folder}`,
-      files: entry.files,
-      ignores: prodIgnores,
-      rules: {
-        'no-restricted-imports': buildRestrictedImportsRule({
-          label: entry.folder,
-          selfFolder,
-          allowedSrc: entry.allowedSrc,
-          allowedPackages: nonUiPackages,
-        }),
+        /** @type {import('estree').Expression | import('estree').Super} */
+        let cur = node.object;
+        while (cur.type === 'MemberExpression') {
+          cur = cur.object;
+        }
+        if (cur.type === 'Identifier' && FOCUSED_TEST_ROOTS.has(cur.name)) {
+          context.report({
+            node: node.property,
+            messageId: 'noFocusedTest',
+            data: { root: cur.name },
+          });
+        }
       },
-    });
+    };
+  },
+};
 
-    if (entry.testFiles && entry.testFiles.length > 0) {
-      const testIgnores = [...baseIgnores, ...(isUiOnlyReact ? [`src/${entry.folder}/ui/**`] : [])];
-      const testConfig = {
-        name: `nen/boundary:${entry.folder}:tests`,
-        files: entry.testFiles,
-        ...(testIgnores.length > 0 ? { ignores: testIgnores } : {}),
-        rules: {
-          'no-restricted-imports': buildRestrictedImportsRule({
-            label: `${entry.folder} (test)`,
-            selfFolder,
-            allowedSrc: [...entry.allowedSrc, 'test'],
-            allowedPackages: [...nonUiPackages, '@test'],
-          }),
-        },
-      };
-      configs.push(testConfig);
+/**
+ * Rule: `nen/no-playwright-spec-imports`
+ * Bans importing `@playwright/test` or any `@playwright/test/*` subpath from E2E `.spec.ts` files.
+ */
+const noPlaywrightSpecImportsRule = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description:
+        'Require e2e/**/*.spec.ts to import test/expect from e2e/support/test.ts instead of @playwright/test.',
+    },
+    schema: [],
+    messages: {
+      useSupportFixture:
+        'E2E specs must import `test` and `expect` (and types) from `e2e/support/test.ts`, never from `{{source}}` (ADR-0007 §5).',
+    },
+  },
+  create(context) {
+    /**
+     * @param {import('estree').Node} node
+     * @param {string} rawSource
+     */
+    function check(node, rawSource) {
+      const clean = stripQuery(rawSource).trim();
+      if (clean === '@playwright/test' || clean.startsWith('@playwright/test/')) {
+        context.report({
+          node,
+          messageId: 'useSupportFixture',
+          data: { source: rawSource },
+        });
+      }
     }
 
-    if (isUiOnlyReact) {
-      const uiPackages = [...entry.allowedPackages, 'react', 'lucide-react'];
-      configs.push({
-        name: `nen/boundary:${entry.folder}/ui`,
-        files: [`src/${entry.folder}/ui/**/*.ts`, `src/${entry.folder}/ui/**/*.tsx`],
-        ignores: ['**/*.test.ts', '**/*.test.tsx'],
-        rules: {
-          'no-restricted-imports': buildRestrictedImportsRule({
-            label: `${entry.folder}/ui`,
-            selfFolder,
-            allowedSrc: entry.allowedSrc,
-            allowedPackages: uiPackages,
-          }),
-        },
-      });
-      configs.push({
-        name: `nen/boundary:${entry.folder}/ui:tests`,
-        files: [`src/${entry.folder}/ui/**/*.test.ts`, `src/${entry.folder}/ui/**/*.test.tsx`],
-        rules: {
-          'no-restricted-imports': buildRestrictedImportsRule({
-            label: `${entry.folder}/ui (test)`,
-            selfFolder,
-            allowedSrc: [...entry.allowedSrc, 'test'],
-            allowedPackages: [...uiPackages, '@test'],
-          }),
-        },
-      });
-    }
-  }
-
-  return configs;
-}
+    return {
+      ImportDeclaration(node) {
+        if (typeof node.source.value === 'string') {
+          check(node.source, node.source.value);
+        }
+      },
+      ExportNamedDeclaration(node) {
+        if (node.source && typeof node.source.value === 'string') {
+          check(node.source, node.source.value);
+        }
+      },
+      ExportAllDeclaration(node) {
+        if (typeof node.source.value === 'string') {
+          check(node.source, node.source.value);
+        }
+      },
+      ImportExpression(node) {
+        if (node.source.type === 'Literal' && typeof node.source.value === 'string') {
+          check(node.source, node.source.value);
+        } else if (node.source.type === 'TemplateLiteral' && node.source.expressions.length === 0) {
+          const val = node.source.quasis[0]?.value.cooked ?? '';
+          check(node.source, val);
+        }
+      },
+    };
+  },
+};
 
 export const nenPlugin = {
   meta: {
     name: 'eslint-plugin-nen',
-    version: '0.1.0',
+    version: '0.2.0',
   },
   rules: {
     'import-boundaries': importBoundariesRule,
@@ -800,6 +1329,8 @@ export const nenPlugin = {
     'require-disable-reason': requireDisableReasonRule,
     'no-unsafe-dom': noUnsafeDomRule,
     'lucide-per-icon-imports': lucidePerIconImportsRule,
+    'no-only-tests': noOnlyTestsRule,
+    'no-playwright-spec-imports': noPlaywrightSpecImportsRule,
   },
 };
 
