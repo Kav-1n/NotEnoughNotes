@@ -13,6 +13,7 @@
   - `e2eHooks.ts` — E2E-only `window.__nen` installation and global `NenTestHooks` augmentation.
   - `gallery/` — E2E-only UI-kit gallery (`#/__gallery/<fixture>`), dynamically imported only when `import.meta.env.MODE === 'e2e'` and absent from production `dist/`.
   - `pwaEvents.ts` — Typed PWA service-worker lifecycle store (`B0`, `B14`).
+  - `pwa/` — B14: shared idle gate (`idleGate.ts`), update controller and cadence, Safari install coach mark (`installHint.tsx`), e2e-only hook (`e2e.ts`).
 - **May import (`src/`):** `ui`, `design`, `ink`, `engine`, `model`, `storage`, `sync`, `platform`, `features/*` (`index.ts`), `workers`, `lib` (`lib/pure`). Nothing imports `app` except `src/main.tsx`.
 - **Allowed npm packages:** `react`, `react-dom`, `zustand`, `lucide-react` (per-icon named imports only).
 - **Editor route entry (bundle budget contract, ADR-0007 §7):** The editor route entry is fixed as **`src/app/editor/index.tsx`** (created in B1b and loaded by the router via a dynamic `import('@/app/editor')`). `scripts/check-bundle.ts` (`EDITOR_ROUTE_ENTRY`) measures its static-import closure minus the library initial closure against the 250 KB gzip budget and fails closed if files exist under `src/app/editor/` without a matching Vite manifest entry.

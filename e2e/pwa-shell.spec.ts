@@ -221,6 +221,8 @@ test('[APP-1] Google API requests never touch Cache Storage', async ({
 }) => {
   errorGuard.allowConsoleError(/googleapis|Access-Control|access control|Failed to load resource/);
   errorGuard.allowPageError(/googleapis|access control|Load failed/);
+  // The CSP `connect-src` allow-list (Drive origins only) refuses these two before any worker or cache sees them.
+  errorGuard.allowCspViolation(/accounts\.google\.com|googleusercontent\.com/);
   await context.route(
     /https:\/\/(www\.googleapis\.com|oauth2\.googleapis\.com|accounts\.google\.com|lh3\.googleusercontent\.com)\/.*/,
     (route) =>
