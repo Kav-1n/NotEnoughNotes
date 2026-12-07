@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  getNodeFs,
-  getNodePath,
-  getRepoRoot,
-  getTypeScript,
-  type TsNodeLike,
-} from '@/test/nodeFs';
+import { getNodeFs, getNodePath, getRepoRoot, getTypeScript, type TsNodeLike } from '@/test/nodeFs';
 
 const CHECKED_ATTRS: ReadonlySet<string> = new Set([
   'alt',

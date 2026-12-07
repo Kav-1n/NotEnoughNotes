@@ -1,4 +1,12 @@
-import { Fragment, useId, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  Fragment,
+  useId,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { Icon, type IconName } from '@/ui/icons';
 import { t } from '@/ui/strings';
 import { useOverlayBehavior } from './OverlayHost';

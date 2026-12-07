@@ -116,8 +116,7 @@ interface NodeModuleBuiltinLike {
 
 export function getTypeScript(): TsCompilerLike {
   const mod = getNodeProcess().getBuiltinModule?.('node:module') as
-    | NodeModuleBuiltinLike
-    | undefined;
+    NodeModuleBuiltinLike | undefined;
   if (!mod || typeof mod.createRequire !== 'function') {
     throw new Error('Failed to load node:module via process.getBuiltinModule.');
   }
