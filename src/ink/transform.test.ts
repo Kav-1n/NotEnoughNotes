@@ -12,7 +12,10 @@ import {
   mapPairs,
   rigidMotionArb,
 } from '@/test/ink/fixtures';
+import { decodeStroke, encodeStroke } from './codec';
 import { outlineStroke, strokeSpine } from './outline';
+import { penProfile } from './pens';
+import { MAX_ABS_POSITION } from './quant';
 import { filterBatch } from './stabilizer';
 import { SIMILARITY_TOLERANCE, bakeTransform, isSimilarity } from './transform';
 import { SHAPE_KIND, type StrokeData, type ToolCode } from './types';
@@ -141,7 +144,34 @@ describe('equivariance (B1a §4)', () => {
     const m: Matrix = [c, sn, -sn, c, 0, 0];
     const baked = outlineStroke(bakeTransform(s, m)).points;
     const moved = mapPairs(m, outlineStroke(s).points);
+    // Both stay full strokes: a dot is a 13-gon (12 for the chisel), so two of them would
+    // have at most 26 vertices. Before the fix one side collapsed to a dot (re-check R2).
+    expect(baked.length / 2).toBeGreaterThan(26);
+    expect(moved.length / 2).toBeGreaterThan(26);
     expect(boundaryHausdorff(baked, moved)).toBeLessThanOrEqual(equivarianceBound(s));
+  });
+
+  it('[R2] a gentle bend needs the decimation term: 3.79 pt against 0.38 pt without it', () => {
+    // The reviewer's case (re-check R2): the 24.75/3 vertex is skipped on one side and kept on
+    // the other, so the outlines differ by about 3.79 pt. Without width x smoothing the bound
+    // is about 0.38 pt; with it, about 8.38 pt.
+    const s = makeStroke({
+      tool: 3,
+      style: { width: 16, stabiliser: 0 },
+      x: [0, 20, 24.75, 45, 65],
+      y: [0, 0, 3, 0, 0],
+    });
+    const c = Math.cos(0.19);
+    const sn = Math.sin(0.19);
+    const m: Matrix = [c, sn, -sn, c, 0.1, -0.1];
+    const baked = outlineStroke(bakeTransform(s, m)).points;
+    const moved = mapPairs(m, outlineStroke(s).points);
+    const d = boundaryHausdorff(baked, moved);
+    const width = Math.fround(s.style.width);
+    const withoutDecimation = equivarianceBound(s) - width * penProfile(s.tool, width).smoothing;
+    expect(d).toBeGreaterThan(withoutDecimation);
+    expect(d).toBeCloseTo(3.7904, 3);
+    expect(d).toBeLessThanOrEqual(equivarianceBound(s));
   });
 
   it('[ADR-0002] the filtered spine moves with the stroke: positions within √2/32 pt, pressure exact', () => {
@@ -369,6 +399,22 @@ describe('bakeTransform', () => {
       expect(out?.kind).toBe(kind);
       expect(out?.params).toEqual(Array.from(mapPairs([1, 0, 0.5, 1, 3, 4], params)));
     }
+  });
+
+  it('[R1] a shaped stroke under a 1e30 scale bakes to an encodable stroke with no shape', () => {
+    const s = makeStroke({
+      x: [0, 10],
+      y: [0, 5],
+      shape: { kind: SHAPE_KIND.line, params: [0, 0, 10, 5] },
+    });
+    const huge = bakeTransform(s, [1e30, 0, 0, 1e30, 0, 0]);
+    expect(huge.shape).toBeUndefined();
+    expect(Array.from(huge.samples.x)).toEqual([0, MAX_ABS_POSITION]);
+    expect(Array.from(huge.samples.y)).toEqual([0, MAX_ABS_POSITION]);
+    const back = decodeStroke(encodeStroke(huge));
+    expect(back.ok).toBe(true);
+    // An in-range bake keeps its shape.
+    expect(bakeTransform(s, [2, 0, 0, 2, 0, 0]).shape?.params).toEqual([0, 0, 20, 10]);
   });
 
   it('turns a sheared rectangle into a polygon and refits a sheared ellipse through the SVD', () => {
