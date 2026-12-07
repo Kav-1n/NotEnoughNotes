@@ -192,7 +192,7 @@ Inside `// region B2w` (`src/ui/strings/en.ts:521-527`):
 - [x] Background work on scheduler lanes; nothing during contact; lazy loading keeps bundle budgets
 - [x] Light/dark, 320–1366 pt, finger/Pencil/mouse/keyboard checked; screenshots inspected
 - [x] axe clean in both themes; reduced motion and transparency respected
-- [ ] `npm run ci` green at the final commit (tail pasted below once reviewed B2 + U1 on `Kav1n/feat-notenoughnotes-ipad-app` are merged)
+- [x] `npm run ci` green on the integrated code (see Integration (server)).
 
 ## Commands & Verification Output
 
@@ -203,7 +203,7 @@ Pre-final verification runs on `Kav1n/b2w-storage-wiring` (`cbb281f`):
 - `npm run build` / `npm run check:dist` / `npm run check:bundle` / `npm run build:e2e` — PASS (`153.6 KB` gz initial JS, `0` forbidden symbols in `dist/`)
 - `ci-slot.ps1 -Port 5873 -Command 'npx playwright test e2e/b2w-boot.spec.ts'` (`SHOTS=1`, `NEN_TASK=B2w`) — PASS (`21 passed (1.2m)` across `webkit-landscape`, `webkit-portrait`, `chromium-landscape`)
 
-*(Final `npm run ci` tail after merging `Kav1n/feat-notenoughnotes-ipad-app` will be recorded here before B2w review.)*
+The integrated Linux CI result is recorded in Integration (server) below.
 
 ## Wind-down state (2026-12-07)
 
@@ -222,3 +222,41 @@ Pre-final verification runs on `Kav1n/b2w-storage-wiring` (`cbb281f`):
   3. Run `npm run ci` (`E2E_PORT=5873`, `E2E_WORKERS=2`), verify green exit, tick the final checkbox in `Done Checklist` above, paste the tail of `npm run ci` under `Commands & Verification Output`, and commit `docs(notes): record final B2w CI output`.
 - **Open questions:** None (both questions asked during build — dynamic `onExportNotebook` gating and `AppBoot` optional `store`/`device` seam in `src/app/App.tsx` — were answered by the coordinator in `msg_a6ea28e46cc2` and implemented).
 
+## Integration (server)
+
+- Fetched `origin` and merged `origin/Kav1n/feat-notenoughnotes-ipad-app` at `398cfd1` into the dispatched
+  `Kav-1n/b2w-int` branch, which started at the B2w head `7a9d304`. Merge commit `bb52120` completed without
+  conflicts and brought in reviewed B2 (including `6ac5349`), B1a, and U1 P5.
+- Adapted the B2w fallback store used by the shell tests to B2's boot and scan APIs. It now provides the ops
+  cursors, compound index keys and primary keys, and the blob metadata index used by reviewed B2.
+- The service test now triggers a real `ConstraintError`, checks that B2w records `storage.writeFailed`, and
+  verifies that Retry restores the saved state without advancing the fake clock. B2w's existing disposal path
+  awaits `flush()` before `destroy()`. Its boot sweep still runs after `quiet()` without the optional purge
+  scheduler so the explicit GC pass can supply the app's blob pins. B2w has no `applyRemote` call site.
+- Linux WebKit reported an underscored download filename. The boot spec accepts either observed WebKit spelling
+  and checks the exact filename on Chromium. All 21 boot tests passed across the three target projects in 42.0 s.
+
+Linux Node 26.14.0 and npm 11.21.3. Ran `. scripts/env.sh` and `npm ci`, then ran full CI on code commit
+`5a3102a` using `scripts/ci-slot.sh -p 5873 -c 'timeout 2700 npm run ci'` with two Playwright workers.
+
+| Stage | Result | Time |
+| --- | --- | ---: |
+| Prettier | PASS | 8.64 s |
+| ESLint | PASS | 41.06 s |
+| TypeScript | PASS, four projects | 14.73 s |
+| Tokens and contrast | PASS, 294 checks | 0.72 s |
+| Vitest and coverage | PASS, 500 tests across 51 files | 143.67 s |
+| Production build, dist hygiene, and bundle budgets | PASS, 156.3 KB gzip initial JS | 3.43 s |
+| E2E build and Playwright | PASS, 117 passed and 4 expected skips across eight projects | 178.92 s |
+| Dependency checks | PASS | 1.69 s |
+| Vulnerability audit | PASS, zero production findings | 1.86 s |
+
+```text
+Result: ALL STAGES PASSED · Total duration: 394.71s
+```
+
+Server log: `~/.local/state/NotEnoughNotes/ci-logs/b2w-int-20261207-183213.log`. The first full attempt stopped
+at lint on a non-null assertion in the fallback cursor. The final run includes the correction. The earlier
+standalone unit suite reproduced the known B2 crash-point timeout documented in `docs/notes/B2-flaky-fix.md`.
+That test passed in the final gate. The informational audit reported four moderate development dependency
+findings in the existing Workbox toolchain.
