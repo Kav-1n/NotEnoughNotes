@@ -94,6 +94,7 @@ export interface CreateDocStoreOptions {
   readonly broadcast: DocBroadcast;
   readonly origins: OriginRegistry;
   readonly frames?: FrameSource;
+  readonly random?: () => number;
   readonly migrations?: MigrationsMap;
   readonly onProblem?: (problem: StorageProblem) => void;
   readonly onCallbackError?: (error: unknown) => void;
@@ -158,6 +159,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
   const { store, scheduler, hlc, clock, broadcast, origins } = options;
   const frames = options.frames ?? createFrameSource();
   const migrations = options.migrations;
+  const random = options.random ?? Math.random;
 
   const statusEmitter = createEmitter();
   const committedEmitter = createEmitter<CommittedEvent>();
@@ -181,6 +183,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
   let commitFailureAttempt = 0;
   let commitFailureStreakReported = false;
   let commitLoopRunning = false;
+  let flushRequestCount = 0;
   let cancelErrorWatchdog: TimerCancel | null = null;
   let currentStatus: SaveStatus = 'saved';
   let destroyed = false;
@@ -905,6 +908,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
           break;
         }
 
+        const flushRequestsAtAttemptStart = flushRequestCount;
         const batch = pendingOps.splice(0, pendingOps.length);
         inFlightBatch = batch;
         updateStatusAndWatchdog();
@@ -959,7 +963,12 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
             }
           }
 
-          const delay = computeRetryBackoffMs(commitFailureAttempt++, Math.random());
+          // Honor a flush received during this attempt once. Existing waiters do not bypass backoff.
+          if (flushRequestCount !== flushRequestsAtAttemptStart) {
+            continue;
+          }
+
+          const delay = computeRetryBackoffMs(commitFailureAttempt++, random());
           cancelCommitRetryTimer = scheduleClockTimer(clock, delay, () => {
             cancelCommitRetryTimer = null;
             void runCommitLoop();
@@ -1276,7 +1285,9 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       settleFlushWaiters();
       return;
     }
-    if (pendingOps.length > 0 && !commitLoopRunning) {
+    if (commitLoopRunning) {
+      flushRequestCount += 1;
+    } else if (pendingOps.length > 0) {
       void runCommitLoop();
     }
     if (pendingOps.length === 0 && inFlightBatch === null) {

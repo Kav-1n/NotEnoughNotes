@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createIdFactory } from '@/lib/ids';
 import { createScheduler } from '@/lib/scheduler';
@@ -58,7 +58,11 @@ afterEach(() => {
   }
 });
 
-function createEnv(opts?: { initialWallMs?: number; reservedClientIds?: ReadonlySet<number> }) {
+function createEnv(opts?: {
+  initialWallMs?: number;
+  reservedClientIds?: ReadonlySet<number>;
+  random?: () => number;
+}) {
   const faulty = createFaultyIdb();
   const clock = createFakeClock(opts?.initialWallMs ?? 1_000_000, 0);
   const frames = createManualFrames();
@@ -92,6 +96,7 @@ function createEnv(opts?: { initialWallMs?: number; reservedClientIds?: Readonly
       frames,
       broadcast,
       origins,
+      random: opts?.random ?? (() => 0.5),
       onProblem: (p) => problems.push(p),
       ...(opts?.reservedClientIds !== undefined
         ? { reservedClientIds: opts.reservedClientIds }
@@ -717,7 +722,8 @@ describe('D7: storage errors never drop data; the error is visible and export wo
   });
 
   it('recovers from P2 (ConstraintError), P3 (plain AbortError), P4 (hung -> abort), and persistent failure streaks (Ruling 2)', async () => {
-    const env = createEnv({ initialWallMs: 50_000 });
+    const random = vi.fn(() => 0.5);
+    const env = createEnv({ initialWallMs: 50_000, random });
     const { store, docStore, ctx } = await env.bootTab('d7-ruling2');
 
     const driveFlush = async <T>(p: Promise<T>, stepMs = 200, maxRounds = 150): Promise<T> => {
@@ -744,15 +750,13 @@ describe('D7: storage errors never drop data; the error is visible and export wo
           env.clock.advance(stepMs);
         }
       }
+      expect(isSettled()).toBe(true);
       return p;
     };
 
     const pgId = pageDocId('p-probes');
     const doc = await docStore.open(pgId);
     const page = pageOf(doc, ctx);
-
-    // Drain initial session boot compaction scan so request counts are exact for P4.
-    await driveFlush(Promise.resolve());
 
     // Probe P2: `failNextTx('ConstraintError')` -> stroke -> `flush()` -> saved, status `'saved'`, 0 unhandled rejections!
     env.problems.length = 0;
@@ -781,8 +785,9 @@ describe('D7: storage errors never drop data; the error is visible and export wo
       p4State.settled = true;
     });
 
-    await tickMacrotask();
-    await tickMacrotask();
+    await vi.waitFor(() => {
+      expect(env.faulty.requestCount()).toBe(baseReq + 1);
+    });
     env.clock.advance(1_900);
     expect(docStore.status()).toBe('saving');
     expect(p4State.settled).toBe(false);
@@ -806,12 +811,16 @@ describe('D7: storage errors never drop data; the error is visible and export wo
       persistState.settled = true;
     });
 
-    // Advance 2.5 s across multiple failing retry backoffs (still < 15 attempts)
-    for (let i = 0; i < 6; i++) {
-      await tickMacrotask();
-      await tickMacrotask();
-      env.clock.advance(450);
-    }
+    // Move past the watchdog while the first transaction is still in flight.
+    random.mockClear();
+    env.clock.advance(2_100);
+    await vi.waitFor(() => {
+      expect(random).toHaveBeenCalledTimes(1);
+    });
+    env.clock.advance(100); // First retry with a 0.5 jitter sample.
+    await vi.waitFor(() => {
+      expect(random).toHaveBeenCalledTimes(2);
+    });
     expect(docStore.status()).toBe('error');
     expect(persistState.settled).toBe(false);
     // Writing while in `'error'` stays possible, and `exportState` has every queued stroke!
@@ -834,8 +843,10 @@ describe('D7: storage errors never drop data; the error is visible and export wo
     // Clear fault during backoff wait and call public `flush()` (B2w Retry button): retries AT ONCE without advancing clock!
     env.faulty.clearFaults();
     const retryFlush = docStore.flush();
+    await vi.waitFor(() => {
+      expect(docStore.status()).toBe('saved');
+    });
     await Promise.all([persistFlush, retryFlush]);
-    expect(docStore.status()).toBe('saved');
 
     // Verify all strokes (`s-p2`, `s-p3`, `s-p4`, `s-persist-1`, `s-persist-2`) are durably stored in `ops`!
     const storedOps = await store.tx(['ops'], 'readonly', (tx) =>
@@ -859,7 +870,25 @@ describe('D7: storage errors never drop data; the error is visible and export wo
       expect(coldCheck.getMap('strokes').get(id)).toEqual(new Uint8Array([expected]));
     }
     coldCheck.destroy();
-  }, 20_000);
+  });
+
+  it('retries without advancing the clock when flush is requested during a failing attempt', async () => {
+    const env = createEnv();
+    const { docStore, ctx } = await env.bootTab();
+    const doc = await docStore.open(pageDocId('p-flush-in-flight'));
+
+    env.faulty.failNextTx('ConstraintError');
+    pageOf(doc, ctx).setStroke('s-retry', new Uint8Array([1]));
+    const firstFlush = docStore.flush();
+    // LocalStore.tx has yielded for its connection, so the first attempt is still in flight.
+    const retryFlush = docStore.flush();
+
+    await vi.waitFor(() => {
+      expect(docStore.status()).toBe('saved');
+    });
+    await Promise.all([firstFlush, retryFlush]);
+    expect(env.problems.filter((p) => p.code === 'storage.writeFailed')).toHaveLength(1);
+  });
 });
 
 describe('D9: every transaction whose origin is not remote, tab or load is persisted; unknown origins as local: true, userEdit: true', () => {
