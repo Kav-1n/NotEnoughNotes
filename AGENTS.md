@@ -58,11 +58,13 @@ excellent Apple Pencil handwriting. Learn from Notability, Goodnotes, Apple Note
   Example: `. scripts/env.sh && npm test`. (`scripts/env.ps1` is the legacy Windows equivalent.)
 - **Server CPU rules (owner, 2026-12-07 21:42 UTC; they replace the old load-12 rule).** No fixed worker count, but
   heavy runs are queued and every run is thread-capped:
-  1. Heavy runs (full CI, full or multi-spec Playwright suites, coverage runs, 10x/20x repeat or flake loops) go
-     only through the queue, one at a time for this project:
+  1. Heavy runs (full CI, full Playwright suites or runs of more than one spec file, coverage runs, 10x/20x repeat
+     or flake loops) go only through the shared server queue `/home/kav1nraavii/orca/shared/heavy.sh` (at most 2
+     heavy runs at a time for both projects, first come first served), always by way of this project's wrapper:
      `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <task port> -r "$PWD" [-c '<command>']`
-     (default command `npm run ci`; `-s` prints the slots). Use that absolute path even if your worktree has an
-     older copy. Wrap commands in `timeout`; a Playwright worker can hang on teardown, so kill only that process.
+     (default command `timeout 2700 npm run ci`; `-s` prints the queue). Use that absolute path even if your
+     worktree has an older copy, and never wrap it in `heavy.sh` yourself. Put `timeout` inside `-c` so the wait in
+     line does not count against it; a Playwright worker can hang on teardown, so kill only that process.
   2. Threads: Playwright at most `--workers=2` (`E2E_WORKERS`, default 2), Vitest at most `--maxWorkers=2`
      (`vitest.config.ts` uses 1).
   3. While building, check only what changed: `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh`

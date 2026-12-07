@@ -42,9 +42,9 @@
   slow the whole server (8 cores, 31 GB RAM, shared with fitnessAppAttempt): agents are light, full CI and E2E runs
   are heavy.
 - **Owner CPU plan (2026-12-07 21:42 UTC; replaces the load-12 rule):** the server stays at 8 vCPU / 31 GB. Heavy
-  runs (full CI, full or multi-spec Playwright suites, coverage, repeat loops) go one at a time through the main
-  checkout's `scripts/ci-slot.sh` (`nice -n 10`, `E2E_WORKERS` capped at 2) until the shared server queue
-  `/home/kav1nraavii/orca/shared/heavy.sh` (at most 2 heavy runs server-wide) is ready. Vitest keeps
+  runs (full CI, full or multi-spec Playwright suites, coverage, repeat loops) go through the main checkout's
+  `scripts/ci-slot.sh` (`E2E_WORKERS` capped at 2) into the shared server queue
+  `/home/kav1nraavii/orca/shared/heavy.sh` (at most 2 heavy runs server-wide, `nice -n 10`). Vitest keeps
   `maxWorkers` at 1. Builders check only changed files while building (`scripts/check-changed.sh`); full lint,
   typecheck and CI run once at the pre-review or pre-merge gate. WebKit only where Safari behaviour matters. Full
   rules in `AGENTS.md` (Environment). When the queue is long, prefer workers that run no browsers.

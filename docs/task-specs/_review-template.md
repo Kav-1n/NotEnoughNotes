@@ -13,9 +13,9 @@ engineer who will maintain it.
 - `node_modules` is installed. Start every shell with `. scripts/env.sh` from the worktree root (Linux, bash).
 - Other worktrees run Playwright at the same time. Use the `E2E_PORT` your brief gives you.
 - Server CPU rules (owner; full text in `_build-common.md`): heavy runs (full CI, full or multi-spec Playwright
-  suites, coverage, repeat loops) only through the queue, one at a time:
+  suites, coverage, repeat loops) only through the wrapper of the shared server queue (at most 2 heavy runs at once):
   `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD" -c '<command>'`.
-  Reviews rely on focused runs: one or two specs, `E2E_WORKERS=2`, `--project chromium-landscape` unless the check
+  Reviews rely on focused runs: one spec file, `E2E_WORKERS=2`, `--project chromium-landscape` unless the check
   needs Safari behaviour; WebKit runs and loops under `nice -n 10`. The author's CI log is the full-suite evidence;
   run a full CI only if the log is missing or stale.
 

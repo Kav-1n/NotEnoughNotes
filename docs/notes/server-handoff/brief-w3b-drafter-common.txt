@@ -90,8 +90,9 @@ WAVE FACTS (binding)
   features/<x>/worker.ts, ink and the worker-safe lib (ARCHITECTURE section 2 import rules).
 - E2E ports: each spec states its fixed E2E_PORT from your brief. Builders follow the owner's server CPU rules
   (AGENTS.md Environment): heavy runs (full CI, multi-spec Playwright, coverage, repeat loops) only through the
-  main checkout's queue, /home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD",
-  one at a time; changed-file checks (scripts/check-changed.sh) while building; Playwright E2E_WORKERS=2 and
+  main checkout's wrapper, /home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD",
+  which queues them in the shared server queue (heavy.sh, at most 2 heavy runs server-wide); changed-file checks
+  (scripts/check-changed.sh) while building; Playwright E2E_WORKERS=2 and
   chromium-landscape unless a check needs Safari behaviour. Spec test plans name the WebKit projects they need.
 - Lint folder table (scripts/eslint-plugin-nen/index.js): bare packages are deny-by-default per folder; literal
   import() only; import.meta.glob is banned; lower layers never import app. A new package or import the table

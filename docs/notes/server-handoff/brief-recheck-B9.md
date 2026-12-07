@@ -26,8 +26,8 @@ priority: judge what the user sees, not only what the tests assert.
   review file.
 - Do not run the full CI: the fixer ran it at the end, on the branch merged with the integration branch (the last log
   under `~/.local/state/NotEnoughNotes/ci-logs/b9-library-*`); read that log and record the stage results. The
-  layout spec on all projects is a heavy run (owner CPU rules), so it goes through the queue, which runs one heavy
-  run at a time and adds `nice -n 10` (one command line, with
+  layout spec on all projects is a heavy run (owner CPU rules), so it goes through the wrapper of the shared server
+  queue, which allows 2 heavy runs server-wide and adds `nice -n 10` (one command line, with
   `NEN_MAIN=/home/kav1nraavii/orca/projects/NotEnoughNotes`):
   `$NEN_MAIN/scripts/ci-slot.sh -p 5879 -r "$PWD" -c 'timeout 1800 npx playwright test e2e/library-layout.spec.ts'`.
   Other focused runs: one spec,

@@ -8,7 +8,7 @@ dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoin
 ## Server state (2026-12-07 ≈ 21:20 UTC)
 
 - **Merged and green:** B0, B0t, U1 (+ P1–P3, P5), B1a, LX1, B2, B2w, B1b (wave 1), B14 (CP-6, `3ae30bc`).
-- **In flight** (no fixed worker cap; heavy runs one at a time through `scripts/ci-slot.sh`, see the CPU rules):
+- **In flight** (no fixed worker cap; heavy runs via `scripts/ci-slot.sh` in the shared queue, see the CPU rules):
   - **B9 Library** (`Kav-1n/b9-library`): merged with the feature branch at `fcae510`; its full CI failed only in
     `e2e/library-layout.spec.ts` (window-controls zone). Review FIX NEEDED (`docs/notes/B9-review.md`: 1 blocker,
     4 major) → rulings `docs/task-specs/reviews/B9-fix.md` → fixer gemini-4-neon (`ctx_e6bf2cd6e1c6`, port 5877) →
@@ -34,12 +34,12 @@ dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoin
 - **No fixed worker cap (owner, 2026-12-07 16:25 EST):** add a worker whenever the schedule needs it, including
   docs-only drafters; prefer workers that run no browsers (specs, reviews, unit-only fixes) when the queue is long.
 - **Server CPU rules (owner, 2026-12-07 21:42 UTC; they replace the load-12 rule; full text in `AGENTS.md`):**
-  heavy runs (full CI, full or multi-spec Playwright suites, coverage, repeat loops) one at a time through the main
-  checkout's `scripts/ci-slot.sh` (by absolute path from every worktree, `-r "$PWD"`) until fitnessAppAttempt's
-  shared queue `/home/kav1nraavii/orca/shared/heavy.sh` is ready (at most 2 heavy runs server-wide; `ci-slot.sh`
-  then routes through it); Playwright `--workers=2`, Vitest `--maxWorkers` at most 2; changed-file checks while
-  building (`scripts/check-changed.sh`); `nice -n 10` for loops and WebKit; WebKit only for Safari behaviour; E2E
-  on one `build:e2e` output with `vite preview`.
+  heavy runs (full CI, full or multi-spec Playwright suites, coverage, repeat loops) only through the main
+  checkout's `scripts/ci-slot.sh` (by absolute path from every worktree, `-r "$PWD"`), which queues them in the
+  shared server queue `/home/kav1nraavii/orca/shared/heavy.sh` (live since 2026-12-07 21:58 UTC; at most 2 heavy
+  runs server-wide for both projects); Playwright `--workers=2`, Vitest `--maxWorkers` at most 2; changed-file
+  checks while building (`scripts/check-changed.sh`); `nice -n 10` for loops and WebKit; WebKit only for Safari
+  behaviour; E2E on one `build:e2e` output with `vite preview`.
 - Keep `df -h /home` above 10 GB; release each settled worker; push with `git push --no-verify origin <branch>`;
   never delete branches or force-push the feature branch.
 - Briefs live in `docs/notes/server-handoff/brief-*.md`; launch pattern in `docs/notes/server-handoff.md` §10.

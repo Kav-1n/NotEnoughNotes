@@ -33,11 +33,13 @@ Drive. Today is 2026-12-07.
 - **Server CPU rules (owner, 2026-12-07 21:42 UTC; the server is shared and stays at 8 vCPU).** Run the main
   checkout's scripts by absolute path from your worktree root, even if your worktree has older copies:
   `NEN_MAIN=/home/kav1nraavii/orca/projects/NotEnoughNotes`.
-  1. **Heavy runs go through the queue, one at a time for this project:** full CI, full or multi-spec Playwright
-     suites, coverage runs and 10x/20x repeat or flake loops.
+  1. **Heavy runs go through the shared server queue** (`/home/kav1nraavii/orca/shared/heavy.sh`, at most 2 heavy
+     runs at a time for both projects): full CI, full Playwright suites or runs of more than one spec file,
+     coverage runs and 10x/20x repeat or flake loops. Always use the project wrapper, never `heavy.sh` directly:
      `$NEN_MAIN/scripts/ci-slot.sh -p <your port> -r "$PWD" -c 'timeout 2700 npm run ci'`
-     (`-c 'npm run ci -- --from e2e'` resumes from a stage; `-s` lists the slots). It may wait; give the waiting
-     command a long timeout. It adds `nice -n 10` and caps `E2E_WORKERS` at 2.
+     (`-c 'timeout 2700 npm run ci -- --from e2e'` resumes from a stage; `-s` shows the queue). It may wait in
+     line; keep `timeout` inside `-c` so the wait does not count. It runs under `nice -n 10` and caps
+     `E2E_WORKERS` at 2.
   2. **Threads:** Playwright at most `--workers=2` (`E2E_WORKERS`, default 2); Vitest at most `--maxWorkers=2`
      (`vitest.config.ts` uses 1; do not raise it).
   3. **While building, check only what changed:** `$NEN_MAIN/scripts/check-changed.sh` (Prettier and ESLint
@@ -45,7 +47,7 @@ Drive. Today is 2026-12-07.
      `vitest related` on the changed code; `-T` skips tsc, `-V` skips Vitest), plus the specific test files you are
      working on. Full lint, typecheck and CI run once, at your pre-review gate (and again only after a fix), through
      the queue.
-  4. **Focused Playwright runs** (one or two specs) run directly:
+  4. **Focused Playwright runs** (one spec file) run directly:
      `E2E_PORT=<port> E2E_WORKERS=2 timeout 900 npx playwright test <spec> --project chromium-landscape`. Use a
      WebKit project only where the check needs Safari behaviour, and run long WebKit runs and any loop under
      `nice -n 10`.
