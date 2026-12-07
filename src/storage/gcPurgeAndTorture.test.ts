@@ -96,6 +96,7 @@ function createFullRig(initialWallMs = 10_000_000) {
       frames,
       broadcast,
       origins,
+      random: () => 0.5,
     });
     const blobStore = createBlobStore({ store, clock });
     const model: ModelContext = {
@@ -235,8 +236,7 @@ describe('D5: a blob is never deleted while a live doc, trash entry, version or 
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const gc1 = await gc1Promise;
+    const gc1 = await rig.drive(gc1Promise);
     expect(gc1.deletedHashes).toEqual([]);
     expect([...gc1.markedUnref].sort()).toEqual([hBlockedSync, hEligible].sort());
 
@@ -267,8 +267,7 @@ describe('D5: a blob is never deleted while a live doc, trash entry, version or 
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const gcWhilePinned = await gcWhilePinnedP;
+    const gcWhilePinned = await rig.drive(gcWhilePinnedP);
     expect(gcWhilePinned.skippedOpenNotebooks).toContain('nb-1');
     expect(gcWhilePinned.deletedHashes).toEqual([]);
     history.destroy(); // Releases `pg:p1` pin!
@@ -284,8 +283,7 @@ describe('D5: a blob is never deleted while a live doc, trash entry, version or 
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const gcVersions = await gcVersionsP;
+    const gcVersions = await rig.drive(gcVersionsP);
     expect(gcVersions.deletionBlocked).toBe(true);
     expect(gcVersions.deletedHashes).toEqual([]);
 
@@ -309,8 +307,7 @@ describe('D5: a blob is never deleted while a live doc, trash entry, version or 
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const gcCorrupt = await gcCorruptP;
+    const gcCorrupt = await rig.drive(gcCorruptP);
     expect(gcCorrupt.deletionBlocked).toBe(true);
     expect(gcCorrupt.deletedHashes).toEqual([]);
 
@@ -333,8 +330,7 @@ describe('D5: a blob is never deleted while a live doc, trash entry, version or 
       clock: rig.clock,
       canCollect: (sha) => sha !== hBlockedSync,
     });
-    await rig.pumpScheduler();
-    const gcClean = await gcCleanP;
+    const gcClean = await rig.drive(gcCleanP);
 
     expect(gcClean.deletedHashes).toEqual([hEligible]);
     expect(await blobStore.has(hEligible)).toBe(false);
@@ -370,8 +366,7 @@ describe('D5: a blob is never deleted while a live doc, trash entry, version or 
         return true;
       },
     });
-    await rig.pumpScheduler();
-    const gcConcurrent = await gcConcurrentP;
+    const gcConcurrent = await rig.drive(gcConcurrentP);
     expect(gcConcurrent.cancelledByConcurrentOps).toBe(true);
     expect(await blobStore.has(hFreshOrphan)).toBe(true);
   }, 60_000);
@@ -665,11 +660,12 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
 
     // Crash points 1, 2, 3, 4, 5, 6, 9 on active DocStore + BlobStore + Purge + GC!
     const inst = await rig.bootInstance('crash-tester');
-    rig.clock.advance(5);
-    await rig.pumpScheduler();
     const pgId = pageDocId('p-crash');
     const doc = await inst.docStore.open(pgId);
     const pg = pageOf(doc, inst.model);
+    // Drain bootCompactionCheck and open() before sampling requestCount for Crash point 1.
+    rig.clock.advance(5);
+    await rig.pumpScheduler();
 
     // Crash point 1: `ops` commit dropped via `forceClose` on 1st `add` request -> retries cleanly without duplicating!
     const reqBeforeOp = rig.faulty.requestCount();
@@ -693,8 +689,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
     // Step 1 = 2 reqs (`docs.get`, `ops.byDoc.getAll`), pre-step3 `meta.hlc` = 2 reqs (`get`, `put`), Step 3 = `docs.get`, `ops.getKey`, `docs.put` (req +7): crash there!
     rig.faulty.onNthRequest(reqBeforeCompact + 7, { kind: 'error', errorName: 'ConstraintError' });
     const failedCompactP = inst.docStore.compactNow(pgId);
-    await rig.pumpScheduler();
-    expect(await failedCompactP).toBe(false);
+    expect(await rig.drive(failedCompactP)).toBe(false);
 
     // Ops are STILL safely in `ops` (zero data lost)!
     const opsStillThere = await inst.store.tx(['ops'], 'readonly', async (tx) =>
@@ -707,8 +702,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
 
     // Retry compaction cleanly -> succeeds!
     const okCompactP = inst.docStore.compactNow(pgId);
-    await rig.pumpScheduler();
-    expect(await okCompactP).toBe(true);
+    expect(await rig.drive(okCompactP)).toBe(true);
 
     // Crash point 3: Crash after `blobStore.put` BEFORE `registerAsset` / item reference -> 24h `touchedAt` grace keeps blob safe across GC!
     const rawBlob = new Blob([new Uint8Array([7, 8, 9])], { type: 'image/png' });
@@ -719,8 +713,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    await gcAfterCrash3P;
+    await rig.drive(gcAfterCrash3P);
     expect(await inst.blobStore.has(blobHash)).toBe(true);
     expect(await sha256Hex(rawBlob)).toBe(blobHash);
 
@@ -799,8 +792,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const cleanGc9 = await cleanGc9P;
+    const cleanGc9 = await rig.drive(cleanGc9P);
     expect(cleanGc9.deletedHashes).toContain(blobHash);
   }, 60_000);
 
@@ -1025,8 +1017,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const gcSync = await gcSyncP;
+    const gcSync = await rig.drive(gcSyncP);
     expect(gcSync.clearedUnref).toContain(hash);
     expect(gcSync.deletedHashes).toContain(hUploaded);
     expect(gcSync.deletedHashes).not.toContain(hUploading);
@@ -1130,8 +1121,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const openGc = await openGcP;
+    const openGc = await rig.drive(openGcP);
     expect(openGc.skippedOpenNotebooks).toContain('nb-tpl');
     expect(openGc.deletedHashes).toEqual([]);
     expect(await blobStore.has(tplHash)).toBe(true);
@@ -1147,8 +1137,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const liveGc = await liveGcP;
+    const liveGc = await rig.drive(liveGcP);
     expect(liveGc.clearedUnref).toContain(tplHash);
     expect(liveGc.deletedHashes).toEqual([]);
     expect(await blobStore.has(tplHash)).toBe(true);
@@ -1166,8 +1155,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const trashedGc = await trashedGcP;
+    const trashedGc = await rig.drive(trashedGcP);
     expect(trashedGc.markedUnref).not.toContain(tplHash);
     expect(trashedGc.deletedHashes).toEqual([]);
     expect(await blobStore.has(tplHash)).toBe(true);
@@ -1184,8 +1172,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const markGc = await markGcP;
+    const markGc = await rig.drive(markGcP);
     expect(markGc.markedUnref).toContain(tplHash);
     expect(markGc.deletedHashes).toEqual([]);
 
@@ -1196,8 +1183,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
       scheduler: rig.scheduler,
       clock: rig.clock,
     });
-    await rig.pumpScheduler();
-    const collectGc = await collectGcP;
+    const collectGc = await rig.drive(collectGcP);
     expect(collectGc.deletedHashes).toContain(tplHash);
     expect(await blobStore.has(tplHash)).toBe(false);
   });
@@ -1222,8 +1208,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
         throw new Error('device registry unreadable');
       },
     });
-    await rig.pumpScheduler();
-    const syncThrowGc = await syncThrowGcP;
+    const syncThrowGc = await rig.drive(syncThrowGcP);
     expect(syncThrowGc.deletionBlocked).toBe(true);
     expect(syncThrowGc.deletedHashes).toEqual([]);
     expect(await blobStore.has(pinnedHash)).toBe(true);
@@ -1237,8 +1222,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
       clock: rig.clock,
       pinned: () => Promise.reject(new Error('async registry failure')),
     });
-    await rig.pumpScheduler();
-    const asyncRejectGc = await asyncRejectGcP;
+    const asyncRejectGc = await rig.drive(asyncRejectGcP);
     expect(asyncRejectGc.deletionBlocked).toBe(true);
     expect(asyncRejectGc.deletedHashes).toEqual([]);
     expect(await blobStore.has(freeHash)).toBe(true);
@@ -1256,8 +1240,7 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
         return new Set([pinnedHash]);
       },
     });
-    await rig.pumpScheduler();
-    const okGc = await okGcP;
+    const okGc = await rig.drive(okGcP);
     expect(pinnedCalls).toBe(1);
     expect(okGc.deletionBlocked).toBe(false);
     expect(okGc.deletedHashes).toEqual([freeHash]);
