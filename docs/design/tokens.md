@@ -210,7 +210,7 @@ Root `html` uses `font-size: 100%` (16 px default), with iPad UI body at **`1.06
   - `52px` floating tool capsule (`radius.2xl: 26px` / pill) with `4px` padding holds `44px` circular/pill buttons (`26 − 4 = 22px` exact circle).
   - `16px` (`radius.lg`) notebook card with `8px` inner frame padding holds `8px` (`radius.sm`) page preview.
   - `16px` (`radius.lg`) segmented control track with `4px` padding holds `12px` (`radius.md`) active segment thumb.
-- **Hit Targets & Safe Areas (`size`):** Every interactive control is **≥ 44×44 pt** (`size.touchMin`). Reserve top-left **72×44 pt** for iPadOS 26/27 window traffic lights and **≥ 24 pt** bottom padding above the Home indicator.
+- **Hit Targets & Safe Areas (`size`):** Every interactive control is **≥ 44×44 pt** (`size.touchMin`). Reserve top-left **72×44 pt** for iPadOS 26/27 window traffic lights, **≥ 24 pt** bottom padding above the Home indicator, and **≥ 20 pt** perimeter edge clearance (`size.edgeBand`, PRD `GEST-1`) on all four edges.
 - **z-Index Stack:** `canvas (0)` → `canvasOverlay (10)` → `pageChrome (20)` → `sidebar (30)` → `toolbar (40)` → `popover (50)` → `sheet (60)` → `toast (70)` → `modal (80)` → `tutorial (90)`.
 - **Width-Driven Breakpoints (`breakpoint`, from R3 §2):**
   - `compact` (`320px`–`506px`): single-column library, overlay sidebar drawer, 48 pt compact toolbar + overflow.

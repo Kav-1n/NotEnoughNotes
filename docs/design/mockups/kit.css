@@ -1,0 +1,1217 @@
+/*
+ * NotEnoughNotes D2 Mockup Design Kit (kit.css)
+ * =============================================
+ * Built strictly on ../specimen/tokens.css — ZERO raw hex values.
+ * Shared component styles, font-face bindings (OFL 1.1), safe-area geometry,
+ * Lavender Glass materials, and responsive width-class rules (320pt–1366+pt).
+ */
+
+@import url("../specimen/tokens.css");
+
+/* ==========================================================================
+ * 1. VENDORED OFL 1.1 FONTS (v5.3.1, local zero-network rendering)
+ * ========================================================================== */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans Variable";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+@font-face {
+  font-family: "Newsreader Variable";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./fonts/newsreader-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+@font-face {
+  font-family: "Newsreader Variable";
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./fonts/newsreader-latin-wght-italic.woff2") format("woff2-variations");
+}
+
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("./fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+@font-face {
+  font-family: "Patrick Hand";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/patrick-hand-latin-400-normal.woff2") format("woff2");
+}
+
+/* In-app Reduce Transparency / Tinted Chrome toggle (SET-1) */
+[data-tinted-chrome="true"] {
+  --glass-bg: var(--glass-rt-bg);
+  --glass-backdrop: none;
+  --glass-border: 1px solid var(--glass-rt-border);
+  --glass-inner-highlight: none;
+}
+
+/* ==========================================================================
+ * 2. RESET & BASE TYPOGRAPHY
+ * ========================================================================== */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 100%;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font-ui);
+  font-size: var(--text-callout-size);
+  line-height: var(--text-callout-lh);
+  color: var(--text-primary);
+  background: var(--bg-app);
+  overflow-x: hidden;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ico {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+ * 3. IPADOS 26/27 WINDOW TRAFFIC LIGHTS INDICATOR (non-interactive clearance)
+ * ========================================================================== */
+.ipad-traffic-lights {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  z-index: var(--z-tutorial);
+  pointer-events: none;
+  opacity: 0.45;
+}
+
+.ipad-traffic-lights span {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface-subtle);
+}
+
+/* ==========================================================================
+ * 4. BUTTONS, TOOL BUTTONS & INTERACTIVE CONTROLS (>= 44x44pt hit targets)
+ * ========================================================================== */
+.nen-btn {
+  min-height: var(--size-touch-min);
+  min-width: var(--size-touch-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  background: transparent;
+  color: var(--text-primary);
+  transition: transform var(--motion-micro-duration) var(--motion-micro-ease),
+              background-color var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.nen-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.nen-btn:active:not(:disabled) {
+  transform: scale(0.96);
+  background: var(--bg-pressed);
+}
+
+.nen-btn:disabled,
+.nen-btn[aria-disabled="true"] {
+  opacity: 0.48;
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.nen-btn-primary {
+  background: var(--accent-solid);
+  color: var(--text-on-accent);
+  border-color: transparent;
+}
+
+.nen-btn-primary:hover:not(:disabled) {
+  background: var(--accent-solid-hover);
+}
+
+.nen-btn-secondary {
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  border-color: var(--border-control);
+}
+
+.nen-btn-ghost-accent {
+  background: transparent;
+  color: var(--text-accent);
+}
+
+.nen-btn-ghost-accent:hover:not(:disabled) {
+  background: var(--bg-selected);
+}
+
+.nen-btn-danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+  border-color: var(--status-danger);
+}
+
+.nen-btn-danger-solid {
+  background: var(--status-danger);
+  color: var(--text-on-accent);
+}
+
+.nen-btn-pill {
+  border-radius: var(--radius-full);
+}
+
+.nen-tool-btn {
+  width: var(--size-touch-min);
+  height: var(--size-touch-min);
+  min-width: var(--size-touch-min);
+  min-height: var(--size-touch-min);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--icon-primary);
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  flex-shrink: 0;
+  transition: transform var(--motion-micro-duration) var(--motion-micro-ease),
+              background-color var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.nen-tool-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.nen-tool-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.nen-tool-btn.is-selected {
+  background: var(--bg-selected);
+  color: var(--icon-accent-active);
+  border-color: var(--border-accent);
+}
+
+.nen-tool-btn.is-accent-subtle {
+  color: var(--icon-accent-active);
+}
+
+.nen-tool-btn:disabled,
+.nen-tool-btn[aria-disabled="true"] {
+  color: var(--icon-disabled);
+  opacity: 0.48;
+}
+
+.nen-ink-bar {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 12px;
+  height: 3px;
+  border-radius: var(--radius-full);
+  pointer-events: none;
+}
+
+.nen-preset-slot {
+  width: var(--size-touch-min);
+  height: var(--size-touch-min);
+  min-width: var(--size-touch-min);
+  min-height: var(--size-touch-min);
+  padding: 0;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.nen-preset-slot:hover {
+  background: var(--bg-hover);
+}
+
+.nen-preset-slot.is-selected {
+  background: var(--bg-selected);
+  border-color: var(--border-accent);
+}
+
+.nen-preset-dot {
+  display: block;
+  border-radius: var(--radius-full);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+
+.nen-preset-hl {
+  display: block;
+  width: 15px;
+  height: 8px;
+  border-radius: 3px;
+  transform: rotate(-18deg);
+  border: 1px solid var(--border-control);
+}
+
+.nen-capsule-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border-subtle);
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+
+.nen-capsule-sep-h {
+  width: 20px;
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 3px 0;
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+ * 5. FORM CONTROLS: SEGMENTED, SWITCH, SLIDER, STEPPER, INPUT, LIST ROW
+ * ========================================================================== */
+.nen-segmented {
+  display: inline-flex;
+  align-items: stretch;
+  padding: var(--space-1);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  gap: 2px;
+  min-height: var(--size-touch-min);
+  flex-shrink: 0;
+}
+
+.nen-seg-btn {
+  flex: 1 1 0;
+  min-height: var(--size-touch-min);
+  min-width: var(--size-touch-min);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-subhead-size);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}
+
+.nen-seg-btn.is-active {
+  background: var(--bg-surface);
+  color: var(--text-accent);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Compact visual track inside 44pt hit segmented wrapper */
+.nen-segmented-tight {
+  padding: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  min-height: var(--size-touch-min);
+}
+
+.nen-segmented-tight .nen-seg-btn {
+  min-height: var(--size-touch-min);
+  border-radius: calc(var(--radius-md) - 2px);
+}
+
+.nen-switch-btn {
+  min-width: 52px;
+  min-height: var(--size-touch-min);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.nen-switch-track {
+  width: 52px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-subtle);
+  border: 1.5px solid var(--border-control);
+  position: relative;
+  display: block;
+  transition: background-color var(--motion-snappy-duration) var(--motion-snappy-ease);
+}
+
+.nen-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 25px;
+  height: 25px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--motion-snappy-duration) var(--motion-snappy-ease);
+}
+
+.nen-switch-btn.is-on .nen-switch-track {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+}
+
+.nen-switch-btn.is-on .nen-switch-thumb {
+  transform: translateX(20px);
+  background: var(--text-on-accent);
+}
+
+.nen-slider-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.nen-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-subhead-size);
+  color: var(--text-secondary);
+}
+
+.nen-slider-val {
+  font-family: var(--font-note-mono);
+  font-size: var(--text-caption-size);
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.nen-slider-hit {
+  min-height: var(--size-touch-min);
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+
+.nen-slider-track {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--border-subtle);
+  position: relative;
+}
+
+.nen-slider-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-full);
+  background: var(--accent-solid);
+}
+
+.nen-slider-thumb {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  border: 2.5px solid var(--accent-solid);
+  box-shadow: var(--shadow-sm);
+}
+
+.nen-stepper {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
+  min-height: var(--size-touch-min);
+  overflow: hidden;
+}
+
+.nen-stepper button {
+  min-width: var(--size-touch-min);
+  min-height: var(--size-touch-min);
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: var(--text-headline-size);
+  display: inline-grid;
+  place-items: center;
+}
+
+.nen-stepper button:hover {
+  background: var(--bg-hover);
+}
+
+.nen-stepper .nen-stepper-val {
+  min-width: 56px;
+  text-align: center;
+  font-family: var(--font-note-mono);
+  font-size: var(--text-subhead-size);
+  font-weight: 600;
+  color: var(--text-primary);
+  border-inline: 1px solid var(--border-subtle);
+  padding: 0 var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.nen-field {
+  min-height: var(--size-touch-min);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-control);
+  color: var(--text-primary);
+}
+
+.nen-field.is-subtle {
+  background: var(--bg-surface-subtle);
+}
+
+.nen-field.is-focused,
+.nen-field:focus-within {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px var(--focus-halo);
+}
+
+.nen-field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-callout-size);
+}
+
+.nen-field input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.nen-list-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.nen-list-row {
+  min-height: 52px;
+  padding: var(--space-2) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+}
+
+.nen-list-row:last-child {
+  border-bottom: 0;
+}
+
+button.nen-list-row:hover {
+  background: var(--bg-hover);
+}
+
+.nen-list-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  flex: 1;
+}
+
+.nen-list-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nen-list-title {
+  font-size: var(--text-callout-size);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.nen-list-sub {
+  font-size: var(--text-footnote-size);
+  color: var(--text-secondary);
+}
+
+.nen-icon-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-selected);
+  color: var(--icon-accent-active);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+ * 6. SWATCHES, TAG CHIPS, STATUS PILLS, PROGRESS & KEYCAPS
+ * ========================================================================== */
+.nen-swatch-btn {
+  width: var(--size-touch-min);
+  height: var(--size-touch-min);
+  min-width: var(--size-touch-min);
+  min-height: var(--size-touch-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+}
+
+.nen-swatch-dot {
+  width: var(--size-swatch);
+  height: var(--size-swatch);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-control);
+  display: grid;
+  place-items: center;
+  color: var(--text-on-accent);
+}
+
+.nen-swatch-btn.is-selected .nen-swatch-dot {
+  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--border-accent);
+}
+
+.nen-status-pill {
+  min-height: var(--size-touch-min);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-caption-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nen-status-pill-compact {
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-caption-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.st-success {
+  background: var(--status-success-bg);
+  color: var(--status-success);
+}
+
+.st-info {
+  background: var(--status-info-bg);
+  color: var(--status-info);
+}
+
+.st-warning {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  border-color: var(--status-warning);
+}
+
+.st-danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+  border-color: var(--status-danger);
+}
+
+.nen-tag-chip {
+  min-height: var(--size-touch-min);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-subhead-size);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}
+
+.nen-tag-chip.is-active {
+  background: var(--bg-selected);
+  border-color: var(--border-accent);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.nen-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.nen-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--accent-solid);
+}
+
+.nen-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-control);
+  border-bottom-width: 2px;
+  font-family: var(--font-note-mono);
+  font-size: var(--text-caption-size);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+ * 7. OVERLAYS: POPOVER, CONTEXT MENU, SHEET, DIALOG, SAFETY BANNER, TOAST
+ * ========================================================================== */
+.nen-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--bg-scrim);
+  z-index: var(--z-sheet);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6) var(--size-edge-band);
+}
+
+.nen-popover {
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.nen-menu {
+  width: 244px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-1-5);
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nen-menu-item {
+  min-height: var(--size-touch-min);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-callout-size);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  text-align: left;
+}
+
+.nen-menu-item:hover {
+  background: var(--bg-hover);
+}
+
+.nen-menu-item.is-active {
+  background: var(--bg-selected);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.nen-menu-item.is-danger {
+  color: var(--status-danger);
+}
+
+.nen-menu-item.is-danger:hover {
+  background: var(--status-danger-bg);
+}
+
+.nen-menu-item-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.nen-menu-shortcut {
+  font-family: var(--font-note-mono);
+  font-size: var(--text-caption-size);
+  color: var(--text-tertiary);
+}
+
+.nen-menu-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: var(--space-1) var(--space-2);
+}
+
+.nen-sheet {
+  width: min(600px, calc(100vw - 40px));
+  max-height: calc(100vh - 88px);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: var(--z-sheet);
+}
+
+.nen-sheet-head {
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 60px;
+}
+
+.nen-sheet-title {
+  margin: 0;
+  font-size: var(--text-title2-size);
+  line-height: var(--text-title2-lh);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.nen-sheet-body {
+  padding: var(--space-5);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.nen-sheet-foot {
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  background: var(--bg-surface);
+}
+
+.nen-grabber {
+  width: 36px;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--border-control);
+  margin: var(--space-2) auto 0;
+  opacity: 0.6;
+}
+
+.nen-section-overline {
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  margin: 0;
+}
+
+.nen-safety-banner {
+  border-radius: var(--radius-lg);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  border: 1.5px solid transparent;
+  box-shadow: var(--shadow-md);
+}
+
+.nen-safety-banner.is-danger {
+  background: var(--status-danger-bg);
+  border-color: var(--status-danger);
+  color: var(--status-danger);
+}
+
+.nen-safety-banner.is-warning {
+  background: var(--status-warning-bg);
+  border-color: var(--status-warning);
+  color: var(--status-warning);
+}
+
+.nen-safety-banner.is-info {
+  background: var(--status-info-bg);
+  border-color: var(--status-info);
+  color: var(--status-info);
+}
+
+.nen-safety-banner.is-glass {
+  background: var(--glass-bg);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  color: var(--text-primary);
+}
+
+.nen-safety-copy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1;
+  min-width: 200px;
+}
+
+.nen-safety-copy strong {
+  display: block;
+  font-size: var(--text-subhead-size);
+  font-weight: 700;
+}
+
+.nen-safety-copy span {
+  display: block;
+  font-size: var(--text-footnote-size);
+  color: var(--text-primary);
+  opacity: 0.9;
+}
+
+.nen-safety-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.nen-toast {
+  min-height: var(--size-touch-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-subhead-size);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+ * 8. WORDMARK LOCKUP (Brand SVG rendered with CSS tokens)
+ * ========================================================================== */
+.nen-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  text-decoration: none;
+  color: inherit;
+}
+
+.nen-wordmark-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--bg-selected);
+  border: 1px solid var(--border-glass);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.nen-wordmark-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.nen-wordmark-name {
+  font-family: var(--font-wordmark);
+  font-size: 1.1875rem;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.nen-wordmark-sub {
+  font-family: var(--font-ui);
+  font-size: var(--text-footnote-size);
+  line-height: 1.2;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+ * 9. PROCEDURAL PAPER PATTERNS (Decoupled from Chrome Theme)
+ * ========================================================================== */
+.paper-sheet {
+  background-color: var(--paper-surface);
+  color: var(--ink-obsidian);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-page);
+  position: relative;
+  overflow: hidden;
+}
+
+.paper-ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 33px,
+    var(--paper-rule) 33px,
+    var(--paper-rule) 34px
+  );
+  background-position: 0 56px;
+}
+
+.paper-grid {
+  background-image:
+    linear-gradient(to right, var(--paper-grid-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--paper-grid-minor) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.paper-dot {
+  background-image: radial-gradient(var(--paper-dot) 1.25px, transparent 1.25px);
+  background-size: 22px 22px;
+}
+
+.paper-margin-rule {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 56px;
+  width: 1.5px;
+  background: var(--paper-margin);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+ * 10. EMPTY STATE & RADIAL QUICK PALETTE
+ * ========================================================================== */
+.nen-empty {
+  max-width: 380px;
+  margin: var(--space-12) auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+}
+
+.nen-empty-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-selected);
+  color: var(--icon-accent);
+  display: grid;
+  place-items: center;
+}
+
+.nen-empty h2 {
+  margin: 0;
+  font-size: var(--text-title2-size);
+  line-height: var(--text-title2-lh);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.nen-empty p {
+  margin: 0;
+  font-size: var(--text-callout-size);
+  color: var(--text-secondary);
+}
+
+.nen-radial {
+  width: 216px;
+  height: 216px;
+  border-radius: var(--radius-full);
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow-lg);
+}
+
+.nen-radial-orbit {
+  position: absolute;
+  inset: 30px;
+  border-radius: var(--radius-full);
+  border: 1px dashed var(--border-subtle);
+  pointer-events: none;
+}
+
+.nen-radial-hub {
+  width: var(--size-touch-min);
+  height: var(--size-touch-min);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-accent);
+  font-size: var(--text-caption-size);
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-sm);
+  z-index: 2;
+}
+
+.nen-radial-slot {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--icon-primary);
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow-sm);
+  z-index: 2;
+}
+
+.nen-radial-slot.is-aimed {
+  background: var(--bg-selected);
+  color: var(--icon-accent-active);
+  border-color: var(--border-accent);
+  transform: scale(1.06);
+}
+
+/* ==========================================================================
+ * 11. AUDIO RECORDING & PLAYBACK PILLS
+ * ========================================================================== */
+.nen-rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-full);
+  background: var(--status-recording);
+  flex-shrink: 0;
+}
+
+.nen-wave-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 18px;
+}
+
+.nen-wave-bars i {
+  display: block;
+  width: 2.5px;
+  border-radius: var(--radius-full);
+  background: var(--accent-brand);
+}
+
+/* Reduced Motion overrides */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: var(--motion-reduced-duration) !important;
+    transition-timing-function: var(--motion-reduced-ease) !important;
+    animation: none !important;
+  }
+}

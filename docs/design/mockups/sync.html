@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-state="connect">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NotEnoughNotes — Google Drive Sync &amp; Reconnect (D2)</title>
+  <link rel="stylesheet" href="./kit.css" />
+  <style>
+    body {
+      background: var(--bg-app);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .sync-view { display: none; }
+    [data-state="connect"] .view-connect { display: flex; }
+    [data-state="popover-reconnect"] .view-popover { display: block; }
+
+    /* Calm editor backdrop */
+    .bg-editor-stage {
+      padding: 86px 24px 80px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .bg-paper {
+      width: 100%;
+      max-width: 820px;
+      min-height: 670px;
+      padding: 32px 44px 36px 76px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Drive Connect Sheet */
+    .connect-bullet {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .connect-bullet strong {
+      display: block;
+      font-size: var(--text-subhead-size);
+      color: var(--text-primary);
+    }
+
+    .connect-bullet span {
+      display: block;
+      font-size: var(--text-footnote-size);
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    /* Popover + Non-modal Reconnect Chip in Editor */
+    .editor-top-bar {
+      position: fixed;
+      top: 20px;
+      left: 80px;
+      right: 20px;
+      height: var(--size-toolbar-height);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: var(--z-toolbar);
+    }
+
+    .chrome-pill {
+      height: var(--size-toolbar-height);
+      padding: 4px;
+      border-radius: var(--radius-full);
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .reconnect-chip {
+      min-height: var(--size-touch-min);
+      padding: 0 14px;
+      border-radius: var(--radius-full);
+      background: var(--status-warning-bg);
+      color: var(--status-warning);
+      border: 1.5px solid var(--status-warning);
+      font-size: var(--text-caption-size);
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .sync-popover {
+      position: fixed;
+      top: 84px;
+      left: 80px;
+      width: 348px;
+      border-radius: var(--radius-xl);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      z-index: var(--z-popover);
+    }
+
+    .sync-kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: var(--text-footnote-size);
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .sync-kv-row:last-child { border-bottom: 0; }
+  </style>
+</head>
+<body>
+  <div class="ipad-traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <!-- ======================================================================
+       VIEW 1: GOOGLE DRIVE CONNECT SHEET (?state=connect)
+       ====================================================================== -->
+  <div class="nen-scrim sync-view view-connect" role="presentation">
+    <section class="nen-sheet" role="dialog" aria-modal="true" aria-labelledby="drive-connect-title" style="width:min(540px, calc(100vw - 40px));">
+      <header class="nen-sheet-head">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="nen-icon-badge" style="width:36px;height:36px;"><svg class="ico" width="19" height="19"><use href="#ic-cloud-backup"/></svg></span>
+          <h1 class="nen-sheet-title" id="drive-connect-title">Sync with your Google Drive</h1>
+        </div>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Close"><svg class="ico" width="20" height="20"><use href="#ic-x"/></svg></button>
+      </header>
+
+      <div class="nen-sheet-body">
+        <p style="margin:0;color:var(--text-secondary);font-size:var(--text-callout-size);">
+          Back up and sync every notebook across your iPads using your own Google Drive — completely free, private, and offline-first.
+        </p>
+
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div class="connect-bullet">
+            <span class="nen-icon-badge"><svg class="ico" width="18" height="18"><use href="#ic-folder-open"/></svg></span>
+            <div>
+              <strong>Visible NotEnoughNotes folder</strong>
+              <span>Everything lives in a clean <code style="font-family:var(--font-note-mono);font-size:12px;">NotEnoughNotes/</code> folder inside your Drive, alongside readable PDF exports.</span>
+            </div>
+          </div>
+
+          <div class="connect-bullet">
+            <span class="nen-icon-badge"><svg class="ico" width="18" height="18"><use href="#ic-shield-check"/></svg></span>
+            <div>
+              <strong>Only files this app creates</strong>
+              <span>NotEnoughNotes requests limited per-file access — it can never read, list, or edit your other Google Drive files.</span>
+            </div>
+          </div>
+
+          <div class="connect-bullet">
+            <span class="nen-icon-badge"><svg class="ico" width="18" height="18"><use href="#ic-cloud-off"/></svg></span>
+            <div>
+              <strong>Offline-first with zero overwrites</strong>
+              <span>Every stroke saves to your iPad immediately and merges conflict-free whenever you reconnect.</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-radius:var(--radius-md);background:var(--bg-surface-subtle);">
+          <span style="font-size:var(--text-footnote-size);color:var(--text-secondary);">Setting up a new iPad? Signing in automatically restores your existing library.</span>
+        </div>
+      </div>
+
+      <footer class="nen-sheet-foot" style="justify-content:space-between;">
+        <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit>Not now — keep local only</button>
+        <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit>
+          <svg class="ico" width="17" height="17"><use href="#ic-cloud-check"/></svg>
+          <span>Connect Google Drive</span>
+        </button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- ======================================================================
+       VIEW 2: SYNC STATUS POPOVER + NON-MODAL RECONNECT CHIP (?state=popover-reconnect)
+       ====================================================================== -->
+  <div class="sync-view view-popover">
+    <header class="editor-top-bar" aria-label="Editor toolbar with non-modal Reconnect chip">
+      <div class="chrome-pill nen-glass" style="gap:4px;padding-right:6px;">
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Back to Library"><svg class="ico" width="20" height="20"><use href="#ic-chevron-left"/></svg></button>
+        <span style="padding:0 6px 0 2px;font-size:var(--text-subhead-size);font-weight:600;">MATH 204</span>
+        <!-- Non-modal Reconnect Chip (SYNC-3) — never blocks writing! -->
+        <button class="reconnect-chip nen-focusable" data-hit aria-expanded="true" aria-label="Google Drive session expired. Tap to reconnect. Local notes keep saving.">
+          <svg class="ico" width="15" height="15"><use href="#ic-cloud-exclamation-point"/></svg>
+          <span>Reconnect Drive</span>
+        </button>
+      </div>
+
+      <div class="chrome-pill nen-glass" role="toolbar" aria-label="Writing tools">
+        <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-label="Fountain Pen"><svg class="ico" width="20" height="20"><use href="#cg-fountain-pen"/></svg><span class="nen-ink-bar" style="background:var(--ink-lavender)"></span></button>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Highlighter"><svg class="ico" width="20" height="20"><use href="#ic-highlighter"/></svg></button>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Eraser"><svg class="ico" width="20" height="20"><use href="#ic-eraser"/></svg></button>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Lasso"><svg class="ico" width="20" height="20"><use href="#ic-lasso"/></svg></button>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Shapes"><svg class="ico" width="20" height="20"><use href="#ic-shapes"/></svg></button>
+        <span class="nen-capsule-sep"></span>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Undo"><svg class="ico" width="19" height="19"><use href="#ic-undo-2"/></svg></button>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Redo"><svg class="ico" width="19" height="19"><use href="#ic-redo-2"/></svg></button>
+      </div>
+
+      <div class="chrome-pill nen-glass">
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Record audio"><svg class="ico" width="19" height="19"><use href="#ic-mic"/></svg></button>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="Share"><svg class="ico" width="19" height="19"><use href="#ic-share"/></svg></button>
+        <button class="nen-tool-btn nen-focusable" data-hit aria-label="More"><svg class="ico" width="19" height="19"><use href="#ic-ellipsis"/></svg></button>
+      </div>
+    </header>
+
+    <!-- Sync Status Popover -->
+    <section class="sync-popover nen-glass" role="dialog" aria-label="Google Drive sync status">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div>
+          <strong style="display:block;font-size:var(--text-callout-size);color:var(--text-primary);">Google Drive Sync</strong>
+          <span style="font-size:var(--text-caption-size);color:var(--text-secondary);">maya.patel@gmail.com</span>
+        </div>
+        <span class="nen-status-pill-compact st-warning">
+          <svg class="ico" width="13" height="13"><use href="#ic-cloud-exclamation-point"/></svg>
+          <span>Reconnect</span>
+        </span>
+      </div>
+
+      <div class="nen-safety-banner is-warning" style="box-shadow:none;padding:10px 12px;">
+        <div class="nen-safety-copy" style="min-width:0;">
+          <div>
+            <strong>Session expired (1-hour web sign-in)</strong>
+            <span>Your 4 recent edits are saved safely on this iPad. Keep writing — tap below whenever you're ready to upload.</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:4px 12px;">
+        <div class="sync-kv-row">
+          <span style="color:var(--text-secondary);">Last synced</span>
+          <strong class="tabular">Today, 4:38 PM</strong>
+        </div>
+        <div class="sync-kv-row">
+          <span style="color:var(--text-secondary);">Waiting to upload</span>
+          <strong class="tabular">4 changes (saved locally)</strong>
+        </div>
+        <div class="sync-kv-row">
+          <span style="color:var(--text-secondary);">Drive folder</span>
+          <span style="font-family:var(--font-note-mono);font-size:11.5px;">NotEnoughNotes/</span>
+        </div>
+        <div class="sync-kv-row">
+          <span style="color:var(--text-secondary);">Local storage</span>
+          <span style="color:var(--status-success);font-weight:600;display:inline-flex;align-items:center;gap:4px;"><svg class="ico" width="13" height="13"><use href="#ic-shield-check"/></svg> Protected</span>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button class="nen-btn nen-btn-primary nen-btn-pill nen-focusable" data-hit style="width:100%;">
+          <svg class="ico" width="17" height="17"><use href="#ic-refresh-cw"/></svg>
+          <span>Reconnect Google Drive</span>
+        </button>
+        <div style="display:flex;gap:8px;">
+          <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="flex:1;">Version History</button>
+          <button class="nen-btn nen-btn-secondary nen-btn-pill nen-focusable" data-hit style="flex:1;">Sync Settings</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Active Paper Canvas Behind Popover (writing stays 100% live!) -->
+    <main class="bg-editor-stage" aria-hidden="true">
+      <article class="paper-sheet paper-ruled bg-paper">
+        <div class="paper-margin-rule"></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:var(--ink-graphite);">
+          <span>MATH 204 · Lecture 14</span>
+          <span>Dec 6, 2026 · Page 3 of 8</span>
+        </div>
+        <h1 style="margin:0;font-size:1.9rem;color:var(--ink-lavender-display);">Calculus notes</h1>
+        <p style="margin:-4px 0 0;font-family:var(--font-note-serif);font-style:italic;font-size:1.3rem;">Integration by parts — reversing the product rule</p>
+        <p style="margin:12px 0 0;font-family:var(--font-note-serif);font-size:2rem;">∫ u dv = uv − ∫ v du</p>
+        <p style="margin:12px 0 0;font-family:var(--font-note-hand);font-size:1.25rem;color:var(--ink-teal);">Writing never stops even when Drive needs a fresh sign-in ✓</p>
+      </article>
+    </main>
+  </div>
+
+  <script src="./kit.js"></script>
+</body>
+</html>

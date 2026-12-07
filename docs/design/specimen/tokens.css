@@ -180,6 +180,7 @@
   --size-window-controls-w: 72px;
   --size-window-controls-h: 44px;
   --size-bottom-safe-min: 24px;
+  --size-edge-band: 20px;
 
   /* z-Index Layers */
   --z-canvas: 0;
@@ -225,6 +226,16 @@
   --ink-crimson: #BD2B45;
   --ink-plum: #962B78;
   --ink-espresso: #6A4632;
+
+  /* Okabe-Ito Colorblind-Safe Adaptive Pens (Light Paper Mode) */
+  --ink-oi-black: #14131A;
+  --ink-oi-orange: #9A5B00;
+  --ink-oi-sky-blue: #1B6B9B;
+  --ink-oi-bluish-green: #007857;
+  --ink-oi-yellow: #7D6F00;
+  --ink-oi-blue: #00649E;
+  --ink-oi-vermilion: #B84900;
+  --ink-oi-reddish-purple: #994C78;
 
   /* Highlighters (Light Paper Mode — multiply under ink) */
   --hl-yellow: rgba(252, 232, 122, 0.56);
@@ -309,6 +320,32 @@
 /* ==========================================================================
  * DECOUPLED PAPER SURFACES & ADAPTIVE INK TOKENS
  * ========================================================================== */
+[data-paper="white"],
+[data-paper="ivory"],
+[data-paper="lavenderMist"] {
+  --ink-obsidian: #191820;
+  --ink-graphite: #544F66;
+  --ink-lavender: #7151B8;
+  --ink-lavender-display: #9373D1;
+  --ink-indigo: #3D4DB7;
+  --ink-cobalt: #1D5EC4;
+  --ink-teal: #0E7278;
+  --ink-forest: #1B7547;
+  --ink-ochre: #8D5900;
+  --ink-sienna: #B54516;
+  --ink-crimson: #BD2B45;
+  --ink-plum: #962B78;
+  --ink-espresso: #6A4632;
+
+  --hl-yellow: rgba(252, 232, 122, 0.56);
+  --hl-lavender: rgba(203, 182, 247, 0.54);
+  --hl-mint: rgba(155, 234, 200, 0.52);
+  --hl-sky: rgba(158, 213, 250, 0.52);
+  --hl-peach: rgba(251, 193, 153, 0.52);
+  --hl-rose: rgba(248, 179, 204, 0.52);
+  --hl-blend: multiply;
+}
+
 [data-paper="white"] {
   --paper-surface: #FFFFFF;
   --paper-rule: #E4E1EE;
@@ -351,6 +388,15 @@
   --ink-crimson: #FA7A90;
   --ink-plum: #EC8DCF;
   --ink-espresso: #D5A88F;
+
+  --ink-oi-black: #F4F2FA;
+  --ink-oi-orange: #F2AE30;
+  --ink-oi-sky-blue: #6EC4F5;
+  --ink-oi-bluish-green: #38CCA0;
+  --ink-oi-yellow: #F0E442;
+  --ink-oi-blue: #62B3EB;
+  --ink-oi-vermilion: #F58642;
+  --ink-oi-reddish-purple: #E395C2;
 
   --hl-yellow: rgba(201, 165, 34, 0.44);
   --hl-lavender: rgba(142, 111, 212, 0.46);

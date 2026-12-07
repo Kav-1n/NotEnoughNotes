@@ -48,7 +48,10 @@ Each principle pairs a clear design intent with a concrete one-line test any des
 | [`tokens.json`](./tokens.json) | **Single source of truth** in W3C DTCG format (colors, themes, papers, adaptive ink, typography, spacing, radii, shadows, glass materials, springs, z-index, sizes, breakpoints). |
 | [`tokens.md`](./tokens.md) | Human-readable token specification, usage dos/don'ts, OKLCH adaptive-ink pseudocode + worked examples, and verbatim `contrast.py` output. |
 | [`iconography.md`](./iconography.md) | Verified **Lucide v1.88.0** (ISC) icon mapping, optical rules, custom glyph catalog, and brand asset specs. |
-| [`components.md`](./components.md) | Complete component inventory (29 components across 6 groups): anatomy, sizes, states, tokens, and accessibility rules. |
+| [`components.md`](./components.md) | Complete component inventory (29 D1 components across 6 groups + 6 D2 additions): anatomy, sizes, states, tokens, and accessibility rules. |
+| [`ia.md`](./ia.md) | Information architecture (Mermaid sitemap), hash routes & presentation rules, width-class layout rules, screen inventory, 13-state system catalogue, accessibility, motion, voice/tone, and complete English string table (`src/ui/strings/en.ts`). |
+| [`screens/*.md`](./screens/) | 12 engineering-ready screen & surface specs (`01-library.md` through `12-help-splash.md`) with pt measurements, PRD IDs, states, 1-tap gesture parity, keyboard/VoiceOver behavior, and edge cases. |
+| [`mockups/`](./mockups/) | Self-contained, zero-network D2 HTML/CSS mockups (`index.html`, `kit.css`, `kit.js` with inline Lucide v1.88.0 + custom glyph sprite, vendored OFL 1.1 `latin` WOFF2 `fonts/`, and 11 interactive screen pages). |
 | [`brand/app-icon.svg`](./brand/app-icon.svg) | Original `1024×1024` opaque iOS/iPadOS app icon master (stacked notebook + lavender ink flourish + Apple Pencil). |
 | [`brand/app-icon-maskable.svg`](./brand/app-icon-maskable.svg) | Original `1024×1024` PWA maskable icon master (artwork inside W3C 80% safe circle). |
 | [`brand/app-icon-mono.svg`](./brand/app-icon-mono.svg) | Original `1024×1024` monochrome/tinted icon master for iPadOS 18+/26/27 tinted home screens. |
@@ -58,8 +61,9 @@ Each principle pairs a clear design intent with a concrete one-line test any des
 | [`specimen/tokens.css`](./specimen/tokens.css) | CSS custom properties mirror derived from `tokens.json` (light + dark themes, reduced-transparency, high-contrast, reduced-motion). |
 | [`specimen/index.html`](./specimen/index.html) | Self-contained, zero-network HTML/CSS design system specimen showcasing both themes, palettes, typography, materials, all components, brand assets, and a realistic Calculus lecture note page. |
 | [`tools/contrast.py`](./tools/contrast.py) | Python 3.12 (stdlib-only) WCAG 2.2 AA & adaptive-ink verifier reading `tokens.json`. Exits non-zero on any failure. |
-| [`tools/shoot.py`](./tools/shoot.py) | Python Playwright script rendering the specimen into `docs/design/shots/` (each PNG < 400 KB). |
-| [`shots/*.png`](./shots/) | Verified visual snapshots (`D1-light-1180x820.png`, `D1-dark-1180x820.png`, `D1-light-820x1180.png`, `D1-dark-820x1180.png`, `D1-sample-page-light.png`, `D1-sample-page-dark.png`). |
+| [`tools/shoot.py`](./tools/shoot.py) | Python Playwright script rendering the D1 specimen into `docs/design/shots/` (each PNG < 400 KB). |
+| [`tools/shoot_d2.py`](./tools/shoot_d2.py) | Python Playwright Chromium + WebKit script rendering all 42 D2 screenshots into `docs/design/shots/` while enforcing zero network, zero overflow, ≥ 44×44 hit targets, 20 pt edge-band & 72×44 window-controls clearance, and > 90% / ≥ 95% canvas area. |
+| [`shots/*.png`](./shots/) | Verified visual snapshots: 6 D1 specimen shots + 42 D2 screen/state shots (`D2-<screen>-<state>-<theme>-<w>x<h>.png`). |
 | [`reference/visual-direction.png`](./reference/visual-direction.png) | Binding user visual direction reference. |
 
 ---

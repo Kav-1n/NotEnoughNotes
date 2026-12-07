@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NotEnoughNotes — D2 Screen Mockup Index</title>
+  <link rel="stylesheet" href="./kit.css" />
+  <style>
+    body {
+      background: var(--bg-app);
+      min-height: 100vh;
+    }
+
+    .hub-wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 36px 24px 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .hub-header {
+      padding: 16px 20px;
+      border-radius: var(--radius-xl);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .hub-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 14px;
+    }
+
+    .hub-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .hub-card h2 {
+      margin: 0;
+      font-size: var(--text-headline-size);
+      font-weight: 650;
+      color: var(--text-primary);
+    }
+
+    .hub-card p {
+      margin: 0;
+      font-size: var(--text-footnote-size);
+      color: var(--text-secondary);
+    }
+
+    .hub-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: auto;
+    }
+
+    .hub-link {
+      min-height: var(--size-touch-min);
+      padding: 0 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-accent);
+      font-size: var(--text-footnote-size);
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hub-link:hover {
+      background: var(--bg-selected);
+      border-color: var(--border-accent);
+    }
+  </style>
+</head>
+<body>
+  <main class="hub-wrap">
+    <header class="hub-header nen-glass">
+      <div class="nen-wordmark">
+        <span class="nen-wordmark-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--icon-accent-active)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5"/><path d="M8 14c1.2-1.8 2.6-1.8 3.6 0s2.4 1.8 3.6-.5"/>
+          </svg>
+        </span>
+        <span class="nen-wordmark-text">
+          <span class="nen-wordmark-name">NotEnoughNotes — D2 Mockups</span>
+          <span class="nen-wordmark-sub">Made by Kav1n · Self-contained HTML/CSS · Zero network · D1 Tokens</span>
+        </span>
+      </div>
+
+      <div class="nen-segmented" role="group" aria-label="Preview theme">
+        <button class="nen-seg-btn is-active nen-focusable" data-hit data-set-theme="light">Light</button>
+        <button class="nen-seg-btn nen-focusable" data-hit data-set-theme="dark">Dark</button>
+      </div>
+    </header>
+
+    <section class="hub-grid" aria-label="Mockup directory">
+      <article class="hub-card">
+        <h2>01 · Notebook Editor</h2>
+        <p>Floating single-row Lavender Glass chrome, variable-width SVG ink, 4-edge docking, Left-Handed mirroring, Focus Mode, Lasso, Text Box, Radial Palette, Audio &amp; PDF +50% Margin.</p>
+        <div class="hub-links">
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?theme=light">Writing (Light)</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?theme=dark">Writing (Dark)</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?dock=left">Dock Left</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?theme=dark&dock=bottom">Dock Bottom</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?hand=left">Left-Handed</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?state=focus">Focus Mode</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?state=overflow">Overflow</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?state=lasso">Lasso</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?state=textbox">Text Box</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?theme=dark&state=radial">Radial</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?state=audio-record">Recording</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?theme=dark&state=audio-play">Audio Replay</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?state=pdf">PDF + Margin</a>
+          <a class="hub-link nen-focusable" data-hit href="./editor.html?state=find">Find (⌘F)</a>
+        </div>
+      </article>
+
+      <article class="hub-card">
+        <h2>02 · Tool Options</h2>
+        <p>Pen tuning popover (Ballpoint / Fountain / Fineliner, Curated 12 + Okabe-Ito + Custom OKLCH, adaptive ink preview, stabilizer, 1-tap presets) + compact bottom sheet.</p>
+        <div class="hub-links">
+          <a class="hub-link nen-focusable" data-hit href="./tool-options.html?theme=light">Popover (Light)</a>
+          <a class="hub-link nen-focusable" data-hit href="./tool-options.html?theme=dark">Popover (Dark)</a>
+        </div>
+      </article>
+
+      <article class="hub-card">
+        <h2>03 · Pages &amp; Templates</h2>
+        <p>Slide-over Page Navigator drawer with live thumbnails, Outlines &amp; Bookmarks tabs, accessible Move Up / Move Down page menu, and decoupled Paper &amp; Template preview.</p>
+        <div class="hub-links">
+          <a class="hub-link nen-focusable" data-hit href="./pages.html?theme=light">Page Navigator (Light)</a>
+          <a class="hub-link nen-focusable" data-hit href="./pages.html?theme=dark">Page Navigator (Dark)</a>
+        </div>
+      </article>
+
+      <article class="hub-card">
+        <h2>04 · Library &amp; Search</h2>
+        <p>Floating inset sidebar with nested folders and #tags, realistic notebook covers, Empty Folder, Grouped Global Search, 30-day Trash, and New-Notebook Sheet.</p>
+        <div class="hub-links">
+          <a class="hub-link nen-focusable" data-hit href="./library.html?theme=light">Grid (Light)</a>
+          <a class="hub-link nen-focusable" data-hit href="./library.html?theme=dark">Grid (Dark)</a>
+          <a class="hub-link nen-focusable" data-hit href="./library.html?state=empty-folder">Empty Folder</a>
+          <a class="hub-link nen-focusable" data-hit href="./library.html?state=search">Global Search</a>
+          <a class="hub-link nen-focusable" data-hit href="./library.html?state=trash">Trash</a>
+          <a class="hub-link nen-focusable" data-hit href="./library.html?state=new-notebook">New Notebook</a>
+        </div>
+      </article>
+
+      <article class="hub-card">
+        <h2>05 · Sync &amp; System States</h2>
+        <p>Plain-language Google Drive Connect Sheet, Sync Popover with non-modal Reconnect Chip, and the complete 9-state System States Board per theme.</p>
+        <div class="hub-links">
+          <a class="hub-link nen-focusable" data-hit href="./sync.html?state=connect">Drive Connect</a>
+          <a class="hub-link nen-focusable" data-hit href="./sync.html?theme=dark&state=popover-reconnect">Popover + Reconnect</a>
+          <a class="hub-link nen-focusable" data-hit href="./states.html?theme=light">States Board (Light)</a>
+          <a class="hub-link nen-focusable" data-hit href="./states.html?theme=dark">States Board (Dark)</a>
+        </div>
+      </article>
+
+      <article class="hub-card">
+        <h2>06 · Settings</h2>
+        <p>2-pane regular+ / 1-pane compact navigation stack: Gestures with Live Test Pad, Sync &amp; Storage persistence meter, and About + Open-Source Licenses.</p>
+        <div class="hub-links">
+          <a class="hub-link nen-focusable" data-hit href="./settings.html?state=gestures">Gestures + Test Pad</a>
+          <a class="hub-link nen-focusable" data-hit href="./settings.html?theme=dark&state=sync">Sync &amp; Storage</a>
+          <a class="hub-link nen-focusable" data-hit href="./settings.html?state=about">About &amp; Licenses</a>
+        </div>
+      </article>
+
+      <article class="hub-card">
+        <h2>07 · Onboarding, Export, Shortcuts &amp; Splash</h2>
+        <p>Hands-on Welcome Notebook, Safari Add-to-Home-Screen Coach Mark, 2-step Vector PDF / .nen Export Sheet, ⌘/ Shortcuts modal, and themed Splash screens.</p>
+        <div class="hub-links">
+          <a class="hub-link nen-focusable" data-hit href="./onboarding.html?state=welcome">Welcome Notebook</a>
+          <a class="hub-link nen-focusable" data-hit href="./onboarding.html?state=install">Install Coach Mark</a>
+          <a class="hub-link nen-focusable" data-hit href="./export.html?theme=light">Export Sheet</a>
+          <a class="hub-link nen-focusable" data-hit href="./shortcuts.html?theme=dark">⌘/ Shortcuts</a>
+          <a class="hub-link nen-focusable" data-hit href="./splash.html?theme=light">Splash (Light)</a>
+          <a class="hub-link nen-focusable" data-hit href="./splash.html?theme=dark">Splash (Dark)</a>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script src="./kit.js"></script>
+</body>
+</html>

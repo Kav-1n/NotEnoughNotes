@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-state="pen">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NotEnoughNotes — Tool Options (D2)</title>
+  <link rel="stylesheet" href="./kit.css" />
+  <style>
+    body {
+      background: var(--bg-app);
+      min-height: 100vh;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    /* Calm editor backdrop */
+    .canvas-bg {
+      padding: 86px 24px 80px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .bg-paper {
+      width: 100%;
+      max-width: 820px;
+      min-height: 680px;
+      padding: 32px 44px 36px 76px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    @media (max-width: 506px) {
+      .canvas-bg { padding: 106px 14px 40px; }
+      .bg-paper { padding: 20px 18px 24px 30px; min-height: 620px; }
+      .bg-paper .paper-margin-rule { left: 20px; }
+    }
+
+    .top-bar-row {
+      position: fixed;
+      top: 20px;
+      left: 80px;
+      right: 20px;
+      height: var(--size-toolbar-height);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: var(--z-toolbar);
+      pointer-events: none;
+    }
+
+    .top-bar-row > * { pointer-events: auto; }
+
+    .chrome-pill {
+      height: var(--size-toolbar-height);
+      padding: 4px;
+      border-radius: var(--radius-full);
+      display: inline-flex;
+      align-items: center;
+    }
+
+    @media (max-width: 506px) {
+      .top-bar-row {
+        top: 48px;
+        left: 20px;
+        right: 20px;
+        height: var(--size-toolbar-compact);
+        justify-content: center;
+      }
+      .hide-sm { display: none !important; }
+      .chrome-pill { height: var(--size-toolbar-compact); padding: 2px; }
+    }
+
+    /* Anchored Pen Options Popover (>= 507pt) */
+    .tool-pop-card {
+      position: fixed;
+      top: 84px;
+      left: 248px;
+      width: 344px;
+      max-height: calc(100vh - 108px);
+      overflow-y: auto;
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      z-index: var(--z-popover);
+    }
+
+    .pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .pop-title {
+      margin: 0;
+      font-size: var(--text-headline-size);
+      font-weight: 650;
+      color: var(--text-primary);
+    }
+
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      justify-items: center;
+      gap: 2px;
+    }
+
+    .adapt-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      font-size: var(--text-caption-size);
+      color: var(--text-secondary);
+    }
+
+    .adapt-pair {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .adapt-pill {
+      padding: 2px 8px;
+      border-radius: var(--radius-xs);
+      font-family: var(--font-note-mono);
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .width-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .width-quick-btn {
+      width: var(--size-touch-min);
+      height: var(--size-touch-min);
+      border-radius: var(--radius-full);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      display: inline-grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .width-quick-btn.is-selected {
+      background: var(--bg-selected);
+      border-color: var(--border-accent);
+    }
+
+    .stroke-preview-box {
+      height: 44px;
+      border-radius: var(--radius-md);
+      background: var(--paper-surface);
+      border: 1px solid var(--border-subtle);
+      display: grid;
+      place-items: center;
+      padding: 0 12px;
+    }
+
+    .preset-manage-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 4px 2px 10px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      min-height: 46px;
+    }
+
+    .preset-manage-info {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-footnote-size);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .compact-sheet-scrim {
+      display: none;
+    }
+
+    .compact-grabber {
+      display: none;
+    }
+
+    /* Compact (<= 506pt): transforms cleanly into a bottom Sheet */
+    @media (max-width: 506px) {
+      .compact-sheet-scrim {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: var(--bg-scrim);
+        z-index: var(--z-sheet);
+      }
+      .tool-pop-card {
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+        max-height: 84vh;
+        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+        padding: 6px 20px 26px;
+        gap: 8px;
+        background: var(--bg-surface-elevated);
+        z-index: var(--z-sheet);
+      }
+      .tool-pop-card .nen-slider-hit {
+        min-height: 32px;
+      }
+      .compact-grabber {
+        display: block;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="ipad-traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <!-- Top Editor Chrome -->
+  <header class="top-bar-row" aria-label="Editor toolbar">
+    <div class="chrome-pill nen-glass hide-sm" data-chrome>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Back to Library"><svg class="ico" width="20" height="20"><use href="#ic-chevron-left"/></svg></button>
+      <span style="padding:0 12px 0 4px;font-size:var(--text-subhead-size);font-weight:600;">MATH 204</span>
+    </div>
+
+    <div class="chrome-pill nen-glass" data-chrome role="toolbar" aria-label="Writing tools">
+      <button class="nen-tool-btn is-selected nen-focusable" data-hit aria-pressed="true" aria-expanded="true" aria-label="Fountain Pen options open">
+        <svg class="ico" width="20" height="20"><use href="#cg-fountain-pen"/></svg>
+        <span class="nen-ink-bar" style="background:var(--ink-lavender)"></span>
+      </button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Highlighter"><svg class="ico" width="20" height="20"><use href="#ic-highlighter"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Eraser"><svg class="ico" width="20" height="20"><use href="#ic-eraser"/></svg></button>
+      <button class="nen-tool-btn hide-sm nen-focusable" data-hit aria-label="Lasso"><svg class="ico" width="20" height="20"><use href="#ic-lasso"/></svg></button>
+      <button class="nen-tool-btn hide-sm nen-focusable" data-hit aria-label="Shapes"><svg class="ico" width="20" height="20"><use href="#ic-shapes"/></svg></button>
+      <button class="nen-tool-btn hide-sm nen-focusable" data-hit aria-label="Text"><svg class="ico" width="20" height="20"><use href="#ic-type"/></svg></button>
+      <span class="nen-capsule-sep"></span>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Previous tool"><svg class="ico" width="19" height="19"><use href="#ic-arrow-left-right"/></svg></button>
+      <button class="nen-preset-slot hide-sm nen-focusable" data-hit aria-label="Preset 1: Obsidian"><span class="nen-preset-dot" style="background:var(--ink-obsidian);width:9px;height:9px;"></span></button>
+      <button class="nen-preset-slot hide-sm is-selected nen-focusable" data-hit aria-label="Preset 2: Lavender"><span class="nen-preset-dot" style="background:var(--ink-lavender);width:12px;height:12px;"></span></button>
+      <button class="nen-preset-slot hide-sm nen-focusable" data-hit aria-label="Preset 3: Yellow Highlighter"><span class="nen-preset-hl" style="background:var(--hl-yellow);"></span></button>
+      <span class="nen-capsule-sep"></span>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Undo"><svg class="ico" width="19" height="19"><use href="#ic-undo-2"/></svg></button>
+      <button class="nen-tool-btn hide-sm nen-focusable" data-hit aria-label="Redo"><svg class="ico" width="19" height="19"><use href="#ic-redo-2"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="More"><svg class="ico" width="19" height="19"><use href="#ic-ellipsis"/></svg></button>
+    </div>
+
+    <div class="chrome-pill nen-glass hide-sm" data-chrome>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Record audio"><svg class="ico" width="19" height="19"><use href="#ic-mic"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Share and export"><svg class="ico" width="19" height="19"><use href="#ic-share"/></svg></button>
+      <button class="nen-tool-btn nen-focusable" data-hit aria-label="Focus mode"><svg class="ico" width="19" height="19"><use href="#cg-focus-mode"/></svg></button>
+    </div>
+  </header>
+
+  <!-- Underlying Paper Canvas -->
+  <main class="canvas-bg" aria-hidden="true">
+    <article class="paper-sheet paper-ruled bg-paper">
+      <div class="paper-margin-rule"></div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:var(--ink-graphite);">
+        <span>MATH 204 · Lecture 14</span>
+        <span>Dec 6, 2026 · Page 3 of 8</span>
+      </div>
+      <h1 style="margin:0;font-size:1.9rem;color:var(--ink-lavender-display);">Calculus notes</h1>
+      <p style="margin:-4px 0 0;font-family:var(--font-note-serif);font-style:italic;font-size:1.3rem;">Integration by parts — reversing the product rule</p>
+      <p style="margin:12px 0 0;font-family:var(--font-note-serif);font-size:2rem;">∫ u dv = uv − ∫ v du</p>
+      <p style="margin:10px 0 0;font-family:var(--font-note-hand);font-size:1.25rem;color:var(--ink-cobalt);">Let u = x → du = dx · dv = eˣ dx → v = eˣ</p>
+    </article>
+  </main>
+
+  <div class="compact-sheet-scrim" aria-hidden="true"></div>
+
+  <!-- Pen Options Popover (regular+) / Bottom Sheet (compact 375px) -->
+  <section class="tool-pop-card nen-glass" role="dialog" aria-label="Pen options">
+    <div class="nen-grabber compact-grabber" aria-hidden="true"></div>
+
+    <div class="pop-head">
+      <h2 class="pop-title">Pen Options</h2>
+      <button class="nen-btn nen-btn-ghost-accent nen-btn-pill nen-focusable" data-hit style="padding:0 12px;">Done</button>
+    </div>
+
+    <!-- Pen Type Segmented -->
+    <div class="nen-segmented" role="radiogroup" aria-label="Pen nib type">
+      <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Ballpoint</button>
+      <button class="nen-seg-btn is-active nen-focusable" data-hit role="radio" aria-checked="true">Fountain</button>
+      <button class="nen-seg-btn nen-focusable" data-hit role="radio" aria-checked="false">Fineliner</button>
+    </div>
+
+    <!-- Live 1:1 SVG Fountain Stroke Preview -->
+    <div class="stroke-preview-box" aria-label="Live stroke preview: Fountain pen, Lavender, 0.60 millimeters">
+      <svg viewBox="0 0 280 34" style="width:100%;height:28px;">
+        <path d="M12 22 C44 6, 78 6, 108 18 C136 30, 174 28, 206 14 C228 6, 250 11, 268 18 C270 19, 269 22, 266 21 C248 15, 229 11, 208 19 C174 33, 134 34, 105 22 C77 11, 46 11, 14 25 C11 26, 10 23, 12 22 Z" fill="var(--ink-lavender)" />
+      </svg>
+    </div>
+
+    <!-- Color Palette Tabs -->
+    <div class="nen-segmented" role="tablist" aria-label="Ink palette mode">
+      <button class="nen-seg-btn is-active nen-focusable" data-hit role="tab" aria-selected="true">Curated</button>
+      <button class="nen-seg-btn nen-focusable" data-hit role="tab" aria-selected="false">Okabe-Ito</button>
+      <button class="nen-seg-btn nen-focusable" data-hit role="tab" aria-selected="false">Custom</button>
+    </div>
+
+    <!-- 12 Curated Adaptive Pen Swatches (44x44 hit targets, ring + check selected) -->
+    <div class="swatch-grid" role="radiogroup" aria-label="Curated ink colors">
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Obsidian"><span class="nen-swatch-dot" style="background:var(--ink-obsidian)"></span></button>
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Graphite"><span class="nen-swatch-dot" style="background:var(--ink-graphite)"></span></button>
+      <button class="nen-swatch-btn is-selected nen-focusable" data-hit role="radio" aria-checked="true" aria-label="Lavender, selected"><span class="nen-swatch-dot" style="background:var(--ink-lavender)"><svg class="ico" width="13" height="13"><use href="#ic-check"/></svg></span></button>
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Royal Indigo"><span class="nen-swatch-dot" style="background:var(--ink-indigo)"></span></button>
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Cobalt Blue"><span class="nen-swatch-dot" style="background:var(--ink-cobalt)"></span></button>
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Deep Teal"><span class="nen-swatch-dot" style="background:var(--ink-teal)"></span></button>
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Forest Green"><span class="nen-swatch-dot" style="background:var(--ink-forest)"></span></button>
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Warm Ochre"><span class="nen-swatch-dot" style="background:var(--ink-ochre)"></span></button>
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Burnt Sienna"><span class="nen-swatch-dot" style="background:var(--ink-sienna)"></span></button>
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Crimson"><span class="nen-swatch-dot" style="background:var(--ink-crimson)"></span></button>
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Berry Plum"><span class="nen-swatch-dot" style="background:var(--ink-plum)"></span></button>
+      <button class="nen-swatch-btn nen-focusable" data-hit role="radio" aria-checked="false" aria-label="Espresso"><span class="nen-swatch-dot" style="background:var(--ink-espresso)"></span></button>
+    </div>
+
+    <!-- Adaptive Light/Dark Ink Preview Chip -->
+    <div class="adapt-chip">
+      <span>Adaptive ink preview</span>
+      <span class="adapt-pair">
+        <span class="adapt-pill" style="background:var(--nen-neutral-0);color:var(--nen-lavender-600);">Aa Light</span>
+        <span class="adapt-pill" style="background:var(--nen-neutral-850);color:var(--nen-lavender-300);">Aa Dark</span>
+      </span>
+    </div>
+
+    <!-- Width Picker: 3 Quick Dots + Fine Slider -->
+    <div class="nen-slider-wrap">
+      <div class="nen-slider-head">
+        <span>Stroke width</span>
+        <span class="nen-slider-val">0.60 mm</span>
+      </div>
+      <div class="width-row">
+        <button class="width-quick-btn nen-focusable" data-hit aria-label="Fine 0.35 mm"><span style="width:6px;height:6px;border-radius:99px;background:var(--text-primary);display:block;"></span></button>
+        <button class="width-quick-btn is-selected nen-focusable" data-hit aria-label="Medium 0.60 mm, selected"><span style="width:10px;height:10px;border-radius:99px;background:var(--text-accent);display:block;"></span></button>
+        <button class="width-quick-btn nen-focusable" data-hit aria-label="Bold 1.20 mm"><span style="width:15px;height:15px;border-radius:99px;background:var(--text-primary);display:block;"></span></button>
+        <div class="nen-slider-hit" style="flex:1;padding:0 6px;">
+          <div class="nen-slider-track">
+            <div class="nen-slider-fill" style="width:36%;"></div>
+            <div class="nen-slider-thumb" style="left:36%;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stabilizer Slider -->
+    <div class="nen-slider-wrap">
+      <div class="nen-slider-head">
+        <span>Stabilizer (One Euro)</span>
+        <span class="nen-slider-val">45%</span>
+      </div>
+      <div class="nen-slider-hit" style="padding:0 8px;">
+        <div class="nen-slider-track">
+          <div class="nen-slider-fill" style="width:45%;"></div>
+          <div class="nen-slider-thumb" style="left:45%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Favorites Preset Management (1-tap Save + Reorder + Delete, zero long-press) -->
+    <div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--border-subtle);">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span class="nen-section-overline">Favorites Presets</span>
+        <button class="nen-btn nen-btn-ghost-accent nen-focusable" data-hit style="padding:0 10px;">
+          <svg class="ico" width="16" height="16"><use href="#ic-plus"/></svg>
+          <span>Save current</span>
+        </button>
+      </div>
+      <div class="preset-manage-row">
+        <span class="preset-manage-info">
+          <span style="width:12px;height:12px;border-radius:99px;background:var(--ink-lavender);display:inline-block;"></span>
+          <span>Fountain · 0.60 mm</span>
+        </span>
+        <span style="display:inline-flex;align-items:center;">
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Move preset up"><svg class="ico" width="16" height="16"><use href="#ic-arrow-up"/></svg></button>
+          <button class="nen-tool-btn nen-focusable" data-hit aria-label="Delete preset" style="color:var(--status-danger);"><svg class="ico" width="16" height="16"><use href="#ic-trash"/></svg></button>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <script src="./kit.js"></script>
+</body>
+</html>

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NotEnoughNotes — Splash Screen (D2)</title>
+  <link rel="stylesheet" href="./kit.css" />
+  <style>
+    body {
+      background: var(--bg-app);
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    .splash-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 20px;
+      padding: 32px;
+    }
+
+    .splash-icon-squircle {
+      width: 96px;
+      height: 96px;
+      border-radius: 23px;
+      overflow: hidden;
+      box-shadow: var(--shadow-lg);
+      border: 1px solid var(--border-glass);
+    }
+
+    .splash-icon-squircle svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .splash-title {
+      margin: 0;
+      font-family: var(--font-wordmark);
+      font-size: 2rem;
+      line-height: 1.15;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+    }
+
+    .splash-sub {
+      margin: -12px 0 0;
+      font-family: var(--font-ui);
+      font-size: var(--text-callout-size);
+      font-weight: 400;
+      color: var(--text-secondary);
+      letter-spacing: 0.005em;
+    }
+
+    .splash-quiet-bar {
+      width: 112px;
+      height: 3px;
+      border-radius: var(--radius-full);
+      background: var(--border-subtle);
+      overflow: hidden;
+      margin-top: 8px;
+    }
+
+    .splash-quiet-bar-fill {
+      width: 48%;
+      height: 100%;
+      border-radius: var(--radius-full);
+      background: var(--accent-brand);
+      margin-left: 26%;
+    }
+  </style>
+</head>
+<body>
+  <main class="splash-wrap" role="status" aria-label="Opening NotEnoughNotes">
+    <div class="splash-icon-squircle" aria-hidden="true">
+      <!-- Original NotEnoughNotes App Icon Master (docs/design/brand/app-icon.svg) -->
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+        <defs>
+          <linearGradient id="sp_bgGrad" x1="12%" y1="6%" x2="88%" y2="94%">
+            <stop offset="0%" stop-color="#B9A0F2" />
+            <stop offset="48%" stop-color="#8F6ED1" />
+            <stop offset="100%" stop-color="#5E3FA3" />
+          </linearGradient>
+          <radialGradient id="sp_bgGlow" cx="26%" cy="20%" r="65%">
+            <stop offset="0%" stop-color="#D7C8FA" stop-opacity="0.48" />
+            <stop offset="100%" stop-color="#5E3FA3" stop-opacity="0" />
+          </radialGradient>
+          <linearGradient id="sp_pageFront" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#FFFFFF" />
+            <stop offset="100%" stop-color="#F6F3FC" />
+          </linearGradient>
+          <linearGradient id="sp_dogEar" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#E3D8FA" />
+            <stop offset="100%" stop-color="#F4F0FD" />
+          </linearGradient>
+          <linearGradient id="sp_inkWave" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#9373D1" />
+            <stop offset="100%" stop-color="#6948B3" />
+          </linearGradient>
+          <linearGradient id="sp_stylusBody" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#FFFFFF" />
+            <stop offset="55%" stop-color="#F6F3FD" />
+            <stop offset="100%" stop-color="#DCD2F5" />
+          </linearGradient>
+        </defs>
+        <rect width="1024" height="1024" fill="url(#sp_bgGrad)" />
+        <rect width="1024" height="1024" fill="url(#sp_bgGlow)" />
+        <rect x="230" y="198" width="528" height="676" rx="70" fill="#E3D9FA" opacity="0.58" transform="rotate(3.5 494 536)" />
+        <g>
+          <path d="M256 164 H612 L732 284 V788 C732 827.76 699.76 860 660 860 H256 C216.24 860 184 827.76 184 788 V236 C184 196.24 216.24 164 256 164 Z" fill="url(#sp_pageFront)" />
+          <path d="M262 164 H322 V234 L292 214 L262 234 Z" fill="#9373D1" />
+          <path d="M612 164 V246 C612 266.99 629.01 284 650 284 H732 L612 164 Z" fill="url(#sp_dogEar)" />
+          <g stroke="#E5DFF5" stroke-width="11" stroke-linecap="round">
+            <line x1="252" y1="346" x2="664" y2="346" />
+            <line x1="252" y1="452" x2="664" y2="452" />
+            <line x1="252" y1="558" x2="664" y2="558" />
+            <line x1="252" y1="664" x2="664" y2="664" />
+            <line x1="252" y1="770" x2="540" y2="770" />
+          </g>
+          <path d="M258 552 Q405 538 566 546" fill="none" stroke="#BCA5F2" stroke-width="34" stroke-linecap="round" opacity="0.52" />
+          <path d="M266 534 C312 454, 360 452, 392 522 C416 574, 466 576, 514 504 C536 471, 562 478, 594 522" fill="none" stroke="url(#sp_inkWave)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <g transform="translate(724 532) rotate(36)">
+          <rect x="-46" y="-264" width="92" height="404" rx="46" fill="url(#sp_stylusBody)" />
+          <rect x="-46" y="-202" width="92" height="26" fill="#BCA5F2" />
+          <rect x="-46" y="-176" width="92" height="6" fill="#9373D1" opacity="0.55" />
+          <rect x="-24" y="-154" width="14" height="270" rx="7" fill="#FFFFFF" opacity="0.72" />
+          <path d="M-46 116 L-11 232 C-6 248 6 248 11 232 L46 116 Z" fill="#F2EDFC" />
+          <path d="M-19 204 L-9 236 C-5 248 5 248 9 236 L19 204 Z" fill="#7151B8" />
+        </g>
+      </svg>
+    </div>
+
+    <h1 class="splash-title">NotEnoughNotes</h1>
+    <p class="splash-sub">Made by Kav1n</p>
+
+    <div class="splash-quiet-bar" aria-hidden="true">
+      <div class="splash-quiet-bar-fill"></div>
+    </div>
+  </main>
+
+  <script src="./kit.js"></script>
+</body>
+</html>

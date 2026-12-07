@@ -251,3 +251,55 @@ Unless overridden below, every interactive control implements all 6 states ident
 - **States:** Active Prompt, Completed (`status.successBg` border flash + checkmark), Dismissed / Skipped.
 - **Tokens:** `material.glass.*`, `bg.selected`, `text.accent`, `status.success`, `status.successBg`, `radius.xl`, `zIndex.tutorial`.
 - **Accessibility:** Non-modal so users can draw right beside it; polite `aria-live` confirmation (*"Nice! Undo gesture completed"*) when checked off; every step also has a **"Try with button"** / **"Next"** control for single-pointer parity.
+
+---
+
+## D2 additions
+
+Added during D2 screen architecture & mockup design to cover editor selection, typed-text formatting, page position affordances, critical local-storage safety banners, non-modal OAuth reconnect, and live gesture testing without modifying any D1 component contract above.
+
+### D2.1 Contextual Selection Bar (`SelectionActionBar`)
+- **Anatomy:** Floating horizontal Lavender Glass capsule (`height: 52px`, `padding: 4px`, `radius.full`) anchored `12 pt` above (or below if near top safe area) the active lasso bounding box or selected image/shape, clamped strictly ≥ `20 pt` inside all viewport edges and below top chrome. Houses icon+label or icon-only `≥ 44×44 pt` controls: **Cut** (`scissors`), **Copy** (`copy`), **Duplicate** (`layers` / `copy`), **Recolor** (swatch circle button opening inline ink row), **Convert to Text** (`sparkles` / `type`, `SEL-3`), and **More** (`ellipsis`: *Share as Image*, *Move to Page…*, *Stroke Width*, *Crop* [images], *Bring Forward / Send Backward* [P1], *Delete* in `status.danger`).
+- **Sizes:** `height: 52px` (`48px` at `compact`), each control `min-width: 44px`, `min-height: 44px`, `gap: 2px`; max width `min(460px, 100vw - 40px)`.
+- **States:** Default (Lavender Glass), Repositioning (hides gently at `opacity: 0` while dragging selection so ink stays visible, reappears via `micro` fade on drop), Reduced-Transparency & High-Contrast solid fallbacks.
+- **Tokens:** `material.glass.*`, `radius.full`, `shadow.*.glass`, `status.danger`, `size.touchMin`, `zIndex.popover`.
+- **Accessibility:** `role="toolbar"`, `aria-label="Selection actions"`, arrow-key roving focus; `Escape` clears selection and returns focus to canvas; every destructive action (`Delete`) is undoable in one step (`HIST-1`).
+
+### D2.2 Text Formatting Bar (`TextFormatBar`)
+- **Anatomy:** Adaptive Lavender Glass formatting strip shown only while a typed `TXT-1` text box is focused. Pairs two presentation modes automatically: (a) **Software Keyboard Up (Visual Viewport)** — docks `8 pt` above `visualViewport.height` (horizontal scrollable capsule clamped ≥ `20 pt` from side edges); (b) **Hardware Keyboard / Floating** — floats `12 pt` above the focused text box (flipped below if obstructed). Contains: **Style** (`H1/H2/Body`), **Bold**, **Italic**, **Underline**, **Strikethrough**, **List / Checklist**, **Font Face** (`Inter`, `Newsreader`, `JetBrains Mono`, `Patrick Hand`), **Font Size** (`−` / `17` / `+`), **Text Color** swatch, and **Done** (`check` in `accent.solid` pill) to blur the box and return cleanly to ink mode (`TXT-2`).
+- **Sizes:** `height: 52px` (`48px` at `compact`), every button `≥ 44×44 pt`, `padding: 4px`, `radius.full` (or `radius.lg` docked bar above keyboard).
+- **States:** Default, Format Active (`bg.selected` + `text.accent` + `aria-pressed="true"`), Overflow Horizontal Scroll (subtle fade edge mask when narrow), Focus-visible.
+- **Tokens:** `material.glass.*`, `bg.selected`, `text.accent`, `accent.solid`, `text.onAccent`, `size.touchMin`, `zIndex.popover`.
+- **Accessibility:** `role="toolbar"`, `aria-label="Text formatting"`; tapping **Done** or `Escape` blurs `contenteditable` immediately so Pencil strokes never trigger iPadOS Scribble (`TXT-2`).
+
+### D2.3 Floating Page Indicator Pill (`PageIndicatorPill`)
+- **Anatomy:** Calm, low-profile Lavender Glass capsule docked in the bottom-right corner (`bottom: 24px`, `right: 20px`; mirrored to bottom-left in Left-Handed mode) displaying `panel-right` icon + tabular page position (`"3 / 8"`) and zoom readout when zoomed away from Fit-Width (`"· 140%"`). Single tap opens the `PageNavigator` drawer/grid (`PAGE-2`); hidden automatically in Focus Mode.
+- **Sizes:** `min-height: 44px`, `min-width: 72px` (`compact`: `"3/8"`), `padding: 0 14px`, `radius.full`.
+- **States:** Default (quiet at `opacity: 0.94`), Active Scrolling (full opacity), Navigator Open (`bg.selected` + `border.accent`), Focus-visible.
+- **Tokens:** `material.glass.*`, `typography.scale.caption`, `bg.selected`, `border.accent`, `size.touchMin`, `size.bottomSafeMin`, `size.edgeBand`, `zIndex.pageChrome`.
+- **Accessibility:** `<button aria-expanded="..." aria-controls="page-navigator" aria-label="Page 3 of 8, open page navigator">`; polite status announcement only on explicit page jump, never spamming VoiceOver during continuous scroll.
+
+### D2.4 Critical Safety Banner (`SafetyBanner`)
+- **Anatomy:** Persistent, non-blocking floating banner (`radius.lg`, `min-height: 52px`, `padding: 8px 12px 8px 16px`, max-width `min(680px, 100vw - 40px)`) anchored below top chrome (editor) or top of content column (library) for high-trust system states that must never be hidden in a silent toast:
+  - **Can't Save (Critical, `status.dangerBg` + `1.5px solid status.danger`):** `triangle-exclamation-point` + *"Changes aren't saving to this iPad"* + 1-tap **`Export notebook`** (from memory, ADR-0003 §5) + **`Retry`**. Writing stays active.
+  - **Read-Only Newer Schema (`status.infoBg` + `1px solid status.info`):** `lock` + *"Opened read-only — update NotEnoughNotes to edit"* + **`Export PDF`**.
+  - **Storage Nearly Full / Full (`status.warningBg` / `status.dangerBg`):** `triangle-exclamation-point` + remaining storage message + **`Manage storage`**.
+  - **Update Available (Idle-only pill, Lavender Glass):** `refresh-cw` + *"Update ready"* + **`Reload`** + dismiss `×` (never shown mid-stroke or while recording audio, `APP-1`).
+- **Sizes:** Every inline action and dismiss control `≥ 44×44 pt`; stacks cleanly to 2 rows at `compact` (`320–506 pt`) without clipping.
+- **States:** Info, Warning, Danger, Idle Update Pill; zero modal scrim (never traps user).
+- **Tokens:** `status.danger*`, `status.warning*`, `status.info*`, `material.glass.*`, `radius.lg`, `size.touchMin`, `zIndex.toast`.
+- **Accessibility:** `role="alert"` for Can't Save & Storage Full; `role="status"` (`aria-live="polite"`) for Read-Only & Update Available; icon + text + border always paired (never color alone).
+
+### D2.5 Reconnect Chip (`ReconnectChip`)
+- **Anatomy:** Quiet, non-modal floating pill (`min-height: 44px`, `padding: 0 14px`, `radius.full`) appearing in Library footer/header or Editor top-left cluster (replacing the quiet sync dot) when the 1-hour PWA Google Drive access token expires and silent renewal cannot run (`SYNC-3`). Displays `cloud-exclamation-point` + *"Reconnect Drive"* in `status.warning` on `status.warningBg` (`1px solid status.warning`). Never interrupts writing or blocks local IndexedDB saving.
+- **Sizes:** `min-height: 44px`, compact icon+short label (`"Reconnect"` below `744 pt`).
+- **States:** Default, Hover (`scale(1.02)`), Pressed (`scale(0.96)`), Focus-visible.
+- **Tokens:** `status.warning`, `status.warningBg`, `radius.full`, `size.touchMin`, `zIndex.toolbar`.
+- **Accessibility:** `<button aria-label="Google Drive session expired. Tap to reconnect. Local notes keep saving.">`.
+
+### D2.6 Gesture Test Pad (`GestureTestPad`)
+- **Anatomy:** Embedded interactive practice surface inside **Settings → Gestures** (`GEST-3`) using a miniature ruled paper card (`paper.white` / `paper.dark`, `min-height: 184px`, `radius.lg`, `border: 1.5px dashed border.control`) with a header prompt (*"Try your gestures here"*), a live SVG stroke preview area, a bottom strip of reactive status badges (`2-Finger Undo`, `3-Finger Redo`, `Scribble Erase`, `Hold Shape`, `1-Finger Scroll`) that illuminate in `status.success` / `status.successBg` with a `circle-check` when triggered, plus a `44×44 pt` **Clear Pad** button.
+- **Sizes:** Full width of Settings detail pane (`min-height: 184px` at compact, `220px` at regular+); zero edge-band violations.
+- **States:** Idle (subtle hint text), Active Gesture Detected (success chip pulse + brief `aria-live` readout), Reduced Motion (instant color/check update without pulse).
+- **Tokens:** `paper.*`, `border.control`, `status.success*`, `radius.lg`, `size.touchMin`.
+- **Accessibility:** `role="region"`, `aria-label="Gesture test pad"`, `aria-live="polite"` feedback log; paired with `Reset to Defaults` button (`44×44 pt`) immediately below.
