@@ -503,3 +503,83 @@ describe('a crash in the middle of a recovery copy never makes a second copy (B1
     },
   );
 });
+
+describe('orphan page repair sweep (Q3 ruling R2)', () => {
+  it('skips orphan pg: docs when scanOrphanPages is omitted, and purges safe orphans when true', async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-orphan-clean');
+
+    // Only the page doc `pg:pg-orphan` exists locally; `nb:nb-gone` never reached this device.
+    const pgDoc = await inst.docStore.open(pageDocId('pg-orphan'));
+    const pgAcc = pageOf(pgDoc, inst.model);
+    pgAcc.ensureMeta({ notebookId: 'nb-gone', pageId: 'pg-orphan' });
+    pgAcc.setStroke('s1', new Uint8Array([1, 2, 3]));
+    inst.docStore.release(pageDocId('pg-orphan'));
+    await inst.docStore.flush();
+    // Mark all ops uploaded and older than `deletedAt` -> safe to purge.
+    await markUploaded(inst.store, [pageDocId('pg-orphan')]);
+
+    rig.clock.advance(10);
+    const libDoc = await inst.docStore.open('lib');
+    const libAcc = libraryOf(libDoc, inst.model);
+    libAcc.notebooks.create({ id: 'nb-gone', title: 'Gone Elsewhere' });
+    libAcc.notebooks.trash('nb-gone');
+    inst.docStore.release('lib');
+    await inst.docStore.flush();
+    rig.clock.advance(10);
+    await purgeNotebookInLib(inst, 'nb-gone');
+
+    // Normal sweep: O(1) skip because `nb:nb-gone` is absent.
+    const normalSweep = await rig.drive(
+      reconcilePurges(depsOf(inst, rig.scheduler), { recoveredTitle: RECOVERED }),
+    );
+    expect(normalSweep.purged).toEqual([]);
+    expect(await storedDocIds(inst.store)).toContain(pageDocId('pg-orphan'));
+
+    // Repair sweep (`scanOrphanPages: true`): finds `pg:pg-orphan` and purges it.
+    const repairSweep = await rig.drive(
+      reconcilePurges(depsOf(inst, rig.scheduler), {
+        recoveredTitle: RECOVERED,
+        scanOrphanPages: true,
+      }),
+    );
+    expect(repairSweep.purged).toEqual(['nb-gone']);
+    expect(repairSweep.recovered).toEqual([]);
+    expect(await storedDocIds(inst.store)).not.toContain(pageDocId('pg-orphan'));
+  });
+
+  it('recovers an orphan pg: doc with unuploaded local strokes before purging it (D8 + R2)', async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-orphan-recover');
+
+    const libDoc = await inst.docStore.open('lib');
+    const libAcc = libraryOf(libDoc, inst.model);
+    libAcc.notebooks.create({ id: 'nb-miss', title: 'Missing Nb' });
+    libAcc.notebooks.trash('nb-miss');
+    inst.docStore.release('lib');
+    await inst.docStore.flush();
+    rig.clock.advance(10);
+    await purgeNotebookInLib(inst, 'nb-miss');
+
+    // Orphan page with unuploaded local stroke (never synced).
+    const pgDoc = await inst.docStore.open(pageDocId('pg-local'));
+    const pgAcc = pageOf(pgDoc, inst.model);
+    pgAcc.ensureMeta({ notebookId: 'nb-miss', pageId: 'pg-local' });
+    pgAcc.setStroke('s-keep', new Uint8Array([42, 43]));
+    inst.docStore.release(pageDocId('pg-local'));
+    await inst.docStore.flush();
+
+    const repairSweep = await rig.drive(
+      reconcilePurges(depsOf(inst, rig.scheduler), {
+        recoveredTitle: RECOVERED,
+        scanOrphanPages: true,
+      }),
+    );
+    expect(repairSweep.purged).toEqual(['nb-miss']);
+    expect(repairSweep.recovered).toHaveLength(1);
+    const copyId = repairSweep.recovered[0] ?? 'missing';
+    const content = await copyContent(inst, copyId);
+    expect(content.strokes).toEqual([[new Uint8Array([42, 43])]]);
+    expect(await storedDocIds(inst.store)).not.toContain(pageDocId('pg-local'));
+  });
+});

@@ -61,6 +61,7 @@ export type ReconciledVoidMarker =
 
 export interface ReconcilePurgesOptions {
   readonly recoveredTitle: (originalTitle: string) => string;
+  readonly scanOrphanPages?: boolean;
 }
 
 export interface ReconcilePurgesResult {
@@ -784,11 +785,13 @@ async function writeCopiedNotebookDoc(
   srcNb: Y.Doc,
   newNotebookId: string,
   pageIdPairs: readonly PageIdPair[],
+  model: ModelContext,
   options: { readonly clearPageTrash: boolean; readonly origin: WriteOrigin },
 ): Promise<void> {
   const newNbDocId = notebookDocId(newNotebookId);
   const newNbDoc = await docStore.open(newNbDocId);
   try {
+    const missingFromSrc: string[] = [];
     newNbDoc.transact(() => {
       const srcMeta = srcNb.getMap<unknown>('meta');
       const dstMeta = newNbDoc.getMap<unknown>('meta');
@@ -813,6 +816,8 @@ async function writeCopiedNotebookDoc(
             clonedPage.delete('purgedAt');
             clonedPage.delete('purgeOf');
           }
+        } else {
+          missingFromSrc.push(newPageId);
         }
       }
 
@@ -848,6 +853,12 @@ async function writeCopiedNotebookDoc(
         }
       });
     }, options.origin);
+    if (missingFromSrc.length > 0) {
+      const dstNbAcc = notebookOf(newNbDoc, model);
+      for (const newPageId of missingFromSrc) {
+        dstNbAcc.pages.create({ id: newPageId }, options.origin);
+      }
+    }
   } finally {
     docStore.release(newNbDocId);
   }
@@ -951,6 +962,22 @@ async function copyNotebookWithNewIdsInternal(
       }
     }
 
+    if (explicitFilter === null && targetWatermarkDocIds !== undefined) {
+      const seenPageIds = new Set(pageIdPairs.map((p) => p.oldPageId));
+      for (const docId of targetWatermarkDocIds) {
+        if (docId.startsWith('pg:')) {
+          const oldPageId = docId.slice(3);
+          if (oldPageId.length > 0 && !seenPageIds.has(oldPageId)) {
+            seenPageIds.add(oldPageId);
+            pageIdPairs.push({
+              oldPageId,
+              newPageId: reusedPageId(oldPageId) ?? model.ids.newId(),
+            });
+          }
+        }
+      }
+    }
+
     if (options.recoveredFrom !== undefined && targetWatermarkDocIds === undefined) {
       const inferredIds: DocId[] =
         explicitFilter !== null
@@ -989,7 +1016,7 @@ async function copyNotebookWithNewIdsInternal(
     }
 
     // Step 2: write `nb:<newNotebookId>` SECOND (re-keying pages, keeping `recordingId`s and unknown fields).
-    await writeCopiedNotebookDoc(docStore, sourceNbScratch, newNotebookId, pageIdPairs, {
+    await writeCopiedNotebookDoc(docStore, sourceNbScratch, newNotebookId, pageIdPairs, model, {
       clearPageTrash: explicitFilter !== null,
       origin,
     });
@@ -1433,7 +1460,14 @@ export async function reconcilePurges(
         continue;
       }
       if (!(await docHasStoredData(store, nbDocId))) {
-        continue;
+        if (!options.scanOrphanPages) {
+          continue;
+        }
+        const orphanMap = await ensureOrphanPagesByNb(deps, sweepIndex, true);
+        const orphans = orphanMap.get(nbEntry.id);
+        if (orphans === undefined || orphans.length === 0) {
+          continue;
+        }
       }
 
       const docIds = await collectNotebookOwnedDocIds(deps, nbEntry.id, sweepIndex, true);

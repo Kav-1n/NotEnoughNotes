@@ -940,5 +940,52 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
         await sim.dispose();
       }
     }, 60_000);
+
+    it("clears an orphan page of a purged notebook whose nb: doc never reached this device on resolve('repair') (Q3 R2)", async () => {
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 9154,
+        prefix: 'q3-r2-orphan-repair',
+      });
+      try {
+        await sim.settle();
+        const [a, b] = [sim.device(0), sim.device(1)];
+        const { notebookId, pageId } = await createNotebook(a, 'Orphan Target');
+        await addStroke(a, pageId, 's1');
+        await sim.converge();
+
+        // Purge on a, then simulate b receiving `lib` tombstone + `pg:` without `nb:` (e.g. local orphan `pg:` left behind).
+        await trashNotebook(a, notebookId);
+        await purgeNotebook(sim, a, notebookId);
+        await sim.sync(0);
+        await sim.sync(1);
+        expect(await localDocIds(sim, b)).not.toContain(pageDocId(pageId));
+
+        // Seed an orphan `pg:` doc on b whose `nb:` doc is absent (simulating partial delivery before purge).
+        const orphanPageId = b.services().ids.newId();
+        await b.edit(pageDocId(orphanPageId), (doc, services) => {
+          const pg = pageOf(doc, services.model);
+          pg.ensureMeta({ notebookId, pageId: orphanPageId });
+          pg.setStroke('orphan-stroke', new Uint8Array([9, 8, 7]));
+        });
+        await b.services().docStore.flush();
+        expect(await localDocIds(sim, b)).toContain(pageDocId(orphanPageId));
+
+        // Normal sync does not scan orphan pages; `resolve('repair')` does, recovering unuploaded strokes first.
+        await sim.drain(b.engine().handle.resolve('repair'), 'repair');
+        await sim.settle();
+        expect(await localDocIds(sim, b)).not.toContain(pageDocId(orphanPageId));
+
+        // The unuploaded orphan stroke was recovered into a new notebook before purging the orphan `pg:` doc.
+        const recovered = b
+          .services()
+          .library()
+          .notebooks.list()
+          .filter((n) => n.recoveredFrom === notebookId);
+        expect(recovered).toHaveLength(1);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
   });
 });

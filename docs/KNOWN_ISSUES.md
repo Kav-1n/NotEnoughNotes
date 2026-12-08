@@ -46,8 +46,6 @@ the coordinator moves them to **Resolved**.
 - (B5) A finger tap on a checkbox in an unfocused text box does nothing yet: B5's `ItemKind.onTap` toggles it (one undo
   step) and B3s routes `selection.selectAt` there (merge train 1), but B12's one-finger tap is still owed; the
   unfocused-checkbox and link-chip E2Es follow.
-- (B2) A page doc of a purged notebook whose `nb:` doc never reached this device stays stored: hidden, not lost,
-  because the purge sweep skips tombstones with no stored `nb:` doc (B2-fix ruling 3). Q3 decides if Repair clears it.
 - (U1) The `pickFiles` cancel path (`<input type="file">` `cancel` event, `focus` fallback) is unverified on real
   iPadOS Safari and the installed PWA (H1).
 - (U1) WebKit support for the `prefers-reduced-transparency: reduce` media query is unverified on iPadOS; the in-app
@@ -507,6 +505,11 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (B2, Q3) Orphan `pg:` docs of a purged notebook whose `nb:` doc never reached this device (`B2-fix` ruling 3):
+  `reconcilePurges({ scanOrphanPages: true })` (invoked only by `resolve('repair')` via `ctx.forceRetry && options.orphans`
+  in `src/sync/engine/purge.ts`) scans orphan `pg:` docs once, applies the full `D8` safety check (recovering unuploaded
+  or post-delete local changes into a new notebook before purging), and purges safe orphan `pg:` docs while keeping
+  normal startup and post-pull sweeps O(1) per tombstone.
 - (CI, LIB-4) WebKit's [LIB-4] 30-day Trash expiry case (`e2e/library-core.spec.ts`) failed in tickets 136 and 162:
   a purge that met `DocInUseError` while the cover render held the notebook's first page stayed pending until the
   next launch ("Delete now" and "Empty Trash" had the same race). `bf5bba5` (train 8) retries it when the last holder
