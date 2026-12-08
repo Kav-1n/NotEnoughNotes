@@ -52,6 +52,8 @@ export interface ImagesController {
   commit(): void;
   /** Re-emits the announcement text for a handle (a11y). */
   announce(message: string): void;
+  /** The image items of the current page, in z order (E2E hook and diagnostics). */
+  listImages(): { pageId: string; items: Extract<ItemRecord, { kind: 'image' }>[] } | null;
 }
 
 interface Selected {
@@ -237,6 +239,14 @@ export function createImagesExtension(
     // --- controller for the UI ------------------------------------------------------------------------------------
     const controller: ImagesController = {
       state,
+      listImages() {
+        const pageId = ctx.pages.currentId();
+        if (pageId === null) return null;
+        const items = (ctx.pages.page(pageId)?.items() ?? []).filter(
+          (i): i is Extract<ItemRecord, { kind: 'image' }> => i.kind === 'image',
+        );
+        return { pageId, items };
+      },
       toClient: (pageId, at) => ctx.camera.toClient(pageId, at),
       zoom: () => ctx.camera.zoom(),
       subscribeCamera: (cb) => ctx.camera.subscribe(cb),
