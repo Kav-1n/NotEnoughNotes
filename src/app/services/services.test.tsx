@@ -75,6 +75,7 @@ const EXPECTED_APP_SERVICES_KEYS = [
   'idle',
   'ids',
   'items',
+  'keymap', // B12
   'library',
   'model',
   'origins',

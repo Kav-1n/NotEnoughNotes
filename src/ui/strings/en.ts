@@ -595,6 +595,16 @@ export const en = {
   // region B3x
   // endregion B3x
   // region B4
+  // Library-side B4 keys only; editor-only B4 keys live in src/ui/strings/editor.ts (Ruling 2).
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.a5': 'A5',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.square': 'Square',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.tabCustom': 'Custom',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 5
+  'pages.customTemplateMissingFallback':
+    'Custom template was unavailable. Using Lined paper instead.',
   // endregion B4
   // region B5
   // src: docs/design/screens/04-selection-objects.md §2.2
@@ -940,6 +950,117 @@ export const en = {
   // region B11v
   // endregion B11v
   // region B12
+  // src: docs/design/screens/11-settings.md §2.2
+  'settings.oneFingerFootnote': 'Two fingers always scroll and zoom regardless of this setting.',
+  // src: docs/design/screens/11-settings.md §2.2 (USB-C Pencil note)
+  'settings.usbcPencilNote':
+    'When a Pencil reports no pressure, like Apple Pencil (USB-C), line width follows your writing speed automatically.',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.touchHistoryHeading': 'Touch history gestures',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.canvasGesturesHeading': 'Canvas & pen gestures',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.tap2UndoLabel': '2-finger tap to undo',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.tap3RedoLabel': '3-finger tap to redo',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.holdRepeatLabel': 'Hold to repeat undo and redo',
+  // src: docs/PRD.md §6.1 (2/3-finger hold "600 ms delay", customizable "Delay / Off")
+  'settings.holdDelayLabel': 'Hold delay',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.longPressLabel': '1-finger long-press',
+  // src: docs/design/mockups/settings.html (Gestures pane, 1-finger long-press row)
+  'settings.longPressSub': 'Ignored automatically while Apple Pencil is writing',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.longPressContext': 'Context menu',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.scribbleEraseLabel': 'Scribble to erase',
+  // src: docs/design/mockups/settings.html (Gestures pane, Scribble-to-erase row)
+  'settings.scribbleEraseSub': 'Scratch back and forth over strokes with any pen',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.holdSnapLabel': 'Draw & hold shape snap',
+  // src: docs/design/mockups/settings.html (Gestures pane, Draw & hold shape snap row)
+  'settings.holdSnapSub': 'Pause briefly at stroke end to snap lines, circles, and polygons',
+  // src: docs/design/screens/11-settings.md §2.3 ("hold delay selector")
+  'settings.snapDelayLabel': 'Shape hold delay',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.pinchSnapLabel': 'Fast pinch-in fits width',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.tap4FocusLabel': '4-finger stationary tap for Focus mode',
+  // src: docs/design/mockups/settings.html (Gestures pane, 4-finger tap row; "(default Off)" dropped)
+  'settings.tap4FocusSub': 'Stationary tap only — never interferes with iPadOS swipes',
+  // src: no design copy; V1 (announced after Reset gestures to defaults)
+  'settings.resetDone': 'Gestures reset to defaults',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §10 (Test Pad)
+  'settings.showTouchDetails': 'Show touch details',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §8, §10
+  'settings.edgeProtectionLabel': 'Edge protection',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §8 (Off / Bottom / All edges)
+  'settings.edgeProtectionBottom': 'Bottom',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §8 (Off / Bottom / All edges)
+  'settings.edgeProtectionAll': 'All edges',
+  // src: no design copy; V1 (what edge protection does, native shell only per ADR-0006 §8)
+  'settings.edgeProtectionHint':
+    'System swipes from these edges need a second swipe while you write.',
+  // src: docs/PRD.md INK-9; docs/adr/0006-input-gestures-platform-bridge.md §10
+  'settings.diagnosticsHud': 'Diagnostics HUD',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §10 ("Palm thresholds (advanced, with Test Pad)")
+  'settings.palmHeading': 'Palm rejection (advanced)',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmContactSize': 'Contact size',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmPenLockout': 'Pen lockout',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmGrazing': 'Grazing buffer',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmPenArrival': 'Pen arrival',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmCancelShort': 'Cancelled strokes',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmCorner': 'Corner swipes',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmEdgeGuard': 'Edge guard',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmHandover': 'Draw-mode handover',
+  // src: no design copy; V1 (slider value in milliseconds)
+  'settings.msValue': '{value} ms',
+  // src: no design copy; V1 (slider value in points)
+  'settings.ptValue': '{value} pt',
+  // src: no design copy; V1 (docs/task-specs/B12.md item 7 "Advanced group")
+  'settings.advancedHeading': 'Advanced',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (Pencil double-tap)
+  'settings.pencilDoubleTapLabel': 'Pencil double-tap',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (Pencil squeeze)
+  'settings.pencilSqueezeLabel': 'Pencil squeeze',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`system`: the iPadOS preferred action)
+  'settings.pencilSystem': 'System setting',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`eraserToggle`)
+  'settings.pencilEraserToggle': 'Switch to eraser',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`previousTool`)
+  'settings.pencilPreviousTool': 'Previous tool',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`colorPalette`)
+  'settings.pencilColorPalette': 'Color palette',
+  // src: docs/PRD.md §6.2 (WebKit gap: 1-tap Previous Tool and long-press Radial Palette)
+  'settings.pencilWebNote':
+    'Safari can’t detect Pencil double-tap or squeeze. Use the Previous tool button, and long-press it for the radial palette.',
+  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  'settings.chipUndo2': '2-Finger Undo',
+  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  'settings.chipRedo3': '3-Finger Redo',
+  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  'settings.chipScribbleErase': 'Scribble Erase',
+  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  'settings.chipHoldShape': 'Hold Shape',
+  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  'settings.chipScroll1': '1-Finger Scroll',
+  // src: no design copy; V1 (docs/task-specs/B12.md J8 `longPress1` chip)
+  'settings.chipLongPress1': 'Long-Press',
+  // src: no design copy; V1 (docs/task-specs/B12.md J8 `palm` chip)
+  'settings.chipPalm': 'Palm Ignored',
+  // src: docs/PRD.md §6.3 ("Find"; title of `find.open`)
+  'shortcuts.actionFind': 'Find',
+  // src: docs/PRD.md §6.3 ("Sidebar"; title of `view.sidebarToggle`); V1 wording
+  'shortcuts.actionSidebar': 'Show or hide sidebar',
   // endregion B12
   // region B13
   // endregion B13

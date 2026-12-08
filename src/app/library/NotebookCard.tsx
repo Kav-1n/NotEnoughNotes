@@ -7,7 +7,7 @@ import { formatNumber, formatRelativeTime } from '@/ui/strings/format';
 import { formatRoute } from '../router';
 import { readCover } from './covers';
 import { thumbnailProvider } from './extensions';
-import { CoverPreview } from './NewNotebookSheet';
+import { CoverPreview } from './CoverPreview';
 import type { NotebookProblems } from './problems';
 import { editedAt } from './projection';
 import styles from './Library.module.css';

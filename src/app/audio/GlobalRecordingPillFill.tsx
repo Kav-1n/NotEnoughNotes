@@ -1,6 +1,6 @@
 /** Thin `React.lazy` wrapper for `app.overlay` (`b8.recordingPillGlobal`); never deep-imports `features/audio`. */
 import { lazy, Suspense, useSyncExternalStore, type JSX } from 'react';
-import { loadAudioUi } from '@/features/audio';
+import { loadAudioUi } from '@/features/audio/boot';
 import { useServices } from '@/app/services/context';
 
 const LazyGlobalPill = lazy(async () => ({

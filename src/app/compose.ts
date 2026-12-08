@@ -1,5 +1,6 @@
 import { createEditorRegistries } from '@/engine/registries';
-import { createAudioService } from '@/features/audio'; // B8
+import { createAudioService } from '@/features/audio/boot'; // B8
+import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
 import type { FrameSource } from '@/lib/scheduler'; // B2w
@@ -8,7 +9,10 @@ import { type DeviceInfo, type DocBroadcast, loadDevice, type LocalStore } from 
 import { announce } from '@/ui/a11y';
 import { t } from '@/ui/strings';
 import { GlobalRecordingPillFill } from './audio/GlobalRecordingPillFill'; // B8
+import { dropHudLaunch, noteHudLaunch } from './editor/hud/launchFlag'; // B12
+import { createLazyKeymap } from './keyboard/lazyKeymap'; // B12
 import { startLayoutObserver, startVisualViewportSync } from './layout';
+import { registerShortcutSheetAction } from './library/extensions'; // B12
 import { bindUpdateController, createIdleGate } from './pwa'; // B14
 import { pwaStatus as sharedPwaStatus, type pwaStatus } from './pwaEvents'; // B14
 import {
@@ -33,6 +37,9 @@ import {
 import { registerSlotFill, resetSlots } from './slots';
 import { resetStatusStore, resetToasts, showToast, statusStore } from './status';
 import { bindThemeToDocument, themeStore } from './theme';
+import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
+import { registerThumbnailProvider } from './library/extensions'; // B4
+import { registerLibraryTemplates } from './library/templates'; // B4
 
 export interface ComposeInput {
   readonly bridge: PlatformBridge;
@@ -127,10 +134,71 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B10
   // endregion B10
   // Seam [B12]: step 5 — keymap (src/app/keyboard) bound to actions + closeTopOverlay
+  noteHudLaunch(win.location); // B12: `?hud=1` before step 8's router normalizes the URL
+  const keymap = createLazyKeymap({
+    target: win,
+    doc: win.document,
+    load: async () => {
+      const { installAppKeyboard } = await import('./keyboard/appKeyboard');
+      return (platform) => installAppKeyboard(win, editor.actions, platform);
+    },
+  }); // B12: the matcher, app actions and `⌘/` overlay load once the page is idle after first paint
+  servicesFoundation.attachKeymap(keymap, {
+    firstRender: () => {
+      keymap.loadWhenIdle();
+    },
+    ready: () => {
+      // Runs once step 7 has built the services, so a failed boot leaves nothing behind.
+      cleanups.push(
+        registerShortcutSheetAction(() => {
+          void keymap.whenLoaded().then((keyboard) => {
+            keyboard?.openShortcuts();
+          });
+        }),
+        dropHudLaunch,
+      );
+      if (import.meta.env.MODE === 'e2e') {
+        let offHudHooks: (() => void) | null = null;
+        let hudHooksDisposed = false;
+        void import('./editor/hud/e2e').then(({ installHudHooks }) => {
+          if (!hudHooksDisposed) offHudHooks = installHudHooks();
+        });
+        cleanups.push(() => {
+          hudHooksDisposed = true;
+          offHudHooks?.();
+        });
+      }
+    },
+  }); // B12
 
   // Step 7 [B2w]: open `lib` & `prefs` docs, build ModelContext & accessors, load DeviceSettings
   const servicesRuntime = await servicesFoundation.finishStep7(editor); // B2w
   const { services } = servicesRuntime; // B2w
+
+  // region B4
+  // Placed after step 7 because bootTemplates needs services.device, services.store,
+  // services.docStore, services.blobStore, and services.model; blob GC cannot run until
+  // after first render and scheduler.quiet().
+  cleanups.push(
+    bootTemplates({
+      backgrounds: services.backgrounds,
+      blobPins: services.blobPins,
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      model: services.model,
+      device: services.device,
+      scheduler: services.scheduler,
+      clock: services.clock,
+      ids: services.ids,
+      bridge: services.bridge,
+      createWorker: () =>
+        new Worker(new URL('../workers/thumbs.ts', import.meta.url), { type: 'module' }),
+      registerLibraryTemplates,
+      registerThumbnailProvider: () => registerThumbnailProvider(LibraryCoverThumbnailFill),
+    }),
+  );
+  // endregion B4
 
   // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
   cleanups.push(startLayoutObserver(win));

@@ -209,4 +209,329 @@ export const editorStrings = {
   'color.peach': 'Peach Coral',
   // src: docs/design/tokens.md §2.4
   'color.rose': 'Rose Quartz',
+  // region B14p
+  // src: docs/task-specs/B14p.md §7
+  'editor.laserPointer': 'Laser pointer',
+  // src: docs/task-specs/B14p.md §7
+  'editor.present': 'Present',
+  // src: docs/task-specs/B14p.md §7
+  'editor.exitPresentation': 'Exit presentation',
+  // src: docs/task-specs/B14p.md §7
+  'editor.presentationOn': 'Presentation mode on. Toolbar hidden.',
+  // src: docs/task-specs/B14p.md §7
+  'editor.presentationOff': 'Presentation mode off.',
+  // endregion B14p
+  // region B4
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.custom': 'Custom…',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.pdfOriginal': 'PDF original ({w} × {h} pt)',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.widthLabel': 'Width',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.heightLabel': 'Height',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.unitLabel': 'Unit',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.unitMm': 'mm',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.unitIn': 'in',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.unitPt': 'pt',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.invalidDimension': 'Enter a width and height between 1 in (72 pt) and 40 in (2880 pt).',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.orientationLabel': 'Orientation',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.portrait': 'Portrait',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.landscape': 'Landscape',
+  // src: docs/design/screens/05-pages-templates.md §3.1
+  'pages.applyScopeLabel': 'Apply to',
+  // src: docs/design/screens/05-pages-templates.md §3.2
+  'pages.paperCaption':
+    'Ink adapts automatically on dark paper without changing your saved strokes. Imported PDFs keep their printed colors.',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.tabProcedural': 'Built-in',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.spacingLabel': 'Line spacing',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.spacingNarrow': 'Narrow (28 pt)',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.spacingCollege': 'College (34 pt)',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.spacingWide': 'Wide (42 pt)',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.showMarginLine': 'Margin line',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.lineColorLabel': 'Line contrast',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.lineColorDefault': 'Default',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.lineColorSubtle': 'Subtle',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.lineColorStrong': 'Strong',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pages.marginRight50Hint':
+    'Adds 50% blank annotation space to the right of this page or PDF slide.',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pages.marginShrinkTitle': 'Turn off expanded right margin?',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pages.marginShrinkConfirm': 'Turn off margin',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.importCustomTemplate': 'Import image or PDF page',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.customTemplateNameLabel': 'Template name',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.deleteCustomTemplate': 'Remove template',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.customTemplateTooLarge': 'Choose an image 20 MB or smaller.',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.customTemplateInvalidType': 'Choose a PNG, JPEG, WebP, GIF, or HEIC image.',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.emptyCustomTemplates': 'No custom templates saved on this iPad yet.',
+  // src: docs/design/screens/05-pages-templates.md §2.1
+  'pages.expandGrid': 'Expand to grid view',
+  // src: docs/design/screens/05-pages-templates.md §2.1
+  'pages.collapseGrid': 'Back to drawer',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.closeNavigator': 'Close page navigator',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.goToPage': 'Go to page…',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.goToPageInputLabel': 'Page number (1–{total})',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.goToPageCta': 'Go',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.actionsForPage': 'Actions for page {page}',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.activeBadge': 'Current',
+  // src: docs/design/screens/05-pages-templates.md §4
+  'pages.movedBefore': 'Moved page {from} before page {to}',
+  // src: docs/design/screens/05-pages-templates.md §4
+  'pages.movedAfter': 'Moved page {from} after page {to}',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.jumpedToPage': 'Jumped to page {page}',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.jumpedToOutline': 'Jumped to page {page}: {title}',
+  // src: docs/design/screens/05-pages-templates.md §4
+  'pages.reorderPage': 'Reorder page',
+  // src: docs/task-specs/B4.md N8
+  'pages.duplicateFailed': "Couldn't duplicate page. Try again.",
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.bookmarkLabelTitle': 'Bookmark label',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.bookmarkLabelPlaceholder': 'Add a short label…',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.bookmarkRowNamed': '{page} · {label}',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.emptyBookmarksTitle': 'No bookmarked pages',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.emptyBookmarksBody': 'Bookmark important pages from the page menu to jump back quickly.',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.emptyOutlinesTitle': 'No outline entries',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.emptyOutlinesBody': 'Outlines appear here when a PDF includes a table of contents.',
+  // src: docs/design/screens/05-pages-templates.md §2.2
+  'pages.selectHint': 'Select pages to duplicate, export, or delete',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 9 (minor 14)
+  'pages.cardLabelBookmarked': '{page}, bookmarked',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 9 (minor 14)
+  'pages.cardLabelBookmarkedNamed': '{page}, bookmarked: {label}',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 4
+  'pages.defaultUpdated': 'New pages in this notebook will use {template} on {paper}.',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 34)
+  'pages.customTemplateRemoved': 'Removed custom template “{name}”.',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
+  'pages.pageSizeShrinkTitle': 'Shrink page size?',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
+  'pages.pageSizeShrinkBody':
+    'Content outside the smaller page size will be hidden until you enlarge the page again.',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
+  'pages.pageSizeShrinkConfirm': 'Resize anyway',
+  // endregion B4
+  // region B6
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.bringForward': 'Bring forward',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.sendBackward': 'Send backward',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.cropShrink': 'Shrink crop',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.cropExpand': 'Expand crop',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.insertedAnnounce': 'Image inserted',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.croppedAnnounce': 'Image cropped',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleNW': 'Crop handle, top left',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleN': 'Crop handle, top',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleNE': 'Crop handle, top right',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleE': 'Crop handle, right',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleSE': 'Crop handle, bottom right',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleS': 'Crop handle, bottom',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleSW': 'Crop handle, bottom left',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleW': 'Crop handle, left',
+  // endregion B6
+  // region B12
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (2/3-finger hold HUD "Undo ×3")
+  'editor.undoRepeatHud': 'Undo ×{count}',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (2/3-finger hold HUD)
+  'editor.redoRepeatHud': 'Redo ×{count}',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §5 (Space held); docs/design/mockups/shortcuts.html
+  'editor.panHold': 'Hold to pan page',
+  // src: no design copy; V1 (history label of a scribble erase, read as "Undid scribble erase")
+  'editor.scribbleEraseLabel': 'scribble erase',
+  // src: no design copy; V1 (title of `view.toggleDiagnosticsHud`)
+  'hud.toggleTitle': 'Show or hide diagnostics HUD',
+  // src: no design copy; V1 (HUD heading)
+  'hud.title': 'Diagnostics',
+  // src: no design copy; V1 (B1b diagnostics `rafHz`)
+  'hud.frameRate': 'Frame rate',
+  // src: no design copy; V1 (B1b diagnostics `moves`)
+  'hud.moves': 'Pointer moves',
+  // src: no design copy; V1 (B1b diagnostics `coalescedPerMove`)
+  'hud.coalesced': 'Coalesced per move',
+  // src: no design copy; V1 (B1b diagnostics `predictedPerMove`)
+  'hud.predicted': 'Predicted per move',
+  // src: no design copy; V1 (B1b diagnostics `moveMsP95`, `moveMsMax`)
+  'hud.moveTime': 'Move time p95 / max',
+  // src: no design copy; V1 (B1b diagnostics `wetMsP95`)
+  'hud.wetTime': 'Wet ink p95',
+  // src: no design copy; V1 (B1b diagnostics `tileMB`)
+  'hud.tiles': 'Tile memory',
+  // src: no design copy; V1 (B1b diagnostics `pen`)
+  'hud.pen': 'Pen',
+  // src: no design copy; V1 (B1b diagnostics `pen` is null)
+  'hud.noPen': 'No pen input yet',
+  // src: no design copy; V1
+  'hud.hzValue': '{value} Hz',
+  // src: no design copy; V1
+  'hud.msPair': '{p95} / {max} ms',
+  // src: no design copy; V1
+  'hud.mbValue': '{value} MB',
+  // src: no design copy; V1 (pressure, altitude, azimuth and twist of the last pen sample)
+  'hud.penPose': 'pressure {pressure} · altitude {altitude}° · azimuth {azimuth}° · twist {twist}°',
+  // src: no design copy; V1 (contact size in points)
+  'hud.contactSize': '{w} × {h} pt',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §10 ("Show touch details": claim, size, timing, gesture)
+  'hud.touchDetails': 'Touch details',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §10; V1 wording
+  'hud.touchRow': '{type} {id} · {claim} · {size} · {duration} ms',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §10; V1 wording
+  'hud.lastGesture': 'Last gesture: {gesture}',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (classifications); V1 wording
+  'hud.claimPalm': 'palm',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2; V1 wording
+  'hud.claimPen': 'pen',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2; V1 wording
+  'hud.claimDraw': 'draw',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2; V1 wording
+  'hud.claimScroll': 'scroll',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2; V1 wording
+  'hud.claimNothing': 'ignored',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2; V1 wording
+  'hud.claimGesture': 'gesture',
+  // src: docs/design/mockups/shortcuts.html (tablist label)
+  'shortcuts.tabsLabel': 'Help category',
+  // src: docs/design/mockups/shortcuts.html (search field label)
+  'shortcuts.filterLabel': 'Filter keyboard shortcuts',
+  // src: docs/design/mockups/shortcuts.html (footer)
+  'shortcuts.typingNote': 'Single-letter keys pause automatically while typing.',
+  // src: no design copy; V1 (empty filter result)
+  'shortcuts.noMatches': 'No shortcuts match “{query}”',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descTools': 'Pen / Highlighter / Eraser',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descToolsMore': 'Lasso / Shapes / Text box',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descPreviousTool': 'Switch back to previous tool',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descRadial': 'Open radial palette',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descWidth': 'Decrease / Increase width',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descPresets': 'Favorite presets 1–9',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descTextFormat': 'Bold / Italic / Underline',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descUndoRedo': 'Undo / Redo',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descClipboard': 'Cut / Copy / Paste',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descDuplicateDelete': 'Duplicate / Delete',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descZoom': 'Zoom in / out / Fit width',
+  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
+  'shortcuts.descPages': 'Previous / Next page',
+  // src: docs/design/screens/12-help-splash.md §1.1; docs/PRD.md §6.3
+  'shortcuts.descMatches': 'Next / Previous match',
+  // src: docs/design/screens/12-help-splash.md §1.1; docs/PRD.md §6.3
+  'shortcuts.descFocus': 'Focus mode',
+  // src: docs/design/screens/04-selection-objects.md (Arrow keys nudge selected objects 1 pt)
+  'shortcuts.descNudge': 'Nudge 1 pt',
+  // src: docs/design/screens/04-selection-objects.md (Shift + Arrow nudges 10 pt)
+  'shortcuts.descNudgeFar': 'Nudge 10 pt',
+  // src: docs/PRD.md §6.1
+  'shortcuts.catTouch': 'Touch',
+  // src: docs/PRD.md §6.2
+  'shortcuts.catPencil': 'Apple Pencil',
+  // src: docs/PRD.md §6.1
+  'shortcuts.touchTap2': '2-finger tap',
+  // src: docs/PRD.md §6.1
+  'shortcuts.touchTap3': '3-finger tap',
+  // src: docs/PRD.md §6.1
+  'shortcuts.touchHold': '2- or 3-finger hold',
+  // src: docs/PRD.md §6.1
+  'shortcuts.touchHoldAction': 'Repeat undo or redo',
+  // src: docs/PRD.md §6.1
+  'shortcuts.touchPinch': '2-finger pinch',
+  // src: docs/PRD.md §6.1
+  'shortcuts.touchPinchAction': 'Zoom (a fast pinch-in fits the width)',
+  // src: docs/PRD.md §6.1
+  'shortcuts.touchDrag2': '2-finger drag',
+  // src: docs/PRD.md §6.1
+  'shortcuts.touchDrag2Action': 'Scroll the page',
+  // src: docs/PRD.md §6.1
+  'shortcuts.touchDrag1': '1-finger drag',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (empty-canvas double-tap)
+  'shortcuts.touchDoubleTap1': 'Double-tap empty paper',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (fit width, or back to the previous zoom)
+  'shortcuts.touchDoubleTap1Action': 'Zoom in or fit width',
+  // src: docs/PRD.md §6.1 (P1, default Off)
+  'shortcuts.touchTap4': '4-finger tap',
+  // src: docs/PRD.md §6.2
+  'shortcuts.pencilScribble': 'Scribble over ink',
+  // src: docs/PRD.md §6.2
+  'shortcuts.pencilScribbleAction': 'Erase it',
+  // src: docs/PRD.md §6.2
+  'shortcuts.pencilHold': 'Draw and hold',
+  // src: docs/PRD.md §6.2
+  'shortcuts.pencilHoldAction': 'Snap to a shape or straight line',
+  // src: docs/PRD.md §6.2
+  'shortcuts.pencilHover': 'Hover (supported iPads)',
+  // src: docs/PRD.md §6.2
+  'shortcuts.pencilHoverAction': 'Preview the nib or eraser',
+  // src: docs/PRD.md §6.2
+  'shortcuts.pencilDoubleTap': 'Double-tap (Apple Pencil 2, Pro)',
+  // src: docs/PRD.md §6.2
+  'shortcuts.pencilSqueeze': 'Squeeze (Apple Pencil Pro)',
+  // src: docs/design/mockups/shortcuts.html (Space keycap)
+  'shortcuts.keySpace': 'Space',
+  // src: no design copy; V1 (PageUp keycap; docs/PRD.md §6.3 names the key)
+  'shortcuts.keyPageUp': 'Page Up',
+  // src: no design copy; V1 (PageDown keycap; docs/PRD.md §6.3 names the key)
+  'shortcuts.keyPageDown': 'Page Down',
+  // src: docs/design/screens/11-settings.md §2.3 (Double option of the 2-finger tap)
+  'shortcuts.touchDoubleTap2': '2-finger double-tap',
+  // src: docs/design/screens/11-settings.md §2.3 (Double option of the 3-finger tap)
+  'shortcuts.touchDoubleTap3': '3-finger double-tap',
+  // endregion B12
 } as const;

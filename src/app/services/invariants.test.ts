@@ -15,8 +15,6 @@ import {
 import { createWebBridge, type WebBridgeWindow } from '@/platform/web';
 import { createFakeBridge } from '@/platform/testing';
 import {
-  BLOB_TOUCHED_GRACE_MS,
-  BLOB_UNREF_RETENTION_MS,
   DB_VERSION,
   type DocsMessage,
   getPersistence,
@@ -27,6 +25,7 @@ import {
   type StoreName,
   type TxOptions,
 } from '@/storage';
+import { BLOB_TOUCHED_GRACE_MS, BLOB_UNREF_RETENTION_MS } from '@/storage/blobGc';
 import { UNLOAD_STASH_PREFIX, UNLOAD_STASH_RECOVERY_WAIT_MS } from '@/storage/docStore';
 import {
   createFakeClock,
@@ -42,10 +41,10 @@ import { resetStatusStore, statusStore } from '../status';
 import {
   createAppServices,
   createAppServicesWithRuntime,
-  formatNenFileName,
   notifyServicesFirstRender,
   resolveExportTarget,
 } from './index';
+import { formatNenFileName } from './exportNotebook';
 
 describe('B2w Invariants (D1, D7, D8, E4), lifecycle flushes, blobPins, canCollect & dispose order', () => {
   it('D1: save slice is never "saved" before the ops transaction commits', async () => {
