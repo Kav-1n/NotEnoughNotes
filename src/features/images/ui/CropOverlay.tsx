@@ -456,7 +456,7 @@ function Session({
           const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
           const at = buttons.findIndex((b) => b === event.target);
           if (at < 0) return;
-          let next = at;
+          let next: number;
           if (event.key === 'ArrowRight' || event.key === 'ArrowDown')
             next = (at + 1) % buttons.length;
           else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {

@@ -41,7 +41,7 @@ function setup(
     store: {} as never,
     docStore: {} as never,
     model: {} as never,
-    blobStore: { get: (s) => Promise.resolve(blobs.get(s) ?? null) } as never,
+    blobStore: { get: (s: string) => Promise.resolve(blobs.get(s) ?? null) } as never,
     scheduler: {
       inContact: false,
       enqueue: (task: Task) => {
@@ -137,7 +137,7 @@ describe('image item kind: render', () => {
     expect(s).toBeDefined();
   });
 
-  it('skips the tile render of the image being cropped', async () => {
+  it('skips the tile render of the image being cropped', () => {
     const s = setup();
     s.runtime.hosts.set(s.engine, { croppingItemId: () => 'i1', handleTap: () => false });
     expect(s.render(item())).toBe('done');
@@ -264,8 +264,8 @@ describe('images runtime', () => {
     s.runtime.cache.lookup('sha');
     await s.flush();
     expect(seen).toContain('sha');
-    s.bridge.setOnline?.(false);
-    s.bridge.setOnline?.(true);
+    s.bridge.emitOnline(false);
+    s.bridge.emitOnline(true);
     off();
     s.runtime.destroy();
   });

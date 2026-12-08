@@ -33,7 +33,7 @@ export interface ImagesRuntime {
 export function createImagesRuntime(deps: ImagesDeps): ImagesRuntime {
   const changes = createEmitter<string>();
   const codec = deps.codec ?? createBrowserCodec();
-  let online = typeof navigator === 'undefined' ? true : navigator.onLine;
+  let online = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
   const cache = createImageCache({
     blobStore: deps.blobStore,
     codec,

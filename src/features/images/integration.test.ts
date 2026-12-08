@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import * as Y from 'yjs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmitter } from '@/lib/emitter';
 import { createScheduler } from '@/lib/scheduler';
@@ -95,7 +94,7 @@ async function setup() {
     container,
     bridge,
     scheduler: createScheduler({ clock, frames }),
-    prefs: prefsOf(new Y.Doc({ guid: 'prefs' }), kit.model),
+    prefs: prefsOf(await docs.open(notebookDocId('prefs-host')), kit.model),
     tools: createToolRegistry(),
     backgrounds: createBackgroundRegistry(),
     items: createItemKindRegistry(),
@@ -449,7 +448,6 @@ describe('images integration (real engine)', () => {
     await h.insert();
     await h.s.deps.actions.invoke('image.crop', ACTX);
     h.controller().commit();
-    const top = h.engine.history.top;
     await h.s.deps.actions.invoke('image.crop', ACTX);
     h.controller().nudge('e', 'ArrowLeft', true);
     h.controller().commit();

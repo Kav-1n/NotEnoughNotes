@@ -53,11 +53,12 @@ describe('browser codec', () => {
       vi.fn(() => Promise.reject(new Error('unsupported'))),
     );
     const drawImage = vi.fn();
+    const revoke = vi.fn();
     const created = { width: 0, height: 0, getContext: () => ({ drawImage }) };
     vi.stubGlobal('document', { createElement: () => created });
     vi.stubGlobal(
       'URL',
-      Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }),
+      Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: revoke }),
     );
     vi.stubGlobal(
       'Image',
@@ -74,7 +75,7 @@ describe('browser codec', () => {
     expect(out.width).toBe(32);
     expect(out.height).toBe(24);
     expect(drawImage).toHaveBeenCalled();
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:x');
+    expect(revoke).toHaveBeenCalledWith('blob:x');
     expect(() => {
       out.close();
     }).not.toThrow();
