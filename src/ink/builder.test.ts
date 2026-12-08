@@ -586,6 +586,8 @@ describe('createOutlineBuilder', () => {
       pointerType: 'pen',
       twistSeen: false,
     });
+    expect(pencil.current().points).toHaveLength(0);
+    expect(pencil.peek([]).points).toHaveLength(0);
     pencil.push([reading(0, 0, 0), reading(30, 0, 8)]);
     expect(pencil.peek([reading(40, 0, 16)]).points.length).toBeGreaterThan(0);
     expect(pencil.current().bodyContours).toBe(1);

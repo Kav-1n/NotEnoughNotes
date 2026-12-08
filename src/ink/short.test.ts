@@ -208,7 +208,8 @@ describe('short pencil strokes (C1, B1p)', () => {
         }
       }
     }
-    // The grain shows at every width that has room for it (none at 1 pt).
+    // At 1 pt upright holes can fit (capsule radius up to 0.081 pt), but these short 0° and −45°
+    // strokes at (100, 100) hit no hole cell, so the 1 pt row stays solid; 8 pt shows grain.
     expect(worst.get(1)?.fill).toBe(1);
     expect(worst.get(8)?.fill).toBeLessThan(1);
   }, 300_000);
