@@ -244,27 +244,38 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
           toolsUiStore.openDockPopover(pointToAnchor(ctx.point));
         },
       }),
-      services.actions.register({
-        id: 'preset.saveCurrent',
-        group: 'presets',
-        title: t('toolOptions.presetAdd'),
-        icon: 'plus',
-        enabled: () => !engine.getSnapshot('status').readOnly,
-        run: (ctx) => {
-          const fromBar =
-            ctx.source === 'toolbar' &&
-            typeof document !== 'undefined' &&
-            document.activeElement?.closest('[role="toolbar"]') !== null;
-          saveCurrentPreset(fromBar);
-        },
-      }),
     ];
 
     return () => {
       runtime?.setClearPageConfirm(null);
       for (const cleanup of cleanups.reverse()) cleanup();
     };
-  }, [engine, saveCurrentPreset, services]);
+  }, [engine, services]);
+
+  const isHighlighter = engine.getSnapshot('tool').activeId === 'highlighter';
+
+  // Register preset.saveCurrent separately so toggling highlighter invalidates actions.list()
+  // immediately while the getter keeps action.title synchronous before effects flush (Kavin, 2026-12-08).
+  useEffect(() => {
+    return services.actions.register({
+      id: 'preset.saveCurrent',
+      group: 'presets',
+      get title(): string {
+        return engine.getSnapshot('tool').activeId === 'highlighter'
+          ? t('toolOptions.presetAddHighlighter')
+          : t('toolOptions.presetAdd');
+      },
+      icon: 'plus',
+      enabled: () => !engine.getSnapshot('status').readOnly,
+      run: (ctx) => {
+        const fromBar =
+          ctx.source === 'toolbar' &&
+          typeof document !== 'undefined' &&
+          document.activeElement?.closest('[role="toolbar"]') !== null;
+        saveCurrentPreset(fromBar);
+      },
+    });
+  }, [engine, isHighlighter, saveCurrentPreset, services]);
 
   // Flush debounced tools.state on pagehide and visibilitychange to hidden (B3-fix nit 17).
   useEffect(() => {

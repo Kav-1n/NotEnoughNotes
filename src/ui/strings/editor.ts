@@ -537,6 +537,8 @@ export const editorStrings = {
   // region U2
   // src: docs/design/components.md §1.3
   'toolOptions.presetAdd': 'Save current pen as preset',
+  // src: docs/design/components.md §1.3 (Kavin, 2026-12-08)
+  'toolOptions.presetAddHighlighter': 'Save current highlighter as preset',
   // src: docs/design/components.md §1.3
   'toolOptions.presetAriaLabel': '{name}: {pen}, {color}, {width}',
   // src: docs/task-specs/reviews/U2-fix.md ruling 2

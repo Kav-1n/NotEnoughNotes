@@ -556,6 +556,10 @@
 }
 
 /* MoreMenu rows */
+.moreStatusRow:empty {
+  display: none;
+}
+
 .moreZoomRow {
   display: flex;
   align-items: center;

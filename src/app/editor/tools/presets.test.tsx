@@ -3,7 +3,7 @@
  * `preset.saveCurrent` action, and ToolbarCapsule filled/add slot rendering.
  */
 import { useEffect, useState } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '@/ui/strings/registerEditor';
 import { createActionRegistry } from '@/engine/actions';
@@ -55,6 +55,7 @@ const WIDTH_FOR_K: Readonly<Record<number, number>> = {
 };
 
 afterEach(() => {
+  cleanup();
   toolsUiStore.reset();
   resetToasts();
 });
@@ -658,5 +659,303 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
       toolsInstalled.destroy();
       await handle.dispose();
     }
+  });
+
+  it('switches preset.saveCurrent title and bar add well aria-label live when toggling highlighter (Kavin, 2026-12-08)', async () => {
+    const handle = await createTestServices();
+    let activeId: ToolId = 'ballpoint';
+    const listeners = new Map<string, Set<() => void>>();
+    const emit = (topic: string): void => {
+      for (const fn of listeners.get(topic) ?? []) fn();
+    };
+    const installed = installTools({
+      tools: {
+        register: () => () => undefined,
+        get: () => undefined,
+        ids: () => [],
+        subscribe: () => () => undefined,
+        activeId: () => activeId,
+        select: (id) => {
+          activeId = id;
+          return true;
+        },
+      },
+      actions: handle.services.actions,
+      history: {} as never,
+      hit: {} as never,
+      overlay: {} as never,
+      wet: {} as never,
+      camera: {} as never,
+      pages: {
+        currentId: () => null,
+        page: () => null,
+        pageAt: () => null,
+        edit: () => null,
+      } as never,
+      prefs: handle.services.prefs.accessor,
+      device: {
+        oneFingerMode: 'scroll',
+        hoverPreview: true,
+        handedness: 'right',
+        penSeen: false,
+        markPenSeen: () => undefined,
+        subscribe: () => () => undefined,
+        edgeProtection: 'bottom',
+        palm: {},
+      },
+      ids: handle.services.ids,
+      hlc: handle.services.hlc,
+      clock: handle.services.clock,
+      strings: {
+        pageUnavailable: 'Unavailable',
+        undo: 'Undo',
+        redo: 'Redo',
+        none: 'None',
+        zoomIn: 'Zoom in',
+        zoomOut: 'Zoom out',
+        zoomFit: 'Fit',
+        zoom100: '100%',
+        pageNext: 'Next',
+        pagePrev: 'Prev',
+        canvasLabel: 'Canvas',
+        pageInkLabel: 'Ink',
+        strokeLabel: 'Stroke',
+        pageLabel: () => '1/1',
+        undoAnnounce: () => 'Undid',
+        redoAnnounce: () => 'Redid',
+        historyTyping: 'Typing',
+        pen: 'Pen',
+        ballpoint: 'Ballpoint',
+        fountain: 'Fountain',
+        fineliner: 'Fineliner',
+        highlighter: 'Highlighter',
+        eraser: 'Eraser',
+        shapes: 'Shapes',
+        previousTool: 'Previous',
+        toggleEraser: 'Toggle eraser',
+        widthDecrease: 'Decrease',
+        widthIncrease: 'Increase',
+        nextPreset: 'Next',
+        clearPage: 'Clear',
+        eraseLabel: 'Erase',
+        shapeLabel: 'Shape',
+        applyPreset: (n) => `Preset ${String(n)}`,
+      },
+      status: { readOnly: () => false },
+      emit,
+      select: (id) => {
+        activeId = id;
+        emit('tool');
+        return true;
+      },
+      activeId: () => activeId,
+    });
+    if (!installed) throw new Error('installTools returned null');
+    const toolsInstalled = installed;
+
+    const fakeEngine = {
+      getSnapshot: (topic: string) => {
+        if (topic === 'tool') return { activeId, previousId: null };
+        if (topic === 'toolSettings') return toolsInstalled.settings.snapshot();
+        return { mounted: true, readOnly: false, localEditCount: 0, pageUnavailable: false };
+      },
+      subscribe: (topic: string, fn: () => void) => {
+        let set = listeners.get(topic);
+        if (!set) {
+          set = new Set();
+          listeners.set(topic, set);
+        }
+        set.add(fn);
+        return () => {
+          set.delete(fn);
+        };
+      },
+    } as unknown as Engine;
+
+    function LiveCapsuleHarness() {
+      const [, setTick] = useState(0);
+      useEffect(() => {
+        const bump = (): void => {
+          setTick((n) => n + 1);
+        };
+        const offActions = handle.services.actions.subscribe(bump);
+        const offSettings = fakeEngine.subscribe('toolSettings', bump);
+        bump();
+        return () => {
+          offActions();
+          offSettings();
+        };
+      }, []);
+
+      const { items } = toolbarItems(handle.services.actions, {
+        mounted: true,
+        toolSettings: toolsInstalled.settings.snapshot(),
+      });
+      const layout = overflowFor(1366, items);
+
+      return (
+        <ServicesProvider services={handle.services}>
+          <OverlayHost>
+            <ToolsUiOverlay
+              engine={fakeEngine}
+              notebookId="nb1"
+              widthClass="regular"
+              hand="right"
+            />
+            <ToolbarCapsule entries={layout.center} onActivate={() => undefined} />
+          </OverlayHost>
+        </ServicesProvider>
+      );
+    }
+
+    try {
+      render(<LiveCapsuleHarness />);
+
+      // Default pen active -> pen label
+      expect(handle.services.actions.get('preset.saveCurrent')?.title).toBe(
+        'Save current pen as preset',
+      );
+      expect(handle.services.actions.list().find((a) => a.id === 'preset.saveCurrent')?.title).toBe(
+        'Save current pen as preset',
+      );
+      const penWell = screen.getByRole('button', { name: 'Save current pen as preset' });
+      expect(penWell.getAttribute('title')).toBe('Save current pen as preset');
+
+      // Switch to highlighter -> label switches immediately without remounting
+      await act(async () => {
+        await handle.services.actions.invoke('tool.select:highlighter', {
+          screen: 'editor',
+          source: 'toolbar',
+        });
+      });
+      expect(handle.services.actions.get('preset.saveCurrent')?.title).toBe(
+        'Save current highlighter as preset',
+      );
+      expect(handle.services.actions.list().find((a) => a.id === 'preset.saveCurrent')?.title).toBe(
+        'Save current highlighter as preset',
+      );
+      const hlWell = screen.getByRole('button', { name: 'Save current highlighter as preset' });
+      expect(hlWell.getAttribute('title')).toBe('Save current highlighter as preset');
+
+      // Switch to eraser -> non-highlighter keeps pen label
+      await act(async () => {
+        await handle.services.actions.invoke('tool.select:eraser', {
+          screen: 'editor',
+          source: 'toolbar',
+        });
+      });
+      expect(handle.services.actions.get('preset.saveCurrent')?.title).toBe(
+        'Save current pen as preset',
+      );
+
+      // Switch back to pen -> pen label restored
+      await act(async () => {
+        await handle.services.actions.invoke('tool.select:pen', {
+          screen: 'editor',
+          source: 'toolbar',
+        });
+      });
+      expect(handle.services.actions.get('preset.saveCurrent')?.title).toBe(
+        'Save current pen as preset',
+      );
+      const restoredWell = screen.getByRole('button', { name: 'Save current pen as preset' });
+      expect(restoredWell.getAttribute('title')).toBe('Save current pen as preset');
+    } finally {
+      toolsInstalled.destroy();
+      await handle.dispose();
+    }
+  });
+
+  it('orders the add row first in More presets while keeping bar order unchanged (Kavin, 2026-12-08)', () => {
+    const actions = createActionRegistry();
+    actions.register({
+      id: 'tool.select:pen',
+      group: 'tools',
+      title: 'Pen',
+      enabled: () => true,
+      run: () => undefined,
+    });
+    actions.register({
+      id: 'preset.saveCurrent',
+      group: 'presets',
+      title: 'Save current pen as preset',
+      icon: 'plus',
+      enabled: () => true,
+      run: () => undefined,
+    });
+    for (let n = 1; n <= 9; n++) {
+      actions.register({
+        id: `preset.apply:${String(n)}`,
+        group: 'presets',
+        title: `Apply preset ${String(n)}`,
+        enabled: () => true,
+        run: () => undefined,
+      });
+    }
+    const presets = [makePreset(1), makePreset(2), makePreset(3)];
+    const { items } = toolbarItems(actions, {
+      mounted: true,
+      toolSettings: {
+        activeId: 'ballpoint',
+        previousId: null,
+        penType: 'ballpoint',
+        styles: {},
+        presets,
+        customColors: [],
+      },
+    });
+
+    // 1366 pt bar: filled presets come before the add slot (unchanged)
+    const barLayout = overflowFor(1366, items);
+    const barPresetIds = barLayout.center
+      .filter((e) => e.kind === 'item' && PRESET_SLOTS.includes(e.item.slot))
+      .map((e) => (e.kind === 'item' ? e.item.id : ''));
+    expect(barPresetIds).toEqual([
+      'preset.apply:1',
+      'preset.apply:2',
+      'preset.apply:3',
+      'preset.saveCurrent',
+    ]);
+
+    // 375 pt More: add row appears before Preset 1..3
+    const compactLayout = overflowFor(375, items);
+    const { unmount } = render(
+      <MoreMenu
+        open
+        compact
+        onClose={() => undefined}
+        items={compactLayout.moreItems}
+        onActivate={() => undefined}
+      />,
+    );
+    const compactMenuItems = screen.getAllByRole('menuitem').map((el) => el.textContent);
+    const addIdx375 = compactMenuItems.findIndex((txt) =>
+      txt.includes('Save current pen as preset'),
+    );
+    const p1Idx375 = compactMenuItems.findIndex((txt) => txt.includes('Preset 1'));
+    const p2Idx375 = compactMenuItems.findIndex((txt) => txt.includes('Preset 2'));
+    const p3Idx375 = compactMenuItems.findIndex((txt) => txt.includes('Preset 3'));
+    expect(addIdx375).toBeGreaterThanOrEqual(0);
+    expect(p1Idx375).toBe(addIdx375 + 1);
+    expect(p2Idx375).toBe(addIdx375 + 2);
+    expect(p3Idx375).toBe(addIdx375 + 3);
+    unmount();
+
+    // 776 pt overflow (k=2, P=3): bar has Preset 1 & 2; More has add row before Preset 3
+    const midLayout = overflowFor(776, items);
+    render(
+      <MoreMenu
+        open
+        compact={false}
+        onClose={() => undefined}
+        items={midLayout.moreItems}
+        onActivate={() => undefined}
+      />,
+    );
+    const midMenuItems = screen.getAllByRole('menuitem').map((el) => el.textContent);
+    const addIdx776 = midMenuItems.findIndex((txt) => txt.includes('Save current pen as preset'));
+    const p3Idx776 = midMenuItems.findIndex((txt) => txt.includes('Preset 3'));
+    expect(addIdx776).toBeGreaterThanOrEqual(0);
+    expect(p3Idx776).toBe(addIdx776 + 1);
   });
 });

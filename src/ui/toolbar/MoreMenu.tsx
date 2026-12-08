@@ -96,6 +96,21 @@ function toMenuItem(
   };
 }
 
+function orderMorePresets(items: readonly ToolbarItem[]): ToolbarItem[] {
+  const addIdx = items.findIndex((it) => it.presetKind === 'add');
+  if (addIdx === -1) return [...items];
+  const firstPresetIdx = items.findIndex(
+    (it) => it.presetKind === 'filled' || it.presetKind === 'add',
+  );
+  if (firstPresetIdx === -1 || firstPresetIdx >= addIdx) return [...items];
+  const next = [...items];
+  const [addItem] = next.splice(addIdx, 1);
+  if (addItem) {
+    next.splice(firstPresetIdx, 0, addItem);
+  }
+  return next;
+}
+
 function buildGroups(
   items: readonly ToolbarItem[],
   extraItems: readonly MoreRowItem[],
@@ -103,7 +118,7 @@ function buildGroups(
   anchorRect: AnchorRect,
   onFind?: () => void,
 ): ContextMenuGroup[] {
-  const tools = items.filter((it) => inferGroup(it) === 'tools');
+  const tools = orderMorePresets(items.filter((it) => inferGroup(it) === 'tools'));
   const page = items.filter((it) => inferGroup(it) === 'page');
   const share = items.filter((it) => inferGroup(it) === 'share');
 
@@ -226,7 +241,11 @@ export function MoreMenu({
         detent="medium"
         compact
       >
-        {statusRow ? <div data-more-status-row="true">{statusRow}</div> : null}
+        {statusRow ? (
+          <div data-more-status-row="true" className={styles.moreStatusRow}>
+            {statusRow}
+          </div>
+        ) : null}
         <ContextMenu
           open
           inline

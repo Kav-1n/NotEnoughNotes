@@ -85,6 +85,11 @@
   min-height: 0;
 }
 
+.sheetCompact .sheetBody {
+  padding: var(--space-3);
+  gap: var(--space-3);
+}
+
 .sheetFoot {
   padding-block: var(--space-3);
   padding-inline: var(--space-5);

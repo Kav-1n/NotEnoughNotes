@@ -63,7 +63,23 @@ test('[TOOL-2] preset slots collapse, save up to 4 with keyboard focus hand-off,
   // 0 presets: exactly one add slot, correctly labelled; zero filled preset buttons
   const addSlots = page.getByRole('button', { name: 'Save current pen as preset', exact: true });
   await expect(addSlots).toHaveCount(1);
+  await expect(addSlots.first()).toHaveAttribute('title', 'Save current pen as preset');
   expect(await page.locator('[data-preset-kind="filled"]').count()).toBe(0);
+
+  // Kavin answer 1: switching to Highlighter immediately updates the add well label and tooltip
+  await page.getByRole('button', { name: 'Highlighter', exact: true }).click();
+  const hlAddSlots = page.getByRole('button', {
+    name: 'Save current highlighter as preset',
+    exact: true,
+  });
+  await expect(hlAddSlots).toHaveCount(1);
+  await expect(hlAddSlots.first()).toHaveAttribute('title', 'Save current highlighter as preset');
+  await expect(addSlots).toHaveCount(0);
+
+  // Switching back to Pen restores the pen label immediately
+  await page.getByRole('button', { name: 'Pen', exact: true }).click();
+  await expect(addSlots).toHaveCount(1);
+  await expect(hlAddSlots).toHaveCount(0);
 
   // Verify 44x44 target on add slot
   const addBox = await addSlots.first().boundingBox();
@@ -240,7 +256,7 @@ test('[TOOL-2] at 375 pt compact width, one-line More rows, visible toast confir
   await expect(toast).toBeVisible();
   await expect(toast).toContainText('Already saved as preset 1');
 
-  // Seed 2 more presets (total 3) -> add row is reachable by scrolling in More; apply preset 2 through More
+  // Seed 2 more presets (total 3) -> add row comes first in the presets group and is fully in view without scrolling
   await page.evaluate(() => {
     const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
     const acc = nen?.services?.services.prefs.accessor;
@@ -248,11 +264,26 @@ test('[TOOL-2] at 375 pt compact width, one-line More rows, visible toast confir
     acc?.setPreset('c-p3', { tool: 4, color: '#FCE87AFF', width: 16.0, stabiliser: 0 });
   });
   await page.getByRole('button', { name: 'More options', exact: true }).click();
-  await moreAdd.scrollIntoViewIfNeeded();
   await expect(moreAdd).toBeVisible();
-  // Nit 8: verify the scrolled add row's bounding box lies inside its scroller's bounding box
+  // Kavin answer 2 + re-check nit 3: add row is first in the presets run and fully visible without scrolling
+  const menuTexts375 = await page
+    .getByRole('menu', { name: 'More options' })
+    .getByRole('menuitem')
+    .allTextContents();
+  const addIdx = menuTexts375.findIndex((txt) => txt.includes('Save current pen as preset'));
+  const p1Idx = menuTexts375.findIndex((txt) => txt.includes('Preset 1'));
+  const p2Idx = menuTexts375.findIndex((txt) => txt.includes('Preset 2'));
+  const p3Idx = menuTexts375.findIndex((txt) => txt.includes('Preset 3'));
+  expect(addIdx).toBeGreaterThanOrEqual(0);
+  expect(p1Idx).toBe(addIdx + 1);
+  expect(p2Idx).toBe(addIdx + 2);
+  expect(p3Idx).toBe(addIdx + 3);
+  await expect(moreAdd).toBeInViewport({ ratio: 1 });
   const addBoxInScroller = await moreAdd.boundingBox();
-  const scrollerBox = await page.getByRole('menu', { name: 'More options' }).boundingBox();
+  const scrollerBox = await page
+    .getByRole('menu', { name: 'More options' })
+    .locator('..')
+    .boundingBox();
   expect(addBoxInScroller).not.toBeNull();
   expect(scrollerBox).not.toBeNull();
   if (addBoxInScroller && scrollerBox) {
@@ -261,6 +292,20 @@ test('[TOOL-2] at 375 pt compact width, one-line More rows, visible toast confir
       scrollerBox.y + scrollerBox.height + 1,
     );
   }
+
+  // Kavin answer 1 at 375 pt: switching to Highlighter updates the More add row label immediately
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Highlighter', exact: true }).click();
+  await page.getByRole('button', { name: 'More options', exact: true }).click();
+  const moreAddHighlighter = page.getByRole('menuitem', {
+    name: 'Save current highlighter as preset',
+    exact: true,
+  });
+  await expect(moreAddHighlighter).toHaveCount(1);
+  await expect(moreAddHighlighter).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Pen', exact: true }).click();
+  await page.getByRole('button', { name: 'More options', exact: true }).click();
 
   // Ruling 4: At 375 pt, 3 presets, 200% root font size -> every preset label has width > 0,
   // no non-preset row truncates (scrollWidth <= clientWidth), and every row is >= 44 pt tall.
