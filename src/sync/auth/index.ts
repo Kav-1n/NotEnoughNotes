@@ -36,10 +36,15 @@ export type {
 } from './redirect';
 export {
   createActivityTracker,
+  createRenewalScheduler,
   HIDDEN_FOR_MS,
   IDLE_FOR_MS,
   isSafeMoment,
+  nextSafeMomentAt,
   RENEW_BEFORE_EXPIRY_MS,
+  RENEWAL_RETRY_MS,
+  RENEWAL_TIMER_MAX_MS,
+  RENEWAL_TIMER_MIN_MS,
   safeMomentInput,
   silentBudgetAllows,
   SILENT_RENEWAL_BUDGET_MS,
@@ -49,6 +54,10 @@ export type {
   ActivitySnapshot,
   ActivityTracker,
   IdleSource,
+  RenewalAuth,
+  RenewalInputs,
+  RenewalScheduler,
+  RenewalSchedulerDeps,
   RenewalWork,
   SafeMomentInput,
 } from './renewal';

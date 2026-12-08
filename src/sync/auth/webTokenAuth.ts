@@ -20,7 +20,9 @@ import {
   isSafeMoment,
   safeMomentInput,
   silentBudgetAllows,
+  type ActivityTracker,
   type IdleSource,
+  type RenewalInputs,
   type RenewalWork,
 } from './renewal';
 import type { AuthAccount, AuthProvider, AuthState } from './types';
@@ -69,6 +71,11 @@ export interface WebTokenAuthDeps {
   /** Overrides the safe-moment rule (the SP1a check page passes `() => true`). */
   readonly safeMoment?: (() => boolean) | undefined;
   /**
+   * The activity tracker to read (the app shares one with the renewal scheduler, so both judge the same moment);
+   * the caller owns and disposes it. Without it the provider tracks `idle` and `visibility` itself.
+   */
+  readonly activity?: ActivityTracker | undefined;
+  /**
    * Boot step 2's result. A silent attempt that came back `login_required`, `interaction_required` or
    * `consent_required` leaves the stored token in `reconnect` (ADR-0004 §13.1) until a new token arrives.
    */
@@ -87,8 +94,8 @@ export interface WebTokenAuth extends AuthProvider {
   confirmAccount(): Promise<boolean>;
   /** The S7/S8 problem found by the last `verify()`, if any. */
   problem(): AuthProblem | null;
-  /** Inputs of the renewal scheduler: stored token expiry and the last silent attempt (no token). */
-  renewal(): { readonly expiresAt: number | null; readonly lastSilentAt: number | null };
+  /** Inputs of the renewal scheduler: stored token expiry, the last silent attempt, a failed silent answer. */
+  renewal(): RenewalInputs;
   /** Re-reads `meta` (another tab or an e2e hook changed it). */
   reload(): Promise<void>;
   dispose(): void;
@@ -208,7 +215,9 @@ export function createWebTokenAuth(deps: WebTokenAuthDeps): WebTokenAuth {
   /** The stored token a failed silent attempt left behind: it stays `reconnect` and is never re-verified. */
   let reconnectToken: string | null = null;
 
-  const tracker = createActivityTracker({ clock, idle: deps.idle, visibility: deps.visibility });
+  const tracker =
+    deps.activity ?? createActivityTracker({ clock, idle: deps.idle, visibility: deps.visibility });
+  const ownsTracker = deps.activity === undefined;
   const diagnostic = (id: string): void => {
     try {
       deps.onDiagnostic?.(id);
@@ -507,6 +516,12 @@ export function createWebTokenAuth(deps: WebTokenAuthDeps): WebTokenAuth {
     } catch {
       diagnostic('auth.reloadFailed');
     }
+    if (currentRecord()?.accessToken === reconnectToken) {
+      // Google already answered `login_required`/`interaction_required`/`consent_required` for this token (and no
+      // other tab stored a new one): a silent retry would only bounce again, so Reconnect waits for a tap.
+      toReconnect();
+      return 'unavailable';
+    }
     const hint = account?.email ?? null;
     const safe = deps.safeMoment ?? defaultSafeMoment;
     if (
@@ -611,7 +626,11 @@ export function createWebTokenAuth(deps: WebTokenAuthDeps): WebTokenAuth {
       return Promise.resolve(true);
     },
     problem: () => problem,
-    renewal: () => ({ expiresAt: current?.expiresAt ?? null, lastSilentAt }),
+    renewal: () => ({
+      expiresAt: current?.expiresAt ?? null,
+      lastSilentAt,
+      silentFailed: current !== null && current.accessToken === reconnectToken,
+    }),
     async reload() {
       await ready;
       await load();
@@ -619,7 +638,9 @@ export function createWebTokenAuth(deps: WebTokenAuthDeps): WebTokenAuth {
     dispose() {
       disposed = true;
       offOnline();
-      tracker.dispose();
+      if (ownsTracker) {
+        tracker.dispose();
+      }
       listeners.clear();
     },
   };

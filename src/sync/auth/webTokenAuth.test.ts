@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Clock } from '@/lib/clock';
 import { openLocalStore, type LocalStore } from '@/storage';
+import { createFakeClock } from '@/test/data/fakeClock';
 import { createIsolatedIdb } from '@/test/data/idb';
 import { createTestIdleGate } from '@/test/idle';
 import { DRIVE_SCOPE } from '../drive/client';
+import { createClockTimers, createFakeOnline, createFakeVisibility } from '../testing/fakes';
 import { GOOGLE_REVOKE_URL, GOOGLE_USERINFO_URL } from './origins';
 import {
   AUTH_META_KEY,
@@ -10,7 +13,13 @@ import {
   loadAuthRedirectRecord,
   type AuthRedirectResult,
 } from './redirect';
-import { SILENT_RENEWAL_BUDGET_MS } from './renewal';
+import {
+  RENEW_BEFORE_EXPIRY_MS,
+  SILENT_RENEWAL_BUDGET_MS,
+  createActivityTracker,
+  createRenewalScheduler,
+  type ActivityTracker,
+} from './renewal';
 import {
   buildAuthorizeUrl,
   createAuthState,
@@ -77,6 +86,8 @@ async function setup(
     online?: boolean;
     hash?: string;
     redirectResult?: AuthRedirectResult;
+    activity?: ActivityTracker;
+    clock?: Clock;
   } = {},
 ): Promise<Setup> {
   const store = options.store ?? (await openStore());
@@ -106,7 +117,7 @@ async function setup(
       requests.push(request);
       return respond(request);
     },
-    clock: { now: () => now },
+    clock: options.clock ?? { now: () => now },
     timers: {
       setTimeout: (callback, ms) => setTimeout(callback, ms),
       clearTimeout: (handle) => {
@@ -138,6 +149,7 @@ async function setup(
     beforeLeave,
     ...(options.safe !== undefined ? { safeMoment: options.safe } : {}),
     ...(options.redirectResult !== undefined ? { redirectResult: options.redirectResult } : {}),
+    ...(options.activity !== undefined ? { activity: options.activity } : {}),
     onDiagnostic: (id) => diagnostics.push(id),
   });
   auths.push(auth);
@@ -508,6 +520,111 @@ describe('createWebTokenAuth: renewSilently()', () => {
     });
     await stale.auth.verify();
     expect(stale.auth.state().status).toBe('verified');
+  });
+});
+
+describe('createWebTokenAuth: renewal inputs and the shared tracker', () => {
+  it('reports expiry, the last attempt and a failed silent answer, never a token', async () => {
+    const healthy = await setup({ auth: { verified: true }, binding: ACCOUNT });
+    expect(healthy.auth.renewal()).toEqual({
+      expiresAt: NOW + 3_600_000,
+      lastSilentAt: null,
+      silentFailed: false,
+    });
+    const failed = await setup({
+      auth: { verified: true },
+      binding: ACCOUNT,
+      redirectResult: { handled: true, outcome: 'login_required', mode: 'silent' },
+    });
+    expect(failed.auth.renewal()).toEqual({
+      expiresAt: NOW + 3_600_000,
+      lastSilentAt: null,
+      silentFailed: true,
+    });
+    const signedOut = await setup();
+    expect(signedOut.auth.renewal()).toEqual({
+      expiresAt: null,
+      lastSilentAt: null,
+      silentFailed: false,
+    });
+  });
+
+  it("never retries silently once Google asked for the user, but adopts another tab's token", async () => {
+    const s = await setup({
+      auth: { verified: true },
+      binding: ACCOUNT,
+      safe: () => true,
+      redirectResult: { handled: true, outcome: 'interaction_required', mode: 'silent' },
+    });
+    await expect(s.auth.renewSilently()).resolves.toBe('unavailable');
+    expect(s.auth.state()).toEqual({ status: 'reconnect', account: ACCOUNT });
+    expect(s.assigned).toEqual([]);
+    expect(s.flush).not.toHaveBeenCalled();
+    await put(s.store, AUTH_META_KEY, {
+      accessToken: 'ya29.other-tab',
+      expiresAt: NOW + 7_200_000,
+      scopes: [DRIVE_SCOPE],
+      verified: true,
+    });
+    await expect(s.auth.renewSilently()).resolves.toBe('renewed');
+    expect(s.auth.state()).toEqual({ status: 'verified', account: ACCOUNT });
+    expect(s.auth.renewal().silentFailed).toBe(false);
+  });
+
+  it('judges the moment with a shared tracker and leaves it running on dispose', async () => {
+    const clock = createFakeClock(NOW, 0);
+    const idle = createTestIdleGate(false);
+    const tracker = createActivityTracker({ clock, idle, visibility: createFakeVisibility(true) });
+    const s = await setup({
+      auth: { verified: true, expiresAt: NOW + 60_000 },
+      binding: ACCOUNT,
+      activity: tracker,
+      clock,
+    });
+    await expect(s.auth.renewSilently()).resolves.toBe('unavailable');
+    // Busy since the cold start, then idle with no input since: "just visible" holds.
+    idle.setIdle(true);
+    await expect(s.auth.renewSilently()).resolves.toBe('navigating');
+    expect(params(s.assigned[0]).get('prompt')).toBe('none');
+    s.auth.dispose();
+    const seen = vi.fn();
+    tracker.subscribe(seen);
+    idle.setIdle(false);
+    expect(seen).toHaveBeenCalledTimes(1);
+    tracker.dispose();
+  });
+
+  it('renews at the safe moment the scheduler finds (scheduler and provider together)', async () => {
+    const clock = createFakeClock(NOW, 0);
+    const tracker = createActivityTracker({
+      clock,
+      idle: createTestIdleGate(true),
+      visibility: createFakeVisibility(true),
+    });
+    const s = await setup({ auth: { verified: true }, binding: ACCOUNT, activity: tracker, clock });
+    const scheduler = createRenewalScheduler({
+      clock,
+      timers: createClockTimers(clock),
+      online: createFakeOnline(true),
+      activity: tracker,
+      auth: s.auth,
+      work: () => ({ pendingChanges: 1, pendingFiles: 0, lastSyncAt: NOW }),
+      subscribeWork: () => () => undefined,
+    });
+    expect(scheduler.nextCheckAt()).toBe(NOW + 3_600_000 - RENEW_BEFORE_EXPIRY_MS);
+    clock.advance(3_600_000 - RENEW_BEFORE_EXPIRY_MS - 1);
+    expect(s.assigned).toEqual([]);
+    clock.advance(1);
+    await vi.waitFor(() => {
+      expect(s.assigned).toHaveLength(1);
+    });
+    expect(params(s.assigned[0]).get('prompt')).toBe('none');
+    expect(s.flush).toHaveBeenCalledTimes(1);
+    expect((await loadAuthRedirectRecord(s.store)).lastSilentAt).toBe(
+      NOW + 3_600_000 - RENEW_BEFORE_EXPIRY_MS,
+    );
+    scheduler.dispose();
+    tracker.dispose();
   });
 });
 
