@@ -877,8 +877,8 @@ describe('C1 rules 6 and 7: B5 box routing and keyboard dedupe', () => {
     closest: (sel: string) =>
       sel.includes('contenteditable')
         ? {}
-        : sel === '.text-layer'
-          ? { dataset: { itemId }, closest: () => null }
+        : sel === '.text-layer [data-item-id]'
+          ? { dataset: { itemId } }
           : null,
   });
 
