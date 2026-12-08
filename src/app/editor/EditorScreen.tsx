@@ -49,6 +49,7 @@ function NotebookEditor({
     const isActive = () => active;
     let session: MountedEditor | undefined;
     let disposeHooks: (() => void) | undefined;
+    let unsubscribeTools: (() => void) | undefined;
     showOpening(false);
     const loading = window.setTimeout(() => {
       if (active) showOpening(true);
@@ -86,6 +87,8 @@ function NotebookEditor({
       session = mountEngine({ services, notebookId, pageId, container, announce });
       const current = session;
       mounted.current = current;
+      // Tool settings change outside the action registry (B3 swaps its own in at mount): slots re-read them.
+      unsubscribeTools = current.engine.subscribe('toolSettings', refresh);
       setEditor(current);
       void current.ready.then(
         () => {
@@ -115,6 +118,7 @@ function NotebookEditor({
       refreshActions();
       refreshEntry();
       refreshHand();
+      unsubscribeTools?.();
       mounted.current = null;
       void stop(true).catch((error: unknown) => {
         console.error('[editor] failed to close notebook', error);
@@ -124,7 +128,9 @@ function NotebookEditor({
 
   const { items, more } = toolbarItems(services.actions);
   const status = editor?.engine.getSnapshot('status');
-  const slotProps = editor ? { engine: editor.engine, notebookId } : null;
+  // Slot fills mount only against an installed engine, never the stub state before `docs.open` settles.
+  const slotProps =
+    editor && status?.mounted === true ? { engine: editor.engine, notebookId } : null;
   function activate(id: string, rect: AnchorRect): void {
     if (id === 'back') {
       router.navigate({ kind: 'library' });

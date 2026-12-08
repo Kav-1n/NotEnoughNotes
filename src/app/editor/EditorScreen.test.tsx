@@ -18,6 +18,10 @@ const sessions: FakeSession[] = [];
 const mountCalls: Record<string, unknown>[] = [];
 let pageUnavailable = false;
 let closeResult: () => Promise<void> = () => Promise.resolve();
+let readyResult: () => Promise<void> = () => Promise.resolve();
+let engineMounted = true;
+let toolStyles: Record<string, unknown> = { ballpoint: {} };
+const engineListeners = new Map<string, Set<() => void>>();
 
 vi.mock('./mountEngine', () => ({
   mountEngine(options: Record<string, unknown>) {
@@ -27,10 +31,20 @@ vi.mock('./mountEngine', () => ({
         getSnapshot: (topic: string) =>
           topic === 'viewport'
             ? { zoom: 1.5, fitWidth: true, topPt: 0 }
-            : { mounted: true, readOnly: false, localEditCount: 0, pageUnavailable },
+            : topic === 'toolSettings'
+              ? { styles: toolStyles }
+              : { mounted: engineMounted, readOnly: false, localEditCount: 0, pageUnavailable },
+        subscribe: (topic: string, listener: () => void) => {
+          const listeners = engineListeners.get(topic) ?? new Set<() => void>();
+          engineListeners.set(topic, listeners);
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
       } as unknown as Engine,
       runtime: { camera: { zoom: () => 1.5 }, footer: document.createElement('div') },
-      ready: Promise.resolve(),
+      ready: readyResult(),
       close: vi.fn(() => closeResult()),
     };
     sessions.push(session);
@@ -69,6 +83,10 @@ beforeEach(async () => {
   mountCalls.length = 0;
   pageUnavailable = false;
   closeResult = () => Promise.resolve();
+  readyResult = () => Promise.resolve();
+  engineMounted = true;
+  toolStyles = { ballpoint: {} };
+  engineListeners.clear();
   handle = await createTestServices();
   services = handle.services;
   services.library.accessor.create({ id: 'nb1', title: 'Geometry' });
@@ -223,5 +241,55 @@ describe('EditorScreen', () => {
     expect(set).toHaveBeenCalledWith('editor.lastView', { nb9: view });
     expect(navigate).toHaveBeenCalledWith({ kind: 'library' }, { replace: true });
     expect(services.device.get('editor.lastView')).toEqual({ nb9: view });
+  });
+
+  it('mounts slot fills only once the engine reports mounted (B1b-fix ruling 10)', async () => {
+    engineMounted = false;
+    let open = (): void => undefined;
+    readyResult = () =>
+      new Promise<void>((resolve) => {
+        open = resolve;
+      });
+    registerSlotFill('editor.overlay', {
+      id: 'test-overlay',
+      Component: () => <span data-testid="overlay-fill" />,
+    });
+    registerSlotFill('editor.columnFooter', {
+      id: 'test-footer',
+      Component: () => <span data-testid="footer-fill" />,
+    });
+    render(screenFor());
+    await act(() => Promise.resolve());
+    expect(sessions).toHaveLength(1);
+    expect(screen.queryByTestId('overlay-fill')).toBeNull();
+    expect(sessions[0]?.runtime.footer.querySelector('[data-testid="footer-fill"]')).toBeNull();
+    engineMounted = true;
+    await act(async () => {
+      open();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('overlay-fill')).toBeTruthy();
+    expect(sessions[0]?.runtime.footer.querySelector('[data-testid="footer-fill"]')).not.toBeNull();
+  });
+
+  it('re-renders slot fills on the engine toolSettings topic until unmount (B1b-fix ruling 10)', async () => {
+    registerSlotFill('editor.overlay', {
+      id: 'test-tools',
+      Component: ({ engine }: { engine: Engine }) => (
+        <span data-testid="tools-fill">
+          {Object.keys(engine.getSnapshot('toolSettings').styles).join(',')}
+        </span>
+      ),
+    });
+    const view = render(screenFor());
+    await act(() => Promise.resolve());
+    expect(screen.getByTestId('tools-fill').textContent).toBe('ballpoint');
+    toolStyles = { ballpoint: {}, highlighter: {} };
+    act(() => {
+      for (const listener of engineListeners.get('toolSettings') ?? []) listener();
+    });
+    expect(screen.getByTestId('tools-fill').textContent).toBe('ballpoint,highlighter');
+    view.unmount();
+    expect(engineListeners.get('toolSettings')?.size).toBe(0);
   });
 });
