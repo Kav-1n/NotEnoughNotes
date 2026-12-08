@@ -260,3 +260,33 @@ export function dropFiles(
     },
   );
 }
+
+/** Counts `navigator.clipboard.read()` calls; when `image` is given, `read()` answers with that image. */
+export function stubSystemClipboard(page: Page, image: TestImage | null): Promise<void> {
+  return page.evaluate(
+    (img) => {
+      const g = globalThis as unknown as {
+        __clipReads: number;
+        navigator: { clipboard: object };
+        ClipboardItem: new (data: Record<string, unknown>) => unknown;
+        Blob: new (parts: unknown[], init: { type: string }) => unknown;
+      };
+      g.__clipReads = 0;
+      const read = (): Promise<unknown[]> => {
+        g.__clipReads += 1;
+        if (img === null) return Promise.resolve([]);
+        const bytes = Uint8Array.from(atob(img.b64), (c) => c.charCodeAt(0));
+        const blob = new g.Blob([bytes], { type: img.mimeType });
+        return Promise.resolve([new g.ClipboardItem({ [img.mimeType]: blob })]);
+      };
+      Object.defineProperty(g.navigator.clipboard, 'read', { value: read, configurable: true });
+    },
+    image === null
+      ? null
+      : { b64: image.buffer.toString('base64'), mimeType: image.mimeType, name: image.name },
+  );
+}
+
+export function clipboardReadCount(page: Page): Promise<number> {
+  return page.evaluate(() => (globalThis as unknown as { __clipReads?: number }).__clipReads ?? 0);
+}

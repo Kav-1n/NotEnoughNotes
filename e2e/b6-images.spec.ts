@@ -5,6 +5,7 @@ import { setColorScheme } from './support/media.ts';
 import { shot } from './support/shot.ts';
 import {
   blobBytes,
+  clipboardReadCount,
   deleteStoredBlob,
   dropFiles,
   expectImageCount,
@@ -12,9 +13,10 @@ import {
   insertViaPicker,
   makeImage,
   pasteFiles,
+  stubSystemClipboard,
 } from './support/images.ts';
 import { invokeAction, selectionSnapshot } from './support/selection.ts';
-import { viewportBox } from './support/text.ts';
+import { insertBoxAt, selectTextTool, viewportBox } from './support/text.ts';
 import { expect, test } from './support/test.ts';
 
 function pxOf(px: unknown): { w: number; h: number } {
@@ -224,3 +226,141 @@ for (const width of [320, 507, 1024, 1366]) {
     });
   }
 }
+
+test('[IMG-1] paste onto a focused text box adds an image beside it; the text stays and no inline image appears', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await selectTextTool(page);
+  const editable = await insertBoxAt(page, 200, 200);
+  await page.keyboard.type('Meeting notes');
+  await pasteFiles(page, [await makeImage(page)]);
+  await expectImageCount(page, 1);
+  await expect(editable).toHaveText('Meeting notes');
+  await expect(page.locator('.text-layer img')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expectImageCount(page, 0);
+});
+
+test('[IMG-1] dropping an image onto a text box adds it beside the box without touching the text', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await selectTextTool(page);
+  const editable = await insertBoxAt(page, 200, 200);
+  await page.keyboard.type('Keep me');
+  const box = await editable.boundingBox();
+  if (box === null) throw new Error('no box');
+  const prevented = await dropFiles(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, [
+    await makeImage(page),
+  ]);
+  expect(prevented).toBe(true);
+  await expectImageCount(page, 1);
+  await expect(editable).toHaveText('Keep me');
+  await expect(page.locator('.text-layer img')).toHaveCount(0);
+});
+
+test('[IMG-1] menu Paste after a copy uses the internal copy and never reads the system clipboard', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await insertViaPicker(page, [await makeImage(page)]);
+  await expectImageCount(page, 1);
+  await stubSystemClipboard(page, null);
+  expect(await invokeAction(page, 'edit.copy', undefined, 'menu')).toBe(true);
+  expect(await invokeAction(page, 'edit.paste', undefined, 'menu')).toBe(true);
+  await expectImageCount(page, 2);
+  expect(await clipboardReadCount(page)).toBe(0);
+  const [a, b] = await imageItems(page);
+  expect(b?.blob).toBe(a?.blob);
+});
+
+test('[IMG-1] menu Paste with an image on the system clipboard inserts it', async ({ page }) => {
+  await openEditor(page);
+  await stubSystemClipboard(page, await makeImage(page, { color: '#3a7bd5' }));
+  expect(await invokeAction(page, 'edit.paste', undefined, 'menu')).toBe(true);
+  await expectImageCount(page, 1);
+  expect(await clipboardReadCount(page)).toBe(1);
+});
+
+test('[IMG-1] the context-menu Insert image lands at the pressed point', async ({ page }) => {
+  await openEditor(page);
+  const v = await viewportBox(page);
+  const at = async (dx: number, dy: number): Promise<void> => {
+    const chooser = page.waitForEvent('filechooser');
+    const done = invokeAction(page, 'image.insert', undefined, 'menu', {
+      x: v.x + dx,
+      y: v.y + dy,
+    });
+    await (await chooser).setFiles([await makeImage(page)]);
+    await done;
+  };
+  await at(150, 150);
+  await expectImageCount(page, 1);
+  await at(450, 350);
+  await expectImageCount(page, 2);
+  const [first, second] = await imageItems(page);
+  if (first === undefined || second === undefined) throw new Error('need two');
+  expect(second.frame.x).toBeGreaterThan(first.frame.x);
+  expect(second.frame.y).toBeGreaterThan(first.frame.y);
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`[IMG-2] the crop mask stays translucent under reduced transparency (${scheme})`, async ({
+    page,
+  }) => {
+    await setColorScheme(page, scheme);
+    await openEditor(page);
+    await page.evaluate(() => {
+      (
+        globalThis as unknown as {
+          document: { documentElement: { setAttribute(k: string, v: string): void } };
+        }
+      ).document.documentElement.setAttribute('data-reduce-transparency', 'true');
+    });
+    await insertViaPicker(page, [await makeImage(page)]);
+    await expectImageCount(page, 1);
+    await invokeAction(page, 'image.crop');
+    await expect(page.getByTestId('image-crop-frame')).toBeVisible();
+    const alpha = await page.evaluate(() => {
+      const g = globalThis as unknown as {
+        document: { querySelector(s: string): unknown };
+        getComputedStyle(el: unknown): { backgroundColor: string };
+      };
+      const mask = g.document.querySelector('[data-testid="image-crop-stage"] > div');
+      const bg = g.getComputedStyle(mask).backgroundColor;
+      const m = /rgba?\(([^)]+)\)|color\(srgb ([^)]+)\)/.exec(bg);
+      const parts = (m?.[1] ?? m?.[2] ?? '').split(/[ ,/]+/).filter((x) => x !== '');
+      return parts.length >= 4 ? Number(parts[3]) : 1;
+    });
+    expect(alpha).toBeGreaterThan(0);
+    expect(alpha).toBeLessThan(1);
+  });
+}
+
+test('[IMG-2] while cropping only the crop bar shows: no selection bar; resizing 1024 to 320 keeps it in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await openEditor(page);
+  await insertViaPicker(page, [await makeImage(page, { width: 600, height: 400 })]);
+  await expectImageCount(page, 1);
+  await expect(page.getByRole('toolbar', { name: 'Selection actions' })).toBeVisible();
+  await invokeAction(page, 'image.crop');
+  const bar = page.getByTestId('image-crop-bar');
+  await expect(bar).toBeVisible();
+  await expect(page.getByRole('toolbar', { name: 'Selection actions' })).toHaveCount(0);
+  await expect(page.getByRole('toolbar', { name: 'Crop image' })).toHaveCount(1);
+  for (const width of [768, 507, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect
+      .poll(async () => {
+        const b = await bar.boundingBox();
+        if (b === null) return false;
+        return b.x >= 0 && b.x + b.width <= width && b.y >= 0 && b.y + b.height <= 800;
+      })
+      .toBe(true);
+  }
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('toolbar', { name: 'Selection actions' })).toBeVisible();
+});
