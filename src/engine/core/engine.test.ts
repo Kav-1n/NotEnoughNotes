@@ -2,7 +2,14 @@
 import fc from 'fast-check';
 import * as Y from 'yjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { encodeStroke, OUTLINE_FILL_RULE } from '@/ink';
+import {
+  createOutlineBuilder,
+  encodeStroke,
+  OUTLINE_FILL_RULE,
+  strokeBounds,
+  TOOL,
+  type OutlineBuilder,
+} from '@/ink';
 import { createEmitter } from '@/lib/emitter';
 import { createScheduler } from '@/lib/scheduler';
 import { notebookDocId, notebookOf, pageDocId, pageOf, prefsOf } from '@/model';
@@ -12,6 +19,7 @@ import { makeStroke } from '@/test/ink/fixtures';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createActionRegistry } from '../actions';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
+import { installGestures } from '../gestures';
 import type { RawPointerKind, Router } from '../input/router';
 import {
   createBackgroundRegistry,
@@ -20,15 +28,130 @@ import {
   createStrokeFilterRegistry,
   createToolRegistry,
 } from '../registries';
-import type { EngineDeps, EngineExtensionContext, Point } from '../types';
+import { installSelection } from '../selection';
+import { installTools } from '../tools';
+import type {
+  Engine,
+  EngineDeps,
+  EngineExtensionContext,
+  Point,
+  SelectionApi,
+  ToolFactory,
+  ToolId,
+  ToolPointer,
+  ToolRegistry,
+  Unsubscribe,
+} from '../types';
+import { createDefaultToolSettings, DEFAULT_TOOL_ID, emptySelection } from './defaults';
 import { createEngine, engineRuntime } from './engine';
+
+// Stand-ins for the B3, B3s and B12 installs. Like B1b's stubs they install nothing, so the core tests never run a
+// tool, selection or gesture implementation (their owners may not edit this file); a test replaces one with
+// `mockImplementationOnce` and reads the env the engine hands it.
+vi.mock(import('../tools'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  installTools: vi.fn(() => null),
+}));
+vi.mock(import('../selection'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  installSelection: vi.fn(() => null),
+}));
+vi.mock(import('../gestures'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  installGestures: vi.fn(() => null),
+}));
 
 afterEach(() => {
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
-async function setup() {
+/**
+ * A small pen registered as the default tool (B1b-fix ruling 1.6), so no core test imports a shipped tool: wet ink
+ * from the outline builder on every move, one stroke through the stroke-end filters and `pages.edit` on lift.
+ */
+const fixturePen: ToolFactory = (ctx) => {
+  const contacts = new Map<number, { readonly pageId: string; readonly builder: OutlineBuilder }>();
+  const draw = (pageId: string, builder: OutlineBuilder, p: ToolPointer) => {
+    const { color } = ctx.settings.style(DEFAULT_TOOL_ID);
+    const paint = { color, tool: TOOL.ballpoint };
+    ctx.wet.draw(pageId, builder.peek(p.predicted), paint, builder.dirtyBounds());
+  };
+  const drop = (pointerId: number) => {
+    contacts.delete(pointerId);
+    if (contacts.size === 0) ctx.wet.clear();
+  };
+  return {
+    onPointerDown(p) {
+      const builder = createOutlineBuilder({
+        tool: TOOL.ballpoint,
+        style: ctx.settings.style(DEFAULT_TOOL_ID),
+        pointerType: p.pointerType,
+        twistSeen: p.twistSeen,
+      });
+      contacts.set(p.pointerId, { pageId: p.pageId, builder });
+      builder.push(p.samples);
+      draw(p.pageId, builder, p);
+    },
+    onPointerMove(p) {
+      const c = contacts.get(p.pointerId);
+      if (c === undefined) return;
+      c.builder.push(p.samples);
+      draw(c.pageId, c.builder, p);
+    },
+    onPointerUp(p) {
+      const c = contacts.get(p.pointerId);
+      if (c === undefined) return;
+      c.builder.push(p.samples);
+      try {
+        if (c.builder.sampleCount === 0 || ctx.readOnly()) return;
+        const { stroke } = c.builder.finish({ createdAt: ctx.hlc.now() });
+        const bounds = strokeBounds(stroke);
+        if (ctx.strokeEnd.run({ pageId: c.pageId, toolId: DEFAULT_TOOL_ID, data: stroke, bounds }))
+          return;
+        ctx.pages.edit(c.pageId, ctx.strings.strokeLabel, (page) => {
+          page.setStroke(ctx.ids.newId(), encodeStroke(stroke), 'local');
+        });
+      } finally {
+        drop(p.pointerId);
+      }
+    },
+    onPointerCancel(p) {
+      drop(p.pointerId);
+    },
+    cursor: () => ({ css: 'crosshair' }),
+    deactivate() {
+      contacts.clear();
+      ctx.wet.clear();
+    },
+  };
+};
+
+/** A registry whose methods read `this`, as a class instance's do: the engine must call them on the registry. */
+class ClassToolRegistry implements ToolRegistry {
+  private readonly inner = createToolRegistry();
+  register(id: ToolId, factory: ToolFactory): Unsubscribe {
+    return this.inner.register(id, factory);
+  }
+  ids(): ToolId[] {
+    return this.inner.ids();
+  }
+  get(id: ToolId): ToolFactory | undefined {
+    return this.inner.get(id);
+  }
+  subscribe(cb: () => void): Unsubscribe {
+    return this.inner.subscribe(cb);
+  }
+}
+
+interface SetupOptions {
+  /** Registers `fixturePen` as the default tool (default `true`). */
+  readonly fixture?: boolean;
+  /** The tool registry (default `createToolRegistry()`). */
+  readonly tools?: ToolRegistry;
+}
+
+async function setup(options: SetupOptions = {}) {
   const clock = createFakeClock();
   const frames = createManualFrames();
   const docs = createMemoryDocs();
@@ -49,6 +172,8 @@ async function setup() {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
     recorder as unknown as CanvasRenderingContext2D,
   );
+  const tools = options.tools ?? createToolRegistry();
+  if (options.fixture !== false) tools.register(DEFAULT_TOOL_ID, fixturePen);
   const deps: EngineDeps = {
     ...kit,
     docs,
@@ -57,7 +182,7 @@ async function setup() {
     bridge,
     scheduler: createScheduler({ clock, frames }),
     prefs: prefsOf(new Y.Doc({ guid: 'prefs' }), kit.model),
-    tools: createToolRegistry(),
+    tools,
     backgrounds: createBackgroundRegistry(),
     items: createItemKindRegistry(),
     extensions: createEngineExtensionRegistry(),
@@ -522,5 +647,265 @@ describe('engine integration', () => {
     expect(pageOf(doc, s.kit.model).strokeIds()).toHaveLength(0);
     s.docs.release(pageDocId(s.page.id));
     expect(engine.getSnapshot('status').localEditCount).toBe(0);
+  });
+});
+
+describe('active tool (B1b-fix ruling 1)', () => {
+  function startedRouter(s: Awaited<ReturnType<typeof setup>>, engine: Engine) {
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    return { runtime, router, event: drawPointer(router, point) };
+  }
+
+  it('keeps the tool an install restored and builds it once, with the installed settings and selection', async () => {
+    const s = await setup({ fixture: false });
+    const fallback = vi.fn(fixturePen);
+    const restored = vi.fn(fixturePen);
+    s.deps.tools.register(DEFAULT_TOOL_ID, fallback);
+    const settings = createDefaultToolSettings();
+    const selection: SelectionApi = { ...emptySelection };
+    const seen: unknown[] = [];
+    vi.mocked(installTools).mockImplementationOnce((env) => {
+      env.tools.register('restored', restored);
+      seen.push(env.tools.activeId(), env.tools.select('missing'), env.tools.select('restored'));
+      seen.push(env.tools.activeId());
+      return { settings, destroy: () => undefined };
+    });
+    vi.mocked(installSelection).mockImplementationOnce(() => ({
+      selection,
+      destroy: () => undefined,
+    }));
+    const engine = s.make();
+    await s.mount(engine);
+    expect(seen).toEqual([null, false, true, 'restored']);
+    expect(engine.getSnapshot('tool').activeId).toBe('restored');
+    expect(fallback).not.toHaveBeenCalled();
+    expect(restored).toHaveBeenCalledTimes(1);
+    expect(restored.mock.lastCall?.[0].settings).toBe(settings);
+    expect(restored.mock.lastCall?.[0].selection).toBe(selection);
+    const { runtime, event } = startedRouter(s, engine);
+    event('down', 0, 0, 1);
+    event('move', 20, 10, 1);
+    event('up', 40, 20, 0);
+    expect(runtime.pages.page(s.page.id)?.strokeIds()).toHaveLength(1);
+    await engine.destroy();
+  });
+
+  it('selects the default tool only once the installs and extensions have run', async () => {
+    const s = await setup();
+    const during: (ToolId | null)[] = [];
+    s.deps.extensions.register('probe', (ctx) => {
+      during.push(ctx.tools.activeId());
+      return { destroy: () => undefined };
+    });
+    const engine = s.make();
+    await s.mount(engine);
+    expect(during).toEqual([null]);
+    expect(engine.getSnapshot('tool').activeId).toBe(DEFAULT_TOOL_ID);
+    await engine.destroy();
+  });
+
+  it('keeps a tool an extension selected while the engine mounted', async () => {
+    const s = await setup();
+    s.deps.tools.register('other', fixturePen);
+    s.deps.extensions.register('chooser', (ctx) => {
+      ctx.tools.select('other');
+      return { destroy: () => undefined };
+    });
+    const engine = s.make();
+    await s.mount(engine);
+    expect(engine.getSnapshot('tool').activeId).toBe('other');
+    await engine.destroy();
+  });
+
+  it('hands one tool registry, with the active tool, to every install env and extension context', async () => {
+    const registry = new ClassToolRegistry();
+    const s = await setup({ tools: registry });
+    let extensionTools: EngineExtensionContext['tools'] | undefined;
+    s.deps.extensions.register('probe', (ctx) => {
+      extensionTools = ctx.tools;
+      return { destroy: () => undefined };
+    });
+    const engine = s.make();
+    await s.mount(engine);
+    const tools = vi.mocked(installTools).mock.lastCall?.[0].tools;
+    if (tools === undefined) throw new Error('installTools did not run');
+    const apis = [
+      tools,
+      vi.mocked(installSelection).mock.lastCall?.[0].tools,
+      vi.mocked(installGestures).mock.lastCall?.[0].tools,
+      extensionTools,
+    ];
+    for (const api of apis) expect(api).toBe(tools);
+    // The registry methods reach the registry itself (its methods read `this`).
+    const changed = vi.fn();
+    const unsubscribe = tools.subscribe(changed);
+    const unregister = tools.register('other', fixturePen);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(tools.ids()).toEqual([DEFAULT_TOOL_ID, 'other']);
+    expect(tools.get('other')).toBe(fixturePen);
+    expect(registry.get('other')).toBe(fixturePen);
+    let next: ToolId = 'other';
+    for (const api of apis) {
+      expect(api?.select(next)).toBe(true);
+      expect(api?.activeId()).toBe(next);
+      expect(engine.getSnapshot('tool').activeId).toBe(next);
+      next = next === 'other' ? DEFAULT_TOOL_ID : 'other';
+    }
+    unregister();
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(registry.get('other')).toBeUndefined();
+    unsubscribe();
+    await engine.destroy();
+  });
+
+  it('leaves no tool active without a default factory, ignores pen input, and offers the pen once one registers', async () => {
+    const s = await setup({ fixture: false });
+    const engine = s.make();
+    await s.mount(engine);
+    const { runtime, router, event } = startedRouter(s, engine);
+    expect(engine.getSnapshot('tool').activeId).toBeNull();
+    const context = { screen: 'editor', source: 'toolbar' } as const;
+    const pen = s.deps.actions.get('tool.select:ballpoint');
+    expect(pen?.enabled(context)).toBe(false);
+    const fills = s.recorder.calls('fill').length;
+    event('down', 0, 0, 1);
+    event('move', 20, 10, 1);
+    event('up', 40, 20, 0);
+    expect(s.recorder.calls('fill')).toHaveLength(fills);
+    expect(runtime.pages.page(s.page.id)?.strokeIds()).toEqual([]);
+    expect(router.liveTokens).toBe(0);
+    const changed = vi.fn();
+    const unsubscribe = s.deps.actions.subscribe(changed);
+    s.deps.tools.register(DEFAULT_TOOL_ID, fixturePen);
+    expect(changed).toHaveBeenCalled();
+    expect(pen?.enabled(context)).toBe(true);
+    expect(await s.deps.actions.invoke('tool.select:ballpoint', context)).toBe(true);
+    expect(engine.getSnapshot('tool').activeId).toBe(DEFAULT_TOOL_ID);
+    expect(pen?.checked?.(context)).toBe(true);
+    unsubscribe();
+    await engine.destroy();
+  });
+
+  it('falls back to the default when a restored tool fails to start, and keeps the active tool on a failed select', async () => {
+    const s = await setup();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    s.deps.tools.register('broken', () => {
+      throw new Error('tool failed');
+    });
+    vi.mocked(installTools).mockImplementationOnce((env) => {
+      env.tools.select('broken');
+      return null;
+    });
+    const engine = s.make();
+    await s.mount(engine);
+    expect(engine.getSnapshot('tool').activeId).toBe(DEFAULT_TOOL_ID);
+    expect(error).toHaveBeenCalledWith(
+      '[engine] tool failed to start',
+      'broken',
+      expect.any(Error),
+    );
+    const tools = vi.mocked(installTools).mock.lastCall?.[0].tools;
+    expect(tools?.select('broken')).toBe(false);
+    expect(tools?.activeId()).toBe(DEFAULT_TOOL_ID);
+    await engine.destroy();
+  });
+});
+
+describe('renderSelection (B1b-fix ruling 3)', () => {
+  /** Two pages on screen, the top one current, and stroke `picked` on the lower one. */
+  async function twoPages(selection?: SelectionApi) {
+    const s = await setup();
+    s.notebook.pages.create({ id: 'lower' });
+    if (selection) {
+      vi.mocked(installSelection).mockImplementationOnce(() => ({
+        selection,
+        destroy: () => undefined,
+      }));
+    }
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const env = vi.mocked(installSelection).mock.lastCall?.[0];
+    if (!runtime || !env) throw new Error('Engine did not start');
+    const render = (ids: readonly string[], scale: number) => env.renderSelection(ids, scale);
+    // Zoom out about the viewport's top-left corner: the top page stays current and the lower page comes on screen.
+    runtime.camera.setZoom(runtime.camera.fitWidthZoom() * 0.5, { x: 20, y: 30 });
+    for (let i = 0; i < 12; i += 1) {
+      await Promise.resolve();
+      s.frames.step();
+    }
+    s.frames.flushAll({ maxFrames: 30 });
+    expect(runtime.pages.currentId()).toBe(s.page.id);
+    expect(runtime.camera.toClient('lower', { x: 0, y: 0 })?.y).toBeLessThan(30 + 800);
+    const written = runtime.pages.edit('lower', 'Stroke', (page) => {
+      page.setStroke('picked', encodeStroke(makeStroke({ x: [10, 40], y: [20, 50] })));
+    });
+    expect(written).not.toBeNull();
+    return { s, engine, render };
+  }
+
+  /** `toBlob` that holds the callback, as a browser does while it encodes. */
+  function holdEncodes() {
+    const encodes: { canvas: HTMLCanvasElement; done: BlobCallback }[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+      this: HTMLCanvasElement,
+      done: BlobCallback,
+    ) {
+      encodes.push({ canvas: this, done });
+    });
+    return encodes;
+  }
+
+  it("renders the selection's page, not the current one, and frees the canvas only once encoded", async () => {
+    const owned: SelectionApi = {
+      ...emptySelection,
+      get: () => ({ empty: false, pageId: 'lower', strokeIds: ['picked'], itemIds: [] }),
+    };
+    const { s, engine, render } = await twoPages(owned);
+    const encodes = holdEncodes();
+    s.recorder.reset();
+    const image = render(['picked'], 2);
+    const encode = encodes[0];
+    if (encode === undefined) throw new Error('The image was not encoded');
+    // The lower page's stroke was drawn, and the canvas keeps its pixels while `toBlob` reads them.
+    expect(s.recorder.calls('fill').length).toBeGreaterThan(0);
+    expect(encode.canvas.width).toBeGreaterThan(0);
+    expect(encode.canvas.height).toBeGreaterThan(0);
+    encode.done(new Blob(['png'], { type: 'image/png' }));
+    await expect(image).resolves.toBeInstanceOf(Blob);
+    expect([encode.canvas.width, encode.canvas.height]).toEqual([0, 0]);
+    await engine.destroy();
+  });
+
+  it('finds the open page that holds the ids when the selection names no page', async () => {
+    const { s, engine, render } = await twoPages();
+    const encodes = holdEncodes();
+    s.recorder.reset();
+    const image = render(['picked'], 1);
+    expect(s.recorder.calls('fill').length).toBeGreaterThan(0);
+    const encode = encodes[0];
+    if (encode === undefined) throw new Error('The image was not encoded');
+    expect(encode.canvas.width).toBeGreaterThan(0);
+    encode.done(null);
+    await expect(image).rejects.toThrow('Unable to encode the selection image');
+    expect([encode.canvas.width, encode.canvas.height]).toEqual([0, 0]);
+    await engine.destroy();
+  });
+
+  it('frees the canvas and rejects when encoding throws', async () => {
+    const { engine, render } = await twoPages();
+    const canvases: HTMLCanvasElement[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+      this: HTMLCanvasElement,
+    ) {
+      canvases.push(this);
+      throw new Error('The canvas is tainted');
+    });
+    await expect(render(['picked'], 1)).rejects.toThrow('The canvas is tainted');
+    expect(canvases.map((canvas) => [canvas.width, canvas.height])).toEqual([[0, 0]]);
+    await engine.destroy();
   });
 });

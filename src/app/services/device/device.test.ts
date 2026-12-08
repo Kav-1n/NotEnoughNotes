@@ -28,7 +28,7 @@ const EXPECTED_B2W_KEYS: readonly DeviceSettingKey[] = [
   'penSeen',
 ];
 
-const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B14']);
+const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B9', 'B14']);
 
 const EXPECTED_OWNER_BLOCKS = [
   { id: 'B1b', mentions: ['editor.lastView'] },
@@ -51,13 +51,21 @@ const EXPECTED_OWNER_BLOCKS = [
   { id: 'B12', mentions: ['palm.fingerDrawTipShown', 'diagnostics.hud'] },
   { id: 'B13', mentions: ['B13'] },
   { id: 'B14', mentions: ['pwa.installDismissed', 'pwa.installRemindAfter'] },
+  { id: 'B3x', mentions: ['tape.lassoFilter', 'zoomBox.magnification', 'zoomBox.autoAdvance'] },
+  { id: 'B7', mentions: ['B7'] },
 ] as const;
 
-describe('src/app/services/device — keys.ts schema & 11 owner blocks', () => {
+describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
   it('declares the exact 13 B2w keys with ADR-0006 §2 / §10 defaults and ranges', () => {
+    // Filled owner blocks (B1b, B9, B14) append their own keys after B2w's thirteen.
     expect(Object.keys(DEVICE_KEY_SPECS)).toEqual([
       ...EXPECTED_B2W_KEYS,
       'editor.lastView',
+      'library.view',
+      'library.sort',
+      'library.sidebarCollapsed',
+      'library.recents',
+      'library.recoveredDismissed',
       'pwa.installDismissed',
       'pwa.installRemindAfter',
     ]);
@@ -80,7 +88,7 @@ describe('src/app/services/device — keys.ts schema & 11 owner blocks', () => {
     });
   });
 
-  it('contains all 11 empty, commented owner blocks in keys.ts with required key notes', () => {
+  it('contains all 13 owner blocks in keys.ts with required key notes', () => {
     const fs = getNodeFs();
     const path = getNodePath();
     const source = fs.readFileSync(
@@ -99,7 +107,7 @@ describe('src/app/services/device — keys.ts schema & 11 owner blocks', () => {
       if (!expected || !match) continue;
 
       const body = match[2] ?? '';
-      // Every line inside each owner block must be blank or a `//` comment (empty block).
+      // Every line inside a not-yet-filled owner block must be blank or a `//` comment.
       for (const line of body.split(/\r?\n/)) {
         const trimmed = line.trim();
         if (trimmed.length > 0 && !FILLED_OWNER_BLOCKS.has(expected.id)) {

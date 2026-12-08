@@ -33,6 +33,8 @@ palettes are B3's; B3s needs none of B3's code.
   §3.2; `components.md` D2.1, 2.3 and the global invariants; `tokens.md` §2; `iconography.md`; `ia.md` §8.
 - `docs/notes/A4x.md` follow-ups (transform measure, A4 F8, routed here); `D3-recheck.md` (nothing for B3s).
 - This spec's "Coordinator rulings (2026-12-07)" section, which lists the joint rulings with B3 and B12.
+- `reviews/B3s-fix.md` (2026-12-08): the coordinator's rulings on the B3s review; they amend items 1, 12, 13, 15,
+  16 and 18.
 - C1 (`docs/notes/server-handoff/ruling-C1-clipboard.md`; items 8 and 16 apply it in full); `B3x.md` items 5
   and 7 (named exceptions 4 and 5); `B6.md` items 3 and 6 (paste source, z-order rows).
 
@@ -55,14 +57,16 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
 1. **Selection state and pointer claims (`selection/state.ts`, `selection/claims.ts`; replaces B1b's stub,
    decision 7).** One selection per engine, on one page. Snapshot for the `selection` topic (immutable,
    reference-stable): `{ empty, pageId, strokeIds, itemIds, bounds (page pt), kinds, hasInk, shape: ShapeFit |
-   null, phase: 'idle' | 'lasso' | 'transform', filtersActive }`. `SelectionApi` (B1b's shipped type, seam 7) =
+   null, phase: 'idle' | 'lasso' | 'transform' | 'shape' | 'moveHere', filtersActive }` (B3s-fix ruling 2).
+   `SelectionApi` (B1b's shipped type, seam 7) =
    { `get()`, `set(selection)` (B1b's `SelectionSnapshot` `{ empty, pageId, strokeIds, itemIds }`), `clear()`,
    `toMeta()` → `{ pageId, strokeIds, itemIds }` for history meta, `restore(meta)` (drops ids that no longer
    exist), `subscribe(cb)`, `registerPasteSource(source: PasteSource)` (item 8) and
    `registerTapHandler(handler: (tap: TapEvent) => boolean)` (item 3), the last three returning `Unsubscribe` },
    with no pointer or hit-test members. Undo and redo restore
-   the selection from meta (ADR-0003 §7). Changing page, remote deletion of every selected id, or entering
-   read-only clears it. Selecting never writes the document and never adds history.
+   the selection from meta (ADR-0003 §7). Changing to a page other than the selection's page, remote deletion of
+   every selected id, or entering read-only clears it (B3s-fix ruling 8). Selecting never writes the document and
+   never adds history.
    **Pointer claims (J3).** B3s installs one interceptor through
    `SelectionEnv.setPointerInterceptor(fn: (p: ToolPointer) => PointerClaim | null)`. The router asks it first
    for every pen and mouse down, and for every 1-finger touch down that the palm shield lets through, in any
@@ -225,10 +229,13 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
     invokes. Each renders only when its id is registered; disabled ones are `aria-disabled`.
     `touch.longPress1` → `menu.context` is B12's default binding (ADR-0006 §3); B3s only registers.
 12. **Escape chain and keyboard (decision 4; 04 §5; J12).** `selection.cancel`: enabled only while `phase` is
-    `lasso` or `transform`; aborts with no history. `selection.clear`: enabled while a selection exists; clears and
-    announces `selection.cleared` politely, focus back to the canvas. Neither declares Escape. Arrow nudge 1 pt,
-    Shift+Arrow 10 pt, each nudge one `history.run` (key repeat coalesced into one entry per held key through
-    `history.group`). Each chord is declared by exactly one action; with no selection a nudge is disabled, and a
+    `lasso`, `transform`, `shape` or `moveHere`; aborts the active claim with no history and no announcement
+    (B3s-fix ruling 2). `selection.clear`: enabled while a selection exists; clears and announces
+    `selection.cleared` politely, focus back to the canvas. Neither declares Escape. Arrow nudge 1 pt, Shift+Arrow
+    10 pt, each nudge one `history.run`; key repeat is coalesced into one entry per held key through
+    `history.group`, which ends on that key's `keyup`, another chord, `blur`, `visibilitychange`, a selection
+    change or `NUDGE_GROUP_IDLE_MS` without a repeat (B3s-fix ruling 9). Each chord is declared by exactly one
+    action; with no selection a nudge is disabled, and a
     disabled match does nothing and does not call `preventDefault`, so the browser default runs. B12's keymap
     never runs bare navigation keys (arrows, Home, End, PageUp/PageDown, Space, Enter) while focus is inside a
     composite widget or a native input, so nudges never fight the toolbar's or the bar's roving focus.
@@ -236,7 +243,8 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
     next canvas tap, which invokes `selection.moveTo` with that tap as `ctx.point` and places the box's centre
     there (`selection.moveHerePrompt` announced); plus Move to page…. Scale: More → Size Stepper (percent, step
     `SIZE_STEP_PCT`). Rotate: More → Rotate 90° left/right (the snap angles of 04 §1). Vertex drag: tap a node,
-    then tap the target. All 44×44, all keyboard reachable.
+    then tap the target (B3s-fix ruling 7). All 44×44 and all keyboard reachable, except vertex editing, whose
+    keyboard path is deferred to Q2 (KNOWN_ISSUES).
 14. **Lasso options panel (03-tool-options §2.4).** Fills B1b's `editor.toolOptionsPanel` slot (`{ toolId,
     close() }`) for `lasso`: description, P1 filter switches Handwriting, Typed Text, Images (all on);
     Handwriting covers every stroke except tool 6 (tape strips, B3x item 7). Stored in the device key
@@ -246,8 +254,11 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
     its dot from that snapshot field. The Study Tape row is B3x's (named exception 5, B3x item 7): later, in
     `// B3x:` blocks, B3x adds the row after these three and its filter (device key `tape.lassoFilter`) to item
     2's lasso and to `filtersActive`.
-15. **Read-only (D4).** Lasso, tap-select, copy, Share as image work; every writing action reports `enabled`
-    false and its control is `aria-disabled`; handles and vertex nodes are not drawn and claim nothing.
+15. **Read-only (D4; B3s-fix ruling 8).** Entering read-only clears the selection. `edit.selectAll` (⌘A) selects,
+    and Copy and Share as image work on that selection; lasso and tap select do not work in read-only in v1 (the
+    router drops the interceptor; KNOWN_ISSUES). Every writing action reports `enabled` false and its control is
+    `disabled` or `aria-disabled`; handles and vertex nodes are not drawn, and the box, handles, vertex nodes and
+    move-here claim nothing.
 16. **Actions (decisions 3, 4, 6; ADR-0006 §5).** Engine ones register in `engine/selection/index.ts`, UI ones in
     the one app-wide registry (ARCH §6.6) from the overlay fill. None is `inEditable`; `displayOnly` unset; none
     declares Escape. Positional actions read `ctx.point` and never take the point in `args`. Unit-tested:
@@ -259,10 +270,10 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
     | `edit.copy` | edit | `selection.copy` | `⌘C` | selection (read-only too) |
     | `edit.paste` | edit | `selection.paste` | `⌘V` | item 8 (C1 rule 8); reads `ctx.point` |
     | `edit.duplicate` | edit | `selection.duplicate` | `⌘D` | selection, writable |
-    | `edit.delete` | edit | `selection.delete` | `Backspace` | selection, writable |
+    | `edit.delete` | edit | `selection.delete` | `Backspace`, `Delete` | selection, writable |
     | `edit.selectAll` | edit | `selection.selectAll` | `⌘A` | page has selectable content |
     | `menu.context` | edit | `editor.contextMenu` | — | always; reads `ctx.point` |
-    | `selection.cancel` | edit | `selection.cancel` | — | `phase` lasso or transform |
+    | `selection.cancel` | edit | `selection.cancel` | — | `phase` lasso, transform, shape or moveHere |
     | `selection.clear` | edit | `selection.clear` | — | selection non-empty |
     | `selection.selectAt` | edit | `selection.select` | — | always; reads `ctx.point` |
     | `selection.nudge:<dir>` | edit | `selection.nudge` | Arrow keys | selection, writable |
@@ -270,6 +281,7 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
     | `selection.recolor` | edit | `selection.recolor` | — | ink selected; `{ color }` |
     | `selection.reweight` | edit | `toolOptions.width` | — | ink selected; `{ width }` |
     | `selection.moveTo` | edit | `selection.moveHere` | — | selection, writable; reads `ctx.point` |
+    | `selection.moveHere` | edit | `selection.moveHere` | — | selection, writable; arms the next canvas tap (item 13) |
     | `selection.moveToPage` | edit | `selection.moveToPage` | — | > 1 page; `{ pageId }` |
     | `selection.rotate90` | edit | `selection.rotateLeft`/`Right` | — | `{ dir: 'left' \| 'right' }` |
     | `selection.scale` | edit | `selection.size` | — | `{ percent }` |
@@ -292,7 +304,7 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
     Where no design doc gives copy, use the shortest plain label and list the key in the note for V1.
 18. **Constants (`engine/selection/constants.ts`).** Each commented "provisional; Q1 tunes":
     `ROTATE_SNAP_DEG = INPUT_CONFIG.angleLockToleranceDeg` (5; the same tolerance, imported rather than repeated),
-    `PASTE_OFFSET_PT = 16`, `SIZE_STEP_PCT = 10`.
+    `PASTE_OFFSET_PT = 16`, `SIZE_STEP_PCT = 10`, `NUDGE_GROUP_IDLE_MS = 1000` (B3s-fix ruling 9).
 
 ## Seams with parallel and later tasks
 - **Uses (B1b as amended 2026-12-07).** `engine/selection/index.ts` `installSelection(env: SelectionEnv):
@@ -456,6 +468,9 @@ item 18 constants for Q1; the WebKit `ClipboardItem` result; the string keys wit
 - 2026-12-07 (wave-3b amendments, C1 rule 9): clipboard unit and E2E tests (Tests, Acceptance checklist).
 - 2026-12-07 (wave-3b amendments, B1p ruling 8): a null `shapeSamples` leaves the stroke unwritten (item 9).
 - 2026-12-07 (wave-3b amendments, B3x X10): stickers move to B3e (header, Seams, Out of scope).
+- 2026-12-07 (B1b re-review, `reviews/B1b-fix.md` rulings 1 and 3): `SelectionEnv.tools` is
+  `EngineToolRegistry` (`ToolRegistry` plus `activeId()` and `select(id)`); declare that type inline until the B1b
+  fix lands. Once it lands, `renderSelection` renders the selection's own page.
 
 ## Wave-1/2 names used
 - B1a §4, §5, §7: `StrokeData`, `encodeStroke`, `decodeStroke`, `canRender`, `strokeBounds`, `strokeSpine`,

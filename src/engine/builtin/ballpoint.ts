@@ -6,21 +6,31 @@
  * writing `encodeStroke` bytes with `setStroke`. The engine draws a local commit onto the ink tiles from the page's
  * change event in the same task, and the tool clears its wet ink right after, so committed ink replaces wet ink in the
  * same frame. A stroke longer than `MAX_SAMPLES` is split with `sliceStroke` into 20,000-sample pieces (the joins
- * render as butt-ended outlines meeting at a shared sample). Read-only (D4) and a busy history write nothing.
+ * render as butt-ended outlines meeting at a shared sample). Read-only (D4) and a busy history write nothing. A stroke
+ * links to the recording that runs at pen-down, at that offset (B1b-fix ruling 2).
  */
 import {
   MAX_SAMPLES,
   TOOL,
   createOutlineBuilder,
   encodeStroke,
+  isValidAudio,
   sliceStroke,
   strokeBounds,
+  type AudioRef,
   type FinishOptions,
   type OutlineBuilder,
   type StrokeData,
   type StrokeStyle,
 } from '@/ink';
-import type { CancelReason, Tool, ToolContext, ToolFactory, ToolPointer } from '../types';
+import type {
+  CancelReason,
+  RecordingClock,
+  Tool,
+  ToolContext,
+  ToolFactory,
+  ToolPointer,
+} from '../types';
 
 export const BALLPOINT_ID = 'ballpoint';
 
@@ -49,6 +59,22 @@ interface Contact {
   readonly pageId: string;
   readonly builder: OutlineBuilder;
   readonly style: StrokeStyle;
+  /** The recording position at pen-down (B1b-fix ruling 2): the stroke links to it even if recording stops first. */
+  readonly audio: AudioRef | null;
+}
+
+/**
+ * Samples the recording clock once, at pen-down: `null` while nothing records. The offset is rounded to whole ms; a
+ * reference the codec would refuse is dropped, so it can never cost the stroke.
+ */
+export function audioAtPenDown(clock: RecordingClock | undefined): AudioRef | null {
+  const current = clock?.current() ?? null;
+  if (current === null) return null;
+  const audio = {
+    recordingId: current.recordingId,
+    offsetMs: Math.max(0, Math.round(current.offsetMs)),
+  };
+  return isValidAudio(audio) ? audio : null;
 }
 
 export const createBallpoint: ToolFactory = (ctx: ToolContext): Tool => {
@@ -67,14 +93,10 @@ export const createBallpoint: ToolFactory = (ctx: ToolContext): Tool => {
 
   function commit(c: Contact): void {
     if (c.builder.sampleCount === 0 || ctx.readOnly()) return;
-    const recording = ctx.recordingClock?.current() ?? null;
     const options: FinishOptions =
-      recording === null
+      c.audio === null
         ? { createdAt: ctx.hlc.now() }
-        : {
-            createdAt: ctx.hlc.now(),
-            audio: { recordingId: recording.recordingId, offsetMs: recording.offsetMs },
-          };
+        : { createdAt: ctx.hlc.now(), audio: c.audio };
     const { stroke } = c.builder.finish(options);
     const consumed = ctx.strokeEnd.run({
       pageId: c.pageId,
@@ -100,7 +122,13 @@ export const createBallpoint: ToolFactory = (ctx: ToolContext): Tool => {
         pointerType: p.pointerType,
         twistSeen: p.twistSeen,
       });
-      const c: Contact = { pageId: p.pageId, builder, style };
+      const c: Contact = {
+        pageId: p.pageId,
+        builder,
+        style,
+        // Sampled once: a recording that starts mid-stroke does not link the stroke.
+        audio: audioAtPenDown(ctx.recordingClock),
+      };
       contacts.set(p.pointerId, c);
       builder.push(p.samples);
       draw(c, p);

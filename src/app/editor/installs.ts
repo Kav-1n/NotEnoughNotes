@@ -16,6 +16,16 @@ export function installEditor(services: AppServices): () => void {
   // endregion B5
   // region B12
   // endregion B12
+  // region B3x
+  // endregion B3x
+  // region B6
+  // endregion B6
+  // region B7
+  // endregion B7
+  // region B8
+  // endregion B8
+  // region B10
+  // endregion B10
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();
   };

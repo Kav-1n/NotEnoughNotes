@@ -456,6 +456,7 @@ owner replaces the file. `createEngine` calls each once, treats `null` as not in
 > Amended 2026-12-07 (wave-3a amendments, T1, T3, T18, B3s-12, N3, J8): `EngineExtensionRegistry`; `ItemEnv`;
 > `ItemKind.capture?`, `prepareClone?` and `onTap?`; `ToolContext.engine` and `emitGesture`; a background stack.
 > Amended 2026-12-07 (wave-3b amendments, S2, B1b seam 7): tap handlers (`registerTapHandler`) run before `onTap?`.
+> Amended 2026-12-08 (B5 ruling 2): `ExportEnv.page`, so a kind's `exportPart` can read its page content.
 
 ```ts
 interface ToolRegistry { register(id: ToolId, factory: (ctx: ToolContext) => Tool): Unsubscribe; ids(): ToolId[] }
@@ -522,6 +523,7 @@ type ExportItem =
   | { kind: 'image'; sha256: string; mime: 'image/jpeg' | 'image/png'; frame: Frame; crop: NormRect | null }
   | { kind: 'text'; frame: Frame; runs: readonly MeasuredTextRun[] };
 interface ExportEnv {
+  readonly page: PageAccessor;                                               // the page being exported
   readBlob(sha256: string): Promise<Blob>;                                   // (proposed)
   fontBytes(face: string, weight: number, style: 'normal' | 'italic'): Promise<ArrayBuffer>;   // (proposed) WOFF2
 }
@@ -1025,3 +1027,6 @@ and with the user's OK.
   `AudioService.clockFor(notebookId)`, passed as the editor's `recordingClock`, so only the owning notebook's strokes
   are stamped; members that need a notebook take `notebookId` first (`play(notebookId, recordingId, atMs?)`);
   `setRate(rate: PlaybackRate)`; `RecordingClock` is B1b's shipped type in `engine/types.ts` (B8 A3, A4, A5).
+- 2026-12-08 · coordinator (B5 ruling 2) · §6.5 · `ExportEnv` gains `page: PageAccessor`; B7 builds one
+  `ExportEnv` per exported page and B5's text `exportPart` returns runs from
+  `measureText(item, env.page.textFragment(item.id))`.

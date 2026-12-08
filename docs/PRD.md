@@ -62,7 +62,10 @@
 
 *Verification shorthand:* **Vitest** = unit/integration/property test; **Playwright** = WebKit + Chromium E2E across 320–1366 pt iPad viewports; **iPad Check (H1/Q1/Q2/Q3)** = manual check on physical iPadOS 26/27 + Apple Pencil.
 
-### 5.1 Library & Organization (`LIB` — Owner: `B9`)
+### 5.1 Library & Organization (`LIB` — Owners: `B9`, `B9b`)
+
+> Amended 2026-12-07 (B9b/B11v rulings): the Smart Views half of `LIB-5` → `B9b`, at route `#/view/<id>`
+> (ADR-0002 §4).
 
 - **`LIB-1` — Nested Folders** (`P0` · `B9`): *As a user, I can nest folders freely so notes match my courses or projects.*
   - Playwright: Create folders ≥ 5 levels deep, navigate via breadcrumbs, rename, and move; circular moves are rejected with an inline error.
@@ -80,7 +83,7 @@
   - Playwright: Deleted notebooks/folders move to Trash showing days remaining (starting at 30) and leave active folders.
   - Playwright: Restore returns items to their original folder (or root if purged) with all content intact.
   - Playwright + Vitest: Permanent delete requires confirmation; clock test purges items > 30 days while keeping 29d 23h intact.
-- **`LIB-5` — Quick Note & Smart Views** (`P1` · `B9`): *As a user, I can open an instant blank note in one tap and browse auto-updating tag/date views.*
+- **`LIB-5` — Quick Note & Smart Views** (`P1` · `B9`; Smart Views `B9b`): *As a user, I can open an instant blank note in one tap and browse auto-updating tag/date views.*
   - Playwright: Quick Note (tap or `⌘N`) opens a dated blank/default-template note in ≤ 300 ms with no modal.
   - Playwright: Smart Views filter live by tag/date/starred and auto-include new matching notes.
   - Vitest: Date/tag predicates evaluate cleanly across timezones; deleting a Smart View preserves all notes.
@@ -275,7 +278,7 @@
   - Playwright (network audit): Model files come only from our own origin (never `huggingface.co`) and are runtime-cached, never precached; once cached, line segmentation, inference, and indexing emit zero network requests.
   - Vitest + Playwright: The in-house TrOCR pipeline on `onnxruntime-web` (ADR-0005 §6) runs debounced on idle in a Web Worker over changed lines only, keeping ink JS ≤ 4 ms p95.
 
-### 5.11 Google Drive Sync, Backup, Trash & Versions (`SYNC` — Owners: `B2`, `B11`, `B11w`, `B11v`)
+### 5.11 Google Drive Sync, Backup, Trash & Versions (`SYNC` — Owners: `B2`, `B11`, `B11w`, `B11v`, `B11e`)
 
 > Amended 2026-12-06 (A4 F12): `SYNC-1` requests `navigator.storage.persist()` asynchronously after first render, and again from Settings.
 > Amended 2026-12-06 (A4 additional 2): `SYNC-3` indicator states are Off, Syncing, Synced, Offline, Reconnect and Error (ADR-0004 §14).
@@ -283,6 +286,7 @@
 > Amended 2026-12-07 (B11 rulings): `SYNC-4`, `SYNC-5`, `SYNC-6` → `B11v` (versions and backups, after `B11w`).
 > Amended 2026-12-07 (B11w rulings): the `SYNC-3` "Export PDF Backups" check → `B7`; `B11w` shows its Settings
 > row only while `B7`'s exporter is registered.
+> Amended 2026-12-07 (B9b/B11v rulings): `SYNC-6` → backlog task `B11e`; `B11v` keeps `SYNC-4` and `SYNC-5`.
 
 - **`SYNC-1` — Crash-Safe Local-First Persistence** (`P0` · `B2`): *As a writer, I want every finished stroke committed locally before any network sync.*
   - Vitest (benchmark + crash injection): Finished strokes commit to IndexedDB (`ops`) in ≤ 50 ms p95 on `pointerup`; crashing at any boundary loses at most the single in-progress stroke and replays ops idempotently on restart.
@@ -307,7 +311,7 @@
   - Playwright + Vitest: `.nenbackup` exports all notebooks, folders, tags, media, and audio with integrity checksums.
   - Vitest: Importing into empty or populated libraries restores 100% cleanly without duplicating IDs.
   - Playwright: Corrupt `.nenbackup` files abort safely before mutating IndexedDB.
-- **`SYNC-6` — Optional End-to-End Encryption** (`P2` · `B11v`): *As a user, I can opt in to encrypt synced Drive files client-side with a passphrase.*
+- **`SYNC-6` — Optional End-to-End Encryption** (`P2` · `B11e`, backlog): *As a user, I can opt in to encrypt synced Drive files client-side with a passphrase.*
   - Vitest: AES-256-GCM (random IV/file, PBKDF2-SHA256 ≥ 600k) ensures zero plaintext uploads.
   - Playwright: Opt-in requires explicit acknowledgement that lost passphrases cannot be recovered.
   - Vitest: Wrong passphrase fails cleanly without corrupting local data.
@@ -539,8 +543,12 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 | **Accessibility** | `Q2` | `axe-core` (Light/Dark) + keyboard + real-iPad VoiceOver | 0 WCAG 2.2 AA violations; `#7151B8`/`#BCA5F2` contrast; ≥ 44×44 pt targets; Reduced Motion/Transparency. |
 | **Zero-Data-Loss** | `Q3` | Fake Drive v3 + fault/crash injection + `fast-check` | 0 lost strokes across ≥ 1,000 runs; ≤ 50 ms commit; ≤ 1 s audio loss; 100% convergence. |
 | **Security** | `S1` | CSP check, Playwright network audit, XSS fuzzing, license scan | 0 unexpected requests; CSP as in §7.4 (0 inline scripts, 0 `eval`); 0 XSS; 0 dependencies outside the ADR-0007 §8 licence allowlist (AGPL, GPL, LGPL, SSPL, BUSL, CC-BY-SA never); 0 paid services; 0 secrets. |
-| **Visual Craft** | `V1` | Playwright screenshots (portrait/landscape/Split View, Light/Dark) vs `visual-direction.png` | > 90% canvas (≥ 95% Focus); 0 clipping 320–1366 pt; 0 lorem UI. |
+| **Visual Craft** | `V1` | Playwright screenshots (portrait/landscape/Split View, Light/Dark) vs `visual-direction.png` | ≥ 90% canvas at 744–1366 pt, ≥ 85% below 744 pt reported honestly (`ia.md` §5), ≥ 95% Focus; 0 clipping 320–1366 pt; 0 lorem UI. |
 | **Real-iPad** | `H1` | Manual checklist on physical iPadOS 26/27 + Apple Pencil | Install, offline boot, `persist()`, Pencil telemetry/palm, vector PDF Share, Drive sync, audio replay pass. |
+
+> Amended 2026-12-08 (RT4b, V1 R8): the Visual Craft canvas share follows `docs/design/ia.md` §5 and
+> `docs/design/README.md`: ≥ 90% at `regular` and wider, ≥ 85% at `compact` and `medium` (reported honestly), ≥ 95% in
+> Focus Mode.
 
 ---
 
@@ -575,3 +583,5 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 - 2026-12-07 · coordinator (wave-3b amendments) · §5.3 (`INK-7`, `INK-8`, `INK-10`), §5.9 (`AUD-3`) · `INK-7`
   and `INK-8` owned by `B3x`; `INK-10` (`P2`) by `B3e`, scheduled after wave 3b (X10); `AUD-3` is `P2` backlog
   with no owner, and `B8` neither blocks nor waits on `B10` (B8 A1).
+- 2026-12-07 · coordinator (B9b/B11v rulings) · §5.1 (`LIB-5`), §5.11 (`SYNC-6`) · The Smart Views half of
+  `LIB-5` is `B9b`'s (route `#/view/<id>`); `SYNC-6` moves from `B11v` to the backlog task `B11e`.
