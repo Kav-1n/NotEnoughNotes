@@ -60,6 +60,8 @@ async function realEnv(strokeCount: number) {
         );
         return { value };
       },
+      scrollToPage: () => undefined,
+      hold: () => ({ ready: Promise.resolve(page), release: () => undefined }),
       itemEnv: () => ({ notebookId: 'nb1' }),
       bounds: () => ({ x: 0, y: 0, w: 612, h: 792 }),
       record: () => ({ size: { w: 612, h: 792 } }),

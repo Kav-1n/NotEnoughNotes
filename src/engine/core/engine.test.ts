@@ -1241,3 +1241,32 @@ describe('history restore (B1b-fix ruling 6)', () => {
     await engine.destroy();
   });
 });
+
+describe('pages.hold (B3s-fix ruling 1)', () => {
+  it('opens a far page on demand, keeps it open while held and closes it on the last release', async () => {
+    const s = await setup();
+    for (let i = 1; i < 20; i += 1) s.notebook.pages.create({ id: `page-${String(i)}` });
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    if (!runtime) throw new Error('Engine did not start');
+    const far = 'page-18';
+    expect(runtime.pages.page(far)).toBeNull();
+    const first = runtime.pages.hold(far);
+    const second = runtime.pages.hold(far);
+    const accessor = await first.ready;
+    expect(accessor).not.toBeNull();
+    expect(await second.ready).toBe(accessor);
+    expect(runtime.pages.page(far)).toBe(accessor);
+    first.release();
+    first.release();
+    expect(runtime.pages.page(far)).toBe(accessor);
+    second.release();
+    expect(runtime.pages.page(far)).toBeNull();
+    const none = runtime.pages.hold('no-such-page');
+    expect(await none.ready).toBeNull();
+    expect(() => {
+      none.release();
+    }).not.toThrow();
+  });
+});

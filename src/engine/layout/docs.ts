@@ -20,6 +20,7 @@ import {
   type NotebookHistory,
   type PageAccessor,
 } from '@/model';
+import type { PageHold } from '../types';
 
 /** Opens per round for a page whose open fails: the first one and two retries. */
 export const OPEN_ATTEMPTS = 3;
@@ -50,6 +51,11 @@ export interface PageDocs {
    * nothing) when the page is open, opening, unwanted or never failed.
    */
   retry(pageId: string): boolean;
+  /**
+   * Keeps a page open (and attached to history) until released, wherever the window is (B3s-fix ruling 1). Holds are
+   * counted per page; `ready` resolves once the page is open, `null` when the open failed or after `destroy`.
+   */
+  hold(pageId: string): PageHold;
   destroy(): Promise<void>;
 }
 
@@ -74,6 +80,7 @@ export function createPageDocs(deps: PageDocsDeps): PageDocs {
   const entries = new Map<string, Entry>();
   const failures = new Map<string, Failure>();
   let wanted = new Set<string>();
+  const holds = new Map<string, number>();
   let destroyed = false;
   let closing: Promise<void> | undefined;
 
@@ -168,7 +175,7 @@ export function createPageDocs(deps: PageDocsDeps): PageDocs {
       if (destroyed) return;
       wanted = new Set(pageIds);
       for (const [pageId, entry] of [...entries]) {
-        if (wanted.has(pageId)) continue;
+        if (wanted.has(pageId) || holds.has(pageId)) continue;
         entry.wanted = false;
         if (entry.doc !== null) close(pageId, entry);
       }
@@ -202,6 +209,35 @@ export function createPageDocs(deps: PageDocsDeps): PageDocs {
       failure.attempts = 0;
       open(pageId);
       return true;
+    },
+    hold(pageId) {
+      if (destroyed) return { ready: Promise.resolve(null), release: () => undefined };
+      holds.set(pageId, (holds.get(pageId) ?? 0) + 1);
+      let entry = entries.get(pageId);
+      if (entry === undefined) {
+        forget(pageId);
+        entry = open(pageId);
+      }
+      entry.wanted = true;
+      let released = false;
+      return {
+        ready: entry.ready,
+        release() {
+          if (released) return;
+          released = true;
+          const left = (holds.get(pageId) ?? 1) - 1;
+          if (left > 0) {
+            holds.set(pageId, left);
+            return;
+          }
+          holds.delete(pageId);
+          if (destroyed || wanted.has(pageId)) return;
+          const current = entries.get(pageId);
+          if (current === undefined) return;
+          current.wanted = false;
+          if (current.doc !== null) close(pageId, current);
+        },
+      };
     },
     destroy() {
       if (closing !== undefined) return closing;

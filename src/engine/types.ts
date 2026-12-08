@@ -203,6 +203,14 @@ export interface PageAt {
   readonly at: Point;
 }
 
+/** A counted claim that keeps one page's document open until released (B3s-fix ruling 1). */
+export interface PageHold {
+  /** The accessor once the page is open and attached to history; `null` for an unknown page, a failed open or after destroy. */
+  readonly ready: Promise<PageAccessor | null>;
+  /** Idempotent; the last release of a page outside the wanted window closes it. */
+  release(): void;
+}
+
 export interface PagesApi {
   /** Live pages in order. */
   list(): readonly PageRecord[];
@@ -236,6 +244,11 @@ export interface PagesApi {
    * id (seam added 2026-12-07 for B8's ink replay). Thumbnails and `renderPageToCanvas` are not affected.
    */
   excludeFromTiles(pageId: string, ids: readonly string[]): Unsubscribe;
+  /**
+   * Keeps a page's document open and attached to history until the hold is released, wherever the visible window
+   * is (seam added 2026-12-08 for B3s's Move to page). Counted per page; never scrolls.
+   */
+  hold(pageId: string): PageHold;
   subscribe(cb: () => void): Unsubscribe;
 }
 
