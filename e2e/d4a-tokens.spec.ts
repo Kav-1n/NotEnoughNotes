@@ -271,21 +271,26 @@ test.describe('[SET-1][APP-1] D4a token layer verification', () => {
 
     const readMark = async () =>
       page.evaluate(() => {
+        interface DomEl {
+          querySelector(sel: string): DomEl | null;
+          querySelectorAll(sel: string): Iterable<DomEl>;
+          getAttribute(name: string): string | null;
+        }
         const g = globalThis as unknown as {
-          document: { querySelector(sel: string): Element | null };
-          getComputedStyle: (el: Element) => {
+          document: { querySelector(sel: string): DomEl | null };
+          getComputedStyle: (el: DomEl) => {
             borderRadius: string;
             fill: string;
             stroke: string;
           };
         };
         const wrapper = g.document.querySelector('[data-wordmark-variant]');
-        const svg = wrapper?.querySelector('svg');
-        const rect = svg?.querySelector('rect');
+        const svg = wrapper?.querySelector('svg') ?? null;
+        const rect = svg?.querySelector('rect') ?? null;
         const paths = svg ? Array.from(svg.querySelectorAll('path')) : [];
         const sheet = paths[0];
         const fold = paths[1];
-        const line = svg?.querySelector('line');
+        const line = svg?.querySelector('line') ?? null;
         if (!wrapper || !svg || !rect || !sheet || !fold || !line) {
           throw new Error('Wordmark SVG elements not found.');
         }

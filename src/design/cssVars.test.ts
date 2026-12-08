@@ -79,7 +79,7 @@ describe('CSS custom property audit', () => {
 
     const sources = cssFiles.map((fullPath) => ({
       relPath: path.relative(root, fullPath).replaceAll('\\', '/'),
-      cleaned: stripComments(fs.readFileSync(fullPath, 'utf-8')),
+      cleaned: stripComments(fs.readFileSync(fullPath, 'utf8')),
     }));
 
     const declared = new Set<string>();
