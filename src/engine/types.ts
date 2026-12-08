@@ -464,6 +464,12 @@ export interface EngineStrings {
   // region B5
   // endregion B5
   // region B12
+  /** The hold-repeat pill (ADR-0006 §3): "Undo ×{count}". */
+  undoRepeatHud?(count: number): string;
+  /** The hold-repeat pill: "Redo ×{count}". */
+  redoRepeatHud?(count: number): string;
+  /** `view.panHold` title (Space-drag pans; ADR-0006 §5). */
+  readonly panHold?: string;
   // endregion B12
   // region B3x
   // endregion B3x

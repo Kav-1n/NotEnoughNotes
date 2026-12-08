@@ -1089,6 +1089,12 @@ export function createRouter(options: RouterOptions): Router {
   // Non-passive touch listeners exist only to preventDefault (ADR-0006 §1, §7).
   const touchGuard = (e: Event): void => {
     const te = e as TouchEvent;
+    // region B12 (Safari-tab edge guard, ADR-0006 §2 rule 7: prevented even over a focused text box)
+    if (e.type === 'touchstart' && edgeTouchStart(te)) {
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    // endregion B12
     if (te.touches.length === 1 && inFocusedEditable(e.target)) return;
     // region B12 (three fingers go to iPadOS while a canvas text box is edited, ADR-0006 §3)
     if (palm !== null && te.touches.length >= 3 && textBoxFocused()) return;
@@ -1280,6 +1286,17 @@ export function createRouter(options: RouterOptions): Router {
     for (const e of buffered) handle(e, true);
   }
 
+  /** A `touchstart` whose new touch lands in the shield's Safari-tab edge band. */
+  function edgeTouchStart(te: TouchEvent): boolean {
+    if (palm === null) return false;
+    const list = te.changedTouches;
+    for (let i = 0; i < list.length; i += 1) {
+      const touch = list.item(i);
+      if (touch !== null && palm.edgeGuarded?.(touch.clientX) === true) return true;
+    }
+    return false;
+  }
+
   /** A canvas text box has focus (any target). */
   function textBoxFocused(): boolean {
     const active = viewport.ownerDocument.activeElement;
@@ -1295,6 +1312,9 @@ export function createRouter(options: RouterOptions): Router {
     const t = host.now();
     for (const c of [...contacts.values()]) endContact(c, 'lifecycle', t);
     editableIds.clear();
+    // region B12 (the shield forgets contacts that ended without their events)
+    palm?.reset?.();
+    // endregion B12
   }
 
   return {

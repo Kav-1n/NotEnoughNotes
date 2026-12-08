@@ -121,4 +121,10 @@ export interface PalmHooks {
 export interface PalmShield {
   see(event: PalmContactEvent): PalmVerdict;
   connect(hooks: PalmHooks): Unsubscribe;
+  // region B12 (lifecycle reset and Safari-tab edge guard)
+  /** Every contact ended without its events (window blur, hidden page, destroy): forget them. */
+  reset?(): void;
+  /** A touch starting at client `x` lands in the Safari-tab edge band: its `touchstart` is prevented (rule 7). */
+  edgeGuarded?(clientX: number): boolean;
+  // endregion B12
 }
