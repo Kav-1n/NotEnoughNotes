@@ -1323,7 +1323,7 @@ describe('NotebookAccessor.setDefaults (B4 ruling 4)', () => {
       observerCalls += 1;
     });
 
-    const updated = nb.setDefaults({ template: { kind: 'grid' }, paper: 'ivory' }, 'sync');
+    const updated = nb.setDefaults({ template: { kind: 'grid' }, paper: 'ivory' }, 'system');
     expect(updated).toEqual({
       size: DEFAULT_PAGE_SIZE,
       template: { kind: 'grid' },
@@ -1331,7 +1331,7 @@ describe('NotebookAccessor.setDefaults (B4 ruling 4)', () => {
     });
     expect(nb.meta()?.defaults).toEqual(updated);
     expect(observerCalls).toBe(1);
-    expect(txOrigins).toEqual(['sync']);
+    expect(txOrigins).toEqual(['system']);
 
     // Partial size update preserves template and paper
     const resized = nb.setDefaults({ size: { w: 400, h: 600 } }, LOCAL_ORIGIN);

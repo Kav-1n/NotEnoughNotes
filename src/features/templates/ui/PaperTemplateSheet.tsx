@@ -758,25 +758,16 @@ export function PaperTemplateSheet({
         onClose={() => {
           setPendingShrinkSize(null);
         }}
-        role="alertdialog"
+        onConfirm={() => {
+          if (pendingShrinkSize) {
+            applyNow({ size: pendingShrinkSize });
+          }
+          setPendingShrinkSize(null);
+        }}
         title={t('pages.pageSizeShrinkTitle')}
         body={t('pages.pageSizeShrinkBody')}
-        primary={{
-          label: t('pages.pageSizeShrinkConfirm'),
-          variant: 'dangerSolid',
-          onPress: () => {
-            if (pendingShrinkSize) {
-              applyNow({ size: pendingShrinkSize });
-            }
-            setPendingShrinkSize(null);
-          },
-        }}
-        secondary={{
-          label: t('common.cancel'),
-          onPress: () => {
-            setPendingShrinkSize(null);
-          },
-        }}
+        confirmLabel={t('pages.pageSizeShrinkConfirm')}
+        destructive
       />
     </Sheet>
   );

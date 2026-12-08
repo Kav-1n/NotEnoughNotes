@@ -341,7 +341,7 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     try {
       const seenPapers: string[] = [];
-      let releaseFirst: (() => void) | null = null;
+      const flightState: { release: (() => void) | null } = { release: null };
       const w = {
         onmessage: null as ((ev: MessageEvent<unknown>) => void) | null,
         onerror: null as (() => void) | null,
@@ -361,7 +361,7 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
             } as MessageEvent<unknown>);
           };
           if (seenPapers.length === 1) {
-            releaseFirst = reply;
+            flightState.release = reply;
           } else {
             queueMicrotask(reply);
           }
@@ -393,7 +393,7 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
 
       // Request arrives while first render is in flight
       service.requestPage(pIvory);
-      releaseFirst?.();
+      flightState.release?.();
       for (let i = 0; i < 10; i++) {
         frames.flushAll();
         await new Promise((r) => setTimeout(r, 15));
@@ -431,6 +431,7 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
         create: () => ({
           tone: () => 'light',
           render: () => 'pending',
+          release: () => undefined,
           destroy: () => undefined,
         }),
       });

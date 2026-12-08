@@ -884,14 +884,14 @@ describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, m
   it('P9: New page default writes nb.meta.defaults via setDefaults, leaves prefs.defaults untouched, and toast Undo restores previous defaults', async () => {
     const h = await setupHarness();
     const { setActiveTemplatesRuntime } = await import('./runtime');
-    let lastUndo: (() => void) | null = null;
+    const undoState: { run: (() => void) | null } = { run: null };
     setActiveTemplatesRuntime({
       device: h.services.device,
       blobStore: h.services.blobStore,
       ids: h.services.ids,
       clock: h.services.clock,
       onToast: (opts) => {
-        if (opts.action) lastUndo = opts.action.run;
+        if (opts.action) undoState.run = opts.action.run;
       },
     });
     try {
@@ -912,8 +912,8 @@ describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, m
       expect(createdTpl?.kind).toBe('grid');
 
       // Toast Undo restores previous defaults
-      expect(lastUndo).not.toBeNull();
-      lastUndo?.();
+      expect(undoState.run).not.toBeNull();
+      undoState.run?.();
       expect(h.nb.meta()?.defaults.paper).toBe('white');
       const restoredTpl = h.nb.meta()?.defaults.template as { kind?: string } | undefined;
       expect(restoredTpl?.kind).toBe('lined');

@@ -466,8 +466,16 @@ describe('Ruling 6 (P22): custom template background waiting set, retry backoff,
         createdAt: { ms: 0, counter: 0 },
       };
       const pageB = { ...pageA, id: 'pB', order: 'a1' };
-      const tile = { rect: { x: 0, y: 0, w: 600, h: 800 }, scale: 1 };
-      const rec = createRecordingContext();
+      const tile = {
+        pageId: 'pA',
+        zoom: 1,
+        dpr: 1,
+        widthPx: 600,
+        heightPx: 800,
+        rect: { x: 0, y: 0, w: 600, h: 800 },
+        scale: 1,
+      };
+      const rec = createRecordingContext() as unknown as Parameters<typeof bg.render>[0];
 
       // 1. Both pA and pB request the same blob while missing -> fails & invalidates both
       expect(bg.render(rec, pageA, tile)).toBe('pending');

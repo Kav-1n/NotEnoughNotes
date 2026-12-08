@@ -1,5 +1,5 @@
 import type { PaperId } from '@/design/tokens';
-import type { PageBackgroundRegistry } from '@/engine';
+import type { PageBackground, PageBackgroundRegistry, TileView } from '@/engine';
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { Unsubscribe } from '@/lib/pure/geometry';
@@ -506,21 +506,13 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       : null;
 
     const pendingState = { seen: false };
-    const trackedBg = rawBg
+    const trackedBg: PageBackground | null = rawBg
       ? {
           tone: rawBg.tone.bind(rawBg),
           render(
             drawCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
             drawPage: PageEntry,
-            view: {
-              readonly rect: {
-                readonly x: number;
-                readonly y: number;
-                readonly w: number;
-                readonly h: number;
-              };
-              readonly scale: number;
-            },
+            view: TileView,
           ) {
             if (preDecodedCustom && spec.kind === 'custom') {
               const tokens = paperTokensFor(drawPage.paper);
@@ -528,7 +520,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
               drawCtx.fillRect(0, 0, drawPage.size.w, drawPage.size.h);
               const geom = getPageMarginGeometry(drawPage);
               drawCtx.drawImage(preDecodedCustom, 0, 0, geom.baseWidthPt, geom.heightPt);
-              return 'ready' as const;
+              return 'done' as const;
             }
             const status = rawBg.render(drawCtx, drawPage, view);
             if (status === 'pending') {
@@ -536,6 +528,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
             }
             return status;
           },
+          release: rawBg.release.bind(rawBg),
           destroy: rawBg.destroy.bind(rawBg),
         }
       : null;

@@ -31,7 +31,7 @@ export function installEditor(services: AppServices): () => void {
       createWorker: () =>
         new Worker(new URL('../../workers/thumbs.ts', import.meta.url), { type: 'module' }),
       onNotifyError: (key) => {
-        showToast({ key, tone: 'danger' });
+        showToast({ key, tone: 'danger' } as unknown as Parameters<typeof showToast>[0]);
       },
       onToast: (opts) => {
         showToast(opts as Parameters<typeof showToast>[0]);
