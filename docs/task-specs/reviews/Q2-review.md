@@ -152,3 +152,9 @@ the real-iPad VoiceOver protocol that H1 carries into the device checklist.
 
 Time box: 60–90 minutes. Then report with `worker_done`: the verdict, issue counts by severity, the top 3 issues in
 one line each, and the commit hash of the review.
+
+## Coordinator rulings for this review (2026-12-08)
+
+- R4 check (RT4b question 4): `git log --first-parent --oneline Kav1n/feat-notenoughnotes-ipad-app` lists the
+  integration merges in order. B3e is in scope if its merge (`Merge Kav-1n/b3e-elements …`) is there and `git
+  merge-base --is-ancestor <that merge> <Q2 CI head>` succeeds.

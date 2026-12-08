@@ -160,3 +160,12 @@ Time box: 60–90 minutes. Then report with `worker_done`: the verdict, issue co
 one line each, and the commit hash of the review.
 </Parameter>
 <parameter name="Overwrite">false
+
+## Coordinator rulings for this review (2026-12-08)
+
+- Spec rulings E9–E11 answer RT4a's questions: the toast's Rename action is `elements.renameAction` ("Rename",
+  accessible name equals visible text); item 10's table includes `elements.tooLargeNotice`, `elements.renameAction`
+  and the reworded `elements.limitReachedNotice`; there is no "`E4` (`NoOp` services)" test; property tests follow E7
+  (at least 100 runs in CI with explicit timeouts, 1,000 once locally per the note).
+- Where the spec's numbered items and rulings E1–E11 differ, the rulings win (item 3's auto-open popover and item 7's
+  minting rule are gone).

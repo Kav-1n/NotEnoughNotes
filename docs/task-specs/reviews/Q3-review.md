@@ -143,3 +143,14 @@ gate, audio and archive interruption tests, and the orphan-page repair sweep.
 
 Time box: 60–90 minutes. Then report with `worker_done`: the verdict, issue counts by severity, the top 3 issues in
 one line each, and the commit hash of the review.
+
+## Coordinator rulings for this review (2026-12-08)
+
+- Mutations (RT4a question 6): besides scratch copies and probe wrappers, you may mutate a production module in place
+  to prove a Q3 test fails, which replaces the "never edit" clause in Hard rules for this purpose only. Use only files
+  with no uncommitted changes, one mutation at a time; run the one test file, then restore the file at once with `git
+  checkout -- <file>` (the only checkout allowed). Never commit a mutation; before your commit, `git status --short`
+  shows only the review file.
+- Spec ruling R7: one fault test file may run directly with `--maxWorkers=2` or fewer under `nice -n 10`. `npm run
+  test:faults`, loops and coverage are queue-only; take them from the author's note.
+- Spec ruling R8: cite ARCHITECTURE §9 for `D1`–`D10` and ADR-0003 §11 for `D11`.

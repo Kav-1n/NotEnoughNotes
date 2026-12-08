@@ -152,3 +152,11 @@ deploys nothing.
 
 Time box: 60–90 minutes. Then report with `worker_done`: the verdict, issue counts by severity, the top 3 issues in
 one line each, and the commit hash of the review.
+
+## Coordinator rulings for this review (2026-12-08)
+
+- Spec ruling R6 (RT4b questions 1 and 2): you may make read-only GET requests to public official documentation pages
+  (Cloudflare, Netlify, GitHub, Google, Apple, MDN, WebKit), with no account, sign-in, form or API key; record the URL
+  and access date for each fact you check. Header verification is `vite preview` plus a comparison of `dist/_headers`
+  with `scripts/csp.ts` and S1's header set; live host headers are checked later at the deploy step with Kavin, so
+  their absence is not a defect.

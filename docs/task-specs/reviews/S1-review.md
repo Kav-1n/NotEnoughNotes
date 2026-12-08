@@ -165,3 +165,9 @@ handed to `H1`.
 
 Time box: 60–90 minutes. Then report with `worker_done`: the verdict, issue counts by severity, the top 3 issues in
 one line each, and the commit hash of the review.
+
+## Coordinator rulings for this review (2026-12-08)
+
+- Spec ruling R6: the scopes are exactly `drive.file`, `openid` and `email` (the S1 Read list's `drive.appdata` was a
+  typo, now fixed). Cite B11v V12 for the 65,535-entry ZIP limit and ADR-0003 §10 for the 4 MiB, 64 MiB and 512 MiB
+  limits.

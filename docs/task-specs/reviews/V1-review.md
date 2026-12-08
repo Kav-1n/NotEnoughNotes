@@ -148,3 +148,11 @@ items, the PRD §10 Visual Craft assertions, and the committed WebKit `toHaveScr
 
 Time box: 60–90 minutes. Then report with `worker_done`: the verdict, issue counts by severity, the top 3 issues in
 one line each, and the commit hash of the review.
+
+## Coordinator rulings for this review (2026-12-08)
+
+- Spec ruling R8 (RT4b question 5): the canvas-share gates are `>= 90%` at 744–1366 pt, `>= 85%` below 744 pt
+  (reported honestly) and `>= 95%` in Focus Mode; PRD §10 was amended to match, so a share between 85% and 90% below
+  744 pt is not a defect.
+- Spec ruling R9 (RT4b question 3): you may run the baseline spec directly on one WebKit project under `nice -n 10`
+  with `--workers=2`, at most twice in a row (the determinism check). Anything more goes through the queue.

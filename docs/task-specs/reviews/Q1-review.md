@@ -149,3 +149,12 @@ hot-path fixes.
 
 Time box: 60–90 minutes. Then report with `worker_done`: the verdict, issue counts by severity, the top 3 issues in
 one line each, and the commit hash of the review.
+
+## Coordinator rulings for this review (2026-12-08)
+
+- Spec ruling R9: the synthetic PDF uses `@cantoo/pdf-lib` from B7. The only allowed change to
+  `scripts/eslint-plugin-nen/index.js` adds `'@cantoo/pdf-lib'` to the `test` entry's `allowedPackages`; any other
+  boundary edit is a defect. Check with `npm run check:bundle` output (the author's, or one direct run) that no
+  pdf-lib code reaches the startup chunks.
+- Spec ruling R10: you may rerun one bench file or one Vitest file directly with `--maxWorkers=2` or fewer under `nice
+  -n 10`. `npm run bench`, loops and coverage are queue-only; take them from the author's note.
