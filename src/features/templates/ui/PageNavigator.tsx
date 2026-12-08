@@ -256,10 +256,16 @@ export function PageNavigator({
   const gridListRef = useRef<HTMLDivElement>(null);
   const menuPopoverRef = useRef<HTMLDivElement>(null);
   const pendingFocusIndexRef = useRef<number | null>(null);
+  const pendingAnchorRef = useRef<{ readonly page: number; readonly atBottom: boolean } | null>(
+    null,
+  );
   const wasOpenRef = useRef(false);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
-  const [measuredPitch, setMeasuredPitch] = useState<number | null>(null);
+  const [measuredPitch, setMeasuredPitch] = useState<{
+    readonly modeKey: string;
+    readonly pitch: number;
+  } | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [goToOpen, setGoToOpen] = useState(false);
@@ -308,7 +314,12 @@ export function PageNavigator({
     : 2;
   const modeKey = `${isDrawerMode ? 'drawer' : 'sheet'}:${gridOpen ? 'grid' : 'list'}:${String(cols)}:${widthClass}`;
   const defaultRowHeight = gridOpen ? 230 : 252;
-  const rowHeight = measuredPitch !== null && measuredPitch > 40 ? measuredPitch : defaultRowHeight;
+  const activeMeasuredPitch =
+    measuredPitch !== null && measuredPitch.modeKey === modeKey ? measuredPitch.pitch : null;
+  const rowHeight =
+    activeMeasuredPitch !== null && activeMeasuredPitch > 40
+      ? activeMeasuredPitch
+      : defaultRowHeight;
   const overscanRows = 2;
   const totalSlots = pages.length + (statusSnap.readOnly ? 0 : 1);
   const totalRows = Math.max(1, Math.ceil(totalSlots / cols));
@@ -328,8 +339,9 @@ export function PageNavigator({
   const lastViewRef = useRef<{
     modeKey: string;
     firstVisiblePage: number;
+    atBottom: boolean;
     wasFocusedInList: boolean;
-  }>({ modeKey, firstVisiblePage: 0, wasFocusedInList: false });
+  }>({ modeKey, firstVisiblePage: 0, atBottom: false, wasFocusedInList: false });
 
   // Track latest firstVisiblePage for the current mode so a switch knows where the user was.
   useLayoutEffect(() => {
@@ -339,12 +351,18 @@ export function PageNavigator({
         0,
         Math.min(Math.max(0, pages.length - 1), firstVisibleRow * cols),
       );
+      const scroller = scrollBodyRef.current;
+      lastViewRef.current.atBottom = Boolean(
+        scroller &&
+        scroller.scrollHeight > scroller.clientHeight + 8 &&
+        scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - rowHeight,
+      );
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
       lastViewRef.current.wasFocusedInList = Boolean(
         activeEl && gridListRef.current?.contains(activeEl),
       );
     }
-  }, [open, modeKey, firstVisibleRow, cols, pages.length]);
+  }, [open, modeKey, firstVisibleRow, cols, pages.length, scrollTop, rowHeight]);
 
   const focusPageIndex = useCallback(
     (targetIdx: number): void => {
@@ -370,20 +388,23 @@ export function PageNavigator({
     if (!open) return;
     if (lastViewRef.current.modeKey === modeKey) return;
     const anchorPage = lastViewRef.current.firstVisiblePage;
+    const anchorAtBottom = lastViewRef.current.atBottom;
     const restoreFocus = lastViewRef.current.wasFocusedInList;
     lastViewRef.current = {
       modeKey,
       firstVisiblePage: anchorPage,
+      atBottom: anchorAtBottom,
       wasFocusedInList: false,
     };
     setMeasuredPitch(null);
+    pendingAnchorRef.current = { page: anchorPage, atBottom: anchorAtBottom };
     const el = scrollBodyRef.current;
     if (!el) return;
     if (el.clientHeight > 0) {
       setViewportHeight(el.clientHeight);
     }
     const targetRow = Math.floor(anchorPage / cols);
-    const nextTop = Math.max(0, targetRow * defaultRowHeight);
+    const nextTop = anchorAtBottom ? el.scrollHeight : Math.max(0, targetRow * defaultRowHeight);
     el.scrollTop = nextTop;
     setScrollTop(el.scrollTop);
     if (restoreFocus && pages.length > 0) {
@@ -404,7 +425,11 @@ export function PageNavigator({
       const gapRaw = Number.parseFloat(getComputedStyle(gridEl).rowGap || '0');
       const gap = Number.isFinite(gapRaw) ? gapRaw : 0;
       const pitch = cardHeight + gap;
-      setMeasuredPitch((prev) => (prev !== null && Math.abs(prev - pitch) < 0.25 ? prev : pitch));
+      setMeasuredPitch((prev) =>
+        prev !== null && prev.modeKey === modeKey && Math.abs(prev.pitch - pitch) < 0.25
+          ? prev
+          : { modeKey, pitch },
+      );
     };
     measurePitch();
     if (typeof ResizeObserver === 'undefined') return;
@@ -416,6 +441,21 @@ export function PageNavigator({
       ro.disconnect();
     };
   }, [open, tab, modeKey, visiblePages.length]);
+
+  // Ruling 1: after this mode's measuredPitch commits to the DOM, apply the pending mode-switch scroll anchor.
+  useLayoutEffect(() => {
+    if (!open || activeMeasuredPitch === null || pendingAnchorRef.current === null) return;
+    const anchor = pendingAnchorRef.current;
+    pendingAnchorRef.current = null;
+    const scroller = scrollBodyRef.current;
+    if (!scroller) return;
+    const targetRow = Math.floor(anchor.page / cols);
+    const exactTop = anchor.atBottom
+      ? scroller.scrollHeight
+      : Math.max(0, targetRow * activeMeasuredPitch);
+    scroller.scrollTop = exactTop;
+    setScrollTop(scroller.scrollTop);
+  }, [open, activeMeasuredPitch, modeKey, cols]);
 
   // Nit R17: ensure LRU holds max(64, 2 * window card count) at the current width class.
   useEffect(() => {
@@ -446,6 +486,7 @@ export function PageNavigator({
 
   const ensureDragAutoScroll = useCallback((): void => {
     if (dragRafRef.current !== null) return;
+    let lastTs = performance.now();
     const tick = (): void => {
       const y = dragPointerYRef.current;
       const el = scrollBodyRef.current;
@@ -453,18 +494,22 @@ export function PageNavigator({
         dragRafRef.current = null;
         return;
       }
+      const now = performance.now();
+      const dtSec = Math.min(0.25, Math.max(0.008, (now - lastTs) / 1000));
+      lastTs = now;
       const rect = el.getBoundingClientRect();
       const edgePx = 48;
-      let delta = 0;
+      let speedPxPerSec = 0;
       if (y < rect.top + edgePx) {
         const dist = Math.max(0, y - rect.top);
         const factor = 1 - dist / edgePx;
-        delta = -(4 + 18 * factor);
+        speedPxPerSec = -(360 + 1200 * factor);
       } else if (y > rect.bottom - edgePx) {
         const dist = Math.max(0, rect.bottom - y);
         const factor = 1 - dist / edgePx;
-        delta = 4 + 18 * factor;
+        speedPxPerSec = 360 + 1200 * factor;
       }
+      const delta = speedPxPerSec * dtSec;
       if (delta !== 0) {
         const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
         const next = Math.max(0, Math.min(maxScroll, el.scrollTop + delta));
@@ -915,14 +960,24 @@ export function PageNavigator({
                   onOpenMenu={handleOpenMenu}
                   onDragStart={(id, ev) => {
                     draggedPageId.current = id;
-                    ev.dataTransfer.setData('text/plain', id);
-                    ev.dataTransfer.effectAllowed = 'move';
+                    try {
+                      ev.dataTransfer.setData('text/plain', id);
+                      ev.dataTransfer.effectAllowed = 'move';
+                    } catch {
+                      // Synthetic DragEvents in WebKit may have a null/readonly dataTransfer.
+                    }
                   }}
                   onDragEnd={stopDragAutoScroll}
                   onDropOnCard={(targetId, targetIdx, after, ev) => {
                     ev.preventDefault();
                     stopDragAutoScroll();
-                    const sourceId = draggedPageId.current ?? ev.dataTransfer.getData('text/plain');
+                    let transferred = '';
+                    try {
+                      transferred = ev.dataTransfer.getData('text/plain');
+                    } catch {
+                      // Synthetic DragEvents in WebKit may have a null dataTransfer.
+                    }
+                    const sourceId = draggedPageId.current ?? transferred;
                     draggedPageId.current = null;
                     if (!sourceId || sourceId === targetId) return;
                     const beforePageId = after ? (pages[targetIdx + 1]?.id ?? null) : targetId;
@@ -1086,28 +1141,52 @@ export function PageNavigator({
 
       {menuState &&
         createPortal(
-          <div
-            ref={menuPopoverRef}
-            className={styles.inlineMenuPopover}
-            style={computePopoverPosition(
+          (() => {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const edge = 12;
+            const gap = 4;
+            const menuH = Math.min(menuState.measuredHeight, Math.max(120, vh - edge * 2));
+            const basePos = computePopoverPosition(
               menuState.anchor,
               hand,
-              window.innerWidth,
-              window.innerHeight,
-              240,
+              vw,
+              vh,
+              244,
               'below',
-              menuState.measuredHeight,
-            )}
-          >
-            <ContextMenu
-              open
-              onClose={() => {
-                setMenuState(null);
-              }}
-              label={t('pages.actionsForPage', { page: formatNumber(menuState.index + 1) })}
-              groups={menuGroups}
-            />
-          </div>,
+              menuH,
+            );
+            const roomBelow = vh - edge - (menuState.anchor.bottom + gap);
+            const roomAbove = menuState.anchor.top - gap - edge;
+            let top: number;
+            if (roomBelow >= menuH) {
+              top = menuState.anchor.bottom + gap;
+            } else if (roomAbove >= menuH) {
+              top = menuState.anchor.top - gap - menuH;
+            } else {
+              top = Math.max(edge, Math.min(vh - edge - menuH, menuState.anchor.bottom + gap));
+            }
+            return (
+              <div
+                ref={menuPopoverRef}
+                className={styles.inlineMenuPopover}
+                style={{
+                  insetInlineStart: basePos.insetInlineStart,
+                  top: `${String(Math.round(top))}px`,
+                  maxHeight: `${String(Math.max(120, vh - edge * 2))}px`,
+                }}
+              >
+                <ContextMenu
+                  open
+                  onClose={() => {
+                    setMenuState(null);
+                  }}
+                  label={t('pages.actionsForPage', { page: formatNumber(menuState.index + 1) })}
+                  groups={menuGroups}
+                />
+              </div>
+            );
+          })(),
           document.body,
         )}
     </>
