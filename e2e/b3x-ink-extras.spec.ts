@@ -33,9 +33,7 @@ interface CanvasLike {
     width: number;
     height: number;
   };
-  getContext(
-    kind: '2d',
-  ): {
+  getContext(kind: '2d'): {
     getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray };
   } | null;
 }
