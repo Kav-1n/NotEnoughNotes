@@ -1,0 +1,343 @@
+/*
+ * The selection action bar and its satellites (B3s item 7; B3s-fix rulings 5, 7 and 15; components.md D2.1;
+ * 04-selection-objects §1.1). Tokens only: placement (`left`, `top`) is the one inline style.
+ */
+
+/* The landmark wraps the bar and its satellites without boxing them. */
+.region {
+  display: contents;
+}
+
+.bar {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  box-sizing: border-box;
+  width: max-content;
+  /*
+   * components.md D2.1 (Sizes): min(460px, 100vw - 40px). 460 has no token; BAR_MAX_WIDTH in placeSelectionBar.ts
+   * is the same literal (B3s-fix2 ruling 6).
+   */
+  max-width: min(460px, calc(100vw - (2 * var(--size-edge-band))));
+  min-height: var(--size-toolbar-height);
+  /* The 44 pt controls sit centred in the 52 pt (48 pt compact) pill: no block padding to overflow. */
+  padding-block: var(--space-0);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  color: var(--text-primary);
+  opacity: 1;
+  transition: opacity var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.compact {
+  min-height: var(--size-toolbar-compact);
+  padding-inline: var(--space-0-5);
+}
+
+/* A lasso, transform or shape drag is under way: out of the way of the ink (ruling 7). */
+.faded {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.divider {
+  flex-shrink: 0;
+  width: 1px;
+  height: var(--space-5);
+  margin-inline: var(--space-1);
+  background: var(--border-subtle);
+}
+
+.compact .divider {
+  display: none;
+}
+
+/* Recolor and Convert (the IconButtons bring their own 44 pt style). */
+.control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  flex-shrink: 0;
+  min-width: var(--size-touch-min);
+  min-height: var(--size-touch-min);
+  padding: var(--space-0);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--icon-primary);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    transform var(--motion-micro-duration) var(--motion-micro-ease),
+    background-color var(--motion-micro-duration) var(--motion-micro-ease),
+    border-color var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.control:hover:not([aria-disabled='true']) {
+  background: var(--bg-hover);
+}
+
+.control:active:not([aria-disabled='true']) {
+  transform: scale(0.95);
+}
+
+.control[aria-disabled='true'] {
+  color: var(--icon-disabled);
+  opacity: 0.48;
+  cursor: default;
+}
+
+/* Recolor or More with its popup open. */
+.bar .open {
+  background: var(--bg-selected);
+  color: var(--icon-accent-active);
+  border-color: var(--border-accent);
+}
+
+.swatchDot {
+  display: block;
+  width: var(--size-swatch);
+  height: var(--size-swatch);
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+/* No colour picked yet for this selection: a ring of the pen colours says "recolour". */
+.swatchRing {
+  background: conic-gradient(
+    var(--ink-crimson),
+    var(--ink-ochre),
+    var(--ink-forest),
+    var(--ink-teal),
+    var(--ink-cobalt),
+    var(--ink-lavender),
+    var(--ink-plum),
+    var(--ink-crimson)
+  );
+}
+
+.convert {
+  padding-inline: var(--space-3);
+  background: var(--accent-subtle);
+  color: var(--text-accent);
+  font-size: var(--text-subhead-size);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.convert:hover:not([aria-disabled='true']) {
+  background: var(--accent-subtle);
+  border-color: var(--border-accent);
+}
+
+.compact .convert {
+  padding-inline: var(--space-0);
+}
+
+.compact .convertLabel {
+  display: none;
+}
+
+.prompt {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: var(--space-3);
+  font-size: var(--text-footnote-size);
+  color: var(--text-secondary);
+}
+
+/*
+ * The recolour row, one bar-high row above or below the bar (B3s-fix ruling 5; B3s-fix2 ruling 1): the swatches,
+ * a divider and the Stroke width Stepper. Like the bar, the 44 pt controls sit centred in the 52 pt pill with no
+ * block padding, so the row is one toolbar high (RECOLOR_ROW_HEIGHT) in every contrast mode.
+ */
+.palette {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  max-width: calc(100vw - (2 * var(--size-edge-band)));
+  min-height: var(--size-toolbar-height);
+  padding-block: var(--space-0);
+  /* The swatch scroller brings its own start padding; the end keeps the Stepper inside the pill's curve. */
+  padding-inline: var(--space-0) var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+}
+
+/*
+ * The swatches scroll sideways when the window is narrow (D2.2), so the Stepper after them always stays in view.
+ * The inline padding keeps the end swatches' focus rings inside the scroller.
+ */
+.swatches {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  flex: 1 1 auto;
+  gap: var(--space-0-5);
+  min-width: var(--size-touch-min);
+  padding-inline: var(--space-1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.swatches::-webkit-scrollbar {
+  display: none;
+}
+
+/* The edge fade over swatches scrolled out of view: mask alpha (black shows, transparent hides), not a colour. */
+.swatches[data-fade='left'] {
+  -webkit-mask-image: linear-gradient(to right, transparent, black var(--space-6));
+  mask-image: linear-gradient(to right, transparent, black var(--space-6));
+}
+
+.swatches[data-fade='right'] {
+  -webkit-mask-image: linear-gradient(to left, transparent, black var(--space-6));
+  mask-image: linear-gradient(to left, transparent, black var(--space-6));
+}
+
+.swatches[data-fade='both'] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--space-6),
+    black calc(100% - var(--space-6)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--space-6),
+    black calc(100% - var(--space-6)),
+    transparent
+  );
+}
+
+.palette .rowStepper {
+  flex-shrink: 0;
+}
+
+/*
+ * Positions the More menu (the menu draws its own glass). The inline max-height caps it to the room beside the bar;
+ * as a flex column, the menu (a scroll container, so its minimum height is 0) shrinks to fit and scrolls.
+ */
+.menuAnchor {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+}
+
+.steppers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+}
+
+.stepRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding-inline: var(--space-3);
+}
+
+.stepLabel {
+  font-size: var(--text-footnote-size);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-secondary);
+}
+
+.pagePicker {
+  gap: var(--space-4);
+}
+
+.pageRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Reduced transparency: a solid surface, no blur (D2.1). */
+@media (prefers-reduced-transparency: reduce) {
+  .bar,
+  .palette {
+    background: var(--glass-rt-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1px solid var(--glass-rt-border);
+  }
+}
+
+:root[data-reduce-transparency]:not([data-reduce-transparency='false']) .bar,
+:root[data-reduce-transparency]:not([data-reduce-transparency='false']) .palette {
+  background: var(--glass-rt-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--glass-rt-border);
+}
+
+/* High contrast: a solid surface with a strong border, no shadow. */
+@media (prefers-contrast: more) {
+  .bar,
+  .palette {
+    background: var(--glass-hc-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 2px solid var(--glass-hc-border);
+    box-shadow: none;
+  }
+
+  .divider {
+    background: var(--glass-hc-border);
+  }
+
+  .convert {
+    border-color: var(--border-accent);
+  }
+}
+
+:root[data-contrast='more'] .bar,
+:root[data-contrast='more'] .palette {
+  background: var(--glass-hc-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 2px solid var(--glass-hc-border);
+  box-shadow: none;
+}
+
+:root[data-contrast='more'] .divider {
+  background: var(--glass-hc-border);
+}
+
+:root[data-contrast='more'] .convert {
+  border-color: var(--border-accent);
+}
+
+/* Reduced motion: the fade and the press feedback are instant (ruling 7). */
+@media (prefers-reduced-motion: reduce) {
+  .bar,
+  .control {
+    transition: none;
+  }
+
+  .control:active:not([aria-disabled='true']) {
+    transform: none;
+  }
+}

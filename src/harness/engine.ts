@@ -1,6 +1,6 @@
 import { createEngine } from '@/engine';
 import { createActionRegistry } from '@/engine/actions';
-import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
+import { BALLPOINT_ID, createBallpoint } from '@/engine/tools/ballpoint';
 import { engineRuntime } from '@/engine/core/engine';
 import type { DiagnosticsSnapshot } from '@/engine/diagnostics/diagnostics';
 import { probeCanvases } from '@/engine/diagnostics/probe';
@@ -154,6 +154,21 @@ export async function mountHarness(
       undoAnnounce: (label) => `Undid ${label}`,
       redoAnnounce: (label) => `Redid ${label}`,
       historyTyping: 'typing',
+      pen: 'Pen',
+      fountain: 'Fountain',
+      fineliner: 'Fineliner',
+      highlighter: 'Highlighter',
+      eraser: 'Eraser',
+      shapes: 'Shapes',
+      previousTool: 'Switch back to previous tool',
+      toggleEraser: 'Toggle eraser',
+      widthDecrease: 'Decrease stroke width',
+      widthIncrease: 'Increase stroke width',
+      nextPreset: 'Next preset or color',
+      clearPage: 'Clear page',
+      eraseLabel: 'Erase',
+      shapeLabel: 'Shape',
+      applyPreset: (n) => `Apply preset ${String(n)}`,
     },
     announce: () => undefined,
   });

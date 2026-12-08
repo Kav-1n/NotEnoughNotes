@@ -1,5 +1,6 @@
 import { parseLastView, type LastView } from '@/engine/camera/lastView';
 import { createEditorRegistries } from '@/engine/registries';
+import type { ToolsState } from '@/engine/types';
 import * as Y from 'yjs';
 import {
   loadNenWriter,
@@ -88,10 +89,11 @@ export interface TestDeviceSettingValueMap {
   readonly 'editor.lastView': LastView;
   // endregion B1b
   // region B3
-  // B3: tools.state, toolbar.puckCorner ('auto' | PuckCorner, default 'auto')
+  readonly 'tools.state': ToolsState | undefined;
+  readonly 'toolbar.puckCorner': 'auto' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
   // endregion B3
   // region B3s
-  // B3s: selection.lassoFilters (default all true)
+  readonly 'selection.lassoFilters': { handwriting: boolean; typedText: boolean; images: boolean };
   // endregion B3s
   // region B4
   // B4: pages.navigatorTab, pages.customTemplates
@@ -293,6 +295,42 @@ const TEST_DEVICE_RULES: {
   handedness: testEnumRule(['left', 'right'] as const, 'right'),
   penSeen: testBoolRule(false),
   'editor.lastView': { defaultValue: {}, parse: parseLastView },
+  // region B3
+  'tools.state': {
+    defaultValue: undefined as ToolsState | undefined,
+    parse(raw: unknown): ToolsState | undefined {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+      const r = raw as Record<string, unknown>;
+      if (
+        typeof r.activeId !== 'string' ||
+        typeof r.penType !== 'string' ||
+        typeof r.styles !== 'object' ||
+        r.styles === null
+      ) {
+        return undefined;
+      }
+      return raw as ToolsState;
+    },
+  },
+  'toolbar.puckCorner': testEnumRule(
+    ['auto', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as const,
+    'auto',
+  ),
+  // endregion B3
+  // region B3s
+  'selection.lassoFilters': {
+    defaultValue: { handwriting: true, typedText: true, images: true },
+    parse(raw: unknown): { handwriting: boolean; typedText: boolean; images: boolean } {
+      const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+      const flag = (v: unknown): boolean => (typeof v === 'boolean' ? v : true);
+      return {
+        handwriting: flag(o.handwriting),
+        typedText: flag(o.typedText),
+        images: flag(o.images),
+      };
+    },
+  },
+  // endregion B3s
   // B9
   'library.view': testEnumRule(['grid', 'list'] as const, 'grid'),
   'library.sort': {
