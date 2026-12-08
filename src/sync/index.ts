@@ -45,4 +45,18 @@ export {
   selectDriveVersionsToKeep,
   selectLocalVersionsToKeep,
 } from './versions/retention';
+export {
+  type DecodedVersion,
+  decodeVersionDocs,
+  type LocalVersionSource,
+  type RestoredVersionInfo,
+  restoreDecodedVersion,
+  restoreLocalVersion,
+  restoreVersionAsCopy,
+  type VersionRestoreDeps,
+  VersionRestoreError,
+  type VersionRestoreErrorCode,
+  type VersionRestoreResult,
+  type VersionRestoreSource,
+} from './versions/restore';
 // End B11v.

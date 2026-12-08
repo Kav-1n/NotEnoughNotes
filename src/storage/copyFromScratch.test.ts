@@ -26,7 +26,6 @@ import {
   installUnhandledRejectionGuard,
 } from '@/test/data';
 import {
-  copyNotebookFromScratch,
   createDocBroadcast,
   createDocStore,
   type DocStore,
@@ -34,6 +33,7 @@ import {
   type PurgeDeps,
   type ScratchNotebookSource,
 } from './index';
+import { copyNotebookFromScratch } from './purge';
 
 /**
  * B11v V5: `copyNotebookFromScratch` copies decoded docs (a version row or a backup) under fresh ids, writing

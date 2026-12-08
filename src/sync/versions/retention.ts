@@ -1,4 +1,4 @@
-import { compareVersionsNewestFirst } from '@/storage';
+import { compareVersionsNewestFirst } from '@/storage/versions';
 import { isoWeekNumber, localDayNumber, utcDayNumber, utcMonthNumber } from './calendar';
 
 /**

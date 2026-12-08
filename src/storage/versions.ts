@@ -5,9 +5,12 @@ import {
   type HlcTimestamp,
   isHlc,
   isPurgeValid,
+  LOAD_ORIGIN,
+  type MigrationResult,
   type ModelContext,
   notebookOf,
   parseDocId,
+  runMigrations,
 } from '@/model';
 import { isUnsupportedIdbBlobError } from './localStore';
 import type { LocalStore } from './types';
@@ -527,4 +530,67 @@ export async function packLocalVersionDocs(
     offset += bytes.byteLength;
   }
   return { docs: new Blob(parts as BlobPart[]), docIndex };
+}
+
+export type ScratchDocErrorCode = 'corrupt' | 'newerSchema';
+
+/** Bytes that do not give a usable doc of their kind: restore and import abort with zero writes. */
+export class ScratchDocError extends Error {
+  readonly code: ScratchDocErrorCode;
+  readonly docId: string;
+
+  constructor(code: ScratchDocErrorCode, docId: string, message?: string) {
+    super(
+      message ??
+        (code === 'corrupt'
+          ? `Doc ${docId} does not decode`
+          : `Doc ${docId} has a schema newer than this app`),
+    );
+    this.name = 'ScratchDocError';
+    this.code = code;
+    this.docId = docId;
+  }
+}
+
+export interface ScratchDoc {
+  readonly doc: Y.Doc;
+  /** The state held no content at all (a page that was never written). */
+  readonly empty: boolean;
+}
+
+/**
+ * Decodes a V2 state into a detached `Y.Doc` and runs `runMigrations` on it, never touching live storage (B11v
+ * restore and `.nenbackup` import; ADR-0003 §10, S5, D3). Throws `ScratchDocError` when the bytes do not decode,
+ * leave pending structs or deletes behind (a partial state), or hold a schema newer than this app. The caller owns
+ * the returned doc and destroys it.
+ */
+export function decodeScratchDoc(docId: string, bytes: Uint8Array): ScratchDoc {
+  const parsed = parseDocId(docId);
+  if (parsed === null) {
+    throw new ScratchDocError('corrupt', docId, `Not a doc id: ${docId.slice(0, 64)}`);
+  }
+  const doc = new Y.Doc({ guid: parsed.docId, gc: true });
+  try {
+    try {
+      Y.applyUpdateV2(doc, bytes, LOAD_ORIGIN);
+    } catch {
+      throw new ScratchDocError('corrupt', parsed.docId);
+    }
+    if (doc.store.pendingStructs !== null || doc.store.pendingDs !== null) {
+      throw new ScratchDocError('corrupt', parsed.docId);
+    }
+    let result: MigrationResult;
+    try {
+      result = runMigrations(doc, parsed.kind);
+    } catch {
+      throw new ScratchDocError('corrupt', parsed.docId);
+    }
+    if (result.status === 'newer-schema') {
+      throw new ScratchDocError('newerSchema', parsed.docId);
+    }
+    return { doc, empty: result.status === 'empty' };
+  } catch (error) {
+    doc.destroy();
+    throw error;
+  }
 }

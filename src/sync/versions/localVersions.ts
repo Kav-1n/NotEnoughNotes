@@ -12,21 +12,19 @@ import {
   notebookDocId,
   pageDocId,
 } from '@/model';
+import type { DocStore, LocalStore, LocalVersionSummary } from '@/storage';
 import {
   collectNotebookBlobHashes,
   deleteLocalVersions,
   deleteNotebookVersions,
-  type DocStore,
   listKeptPageIds,
   listLocalVersionNotebooks,
   listLocalVersions,
   LOCAL_VERSION_MAX_TEXT,
-  type LocalStore,
-  type LocalVersionSummary,
   packLocalVersionDocs,
   putLocalVersion,
   summarizeLocalVersion,
-} from '@/storage';
+} from '@/storage/versions';
 import { selectLocalVersionsToKeep } from './retention';
 
 /**

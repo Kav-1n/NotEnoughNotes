@@ -1,11 +1,13 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import { sha256Hex } from '@/lib/sha256';
-import type { DocId } from '@/model';
+import { CURRENT_SCHEMA, type DocId } from '@/model';
 import { createFakeClock, createIsolatedIdb } from '@/test/data';
 import { openLocalStore } from './localStore';
 import type { LocalStore } from './types';
 import {
+  decodeScratchDoc,
   deleteLocalVersions,
   deleteNotebookVersions,
   getLocalVersion,
@@ -20,6 +22,7 @@ import {
   readLocalVersion,
   readLocalVersionAt,
   readVerifiedLocalVersionDocs,
+  ScratchDocError,
 } from './versions';
 
 /** B11v V3: version rows, their validator and the put / list / delete helpers. */
@@ -298,5 +301,73 @@ describe('version store helpers', () => {
     await expect(packLocalVersionDocs([['lib', new Uint8Array([1])]])).rejects.toBeInstanceOf(
       InvalidLocalVersionError,
     );
+  });
+});
+
+describe('decodeScratchDoc', () => {
+  function nbState(schema?: unknown): Uint8Array {
+    const doc = new Y.Doc();
+    doc.transact(() => {
+      const meta = doc.getMap('meta');
+      meta.set('notebookId', 'nb-1');
+      if (schema !== undefined) {
+        meta.set('schema', schema);
+      }
+    });
+    const state = Y.encodeStateAsUpdateV2(doc);
+    doc.destroy();
+    return state;
+  }
+
+  function codeOf(run: () => unknown): string {
+    try {
+      run();
+    } catch (error) {
+      return error instanceof ScratchDocError ? `${error.code}:${error.docId}` : 'other';
+    }
+    return 'none';
+  }
+
+  it('decodes a state into a detached doc and reports blank states', () => {
+    const decoded = decodeScratchDoc('nb:nb-1', nbState(CURRENT_SCHEMA.nb));
+    expect(decoded.empty).toBe(false);
+    expect(decoded.doc.guid).toBe('nb:nb-1');
+    expect(decoded.doc.getMap('meta').get('notebookId')).toBe('nb-1');
+    decoded.doc.destroy();
+
+    const blank = new Y.Doc();
+    const empty = decodeScratchDoc('pg:p1', Y.encodeStateAsUpdateV2(blank));
+    expect(empty.empty).toBe(true);
+    empty.doc.destroy();
+    blank.destroy();
+  });
+
+  it('refuses garbage, partial states and unknown doc ids as corrupt', () => {
+    expect(codeOf(() => decodeScratchDoc('pg:p1', new Uint8Array([1, 2, 3])))).toBe(
+      'corrupt:pg:p1',
+    );
+    expect(codeOf(() => decodeScratchDoc('pg:p1', new Uint8Array(0)))).toBe('corrupt:pg:p1');
+
+    // An update whose structs depend on an earlier update that is not there.
+    const doc = new Y.Doc();
+    doc.getMap('meta').set('a', 1);
+    const before = Y.encodeStateVector(doc);
+    doc.getMap('meta').set('b', 2);
+    const tail = Y.encodeStateAsUpdateV2(doc, before);
+    doc.destroy();
+    expect(codeOf(() => decodeScratchDoc('nb:nb-1', tail))).toBe('corrupt:nb:nb-1');
+
+    const full = nbState(CURRENT_SCHEMA.nb);
+    expect(codeOf(() => decodeScratchDoc('nb:nb-1', full.slice(0, full.byteLength - 4)))).toBe(
+      'corrupt:nb:nb-1',
+    );
+    expect(codeOf(() => decodeScratchDoc('../evil', full))).toBe('corrupt:../evil');
+  });
+
+  it('refuses a schema newer than this app or a malformed one', () => {
+    expect(codeOf(() => decodeScratchDoc('nb:nb-1', nbState(CURRENT_SCHEMA.nb + 1)))).toBe(
+      'newerSchema:nb:nb-1',
+    );
+    expect(codeOf(() => decodeScratchDoc('nb:nb-1', nbState('two')))).toBe('newerSchema:nb:nb-1');
   });
 });

@@ -27,15 +27,13 @@ import {
   createBlobStore,
   createDocBroadcast,
   createDocStore,
-  deleteLocalVersions,
   type LocalStore,
   type LocalVersion,
   openLocalStore,
-  packLocalVersionDocs,
-  putLocalVersion,
   runBlobGc,
   type RunBlobGcOptions,
 } from './index';
+import { deleteLocalVersions, packLocalVersionDocs, putLocalVersion } from './versions';
 
 /**
  * B11v V2: local blob GC keeps every blob a local version row references, instead of halting all

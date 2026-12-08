@@ -14,18 +14,15 @@ import {
   pageDocId,
   pageOf,
 } from '@/model';
+import { createDocBroadcast, createDocStore, type LocalVersion, openLocalStore } from '@/storage';
 import {
-  createDocBroadcast,
-  createDocStore,
   getLocalVersion,
   listLocalVersionKeys,
   listLocalVersions,
-  type LocalVersion,
-  openLocalStore,
   packLocalVersionDocs,
   putLocalVersion,
   readVerifiedLocalVersionDocs,
-} from '@/storage';
+} from '@/storage/versions';
 import {
   createFakeClock,
   createFaultyIdb,
