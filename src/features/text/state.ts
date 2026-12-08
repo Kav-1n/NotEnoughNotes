@@ -12,6 +12,7 @@ export const INITIAL_SNAPSHOT: TextSnapshot = {
   face: DEFAULT_TEXT_STYLE.face,
   size: DEFAULT_TEXT_STYLE.size,
   color: DEFAULT_TEXT_STYLE.color,
+  handleArmed: null,
   linkPrompt: null,
 };
 

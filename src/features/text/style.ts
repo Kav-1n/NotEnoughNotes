@@ -28,6 +28,17 @@ export const FACE_VAR: Readonly<Record<NoteFace, string>> = {
   'patrick-hand': 'var(--font-note-hand)',
 };
 
+/**
+ * The concrete `@font-face` family per face, for `document.fonts.load()` (it resolves no `var(...)`). A test checks
+ * each against `src/design/fonts.css` and the first family of its `--font-note-*` token.
+ */
+export const FACE_FONT: Readonly<Record<NoteFace, string>> = {
+  inter: "'Inter Variable'",
+  newsreader: "'Newsreader Variable'",
+  'jetbrains-mono': "'JetBrains Mono Variable'",
+  'patrick-hand': "'Patrick Hand'",
+};
+
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 function isRecord(v: unknown): v is Record<string, unknown> {

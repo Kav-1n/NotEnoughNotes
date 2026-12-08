@@ -42,6 +42,8 @@ export interface TextSnapshot {
   readonly face: NoteFace;
   readonly size: number;
   readonly color: string;
+  /** The move or resize handle armed for a tap-to-place (WCAG 2.5.7); B12's tap routing leaves that tap to B5. */
+  readonly handleArmed: 'move' | 'start' | 'end' | null;
   readonly linkPrompt: {
     readonly href: string;
     readonly label: string;
@@ -74,7 +76,9 @@ export interface LiveEditorCallbacks {
   /** First and every local (non-remote) document transaction. */
   localEdit(): void;
   /** Selection or marks changed. */
-  state(partial: Pick<TextSnapshot, 'marks' | 'block' | 'list'>): void;
+  state(
+    partial: Pick<TextSnapshot, 'marks' | 'block' | 'list'> & { readonly markColor: string | null },
+  ): void;
   /** y-tiptap found content outside the schema. */
   readonly invalid: () => void;
   undo(): void;

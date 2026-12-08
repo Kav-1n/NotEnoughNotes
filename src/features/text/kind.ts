@@ -95,7 +95,7 @@ export function textTransform(item: ItemRecord, m: Matrix): ItemPatch {
     }
   } else if (!uniform) {
     w = Math.max(1, f.w * sx);
-    if (text) autoWidth = false;
+    if (text && !locked) autoWidth = false;
   }
   const frame: ItemFrame = { x: center.x - w / 2, y: center.y - h / 2, w, h, rot };
   return {
@@ -168,6 +168,11 @@ function mountText(el: HTMLElement, item: ItemRecord, env: ItemEnv): ItemMount {
   return {
     update: apply,
     unmount(): void {
+      // Item 6: a page or item unmount (virtualisation) ends the edit first, with the usual stamp and write-back.
+      const controller = textControllerOf(env.engine);
+      const editing = controller?.editing();
+      if (editing?.pageId === env.pageId && editing.itemId === item.id)
+        controller?.stopEditing('page');
       stopEnv();
       fragment?.unobserveDeep(rerender);
       fragment = null;

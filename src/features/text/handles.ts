@@ -56,6 +56,8 @@ export interface HandlesOptions {
   readonly page: PageAccessor;
   readonly ctx: Pick<EngineExtensionContext, 'camera' | 'pages' | 'announce'>;
   readonly readOnly: () => boolean;
+  /** Fires whenever the armed handle changes (feeds `TextSnapshot.handleArmed`). */
+  readonly onArmedChange?: (kind: HandleKind | null) => void;
   /** Escape on a focused handle that is not armed. */
   readonly escape: () => void;
 }
@@ -64,7 +66,10 @@ export interface BoxHandles {
   armed(): HandleKind | null;
   /** Disarms; `true` when a handle was armed. */
   disarm(): boolean;
-  /** A pointerdown outside the handles while one is armed places the box (consumed); otherwise `false`. */
+  /**
+   * The up-event of a tap outside the handles while one is armed places the box (WCAG 2.5.2: placement completes on
+   * the up-event; the controller decides whether the gesture was a clean primary tap). `false` when nothing was placed.
+   */
   consumeTap(e: PointerEvent): boolean;
   destroy(): void;
 }
@@ -112,6 +117,7 @@ export function createHandles(o: HandlesOptions): BoxHandles {
     armed = kind;
     for (const [k, b] of buttons) b.setAttribute('aria-pressed', String(k === kind));
     wrap.dataset.armed = kind ?? '';
+    o.onArmedChange?.(kind);
     if (kind) o.ctx.announce(t('text.handleArmed'));
   };
 
@@ -258,7 +264,6 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       const start = current();
       if (hit?.pageId !== o.pageId || !start) return false;
       e.preventDefault();
-      e.stopPropagation();
       commit(kind, frameForTarget(start, kind, hit.at));
       return true;
     },

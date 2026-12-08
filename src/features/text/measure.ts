@@ -3,7 +3,7 @@ import type * as Y from 'yjs';
 import type { Rect } from '@/lib/pure/geometry';
 import type { TextItemRecord } from '@/model';
 import { renderStatic } from './static/render';
-import { FACE_VAR, parseTextStyle, type NoteFace } from './style';
+import { FACE_FONT, FACE_VAR, parseTextStyle, type NoteFace } from './style';
 
 export interface MeasuredTextRun {
   readonly text: string;
@@ -47,7 +47,9 @@ export async function measureText(
   doc.body.append(root);
   try {
     renderStatic(fragment, root);
-    await (doc as Partial<Document>).fonts?.load(`${String(style.size)}px ${FACE_VAR[style.face]}`);
+    await (doc as Partial<Document>).fonts?.load(
+      `${String(style.size)}px ${FACE_FONT[style.face]}`,
+    );
     const origin = root.getBoundingClientRect();
     const runs: MeasuredTextRun[] = [];
     const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);

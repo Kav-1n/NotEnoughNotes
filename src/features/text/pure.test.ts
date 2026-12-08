@@ -83,6 +83,12 @@ describe('source scan', () => {
       expect(text, f).not.toMatch(/from '(@tiptap\/|prosemirror-|y-tiptap|y-prosemirror)/);
     }
   });
+  it('has no static (value) import of ./editor/* from outside editor/ (dynamic import and import type are fine)', () => {
+    for (const [f, text] of sources.filter(([p]) => !p.startsWith('./editor/'))) {
+      expect(text, f).not.toMatch(/^import\s+(?!type\b)[^;]*from\s+'(\.\/|\.\.\/)+editor\//m);
+      expect(text, f).not.toMatch(/^export\s+(?!type\b)[^;]*from\s+'(\.\/|\.\.\/)+editor\//m);
+    }
+  });
   it('never uses HTML-string injection', () => {
     for (const [f, text] of sources) {
       expect(text, f).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|DOMParser/);
@@ -91,6 +97,23 @@ describe('source scan', () => {
   it('adds no document-level clipboard listeners', () => {
     for (const [f, text] of sources) {
       expect(text, f).not.toMatch(/addEventListener\(\s*'(copy|cut|paste)'/);
+    }
+  });
+});
+
+describe('bundle seam (B5-fix ruling 2)', () => {
+  // eslint-disable-next-line nen/import-boundaries -- test-only source scan of the composition root
+  const compose = import.meta.glob<string>('../../app/compose.ts', {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  });
+  it('compose.ts never imports @/features/text again (the editor chunk installs it)', () => {
+    const entries = Object.entries(compose);
+    expect(entries).toHaveLength(1);
+    for (const [f, text] of entries) {
+      expect(text, f).not.toMatch(/@\/features\/text/);
+      expect(text, f).not.toMatch(/installText/);
     }
   });
 });

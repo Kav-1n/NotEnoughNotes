@@ -10,19 +10,30 @@ import { createHandles, type BoxHandles } from './handles';
 import { boxHandleOf, textHitTest, type BoxHandle } from './kind';
 import { loadTextEditor } from './loader';
 import { buildTextContent } from './content';
-import { parseTextDefaults, parseTextStyle, writeTextStyle, type TextBoxStyle } from './style';
+import {
+  DEFAULT_TEXT_STYLE,
+  parseTextDefaults,
+  parseTextStyle,
+  writeTextStyle,
+  type TextBoxStyle,
+} from './style';
 import { checkFragment } from './table';
 import type { MutableTextState } from './state';
 import type { LiveEditor, StopReason, TextCommand, TextDeps, TextSnapshot } from './types';
 
 export const PAN_SLOP_PT = 8;
 export const UI_ATTR = 'data-text-ui';
+/** Tap-to-place limits (WCAG 2.5.2): at most this far and this long between down and up. */
+export const PLACE_SLOP_PX = 10;
+export const PLACE_MAX_MS = 500;
 
 export interface TextController {
   startEditing(pageId: string, itemId: string, caretAt?: Point): Promise<boolean>;
   stopEditing(reason: StopReason): void;
   editing(): { readonly pageId: string; readonly itemId: string } | null;
   run(command: TextCommand): void;
+  /** Runs a registered action as `source: 'toolbar'` (the format bar's route, T14). */
+  invoke(id: string, args?: unknown): void;
   insertAt(point: Point | undefined): Promise<void>;
   /** True once after a pointerdown that ended an edit: the tool then inserts nothing. */
   consumeEndedEdit(): boolean;
@@ -54,6 +65,36 @@ interface Session {
   created: ReturnType<EngineExtensionContext['history']['run']> extends never ? never : unknown;
   createdHere: boolean;
   stopObserve: () => void;
+}
+
+/** First non-empty line of plain text (80 chars at most), for the live textbox's accessible name. */
+export function firstLineOf(fragment: XmlFragment): string {
+  const lines: string[] = [''];
+  const walk = (nodes: readonly unknown[]): void => {
+    for (const n of nodes) {
+      const node = n as {
+        toArray?: () => unknown[];
+        toDelta?: () => { insert?: unknown }[];
+        nodeName?: string;
+      };
+      if (typeof node.toArray === 'function') {
+        if (node.nodeName === 'hardBreak') lines.push('');
+        else walk(node.toArray());
+        if (
+          node.nodeName === 'paragraph' ||
+          /^(heading|listItem|taskItem)$/.test(node.nodeName ?? '')
+        )
+          lines.push('');
+      } else if (typeof node.toDelta === 'function') {
+        for (const d of node.toDelta()) {
+          if (typeof d.insert === 'string') lines[lines.length - 1] += d.insert;
+        }
+      }
+    }
+  };
+  walk(fragment.toArray());
+  const line = lines.map((l) => l.trim()).find((l) => l !== '') ?? '';
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
 function isEmptyFragment(fragment: XmlFragment): boolean {
@@ -89,9 +130,13 @@ export function createController(
     return item?.kind === 'text' && !page.isDeleted(id) ? (item as TextItemRecord) : null;
   };
 
+  /** The colour of the active `textStyle` mark (ruling 7); `null` falls back to the box colour. */
+  let markColor: string | null = null;
+  let boxColor: string = DEFAULT_TEXT_STYLE.color;
   const publishStyle = (item: TextItemRecord): void => {
     const { style } = parseTextStyle(item.style);
-    state.set({ face: style.face, size: style.size, color: style.color });
+    boxColor = style.color;
+    state.set({ face: style.face, size: style.size, color: markColor ?? boxColor });
   };
 
   const insideUi = (target: EventTarget | null): boolean => {
@@ -131,13 +176,15 @@ export function createController(
     s.stopHistory();
     if (!skipStamp && !s.page.isDeleted(s.itemId)) s.burst.end();
     if (!skipStamp) writeBackSize(s);
+    placing = null;
+    markColor = null;
     s.handles?.destroy();
-    s.burst.destroy();
+    s.burst.destroy(skipStamp);
     s.editor?.destroy();
     s.live.remove();
     s.handle.root.hidden = false;
     s.handle.host.style.pointerEvents = '';
-    state.set({ editing: null, linkPrompt: null });
+    state.set({ editing: null, linkPrompt: null, handleArmed: null });
     if (s.createdHere && !s.page.isDeleted(s.itemId)) {
       const fragment = s.page.textFragment(s.itemId);
       if (fragment && isEmptyFragment(fragment)) {
@@ -199,17 +246,25 @@ export function createController(
       deps,
       clock: ctx.clock,
       pageDocId: pageDocId(pageId),
-      stamp: () => {
-        if (!page.isDeleted(itemId)) {
-          if (session?.itemId === itemId) writeBackSize(session);
-          page.markEdited(itemId, 'system');
-        }
+      stamp: (voidDelete) => {
+        // Ordinary stamps keep the `isDeleted` guard (a local delete is never undone by a stamp). Only the burst's
+        // remote-delete path voids a tombstone, by raising `edits[device]` above it (B2 Amendment 7).
+        if (voidDelete) page.markEdited(itemId, 'system');
+        else if (page.isDeleted(itemId)) return;
+        else page.markEdited(itemId, 'system');
+        if (session?.itemId === itemId) writeBackSize(session);
       },
     });
     const stopObserve = page.observe((change) => {
       if (change.items.removed.includes(itemId)) {
-        if (change.origin === 'remote' && burst.isOpen()) burst.end();
-        else stopEditing(change.origin === 'remote' ? 'remote-delete' : 'undo', true);
+        if (change.origin === 'remote' && burst.isOpen()) {
+          burst.end({ voidDelete: true });
+          // Voided: the box and the typing survive. Still deleted: never keep a live editor on a deleted box.
+          if (page.isDeleted(itemId)) {
+            stopEditing('remote-delete', true);
+            ctx.announce(t('text.deletedElsewhere'));
+          }
+        } else stopEditing(change.origin === 'remote' ? 'remote-delete' : 'undo', true);
       } else if (change.items.updated.includes(itemId)) {
         const next = textItem(page, itemId);
         if (next) publishStyle(next);
@@ -232,8 +287,8 @@ export function createController(
     session = s;
     publishStyle(item);
     state.set({ editing: { pageId, itemId } });
-    const label = t('editor.toolText');
-    s.editor = mod.createLiveEditor({
+    const label = firstLineOf(fragment) || t('editor.toolText');
+    const editor = mod.createLiveEditor({
       element: live,
       fragment,
       label,
@@ -242,16 +297,19 @@ export function createController(
         localEdit: () => {
           burst.touch();
         },
-        state: (partial) => {
-          state.set(partial);
+        state: ({ markColor: mark, ...partial }) => {
+          markColor = mark;
+          state.set({ ...partial, color: markColor ?? boxColor });
         },
         invalid: () => {
-          locked.set(keyOf(pageId, itemId), () => undefined);
           const f = page.textFragment(itemId);
           const release = (): void => {
             f?.unobserveDeep(release);
             locked.delete(keyOf(pageId, itemId));
           };
+          locked.set(keyOf(pageId, itemId), () => {
+            f?.unobserveDeep(release);
+          });
           f?.observeDeep(release);
           ctx.announce(t('text.cannotEdit'));
           stopEditing('invalid', true);
@@ -281,6 +339,12 @@ export function createController(
         },
       },
     });
+    if (session !== s) {
+      // `onInvalidContent` fired synchronously during creation: stopEditing already ran with no editor to destroy.
+      editor.destroy();
+      return false;
+    }
+    s.editor = editor;
     s.handles = createHandles({
       host: handle.host,
       root: live,
@@ -290,25 +354,64 @@ export function createController(
       ctx,
       readOnly,
       escape,
+      onArmedChange: (kind) => {
+        state.set({ handleArmed: kind });
+      },
     });
     const syncEditable = (): void => {
       s.editor?.setEditable(!ctx.history.busy);
     };
     s.stopHistory = ctx.history.subscribe(syncEditable);
     syncEditable();
-    s.editor.focus(caretAt);
+    editor.focus(caretAt);
     return true;
   }
 
+  /** The primary down of a possible tap-to-place while a handle is armed (WCAG 2.5.2: placed on its up-event). */
+  let placing: {
+    readonly id: number;
+    readonly x: number;
+    readonly y: number;
+    readonly t: number;
+  } | null = null;
   const onPointerDown = (e: PointerEvent): void => {
-    if (!session || e.pointerType === 'touch') return;
-    if (session.handles?.consumeTap(e)) return;
+    if (!session) return;
+    if (session.handles?.armed()) {
+      if (insideUi(e.target)) return;
+      if (placing) {
+        // A second pointer (pinch or pan to find the target) cancels the placement; the handle stays armed.
+        placing = null;
+        return;
+      }
+      if (e.isPrimary && e.button === 0) {
+        placing = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+        // The tool must not insert a box or end the edit for this gesture.
+        if (e.pointerType !== 'touch') endedEdit = true;
+      }
+      return;
+    }
+    if (e.pointerType === 'touch') return;
     if (insideUi(e.target)) return;
     endedEdit = true;
     stopEditing('pointer');
   };
+  const onPointerUp = (e: PointerEvent): void => {
+    const p = placing;
+    if (p?.id !== e.pointerId) return;
+    placing = null;
+    if (!session) return;
+    const clean =
+      Math.hypot(e.clientX - p.x, e.clientY - p.y) < PLACE_SLOP_PX &&
+      e.timeStamp - p.t < PLACE_MAX_MS;
+    if (clean) session.handles?.consumeTap(e);
+  };
+  const onPointerCancel = (e: PointerEvent): void => {
+    if (placing?.id === e.pointerId) placing = null;
+  };
   const onVisibility = (): void => session?.burst.end();
   doc().addEventListener('pointerdown', onPointerDown, true);
+  doc().addEventListener('pointerup', onPointerUp, true);
+  doc().addEventListener('pointercancel', onPointerCancel, true);
   doc().addEventListener('visibilitychange', onVisibility);
   window.addEventListener('blur', onVisibility);
   window.addEventListener('pagehide', onVisibility);
@@ -380,7 +483,12 @@ export function createController(
       stopEditing(reason);
     },
     editing: () => (session ? { pageId: session.pageId, itemId: session.itemId } : null),
-    run: (command) => session?.editor?.run(command),
+    run: (command) => {
+      if (!readOnly()) session?.editor?.run(command);
+    },
+    invoke(id, args): void {
+      void ctx.actions.invoke(id, { screen: 'editor', source: 'toolbar' }, args);
+    },
     insertAt,
     escape,
     setLinkPrompt(prompt): void {
@@ -427,7 +535,11 @@ export function createController(
     },
     destroy(): void {
       stopEditing('destroy');
+      for (const off of locked.values()) off();
+      locked.clear();
       doc().removeEventListener('pointerdown', onPointerDown, true);
+      doc().removeEventListener('pointerup', onPointerUp, true);
+      doc().removeEventListener('pointercancel', onPointerCancel, true);
       doc().removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('blur', onVisibility);
       window.removeEventListener('pagehide', onVisibility);

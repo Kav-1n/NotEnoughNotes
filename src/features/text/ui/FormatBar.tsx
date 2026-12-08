@@ -118,6 +118,10 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
   };
   let index = 0;
   const tab = (): number => (index++ === active ? 0 : -1);
+  /** Bar controls run the registered actions as `source: 'toolbar'` (T14), never the controller directly. */
+  const act = (id: string, args?: unknown): void => {
+    controller.invoke(id, args);
+  };
   const keep = (e: { preventDefault(): void }): void => {
     e.preventDefault();
   };
@@ -146,7 +150,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
   );
   const nextFace = (): void => {
     const i = NOTE_FACES.indexOf(snap.face);
-    controller.setItemStyle({ face: NOTE_FACES[(i + 1) % NOTE_FACES.length] ?? 'inter' });
+    act('text.face', { face: NOTE_FACES[(i + 1) % NOTE_FACES.length] ?? 'inter' });
   };
   return (
     <div
@@ -154,6 +158,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
       className={styles.bar}
       role="region"
       aria-label={t('text.formatBar')}
+      data-palm-guarded="true"
       data-placement={soft ? 'keyboard' : 'box'}
       style={soft ? undefined : (pos ?? { visibility: 'hidden' })}
       onPointerDown={keep}
@@ -170,7 +175,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.heading1'),
           'H1',
           () => {
-            controller.run({ type: 'blockStyle', block: 'h1' });
+            act('text.blockStyle', { block: 'h1' });
           },
           snap.block === 'h1',
         )}
@@ -178,7 +183,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.heading2'),
           'H2',
           () => {
-            controller.run({ type: 'blockStyle', block: 'h2' });
+            act('text.blockStyle', { block: 'h2' });
           },
           snap.block === 'h2',
         )}
@@ -186,7 +191,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.heading3'),
           'H3',
           () => {
-            controller.run({ type: 'blockStyle', block: 'h3' });
+            act('text.blockStyle', { block: 'h3' });
           },
           snap.block === 'h3',
         )}
@@ -194,7 +199,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.body'),
           'P',
           () => {
-            controller.run({ type: 'blockStyle', block: 'paragraph' });
+            act('text.blockStyle', { block: 'paragraph' });
           },
           snap.block === 'paragraph',
         )}
@@ -203,7 +208,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.bold'),
           t('text.bold').slice(0, 1),
           () => {
-            controller.run({ type: 'bold' });
+            act('text.bold');
           },
           snap.marks.bold,
         )}
@@ -211,7 +216,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.italic'),
           t('text.italic').slice(0, 1),
           () => {
-            controller.run({ type: 'italic' });
+            act('text.italic');
           },
           snap.marks.italic,
         )}
@@ -219,7 +224,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.underline'),
           t('text.underline').slice(0, 1),
           () => {
-            controller.run({ type: 'underline' });
+            act('text.underline');
           },
           snap.marks.underline,
         )}
@@ -227,7 +232,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.strike'),
           t('text.strike').slice(0, 1),
           () => {
-            controller.run({ type: 'strike' });
+            act('text.strike');
           },
           snap.marks.strike,
         )}
@@ -236,7 +241,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.listBullet'),
           '•',
           () => {
-            controller.run({ type: 'list', kind: 'bullet' });
+            act('text.list', { kind: 'bullet' });
           },
           snap.list === 'bullet',
         )}
@@ -244,7 +249,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.listNumbered'),
           '1.',
           () => {
-            controller.run({ type: 'list', kind: 'ordered' });
+            act('text.list', { kind: 'ordered' });
           },
           snap.list === 'ordered',
         )}
@@ -252,20 +257,20 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           t('text.listCheck'),
           '☑',
           () => {
-            controller.run({ type: 'list', kind: 'task' });
+            act('text.list', { kind: 'task' });
           },
           snap.list === 'task',
         )}
         <span className={styles.sep} aria-hidden="true" />
         {btn(`${t('text.face')}: ${t(FACE_KEY[snap.face])}`, t(FACE_KEY[snap.face]), nextFace)}
         {btn(t('text.sizeDecrease'), '−', () => {
-          controller.setItemStyle({ size: Math.max(MIN_SIZE_PT, snap.size - 1) });
+          act('text.size', { size: Math.max(MIN_SIZE_PT, snap.size - 1) });
         })}
         <span className={styles.value} aria-live="polite">
           {snap.size}
         </span>
         {btn(t('text.sizeIncrease'), '+', () => {
-          controller.setItemStyle({ size: Math.min(MAX_SIZE_PT, snap.size + 1) });
+          act('text.size', { size: Math.min(MAX_SIZE_PT, snap.size + 1) });
         })}
         <button
           type="button"
@@ -289,7 +294,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
                 aria-pressed={snap.color.toLowerCase() === s.light.toLowerCase()}
                 tabIndex={tab()}
                 onClick={() => {
-                  controller.run({ type: 'color', color: s.light });
+                  act('text.color', { color: s.light });
                   setColorOpen(false);
                 }}
               >
@@ -306,7 +311,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
           aria-label={t('text.formatDone')}
           tabIndex={tab()}
           onClick={() => {
-            controller.stopEditing('done');
+            act('text.stopEditing');
           }}
         >
           <Icon name="check" size="md" />

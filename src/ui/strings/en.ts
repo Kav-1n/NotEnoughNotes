@@ -682,6 +682,8 @@ export const en = {
   // src: no design copy; V1
   'text.handleArmed': 'Handle selected. Tap where to place it.',
   // src: no design copy; V1
+  'text.deletedElsewhere': 'This text box was deleted on another device.',
+  // src: no design copy; V1
   'text.cannotEdit': "This text box was made by a newer version and can't be edited here.",
   // src: docs/design/screens/03-tool-options.md §2.6
   'toolOptions.textFont': 'Font Family',

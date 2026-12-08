@@ -3,7 +3,8 @@ import type { PrefsAccessor } from '@/model';
 import { PEN_PALETTE } from '@/ink/color';
 import { ColorSwatch, SegmentedControl, Stepper } from '@/ui/primitives';
 import { t, type StringKeyWithoutParams } from '@/ui/strings';
-import { MAX_SIZE_PT, MIN_SIZE_PT, NOTE_FACES, parseTextDefaults, type NoteFace } from '../style';
+import { MAX_SIZE_PT, MIN_SIZE_PT, parseTextDefaults, type NoteFace } from '../style';
+import { FaceRadio } from './FaceRadio';
 import { useState } from 'react';
 
 const FACE_KEY: Record<NoteFace, StringKeyWithoutParams> = {
@@ -34,10 +35,10 @@ export function TextToolOptions({ prefs }: { readonly prefs: PrefsAccessor }): J
   };
   return (
     <div>
-      <SegmentedControl<NoteFace>
+      <FaceRadio
         label={t('toolOptions.textFont')}
         value={cur.style.face}
-        options={NOTE_FACES.map((f) => ({ value: f, label: t(FACE_KEY[f]) }))}
+        labelOf={(f) => t(FACE_KEY[f])}
         onChange={(face) => {
           write({ face });
         }}

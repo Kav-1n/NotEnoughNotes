@@ -20,6 +20,7 @@
   pointer-events: auto;
   -webkit-user-select: text;
   user-select: text;
+  caret-color: var(--accent-solid);
   outline: none;
 }
 

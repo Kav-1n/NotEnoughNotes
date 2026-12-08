@@ -28,7 +28,6 @@ import {
   createFallbackMemoryLocalStore,
   type DeviceBroadcast,
 } from './services'; // B2w
-import { install as installText } from '@/features/text';
 import { resetSlots } from './slots';
 import { resetStatusStore, resetToasts, statusStore } from './status';
 import { bindThemeToDocument, themeStore } from './theme';
@@ -110,16 +109,6 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   servicesFoundation.attachIdle(idle); // B14
   // Step 3 [B1b]: editor registries and lazy route.
   const editor = createEditorRegistries();
-  cleanups.push(
-    installText({
-      items: editor.items,
-      tools: editor.tools,
-      extensions: editor.extensions,
-      origins: servicesFoundation.origins,
-      docStore: servicesFoundation.docStore,
-      idle,
-    }),
-  ); // B5
   // Seam [B4..B10]: step 4 — feature install(deps) descriptors & servicesFoundation.blobPins.register(...)
   // region B6
   // endregion B6

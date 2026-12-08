@@ -42,6 +42,12 @@ function listOf(editor: Editor): ListKind {
   return null;
 }
 
+/** The colour of the active `textStyle` mark, or `null` when the selection carries none. */
+function markColorOf(editor: Editor): string | null {
+  const color: unknown = editor.getAttributes('textStyle').color;
+  return typeof color === 'string' && color !== '' ? color : null;
+}
+
 export function createLiveEditor(o: LiveEditorOptions): LiveEditor {
   const cb = o.callbacks;
   let composing = false;
@@ -100,6 +106,7 @@ export function createLiveEditor(o: LiveEditorOptions): LiveEditor {
       },
       block: blockOf(editor),
       list: listOf(editor),
+      markColor: markColorOf(editor),
     });
   };
   editor.on('transaction', ({ transaction }) => {

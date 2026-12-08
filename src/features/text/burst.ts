@@ -12,15 +12,26 @@ export interface Burst {
   setComposing(composing: boolean): void;
   isOpen(): boolean;
   /** Ends the burst now and writes the stamp when typing followed the last write. */
-  end(): void;
-  destroy(): void;
+  end(options?: BurstEndOptions): void;
+  /** Ends the burst; `skipStamp` drops the pending stamp (invalid content: nothing is written). */
+  destroy(skipStamp?: boolean): void;
+}
+
+export interface BurstEndOptions {
+  /**
+   * B5-fix ruling 1: a remote delete arrived while this burst was open. The stamp is forced (even when an earlier
+   * flush already wrote one) and goes through `stamp(true)`, which must stamp although the item is deleted. A local
+   * delete never uses this path.
+   */
+  readonly voidDelete?: boolean;
 }
 
 export interface BurstOptions {
   readonly deps: Pick<TextDeps, 'idle' | 'docStore'>;
   readonly clock: Clock;
   readonly pageDocId: string;
-  readonly stamp: () => void;
+  /** `voidDelete` is true only on the remote-delete path; the ordinary stamp must keep its `isDeleted` guard. */
+  readonly stamp: (voidDelete?: boolean) => void;
   readonly setTimer?: (fn: () => void, ms: number) => unknown;
   readonly clearTimer?: (handle: unknown) => void;
 }
@@ -47,10 +58,13 @@ export function createBurst(o: BurstOptions): Burst {
     dirty = false;
     o.stamp();
   };
-  const end = (): void => {
+  const end = (options?: BurstEndOptions): void => {
     if (timer !== null) clearTimer(timer);
     timer = null;
-    stampIfDirty();
+    if (options?.voidDelete && open) {
+      dirty = false;
+      o.stamp(true);
+    } else stampIfDirty();
     if (open) {
       open = false;
       notify();
@@ -84,7 +98,8 @@ export function createBurst(o: BurstOptions): Burst {
     },
     isOpen: () => open,
     end,
-    destroy(): void {
+    destroy(skipStamp = false): void {
+      if (skipStamp) dirty = false;
       end();
       offBlocker();
       offGate();
