@@ -591,3 +591,69 @@ describe('catalogue guard helpers', () => {
     expect(checkCatalogueKeys(base)).toEqual([]);
   });
 });
+
+/**
+ * P1 slice B entry guard: modules that must stay out of the library's static initial closure. They are loaded with
+ * `import()` on first use (startup GC, export) or are lazy sheets. A failure names the import chain that pulled the
+ * module back in, so the culprit (often a barrel re-export such as `src/storage/index.ts`) is obvious.
+ */
+export const MUST_STAY_OUT_OF_ENTRY: readonly string[] = [
+  'src/storage/purge.ts',
+  'src/storage/blobGc.ts',
+  'src/app/services/exportNotebook.ts',
+];
+
+/** Breadth-first static closure that remembers, for every file, the file that first imported it. */
+export function entryChains(
+  host: SourceHost,
+  roots: readonly string[],
+  forbidden: readonly string[],
+): string[] {
+  const parent = new Map<string, string | null>();
+  const queue = [...roots];
+  for (const root of roots) parent.set(root, null);
+  for (const file of queue) {
+    for (const specifier of staticImportSpecifiers(host.read(file))) {
+      const resolved = resolveImport(host, file, specifier);
+      if (resolved === null || TEST_FILE_RE.test(resolved) || parent.has(resolved)) continue;
+      parent.set(resolved, file);
+      queue.push(resolved);
+    }
+  }
+  const failures: string[] = [];
+  for (const target of forbidden) {
+    if (!parent.has(target)) continue;
+    const chain: string[] = [];
+    for (let at: string | null | undefined = target; at != null; at = parent.get(at))
+      chain.unshift(at);
+    failures.push(`${target} is in the library entry: ${chain.join(' -> ')}`);
+  }
+  return failures;
+}
+
+describe('entry guard (P1 slice B)', () => {
+  it('keeps the lazy modules out of the static initial closure', () => {
+    const host = repoHost();
+    expect(entryChains(host, INITIAL_ROOTS, MUST_STAY_OUT_OF_ENTRY)).toEqual([]);
+  });
+
+  it('names the chain when a barrel value re-export pulls a lazy module back in', () => {
+    const files: Record<string, string> = {
+      'src/main.tsx': "import { a } from '@/storage';\nexport const m = a;",
+      'src/storage/index.ts':
+        "export { a } from './x';\nexport { copyNotebookFromScratch } from './purge';",
+      'src/storage/x.ts': 'export const a = 1;',
+      'src/storage/purge.ts': 'export const copyNotebookFromScratch = 1;',
+    };
+    const host: SourceHost = {
+      read: (f) => files[f] ?? '',
+      exists: (f) => f in files,
+    };
+    expect(entryChains(host, ['src/main.tsx'], ['src/storage/purge.ts'])).toEqual([
+      'src/storage/purge.ts is in the library entry: src/main.tsx -> src/storage/index.ts -> src/storage/purge.ts',
+    ]);
+    files['src/storage/index.ts'] =
+      "export { a } from './x';\nexport type { copyNotebookFromScratch } from './purge';";
+    expect(entryChains(host, ['src/main.tsx'], ['src/storage/purge.ts'])).toEqual([]);
+  });
+});
