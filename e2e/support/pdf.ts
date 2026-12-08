@@ -450,7 +450,12 @@ export async function inspectPdf(bytes: Uint8Array): Promise<PdfSummary> {
     pdfjs.OPS.paintInlineImageXObject,
     pdfjs.OPS.paintImageMaskXObject,
   ]);
-  const task = pdfjs.getDocument({ data: bytes.slice(), verbosity: 0, disableFontFace: true });
+  // pdf.js refuses Node Buffers and transfers what it gets: hand it a plain Uint8Array copy.
+  const task = pdfjs.getDocument({
+    data: new Uint8Array(bytes),
+    verbosity: 0,
+    disableFontFace: true,
+  });
   const pages: PdfPageSummary[] = [];
   try {
     const doc = await task.promise;
@@ -554,4 +559,15 @@ export async function pageContentText(bytes: Uint8Array, index: number): Promise
     .filter((stream): stream is PDFRawStream => stream instanceof PDFRawStream)
     .map((stream) => Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1'))
     .join('\n');
+}
+
+/**
+ * `bytes` saved again by pdf-lib with both Info dates set to the epoch. Two exports of one plan differ only in those
+ * dates (they come from `deps.clock`), so their undated forms are byte-identical; every other difference survives.
+ */
+export async function undatedPdf(bytes: Uint8Array): Promise<Buffer> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  doc.setCreationDate(new Date(0));
+  doc.setModificationDate(new Date(0));
+  return Buffer.from(await doc.save({ useObjectStreams: true, addDefaultPage: false }));
 }
