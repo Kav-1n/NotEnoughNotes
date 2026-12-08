@@ -33,6 +33,8 @@ import {
 import type { PlatformBridge } from '@/platform';
 import { createFakeBridge, type FakeBridge } from '@/platform/testing';
 import { createTestIdleGate, type TestIdleGate, type TestIdleGateHandle } from './idle'; // B14
+import type { SyncHandle } from '@/sync'; // B11w
+import type { WebTokenAuth } from '@/sync/auth'; // B11w
 import {
   type BlobStore,
   createBlobStore,
@@ -206,6 +208,8 @@ export interface TestServices {
   // region B11w
   // auth, sync
   canCollect?: Parameters<typeof runBlobGc>[0]['canCollect'];
+  auth?: WebTokenAuth; // step 6, when a Google client id exists
+  sync?: SyncHandle; // step 6, when a Google client id exists
   // endregion B11w
   // region B12
   // keymap

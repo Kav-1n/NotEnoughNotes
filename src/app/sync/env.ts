@@ -17,7 +17,8 @@ export function normalizeClientId(raw: unknown): string | null {
 
 /**
  * `VITE_GOOGLE_CLIENT_ID` (from an uncommitted `.env.local` or the shell). E2E builds use a fake id instead; a test
- * sets `globalThis.__nenE2eClientId` to `null` (no id) or a string before the app boots.
+ * sets `globalThis.__nenE2eClientId` to `null` (no id) or a string before the app boots. Unit tests (`MODE` `test`)
+ * see no id unless they set `globalThis.__nenTestClientId`.
  */
 export function readGoogleClientId(): string | null {
   if (import.meta.env.MODE === 'e2e') {
@@ -26,6 +27,10 @@ export function readGoogleClientId(): string | null {
       return null;
     }
     return normalizeClientId(override) ?? E2E_CLIENT_ID;
+  }
+  if (import.meta.env.MODE === 'test') {
+    // Unit tests never read a developer's `.env.local`: a test opts in with `globalThis.__nenTestClientId`.
+    return normalizeClientId((globalThis as { __nenTestClientId?: unknown }).__nenTestClientId);
   }
   const raw: unknown = import.meta.env.VITE_GOOGLE_CLIENT_ID;
   return normalizeClientId(raw);

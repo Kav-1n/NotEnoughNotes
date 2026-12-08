@@ -36,6 +36,14 @@ describe('readGoogleClientId', () => {
     vi.stubGlobal('__nenE2eClientId', 'other.apps.googleusercontent.com');
     expect(readGoogleClientId()).toBe('other.apps.googleusercontent.com');
   });
+
+  it('ignores VITE_GOOGLE_CLIENT_ID in unit tests unless a test sets its own id', () => {
+    vi.stubEnv('MODE', 'test');
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'dev-local.apps.googleusercontent.com');
+    expect(readGoogleClientId()).toBeNull();
+    vi.stubGlobal('__nenTestClientId', ' test.apps.googleusercontent.com ');
+    expect(readGoogleClientId()).toBe('test.apps.googleusercontent.com');
+  });
 });
 
 describe('redirect URI', () => {

@@ -4,10 +4,12 @@ import type { InstalledE2eHooks } from '@/app/e2eHooks';
 import { pwaStatus } from '@/app/pwaEvents';
 import { runAppBoot } from '@/app/services'; // B2w
 import type { ServicesE2eInstaller } from '@/app/services/e2e'; // B2w
+import { completeBootAuthRedirect } from '@/app/sync/bootRedirect'; // B11w
 import '@/design/tokens.css';
 import '@/design/fonts.css';
 import '@/design/global.css';
 import { createPlatformBridge } from '@/platform';
+import { openLocalStore } from '@/storage'; // B11w
 
 declare const __NEN_APP_VERSION__: string;
 
@@ -86,6 +88,11 @@ async function boot(): Promise<void> {
     root: createRoot(rootElement),
     ...(servicesE2e?.indexedDB !== undefined ? { indexedDB: servicesE2e.indexedDB } : {}),
     allowGallery: import.meta.env.MODE === 'e2e',
+    async openLocalStoreFn(opts) {
+      const store = await openLocalStore(opts); // B11w: boot step 1
+      await completeBootAuthRedirect(store); // B11w: boot step 2, before the device loads and the router starts
+      return store; // B11w
+    }, // B11w
     async createPlatformBridgeFn() {
       const bridge = await createPlatformBridge();
       if (import.meta.env.MODE === 'e2e') {

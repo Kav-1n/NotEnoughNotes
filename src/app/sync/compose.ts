@@ -1,0 +1,277 @@
+import { restoreTrashedNotebook } from '@/app/library/restore';
+import type { AppServices } from '@/app/services';
+import type { PlatformBridge } from '@/platform';
+import { createCanCollect, createSyncEngine, type SyncHandle } from '@/sync';
+import {
+  createActivityTracker,
+  createRenewalScheduler,
+  createWebTokenAuth,
+  type AuthRedirectResult,
+  type RenewalWork,
+  type WebTokenAuth,
+} from '@/sync/auth';
+import { t as translate } from '@/ui/strings';
+import { takeBootRedirectResult } from './bootRedirect';
+import { parseDeviceFamily, readAppVersion } from './device';
+import {
+  createSyncDiagnostics,
+  type SyncDiagnosticEntry,
+  type SyncDiagnostics,
+} from './diagnostics';
+import { createEditorActivity } from './editorActivity';
+import { readGoogleClientId, readRedirectUri } from './env';
+import { createSyncEventHandler } from './events';
+import type { SyncComposition } from './lazy';
+import { createBeforeLeave } from './leave';
+import { browserSyncPlatform, type SyncPlatform } from './platform';
+import { bindPushOnHide } from './pushOnHide';
+import { createSyncSession } from './session';
+import { createOnlineSource, createVisibilitySource } from './sources';
+
+/**
+ * Composition step 6 (ARCH §5; B11w Deliverable 4): fills the B11w block of `AppServices`. Always
+ * `services.canCollect = createCanCollect(services.store)`, so B2w's GC never collects a blob sync still needs. With a
+ * Google client id and Web Locks it also creates the sign-in provider, the engine and their wiring, and assigns
+ * `services.auth` and `services.sync`; without either the app stays local-only and shows no sign-in entry.
+ * The app loads this module lazily (`./lazy`), so the engine stays out of the initial chunk.
+ */
+
+export interface ComposeSyncOptions {
+  /** Defaults to `services.bridge`. */
+  readonly bridge?: PlatformBridge;
+  readonly t?: typeof translate;
+  /** Browser facilities; defaults to `browserSyncPlatform(window)`, read only when a client id exists. */
+  readonly platform?: SyncPlatform;
+  /** `null` keeps the app local-only; defaults to `readGoogleClientId()`. */
+  readonly clientId?: string | null;
+  /** Defaults to `readRedirectUri()` (origin plus base). */
+  readonly redirectUri?: string;
+  /** Boot step 2's result; defaults to `takeBootRedirectResult()`. */
+  readonly redirectResult?: AuthRedirectResult | undefined;
+  readonly appVersion?: string;
+  readonly onDiagnostic?: (entry: SyncDiagnosticEntry) => void;
+  /** Upper bound on the wait for the stored sign-in state before the first render. */
+  readonly readyWaitMs?: number;
+}
+
+/**
+ * The first render waits at most this long for the stored sign-in state (one IndexedDB read), so a signed-in device
+ * never flashes "Turn on sync" and a stuck read never holds boot.
+ */
+export const AUTH_READY_WAIT_MS = 1000;
+
+const NO_WORK: RenewalWork = { pendingChanges: 0, pendingFiles: 0, lastSyncAt: null };
+
+function localOnly(diagnostics: SyncDiagnostics): SyncComposition {
+  return {
+    auth: null,
+    sync: null,
+    diagnostics,
+    bindPushOnHide: () => () => undefined,
+    dispose: () => Promise.resolve(),
+  };
+}
+
+function waitAtMost(
+  promise: Promise<void>,
+  ms: number,
+  timers: SyncPlatform['timers'],
+): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const handle = timers.setTimeout(resolve, ms);
+    const done = (): void => {
+      timers.clearTimeout(handle);
+      resolve();
+    };
+    promise.then(done, done);
+  });
+}
+
+export async function composeSync(
+  services: AppServices,
+  options: ComposeSyncOptions = {},
+): Promise<SyncComposition> {
+  services.canCollect = createCanCollect(services.store);
+  const diagnostics = createSyncDiagnostics({
+    now: () => services.clock.now(),
+    onEntry: options.onDiagnostic,
+  });
+  const clientId = options.clientId !== undefined ? options.clientId : readGoogleClientId();
+  if (clientId === null) {
+    return localOnly(diagnostics);
+  }
+  const platform = options.platform ?? browserSyncPlatform(window);
+  const locks = platform.locks;
+  if (locks === null) {
+    // The engine elects its leader through Web Locks (`nen-sync`); without them two tabs could both push.
+    diagnostics.record('app', 'app.noWebLocks');
+    return localOnly(diagnostics);
+  }
+
+  const t = options.t ?? translate;
+  const bridge = options.bridge ?? services.bridge;
+  const { clock } = services;
+  const visibility = createVisibilitySource(bridge, platform.initiallyVisible);
+  const online = createOnlineSource(bridge, platform.initiallyOnline);
+  const activity = createActivityTracker({ clock, idle: services.idle, visibility });
+
+  let handle: SyncHandle | null = null;
+  const work = (): RenewalWork => handle?.engine.status() ?? NO_WORK;
+
+  const auth: WebTokenAuth = createWebTokenAuth({
+    store: services.store,
+    fetch: platform.fetch,
+    clock,
+    timers: platform.timers,
+    randomBytes: platform.randomBytes,
+    docStore: services.docStore,
+    nav: platform.nav,
+    clientId,
+    redirectUri: options.redirectUri ?? readRedirectUri(),
+    online,
+    visibility,
+    idle: services.idle,
+    work,
+    beforeLeave: createBeforeLeave(services.device),
+    activity,
+    redirectResult: 'redirectResult' in options ? options.redirectResult : takeBootRedirectResult(),
+    onDiagnostic: (id) => {
+      diagnostics.record('auth', id);
+    },
+  });
+
+  const editorActivity = createEditorActivity({
+    clock,
+    scheduler: services.scheduler,
+    docStore: services.docStore,
+    session: services.session,
+  });
+  const channel = platform.openStatusChannel();
+  const sync = createSyncEngine({
+    store: services.store,
+    docStore: services.docStore,
+    blobStore: services.blobStore,
+    library: () => services.library.accessor,
+    model: services.model,
+    hlc: services.hlc,
+    ids: services.ids,
+    deviceId: services.deviceId,
+    auth,
+    fetch: platform.fetch,
+    online,
+    clock,
+    timers: platform.timers,
+    random: platform.random,
+    scheduler: services.scheduler,
+    locks,
+    visibility,
+    statusChannel: channel,
+    editorActivity: editorActivity.read,
+    device: {
+      ...parseDeviceFamily(platform.userAgent),
+      appVersion: options.appVersion ?? readAppVersion(),
+    },
+    titles: {
+      recovered: (title) => t('library.recoveredNotebookTitle', { title }),
+      orphan: () => t('library.recoveredOrphanTitle'),
+    },
+    onEvent: createSyncEventHandler({
+      library: () => services.library.accessor,
+      restore: (notebookId) => restoreTrashedNotebook(services, notebookId),
+      untitled: t('library.untitled'),
+      onDiagnostic: (code) => {
+        diagnostics.record('app', code);
+      },
+    }),
+    onDiagnostic: (code, detail) => {
+      diagnostics.record('engine', code, detail);
+    },
+  });
+  handle = sync;
+  const { engine } = sync;
+
+  const renewal = createRenewalScheduler({
+    clock,
+    timers: platform.timers,
+    online,
+    activity,
+    auth,
+    work,
+    subscribeWork: (listener) => engine.subscribe(listener),
+    onDiagnostic: (id) => {
+      diagnostics.record('renewal', id);
+    },
+  });
+  const session = createSyncSession({
+    auth,
+    engine,
+    onDiagnostic: (code) => {
+      diagnostics.record('app', code);
+    },
+  });
+
+  services.auth = auth;
+  services.sync = sync;
+
+  let unbindPushOnHide: (() => void) | null = null;
+  const unbindPush = (): void => {
+    unbindPushOnHide?.();
+    unbindPushOnHide = null;
+  };
+  let disposing: Promise<void> | null = null;
+
+  const dispose = (): Promise<void> => {
+    disposing ??= (async () => {
+      unbindPush();
+      renewal.dispose();
+      session.dispose();
+      editorActivity.dispose();
+      // ADR-0004 §15: stop the engine, close the channel, then dispose the handle.
+      try {
+        await engine.stop();
+      } catch {
+        diagnostics.record('app', 'app.stopFailed');
+      }
+      channel.close();
+      try {
+        await sync.dispose();
+      } catch {
+        diagnostics.record('app', 'app.disposeFailed');
+      }
+      auth.dispose();
+      activity.dispose();
+      visibility.dispose();
+      online.dispose();
+      if (services.sync === sync) {
+        delete services.sync;
+      }
+      if (services.auth === auth) {
+        delete services.auth;
+      }
+    })();
+    return disposing;
+  };
+
+  await waitAtMost(auth.whenReady(), options.readyWaitMs ?? AUTH_READY_WAIT_MS, platform.timers);
+
+  return {
+    auth,
+    sync,
+    diagnostics,
+    bindPushOnHide: () => {
+      unbindPush();
+      if (disposing !== null) {
+        return () => undefined;
+      }
+      unbindPushOnHide = bindPushOnHide({
+        bridge,
+        sync,
+        onResult: (result) => {
+          diagnostics.record('app', `app.pushOnHide.${result}`);
+        },
+      });
+      return unbindPush;
+    },
+    dispose,
+  };
+}
