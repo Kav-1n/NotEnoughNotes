@@ -23,7 +23,7 @@ import {
 } from './index';
 import { ElementsPopover } from './ElementsPopover';
 
-function makeStroke(color = '#191820ff', tool: 1 | 4 = TOOL.ballpoint): Uint8Array {
+function makeStroke(color = '#191820ff', tool: 1 | 4 | 6 = TOOL.ballpoint): Uint8Array {
   const s: StrokeData = {
     tool,
     style: {
@@ -148,6 +148,7 @@ function createMockEngineEnv(services: AppServices): MockEngineEnv {
       if (topic === 'selection') return selectionSnap;
       if (topic === 'status') return statusSnap;
       if (topic === 'toolSettings') return toolSettingsSnap;
+      if (topic === 'page') return pageSnap;
       return {};
     }) as Engine['getSnapshot'],
   };
@@ -171,6 +172,7 @@ function createMockEngineEnv(services: AppServices): MockEngineEnv {
       toJSON: () => ({}),
     }) as DOMRect;
   let cameraState = { pageId: 'p1', topPt: 0, xPt: 0, zoom: 1, fitWidth: true };
+  let pageSnap = { index: 0, total: 2, pageId: cameraState.pageId };
   let pageAtImpl: (pt: { readonly x: number; readonly y: number }) => {
     readonly pageId: string;
     readonly at: { readonly x: number; readonly y: number };
@@ -185,6 +187,7 @@ function createMockEngineEnv(services: AppServices): MockEngineEnv {
     engine,
     notebookId: 'nb1',
     actions: services.actions,
+    model: services.model,
     camera: {
       state: () => cameraState,
     },
@@ -265,6 +268,8 @@ function createMockEngineEnv(services: AppServices): MockEngineEnv {
     },
     setCamera: (next) => {
       cameraState = { ...next, fitWidth: true };
+      pageSnap = { index: next.pageId === 'p2' ? 1 : 0, total: 2, pageId: next.pageId };
+      emitTopic('page');
     },
     setSelectionSpy,
     editCalls,
@@ -320,10 +325,11 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     // Popover does NOT auto-open (E3)
     expect(getElementsUiState().open).toBe(false);
 
-    // Single toast carries both messages and a Rename action (E3, E9)
+    // Single toast carries both messages and a Rename action (E3, E9, Nit 11) and does not double-announce (Nit 10)
+    expect(env.announced).toHaveLength(0);
     const toast = getActiveToast();
     expect(toast?.message).toContain('Element 1');
-    expect(toast?.message).toContain('text boxes and images were skipped');
+    expect(toast?.message).toContain('other items were skipped');
     expect(toast?.action?.label).toBe('Rename');
 
     // Clicking the toast's Rename action opens the popover with that card's rename field focused
@@ -429,6 +435,157 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     fireEvent.click(screen.getByRole('button', { name: saved.name }));
     expect(env.editPages).toEqual(['p2', 'p1']);
     expect(env.page.strokeIds()).toHaveLength(1);
+
+    ext.destroy();
+  });
+
+  it('disables Save, Rename, Move, Delete, and Stamp when lib or target page is read-only (Issue 2)', async () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    const saved = services.library.accessor.elements.create({
+      name: 'RO Test',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    const sId = services.ids.newId();
+    env.page.setStroke(sId, makeStroke());
+    env.setSelection({
+      empty: false,
+      pageId: 'p1',
+      strokeIds: [sId],
+      itemIds: [],
+      hasInk: true,
+    });
+
+    const isRoSpy = vi.spyOn(services.model, 'isReadOnly');
+    const ctx = { screen: 'editor', source: 'toolbar' } as const;
+
+    // 1. lib read-only: Save and Stamp disabled
+    isRoSpy.mockImplementation((docId) => docId === 'lib');
+    expect(services.actions.get('selection.saveAsElement')?.enabled(ctx)).toBe(false);
+    expect(services.actions.get('elements.stamp')?.enabled(ctx)).toBe(false);
+
+    // 2. target page read-only while notebook & lib writable: Stamp disabled
+    isRoSpy.mockImplementation((docId) => docId === 'pg:p1');
+    expect(services.actions.get('elements.stamp')?.enabled(ctx)).toBe(false);
+    expect(services.actions.get('selection.saveAsElement')?.enabled(ctx)).toBe(true);
+    expect(saved.id).toBeTruthy();
+
+    isRoSpy.mockRestore();
+    ext.destroy();
+  });
+
+  it('disables Add to Elements for a tape-only lasso selection (Issue 3)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    const tapeId = services.ids.newId();
+    env.page.setStroke(tapeId, makeStroke('#191820ff', TOOL.tape));
+    env.setSelection({
+      empty: false,
+      pageId: 'p1',
+      strokeIds: [tapeId],
+      itemIds: [],
+      hasInk: true,
+    });
+
+    const ctx = { screen: 'editor', source: 'toolbar' } as const;
+    expect(services.actions.get('selection.saveAsElement')?.enabled(ctx)).toBe(false);
+    ext.destroy();
+  });
+
+  it('reorders by one step when order keys tie (Issue 4)', async () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      id: 'W',
+      name: 'W',
+      order: 'a0',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    services.library.accessor.elements.create({
+      id: 'X',
+      name: 'X',
+      order: 'a1',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    services.library.accessor.elements.create({
+      id: 'Y',
+      name: 'Y',
+      order: 'a1',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    services.library.accessor.elements.create({
+      id: 'Z',
+      name: 'Z',
+      order: 'a2',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    act(() => {
+      openElementsPopover();
+    });
+    render(
+      <ServicesProvider services={services}>
+        <OverlayHost />
+        <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+      </ServicesProvider>,
+    );
+
+    // Initial order (ties broken by id): W, X, Y, Z
+    expect(services.library.accessor.elements.list().map((e) => e.id)).toEqual(['W', 'X', 'Y', 'Z']);
+
+    // Move Z earlier -> W, X, Z, Y (exactly one step)
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Z' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move earlier' }));
+    expect(services.library.accessor.elements.list().map((e) => e.id)).toEqual(['W', 'X', 'Z', 'Y']);
+
+    // Move W later -> X, W, Z, Y (exactly one step)
+    fireEvent.click(screen.getByRole('button', { name: 'Options for W' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move later' }));
+    expect(services.library.accessor.elements.list().map((e) => e.id)).toEqual(['X', 'W', 'Z', 'Y']);
+
+    ext.destroy();
+  });
+
+  it('does not stamp on a cancelled dragend, and shows feedback if stamp writes nothing (Issue 5, Nit 13)', async () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    const el = services.library.accessor.elements.create({
+      name: 'DragMe',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    act(() => {
+      openElementsPopover();
+    });
+    render(
+      <ServicesProvider services={services}>
+        <OverlayHost />
+        <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+      </ServicesProvider>,
+    );
+
+    const card = screen.getByRole('button', { name: 'DragMe' });
+    const dragEndEv = new Event('dragend', { bubbles: true });
+    Object.defineProperty(dragEndEv, 'clientX', { value: 250 });
+    Object.defineProperty(dragEndEv, 'clientY', { value: 300 });
+    fireEvent(card, dragEndEv);
+    expect(env.editCalls).toHaveLength(0);
+
+    // Nit 13: element whose strokes are all undecodable shows feedback toast when stamped
+    const corrupt = services.library.accessor.elements.create({
+      name: 'Corrupt',
+      bounds: { w: 20, h: 20 },
+      strokes: [new Uint8Array([0xff, 0x00, 0x01])],
+    });
+    await services.actions.invoke(
+      'elements.stamp',
+      { screen: 'editor', source: 'palette' },
+      { elementId: corrupt.id },
+    );
+    expect(env.editCalls).toHaveLength(0);
+    expect(getActiveToast()?.message).toBe('Could not stamp element on this page.');
+    expect(el.id).toBeTruthy();
 
     ext.destroy();
   });
@@ -552,7 +709,23 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
     );
     expect(screen.getByTestId('elements-grid').className).toContain('gridCompact');
 
-    // Delete Star
+    // Delete Star -> shows Undo toast that restores exact record (Nit 14)
+    const beforeDelete = services.library.accessor.elements.list()[0];
+    expect(beforeDelete?.name).toBe('Star');
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Star' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(services.library.accessor.elements.list().map((e) => e.name)).toEqual(['First']);
+    const delToast = getActiveToast();
+    expect(delToast?.action?.label).toBe('Undo');
+    act(() => {
+      delToast?.action?.onAction();
+    });
+    const restored = services.library.accessor.elements.get(beforeDelete?.id ?? '');
+    expect(restored?.name).toBe('Star');
+    expect(restored?.order).toBe(beforeDelete?.order);
+    expect(restored?.createdAt).toEqual(beforeDelete?.createdAt);
+    expect(restored?.strokes).toEqual(beforeDelete?.strokes);
+    // Delete again to proceed with First stamp
     fireEvent.click(screen.getByRole('button', { name: 'Options for Star' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(services.library.accessor.elements.list().map((e) => e.name)).toEqual(['First']);

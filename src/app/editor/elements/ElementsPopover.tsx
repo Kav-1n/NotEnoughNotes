@@ -18,10 +18,10 @@ import { createPortal } from 'react-dom';
 import type { Engine } from '@/engine';
 import type { ActionContext } from '@/engine/actions/types';
 import type { PaperMode } from '@/ink';
-import { orderBetween, type ElementRecord } from '@/model';
+import { orderBetween, ordersBetween, pageDocId, type ElementRecord } from '@/model';
 import type { WidthClass } from '@/app/layout';
 import { useServices } from '@/app/services/context';
-import { announce } from '@/ui/a11y';
+import { showToast } from '@/app/status';
 import {
   ContextMenu,
   EmptyState,
@@ -32,6 +32,7 @@ import {
 } from '@/ui/overlays';
 import { Button, IconButton, SegmentedControl } from '@/ui/primitives';
 import { t } from '@/ui/strings';
+import { ELEMENT_DRAG_MIME } from './extension';
 import styles from './ElementsPopover.module.css';
 import {
   closeElementsPopover,
@@ -141,6 +142,11 @@ export function ElementsPopover({
     () => engine.getSnapshot('status'),
     () => engine.getSnapshot('status'),
   );
+  const pageSnap = useSyncExternalStore(
+    (cb) => engine.subscribe('page', cb),
+    () => engine.getSnapshot('page'),
+    () => engine.getSnapshot('page'),
+  );
   const toolSettings = useSyncExternalStore(
     (cb) => engine.subscribe('toolSettings', cb),
     () => engine.getSnapshot('toolSettings'),
@@ -200,8 +206,17 @@ export function ElementsPopover({
     return null;
   }
 
-  const readOnly = status.readOnly;
-  const canSaveSelection = !readOnly && selection.hasInk;
+  const libReadOnly = services.model.isReadOnly('lib');
+  const currentPageId = pageSnap.pageId;
+  const pageReadOnly =
+    status.readOnly || (currentPageId !== null && services.model.isReadOnly(pageDocId(currentPageId)));
+  const stampReadOnly = pageReadOnly || libReadOnly;
+  const saveAction = services.actions.get('selection.saveAsElement');
+  const canSaveSelection =
+    !libReadOnly &&
+    !status.readOnly &&
+    selection.hasInk &&
+    (saveAction === undefined || saveAction.enabled(POPOVER_CTX));
   const penType = toolSettings.penType ?? 'ballpoint';
   const activePenColor = toolSettings.styles[penType]?.color ?? null;
   const previewColorOverride = ui.colorMode === 'active' ? activePenColor : null;
@@ -222,7 +237,7 @@ export function ElementsPopover({
     elementId: string,
     point?: { readonly x: number; readonly y: number },
   ): void => {
-    if (readOnly) return;
+    if (stampReadOnly) return;
     setMenuState(null);
     void services.actions.invoke('elements.stamp', POPOVER_CTX, {
       elementId,
@@ -233,39 +248,89 @@ export function ElementsPopover({
   };
 
   const commitRename = (id: string): void => {
-    const trimmed = draftName.trim();
-    if (trimmed.length > 0) {
-      services.library.accessor.elements.update(id, { name: trimmed });
+    if (!libReadOnly) {
+      const trimmed = draftName.trim();
+      if (trimmed.length > 0) {
+        services.library.accessor.elements.update(id, { name: trimmed });
+      }
     }
     setElementsRenamingId(null);
   };
 
   const handleMove = (index: number, delta: -1 | 1): void => {
+    if (libReadOnly) return;
     const target = elements[index];
     if (!target) return;
     const dest = index + delta;
     if (dest < 0 || dest >= elements.length) return;
-    const prevOrder =
-      delta === -1 ? (elements[dest - 1]?.order ?? null) : (elements[dest]?.order ?? null);
-    const nextOrder =
-      delta === -1 ? (elements[dest]?.order ?? null) : (elements[dest + 1]?.order ?? null);
-    const nextKey = orderBetween(prevOrder, nextOrder);
-    services.library.accessor.elements.move(target.id, nextKey);
+
+    const reordered = [...elements];
+    const [moved] = reordered.splice(index, 1);
+    if (!moved) return;
+    reordered.splice(dest, 0, moved);
+
+    const prevKey = reordered[dest - 1]?.order ?? null;
+    const nextKey = reordered[dest + 1]?.order ?? null;
+    if (prevKey === null || nextKey === null || prevKey < nextKey) {
+      services.library.accessor.elements.move(target.id, orderBetween(prevKey, nextKey));
+    } else {
+      // Issue 4: neighbours share a tied order key. Rekey the contiguous tied run around `dest`
+      // using strictly ordered keys from `ordersBetween(lo, hi, run.length)`.
+      const tiedKey = prevKey;
+      let start = dest;
+      while (start > 0 && reordered[start - 1]?.order === tiedKey) {
+        start -= 1;
+      }
+      let end = dest;
+      while (end < reordered.length - 1 && reordered[end + 1]?.order === tiedKey) {
+        end += 1;
+      }
+      const lo = reordered[start - 1]?.order ?? null;
+      const hi = reordered[end + 1]?.order ?? null;
+      const runLen = end - start + 1;
+      const keys = ordersBetween(lo, hi, runLen);
+      for (let i = 0; i < runLen; i++) {
+        const rec = reordered[start + i];
+        const key = keys[i];
+        if (rec !== undefined && key !== undefined) {
+          services.library.accessor.elements.move(rec.id, key);
+        }
+      }
+    }
     setMenuState(null);
   };
 
   const handleDelete = (el: ElementRecord): void => {
+    if (libReadOnly) return;
     setMenuState(null);
+    const snapshot = {
+      id: el.id,
+      name: el.name,
+      order: el.order,
+      createdAt: { ms: el.createdAt.ms, counter: el.createdAt.counter },
+      bounds: { w: el.bounds.w, h: el.bounds.h },
+      strokes: el.strokes.map((s) => new Uint8Array(s)),
+    };
     services.library.accessor.elements.delete(el.id);
-    announce(t('elements.deletedAnnounce', { name: el.name }));
+    // Nit 14: Undo toast restores the exact record (same id, order, strokes, createdAt).
+    showToast({
+      key: 'elements.deletedAnnounce',
+      params: { name: el.name },
+      action: {
+        key: 'editor.undo',
+        run: () => {
+          if (!services.model.isReadOnly('lib')) {
+            services.library.accessor.elements.importRecord(snapshot);
+          }
+        },
+      },
+    });
   };
 
-  const handleCardDragEnd = (el: ElementRecord, event: DragEvent<HTMLButtonElement>): void => {
-    if (readOnly) return;
-    const { clientX, clientY } = event;
-    if (clientX > 0 || clientY > 0) {
-      handleStamp(el.id, { x: clientX, y: clientY });
-    }
+  const handleCardDragStart = (el: ElementRecord, event: DragEvent<HTMLButtonElement>): void => {
+    if (stampReadOnly) return;
+    event.dataTransfer.setData(ELEMENT_DRAG_MIME, el.id);
+    event.dataTransfer.effectAllowed = 'copy';
   };
 
   const openMenuEl =
@@ -276,7 +341,7 @@ export function ElementsPopover({
     openMenuEl === null
       ? []
       : [
-          ...(!readOnly
+          ...(!stampReadOnly
             ? [
                 {
                   id: 'elements.stamp',
@@ -292,7 +357,7 @@ export function ElementsPopover({
             id: 'elements.rename',
             label: elementsText('elements.rename'),
             icon: 'pencil' as const,
-            disabled: readOnly,
+            disabled: libReadOnly,
             onSelect: () => {
               setMenuState(null);
               setDraftName(openMenuEl.name);
@@ -303,7 +368,7 @@ export function ElementsPopover({
             id: 'elements.moveUp',
             label: elementsText('elements.moveUp'),
             icon: 'arrow-up' as const,
-            disabled: readOnly || openMenuIdx <= 0,
+            disabled: libReadOnly || openMenuIdx <= 0,
             onSelect: () => {
               handleMove(openMenuIdx, -1);
             },
@@ -312,7 +377,7 @@ export function ElementsPopover({
             id: 'elements.moveDown',
             label: elementsText('elements.moveDown'),
             icon: 'arrow-down' as const,
-            disabled: readOnly || openMenuIdx < 0 || openMenuIdx >= elements.length - 1,
+            disabled: libReadOnly || openMenuIdx < 0 || openMenuIdx >= elements.length - 1,
             onSelect: () => {
               handleMove(openMenuIdx, 1);
             },
@@ -322,7 +387,7 @@ export function ElementsPopover({
             label: elementsText('elements.delete'),
             icon: 'trash' as const,
             danger: true,
-            disabled: readOnly,
+            disabled: libReadOnly,
             onSelect: () => {
               handleDelete(openMenuEl);
             },
@@ -403,10 +468,10 @@ export function ElementsPopover({
                     type="button"
                     className={styles.cardButton}
                     aria-label={el.name}
-                    aria-disabled={readOnly ? 'true' : undefined}
-                    draggable={!readOnly && !isRenaming}
-                    onDragEnd={(ev) => {
-                      handleCardDragEnd(el, ev);
+                    aria-disabled={stampReadOnly ? 'true' : undefined}
+                    draggable={!stampReadOnly && !isRenaming}
+                    onDragStart={(ev) => {
+                      handleCardDragStart(el, ev);
                     }}
                     onClick={() => {
                       if (!isRenaming) {
@@ -420,6 +485,29 @@ export function ElementsPopover({
                       colorOverride={previewColorOverride}
                     />
                   </button>
+                  <div className={styles.menuCorner}>
+                    <IconButton
+                      icon="ellipsis"
+                      label={elementsText('elements.cardOptions', { name: el.name })}
+                      aria-haspopup="menu"
+                      aria-expanded={menuState?.id === el.id}
+                      onClick={(ev) => {
+                        const rect = ev.currentTarget.getBoundingClientRect();
+                        setMenuState((prev) =>
+                          prev?.id === el.id
+                            ? null
+                            : {
+                                id: el.id,
+                                left: Math.max(16, Math.min(window.innerWidth - 220, rect.left)),
+                                top: Math.max(
+                                  16,
+                                  Math.min(window.innerHeight - 240, rect.bottom + 4),
+                                ),
+                              },
+                        );
+                      }}
+                    />
+                  </div>
                   <div className={styles.cardFooter}>
                     {isRenaming ? (
                       <input
@@ -428,7 +516,6 @@ export function ElementsPopover({
                         className={styles.renameInput}
                         aria-label={elementsText('elements.renameTitle')}
                         value={draftName}
-                        maxLength={80}
                         onChange={(ev) => {
                           setDraftName(ev.target.value);
                         }}
@@ -451,29 +538,6 @@ export function ElementsPopover({
                         {el.name}
                       </span>
                     )}
-                    <div className={styles.menuAnchor}>
-                      <IconButton
-                        icon="ellipsis"
-                        label={elementsText('elements.cardOptions', { name: el.name })}
-                        aria-haspopup="menu"
-                        aria-expanded={menuState?.id === el.id}
-                        onClick={(ev) => {
-                          const rect = ev.currentTarget.getBoundingClientRect();
-                          setMenuState((prev) =>
-                            prev?.id === el.id
-                              ? null
-                              : {
-                                  id: el.id,
-                                  left: Math.max(16, Math.min(window.innerWidth - 220, rect.left)),
-                                  top: Math.max(
-                                    16,
-                                    Math.min(window.innerHeight - 240, rect.bottom + 4),
-                                  ),
-                                },
-                          );
-                        }}
-                      />
-                    </div>
                   </div>
                 </div>
               );

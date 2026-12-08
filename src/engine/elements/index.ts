@@ -69,6 +69,25 @@ export function isElementStrokeTool(tool: ToolCode): boolean {
   return canRender({ tool }) && tool !== TOOL.tape;
 }
 
+/**
+ * True when at least one selected stroke on `page` is a decodable non-tape ink or shape stroke
+ * (tools 1..5). Used to keep "Add to Elements" hidden/disabled for tape-only lassos (Issue 3).
+ */
+export function selectionHasSavableInk(
+  page: Pick<PageAccessor, 'stroke'>,
+  strokeIds: readonly string[],
+): boolean {
+  for (const id of strokeIds) {
+    const raw = page.stroke(id);
+    if (raw === null) continue;
+    const decoded = decodeStroke(raw);
+    if (decoded.ok && isElementStrokeTool(decoded.stroke.tool)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   if (hi < lo) return lo;
   return Math.min(hi, Math.max(lo, v));

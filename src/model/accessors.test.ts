@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createIdFactory } from '@/lib/ids';
 import { createFakeClock, installUnhandledRejectionGuard } from '@/test/data';
+import { fcRuns } from '@/test/sync/arbitraries';
 import {
   createHlc,
   createNotebookHistory,
@@ -31,6 +32,7 @@ import {
   orderBetween,
   // endregion B9b
   // region B3e
+  compareHlc,
   CURRENT_SCHEMA,
   ElementLimitError,
   MAX_ELEMENT_BYTES,
@@ -1390,10 +1392,16 @@ describe('LibraryElementsApi (B3e, INK-10)', () => {
     doc.destroy();
   });
 
-  it('observes element createdAt HLC via observeDocHlcFields', () => {
+  it('observes element createdAt HLC via observeDocHlcFields (non-vacuous, Issue 8)', () => {
     const docA = new Y.Doc({ guid: 'lib' });
-    const { ctx: ctxA } = makeContext({ deviceId: 'dev-a', initialMs: 1_700_000_000_000 });
+    const { ctx: ctxA, clock: clockA } = makeContext({
+      deviceId: 'dev-a',
+      initialMs: 1_700_000_000_000,
+    });
     const libA = libraryOf(docA, ctxA);
+    // Write meta first at t=0, then advance A's clock by 60s before creating the element
+    libA.ensureMeta();
+    clockA.advance(60_000);
     const created = libA.elements.create({
       name: 'Diagram',
       bounds: { w: 50, h: 50 },
@@ -1406,10 +1414,30 @@ describe('LibraryElementsApi (B3e, INK-10)', () => {
     observeDocHlcFields(docB, ctxB.hlc);
 
     const nextTs = ctxB.hlc.now();
-    expect(nextTs.ms).toBeGreaterThanOrEqual(created.createdAt.ms);
+    expect(compareHlc(nextTs, created.createdAt)).toBeGreaterThan(0);
 
     docA.destroy();
     docB.destroy();
+  });
+
+  it('clamps element name to 80 UTF-16 code units without splitting surrogate pairs (Issue 6)', () => {
+    const doc = new Y.Doc({ guid: 'lib' });
+    const { ctx } = makeContext({ deviceId: 'dev-surrogate' });
+    const lib = libraryOf(doc, ctx);
+
+    // 'a' (1 unit) + 40 emojis (80 units) = 81 units; naive slice(0, 80) leaves lone high surrogate 0xD83D at index 79
+    const input = `a${'😀'.repeat(40)}`;
+    const created = lib.elements.create({
+      name: input,
+      bounds: { w: 20, h: 20 },
+      strokes: [sampleStroke(1)],
+    });
+    expect(created.name.length).toBeLessThanOrEqual(MAX_ELEMENT_NAME_LENGTH);
+    const lastCode = created.name.charCodeAt(created.name.length - 1);
+    expect(lastCode < 0xd800 || lastCode > 0xdbff).toBe(true);
+    expect(created.name).toBe(`a${'😀'.repeat(39)}`);
+
+    doc.destroy();
   });
 
   it('enforces local creation caps without mutating lib, while synced over-cap data stays readable (E2)', () => {
@@ -1612,14 +1640,13 @@ describe('LibraryElementsApi (B3e, INK-10)', () => {
         }),
       );
 
-      const fcRunsEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } })
-        .process?.env?.FC_RUNS;
-      const numRuns = fcRunsEnv !== undefined ? Number(fcRunsEnv) : 100;
+      const numRuns = fcRuns(100);
       fc.assert(
         fc.property(
           fc.array(opArb, { minLength: 1, maxLength: 20 }),
-          fc.boolean(),
-          (ops, reverseOrder) => {
+          fc.array(fc.integer({ min: 0, max: 100 }), { minLength: 1, maxLength: 30 }),
+          fc.array(fc.integer({ min: 0, max: 100 }), { minLength: 1, maxLength: 30 }),
+          (ops, orderA, orderB) => {
             const docA = new Y.Doc({ guid: 'lib' });
             const docB = new Y.Doc({ guid: 'lib' });
             const { ctx: ctxA } = makeContext({ deviceId: 'dev-a' });
@@ -1675,10 +1702,21 @@ describe('LibraryElementsApi (B3e, INK-10)', () => {
               }
             }
 
-            const deliverA = reverseOrder ? [...updatesA].reverse() : updatesA;
-            const deliverB = reverseOrder ? [...updatesB].reverse() : updatesB;
-            for (const u of deliverA) Y.applyUpdateV2(docB, u, REMOTE_ORIGIN);
-            for (const u of deliverB) Y.applyUpdateV2(docA, u, REMOTE_ORIGIN);
+            // Deliver a random permutation with duplicates, plus every update at least once (Nit 9)
+            if (updatesA.length > 0) {
+              for (const k of orderA) {
+                const u = updatesA[k % updatesA.length];
+                if (u) Y.applyUpdateV2(docB, u, REMOTE_ORIGIN);
+              }
+              for (const u of updatesA) Y.applyUpdateV2(docB, u, REMOTE_ORIGIN);
+            }
+            if (updatesB.length > 0) {
+              for (const k of orderB) {
+                const u = updatesB[k % updatesB.length];
+                if (u) Y.applyUpdateV2(docA, u, REMOTE_ORIGIN);
+              }
+              for (const u of updatesB) Y.applyUpdateV2(docA, u, REMOTE_ORIGIN);
+            }
 
             expect(libA.elements.list()).toEqual(libB.elements.list());
 

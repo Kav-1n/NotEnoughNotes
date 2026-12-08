@@ -10,10 +10,11 @@ import type { Point } from '@/ink';
 import {
   buildStampedStrokes,
   extractElementFromSelection,
+  selectionHasSavableInk,
   STAMP_CASCADE_OFFSET_PT,
 } from '@/engine/elements';
 import type { EngineExtension, EngineExtensionContext } from '@/engine/types';
-import { ElementLimitError, type LibraryAccessor } from '@/model';
+import { ElementLimitError, pageDocId, type LibraryAccessor } from '@/model';
 import { showToast } from '@/app/status';
 import { t } from '@/ui/strings';
 import {
@@ -23,6 +24,8 @@ import {
   setLastStampSpot,
   type ElementColorMode,
 } from './store';
+
+export const ELEMENT_DRAG_MIME = 'application/x-nen-element';
 
 export interface StampElementArgs {
   readonly elementId: string;
@@ -100,10 +103,40 @@ export function createElementsExtension(
 ): EngineExtension {
   const { library } = deps;
 
-  const isReadOnly = (): boolean => ctx.engine.getSnapshot('status').readOnly;
+  const isNotebookReadOnly = (): boolean => ctx.engine.getSnapshot('status').readOnly;
+  const isLibReadOnly = (): boolean => ctx.model.isReadOnly('lib');
+  const isPageReadOnly = (pageId: string): boolean => ctx.model.isReadOnly(pageDocId(pageId));
+
+  const hasSavableSelection = (): boolean => {
+    const sel = ctx.selection.get();
+    if (sel.empty || sel.pageId === null || !sel.hasInk) {
+      return false;
+    }
+    const page = ctx.pages.page(sel.pageId);
+    if (page === null) {
+      return false;
+    }
+    return selectionHasSavableInk(page, sel.strokeIds);
+  };
+
+  const canStampCurrent = (clientPoint?: Point | null): boolean => {
+    if (isNotebookReadOnly() || isLibReadOnly() || library.elements.list().length === 0) {
+      return false;
+    }
+    const target = resolveStampTarget(ctx, clientPoint);
+    if (target === null) {
+      return false;
+    }
+    return !isPageReadOnly(target.pageId);
+  };
 
   const stampElement = (args: StampElementArgs | undefined, actionPoint?: Point): boolean => {
-    if (isReadOnly() || args === undefined || typeof args.elementId !== 'string') {
+    if (
+      isNotebookReadOnly() ||
+      isLibReadOnly() ||
+      args === undefined ||
+      typeof args.elementId !== 'string'
+    ) {
       return false;
     }
     const element = library.elements.get(args.elementId);
@@ -111,7 +144,7 @@ export function createElementsExtension(
       return false;
     }
     const target = resolveStampTarget(ctx, args.point ?? actionPoint ?? null);
-    if (target === null) {
+    if (target === null || isPageReadOnly(target.pageId)) {
       return false;
     }
     const pageRec = ctx.pages.record(target.pageId);
@@ -205,9 +238,9 @@ export function createElementsExtension(
       group: 'edit',
       title: t('selection.addToElements'),
       icon: 'sticker',
-      enabled: () => !isReadOnly() && ctx.selection.get().hasInk,
+      enabled: () => !isNotebookReadOnly() && !isLibReadOnly() && hasSavableSelection(),
       run: () => {
-        if (isReadOnly()) {
+        if (isNotebookReadOnly() || isLibReadOnly()) {
           return;
         }
         const sel = ctx.selection.get();
@@ -232,11 +265,8 @@ export function createElementsExtension(
             strokes: extracted.strokes,
           });
 
-          const announceMsg = t('elements.savedAnnounce', { name: created.name });
-          ctx.announce(announceMsg);
-
-          // E3: save at once without opening the popover; show one toast with a Rename action
-          // that opens the popover with the new card's rename field focused.
+          // E3 + Nit 10: save at once without opening the popover; show one toast with a Rename
+          // action (ToastPill already announces into the polite live region, so do not double-announce).
           const renameAction = {
             key: 'elements.renameAction' as const,
             run: () => {
@@ -277,13 +307,40 @@ export function createElementsExtension(
       group: 'edit',
       title: t('elements.stamp'),
       icon: 'sticker',
-      enabled: () =>
-        !isReadOnly() && library.elements.list().length > 0 && ctx.pages.currentId() !== null,
+      enabled: (actionCtx) => canStampCurrent(actionCtx.point),
       run: (actionCtx, args) => {
-        stampElement(args, actionCtx.point);
+        const ok = stampElement(args, actionCtx.point);
+        if (!ok) {
+          showToast({ key: 'elements.stampFailedNotice', tone: 'neutral' });
+        }
       },
     }),
   );
+
+  // Issue 5: accept dragged Element cards on the canvas overlay; cancelled drags never stamp.
+  const overlayEl = ctx.overlay.element;
+  const onDragOver = (ev: DragEvent): void => {
+    if (ev.dataTransfer?.types.includes(ELEMENT_DRAG_MIME)) {
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = 'copy';
+    }
+  };
+  const onDrop = (ev: DragEvent): void => {
+    const elementId = ev.dataTransfer?.getData(ELEMENT_DRAG_MIME);
+    if (!elementId) return;
+    ev.preventDefault();
+    const ok = stampElement({ elementId, point: { x: ev.clientX, y: ev.clientY } });
+    closeElementsPopover();
+    if (!ok) {
+      showToast({ key: 'elements.stampFailedNotice', tone: 'neutral' });
+    }
+  };
+  overlayEl.addEventListener('dragover', onDragOver);
+  overlayEl.addEventListener('drop', onDrop);
+  unsubs.push(() => {
+    overlayEl.removeEventListener('dragover', onDragOver);
+    overlayEl.removeEventListener('drop', onDrop);
+  });
 
   unsubs.push(
     ctx.engine.subscribe('selection', () => {

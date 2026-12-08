@@ -223,6 +223,15 @@ export interface ElementPatch {
   readonly name?: string;
   readonly order?: string;
 }
+
+export interface ImportElementInput {
+  readonly id: string;
+  readonly name: string;
+  readonly order: string;
+  readonly createdAt: HlcTimestamp;
+  readonly bounds: ElementBounds;
+  readonly strokes: readonly Uint8Array[];
+}
 // endregion B3e
 
 export interface LibraryChange {
@@ -307,6 +316,8 @@ export interface LibraryElementsApi {
   get(id: string): ElementRecord | null;
   list(): ElementRecord[];
   create(input: CreateElementInput, origin?: WriteOrigin): ElementRecord;
+  /** Cap-free writer for backup import (E6) and Delete-Undo restoration (Nit 14). Skips existing ids and 0-stroke records. */
+  importRecord(input: ImportElementInput, origin?: WriteOrigin): ElementRecord | null;
   update(id: string, patch: ElementPatch, origin?: WriteOrigin): ElementRecord | null;
   move(id: string, order: string, origin?: WriteOrigin): ElementRecord | null;
   delete(id: string, origin?: WriteOrigin): void;
@@ -701,7 +712,14 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
     if (typeof raw !== 'string') {
       return 'Element';
     }
-    const clamped = raw.trim().slice(0, MAX_ELEMENT_NAME_LENGTH).trim();
+    let clamped = raw.trim().slice(0, MAX_ELEMENT_NAME_LENGTH);
+    if (clamped.length > 0) {
+      const last = clamped.charCodeAt(clamped.length - 1);
+      if (last >= 0xd800 && last <= 0xdbff) {
+        clamped = clamped.slice(0, -1);
+      }
+    }
+    clamped = clamped.trim();
     return clamped.length > 0 ? clamped : 'Element';
   }
 
@@ -1652,6 +1670,36 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       const created = this.get(id);
       invariant(created !== null, 'Created element entry must exist');
       return created;
+    },
+
+    importRecord(input: ImportElementInput, origin: WriteOrigin = LOCAL_ORIGIN): ElementRecord | null {
+      assertWritable(ctx, DOC_ID);
+      if (input.strokes.length === 0 || elementsMap.has(input.id)) {
+        return null;
+      }
+      const order = isValidOrderKey(input.order) ? input.order : 'a0';
+      const w = readPositiveFiniteNumber(input.bounds.w, 1);
+      const h = readPositiveFiniteNumber(input.bounds.h, 1);
+      const createdAt: HlcTimestamp = {
+        ms: input.createdAt.ms,
+        counter: input.createdAt.counter,
+      };
+      ctx.hlc.observe(createdAt);
+
+      doc.transact(() => {
+        ensureMetaFieldsInTx();
+        const m = new Y.Map<unknown>();
+        m.set('name', normalizeElementName(input.name));
+        m.set('order', order);
+        m.set('createdAt', createdAt);
+        m.set('bounds', { w, h });
+        const strokesArr = new Y.Array<Uint8Array>();
+        strokesArr.push(input.strokes.map((s) => new Uint8Array(s)));
+        m.set('strokes', strokesArr);
+        elementsMap.set(input.id, m);
+      }, origin);
+
+      return this.get(input.id);
     },
 
     update(

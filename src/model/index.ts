@@ -79,6 +79,7 @@ export {
   type ElementLimitKind,
   type ElementPatch,
   type ElementRecord,
+  type ImportElementInput,
   type LibraryElementsApi,
   MAX_ELEMENT_BYTES,
   MAX_ELEMENT_NAME_LENGTH,

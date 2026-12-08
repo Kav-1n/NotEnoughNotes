@@ -123,23 +123,31 @@
 
 .cardFooter {
   display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding-inline: var(--space-1-5) 0;
-  padding-block-end: var(--space-1);
+  align-items: flex-start;
+  padding-inline: var(--space-1-5);
+  padding-block: 0 var(--space-1-5);
 }
 
 .cardName {
   flex: 1 1 auto;
   min-inline-size: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-family: var(--font-ui);
   font-size: var(--type-caption-size);
   font-weight: var(--type-caption-weight);
   line-height: var(--type-caption-leading);
   color: var(--text-primary);
+}
+
+.menuCorner {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  z-index: 1;
 }
 
 .renameInput {
@@ -159,11 +167,6 @@
 .renameInput:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
-}
-
-.menuAnchor {
-  position: relative;
-  flex: 0 0 auto;
 }
 
 .menuFloat {

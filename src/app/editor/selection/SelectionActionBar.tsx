@@ -130,7 +130,10 @@ export function SelectionActionBar({
   const showRecolor = snap.hasInk && registered('selection.recolor');
   const showConvert = snap.hasInk && registered('selection.convertToText');
   // region B3e
-  const showSaveElement = snap.hasInk && registered('selection.saveAsElement');
+  const showSaveElement =
+    snap.hasInk &&
+    registered('selection.saveAsElement') &&
+    (readOnly || enabled('selection.saveAsElement'));
   // endregion B3e
   const showMore = moreMenuHasContent(actions, snap);
   const hasControls =

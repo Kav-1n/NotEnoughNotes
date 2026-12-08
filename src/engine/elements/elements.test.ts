@@ -23,6 +23,7 @@ import {
   type ModelContext,
 } from '@/model';
 import { createFakeClock, installUnhandledRejectionGuard } from '@/test/data';
+import { fcRuns } from '@/test/sync/arbitraries';
 import {
   buildStampedStrokes,
   extractElementFromSelection,
@@ -331,9 +332,7 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
         dy: fc.double({ min: 5, max: 80, noNaN: true }),
       });
 
-      const fcRunsEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } })
-        .process?.env?.FC_RUNS;
-      const numRuns = fcRunsEnv !== undefined ? Number(fcRunsEnv) : 100;
+      const numRuns = fcRuns(100);
       fc.assert(
         fc.property(
           fc.array(strokeArb, { minLength: 2, maxLength: 8 }),

@@ -649,11 +649,9 @@ export const editorStrings = {
   'elements.stamp': 'Stamp',
   // src: docs/task-specs/B3e.md §10
   'elements.defaultName': 'Element {index}',
-  // src: docs/task-specs/B3e.md §10
-  'elements.skippedNonInkNotice': 'Saved ink and shapes only. Text boxes and images were skipped.',
-  // src: docs/task-specs/B3e.md §E3
+  // src: docs/task-specs/B3e.md §E3 (Nit 11: covers text boxes, images, Study Tape, and undecodable strokes)
   'elements.savedSkippedNonInkNotice':
-    'Saved "{name}" to Elements. Ink and shapes only; text boxes and images were skipped.',
+    'Saved "{name}" to Elements. Ink and shapes only; other items were skipped.',
   // src: docs/task-specs/B3e.md §E2
   'elements.limitReachedNotice': 'Elements is full. Delete an element to save a new one.',
   // src: docs/task-specs/B3e.md §E2
@@ -666,5 +664,7 @@ export const editorStrings = {
   'elements.stampedAnnounce': 'Stamped "{name}"',
   // src: docs/task-specs/B3e.md §10
   'elements.deletedAnnounce': 'Deleted "{name}" from Elements',
+  // src: docs/notes/B3e-review.md Nit 13
+  'elements.stampFailedNotice': 'Could not stamp element on this page.',
   // endregion B3e
 } as const;
