@@ -134,6 +134,7 @@ async function setup() {
       pageLabel: (index, total) => [index, total].join(' / '),
       undoAnnounce: (label) => `Undid ${label}`,
       redoAnnounce: (label) => `Redid ${label}`,
+      historyTyping: 'typing',
     },
   };
   let nextFrame = 0;
