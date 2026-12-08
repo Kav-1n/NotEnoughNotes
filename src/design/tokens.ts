@@ -393,6 +393,10 @@ export const INK_TOKENS = {
     chromaticChromaScale: 0.9,
     minDarkContrast: 4.8,
   },
+  laser: {
+    core: '#F02D22',
+    glow: 'rgba(240, 45, 34, 0.35)',
+  },
 } as const;
 
 export const MOTION_TOKENS = {

@@ -51,6 +51,7 @@ export interface FocusPuckProps {
   readonly onOpenMenu?: (() => void) | undefined;
   readonly icon?: IconName | undefined;
   readonly inkColor?: string | undefined;
+  readonly label?: string | undefined;
   /** Non-writing bottom corner when `corner` is omitted: bottom-left for right-handed (default), bottom-right for left-handed (R12). */
   readonly hand?: WritingHand | undefined;
   /** Explicit safe corner (`02-editor.md` §3.3, Amendment 6). When omitted, derived from `hand`. */
@@ -75,6 +76,7 @@ export function FocusPuck({
   onOpenMenu,
   icon = 'focus-mode',
   inkColor,
+  label,
   hand = 'right',
   corner,
   onDragEnd,
@@ -282,8 +284,8 @@ export function FocusPuck({
         data-corner={resolvedCorner}
         data-hand={hand}
         data-palm-guarded="true"
-        aria-label={t('editor.exitFocus')}
-        title={t('editor.exitFocus')}
+        aria-label={label ?? t('editor.exitFocus')}
+        title={label ?? t('editor.exitFocus')}
         className={[styles.focusPuck, className ?? ''].filter(Boolean).join(' ')}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
