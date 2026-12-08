@@ -30,6 +30,8 @@ interface EnvState {
   page: (p: Point) => boolean;
   lastPenAt: number;
   penBusyUntil: number;
+  /** Touch ids whose tap another layer owned at their down (`RecognizerEnv.tapOwned`). */
+  owned: Set<number>;
 }
 
 /** The shipped defaults (`DEFAULT_GESTURES`) as `resolveGestureAction` returns them: `'none'` is `null`. */
@@ -58,6 +60,7 @@ function envState(over: Partial<EnvState> = {}): EnvState {
     page: () => true,
     lastPenAt: Number.NEGATIVE_INFINITY,
     penBusyUntil: Number.NEGATIVE_INFINITY,
+    owned: new Set(),
     ...over,
   };
 }
@@ -93,6 +96,7 @@ class Driver {
       pageAt: (p) => s.page(p),
       lastPenAt: () => s.lastPenAt,
       penBusy: (t) => t < s.penBusyUntil,
+      tapOwned: (id) => s.owned.has(id),
     };
   }
 
@@ -470,6 +474,141 @@ describe('1-finger Draw and Nothing modes', () => {
     d.cancel(1, 20);
     d.wait(1000);
     expect(d.log).toEqual([]);
+  });
+});
+
+describe('[GEST-1][TXT-1] a first finger whose tap another layer owns (B5 armed handle)', () => {
+  /** A driver whose touches `ids` were owned at their down (`RecognizerEnv.tapOwned`). */
+  function owning(ids: readonly number[], over: Partial<EnvState> = {}): Driver {
+    return driver({ owned: new Set(ids), ...over });
+  }
+
+  it('runs no tap action and schedules no long press', () => {
+    const d = owning([1]);
+    d.down(1, 100, 100, 0);
+    expect(d.timers).toEqual([]);
+    d.up(1, 50);
+    d.wait(5000);
+    expect(d.log).toEqual([]);
+    // Held past the long-press time, still nothing.
+    d.down(1, 100, 100, 6000);
+    d.wait(8000);
+    d.up(1, 8000);
+    expect(d.log).toEqual([]);
+  });
+
+  it('inserts no text box with the Text tool and blurs nothing', () => {
+    const d = owning([1], { textTool: true, textEditing: true });
+    d.tap(1, 30, 40, 0);
+    d.wait(1000);
+    expect(d.log).toEqual([]);
+  });
+
+  it('pairs with no double tap on either side', () => {
+    // A plain tap, then the owned one: the first still selects, the second neither zooms nor selects.
+    const after = owning([2]);
+    after.tap(1, 100, 100, 0);
+    after.wait(75);
+    expect(after.take()).toEqual([action('tap1', 'selection.selectAt', { x: 100, y: 100 })]);
+    after.tap(2, 100, 100, 150);
+    after.wait(5000);
+    expect(after.log).toEqual([]);
+    // The owned tap first: the next plain tap is a plain tap, not the second of a double tap.
+    const before = owning([1]);
+    before.tap(1, 100, 100, 0);
+    before.tap(2, 100, 100, 150);
+    before.wait(5000);
+    expect(before.log).toEqual([action('tap1', 'selection.selectAt', { x: 100, y: 100 })]);
+  });
+
+  it('scrolls without blurring a focused text box, so the armed handle outlives the scroll', () => {
+    const d = owning([1], { textEditing: true });
+    d.down(1, 0, 0, 0);
+    d.move(1, 0, 20, 10);
+    expect(d.kinds()).toEqual(['claimCamera', 'claimed', 'scroll1']);
+    d.up(1, 20);
+    d.wait(5000);
+    expect(d.log.map((e) => e.kind)).not.toContain('blurText');
+  });
+
+  it('gets no Draw-mode claim: the touch acts as Nothing', () => {
+    const d = owning([1], { mode: 'draw' });
+    d.down(1, 50, 50, 0);
+    expect(d.log).toEqual([]);
+    d.move(1, 80, 50, 10);
+    d.up(1, 20);
+    expect(d.log).toEqual([{ kind: 'dragEnd', mode: 'nothing' }]);
+    d.take();
+    // The next touch is not owned and draws as usual.
+    d.down(2, 50, 50, 100);
+    expect(d.log).toEqual([{ kind: 'claimTool', id: 2 }]);
+  });
+
+  it.each<[string, (d: Driver) => void]>([
+    [
+      'a 1-finger scroll',
+      (d) => {
+        d.down(1, 100, 100, 0);
+        d.move(1, 100, 120, 10);
+        d.move(1, 100, 160, 30);
+        d.up(1, 40);
+      },
+    ],
+    [
+      'a 2-finger tap',
+      (d) => {
+        d.down(1, 100, 100, 0);
+        d.down(2, 200, 100, 20);
+        d.up(1, 100);
+        d.up(2, 120);
+      },
+    ],
+    [
+      'a 2-finger hold',
+      (d) => {
+        d.down(1, 100, 100, 0);
+        d.down(2, 200, 100, 20);
+        d.wait(1000);
+        d.up(1, 1000);
+        d.up(2, 1010);
+      },
+    ],
+    [
+      'a pinch',
+      (d) => {
+        d.down(1, 100, 100, 0);
+        d.down(2, 200, 100, 20);
+        d.move(1, 60, 100, 40);
+        d.move(2, 240, 100, 40);
+        d.move(1, 20, 100, 60);
+        d.move(2, 280, 100, 60);
+        d.up(1, 80);
+        d.up(2, 90);
+      },
+    ],
+  ])('keeps %s exactly as without an owner', (_label, script) => {
+    const plain = driver();
+    script(plain);
+    plain.wait(5000);
+    const owned = owning([1, 2]);
+    script(owned);
+    owned.wait(5000);
+    expect(plain.log.length).toBeGreaterThan(0);
+    expect(owned.log).toEqual(plain.log);
+  });
+
+  it('forgets the ownership when the next sequence starts', () => {
+    const d = owning([1]);
+    d.tap(1, 100, 100, 0);
+    d.wait(1000);
+    expect(d.log).toEqual([]);
+    d.tap(2, 300, 300, 1000);
+    d.wait(2000);
+    expect(d.log).toEqual([action('tap1', 'selection.selectAt', { x: 300, y: 300 })]);
+    d.take();
+    d.down(3, 10, 10, 3000);
+    d.wait(3450);
+    expect(d.log).toEqual([action('longPress1', 'menu.context', { x: 10, y: 10 })]);
   });
 });
 

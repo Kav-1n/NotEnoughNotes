@@ -36,6 +36,7 @@ import type {
   PalmThresholds,
 } from '../types';
 import { installGestures, type GesturesEnv, type GesturesInstall } from './index';
+import { registerTapOwner } from './tapOwners';
 
 const CONFIG = resolveInputConfig();
 /** The fake clock's monotonic start: recogniser inputs and palm-shield events share this time base. */
@@ -325,6 +326,7 @@ function rig(options: RigOptions = {}) {
 
   return {
     install,
+    overlay: env.overlay,
     clock,
     actions,
     disabled,
@@ -659,6 +661,35 @@ describe('installGestures: fast pinch to fit width (pinch.snapFit)', () => {
 });
 
 describe('installGestures: canvas text boxes', () => {
+  it('[GEST-1][TXT-1] a tap owner registered on the overlay takes the 1-finger tap from its raw down', () => {
+    const r = rig();
+    let armed = true;
+    const off = registerTapOwner(r.overlay, () => armed);
+    const d = r.driver();
+    // The shield samples the owner at the raw down; B5 then disarms on the raw up.
+    expect(r.touch('down', 1, { x: 300, y: 300 }, at(0))).toBe('hold');
+    d.down(1, 300, 300, at(0));
+    r.touch('up', 1, { x: 300, y: 300 }, at(30));
+    armed = false;
+    d.up(1, at(30));
+    d.wait(at(1000));
+    expect(r.runs).toEqual([]);
+    expect(r.events).toEqual([]);
+    // A touch that lands once the owner let go taps as usual.
+    r.clock.advance(1000);
+    r.touch('down', 2, { x: 300, y: 300 }, at(2000));
+    d.tap(2, 300, 300, at(2000));
+    d.wait(at(3000));
+    expect(r.runs).toEqual([['selection.selectAt', { ...GESTURE_CTX, point: { x: 300, y: 300 } }]]);
+    // Unregistered, an owner that still answers true owns nothing.
+    armed = true;
+    off();
+    r.touch('down', 3, { x: 300, y: 300 }, at(4000));
+    d.tap(3, 300, 300, at(4000));
+    d.wait(at(5000));
+    expect(r.runs.map(([id]) => id)).toEqual(['selection.selectAt', 'selection.selectAt']);
+  });
+
   it('blurs the focused canvas text box before a Draw-mode touch reaches the tool', () => {
     const r = rig({ oneFingerMode: 'draw' });
     r.focus('canvasTextBox');

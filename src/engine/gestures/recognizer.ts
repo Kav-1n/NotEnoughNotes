@@ -7,7 +7,9 @@
  * (`multiFingerArrivalMs`, or `handoverMs` when a draw stroke hands its finger back) decide the tap kind; later fingers
  * only pan or pinch. Pen events, palm reclassification (`cancel`) and slop exceedance cancel pending taps, holds and
  * long-presses. Deadlines (the single-tap arrival window, long-press, hold repeat and the double-tap window) run first
- * on every input and on the router's `tick`, so a late timer never reorders them.
+ * on every input and on the router's `tick`, so a late timer never reorders them. A first finger whose tap another
+ * layer owns (`RecognizerEnv.tapOwned`, B5's armed text-box handle) gets no draw claim, tap action, long-press or
+ * double tap; it can still scroll, and further fingers still pan, pinch, tap and hold.
  */
 import type { Point } from '@/lib/pure/geometry';
 import type { GestureActionKey } from '@/model';
@@ -37,6 +39,11 @@ export interface RecognizerEnv {
   lastPenAt(): number;
   /** The pen is down or still inside its lockout at `t`. */
   penBusy(t: number): boolean;
+  /**
+   * Another layer owned the touch `id`'s tap when it went down (`./tapOwners.ts`; B5's armed text-box handle places
+   * the box on that tap's up, B5-fix ruling 3). Read at the touch's first down.
+   */
+  tapOwned(id: number): boolean;
 }
 
 /** The gesture an action came from; also the `GestureEvent.kind` the installer emits (J8 chips). */
@@ -144,6 +151,11 @@ export interface RecognizerState {
   readonly cancelled: boolean;
   /** A hold fired in this sequence (its lift is no tap). */
   readonly held: boolean;
+  /**
+   * The first finger's tap belongs to another layer (`RecognizerEnv.tapOwned`): it gets no draw claim, tap action,
+   * long-press or double tap. A second finger still starts a 2-finger gesture.
+   */
+  readonly owned: boolean;
   readonly pan: PanPinchState | null;
   readonly scroll: readonly Sample[];
   readonly distances: readonly DistanceSample[];
@@ -178,6 +190,7 @@ const INITIAL: RecognizerState = Object.freeze({
   moved: false,
   cancelled: false,
   held: false,
+  owned: false,
   pan: null,
   scroll: [],
   distances: [],
@@ -424,6 +437,7 @@ function beginSequence(x: Ctx, contacts: readonly GestureContact[], t: number): 
   d.moved = false;
   d.cancelled = false;
   d.held = false;
+  d.owned = false;
   d.pan = null;
   d.scroll = [];
   d.distances = [];
@@ -471,8 +485,10 @@ function onDown(x: Ctx, input: Extract<GestureInput, { kind: 'down' }>): void {
   if (n === 1) {
     d.maxFingers = 1;
     const point = { x: k.x, y: k.y };
+    // A tap another layer owns (B5 places an armed text box on its up) stays that layer's: no claim, no long-press.
+    d.owned = env.tapOwned(k.id);
     if (d.mode === 'draw') {
-      if (env.pageAt(point)) {
+      if (!d.owned && env.pageAt(point)) {
         flushMulti(x);
         if (env.textEditing()) x.effects.push({ kind: 'blurText' });
         x.effects.push({ kind: 'claimTool', id: k.id });
@@ -485,7 +501,9 @@ function onDown(x: Ctx, input: Extract<GestureInput, { kind: 'down' }>): void {
     }
     d.phase = 'one';
     d.longPressAt =
-      env.action('touch.longPress1') !== null ? t + config.longPressMs : Number.POSITIVE_INFINITY;
+      !d.owned && env.action('touch.longPress1') !== null
+        ? t + config.longPressMs
+        : Number.POSITIVE_INFINITY;
     return;
   }
 
@@ -633,12 +651,13 @@ function moveOne(x: Ctx, t: number): void {
   if (far > config.tapSlopPt) d.moved = true;
   if (d.mode === 'scroll') {
     if (far <= config.panSlopPt) return;
-    // The scroll starts from here (no jump by the slop distance); a focused text box blurs first (ADR-0006 §3).
+    // The scroll starts from here (no jump by the slop distance); a focused text box blurs first (ADR-0006 §3),
+    // except under an owned finger: blurring would end B5's edit and drop the handle armed for the tap that follows.
     flushMulti(x);
     d.longPressAt = Number.POSITIVE_INFINITY;
     d.phase = 'scroll';
     d.scroll = [{ t, x: k.x, y: k.y }];
-    if (x.env.textEditing()) x.effects.push({ kind: 'blurText' });
+    if (!d.owned && x.env.textEditing()) x.effects.push({ kind: 'blurText' });
     x.effects.push(
       { kind: 'claimCamera', ids: [k.id] },
       { kind: 'claimed', ids: [k.id], since: k.t0, join: false },
@@ -703,6 +722,11 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
   switch (d.phase) {
     case 'one':
       d.longPressAt = Number.POSITIVE_INFINITY;
+      if (d.owned) {
+        // The owner took this tap: no action, and no later tap pairs with it as a double tap.
+        d.lastTap = null;
+        break;
+      }
       if (
         !cancel &&
         !d.moved &&

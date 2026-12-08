@@ -17,6 +17,8 @@ interface RigOptions {
   readonly reducedMotion?: boolean;
   /** `false`: no hooks connected; `'single'`: hooks without `releaseAll`. */
   readonly hooks?: boolean | 'single';
+  /** `PalmShieldDeps.tapOwned`; left out when unset. */
+  readonly tapOwned?: () => boolean;
 }
 
 function rig(options: RigOptions = {}) {
@@ -42,6 +44,7 @@ function rig(options: RigOptions = {}) {
     onPalm: (reason, id) => {
       palms.push([reason, id]);
     },
+    ...(options.tapOwned === undefined ? {} : { tapOwned: options.tapOwned }),
   });
   const hooks = {
     release: vi.fn<PalmHooks['release']>(),
@@ -472,6 +475,98 @@ describe('palm shield: rule 7, Safari-tab edge guard', () => {
     const r = rig({ standalone: false, overrides: { edgeGuardPt: 32 } });
     expect(r.shield.edgeGuarded(32)).toBe(true);
     expect(r.shield.edgeGuarded(32.01)).toBe(false);
+  });
+});
+
+describe('[GEST-1][TXT-1] palm shield: tap owners (B5-fix ruling 3)', () => {
+  it('asks at the raw down and keeps the answer through the buffered release of a quick tap', () => {
+    let armed = true;
+    const r = rig({ tapOwned: () => armed });
+    const seen: boolean[] = [];
+    r.hooks.releaseAll.mockImplementation((ids) => {
+      for (const id of ids) seen.push(r.shield.tapOwned(id));
+    });
+    expect(r.touch('down', 1)).toBe('hold');
+    r.clock.advance(30);
+    // B5 places the box and disarms on the raw up, before the buffer lets the down through.
+    r.touch('up', 1);
+    armed = false;
+    r.clock.advance(20);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([1]);
+    expect(seen).toEqual([true]);
+    // The lifted touch is forgotten after its release.
+    expect(r.shield.tapOwned(1)).toBe(false);
+  });
+
+  it('keeps a live touch owned until it lifts, whatever the owner answers later', () => {
+    let armed = true;
+    const r = rig({ tapOwned: () => armed });
+    liveTouch(r, 1);
+    armed = false;
+    expect(r.shield.tapOwned(1)).toBe(true);
+    r.touch('up', 1);
+    expect(r.shield.tapOwned(1)).toBe(false);
+  });
+
+  it('leaves a touch that landed before the owner armed unowned', () => {
+    let armed = false;
+    const r = rig({ tapOwned: () => armed });
+    r.touch('down', 1);
+    armed = true;
+    expect(r.shield.tapOwned(1)).toBe(false);
+    r.clock.advance(50);
+    expect(r.shield.tapOwned(1)).toBe(false);
+    // A second finger that lands while armed is owned on its own.
+    r.touch('down', 2);
+    expect(r.shield.tapOwned(2)).toBe(true);
+  });
+
+  it('asks once per accepted touch and never for a rejected one or a move', () => {
+    const owner = vi.fn(() => true);
+    const r = rig({ standalone: false, tapOwned: owner });
+    expect(r.touch('down', 1, { size: 80 })).toBe('reject');
+    expect(r.touch('down', 2, { x: 0 })).toBe('reject');
+    r.pen('down');
+    expect(r.touch('down', 3)).toBe('reject');
+    r.pen('up');
+    r.clock.advance(300);
+    expect(owner).not.toHaveBeenCalled();
+    expect(r.shield.tapOwned(1)).toBe(false);
+    expect(r.touch('down', 4)).toBe('hold');
+    r.touch('move', 4, { x: 520 });
+    expect(owner).toHaveBeenCalledTimes(1);
+    expect(r.shield.tapOwned(4)).toBe(true);
+  });
+
+  it('samples a touch the buffer passes at once (grazingMs 0)', () => {
+    const r = rig({ overrides: { grazingMs: 0 }, tapOwned: () => true });
+    expect(r.touch('down', 1)).toBe('pass');
+    expect(r.shield.tapOwned(1)).toBe(true);
+  });
+
+  it('logs a throwing owner and treats the touch as unowned', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const boom = new Error('boom');
+    const r = rig({
+      tapOwned: () => {
+        throw boom;
+      },
+    });
+    expect(r.touch('down', 1)).toBe('hold');
+    expect(r.shield.tapOwned(1)).toBe(false);
+    expect(error).toHaveBeenCalledWith('[engine] tap owner check failed', boom);
+    error.mockRestore();
+  });
+
+  it('owns nothing without the dep, and reset forgets every answer', () => {
+    const plain = rig();
+    plain.touch('down', 1);
+    expect(plain.shield.tapOwned(1)).toBe(false);
+    const r = rig({ tapOwned: () => true });
+    r.touch('down', 1);
+    expect(r.shield.tapOwned(1)).toBe(true);
+    r.shield.reset();
+    expect(r.shield.tapOwned(1)).toBe(false);
   });
 });
 

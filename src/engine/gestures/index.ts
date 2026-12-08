@@ -6,6 +6,9 @@
  * everything else (actions with `source: 'gesture'` and `ctx.point`, gesture events, fit-width snaps, text-box blur)
  * becomes an in-order `call` effect. It also registers `view.panHold` (Space-drag pans) and maps the Apple Pencil
  * double-tap and squeeze (`./pencil.ts`). Everything it subscribes to is released by `destroy()`.
+ *
+ * A feature that takes the next one-finger tap (B5's armed text-box handle) registers a tap owner on the engine's
+ * overlay (`./tapOwners.ts`); the shield asks the owners at each touch's raw down and the recogniser stands aside.
  */
 import { monotonicNow } from '@/lib/clock';
 import type { Clock } from '@/lib/clock';
@@ -39,6 +42,7 @@ import {
   type RecognizerEnv,
   type RecognizerState,
 } from './recognizer';
+import { isTapOwned } from './tapOwners';
 
 /** The router hooks B12 drives. */
 export interface GesturesRouter {
@@ -113,6 +117,7 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
     onPalm(reason, pointerId) {
       env.emitGesture({ kind: 'palm', at: env.clock.now(), detail: { reason, pointerId } });
     },
+    tapOwned: () => isTapOwned(env.overlay),
   });
 
   /** The focused canvas text box (`[contenteditable="true"]` inside `.text-layer`), if any. */
@@ -154,6 +159,7 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
     pageAt: (point) => env.pages.pageAt(point) !== null,
     lastPenAt: () => shield.lastPenAt(),
     penBusy: (t) => shield.penBusy(t),
+    tapOwned: (id) => shield.tapOwned(id),
   };
 
   function emit(kind: string, extra: Omit<GestureEvent, 'kind' | 'at'> = {}): void {

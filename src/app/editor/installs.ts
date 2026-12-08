@@ -6,6 +6,7 @@ import { install as installText } from '@/features/text';
 import { t } from '@/ui/strings'; // B12
 import { registerHudAction } from './hud/hudAction'; // B12
 import { HudOverlay } from './hud/HudOverlay'; // B12
+import { TEXT_TAP_OWNER_ID, textTapOwner } from './hud/textTapOwner'; // B12
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 
 export function installEditor(services: AppServices): () => void {
@@ -45,6 +46,7 @@ export function installEditor(services: AppServices): () => void {
     ),
     registerSlotFill('editor.overlay', { id: 'b12.hud', Component: HudOverlay }),
     registerHudAction(services.actions, services.device),
+    services.extensions.register(TEXT_TAP_OWNER_ID, textTapOwner),
   );
   // endregion B12
   // region B3x

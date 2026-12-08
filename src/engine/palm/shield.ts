@@ -19,6 +19,10 @@
  *
  * Reclassification goes through the router (`reclassifyAsPalm`: tool or claim cancel `palm`, token release once,
  * pending gestures cancelled), then the camera rolls back and `onPalm` reports it.
+ *
+ * Each accepted touch also records, at its raw down, whether another layer owned its tap then (`tapOwned`; B5's armed
+ * text-box handle through `../gestures/tapOwners.ts`). The recogniser reads it at its first down, which for a held
+ * touch comes after the raw up that let the owner go.
  */
 import { scheduleClockTimer, type Clock, type TimerCancel } from '@/lib/clock';
 import type { Unsubscribe } from '@/lib/emitter';
@@ -53,6 +57,11 @@ export interface PalmShieldDeps {
   readonly clock: Clock;
   readonly camera: PalmCamera;
   onPalm(reason: PalmReason, pointerId: number): void;
+  /**
+   * Another layer takes the next one-finger tap (`../gestures/tapOwners.ts`; B5's armed text-box handle). Asked once
+   * per accepted touch at its raw down, before the grazing buffer, and kept on the touch (`tapOwned`).
+   */
+  tapOwned?(): boolean;
 }
 
 export interface PalmShieldControl extends PalmShield {
@@ -68,6 +77,11 @@ export interface PalmShieldControl extends PalmShield {
   penBusy(t: number): boolean;
   /** A touch at client `x` falls in the Safari-tab edge band (rule 7). */
   edgeGuarded(clientX: number): boolean;
+  /**
+   * The touch `id`'s tap belonged to another layer when it went down (`PalmShieldDeps.tapOwned`). Readable while the
+   * shield tracks the touch: from its down through a held touch's release, which covers the recogniser's first down.
+   */
+  tapOwned(id: number): boolean;
   /** Every contact ended without its events (blur, hidden page): forget them. */
   reset(): void;
   destroy(): void;
@@ -79,6 +93,8 @@ interface Touch {
   state: 'held' | 'live';
   /** A held touch already lifted (its up waits in the router's buffer). */
   ended: boolean;
+  /** Its tap belonged to another layer at the raw down (`PalmShieldDeps.tapOwned`). */
+  readonly owned: boolean;
 }
 
 interface CameraClaim {
@@ -216,6 +232,15 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     return x <= guard || (width > 0 && x >= width - guard);
   }
 
+  function askTapOwned(): boolean {
+    try {
+      return deps.tapOwned?.() ?? false;
+    } catch (error) {
+      console.error('[engine] tap owner check failed', error);
+      return false;
+    }
+  }
+
   function reject(id: number, reason: PalmReason): PalmVerdict {
     palms.add(id);
     deps.onPalm(reason, id);
@@ -286,11 +311,13 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     if (Math.max(e.width, e.height) > cfg.contactSizePt) return reject(id, 'size');
     // A new finger: a size rollback still easing is finished so it never fights a new pan.
     finishEase();
+    // Asked now: the owner may let go on the raw up, before a held down reaches the recogniser (B5-fix ruling 3).
+    const owned = askTapOwned();
     if (cfg.grazingMs <= 0) {
-      touches.set(id, { id, startT: e.t, state: 'live', ended: false });
+      touches.set(id, { id, startT: e.t, state: 'live', ended: false, owned });
       return 'pass';
     }
-    touches.set(id, { id, startT: e.t, state: 'held', ended: false });
+    touches.set(id, { id, startT: e.t, state: 'held', ended: false, owned });
     if (group === null) {
       const ids = [id];
       const delay = e.t + cfg.grazingMs - deps.now();
@@ -390,6 +417,9 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     },
     edgeGuarded(x) {
       return !destroyed && inEdgeBand(x, deps.config());
+    },
+    tapOwned(id) {
+      return touches.get(id)?.owned === true;
     },
     reset() {
       group?.cancel();
