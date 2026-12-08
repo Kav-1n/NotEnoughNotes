@@ -6,15 +6,9 @@ import { resetStatusStore } from '@/app/status';
 import { sha256Hex } from '@/lib/sha256';
 import { isTrashed, notebookDocId, notebookOf, pageDocId, pageOf, type DocId } from '@/model';
 import { createFakeBridge, type FakeBridge } from '@/platform/testing';
-import type * as StorageModule from '@/storage';
-import {
-  BLOB_TOUCHED_GRACE_MS,
-  BLOB_UNREF_RETENTION_MS,
-  loadDevice,
-  openLocalStore,
-  type DocsMessage,
-  type LocalStore,
-} from '@/storage';
+import { loadDevice, openLocalStore, type DocsMessage, type LocalStore } from '@/storage';
+import { BLOB_TOUCHED_GRACE_MS, BLOB_UNREF_RETENTION_MS } from '@/storage/blobGc';
+import type * as PurgeModule from '@/storage/purge';
 import type { AuthAccount, SyncEngine, SyncHandle } from '@/sync';
 import { AUTH_META_KEY, type WebTokenAuth } from '@/sync/auth';
 import { IDLE_FOR_MS } from '@/sync/auth/renewal';
@@ -64,8 +58,8 @@ installUnhandledRejectionGuard();
 /** Every local purge sweep (`reconcilePurges`) any device runs, and the recovered title its caller passes. */
 const sweeps = vi.hoisted(() => ({ stores: [] as unknown[], titles: [] as string[] }));
 
-vi.mock('@/storage', async (importOriginal) => {
-  const actual = await importOriginal<typeof StorageModule>();
+vi.mock('@/storage/purge', async (importOriginal) => {
+  const actual = await importOriginal<typeof PurgeModule>();
   return {
     ...actual,
     reconcilePurges: (...args: Parameters<typeof actual.reconcilePurges>) => {
@@ -975,10 +969,8 @@ describe('E4: nothing from sync runs during a Pencil contact', () => {
   );
 
   // E4, B11-fix ruling 17 (integration 184e705): no cycle, push, poll, device-file write, purge sweep or remote blob
-  // GC may start while `scheduler.inContact`; work that comes during a contact waits for `scheduler.quiet()`. The B11
-  // engine this branch builds on does not gate its push side yet (only pull's apply and the compactor check contact),
-  // so this is `it.fails`. Turn it into `it` in the commit that merges integration after B11 lands.
-  it.fails(
+  // GC may start while `scheduler.inContact`; work that comes during a contact waits for `scheduler.quiet()`.
+  it(
     'starts no Drive write while a contact is held',
     async () => {
       const w = createWorld();

@@ -176,10 +176,11 @@ export async function composeSync(
   });
   const handleEvent = createSyncEventHandler({
     library: () => services.library.accessor,
-    // Loaded on tap (B11w-fix ruling 1), so this chunk never pulls B9's restore out of `library`. A failed load
-    // rejects, and the handler records `app.restoreFailed` as it does for a failed restore.
+    // Loaded on tap from the library chunk's own exports (B11w-fix ruling 1), as the seams are, so this chunk never
+    // pulls B9's restore out of `library`. A failed load rejects, and the handler records `app.restoreFailed` as it
+    // does for a failed restore.
     restore: async (notebookId) => {
-      const { restoreTrashedNotebook } = await import('@/app/library/restore');
+      const { restoreTrashedNotebook } = await import('@/app/library');
       await restoreTrashedNotebook(services, notebookId);
     },
     untitled: t('library.untitled'),

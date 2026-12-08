@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { ToastPill } from '@/ui/overlays';
-import { SafetyBanner, StorageFullSheet, type SafetyBannerVariant } from '@/ui/status';
+import { SafetyBanner, type SafetyBannerVariant } from '@/ui/status/SafetyBanner';
+import { StorageFullSheet } from '@/ui/status/StorageFullSheet';
 import styles from './StatusHost.module.css';
 import { useStatusStore } from './statusStore';
 import { dismissToast, useActiveToast } from './toasts';
