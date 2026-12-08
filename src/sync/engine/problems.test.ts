@@ -1,0 +1,664 @@
+import { describe, expect, it } from 'vitest';
+import type { FakeFileView, FakeRequestInfo } from '@/sync/testing/fakeDrive';
+import type { SimDevice, Simulator } from '@/sync/testing/simulator';
+import { installUnhandledRejectionGuard } from '@/test/data';
+import {
+  addImage,
+  addStroke,
+  allStrokes,
+  createNotebook,
+  createSimHarness,
+  editLibrary,
+  readStrokes,
+  strokeBytes,
+  yieldTurn,
+} from '@/test/sync/devices';
+import { convergenceProblems } from '@/test/sync/oracle';
+import { FAILING_AFTER_MS, STORAGE_FULL_RETRY_MS } from '../config';
+import { FOLDER_MIME } from '../drive/client';
+import { StorageFullError } from '../drive/errors';
+import { buildAppProperties } from '../format/appProperties';
+import { exportName } from '../format/names';
+import { BlobUnavailableError, type SyncStatus } from './types';
+
+/**
+ * The global problems of ADR-0004 §14 (`driveFull`, `missingPermission`, `failing`,
+ * `updateRequired`, `folderDeleted`), on-demand blobs (`requestBlob`, §8) and PDF exports
+ * (`writeExport`, §11), through real engines over FakeDrive in the multi-device simulator.
+ */
+
+installUnhandledRejectionGuard();
+
+const SECOND = 1_000;
+const MINUTE = 60 * SECOND;
+const TEST_TIMEOUT = 180_000;
+
+interface Traffic {
+  readonly index: number;
+  readonly method: string;
+  readonly url: URL;
+}
+
+/** A `beforeFetch` hook that records every Drive request with the device that sent it. */
+function recorder(log: Traffic[]): (request: Request, index: number) => Promise<void> {
+  return (request, index) => {
+    log.push({ index, method: request.method.toUpperCase(), url: new URL(request.url) });
+    return Promise.resolve();
+  };
+}
+
+/** Requests of device `index` that could change Drive (anything but a GET). */
+function writesBy(log: readonly Traffic[], index: number): string[] {
+  return log
+    .filter((entry) => entry.index === index && entry.method !== 'GET')
+    .map((entry) => `${entry.method} ${entry.url.pathname}`);
+}
+
+async function statusOf(sim: Simulator, device: SimDevice): Promise<SyncStatus> {
+  // Counts refresh at most once per STATUS_REFRESH_MS (1 s) after local commits.
+  await sim.advance(2 * SECOND);
+  return device.status();
+}
+
+/** Settles `promise` under the simulator; resolves with its rejection reason (`null` if it resolved). */
+function rejection(sim: Simulator, promise: Promise<unknown>): Promise<unknown> {
+  return sim.drain(
+    promise.then(
+      () => null,
+      (error: unknown) => error,
+    ),
+    'rejection',
+  );
+}
+
+function blobReason(error: unknown): string {
+  return error instanceof BlobUnavailableError
+    ? error.reason
+    : `not a BlobUnavailableError: ${String(error)}`;
+}
+
+/** Macrotask turns that never move the fake clock (a held request must not time out). */
+async function turns(count: number): Promise<void> {
+  for (let i = 0; i < count; i++) {
+    await yieldTurn();
+  }
+}
+
+function pdfBytes(n: number): Uint8Array {
+  return new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, n]);
+}
+
+function pdfOf(n: number): Blob {
+  return new Blob([pdfBytes(n).slice().buffer], { type: 'application/pdf' });
+}
+
+/** Fault filter: only creates of log files (another device's snapshot or device file is spared). */
+function isLog(info: FakeRequestInfo): boolean {
+  return info.appProperties?.k === 'log';
+}
+
+function exportsOf(sim: Simulator, notebookId: string): FakeFileView[] {
+  return sim.drive
+    .files(sim.account.sub)
+    .filter((file) => file.appProperties.k === 'export' && file.appProperties.nb === notebookId);
+}
+
+async function bytesOf(blob: Blob): Promise<Uint8Array> {
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** Holds requests at the `beforeFetch` hook while closed. */
+interface RequestGate {
+  close(): void;
+  open(): void;
+  wait(): Promise<void>;
+}
+
+function createRequestGate(): RequestGate {
+  let current: Promise<void> = Promise.resolve();
+  let release: () => void = () => undefined;
+  return {
+    close() {
+      current = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    },
+    open() {
+      release();
+    },
+    wait: () => current,
+  };
+}
+
+describe('global problems (§14)', () => {
+  it(
+    'driveFull: pushes stop for 30 minutes while pulls continue; retryNow retries at once',
+    async () => {
+      const traffic: Traffic[] = [];
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 2111,
+        prefix: 'b11-pr-full',
+        beforeFetch: recorder(traffic),
+      });
+      try {
+        const [a, b] = [sim.device(0), sim.device(1)];
+        await sim.settle();
+        const { pageId } = await createNotebook(a, 'Full');
+        await addStroke(a, pageId, 'f0');
+        await sim.converge();
+
+        // Drive refuses the next log upload as full.
+        sim.drive.injectFault({ route: 'createMultipart', fault: 'storageFull', match: isLog });
+        const failedAt = sim.clock.now();
+        await addStroke(a, pageId, 'f1');
+        await sim.sync(0);
+        const full = await statusOf(sim, a);
+        expect(full).toMatchObject({
+          state: 'error',
+          problem: { code: 'sync.driveFull', actions: ['retryNow'] },
+        });
+        expect(full.problem?.since).toBeGreaterThanOrEqual(failedAt);
+        expect(full.pendingChanges).toBeGreaterThan(0);
+
+        // Pulls continue (another device's stroke arrives) and nothing is written.
+        traffic.length = 0;
+        await addStroke(b, pageId, 'f2');
+        await sim.sync(1);
+        await sim.sync(0);
+        await sim.advance(5 * MINUTE);
+        expect((await readStrokes(a, pageId)).get('f2')).toEqual(strokeBytes('f2'));
+        expect(
+          traffic.some((entry) => entry.index === 0 && entry.url.pathname.endsWith('/changes')),
+        ).toBe(true);
+        expect(writesBy(traffic, 0)).toEqual([]);
+        expect(a.status().problem).toEqual(full.problem);
+
+        await sim.advance(STORAGE_FULL_RETRY_MS - 10 * MINUTE);
+        expect(writesBy(traffic, 0)).toEqual([]);
+        expect(a.status().problem?.code).toBe('sync.driveFull');
+
+        // STORAGE_FULL_RETRY_MS after the refusal the engine tries again by itself.
+        await sim.advance(10 * MINUTE);
+        const retried = await statusOf(sim, a);
+        expect(retried.problem).toBeNull();
+        expect(retried.pendingChanges).toBe(0);
+        expect(writesBy(traffic, 0).length).toBeGreaterThan(0);
+        await sim.sync(1);
+        expect((await readStrokes(b, pageId)).get('f1')).toEqual(strokeBytes('f1'));
+
+        // Retry now: at once, not after the 30 minutes.
+        sim.drive.injectFault({ route: 'createMultipart', fault: 'storageFull', match: isLog });
+        await addStroke(a, pageId, 'f3');
+        await sim.sync(0);
+        expect((await statusOf(sim, a)).problem?.code).toBe('sync.driveFull');
+        const before = sim.clock.now();
+        await sim.drain(a.engine().handle.resolve('retryNow'), 'retry now');
+        expect(sim.clock.now() - before).toBeLessThan(MINUTE);
+        expect(await statusOf(sim, a)).toMatchObject({
+          state: 'synced',
+          problem: null,
+          pendingChanges: 0,
+        });
+
+        await sim.converge();
+        expect(await convergenceProblems(sim)).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'missingPermission: no Drive request at all until the user signs in again',
+    async () => {
+      const { sim } = await createSimHarness({ devices: 1, seed: 2112, prefix: 'b11-pr-scope' });
+      try {
+        const a = sim.device(0);
+        await sim.settle();
+        const { pageId } = await createNotebook(a, 'Scope');
+        await sim.converge();
+
+        a.auth.setInsufficientScope(true);
+        await addStroke(a, pageId, 's1');
+        await sim.sync(0);
+        const denied = await statusOf(sim, a);
+        expect(denied).toMatchObject({
+          state: 'error',
+          account: { email: sim.account.email },
+          problem: { code: 'sync.missingPermission', actions: ['signIn'] },
+        });
+        expect(denied.pendingChanges).toBeGreaterThan(0);
+
+        sim.drive.clearRequests();
+        await addStroke(a, pageId, 's2');
+        await sim.sync(0);
+        await sim.advance(10 * MINUTE);
+        expect(sim.drive.requests).toEqual([]);
+        expect(a.status().problem?.code).toBe('sync.missingPermission');
+
+        // The problem's action: sign in again (with the scope granted this time).
+        a.auth.setInsufficientScope(false);
+        const signIns = a.auth.calls.signIn;
+        await sim.drain(a.engine().handle.engine.signIn(), 'sign in');
+        await sim.settle();
+        expect(a.auth.calls.signIn).toBe(signIns + 1);
+        expect(await statusOf(sim, a)).toMatchObject({
+          state: 'synced',
+          problem: null,
+          pendingChanges: 0,
+        });
+        expect(sim.drive.requests.length).toBeGreaterThan(0);
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'failing: shown once cycles have failed for 30 minutes; retryNow clears it',
+    async () => {
+      const { sim } = await createSimHarness({ devices: 1, seed: 2113, prefix: 'b11-pr-failing' });
+      try {
+        const a = sim.device(0);
+        await sim.settle();
+        const { pageId } = await createNotebook(a, 'Failing');
+        await sim.converge();
+
+        sim.drive.injectFault({ fault: 'error500', times: Number.POSITIVE_INFINITY });
+        const firstAt = sim.clock.now();
+        await addStroke(a, pageId, 'x1');
+        await sim.sync(0);
+        const early = await statusOf(sim, a);
+        expect(early.problem).toBeNull();
+        expect(early.state).not.toBe('error');
+        expect(a.diagnostics.map((entry) => entry.code)).toContain('sync.cycleFailed');
+
+        await sim.advance(FAILING_AFTER_MS + MINUTE);
+        const failing = await statusOf(sim, a);
+        expect(failing).toMatchObject({
+          state: 'error',
+          problem: { code: 'sync.failing', actions: ['retryNow'] },
+        });
+        const since = failing.problem?.since ?? Number.NaN;
+        expect(since).toBeGreaterThanOrEqual(firstAt);
+        expect(since).toBeLessThanOrEqual(sim.clock.now() - FAILING_AFTER_MS);
+
+        sim.drive.clearFaults();
+        await sim.drain(a.engine().handle.resolve('retryNow'), 'retry now');
+        expect(await statusOf(sim, a)).toMatchObject({
+          state: 'synced',
+          problem: null,
+          pendingChanges: 0,
+        });
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'updateRequired: a newer sync/vN stops pushes while v1 pulls continue',
+    async () => {
+      const traffic: Traffic[] = [];
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 2114,
+        prefix: 'b11-pr-update',
+        beforeFetch: recorder(traffic),
+      });
+      try {
+        const [a, b] = [sim.device(0), sim.device(1)];
+        await sim.settle();
+        await createNotebook(a, 'Before');
+        await sim.converge();
+
+        // A v1 device keeps working offline meanwhile.
+        b.online.setOnline(false);
+        const fromB = await createNotebook(b, 'From B');
+        await addStroke(b, fromB.pageId, 'v1-stroke');
+
+        // A newer app version starts the v2 format next to v1.
+        const syncId = a.engine().ctx.folders.ids?.sync;
+        if (syncId === undefined) {
+          throw new Error('no sync folder');
+        }
+        await sim.drain(
+          sim.drive.plant(sim.account.sub, {
+            name: 'v2',
+            mimeType: FOLDER_MIME,
+            parents: [syncId],
+            appProperties: buildAppProperties({ k: 'dir', dir: 'v2' }),
+          }),
+          'plant v2',
+        );
+        await sim.sync(0);
+        expect(await statusOf(sim, a)).toMatchObject({
+          state: 'error',
+          problem: { code: 'sync.updateRequired', actions: [] },
+        });
+
+        // Pushes stop: local work stays local (and pending).
+        traffic.length = 0;
+        const fromA = await createNotebook(a, 'From A');
+        await addStroke(a, fromA.pageId, 'local-only');
+        await sim.sync(0);
+        await sim.advance(10 * MINUTE);
+        expect(writesBy(traffic, 0)).toEqual([]);
+        expect((await statusOf(sim, a)).pendingChanges).toBeGreaterThan(0);
+
+        // Pulls continue: the v1 device's work arrives.
+        b.online.setOnline(true);
+        await sim.sync(1);
+        const before = sim.clock.now();
+        await sim.sync(0);
+        expect((await allStrokes(a)).get('v1-stroke')).toEqual([strokeBytes('v1-stroke')]);
+        const notebooks = await editLibrary(a, (library) =>
+          library.notebooks.list().map((entry) => entry.id),
+        );
+        expect(notebooks).toContain(fromB.notebookId);
+        expect(notebooks).toContain(fromA.notebookId);
+        const status = await statusOf(sim, a);
+        expect(status.lastSyncAt).toBeGreaterThanOrEqual(before);
+        expect(status.problem?.code).toBe('sync.updateRequired');
+        expect(writesBy(traffic, 0)).toEqual([]);
+        expect(
+          sim.drive.files(sim.account.sub).filter((f) => f.appProperties.nb === fromA.notebookId),
+        ).toEqual([]);
+        expect((await statusOf(sim, b)).problem?.code).toBe('sync.updateRequired');
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'folderDeleted: a device with unpushed work learns of it too; useNewFolder keeps everything',
+    async () => {
+      const { sim } = await createSimHarness({ devices: 2, seed: 2115, prefix: 'b11-pr-deleted' });
+      try {
+        const [a, b] = [sim.device(0), sim.device(1)];
+        await sim.settle();
+        const { notebookId, pageId } = await createNotebook(a, 'Gone');
+        await addStroke(a, pageId, 'g1');
+        await sim.converge();
+        const oldRoot = a.engine().ctx.folders.rootId;
+        expect(oldRoot).not.toBeNull();
+
+        // The whole folder deleted forever in Drive while b has work that never reached it.
+        b.online.setOnline(false);
+        await addStroke(b, pageId, 'g2');
+        for (const file of sim.drive.files(sim.account.sub)) {
+          sim.drive.adminDelete(sim.account.sub, file.id);
+        }
+        b.online.setOnline(true);
+        for (let round = 0; round < 2; round++) {
+          await sim.sync(0);
+          await sim.sync(1);
+        }
+        for (const device of [a, b]) {
+          expect(await statusOf(sim, device)).toMatchObject({
+            state: 'error',
+            problem: { code: 'sync.folderDeleted', actions: ['useNewFolder'] },
+          });
+        }
+        expect((await readStrokes(a, pageId)).get('g1')).toEqual(strokeBytes('g1'));
+        const local = await readStrokes(b, pageId);
+        expect(local.get('g1')).toEqual(strokeBytes('g1'));
+        expect(local.get('g2')).toEqual(strokeBytes('g2'));
+        const exported = await rejection(
+          sim,
+          a.engine().handle.writeExport(notebookId, 'Gone', pdfOf(1)),
+        );
+        expect(exported).toBeInstanceOf(Error);
+        expect((exported as Error).message).toBe('Sync folder unavailable');
+
+        await sim.drain(a.engine().handle.resolve('useNewFolder'), 'use a new folder');
+        await sim.converge();
+        expect(a.status().problem).toBeNull();
+        expect(b.status().problem).toBeNull();
+        const roots = sim.drive
+          .files(sim.account.sub)
+          .filter((file) => file.appProperties.k === 'root' && !file.trashed);
+        expect(roots).toHaveLength(1);
+        expect(roots[0]?.id).not.toBe(oldRoot);
+        for (const device of [a, b]) {
+          const strokes = await readStrokes(device, pageId);
+          expect(strokes.get('g1')).toEqual(strokeBytes('g1'));
+          expect(strokes.get('g2')).toEqual(strokeBytes('g2'));
+        }
+        expect(await convergenceProblems(sim)).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+});
+
+describe('requestBlob (§8)', () => {
+  it(
+    'local first, then Drive; reasons; visible before soon before background, one at a time; stop aborts',
+    async () => {
+      const gate = createRequestGate();
+      const held = { entered: 0, media: [] as string[] };
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 2116,
+        prefix: 'b11-pr-blob',
+        beforeFetch: async (request, index) => {
+          if (index !== 1) {
+            return;
+          }
+          held.entered++;
+          await gate.wait();
+          const url = new URL(request.url);
+          if (url.searchParams.get('alt') === 'media') {
+            held.media.push(decodeURIComponent(url.pathname.split('/').at(-1) ?? ''));
+          }
+        },
+      });
+      try {
+        const [a, b] = [sim.device(0), sim.device(1)];
+        await sim.settle();
+        await sim.converge();
+        // b stays hidden (a follower that never cycles), so only requestBlob downloads blobs there.
+        b.visibility.setVisible(false);
+        await sim.advance(5 * SECOND);
+        expect(b.status().leader).toBe(false);
+
+        const { notebookId, pageId } = await createNotebook(a, 'Images');
+        const bytes = new Map<string, Uint8Array>();
+        const shas: string[] = [];
+        for (const letter of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) {
+          const content = strokeBytes(`img-${letter}`, 64);
+          const sha = await addImage(sim, a, notebookId, pageId, content);
+          bytes.set(sha, content);
+          shas.push(sha);
+        }
+        await sim.sync(0);
+        const blobFiles = sim.drive
+          .files(sim.account.sub)
+          .filter((file) => file.appProperties.k === 'blob');
+        const shaOfFile = new Map(blobFiles.map((file) => [file.id, file.appProperties.sha]));
+        expect([...shaOfFile.values()].sort()).toEqual([...shas].sort());
+        const [shaA, shaB, shaC, shaD, shaE, shaF, shaG] = shas as [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ];
+        const engineA = a.engine().handle.engine;
+        const engineB = b.engine().handle.engine;
+        const mediaShas = (): (string | undefined)[] =>
+          held.media.map((fileId) => shaOfFile.get(fileId));
+
+        // A local blob resolves at once, offline too.
+        a.online.setOnline(false);
+        const own = await sim.drain(engineA.requestBlob(shaA, 'visible'), 'local blob');
+        expect(await bytesOf(own)).toEqual(bytes.get(shaA));
+        a.online.setOnline(true);
+
+        // Drive: downloaded, stored, then local.
+        const fetched = await sim.drain(engineB.requestBlob(shaA, 'visible'), 'remote blob');
+        expect(await bytesOf(fetched)).toEqual(bytes.get(shaA));
+        expect(await sim.drain(b.services().blobStore.has(shaA), 'has')).toBe(true);
+        expect(mediaShas()).toEqual([shaA]);
+        await sim.drain(engineB.requestBlob(shaA, 'soon'), 'stored blob');
+        expect(mediaShas()).toEqual([shaA]);
+
+        // Reasons for the placeholder.
+        const missing = engineB.requestBlob('f'.repeat(64), 'visible');
+        expect(blobReason(await rejection(sim, missing))).toBe('notUploadedYet');
+        b.online.setOnline(false);
+        expect(blobReason(await rejection(sim, engineB.requestBlob(shaB, 'visible')))).toBe(
+          'offline',
+        );
+        b.online.setOnline(true);
+        sim.drive.injectFault({
+          route: 'getMedia',
+          fault: 'networkBefore',
+          times: Number.POSITIVE_INFINITY,
+        });
+        expect(blobReason(await rejection(sim, engineB.requestBlob(shaB, 'visible')))).toBe(
+          'offline',
+        );
+        sim.drive.clearFaults();
+        held.media.length = 0;
+
+        // Priority: one download at a time; visible, then soon, then background, then request order.
+        // (The clock must not move while a request is held, or its timeout would fire.)
+        gate.close();
+        const enteredBefore = held.entered;
+        const pending: Promise<Blob>[] = [engineB.requestBlob(shaB, 'background')];
+        for (let i = 0; i < 5_000 && held.entered === enteredBefore; i++) {
+          await yieldTurn();
+        }
+        expect(held.entered).toBe(enteredBefore + 1);
+        for (const [sha, priority] of [
+          [shaC, 'background'],
+          [shaD, 'visible'],
+          [shaE, 'soon'],
+          [shaC, 'visible'],
+        ] as const) {
+          await turns(200);
+          pending.push(engineB.requestBlob(sha, priority));
+        }
+        await turns(200);
+        expect(held.media).toEqual([]);
+        expect(held.entered).toBe(enteredBefore + 1);
+        gate.open();
+        const results = await sim.drain(Promise.all(pending), 'queued blobs');
+        expect(results).toHaveLength(5);
+        expect(mediaShas()).toEqual([shaB, shaC, shaD, shaE]);
+
+        // Stop: the running download is aborted, the queued one rejected; both say signedOut.
+        gate.close();
+        const enteredStop = held.entered;
+        const running = engineB.requestBlob(shaF, 'visible').then(() => 'resolved', blobReason);
+        for (let i = 0; i < 5_000 && held.entered === enteredStop; i++) {
+          await yieldTurn();
+        }
+        expect(held.entered).toBe(enteredStop + 1);
+        const queued = engineB.requestBlob(shaG, 'visible').then(() => 'resolved', blobReason);
+        await turns(200);
+        const stopped = engineB.stop();
+        await turns(200);
+        gate.open();
+        const [runningReason, queuedReason] = await sim.drain(
+          Promise.all([running, queued, stopped]),
+          'stop',
+        );
+        expect(runningReason).toBe('signedOut');
+        expect(queuedReason).toBe('signedOut');
+        expect(blobReason(await rejection(sim, engineB.requestBlob(shaF, 'visible')))).toBe(
+          'signedOut',
+        );
+        expect(await sim.drain(b.services().blobStore.has(shaF), 'has')).toBe(false);
+
+        // prioritize() names the notebook the next pass handles first.
+        engineA.prioritize(notebookId);
+        expect(a.engine().ctx.prioritized).toBe(notebookId);
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+});
+
+describe('writeExport (§11)', () => {
+  it(
+    'creates then rewrites one export per notebook; Drive full rejects; off rejects',
+    async () => {
+      const { sim } = await createSimHarness({ devices: 1, seed: 2117, prefix: 'b11-pr-export' });
+      try {
+        const a = sim.device(0);
+        await sim.settle();
+        const exported = await createNotebook(a, 'Exported');
+        const other = await createNotebook(a, 'Other');
+        await sim.converge();
+        const { handle } = a.engine();
+        const exportsFolder = a.engine().ctx.folders.ids?.exports;
+        expect(exportsFolder).toBeDefined();
+
+        await sim.drain(handle.writeExport(exported.notebookId, 'Exported', pdfOf(1)), 'export');
+        const [first, ...extra] = exportsOf(sim, exported.notebookId);
+        expect(extra).toEqual([]);
+        expect(first).toMatchObject({
+          name: exportName('Exported'),
+          parents: [exportsFolder],
+          mimeType: 'application/pdf',
+          contentWrites: 1,
+        });
+        expect(first?.content).toEqual(pdfBytes(1));
+
+        // A later export of the same notebook rewrites the same file (and follows a rename).
+        await sim.drain(
+          handle.writeExport(exported.notebookId, 'Renamed / v2', pdfOf(2)),
+          'export again',
+        );
+        const [second, ...more] = exportsOf(sim, exported.notebookId);
+        expect(more).toEqual([]);
+        expect(second).toMatchObject({
+          id: first?.id,
+          name: exportName('Renamed / v2'),
+          contentWrites: 2,
+        });
+        expect(second?.content).toEqual(pdfBytes(2));
+
+        // Drive full: the export rejects and the problem shows.
+        sim.drive.setQuota(sim.account.sub, 0);
+        const full = await rejection(sim, handle.writeExport(other.notebookId, 'Other', pdfOf(3)));
+        expect(full).toBeInstanceOf(StorageFullError);
+        expect((await statusOf(sim, a)).problem?.code).toBe('sync.driveFull');
+        expect(exportsOf(sim, other.notebookId)).toEqual([]);
+        sim.drive.setQuota(sim.account.sub, null);
+        await sim.drain(handle.resolve('retryNow'), 'retry now');
+        expect((await statusOf(sim, a)).problem).toBeNull();
+        await sim.drain(handle.writeExport(other.notebookId, 'Other', pdfOf(3)), 'export other');
+        expect(exportsOf(sim, other.notebookId).map((file) => file.content)).toEqual([pdfBytes(3)]);
+
+        // Sync off: nothing is written.
+        await sim.drain(handle.engine.stop(), 'stop');
+        const off = await rejection(
+          sim,
+          handle.writeExport(exported.notebookId, 'Exported', pdfOf(4)),
+        );
+        expect(off).toBeInstanceOf(Error);
+        expect((off as Error).message).toBe('Sync is off');
+        expect(exportsOf(sim, exported.notebookId).map((file) => file.contentWrites)).toEqual([2]);
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+});
