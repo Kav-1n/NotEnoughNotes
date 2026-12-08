@@ -27,6 +27,9 @@ import {
   type NotebookChange,
   notebookDocId,
   notebookOf,
+  // region B9b
+  orderBetween,
+  // endregion B9b
   type PageChange,
   pageDocId,
   pageOf,
@@ -1117,3 +1120,188 @@ describe('model convergence & fuzz properties (fast-check)', () => {
     nbDoc.destroy();
   });
 });
+
+// region B9b
+describe('src/model/library — smartViews (B9b)', () => {
+  it('supports CRUD, fractional-indexing order, tie-breaking, and observation including nested tags', () => {
+    const doc = new Y.Doc({ guid: 'lib' });
+    const { ctx } = makeContext({ deviceId: 'dev-sv' });
+    const lib = libraryOf(doc, ctx);
+
+    const changes: LibraryChange[] = [];
+    const unsub = lib.observe((c) => changes.push(c));
+
+    // Reading an empty doc creates no update
+    const beforeState = Y.encodeStateVector(doc);
+    expect(lib.smartViews.list()).toEqual([]);
+    expect(lib.smartViews.get('missing')).toBeNull();
+    expect(Y.encodeStateVector(doc)).toEqual(beforeState);
+
+    const sv1 = lib.smartViews.create({
+      id: 'sv-b',
+      name: 'Exam Prep',
+      tags: ['t2', 't1'],
+      tagMode: 'all',
+      starred: true,
+      dateField: 'edited',
+      datePreset: 'last7d',
+    });
+    expect(sv1.id).toBe('sv-b');
+    expect(sv1.name).toBe('Exam Prep');
+    expect(sv1.tags).toEqual(['t1', 't2']);
+    expect(sv1.tagMode).toBe('all');
+    expect(sv1.starred).toBe(true);
+    expect(sv1.dateField).toBe('edited');
+    expect(sv1.datePreset).toBe('last7d');
+    expect(sv1.dateFrom).toBeNull();
+    expect(sv1.dateTo).toBeNull();
+
+    const sv2 = lib.smartViews.create({
+      id: 'sv-a',
+      name: 'Recent Biology',
+      order: sv1.order, // intentional tie to test compareOrderAndId
+      tags: ['bio'],
+    });
+
+    expect(lib.smartViews.list().map((s) => s.id)).toEqual(['sv-a', 'sv-b']);
+
+    // Move sv-b before sv-a
+    const beforeA = orderBetween(null, sv2.order);
+    const moved = lib.smartViews.move('sv-b', beforeA);
+    expect(moved?.order).toBe(beforeA);
+    expect(lib.smartViews.list().map((s) => s.id)).toEqual(['sv-b', 'sv-a']);
+
+    // Update tags (updates nested Y.Map in place using delta)
+    const updated = lib.smartViews.update('sv-b', {
+      tagsAdded: ['t3'],
+      tagsRemoved: ['t1'],
+      datePreset: 'custom',
+      dateFrom: '2026-03-01',
+      dateTo: '2026-03-15',
+    });
+    expect(updated?.tags).toEqual(['t2', 't3']);
+    expect(updated?.dateFrom).toBe('2026-03-01');
+    expect(updated?.dateTo).toBe('2026-03-15');
+
+    // Delete sv-a
+    lib.smartViews.delete('sv-a');
+    expect(lib.smartViews.get('sv-a')).toBeNull();
+    expect(lib.smartViews.list().map((s) => s.id)).toEqual(['sv-b']);
+
+    expect(changes.some((c) => c.smartViews.added.includes('sv-b'))).toBe(true);
+    expect(changes.some((c) => c.smartViews.updated.includes('sv-b'))).toBe(true);
+    expect(changes.some((c) => c.smartViews.removed.includes('sv-a'))).toBe(true);
+
+    unsub();
+    doc.destroy();
+  });
+
+  it('merges concurrent per-field edits across Yjs peers, preserves unknown keys (D3), and never deletes notebooks/folders/tags', () => {
+    const docA = new Y.Doc({ guid: 'lib' });
+    const docB = new Y.Doc({ guid: 'lib' });
+    const { ctx: ctxA } = makeContext({ deviceId: 'dev-a' });
+    const { ctx: ctxB } = makeContext({ deviceId: 'dev-b' });
+    const libA = libraryOf(docA, ctxA);
+    const libB = libraryOf(docB, ctxB);
+
+    const folder = libA.folders.create({ id: 'fld-1', name: 'School' });
+    const tag1 = libA.tags.create({ id: 'tag-1', name: 'calculus' });
+    const tag2 = libA.tags.create({ id: 'tag-2', name: 'physics' });
+    const nb = libA.notebooks.create({ id: 'nb-1', title: 'Calc Notes', folder: folder.id });
+    libA.notebooks.addTag(nb.id, tag1.id);
+
+    const sv = libA.smartViews.create({
+      id: 'sv-1',
+      name: 'Original Name',
+      tags: [tag1.id],
+      starred: null,
+    });
+
+    // Sync initial state to B
+    Y.applyUpdateV2(docB, Y.encodeStateAsUpdateV2(docA), REMOTE_ORIGIN);
+
+    // Unknown future key stored on Device B
+    docB.transact(() => {
+      const m = docB.getMap('smartViews').get(sv.id) as Y.Map<unknown>;
+      m.set('futureField', 'keep-me');
+      m.set('dateFrom', '2026-02-30'); // invalid calendar date
+    }, REMOTE_ORIGIN);
+
+    // Concurrent edits: A renames, B updates tags and datePreset
+    libA.smartViews.update(sv.id, { name: 'Renamed on A' });
+    libB.smartViews.update(sv.id, {
+      tagsAdded: [tag2.id],
+      dateField: 'created',
+      datePreset: 'last30d',
+    });
+
+    // Bidirectional merge
+    const upA = Y.encodeStateAsUpdateV2(docA);
+    const upB = Y.encodeStateAsUpdateV2(docB);
+    Y.applyUpdateV2(docA, upB, REMOTE_ORIGIN);
+    Y.applyUpdateV2(docB, upA, REMOTE_ORIGIN);
+
+    const mergedA = libA.smartViews.get(sv.id);
+    const mergedB = libB.smartViews.get(sv.id);
+    expect(mergedA?.name).toBe('Renamed on A');
+    expect(mergedA?.tags).toEqual([tag1.id, tag2.id]);
+    expect(mergedA?.dateField).toBe('created');
+    expect(mergedA?.datePreset).toBe('last30d');
+    expect(mergedA?.dateFrom).toBeNull();
+    expect(mergedB).toEqual(mergedA);
+
+    // Unknown field survives update and move (D3)
+    libA.smartViews.move(sv.id, orderBetween(sv.order, null));
+    const rawMap = docA.getMap('smartViews').get(sv.id) as Y.Map<unknown>;
+    expect(rawMap.get('futureField')).toBe('keep-me');
+
+    // Deleting Smart View leaves notebooks, folders, tags untouched (LIB-5)
+    libA.smartViews.delete(sv.id);
+    expect(libA.smartViews.get(sv.id)).toBeNull();
+    expect(libA.notebooks.get(nb.id)).not.toBeNull();
+    expect(libA.folders.get(folder.id)).not.toBeNull();
+    expect(libA.tags.get(tag1.id)).not.toBeNull();
+
+    docA.destroy();
+    docB.destroy();
+  });
+
+  it('preserves concurrent rename and tag addition when peer saves stale-snapshot delta (B9b-fix R1)', () => {
+    const docA = new Y.Doc({ guid: 'lib' });
+    const docB = new Y.Doc({ guid: 'lib' });
+    const { ctx: ctxA } = makeContext({ deviceId: 'dev-a' });
+    const { ctx: ctxB } = makeContext({ deviceId: 'dev-b' });
+    const libA = libraryOf(docA, ctxA);
+    const libB = libraryOf(docB, ctxB);
+
+    const sv = libA.smartViews.create({
+      id: 'sv-probe',
+      name: 'Initial',
+      tags: ['t1', 't2'],
+      starred: null,
+    });
+    Y.applyUpdateV2(docB, Y.encodeStateAsUpdateV2(docA), REMOTE_ORIGIN);
+
+    // Device A renames to 'Renamed' and adds 't9'
+    libA.smartViews.update(sv.id, { name: 'Renamed', tagsAdded: ['t9'] });
+
+    // Device B saves from its stale snapshot with only starred changed and 't1' removed
+    libB.smartViews.update(sv.id, { starred: true, tagsRemoved: ['t1'] });
+
+    const upA = Y.encodeStateAsUpdateV2(docA);
+    const upB = Y.encodeStateAsUpdateV2(docB);
+    Y.applyUpdateV2(docA, upB, REMOTE_ORIGIN);
+    Y.applyUpdateV2(docB, upA, REMOTE_ORIGIN);
+
+    const resA = libA.smartViews.get(sv.id);
+    const resB = libB.smartViews.get(sv.id);
+    expect(resA?.name).toBe('Renamed');
+    expect(resA?.starred).toBe(true);
+    expect(resA?.tags).toEqual(['t2', 't9']);
+    expect(resB).toEqual(resA);
+
+    docA.destroy();
+    docB.destroy();
+  });
+});
+// endregion B9b

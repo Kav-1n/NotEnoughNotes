@@ -75,6 +75,7 @@ export function Sheet({
       className={[styles.scrim, isCompact ? styles.scrimCompact : ''].filter(Boolean).join(' ')}
       onMouseDown={(ev) => {
         if (ev.target === ev.currentTarget) {
+          ev.preventDefault();
           onClose();
         }
       }}
