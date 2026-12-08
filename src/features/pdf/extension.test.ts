@@ -414,7 +414,7 @@ describe('taps on PDF links', () => {
   it('opens the link chip over an external link, labelled with its host', () => {
     const h = harness(sixPages());
     h.links.set('p1', LINKS_P1);
-    expect(h.ext.tap(tapOn('p1', { x: 149, y: 185, pointerType: 'mouse' }))).toBe(true);
+    expect(h.ext.tap(tapOn('p1', { x: 149, y: 185 }, { pointerType: 'mouse' }))).toBe(true);
     expect(h.ext.state.getSnapshot().linkPrompt).toEqual({
       href: 'https://example.com/docs',
       label: 'example.com',
