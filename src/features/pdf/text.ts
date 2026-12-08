@@ -346,7 +346,8 @@ export function createPdfTextJob(deps: PdfTextJobDeps): PdfTextJob {
       scan().catch(() => undefined);
     },
     idle() {
-      if (!running && queue.length === 0) return Promise.resolve();
+      // A destroyed job is idle at once, even while an aborted extraction still waits on its gate.
+      if (aborted() || (!running && queue.length === 0)) return Promise.resolve();
       return new Promise((resolve) => {
         idleWaiters.push(resolve);
       });
