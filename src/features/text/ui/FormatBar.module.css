@@ -13,13 +13,24 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-full);
   box-shadow: var(--shadow-md);
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    black var(--space-3),
-    black calc(100% - var(--space-3)),
-    transparent
-  );
+}
+
+.bar[data-placement='box'] {
+  inset-inline: auto;
+  bottom: auto;
+  max-width: calc(100vw - 2 * var(--space-5));
+}
+
+@media (max-width: 640px) {
+  .bar {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--space-3),
+      black calc(100% - var(--space-3)),
+      transparent
+    );
+  }
 }
 
 .btn {

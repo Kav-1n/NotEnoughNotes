@@ -83,6 +83,8 @@ export interface LiveEditorCallbacks {
   reveal(rect: Rect): void;
   /** Escape pressed inside the box. */
   readonly escape: () => void;
+  /** Tab pressed outside a list: focus moves to the format bar. */
+  readonly tabOut: () => void;
   /** IME composition started or ended (feeds the remote-apply text guard). */
   composing(active: boolean): void;
   /** Focus left the editor DOM (checked by the controller with a frame recheck). */
@@ -93,6 +95,8 @@ export interface LiveEditor {
   focus(at?: Point): void;
   isComposing(): boolean;
   setEditable(editable: boolean): void;
+  /** Puts focus back in the box keeping its selection. */
+  restoreFocus(): void;
   run(command: TextCommand): void;
   destroy(): void;
 }

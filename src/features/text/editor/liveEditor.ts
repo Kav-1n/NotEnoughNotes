@@ -4,7 +4,7 @@ import { ySyncPlugin, ySyncPluginKey } from '@tiptap/y-tiptap';
 import type * as Y from 'yjs';
 import type { Point } from '@/lib/pure/geometry';
 import type { BlockStyle, ListKind, LiveEditor, LiveEditorCallbacks, TextCommand } from '../types';
-import { escapeExtension, textExtensions } from './schema';
+import { escapeExtension, tabExtension, textExtensions } from './schema';
 
 export { ySyncPluginKey };
 
@@ -51,6 +51,7 @@ export function createLiveEditor(o: LiveEditorOptions): LiveEditor {
       ...textExtensions(),
       ySyncExtension(o.fragment, cb.invalid),
       escapeExtension(cb.escape),
+      tabExtension(cb.tabOut),
     ],
     editable: o.editable,
     injectCSS: false,
@@ -116,6 +117,9 @@ export function createLiveEditor(o: LiveEditorOptions): LiveEditor {
       } else editor.commands.focus('end');
     },
     isComposing: () => composing,
+    restoreFocus() {
+      editor.commands.focus();
+    },
     setEditable: (editable) => {
       editor.setEditable(editable);
     },

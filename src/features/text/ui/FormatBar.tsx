@@ -1,4 +1,12 @@
-import { useRef, useState, useSyncExternalStore, type JSX, type KeyboardEvent } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type JSX,
+  type KeyboardEvent,
+} from 'react';
 import type { Engine } from '@/engine';
 import { PEN_PALETTE, resolveInkColor } from '@/ink/color';
 import { Icon } from '@/ui/icons';
@@ -15,6 +23,26 @@ const FACE_KEY: Record<NoteFace, StringKeyWithoutParams> = {
   'patrick-hand': 'text.faceHand',
 };
 
+const KEYBOARD_DELTA_PX = 120;
+const EDGE_PT = 20;
+const GAP_PT = 12;
+
+function subscribeViewport(cb: () => void): () => void {
+  const vv = window.visualViewport;
+  vv?.addEventListener('resize', cb);
+  window.addEventListener('resize', cb);
+  return () => {
+    vv?.removeEventListener('resize', cb);
+    window.removeEventListener('resize', cb);
+  };
+}
+
+/** The software keyboard is up when the visual viewport is clearly shorter than the layout viewport. */
+function softKeyboardUp(): boolean {
+  const vv = window.visualViewport;
+  return vv ? window.innerHeight - vv.height > KEYBOARD_DELTA_PX : false;
+}
+
 export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element | null {
   const state = textStateOf(engine);
   const controller = textControllerOf(engine);
@@ -24,16 +52,70 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
   );
   const ref = useRef<HTMLDivElement>(null);
   const [colorOpen, setColorOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [pos, setPos] = useState<CSSProperties | null>(null);
+  const soft = useSyncExternalStore(subscribeViewport, softKeyboardUp, () => false);
+  const editing = snap?.editing ?? null;
+
+  useLayoutEffect(() => {
+    if (!controller || editing === null || soft) return undefined;
+    const place = (): void => {
+      const rect = controller.anchorRect();
+      const el = ref.current;
+      if (!rect || !el) return;
+      const h = el.offsetHeight || 52;
+      const w = el.offsetWidth || 0;
+      const chrome = document.querySelector('.viewport')?.getBoundingClientRect().top ?? 0;
+      const above = rect.y - GAP_PT - h;
+      const top = above >= Math.max(chrome, EDGE_PT) ? above : rect.y + rect.h + GAP_PT;
+      const maxTop = window.innerHeight - h - EDGE_PT;
+      const maxLeft = Math.max(EDGE_PT, window.innerWidth - EDGE_PT - w);
+      setPos({
+        top: Math.max(EDGE_PT, Math.min(top, maxTop)),
+        left: Math.max(EDGE_PT, Math.min(rect.x, maxLeft)),
+      });
+    };
+    place();
+    const off = controller.onLayout(place);
+    window.addEventListener('resize', place);
+    return () => {
+      off();
+      window.removeEventListener('resize', place);
+    };
+  }, [controller, editing, soft]);
+
   if (!state || !controller || snap?.editing == null) return null;
 
+  const buttons = (): HTMLButtonElement[] =>
+    Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    const items = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      controller.escape();
+      return;
+    }
+    const items = buttons();
     const i = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = items[(i + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length];
+    if (e.key === 'Tab' && e.shiftKey && i === 0) {
+      e.preventDefault();
+      controller.focusEditor();
+      return;
+    }
+    let next: HTMLButtonElement | undefined;
+    if (e.key === 'ArrowRight') next = items[(i + 1) % items.length];
+    else if (e.key === 'ArrowLeft') next = items[(i - 1 + items.length) % items.length];
+    else if (e.key === 'Home') next = items[0];
+    else if (e.key === 'End') next = items[items.length - 1];
+    else return;
     next?.focus();
     e.preventDefault();
   };
+  const onFocus = (): void => {
+    const i = buttons().indexOf(document.activeElement as HTMLButtonElement);
+    if (i >= 0) setActive(i);
+  };
+  let index = 0;
+  const tab = (): number => (index++ === active ? 0 : -1);
   const keep = (e: { preventDefault(): void }): void => {
     e.preventDefault();
   };
@@ -50,6 +132,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
       aria-label={label}
       title={label}
       aria-pressed={pressed}
+      tabIndex={tab()}
       onClick={onClick}
     >
       {glyph}
@@ -66,8 +149,11 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
       className={styles.bar}
       role="toolbar"
       aria-label={t('text.formatBar')}
+      data-placement={soft ? 'keyboard' : 'box'}
+      style={soft ? undefined : (pos ?? { visibility: 'hidden' })}
       onPointerDown={keep}
       onKeyDown={onKeyDown}
+      onFocus={onFocus}
     >
       {btn(
         t('text.heading1'),
@@ -175,6 +261,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
         className={styles.btn}
         aria-label={t('text.color')}
         aria-expanded={colorOpen}
+        tabIndex={tab()}
         onClick={() => {
           setColorOpen((v) => !v);
         }}
@@ -189,6 +276,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
               className={styles.btn}
               aria-label={t(`color.${s.id}` as StringKeyWithoutParams)}
               aria-pressed={snap.color.toLowerCase() === s.light.toLowerCase()}
+              tabIndex={tab()}
               onClick={() => {
                 controller.run({ type: 'color', color: s.light });
                 setColorOpen(false);
@@ -205,6 +293,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
         type="button"
         className={[styles.btn, styles.done].join(' ')}
         aria-label={t('text.formatDone')}
+        tabIndex={tab()}
         onClick={() => {
           controller.stopEditing('done');
         }}

@@ -8,6 +8,8 @@ import { applyMatrix } from '@/lib/pure/geometry';
 import { resolveInkColor } from '@/ink/color';
 import { captureText, prepareTextClone } from './clone';
 import { taskItemsOf, toggleTask } from './checklist';
+import { isSafeLinkHref } from './link';
+import { textControllerOf } from './state';
 import { measureText } from './measure';
 import { renderStatic } from './static/render';
 import { checkFragment } from './table';
@@ -175,28 +177,77 @@ function mountText(el: HTMLElement, item: ItemRecord, env: ItemEnv): ItemMount {
   };
 }
 
-function tapCheckbox(item: ItemRecord, at: Point, _ctx: ActionContext, env: ItemEnv): boolean {
+function containing<T extends Element>(els: Iterable<T>, p: Point): T | undefined {
+  for (const el of els) {
+    const r = el.getBoundingClientRect();
+    if (p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) return el;
+  }
+  return undefined;
+}
+
+function linkLabel(href: string): string {
+  try {
+    const u = new URL(href.trim());
+    return u.protocol === 'mailto:' ? u.pathname : u.host;
+  } catch {
+    return href;
+  }
+}
+
+/** Item 12: link chip, checkbox, then "sole selection starts editing"; never for the Pencil. */
+function tapText(item: ItemRecord, _at: Point, ctx: ActionContext, env: ItemEnv): boolean {
+  if (ctx.source === 'pencil') return false;
   const handle = boxHandleOf(env.engine, env.pageId, item.id);
   const fragment = env.page.textFragment(item.id);
-  if (!handle || !fragment || env.readOnly()) return false;
-  if (checkFragment(fragment) === 'locked') return false;
+  const controller = textControllerOf(env.engine);
   const text = asText(item);
-  if (!text || parseTextStyle(text.style).locked) return false;
-  const inputs = Array.from(handle.root.querySelectorAll('li[data-type="taskItem"] > label'));
-  const index = inputs.findIndex((label) => {
-    const r = label.getBoundingClientRect();
-    return at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom;
-  });
-  if (index < 0 || index >= taskItemsOf(fragment).length) return false;
-  env.engine.history.run(
-    'text.check',
-    { pageId: env.pageId, camera: null, selection: null },
-    () => {
-      toggleTask(fragment, index);
-      env.page.markEdited(item.id, 'system');
-    },
-  );
-  return true;
+  if (!handle || !fragment || !text || !controller) return false;
+  const editing = controller.editing();
+  if (editing?.itemId === item.id && editing.pageId === env.pageId) return false;
+  const p = ctx.point;
+  if (!p) return false;
+  const locked = checkFragment(fragment) === 'locked' || parseTextStyle(text.style).locked;
+  const link = containing(handle.root.querySelectorAll('a[href]'), p);
+  if (link) {
+    const href = link.getAttribute('href');
+    if (isSafeLinkHref(href)) {
+      const r = link.getBoundingClientRect();
+      controller.setLinkPrompt({
+        href: href.trim(),
+        label: linkLabel(href),
+        anchor: { x: r.left, y: r.top, w: r.width, h: r.height },
+      });
+    }
+    return true;
+  }
+  if (!env.readOnly() && !locked) {
+    const labels = Array.from(handle.root.querySelectorAll('li[data-type="taskItem"] > label'));
+    const label = containing(labels, p);
+    const index = label ? labels.indexOf(label) : -1;
+    if (index >= 0 && index < taskItemsOf(fragment).length) {
+      env.engine.history.run(
+        'text.check',
+        { pageId: env.pageId, camera: null, selection: null },
+        () => {
+          toggleTask(fragment, index);
+          env.page.markEdited(item.id, 'system');
+        },
+      );
+      return true;
+    }
+  }
+  const sel = env.engine.getSnapshot('selection');
+  if (
+    sel.pageId === env.pageId &&
+    sel.itemIds.length === 1 &&
+    sel.itemIds[0] === item.id &&
+    sel.strokeIds.length === 0 &&
+    !env.readOnly()
+  ) {
+    void controller.startEditing(env.pageId, item.id, p);
+    return true;
+  }
+  return false;
 }
 
 export function createTextKind(): ItemKind {
@@ -207,7 +258,7 @@ export function createTextKind(): ItemKind {
     hitTest: textHitTest,
     mount: mountText,
     transform: textTransform,
-    onTap: tapCheckbox,
+    onTap: tapText,
     capture: captureText,
     prepareClone: (item, o) => prepareTextClone(item, o.payload),
     async exportPart(item: ItemRecord, env: ExportEnv): Promise<ExportItem> {

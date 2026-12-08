@@ -1,18 +1,19 @@
 /** Editing controller (item 6): one live box at a time, stop triggers, empty-box discard, burst ownership. */
 import type { XmlFragment } from 'yjs';
 import type { EngineExtensionContext } from '@/engine/types';
-import type { Point } from '@/lib/pure/geometry';
+import type { Point, Rect, Unsubscribe } from '@/lib/pure/geometry';
 import { pageDocId } from '@/model/docId';
 import type { PageAccessor, TextItemRecord } from '@/model';
 import { t } from '@/ui/strings';
 import { createBurst, type Burst } from './burst';
+import { createHandles, type BoxHandles } from './handles';
 import { boxHandleOf, textHitTest, type BoxHandle } from './kind';
 import { loadTextEditor } from './loader';
 import { buildTextContent } from './content';
 import { parseTextDefaults, parseTextStyle, writeTextStyle, type TextBoxStyle } from './style';
 import { checkFragment } from './table';
 import type { MutableTextState } from './state';
-import type { LiveEditor, StopReason, TextCommand, TextDeps } from './types';
+import type { LiveEditor, StopReason, TextCommand, TextDeps, TextSnapshot } from './types';
 
 export const PAN_SLOP_PT = 8;
 export const UI_ATTR = 'data-text-ui';
@@ -26,6 +27,17 @@ export interface TextController {
   /** True once after a pointerdown that ended an edit: the tool then inserts nothing. */
   consumeEndedEdit(): boolean;
   setItemStyle(patch: Partial<Omit<TextBoxStyle, 'v'>>): void;
+  /** The J12 chain inside B5: link chip, then an armed handle, then the edit itself. */
+  escape(): void;
+  setLinkPrompt(prompt: TextSnapshot['linkPrompt']): void;
+  /** Client rect of the box being edited, for the format bar's hardware-keyboard placement. */
+  anchorRect(): Rect | null;
+  /** Fires when the box moves on screen (camera, resize, frame change). */
+  onLayout(cb: () => void): Unsubscribe;
+  /** Tab out of the box lands on the bar's first control. */
+  focusBar(): void;
+  /** ⇧Tab on the bar's first control returns to the box with its selection. */
+  focusEditor(): void;
   destroy(): void;
 }
 
@@ -37,6 +49,8 @@ interface Session {
   readonly live: HTMLElement;
   readonly burst: Burst;
   editor: LiveEditor | null;
+  handles: BoxHandles | null;
+  stopHistory: () => void;
   created: ReturnType<EngineExtensionContext['history']['run']> extends never ? never : unknown;
   createdHere: boolean;
   stopObserve: () => void;
@@ -86,13 +100,38 @@ export function createController(
     return !!el.closest(`[${UI_ATTR}]`) || (session?.handle.host.contains(el) ?? false);
   };
 
+  /** Writes the rendered size back to `frame` as a system write (no undo step), so bounds match what is drawn. */
+  function writeBackSize(s: Session): void {
+    if (readOnly() || s.page.isDeleted(s.itemId)) return;
+    const item = textItem(s.page, s.itemId);
+    if (!item || parseTextStyle(item.style).locked) return;
+    const w = s.handle.host.offsetWidth;
+    const h = s.live.offsetHeight;
+    if (w <= 0 || h <= 0) return;
+    const f = item.frame;
+    if (Math.abs(f.w - w) < 0.5 && Math.abs(f.h - h) < 0.5) return;
+    s.page.updateItem(s.itemId, { frame: { ...f, w, h } }, 'system');
+  }
+
+  function escape(): void {
+    if (state.getSnapshot().linkPrompt) {
+      state.set({ linkPrompt: null });
+      return;
+    }
+    if (session?.handles?.disarm()) return;
+    stopEditing('escape');
+  }
+
   function stopEditing(_reason: StopReason, skipStamp = false): void {
     const s = session;
     if (!s) return;
     session = null;
     token += 1;
     s.stopObserve();
+    s.stopHistory();
     if (!skipStamp && !s.page.isDeleted(s.itemId)) s.burst.end();
+    if (!skipStamp) writeBackSize(s);
+    s.handles?.destroy();
     s.burst.destroy();
     s.editor?.destroy();
     s.live.remove();
@@ -161,7 +200,10 @@ export function createController(
       clock: ctx.clock,
       pageDocId: pageDocId(pageId),
       stamp: () => {
-        if (!page.isDeleted(itemId)) page.markEdited(itemId, 'system');
+        if (!page.isDeleted(itemId)) {
+          if (session?.itemId === itemId) writeBackSize(session);
+          page.markEdited(itemId, 'system');
+        }
       },
     });
     const stopObserve = page.observe((change) => {
@@ -181,6 +223,8 @@ export function createController(
       live,
       burst,
       editor: null,
+      handles: null,
+      stopHistory: () => undefined,
       created,
       createdHere: created !== null,
       stopObserve,
@@ -219,8 +263,9 @@ export function createController(
         reveal: (rect) => {
           ctx.camera.reveal(rect, { marginPx: 24 });
         },
-        escape: () => {
-          stopEditing('escape');
+        escape,
+        tabOut: () => {
+          focusBar();
         },
         composing: (active) => {
           burst.setComposing(active);
@@ -236,12 +281,28 @@ export function createController(
         },
       },
     });
+    s.handles = createHandles({
+      host: handle.host,
+      root: live,
+      pageId,
+      itemId,
+      page,
+      ctx,
+      readOnly,
+      escape,
+    });
+    const syncEditable = (): void => {
+      s.editor?.setEditable(!ctx.history.busy);
+    };
+    s.stopHistory = ctx.history.subscribe(syncEditable);
+    syncEditable();
     s.editor.focus(caretAt);
     return true;
   }
 
   const onPointerDown = (e: PointerEvent): void => {
     if (!session || e.pointerType === 'touch') return;
+    if (session.handles?.consumeTap(e)) return;
     if (insideUi(e.target)) return;
     endedEdit = true;
     stopEditing('pointer');
@@ -302,6 +363,11 @@ export function createController(
     await startEditing(hit.pageId, result.value.id, client, entry ?? false);
   }
 
+  function focusBar(): void {
+    const first = doc().querySelector<HTMLElement>(`[role="toolbar"][${UI_ATTR}] button`);
+    first?.focus();
+  }
+
   function centre(): Point {
     const vp = ctx.overlay.element.closest('.viewport') ?? ctx.overlay.element;
     const r = vp.getBoundingClientRect();
@@ -316,6 +382,35 @@ export function createController(
     editing: () => (session ? { pageId: session.pageId, itemId: session.itemId } : null),
     run: (command) => session?.editor?.run(command),
     insertAt,
+    escape,
+    setLinkPrompt(prompt): void {
+      state.set({ linkPrompt: prompt });
+    },
+    anchorRect(): Rect | null {
+      const s = session;
+      if (!s) return null;
+      const r = s.handle.host.getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    },
+    onLayout(cb): Unsubscribe {
+      const off = ctx.camera.subscribe(cb);
+      const observer =
+        typeof ResizeObserver === 'undefined'
+          ? null
+          : new ResizeObserver(() => {
+              cb();
+            });
+      const watch = session?.handle.host;
+      if (watch) observer?.observe(watch);
+      return () => {
+        off();
+        observer?.disconnect();
+      };
+    },
+    focusBar,
+    focusEditor(): void {
+      session?.editor?.restoreFocus();
+    },
     consumeEndedEdit(): boolean {
       const v = endedEdit;
       endedEdit = false;

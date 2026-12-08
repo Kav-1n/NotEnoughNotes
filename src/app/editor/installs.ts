@@ -1,7 +1,7 @@
 import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
-import { TextFormatBarFill, TextToolOptionsFill } from './text/fills';
+import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 
 export function installEditor(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -17,6 +17,7 @@ export function installEditor(services: AppServices): () => void {
   // region B5
   cleanups.push(
     registerSlotFill('editor.overlay', { id: 'b5.formatBar', Component: TextFormatBarFill }),
+    registerSlotFill('editor.overlay', { id: 'b5.linkChip', Component: TextLinkChipFill }),
     registerSlotFill('editor.toolOptionsPanel', { id: 'text', Component: TextToolOptionsFill }),
   );
   // endregion B5

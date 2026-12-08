@@ -85,3 +85,25 @@ export function escapeExtension(onEscape: () => void): Extension {
     },
   });
 }
+
+/**
+ * Tab (item 7): inside a list the list kit indents and outdents (and Tab never leaves the box); elsewhere Tab
+ * moves focus to the format bar. Lower priority than the list kit, so its handlers run first.
+ */
+export function tabExtension(onTabOut: () => void): Extension {
+  const inList = (editor: { isActive(name: string): boolean }): boolean =>
+    editor.isActive('bulletList') || editor.isActive('orderedList') || editor.isActive('taskList');
+  return Extension.create({
+    name: 'nenTab',
+    priority: 50,
+    addKeyboardShortcuts() {
+      return {
+        Tab: ({ editor }) => {
+          if (!inList(editor)) onTabOut();
+          return true;
+        },
+        'Shift-Tab': ({ editor }) => inList(editor),
+      };
+    },
+  });
+}

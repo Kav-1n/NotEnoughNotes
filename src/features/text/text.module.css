@@ -120,3 +120,78 @@
   margin: var(--space-0-5) var(--space-0) var(--space-0);
   accent-color: var(--accent-solid);
 }
+
+/* In-box handles (item 11): sizes divide by the world zoom so targets stay 44 screen pt and the border 1.5 px. */
+.handles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --nen-hz: var(--nen-zoom, 1);
+}
+
+.frame {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: calc(1.5px / var(--nen-hz)) solid var(--border-accent);
+  pointer-events: none;
+}
+
+.handle {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(44px / var(--nen-hz));
+  height: calc(44px / var(--nen-hz));
+  padding: 0;
+  color: var(--accent-solid);
+  background: transparent;
+  border: 0;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.handle::before {
+  width: calc(28px / var(--nen-hz));
+  height: calc(10px / var(--nen-hz));
+  background: var(--surface-raised);
+  border: calc(1.5px / var(--nen-hz)) solid var(--border-accent);
+  border-radius: var(--radius-full);
+  box-shadow: var(--shadow-sm);
+  content: '';
+}
+
+.handle[aria-pressed='true']::before {
+  background: var(--accent-solid);
+}
+
+.handle:focus-visible {
+  outline: calc(2px / var(--nen-hz)) solid var(--focus-ring, var(--border-accent));
+}
+
+.grip {
+  top: calc(-44px / var(--nen-hz));
+  left: calc(50% - 22px / var(--nen-hz));
+}
+
+.pillStart,
+.pillEnd {
+  top: calc(50% - 22px / var(--nen-hz));
+  cursor: ew-resize;
+}
+
+.pillStart {
+  left: calc(-22px / var(--nen-hz));
+}
+
+.pillEnd {
+  right: calc(-22px / var(--nen-hz));
+}
+
+.pillStart::before,
+.pillEnd::before {
+  width: calc(10px / var(--nen-hz));
+  height: calc(28px / var(--nen-hz));
+}

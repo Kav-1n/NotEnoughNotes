@@ -5,12 +5,21 @@ import { useServices } from '@/app/services/context';
 import type { SlotMap } from '@/app/slots';
 
 const FormatBar = lazy(async () => ({ default: (await loadTextUi()).FormatBar }));
+const LinkChip = lazy(async () => ({ default: (await loadTextUi()).LinkChip }));
 const TextToolOptions = lazy(async () => ({ default: (await loadTextUi()).TextToolOptions }));
 
 export function TextFormatBarFill({ engine }: SlotMap['editor.overlay']): JSX.Element {
   return (
     <Suspense fallback={null}>
       <FormatBar engine={engine} />
+    </Suspense>
+  );
+}
+
+export function TextLinkChipFill({ engine }: SlotMap['editor.overlay']): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <LinkChip engine={engine} />
     </Suspense>
   );
 }
