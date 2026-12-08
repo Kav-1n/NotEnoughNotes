@@ -195,6 +195,8 @@ export function createOverviewRenderer(makePath?: PathFactory): OverviewRenderer
       let startedEpoch = changeEpoch;
       let result: RenderResult = 'done';
       let done = false;
+      let chunkStrokes: ReturnType<StrokeIndex['search']> | null = null;
+      let warmCursor = 0;
 
       function buildSource(): TileSource {
         const canvasItems =
@@ -234,6 +236,8 @@ export function createOverviewRenderer(makePath?: PathFactory): OverviewRenderer
           if (changeEpoch !== startedEpoch) {
             startedEpoch = changeEpoch;
             chunkIdx = 0;
+            chunkStrokes = null;
+            warmCursor = 0;
             result = 'done';
             src = null;
           }
@@ -245,7 +249,7 @@ export function createOverviewRenderer(makePath?: PathFactory): OverviewRenderer
 
           if (chunkIdx < chunks.length) {
             src ??= buildSource();
-            const chunk = chunks[chunkIdx++];
+            const chunk = chunks[chunkIdx];
             if (chunk !== undefined) {
               const tile: TileView = {
                 pageId: page.id,
@@ -261,17 +265,40 @@ export function createOverviewRenderer(makePath?: PathFactory): OverviewRenderer
                 widthPx: chunk.w,
                 heightPx: chunk.h,
               };
+              if (chunkStrokes === null) {
+                chunkStrokes = index.search(tile.rect);
+                warmCursor = 0;
+              }
+              // Pre-warm outlines & Path2D entries in deadline-bounded slices so each slice stays <= 8 ms.
+              let warmed = 0;
+              while (warmCursor < chunkStrokes.length) {
+                const s = chunkStrokes[warmCursor++];
+                if (s !== undefined) {
+                  src.path(s);
+                  warmed += 1;
+                }
+                if (
+                  warmCursor < chunkStrokes.length &&
+                  warmed % 2 === 0 &&
+                  deadline.timeRemaining() <= DECODE_YIELD_MS
+                ) {
+                  return true;
+                }
+              }
               if (
                 renderer.renderBase(offscreenCtx, tile, src, { x: chunk.x, y: chunk.y }) ===
                 'pending'
               ) {
                 result = 'pending';
               }
-              renderer.appendInk(offscreenCtx, tile, src, index.search(tile.rect), {
+              renderer.appendInk(offscreenCtx, tile, src, chunkStrokes, {
                 x: chunk.x,
                 y: chunk.y,
               });
             }
+            chunkIdx += 1;
+            chunkStrokes = null;
+            warmCursor = 0;
             if (chunkIdx < chunks.length) {
               return true;
             }
