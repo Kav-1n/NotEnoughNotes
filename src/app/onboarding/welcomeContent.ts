@@ -1,5 +1,13 @@
 import { buildTextContent } from '@/features/text';
-import { encodeStroke, INK_ALGORITHM_VERSION, SHAPE_KIND, TOOL, type StrokeData } from '@/ink';
+import {
+  encodeStroke,
+  INK_ALGORITHM_VERSION,
+  SHAPE_KIND,
+  shapeSamples,
+  TOOL,
+  type ShapeFit,
+  type StrokeData,
+} from '@/ink';
 import {
   libraryOf,
   notebookDocId,
@@ -68,14 +76,61 @@ function makeStrokeBytes(
   return encodeStroke(stroke);
 }
 
+function makeFittedStrokeBytes(
+  fit: ShapeFit,
+  rawXs: readonly number[],
+  rawYs: readonly number[],
+  opts: {
+    readonly color: string;
+    readonly width: number;
+    readonly dashed?: boolean;
+    readonly createdAt: HlcTimestamp;
+  },
+): Uint8Array {
+  const n = rawXs.length;
+  const x = new Float64Array(n);
+  const y = new Float64Array(n);
+  const ts = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    x[i] = rawXs[i] ?? 0;
+    y[i] = rawYs[i] ?? 0;
+    ts[i] = i * 100;
+  }
+  const raw: StrokeData = {
+    tool: TOOL.ballpoint,
+    style: {
+      color: opts.color,
+      width: opts.width,
+      stabiliser: 0,
+      dashed: opts.dashed ?? false,
+      nibAngle: 0,
+    },
+    algorithmVersion: INK_ALGORITHM_VERSION,
+    createdAt: { ms: opts.createdAt.ms, counter: opts.createdAt.counter },
+    pressureMode: 'none',
+    samples: { x, y, t: ts },
+  };
+  const fitted = shapeSamples(fit, raw);
+  if (!fitted) {
+    throw new Error('Failed to generate fitted Welcome stroke');
+  }
+  return encodeStroke(fitted);
+}
+
 function makeZoneBorderStroke(zone: ZoneRect, createdAt: HlcTimestamp): Uint8Array {
-  const { x, y, w, h } = zone;
-  return makeStrokeBytes([x, x + w, x + w, x, x], [y, y, y + h, y + h, y], {
-    color: '#BCA5F2FF',
-    width: 1.5,
-    dashed: true,
-    createdAt,
-  });
+  const cx = zone.x + zone.w / 2;
+  const cy = zone.y + zone.h / 2;
+  return makeFittedStrokeBytes(
+    { kind: SHAPE_KIND.rectangle, params: [cx, cy, zone.w, zone.h, 0] },
+    [zone.x, zone.x + zone.w],
+    [zone.y, zone.y + zone.h],
+    {
+      color: '#BCA5F2FF',
+      width: 1.5,
+      dashed: true,
+      createdAt,
+    },
+  );
 }
 
 function makeSquiggleStroke(zone: ZoneRect, createdAt: HlcTimestamp): Uint8Array {
@@ -97,72 +152,60 @@ function makeSquiggleStroke(zone: ZoneRect, createdAt: HlcTimestamp): Uint8Array
   });
 }
 
-function makeTypoStrokes(zone: ZoneRect, createdAt: HlcTimestamp): readonly Uint8Array[] {
-  // Stylized handwritten "typooo" strokes in the center of ex3Zone so users can scribble-erase them.
-  const baseX = zone.x + 120;
-  const baseY = zone.y + 110;
-  const wordStroke = makeStrokeBytes(
-    [
-      baseX,
-      baseX + 20,
-      baseX + 35,
-      baseX + 55,
-      baseX + 75,
-      baseX + 95,
-      baseX + 120,
-      baseX + 145,
-      baseX + 170,
-      baseX + 195,
-      baseX + 220,
-      baseX + 245,
-    ],
-    [
-      baseY,
-      baseY - 28,
-      baseY + 4,
-      baseY - 22,
-      baseY + 8,
-      baseY - 18,
-      baseY + 2,
-      baseY - 20,
-      baseY + 4,
-      baseY - 18,
-      baseY + 4,
-      baseY - 14,
-    ],
-    {
-      color: '#191820FF',
-      width: 3,
-      createdAt,
-    },
-  );
-  const crossStroke = makeStrokeBytes([baseX - 8, baseX + 28], [baseY - 18, baseY - 20], {
-    color: '#191820FF',
+export interface WelcomeTypoStrokeSpec {
+  readonly dx: readonly number[];
+  readonly dy: readonly number[];
+  readonly width: number;
+}
+
+/**
+ * Placeholder non-letterform strokes for Exercise 3 ("Erase a mistake").
+ * Kept behind a single exported constant so Kavin's recorded word drops in with no code change.
+ */
+export const WELCOME_TYPO_STROKES: readonly WelcomeTypoStrokeSpec[] = Object.freeze([
+  {
+    dx: [0, 20, 35, 55, 75, 95, 120, 145, 170, 195, 220, 245],
+    dy: [0, -28, 4, -22, 8, -18, 2, -20, 4, -18, 4, -14],
+    width: 3,
+  },
+  {
+    dx: [-8, 28],
+    dy: [-18, -20],
     width: 2.5,
-    createdAt,
-  });
-  return [wordStroke, crossStroke];
+  },
+]);
+
+function makeTypoStrokes(zone: ZoneRect, createdAt: HlcTimestamp): readonly Uint8Array[] {
+  const baseX = zone.x + 120;
+  const baseY = zone.y + zone.h / 2 + 8;
+  return WELCOME_TYPO_STROKES.map((spec) =>
+    makeStrokeBytes(
+      spec.dx.map((x) => baseX + x),
+      spec.dy.map((y) => baseY + y),
+      {
+        color: '#191820FF',
+        width: spec.width,
+        createdAt,
+      },
+    ),
+  );
 }
 
 function makeCircleGuideStroke(zone: ZoneRect, createdAt: HlcTimestamp): Uint8Array {
   const cx = zone.x + zone.w / 2;
   const cy = zone.y + zone.h / 2;
   const r = 64;
-  const xs: number[] = [];
-  const ys: number[] = [];
-  const steps = 32;
-  for (let i = 0; i <= steps; i++) {
-    const theta = (i / steps) * Math.PI * 2;
-    xs.push(cx + Math.cos(theta) * r);
-    ys.push(cy + Math.sin(theta) * r);
-  }
-  return makeStrokeBytes(xs, ys, {
-    color: '#BCA5F2FF',
-    width: 1.5,
-    dashed: true,
-    createdAt,
-    shape: { kind: SHAPE_KIND.ellipse, params: [cx, cy, r, r, 0] },
-  });
+  return makeFittedStrokeBytes(
+    { kind: SHAPE_KIND.ellipse, params: [cx, cy, r, r, 0] },
+    [cx - r, cx + r],
+    [cy, cy],
+    {
+      color: '#BCA5F2FF',
+      width: 1.5,
+      dashed: true,
+      createdAt,
+    },
+  );
 }
 
 /**
@@ -226,8 +269,21 @@ export function populateWelcomeNotebook(options: PopulateWelcomeOptions): void {
       frame: WELCOME_LAYOUT.mastheadTitle,
       z: 'a0',
       createdAt,
-      content: buildTextContent(`${t('brand.name')} · ${t('brand.subtitle')}`),
+      content: buildTextContent(t('brand.name')),
       style: { face: 'inter', size: 22, color: '#191820' },
+      autoWidth: false,
+    },
+    origin,
+  );
+  p1.createItem(
+    {
+      id: `${p1Id}-masthead-byline`,
+      kind: 'text',
+      frame: WELCOME_LAYOUT.mastheadByline,
+      z: 'a1',
+      createdAt,
+      content: buildTextContent(t('brand.subtitle')),
+      style: { face: 'inter', size: 14, color: '#565169' },
       autoWidth: false,
     },
     origin,
@@ -237,7 +293,7 @@ export function populateWelcomeNotebook(options: PopulateWelcomeOptions): void {
       id: `${p1Id}-masthead-sub`,
       kind: 'text',
       frame: WELCOME_LAYOUT.mastheadSub,
-      z: 'a1',
+      z: 'a2',
       createdAt,
       content: buildTextContent(tOnboarding('onboarding.mastheadSubtitle')),
       style: { face: 'inter', size: 13, color: '#565169' },
@@ -250,7 +306,7 @@ export function populateWelcomeNotebook(options: PopulateWelcomeOptions): void {
       id: `${p1Id}-ex1-prompt`,
       kind: 'text',
       frame: WELCOME_LAYOUT.ex1Prompt,
-      z: 'a2',
+      z: 'a3',
       createdAt,
       content: buildTextContent(`1. ${t('onboarding.ex1Title')}`),
       style: { face: 'inter', size: 15, color: '#191820' },
@@ -265,7 +321,7 @@ export function populateWelcomeNotebook(options: PopulateWelcomeOptions): void {
       id: `${p1Id}-ex2-prompt`,
       kind: 'text',
       frame: WELCOME_LAYOUT.ex2Prompt,
-      z: 'a3',
+      z: 'a4',
       createdAt,
       content: buildTextContent(`2. ${t('onboarding.ex2Title')}\n${t('onboarding.ex2Hint')}`),
       style: { face: 'inter', size: 14, color: '#191820' },

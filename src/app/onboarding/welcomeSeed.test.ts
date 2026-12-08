@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { decodeStroke, SHAPE_KIND } from '@/ink';
 import { isTrashed, notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
 import {
   isReservedClientId,
@@ -12,7 +13,13 @@ import { createTestServices } from '@/test/services';
 import { createBootLoadDeviceOptions } from '../services/boot';
 import { shouldAutoOpenWelcome } from './firstRun';
 import { reopenWelcome } from './reopen';
+import { WELCOME_TYPO_STROKES } from './welcomeContent';
+import { WELCOME_LAYOUT, WELCOME_PAGE_IDS, WELCOME_SEED_CREATED_AT } from './welcomeLayout';
 import loadSeed, { buildWelcomeSeedBundle } from './welcomeSeed';
+
+// If this changes, bump WELCOME_SEED_ID in src/model/seed.ts.
+const EXPECTED_WELCOME_SEED_SHA256 =
+  '5cb56f5cea9fc7ebf68fb31ddb98e4ce751aeefcd1cc0a0ca4c60f869060ad44';
 
 async function digestBundle(bundle: ReturnType<typeof buildWelcomeSeedBundle>): Promise<string> {
   const enc = new TextEncoder();
@@ -53,7 +60,8 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
     const checksumA = await digestBundle(a);
     const checksumB = await digestBundle(b);
     expect(checksumA).toBe(checksumB);
-    expect(checksumA).toMatch(/^[0-9a-f]{64}$/);
+    expect(checksumA).toBe(EXPECTED_WELCOME_SEED_SHA256);
+    expect(WELCOME_SEED_CREATED_AT.ms).toBe(1_796_688_000_000);
   });
 
   it('ARCH §5 step 4 / D9 / ADR-0003 §4: loadDevice applies seed idempotently with local:false and userEdit:false', async () => {
@@ -213,16 +221,18 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
         ).toBe(true);
       }
 
-      // Deep link wins
-      expect(
-        shouldAutoOpenWelcome({
-          firstRun: true,
-          startHash: '#/settings/general',
-          initialRoute: { kind: 'settings', section: 'general' },
-          library: handle.services.library.accessor,
-          device: handle.services.device,
-        }),
-      ).toBe(false);
+      // Deep link wins (M5: startHash '#/settings' and '#/n/x' never auto-navigate even if initialRoute is library)
+      for (const startHash of ['#/settings', '#/settings/general', '#/n/x']) {
+        expect(
+          shouldAutoOpenWelcome({
+            firstRun: true,
+            startHash,
+            initialRoute: { kind: 'library' },
+            library: handle.services.library.accessor,
+            device: handle.services.device,
+          }),
+        ).toBe(false);
+      }
 
       // Returning device stays on Library
       expect(
@@ -246,6 +256,142 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
           device: handle.services.device,
         }),
       ).toBe(false);
+    } finally {
+      await handle.dispose();
+    }
+  });
+
+  it('Ruling 3: each zone border has a rectangle shape fit matching WELCOME_LAYOUT and every sample lies on its edges within 0.01 pt', async () => {
+    const bundle = buildWelcomeSeedBundle();
+    const handle = await createTestServices();
+    try {
+      for (const item of bundle.updates) {
+        await handle.services.docStore.applyRemote(item.docId, item.updateV2, (sync) => sync);
+      }
+
+      const zones = [
+        { pageId: WELCOME_PAGE_IDS[0], strokeId: `${WELCOME_PAGE_IDS[0]}-ex1-zone`, rect: WELCOME_LAYOUT.ex1Zone },
+        { pageId: WELCOME_PAGE_IDS[0], strokeId: `${WELCOME_PAGE_IDS[0]}-ex2-zone`, rect: WELCOME_LAYOUT.ex2Zone },
+        { pageId: WELCOME_PAGE_IDS[1], strokeId: `${WELCOME_PAGE_IDS[1]}-ex3-zone`, rect: WELCOME_LAYOUT.ex3Zone },
+        { pageId: WELCOME_PAGE_IDS[1], strokeId: `${WELCOME_PAGE_IDS[1]}-ex4-zone`, rect: WELCOME_LAYOUT.ex4Zone },
+        { pageId: WELCOME_PAGE_IDS[2], strokeId: `${WELCOME_PAGE_IDS[2]}-ex5-zone`, rect: WELCOME_LAYOUT.ex5Zone },
+      ] as const;
+
+      for (const { pageId, strokeId, rect } of zones) {
+        const doc = await handle.services.docStore.open(pageDocId(pageId));
+        try {
+          const bytes = pageOf(doc, handle.services.model).stroke(strokeId);
+          expect(bytes).not.toBeNull();
+          if (!bytes) continue;
+          const decoded = decodeStroke(bytes);
+          expect(decoded.ok).toBe(true);
+          if (!decoded.ok) continue;
+          const stroke = decoded.stroke;
+          expect(stroke.style.color).toBe('#BCA5F2FF');
+          expect(stroke.style.width).toBe(1.5);
+          expect(stroke.style.dashed).toBe(true);
+          expect(stroke.shape).toEqual({
+            kind: SHAPE_KIND.rectangle,
+            params: [rect.x + rect.w / 2, rect.y + rect.h / 2, rect.w, rect.h, 0],
+          });
+
+          const xs = stroke.samples.x;
+          const ys = stroke.samples.y;
+          expect(xs.length).toBeGreaterThan(20);
+          for (let i = 0; i < xs.length; i++) {
+            const x = xs[i] ?? 0;
+            const y = ys[i] ?? 0;
+            const onVertical =
+              (Math.abs(x - rect.x) <= 0.01 || Math.abs(x - (rect.x + rect.w)) <= 0.01) &&
+              y >= rect.y - 0.01 &&
+              y <= rect.y + rect.h + 0.01;
+            const onHorizontal =
+              (Math.abs(y - rect.y) <= 0.01 || Math.abs(y - (rect.y + rect.h)) <= 0.01) &&
+              x >= rect.x - 0.01 &&
+              x <= rect.x + rect.w + 0.01;
+            expect(onVertical || onHorizontal).toBe(true);
+            if (i > 0) {
+              const dist = Math.hypot(x - (xs[i - 1] ?? 0), y - (ys[i - 1] ?? 0));
+              expect(dist).toBeLessThanOrEqual(2.05);
+            }
+          }
+        } finally {
+          handle.services.docStore.release(pageDocId(pageId));
+        }
+      }
+
+      // Ruling 3: ex4 circle guide uses ellipse fit via shapeSamples, and typo strokes come from WELCOME_TYPO_STROKES
+      const p2Doc = await handle.services.docStore.open(pageDocId(WELCOME_PAGE_IDS[1]));
+      try {
+        const p2 = pageOf(p2Doc, handle.services.model);
+        const guideBytes = p2.stroke(`${WELCOME_PAGE_IDS[1]}-ex4-guide`);
+        expect(guideBytes).not.toBeNull();
+        if (guideBytes) {
+          const decoded = decodeStroke(guideBytes);
+          expect(decoded.ok).toBe(true);
+          if (decoded.ok) {
+            const cx = WELCOME_LAYOUT.ex4Zone.x + WELCOME_LAYOUT.ex4Zone.w / 2;
+            const cy = WELCOME_LAYOUT.ex4Zone.y + WELCOME_LAYOUT.ex4Zone.h / 2;
+            expect(decoded.stroke.shape).toEqual({
+              kind: SHAPE_KIND.ellipse,
+              params: [cx, cy, 64, 64, 0],
+            });
+            expect(decoded.stroke.style.dashed).toBe(true);
+            expect(decoded.stroke.style.color).toBe('#BCA5F2FF');
+            expect(decoded.stroke.style.width).toBe(1.5);
+          }
+        }
+        expect(WELCOME_TYPO_STROKES.length).toBeGreaterThan(0);
+        for (let i = 0; i < WELCOME_TYPO_STROKES.length; i++) {
+          expect(p2.stroke(`${WELCOME_PAGE_IDS[1]}-ex3-typo-${String(i)}`)).not.toBeNull();
+        }
+      } finally {
+        handle.services.docStore.release(pageDocId(WELCOME_PAGE_IDS[1]));
+      }
+
+      // Ruling 20: masthead has two items (brand.name title + brand.subtitle muted secondary)
+      const p1Doc = await handle.services.docStore.open(pageDocId(WELCOME_PAGE_IDS[0]));
+      try {
+        const p1 = pageOf(p1Doc, handle.services.model);
+        const titleItem = p1.item(`${WELCOME_PAGE_IDS[0]}-masthead-title`);
+        const bylineItem = p1.item(`${WELCOME_PAGE_IDS[0]}-masthead-byline`);
+        expect(titleItem?.kind).toBe('text');
+        expect(bylineItem?.kind).toBe('text');
+        if (titleItem?.kind === 'text' && bylineItem?.kind === 'text') {
+          expect(titleItem.style.size).toBe(22);
+          expect(titleItem.style.color).toBe('#191820');
+          expect(bylineItem.style.size).toBeLessThan(titleItem.style.size);
+          expect(bylineItem.style.color).toBe('#565169');
+        }
+      } finally {
+        handle.services.docStore.release(pageDocId(WELCOME_PAGE_IDS[0]));
+      }
+    } finally {
+      await handle.dispose();
+    }
+  });
+
+  it('M3: path-4 copy writes local:true, userEdit:true ops with local origin so outbox pushes it', async () => {
+    const handle = await createTestServices();
+    const navigate = vi.fn();
+    try {
+      const res = await reopenWelcome(handle.services, { navigate });
+      expect(res.path).toBe('createdCopy');
+      await handle.services.docStore.flush();
+
+      const ops = await handle.services.store.tx(['ops'], 'readonly', async (tx) =>
+        tx.objectStore('ops').getAll(),
+      );
+      const copyOps = ops.filter(
+        (op) => op.docId === notebookDocId(res.notebookId) || op.docId.startsWith('pg:'),
+      );
+      expect(copyOps.length).toBeGreaterThanOrEqual(4);
+      for (const op of copyOps) {
+        expect(op.local).toBe(true);
+        expect(op.userEdit).toBe(true);
+      }
+      const unpushed = ops.filter((op) => op.local && !op.pushed);
+      expect(unpushed.length).toBeGreaterThanOrEqual(copyOps.length);
     } finally {
       await handle.dispose();
     }

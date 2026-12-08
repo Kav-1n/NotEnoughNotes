@@ -17,6 +17,26 @@
   align-items: flex-start;
 }
 
+@media (max-width: 599px) {
+  .container {
+    top: auto;
+    bottom: 8px;
+    inset-inline-end: 8px;
+    max-width: calc(100vw - 16px);
+    flex-direction: column-reverse;
+  }
+
+  .containerLeft {
+    inset-inline-end: auto;
+    inset-inline-start: 8px;
+    align-items: flex-start;
+  }
+
+  .panel {
+    max-height: calc(100dvh - 180px);
+  }
+}
+
 .bar {
   display: flex;
   align-items: center;
