@@ -12,7 +12,7 @@ import type { SyncControls } from '../store';
  * ever leaves an unhandled rejection behind.
  */
 export interface SyncControlsDeps {
-  readonly auth: Pick<WebTokenAuth, 'state' | 'confirmAccount'>;
+  readonly auth: Pick<WebTokenAuth, 'state' | 'confirmAccount' | 'persistVerified'>;
   readonly sync: Pick<SyncHandle, 'engine' | 'resolve'>;
   readonly hand: () => WritingHand;
   readonly notebookTitle: (notebookId: string) => string;
@@ -71,8 +71,9 @@ export function createSyncControls(deps: SyncControlsDeps): SyncControls {
           : engine.syncNow(),
       ),
     resolve: (action) => attempt(`resolve.${action}`, () => deps.sync.resolve(action)),
-    // S7 Merge (ia.md S7): the candidate account is confirmed, adopted (a rebind when the stored binding differs) and
-    // started; the announcement follows the first cycle `resolve` waits for, so it never claims a merge that failed.
+    // S7 Merge (ia.md S7): the candidate account is confirmed, adopted (a rebind when the stored binding differs),
+    // persisted as verified and started; the announcement follows the first cycle `resolve` waits for, so it never
+    // claims a merge that failed.
     confirmMerge: () =>
       attempt('confirmMerge', async () => {
         const email = deps.auth.state().account?.email ?? '';
@@ -84,6 +85,9 @@ export function createSyncControls(deps: SyncControlsDeps): SyncControls {
           return;
         }
         await deps.sync.resolve('adoptAccount');
+        // B11w-fix ruling 3: only after the rebind, so a reload offline keeps the merged account, while a crash or a
+        // failed adopt before this line still shows S7 again. It re-checks the binding and never rejects.
+        await deps.auth.persistVerified();
         engine.start();
         announce(t('sync.announceMergeConfirmed', { email }));
       }),

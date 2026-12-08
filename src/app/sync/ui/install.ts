@@ -19,7 +19,10 @@ import { SyncStatusRowFill } from './SyncStatusRowFill';
 export const SYNC_FILL_ID = 'b11w.sync';
 
 export interface InstallSyncUiDeps {
-  readonly auth: Pick<WebTokenAuth, 'state' | 'problem' | 'subscribe' | 'confirmAccount'>;
+  readonly auth: Pick<
+    WebTokenAuth,
+    'state' | 'problem' | 'subscribe' | 'confirmAccount' | 'persistVerified'
+  >;
   readonly sync: Pick<SyncHandle, 'engine' | 'resolve'>;
   readonly online: OnlineSource;
   readonly services: Pick<AppServices, 'device' | 'library' | 'clock'>;
