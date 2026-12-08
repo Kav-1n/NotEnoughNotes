@@ -5,6 +5,8 @@ import { buildTextContent } from './content';
 import { renderStatic } from './static/render';
 import { checkFragment } from './table';
 import { measureText } from './measure';
+import { createTextKind } from './kind';
+import type { ExportEnv } from '@/engine/types';
 import type { TextItemRecord } from '@/model';
 
 function integrated(fragment: Y.XmlFragment): Y.XmlFragment {
@@ -199,5 +201,27 @@ describe('static renderer: rich content', () => {
       integrated(buildTextContent('x')),
     );
     expect(fixed).toHaveLength(1);
+  });
+
+  it('exportPart measures the item fragment from env.page and returns no runs without it (ruling 2)', async () => {
+    const item = {
+      id: 'i',
+      kind: 'text',
+      frame: { x: 1, y: 2, w: 200, h: 50, rot: 0 },
+      style: { v: 1, face: 'inter', size: 17, color: '#191820' },
+      autoWidth: true,
+    } as unknown as TextItemRecord;
+    const fragment = integrated(buildTextContent('export me'));
+    const env = (frag: Y.XmlFragment | null): ExportEnv =>
+      ({
+        page: { textFragment: () => frag },
+        readBlob: () => Promise.reject(new Error('unused')),
+        fontBytes: () => Promise.reject(new Error('unused')),
+      }) as unknown as ExportEnv;
+    const part = await createTextKind().exportPart(item, env(fragment));
+    expect(part).toMatchObject({ kind: 'text', frame: item.frame });
+    expect(part.kind === 'text' ? part.runs.map((r) => r.text) : []).toEqual(['export me']);
+    const none = await createTextKind().exportPart(item, env(null));
+    expect(none).toEqual({ kind: 'text', frame: item.frame, runs: [] });
   });
 });

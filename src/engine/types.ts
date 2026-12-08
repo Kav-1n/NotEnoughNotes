@@ -669,6 +669,8 @@ export type ExportItem =
   | { readonly kind: 'text'; readonly frame: Frame; readonly runs: readonly MeasuredTextRun[] };
 
 export interface ExportEnv {
+  /** The page being exported (B5 reads a text item's fragment from it). */
+  readonly page: PageAccessor;
   readBlob(sha256: string): Promise<Blob>;
   fontBytes(face: string, weight: number, style: 'normal' | 'italic'): Promise<ArrayBuffer>;
 }

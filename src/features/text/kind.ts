@@ -8,6 +8,7 @@ import { applyMatrix } from '@/lib/pure/geometry';
 import { resolveInkColor } from '@/ink/color';
 import { captureText, prepareTextClone } from './clone';
 import { taskItemsOf, toggleTask } from './checklist';
+import { measureText } from './measure';
 import { renderStatic } from './static/render';
 import { checkFragment } from './table';
 import { clampSize, FACE_VAR, parseTextStyle, writeTextStyle } from './style';
@@ -209,9 +210,11 @@ export function createTextKind(): ItemKind {
     onTap: tapCheckbox,
     capture: captureText,
     prepareClone: (item, o) => prepareTextClone(item, o.payload),
-    exportPart(item: ItemRecord, _env: ExportEnv): Promise<ExportItem> {
-      // The fragment is not reachable from `ExportEnv`; B7 calls `measureText(item, fragment)` itself (note).
-      return Promise.resolve({ kind: 'text', frame: item.frame, runs: [] });
+    async exportPart(item: ItemRecord, env: ExportEnv): Promise<ExportItem> {
+      const text = asText(item);
+      const fragment = text ? env.page.textFragment(item.id) : null;
+      const runs = text && fragment ? await measureText(text, fragment) : [];
+      return { kind: 'text', frame: item.frame, runs };
     },
   };
 }
