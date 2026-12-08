@@ -30,6 +30,16 @@ const SLOTS: Partial<Record<ToolbarSlotId, string>> = {
   pageNavigator: 'page.navigatorToggle',
   share: 'notebook.share',
   focus: 'view.focusToggle',
+  // region B3x
+  // endregion B3x
+  // region B6
+  // endregion B6
+  // region B7
+  // endregion B7
+  // region B8
+  // endregion B8
+  // region B10
+  // endregion B10
 };
 
 const PRESET_SLOTS: readonly ToolbarSlotId[] = ['preset1', 'preset2', 'preset3', 'preset4'];
@@ -44,6 +54,16 @@ const EXTRA_MORE = [
   ['view.zoom100', 'page', 'crop'],
   ['view.zoomFit', 'page', 'crop'],
   ['help.shortcuts', 'help', 'keyboard'],
+  // region B3x
+  // endregion B3x
+  // region B6
+  // endregion B6
+  // region B7
+  // endregion B7
+  // region B8
+  // endregion B8
+  // region B10
+  // endregion B10
 ] as const;
 
 export interface ToolbarItemsOptions {

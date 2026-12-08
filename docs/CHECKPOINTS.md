@@ -194,3 +194,57 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - Open: real-iPad offline cold start, standalone detection and storage eviction (Q1/H1); live host headers (H1).
 - In flight: B9 fixer, B11 builder, AM3b (`ctx_c228a3dbe420`). B5 may start now (B1b and B14 merged; AM3b does not
   touch `B5.md`).
+
+## CP-7 — 2026-12-08 (B9, B9i and OB3b merged; WebKit unload data loss ruled; wave 3a building)
+
+- Owner rules since CP-6: no fixed worker cap (16:25 EST); status, questions and decision gates go to the owner's bot
+  `bot:Elilarasi`; server CPU rules (21:42 UTC, `AGENTS.md`): heavy runs only through the shared queue
+  `/home/kav1nraavii/orca/shared/heavy.sh` (live 21:58 UTC, at most 2 server-wide), reached through `scripts/ci-slot.sh`
+  (`8d71b7d`); Playwright `--workers=2`, Vitest at most 2 workers; `scripts/check-changed.sh` while building.
+- Codex-fixes review PASS, merged `f4775a1` without a full CI (the merged tree differed from the tested branch only in
+  scripts and docs; F4 and `gcPurgeAndTorture` re-run on the merge). AM3b merged `663924b`, open items ruled in
+  `638f693`. Specs: B13 drafted (`9f81f39`) and ruled R1–R13 (`d545339`); B9b and B11v drafted (`17f7471`) and ruled
+  (`3971bb8`: Smart Views are the route `#/view/<id>`; B11v V1–V11, SYNC-6 encryption moved to backlog task B11e;
+  ADR-0002/0003/0004, `ia.md`, `01-library.md` and PRD amended). RT3b (claude-sonnet-5-5) wrote `reviews/B11v-review.md`
+  and `reviews/B13-review.md` (merged `01b7631`); its five questions are ruled in `a7c470b` (B11v V12–V14: entry cap,
+  trash and re-runs, cancel; B13 R14–R15: SET-2 and Welcome on a new device).
+- B1b cross-family re-review (owner rule for work built and reviewed by one family): gemini-4-carbon FIX NEEDED
+  (`addf546`: 2 blockers, 4 majors, 5 minors, 3 nits) → rulings `reviews/B1b-fix.md` in two stages (`a565584`,
+  `28ef061`) → fixer claude-opus-5-5. Stage A (rulings 1–4: active-tool seam `EngineToolRegistry`, pen-down audio
+  offset, `renderSelection` page and canvas release, engine entry re-exports) merged `1f4e771` without a full CI by
+  ruling (B3 and B3s needed it first); on the merge typecheck 4/4, Vitest 797/797, `e2e/harness.spec.ts` 2/2. Stage B
+  (rulings 5–15 and one full CI) is running.
+- **WebKit unload data loss (found by the B1b-fix fixer, ruling 11).** `e2e/editor-core.spec.ts:7` on WebKit is a lost
+  stroke, not a slow boot: when a reload lands before DocStore's frame-batched commit, the pagehide flush opens the
+  `ops` transaction, unload follows 1–15 ms later and WebKit never completes it (no success, complete or abort event),
+  so the last edit is gone after the reload (3 of 3 in a deterministic repro). `tx.commit()` does not help; a
+  synchronous localStorage write survives. Ruling 15 (`20f9d57`, ADR-0003 §11 invariant 11): on pagehide and hidden,
+  stash the in-flight and pending ops in localStorage (never counted as saved), recover them in one strict transaction
+  before any doc opens, clear once committed; unit tests plus `e2e/editor-reload.spec.ts` on webkit-portrait and
+  chromium-landscape. The owner was told (status to Elilarasi).
+- Wave 3a launched 22:12: B3 (gemini-4-neon), B3s (claude-sonnet-5-5), B1p (claude-opus-5-5); B5 (claude-sonnet-5-5) and
+  B11 (claude-opus-5-5) building. Named exceptions: B1p may edit one test in `src/engine/spatial/strokeIndex.test.ts`;
+  B3s's `core/defaults.ts` edit is limited to the empty selection snapshot. B3 built at `29c6d52` (full CI on `f038ae5`:
+  stages 1–6 pass, 836 unit tests, E2E 215/217, the 2 failures are `editor-core.spec.ts:7` on WebKit) and is in review
+  by claude-opus-5-5. B5 reported a partial build at `f55d45d` (full CI 9/9) and continues with rulings 1–7, including
+  `ExportEnv.page` (ARCHITECTURE.md §6.5 amended).
+- B9 Library: review FIX NEEDED → `reviews/B9-fix.md` → fixer gemini-4-neon (`4ed123a`, with B14 merged in; CI #2 on
+  `2cb5762`: stages 1–6 pass, E2E 262/264, the 2 failures are B1b's WebKit `editor-core` tests) → claude-opus-5-5
+  re-check FIX NEEDED (`b03dc07`): the CI blocker is fixed and 10 of 13 rulings are met; new findings 0 blocker, 1 major
+  (U1 `Popover` flips as if every popover were 360 pt tall, so short ones float 90–182 pt from their trigger), 3 minor
+  (tree disclosure hit zone 17–19 pt next to long names, ruling 8 tests that also pass on the old code, focus lost to
+  `body` after an outside tap) and 4 nits. **Coordinator decision:** merge now (`d2f69d5`) with `reviews/B9-fix2.md` as
+  a must-fix before wave 4, because there is no blocker, the fixes are local UI work with no API change, and B4, B9b,
+  B12 and B11w wait on B9. B9-fix2: gemini-4-neon with U1 exceptions for `Popover` placement and the backdrop focus,
+  re-check by claude-opus-5-5.
+- B9i (gemini-4-neon, coordinator review PASS): `libraryImportAction` became per-kind `registerLibraryImportAction(kind,
+  action)` (B11v V6), merged `37f14da`; the seam lines in `B9.md` and `B11v.md` are amended. OB3b (gemini-4-neon): 53
+  empty owner blocks for B3x, B6, B7, B8, B10 and B13 in 11 shared files, coordinator review accepted, merged `1151d02`.
+- Checks on the merged head `1151d02`: typecheck 4/4, Vitest 842/842 (87 files), `build:e2e`, `e2e/library-core.spec.ts`
+  and `e2e/editor-core.spec.ts` on chromium-landscape (14/14 and 4/4). No separate full CI on the merge, to spare the
+  queue: B9-fix2 merges the integration branch and its full CI covers the merged code.
+- Queue risk: about 50 more NotEnoughNotes full CIs of 20–25 min each, with roughly half of the 2 shared slots, so waits
+  of 30–60 min. Critical path: B1b-fix Stage B (ruling 15) → B12 → B13 and B3x → B3e and wave 4 → H1, for a
+  feature-complete PWA around 2026-12-09 evening (Dec 10 at risk).
+- Next: B4 and B9b start now; B12 when Stage B's rulings 5–14 head is ready; reviews of B3 (running), B3s, B1p, B11 and
+  B5 as their CIs pass.

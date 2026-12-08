@@ -732,6 +732,118 @@ export const en = {
   // region B8
   // endregion B8
   // region B9
+  // src: PRD §5.1 LIB-5
+  'library.quickNoteTitle': 'Quick note – {date}',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.optionsFor': 'Options for {title}',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.star': 'Star',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.unstar': 'Unstar',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.pageCount': '{count} pages',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.pageCountOne': '1 page',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.notebookCount': '{count} notebooks',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.trashDaysLeftOne': '1 day left',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.trashLessThanDay': 'Less than a day left',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.sortAsc': 'Ascending',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.sortDesc': 'Descending',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.newFolderTitle': 'New folder',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.folderNameLabel': 'Folder name',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.folderNamePlaceholder': 'Folder name',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.createFolder': 'Create folder',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.moveToRoot': 'All notebooks',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.duplicateSuffix': '{title} copy',
+  // src: docs/design/screens/01-library.md §5
+  'library.coverPage1': 'Show Page 1 Preview',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.openSidebar': 'Open sidebar',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.closeSidebar': 'Close sidebar',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.navLabel': 'Library navigation',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.mainLabel': 'Notebooks',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.breadcrumbLabel': 'Folder path',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.removeTagFilter': 'Clear tag filter',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.deleteNowA11y': 'Delete now, {title}',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.restoreA11y': 'Restore {title}',
+  // src: docs/design/screens/01-library.md §5
+  'library.coverLavender': 'Lavender',
+  // src: docs/design/screens/01-library.md §5
+  'library.coverObsidian': 'Obsidian',
+  // src: docs/design/screens/01-library.md §5
+  'library.coverTeal': 'Deep Teal',
+  // src: docs/design/screens/01-library.md §5
+  'library.coverIvory': 'Warm Ivory',
+  // src: docs/design/screens/01-library.md §5
+  'library.coverForest': 'Forest Green',
+  // src: docs/design/screens/01-library.md §5
+  'library.coverCrimson': 'Crimson',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.emptyStarredTitle': 'No starred notebooks',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.emptyStarredBody': 'Star a notebook from its options to find it here.',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.emptyRecentTitle': 'No recent notebooks',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.emptyRecentBody': 'Notebooks you open on this iPad appear here.',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.emptyTagTitle': 'No notebooks with this tag',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.emptyTagBody': 'Add this tag to a notebook to find it here.',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.deleteFolderBodyOne': 'The folder and its notebook can be restored for 30 days.',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.deleteFolderBodyEmpty': 'The folder can be restored for 30 days.',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.searchResults': '{count} results',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.searchResultOne': '1 result',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.sortLabel': 'Sort',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.untitled': 'Untitled',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.operationFailed': 'Couldn’t complete the library action. Try again.',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.pageMeta': '{pages} · {edited}',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.extraTags': '+{count}',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.readOnlyLibrary': 'Update NotEnoughNotes to edit your library',
+  // src: docs/design/screens/01-library.md §4.1
+  'library.moveFolder': 'Move folder {folder}',
+  // src: docs/design/screens/01-library.md §3
+  'library.expandFolder': 'Expand {folder}',
+  // src: docs/design/screens/01-library.md §3
+  'library.collapseFolder': 'Collapse {folder}',
+  // src: docs/design/screens/07-search.md §1
+  'library.searchLabel': 'Search notebooks',
+  // src: docs/design/screens/01-library.md §4.2
+  'library.removeTag': '#{tag}, remove tag',
+  // src: docs/design/screens/01-library.md §4.3
+  'library.emptyFolderNoImport': 'Start a fresh notebook to begin writing.',
+  // src: docs/design/screens/01-library.md §2
+  'library.viewGroupLabel': 'View',
+  // src: docs/design/screens/01-library.md §2
+  'library.actionsGroupLabel': 'Actions',
   // endregion B9
   // region B9b
   // endregion B9b

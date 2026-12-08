@@ -1,4 +1,5 @@
 import {
+  createElement,
   lazy,
   Suspense,
   useEffect,
@@ -32,6 +33,8 @@ interface StoredScreen {
   readonly load: ScreenRegistration['load'];
   readonly skipLink: ScreenSkipLink;
   readonly LazyComponent: LazyExoticComponent<ComponentType<ScreenComponentProps>>;
+  /** Set by `preloadScreen`; lets the outlet render synchronously (no Suspense tick). */
+  loaded?: ComponentType<ScreenComponentProps>;
 }
 
 const screens = new Map<ScreenKind, StoredScreen>();
@@ -57,6 +60,14 @@ export function registerScreen(kind: ScreenKind, registration: ScreenRegistratio
       emit();
     }
   };
+}
+
+/** Loads a registered screen's module ahead of first render so it paints without a fallback flash. */
+export async function preloadScreen(kind: ScreenKind): Promise<void> {
+  const entry = screens.get(kind);
+  if (!entry || entry.loaded) return;
+  const mod = await entry.load();
+  entry.loaded = mod.default;
 }
 
 export function getRegisteredScreen(kind: ScreenKind): StoredScreen | undefined {
@@ -117,6 +128,9 @@ export function RegisteredScreenOutlet({
   const entry = screens.get(kind);
   if (!entry) {
     return null;
+  }
+  if (entry.loaded) {
+    return createElement(entry.loaded, { route, router });
   }
   const LazyComp = entry.LazyComponent;
   return (

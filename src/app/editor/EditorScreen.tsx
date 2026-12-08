@@ -184,7 +184,7 @@ function NotebookEditor({
 
   function activate(id: string, rect: AnchorRect): void {
     if (id === 'back') {
-      router.navigate({ kind: 'library' });
+      router.back();
       return;
     }
     if (id.startsWith('preset.pin:')) {
