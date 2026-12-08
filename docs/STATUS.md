@@ -46,6 +46,7 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 | B12 gestures | claude-opus-5-5 `ctx_97e9e940d0c9`; review gemini-4-carbon | `b12-gestures` / 5883 | building; merges integration (Stage B) now |
 | U2 preset slots | gemini-4-neon `ctx_35e7615d6b9c`; review claude-opus-5-5 | `u2-presets` / 5908 | building on B3; sheet to Kavin before merge |
 | G1 glyphs | gemini-4-neon `ctx_5bbb831ce2da`; re-check claude-opus-5-5 | `g1-glyphs` / 5907 | fix round (`reviews/G1-fix.md`); then Kavin's sheet sign-off |
+| T1 E2E load hardening | claude-sonnet-5-5 `ctx_cea88eae6729`; review gemini-4-carbon | `t1-e2e-load` / 5903 | building (`T1.md`): KNOWN_ISSUES "(CI)" flakes, no check weakened |
 | P1 initial JS | claude-sonnet-5-5 `ctx_f72b9d8195b6`; review gemini-4-carbon | `p1-headroom` / 5893 | slice A fix round (`P1.md`, `25e06a5`); full CI ticket 105 queued; then the review |
 
 - **Specs ruled, waiting on dependencies:** B14p (after B3 and Stage B), B6, B8, B3x, B13, B11v, B7 (after B4 and
