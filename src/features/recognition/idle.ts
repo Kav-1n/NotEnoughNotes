@@ -24,14 +24,7 @@ import {
 } from '@/model';
 import type { DocStore, LocalStore } from '@/storage';
 import { RECOGNITION_QUIET_MS } from './constants';
-import {
-  readMarker,
-  readPageLineKeys,
-  readPageLines,
-  sameModified,
-  writeMarker,
-  writePageLines,
-} from './store';
+import { readMarker, readPageHwr, sameModified, writeMarker, writePageLines } from './store';
 import type { RecognitionProgress } from './types';
 import type { SegmentedLine, StrokeBytes } from './protocol';
 
@@ -244,10 +237,8 @@ export function createIdleRecognizer(deps: IdleRecognizerDeps): IdleRecognizer {
     const lines = strokes.length === 0 ? [] : await fatal(deps.segment(strokes));
     if (lines === null) return false;
     await quiet();
-    const [keys, stored] = await Promise.all([
-      readPageLineKeys(deps.store, pageId),
-      readPageLines(deps.store, pageId),
-    ]);
+    // One read: every stored hash (the stale candidates) and the valid lines.
+    const { hashes: keys, lines: stored } = await readPageHwr(deps.store, pageId);
     const hashes = new Set(lines.map((line) => line.hash));
     let stale = keys.filter((key) => !hashes.has(key));
     const bytes = new Map(strokes.map((stroke) => [stroke.id, stroke.bytes]));

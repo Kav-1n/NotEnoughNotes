@@ -7,7 +7,7 @@ import {
   parseHwrLine,
   parseMarker,
   readMarker,
-  readPageLineKeys,
+  readPageHwr,
   readPageLines,
   sameModified,
   writeMarker,
@@ -88,9 +88,9 @@ describe('derived lines', () => {
   it('deletes stale lines without a write, and does nothing for an empty change', async () => {
     await writePageLines(store, 'p1', { hash: 'h1', line: line('one') }, []);
     await writePageLines(store, 'p1', null, []);
-    expect(await readPageLineKeys(store, 'p1')).toEqual(['h1']);
+    expect((await readPageHwr(store, 'p1')).hashes).toEqual(['h1']);
     await writePageLines(store, 'p1', null, ['h1']);
-    expect(await readPageLineKeys(store, 'p1')).toEqual([]);
+    expect((await readPageHwr(store, 'p1')).hashes).toEqual([]);
   });
 
   it('leaves invalid stored values out of the lines but keeps their keys as stale candidates', async () => {
@@ -98,7 +98,7 @@ describe('derived lines', () => {
       t.objectStore('derived').put({ v: 9 }, hwrKey('p1', 'bad')),
     );
     expect((await readPageLines(store, 'p1')).size).toBe(0);
-    expect(await readPageLineKeys(store, 'p1')).toEqual(['bad']);
+    expect((await readPageHwr(store, 'p1')).hashes).toEqual(['bad']);
   });
 
   it('round-trips a notebook marker', async () => {
@@ -116,8 +116,8 @@ describe('derived lines', () => {
       t.objectStore('derived').put({ v: 1 }, ['pdfText', 'blob', '0']),
     );
     await clearHandwriting(store);
-    expect(await readPageLineKeys(store, 'p1')).toEqual([]);
-    expect(await readPageLineKeys(store, 'p2')).toEqual([]);
+    expect((await readPageHwr(store, 'p1')).hashes).toEqual([]);
+    expect((await readPageHwr(store, 'p2')).hashes).toEqual([]);
     expect(await readMarker(store, 'nb1')).toBeNull();
     const pdf = await store.tx(['derived'], 'readonly', (t) =>
       t.objectStore('derived').get(['pdfText', 'blob', '0']),

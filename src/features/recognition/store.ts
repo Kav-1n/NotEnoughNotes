@@ -75,30 +75,32 @@ export function sameModified(
   return keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && b[key] === a[key]);
 }
 
-/** A page's stored lines by line hash (invalid values are left out, so they read as unrecognised). */
-export async function readPageLines(
+/** A page's stored line hashes (valid or not: the stale-line candidates) and its valid lines, in one transaction. */
+export async function readPageHwr(
   store: LocalStore,
   pageId: string,
-): Promise<Map<string, HwrLine>> {
+): Promise<{ readonly hashes: string[]; readonly lines: Map<string, HwrLine> }> {
   const range = pageRange(pageId);
   const [keys, values] = await store.tx(['derived'], 'readonly', (t) => {
     const derived = t.objectStore('derived');
     return Promise.all([derived.getAllKeys(range), derived.getAll(range)]);
   });
+  const hashes: string[] = [];
   const lines = new Map<string, HwrLine>();
   keys.forEach((key, index) => {
+    hashes.push(key[2]);
     const line = parseHwrLine(values[index]);
     if (line !== null) lines.set(key[2], line);
   });
-  return lines;
+  return { hashes, lines };
 }
 
-/** Every stored line hash of the page, valid or not (the stale-line candidates). */
-export async function readPageLineKeys(store: LocalStore, pageId: string): Promise<string[]> {
-  const keys = await store.tx(['derived'], 'readonly', (t) =>
-    t.objectStore('derived').getAllKeys(pageRange(pageId)),
-  );
-  return keys.map((key) => key[2]);
+/** A page's stored lines by line hash (invalid values are left out, so they read as unrecognised). */
+export async function readPageLines(
+  store: LocalStore,
+  pageId: string,
+): Promise<Map<string, HwrLine>> {
+  return (await readPageHwr(store, pageId)).lines;
 }
 
 /**

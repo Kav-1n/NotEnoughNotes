@@ -8,16 +8,18 @@
  */
 import { scheduleClockTimer, type Clock, type TimerCancel } from '@/lib/clock';
 import { RECOGNITION_TIMEOUT_MS } from './constants';
-import type {
-  RecognitionProgressEvent,
-  RecognitionRequestMap,
-  RecognitionRequestType,
-  RecognitionResultMap,
+import {
+  transferOf,
+  type RecognitionProgressEvent,
+  type RecognitionRequestMap,
+  type RecognitionRequestType,
+  type RecognitionResultMap,
 } from './protocol';
 
 /** The part of `Worker` the connection uses (structural, so tests pass fakes). */
 export interface WorkerLike {
-  postMessage(message: unknown): void;
+  /** `transfer`: the request's own packed buffers (`transferOf`), moved to the worker instead of copied. */
+  postMessage(message: unknown, transfer: ArrayBuffer[]): void;
   terminate(): void;
   addEventListener(
     type: 'message' | 'error' | 'messageerror',
@@ -156,7 +158,7 @@ export function createRecognitionConnection(
               });
         pending.set(id, { resolve: resolve as (value: unknown) => void, reject, cancel });
         try {
-          target.postMessage({ id, type, payload });
+          target.postMessage({ id, type, payload }, transferOf(payload));
         } catch (error: unknown) {
           pending.delete(id);
           cancel();
@@ -168,7 +170,7 @@ export function createRecognitionConnection(
     notify(type): void {
       if (worker === null) return;
       try {
-        worker.postMessage({ id: `n${String(++nextId)}`, type, payload: null });
+        worker.postMessage({ id: `n${String(++nextId)}`, type, payload: null }, []);
       } catch {
         // A dead worker: its error event follows.
       }

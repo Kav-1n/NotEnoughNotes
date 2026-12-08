@@ -24,6 +24,8 @@ import { deleteModel, hasModel, type CacheStorageLike } from './models';
 import {
   downloadFailureOf,
   MODEL_MISSING_ERROR,
+  recognizeRequest,
+  segmentRequest,
   type RecognitionRequestMap,
   type RecognitionRequestType,
   type RecognitionResultMap,
@@ -306,9 +308,9 @@ export function createRecognitionRuntime(deps: RecognitionRuntimeDeps): Recognit
       scheduler: deps.scheduler,
       modelId,
       ...(deps.quietMs === undefined ? {} : { quietMs: deps.quietMs }),
-      segment: (strokes) => idleCall(() => request('segment', { strokes }), false),
+      segment: (strokes) => idleCall(() => request('segment', segmentRequest(strokes)), false),
       recognize: (strokes) =>
-        idleCall(() => request('recognize', { baseUrl: deps.baseUrl, strokes }), true),
+        idleCall(() => request('recognize', recognizeRequest(deps.baseUrl, strokes)), true),
       post: (message) => {
         try {
           derived?.postMessage(message);
@@ -511,14 +513,14 @@ export function createRecognitionRuntime(deps: RecognitionRuntimeDeps): Recognit
 
     async segment(strokes): Promise<readonly SegmentedLine[] | null> {
       if (strokes.length === 0) return [];
-      return foregroundCall(() => request('segment', { strokes }));
+      return foregroundCall(() => request('segment', segmentRequest(strokes)));
     },
 
     async recognizeLine(line, priority = 'foreground'): Promise<string | null> {
       if (verifying !== null) await verifying;
       if (state.kind !== 'ready' || !verified) return null;
       const run = (): Promise<string> =>
-        request('recognize', { baseUrl: deps.baseUrl, strokes: line.strokes });
+        request('recognize', recognizeRequest(deps.baseUrl, line.strokes));
       if (priority === 'foreground') return foregroundCall(run);
       try {
         return await schedule('idle', run);

@@ -11,6 +11,8 @@ import {
   downloadErrorOf,
   downloadFailureOf,
   MODEL_MISSING_ERROR,
+  recognizeRequest,
+  segmentRequest,
   type RecognitionProgressEvent,
 } from './protocol';
 import { createRecognitionHandler, type CreateSessions, type PixelSource } from './worker';
@@ -256,27 +258,38 @@ describe('createRecognitionHandler', () => {
 
   it('segments writing strokes into keyed lines, skipping other tools and bad records', async () => {
     const { handler } = await setup({ installed: false });
-    const lines = await handler.handle('segment', {
-      strokes: [
+    const lines = await handler.handle(
+      'segment',
+      segmentRequest([
         { id: 'b', bytes: writing(14) },
         { id: 'a', bytes: writing(0) },
         { id: 'hl', bytes: writing(30, TOOL.highlighter) },
         { id: 'bad', bytes: Uint8Array.of(1, 2, 3) },
         { id: 'c', bytes: encodeStroke(makeStroke({ x: [0, 6, 10], y: [80, 92, 84] })) },
-      ],
-    });
+      ]),
+    );
     expect(lines.map((line) => line.strokeIds)).toEqual([['a', 'b'], ['c']]);
     expect(lines[0]?.hash).toBe(await lineHash(['a', 'b']));
     expect(lines[1]?.bounds.y).toBeGreaterThan(70);
   });
 
+  it('skips records without an id', async () => {
+    const { handler } = await setup({ installed: false });
+    const { records } = segmentRequest([
+      { id: 'a', bytes: writing(0) },
+      { id: 'b', bytes: writing(14) },
+    ]);
+    const lines = await handler.handle('segment', { ids: ['a'], records });
+    expect(lines.map((line) => line.strokeIds)).toEqual([['a']]);
+  });
+
   it('recognises a line from the verified cache, loading the model once', async () => {
     const { handler, createSessions, contexts, pixels } = await setup();
     const strokes = [writing(0), writing(14)];
-    await expect(handler.handle('recognize', { baseUrl: BASE, strokes })).resolves.toBe(
+    await expect(handler.handle('recognize', recognizeRequest(BASE, strokes))).resolves.toBe(
       'hello world',
     );
-    await expect(handler.handle('recognize', { baseUrl: BASE, strokes })).resolves.toBe(
+    await expect(handler.handle('recognize', recognizeRequest(BASE, strokes))).resolves.toBe(
       'hello world',
     );
     expect(createSessions).toHaveBeenCalledTimes(1);
@@ -294,10 +307,10 @@ describe('createRecognitionHandler', () => {
   it('answers an empty line without loading the model', async () => {
     const { handler, createSessions } = await setup();
     await expect(
-      handler.handle('recognize', {
-        baseUrl: BASE,
-        strokes: [writing(0, TOOL.highlighter), Uint8Array.of(9)],
-      }),
+      handler.handle(
+        'recognize',
+        recognizeRequest(BASE, [writing(0, TOOL.highlighter), Uint8Array.of(9)]),
+      ),
     ).resolves.toBe('');
     expect(createSessions).not.toHaveBeenCalled();
   });
@@ -307,16 +320,16 @@ describe('createRecognitionHandler', () => {
     const url = `${BASE}${FILES.decoder.url}`;
     cache.entries.set(url, Uint8Array.of(9, 9, 9));
     const strokes = [writing(0)];
-    expect(await rejection(handler.handle('recognize', { baseUrl: BASE, strokes }))).toBe(
+    expect(await rejection(handler.handle('recognize', recognizeRequest(BASE, strokes)))).toBe(
       MODEL_MISSING_ERROR,
     );
     cache.entries.delete(url);
-    expect(await rejection(handler.handle('recognize', { baseUrl: BASE, strokes }))).toBe(
+    expect(await rejection(handler.handle('recognize', recognizeRequest(BASE, strokes)))).toBe(
       MODEL_MISSING_ERROR,
     );
     expect(createSessions).not.toHaveBeenCalled();
     cache.entries.set(url, FILES.decoder.bytes);
-    await expect(handler.handle('recognize', { baseUrl: BASE, strokes })).resolves.toBe(
+    await expect(handler.handle('recognize', recognizeRequest(BASE, strokes))).resolves.toBe(
       'hello world',
     );
   });
@@ -326,7 +339,7 @@ describe('createRecognitionHandler', () => {
     await handler.handle('pause', null);
     let text: string | null = null;
     const pending = handler
-      .handle('recognize', { baseUrl: BASE, strokes: [writing(0)] })
+      .handle('recognize', recognizeRequest(BASE, [writing(0)]))
       .then((value) => {
         text = value;
       });

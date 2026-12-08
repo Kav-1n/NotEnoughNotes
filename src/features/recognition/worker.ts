@@ -39,12 +39,12 @@ import { isWritingStroke, lineHash, segmentLines } from './segment';
 import {
   downloadErrorOf,
   MODEL_MISSING_ERROR,
+  unpackRecords,
   type RecognitionProgressEvent,
   type RecognitionRequestMap,
   type RecognitionRequestType,
   type RecognitionResultMap,
   type SegmentedLine,
-  type StrokeBytes,
 } from './protocol';
 import { parseTokenizer, type Detokenizer } from './tokenizer';
 import type { ManifestRole, ModelManifest } from './types';
@@ -194,14 +194,19 @@ export function createRecognitionHandler(deps: RecognitionHandlerDeps): Recognit
     return loaded.tokenizer.decode(ids).trim();
   }
 
-  async function segment(records: readonly StrokeBytes[]): Promise<SegmentedLine[]> {
+  async function segment(
+    ids: readonly string[],
+    records: readonly Uint8Array[],
+  ): Promise<SegmentedLine[]> {
     const strokes: { id: string; bounds: Rect }[] = [];
-    for (const { id, bytes } of records) {
+    records.forEach((bytes, index) => {
+      const id = ids[index];
+      if (id === undefined) return;
       const decoded = decodeStroke(bytes);
       if (decoded.ok && isWritingStroke(decoded.stroke)) {
         strokes.push({ id, bounds: strokeBounds(decoded.stroke) });
       }
-    }
+    });
     return Promise.all(
       segmentLines(strokes).map(async (line) => ({
         strokeIds: line.strokeIds,
@@ -242,11 +247,13 @@ export function createRecognitionHandler(deps: RecognitionHandlerDeps): Recognit
       case 'cancel':
         download?.abort();
         return null;
-      case 'segment':
-        return segment((payload as RecognitionRequestMap['segment']).strokes);
+      case 'segment': {
+        const request = payload as RecognitionRequestMap['segment'];
+        return segment(request.ids, unpackRecords(request.records));
+      }
       case 'recognize': {
         const request = payload as RecognitionRequestMap['recognize'];
-        return recognize(request.baseUrl, request.strokes);
+        return recognize(request.baseUrl, unpackRecords(request.records));
       }
       case 'pause':
         if (paused === null) {

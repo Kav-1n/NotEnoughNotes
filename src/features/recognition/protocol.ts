@@ -19,12 +19,73 @@ export interface SegmentedLine {
   readonly hash: string;
 }
 
+/** Codec records as they cross to the worker: their bytes in one buffer, and where each record ends. */
+export interface PackedRecords {
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly ends: Uint32Array<ArrayBuffer>;
+}
+
+/**
+ * Copies records into one new buffer. A page's records are views into its document's memory (the update it loaded
+ * from), so posting them as they are would copy all of that memory with every request, and transferring them would
+ * detach the document's bytes. The packed copy is the request's own, so `postMessage` moves it (`transferOf`).
+ */
+export function packRecords(records: readonly Uint8Array[]): PackedRecords {
+  let size = 0;
+  for (const record of records) size += record.byteLength;
+  const bytes = new Uint8Array(size);
+  const ends = new Uint32Array(records.length);
+  let offset = 0;
+  records.forEach((record, index) => {
+    bytes.set(record, offset);
+    offset += record.byteLength;
+    ends[index] = offset;
+  });
+  return { bytes, ends };
+}
+
+/** The records again, as views into the packed buffer (no copy). */
+export function unpackRecords({ bytes, ends }: PackedRecords): Uint8Array[] {
+  const records: Uint8Array[] = [];
+  let start = 0;
+  for (const end of ends) {
+    const stop = Math.max(start, end);
+    records.push(bytes.subarray(start, stop));
+    start = stop;
+  }
+  return records;
+}
+
+/** A page's strokes as a `segment` request. */
+export function segmentRequest(strokes: readonly StrokeBytes[]): RecognitionRequestMap['segment'] {
+  return {
+    ids: strokes.map((stroke) => stroke.id),
+    records: packRecords(strokes.map((stroke) => stroke.bytes)),
+  };
+}
+
+/** A line's records as a `recognize` request. */
+export function recognizeRequest(
+  baseUrl: string,
+  records: readonly Uint8Array[],
+): RecognitionRequestMap['recognize'] {
+  return { baseUrl, records: packRecords(records) };
+}
+
+/** The buffers a request hands over: a packed payload's own copies, which `postMessage` moves instead of copying. */
+export function transferOf(payload: unknown): ArrayBuffer[] {
+  if (typeof payload !== 'object' || payload === null || !('records' in payload)) return [];
+  const { records } = payload as { readonly records: PackedRecords };
+  return [records.bytes.buffer, records.ends.buffer];
+}
+
 export interface RecognitionRequestMap {
   /** `baseUrl`: our origin plus `BASE_URL`, absolute. */
   readonly download: { readonly baseUrl: string };
   readonly cancel: null;
-  readonly segment: { readonly strokes: readonly StrokeBytes[] };
-  readonly recognize: { readonly baseUrl: string; readonly strokes: readonly Uint8Array[] };
+  /** `ids[i]` names the stroke of record `i`. */
+  readonly segment: { readonly ids: readonly string[]; readonly records: PackedRecords };
+  readonly recognize: { readonly baseUrl: string; readonly records: PackedRecords };
   readonly pause: null;
   readonly resume: null;
 }

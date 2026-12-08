@@ -8,7 +8,13 @@ import { IDLE_FAILURE_LIMIT, MODELS_CACHE } from './constants';
 import type { WorkerLike } from './connection';
 import type { HwrMessage } from './idle';
 import type { CacheLike } from './models';
-import { MODEL_MISSING_ERROR, type SegmentedLine, type StrokeBytes } from './protocol';
+import {
+  MODEL_MISSING_ERROR,
+  unpackRecords,
+  type RecognitionRequestMap,
+  type SegmentedLine,
+  type StrokeBytes,
+} from './protocol';
 import { createRecognitionRuntime, type HolderLike, type RecognitionRuntime } from './runtime';
 import { hwrKey, readMarker, readPageLines, writeMarker } from './store';
 import type {
@@ -276,13 +282,18 @@ function createHost(cache: FakeCache) {
         entry.worker.send({ id: entry.id, ok: false, error: 'download:cancelled' });
       }
     } else if (type === 'segment') {
-      const { strokes } = payload as { readonly strokes: readonly StrokeBytes[] };
+      const { ids, records } = payload as RecognitionRequestMap['segment'];
+      const bytes = unpackRecords(records);
+      const strokes = ids.map((strokeId, index) => ({
+        id: strokeId,
+        bytes: bytes[index] ?? new Uint8Array(),
+      }));
       answer(() => {
         worker.send({ id, ok: true, result: segmentByPrefix(strokes) });
       });
     } else if (type === 'recognize') {
-      const { strokes } = payload as { readonly strokes: readonly Uint8Array[] };
-      const text = textOf(strokes);
+      const { records } = payload as RecognitionRequestMap['recognize'];
+      const text = textOf(unpackRecords(records));
       recognized.push(text);
       const error = config.recognizeError;
       answer(() => {
@@ -507,10 +518,9 @@ describe('recognition runtime: the model state', () => {
     expect(rig.runtime.state()).toBe(optimistic);
     expect(rig.caches.opens).toBe(1);
     expect(types(rig.host.workers[0])).toEqual(['recognize']);
-    expect(rig.host.workers[0]?.sent[0]?.payload).toEqual({
-      baseUrl: BASE,
-      strokes: line(100, 110).strokes,
-    });
+    const sent = rig.host.workers[0]?.sent[0]?.payload as RecognitionRequestMap['recognize'];
+    expect(sent.baseUrl).toBe(BASE);
+    expect(unpackRecords(sent.records)).toEqual(line(100, 110).strokes);
   });
 
   it('reads off { missing } when the key names files the cache no longer holds, or another revision', async () => {
