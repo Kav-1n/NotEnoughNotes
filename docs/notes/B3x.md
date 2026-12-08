@@ -144,17 +144,17 @@ Addressed all 2 blockers, 9 majors, 7 minors, and nits 19–26 from `docs/notes/
 ### 3. Pre-fix failure proofs (issues 1, 2, 3, 4, 7)
 Each test was run against the pre-fix implementation before applying its fix:
 - **Issue 1 (P1, multi-batch stroke erase approaching from below):**
-  `AssertionError: expected [] to deeply equal [ 'ink-x' ]` (`src/engine/tape/tape.test.ts:689`)
+  `AssertionError: expected [] to deeply equal [ 'ink-x' ]` (`src/engine/tape/tape.test.ts:1111`)
 - **Issue 2 (P2, re-keyed hidden piece after precise erase):**
-  `AssertionError: expected [ 'piece1' ] to deeply equal [ 'piece1', 'piece2' ]` (`src/engine/tape/tape.test.ts:726`)
+  `AssertionError: expected [ 'piece1' ] to deeply equal [ 'piece1', 'piece2' ]` (`src/engine/tape/tape.test.ts:1153`)
 - **Issue 2 (ruling 2, highlighter newer than covered strip):**
-  `AssertionError: expected [ 'strip', 'hi' ] to deeply equal [ 'strip' ]` (`src/engine/tape/tape.test.ts:797`)
+  `AssertionError: expected [ 'strip', 'hi' ] to deeply equal [ 'strip' ]` (`src/engine/tape/tape.test.ts:1226`)
 - **Issue 3 (P4, eraser disc radius 12 centred at y 116 outside strip edge y 112):**
-  `AssertionError: expected [ 'ink', 'strip' ] to deeply equal [ 'strip' ]` (`src/engine/tape/tape.test.ts:781`)
+  `AssertionError: expected [ 'ink', 'strip' ] to deeply equal [ 'strip' ]` (`src/engine/tape/tape.test.ts:1210`)
 - **Issue 4 (`zoomBox.newLine` keyboard source while `<button>` focused):**
-  `AssertionError: expected true to be false // Object.is equality` (`src/engine/zoomBox/zoomBox.test.ts:339`)
+  `AssertionError: expected true to be false // Object.is equality` (`src/engine/zoomBox/zoomBox.test.ts:398`)
 - **Issue 7 (P7, resting palm `pointerdown` on overlay parent blocking auto-advance):**
-  `AssertionError: expected 0 to be greater than 0` (`src/engine/zoomBox/zoomBox.test.ts:387`)
+  `AssertionError: expected 0 to be greater than 0` (`src/engine/zoomBox/zoomBox.test.ts:446`)
 
 ### 4. Updated constants & real pane heights (nit 26)
 - Removed unused exported `ZOOM_BOX_PANE_HEIGHT_PX` from `src/engine/zoomBox/math.ts`.
@@ -206,3 +206,55 @@ Inspected light/dark and responsive PNGs from both `chromium-landscape` and `web
 - `zoombox-w320.png`, `zoombox-w507.png`, `zoombox-w1024.png`, `zoombox-w1366.png`
 - `zoombox-1180x820.png`, `zoombox-820x1180.png`
 All show zero toolbar overlap (including 320 pt compact pill), ≥ 44×44 pt controls, Previous line button, visible Auto-advance label at 320 pt, and clean light/dark contrast.
+
+---
+
+## Fix round 2 (2026-12-08)
+
+Addressed all 5 rulings from `docs/task-specs/reviews/B3x-fix2.md` (`9c4c229`), updated the round-1 proof line numbers above (n2), and fixed one camera-snap boundary bug found while writing the Return-across-page-break E2E (coordinator-approved in `msg_90096fba1782`).
+
+### 1. Merge first & commits
+- **Merge `41a339c` (`Kav1n/sync-train-stage`):** `c2e37e4` (`--no-ff`). Resolved conflicts in `src/app/editor/toolbarItems.ts` (kept U2's `presetFeedback` / `presetIcon` import and B3x's `penType === 'pencil' ? 'pencil-line' : penTypeIcon(penType)`) and `src/ui/strings/editor.ts` (kept both `// region U2` and `// region B3x`, with B3x last).
+- **Ruling 2 (m1 — stale overview on Zoom Box close/reopen):** `20bb9b7`, `07c94a0` — Added `reset(): void` to `OverviewRenderer` in `src/engine/zoomBox/overviewRenderer.ts` and called `overviewRendererRef.current?.reset()` when `!snap.open` in `src/app/editor/inkExtras/ZoomBoxPane.tsx`. Added regression test in `src/app/editor/inkExtras/inkExtras.test.tsx`.
+- **Ruling 3 (m3 — eraser shield mutant coverage):** `2a33b08` — Added a thick-candidate (width 20, spine `y = 111`, strip bottom `y = 112`, precise eraser size 12 at `y = 121`) test and randomised strip position (`stripX0`, `stripY`), angle (`stripDy`), width (`12..36`), and eraser starting `x` (`80` or `140`) in the fast-check session property in `src/engine/tape/tape.test.ts`. No changes to `shield.ts` or `eraser.ts`.
+- **Rulings 1, 4, 5 (R1 E2E gaps, n7 Study Tape options shots, n6 Tab-to-control):** `fc21f81`, `a57d9f8`, `8e905c1`, `94e0ffb` — Updated `e2e/b3x-ink-extras.spec.ts` to assert:
+  - Lasso `Study Tape` / `Handwriting` filters select exact stroke IDs via `__nen.editor.snapshot('selection')`.
+  - Pencil wet equals committed via `__nen.editor.probe(x, y)` before and after `pointerup`.
+  - Pencil grain holes strictly inside the 12 pt interior band (`dy = -1..1`) match adjacent paper colour, while a 12 pt Ballpoint control in the exact same `dy = -1..1` band has `0` paper holes.
+  - Study Tape erase preserves the exact `inkId` while removing `tapeId`; reveal compares ink RGB against `inkBeforeTape`.
+  - Study Tape options shots (`tape-options-light`, `tape-options-dark`) opened via More → Study Tape twice with no `if` guard (ruling 4 / n7).
+  - Zoom Box `Move frame left` reached by pressing `Tab` from the focused pane `<section>`, then `Enter` runs `Move frame left` (ruling 5 / n6).
+  - Zoom Box Return twice on page 1, bounded Return loop across the page break onto page 2 line 1 at 350% (waiting for camera movement after each `Enter`), Close exact `CameraState` restore, Tab 2 live overview redraw + contact-gated deferral, reduced-motion `getAnimations({ subtree: true })` empty on both pane and Study Tape dialog, and axe run both pane-scoped (nothing disabled) and full-page excluding only `[data-testid="page-indicator-wrap"]` (`KNOWN_ISSUES` B4PILL).
+  - Waited 350 ms past `penLockoutMs` (300 ms) before Study Tape `fingerTap` so the palm shield does not reject the touch when `SHOTS=1` is off.
+
+### 2. Bug found in round 2 (not a ruling item)
+- **`src/engine/zoomBox/math.ts` (`3e12fb5`, approved in `msg_90096fba1782`):** `stepFrameNewLine` (`atBottom`) and `stepFramePreviousLine` (`atTop`) used `1e-3` pt tolerance. Because `camera.restore` snaps scroll offsets to integer device pixels (up to `0.5 / (zoom * dpr)` pt, ~`0.14 pt` at 350% zoom / dpr 1), a frame at `maxY` on page 1 could sit a fraction of a point below `maxY`, causing `Enter` to stay on page 1 instead of wrapping to page 2. Widened both checks to a single named constant `PAGE_EDGE_SNAP_TOLERANCE_PT = 1` with a comment explaining the `camera.restore` device-pixel snap, and added unit cases in `src/engine/zoomBox/zoomBox.test.ts` (covered end-to-end by the 350% Return-across-page-break E2E).
+
+### 3. Failure & mutant proofs
+- **Ruling 2 (m1 — pre-fix `inkExtras.test.tsx` without `reset()`):**
+  `AssertionError: expected true to be false // Object.is equality` at `src/app/editor/inkExtras/inkExtras.test.tsx:767` (removed red stroke still drawn on reopen).
+- **Ruling 3 (m3 — M-R3b mutant `pad = radius` at `src/engine/tape/shield.ts:178`):**
+  Killed: `AssertionError: expected null not to be null` at `src/engine/tape/tape.test.ts:1422` (`expect(h.page.stroke('ink-thick')).not.toBeNull()`). `shield.ts` restored immediately after verification.
+- **Ruling 3 (m3 — M-R1b mutant skipping initial page walk at `src/engine/tape/shield.ts:140`):**
+  Killed by two tests: visible-tail (`src/engine/tape/tape.test.ts:1330`, `AssertionError: expected null not to be null`) and fast-check session property (`src/engine/tape/tape.test.ts:1570`, `Property failed after 22 tests ... Caused by: AssertionError: expected null not to be null`). `shield.ts` restored immediately after verification.
+- **Round-2 `math.ts` bug (with `1e-3` tolerance):**
+  `AssertionError: expected { pageId: 'p1', xPt: +0, topPt: 592 } to deeply equal { pageId: 'p2', xPt: +0, topPt: +0 }` at `src/engine/zoomBox/zoomBox.test.ts:190`.
+
+### 4. E2E pixel tolerances (`e2e/b3x-ink-extras.spec.ts`)
+- **Pencil wet vs committed (`WET_COMMIT_TOL = 16` per RGB channel):** accounts for minor anti-aliasing / subpixel DPR rounding between the wet canvas and committed tile canvas.
+- **Pencil grain hole paper match (`PAPER_TOL = 16` per RGB channel):** compares sampled interior pixels against an adjacent paper sample on the same page.
+- **Study Tape reveal ink comparison (`REVEAL_INK_TOL = 64` per RGB channel, alpha `> 200`):** accounts for the revealed lavender `#7151B8` strip composited at `0x4D` (30.2% alpha) over obsidian `#191820` ink (shifting B by ~46, R by ~26, G by ~17).
+
+### 5. Bundle report (`node scripts/bundle-report.ts --base 41a339c`)
+- **Initial JS (gzip):** `185.4 KB → 185.5 KB` (**+0.05 KB real**, cap +1.0 KB — PASS)
+- **Editor chunk (gzip):** `164.3 KB → 174.2 KB` (**+9.9 KB**, limit 250 KB — PASS)
+- **Lucide icons in initial set:** `61 → 61` (added: none, removed: none)
+- `npm run build`, `npm run check:bundle`, `npm run check:dist`: PASS
+
+### 6. Final checks on `94e0ffb`
+- **Vitest (required suites, `--maxWorkers=2`):** 32/32 files, 534/534 tests passed (`tape.test.ts` 20/20, `zoomBox.test.ts` 11/11, `inkExtras.test.tsx` 6/6 re-verified after `FakePath2D` lint fix).
+- **Typecheck (`npm run typecheck`):** All 4 TypeScript projects passed (0 errors).
+- **Lint (`npm run lint` + targeted `eslint --max-warnings 0` on every subsequent edit):** Passed (0 errors, 0 warnings).
+- **Playwright Chromium (`--project=chromium-landscape`, port 5887, `E2E_WORKERS=2`, 2 consecutive runs):** 5/5 passed (`47.4s`), 5/5 passed (`47.0s`).
+- **Playwright WebKit (`--project=webkit-portrait`, port 5887, `E2E_WORKERS=2`, `nice -n 10`, 2 consecutive runs):** 5/5 passed (`1.9m`), 5/5 passed (`2.1m`).
+- **Screenshots inspected (`.shots/B3x/`, gitignored, not committed):** `chromium-landscape-tape-options-light.png` and `chromium-landscape-tape-options-dark.png` — both show the Study Tape options popover ("Tap a strip to reveal or hide it.", color picker with Lavender `#7151B8` selected, Light/Dark preview, 24.0 pt width slider) with zero toolbar overlap and clean light/dark contrast.
