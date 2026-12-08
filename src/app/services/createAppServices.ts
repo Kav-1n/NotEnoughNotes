@@ -1,9 +1,5 @@
 import { createEditorRegistries } from '@/engine/registries';
-import {
-  createAudioService,
-  type AudioService,
-  type AudioServiceDeps,
-} from '@/features/audio/boot'; // B8
+import { createInertAudioService, type AudioService } from '@/features/audio/boot'; // B8
 import { systemClock } from '@/lib/clock';
 import { createIdFactory } from '@/lib/ids';
 import { createFrameSource, createScheduler, type Scheduler } from '@/lib/scheduler';
@@ -80,7 +76,7 @@ export function forwardProblemToServices(services: AppServices, problem: AppStor
 export interface AppServicesRuntime {
   readonly services: AppServices;
   bindRouter(router: Router): void;
-  initAudio(extra: Pick<AudioServiceDeps, 'announce' | 'showToast' | 'requestBlob'>): AudioService; // B8
+  setAudio(audio: AudioService): void; // B8
   onFirstRender(): void;
   recordProblem(problem: AppStorageProblem): void;
 }
@@ -316,24 +312,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
         }
       });
 
-      let audioService: AudioService | null = null;
-      const makeAudio = (extra: Partial<AudioServiceDeps>): AudioService =>
-        createAudioService({
-          store,
-          docStore,
-          blobStore,
-          model,
-          library: libraryAccessor,
-          device: deviceResult.device,
-          bridge,
-          scheduler,
-          idle,
-          clock,
-          ids,
-          ...extra,
-        });
-      const getAudioService = (): AudioService =>
-        (audioService ??= makeAudio({ autoRecover: false })); // B8
+      let audioService: AudioService = createInertAudioService(); // B8: inert outside compose()
 
       const dispose = (): Promise<void> => {
         if (disposePromise !== null) {
@@ -344,7 +323,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
 
         disposePromise = (async () => {
           // 1. Unsubscribe feeds and listeners
-          if (audioService !== null) await audioService.dispose(); // B8
+          await audioService.dispose(); // B8
           statusFeeds.dispose();
           idle.dispose(); // B14
           keymap.dispose(); // B12
@@ -407,7 +386,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
         blobPins,
         exportNotebook: runExportNotebook,
         get audio(): AudioService {
-          return getAudioService();
+          return audioService;
         }, // B8
         idle, // B14
         keymap, // B12
@@ -494,11 +473,11 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
         bindRouter(router: Router): void {
           sessionController.bindRouter(router);
         },
-        initAudio(extra): AudioService {
+        setAudio(nextAudio: AudioService): void {
+          if (audioService === nextAudio) return;
           const prev = audioService;
-          audioService = makeAudio(extra);
-          if (prev !== null) void prev.dispose();
-          return audioService;
+          audioService = nextAudio;
+          void prev.dispose();
         }, // B8
         onFirstRender,
         recordProblem: emitProblem,

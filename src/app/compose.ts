@@ -1,4 +1,6 @@
+import { createLateRequestBlob } from '@/app/sync/lateRequestBlob'; // B8
 import { createEditorRegistries } from '@/engine/registries';
+import { composeAudioLazily } from '@/features/audio/boot'; // B8
 import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
@@ -213,7 +215,23 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   ); // B14
   // Seam [B8]: step 6 — AudioService
   // region B8 step6
-  const audio = servicesRuntime.initAudio({ announce, showToast });
+  const audio = await composeAudioLazily({
+    store: services.store,
+    docStore: services.docStore,
+    blobStore: services.blobStore,
+    model: services.model,
+    library: services.library.accessor,
+    device: services.device,
+    bridge: services.bridge,
+    scheduler: services.scheduler,
+    idle: services.idle,
+    clock: services.clock,
+    ids: services.ids,
+    announce,
+    showToast,
+    requestBlob: createLateRequestBlob(() => services.sync),
+  });
+  servicesRuntime.setAudio(audio);
   let pillFillRegistered = false;
   let offPillFill: (() => void) | undefined;
   cleanups.push(

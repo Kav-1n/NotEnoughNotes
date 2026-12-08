@@ -22,7 +22,8 @@ export type {
   RecordingClock,
   RequestBlobFn,
 } from './constants';
-export { createAudioService, loadAudioUi } from './boot';
+export { composeAudioLazily, createInertAudioService, loadAudioUi } from './boot';
+export { createAudioService } from './service';
 export {
   createAudioExtension,
   install,
