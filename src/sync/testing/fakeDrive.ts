@@ -41,6 +41,10 @@ export type FakeFault =
   | 'networkBefore'
   | 'networkAfter'
   | 'truncate'
+  /**
+   * Flips one byte of a `getMedia` response body. A rule (never a random fault) can also put it on
+   * `updateMedia`, where Drive then stores and checksums bytes that differ from the bytes sent.
+   */
   | 'alter'
   | 'expireSession'
   | 'unauthorized'
@@ -618,7 +622,8 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
   ): Promise<FileState> {
     let id: string;
     if (body.id !== undefined) {
-      if (acc.files.get(body.id)?.current != null) {
+      // Drive never hands an id out twice, not even a deleted file's (B11-fix ruling 14, nit 11).
+      if (acc.files.has(body.id)) {
         throw new HttpError(409, 'fileIdInUse', { location: 'id' });
       }
       if (!acc.generated.has(body.id)) {
@@ -729,6 +734,11 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
     }
   }
 
+  /** `applicable`, plus what only an explicit rule injects: `alter` on `updateMedia`. */
+  function ruleApplicable(fault: FakeFault, route: FakeRoute): boolean {
+    return applicable(fault, route) || (fault === 'alter' && route === 'updateMedia');
+  }
+
   function pickFault(info: FakeRequestInfo): FakeFault | null {
     for (const entry of rules) {
       if (entry.left <= 0) {
@@ -750,7 +760,7 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       if (rule.match !== undefined && !rule.match(info)) {
         continue;
       }
-      if (!applicable(rule.fault, info.route)) {
+      if (!ruleApplicable(rule.fault, info.route)) {
         continue;
       }
       entry.left--;
@@ -784,6 +794,8 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
     readonly fileId: string | null;
     /** `appProperties` of a file being created (or of an upload session's file), for fault rules. */
     readonly creating?: (acc: Account) => Readonly<Record<string, string>> | null;
+    /** Alters the bytes a media write stores, before it runs (the `alter` fault on `updateMedia`). */
+    readonly corrupt?: () => void;
     readonly run: (acc: Account) => Promise<Response>;
   }
 
@@ -835,7 +847,7 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
           if (!Number.isFinite(total) || total < 0) {
             throw new HttpError(400, 'badContent');
           }
-          if (create.id !== undefined && acc.files.get(create.id)?.current != null) {
+          if (create.id !== undefined && acc.files.has(create.id)) {
             throw new HttpError(409, 'fileIdInUse', { location: 'id' });
           }
           const id = String(++sessionCounter);
@@ -1059,6 +1071,12 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       return {
         route: 'updateMedia',
         fileId: id,
+        corrupt: () => {
+          if (content.byteLength > 0) {
+            const index = prng.int(content.byteLength);
+            content[index] = (content[index] ?? 0) ^ 0xff;
+          }
+        },
         run: async (acc) => {
           const state = live(acc, id);
           if (
@@ -1255,6 +1273,9 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       log(error.status, fault);
       return errorResponse(error);
     }
+    if (fault === 'alter') {
+      routed.corrupt?.();
+    }
     let response: Response;
     try {
       response = await routed.run(acc);
@@ -1272,6 +1293,10 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
     if (fault === 'networkAfter') {
       log('network', fault);
       throw new TypeError('FakeDrive: network error after commit');
+    }
+    if (fault === 'alter' && routed.corrupt !== undefined) {
+      log(response.status, fault);
+      return response;
     }
     if ((fault === 'truncate' || fault === 'alter') && response.ok) {
       const bytes = new Uint8Array(await response.arrayBuffer());

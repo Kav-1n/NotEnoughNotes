@@ -118,6 +118,8 @@ export const BLOB_RANK: Readonly<Record<BlobPriority, number>> = {
 export const IDLE_SPIN_LIMIT = 10_000;
 /** Microtask turns `idle()` waits for follow-up work after the tracked promises settle. */
 export const IDLE_SETTLE_TURNS = 10;
+/** In-place export writes per export: one retry after a checksum mismatch (B11-fix ruling 14). */
+const EXPORT_UPDATE_ATTEMPTS = 2;
 
 type HideResult = 'pushed' | 'nothing' | 'timedOut' | 'notLeader';
 
@@ -1164,7 +1166,16 @@ export function createSyncEngineInternal(
       if (!(error instanceof ConflictError)) {
         throw error;
       }
-      await ctx.drive.updateMedia(fileId, body, JSON_MIME, { signal: ctx.signal });
+      try {
+        await ctx.drive.updateMedia(fileId, body, JSON_MIME, { signal: ctx.signal });
+      } catch (updateError) {
+        if (reserved === null || !(updateError instanceof NotFoundError)) {
+          throw updateError;
+        }
+        // A `409` and then no file: the reserved id named a device file deleted since, and Drive
+        // never takes an id twice (B11-fix ruling 14). Reserve a fresh one.
+        return createDeviceFile(ids, body, null);
+      }
     }
     return fileId;
   }
@@ -1714,8 +1725,23 @@ export function createSyncEngineInternal(
           })
           .sort(byCreated);
         if (existing !== undefined) {
-          // Exports are derived: updated in place, last writer wins (§11).
-          await ctx.drive.updateMedia(existing.id, bytes, PDF_MIME, { signal: ctx.signal });
+          // Exports are derived: updated in place, last writer wins (§11). Drive's checksum must
+          // match the bytes sent; one mismatch is retried, a second fails the export (B11-fix
+          // ruling 14).
+          const sha = await sha256Hex(bytes);
+          for (let attempt = 1; ; attempt++) {
+            ctx.alive();
+            const { value } = await ctx.drive.updateMedia(existing.id, bytes, PDF_MIME, {
+              signal: ctx.signal,
+            });
+            if (value.sha256Checksum === sha) {
+              break;
+            }
+            ctx.diag('sync.checksumMismatch', { fileId: existing.id });
+            if (attempt >= EXPORT_UPDATE_ATTEMPTS) {
+              throw new RetryableError(null, 'exportChecksum');
+            }
+          }
           if (existing.name !== name) {
             await ctx.drive.update(existing.id, { name }, { signal: ctx.signal });
           }

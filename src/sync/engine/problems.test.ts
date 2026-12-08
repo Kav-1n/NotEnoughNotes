@@ -16,7 +16,7 @@ import {
 import { blobProblems, convergenceProblems } from '@/test/sync/oracle';
 import { FAILING_AFTER_MS, RECONCILE_INTERVAL_MS, STORAGE_FULL_RETRY_MS } from '../config';
 import { FOLDER_MIME } from '../drive/client';
-import { StorageFullError } from '../drive/errors';
+import { RetryableError, StorageFullError } from '../drive/errors';
 import { buildAppProperties } from '../format/appProperties';
 import { exportName } from '../format/names';
 import { BlobUnavailableError, type SyncStatus } from './types';
@@ -940,6 +940,53 @@ describe('writeExport (§11)', () => {
         expect(off).toBeInstanceOf(Error);
         expect((off as Error).message).toBe('Sync is off');
         expect(exportsOf(sim, exported.notebookId).map((file) => file.contentWrites)).toEqual([2]);
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "checks Drive's checksum after a rewrite: one mismatch is sent again, a second rejects (B11-fix ruling 14)",
+    async () => {
+      const { sim } = await createSimHarness({
+        devices: 1,
+        seed: 2118,
+        prefix: 'b11-pr-export-sha',
+      });
+      try {
+        const a = sim.device(0);
+        await sim.settle();
+        const exported = await createNotebook(a, 'Exported');
+        await sim.converge();
+        const { handle } = a.engine();
+        await sim.drain(handle.writeExport(exported.notebookId, 'Exported', pdfOf(1)), 'export');
+        const exportId = exportsOf(sim, exported.notebookId)[0]?.id ?? '';
+        expect(exportId).not.toBe('');
+        const mismatches = (): number =>
+          a.diagnostics.filter((entry) => entry.code === 'sync.checksumMismatch').length;
+        const stored = (): FakeFileView | undefined => exportsOf(sim, exported.notebookId)[0];
+
+        // The bytes change on the way once: the rewrite goes again and Drive ends up with them.
+        sim.drive.injectFault({ route: 'updateMedia', fileId: exportId, fault: 'alter' });
+        await sim.drain(handle.writeExport(exported.notebookId, 'Exported', pdfOf(2)), 'rewrite');
+        expect(mismatches()).toBe(1);
+        expect(stored()).toMatchObject({ id: exportId, contentWrites: 3 });
+        expect(stored()?.content).toEqual(pdfBytes(2));
+
+        // They change on both writes: the export rejects instead of reporting success.
+        sim.drive.injectFault({ route: 'updateMedia', fileId: exportId, fault: 'alter', times: 2 });
+        const error = await rejection(
+          sim,
+          handle.writeExport(exported.notebookId, 'Exported', pdfOf(3)),
+        );
+        expect(error).toBeInstanceOf(RetryableError);
+        expect(error).toMatchObject({ reason: 'exportChecksum' });
+        expect(mismatches()).toBe(3);
+        expect(stored()?.contentWrites).toBe(5);
+        expect(stored()?.content).not.toEqual(pdfBytes(3));
+        expect(exportsOf(sim, exported.notebookId)).toHaveLength(1);
       } finally {
         await sim.dispose();
       }

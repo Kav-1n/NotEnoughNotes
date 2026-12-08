@@ -533,6 +533,29 @@ describe('FakeDrive files', () => {
     ]);
     expect((await h.call(`/drive/v3/files/${folder}`, { method: 'DELETE' })).status).toBe(404);
   });
+
+  it("never accepts a deleted file's id again (B11-fix ruling 14)", async () => {
+    const h = setup();
+    const ids = await generateIds(h, '?count=2');
+    const multi = nth(ids, 0);
+    const resumable = nth(ids, 1);
+    expect((await upload(h, { id: multi, name: 'm' }, bytes(1))).status).toBe(200);
+    const started = await startSession(h, { id: resumable, name: 'r' }, '1');
+    const uri = started.headers.get('location') ?? '';
+    expect((await chunk(h, uri, 'bytes 0-0/1', bytes(2))).status).toBe(200);
+    for (const id of [multi, resumable]) {
+      expect((await h.call(`/drive/v3/files/${id}`, { method: 'DELETE' })).status).toBe(204);
+    }
+    expect(h.drive.files(ACCOUNT)).toEqual([]);
+
+    const inUse = { status: 409, reason: 'fileIdInUse', location: 'id' };
+    for (const id of [multi, resumable]) {
+      expect(await errorOf(await upload(h, { id, name: 'again' }, bytes(3))), id).toEqual(inUse);
+      expect(await errorOf(await startSession(h, { id, name: 'again' }, '1')), id).toEqual(inUse);
+      expect(await errorOf(await createMeta(h, { id, name: 'again' })), id).toEqual(inUse);
+    }
+    expect(h.drive.files(ACCOUNT)).toEqual([]);
+  });
 });
 
 describe('FakeDrive queries and lists', () => {
@@ -965,6 +988,34 @@ describe('FakeDrive fault switches', () => {
       location: null,
     });
     expect(h.drive.files(ACCOUNT)).toHaveLength(1);
+  });
+
+  it('alters the bytes an updateMedia stores through a rule, never a random fault (B11-fix ruling 14)', async () => {
+    const h = setup();
+    const id = await h.drive.plant(ACCOUNT, { name: 'x', parents: [], content: bytes(1) });
+    const media = bytes(4, 5, 6, 7);
+    const sent = await sha256Hex(media);
+    const replace = (): Promise<Response> =>
+      h.call(`/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', body: media });
+
+    h.drive.setRandomFaults({ rate: 1, kinds: ['alter'], seed: 7 });
+    expect((await fileOf(await replace())).sha256Checksum).toBe(sent);
+    expect(h.drive.requests.at(-1)).toMatchObject({ route: 'updateMedia', fault: null });
+    h.drive.setRandomFaults(null);
+
+    h.drive.injectFault({ route: 'updateMedia', fault: 'alter' });
+    const altered = await fileOf(await replace());
+    const stored = h.drive.file(ACCOUNT, id)?.content ?? new Uint8Array(0);
+    expect(stored.byteLength).toBe(media.byteLength);
+    expect(stored).not.toEqual(media);
+    expect(altered.sha256Checksum).toBe(await sha256Hex(stored));
+    expect(altered.sha256Checksum).not.toBe(sent);
+    expect(h.drive.requests.at(-1)).toMatchObject({
+      route: 'updateMedia',
+      status: 200,
+      fault: 'alter',
+    });
+    expect((await fileOf(await replace())).sha256Checksum).toBe(sent);
   });
 
   it('fails before or after the commit, hangs and drops connections', async () => {
