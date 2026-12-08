@@ -158,8 +158,6 @@ hooks, and the three actions `elements.open`, `selection.saveAsElement` and `ele
 
 Time box: 60–90 minutes. Then report with `worker_done`: the verdict, issue counts by severity, the top 3 issues in
 one line each, and the commit hash of the review.
-</Parameter>
-<parameter name="Overwrite">false
 
 ## Coordinator rulings for this review (2026-12-08)
 
