@@ -75,7 +75,9 @@ Paths: each half's allowed paths, the exceptions B3s already holds and the named
    - `inkColor: string | null` on the selection snapshot: the colour shared by every stroke `selection.recolor` would
      change (the pen strokes when any pen stroke is selected, else the highlighter strokes), in the stored form
      `selection.recolor` writes; null when they differ or there are none. Unit tests: all the same, mixed colours,
-     pen plus highlighter, highlighter only, no strokes, after a recolour and after its undo.
+     pen plus highlighter, highlighter only, no strokes, after a recolour and after its undo. **Named exceptions:**
+     `SelectionSnapshot` in `src/engine/types.ts`, its default in `src/engine/core/defaults.ts` and the snapshot
+     literal in `src/engine/core/engine.test.ts`.
    - Commit both as `feat(selection): canvas focus target and inkColor snapshot field (B3s-fix2 ruling 8)` on
      `Kav-1n/b3s-selection`, run check-changed and the `src/engine/selection` and `src/engine/core` tests, then
      report with a `status` message and wait for the go. Do not touch `src/app/**` or `e2e/**` in this step.
