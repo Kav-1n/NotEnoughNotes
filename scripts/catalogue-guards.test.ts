@@ -39,7 +39,44 @@ const TEST_FILE_RE = /\.test\.tsx?$/;
 
 /** Removes block and line comments (a line comment must not follow a `:` or a quote, so URLs survive). */
 export function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ''))
+    .replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+}
+
+/** Marker that exempts the ICON names on its own line and on the next line (never string keys). */
+export const NOT_AN_ICON_MARKER = 'catalogue-guard: not-an-icon';
+
+export interface LineLiteral {
+  readonly text: string;
+  readonly line: number;
+}
+
+/** Every string literal with its 1-based line; `exemptIcons` is true when the marker is on that line or the line above. */
+export function literalsByLine(source: string): (LineLiteral & { exemptIcons: boolean })[] {
+  const raw = source.split('\n');
+  const code = stripComments(source).split('\n');
+  const out: (LineLiteral & { exemptIcons: boolean })[] = [];
+  code.forEach((line, i) => {
+    const exemptIcons =
+      (raw[i] ?? '').includes(NOT_AN_ICON_MARKER) ||
+      (i > 0 && (raw[i - 1] ?? '').includes(NOT_AN_ICON_MARKER));
+    for (const m of line.matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)) {
+      if (m[2] !== undefined) out.push({ text: m[2], line: i + 1, exemptIcons });
+    }
+  });
+  return out;
+}
+
+/** True when an import/export clause (text between the keyword and `from`) is only `{ type A, type B }`. */
+function isTypeOnlyClause(clause: string): boolean {
+  const m = /^\{([^}]*)\}$/.exec(clause.trim());
+  if (m?.[1] === undefined) return false;
+  const items = m[1]
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => x !== '');
+  return items.length > 0 && items.every((x) => /^type\s/.test(x));
 }
 
 /** Specifiers of static value imports and re-exports (`import type` / `export type` and `import()` excluded). */
@@ -47,10 +84,12 @@ export function staticImportSpecifiers(source: string): string[] {
   const code = stripComments(source);
   const found: string[] = [];
   const fromRe =
-    /(?:^|[\n;])\s*(?:import|export)\s+(type\s+)?(?:[^;'"`]*?\sfrom\s*)?['"]([^'"]+)['"]/g;
+    /(?:^|[\n;])\s*(?:import|export)\s+(type\s+)?(?:([^;'"`]*?)\s*\bfrom\s*)?['"]([^'"]+)['"]/g;
   for (const m of code.matchAll(fromRe)) {
-    const specifier = m[2];
-    if (m[1] === undefined && specifier !== undefined) found.push(specifier);
+    const specifier = m[3];
+    if (m[1] !== undefined || specifier === undefined) continue;
+    if (m[2] !== undefined && isTypeOnlyClause(m[2])) continue;
+    found.push(specifier);
   }
   return found;
 }
@@ -58,7 +97,7 @@ export function staticImportSpecifiers(source: string): string[] {
 /** Specifiers of dynamic `import('…')` calls with a literal argument. */
 export function dynamicImportSpecifiers(source: string): string[] {
   const out: string[] = [];
-  for (const m of stripComments(source).matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+  for (const m of stripComments(source).matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*,?\s*\)/g)) {
     if (m[1] !== undefined) out.push(m[1]);
   }
   return out;
@@ -149,15 +188,15 @@ export function checkLibraryClosure(input: GuardInput): string[] {
       continue;
     }
     if (SKIPPED_FOR_LITERALS.has(file)) continue;
-    for (const literal of stringLiterals(input.host.read(file))) {
-      if (editorKeys.has(literal)) {
+    for (const { text, line, exemptIcons } of literalsByLine(input.host.read(file))) {
+      if (editorKeys.has(text)) {
         errors.push(
-          `${file}: string key "${literal}" is editor-only (src/ui/strings/editor.ts) but this file is library code; move the key to en.ts.`,
+          `${file}:${String(line)}: string key "${text}" is editor-only (src/ui/strings/editor.ts) but this file is library code; move the key to en.ts.`,
         );
       }
-      if (editorIcons.has(literal)) {
+      if (editorIcons.has(text) && !exemptIcons) {
         errors.push(
-          `${file}: icon "${literal}" is editor-only (src/ui/icons/editorIcons.ts) but this file is library code; move it to CORE_ICON_MAP in Icon.tsx.`,
+          `${file}:${String(line)}: icon "${text}" is editor-only (src/ui/icons/editorIcons.ts) but this file is library code. Either move the icon to CORE_ICON_MAP in Icon.tsx if a library route renders it, or, if the string is not an icon name, add a "// ${NOT_AN_ICON_MARKER}" comment on that line or the line above.`,
         );
       }
     }
@@ -168,7 +207,7 @@ export function checkLibraryClosure(input: GuardInput): string[] {
 export interface LazyTarget {
   readonly target: string;
   readonly usesEditorCatalogue: boolean;
-  /** The chunk's own closure, or the lazy chunk that imports it, contains `registerEditor.ts`. */
+  /** The chunk's OWN static closure contains `registerEditor.ts` (never inherited from the importing chunk). */
   readonly registers: boolean;
 }
 
@@ -177,38 +216,41 @@ function usesEditorLiteral(input: GuardInput, file: string): boolean {
   if (SKIPPED_FOR_LITERALS.has(file) || file === REGISTER_FILE) return false;
   const editorKeys = new Set(input.editorKeys);
   const editorIcons = new Set(input.editorIcons);
-  for (const literal of stringLiterals(input.host.read(file))) {
-    if (editorKeys.has(literal) || editorIcons.has(literal)) return true;
+  for (const { text, exemptIcons } of literalsByLine(input.host.read(file))) {
+    if (editorKeys.has(text) || (editorIcons.has(text) && !exemptIcons)) return true;
   }
   return false;
 }
 
 /**
- * Guard 5 data: every `import()` target reachable from the initial closure (following lazy chunks into further lazy
- * chunks; a chunk loaded from one that registered the catalogues is covered by it).
+ * Guard 5 data: every `import()` target reachable from the initial closure. A chunk counts as registered only when
+ * its OWN static closure contains `registerEditor.ts`; registration is never inherited from the importing chunk
+ * (a shared chunk can also be opened from a route that never registered). The walk explores the children of
+ * unregistered chunks only: a registering chunk's children load after it, so its own registration covers them
+ * only when they are reached through it, and a diamond through another route is found from that route.
  */
 export function lazyTargets(input: GuardInput): LazyTarget[] {
   const rows = new Map<string, LazyTarget>();
-  const queue: { file: string; parentRegisters: boolean }[] = [];
-  const dynamicFrom = (files: Iterable<string>, parentRegisters: boolean): void => {
+  const queue: string[] = [];
+  const dynamicFrom = (files: Iterable<string>): void => {
     for (const file of files) {
       for (const specifier of dynamicImportSpecifiers(input.host.read(file))) {
         const target = resolveImport(input.host, file, specifier);
-        if (target !== null) queue.push({ file: target, parentRegisters });
+        if (target !== null) queue.push(target);
       }
     }
   };
-  dynamicFrom(input.closure, false);
-  for (const { file, parentRegisters } of queue) {
+  dynamicFrom(input.closure);
+  for (const file of queue) {
     if (rows.has(file)) continue;
     const closure = staticClosure(input.host, [file]);
-    const registers = parentRegisters || closure.has(REGISTER_FILE);
+    const registers = closure.has(REGISTER_FILE);
     rows.set(file, {
       target: file,
       usesEditorCatalogue: [...closure].some((f) => usesEditorLiteral(input, f)),
       registers,
     });
-    dynamicFrom(closure, registers);
+    if (!registers) dynamicFrom(closure);
   }
   return [...rows.values()];
 }
@@ -235,12 +277,24 @@ export function checkCatalogueKeys(input: GuardInput): string[] {
       errors.push(`icon "${key}" is in both CORE_ICON_MAP and EDITOR_ICON_MAP.`);
   }
   const known = new Set([...core, ...editor]);
-  const callRe = /\b(?:t|tPlural)\(\s*['"]([a-zA-Z0-9]+\.[^'"]+)['"]/g;
+  const callRe = /\bt\(\s*['"]([a-zA-Z0-9]+\.[^'"]+)['"]/g;
+  const pluralRe = /\btPlural\(\s*[^,]+,\s*\{([^}]*)\}/g;
+  const formRe = /\b(?:zero|one|other)\s*:\s*['"]([^'"]+)['"]/g;
   for (const file of input.allSourceFiles) {
-    for (const m of stripComments(input.host.read(file)).matchAll(callRe)) {
+    const code = stripComments(input.host.read(file));
+    for (const m of code.matchAll(callRe)) {
       const key = m[1];
       if (key !== undefined && !known.has(key)) {
         errors.push(`${file}: t("${key}") is in neither en.ts nor editor.ts.`);
+      }
+    }
+    // Limit: only inline forms objects are read; a named constant passed to tPlural (none exists today) is not.
+    for (const m of code.matchAll(pluralRe)) {
+      for (const f of (m[1] ?? '').matchAll(formRe)) {
+        const key = f[1];
+        if (key !== undefined && !known.has(key)) {
+          errors.push(`${file}: tPlural form "${key}" is in neither en.ts nor editor.ts.`);
+        }
       }
     }
   }
@@ -440,31 +494,96 @@ describe('catalogue guard helpers', () => {
     ).toEqual(['./lazy', '@/b']);
   });
 
-  it('lazyTargets and checkLazyTargets flag a lazy chunk that uses editor keys without registering', () => {
-    const lazyFiles = new Map<string, string>([
-      ['src/main.tsx', "void import('./lazy'); void import('./ok'); void import('./covered');"],
-      ['src/lazy.ts', "export const k = 'editor.only';"],
-      ['src/ok.ts', "import './reg'; export const k = 'editor.only';"],
-      ['src/reg.ts', "import '@/ui/strings/registerEditor'; export {};"],
-      ['src/ui/strings/registerEditor.ts', 'export {};'],
-      ['src/covered.ts', "import './ok'; void import('./nested');"],
-      ['src/nested.ts', "export const k = 'eraser';"],
-    ]);
-    const lazyHost: SourceHost = {
-      read: (f) => lazyFiles.get(f) ?? '',
-      exists: (f) => lazyFiles.has(f),
-    };
-    const lazyInput: GuardInput = { ...base, host: lazyHost, closure: new Set(['src/main.tsx']) };
-    const rows = lazyTargets(lazyInput);
-    expect(rows.map((r) => [r.target, r.usesEditorCatalogue, r.registers])).toEqual([
+  const mk = (m: Record<string, string>): GuardInput => ({
+    ...base,
+    host: { read: (f) => m[f] ?? '', exists: (f) => f in m },
+    closure: new Set(['src/main.tsx']),
+  });
+  const REG = { 'src/ui/strings/registerEditor.ts': 'export {};' };
+
+  it('lazyTargets flags a chunk that uses editor keys without its own registration', () => {
+    const input = mk({
+      'src/main.tsx': "void import('./lazy'); void import('./ok'); void import('./covered');",
+      'src/lazy.ts': "export const k = 'editor.only';",
+      'src/ok.ts': "import './reg'; export const k = 'editor.only';",
+      'src/reg.ts': "import '@/ui/strings/registerEditor'; export {};",
+      ...REG,
+      'src/covered.ts': "import './ok'; void import('./nested');",
+      'src/nested.ts': "export const k = 'eraser';",
+    });
+    expect(lazyTargets(input).map((r) => [r.target, r.usesEditorCatalogue, r.registers])).toEqual([
       ['src/lazy.ts', true, false],
       ['src/ok.ts', true, true],
       ['src/covered.ts', true, true],
-      ['src/nested.ts', true, true],
     ]);
-    const errors = checkLazyTargets(lazyInput);
+    const errors = checkLazyTargets(input);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('src/lazy.ts');
+  });
+
+  it('P9: a shared chunk reached through the editor and through a non-registering route fails', () => {
+    const input = mk({
+      'src/main.tsx': "void import('./editor'); void import('./route');",
+      'src/editor.ts': "import '@/ui/strings/registerEditor'; void import('./shared');",
+      'src/route.ts': "void import('./shared');",
+      'src/shared.ts': "export const k = 'editor.only';",
+      ...REG,
+    });
+    const errors = checkLazyTargets(input);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('src/shared.ts');
+  });
+
+  it('a chunk reached only through the editor passes', () => {
+    const input = mk({
+      'src/main.tsx': "void import('./editor');",
+      'src/editor.ts': "import '@/ui/strings/registerEditor'; void import('./shared');",
+      'src/shared.ts': "export const k = 'editor.only';",
+      ...REG,
+    });
+    expect(checkLazyTargets(input)).toEqual([]);
+  });
+
+  it('P6b: the not-an-icon marker exempts icon names on its line or the next, never string keys', () => {
+    const run = (src: string): string[] =>
+      checkLibraryClosure({
+        ...base,
+        host: { read: (f) => (f === 'src/s.ts' ? src : ''), exists: () => true },
+        closure: new Set(['src/s.ts']),
+      });
+    expect(run("const a = 'eraser';")).toHaveLength(1);
+    expect(run("const a = 'eraser'; // catalogue-guard: not-an-icon")).toEqual([]);
+    expect(run("// catalogue-guard: not-an-icon\nconst a = 'eraser';")).toEqual([]);
+    expect(run("// catalogue-guard: not-an-icon\n\nconst a = 'eraser';")).toHaveLength(1);
+    expect(
+      run("const a = ['eraser', 'editor.only']; // catalogue-guard: not-an-icon"),
+    ).toHaveLength(1);
+    const msg = run("const a = 'eraser';")[0] ?? '';
+    expect(msg).toContain('CORE_ICON_MAP');
+    expect(msg).toContain('catalogue-guard: not-an-icon');
+  });
+
+  it('P10: type-only clauses are not edges, mixed clauses are, trailing comma import() is read', () => {
+    expect(staticImportSpecifiers("import { type A, type B } from './a';")).toEqual([]);
+    expect(staticImportSpecifiers("export { type A } from './a';")).toEqual([]);
+    expect(staticImportSpecifiers("import { type A, B } from './a';")).toEqual(['./a']);
+    expect(staticImportSpecifiers("import D, { type A } from './a';")).toEqual(['./a']);
+    expect(staticImportSpecifiers("import * as N from './a';")).toEqual(['./a']);
+    expect(staticImportSpecifiers("import {} from './a';")).toEqual(['./a']);
+    expect(dynamicImportSpecifiers("void import('./x',);")).toEqual(['./x']);
+  });
+
+  it('P5: an unknown tPlural form key fails and a known one passes', () => {
+    const run = (src: string): string[] =>
+      checkCatalogueKeys({
+        ...base,
+        host: { read: () => src, exists: () => true },
+        allSourceFiles: ['src/x.ts'],
+      });
+    expect(run("tPlural(n, { one: 'core.one', other: 'core.one' });")).toEqual([]);
+    expect(run("tPlural(n, { one: 'core.one', other: 'nope.missing' });")).toEqual([
+      'src/x.ts: tPlural form "nope.missing" is in neither en.ts nor editor.ts.',
+    ]);
   });
 
   it('passes a clean input', () => {
