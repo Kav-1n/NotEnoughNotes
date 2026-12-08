@@ -7,7 +7,7 @@ import { createCameraModel } from '../camera/camera';
 import { SMOOTH_SCROLL_MS, ZOOM_QUANTUM } from '../camera/constants';
 import { createDiagnostics } from '../diagnostics/diagnostics';
 import { installGestures } from '../gestures';
-import { createEngineHistory } from '../history/engineHistory';
+import { createEngineHistory, routeHistory } from '../history/engineHistory';
 import { resolveInputConfig } from '../input/config';
 import { minimalPanPinch } from '../input/minimalPanPinch';
 import { createRouter, type Router, type RawPointerEvent } from '../input/router';
@@ -111,6 +111,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   let layout = computeLayout([]);
   let origin = { left: 0, top: 0 };
   let wanted: readonly string[] = [];
+  let lastCurrentId: string | null = null;
   let destroyed = false;
   let mounted = false;
   let notebookOpened = false;
@@ -344,24 +345,50 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     onChange: () => {
       emit('history');
     },
-    restore(entry) {
-      if (entry.camera?.pageId === entry.pageId) camera.restore(entry.camera);
-      else if (entry.pageId) pages.scrollToPage(entry.pageId);
-      else if (entry.camera) camera.restore(entry.camera);
-      selection.restore(entry.selection);
+    restore(target) {
+      if (target.pageId !== null) revealForHistory(target.pageId, target.camera);
+      selection.restore(target.selection);
     },
   });
-  let pageUnavailable = false;
+  /** `engine.history` and the history every tool, install and extension sees (ruling 6.4). */
+  const routedHistory = routeHistory(history, engineHistory);
+  /**
+   * Undo/redo never change zoom or `fitWidth` (ADR-0003 §7, ARCH §7.3; B1b-fix ruling 6.2). While any part of the
+   * entry's page is on screen the camera stays; otherwise it jumps, at the current zoom, to the stored camera's top
+   * when that camera belongs to the page, else to the page's top (and, if the page is beside the view, its left).
+   */
+  function revealForHistory(pageId: string, stored: CameraState | null): void {
+    const rect = layout.get(pageId)?.rect;
+    if (rect === undefined) return;
+    const { width, height } = cameraModel.viewport();
+    const a = cameraModel.toWorld({ x: 0, y: 0 });
+    const b = cameraModel.toWorld({ x: width, y: height });
+    const offX = rect.x + rect.w <= a.x || rect.x >= b.x;
+    const offY = rect.y + rect.h <= a.y || rect.y >= b.y;
+    if (!offX && !offY) return;
+    const own = stored?.pageId === pageId ? stored : null;
+    cameraModel.scrollTo(
+      {
+        ...(offX ? { x: rect.x + (own?.xPt ?? 0) } : {}),
+        y: offY ? rect.y + (own?.topPt ?? 0) : a.y,
+      },
+      0,
+      now(),
+    );
+    requestFrame();
+  }
+  /**
+   * Pages a drawing contact was refused on because their document is not open (B1b-fix ruling 8). The notice
+   * (`status.pageUnavailable`) shows while one is left; each leaves the set when it opens or leaves the screen.
+   */
+  const unavailablePages = new Set<string>();
   let writesRefused = false;
   const pageDocs = createPageDocs({
     docs,
     model,
     history,
     onOpened(pageId, page) {
-      if (pageUnavailable) {
-        pageUnavailable = false;
-        emit('status');
-      }
+      unavailablePages.delete(pageId);
       views.set(
         pageId,
         createPageView({
@@ -465,7 +492,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
           readOnly: readOnly(),
           localEditCount,
           decodeFailures: [...views.values()].reduce((n, v) => n + v.index.decodeFailures, 0),
-          pageUnavailable,
+          pageUnavailable: unavailablePages.size > 0,
         });
         break;
     }
@@ -516,7 +543,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     hit,
     overlay,
     wet,
-    history,
+    history: routedHistory,
     strings,
     ids: deps.ids,
     hlc: deps.hlc,
@@ -638,7 +665,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     const { width, height, dpr } = cameraModel.viewport();
     const top = cameraModel.toWorld({ x: 0, y: 0 });
     const bottom = cameraModel.toWorld({ x: width, y: height });
-    const fallback = current()?.index ?? 0;
+    const currentPage = current();
+    const fallback = currentPage?.index ?? 0;
     const [first, last] = layout.rangeForRows(top.y, bottom.y) ?? [fallback, fallback];
     const next = layout.pages
       .slice(Math.max(0, first - OPEN_PAGES), last + OPEN_PAGES + 1)
@@ -646,6 +674,20 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     if (next.length !== wanted.length || next.some((id, i) => id !== wanted[i])) {
       wanted = next;
       pageDocs.setWanted(wanted);
+    }
+    // A page that failed to open retries when it becomes current (B1b-fix ruling 8).
+    const currentId = currentPage?.id ?? null;
+    if (currentId !== lastCurrentId) {
+      lastCurrentId = currentId;
+      if (currentId !== null) pageDocs.retry(currentId);
+    }
+    if (unavailablePages.size > 0) {
+      const before = unavailablePages.size;
+      for (const id of unavailablePages) {
+        const index = layout.get(id)?.index;
+        if (index === undefined || index < first || index > last) unavailablePages.delete(id);
+      }
+      if (unavailablePages.size !== before) emit('status');
     }
     const pageTiles: TilePageView[] = [];
     let needsPrefetch = false;
@@ -868,7 +910,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     const shared = {
       tools: toolsApi,
       actions,
-      history,
+      history: routedHistory,
       hit,
       overlay,
       camera,
@@ -937,14 +979,19 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       host: {
         tool: () => (readOnly() || history.busy ? null : activeTool),
         interceptor: () => (readOnly() || history.busy ? null : interceptor),
-        ownerAt: (x, y) => {
+        ownerAt: (x, y, draws = false) => {
           const owner = pages.pageAt({ x, y });
           if (owner === null || readOnly() || pageDocs.get(owner.pageId) !== null) return owner;
           // The page document is not open: refuse the contact before any ink is drawn (never drop a stroke silently).
-          if (!pageUnavailable) {
-            pageUnavailable = true;
-            deps.announce(deps.strings.pageUnavailable);
-            emit('status');
+          // Only a contact that would draw or claim gets the notice, and a failed page retries now (ruling 8).
+          if (draws) {
+            pageDocs.retry(owner.pageId);
+            const first = unavailablePages.size === 0;
+            unavailablePages.add(owner.pageId);
+            if (first) {
+              deps.announce(deps.strings.pageUnavailable);
+              emit('status');
+            }
           }
           return null;
         },
@@ -982,8 +1029,11 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
             dom.world.style.willChange = 'transform';
             cameraModel.stopAnimation();
           },
+          // The router speaks in content direction (content follows the fingers and the cursor); the camera model
+          // moves the camera, so drags and flings are negated here (B1b-fix ruling 5.1). Wheel scrolling below
+          // keeps the platform direction.
           dragBy(x, y) {
-            cameraModel.dragBy(x, y);
+            cameraModel.dragBy(-x, -y);
             requestFrame();
           },
           zoomAt: (factor, x, y) => {
@@ -991,7 +1041,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
           },
           release(x, y) {
             dom.world.style.willChange = '';
-            cameraModel.release(x, y, now());
+            cameraModel.release(-x, -y, now());
             requestFrame();
           },
           scrollBy: (x, y) => {
@@ -1161,6 +1211,9 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     exclusions.clear();
     const closingDocs = pageDocs.destroy();
     tiles.destroy();
+    // The highlighter scratch (512 × 512) and the pool's released canvases go with the engine (ruling 12).
+    renderer.destroy();
+    pool.destroy();
     for (const instance of backgroundByKind.values()) instance.destroy();
     backgroundByKind.clear();
     engineHistory.destroy();
@@ -1180,7 +1233,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   const engine: Engine = {
     mount: () => (mountPromise ??= mount()),
     destroy: () => (destroyPromise ??= destroy()),
-    history,
+    history: routedHistory,
     subscribe: (topic, cb) =>
       signals.subscribe((changed) => {
         if (topic === changed) cb();

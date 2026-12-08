@@ -4,6 +4,7 @@ import type { PageAt, PointerClaim, PointerInterceptor, Tool, ToolPointer } from
 import { resolveInputConfig } from './config';
 import type {
   GestureConfig,
+  GestureRecognizer,
   PalmContactEvent,
   PalmHooks,
   PalmShield,
@@ -128,6 +129,36 @@ function claimSpy(): {
   };
 }
 
+interface FakeShield {
+  shield: PalmShield;
+  hooks: () => PalmHooks;
+  seen: PalmContactEvent[];
+}
+
+function fakeShield(verdicts: (e: PalmContactEvent) => PalmVerdict): FakeShield {
+  let hooks: PalmHooks | null = null;
+  const seen: PalmContactEvent[] = [];
+  return {
+    shield: {
+      see: (e) => {
+        seen.push(e);
+        return verdicts(e);
+      },
+      connect: (h) => {
+        hooks = h;
+        return () => {
+          hooks = null;
+        };
+      },
+    },
+    hooks: () => {
+      if (hooks === null) throw new Error('not connected');
+      return hooks;
+    },
+    seen,
+  };
+}
+
 interface Rig {
   viewport: HTMLElement;
   router: Router;
@@ -157,6 +188,7 @@ function makeRig(
     palm?: PalmShield | null;
     caps?: { coalescedEvents?: boolean; predictedEvents?: boolean };
     config?: GestureConfig;
+    recognizer?: GestureRecognizer;
   } = {},
 ): Rig {
   const viewport = document.createElement('div');
@@ -228,7 +260,7 @@ function makeRig(
       },
     },
     host,
-    recognizer: minimalPanPinch,
+    recognizer: opts.recognizer ?? minimalPanPinch,
     palm: opts.palm ?? null,
   });
   return {
@@ -580,34 +612,6 @@ describe('router: interceptor and palm shield', () => {
     expect(rig.router.liveTokens).toBe(0);
   });
 
-  function fakeShield(verdicts: (e: PalmContactEvent) => PalmVerdict): {
-    shield: PalmShield;
-    hooks: () => PalmHooks;
-    seen: PalmContactEvent[];
-  } {
-    let hooks: PalmHooks | null = null;
-    const seen: PalmContactEvent[] = [];
-    return {
-      shield: {
-        see: (e) => {
-          seen.push(e);
-          return verdicts(e);
-        },
-        connect: (h) => {
-          hooks = h;
-          return () => {
-            hooks = null;
-          };
-        },
-      },
-      hooks: () => {
-        if (hooks === null) throw new Error('not connected');
-        return hooks;
-      },
-      seen,
-    };
-  }
-
   it('a held 1-finger touch reaches the interceptor only after release, replayed in timestamp order', () => {
     const palm = fakeShield((e) =>
       e.pointerType === 'touch' && e.kind === 'down' ? 'hold' : 'pass',
@@ -732,11 +736,21 @@ describe('router: touch, wheel and mouse', () => {
     firePointer(rig.viewport, 'pointermove', { ...t2, clientX: 200, clientY: 180, timeStamp: 31 });
     expect(rig.cam.begin).toHaveBeenCalledTimes(1);
     firePointer(rig.viewport, 'pointermove', { ...t2, clientX: 260, clientY: 180, timeStamp: 40 });
-    expect(rig.cam.zoomAt).toHaveBeenCalled();
+    // Zoom unlocks on the second consecutive move past the pinch slop and zooms from the next one (B1b-fix 5.2).
+    firePointer(rig.viewport, 'pointermove', { ...t2, clientX: 300, clientY: 180, timeStamp: 41 });
+    expect(rig.cam.zoomAt).not.toHaveBeenCalled();
+    firePointer(rig.viewport, 'pointermove', { ...t1, clientX: 60, clientY: 180, timeStamp: 42 });
+    expect(rig.cam.zoomAt).toHaveBeenCalledTimes(1);
+    expect(rig.cam.zoomAt.mock.calls[0]?.[0]).toBeCloseTo(240 / 200, 9);
     expect(rig.cam.dragBy).toHaveBeenCalled();
     firePointer(rig.viewport, 'pointerup', { ...t1, timeStamp: 50 });
     expect(rig.cam.release).toHaveBeenCalled();
-    expect(rig.begin).not.toHaveBeenCalled();
+    // Gesture contacts hold scheduler tokens too (E4; B1b-fix ruling 7.2).
+    expect(rig.begin).toHaveBeenCalledTimes(2);
+    expect(rig.router.liveTokens).toBe(1);
+    firePointer(rig.viewport, 'pointerup', { ...t2, timeStamp: 60 });
+    expect(rig.router.liveTokens).toBe(0);
+    expect(rig.released).toEqual([1, 2]);
   });
 
   it('wheel scrolls, ctrl-wheel zooms around the pointer', () => {
@@ -831,5 +845,379 @@ describe('router: touch, wheel and mouse', () => {
     rig.router.inject({ ...base, kind: 'up', t: 100 });
     expect(rig.spy.down).toHaveBeenCalledTimes(1);
     expect(rig.spy.up).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('router: input routing hardening (B1b-fix ruling 7)', () => {
+  const t1 = { pointerId: 11, pointerType: 'touch' as const };
+  const t2 = { pointerId: 12, pointerType: 'touch' as const };
+  /** EditorChrome stand-in: a sibling of the viewport, outside it. */
+  let chrome: HTMLElement;
+
+  function setup(opts: Parameters<typeof makeRig>[0] = {}): void {
+    rig = makeRig(opts);
+    chrome = document.createElement('header');
+    document.body.append(chrome);
+  }
+
+  /** Two fingers down on the viewport and panning up. */
+  function twoFingerPan(t0: number): void {
+    firePointer(rig.viewport, 'pointerdown', { ...t1, clientX: 100, clientY: 300, timeStamp: t0 });
+    firePointer(rig.viewport, 'pointerdown', {
+      ...t2,
+      clientX: 200,
+      clientY: 300,
+      timeStamp: t0 + 1,
+    });
+    firePointer(rig.viewport, 'pointermove', {
+      ...t1,
+      clientX: 100,
+      clientY: 260,
+      timeStamp: t0 + 10,
+    });
+    firePointer(rig.viewport, 'pointermove', {
+      ...t2,
+      clientX: 200,
+      clientY: 260,
+      timeStamp: t0 + 11,
+    });
+  }
+
+  it('a touch that moves and lifts over the chrome ends, and the next two-finger pan works', () => {
+    setup();
+    twoFingerPan(0);
+    expect(rig.cam.begin).toHaveBeenCalledTimes(1);
+    firePointer(chrome, 'pointermove', { ...t2, clientX: 200, clientY: 240, timeStamp: 20 });
+    expect(rig.cam.dragBy).toHaveBeenLastCalledWith(0, -10);
+    firePointer(rig.viewport, 'pointerup', { ...t1, timeStamp: 30 });
+    firePointer(chrome, 'pointerup', { ...t2, timeStamp: 31 });
+    expect(rig.router.liveTokens).toBe(0);
+    twoFingerPan(100);
+    expect(rig.cam.begin).toHaveBeenCalledTimes(2);
+    firePointer(rig.viewport, 'pointerup', { ...t1, timeStamp: 130 });
+    firePointer(rig.viewport, 'pointerup', { ...t2, timeStamp: 131 });
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('a cancel over the chrome ends the contact too', () => {
+    setup();
+    twoFingerPan(0);
+    firePointer(chrome, 'pointercancel', { ...t1, timeStamp: 20 });
+    firePointer(chrome, 'pointercancel', { ...t2, timeStamp: 21 });
+    expect(rig.cam.release).toHaveBeenCalledTimes(1);
+    expect(rig.router.liveTokens).toBe(0);
+    twoFingerPan(100);
+    expect(rig.cam.begin).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles each event once, whether it lands on the viewport or outside it', () => {
+    setup();
+    firePointer(rig.viewport, 'pointerdown', { timeStamp: 0 });
+    firePointer(rig.viewport, 'pointermove', { clientX: 110, timeStamp: 10 });
+    firePointer(chrome, 'pointermove', { clientX: 120, timeStamp: 20 });
+    expect(rig.spy.move.mock.calls.map((call) => call[0].client.x)).toEqual([110, 120]);
+    firePointer(rig.viewport, 'pointerup', { clientX: 120, timeStamp: 30 });
+    expect(rig.spy.up).toHaveBeenCalledTimes(1);
+    // Once the contact is gone, events for its id outside the viewport reach nothing.
+    firePointer(chrome, 'pointermove', { clientX: 130, timeStamp: 40 });
+    firePointer(chrome, 'pointerup', { timeStamp: 50 });
+    expect(rig.spy.move).toHaveBeenCalledTimes(2);
+    expect(rig.spy.up).toHaveBeenCalledTimes(1);
+    expect(rig.spy.hover).not.toHaveBeenCalled();
+  });
+
+  it('listens on the window only while a contact is down, and not after destroy', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    try {
+      setup();
+      const pointerCalls = (spy: typeof add): unknown[][] =>
+        spy.mock.calls.filter((call) => call[0].startsWith('pointer'));
+      const types = ['pointermove', 'pointerup', 'pointercancel'];
+      expect(pointerCalls(add)).toEqual([]);
+      firePointer(rig.viewport, 'pointerdown', { ...t1, timeStamp: 0 });
+      firePointer(rig.viewport, 'pointerdown', { ...t2, clientX: 200, timeStamp: 1 });
+      expect(pointerCalls(add).map((call) => call[0])).toEqual(types);
+      expect(pointerCalls(add).every((call) => call[2] === true)).toBe(true);
+      firePointer(rig.viewport, 'pointerup', { ...t1, timeStamp: 10 });
+      expect(pointerCalls(remove)).toEqual([]);
+      firePointer(rig.viewport, 'pointerup', { ...t2, timeStamp: 11 });
+      expect(pointerCalls(remove).map((call) => call[0])).toEqual(types);
+      penStroke(rig, 100);
+      expect(pointerCalls(add)).toHaveLength(6);
+      rig.router.destroy();
+      expect(pointerCalls(remove)).toHaveLength(6);
+      firePointer(rig.viewport, 'pointerdown', { pointerId: 9, timeStamp: 500 });
+      expect(pointerCalls(add)).toHaveLength(6);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
+  it('every contact that is not a palm holds a token, released on lift, cancel and reclassify', () => {
+    setup();
+    firePointer(rig.viewport, 'pointerdown', { ...t1, timeStamp: 0 });
+    firePointer(rig.viewport, 'pointerdown', { ...t2, clientX: 200, timeStamp: 1 });
+    expect(rig.router.liveTokens).toBe(2);
+    firePointer(rig.viewport, 'pointerup', { ...t1, timeStamp: 10 });
+    firePointer(rig.viewport, 'pointercancel', { ...t2, timeStamp: 11 });
+    expect(rig.router.liveTokens).toBe(0);
+    firePointer(rig.viewport, 'pointerdown', { ...t1, timeStamp: 20 });
+    expect(rig.router.liveTokens).toBe(1);
+    rig.router.reclassifyAsPalm(t1.pointerId);
+    expect(rig.router.liveTokens).toBe(0);
+    firePointer(rig.viewport, 'pointerup', { ...t1, timeStamp: 30 });
+    const m = { pointerId: 2, pointerType: 'mouse' as const };
+    firePointer(rig.viewport, 'pointerdown', { ...m, button: 1, timeStamp: 40 });
+    expect(rig.router.liveTokens).toBe(1);
+    firePointer(rig.viewport, 'pointerup', { ...m, button: 1, timeStamp: 50 });
+    expect(rig.router.liveTokens).toBe(0);
+    rig.router.setSpacePanActive(true);
+    firePointer(rig.viewport, 'pointerdown', { timeStamp: 60 });
+    expect(rig.router.liveTokens).toBe(1);
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 70 });
+    expect(rig.router.liveTokens).toBe(0);
+    expect(rig.begin).toHaveBeenCalledTimes(5);
+    expect(rig.released).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('a held touch holds a token until the shield rejects it or releases it', () => {
+    const palm = fakeShield((e) =>
+      e.pointerType === 'touch' && e.kind === 'down' ? 'hold' : 'pass',
+    );
+    setup({ palm: palm.shield });
+    firePointer(rig.viewport, 'pointerdown', { ...t1, timeStamp: 0 });
+    expect(rig.router.liveTokens).toBe(1);
+    palm.hooks().reject(t1.pointerId);
+    expect(rig.router.liveTokens).toBe(0);
+    firePointer(rig.viewport, 'pointerup', { ...t1, timeStamp: 10 });
+    firePointer(rig.viewport, 'pointerdown', { ...t2, timeStamp: 20 });
+    palm.hooks().release(t2.pointerId);
+    // The replayed down routes it as a gesture contact, which holds one token.
+    expect(rig.router.liveTokens).toBe(1);
+    firePointer(rig.viewport, 'pointerup', { ...t2, timeStamp: 30 });
+    expect(rig.router.liveTokens).toBe(0);
+    expect(rig.released).toHaveLength(rig.begin.mock.calls.length);
+  });
+
+  it('a gesture contact handed to no tool releases its token', () => {
+    const claimOnDown: GestureRecognizer<null> = {
+      initial: () => null,
+      step: (state, input) => ({
+        state,
+        effects: input.kind === 'down' ? [{ kind: 'claimTool', id: input.id }] : [],
+      }),
+    };
+    setup({ recognizer: claimOnDown });
+    rig.host.tool = () => null;
+    firePointer(rig.viewport, 'pointerdown', { ...t1, timeStamp: 0 });
+    expect(rig.begin).toHaveBeenCalledTimes(1);
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('a rejected palm resting on the glass leaves a one-finger tap to the focused editable (T4)', () => {
+    const palm = fakeShield((e) => (e.pointerId === 20 ? 'reject' : 'pass'));
+    setup({ palm: palm.shield });
+    const layer = document.createElement('div');
+    layer.className = 'text-layer';
+    const editable = document.createElement('div');
+    editable.setAttribute('contenteditable', 'true');
+    editable.tabIndex = 0;
+    layer.append(editable);
+    rig.viewport.append(layer);
+    editable.focus();
+    const palmTouch = { pointerId: 20, pointerType: 'touch' as const };
+    const tap = { pointerId: 21, pointerType: 'touch' as const, target: editable };
+    firePointer(rig.viewport, 'pointerdown', { ...palmTouch, clientX: 400, timeStamp: 0 });
+    firePointer(rig.viewport, 'pointerdown', { ...tap, timeStamp: 10 });
+    firePointer(rig.viewport, 'pointerup', { ...tap, timeStamp: 20 });
+    expect(palm.seen.map((e) => e.pointerId)).toEqual([20]);
+    expect(rig.begin).not.toHaveBeenCalled();
+  });
+
+  it('a reject verdict on move reclassifies the contact as a palm and stops its moves', () => {
+    let rejectMoves = false;
+    const palm = fakeShield((e) => (rejectMoves && e.kind === 'move' ? 'reject' : 'pass'));
+    setup({ palm: palm.shield });
+    const c = claimSpy();
+    rig.setInterceptor(() => c.claim);
+    const touch = { pointerId: 5, pointerType: 'touch' as const };
+    firePointer(rig.viewport, 'pointerdown', { ...touch, timeStamp: 0 });
+    firePointer(rig.viewport, 'pointermove', { ...touch, clientX: 110, timeStamp: 100 });
+    expect(c.move).toHaveBeenCalledTimes(1);
+    expect(rig.router.liveTokens).toBe(1);
+    rejectMoves = true;
+    firePointer(rig.viewport, 'pointermove', { ...touch, clientX: 120, timeStamp: 110 });
+    rejectMoves = false;
+    firePointer(rig.viewport, 'pointermove', { ...touch, clientX: 130, timeStamp: 120 });
+    firePointer(rig.viewport, 'pointerup', { ...touch, timeStamp: 130 });
+    expect(c.move).toHaveBeenCalledTimes(1);
+    expect(c.cancel).toHaveBeenCalledTimes(1);
+    expect(c.cancel.mock.calls[0]?.[1]).toBe('palm');
+    expect(c.up).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('a reject verdict on move rejects a held contact and drops its buffer', () => {
+    let rejectMoves = false;
+    const palm = fakeShield((e) => {
+      if (e.pointerType === 'touch' && e.kind === 'down') return 'hold';
+      return rejectMoves && e.kind === 'move' ? 'reject' : 'pass';
+    });
+    setup({ palm: palm.shield });
+    const c = claimSpy();
+    const asked = vi.fn((_p: ToolPointer) => c.claim);
+    rig.setInterceptor(asked);
+    const touch = { pointerId: 5, pointerType: 'touch' as const };
+    firePointer(rig.viewport, 'pointerdown', { ...touch, timeStamp: 0 });
+    expect(rig.router.liveTokens).toBe(1);
+    rejectMoves = true;
+    firePointer(rig.viewport, 'pointermove', { ...touch, clientX: 120, timeStamp: 10 });
+    expect(rig.router.liveTokens).toBe(0);
+    // A late release finds no held contact: nothing replays.
+    palm.hooks().release(touch.pointerId);
+    firePointer(rig.viewport, 'pointerup', { ...touch, timeStamp: 20 });
+    expect(asked).not.toHaveBeenCalled();
+    expect(c.move).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
+});
+
+describe('router: page owner intent (B1b-fix ruling 8)', () => {
+  beforeEach(() => {
+    rig = makeRig();
+  });
+
+  it('asks for the owner with draws only for a pen or primary mouse contact without space-pan', () => {
+    const ownerAt = vi.spyOn(rig.host, 'ownerAt');
+    const drawsFor = (fire: () => void): boolean | undefined => {
+      ownerAt.mockClear();
+      fire();
+      return ownerAt.mock.calls[0]?.[2];
+    };
+    expect(
+      drawsFor(() => {
+        penStroke(rig, 10);
+      }),
+    ).toBe(true);
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 20 });
+    const mouse = { pointerId: 2, pointerType: 'mouse' as const };
+    expect(
+      drawsFor(() => firePointer(rig.viewport, 'pointerdown', { ...mouse, timeStamp: 30 })),
+    ).toBe(true);
+    firePointer(rig.viewport, 'pointerup', { ...mouse, timeStamp: 40 });
+    expect(
+      drawsFor(() =>
+        firePointer(rig.viewport, 'pointerdown', { ...mouse, button: 1, timeStamp: 50 }),
+      ),
+    ).toBe(false);
+    firePointer(rig.viewport, 'pointerup', { ...mouse, button: 1, timeStamp: 60 });
+    expect(
+      drawsFor(() =>
+        firePointer(rig.viewport, 'pointerdown', { ...mouse, button: 2, timeStamp: 70 }),
+      ),
+    ).toBe(false);
+    firePointer(rig.viewport, 'pointerup', { ...mouse, button: 2, timeStamp: 80 });
+    const touch = { pointerId: 3, pointerType: 'touch' as const };
+    expect(
+      drawsFor(() => firePointer(rig.viewport, 'pointerdown', { ...touch, timeStamp: 900 })),
+    ).toBe(false);
+    firePointer(rig.viewport, 'pointerup', { ...touch, timeStamp: 910 });
+    rig.router.setSpacePanActive(true);
+    expect(
+      drawsFor(() => {
+        penStroke(rig, 1000);
+      }),
+    ).toBe(false);
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 1010 });
+    rig.router.setSpacePanActive(false);
+    expect(
+      drawsFor(() =>
+        firePointer(rig.viewport, 'pointermove', { buttons: 0, clientX: 40, timeStamp: 1100 }),
+      ),
+    ).toBeUndefined();
+    expect(ownerAt).toHaveBeenCalledTimes(1); // the hover asked without an intent
+  });
+});
+
+describe('router: a touch handed to the tool asks for its page with intent (B1b-fix ruling 17)', () => {
+  const touch = { pointerId: 11, pointerType: 'touch' as const };
+  /** Hands each touch to the tool on its down, as finger drawing or a long press would later. */
+  const claimOnDown: GestureRecognizer<null> = {
+    initial: () => null,
+    step: (state, input) => ({
+      state,
+      effects: input.kind === 'down' ? [{ kind: 'claimTool', id: input.id }] : [],
+    }),
+  };
+
+  /** Fires one event of the touch at client (`x`, `y`). */
+  function touchAt(type: string, x: number, y: number, t: number): void {
+    firePointer(rig.viewport, type, { ...touch, clientX: x, clientY: y, timeStamp: t });
+  }
+
+  beforeEach(() => {
+    rig = makeRig({ recognizer: claimOnDown });
+  });
+
+  it('over an unopened page raises pageUnavailable once and never reaches the tool', () => {
+    // The engine host's contract: a page that is not open owns nothing, and an ask with intent tells the user.
+    const pageUnavailable = vi.fn<() => void>();
+    const ownerAt = vi.fn((_x: number, _y: number, draws?: boolean): PageAt | null => {
+      if (draws === true) pageUnavailable();
+      return null;
+    });
+    rig.host.ownerAt = ownerAt;
+    touchAt('pointerdown', 120, 340, 0);
+    // The down asks without intent (a gesture touch); the claim asks with it.
+    expect(ownerAt.mock.calls).toEqual([
+      [120, 340, false],
+      [120, 340, true],
+    ]);
+    expect(rig.router.liveTokens).toBe(0);
+    touchAt('pointermove', 160, 380, 10);
+    touchAt('pointerup', 160, 380, 20);
+    expect(pageUnavailable).toHaveBeenCalledTimes(1);
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    expect(rig.spy.move).not.toHaveBeenCalled();
+    expect(rig.spy.up).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+    expect(rig.released).toHaveLength(rig.begin.mock.calls.length);
+  });
+
+  it('over an open page hands the tool the owner page', () => {
+    // The page opens between the down, asked without intent, and the claim, asked with it.
+    const ownerAt = vi.fn((x: number, y: number, draws?: boolean): PageAt | null =>
+      draws === true ? { pageId: 'p-open', at: { x: x / 2, y: y / 2 } } : null,
+    );
+    rig.host.ownerAt = ownerAt;
+    touchAt('pointerdown', 120, 340, 0);
+    expect(ownerAt).toHaveBeenLastCalledWith(120, 340, true);
+    expect(rig.spy.down).toHaveBeenCalledTimes(1);
+    expect(rig.spy.down.mock.calls[0]?.[0]).toMatchObject({
+      pointerId: 11,
+      pointerType: 'touch',
+      pageId: 'p-open',
+      at: { x: 60, y: 170 },
+      client: { x: 120, y: 340 },
+    });
+    touchAt('pointermove', 160, 380, 10);
+    touchAt('pointerup', 160, 380, 20);
+    expect(rig.spy.move.mock.calls[0]?.[0]).toMatchObject({ pageId: 'p-open' });
+    expect(rig.spy.up.mock.calls[0]?.[0]).toMatchObject({ pageId: 'p-open' });
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('drops a down-time pointer of another page, so the tool starts on the owner page', () => {
+    // An interceptor that claims nothing still builds the down-time pointer, on p1; by the claim, p2 owns the point.
+    rig.setInterceptor(() => null);
+    rig.host.ownerAt = (x, y, draws) => ({
+      pageId: draws === true ? 'p2' : 'p1',
+      at: { x: x / 2, y: y / 2 },
+    });
+    touchAt('pointerdown', 120, 340, 0);
+    expect(rig.spy.down).toHaveBeenCalledTimes(1);
+    expect(rig.spy.down.mock.calls[0]?.[0]).toMatchObject({ pageId: 'p2', at: { x: 60, y: 170 } });
   });
 });

@@ -264,6 +264,81 @@ export async function fingerDrag(
   );
 }
 
+export interface FingerFlingOptions extends FingerContactOptions {
+  /** Moves per finger (default 10). */
+  readonly steps?: number;
+  /** Milliseconds between two moves of one finger (default 8, a 120 Hz touch rate). */
+  readonly stepMs?: number;
+}
+
+/**
+ * Drags 1–4 fingers by `(delta.x, delta.y)` with one finger moving per event, as touch hardware delivers a
+ * multi-finger drag, then lifts them at full speed (a fling). Every event carries a deterministic `timeStamp`, ending
+ * just before the dispatch, so the release velocity is `delta / (steps × stepMs)` however slowly the browser runs.
+ */
+export async function fingerFling(
+  target: Locator,
+  startPoints: readonly TouchPoint[],
+  delta: TouchPoint,
+  options: FingerFlingOptions = {},
+): Promise<void> {
+  const contacts = await resolveContacts(target, startPoints, options);
+  const steps = Math.max(1, options.steps ?? 10);
+  const stepMs = Math.max(1, options.stepMs ?? 8);
+
+  await target.evaluate(
+    (
+      el,
+      p: { list: SerializedContact[]; dx: number; dy: number; steps: number; stepMs: number },
+    ) => {
+      const g = globalThis as unknown as {
+        PointerEvent: new (type: string, init?: Record<string, unknown>) => object;
+        performance: { now(): number };
+      };
+      const targetEl = el as unknown as { dispatchEvent: (ev: unknown) => boolean };
+      // Timestamps run from `base` to just before now, in the event clock (`performance.now()`).
+      const base = g.performance.now() - (p.steps + 2) * p.stepMs;
+      const emit = (
+        type: string,
+        c: SerializedContact,
+        f: number,
+        buttons: number,
+        timeStamp: number,
+      ): void => {
+        const ev = new g.PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          pointerId: c.pointerId,
+          pointerType: 'touch',
+          isPrimary: c.isPrimary,
+          clientX: c.clientX + p.dx * f,
+          clientY: c.clientY + p.dy * f,
+          width: c.width,
+          height: c.height,
+          pressure: buttons > 0 ? 0.5 : 0,
+          button: type === 'pointermove' ? -1 : 0,
+          buttons,
+        });
+        Object.defineProperty(ev, 'timeStamp', { value: timeStamp });
+        targetEl.dispatchEvent(ev);
+      };
+      p.list.forEach((c, i) => {
+        emit('pointerdown', c, 0, 1, base + i * 0.1);
+      });
+      for (let step = 1; step <= p.steps; step++) {
+        p.list.forEach((c, i) => {
+          emit('pointermove', c, step / p.steps, 1, base + step * p.stepMs + i * 0.5);
+        });
+      }
+      p.list.forEach((c, i) => {
+        emit('pointerup', c, 1, 0, base + p.steps * p.stepMs + 1 + i * 0.5);
+      });
+    },
+    { list: contacts, dx: delta.x, dy: delta.y, steps, stepMs },
+  );
+}
+
 export interface FingerPinchOptions {
   readonly center: TouchPoint;
   readonly startDistance: number;

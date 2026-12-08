@@ -1,10 +1,12 @@
 /**
  * Contact tokens (ARCH §7.1; ADR-0006 §1 "Lifecycle safety"; B1b item 8, E4).
  *
- * Every pen (and mouse-as-pen) contact that reaches a tool or a claim holds one `scheduler.beginContact()` token, so
- * background work yields while ink is being written. The token's unsubscribe must run exactly once, whatever ends the
- * contact: `pointerup`, `pointercancel`, `lostpointercapture`, `blur`, hidden, palm reclassification or
- * `engine.destroy()`. This registry is the single place that holds and releases them.
+ * Every contact that is not a palm holds one `scheduler.beginContact()` token: pen and mouse contacts that reach a
+ * tool, a claim or a pan, and touch contacts that drive a gesture, a claim or a tool or wait for the palm shield's
+ * verdict (B1b-fix ruling 7.2). Background work then yields while a pen or finger is down. The token's unsubscribe
+ * must run exactly once, whatever ends the contact: `pointerup`, `pointercancel`, `lostpointercapture`, `blur`,
+ * hidden, palm reclassification or rejection, or `engine.destroy()`. This registry is the single place that holds
+ * and releases them.
  */
 import type { Unsubscribe } from '@/lib/pure/geometry';
 
