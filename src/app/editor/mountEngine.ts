@@ -63,7 +63,7 @@ export function mountEngine({ services, notebookId, pageId, container, announce 
     touched = edits;
   }
   function save(): void {
-    if (!engine.getSnapshot('status').mounted) return;
+    if (stopped || !engine.getSnapshot('status').mounted) return;
     const camera = runtime.camera.state();
     if (!camera.pageId) return;
     const views = services.device.get('editor.lastView');
@@ -114,8 +114,8 @@ export function mountEngine({ services, notebookId, pageId, container, announce 
   let closePromise: Promise<void> | undefined;
   function close(keepView = true, discard = false): Promise<void> {
     if (!stopped) {
-      stopped = true;
       if (keepView) save();
+      stopped = true;
       for (const cleanup of cleanups) cleanup();
       if (discard) runtime.refuseWrites();
       closePromise = engine.destroy().then(touch);

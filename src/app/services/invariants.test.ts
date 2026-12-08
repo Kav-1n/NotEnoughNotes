@@ -1,7 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NenManifest } from '@/features/export';
+import { createIdFactory } from '@/lib/ids';
 import { sha256Hex } from '@/lib/sha256';
-import { notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
+import {
+  buildSeedBundle,
+  createHlc,
+  createOriginRegistry,
+  type ModelContext,
+  notebookDocId,
+  notebookOf,
+  pageDocId,
+  pageOf,
+} from '@/model';
 import { createWebBridge, type WebBridgeWindow } from '@/platform/web';
 import { createFakeBridge } from '@/platform/testing';
 import {
@@ -11,14 +21,21 @@ import {
   type DocsMessage,
   getPersistence,
   loadDevice,
+  type LocalStore,
+  type LocalTx,
   openLocalStore,
+  type StoreName,
+  type TxOptions,
 } from '@/storage';
+import { UNLOAD_STASH_PREFIX, UNLOAD_STASH_RECOVERY_WAIT_MS } from '@/storage/docStore';
 import {
   createFakeClock,
   createFaultyIdb,
   createIsolatedIdb,
   createManualFrames,
   createMemoryBroadcastHub,
+  type FakeClock,
+  type ManualFrames,
 } from '@/test/data';
 import { inspectDecodedNenDoc, unzipNenForTest } from '@/test/services';
 import { resetStatusStore, statusStore } from '../status';
@@ -682,6 +699,499 @@ describe('B2w Invariants (D1, D7, D8, E4), lifecycle flushes, blobPins, canColle
       expect(formatNenFileName('CON', exportedAt)).toBe('NotEnoughNotes-2026-12-07.nen');
     } finally {
       await runtime.services.dispose();
+      resetStatusStore();
+    }
+  });
+});
+
+/** The `localStorage` subset the unload stash uses (B1b-fix ruling 15). */
+interface StashStorage {
+  readonly length: number;
+  key(index: number): string | null;
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+/** A `localStorage` stand-in over a `Map` that the test reads directly. */
+function createStashStorage(): {
+  readonly map: Map<string, string>;
+  readonly storage: StashStorage;
+} {
+  const map = new Map<string, string>();
+  return {
+    map,
+    storage: {
+      get length() {
+        return map.size;
+      },
+      key: (index) => [...map.keys()][index] ?? null,
+      getItem: (key) => map.get(key) ?? null,
+      setItem: (key, value) => {
+        map.set(key, value);
+      },
+      removeItem: (key) => {
+        map.delete(key);
+      },
+    },
+  };
+}
+
+/** One op as the unload stash writes it. */
+interface StashedOpJson {
+  readonly docId: string;
+  readonly u: string;
+  readonly local: boolean;
+  readonly userEdit: boolean;
+  readonly at: { readonly ms: number; readonly counter: number };
+}
+
+function stashKeys(map: ReadonlyMap<string, string>): string[] {
+  return [...map.keys()].filter((key) => key.startsWith(UNLOAD_STASH_PREFIX));
+}
+
+function stashedOps(map: ReadonlyMap<string, string>, key: string): StashedOpJson[] {
+  const raw = map.get(key);
+  return raw === undefined ? [] : (JSON.parse(raw) as { readonly ops: StashedOpJson[] }).ops;
+}
+
+/** A fake window for a real `createWebBridge`, with a `localStorage`. */
+function createStashTestWindow(storage: StashStorage): {
+  readonly win: WebBridgeWindow & { readonly localStorage: StashStorage };
+  setVisibility(state: 'visible' | 'hidden'): void;
+  pageHide(): Promise<void>;
+} {
+  const winListeners = new Map<string, Set<(ev: Event) => void>>();
+  const docListeners = new Map<string, Set<(ev: Event) => void>>();
+  const listen = (
+    listeners: Map<string, Set<(ev: Event) => void>>,
+    type: string,
+    cb: (ev: Event) => void,
+  ): void => {
+    let set = listeners.get(type);
+    if (set === undefined) {
+      set = new Set();
+      listeners.set(type, set);
+    }
+    set.add(cb);
+  };
+  let visibilityState = 'visible';
+  return {
+    win: {
+      document: {
+        get visibilityState() {
+          return visibilityState;
+        },
+        body: { appendChild: () => undefined },
+        addEventListener(type, cb) {
+          listen(docListeners, type, cb);
+        },
+        removeEventListener(type, cb) {
+          docListeners.get(type)?.delete(cb);
+        },
+        createElement: () => ({}),
+      },
+      navigator: {},
+      URL: {
+        createObjectURL: () => 'blob:fake',
+        revokeObjectURL: () => undefined,
+      },
+      addEventListener(type, cb) {
+        listen(winListeners, type, cb);
+      },
+      removeEventListener(type, cb) {
+        winListeners.get(type)?.delete(cb);
+      },
+      setTimeout: (fn) => setTimeout(fn, 0),
+      localStorage: storage,
+    },
+    setVisibility(state) {
+      visibilityState = state;
+      for (const cb of [...(docListeners.get('visibilitychange') ?? [])]) {
+        cb(new Event('visibilitychange'));
+      }
+    },
+    async pageHide() {
+      // Browsers may run microtasks between the listeners of one event.
+      const ev = new Event('pagehide');
+      for (const cb of [...(winListeners.get('pagehide') ?? [])]) {
+        cb(ev);
+        await Promise.resolve();
+      }
+    },
+  };
+}
+
+/**
+ * Holds (`stall`, until `release()`) or fails once (`fail`) the boot recovery transaction: the
+ * only readwrite transaction on both `ops` and `meta`.
+ */
+function wrapRecoveryTx(
+  target: LocalStore,
+  mode: 'stall' | 'fail',
+): { readonly store: LocalStore; readonly release: () => void; readonly calls: () => number } {
+  let open: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  let calls = 0;
+  return {
+    store: {
+      async tx<T, Mode extends 'readonly' | 'readwrite' = 'readonly' | 'readwrite'>(
+        stores: readonly StoreName[],
+        txMode: Mode,
+        fn: (t: LocalTx<Mode>) => Promise<T>,
+        txOpts?: TxOptions,
+      ): Promise<T> {
+        if (txMode === 'readwrite' && stores.includes('ops') && stores.includes('meta')) {
+          calls += 1;
+          if (mode === 'fail' && calls === 1) {
+            throw new DOMException('Injected recovery failure', 'ConstraintError');
+          }
+          await gate;
+        }
+        return target.tx(stores, txMode, fn, txOpts);
+      },
+      onVersionChange: (cb) => target.onVersionChange(cb),
+      close: () => {
+        target.close();
+      },
+      get closed() {
+        return target.closed;
+      },
+      get versionChanged() {
+        return target.versionChanged;
+      },
+    },
+    release: () => {
+      open();
+    },
+    calls: () => calls,
+  };
+}
+
+/** An unreferenced blob that blob GC may collect once the clock moves past its retention. */
+async function putUnreferencedBlob(store: LocalStore, clock: FakeClock, byte: number) {
+  const bytes = new Uint8Array([byte, byte + 1, byte + 2]);
+  const sha = await sha256Hex(bytes);
+  await store.tx(
+    ['blobs'],
+    'readwrite',
+    async (tx) => {
+      await tx.objectStore('blobs').put({
+        hash: sha,
+        data: new Blob([bytes], { type: 'image/png' }),
+        mime: 'image/png',
+        bytes: bytes.byteLength,
+        createdAt: clock.now(),
+        touchedAt: clock.now(),
+      });
+    },
+    { durability: 'strict' },
+  );
+  return sha;
+}
+
+/** An earlier page load's stash value: one local op that sets a stroke on a page doc. */
+function stashedStrokeValue(clock: FakeClock, docId: `pg:${string}`, strokeId: string): string {
+  const ctx: ModelContext = {
+    origins: createOriginRegistry(),
+    hlc: createHlc({ clock }),
+    clock,
+    ids: createIdFactory(),
+    deviceId: 'dev_unloaded_tab',
+    isReadOnly: () => false,
+  };
+  // `buildSeedBundle` encodes a fresh doc's V2 update; app tests may not import `yjs`.
+  const { updates } = buildSeedBundle({
+    id: 'unloaded-tab',
+    clientId: 0x2b1b_0f15,
+    populate(openDoc) {
+      pageOf(openDoc(docId), ctx).setStroke(strokeId, new Uint8Array([7, 8, 9]), 'local');
+    },
+  });
+  const update = updates.find((entry) => entry.docId === docId)?.updateV2;
+  if (update === undefined) {
+    throw new Error(`No update for ${docId}`);
+  }
+  const op: StashedOpJson = {
+    docId,
+    u: btoa(String.fromCharCode(...update)),
+    local: true,
+    userEdit: true,
+    at: ctx.hlc.now(),
+  };
+  return JSON.stringify({ v: 1, ops: [op] });
+}
+
+/** Runs frames, macrotasks and the fake clock long enough for ungated purge and blob GC to run. */
+async function pumpStartup(clock: FakeClock, frames: ManualFrames, rounds = 20): Promise<void> {
+  for (let i = 0; i < rounds; i++) {
+    frames.flushAll();
+    clock.advance(100);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+describe('B1b-fix ruling 15: the unload stash through createAppServices (ADR-0003 §11 invariant 11)', () => {
+  it('hidden and pagehide stash uncommitted ops after flush(); the stash never counts as saved, its key goes once they commit, and recovering a landed key again changes nothing', async () => {
+    resetStatusStore();
+    const idb = createFaultyIdb();
+    const clock = createFakeClock();
+    const frames = createManualFrames();
+    const { map, storage } = createStashStorage();
+    const tab = createStashTestWindow(storage);
+    const store = await openLocalStore({ indexedDB: idb.indexedDB, clock });
+    const device = await loadDevice(store, { clock, ids: { newId: () => 'dev_stash_000001' } });
+    const services = await createAppServices({
+      store,
+      device,
+      bridge: createWebBridge(tab.win),
+      clock,
+      frames,
+      win: tab.win,
+    });
+
+    let pagehideValue: string | undefined;
+    try {
+      expect(stashKeys(map)).toEqual([]);
+      // An edit that the synchronous part of flush() writes: the stash comes right after it.
+      let burstStamp = 0;
+      services.docStore.onBeforeFlush(() => {
+        burstStamp += 1;
+        services.prefs.accessor.set('defaults', { burstStamp }, 'local');
+      });
+
+      // The commit's `ops.add` hangs, as an `ops` transaction still open at a WebKit unload does.
+      const requestsBefore = idb.requestCount();
+      idb.hangOnNthRequest(requestsBefore + 1);
+      services.library.accessor.notebooks.create({ title: 'Stash Lab' }, 'local');
+
+      tab.setVisibility('hidden');
+      const keys = stashKeys(map);
+      expect(keys).toHaveLength(1);
+      const key = keys[0] ?? '';
+      const hiddenOps = stashedOps(map, key);
+      expect(hiddenOps.some((op) => op.docId === 'lib')).toBe(true);
+      expect(hiddenOps.some((op) => op.docId === 'prefs')).toBe(true);
+      expect(hiddenOps.every((op) => op.local)).toBe(true);
+      expect(hiddenOps.find((op) => op.docId === 'lib')?.userEdit).toBe(true);
+      expect(statusStore.getState().save).toBe('saving');
+      await vi.waitFor(() => {
+        expect(idb.requestCount()).toBeGreaterThan(requestsBefore);
+      });
+
+      // A second edit while that commit is stuck, then the page goes away.
+      services.library.accessor.notebooks.create({ title: 'Stash Lab 2' }, 'local');
+      tab.setVisibility('visible');
+      await tab.pageHide();
+      expect(stashKeys(map)).toEqual([key]);
+      const pagehideOps = stashedOps(map, key);
+      expect(pagehideOps.length).toBeGreaterThan(hiddenOps.length);
+      // Queue order: the in-flight batch, then the queued op.
+      expect(pagehideOps.slice(0, hiddenOps.length)).toEqual(hiddenOps);
+      expect(statusStore.getState().save).toBe('saving');
+      pagehideValue = map.get(key);
+
+      idb.releaseHungRequests('complete');
+      await vi.waitFor(() => {
+        frames.flushAll();
+        expect(statusStore.getState().save).toBe('saved');
+        expect(stashKeys(map)).toEqual([]);
+      });
+    } finally {
+      idb.clearFaults();
+      idb.releaseHungRequests('complete');
+      await services.dispose();
+      resetStatusStore();
+    }
+
+    // A commit can land while the page unloads; its key is then recovered once more at the next
+    // start, and replay is idempotent (invariant 6).
+    expect(pagehideValue).toBeDefined();
+    map.set(`${UNLOAD_STASH_PREFIX}landed-anyway`, pagehideValue ?? '');
+    const reloadStore = await openLocalStore({ indexedDB: idb.indexedDB, clock });
+    const reloadDevice = await loadDevice(reloadStore, {
+      clock,
+      ids: { newId: () => 'dev_stash_000002' },
+    });
+    const reloaded = await createAppServices({
+      store: reloadStore,
+      device: reloadDevice,
+      bridge: createFakeBridge(),
+      clock,
+      frames,
+      win: createStashTestWindow(storage).win,
+    });
+    try {
+      expect(await reloaded.docStore.recovered()).toBe(true);
+      expect(stashKeys(map)).toEqual([]);
+      const titles = reloaded.library.accessor.notebooks.list().map((n) => n.title);
+      expect(titles.filter((title) => title === 'Stash Lab')).toHaveLength(1);
+      expect(titles.filter((title) => title === 'Stash Lab 2')).toHaveLength(1);
+    } finally {
+      await reloaded.dispose();
+      resetStatusStore();
+    }
+  });
+
+  it('boot recovers an earlier page load’s stash; a stalled recovery lets boot go on after the bounded wait, but purge and blob GC wait for its commit', async () => {
+    resetStatusStore();
+    const idb = createIsolatedIdb();
+    const clock = createFakeClock(1_700_000_000_000);
+    const frames = createManualFrames();
+    const { map, storage } = createStashStorage();
+    const rawStore = await openLocalStore({ indexedDB: idb.indexedDB, clock });
+    const device = await loadDevice(rawStore, { clock, ids: { newId: () => 'dev_stash_000003' } });
+    const unreferencedSha = await putUnreferencedBlob(rawStore, clock, 21);
+    clock.advance(BLOB_UNREF_RETENTION_MS + BLOB_TOUCHED_GRACE_MS + 10_000);
+    const pgId = pageDocId('stashunloaded');
+    const stashKey = `${UNLOAD_STASH_PREFIX}unloaded-page`;
+    map.set(stashKey, stashedStrokeValue(clock, pgId, 'stashed-stroke'));
+    const recoveryTx = wrapRecoveryTx(rawStore, 'stall');
+    // `readUnloadStashStorage` reads `localStorage` structurally from the services window.
+    const win = {
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      localStorage: storage,
+    };
+
+    const booting = createAppServices({
+      store: recoveryTx.store,
+      device,
+      bridge: createFakeBridge({ persistResult: true }),
+      clock,
+      frames,
+      win,
+    });
+    await vi.waitFor(() => {
+      expect(recoveryTx.calls()).toBe(1);
+    });
+    // `LocalStore` retries a full disk forever: the library opens after the bounded wait anyway.
+    clock.advance(UNLOAD_STASH_RECOVERY_WAIT_MS);
+    const services = await booting;
+
+    try {
+      const collectCalls: string[] = [];
+      services.canCollect = (sha: string): boolean => {
+        collectCalls.push(sha);
+        return true;
+      };
+      notifyServicesFirstRender(services);
+      await vi.waitFor(async () => {
+        expect(await getPersistence(rawStore)).not.toBeNull();
+      });
+      await pumpStartup(clock, frames);
+
+      // Neither purge nor blob GC ran while the recovered ops are not in `ops`.
+      expect(collectCalls).toEqual([]);
+      expect(await services.blobStore.has(unreferencedSha)).toBe(true);
+      expect(stashKeys(map)).toEqual([stashKey]);
+
+      recoveryTx.release();
+      expect(await services.docStore.recovered()).toBe(true);
+      expect(stashKeys(map)).toEqual([]);
+      await vi.waitFor(async () => {
+        frames.flushAll();
+        clock.advance(100);
+        expect(await services.blobStore.has(unreferencedSha)).toBe(false);
+      });
+      expect(collectCalls).toEqual([unreferencedSha]);
+
+      const stored = await rawStore.tx(['ops'], 'readonly', async (tx) =>
+        tx.objectStore('ops').getAll(),
+      );
+      const recoveredOps = stored.filter((op) => op.docId === pgId);
+      expect(recoveredOps).toHaveLength(1);
+      expect(recoveredOps[0]?.local).toBe(true);
+      const pgDoc = await services.docStore.open(pgId);
+      expect(pageOf(pgDoc, services.model).strokeIds()).toEqual(['stashed-stroke']);
+      services.docStore.release(pgId);
+    } finally {
+      recoveryTx.release();
+      await services.dispose();
+      resetStatusStore();
+    }
+  });
+
+  it('a failed boot recovery keeps the key and shows the stroke from memory, skips purge and blob GC for the session, and the next start recovers the key', async () => {
+    resetStatusStore();
+    const idb = createIsolatedIdb();
+    const clock = createFakeClock(1_700_000_000_000);
+    const frames = createManualFrames();
+    const { map, storage } = createStashStorage();
+    const win = {
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      localStorage: storage,
+    };
+    const rawStore = await openLocalStore({ indexedDB: idb.indexedDB, clock });
+    const device = await loadDevice(rawStore, { clock, ids: { newId: () => 'dev_stash_000004' } });
+    const unreferencedSha = await putUnreferencedBlob(rawStore, clock, 31);
+    clock.advance(BLOB_UNREF_RETENTION_MS + BLOB_TOUCHED_GRACE_MS + 10_000);
+    const pgId = pageDocId('stashfailed');
+    const stashKey = `${UNLOAD_STASH_PREFIX}unloaded-page`;
+    const stashValue = stashedStrokeValue(clock, pgId, 'stashed-stroke');
+    map.set(stashKey, stashValue);
+    const recoveryTx = wrapRecoveryTx(rawStore, 'fail');
+
+    const services = await createAppServices({
+      store: recoveryTx.store,
+      device,
+      bridge: createFakeBridge({ persistResult: true }),
+      clock,
+      frames,
+      win,
+    });
+    try {
+      expect(recoveryTx.calls()).toBe(1);
+      expect(await services.docStore.recovered()).toBe(false);
+
+      const collectCalls: string[] = [];
+      services.canCollect = (sha: string): boolean => {
+        collectCalls.push(sha);
+        return true;
+      };
+      notifyServicesFirstRender(services);
+      await vi.waitFor(async () => {
+        expect(await getPersistence(rawStore)).not.toBeNull();
+      });
+      await pumpStartup(clock, frames);
+
+      expect(collectCalls).toEqual([]);
+      expect(await services.blobStore.has(unreferencedSha)).toBe(true);
+      expect(map.get(stashKey)).toBe(stashValue);
+      // Boot went on, and the stashed stroke shows from memory.
+      const pgDoc = await services.docStore.open(pgId);
+      expect(pageOf(pgDoc, services.model).strokeIds()).toEqual(['stashed-stroke']);
+      services.docStore.release(pgId);
+    } finally {
+      await services.dispose();
+      resetStatusStore();
+    }
+
+    const nextStore = await openLocalStore({ indexedDB: idb.indexedDB, clock });
+    const nextDevice = await loadDevice(nextStore, {
+      clock,
+      ids: { newId: () => 'dev_stash_000005' },
+    });
+    const next = await createAppServices({
+      store: nextStore,
+      device: nextDevice,
+      bridge: createFakeBridge(),
+      clock,
+      frames,
+      win,
+    });
+    try {
+      expect(await next.docStore.recovered()).toBe(true);
+      expect(stashKeys(map)).toEqual([]);
+      const stored = await nextStore.tx(['ops'], 'readonly', async (tx) =>
+        tx.objectStore('ops').getAll(),
+      );
+      expect(stored.filter((op) => op.docId === pgId)).toHaveLength(1);
+    } finally {
+      await next.dispose();
       resetStatusStore();
     }
   });

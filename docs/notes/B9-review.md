@@ -442,3 +442,527 @@ Inside the e2e stage:
 - **Focus return on iPad:** iPadOS Safari does not focus a button on tap, so the overlay stack may record `<body>` as the return target. `Escape` focus return on a real iPad is **unverified**; Chromium focuses on click.
 - **`editor-core.spec.ts:7`:** whether `preloadScreen('library')` contributes to the WebKit failure under load.
 - **Drawer width:** whether 296 or 304 pt is intended.
+
+## Re-check 2 (2026-12-08)
+
+RE-CHECK 2: FIX NEEDED
+
+- **Commit checked:** `66a293d` on `Kav-1n/b9-library`.
+  - The branch was fast-forwarded to the integration head `c081f38`, which holds B9, B9i and OB3b.
+  - The fixer then committed `eff14ba` (rulings 1, 2, 4, 5, 6), `5a3bd8c` (unit tests) and `e2e199a` (E2E tests).
+  - Next came the integration merge `89f13f5` (`d6c083e`), then `030a195` (shots), `d996dd0` (note) and `66a293d` (ruling 9 axe wait, note).
+- **Re-checker:** claude-opus-5-5 (Orca worker). The fixer was gemini-4-neon.
+- **Scope:** the 8 rulings in `docs/task-specs/reviews/B9-fix2.md` and the coordinator's ruling 9 (`e2e/support/axe.ts`). I checked nothing else.
+- **Method:**
+  - I read the rulings, the fixer's section "Review fixes 2 (2026-12-08)" in `docs/notes/B9.md` and every hunk of the fixer's six commits.
+  - **Mutation probes.** I used a scratch worktree at `66a293d` in `/tmp`, now removed. For each fix I restored the old code (`b03dc07`, or `cff7465` for ruling 3), ran only that ruling's tests, then restored HEAD and rebuilt `dist-e2e`.
+  - **Measurement probe.** A temporary spec in the scratch worktree, never committed, measured geometry, outside taps (mouse and real `touchscreen.tap`), popover height caps and screenshots.
+  - **B3 cross-check.** A second scratch worktree at `b3-tools` head `1777b20`, also removed.
+  - **Ruling 9 probe.** A third scratch worktree at `66a293d`, also removed, counted running transitions after a theme switch on WebKit.
+  - **Runs.** Targeted runs ran in the shared worktree with `E2E_PORT=5879` and 2 workers. WebKit runs used `nice -n 10`. I ran no full CI; I read the fixer's log.
+
+### Verdict
+
+**Rulings 2 to 7 and 9 are met. Each test for rulings 1 to 4 fails on the old code and passes at HEAD.**
+
+- **Ruling 1 is met as written, but its implementation drops U1's 60vh popover cap (N5, major).**
+  - Flipped popovers now sit 7.7 pt above their triggers, which was the goal.
+  - The new inline `maxBlockSize` replaces the design cap with "all the free space". That is up to 88 % of the window height at 1180 × 820.
+  - Nothing in B9 shows it today, because B9's menus keep their own 60vh cap.
+  - B3's tool-options popovers grow from 492 to 690–720 pt on the combined code. No test in either branch catches this, so the combined full CI that the coordinator relies on will pass.
+- **Ruling 8 is not met in one clause: the screenshots (N6, minor).**
+  - `.shots/B9/` holds 4 files, all at 1180, and only one of them is dark.
+  - The ruling asked for light and dark, at 1180 and 320, of the tree, an open menu and the quarantine popover.
+  - My 12 shots in `.shots/B9-recheck2/` cover that set at HEAD, and I inspected them.
+
+**New issues:** 0 blocker, 1 major (N5), 1 minor (N6), 4 nits (N7 to N10).
+
+**What the user sees at HEAD:**
+- Flipped menus and the quarantine popover hug their trigger.
+- Tree rows are an even 44 pt, with one chevron column at the inline end.
+- An outside tap closes a menu or sheet without activating what lies under it, and focus goes back to the trigger.
+- Compact sheets are unchanged.
+
+I found no regression in B9's own screens.
+
+### Rulings
+
+Mutation probes ran on chromium-landscape unless another project is named. "Old" means the file restored from the commit named.
+
+| Ruling | Fix evidence (file, lines) | Test | Mutation probe (old code → HEAD) | Result |
+|---|---|---|---|---|
+| 1 major: flipped popovers (U1 exception) | **`Popover.tsx` `computePopoverPosition`:** the flip test at `:76` is unchanged. **Flipped** (`:83–90`): `insetBlockEnd = max(24, vh − anchor.top + 8)` and `maxBlockSize = max(0, vh − insetBlockEnd − minTop)`. **Below** (`:93–98`): `top = max(minTop, anchor.bottom + 8)` and `maxBlockSize = max(0, vh − 24 − top)`. **Unchanged:** the no-anchor branch, the handedness clamp and the compact `Sheet`. **CSS:** `Overlays.module.css:112` changes `max-height` to `max-block-size`, with the same value. | `overlays.test.tsx:110`: below (`152px`, `644px`), above (`208px`, `564px`), and a short window (vh 300: `98px`, `154px`). `library-core.spec.ts:520`: the bottom-row card menu and the quarantine popover, with signed gaps of 6–10 pt at 1180 × 820. | Old `Popover.tsx` and `Overlays.module.css` (`b03dc07`): unit **FAIL** at `:116` (`maxBlockSize` undefined, expected `'644px'`). E2E `:520` **FAIL** at line 588 (gap 89.73 > 10). PASS at HEAD. | **MET as written**, with regression **N5**: the 60vh cap is lost. Nit **N7**. |
+| 2 minor: tree disclosure | **`Library.module.css`:** the label rule is now `.navLink > span:not(.treeDisclosure)` (`:504`). `.treeItem` (`:512`) has no block padding and no inline-end padding. `.treeDisclosure` (`:525–529`) is `flex: 0 0`, with inline and block size `var(--size-touch-min)`. | `library-core.spec.ts:618`, for a 40+ character folder at 1180 and in the 320 drawer: every row 43–45 pt, disclosure ≥ 43.5 × 43.5, a centre tap toggles `aria-expanded` both ways, and the hash is unchanged. | Old `Library.module.css` (`b03dc07`): **FAIL** at line 649 (row 52 > 45). Only the selector reverted to `.navLink span`: **FAIL** at line 658 (disclosure width 13.11). PASS at HEAD. | **MET.** The probe found all 7 rows 44 pt at both widths. Chevrons sit in one column (x 227 at 1180, x 215 in the drawer), each level is indented 16 pt, and the 40-character name ends in an ellipsis. Nit **N8.3**. |
+| 3 minor: ruling 8 tests | No source change (ruling 8's code was already right). | `Library.test.tsx:438`: `aria-modal="false"`, no `data-sheet-detent`, inline position against a stubbed rect (`170px` and `252px`, `:470–473`), and a `medium` detent at compact (`:490`). `library-core.spec.ts:437`: the same attributes, a near gap of 6–10 pt at 1180 × 820 (`:492–501`), and a `medium` detent at 320 × 800 (`:512`). | Quarantine `<Sheet>` from `cff7465` restored in `index.tsx`: unit **FAIL** at `:470` (`aria-modal` `'true'`). E2E `:437` **FAIL** at line 492 (`aria-modal` `"true"`, detent `"large"`). PASS at HEAD. | **MET.** Nit **N8.1**. |
+| 4 minor: outside-tap focus (U1 exception) | **`Popover.tsx:154–157`:** the backdrop `onMouseDown` calls `ev.preventDefault(); onClose();`. **`Sheet.tsx:76–80`:** `ev.preventDefault()` added inside the existing `ev.target === ev.currentTarget` check. That is the only line changed in `Sheet.tsx`. | `overlays.test.tsx:133`: after a backdrop or scrim `mousedown`, `defaultPrevented` is true and focus is on the trigger. `library-core.spec.ts:683`: an outside tap at 1180 and at 320 leaves the trigger focused. | Both `preventDefault`s removed: unit **FAIL** at `:187` (popover `defaultPrevented` false). E2E `:683` **FAIL** at line 705 (`toBeFocused`, element "inactive"). Only the `Sheet` one removed: unit **FAIL** at `:204`. PASS at HEAD. | **MET.** **Touch:** real taps return focus to `Library options` in both runs below, whether or not the trigger had focus first, and nothing under the tap is activated. **Runs:** webkit-portrait `touchscreen.tap` on the popover backdrop; webkit-slim `touchscreen.tap` on the medium `Sheet`'s scrim. Nit **N8.2**. |
+| 5 nit: colour transitions | `.shell button { transition-property: transform; }` is gone from `Library.module.css`. The theme-switch lag is described for B13 in `B9.md:152` and `:158`. | `shell.spec.ts` (see Ruling 9) | n/a | **MET.** |
+| 6 nit: unused strings | `library.expandFolder` and `library.collapseFolder` are removed from `en.ts`. `grep` finds no use in `src` or `e2e`. | `strings.test.ts` (CI stage 5) | n/a | **MET.** |
+| 7 nit: U1 comment | The `u1-a11y-and-shell.spec.ts:288` comment stays. Since `b03dc07` the file changed only in the integration commits `d2f69d5` and `ea0c4d4`. | `u1-a11y-and-shell.spec.ts`: 13/13 | n/a | **MET.** |
+| 8 nit: note and shots | The stale lines are fixed. "Review fixes 2 (2026-12-08)" (`B9.md:123–136`) maps every ruling to commits and tests. | n/a | n/a | **NOT MET** in the shots clause (N6). Note nits: **N9**. |
+| 9 coordinator: steady-state axe | `e2e/support/axe.ts:25–45`: waits up to 2 s until no `CSSTransition` is running, swallows a timeout, then runs `analyze()` and the unchanged `toEqual([])` assertion. | `shell.spec.ts` on webkit-landscape | n/a | **MET** (see Ruling 9). |
+
+The fixer's mutation claims in `B9.md:140–144` match my runs. The claim at `B9.md:145` does not (N9).
+
+### Scope
+
+The fixer's commits touch only these files:
+- `src/app/library/Library.module.css` and `Library.test.tsx`;
+- `src/ui/overlays/Popover.tsx`, `Overlays.module.css` (1 line), `Sheet.tsx` (1 line) and `overlays.test.tsx`;
+- `src/ui/strings/en.ts` (4 lines removed);
+- `e2e/library-core.spec.ts`, `e2e/library-layout.spec.ts` (1 shot line) and `e2e/support/axe.ts` (ruling 9);
+- `docs/notes/B9.md`.
+
+No other `src/ui/**` file changed. The `src/app/library/extensions.ts`, `seam.ts` and `index.tsx` hunks in `b03dc07..66a293d` come from the B9i merge `37f14da`, not from the fixer.
+
+### Commands and results
+
+All runs are in the shared worktree at `66a293d`, after `. scripts/env.sh`. `E2E_PORT=5879 E2E_WORKERS=2` throughout.
+
+| Command | Result |
+|---|---|
+| `timeout 600 npm run typecheck` | PASS, all 4 projects (18 s) |
+| `timeout 600 npx eslint src/ui/overlays src/app/library e2e/support/axe.ts e2e/library-core.spec.ts e2e/library-layout.spec.ts e2e/u1-a11y-and-shell.spec.ts` | PASS, 0 problems (16 s) |
+| `timeout 900 npx vitest run src/ui/overlays src/app/library --maxWorkers=2` | PASS: 5 files, 55 tests (overlays 11, Library 22, trash 11, projection 7, extensions 4) |
+| `timeout 900 npm run build:e2e` | PASS (4 s) |
+| `npx playwright test e2e/library-core.spec.ts --project=chromium-landscape` | **17 passed** (15.9 s) |
+| `npx playwright test e2e/library-layout.spec.ts --project=chromium-landscape` | **3 passed** (14.1 s) |
+| `npx playwright test e2e/u1-a11y-and-shell.spec.ts --project=chromium-landscape` | **13 passed** (42.5 s) |
+| `nice -n 10 npx playwright test e2e/library-core.spec.ts --project=webkit-portrait -g "outside tap"` | **1 passed** (7.4 s) |
+| `nice -n 10 npx playwright test e2e/shell.spec.ts --project=webkit-landscape` (ruling 9) | **5 passed, 1 skipped** (14.4 s). `:29` passed (7.6 s) and `:209` passed (4.9 s). `:168` skips on WebKit by its own `test.skip`. |
+
+**The fixer's full CI.** Commit `030a195`, log `b9-library-20261208-003049.log`, 1258 s.
+- Stages 1–6 PASS, including 844 unit tests (708 node, 136 jsdom).
+- Stage 7: 270 passed, 6 skipped, 3 failed. The failures are WebKit `shell.spec.ts:29` and `:209` on webkit-landscape and `:209` on webkit-1024: axe colour contrast sampled mid theme transition. That is B13's work, not a finding.
+- Stages 8–9 are not in the log; the fixer reports them passing when run directly (`B9.md:150`).
+- `d996dd0` and `66a293d` change only `docs/notes/B9.md` and `e2e/support/axe.ts`.
+
+### Probe measurements
+
+All at HEAD on chromium-landscape unless another project is named.
+
+- **Tree, 3 levels, 7 folders, one 40-character name.**
+  - **1180 (pinned):** all rows 44 pt; every disclosure 44 × 44 at x 227; icons at x 49, 65 and 81 (16 pt per level); the long name ends in an ellipsis.
+  - **320 (drawer):** rows 44 pt; disclosures at x 215; icons at x 32, 48 and 64.
+- **Outside tap over the centre of a notebook card (`Gamma`) while `Library options` is open.**
+  - **Chromium (mouse) and webkit-portrait (real `touchscreen.tap`):** the hash is unchanged (no click-through), the menu closes, and focus returns to `Library options` whether or not the trigger was focused first.
+  - **webkit-slim (320 × 800):** the menu is a medium `Sheet` (y 416, 360 tall). A `touchscreen.tap` on its scrim at (160, 208) gives the same result.
+  - **webkit-split (507 × 1180):** the menu is a popover. One `touchscreen.tap` on its backdrop, with the trigger focused first, gives the same result.
+- **Flipped placement.**
+  - `Options for Card 08`: menu bottom 559, trigger top 566.7, a 7.7 pt gap.
+  - Quarantine popover: bottom 555, chip top 562.7, a 7.7 pt gap. Same in dark.
+- **Tall content opening below a mid-screen chip (y 375.5, popover top 428).**
+  - **HEAD:** 368 pt tall (= 820 − 24 − 428), scrolling inside.
+  - **Old `b03dc07` position code:** 492 pt tall, with its bottom at 920, so it ran 100 pt off the 820 pt window. Ruling 1 fixes that.
+- **Tall content near the top (N5).** The `Library options` popover (trigger y 20–64, popover top 72) with 40 extra lines appended:
+  - **HEAD:** 724 pt tall (inline `maxBlockSize: 724px`).
+  - **Old code:** 492 pt (60vh). Its natural height without the extra lines is 462.78 pt.
+
+### Screenshots
+
+These are in `.shots/B9-recheck2/` (gitignored, uncommitted). I took them at HEAD on chromium-landscape at 1180 × 820 and 320 × 800, and inspected every one.
+
+- `chromium-landscape-tree-1180-light.png`, `-tree-1180-dark.png`, `-tree-320-light.png`, `-tree-320-dark.png`
+  - Even 44 pt rows, chevrons in one column at the inline end at every level, 16 pt indent steps, and ellipsis truncation. Contrast is clean in both themes.
+- `chromium-landscape-menu-1180-light.png`, `-menu-1180-dark.png`
+  - `Options for Card 08` is flipped and sits 7.7 pt above its trigger.
+  - In the dark run Card 08 is the first card, so the menu opens toward the pinned sidebar (handedness rule). The glass shows the sidebar text faintly through it; that is U1 glass and unchanged.
+- `chromium-landscape-menu-320-light.png`, `-menu-320-dark.png`
+  - A medium-detent `Sheet`. The last item, `Move to Trash`, is cut at the detent edge, which signals that the sheet scrolls.
+- `chromium-landscape-quarantine-1180-light.png`, `-quarantine-1180-dark.png`
+  - A flipped popover 7.7 pt above the chip. Title, body and `Retry now` are readable in both themes.
+- `chromium-landscape-quarantine-320-light.png`, `-quarantine-320-dark.png`
+  - A medium `Sheet` (y 502) with its whole content and `Retry now` visible.
+- `b3-pen-options-default-b3-baseline.png`, `b3-pen-options-default-with-b9-popover.png`, `b3-pen-options-fountain-b3-baseline.png`, `b3-pen-options-fountain-with-b9-popover.png`
+  - B3's Pen options before and after B9's overlay files (see the B3 section).
+
+### B3 toolbar popovers against the ruling-1 change
+
+The coordinator's decision in `B9-fix2.md` is: "whichever of B3 and this fix merges second runs its full CI on the combined code, which covers them". I tested that.
+
+- **Setup.**
+  - B3 head is `1777b20`, and its merge base with B9 is `d6c083e`.
+  - B3 does not touch `src/ui/overlays` against `b03dc07`, and the lockfiles are identical. So "combined" means B3 plus B9's `Popover.tsx`, `Overlays.module.css` and `Sheet.tsx` at `66a293d`. I ran it in a scratch worktree, now removed.
+- **Pen options at 1180 × 820.** The Pen button is at y 24–68 and the popover top at 76.
+
+  | Build | Default pen | Fountain pen | Cap in force |
+  |---|---|---|---|
+  | B3 alone | 492 pt (content 688) | 492 pt (content 744) | CSS 60vh |
+  | B3 + B9 overlays | **690 pt** | **720 pt** | inline `720px` (= 820 − 24 − 76), 84–88 % of the window |
+
+  In the fountain pair, B3 alone stops at y ≈ 568. With B9's code the popover runs to y ≈ 796 and covers the left half of the page from the toolbar to the bottom.
+- **Tests on the combined code:** `e2e/b3-toolbar.spec.ts` 5/5 and `e2e/b3-tools.spec.ts` 4/4 pass (single-spec runs, chromium-landscape). **The combined full CI would therefore pass and not show the regression.**
+- **Not affected by ruling 1:**
+  - B3's tool popovers open below the top toolbar, so the flip branch and its gap do not apply. The 8 pt gap, the handedness side and the compact `Sheet` are unchanged.
+  - The ruling-4 `preventDefault` acts only on the backdrop's `mousedown`. A dismissing tap still lands on the backdrop, not the canvas.
+- **Verdict:** ruling 1 regresses B3's popover height (N5). The fix belongs in `computePopoverPosition` before either branch merges second.
+
+### Ruling 9 assessment
+
+**The wait cannot hide a real violation.**
+- `expectNoAxeViolations` (`e2e/support/axe.ts:25–45`) waits at most 2 s, and on timeout `.catch` swallows only the wait.
+- `analyze()` and `expect(formatted).toEqual([])` then run exactly as before, so a steady-state contrast failure still fails. The wait only moves the sample point from mid-transition to after it.
+
+**It waits for the right thing.**
+- It counts only `CSSTransition`s with `playState === 'running'`, so infinite CSS animations (for example U1's `nenSpin` spinner) cannot stall every axe call for 2 s.
+- A transition started by a theme change just before the call is seen: the probe below counts 15 running right after `setColorScheme`.
+- Playwright's WebKit has `CSSTransition` (`typeof` is `"function"` in my probe), so the wait is active where the failures were.
+
+**Other points.**
+- **Cost:** at most 2 s per axe call; in practice, the remaining transition time.
+- **Placement:** it lives in B1's `e2e/support`, under the coordinator's ruling 9 exception.
+- **Run:** `shell.spec.ts` on webkit-landscape passes 5 of 5, with 1 skipped. That includes `:29` and `:209`, the two tests that failed on this project in the fixer's CI.
+- **Mechanism probe** (scratch worktree at `66a293d`, webkit-landscape, `nice -n 10`):
+  - Right after `setColorScheme(page, 'dark')`, 15 `CSSTransition`s are running, for example border colours and the `color` of the `New folder` button.
+  - The same predicate returns true after 458 ms (dark) and 390 ms (light), well inside the 2 s cap.
+  - So the wait sees exactly the theme transitions that axe used to sample, and the pass is not just a quieter machine.
+- **Nit:** the predicate duplicates B14's `settleTransitions` (N10).
+
+### New issues (most severe first)
+
+#### N5. [major] Ruling 1's inline `maxBlockSize` removes U1's 60vh popover cap
+
+- **Where:** `src/ui/overlays/Popover.tsx:85` and `:89` (flipped), and `:94` and `:98` (below). `vh` is `window.innerHeight` (`:146`).
+- **What is wrong:**
+  - `computePopoverPosition` returns `maxBlockSize` as an inline style.
+  - Inline style beats the `.popover` rule `max-block-size: min(60vh, calc(var(--vv-height, 100dvh) - 96px))` (`Overlays.module.css:112`). So the effective cap is now only the free space: up to 724 of 820 pt in landscape, and up to 1084 of 1180 pt in portrait.
+  - The design caps every anchored popover at 60vh "so the page remains visible". See `docs/design/components.md:85`, `docs/design/screens/03-tool-options.md:11` and `:94` ("so half the page is never hidden (R13)"), `docs/design/ia.md:99–102` and `docs/design/screens/08-sync-storage.md:48`.
+  - The new cap also ignores `--vv-height`, which `src/app/layout/viewport.ts:39` sets from `visualViewport` and which the CSS cap used to keep popovers above the on-screen keyboard. The real-iPad effect is unverified.
+- **Evidence:**
+  - **B9 probe:** the near-top `Library options` popover with tall content is 724 pt at HEAD and 492 pt on the old position code.
+  - **B3:** Pen options on the combined code is 690/720 pt against 492/492 on B3 alone (screenshots above).
+  - **No test catches it:** `overlays.test.tsx:116` and `:123` assert the uncapped values (`644px`, `564px`), and B3's specs pass on the combined code.
+- **Effect on B9 alone:** none visible today.
+  - B9's popovers are menus, and the inner `.menu` keeps its own `max-height: min(60vh, …)` (`Overlays.module.css:145`).
+  - The `Library options` menu is 462.78 pt tall, under the cap, and the quarantine popover is short.
+  - The first popover with tall content, B3's tool options, shows it.
+- **Cause:** the ruling asked for space caps and did not mention the 60vh rule, and the fixer implemented it literally. It needs a coordinator ruling.
+- **Suggested fix:** keep both caps.
+  - **Option A:** return ``maxBlockSize: `min(60vh, calc(var(--vv-height, 100dvh) - 96px), ${String(Math.round(space))}px)` ``. CSS `min()` is valid in an inline style.
+  - **Option B:** set `--popover-space: ${space}px` inline, and make the rule `max-block-size: min(60vh, calc(var(--vv-height, 100dvh) - 96px), var(--popover-space, 100vh))`.
+  - The flipped popover keeps its bottom edge pinned, so its 8 pt gap holds when 60vh is the smaller cap.
+  - Update `overlays.test.tsx:110`, and add one check that a near-top popover with tall content stays ≤ 60vh. The E2E form of my probe works: append content to the open `Library options` popover and compare its height with `0.6 × innerHeight`.
+
+#### N6. [minor] Ruling 8's screenshots are incomplete
+
+- **Where:** `.shots/B9/` (uncommitted) and `docs/notes/B9.md:92–97`.
+- **What is wrong:** the ruling asks for shots "light and dark, 1180 and 320, the tree, an open menu and the quarantine popover".
+  - `.shots/B9/` holds 4 files from 00:28–00:29, all chromium-landscape 1180 × 820: `library-light`, `library-dark`, `library-menu-light` and `library-quarantine-1180-light`.
+  - **Missing:** all six 320 views (drawer tree, menu `Sheet`, quarantine `Sheet`, each in light and dark), and the dark menu and dark quarantine popover at 1180.
+- **Evidence:** `ls .shots/B9/`. `030a195` adds only two `shot()` calls, both light: `library-core.spec.ts:602` and `library-layout.spec.ts:74`.
+- **Suggested fix:** either retake and list the missing 8 views, or accept the 12 inspected shots in `.shots/B9-recheck2/` as the record. Nothing user-visible is unknown.
+
+#### N7. [nit] The flip rule can choose the smaller side in short windows
+
+- **Where:** `Popover.tsx:76`, `flipAbove = anchor.bottom + 8 + 200 > vh − 24`. This line is unchanged, but it now feeds the new caps.
+- **What is wrong:** below about 532 pt of window height, a popover can flip above into less room than it would have below.
+  - Example: vh 300 and a 44 pt anchor at top 60 give `insetBlockEnd` 248 and `maxBlockSize` **4 pt**. Opening below would give 164 pt.
+  - At vh ≥ 532 the side above always has at least as much room whenever the rule flips.
+  - The fixer's short-window case (`overlays.test.tsx:126`, anchor top 210) has more room above, so it does not cover this.
+- **Reach:** no Playwright project is under 768 pt tall. Whether Stage Manager or the keyboard can produce such heights is unverified.
+- **Suggested fix:** flip only when there is more room above (`anchor.top − 8 − minTop > vh − 24 − anchor.bottom − 8`). Add the vh 300 / top 60 case to `overlays.test.tsx:110`.
+
+#### N8. [nit] Three tests are weaker than their fixes
+
+The fixes hold; these tests would let a later regression through.
+
+1. **`library-core.spec.ts:497–499` (ruling 3).**
+   - **Problem:** it uses `Math.abs` gaps, so a popover that overlaps the chip by 6–10 pt passes.
+   - **Fix:** use a signed gap, as `:586` and `:606` do. This chip opens below, so `popBox.y − chipBottom` should be in [6, 10].
+2. **`library-core.spec.ts:696–703` (ruling 4).**
+   - **Problem:** it calls `moreBtn.focus()` and then `page.mouse.click`. Its webkit-portrait run, the ruling's "touch path", therefore sends mouse events only, and the trigger was focused before opening.
+   - **Probe:** my `touchscreen.tap` probes pass without the `focus()` call.
+   - **Fix:** when the project has touch, tap with `page.touchscreen.tap` and skip `focus()`.
+3. **`library-core.spec.ts:618` (ruling 2).**
+   - **Problem:** nothing asserts that the chevrons line up, although the ruling says "the indent step is the only horizontal offset between levels". The probe shows they do line up.
+   - **Fix:** assert one disclosure x for all rows and an icon x of `iconX(level 1) + 16 × (level − 1)`, with a third level in the fixture.
+
+#### N9. [nit] Inaccuracies in `docs/notes/B9.md`
+
+- **`:100`:** "three items (N1, N2, N3, N4)" lists four.
+- **`:136`:** the ruling 9 row's commit reads "ruling 9 commit"; it should say `66a293d`.
+- **`:145`:** it says the ruling 3 tests fail "against `b03dc07` on the flipped quarantine popover distance check". They do not.
+  - The chip in `:437` and `Library.test.tsx:438` opens below, and both pass on the `b03dc07` position code (my ruling-1 mutation).
+  - The flipped-distance failure is `:520`, a ruling-1 test. The ruling-3 proof is the `cff7465` `Sheet` failure, which the same bullet also states.
+- **`:92–97`:** lists only the 4 shots (N6).
+
+#### N10. [nit] Ruling 9's wait duplicates `settleTransitions`
+
+- **Where:** `e2e/support/axe.ts:25–45` and `e2e/support/media.ts:19–36`.
+- **What is wrong:** B14's `settleTransitions(page, timeoutMs = 3_000)` already waits for "no running `CSSTransition`", and its doc comment says to call it before axe.
+  - The new block repeats that predicate. It uses `instanceof CSSTransition` with a feature check where `settleTransitions` uses `constructor.name`, and it adds `.catch`.
+  - Two copies can drift.
+- **Suggested fix:** in `expectNoAxeViolations`, call `await settleTransitions(page, 2_000).catch(() => undefined)`. If the feature check matters, move it into `settleTransitions`. There is no behaviour change.
+
+### Checked and fine
+
+- **Rulings 2, 3 and 4:** every test fails on the old code and passes at HEAD. Ruling 4's unit test checks the popover and the `Sheet` separately (removing only the `Sheet` fix fails at `:204`).
+- **Ruling 1 placement:** flipped card menu and quarantine popover sit 7.7 pt from their triggers in light and dark. Mid-screen "below" popovers no longer run off the window.
+- **No-anchor placement, handedness and the compact `Sheet`** are untouched, by diff, measurement and screenshots.
+- **No click-through:** an outside tap over a card (chromium mouse, WebKit touch) or on the compact scrim (WebKit touch) leaves the hash unchanged.
+- **Focus** returns to the trigger after an outside tap at 1180, 820, 507 and 320.
+- **Compact sheets at 320:** the menu and quarantine `Sheet`s are medium-detent, and `Retry now` is visible.
+- **Tree geometry, light and dark contrast** in the 12 B9 shots.
+- **Rulings 5–7:** confirmed by grep and history. Ruling 5's theme lag is described for B13.
+- **Note:** the "Review fixes 2" table maps every ruling to commits and tests (N9 aside).
+
+### Seen but not counted
+
+These were present before the fixes or are outside the rulings.
+
+- **1180 sidebar:** with 7 folders, the bottom `Settings` row is cut at the panel's bottom edge until the sidebar scrolls. The sidebar is a scroll container, and the 44 pt rows reduce the overflow that the 52 pt rows had at `b03dc07`.
+- **320 card menu `Sheet`:** the title wraps to two lines ("Options for Card / 08"). That is U1 `Sheet` behaviour.
+
+### Unverified
+
+- **No iPad here.** Unverified on a real device:
+  - focus return and click-through on iPadOS Safari;
+  - whether `window.innerHeight` shrinks with the on-screen keyboard (N5's `--vv-height` point and N7);
+  - the smallest Stage Manager window height (N7).
+- **B3 numbers** use B3 at `1777b20`. Later B3 commits may change content heights, but not the cap.
+
+## Re-check 3 (2026-12-08)
+
+RE-CHECK 3: PASS
+
+- **Commit checked:** `673787e` on `Kav-1n/b9-library`.
+  - After re-check 2 (`c39608b`), the fixer merged integration (`2a53726`: docs, `.gitignore` and `scripts/ci-slot.sh`). Then came `6d726dd` (rulings 1, 3, 4 and 6) and `6f8503d` (rulings 2 and 5, note only).
+  - Next came the integration merge `1823fa5` (`9d186bd`: the Vitest node isolation change in `vitest.config.ts`, plus docs), which ticket 66 tested, and `673787e` (note only).
+- **Re-checker:** claude-opus-5-5 (Orca worker). The fixer was gemini-4-neon.
+- **Scope:** the 6 rulings in `docs/task-specs/reviews/B9-fix3.md` and the coordinator's B3 cross-check decision in the same file. I checked nothing else.
+- **Method:**
+  - I read the rulings, the fixer's section "Review fixes 3 (2026-12-08)" in `docs/notes/B9.md` and every hunk of `6d726dd`.
+  - **Mutation probes.** I used a scratch worktree at `673787e` in `/tmp`, now removed. For each ruling I put back the old code (`66a293d`) or applied a mutation that models the regression the test guards. Then I rebuilt `dist-e2e`, ran only that ruling's tests and restored HEAD. For ruling 4 I also ran the old `66a293d` spec against each mutation, to show what the stronger tests add.
+  - **Measurement probe.** A temporary spec in the scratch worktree, never committed, measured popover heights, gaps and caps and the theme-switch transitions, and took the screenshots.
+  - **B3 cross-check.** A second scratch worktree at B3's `819b8bc`, also removed.
+  - **Runs.** `B9-fix3.md` asks the re-checker to run in a scratch worktree so that `b9-library` stays untouched while the ticket waits. Ticket 66 had ended before I started, and the dispatch named `b9-library`, so the HEAD runs below ran there. They changed no tracked file (`git status` stayed empty), and `dist-e2e` is the HEAD build. All mutations ran only in the scratch worktree.
+  - `E2E_PORT=5879` and 2 workers throughout. WebKit runs used `nice -n 10`. I ran no full CI; I read the ticket 66 log.
+
+### Verdict
+
+**All 6 rulings are met. Each strengthened or new test fails on the old code, or on a mutation that models the regression it guards, and passes at HEAD.**
+
+- **Ruling 1 (N5):** the 60vh cap is back, and the free-space cap still applies.
+  - At 1180 × 820, the near-top `Library options` popover with tall content is 492 pt (60vh). At `66a293d` it was 724 pt.
+  - With `--vv-height: 400px` (as with an on-screen keyboard) it shrinks to 304 pt (400 − 96). At `66a293d` it stayed at 724 pt.
+  - A popover below a mid-screen chip still ends at y 796, 24 pt above the window bottom. A flipped popover still sits 7.7 pt above its trigger when 60vh caps its height.
+- **B3 cross-check:** met.
+  - B3's Pen options stay at 492 pt (default and fountain) on B3 plus this branch's overlay files, and the screenshots are byte-identical to B3 alone.
+  - `b3-toolbar.spec.ts` (5/5) and `b3-tools.spec.ts` (4/4) pass on that code.
+- **CI:** ticket 66 passed all 9 stages. E2E: 276 passed, 6 skipped, 0 failed.
+
+**New issues:** 0 blocker, 0 major, 0 minor, 2 nits (N11, N12).
+
+**What the user sees at HEAD:**
+- Anchored popovers stop at 60 % of the window height (492 pt at 1180 × 820), so the page stays visible, as the design asks. They shrink further when `--vv-height` drops (real iPad unverified).
+- Popovers sit 8 pt from their trigger, whether they open below or flip above, and never run off the window.
+- Long content scrolls inside the popover, and the cut-off last line shows that it scrolls.
+- Tree rows, chevrons, indent steps and outside-tap focus return are as in re-check 2. The stronger tests now guard them.
+
+I found no regression in B9's own screens or in B3's toolbar popovers.
+
+### Rulings
+
+Mutation probes ran on chromium-landscape unless another project is named.
+- "Old" means the file restored from `66a293d`.
+- "Old spec" means `e2e/library-core.spec.ts` from `66a293d`; "new spec" is the HEAD file.
+
+| Ruling | Fix evidence (file, lines) | Test | Mutation probe (old code → HEAD) | Result |
+|---|---|---|---|---|
+| 1 major: keep the 60vh cap (N5) | **`Popover.tsx` `computePopoverPosition`:** the flipped branch (`:85–92`) and the below branch (`:95–101`) return `'--popover-space'` (`:91`, `:100`) and no `maxBlockSize`. The no-anchor branch (`:62–71`) sets only the position. **CSS:** `Overlays.module.css:112` is `max-block-size: min(60vh, calc(var(--vv-height, 100dvh) - 96px), var(--popover-space, 100vh))`. | **`overlays.test.tsx:110`**, five cases, each asserting no inline `maxBlockSize`: no anchor (no `--popover-space`); below (`152px`, `644px`); flipped (`208px`, `564px`); a short window with a low anchor (flips, `98px`, `154px`) and with a high anchor (`112px`, `164px`). **`library-core.spec.ts:614`:** a 900 px spacer in the open `Library options` popover, height ≤ 493 (`:668`). Then a spacer in the quarantine popover below the Tall 05 chip, scrolled to bottom 460, with a popover bottom ≤ 797 (`:721`). | **Old `Popover.tsx` and `Overlays.module.css`:** unit **FAIL** at `:123` (expected `'644px'` to be undefined). E2E `:614` **FAIL** at `:668` (Expected ≤ 493, Received 724). **The CSS without `var(--popover-space, 100vh)`** (HEAD position code): E2E **FAIL** at `:721` (Received 960). PASS at HEAD. | **MET.** Both halves of the cap are guarded: 60vh by `:668` and the free space by `:721`. Nit **N12**. |
+| 2 minor: screenshot record (N6) | `B9.md:92–101` lists the 12 shots by name and points to "Re-check 2 (2026-12-08)" in this file. | n/a | n/a | **MET.** The 12 names match the B9 files in `.shots/B9-recheck2/`. |
+| 3 nit: flip rule (N7) | **`Popover.tsx:75–78`:** `spaceBelow = vh − bottomSafe − preferredTop`, `spaceAbove = anchor.top − gap − minTop` and `flipAbove = preferredTop + 200 > vh − bottomSafe && spaceAbove > spaceBelow`. That is the ruling's formula. | `overlays.test.tsx:142–148`: at vh 300, anchor top 60 opens below at `112px` with `164px` of space. | **Old flip rule** (`preferredTop + 200 > vh − bottomSafe` alone): unit **FAIL** at `:145` (expected undefined to be `'112px'`). PASS at HEAD. | **MET.** |
+| 4a nit: signed gap (N8.1) | `library-core.spec.ts:497–499`: `gapBelow = popBox.y − chipBottom`, in [6, 10]. | `library-core.spec.ts:437` | **A below popover that overlaps its chip by 8 pt** (`top = max(minTop, anchor.bottom − gap)`): new spec **FAIL** at `:498` (gap −7.55); old spec PASS. PASS at HEAD. | **MET.** |
+| 4b nit: touch tap (N8.2) | **`library-core.spec.ts:822`:** `useTouch = testInfo.project.use.hasTouch === true` (`:826`). The touch branch taps the trigger and the outside point with `page.touchscreen.tap` and calls no `focus()` (`:839–846`). The mouse path (`focus()`, `click`, `mouse.click`) is the `else` branch (`:847–852`). `toBeFocused` is at `:854`. | `library-core.spec.ts:822` | **A tap no longer focuses the trigger** (`onMouseDown` `preventDefault` on the `Library options` button; as on iPadOS Safari, a tap then leaves the button unfocused): new spec **FAIL** at `:854` ("inactive") on webkit-portrait and chromium-landscape; old spec PASS on both. **Both `mousedown` `preventDefault`s removed:** the new and the old spec both FAIL, so this probe does not separate them. PASS at HEAD. | **MET.** Nit **N11**: the mouse path never runs. |
+| 4c nit: tree alignment (N8.3) | **`library-core.spec.ts:730`:** a third level (`Grandchild Folder`). The icon x must be the level-1 x + 16 × (level − 1), within 1 pt (`:774`). Every row must have the same disclosure x, within 1 pt (`:788`). | `library-core.spec.ts:730` | **A 20 pt indent step** (`--space-5` in `Sidebar.tsx`): new spec **FAIL** at `:774` (off by 4); old spec PASS. **Chevrons that follow the label** (`flex: 0 1 auto` on the label, no `margin-inline-start: auto` on `.treeDisclosure`): new spec **FAIL** at `:788` (off by 32); old spec PASS. PASS at HEAD. | **MET.** |
+| 5 nit: note fixes (N9) | **`B9.md`:** `:104` "four items (N1, N2, N3, N4)"; `:140` the ruling 9 commit is `66a293d`; `:149` the ruling 3 proof is the `cff7465` `Sheet` failure, and the flipped-distance failure is credited to ruling 1's `:520`; `:92–101` the shot list. Each fix sits 4 lines below the line the ruling named, because the shot list grew. | n/a | n/a | **MET.** |
+| 6 nit: one transition wait (N10) | **`e2e/support/axe.ts:27`:** `await settleTransitions(page, 2_000).catch(() => undefined);`, imported at `:2`. **`e2e/support/media.ts`** is unchanged: `settleTransitions` (`:19–36`) matches `constructor.name === 'CSSTransition'` with `playState === 'running'`. No feature check is needed: without the class, no name matches and the wait returns at once. | `shell.spec.ts` on webkit-landscape | **The wait removed** (`void settleTransitions;`): `shell.spec.ts:209` **FAIL** at its axe call (`:248`), with `[serious] color-contrast` on button labels sampled mid theme transition. Result: 4 passed, 1 failed, 1 skipped. `:29` passed in that run; the race depends on timing. PASS at HEAD (5 passed, 1 skipped). | **MET.** |
+
+The fixer's mutation claim in `B9.md:170–172` matches my run (Expected ≤ 493, Received 724 at `:668`).
+
+### Scope
+
+`6d726dd` is the only fixer commit that touches code. It changes 5 files:
+- `src/ui/overlays/Popover.tsx`, `Overlays.module.css` (1 line) and `overlays.test.tsx`;
+- `e2e/library-core.spec.ts` and `e2e/support/axe.ts`.
+
+`6f8503d` and `673787e` change only `docs/notes/B9.md`. The other non-doc changes in `66a293d..673787e` come from the integration merges `2a53726` and `1823fa5`: `.gitignore`, `scripts/ci-slot.sh` and `vitest.config.ts`. `e2e/support/media.ts` and `src/ui/overlays/Sheet.tsx` are unchanged.
+
+### Commands and results
+
+All runs are in the shared worktree at `673787e`, after `. scripts/env.sh`. `E2E_PORT=5879 E2E_WORKERS=2` throughout, with `--workers=2`.
+
+| Command | Result |
+|---|---|
+| `timeout 600 npm run typecheck` | PASS, all 4 projects (16 s) |
+| `timeout 600 npx eslint src/ui/overlays e2e/support/axe.ts e2e/support/media.ts e2e/library-core.spec.ts` | PASS, 0 problems (11 s) |
+| `timeout 900 npx vitest run src/ui/overlays src/app/library --maxWorkers=2` | PASS: 5 files, 55 tests (overlays 11, Library 22, trash 11, projection 7, extensions 4) |
+| `npm run build:e2e` | PASS (4 s) |
+| `npx playwright test e2e/library-core.spec.ts --project=chromium-landscape` | **18 passed** (16.8 s) |
+| `npx playwright test e2e/library-layout.spec.ts --project=chromium-landscape` | **3 passed** (14.9 s) |
+| `npx playwright test e2e/u1-a11y-and-shell.spec.ts --project=chromium-landscape` | **13 passed** (47.1 s) |
+| `nice -n 10 npx playwright test e2e/library-core.spec.ts --project=webkit-portrait -g <the 5 ruling tests>` | **5 passed** (14.5 s): `:437`, `:518`, `:614`, `:730` and `:822` |
+| `nice -n 10 npx playwright test e2e/shell.spec.ts --project=webkit-landscape` (ruling 6) | **5 passed, 1 skipped** (11.8 s). `:168` skips on WebKit by its own `test.skip`. |
+
+The webkit-portrait `-g` pattern was `outside tap|60vh cap|tree disclosure|quarantine popover`.
+
+**Ticket 66 CI.** Log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/b9-library-20261208-024041.log`. The run started at 03:06:47 UTC and ended "ALL STAGES PASSED · Total duration: 866.46s".
+- **Commit:** the log does not name one. `673787e` was committed at 03:22, after the run, and differs from `1823fa5` only in `docs/notes/B9.md`. So the tested code is the HEAD code.
+
+| Stage | Result | Time | Detail |
+|---|---|---|---|
+| 1/9 format:check | PASS | 8.04 s | |
+| 2/9 lint | PASS | 39.57 s | |
+| 3/9 typecheck | PASS | 12.94 s | 4 projects |
+| 4/9 tokens:check | PASS | 0.54 s | |
+| 5/9 test:coverage | PASS | 200.60 s | 87 files, 844 tests (node 708, jsdom 136), 0 skipped |
+| 6/9 build | PASS | 5.20 s | |
+| 7/9 e2e | PASS | 596.74 s | 276 passed, 6 skipped, 0 failed |
+| 8/9 check:deps | PASS | 1.48 s | |
+| 9/9 audit | PASS | 1.35 s | |
+
+- **E2E per project (ran, skipped):**
+  - webkit-landscape 78, 3; webkit-portrait 78, 3; chromium-landscape 81, 0;
+  - webkit-pro13, webkit-1024, webkit-split and webkit-slim 9 each; chromium-desktop 3.
+  - The ran counts add up to 276.
+- **The 6 skips** are three Chromium-only tests on the two full WebKit projects: `harness.spec.ts:142`, `pwa-shell.spec.ts:582` and `shell.spec.ts:168`.
+- **Ruling tests:** `library-core.spec.ts` passed 54 of 54 (18 tests on 3 projects). `:437`, `:518`, `:614`, `:730` and `:822` passed on all three.
+- The stage list, times and totals in `B9.md:177–186` match the log.
+
+### Probe measurements
+
+All on chromium-landscape at 1180 × 820. The three columns are:
+- **HEAD:** `673787e`.
+- **Old:** HEAD with `Popover.tsx` and `Overlays.module.css` from `66a293d`.
+- **No space cap:** HEAD with `var(--popover-space, 100vh)` dropped from the CSS.
+
+| Case | HEAD | Old | No space cap |
+|---|---|---|---|
+| `Library options` near the top (trigger y 20–64, popover top 72), natural content | 462.78 tall; `--popover-space` 724px, computed max 492 | 462.78 tall; inline `724px` | not run |
+| The same with 40 extra lines | **492** tall (no inline max; scrolls inside) | **724** tall | not run |
+| The same with `--vv-height: 400px` | **304** tall (= 400 − 96) | **724** tall | not run |
+| Quarantine popover below the Tall 05 chip (chip y 415.55–459.55, popover top 468) | gap 8.45; natural 185.66; tall **328**, bottom **796** | the same (inline `328px`) | tall 492, bottom **960**, 140 pt past the window |
+| Flipped card menu (`Options for Card 08`, trigger top 566.73) | bottom 559, gap 7.73 | gap 8.28 (Card 08 sat elsewhere in the grid in that run, trigger top 731.28) | the same as HEAD |
+| Flipped quarantine popover with tall content (chip top 562.73) | **492** tall, top 63, bottom 555, gap 7.73 | **671** tall, top 48, gap 8.28 (chip top 727.28 in that run) | the same as HEAD |
+
+- **The `:614` part 2 flow** (no `Retry now` row): the chip moves from top 483.55 to 415.55 after `scrollBy`, and the spacer selector matches one element.
+  - **HEAD:** the popover opens below, natural 129.66, tall 328, bottom 796 against the 797 limit.
+  - **No space cap:** bottom 960.
+- **Which cap wins:** 60vh near the top (492 < 724), the free space below a mid-screen chip (328 < 492) and `--vv-height` when it is smallest (304).
+- **Document scroll (context for `:614` part 2):**
+  - With the six Tall cards the document scrolls (scroll height 928, client height 820).
+  - `window.scrollBy(0, 68)` moves the `h1` from y 27 to −41, while the sidebar stays in place.
+  - No Library file changed in this round, so this is existing behaviour. It is how part 2 brings the chip to bottom 460.
+- **Ruling 6:** right after `setColorScheme`, 15 `CSSTransition`s are running. `settleTransitions(page, 2000)` returns with 0 running after:
+  - webkit-landscape: 176 ms (dark) and 227 ms (light);
+  - chromium-landscape: 208 ms (dark) and 216 ms (light).
+
+### Screenshots
+
+These are in `.shots/B9-recheck3/` (gitignored, uncommitted). I took them on chromium-landscape at 1180 × 820 and inspected every one.
+
+- `chromium-landscape-r3-library-options-1180-light.png`: the `Library options` menu, fully visible below its trigger.
+- `chromium-landscape-r3-library-options-tall-1180-light.png`: the same popover with tall content, capped at 492 pt. The last line is cut at the bottom edge, which signals that it scrolls.
+- `chromium-landscape-r3-quarantine-below-1180-light.png`: the quarantine popover 8.45 pt below the Tall 05 chip.
+  - It is end-aligned with the chip, toward the non-writing side.
+  - Title, body and `Retry now` are readable.
+  - The Library header has scrolled out of view (see Document scroll).
+- `chromium-landscape-r3-quarantine-below-tall-1180-light.png`: the same popover with tall content, capped at 328 pt. It ends at y 796, 24 pt above the window bottom. The glass faintly shows the cards beneath (U1 glass).
+- `chromium-landscape-r3-card-menu-flipped-1180-light.png`: Card 08's menu, flipped, 7.7 pt above its trigger and partly over the sidebar. Card 08's "1 page · this minute" shows faintly through the menu's bottom padding (U1 glass, unchanged).
+- `chromium-landscape-r3-quarantine-flipped-tall-1180-light.png`: the flipped quarantine popover with tall content. It is 492 pt tall (60vh) with its top at 63, and its bottom is still 7.7 pt above the chip.
+- `chromium-landscape-b3-pen-options-default-b3-baseline-819b8bc.png`, `-default-with-b9-673787e.png`, `-fountain-b3-baseline-819b8bc.png` and `-fountain-with-b9-673787e.png`: B3's Pen options at 492 pt, with the stroke preview cut at the bottom edge.
+  - Each pair is byte-identical.
+  - In the fountain shots the selected `Fountain` label is dark, not accent purple (see Seen but not counted).
+
+### B3 cross-check (coordinator decision)
+
+`B9-fix3.md` replaces the combined full CI with this check: B3's Pen options on B3 plus this branch's overlay files stay at or under 60vh (492 pt at 820), and `e2e/b3-toolbar.spec.ts` and `e2e/b3-tools.spec.ts` pass on that code.
+
+- **Setup.**
+  - B3 was at `819b8bc` when I ran this. Its head is now `def66bb`, which changes only `docs/notes/B3.md`, so the code is the same.
+  - The merge base with B9 is `9d186bd`. Against it, B3 changes nothing in `src/ui/overlays`, `package.json` or `package-lock.json`.
+  - So "combined" means B3 plus `git checkout 673787e -- src/ui/overlays`. That brings in 4 files: `Popover.tsx`, `Overlays.module.css`, `Sheet.tsx` and `overlays.test.tsx`. I ran it in a scratch worktree, now removed.
+- **Pen options at 1180 × 820.** The Pen button is at y 24–68 and the popover top at 76.
+
+  | Build | Default pen | Fountain pen | Cap in force |
+  |---|---|---|---|
+  | B3 alone | 492 pt (content 688) | 492 pt (content 744) | CSS 60vh; no `--popover-space` |
+  | B3 + B9 overlays | **492 pt** | **492 pt** | CSS 60vh; `--popover-space` 720px (= 820 − 24 − 76); no inline max |
+
+  The screenshots of each pair are byte-identical (same SHA-1).
+- **Tests on the combined code** (chromium-landscape, single-spec runs):
+  - `b3-toolbar.spec.ts`: **5 passed** (37.8 s);
+  - `b3-tools.spec.ts`: **4 passed** (17.6 s);
+  - `vitest run src/ui/overlays`: 11 passed.
+- **Verdict:** met. Ruling 1 no longer changes B3's popover height.
+
+### New issues (most severe first)
+
+#### N11. [nit] Ruling 4b's mouse path never runs
+
+- **Where:** `e2e/library-core.spec.ts:847–852`, the `else` branch of `:839`.
+- **What is wrong:**
+  - The test picks one path per project from `testInfo.project.use.hasTouch` (`:826`).
+  - `library-core.spec.ts` has no `@layout` or `@desktop` test. Only webkit-landscape, webkit-portrait and chromium-landscape run it, and all three set `hasTouch: true` (`playwright.config.ts:63`, `:73` and `:83`). chromium-desktop (`hasTouch: false`, `:137`) runs only `@desktop` tests.
+  - So the mouse branch is dead code. The ruling's "keep the mouse path elsewhere" is met in the code but in no run. The suite no longer checks an outside click with a mouse or trackpad.
+- **Evidence:**
+  - Ticket 66 ran `:822` on the three touch projects only.
+  - `B9.md:166` reports "full CI 8/8 projects". That is true of the whole CI but not of this spec.
+- **Reach:** small.
+  - The unit test `overlays.test.tsx:151` still checks the backdrop `mousedown` with mouse events.
+  - Playwright's taps also fire the compatibility `mousedown`: removing the `preventDefault`s fails the touch path.
+- **Suggested fix:** run both passes on every project: the touch pass when `hasTouch`, then a mouse pass (`moreBtn.click()` and `page.mouse.click`). Playwright accepts mouse input in a touch context. Or tag a mouse copy `@desktop`, so that chromium-desktop runs it.
+
+#### N12. [nit] The ruling 1 E2E case could pass without testing anything after a later change
+
+- **Where:** `e2e/library-core.spec.ts:614`: the two `page.evaluate` blocks at `:651–665` and `:704–718`, and the check at `:721`.
+- **What is wrong:**
+  - Both spacer appends sit inside `if (dlg)`. Their CSS selectors can stop matching without an error:
+    - `[role="dialog"][aria-label="Library options"]` (`:658`), for example if the popover moves to `aria-labelledby`;
+    - `[role="dialog"][aria-modal="false"]` (`:711`), for example if another non-modal dialog comes first.
+  - Without the spacer, both checks pass on natural heights: 462.78 ≤ 493, and a bottom of 597.66 ≤ 797.
+  - Part 2 never checks that the popover opened below the chip. A popover that flipped above would pass trivially, because its bottom is always above the chip.
+- **Evidence:** today the case does test both halves. The old code fails it at `:668`, and the CSS without the space cap fails it at `:721`, which shows that both selectors match.
+- **Suggested fix:**
+  - Return a boolean from each `evaluate` and `expect` it to be true.
+  - After the append, assert `scrollHeight > clientHeight`, so the cap is actually reached.
+  - In part 2, assert that `quarBox.y − chipBottom` is in [6, 10], as `:497–499` does.
+
+### Checked and fine
+
+- **Ruling 1 placement:**
+  - The no-anchor branch is unchanged apart from the CSS fallback (`100vh`).
+  - A flipped popover keeps its bottom edge pinned when 60vh caps it (quarantine: 492 tall, gap 7.73).
+  - A popover below its trigger keeps the 8 pt gap (8.45).
+  - The handedness side (`Popover.tsx:80–83`) is unchanged.
+- **Ruling 3** changes nothing at the Playwright window sizes. For a 44 pt trigger at vh ≥ 532, the room above was already the larger whenever the old rule flipped.
+- **Ruling 4:** each strengthened test fails on a regression that the old test let through (4a, 4b no-focus, 4c indent and 4c chevrons).
+- **Ruling 6:** the wait still cannot hide a steady-state violation.
+  - On timeout, `.catch` swallows only the wait. `analyze()` and the unchanged `toEqual([])` assertion then run as before (`axe.ts:27–38`).
+  - The predicate now has one definition (`media.ts:19`).
+- **The fixer's note:** "Review fixes 3 (2026-12-08)" (`B9.md:158–186`) maps every ruling to commits and tests. Its mutation proof and CI summary match my run and the log, apart from the "8/8 projects" wording (N11).
+- **No regression** in the B9 shots, and B3's Pen options are unchanged.
+- **"Done means" in `B9-fix3.md`:** every item holds. The focused checks are green (Commands and results), the full CI passed once through the queue (ticket 66), and `B9.md` has the "Review fixes 3" section.
+
+### Seen but not counted
+
+These are outside the rulings and come from U1.
+
+- **`SegmentedControl` hover:** a hovered selected segment shows primary text, not accent.
+  - `.segBtn:hover:not(:disabled)` (`src/ui/primitives/Forms.module.css:38`, specificity 0,3,0) outranks `.segBtnActive` (`:42`, 0,1,0). It dates from `72df4c3` (U1).
+  - B3's fountain shots show it, most likely because the probe's click leaves the pointer over the segment. I inferred that from the CSS and did not probe it separately.
+  - On iPad it would show with trackpad or Pencil hover, and perhaps as sticky hover after a tap (unverified).
+  - **Suggested fix:** `.segBtn:not(.segBtnActive):hover:not(:disabled)`, or wrap the hover rule in `@media (hover: hover)`.
+- **`OverlayHost` return target:** `src/ui/overlays/OverlayHost.tsx:70` records `document.activeElement` as the return target (`:76`).
+  - iPadOS and macOS Safari do not focus a `<button>` on tap or click (MDN, "Clicking and focus": https://developer.mozilla.org/en-US/docs/Web/HTML/Element/button#clicking_and_focus). So on a real iPad, focus may land on `<body>` after an outside tap or `Escape`.
+  - Playwright's WebKit focuses a tapped button: `:822` passes on webkit-portrait without `focus()`. So the suite cannot show this.
+  - The 4b no-focus probe shows that `:822` would catch it if the engine behaved like Safari.
+  - **Suggested follow-up:** pass the trigger element as an explicit return target (a U1 follow-up or Q2).
+- **Glass:** text under a menu shows faintly through it (U1 glass, noted in re-check 2).
+
+### Unverified
+
+- **No iPad here.** Unverified on a real device:
+  - tap focus and focus return on iPadOS Safari (see `OverlayHost` above);
+  - whether `window.innerHeight` and `--vv-height` follow the on-screen keyboard, which the restored cap uses again;
+  - the smallest Stage Manager window height, where ruling 3 matters.
+- **B3 numbers** use B3 at `819b8bc`. `def66bb` changes only `docs/notes/B3.md`.

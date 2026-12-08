@@ -12,9 +12,9 @@
 - **Selection Loop:** Freeform dashed Lavender stroke (`1.5 px` `border.accent`) animates smoothly while drawing; on `pointerup`, snaps cleanly into a **Selection Bounding Box** (`1.5 px solid border.accent`, subtle `bg.selected` at 14% opacity fill) enclosing all matched ink strokes, typed text boxes, and images.
 - **Transform Handles (44×44 pt Invisible Hit Zones):**
   - 4 corner proportional-scale handles + 4 edge resize handles (`10×10 pt` crisp white/dark circles with `2 px solid border.accent` visually centered inside `44×44 pt` hitboxes).
-  - Top-center **Rotate handle** (`rotate-cw` inside `26 pt` pill connected by a `16 pt` stem above top edge, `44×44 pt` hitbox), showing a quiet degree badge (`15°`) while rotating with magnetic snaps at `0°/90°/180°/270°`.
+  - Top-center **Rotate handle** (`rotate-cw` inside `26 pt` pill connected by a `23 pt` stem above top edge, `44×44 pt` hitbox; amended 2026-12-08, coordinator, B3s-fix2: the pill's centre sits `36 pt` above the edge, so its hitbox overlaps the top edge handle's by only `8 pt`), showing a quiet degree badge (`15°`) while rotating with magnetic snaps at `0°/90°/180°/270°`.
 - **Contextual Selection Action Bar (`SelectionActionBar`, `components.md §D2.1`):**
-  - Floats `14 pt` above the bounding box (flips below if top edge is within `136 pt` of viewport top; clamps `≥ 20 pt` from all four window edges and `≥ 24 pt` from bottom).
+  - Floats `14 pt` above the bounding box — with handles drawn, `14 pt` above the rotate pill and `22 pt` below the box when flipped, clear of every handle hitbox (B3s-fix ruling 7) — (flips below if top edge is within `136 pt` of viewport top; clamps `≥ 20 pt` from all four window edges and `≥ 24 pt` from bottom).
   - `height: 52 pt` (`48 pt` compact), Lavender Glass pill (`radius.full`), `44×44 pt` controls:
     1. **Cut** (`scissors`, `⌘X`)
     2. **Copy** (`copy`, `⌘C` — also places transparent PNG on system clipboard, `SEL-2`)

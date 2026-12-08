@@ -41,6 +41,12 @@ user-visible behaviour. Your own spec (`docs/task-specs/<ID>.md`) wins where it 
 - Load heavy code lazily (dynamic `import()`), so the library chunk stays ≤ 200 KB gz and the editor ≤ 250 KB gz
   (`npm run ci` checks it). Respect the budgets in ADR-0002 §11 and PRD §7.1; measure with the harness where your
   spec asks.
+- **Library initial JS per branch (P1, 2026-12-08):** a branch adds at most +1.0 KB gz to the library entry over
+  its merge base with integration, unless its spec or a ruling names another number. Compare stage 6's "Initial JS
+  (library entry, gzip)" on your head and on `git merge-base HEAD Kav1n/feat-notenoughnotes-ipad-app` (once P1 is
+  merged, `node scripts/bundle-report.ts --base <merge base>` shows what entered and why). Editor-only registrations
+  install from `installEditor` (ARCHITECTURE §6 step 4); `compose.ts` and library code import a feature's
+  descriptor only and load its code with `import()`; import primitives so unused ones stay out of the entry.
 
 ## Design fidelity
 - Build from the design system: tokens only (CSS variables from `src/design/tokens.css`), components from
@@ -49,6 +55,11 @@ user-visible behaviour. Your own spec (`docs/task-specs/<ID>.md`) wins where it 
   closest compliant thing and explain it in your note with a screenshot.
 - Chrome stays minimal, contextual and collapsible; the writing surface comes first. Respect window controls,
   safe areas, the 20 pt edge bands and the width classes (ADR-0006 §6).
+- Icons come from Lucide through `src/ui/icons`. A glyph you draw follows the owner icon rule
+  (`docs/design/iconography.md` §0): the grid, stroke weight, caps and corner radius of the Lucide icons beside
+  it, clean paths, readable at real size in light and dark. Commit its real-size sheet (16, 20 and 24 px; 1x
+  and 2x; light and dark; next to its Lucide neighbours) and name it in your note: it goes to Kavin before
+  the work merges.
 
 ## Tests and evidence
 - A **feature → test table** in your note: PRD id → unit test(s) → E2E test(s) → screenshot(s).
@@ -73,4 +84,5 @@ user-visible behaviour. Your own spec (`docs/task-specs/<ID>.md`) wins where it 
 - [ ] Background work on scheduler lanes; nothing during contact; lazy loading keeps bundle budgets
 - [ ] Light/dark, 320–1366 pt, finger/Pencil/mouse/keyboard checked; screenshots inspected
 - [ ] axe clean in both themes; reduced motion and transparency respected
+- [ ] Any glyph I drew follows `iconography.md` §0 and its real-size sheet is committed and named in my note
 - [ ] `npm run ci` green at the final commit (tail pasted in the note)
