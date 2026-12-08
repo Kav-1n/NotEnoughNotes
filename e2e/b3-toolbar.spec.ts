@@ -53,6 +53,22 @@ async function openDockPopover(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'Toolbar dock' })).toBeVisible();
 }
 
+async function waitTwoFrames(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const g = globalThis as unknown as {
+          requestAnimationFrame(cb: () => void): number;
+        };
+        g.requestAnimationFrame(() => {
+          g.requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+}
+
 test('[TOOL-1] four toolbar docks via popover and drag-to-dock keep 72x44 zone and 20pt bands clear; seeded dock/order/hidden survive reload', async ({
   page,
 }) => {
@@ -478,20 +494,7 @@ test('[TOOL-1] all layout widths (320, 507, 744, 834, 1024, 1366) in portrait an
   ];
   for (const [width, height] of viewports) {
     await page.setViewportSize({ width, height });
-    // B3-fix3 nit 6: wait two animation frames after setViewportSize before reading scrollWidth
-    await page.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
-          const g = globalThis as unknown as {
-            requestAnimationFrame(cb: () => void): number;
-          };
-          g.requestAnimationFrame(() => {
-            g.requestAnimationFrame(() => {
-              resolve();
-            });
-          });
-        }),
-    );
+    await waitTwoFrames(page);
     const noOverflow = await page.evaluate(() => {
       const doc = (
         globalThis as unknown as {
@@ -511,19 +514,7 @@ test('[TOOL-1] 744pt, 834pt, compact 375pt sheet, and 320pt puck-corner >= 44pt 
 
   for (const width of [744, 834] as const) {
     await page.setViewportSize({ width, height: 1024 });
-    await page.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
-          const g = globalThis as unknown as {
-            requestAnimationFrame(cb: () => void): number;
-          };
-          g.requestAnimationFrame(() => {
-            g.requestAnimationFrame(() => {
-              resolve();
-            });
-          });
-        }),
-    );
+    await waitTwoFrames(page);
     const noOverflow = await page.evaluate(() => {
       const doc = (
         globalThis as unknown as {

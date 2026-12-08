@@ -1857,7 +1857,9 @@ describe('B3-fix3 rulings 2 & 8 (real-tool overlay lifecycle, MAX_SAMPLES cap)',
   ])(
     'ruling 8: %s snaps at MAX_SAMPLES and does not snap at MAX_SAMPLES + 1',
     async (_name, factory) => {
-      const runWithCount = async (totalSamples: number): Promise<number | undefined> => {
+      const runWithCount = async (
+        totalSamples: number,
+      ): Promise<{ shapeKind: number | undefined; haptics: readonly string[] }> => {
         const rig = await createRig({ reducedMotion: true });
         try {
           const tool = rig.makeTool(factory);
@@ -1879,15 +1881,21 @@ describe('B3-fix3 rulings 2 & 8 (real-tool overlay lifecycle, MAX_SAMPLES cap)',
             tool.onPointerMove(pointer(batch));
           }
           rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+          const haptics = [...rig.haptics];
           tool.onPointerUp(pointer([last]));
-          return rig.storedStrokes()[0]?.shape?.kind;
+          return { shapeKind: rig.storedStrokes()[0]?.shape?.kind, haptics };
         } finally {
           rig.destroy();
         }
       };
 
-      expect(await runWithCount(MAX_SAMPLES)).toBe(SHAPE_KIND.line);
-      expect(await runWithCount(MAX_SAMPLES + 1)).toBeUndefined();
+      const atCap = await runWithCount(MAX_SAMPLES);
+      expect(atCap.shapeKind).toBe(SHAPE_KIND.line);
+      expect(atCap.haptics).toEqual(['alignment']);
+
+      const overCap = await runWithCount(MAX_SAMPLES + 1);
+      expect(overCap.shapeKind).toBeUndefined();
+      expect(overCap.haptics).toEqual([]);
     },
   );
 });
