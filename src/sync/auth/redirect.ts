@@ -246,13 +246,14 @@ async function putRecord(t: LocalTx<'readwrite'>, record: AuthRedirectRecord): P
 
 /**
  * Stores a new pending redirect (replacing any older one, which makes its `state` unusable) and, for a silent
- * attempt, `lastSilentAt`. `lastOutcome` and an older `lastSilentAt` are kept.
+ * attempt, `lastSilentAt`. `lastOutcome` and an older `lastSilentAt` are kept. Returns the `lastSilentAt` the record
+ * held before, for `withdrawPendingRedirect`.
  */
 export async function storePendingRedirect(
   store: LocalStore,
   pending: PendingAuthRedirect,
-): Promise<void> {
-  await store.tx(['meta'], 'readwrite', async (t) => {
+): Promise<number | undefined> {
+  return store.tx(['meta'], 'readwrite', async (t) => {
     const current = readAuthRedirectRecord(await t.objectStore('meta').get(AUTH_REDIRECT_KEY));
     const lastSilentAt = pending.mode === 'silent' ? pending.createdAt : current.lastSilentAt;
     await putRecord(t, {
@@ -260,6 +261,34 @@ export async function storePendingRedirect(
       ...(current.lastOutcome !== undefined ? { lastOutcome: current.lastOutcome } : {}),
       ...(lastSilentAt !== undefined ? { lastSilentAt } : {}),
     });
+    return current.lastSilentAt;
+  });
+}
+
+/**
+ * Withdraws a stored redirect that never navigated (B11w-fix ruling 2: the moment stopped being safe after it was
+ * stored). It clears `pending` only while it still holds `state` (another tab's newer redirect stays) and keeps
+ * `lastOutcome`. A silent attempt also gives its budget back: `lastSilentAt` returns to `previousLastSilentAt`, because
+ * the 30-min budget counts round trips to Google and this one never left. Returns false when nothing was withdrawn.
+ */
+export async function withdrawPendingRedirect(
+  store: LocalStore,
+  state: string,
+  previousLastSilentAt: number | undefined,
+): Promise<boolean> {
+  return store.tx(['meta'], 'readwrite', async (t) => {
+    const current = readAuthRedirectRecord(await t.objectStore('meta').get(AUTH_REDIRECT_KEY));
+    const { pending } = current;
+    if (pending?.state !== state) {
+      return false;
+    }
+    const lastSilentAt = pending.mode === 'silent' ? previousLastSilentAt : current.lastSilentAt;
+    await putRecord(t, {
+      pending: null,
+      ...(current.lastOutcome !== undefined ? { lastOutcome: current.lastOutcome } : {}),
+      ...(lastSilentAt !== undefined ? { lastSilentAt } : {}),
+    });
+    return true;
   });
 }
 

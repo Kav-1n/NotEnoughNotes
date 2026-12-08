@@ -1,3 +1,6 @@
+// The page shows editor-catalogue icons (`copy`, `rotate-ccw`, `skip-forward`), and `main.tsx` opens it before any
+// editor install, so it registers that catalogue itself (scripts/catalogue-guards.test.ts, guard 5).
+import '@/ui/strings/registerEditor';
 import { readGoogleClientId, readRedirectUri } from '../env';
 import { hostOf } from './http';
 import { createSp1Runner, type Sp1Runner } from './runner';

@@ -14,6 +14,7 @@ import {
   readAuthMetaRecord,
   readAuthRedirectRecord,
   storePendingRedirect,
+  withdrawPendingRedirect,
   type AuthRedirectRecord,
 } from './redirect';
 
@@ -338,6 +339,81 @@ describe('completeAuthRedirect', () => {
       lastOutcome: { outcome: 'login_required', at: 5 },
       lastSilentAt: 200,
     });
+  });
+
+  it('storePendingRedirect returns the lastSilentAt it replaced', async () => {
+    const silent = { returnRoute: '#/', mode: 'silent', resume: 'sync' } as const;
+    await expect(
+      storePendingRedirect(store, { ...silent, state: 'a', createdAt: 100 }),
+    ).resolves.toBe(undefined);
+    await expect(
+      storePendingRedirect(store, { ...silent, state: 'b', createdAt: 200 }),
+    ).resolves.toBe(100);
+  });
+
+  it('withdrawPendingRedirect clears its own pending redirect and gives the silent budget back (B11w-fix ruling 2)', async () => {
+    await putMeta(store, AUTH_REDIRECT_KEY, {
+      pending: null,
+      lastOutcome: { outcome: 'ok', at: 5 },
+      lastSilentAt: 10,
+    });
+    const previous = await storePendingRedirect(store, {
+      state: 'a',
+      createdAt: 100,
+      returnRoute: '#/',
+      mode: 'silent',
+      resume: 'sync',
+    });
+    await expect(withdrawPendingRedirect(store, 'a', previous)).resolves.toBe(true);
+    expect(await loadAuthRedirectRecord(store)).toEqual({
+      pending: null,
+      lastOutcome: { outcome: 'ok', at: 5 },
+      lastSilentAt: 10,
+    });
+
+    // The first silent attempt ever: withdrawn, the budget is untouched again.
+    await putMeta(store, AUTH_REDIRECT_KEY, { pending: null });
+    const none = await storePendingRedirect(store, {
+      state: 'b',
+      createdAt: 200,
+      returnRoute: '#/',
+      mode: 'silent',
+      resume: 'sync',
+    });
+    await withdrawPendingRedirect(store, 'b', none);
+    expect(await loadAuthRedirectRecord(store)).toEqual({ pending: null });
+  });
+
+  it('withdrawPendingRedirect leaves a newer redirect and an interactive lastSilentAt alone', async () => {
+    await storePendingRedirect(store, {
+      state: 'mine',
+      createdAt: 100,
+      returnRoute: '#/',
+      mode: 'silent',
+      resume: 'sync',
+    });
+    // Another tab replaced it before the withdraw.
+    await storePendingRedirect(store, {
+      state: 'theirs',
+      createdAt: 150,
+      returnRoute: '#/',
+      mode: 'silent',
+      resume: 'sync',
+    });
+    await expect(withdrawPendingRedirect(store, 'mine', undefined)).resolves.toBe(false);
+    expect(await loadAuthRedirectRecord(store)).toMatchObject({
+      pending: { state: 'theirs' },
+      lastSilentAt: 150,
+    });
+
+    await storePendingRedirect(store, {
+      state: 'tap',
+      createdAt: 300,
+      returnRoute: '#/',
+      mode: 'interactive',
+    });
+    await expect(withdrawPendingRedirect(store, 'tap', 1)).resolves.toBe(true);
+    expect(await loadAuthRedirectRecord(store)).toEqual({ pending: null, lastSilentAt: 150 });
   });
 
   it('never throws, always leaves a token-free URL, and stores a token only for a fresh matching state (property)', async () => {
