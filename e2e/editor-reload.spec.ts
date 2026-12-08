@@ -35,7 +35,12 @@ function saveStatus(page: Page): Promise<string | null> {
 // reload reaches the next page load only through the synchronous `localStorage` stash.
 test('[HIST-1][INK-1] a redo made right before a reload survives it through the unload stash', async ({
   page,
-}) => {
+}, testInfo) => {
+  // B1b-fix ruling 15: webkit-portrait (where B9's CIs lost the stroke) and chromium-landscape.
+  test.skip(
+    !['webkit-portrait', 'chromium-landscape'].includes(testInfo.project.name),
+    'The unload-stash reload repro runs on webkit-portrait and chromium-landscape',
+  );
   await openEditor(page);
   const viewport = page.locator('.viewport');
   await drawPenStroke(
