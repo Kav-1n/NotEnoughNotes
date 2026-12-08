@@ -35,7 +35,7 @@ import type {
 import { createDrawHold, type DrawHoldController } from './drawHold';
 import { readGesturePrefs } from './gesturePrefs';
 import { createHoverPreview } from './hover';
-import { DEFAULT_PEN_STYLE, DEFAULT_TOOLS_STATE } from './prefs';
+import { DEFAULT_HOVER_PREVIEW, DEFAULT_PEN_STYLE, DEFAULT_TOOLS_STATE } from './prefs';
 
 export const BALLPOINT_ID = 'ballpoint';
 export const FOUNTAIN_ID = 'fountain';
@@ -296,10 +296,11 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         }
         hover.update(p);
       },
-      overlayActive: () => hover.active() && (ctx.settings.hoverPreview?.() ?? true),
+      overlayActive: () =>
+        hover.active() && (ctx.settings.hoverPreview?.() ?? DEFAULT_HOVER_PREVIEW),
       renderOverlay(o) {
         const style = ctx.settings.style(id);
-        hover.render(o, ctx.settings.hoverPreview?.() ?? true, {
+        hover.render(o, ctx.settings.hoverPreview?.() ?? DEFAULT_HOVER_PREVIEW, {
           kind: 'nib',
           diameterPt: style.width,
           color: style.color,
