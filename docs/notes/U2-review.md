@@ -1,4 +1,4 @@
-VERDICT: FIX NEEDED
+VERDICT: PASS (polish re-check)
 
 # U2 independent review: preset slots (one add slot, width badge)
 
@@ -808,3 +808,465 @@ The builder ran library-core (18), library-layout (3), u1-a11y-and-shell (13) an
 - **WebKit:**
   - The probes ran on chromium only. The u2-presets E2E, including the `emulateMedia` and 200% checks, passes on webkit-portrait.
   - The detail text is drawn by `::after` (`Overlays.module.css:306-308`). Whether its ellipsis renders in WebKit is (unverified).
+
+## Polish check (2026-12-08)
+
+**Polish check verdict: FIX NEEDED.** 0 blockers, 1 major, 1 minor, 3 nits.
+
+- Reviewer: claude-opus-5-5.
+- Head: `21a9cae`. The code is in `f65e465` (Kavin's answers of 15:19 UTC and the compact More spacing). The merges
+  are `b8f6a0d` (train 6 at `8e0b9ed`) and `abd75f0` (integration `0c13940`, docs only); the note is `21a9cae`.
+- Baseline: re-check 2's head `c68444f`.
+
+Kavin's three answers are met exactly, both merge resolutions are clean, and every gate and spec I ran is green.
+The one major is the spacing change. `.sheetCompact .sheetBody` is a shared rule, so it tightens every compact sheet
+in the app, not only More, and every compact sheet body now starts 8 px left of its title. A More-only change that
+compacts only the block padding and the gap keeps the fit (probe P5), so the fix is small.
+
+### Kavin's answers
+
+**1. Highlighter label: met.**
+- `editor.ts:541` adds `toolOptions.presetAddHighlighter`, "Save current highlighter as preset", inside U2's region
+  (`:537-552`).
+- `ToolsOverlay.tsx:255-278` registers `preset.saveCurrent` with a `title` getter. While the highlighter is the active
+  tool, the getter returns the new string. The effect re-registers when `isHighlighter` changes (deps at `:278`), and
+  the registry keeps the object as given (`registry.ts:40`), so the getter stays live.
+- The label matches what gets saved: `buildPresetValueFromCurrent` saves the highlighter exactly when it is the active
+  tool (`ToolOptionsPopover.tsx:460`).
+- Screen readers get the same label. The bar well uses the visible label for both `aria-label` and `title`
+  (`ToolbarCapsule.tsx:138-139`, label from `toolbarItems.ts:176`). The More row has no `menuLabel`, so it gets no
+  separate `ariaLabel` (`MoreMenu.tsx:84`), and its accessible name is its visible text.
+- Tests: `presets.test.tsx:664` switches the tool and checks the title and the well's `aria-label`. The E2E at
+  `u2-presets.spec.ts:296-305` checks the More row at 375 pt. Probe P1 reads the new label in More in all six
+  highlighter cases.
+
+**2. Add row first at 375 pt: met (nit 3).**
+- `orderMorePresets` (`MoreMenu.tsx:99-113`, used at `:121`) moves the add row before the first filled preset. The
+  bar order does not change.
+- Tests: `presets.test.tsx:869` and the E2E at `u2-presets.spec.ts:259-294`.
+- Probe P1 at 375×812, for 0, 1 and 3 presets, both themes and both labels: the add row is the fifth row, after
+  Shapes, Text box, Insert image and Switch back to previous tool. It sits fully inside the scroller at scrollTop 0
+  (y 723.2 to 767.2, scroller bottom 775).
+
+**3. 40 pt circles and the 2 pt ring gap: unchanged.**
+- From `c68444f` to `21a9cae`, `Toolbar.module.css` only gains `.moreStatusRow:empty` (`:559-561`), and
+  `Overlays.module.css` only gains the rule in finding 1. No `.presetFace` or `.presetAddWell` rule changed.
+- Only the six `after/w375-{light,dark}-p{0,1,3}-more.png` captures changed. No bar capture changed.
+- `.shots/U2p/bar-1366-light-highlighter.png` shows the 40 pt preset faces and the dashed add well as before.
+
+### Merges
+
+**`src/ui/strings/editor.ts`: clean.**
+- Five regions, each exactly once: B14p `:212-223`, B4 `:224-352`, B6 `:353-382`, B12 `:383-536` and U2 `:537-552`.
+  There are no duplicate keys.
+- The four train 6 regions are byte-identical to `8e0b9ed`.
+- The U2 region holds the six keys from `c68444f` (they were bare lines there) plus the new key at `:541`.
+
+**`src/app/editor/EditorScreen.tsx`: clean.**
+- Against `8e0b9ed`, the only differences are U2's earlier changes: the `presetFeedback` selector (`:53`) and its
+  prop, the removed `preset.pin:` path and the removed `buildPresetValueFromCurrent` import. Nothing from train 6 was
+  dropped. `grep -rn 'preset.pin' src e2e scripts` finds nothing.
+- Against `c68444f`, the only differences are train 6's B14p additions: `usePresentStore`, `presenting`, the laser
+  icon and ink, the `tool.select:laser` guard and `focusLabel`.
+- `git show --remerge-diff b8f6a0d` shows both sides kept in both files. Outside these files, U2's footprint against
+  `8e0b9ed` is the expected 24 files.
+
+### Compact More spacing (probes)
+
+The probes are in `/tmp/nen-u2pc/probes/` (`pc.spec.ts` with P1 to P4, and `pc5.spec.ts` with P5), outside the
+repo, and write JSON and PNGs to `out/`. On chromium-landscape: 4 passed (17.3 s), then 1 passed (5.3 s).
+
+- **44×44 targets: met.**
+  - At 375×812 every More row is 44 px tall and 295 px wide, in 12 cases: light and dark, 0, 1 and 3 presets, Pen and
+    Highlighter. The close button is 44×44.
+  - At 1180×820 every row is at least 44 px tall and 242 px wide. At 150% and 200% every row is at least 44 px tall.
+- **Contrast: unchanged and AA, except the pre-existing case in minor 2.**
+  - Light: labels 17.08:1, shortcuts 5.15:1, details 7.34:1, title 17.08:1.
+  - Dark: labels 12.95:1, shortcuts 4.87:1, details 7.43:1.
+  - The 1180 popover: labels 15.32:1 (light) and 15.34:1 (dark); shortcuts 4.62:1 and 5.77:1.
+  - Disabled rows (Redo, Previous page, Next page) measure 3.4:1 and 2.57:1. They use `.menuItem:disabled`
+    (`Overlays.module.css:250-251`), and WCAG 1.4.3 exempts inactive controls.
+  - `f65e465` changes no colours.
+- **Fit at 375 pt: met at 375×812.**
+  - The add row is fully in view at scrollTop 0, with 7.8 px to spare. The empty status row is `display: none`.
+  - With the old 20 px padding and 16 px gap, the add row does not fit (P5).
+  - At 375×744 it needs a short scroll (nit 5).
+- **Fit at 1180×820: met, and not affected by `f65e465`.**
+  - More is a popover there, not a compact sheet, so the new rule does not apply. The popover is 256×492 at (904, 80)
+    and ends at y 572.
+  - The list scrolls inside it as before (scrollHeight 742 with 0 presets and 786 with 3, clientHeight 490), because
+    of the `60vh` cap at `Popover.tsx:111`.
+  - B6's Insert image is a bar item at 1180 (`data-item-id="image"`, 44 px wide), so More has no Insert image row
+    there.
+  - With 3 presets the add row is in More and fully in view at scrollTop 0.
+- **200% text: no regression.**
+  - At 375×812 no row leaves the scroller, and no label without a detail truncates.
+  - "Save current highlighter as preset" wraps to 63 px at 150% and to 126 px (three lines) at 200%; it does not clip.
+  - At 200% the preset names lose their number as before (re-check 2's minor 2): Preset 2 is 114/118 px and Preset 3
+    is 114/119 px (clientWidth/scrollWidth).
+- **Other compact sheets: changed (finding 1).** P4 opens the Pen options sheet at 375×812.
+  - Body padding is 12 px and the gap 12 px. The head keeps 20 px inline padding.
+  - The title is at x 41 and the first body child at x 33.
+  - With 20 px and 16 px restored through a style tag, both are at x 41. Nothing overflows in either case.
+
+I looked at `.shots/U2p/` (all three), the six recaptured `after/` PNGs, and my probe PNGs: `P1-h812-*`, `P3-375-*-200`
+and `P4-375-pen-options-{head,restored}`.
+
+### Findings
+
+#### 1. Major: the tighter body padding applies to every compact sheet, not only More
+
+- **What is wrong:** `f65e465` adds this rule (`src/ui/overlays/Overlays.module.css:88-91`):
+
+  ```css
+  .sheetCompact .sheetBody {
+    padding: var(--space-3);
+    gap: var(--space-3);
+  }
+  ```
+
+  `Sheet.tsx:71` and `:90-94` put `.sheetCompact` on every sheet in compact mode. The rule therefore reaches every
+  compact Popover (`Popover.tsx:188`: tool options and the other bar popovers) and the sheets of other owners:
+  - `PageNavigator.tsx:1345`
+  - `PaperTemplateSheet.tsx:351`
+  - `StorageFullSheet.tsx:34`
+  - `GalleryScreen.tsx:338`
+  - `SmartViewSheet.tsx:106`
+  - `NewNotebookSheet.tsx:79`
+  - `OperationSheet.tsx:26`
+
+  In each of them the body inset drops from 20 px to 12 px and the gap from 16 px to 12 px. `.sheetHead` keeps
+  `padding-inline: var(--space-5)` (`:57-59`), so every compact body now starts 8 px left of its title.
+- **Why major:** this is a change to a shared primitive, outside U2's task and outside Kavin's answers.
+  - The brief describes it as a More change, and `U2.md:263` does not say it is global.
+  - Other owners' screens and captures change without their owners knowing, and the first priority is UI quality.
+- **Evidence:**
+  - P4 (Pen options at 375×812): the title is at x 41 and the first body child at x 33. With 20 px and 16 px
+    restored, both are at x 41. In `P4-375-pen-options-head.png` the segmented controls sit 8 px out of line with
+    "Pen options"; `-restored.png` shows them aligned.
+  - P5 (More at 375×812, 3 presets, both labels):
+    - 12 px all round (current): the add row is fully in view, and rows are 295 px wide.
+    - Old 20/16: the add row is not fully in view.
+    - 12 px block padding and gap with `padding-inline: 20px`: the add row is fully in view, and rows are 44 px tall
+      and 279 px wide with no wrap.
+- **Suggested fix:** scope the rule to More and keep the inline inset.
+  - For example, give `Sheet` a `bodyClassName` (or `dense`) prop, pass it only from `MoreMenu.tsx:237-243`, and set
+    `padding-block: var(--space-3); gap: var(--space-3)` on that class.
+  - Leave `padding-inline: var(--space-5)` so the body lines up with the title.
+  - Add an E2E check that a compact sheet other than More keeps its 20 px body padding.
+  - If the owner does want a denser body in every compact sheet, get that OK first, change `.sheetHead` to match,
+    and recapture the affected owners' sheets.
+
+#### 2. Minor (pre-existing, not a regression): an active More row's shortcut is 4.3:1 in light
+
+- **What is wrong:** an active row uses `--bg-selected` (`.menuItemActive`, `Overlays.module.css:236-240`), but its
+  shortcut keeps `--text-tertiary` at caption size (`.menuShortcut`, `:315-320`).
+  - P1 measures 4.3:1 in light for Preset 2's shortcut while the highlighter is active and matches Preset 2. Other
+    rows measure 5.15:1, and dark measures 4.93:1.
+  - The shortcut shows only with a fine pointer (`:323-327`), for example an iPad with a trackpad.
+  - `f65e465` changes no colours, and both rules date from `72df4c3`. In More, any pressed item is drawn active
+    (`MoreMenu.tsx:90`), and that includes the preset that matches the current tool.
+- **Suggested fix (overlays owner):** give `.menuItemActive .menuShortcut` a colour that reaches 4.5:1 on
+  `--bg-selected` (for example `--text-secondary`, then measure it), and add a contrast check for the active state.
+
+#### 3. Nit: the add row moves first at every width where presets overflow into More
+
+- `orderMorePresets` (`MoreMenu.tsx:99-113`) does not check the width. I read the code but did not capture it: at
+  776 pt with three presets, More would show the add row before Preset 3.
+- That matches `docs/design/components.md:54` ("all of them at `375 pt`, or overflow at wider widths") and keeps one
+  rule for More, but it is wider than the "at 375 pt" in answer 2.
+- **Suggested fix:** confirm with the owner, or say so in `U2.md`.
+
+#### 4. Nit: the recaptured More PNGs no longer show filled presets, and two are stale
+
+- The six `after/w375-{light,dark}-p{0,1,3}-more.png` are byte-identical per theme (md5 `51087007…` light and
+  `31665b7d…` dark) and equal to `.shots/U2p/more-375-{light,dark}.png`.
+  - The sheet spec scrolls the add row into view, and that row is now fifth, so the p1 and p3 images show no preset
+    row.
+- `after/w375-{light,dark}-p4-more.png` were not recaptured (last changed in `ed8c198`). They predate train 6's
+  Insert image row and the new padding.
+- `U2.md:292` says no stale images remain "for answers 1 and 2", which is true only in that narrow sense.
+- **Suggested fix:** for p1, p3 and p4, scroll the last preset row into view in `e2e/u2-sheet.spec.ts`. Recapture
+  the eight More PNGs after the fix for finding 1.
+
+#### 5. Nit: at 375×744 the add row needs a short scroll
+
+- The fit depends on the height. At 375×744 (an iPad mini in landscape with a narrow Split View, for example), the
+  add row ends 22.8 px below the scroller (729.8 against 707).
+- The E2E checks only 375×812 (`u2-presets.spec.ts:216`).
+- **Suggested fix:** none needed if 812 is the agreed reference; otherwise record it in KNOWN_ISSUES.
+
+### Typecheck answer
+
+`npm run typecheck` does not fail, on `21a9cae` or on `8e0b9ed`.
+- It runs a plain `tsc --noEmit -p` on the four projects (`scripts/typecheck.ts:17`), and all four pass on both
+  heads.
+- The four `src/features/images/codec.ts` errors (`:64`, `:104`, `:105`, `:107`) come only from the builder's
+  `check-changed.sh` run (`U2.md:279`).
+  - That script runs `tsc --incremental` with build info in `node_modules/.cache/nen-tsc`
+    (`/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh:37-38`).
+  - I could not reproduce the errors with any call: fresh, root `tsconfig.json`, or incremental with a copy of that
+    cache.
+- `codec.ts`, the tsconfigs, `package.json` and `package-lock.json` are identical between `8e0b9ed` and `21a9cae`.
+- The cache file `tsconfig.app.tsbuildinfo` has a hard-link count of 2, so it shares an inode with a file in another
+  tree. A cache written by another tree is the likely source **(unverified)**.
+
+### Commands
+
+All runs started with `. scripts/env.sh`. Playwright used `E2E_PORT=5908 E2E_WORKERS=2`, one spec per command. I
+used no queue ticket and ran no full CI. Logs are in `/tmp/nen-u2pc/`.
+
+- `npm run typecheck` on `21a9cae`: PASS, all 4 projects, 30 s.
+- `npm run typecheck` on an export of `8e0b9ed` (`git archive`, node_modules symlinked): PASS, all 4 projects, 58 s.
+- `tsc --noEmit --incremental -p tsconfig.app.json` with a copy of the builder's cache: exit 0.
+- `tsc --noEmit -p tsconfig.json`: exit 0.
+- `npx prettier --check` on the changed files: clean.
+- `npx eslint --max-warnings 0` on the changed TS and TSX files: exit 0.
+- `npx vitest run src/app/editor/tools src/ui/toolbar src/ui/overlays src/ui/strings scripts/catalogue-guards.test.ts
+  --maxWorkers=2`: 10 files, 90 tests passed (6.8 s).
+- `npm run build:e2e`: PASS (11 s).
+- Before the first Playwright run, port 5908 was held by a `vite preview --outDir dist-e2e --port 5908` from this
+  worktree. It was PID 3003735, started about 15:36 UTC, with its parent shell gone. I stopped it.
+- `npx playwright test e2e/u2-presets.spec.ts --project chromium-landscape --workers=2`: 4 passed (19.5 s).
+- `nice -n 10 npx playwright test e2e/u2-presets.spec.ts --project webkit-portrait --workers=2`: 4 passed (40.9 s).
+- `npx playwright test e2e/b3-toolbar.spec.ts --project chromium-landscape --workers=2`: 7 passed (27.3 s).
+- `npm run build`, then `npm run check:bundle`: PASS, the same figures as the builder's.
+  - Initial JS 184.8 KB gzip (limit 200).
+  - Editor chunk 162.7 KB (limit 250).
+  - Precache 5.56 MB (limit 12).
+- Probes `pc.spec.ts` and `pc5.spec.ts` on chromium-landscape: 4 passed and 1 passed.
+- `git show --remerge-diff b8f6a0d`, `git diff 8e0b9ed 21a9cae` and `git diff c68444f 21a9cae` on both conflict
+  files: as described under Merges.
+- `git diff --check`: clean.
+
+### Follow-ups for KNOWN_ISSUES
+
+1. Minor 2, overlays owner: an active More row's shortcut is 4.3:1 on `--bg-selected` in light.
+2. Nit 3: confirm with the owner that the add row comes first at every width where presets overflow into More.
+3. Nit 4: the p1 and p3 More captures show no preset row, and the p4 More captures are stale. Recapture after
+   finding 1.
+4. Nit 5: at 375×744 the More add row needs a 23 px scroll.
+5. Tooling, coordinator: `node_modules/.cache/nen-tsc/*.tsbuildinfo` is hard-linked into another tree. Then
+   `check-changed.sh` can report errors that `npm run typecheck` does not, as it did here. Consider a per-worktree
+   cache path, or breaking the link before writing.
+6. Process, builder: stop any `vite preview` you start by hand; one held port 5908 after the builder finished.
+7. Carried from re-check 2: minor 2 (the preset names at 200%) and its other follow-ups.
+
+### Unverified
+
+- **Real iPad:**
+  - VoiceOver reading "Save current highlighter as preset" on the bar well and on the More row;
+  - the More sheet's height in a real 375 pt Split View.
+- **Coverage gaps:**
+  - The probes ran on chromium only. The u2-presets E2E passes on webkit-portrait.
+  - Other owners' specs were not run against the global padding change: B4's paper template, B13's navigator, the
+    gallery and the library sheets. Only b3-toolbar was.
+- **Open causes:**
+  - What produced the builder's `codec.ts` errors.
+  - The 776 pt order in nit 3 comes from reading the code, not from a capture.
+
+## Polish re-check (2026-12-08)
+
+**Polish re-check verdict: PASS.** 0 blockers, 0 majors, 1 minor, 4 nits. All four rulings are met, and Kavin's three
+answers still hold. The minor and the nits are follow-ups 1 to 5.
+
+- Reviewer: claude-opus-5-5.
+- Head: `7d9cafc` (the builder's polish fix). It sits on my polish check `f969e2b`. The sheet padding baseline is
+  re-check 2's head `c68444f`.
+- Scope: only what `7d9cafc` changed, checked against the coordinator's four rulings.
+
+`7d9cafc` touches 15 files: `Overlays.module.css`, `Sheet.tsx`, `overlays.test.tsx`, `MoreMenu.tsx`, the two E2E
+specs, `docs/notes/U2.md` and eight PNGs. From `c68444f` to `7d9cafc`, `src/ui/overlays/` gains only the dense rule,
+the active shortcut rule and the `dense` prop with its test. The fix does what the rulings ask. The minor is that the
+dense rule wins by source order alone. One WebKit run had an axe failure that `7d9cafc` did not cause. Probe B1
+reproduced it as a test timing race, and the colours pass at rest (see the WebKit section).
+
+### Ruling 1: More-only dense body (finding 1): met
+
+**The shared rule is gone, and only More is dense.**
+- `.sheetCompact .sheetBody` is gone. Only `.sheetBody` and `.sheetBodyDense` set the body padding.
+  `.sheetBodyDense` (`Overlays.module.css:88-91`) sets `padding-block` and `gap` to `var(--space-3)`. `.sheetBody`
+  (`:78-86`) is byte-identical to `c68444f`: `padding: var(--space-5)`, `gap: var(--space-4)`.
+- `Sheet.tsx:16-17` adds `dense?: boolean` (default `false` at `:42`). `:112` adds `sheetBodyDense` only when `dense`
+  is set.
+- `MoreMenu.tsx:243` is the only caller (`grep -rn '\bdense\b' src`). `Popover.tsx:188` renders Pen options as
+  `<Sheet … compact>` without `dense`.
+- `overlays.test.tsx:844-862` checks that the class is there with `dense` and absent without it.
+
+**More at 375×812, 3 presets (probe R1, chromium, light and dark, Pen and then Highlighter active).**
+- Body: classes `_sheetBody_7yzjh_78 _sheetBodyDense_7yzjh_88`, padding 12/20/12/20 px, gap 12 px. The head's
+  `padding-inline` is 20 px. The title and the menu card both start at x 41, so the body lines up with the title.
+- Add row: "Save current pen as preset" with Pen, "Save current highlighter as preset" with Highlighter. It is the
+  fifth row, directly before Presets 1 to 3. In all four cases it spans y 723.2 to 767.2, fully inside the scroller
+  (516.6 to 775). That scroller is the menu card (`menu.parentElement`, scrollHeight 1226, clientHeight 256), and its
+  scrollTop is 0.
+- Rows: all 23 rows are 44 px tall and 279 px wide in all four cases, so none wraps.
+
+**Other compact sheets keep their `c68444f` body (probe R2, 375×812).**
+
+| Sheet | Where | Body classes | Padding | Gap | Title x / first child x |
+| --- | --- | --- | --- | --- | --- |
+| Pen options, light | toolbar popover as a sheet | `sheetBody` | 20 px each side | 16 px | 41 / 41 |
+| Pen options, dark | toolbar popover as a sheet | `sheetBody` | 20 px each side | 16 px | 41 / 41 |
+| Paper & template | from More | `sheetBody` | 20 px each side | 16 px | 41 / 41 |
+| New notebook | library, outside the editor | `sheetBody` | 20 px each side | 16 px | 41 / 41 |
+
+All four dialogs carry `sheetCompact`. While each was open, the document held no `sheetBodyDense` element.
+
+**Minor 1, precedence: the dense rule wins by source order only.**
+- Both selectors are single classes, with specificity (0,1,0). R1's rule list shows only two rules matching the More
+  body: `._sheetBody_7yzjh_78` (index 81) and `._sheetBodyDense_7yzjh_88` (index 82), neither inside a media query.
+- In `dist-e2e`, each rule appears once, both in `assets/main-BQbZDfxT.css`, and the dense rule comes later (byte
+  2117 against 1980).
+- This is deterministic today, because Vite keeps one CSS module's rules together and in order. Still, it is source
+  order and nothing more: if the rules were swapped, or a later `.sheetBody` padding override were added, More would
+  silently lose its compaction.
+- Not a broken ruling, because the computed values are right in every case. It is follow-up 1:
+  `.sheetBody.sheetBodyDense` (0,2,0) makes the intent explicit.
+
+**Mutant: the Pen options check catches a shared padding change.**
+- Setup: an export of `7d9cafc` (`git archive`, `node_modules` symlinked) in `/tmp/nen-u2prc/tree-mut`. I changed
+  `Overlays.module.css:79` from `padding: var(--space-5);` to `padding: var(--space-3);`, then ran `npm run build:e2e`.
+- Result: the 375 test (`u2-presets.spec.ts:213`) failed at `:359`, the Pen options alignment check, with "Expected:
+  <= 1, Received: 8".
+- Reverted: the copy is identical to the worktree file again (`diff -q`). The worktree itself was never edited.
+
+**Nit, follow-up 2: the new scrollTop check reads the wrong element.**
+- `u2-presets.spec.ts:328` takes `menu.parentElement.parentElement`, which is the sheet body. The element that
+  scrolls is `menu.parentElement`. The body never scrolls here, so the `scrollTop` check at `:335` cannot fail.
+- Visibility is still guarded twice: by `toBeInViewport({ ratio: 1 })` at `:314`, and on the first pass by the box
+  check against `menu.parentElement` at `:281-294`.
+
+### Ruling 2: active shortcut contrast (minor 2): met
+
+- `.menuItemActive .menuShortcut { color: var(--text-secondary); }` (`Overlays.module.css:323-325`, specificity
+  (0,2,0)) beats `.menuShortcut`'s `var(--text-tertiary)` (`:315-321`). The `any-pointer: fine` block only sets
+  `display`.
+- Probe R1 with the Highlighter active (Preset 2 is the active row, because it matches the default highlighter):
+
+| Theme | Shortcut colour | Background (`--bg-selected`) | Ratio |
+| --- | --- | --- | --- |
+| Light | `rgb(86, 81, 105)` (`#565169`) | `rgb(235, 228, 250)` (`#ebe4fa`) | 6.13:1 |
+| Dark | `rgb(190, 184, 207)` (`#beb8cf`) | `rgb(46, 35, 74)` (`#2e234a`) | 7.52:1 |
+
+- Both match the builder's figures. The inactive shortcuts are unchanged at 5.15:1 (light) and 4.87:1 (dark).
+- chromium-landscape has no fine pointer, so the shortcut is `display: none` there. I measured its computed colour,
+  which does not depend on the pointer query.
+
+### Ruling 3: 375 More captures (nit 4): met
+
+- `u2-sheet.spec.ts:172-187`: for 1, 3 and 4 presets, it scrolls `[role="menuitem"][aria-label^="Preset N"]` into
+  view with `block: 'end'`. With 0 presets, it does not scroll.
+- `git diff --name-only 7d9cafc^ 7d9cafc` lists eight PNGs, exactly
+  `docs/design/brand/sheets/U2/after/w375-{light,dark}-p{0,1,3,4}-more.png`. No other image changed.
+- I looked at each of the eight.
+  - p0: the add row is the last row in view, and there are no presets.
+  - p1: the add row, then Preset 1 (Ballpoint · 1.5).
+  - p3: the add row, then Presets 1 to 3.
+  - p4: Presets 1 to 4, and no add row, because all four slots are full.
+  - In all eight, the card's left edge lines up with the title.
+- Nit, follow-up 3: the scroll is a silent no-op if the selector misses (`target?.scrollIntoView?.(…)` at `:185`).
+  If a label changed, a recapture would quietly fall back to the p0 framing.
+
+### Ruling 4: one add-row rule (nit 3): met
+
+- `docs/notes/U2.md:311` states one rule: the add row comes first at every width where presets live in More (all of
+  them at 375 pt, or the overflow at wider or vertical widths).
+- `docs/design/components.md:54` (§1.3, States) says the same: "When presets live in More (all of them at `375 pt`,
+  or overflow at wider widths), the *Save current … as preset* row comes first in the presets run before the filled
+  presets". The two differ only in the word "vertical", and they do not conflict.
+- The code matches the rule. `orderMorePresets` (`MoreMenu.tsx:99-112`) runs on every More tools group
+  (`MoreMenu.tsx:121`), with no width condition.
+
+### WebKit axe failure (not caused by `7d9cafc`)
+
+**What happened.**
+- The first webkit-portrait run of `u2-presets.spec.ts` had 3 passed and 1 failed. Test `:57` failed at its last axe
+  check (`:209`) with `[serious] color-contrast` on the selected preset's width badge
+  (`._presetSlotSelected… > ._presetFace…[data-preset-face="true"] > ._presetWidthBadge…`).
+- A re-run of that test passed (1.2 m). The last three rounds passed this spec on webkit-portrait, 4 of 4 each.
+
+**Not from `7d9cafc`.** `git diff --stat f969e2b 7d9cafc` shows no change to `Toolbar.module.css`, `src/app/editor`
+or `src/ui/strings`. The badge rules (`Toolbar.module.css:494-507`) are as before.
+
+**Cause: a test timing race in WebKit (probe B1).**
+- B1 ran on webkit-portrait with 2 presets, the first one applied, and reduced motion on. It switched light, dark,
+  light, dark. After each switch it waited with `settleTransitions` and ran axe on the preset slots. Then it waited
+  2.5 s and ran axe again.
+- After the second switch to dark, the early axe run reproduced the exact violation: `#bca5f2` on `#817797`, 1.95:1.
+- At that moment the face's `background-color` was still mid-transition, `rgb(129, 119, 151)`. WebKit already listed
+  the face's `CSSTransition`s as `finished`, and `settleTransitions` waits only for `running` ones
+  (`e2e/support/media.ts:31`), so it returned at once.
+- The badge colour does not transition, but the face background does (`Toolbar.module.css:437-441`; 150 ms under
+  reduced motion, `:537-543`). Mid-switch, the badge has the new theme's colour on a partly old background.
+- After the 2.5 s wait, all four switches were axe-clean, the computed colours equalled the tokens, and
+  `getAnimations()` listed no transitions.
+
+**At rest the badge passes AA (4.5:1 for 10 px text):**
+
+| Theme | Badge (`--text-accent`) | Face (`--bg-selected`) | Ratio |
+| --- | --- | --- | --- |
+| Light | `#7151b8` | `#ebe4fa` | 4.76:1 |
+| Dark | `#bca5f2` | `#2e234a` | 6.73:1 |
+
+This is not a WCAG failure and not a U2 defect. It is a test flake that load makes likely (load average about 34 on
+8 cores), and it becomes follow-up 4. The light ratio, 4.76:1, leaves little margin.
+
+### Commands
+
+All runs started with `. scripts/env.sh`. Playwright used `E2E_PORT=5908 E2E_WORKERS=2`, one spec per command,
+with no queue ticket and no full CI. Logs are in `/tmp/nen-u2prc/`. Every vite preview was Playwright's own, and
+port 5908 was free at the end.
+
+- `npx prettier --check` on the six changed code files: clean. `docs/` is in `.prettierignore`.
+- `npx eslint --max-warnings 0` on the five changed TS and TSX files: exit 0.
+- `npm run typecheck`: PASS, all 4 projects (38 s).
+- `npx vitest run src/ui/overlays src/ui/toolbar src/app/editor/tools --maxWorkers=2`: 6 files, 56 tests passed.
+- `npm run build:e2e`: PASS.
+- `npx playwright test e2e/u2-presets.spec.ts --project chromium-landscape --workers=2`: 4 passed (20.3 s).
+- `nice -n 10 npx playwright test e2e/u2-presets.spec.ts --project webkit-portrait --workers=2`: 3 passed, 1 failed
+  (1.1 m). The failure is the axe badge race above.
+- The same command with `-g "preset slots collapse"` (test `:57` alone): 1 passed (1.2 m).
+- `npx playwright test e2e/b3-toolbar.spec.ts --project chromium-landscape --workers=2`: 7 passed (39.3 s).
+- `npm run build`, then `npm run check:bundle`: PASS, the same figures as the builder's.
+  - Initial JS 184.8 KB gzip (limit 200).
+  - Editor chunk 162.7 KB (limit 250).
+  - Precache 5.56 MB (limit 12).
+- Probes `rc.spec.ts` (R1, R2) on chromium-landscape: 2 passed.
+- Probe `rc2.spec.ts` (B1) on webkit-portrait under `nice -n 10`: 1 passed. It caught the axe violation once in four
+  theme switches.
+- Mutant 1 (shared `.sheetBody` padding to `var(--space-3)`), `build:e2e` in the export, then the 375 test on
+  chromium-landscape: failed at `:359`, as intended. Reverted.
+- Mutant 2 (`.sheetBodyDense` `padding-block` to `padding`, so More's body has 12 px inline padding and starts 8 px
+  left of its title): the 375 test still passed (14.4 s). Reverted. This is follow-up 5.
+- `git diff --check`: clean.
+
+### Follow-ups for KNOWN_ISSUES
+
+1. Minor 1, overlays owner: `.sheetBodyDense` beats `.sheetBody` by source order only. Use
+   `.sheetBody.sheetBodyDense`.
+2. U2 test: `u2-presets.spec.ts:328` reads the sheet body's `scrollTop`. Read `menu.parentElement` (the menu card)
+   instead.
+3. U2 test: `u2-sheet.spec.ts:183-185` should fail if the "Preset N" row is missing rather than skip the scroll.
+4. Test infra, `e2e/support/media.ts`: `settleTransitions` returns while WebKit still lists finished
+   `CSSTransition`s whose end colours are not applied yet, so axe can sample mid-switch colours (probe B1). Wait
+   until no transitions are listed, or until the computed colours settle.
+5. U2 test: nothing checks More's own inline alignment (mutant 2). Add a title against menu card x check next to the
+   Pen options one.
+6. Carried from the polish check: nit 5 (at 375×744 the add row needs a 23 px scroll), the `tsbuildinfo` hard-link
+   tooling item, and stopping hand-started `vite preview` runs.
+7. Carried from re-check 2: minor 2 (the preset names at 200%) and its other follow-ups.
+
+### Unverified
+
+- **Real iPad:**
+  - VoiceOver reading the More rows;
+  - the dense More sheet in a real 375 pt Split View.
+- **Coverage gaps:**
+  - Probes R1 and R2 ran on chromium only. The u2-presets E2E passed on webkit-portrait in the re-run.
+  - Only three other compact sheets were probed (Pen options, Paper & template, New notebook). The rest share the
+    unchanged `.sheetBody` rule and pass no `dense`, so they should match `c68444f`. I did not open them.
+  - Probe B1 ran once. That the race is the only cause of the first run's failure is an inference, because the
+    first run's trace was cleared by the later runs.
+- **Seen, not measured:** in the dark 375 captures, Preset 1's black ink bar is hard to see on the dark sheet. This
+  predates `7d9cafc`, and I did not check whether an earlier round logged it.

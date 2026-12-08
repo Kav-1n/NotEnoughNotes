@@ -293,18 +293,74 @@ test('[TOOL-2] at 375 pt compact width, one-line More rows, visible toast confir
     );
   }
 
-  // Kavin answer 1 at 375 pt: switching to Highlighter updates the More add row label immediately
+  // Kavin answer 1 & U2 polish finding 1 at 375 pt: check light & dark, Pen & Highlighter active:
+  // add row is fully in view at scrollTop 0 and rows are 44 pt tall with no wrap.
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Highlighter', exact: true }).click();
-  await page.getByRole('button', { name: 'More options', exact: true }).click();
-  const moreAddHighlighter = page.getByRole('menuitem', {
-    name: 'Save current highlighter as preset',
-    exact: true,
-  });
-  await expect(moreAddHighlighter).toHaveCount(1);
-  await expect(moreAddHighlighter).toBeInViewport({ ratio: 1 });
-  await page.keyboard.press('Escape');
+  for (const theme of ['light', 'dark'] as const) {
+    await setColorScheme(page, theme);
+    for (const activeTool of ['Pen', 'Highlighter'] as const) {
+      const toolBtn = page.getByRole('button', { name: activeTool, exact: true });
+      const pressed = await toolBtn.getAttribute('aria-pressed');
+      if (pressed !== 'true') {
+        await toolBtn.click();
+      }
+      await page.getByRole('button', { name: 'More options', exact: true }).click();
+      const expectedAddLabel =
+        activeTool === 'Highlighter'
+          ? 'Save current highlighter as preset'
+          : 'Save current pen as preset';
+      const addRow = page.getByRole('menuitem', { name: expectedAddLabel, exact: true });
+      await expect(addRow).toHaveCount(1);
+      await expect(addRow).toBeInViewport({ ratio: 1 });
+      const metrics = await page.evaluate(() => {
+        interface DomEl {
+          readonly scrollTop: number;
+          readonly parentElement: DomEl | null;
+          getBoundingClientRect(): { height: number };
+        }
+        const g = globalThis as unknown as {
+          document: {
+            querySelector(s: string): DomEl | null;
+            querySelectorAll(s: string): ArrayLike<DomEl>;
+          };
+        };
+        const menu = g.document.querySelector('[role="menu"]');
+        const scroller = menu?.parentElement?.parentElement ?? menu?.parentElement ?? null;
+        const rows = Array.from(g.document.querySelectorAll('[role="menu"] [role="menuitem"]'));
+        return {
+          scrollTop: scroller?.scrollTop ?? -1,
+          heights: rows.map((r) => r.getBoundingClientRect().height),
+        };
+      });
+      expect(metrics.scrollTop).toBe(0);
+      for (const h of metrics.heights) {
+        expect(h).toBeGreaterThanOrEqual(44);
+        expect(h).toBeLessThanOrEqual(48);
+      }
+      await page.keyboard.press('Escape');
+    }
+  }
+  await setColorScheme(page, 'light');
   await page.getByRole('button', { name: 'Pen', exact: true }).click();
+
+  // U2 polish finding 1: Pen options compact sheet keeps shared 20 px inline padding so its first body child
+  // aligns with its title (same x within 1 px).
+  await page.getByRole('button', { name: 'Pen', exact: true }).click();
+  const penOptionsDialog = page.getByRole('dialog', { name: 'Pen options' });
+  await expect(penOptionsDialog).toBeVisible();
+  const penTitleBox = await penOptionsDialog.locator('h2').boundingBox();
+  const penBodyFirstBox = await penOptionsDialog
+    .locator('h2')
+    .locator('xpath=../following-sibling::div[1]/*[1]')
+    .boundingBox();
+  expect(penTitleBox).not.toBeNull();
+  expect(penBodyFirstBox).not.toBeNull();
+  if (penTitleBox && penBodyFirstBox) {
+    expect(Math.abs(penBodyFirstBox.x - penTitleBox.x)).toBeLessThanOrEqual(1);
+  }
+  await page.keyboard.press('Escape');
+  await expect(penOptionsDialog).toHaveCount(0);
+
   await page.getByRole('button', { name: 'More options', exact: true }).click();
 
   // Ruling 4: At 375 pt, 3 presets, 200% root font size -> every preset label has width > 0,

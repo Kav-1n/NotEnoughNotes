@@ -169,34 +169,22 @@ test.describe('U2 real-size toolbar sheets', () => {
             await moreBtn.click();
             const sheetDialog = page.getByRole('dialog').last();
             await expect(sheetDialog).toBeVisible();
-            // Scroll the More card's tools/preset section so the add row (at P <= 3) and preset 4 (at P = 4) are visible.
-            await page.evaluate(() => {
-              const g = globalThis as unknown as {
-                document: {
-                  querySelector(s: string): {
-                    scrollIntoView?(opts?: { block?: string }): void;
-                  } | null;
-                  querySelectorAll(s: string): ArrayLike<{
-                    scrollHeight: number;
-                    clientHeight: number;
-                    scrollTop: number;
-                  }>;
+            // Nit 4: for p1, p3 and p4 scroll the last preset row into view; p0 keeps the add row at scrollTop 0.
+            if (count > 0) {
+              await page.evaluate((n: number) => {
+                const g = globalThis as unknown as {
+                  document: {
+                    querySelector(s: string): {
+                      scrollIntoView?(opts?: { block?: string }): void;
+                    } | null;
+                  };
                 };
-              };
-              const target =
-                g.document.querySelector('[role="menuitem"][aria-label^="Preset 4"]') ??
-                Array.from(
-                  (
-                    g.document as unknown as {
-                      querySelectorAll(s: string): ArrayLike<{
-                        textContent?: string | null;
-                        scrollIntoView?(opts?: { block?: string }): void;
-                      }>;
-                    }
-                  ).querySelectorAll('[role="menuitem"]'),
-                ).find((el) => el.textContent?.includes('Save current pen as preset'));
-              target?.scrollIntoView?.({ block: 'end' });
-            });
+                const target = g.document.querySelector(
+                  `[role="menuitem"][aria-label^="Preset ${String(n)}"]`,
+                );
+                target?.scrollIntoView?.({ block: 'end' });
+              }, count);
+            }
             await clearHoverAndFocus(page);
             const sheetBox = await sheetDialog.boundingBox();
             if (sheetBox) {

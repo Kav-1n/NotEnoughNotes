@@ -840,4 +840,24 @@ describe('Popover side (B3s-fix2 ruling 2)', () => {
     const plainLabel = plainItem.querySelector('span > span');
     expect(plainLabel?.className ?? '').not.toContain('menuItemLabelTruncate');
   });
+
+  it('Sheet applies sheetBodyDense only when dense is set (U2 polish finding 1)', () => {
+    const { rerender } = render(
+      <Sheet open onClose={() => undefined} title="Pen options" compact>
+        <p data-testid="sheet-child">Content</p>
+      </Sheet>,
+    );
+    const defaultBody = screen.getByTestId('sheet-child').parentElement;
+    expect(defaultBody?.className ?? '').toContain('sheetBody');
+    expect(defaultBody?.className ?? '').not.toContain('sheetBodyDense');
+
+    rerender(
+      <Sheet open onClose={() => undefined} title="More options" compact dense>
+        <p data-testid="sheet-child">Content</p>
+      </Sheet>,
+    );
+    const denseBody = screen.getByTestId('sheet-child').parentElement;
+    expect(denseBody?.className ?? '').toContain('sheetBody');
+    expect(denseBody?.className ?? '').toContain('sheetBodyDense');
+  });
 });
