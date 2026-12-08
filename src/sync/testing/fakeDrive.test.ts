@@ -264,6 +264,23 @@ async function turns(count = 20): Promise<void> {
   }
 }
 
+/** `until` gives up after this many turns (far beyond any thread-pool delay; a test bug). */
+const MAX_WAIT_TURNS = 1_000_000;
+
+/**
+ * Waits turn by turn until `predicate` holds. FakeDrive hashes a body with WebCrypto on the thread
+ * pool before it commits, which can take any number of turns on a loaded machine, so a test waits
+ * for the effect instead of a fixed number of turns.
+ */
+async function until(predicate: () => boolean, label: string): Promise<void> {
+  for (let turn = 0; !predicate(); turn++) {
+    if (turn >= MAX_WAIT_TURNS) {
+      throw new Error(`FakeDrive test: ${label} never happened`);
+    }
+    await yieldTurn();
+  }
+}
+
 describe('FakeDrive routing and auth', () => {
   it('rejects foreign origins and logs unknown routes as 404', async () => {
     const h = setup();
@@ -1044,15 +1061,19 @@ describe('FakeDrive fault switches', () => {
     ] as const) {
       const controller = new AbortController();
       h.drive.injectFault({ route: 'createMultipart', fault });
+      const logged = h.drive.requests.length;
       const outcome = observe(
         upload(h, { id: nth(ids, index), name: fault }, undefined, controller.signal),
       );
+      // FakeDrive logs a request once it has handled it, and `timeoutAfter` commits first (a
+      // WebCrypto hash on the thread pool): wait for the entry, then check that the request hangs.
+      await until(() => h.drive.requests.length > logged, `the ${fault} request`);
       await turns();
       expect(outcome(), fault).toBe(PENDING);
       expect(h.drive.requests.at(-1), fault).toMatchObject({ status: 'hang', fault });
       expect(exists(index), fault).toBe(fault === 'timeoutAfter');
       controller.abort();
-      await turns();
+      await until(() => outcome() !== PENDING, `the ${fault} abort`);
       expect(outcome(), fault).toMatchObject({ name: 'AbortError' });
     }
 
