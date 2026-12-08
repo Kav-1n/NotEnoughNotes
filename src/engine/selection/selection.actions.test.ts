@@ -1176,7 +1176,12 @@ describe('ruling 8: review probes P2, P10, P11 (engine side) and remote deletion
     expect(PAN_SLOP_PT).toBe(INPUT_CONFIG.panSlopPt.value);
     const t = setup();
     t.setFilters({ handwriting: false, typedText: true, images: true });
-    expect(t.ctrl.filters()).toEqual({ handwriting: false, typedText: true, images: true });
+    expect(t.ctrl.filters()).toEqual({
+      handwriting: false,
+      typedText: true,
+      images: true,
+      studyTape: true,
+    });
     expect(t.get('tool.select:lasso').icon).toBe('lasso-select');
   });
 

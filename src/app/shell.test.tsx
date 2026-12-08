@@ -19,6 +19,13 @@ declare module './slots' {
   }
 }
 
+// B13 (ONB-1): compose() on a fresh device seeds Welcome and opens it in the editor. These tests cover the
+// Library shell, so they skip that first-run hand-off, as the E2E default does.
+vi.mock(import('./onboarding/firstRun'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  isE2eFirstRunSkipped: () => true,
+}));
+
 afterEach(() => {
   cleanup();
   resetSlots();

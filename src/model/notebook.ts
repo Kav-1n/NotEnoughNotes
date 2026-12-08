@@ -164,6 +164,14 @@ export interface NotebookRecordingsApi {
   restore(recordingId: string, origin?: WriteOrigin): void;
   markPurged(recordingId: string, origin?: WriteOrigin): void;
   clearVoidMarker(recordingId: string, origin?: WriteOrigin): void;
+  // region B8
+  rename(
+    recordingId: string,
+    title: string,
+    origin?: WriteOrigin,
+    fallbackTitle?: string,
+  ): RecordingEntry | null;
+  // endregion B8
 }
 
 export interface NotebookAccessor {
@@ -716,6 +724,34 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
         m.delete('purgeOf');
       }, origin);
     },
+
+    // region B8
+    rename(
+      recordingId: string,
+      title: string,
+      origin: WriteOrigin = AUDIO_ORIGIN,
+      fallbackTitle?: string,
+    ): RecordingEntry | null {
+      assertWritable(ctx, resolveDocId());
+      const raw = recordingsMap.get(recordingId);
+      if (!isYMap(raw)) {
+        return null;
+      }
+      const trash = readTrashFields(raw, ctx.hlc);
+      if (isPurgeValid(trash)) {
+        return null;
+      }
+      const trimmed = title.trim();
+      const existingTitle = readString(raw.get('title'), '');
+      const fallback = fallbackTitle?.trim() ?? '';
+      const nextTitle =
+        trimmed.length > 0 ? trimmed : fallback.length > 0 ? fallback : existingTitle;
+      doc.transact(() => {
+        setMapFieldIfChanged(raw, 'title', nextTitle);
+      }, origin);
+      return this.get(recordingId);
+    },
+    // endregion B8
   };
 
   return {

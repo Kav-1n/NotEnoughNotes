@@ -2,8 +2,9 @@
  * B7 item 1 (ARCH §5 step 4, B4-fix ruling 7, ambiguity 71): the library entry carries only the `boot.ts` entries and
  * their late-bound runtimes. Their static import graph reaches no package, no other B7 module, no feature `index.ts`
  * and no editor code: the rest of B7 (the lazy boot halves, the hosts, pdf.js, pdf-lib, fontkit) loads by literal
- * `import()`. Compose's region B7 imports nothing but the boots and registers each host's fill on first use; only
- * `src/app/**` imports the boots.
+ * `import()`. Compose's region B7 imports nothing but the boots, registers each host's fill on first use and, under R8,
+ * passes B11w's late `requestBlob` and `writeExport` and lazily registers the PDF backups; only `src/app/**` imports
+ * the boots.
  */
 import { describe, expect, it } from 'vitest';
 import { getNodeFs, getNodePath } from '@/test/nodeFs';
@@ -206,17 +207,44 @@ describe('compose region B7', () => {
 
   it('statically imports only the two boots and the app’s own registries', () => {
     const b7Imports = [...source.matchAll(/from\s+'([^']+)';\s*\/\/ B7\b/g)].map((m) => m[1]);
+    // `registerSlotFill` and `createLateRequestBlob` come from the shared `./slots` and `// B8` lines (train 8).
     expect(b7Imports.sort()).toEqual(
-      ['./library/extensions', './slots', '@/features/export/boot', '@/features/pdf/boot'].sort(),
+      ['./library/extensions', '@/features/export/boot', '@/features/pdf/boot'].sort(),
+    );
+    expect(source).toMatch(/import \{ registerSlotFill, resetSlots \} from '\.\/slots';/);
+    expect(source).toMatch(
+      /import \{ createLateRequestBlob \} from '@\/app\/sync\/lateRequestBlob';/,
     );
     expect(region).not.toMatch(/\bfrom\s+['"]/);
   });
 
-  it('loads editor installs by literal import() and starts workers from their own entries', () => {
+  it('loads editor installs and B11w’s exporter registry by literal import() and starts workers from their own entries', () => {
     const dynamic = [...region.matchAll(/import\(\s*'([^']+)'\s*\)/g)].map((m) => m[1]);
-    expect(dynamic).toEqual(['@/app/editor/installs']);
+    expect(dynamic).toEqual(['@/app/editor/installs', './sync/extensions']);
     const workers = [...region.matchAll(/new URL\(\s*'([^']+)'/g)].map((m) => m[1]);
     expect(workers.sort()).toEqual(['../workers/export.ts', 'pdfjs-dist/build/pdf.worker.min.mjs']);
+  });
+
+  it('passes one late requestBlob to both boots and B11w’s Drive writer to the export boot (R8)', () => {
+    expect(region.match(/createLateRequestBlob\(/g)).toHaveLength(1);
+    expect(region).toContain('const requestBlob = createLateRequestBlob(() => services.sync);');
+    expect(region.match(/^\s*requestBlob,$/gm)).toHaveLength(2);
+    expect(region.match(/\bwriteExport: \(\) => \{/g)).toHaveLength(1);
+    expect(region).toContain('sync === undefined || sync.engine.status().account === null');
+    expect(region).toContain(
+      '(notebookId, title, pdf) => sync.writeExport(notebookId, title, pdf)',
+    );
+  });
+
+  it('registers the PDF backups with B11w’s exporter registry once, unregistering on dispose (R8)', () => {
+    expect(region.match(/registerPdfBackupExporter\(/g)).toHaveLength(1);
+    expect(region).toMatch(
+      /if \(!exporterDisposed\) offExporter = registerPdfBackupExporter\(exportPdfBackups\);/,
+    );
+    expect(region).toMatch(
+      /cleanups\.push\(\(\) => \{\s*exporterDisposed = true;\s*offExporter\?\.\(\);\s*\}\);/,
+    );
+    expect(region).toContain('.catch(() => undefined);');
   });
 
   it('registers each host as an app.overlay fill only through its boot’s registerHost, with a cleanup', () => {

@@ -1,4 +1,5 @@
 import { createEditorRegistries } from '@/engine/registries';
+import { createInertAudioService, type AudioService } from '@/features/audio/boot'; // B8
 import { systemClock } from '@/lib/clock';
 import { createIdFactory } from '@/lib/ids';
 import { createFrameSource, createScheduler, type Scheduler } from '@/lib/scheduler';
@@ -75,6 +76,7 @@ export function forwardProblemToServices(services: AppServices, problem: AppStor
 export interface AppServicesRuntime {
   readonly services: AppServices;
   bindRouter(router: Router): void;
+  setAudio(audio: AudioService): void; // B8
   onFirstRender(): void;
   recordProblem(problem: AppStorageProblem): void;
 }
@@ -310,6 +312,8 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
         }
       });
 
+      let audioService: AudioService = createInertAudioService(); // B8: inert outside compose()
+
       const dispose = (): Promise<void> => {
         if (disposePromise !== null) {
           return disposePromise;
@@ -319,6 +323,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
 
         disposePromise = (async () => {
           // 1. Unsubscribe feeds and listeners
+          await audioService.dispose(); // B8
           statusFeeds.dispose();
           idle.dispose(); // B14
           keymap.dispose(); // B12
@@ -380,6 +385,9 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
         storageActions: storageActionsController.storageActions,
         blobPins,
         exportNotebook: runExportNotebook,
+        get audio(): AudioService {
+          return audioService;
+        }, // B8
         idle, // B14
         keymap, // B12
         dispose,
@@ -465,6 +473,12 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
         bindRouter(router: Router): void {
           sessionController.bindRouter(router);
         },
+        setAudio(nextAudio: AudioService): void {
+          if (audioService === nextAudio) return;
+          const prev = audioService;
+          audioService = nextAudio;
+          void prev.dispose();
+        }, // B8
         onFirstRender,
         recordProblem: emitProblem,
       };

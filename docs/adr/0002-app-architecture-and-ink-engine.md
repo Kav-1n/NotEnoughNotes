@@ -168,8 +168,9 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   .overlay (screen space)            ← selection box/handles, lasso path (SVG), hover cursor, menus
 ```
 - **Fixed z-order by kind** (simple and predictable): paper/template → PDF → images (ordered among themselves) →
-  highlighter → pen ink → typed text. Typed text is always on top (its background is transparent, so highlights
-  show behind glyphs). "Bring forward/backward" exists among images and among text boxes only.
+  shape fills (C6; ordered among themselves) → highlighter → pen ink → typed text. Typed text is always on top (its
+  background is transparent, so highlights show behind glyphs). "Bring forward/backward" exists among images and
+  among text boxes only.
 - **Tiles.** Each layer is split into **512×512 device-px canvases** covering only the visible area plus a margin of
   half a viewport in the scroll direction. Tiles are rendered at the **settled zoom** (rounded to 1/64), so they are
   pixel-crisp. During pinch/pan the `.world` transform changes on the compositor and existing tiles are scaled;
@@ -227,9 +228,9 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 
   | Pen | Width model | Caps | Notes |
   |---|---|---|---|
-  | Ballpoint | base × (0.6 + 0.4·pressure) | round | light smoothing |
+  | Ballpoint | base × (0.6 + 0.4·pressure) | round | light smoothing; optional dashed or dotted (C6, P2) |
   | Fountain | base × (0.35 + 0.65·\|sin(θ_stroke − θ_nib)\|) × (0.7 + 0.3·pressure); θ_nib = the explicit nib angle, else auto: the broad edge perpendicular to the barrel's on-screen direction (azimuth + 90°) plus the barrel roll (`twist`) when present, else 45°; auto is smoothed causally in doubled-angle space, weighted by tilt, with no fixed prior | tapered | nib angles are calligraphy degrees: counter-clockwise from the page horizontal as seen on screen |
-  | Fineliner | constant | round | optional dashed (P1) |
+  | Fineliner | constant | round | optional dashed or dotted (C6, P2) |
   | Highlighter | constant chisel (rectangular nib, 3:1); nib angle explicit (set only by transforms), else 90° + barrel roll, else 90° | flat | straight line on hold; composited per §6 |
   | Pencil (P1) | pressure + tilt shading | round | grain texture |
 
@@ -377,3 +378,5 @@ The engine never imports `storage`, `ui` or a feature. `app/` injects what it ne
   entry importable only from `app/`, for library-side duties (B9 seam registrations, blob pins, lazy covers).
   `boot.ts` never imports the feature's `index.ts`, which may re-export it; editor registrations stay behind
   `index.ts` and install from `installEditor`.
+- 2026-12-08 · coordinator (C6 rulings) · §6, §7 · shape fills sit between images and the highlighter; ballpoint and
+  fineliner may be dashed or dotted (P2; codec flags per ADR-0003 §3).

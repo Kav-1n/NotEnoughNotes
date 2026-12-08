@@ -28,7 +28,18 @@ const EXPECTED_B2W_KEYS: readonly DeviceSettingKey[] = [
   'penSeen',
 ];
 
-const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B3', 'B3s', 'B4', 'B9', 'B12', 'B14']);
+const FILLED_OWNER_BLOCKS = new Set([
+  'B1b',
+  'B3',
+  'B3s',
+  'B4',
+  'B8',
+  'B9',
+  'B12',
+  'B13',
+  'B14',
+  'B3x',
+]);
 
 const EXPECTED_OWNER_BLOCKS = [
   { id: 'B1b', mentions: ['editor.lastView'] },
@@ -36,7 +47,7 @@ const EXPECTED_OWNER_BLOCKS = [
   { id: 'B3s', mentions: ['selection.lassoFilters'] },
   { id: 'B4', mentions: ['pages.navigatorTab', 'pages.customTemplates'] },
   { id: 'B5', mentions: ['none yet'] },
-  { id: 'B8', mentions: ['B8'] },
+  { id: 'B8', mentions: ['audio.playbackRate'] },
   {
     id: 'B9',
     mentions: [
@@ -57,7 +68,7 @@ const EXPECTED_OWNER_BLOCKS = [
 
 describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
   it('declares the exact 13 B2w keys with ADR-0006 §2 / §10 defaults and ranges', () => {
-    // Filled owner blocks (B1b, B3, B3s, B4, B9, B12, B14) append their own keys after B2w's thirteen.
+    // Filled owner blocks (B1b, B3, B3s, B4, B9, B12, B13, B14) append their own keys after B2w's thirteen.
     expect(Object.keys(DEVICE_KEY_SPECS)).toEqual([
       ...EXPECTED_B2W_KEYS,
       'editor.lastView',
@@ -66,6 +77,7 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'selection.lassoFilters',
       'pages.navigatorTab',
       'pages.customTemplates',
+      'audio.playbackRate',
       'library.view',
       'library.sort',
       'library.sidebarCollapsed',
@@ -73,8 +85,18 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'library.recoveredDismissed',
       'palm.fingerDrawTipShown',
       'diagnostics.hud',
+      'appearance.theme',
+      'appearance.reduceTransparency',
+      'tips.enabled',
+      'tips.shown',
+      'onboarding.progress',
+      'onboarding.completed',
+      'onboarding.welcomeCopies',
       'pwa.installDismissed',
       'pwa.installRemindAfter',
+      'tape.lassoFilter',
+      'zoomBox.magnification',
+      'zoomBox.autoAdvance',
     ]);
 
     expect(DEVICE_KEY_SPECS.oneFingerMode.defaultValue).toBe('scroll');

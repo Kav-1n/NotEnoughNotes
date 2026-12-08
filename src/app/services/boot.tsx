@@ -89,6 +89,10 @@ export function createBootLoadDeviceOptions(options?: {
   return {
     clock: options?.clock ?? systemClock,
     ids: options?.ids ?? createIdFactory(),
+    ...(import.meta.env.MODE === 'e2e' &&
+    (globalThis as unknown as { readonly __nenSkipFirstRun?: unknown }).__nenSkipFirstRun === true
+      ? {}
+      : { loadSeed: () => import('@/app/onboarding/welcomeSeed').then((m) => m.default()) }), // B13
     ...(options?.onProblem !== undefined ? { onProblem: options.onProblem } : {}),
   };
 }
@@ -162,7 +166,7 @@ export async function runAppBoot(options: RunAppBootOptions): Promise<RunAppBoot
 
     // Boot step 2 [B11w]: complete the local auth redirect before the router starts.
 
-    // Boot steps 3–4 [B2w]: load/create device id and HLC (loadSeed absent until B13)
+    // Boot steps 3–4 [B2w, B13]: load/create device id, HLC, and clean-first-run Welcome seed
     const device = await loadDev(
       store,
       createBootLoadDeviceOptions({

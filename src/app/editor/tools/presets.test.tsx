@@ -26,8 +26,10 @@ import {
   buildPresetShortLabel,
   findDuplicatePresetIndex,
   formatPresetWidth,
+  penTypeIcon,
   presetColorName,
   presetIcon,
+  presetToolName,
   presetsEqual,
   resolvePresetSlots,
 } from './presets';
@@ -188,6 +190,17 @@ describe('U2 preset label builder & duplicate detection', () => {
     expect(formatPresetWidth(1.5)).toBe('1.5');
     expect(presetIcon({ tool: TOOL.fountain })).toBe('fountain-pen');
     expect(presetIcon({ tool: TOOL.highlighter })).toBe('highlighter');
+    // Graphite Pencil uses Lucide pencil-line in every tool-to-icon map (G1 wiring check, nit 7).
+    expect(presetIcon({ tool: TOOL.pencil })).toBe('pencil-line');
+    expect(presetToolName({ tool: TOOL.pencil })).toBe('Pencil');
+    expect(penTypeIcon('pencil')).toBe('pencil-line');
+    // B3x re-check 2 m6: the Pencil name reaches the accessible label and the More-menu detail.
+    expect(
+      buildPresetAriaLabel(makePreset(6, { tool: TOOL.pencil, color: '#191820FF', width: 1.5 }), 6),
+    ).toBe('Preset 6: Pencil, Obsidian, 1.5 points');
+    expect(buildPresetMoreDetail(makePreset(6, { tool: TOOL.pencil, width: 1.5 }))).toBe(
+      'Pencil · 1.5',
+    );
     expect(buildPresetShortLabel(makePreset(1), 1)).toBe('Preset 1');
     expect(buildPresetShortLabel(makePreset(1, { name: 'Headers' }), 1)).toBe('Headers');
     expect(buildPresetMoreDetail(makePreset(1, { tool: TOOL.ballpoint, width: 1.5 }))).toBe(
@@ -957,5 +970,419 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
     const p3Idx776 = midMenuItems.findIndex((txt) => txt.includes('Preset 3'));
     expect(addIdx776).toBeGreaterThanOrEqual(0);
     expect(p3Idx776).toBe(addIdx776 + 1);
+  });
+});
+
+describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset change', () => {
+  type Frame = () => void;
+
+  async function setup(presetCount: number) {
+    const handle = await createTestServices();
+    let activeId: ToolId = 'ballpoint';
+    const listeners = new Map<string, Set<() => void>>();
+    const emit = (topic: string): void => {
+      for (const fn of listeners.get(topic) ?? []) fn();
+    };
+    const installed = installTools({
+      tools: {
+        register: () => () => undefined,
+        get: () => undefined,
+        ids: () => [],
+        subscribe: () => () => undefined,
+        activeId: () => activeId,
+        select: (id: ToolId) => {
+          activeId = id;
+          return true;
+        },
+      },
+      actions: handle.services.actions,
+      history: {} as never,
+      hit: {} as never,
+      overlay: {} as never,
+      wet: {} as never,
+      camera: {} as never,
+      pages: {
+        currentId: () => null,
+        page: () => null,
+        pageAt: () => null,
+        edit: () => null,
+      } as never,
+      prefs: handle.services.prefs.accessor,
+      device: {
+        oneFingerMode: 'scroll',
+        palm: {},
+        hoverPreview: true,
+        handedness: 'right',
+        penSeen: false,
+        markPenSeen: () => undefined,
+        subscribe: () => () => undefined,
+        edgeProtection: 'bottom',
+      },
+      ids: handle.services.ids,
+      hlc: handle.services.hlc,
+      clock: handle.services.clock,
+      strings: {
+        pageUnavailable: 'Unavailable',
+        undo: 'Undo',
+        redo: 'Redo',
+        none: 'None',
+        zoomIn: 'Zoom in',
+        zoomOut: 'Zoom out',
+        zoomFit: 'Fit',
+        zoom100: '100%',
+        pageNext: 'Next',
+        pagePrev: 'Prev',
+        canvasLabel: 'Canvas',
+        pageInkLabel: 'Ink',
+        strokeLabel: 'Stroke',
+        pageLabel: () => '1/1',
+        undoAnnounce: () => 'Undid',
+        redoAnnounce: () => 'Redid',
+        historyTyping: 'Typing',
+        pen: 'Pen',
+        ballpoint: 'Ballpoint',
+        fountain: 'Fountain',
+        fineliner: 'Fineliner',
+        highlighter: 'Highlighter',
+        eraser: 'Eraser',
+        shapes: 'Shapes',
+        previousTool: 'Previous',
+        toggleEraser: 'Toggle eraser',
+        widthDecrease: 'Decrease',
+        widthIncrease: 'Increase',
+        nextPreset: 'Next',
+        clearPage: 'Clear',
+        eraseLabel: 'Erase',
+        shapeLabel: 'Shape',
+        applyPreset: (n: number) => `Preset ${String(n)}`,
+      },
+      status: { readOnly: () => false },
+      emit,
+      select: (id: ToolId) => {
+        activeId = id;
+        emit('tool');
+        return true;
+      },
+      activeId: () => activeId,
+    });
+    if (!installed) throw new Error('installTools returned null');
+    const toolsInstalled = installed;
+    for (let i = 1; i <= presetCount; i += 1) {
+      handle.services.prefs.accessor.setPreset(`p-${String(i)}`, {
+        tool: TOOL.ballpoint,
+        color: '#191820FF',
+        width: 1.5 + i * 0.5,
+        stabiliser: 20,
+      });
+    }
+    const fakeEngine = {
+      getSnapshot: (topic: string) => {
+        if (topic === 'tool') return { activeId, previousId: null };
+        if (topic === 'toolSettings') return toolsInstalled.settings.snapshot();
+        return { mounted: true, readOnly: false, localEditCount: 0, pageUnavailable: false };
+      },
+      subscribe: (topic: string, fn: () => void) => {
+        let set = listeners.get(topic);
+        if (!set) {
+          set = new Set();
+          listeners.set(topic, set);
+        }
+        set.add(fn);
+        return () => {
+          set.delete(fn);
+        };
+      },
+    } as unknown as Engine;
+
+    // Prefs notifications reach the components only when the test flushes them, so the toolbar
+    // DOM stays stale across animation frames (WebKit under load).
+    const realObserve = handle.services.prefs.accessor.observe.bind(handle.services.prefs.accessor);
+    const deferred: (() => void)[] = [];
+    handle.services.prefs.accessor.observe = (fn) =>
+      realObserve((change) => {
+        deferred.push(() => {
+          fn(change);
+        });
+      });
+    const flushPrefs = (): void => {
+      act(() => {
+        for (const fn of deferred.splice(0)) fn();
+      });
+    };
+
+    const frames: Frame[] = [];
+    const ids: number[] = [];
+    let nextId = 1;
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextId;
+      nextId += 1;
+      ids.push(id);
+      frames.push(() => {
+        cb(0);
+      });
+      return id;
+    });
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      const at = ids.indexOf(id);
+      if (at === -1) return;
+      ids.splice(at, 1);
+      frames.splice(at, 1);
+    });
+    const runFrame = (): void => {
+      ids.shift();
+      const fn = frames.shift();
+      if (fn) act(fn);
+    };
+    const drain = (): void => {
+      for (let i = 0; i < 20 && frames.length > 0; i += 1) runFrame();
+    };
+
+    function Harness() {
+      const [, setTick] = useState(0);
+      useEffect(() => {
+        const bump = (): void => {
+          setTick((n) => n + 1);
+        };
+        const offActions = handle.services.actions.subscribe(() => {
+          deferred.push(bump);
+        });
+        const offPrefs = handle.services.prefs.accessor.observe(bump);
+        bump();
+        return () => {
+          offActions();
+          offPrefs();
+        };
+      }, []);
+      const { items } = toolbarItems(handle.services.actions, {
+        mounted: true,
+        toolSettings: toolsInstalled.settings.snapshot(),
+      });
+      const layout = overflowFor(1366, items);
+      return (
+        <ServicesProvider services={handle.services}>
+          <OverlayHost>
+            <ToolsUiOverlay
+              engine={fakeEngine}
+              notebookId="nb1"
+              widthClass="regular"
+              hand="right"
+            />
+            <ToolbarCapsule entries={layout.center} onActivate={() => undefined} />
+          </OverlayHost>
+        </ServicesProvider>
+      );
+    }
+    Object.defineProperty(window, 'innerWidth', { value: 1366, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 820, configurable: true });
+    render(<Harness />);
+    flushPrefs();
+    drain();
+    return { handle, flushPrefs, runFrame, drain, rafSpy, cancelSpy, frames };
+  }
+
+  const slot = (n: number): HTMLElement => {
+    const el = document.querySelector<HTMLElement>(`[data-item-id="preset${String(n)}"]`);
+    if (!el) throw new Error(`no preset${String(n)}`);
+    return el;
+  };
+
+  async function removeVia(
+    ctx: Awaited<ReturnType<typeof setup>>,
+    n: number,
+    settle = true,
+    prior?: HTMLElement,
+  ): Promise<void> {
+    (prior ?? slot(n)).focus();
+    act(() => {
+      toolsUiStore.openPresetMenu(n - 1, `p-${String(n)}`, {
+        left: 0,
+        top: 0,
+        right: 44,
+        bottom: 44,
+        width: 44,
+        height: 44,
+      });
+    });
+    if (settle) {
+      ctx.flushPrefs();
+      ctx.drain();
+    }
+    fireEvent.click(await screen.findByRole('menuitem', { name: /remove/i }));
+  }
+
+  it('focuses the add slot after removing the last preset when the update lands after the first frame', async () => {
+    const ctx = await setup(3);
+    try {
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('filled');
+      await removeVia(ctx, 3);
+      ctx.runFrame(); // first frame: DOM still shows the stale filled preset3
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('add');
+      expect(document.activeElement).toBe(slot(3));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('focuses the replacement after removing an earlier preset when the update lands after the first frame', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 1);
+      ctx.runFrame();
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(1).getAttribute('data-preset-kind')).toBe('filled');
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('add');
+      expect(document.activeElement).toBe(slot(1));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('focuses the new slot after a save from the bar when the update lands after the first frame', async () => {
+    const ctx = await setup(2);
+    try {
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('add');
+      slot(3).focus();
+      await act(async () => {
+        await ctx.handle.services.actions.invoke('preset.saveCurrent', {
+          screen: 'editor',
+          source: 'toolbar',
+        });
+      });
+      ctx.runFrame();
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('filled');
+      expect(document.activeElement).toBe(slot(3));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('falls back after at most 10 frames and leaves no frame running after unmount', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 3);
+      for (let i = 0; i < 10; i += 1) ctx.runFrame();
+      expect(ctx.frames.length).toBe(0); // gave up (today's fallback), no loop left behind
+      ctx.flushPrefs();
+      ctx.drain();
+      await removeVia(ctx, 1);
+      expect(ctx.frames.length).toBeGreaterThan(0);
+      cleanup();
+      ctx.drain();
+      expect(ctx.frames.length).toBe(0);
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('does not steal focus a user moved to another slot before a late frame fires (U1)', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 1);
+      ctx.flushPrefs(); // DOM now shows the change, frames not yet run
+      slot(3).focus();
+      ctx.drain();
+      expect(document.activeElement).toBe(slot(3));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('gives a second request inside the wait window a fresh 10-frame budget (U2)', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 3);
+      for (let i = 0; i < 8; i += 1) ctx.runFrame(); // first request has used 8 frames
+      await removeVia(ctx, 2, false);
+      for (let i = 0; i < 9; i += 1) ctx.runFrame(); // old shared counter would give up at frame 2
+      expect(ctx.frames.length).toBe(1); // still waiting
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(2).getAttribute('data-preset-kind')).toBe('add');
+      expect(document.activeElement).toBe(slot(2));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('drops the hand-off when focus moves away and back before the frames drain (U1)', async () => {
+    const ctx = await setup(3);
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      await removeVia(ctx, 1);
+      ctx.flushPrefs();
+      slot(3).focus(); // away: cancels the hand-off for good
+      slot(1).focus(); // back on the invoker slot
+      focusSpy.mockClear();
+      ctx.drain();
+      expect(focusSpy).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(slot(1));
+    } finally {
+      focusSpy.mockRestore();
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  const penButton = (): HTMLElement => {
+    const el = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
+    if (!el) throw new Error('no pen button');
+    return el;
+  };
+
+  it('hands focus to the replacement after a pointer-opened Remove with prior focus on slot 4 (R2-1)', async () => {
+    const ctx = await setup(4);
+    try {
+      await removeVia(ctx, 1, true, slot(4)); // long-press on preset 1 while preset 4 had focus
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(4).getAttribute('data-preset-kind')).toBe('add');
+      expect(slot(1).getAttribute('data-preset-kind')).toBe('filled');
+      expect(document.activeElement).toBe(slot(1));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('hands focus to the add slot after a pointer-opened Remove of the last preset with prior focus on Pen (R2-1)', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 3, true, penButton());
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('add');
+      expect(document.activeElement).toBe(slot(3));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('lets the menu focus return pass only once; a later move elsewhere still cancels (R2-1)', async () => {
+    const ctx = await setup(4);
+    try {
+      await removeVia(ctx, 1, true, slot(4));
+      expect(document.activeElement).toBe(slot(4)); // the menu's single return
+      expect(ctx.frames.length).toBe(1); // hand-off survived it
+      ctx.flushPrefs();
+      slot(2).focus(); // a second move: cancels
+      expect(ctx.frames.length).toBe(0);
+      ctx.drain();
+      expect(document.activeElement).toBe(slot(2));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
   });
 });

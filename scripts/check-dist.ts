@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { extractPrecacheUrlsFromSw } from './check-bundle.ts';
 import { CSP_POLICY, formatHeadersFile } from './csp.ts';
+import { SP1_DIST_MARKER } from '../src/app/sync/sp1/marker.ts'; // B11w
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DIST_DIR = path.resolve(SCRIPT_DIR, '..', 'dist');
@@ -90,6 +91,10 @@ export function scanTextForForbiddenTokens(relPath: string, content: string): st
       `${relPath}: contains forbidden "client_secret" assignment with a >=16-char literal.`,
     );
   }
+  if (content.includes(SP1_DIST_MARKER)) {
+    // B11w: the SP1a check page is development-only (built only with VITE_NEN_SP1=1)
+    errors.push(`${relPath}: contains the SP1a check page; build without VITE_NEN_SP1.`); // B11w
+  } // B11w
   return errors;
 }
 

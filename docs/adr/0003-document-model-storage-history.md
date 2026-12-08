@@ -161,7 +161,7 @@ record. Little-endian:
 |---|---|
 | 0 | `version` = 1 |
 | 1 | `tool`: 1 ballpoint, 2 fountain, 3 fineliner, 4 highlighter, 5 pencil (P1), 6 tape (P1); others reserved |
-| 2–3 | `flags`: bit 0 pressure, 1 altitude/azimuth, 2 twist, 3 simulated pressure, 4 shape, 5 audio ref, 6 dashed (P1); bits 7–15 reserved (0) |
+| 2–3 | `flags`: bit 0 pressure, 1 altitude/azimuth, 2 twist, 3 simulated pressure, 4 shape, 5 audio ref, 6 dashed, 7 filled, 8 dotted; bits 9–15 reserved (0) |
 | 4 | `algorithmVersion` (outline algorithm; old strokes keep rendering identically) |
 | 5 | `stabiliser` 0–100 |
 | 6–7 | `nibAngle` in 1/100 degree (0–17999), `0xFFFF` = automatic |
@@ -175,11 +175,19 @@ record. Little-endian:
 - Typical cost is 5–8 bytes per 240 Hz sample. Columns compress well in Drive uploads (ADR-0004 compresses).
 - A stroke longer than 20,000 samples (~83 s of continuous drawing) is split by the engine into consecutive
   strokes with the same style.
+- **Render-style flags (C3/C6).** `filled` (bit 7) draws a translucent fill only on closed shape kinds 3–6 (triangle,
+  rectangle, ellipse, polygon) with tools 1, 2, 3 and 5, and is ignored elsewhere. `dashed` (bit 6) and `dotted` (bit 8)
+  draw only with tools 1 and 3; if both are set, dotted wins, and writers set at most one. In `StrokeStyle` these keys
+  are `true` or absent, so `encode(decode(b)) = b` holds. A future freehand fill takes a new bit. An arrow is a
+  canonical `polyline` (C3) and needs no flag.
 - **The decoder is total.** It bounds-checks everything, rejects a `count` larger than the remaining bytes allow
   (no memory bombs), rejects non-finite floats, and returns `{ ok: false, reason }` instead of throwing. A record it
   cannot decode (corrupt, or an unknown version or flag from a newer app) is **kept unchanged in the doc**: never
   deleted or rewritten, not drawn, and counted in diagnostics. Introducing a new codec version also bumps the page
-  doc schema (§8), so older apps become read-only instead of misreading.
+  doc schema (§8), so older apps become read-only instead of misreading. New optional render flags may take reserved
+  bits within codec v1, with no version or page-schema bump, but only after a forward-compatible slice has shipped that
+  decodes them, draws the stroke plainly and keeps the bits through edits (C6a, for bits 7 and 8). Builds older than
+  that slice keep such records unchanged but do not draw them.
 - Property tests: `decode(encode(s))` stays within quantisation error (≤ 1/128 pt, ≤ 1/8 ms, pressure ≤ 1/510);
   `encode(decode(b)) = b` for every valid record; timestamps are monotone (negative `dt` is clamped to 0 when
   encoding); decoding random bytes never throws.
@@ -533,3 +541,5 @@ downloads; persistence status; tutorial progress on this device.
 - 2026-12-08 · coordinator (B3e rulings E2, E5) · §1, §2 · additive `lib.elements` map (B3e; `lib` stays schema 1):
   written-once codec v1 strokes at (0, 0); local creation caps (500 strokes and 256 KiB per element, 200 elements, 4
   MiB per map) with over-cap synced data kept readable; the §1 `lib` row lists Smart Views and Elements.
+- 2026-12-08 · coordinator (C3/C6 rulings) · §3 · flags bit 7 `filled` and bit 8 `dotted` in codec v1 (no version or
+  schema bump; C6a ships first and draws them plainly); render-style flag rules; arrows are canonical polylines (C3).
