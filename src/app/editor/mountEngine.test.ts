@@ -6,6 +6,8 @@ const created: Record<string, unknown>[] = [];
 const engineStatus = { mounted: true, localEditCount: 0 };
 const refuseWrites = vi.fn();
 const destroy = vi.fn(() => Promise.resolve());
+const listeners = new Map<string, () => void>();
+const deviceSet = vi.fn(() => Promise.resolve());
 
 vi.mock('@/engine', () => ({
   createEngine(deps: Record<string, unknown>) {
@@ -13,14 +15,18 @@ vi.mock('@/engine', () => ({
     return {
       mount: () => Promise.resolve(),
       destroy,
-      subscribe: () => () => undefined,
+      // The unsubscribe is a no-op so a test can replay an event already queued at close.
+      subscribe: (topic: string, listener: () => void) => {
+        listeners.set(topic, listener);
+        return () => undefined;
+      },
       getSnapshot: () => engineStatus,
     };
   },
 }));
 vi.mock('@/engine/core/engine', () => ({
   engineRuntime: () => ({
-    camera: { state: () => ({ pageId: 'pg-a', zoom: 2 }) },
+    camera: { state: () => ({ pageId: 'pg-a', zoom: 2, topPt: 120 }) },
     router: () => null,
     refreshStorageState: () => undefined,
     refuseWrites,
@@ -38,7 +44,7 @@ function services(): AppServices {
   return {
     device: {
       get: () => ({ nb1: stored }),
-      set: () => Promise.resolve(),
+      set: deviceSet,
     },
     docStore: {
       isReadOnly: () => false,
@@ -64,6 +70,7 @@ function mount(pageId: string | undefined) {
 
 beforeEach(() => {
   created.length = 0;
+  listeners.clear();
   entry = {};
   engineStatus.localEditCount = 0;
 });
@@ -106,5 +113,23 @@ describe('mountEngine close', () => {
     engineStatus.localEditCount = 1;
     await session.close(false);
     expect(touchModified).toHaveBeenCalledWith('nb1');
+  });
+
+  it('saves the view once on a keeping close and never once stopped (B1b-fix ruling 9)', async () => {
+    const kept = mount(undefined);
+    listeners.get('viewport')?.();
+    expect(deviceSet).toHaveBeenCalledTimes(1);
+    await kept.close(true);
+    expect(deviceSet).toHaveBeenCalledTimes(2);
+    expect(deviceSet).toHaveBeenLastCalledWith('editor.lastView', {
+      nb1: { pageId: 'pg-a', zoom: 2, topPt: 120, openedAt: 1, fitWidth: false },
+    });
+    listeners.get('viewport')?.(); // a settle event already queued at close
+    await kept.close(true);
+    expect(deviceSet).toHaveBeenCalledTimes(2);
+    deviceSet.mockClear();
+    await mount(undefined).close(false, true);
+    listeners.get('viewport')?.();
+    expect(deviceSet).not.toHaveBeenCalled();
   });
 });

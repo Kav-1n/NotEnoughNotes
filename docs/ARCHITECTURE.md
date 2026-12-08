@@ -221,7 +221,12 @@ any moment (ADR-0004 §6.2, §12).
    `install(deps)` with exactly the services it needs, each returning an uninstall function. A feature's
    `index.ts` is a thin descriptor that loads its heavy code with `import()` on first use. Features that use a worker
    receive a `createWorker: () => Worker` factory from `app/compose` (which owns the `new Worker(new URL(…))`
-   calls), so no feature imports a `workers/` entry [each feature's task];
+   calls), so no feature imports a `workers/` entry [each feature's task]. Registrations that only the editor uses
+   (item kinds, tools, backgrounds, stroke filters, editor extensions) are made from `installEditor` in
+   `src/app/editor/installs.ts`, which loads with the lazy editor chunk, never from `compose.ts`; a library-side
+   consumer that needs one (for example an export started from the Library) loads the editor installs with
+   `import()` first. Library-side parts of a feature (settings, library actions, sync hooks) still install here
+   (amended 2026-12-08, B5 review);
 5. the keymap (`app/keyboard`), bound to `actions` [B12];
 6. `AuthProvider` + `SyncEngine` (started only when signed in) [B11w wires B11's engine], `AudioService` [B8];
 7. open `lib` and `prefs` through `docStore` and build their accessors with the app's `ModelContext` (§6.2) [B2w];
@@ -1030,3 +1035,10 @@ and with the user's OK.
 - 2026-12-08 · coordinator (B5 ruling 2) · §6.5 · `ExportEnv` gains `page: PageAccessor`; B7 builds one
   `ExportEnv` per exported page and B5's text `exportPart` returns runs from
   `measureText(item, env.page.textFragment(item.id))`.
+- 2026-12-08 · coordinator (B5-fix ruling 2) · §6 step 4 · editor-only registrations (item kinds, tools,
+  backgrounds, stroke filters, editor extensions) move from `compose.ts` to `installEditor` in the lazy editor chunk,
+  so the Library's initial JS does not carry them; library-side consumers load the editor installs first.
+- 2026-12-08 · coordinator (B4-fix rulings 4, 7 and 8) · §6.2 · `NotebookAccessor.setDefaults(patch, origin?)`
+  merges, validates and writes `meta.defaults` as one LWW object (outside history). §6.7 · library-side code
+  imports a feature's `boot.ts` (ADR-0002 §2) or nothing. §6 step 4 · B4's compose block may sit after step 7 in
+  `// region B4` (it needs services built later; blob GC runs after it registers its pins).

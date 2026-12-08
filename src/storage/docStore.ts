@@ -3,6 +3,7 @@ import { type Clock, monotonicNow, scheduleClockTimer, type TimerCancel } from '
 import { createEmitter, type Unsubscribe } from '@/lib/emitter';
 import { createFrameSource, type FrameSource, type Scheduler } from '@/lib/scheduler';
 import {
+  compareHlc,
   CURRENT_SCHEMA,
   type DocId,
   type DocProvider,
@@ -14,6 +15,7 @@ import {
   LOAD_ORIGIN,
   maxHlc,
   type MigrationsMap,
+  notebookDocId,
   observeDocHlcFields,
   originPolicy,
   type OriginRegistry,
@@ -32,6 +34,7 @@ import {
   type DocRecord,
   emptySyncRecord,
   type LocalStore,
+  type PurgedDocWatermark,
   StoreClosedError,
   type StoredOpRecord,
   type StorageProblem,
@@ -50,6 +53,38 @@ export const ERROR_STATUS_DELAY_MS = 2_000;
 export const TEXT_GUARD_MAX_WAIT_MS = 2_000;
 export const COMPACTION_OP_THRESHOLD = 50;
 export const COMPACTION_IDLE_MS = 10_000;
+
+/**
+ * Unload-stash `localStorage` key prefix; a random id per page load follows it
+ * (ADR-0003 §11 invariant 11, B1b-fix ruling 15).
+ */
+export const UNLOAD_STASH_PREFIX = 'nen.unloadStash.v1.';
+/** The stash copies ops in queue order and stops before its update bytes pass about 1 MB. */
+export const UNLOAD_STASH_MAX_BYTES = 1_000_000;
+/**
+ * `open()` waits at most this long for the boot recovery transaction, then applies the stashed ops
+ * from memory and goes on: `LocalStore` retries a full disk forever, and boot must never hang on it.
+ * Compaction, the purge sweep, blob GC and `lastLocalAt` wait for the real commit.
+ */
+export const UNLOAD_STASH_RECOVERY_WAIT_MS = 2_000;
+
+/** The `Storage` subset the unload stash uses (`window.localStorage` in the app). */
+export interface UnloadStashStorage {
+  readonly length: number;
+  key(index: number): string | null;
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export interface UnloadStashOptions {
+  /** `null` turns the stash off (no `localStorage`, or reading it threw). */
+  readonly storage: UnloadStashStorage | null;
+  /** Key suffix for this page load; a random id when absent. */
+  readonly pageId?: string;
+  /** Update-byte cap; `UNLOAD_STASH_MAX_BYTES` when absent. */
+  readonly maxBytes?: number;
+}
 
 export type SaveStatus = 'saved' | 'saving' | 'error';
 
@@ -84,6 +119,21 @@ export interface DocStore extends DocProvider {
    * need to know it is saved (B2-fix Ruling 7).
    */
   destroy(): void;
+  /**
+   * Synchronously copies every op not yet committed (the in-flight batch, then the pending queue)
+   * into the unload stash (ADR-0003 §11 invariant 11, B1b-fix ruling 15). Call it right after
+   * `flush()` on `pagehide` and on hidden: the synchronous part of `flush()` runs the
+   * `onBeforeFlush` callbacks and drains the text buffers. It never throws and never changes the
+   * save status: a stashed change still counts as unsaved until its `ops` transaction commits.
+   */
+  stashUncommitted(): void;
+  /**
+   * Settles after the boot recovery of the unload-stash keys: `true` once every decodable key's ops
+   * are committed (or there was nothing to recover), `false` when the recovery transaction failed
+   * and the keys stay for the next start. Never rejects. It stays pending while `LocalStore` retries
+   * a full disk. Purge, blob GC and sync must not run before it settles with `true`.
+   */
+  recovered(): Promise<boolean>;
 }
 
 export interface CreateDocStoreOptions {
@@ -99,6 +149,8 @@ export interface CreateDocStoreOptions {
   readonly onProblem?: (problem: StorageProblem) => void;
   readonly onCallbackError?: (error: unknown) => void;
   readonly reservedClientIds?: ReadonlySet<number>;
+  /** Unload stash and its boot recovery (ADR-0003 §11 invariant 11). Absent: both off. */
+  readonly unloadStash?: UnloadStashOptions;
 }
 
 interface LoadedDocEntry {
@@ -155,6 +207,239 @@ function randomPositiveClientId(avoid: ReadonlySet<number> | undefined): number 
   return 1;
 }
 
+/** One op read back from an unload-stash value. */
+interface StashedOp {
+  readonly docId: DocId;
+  readonly u: Uint8Array;
+  readonly local: boolean;
+  readonly userEdit: boolean;
+  readonly at: HlcTimestamp;
+}
+
+/** A decodable stash key found at boot; `raw` is kept for compare and remove. */
+interface FoundStash {
+  readonly key: string;
+  readonly raw: string;
+  readonly ops: readonly StashedOp[];
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x2000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x2000));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(text: string): Uint8Array | null {
+  let binary: string;
+  try {
+    binary = atob(text);
+  } catch {
+    return null;
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function randomPageId(): string {
+  const buf = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(buf);
+  return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Decodes one stash value, all or nothing; `null` leaves the key untouched (invariant 3). */
+function decodeUnloadStash(raw: string): StashedOp[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) {
+    return null;
+  }
+  const rec = parsed as { readonly v?: unknown; readonly ops?: unknown };
+  if (rec.v !== 1 || !Array.isArray(rec.ops)) {
+    return null;
+  }
+  const out: StashedOp[] = [];
+  for (const item of rec.ops as readonly unknown[]) {
+    if (typeof item !== 'object' || item === null) {
+      return null;
+    }
+    const op = item as {
+      readonly docId?: unknown;
+      readonly u?: unknown;
+      readonly local?: unknown;
+      readonly userEdit?: unknown;
+      readonly at?: unknown;
+    };
+    if (
+      !isDocId(op.docId) ||
+      typeof op.u !== 'string' ||
+      typeof op.local !== 'boolean' ||
+      typeof op.userEdit !== 'boolean' ||
+      !isHlc(op.at)
+    ) {
+      return null;
+    }
+    const u = base64ToBytes(op.u);
+    if (u === null) {
+      return null;
+    }
+    try {
+      Y.decodeUpdateV2(u);
+    } catch {
+      return null;
+    }
+    out.push({
+      docId: op.docId,
+      u,
+      local: op.local,
+      userEdit: op.userEdit,
+      at: { ms: op.at.ms, counter: op.at.counter },
+    });
+  }
+  return out;
+}
+
+/** Every decodable key with the prefix, from any page load. A storage that throws stops the scan. */
+function scanUnloadStash(storage: UnloadStashStorage | null): FoundStash[] {
+  const found: FoundStash[] = [];
+  if (storage === null) {
+    return found;
+  }
+  const keys: string[] = [];
+  try {
+    const count = storage.length;
+    for (let i = 0; i < count; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(UNLOAD_STASH_PREFIX) === true) {
+        keys.push(key);
+      }
+    }
+  } catch {
+    // Security errors or a missing storage: keep the keys listed so far.
+  }
+  for (const key of keys) {
+    let raw: string | null;
+    try {
+      raw = storage.getItem(key);
+    } catch {
+      continue;
+    }
+    if (raw === null) {
+      continue;
+    }
+    const ops = decodeUnloadStash(raw);
+    if (ops !== null) {
+      found.push({ key, raw, ops });
+    }
+  }
+  return found;
+}
+
+/**
+ * `meta` key of the local purge watermarks (`PurgedDocsMetaMap`): `purgeLocal` writes them in its
+ * purge transaction and the unload-stash recovery reads them (ADR-0003 §11 invariant 11, ruling 16).
+ */
+export const PURGED_DOCS_META_KEY = 'purge.purgedDocs';
+
+/** Reads a stored `meta['purge.purgedDocs']` value, keeping only well-formed entries. */
+export function parsePurgedDocs(raw: unknown): Partial<Record<DocId, PurgedDocWatermark>> {
+  const out: Partial<Record<DocId, PurgedDocWatermark>> = {};
+  if (typeof raw !== 'object' || raw === null) {
+    return out;
+  }
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isDocId(key) || typeof value !== 'object' || value === null) {
+      continue;
+    }
+    const entry = value as {
+      readonly at?: unknown;
+      readonly notebookId?: unknown;
+      readonly pageId?: unknown;
+    };
+    if (!isHlc(entry.at) || typeof entry.notebookId !== 'string' || entry.notebookId.length === 0) {
+      continue;
+    }
+    if (
+      entry.pageId !== undefined &&
+      (typeof entry.pageId !== 'string' || entry.pageId.length === 0)
+    ) {
+      continue;
+    }
+    out[key] = {
+      at: { ms: entry.at.ms, counter: entry.at.counter },
+      notebookId: entry.notebookId,
+      ...(entry.pageId !== undefined ? { pageId: entry.pageId } : {}),
+    };
+  }
+  return out;
+}
+
+/** The `meta.notebookId` that a page's stashed updates name, or `null` (as `ensureOrphanPagesByNb`). */
+function stashedPageNotebookId(ops: readonly StashedOp[], docId: DocId): string | null {
+  const scratch = new Y.Doc({ guid: docId, gc: true });
+  try {
+    for (const op of ops) {
+      if (op.docId === docId) {
+        Y.applyUpdateV2(scratch, op.u, LOAD_ORIGIN);
+      }
+    }
+    const raw = scratch.getMap('meta').get('notebookId');
+    return typeof raw === 'string' && raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  } finally {
+    scratch.destroy();
+  }
+}
+
+/**
+ * Drops each stashed op whose doc a local purge deleted at or after the op's stamp (ruling 16): a
+ * headless pre-purge delta would otherwise resurrect the doc. A `pg:` doc without a watermark of
+ * its own (a page created in the stash) takes the `nb:` watermark of the notebook its stashed
+ * updates name; those updates are decoded only when the record has an `nb:` entry.
+ */
+function keepUnpurgedStashOps(
+  ops: readonly StashedOp[],
+  watermarks: Partial<Record<DocId, PurgedDocWatermark>>,
+): StashedOp[] {
+  const keys = Object.keys(watermarks);
+  if (keys.length === 0) {
+    return [...ops];
+  }
+  const anyNotebook = keys.some((key) => key.startsWith('nb:'));
+  const inherited = new Map<DocId, PurgedDocWatermark | null>();
+  const watermarkOf = (docId: DocId): PurgedDocWatermark | null => {
+    const own = watermarks[docId];
+    if (own !== undefined) {
+      return own;
+    }
+    if (!anyNotebook || !docId.startsWith('pg:')) {
+      return null;
+    }
+    const cached = inherited.get(docId);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const notebookId = stashedPageNotebookId(ops, docId);
+    const fromNotebook =
+      notebookId === null ? null : (watermarks[notebookDocId(notebookId)] ?? null);
+    inherited.set(docId, fromNotebook);
+    return fromNotebook;
+  };
+  return ops.filter((op) => {
+    const w = watermarkOf(op.docId);
+    return w === null || compareHlc(op.at, w.at) > 0;
+  });
+}
+
 export function createDocStore(options: CreateDocStoreOptions): DocStore {
   const { store, scheduler, hlc, clock, broadcast, origins } = options;
   const frames = options.frames ?? createFrameSource();
@@ -209,6 +494,197 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
   const compactionIdleTimers = new Map<DocId, TimerCancel>();
   const compactingDocs = new Set<DocId>();
   const needsRecompact = new Set<DocId>();
+
+  // Unload stash (ADR-0003 §11 invariant 11, B1b-fix ruling 15). WebKit drops an `ops` transaction
+  // still open at unload, so `pagehide` and hidden also copy uncommitted ops to `localStorage`.
+  const stashStorage = options.unloadStash?.storage ?? null;
+  const stashKey = UNLOAD_STASH_PREFIX + (options.unloadStash?.pageId ?? randomPageId());
+  const stashMaxBytes = options.unloadStash?.maxBytes ?? UNLOAD_STASH_MAX_BYTES;
+  // Highest `seq` in this page's key; the key goes once `committedUpToSeq` reaches it.
+  let stashedMaxSeq: number | null = null;
+  // Recovered ops not yet committed, per doc: `open()` and `exportState` apply them from memory.
+  const pendingStashOps = new Map<DocId, Uint8Array[]>();
+  let recoveryPending = false;
+  let cancelRecoveryWaitTimer: TimerCancel | null = null;
+  let settleRecoveryGate: (() => void) | null = null;
+
+  /**
+   * Adds every found op in one `strict` `['ops', 'meta']` transaction and raises the `meta` HLC,
+   * then removes each key only if its value is unchanged. On failure the keys stay for the next
+   * start (and their ops stay in `pendingStashOps`). Never rejects.
+   *
+   * The same transaction reads `meta['purge.purgedDocs']` and drops each op stamped no later than
+   * its doc's local purge (ruling 16): a dropped op is never stored, broadcast or emitted, does not
+   * raise the HLC, and its key is still compare-and-removed, so it is gone for good.
+   */
+  async function commitRecoveredStash(found: readonly FoundStash[]): Promise<boolean> {
+    try {
+      const ops = found.flatMap((f) => f.ops);
+      let kept: readonly StashedOp[] = [];
+      let maxAt: HlcTimestamp | null = null;
+      if (ops.length > 0) {
+        try {
+          const committed = await store.tx(
+            ['ops', 'meta'],
+            'readwrite',
+            async (tx) => {
+              // Computed inside the callback: a retried transaction reads the record again.
+              const watermarks = parsePurgedDocs(
+                await tx.objectStore('meta').get(PURGED_DOCS_META_KEY),
+              );
+              const keep = keepUnpurgedStashOps(ops, watermarks);
+              let keepMaxAt: HlcTimestamp | null = null;
+              const opsStore = tx.objectStore('ops');
+              for (const op of keep) {
+                keepMaxAt = maxHlc(keepMaxAt, op.at);
+                await opsStore.add({
+                  docId: op.docId,
+                  u: op.u,
+                  local: op.local,
+                  userEdit: op.userEdit,
+                  at: op.at,
+                });
+              }
+              await raiseMetaHlcInTx(tx, keepMaxAt);
+              return { keep, keepMaxAt };
+            },
+            { durability: 'strict' },
+          );
+          kept = committed.keep;
+          maxAt = committed.keepMaxAt;
+        } catch (err: unknown) {
+          const errName =
+            typeof err === 'object' && err !== null && 'name' in err
+              ? (err as { readonly name?: unknown }).name
+              : undefined;
+          if (
+            !(err instanceof StoreClosedError) &&
+            !isStoreClosed() &&
+            errName !== 'QuotaExceededError'
+          ) {
+            try {
+              options.onProblem?.({
+                code: 'storage.writeFailed',
+                docIds: [...new Set(ops.map((op) => op.docId))],
+                error: err,
+              });
+            } catch {
+              // Listener errors never block boot.
+            }
+          }
+          return false;
+        }
+      }
+
+      pendingStashOps.clear();
+      if (maxAt !== null) {
+        // Kept ops only (ruling 16).
+        hlc.observe(maxAt);
+      }
+      if (stashStorage !== null) {
+        for (const f of found) {
+          try {
+            if (stashStorage.getItem(f.key) === f.raw) {
+              stashStorage.removeItem(f.key);
+            }
+          } catch {
+            // A key that stays is recovered again at the next start; replay is idempotent (inv. 6).
+          }
+        }
+      }
+
+      if (!destroyed && kept.length > 0) {
+        try {
+          const updatesByDoc = new Map<DocId, Uint8Array[]>();
+          let anyLocal = false;
+          for (const op of kept) {
+            anyLocal ||= op.local;
+            const list = updatesByDoc.get(op.docId);
+            if (list === undefined) {
+              updatesByDoc.set(op.docId, [op.u]);
+            } else {
+              list.push(op.u);
+            }
+          }
+          for (const [docId, updates] of updatesByDoc) {
+            const single = updates[0];
+            broadcast.post({
+              type: 'update',
+              docId,
+              updateV2:
+                updates.length === 1 && single !== undefined ? single : Y.mergeUpdatesV2(updates),
+            });
+          }
+          const docIds = [...updatesByDoc.keys()];
+          broadcast.post({ type: 'committed', docIds, local: anyLocal });
+          committedEmitter.emit({ docIds, local: anyLocal });
+        } catch {
+          // Sibling tabs read the recovered ops from `ops` when they next open the doc.
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Recover every key with the prefix (any page load's) before any doc opens (ruling 15).
+  const foundStashes = scanUnloadStash(stashStorage);
+  let recovery: Promise<boolean> = Promise.resolve(true);
+  let recoveryGate: Promise<void> = Promise.resolve();
+  if (foundStashes.length > 0) {
+    for (const found of foundStashes) {
+      for (const op of found.ops) {
+        // New local edits this session must stamp after every stashed op. An op that ruling 16
+        // later drops is stamped no later than its purge, whose transaction raised `meta.hlc` to
+        // at least that stamp; the app's clock starts at or above `meta.hlc` (`loadDevice`), so
+        // observing such an op never moves it.
+        hlc.observe(op.at);
+        const list = pendingStashOps.get(op.docId);
+        if (list === undefined) {
+          pendingStashOps.set(op.docId, [op.u]);
+        } else {
+          list.push(op.u);
+        }
+      }
+    }
+    recoveryPending = true;
+    recovery = commitRecoveredStash(foundStashes).finally(() => {
+      recoveryPending = false;
+    });
+    recoveryGate = new Promise<void>((resolve) => {
+      const settle = (): void => {
+        if (settleRecoveryGate === null) {
+          return;
+        }
+        settleRecoveryGate = null;
+        if (cancelRecoveryWaitTimer !== null) {
+          const cancel = cancelRecoveryWaitTimer;
+          cancelRecoveryWaitTimer = null;
+          cancel();
+        }
+        resolve();
+      };
+      settleRecoveryGate = settle;
+      cancelRecoveryWaitTimer = scheduleClockTimer(clock, UNLOAD_STASH_RECOVERY_WAIT_MS, () => {
+        cancelRecoveryWaitTimer = null;
+        settle();
+      });
+      void recovery.then(settle);
+    });
+  }
+
+  function clearCommittedStash(): void {
+    if (stashStorage === null || stashedMaxSeq === null || committedUpToSeq < stashedMaxSeq) {
+      return;
+    }
+    stashedMaxSeq = null;
+    try {
+      stashStorage.removeItem(stashKey);
+    } catch {
+      // A key that stays is recovered again at the next start; replay is idempotent (inv. 6).
+    }
+  }
 
   function isDocReadOnlyInternal(docId: string): boolean {
     return (
@@ -526,6 +1002,10 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
   }
 
   async function runSingleCompaction(docId: DocId): Promise<boolean> {
+    if (recoveryPending) {
+      // Never compact before the unload-stash recovery commits (ruling 15).
+      await recovery;
+    }
     const parsed = parseDocId(docId);
     if (destroyed || parsed === null || isDocReadOnlyInternal(docId) || corruptDocs.has(docId)) {
       return false;
@@ -983,6 +1463,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
         const maxSeqInBatch = batch[batch.length - 1]?.seq ?? committedUpToSeq;
         committedUpToSeq = Math.max(committedUpToSeq, maxSeqInBatch);
         inFlightBatch = null;
+        clearCommittedStash();
 
         // Group updates per docId in order, post `update`, then `committed` (B2 §5).
         const updatesByDoc = new Map<DocId, Uint8Array[]>();
@@ -1123,6 +1604,10 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
           // Verify asynchronously that no unuploaded local ops exist before sweeping hard deletes.
           void (async () => {
             try {
+              if (recoveryPending) {
+                // Recovered ops must be in `ops` before the un-uploaded check (ruling 15).
+                await recovery;
+              }
               const hasUnuploaded = await store.tx(['ops', 'sync'], 'readonly', async (tx) => {
                 const syncRec = await tx.objectStore('sync').get(docId);
                 const uploadedOpId = syncRec?.uploadedOpId ?? 0;
@@ -1204,6 +1689,13 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
           }
           void (async () => {
             try {
+              if (recoveryPending) {
+                // Count stored ops only after the unload-stash recovery commits (ruling 15).
+                await recovery;
+                if (isDestroyed() || isStoreClosed()) {
+                  return;
+                }
+              }
               const candidateDocIds = await store.tx(['ops'], 'readonly', async (tx) => {
                 const found: DocId[] = [];
                 const byDoc = tx.objectStore('ops').index('byDoc');
@@ -1333,6 +1825,13 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
 
       openState.promise = (async () => {
         try {
+          if (recoveryPending) {
+            // Unload-stash recovery first (ruling 15), bounded so a full disk never blocks boot.
+            await recoveryGate;
+          }
+          // Stashed ops still uncommitted after the bounded wait apply from memory below; a
+          // duplicate of a stored op is harmless (invariant 6).
+          const stashedForDoc = [...(pendingStashOps.get(id) ?? [])];
           const stored = await store.tx(['docs', 'ops'], 'readonly', async (tx) => {
             const docRec = await tx.objectStore('docs').get(id);
             const range = IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]);
@@ -1370,6 +1869,14 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
               Y.applyUpdateV2(doc, op.u, LOAD_ORIGIN);
             } catch {
               failedDecode = true;
+            }
+          }
+
+          for (const u of stashedForDoc) {
+            try {
+              Y.applyUpdateV2(doc, u, LOAD_ORIGIN);
+            } catch {
+              // Checked at boot; a stash part never marks the stored doc corrupt.
             }
           }
 
@@ -1641,6 +2148,9 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
     },
 
     async lastLocalAt(docId: DocId): Promise<HlcTimestamp | null> {
+      if (recoveryPending) {
+        await recovery;
+      }
       return store.tx(['ops', 'sync'], 'readonly', async (tx) => {
         const syncRec = await tx.objectStore('sync').get(docId);
         let best: HlcTimestamp | null =
@@ -1672,6 +2182,8 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       }
 
       const unsavedClosed = isDocId(docId) ? unsavedAfterClose.get(docId) : undefined;
+      // Snapshot before the read: a recovery that commits meanwhile is then in the read instead.
+      const stashedForDoc = isDocId(docId) ? [...(pendingStashOps.get(docId) ?? [])] : [];
       const queuedForDoc: Uint8Array[] = [];
       if (isDocId(docId)) {
         if (inFlightBatch !== null) {
@@ -1717,6 +2229,9 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       if (unsavedClosed !== undefined) {
         parts.push(...unsavedClosed);
       }
+      if (stashedForDoc.length > 0) {
+        parts.push(...stashedForDoc);
+      }
 
       const firstPart = parts[0];
       if (firstPart === undefined) {
@@ -1742,6 +2257,51 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       } finally {
         scratch.destroy();
       }
+    },
+
+    stashUncommitted(): void {
+      if (stashStorage === null) {
+        return;
+      }
+      try {
+        const queue = inFlightBatch !== null ? [...inFlightBatch, ...pendingOps] : pendingOps;
+        const entries: {
+          readonly docId: DocId;
+          readonly u: string;
+          readonly local: boolean;
+          readonly userEdit: boolean;
+          readonly at: HlcTimestamp;
+        }[] = [];
+        let bytes = 0;
+        let maxSeq: number | null = null;
+        for (const op of queue) {
+          bytes += op.u.byteLength;
+          if (bytes > stashMaxBytes) {
+            // Queue order: a later op without an earlier one would only wait for it (cap ~1 MB).
+            break;
+          }
+          entries.push({
+            docId: op.docId,
+            u: bytesToBase64(op.u),
+            local: op.local,
+            userEdit: op.userEdit,
+            at: { ms: op.at.ms, counter: op.at.counter },
+          });
+          maxSeq = Math.max(maxSeq ?? op.seq, op.seq);
+        }
+        if (maxSeq === null) {
+          // Nothing to stash; an earlier key goes once its own ops commit.
+          return;
+        }
+        stashStorage.setItem(stashKey, JSON.stringify({ v: 1, ops: entries }));
+        stashedMaxSeq = maxSeq;
+      } catch {
+        // Quota, security or missing storage: a failed stash is never worse than no stash.
+      }
+    },
+
+    recovered(): Promise<boolean> {
+      return recovery;
     },
 
     gateRemoteApply(gate: (docId: DocId) => boolean): Unsubscribe {
@@ -1793,6 +2353,8 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
         cancelIdle();
       }
       compactionIdleTimers.clear();
+      // Release `open()` calls waiting on the recovery; they fail as destroyed.
+      settleRecoveryGate?.();
 
       for (const queue of deferredByDoc.values()) {
         queue.cancelForceTimer?.();

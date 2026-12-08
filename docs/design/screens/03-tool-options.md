@@ -42,7 +42,7 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
 ### 2.3 Eraser Options (`INK-5`)
 - **Mode (`SegmentedControl`):** **Whole stroke** (`cg-stroke-eraser`) vs **Precise** (`cg-partial-eraser`).
 - **Eraser Size (unified `pt` scale with live preview):** 3 quick circles (`12 pt`, `24 pt`, `40 pt`) + `Slider` (`6 pt – 48 pt`) + live size preview.
-- **P1 Toggles (using exact string-table copy, `R13`):** **Highlighter only** `Switch` and **`Return to previous tool after lifting`** `Switch` (never `"Auto-deselect on lift"`).
+- **P1 Toggles (using exact string-table copy, `R13`):** **Highlighter only** `Switch` and **`Return to previous tool after lifting`** `Switch` (never `"Auto-deselect on lift"`; **on by default**, owner decision 2026-12-08).
 - **Clear page** button (`status.danger` subtle row at bottom — undoable in 1 step via `HIST-1`, shows confirmation only if page has > 20 items).
 
 ### 2.4 Lasso Options (`SEL-1`)
