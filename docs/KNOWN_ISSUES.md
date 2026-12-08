@@ -74,11 +74,29 @@ the coordinator moves them to **Resolved**.
 - (B6) HEIC and HEIF import is unverified on a real iPad: iPadOS may hand over HEIC or a converted JPEG, and WebKit
   may not decode HEIC (ADR-0005 §7 accepts it where Safari decodes it). An undecodable file shows the
   `state.importError` toast. H1 checks HEIC import (ADR-0005, Verification).
-- (B8) With finger drawing on, a finger tap draws, so it cannot seek to a recorded stroke; seeking there uses the
-  player's scrubber (A6). Tap-to-seek on ink needs finger drawing off.
+- (B8) With finger drawing on, or while the text tool is active, a finger tap draws or places text, so it cannot seek
+  to a recorded stroke; seeking there uses the player's scrubber (A6). Tap-to-seek on ink needs finger drawing off
+  and a drawing or selection tool (B8 review, coordinator decision).
 - (B8) A recording keeps the format the recording browser chose (ADR-0005 §8), so WebM/Opus recorded in Chromium
   may not play on another device, such as iPadOS Safari (unverified). H1 checks WebM recorded on Chromium played on
   iPadOS, and MP4 played on Chromium (A2).
+- (B8) If sealing throws before a recording has any segment (for example the audio blob put fails), Stop moves the
+  empty recording to Trash while its `recChunks` rows stay; boot recovery then appends the segment to the trashed
+  recording, so the audio is recoverable only from Trash (not lost). Seal into a live entry, or restore it from
+  Trash when recovery adds a segment (`serviceRuntime.ts` ~512-525, `recovery.ts`; B8 re-check, minor m-a).
+- (B8) Real-iPad checks for H1: `MediaRecorder` on iPadOS Safari (WebKit on Linux uses the stand-in), call and Siri
+  interruptions, the wake lock, the single `<audio>` element's segment hand-off on iPad Safari (m2) and replay p95
+  (B8 re-check, unverified).
+- (B8) Tidy-ups: `src/features/audio/service.ts` uses one-letter names (`se`, `ce`, `ac`, `p`, `off`, `call`), and
+  the combined m2–m4 test in `service.test.ts` should be three tests (B8 re-check, nits n-a and n-b).
+- (B8, P1) B8 used 0.98 of its 1.0 KB gz initial JS cap against `47f36c1`; start-up audio code stays behind
+  `@/features/audio/boot` (B8 re-check).
+- (B8, P1) `compose()` (`src/app/compose.ts`) awaits the audio, sync and Library chunks one after another before the
+  first render; starting the three imports together would shorten cold start on a slow network (coordinator review
+  of `44057f4`).
+- (B8) If the audio chunk fails to load, `compose()` falls back to an inert audio service, so Record does nothing
+  and says nothing; it should show the save-problem notice or hide Record until a retry succeeds (coordinator review
+  of `44057f4`).
 - (B3s) In read-only, only `edit.selectAll` (⌘A) selects: the router drops the pointer interceptor in read-only
   (`engine.ts`), so lasso and tap select do not work there (B3s-fix ruling 8). Follow-up: let read-only lasso and
   tap claims through the router while the box, handles and vertices stay inert.
@@ -117,8 +135,6 @@ the coordinator moves them to **Resolved**.
   whole shadow. D4b drops it.
 - (B3, D4c) `.hexInput` (`ToolsUi.module.css:127`) uses `--border-subtle` as the field boundary, below 3:1
   (WCAG 1.4.11). D4c moves it to `--border-control`.
-- (B1b-fix, B11) Sync must await `docStore.recovered()` (and treat `false` as "not yet") before it uploads or
-  purges, as `createAppServices` does for purge and blob GC. The B11 fix round adds it before B11 merges.
 - (B1b-fix) The unload stash does not cover `unsavedAfterClose` (the closed-store path) or deferred remote updates
   (ruling 15 scope).
 - (B1b-fix) Optional: skip a recovered op whose changes are already stored (a state-vector diff against the stored
@@ -205,8 +221,6 @@ the coordinator moves them to **Resolved**.
 - (B4, Q1) The `thumbnails` lane has no frame-bound test and no per-task P20 bound (B4-fix2 ruling 3 tests (a) and
   (d)), so the exact R3 bug and a fallback that never yields both pass every test (re-check 2 C2, mutants M3a, M3b).
   With `systemClock` and a fake frame source, assert each task ≤ 8 ms and each frame ≤ budget + one task.
-- (CI) WebKit `library-core.spec.ts:399` [LIB-4] (30-day Trash expiry) timed out once in ticket 136 and passed solo;
-  not caused by B4 (re-check 2).
 - (B4) `docs/notes/B4.md` "Fix round 2" misreports ruling 2 (base 188.0 KB, not 188.6; the head is +2,385 B gz, not
   "+1.8 KB, under the cap"), has no P20 table, and mislabels correction 5 and ruling 10 (re-check 2 C3).
   `docs/notes/B4-review.md` "Re-check 2" is the record.
@@ -245,9 +259,8 @@ the coordinator moves them to **Resolved**.
   to the shared catalogue with an `iconography.md` §2.3 row and switch `CropOverlay.tsx:481,489` (follow-up 4).
 - (B6) Nits: a duplicate `max-inline-size` in `Images.module.css:142` (line 152 supersedes it); `ImagesDeps.store`,
   `docStore` and `model` are unused but kept for the Deliverable 1 seam (follow-ups 5 and 6).
-- (B6, sync train) `requestBlob` is unwired in `src/app/editor/installs.ts` (region B6) until B11w merges: the sync
-  train wires `requestBlob: createLateRequestBlob(() => services.sync)`. B7 adds the cropped-image PDF export E2E
-  row (B7 spec: whichever merges second).
+- (B6, B7) B7 adds the cropped-image PDF export E2E row (B7 spec: whichever merges second). B6's `requestBlob` is
+  wired since merge train 8 (`f499b87`, `createLateRequestBlob` in `src/app/editor/installs.ts`).
 - (CI, Q3) An orphaned `vite preview` left in a worktree by an earlier Playwright run makes Vite's command lock
   refuse the next run's web server ("Found another Vite preview process for this project"), failing stage 7 at
   once (train 5 ticket 145). Kill strays before a run (`pgrep -f 'vite.js preview'` with that cwd) or add
@@ -342,6 +355,124 @@ the coordinator moves them to **Resolved**.
   (`menu.parentElement`); `u2-sheet.spec.ts:183-185` skips the scroll instead of failing when the "Preset N" row is
   missing; nothing checks More's own inline alignment (a mutant with 12 px inline padding passed); add a title
   against menu card x check next to the Pen options one (U2 polish re-check, follow-ups 2, 3 and 5).
+- (B11, B2) An orphan `nb:` doc is re-linked as "Recovered notebook" only after two full reconciliations ≥ 24 h apart
+  (B11-fix ruling 8, option (a)). Option (b), a merge-safe re-link that cannot race a library entry not yet on
+  Drive, is a B2 follow-up (B11 open issue 9).
+- (B11, B2) Doc upload sessions above 5 MiB (`MULTIPART_MAX_BYTES`) live in memory only: after a restart the doubt
+  protocol sends the whole file again under the same id (nothing is lost). An optional `session` on `PendingUpload`
+  (B11 proposal 5) would let them resume; SP1a showed the session `Location` and a 308's `Range` are readable and
+  later chunks need no `Authorization`.
+- (B11, B2) A recorded `problem.newerSchema` is never cleared after an app update (B11 re-check nit 4): uploads
+  resume through `blockingSchema` (`src/sync/engine/records.ts:165`), but `syncHoldsDoc` (`src/storage/blobGc.ts:207`)
+  still sees a problem and keeps that notebook's unreferenced blobs, and `resetSyncState` keeps the field. Clear it
+  once the build reads that schema.
+- (B11, V1, B9) Two devices with post-delete edits each make a "Recovered <title>" copy (B11-fix ruling 2: a
+  duplicate beats a loss). Put the device name in the second copy's title. Concurrent blob re-uploads after a
+  recovery race can leave duplicate blob files on Drive; they are harmless (deduped by `sha`).
+- (B11) `src/sync/engine/factory.ts` (2,041 lines) holds the cycle and leadership code: split it into `cycle.ts` and
+  `leader.ts` with no behaviour change (B11 deviation 1; B11-fix ruling 14, nit 13).
+- (B11, Q3) Setup race: two devices that set up sync at once can each create a root, or folders under one root.
+  Both move to the oldest root (`src/sync/engine/folders.ts:500-544`), but the newer root stays live in Drive with
+  whatever reached it first; nothing trashes it (inferred from code, unverified). Duplicate `Exports` folders under
+  the active root stay too: each device writes PDFs to its own (`collectActiveDirs`, `folders.ts:142-165`, covers
+  only `log`, `snap` and `blobs`). No test targets the race (B11 open issue 4); Q3 can add one.
+- (B11) Burned plan ids: `createRootFromPlan` and `ensureDirs` treat a `409` as "the folder exists"
+  (`src/sync/engine/folders.ts:246-255`), so a planned folder id that Drive burned (created, then deleted) is not
+  replaced the way uploads and the device file now are (B11-fix ruling 14). A spurious `sync.folderDeleted` may
+  follow (inferred from code, unverified).
+- (B11, V1) A failed unload-stash recovery shows `error` with `sync.failing` (B11-fix ruling 16), whose Retry cannot
+  help in that session; only a reload retries. Add a problem code whose action is Reload.
+- (B11) Pencil contact is per tab: a follower tab's contact does not pause the leader tab's Drive work (B11-fix
+  ruling 17 waits on the leader tab's own scheduler).
+- (B11, B2) `yieldPurgeSlice` (`src/storage/purge.ts`) and `yieldGcSlice` (`src/storage/blobGc.ts`) wait for a
+  `compaction` slot without an abort signal, so an abort or dispose cannot cut that wait short (minor; seen in no
+  failure).
+- (B11) Void-marker wait (B11 re-check minor 3, `src/sync/engine/purge.ts:339-357`): if device A purged a notebook
+  offline (its Drive files stayed untrashed and predate A's page token) and pulls B's restore while B is offline, A
+  lists the live target files without applying them and waits for B's `forceApply` snapshots, *Repair* or the 24 h
+  reconcile. No data is lost.
+- (B11, CI) The B11 fix round's storage code (rulings 2, 7 and 9 in `src/storage/{purge,blobGc,opsQuery}.ts`) added
+  0.8 KB gzip to the initial JS (188.0 to 188.8 KB at the B11 re-check, nit 5); `src/sync/**` stays lazy. The sync
+  train measured 185.4 KB after its round 2 (cap 200 KB).
+- (B11w, B11) Reconnect retry (B11 re-check minor 1): a 401 that silent renewal cannot fix at once moves auth to
+  `reconnect` (`src/sync/auth/webTokenAuth.ts:566-577`), but `isSafeMoment` still waits until 5 min before
+  `expiresAt` (`src/sync/auth/renewal.ts:68`), so a transient 401 can show Reconnect for about 55 min instead of the
+  30-min budget (SYNC-2 seeds 20261208 and 52817). Fix: skip the expiry check in `reconnect` and adopt the PROPOSED
+  ADR-0004 §13.1 sentence (a 401 on use counts as expired). Also: a `stillSafe` abort (`webTokenAuth.ts:582-596`)
+  returns `'unavailable'` and leaves auth `verified` (B11w-fix ruling 2), while the engine sets `authFailed` and
+  does not retry (`src/sync/engine/factory.ts:1070-1087`); a provider that renews without a reload (Stage B
+  `NativeAuth`, ADR-0004 §13.2) needs a 30-min engine retry of `renewSilently()`.
+- (B9, U1, B11w) Below 1024 pt, B9's overlay drawer (`--z-modal` 80, `src/design/tokens.css:222`) stacks above U1's
+  Sheet (`--z-sheet` 60, `:220`) and Popover (`--z-popover` 50, `:219`), and the `library.sync` slot gets no close
+  handle, so B11w closes the drawer with `closeTopOverlay()` before it opens DriveConnectSheet or the sync popover.
+  Focus then returns to B9's "Open sidebar" button. Fix: a close handle in the `library.sync` slot props (B9), or an
+  overlay order where a sheet opened from the drawer stacks above it (U1).
+- (U1, B11w) The sync popover is 320 pt wide, not the spec's 348 pt (`08-sync-storage.md` §2): U1's `Popover` has a
+  fixed width (`src/ui/overlays/Popover.tsx:196`, `Overlays.module.css:116`) and no width prop. Add a width prop or
+  a `wide` variant.
+- (B11w, H1) SP1b is still open: on a real iPad, once H1's HTTPS origin exists and the owner agrees, check sign-in,
+  `prompt=none` renewal in the Home Screen app, the redirect return to a worker-controlled page, and the missing
+  permission (S8) path live.
+- (V1, B11w) S15 sign-out announces the S7 key `sync.announceMergeCancelled` (`src/app/sync/ui/controls.ts:60-64`,
+  `:94-99`). The copy is right; V1 may split the key (B11w-fix ruling 5).
+- (CI, B11) Load flake in `src/sync/engine/purge.test.ts:652` ("3 devices, Drive trash expired: two holders, one
+  with a stale view, keep every stroke everywhere", seed 4106, prefix `purge-void-three`): it failed once in the
+  sync-train Vitest run (b had pulled a's purge before the restore) and passed 3 of 3 solo runs. Likely cause
+  (unverified): drains move the fake clock under load, so a poll of b falls due. Fix: take b offline, or freeze the
+  clock, between the trash round (line 642) and the restore (line 653), as `contact.test.ts` does.
+- (B14, U1) A lazy chunk that fails to load resolves `undefined`: B14's `vite:preloadError` listener prevents the
+  default (`src/main.tsx:24-27`), so Vite's preload helper swallows the error and code that reads the module throws
+  (the Library cover crashed this way offline, fixed in `48de910`). The editor and library screens crash the page:
+  `lazy(registration.load)` (`src/app/router/screenRegistry.tsx:53`) wraps `src/app/compose.ts:239` and `:225`, no
+  error boundary wraps a screen, and `preloadScreen` reads `mod.default` (`:66-71`). Likely case: opening a notebook
+  offline before the editor chunk is cached. Fix: a helper that turns `undefined` into a rejection, used by every
+  loader, plus a screen error boundary with Retry. Full loader list: `docs/notes/sync-train.md` (round 2).
+- (B14, U1) Slot fills inside a `FillErrorBoundary` (`src/app/slots/index.tsx:210`) vanish until reload when their
+  chunk fails: the ⌘/ overlay (`src/app/keyboard/ShortcutOverlayHost.tsx:8`), the page pill, add-page card and pages
+  overlay (`src/app/editor/pages/index.tsx:5-11`), the crop overlay (`src/app/editor/images/fills.tsx:7`) and the
+  text format bar, link chip and tool options (`src/app/editor/text/fills.tsx:7-9`). `loadTextEditor`
+  (`src/features/text/loader.ts:22-28`) also keeps its rejection, so text editing stays broken until reload; other
+  async loaders throw a `TypeError` too (whether each caller handles it is unverified).
+- (B14) Offline, a missing chunk raises B14's outdated-build banner (`src/app/pwaEvents.ts:133-136`,
+  `reportOutdated('preloadError')`) on each failed retry; whether it shows only once is unverified. An import that
+  failed while online with the server unreachable is retried only on the next mount (no `online` event comes).
+- (B11, B11w) Two paths of the E4 pending-count fix have no test (sync-train review minors 1 and 2; both mutations
+  survived): the `seenUpTo` guard in `loadCounts` (`src/sync/engine/factory.ts:649-656`), which keeps a doc that is
+  committed during `readLocalCounts` counted, and `publish(false)` in `onCommitted` (`:1360`), which updates
+  subscribers and follower tabs during Pencil contact. Add a test that commits while `readLocalCounts` is held open,
+  and one that sees `chipPendingCount > 0` through `bindSyncView` or a follower tab during contact.
+- (B11) A follower tab's pending count leaves out its own latest commit until the leader's `nen-sync-status` reply
+  (a few milliseconds; `src/sync/engine/factory.ts:530-557`), and `dispose()` (`:1955-1980`) leaves `uncounted`
+  filled; the UI resets on unbind (sync-train review nit 1).
+- (B9, B14) The Library cover thumbnail keeps a no-op `online` listener while cards are mounted, also after the
+  chunk has loaded (`subscribe` in `src/app/library/coverThumbnail.tsx:42-51`; sync-train review nit 2).
+- (LIB-4) A purge that waits on a held doc finishes only when that doc is released, at the next sweep or at the next
+  launch: an editor kept open in the same tab, or a doc another tab keeps writing to (two attempts per run), keeps it
+  pending, and a failed background retry shows no toast. Optional: let the thumbnail service drop a cover render for
+  a notebook marked purged so the page is released sooner (`src/features/templates/thumbnails.ts`; synctrain-lib4
+  note).
+- (LIB-4) A doc holder that releases during app teardown, after the feature cleanups and before `docStore.destroy()`,
+  starts one redundant `purgeItems` run; it is harmless (`isPurgeValid` holds, `purgeLocal` is one strict transaction,
+  and a `StoreClosedError` is caught at `src/app/library/trash.ts:51`). Gate the retry on a disposed flag, or drop the
+  release waiters at the start of `services.dispose()` (train 8 fixes review, L1).
+- (LIB-4) A `PurgeInvalidError` on one pending notebook (for example a remote restore during `docStore.flush()`)
+  ends the retry pass, so the other pending notebooks wait for the next release, sweep or launch. Treat it as already
+  handled inside `attemptPurge` (`src/app/library/trash.ts:65`, `:97-104`; review L2).
+- (LIB-4, sync) `purgeItems` and the boot or sync `reconcilePurges` share no queue. In a narrow window on an
+  unuploaded, locally expired notebook, `reconcilePurges` could write an empty "Recovered …" shell while `purgeLocal`
+  deletes the pages (`src/storage/purge.ts:795-846`); no user data is lost, since the notebook was validly purged.
+  LIB-4 narrows the window by finishing skipped purges before the next boot (review L3).
+- (Tooling) `scripts/check-changed.sh`'s incremental `tsc` reported TS2339 in `src/features/images/codec.ts` (lines 64
+  and 104–107: `drawImage`, `fillStyle`, `fillRect` on `OffscreenCanvasRenderingContext2D | RenderingContext`) in
+  `synctrain-lib4`, which does not touch that file, while the full `npm run typecheck` passed. Cause unverified (a
+  stale build cache, or a lib setting that differs from the full run).
+- (U2, CI) WebKit's U2 [TOOL-2] preset case (`e2e/u2-presets.spec.ts:57`) failed on webkit-landscape in ticket 162:
+  after the third preset was removed, the add slot that took its place did not get focus (`:202`). The focus hand-off
+  runs in one animation frame and can find the toolbar before React commits, so it focuses the stale preset button,
+  which React then replaces, and focus drops to `<body>`. Fix round 1 (`4ee42af`, note `a5e2af4`: wait up to 10 frames
+  for the toolbar to change) failed the train 8 fixes review (blocker U1): under WebKit load a late hand-off frame pulls
+  focus back after the user has moved it, so the next keyboard action opens the wrong preset's menu and can delete the
+  wrong preset (`:202` failed in 1 of 3 runs). The re-fix on `Kav-1n/u2-focusfix` lands in train 9.
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
@@ -349,6 +480,15 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (CI, LIB-4) WebKit's [LIB-4] 30-day Trash expiry case (`e2e/library-core.spec.ts`) failed in tickets 136 and 162:
+  a purge that met `DocInUseError` while the cover render held the notebook's first page stayed pending until the
+  next launch ("Delete now" and "Empty Trash" had the same race). `bf5bba5` (train 8) retries it when the last holder
+  releases the doc (`DocStore.whenReleased`), and the retry purges only entries the live library still marks purged.
+- (B11, B11w) The status read 0 pending (`synced`) during Pencil contact and up to 1 s after it, because B11-fix
+  ruling 9 defers the counts read (B11 re-check minor 2): fixed by the sync-train E4 fix (`6140d6f`, a local commit
+  counts at once through `uncounted` in `src/sync/engine/factory.ts:275`), merged by the sync train.
+- (B1b-fix, B11) Sync awaits `docStore.recovered()` before any Drive work, and after `false` runs none
+  that session: B11-fix ruling 16 (`672029b`), merged by the sync train.
 - (B4, CI) WebKit's dark-mode axe step in `e2e/b4-pages.spec.ts:813-816` was flaky (tickets 147 and 157 and the
   train-6 catch-up run): train 7's `91a0e66` makes `settleTransitions` wait two frames, then until no transition is
   listed; no repeat in train 7's CI (`c2946d0`, CP-17).

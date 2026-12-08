@@ -19,12 +19,16 @@
   author or review UI work. It applies to every new dispatch, fix round and review from 20:51 UTC; UI work already
   running may finish on its model, but its review or re-check must be Opus or Neon. Non-UI work (sync, storage,
   codec, model, headless audits, tooling, docs) keeps the routing table below.
+- **Carbon may also do UI design work (owner, 2026-12-08 21:13 UTC; amends the 20:51 rule):** `gemini-4-carbon` may
+  author or review UI design work when it helps the design. Opus and Neon stay the default for all UI work; Sonnet,
+  Argon, Hydrogen and Flash stay off it. One family authors and the other reviews, so Carbon (Gemini) pairs with
+  Opus, never with Neon. Tasks already moved to Opus or Neon under the 20:51 rule keep their models.
 
 ## Antigravity lineup (`agy models`, ids verbatim; effort is the suffix)
 | Model | Ids | Use for |
 |---|---|---|
 | Gemini 4 Neon | `gemini-4-neon-{low,medium,high,xhigh}` | Product/UX research, UI & visual front-end, design (xhigh for design-system and hard UI); with Opus, the only UI authors and reviewers (owner rule) |
-| Gemini 4 Carbon | `gemini-4-carbon-{low,medium,high}` | Technical verification research, correctness-critical code, reviews of Claude-authored work (not UI work) |
+| Gemini 4 Carbon | `gemini-4-carbon-{low,medium,high}` | Technical verification research, correctness-critical code, reviews of Claude-authored work; UI design work only when it helps, paired with Opus (owner, 21:13 UTC) |
 | Gemini 4 Hydrogen | `gemini-4-hydrogen-{low,medium,high}` | Tests, fix loops, medium features, mechanical-but-careful edits (not UI work) |
 | Gemini 4 Argon | `gemini-4-argon-{low,medium,high}` | Promoted 2026-12-07 after R2 and the B14 spec: spec drafting, medium research (B12 spec); not UI work |
 | Gemini 3.8 Flash | `gemini-3.8-flash-{low,medium,high}` | Mechanical edits, formatting, simple lookups (not UI work) |
@@ -38,13 +42,13 @@
 | Product / UX / competitor research | gemini-4-neon-high | gemini-4-argon-high |
 | Technical verification research | gemini-4-carbon-high | claude-sonnet-5-5-high |
 | Sync / CRDT / storage durability (design + code) | claude-opus-5-5-high | gemini-4-carbon-high |
-| UI work: design (directions, themes and tokens, icons and glyphs, screen restyles), front-end features, UI fix rounds, UI reviews | claude-opus-5-5-high or gemini-4-neon-high only: one authors, the other reviews (owner rules 04:10 and 20:51 UTC; xhigh or max for hard parts) | none: on a quota limit, stop and ask |
+| UI work: design (directions, themes and tokens, icons and glyphs, screen restyles), front-end features, UI fix rounds, UI reviews | claude-opus-5-5-high or gemini-4-neon-high: one authors, the other reviews (owner rules 04:10 and 20:51 UTC; xhigh or max for hard parts); gemini-4-carbon-high may author or review UI design work when it helps, paired with Opus (owner, 21:13 UTC) | none: on a quota limit, stop and ask |
 | Ink engine (perf-critical) | claude-opus-5-5-high | gemini-4-carbon-high |
 | Feature implementation, non-UI (UI features: UI row) | claude-sonnet-5-5-high / gemini-4-neon-high (split by module) | gemini-4-hydrogen-high |
 | Tests, fix loops, non-UI (UI fix rounds: UI row) | gemini-4-hydrogen-high | gemini-4-argon-high |
 | Task-spec drafting and rulings application | claude-opus-5-5-high / gemini-4-argon-high (UI task specs: Opus or Neon) | gemini-4-carbon-high |
 | Mechanical edits | gemini-3.8-flash-high / gemini-4-hydrogen-low | — |
-| Code review | **different model family from the author** (Gemini ↔ Claude); UI work: Opus ↔ Neon only | — |
+| Code review | **different model family from the author** (Gemini ↔ Claude); UI work: Opus ↔ Neon (Opus ↔ Carbon for UI design when it helps) | — |
 | Security review | claude-opus-5-5-high (if Gemini authored) / gemini-4-carbon-high (if Claude authored) | — |
 | Architecture, ADRs, integration, final calls | coordinator (Claude Opus 5.5 Max) | — |
 
