@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createIdFactory } from '@/lib/ids';
 import { createFakeClock, installUnhandledRejectionGuard } from '@/test/data';
+// region B3e
 import { fcRuns } from '@/test/sync/arbitraries';
+// endregion B3e
 import {
   createHlc,
   createNotebookHistory,

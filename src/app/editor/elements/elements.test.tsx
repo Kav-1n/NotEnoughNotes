@@ -637,25 +637,45 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     ext.destroy();
   });
 
-  it('stamps on capture-phase viewport drop targeting .world (sibling of .overlay) (R1)', () => {
+  it('stamps on capture-phase viewport drop targeting .world (sibling of .overlay) and rejects dragover off-page (R1, RC2-3, RC2-4)', () => {
     const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
     const el = services.library.accessor.elements.create({
       name: 'DropMe',
       bounds: { w: 40, h: 40 },
       strokes: [makeStroke()],
     });
-    env.setPageAt((pt) => ({ pageId: 'p2', at: { x: pt.x, y: pt.y } }));
+    // RC2-4: stop propagation on .world so only capture-phase listeners on viewport receive dragover/drop.
+    const stopBubble = (e: Event): void => {
+      e.stopPropagation();
+    };
+    env.worldEl.addEventListener('dragover', stopBubble);
+    env.worldEl.addEventListener('drop', stopBubble);
 
-    // Dispatch dragover + drop on worldEl (sibling of overlayEl inside viewportEl)
     const dt = {
       types: ['application/x-nen-element'],
       dropEffect: 'none',
       getData: (mime: string) => (mime === 'application/x-nen-element' ? el.id : ''),
     };
+
+    // RC2-3: dragover over grey area beside pages (pageAt === null) is NOT accepted and leaves dropEffect 'none'.
+    env.setPageAt(() => null);
+    const offPageOver = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(offPageOver, 'dataTransfer', { value: dt });
+    Object.defineProperty(offPageOver, 'clientX', { value: 20 });
+    Object.defineProperty(offPageOver, 'clientY', { value: 400 });
+    env.worldEl.dispatchEvent(offPageOver);
+    expect(offPageOver.defaultPrevented).toBe(false);
+    expect(dt.dropEffect).toBe('none');
+
+    // Over a page: capture-phase listener accepts dragover and stamps on drop.
+    env.setPageAt((pt) => ({ pageId: 'p2', at: { x: pt.x, y: pt.y } }));
     const overEv = new Event('dragover', { bubbles: true, cancelable: true });
     Object.defineProperty(overEv, 'dataTransfer', { value: dt });
+    Object.defineProperty(overEv, 'clientX', { value: 320 });
+    Object.defineProperty(overEv, 'clientY', { value: 280 });
     env.worldEl.dispatchEvent(overEv);
     expect(overEv.defaultPrevented).toBe(true);
+    expect(dt.dropEffect).toBe('copy');
 
     const dropEv = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(dropEv, 'dataTransfer', { value: dt });
@@ -666,6 +686,8 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     expect(env.editPages).toEqual(['p2']);
     expect(env.page2.strokeIds()).toHaveLength(1);
 
+    env.worldEl.removeEventListener('dragover', stopBubble);
+    env.worldEl.removeEventListener('drop', stopBubble);
     ext.destroy();
   });
 

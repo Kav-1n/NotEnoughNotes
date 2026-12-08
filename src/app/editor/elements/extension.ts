@@ -325,6 +325,12 @@ export function createElementsExtension(
     Boolean(dt?.types.includes(ELEMENT_DRAG_MIME)) || getElementsUiState().draggingId !== null;
   const onDragOver = (ev: DragEvent): void => {
     if (!isElementDrag(ev.dataTransfer) || isNotebookReadOnly() || isLibReadOnly()) return;
+    if (ctx.pages.pageAt({ x: ev.clientX, y: ev.clientY }) === null) {
+      if (ev.dataTransfer !== null) {
+        ev.dataTransfer.dropEffect = 'none';
+      }
+      return;
+    }
     ev.preventDefault();
     ev.stopPropagation();
     if (ev.dataTransfer !== null) {
