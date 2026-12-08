@@ -2,7 +2,7 @@
 
 Branch `Kav-1n/b1b-fix`, a child of `Kav1n/feat-notenoughnotes-ipad-app` at `a565584`. Rulings (binding):
 `docs/task-specs/reviews/B1b-fix.md`. Findings: `docs/notes/B1b-rereview.md`. Fixer: Antigravity claude-opus-5-5;
-gemini-4-carbon re-checks. Date: 2026-12-07.
+gemini-4-carbon re-checks. Dates: 2026-12-07 (Stage A) and 2026-12-08 (Stages B and B2).
 
 ## Stage A — rulings 1–4 (2026-12-07)
 
@@ -558,7 +558,7 @@ Nothing from rulings 5–15. Out of scope by ruling: the brief highlight of the 
     reasoning: no test fires `gesturechange` while only a palm is down.
 12. **`ownerAt` takes `draws` (8.1).** The router knows the contact's kind before it asks for the owner; the engine
     does not. Only the router can tell a contact that would draw or claim from a touch gesture, so it passes the
-    intent. B12's router code must pass it for finger drawing.
+    intent. Since Stage B2 (ruling 17) the router also passes it when a recognizer hands a touch to the tool.
 13. **The lastView cleanup runs after the stop settles (9.1).** `close()` saves the view; running the cleanup
     concurrently let that save re-create the entry after the purge removed it.
 14. **Slot fills wait for `mounted` (10).** Before mount the engine holds the pre-install stub state; gating
@@ -611,7 +611,6 @@ Nothing from rulings 5–15. Out of scope by ruling: the brief highlight of the 
 - DocStore emits nothing when its store closes or gets `versionchange` (it only flushes). The engine reads
   `isReadOnly` live, so input is refused at once, but its `status.readOnly` (banner, disabled Pen and Undo) may wait
   for the next status event (unverified). The r14 test closes the store before mount.
-- B12: pass `draws` to `host.ownerAt` for any contact that draws or claims (finger drawing included).
 - B3: hide stub tool buttons until mount (ruling 10; recorded in B3.md).
 - V1: the brief highlight of the changed bounds on undo and redo (ruling 6.2).
 - The pinch unlock's A, A, B, B order (Decision 9) and the ruling 7 token changes have no dedicated control.
@@ -619,3 +618,270 @@ Nothing from rulings 5–15. Out of scope by ruling: the brief highlight of the 
   to the library, so the `addInitScript` override of `indexedDB.open` was not in effect for that load (cause
   unverified). It failed in the b9b-smart-views CI at 01:45 (webkit-landscape) and in my CI ticket 60
   (webkit-portrait). The file is outside my paths.
+
+## Stage B2 — rulings 16–17 (2026-12-08)
+
+### Outcome
+
+Both findings of the Stage B re-check are fixed: SB-1 (major) by ruling 16 and SB-2 (minor) by ruling 17. Commits
+after `1165322` (the merge of integration `76321a5`):
+
+| Commit | What |
+|---|---|
+| `3f781b1` | `fix(storage)`: ruling 16, local purge watermarks, the stash-recovery filter and pruning |
+| `c73e88b` | `fix(engine)`: ruling 17, `claimTool` asks for the page owner with `draws` |
+| `0348c39` | merge of integration `b67ecaa` (B9b, B9-fix3 and docs); no conflicts |
+
+This note is the next commit. Nothing at or below `9ba9fa8` was rewritten; Stage B2 only adds commits.
+
+**Ruling 16 (SB-1, stale stash ops after a local purge).**
+- **Watermarks.** `recordPurgedDocsInTx` (new, `purge.ts`) writes `meta['purge.purgedDocs']` in both purge
+  transactions of `purgeLocalInternal` (the existing `strict` `['docs', 'ops', 'sync', 'meta']` transaction), just
+  before `deleteOpsAndDocsInTx`:
+  - notebook purge: every doc the purge deletes (the `nb:` doc and its owned docs), as
+    `{ at: <the notebook entry's purgedAt>, notebookId }`;
+  - page purge: the `pg:` doc, as `{ at: <the page entry's purgedAt>, notebookId, pageId }`.
+
+  It merges with the stored record and keeps the newer `at`. Because it is the purge's own transaction, a failed
+  purge writes nothing. Both purge paths go through `purgeLocalInternal` (the user's purge and the sweep's), so
+  both record watermarks.
+- **Type and key.** `PurgedDocWatermark` and `PurgedDocsMetaMap` are in `src/storage/types.ts`, and
+  `'purge.purgedDocs'` is in `KnownMetaValueMap` (types only). The key `PURGED_DOCS_META_KEY` and the validating
+  reader `parsePurgedDocs` are in `docStore.ts`, which `purge.ts` already imports.
+- **Filter.** `commitRecoveredStash` reads the record inside its existing `strict` `['ops', 'meta']` transaction
+  (in the callback, so a retried transaction reads it again). `keepUnpurgedStashOps` keeps an op only when its doc
+  has no watermark or `compareHlc(op.at, w.at) > 0`.
+  - A `pg:` doc without its own watermark takes the `nb:` watermark of the notebook its stashed updates name. The
+    code applies that doc's stashed updates to a temporary `Y.Doc` and reads `getMap('meta').get('notebookId')`,
+    as `ensureOrphanPagesByNb` does.
+  - It decodes only when the record has an `nb:` entry, and at most once per doc.
+  - With an empty record the filter returns every op, so ruling 15's path is unchanged.
+- **Consistency.** Only kept ops are stored, raise `meta.hlc` (`raiseMetaHlcInTx` gets the kept maximum), are
+  observed by the tab clock after the commit, and are broadcast and emitted.
+  - `pendingStashOps` is cleared after the commit, as before, so a dropped op leaves it too.
+  - Every recovered key is still compared and removed, so a dropped op is gone for good.
+  - An op stamped after the purge keeps ruling 15's invariant-8 path. The pre-sweep invariant-8 "Recovered" test
+    passes unchanged.
+- **Pruning.** `prunePurgedDocWatermarks` (new) runs in `reconcilePurges` right after `createSweepIndex()`, before
+  the sweep's own purges. An entry goes when:
+  - `model.clock.now() - at.ms` is more than 30 days (`PURGED_DOCS_RETENTION_MS`);
+  - for a notebook purge, the notebook's library entry exists and is no longer purge-valid;
+  - for a page purge, the page entry exists in a readable notebook doc and is no longer purge-valid.
+
+  The removal is one `strict` `['meta']` transaction. It removes an entry only while it is unchanged and deletes the
+  key when the record is empty. Errors are swallowed and the record stays for the next sweep. The sweep still runs
+  only after the boot recovery succeeds (`createAppServices` awaits `docStore.recovered()`, unchanged from ruling
+  15).
+- **Marker checks.** Both purge branches now also require `isHlc(purgedAt)`. `isPurgeValid` already implies it
+  (`src/model/trash.ts`), so behaviour is unchanged; the check narrows the type of the watermark's `at`.
+
+**Ruling 17 (SB-2, `claimTool` on an unopened page).** In `router.ts` `case 'claimTool'`, the router now calls
+`host.ownerAt(c.startX, c.startY, true)` before `host.tool()`.
+- On `null`, the touch is refused the same way as one with no tool: route `'ignored'`, its token released, and no
+  tool call. The engine's `ownerAt` announces `pageUnavailable` (once while any page is unavailable) and retries the
+  page.
+- Otherwise `c.pageId` becomes the owner's page before `endPointer`.
+- One addition beyond the ruling's text: if the contact holds a down-time pointer (`c.last`) of another page, it is
+  dropped, so `endPointer` builds the first pointer on the owner's page. With the same page nothing changes
+  (Decision 24).
+- The `RouterHost.ownerAt` doc comment now lists this touch among the contacts that pass `draws`.
+- No production recognizer emits `claimTool` yet (`minimalPanPinch` does not), so this path first runs in B12.
+
+### Files changed
+
+- Ruling 16:
+  - `src/storage/types.ts` (types only, +19 −1);
+  - `src/storage/docStore.ts` (+125 −9);
+  - `src/storage/purge.ts` (+141 −3);
+  - `src/storage/docStore.test.ts` (+360, additions only: helpers and the D11b tests);
+  - `src/storage/purgeWatermarks.test.ts` (new, 567 lines).
+- Ruling 17: `src/engine/input/router.ts` (+12 −4) and `src/engine/input/router.test.ts` (+81, additions only).
+- `docs/notes/B1b-fix.md`:
+  - this section, and the dates in the header;
+  - in Stage B, the "B12: pass `draws` to `host.ownerAt`" follow-up is gone (ruling 17 does it), and Decision 12
+    says so.
+
+All of these are in the Stage B paths or ruling 16's named exceptions. Not touched: `src/storage/index.ts`,
+`src/storage/deleteHelpers.ts`, `src/app/services/**`, `src/test/**`, `e2e/**`, the app router, EditorChrome, the
+dock and Focus, and every spec, ADR and coordinator-owned doc.
+
+### Tests
+
+- **`docStore.test.ts`, new describe "D11b: the stash recovery drops ops of a locally purged doc" (7 tests).**
+  - Setup: one tab saves notebook `nb-x` ("Private Diary") with page `p-x`, stashes more edits with
+    `stashUncommitted()` and dies. One second later another tab trashes the notebook (or the page), marks it purged
+    and runs `purgeLocal`. Every stashed op is therefore stamped before `purgedAt`, and the setup asserts it.
+  - The probe tests then boot again and run the recovery, the boot `reconcilePurges` and the boot compaction.
+  1. `P_STALE_PURGE_PG` (a page-only stash after a notebook purge):
+     - no `nb:` or `pg:` row in `docs` or `ops`;
+     - the sweep purged and recovered nothing;
+     - the only notebook title is the purged "Private Diary" (no "Recovered" notebook);
+     - the stash key is gone.
+  2. `P_STALE_PURGE_NB`: the same, with a notebook op and a page op stashed.
+  3. After a page purge, the page op is dropped and the stashed notebook op (a new page `p-y`) is committed.
+  4. A page created in the stash of a purged notebook (`pg:p-new`, no watermark of its own) takes the notebook's
+     watermark and is dropped.
+  5. A stashed op stamped exactly at `purgedAt` is dropped. One stamped one counter later is committed, broadcast
+     (`update`, then `committed`) and emitted.
+  6. A dropped op is gone for good:
+     - nothing is stored, broadcast or emitted;
+     - `meta.hlc` keeps the purge's value;
+     - the doc states are empty;
+     - the next start finds nothing.
+  7. Two tabs start together and stall in the recovery transaction. Both drop the page op and both commit the
+     notebook op, which is stored twice (replay is idempotent, invariant 6).
+- **`purgeWatermarks.test.ts` (new, 9 tests).**
+  - "a local purge records its docs in its own transaction" (5 tests):
+    - a notebook purge records its `nb:` doc and every page at the notebook marker's `purgedAt`;
+    - a page purge records its page doc, with the `pageId`;
+    - a failed notebook purge and a failed page purge (the failure injected inside that transaction) leave no
+      watermark and delete nothing;
+    - a doc that already has a newer watermark keeps it.
+  - "reconcilePurges prunes the record" (4 tests):
+    - by age: an entry exactly 30 days old stays, at 30 days + 1 ms it goes, and the key is deleted when the record
+      is empty;
+    - by void marker: a restored notebook and a restored page lose their entries, and a valid page purge keeps its
+      entry;
+    - an entry whose marker cannot be read (no library entry, or a notebook doc that was itself purged) stays until
+      it is more than 30 days old;
+    - a prune removes an entry only while it is unchanged, and a failed prune transaction keeps the record.
+- **`router.test.ts`, new describe "a touch handed to the tool asks for its page with intent" (3 tests).** The
+  recognizer emits `claimTool` on each down.
+  1. Over an unopened page:
+     - `ownerAt` is asked `(120, 340, false)` at the down and `(120, 340, true)` at the claim;
+     - `pageUnavailable` is raised once;
+     - the tool gets no down, move or up;
+     - every token is released.
+  2. Over an open page (`ownerAt` answers only the ask with intent, as when the page opened after the down): the
+     tool's down, move and up carry `pageId: 'p-open'`. The old code gave `''`.
+  3. A down-time pointer of another page (`p1`) is dropped, so the tool starts on the owner's page (`p2`).
+- **Unchanged and passing.**
+  - The pre-sweep invariant-8 test "a recovered edit to a purge-marked notebook counts as un-uploaded, so the purge
+    saves a copy first" (`docStore.test.ts`, now near line 1965) and the rest of D11.
+  - `P_LIVE_TABS` could not be re-run as written, because its probe file is not in the repo (the re-check deleted
+    it, unverified). With no watermarks the filter returns every op, so ruling 15's live-tab path is unchanged.
+    D11b test 7 covers two live tabs with watermarks.
+
+### Checks
+
+Every command ran after `. scripts/env.sh`, under `timeout`, with Vitest at most 2 workers.
+
+1. Unit runs:
+   - `npx vitest run --maxWorkers=2 src/storage/docStore.test.ts src/storage/purgeWatermarks.test.ts
+     src/storage/gcPurgeAndTorture.test.ts src/app/services/invariants.test.ts`: **65 passed** (docStore 33,
+     purgeWatermarks 9, gcPurgeAndTorture 13, invariants 10).
+   - `npx vitest run --maxWorkers=2 src/engine/input/router.test.ts`: **43 passed** (40 before, 3 new).
+2. Changed-file checks (`/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh -V`; Vitest ran
+   separately, as above):
+   - on the ruling 16 tree: the first run failed on Prettier only (`purgeWatermarks.test.ts`); after
+     `prettier --write`, **PASS** (Prettier, ESLint, `tsc` on the 4 projects);
+   - on the ruling 17 tree: the first run failed on Prettier only (`router.test.ts`); after a small test helper,
+     **PASS**;
+   - after the merge `0348c39` (base `b67ecaa`, 40 changed files): **PASS**;
+   - `ci-slot.sh`'s pre-flight on `0348c39`: **PASS** (Prettier and ESLint).
+
+   Each tree's tests passed before its commit. These runs are the per-ruling proof; I did not check each commit on
+   its own.
+3. Full CI through the queue:
+   `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5880 -r "$PWD" -c 'timeout 3600 npm run ci'`.
+   - Ticket 78 on `0348c39` (queued at 04:51, ran 04:53–05:12 UTC in slot 1, 1160.2 s): **all 9 stages PASS**.
+     - format 8.4 s, lint 44.4 s, typecheck 13.0 s, tokens 0.5 s, build 4.3 s, check:deps 2.5 s, audit 2.3 s;
+     - `test:coverage` 175.2 s: 94 files and 935 tests passed (node 780, jsdom 155); coverage 89.61 % statements,
+       80.53 % branches, 86.02 % functions, 91.17 % lines;
+     - E2E 909.4 s: 303 passed, 27 skipped, 0 failed (15.1 min). Playwright runs with `retries: 0`, so every test
+       passed on its first try.
+   - `e2e/b2w-boot.spec.ts:451` passed on webkit-landscape, webkit-portrait and chromium-landscape: the known flake
+     did not recur.
+   - `e2e/editor-core.spec.ts:7` (unchanged and strict) passed on the same three projects.
+     `e2e/editor-reload.spec.ts:36` passed on webkit-portrait (4.5 s) and chromium-landscape (5.5 s) and was
+     skipped on webkit-landscape, as ruling 15 placed it (the other five projects do not list it).
+   - The audit stage passed and listed 4 moderate advisories (`glob` and `minimatch`, through `workbox-build` and
+     `vite-plugin-pwa`). Stage B2 changes neither `package.json` nor `package-lock.json`.
+   - Log: `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/b1b-fix-20261208-045116.log`.
+
+### Negative controls
+
+Each control copied the source file to a backup, mutated it, ran the named tests and restored it. `cmp` confirmed
+the restore. The scripts and logs are in my scratch folder: `r16-negatives.sh` and `.log`, `r17-negatives.sh` and
+`.log`.
+
+**Ruling 16** (the D11b tests and `purgeWatermarks.test.ts`):
+
+| Mutation | Result |
+|---|---|
+| N1 the recovery keeps every op (no filter) | **7 of 7 D11b tests fail, both probes included** |
+| N2 a page created in the stash inherits no watermark | 1 fails (D11b 4) |
+| N3 an op stamped at the purge is kept (`>= 0`) | 1 fails (D11b 5) |
+| N4 dropped ops are still broadcast and emitted | 2 fail (D11b 5 and 6) |
+| N5 the purge writes no watermark | 15 of the 16 D11b and watermark tests fail, both probes included |
+| N6 a purge overwrites a newer watermark | 1 fails (keeps the newer `at`) |
+| N7 the sweep never prunes | 4 of 4 prune tests fail |
+| N8 prune at exactly 30 days (`>=`) | 2 fail (by age; unreadable marker) |
+| N9 prune ignores void markers | 1 fails (void marker) |
+| N10 prune removes a changed entry (no compare) | 1 fails (only while unchanged) |
+
+**Ruling 17** (`router.test.ts`, 43 tests):
+
+| Mutation | Result |
+|---|---|
+| R1 the pre-ruling `claimTool` | 3 of 3 new tests fail |
+| R2 no reset of a down-time pointer of another page | 1 fails (test 3) |
+| R3 `ownerAt` asked without `draws` | 3 of 3 fail |
+| R4 `c.pageId` not set from the owner | 2 fail (tests 2 and 3) |
+
+Limit: no test can catch a dropped op raising the clock. The purge transaction already raised `meta.hlc` to at least
+`purgedAt`, which is at or after every dropped op (Decision 22), so there is no control for it.
+
+### Decisions (and why)
+
+19. **A partial record, read in `docStore.ts`.**
+    - The ruling types the record `Record<DocId, …>`. `DocId` includes `lib`, which is never purged, so the type is
+      `Readonly<Partial<Record<DocId, PurgedDocWatermark>>>`.
+    - The key and the reader are in `docStore.ts`: `types.ts` is limited to types, and `index.ts` and
+      `deleteHelpers.ts` are outside my paths.
+    - The reader drops malformed entries instead of failing the recovery. A record that cannot be read filters
+      nothing, which is ruling 15's behaviour.
+20. **The filter reads the record inside the recovery transaction.**
+    - A retried transaction reads it again.
+    - IndexedDB never runs two readwrite transactions that both include `meta` at the same time, so a purge
+      transaction lands either before the recovery reads the record or after the recovery commits.
+    - In the second case the purge finds the recovered ops through its existing newest-op check (`DocInUseError`),
+      and the invariant-8 path applies.
+21. **Inheritance is literal.**
+    - A `pg:` doc without its own watermark takes the watermark of the notebook its stashed updates name.
+    - When the updates name no notebook, or do not decode, the op is kept and takes the ruling 15 path.
+    - A page that was stored before the purge always has its own watermark, because the notebook purge records
+      every doc it deletes.
+22. **The scan-time `hlc.observe` stays.**
+    - Ruling 15 observes every stashed stamp at scan time, so new edits stamp after them even before the recovery
+      commits.
+    - Observing an op that the filter later drops does not move the clock past where `meta.hlc` already puts it. The
+      purge transaction raised `meta.hlc` to at least `purgedAt`, that is at or after the op's stamp, and the app's
+      clock starts at or above `meta.hlc` (`loadDevice`).
+    - So a dropped op raises neither `meta.hlc` (D11b test 6) nor, in effect, the tab clock. The second half is
+      reasoning, not a test.
+23. **Pruning rules.**
+    - "Void" means "no longer purge-valid". A restore changes `deletedAt`, which voids the marker, and a void marker
+      may later be cleared; `!isPurgeValid` covers both.
+    - An entry whose marker cannot be read (no library entry, or no readable notebook doc) stays until it is more
+      than 30 days old. A missing marker does not show a restore.
+    - The prune runs before the sweep's own purges and removes an entry only while it is unchanged. So it never
+      drops a watermark that this sweep, or a purge in another tab, wrote meanwhile.
+    - Why 30 days does not reopen SB-1: every boot recovers every stash key before its sweep, and a session whose
+      recovery failed runs no sweep. A pruned watermark can therefore only miss a key written later, by a tab that
+      kept a pre-purge op uncommitted for 30 days.
+24. **Ruling 17 drops a down-time pointer of another page.**
+    - `onDown` builds `c.last` on the down-time page when it asks an interceptor (one touch, an owner, and an
+      interceptor that claims nothing).
+    - `endPointer` prefers `c.last`, so without the reset the tool's first pointer would name the old page while its
+      moves name the owner's page.
+    - Dropping it makes the first pointer use the owner's page at the contact's last client point. With the same
+      page, `c.last` stays, as before.
+
+### Open issues and follow-ups
+
+- Seen while testing, existing behaviour and out of scope: a kept post-purge op of a page whose `nb:` doc is gone is
+  stored as a `pg:` doc that no notebook lists. Ruling 15's invariant-8 path applies only while the doc's stored
+  state exists. The recovered content is kept, not lost, but no notebook shows it (D11b test 5 shows the stored op).
+- `P_LIVE_TABS` was not re-run (see Tests).
+- The Stage B follow-ups stand, except the B12 `draws` item, which ruling 17 does.
