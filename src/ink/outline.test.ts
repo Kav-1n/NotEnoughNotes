@@ -98,9 +98,12 @@ describe('outline invariants (ADR-0007 §4)', () => {
     }
   }
 
+  // About one stroke in five is a pencil (B1p) whose random segments, up to 20,000 pt long, hold
+  // tens of thousands of grain holes: about 4 s for the 300 runs without coverage on the build
+  // server, several times that with coverage under load.
   it('[ADR-0007] no NaN or infinity; outline ⊆ strokeBounds; spine ⊆ raw bounds (arbitrary strokes)', () => {
     fc.assert(fc.property(strokeArb, checkInvariants), RUNS);
-  });
+  }, 120_000);
 
   it('[ADR-0007] the same for builder strokes with duplicates, zero pressure and extreme angles', () => {
     fc.assert(fc.property(builtArb, checkInvariants), RUNS);
