@@ -1177,8 +1177,9 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
     ctx: Awaited<ReturnType<typeof setup>>,
     n: number,
     settle = true,
+    prior?: HTMLElement,
   ): Promise<void> {
-    slot(n).focus();
+    (prior ?? slot(n)).focus();
     act(() => {
       toolsUiStore.openPresetMenu(n - 1, `p-${String(n)}`, {
         left: 0,
@@ -1315,6 +1316,58 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
       expect(document.activeElement).toBe(slot(1));
     } finally {
       focusSpy.mockRestore();
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  const penButton = (): HTMLElement => {
+    const el = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
+    if (!el) throw new Error('no pen button');
+    return el;
+  };
+
+  it('hands focus to the replacement after a pointer-opened Remove with prior focus on slot 4 (R2-1)', async () => {
+    const ctx = await setup(4);
+    try {
+      await removeVia(ctx, 1, true, slot(4)); // long-press on preset 1 while preset 4 had focus
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(4).getAttribute('data-preset-kind')).toBe('add');
+      expect(slot(1).getAttribute('data-preset-kind')).toBe('filled');
+      expect(document.activeElement).toBe(slot(1));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('hands focus to the add slot after a pointer-opened Remove of the last preset with prior focus on Pen (R2-1)', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 3, true, penButton());
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('add');
+      expect(document.activeElement).toBe(slot(3));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('lets the menu focus return pass only once; a later move elsewhere still cancels (R2-1)', async () => {
+    const ctx = await setup(4);
+    try {
+      await removeVia(ctx, 1, true, slot(4));
+      expect(document.activeElement).toBe(slot(4)); // the menu's single return
+      expect(ctx.frames.length).toBe(1); // hand-off survived it
+      ctx.flushPrefs();
+      slot(2).focus(); // a second move: cancels
+      expect(ctx.frames.length).toBe(0);
+      ctx.drain();
+      expect(document.activeElement).toBe(slot(2));
+    } finally {
       ctx.rafSpy.mockRestore();
       ctx.cancelSpy.mockRestore();
     }

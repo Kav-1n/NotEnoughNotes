@@ -29,7 +29,13 @@ import { useViewportSize, type WidthClass } from '@/app/layout';
 import { useServices } from '@/app/services';
 import { showToast } from '@/app/status';
 import { useAnnounce } from '@/ui/a11y';
-import { ContextMenu, Dialog, type AnchorRect, type WritingHand } from '@/ui/overlays';
+import {
+  ContextMenu,
+  Dialog,
+  getOverlayStack,
+  type AnchorRect,
+  type WritingHand,
+} from '@/ui/overlays';
 import { Button, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { barPresetCapacity, findDuplicatePresetIndex } from '../presets';
@@ -191,11 +197,20 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
         );
         if (slotEl) invokers.add(slotEl);
       }
+      // The open menu returns focus once, to whatever OverlayHost recorded as its invoker: with a
+      // pointer-opened menu (long-press, right-click) that is the previously focused element, not
+      // the slot. Let that single return pass; every later move elsewhere still cancels.
+      let menuReturnTo: Element | null =
+        request.kind === 'remove' ? (getOverlayStack().at(-1)?.returnFocusTo ?? null) : null;
       const onFocusIn = (ev: FocusEvent): void => {
         const target = ev.target;
         if (!(target instanceof Element)) return;
         if (target === document.body || target === document.documentElement) return;
         if (target.closest('[role="menu"]') !== null) return;
+        if (menuReturnTo !== null && target === menuReturnTo) {
+          menuReturnTo = null;
+          return;
+        }
         if (invokers.has(target)) return;
         cancelPresetFocus();
       };
