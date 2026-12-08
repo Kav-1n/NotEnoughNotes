@@ -108,8 +108,8 @@ export function AudioEditorOverlay({
           }}
         >
           <Icon name="audio-lines" size="sm" />
-          <span className={styles.recordingsPillLabel}>{t('audio.recordings')}</span>
-          <span className={styles.recordingsPillCount} aria-hidden="true">
+          <span className={styles.recordingsPillLabel}>{t('audio.recordings')}</span>{' '}
+          <span className={styles.recordingsPillCount}>
             <bdi>{count}</bdi>
           </span>
         </button>
