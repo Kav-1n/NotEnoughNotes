@@ -115,7 +115,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Tool Tuning / Filter / Sort** | `sliders-horizontal`, `list-filter`, `arrow-up-down` | `<SlidersHorizontal />`, `<ListFilter />`, `<ArrowUpDown />` | Stabilization, tag filter, sort order |
 | **Native `#Tags`** | `tag` / `tags` | `<Tag />` / `<Tags />` | Cross-folder tagging |
 | **Starred / Recent** | `star` / `clock` | `<Star />` / `<Clock />` | Smart sidebar sections (`Starred`, `Recent`) |
-| **Navigation & Overflow** | `chevron-left`, `chevron-right`, `chevron-down`, `ellipsis`, `ellipsis-vertical` | `<ChevronLeft />`, … `<Ellipsis />` | Disclosure & overflow menus |
+| **Navigation & Overflow** | `chevron-left`, `chevron-right`, `chevron-down`, `chevron-up`, `ellipsis`, `ellipsis-vertical` | `<ChevronLeft />`, … `<Ellipsis />` | Disclosure & overflow menus; `chevron-up` / `chevron-down` for Move up / Move down (B3) |
 | **Add / Close / Confirm / Drag** | `plus`, `x`, `check`, `grip-vertical` | `<Plus />`, `<X />`, `<Check />`, `<GripVertical />` | Standard UI actions & reorder handle |
 
 ### 2.5 Sync, Status, Settings & Help
