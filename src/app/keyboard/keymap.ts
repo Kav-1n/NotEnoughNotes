@@ -23,7 +23,9 @@
  *    every step, never `stopPropagation()`ed, so `OverlayHost` and B3s's selection bar see it and skip it; an
  *    Escape no step handles is left alone for them.
  * 8. `⌘C`, `⌘X` and `⌘V` run their action (B3s's `edit.copy`, `edit.cut`, `edit.paste`) but never call
- *    `preventDefault`, so the native clipboard event follows and B3s dedupes the pair (C1 rule 7).
+ *    `preventDefault`, so the native clipboard event follows and B3s dedupes the pair (C1 rule 7). They never run
+ *    in editables, during IME composition or while an overlay is open, even from an action marked `inEditable`:
+ *    there the native events belong to the editor.
  *
  * The keymap never moves focus and never touches `tabindex`, so Tab order stays the document's (D3 m8/n1).
  */
@@ -408,7 +410,10 @@ export function createKeyHandler(options: KeyHandlerOptions): KeyHandler {
     if (action === undefined || chord === null) return;
     const editable = isEditableElement(el);
     if (NATIVE_UNDO_CHORDS.has(chord) && isNativeTextField(el)) return;
-    if ((editable || composing || overlayOpen()) && action.inEditable !== true) return;
+    const clipboard = CLIPBOARD_CHORDS.has(chord);
+    // Clipboard chords stay native in editables whatever the action declares (rule 8).
+    if ((editable || composing || overlayOpen()) && (clipboard || action.inEditable !== true))
+      return;
     if (
       NAV_KEYS.has(event.key) &&
       !hasCommandModifier(event) &&
@@ -419,7 +424,7 @@ export function createKeyHandler(options: KeyHandlerOptions): KeyHandler {
     const ctx = context();
     const matched = action;
     if (!safely(() => matched.enabled(ctx))) return;
-    if (!CLIPBOARD_CHORDS.has(chord)) event.preventDefault();
+    if (!clipboard) event.preventDefault();
     if (event.repeat && !REPEATABLE_GROUPS.has(matched.group) && !REPEATABLE_IDS.has(matched.id))
       return;
     void actions.invoke(matched.id, ctx);
