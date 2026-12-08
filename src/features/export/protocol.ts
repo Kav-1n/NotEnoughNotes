@@ -7,6 +7,9 @@ export const EXPORT_PLAN_VERSION = 1;
 /** Request type of one export build (`WorkerRequestEnvelope.type`). */
 export const EXPORT_BUILD_REQUEST = 'export.build';
 
+/** Opacity of a text highlight whose stored colour has no alpha digits (resolved on the main thread). */
+export const TEXT_HIGHLIGHT_ALPHA = 0.4;
+
 /** `asShown`: paper colour and adapted ink (default); `print`: white paper, stored light-paper ink, lighter lines. */
 export type ExportStyle = 'asShown' | 'print';
 
@@ -101,7 +104,7 @@ export interface ExportTextRun {
   readonly underline: boolean;
   readonly strike: boolean;
   readonly highlight: ExportColor | null;
-  /** `https:`, `http:`, `mailto:` or `tel:` only (others are dropped on the main thread). */
+  /** `https:`, `http:` or `mailto:` only (B5's `isSafeLinkHref`; others are dropped on the main thread). */
   readonly link: string | null;
   readonly markerText: string | null;
   /** Frame-local pt, unrotated, one per line fragment. */

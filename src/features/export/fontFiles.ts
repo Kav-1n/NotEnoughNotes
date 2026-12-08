@@ -38,6 +38,25 @@ export const FONT_FILE_URLS: Readonly<Record<string, string>> = Object.freeze({
 
 export type FontFetch = (url: string) => Promise<ArrayBuffer>;
 
+/** CSS families of the faces as the app loads them (B5's `FACE_FONT`), for canvas rasters of uncovered runs. */
+const CSS_FAMILY: Readonly<Record<string, string>> = Object.freeze({
+  inter: "'Inter Variable', 'Inter', sans-serif",
+  newsreader: "'Newsreader Variable', 'Newsreader', serif",
+  'jetbrains-mono': "'JetBrains Mono Variable', 'JetBrains Mono', monospace",
+  'patrick-hand': "'Patrick Hand', cursive",
+});
+
+const KEY_RE = /^@fontsource\/([a-z-]+)\/files\/[a-z-]+-latin-(400|700)-(normal|italic)\.woff2$/;
+
+/** The canvas `font` shorthand for a run of `fontKey` at `sizePx` (sans-serif for an unknown key). */
+export function cssFontOf(fontKey: string, sizePx: number): string {
+  const m = KEY_RE.exec(fontKey);
+  const family = (m?.[1] !== undefined ? CSS_FAMILY[m[1]] : undefined) ?? 'sans-serif';
+  const weight = m?.[2] ?? '400';
+  const style = m?.[3] === 'italic' ? 'italic ' : '';
+  return `${style}${weight} ${String(Math.max(1, sizePx))}px ${family}`;
+}
+
 const defaultFetch: FontFetch = async (url) => {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`font ${url}: HTTP ${String(res.status)}`);

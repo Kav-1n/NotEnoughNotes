@@ -18,9 +18,6 @@ import { applyMat, frameMat, matOp, num, type ContentWriter, type Mat } from './
 import { drawableText, type ExportFonts } from './fonts';
 import type { PageResources } from './resources';
 
-/** Highlight opacity when the stored colour has no alpha digits. */
-export const TEXT_HIGHLIGHT_ALPHA = 0.4;
-
 const SAFE_LINK = /^(https?:|mailto:|tel:)/i;
 
 interface RunPlacement {
