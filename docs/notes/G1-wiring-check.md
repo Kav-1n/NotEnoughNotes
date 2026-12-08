@@ -1,6 +1,137 @@
-VERDICT: FIX NEEDED (wiring)
+VERDICT: PASS (wiring re-check)
 
 # G1-wcheck: independent check of the G1 glyph wiring
+
+## Re-check (2026-12-08, `dfddd5b`)
+
+- **Checker:** claude-opus-5-5 (independent). **Date:** 2026-12-08, 16:13 to 16:40 UTC.
+- **Branch:** `Kav-1n/g1-glyphs` at `dfddd5b`. `d040e4d` merges train 6 (`47f36c1`), `3541dc7` merges U2 (`21a9cae`),
+  `03a6562` applies the rulings and `dfddd5b` is the note ("Wiring fix round", `docs/notes/G1.md:149` on). Port 5907.
+  No source edited; nothing deleted. Screenshots, logs and helper scripts are in `.shots/G1r/` (gitignored, not
+  committed).
+- **Counts (new findings):** 0 blocker, 0 major, 1 minor, 3 nit, plus 4 info notes. The five findings of the first
+  check and nits 1 and 2 are fixed as ruled; nits 3 and 4 stay, as ruled. Kavin's four decisions hold at every call
+  site after both merges, in the code and in the browser at 1180 and 320 pt, light and dark.
+
+### Status of the first check's findings
+
+| Finding | Status | Evidence |
+|---|---|---|
+| M1. Enter Focus shows `eye` | **Fixed** | `src/app/editor/tools/ui/ToolsOverlay.tsx:227` registers `view.focusToggle` with `icon: 'focus-mode'` (Lucide `Maximize`, `editorIcons.ts:134`); the toolbar `focus` slot takes it (`toolbarItems.ts:38`). No `'eye'` is left in non-test `src/`. Browser: the right-pill Focus button (1180) and the More row "Focus mode" (320) draw Lucide `maximize` (`dom-*.txt`, `3-focus-control-*`). Pinned in `toolsUi.test.tsx:720` (the real overlay registration) and `chromeBinding.test.tsx:226`. `G1.md:116` is corrected. |
+| M2. The real puck never shows `minimize` | **Fixed** (ruling a) | `activeToolIcon` is gone from `src/`. `EditorChrome.tsx:254` passes no `icon`, so `FocusPuck.tsx:77` defaults to `minimize`. The ink dot stays; label and title are "Show toolbar" ("Exit presentation" when presenting); 44×44 at both widths. `02-editor.md:79` (§3.3) and `iconography.md:105` agree. Pinned in `toolbar.test.tsx:1048` (the `EditorChrome` focus-mode puck draws `Minimize`). Browser: `4-focus-puck-*` (minimize and dot). |
+| m1. Radial and registry give Ballpoint `pen` | **Fixed** | One helper, `penTypeIcon()` (`src/app/editor/tools/presets.ts:44`, re-exported from `tools/index.ts:12`), feeds `toolbarItems.ts:123` and `RadialQuickMenu.tsx:66-70` (for `tool.select:pen` only). `RadialOverlay` passes the live `toolSettings` pen type and subscribes to it. `registerActions.ts:56` gives `tool.select:ballpoint` `ballpoint-pen`. `preset.apply:N` has a live `get icon()` (`src/engine/tools/index.ts:399-416`; the registry stores the object as is, `src/engine/actions/registry.ts:40-41`). Browser: the radial Pen entry follows the pen type (Ballpoint glyph, fountain nib, Lucide `pen`) at both widths; the registry reports `tool.select:ballpoint` = `ballpoint-pen`, `preset.apply:1` (Ballpoint) = `ballpoint-pen`, `preset.apply:2` (Fineliner) = `pen`. Radial pin: `toolsUi.test.tsx:909`. |
+| m2. Text box shows `pen` | **Fixed** | `src/features/text/extension.ts:49` `icon: 'type'`, pinned in `src/features/text/integration.test.ts:290`. Browser: the toolbar Text box (1180) and the More row (320) draw Lucide `type`. |
+| m3. No pins on the call sites | **Fixed as written** | The four pins above. Still unpinned: `tool.select:ballpoint`, the live `preset.apply:N` icon and the live pen type in `RadialOverlay` (Nit 5). |
+| Nit 1. Rename list | **Fixed** | `G1.md:124` lists `src/app/library/index.tsx:1440`. Its line numbers have drifted since (Nit 6). |
+| Nit 2. Licence count | **Fixed** | `THIRD_PARTY_LICENSES.md:63`: 7 shipped glyphs, the 2 withdrawn masters kept as design records. |
+| Nits 3 and 4 | Unchanged, as ruled | — |
+
+### Kavin's decisions after both merges
+
+1. **Custom icons as approved:** `git diff fe6d600 dfddd5b -- src/ui/icons/customGlyphs.tsx src/ui/icons/index.ts
+   docs/design/brand/glyphs docs/design/brand/sheets/G1-glyphs.html scripts/icon-sheet.ts` is empty. Under
+   `docs/design/brand/`, U2 adds only `sheets/U2/`. Since `fe6d600`, `editorIcons.ts` changed only by U2's `ArrowUp`
+   and `ArrowDown`.
+2. **Apple Pencil only:** `pencil-only` renders `PointerOff` (`editorIcons.ts:131`). No `PencilOnlyGlyph` or
+   `FocusModeGlyph` reference is left in `src/` or `scripts/`.
+3. **Pens and Rename:** Ballpoint `ballpoint-pen` at `tools/presets.ts:35` (preset meta) and `:46` (`penTypeIcon`),
+   `ToolOptionsPopover.tsx:136`, `GalleryScreen.tsx:121`, `registerActions.ts:56` and `src/engine/tools/index.ts:403`.
+   Fineliner `pen` at `tools/presets.ts:37`, `ToolOptionsPopover.tsx:139` and `src/engine/tools/index.ts:303`. Rename
+   `pencil` at `tools/settings/index.tsx:325`, `ToolsOverlay.tsx:509`, `GalleryScreen.tsx:797`,
+   `src/app/library/index.tsx:1447` and `SmartViewsSidebarSection.tsx:188`. Graphite Pencil is still not on this branch
+   (B3x); `pencil-line` is only mapped (`editorIcons.ts:86`). The icon call sites that train 6 and U2 add use none of
+   the decision icons.
+4. **Focus mode:** `focus-mode` renders `Maximize` (`editorIcons.ts:134`) and `minimize` renders `Minimize` (`:135`).
+   Both now reach users (rows M1 and M2).
+
+### Merges
+
+- `d040e4d` (train 6): `git show --remerge-diff d040e4d` is empty, so the merge is clean and drops or adds nothing.
+- `3541dc7` (U2): the remerge diff shows only the `toolbarItems.ts` conflict, resolved to U2's side: `presetFeedback`
+  kept, G1's local `presetIcon` dropped and `presetIcon` imported from `./tools/presets`; G1's pen-slot line kept. U2's
+  `presetFeedback` and `presetIcon` are intact at `dfddd5b`, and `presets.ts:35` gives Ballpoint `ballpoint-pen`.
+- `03a6562` removes nothing from train 6 or U2 except the intended `activeToolIcon` plumbing (with B14p's `laser`
+  case and three `activeToolIcon` props in `present.test.tsx`; no assertion is removed).
+
+### New findings
+
+**Minor**
+
+- **m4. `docs/design/components.md:39` still says the Focus Mode Corner Puck shows "the active tool icon + tiny ink
+  color dot".** That contradicts decision 4 and the amended `02-editor.md:79` and `iconography.md:105`. The fix is
+  one line: "the Lucide `minimize` exit glyph + tiny ink color dot".
+
+**Nit**
+
+5. Three behaviours work in the browser but have no unit pin: `tool.select:ballpoint` = `ballpoint-pen`; the live
+   `preset.apply:N` icon (it follows the preset's tool); and `RadialOverlay` feeding the live pen type (the radial test
+   at `toolsUi.test.tsx:909` passes `penType` as a prop). That test's title also claims `view.focusToggle`, which it
+   does not assert (`:720` does).
+6. Line references in `docs/notes/G1.md` drifted with the merges and M2. `:123` cites `EditorScreen.tsx:211` (gone),
+   `toolbarItems.ts:85,126` (the preset icon now lives in `tools/presets.ts:35`; the pen slot is `toolbarItems.ts:123`)
+   and `ToolOptionsPopover.tsx:133` (now `:136`). `:124` cites `ToolsOverlay.tsx:380`, `GalleryScreen.tsx:798` and
+   `src/app/library/index.tsx:1440` (now `:509`, `:797` and `:1447`).
+7. For the B3x merge: the tool-to-icon map now lives in three places, `PRESET_TOOL_META` (`tools/presets.ts:34-41`,
+   which has a `region B3x`), `penTypeIcon` (`tools/presets.ts:44-48`) and the engine's `presetIconName`
+   (`src/engine/tools/index.ts:399-405`; the engine cannot import the app layer). Graphite Pencil needs
+   `pencil → 'pencil-line'` in all three, or the radial and the preset actions will show `pen`.
+
+**Info (no action)**
+
+1. The presentation puck now shows `minimize` too ("Exit presentation"). `docs/task-specs/B14p.md:116-117` said it
+   follows the active tool or the laser; ruling M2 (a) supersedes that, and `iconography.md:105` records it. The B14p
+   E2E does not check the icon.
+2. `preset.apply:N` for an empty slot reports `pen` (`preset.apply:3` here). Users see it only if they put an empty
+   preset slot on the radial.
+3. `G1.md:153` lists the `presets.ts:35` change under the U2 merge; it is in `03a6562`. The branch head is right either
+   way.
+4. Older design artefacts still draw a tool glyph in the puck (`docs/design/specimen/index.html:1882`, the fountain
+   pen; `docs/task-specs/B3.md:223`). They are records, not the spec to follow.
+
+### Commands (load about 35 to 40 on 8 vCPU; each under `timeout`; no queue tickets)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | PASS, all 4 projects (35 s) |
+| `npx eslint --max-warnings 0` and `npx prettier --check` on the 39 `.ts`/`.tsx` files changed between train 6 (`47f36c1`) and `dfddd5b` | PASS (35 s, 3 s) |
+| `npx vitest run --maxWorkers=2` on 13 files (`present`, `chromeBinding`, `presets`, `toolsUi`, text `integration`, `Icon`, `customGlyphs`, `overlays`, `toolbar`, engine `tools`, `engine`, `shortcutRows`, `engineIntegration`) | PASS, 13 files, 218/218 (19 s) |
+| `npm run build`, then `npm run check:bundle` | PASS. Initial JS 184.5 KB (≤ 200), editor chunk 163.1 KB (≤ 250), precache 5.56 MB (251 files); the fixer's numbers exactly |
+| `npm run build:e2e` | PASS (6 s) |
+| `E2E_PORT=5907 E2E_WORKERS=2 npx playwright test e2e/b3-toolbar.spec.ts --project=chromium-landscape --workers=2` | 7/7 passed (33.0 s) |
+| same, under `nice -n 10`, `--project=webkit-portrait` | 7/7 passed (1.9 min) |
+| same runner, `e2e/u2-presets.spec.ts`, `chromium-landscape` | 4/4 passed (19.5 s) |
+| same runner, `e2e/b14p-present.spec.ts`, `chromium-landscape` | 3 passed, 4 skipped (20.2 s); the skips are B14p's `test.fixme` cases that wait for B12 |
+| Screenshot spec `.shots/G1r/shots.spec.ts` (Chromium, DPR 2, 1180×820 and 320×800, light and dark) | `land1180` passed (26.8 s); `slim320` passed (25.0 s) on its third run, after two fixes to my helper spec (a crop of an off-screen row, then a selector that waited) |
+
+The editor chunk grew from 117.3 KB (`c424b9d`) to 163.1 KB. `03a6562` is a few dozen lines, so the growth arrives with
+the train 6 and U2 merges. I did not attribute it further; it is within budget.
+
+### Screenshots looked at (`.shots/G1r/`, real size via `sheet-land1180.png` and `sheet-slim320.png`)
+
+- `0-toolbar-{light,dark}-land1180` and the full frames: the Pen slot draws the Ballpoint glyph, preset 1 (Ballpoint)
+  the Ballpoint glyph, preset 2 (Fineliner) Lucide `pen`, Text box `type`, the right pill `maximize`. The Ballpoint
+  and Fineliner presets are easy to tell apart.
+- `1-pen-{ballpoint,fountain,fineliner}-*` at both widths: Ballpoint glyph, fountain nib, Lucide `pen`.
+- `5-radial-{ballpoint,fountain,fineliner}-*` at both widths: the radial Pen entry changes with the pen type.
+- `2-preset-ballpoint-*` (toolbar slot at 1180, More row at 320) and `2-preset-fineliner-*-land1180`.
+- `3-focus-control-*` (right-pill button at 1180, More row at 320): Lucide `maximize`. `3-more-menu-*-slim320`: the
+  top of the More sheet (Text box `type`).
+- `4-focus-puck-*` and the full frames at both widths: Lucide `minimize` with the ink dot, bottom-left, 44×44.
+- `6-text-tool-*` and `6-text-tool-selected-*-land1180`: Lucide `type`.
+
+### For KNOWN_ISSUES (via the coordinator)
+
+- m4 (`components.md:39`), Nit 5 (missing pins), Nit 6 (`G1.md` line references) and Nit 7 (three icon maps for B3x).
+- Pre-existing, outside G1, also seen at `c424b9d` in `.shots/G1c/`:
+  - Dark theme: the Obsidian ink dot on the active Pen slot and on the puck is still almost invisible.
+  - Dark theme: 1-device-pixel seams show on the white page on a grid of about 218 CSS px
+    (`4-focus-puck-full-dark-land1180.png`; `.shots/G1c/4-focus-puck-dark-land1180.png`). They look like canvas tile
+    gaps showing the dark backdrop (unverified on a device). Light theme hides them.
+  - 320 pt: the More bottom sheet shows its 23 rows in a short inner scroll area of about 5 rows. Focus mode is row 15.
+
+---
+
+## First check (`c424b9d`; verdict then: `FIX NEEDED (wiring)`)
 
 - **Checker:** claude-opus-5-5 (independent; the wiring is by gemini-4-neon). **Date:** 2026-12-08, 15:38 to 16:00 UTC.
 - **Branch:** `Kav-1n/g1-glyphs` at `c424b9d` (`0a7d9ca` merges integration `0c13940`, `355b8fd` wires the glyphs,
