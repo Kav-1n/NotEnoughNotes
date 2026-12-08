@@ -61,7 +61,7 @@ import {
   X,
   type LucideProps,
 } from 'lucide-react';
-import type { ComponentType, JSX } from 'react';
+import { createElement, type ComponentType, type JSX } from 'react';
 import { SIZE_PX } from '@/design/tokens';
 import type { CustomGlyphProps } from './customGlyphs';
 import type { EDITOR_ICON_MAP } from './editorIcons';
@@ -191,9 +191,15 @@ export interface IconProps {
   readonly className?: string;
 }
 
+/** Registry read lives outside the component so the React compiler lint sees a stable lookup. */
+function lookupIcon(name: IconName): ComponentType<LucideProps> | undefined {
+  // Custom glyphs accept the same size/strokeWidth/className props as Lucide icons.
+  return registry.get(name) as ComponentType<LucideProps> | undefined;
+}
+
 export function Icon({ name, size = 'md', strokeWidth, label, className }: IconProps): JSX.Element {
-  const Component = registry.get(name);
-  if (!Component) {
+  const glyph = lookupIcon(name);
+  if (!glyph) {
     if (import.meta.env.DEV && !warnedMissing.has(name)) {
       warnedMissing.add(name);
       // Dev-only: an editor icon was rendered before the editor chunk registered it (library code must not use it).
@@ -213,18 +219,19 @@ export function Icon({ name, size = 'md', strokeWidth, label, className }: IconP
     .join(' ');
 
   if (label !== undefined) {
-    return (
-      <Component
-        size={px}
-        strokeWidth={resolvedStroke}
-        className={classes}
-        role="img"
-        aria-label={label}
-      />
-    );
+    return createElement(glyph, {
+      size: px,
+      strokeWidth: resolvedStroke,
+      className: classes,
+      role: 'img',
+      'aria-label': label,
+    });
   }
 
-  return (
-    <Component size={px} strokeWidth={resolvedStroke} className={classes} aria-hidden="true" />
-  );
+  return createElement(glyph, {
+    size: px,
+    strokeWidth: resolvedStroke,
+    className: classes,
+    'aria-hidden': 'true',
+  });
 }
