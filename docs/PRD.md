@@ -173,6 +173,10 @@
   - Playwright: Save a lassoed group into Elements and stamp an editable copy onto another notebook.
   - Playwright: Deleting an element leaves existing stamped copies intact.
   - Vitest: Element library serializes and syncs via Drive (`SYNC-2`).
+- **`INK-11` — Dashed and Dotted Lines** (`P2` · `C6`): *As a note-taker, I can draw ballpoint and fineliner lines
+  dashed or dotted, freehand or snapped.*
+  - Playwright: Pen popover line style draws dashed and dotted fineliner strokes.
+  - Playwright: The More menu changes a selection's line style, by keyboard too, and Undo restores.
 
 ### 5.4 Lasso & Selection (`SEL` — Owners: `B3s`, `B10`)
 
@@ -204,6 +208,17 @@
   - Playwright: Shape tool snaps supported shapes immediately on `pointerup` with no pause.
   - Playwright: Snapped shapes retain active pen style (type/colour/width) and support lasso, recolour, resize, and erase.
   - Playwright: Snapped shapes export as vector paths (`PDF-2`); (`P1`) selected snapped shapes expose draggable vertex handles.
+- **`SHP-3` — Ink-Native Arrows** (`P2` · `C3`): *As a diagrammer, I can snap one-stroke arrows and add or remove
+  arrowheads on lines, and they stay ink.*
+  - Playwright: Shape tool snaps a one-stroke arrow on `pointerup`; hold-to-snap snaps an arrow and drag-adjust moves
+    its tip.
+  - Playwright: More menu toggles start and end arrowheads, by keyboard too, and Undo restores; dragging an arrow's tip
+    handle re-aims its head.
+- **`SHP-4` — Closed-Shape Fill** (`P2` · `C6`): *As a diagrammer, I can fill a snapped closed shape with a soft wash of
+  its ink colour.*
+  - Playwright: Auto-fill fills a snapped rectangle and the Fill switch removes it with Undo.
+  - Playwright: A tap inside a filled shape selects it and erasing inside it erases nothing; a filled dashed shape keeps
+    its look on Night Slate paper and after a reload.
 
 ### 5.6 Typed Text (`TXT` — Owner: `B5`)
 
@@ -592,3 +607,5 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
   and sit outside the stroke size budget (like images, font subsets and raster pages).
 - 2026-12-08 · coordinator (B10 R7) · §1, §4, §5.4 (`SEL-3`), §5.10 (`SRCH-2`), §5.16 (`SET-2`) · The opt-in English
   model download is ≈ 76 MB (≈ 61 MB model, ≈ 15 MB ONNX Runtime); the UI shows the manifest's total.
+- 2026-12-08 · coordinator (C3/C6 rulings) · §5.3 (`INK-11`), §5.5 (`SHP-3`, `SHP-4`) · P2 rows for ink-native arrows,
+  closed-shape fill, and dashed or dotted lines.

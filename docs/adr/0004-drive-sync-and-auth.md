@@ -52,6 +52,10 @@
 > Amended 2026-12-06 (A4 F4): *Use a new folder* snapshots set `forceApply: true`.
 > Amended 2026-12-07 (B11v rulings): `versions/` holds flat `k=ver` manifests; `ver` files carry `nb`, `dev`, `sha`,
 > `sch`.
+> Amended 2026-12-08 (B11-fix rulings): a device whose root is not the oldest live root (two devices set up at once)
+> moves to it with a re-seeding reset (diag `sync.rootSwitch`).
+> Amended 2026-12-08 (B11-fix rulings): the active root's folders are every live `log`, `snap` and `blobs` folder
+> under it, duplicates included, listed again at each full reconciliation; §9 and §10 work only in these.
 
 ```
 NotEnoughNotes/                 folder in My Drive (the user may move or rename it)
@@ -107,6 +111,8 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 > Amended 2026-12-06 (A4 F4): snapshot header gains `forceApply?: true`.
 > Amended 2026-12-07 (B11 rulings): gunzip is capped at 64 MiB per payload.
 > Amended 2026-12-07 (B11v rulings): a kind 3 payload is a UTF-8 JSON version manifest of at most 1 MiB.
+> Amended 2026-12-08 (B11-fix rulings): an unknown kind is `unsupported` (reason `kind`); a kind 3 payload must be a
+> JSON object in strict UTF-8, at most 1 MiB also inside gunzip, with no Yjs check; otherwise it is `corrupt`.
 
 - `forceApply?: true` (snapshots only) marks a recovery snapshot (§10) or a *Use a new folder* snapshot (§3). Such a
   snapshot is never skipped (§8); every device downloads and applies it.
@@ -128,6 +134,10 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 > Amended 2026-12-06 (A4 F4): local purge deletes the doc's `sync` record.
 > Amended 2026-12-07 (B11 rulings): additive meta key `sync.purgeTrashed`.
 > Amended 2026-12-07 (B11w rulings): additive meta key `auth.redirect` (device-only, written only by B11w).
+> Amended 2026-12-08 (B11-fix rulings): additive device-local meta keys `sync.voidHandled`, `sync.orphanSeen`,
+> `sync.blobGone`, `sync.blobPurgeSeen` and `sync.blobGcWakeAt` (a reset clears them), and `purge.recoveryIntents`.
+> Amended 2026-12-08 (B11-fix rulings): optional `sync` field `unapplied`: listed `nb:`/`pg:` files not yet applied
+> (B2 blob GC holds the notebook meanwhile). A reset drops it, sets `uploadedOpId: 0` and keeps only `newerSchema`.
 
 - **`sync`** (key `docId`): `{ docId, uploadedOpId, compactedLocalThrough, syncedSV, applied: fileId[], pending?,
   pendingSnap?, lastLocalAt: HlcTimestamp | null, problem? }`. A local purge deletes the record together with
@@ -158,6 +168,14 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 > Amended 2026-12-06 (A4 F5): sibling-tab local commits start the leader's push timer; push-on-hide follows §12.
 > Amended 2026-12-06 (A4 F10): push-on-hide runs directly, not through the scheduler.
 > Amended 2026-12-06 (A4 F13): a checksum mismatch re-uploads under a new file id.
+> Amended 2026-12-08 (B11-fix rulings): `uploadedOpId` moves past remote and seed ops when no local op is above it,
+> no upload is pending and no catch-up runs, in one `ops`+`sync` transaction that re-checks all three.
+> Amended 2026-12-08 (B11-fix rulings): the 256 KB check reads only docs with a local commit since its last run, on
+> the leader; pending counts use key cursors (`src/storage/opsQuery.ts`); neither runs during Pencil contact.
+> Amended 2026-12-08 (B11-fix rulings): the first cycle after start, `offline`, a blocked state, an auth error or
+> taking `nen-sync` pulls and runs the purge sweep before it pushes; until then push-on-hide returns `'nothing'`.
+> Amended 2026-12-08 (B11-fix rulings): a `409` followed by a `404` on one id means a burned id (Drive never takes
+> an id twice): the upload or the device file moves to a fresh `idPool` id.
 
 1. **Dirty docs.** A doc needs an upload when it has `local: true` ops with `id > uploadedOpId`, or
    `compactedLocalThrough > uploadedOpId`. Pending blobs are tracked in `blobSync`. Origin `seed` ops are stored
@@ -191,6 +209,10 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 ### 7. Pull
 > Amended 2026-12-06 (A4 F3): §7.8 defers remote applies to a page whose text box is being typed in.
 > Amended 2026-12-06 (A4 F4): every pull runs the remote-purge sweep (§10).
+> Amended 2026-12-08 (B11-fix rulings): own files are skipped through `applied`, not by `dev` (an undone purge must
+> re-apply them); listed `nb:`/`pg:` files not yet applied are kept in the `sync` field `unapplied` (§5).
+> Amended 2026-12-08 (B11-fix rulings): a recorded newer schema blocks uploads only while this build cannot read it
+> (`blockingSchema`); `dropReseed` happens only for a doc with no local state, never for a newer schema.
 
 1. **Change feed.** `changes.list` from `sync.pageToken` with `spaces=drive`, `includeRemoved=true`, `pageSize=1000`
    and `fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,parents,trashed,appProperties,
@@ -226,6 +248,8 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 ### 8. Snapshots and compaction
 > Amended 2026-12-06 (A4 F4): skipping requires all four conditions; `forceApply` snapshots are always applied.
 > Amended 2026-12-06 (A4 F13): snapshot age comes from Drive `createdTime` and the response `Date` header.
+> Amended 2026-12-08 (B11-fix rulings): a snapshot is downloaded and verified (S5) before the four-condition skip
+> decides, since `covers` and `forceApply` are in its header; a skip saves only the apply.
 
 - **When.** A device writes a snapshot of a doc when it has ≥ 32 live logs or ≥ 1 MB of logs, no log for 10 min, and
   **no pending local changes** for that doc, after it has applied (or skipped, below) **every live snapshot** of the
@@ -252,6 +276,15 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 - Compaction is background work: foreground, online, idle, never while a pen or finger is down.
 
 ### 9. Blobs (images, PDFs, audio)
+> Amended 2026-12-08 (B11-fix rulings): dedupe, untrash and remote GC use only the active root's `blobs` folders
+> (§3); a copy elsewhere is only a download fallback (diag `sync.blobOutsideRoot`).
+> Amended 2026-12-08 (B11-fix rulings): downloads go visible, prioritized, recent, then the rest; `notUploadedYet`
+> names the uploading device from `devices/*.json` when known.
+> Amended 2026-12-08 (B11-fix rulings): remote GC runs only with a complete view: every live doc file applied, no
+> doc problem or pending upload, no dirty `nb:` or `lib` doc, and every library notebook held locally.
+> Amended 2026-12-08 (B11-fix rulings): it trashes a sha in no live registry whose file was created ≥ 24 h before
+> the listing's `Date`, seen purged here ≥ 24 h ago or unregistered ≥ 60 days (90 with B2's 30) (`sync.blobGone`).
+
 - **Upload eagerly**, every kind, before the logs that reference them (§6.6). Before uploading, `files.list` by
   `sha` dedupes against blobs another device already uploaded. Audio segments upload as each segment is finalised
   (ADR-0005 §8).
@@ -269,6 +302,16 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 ### 10. Deletion, purge and recovery
 > Amended 2026-12-06 (A4 F2): the recovery check compares `lastLocalAt` as `HlcTimestamp` with `compareHlc`.
 > Amended 2026-12-06 (A4 F4): local purge deletes `sync`; remote purge is an idempotent sweep; recovery snapshots set `forceApply`.
+> Amended 2026-12-08 (B11-fix rulings): a void marker is never cleared. Each device handles it once, recorded in
+> `sync.voidHandled` after every step succeeded; a holder uploads `forceApply` snapshots of the target docs it holds.
+> Amended 2026-12-08 (B11-fix rulings): a device that holds nothing of the target untrashes its files in the active
+> root, except those of a validly purged page, drops its `sync.purgeTrashed` record and creates no doc.
+> Amended 2026-12-08 (B11-fix rulings): the recovery dedupe is device-local (`purge.recoveries`, with a
+> `purge.recoveryIntents` entry written before the copy); two devices with post-delete edits make two copies.
+> Amended 2026-12-08 (B11-fix rulings): pull trashes late files of a validly purged page unread, as for notebooks;
+> a target purged here again (a file reached its doc) has its Drive files listed and trashed again.
+> Amended 2026-12-08 (B11-fix rulings): an orphan `nb:` doc is re-linked only after two full reconciliations
+> ≥ 24 h apart (`ORPHAN_RELINK_AFTER_MS`, `sync.orphanSeen`; diags `sync.orphansSeen`, `sync.orphansRelinked`).
 
 - **Two layers of trash.** In-app Trash keeps deleted items for 30 days (ADR-0003 §10); a purge moves the notebook's
   Drive files (`files.list` by `nb`) to **Drive's trash** (`files.update {trashed:true}`) for 30 more days.
@@ -302,6 +345,8 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 ### 11. Versions and backups
 > Amended 2026-12-07 (B11v rulings): flat `versions/` files; UTC buckets keep their oldest manifest; every device
 > reads the retained manifests before §8 and §9 deletions.
+> Amended 2026-12-08 (B11-fix rulings): a PDF export update checks `sha256Checksum` and retries once on a mismatch
+> (`EXPORT_UPDATE_ATTEMPTS` = 2); a second mismatch fails that export with a retryable error.
 
 - **Version history (P1, `SYNC-4`):** once a day for each notebook changed that day, when it is idle, the device
   snapshots every doc of the notebook that has uncovered logs and writes a version manifest (`k=ver`, kind 3, flat in
@@ -317,6 +362,12 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 
 ### 12. Scheduling, triggers and failures
 > Amended 2026-12-06 (A4 F5): only a visible tab holds `nen-sync`; hidden tabs push once and release; `committed` broadcast.
+> Amended 2026-12-08 (B11-fix rulings): after start and after a reconnect the first cycle pulls before it pushes (§6).
+> Amended 2026-12-08 (B11-fix rulings): no Drive work (cycle, pull, purge sweep, remote blob GC, compaction,
+> `syncNow`) before `docStore.recovered()` is `true`; push-on-hide returns `'nothing'`; after `false`, none at all.
+> Amended 2026-12-08 (B11-fix rulings): no Drive work starts during Pencil contact. Triggers wait for
+> `scheduler.quiet()` (150 ms after contact) and run once; each request waits at `DriveClientDeps.gate`; the hide
+> push never waits.
 
 | Setting | Value (tunable in `sync/config.ts`) |
 |---|---|
@@ -348,6 +399,14 @@ Log and snapshot files share one binary container; blobs are stored as their raw
 ### 13. Sign-in and tokens
 > Amended 2026-12-06 (A4 F14): `completeAuthRedirect` is purely local; userinfo is verified asynchronously before sync starts; no-referrer meta.
 > Amended 2026-12-07 (B11w rulings): the pending `state` and return route live in the `auth.redirect` meta key (§5).
+> Amended 2026-12-08 (B11w): a safe moment also needs the app visible; silent renewal checks again after the flush
+> and right before `nav.assign`, and on a failed check stays put, withdraws its redirect and returns the budget.
+> Amended 2026-12-08 (B11w): no silent retry for a token Google answered with `login_required`,
+> `interaction_required` or `consent_required`; a userinfo 403 counts as a 401 (Reconnect).
+> Amended 2026-12-08 (B11w): sign-out deletes `meta.auth` before the best-effort revoke (a POST form body); *Merge*
+> stores `verified: true` only after `adoptAccount` succeeds.
+> Amended 2026-12-08 (B11w): boot replaces the URL with `#/` before any `await` and imports the redirect code only
+> when the fragment may hold an auth answer.
 
 **13.1 PWA and desktop browsers (default, P0): OAuth redirect with the token response, no Google script.**
 - Sign-in navigates the top-level page to `https://accounts.google.com/o/oauth2/v2/auth` with `client_id`,
@@ -403,6 +462,10 @@ explicitly approves hosting one.
 ### 14. Status and UI contract (`SYNC-3`)
 > Amended 2026-12-06 (A4 additional 1): six global states unchanged; per-notebook problems are badges plus one popover row; announcements are polite only.
 > Amended 2026-12-07 (B11 rulings): followers mirror the leader's status over the `nen-sync-status` channel.
+> Amended 2026-12-08 (B11-fix rulings): a pending stash recovery reads `syncing`; a failed one reads `error` with
+> `sync.failing` (a reload retries); a tab mirrors the leader only after its own recovery.
+> Amended 2026-12-08 (B11w): auth `unverified` shows `syncing` (`offline` when offline), never an engine state; a
+> missing `drive.file` grant (S8) shows `error`; `reconnect` gives way to an engine `error`.
 
 | State | Meaning |
 |---|---|
@@ -595,3 +658,16 @@ P2 work starts.
   manifests (`dir=versions`; `ver` files carry `nb`, `dev`, `sha`, `sch`); a kind 3 payload is UTF-8 JSON of at
   most 1 MiB; retention buckets (UTC day, ISO week, month) keep their oldest manifest plus the latest overall;
   manifests are read before §8 retirement and §9 blob GC; `SYNC-6` is owned by the backlog task B11e.
+- 2026-12-08 · coordinator (B11-fix rulings) · §3, §4, §5, §6, §7, §8, §9, §10, §11, §12, §14 · a device on a newer
+  root moves to the oldest (`sync.rootSwitch`); active-root folder sets; unknown kinds `unsupported`, strict kind 3
+  manifests; meta keys `sync.voidHandled`, `sync.orphanSeen`, `sync.blobGone`, `sync.blobPurgeSeen`,
+  `sync.blobGcWakeAt` and `purge.recoveryIntents`; `sync` field `unapplied`; the `uploadedOpId` mark rule; pull
+  before push after start and reconnect; burned ids after 409 + 404; `blockingSchema`; snapshots verified before the
+  skip; blob scope, download order and conservative remote GC; void markers never cleared; device-local recovery
+  dedupe; late files of purged pages; orphan re-link after 24 h; export checksum retry; recovery and contact gates;
+  status during the stash recovery.
+- 2026-12-08 · coordinator (B11w) · §13, §14 · safe moment needs visibility; renewal checks again before
+  `nav.assign` and withdraws its redirect; no silent retry after `login_required`/`interaction_required`/
+  `consent_required`; userinfo 403 as 401; sign-out deletes before it revokes; *Merge* verifies after
+  `adoptAccount`; boot sets `#/` first; `unverified` shows `syncing`/`offline`, S8 `error`, `reconnect` yields to
+  `error`.

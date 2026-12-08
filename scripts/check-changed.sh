@@ -20,6 +20,13 @@ mapfile -t files < <({ git diff --name-only --diff-filter=ACMR "$mb"; git ls-fil
 mapfile -t code < <(printf '%s\n' "${files[@]}" | grep -E '\.(ts|tsx|js|mjs|cjs)$')
 echo "check-changed: ${#files[@]} changed files since $(git rev-parse --short "$mb"), ${#code[@]} of them code"
 fail=0
+# Worktrees whose node_modules came from `cp -al` share these cache files by hard link, and tsc and ESLint rewrite
+# their caches in place, so one tree's run would change another tree's cache. Give this tree its own copies first.
+own_copies() {
+  find "$1" -type f -links +1 -print0 2>/dev/null | while IFS= read -r -d '' f; do
+    cp -p "$f" "$f.own.$$" && mv -f "$f.own.$$" "$f"
+  done
+}
 if [ "${#files[@]}" -gt 0 ]; then
   echo "check-changed: prettier --check"
   nice -n 10 npx prettier --check --ignore-unknown "${files[@]}" || fail=1
@@ -27,11 +34,13 @@ fi
 if [ "${#code[@]}" -gt 0 ]; then
   echo "check-changed: eslint --cache"
   mkdir -p node_modules/.cache/nen-eslint
+  own_copies node_modules/.cache/nen-eslint
   nice -n 10 npx eslint --max-warnings 0 --no-warn-ignored --cache --cache-strategy content \
     --cache-location node_modules/.cache/nen-eslint/ "${code[@]}" || fail=1
 fi
 if [ "$run_tsc" = 1 ]; then
   mkdir -p node_modules/.cache/nen-tsc
+  own_copies node_modules/.cache/nen-tsc
   for p in tsconfig.ink.json tsconfig.worker.json tsconfig.app.json tsconfig.node.json; do
     echo "check-changed: tsc --incremental -p $p"
     nice -n 10 node node_modules/typescript/bin/tsc --noEmit --incremental \
