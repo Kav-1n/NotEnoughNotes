@@ -45,7 +45,6 @@ import { registerLibraryTemplates } from './library/templates'; // B4
 import { createInstallsLease, importPdfNotebooks, installPdfBoot } from '@/features/pdf/boot'; // B7
 import { exportLibraryNotebooks, installExportBoot } from '@/features/export/boot'; // B7
 import { registerLibraryExportAction, registerLibraryImportAction } from './library/extensions'; // B7
-import { registerSlotFill } from './slots'; // B7
 
 export interface ComposeInput {
   readonly bridge: PlatformBridge;
