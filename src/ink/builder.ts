@@ -165,6 +165,8 @@ function normaliseStyle(style: StrokeStyle): StrokeStyle {
     stabiliser: style.stabiliser,
     dashed: style.dashed,
     nibAngle: snapNib(style.nibAngle),
+    // region C6a
+    // endregion C6a
   };
 }
 

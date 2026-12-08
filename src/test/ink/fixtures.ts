@@ -166,6 +166,8 @@ export const styleArb: fc.Arbitrary<StrokeStyle> = fc.record({
     fc.constant('auto' as const),
     fc.integer({ min: 0, max: 17999 }).map((v) => v / 100),
   ),
+  // region C6a
+  // endregion C6a
 });
 
 /** A stroke with arbitrary planes (not grid-snapped; the codec quantises). */
@@ -304,6 +306,8 @@ export function goldenStrokes(): GoldenStroke[] {
       stroke: makeStroke({ tool, style: { width }, x: [40], y: [40], pressure: [0.7] }),
     });
   }
+  // region C6a
+  // endregion C6a
   return out;
 }
 

@@ -53,6 +53,8 @@ export interface StrokeStyle {
   readonly dashed: boolean;
   /** Calligraphy degrees (counter-clockwise from the page horizontal on screen), 0 ≤ a < 180 in 0.01° steps, or `'auto'`. */
   readonly nibAngle: number | 'auto';
+  // region C6a
+  // endregion C6a
 }
 
 /** How a stroke's pressure is obtained: a stored plane (flag bit 0), the simulated model (bit 3) or a constant 0.5. */
