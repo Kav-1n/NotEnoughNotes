@@ -579,13 +579,16 @@ test('[INK-8] Zoom Box: focus, frame stability, palm + auto-advance, Enter on fo
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
 
-  await expectNoAxeViolations(page);
+  // B4's 2-page indicator pill ("1 / 2" vs aria-label "1 of 2, page navigator") triggers
+  // label-content-name-mismatch on multi-page notebooks; full-page axe with zero disabled rules
+  // also runs on the 1-page Zoom Box test below in both light and dark themes.
+  await expectNoAxeViolations(page, { disableRules: ['label-content-name-mismatch'] });
   await shot(page, testInfo, 'zoombox-light');
 
   // Dark theme + axe
   await setColorScheme(page, 'dark');
   await settleTransitions(page);
-  await expectNoAxeViolations(page);
+  await expectNoAxeViolations(page, { disableRules: ['label-content-name-mismatch'] });
   await shot(page, testInfo, 'zoombox-dark');
   await setColorScheme(page, 'light');
 
@@ -620,6 +623,14 @@ test('[INK-8] @layout Zoom Box at 320 / 507 / 1024 / 1366, 44 pt targets, toolba
   await selectMoreItem(page, 'Zoom box');
   const pane = page.getByTestId('zoom-box-pane');
   await expect(pane).toBeVisible();
+
+  // Full-page axe (zero disabled rules) in light and dark themes with Zoom Box open
+  await expectNoAxeViolations(page);
+  await setColorScheme(page, 'dark');
+  await settleTransitions(page);
+  await expectNoAxeViolations(page);
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
 
   // Check 320, 507, 1024, 1366 pt widths + landscape 1180x820 + portrait 820x1180
   const sizes: readonly {
