@@ -84,6 +84,7 @@ export function toolbarItems(
   more: MoreRowItem[];
 } {
   const {
+    mounted = true,
     toolSettings,
     toolbarPrefs,
     selectionFiltersActive = false,
@@ -95,6 +96,9 @@ export function toolbarItems(
     { id: 'back', slot: 'back', label: t('nav.backToLibrary'), icon: 'chevron-left' },
     { id: 'more', slot: 'more', label: t('editor.more'), icon: 'ellipsis' },
   ];
+  if (!mounted) {
+    return { items, more: [] };
+  }
 
   const penType = toolSettings?.penType ?? 'ballpoint';
   const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;

@@ -23,7 +23,7 @@ import { INPUT_CONFIG } from '../input/config';
 import type { CancelReason, Tool, ToolContext, ToolFactory, ToolPointer } from '../types';
 import { createHoverPreview } from './hover';
 import { audioAtPenDown, splitForStorage } from './pen';
-import { TOOL_ID_TO_CODE } from './prefs';
+import { DEFAULT_TOOLS_STATE, TOOL_ID_TO_CODE } from './prefs';
 
 export const SHAPE_ID = 'shape';
 
@@ -95,7 +95,7 @@ export const createShapeTool: ToolFactory = (ctx: ToolContext): Tool => {
     if (
       fit !== null &&
       fit.kind === SHAPE_KIND.line &&
-      (ctx.settings.snapshot().shapeAngleLock ?? true)
+      (ctx.settings.snapshot().shapeAngleLock ?? DEFAULT_TOOLS_STATE.shapeAngleLock)
     ) {
       const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = fit.params;
       const len = Math.hypot(x1 - x0, y1 - y0);
