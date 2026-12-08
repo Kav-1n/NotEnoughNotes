@@ -2,7 +2,7 @@ import * as Y from 'yjs';
 import { sha256Hex } from '@/lib/sha256';
 import { CURRENT_SCHEMA, isDocId, pageOf, parseDocId } from '@/model';
 import type { PendingUpload, SyncRecord } from '@/storage';
-import { emptySyncRecord } from '@/storage';
+import { emptySyncRecord, pendingOpStats, readDocOps } from '@/storage';
 import { buildAppProperties } from '../format/appProperties';
 import { chooseCodec, type ContainerHeader, encodeContainer } from '../format/container';
 import { logName, snapName } from '../format/names';
@@ -15,6 +15,8 @@ import {
   isDirty,
   nextCounter,
   readDocSnapshot,
+  settleForeignOps,
+  settleForeignOpsInTx,
   sortDocIds,
   takeId,
   unionIds,
@@ -250,7 +252,7 @@ export async function pushDoc(ctx: Ctx, docId: string, gate?: WriteGate): Promis
   );
   ctx.step('push:uploaded');
   ctx.alive();
-  await deps.store.tx(['sync'], 'readwrite', async (t) => {
+  await deps.store.tx(['ops', 'sync'], 'readwrite', async (t) => {
     const rec = (await t.objectStore('sync').get(docId)) ?? emptySyncRecord(docId);
     const { pending: _pending, ...rest } = rec;
     await t.objectStore('sync').put({
@@ -259,6 +261,8 @@ export async function pushDoc(ctx: Ctx, docId: string, gate?: WriteGate): Promis
       syncedSV: maxSV(rec.syncedSV, current.svAfter),
       applied: unionIds(rec.applied, [fileId]),
     });
+    // Ruling 9: remote ops applied during the upload leave nothing pending after the confirm.
+    await settleForeignOpsInTx(t, docId);
   });
   ctx.step('push:confirmed');
   if (resumed) {
@@ -323,7 +327,7 @@ async function uploadPendingSnap(
   );
   ctx.step('snap:uploaded');
   ctx.alive();
-  ctx.folders = await deps.store.tx(['sync', 'meta'], 'readwrite', async (t) => {
+  ctx.folders = await deps.store.tx(['ops', 'sync', 'meta'], 'readwrite', async (t) => {
     const rec = (await t.objectStore('sync').get(docId)) ?? emptySyncRecord(docId);
     const { pendingSnap: _pendingSnap, ...rest } = rec;
     await t.objectStore('sync').put({
@@ -332,6 +336,8 @@ async function uploadPendingSnap(
       syncedSV: maxSV(rec.syncedSV, snap.svAfter),
       applied: unionIds(rec.applied, [fileId]),
     });
+    // A pending snapshot holds the mark (ruling 9): settle what arrived meanwhile now.
+    await settleForeignOpsInTx(t, docId);
     const folders = readFolders(await metaGet(t, 'sync.folders'));
     if (snap.forceApply && folders.reseed?.includes(docId) === true) {
       const reseed = folders.reseed.filter((id) => id !== docId);
@@ -422,28 +428,75 @@ export async function writeSnapshot(
   return 'confirmed';
 }
 
-/** Docs with unuploaded local changes or a pending log upload (§6.1), in push order. */
+/**
+ * Docs with unuploaded local changes or a pending log upload (§6.1), in push order. Reads only
+ * index keys and sync records for the whole store (B11-fix ruling 9): a doc with ops above its mark
+ * and no pending upload or catch-up is settled first (`settleForeignOps`, which reads only that
+ * doc's ops above the mark), so remote and seed ops stop counting and only local ops make it dirty.
+ */
 export async function listDirtyDocs(ctx: Ctx): Promise<string[]> {
-  const { ops, syncs } = await ctx.deps.store.tx(['ops', 'sync'], 'readonly', async (t) => {
-    const [allOps, allSyncs] = await Promise.all([
-      t.objectStore('ops').getAll(),
-      t.objectStore('sync').getAll(),
-    ]);
-    return { ops: allOps, syncs: allSyncs };
+  ctx.alive();
+  const { syncs, stats } = await ctx.deps.store.tx(['ops', 'sync'], 'readonly', async (t) => {
+    const all = await t.objectStore('sync').getAll();
+    const marks = new Map(all.map((rec) => [rec.docId, rec.uploadedOpId]));
+    return { syncs: all, stats: await pendingOpStats(t, marks) };
   });
-  const byDoc = new Map(syncs.map((rec) => [rec.docId, rec]));
   const dirty = new Set<string>();
-  for (const op of ops) {
-    if (op.local && op.id !== undefined && op.id > (byDoc.get(op.docId)?.uploadedOpId ?? 0)) {
-      dirty.add(op.docId);
-    }
-  }
   for (const rec of syncs) {
     if (rec.compactedLocalThrough > rec.uploadedOpId || rec.pending !== undefined) {
       dirty.add(rec.docId);
     }
   }
+  for (const [docId, stat] of stats) {
+    if (stat.above > 0 && !dirty.has(docId) && (await settleForeignOps(ctx, docId)) === 'dirty') {
+      dirty.add(docId);
+    }
+  }
   return sortDocIds(dirty, ctx);
+}
+
+/**
+ * The start pass (B11-fix ruling 9), once per leadership before anything else: moves the marks of
+ * docs with a confirmed Drive file (`applied`) past remote ops still above them (stored by an older
+ * version, or a stop between an apply and its settle). A doc without a confirmed file, or awaiting
+ * a re-seed, keeps its mark here; the push pass decides about it.
+ */
+export async function settleMarksAtStart(ctx: Ctx): Promise<void> {
+  ctx.alive();
+  const docIds = await ctx.deps.store.tx(['ops', 'sync', 'meta'], 'readonly', async (t) => {
+    const syncs = await t.objectStore('sync').getAll();
+    const reseed = new Set(readFolders(await metaGet(t, 'sync.folders')).reseed ?? []);
+    const marks = new Map(syncs.map((rec) => [rec.docId, rec.uploadedOpId]));
+    const stats = await pendingOpStats(t, marks);
+    return syncs
+      .filter(
+        (rec) =>
+          rec.applied.length > 0 &&
+          !reseed.has(rec.docId) &&
+          (stats.get(rec.docId)?.above ?? 0) > 0,
+      )
+      .map((rec) => rec.docId);
+  });
+  for (const docId of docIds) {
+    await settleForeignOps(ctx, docId, { confirmedOnly: true });
+  }
+}
+
+/**
+ * Bytes of `docId`'s local ops above its mark, for the §6.2 256 KB trigger (B11-fix ruling 9): reads
+ * the doc's sync record and only its ops above the mark.
+ */
+export function pendingLocalBytes(ctx: Ctx, docId: string): Promise<number> {
+  return ctx.deps.store.tx(['ops', 'sync'], 'readonly', async (t) => {
+    const mark = (await t.objectStore('sync').get(docId))?.uploadedOpId ?? 0;
+    let bytes = 0;
+    for (const op of await readDocOps(t, docId, { afterId: mark })) {
+      if (op.local) {
+        bytes += op.u.byteLength;
+      }
+    }
+    return bytes;
+  });
 }
 
 export interface PushResult {

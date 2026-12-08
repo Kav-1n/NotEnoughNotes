@@ -6,6 +6,7 @@ import {
   type BlobSyncRecord,
   type BlobSyncState,
   type LocalStore,
+  opDocIds,
 } from '@/storage';
 import {
   BLOB_RANGE_THRESHOLD_BYTES,
@@ -229,11 +230,8 @@ export async function scanAssets(ctx: Ctx, notebookIds: readonly string[]): Prom
 /** Ids of every notebook doc with local state (stored state or ops). */
 export async function localNotebookIds(ctx: Ctx): Promise<string[]> {
   const docIds = await ctx.deps.store.tx(['docs', 'ops'], 'readonly', async (t) => {
-    const [keys, ops] = await Promise.all([
-      t.objectStore('docs').getAllKeys(),
-      t.objectStore('ops').getAll(),
-    ]);
-    return new Set<string>([...keys, ...ops.map((op) => op.docId)]);
+    const [keys, opDocs] = await Promise.all([t.objectStore('docs').getAllKeys(), opDocIds(t)]);
+    return new Set<string>([...keys, ...opDocs]);
   });
   return [...docIds]
     .filter((id) => id.startsWith('nb:'))

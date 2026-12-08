@@ -18,7 +18,14 @@ import { InvalidPageTokenError, NotFoundError } from '../drive/errors';
 import { formatVersionOf, type NenProps, parseAppProperties } from '../format/appProperties';
 import { type ContainerHeader, verifyAndDecode } from '../format/container';
 import { scanAssets } from './blobs';
-import { type Ctx, hasLocalState, readDocSnapshot, sortDocIds, unionIds } from './context';
+import {
+  type Ctx,
+  hasLocalState,
+  readDocSnapshot,
+  settleForeignOps,
+  sortDocIds,
+  unionIds,
+} from './context';
 import { byCreated, touchesActiveTree } from './folders';
 import { pageEntries } from './purge';
 import {
@@ -334,6 +341,9 @@ export async function applyCandidate(
     markApplied(current, file.id, listed, payload, newer),
   );
   ctx.step('pull:applied');
+  // Ruling 9: the applied op leaves nothing pending unless the doc has local changes of its own. A
+  // stop before this settle leaves the op above the mark for the start pass or the push pass.
+  await settleForeignOps(ctx, docId);
   return 'applied';
 }
 

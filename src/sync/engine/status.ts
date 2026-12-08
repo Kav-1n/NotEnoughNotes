@@ -1,4 +1,5 @@
 import { isDocId, parseDocId } from '@/model';
+import { pendingOpStats } from '@/storage';
 import { SYNCED_POLL_INTERVALS } from '../config';
 import type { Ctx } from './context';
 import { resolveNotebookId } from './push';
@@ -281,12 +282,14 @@ export function statusKey(status: SyncStatus): string {
 // --- Local counts -----------------------------------------------------------------------------
 
 export interface LocalCounts {
-  /** Docs with changes not yet confirmed on Drive (dirty, pending or awaiting a re-seed). */
+  /**
+   * Docs with changes not yet confirmed on Drive: ops above the upload mark, a pending upload,
+   * catch-up or a re-seed. Counted from `byDoc` keys (B11-fix ruling 9), so a remote or seed op
+   * counts until the engine settles its doc (§6.1 mark rule).
+   */
   readonly pendingChanges: number;
   /** Blob rows in state `local` or `uploading`. */
   readonly pendingFiles: number;
-  /** Bytes of unuploaded local ops (the §6.2 256 KB trigger). */
-  readonly pendingBytes: number;
   readonly lastPullAt: number | null;
   readonly problems: readonly NotebookProblem[];
 }
@@ -294,7 +297,6 @@ export interface LocalCounts {
 export const EMPTY_COUNTS: LocalCounts = {
   pendingChanges: 0,
   pendingFiles: 0,
-  pendingBytes: 0,
   lastPullAt: null,
   problems: [],
 };
@@ -310,28 +312,30 @@ async function notebookOf(ctx: Ctx, docId: string): Promise<string | null> {
   return resolveNotebookId(ctx, docId);
 }
 
-/** One read of `ops`, `sync`, `blobSync` and `meta` (plus page metadata for problem badges). */
+/**
+ * One read of `sync`, `blobSync`, `meta` and the `ops` index keys (plus page metadata for problem
+ * badges). No op value is read (B11-fix ruling 9): the key cursors of `pendingOpStats` count the
+ * ops above each doc's mark.
+ */
 export async function readLocalCounts(ctx: Ctx): Promise<LocalCounts> {
   const { store, docStore } = ctx.deps;
   const read = await store.tx(['ops', 'sync', 'blobSync', 'meta'], 'readonly', async (t) => {
-    const [ops, syncs, blobRows, lastPullAt, folders] = await Promise.all([
-      t.objectStore('ops').getAll(),
+    const [syncs, blobRows, lastPullAt, folders] = await Promise.all([
       t.objectStore('sync').getAll(),
       t.objectStore('blobSync').getAll(),
       metaGet(t, 'sync.lastPullAt'),
       metaGet(t, 'sync.folders'),
     ]);
-    return { ops, syncs, blobRows, lastPullAt, folders: readFolders(folders) };
+    const marks = new Map(syncs.map((rec) => [rec.docId, rec.uploadedOpId]));
+    const stats = await pendingOpStats(t, marks);
+    return { stats, syncs, blobRows, lastPullAt, folders: readFolders(folders) };
   });
-  const uploaded = new Map(read.syncs.map((rec) => [rec.docId, rec.uploadedOpId]));
   const pending = new Set<string>(read.folders.reseed ?? []);
-  let pendingBytes = 0;
   const docIds = new Set<string>();
-  for (const op of read.ops) {
-    docIds.add(op.docId);
-    if (op.local && op.id !== undefined && op.id > (uploaded.get(op.docId) ?? 0)) {
-      pending.add(op.docId);
-      pendingBytes += op.u.byteLength;
+  for (const [docId, stat] of read.stats) {
+    docIds.add(docId);
+    if (stat.above > 0) {
+      pending.add(docId);
     }
   }
   const flagged: { docId: string; code: NotebookProblem['code'] }[] = [];
@@ -378,7 +382,6 @@ export async function readLocalCounts(ctx: Ctx): Promise<LocalCounts> {
     pendingChanges: pending.size,
     pendingFiles: read.blobRows.filter((row) => row.state === 'local' || row.state === 'uploading')
       .length,
-    pendingBytes,
     lastPullAt: readNumber(read.lastPullAt),
     problems,
   };

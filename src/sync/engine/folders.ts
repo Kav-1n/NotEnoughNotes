@@ -1,5 +1,6 @@
 import { isDocId } from '@/model';
 import type { BlobSyncRecord, LocalTx, SyncRecord } from '@/storage';
+import { opDocIds } from '@/storage';
 import type { AuthAccount } from '../auth/types';
 import { ROOT_FOLDER_NAME, SYNC_FORMAT_VERSION } from '../config';
 import type { DriveFile } from '../drive/client';
@@ -401,15 +402,12 @@ export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<v
     ['docs', 'ops', 'sync', 'blobSync', 'meta'],
     'readwrite',
     async (t) => {
-      const [docKeys, ops, syncs] = await Promise.all([
+      const [docKeys, opDocs, syncs] = await Promise.all([
         t.objectStore('docs').getAllKeys(),
-        t.objectStore('ops').getAll(),
+        opDocIds(t),
         t.objectStore('sync').getAll(),
       ]);
-      const withState = new Set<string>(docKeys.map(String));
-      for (const op of ops) {
-        withState.add(op.docId);
-      }
+      const withState = new Set<string>([...docKeys.map(String), ...opDocs]);
       for (const rec of syncs) {
         const {
           pending: _pending,

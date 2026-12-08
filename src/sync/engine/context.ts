@@ -1,7 +1,7 @@
 import * as Y from 'yjs';
 import { parseDocId } from '@/model';
 import type { DocRecord, LocalTx, StoredOpRecord, SyncRecord } from '@/storage';
-import { emptySyncRecord } from '@/storage';
+import { emptySyncRecord, readDocOps } from '@/storage';
 import { ID_POOL_BATCH, ID_POOL_LOW_WATER } from '../config';
 import type { DriveClient } from '../drive/client';
 import { AbortedError } from '../drive/errors';
@@ -194,20 +194,12 @@ export interface DocSnapshot {
   readonly sync: SyncRecord;
 }
 
-/**
- * Ops of one doc in id order. `getAll` plus a filter keeps this module free of `IDBKeyRange`
- * (a DOM global); the op table stays small because the doc store compacts it (ADR-0003 §4).
- */
-export async function readOps(t: LocalTx, docId: string): Promise<StoredOpRecord[]> {
-  const all = (await t.objectStore('ops').getAll()) as StoredOpRecord[];
-  return all.filter((op) => op.docId === docId).sort((a, b) => a.id - b.id);
-}
-
+/** One doc's stored state, ops (a bounded `byDoc` read, B11-fix ruling 9) and sync record. */
 export async function readDocSnapshot(ctx: Ctx, docId: string): Promise<DocSnapshot> {
   return ctx.deps.store.tx(['docs', 'ops', 'sync'], 'readonly', async (t) => {
     const [doc, ops, sync] = await Promise.all([
       t.objectStore('docs').get(docId),
-      readOps(t, docId),
+      readDocOps(t, docId),
       t.objectStore('sync').get(docId),
     ]);
     return { doc, ops, sync: sync ?? emptySyncRecord(docId) };
@@ -241,6 +233,70 @@ export function isDirty(snapshot: DocSnapshot): boolean {
     return true;
   }
   return snapshot.ops.some((op) => op.local && op.id > sync.uploadedOpId);
+}
+
+// --- Upload mark (B11-fix ruling 9, option A) ------------------------------------------------------
+
+/**
+ * What `settleForeignOps` found for one doc: `dirty` when it has local changes to upload (§6.1:
+ * a pending log, catch-up, or a local op above the mark), `moved` when the mark moved past the
+ * remote and seed ops above it, `clean` otherwise (nothing to upload, the mark stays).
+ */
+export type MarkSettle = 'dirty' | 'moved' | 'clean';
+
+export interface SettleOptions {
+  /**
+   * The start pass: move only the mark of a doc with a confirmed Drive file (an uploaded or
+   * applied file in `applied`), never one that has not reached Drive yet.
+   */
+  readonly confirmedOnly?: boolean;
+}
+
+/**
+ * Moves `uploadedOpId` past the remote and seed ops stored above it, so that outside catch-up and
+ * pending uploads the ops above the mark are exactly the local ops not yet uploaded. Runs inside
+ * the caller's readwrite transaction over `ops` and `sync` and checks every condition there itself
+ * (nothing checked before the transaction counts): no pending log or snapshot upload, no catch-up
+ * (`compactedLocalThrough > uploadedOpId`) and no local op above the mark. It reads only this
+ * doc's ops above the mark. A local op committed later gets a higher id, so it stays above.
+ */
+export async function settleForeignOpsInTx(
+  t: LocalTx<'readwrite'>,
+  docId: string,
+  options: SettleOptions = {},
+): Promise<MarkSettle> {
+  const store = t.objectStore('sync');
+  const stored = await store.get(docId);
+  const rec = stored ?? emptySyncRecord(docId);
+  if (rec.pending !== undefined || rec.compactedLocalThrough > rec.uploadedOpId) {
+    return 'dirty';
+  }
+  const ops = await readDocOps(t, docId, { afterId: rec.uploadedOpId });
+  if (ops.some((op) => op.local)) {
+    return 'dirty';
+  }
+  const last = ops.at(-1);
+  if (
+    last === undefined ||
+    rec.pendingSnap !== undefined ||
+    (options.confirmedOnly === true && (stored === undefined || stored.applied.length === 0))
+  ) {
+    return 'clean';
+  }
+  await store.put({ ...rec, uploadedOpId: last.id });
+  return 'moved';
+}
+
+/** `settleForeignOpsInTx` in a transaction of its own (one doc). */
+export function settleForeignOps(
+  ctx: Ctx,
+  docId: string,
+  options: SettleOptions = {},
+): Promise<MarkSettle> {
+  ctx.alive();
+  return ctx.deps.store.tx(['ops', 'sync'], 'readwrite', (t) =>
+    settleForeignOpsInTx(t, docId, options),
+  );
 }
 
 // --- Id pool and counter (§3, §6.3) -----------------------------------------------------------

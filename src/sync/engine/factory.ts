@@ -56,7 +56,7 @@ import {
 } from './folders';
 import { pullChanges } from './pull';
 import { runPurges } from './purge';
-import { listDirtyDocs, pushDocs } from './push';
+import { listDirtyDocs, pendingLocalBytes, pushDocs, settleMarksAtStart } from './push';
 import { reconcile } from './reconcile';
 import {
   BLOB_GC_WAKE_KEY,
@@ -210,12 +210,16 @@ export function createSyncEngineInternal(
   let countsTimer: unknown = null;
   let followerTimer: unknown = null;
   const pushTimers = new Map<string, { readonly timer: unknown; readonly firstAt: number }>();
+  /** Docs with a local commit since the last 256 KB check (leader only, B11-fix ruling 9). */
+  const bytesCheckDocs = new Set<string>();
 
   // --- Cycle ---
   let cycleState: 'none' | 'queued' | 'running' = 'none';
   let rerun = false;
   let waiters: Deferred<undefined>[] = [];
   let bootstrapped = false;
+  /** The start pass of ruling 9 ran in this leadership (`settleMarksAtStart`). */
+  let marksSettled = false;
   let repairPending = false;
   let nextDelay: number | null = null;
   let hidePushPending = false;
@@ -596,21 +600,52 @@ export function createSyncEngineInternal(
     publish(false);
   }
 
-  /** Counts follow local commits at most once per `STATUS_REFRESH_MS`; 256 KB pending pushes now. */
+  /**
+   * The status refresh with the 256 KB check after it, never started during Pencil contact
+   * (B11-fix ruling 9): then it waits another `STATUS_REFRESH_MS`.
+   */
+  function refreshWhenQuiet(): void {
+    if (deps.scheduler.inContact) {
+      scheduleCountsRefresh();
+      return;
+    }
+    track(refreshCounts().then(checkPendingBytes));
+  }
+
+  /** Counts follow local commits at most once per `STATUS_REFRESH_MS`. */
   function scheduleCountsRefresh(): void {
     if (countsTimer !== null || disposed) {
       return;
     }
     countsTimer = deps.timers.setTimeout(() => {
       countsTimer = null;
-      track(
-        refreshCounts().then(() => {
-          if (leader && counts.pendingBytes >= PUSH_IMMEDIATE_BYTES) {
-            trigger();
-          }
-        }),
-      );
+      refreshWhenQuiet();
     }, STATUS_REFRESH_MS);
+  }
+
+  /**
+   * §6.2 "as soon as 256 KB are pending", per doc (B11-fix ruling 9): only docs with a local commit
+   * since the last check, reading only their local ops above the mark; on the leader, only when it
+   * can push, and never during contact (the rest waits for the next refresh).
+   */
+  async function checkPendingBytes(): Promise<void> {
+    if (!canCycle() || !deps.online.online() || !canWrite()) {
+      bytesCheckDocs.clear();
+      return;
+    }
+    for (const docId of [...bytesCheckDocs]) {
+      if (deps.scheduler.inContact) {
+        scheduleCountsRefresh();
+        return;
+      }
+      bytesCheckDocs.delete(docId);
+      if ((await pendingLocalBytes(ctx, docId)) >= PUSH_IMMEDIATE_BYTES) {
+        // The cycle pushes every dirty doc, so the docs not checked yet need no check.
+        bytesCheckDocs.clear();
+        trigger();
+        return;
+      }
+    }
   }
 
   function armFollowerTimer(): void {
@@ -618,7 +653,7 @@ export function createSyncEngineInternal(
     followerTimer = deps.timers.setTimeout(
       () => {
         followerTimer = null;
-        track(refreshCounts());
+        refreshWhenQuiet();
       },
       FOLLOWER_FALLBACK_POLL_INTERVALS * POLL_IDLE_MS + 1,
     );
@@ -717,6 +752,7 @@ export function createSyncEngineInternal(
         }
         leader = true;
         bootstrapped = false;
+        marksSettled = false;
         pullFirst = true;
         leaderMessage = null;
         followerTimer = clearTimer(followerTimer);
@@ -745,6 +781,7 @@ export function createSyncEngineInternal(
     }
     cancelWake();
     clearPushTimers();
+    bytesCheckDocs.clear();
     hideTimer = clearTimer(hideTimer);
     if (!leader) {
       flushWaiters();
@@ -945,6 +982,11 @@ export function createSyncEngineInternal(
   /** One sync cycle (ADR-0004 §6, §7, §9, §10). Every step is idempotent (S10). */
   async function cycle(): Promise<void> {
     ctx.forceRetry = repairPending;
+    if (!marksSettled) {
+      // Ruling 9: remote ops an older version or a stop left above the marks stop counting.
+      await settleMarksAtStart(ctx);
+      marksSettled = true;
+    }
     if (
       !bootstrapped ||
       ctx.folders.ids === null ||
@@ -1183,6 +1225,7 @@ export function createSyncEngineInternal(
     }
     const now = deps.clock.now();
     for (const docId of event.docIds) {
+      bytesCheckDocs.add(docId);
       const entry = pushTimers.get(docId);
       const firstAt = entry?.firstAt ?? now;
       if (entry !== undefined) {
@@ -1690,7 +1733,7 @@ export function createSyncEngineInternal(
       }
       wanted = true;
       void evaluate();
-      track(refreshCounts());
+      refreshWhenQuiet();
     },
     async stop() {
       wanted = false;
