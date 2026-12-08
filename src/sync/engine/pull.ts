@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
-import { CURRENT_SCHEMA, isDocId, isPurgeValid, libraryOf, parseDocId } from '@/model';
+import type { DocId } from '@/model';
+import { CURRENT_SCHEMA, isDocId, isPurgeValid, isTrashed, libraryOf, parseDocId } from '@/model';
 import type { SyncRecord } from '@/storage';
 import { emptySyncRecord } from '@/storage';
 import {
@@ -19,6 +20,7 @@ import { type ContainerHeader, verifyAndDecode } from '../format/container';
 import { scanAssets } from './blobs';
 import { type Ctx, hasLocalState, readDocSnapshot, sortDocIds, unionIds } from './context';
 import { byCreated, touchesActiveTree } from './folders';
+import { pageEntries } from './purge';
 import {
   advanceSV,
   type DocProblem,
@@ -337,11 +339,29 @@ export async function readLibraryView(ctx: Ctx): Promise<LibraryView> {
     });
     return {
       purged: new Set(entries.filter((e) => isPurgeValid(e)).map((e) => e.id)),
-      trashed: new Set(entries.filter((e) => e.deletedAt !== undefined).map((e) => e.id)),
+      // In Trash, not purged: a purge tombstone keeps `deletedAt` but is no longer in Trash.
+      trashed: new Set(entries.filter((e) => isTrashed(e)).map((e) => e.id)),
     };
   } finally {
     scratch.destroy();
   }
+}
+
+/**
+ * When this device last changed a notebook: the newest `lastLocalAt` of its `nb:` doc and every
+ * page doc it lists (the ADR-0004 §10 list; B11-fix ruling 5). `null` when it never did.
+ */
+async function lastNotebookEdit(ctx: Ctx, notebookId: string): Promise<number | null> {
+  const pages = (await pageEntries(ctx, notebookId)) ?? [];
+  let newest: number | null = null;
+  const docIds: DocId[] = [`nb:${notebookId}`, ...pages.map((page): DocId => `pg:${page.id}`)];
+  for (const docId of docIds) {
+    const at = await ctx.deps.docStore.lastLocalAt(docId);
+    if (at !== null && (newest === null || at.ms > newest)) {
+      newest = at.ms;
+    }
+  }
+  return newest;
 }
 
 async function notifyTrashedElsewhere(ctx: Ctx, before: LibraryView): Promise<void> {
@@ -355,8 +375,8 @@ async function notifyTrashedElsewhere(ctx: Ctx, before: LibraryView): Promise<vo
     if (before.trashed.has(notebookId) || ctx.notifiedTrash.has(notebookId)) {
       continue;
     }
-    const last = await ctx.deps.docStore.lastLocalAt(`nb:${notebookId}`);
-    if (last !== null && now - last.ms <= TRASHED_ELSEWHERE_WINDOW_MS) {
+    const last = await lastNotebookEdit(ctx, notebookId);
+    if (last !== null && now - last <= TRASHED_ELSEWHERE_WINDOW_MS) {
       ctx.notifiedTrash.add(notebookId);
       onEvent({ type: 'trashedElsewhere', notebookId });
     }

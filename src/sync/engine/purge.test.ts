@@ -31,6 +31,7 @@ installUnhandledRejectionGuard();
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
+const DAY = 24 * HOUR;
 
 /**
  * Purge reconciliation paths of ADR-0004 §10 that the invariant tests (D8) do not reach: orphaned
@@ -618,6 +619,63 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
         await sim.converge();
         expect(lateFiles()).toEqual([]);
         await expectSavedEverywhere(sim, notebookId, pageId);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
+  });
+
+  describe('"moved to Trash on another device" (B11-fix ruling 5)', () => {
+    it('is announced when this device lately wrote only on a page of the notebook (P2)', async () => {
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 9103,
+        prefix: 'b11-trashed-page',
+      });
+      try {
+        await sim.settle();
+        const [a, b] = [sim.device(0), sim.device(1)];
+        const { notebookId, pageId } = await createNotebook(a, 'Old Notebook');
+        await sim.converge();
+        // Ten days later b writes on the page; b never changed the notebook's `nb:` doc.
+        await sim.advance(10 * DAY);
+        await addStroke(b, pageId, 'today');
+        await sim.converge();
+        b.events.length = 0;
+        await trashNotebook(a, notebookId);
+        await sim.converge();
+        expect(b.events).toEqual([{ type: 'trashedElsewhere', notebookId }]);
+        // a moved it to Trash itself: nothing to announce there.
+        expect(a.events).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
+
+    it('is not announced for a notebook deleted forever while this device was offline (P2)', async () => {
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 9153,
+        prefix: 'b11-trashed-purged',
+      });
+      try {
+        await sim.settle();
+        const [a, b] = [sim.device(0), sim.device(1)];
+        const { notebookId, pageId } = await createNotebook(b, 'Purged Elsewhere');
+        await addStroke(b, pageId, 'before');
+        await sim.converge();
+        b.online.setOnline(false);
+        await trashNotebook(a, notebookId);
+        await purgeNotebook(sim, a, notebookId);
+        await sim.sync(0);
+        b.events.length = 0;
+        b.online.setOnline(true);
+        await sim.converge();
+        // b pulled a purge tombstone (`deletedAt` set, valid marker), not a notebook in Trash.
+        const entry = await entryOf(b, notebookId);
+        expect(entry !== undefined && isPurgeValid(entry)).toBe(true);
+        expect(b.events).toEqual([]);
+        expect(await localDocIds(sim, b)).not.toContain(notebookDocId(notebookId));
       } finally {
         await sim.dispose();
       }

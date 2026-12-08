@@ -80,7 +80,8 @@ export function libraryEntries(ctx: Ctx): Promise<NotebookEntry[] | null> {
   );
 }
 
-function pageEntries(ctx: Ctx, notebookId: string): Promise<PageEntry[] | null> {
+/** Every page entry of a stored notebook doc (trashed and purged ones too); `null` without one. */
+export function pageEntries(ctx: Ctx, notebookId: string): Promise<PageEntry[] | null> {
   return withScratch(ctx, `nb:${notebookId}`, (doc) =>
     notebookOf(doc, ctx.deps.model).pages.list({ includeTrashed: true, includePurged: true }),
   );
