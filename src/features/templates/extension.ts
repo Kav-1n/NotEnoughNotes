@@ -10,6 +10,7 @@ import type { PageAccessor } from '@/model';
 import type { DocStore } from '@/storage';
 import type { TemplatesErrorKey } from './editorRuntime';
 import { registerPageActions } from './actions';
+import { dismissActiveDefaultToast } from './operations';
 import { getActiveThumbnailService } from './runtime';
 import {
   attachTemplatesController,
@@ -64,8 +65,10 @@ export function createTemplatesExtensionFactory(
       ...(deps.onNotifyError ? { onNotifyError: deps.onNotifyError } : {}),
     });
 
-    // Track returnTarget lifecycle (Minor 8): once the jump target is reached, any subsequent
-    // page change clears the Back pill.
+    // Track returnTarget lifecycle (Ruling 5): once the jump target is reached, any subsequent
+    // current-page change (via engine's 'page' event, including hand scroll) clears the Back pill.
+    const currentEnginePageId = (): string | null =>
+      ctx.engine.getSnapshot('page').pageId ?? ctx.pages.currentId();
     let trackedReturnTarget: ReturnTarget | null = controller.getSnapshot().returnTarget;
     let returnTargetReached = false;
     const unsubController = controller.subscribe(() => {
@@ -73,7 +76,7 @@ export function createTemplatesExtensionFactory(
       if (next !== trackedReturnTarget) {
         trackedReturnTarget = next;
         returnTargetReached =
-          next?.targetPageId !== undefined && ctx.pages.currentId() === next.targetPageId;
+          next?.targetPageId !== undefined && currentEnginePageId() === next.targetPageId;
       }
     });
 
@@ -132,9 +135,9 @@ export function createTemplatesExtensionFactory(
 
     syncFreshness(true);
 
-    let lastPageId = ctx.pages.currentId();
-    const unsubPages = ctx.pages.subscribe(() => {
-      const nextPageId = ctx.pages.currentId();
+    let lastPageId = currentEnginePageId();
+    const unsubPageEvent = ctx.engine.subscribe('page', () => {
+      const nextPageId = currentEnginePageId();
       if (nextPageId !== lastPageId) {
         lastPageId = nextPageId;
         const rt = controller.getSnapshot().returnTarget;
@@ -147,6 +150,8 @@ export function createTemplatesExtensionFactory(
           }
         }
       }
+    });
+    const unsubPages = ctx.pages.subscribe(() => {
       syncFreshness(false);
       ctx.actions.changed();
     });
@@ -156,6 +161,7 @@ export function createTemplatesExtensionFactory(
 
     return {
       destroy(): void {
+        dismissActiveDefaultToast(ctx);
         for (const entry of observedPageAccessors.values()) {
           entry.unsub();
         }
@@ -163,6 +169,7 @@ export function createTemplatesExtensionFactory(
         pageFingerprints.clear();
         unsubController();
         unsubStatus();
+        unsubPageEvent();
         unsubPages();
         unsubActions();
         controller.destroy();

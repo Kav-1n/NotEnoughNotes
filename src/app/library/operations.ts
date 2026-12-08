@@ -71,19 +71,33 @@ export async function createNotebook(
       readonly mime?: unknown;
       readonly bytes?: unknown;
     };
-    const exists = await services.blobStore.has(tplRec.blob);
-    if (exists) {
-      customAsset = {
-        sha256: tplRec.blob,
-        mime: typeof tplRec.mime === 'string' && tplRec.mime.length > 0 ? tplRec.mime : 'image/png',
-        bytes:
-          typeof tplRec.bytes === 'number' && Number.isFinite(tplRec.bytes) && tplRec.bytes >= 0
-            ? tplRec.bytes
-            : 0,
-      };
+    const hasMime = typeof tplRec.mime === 'string' && tplRec.mime.length > 0;
+    const hasBytes =
+      typeof tplRec.bytes === 'number' && Number.isFinite(tplRec.bytes) && tplRec.bytes >= 0;
+    if (hasMime && hasBytes) {
+      const exists = await services.blobStore.has(tplRec.blob);
+      if (exists) {
+        customAsset = {
+          sha256: tplRec.blob,
+          mime: tplRec.mime as string,
+          bytes: tplRec.bytes as number,
+        };
+      } else {
+        effectiveDefaults = { ...input.defaults, template: { kind: 'lined' } };
+        showToast({ key: 'pages.customTemplateMissingFallback', tone: 'warning' });
+      }
     } else {
-      effectiveDefaults = { ...input.defaults, template: { kind: 'lined' } };
-      showToast({ key: 'pages.customTemplateMissingFallback', tone: 'warning' });
+      const stored = await services.blobStore.get(tplRec.blob);
+      if (stored) {
+        customAsset = {
+          sha256: tplRec.blob,
+          mime: hasMime ? (tplRec.mime as string) : stored.type || 'image/png',
+          bytes: hasBytes ? (tplRec.bytes as number) : stored.size,
+        };
+      } else {
+        effectiveDefaults = { ...input.defaults, template: { kind: 'lined' } };
+        showToast({ key: 'pages.customTemplateMissingFallback', tone: 'warning' });
+      }
     }
   }
 
