@@ -2,11 +2,10 @@ import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
+  BallpointPenGlyph,
   CalligraphyNibGlyph,
-  FocusModeGlyph,
   FountainPenGlyph,
   PartialEraserGlyph,
-  PencilOnlyGlyph,
   StrokeEraserGlyph,
   StudyTapeGlyph,
   ZoomWindowGlyph,
@@ -34,14 +33,13 @@ interface GlyphSpec {
 }
 
 const GLYPHS: readonly GlyphSpec[] = [
+  { file: 'ballpoint-pen', Component: BallpointPenGlyph },
   { file: 'fountain-pen', Component: FountainPenGlyph },
   { file: 'calligraphy-nib', Component: CalligraphyNibGlyph },
   { file: 'study-tape', Component: StudyTapeGlyph },
   { file: 'zoom-window', Component: ZoomWindowGlyph },
-  { file: 'pencil-only', Component: PencilOnlyGlyph },
   { file: 'stroke-eraser', Component: StrokeEraserGlyph },
   { file: 'partial-eraser', Component: PartialEraserGlyph },
-  { file: 'focus-mode', Component: FocusModeGlyph },
 ];
 
 const ALLOWED_ELEMENTS = new Set(['path', 'circle', 'rect']);

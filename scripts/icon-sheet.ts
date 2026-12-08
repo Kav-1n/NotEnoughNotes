@@ -11,6 +11,7 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(SCRIPT_DIR, '..');
 const GLYPHS_DIR = path.join(ROOT_DIR, 'docs', 'design', 'brand', 'glyphs');
 const PROPOSED_DIR = path.join(GLYPHS_DIR, 'proposed');
+const WITHDRAWN_DIR = path.join(GLYPHS_DIR, 'withdrawn');
 const DEFAULT_SHEETS_DIR = path.join(ROOT_DIR, 'docs', 'design', 'brand', 'sheets');
 
 // ============================================================================
@@ -366,6 +367,12 @@ function readGitSvg(baseCommit: string, name: string): string | null {
 }
 
 function readLocalSvg(dir: string, name: string): string {
+  for (const candidateDir of [dir, WITHDRAWN_DIR, GLYPHS_DIR]) {
+    const candidate = path.join(candidateDir, `${name}.svg`);
+    if (fs.existsSync(candidate)) {
+      return fs.readFileSync(candidate, 'utf-8');
+    }
+  }
   return fs.readFileSync(path.join(dir, `${name}.svg`), 'utf-8');
 }
 

@@ -118,7 +118,7 @@ function buildGalleryToolbarItems(activeTool: string): readonly ToolbarItem[] {
       id: 'preset1',
       slot: 'preset1',
       label: t('editor.toolBallpoint'),
-      icon: 'pencil',
+      icon: 'ballpoint-pen',
       menu: true,
     },
     { id: 'preset2', slot: 'preset2', label: t('editor.toolFountain'), icon: 'fountain-pen' },

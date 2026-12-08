@@ -208,7 +208,7 @@ function NotebookEditor({
                 : activeToolId === 'fountain'
                   ? 'fountain-pen'
                   : activeToolId === 'ballpoint'
-                    ? 'pencil'
+                    ? 'ballpoint-pen'
                     : 'pen';
   const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;
   const activeInkColor =

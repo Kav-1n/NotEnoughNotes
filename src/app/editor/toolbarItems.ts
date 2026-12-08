@@ -82,7 +82,7 @@ function presetIcon(preset: StoredPreset): IconName {
   const id = TOOL_CODE_TO_ID[preset.tool];
   if (id === 'fountain') return 'fountain-pen';
   if (id === 'highlighter') return 'highlighter';
-  if (id === 'ballpoint') return 'pencil';
+  if (id === 'ballpoint') return 'ballpoint-pen';
   return 'pen';
 }
 
@@ -123,7 +123,8 @@ export function toolbarItems(
     const fallback: IconName = slot === 'undo' ? 'undo-2' : slot === 'redo' ? 'redo-2' : 'pen';
     let icon: IconName = action.icon && isIconName(action.icon) ? action.icon : fallback;
     if (slot === 'pen') {
-      icon = penType === 'fountain' ? 'fountain-pen' : penType === 'ballpoint' ? 'pencil' : 'pen';
+      icon =
+        penType === 'fountain' ? 'fountain-pen' : penType === 'ballpoint' ? 'ballpoint-pen' : 'pen';
     } else if (slot === 'lasso' && selectionFiltersActive) {
       icon = 'lasso-select';
     }

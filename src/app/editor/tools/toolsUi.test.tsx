@@ -26,6 +26,7 @@ import { createFakeClock } from '@/test/data';
 import { ServicesProvider } from '@/app/services';
 import { createTestServices } from '@/test/services';
 import { OverlayHost } from '@/ui/overlays';
+import { Icon } from '@/ui/icons';
 import type { ToolbarItem } from '@/ui/toolbar';
 import {
   ColorPicker,
@@ -863,5 +864,43 @@ describe('B3-fix ToolsUiOverlay & RadialOverlay (rulings 4, 6, 8)', () => {
       installed.destroy();
       await handle.dispose();
     }
+  });
+
+  it('G1 ruling 9: ToolOptionsPopover uses ballpoint-pen for Ballpoint while preset Rename keeps Lucide pencil', () => {
+    const { container: ballpointExpected } = render(<Icon name="ballpoint-pen" size={16} />);
+    const ballpointInner = ballpointExpected.querySelector('svg')?.innerHTML;
+    expect(ballpointInner).toBeTruthy();
+
+    render(
+      <OverlayHost>
+        <ToolOptionsPopover
+          open
+          onClose={() => undefined}
+          anchorRect={{ left: 100, top: 60, right: 144, bottom: 104, width: 44, height: 44 }}
+          hand="right"
+          compact={false}
+          toolId="ballpoint"
+          snapshot={{ ...DEFAULT_TOOLS_STATE, penType: 'ballpoint' }}
+          snapEnabled={false}
+          onPenTypeChange={() => undefined}
+          onStyleChange={() => undefined}
+          onEraserChange={() => undefined}
+          onHighlighterStraightChange={() => undefined}
+          onShapeHoldSnapChange={() => undefined}
+          onShapeAngleLockChange={() => undefined}
+          onSavePreset={() => undefined}
+          onReorderPreset={() => undefined}
+          onDeletePreset={() => undefined}
+          onAddCustomColor={() => undefined}
+          onDeleteCustomColor={() => undefined}
+          onStartPipette={() => undefined}
+          onClearPage={() => undefined}
+          canClearPage={false}
+        />
+      </OverlayHost>,
+    );
+
+    const ballpointBtn = screen.getByRole('radio', { name: 'Ballpoint' });
+    expect(ballpointBtn.querySelector('svg')?.innerHTML).toBe(ballpointInner);
   });
 });

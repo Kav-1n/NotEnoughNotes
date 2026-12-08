@@ -25,6 +25,19 @@ function baseProps(
   };
 }
 
+export function BallpointPenGlyph({
+  size = 20,
+  strokeWidth = 1.75,
+  ...rest
+}: CustomGlyphProps): JSX.Element {
+  return (
+    <svg {...baseProps(size, strokeWidth, rest)}>
+      <path d="M17.5 4.5a2.12 2.12 0 0 1 3 3L9.5 18.5a2 2 0 0 1-.83.5l-4.55 2.5a.5.5 0 0 1-.62-.62L6 16.33a2 2 0 0 1 .5-.83Z" />
+      <path d="m16.5 5.5-2-2a1.41 1.41 0 0 0-2 0l-2 2" />
+    </svg>
+  );
+}
+
 export function FountainPenGlyph({
   size = 20,
   strokeWidth = 1.75,
@@ -82,21 +95,6 @@ export function ZoomWindowGlyph({
   );
 }
 
-export function PencilOnlyGlyph({
-  size = 20,
-  strokeWidth = 1.75,
-  ...rest
-}: CustomGlyphProps): JSX.Element {
-  return (
-    <svg {...baseProps(size, strokeWidth, rest)}>
-      <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
-      <path d="M16.5 10a2 2 0 0 1 4 0v4" />
-      <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
-      <path d="m13 12 8 8" />
-    </svg>
-  );
-}
-
 export function StrokeEraserGlyph({
   size = 20,
   strokeWidth = 1.75,
@@ -122,22 +120,6 @@ export function PartialEraserGlyph({
       <path d="m8.5 7 7.5 7.5" />
       <path d="M3 19.5h5" />
       <path d="M16 19.5h5" />
-    </svg>
-  );
-}
-
-export function FocusModeGlyph({
-  size = 20,
-  strokeWidth = 1.75,
-  ...rest
-}: CustomGlyphProps): JSX.Element {
-  return (
-    <svg {...baseProps(size, strokeWidth, rest)}>
-      <path d="M3 7V5a2 2 0 0 1 2-2h2" />
-      <path d="M17 3h2a2 2 0 0 1 2 2v2" />
-      <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
-      <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
-      <rect x="8" y="7" width="8" height="10" rx="2" />
     </svg>
   );
 }

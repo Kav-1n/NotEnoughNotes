@@ -48,8 +48,9 @@ Every icon name in the tables below was verified directly against `lucide-static
 ### 2.1 Writing & Canvas Tools
 | Function | Lucide Icon Name | React Component | Notes |
 |---|---|---|---|
-| **Ballpoint Pen** *(default)* | `pencil` | `<Pencil />` | Matches reference visual direction |
-| **Monoline / Gel Pen** | `pen` | `<Pen />` | Secondary pen preset |
+| **Rename (Edit Name)** | `pencil` | `<Pencil />` | Rename action only (Ballpoint uses custom `ballpoint-pen`) |
+| **Fineliner Pen** | `pen` | `<Pen />` | Monoline / fineliner pen type |
+| **Graphite Pencil** | `pencil-line` | `<PencilLine />` | Pressure/tilt graphite pencil (B3x) |
 | **Highlighter** | `highlighter` | `<Highlighter />` | Matches reference visual direction |
 | **Eraser** *(generic)* | `eraser` | `<Eraser />` | Matches reference; pair with custom `stroke-eraser` / `partial-eraser` in popover |
 | **Lasso (Freeform)** | `lasso` | `<Lasso />` | Matches reference visual direction |
@@ -99,6 +100,9 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Internal Note Link** | `link` / `external-link` | `<Link />` / `<ExternalLink />` | Cross-note hyperlinks & URLs |
 | **Show / Hide Layers or Tape** | `eye` / `eye-off` | `<Eye />` / `<EyeOff />` | Reveal all Study Tape covers |
 | **Present** | `presentation` | `<Presentation />` | Presentation mode toggle (More → Share) |
+| **Apple Pencil Only** | `pointer-off` | `<PointerOff />` | Role name `pencil-only` in `editorIcons.ts` (Kavin approved, 2026-12-08 15:06 UTC) |
+| **Enter Focus Mode** | `maximize` | `<Maximize />` | Role name `focus-mode` in `editorIcons.ts` (Kavin approved, 2026-12-08 15:06 UTC) |
+| **Exit Focus Mode** | `minimize` | `<Minimize />` | Default `FocusPuck` exit icon (Kavin approved, 2026-12-08 15:06 UTC) |
 
 ### 2.4 Library & Navigation
 | Function | Lucide Icon Name | React Component | Notes |
@@ -142,21 +146,20 @@ Every signed-in Google Drive sync state uses a **distinct icon shape** so narrow
 
 ## 3. Custom Glyphs (`docs/design/brand/glyphs/`)
 
-Eight domain-specific note-taking glyphs unavailable in Lucide are authored as original 24×24 SVGs matching Lucide's exact `1.75` stroke weight, `round` caps/joins, and `2px` optical inset:
+Seven domain-specific note-taking glyphs unavailable in Lucide are authored as original 24×24 SVGs matching Lucide's exact `1.75` stroke weight, `round` caps/joins, and `2px` optical inset (**Kavin approved, 2026-12-08 15:06 UTC**). Former custom `pencil-only` and `focus-mode` masters are archived under [`docs/design/brand/glyphs/withdrawn/`](./brand/glyphs/withdrawn/); those slots now render Lucide `pointer-off` and `maximize` (with `minimize` on `FocusPuck`).
 
 | File | Purpose | Visual Motif |
 |---|---|---|
+| [`ballpoint-pen.svg`](./brand/glyphs/ballpoint-pen.svg) | Ballpoint Pen *(default)* | Parallel 45° barrel (`x+y=22` and `x+y=28`) with Lucide-style conical tip and short attached pocket clip |
 | [`fountain-pen.svg`](./brand/glyphs/fountain-pen.svg) | Pressure-sensitive Fountain Pen | Faceted pointed nib angled 45° down-left with rounded collar (shared with `calligraphy-nib`), central ink slit, and `r=2` breather hole |
 | [`calligraphy-nib.svg`](./brand/glyphs/calligraphy-nib.svg) | Barrel-roll Calligraphy / Reed Nib | Tapered broad-edge nib angled 45° down-left sharing `fountain-pen`'s collar cap, with flared shoulders, central ink slit, and a rounded square-cut tip (`r=1` corners) |
 | [`study-tape.svg`](./brand/glyphs/study-tape.svg) | Active-Recall Study Tape | Horizontal masking tape strip with one deep 3-unit notch per end and one centered diagonal stripe |
 | [`zoom-window.svg`](./brand/glyphs/zoom-window.svg) | Magnified Auto-Advancing Zoom Box | Small top-left source box (`rx=1`) linked by a rounded elbow arrow to a wide magnified writing frame (`rx=1`) |
-| [`pencil-only.svg`](./brand/glyphs/pencil-only.svg) | Apple Pencil Only (Palm Rejection) | **Ships Lucide `pointer-off`** (ISC, already installed) — crossed-out pointing hand; custom drawing withdrawn (failed 16–20 px legibility twice; the row label "Apple Pencil only" carries the Pencil; `ICON_MAP` swap lands after B3) |
 | [`stroke-eraser.svg`](./brand/glyphs/stroke-eraser.svg) | Whole-Stroke Eraser Mode | Lucide-proportioned angled eraser resting directly on an intact full-width curved ink wave |
 | [`partial-eraser.svg`](./brand/glyphs/partial-eraser.svg) | Precision / Partial Eraser Mode | Lucide-proportioned angled eraser centered directly over an 8-unit open gap in a split horizontal stroke |
-| [`focus-mode.svg`](./brand/glyphs/focus-mode.svg) | 4-Finger / 1-Tap Focus Mode | Four `rx=2` corner expand brackets framing a clean, uncluttered portrait page (`rx=2`) |
 
 *Note: `fountain-pen.svg` and `calligraphy-nib.svg` intentionally share the exact same cap/collar path as a nib-family trait.*
-*Real-size review sheet (16/20/24 px, 1x & 2x, light & dark, alongside Lucide neighbours): [`docs/design/brand/sheets/G1-glyphs.html`](./brand/sheets/G1-glyphs.html).*
+*Real-size review sheet (16/20/24 px, 1x & 2x, light & dark, alongside Lucide neighbours — Kavin approved, 2026-12-08 15:06 UTC): [`docs/design/brand/sheets/G1-glyphs.html`](./brand/sheets/G1-glyphs.html).*
 
 ---
 

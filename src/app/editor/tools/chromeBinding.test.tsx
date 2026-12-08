@@ -1,6 +1,8 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Engine } from '@/engine';
+import type { ToolSettingsSnapshot } from '@/engine/types';
+import { TOOL } from '@/ink';
 import { createActionRegistry } from '@/engine/actions';
 import { INPUT_CONFIG } from '@/engine/input/config';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
@@ -174,5 +176,44 @@ describe('B3-fix ruling 6: EditorScreen chrome binding prop mapping', () => {
     expect(slots).toContain('eraser');
     expect(slots).toContain('shapes');
     expect(slots).toContain('undo');
+  });
+
+  it('G1 ruling 9: toolbarItems maps Ballpoint pen slot and Ballpoint preset to ballpoint-pen', () => {
+    const actions = createActionRegistry();
+    actions.register({
+      id: 'tool.select:pen',
+      group: 'tools',
+      title: 'Pen',
+      icon: 'pen',
+      enabled: () => true,
+      run: () => undefined,
+    });
+    actions.register({
+      id: 'preset.apply:1',
+      group: 'tools',
+      title: 'Preset 1',
+      icon: 'pen',
+      enabled: () => true,
+      run: () => undefined,
+    });
+    const res = toolbarItems(actions, {
+      mounted: true,
+      toolSettings: {
+        penType: 'ballpoint',
+        styles: {},
+        presets: [
+          {
+            id: 'p1',
+            tool: TOOL.ballpoint,
+            color: '#191820FF',
+            width: 2,
+            stabiliser: 0,
+            order: 'a0',
+          },
+        ],
+      } as unknown as ToolSettingsSnapshot,
+    });
+    expect(res.items.find((i) => i.slot === 'pen')?.icon).toBe('ballpoint-pen');
+    expect(res.items.find((i) => i.slot === 'preset1')?.icon).toBe('ballpoint-pen');
   });
 });

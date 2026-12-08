@@ -1044,4 +1044,15 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
       outside.remove();
     }
   });
+
+  it('G1 ruling 9: FocusPuck defaults to the Lucide minimize icon for Exit focus', () => {
+    const { container: puck } = render(<FocusPuck longPressMs={400} onRestore={() => undefined} />);
+    const { container: expected } = render(
+      <FocusPuck longPressMs={400} icon="minimize" onRestore={() => undefined} />,
+    );
+    const puckSvg = puck.querySelector('svg')?.innerHTML;
+    const expectedSvg = expected.querySelector('svg')?.innerHTML;
+    expect(puckSvg).toBeTruthy();
+    expect(puckSvg).toBe(expectedSvg);
+  });
 });
