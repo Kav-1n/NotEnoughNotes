@@ -147,3 +147,10 @@ All 34 keys carry `// src: docs/design/screens/01-library.md §3 · PRD LIB-5`:
 - **Final CI (2026-12-08):**
   - Merged `Kav1n/feat-notenoughnotes-ipad-app` (`9d186bd`, `vitest.config.ts` `isolate: true`) at merge commit `c14ac32` on top of `becd081`.
   - `ci-slot.sh -p 5893 -r "$PWD" -c 'timeout 2700 npm run ci'` (log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/b9b-smart-views-20261208-023805.log`): **ALL STAGES PASSED** in `888.84s` (`[1/9] format:check` 8.72s, `[2/9] lint` 42.42s, `[3/9] typecheck` 12.92s, `[4/9] tokens:check` 0.56s, `[5/9] test:coverage` 165.55s — `node: 717 ran, 0 skipped · jsdom: 145 ran, 0 skipped`, `[6/9] build` 3.76s, `[7/9] e2e` 649.88s — `274 passed, 6 skipped`, `[8/9] check:deps` 2.84s, `[9/9] audit` 2.18s).
+
+## Final round (2026-12-08)
+
+- **Integration merge (B9-fix3):** Merged `Kav1n/feat-notenoughnotes-ipad-app` at `730242f` (keeping both sides of all owner blocks); post-merge `vitest run src/app/library src/model src/app/router` passed 14/14 files (109/109 tests).
+- **Nit 1 (accepted named exception):** The coordinator accepted the `// region B9b` addition of `doc.getMap('smartViews')` to `getScopeForDoc('lib', doc)` in `src/model/history.ts` as a named exception outside B9b's original allowed paths so `NotebookHistory` tracks Smart Views for undo/redo.
+- **Nit 2 (`useLongPress.ts` click-suppression cleanup):** Scheduled `suppressClickRef.current = false` on `pointerup` and `pointercancel` via `setTimeout(0)` (cleared on unmount and next `pointerdown`), so a trailing click is still suppressed while a later keyboard Enter or click after lifting/sliding off the row navigates normally. Added test in `src/app/library/smartViews/useLongPress.test.tsx` (4/4 passed).
+- **Nit 3 (`SmartViewsSidebarSection` long-press jsdom test):** Added fake-timer 450 ms touch long-press test on a real `SmartViewsSidebarSection` row in `src/app/library/smartViews/SmartViews.test.tsx` (7/7 passed), verifying the row menu opens once and clicking does not navigate.

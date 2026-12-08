@@ -72,6 +72,7 @@ async function addNotebook(services: AppServices, title: string, starred = false
 
 afterEach(async () => {
   cleanup();
+  vi.useRealTimers();
   while (cleanups.length > 0) cleanups.pop()?.();
   for (const r of routers) r.dispose();
   routers = [];
@@ -336,5 +337,35 @@ describe('src/app/library/smartViews — [LIB-5]', () => {
       expect(router.current()).toEqual({ kind: 'view', viewId: 'sv-fail' });
       expect(getActiveToast()?.message).toBeTruthy();
     });
+  });
+
+  it('opens the row menu once on 450 ms touch long press on a SmartViewsSidebarSection row without navigating (Nit 3)', async () => {
+    cleanups.push(startLayoutObserver());
+    const { services, router } = await mount('#/');
+    services.library.doc.transact(() => {
+      services.library.accessor.smartViews.create({
+        id: 'sv-lp',
+        name: 'Long Press View',
+        starred: true,
+      });
+    }, 'local');
+
+    vi.useFakeTimers();
+    show(services, router);
+
+    const row = screen.getByRole('link', { name: /Long Press View/i });
+    fireEvent.pointerDown(row, { pointerId: 1, pointerType: 'touch', clientX: 40, clientY: 90 });
+    act(() => {
+      vi.advanceTimersByTime(450);
+    });
+
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+    expect(screen.getByRole('menuitem', { name: 'Edit filter…' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Rename…' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Delete…' })).toBeTruthy();
+
+    fireEvent.pointerUp(row, { pointerId: 1, pointerType: 'touch' });
+    fireEvent.click(row);
+    expect(router.current()).toEqual({ kind: 'library' });
   });
 });

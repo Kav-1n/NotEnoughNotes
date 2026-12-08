@@ -108,4 +108,24 @@ describe('useLongPress — [LIB-5] (B9b-fix R2)', () => {
     vi.advanceTimersByTime(500);
     expect(onLongPress).not.toHaveBeenCalled();
   });
+
+  it('clears click suppression after pointerup with no click so a later click or Enter navigates (Nit 2)', () => {
+    vi.useFakeTimers();
+    const onLongPress = vi.fn();
+    const onNavigate = vi.fn();
+    render(<Probe onLongPress={onLongPress} onNavigate={onNavigate} />);
+
+    const link = screen.getByRole('link', { name: 'Row' });
+    fireEvent.pointerDown(link, { pointerId: 1, pointerType: 'touch', clientX: 30, clientY: 40 });
+    vi.advanceTimersByTime(LONG_PRESS_DELAY_MS);
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+
+    // Finger lifts without a trailing click (e.g. slid off row)
+    fireEvent.pointerUp(link, { pointerId: 1, pointerType: 'touch' });
+    vi.advanceTimersByTime(0);
+
+    // Later keyboard Enter / click navigates normally
+    fireEvent.click(link);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
 });
