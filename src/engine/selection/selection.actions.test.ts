@@ -28,6 +28,8 @@ function makeEnv(opts: { readOnly?: boolean } = {}) {
   const deleted = new Set<string>();
   const order: string[] = [];
   let runs = 0;
+  let groupOpen = false;
+  const groups: { label: string; runs: number; ended: boolean }[] = [];
   const histRuns: string[] = [];
   const invoke = vi.fn();
   let readOnly = opts.readOnly === true;
@@ -94,7 +96,28 @@ function makeEnv(opts: { readOnly?: boolean } = {}) {
     },
     history: {
       subscribe: () => () => undefined,
-      busy: false,
+      get busy() {
+        return groupOpen;
+      },
+      group: (label: string) => {
+        groupOpen = true;
+        groups.push({ label, runs: 0, ended: false });
+        const g = must(groups[groups.length - 1]);
+        return {
+          run: <T>(fn: () => T): T => {
+            g.runs += 1;
+            return fn();
+          },
+          end: () => {
+            g.ended = true;
+            groupOpen = false;
+            return null;
+          },
+          cancel: () => {
+            groupOpen = false;
+          },
+        };
+      },
       run: (_l: string, _m: unknown, fn: () => void) => {
         histRuns.push(_l);
         fn();
@@ -126,6 +149,7 @@ function makeEnv(opts: { readOnly?: boolean } = {}) {
     registerAsset,
     runs: () => runs,
     histRuns,
+    groups,
     invoke,
     setReadOnly: (v: boolean) => {
       readOnly = v;
@@ -154,10 +178,21 @@ function setup() {
   };
   const setFilters = (f: { ink: boolean; text: boolean; images: boolean }) => {
     device.lassoFilters = f;
-    deviceSubs.forEach((cb) => { cb(); });
+    deviceSubs.forEach((cb) => {
+      cb();
+    });
+  };
+  const win = new EventTarget();
+  let current = 'p';
+  let pageList = ['p'];
+  const engineSubs = new Map<string, Set<() => void>>();
+  const fire = (topic: string): void => {
+    engineSubs.get(topic)?.forEach((cb) => {
+      cb();
+    });
   };
   const doc = Object.assign(new EventTarget(), {
-    defaultView: null,
+    defaultView: win,
     visibilityState: 'visible',
     querySelector: () => null,
   });
@@ -169,11 +204,20 @@ function setup() {
     selection: sel,
     strings: {},
     device,
-    engine: { subscribe: () => () => undefined, announce: () => undefined },
+    engine: {
+      subscribe: (topic: string, cb: () => void) => {
+        const set = engineSubs.get(topic) ?? new Set<() => void>();
+        set.add(cb);
+        engineSubs.set(topic, set);
+        return () => set.delete(cb);
+      },
+      announce: () => undefined,
+    },
     history: { busy: false },
     tools: { select, activeId: () => null },
     pages: {
-      currentId: () => 'p',
+      currentId: () => current,
+      list: () => pageList.map((id) => ({ id })),
       pageAt: (c: { x: number; y: number }) => ({ pageId: 'p', at: c }),
     },
     overlay: { element },
@@ -206,6 +250,14 @@ function setup() {
     announced,
     select,
     setFilters,
+    win,
+    fire,
+    setCurrent: (id: string) => {
+      current = id;
+    },
+    setPageCount: (n: number) => {
+      pageList = Array.from({ length: n }, (_, i) => `pg${String(i)}`);
+    },
     ext,
     run,
     enabled,
@@ -481,3 +533,111 @@ describe('pointer claims', () => {
     );
   });
 });
+
+describe('selection fix round (B3s-fix rulings 5, 8, 9, 11)', () => {
+  it('clears the selection when the current page changes to another page (8)', () => {
+    const t = setup();
+    t.pick(['a']);
+    t.setCurrent('q');
+    t.fire('page');
+    expect(t.sel.get().empty).toBe(true);
+  });
+
+  it('keeps the selection when the page snapshot fires without a page change (8)', () => {
+    const t = setup();
+    t.pick(['a']);
+    t.fire('page');
+    expect(t.sel.get().empty).toBe(false);
+  });
+
+  it('cancels the active claim and clears the selection on entering read-only (8)', () => {
+    const t = setup();
+    t.pick(['a']);
+    t.ctrl.setPhase('moveHere');
+    t.setReadOnly(true);
+    t.fire('status');
+    expect(t.sel.get().empty).toBe(true);
+    expect(t.ctrl.phase()).toBe('idle');
+  });
+
+  it('claims nothing in read-only (8)', () => {
+    const t = setup();
+    t.pick(['a']);
+    t.setReadOnly(true);
+    const claim = t.interceptor()?.({
+      pageId: 'p',
+      at: { x: 20, y: 20 },
+      client: { x: 20, y: 20 },
+      pointerType: 'pen',
+    } as unknown as ToolPointer);
+    expect(claim ?? null).toBeNull();
+  });
+
+  it('enables select-all only with selectable content and move-to-page with several pages (11)', () => {
+    const t = setup();
+    expect(t.enabled('edit.selectAll')).toBe(true);
+    t.strokes.clear();
+    expect(t.enabled('edit.selectAll')).toBe(false);
+    t.strokes.set('a', encodeStroke(stroke(0)));
+    t.pick(['a']);
+    expect(t.enabled('selection.moveToPage')).toBe(false);
+    t.setPageCount(2);
+    expect(t.enabled('selection.moveToPage')).toBe(true);
+  });
+
+  it('keeps Delete as a second shortcut for edit.delete (11)', () => {
+    const t = setup();
+    const keys = (t.get('edit.delete').shortcuts ?? []).map((k) => k.key);
+    expect(keys).toEqual(['Backspace', 'Delete']);
+  });
+
+  it('recolours pens only in a mixed selection and reweights pens only by quick-width index (5)', async () => {
+    const t = setup();
+    t.strokes.set('hl', encodeStroke(stroke(2, TOOL.highlighter)));
+    t.pick(['a', 'hl']);
+    const hlBefore = t.strokes.get('hl');
+    await t.run('selection.recolor', { color: '#FF0000FF' });
+    const pen = decodeStroke(must(t.strokes.get('a')));
+    expect(pen.ok && pen.stroke.style.color).toBe('#FF0000FF');
+    expect(t.strokes.get('hl')).toBe(hlBefore);
+    const runs0 = t.runs();
+    await t.run('selection.reweight', { index: 2 });
+    expect(t.runs()).toBe(runs0 + 1);
+    const w = decodeStroke(must(t.strokes.get('a')));
+    expect(w.ok && w.stroke.style.width).toBe(4);
+    expect(t.strokes.get('hl')).toBe(hlBefore);
+  });
+
+  it('coalesces held keyboard nudges into one history group ended by keyup (9)', async () => {
+    const t = setup();
+    t.pick(['a']);
+    const kb = { source: 'keyboard' } as unknown as ActionContext;
+    const nudge = get_(t, 'selection.nudge:right');
+    for (let i = 0; i < 4; i += 1) {
+      await nudge(kb);
+    }
+    expect(t.groups.length).toBe(1);
+    expect(must(t.groups[0]).runs).toBe(4);
+    expect(must(t.groups[0]).ended).toBe(false);
+    t.win.dispatchEvent(Object.assign(new Event('keyup'), { key: 'ArrowRight' }));
+    expect(must(t.groups[0]).ended).toBe(true);
+    await nudge(kb);
+    expect(t.groups.length).toBe(2);
+  });
+
+  it('ends the nudge group when another chord starts (9)', async () => {
+    const t = setup();
+    t.pick(['a']);
+    const kb = { source: 'keyboard' } as unknown as ActionContext;
+    await get_(t, 'selection.nudge:right')(kb);
+    await get_(t, 'selection.nudge:left')(kb);
+    expect(t.groups.length).toBe(2);
+    expect(must(t.groups[0]).ended).toBe(true);
+  });
+});
+
+function get_(t: ReturnType<typeof setup>, id: string): (c: ActionContext) => Promise<void> {
+  return async (c) => {
+    await (t.get(id).run as (c: ActionContext, a?: unknown) => unknown)(c, undefined);
+  };
+}

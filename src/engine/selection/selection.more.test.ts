@@ -338,3 +338,42 @@ describe('fast-check properties', () => {
     );
   });
 });
+
+describe('B3s-fix ruling 4: placement is clamped into the target page', () => {
+  async function pasteWith(
+    pageId: string,
+    place: { anchor: { x: number; y: number } | null; viewportAt: { x: number; y: number } | null },
+  ) {
+    const t = makeEnv();
+    const sel = createSelection(t.env).selection;
+    const ctrl = must(controllerFor(sel));
+    t.items.set('i1', {
+      id: 'i1',
+      kind: 'image',
+      frame: { x: 0, y: 0, w: 40, h: 40 },
+    } as unknown as ItemRecord);
+    sel.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['i1'] });
+    const strings = selectionStrings({} as never);
+    resetClipboard();
+    copySelection(t.env, ctrl, { strings, announce: vi.fn() });
+    const res = await pasteInternal(t.env, ctrl, { pageId, place, strings, announce: vi.fn() });
+    resetClipboard();
+    const id = must(res?.itemIds[0]);
+    return must(t.items.get(id)).frame;
+  }
+
+  it('keeps content inside the page when the anchor is near the corner', async () => {
+    const f = await pasteWith('p', { anchor: { x: 610, y: 790 }, viewportAt: null });
+    expect(f.x + f.w).toBeLessThanOrEqual(612);
+    expect(f.y + f.h).toBeLessThanOrEqual(792);
+    expect(f.x).toBeGreaterThanOrEqual(0);
+  });
+
+  it('centres on the viewport point of another page and falls back to the page centre', async () => {
+    const f = await pasteWith('q', { anchor: null, viewportAt: { x: 306, y: 396 } });
+    expect(f.x).toBeCloseTo(286, 5);
+    expect(f.y).toBeCloseTo(376, 5);
+    const g = await pasteWith('q', { anchor: null, viewportAt: null });
+    expect(g.x).toBeCloseTo(286, 5);
+  });
+});
