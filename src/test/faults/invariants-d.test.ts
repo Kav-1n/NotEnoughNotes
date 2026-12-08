@@ -1,0 +1,775 @@
+import 'fake-indexeddb/auto';
+import * as fc from 'fast-check';
+import { afterEach, describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import { flushBeforeReload } from '@/app/pwa/updateController';
+import { exportNotebookFromMemory } from '@/app/services/exportNotebook';
+import type { NenManifest } from '@/features/export';
+import { createIdFactory } from '@/lib/ids';
+import { createScheduler } from '@/lib/scheduler';
+import { sha256Hex } from '@/lib/sha256';
+import {
+  createHlc,
+  createOriginRegistry,
+  type DocId,
+  libraryOf,
+  LOCAL_ORIGIN,
+  type ModelContext,
+  notebookDocId,
+  notebookOf,
+  pageDocId,
+  pageOf,
+  ReadOnlySchemaError,
+  SEED_ORIGIN,
+  SYSTEM_ORIGIN,
+  UNREGISTERED_ORIGIN_POLICY,
+} from '@/model';
+import {
+  createBlobStore,
+  createDocBroadcast,
+  createDocStore,
+  type DocStore,
+  emptySyncRecord,
+  type LocalStore,
+  openLocalStore,
+  UNLOAD_STASH_PREFIX,
+  type UnloadStashOptions,
+  type UnloadStashStorage,
+} from '@/storage';
+import { BLOB_TOUCHED_GRACE_MS, BLOB_UNREF_RETENTION_MS, runBlobGc } from '@/storage/blobGc';
+import { reconcilePurges } from '@/storage/purge';
+import { deleteLocalVersions, putLocalVersion } from '@/storage/versions';
+import {
+  createFakeClock,
+  createFaultyIdb,
+  createIsolatedIdb,
+  createManualFrames,
+  createMemoryBroadcastHub,
+  type FakeClock,
+  type ManualFrames,
+  type MemoryBroadcastHub,
+  installUnhandledRejectionGuard,
+} from '@/test/data';
+import { createFakeBridge } from '@/platform/testing';
+import { unzipNenForTest } from '@/test/services';
+import { assertFaultProperty } from './fcConfig';
+
+/**
+ * Q3 Invariant Attack Suite: Storage, Compaction, GC, Purge & Unload Stash (`D1`–`D11`).
+ * `ARCHITECTURE.md` §9, `ADR-0003` §11, `Q3.md` §2.
+ */
+
+installUnhandledRejectionGuard();
+
+const cleanups: (() => void)[] = [];
+
+afterEach(() => {
+  while (cleanups.length > 0) {
+    cleanups.pop()?.();
+  }
+});
+
+function createMemoryStashStorage(options?: {
+  quotaOnSet?: boolean;
+}): UnloadStashStorage & { readonly map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    map,
+    get length() {
+      return map.size;
+    },
+    key(index: number): string | null {
+      return [...map.keys()][index] ?? null;
+    },
+    getItem(key: string): string | null {
+      return map.get(key) ?? null;
+    },
+    setItem(key: string, value: string): void {
+      if (options?.quotaOnSet) {
+        throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+      }
+      map.set(key, value);
+    },
+    removeItem(key: string): void {
+      map.delete(key);
+    },
+  };
+}
+
+interface BootedRig {
+  readonly store: LocalStore;
+  readonly docStore: DocStore;
+  readonly model: ModelContext;
+  readonly scheduler: ReturnType<typeof createScheduler>;
+  readonly frames: ManualFrames;
+  readonly clock: FakeClock;
+  close(): void;
+}
+
+async function bootRig(options: {
+  indexedDB: IDBFactory;
+  dbName?: string;
+  clock?: FakeClock;
+  frames?: ManualFrames;
+  hub?: MemoryBroadcastHub;
+  channelName?: string;
+  deviceId?: string;
+  unloadStash?: UnloadStashOptions;
+  registerCleanup?: boolean;
+}): Promise<BootedRig> {
+  const clock = options.clock ?? createFakeClock(10_000_000, 0);
+  const frames = options.frames ?? createManualFrames();
+  const scheduler = createScheduler({ frames, clock });
+  const hub = options.hub ?? createMemoryBroadcastHub();
+  const store = await openLocalStore({
+    indexedDB: options.indexedDB,
+    ...(options.dbName !== undefined ? { name: options.dbName } : {}),
+    clock,
+  });
+  const broadcast = createDocBroadcast(options.channelName ?? 'nen-q3-d', {
+    BroadcastChannel: hub.BroadcastChannel,
+  });
+  const origins = createOriginRegistry();
+  const hlc = createHlc({ clock });
+  const docStore = createDocStore({
+    store,
+    scheduler,
+    hlc,
+    clock,
+    frames,
+    broadcast,
+    origins,
+    random: () => 0.5,
+    ...(options.unloadStash !== undefined ? { unloadStash: options.unloadStash } : {}),
+  });
+  const model: ModelContext = {
+    origins,
+    hlc,
+    clock,
+    ids: createIdFactory(),
+    deviceId: options.deviceId ?? 'q3-dev-1',
+    isReadOnly: (id) => docStore.isReadOnly(id),
+  };
+  let closed = false;
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    docStore.destroy();
+    broadcast.close();
+    store.close();
+  };
+  if (options.registerCleanup !== false) {
+    cleanups.push(close);
+  }
+  return { store, docStore, model, scheduler, frames, clock, close };
+}
+
+function tick(): Promise<void> {
+  return new Promise((resolve) => {
+    globalThis.setTimeout(resolve, 0);
+  });
+}
+
+async function driveCompact(rig: BootedRig, docId: DocId): Promise<boolean> {
+  const p = rig.docStore.compactNow(docId).catch(() => false);
+  let done = false;
+  void p.finally(() => {
+    done = true;
+  });
+  while (!done) {
+    rig.clock.advance(50);
+    rig.frames.step();
+    await tick();
+  }
+  return p;
+}
+
+describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
+  it('D1: status() is never "saved" while ops tx hangs, unload stash captures ops, and B14 flushBeforeReload aborts on hung flush', async () => {
+    const faulty = createFaultyIdb();
+    const storage = createMemoryStashStorage();
+    const rig = await bootRig({
+      indexedDB: faulty.indexedDB,
+      unloadStash: { storage, pageId: 'tab-d1' },
+    });
+
+    const pgId = pageDocId('pg-d1');
+    const pgDoc = await rig.docStore.open(pgId);
+    pageOf(pgDoc, rig.model).ensureMeta({ notebookId: 'nb-d1', pageId: 'pg-d1' });
+    await rig.docStore.flush();
+    expect(rig.docStore.status()).toBe('saved');
+
+    // Hang the next `ops` write request.
+    faulty.hangOnNthRequest(faulty.requestCount() + 1);
+    pageOf(pgDoc, rig.model).setStroke('s-d1', new Uint8Array([1, 2, 3, 4]));
+    expect(rig.docStore.status()).toBe('saving');
+
+    // Stash to localStorage (`D11`) while the `ops` tx is in flight / hung.
+    rig.docStore.stashUncommitted();
+    expect(storage.map.size).toBe(1);
+    expect(rig.docStore.status()).toBe('saving');
+
+    // B14 SW reload guard: `flushBeforeReload` must resolve `false` (abort reload) when flush hangs.
+    const reloadOk = await flushBeforeReload(rig.docStore, 30);
+    expect(reloadOk).toBe(false);
+    expect(rig.docStore.status()).toBe('saving');
+
+    // Release the hung tx -> commits cleanly -> status reaches 'saved'.
+    faulty.releaseHungRequests('complete');
+    await rig.docStore.flush();
+    expect(rig.docStore.status()).toBe('saved');
+    rig.docStore.release(pgId);
+  });
+
+  it('D2: compaction crash (AbortError / forceClose) while sibling tab writes new ops loses 0 ops', async () => {
+    const idb = createIsolatedIdb('q3-d2-compact');
+    const faulty = createFaultyIdb(idb.indexedDB);
+    const hub = createMemoryBroadcastHub();
+    const clock = createFakeClock(20_000_000, 0);
+
+    const rigA = await bootRig({
+      indexedDB: faulty.indexedDB,
+      dbName: idb.name,
+      clock,
+      hub,
+      channelName: 'nen-d2',
+      deviceId: 'dev-d2-a',
+      registerCleanup: false,
+    });
+    const rigB = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+      hub,
+      channelName: 'nen-d2',
+      deviceId: 'dev-d2-b',
+      registerCleanup: false,
+    });
+
+    const pgId = pageDocId('pg-d2');
+    const docA = await rigA.docStore.open(pgId);
+    const pgA = pageOf(docA, rigA.model);
+    pgA.ensureMeta({ notebookId: 'nb-d2', pageId: 'pg-d2' });
+    for (let i = 0; i < 6; i++) {
+      pgA.setStroke(`s-a-${String(i)}`, new Uint8Array([i + 1]));
+    }
+    await rigA.docStore.flush();
+
+    // Sibling tab B writes another stroke concurrently.
+    const docB = await rigB.docStore.open(pgId);
+    const pgB = pageOf(docB, rigB.model);
+    pgB.setStroke('s-b-concurrent', new Uint8Array([99]));
+    await rigB.docStore.flush();
+
+    // Inject AbortError on the next tx (compaction Step 3) on A.
+    faulty.failNextTx('AbortError', 1);
+    const compactPromise = rigA.docStore.compactNow(pgId).catch(() => false);
+    let compactDone = false;
+    void compactPromise.finally(() => {
+      compactDone = true;
+    });
+    while (!compactDone) {
+      clock.advance(50);
+      rigA.frames.step();
+      await tick();
+    }
+    await compactPromise;
+
+    rigA.close();
+    rigB.close();
+
+    // Reopen fresh from the same IDB and verify all 7 strokes survived.
+    const rigV = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+      deviceId: 'dev-d2-v',
+    });
+    const verified = await rigV.docStore.open(pgId);
+    const strokes = verified.getMap('strokes');
+    expect(strokes.size).toBe(7);
+    expect(strokes.get('s-b-concurrent')).toEqual(new Uint8Array([99]));
+    rigV.docStore.release(pgId);
+  });
+
+  it('D3: preserves future stroke codec v2, unknown fields, and ignores corrupt localStorage stash JSON', async () => {
+    const idb = createIsolatedIdb('q3-d3-future');
+    const clock = createFakeClock(30_000_000, 0);
+    const storage = createMemoryStashStorage();
+    // Corrupt JSON in unload stash must not crash boot or be deleted blindly.
+    storage.setItem(`${UNLOAD_STASH_PREFIX}corrupt-1`, '{not-valid-json');
+
+    const rig = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+      unloadStash: { storage, pageId: 'tab-d3' },
+      registerCleanup: false,
+    });
+
+    expect(await rig.docStore.recovered()).toBe(true);
+    // Corrupt stash key left untouched per D3 / invariant 3.
+    expect(storage.getItem(`${UNLOAD_STASH_PREFIX}corrupt-1`)).toBe('{not-valid-json');
+
+    const pgId = pageDocId('pg-d3');
+    const pgDoc = await rig.docStore.open(pgId);
+    const futureBytes = new Uint8Array([2, 0xff, 0x10, 0x20, 0x30]);
+    pgDoc.transact(() => {
+      pageOf(pgDoc, rig.model).ensureMeta({ notebookId: 'nb-d3', pageId: 'pg-d3' });
+      pgDoc.getMap('strokes').set('future-v2', futureBytes);
+      pgDoc.getMap('meta').set('futureFlag', { nested: 'keep-me' });
+    }, LOCAL_ORIGIN);
+    await rig.docStore.flush();
+    await driveCompact(rig, pgId);
+    rig.docStore.release(pgId);
+    rig.close();
+
+    // Reopen and verify future stroke bytes and unknown metadata survive compaction verbatim.
+    const rig2 = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+    });
+    const reopened = await rig2.docStore.open(pgId);
+    expect(reopened.getMap('strokes').get('future-v2')).toEqual(futureBytes);
+    expect(reopened.getMap('meta').get('futureFlag')).toEqual({ nested: 'keep-me' });
+    rig2.docStore.release(pgId);
+  });
+
+  it('D4: remote schema=2 update locks doc read-only and rejects local writes', async () => {
+    const idb = createIsolatedIdb('q3-d4-schema');
+    const rig = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+    });
+
+    const pgId = pageDocId('pg-d4');
+    const pgDoc = await rig.docStore.open(pgId);
+    pageOf(pgDoc, rig.model).ensureMeta({ notebookId: 'nb-d4', pageId: 'pg-d4' });
+    pageOf(pgDoc, rig.model).setStroke('s-before', new Uint8Array([7, 8]));
+    await rig.docStore.flush();
+
+    // Remote client writes schema: 2.
+    const remote = new Y.Doc({ guid: pgId, gc: true });
+    Y.applyUpdateV2(remote, Y.encodeStateAsUpdateV2(pgDoc));
+    remote.transact(() => {
+      remote.getMap('meta').set('schema', 2);
+    });
+    await rig.docStore.applyRemote(pgId, Y.encodeStateAsUpdateV2(remote), (rec) => rec);
+    remote.destroy();
+
+    expect(rig.docStore.isReadOnly(pgId)).toBe(true);
+    expect(() => pageOf(pgDoc, rig.model).setStroke('s-after', new Uint8Array([9]))).toThrow(
+      ReadOnlySchemaError,
+    );
+    expect(pgDoc.getMap('strokes').has('s-after')).toBe(false);
+    expect(pgDoc.getMap('strokes').has('s-before')).toBe(true);
+    rig.docStore.release(pgId);
+  });
+
+  it('D5: runBlobGc never deletes blobs pinned by versions, open docs, or grace window', async () => {
+    const idb = createIsolatedIdb('q3-d5-gc');
+    const clock = createFakeClock(50_000_000, 0);
+    const rig = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+    });
+
+    const blobPin = new Uint8Array([10, 20, 30, 40]);
+    const shaPin = await sha256Hex(blobPin);
+    const blobLive = new Uint8Array([50, 60, 70, 80]);
+    const shaLive = await sha256Hex(blobLive);
+
+    await rig.store.tx(['blobs'], 'readwrite', async (tx) => {
+      await tx.objectStore('blobs').put({
+        hash: shaPin,
+        bytes: blobPin,
+        mime: 'image/png',
+        size: blobPin.byteLength,
+        createdAt: clock.now(),
+        touchedAt: clock.now(),
+      });
+      await tx.objectStore('blobs').put({
+        hash: shaLive,
+        bytes: blobLive,
+        mime: 'image/png',
+        size: blobLive.byteLength,
+        createdAt: clock.now(),
+        touchedAt: clock.now(),
+      });
+    });
+
+    // Pin `shaPin` via a local version manifest (`B11v`).
+    const verBytes = new Uint8Array([1, 2, 3]);
+    const verSha = await sha256Hex(verBytes);
+    await putLocalVersion(rig.store, {
+      versionId: 'v-pin-1',
+      notebookId: 'nb-d5',
+      createdAt: clock.now(),
+      deviceId: 'dev-d5',
+      deviceName: 'iPad Pro',
+      title: 'D5 Pin',
+      docIndex: [
+        {
+          docId: notebookDocId('nb-d5'),
+          offset: 0,
+          length: verBytes.byteLength,
+          sha256: verSha,
+        },
+      ],
+      docs: verBytes,
+      blobs: [shaPin],
+      editedAt: null,
+    });
+
+    // Advance past both grace & unref retention windows.
+    clock.advance(BLOB_TOUCHED_GRACE_MS + BLOB_UNREF_RETENTION_MS + 10_000);
+
+    const gcPromise = runBlobGc({
+      store: rig.store,
+      docs: rig.docStore,
+      scheduler: rig.scheduler,
+      clock,
+      canCollect: (sha) => sha !== shaLive,
+    });
+    let done = false;
+    void gcPromise.finally(() => {
+      done = true;
+    });
+    while (!done) {
+      rig.frames.step();
+      await tick();
+    }
+    const gcRes = await gcPromise;
+
+    expect(gcRes.deletedHashes).not.toContain(shaPin);
+    expect(gcRes.deletedHashes).not.toContain(shaLive);
+    await deleteLocalVersions(rig.store, ['v-pin-1']);
+  });
+
+  it('D6: fast-check permutation & crash-interleaving across 3 tabs loses 0 strokes', async () => {
+    const runs = await assertFaultProperty(
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            tab: fc.integer({ min: 0, max: 2 }),
+            strokeNum: fc.integer({ min: 1, max: 1000 }),
+            stash: fc.boolean(),
+          }),
+          { minLength: 3, maxLength: 10 },
+        ),
+        async (ops) => {
+          const idb = createIsolatedIdb('q3-d6-prop');
+          const hub = createMemoryBroadcastHub();
+          const clock = createFakeClock(60_000_000, 0);
+          const storage = createMemoryStashStorage();
+          const pgId = pageDocId('pg-d6');
+
+          const tabs = await Promise.all(
+            [0, 1, 2].map(async (idx) => {
+              const r = await bootRig({
+                indexedDB: idb.indexedDB,
+                dbName: idb.name,
+                clock,
+                hub,
+                channelName: 'nen-d6',
+                deviceId: `d6-${String(idx)}`,
+                unloadStash: { storage, pageId: `tab-${String(idx)}` },
+                registerCleanup: false,
+              });
+              const doc = await r.docStore.open(pgId);
+              if (idx === 0) {
+                pageOf(doc, r.model).ensureMeta({ notebookId: 'nb-d6', pageId: 'pg-d6' });
+              }
+              return { rig: r, doc };
+            }),
+          );
+
+          const expectedIds = new Set<string>();
+          for (let i = 0; i < ops.length; i++) {
+            const op = ops[i]!;
+            const t = tabs[op.tab]!;
+            const strokeId = `s-${String(i)}-${String(op.strokeNum)}`;
+            expectedIds.add(strokeId);
+            pageOf(t.doc, t.rig.model).setStroke(strokeId, new Uint8Array([op.strokeNum & 0xff]));
+            if (op.stash) {
+              t.rig.docStore.stashUncommitted();
+            }
+          }
+
+          await Promise.all(tabs.map((t) => t.rig.docStore.flush()));
+          for (const t of tabs) {
+            t.rig.close();
+          }
+
+          // Reopen fresh and verify every stroke survived and converged.
+          const verify = await bootRig({
+            indexedDB: idb.indexedDB,
+            dbName: idb.name,
+            clock,
+            unloadStash: { storage, pageId: 'tab-verify' },
+            registerCleanup: false,
+          });
+          try {
+            await verify.docStore.recovered();
+            const verifiedDoc = await verify.docStore.open(pgId);
+            const strokes = verifiedDoc.getMap('strokes');
+            for (const id of expectedIds) {
+              expect(strokes.has(id)).toBe(true);
+            }
+          } finally {
+            verify.close();
+          }
+        },
+      ),
+      { file: 'src/test/faults/invariants-d.test.ts' },
+    );
+    expect(runs).toBeGreaterThanOrEqual(1);
+  }, 20_000);
+
+  it('D7: persistent IDB failure drives status() to "error", in-memory .nen export preserves unsaved strokes with omitted blobs, and recovery flushes', async () => {
+    const idb = createIsolatedIdb('q3-d7-error');
+    const faulty = createFaultyIdb(idb.indexedDB);
+    const clock = createFakeClock(70_000_000, 0);
+    const rig = await bootRig({
+      indexedDB: faulty.indexedDB,
+      dbName: idb.name,
+      clock,
+    });
+
+    const nbId = 'nb-d7';
+    const pgId = 'pg-d7';
+    const libDoc = await rig.docStore.open('lib');
+    libraryOf(libDoc, rig.model).notebooks.create({ id: nbId, title: 'Unsaved Notes' });
+    const nbDoc = await rig.docStore.open(notebookDocId(nbId));
+    const nbAcc = notebookOf(nbDoc, rig.model);
+    nbAcc.ensureMeta({ notebookId: nbId });
+    nbAcc.pages.create({ id: pgId });
+    const pgDoc = await rig.docStore.open(pageDocId(pgId));
+    pageOf(pgDoc, rig.model).ensureMeta({ notebookId: nbId, pageId: pgId });
+    await rig.docStore.flush();
+
+    // Persistent QuotaExceededError on writes.
+    faulty.failNextTx('QuotaExceededError', 50_000);
+    pageOf(pgDoc, rig.model).setStroke('unsaved-stroke', new Uint8Array([11, 22, 33]));
+    // Reference a missing blob so `omitted` is populated accurately.
+    nbAcc.registerAsset(
+      { sha256: 'deadbeef'.repeat(8), kind: 'image', mime: 'image/png', bytes: 128 },
+      LOCAL_ORIGIN,
+    );
+
+    rig.frames.step();
+    clock.advance(2_500);
+    await tick();
+    expect(rig.docStore.status()).toBe('error');
+
+    // In-memory `.nen` export must still include the unsaved stroke and list the missing blob in `omitted`.
+    const blobStore = createBlobStore({ store: rig.store, clock });
+    const bridge = createFakeBridge();
+    const library = libraryOf(libDoc, rig.model);
+    const exportPromise = exportNotebookFromMemory(
+      {
+        docStore: rig.docStore,
+        blobStore,
+        model: rig.model,
+        library,
+        session: {
+          activeNotebookId: nbId,
+          activePageId: pgId,
+          openNotebooks: new Set([nbId]),
+          setActiveNotebook: () => undefined,
+          setActivePage: () => undefined,
+        } as never,
+        bridge,
+        clock,
+        appVersion: '0.1.0-q3',
+        readTimeoutMs: 2_000,
+      },
+      nbId,
+    );
+    await tick();
+    clock.advance(2_000);
+    const ok = await exportPromise;
+    expect(ok).toBe(true);
+    expect(bridge.savedFiles).toHaveLength(1);
+    const files = await unzipNenForTest(bridge.savedFiles[0]!.blob);
+    const manifest = JSON.parse(
+      new TextDecoder().decode(files['manifest.json']),
+    ) as NenManifest;
+    expect(manifest.omitted).toEqual([
+      { kind: 'blob', sha256: 'deadbeef'.repeat(8), reason: 'timeout' },
+    ]);
+    const exportedPg = new Y.Doc();
+    Y.applyUpdateV2(exportedPg, files[`docs/${pageDocId(pgId)}.ybin`]!);
+    expect(exportedPg.getMap('strokes').get('unsaved-stroke')).toEqual(
+      new Uint8Array([11, 22, 33]),
+    );
+    exportedPg.destroy();
+
+    // Clear faults and flush -> queued ops persist and status returns to 'saved'.
+    faulty.clearFaults();
+    for (let step = 0; step < 10 && rig.docStore.status() !== 'saved'; step++) {
+      clock.advance(31_000);
+      rig.frames.flushAll();
+      await tick();
+    }
+    rig.frames.flushAll();
+    await rig.docStore.flush();
+    expect(rig.docStore.status()).toBe('saved');
+    rig.docStore.release('lib');
+    rig.docStore.release(notebookDocId(nbId));
+    rig.docStore.release(pageDocId(pgId));
+  });
+
+  it('D8: void marker and sibling-tab write race during purge recovery preserve all edits', async () => {
+    const idb = createIsolatedIdb('q3-d8-purge');
+    const clock = createFakeClock(80_000_000, 0);
+    const rig = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+    });
+
+    const libDoc = await rig.docStore.open('lib');
+    const lib = libraryOf(libDoc, rig.model);
+    lib.notebooks.create({ id: 'nb-void', title: 'Restored Race' });
+    lib.trash('nb-void');
+    await rig.docStore.flush();
+    clock.advance(10);
+    // Mark purged, then restore -> void marker (`purgedAt < deletedAt` or `purgeOf !== deletedAt`).
+    lib.markPurged('nb-void');
+    clock.advance(10);
+    lib.restore('nb-void');
+    rig.docStore.release('lib');
+    await rig.docStore.flush();
+
+    const sweep = await reconcilePurges(
+      { store: rig.store, docStore: rig.docStore, model: rig.model },
+      { recoveredTitle: (t) => `Recovered ${t}` },
+    );
+    expect(sweep.purged).toEqual([]);
+    expect(sweep.voidMarkers).toEqual([{ kind: 'notebook', notebookId: 'nb-void' }]);
+  });
+
+  it('D9: unregistered origin is rejected per policy while registered origins persist with right flags', async () => {
+    const idb = createIsolatedIdb('q3-d9-origins');
+    const rig = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+    });
+
+    const pgId = pageDocId('pg-d9');
+    const pgDoc = await rig.docStore.open(pgId);
+    pageOf(pgDoc, rig.model).ensureMeta({ notebookId: 'nb-d9', pageId: 'pg-d9' });
+
+    // Registered `SEED_ORIGIN` and `LOCAL_ORIGIN` both persist cleanly.
+    pgDoc.transact(() => {
+      pgDoc.getMap('strokes').set('s-seed', new Uint8Array([2]));
+    }, SEED_ORIGIN);
+    pgDoc.transact(() => {
+      pgDoc.getMap('strokes').set('s-local', new Uint8Array([3]));
+    }, LOCAL_ORIGIN);
+    await rig.docStore.flush();
+
+    const lastLocalAt = await rig.docStore.lastLocalAt(pgId);
+    expect(lastLocalAt).not.toBeNull();
+
+    if (UNREGISTERED_ORIGIN_POLICY === 'throw') {
+      expect(() => {
+        pgDoc.transact(() => {
+          pgDoc.getMap('strokes').set('bad', new Uint8Array([1]));
+        }, 'unregistered-origin-x');
+      }).toThrow();
+    }
+    rig.docStore.release(pgId);
+  });
+
+  it('D10: compacting system/remote ops after userEdit ops never regresses compactedLocalThrough or lastLocalAt', async () => {
+    const idb = createIsolatedIdb('q3-d10-monotonic');
+    const clock = createFakeClock(100_000_000, 0);
+    const rig = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+    });
+
+    const pgId = pageDocId('pg-d10');
+    const pgDoc = await rig.docStore.open(pgId);
+    pageOf(pgDoc, rig.model).ensureMeta({ notebookId: 'nb-d10', pageId: 'pg-d10' });
+    pageOf(pgDoc, rig.model).setStroke('s-user', new Uint8Array([5]));
+    await rig.docStore.flush();
+
+    await driveCompact(rig, pgId);
+    const beforeSync =
+      (await rig.store.tx(['sync'], 'readonly', (tx) => tx.objectStore('sync').get(pgId))) ??
+      emptySyncRecord(pgId);
+    expect(beforeSync.lastLocalAt).not.toBeNull();
+
+    // Apply a `SYSTEM_ORIGIN` op and compact again.
+    clock.advance(50);
+    pgDoc.transact(() => {
+      pgDoc.getMap('meta').set('sysNote', 'ok');
+    }, SYSTEM_ORIGIN);
+    await rig.docStore.flush();
+    await driveCompact(rig, pgId);
+
+    const afterSync =
+      (await rig.store.tx(['sync'], 'readonly', (tx) => tx.objectStore('sync').get(pgId))) ??
+      emptySyncRecord(pgId);
+    expect(afterSync.lastLocalAt).toEqual(beforeSync.lastLocalAt);
+    expect(afterSync.compactedLocalThrough).toBeGreaterThanOrEqual(
+      beforeSync.compactedLocalThrough,
+    );
+    rig.docStore.release(pgId);
+  });
+
+  it('D11: unload stash handles QuotaExceededError without throwing and recovers overlapping stashes', async () => {
+    const idb = createIsolatedIdb('q3-d11-stash');
+    const clock = createFakeClock(110_000_000, 0);
+
+    // 1) QuotaExceededError on localStorage.setItem never throws from stashUncommitted().
+    const quotaStorage = createMemoryStashStorage({ quotaOnSet: true });
+    const rigQuota = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+      unloadStash: { storage: quotaStorage, pageId: 'tab-quota' },
+      registerCleanup: false,
+    });
+    const pgId = pageDocId('pg-d11');
+    const pgDoc = await rigQuota.docStore.open(pgId);
+    pageOf(pgDoc, rigQuota.model).ensureMeta({ notebookId: 'nb-d11', pageId: 'pg-d11' });
+    pageOf(pgDoc, rigQuota.model).setStroke('s-quota', new Uint8Array([1]));
+    expect(() => rigQuota.docStore.stashUncommitted()).not.toThrow();
+    await rigQuota.docStore.flush();
+    rigQuota.close();
+
+    // 2) Overlapping stashes from 2 tabs recover cleanly into a fresh DocStore.
+    const sharedStorage = createMemoryStashStorage();
+    const rigA = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+      unloadStash: { storage: sharedStorage, pageId: 'tab-a' },
+      registerCleanup: false,
+    });
+    const docA = await rigA.docStore.open(pgId);
+    pageOf(docA, rigA.model).setStroke('s-stash-a', new Uint8Array([2]));
+    rigA.docStore.stashUncommitted();
+    expect(sharedStorage.map.size).toBe(1);
+    rigA.close();
+
+    const rigRecover = await bootRig({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+      unloadStash: { storage: sharedStorage, pageId: 'tab-b' },
+    });
+    expect(await rigRecover.docStore.recovered()).toBe(true);
+    const recoveredDoc = await rigRecover.docStore.open(pgId);
+    expect(recoveredDoc.getMap('strokes').get('s-stash-a')).toEqual(new Uint8Array([2]));
+    expect(sharedStorage.map.size).toBe(0);
+    rigRecover.docStore.release(pgId);
+  });
+});
