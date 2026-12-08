@@ -71,6 +71,7 @@ export function resetSyncExtensions(): void {
   pdfBackupExporter.reset();
   versionHistoryEntry.reset();
   syncSettingsLink.reset();
+  backupExportEntry.reset(); // B11v
 }
 
 // B11v: the popover footer's Export backup (coordinator ruling, B11v Deliverable 4). Mirrors `versionHistoryEntry`.

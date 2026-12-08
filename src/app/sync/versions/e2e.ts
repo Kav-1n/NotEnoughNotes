@@ -130,6 +130,9 @@ export function installVersionsE2e(deps: VersionsE2eDeps): () => void {
           },
         },
         appVersion: readAppVersion(),
+        // As `runExport`: the `'backup'` idle blocker and the compaction-lane yields.
+        scheduler: services.scheduler,
+        idle: services.idle,
         now: () => services.clock.now(),
       });
       const [archive] = saved;
