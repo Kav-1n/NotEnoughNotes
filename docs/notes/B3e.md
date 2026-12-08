@@ -120,3 +120,73 @@ All four screenshots in `.shots/B3e/` were visually inspected:
 - [x] axe clean in both themes; reduced motion and transparency respected
 - [x] No custom glyphs drawn (uses Lucide `sticker` icon from `editorIcons.ts`)
 - [x] All required pre-review checks (`typecheck`, `lint`, Vitest, `build`, `check:dist`, `check:bundle`, Chromium ×2, WebKit ×1) pass at final commit
+
+
+---
+
+## Fix round 1 (2026-12-08, responding to `docs/notes/B3e-review.md` at `acb48bb`)
+
+Merged `Kav1n/train-9-stage` (`f4b7b4f`, bringing in `B11v` for E6; `C6a` `690c313` absent so deferred as instructed). Fixed **1 major, 7 minors, 6 nits, E6, and all missing E2E/axe/target test gaps**.
+
+### Summary of fixes & quoted failures on `acb48bb`
+
+1. **Issue 1 (major) — Stamp position on toolbar route & after scroll (`store.ts`, `extension.ts`, `ElementsPopover.tsx`, `elements.test.tsx`, `e2e/b3e-elements.spec.ts`):**
+   - Separated `anchorPoint` (popover placement) from `stampPoint` (set only when `actionCtx.source === 'menu'`). Updated `resolveStampTarget` to hit-test `ctx.pages.pageAt(overlayCentre)` first, falling back to `currentId()` page centre.
+   - Test: `src/app/editor/elements/elements.test.tsx` (`stamps at overlay centre on page 2 when opened from toolbar or without point, and at ctx.point when opened from menu (Issue 1)`) + `e2e/b3e-elements.spec.ts` (`[INK-10] stamps at visible viewport centre from toolbar, on page 2 after scrolling, and at context-menu point (Issue 1)`).
+   - Quoted failure on `acb48bb`: `AssertionError: expected [ 'p1' ] to deeply equal [ 'p2' ]` (at `elements.test.tsx:412`).
+2. **Issue 2 (minor) — Read-only `lib` or target page (`extension.ts`, `ElementsPopover.tsx`, `elements.test.tsx`):**
+   - Checked `ctx.model.isReadOnly('lib')` and `ctx.model.isReadOnly(pageDocId(targetPageId))` across `selection.saveAsElement`, `elements.stamp`, and Popover Save/Rename/Move/Delete/Stamp controls + guards.
+   - Test: `elements.test.tsx` (`disables Save, Rename, Move, Delete, and Stamp when lib or target page is read-only (Issue 2)`).
+   - Quoted failure on `acb48bb`: `AssertionError: expected true to be false // Object.is equality` (at `elements.test.tsx:458`).
+3. **Issue 3 (minor) — Tape-only lasso (`src/engine/elements/index.ts`, `extension.ts`, `SelectionActionBar.tsx`, `ElementsPopover.tsx`, `elements.test.tsx`):**
+   - Added `selectionHasSavableInk(page, strokeIds)` and wired it into `selection.saveAsElement.enabled()`, `SelectionActionBar.tsx`, and `ElementsPopover.tsx`.
+   - Test: `elements.test.tsx` (`disables Add to Elements for a tape-only lasso selection (Issue 3)`).
+   - Quoted failure on `acb48bb`: `AssertionError: expected true to be false // Object.is equality` (at `elements.test.tsx:484`).
+4. **Issue 4 (minor) — Reorder with tied order keys (`ElementsPopover.tsx`, `elements.test.tsx`):**
+   - When neighbours share an order key, rekeys the contiguous tied run with `ordersBetween(lo, hi, runLen)` so Move earlier/later always moves by exactly one step.
+   - Test: `elements.test.tsx` (`reorders by one step when order keys tie (Issue 4)`).
+   - Quoted failure on `acb48bb`: `AssertionError: expected [ 'W', 'X', 'Y', 'Z' ] to deeply equal [ 'W', 'X', 'Z', 'Y' ]` (at `elements.test.tsx:535`).
+5. **Issue 5 (minor) — Cancelled/rejected drag (`ElementsPopover.tsx`, `extension.ts`, `elements.test.tsx`):**
+   - Moved drag-to-stamp onto `dragover`/`drop` listeners on `ctx.overlay.element` with MIME `application/x-nen-element` set in `onDragStart`; removed stamping from `onDragEnd`.
+   - Test: `elements.test.tsx` (`does not stamp on a cancelled dragend, and shows feedback if stamp writes nothing (Issue 5, Nit 13)`).
+6. **Issue 6 (minor) — Surrogate-safe name clamp (`src/model/library.ts`, `src/model/accessors.test.ts`):**
+   - Dropped any trailing high surrogate (`0xD800–0xDBFF`) after slicing to `MAX_ELEMENT_NAME_LENGTH`.
+   - Test: `src/model/accessors.test.ts` (`clamps element name to 80 UTF-16 code units without splitting surrogate pairs (Issue 6)`).
+   - Quoted failure on `acb48bb`: `AssertionError: expected false to be true // Object.is equality` (at `accessors.test.ts:1436`, trailing `0xD83D`).
+7. **Issue 7 (minor) — Readable card names (`ElementsPopover.tsx`, `ElementsPopover.module.css`, `e2e/b3e-elements.spec.ts`):**
+   - Moved the 44×44 options button to `.menuCorner` (top-trailing corner) and gave `.cardName` its own full-width row below the thumbnail with 2-line clamp (`-webkit-line-clamp: 2`). Verified `"Element 1"` shows in full (`scrollWidth <= clientWidth + 1`) and 80-char name wraps cleanly at 320, 507, 1024, and 1366 pt in light & dark.
+8. **Issue 8 (minor) — Non-vacuous HLC test (`src/model/accessors.test.ts`):**
+   - Writes `meta` first, advances peer A's clock by 60 s before creating the element, and asserts `compareHlc(nextTs, created.createdAt) > 0`.
+9. **Nits 9–14:**
+   - **Nit 9:** Switched both property tests to shared `fcRuns(100)` (`NEN_FC_RUNS`) from `src/test/sync/arbitraries.ts` and randomized update delivery order with duplicates in `accessors.test.ts`.
+   - **Nit 10:** Removed redundant `ctx.announce` on save (toast already announces).
+   - **Nit 11:** Reworded skipped notice to `"Saved \"{name}\" to Elements. Ink and shapes only; other items were skipped."`.
+   - **Nit 12:** Removed unused `elements.skippedNonInkNotice`.
+   - **Nit 13:** Added `elements.stampFailedNotice` toast when `stampElement` writes nothing (e.g., all-corrupt strokes).
+   - **Nit 14:** Delete now shows an Undo toast (`editor.undo`) that restores the exact deleted record (`id`, `order`, `strokes`, `createdAt`) via `elements.importRecord`.
+10. **E6 — `.nenbackup` `mergeLibrary` (`src/model/library.ts`, `src/model/index.ts`, `src/features/export/backup/libMerge.ts`, `types.ts`, `importer.ts`, `elementsBackup.test.ts`):**
+    - Added cap-free `elements.importRecord(input, origin?)` in `// region B3e` of `src/model/library.ts` (skips existing ids and 0-stroke records; observes `createdAt` HLC; copies strokes byte-for-byte).
+    - Added the fourth block in `mergeLibrary` inside the same `LOCAL_ORIGIN` transaction: reads `scratch.elements.list()`, skips live id collisions and 0-stroke records, keeps backup order keys into an empty library or appends with `ordersBetween` after the live last key, and reports `elements` and `elementsSkipped` on `LibraryMergeResult` and `ImportNenBackupResult`. (Note per E6 item 7: copying plain fields drops unknown record keys on backup import.)
+    - Added `src/features/export/backup/elementsBackup.test.ts` covering tests (a)–(d).
+11. **E2E test gaps (`e2e/b3e-elements.spec.ts`):**
+    - Added axe audits on empty state, card menu, inline rename input, Sheet at 320 pt, and Popover at 1024 & 1366 pt (light & dark).
+    - Added 44×44 pt touch target checks on Close, Save selection, Original/Active color radios, element cards, and card options buttons.
+
+### Inspected screenshots (`.shots/b3e-fix1/`)
+
+All 8 screenshots were visually inspected:
+- `chromium-landscape-320-sheet-{light,dark}.png`: compact bottom Sheet at 320×667, clear header + 44×44 Close button, SegmentedControl, Save selection button, 2-col grid.
+- `chromium-landscape-507-popover-{light,dark}.png`, `chromium-landscape-1024-popover-{light,dark}.png`, `chromium-landscape-1366-popover-{light,dark}.png`: Popover at 507/1024/1366 pt, `"Element 1"` displayed in full with zero truncation, 80-char name wrapped cleanly to 2 lines, top-right corner ellipsis button, dark-adapted off-white thumbnails.
+
+### Fix round 1 check results
+
+- **Targeted Vitest (`--maxWorkers=2`, `src/model`, `src/engine/elements`, `src/app/editor/elements`, `src/app/editor/selection`, `src/features/export/backup`, `src/ui/strings`):** **PASS** (22 files, 249/249 tests, 12.75s).
+- **1,000-run property tests (`nice -n 10 env NEN_FC_RUNS=1000`):** **PASS** (2/2 in 3.55s: `2206 ms` 2-peer convergence with random permutation & duplicates, `1487 ms` extract+stamp geometry).
+- **ESLint on all B3e files:** **PASS** (0 errors, 0 warnings).
+- **`npm run typecheck` & full `npm run lint`:** 0 errors in any B3e or backup file. **Pre-existing non-B3e issue noted (not touched per scope rules):** after merging `Kav1n/train-9-stage` (`f4b7b4f`, which added 27 `B11v` keys to `en.ts`), `src/features/audio/service.test.ts:170-175` hits `TS2590: Expression produces a union type that is too complex to represent` on `ShowToastOptions` (even after moving all B3e toast keys out of `editor.ts` into `src/app/editor/elements/strings.ts`, leaving only 2 keys in `editor.ts`).
+- **`npm run build` / `npm run check:bundle` / `npm run check:dist`:**
+  - `check:dist`: **PASS** (324 files checked; CSP verified in `index.html`).
+  - `check:bundle`: **PASS** — Initial JS (library entry, gzip): **`190.5 KB`** (`<= 200.0 KB`), Editor chunk JS (gzip): **`186.7 KB`** (`<= 250.0 KB`), Precache raw total (320 files): **`6.15 MB`** (`<= 12.00 MB`), Lazy `ElementsPopover`: `9.41 KB` raw / `3.72 KB` gz.
+- **`npm run build:e2e` & Playwright `e2e/b3e-elements.spec.ts` (`E2E_PORT=5901 E2E_WORKERS=2`):**
+  - `chromium-landscape`: **PASS** (3/3, 23.6s).
+  - `webkit-landscape` (`nice -n 10`): **PASS** (3/3, 1.2m).

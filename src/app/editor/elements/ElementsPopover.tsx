@@ -21,7 +21,6 @@ import type { PaperMode } from '@/ink';
 import { orderBetween, ordersBetween, pageDocId, type ElementRecord } from '@/model';
 import type { WidthClass } from '@/app/layout';
 import { useServices } from '@/app/services/context';
-import { showToast } from '@/app/status';
 import {
   ContextMenu,
   EmptyState,
@@ -31,7 +30,6 @@ import {
   type WritingHand,
 } from '@/ui/overlays';
 import { Button, IconButton, SegmentedControl } from '@/ui/primitives';
-import { t } from '@/ui/strings';
 import { ELEMENT_DRAG_MIME } from './extension';
 import styles from './ElementsPopover.module.css';
 import {
@@ -41,7 +39,7 @@ import {
   useElementsUiState,
   type ElementColorMode,
 } from './store';
-import { elementsText } from './strings';
+import { elementsText, showElementsToast } from './strings';
 import { renderElementThumbnailCanvas } from './thumbnail';
 
 const POPOVER_CTX: ActionContext = { screen: 'editor', source: 'palette' };
@@ -209,7 +207,8 @@ export function ElementsPopover({
   const libReadOnly = services.model.isReadOnly('lib');
   const currentPageId = pageSnap.pageId;
   const pageReadOnly =
-    status.readOnly || (currentPageId !== null && services.model.isReadOnly(pageDocId(currentPageId)));
+    status.readOnly ||
+    (currentPageId !== null && services.model.isReadOnly(pageDocId(currentPageId)));
   const stampReadOnly = pageReadOnly || libReadOnly;
   const saveAction = services.actions.get('selection.saveAsElement');
   const canSaveSelection =
@@ -313,7 +312,7 @@ export function ElementsPopover({
     };
     services.library.accessor.elements.delete(el.id);
     // Nit 14: Undo toast restores the exact record (same id, order, strokes, createdAt).
-    showToast({
+    showElementsToast({
       key: 'elements.deletedAnnounce',
       params: { name: el.name },
       action: {
@@ -345,7 +344,7 @@ export function ElementsPopover({
             ? [
                 {
                   id: 'elements.stamp',
-                  label: t('elements.stamp'),
+                  label: elementsText('elements.stamp'),
                   icon: 'sticker' as const,
                   onSelect: () => {
                     handleStamp(openMenuEl.id);

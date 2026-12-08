@@ -159,18 +159,17 @@ function createMockEngineEnv(services: AppServices): MockEngineEnv {
   const setSelectionSpy = vi.fn();
   const overlayEl = document.createElement('div');
   let overlayRect = { left: 0, top: 0, width: 0, height: 0 };
-  overlayEl.getBoundingClientRect = () =>
-    ({
-      left: overlayRect.left,
-      top: overlayRect.top,
-      right: overlayRect.left + overlayRect.width,
-      bottom: overlayRect.top + overlayRect.height,
-      width: overlayRect.width,
-      height: overlayRect.height,
-      x: overlayRect.left,
-      y: overlayRect.top,
-      toJSON: () => ({}),
-    }) as DOMRect;
+  overlayEl.getBoundingClientRect = () => ({
+    left: overlayRect.left,
+    top: overlayRect.top,
+    right: overlayRect.left + overlayRect.width,
+    bottom: overlayRect.top + overlayRect.height,
+    width: overlayRect.width,
+    height: overlayRect.height,
+    x: overlayRect.left,
+    y: overlayRect.top,
+    toJSON: () => ({}),
+  });
   let cameraState = { pageId: 'p1', topPt: 0, xPt: 0, zoom: 1, fitWidth: true };
   let pageSnap = { index: 0, total: 2, pageId: cameraState.pageId };
   let pageAtImpl: (pt: { readonly x: number; readonly y: number }) => {
@@ -439,7 +438,7 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     ext.destroy();
   });
 
-  it('disables Save, Rename, Move, Delete, and Stamp when lib or target page is read-only (Issue 2)', async () => {
+  it('disables Save, Rename, Move, Delete, and Stamp when lib or target page is read-only (Issue 2)', () => {
     const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
     const saved = services.library.accessor.elements.create({
       name: 'RO Test',
@@ -491,7 +490,7 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     ext.destroy();
   });
 
-  it('reorders by one step when order keys tie (Issue 4)', async () => {
+  it('reorders by one step when order keys tie (Issue 4)', () => {
     const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
     services.library.accessor.elements.create({
       id: 'W',
@@ -533,17 +532,32 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     );
 
     // Initial order (ties broken by id): W, X, Y, Z
-    expect(services.library.accessor.elements.list().map((e) => e.id)).toEqual(['W', 'X', 'Y', 'Z']);
+    expect(services.library.accessor.elements.list().map((e) => e.id)).toEqual([
+      'W',
+      'X',
+      'Y',
+      'Z',
+    ]);
 
     // Move Z earlier -> W, X, Z, Y (exactly one step)
     fireEvent.click(screen.getByRole('button', { name: 'Options for Z' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Move earlier' }));
-    expect(services.library.accessor.elements.list().map((e) => e.id)).toEqual(['W', 'X', 'Z', 'Y']);
+    expect(services.library.accessor.elements.list().map((e) => e.id)).toEqual([
+      'W',
+      'X',
+      'Z',
+      'Y',
+    ]);
 
     // Move W later -> X, W, Z, Y (exactly one step)
     fireEvent.click(screen.getByRole('button', { name: 'Options for W' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Move later' }));
-    expect(services.library.accessor.elements.list().map((e) => e.id)).toEqual(['X', 'W', 'Z', 'Y']);
+    expect(services.library.accessor.elements.list().map((e) => e.id)).toEqual([
+      'X',
+      'W',
+      'Z',
+      'Y',
+    ]);
 
     ext.destroy();
   });

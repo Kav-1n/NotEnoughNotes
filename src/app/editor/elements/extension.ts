@@ -15,7 +15,6 @@ import {
 } from '@/engine/elements';
 import type { EngineExtension, EngineExtensionContext } from '@/engine/types';
 import { ElementLimitError, pageDocId, type LibraryAccessor } from '@/model';
-import { showToast } from '@/app/status';
 import { t } from '@/ui/strings';
 import {
   closeElementsPopover,
@@ -24,6 +23,7 @@ import {
   setLastStampSpot,
   type ElementColorMode,
 } from './store';
+import { elementsText, showElementsToast } from './strings';
 
 export const ELEMENT_DRAG_MIME = 'application/x-nen-element';
 
@@ -209,7 +209,7 @@ export function createElementsExtension(
       strokeIds: stamped.strokeIds,
       itemIds: [],
     });
-    ctx.announce(t('elements.stampedAnnounce', { name: element.name }));
+    ctx.announce(elementsText('elements.stampedAnnounce', { name: element.name }));
     return true;
   };
 
@@ -258,7 +258,7 @@ export function createElementsExtension(
             return;
           }
           const existingCount = library.elements.list().length;
-          const defaultName = t('elements.defaultName', { index: existingCount + 1 });
+          const defaultName = elementsText('elements.defaultName', { index: existingCount + 1 });
           const created = library.elements.create({
             name: defaultName,
             bounds: extracted.bounds,
@@ -274,13 +274,13 @@ export function createElementsExtension(
             },
           };
           if (extracted.skippedNonInk) {
-            showToast({
+            showElementsToast({
               key: 'elements.savedSkippedNonInkNotice',
               params: { name: created.name },
               action: renameAction,
             });
           } else {
-            showToast({
+            showElementsToast({
               key: 'elements.savedAnnounce',
               params: { name: created.name },
               action: renameAction,
@@ -288,7 +288,7 @@ export function createElementsExtension(
           }
         } catch (err) {
           if (err instanceof ElementLimitError) {
-            showToast({
+            showElementsToast({
               key:
                 err.kind === 'tooLarge' ? 'elements.tooLargeNotice' : 'elements.limitReachedNotice',
               tone: 'danger',
@@ -305,13 +305,13 @@ export function createElementsExtension(
     ctx.actions.register<StampElementArgs | undefined>({
       id: 'elements.stamp',
       group: 'edit',
-      title: t('elements.stamp'),
+      title: elementsText('elements.stamp'),
       icon: 'sticker',
       enabled: (actionCtx) => canStampCurrent(actionCtx.point),
       run: (actionCtx, args) => {
         const ok = stampElement(args, actionCtx.point);
         if (!ok) {
-          showToast({ key: 'elements.stampFailedNotice', tone: 'neutral' });
+          showElementsToast({ key: 'elements.stampFailedNotice', tone: 'neutral' });
         }
       },
     }),
@@ -332,7 +332,7 @@ export function createElementsExtension(
     const ok = stampElement({ elementId, point: { x: ev.clientX, y: ev.clientY } });
     closeElementsPopover();
     if (!ok) {
-      showToast({ key: 'elements.stampFailedNotice', tone: 'neutral' });
+      showElementsToast({ key: 'elements.stampFailedNotice', tone: 'neutral' });
     }
   };
   overlayEl.addEventListener('dragover', onDragOver);

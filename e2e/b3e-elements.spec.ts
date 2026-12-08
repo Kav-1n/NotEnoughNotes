@@ -220,7 +220,6 @@ test.describe('B3e — Elements (stickers)', () => {
     await page.getByRole('button', { name: 'Element 1', exact: true }).click();
     await expect.poll(() => strokeCount(page)).toBe(2);
 
-    const selBox = page.locator('[data-testid="selection-box"], [aria-label="Selection"]').first();
     const sel1 = await getSelectionSnap(page);
     expect(sel1.pageId).toBe(nb.pageIds[0]);
     expect(sel1.bounds).not.toBeNull();
@@ -228,7 +227,6 @@ test.describe('B3e — Elements (stickers)', () => {
     if (sel1.bounds) {
       expect(sel1.bounds.y).toBeGreaterThan(80);
     }
-    void selBox;
 
     // 2. Scroll to page 2 and stamp via toolbar: must land on page 2
     await invokeAction(page, 'page.next');
@@ -336,7 +334,10 @@ test.describe('B3e — Elements (stickers)', () => {
         // Issue 7: "Element 1" must show in full (no horizontal truncation)
         const nameEl = dialog.getByText('Element 1', { exact: true });
         await expect(nameEl).toBeVisible();
-        const fits = await nameEl.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+        const fits = await nameEl.evaluate(
+          (el: { readonly scrollWidth: number; readonly clientWidth: number }) =>
+            el.scrollWidth <= el.clientWidth + 1,
+        );
         expect(fits).toBe(true);
       }
     }

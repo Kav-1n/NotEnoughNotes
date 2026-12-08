@@ -645,26 +645,5 @@ export const editorStrings = {
   'editor.elements': 'Elements',
   // src: docs/task-specs/B3e.md §10
   'selection.addToElements': 'Add to Elements',
-  // src: docs/task-specs/B3e.md §10
-  'elements.stamp': 'Stamp',
-  // src: docs/task-specs/B3e.md §10
-  'elements.defaultName': 'Element {index}',
-  // src: docs/task-specs/B3e.md §E3 (Nit 11: covers text boxes, images, Study Tape, and undecodable strokes)
-  'elements.savedSkippedNonInkNotice':
-    'Saved "{name}" to Elements. Ink and shapes only; other items were skipped.',
-  // src: docs/task-specs/B3e.md §E2
-  'elements.limitReachedNotice': 'Elements is full. Delete an element to save a new one.',
-  // src: docs/task-specs/B3e.md §E2
-  'elements.tooLargeNotice': 'This selection is too big to save. Select fewer strokes.',
-  // src: docs/task-specs/B3e.md §E9
-  'elements.renameAction': 'Rename',
-  // src: docs/task-specs/B3e.md §10
-  'elements.savedAnnounce': 'Saved "{name}" to Elements',
-  // src: docs/task-specs/B3e.md §10
-  'elements.stampedAnnounce': 'Stamped "{name}"',
-  // src: docs/task-specs/B3e.md §10
-  'elements.deletedAnnounce': 'Deleted "{name}" from Elements',
-  // src: docs/notes/B3e-review.md Nit 13
-  'elements.stampFailedNotice': 'Could not stamp element on this page.',
   // endregion B3e
 } as const;
