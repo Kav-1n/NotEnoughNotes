@@ -386,6 +386,18 @@ real Web client shows: secretless exchange works, `oauth2.googleapis.com` answer
 works, and all of it works in an iPadOS 27 Home Screen app. A token relay server is **not** used unless the user
 explicitly approves hosting one.
 
+> Amended 2026-12-08 (coordinator, B11w SP1a): SP1a ran on Kavin's real Web application client in desktop Chrome 159
+> (commit `60f34aa`, report in `docs/notes/B11w.md` §SP1): 19 passed, 1 failed, 2 skipped, 1 info. The secretless
+> code + PKCE exchange failed: the token endpoint answered 400 `invalid_request`, "client_secret is missing." (readable
+> through CORS), and the DPoP variant failed the same way. **§13.3 is not adopted**; §13.1 stays the web design, and
+> SP1a confirmed it end to end: redirect sign-in with the token response, `prompt=none` renewal, revoke through CORS,
+> `interaction_required` from `prompt=none` after a revoke, and re-consent with the earlier `drive.file` files still
+> readable. Drive facts for §6 and §9: the `Date` response header is readable through CORS (B11 takes the clock skew
+> from it); the resumable session `Location` and the `Range` header of a 308 are readable; chunks after the first need
+> no `Authorization`; `Content-Range` of a 206 download is **not** readable, so code never depends on it; a second
+> create with one generated id answers 409 `fileIdInUse`; `sha256Checksum` comes back on create and on get; media
+> downloads stay on `www.googleapis.com`. SP1b (iPad Safari and the Home Screen app) is still open.
+
 - All three implement one `AuthProvider` interface (§15); the engine never knows which one it has.
 
 ### 14. Status and UI contract (`SYNC-3`)

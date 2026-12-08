@@ -566,7 +566,7 @@ describe('createOutlineBuilder', () => {
     expect(stroke.createdAt).toEqual(HLC);
   });
 
-  it('peek with nothing stored, an empty prediction or an unrenderable tool shows the stored ink', () => {
+  it('peek with nothing stored or an empty prediction shows the stored ink; the pencil draws (B1p)', () => {
     const b = createOutlineBuilder({
       tool: 1,
       style: style(),
@@ -579,17 +579,20 @@ describe('createOutlineBuilder', () => {
     expect(b.peek([]).points).toEqual(b.current().points);
     expect(b.peek([reading(NaN, 0, 9)]).points).toEqual(b.current().points);
 
+    // Tools 5 and 6 drew nothing before B1p; every valid tool renders now.
     const pencil = createOutlineBuilder({
       tool: 5,
       style: style(),
       pointerType: 'pen',
       twistSeen: false,
     });
-    pencil.push([reading(0, 0, 0), reading(30, 0, 8)]);
-    expect(pencil.peek([reading(40, 0, 16)]).points).toHaveLength(0);
     expect(pencil.current().points).toHaveLength(0);
+    expect(pencil.peek([]).points).toHaveLength(0);
+    pencil.push([reading(0, 0, 0), reading(30, 0, 8)]);
+    expect(pencil.peek([reading(40, 0, 16)]).points.length).toBeGreaterThan(0);
+    expect(pencil.current().bodyContours).toBe(1);
     const done = pencil.finish({ createdAt: HLC });
-    expect(done.outline.points).toHaveLength(0);
+    expect(done.outline).toEqual(outlineStroke(done.stroke));
     expect(done.stroke.tool).toBe(5);
   });
 

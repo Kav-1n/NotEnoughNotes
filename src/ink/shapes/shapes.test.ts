@@ -551,6 +551,24 @@ describe('[R1] every exported shapes function is safe on any finite input', () =
     expect(shapeVertices(line)).toEqual([]);
   });
 
+  it('[P8] a raw duration that overflows gives null; times spread as (acc / perimeter) · duration', () => {
+    // B1a review R2-2: t = [-1e308, 1e308] made the duration Infinity (NaN or ∞ times).
+    const huge = makeStroke({ x: [0, 30, 60], y: [0, 10, 0], t: [-1e308, 0, 1e308] });
+    const line: ShapeFit = { kind: SHAPE_KIND.line, params: [0, 0, 60, 0] };
+    expect(isValidShape(line)).toBe(true);
+    expect(shapeSamples(line, huge)).toBeNull();
+    const twoPoint = makeStroke({ x: [0, 60], y: [0, 0], t: [-1e308, 1e308] });
+    expect(shapeSamples(line, twoPoint)).toBeNull();
+    // A large finite duration stays finite and monotone, ending exactly at the duration.
+    const long = makeStroke({ x: [0, 60], y: [0, 0], t: [0, 1e308] });
+    const s = shapeSamples(line, long);
+    expect(s).not.toBeNull();
+    const t = Array.from(s?.samples.t ?? []);
+    expect(t.every((v) => Number.isFinite(v))).toBe(true);
+    expect(t.every((v, i) => i === 0 || v >= (t[i - 1] ?? 0))).toBe(true);
+    expect(t[t.length - 1]).toBe(1e308);
+  });
+
   it('bound cases: f32 overflow, just past the bound, exactly at it', () => {
     expectStepCap(); // the at-bound ellipses below need the cap
     // f32 overflow.
