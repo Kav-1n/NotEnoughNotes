@@ -94,6 +94,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         ...(input.ids !== undefined ? { ids: input.ids } : {}),
       }),
     )); // B2w
+  const firstRunModule = device.firstRun ? import('./onboarding/firstRun').catch(() => null) : null; // B13
 
   // Step 1 & Step 2 [B2w]: scheduler, origins, nen-docs broadcast, docStore, blobStore
   const servicesFoundation = beginAppServices({
@@ -219,19 +220,6 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   const syncComposition = await composeSyncLazily(services); // B11w: lazy chunk, awaited before the first render
   cleanups.push(syncComposition.bindPushOnHide()); // B11w: push on hide, its own line beside B2w's hidden flush
   cleanups.push(() => void syncComposition.dispose()); // B11w: stop, close the channel, dispose the handle
-  // region B13 onboarding
-  {
-    let onboardingDisposed = false;
-    let stopOnboarding: (() => void) | null = null;
-    void import('./onboarding/install').then(({ installOnboarding }) => {
-      if (!onboardingDisposed) stopOnboarding = installOnboarding(services, win);
-    });
-    cleanups.push(() => {
-      onboardingDisposed = true;
-      stopOnboarding?.();
-    });
-  }
-  // endregion B13 onboarding
   // B9
   cleanups.push(
     registerScreen('library', {
@@ -281,6 +269,21 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     return folders.some((folder) => folder.id === parent) ? (parent ?? null) : null;
   }); // B9
   router.start();
+  // region B13 onboarding
+  {
+    let onboardingDisposed = false;
+    let stopOnboarding: (() => void) | null = null;
+    void import('./onboarding/install')
+      .then(({ installOnboarding }) => {
+        if (!onboardingDisposed) stopOnboarding = installOnboarding(services, router, win);
+      })
+      .catch(() => undefined);
+    cleanups.push(() => {
+      onboardingDisposed = true;
+      stopOnboarding?.();
+    });
+  }
+  // endregion B13 onboarding
   const initialRoute = router.current();
   if (
     initialRoute.kind === 'editor' &&
@@ -288,22 +291,30 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   ) {
     router.navigate({ kind: 'library' }, { replace: true });
     announce(t('editor.notFound'));
-  } else if (device.firstRun) {
-    const { isE2eFirstRunSkipped, maybeAutoOpenWelcome } = await import('./onboarding/firstRun'); // B13
-    maybeAutoOpenWelcome(
-      {
-        firstRun: device.firstRun,
-        startHash,
-        initialRoute,
-        library: services.library.accessor,
-        device: services.device,
-        skipFirstRun: isE2eFirstRunSkipped(),
-      },
-      (route, opts) => {
-        router.navigate(route, opts);
-      },
-    );
+  // region B13 first run
+  } else if (firstRunModule !== null) {
+    const mod = await firstRunModule;
+    if (mod !== null) {
+      try {
+        mod.maybeAutoOpenWelcome(
+          {
+            firstRun: device.firstRun,
+            startHash,
+            initialRoute,
+            library: services.library.accessor,
+            device: services.device,
+            skipFirstRun: mod.isE2eFirstRunSkipped(),
+          },
+          (route, opts) => {
+            router.navigate(route, opts);
+          },
+        );
+      } catch {
+        // Stay on the Library if first-run auto-open throws.
+      }
+    }
   }
+  // endregion B13 first run
   servicesRuntime.bindRouter(router); // B2w
   cleanups.push(() => {
     router.dispose();

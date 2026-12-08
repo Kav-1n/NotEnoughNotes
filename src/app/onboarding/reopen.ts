@@ -20,6 +20,8 @@ export type ReopenWelcomeOutcome =
   | { readonly path: 'existingCopy'; readonly notebookId: string }
   | { readonly path: 'createdCopy'; readonly notebookId: string };
 
+let inFlightReopen: Promise<ReopenWelcomeOutcome> | null = null;
+
 /**
  * Reopens the Welcome notebook following R7's strict 4-step order (never re-creating
  * `WELCOME_NOTEBOOK_ID` itself, since Drive may hold a D8 purge marker for it):
@@ -27,12 +29,35 @@ export type ReopenWelcomeOutcome =
  * 2. `WELCOME_NOTEBOOK_ID` trashed → B9's `restoreTrashedNotebook`, then open;
  * 3. a live id in device key `onboarding.welcomeCopies` → open the newest;
  * 4. otherwise create a fresh copy with new ids and origin `local`, record it, drop dead ids, open.
+ *
+ * Single-flight at module level so a double tap never creates two copies (B13-fix ruling 7).
  */
-export async function reopenWelcome(
+export function reopenWelcome(
+  services: AppServices,
+  router: Pick<Router, 'navigate'>,
+): Promise<ReopenWelcomeOutcome> {
+  if (inFlightReopen !== null) {
+    return inFlightReopen;
+  }
+  const run = runReopenWelcome(services, router).finally(() => {
+    if (inFlightReopen === run) {
+      inFlightReopen = null;
+    }
+  });
+  inFlightReopen = run;
+  return run;
+}
+
+async function runReopenWelcome(
   services: AppServices,
   router: Pick<Router, 'navigate'>,
 ): Promise<ReopenWelcomeOutcome> {
   const { accessor } = services.library;
+
+  // Clear onboarding.completed so the Welcome overlay shows again on reopen (B13-fix ruling 11).
+  if (services.device.get('onboarding.completed')) {
+    await services.device.set('onboarding.completed', false);
+  }
 
   // 1 & 2: check the canonical seeded Welcome notebook
   const seeded = accessor.notebooks.get(WELCOME_NOTEBOOK_ID);
@@ -91,6 +116,10 @@ export async function reopenWelcome(
     [p3DocId, p3Doc],
   ]);
 
+  // Record the new copy id before populating (appending to liveCopies) so a mid-populate throw
+  // never leaves an untracked notebook (B13-fix ruling 7).
+  await services.device.set('onboarding.welcomeCopies', [...liveCopies, newNotebookId]);
+
   try {
     populateWelcomeNotebook({
       notebookId: newNotebookId,
@@ -114,7 +143,6 @@ export async function reopenWelcome(
     }
   }
 
-  await services.device.set('onboarding.welcomeCopies', [newNotebookId]);
   router.navigate({ kind: 'editor', notebookId: newNotebookId });
   return { path: 'createdCopy', notebookId: newNotebookId };
 }

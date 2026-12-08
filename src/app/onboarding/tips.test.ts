@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTestServices } from '@/test/services';
 import { registerTipDispatcher } from '../editor/hud/fingerDrawTip';
+import { createIdleGate, IDLE_QUIET_MS } from '../pwa/idleGate';
 import { createTipScheduler } from './tips';
 
 describe('[ONB-2] Contextual one-time tips scheduler', () => {
@@ -160,6 +161,122 @@ describe('[ONB-2] Contextual one-time tips scheduler', () => {
     } finally {
       unreg();
       scheduler.dispose();
+      await handle.dispose();
+    }
+  });
+
+  it('M11: a tip queued while busy, then tips.enabled turned off before idle, shows nothing', async () => {
+    const handle = await createTestServices();
+    const showToast = vi.fn(() => () => undefined);
+    const scheduler = createTipScheduler({
+      idle: handle.services.idle,
+      device: handle.services.device,
+      actions: handle.services.actions,
+      showToast,
+    });
+
+    try {
+      handle.idle.setIdle(false);
+      scheduler.recordHardwareKeypress();
+      expect(showToast).not.toHaveBeenCalled();
+
+      await handle.services.device.set('tips.enabled', false);
+      handle.idle.setIdle(true);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(showToast).not.toHaveBeenCalled();
+    } finally {
+      scheduler.dispose();
+      await handle.dispose();
+    }
+  });
+
+  it('M11: never shows within 150 ms of a contact', async () => {
+    const handle = await createTestServices();
+    const showToast = vi.fn(() => () => undefined);
+    const listeners = new Set<() => void>();
+    let inContact = false;
+    const schedulerStub = {
+      get inContact(): boolean {
+        return inContact;
+      },
+      subscribe: (cb: () => void) => {
+        listeners.add(cb);
+        return () => {
+          listeners.delete(cb);
+        };
+      },
+    };
+    vi.useFakeTimers();
+    const gate = createIdleGate({
+      scheduler: schedulerStub,
+      docStore: handle.services.docStore,
+    });
+    const tipScheduler = createTipScheduler({
+      idle: gate,
+      device: handle.services.device,
+      actions: handle.services.actions,
+      showToast,
+    });
+
+    try {
+      inContact = true;
+      for (const cb of listeners) cb();
+      tipScheduler.recordHardwareKeypress();
+      expect(showToast).not.toHaveBeenCalled();
+
+      // Contact lifts: 150 ms quiet window starts
+      inContact = false;
+      for (const cb of listeners) cb();
+
+      // At 100 ms (< 150 ms), still not shown
+      await vi.advanceTimersByTimeAsync(IDLE_QUIET_MS - 50);
+      expect(showToast).not.toHaveBeenCalled();
+
+      // Past 150 ms quiet window, tip shows
+      await vi.advanceTimersByTimeAsync(60);
+      expect(showToast).toHaveBeenCalledTimes(1);
+    } finally {
+      tipScheduler.dispose();
+      gate.dispose();
+      vi.useRealTimers();
+      await handle.dispose();
+    }
+  });
+
+  it('Ruling 17: a head tip blocked by Focus mode does not hold back an allowed tip behind it', async () => {
+    const handle = await createTestServices();
+    const showToast = vi.fn(() => () => undefined);
+    const unregFocus = handle.services.actions.register({
+      id: 'view.focusToggle',
+      title: 'Focus mode',
+      group: 'view',
+      enabled: () => true,
+      checked: () => true,
+      run: () => undefined,
+    });
+    const scheduler = createTipScheduler({
+      idle: handle.services.idle,
+      device: handle.services.device,
+      actions: handle.services.actions,
+      showToast,
+    });
+
+    try {
+      handle.idle.setIdle(false);
+      scheduler.show({ id: 'tipUndo' });
+      scheduler.show({ id: 'tipFocus', allowInFocus: true });
+
+      handle.idle.setIdle(true);
+      await vi.waitFor(() => {
+        expect(showToast).toHaveBeenCalledTimes(1);
+      });
+      expect(showToast).toHaveBeenCalledWith(
+        expect.objectContaining({ key: 'onboarding.tipFocus' }),
+      );
+    } finally {
+      scheduler.dispose();
+      unregFocus();
       await handle.dispose();
     }
   });

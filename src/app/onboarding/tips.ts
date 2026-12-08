@@ -38,6 +38,7 @@ export interface TipRequest {
     readonly key: StringKeyWithoutParams;
     readonly run: () => void;
   };
+  readonly allowInFocus?: boolean;
   readonly onShown?: () => void;
 }
 
@@ -93,12 +94,12 @@ export function createTipScheduler(deps: TipSchedulerDeps): TipScheduler {
     return deps.device.get('tips.shown').includes(id);
   }
 
-  function isEligible(id: TipId): boolean {
+  function isEligible(request: TipRequest): boolean {
     if (disposed) return false;
     if (shownInSession) return false;
     if (!deps.device.get('tips.enabled')) return false;
-    if (isAlreadyShown(id)) return false;
-    if (isFocusMode()) return false;
+    if (isAlreadyShown(request.id)) return false;
+    if (request.allowInFocus !== true && isFocusMode()) return false;
     return true;
   }
 
@@ -109,68 +110,66 @@ export function createTipScheduler(deps: TipSchedulerDeps): TipScheduler {
       return;
     }
 
-    // Drop any queued tips that are no longer eligible (e.g. already shown or tips disabled)
     while (pendingQueue.length > 0) {
-      const head = pendingQueue[0];
-      if (head === undefined) break;
-      if (!deps.device.get('tips.enabled') || isAlreadyShown(head.id)) {
+      const next = pendingQueue[0];
+      if (next === undefined) return;
+
+      if (!deps.device.get('tips.enabled') || isAlreadyShown(next.id)) {
         pendingQueue.shift();
-        pendingIds.delete(head.id);
+        pendingIds.delete(next.id);
         continue;
       }
-      break;
-    }
 
-    const next = pendingQueue[0];
-    if (!next) return;
-
-    if (!deps.idle.isIdle()) {
-      if (waitingController === null) {
-        waitingController = new AbortController();
-        const ctrl = waitingController;
-        void deps.idle.whenIdle(ctrl.signal).then(
-          () => {
-            if (waitingController === ctrl) {
-              waitingController = null;
-            }
-            drainQueue();
-          },
-          () => {
-            if (waitingController === ctrl) {
-              waitingController = null;
-            }
-          },
-        );
+      if (!deps.idle.isIdle()) {
+        if (waitingController === null) {
+          waitingController = new AbortController();
+          const ctrl = waitingController;
+          void deps.idle.whenIdle(ctrl.signal).then(
+            () => {
+              if (waitingController === ctrl) {
+                waitingController = null;
+              }
+              drainQueue();
+            },
+            () => {
+              if (waitingController === ctrl) {
+                waitingController = null;
+              }
+            },
+          );
+        }
+        return;
       }
-      return;
-    }
 
-    if (!isEligible(next.id)) {
+      if (!isEligible(next)) {
+        // Blocked by Focus mode: drop this head tip and keep checking later queued tips (B13-fix ruling 17).
+        pendingQueue.shift();
+        pendingIds.delete(next.id);
+        continue;
+      }
+
       pendingQueue.shift();
       pendingIds.delete(next.id);
+      shownInSession = true;
+
+      const currentShown = deps.device.get('tips.shown');
+      if (!currentShown.includes(next.id)) {
+        void deps.device.set('tips.shown', [...currentShown, next.id]);
+      }
+      next.onShown?.();
+
+      const key = next.key ?? TIP_STRING_KEYS[next.id];
+      deps.showToast({
+        key,
+        icon: 'sparkles',
+        ...(next.action !== undefined ? { action: next.action } : {}),
+      });
+
+      // At most one tip per session start; discard remaining queued tips for this session.
+      pendingQueue.length = 0;
+      pendingIds.clear();
       return;
     }
-
-    pendingQueue.shift();
-    pendingIds.delete(next.id);
-    shownInSession = true;
-
-    const currentShown = deps.device.get('tips.shown');
-    if (!currentShown.includes(next.id)) {
-      void deps.device.set('tips.shown', [...currentShown, next.id]);
-    }
-    next.onShown?.();
-
-    const key = next.key ?? TIP_STRING_KEYS[next.id];
-    deps.showToast({
-      key,
-      icon: 'sparkles',
-      ...(next.action !== undefined ? { action: next.action } : {}),
-    });
-
-    // At most one tip per session start; discard remaining queued tips for this session.
-    pendingQueue.length = 0;
-    pendingIds.clear();
   }
 
   function show(request: TipRequest): void {

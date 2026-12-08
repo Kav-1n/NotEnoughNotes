@@ -396,4 +396,46 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
       await handle.dispose();
     }
   });
+
+  it('Ruling 7: two concurrent reopenWelcome calls after a purge leave exactly one tracked copy', async () => {
+    const handle = await createTestServices();
+    const navigate = vi.fn();
+    try {
+      const [r1, r2] = await Promise.all([
+        reopenWelcome(handle.services, { navigate }),
+        reopenWelcome(handle.services, { navigate }),
+      ]);
+      expect(r1.notebookId).toBe(r2.notebookId);
+      const liveNotebooks = handle.services.library.accessor.notebooks
+        .list()
+        .filter((nb) => !isTrashed(nb));
+      expect(liveNotebooks.length).toBe(1);
+      expect(handle.services.device.get('onboarding.welcomeCopies')).toEqual([r1.notebookId]);
+    } finally {
+      await handle.dispose();
+    }
+  });
+
+  it('Ruling 7: a throw mid-populate leaves the copy tracked in welcomeCopies (or absent)', async () => {
+    const handle = await createTestServices();
+    const navigate = vi.fn();
+    const origFlush = handle.services.docStore.flush.bind(handle.services.docStore);
+    const flushSpy = vi
+      .spyOn(handle.services.docStore, 'flush')
+      .mockRejectedValueOnce(new Error('disk full'));
+    try {
+      await expect(reopenWelcome(handle.services, { navigate })).rejects.toThrow('disk full');
+      const liveNotebooks = handle.services.library.accessor.notebooks
+        .list()
+        .filter((nb) => !isTrashed(nb));
+      const tracked = handle.services.device.get('onboarding.welcomeCopies');
+      for (const nb of liveNotebooks) {
+        expect(tracked).toContain(nb.id);
+      }
+      flushSpy.mockImplementation(origFlush);
+    } finally {
+      flushSpy.mockRestore();
+      await handle.dispose();
+    }
+  });
 });

@@ -33,6 +33,8 @@ export const onboardingStrings = {
   'onboarding.ex3Action': 'Erase typo',
   // src: docs/task-specs/B13.md §11.3
   'onboarding.ex4Action': 'Snap circle',
+  // src: docs/task-specs/reviews/B13-fix.md ruling 11
+  'onboarding.startWritingCta': 'Start writing',
 } as const;
 
 export type OnboardingStringKey = keyof typeof onboardingStrings;
