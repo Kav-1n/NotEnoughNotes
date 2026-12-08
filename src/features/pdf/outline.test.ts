@@ -23,6 +23,8 @@ import {
 } from './outline';
 import { configurePdfjs, openPdf, setPdfjsForTests, type DocLease } from './pdfjs';
 
+/** pdf.js parses (and decrypts) for real in these waits: room for a loaded server and coverage. */
+const PDFJS_WAIT = { timeout: 10_000 } as const;
 const fs = getNodeFs() as unknown as { readFileSync(path: string): Uint8Array };
 const path = getNodePath();
 
@@ -257,7 +259,7 @@ describe('createPdfOutlineProvider', () => {
     expect(provider.entries()).toEqual([]);
     await vi.waitFor(() => {
       expect(provider.entries()).toHaveLength(5);
-    });
+    }, PDFJS_WAIT);
     expect(Object.isFrozen(provider.entries())).toBe(true);
     expect(new Set(lanes)).toEqual(new Set(['prefetch']));
     expect(fake.acquired.sort()).toEqual(['g', 'h']);
@@ -301,7 +303,7 @@ describe('createPdfOutlineProvider', () => {
     fake.setStatus('h', { kind: 'ready' });
     await vi.waitFor(() => {
       expect(provider.entries()).toHaveLength(4);
-    });
+    }, PDFJS_WAIT);
     expect(fake.acquired).toEqual(['h']);
     provider.destroy();
   });
@@ -318,14 +320,14 @@ describe('createPdfOutlineProvider', () => {
     });
     await vi.waitFor(() => {
       expect(fake.acquired).toEqual(['h']);
-    });
+    }, PDFJS_WAIT);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(provider.entries()).toEqual([]);
     fake.setFail(false);
     fake.setStatus('h', { kind: 'ready' });
     await vi.waitFor(() => {
       expect(provider.entries()).toHaveLength(2);
-    });
+    }, PDFJS_WAIT);
     provider.destroy();
   });
 
@@ -346,7 +348,7 @@ describe('createPdfOutlineProvider', () => {
     provider.subscribe(heard);
     await vi.waitFor(() => {
       expect(fake.acquired.length).toBeGreaterThan(0);
-    });
+    }, PDFJS_WAIT);
     provider.destroy();
     finish([...H_OUTLINE]);
     await new Promise((resolve) => setTimeout(resolve, 0));

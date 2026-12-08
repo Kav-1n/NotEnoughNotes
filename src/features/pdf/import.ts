@@ -102,8 +102,11 @@ export function importDefaults(
 export type WriteProgress = (done: number, total: number) => void;
 
 /**
- * Writes one preflighted PDF as a new notebook and returns its id. Order: blob → notebook doc (meta, asset, pages in
- * batches) → flush → library entry. On failure nothing is published; the unreferenced doc and blob are collected.
+ * Writes one preflighted PDF as a new notebook and returns its id. Order: blob → notebook doc (meta and asset, then
+ * pages in batches) → flush → library entry, so the Library never lists a partial notebook. A blob written before a
+ * failure is unreferenced and blob GC collects it. A failure or reload after the first doc write leaves an unlisted
+ * `nb:` doc that keeps its blob: storage has no call that discards an unpublished doc, and ADR-0003 §10's orphan rule
+ * may later re-link it as "Recovered notebook" (docs/notes/B7.md, open issues).
  */
 export async function writePdfNotebook(
   deps: PdfLibraryDeps,

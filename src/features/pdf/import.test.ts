@@ -385,6 +385,36 @@ describe('importPdfFiles', () => {
     expect(progress).toEqual([25, 50, 75, 100]);
   });
 
+  it('registers the PDF asset before the first page record (D5)', async () => {
+    const pre = await preflightPdf(fileOf(fixture('hundred.pdf'), 'h.pdf'), 'h.pdf');
+    const deps = libraryDeps(handle, []);
+    const states: { readonly pages: number; readonly asset: boolean }[] = [];
+    const docStore: PdfLibraryDeps['docStore'] = {
+      ...deps.docStore,
+      open: async (id) => {
+        const doc = await deps.docStore.open(id);
+        const nb = notebookOf(doc, handle.services.model);
+        doc.on('afterTransaction', () => {
+          states.push({ pages: nb.pages.list().length, asset: nb.asset(pre.blobHash) !== null });
+        });
+        return doc;
+      },
+    };
+    try {
+      await writePdfNotebook({ ...deps, docStore }, pre, null, 'H');
+    } finally {
+      pre.lease.release();
+    }
+    // One transaction for meta and asset, then one per batch of 25: no page ever exists without its asset.
+    expect(states).toEqual([
+      { pages: 0, asset: true },
+      { pages: 25, asset: true },
+      { pages: 50, asset: true },
+      { pages: 75, asset: true },
+      { pages: 100, asset: true },
+    ]);
+  });
+
   it.each([
     ['corrupt', () => fixture('corrupt.pdf'), true],
     ['truncated', () => fixture('links.pdf').slice(0, 900), true],

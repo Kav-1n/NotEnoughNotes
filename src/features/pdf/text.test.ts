@@ -29,6 +29,8 @@ import {
   type PdfTextPage,
 } from './text';
 
+/** pdf.js parses (and decrypts) for real in these waits: room for a loaded server and coverage. */
+const PDFJS_WAIT = { timeout: 10_000 } as const;
 const LOCKED_PASSWORD = 'nen-pass-1234';
 const fs = getNodeFs() as unknown as { readFileSync(path: string): Uint8Array };
 const path = getNodePath();
@@ -452,7 +454,7 @@ describe('PDF text job', () => {
     job.prioritise(hash);
     await vi.waitFor(() => {
       expect(contact.heldCount()).toBe(1);
-    });
+    }, PDFJS_WAIT);
     expect(log).toEqual([]);
     expect(await readText(h, hash, 0)).toBeUndefined();
 
@@ -491,7 +493,7 @@ describe('PDF text job', () => {
     rememberPassword(hash, LOCKED_PASSWORD);
     await vi.waitFor(() => {
       expect(messages).toHaveLength(1);
-    });
+    }, PDFJS_WAIT);
     await job.idle();
     const page = await readText(h, hash, 0);
     expect(page?.items.map((item) => item.str)).toContain('Locked page');
@@ -519,7 +521,7 @@ describe('PDF text job', () => {
     job.start();
     await vi.waitFor(() => {
       expect(messages).toHaveLength(3);
-    });
+    }, PDFJS_WAIT);
     await job.idle();
     expect(new Set(messages.map((message) => message.blobHash))).toEqual(new Set([links.hash]));
     expect(await readText(h, trashed.hash, 0)).toBeUndefined();
@@ -620,7 +622,7 @@ describe('PDF text job', () => {
     waiting.prioritise(hash);
     await vi.waitFor(() => {
       expect(contact.heldCount()).toBe(1);
-    });
+    }, PDFJS_WAIT);
     const idle = waiting.idle();
     waiting.destroy();
     await idle;

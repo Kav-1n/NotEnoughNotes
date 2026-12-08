@@ -23,6 +23,8 @@ import type { Box } from './matrix';
 import { configurePdfjs, openPdf, setPdfjsForTests, type DocLease, type OpenedPdf } from './pdfjs';
 import type { RasterTarget } from './raster';
 
+/** pdf.js parses (and decrypts) for real in these waits: room for a loaded server and coverage. */
+const PDFJS_WAIT = { timeout: 10_000 } as const;
 const fs = getNodeFs() as unknown as { readFileSync(path: string): Uint8Array };
 const path = getNodePath();
 
@@ -346,7 +348,7 @@ describe('createPdfLinks', () => {
     service.load(target(0));
     await vi.waitFor(() => {
       expect(heard).toHaveBeenCalledTimes(1);
-    });
+    }, PDFJS_WAIT);
     const peeked = service.peek(target(0));
     expect(peeked).toEqual(found);
     expect(Object.isFrozen(peeked)).toBe(true);
@@ -370,13 +372,13 @@ describe('createPdfLinks', () => {
     for (let index = 0; index < LINK_CACHE_MAX; index++) service.load(target(index));
     await vi.waitFor(() => {
       expect(loaded).toBe(LINK_CACHE_MAX);
-    });
+    }, PDFJS_WAIT);
     // Page 0 is used again, so page 1 is now the least recently used.
     expect(service.peek(target(0))).toEqual([]);
     service.load(target(LINK_CACHE_MAX));
     await vi.waitFor(() => {
       expect(loaded).toBe(LINK_CACHE_MAX + 1);
-    });
+    }, PDFJS_WAIT);
     expect(service.peek(target(0))).toEqual([]);
     expect(service.peek(target(1))).toBeNull();
     expect(service.peek(target(LINK_CACHE_MAX))).toEqual([]);
@@ -411,7 +413,7 @@ describe('createPdfLinks', () => {
     service.load(target(0));
     await vi.waitFor(() => {
       expect(extract).toHaveBeenCalledTimes(1);
-    });
+    }, PDFJS_WAIT);
     expect(fake.acquireCount()).toBe(3);
     expect(service.peek(target(0))).toEqual([]);
     service.destroy();
@@ -444,14 +446,14 @@ describe('createPdfLinks', () => {
     service.load(target(0));
     await vi.waitFor(() => {
       expect(extract).toHaveBeenCalledTimes(1);
-    });
+    }, PDFJS_WAIT);
     expect(fake.listenerCount()).toBe(1);
     service.destroy();
     expect(fake.listenerCount()).toBe(0);
     finish([]);
     await vi.waitFor(() => {
       expect(fake.release).toHaveBeenCalledTimes(1);
-    });
+    }, PDFJS_WAIT);
     expect(heard).not.toHaveBeenCalled();
     expect(service.peek(target(0))).toBeNull();
     service.load(target(1));
