@@ -37,3 +37,8 @@ All 18 deliverables have code. Engine in `src/engine/selection/**`, UI in `src/a
 - `installSelection` returns `SelectionInstall | null` (stub contract the core tests mock); `createSelection` is the non-null entry my tests use.
 - One test edit in `src/engine/core/engine.test.ts` line ~865: the literal selection snapshot spreads `emptySelection.get()` because `SelectionSnapshot` gained fields.
 - After merge: tsc clean, eslint clean, `vitest run src/engine src/app/editor`: 260/260.
+
+## CI
+Full CI on the merged head (Stage A merged, d6c083e cherry-picked): all 9 stages passed, 832.55 s total. Vitest 723 node + 112 jsdom;
+Playwright across 8 projects. Earlier runs failed on Prettier and on a coverage branch threshold (fixed with
+`selection.actions.test.ts`) and one B1a timeout flake (fixed upstream by d6c083e).
