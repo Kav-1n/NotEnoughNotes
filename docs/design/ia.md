@@ -250,8 +250,10 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
 
 ## 8. String Table (Complete Source for `src/ui/strings/en.ts`)
 
-> Amended 2026-12-08 (B10 R7): `search.hwrOptInPrompt`, `settings.hwrPrivacyNote` and `settings.hwrDownload` take
-> `{size}`, the model manifest's download total in whole MB (≈ 76 MB).
+> Amended 2026-12-08 (B10 R7): B10 changes `search.hwrOptInPrompt`, `settings.hwrPrivacyNote` and
+> `settings.hwrDownload` to take `{size}`, the model manifest's download total in whole MB (≈ 76 MB). Until then these
+> rows keep today's text: `src/ui/strings/strings.test.ts` checks this table against `en.ts` verbatim, so B10 edits
+> the rows and `en.ts` in the same commit.
 
 Every user-facing string across all 12 screens and mockups lives here (zero inline literals). Counts use `Intl.PluralRules` in production (`ARCHITECTURE §6.9`).
 
@@ -472,7 +474,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `search.groupTextPdf` | `Typed text & PDFs` |
 | `search.groupHandwriting` | `Handwriting` |
 | `search.indexing` | `Updating search index…` |
-| `search.hwrOptInPrompt` | `Download the on-device English model ({size}) to search handwriting offline.` |
+| `search.hwrOptInPrompt` | `Download the on-device English model (~60 MB) to search handwriting offline.` |
 | `search.inNotePlaceholder` | `Find in notebook…` |
 | `search.hitCount` | `{current} of {total}` |
 | `sync.off` | `Sync is off` |
@@ -653,8 +655,8 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `settings.backupImport` | `Import` |
 | `settings.backupExport` | `Export` |
 | `settings.hwrTitle` | `English handwriting model` |
-| `settings.hwrPrivacyNote` | `{size} download · Runs on this iPad. Your handwriting never leaves your device.` |
-| `settings.hwrDownload` | `Download ({size})` |
+| `settings.hwrPrivacyNote` | `~60 MB download · Runs on this iPad. Your handwriting never leaves your device.` |
+| `settings.hwrDownload` | `Download (~60 MB)` |
 | `settings.hwrDownloading` | `Downloading English handwriting model · {done} of {total} MB` |
 | `settings.hwrRecognizing` | `Recognizing handwriting · {done} of {total} pages` |
 | `settings.hwrRemove` | `Remove handwriting model` |
