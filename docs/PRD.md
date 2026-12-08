@@ -148,7 +148,7 @@
   - Playwright: Switching Light ↔ Dark paper adapts ink luminance to ≥ 4.5:1 contrast while preserving hue.
   - Vitest: Dark-paper adaptation is deterministic and non-destructive to stored canonical colour.
 - **`INK-5` — Stroke & Precise (Partial) Erasers** (`P0` · `B1a`, `B3`): *As a writer, I can erase whole strokes or split partial segments cleanly with adjustable size.*
-  - Playwright: Stroke mode deletes intersected strokes and the size slider updates hit radius; (`P1`) Highlighter-only filter and Auto-deselect-on-lift toggles work cleanly.
+  - Playwright: Stroke mode deletes intersected strokes and the size slider updates hit radius; (`P1`) Highlighter-only filter and Auto-deselect-on-lift toggles work cleanly; Auto-deselect-on-lift ("Return to previous tool after lifting") is **on by default** (owner decision 2026-12-08), so an eraser stroke returns to the previous tool at pen-up until the user turns it off.
   - Playwright: Precise mode splits strokes cleanly along capsule path preserving style/audio timestamps.
   - Vitest: `rbush` updates accurately on delete/split; Undo (`HIST-1`) restores exact prior strokes.
 - **`INK-6` — Scribble-to-Erase Gesture** (`P0` · `B12`): *As a writer, I can scratch out mistakes with any pen without switching tools.*

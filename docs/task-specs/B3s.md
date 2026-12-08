@@ -118,7 +118,7 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
 6. **Recolour and re-weight (04 §1 item 4; D2.1).** Bar **Recolor** opens a one-row quick palette above or below
    the bar: B1a `PEN_PALETTE` for ink, `HIGHLIGHTER_PALETTE` for a highlighter-only selection; applying rewrites
    the style of selected ink strokes only (text and images untouched; a mixed pen + highlighter selection changes
-   pens only) in one `history.run`. **Stroke width** (bar More, ink only) uses U1 Stepper over the pen quick
+   pens only) in one `history.run`. **Stroke width** (in the Recolor row, ink only; B3s-fix2 ruling 1) uses U1 Stepper over the pen quick
    widths 1/2/4 pt (03-tool-options §2.1), one `history.run` per change; no step size is invented.
 7. **SelectionActionBar (`app/editor/selection/SelectionActionBar.tsx`; D2.1; 04 §1).** Fill `b3s.selectionBar`
    of the slot `editor.overlay`. Lavender Glass, 52 pt (48 compact), max `min(460px, 100vw − 40px)`, 14 pt above
@@ -129,7 +129,7 @@ B3s owns the selection paths that B1b item 15 listed (B1b as amended 2026-12-07)
    `toolbarItems`): Cut `edit.cut`, Copy `edit.copy`, Duplicate `edit.duplicate`, Recolor `selection.recolor`
    (ink), Convert to Text `selection.convertToText` (**SEL-3 hook**, B10 registers; group `edit`, no shortcut,
    enabled when the selection has ink), More: Share as image `selection.shareImage` (B7), Move to page…, Move
-   here, Stroke width, Rotate 90°, Size (the item 16 ids), Crop (`image.crop`, B6, images only), Bring forward
+   here, Rotate 90°, Size (the item 16 ids), Crop (`image.crop`, B6, images only), Bring forward
    and Send backward (`image.bringForward`, `image.sendBackward`, B6, icon `layers`; I5) only when the selection
    holds only images, Delete `edit.delete` in `status.danger`. The z-order rows have no default shortcut (`[`
    and `]` are B3's width keys) and their titles stay in B6's string block; strokes are never reordered
