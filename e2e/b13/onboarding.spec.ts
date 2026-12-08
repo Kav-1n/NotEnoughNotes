@@ -63,7 +63,9 @@ test.describe('[ONB-2] Contextual one-time tips', () => {
 
     // Hardware keypress triggers tipShortcuts once
     await page.keyboard.press('k');
-    await expect(page.getByText('Tip: Press ⌘/ anytime for keyboard shortcuts')).toBeVisible();
+    await expect(page.getByTestId('nen-toast-pill')).toContainText(
+      'Tip: Press ⌘/ anytime for keyboard shortcuts',
+    );
 
     // Turn tips off in Settings -> General
     await page.goto('./#/settings/general');

@@ -1313,11 +1313,6 @@ export const en = {
   'shortcuts.touchDoubleTap3': '3-finger double-tap',
   // endregion B12
   // region B13
-  // src: docs/task-specs/B13.md §7
-  'settings.protectionGrantedToast': 'Storage protection granted.',
-  // src: docs/task-specs/B13.md §7
-  'settings.protectionDeniedToast':
-    'Safari did not grant storage protection. Adding to your Home Screen helps.',
   // endregion B13
   // region B14
   // src: docs/design/screens/10-onboarding.md §4 (storage protection reason; ia.md §8 has only the lead-in)

@@ -372,7 +372,7 @@
 .meterTrack {
   width: 100%;
   height: 10px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-full);
   background: var(--bg-surface-subtle);
   overflow: hidden;
   border: 1px solid var(--border-subtle);
@@ -380,7 +380,7 @@
 
 .meterFill {
   height: 100%;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-full);
   background: var(--accent-solid);
 }
 

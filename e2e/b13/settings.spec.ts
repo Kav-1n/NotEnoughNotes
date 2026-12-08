@@ -40,13 +40,22 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
 
     // Reload with OS light + MutationObserver from addInitScript to prove zero light flash (R6)
     await page.addInitScript(() => {
-      const seenThemes: (string | null)[] = [document.documentElement.getAttribute('data-theme')];
+      const seenThemes: (string | null)[] = [];
       (globalThis as unknown as { __nenSeenThemes?: (string | null)[] }).__nenSeenThemes =
         seenThemes;
-      const obs = new MutationObserver(() => {
-        seenThemes.push(document.documentElement.getAttribute('data-theme'));
+      const record = (): void => {
+        if (document.documentElement) {
+          seenThemes.push(document.documentElement.getAttribute('data-theme'));
+        }
+      };
+      record();
+      const obs = new MutationObserver(record);
+      obs.observe(document, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-theme'],
       });
-      obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     });
 
     await page.reload();
@@ -91,7 +100,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await expect(page.getByTestId('settings-toolbar-presets')).toBeVisible();
     await expect(page.getByTestId('settings-toolbar-text')).toBeVisible();
 
-    const bottomDock = page.getByRole('radio', { name: 'Bottom' });
+    const bottomDock = page.getByRole('radio', { name: 'Bottom', exact: true });
     await bottomDock.click();
     await expect(bottomDock).toHaveAttribute('aria-checked', 'true');
 
@@ -99,7 +108,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
 
     await page.reload();
     await waitForAppReady(page);
-    await expect(page.getByRole('radio', { name: 'Bottom' })).toHaveAttribute(
+    await expect(page.getByRole('radio', { name: 'Bottom', exact: true })).toHaveAttribute(
       'aria-checked',
       'true',
     );
@@ -111,7 +120,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await page.goto('./#/settings/gestures');
     await waitForAppReady(page);
 
-    const pad = page.getByTestId('gesture-test-pad-surface');
+    const pad = page.locator('[data-testid="b12-test-pad-host"] canvas').first();
     await expect(pad).toBeVisible();
     await expect(page.getByTestId('test-pad-equivalents')).toBeVisible();
 
@@ -133,7 +142,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     });
 
     // 1-finger drag triggers 1-Finger Scroll chip; 2-finger tap triggers 2-Finger Undo chip
-    await fingerDrag(pad, { x: 100, y: 120 }, { x: 100, y: 40 });
+    await fingerDrag(pad, [{ x: 100, y: 120 }], { x: 0, y: -80 });
     await fingerTap(pad, [
       { x: 120, y: 90 },
       { x: 180, y: 90 },
@@ -174,7 +183,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await waitForAppReady(page);
     await expect(page.getByTestId('settings-local-storage')).toBeVisible();
     await page.getByTestId('settings-check-updates').click();
-    await expect(page.getByTestId('settings-update-status')).not.toBeEmpty();
+    await expect(page.getByTestId('settings-update-status')).not.toBeEmpty({ timeout: 10_000 });
 
     await page.getByTestId('settings-nav-about').click();
     await expect(page.getByTestId('settings-about-hero')).toBeVisible();
@@ -197,6 +206,10 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
       await page.setViewportSize({ width, height: 820 });
       await page.goto('./#/settings/general');
       await waitForAppReady(page);
+      await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+      if (width >= 744) {
+        await expect(page.getByTestId('settings-row-theme')).toBeVisible();
+      }
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,

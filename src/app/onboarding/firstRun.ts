@@ -52,3 +52,12 @@ export function shouldAutoOpenWelcome(input: AutoOpenWelcomeInput): boolean {
   const welcome = input.library.notebooks.get(WELCOME_NOTEBOOK_ID);
   return welcome !== null && !isPurgeValid(welcome) && !isTrashed(welcome);
 }
+
+export function maybeAutoOpenWelcome(
+  input: AutoOpenWelcomeInput,
+  navigate: (route: Route, options?: { readonly replace?: boolean }) => void,
+): boolean {
+  if (!shouldAutoOpenWelcome(input)) return false;
+  navigate({ kind: 'editor', notebookId: WELCOME_NOTEBOOK_ID }, { replace: true });
+  return true;
+}

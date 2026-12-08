@@ -13,7 +13,6 @@ import {
 } from '@/storage';
 import { App } from '../App';
 import { compose, type ComposeInput, type Composition } from '../compose';
-import { isE2eFirstRunSkipped } from '../onboarding/firstRun'; // B13
 import { pwaStatus } from '../pwaEvents';
 import { Splash } from '../splash';
 import { statusStore } from '../status';
@@ -90,9 +89,10 @@ export function createBootLoadDeviceOptions(options?: {
   return {
     clock: options?.clock ?? systemClock,
     ids: options?.ids ?? createIdFactory(),
-    ...(!isE2eFirstRunSkipped()
-      ? { loadSeed: () => import('@/app/onboarding/welcomeSeed').then((m) => m.default()) }
-      : {}), // B13
+    ...(import.meta.env.MODE === 'e2e' &&
+    (globalThis as unknown as { readonly __nenSkipFirstRun?: unknown }).__nenSkipFirstRun === true
+      ? {}
+      : { loadSeed: () => import('@/app/onboarding/welcomeSeed').then((m) => m.default()) }), // B13
     ...(options?.onProblem !== undefined ? { onProblem: options.onProblem } : {}),
   };
 }

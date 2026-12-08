@@ -325,31 +325,21 @@ export const DEVICE_KEY_SPECS = {
     'general',
   ),
   'tips.enabled': booleanSpec(true),
-  'tips.shown': {
-    defaultValue: [] as readonly string[],
-    parse(raw: unknown): readonly string[] {
-      return Array.isArray(raw)
-        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
-        : [];
-    },
-  },
-  'onboarding.progress': {
-    defaultValue: [] as readonly string[],
-    parse(raw: unknown): readonly string[] {
-      return Array.isArray(raw)
-        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
-        : [];
-    },
-  },
-  'onboarding.completed': booleanSpec(false),
-  'onboarding.welcomeCopies': {
-    defaultValue: [] as readonly string[],
-    parse(raw: unknown): readonly string[] {
-      return Array.isArray(raw)
-        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
-        : [];
-    },
-  },
+  ...(() => {
+    const list: DeviceKeySpec<readonly string[]> = {
+      defaultValue: [],
+      parse: (raw: unknown): readonly string[] =>
+        Array.isArray(raw)
+          ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+          : [],
+    };
+    return {
+      'tips.shown': list,
+      'onboarding.progress': list,
+      'onboarding.completed': booleanSpec(false),
+      'onboarding.welcomeCopies': list,
+    };
+  })(),
   // endregion B13
   // region B14
   'pwa.installDismissed': booleanSpec(false),

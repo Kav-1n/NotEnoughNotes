@@ -2,9 +2,11 @@ import { createElement, lazy, Suspense, type JSX } from 'react';
 import { WELCOME_NOTEBOOK_ID } from '@/model/seed';
 import { registerTipDispatcher } from '../editor/hud/fingerDrawTip';
 import type { AppServices } from '../services';
+import { persistTheme } from '../settings/themePersistence';
 import { registerSlotFill, type SlotMap } from '../slots';
 import { showToast } from '../status';
 import { registerSyncSettingsLink } from '../sync/extensions';
+import { themeStore } from '../theme';
 import { createTipScheduler } from './tips';
 
 const LazyWelcomeOverlay = lazy(() =>
@@ -21,9 +23,8 @@ function WelcomeOverlayGate(props: SlotMap['editor.overlay']): JSX.Element | nul
 }
 
 /**
- * Installs B13 onboarding (`editor.overlay` Welcome fill, ONB-2 tip scheduler, B12 finger-draw
- * tip takeover, and B11w Sync settings link) from `compose.ts` (R4).
- * Kept tiny so the library initial JS bundle stays well under the +1.0 KB budget.
+ * Installs B13 onboarding lazily from `compose.ts` (R4): Welcome overlay fill, ONB-2 tip
+ * scheduler, B12 finger-draw tip takeover, and B11w Sync settings link.
  */
 export function installOnboarding(services: AppServices, win: Window = window): () => void {
   const syncCopies = (): void => {
@@ -34,6 +35,14 @@ export function installOnboarding(services: AppServices, win: Window = window): 
   };
   syncCopies();
   const unsubCopies = services.device.subscribe('onboarding.welcomeCopies', syncCopies);
+
+  const unsubTheme = persistTheme(services.device, themeStore);
+
+  const unsubOverlay = registerSlotFill('editor.overlay', {
+    id: 'b13.welcomeOverlay',
+    order: 40,
+    Component: WelcomeOverlayGate,
+  });
 
   const tips = createTipScheduler({
     idle: services.idle,
@@ -46,17 +55,10 @@ export function installOnboarding(services: AppServices, win: Window = window): 
     tips.dispatchFingerDrawTip(tip);
   });
 
-  const unsubOverlay = registerSlotFill('editor.overlay', {
-    id: 'b13.welcomeOverlay',
-    order: 40,
-    Component: WelcomeOverlayGate,
-  });
-
   const unsubSyncLink = registerSyncSettingsLink(() => {
     win.location.hash = '#/settings/sync';
   });
 
-  // Track hardware keyboard presses and notebook opens for ONB-2 triggers.
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.isComposing || e.key === 'Unidentified') return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.key.length === 1) {
@@ -76,9 +78,10 @@ export function installOnboarding(services: AppServices, win: Window = window): 
     unsubSession();
     win.removeEventListener('keydown', onKeyDown);
     unsubSyncLink();
-    unsubOverlay();
     unsubFingerTip();
     tips.dispose();
+    unsubOverlay();
+    unsubTheme();
     unsubCopies();
     activeWelcomeCopies.clear();
   };

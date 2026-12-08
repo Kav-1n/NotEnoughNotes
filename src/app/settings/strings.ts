@@ -48,6 +48,11 @@ export const settingsStrings = {
   // src: docs/design/screens/11-settings.md §2.5
   'settings.storageProtectionLabel': 'Storage protection',
   // src: docs/task-specs/B13.md §7
+  'settings.protectionGrantedToast': 'Storage protection granted.',
+  // src: docs/task-specs/B13.md §7
+  'settings.protectionDeniedToast':
+    'Safari did not grant storage protection. Adding to your Home Screen helps.',
+  // src: docs/task-specs/B13.md §7
   'settings.appUpdatesHeading': 'App updates',
   // src: docs/task-specs/B13.md §7
   'settings.checkForUpdates': 'Check for updates',
