@@ -54,6 +54,7 @@ import {
   updateFolders,
   useNewFolder,
 } from './folders';
+import { blobWaitsFor } from './peers';
 import { pullChanges } from './pull';
 import { runPurges } from './purge';
 import { listDirtyDocs, pendingLocalBytes, pushDocs, settleMarksAtStart } from './push';
@@ -267,6 +268,10 @@ export function createSyncEngineInternal(
   const blobJobs = new Map<string, BlobJob>();
   let blobSeq = 0;
   let blobRunning: Promise<void> | null = null;
+  /** Shas visible pages asked for that no download serves yet (the eager order's "visible"). */
+  let visibleWanted: ReadonlySet<string> = new Set();
+  /** Peer device names read from their device files this session (ruling 10). */
+  const deviceNames = new Map<string, string>();
 
   // --- Lifecycle ---
   const background = new Set<Promise<void>>();
@@ -1030,7 +1035,7 @@ export function createSyncEngineInternal(
     if (ctx.purgeDue) {
       await runPurges(ctx, { orphans: false });
     }
-    await downloadBlobs(ctx);
+    await downloadBlobs(ctx, () => visibleWanted);
     ctx.setActivity('idle');
     if (canWrite() && deps.clock.now() - lastCompactAt >= COMPACTION_INTERVAL_MS) {
       await compactPhase();
@@ -1578,9 +1583,26 @@ export function createSyncEngineInternal(
       throw new BlobUnavailableError('notUploadedYet');
     }
     if (blob === null) {
-      throw new BlobUnavailableError('notUploadedYet');
+      const device = await blobWaitsFor(withSignal(signal), sha, deviceNames);
+      if (signal.aborted) {
+        throw new BlobUnavailableError('signedOut');
+      }
+      throw new BlobUnavailableError('notUploadedYet', device);
     }
     return blob;
+  }
+
+  /** Keeps `visibleWanted` (a new set only when it changes, so the eager pass re-sorts once). */
+  function refreshVisibleWanted(): void {
+    const next = new Set<string>();
+    for (const job of blobJobs.values()) {
+      if (!job.started && job.rank === BLOB_RANK.visible) {
+        next.add(job.sha);
+      }
+    }
+    if (next.size !== visibleWanted.size || [...next].some((sha) => !visibleWanted.has(sha))) {
+      visibleWanted = next;
+    }
   }
 
   function pickBlobJob(): BlobJob | undefined {
@@ -1608,6 +1630,7 @@ export function createSyncEngineInternal(
       return;
     }
     job.started = true;
+    refreshVisibleWanted();
     blobRunning = fetchBlob(job.sha, blobAbort.signal)
       .then(
         (blob) => {
@@ -1622,6 +1645,7 @@ export function createSyncEngineInternal(
           blobJobs.delete(job.sha);
         }
         blobRunning = null;
+        refreshVisibleWanted();
         pumpBlobs();
       });
   }
@@ -1635,6 +1659,7 @@ export function createSyncEngineInternal(
         job.done.reject(new BlobUnavailableError('signedOut'));
       }
     }
+    refreshVisibleWanted();
   }
 
   async function requestBlob(sha: string, priority: BlobPriority): Promise<Blob> {
@@ -1653,10 +1678,12 @@ export function createSyncEngineInternal(
     const existing = blobJobs.get(sha);
     if (existing !== undefined) {
       existing.rank = Math.min(existing.rank, rank);
+      refreshVisibleWanted();
       return existing.done.promise;
     }
     const job: BlobJob = { sha, rank, seq: blobSeq++, started: false, done: deferred<Blob>() };
     blobJobs.set(sha, job);
+    refreshVisibleWanted();
     pumpBlobs();
     return job.done.promise;
   }

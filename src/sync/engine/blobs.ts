@@ -661,22 +661,104 @@ export async function downloadBlob(ctx: Ctx, sha: string): Promise<Blob | null> 
   return ctx.deps.blobStore.get(sha);
 }
 
+/** What decides the eager download order besides the rows themselves (B11-fix ruling 10). */
+export interface DownloadOrder {
+  /** Shas that visible pages asked for (`requestBlob(sha, 'visible')`); empty when unknown. */
+  readonly visible: ReadonlySet<string>;
+  /** The notebook `prioritize` named (the open one). */
+  readonly prioritized: string | null;
+  /** Each live library notebook's latest change (`lastModifiedMs`). */
+  readonly recency: ReadonlyMap<string, number>;
+}
+
+type BlobRow = readonly [string, BlobSyncRecord];
+
+/**
+ * ADR-0004 §9 order: blobs of visible pages (when known), then the prioritized notebook's, then
+ * those of recently changed notebooks (latest change first), then the rest; sha order breaks ties.
+ * A blob several notebooks hold ranks by the best of them.
+ */
+export function compareDownloads(order: DownloadOrder): (a: BlobRow, b: BlobRow) => number {
+  const rank = ([sha, row]: BlobRow): readonly [number, number] => {
+    if (order.visible.has(sha)) {
+      return [0, 0];
+    }
+    if (order.prioritized !== null && row.owners.includes(order.prioritized)) {
+      return [1, 0];
+    }
+    let latest: number | null = null;
+    for (const owner of row.owners) {
+      const at = order.recency.get(owner);
+      if (at !== undefined && (latest === null || at > latest)) {
+        latest = at;
+      }
+    }
+    return latest === null ? [3, 0] : [2, -latest];
+  };
+  return (a, b) => {
+    const [bucketA, withinA] = rank(a);
+    const [bucketB, withinB] = rank(b);
+    return bucketA - bucketB || withinA - withinB || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  };
+}
+
+/** Latest change per live library notebook; empty when the library cannot be read. */
+function notebookRecency(ctx: Ctx): Map<string, number> {
+  const recency = new Map<string, number>();
+  try {
+    for (const entry of ctx.deps.library().notebooks.list()) {
+      if (entry.lastModifiedMs !== null) {
+        recency.set(entry.id, entry.lastModifiedMs);
+      }
+    }
+  } catch {
+    // Order only: without a readable library every blob simply ranks as "the rest".
+  }
+  return recency;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
 /**
  * Eager downloads (§9): every non-lazy `remote` row (`downloading` counts as `remote` after a
- * restart). A missing file is simply not uploaded yet; a corrupt one counts an attempt and stops
- * eager retries after `CORRUPT_RETRY_LIMIT` until *Repair*. A network failure ends the pass.
+ * restart), in `compareDownloads` order. The order is taken again whenever `prioritize` or the
+ * visible set changes mid-pass (`visible` returns the same set until it changes). A missing file is
+ * simply not uploaded yet; a corrupt one counts an attempt and stops eager retries after
+ * `CORRUPT_RETRY_LIMIT` until *Repair*. A network failure ends the pass.
  */
-export async function downloadBlobs(ctx: Ctx): Promise<number> {
-  const rows = (await listBlobRows(ctx.deps.store)).filter(
+export async function downloadBlobs(
+  ctx: Ctx,
+  visible: () => ReadonlySet<string> = () => NONE,
+): Promise<number> {
+  const queue = (await listBlobRows(ctx.deps.store)).filter(
     ([, row]) =>
       (row.state === 'remote' || row.state === 'downloading') &&
       !row.lazy &&
       (row.attempts < CORRUPT_RETRY_LIMIT || ctx.forceRetry),
   );
+  const total = queue.length;
+  const recency = total > 0 ? notebookRecency(ctx) : new Map<string, number>();
+  const sortedFor: { visible: ReadonlySet<string> | null; prioritized: string | null } = {
+    visible: null,
+    prioritized: null,
+  };
   let downloaded = 0;
-  for (const [index, [sha, row]] of rows.entries()) {
+  for (let index = 0; index < total; index++) {
     ctx.alive();
-    ctx.setActivity('downloading', index, rows.length);
+    const wanted = visible();
+    if (sortedFor.visible !== wanted || sortedFor.prioritized !== ctx.prioritized) {
+      sortedFor.visible = wanted;
+      sortedFor.prioritized = ctx.prioritized;
+      const compare = compareDownloads({ visible: wanted, prioritized: ctx.prioritized, recency });
+      // Best last, so each step pops it.
+      queue.sort((a, b) => compare(b, a));
+    }
+    const next = queue.pop();
+    if (next === undefined) {
+      break;
+    }
+    const [sha, row] = next;
+    ctx.setActivity('downloading', index, total);
     if (await ctx.deps.blobStore.has(sha)) {
       await putRow(ctx, sha, (rec) => (rec === undefined ? null : { ...rec, state: 'present' }));
       continue;
