@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import * as Y from 'yjs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmitter } from '@/lib/emitter';
 import { createScheduler } from '@/lib/scheduler';
 import { notebookDocId, notebookOf, prefsOf } from '@/model';
@@ -35,9 +35,32 @@ const rect = {
   y: 0,
   toJSON: () => ({}),
 };
+// jsdom lacks these; stub them for this file only and restore afterwards (the node project shares module state).
+const savedDocument = {
+  had: { e: 'elementFromPoint' in document, es: 'elementsFromPoint' in document },
+  e: (document as unknown as Record<string, unknown>).elementFromPoint,
+  es: (document as unknown as Record<string, unknown>).elementsFromPoint,
+};
+const rangeProto = Range.prototype as unknown as Record<string, unknown>;
+const savedRange = {
+  rect: rangeProto.getBoundingClientRect,
+  rects: rangeProto.getClientRects,
+};
 Object.assign(document, { elementFromPoint: () => null, elementsFromPoint: () => [] });
 Range.prototype.getBoundingClientRect = () => rect;
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+
+afterAll(() => {
+  // isolate:false shares the module cache: drop the real engine graph so later files' vi.mock() calls apply.
+  vi.resetModules();
+  const doc = document as unknown as Record<string, unknown>;
+  if (savedDocument.had.e) doc.elementFromPoint = savedDocument.e;
+  else Reflect.deleteProperty(doc, 'elementFromPoint');
+  if (savedDocument.had.es) doc.elementsFromPoint = savedDocument.es;
+  else Reflect.deleteProperty(doc, 'elementsFromPoint');
+  rangeProto.getBoundingClientRect = savedRange.rect;
+  rangeProto.getClientRects = savedRange.rects;
+});
 
 afterEach(() => {
   cleanup();
