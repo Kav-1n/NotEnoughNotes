@@ -188,6 +188,7 @@ export function createRouter(win: RouterWindowLike = window, options: RouterOpti
         return;
       }
       case 'tag':
+      case 'view': // region B9b / endregion B9b
       case 'starred':
       case 'recent':
       case 'trash':

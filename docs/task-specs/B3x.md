@@ -247,6 +247,8 @@ described; named exceptions applied, with diffs summarised; the X8 measurements.
 ## Coordinator rulings (2026-12-07)
 1. **Named exceptions (X1):** 1–5 confirmed; the docked pane is B1b's seam; old 7 removed; new 6 is U1 `Icon.tsx`.
 2. **Icons (X2):** `study-tape`, `zoom-window` (no `cg-` prefix); Pencil uses `pencil-line`; ballpoint keeps `pencil`.
+   G1 (2026-12-08) redraws both glyphs to the owner icon rule (`iconography.md` §0); B3x uses the icon names
+   only and does not wait for G1.
 3. **Pencil default (X3):** Graphite at 2 pt, stabiliser 0; otherwise B3's pen defaults (item 1).
 4. **Tape state (X4):** alpha `FF` on creation, no opacity option; default colour from B1p's table at ≥ 4.5:1;
    one `history.run` per toggle; concurrency limit accepted (KNOWN_ISSUES) (items 3, 4, 9).

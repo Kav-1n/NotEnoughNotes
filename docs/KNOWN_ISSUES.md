@@ -59,6 +59,25 @@ the coordinator moves them to **Resolved**.
   seam on `Engine`.
 - (B3s) Shape vertices have the two-tap path (WCAG 2.5.7) but no keyboard path (WCAG 2.1.1): it needs new action
   ids and a focus model that does not fight the keymap (B3s-fix ruling 7). Q2 rules on it and fixes it.
+- (B13) U1 control colours (the primitives with a 175 ms colour transition, such as `Button`) lag the page
+  background by about 175 ms during a theme switch, so a screenshot or an axe run right after a switch can catch
+  mid-transition colours (`e2e/support/axe.ts` waits for running transitions, B9-fix2 ruling 9). B13 suppresses
+  transitions during theme changes (B13 §3 item 1).
+- (B9, Q3) Two library E2E checks are weaker than they look (B9 re-check 3, N11 and N12). The mouse path of the
+  outside-click case (`library-core.spec.ts:822`) runs on no project, because all three projects that run the spec
+  have touch; and the 60vh popover-cap case (`:614`) can pass without testing anything if its selectors stop
+  matching. Q3 hardens both: a mouse pass on every project (or a `@desktop` copy), a boolean from each `evaluate`,
+  `scrollHeight > clientHeight` after the append, and the below-chip gap check.
+- (U1, Q2) A hovered selected `SegmentedControl` segment shows primary text, not accent:
+  `.segBtn:hover:not(:disabled)` outranks `.segBtnActive` (`Forms.module.css:38`, `:42`). It shows with trackpad or
+  Pencil hover, perhaps as sticky hover after a tap (unverified). Fix: `.segBtn:not(.segBtnActive):hover:not(:disabled)`
+  or `@media (hover: hover)`.
+- (U1, Q2, H1) `OverlayHost` returns focus to `document.activeElement` as it was when the overlay opened, but
+  iPadOS Safari does not focus a tapped `<button>`, so focus may land on `<body>` after an outside tap or Escape
+  (unverified; Playwright WebKit focuses tapped buttons, so E2E cannot show it). Fix: pass the trigger as an
+  explicit return target (Q2); H1 checks on a real iPad.
+- (U1, D4) Text under an open menu shows faintly through the glass material (B9 re-checks 2 and 3). The D4 apply
+  and Q2's contrast pass check it.
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).

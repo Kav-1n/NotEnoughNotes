@@ -109,7 +109,7 @@
   position: fixed;
   z-index: var(--z-popover);
   width: min(320px, calc(100vw - (2 * var(--size-edge-band))));
-  max-height: min(60vh, calc(var(--vv-height, 100dvh) - 96px));
+  max-block-size: min(60vh, calc(var(--vv-height, 100dvh) - 96px), var(--popover-space, 100vh));
   border-radius: var(--radius-lg);
   padding: var(--space-4);
   background: var(--glass-bg);
