@@ -2,7 +2,11 @@
  * `[PDF-1]` "pdf.js renders under the header CSP" has a unit half (ambiguity 53): the shipped pdf.js main and worker
  * builds never evaluate strings (`eval`, the `Function` constructor), which the header's `script-src` (no
  * `'unsafe-eval'`) would block. A pdf.js upgrade that brings either back fails here before it fails in Safari. When a
- * production build exists, its pdf.js chunks are scanned too.
+ * production build exists, its pdf.js chunks, the export worker chunk and the inline font chunks are scanned too.
+ *
+ * The one allowed site is the `function-bind` polyfill that `@pdf-lib/fontkit` 1.1.1 inlines
+ * (`Function.prototype.bind || function bind(…) { … Function('binder', …) … }`): it runs only where `bind` is
+ * missing, which no supported engine is, and the E2E header-CSP rows export under the policy with no violation.
  */
 import { describe, expect, it } from 'vitest';
 import { getNodeFs, getNodePath } from '@/test/nodeFs';
@@ -22,6 +26,18 @@ function evalSites(source: string): string[] {
 
 function pdfjsBuild(file: string): string {
   return fs.readFileSync(path.join(ROOT, 'node_modules/pdfjs-dist/build', file), 'utf8');
+}
+
+/** fontkit's inlined `function-bind` fallback, minified (template literals) or not. */
+const BIND_POLYFILL = /Function\s*\(\s*['"`]binder['"`]/;
+
+/** String evaluation other than the guarded bind polyfill. */
+function unguardedSites(source: string): string[] {
+  const sites = evalSites(source);
+  const polyfill = sites.filter((site) => BIND_POLYFILL.test(site));
+  // The fallback is dead only behind the native check; without it every site counts.
+  const guarded = polyfill.length <= 1 && /Function\.prototype\.bind\s*\|\|/.test(source);
+  return guarded ? sites.filter((site) => !BIND_POLYFILL.test(site)) : sites;
 }
 
 describe('pdf.js under a CSP without unsafe-eval', () => {
@@ -44,18 +60,47 @@ describe('pdf.js under a CSP without unsafe-eval', () => {
     expect(evalSites(source)).toEqual([]);
   });
 
-  it('the built pdf.js chunks never evaluate strings (when a build exists)', () => {
+  it('fontkit evaluates strings only in the bind polyfill behind the native check', () => {
+    const source = fs.readFileSync(
+      path.join(ROOT, 'node_modules/@pdf-lib/fontkit/dist/fontkit.es.js'),
+      'utf8',
+    );
+    expect(source.length).toBeGreaterThan(100_000);
+    expect(source).toMatch(/Function\.prototype\.bind \|\| implementation/);
+    expect(evalSites(source).filter((site) => BIND_POLYFILL.test(site))).toHaveLength(1);
+    expect(unguardedSites(source)).toEqual([]);
+  });
+
+  it('the allow-list covers only the guarded polyfill', () => {
+    const fallback = "Function('binder', 'return function () {}')";
+    expect(
+      unguardedSites(`var b = Function.prototype.bind || function () { ${fallback} };`),
+    ).toEqual([]);
+    expect(unguardedSites(`var b = function () { ${fallback} };`)).toHaveLength(1);
+    expect(
+      unguardedSites(`var b = Function.prototype.bind || function () { ${fallback}; eval(x) };`),
+    ).toHaveLength(1);
+  });
+
+  it('the built pdf.js, export worker and font chunks never evaluate strings (when a build exists)', () => {
     const assets = path.join(ROOT, 'dist/assets');
     if (!fs.existsSync(assets)) return;
-    const chunks = fs
+    const names = fs
       .readdirSync(assets, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && /pdf.*\.m?js$/i.test(entry.name))
+      .filter((entry) => entry.isFile() && /\.m?js$/i.test(entry.name))
       .map((entry) => entry.name);
-    for (const name of chunks) {
-      expect({ name, sites: evalSites(fs.readFileSync(path.join(assets, name), 'utf8')) }).toEqual({
+    const pdfjs = names.filter((name) => /pdf/i.test(name));
+    const exportWorker = names.filter((name) => /^export-[\w-]+\.m?js$/.test(name));
+    const fonts = names.filter((name) =>
+      /^(?:inter|jetbrains-mono|newsreader|patrick-hand)-latin-\d{3}-(?:normal|italic)-[\w-]+\.js$/.test(
         name,
-        sites: [],
-      });
+      ),
+    );
+    expect(exportWorker).toHaveLength(1);
+    expect(fonts).toHaveLength(13);
+    for (const name of [...pdfjs, ...exportWorker, ...fonts]) {
+      const source = fs.readFileSync(path.join(assets, name), 'utf8');
+      expect({ name, sites: unguardedSites(source) }).toEqual({ name, sites: [] });
     }
   });
 });
