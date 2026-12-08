@@ -404,3 +404,100 @@ describe('[PAGE-5] Expandable +50% right margin geometry & divider', () => {
     expect(calls.some((c) => c.method === 'stroke')).toBe(true);
   });
 });
+
+describe('Ruling 6 (P22): custom template background waiting set, retry backoff, and refcounted disposal', () => {
+  it('invalidates every page sharing a blob on decode, retries failed loads after backoff, and closes bitmaps at refcount 0', async () => {
+    const blobSha = 'c'.repeat(64);
+    let nowMs = 1_000;
+    let shouldFail = true;
+    let closeCalls = 0;
+
+    const origCreateBitmap = globalThis.createImageBitmap;
+    (globalThis as unknown as { createImageBitmap: unknown }).createImageBitmap = () =>
+      Promise.resolve({
+        width: 400,
+        height: 600,
+        close: () => {
+          closeCalls += 1;
+        },
+      });
+
+    try {
+      const fakeBlobStore = {
+        put: () => Promise.resolve(blobSha),
+        has: () => Promise.resolve(!shouldFail),
+        get: () =>
+          Promise.resolve(
+            shouldFail ? null : new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+          ),
+      };
+
+      const invalidated: string[] = [];
+      const factory = createTemplateBackgroundFactory({
+        blobStore: fakeBlobStore,
+        retryBaseMs: 25,
+        retryMaxMs: 100,
+        now: () => nowMs,
+      });
+      const bg = factory.create({
+        invalidate: (pageId) => {
+          if (pageId) invalidated.push(pageId);
+        },
+        paperVar: () => '',
+      });
+
+      const customTpl = {
+        kind: 'custom',
+        customId: 'c1',
+        name: 'My Grid',
+        blob: blobSha,
+        mime: 'image/png',
+        bytes: 3,
+        sourceKind: 'image',
+        naturalSize: { w: 400, h: 600 },
+      };
+      const pageA = {
+        id: 'pA',
+        order: 'a0',
+        size: { w: 600, h: 800 },
+        template: customTpl,
+        paper: 'white',
+        bookmarked: false,
+        createdAt: { ms: 0, counter: 0 },
+      };
+      const pageB = { ...pageA, id: 'pB', order: 'a1' };
+      const tile = { rect: { x: 0, y: 0, w: 600, h: 800 }, scale: 1 };
+      const rec = createRecordingContext();
+
+      // 1. Both pA and pB request the same blob while missing -> fails & invalidates both
+      expect(bg.render(rec, pageA, tile)).toBe('pending');
+      expect(bg.render(rec, pageB, tile)).toBe('pending');
+      await new Promise((r) => setTimeout(r, 10));
+      expect(invalidated).toContain('pA');
+      expect(invalidated).toContain('pB');
+
+      // 2. Blob becomes available; after backoff, retry succeeds and invalidates both pages
+      invalidated.length = 0;
+      shouldFail = false;
+      nowMs += 30;
+      expect(bg.render(rec, pageA, tile)).toBe('pending');
+      expect(bg.render(rec, pageB, tile)).toBe('pending');
+      await new Promise((r) => setTimeout(r, 15));
+      expect(invalidated).toContain('pA');
+      expect(invalidated).toContain('pB');
+      expect(bg.render(rec, pageA, tile)).toBe('done');
+      expect(bg.render(rec, pageB, tile)).toBe('done');
+
+      // 3. Releasing pA keeps bitmap alive (pB still holds it); switching pB to lined closes bitmap!
+      bg.release?.('pA');
+      expect(closeCalls).toBe(0);
+      bg.render(rec, { ...pageB, template: { kind: 'lined' } }, tile);
+      expect(closeCalls).toBe(1);
+
+      bg.destroy();
+    } finally {
+      (globalThis as unknown as { createImageBitmap: unknown }).createImageBitmap =
+        origCreateBitmap;
+    }
+  });
+});
