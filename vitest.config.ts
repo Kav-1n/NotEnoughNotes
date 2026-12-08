@@ -75,6 +75,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'node',
+          setupFiles: ['src/test/setupCatalogues.ts'],
           environment: 'node',
           // A fresh module graph per test file. With `isolate: false`, the `vi.mock` calls in
           // `src/engine/core/engine.test.ts` leaked into later files that import the engine, and an
@@ -88,6 +89,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'jsdom',
+          setupFiles: ['src/test/setupCatalogues.ts'],
           environment: 'jsdom',
           include: ['src/**/*.test.tsx'],
         },

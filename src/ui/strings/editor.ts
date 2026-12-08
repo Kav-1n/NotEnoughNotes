@@ -108,17 +108,6 @@ export const editorStrings = {
   'audio.resumeBannerCta': 'Resume recording',
   'audio.micPermissionDenied':
     'Microphone access is turned off. Turn it on in iPad Settings → Privacy & Security → Microphone.',
-  'shortcuts.title': 'Gestures & shortcuts',
-  'shortcuts.tabKeyboard': 'Keyboard',
-  'shortcuts.tabTouchPencil': 'Touch & Pencil',
-  'shortcuts.catTools': 'Writing tools',
-  'shortcuts.catSizePresets': 'Size & presets',
-  'shortcuts.catTextFormat': 'Text formatting (focused box)',
-  'shortcuts.catHistoryClipboard': 'History & clipboard',
-  'shortcuts.catZoomPages': 'Zoom & pages',
-  'shortcuts.catSearchWindow': 'Search & window',
-  'shortcuts.searchPlaceholder': 'Filter shortcuts…',
-  'shortcuts.reservedNote': 'System shortcuts ⌘W, ⌘T, ⌘Q, and ⌘H remain reserved by iPadOS.',
   // src: docs/design/ia.md §4.1
   'editor.moreWithStatus': 'More options, {status}',
   // src: docs/design/screens/12-help-splash.md §1

@@ -58,7 +58,6 @@ import {
   StudyTapeGlyph,
   ZoomWindowGlyph,
 } from './customGlyphs';
-import { registerIcons } from './Icon';
 
 /**
  * Icons used only by the editor route. Registered into the `Icon` registry when this module loads (it is imported
@@ -124,5 +123,3 @@ export const EDITOR_ICON_MAP = {
   'partial-eraser': PartialEraserGlyph,
   'focus-mode': FocusModeGlyph,
 } as const;
-
-registerIcons(EDITOR_ICON_MAP);

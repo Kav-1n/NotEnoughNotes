@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import '@/ui/strings/registerEditor';
 import { setPenActive } from '@/ui/a11y';
 import { OverlayHost, resetOverlayStack } from '@/ui/overlays';
 import { SyncStatusIndicator } from '@/ui/status';

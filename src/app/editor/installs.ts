@@ -32,14 +32,8 @@ export function installEditor(services: AppServices): () => void {
 }
 
 // region P1 (editor catalogues)
-// Static imports of the editor chunk: registering here costs no extra request. They sit at the end of the file so
-// feature branches that edit the import block or the regions above never conflict with them. ES imports are hoisted,
-// so this runs when the module loads, before `EditorScreen` renders its first label (before `installEditor` runs).
-import { EDITOR_ICON_MAP } from '@/ui/icons/editorIcons';
-import { registerIcons } from '@/ui/icons/Icon';
-import { editorStrings } from '@/ui/strings/editor';
-import { registerStrings } from '@/ui/strings/t';
-
-registerStrings(editorStrings);
-registerIcons(EDITOR_ICON_MAP);
+// One import registers the editor strings and icons (idempotent). It sits at the end of the file so feature branches
+// that edit the import block or the regions above never conflict with it. ES imports are hoisted, so this runs when
+// the module loads, before `EditorScreen` renders its first label.
+import '@/ui/strings/registerEditor';
 // endregion P1

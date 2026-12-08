@@ -12,7 +12,11 @@ import { describe, expect, it } from 'vitest';
  *   2. every `t('…')` literal anywhere resolves in the core or editor catalogue, and no key is in both;
  *   3. no literal in the initial closure equals an icon name of `src/ui/icons/editorIcons.ts`
  *      (`Icon.tsx`'s core registry is what the library has);
- *   4. the initial closure never imports the editor catalogue modules themselves.
+ *   4. the initial closure never imports the editor catalogue modules or `registerEditor.ts`;
+ *   5. every lazy chunk reachable from the initial closure through `import()` whose static closure uses an editor
+ *      key or icon also contains `src/ui/strings/registerEditor.ts` (the editor route reaches it through
+ *      `installs.ts`, the gallery imports it directly), because the library can open such a chunk before any
+ *      `installEditor` has run.
  * A moved key or icon used from library code would otherwise render as a key or an empty box until the editor
  * has been opened. Fix a failure by moving the key (or icon) back to `en.ts` (or the `CORE_ICON_MAP`).
  *
@@ -26,6 +30,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 export const INITIAL_ROOTS = ['src/main.tsx', 'src/app/library/index.tsx'] as const;
 export const EDITOR_STRINGS_FILE = 'src/ui/strings/editor.ts';
 export const EDITOR_ICONS_FILE = 'src/ui/icons/editorIcons.ts';
+export const REGISTER_FILE = 'src/ui/strings/registerEditor.ts';
 const CORE_STRINGS_FILE = 'src/ui/strings/en.ts';
 const ICON_FILE = 'src/ui/icons/Icon.tsx';
 
@@ -48,6 +53,15 @@ export function staticImportSpecifiers(source: string): string[] {
     if (m[1] === undefined && specifier !== undefined) found.push(specifier);
   }
   return found;
+}
+
+/** Specifiers of dynamic `import('…')` calls with a literal argument. */
+export function dynamicImportSpecifiers(source: string): string[] {
+  const out: string[] = [];
+  for (const m of stripComments(source).matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+    if (m[1] !== undefined) out.push(m[1]);
+  }
+  return out;
 }
 
 /** Every quoted string literal's text in a source file (comments removed). */
@@ -128,9 +142,9 @@ export function checkLibraryClosure(input: GuardInput): string[] {
   const editorKeys = new Set(input.editorKeys);
   const editorIcons = new Set(input.editorIcons);
   for (const file of input.closure) {
-    if (file === EDITOR_STRINGS_FILE || file === EDITOR_ICONS_FILE) {
+    if (file === EDITOR_STRINGS_FILE || file === EDITOR_ICONS_FILE || file === REGISTER_FILE) {
       errors.push(
-        `${file} is in the library's initial closure: it must only be imported from the editor chunk (src/app/editor/installs.ts).`,
+        `${file} is in the library's initial closure: it must only be imported from the editor chunk (src/app/editor/installs.ts) or a lazy chunk.`,
       );
       continue;
     }
@@ -149,6 +163,63 @@ export function checkLibraryClosure(input: GuardInput): string[] {
     }
   }
   return errors;
+}
+
+export interface LazyTarget {
+  readonly target: string;
+  readonly usesEditorCatalogue: boolean;
+  /** The chunk's own closure, or the lazy chunk that imports it, contains `registerEditor.ts`. */
+  readonly registers: boolean;
+}
+
+/** Whether a source file uses an editor-only key or icon literal. */
+function usesEditorLiteral(input: GuardInput, file: string): boolean {
+  if (SKIPPED_FOR_LITERALS.has(file) || file === REGISTER_FILE) return false;
+  const editorKeys = new Set(input.editorKeys);
+  const editorIcons = new Set(input.editorIcons);
+  for (const literal of stringLiterals(input.host.read(file))) {
+    if (editorKeys.has(literal) || editorIcons.has(literal)) return true;
+  }
+  return false;
+}
+
+/**
+ * Guard 5 data: every `import()` target reachable from the initial closure (following lazy chunks into further lazy
+ * chunks; a chunk loaded from one that registered the catalogues is covered by it).
+ */
+export function lazyTargets(input: GuardInput): LazyTarget[] {
+  const rows = new Map<string, LazyTarget>();
+  const queue: { file: string; parentRegisters: boolean }[] = [];
+  const dynamicFrom = (files: Iterable<string>, parentRegisters: boolean): void => {
+    for (const file of files) {
+      for (const specifier of dynamicImportSpecifiers(input.host.read(file))) {
+        const target = resolveImport(input.host, file, specifier);
+        if (target !== null) queue.push({ file: target, parentRegisters });
+      }
+    }
+  };
+  dynamicFrom(input.closure, false);
+  for (const { file, parentRegisters } of queue) {
+    if (rows.has(file)) continue;
+    const closure = staticClosure(input.host, [file]);
+    const registers = parentRegisters || closure.has(REGISTER_FILE);
+    rows.set(file, {
+      target: file,
+      usesEditorCatalogue: [...closure].some((f) => usesEditorLiteral(input, f)),
+      registers,
+    });
+    dynamicFrom(closure, registers);
+  }
+  return [...rows.values()];
+}
+
+export function checkLazyTargets(input: GuardInput): string[] {
+  return lazyTargets(input)
+    .filter((row) => row.usesEditorCatalogue && !row.registers)
+    .map(
+      (row) =>
+        `${row.target}: lazy chunk uses editor-only strings or icons but its closure never imports src/ui/strings/registerEditor.ts; add that import to the chunk's entry file.`,
+    );
 }
 
 /** Guard 2: unique keys across catalogues, and every `t('…')` literal resolves in core or editor. */
@@ -241,6 +312,20 @@ describe('catalogue guards on the repository', () => {
 
   it('keys are unique across catalogues and every t() literal resolves', () => {
     expect(checkCatalogueKeys(input)).toEqual([]);
+  });
+
+  it('every lazy chunk that uses editor strings or icons registers the editor catalogues', () => {
+    const rows = lazyTargets(input);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.some((row) => row.target === 'src/app/gallery/GalleryScreen.tsx')).toBe(true);
+    if (process.env.CATALOGUE_GUARD_TABLE !== undefined) {
+      for (const row of rows) {
+        console.info(
+          `LAZY|${row.target}|uses=${String(row.usesEditorCatalogue)}|registers=${String(row.registers)}`,
+        );
+      }
+    }
+    expect(checkLazyTargets(input)).toEqual([]);
   });
 });
 
@@ -345,6 +430,41 @@ describe('catalogue guard helpers', () => {
       'icon "eraser" is in both CORE_ICON_MAP and EDITOR_ICON_MAP.',
       'src/x.ts: t("nope.missing") is in neither en.ts nor editor.ts.',
     ]);
+  });
+
+  it('dynamicImportSpecifiers reads literal import() calls only', () => {
+    expect(
+      dynamicImportSpecifiers(
+        'void import(\'./lazy\'); const x = import(name); await import("@/b");',
+      ),
+    ).toEqual(['./lazy', '@/b']);
+  });
+
+  it('lazyTargets and checkLazyTargets flag a lazy chunk that uses editor keys without registering', () => {
+    const lazyFiles = new Map<string, string>([
+      ['src/main.tsx', "void import('./lazy'); void import('./ok'); void import('./covered');"],
+      ['src/lazy.ts', "export const k = 'editor.only';"],
+      ['src/ok.ts', "import './reg'; export const k = 'editor.only';"],
+      ['src/reg.ts', "import '@/ui/strings/registerEditor'; export {};"],
+      ['src/ui/strings/registerEditor.ts', 'export {};'],
+      ['src/covered.ts', "import './ok'; void import('./nested');"],
+      ['src/nested.ts', "export const k = 'eraser';"],
+    ]);
+    const lazyHost: SourceHost = {
+      read: (f) => lazyFiles.get(f) ?? '',
+      exists: (f) => lazyFiles.has(f),
+    };
+    const lazyInput: GuardInput = { ...base, host: lazyHost, closure: new Set(['src/main.tsx']) };
+    const rows = lazyTargets(lazyInput);
+    expect(rows.map((r) => [r.target, r.usesEditorCatalogue, r.registers])).toEqual([
+      ['src/lazy.ts', true, false],
+      ['src/ok.ts', true, true],
+      ['src/covered.ts', true, true],
+      ['src/nested.ts', true, true],
+    ]);
+    const errors = checkLazyTargets(lazyInput);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('src/lazy.ts');
   });
 
   it('passes a clean input', () => {
