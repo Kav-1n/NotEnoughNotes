@@ -324,10 +324,209 @@
   border-radius: var(--radius-2xl);
 }
 
+/* Preset slots (U2; components.md §1.3) */
+@keyframes presetSlotEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes presetSlotPulse {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.presetAddSlot {
+  width: var(--size-touch-min);
+  height: var(--size-touch-min);
+  min-width: var(--size-touch-min);
+  min-height: var(--size-touch-min);
+  padding: var(--space-0);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.presetAddWell {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-full);
+  border: 1.5px dashed var(--border-subtle);
+  background: transparent;
+  color: var(--icon-secondary);
+  display: inline-grid;
+  place-items: center;
+  pointer-events: none;
+  transition:
+    transform var(--motion-micro-duration) var(--motion-micro-ease),
+    background-color var(--motion-micro-duration) var(--motion-micro-ease),
+    border-color var(--motion-micro-duration) var(--motion-micro-ease),
+    color var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.presetAddSlot:hover:not(:disabled, [aria-disabled='true']) .presetAddWell {
+  background: var(--bg-hover);
+  border-color: var(--border-accent);
+  color: var(--icon-primary);
+  transform: scale(1.02);
+}
+
+.presetAddSlot:active:not(:disabled, [aria-disabled='true']) .presetAddWell {
+  background: var(--bg-pressed);
+  transform: scale(0.95);
+}
+
+.presetAddSlot:disabled,
+.presetAddSlot[aria-disabled='true'] {
+  cursor: default;
+}
+
+.presetAddSlot:disabled .presetAddWell,
+.presetAddSlot[aria-disabled='true'] .presetAddWell {
+  color: var(--icon-disabled);
+  opacity: 0.48;
+}
+
+.presetSlot {
+  width: var(--size-touch-min);
+  height: var(--size-touch-min);
+  min-width: var(--size-touch-min);
+  min-height: var(--size-touch-min);
+  padding: 2px 0 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--icon-primary);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  position: relative;
+  flex-shrink: 0;
+  transition:
+    transform var(--motion-micro-duration) var(--motion-micro-ease),
+    background-color var(--motion-micro-duration) var(--motion-micro-ease),
+    border-color var(--motion-micro-duration) var(--motion-micro-ease),
+    color var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.presetSlot:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--bg-hover);
+  transform: scale(1.02);
+}
+
+.presetSlot:active:not(:disabled, [aria-disabled='true']) {
+  background: var(--bg-pressed);
+  transform: scale(0.95);
+}
+
+.presetSlotSelected {
+  background: var(--bg-selected);
+  color: var(--icon-accent-active);
+  border: 2px solid var(--border-accent);
+  box-shadow: inset 0 0 0 2px var(--bg-selected);
+}
+
+.presetSlot:disabled,
+.presetSlot[aria-disabled='true'] {
+  color: var(--icon-disabled);
+  opacity: 0.48;
+  cursor: default;
+}
+
+.presetSlotEnter {
+  animation: presetSlotEnter 140ms var(--motion-micro-ease) both;
+}
+
+.presetSlotHighlight {
+  border-color: var(--border-accent);
+  background: var(--bg-selected);
+  box-shadow: 0 0 0 2px var(--focus-halo);
+  animation: presetSlotPulse 260ms var(--motion-micro-ease);
+}
+
+.presetInkBar {
+  width: 14px;
+  height: 3px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.presetWidthBadge {
+  font-family: var(--font-ui);
+  font-size: 0.625rem;
+  line-height: 1;
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.presetSlotSelected .presetWidthBadge {
+  color: var(--text-accent);
+}
+
+.presetSlot:disabled .presetWidthBadge,
+.presetSlot[aria-disabled='true'] .presetWidthBadge {
+  color: var(--text-disabled);
+}
+
+/* Dark glass (#2c273c) is close in luminance to --border-subtle (#322f3f); step up to --glass-rt-border (#4b4561) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .presetAddWell,
+  :root:not([data-theme='light']) .presetSlot:not(.presetSlotSelected) {
+    border-color: var(--glass-rt-border);
+  }
+}
+
+:root[data-theme='dark'] .presetAddWell,
+:root[data-theme='dark'] .presetSlot:not(.presetSlotSelected) {
+  border-color: var(--glass-rt-border);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .focusPuckSnap,
   .islandSnap {
     transition: none;
+  }
+
+  .presetSlot,
+  .presetAddWell {
+    transition:
+      background-color var(--motion-reduced-duration) var(--motion-reduced-ease),
+      border-color var(--motion-reduced-duration) var(--motion-reduced-ease),
+      color var(--motion-reduced-duration) var(--motion-reduced-ease);
+  }
+
+  .presetSlot:hover:not(:disabled, [aria-disabled='true']),
+  .presetSlot:active:not(:disabled, [aria-disabled='true']),
+  .presetAddSlot:hover:not(:disabled, [aria-disabled='true']) .presetAddWell,
+  .presetAddSlot:active:not(:disabled, [aria-disabled='true']) .presetAddWell {
+    transform: none;
+  }
+
+  .presetSlotEnter,
+  .presetSlotHighlight {
+    animation: none;
   }
 }
 
@@ -373,6 +572,15 @@
   .islandCompact {
     padding: 1px;
   }
+
+  .presetSlot,
+  .presetSlotSelected {
+    border: 2px solid var(--glass-hc-border);
+  }
+
+  .presetAddWell {
+    border: 2px dashed var(--glass-hc-border);
+  }
 }
 
 :root[data-contrast='more'] .island,
@@ -391,6 +599,15 @@
 
 :root[data-contrast='more'] .islandCompact {
   padding: 1px;
+}
+
+:root[data-contrast='more'] .presetSlot,
+:root[data-contrast='more'] .presetSlotSelected {
+  border: 2px solid var(--glass-hc-border);
+}
+
+:root[data-contrast='more'] .presetAddWell {
+  border: 2px dashed var(--glass-hc-border);
 }
 
 /* Palm guard: chrome ignores touch activations while root carries data-pen-active="true" (D2f R12) */

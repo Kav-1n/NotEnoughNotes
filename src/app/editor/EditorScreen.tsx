@@ -16,7 +16,7 @@ import type { ScreenComponentProps } from '../router';
 import { useStatusStore } from '../status';
 import { mountEngine } from './mountEngine';
 import { watchNotebook } from './purgeWatch';
-import { buildPresetValueFromCurrent, toolsUiStore, useToolsUiStore } from './tools';
+import { toolsUiStore, useToolsUiStore } from './tools';
 import { toolbarItems } from './toolbarItems';
 import styles from './EditorScreen.module.css';
 
@@ -47,6 +47,7 @@ function NotebookEditor({
   const entry = library.notebooks.get(notebookId);
   const hand = services.device.get('handedness');
   const focusMode = useToolsUiStore((s) => s.focusMode);
+  const presetFeedback = useToolsUiStore((s) => s.presetFeedback);
   const puckCornerSetting = services.device.get('toolbar.puckCorner');
   const toolbarPrefs = parseToolbarPrefs(services.prefs.accessor.get('toolbar'));
 
@@ -153,6 +154,7 @@ function NotebookEditor({
     toolbarPrefs,
     selectionFiltersActive: selectionSnap?.filtersActive === true,
     readOnly: status?.readOnly === true,
+    presetFeedback,
   });
   const slotProps = editor ? { engine: editor.engine, notebookId } : null;
 
@@ -185,13 +187,6 @@ function NotebookEditor({
   function activate(id: string, rect: AnchorRect): void {
     if (id === 'back') {
       router.back();
-      return;
-    }
-    if (id.startsWith('preset.pin:')) {
-      if (toolSettings && status?.readOnly !== true) {
-        const val = buildPresetValueFromCurrent(toolSettings, activeToolId);
-        services.prefs.accessor.setPreset(services.ids.newId(), val);
-      }
       return;
     }
     const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };

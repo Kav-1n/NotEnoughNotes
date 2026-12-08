@@ -18,9 +18,11 @@ import {
 import type { Engine } from '@/engine';
 import { useViewportSize, type WidthClass } from '@/app/layout';
 import { useServices } from '@/app/services';
+import { useAnnounce } from '@/ui/a11y';
 import { ContextMenu, Dialog, type AnchorRect, type WritingHand } from '@/ui/overlays';
 import { Button, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
+import { findDuplicatePresetIndex } from '../presets';
 import { toolsUiStore, useToolsUiStore } from '../store';
 import { DockPopover, type PuckCornerSetting } from './DockPopover';
 import { RadialQuickMenu } from './RadialQuickMenu';
@@ -53,6 +55,7 @@ function pointToAnchor(
 
 export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps): JSX.Element {
   const services = useServices();
+  const announce = useAnnounce();
   const [, refresh] = useReducer((v: number) => v + 1, 0);
   const popover = useToolsUiStore((s) => s.popover);
   const presetMenu = useToolsUiStore((s) => s.presetMenu);
@@ -134,13 +137,39 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
           toolsUiStore.openDockPopover(pointToAnchor(ctx.point));
         },
       }),
+      services.actions.register({
+        id: 'preset.saveCurrent',
+        group: 'presets',
+        title: t('toolOptions.presetAdd'),
+        icon: 'plus',
+        enabled: () => !engine.getSnapshot('status').readOnly,
+        run: () => {
+          if (engine.getSnapshot('status').readOnly) return;
+          const curSnapshot = engine.getSnapshot('toolSettings');
+          const active = engine.getSnapshot('tool').activeId ?? 'ballpoint';
+          const val = buildPresetValueFromCurrent(curSnapshot, active);
+          const existingPresets = curSnapshot.presets ?? [];
+          const dupIdx = findDuplicatePresetIndex(existingPresets, val);
+          if (dupIdx !== -1) {
+            const dup = existingPresets[dupIdx];
+            if (dup) toolsUiStore.flashPresetFeedback(dup.id, 'highlight');
+            announce(t('toolOptions.presetDuplicateAnnounce', { n: dupIdx + 1 }));
+            return;
+          }
+          const newId = services.ids.newId();
+          const nextNum = existingPresets.length + 1;
+          services.prefs.accessor.setPreset(newId, val);
+          toolsUiStore.flashPresetFeedback(newId, 'enter');
+          announce(t('toolOptions.presetSavedAnnounce', { n: nextNum }));
+        },
+      }),
     ];
 
     return () => {
       runtime?.setClearPageConfirm(null);
       for (const cleanup of cleanups.reverse()) cleanup();
     };
-  }, [engine, services]);
+  }, [announce, engine, services]);
 
   // Flush debounced tools.state on pagehide and visibilitychange to hidden (B3-fix nit 17).
   useEffect(() => {
@@ -219,9 +248,23 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
   };
 
   const handleSavePreset = (): void => {
+    if (engine.getSnapshot('status').readOnly) return;
+    const curSnapshot = engine.getSnapshot('toolSettings');
     const active = engine.getSnapshot('tool').activeId ?? 'ballpoint';
-    const val = buildPresetValueFromCurrent(snapshot, active);
-    services.prefs.accessor.setPreset(services.ids.newId(), val);
+    const val = buildPresetValueFromCurrent(curSnapshot, active);
+    const existingPresets = curSnapshot.presets ?? [];
+    const dupIdx = findDuplicatePresetIndex(existingPresets, val);
+    if (dupIdx !== -1) {
+      const dup = existingPresets[dupIdx];
+      if (dup) toolsUiStore.flashPresetFeedback(dup.id, 'highlight');
+      announce(t('toolOptions.presetDuplicateAnnounce', { n: dupIdx + 1 }));
+      return;
+    }
+    const newId = services.ids.newId();
+    const nextNum = existingPresets.length + 1;
+    services.prefs.accessor.setPreset(newId, val);
+    toolsUiStore.flashPresetFeedback(newId, 'enter');
+    announce(t('toolOptions.presetSavedAnnounce', { n: nextNum }));
   };
 
   const handleReorderPreset = (id: string, newOrder: string): void => {

@@ -3,15 +3,18 @@
  */
 import { ariaKeyShortcuts, type ActionRegistry } from '@/engine/actions';
 import type { ToolSettingsSnapshot } from '@/engine/types';
-import {
-  DEFAULT_PEN_STYLE,
-  TOOL_CODE_TO_ID,
-  type StoredPreset,
-  type ToolbarPrefs,
-} from '@/engine/tools/prefs';
+import { DEFAULT_PEN_STYLE, type ToolbarPrefs } from '@/engine/tools/prefs';
 import { isIconName, type IconName } from '@/ui/icons';
 import type { MoreRowItem, ToolbarItem, ToolbarSlotId } from '@/ui/toolbar';
 import { t } from '@/ui/strings';
+import {
+  PRESET_SLOTS,
+  buildPresetAriaLabel,
+  formatPresetWidth,
+  presetIcon,
+  resolvePresetSlots,
+  type PresetFeedbackState,
+} from './tools';
 import { applyToolbarOrder } from './tools/toolbarOrder';
 
 const SLOTS: Partial<Record<ToolbarSlotId, string>> = {
@@ -42,8 +45,6 @@ const SLOTS: Partial<Record<ToolbarSlotId, string>> = {
   // endregion B10
 };
 
-const PRESET_SLOTS: readonly ToolbarSlotId[] = ['preset1', 'preset2', 'preset3', 'preset4'];
-
 const EXTRA_MORE = [
   ['palette.radial', 'tools', 'palette'],
   ['toolbar.dockOptions', 'tools', 'dock'],
@@ -72,14 +73,7 @@ export interface ToolbarItemsOptions {
   readonly toolbarPrefs?: ToolbarPrefs;
   readonly selectionFiltersActive?: boolean;
   readonly readOnly?: boolean;
-}
-
-function presetIcon(preset: StoredPreset): IconName {
-  const id = TOOL_CODE_TO_ID[preset.tool];
-  if (id === 'fountain') return 'fountain-pen';
-  if (id === 'highlighter') return 'highlighter';
-  if (id === 'ballpoint') return 'pencil';
-  return 'pen';
+  readonly presetFeedback?: PresetFeedbackState | null;
 }
 
 export function toolbarItems(
@@ -95,6 +89,7 @@ export function toolbarItems(
     toolbarPrefs,
     selectionFiltersActive = false,
     readOnly = false,
+    presetFeedback = null,
   } = options;
   const ctx = { screen: 'editor', source: 'toolbar' } as const;
   const items: ToolbarItem[] = [
@@ -142,33 +137,40 @@ export function toolbarItems(
     });
   }
 
-  // Preset slots 1–4 with menu: true; empty slot shows '+' and pins current pen (B3 item 11).
+  // Preset slots 1–4 (U2; components.md §1.3): filled presets + at most one add slot while P < 4.
   const presets = toolSettings?.presets ?? [];
-  for (let i = 0; i < PRESET_SLOTS.length; i++) {
-    const slot = PRESET_SLOTS[i];
-    if (!slot) continue;
-    const preset = presets[i];
-    const applyId = `preset.apply:${String(i + 1)}`;
-    const applyAction = actions.get(applyId);
-    if (preset && applyAction) {
+  const { slotEntries } = resolvePresetSlots(PRESET_SLOTS.length, presets);
+  const saveAction = actions.get('preset.saveCurrent');
+  for (const entry of slotEntries) {
+    if (entry.kind === 'filled') {
+      const applyId = `preset.apply:${String(entry.index + 1)}`;
+      const applyAction = actions.get(applyId);
+      if (!applyAction) continue;
       const shortcut = ariaKeyShortcuts(applyAction.shortcuts);
+      const feedback =
+        presetFeedback?.presetId === entry.preset.id ? presetFeedback.kind : undefined;
       items.push({
         id: applyId,
-        slot,
-        label: preset.name ?? applyAction.title,
-        icon: presetIcon(preset),
-        inkColor: preset.color.slice(0, 7),
+        slot: entry.slot,
+        label: buildPresetAriaLabel(entry.preset, entry.index + 1),
+        icon: presetIcon(entry.preset),
+        inkColor: entry.preset.color.slice(0, 7),
+        presetKind: 'filled',
+        widthBadge: formatPresetWidth(entry.preset.width),
         menu: true,
+        pressed: applyAction.checked?.(ctx) === true,
         disabled: !applyAction.enabled(ctx),
         ...(shortcut && { ariaKeyShortcuts: shortcut }),
+        ...(feedback && { presetFeedback: feedback }),
       });
-    } else if (actions.get('tool.select:pen')) {
+    } else if (saveAction || actions.get('tool.select:pen')) {
       items.push({
-        id: `preset.pin:${String(i + 1)}`,
-        slot,
-        label: t('toolOptions.presetAdd', { n: i + 1 }),
+        id: 'preset.saveCurrent',
+        slot: entry.slot,
+        label: saveAction?.title ?? t('toolOptions.presetAdd'),
         icon: 'plus',
-        disabled: readOnly,
+        presetKind: 'add',
+        disabled: saveAction ? !saveAction.enabled(ctx) : readOnly,
       });
     }
   }

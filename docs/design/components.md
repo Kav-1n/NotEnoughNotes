@@ -53,7 +53,7 @@ Unless overridden below, every interactive control implements all 6 states ident
 - **Sizes:** `44×44 pt` minimum; `3` visible slots at `medium` (`507–743 pt`), `4–6` slots at `regular+` (`≥ 744 pt`), moved into overflow popover at `compact` (`320–506 pt`).
 - **States:** Default (subtle `border.subtle` ring around swatch), Hover (`bg.hover` + `scale(1.02)`), Pressed (`scale(0.95)`), Selected (`2px solid border.accent` outer ring with `2px` inner gap + `bg.selected`), Focus-visible. **Empty slots (amended 2026-12-08, owner relay; task U2):** at most one add slot, drawn as an empty dashed well and labelled *Save current pen as preset* (also its `aria-label`), shown only while fewer than four presets exist; the other empty slots collapse and give their space back to the page, so the bar never shows a row of identical `+` buttons. Filled presets keep their pen-type glyph and ink-colour bar and always show the width badge, so two presets of the same pen never differ by colour alone.
 - **Tokens:** `ink.pen.*`, `ink.highlighter.*`, `bg.selected`, `border.accent`, `size.touchMin`.
-- **Accessibility:** Descriptive `aria-label` combining all attributes (*"Preset 2: Fountain Pen, Lavender, 0.6 mm, selected"*); long-press / right-click offers *Update from Current*, *Rename*, *Remove*.
+- **Accessibility:** Descriptive `aria-label` combining all attributes (*"Preset 2: Fountain, Lavender, 2.5 points"* — selection is spoken through `aria-pressed`, so the label omits "selected"); long-press / right-click / keyboard (`Shift+F10` / `ContextMenu`) offers *Update from current*, *Rename*, *Remove*.
 
 ### 1.4 Color Swatch & Color Picker (`ColorSwatch`, `ColorPicker`)
 - **Anatomy:**

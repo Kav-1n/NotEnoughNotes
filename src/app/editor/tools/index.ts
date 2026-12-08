@@ -1,5 +1,20 @@
-export { toolsUiStore, useToolsUiStore } from './store';
+export { toolsUiStore, useToolsUiStore, type PresetFeedbackState } from './store';
 export { applyToolbarOrder, TOOL_CLUSTER_SLOTS } from './toolbarOrder';
+export {
+  MAX_BAR_PRESETS,
+  PRESET_SLOTS,
+  buildPresetAriaLabel,
+  findDuplicatePresetIndex,
+  formatPresetWidth,
+  presetColorName,
+  presetIcon,
+  presetToolName,
+  presetsEqual,
+  resolvePresetSlots,
+  type PresetComparable,
+  type PresetSlotEntry,
+  type PresetSlotPlan,
+} from './presets';
 export {
   placeRadial,
   RADIAL_DIAMETER_PT,
