@@ -241,7 +241,9 @@ export interface TemplateCanvas2D {
   globalAlpha: number;
 }
 
-export function createCanvasPathSink(ctx: TemplateCanvas2D): TemplatePathSink {
+export function createCanvasPathSink(ctx: TemplateCanvas2D, minLineWidthPt = 0): TemplatePathSink {
+  const clampWidth = (widthPt: number): number =>
+    minLineWidthPt > 0 ? Math.max(widthPt, minLineWidthPt) : widthPt;
   return {
     fillRect(x, y, w, h, color, alpha = 1) {
       ctx.save();
@@ -254,7 +256,7 @@ export function createCanvasPathSink(ctx: TemplateCanvas2D): TemplatePathSink {
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
       ctx.strokeStyle = color;
-      ctx.lineWidth = widthPt;
+      ctx.lineWidth = clampWidth(widthPt);
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
@@ -265,7 +267,7 @@ export function createCanvasPathSink(ctx: TemplateCanvas2D): TemplatePathSink {
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
       ctx.strokeStyle = color;
-      ctx.lineWidth = widthPt;
+      ctx.lineWidth = clampWidth(widthPt);
       ctx.strokeRect(x, y, w, h);
       ctx.restore();
     },

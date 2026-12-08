@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -7,6 +8,7 @@ import {
   useSyncExternalStore,
   type DragEvent,
   type JSX,
+  type KeyboardEvent,
   type MouseEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -83,7 +85,7 @@ function PageThumbnailCard({
   onSelectPage,
   onOpenMenu,
   onDragStart,
-  onDropBefore,
+  onDropOnCard,
 }: {
   readonly page: PageEntry;
   readonly index: number;
@@ -95,7 +97,12 @@ function PageThumbnailCard({
   readonly onSelectPage: (pageId: string) => void;
   readonly onOpenMenu: (page: PageEntry, index: number, ev: MouseEvent<HTMLButtonElement>) => void;
   readonly onDragStart: (pageId: string, ev: DragEvent<HTMLElement>) => void;
-  readonly onDropBefore: (targetPageId: string, ev: DragEvent<HTMLElement>) => void;
+  readonly onDropOnCard: (
+    targetPageId: string,
+    targetIndex: number,
+    after: boolean,
+    ev: DragEvent<HTMLElement>,
+  ) => void;
 }): JSX.Element {
   const service = getActiveThumbnailService();
 
@@ -111,9 +118,18 @@ function PageThumbnailCard({
 
   const pageNum = index + 1;
   const numStr = formatNumber(pageNum);
+  const baseLabel = t('editor.pageIndicator', { current: numStr, total: formatNumber(total) });
+  const cardLabel = page.bookmarked
+    ? page.bookmarkLabel && page.bookmarkLabel.length > 0
+      ? t('pages.cardLabelBookmarkedNamed', { page: baseLabel, label: page.bookmarkLabel })
+      : t('pages.cardLabelBookmarked', { page: baseLabel })
+    : baseLabel;
 
   return (
     <div
+      role="listitem"
+      aria-setsize={total}
+      aria-posinset={pageNum}
       className={[
         styles.thumbCard,
         active ? styles.thumbCardActive : '',
@@ -129,15 +145,18 @@ function PageThumbnailCard({
         ev.preventDefault();
       }}
       onDrop={(ev) => {
-        onDropBefore(page.id, ev);
+        const rect = ev.currentTarget.getBoundingClientRect();
+        const after = rect.width > 0 && ev.clientX > rect.left + rect.width / 2;
+        onDropOnCard(page.id, index, after, ev);
       }}
       data-page-id={page.id}
     >
       <button
         type="button"
         className={styles.thumbButton}
+        data-page-button-index={index}
         aria-current={active ? 'page' : undefined}
-        aria-label={t('editor.pageIndicator', { current: numStr, total: formatNumber(total) })}
+        aria-label={cardLabel}
         onClick={() => {
           if (selectMode) {
             onToggleSelect(page.id);
@@ -227,6 +246,11 @@ export function PageNavigator({
 }: PageNavigatorProps): JSX.Element | null {
   const drawerId = useId();
   const drawerRef = useRef<HTMLDivElement>(null);
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
+  const pendingFocusIndexRef = useRef<number | null>(null);
+  const wasOpenRef = useRef(false);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(600);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [goToOpen, setGoToOpen] = useState(false);
@@ -245,7 +269,7 @@ export function PageNavigator({
     (cb) => ctx.pages.subscribe(cb),
     () => {
       const list = ctx.pages.list();
-      return `${list.map((p) => `${p.id}:${p.order}:${p.paper}:${String(p.bookmarked)}:${p.bookmarkLabel ?? ''}`).join('|')}@${ctx.pages.currentId() ?? ''}`;
+      return `${list.map((p) => `${p.id}:${p.order}:${p.paper}:${String(p.size.w)}x${String(p.size.h)}:${JSON.stringify(p.template)}:${JSON.stringify(p.pdf ?? null)}:${String(p.bookmarked)}:${p.bookmarkLabel ?? ''}`).join('|')}@${ctx.pages.currentId() ?? ''}`;
     },
     () => '',
   );
@@ -255,15 +279,98 @@ export function PageNavigator({
   }, [ctx, pagesVersion]);
 
   const currentPageId = ctx.pages.currentId();
-  const viewportSnap = useSyncExternalStore(
-    (cb) => engine.subscribe('viewport', cb),
-    () => engine.getSnapshot('viewport'),
-    () => engine.getSnapshot('viewport'),
-  );
   const statusSnap = useSyncExternalStore(
     (cb) => engine.subscribe('status', cb),
     () => engine.getSnapshot('status'),
     () => engine.getSnapshot('status'),
+  );
+  const cols = gridOpen
+    ? widthClass === 'wide'
+      ? 5
+      : widthClass === 'expanded'
+        ? 4
+        : widthClass === 'regular'
+          ? 3
+          : 2
+    : 2;
+  const rowHeight = gridOpen ? 280 : 244;
+  const overscanRows = 2;
+  const totalSlots = pages.length + (statusSnap.readOnly ? 0 : 1);
+  const totalRows = Math.max(1, Math.ceil(totalSlots / cols));
+  const firstVisibleRow = Math.max(0, Math.floor(scrollTop / rowHeight));
+  const visibleRowCount = Math.max(1, Math.ceil(viewportHeight / rowHeight));
+  const startRow = Math.max(0, firstVisibleRow - overscanRows);
+  const endRow = Math.min(totalRows - 1, firstVisibleRow + visibleRowCount + overscanRows);
+  const startIndex = startRow * cols;
+  const endIndex = Math.min(pages.length - 1, (endRow + 1) * cols - 1);
+  const visiblePages = useMemo(
+    () => (pages.length > 0 && startIndex <= endIndex ? pages.slice(startIndex, endIndex + 1) : []),
+    [pages, startIndex, endIndex],
+  );
+  const showEndDropCard = !statusSnap.readOnly && (endRow + 1) * cols >= pages.length;
+
+  const focusPageIndex = useCallback(
+    (targetIdx: number): void => {
+      if (pages.length === 0) return;
+      const clamped = Math.max(0, Math.min(pages.length - 1, targetIdx));
+      const targetRow = Math.floor(clamped / cols);
+      const nextScrollTop = Math.max(0, targetRow * rowHeight - Math.floor(viewportHeight / 3));
+      const el = scrollBodyRef.current;
+      if (el) {
+        el.scrollTop = nextScrollTop;
+      }
+      pendingFocusIndexRef.current = clamped;
+      setScrollTop(nextScrollTop);
+    },
+    [pages.length, cols, rowHeight, viewportHeight],
+  );
+
+  useEffect(() => {
+    const el = scrollBodyRef.current;
+    if (!open || !el) return;
+    if (el.clientHeight > 0) {
+      setViewportHeight(el.clientHeight);
+    }
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (el.clientHeight > 0) {
+        setViewportHeight(el.clientHeight);
+      }
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, [open, gridOpen, widthClass]);
+
+  // On open, scroll the current page's card into view and focus it (Ruling 3).
+  useEffect(() => {
+    if (open && !wasOpenRef.current && tab === 'pages' && pages.length > 0) {
+      const idx = Math.max(
+        0,
+        pages.findIndex((p) => p.id === currentPageId),
+      );
+      focusPageIndex(idx);
+    }
+    wasOpenRef.current = open;
+  }, [open, tab, pages, currentPageId, focusPageIndex]);
+
+  // After virtualised window updates, apply pending keyboard/open focus.
+  useEffect(() => {
+    const idx = pendingFocusIndexRef.current;
+    if (idx === null || !open) return;
+    const btn = scrollBodyRef.current?.querySelector<HTMLButtonElement>(
+      `button[data-page-button-index="${String(idx)}"]`,
+    );
+    if (btn) {
+      pendingFocusIndexRef.current = null;
+      btn.focus();
+    }
+  }, [open, startIndex, endIndex, pages.length]);
+  const viewportSnap = useSyncExternalStore(
+    (cb) => engine.subscribe('viewport', cb),
+    () => engine.getSnapshot('viewport'),
+    () => engine.getSnapshot('viewport'),
   );
   const outlineSources = useSyncExternalStore(
     subscribeOutlineSources,
@@ -413,7 +520,7 @@ export function PageNavigator({
             {
               id: 'move-up',
               label: t('pages.moveUp'),
-              icon: 'arrow-up-down',
+              icon: 'arrow-up',
               disabled: readOnly || menuState.index === 0,
               onSelect: () => {
                 void ctx.actions.invoke(
@@ -426,7 +533,7 @@ export function PageNavigator({
             {
               id: 'move-down',
               label: t('pages.moveDown'),
-              icon: 'arrow-up-down',
+              icon: 'arrow-down',
               disabled: readOnly || menuState.index >= pages.length - 1,
               onSelect: () => {
                 void ctx.actions.invoke(
@@ -572,46 +679,119 @@ export function PageNavigator({
         />
       </div>
 
-      <div className={styles.drawerBody}>
+      <div
+        ref={scrollBodyRef}
+        className={styles.drawerBody}
+        onScroll={(ev) => {
+          setScrollTop(ev.currentTarget.scrollTop);
+        }}
+      >
         {effectiveTab === 'pages' && (
-          <div className={[styles.thumbGrid, gridColsClass].filter(Boolean).join(' ')}>
-            {pages.map((page, index) => (
-              <PageThumbnailCard
-                key={page.id}
-                page={page}
-                index={index}
-                total={pages.length}
-                active={page.id === currentPageId}
-                selectMode={selectMode}
-                selected={selectedIds.has(page.id)}
-                onToggleSelect={toggleSelect}
-                onSelectPage={(id) => {
-                  void ctx.actions.invoke(
-                    'page.goTo',
-                    { screen: 'editor', source: 'menu' },
-                    { pageId: id },
-                  );
-                }}
-                onOpenMenu={handleOpenMenu}
-                onDragStart={(id, ev) => {
-                  draggedPageId.current = id;
-                  ev.dataTransfer.setData('text/plain', id);
-                  ev.dataTransfer.effectAllowed = 'move';
-                }}
-                onDropBefore={(targetId, ev) => {
-                  ev.preventDefault();
-                  const sourceId = draggedPageId.current ?? ev.dataTransfer.getData('text/plain');
-                  draggedPageId.current = null;
-                  if (sourceId && sourceId !== targetId) {
+          <div
+            role="list"
+            aria-label={t('pages.tabPages')}
+            className={[styles.thumbGrid, gridColsClass].filter(Boolean).join(' ')}
+            style={{
+              paddingTop: `${String(startRow * rowHeight)}px`,
+              paddingBottom: `${String(Math.max(0, totalRows - 1 - endRow) * rowHeight)}px`,
+            }}
+            onKeyDown={(ev: KeyboardEvent<HTMLDivElement>) => {
+              const target = ev.target as HTMLElement | null;
+              const idxAttr = target?.getAttribute('data-page-button-index');
+              if (idxAttr === null || idxAttr === undefined) return;
+              const currentIdx = Number.parseInt(idxAttr, 10);
+              if (!Number.isFinite(currentIdx)) return;
+              let nextIdx: number | null = null;
+              if (ev.key === 'ArrowRight') nextIdx = Math.min(pages.length - 1, currentIdx + 1);
+              else if (ev.key === 'ArrowLeft') nextIdx = Math.max(0, currentIdx - 1);
+              else if (ev.key === 'ArrowDown')
+                nextIdx = Math.min(pages.length - 1, currentIdx + cols);
+              else if (ev.key === 'ArrowUp') nextIdx = Math.max(0, currentIdx - cols);
+              else if (ev.key === 'Home') nextIdx = 0;
+              else if (ev.key === 'End') nextIdx = pages.length - 1;
+              if (nextIdx !== null) {
+                ev.preventDefault();
+                focusPageIndex(nextIdx);
+              }
+            }}
+          >
+            {visiblePages.map((page, offset) => {
+              const index = startIndex + offset;
+              return (
+                <PageThumbnailCard
+                  key={page.id}
+                  page={page}
+                  index={index}
+                  total={pages.length}
+                  active={page.id === currentPageId}
+                  selectMode={selectMode}
+                  selected={selectedIds.has(page.id)}
+                  onToggleSelect={toggleSelect}
+                  onSelectPage={(id) => {
+                    void ctx.actions.invoke(
+                      'page.goTo',
+                      { screen: 'editor', source: 'menu' },
+                      { pageId: id },
+                    );
+                  }}
+                  onOpenMenu={handleOpenMenu}
+                  onDragStart={(id, ev) => {
+                    draggedPageId.current = id;
+                    ev.dataTransfer.setData('text/plain', id);
+                    ev.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDropOnCard={(targetId, targetIdx, after, ev) => {
+                    ev.preventDefault();
+                    const sourceId = draggedPageId.current ?? ev.dataTransfer.getData('text/plain');
+                    draggedPageId.current = null;
+                    if (!sourceId || sourceId === targetId) return;
+                    const beforePageId = after ? (pages[targetIdx + 1]?.id ?? null) : targetId;
+                    if (beforePageId === sourceId) return;
                     void ctx.actions.invoke(
                       'page.reorder',
                       { screen: 'editor', source: 'gesture' },
-                      { pageId: sourceId, beforePageId: targetId },
+                      { pageId: sourceId, beforePageId },
+                    );
+                  }}
+                />
+              );
+            })}
+            {showEndDropCard && (
+              <div
+                role="listitem"
+                className={styles.thumbCard}
+                data-testid="navigator-end-drop"
+                onDragOver={(ev) => {
+                  ev.preventDefault();
+                }}
+                onDrop={(ev) => {
+                  ev.preventDefault();
+                  const sourceId = draggedPageId.current ?? ev.dataTransfer.getData('text/plain');
+                  draggedPageId.current = null;
+                  if (sourceId) {
+                    void ctx.actions.invoke(
+                      'page.reorder',
+                      { screen: 'editor', source: 'gesture' },
+                      { pageId: sourceId, beforePageId: null },
                     );
                   }
                 }}
-              />
-            ))}
+              >
+                <button
+                  type="button"
+                  className={styles.thumbButton}
+                  aria-label={t('editor.addPage')}
+                  onClick={() => {
+                    void ctx.actions.invoke('page.insertAfter', {
+                      screen: 'editor',
+                      source: 'menu',
+                    });
+                  }}
+                >
+                  <Icon name="plus" size="lg" />
+                </button>
+              </div>
+            )}
           </div>
         )}
 

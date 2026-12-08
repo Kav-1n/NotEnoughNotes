@@ -1,3 +1,4 @@
+import type { PaperId } from '@/design/tokens';
 import type { PageBackgroundRegistry } from '@/engine';
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
@@ -15,34 +16,27 @@ import {
 } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
-import { paperTokensFor, paperTone } from './paper';
+import type { PaperTemplateId } from '@/ui/paper';
+import { paperTokensFor, paperTone, resolvePaperId } from './paper';
 import { parseTemplateSpec } from './procedural';
-import type {
-  ThumbWorkerDomItem,
-  ThumbWorkerImageItem,
-  ThumbWorkerRequest,
-  ThumbWorkerResult,
+import { getPageMarginGeometry } from './sizes';
+import {
+  extractDomItemColor,
+  type ThumbWorkerDomItem,
+  type ThumbWorkerImageItem,
+  type ThumbWorkerRequest,
+  type ThumbWorkerResult,
 } from './worker';
 
 export const THUMB_RENDERER_VERSION = 1;
 export const THUMB_DEFAULT_WIDTH_PX = 280;
-
-const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-const DEFAULT_TEXT_HEX = '#191820';
-
-function extractDomItemColorLocal(style: unknown): string {
-  if (typeof style === 'object' && style !== null && 'color' in style) {
-    const raw = (style as { readonly color?: unknown }).color;
-    if (typeof raw === 'string' && HEX_COLOR_RE.test(raw)) {
-      return raw;
-    }
-  }
-  return DEFAULT_TEXT_HEX;
-}
-
 export const THUMBNAIL_DEBOUNCE_MS = 1_000;
 export const MAX_THUMB_MEMORY_ENTRIES = 64;
 export const MAX_THUMB_MEMORY_BYTES = 16 * 1024 * 1024; // 16 MB
+export const THUMB_WORKER_TIMEOUT_MS = 10_000;
+const MAX_WORKER_RETRIES = 3;
+const BASE_RETRY_BACKOFF_MS = 500;
+const MAX_RETRY_BACKOFF_MS = 10_000;
 
 export interface ThumbnailEntry {
   readonly pageId: string;
@@ -52,6 +46,11 @@ export interface ThumbnailEntry {
   readonly widthPx: number;
   readonly heightPx: number;
   readonly stale: boolean;
+}
+
+export interface NotebookCoverMeta {
+  readonly paper: PaperId;
+  readonly template: PaperTemplateId;
 }
 
 export interface ThumbnailServiceDeps {
@@ -68,31 +67,35 @@ export interface ThumbnailServiceDeps {
   readonly debounceMs?: number;
   readonly maxEntries?: number;
   readonly maxBytes?: number;
+  readonly workerTimeoutMs?: number;
 }
 
 export interface ThumbnailService {
-  /** Returns the currently cached in-memory thumbnail (if any) immediately. */
+  /** Strictly read-only lookup of the currently cached in-memory thumbnail (no LRU mutation). */
   get(pageId: string): ThumbnailEntry | null;
-  /** Subscribes to thumbnail updates for `pageId`. */
+  /** Subscribes to thumbnail updates (including eviction) for `pageId`. */
   subscribe(pageId: string, cb: () => void): Unsubscribe;
   /**
-   * Requests a thumbnail for `page` using stale-while-revalidate:
-   * immediately surfaces any cached IDB `derived` entry for `page.id`, then computes
-   * `contentKey` in the `thumbnails` lane and re-renders only if the key differs.
+   * Requests a thumbnail for `page` using stale-while-revalidate.
+   * Refreshes LRU recency if already cached and schedules all work in the `thumbnails` lane.
    */
   requestPage(page: PageEntry, options?: { readonly immediate?: boolean }): void;
   /** Requests the cover (page 1) thumbnail for a notebook (used by B9 Library cards). */
   requestNotebookCover(notebookId: string): void;
   /** Gets the cached cover thumbnail for a notebook if known. */
   getNotebookCover(notebookId: string): ThumbnailEntry | null;
+  /** Gets the cached paper & template placeholder hint for a notebook cover (nit 28). */
+  getNotebookCoverMeta(notebookId: string): NotebookCoverMeta | null;
   /** Subscribes to cover thumbnail updates for a notebook. */
   subscribeNotebookCover(notebookId: string, cb: () => void): Unsubscribe;
-  /** Marks a page dirty with `>= 1,000 ms` debounce before regenerating. */
+  /** Marks a page dirty with `>= 1,000 ms` debounce before regenerating on the `thumbnails` lane. */
   invalidatePage(page: PageEntry): void;
   /** Current in-memory LRU stats (for tests & diagnostics). */
   stats(): { readonly entries: number; readonly bytes: number };
   destroy(): void;
 }
+
+const textEncoder = new TextEncoder();
 
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== 'object') {
@@ -106,7 +109,7 @@ function canonicalJson(value: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`).join(',')}}`;
 }
 
-function bytesToHex(bytes: Uint8Array): string {
+function digestToHex(bytes: Uint8Array): string {
   let out = '';
   for (const byte of bytes) {
     out += byte.toString(16).padStart(2, '0');
@@ -115,37 +118,60 @@ function bytesToHex(bytes: Uint8Array): string {
 }
 
 /**
- * Computes the deterministic `contentKey` for `page` and its `PageAccessor` (N9).
- * Includes `THUMB_RENDERER_VERSION`, page `size`/`template`/`paper`/`pdf`, every stroke id + raw bytes
- * (so same-id `setStroke` invalidates), and every live item record as canonical JSON (so frame-only `updateItem` invalidates).
+ * Builds one length-prefixed binary buffer from the page metadata, sorted strokes (raw bytes,
+ * no hex string allocation on the main thread), and sorted canonical item JSON, then hashes it
+ * with `crypto.subtle.digest('SHA-256', ...)` (falling back to `@/lib/sha256`).
  */
 export async function computeThumbContentKey(
   page: Pick<PageEntry, 'size' | 'template' | 'paper' | 'pdf'>,
   accessor: PageAccessor | null,
 ): Promise<string> {
-  const parts: string[] = [
-    `v:${String(THUMB_RENDERER_VERSION)}`,
-    `size:${canonicalJson(page.size)}`,
-    `paper:${page.paper}`,
-    `template:${canonicalJson(page.template)}`,
-    `pdf:${canonicalJson(page.pdf ?? null)}`,
-  ];
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  const pushChunk = (bytes: Uint8Array): void => {
+    chunks.push(bytes);
+    totalBytes += 4 + bytes.byteLength;
+  };
+
+  const pushText = (text: string): void => {
+    pushChunk(textEncoder.encode(text));
+  };
+
+  pushText(
+    `v:${String(THUMB_RENDERER_VERSION)}\nsize:${canonicalJson(page.size)}\npaper:${page.paper}\ntemplate:${canonicalJson(page.template)}\npdf:${canonicalJson(page.pdf ?? null)}`,
+  );
 
   if (accessor !== null) {
     const strokeIds = [...accessor.strokeIds()].sort();
     for (const id of strokeIds) {
       const bytes = accessor.stroke(id);
       if (bytes) {
-        parts.push(`s:${id}:${bytesToHex(bytes)}`);
+        pushText(`s:${id}`);
+        pushChunk(bytes);
       }
     }
     const items = [...accessor.items()].sort((a, b) => a.id.localeCompare(b.id));
     for (const item of items) {
-      parts.push(`i:${canonicalJson(item)}`);
+      pushText(`i:${canonicalJson(item)}`);
     }
   }
 
-  return sha256Hex(new TextEncoder().encode(parts.join('\n')));
+  const buffer = new Uint8Array(totalBytes);
+  const view = new DataView(buffer.buffer);
+  let offset = 0;
+  for (const chunk of chunks) {
+    view.setUint32(offset, chunk.byteLength, false);
+    offset += 4;
+    buffer.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  if (typeof globalThis.crypto?.subtle?.digest === 'function') {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', buffer);
+    return digestToHex(new Uint8Array(digest));
+  }
+  return sha256Hex(buffer);
 }
 
 interface StoredDerivedThumb {
@@ -164,12 +190,30 @@ function isStoredDerivedThumb(val: unknown): val is StoredDerivedThumb {
 interface PendingWorkerJob {
   resolve(res: ThumbWorkerResult): void;
   reject(err: Error): void;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
+function previewForTemplate(template: unknown): PaperTemplateId {
+  const spec = parseTemplateSpec(template);
+  if (spec.kind === 'custom') return 'blank';
+  if (
+    spec.kind === 'blank' ||
+    spec.kind === 'lined' ||
+    spec.kind === 'grid' ||
+    spec.kind === 'dot' ||
+    spec.kind === 'cornell'
+  ) {
+    return spec.kind;
+  }
+  if (spec.kind === 'isometric') return 'grid';
+  return 'lined';
 }
 
 export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailService {
   const debounceMs = Math.max(THUMBNAIL_DEBOUNCE_MS, deps.debounceMs ?? THUMBNAIL_DEBOUNCE_MS);
   const maxEntries = deps.maxEntries ?? MAX_THUMB_MEMORY_ENTRIES;
   const maxBytes = deps.maxBytes ?? MAX_THUMB_MEMORY_BYTES;
+  const workerTimeoutMs = deps.workerTimeoutMs ?? THUMB_WORKER_TIMEOUT_MS;
 
   // LRU cache ordered from oldest (first) to most recently used (last).
   const memoryCache = new Map<string, ThumbnailEntry>();
@@ -177,9 +221,13 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
 
   const pageListeners = new Map<string, Set<() => void>>();
   const coverPageMap = new Map<string, string>(); // notebookId -> page1Id
+  const coverMetaMap = new Map<string, NotebookCoverMeta>();
   const coverListeners = new Map<string, Set<() => void>>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const workerRetryCounts = new Map<string, number>();
   const inFlightPages = new Set<string>();
+  const pendingRerunPages = new Set<string>();
   const latestPages = new Map<string, PageEntry>();
 
   let worker: Worker | null = null;
@@ -201,6 +249,13 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     }
   };
 
+  const notifyCover = (notebookId: string): void => {
+    const cSet = coverListeners.get(notebookId);
+    if (cSet) {
+      for (const cb of [...cSet]) cb();
+    }
+  };
+
   const revokeUrlSafe = (url: string): void => {
     if (
       typeof URL !== 'undefined' &&
@@ -219,6 +274,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
   };
 
   const evictIfNeeded = (): void => {
+    const evictedIds: string[] = [];
     while (memoryCache.size > maxEntries || totalMemoryBytes > maxBytes) {
       const oldestKey = memoryCache.keys().next().value;
       if (oldestKey === undefined) break;
@@ -227,7 +283,11 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       if (entry) {
         totalMemoryBytes = Math.max(0, totalMemoryBytes - entry.bytes);
         revokeUrlSafe(entry.url);
+        evictedIds.push(oldestKey);
       }
+    }
+    for (const id of evictedIds) {
+      notifyPage(id);
     }
   };
 
@@ -246,6 +306,55 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     notifyPage(entry.pageId);
   };
 
+  /**
+   * Schedules a single step on the `thumbnails` lane so E4 contact pause holds between steps.
+   */
+  const runInThumbLane = <T>(label: string, fn: () => T | Promise<T>): Promise<T | null> => {
+    if (destroyed) return Promise.resolve(null);
+    return new Promise<T | null>((resolve, reject) => {
+      void deps.scheduler
+        .enqueue({
+          lane: 'thumbnails',
+          label,
+          run() {
+            if (destroyed) {
+              resolve(null);
+              return false;
+            }
+            Promise.resolve()
+              .then(fn)
+              .then(
+                (val) => {
+                  resolve(destroyed ? null : val);
+                },
+                (err: unknown) => {
+                  reject(err instanceof Error ? err : new Error(String(err)));
+                },
+              );
+            return false;
+          },
+        })
+        .catch(() => {
+          resolve(null);
+        });
+    });
+  };
+
+  const restartWorker = (reason: string): void => {
+    const prevWorker = worker;
+    worker = null;
+    for (const [id, job] of workerJobs) {
+      clearTimeout(job.timer);
+      workerJobs.delete(id);
+      job.reject(new Error(reason));
+    }
+    try {
+      prevWorker?.terminate();
+    } catch {
+      // Ignore terminate errors.
+    }
+  };
+
   const getWorker = (): Worker | null => {
     if (destroyed || !deps.bridge.caps.offscreenCanvas || !deps.createWorker) return null;
     if (worker) return worker;
@@ -261,6 +370,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         if (!msg || typeof msg.id !== 'string') return;
         const job = workerJobs.get(msg.id);
         if (!job) return;
+        clearTimeout(job.timer);
         workerJobs.delete(msg.id);
         if (msg.ok && msg.result) {
           job.resolve(msg.result);
@@ -269,10 +379,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         }
       };
       w.onerror = () => {
-        for (const job of workerJobs.values()) {
-          job.reject(new Error('Thumbnail worker error'));
-        }
-        workerJobs.clear();
+        restartWorker('Thumbnail worker error');
       };
       worker = w;
       return worker;
@@ -345,6 +452,17 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     }
   };
 
+  const decodeBlobBitmap = async (sha: string): Promise<ImageBitmap | null> => {
+    if (typeof createImageBitmap !== 'function') return null;
+    const b = await deps.blobStore.get(sha);
+    if (!b) return null;
+    try {
+      return await createImageBitmap(b);
+    } catch {
+      return null;
+    }
+  };
+
   const renderFallback = async (
     page: PageEntry,
     accessor: PageAccessor | null,
@@ -368,20 +486,66 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     }
     if (!ctx) return null;
 
+    // Issue 17: for custom templates, await bitmap decode before drawing and never cache a pending result.
+    const spec = parseTemplateSpec(page.template);
+    let preDecodedCustom: ImageBitmap | null = null;
+    if (spec.kind === 'custom' && page.pdf === undefined) {
+      preDecodedCustom = await decodeBlobBitmap(spec.blob);
+    }
+
     const bgFactory = deps.backgrounds.current(page.pdf !== undefined ? 'pdf' : 'template');
-    const bg = bgFactory
+    const rawBg = bgFactory
       ? bgFactory.create({
           invalidate: () => undefined,
           paperVar: () => '',
         })
       : null;
 
+    let sawPending = false;
+    const trackedBg = rawBg
+      ? {
+          tone: rawBg.tone.bind(rawBg),
+          render(
+            drawCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+            drawPage: PageEntry,
+            view: {
+              readonly rect: {
+                readonly x: number;
+                readonly y: number;
+                readonly w: number;
+                readonly h: number;
+              };
+              readonly scale: number;
+            },
+          ) {
+            if (preDecodedCustom && spec.kind === 'custom') {
+              const tokens = paperTokensFor(drawPage.paper);
+              drawCtx.fillStyle = tokens.surface;
+              drawCtx.fillRect(0, 0, drawPage.size.w, drawPage.size.h);
+              const geom = getPageMarginGeometry(drawPage);
+              drawCtx.drawImage(preDecodedCustom, 0, 0, geom.baseWidthPt, geom.heightPt);
+              return 'ready' as const;
+            }
+            const status = rawBg.render(drawCtx, drawPage, view);
+            if (status === 'pending') {
+              sawPending = true;
+            }
+            return status;
+          },
+          destroy: rawBg.destroy.bind(rawBg),
+        }
+      : null;
+
     try {
       renderPageToCanvas(ctx, page, zoom, {
         accessor,
-        background: bg,
+        background: trackedBg,
         dpr: 1,
       });
+
+      if (sawPending) {
+        return null;
+      }
 
       // Draw schematic DOM items on fallback path too (N9).
       if (accessor !== null) {
@@ -394,7 +558,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
           if (item.kind === 'text' && 'style' in item) {
             drawSchematicDomItem(
               ctx,
-              { frame: item.frame, color: extractDomItemColorLocal(item.style) },
+              { frame: item.frame, color: extractDomItemColor(item.style) },
               mode,
               tokens.surface,
             );
@@ -403,7 +567,8 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         ctx.restore();
       }
     } finally {
-      bg?.destroy();
+      trackedBg?.destroy();
+      preDecodedCustom?.close();
     }
 
     let blob: Blob;
@@ -428,10 +593,9 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
 
     let customTemplateBitmap: ImageBitmap | null = null;
     const spec = parseTemplateSpec(page.template);
-    if (spec.kind === 'custom' && typeof createImageBitmap === 'function') {
-      const b = await deps.blobStore.get(spec.blob);
-      if (b) {
-        customTemplateBitmap = await createImageBitmap(b);
+    if (spec.kind === 'custom') {
+      customTemplateBitmap = await decodeBlobBitmap(spec.blob);
+      if (customTemplateBitmap) {
         transferables.push(customTemplateBitmap);
       }
     }
@@ -446,15 +610,14 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         if (bytes) strokes.push(new Uint8Array(bytes));
       }
       for (const item of accessor.items()) {
-        if (item.kind === 'image' && 'blob' in item && typeof createImageBitmap === 'function') {
-          const b = await deps.blobStore.get(item.blob);
-          if (b) {
-            const bitmap = await createImageBitmap(b);
+        if (item.kind === 'image' && 'blob' in item) {
+          const bitmap = await decodeBlobBitmap(item.blob);
+          if (bitmap) {
             transferables.push(bitmap);
             imageItems.push({ frame: item.frame, crop: item.crop, bitmap });
           }
         } else if (item.kind === 'text' && 'style' in item) {
-          domItems.push({ frame: item.frame, color: extractDomItemColorLocal(item.style) });
+          domItems.push({ frame: item.frame, color: extractDomItemColor(item.style) });
         }
       }
     }
@@ -470,21 +633,55 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
 
     const jobId = deps.ids.newId();
     return new Promise<ThumbWorkerResult>((resolve, reject) => {
-      workerJobs.set(jobId, { resolve, reject });
-      w.postMessage({ id: jobId, type: 'thumb.render', payload }, transferables);
+      const timer = setTimeout(() => {
+        if (workerJobs.has(jobId)) {
+          restartWorker(`Thumbnail worker timeout after ${String(workerTimeoutMs)}ms`);
+        }
+      }, workerTimeoutMs);
+      workerJobs.set(jobId, { resolve, reject, timer });
+      try {
+        w.postMessage({ id: jobId, type: 'thumb.render', payload }, transferables);
+      } catch (err) {
+        clearTimeout(timer);
+        workerJobs.delete(jobId);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
     });
   };
 
+  const scheduleRetry = (page: PageEntry, attempt: number): void => {
+    if (destroyed) return;
+    const prev = retryTimers.get(page.id);
+    if (prev !== undefined) clearTimeout(prev);
+    const delay = Math.min(MAX_RETRY_BACKOFF_MS, BASE_RETRY_BACKOFF_MS * 2 ** (attempt - 1));
+    const timer = setTimeout(() => {
+      retryTimers.delete(page.id);
+      if (destroyed) return;
+      const latest = latestPages.get(page.id) ?? page;
+      void revalidatePage(latest);
+    }, delay);
+    retryTimers.set(page.id, timer);
+  };
+
   const revalidatePage = async (page: PageEntry): Promise<void> => {
-    if (destroyed || inFlightPages.has(page.id)) return;
+    if (destroyed) return;
+    if (inFlightPages.has(page.id)) {
+      latestPages.set(page.id, page);
+      pendingRerunPages.add(page.id);
+      return;
+    }
     inFlightPages.add(page.id);
 
+    let scheduledWorkerRetry = false;
     try {
-      // 1. Stale-while-revalidate: surface newest cached derived entry immediately if not in memory.
-      const existingMem = memoryCache.get(page.id);
-      const cachedDerived = await readNewestDerived(page.id);
+      // Step 1: IDB cache read inside thumbnails lane (yields to E4 contact pause).
+      const cachedDerived = await runInThumbLane(`thumbs.cache:${page.id}`, () =>
+        readNewestDerived(page.id),
+      );
       const isDestroyed = (): boolean => destroyed;
-      if (!isDestroyed() && !existingMem && cachedDerived) {
+      if (isDestroyed()) return;
+
+      if (cachedDerived && !memoryCache.has(page.id)) {
         putMemory({
           pageId: page.id,
           contentKey: cachedDerived.contentKey,
@@ -496,21 +693,24 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         });
       }
 
-      if (isDestroyed()) return;
-
-      // 2. Open page doc, compute contentKey, and re-render only if key differs.
+      // Step 2: Open page doc inside thumbnails lane.
       const pDocId = pageDocId(page.id);
-      const doc = await deps.docStore.open(pDocId);
-      let contentKey: string;
+      const doc = await runInThumbLane(`thumbs.open:${page.id}`, () => deps.docStore.open(pDocId));
+      if (!doc) return;
+
+      let contentKey: string | null = null;
       let rendered: ThumbWorkerResult | null = null;
 
       try {
         const accessor = pageOf(doc, deps.model);
-        contentKey = await computeThumbContentKey(page, accessor);
-        if (isDestroyed()) return;
+
+        // Step 3: Compute contentKey inside thumbnails lane (length-prefixed binary hash).
+        contentKey = await runInThumbLane(`thumbs.hash:${page.id}`, () =>
+          computeThumbContentKey(page, accessor),
+        );
+        if (isDestroyed() || contentKey === null) return;
 
         if (cachedDerived?.contentKey === contentKey) {
-          // Cache is fresh; mark non-stale in memory if needed.
           const mem = memoryCache.get(page.id);
           if (mem?.contentKey === contentKey && mem.stale) {
             putMemory({ ...mem, stale: false });
@@ -525,71 +725,83 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
               stale: false,
             });
           }
+          workerRetryCounts.delete(page.id);
           return;
         }
 
-        const useWorker = deps.bridge.caps.offscreenCanvas && page.pdf === undefined;
-        const activeWorker = useWorker ? getWorker() : null;
-        if (activeWorker) {
-          try {
-            rendered = await renderViaWorker(activeWorker, page, accessor);
-          } catch {
-            rendered = await renderFallback(page, accessor);
+        // Step 4: Render inside thumbnails lane (one page per lane task).
+        const renderOutcome = await runInThumbLane(`thumbs.render:${page.id}`, async () => {
+          const useWorker = deps.bridge.caps.offscreenCanvas && page.pdf === undefined;
+          const activeWorker = useWorker ? getWorker() : null;
+          if (activeWorker) {
+            try {
+              const res = await renderViaWorker(activeWorker, page, accessor);
+              workerRetryCounts.delete(page.id);
+              return { kind: 'ok' as const, result: res };
+            } catch {
+              const nextAttempt = (workerRetryCounts.get(page.id) ?? 0) + 1;
+              if (nextAttempt <= MAX_WORKER_RETRIES) {
+                workerRetryCounts.set(page.id, nextAttempt);
+                return { kind: 'retry' as const, attempt: nextAttempt };
+              }
+              workerRetryCounts.delete(page.id);
+              const fb = await renderFallback(page, accessor);
+              return { kind: 'ok' as const, result: fb };
+            }
           }
-        } else {
-          rendered = await renderFallback(page, accessor);
+          const fb = await renderFallback(page, accessor);
+          return { kind: 'ok' as const, result: fb };
+        });
+
+        if (isDestroyed() || !renderOutcome) return;
+        if (renderOutcome.kind === 'retry') {
+          scheduledWorkerRetry = true;
+          scheduleRetry(page, renderOutcome.attempt);
+          return;
         }
+        rendered = renderOutcome.result;
       } finally {
         deps.docStore.release(pDocId);
       }
 
-      if (isDestroyed() || !rendered) return;
+      if (isDestroyed() || !rendered || !contentKey) return;
 
-      await writeDerivedAndPrune(page.id, contentKey, {
-        blob: rendered.blob,
-        widthPx: rendered.widthPx,
-        heightPx: rendered.heightPx,
-        updatedAt: deps.clock.now(),
+      const finalKey = contentKey;
+      const finalRendered = rendered;
+
+      // Step 5: Store in IDB and publish to memory cache inside thumbnails lane.
+      await runInThumbLane(`thumbs.store:${page.id}`, async () => {
+        await writeDerivedAndPrune(page.id, finalKey, {
+          blob: finalRendered.blob,
+          widthPx: finalRendered.widthPx,
+          heightPx: finalRendered.heightPx,
+          updatedAt: deps.clock.now(),
+        });
+        if (destroyed) return;
+        putMemory({
+          pageId: page.id,
+          contentKey: finalKey,
+          url: createObjectUrlSafe(finalRendered.blob),
+          bytes: finalRendered.blob.size,
+          widthPx: finalRendered.widthPx,
+          heightPx: finalRendered.heightPx,
+          stale: false,
+        });
       });
-
-      if (isDestroyed()) return;
-
-      putMemory({
-        pageId: page.id,
-        contentKey,
-        url: createObjectUrlSafe(rendered.blob),
-        bytes: rendered.blob.size,
-        widthPx: rendered.widthPx,
-        heightPx: rendered.heightPx,
-        stale: false,
-      });
+    } catch {
+      // Best-effort thumbnail pipeline; ignore transient or teardown store errors.
     } finally {
       inFlightPages.delete(page.id);
-    }
-  };
-
-  const enqueueRevalidate = (page: PageEntry): void => {
-    if (destroyed) return;
-    latestPages.set(page.id, page);
-    void deps.scheduler.enqueue({
-      lane: 'thumbnails',
-      label: `thumbs.render:${page.id}`,
-      run() {
+      if (!destroyed && !scheduledWorkerRetry && pendingRerunPages.delete(page.id)) {
         const latest = latestPages.get(page.id) ?? page;
         void revalidatePage(latest);
-        return false;
-      },
-    });
+      }
+    }
   };
 
   return {
     get(pageId: string): ThumbnailEntry | null {
-      const entry = memoryCache.get(pageId);
-      if (!entry) return null;
-      // Refresh LRU recency
-      memoryCache.delete(pageId);
-      memoryCache.set(pageId, entry);
-      return entry;
+      return memoryCache.get(pageId) ?? null;
     },
 
     subscribe(pageId: string, cb: () => void): Unsubscribe {
@@ -605,63 +817,50 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       };
     },
 
-    requestPage(page: PageEntry, options?: { readonly immediate?: boolean }): void {
+    requestPage(page: PageEntry): void {
       if (destroyed) return;
       latestPages.set(page.id, page);
-      if (options?.immediate) {
-        enqueueRevalidate(page);
-        return;
+      // Refresh LRU recency on request (not in get()).
+      const existing = memoryCache.get(page.id);
+      if (existing) {
+        memoryCache.delete(page.id);
+        memoryCache.set(page.id, existing);
       }
-      // Show stale entry immediately if present in IDB, then schedule revalidation on thumbnails lane.
-      if (!memoryCache.has(page.id)) {
-        void readNewestDerived(page.id).then((cached) => {
-          if (destroyed || !cached || memoryCache.has(page.id)) return;
-          putMemory({
-            pageId: page.id,
-            contentKey: cached.contentKey,
-            url: createObjectUrlSafe(cached.record.blob),
-            bytes: cached.record.blob.size,
-            widthPx: cached.record.widthPx,
-            heightPx: cached.record.heightPx,
-            stale: true,
-          });
-        });
-      }
-      enqueueRevalidate(page);
+      void revalidatePage(page);
     },
 
     requestNotebookCover(notebookId: string): void {
       if (destroyed) return;
-      void deps.scheduler.enqueue({
-        lane: 'thumbnails',
-        label: `thumbs.cover:${notebookId}`,
-        run() {
-          void (async () => {
-            const nbDocId = notebookDocId(notebookId);
-            const doc = await deps.docStore.open(nbDocId);
-            try {
-              const nb = notebookOf(doc, deps.model);
-              const firstPage = nb.pages.list()[0];
-              if (!firstPage || destroyed) return;
-              coverPageMap.set(notebookId, firstPage.id);
-              const cached = memoryCache.get(firstPage.id);
-              if (cached) {
-                const cSet = coverListeners.get(notebookId);
-                if (cSet) for (const cb of [...cSet]) cb();
-              }
-              await revalidatePage(firstPage);
-            } finally {
-              deps.docStore.release(nbDocId);
-            }
-          })();
-          return false;
-        },
+      void runInThumbLane(`thumbs.cover:${notebookId}`, async () => {
+        const nbDocId = notebookDocId(notebookId);
+        const doc = await deps.docStore.open(nbDocId);
+        let firstPage: PageEntry | undefined;
+        try {
+          const nb = notebookOf(doc, deps.model);
+          firstPage = nb.pages.list()[0];
+          if (!firstPage || destroyed) return;
+          coverPageMap.set(notebookId, firstPage.id);
+          coverMetaMap.set(notebookId, {
+            paper: resolvePaperId(firstPage.paper),
+            template: previewForTemplate(firstPage.template),
+          });
+          notifyCover(notebookId);
+        } finally {
+          deps.docStore.release(nbDocId);
+        }
+        if (firstPage && !destroyed) {
+          await revalidatePage(firstPage);
+        }
       });
     },
 
     getNotebookCover(notebookId: string): ThumbnailEntry | null {
       const pageId = coverPageMap.get(notebookId);
       return pageId ? (memoryCache.get(pageId) ?? null) : null;
+    },
+
+    getNotebookCoverMeta(notebookId: string): NotebookCoverMeta | null {
+      return coverMetaMap.get(notebookId) ?? null;
     },
 
     subscribeNotebookCover(notebookId: string, cb: () => void): Unsubscribe {
@@ -687,7 +886,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       const timer = setTimeout(() => {
         debounceTimers.delete(page.id);
         const current = latestPages.get(page.id) ?? page;
-        enqueueRevalidate(current);
+        void revalidatePage(current);
       }, debounceMs);
       debounceTimers.set(page.id, timer);
     },
@@ -703,12 +902,13 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         clearTimeout(timer);
       }
       debounceTimers.clear();
-      for (const job of workerJobs.values()) {
-        job.reject(new Error('ThumbnailService destroyed'));
+      for (const timer of retryTimers.values()) {
+        clearTimeout(timer);
       }
-      workerJobs.clear();
-      worker?.terminate();
-      worker = null;
+      retryTimers.clear();
+      workerRetryCounts.clear();
+      pendingRerunPages.clear();
+      restartWorker('ThumbnailService destroyed');
       for (const entry of memoryCache.values()) {
         revokeUrlSafe(entry.url);
       }
@@ -717,6 +917,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       pageListeners.clear();
       coverListeners.clear();
       coverPageMap.clear();
+      coverMetaMap.clear();
       latestPages.clear();
     },
   };

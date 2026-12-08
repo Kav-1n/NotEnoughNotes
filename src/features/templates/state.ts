@@ -6,6 +6,7 @@ export type NavigatorTab = 'pages' | 'outlines' | 'bookmarks';
 export interface ReturnTarget {
   readonly pageId: string;
   readonly pageNumber: number;
+  readonly targetPageId?: string | undefined;
 }
 
 export interface TemplatesSnapshot {

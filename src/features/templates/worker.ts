@@ -198,7 +198,7 @@ export async function renderThumbnailOffscreen(
       ctx.drawImage(req.customTemplateBitmap, 0, 0, geom.baseWidthPt, geom.heightPt);
     }
   } else {
-    const sink = createCanvasPathSink(ctx);
+    const sink = createCanvasPathSink(ctx, scale > 0 ? 1 / scale : 0);
     renderProceduralTemplate(sink, req.page, spec);
   }
   renderMarginExtension(ctx, req.page, {

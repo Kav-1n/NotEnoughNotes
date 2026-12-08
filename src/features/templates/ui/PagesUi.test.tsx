@@ -384,4 +384,61 @@ describe('[PAGE-1][PAGE-2][PAGE-3] Pages UI components', () => {
       await h.dispose();
     }
   });
+
+  it('virtualises 100 pages, exposes aria-setsize/posinset, navigates with End/Home, and includes bookmark in card name (Ruling 3, Minor 14)', async () => {
+    const h = await setupUiHarness();
+    try {
+      // Expand notebook to 100 pages total (harness starts with 2 pages)
+      let prev = h.p2.id;
+      for (let i = 3; i <= 100; i++) {
+        const created = h.nb.pages.create({}, 'local');
+        prev = created.id;
+      }
+      expect(h.nb.pages.list()).toHaveLength(100);
+      expect(prev).toBeTruthy();
+
+      // Bookmark page 2 with a label
+      h.nb.pages.update(h.p2.id, { bookmarked: true, bookmarkLabel: 'Chapter 1' }, 'local');
+
+      const ctrl = templatesControllerOf(h.engine);
+      if (!ctrl) throw new Error('expected controller');
+      ctrl.setNavigatorOpen(true);
+
+      render(
+        <PagesOverlay
+          engine={h.engine}
+          notebookId={h.notebookId}
+          widthClass="expanded"
+          hand="right"
+        />,
+      );
+
+      const list = screen.getByRole('list', { name: 'Pages' });
+      const mountedCards = list.querySelectorAll('[data-page-id]');
+      // Virtualised: far fewer than 100 cards mounted at once
+      expect(mountedCards.length).toBeGreaterThan(0);
+      expect(mountedCards.length).toBeLessThan(30);
+
+      const firstCard = mountedCards[0];
+      expect(firstCard?.getAttribute('aria-setsize')).toBe('100');
+      expect(firstCard?.getAttribute('aria-posinset')).toBe('1');
+
+      // Card accessible name carries bookmark state & label (Minor 14)
+      expect(screen.getByRole('button', { name: '2 of 100, bookmarked: Chapter 1' })).toBeTruthy();
+
+      // Press End on first page button -> mounts & focuses page 100
+      const p1Btn = screen.getByRole('button', { name: '1 of 100' });
+      p1Btn.focus();
+      fireEvent.keyDown(p1Btn, { key: 'End' });
+      const p100Btn = await screen.findByRole('button', { name: '100 of 100' });
+      expect(document.activeElement).toBe(p100Btn);
+
+      // Press Home -> mounts & focuses page 1
+      fireEvent.keyDown(p100Btn, { key: 'Home' });
+      const backToP1 = await screen.findByRole('button', { name: '1 of 100' });
+      expect(document.activeElement).toBe(backToP1);
+    } finally {
+      await h.dispose();
+    }
+  });
 });

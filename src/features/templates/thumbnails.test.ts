@@ -98,7 +98,7 @@ describe('[PAGE-2] Thumbnail contentKey, debounce, stale-while-revalidate, LRU &
   });
 
   it('surfaces cached IDB derived entries immediately (stale-while-revalidate) and enforces LRU + URL revocation', async () => {
-    const { services } = await createTestServices();
+    const { services, frames } = await createTestServices();
     const revoked: string[] = [];
     let urlSeq = 0;
     const createSpy = vi
@@ -145,17 +145,28 @@ describe('[PAGE-2] Thumbnail contentKey, debounce, stale-while-revalidate, LRU &
 
       service.requestPage(makePageEntry('p-lru-1'));
       service.requestPage(makePageEntry('p-lru-2'));
-      // Wait microtasks for stale-while-revalidate IDB reads
-      await new Promise((r) => setTimeout(r, 30));
+      // Flush scheduler frames so lane-scheduled cache reads run
+      frames.flushAll();
+      await new Promise((r) => setTimeout(r, 40));
+      frames.flushAll();
+      await new Promise((r) => setTimeout(r, 40));
       expect(service.get('p-lru-1')?.stale).toBe(true);
       expect(service.get('p-lru-2')?.stale).toBe(true);
       expect(service.stats().entries).toBe(2);
 
-      // Requesting a 3rd entry evicts the LRU entry and revokes its object URL
+      // Eviction notifies subscriber for evicted page
+      const evictedNotified = vi.fn();
+      service.subscribe('p-lru-1', evictedNotified);
+
+      // Requesting a 3rd entry evicts the LRU entry (p-lru-1), revokes its URL, and notifies
       service.requestPage(makePageEntry('p-lru-3'));
-      await new Promise((r) => setTimeout(r, 30));
+      frames.flushAll();
+      await new Promise((r) => setTimeout(r, 40));
+      frames.flushAll();
       expect(service.stats().entries).toBeLessThanOrEqual(2);
       expect(revoked.length).toBeGreaterThanOrEqual(1);
+      expect(evictedNotified).toHaveBeenCalled();
+      expect(service.get('p-lru-1')).toBeNull();
 
       service.destroy();
       expect(service.stats().entries).toBe(0);
@@ -228,13 +239,284 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
         bridge: services.bridge,
       });
 
+      const txSpy = vi.spyOn(services.store, 'tx');
+      const openSpy = vi.spyOn(services.docStore, 'open');
+
       const endContact = services.scheduler.beginContact();
       expect(services.scheduler.inContact).toBe(true);
-      service.requestPage(makePageEntry('p-e4'), { immediate: true });
+      service.requestPage(makePageEntry('p-e4'));
       expect(lanes).toEqual(['thumbnails']);
+      // P19: 0 IDB reads and 0 doc opens while contact is held
+      await new Promise((r) => setTimeout(r, 20));
+      expect(txSpy).not.toHaveBeenCalled();
+      expect(openSpy).not.toHaveBeenCalled();
       endContact();
       service.destroy();
     } finally {
+      await services.dispose();
+    }
+  });
+
+  it('restarts worker on timeout, frees inFlightPages, and retries with backoff (Ruling 2)', async () => {
+    const { services, frames } = await createTestServices();
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:retry-ok');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    try {
+      let workerCount = 0;
+      const terminated: number[] = [];
+      const createWorker = () => {
+        const idx = ++workerCount;
+        const w = {
+          onmessage: null as ((ev: MessageEvent<unknown>) => void) | null,
+          onerror: null as (() => void) | null,
+          postMessage(msg: { id: string }) {
+            if (idx === 1) {
+              // First worker hangs forever to trigger timeout
+              return;
+            }
+            queueMicrotask(() => {
+              w.onmessage?.({
+                data: {
+                  id: msg.id,
+                  ok: true,
+                  result: {
+                    blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+                    widthPx: 280,
+                    heightPx: 396,
+                  },
+                },
+              } as MessageEvent<unknown>);
+            });
+          },
+          terminate: () => {
+            terminated.push(idx);
+          },
+        };
+        return w as unknown as Worker;
+      };
+
+      const service = createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: true } },
+        createWorker,
+        workerTimeoutMs: 40,
+      });
+
+      const page = makePageEntry('p-timeout');
+      service.requestPage(page);
+      for (let i = 0; i < 6; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      // Wait past timeout (40ms) + first retry backoff (500ms)
+      await new Promise((r) => setTimeout(r, 600));
+      for (let i = 0; i < 6; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+
+      expect(terminated).toContain(1);
+      expect(workerCount).toBeGreaterThanOrEqual(2);
+      expect(service.get('p-timeout')?.url).toBe('blob:retry-ok');
+      service.destroy();
+    } finally {
+      createSpy.mockRestore();
+      revokeSpy.mockRestore();
+      await services.dispose();
+    }
+  });
+
+  it('queues a request arriving while in flight and re-runs once with newest entry (Ruling 2)', async () => {
+    const { services, frames } = await createTestServices();
+    const createSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockImplementation(() => `blob:flight-${String(Math.random())}`);
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    try {
+      const seenPapers: string[] = [];
+      let releaseFirst: (() => void) | null = null;
+      const w = {
+        onmessage: null as ((ev: MessageEvent<unknown>) => void) | null,
+        onerror: null as (() => void) | null,
+        postMessage(msg: { id: string; payload: { page: { paper: string } } }) {
+          seenPapers.push(msg.payload.page.paper);
+          const reply = () => {
+            w.onmessage?.({
+              data: {
+                id: msg.id,
+                ok: true,
+                result: {
+                  blob: new Blob([new Uint8Array([4, 5, 6])], { type: 'image/png' }),
+                  widthPx: 280,
+                  heightPx: 396,
+                },
+              },
+            } as MessageEvent<unknown>);
+          };
+          if (seenPapers.length === 1) {
+            releaseFirst = reply;
+          } else {
+            queueMicrotask(reply);
+          }
+        },
+        terminate: vi.fn(),
+      };
+
+      const service = createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: true } },
+        createWorker: () => w as unknown as Worker,
+      });
+
+      const pWhite = makePageEntry('p-flight');
+      const pIvory: PageEntry = { ...pWhite, paper: 'ivory' };
+      service.requestPage(pWhite);
+      for (let i = 0; i < 6; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      expect(seenPapers).toEqual(['white']);
+
+      // Request arrives while first render is in flight
+      service.requestPage(pIvory);
+      releaseFirst?.();
+      for (let i = 0; i < 10; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      expect(seenPapers).toEqual(['white', 'ivory']);
+      service.destroy();
+    } finally {
+      createSpy.mockRestore();
+      revokeSpy.mockRestore();
+      await services.dispose();
+    }
+  });
+
+  it('never caches a fallback render when background returns pending (Issue 17)', async () => {
+    const { services, frames } = await createTestServices();
+    const origOffscreen = globalThis.OffscreenCanvas;
+    class FakeOffscreenCanvas {
+      width: number;
+      height: number;
+      private rec = createRecordingContext();
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        return this.rec;
+      }
+      convertToBlob() {
+        return Promise.resolve(new Blob([new Uint8Array([1, 2])], { type: 'image/png' }));
+      }
+    }
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = FakeOffscreenCanvas;
+    try {
+      const unsubBg = services.backgrounds.register('template', {
+        create: () => ({
+          tone: () => 'light',
+          render: () => 'pending',
+          destroy: () => undefined,
+        }),
+      });
+      const service = createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: false } },
+      });
+
+      service.requestPage(makePageEntry('p-pending'));
+      for (let i = 0; i < 8; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      expect(service.get('p-pending')).toBeNull();
+      service.destroy();
+      unsubBg();
+    } finally {
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
+      await services.dispose();
+    }
+  });
+
+  it('get() is read-only and does not mutate LRU order (Ruling 3)', async () => {
+    const { services, frames } = await createTestServices();
+    const createSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockImplementation(() => `blob:ro-${String(Math.random())}`);
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    try {
+      for (let i = 1; i <= 3; i++) {
+        await services.store.tx(
+          ['derived'],
+          'readwrite',
+          async (tx) => {
+            await tx.objectStore('derived').put(
+              {
+                blob: new Blob([new Uint8Array(10)], { type: 'image/png' }),
+                widthPx: 280,
+                heightPx: 396,
+                updatedAt: i * 100,
+              },
+              ['thumb', `p-ro-${String(i)}`, `k-${String(i)}`],
+            );
+          },
+          { durability: 'relaxed' },
+        );
+      }
+      const service = createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: services.bridge,
+        maxEntries: 2,
+      });
+
+      service.requestPage(makePageEntry('p-ro-1'));
+      frames.flushAll();
+      await new Promise((r) => setTimeout(r, 30));
+      service.requestPage(makePageEntry('p-ro-2'));
+      frames.flushAll();
+      await new Promise((r) => setTimeout(r, 30));
+
+      // Calling get('p-ro-1') must NOT promote p-ro-1 over p-ro-2
+      expect(service.get('p-ro-1')).not.toBeNull();
+      service.requestPage(makePageEntry('p-ro-3'));
+      frames.flushAll();
+      await new Promise((r) => setTimeout(r, 30));
+
+      expect(service.get('p-ro-1')).toBeNull();
+      expect(service.get('p-ro-2')).not.toBeNull();
+      service.destroy();
+    } finally {
+      createSpy.mockRestore();
+      revokeSpy.mockRestore();
       await services.dispose();
     }
   });
@@ -388,10 +670,13 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
           coverEvents++;
         });
         service.requestNotebookCover(nbId);
-        frames.flushAll();
-        await new Promise((r) => setTimeout(r, 60));
+        for (let i = 0; i < 8; i++) {
+          frames.flushAll();
+          await new Promise((r) => setTimeout(r, 15));
+        }
         expect(coverEvents).toBeGreaterThanOrEqual(1);
         expect(service.getNotebookCover(nbId)?.url).toBe('blob:worker-thumb');
+        expect(service.getNotebookCoverMeta(nbId)).toEqual({ paper: 'white', template: 'lined' });
         unsubCover();
         service.destroy();
       } finally {

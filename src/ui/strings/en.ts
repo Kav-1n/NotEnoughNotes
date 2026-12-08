@@ -739,6 +739,24 @@ export const en = {
   'pages.emptyOutlinesBody': 'Outlines appear here when a PDF includes a table of contents.',
   // src: docs/design/screens/05-pages-templates.md §2.2
   'pages.selectHint': 'Select pages to duplicate, export, or delete',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 9 (minor 14)
+  'pages.cardLabelBookmarked': '{page}, bookmarked',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 9 (minor 14)
+  'pages.cardLabelBookmarkedNamed': '{page}, bookmarked: {label}',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 4
+  'pages.defaultUpdated': 'New pages in this notebook will use {template} on {paper}.',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 5
+  'pages.customTemplateMissingFallback':
+    'Custom template was unavailable. Using Lined paper instead.',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 34)
+  'pages.customTemplateRemoved': 'Removed custom template “{name}”.',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
+  'pages.pageSizeShrinkTitle': 'Shrink page size?',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
+  'pages.pageSizeShrinkBody':
+    'Content outside the smaller page size will be hidden until you enlarge the page again.',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
+  'pages.pageSizeShrinkConfirm': 'Resize anyway',
   // endregion B4
   // region B5
   // endregion B5

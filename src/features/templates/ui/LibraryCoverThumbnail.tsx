@@ -58,5 +58,6 @@ export function LibraryCoverThumbnail({ notebookId }: LibraryCoverThumbnailProps
     );
   }
 
-  return <PaperPreview paper="white" template="lined" />;
+  const meta = service ? service.getNotebookCoverMeta(notebookId) : null;
+  return <PaperPreview paper={meta?.paper ?? 'white'} template={meta?.template ?? 'lined'} />;
 }

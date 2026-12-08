@@ -1,5 +1,7 @@
 import {
+  ArrowDown,
   ArrowLeftRight,
+  ArrowUp,
   ArrowUpDown,
   AudioLines,
   BookOpen,
@@ -207,6 +209,8 @@ const ICON_MAP = {
   search: Search,
   'sliders-horizontal': SlidersHorizontal,
   'list-filter': ListFilter,
+  'arrow-up': ArrowUp,
+  'arrow-down': ArrowDown,
   'arrow-up-down': ArrowUpDown,
   'arrow-left-right': ArrowLeftRight,
   'check-check': CheckCheck,

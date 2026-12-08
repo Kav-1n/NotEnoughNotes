@@ -214,7 +214,11 @@ export function registerPageActions(
         const prevIdx = prevId ? list.findIndex((p) => p.id === prevId) : -1;
 
         if (args.recordReturn && prevId && prevIdx >= 0 && prevId !== targetId) {
-          controller.setReturnTarget({ pageId: prevId, pageNumber: prevIdx + 1 });
+          controller.setReturnTarget({
+            pageId: prevId,
+            pageNumber: prevIdx + 1,
+            targetPageId: targetId,
+          });
         } else {
           controller.setReturnTarget(null);
         }
