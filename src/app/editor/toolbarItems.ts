@@ -89,12 +89,22 @@ export function toolbarItems(
   items: ToolbarItem[];
   more: MoreRowItem[];
 } {
-  const { toolSettings, toolbarPrefs, selectionFiltersActive = false, readOnly = false } = options;
+  const {
+    mounted = true,
+    toolSettings,
+    toolbarPrefs,
+    selectionFiltersActive = false,
+    readOnly = false,
+  } = options;
   const ctx = { screen: 'editor', source: 'toolbar' } as const;
   const items: ToolbarItem[] = [
     { id: 'back', slot: 'back', label: t('nav.backToLibrary'), icon: 'chevron-left' },
     { id: 'more', slot: 'more', label: t('editor.more'), icon: 'ellipsis' },
   ];
+  // No stub tool buttons before the engine reports mounted (no pop-in; B1b Stage A ruling).
+  if (!mounted) {
+    return { items, more: [] };
+  }
 
   const penType = toolSettings?.penType ?? 'ballpoint';
   const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;

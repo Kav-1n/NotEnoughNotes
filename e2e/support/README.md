@@ -12,3 +12,4 @@ Every spec in `e2e/**/*.spec.ts` **must** import `test` and `expect` from `./sup
   - `mode: 'trusted'` (Chromium only): dispatches real browser pen events through CDP `Input.dispatchMouseEvent` (`pointerType: 'pen'`, `isTrusted: true`).
 - **`fingers.ts`** — Multi-touch synthetic gestures (`pointerType: 'touch'`, 1–4 simultaneous contacts): `fingerTap`, `fingerHold`, `fingerDrag`, `fingerPinch`, and `palmContact` (`68×84 px` palm contact for palm-rejection tests).
 - **`shot.ts`** — `shot(page, testInfo, name)` writes `.shots/<NEN_TASK>/<project>-<name>.png` when `SHOTS=1` is set (default `NEN_TASK=B0`).
+- **`settle.ts`** — `waitForAnimations(page, timeoutMs?)` waits until no finite CSS animation/transition is running (call before axe or geometry checks; infinite animations are ignored). `waitForEditorReady(page, timeoutMs?)` waits for the `__nen.editor` hooks after `page.reload()` / `page.goto()` before polling stroke count or zoom.
