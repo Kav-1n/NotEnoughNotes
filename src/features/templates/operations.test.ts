@@ -138,6 +138,7 @@ async function setupHarness(options?: { readonly readOnly?: boolean }) {
     itemEnv: () => null,
     edit: () => null,
     excludeFromTiles: () => () => undefined,
+    hold: () => ({ ready: Promise.resolve(null), release: () => undefined }),
     subscribe: (cb) => {
       pageListeners.add(cb);
       return () => pageListeners.delete(cb);
@@ -177,7 +178,24 @@ async function setupHarness(options?: { readonly readOnly?: boolean }) {
     },
     overlay: { element: {} as HTMLElement, request: () => undefined },
     selection: {
-      get: () => ({ empty: true, pageId: null, strokeIds: [], itemIds: [] }),
+      get: () => ({
+        empty: true,
+        pageId: null,
+        strokeIds: [],
+        itemIds: [],
+        bounds: null,
+        kinds: [],
+        hasInk: false,
+        hasPen: false,
+        highlighterOnly: false,
+        penWidth: null,
+        inkColor: null,
+        shape: null,
+        phase: 'idle',
+        preview: null,
+        shapeDraft: null,
+        filtersActive: false,
+      }),
       set: () => undefined,
       clear: () => undefined,
       toMeta: () => null,

@@ -214,4 +214,79 @@ describe('createPageDocs', () => {
     expect(t.docs.refCount(pageDocId('b'))).toBe(0);
     expect(t.pages.isReadOnly('a')).toBe(false);
   });
+
+  describe('hold (B3s-fix ruling 1)', () => {
+    it('opens and attaches a page outside the window before ready resolves', async () => {
+      const t = setup();
+      t.pages.setWanted(['a']);
+      const hold = t.pages.hold('z');
+      const z = await hold.ready;
+      expect(z).not.toBeNull();
+      expect(t.pages.get('z')).toBe(z);
+      expect(t.onOpened).toHaveBeenCalledWith('z', z);
+      expect(t.docs.refCount(pageDocId('z'))).toBe(1);
+    });
+
+    it('counts holds: the page closes only on the last release, and release is idempotent', async () => {
+      const t = setup();
+      const one = t.pages.hold('z');
+      const two = t.pages.hold('z');
+      await Promise.all([one.ready, two.ready]);
+      expect(t.docs.refCount(pageDocId('z'))).toBe(1);
+      one.release();
+      one.release();
+      expect(t.pages.get('z')).not.toBeNull();
+      two.release();
+      two.release();
+      expect(t.pages.get('z')).toBeNull();
+      expect(t.onClosing).toHaveBeenCalledWith('z');
+      expect(t.docs.refCount(pageDocId('z'))).toBe(0);
+    });
+
+    it('setWanted never closes a held page', async () => {
+      const t = setup();
+      t.pages.setWanted(['a']);
+      const hold = t.pages.hold('a');
+      await hold.ready;
+      t.pages.setWanted([]);
+      expect(t.pages.get('a')).not.toBeNull();
+      expect(t.onClosing).not.toHaveBeenCalled();
+      hold.release();
+      expect(t.pages.get('a')).toBeNull();
+    });
+
+    it('keeps a page in the wanted window open after the last release', async () => {
+      const t = setup();
+      t.pages.setWanted(['a']);
+      const hold = t.pages.hold('a');
+      await hold.ready;
+      hold.release();
+      expect(t.pages.get('a')).not.toBeNull();
+    });
+
+    it('resolves null for a failed open', async () => {
+      const t = setup();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      t.docs.fail(pageDocId('z'), 1);
+      const hold = t.pages.hold('z');
+      await expect(hold.ready).resolves.toBeNull();
+      hold.release();
+      expect(t.docs.refCount(pageDocId('z'))).toBe(0);
+      error.mockRestore();
+    });
+
+    it('resolves null after destroy, and a hold taken before destroy balances its open', async () => {
+      const t = setup();
+      const early = t.pages.hold('y');
+      await t.pages.destroy();
+      early.release();
+      expect(t.docs.refCount(pageDocId('y'))).toBe(0);
+      const late = t.pages.hold('z');
+      await expect(late.ready).resolves.toBeNull();
+      expect(() => {
+        late.release();
+      }).not.toThrow();
+      expect(t.docs.refCount(pageDocId('z'))).toBe(0);
+    });
+  });
 });

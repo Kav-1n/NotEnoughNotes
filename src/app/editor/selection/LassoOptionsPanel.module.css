@@ -1,0 +1,47 @@
+/* The lasso's tool-options panel (B3s item 14; 03-tool-options §2.4). Tokens only. */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  color: var(--text-primary);
+}
+
+.title {
+  margin: var(--space-0);
+  font-size: var(--text-headline-size);
+  line-height: var(--text-headline-lh);
+  font-weight: var(--text-headline-weight);
+  letter-spacing: var(--text-headline-ls);
+}
+
+.description {
+  margin: var(--space-0);
+  font-size: var(--text-callout-size);
+  line-height: var(--text-callout-lh);
+  color: var(--text-secondary);
+}
+
+.filterTitle {
+  margin: var(--space-2) var(--space-0) var(--space-0);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-secondary);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-touch-min);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-lh);
+}

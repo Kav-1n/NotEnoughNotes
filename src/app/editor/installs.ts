@@ -1,20 +1,64 @@
-import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
-import { installTemplatesEditor } from '@/features/templates'; // B4
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
 import { showToast } from '@/app/status'; // B4
+import { lassoToolFactory, selectionExtension } from '@/engine/selection';
+import {
+  BALLPOINT_ID,
+  ERASER_ID,
+  FINELINER_ID,
+  FOUNTAIN_ID,
+  HIGHLIGHTER_ID,
+  SHAPE_ID,
+  createBallpoint,
+  createEraser,
+  createFineliner,
+  createFountain,
+  createHighlighter,
+  createShapeTool,
+  createToolsExtension,
+} from '@/engine/tools';
+import { installTemplatesEditor } from '@/features/templates'; // B4
 import { install as installText } from '@/features/text';
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
+import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
+import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
+import { RadialOverlay, ToolsUiOverlay } from './tools';
 
 export function installEditor(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
   // region B1b
-  cleanups.push(services.tools.register(BALLPOINT_ID, createBallpoint));
   // endregion B1b
   // region B3
+  cleanups.push(services.tools.register(BALLPOINT_ID, createBallpoint));
+  cleanups.push(services.tools.register(FOUNTAIN_ID, createFountain));
+  cleanups.push(services.tools.register(FINELINER_ID, createFineliner));
+  cleanups.push(services.tools.register(HIGHLIGHTER_ID, createHighlighter));
+  cleanups.push(services.tools.register(ERASER_ID, createEraser));
+  cleanups.push(services.tools.register(SHAPE_ID, createShapeTool));
+  cleanups.push(services.extensions.register('b3.tools', createToolsExtension));
+  cleanups.push(
+    registerSlotFill('editor.overlay', { id: 'b3.toolsUi', Component: ToolsUiOverlay }),
+    registerSlotFill('editor.overlay', { id: 'b3.radial', Component: RadialOverlay }),
+  );
   // endregion B3
   // region B3s
+  cleanups.push(services.tools.register('lasso', lassoToolFactory));
+  cleanups.push(services.extensions.register('b3s.selection', selectionExtension));
+  cleanups.push(
+    registerSlotFill('editor.overlay', {
+      id: 'b3s.selectionOverlay',
+      order: 20,
+      Component: SelectionOverlay,
+    }),
+  );
+  cleanups.push(
+    registerSlotFill('editor.toolOptionsPanel', {
+      id: 'b3s.lassoOptions',
+      order: 20,
+      Component: LassoOptionsPanel,
+    }),
+  );
   // endregion B3s
   // region B4
   cleanups.push(
@@ -84,3 +128,10 @@ export function installEditor(services: AppServices): () => void {
     for (const cleanup of cleanups.reverse()) cleanup();
   };
 }
+
+// region P1 (editor catalogues)
+// One import registers the editor strings and icons (idempotent). It sits at the end of the file so feature branches
+// that edit the import block or the regions above never conflict with it. ES imports are hoisted, so this runs when
+// the module loads, before `EditorScreen` renders its first label.
+import '@/ui/strings/registerEditor';
+// endregion P1

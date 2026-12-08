@@ -17,6 +17,9 @@ import {
 import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import type { PaperTemplateId } from '@/ui/paper';
+// Catalogue guard 5 (P1): this lazy chunk loads the engine (`import('@/engine')` below), whose closure uses editor
+// strings and icons, so it registers the editor catalogues itself.
+import '@/ui/strings/registerEditor';
 import { paperTokensFor, paperTone, resolvePaperId } from './paper';
 import { parseTemplateSpec } from './procedural';
 import { getPageMarginGeometry } from './sizes';

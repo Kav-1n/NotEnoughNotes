@@ -13,6 +13,8 @@ import {
 } from '@/model';
 import type { DocStore } from '@/storage';
 import { formatNumber, t, type StringKeyWithoutParams } from '@/ui/strings';
+// Catalogue guard 5 (P1): this lazy chunk shows editor strings, so it registers the editor catalogues itself.
+import '@/ui/strings/registerEditor';
 import { paperLabelKey, resolvePaperId } from './paper';
 import {
   DEFAULT_PROCEDURAL_SPEC,

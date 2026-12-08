@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BALLPOINT_ID } from '@/engine/builtin/ballpoint';
+import { BALLPOINT_ID } from '@/engine/tools/ballpoint';
 import { type DocId, notebookDocId, notebookOf, pageDocId } from '@/model';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
@@ -95,6 +95,7 @@ describe('EditorScreen integration (unmocked)', () => {
     expect(handle.services.docStore.isReadOnly(notebookDocId('nb1'))).toBe(true);
     const view = render(editor());
     await until(() => screen.queryByText(t('state.readOnlyBanner')) !== null);
+    await until(() => button(t('editor.toolPen')) !== null);
     expect(view.container.querySelectorAll('.viewport')).toHaveLength(1);
     expect(button(t('editor.toolPen'))?.disabled).toBe(true);
     expect(button(t('editor.undo'))?.disabled).toBe(true);

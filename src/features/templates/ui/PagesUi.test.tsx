@@ -98,6 +98,7 @@ async function setupUiHarness() {
     itemEnv: () => null,
     edit: () => null,
     excludeFromTiles: () => () => undefined,
+    hold: () => ({ ready: Promise.resolve(null), release: () => undefined }),
     subscribe: (cb) => {
       pageListeners.add(cb);
       return () => pageListeners.delete(cb);
@@ -137,7 +138,24 @@ async function setupUiHarness() {
     },
     overlay: { element: document.createElement('div'), request: () => undefined },
     selection: {
-      get: () => ({ empty: true, pageId: null, strokeIds: [], itemIds: [] }),
+      get: () => ({
+        empty: true,
+        pageId: null,
+        strokeIds: [],
+        itemIds: [],
+        bounds: null,
+        kinds: [],
+        hasInk: false,
+        hasPen: false,
+        highlighterOnly: false,
+        penWidth: null,
+        inkColor: null,
+        shape: null,
+        phase: 'idle',
+        preview: null,
+        shapeDraft: null,
+        filtersActive: false,
+      }),
       set: () => undefined,
       clear: () => undefined,
       toMeta: () => null,

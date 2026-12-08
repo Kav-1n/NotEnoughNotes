@@ -5,7 +5,7 @@ dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoin
 round, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
 to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA ≈ 2026-12-10 midday (± 1 day each)
 
-## Server state (2026-12-08 ≈ 09:25 UTC)
+## Server state (2026-12-08 ≈ 09:50 UTC)
 
 - **Merged and green:** B0, B0t, U1 (+ P1–P3, P5), B1a, LX1, B2, B2w, B1b (wave 1), B14 (CP-6, `3ae30bc`), the Codex
   fixes (`f4775a1`), AM3b (`663924b`), B1b-fix Stage A (`1f4e771`), B9 (`d2f69d5`) with B9-fix3 (`d063374`, CP-8),
@@ -40,15 +40,16 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 | Task | Worker (model, dispatch) | Worktree / port | State |
 |---|---|---|---|
 | B3 tools | gemini-4-neon `ctx_d0214f4ae85d` (B3-fix2); re-check 2 claude-opus-5-5 | `b3-tools` / 5881 | fix round 2 done (`64d5967`), `editor-core:7` 20/20 on WebKit; merging integration `3a7b639` (B1p, B5; restores the pointer tap on *Text box*) before full CI ticket 111; then re-check 2 → merge; U2 next |
-| B3s selection | app half claude-opus-5-5 `ctx_6e2c93d1856b`; engine half claude-sonnet-5-5 `ctx_fa0eada6716a` | `b3s-ui` / 5902, `b3s-selection` / 5882 | final round done (part A `ea821d2`; part B `f779e1b`, merged integration `cf583ca`, `26e329a`); ticket 98: LIB-5 load flake only; merge CI ticket 113 queued; re-check gemini-4-carbon `ctx_cb034b90397f` running |
+| B3s selection | app half claude-opus-5-5 `ctx_6e2c93d1856b`; engine half claude-sonnet-5-5 `ctx_fa0eada6716a` | `b3s-ui` / 5902, `b3s-selection` / 5882 | final round done (part A `ea821d2`; part B `f779e1b`, merged integration `cf583ca`, `26e329a`); ticket 98: LIB-5 load flake only; re-check gemini-4-carbon PASS (`369b1e1`, 3 nits); merge CI ticket 113 queued; then merge |
 | B11 sync core | claude-opus-5-5 `ctx_f577cf05b2cc`; re-check gemini-4-carbon | `b11-drive-sync` / 5874 | fix round (16 rulings): ruling 9 option A (`uploadedOpId` moves past remote and seed ops) in progress |
 | B11w sync UI | claude-opus-5-5 `ctx_7262fd746ec7`; review gemini-4-neon | `b11w-sync-ui` / 5878 | building D3–D8 (`8cbc8d2`: status view, slot fills, dialogs, settings, e2e hook) |
-| B4 pages | gemini-4-neon `ctx_4c004a447df9`; re-check claude-opus-5-5 | `b4-pages` / 5884 | fix round done (`6dbc911`); full CI ticket 106 next in line; then the re-check |
+| B4 pages | gemini-4-neon `ctx_4c004a447df9`; re-check claude-opus-5-5 | `b4-pages` / 5884 | fix round done (`6dbc911`); ticket 106 failed at typecheck; fixed, full CI ticket 116 queued; then the re-check |
 | B12 gestures | claude-opus-5-5 `ctx_97e9e940d0c9`; review gemini-4-carbon | `b12-gestures` / 5883 | building; merged integration `3a7b639` (`81bc174`) |
-| U2 preset slots | gemini-4-neon `ctx_35e7615d6b9c`; review claude-opus-5-5 | `u2-presets` / 5908 | full CI ticket 103 running; then the review; sheet to Kavin before merge (after B3) |
-| G1 glyphs | gemini-4-neon `ctx_5bbb831ce2da`; re-check claude-opus-5-5 `ctx_c35ed896c09c` | `g1-glyphs` / 5907 | fix round done (`e039a27`, CI ticket 100 9/9); re-check running; then Kavin's sheet sign-off |
-| T1 E2E load hardening | claude-sonnet-5-5 `ctx_cea88eae6729`; review gemini-4-carbon | `t1-e2e-load` / 5903 | hardening committed (`15bcc02`); repeat run ticket 110 queued (11 tests × 2 WebKit projects × 10) |
-| P1 initial JS | claude-sonnet-5-5 `ctx_f72b9d8195b6`; review gemini-4-carbon | `p1-headroom` / 5893 | full CI ticket 105 running; merges integration cleanly (coordinator probe: guards 15/15, B1p and B5 tests 302/302, Initial JS 186.3 KB, editor 72.0 KB); then the review |
+| U2 preset slots | gemini-4-neon `ctx_35e7615d6b9c`; review claude-opus-5-5 | `u2-presets` / 5908 | ticket 103 failed one WebKit test (`u2-presets.spec.ts:63`, 44×44); fixed, ticket 115 queued; then the review; sheet to Kavin before merge (after B3) |
+| G1 glyphs | gemini-4-neon `ctx_5bbb831ce2da`; re-check claude-opus-5-5 `ctx_c35ed896c09c` | `g1-glyphs` / 5907 | re-check (`c466bfd`): ballpoint PASS, eight glyphs FIX NEEDED (pencil-only still reads as a question mark); fix round 2 (`reviews/G1-fix2.md`: pencil-only becomes Lucide `pointer-off`), light re-check, then Kavin's sheet; wired after B3 |
+| T1 E2E load hardening | claude-sonnet-5-5 `ctx_cea88eae6729`; review gemini-4-carbon | `t1-e2e-load` / 5903 | hardening committed (`15bcc02`); repeat run ticket 110 first in line (11 tests × 2 WebKit projects × 10) |
+| P1 initial JS | claude-sonnet-5-5 `ctx_f72b9d8195b6`; review gemini-4-carbon | `p1-headroom` / 5893 | fix round done (`e7f6419`); ticket 105 stages 1–7 green, stages 8–9 green after its `node_modules` symlink became a hard-linked copy; merges integration cleanly (coordinator probe: guards 15/15, B1p and B5 tests 302/302, Initial JS 186.3 KB, editor 72.0 KB); review gemini-4-carbon `ctx_2f4275c6c401` running |
+| D4a–D4d specs | claude-opus-5-5 `ctx_4dd8eff59089` | `draft-d4` | drafting the four apply specs from `f991e42` README §7–§8 (ports 5910–5913); then coordinator rulings |
 
 - **Specs ruled, waiting on dependencies:** B14p (after B3 and Stage B), B6, B8, B3x, B13, B11v, B7 (after B4 and
   B3s; rulings 2026-12-08), B10 (after B3s and B4; rulings 2026-12-08), B3e and wave 4 (Q1, Q2, Q3, S1, V1, H1).
@@ -76,6 +77,8 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
   install or heavy run; release each settled worker; push with `git push --no-verify origin <branch>`; never delete
   branches or force-push the feature branch.
 - Briefs live in `docs/notes/server-handoff/brief-*.md`; launch pattern in `docs/notes/server-handoff.md` §10.
+- A worktree's `node_modules` must be a hard-linked copy of the main checkout's (`cp -al`), never a symlink:
+  `npm ls` reports false extraneous and missing packages through a symlink, so `check:deps` (CI stage 8) fails.
 - Merge: `--no-ff`, full CI on the merge unless its non-docs tree equals the tested commit, checkpoint, push. Docs
   that tests read count as code: `docs/design/ia.md` §8 (`src/ui/strings/strings.test.ts` parity with `en.ts`),
   `docs/design/tokens.json`, `docs/design/specimen/`, `docs/design/tools/` and `docs/design/brand/` (`4ffbc94` broke
@@ -86,9 +89,9 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 
 1. Integration `3a7b639` holds B1p, B5 and the strings-table fix: every branch merges it before its next full CI
    (done: B12, B3s; B3 now; P1 merges cleanly).
-2. Reports due: G1 re-check (then the sheet to Kavin: redraw, pen family, focus mode), U2 CI 103 (then the review),
-   P1 CI 105 (then the carbon review), B4 CI 106 (then the re-check), T1 ticket 110 (then the carbon review), B3
-   CI 111 (then re-check 2), B3s re-check and merge CI 113.
+2. Reports due: P1 carbon review, G1 fix round 2 (then a light re-check and the sheet to Kavin: pointer-off, pen
+   family, focus mode), U2 CI 115 (then the review), B4 CI 116 (then the re-check), T1 ticket 110 (then the carbon
+   review), B3 CI 111 (then re-check 2), B3s merge CI 113 (re-check passed), D4 specs.
 3. Merge train 1 when reviews pass: P1 (before the last of B4 and B12), B4, G1 (after Kavin), B3s, B3, U2 (after B3),
    T1. At B3's merge: B14p (port 5904); after B3 and B3s: B6 (5888) and B8 (5890); after B4 and B3s: B7 (5889) and
    B10 (5891).
