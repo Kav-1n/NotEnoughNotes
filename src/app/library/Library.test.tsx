@@ -435,7 +435,7 @@ describe('[SYNC-3] badges, Recovered and seams', () => {
     expect(document.activeElement).toBe(itemAt(1));
   });
 
-  it('Sync issue chip opens quarantine Popover anchored to the chip and retries on click', async () => {
+  it('Sync issue chip opens quarantine Popover anchored to the chip (Sheet at compact) and retries on click', async () => {
     const { services, router } = await mount();
     const broken = await addNotebook(services, 'Broken');
     const retry = vi.fn(() => Promise.resolve());
@@ -444,21 +444,57 @@ describe('[SYNC-3] badges, Recovered and seams', () => {
       subscribe: () => () => undefined,
       retry,
     });
-    show(services, router);
-    const chip = await screen.findByRole('button', { name: /Sync issue/ });
-    fireEvent.click(chip);
-    const pop = await screen.findByRole('dialog', {
-      name: /Part of "Broken" couldn't sync cleanly/i,
-    });
-    expect(within(pop).getByText(/Nothing on this iPad was lost/)).toBeTruthy();
-    fireEvent.click(within(pop).getByRole('button', { name: 'Retry now' }));
-    await waitFor(() => {
-      expect(retry).toHaveBeenCalledWith(broken.id);
-    });
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).toBeNull();
-    });
-    unregister();
+    const stopLayout = startLayoutObserver(window);
+    try {
+      // Medium+ width: non-modal Popover anchored to the chip's rect, no data-sheet-detent.
+      Object.defineProperty(window, 'innerWidth', { value: 1180, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: 820, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+      const view = show(services, router);
+      const chip = await screen.findByRole('button', { name: /Sync issue/ });
+      vi.spyOn(chip, 'getBoundingClientRect').mockReturnValue({
+        left: 400,
+        top: 200,
+        right: 490,
+        bottom: 244,
+        width: 90,
+        height: 44,
+        x: 400,
+        y: 200,
+        toJSON: () => ({}),
+      });
+      fireEvent.click(chip);
+      const pop = await screen.findByRole('dialog', {
+        name: /Part of "Broken" couldn't sync cleanly/i,
+      });
+      expect(pop.getAttribute('aria-modal')).toBe('false');
+      expect(pop.getAttribute('data-sheet-detent')).toBeNull();
+      expect(pop.style.insetInlineStart).toBe('170px');
+      expect(pop.style.insetBlockStart).toBe('252px');
+      expect(within(pop).getByText(/Nothing on this iPad was lost/)).toBeTruthy();
+      fireEvent.click(within(pop).getByRole('button', { name: 'Retry now' }));
+      await waitFor(() => {
+        expect(retry).toHaveBeenCalledWith(broken.id);
+      });
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+
+      // Compact width: renders as a medium-detent Sheet.
+      Object.defineProperty(window, 'innerWidth', { value: 375, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+      fireEvent.click(screen.getByRole('button', { name: /Sync issue/ }));
+      const compactSheet = await screen.findByRole('dialog', {
+        name: /Part of "Broken" couldn't sync cleanly/i,
+      });
+      expect(compactSheet.getAttribute('data-sheet-detent')).toBe('medium');
+      view.unmount();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: 1180, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+      stopLayout();
+      unregister();
+    }
   });
 
   it('library.sync renders chipFull when collapsed at >=744, icon below 744, and null fill leaves no wrapper', async () => {
