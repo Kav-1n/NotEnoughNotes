@@ -402,8 +402,11 @@ test('[SYNC-1] failNextTx escalates to Can’t save after 2 s, Export downloads 
   // The banner re-renders while the cleared fault is retried, so a click can land on a Retry button that is
   // being replaced (WebKit under load). Repeat click + effect until the banner is gone.
   await expect(async () => {
-    await alertBanner.getByRole('button', { name: 'Retry' }).click({ timeout: 3_000 });
-    await expect(alertBanner).toHaveCount(0, { timeout: 3_000 });
+    // Once Retry has landed the banner is removed (maybe slowly): do not click again, just assert the effect.
+    if ((await alertBanner.count()) > 0) {
+      await alertBanner.getByRole('button', { name: 'Retry' }).click({ timeout: 3_000 });
+    }
+    await expect(alertBanner).toHaveCount(0, { timeout: 10_000 }); // slow clear under load
   }).toPass({ timeout: 15_000 });
 
   await page.reload();
@@ -501,7 +504,9 @@ test('[APP-1][SYNC-1] boot failure screens (missing IndexedDB and VersionError) 
     await pageVer.addInitScript(() => {
       const g = globalThis as unknown as {
         indexedDB: BrowserIdbFactory;
+        __nenVersionErrorInstalled?: boolean;
       };
+      g.__nenVersionErrorInstalled = true;
       const origOpen = g.indexedDB.open.bind(g.indexedDB);
       g.indexedDB.open = (name: string, version?: number): BrowserIdbRequest => {
         if (name === 'notenoughnotes') {
@@ -514,7 +519,23 @@ test('[APP-1][SYNC-1] boot failure screens (missing IndexedDB and VersionError) 
     });
 
     await setColorScheme(pageVer, 'light');
-    await pageVer.goto('./#/');
+    // WebKit sometimes loads the first navigation of a fresh page without running the init script (the failure
+    // snapshot showed the normal Library). Navigate again until the override is confirmed installed; once it is,
+    // the VersionError screen below must appear, so a real app failure still fails the test.
+    await expect
+      .poll(
+        async () => {
+          await pageVer.goto('./#/');
+          return pageVer.evaluate(() =>
+            Boolean(
+              (globalThis as unknown as { __nenVersionErrorInstalled?: boolean })
+                .__nenVersionErrorInstalled,
+            ),
+          );
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true);
     await waitForAppReady(pageVer);
 
     await expect(

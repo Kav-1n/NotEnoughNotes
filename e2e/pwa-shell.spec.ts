@@ -446,7 +446,11 @@ test.describe('update flow', () => {
     await page.evaluate(() => undefined);
     await page
       .getByRole('button', { name: 'Reload' })
-      .click()
+      // Expected to fail or be ignored: the failing flush replaces the "Update ready" toast with the Can't-save
+      // alert while this click is in flight (the Reload button detaches). The bounded timeout stops a WebKit
+      // click that never completes under load (one run hung 116 s) from consuming the whole test; the asserts
+      // below (alert, skipWaiting 0, reloads 0) are what check the behaviour.
+      .click({ timeout: 5_000 })
       .catch(() => undefined);
     await expect(page.getByRole('alert')).toContainText("Changes aren't saving to this iPad", {
       timeout: 10_000,
@@ -461,9 +465,12 @@ test.describe('update flow', () => {
     // The alert re-renders while the cleared fault is retried, so a Retry click can land on a node that is
     // being replaced (WebKit under load). Repeat click + effect until the recovery is visible.
     await expect(async () => {
-      await page.getByRole('button', { name: 'Retry' }).click({ timeout: 3_000 });
+      // Once Retry has landed the alert is replaced (maybe slowly): do not click again, just assert the effect.
+      if ((await page.getByRole('alert').count()) > 0) {
+        await page.getByRole('button', { name: 'Retry' }).click({ timeout: 3_000 });
+      }
       await expect(page.getByTestId('nen-status-host').getByText('Update ready')).toBeVisible({
-        timeout: 3_000,
+        timeout: 10_000, // recovery render is correct but slow under load
       });
     }).toPass({ timeout: 15_000 });
   });
