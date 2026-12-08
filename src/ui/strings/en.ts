@@ -876,6 +876,34 @@ export const en = {
   'toolOptions.textFixedWidth': 'Fixed-width',
   // endregion B5
   // region B6
+  // src: docs/task-specs/B6.md Deliverable 6
+  'selection.bringForward': 'Bring forward',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'selection.sendBackward': 'Send backward',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'selection.cropShrink': 'Shrink crop',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'selection.cropExpand': 'Expand crop',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'image.insertedAnnounce': 'Image inserted',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'image.croppedAnnounce': 'Image cropped',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'image.cropHandleNW': 'Crop handle, top left',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'image.cropHandleN': 'Crop handle, top',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'image.cropHandleNE': 'Crop handle, top right',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'image.cropHandleE': 'Crop handle, right',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'image.cropHandleSE': 'Crop handle, bottom right',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'image.cropHandleS': 'Crop handle, bottom',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'image.cropHandleSW': 'Crop handle, bottom left',
+  // src: docs/task-specs/B6.md Deliverable 6
+  'image.cropHandleW': 'Crop handle, left',
   // endregion B6
   // region B7
   // endregion B7

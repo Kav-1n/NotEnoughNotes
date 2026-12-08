@@ -1,5 +1,6 @@
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
+import { showToast } from '@/app/status';
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';
 import {
   BALLPOINT_ID,
@@ -16,7 +17,9 @@ import {
   createShapeTool,
   createToolsExtension,
 } from '@/engine/tools';
+import { install as installImages } from '@/features/images';
 import { install as installText } from '@/features/text';
+import { ImagesOverlayFill } from './images/fills';
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
@@ -79,6 +82,29 @@ export function installEditor(services: AppServices): () => void {
   // region B3x
   // endregion B3x
   // region B6
+  cleanups.push(
+    installImages({
+      items: services.items,
+      extensions: services.extensions,
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      model: services.model,
+      scheduler: services.scheduler,
+      clock: services.clock,
+      bridge: services.bridge,
+      onImportError: (filename) => {
+        showToast({
+          key: 'state.importError',
+          params: { filename },
+          tone: 'danger',
+          icon: 'triangle-exclamation-point',
+        });
+      },
+      // requestBlob: createLateRequestBlob(() => services.sync) — wired by whichever of B6 and B11w merges second.
+    }),
+    registerSlotFill('editor.overlay', { id: 'b6.imagesOverlay', Component: ImagesOverlayFill }),
+  );
   // endregion B6
   // region B7
   // endregion B7
