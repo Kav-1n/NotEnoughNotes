@@ -87,9 +87,13 @@ test('[TOOL-2] preset slots collapse, save up to 4, reject duplicates, apply, up
   const p1 = page.locator('[data-preset-kind="filled"]').first();
   await expect(p1).toHaveAttribute('aria-pressed', 'true');
   await expect(p1).toHaveAttribute('aria-label', /^Preset 1: Ballpoint, Obsidian, \d+\.\d points$/);
-  const p1Box = await p1.boundingBox();
-  expect(p1Box?.width ?? 0).toBeGreaterThanOrEqual(44);
-  expect(p1Box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // Wait for the <=150 ms entrance scale animation to settle before measuring the 44x44 target
+  await expect
+    .poll(async () => {
+      const box = await p1.boundingBox();
+      return Math.min(box?.width ?? 0, box?.height ?? 0);
+    })
+    .toBeGreaterThanOrEqual(44);
 
   // Duplicate save announces and adds nothing
   await addSlots.first().click();
