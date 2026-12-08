@@ -1,7 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import type { IconName } from '@/ui/icons';
 import type { ToastTone } from '@/ui/overlays';
-import { en, type ExtractPlaceholders, type StringCatalog, type StringKey } from '@/ui/strings';
+import {
+  formatString,
+  type ExtractPlaceholders,
+  type StringCatalog,
+  type StringKey,
+} from '@/ui/strings';
 
 type KeysWithoutParams = {
   [K in StringKey]: ExtractPlaceholders<StringCatalog[K]> extends never ? K : never;
@@ -51,20 +56,6 @@ function emit(): void {
   }
 }
 
-function interpolate(key: StringKey, params?: Readonly<Record<string, string | number>>): string {
-  const template: string = en[key];
-  if (!params) {
-    return template;
-  }
-  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => {
-    if (Object.prototype.hasOwnProperty.call(params, name)) {
-      const value = params[name];
-      return value !== undefined ? String(value) : match;
-    }
-    return match;
-  });
-}
-
 /**
  * Enqueues an app-wide FIFO toast rendered once outside the router (survives navigation).
  * Accepts catalog keys and params only — never raw user-facing strings.
@@ -81,7 +72,7 @@ export function showToast(options: {
   readonly action?: ToastActionInput;
 }): () => void {
   const id = nextToastId++;
-  const message = interpolate(options.key, options.params);
+  const message = formatString(options.key, options.params);
   const record: ActiveToastRecord = {
     id,
     message,
@@ -91,7 +82,7 @@ export function showToast(options: {
     ...(options.action !== undefined
       ? {
           action: {
-            label: en[options.action.key],
+            label: formatString(options.action.key),
             onAction: options.action.run,
           },
         }

@@ -111,3 +111,10 @@ export function installEditor(services: AppServices): () => void {
     for (const cleanup of cleanups.reverse()) cleanup();
   };
 }
+
+// region P1 (editor catalogues)
+// One import registers the editor strings and icons (idempotent). It sits at the end of the file so feature branches
+// that edit the import block or the regions above never conflict with it. ES imports are hoisted, so this runs when
+// the module loads, before `EditorScreen` renders its first label.
+import '@/ui/strings/registerEditor';
+// endregion P1
