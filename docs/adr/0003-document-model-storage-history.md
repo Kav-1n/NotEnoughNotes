@@ -31,7 +31,7 @@ also its Yjs `guid`:
 
 | Doc id | One per | Holds |
 |---|---|---|
-| `lib` | user | folders, notebook entries (title, folder, order, cover, tags, star, trash state), tags |
+| `lib` | user | folders, notebook entries (title, folder, order, cover, tags, star, trash state), tags, Smart Views, Elements |
 | `nb:<notebookId>` | notebook | page list (order, size, template, paper, PDF reference, soft delete), recordings, asset registry, notebook defaults |
 | `pg:<pageId>` | page with content | strokes, images, text boxes |
 | `prefs` | user | synced preferences: tool presets, toolbar layout, gesture map, Pencil actions, palette, new-notebook defaults, text defaults |
@@ -69,6 +69,7 @@ also its Yjs `guid`:
 > Amended 2026-12-07 (wave-3a amendments, B2 Amendment 6, T5): page entries may carry `bookmarkLabel`; `prefs`
 > gains `textDefaults`.
 > Amended 2026-12-07 (B9b/B11v rulings): `lib` gains the additive `smartViews` map (B9b); `lib` stays schema 1.
+> Amended 2026-12-08 (B3e rulings): `lib` gains the additive `elements` map (B3e); `lib` stays schema 1.
 
 Raw Yjs types are visible only in `model`, `storage`, `sync`, `engine` and `features/text` (ADR-0002 §2). All other
 code uses the accessors. **Every value read from a doc is untrusted** (it may come from a buggy or newer device):
@@ -88,6 +89,12 @@ accessors validate and fall back to defaults, and never throw on bad data.
   `createdAt`, `tags` (`Y.Map<tagId, true>`), `tagMode` (`any`/`all`), `starred` (`true`/`false`/`null`),
   `dateField` (`edited`/`created`/`null`), `datePreset` (`today`/`last7d`/`last30d`/`custom`/`null`), `dateFrom`
   and `dateTo` (`YYYY-MM-DD` or `null`). A Smart View is a saved filter only: deleting it never touches notebooks.
+- `elements: Y.Map<elementId, Y.Map>` (B3e, `INK-10`; additive, so `lib` stays schema 1): `name` (trimmed, 1–80 UTF-16
+  code units, LWW), `order` (fractional key; ties by id), `createdAt` (HLC), `bounds` `{ w, h }` (positive finite pt;
+  origin (0, 0)) and `strokes` (`Y.Array<Uint8Array>`: 1–500 codec v1 stroke records translated to (0, 0) with audio
+  links cleared, written once and never edited). Local creation caps: 500 strokes and 256 KiB per element, 200
+  elements and 4 MiB for the map; synced data over a cap stays readable and is never deleted. Stamping copies an
+  element's strokes onto a page with new ids; deleting an element never touches pages and has no Trash state.
 - **Trash fields** (folders and notebooks here; pages and recordings in `nb:`): `deletedAt?` (HLC, soft delete) and
   the purge marker `purgedAt?` (HLC) with `purgeOf?` (the `deletedAt` value the purge acted on). A purged entry stays
   as a hidden tombstone of about 100 bytes (§10, ADR-0004 §10).
@@ -520,3 +527,6 @@ downloads; persistence status; tutorial progress on this device.
 - 2026-12-07 · coordinator (B9b/B11v rulings) · §2, §10 · additive `lib.smartViews` map (B9b R4; `lib` stays
   schema 1); a local version row holds its docs in one indexed `Blob`, rows are immutable, and blob GC scans
   their hashes instead of halting while `versions` is non-empty (B11v V2, V3).
+- 2026-12-08 · coordinator (B3e rulings E2, E5) · §1, §2 · additive `lib.elements` map (B3e; `lib` stays schema 1):
+  written-once codec v1 strokes at (0, 0); local creation caps (500 strokes and 256 KiB per element, 200 elements, 4
+  MiB per map) with over-cap synced data kept readable; the §1 `lib` row lists Smart Views and Elements.

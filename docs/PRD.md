@@ -543,8 +543,12 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 | **Accessibility** | `Q2` | `axe-core` (Light/Dark) + keyboard + real-iPad VoiceOver | 0 WCAG 2.2 AA violations; `#7151B8`/`#BCA5F2` contrast; ≥ 44×44 pt targets; Reduced Motion/Transparency. |
 | **Zero-Data-Loss** | `Q3` | Fake Drive v3 + fault/crash injection + `fast-check` | 0 lost strokes across ≥ 1,000 runs; ≤ 50 ms commit; ≤ 1 s audio loss; 100% convergence. |
 | **Security** | `S1` | CSP check, Playwright network audit, XSS fuzzing, license scan | 0 unexpected requests; CSP as in §7.4 (0 inline scripts, 0 `eval`); 0 XSS; 0 dependencies outside the ADR-0007 §8 licence allowlist (AGPL, GPL, LGPL, SSPL, BUSL, CC-BY-SA never); 0 paid services; 0 secrets. |
-| **Visual Craft** | `V1` | Playwright screenshots (portrait/landscape/Split View, Light/Dark) vs `visual-direction.png` | > 90% canvas (≥ 95% Focus); 0 clipping 320–1366 pt; 0 lorem UI. |
+| **Visual Craft** | `V1` | Playwright screenshots (portrait/landscape/Split View, Light/Dark) vs `visual-direction.png` | ≥ 90% canvas at 744–1366 pt, ≥ 85% below 744 pt reported honestly (`ia.md` §5), ≥ 95% Focus; 0 clipping 320–1366 pt; 0 lorem UI. |
 | **Real-iPad** | `H1` | Manual checklist on physical iPadOS 26/27 + Apple Pencil | Install, offline boot, `persist()`, Pencil telemetry/palm, vector PDF Share, Drive sync, audio replay pass. |
+
+> Amended 2026-12-08 (RT4b, V1 R8): the Visual Craft canvas share follows `docs/design/ia.md` §5 and
+> `docs/design/README.md`: ≥ 90% at `regular` and wider, ≥ 85% at `compact` and `medium` (reported honestly), ≥ 95% in
+> Focus Mode.
 
 ---
 
