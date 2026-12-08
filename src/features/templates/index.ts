@@ -7,7 +7,6 @@ import type { ModelContext, PrefsAccessor } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import type { PaperTemplateId } from '@/ui/paper';
-import type { StringKeyWithoutParams } from '@/ui/strings';
 import { createTemplateBackgroundFactory } from './background';
 import {
   deleteCustomTemplate,
