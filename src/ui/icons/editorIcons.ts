@@ -1,6 +1,4 @@
 import {
-  Eye,
-  Link,
   CheckCheck,
   GripVertical,
   EllipsisVertical,
@@ -125,6 +123,4 @@ export const EDITOR_ICON_MAP = {
   'stroke-eraser': StrokeEraserGlyph,
   'partial-eraser': PartialEraserGlyph,
   'focus-mode': FocusModeGlyph,
-  eye: Eye,
-  link: Link,
 } as const;
