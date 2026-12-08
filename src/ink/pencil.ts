@@ -157,8 +157,8 @@ export function grainClearance(cell: number): number {
 
 /**
  * Appends one hole quad (4 vertices, 8 numbers) centred at (cx, cy) with side `side`, turned by
- * `turn × π/16`, wound clockwise on screen (negative shoelace in y-down page coordinates),
- * opposite to the pencil body.
+ * `turn × π/16`, wound opposite to the pencil body: negative shoelace in page coordinates (the
+ * body's is positive), which is clockwise in y-up terms and counter-clockwise on the y-down screen.
  */
 export function writeHole(out: number[], cx: number, cy: number, side: number, turn: number): void {
   const h = side / 2;

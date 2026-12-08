@@ -121,7 +121,10 @@ export. No texture, no renderer change. Tests: `pencil.test.ts` unless named.
 - **Coverage (`pencil.ts`).** `pencilCoverage(p, alt) = 0.25 + 0.7 × clamp(p) × (1 − 0.5 × τ)`:
   the share of the lead's footprint that is graphite, from the floor 0.25 (a feather-light line
   never vanishes) to 0.95 at full pressure upright. Tilt lightens: the lead's side touches only
-  the tooth's peaks. Non-decreasing in pressure and in altitude.
+  the tooth's peaks. Non-decreasing in pressure and in altitude. In geometry it is the share of
+  hole-eligible cells that stay solid. The rastered paper share is smaller, because holes exist
+  only inside the ownership capsule and each covers a quarter of its cell: 8–13 % of a 3 pt line
+  at the lowest coverage (measurements in `docs/notes/B1p.md`).
 - **Paper tooth.** A square lattice in page pt, anchored at the page origin. The cell is
   `grainCell(width) = max(0.6, √(0.25 × maxHalfWidth))`: 0.6 pt up to a width of about 1.15 pt,
   then `√(0.3125 × width)` (2.24 pt at 16 pt), so the holes per 100 pt, and the vertex budget,
@@ -132,9 +135,12 @@ export. No texture, no renderer change. Tests: `pencil.test.ts` unless named.
   builder learns `createdAt` only at `finish`, and one fixed tooth keeps erase pieces, tile
   splits and zoom buckets equal. A frozen table pins the hash.
 - **Holes.** A hole is a square of side `cell / 2` (a quarter of its cell), turned by its cell's
-  turn and wound clockwise on screen, opposite to the counter-clockwise body. Jitter plus the
-  half-diagonal stay inside the cell (0.14 + 0.354 < 0.5), so holes never overlap. The outline is
-  the body contour, then one 4-vertex contour per hole (`bodyContours: 1`).
+  turn and wound opposite to the body: negative shoelace in page coordinates, the body's
+  positive (in y-up terms the hole is clockwise and the body counter-clockwise; on the y-down
+  screen it is the other way round). Under nonzero fill a hole's winding cancels the body's, so
+  the page shows through. Jitter plus the half-diagonal stay inside the cell (0.14 + 0.354 <
+  0.5), so holes never overlap. The outline is the body contour, then one 4-vertex contour per
+  hole (`bodyContours: 1`).
 - **Ownership.** A cell is decided once per stroke, by the first kept segment, in order, whose
   capsule contains its jittered centre. The capsule radius at a point is
   `wP(p) × (half × wT(alt) − ρ / 0.65)`, where `ρ` (`grainClearance`) is the hole's
@@ -161,9 +167,17 @@ export. No texture, no renderer change. Tests: `pencil.test.ts` unless named.
   graphite, like a pencil going over its own line (accepted, ruling P6). Strokes of one width
   share the lattice, so two overlapping light strokes have coincident holes and the overlap is
   not darker (backlog if users ask).
-- **Hostile records.** One stroke visits at most `PENCIL_GRAIN_MAX_CELLS` (2¹⁸) cells, in segment
-  order; past that its body is solid graphite. Hand-drawn pencil visits about 1,000 cells per
-  100 pt, so only one stroke of about 26,000 pt of dense shading gets there.
+- **Hostile records.** Two bounds, both counted in segment order, so the wet and committed
+  outlines stop at the same cell; past either the rest of the body is solid graphite. One stroke
+  decides at most `PENCIL_GRAIN_MAX_CELLS` (2¹⁸) cells: hand-drawn pencil decides at most about
+  800 per 100 pt, so only one continuous stroke of about 30,000 pt reaches it. One stroke visits
+  at most `PENCIL_GRAIN_MAX_VISITS` (2²⁴) cells, the work bound (about 0.5 s on the server).
+  Consecutive capsules overlap, so a segment revisits most of its neighbour's cells: held flat
+  and pressed hard, a segment visits about 21 cells per point of width (measured with samples
+  1.25 pt apart: 66 at 2.5 pt, 172 at 8 pt, 329 at 16 pt, 510 at 24 pt, 798 at 40 pt), so a
+  record of the most samples (20,000) stays under the bound up to about 40 pt wide. A stroke
+  scaled up by `bakeTransform` visits more per segment, so a very long one scaled several times
+  can still reach it.
 - **Equivariance exception (ruling P6).** The body contours move with the stroke within B1a's
   bound; the holes are re-sampled from the lattice where the stroke lands, so a moved pencil
   stroke shows a different grain of the same density (`[equivariance]`).
@@ -194,7 +208,7 @@ export. No texture, no renderer change. Tests: `pencil.test.ts` unless named.
 | `PENCIL_TILT_ONSET` (`pens.ts`) | π/3 | The lead's side touches the paper once the pencil leans more than 30° from upright |
 | `PENCIL_MAX_TILT_WIDEN` (`pens.ts`) | 2.5 | A lead flat on the page draws a broad shading stroke, while `maxFootprintRadius` stays modest |
 | `PENCIL_SMOOTHING` (`pens.ts`) | 0.5 | perfect-freehand's default, as for the other round pens |
-| `PENCIL_MIN_COVERAGE` | 0.25 | A feather-light line keeps a quarter of its area graphite: it never vanishes |
+| `PENCIL_MIN_COVERAGE` | 0.25 | A feather-light line keeps a quarter of its hole-eligible cells solid, and each hole leaves three quarters of its cell graphite: it never vanishes |
 | `PENCIL_MAX_COVERAGE` | 0.95 | Full pressure upright is nearly solid; a few specks of paper remain, as on real paper |
 | `PENCIL_FULL_PRESSURE` | 1 | The effective pressure that reaches `PENCIL_MAX_COVERAGE` (the top of the scale) |
 | `PENCIL_TILT_LIGHTEN` | 0.5 | A lead on its side lays graphite on the tooth's peaks only: at altitude 0 the pressure term halves |
@@ -204,7 +218,8 @@ export. No texture, no renderer change. Tests: `pencil.test.ts` unless named.
 | `PENCIL_GRAIN_JITTER` | 0.14 | Breaks up the grid; with the half-diagonal (0.354 cell) a hole stays inside its cell, so holes never overlap |
 | `PENCIL_GRAIN_MARGIN` | 0.1 | Clearance beyond the half-diagonal (cells): holes stay off the body's edge, so the edge stays a clean line |
 | `PENCIL_GRAIN_TURNS` | 8 | Hole rotations in π/16 steps over a square's quarter turn: no visible grid direction |
-| `PENCIL_GRAIN_MAX_CELLS` | 2¹⁸ | Bounds the work and the outline size of hostile records (about 26,000 pt of dense shading) |
+| `PENCIL_GRAIN_MAX_CELLS` | 2¹⁸ | Bounds the decided cells and the hole count of hostile records (about 30,000 pt of the widest body) |
+| `PENCIL_GRAIN_MAX_VISITS` | 2²⁴ | Bounds the grain's work on hostile records; a record of 20,000 samples stays under it up to about 40 pt wide |
 
 ## Tape (tool 6, B1p)
 
