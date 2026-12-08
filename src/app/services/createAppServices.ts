@@ -292,8 +292,17 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
       let audioService: AudioService | null = null;
       const getAudioService = (): AudioService =>
         (audioService ??= createAudioService({
-          ...services,
+          store,
+          docStore,
+          blobStore,
+          model,
           library: libraryAccessor,
+          device: deviceResult.device,
+          bridge,
+          scheduler,
+          idle,
+          clock,
+          ids,
           autoRecover: false,
         })); // B8
 

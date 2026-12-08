@@ -3,6 +3,7 @@ import type { AudioState, PlaybackRate } from '@/features/audio';
 import { decodeStroke } from '@/ink';
 import { notebookDocId, notebookOf, pageDocId, pageOf, type RecordingEntry } from '@/model';
 import type { AppServices } from '../services';
+import { resetToasts } from '../status';
 
 export interface SeedOrphanChunkInput {
   readonly recordingId: string;
@@ -41,6 +42,7 @@ export interface NenAudioHooks {
   listStampedStrokes(notebookId: string): Promise<readonly StampedStrokeInfo[]>;
   countRecChunks(): Promise<number>;
   seedOrphanChunk(input: SeedOrphanChunkInput): Promise<void>;
+  clearToasts(): void;
 }
 
 declare global {
@@ -147,6 +149,10 @@ export function installAudioE2eHooks(services: AppServices): () => void {
         },
         { durability: 'strict' },
       );
+    },
+
+    clearToasts(): void {
+      resetToasts();
     },
   };
 

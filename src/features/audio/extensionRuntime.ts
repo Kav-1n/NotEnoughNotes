@@ -110,6 +110,9 @@ export function mountAudioExtension(
   const unsubPages = ctx.pages.subscribe(() => {
     refreshSnapshot();
   });
+  const unsubStatus = ctx.engine.subscribe('status', () => {
+    ctx.actions.changed();
+  });
 
   const readOnly = (): boolean => ctx.engine.getSnapshot('status').readOnly;
   const isRecordingActive = (): boolean => {
@@ -232,6 +235,7 @@ export function mountAudioExtension(
       for (const off of unregActions) off();
       unsubAudio();
       unsubPages();
+      unsubStatus();
       nbUnsub?.();
       nbUnsub = null;
       replay?.destroy();

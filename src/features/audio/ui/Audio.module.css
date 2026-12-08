@@ -91,7 +91,7 @@
   align-items: center;
   gap: var(--space-2);
   min-block-size: var(--size-toolbar-height);
-  padding-block: var(--space-1);
+  padding-block: 0;
   padding-inline-start: var(--space-3);
   padding-inline-end: var(--space-1);
   border-radius: var(--radius-full);
@@ -327,6 +327,7 @@
 }
 
 .playerBar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -348,7 +349,6 @@
 }
 
 .selectorWrap {
-  position: relative;
   display: flex;
   align-items: center;
   min-inline-size: 0;
@@ -597,13 +597,13 @@
   line-height: var(--text-caption-lh);
 }
 
-/* Selector dropdown menu positioned cleanly above AudioPlayerBar */
+/* Selector dropdown menu positioned cleanly above AudioPlayerBar (or below when docked top) */
 .selectorMenu {
   position: absolute;
   z-index: var(--z-popover);
   inset-block-end: calc(100% + var(--space-2));
   inset-inline-start: 0;
-  inline-size: min(300px, calc(100vw - (2 * var(--size-edge-band))));
+  inline-size: min(300px, 100%);
   max-block-size: 280px;
   overflow-y: auto;
   padding: var(--space-1-5);
@@ -612,6 +612,11 @@
   flex-direction: column;
   gap: var(--space-0-5);
   box-sizing: border-box;
+}
+
+.anchorTop .selectorMenu {
+  inset-block-end: auto;
+  inset-block-start: calc(100% + var(--space-2));
 }
 
 .selectorMenuItem {

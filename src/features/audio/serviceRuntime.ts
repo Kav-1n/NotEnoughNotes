@@ -402,19 +402,20 @@ export function createAudioServiceRuntime(
       handleRef = handle;
       activeRec = handle;
 
-      if (!session.started) {
-        setState(
-          {
-            kind: 'recording',
-            notebookId,
-            recordingId,
-            title,
-            segmentIndex,
-            elapsedMs: priorDurationMs,
-            started: false,
-          },
-          true,
-        );
+      setState(
+        {
+          kind: 'recording',
+          notebookId,
+          recordingId,
+          title,
+          segmentIndex,
+          elapsedMs: Math.round(session.totalOffsetMs()),
+          started: session.started,
+        },
+        true,
+      );
+      if (session.started) {
+        deps.announce?.(t('audio.startedAnnounce'));
       }
     } finally {
       startingRecord = false;

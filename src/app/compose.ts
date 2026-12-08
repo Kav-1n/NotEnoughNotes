@@ -153,8 +153,17 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B8 step6
   servicesRuntime.setAudio(
     createAudioService({
-      ...services,
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      model: services.model,
       library: services.library.accessor,
+      device: services.device,
+      bridge: services.bridge,
+      scheduler: services.scheduler,
+      idle: services.idle,
+      clock: services.clock,
+      ids: services.ids,
       announce,
       showToast,
     }),

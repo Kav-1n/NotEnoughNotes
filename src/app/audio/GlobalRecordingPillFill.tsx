@@ -8,25 +8,39 @@ const LazyGlobalPill = lazy(async () => ({
 }));
 
 export function GlobalRecordingPillFill(): JSX.Element | null {
-  const s = useServices();
+  const s = useServices() as {
+    readonly audio?: {
+      subscribe: (cb: () => void) => () => void;
+      state: () => { readonly kind: string };
+    };
+    readonly session?: {
+      subscribe: (cb: () => void) => () => void;
+      readonly currentNotebookId: string | null;
+    };
+  };
+  const audio = s.audio;
+  const session = s.session;
   const show = useSyncExternalStore(
     (cb) => {
-      const a = s.audio.subscribe(cb);
-      const b = s.session.subscribe(cb);
+      if (!audio || !session) return () => undefined;
+      const a = audio.subscribe(cb);
+      const b = session.subscribe(cb);
       return () => {
         a();
         b();
       };
     },
     () => {
-      const k = s.audio.state().kind;
-      return (k === 'recording' || k === 'paused') && s.session.currentNotebookId === null;
+      if (!audio || !session) return false;
+      const k = audio.state().kind;
+      return (k === 'recording' || k === 'paused') && session.currentNotebookId === null;
     },
     () => false,
   );
-  return show ? (
+  const fullServices = useServices();
+  return show && audio ? (
     <Suspense fallback={null}>
-      <LazyGlobalPill audio={s.audio} />
+      <LazyGlobalPill audio={fullServices.audio} />
     </Suspense>
   ) : null;
 }
