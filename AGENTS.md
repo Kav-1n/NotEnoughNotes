@@ -76,7 +76,11 @@ excellent Apple Pencil handwriting. Learn from Notability, Goodnotes, Apple Note
      after source changes, never a dev server.
 - Playwright browsers live in `~/.cache/ms-playwright` (`npx playwright install chromium webkit`).
 - There is **no Mac and no Xcode**. Other projects (fitnessAppAttempt) run agents on this machine: use the ports your
-  spec gives you, and keep `df -h /home` above 10 GB free (remove merged workspaces' `node_modules`).
+  spec gives you.
+- **Disk (owner, 2026-12-08 06:25 UTC):** delete nothing: no removing `node_modules`, worktrees or workspaces until
+  the owner says otherwise. If `df -h /` shows under 10 GB free, start no new workspace, `npm ci`/`npm install` or
+  heavy run; let running work finish, and resume when free space is back above 10 GB. The coordinator checks
+  `df -h /` before starting each new workspace.
 - Any `.ps1`/PowerShell instruction in older specs and briefs means the bash equivalent above.
 
 ## Safety & access (user's rules)
