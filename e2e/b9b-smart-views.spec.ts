@@ -122,7 +122,14 @@ test.describe('[LIB-5] Smart Views', () => {
 
     // Reload on #/view/<id> (offline via SW on Chromium; WebKit aborts navigations when context.setOffline(true))
     if (browserName !== 'webkit') {
-      await page.evaluate(() => navigator.serviceWorker.ready);
+      await page.evaluate(async () => {
+        const nav = (
+          globalThis as unknown as {
+            navigator: { serviceWorker: { ready: Promise<unknown> } };
+          }
+        ).navigator;
+        await nav.serviceWorker.ready;
+      });
       await page.reload();
       await waitForAppReady(page);
       await page.context().setOffline(true);
