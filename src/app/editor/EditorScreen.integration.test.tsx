@@ -95,6 +95,7 @@ describe('EditorScreen integration (unmocked)', () => {
     expect(handle.services.docStore.isReadOnly(notebookDocId('nb1'))).toBe(true);
     const view = render(editor());
     await until(() => screen.queryByText(t('state.readOnlyBanner')) !== null);
+    await until(() => button(t('editor.toolPen')) !== null);
     expect(view.container.querySelectorAll('.viewport')).toHaveLength(1);
     expect(button(t('editor.toolPen'))?.disabled).toBe(true);
     expect(button(t('editor.undo'))?.disabled).toBe(true);
