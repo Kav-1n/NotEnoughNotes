@@ -4,8 +4,13 @@
  * `PageAccessor` and releases documents that leave the window. `NotebookHistory` pins documents its undo stack still
  * references, and the `DocProvider` keeps documents with queued writes, so a plain `release` here never loses a write.
  * A page that never had content opens as an empty document; `ensureMeta` runs with its first write.
+ *
+ * A failed open retries with a bound (B1b-fix ruling 8): up to `OPEN_ATTEMPTS` opens with a doubling backoff while
+ * the page stays wanted. `retry` starts a new round at once (the engine calls it when a drawing contact lands on the
+ * page or the page becomes current again), and a page that leaves the window and comes back opens afresh.
  */
 import type * as Y from 'yjs';
+import { scheduleClockTimer, type TimerCancel } from '@/lib/clock';
 import type { Unsubscribe } from '@/lib/emitter';
 import {
   pageDocId,
@@ -16,8 +21,14 @@ import {
   type PageAccessor,
 } from '@/model';
 
+/** Opens per round for a page whose open fails: the first one and two retries. */
+export const OPEN_ATTEMPTS = 3;
+/** Wait before the first retry of a failed open; it doubles for each later retry. */
+export const OPEN_RETRY_MS = 1000;
+
 export interface PageDocsDeps {
   readonly docs: DocProvider;
+  /** Its `clock` times the retries. */
   readonly model: ModelContext;
   readonly history: Pick<NotebookHistory, 'attach'>;
   /** A page document finished opening (and is still wanted). */
@@ -34,6 +45,11 @@ export interface PageDocs {
   opened(pageId: string): Promise<PageAccessor | null>;
   isReadOnly(pageId: string): boolean;
   openIds(): string[];
+  /**
+   * Opens a wanted page whose last open failed now, and starts a new round of retries. Returns `false` (and does
+   * nothing) when the page is open, opening, unwanted or never failed.
+   */
+  retry(pageId: string): boolean;
   destroy(): Promise<void>;
 }
 
@@ -46,10 +62,46 @@ interface Entry {
   ready: Promise<PageAccessor | null>;
 }
 
+/** A wanted page whose last open failed. */
+interface Failure {
+  /** Failed opens in this round. */
+  attempts: number;
+  /** The pending backoff retry. */
+  cancel: TimerCancel | null;
+}
+
 export function createPageDocs(deps: PageDocsDeps): PageDocs {
   const entries = new Map<string, Entry>();
+  const failures = new Map<string, Failure>();
+  let wanted = new Set<string>();
   let destroyed = false;
   let closing: Promise<void> | undefined;
+
+  function forget(pageId: string): void {
+    failures.get(pageId)?.cancel?.();
+    failures.delete(pageId);
+  }
+
+  /** Counts a failed open of a still-wanted page and schedules the next retry while the round has attempts left. */
+  function noteFailure(pageId: string): void {
+    let failure = failures.get(pageId);
+    if (failure === undefined) {
+      failure = { attempts: 0, cancel: null };
+      failures.set(pageId, failure);
+    }
+    failure.attempts += 1;
+    if (failure.attempts >= OPEN_ATTEMPTS) return;
+    const current = failure;
+    current.cancel = scheduleClockTimer(
+      deps.model.clock,
+      OPEN_RETRY_MS * 2 ** (current.attempts - 1),
+      () => {
+        current.cancel = null;
+        if (destroyed || failures.get(pageId) !== current) return;
+        if (wanted.has(pageId) && !entries.has(pageId)) open(pageId);
+      },
+    );
+  }
 
   function close(pageId: string, entry: Entry): void {
     entries.delete(pageId);
@@ -87,6 +139,7 @@ export function createPageDocs(deps: PageDocsDeps): PageDocs {
           deps.docs.release(id);
           return null;
         }
+        forget(pageId);
         entry.doc = doc;
         entry.detach = deps.history.attach(id, doc);
         entry.accessor = pageOf(doc, deps.model);
@@ -98,10 +151,11 @@ export function createPageDocs(deps: PageDocsDeps): PageDocs {
         return entry.accessor;
       },
       (err: unknown) => {
-        // The page renders its background only; it is retried when it comes back into the window.
+        // The page renders its background only until a retry opens it.
         console.error(`[engine] could not open page ${pageId}`, err);
         entry.failed = true;
         if (entries.get(pageId) === entry) entries.delete(pageId);
+        if (!destroyed && entry.wanted) noteFailure(pageId);
         return null;
       },
     );
@@ -112,16 +166,18 @@ export function createPageDocs(deps: PageDocsDeps): PageDocs {
   return {
     setWanted(pageIds) {
       if (destroyed) return;
-      const wanted = new Set(pageIds);
+      wanted = new Set(pageIds);
       for (const [pageId, entry] of [...entries]) {
         if (wanted.has(pageId)) continue;
         entry.wanted = false;
         if (entry.doc !== null) close(pageId, entry);
       }
+      // A failed page that left the window opens afresh when it comes back.
+      for (const pageId of [...failures.keys()]) if (!wanted.has(pageId)) forget(pageId);
       for (const pageId of wanted) {
         const entry = entries.get(pageId);
-        if (entry === undefined) open(pageId);
-        else entry.wanted = true;
+        if (entry !== undefined) entry.wanted = true;
+        else if (!failures.has(pageId)) open(pageId);
       }
     },
     get(pageId) {
@@ -136,9 +192,21 @@ export function createPageDocs(deps: PageDocsDeps): PageDocs {
     openIds() {
       return [...entries].filter(([, e]) => e.accessor !== null).map(([id]) => id);
     },
+    retry(pageId) {
+      const failure = failures.get(pageId);
+      if (destroyed || failure === undefined || !wanted.has(pageId) || entries.has(pageId)) {
+        return false;
+      }
+      failure.cancel?.();
+      failure.cancel = null;
+      failure.attempts = 0;
+      open(pageId);
+      return true;
+    },
     destroy() {
       if (closing !== undefined) return closing;
       destroyed = true;
+      for (const pageId of [...failures.keys()]) forget(pageId);
       const pending: Promise<PageAccessor | null>[] = [];
       for (const [pageId, entry] of [...entries]) {
         entry.wanted = false;

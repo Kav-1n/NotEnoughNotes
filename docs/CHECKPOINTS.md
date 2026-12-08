@@ -340,3 +340,32 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
     Help-hint task.
 - **Next:** Stage B2 re-check and merge; B3 re-check, then U2; B11 and B1p fix rounds; B5 and B4 reviews after
   their CIs; G1; B14p after B3 and Stage B.
+
+## CP-10 — 2026-12-08 (Stage B merged; B3s final round; B4 and G1 built; B5 fix round; P1 measured; SP1a deadline)
+
+- **Stage B merged** (`66ef1c6`, `Kav-1n/b1b-fix` at `58ba9e4`): B1b-fix rulings 5–17, including ruling 15's
+  localStorage stash of uncommitted ops (the WebKit unload loss behind `editor-core.spec.ts:7`), ruling 16 (a stale
+  stash never resurrects a locally purged doc) and ruling 17 (`claimTool` asks the page owner with draws). CI ticket
+  78 passed 9/9 on `0348c39`; the re-check by gemini-4-carbon passed (0 blocker, 0 major, 0 minor, 1 nit;
+  `editor-core.spec.ts:7` 10/10 on each WebKit project). The merge's non-docs tree equals `0348c39`, so no CI ran on
+  the merge. Ten follow-ups went to `KNOWN_ISSUES.md`. B11-fix gains ruling 16: the sync engine runs nothing until
+  `docStore.recovered()` settles `true`.
+- **B4** (pages, paper, templates, navigator) built by gemini-4-neon at `12ca275`: CI 9/9 (initial JS 199.7 KB of
+  200). Review by claude-opus-5-5 running, with a shrink check for the template installs.
+- **B5** review (gemini-4-neon): FIX NEEDED, 3 majors (a remote delete during a typing burst, `installText` in the
+  initial JS, touch arm-then-tap). Rulings `reviews/B5-fix.md`; ARCHITECTURE §6 step 4 amended: editor-only
+  registrations install with the editor chunk. Fixes done at `fe68b4b`; CI after merging Stage B.
+- **B3** re-check (claude-opus-5-5): FIX NEEDED, 1 major (the hover overlay keeps a full-size canvas). Rulings
+  `reviews/B3-fix2.md`. Owner decision: the eraser's *Return to previous tool after lifting* is on by default, with
+  no long-press one-shot eraser.
+- **B3s** app half done at `5a810c6`; final round `reviews/B3s-fix2.md` (Stroke width moves into the Recolor row,
+  `components.md` D2.1 and `04-selection-objects.md` §1.1 amended); engine ruling 8 done at `f779e1b`.
+- **G1** (glyph redraw) built by gemini-4-neon at `26f6f76`: stages 1–6 pass, E2E one WebKit timing flake
+  (`library-core.spec.ts:30`, passed alone). Opus review and Kavin's sheet sign-off before merge.
+- **P1** stage 1 (`scripts/bundle-report.ts`, `docs/notes/P1.md`): integration 188.4 KB; all in-flight branches
+  together project to about 212 KB. Lazy templates (about 9 KB), editor icons (5.8 KB) and editor strings (5.2 KB)
+  restore the budget. Stage 2 ruling next.
+- **SP1a:** the owner's laptop window is fixed. The package goes to the owner relay by 10:15 UTC (a heads-up by
+  09:30 if it slips); B11w's estimate is 08:15.
+- **Next:** tell the branches to merge integration; B3s part A, then ruling 9 and the re-check; B4 and G1 reviews;
+  P1 stage 2; B5, B3, B1p and B11 CIs and re-checks; SP1a package.

@@ -78,6 +78,27 @@ the coordinator moves them to **Resolved**.
   explicit return target (Q2); H1 checks on a real iPad.
 - (U1, D4) Text under an open menu shows faintly through the glass material (B9 re-checks 2 and 3). The D4 apply
   and Q2's contrast pass check it.
+- (B1b-fix, B11) Sync must await `docStore.recovered()` (and treat `false` as "not yet") before it uploads or
+  purges, as `createAppServices` does for purge and blob GC. The B11 fix round adds it before B11 merges.
+- (B1b-fix) The unload stash does not cover `unsavedAfterClose` (the closed-store path) or deferred remote updates
+  (ruling 15 scope).
+- (B1b-fix) Optional: skip a recovered op whose changes are already stored (a state-vector diff against the stored
+  doc), so a `pagehide` transaction that did land is not uploaded twice.
+- (B1b-fix) IndexedDB `prefs` transactions opened at `pagehide` never complete, like the `ops` one. If they are the
+  `editor.lastView` save (unverified), WebKit can drop the saved scroll position on a reload. H1 checks on an iPad.
+- (B1b-fix) DocStore emits nothing when its store closes or gets `versionchange`. Input is refused at once, but
+  `status.readOnly` (banner, disabled Pen and Undo) may wait for the next status event (unverified).
+- (B1b-fix) A kept post-purge op of a page whose `nb:` doc is gone is stored as a `pg:` doc that no notebook lists:
+  the content is kept but not shown. `watchNotebook` and `DocInUseError` prevent post-purge edits in real sessions;
+  orphan-page hygiene is optional future B2 work.
+- (B2) `src/storage/index.ts` does not export `UNLOAD_STASH_PREFIX`, `UNLOAD_STASH_MAX_BYTES`,
+  `UNLOAD_STASH_RECOVERY_WAIT_MS`, `UnloadStashStorage` or `UnloadStashOptions`, so `createAppServices` derives the
+  storage type and the E2E repeats the prefix string. The next task that edits `src/storage/index.ts` adds them.
+- (B2w) `e2e/b2w-boot.spec.ts:451` is flaky on WebKit: its VersionError half sometimes boots to the library, so the
+  `addInitScript` override of `indexedDB.open` was not in effect for that load (cause unverified). Q3.
+- (V1) Undo and redo do not briefly highlight the changed bounds (B1b-fix ruling 6.2).
+- (Q3) The pinch unlock's A, A, B, B order (B1b Decision 9) and the B1b-fix ruling 7 token changes have no
+  dedicated test.
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
