@@ -6,6 +6,46 @@ import { drawPenStroke } from './support/pen.ts';
 import { shot } from './support/shot.ts';
 import { expect, test } from './support/test.ts';
 
+interface DomRect {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface DomEl {
+  getBoundingClientRect(): DomRect;
+  querySelector(selector: string): DomEl | null;
+  querySelectorAll(selector: string): Iterable<DomEl>;
+  getAttribute(name: string): string | null;
+  dispatchEvent(ev: unknown): boolean;
+  readonly textContent: string | null;
+  scrollTop: number;
+  readonly scrollHeight: number;
+  readonly clientHeight: number;
+  readonly complete?: boolean;
+  readonly naturalWidth?: number;
+  readonly currentSrc?: string;
+  readonly src?: string;
+}
+
+interface DomWin {
+  getComputedStyle(el: DomEl): { readonly rowGap: string };
+  DataTransfer: new () => { setData(type: string, value: string): void };
+  DragEvent: new (
+    type: string,
+    init: {
+      bubbles?: boolean;
+      cancelable?: boolean;
+      clientX?: number;
+      clientY?: number;
+      dataTransfer?: unknown;
+    },
+  ) => unknown;
+}
+
 test('[PAGE-1][PAGE-2][HIST-1] PageIndicatorPill, 320 pt PageNavigator drawer, WCAG 2.5.7 move up/down order, soft-delete ink undo & closeTopOverlay', async ({
   page,
 }) => {
@@ -109,6 +149,20 @@ test('[PAGE-3][PAGE-5][PAGE-6] Paper & template sheet at zoom, custom size valid
   await expect(backPill).toBeVisible();
   await shot(page, testInfo, 'pill-with-back');
 
+  // Ruling 5: scrolling the canvas by hand to another page clears the Back pill via engine 'page' event
+  const viewportEl = page.locator('.viewport').first();
+  const vpBox = await viewportEl.boundingBox();
+  expect(vpBox).not.toBeNull();
+  if (vpBox) {
+    await page.mouse.move(vpBox.x + vpBox.width / 2, vpBox.y + vpBox.height / 2);
+    for (let i = 0; i < 6; i++) {
+      await page.mouse.wheel(0, -600);
+      if ((await backPill.count()) === 0) break;
+      await page.waitForTimeout(100);
+    }
+  }
+  await expect(backPill).toHaveCount(0);
+
   // Reopen navigator and open Paper & template sheet while zoomed
   await page.getByRole('button', { name: /of 3, page navigator/i }).click();
   await drawer.getByRole('button', { name: 'Paper & template' }).click();
@@ -140,10 +194,34 @@ test('[PAGE-3][PAGE-5][PAGE-6] Paper & template sheet at zoom, custom size valid
   await expect(sheet).toHaveCount(0);
 });
 
-test('[PAGE-2] P3 & P4: 100-page virtualised navigator scroll, bounded URLs, and left-hand mirror / Grid Manager', async ({
+test('[PAGE-2] R1, R7 (P3): 100-page scroll, mode-switch preservation, loaded imgs & bounded blob URLs', async ({
   page,
 }, testInfo) => {
-  await openEditor(page, 100);
+  // Wrap URL.createObjectURL / revokeObjectURL to verify P3 bounded live blob URLs
+  await page.addInitScript(() => {
+    const tracker = { live: 0, peak: 0, created: 0, revoked: 0 };
+    const origCreate = URL.createObjectURL.bind(URL);
+    const origRevoke = URL.revokeObjectURL.bind(URL);
+    const liveUrls = new Set<string>();
+    URL.createObjectURL = (obj: Blob): string => {
+      const url = origCreate(obj);
+      liveUrls.add(url);
+      tracker.created += 1;
+      tracker.live = liveUrls.size;
+      if (tracker.live > tracker.peak) tracker.peak = tracker.live;
+      return url;
+    };
+    URL.revokeObjectURL = (url: string): void => {
+      if (liveUrls.delete(url)) {
+        tracker.revoked += 1;
+        tracker.live = liveUrls.size;
+      }
+      origRevoke(url);
+    };
+    (globalThis as unknown as { __blobUrlTracker: typeof tracker }).__blobUrlTracker = tracker;
+  });
+
+  const { pageIds } = await openNotebook(page, 100);
 
   await page.getByRole('button', { name: /1 of 100, page navigator/i }).click();
   const drawer = page.getByTestId('page-navigator-drawer');
@@ -154,15 +232,103 @@ test('[PAGE-2] P3 & P4: 100-page virtualised navigator scroll, bounded URLs, and
   expect(mountedInitial).toBeGreaterThan(0);
   expect(mountedInitial).toBeLessThan(35);
 
-  // Scroll through the 100-page grid and confirm bottom pages mount cleanly without broken images
-  const scrollBody = drawer.locator('[role="list"]').locator('..');
-  await scrollBody.evaluate((el) => {
+  // Scroll drawer to end -> page 100 visible
+  const drawerScrollBody = drawer.locator('[role="list"]').locator('..');
+  await drawerScrollBody.evaluate((el) => {
     const scroller = el as { scrollTop: number; scrollHeight: number };
     scroller.scrollTop = scroller.scrollHeight;
   });
   await expect(drawer.getByRole('button', { name: /100 of 100/i })).toBeVisible();
-  const mountedBottom = await drawer.locator('[data-page-id]').count();
-  expect(mountedBottom).toBeLessThan(35);
+
+  // R1: Expand scrolled drawer to grid -> cards lie inside grid body visible rect and page 100 is visible
+  await drawer.getByRole('button', { name: 'Expand to grid view' }).click();
+  const gridDialog = page.getByRole('dialog', { name: 'Page navigator' });
+  await expect(gridDialog.getByRole('button', { name: 'Back to drawer' })).toBeVisible();
+  const gridScrollBody = gridDialog.locator('[role="list"]').locator('..');
+
+  const visibleInBody = async (bodyLocator: ReturnType<typeof page.locator>): Promise<string[]> => {
+    return bodyLocator.evaluate((raw) => {
+      const el = raw as unknown as DomEl;
+      const bodyRect = el.getBoundingClientRect();
+      const cards = [...el.querySelectorAll('[data-page-id]')];
+      return cards
+        .filter((card) => {
+          const r = card.getBoundingClientRect();
+          return r.bottom > bodyRect.top + 4 && r.top < bodyRect.bottom - 4;
+        })
+        .map((card) => card.getAttribute('data-page-id') ?? '');
+    });
+  };
+
+  await expect.poll(() => visibleInBody(gridScrollBody)).toContain(pageIds[99]);
+  await shot(page, testInfo, 'grid-after-expand-light');
+  await setColorScheme(page, 'dark');
+  await setReducedMotion(page, 'reduce');
+  await settleTransitions(page);
+  await shot(page, testInfo, 'grid-after-expand-dark');
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
+
+  // R7 (P3): Scroll 100-page grid top-to-bottom in steps, asserting every visible card has a loaded <img>
+  const gridMaxScroll = await gridScrollBody.evaluate((el) => {
+    const s = el as { scrollHeight: number; clientHeight: number };
+    return Math.max(0, s.scrollHeight - s.clientHeight);
+  });
+  const steps = 6;
+  for (let i = 0; i <= steps; i++) {
+    const target = Math.round((gridMaxScroll * i) / steps);
+    await gridScrollBody.evaluate((el, y) => {
+      (el as { scrollTop: number }).scrollTop = y;
+    }, target);
+    await expect
+      .poll(
+        () =>
+          gridScrollBody.evaluate((raw) => {
+            const el = raw as unknown as DomEl;
+            const bodyRect = el.getBoundingClientRect();
+            const cards = [...el.querySelectorAll('[data-page-id]')].filter((card) => {
+              const r = card.getBoundingClientRect();
+              return r.bottom > bodyRect.top + 4 && r.top < bodyRect.bottom - 4;
+            });
+            if (cards.length === 0) return false;
+            return cards.every((card) => {
+              const img = card.querySelector('img');
+              return Boolean(img && img.complete && (img.naturalWidth ?? 0) > 0);
+            });
+          }),
+        { timeout: 10000 },
+      )
+      .toBe(true);
+  }
+  const tracker = await page.evaluate(
+    () =>
+      (
+        globalThis as unknown as {
+          __blobUrlTracker: { live: number; peak: number; created: number };
+        }
+      ).__blobUrlTracker,
+  );
+  expect(tracker.created).toBeGreaterThan(0);
+  expect(tracker.live).toBeLessThanOrEqual(160);
+
+  // R1: Scroll grid to 1200 px -> record first visible page -> collapse to drawer -> visible in drawer
+  await gridScrollBody.evaluate((el) => {
+    (el as { scrollTop: number }).scrollTop = 1200;
+  });
+  await page.waitForTimeout(100);
+  const gridVisibleAt1200 = await visibleInBody(gridScrollBody);
+  expect(gridVisibleAt1200.length).toBeGreaterThan(0);
+  const anchorPageId = gridVisibleAt1200[0] ?? '';
+
+  await gridDialog.getByRole('button', { name: 'Back to drawer' }).click();
+  await expect(drawer).toBeVisible();
+  await expect.poll(() => visibleInBody(drawerScrollBody)).toContain(anchorPageId);
+  await shot(page, testInfo, 'drawer-after-collapse-light');
+  await setColorScheme(page, 'dark');
+  await settleTransitions(page);
+  await shot(page, testInfo, 'drawer-after-collapse-dark');
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
 
   // Switch to left-handed mode via device settings hook
   await page.evaluate(async () => {
@@ -176,11 +342,392 @@ test('[PAGE-2] P3 & P4: 100-page virtualised navigator scroll, bounded URLs, and
   await expect(drawer).toHaveAttribute('data-hand', 'left');
   const box = await drawer.boundingBox();
   expect(box?.x ?? 999).toBeLessThan(100);
+});
 
-  // Expand to Grid Manager
+test('[PAGE-2] R1 resize (1180x820 -> 375x812) keeps scrolled cards visible in compact Sheet', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 1180, height: 820 },
+    colorScheme: 'light',
+  });
+  const ctxPage = await context.newPage();
+  try {
+    await openNotebook(ctxPage, 60);
+    await ctxPage.getByRole('button', { name: /1 of 60, page navigator/i }).click();
+    const drawer = ctxPage.getByTestId('page-navigator-drawer');
+    await expect(drawer).toBeVisible();
+    const drawerBody = drawer.locator('[role="list"]').locator('..');
+    await drawerBody.evaluate((el) => {
+      (el as { scrollTop: number }).scrollTop = 2400;
+    });
+    await ctxPage.waitForTimeout(100);
+
+    // Resize to compact width (375x812) -> switches to Sheet
+    await ctxPage.setViewportSize({ width: 375, height: 812 });
+    const sheetDialog = ctxPage.getByRole('dialog', { name: 'Page navigator' });
+    await expect(sheetDialog).toBeVisible();
+    const sheetBody = sheetDialog.locator('[role="list"]').locator('..');
+    await expect
+      .poll(() =>
+        sheetBody.evaluate((raw) => {
+          const el = raw as unknown as DomEl;
+          const r = el.getBoundingClientRect();
+          return [...el.querySelectorAll('[data-page-id]')].filter((c) => {
+            const cr = c.getBoundingClientRect();
+            return cr.bottom > r.top + 4 && cr.top < r.bottom - 4;
+          }).length;
+        }),
+      )
+      .toBeGreaterThan(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('[PAGE-2] R7 (P4): live thumbnail refresh on template change and stroke edit within 2 s', async ({
+  page,
+}) => {
+  const { pageIds } = await openNotebook(page, 2);
+  const p1Id = pageIds[0] ?? '';
+
+  await page.getByRole('button', { name: /1 of 2, page navigator/i }).click();
+  const drawer = page.getByTestId('page-navigator-drawer');
+  await expect(drawer).toBeVisible();
+
+  const card1ImgSrc = (): Promise<string> =>
+    drawer
+      .locator(`[data-page-id="${p1Id}"] img`)
+      .evaluate((img) => {
+        const el = img as {
+          currentSrc?: string;
+          src?: string;
+          complete?: boolean;
+          naturalWidth?: number;
+        };
+        return el.complete && (el.naturalWidth ?? 0) > 0
+          ? el.currentSrc && el.currentSrc.length > 0
+            ? el.currentSrc
+            : (el.src ?? '')
+          : '';
+      })
+      .catch(() => '');
+
+  await expect.poll(card1ImgSrc, { timeout: 5000 }).toMatch(/^blob:/);
+  const url0 = await card1ImgSrc();
+
+  // 1. Change template while navigator is open -> img.src changes within 2 s
+  await drawer.getByRole('button', { name: 'Paper & template' }).click();
+  const sheet = page.getByTestId('paper-template-sheet');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('radio', { name: 'Grid' }).click();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+
+  await expect.poll(card1ImgSrc, { timeout: 3000 }).not.toBe(url0);
+  const url1 = await card1ImgSrc();
+  expect(url1).toMatch(/^blob:/);
+
+  // 2. Add a stroke on page 1 -> reopen navigator -> img.src changes within 2 s
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  const inkCanvas = page.locator('.viewport canvas.tile.ink').first();
+  await drawPenStroke(page, inkCanvas, [
+    { x: 100, y: 100 },
+    { x: 180, y: 150 },
+    { x: 240, y: 200 },
+  ]);
+  await expect.poll(() => strokeCount(page)).toBe(1);
+  await page.getByRole('button', { name: /1 of 2, page navigator/i }).click();
+  await expect(drawer).toBeVisible();
+
+  await expect.poll(card1ImgSrc, { timeout: 3000 }).not.toBe(url1);
+  expect(await card1ImgSrc()).toMatch(/^blob:/);
+});
+
+test('[PAGE-2] R6: measured row pitch eliminates jump on 20 px scroll across window boundary (60 pages at 1180x820)', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 1180, height: 820 },
+    colorScheme: 'light',
+  });
+  const ctxPage = await context.newPage();
+  try {
+    await openNotebook(ctxPage, 60);
+    await ctxPage.getByRole('button', { name: /1 of 60, page navigator/i }).click();
+    const drawer = ctxPage.getByTestId('page-navigator-drawer');
+    await expect(drawer).toBeVisible();
+
+    const checkBoundaryScroll = async (scrollBody: ReturnType<typeof ctxPage.locator>) => {
+      // Let ResizeObserver measure pitch
+      await ctxPage.waitForTimeout(150);
+      // Measure actual pitch from two consecutive rows
+      const info = await scrollBody.evaluate((raw) => {
+        const el = raw as unknown as DomEl;
+        const win = globalThis as unknown as DomWin;
+        const list = el.querySelector('[role="list"]');
+        const first = el.querySelector('[data-page-id]');
+        if (!list || !first) return null;
+        const gap = Number.parseFloat(win.getComputedStyle(list).rowGap || '0') || 0;
+        const pitch = first.getBoundingClientRect().height + gap;
+        return { pitch };
+      });
+      expect(info).not.toBeNull();
+      const pitch = info?.pitch ?? 230;
+      // Place scrollTop 10 px before a window boundary (row 5 * pitch - 10)
+      const beforeTop = Math.round(5 * pitch - 10);
+      await scrollBody.evaluate((el, y) => {
+        (el as { scrollTop: number }).scrollTop = y;
+      }, beforeTop);
+      await ctxPage.waitForTimeout(100);
+
+      // Pick a visible card near the middle of the viewport
+      const before = await scrollBody.evaluate((raw) => {
+        const el = raw as unknown as DomEl;
+        const bodyRect = el.getBoundingClientRect();
+        const cards = [...el.querySelectorAll('[data-page-id]')].filter((c) => {
+          const r = c.getBoundingClientRect();
+          return r.top >= bodyRect.top + 40 && r.bottom <= bodyRect.bottom - 40;
+        });
+        const card = cards[0];
+        return {
+          pageId: card?.getAttribute('data-page-id') ?? '',
+          top: card?.getBoundingClientRect().top ?? 0,
+          scrollHeight: el.scrollHeight,
+          scrollTop: el.scrollTop,
+        };
+      });
+      expect(before.pageId).not.toBe('');
+
+      // Scroll 20 px across the window boundary
+      await scrollBody.evaluate((el, y) => {
+        (el as { scrollTop: number }).scrollTop = y;
+      }, before.scrollTop + 20);
+      await ctxPage.waitForTimeout(100);
+
+      const after = await scrollBody.evaluate((raw, id) => {
+        const el = raw as unknown as DomEl;
+        const card = el.querySelector(`[data-page-id="${id}"]`);
+        return {
+          top: card?.getBoundingClientRect().top ?? 0,
+          scrollHeight: el.scrollHeight,
+        };
+      }, before.pageId);
+
+      const deltaY = before.top - after.top;
+      expect(Math.abs(deltaY - 20)).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(after.scrollHeight - before.scrollHeight)).toBeLessThanOrEqual(1.5);
+    };
+
+    await checkBoundaryScroll(drawer.locator('[role="list"]').locator('..'));
+
+    // Now expand to Grid Manager and verify the same invariant
+    await drawer.getByRole('button', { name: 'Expand to grid view' }).click();
+    const gridDialog = ctxPage.getByRole('dialog', { name: 'Page navigator' });
+    await expect(gridDialog.getByRole('button', { name: 'Back to drawer' })).toBeVisible();
+    await checkBoundaryScroll(gridDialog.locator('[role="list"]').locator('..'));
+  } finally {
+    await context.close();
+  }
+});
+
+test('[PAGE-2] R10 & R11: lowest-card page menu stays inside viewport across 4 sizes & grid shows >= 2 full rows', async ({
+  browser,
+}, testInfo) => {
+  const menuViewports = [
+    { name: '1180x820', width: 1180, height: 820, checkGridRows: true, shootMenu: true },
+    { name: '820x1180', width: 820, height: 1180, checkGridRows: true, shootMenu: false },
+    { name: '1024x768', width: 1024, height: 768, checkGridRows: false, shootMenu: false },
+    { name: '375x667', width: 375, height: 667, checkGridRows: false, shootMenu: false },
+  ] as const;
+
+  for (const vp of menuViewports) {
+    const context = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      colorScheme: 'light',
+    });
+    const ctxPage = await context.newPage();
+    try {
+      await openNotebook(ctxPage, 12);
+      await ctxPage.getByRole('button', { name: /1 of 12, page navigator/i }).click();
+      const dialog = ctxPage.getByRole('dialog', { name: 'Page navigator' });
+      await expect(dialog).toBeVisible();
+
+      const assertLowestCardMenuInViewport = async (
+        container: ReturnType<typeof ctxPage.locator>,
+        captureShots: boolean,
+      ) => {
+        const body = container.locator('[role="list"]').locator('..');
+        const lowestMenuBtnIdx = await body.evaluate((raw) => {
+          const el = raw as unknown as DomEl;
+          const bodyRect = el.getBoundingClientRect();
+          const btns = [...el.querySelectorAll('button[aria-label^="Actions for page "]')];
+          let bestIdx = -1;
+          let bestBottom = -Infinity;
+          btns.forEach((btn, i) => {
+            const r = btn.getBoundingClientRect();
+            if (r.top >= bodyRect.top && r.bottom <= bodyRect.bottom + 2 && r.bottom > bestBottom) {
+              bestBottom = r.bottom;
+              bestIdx = i;
+            }
+          });
+          return bestIdx;
+        });
+        expect(lowestMenuBtnIdx).toBeGreaterThanOrEqual(0);
+        await body.locator('button[aria-label^="Actions for page "]').nth(lowestMenuBtnIdx).click();
+        const menuItems = ctxPage.getByRole('menuitem');
+        await expect(menuItems.first()).toBeVisible();
+        const outOfBounds = await menuItems.evaluateAll(
+          (rawEls, size) => {
+            const bad: string[] = [];
+            for (const raw of rawEls) {
+              const el = raw as unknown as DomEl;
+              const r = el.getBoundingClientRect();
+              if (
+                r.top < -1 ||
+                r.bottom > size.height + 1 ||
+                r.left < -1 ||
+                r.right > size.width + 1
+              ) {
+                bad.push(`${el.textContent ?? ''}: ${JSON.stringify(r)}`);
+              }
+            }
+            return bad;
+          },
+          { width: vp.width, height: vp.height },
+        );
+        expect(outOfBounds).toEqual([]);
+
+        if (captureShots) {
+          await shot(ctxPage, testInfo, 'page-menu-lowest-light');
+          await setColorScheme(ctxPage, 'dark');
+          await setReducedMotion(ctxPage, 'reduce');
+          await settleTransitions(ctxPage);
+          await shot(ctxPage, testInfo, 'page-menu-lowest-dark');
+          await setColorScheme(ctxPage, 'light');
+          await settleTransitions(ctxPage);
+        }
+      };
+
+      // 1. Drawer / Sheet mode lowest-card menu + tap Delete page once
+      await assertLowestCardMenuInViewport(dialog, vp.shootMenu);
+      await ctxPage.getByRole('menuitem', { name: 'Delete page' }).click();
+      await expect(ctxPage.getByRole('button', { name: /of 11, page navigator/i })).toBeVisible();
+
+      // 2. Expand to Grid Manager
+      await dialog.getByRole('button', { name: 'Expand to grid view' }).click();
+      await expect(dialog.getByRole('button', { name: 'Back to drawer' })).toBeVisible();
+
+      // R11: at 1180x820 and 820x1180 assert >= 2 full rows fit in grid body + capture light & dark shots
+      if (vp.checkGridRows) {
+        const gridBody = dialog.locator('[role="list"]').locator('..');
+        const fullRows = await gridBody.evaluate((raw) => {
+          const el = raw as unknown as DomEl;
+          const bodyRect = el.getBoundingClientRect();
+          const rows = new Set<number>();
+          for (const card of el.querySelectorAll('[data-page-id]')) {
+            const r = card.getBoundingClientRect();
+            if (r.top >= bodyRect.top - 1 && r.bottom <= bodyRect.bottom + 1) {
+              rows.add(Math.round(r.top / 20));
+            }
+          }
+          return rows.size;
+        });
+        expect(fullRows).toBeGreaterThanOrEqual(2);
+        await shot(ctxPage, testInfo, `grid-${vp.name}-light`);
+        await setColorScheme(ctxPage, 'dark');
+        await setReducedMotion(ctxPage, 'reduce');
+        await settleTransitions(ctxPage);
+        await shot(ctxPage, testInfo, `grid-${vp.name}-dark`);
+        await setColorScheme(ctxPage, 'light');
+        await settleTransitions(ctxPage);
+      }
+
+      // Grid mode lowest-card menu + tap Delete page once
+      await assertLowestCardMenuInViewport(dialog, false);
+      await ctxPage.getByRole('menuitem', { name: 'Delete page' }).click();
+      await expect(ctxPage.getByRole('button', { name: /of 10, page navigator/i })).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('[PAGE-2] R12: drag auto-scrolls 60-page grid to bottom and drops page 2 after page 60', async ({
+  page,
+}) => {
+  const { pageIds } = await openNotebook(page, 60);
+  const page2Id = pageIds[1] ?? '';
+  const page60Id = pageIds[59] ?? '';
+
+  await page.getByRole('button', { name: /1 of 60, page navigator/i }).click();
+  const drawer = page.getByTestId('page-navigator-drawer');
+  await expect(drawer).toBeVisible();
   await drawer.getByRole('button', { name: 'Expand to grid view' }).click();
-  await expect(page.getByRole('button', { name: 'Back to drawer' })).toBeVisible();
-  await shot(page, testInfo, 'grid-manager-light');
+
+  const gridDialog = page.getByRole('dialog', { name: 'Page navigator' });
+  await expect(gridDialog.getByRole('button', { name: 'Back to drawer' })).toBeVisible();
+  const scrollBody = gridDialog.locator('[role="list"]').locator('..');
+
+  // Start dragging page 2, hold pointer within 48 px of bottom edge until page 60 mounts, then drop after page 60
+  await gridDialog.locator(`[data-page-id="${page2Id}"]`).evaluate((raw) => {
+    const card = raw as unknown as DomEl;
+    const win = globalThis as unknown as DomWin;
+    const dt = new win.DataTransfer();
+    card.dispatchEvent(
+      new win.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }),
+    );
+  });
+
+  // Fire dragover near bottom edge so auto-scroll engages and scrolls to page 60
+  await scrollBody.evaluate((raw) => {
+    const el = raw as unknown as DomEl;
+    const win = globalThis as unknown as DomWin;
+    const rect = el.getBoundingClientRect();
+    const dt = new win.DataTransfer();
+    el.dispatchEvent(
+      new win.DragEvent('dragover', {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.bottom - 16,
+        dataTransfer: dt,
+      }),
+    );
+  });
+
+  const page60Card = gridDialog.locator(`[data-page-id="${page60Id}"]`);
+  await expect(page60Card).toBeVisible({ timeout: 10000 });
+
+  // Drop onto the right half of page 60 so page 2 lands after page 60
+  await page60Card.evaluate((raw, sourceId) => {
+    const card = raw as unknown as DomEl;
+    const win = globalThis as unknown as DomWin;
+    const rect = card.getBoundingClientRect();
+    const dt = new win.DataTransfer();
+    dt.setData('text/plain', sourceId);
+    card.dispatchEvent(
+      new win.DragEvent('drop', {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + rect.width * 0.85,
+        clientY: rect.top + rect.height / 2,
+        dataTransfer: dt,
+      }),
+    );
+  }, page2Id);
+
+  // Verify page 2 is now the very last card (after page 60)
+  await expect
+    .poll(() =>
+      gridDialog
+        .locator('[data-page-id]')
+        .evaluateAll((els) =>
+          els.slice(-2).map((el) => (el as unknown as DomEl).getAttribute('data-page-id')),
+        ),
+    )
+    .toEqual([page60Id, page2Id]);
 });
 
 test('[PAGE-1][PAGE-2] responsive geometry 320..1366 pt without setViewportSize, 200% text, axe light/dark & shots @layout', async ({

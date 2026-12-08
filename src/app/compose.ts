@@ -37,7 +37,7 @@ import { resetStatusStore, resetToasts, statusStore } from './status';
 import { composeSyncLazily } from './sync/lazy'; // B11w
 import { bindThemeToDocument, themeStore } from './theme';
 import { hydrateTheme } from './settings/themePersistence'; // B13
-import { LibraryCoverThumbnailFill } from './editor/pages'; // B4
+import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
 

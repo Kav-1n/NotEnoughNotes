@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PAPER_TOKENS } from '@/design/tokens';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createTemplateBackgroundFactory } from './background';
@@ -558,5 +558,91 @@ describe('Minor 12 (P17): isometric 30° / 150° / 90° families share exact lat
     expect(hasVert).toBe(true);
     expect(has30).toBe(true);
     expect(has150).toBe(true);
+  });
+});
+
+describe('Ruling 8 #2: background.ts retry timer invalidates and draws after blob arrives', () => {
+  it('retries failed custom template decode after 1 s backoff when blob arrives', async () => {
+    vi.useFakeTimers();
+    const origCreateBitmap = globalThis.createImageBitmap;
+    let blobAvailable = false;
+    const blobSha = 'retry-blob-sha';
+    const fakeBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+    const fakeBitmap = { width: 200, height: 300, close: vi.fn() };
+    (globalThis as unknown as { createImageBitmap: unknown }).createImageBitmap = vi
+      .fn()
+      .mockResolvedValue(fakeBitmap);
+
+    const invalidated: string[] = [];
+    const bg = createTemplateBackgroundFactory({
+      blobStore: {
+        get: vi.fn((sha: string) =>
+          Promise.resolve(sha === blobSha && blobAvailable ? fakeBlob : null),
+        ),
+      } as unknown as Parameters<typeof createTemplateBackgroundFactory>[0]['blobStore'],
+      now: () => Date.now(),
+      retryBaseMs: 1000,
+    }).create({
+      invalidate: (pageId) => {
+        if (pageId) invalidated.push(pageId);
+      },
+      paperVar: () => '',
+    });
+
+    try {
+      const page = {
+        id: 'p-retry',
+        order: 'a0',
+        size: { w: 600, h: 800 },
+        paper: 'white',
+        template: {
+          kind: 'custom',
+          customId: 'c-retry',
+          name: 'Retry',
+          blob: blobSha,
+          mime: 'image/png',
+          bytes: 4,
+          sourceKind: 'image',
+          naturalSize: { w: 200, h: 300 },
+        },
+        bookmarked: false,
+        createdAt: { ms: 0, counter: 0 },
+      };
+      const tile = {
+        pageId: page.id,
+        rect: { x: 0, y: 0, w: 600, h: 800 },
+        zoom: 1,
+        dpr: 1,
+        scale: 1,
+        widthPx: 600,
+        heightPx: 800,
+      };
+      const rec = createRecordingContext();
+
+      // 1. First render triggers decode while blob is missing -> fails & arms 1000 ms retry timer.
+      expect(bg.render(rec as unknown as CanvasRenderingContext2D, page, tile)).toBe('pending');
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // 2. Blob arrives; advance fake clock by 1000 ms -> retry timer invalidates waiting page.
+      blobAvailable = true;
+      invalidated.length = 0;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(invalidated).toContain('p-retry');
+
+      // 3. Re-render after timer fires -> starts retry decode, resolves bitmap, then draws it.
+      expect(bg.render(rec as unknown as CanvasRenderingContext2D, page, tile)).toBe('pending');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(bg.render(rec as unknown as CanvasRenderingContext2D, page, tile)).toBe('done');
+      expect(rec.calls('drawImage').length).toBeGreaterThan(0);
+
+      bg.release('p-retry');
+      bg.destroy();
+    } finally {
+      (globalThis as unknown as { createImageBitmap: unknown }).createImageBitmap =
+        origCreateBitmap;
+      vi.useRealTimers();
+    }
   });
 });

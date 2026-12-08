@@ -12,7 +12,7 @@ import {
   type PageEntry,
 } from '@/model';
 import type { DocStore } from '@/storage';
-import { formatNumber, t, type StringKeyWithoutParams } from '@/ui/strings';
+import { formatNumber, t } from '@/ui/strings';
 // Catalogue guard 5 (P1): this lazy chunk shows editor strings, so it registers the editor catalogues itself.
 import '@/ui/strings/registerEditor';
 import { paperLabelKey, resolvePaperId } from './paper';
@@ -23,13 +23,13 @@ import {
   withTemplate,
   type TemplateSpec,
 } from './procedural';
-import { getActiveTemplatesRuntime } from './runtime';
+import { getActiveTemplatesRuntime, type TemplatesErrorKey } from './editorRuntime';
 import { getPageMarginGeometry, type PageSizePt } from './sizes';
 import type { TemplatesController } from './state';
 
 export interface PageOpsDeps {
   readonly docStore: DocStore;
-  readonly onNotifyError?: (key: StringKeyWithoutParams) => void;
+  readonly onNotifyError?: (key: TemplatesErrorKey) => void;
 }
 
 function currentMeta(ctx: EngineExtensionContext, pageId: string | null): HistoryMeta {
@@ -417,6 +417,16 @@ export function movePageRelative(
   return true;
 }
 
+const activeDefaultToastDismiss = new WeakMap<EngineExtensionContext, () => void>();
+
+export function dismissActiveDefaultToast(ctx: EngineExtensionContext): void {
+  const dismiss = activeDefaultToastDismiss.get(ctx);
+  if (dismiss) {
+    activeDefaultToastDismiss.delete(ctx);
+    dismiss();
+  }
+}
+
 export type ApplyScope = 'current' | 'all' | 'default';
 
 export interface ApplyPaperTemplateOptions {
@@ -481,16 +491,26 @@ export function applyPaperAndTemplate(
     const paperLabel = t(paperLabelKey(resolvePaperId(nextDefaults.paper)));
 
     ctx.announce(t('pages.defaultUpdated', { template: templateLabel, paper: paperLabel }));
-    getActiveTemplatesRuntime().onToast?.({
+    dismissActiveDefaultToast(ctx);
+    const dismissToast = getActiveTemplatesRuntime().onToast?.({
       key: 'pages.defaultUpdated',
       params: { template: templateLabel, paper: paperLabel },
       action: {
         key: 'editor.undo',
         run: () => {
-          nb.setDefaults(prevDefaults, 'local');
+          activeDefaultToastDismiss.delete(ctx);
+          if (isReadOnly(ctx) || ctx.pages.notebook() !== nb) return;
+          try {
+            nb.setDefaults(prevDefaults, 'local');
+          } catch {
+            // Notebook doc may have closed before Undo was tapped.
+          }
         },
       },
     });
+    if (dismissToast) {
+      activeDefaultToastDismiss.set(ctx, dismissToast);
+    }
     return true;
   }
 

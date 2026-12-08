@@ -10,6 +10,7 @@ import {
   notebookOf,
   pageDocId,
   pageOf,
+  type PageAccessor,
 } from '@/model';
 import { runBlobGc } from '@/storage';
 import { createTestServices } from '@/test/services';
@@ -22,8 +23,11 @@ import {
   subscribePdfTemplateImporter,
   toCustomTemplateSpec,
 } from './custom';
+import { clearActiveEditorRuntime, setActiveTemplatesRuntime } from './editorRuntime';
 import { createTemplatesExtensionFactory } from './extension';
 import { getActiveTemplatesRuntime, getActiveThumbnailService, install } from './index';
+import { setActiveThumbnailService } from './runtime';
+import type { ThumbnailService } from './thumbnails';
 import {
   applyPaperAndTemplate,
   setBookmarkLabel,
@@ -81,7 +85,9 @@ async function setupHarness(options?: { readonly readOnly?: boolean }) {
   const scrolledTo: string[] = [];
   let currentId: string | null = p1.id;
   const pageListeners = new Set<() => void>();
+  const enginePageListeners = new Set<() => void>();
   const statusListeners = new Set<() => void>();
+  const openPageAccessors = new Map<string, PageAccessor>();
 
   nb.observe(() => {
     for (const cb of pageListeners) cb();
@@ -95,6 +101,10 @@ async function setupHarness(options?: { readonly readOnly?: boolean }) {
       if (topic === 'status') {
         statusListeners.add(cb);
         return () => statusListeners.delete(cb);
+      }
+      if (topic === 'page') {
+        enginePageListeners.add(cb);
+        return () => enginePageListeners.delete(cb);
       }
       return () => undefined;
     },
@@ -122,7 +132,7 @@ async function setupHarness(options?: { readonly readOnly?: boolean }) {
     record: (id) => nb.pages.get(id),
     indexOf: (id) => nb.pages.list().findIndex((p) => p.id === id),
     currentId: () => currentId,
-    page: () => null,
+    page: (id) => openPageAccessors.get(id) ?? null,
     notebook: () => nb,
     bounds: () => ({ x: 0, y: 0, w: DEFAULT_PAGE_SIZE.w, h: DEFAULT_PAGE_SIZE.h }),
     pageAt: (pt) =>
@@ -132,7 +142,7 @@ async function setupHarness(options?: { readonly readOnly?: boolean }) {
     scrollToPage: (id) => {
       currentId = id;
       scrolledTo.push(id);
-      for (const cb of pageListeners) cb();
+      for (const cb of enginePageListeners) cb();
     },
     invalidateBackground: () => undefined,
     itemEnv: () => null,
@@ -252,9 +262,18 @@ async function setupHarness(options?: { readonly readOnly?: boolean }) {
     items,
     engine,
     ctx,
+    ext,
     announcements,
     errors,
     scrolledTo,
+    openPageAccessors,
+    setCurrentId(id: string | null) {
+      currentId = id;
+      for (const cb of enginePageListeners) cb();
+    },
+    emitPagesChange() {
+      for (const cb of pageListeners) cb();
+    },
     cleanup,
   };
 }
@@ -901,7 +920,7 @@ describe('D5: custom template asset registered in nb.assets before PageEntry.tem
 describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, multi-duplicate order, split LWW margin', () => {
   it('P9: New page default writes nb.meta.defaults via setDefaults, leaves prefs.defaults untouched, and toast Undo restores previous defaults', async () => {
     const h = await setupHarness();
-    const { setActiveTemplatesRuntime } = await import('./runtime');
+    const { setActiveTemplatesRuntime } = await import('./editorRuntime');
     const undoState: { run: (() => void) | null } = { run: null };
     setActiveTemplatesRuntime({
       device: h.services.device,
@@ -910,6 +929,7 @@ describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, m
       clock: h.services.clock,
       onToast: (opts) => {
         if (opts.action) undoState.run = opts.action.run;
+        return () => undefined;
       },
     });
     try {
@@ -1086,6 +1106,106 @@ describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, m
       // Re-open so h.cleanup() releases cleanly
       await h.services.docStore.open(notebookDocId(h.notebookId));
     } finally {
+      await h.cleanup();
+    }
+  });
+
+  it('page.moveDown moves p1 down even while the last page p3 is current (Ruling 8 #1)', async () => {
+    const h = await setupHarness();
+    try {
+      const p3 = h.nb.pages.create({ order: 'a2' }, 'local');
+      h.setCurrentId(p3.id);
+      expect(h.ctx.pages.currentId()).toBe(p3.id);
+
+      const moveDown = h.actions.get('page.moveDown');
+      expect(moveDown).toBeDefined();
+      expect(moveDown?.enabled({ screen: 'editor', source: 'menu' })).toBe(true);
+
+      await h.actions.invoke(
+        'page.moveDown',
+        { screen: 'editor', source: 'menu' },
+        { pageId: h.p1.id },
+      );
+
+      expect(h.nb.pages.list().map((p) => p.id)).toEqual([h.p2.id, h.p1.id, p3.id]);
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  it('syncFreshness calls invalidatePage on metadata fingerprint change and open PageAccessor stroke update (Ruling 7)', async () => {
+    const h = await setupHarness();
+    const invalidated: string[] = [];
+    const fakeThumbs = {
+      invalidatePage: (page: { readonly id: string }) => {
+        invalidated.push(page.id);
+      },
+    } as unknown as ThumbnailService;
+    setActiveThumbnailService(fakeThumbs);
+    try {
+      // 1. Metadata fingerprint change (paper/template/size)
+      applyPaperAndTemplate(h.ctx, {
+        scope: 'current',
+        pageId: h.p1.id,
+        paper: 'ivory',
+      });
+      expect(invalidated).toContain(h.p1.id);
+
+      // 2. Open PageAccessor mutation (stroke added on p1)
+      invalidated.length = 0;
+      const p1DocId = pageDocId(h.p1.id);
+      const p1Doc = await h.services.docStore.open(p1DocId);
+      try {
+        const accessor = pageOf(p1Doc, h.services.model);
+        accessor.ensureMeta({ pageId: h.p1.id, notebookId: h.notebookId }, 'local');
+        h.openPageAccessors.set(h.p1.id, accessor);
+        h.emitPagesChange();
+
+        accessor.setStroke('s-fresh', new Uint8Array([1, 2, 3]), 'local');
+        expect(invalidated).toContain(h.p1.id);
+      } finally {
+        h.openPageAccessors.delete(h.p1.id);
+        h.services.docStore.release(p1DocId);
+      }
+    } finally {
+      setActiveThumbnailService(null);
+      await h.cleanup();
+    }
+  });
+
+  it('dismisses default-changed toast on extension destroy and guards Undo callback (Nit R10)', async () => {
+    const h = await setupHarness();
+    let dismissed = 0;
+    let undoFn: (() => void) | null = null;
+    setActiveTemplatesRuntime({
+      device: h.services.device,
+      blobStore: h.services.blobStore,
+      ids: h.services.ids,
+      clock: h.clock,
+      onToast: (opts) => {
+        undoFn = opts.action?.run ?? null;
+        return () => {
+          dismissed += 1;
+        };
+      },
+    });
+    try {
+      applyPaperAndTemplate(h.ctx, {
+        scope: 'default',
+        paper: 'ivory',
+      });
+      expect(dismissed).toBe(0);
+      expect(undoFn).not.toBeNull();
+      // Destroy extension -> toast must be dismissed
+      h.ext.destroy();
+      expect(dismissed).toBe(1);
+    } finally {
+      clearActiveEditorRuntime({
+        device: h.services.device,
+        blobStore: h.services.blobStore,
+        ids: h.services.ids,
+        clock: h.clock,
+      });
       await h.cleanup();
     }
   });

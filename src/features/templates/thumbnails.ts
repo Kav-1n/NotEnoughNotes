@@ -1,9 +1,11 @@
+// Register editor strings/icons for lazy consumers that load thumbnails without the editor entry (P1 guard 5).
+import '@/ui/strings/registerEditor';
 import type { PaperId } from '@/design/tokens';
 import type { PageBackground, PageBackgroundRegistry, TileView } from '@/engine';
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { Unsubscribe } from '@/lib/pure/geometry';
-import type { Scheduler } from '@/lib/scheduler';
+import type { Deadline, Scheduler } from '@/lib/scheduler';
 import { sha256Hex } from '@/lib/sha256';
 import {
   notebookDocId,
@@ -17,12 +19,9 @@ import {
 import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import type { PaperTemplateId } from '@/ui/paper';
-// Catalogue guard 5 (P1): this lazy chunk loads the engine (`import('@/engine')` below), whose closure uses editor
-// strings and icons, so it registers the editor catalogues itself.
-import '@/ui/strings/registerEditor';
 import { paperTokensFor, paperTone, resolvePaperId } from './paper';
-import { parseTemplateSpec } from './procedural';
-import { getPageMarginGeometry } from './sizes';
+import { createCanvasPathSink, parseTemplateSpec, renderProceduralTemplate } from './procedural';
+import { getPageMarginGeometry, renderMarginExtension } from './sizes';
 import {
   drawSchematicDomItem,
   extractDomItemColor,
@@ -81,7 +80,7 @@ export interface ThumbnailService {
   subscribe(pageId: string, cb: () => void): Unsubscribe;
   /**
    * Requests a thumbnail for `page` using stale-while-revalidate.
-   * Refreshes LRU recency if already cached and schedules all work in the `thumbnails` lane.
+   * Refreshes LRU recency if already cached; skips revalidation when already fresh (Nit R13).
    */
   requestPage(page: PageEntry, options?: { readonly immediate?: boolean }): void;
   /** Requests the cover (page 1) thumbnail for a notebook (used by B9 Library cards). */
@@ -94,8 +93,10 @@ export interface ThumbnailService {
   subscribeNotebookCover(notebookId: string, cb: () => void): Unsubscribe;
   /** Marks a page dirty with `>= 1,000 ms` debounce before regenerating on the `thumbnails` lane. */
   invalidatePage(page: PageEntry): void;
+  /** Raises the LRU entry floor when the navigator window grows (e.g. `wide` 5-col grid, Nit R17). */
+  setMinEntries(minCount: number): void;
   /** Current in-memory LRU stats (for tests & diagnostics). */
-  stats(): { readonly entries: number; readonly bytes: number };
+  stats(): { readonly entries: number; readonly bytes: number; readonly maxEntries: number };
   destroy(): void;
 }
 
@@ -121,15 +122,18 @@ function digestToHex(bytes: Uint8Array): string {
   return out;
 }
 
+function pageMetaFingerprint(page: Pick<PageEntry, 'size' | 'template' | 'paper' | 'pdf'>): string {
+  return `${String(page.size.w)}x${String(page.size.h)}|${page.paper}|${canonicalJson(page.template)}|${canonicalJson(page.pdf ?? null)}`;
+}
+
 /**
- * Builds one length-prefixed binary buffer from the page metadata, sorted strokes (raw bytes,
- * no hex string allocation on the main thread), and sorted canonical item JSON, then hashes it
- * with `crypto.subtle.digest('SHA-256', ...)` (falling back to `@/lib/sha256`).
+ * Synchronously builds one length-prefixed binary buffer from page metadata, sorted strokes
+ * (raw bytes, no hex string allocation on the main thread), and sorted canonical item JSON.
  */
-export async function computeThumbContentKey(
+export function buildThumbContentBuffer(
   page: Pick<PageEntry, 'size' | 'template' | 'paper' | 'pdf'>,
   accessor: PageAccessor | null,
-): Promise<string> {
+): Uint8Array<ArrayBuffer> {
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
 
@@ -161,7 +165,7 @@ export async function computeThumbContentKey(
     }
   }
 
-  const buffer = new Uint8Array(totalBytes);
+  const buffer = new Uint8Array(new ArrayBuffer(totalBytes));
   const view = new DataView(buffer.buffer);
   let offset = 0;
   for (const chunk of chunks) {
@@ -170,7 +174,10 @@ export async function computeThumbContentKey(
     buffer.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return buffer;
+}
 
+export async function hashThumbContentBuffer(buffer: Uint8Array<ArrayBuffer>): Promise<string> {
   const subtle = (globalThis as { readonly crypto?: { readonly subtle?: SubtleCrypto } }).crypto
     ?.subtle;
   if (typeof subtle?.digest === 'function') {
@@ -178,6 +185,17 @@ export async function computeThumbContentKey(
     return digestToHex(new Uint8Array(digest));
   }
   return sha256Hex(buffer);
+}
+
+/**
+ * Computes the deterministic `contentKey` for `page` and its `PageAccessor` (N9).
+ */
+export async function computeThumbContentKey(
+  page: Pick<PageEntry, 'size' | 'template' | 'paper' | 'pdf'>,
+  accessor: PageAccessor | null,
+): Promise<string> {
+  const buffer = buildThumbContentBuffer(page, accessor);
+  return hashThumbContentBuffer(buffer);
 }
 
 interface StoredDerivedThumb {
@@ -217,13 +235,19 @@ function previewForTemplate(template: unknown): PaperTemplateId {
 
 export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailService {
   const debounceMs = Math.max(THUMBNAIL_DEBOUNCE_MS, deps.debounceMs ?? THUMBNAIL_DEBOUNCE_MS);
-  const maxEntries = deps.maxEntries ?? MAX_THUMB_MEMORY_ENTRIES;
+  const baseMaxEntries = deps.maxEntries ?? MAX_THUMB_MEMORY_ENTRIES;
+  let effectiveMaxEntries = baseMaxEntries;
   const maxBytes = deps.maxBytes ?? MAX_THUMB_MEMORY_BYTES;
   const workerTimeoutMs = deps.workerTimeoutMs ?? THUMB_WORKER_TIMEOUT_MS;
 
   // LRU cache ordered from oldest (first) to most recently used (last).
   const memoryCache = new Map<string, ThumbnailEntry>();
   let totalMemoryBytes = 0;
+
+  // Generation counter + metadata fingerprint per page so requestPage skips fresh entries (Nit R13).
+  const pageGenerations = new Map<string, number>();
+  const validatedGenerations = new Map<string, number>();
+  const lastRequestedMeta = new Map<string, string>();
 
   const pageListeners = new Map<string, Set<() => void>>();
   const coverPageMap = new Map<string, string>(); // notebookId -> page1Id
@@ -240,6 +264,12 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
   const workerJobs = new Map<string, PendingWorkerJob>();
   let destroyed = false;
   const isDestroyed = (): boolean => destroyed;
+
+  const bumpGeneration = (pageId: string): number => {
+    const next = (pageGenerations.get(pageId) ?? 0) + 1;
+    pageGenerations.set(pageId, next);
+    return next;
+  };
 
   const notifyPage = (pageId: string): void => {
     const set = pageListeners.get(pageId);
@@ -282,11 +312,12 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
 
   const evictIfNeeded = (): void => {
     const evictedIds: string[] = [];
-    while (memoryCache.size > maxEntries || totalMemoryBytes > maxBytes) {
+    while (memoryCache.size > effectiveMaxEntries || totalMemoryBytes > maxBytes) {
       const oldestKey = memoryCache.keys().next().value;
       if (oldestKey === undefined) break;
       const entry = memoryCache.get(oldestKey);
       memoryCache.delete(oldestKey);
+      validatedGenerations.delete(oldestKey);
       if (entry) {
         totalMemoryBytes = Math.max(0, totalMemoryBytes - entry.bytes);
         revokeUrlSafe(entry.url);
@@ -298,7 +329,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     }
   };
 
-  const putMemory = (entry: ThumbnailEntry): void => {
+  const putMemory = (entry: ThumbnailEntry, gen?: number): void => {
     const prev = memoryCache.get(entry.pageId);
     if (prev) {
       memoryCache.delete(entry.pageId);
@@ -308,36 +339,39 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       }
     }
     memoryCache.set(entry.pageId, entry);
+    if (gen !== undefined && !entry.stale) {
+      validatedGenerations.set(entry.pageId, gen);
+    }
     totalMemoryBytes += entry.bytes;
     evictIfNeeded();
     notifyPage(entry.pageId);
   };
 
   /**
-   * Schedules a single step on the `thumbnails` lane so E4 contact pause holds between steps.
+   * Schedules ONE synchronous step directly inside `run(deadline)` on the `thumbnails` lane (Ruling 3).
+   * No `Promise.resolve().then(fn)` indirection: the scheduler measures the real wall-clock cost of `fn`
+   * against the 8 ms frame budget and stops dequeuing once the budget is spent.
    */
-  const runInThumbLane = <T>(label: string, fn: () => T | Promise<T>): Promise<T | null> => {
+  const runSyncInThumbLane = <T>(
+    label: string,
+    fn: (deadline: Deadline) => T,
+  ): Promise<{ readonly value: T } | null> => {
     if (destroyed) return Promise.resolve(null);
-    return new Promise<T | null>((resolve, reject) => {
+    return new Promise<{ readonly value: T } | null>((resolve, reject) => {
       void deps.scheduler
         .enqueue({
           lane: 'thumbnails',
           label,
-          run() {
+          run(deadline) {
             if (destroyed) {
               resolve(null);
               return false;
             }
-            Promise.resolve()
-              .then(fn)
-              .then(
-                (val) => {
-                  resolve(destroyed ? null : val);
-                },
-                (err: unknown) => {
-                  reject(err instanceof Error ? err : new Error(String(err)));
-                },
-              );
+            try {
+              resolve({ value: fn(deadline) });
+            } catch (err: unknown) {
+              reject(err instanceof Error ? err : new Error(String(err)));
+            }
             return false;
           },
         })
@@ -470,14 +504,72 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     }
   };
 
-  const renderFallback = async (
+  /**
+   * Resumable fallback renderer (Ruling 3, Ruling 9, Nits R15 & R16):
+   * - I/O (dynamic imports, custom template decode, image item decode) happens between lane tasks.
+   * - Drawing happens synchronously inside a resumable `thumbnails` lane task that draws strokes
+   *   while `deadline.timeRemaining()` lasts, keeps its canvas across calls, and aborts if the
+   *   page's generation changes or contact pauses the lane.
+   * - Non-PDF pages draw their procedural/custom template directly with templates' own code
+   *   (`procedural.ts` + custom decode), never through the background registry (Ruling 9).
+   */
+  const renderFallbackResumable = async (
     page: PageEntry,
     accessor: PageAccessor | null,
+    startGen: number,
   ): Promise<ThumbWorkerResult | null> => {
-    const { renderPageToCanvas, renderedPageSize } = await import('@/engine');
-    const zoom = THUMB_DEFAULT_WIDTH_PX / Math.max(1, page.size.w);
-    const { widthPx, heightPx } = renderedPageSize(page, zoom, 1);
+    const pageW = Math.max(1, page.size.w);
+    const pageH = Math.max(1, page.size.h);
+    const widthPx = THUMB_DEFAULT_WIDTH_PX;
+    const heightPx = Math.max(1, Math.round(widthPx * (pageH / pageW)));
+    const scale = widthPx / pageW;
 
+    // 1. Async I/O between tasks: load ink module, decode custom template & image items.
+    const inkMod = await import('@/ink');
+    if (isDestroyed() || (pageGenerations.get(page.id) ?? 0) !== startGen) return null;
+
+    const spec = parseTemplateSpec(page.template);
+    let customBitmap: ImageBitmap | null = null;
+    if (spec.kind === 'custom' && page.pdf === undefined) {
+      const hasBlob = await deps.blobStore.has(spec.blob);
+      if (isDestroyed() || (pageGenerations.get(page.id) ?? 0) !== startGen) return null;
+      if (hasBlob) {
+        customBitmap = await decodeBlobBitmap(spec.blob);
+        if (!customBitmap) {
+          // Custom blob exists but could not be decoded yet -> never cache a blank cover (Ruling 9 / Issue 17).
+          return null;
+        }
+      }
+    }
+
+    const strokes: Uint8Array[] = [];
+    const imageItems: ThumbWorkerImageItem[] = [];
+    const domItems: ThumbWorkerDomItem[] = [];
+
+    if (accessor !== null) {
+      for (const id of accessor.strokeIds()) {
+        const bytes = accessor.stroke(id);
+        if (bytes) strokes.push(bytes);
+      }
+      for (const item of accessor.items()) {
+        if (item.kind === 'image' && 'blob' in item) {
+          const bitmap = await decodeBlobBitmap(item.blob);
+          if (bitmap) {
+            imageItems.push({ frame: item.frame, crop: item.crop, bitmap });
+          }
+        } else if (item.kind === 'text' && 'style' in item) {
+          domItems.push({ frame: item.frame, color: extractDomItemColor(item.style) });
+        }
+      }
+    }
+
+    if (isDestroyed() || (pageGenerations.get(page.id) ?? 0) !== startGen) {
+      customBitmap?.close();
+      for (const img of imageItems) img.bitmap.close();
+      return null;
+    }
+
+    // Prepare canvas & optional PDF background (Ruling 9: only PDF pages consult deps.backgrounds).
     let canvas: HTMLCanvasElement | OffscreenCanvas;
     let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
     if (typeof OffscreenCanvas !== 'undefined') {
@@ -489,87 +581,213 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       canvas.height = heightPx;
       ctx = canvas.getContext('2d');
     } else {
+      customBitmap?.close();
+      for (const img of imageItems) img.bitmap.close();
       return null;
     }
-    if (!ctx) return null;
-
-    // Issue 17: for custom templates, await bitmap decode before drawing and never cache a pending result.
-    const spec = parseTemplateSpec(page.template);
-    let preDecodedCustom: ImageBitmap | null = null;
-    if (spec.kind === 'custom' && page.pdf === undefined) {
-      preDecodedCustom = await decodeBlobBitmap(spec.blob);
+    if (!ctx) {
+      customBitmap?.close();
+      for (const img of imageItems) img.bitmap.close();
+      return null;
     }
 
-    const bgFactory = deps.backgrounds.current(page.pdf !== undefined ? 'pdf' : 'template');
-    const rawBg = bgFactory
-      ? bgFactory.create({
-          invalidate: () => undefined,
-          paperVar: () => '',
-        })
-      : null;
-
-    const pendingState = { seen: false };
-    const trackedBg: PageBackground | null = rawBg
-      ? {
-          tone: rawBg.tone.bind(rawBg),
-          render(
-            drawCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-            drawPage: PageEntry,
-            view: TileView,
-          ) {
-            if (preDecodedCustom && spec.kind === 'custom') {
-              const tokens = paperTokensFor(drawPage.paper);
-              drawCtx.fillStyle = tokens.surface;
-              drawCtx.fillRect(0, 0, drawPage.size.w, drawPage.size.h);
-              const geom = getPageMarginGeometry(drawPage);
-              drawCtx.drawImage(preDecodedCustom, 0, 0, geom.baseWidthPt, geom.heightPt);
-              return 'done' as const;
+    let pdfBg: PageBackground | null = null;
+    if (page.pdf !== undefined) {
+      const pdfFactory = deps.backgrounds.current('pdf');
+      if (pdfFactory) {
+        pdfBg = pdfFactory.create({
+          invalidate: () => {
+            // Nit R15: when a pending PDF background finishes decoding, re-run this page.
+            if (!isDestroyed()) {
+              const latest = latestPages.get(page.id) ?? page;
+              void revalidatePage(latest);
             }
-            const status = rawBg.render(drawCtx, drawPage, view);
-            if (status === 'pending') {
-              pendingState.seen = true;
-            }
-            return status;
           },
-          release: rawBg.release.bind(rawBg),
-          destroy: rawBg.destroy.bind(rawBg),
-        }
-      : null;
+          paperVar: () => '',
+        });
+      }
+    }
+
+    // Also honour any test-registered custom template background that explicitly returns 'pending'
+    // ONLY when page.pdf is undefined AND a non-default override is installed in tests?
+    // Ruling 9: non-PDF fallback draws with procedural.ts & custom decode directly, never via registry.
+    const tokens = paperTokensFor(page.paper);
+    const mode = paperTone(page.paper);
+    const darkPaperHex = tokens.surface;
+    const minLineWidthPt = scale > 0 ? 1 / scale : 0;
+
+    let bgDrawn = false;
+    let strokeIdx = 0;
+    const penStrokes: ReturnType<typeof inkMod.decodeStroke>[] = [];
+    const hlStrokes: ReturnType<typeof inkMod.decodeStroke>[] = [];
+    const renderState = { aborted: false, sawPending: false };
 
     try {
-      renderPageToCanvas(ctx, page, zoom, {
-        accessor,
-        background: trackedBg,
-        dpr: 1,
+      // 2. Resumable drawing task inside the `thumbnails` lane (Ruling 3).
+      await new Promise<void>((resolve) => {
+        void deps.scheduler
+          .enqueue({
+            lane: 'thumbnails',
+            label: `thumbs.render:${page.id}`,
+            run(deadline) {
+              if (isDestroyed() || (pageGenerations.get(page.id) ?? 0) !== startGen) {
+                renderState.aborted = true;
+                resolve();
+                return false;
+              }
+
+              if (!bgDrawn) {
+                ctx.save();
+                ctx.scale(scale, scale);
+
+                if (pdfBg) {
+                  const view: TileView = {
+                    pageId: page.id,
+                    zoom: scale,
+                    dpr: 1,
+                    widthPx,
+                    heightPx,
+                    rect: { x: 0, y: 0, w: pageW, h: pageH },
+                    scale,
+                  };
+                  const status = pdfBg.render(ctx, page, view);
+                  if (status === 'pending') {
+                    renderState.sawPending = true;
+                    ctx.restore();
+                    resolve();
+                    return false;
+                  }
+                } else if (spec.kind === 'custom') {
+                  ctx.fillStyle = tokens.surface;
+                  ctx.fillRect(0, 0, pageW, pageH);
+                  if (customBitmap) {
+                    const geom = getPageMarginGeometry(page);
+                    ctx.drawImage(customBitmap, 0, 0, geom.baseWidthPt, geom.heightPt);
+                  }
+                } else {
+                  const sink = createCanvasPathSink(ctx, minLineWidthPt);
+                  renderProceduralTemplate(sink, page, spec);
+                }
+
+                renderMarginExtension(ctx, page, {
+                  rect: { x: 0, y: 0, w: pageW, h: pageH },
+                  scale,
+                });
+
+                for (const img of imageItems) {
+                  const { x, y, w, h, rot } = img.frame;
+                  if (!(w > 0) || !(h > 0)) continue;
+                  const bw = img.bitmap.width;
+                  const bh = img.bitmap.height;
+                  if (!(bw > 0) || !(bh > 0)) continue;
+                  const sx = img.crop ? img.crop.x * bw : 0;
+                  const sy = img.crop ? img.crop.y * bh : 0;
+                  const sw = img.crop ? img.crop.w * bw : bw;
+                  const sh = img.crop ? img.crop.h * bh : bh;
+                  ctx.save();
+                  ctx.translate(x + w / 2, y + h / 2);
+                  if (rot !== 0) ctx.rotate(rot);
+                  ctx.drawImage(img.bitmap, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+                  ctx.restore();
+                }
+
+                ctx.restore();
+                bgDrawn = true;
+                if (strokes.length > 0 && deadline.timeRemaining() <= 1) {
+                  return true;
+                }
+              }
+
+              // Draw strokes while frame budget lasts; return `true` to resume in next frame (Ruling 3).
+              const drawOneStroke = (
+                targetCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+                decoded: Extract<ReturnType<typeof inkMod.decodeStroke>, { ok: true }>,
+                role: 'pen' | 'highlighter',
+              ): void => {
+                const outline = inkMod.outlineStroke(decoded.stroke);
+                targetCtx.beginPath();
+                inkMod.traceOutline(outline, {
+                  moveTo(x, y) {
+                    targetCtx.moveTo(x, y);
+                  },
+                  lineTo(x, y) {
+                    targetCtx.lineTo(x, y);
+                  },
+                  quadraticCurveTo(cpx, cpy, x, y) {
+                    targetCtx.quadraticCurveTo(cpx, cpy, x, y);
+                  },
+                  closePath() {
+                    targetCtx.closePath();
+                  },
+                });
+                targetCtx.fillStyle = inkMod.resolveInkColor(
+                  decoded.stroke.style.color,
+                  mode,
+                  role,
+                  darkPaperHex,
+                );
+                targetCtx.fill(inkMod.OUTLINE_FILL_RULE);
+              };
+
+              ctx.save();
+              ctx.scale(scale, scale);
+              while (strokeIdx < strokes.length) {
+                const raw = strokes[strokeIdx];
+                strokeIdx += 1;
+                if (raw) {
+                  const decoded = inkMod.decodeStroke(raw);
+                  if (decoded.ok && inkMod.canRender(decoded.stroke)) {
+                    if (decoded.stroke.tool === inkMod.TOOL.highlighter) {
+                      hlStrokes.push(decoded);
+                    } else {
+                      penStrokes.push(decoded);
+                      drawOneStroke(ctx, decoded, 'pen');
+                    }
+                  }
+                }
+                if (strokeIdx < strokes.length && deadline.timeRemaining() <= 1) {
+                  ctx.restore();
+                  return true;
+                }
+              }
+
+              // Composite any highlighters, then draw schematic DOM items.
+              if (hlStrokes.length > 0) {
+                const comp = inkMod.highlighterComposite(mode);
+                ctx.save();
+                ctx.globalCompositeOperation = comp.blend;
+                ctx.globalAlpha = comp.alpha;
+                for (const hl of hlStrokes) {
+                  if (hl.ok) drawOneStroke(ctx, hl, 'highlighter');
+                }
+                ctx.restore();
+              }
+
+              for (const domItem of domItems) {
+                drawSchematicDomItem(ctx, domItem, mode, darkPaperHex);
+              }
+              ctx.restore();
+
+              resolve();
+              return false;
+            },
+          })
+          .catch(() => {
+            aborted = true;
+            resolve();
+          });
       });
-
-      if (pendingState.seen) {
-        return null;
-      }
-
-      // Draw schematic DOM items on fallback path too (N9).
-      if (accessor !== null) {
-        const tokens = paperTokensFor(page.paper);
-        const mode = paperTone(page.paper);
-        ctx.save();
-        ctx.scale(zoom, zoom);
-        for (const item of accessor.items()) {
-          if (item.kind === 'text' && 'style' in item) {
-            drawSchematicDomItem(
-              ctx,
-              { frame: item.frame, color: extractDomItemColor(item.style) },
-              mode,
-              tokens.surface,
-            );
-          }
-        }
-        ctx.restore();
-      }
     } finally {
-      trackedBg?.destroy();
-      preDecodedCustom?.close();
+      pdfBg?.destroy();
+      customBitmap?.close();
+      for (const img of imageItems) img.bitmap.close();
     }
 
+    if (renderState.aborted || renderState.sawPending || isDestroyed()) {
+      return null;
+    }
+
+    // 3. Encode canvas to Blob between lane tasks.
     let blob: Blob;
     if ('convertToBlob' in canvas) {
       blob = await canvas.convertToBlob({ type: 'image/png' });
@@ -631,21 +849,30 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     };
 
     const jobId = deps.ids.newId();
-    return new Promise<ThumbWorkerResult>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (workerJobs.has(jobId)) {
-          restartWorker(`Thumbnail worker timeout after ${String(workerTimeoutMs)}ms`);
+    // Post to worker inside a lane task so contact pauses dispatching too.
+    const postedBox = await runSyncInThumbLane(`thumbs.render:${page.id}`, () => {
+      return new Promise<ThumbWorkerResult>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (workerJobs.has(jobId)) {
+            restartWorker(`Thumbnail worker timeout after ${String(workerTimeoutMs)}ms`);
+          }
+        }, workerTimeoutMs);
+        workerJobs.set(jobId, { resolve, reject, timer });
+        try {
+          w.postMessage({ id: jobId, type: 'thumb.render', payload }, transferables);
+        } catch (err) {
+          clearTimeout(timer);
+          workerJobs.delete(jobId);
+          reject(err instanceof Error ? err : new Error(String(err)));
         }
-      }, workerTimeoutMs);
-      workerJobs.set(jobId, { resolve, reject, timer });
-      try {
-        w.postMessage({ id: jobId, type: 'thumb.render', payload }, transferables);
-      } catch (err) {
-        clearTimeout(timer);
-        workerJobs.delete(jobId);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      }
+      });
     });
+    if (!postedBox) {
+      customTemplateBitmap?.close();
+      for (const img of imageItems) img.bitmap.close();
+      throw new Error('ThumbnailService destroyed');
+    }
+    return postedBox.value;
   };
 
   const scheduleRetry = (page: PageEntry, attempt: number): void => {
@@ -670,13 +897,16 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       return;
     }
     inFlightPages.add(page.id);
+    const startGen = pageGenerations.get(page.id) ?? 0;
 
     let scheduledWorkerRetry = false;
     try {
-      // Step 1: IDB cache read inside thumbnails lane (yields to E4 contact pause).
-      const cachedDerived = await runInThumbLane(`thumbs.cache:${page.id}`, () =>
+      // Step 1: Start IDB cache read inside a synchronous lane task, await I/O between tasks.
+      const cacheBox = await runSyncInThumbLane(`thumbs.cache:${page.id}`, () =>
         readNewestDerived(page.id),
       );
+      if (isDestroyed() || !cacheBox) return;
+      const cachedDerived = await cacheBox.value;
       if (isDestroyed()) return;
 
       if (cachedDerived && !memoryCache.has(page.id)) {
@@ -691,10 +921,18 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         });
       }
 
-      // Step 2: Open page doc inside thumbnails lane.
+      // Step 2: Start doc open inside a synchronous lane task, await I/O between tasks.
       const pDocId = pageDocId(page.id);
-      const doc = await runInThumbLane(`thumbs.open:${page.id}`, () => deps.docStore.open(pDocId));
+      const docBox = await runSyncInThumbLane(`thumbs.open:${page.id}`, () =>
+        deps.docStore.open(pDocId).catch(() => null),
+      );
+      if (isDestroyed() || !docBox) return;
+      const doc = await docBox.value;
       if (!doc) return;
+      if (isDestroyed()) {
+        deps.docStore.release(pDocId);
+        return;
+      }
 
       let contentKey: string | null = null;
       let rendered: ThumbWorkerResult | null = null;
@@ -702,62 +940,59 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       try {
         const accessor = pageOf(doc, deps.model);
 
-        // Step 3: Compute contentKey inside thumbnails lane (length-prefixed binary hash).
-        contentKey = await runInThumbLane(`thumbs.hash:${page.id}`, () =>
-          computeThumbContentKey(page, accessor),
+        // Step 3: Build length-prefixed buffer synchronously inside a lane task, then hash between tasks.
+        const hashBox = await runSyncInThumbLane(`thumbs.hash:${page.id}`, () =>
+          buildThumbContentBuffer(page, accessor),
         );
-        if (isDestroyed() || contentKey === null) return;
+        if (isDestroyed() || !hashBox) return;
+        contentKey = await hashThumbContentBuffer(hashBox.value);
+        if (isDestroyed()) return;
 
         if (cachedDerived?.contentKey === contentKey) {
           const mem = memoryCache.get(page.id);
           if (mem?.contentKey === contentKey && mem.stale) {
-            putMemory({ ...mem, stale: false });
+            putMemory({ ...mem, stale: false }, startGen);
           } else if (!mem) {
-            putMemory({
-              pageId: page.id,
-              contentKey,
-              url: createObjectUrlSafe(cachedDerived.record.blob),
-              bytes: cachedDerived.record.blob.size,
-              widthPx: cachedDerived.record.widthPx,
-              heightPx: cachedDerived.record.heightPx,
-              stale: false,
-            });
+            putMemory(
+              {
+                pageId: page.id,
+                contentKey,
+                url: createObjectUrlSafe(cachedDerived.record.blob),
+                bytes: cachedDerived.record.blob.size,
+                widthPx: cachedDerived.record.widthPx,
+                heightPx: cachedDerived.record.heightPx,
+                stale: false,
+              },
+              startGen,
+            );
+          } else {
+            validatedGenerations.set(page.id, startGen);
           }
           workerRetryCounts.delete(page.id);
           return;
         }
 
-        // Step 4: Render inside thumbnails lane (one page per lane task).
-        const renderOutcome = await runInThumbLane(`thumbs.render:${page.id}`, async () => {
-          const useWorker = deps.bridge.caps.offscreenCanvas && page.pdf === undefined;
-          const activeWorker = useWorker ? getWorker() : null;
-          if (activeWorker) {
-            try {
-              const res = await renderViaWorker(activeWorker, page, accessor);
-              workerRetryCounts.delete(page.id);
-              return { kind: 'ok' as const, result: res };
-            } catch {
-              const nextAttempt = (workerRetryCounts.get(page.id) ?? 0) + 1;
-              if (nextAttempt <= MAX_WORKER_RETRIES) {
-                workerRetryCounts.set(page.id, nextAttempt);
-                return { kind: 'retry' as const, attempt: nextAttempt };
-              }
-              workerRetryCounts.delete(page.id);
-              const fb = await renderFallback(page, accessor);
-              return { kind: 'ok' as const, result: fb };
+        // Step 4: Render via worker or resumable fallback lane task.
+        const useWorker = deps.bridge.caps.offscreenCanvas && page.pdf === undefined;
+        const activeWorker = useWorker ? getWorker() : null;
+        if (activeWorker) {
+          try {
+            rendered = await renderViaWorker(activeWorker, page, accessor);
+            workerRetryCounts.delete(page.id);
+          } catch {
+            const nextAttempt = (workerRetryCounts.get(page.id) ?? 0) + 1;
+            if (nextAttempt <= MAX_WORKER_RETRIES) {
+              workerRetryCounts.set(page.id, nextAttempt);
+              scheduledWorkerRetry = true;
+              scheduleRetry(page, nextAttempt);
+              return;
             }
+            workerRetryCounts.delete(page.id);
+            rendered = await renderFallbackResumable(page, accessor, startGen);
           }
-          const fb = await renderFallback(page, accessor);
-          return { kind: 'ok' as const, result: fb };
-        });
-
-        if (isDestroyed() || !renderOutcome) return;
-        if (renderOutcome.kind === 'retry') {
-          scheduledWorkerRetry = true;
-          scheduleRetry(page, renderOutcome.attempt);
-          return;
+        } else {
+          rendered = await renderFallbackResumable(page, accessor, startGen);
         }
-        rendered = renderOutcome.result;
       } finally {
         deps.docStore.release(pDocId);
       }
@@ -767,16 +1002,21 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       const finalKey = contentKey;
       const finalRendered = rendered;
 
-      // Step 5: Store in IDB and publish to memory cache inside thumbnails lane.
-      await runInThumbLane(`thumbs.store:${page.id}`, async () => {
-        await writeDerivedAndPrune(page.id, finalKey, {
+      // Step 5: Start IDB write inside a synchronous lane task, then publish to memory cache.
+      const storeBox = await runSyncInThumbLane(`thumbs.store:${page.id}`, () =>
+        writeDerivedAndPrune(page.id, finalKey, {
           blob: finalRendered.blob,
           widthPx: finalRendered.widthPx,
           heightPx: finalRendered.heightPx,
           updatedAt: deps.clock.now(),
-        });
-        if (isDestroyed()) return;
-        putMemory({
+        }),
+      );
+      if (isDestroyed() || !storeBox) return;
+      await storeBox.value;
+      if (isDestroyed()) return;
+
+      putMemory(
+        {
           pageId: page.id,
           contentKey: finalKey,
           url: createObjectUrlSafe(finalRendered.blob),
@@ -784,8 +1024,9 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
           widthPx: finalRendered.widthPx,
           heightPx: finalRendered.heightPx,
           stale: false,
-        });
-      });
+        },
+        startGen,
+      );
     } catch {
       // Best-effort thumbnail pipeline; ignore transient or teardown store errors.
     } finally {
@@ -816,28 +1057,54 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       };
     },
 
-    requestPage(page: PageEntry): void {
+    requestPage(page: PageEntry, options?: { readonly immediate?: boolean }): void {
       if (destroyed) return;
       latestPages.set(page.id, page);
+
+      const metaFp = pageMetaFingerprint(page);
+      const prevMetaFp = lastRequestedMeta.get(page.id);
+      if (prevMetaFp !== undefined && prevMetaFp !== metaFp) {
+        bumpGeneration(page.id);
+      }
+      lastRequestedMeta.set(page.id, metaFp);
+
       // Refresh LRU recency on request (not in get()).
       const existing = memoryCache.get(page.id);
       if (existing) {
         memoryCache.delete(page.id);
         memoryCache.set(page.id, existing);
       }
+
+      // Nit R13: skip revalidation when memory entry is fresh and generation has not changed.
+      const currentGen = pageGenerations.get(page.id) ?? 0;
+      if (
+        !options?.immediate &&
+        existing &&
+        !existing.stale &&
+        validatedGenerations.get(page.id) === currentGen
+      ) {
+        return;
+      }
+
       void revalidatePage(page);
     },
 
     requestNotebookCover(notebookId: string): void {
       if (destroyed) return;
-      void runInThumbLane(`thumbs.cover:${notebookId}`, async () => {
+      void (async () => {
         const nbDocId = notebookDocId(notebookId);
-        const doc = await deps.docStore.open(nbDocId);
+        const docBox = await runSyncInThumbLane(`thumbs.cover:${notebookId}`, () =>
+          deps.docStore.open(nbDocId).catch(() => null),
+        );
+        if (isDestroyed() || !docBox) return;
+        const doc = await docBox.value;
+        if (!doc) return;
         let firstPage: PageEntry | undefined;
         try {
+          if (isDestroyed()) return;
           const nb = notebookOf(doc, deps.model);
           firstPage = nb.pages.list()[0];
-          if (!firstPage || destroyed) return;
+          if (!firstPage) return;
           coverPageMap.set(notebookId, firstPage.id);
           coverMetaMap.set(notebookId, {
             paper: resolvePaperId(firstPage.paper),
@@ -850,7 +1117,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         if (!isDestroyed()) {
           await revalidatePage(firstPage);
         }
-      });
+      })();
     },
 
     getNotebookCover(notebookId: string): ThumbnailEntry | null {
@@ -878,6 +1145,8 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     invalidatePage(page: PageEntry): void {
       if (destroyed) return;
       latestPages.set(page.id, page);
+      lastRequestedMeta.set(page.id, pageMetaFingerprint(page));
+      bumpGeneration(page.id);
       const prevTimer = debounceTimers.get(page.id);
       if (prevTimer !== undefined) {
         clearTimeout(prevTimer);
@@ -890,8 +1159,19 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       debounceTimers.set(page.id, timer);
     },
 
-    stats(): { readonly entries: number; readonly bytes: number } {
-      return { entries: memoryCache.size, bytes: totalMemoryBytes };
+    setMinEntries(minCount: number): void {
+      const next = Math.max(baseMaxEntries, Math.ceil(minCount));
+      if (next !== effectiveMaxEntries) {
+        effectiveMaxEntries = next;
+      }
+    },
+
+    stats(): { readonly entries: number; readonly bytes: number; readonly maxEntries: number } {
+      return {
+        entries: memoryCache.size,
+        bytes: totalMemoryBytes,
+        maxEntries: effectiveMaxEntries,
+      };
     },
 
     destroy(): void {
@@ -912,6 +1192,9 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         revokeUrlSafe(entry.url);
       }
       memoryCache.clear();
+      validatedGenerations.clear();
+      pageGenerations.clear();
+      lastRequestedMeta.clear();
       totalMemoryBytes = 0;
       pageListeners.clear();
       coverListeners.clear();
