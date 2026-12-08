@@ -835,5 +835,9 @@ export interface SelectionStrings {
   readonly contextMenuAction: string;
   readonly editShapeLabel: string;
   readonly shapeEditFailed: string;
+  /** Title of the tap-select action. */
+  readonly selectLabel: string;
+  /** Announced when a tap arms a shape node (WCAG 2.5.7). */
+  readonly vertexPrompt: string;
 }
 // endregion B3s

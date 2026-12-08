@@ -9,6 +9,7 @@ import {
 } from '@/ink';
 import type { Point } from '@/lib/pure/geometry';
 import type { PointerClaim, ToolPointer } from '../types';
+import { PAN_SLOP_PT } from './constants';
 import type { SelectionController } from './state';
 import type { SelectionEnv } from './index';
 
@@ -144,19 +145,60 @@ export function hitNode(
   return best;
 }
 
-/** Claim for a vertex drag. Release rewrites the stroke under the same id in one run, or writes nothing. */
+/** Writes a vertex move in one run, or nothing when the new fit has no valid samples. */
+function commitShapeMove(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  move: NodeMove,
+  label: string,
+  announce: (message: string) => void,
+  failed: string,
+): void {
+  const sel = ctrl.api.get();
+  const strokeId = sel.strokeIds[0];
+  if (sel.pageId === null || strokeId === undefined) {
+    return;
+  }
+  const { pageId } = sel;
+  // Compute first: a null result (invalid fit, non-finite duration) leaves the stroke alone, no write, no history.
+  const bytes = env.pages.page(pageId)?.stroke(strokeId) ?? null;
+  const decoded = bytes === null ? null : decodeStroke(bytes);
+  const next = decoded?.ok === true ? shapeSamples(move.fit, decoded.stroke) : null;
+  if (next === null) {
+    announce(failed);
+    return;
+  }
+  env.pages.edit(pageId, label, (page) => {
+    page.setStroke(strokeId, encodeStroke(next));
+    return true;
+  });
+  ctrl.refresh();
+}
+
+export interface ShapeClaimText {
+  readonly label: string;
+  readonly failed: string;
+  /** Announced when a tap arms a node (WCAG 2.5.7). */
+  readonly prompt: string;
+}
+
+const isTap = (a: Point, b: Point): boolean => Math.hypot(a.x - b.x, a.y - b.y) < PAN_SLOP_PT;
+
+/**
+ * Claim for a vertex drag. Release rewrites the stroke under the same id in one run, or writes nothing. A tap (no
+ * drag) arms the node instead: the next tap on the page moves it there (WCAG 2.5.7 single-pointer alternative).
+ */
 export function startShapeClaim(
   env: SelectionEnv,
   ctrl: SelectionController,
   index: number,
-  label: string,
+  down: ToolPointer,
+  text: ShapeClaimText,
   announce: (message: string) => void,
-  failed: string,
 ): PointerClaim {
-  const sel = ctrl.api.get();
-  const { pageId, shape } = sel;
-  const strokeId = sel.strokeIds[0];
+  const { shape } = ctrl.api.get();
   let last: NodeMove | null = null;
+  let dragged = false;
   ctrl.setPhase('shape');
   let ended = false;
   const finish = (): void => {
@@ -173,6 +215,12 @@ export function startShapeClaim(
       if (shape === null || ended) {
         return;
       }
+      if (!isTap(down.client, p.client)) {
+        dragged = true;
+      }
+      if (!dragged) {
+        return;
+      }
       last = moveNode(shape, index, p.at);
       ctrl.setShapeDraft(last);
       env.overlay.request();
@@ -181,25 +229,65 @@ export function startShapeClaim(
       if (ended) return;
       const move = last;
       finish();
-      if (move === null || pageId === null || strokeId === undefined) {
+      if (!dragged || move === null) {
+        armVertex(ctrl, index, text.prompt, announce);
         return;
       }
-      // Compute first: a null result (invalid fit, non-finite duration) leaves the stroke alone, no write, no history.
-      const bytes = env.pages.page(pageId)?.stroke(strokeId) ?? null;
-      const decoded = bytes === null ? null : decodeStroke(bytes);
-      const next = decoded?.ok === true ? shapeSamples(move.fit, decoded.stroke) : null;
-      if (next === null) {
-        announce(failed);
-        return;
-      }
-      env.pages.edit(pageId, label, (page) => {
-        page.setStroke(strokeId, encodeStroke(next));
-        return true;
-      });
-      ctrl.refresh();
+      commitShapeMove(env, ctrl, move, text.label, announce, text.failed);
     },
     onPointerCancel() {
       if (!ended) finish();
+    },
+  };
+}
+
+function armVertex(
+  ctrl: SelectionController,
+  index: number,
+  prompt: string,
+  announce: (message: string) => void,
+): void {
+  ctrl.setPhase('shape');
+  ctrl.setArmedVertex(index);
+  ctrl.setActiveCancel(() => {
+    ctrl.setPhase('idle');
+  });
+  announce(prompt);
+}
+
+/** The claim while a node is armed: a tap on the selection's page places it, a drag only disarms. */
+export function startVertexPlaceClaim(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  down: ToolPointer,
+  text: ShapeClaimText,
+  announce: (message: string) => void,
+): PointerClaim {
+  let moved = false;
+  return {
+    onPointerMove(p: ToolPointer) {
+      if (!isTap(down.client, p.client)) {
+        moved = true;
+      }
+    },
+    onPointerUp(p: ToolPointer) {
+      const index = ctrl.armedVertex();
+      const sel = ctrl.api.get();
+      if (index === null || ctrl.phase() !== 'shape') {
+        return;
+      }
+      ctrl.setActiveCancel(null);
+      ctrl.setPhase('idle');
+      if (moved || sel.shape === null || p.pageId !== sel.pageId) {
+        return;
+      }
+      const move = moveNode(sel.shape, index, p.at);
+      if (move !== null) {
+        commitShapeMove(env, ctrl, move, text.label, announce, text.failed);
+      }
+    },
+    onPointerCancel() {
+      // A cancelled contact leaves the node armed; Escape (selection.cancel) disarms it.
     },
   };
 }

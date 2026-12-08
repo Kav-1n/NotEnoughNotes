@@ -12,3 +12,9 @@ export const TAP_TOLERANCE_PT = 8;
 /** Arrow nudge distances in pt. */
 export const NUDGE_PT = 1;
 export const NUDGE_FAR_PT = 10;
+/** A keyboard nudge group closes after this long without a key repeat. */
+export const NUDGE_GROUP_IDLE_MS = 1000;
+/** Pen quick widths in pt; the selection's width Stepper steps by index over these (ruling 5). */
+export const QUICK_WIDTHS_PT: readonly number[] = [1, 2, 4];
+/** A contact that moves less than this (pt) is a tap; the input layer's pan slop. */
+export const PAN_SLOP_PT: number = INPUT_CONFIG.panSlopPt.value;

@@ -5,9 +5,11 @@
  */
 import type { PointerClaim, PointerInterceptor, ToolPointer } from '../types';
 import { startLassoClaim } from './lasso';
-import { hitNode, startShapeClaim } from './shapeEdit';
+import type { ShapeClaimText } from './shapeEdit';
+import { hitNode, startShapeClaim, startVertexPlaceClaim } from './shapeEdit';
 import { clientBox, hitHandle, startTransformClaim } from './transform';
 import { selectionStrings } from './strings';
+import { PAN_SLOP_PT } from './constants';
 import type { SelectionController } from './state';
 import type { SelectionEnv } from './index';
 
@@ -20,22 +22,22 @@ export interface ClaimDeps {
 
 export function createInterceptor(deps: ClaimDeps): PointerInterceptor {
   return (p: ToolPointer): PointerClaim | null => {
+    // Read-only: no lasso, tap, box, vertex or move-here claims (ruling 8). Selecting is through Select all.
+    if (deps.env.status.readOnly()) {
+      return null;
+    }
     if (deps.ctrl.phase() === 'moveHere') {
       return startMoveHereClaim(deps, p);
     }
+    const announce = (m: string): void => {
+      deps.ctrl.announce(m);
+    };
+    if (deps.ctrl.armedVertex() !== null) {
+      return startVertexPlaceClaim(deps.env, deps.ctrl, p, shapeText(deps), announce);
+    }
     const node = hitNode(deps.env, deps.ctrl, p.client);
     if (node !== null) {
-      const str = selectionStrings(deps.env.strings);
-      return startShapeClaim(
-        deps.env,
-        deps.ctrl,
-        node,
-        str.editShapeLabel,
-        (m) => {
-          deps.ctrl.announce(m);
-        },
-        str.shapeEditFailed,
-      );
+      return startShapeClaim(deps.env, deps.ctrl, node, p, shapeText(deps), announce);
     }
     const box = clientBox(deps.env, deps.ctrl);
     if (box !== null) {
@@ -63,7 +65,7 @@ function startMoveHereClaim(deps: ClaimDeps, down: ToolPointer): PointerClaim {
   let moved = false;
   return {
     onPointerMove(p) {
-      if (Math.hypot(p.client.x - down.client.x, p.client.y - down.client.y) > 10) {
+      if (Math.hypot(p.client.x - down.client.x, p.client.y - down.client.y) > PAN_SLOP_PT) {
         moved = true;
       }
     },
@@ -84,4 +86,9 @@ function startMoveHereClaim(deps: ClaimDeps, down: ToolPointer): PointerClaim {
       // A cancelled tap leaves the claim armed; Escape (selection.cancel) disarms it.
     },
   };
+}
+
+function shapeText(deps: ClaimDeps): ShapeClaimText {
+  const str = selectionStrings(deps.env.strings);
+  return { label: str.editShapeLabel, failed: str.shapeEditFailed, prompt: str.vertexPrompt };
 }

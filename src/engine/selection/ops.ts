@@ -9,9 +9,10 @@ import {
   type StrokeData,
 } from '@/ink';
 import type { Matrix, Point, Rect } from '@/lib/pure/geometry';
-import type { ItemRecord } from '@/model';
+import type { ItemRecord, PageAccessor } from '@/model';
 import { TAP_TOLERANCE_PT } from './constants';
-import { isHandwriting, type LassoFilters, type SelectionController } from './state';
+import { isHandwriting, isPen, type LassoFilters, type SelectionController } from './state';
+import type { SelectionSnapshot } from '../types';
 import type { SelectionEnv } from './index';
 
 export const LASSO_AREA_FRACTION = 0.5;
@@ -115,6 +116,28 @@ function decode(bytes: Uint8Array | null): StrokeData | null {
   return r.ok && canRender(r.stroke) ? r.stroke : null;
 }
 
+/** Writes `m` into the selected strokes (same ids) and items of `page`. The caller owns the history run. */
+export function bakeSelectionInto(
+  env: SelectionEnv,
+  page: PageAccessor,
+  sel: Pick<SelectionSnapshot, 'strokeIds' | 'itemIds'>,
+  m: Matrix,
+): void {
+  for (const id of sel.strokeIds) {
+    const stroke = decode(page.stroke(id));
+    if (stroke !== null) {
+      page.setStroke(id, encodeStroke(bakeTransform(stroke, m)));
+    }
+  }
+  for (const id of sel.itemIds) {
+    const rec: ItemRecord | null = page.item(id);
+    const kind = rec === null ? undefined : env.items.get(rec.kind);
+    if (rec !== null && kind !== undefined) {
+      page.updateItem(id, kind.transform(rec, m));
+    }
+  }
+}
+
 /** Bakes `m` into every selected stroke (same ids) and routes items through `ItemKind.transform`, in ONE run. */
 export function applyMatrixToSelection(
   env: SelectionEnv,
@@ -126,21 +149,8 @@ export function applyMatrixToSelection(
   if (sel.empty || sel.pageId === null) {
     return false;
   }
-  const pageId = sel.pageId;
-  const res = env.pages.edit(pageId, label, (page) => {
-    for (const id of sel.strokeIds) {
-      const stroke = decode(page.stroke(id));
-      if (stroke !== null) {
-        page.setStroke(id, encodeStroke(bakeTransform(stroke, m)));
-      }
-    }
-    for (const id of sel.itemIds) {
-      const rec: ItemRecord | null = page.item(id);
-      const kind = rec === null ? undefined : env.items.get(rec.kind);
-      if (rec !== null && kind !== undefined) {
-        page.updateItem(id, kind.transform(rec, m));
-      }
-    }
+  const res = env.pages.edit(sel.pageId, label, (page) => {
+    bakeSelectionInto(env, page, sel, m);
     return true;
   });
   ctrl.refresh();
@@ -178,10 +188,14 @@ export function recolorSelection(
   color: string,
   label: string,
 ): boolean {
-  return restyle(env, ctrl, label, (s) => ({
-    ...s.style,
-    color: color.slice(0, 7) + s.style.color.slice(7),
-  }));
+  const pensOnly = ctrl.api.get().hasPen;
+  return restyle(
+    env,
+    ctrl,
+    label,
+    (s) => ({ ...s.style, color: color.slice(0, 7) + s.style.color.slice(7) }),
+    (s) => !pensOnly || isPen(s.tool),
+  );
 }
 
 export function reweightSelection(
@@ -190,7 +204,13 @@ export function reweightSelection(
   width: number,
   label: string,
 ): boolean {
-  return restyle(env, ctrl, label, (s) => ({ ...s.style, width }));
+  return restyle(
+    env,
+    ctrl,
+    label,
+    (s) => ({ ...s.style, width }),
+    (s) => isPen(s.tool),
+  );
 }
 
 function restyle(
@@ -198,6 +218,7 @@ function restyle(
   ctrl: SelectionController,
   label: string,
   style: (s: StrokeData) => StrokeData['style'],
+  applies: (s: StrokeData) => boolean,
 ): boolean {
   const sel = ctrl.api.get();
   if (sel.empty || sel.pageId === null || !sel.hasInk) {
@@ -207,7 +228,7 @@ function restyle(
     let changed = 0;
     for (const id of sel.strokeIds) {
       const stroke = decode(page.stroke(id));
-      if (stroke !== null && canRender(stroke)) {
+      if (stroke !== null && canRender(stroke) && applies(stroke)) {
         page.setStroke(id, encodeStroke({ ...stroke, style: style(stroke) }));
         changed += 1;
       }

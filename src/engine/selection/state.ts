@@ -71,6 +71,9 @@ export interface SelectionController {
   env(): SelectionEnv | null;
   /** The running claim's abort, set when a claim starts and cleared when it ends (Escape cancels through it). */
   setActiveCancel(fn: (() => void) | null): void;
+  /** The shape node armed for a second-tap move (WCAG 2.5.7), else null. */
+  armedVertex(): number | null;
+  setArmedVertex(index: number | null): void;
   /** Aborts the running claim, if any; true when one was aborted. */
   cancelActive(): boolean;
   setAnnouncer(fn: (message: string) => void): void;
@@ -111,6 +114,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
   let bound: SelectionEnv | null = null;
   let announcer: (message: string) => void = () => undefined;
   let activeCancel: (() => void) | null = null;
+  let armed: number | null = null;
 
   const compute = (): SelectionSnapshot => {
     const { pageId } = input;
@@ -300,6 +304,9 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     phase: () => phase,
     setPhase: (next) => {
       phase = next;
+      if (next !== 'shape') {
+        armed = null;
+      }
       publish();
     },
     setPreview: (next) => {
@@ -325,6 +332,10 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       bound = e;
     },
     env: () => bound,
+    armedVertex: () => armed,
+    setArmedVertex: (index) => {
+      armed = index;
+    },
     setActiveCancel: (fn) => {
       activeCancel = fn;
     },

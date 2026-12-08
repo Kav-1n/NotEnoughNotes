@@ -2,9 +2,9 @@
  * The selection's engine actions (B3s item 16), registered through an engine extension because only the extension
  * context carries `tools.select` and `announce`. Positional actions read `ctx.point` (client coordinates).
  */
-import type { Action } from '../actions/types';
+import type { Action, ActionContext } from '../actions/types';
 import type { EngineExtension, EngineExtensionFactory } from '../types';
-import { NUDGE_FAR_PT, NUDGE_PT, SIZE_STEP_PCT } from './constants';
+import { NUDGE_FAR_PT, NUDGE_PT, QUICK_WIDTHS_PT, SIZE_STEP_PCT } from './constants';
 import {
   applyMatrixToSelection,
   deleteSelection,
@@ -14,8 +14,9 @@ import {
 } from './ops';
 import { clipboardActions, installClipboardListeners } from './clipboardActions';
 import { selectionStrings } from './strings';
-import { controllerFor, type LassoFilters } from './state';
+import { controllerFor } from './state';
 import { selectAtPoint } from './tap';
+import { createNudger } from './nudge';
 
 type Dir = 'left' | 'right' | 'up' | 'down';
 const DIRS: readonly { dir: Dir; key: string; dx: number; dy: number }[] = [
@@ -35,11 +36,22 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
     ctx.announce(message);
   });
   const s = selectionStrings(ctx.strings);
-  if (ctx.device.lassoFilters !== undefined) {
-    ctrl.setFilters(ctx.device.lassoFilters);
-  }
+  // The lasso options panel writes `selection.lassoFilters` through the device store; the engine follows it.
+  const syncFilters = (): void => {
+    if (ctx.device.lassoFilters !== undefined) {
+      ctrl.setFilters(ctx.device.lassoFilters);
+    }
+  };
+  syncFilters();
+  const offDevice = ctx.device.subscribe(syncFilters);
   const writable = (): boolean => !env.status.readOnly() && !ctx.history.busy;
   const has = (): boolean => !ctrl.api.get().empty;
+  const doc = ctx.overlay.element.ownerDocument;
+  const nudger = createNudger(env, ctrl, doc, (m, label) =>
+    applyMatrixToSelection(env, ctrl, m, label),
+  );
+  const canNudge = (): boolean =>
+    has() && !env.status.readOnly() && (nudger.isOpen() || !ctx.history.busy);
   const canWrite = (): boolean => has() && writable();
   const list: Action<never>[] = [];
   const add = <A>(action: Action<A>): void => {
@@ -66,16 +78,6 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
       ctx.tools.select('lasso');
     },
   });
-  add<LassoFilters>({
-    id: 'selection.setLassoFilters',
-    group: 'tools',
-    title: s.lassoLabel,
-    enabled: () => true,
-    run: (_c, filters) => {
-      ctrl.setFilters(filters);
-      ctx.device.setLassoFilters?.(filters);
-    },
-  });
   add({
     id: 'edit.delete',
     group: 'edit',
@@ -92,7 +94,11 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
     group: 'edit',
     title: s.selectAllLabel,
     shortcuts: [{ key: 'a', mod: true }],
-    enabled: () => ctx.pages.currentId() !== null,
+    enabled: () => {
+      const id = ctx.pages.currentId();
+      const page = id === null ? null : env.pages.page(id);
+      return page !== null && (page.strokeIds().length > 0 || page.items().length > 0);
+    },
     run: () => {
       const id = ctx.pages.currentId();
       if (id !== null) {
@@ -103,13 +109,13 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
   add({
     id: 'selection.selectAt',
     group: 'edit',
-    title: s.selectAllLabel,
+    title: s.selectLabel,
     enabled: () => true,
     run: (actionCtx) => {
       const client = actionCtx.point ?? viewportCentre(ctx.overlay.element);
       const at = ctx.pages.pageAt(client);
       if (at !== null) {
-        selectAtPoint(env, ctrl, at, 'mouse', actionCtx);
+        selectAtPoint(env, ctrl, at, pointerTypeOf(actionCtx.source), actionCtx);
       }
     },
   });
@@ -146,9 +152,15 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
         group: 'edit',
         title: s.nudgeLabel,
         shortcuts: [{ key: d.key, shift: far }],
-        enabled: canWrite,
-        run: () => {
-          applyMatrixToSelection(env, ctrl, [1, 0, 0, 1, d.dx * step, d.dy * step], s.nudgeLabel);
+        enabled: canNudge,
+        run: (actionCtx) => {
+          nudger.nudge(
+            `${far ? 'far' : 'near'}:${d.dir}`,
+            d.key,
+            [1, 0, 0, 1, d.dx * step, d.dy * step],
+            s.nudgeLabel,
+            actionCtx.source === 'keyboard',
+          );
         },
       });
     }
@@ -163,13 +175,21 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
       recolorSelection(env, ctrl, args.color, s.recolorLabel);
     },
   });
-  add<{ width: number }>({
+  add<{ index?: number; width?: number }>({
     id: 'selection.reweight',
     group: 'edit',
     title: s.reweightLabel,
-    enabled: () => canWrite() && ctrl.api.get().hasInk,
+    enabled: () => canWrite() && ctrl.api.get().hasPen,
     run: (_c, args) => {
-      reweightSelection(env, ctrl, args.width, s.reweightLabel);
+      const width =
+        args.index === undefined
+          ? args.width
+          : QUICK_WIDTHS_PT[
+              Math.min(Math.max(Math.round(args.index), 0), QUICK_WIDTHS_PT.length - 1)
+            ];
+      if (width !== undefined) {
+        reweightSelection(env, ctrl, width, s.reweightLabel);
+      }
     },
   });
   add<{ dir: 'left' | 'right' }>({
@@ -180,7 +200,12 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
     enabled: canWrite,
     run: (_c, args) => {
       const sign = args.dir === 'left' ? -1 : 1;
-      applyMatrixToSelection(env, ctrl, about([0, sign, -sign, 0], centre()), s.sizeLabel);
+      applyMatrixToSelection(
+        env,
+        ctrl,
+        about([0, sign, -sign, 0], centre()),
+        sign < 0 ? s.rotateLeftLabel : s.rotateRightLabel,
+      );
     },
   });
   add<{ percent: number }>({
@@ -201,6 +226,8 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
   });
   return {
     destroy() {
+      nudger.destroy();
+      offDevice();
       offSel();
       offClip();
       for (const off of offs) {
@@ -213,4 +240,9 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
 function viewportCentre(el: HTMLElement): { x: number; y: number } {
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+/** The pointer type a tap action implies: Pencil taps are `pen`, finger gestures `touch`, anything else `mouse`. */
+function pointerTypeOf(source: ActionContext['source']): 'pen' | 'touch' | 'mouse' {
+  return source === 'pencil' ? 'pen' : source === 'gesture' ? 'touch' : 'mouse';
 }

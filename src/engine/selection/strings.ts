@@ -30,6 +30,8 @@ export const DEFAULT_SELECTION_STRINGS: SelectionStrings = {
   contextMenuAction: 'Canvas menu',
   editShapeLabel: 'Edit shape',
   shapeEditFailed: "Couldn't edit that shape",
+  selectLabel: 'Select',
+  vertexPrompt: 'Tap where the point should go',
 };
 
 export function selectionStrings(strings: EngineStrings): SelectionStrings {

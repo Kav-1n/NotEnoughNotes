@@ -50,6 +50,8 @@ export function engineStrings(translate: typeof t): EngineStrings {
       contextMenuAction: translate('editor.contextMenu'),
       editShapeLabel: translate('selection.editShape'),
       shapeEditFailed: translate('selection.shapeEditFailed'),
+      selectLabel: translate('selection.select'),
+      vertexPrompt: translate('selection.vertexPrompt'),
     },
     // endregion B3s
     // region B5

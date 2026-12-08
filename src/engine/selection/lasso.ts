@@ -3,7 +3,6 @@
  * every down on a page, so the tool's own pointer handlers only run if the claim is refused. The path is shared with
  * the tool's overlay through a per-`SelectionApi` session.
  */
-import { INPUT_CONFIG } from '../input/config';
 import type {
   CancelReason,
   CursorSpec,
@@ -14,6 +13,7 @@ import type {
   ToolContext,
   ToolPointer,
 } from '../types';
+import { PAN_SLOP_PT } from './constants';
 import { lassoHits } from './ops';
 import { controllerFor, type SelectionController } from './state';
 import type { SelectionEnv } from './index';
@@ -35,8 +35,6 @@ function sessionFor(api: SelectionApi): LassoSession {
   }
   return s;
 }
-
-const SLOP_PT = INPUT_CONFIG.panSlopPt.value;
 
 function pathLength(path: readonly { x: number; y: number }[]): number {
   let sum = 0;
@@ -89,7 +87,7 @@ export function startLassoClaim(
       session.path.push({ x: q.at.x, y: q.at.y });
       const path = session.path;
       const pageId = session.pageId ?? q.pageId;
-      const short = pathLength(path) < SLOP_PT;
+      const short = pathLength(path) < PAN_SLOP_PT;
       finish();
       ctrl.setPhase('idle');
       if (short) {

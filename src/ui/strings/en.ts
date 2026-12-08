@@ -691,6 +691,8 @@ export const en = {
   'editor.insertTextBox': 'Insert text box',
   // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
   'editor.insertImage': 'Insert image',
+  // src: docs/task-specs/reviews/B3s-fix.md ruling 7 (WCAG 2.5.7 vertex prompt; no design copy yet; V1 to confirm)
+  'selection.vertexPrompt': 'Tap where the point should go',
   // endregion B3s
   // region B3x
   // endregion B3x

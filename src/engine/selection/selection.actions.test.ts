@@ -144,7 +144,18 @@ function setup() {
   const actions = new Map<string, Action<never>>();
   const announced: string[] = [];
   const select = vi.fn(() => true);
-  const setLassoFilters = vi.fn();
+  const deviceSubs = new Set<() => void>();
+  const device = {
+    lassoFilters: undefined as { ink: boolean; text: boolean; images: boolean } | undefined,
+    subscribe: (cb: () => void) => {
+      deviceSubs.add(cb);
+      return () => deviceSubs.delete(cb);
+    },
+  };
+  const setFilters = (f: { ink: boolean; text: boolean; images: boolean }) => {
+    device.lassoFilters = f;
+    deviceSubs.forEach((cb) => cb());
+  };
   const doc = Object.assign(new EventTarget(), {
     defaultView: null,
     visibilityState: 'visible',
@@ -157,7 +168,8 @@ function setup() {
   const ctx = {
     selection: sel,
     strings: {},
-    device: { setLassoFilters },
+    device,
+    engine: { subscribe: () => () => undefined, announce: () => undefined },
     history: { busy: false },
     tools: { select, activeId: () => null },
     pages: {
@@ -193,7 +205,7 @@ function setup() {
     actions,
     announced,
     select,
-    setLassoFilters,
+    setFilters,
     ext,
     run,
     enabled,
@@ -208,7 +220,6 @@ describe('selection actions (B3s item 16)', () => {
     const t = setup();
     for (const id of [
       'tool.select:lasso',
-      'selection.setLassoFilters',
       'edit.delete',
       'edit.selectAll',
       'selection.selectAt',
@@ -239,8 +250,7 @@ describe('selection actions (B3s item 16)', () => {
     await t.run('tool.select:lasso');
     expect(t.select).toHaveBeenCalledWith('lasso');
     expect(t.get('tool.select:lasso').icon).toBe('lasso');
-    await t.run('selection.setLassoFilters', { ink: true, text: false, images: true });
-    expect(t.setLassoFilters).toHaveBeenCalled();
+    t.setFilters({ ink: true, text: false, images: true });
     expect(t.get('tool.select:lasso').icon).toBe('lasso-select');
     expect(t.get('tool.select:lasso').checked?.(undefined as never)).toBe(false);
   });
