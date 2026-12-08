@@ -84,8 +84,8 @@ async function setupHarness(options?: { readonly readOnly?: boolean }) {
   });
 
   const engine = {
-    mount: async () => undefined,
-    destroy: async () => undefined,
+    mount: () => Promise.resolve(),
+    destroy: () => Promise.resolve(),
     history,
     subscribe(topic: string, cb: () => void) {
       if (topic === 'status') {
@@ -246,11 +246,12 @@ describe('[PAGE-4] Custom templates, validation, D5 ordering & blobPins GC safet
         device: services.device,
         ids: services.ids,
         clock: services.clock,
-        reencode: async () => ({
-          blob: new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/png' }),
-          mime: 'image/png',
-          naturalSize: { w: 800, h: 1000 },
-        }),
+        reencode: () =>
+          Promise.resolve({
+            blob: new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/png' }),
+            mime: 'image/png' as const,
+            naturalSize: { w: 800, h: 1000 },
+          }),
       });
       expect(resOk.ok).toBe(true);
       if (resOk.ok) {
@@ -265,11 +266,12 @@ describe('[PAGE-4] Custom templates, validation, D5 ordering & blobPins GC safet
         device: services.device,
         ids: services.ids,
         clock: services.clock,
-        reencode: async () => ({
-          blob: new Blob([new Uint8Array([9])], { type: 'image/jpeg' }),
-          mime: 'image/jpeg',
-          naturalSize: { w: 100, h: 100 },
-        }),
+        reencode: () =>
+          Promise.resolve({
+            blob: new Blob([new Uint8Array([9])], { type: 'image/jpeg' }),
+            mime: 'image/jpeg' as const,
+            naturalSize: { w: 100, h: 100 },
+          }),
       });
       expect(resMax.ok).toBe(true);
 
@@ -297,9 +299,7 @@ describe('[PAGE-4] Custom templates, validation, D5 ordering & blobPins GC safet
         device: services.device,
         ids: services.ids,
         clock: services.clock,
-        reencode: async () => {
-          throw new Error('corrupt image');
-        },
+        reencode: () => Promise.reject(new Error('corrupt image')),
       });
       expect(resDecode).toEqual({ ok: false, errorKey: 'pages.customTemplateInvalidType' });
     } finally {
@@ -322,11 +322,12 @@ describe('[PAGE-4] Custom templates, validation, D5 ordering & blobPins GC safet
           device: h.services.device,
           ids: h.services.ids,
           clock: h.services.clock,
-          reencode: async () => ({
-            blob: new Blob([new Uint8Array([5, 6, 7])], { type: 'image/png' }),
-            mime: 'image/png',
-            naturalSize: { w: 400, h: 600 },
-          }),
+          reencode: () =>
+            Promise.resolve({
+              blob: new Blob([new Uint8Array([5, 6, 7])], { type: 'image/png' }),
+              mime: 'image/png' as const,
+              naturalSize: { w: 400, h: 600 },
+            }),
         },
       );
       expect(res.ok).toBe(true);
@@ -340,7 +341,6 @@ describe('[PAGE-4] Custom templates, validation, D5 ordering & blobPins GC safet
           await runBlobGc({
             store: h.services.store,
             docs: h.services.docStore,
-            model: h.services.model,
             scheduler: h.services.scheduler,
             clock: h.services.clock,
             pinned: () => h.services.blobPins.collect(),
@@ -456,23 +456,26 @@ describe('[PAGE-2][HIST-1] 12 actions, positional insert, duplicate, reorder & s
       );
 
       const captureSpy = vi.fn(() => ({ captured: true }));
-      const prepareSpy = vi.fn(async (item, o) => ({
-        kind: 'text' as const,
-        frame: { ...item.frame },
-        style: { color: '#7151B8', fromPayload: o.payload },
-        autoWidth: false,
-      }));
+      const prepareSpy = vi.fn<NonNullable<ItemKind['prepareClone']>>((item, o) =>
+        Promise.resolve({
+          kind: 'text' as const,
+          frame: { ...item.frame },
+          style: { color: '#7151B8', fromPayload: o.payload },
+          autoWidth: false,
+        }),
+      );
       const fakeTextKind: ItemKind = {
         kind: 'text',
         layer: 'dom',
         bounds: (item) => ({ x: item.frame.x, y: item.frame.y, w: item.frame.w, h: item.frame.h }),
         hitTest: () => false,
         transform: (item) => ({ frame: item.frame }),
-        exportPart: async () => ({
-          kind: 'text',
-          frame: { x: 0, y: 0, w: 1, h: 1, rot: 0 },
-          runs: [],
-        }),
+        exportPart: () =>
+          Promise.resolve({
+            kind: 'text' as const,
+            frame: { x: 0, y: 0, w: 1, h: 1, rot: 0 },
+            runs: [],
+          }),
         capture: captureSpy,
         prepareClone: prepareSpy,
       };
@@ -489,7 +492,8 @@ describe('[PAGE-2][HIST-1] 12 actions, positional insert, duplicate, reorder & s
       expect(captureSpy).toHaveBeenCalledTimes(1);
       expect(prepareSpy).toHaveBeenCalledTimes(1);
 
-      const copyEntry = listAfter[1]!;
+      const copyEntry = listAfter[1];
+      if (!copyEntry) throw new Error('expected duplicated page');
       const copyDocId = pageDocId(copyEntry.id);
       const copyDoc = await h.services.docStore.open(copyDocId);
       const copyAcc = pageOf(copyDoc, h.services.model);
@@ -575,7 +579,8 @@ describe('[PAGE-5][PAGE-6] Margin shrink warning & bookmark label lifecycle', ()
   it('warns before shrinking right margin when strokes extend into margin and shrinks non-destructively', async () => {
     const h = await setupHarness();
     try {
-      const ctrl = templatesControllerOf(h.engine)!;
+      const ctrl = templatesControllerOf(h.engine);
+      if (!ctrl) throw new Error('expected templates controller');
       const expanded = await toggleRightMargin(
         h.ctx,
         { docStore: h.services.docStore },
@@ -583,7 +588,8 @@ describe('[PAGE-5][PAGE-6] Margin shrink warning & bookmark label lifecycle', ()
         h.p1.id,
       );
       expect(expanded).toBe('expanded');
-      const expandedPage = h.nb.pages.get(h.p1.id)!;
+      const expandedPage = h.nb.pages.get(h.p1.id);
+      if (!expandedPage) throw new Error('expected expanded page');
       expect(getPageMarginGeometry(expandedPage).active).toBe(true);
       expect(expandedPage.size.w).toBeCloseTo(DEFAULT_PAGE_SIZE.w * 1.5, 1);
 
@@ -678,7 +684,8 @@ describe('D3: unknown item kinds and unknown fields preserved across page duplic
         { screen: 'editor', source: 'menu' },
         { pageIds: [h.p1.id] },
       );
-      const copy = h.nb.pages.list()[1]!;
+      const copy = h.nb.pages.list()[1];
+      if (!copy) throw new Error('expected duplicated page');
       const copyDocId = pageDocId(copy.id);
       const copyDoc = await h.services.docStore.open(copyDocId);
       const copied = pageOf(copyDoc, h.services.model).items()[0];

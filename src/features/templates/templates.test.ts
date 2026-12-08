@@ -172,9 +172,9 @@ describe('[PAGE-3] Decoupled D1 papers, parseTemplateSpec, withTemplate & 8 proc
   it('reports tone(page) = light for PDF pages even on dark/oled paper', () => {
     const factory = createTemplateBackgroundFactory({
       blobStore: {
-        put: async () => '0'.repeat(64),
-        get: async () => null,
-        has: async () => false,
+        put: () => Promise.resolve('0'.repeat(64)),
+        get: () => Promise.resolve(null),
+        has: () => Promise.resolve(false),
       },
     });
     const bg = factory.create({ invalidate: () => undefined, paperVar: () => '' });
@@ -185,7 +185,7 @@ describe('[PAGE-3] Decoupled D1 papers, parseTemplateSpec, withTemplate & 8 proc
       template: { kind: 'lined' },
       paper: 'oled',
       bookmarked: false,
-      createdAt: '0-0-dev',
+      createdAt: { ms: 0, counter: 0 },
     };
     expect(bg.tone(darkPage)).toBe('dark');
     expect(

@@ -49,7 +49,11 @@ async function setupUiHarness() {
     pageUnavailable: false,
   };
   const viewportSnap = { zoom: 1, fitWidth: true, topPt: 0 };
-  let pageSnap = { index: 0, total: 2, pageId: currentId };
+  let pageSnap: { index: number; total: number; pageId: string | null } = {
+    index: 0,
+    total: 2,
+    pageId: currentId,
+  };
   const refreshPageSnap = () => {
     const list = nb.pages.list();
     const idx = currentId ? list.findIndex((p) => p.id === currentId) : -1;
@@ -59,8 +63,8 @@ async function setupUiHarness() {
   nb.observe(refreshPageSnap);
 
   const engine = {
-    mount: async () => undefined,
-    destroy: async () => undefined,
+    mount: () => Promise.resolve(),
+    destroy: () => Promise.resolve(),
     history,
     subscribe(topic: string, cb: () => void) {
       if (topic === 'page') {
@@ -181,7 +185,8 @@ describe('[PAGE-1][PAGE-2][PAGE-3] Pages UI components', () => {
   it('renders PageIndicatorPill with WCAG 2.5.3 name and persistent Back-to-page pill', async () => {
     const h = await setupUiHarness();
     try {
-      const ctrl = templatesControllerOf(h.engine)!;
+      const ctrl = templatesControllerOf(h.engine);
+      if (!ctrl) throw new Error('expected templates controller');
       render(
         <PageIndicatorPill
           engine={h.engine}
@@ -222,7 +227,8 @@ describe('[PAGE-1][PAGE-2][PAGE-3] Pages UI components', () => {
   it('hides Outlines tab without sources, shows it with a source, omits Rotate row, and opens PaperTemplateSheet', async () => {
     const h = await setupUiHarness();
     try {
-      const ctrl = templatesControllerOf(h.engine)!;
+      const ctrl = templatesControllerOf(h.engine);
+      if (!ctrl) throw new Error('expected templates controller');
       ctrl.setNavigatorOpen(true);
 
       const { rerender } = render(

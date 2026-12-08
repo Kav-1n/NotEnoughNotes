@@ -127,13 +127,13 @@ test('[PAGE-1][PAGE-2] responsive layout, axe light/dark, reduced motion & scree
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.getByRole('button', { name: /1 of 3, page navigator/i }).click();
   await expect(page.getByTestId('page-navigator-drawer')).toBeVisible();
-  await expectNoAxeViolations(page, { context: '[data-testid="page-navigator-drawer"]' });
+  await expectNoAxeViolations(page);
   await shot(page, testInfo, 'B4/navigator-landscape-light');
 
   // Dark theme + reduced motion
   await setColorScheme(page, 'dark');
   await setReducedMotion(page, 'reduce');
-  await expectNoAxeViolations(page, { context: '[data-testid="page-navigator-drawer"]' });
+  await expectNoAxeViolations(page);
   await shot(page, testInfo, 'B4/navigator-landscape-dark');
 
   // Compact width (< 744 pt) switches PageNavigator from drawer to Sheet

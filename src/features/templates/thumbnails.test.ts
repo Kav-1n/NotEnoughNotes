@@ -33,7 +33,7 @@ function makePageEntry(id: string): PageEntry {
     template: { kind: 'lined', spacing: 'college', showMargin: true },
     paper: 'white',
     bookmarked: false,
-    createdAt: '0-0-test',
+    createdAt: { ms: 0, counter: 0 },
   };
 }
 
@@ -100,11 +100,11 @@ describe('[PAGE-2] Thumbnail contentKey, debounce, stale-while-revalidate, LRU &
   it('surfaces cached IDB derived entries immediately (stale-while-revalidate) and enforces LRU + URL revocation', async () => {
     const { services } = await createTestServices();
     const revoked: string[] = [];
-    const origCreate = URL.createObjectURL;
-    const origRevoke = URL.revokeObjectURL;
     let urlSeq = 0;
-    URL.createObjectURL = vi.fn(() => `blob:test-${String(++urlSeq)}`);
-    URL.revokeObjectURL = vi.fn((url: string) => {
+    const createSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockImplementation(() => `blob:test-${String(++urlSeq)}`);
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url: string) => {
       revoked.push(url);
     });
 
@@ -160,8 +160,8 @@ describe('[PAGE-2] Thumbnail contentKey, debounce, stale-while-revalidate, LRU &
       service.destroy();
       expect(service.stats().entries).toBe(0);
     } finally {
-      URL.createObjectURL = origCreate;
-      URL.revokeObjectURL = origRevoke;
+      createSpy.mockRestore();
+      revokeSpy.mockRestore();
       await services.dispose();
     }
   });
