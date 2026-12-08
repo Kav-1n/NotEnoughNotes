@@ -26,8 +26,10 @@ import {
   buildPresetShortLabel,
   findDuplicatePresetIndex,
   formatPresetWidth,
+  penTypeIcon,
   presetColorName,
   presetIcon,
+  presetToolName,
   presetsEqual,
   resolvePresetSlots,
 } from './presets';
@@ -188,6 +190,10 @@ describe('U2 preset label builder & duplicate detection', () => {
     expect(formatPresetWidth(1.5)).toBe('1.5');
     expect(presetIcon({ tool: TOOL.fountain })).toBe('fountain-pen');
     expect(presetIcon({ tool: TOOL.highlighter })).toBe('highlighter');
+    // Graphite Pencil uses Lucide pencil-line in every tool-to-icon map (G1 wiring check, nit 7).
+    expect(presetIcon({ tool: TOOL.pencil })).toBe('pencil-line');
+    expect(presetToolName({ tool: TOOL.pencil })).toBe('Pencil');
+    expect(penTypeIcon('pencil')).toBe('pencil-line');
     expect(buildPresetShortLabel(makePreset(1), 1)).toBe('Preset 1');
     expect(buildPresetShortLabel(makePreset(1, { name: 'Headers' }), 1)).toBe('Headers');
     expect(buildPresetMoreDetail(makePreset(1, { tool: TOOL.ballpoint, width: 1.5 }))).toBe(

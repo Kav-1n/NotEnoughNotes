@@ -411,6 +411,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     if (id === 'fountain') return 'fountain-pen';
     if (id === 'highlighter') return 'highlighter';
     if (id === 'ballpoint') return 'ballpoint-pen';
+    if (id === 'pencil') return 'pencil-line';
     return 'pen';
   }
 
