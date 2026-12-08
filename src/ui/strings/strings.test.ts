@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';
-import { en, type StringKey } from './en';
+import { editorStrings } from './editor';
+import { en } from './en';
 import { formatBytes, formatDate, formatNumber, formatRelativeTime } from './format';
-import { t, tPlural } from './t';
+import { t, tPlural, type StringKey } from './t';
 
 /**
  * Pure parser for the `docs/design/ia.md` §8 string table and `en.ts` provenance comments,
@@ -106,10 +107,18 @@ describe('src/ui/strings — catalog parity & owner blocks', () => {
     const root = getRepoRoot();
     const iaMd = fs.readFileSync(path.join(root, 'docs', 'design', 'ia.md'), 'utf8');
     const enSource = fs.readFileSync(path.join(root, 'src', 'ui', 'strings', 'en.ts'), 'utf8');
+    const editorSource = fs.readFileSync(
+      path.join(root, 'src', 'ui', 'strings', 'editor.ts'),
+      'utf8',
+    );
     const iaTable = parseIaStringTable(iaMd);
 
     expect(iaTable.size).toBeGreaterThanOrEqual(421);
-    const errors = checkCatalogParity(iaTable, en, enSource);
+    const errors = checkCatalogParity(
+      iaTable,
+      { ...en, ...editorStrings },
+      `${enSource}\n${editorSource}`,
+    );
     expect(errors).toEqual([]);
   });
 

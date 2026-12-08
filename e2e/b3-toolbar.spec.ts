@@ -53,6 +53,22 @@ async function openDockPopover(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'Toolbar dock' })).toBeVisible();
 }
 
+async function waitTwoFrames(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const g = globalThis as unknown as {
+          requestAnimationFrame(cb: () => void): number;
+        };
+        g.requestAnimationFrame(() => {
+          g.requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+}
+
 test('[TOOL-1] four toolbar docks via popover and drag-to-dock keep 72x44 zone and 20pt bands clear; seeded dock/order/hidden survive reload', async ({
   page,
 }) => {
@@ -124,6 +140,8 @@ test('[TOOL-1] four toolbar docks via popover and drag-to-dock keep 72x44 zone a
         expect(toolbarBox.x + toolbarBox.width).toBeLessThanOrEqual(vp.width - 19.5);
       } else if (expected === 'bottom') {
         expect(toolbarBox.y + toolbarBox.height).toBeLessThanOrEqual(vp.height - 19.5);
+      } else if (expected === 'top') {
+        expect(toolbarBox.y).toBeGreaterThanOrEqual(19.5);
       }
     }
   }
@@ -389,6 +407,9 @@ test('[TOOL-3] previous tool, radial palette entry point, and keyboard-only radi
     expect(radialBox.x + radialBox.width).toBeLessThanOrEqual(vp.width - 19.5);
     expect(radialBox.y + radialBox.height).toBeLessThanOrEqual(vp.height - 19.5);
     expect(radialBox.x < 72 && radialBox.y < 44).toBe(false);
+    // B3-fix3 ruling 3: top-left puck opens radial clamped right below 72x44 zone at (20 ± 1, 44 ± 1)
+    expect(Math.abs(radialBox.x - 20)).toBeLessThanOrEqual(1);
+    expect(Math.abs(radialBox.y - 44)).toBeLessThanOrEqual(1);
   }
   await page.keyboard.press('Escape');
   await expect(radial).toHaveCount(0);
@@ -473,6 +494,7 @@ test('[TOOL-1] all layout widths (320, 507, 744, 834, 1024, 1366) in portrait an
   ];
   for (const [width, height] of viewports) {
     await page.setViewportSize({ width, height });
+    await waitTwoFrames(page);
     const noOverflow = await page.evaluate(() => {
       const doc = (
         globalThis as unknown as {
@@ -492,6 +514,7 @@ test('[TOOL-1] 744pt, 834pt, compact 375pt sheet, and 320pt puck-corner >= 44pt 
 
   for (const width of [744, 834] as const) {
     await page.setViewportSize({ width, height: 1024 });
+    await waitTwoFrames(page);
     const noOverflow = await page.evaluate(() => {
       const doc = (
         globalThis as unknown as {

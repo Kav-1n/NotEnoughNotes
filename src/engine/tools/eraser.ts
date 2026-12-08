@@ -9,7 +9,7 @@ import { TOOL, encodeStroke, preciseErase, type Point } from '@/ink';
 import { HistoryBusyError, type HistoryGroup } from '@/model';
 import type { CancelReason, HistoryMeta, Tool, ToolContext, ToolFactory } from '../types';
 import { createHoverPreview } from './hover';
-import { DEFAULT_ERASER_OPTIONS } from './prefs';
+import { DEFAULT_ERASER_OPTIONS, DEFAULT_HOVER_PREVIEW } from './prefs';
 
 export const ERASER_ID = 'eraser';
 
@@ -141,10 +141,10 @@ export const createEraser: ToolFactory = (ctx: ToolContext): Tool => {
       }
       hover.update(p);
     },
-    overlayActive: () => hover.active() && (ctx.settings.hoverPreview?.() ?? true),
+    overlayActive: () => hover.active() && (ctx.settings.hoverPreview?.() ?? DEFAULT_HOVER_PREVIEW),
     renderOverlay(o) {
       const opts = ctx.settings.snapshot().eraser ?? DEFAULT_ERASER_OPTIONS;
-      hover.render(o, ctx.settings.hoverPreview?.() ?? true, {
+      hover.render(o, ctx.settings.hoverPreview?.() ?? DEFAULT_HOVER_PREVIEW, {
         kind: 'eraser',
         diameterPt: opts.size,
       });
