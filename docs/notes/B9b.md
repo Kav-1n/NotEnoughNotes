@@ -121,7 +121,7 @@ All 34 keys carry `// src: docs/design/screens/01-library.md §3 · PRD LIB-5`:
 - [x] Background work on scheduler lanes; nothing during contact; lazy loading keeps bundle budgets
 - [x] Light/dark, 320–1366 pt, finger/Pencil/mouse/keyboard checked; screenshots inspected
 - [x] axe clean in both themes; reduced motion and transparency respected
-- [ ] `npm run ci` green at the final commit (see Review fixes below for current CI status)
+- [x] `npm run ci` green at the final commit (ALL STAGES PASSED, 888.84s on `c14ac32`)
 
 ## Review fixes (2026-12-08)
 
@@ -144,3 +144,6 @@ All 34 keys carry `// src: docs/design/screens/01-library.md §3 · PRD LIB-5`:
   - Replaced `instanceof Y.Map` in the B9b blocks of `src/model/library.ts` (`syncSmartViewTagsInTx`, `smartViewsApi.update`) with `isYMap`.
 - **Ruling 6 (CI record):**
   - Corrected the `adc0a56` CI record above.
+- **Final CI (2026-12-08):**
+  - Merged `Kav1n/feat-notenoughnotes-ipad-app` (`9d186bd`, `vitest.config.ts` `isolate: true`) at merge commit `c14ac32` on top of `becd081`.
+  - `ci-slot.sh -p 5893 -r "$PWD" -c 'timeout 2700 npm run ci'` (log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/b9b-smart-views-20261208-023805.log`): **ALL STAGES PASSED** in `888.84s` (`[1/9] format:check` 8.72s, `[2/9] lint` 42.42s, `[3/9] typecheck` 12.92s, `[4/9] tokens:check` 0.56s, `[5/9] test:coverage` 165.55s — `node: 717 ran, 0 skipped · jsdom: 145 ran, 0 skipped`, `[6/9] build` 3.76s, `[7/9] e2e` 649.88s — `274 passed, 6 skipped`, `[8/9] check:deps` 2.84s, `[9/9] audit` 2.18s).
