@@ -1286,7 +1286,9 @@ export function createRouter(options: RouterOptions): Router {
   /** A `touchstart` whose new touch lands in the shield's Safari-tab edge band. */
   function edgeTouchStart(te: TouchEvent): boolean {
     if (palm === null) return false;
-    const list = te.changedTouches;
+    // A script-made `touchstart` may carry no `changedTouches` (a browser without touch constructors): no edge touch.
+    const list = (te as Partial<Pick<TouchEvent, 'changedTouches'>>).changedTouches;
+    if (list === undefined) return false;
     for (let i = 0; i < list.length; i += 1) {
       const touch = list.item(i);
       if (touch !== null && palm.edgeGuarded?.(touch.clientX) === true) return true;

@@ -552,6 +552,7 @@ function world(options: WorldOptions) {
     apply,
     finish,
     router,
+    viewport,
     sessions,
     violations,
     palmEvents,
@@ -637,6 +638,94 @@ describe('a 1-finger draw claim (B1b-fix ruling 17)', () => {
     w.apply({ dt: 10, op: { kind: 'touchUp', finger: 1 } });
     w.apply({ dt: 10, op: { kind: 'touchUp', finger: 2 } });
     expect(w.tokensHeld()).toBe(0);
+    expect(w.violations).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The router's touch guard with the shield installed (ADR-0006 §2 rule 7, §3)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Dispatches a cancelable `touchstart` on `target` with `touches` fingers down; `changed` holds the client x of each
+ * new touch (`undefined`: the event has no `changedTouches`, like a script-made event in a browser without touch
+ * constructors).
+ */
+function touchStart(target: EventTarget, touches: number, changed?: readonly number[]): Event {
+  const ev = new Event('touchstart', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'touches', { value: { length: touches } });
+  if (changed !== undefined)
+    Object.defineProperty(ev, 'changedTouches', {
+      value: {
+        length: changed.length,
+        item: (i: number) => {
+          const clientX = changed[i];
+          return clientX === undefined ? null : { clientX };
+        },
+      },
+    });
+  target.dispatchEvent(ev);
+  return ev;
+}
+
+/** A focused canvas text box (`.text-layer [contenteditable="true"]`) inside the world's viewport. */
+function focusTextBox(w: World): HTMLElement {
+  const layer = document.createElement('div');
+  layer.className = 'text-layer';
+  const box = document.createElement('div');
+  box.setAttribute('contenteditable', 'true');
+  box.tabIndex = 0;
+  layer.append(box);
+  w.viewport.append(layer);
+  box.focus();
+  expect(document.activeElement).toBe(box);
+  return box;
+}
+
+describe('[GEST-1][TXT-1] the touch guard with the shield (ADR-0006 §2 rule 7, §3)', () => {
+  const right = (): number => window.innerWidth - 10;
+
+  it('prevents a touchstart in either Safari-tab edge band, even over a focused text box', () => {
+    const w = make({ mode: 'scroll', standalone: false, claimLeft: false });
+    const box = focusTextBox(w);
+    expect(touchStart(box, 1, [300]).defaultPrevented).toBe(false);
+    expect(touchStart(box, 1, [10]).defaultPrevented).toBe(true);
+    expect(touchStart(box, 1, [right()]).defaultPrevented).toBe(true);
+    // One new touch in the band is enough.
+    expect(touchStart(box, 1, [300, 10]).defaultPrevented).toBe(true);
+  });
+
+  it('leaves the edges alone in a standalone app: one finger over a focused text box is not prevented', () => {
+    const w = make({ mode: 'scroll', standalone: true, claimLeft: false });
+    const box = focusTextBox(w);
+    expect(touchStart(box, 1, [10]).defaultPrevented).toBe(false);
+    expect(touchStart(box, 1, [right()]).defaultPrevented).toBe(false);
+  });
+
+  it('lets three or more fingers through to iPadOS while a canvas text box is focused, and still guards two', () => {
+    const w = make({ mode: 'scroll', standalone: true, claimLeft: false });
+    const canvas = w.viewport.querySelector('canvas');
+    if (canvas === null) throw new Error('no canvas');
+    expect(touchStart(canvas, 3, [300, 340, 380]).defaultPrevented).toBe(true);
+    const box = focusTextBox(w);
+    expect(touchStart(canvas, 2, [300, 340]).defaultPrevented).toBe(true);
+    expect(touchStart(canvas, 3, [300, 340, 380]).defaultPrevented).toBe(false);
+    expect(touchStart(box, 4, [300, 340, 380, 420]).defaultPrevented).toBe(false);
+  });
+
+  it('reads a touchstart without changedTouches as no edge touch: no exception, the guard still prevents it', () => {
+    const w = make({ mode: 'scroll', standalone: false, claimLeft: false });
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent): void => {
+      errors.push(e.error);
+    };
+    window.addEventListener('error', onError);
+    try {
+      expect(touchStart(w.viewport, 2).defaultPrevented).toBe(true);
+    } finally {
+      window.removeEventListener('error', onError);
+    }
+    expect(errors).toEqual([]);
     expect(w.violations).toEqual([]);
   });
 });
