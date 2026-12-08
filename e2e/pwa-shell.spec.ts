@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expectNoAxeViolations } from './support/axe.ts';
+import { waitForAnimations } from './support/settle.ts';
 import { expectGeometryPass } from './support/geometry.ts';
 import { setColorScheme, setReducedMotion, settleTransitions } from './support/media.ts';
 import { shot } from './support/shot.ts';
@@ -363,11 +364,13 @@ test.describe('update flow', () => {
     await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Later' })).toBeVisible();
 
+    await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(page);
     await expectGeometryPass(page);
     await shot(page, testInfo, 'update-ready-light');
     await setColorScheme(page, 'dark');
     await settleTransitions(page);
+    await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(page);
     await shot(page, testInfo, 'update-ready-dark');
   });
@@ -443,7 +446,11 @@ test.describe('update flow', () => {
     await page.evaluate(() => undefined);
     await page
       .getByRole('button', { name: 'Reload' })
-      .click()
+      // Expected to fail or be ignored: the failing flush replaces the "Update ready" toast with the Can't-save
+      // alert while this click is in flight (the Reload button detaches). The bounded timeout stops a WebKit
+      // click that never completes under load (one run hung 116 s) from consuming the whole test; the asserts
+      // below (alert, skipWaiting 0, reloads 0) are what check the behaviour.
+      .click({ timeout: 5_000 })
       .catch(() => undefined);
     await expect(page.getByRole('alert')).toContainText("Changes aren't saving to this iPad", {
       timeout: 10_000,
@@ -455,8 +462,17 @@ test.describe('update flow', () => {
     await page.evaluate(() => {
       (globalThis as unknown as PwaTestWindow).__nen?.services?.clearFaults();
     });
-    await page.getByRole('button', { name: 'Retry' }).click();
-    await expect(page.getByTestId('nen-status-host').getByText('Update ready')).toBeVisible();
+    // The alert re-renders while the cleared fault is retried, so a Retry click can land on a node that is
+    // being replaced (WebKit under load). Repeat click + effect until the recovery is visible.
+    await expect(async () => {
+      // Once Retry has landed the alert is replaced (maybe slowly): do not click again, just assert the effect.
+      if ((await page.getByRole('alert').count()) > 0) {
+        await page.getByRole('button', { name: 'Retry' }).click({ timeout: 3_000 });
+      }
+      await expect(page.getByTestId('nen-status-host').getByText('Update ready')).toBeVisible({
+        timeout: 10_000, // recovery render is correct but slow under load
+      });
+    }).toPass({ timeout: 15_000 });
   });
 
   test('[APP-1] a sibling tab shows the updated-in-another-tab banner without reloading', async ({
@@ -477,6 +493,7 @@ test.describe('update flow', () => {
     await sibling.waitForTimeout(500);
     const inst = await sibling.evaluate(() => (globalThis as unknown as PwaTestWindow).__pwaInst);
     expect(inst?.reloads).toBe(0);
+    await waitForAnimations(sibling); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(sibling);
     await shot(sibling, testInfo, 'another-tab-light');
     await sibling.getByRole('button', { name: 'Reload' }).click();
@@ -521,6 +538,7 @@ test.describe('update flow', () => {
       await expect(page.getByTestId('nen-status-host').getByText('Update ready')).toBeVisible();
       await expectFits(page);
       await expectGeometryPass(page);
+      await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
       await expectNoAxeViolations(page);
       await shot(page, testInfo, 'update-ready-layout');
 
@@ -534,6 +552,7 @@ test.describe('update flow', () => {
       ).toBeVisible();
       await expectFits(page);
       await expectGeometryPass(page);
+      await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
       await expectNoAxeViolations(page);
       await shot(page, testInfo, 'another-tab-layout');
     },
@@ -572,6 +591,7 @@ test.describe('update flow', () => {
           else expect(box.y).toBeLessThan(viewport.height / 3);
         }
         await expectGeometryPass(page);
+        await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
         await expectNoAxeViolations(page);
         await shot(page, testInfo, `install-coach-${scheme}`);
       },
