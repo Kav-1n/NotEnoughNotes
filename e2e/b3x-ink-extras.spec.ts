@@ -1,5 +1,6 @@
-import { expectNoAxeViolations } from './support/axe.ts';
-import { editorViewport, openEditor, openNotebook, strokeCount } from './support/editor.ts';
+import AxeBuilder from '@axe-core/playwright';
+import { NEN_AXE_TAGS } from './support/axe.ts';
+import { openEditor, openNotebook, strokeCount } from './support/editor.ts';
 import { fingerTap, palmContact } from './support/fingers.ts';
 import { setColorScheme, setReducedMotion, settleTransitions } from './support/media.ts';
 import { drawPenStroke } from './support/pen.ts';
@@ -7,6 +8,33 @@ import { shot } from './support/shot.ts';
 import { expect, test, type Locator, type Page } from './support/test.ts';
 
 type ModKey = 'Meta' | 'Control';
+
+interface ProbeLayer {
+  readonly layer: string;
+  readonly rgba: readonly [number, number, number, number];
+}
+
+interface ProbeResult {
+  readonly top: ProbeLayer | null;
+  readonly layers: readonly ProbeLayer[];
+}
+
+interface ViewportSnap {
+  readonly zoom: number;
+  readonly fitWidth: boolean;
+  readonly topPt: number;
+}
+
+interface PageSnap {
+  readonly pageId: string | null;
+  readonly index: number;
+  readonly count: number;
+}
+
+interface SelectionSnap {
+  readonly empty: boolean;
+  readonly strokeIds: readonly string[];
+}
 
 interface NenBridge {
   readonly __nen?: {
@@ -21,11 +49,12 @@ interface NenBridge {
         };
       };
     };
-    readonly engine?: {
-      getSnapshot(topic: string): unknown;
-    };
-    readonly page?: {
+    readonly editor?: {
       strokeIds(): string[];
+      probe(x: number, y: number): ProbeResult;
+      snapshot(topic: 'viewport'): ViewportSnap;
+      snapshot(topic: 'page'): PageSnap;
+      snapshot(topic: 'selection'): SelectionSnap;
     };
   };
 }
@@ -53,6 +82,40 @@ async function openDockPopover(page: Page): Promise<void> {
   await openMoreMenu(page);
   await page.getByRole('menuitem', { name: 'Toolbar dock' }).click();
   await expect(page.getByRole('dialog', { name: 'Toolbar dock' })).toBeVisible();
+}
+
+async function getStrokeIds(page: Page): Promise<string[]> {
+  return page.evaluate(() => (globalThis as unknown as NenBridge).__nen?.editor?.strokeIds() ?? []);
+}
+
+async function getSelectionStrokeIds(page: Page): Promise<string[]> {
+  return page.evaluate(() => [
+    ...((globalThis as unknown as NenBridge).__nen?.editor?.snapshot('selection').strokeIds ?? []),
+  ]);
+}
+
+async function getCameraSnapshot(
+  page: Page,
+): Promise<{ readonly viewport: ViewportSnap; readonly pageId: string | null }> {
+  return page.evaluate(() => {
+    const ed = (globalThis as unknown as NenBridge).__nen?.editor;
+    if (!ed) throw new Error('__nen.editor missing');
+    return {
+      viewport: ed.snapshot('viewport'),
+      pageId: ed.snapshot('page').pageId,
+    };
+  });
+}
+
+async function probePoint(page: Page, clientX: number, clientY: number): Promise<ProbeResult> {
+  return page.evaluate(
+    ({ x, y }) => {
+      const ed = (globalThis as unknown as NenBridge).__nen?.editor;
+      if (!ed) throw new Error('__nen.editor missing');
+      return ed.probe(x, y);
+    },
+    { x: clientX, y: clientY },
+  );
 }
 
 interface Rgba {
@@ -119,12 +182,51 @@ async function sampleCanvasPixel(
   );
 }
 
+/** Counts ink-dark pixels on the Zoom Box overview canvas (RGB luminance < 200 and alpha > 128). */
+async function countOverviewDarkPixels(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const doc = (
+      globalThis as unknown as { document: { querySelector(s: string): CanvasLike | null } }
+    ).document;
+    const c = doc.querySelector('[data-testid="zoom-box-overview"] canvas');
+    if (!c || c.width === 0 || c.height === 0) return 0;
+    const ctx = c.getContext('2d');
+    if (!ctx) return 0;
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let dark = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i] ?? 255;
+      const g = d[i + 1] ?? 255;
+      const b = d[i + 2] ?? 255;
+      const a = d[i + 3] ?? 0;
+      if (a > 128 && r + g + b < 540) dark += 1;
+    }
+    return dark;
+  });
+}
+
 async function readPercentStyle(locator: Locator, prop: 'left' | 'top'): Promise<number> {
   const val = await locator.evaluate((el, p) => {
     const s = (el as unknown as { style: Record<string, string> }).style[p] ?? '0';
     return Number.parseFloat(s);
   }, prop);
   return Number.isFinite(val) ? val : 0;
+}
+
+async function runAxe(
+  page: Page,
+  opts: { readonly include?: string; readonly exclude?: string } = {},
+): Promise<void> {
+  await settleTransitions(page, 2_000).catch(() => undefined);
+  let builder = new AxeBuilder({ page }).withTags([...NEN_AXE_TAGS]);
+  if (opts.include) builder = builder.include(opts.include);
+  if (opts.exclude) builder = builder.exclude(opts.exclude);
+  const results = await builder.analyze();
+  const formatted = results.violations.map((v) => {
+    const targets = v.nodes.map((n) => n.target.join(' ')).join(', ');
+    return `[${v.impact ?? 'unknown'}] ${v.id}: ${v.help} (targets: ${targets})`;
+  });
+  expect(formatted, `Axe violations:\n${formatted.join('\n')}`).toEqual([]);
 }
 
 async function assertNoToolbarOverlapWithOverview(page: Page): Promise<void> {
@@ -163,7 +265,6 @@ async function assertNoToolbarOverlapWithOverview(page: Page): Promise<void> {
     for (const child of Array.from(header.children)) {
       const r = child.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) continue;
-      // Only check top-edge bars (height < 160); vertical side docks sit beside the page
       if (r.height >= 160) continue;
       const hitX = r.right > o.left + 1 && r.left < o.right - 1;
       const hitY = r.bottom > o.top + 1 && r.top < o.bottom - 1;
@@ -174,7 +275,7 @@ async function assertNoToolbarOverlapWithOverview(page: Page): Promise<void> {
   expect(overlap).toBe(false);
 }
 
-test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, pressure/tilt grain, wet=committed, preset code 5', async ({
+test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, wet=committed, grain hole vs Ballpoint control, preset code 5', async ({
   page,
 }, testInfo) => {
   await openEditor(page);
@@ -193,55 +294,149 @@ test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, pressure
   await expect(pencilRadio).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('switch', { name: 'Auto (tilt/barrel roll)' })).toHaveCount(0);
 
+  // Pick 4 pt quick width so tilted Pencil shading produces visible grain holes in the body
+  const w4 = page.getByRole('button', { name: '4 pt', exact: true });
+  if (await w4.isVisible().catch(() => false)) {
+    await w4.click();
+  }
+
   // Save as preset 1 (tool code 5)
   await page.getByRole('button', { name: 'Save current', exact: true }).click();
   await shot(page, testInfo, 'pencil-popover-light');
   await page.keyboard.press('Escape');
 
-  // Draw a tilted Pencil stroke (shading grain) and verify committed pixels + grain holes (ruling 9)
   const box = await viewport.boundingBox();
   if (!box) throw new Error('viewport missing');
+
+  // R1 (Pencil wet equals committed): hold Pencil down after last move, sample wet layer via
+  // __nen.editor.probe(x, y), lift, and compare committed ink pixels at the same points.
+  // Tolerance: <= 16 per RGB channel (anti-aliasing / subpixel DPR rounding between wet & tile).
+  const WET_COMMIT_TOL = 16;
+  const wetSamples = await page.evaluate(
+    async ({ bx, by }) => {
+      const g = globalThis as unknown as {
+        document: { querySelector(s: string): EventTarget | null };
+        PointerEvent: new (type: string, init: Record<string, unknown>) => Event;
+        requestAnimationFrame(cb: () => void): number;
+        __nen?: NenBridge['__nen'];
+      };
+      const vp = g.document.querySelector('.viewport');
+      if (!vp || !g.__nen?.editor) throw new Error('viewport or __nen.editor missing');
+      const mk = (type: string, x: number, y: number, buttons: number) =>
+        new g.PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 51,
+          pointerType: 'pen',
+          isPrimary: true,
+          clientX: bx + x,
+          clientY: by + y,
+          pressure: 0.75,
+          tiltX: 55,
+          tiltY: 10,
+          buttons,
+        });
+      vp.dispatchEvent(mk('pointerdown', 160, 260, 1));
+      for (let x = 175; x <= 320; x += 15) {
+        vp.dispatchEvent(mk('pointermove', x, 260, 1));
+      }
+      await new Promise<void>((r) => g.requestAnimationFrame(() => g.requestAnimationFrame(r)));
+      const pts: { x: number; y: number; rgba: readonly [number, number, number, number] }[] = [];
+      for (let x = 190; x <= 290; x += 10) {
+        const res = g.__nen.editor.probe(bx + x, by + 260);
+        if (res.top?.layer === 'wet' && res.top.rgba[3] > 100) {
+          pts.push({ x: bx + x, y: by + 260, rgba: res.top.rgba });
+        }
+      }
+      vp.dispatchEvent(mk('pointerup', 320, 260, 0));
+      return pts;
+    },
+    { bx: box.x, by: box.y },
+  );
+  await expect.poll(() => strokeCount(page)).toBe(1);
+  expect(wetSamples.length).toBeGreaterThan(0);
+
+  for (const ws of wetSamples) {
+    await expect.poll(async () => (await probePoint(page, ws.x, ws.y)).top?.layer).toBe('ink');
+    const committed = (await probePoint(page, ws.x, ws.y)).top;
+    expect(committed).not.toBeNull();
+    if (committed) {
+      expect(Math.abs(committed.rgba[0] - ws.rgba[0])).toBeLessThanOrEqual(WET_COMMIT_TOL);
+      expect(Math.abs(committed.rgba[1] - ws.rgba[1])).toBeLessThanOrEqual(WET_COMMIT_TOL);
+      expect(Math.abs(committed.rgba[2] - ws.rgba[2])).toBeLessThanOrEqual(WET_COMMIT_TOL);
+    }
+  }
+
+  // R1 (Grain hole with Ballpoint control): sample paper beside stroke, then sample interior body
+  // away from ends. Paper-match tolerance: <= 16 per RGB channel against adjacent paper colour.
+  const PAPER_TOL = 16;
+  const paperProbe = await probePoint(page, box.x + 240, box.y + 210);
+  const paperRgb = paperProbe.top?.rgba ?? ([255, 255, 255, 255] as const);
+
+  const pencilBody = await page.evaluate(
+    ({ bx, by, paper, tol }) => {
+      const ed = (globalThis as unknown as NenBridge).__nen?.editor;
+      if (!ed) throw new Error('__nen.editor missing');
+      let inkCount = 0;
+      let paperHoleCount = 0;
+      for (let x = 190; x <= 290; x += 1) {
+        for (let dy = -3; dy <= 3; dy += 1) {
+          const top = ed.probe(bx + x, by + 260 + dy).top;
+          if (!top) continue;
+          const isPaper =
+            top.layer === 'base' ||
+            (Math.abs(top.rgba[0] - paper[0]) <= tol &&
+              Math.abs(top.rgba[1] - paper[1]) <= tol &&
+              Math.abs(top.rgba[2] - paper[2]) <= tol);
+          if (isPaper) paperHoleCount += 1;
+          else if (top.layer === 'ink') inkCount += 1;
+        }
+      }
+      return { inkCount, paperHoleCount };
+    },
+    { bx: box.x, by: box.y, paper: paperRgb, tol: PAPER_TOL },
+  );
+  expect(pencilBody.inkCount).toBeGreaterThan(pencilBody.paperHoleCount);
+  expect(pencilBody.paperHoleCount).toBeGreaterThan(0);
+
+  // Control: Ballpoint stroke at y = 340 has NO paper holes along its interior centreline
+  await penBtn.click();
+  await page.getByRole('radio', { name: 'Ballpoint' }).click();
+  await page.keyboard.press('Escape');
   await drawPenStroke(
     page,
     viewport,
     [
-      { x: 160, y: 260, pressure: 0.4, tiltX: 55, tiltY: 10 },
-      { x: 240, y: 260, pressure: 0.7, tiltX: 60, tiltY: 10 },
-      { x: 320, y: 260, pressure: 0.85, tiltX: 55, tiltY: 10 },
+      { x: 160, y: 340, pressure: 0.7 },
+      { x: 240, y: 340, pressure: 0.7 },
+      { x: 320, y: 340, pressure: 0.7 },
     ],
     { mode: 'synthetic' },
   );
-  await expect.poll(() => strokeCount(page)).toBe(1);
-
-  const grainStats = await page.evaluate(
-    ({ x0, y0 }) => {
-      const doc = (
-        globalThis as unknown as { document: { querySelectorAll(s: string): Iterable<CanvasLike> } }
-      ).document;
-      let inkPixels = 0;
-      let holePixels = 0;
-      for (const c of doc.querySelectorAll('.viewport canvas.tile.ink')) {
-        const r = c.getBoundingClientRect();
-        if (x0 >= r.left && x0 <= r.right && y0 >= r.top && y0 <= r.bottom && r.width > 0) {
-          const ctx = c.getContext('2d');
-          if (!ctx) continue;
-          const sx = Math.max(0, Math.floor(((x0 - r.left) / r.width) * c.width));
-          const sy = Math.max(0, Math.floor(((y0 - r.top) / r.height) * c.height) - 4);
-          const w = Math.min(80, c.width - sx);
-          const h = Math.min(9, c.height - sy);
-          const d = ctx.getImageData(sx, sy, w, h).data;
-          for (let i = 3; i < d.length; i += 4) {
-            if ((d[i] ?? 0) > 20) inkPixels += 1;
-            else holePixels += 1;
-          }
-        }
+  await expect.poll(() => strokeCount(page)).toBe(2);
+  const ballpointCentre = await page.evaluate(
+    ({ bx, by, paper, tol }) => {
+      const ed = (globalThis as unknown as NenBridge).__nen?.editor;
+      if (!ed) throw new Error('__nen.editor missing');
+      let inkCount = 0;
+      let paperHoleCount = 0;
+      for (let x = 190; x <= 290; x += 4) {
+        const top = ed.probe(bx + x, by + 340).top;
+        if (!top) continue;
+        const isPaper =
+          top.layer === 'base' ||
+          (Math.abs(top.rgba[0] - paper[0]) <= tol &&
+            Math.abs(top.rgba[1] - paper[1]) <= tol &&
+            Math.abs(top.rgba[2] - paper[2]) <= tol);
+        if (isPaper) paperHoleCount += 1;
+        else if (top.layer === 'ink') inkCount += 1;
       }
-      return { inkPixels, holePixels };
+      return { inkCount, paperHoleCount };
     },
-    { x0: box.x + 200, y0: box.y + 260 },
+    { bx: box.x, by: box.y, paper: paperRgb, tol: PAPER_TOL },
   );
-  expect(grainStats.inkPixels).toBeGreaterThan(0);
-  expect(grainStats.holePixels).toBeGreaterThan(0);
+  expect(ballpointCentre.inkCount).toBeGreaterThan(10);
+  expect(ballpointCentre.paperHoleCount).toBe(0);
 
   // Switch to Eraser, then apply Preset 1 (code 5) and verify Pencil is active
   await page.locator('#nen-main').focus();
@@ -251,7 +446,7 @@ test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, pressure
   await expect(page.getByRole('radio', { name: 'Pencil' })).toHaveAttribute('aria-checked', 'true');
 });
 
-test('[INK-7] Study Tape: draw opaque strip, tap toggle, Reveal/Hide All + Undo, ink pixels unchanged, reload & 2nd tab reveal state', async ({
+test('[INK-7] Study Tape: options shots (light/dark), draw opaque strip, tap toggle, Reveal/Hide All + Undo, ink pixels compared, reload & 2nd tab reveal state', async ({
   page,
   context,
 }, testInfo) => {
@@ -259,7 +454,7 @@ test('[INK-7] Study Tape: draw opaque strip, tap toggle, Reveal/Hide All + Undo,
   const mod = await keymapMod(page);
   const viewport = page.locator('.viewport');
 
-  // Draw an ink stroke first
+  // Draw an ink stroke first and record its RGB before tape covers it (R1 Reveal check)
   await drawPenStroke(
     page,
     viewport,
@@ -276,14 +471,21 @@ test('[INK-7] Study Tape: draw opaque strip, tap toggle, Reveal/Hide All + Undo,
   const inkBeforeTape = await sampleCanvasPixel(page, box.x + 270, box.y + 280);
   expect(inkBeforeTape?.a).toBeGreaterThan(100);
 
-  // Select Study Tape from More menu, capture tape options popover screenshot, draw opaque strip
+  // Ruling 4 (n7): open Study Tape options as a user does (More -> Study Tape to select,
+  // then More -> Study Tape again while active to open the options panel), assert visible with no `if`,
+  // and take light & dark shots.
   await selectMoreItem(page, 'Study Tape');
-  const tapeBtn = page.getByRole('button', { name: 'Study Tape', exact: true }).first();
-  if (await tapeBtn.isVisible().catch(() => false)) {
-    await tapeBtn.click();
-    await shot(page, testInfo, 'tape-options-light');
-    await page.keyboard.press('Escape');
-  }
+  await selectMoreItem(page, 'Study Tape');
+  const tapeDialog = page.getByRole('dialog', { name: 'Study Tape' });
+  await expect(tapeDialog).toBeVisible();
+  await expect(tapeDialog.getByText('Tap a strip to reveal or hide it.')).toBeVisible();
+  await shot(page, testInfo, 'tape-options-light');
+  await setColorScheme(page, 'dark');
+  await settleTransitions(page);
+  await shot(page, testInfo, 'tape-options-dark');
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
+  await page.keyboard.press('Escape');
 
   await drawPenStroke(
     page,
@@ -309,9 +511,19 @@ test('[INK-7] Study Tape: draw opaque strip, tap toggle, Reveal/Hide All + Undo,
   await expect
     .poll(async () => (await sampleCanvasPixel(page, box.x + 270, box.y + 272))?.a ?? 255)
     .toBeLessThan(200);
-  // Ink pixels under the strip remain visible/present after reveal
+
+  // R1 (Reveal): compare ink pixel after reveal against inkBeforeTape.
+  // Tolerance: <= 64 per RGB channel (revealed strip composites #7151B8 at alpha 0x4D = 30.2%
+  // over obsidian #191820 ink, shifting B by ~46, R by ~26, G by ~17) and alpha >= 200.
+  const REVEAL_INK_TOL = 64;
   const inkAfterReveal = await sampleCanvasPixel(page, box.x + 270, box.y + 280);
-  expect(inkAfterReveal?.a).toBeGreaterThan(100);
+  expect(inkAfterReveal).not.toBeNull();
+  if (inkBeforeTape && inkAfterReveal) {
+    expect(inkAfterReveal.a).toBeGreaterThan(200);
+    expect(Math.abs(inkAfterReveal.r - inkBeforeTape.r)).toBeLessThanOrEqual(REVEAL_INK_TOL);
+    expect(Math.abs(inkAfterReveal.g - inkBeforeTape.g)).toBeLessThanOrEqual(REVEAL_INK_TOL);
+    expect(Math.abs(inkAfterReveal.b - inkBeforeTape.b)).toBeLessThanOrEqual(REVEAL_INK_TOL);
+  }
   await shot(page, testInfo, 'tape-revealed-light');
 
   // More -> Hide all tape (one undo restores revealed)
@@ -367,14 +579,14 @@ test('[INK-7] Study Tape: draw opaque strip, tap toggle, Reveal/Hide All + Undo,
   await tab2.close();
 });
 
-test('[INK-7] Study Tape: stroke & precise erase started outside strip protect ink; lasso Study Tape & Handwriting filters', async ({
+test('[INK-7] Study Tape: stroke & precise erase preserve ink id while removing strip id; lasso Study Tape & Handwriting filters select exact ids', async ({
   page,
 }) => {
   await openEditor(page);
   const mod = await keymapMod(page);
   const viewport = page.locator('.viewport');
 
-  // Draw ink stroke, then covered Study Tape strip over it
+  // Draw ink stroke, record its exact id
   await drawPenStroke(
     page,
     viewport,
@@ -385,7 +597,10 @@ test('[INK-7] Study Tape: stroke & precise erase started outside strip protect i
     { mode: 'synthetic' },
   );
   await expect.poll(() => strokeCount(page)).toBe(1);
+  const [inkId] = await getStrokeIds(page);
+  expect(inkId).toBeTruthy();
 
+  // Draw covered Study Tape strip over it, record its exact id
   await selectMoreItem(page, 'Study Tape');
   await drawPenStroke(
     page,
@@ -397,8 +612,11 @@ test('[INK-7] Study Tape: stroke & precise erase started outside strip protect i
     { mode: 'synthetic' },
   );
   await expect.poll(() => strokeCount(page)).toBe(2);
+  const idsWithTape = await getStrokeIds(page);
+  const tapeId = idsWithTape.find((id) => id !== inkId);
+  expect(tapeId).toBeTruthy();
 
-  // Stroke eraser started OUTSIDE the strip (y = 320 -> y = 260) erases the strip, NOT the hidden ink
+  // R1 (Erase): Stroke eraser started OUTSIDE the strip removes tapeId and keeps exact inkId
   await page.locator('#nen-main').focus();
   await page.keyboard.press('e');
   await drawPenStroke(
@@ -412,13 +630,13 @@ test('[INK-7] Study Tape: stroke & precise erase started outside strip protect i
     ],
     { mode: 'synthetic' },
   );
-  await expect.poll(() => strokeCount(page)).toBe(1);
+  await expect.poll(() => getStrokeIds(page)).toEqual([inkId]);
 
   // Undo restores the tape strip
   await page.keyboard.press(`${mod}+z`);
   await expect.poll(() => strokeCount(page)).toBe(2);
 
-  // Switch eraser to Precise mode, scrub from outside across the strip -> strip cut, ink survives
+  // R1 (Erase): Precise eraser started outside cuts tapeId (tapeId gone) and keeps exact inkId
   const eraserBtn = page.getByRole('button', { name: 'Eraser', exact: true }).first();
   if ((await eraserBtn.getAttribute('aria-pressed')) !== 'true') {
     await eraserBtn.click();
@@ -427,8 +645,6 @@ test('[INK-7] Study Tape: stroke & precise erase started outside strip protect i
   await page.getByRole('radio', { name: 'Precise' }).click();
   await page.keyboard.press('Escape');
 
-  const box = await viewport.boundingBox();
-  if (!box) throw new Error('viewport missing');
   await drawPenStroke(
     page,
     viewport,
@@ -440,36 +656,62 @@ test('[INK-7] Study Tape: stroke & precise erase started outside strip protect i
     ],
     { mode: 'synthetic' },
   );
-  // Ink pixel at (270, 280) is still present (uncut), and Undo restores 2 strokes
+  if (!inkId || !tapeId) throw new Error('expected inkId and tapeId');
   await expect
-    .poll(async () => (await sampleCanvasPixel(page, box.x + 270, box.y + 280))?.a ?? 0)
-    .toBeGreaterThan(100);
+    .poll(async () => {
+      const ids = await getStrokeIds(page);
+      return ids.includes(inkId) && !ids.includes(tapeId);
+    })
+    .toBe(true);
   await page.locator('#nen-main').focus();
   await page.keyboard.press(`${mod}+z`);
   await expect.poll(() => strokeCount(page)).toBe(2);
 
-  // Lasso options: Study Tape off excludes tape; Handwriting off keeps tape (ruling 9)
+  // R1 (Lasso filters): draw a real lasso loop around both strokes and verify selected ids via __nen
+  const lassoLoop = [
+    { x: 130, y: 230, pressure: 0.5 },
+    { x: 410, y: 230, pressure: 0.5 },
+    { x: 410, y: 330, pressure: 0.5 },
+    { x: 130, y: 330, pressure: 0.5 },
+    { x: 130, y: 230, pressure: 0.5 },
+  ];
+
+  // Study Tape off, Handwriting on -> selects inkId only (NOT tapeId)
   const lassoBtn = page.getByRole('button', { name: 'Lasso', exact: true }).first();
   await lassoBtn.click();
   await lassoBtn.click();
   const studyTapeSwitch = page.getByRole('switch', { name: 'Study Tape' });
   const handwritingSwitch = page.getByRole('switch', { name: 'Handwriting' });
-  await expect(studyTapeSwitch).toBeVisible();
   await expect(studyTapeSwitch).toHaveAttribute('aria-checked', 'true');
   await studyTapeSwitch.click();
   await expect(studyTapeSwitch).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+
+  await drawPenStroke(page, viewport, lassoLoop, { mode: 'synthetic' });
+  await expect.poll(() => getSelectionStrokeIds(page)).toEqual([inkId]);
+
+  // Clear selection, turn Study Tape on and Handwriting off -> selects tapeId only (NOT inkId)
+  await page.keyboard.press('Escape');
+  await expect.poll(() => getSelectionStrokeIds(page)).toEqual([]);
+
+  await lassoBtn.click();
   await studyTapeSwitch.click();
   await expect(studyTapeSwitch).toHaveAttribute('aria-checked', 'true');
   await handwritingSwitch.click();
   await expect(handwritingSwitch).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+
+  await drawPenStroke(page, viewport, lassoLoop, { mode: 'synthetic' });
+  await expect.poll(() => getSelectionStrokeIds(page)).toEqual([tapeId]);
 });
 
-test('[INK-8] Zoom Box: focus, frame stability, palm + auto-advance, Enter on focused controls, Previous line, Return across pages, Close exact restore', async ({
+test('[INK-8] Zoom Box: focus, Tab + Enter on controls (n6), frame stability, palm + auto-advance, Return twice & across pages, Close exact CameraState, Tab 2 overview redraw & contact gate, axe', async ({
   page,
+  context,
 }, testInfo) => {
-  await openNotebook(page, 2);
+  const { notebookId, pageIds } = await openNotebook(page, 2);
   const viewport = page.locator('.viewport');
-  const beforeCam = await editorViewport(page);
+  const beforeCam = await getCameraSnapshot(page);
   const beforeBox = await viewport.boundingBox();
   if (!beforeBox) throw new Error('viewport missing');
 
@@ -477,6 +719,19 @@ test('[INK-8] Zoom Box: focus, frame stability, palm + auto-advance, Enter on fo
   await selectMoreItem(page, 'Zoom box');
   const pane = page.getByTestId('zoom-box-pane');
   const frame = page.getByTestId('zoom-box-frame');
+  await expect(pane).toBeVisible();
+  await expect(frame).toBeVisible();
+  await expect(pane).toBeFocused();
+
+  // R1 (Close exact CameraState when last frame is inside viewport): close immediately and compare
+  // every CameraState field via __nen.editor.snapshot
+  await page.getByRole('button', { name: 'Close zoom box', exact: true }).click();
+  await expect(pane).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'More options', exact: true })).toBeFocused();
+  await expect.poll(() => getCameraSnapshot(page)).toEqual(beforeCam);
+
+  // Reopen Zoom Box for the rest of the checks
+  await selectMoreItem(page, 'Zoom box');
   await expect(pane).toBeVisible();
   await expect(frame).toBeVisible();
   await expect(pane).toBeFocused();
@@ -516,7 +771,6 @@ test('[INK-8] Zoom Box: focus, frame stability, palm + auto-advance, Enter on fo
     { mode: 'synthetic' },
   );
   await expect.poll(() => strokeCount(page)).toBe(1);
-  // Pixel check that the stroke landed in the strip
   await expect
     .poll(
       async () =>
@@ -539,7 +793,16 @@ test('[INK-8] Zoom Box: focus, frame stability, palm + auto-advance, Enter on fo
   await expect.poll(() => strokeCount(page)).toBe(2);
   await expect.poll(() => readPercentStyle(frame, 'left')).toBeGreaterThan(frameLeftBefore);
 
-  // Ruling 4: Enter on focused pane controls runs their own action, NOT New line
+  // Ruling 5 (n6) & Ruling 4: reach Move frame left by pressing Tab from the focused pane <section>,
+  // assert focus, and press Enter -> Move frame left runs (NOT New line)
+  const moveLeftBtn = pane.getByRole('button', { name: 'Move frame left', exact: true });
+  const leftBeforeBack = await readPercentStyle(frame, 'left');
+  await pane.focus();
+  await page.keyboard.press('Tab');
+  await expect(moveLeftBtn).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => readPercentStyle(frame, 'left')).toBeLessThan(leftBeforeBack);
+
   const topBeforeWidgetEnter = await readPercentStyle(frame, 'top');
   const zoomInBtn = pane.getByRole('button', { name: 'Zoom in', exact: true });
   await zoomInBtn.focus();
@@ -554,43 +817,137 @@ test('[INK-8] Zoom Box: focus, frame stability, palm + auto-advance, Enter on fo
   await page.keyboard.press('Enter');
   await expect(autoSwitch).toHaveAttribute('aria-checked', 'true');
 
-  const moveLeftBtn = pane.getByRole('button', { name: 'Move frame left', exact: true });
-  const leftBeforeBack = await readPercentStyle(frame, 'left');
-  await moveLeftBtn.focus();
-  await page.keyboard.press('Enter');
-  await expect.poll(() => readPercentStyle(frame, 'left')).toBeLessThan(leftBeforeBack);
-
-  // Tap Zoom in with pointer, write a stroke, press Enter -> New line runs (ruling 4)
+  // Tap Zoom in with pointer, press Enter -> New line runs (ruling 4)
   await zoomInBtn.click();
   await expect(pane).toContainText('350%');
-  const topBeforeReturn = await readPercentStyle(frame, 'top');
+  const top0 = await readPercentStyle(frame, 'top');
   await page.keyboard.press('Enter');
-  await expect.poll(() => readPercentStyle(frame, 'top')).toBeGreaterThan(topBeforeReturn);
+  await expect.poll(() => readPercentStyle(frame, 'top')).toBeGreaterThan(top0);
+  const top1 = await readPercentStyle(frame, 'top');
+
+  // R1 (Return twice): second Enter moves down one more line
+  await page.keyboard.press('Enter');
+  await expect.poll(() => readPercentStyle(frame, 'top')).toBeGreaterThan(top1);
+  const top2 = await readPercentStyle(frame, 'top');
 
   // Previous line button moves back up (ruling 17)
-  const topAfterReturn1 = await readPercentStyle(frame, 'top');
   const prevLineBtn = pane.getByRole('button', { name: 'Previous line', exact: true });
   await expect(prevLineBtn).toBeEnabled();
   await prevLineBtn.click();
-  await expect.poll(() => readPercentStyle(frame, 'top')).toBeLessThan(topAfterReturn1);
+  await expect.poll(() => readPercentStyle(frame, 'top')).toBeLessThan(top2);
 
-  // Return twice (and across page break)
-  await pane.focus();
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Enter');
-
-  // B4's 2-page indicator pill ("1 / 2" vs aria-label "1 of 2, page navigator") triggers
-  // label-content-name-mismatch on multi-page notebooks; full-page axe with zero disabled rules
-  // also runs on the 1-page Zoom Box test below in both light and dark themes.
-  await expectNoAxeViolations(page, { disableRules: ['label-content-name-mismatch'] });
+  // R1 (Axe): pane-scoped with nothing disabled AND full-page excluding only B4's page-indicator-wrap
+  // (KNOWN_ISSUES B4PILL: the zoom suffix "1 of 2 · 350%" mismatches "1 of 2, page navigator").
+  await runAxe(page, { include: '[data-testid="zoom-box-pane"]' });
+  await runAxe(page, { exclude: '[data-testid="page-indicator-wrap"]' });
   await shot(page, testInfo, 'zoombox-light');
 
-  // Dark theme + axe
   await setColorScheme(page, 'dark');
   await settleTransitions(page);
-  await expectNoAxeViolations(page, { disableRules: ['label-content-name-mismatch'] });
+  await runAxe(page, { include: '[data-testid="zoom-box-pane"]' });
+  await runAxe(page, { exclude: '[data-testid="page-indicator-wrap"]' });
   await shot(page, testInfo, 'zoombox-dark');
   await setColorScheme(page, 'light');
+  await settleTransitions(page);
+
+  // R1 (Tab 2 overview redraw & contact gate): draw in tab 2 -> tab 1 overview redraws;
+  // hold a pointer down on tab 1's page while tab 2 draws -> no redraw while held, one redraw after lift.
+  const tab2 = await context.newPage();
+  await tab2.goto(`./#/n/${encodeURIComponent(notebookId)}`);
+  await expect(tab2.locator('.viewport canvas.tile.ink').first()).toBeVisible();
+  const darkBeforeTab2 = await countOverviewDarkPixels(page);
+  await drawPenStroke(
+    tab2,
+    tab2.locator('.viewport'),
+    [
+      { x: 100, y: 380, pressure: 0.9 },
+      { x: 350, y: 380, pressure: 0.9 },
+      { x: 500, y: 380, pressure: 0.9 },
+    ],
+    { mode: 'synthetic' },
+  );
+  await expect.poll(() => countOverviewDarkPixels(page)).toBeGreaterThan(darkBeforeTab2);
+  const darkAfterFirstRemote = await countOverviewDarkPixels(page);
+
+  // Hold a pen pointer down on tab 1's viewport while tab 2 draws another stroke
+  await page.evaluate(
+    ({ x, y }) => {
+      const g = globalThis as unknown as {
+        document: { querySelector(s: string): EventTarget | null };
+        PointerEvent: new (type: string, init: Record<string, unknown>) => Event;
+      };
+      g.document.querySelector('.viewport')?.dispatchEvent(
+        new g.PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 88,
+          pointerType: 'pen',
+          isPrimary: true,
+          clientX: x,
+          clientY: y,
+          pressure: 0.5,
+          buttons: 1,
+        }),
+      );
+    },
+    { x: openBox.x + 60, y: openBox.y + 60 },
+  );
+  await drawPenStroke(
+    tab2,
+    tab2.locator('.viewport'),
+    [
+      { x: 100, y: 480, pressure: 0.9 },
+      { x: 350, y: 480, pressure: 0.9 },
+      { x: 500, y: 480, pressure: 0.9 },
+    ],
+    { mode: 'synthetic' },
+  );
+  await page.waitForTimeout(300);
+  // While held, overview did NOT redraw
+  expect(await countOverviewDarkPixels(page)).toBe(darkAfterFirstRemote);
+
+  // Lift pointer on tab 1 -> deferred overview redraw runs
+  await page.evaluate(
+    ({ x, y }) => {
+      const g = globalThis as unknown as {
+        document: { querySelector(s: string): EventTarget | null };
+        PointerEvent: new (type: string, init: Record<string, unknown>) => Event;
+      };
+      g.document.querySelector('.viewport')?.dispatchEvent(
+        new g.PointerEvent('pointerup', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 88,
+          pointerType: 'pen',
+          isPrimary: true,
+          clientX: x,
+          clientY: y,
+          pressure: 0,
+          buttons: 0,
+        }),
+      );
+    },
+    { x: openBox.x + 60, y: openBox.y + 60 },
+  );
+  await expect.poll(() => countOverviewDarkPixels(page)).toBeGreaterThan(darkAfterFirstRemote);
+  await tab2.close();
+
+  // R1 (Return across page break): press Enter in a bounded loop until frame leaves page 1
+  // and lands on page 2 at its first line
+  await page.bringToFront();
+  await pane.focus();
+  let onPage2 = false;
+  for (let i = 0; i < 16; i++) {
+    const snap = await getCameraSnapshot(page);
+    if (snap.pageId === pageIds[1]) {
+      onPage2 = true;
+      break;
+    }
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(80);
+  }
+  expect(onPage2).toBe(true);
+  await expect.poll(() => readPercentStyle(frame, 'top')).toBeLessThan(5);
 
   // Focus Close button and press Enter -> Close runs (ruling 4) and returns focus to More options (ruling 17)
   const closeBtn = pane.getByRole('button', { name: 'Close zoom box', exact: true });
@@ -598,9 +955,6 @@ test('[INK-8] Zoom Box: focus, frame stability, palm + auto-advance, Enter on fo
   await page.keyboard.press('Enter');
   await expect(pane).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'More options', exact: true })).toBeFocused();
-  await expect
-    .poll(async () => Math.abs(((await editorViewport(page))?.zoom ?? 0) - (beforeCam?.zoom ?? 0)))
-    .toBeLessThan(0.05);
 });
 
 test('[INK-8] @layout Zoom Box at 320 / 507 / 1024 / 1366, 44 pt targets, toolbar clearance, docks, focus puck, and reduced motion', async ({
@@ -609,22 +963,33 @@ test('[INK-8] @layout Zoom Box at 320 / 507 / 1024 / 1366, 44 pt targets, toolba
   await setReducedMotion(page, 'reduce');
   await openEditor(page);
 
-  // Verify reduced motion is active by its effect (ruling 9)
-  const reduced = await page.evaluate(
-    () =>
-      (
-        globalThis as unknown as {
-          matchMedia(q: string): { matches: boolean };
-        }
-      ).matchMedia('(prefers-reduced-motion: reduce)').matches,
-  );
-  expect(reduced).toBe(true);
-
   await selectMoreItem(page, 'Zoom box');
   const pane = page.getByTestId('zoom-box-pane');
   await expect(pane).toBeVisible();
 
-  // Check 320, 507, 1024, 1366 pt widths + landscape 1180x820 + portrait 820x1180
+  // R1 (Reduced motion): B3x defines no animation or transition; assert getAnimations({ subtree: true })
+  // is empty on the open Zoom Box pane and Study Tape options to guard future animations.
+  const paneAnimations = await pane.evaluate(
+    (el) =>
+      (el as unknown as { getAnimations(o: { subtree: boolean }): unknown[] }).getAnimations({
+        subtree: true,
+      }).length,
+  );
+  expect(paneAnimations).toBe(0);
+
+  await selectMoreItem(page, 'Study Tape');
+  await selectMoreItem(page, 'Study Tape');
+  const tapeDialog = page.getByRole('dialog', { name: 'Study Tape' });
+  await expect(tapeDialog).toBeVisible();
+  const tapeAnimations = await tapeDialog.evaluate(
+    (el) =>
+      (el as unknown as { getAnimations(o: { subtree: boolean }): unknown[] }).getAnimations({
+        subtree: true,
+      }).length,
+  );
+  expect(tapeAnimations).toBe(0);
+  await page.keyboard.press('Escape');
+
   const sizes: readonly {
     readonly width: number;
     readonly height: number;
@@ -644,13 +1009,11 @@ test('[INK-8] @layout Zoom Box at 320 / 507 / 1024 / 1366, 44 pt targets, toolba
     await expect(pane).toBeVisible();
     await expect(pane.getByRole('button', { name: 'Close zoom box', exact: true })).toBeVisible();
     await expect(pane.getByRole('button', { name: 'Previous line', exact: true })).toBeVisible();
-    // Auto-advance label stays visible at every width including 320 pt (ruling 15)
     const autoLabel = pane.getByText('Auto-advance', { exact: true });
     await expect(autoLabel).toBeVisible();
     const autoBox = await autoLabel.boundingBox();
     expect(autoBox?.width ?? 0).toBeGreaterThan(20);
 
-    // Every button & switch in the pane meets 44x44 pt minimum touch targets (ruling 9)
     const controls = pane.locator('button, [role="switch"]');
     const count = await controls.count();
     for (let i = 0; i < count; i++) {
@@ -659,10 +1022,8 @@ test('[INK-8] @layout Zoom Box at 320 / 507 / 1024 / 1366, 44 pt targets, toolba
       expect(cBox?.height ?? 0).toBeGreaterThanOrEqual(43.5);
     }
 
-    // Zero toolbar intersection with overview (ruling 11)
     await assertNoToolbarOverlapWithOverview(page);
 
-    // Zero horizontal overflow
     const overflow = await page.evaluate(() => {
       const g = globalThis as unknown as {
         document: { documentElement: { scrollWidth: number } };
@@ -677,7 +1038,11 @@ test('[INK-8] @layout Zoom Box at 320 / 507 / 1024 / 1366, 44 pt targets, toolba
   // At 320 pt: check Pencil segment inside Pen options popover (ruling 9)
   await page.setViewportSize({ width: 320, height: 820 });
   await settleTransitions(page);
-  await page.getByRole('button', { name: 'Pen', exact: true }).first().click();
+  const penBtn320 = page.getByRole('button', { name: 'Pen', exact: true }).first();
+  if ((await penBtn320.getAttribute('aria-pressed')) !== 'true') {
+    await penBtn320.click();
+  }
+  await penBtn320.click();
   const dialog = page.getByRole('dialog', { name: 'Pen options' });
   await expect(dialog).toBeVisible();
   const pencilRadio = dialog.getByRole('radio', { name: 'Pencil' });
