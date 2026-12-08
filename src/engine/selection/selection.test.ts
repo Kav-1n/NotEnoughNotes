@@ -133,6 +133,17 @@ describe('lasso selection (D3, thresholds)', () => {
         .strokeIds,
     ).toEqual([]);
   });
+
+  it('sets filtersActive when Study Tape filter is off (B3x ruling 6)', () => {
+    const { env } = makeEnv();
+    const sel = createSelection(env).selection;
+    const ctrl = controllerFor(sel);
+    expect(sel.get().filtersActive).toBe(false);
+    ctrl?.setFilters({ ...DEFAULT_LASSO_FILTERS, studyTape: false });
+    expect(sel.get().filtersActive).toBe(true);
+    ctrl?.setFilters({ ...DEFAULT_LASSO_FILTERS, studyTape: true });
+    expect(sel.get().filtersActive).toBe(false);
+  });
 });
 
 describe('selection state, claims and ops', () => {

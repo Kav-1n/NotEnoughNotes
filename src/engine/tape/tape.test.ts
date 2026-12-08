@@ -328,9 +328,11 @@ describe('[INK-7] Page tape helpers, history undo and D3 safety', () => {
     expect(toggleTapeOnPage(page, 'pen1').toggled).toBe(false);
     expect(toggleTapeOnPage(page, 'bad1').toggled).toBe(false);
 
-    // Toggle t1 -> revealed in one history.run
+    // Toggle t1 -> revealed in one history.run, keeping the exact same stroke id (M-a)
+    const idsBeforeToggle = page.strokeIds();
     const r1 = history.run('Reveal or hide tape', {}, () => toggleTapeOnPage(page, 't1'));
     expect(r1).toEqual({ toggled: true, revealed: true });
+    expect(page.strokeIds()).toEqual(idsBeforeToggle);
     expect(pageHasTapeInState(page, true)).toBe(true);
     expect(pageHasTapeInState(page, false)).toBe(true);
 
@@ -475,7 +477,8 @@ describe('[INK-7] Page tape helpers, history undo and D3 safety', () => {
       expect(isTapeRevealed(decoded.stroke)).toBe(false);
     }
 
-    // Palm cancel (E3) rolls back without committing
+    // Palm cancel (E3) rolls back without committing (nit 20: clear spy first)
+    wetClear.mockClear();
     tool.onPointerDown({
       pointerId: 2,
       pointerType: 'pen',
@@ -508,37 +511,373 @@ describe('[INK-7] Page tape helpers, history undo and D3 safety', () => {
       'palm',
     );
     expect(committed).toHaveLength(1);
-    expect(wetClear).toHaveBeenCalled();
+    expect(wetClear).toHaveBeenCalledTimes(1);
 
-    // Read-only disables extension actions (D4)
+    // Lost capture (E2) rolls back cleanly without committing
+    wetClear.mockClear();
+    tool.onPointerDown({
+      pointerId: 3,
+      pointerType: 'pen',
+      pageId: 'p1',
+      at: { x: 10, y: 140 },
+      client: { x: 10, y: 140 },
+      samples: [pt(10, 140, 50)],
+      predicted: [],
+      t: 50,
+      buttons: 1,
+      twistSeen: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    tool.onPointerCancel(
+      {
+        pointerId: 3,
+        pointerType: 'pen',
+        pageId: 'p1',
+        at: { x: 40, y: 140 },
+        client: { x: 40, y: 140 },
+        samples: [],
+        predicted: [],
+        t: 60,
+        buttons: 0,
+        twistSeen: false,
+        shiftKey: false,
+        altKey: false,
+      },
+      'lostcapture',
+    );
+    expect(committed).toHaveLength(1);
+    expect(wetClear).toHaveBeenCalledTimes(1);
+
+    // Read-only (M-e2): no wet ink and no pages.edit call
     readOnly = true;
+    wetDraw.mockClear();
+    tool.onPointerDown({
+      pointerId: 4,
+      pointerType: 'pen',
+      pageId: 'p1',
+      at: { x: 10, y: 180 },
+      client: { x: 10, y: 180 },
+      samples: [pt(10, 180, 70)],
+      predicted: [],
+      t: 70,
+      buttons: 1,
+      twistSeen: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    tool.onPointerMove({
+      pointerId: 4,
+      pointerType: 'pen',
+      pageId: 'p1',
+      at: { x: 80, y: 180 },
+      client: { x: 80, y: 180 },
+      samples: [pt(80, 180, 80)],
+      predicted: [],
+      t: 80,
+      buttons: 1,
+      twistSeen: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    tool.onPointerUp({
+      pointerId: 4,
+      pointerType: 'pen',
+      pageId: 'p1',
+      at: { x: 80, y: 180 },
+      client: { x: 80, y: 180 },
+      samples: [],
+      predicted: [],
+      t: 90,
+      buttons: 0,
+      twistSeen: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    expect(wetDraw).not.toHaveBeenCalled();
+    expect(committed).toHaveLength(1);
+
+    // Hover & deactivate paths
+    readOnly = false;
+    tool.onHover?.({
+      pointerId: 5,
+      pointerType: 'pen',
+      pageId: 'p1',
+      at: { x: 40, y: 40 },
+      client: { x: 40, y: 40 },
+      samples: [],
+      predicted: [],
+      t: 100,
+      buttons: 0,
+      twistSeen: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    expect(tool.cursor().hoverRadiusPt).toBe(12);
+    tool.deactivate();
+    expect(TAPE_ID).toBe('tape');
+  });
+
+  it('ruling 6 (M-b1, M-b2, E1, nit 23) & ruling 14: real extension and tool taps undo in one step, honour zoom slop, announce once, and read-only gates all actions', async () => {
+    const docs = createMemoryDocs();
+    const kit = createModelKit(docs, createFakeClock());
+    const history = createNotebookHistory({ docs, origins: kit.model.origins });
+    const pageId = 'p1';
+    const pages = createPageDocs({
+      docs,
+      model: kit.model,
+      history,
+      onOpened: vi.fn(),
+      onClosing: vi.fn(),
+    });
+    pages.setWanted([pageId]);
+    const page = await pages.opened(pageId);
+    if (page === null) throw new Error('expected page');
+    page.ensureMeta({ notebookId: 'nb1' }, 'seed');
+
+    const index = createStrokeIndex();
+    const syncIndex = () => {
+      index.clear();
+      for (const id of page.strokeIds()) {
+        const bytes = page.stroke(id);
+        if (bytes !== null) index.upsert(id, bytes);
+      }
+    };
+    page.observe(() => {
+      syncIndex();
+    });
+
+    const covered = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100));
+    const revealed = withTapeRevealed(
+      makeStroke(TOOL.tape, '#0E7278FF', 24, horizontalLine(180)),
+      true,
+    );
+    page.setStroke('t-cov', encodeStroke(covered), 'seed');
+    page.setStroke('t-rev', encodeStroke(revealed), 'seed');
+    syncIndex();
+
+    let readOnly = false;
+    let activeTool = 'ballpoint';
+    let zoom = 1;
+    const announce = vi.fn();
     const actions = createActionRegistry({ strict: true });
+    const fakeEngine = {
+      getSnapshot: () => ({ readOnly }),
+      subscribe: () => () => undefined,
+    };
+
+    const pagesApi = {
+      currentId: () => pageId,
+      page: (id: string) => (id === pageId ? page : null),
+      pageAt: (pt: Point) => ({ pageId, at: pt }),
+      subscribe: () => () => undefined,
+      edit: <T>(id: string, label: string, fn: (p: typeof page) => T) => {
+        if (readOnly || id !== pageId) return null;
+        return { value: history.run(label, {}, () => fn(page)) };
+      },
+    };
+    const hitApi = {
+      strokesAt: (_pid: string, at: Point, tol: number) => index.strokesAt(at, tol),
+      stroke: (_pid: string, id: string) => index.get(id)?.data ?? null,
+    };
+
     const ext = createTapeExtension({
       actions,
-      tools: { activeId: () => PENCIL_ID, select: () => true },
-      engine: {
-        getSnapshot: () => ({ readOnly }),
-        subscribe: () => () => undefined,
+      tools: {
+        activeId: () => activeTool,
+        select: (id: string) => {
+          activeTool = id;
+          return true;
+        },
       },
-      pages: {
-        currentId: () => 'p1',
-        page: () => null,
-        pageAt: () => null,
-        subscribe: () => () => undefined,
+      engine: fakeEngine,
+      pages: pagesApi,
+      hit: hitApi,
+      strings: {
+        pencil: 'Pencil',
+        tape: 'Study Tape',
+        tapeToggle: 'Reveal or hide tape',
+        tapeRevealAll: 'Reveal all tape',
+        tapeHideAll: 'Hide all tape',
+        tapeRevealed: 'Tape revealed',
+        tapeHidden: 'Tape hidden',
       },
-      hit: { strokesAt: () => [], stroke: () => null },
-      strings: {},
-      announce: vi.fn(),
+      announce,
     } as unknown as Parameters<typeof createTapeExtension>[0]);
 
-    const ctx = { screen: 'editor', source: 'toolbar' } as const;
-    expect(actions.get('tool.select:pencil')?.enabled(ctx)).toBe(false);
-    expect(actions.get('tool.select:tape')?.enabled(ctx)).toBe(false);
-    expect(actions.get('tape.toggleAt')?.enabled(ctx)).toBe(false);
-    expect(actions.get('tape.revealAll')?.enabled(ctx)).toBe(false);
-    expect(actions.get('tape.hideAll')?.enabled(ctx)).toBe(false);
+    const tb = { screen: 'editor', source: 'toolbar' } as const;
+    const tapCtx = { screen: 'editor', source: 'gesture', point: { x: 100, y: 100 } } as const;
+
+    // Nit 23: with both covered and revealed strips on the page, every action is enabled when writable
+    expect(actions.get('tool.select:pencil')?.enabled(tb)).toBe(true);
+    expect(actions.get('tool.select:tape')?.enabled(tb)).toBe(true);
+    expect(actions.get('tape.toggleAt')?.enabled(tapCtx)).toBe(true);
+    expect(actions.get('tape.revealAll')?.enabled(tb)).toBe(true);
+    expect(actions.get('tape.hideAll')?.enabled(tb)).toBe(true);
+
+    // And every action disables when readOnly is true
+    readOnly = true;
+    expect(actions.get('tool.select:pencil')?.enabled(tb)).toBe(false);
+    expect(actions.get('tool.select:tape')?.enabled(tb)).toBe(false);
+    expect(actions.get('tape.toggleAt')?.enabled(tapCtx)).toBe(false);
+    expect(actions.get('tape.revealAll')?.enabled(tb)).toBe(false);
+    expect(actions.get('tape.hideAll')?.enabled(tb)).toBe(false);
+    readOnly = false;
+
+    // Select pencil & tape via actions
+    await actions.invoke('tool.select:pencil', tb);
+    expect(activeTool).toBe(PENCIL_ID);
+    expect(actions.get('tool.select:pencil')?.checked?.(tb)).toBe(true);
+    await actions.invoke('tool.select:tape', tb);
+    expect(activeTool).toBe(TAPE_ID);
+    expect(actions.get('tool.select:tape')?.checked?.(tb)).toBe(true);
+
+    // M-b1: tape.toggleAt goes through real pages.edit and undoes in one step (keeping stroke id)
+    await actions.invoke('tape.toggleAt', tapCtx);
+    expect(page.strokeIds()).toEqual(['t-cov', 't-rev']);
+    expect(pageHasTapeInState(page, false)).toBe(false);
+    expect(announce).toHaveBeenLastCalledWith('Tape revealed');
+    history.undo();
+    expect(pageHasTapeInState(page, false)).toBe(true);
+
+    // M-b1: tape.revealAll undoes in one step
+    await actions.invoke('tape.revealAll', tb);
+    expect(pageHasTapeInState(page, false)).toBe(false);
+    expect(announce).toHaveBeenLastCalledWith('Tape revealed');
+    history.undo();
+    expect(pageHasTapeInState(page, false)).toBe(true);
+
+    // M-b1: tape.hideAll undoes in one step
+    await actions.invoke('tape.hideAll', tb);
+    expect(pageHasTapeInState(page, true)).toBe(false);
+    expect(announce).toHaveBeenLastCalledWith('Tape hidden');
+    history.undo();
+    expect(pageHasTapeInState(page, true)).toBe(true);
+
+    // M-b2 & Ruling 14: tape tool tap at zoom 1 (5 pt move < 8 pt panSlopPt) toggles via pages.edit,
+    // announces once, and undoes in one step; at zoom 2.5 a 5 pt dash (12.5 >= 8) draws a strip
+    const wetOutlines: number[] = [];
+    const tool = createTapeTool({
+      camera: { zoom: () => zoom },
+      settings: {
+        style: () => ({
+          color: '#7151B8FF',
+          width: 24,
+          stabiliser: 0,
+          dashed: false,
+          nibAngle: 'auto' as const,
+        }),
+        hoverPreview: () => false,
+      },
+      wet: {
+        draw: (_pid: string, outline: { points: Float32Array }) => {
+          wetOutlines.push(outline.points.length);
+        },
+        clear: vi.fn(),
+      },
+      overlay: { request: vi.fn() },
+      hlc: { now: () => ({ ms: 1_700_000_000_500, counter: 0 }) },
+      ids: createIdFactory(),
+      strings: {
+        strokeLabel: 'stroke',
+        tapeToggle: 'Reveal or hide tape',
+        tapeRevealed: 'Tape revealed',
+        tapeHidden: 'Tape hidden',
+      },
+      strokeEnd: { run: () => false },
+      hit: hitApi,
+      pages: pagesApi,
+      engine: fakeEngine,
+      readOnly: () => readOnly,
+    } as unknown as Parameters<typeof createTapeTool>[0]);
+
+    const reading = (x: number, y: number, t: number) => ({
+      x,
+      y,
+      pressure: 0.5,
+      t,
+      tiltX: 0,
+      tiltY: 0,
+      twist: 0,
+      buttons: 1,
+      pointerType: 'pen' as const,
+    });
+
+    // Zoom 1, 5 pt move on covered strip t-cov -> toggles & announces once, undoes in 1 step
+    announce.mockClear();
+    zoom = 1;
+    tool.onPointerDown({
+      pointerId: 10,
+      pointerType: 'pen',
+      pageId,
+      at: { x: 100, y: 100 },
+      client: { x: 100, y: 100 },
+      samples: [reading(100, 100, 0)],
+      predicted: [],
+      t: 0,
+      buttons: 1,
+      twistSeen: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    tool.onPointerUp({
+      pointerId: 10,
+      pointerType: 'pen',
+      pageId,
+      at: { x: 105, y: 100 },
+      client: { x: 105, y: 100 },
+      samples: [reading(105, 100, 10)],
+      predicted: [],
+      t: 10,
+      buttons: 0,
+      twistSeen: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith('Tape revealed');
+    expect(pageHasTapeInState(page, false)).toBe(false);
+    history.undo();
+    expect(pageHasTapeInState(page, false)).toBe(true);
+
+    // Zoom 2.5, 5 pt dash on bare paper (5 * 2.5 = 12.5 >= 8) -> draws a new strip (E1 wet + commit)
+    const countBeforeDash = page.strokeIds().length;
+    wetOutlines.length = 0;
+    zoom = 2.5;
+    tool.onPointerDown({
+      pointerId: 11,
+      pointerType: 'pen',
+      pageId,
+      at: { x: 50, y: 260 },
+      client: { x: 50, y: 260 },
+      samples: [reading(50, 260, 20)],
+      predicted: [],
+      t: 20,
+      buttons: 1,
+      twistSeen: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    tool.onPointerUp({
+      pointerId: 11,
+      pointerType: 'pen',
+      pageId,
+      at: { x: 55, y: 260 },
+      client: { x: 55, y: 260 },
+      samples: [reading(55, 260, 30)],
+      predicted: [],
+      t: 30,
+      buttons: 0,
+      twistSeen: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    expect(wetOutlines.length).toBeGreaterThan(0);
+    expect(page.strokeIds().length).toBe(countBeforeDash + 1);
+
     ext.destroy();
-    expect(TAPE_ID).toBe('tape');
+    await pages.destroy();
+    history.destroy();
   });
 });
 
