@@ -10,7 +10,7 @@ import { startLayoutObserver } from '../../layout';
 import { createRouter, type Router } from '../../router';
 import { ServicesProvider, type AppServices } from '../../services';
 import { resetSlots } from '../../slots';
-import { resetToasts } from '../../status/toasts';
+import { getActiveToast, resetToasts } from '../../status/toasts';
 import Library from '../index';
 import { createNotebook } from '../operations';
 import { SmartViewSheet } from './SmartViewSheet';
@@ -245,6 +245,96 @@ describe('src/app/library/smartViews — [LIB-5]', () => {
       tags: ['deleted-tag-id'],
       dateFrom: '2026-03-10',
       dateTo: '2026-03-15',
+    });
+  });
+
+  it('preserves concurrent rename and tag addition when Edit sheet saves a single-field change, and skips empty patch (B9b-fix R1)', async () => {
+    cleanups.push(startLayoutObserver());
+    const { services, router } = await mount('#/view/sv-edit');
+    const lib = services.library.accessor;
+    let t1 = '';
+    let t9 = '';
+    services.library.doc.transact(() => {
+      t1 = lib.tags.create({ name: 't1' }).id;
+      t9 = lib.tags.create({ name: 't9' }).id;
+      lib.smartViews.create({
+        id: 'sv-edit',
+        name: 'Initial',
+        tags: [t1],
+        starred: null,
+      });
+    }, 'local');
+
+    show(services, router);
+    await screen.findByRole('heading', { name: 'Initial' });
+
+    // Open Edit sheet
+    const editBtn1 = screen.getAllByRole('button', { name: 'Edit filter' })[0];
+    if (!editBtn1) throw new Error('Expected Edit filter button');
+    fireEvent.click(editBtn1);
+    const dialog = await screen.findByRole('dialog', { name: 'Edit filter' });
+
+    // Saving without changes writes nothing and adds no undo step
+    const updateSpy = vi.spyOn(lib.smartViews, 'update');
+    const docUpdates: Uint8Array[] = [];
+    const onDocUpdate = (u: Uint8Array) => docUpdates.push(u);
+    services.library.doc.on('updateV2', onDocUpdate);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(docUpdates).toHaveLength(0);
+    services.library.doc.off('updateV2', onDocUpdate);
+    updateSpy.mockRestore();
+
+    // Re-open Edit sheet
+    const editBtn2 = screen.getAllByRole('button', { name: 'Edit filter' })[0];
+    if (!editBtn2) throw new Error('Expected Edit filter button');
+    fireEvent.click(editBtn2);
+    const dialog2 = await screen.findByRole('dialog', { name: 'Edit filter' });
+
+    // Concurrent sync updates rename + add t9 while sheet is open
+    act(() => {
+      services.library.doc.transact(() => {
+        lib.smartViews.update('sv-edit', { name: 'Renamed', tagsAdded: [t9] });
+      }, 'remote');
+    });
+
+    // User changes only Starred in the sheet and saves
+    fireEvent.click(within(dialog2).getByRole('radio', { name: 'Starred only' }));
+    fireEvent.click(within(dialog2).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      const updated = lib.smartViews.get('sv-edit');
+      expect(updated?.name).toBe('Renamed');
+      expect(updated?.starred).toBe(true);
+      expect(updated?.tags).toEqual([t1, t9].sort());
+    });
+  });
+
+  it('keeps the view route and shows an error toast if delete throws (B9b-fix R4)', async () => {
+    cleanups.push(startLayoutObserver());
+    const { services, router } = await mount('#/view/sv-fail');
+    services.library.doc.transact(() => {
+      services.library.accessor.smartViews.create({
+        id: 'sv-fail',
+        name: 'Protected View',
+        starred: true,
+      });
+    }, 'local');
+
+    show(services, router);
+    await screen.findByRole('heading', { name: 'Protected View' });
+
+    vi.spyOn(services.library.accessor.smartViews, 'delete').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => {
+      expect(router.current()).toEqual({ kind: 'view', viewId: 'sv-fail' });
+      expect(getActiveToast()?.message).toBeTruthy();
     });
   });
 });

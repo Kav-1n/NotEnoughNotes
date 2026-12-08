@@ -100,8 +100,8 @@ All 34 keys carry `// src: docs/design/screens/01-library.md §3 · PRD LIB-5`:
   - `[4/9] tokens:check` PASS (1.11s)
   - `[5/9] test:coverage` PASS (312.89s; `node: 713 ran, 0 skipped · jsdom: 138 ran, 0 skipped`)
   - `[6/9] build` PASS (8.15s)
-  - `[7/9] e2e`: 271 passed, 6 skipped, 3 unrelated WebKit failures under CI load (`b2w-boot.spec.ts:451` on `webkit-landscape`, `editor-core.spec.ts:7` and `editor-core.spec.ts:30` on `webkit-portrait`). All 10 `e2e/b9b-smart-views.spec.ts` runs across `webkit-landscape`, `webkit-portrait`, `chromium-landscape`, `webkit-pro13`, `webkit-1024`, `webkit-split`, and `webkit-slim` passed.
-- Isolated re-run of `e2e/editor-core.spec.ts --project webkit-portrait`: 4/4 passed (19.0s), confirming the CI WebKit failures were transient load flakes.
+  - `[7/9] e2e` FAIL (1007.39s; stage 7: 3 unrelated WebKit failures: `b2w-boot.spec.ts:451` on `webkit-landscape`, `editor-core.spec.ts:7` and `editor-core.spec.ts:30` on `webkit-portrait`; 271 passed, 6 skipped). All 10 `e2e/b9b-smart-views.spec.ts` runs passed. The reviewer's two solo runs of `b2w-boot.spec.ts` on `webkit-landscape` passed 7/7 both times, confirming `:451` is a load flake.
+- Isolated re-run of `e2e/editor-core.spec.ts --project webkit-portrait`: 4/4 passed (19.0s).
 
 ## Design gap & V1 polish notes
 - `01-library.md` §3 and `mockups/library.html` had no dedicated Smart View builder sheet mockup and `ia.md` §8 omitted `library.smartView*` keys. Built `SmartViewSheet` from U1 primitives (`Sheet`, `TextField`, `SegmentedControl`, `TagChip`, `Button`) with `flex-wrap: wrap` on `SegmentedControl` for 320 pt Split View; V1 should fold the `en.ts` keys into `ia.md` §8 and establish visual baselines.
@@ -121,4 +121,26 @@ All 34 keys carry `// src: docs/design/screens/01-library.md §3 · PRD LIB-5`:
 - [x] Background work on scheduler lanes; nothing during contact; lazy loading keeps bundle budgets
 - [x] Light/dark, 320–1366 pt, finger/Pencil/mouse/keyboard checked; screenshots inspected
 - [x] axe clean in both themes; reduced motion and transparency respected
-- [ ] `npm run ci` green at the final commit (stages 1–6 green, all 10 `b9b-smart-views` E2E runs green; 3 unrelated WebKit E2E tests failed in stage 7 under CI load)
+- [ ] `npm run ci` green at the final commit (see Review fixes below for current CI status)
+
+## Review fixes (2026-12-08)
+
+- **Ruling 1 (Edit sheet concurrent-edit patch & tag deltas):**
+  - Added `smartViewEditPatch(before, after)` in `src/app/library/smartViews/editPatch.ts` (comparing trimmed `name`, per-field equality, and sorted deduplicated `tagsAdded`/`tagsRemoved` deltas).
+  - Updated `SmartViewPatch` and `smartViewsApi.update` in `src/model/library.ts` to apply `tagsAdded`/`tagsRemoved` deltas without touching unmentioned keys; updated `src/app/library/index.tsx` to skip empty patches on save.
+  - Tests: `src/app/library/smartViews/editPatch.test.ts` (3/3), `src/model/accessors.test.ts` two-doc stale-snapshot probe (17/17), and `src/app/library/smartViews/SmartViews.test.tsx` jsdom sheet-to-update test (6/6). On `55793fe`, the jsdom sheet test fails because `SmartViewSheet` submitted the full `SmartViewFilter` + `name` to `smartViews.update`, which overwrote `name` back to `'Initial'` and replaced the nested `tags` map (deleting `t9`).
+- **Ruling 2 (Long-press on sidebar rows):**
+  - Added `useLongPress` (`LONG_PRESS_DELAY_MS = 450`, `LONG_PRESS_MAX_DRIFT_PX = 10`, citing ADR-0006 §3) in `src/app/library/smartViews/useLongPress.ts`, wired into `SmartViewsSidebarSection.tsx` (touch/pen only, cancels on pointer up/cancel/drift/scroll, suppresses trailing click and duplicate `contextmenu`, disabled when `readOnly`), with `-webkit-touch-callout: none` in `SmartViews.module.css`.
+  - Tests: `src/app/library/smartViews/useLongPress.test.tsx` (3/3 with fake timers). Real-iPad behaviour stays **(unverified)**.
+- **Ruling 3 (Missing tests & E2E delete-dialog axe scan):**
+  - Added `doc.getMap('smartViews')` to `getScopeForDoc('lib', doc)` in `src/model/history.ts` so `NotebookHistory` tracks Smart Views for undo/redo.
+  - Added `src/app/library/smartViews/SmartViewsHistory.test.tsx` (2/2): R6 one-step undo/redo for create, edit, move, and delete with `en.ts` labels, and R5 fake-timer next-midnight single-timer, `visibilitychange`, and unmount cleanup.
+  - R1 router Back tests verified in `src/app/router/router.test.ts` (4/4).
+  - Added dark/light `axe` scan of the delete confirmation `alertdialog` in `e2e/b9b-smart-views.spec.ts` (`chromium-landscape` 2/2 passed).
+- **Ruling 4 (`mutate` boolean & failed delete guard):**
+  - Named exception in `src/app/library/index.tsx`: `mutate` returns `boolean` (`false` when read-only or on error after `errorToast()`, `true` otherwise; also wraps `write()` with `return true` so `commit`'s `?? run()` does not double-execute void writes). Delete navigates to `#/` with `replace: true` only when `mutate` returns `true`.
+  - Test: `src/app/library/smartViews/SmartViews.test.tsx` verifies a throwing delete keeps `#/view/<id>` and shows the error toast.
+- **Ruling 5 (`isYMap`):**
+  - Replaced `instanceof Y.Map` in the B9b blocks of `src/model/library.ts` (`syncSmartViewTagsInTx`, `smartViewsApi.update`) with `isYMap`.
+- **Ruling 6 (CI record):**
+  - Corrected the `adc0a56` CI record above.

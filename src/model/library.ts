@@ -162,7 +162,8 @@ export interface CreateSmartViewInput {
 export interface SmartViewPatch {
   readonly name?: string;
   readonly order?: string;
-  readonly tags?: readonly string[];
+  readonly tagsAdded?: readonly string[];
+  readonly tagsRemoved?: readonly string[];
   readonly tagMode?: SmartViewTagMode;
   readonly starred?: boolean | null;
   readonly dateField?: SmartViewDateField | null;
@@ -570,12 +571,14 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
   }
 
   function syncSmartViewTagsInTx(m: Y.Map<unknown>, tagIds: readonly string[]): void {
-    let tagsYMap = m.get('tags');
-    if (!(tagsYMap instanceof Y.Map)) {
-      tagsYMap = new Y.Map<unknown>();
-      m.set('tags', tagsYMap);
+    const existingTags = m.get('tags');
+    let typedTags: Y.Map<unknown>;
+    if (isYMap(existingTags)) {
+      typedTags = existingTags;
+    } else {
+      typedTags = new Y.Map<unknown>();
+      m.set('tags', typedTags);
     }
-    const typedTags = tagsYMap as Y.Map<unknown>;
     const nextSet = new Set(tagIds);
     const toDelete: string[] = [];
     typedTags.forEach((_v, k) => {
@@ -589,6 +592,33 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
     for (const k of nextSet) {
       if (typedTags.get(k) !== true) {
         typedTags.set(k, true);
+      }
+    }
+  }
+
+  function applySmartViewTagDeltaInTx(
+    m: Y.Map<unknown>,
+    tagsAdded?: readonly string[],
+    tagsRemoved?: readonly string[],
+  ): void {
+    const existingTags = m.get('tags');
+    if (tagsRemoved && tagsRemoved.length > 0 && isYMap(existingTags)) {
+      for (const k of tagsRemoved) {
+        existingTags.delete(k);
+      }
+    }
+    if (tagsAdded && tagsAdded.length > 0) {
+      let typedTags: Y.Map<unknown>;
+      if (isYMap(existingTags)) {
+        typedTags = existingTags;
+      } else {
+        typedTags = new Y.Map<unknown>();
+        m.set('tags', typedTags);
+      }
+      for (const k of tagsAdded) {
+        if (typedTags.get(k) !== true) {
+          typedTags.set(k, true);
+        }
       }
     }
   }
@@ -1361,10 +1391,10 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
     ): SmartViewRecord | null {
       assertWritable(ctx, DOC_ID);
       const raw = smartViewsMap.get(id);
-      if (!(raw instanceof Y.Map)) {
+      if (!isYMap(raw)) {
         return null;
       }
-      const m = raw as Y.Map<unknown>;
+      const m = raw;
       if (patch.order !== undefined) {
         invariant(isValidOrderKey(patch.order), 'Invalid order key');
       }
@@ -1375,8 +1405,11 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
         if (patch.order !== undefined) {
           setMapFieldIfChanged(m, 'order', patch.order);
         }
-        if (patch.tags !== undefined) {
-          syncSmartViewTagsInTx(m, patch.tags);
+        if (
+          (patch.tagsAdded !== undefined && patch.tagsAdded.length > 0) ||
+          (patch.tagsRemoved !== undefined && patch.tagsRemoved.length > 0)
+        ) {
+          applySmartViewTagDeltaInTx(m, patch.tagsAdded, patch.tagsRemoved);
         }
         if (patch.tagMode !== undefined) {
           setMapFieldIfChanged(m, 'tagMode', patch.tagMode);

@@ -43,6 +43,7 @@
   text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-touch-callout: none;
   transition: background var(--dur-fast) var(--ease-standard);
 }
 

@@ -7,6 +7,7 @@ import { t } from '@/ui/strings';
 import { formatNumber } from '@/ui/strings/format';
 import { formatRoute, type Route } from '../../router';
 import { evaluateSmartView } from './evaluate';
+import { useLongPress } from './useLongPress';
 import styles from './SmartViews.module.css';
 
 export interface SmartViewsSidebarSectionProps {
@@ -32,6 +33,75 @@ function rectOf(el: Element): AnchorRect {
     width: r.width,
     height: r.height,
   };
+}
+
+function pointRect(x: number, y: number): AnchorRect {
+  return { left: x, top: y, right: x, bottom: y, width: 0, height: 0 };
+}
+
+function SmartViewSidebarRow({
+  view,
+  count,
+  selected,
+  readOnly,
+  navigate,
+  onOpenMenu,
+}: {
+  readonly view: SmartViewRecord;
+  readonly count: number;
+  readonly selected: boolean;
+  readonly readOnly: boolean;
+  readonly navigate: (route: Route) => void;
+  readonly onOpenMenu: (view: SmartViewRecord, anchorRect: AnchorRect) => void;
+}) {
+  const target: Route = { kind: 'view', viewId: view.id };
+  const longPress = useLongPress({
+    disabled: readOnly,
+    onLongPress: (pt) => {
+      onOpenMenu(view, pointRect(pt.x, pt.y));
+    },
+  });
+
+  return (
+    <div role="listitem" className={styles.row}>
+      <a
+        href={formatRoute(target)}
+        className={styles.rowLink}
+        aria-current={selected ? 'page' : undefined}
+        onPointerDown={longPress.onPointerDown}
+        onPointerMove={longPress.onPointerMove}
+        onPointerUp={longPress.onPointerUp}
+        onPointerCancel={longPress.onPointerCancel}
+        onClick={(event) => {
+          event.preventDefault();
+          if (longPress.consumeClickSuppression()) return;
+          navigate(target);
+        }}
+        onContextMenu={(event) => {
+          if (readOnly) return;
+          if (longPress.consumeContextMenuSuppression()) {
+            event.preventDefault();
+            return;
+          }
+          event.preventDefault();
+          onOpenMenu(view, pointRect(event.clientX, event.clientY));
+        }}
+      >
+        <Icon name="list-filter" />
+        <span>{view.name}</span>
+        <small>{formatNumber(count)}</small>
+      </a>
+      <IconButton
+        icon="ellipsis"
+        label={t('library.smartViewMenuA11y', { name: view.name })}
+        aria-haspopup="menu"
+        disabled={readOnly}
+        onClick={(event) => {
+          onOpenMenu(view, rectOf(event.currentTarget));
+        }}
+      />
+    </div>
+  );
 }
 
 export function SmartViewsSidebarSection({
@@ -66,52 +136,19 @@ export function SmartViewsSidebarSection({
       </div>
       {smartViews.length > 0 && (
         <div className={styles.list} role="list" aria-labelledby={headingId}>
-          {smartViews.map((sv) => {
-            const count = evaluateSmartView(sv, activeNotebooks, { nowMs }).length;
-            const target: Route = { kind: 'view', viewId: sv.id };
-            const selected = activeViewId === sv.id;
-            return (
-              <div key={sv.id} role="listitem" className={styles.row}>
-                <a
-                  href={formatRoute(target)}
-                  className={styles.rowLink}
-                  aria-current={selected ? 'page' : undefined}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    navigate(target);
-                  }}
-                  onContextMenu={(event) => {
-                    if (readOnly) return;
-                    event.preventDefault();
-                    setMenu({
-                      view: sv,
-                      anchorRect: {
-                        left: event.clientX,
-                        top: event.clientY,
-                        right: event.clientX,
-                        bottom: event.clientY,
-                        width: 0,
-                        height: 0,
-                      },
-                    });
-                  }}
-                >
-                  <Icon name="list-filter" />
-                  <span>{sv.name}</span>
-                  <small>{formatNumber(count)}</small>
-                </a>
-                <IconButton
-                  icon="ellipsis"
-                  label={t('library.smartViewMenuA11y', { name: sv.name })}
-                  aria-haspopup="menu"
-                  disabled={readOnly}
-                  onClick={(event) => {
-                    setMenu({ view: sv, anchorRect: rectOf(event.currentTarget) });
-                  }}
-                />
-              </div>
-            );
-          })}
+          {smartViews.map((sv) => (
+            <SmartViewSidebarRow
+              key={sv.id}
+              view={sv}
+              count={evaluateSmartView(sv, activeNotebooks, { nowMs }).length}
+              selected={activeViewId === sv.id}
+              readOnly={readOnly}
+              navigate={navigate}
+              onOpenMenu={(view, anchorRect) => {
+                setMenu({ view, anchorRect });
+              }}
+            />
+          ))}
         </div>
       )}
       {menu !== null && (

@@ -1171,9 +1171,10 @@ describe('src/model/library — smartViews (B9b)', () => {
     expect(moved?.order).toBe(beforeA);
     expect(lib.smartViews.list().map((s) => s.id)).toEqual(['sv-b', 'sv-a']);
 
-    // Update tags (updates nested Y.Map in place)
+    // Update tags (updates nested Y.Map in place using delta)
     const updated = lib.smartViews.update('sv-b', {
-      tags: ['t2', 't3'],
+      tagsAdded: ['t3'],
+      tagsRemoved: ['t1'],
       datePreset: 'custom',
       dateFrom: '2026-03-01',
       dateTo: '2026-03-15',
@@ -1229,7 +1230,7 @@ describe('src/model/library — smartViews (B9b)', () => {
     // Concurrent edits: A renames, B updates tags and datePreset
     libA.smartViews.update(sv.id, { name: 'Renamed on A' });
     libB.smartViews.update(sv.id, {
-      tags: [tag1.id, tag2.id],
+      tagsAdded: [tag2.id],
       dateField: 'created',
       datePreset: 'last30d',
     });
@@ -1260,6 +1261,44 @@ describe('src/model/library — smartViews (B9b)', () => {
     expect(libA.notebooks.get(nb.id)).not.toBeNull();
     expect(libA.folders.get(folder.id)).not.toBeNull();
     expect(libA.tags.get(tag1.id)).not.toBeNull();
+
+    docA.destroy();
+    docB.destroy();
+  });
+
+  it('preserves concurrent rename and tag addition when peer saves stale-snapshot delta (B9b-fix R1)', () => {
+    const docA = new Y.Doc({ guid: 'lib' });
+    const docB = new Y.Doc({ guid: 'lib' });
+    const { ctx: ctxA } = makeContext({ deviceId: 'dev-a' });
+    const { ctx: ctxB } = makeContext({ deviceId: 'dev-b' });
+    const libA = libraryOf(docA, ctxA);
+    const libB = libraryOf(docB, ctxB);
+
+    const sv = libA.smartViews.create({
+      id: 'sv-probe',
+      name: 'Initial',
+      tags: ['t1', 't2'],
+      starred: null,
+    });
+    Y.applyUpdateV2(docB, Y.encodeStateAsUpdateV2(docA), REMOTE_ORIGIN);
+
+    // Device A renames to 'Renamed' and adds 't9'
+    libA.smartViews.update(sv.id, { name: 'Renamed', tagsAdded: ['t9'] });
+
+    // Device B saves from its stale snapshot with only starred changed and 't1' removed
+    libB.smartViews.update(sv.id, { starred: true, tagsRemoved: ['t1'] });
+
+    const upA = Y.encodeStateAsUpdateV2(docA);
+    const upB = Y.encodeStateAsUpdateV2(docB);
+    Y.applyUpdateV2(docA, upB, REMOTE_ORIGIN);
+    Y.applyUpdateV2(docB, upA, REMOTE_ORIGIN);
+
+    const resA = libA.smartViews.get(sv.id);
+    const resB = libB.smartViews.get(sv.id);
+    expect(resA?.name).toBe('Renamed');
+    expect(resA?.starred).toBe(true);
+    expect(resA?.tags).toEqual(['t2', 't9']);
+    expect(resB).toEqual(resA);
 
     docA.destroy();
     docB.destroy();

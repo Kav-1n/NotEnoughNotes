@@ -208,6 +208,16 @@ test.describe('[LIB-5] Smart Views', () => {
       await settleAnimations(page);
       await expectNoAxeViolations(page);
       await shot(page, testInfo, 'smart-view-dark');
+
+      // Scan delete confirmation alertdialog in dark and light
+      await page.getByRole('button', { name: 'Delete' }).click();
+      const deleteDialog = page.getByRole('alertdialog', { name: 'Delete smart view?' });
+      await expect(deleteDialog).toBeVisible();
+      await expectNoAxeViolations(page);
+      await setColorScheme(page, 'light');
+      await settleAnimations(page);
+      await expectNoAxeViolations(page);
+      await deleteDialog.getByRole('button', { name: 'Cancel' }).click();
     },
   );
 });

@@ -67,6 +67,7 @@ import { Sidebar } from './Sidebar';
 import {
   evaluateSmartView,
   msUntilNextLocalMidnight,
+  smartViewEditPatch,
   SmartViewSheet,
   SmartViewsSidebarSection,
 } from './smartViews';
@@ -420,13 +421,18 @@ export default function Library({ route, router }: ScreenComponentProps) {
     return mem.history?.run(label, undefined, run) ?? run();
   }
 
-  function mutate(label: string, write: () => void) {
-    if (services.model.isReadOnly('lib')) return;
+  function mutate(label: string, write: () => void): boolean {
+    if (services.model.isReadOnly('lib')) return false;
     try {
-      commit(label, write);
+      commit(label, () => {
+        write();
+        return true;
+      });
       action(() => services.docStore.flush());
+      return true;
     } catch {
       errorToast();
+      return false;
     }
   }
 
@@ -1058,9 +1064,12 @@ export default function Library({ route, router }: ScreenComponentProps) {
             nowMs={nowMs}
             onClose={closePanel}
             onSave={(val) => {
-              mutate(t('library.undoUpdateSmartView'), () => {
-                lib.smartViews.update(panel.view.id, val);
-              });
+              const patch = smartViewEditPatch(panel.view, val);
+              if (Object.keys(patch).length > 0) {
+                mutate(t('library.undoUpdateSmartView'), () => {
+                  lib.smartViews.update(panel.view.id, patch);
+                });
+              }
               closePanel();
             }}
           />
@@ -1092,10 +1101,10 @@ export default function Library({ route, router }: ScreenComponentProps) {
             onClose={closePanel}
             onConfirm={() => {
               const deletedId = panel.view.id;
-              mutate(t('library.undoDeleteSmartView'), () => {
+              const ok = mutate(t('library.undoDeleteSmartView'), () => {
                 lib.smartViews.delete(deletedId);
               });
-              if (route.kind === 'view' && route.viewId === deletedId) {
+              if (ok && route.kind === 'view' && route.viewId === deletedId) {
                 router.navigate({ kind: 'library' }, { replace: true });
               }
             }}

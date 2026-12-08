@@ -1,3 +1,4 @@
+export { smartViewEditPatch } from './editPatch';
 export {
   evaluateSmartView,
   hasActivePredicate,

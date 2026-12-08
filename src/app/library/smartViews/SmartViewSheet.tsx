@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { NotebookEntry, SmartViewRecord, TagRecord } from '@/model';
 import { Sheet } from '@/ui/overlays';
 import { Button, SegmentedControl, TagChip, TextField } from '@/ui/primitives';
@@ -52,6 +52,7 @@ export function SmartViewSheet({
   const formId = useId();
   const fromId = useId();
   const toId = useId();
+  const savedRef = useRef(false);
 
   const [name, setName] = useState(initial?.name ?? '');
   const [selectedTags, setSelectedTags] = useState<readonly string[]>(initial?.tags ?? []);
@@ -128,7 +129,8 @@ export function SmartViewSheet({
         className={styles.form}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canSave) return;
+          if (!canSave || savedRef.current) return;
+          savedRef.current = true;
           onSave({
             name: trimmedName,
             ...filter,
