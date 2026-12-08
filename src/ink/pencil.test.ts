@@ -1430,7 +1430,7 @@ describe('pencil outlines (B1p)', () => {
         ).toBe(true);
         expect(holeQuads(o), name).toHaveLength(0);
       };
-      const streamed = (name: string, s: StrokeData): void => {
+      const streamed = (name: string, s: StrokeData): Outline => {
         const live = drive(
           {
             options: { tool: TOOL.pencil, style: s.style, pointerType: 'pen', twistSeen: false },
@@ -1443,7 +1443,7 @@ describe('pencil outlines (B1p)', () => {
         );
         expect(live.problem, name).toBeNull();
         expect(outlineDiff(outlineStroke(live.stroke), live.outline), name).toBeNull();
-        solid(name, live.outline);
+        return live.outline;
       };
       for (const [name, width, x, y] of stored) {
         const back = decodeStroke(
@@ -1452,7 +1452,7 @@ describe('pencil outlines (B1p)', () => {
         expect(back.ok, name).toBe(true);
         if (!back.ok) continue;
         solid(name, outlineStroke(back.stroke));
-        streamed(name, back.stroke);
+        solid(name, streamed(name, back.stroke));
       }
       // In memory a stroke may hold any finite coordinate: the core clamps it to ±2^44 pt.
       const far = makeStroke({
@@ -1462,7 +1462,26 @@ describe('pencil outlines (B1p)', () => {
         y: [1e300, 1e300],
       });
       solid('far', outlineStroke(far));
-      streamed('far', far);
+      solid('far', streamed('far', far));
+      // A short stroke of normal width in the far corner of the codec's range keeps its grain,
+      // batch and streaming alike: only spans the budget cannot walk lose it.
+      const corner = decodeStroke(
+        encodeStroke(
+          makeStroke({
+            tool: TOOL.pencil,
+            style: { width: 16 },
+            x: [MAX_ABS_POSITION - 20, MAX_ABS_POSITION - 10],
+            y: [MAX_ABS_POSITION, MAX_ABS_POSITION],
+          }),
+        ),
+      );
+      expect(corner.ok).toBe(true);
+      if (corner.ok) {
+        for (const o of [outlineStroke(corner.stroke), streamed('corner', corner.stroke)]) {
+          expect(o.points.every((v) => Number.isFinite(v))).toBe(true);
+          expect(holeQuads(o).length).toBeGreaterThan(0);
+        }
+      }
     },
     SLOW,
   );
