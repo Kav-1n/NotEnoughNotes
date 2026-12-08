@@ -76,7 +76,11 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
-          isolate: false,
+          // A fresh module graph per test file. With `isolate: false`, the `vi.mock` calls in
+          // `src/engine/core/engine.test.ts` leaked into later files that import the engine, and an
+          // earlier file importing the real engine broke those mocks (B3-fix and B5 CIs, 2026-12-08).
+          // Measured on the B3 tree at load 23: 111 s isolated, 122 s shared.
+          isolate: true,
           include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
         },
       },
