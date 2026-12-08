@@ -1,5 +1,7 @@
 import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
 import type { AppServices } from '@/app/services';
+import { registerSlotFill } from '@/app/slots'; // B4
+import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
 
 export function installEditor(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -11,6 +13,20 @@ export function installEditor(services: AppServices): () => void {
   // region B3s
   // endregion B3s
   // region B4
+  cleanups.push(
+    registerSlotFill('editor.pageIndicator', {
+      id: 'b4.pageIndicator',
+      Component: PageIndicatorSlotFill,
+    }),
+    registerSlotFill('editor.columnFooter', {
+      id: 'b4.columnFooter',
+      Component: ColumnFooterSlotFill,
+    }),
+    registerSlotFill('editor.overlay', {
+      id: 'b4.pagesOverlay',
+      Component: PagesOverlaySlotFill,
+    }),
+  );
   // endregion B4
   // region B5
   // endregion B5
