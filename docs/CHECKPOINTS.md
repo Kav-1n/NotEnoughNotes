@@ -472,3 +472,27 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - **Next:** train 4's result; the B3x fix rulings; B4 and B6 re-checks into train 5; B12's fix and carbon re-check,
   then B3x and B13 merge B12's fix head; B13's review; B11's re-check and the sync train (B11, B11w, B11v);
   P1 slice B and its review.
+
+## CP-15 — 2026-12-08 (merge train 4: B14p presentation and laser; trains 5 and 6 in CI)
+
+- **Merge train 4** (`03e8e0e`; `Kav1n/train-4` at `79d612b`): B14p, presentation mode and the laser pointer
+  (gemini-4-neon; fix round `d3382b6` on rulings `7cc421f`, claude-opus-5-5 confirmation CONFIRMED `e7f2255`). Full
+  CI ticket 140 on `79d612b`: all 9 stages passed in 46.2 min (Vitest 1,450 tests; E2E 524 passed and 47 skipped in
+  35.5 min, no retries; library entry 189.0 KB, editor chunk 117.0 KB). The merge's non-docs tree equals `79d612b`,
+  so no CI ran on it. B14p's review minors and nits are in `KNOWN_ISSUES.md`; its four `test.fixme` E2E cases are
+  lifted on B12's branch, which merges second.
+- **Merge train 5** (`Kav1n/train-5`, worktree `train2`, port 5925): B14p N2 (`d6550ae`, laser colours copied with
+  a parity test; library entry back to 188.0 KB), B4 after re-check 2 (claude-opus-5-5 PASS `c194fff`: 0 blocker,
+  0 major, 5 minors, 3 nits) and B6 after its fix round (`6de0ee9`; gemini-4-carbon re-check PASS `4a9f3bc`:
+  0 blocker, 0 major, 4 minors, 3 nits). Light checks on the merge passed; library entry 190.5 KB, editor chunk
+  144.5 KB. B4 adds 2,385 B gz, 337 B over its 2,048 B cap after all four levers; accepted because P1 slice B takes
+  about 8 KB off first. CI ticket 145 started at 14:41 UTC on `02a503c`; the B6 re-check note was merged during the
+  run as `8ac9cfb` (docs only, read by no test).
+- **Merge train 6** (`Kav1n/train-6` at `8e0b9ed`, worktree `train`, port 5926, CI ticket 147 in line): P1 slice B
+  (`a9f50a9`, claude-sonnet-5-5; library entry 188.0 → 180.1 KB) with the `runBlobGc` test repoint, and B12's fix
+  round (`e68f6fb`, all rulings met). Light checks passed; library entry 184.5 KB, editor chunk 160.6 KB. The
+  gemini-4-carbon P1 review and B12 re-check are running; a FIX NEEDED verdict cancels the ticket.
+- **Reviews:** B13 claude-opus-5-5 FIX NEEDED (`86718b6`: 0 blocker, 8 majors, 12 minors, 6 nits: undefined design
+  tokens, exercise checks, Reopen double tap); B3x and B13 fix rulings being drafted; B11w waits for B11's re-check.
+- **Next:** trains 5 and 6; B3x and B13 fix rounds (both merge B12's fix head); B11 re-check and the sync train
+  (B11, B11w, B11v with the P1 repoints and B6's `requestBlob` wiring); B10, B7, B8 and B11v reviews.
