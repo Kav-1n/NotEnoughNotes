@@ -862,6 +862,50 @@ describe('importNenBackup', () => {
     expect(await snapshotNotebook(rig.services, fx.notebooks.b)).toEqual(before.b);
   });
 
+  it('P6: a smart view keeps a deleted tag as a dead id (a fresh one where the live library uses it), so it still matches nothing (fix round 1)', async () => {
+    const rig = await createRig();
+    const fx = await buildLibrary(rig.services);
+    const lib = rig.services.library.accessor;
+    // In the backup, two tags were deleted: their views keep the ids and match nothing (the missing-tag chip).
+    const gone = lib.tags.create({ name: 'gone' }, 'local');
+    const clash = lib.tags.create({ name: 'clash' }, 'local');
+    const goneView = lib.smartViews.create(
+      { name: 'Gone', tags: [gone.id], tagMode: 'any' },
+      'local',
+    );
+    const mixedView = lib.smartViews.create(
+      { name: 'Mixed', tags: [fx.tag, clash.id, gone.id], tagMode: 'all' },
+      'local',
+    );
+    lib.tags.delete(gone.id, 'local');
+    lib.tags.delete(clash.id, 'local');
+    await rig.services.docStore.flush();
+    const { file } = await exportBackup(rig);
+
+    // The target already uses the id of `clash` for a live tag of its own, and has its own `exam`.
+    const target = await createRig();
+    const targetLib = target.services.library.accessor;
+    const other = targetLib.tags.create({ id: clash.id, name: 'homework' }, 'local');
+    const exam = targetLib.tags.create({ name: 'Exam' }, 'local');
+    await target.services.docStore.flush();
+    await importNenBackup(importDeps(target), file);
+
+    // A tag-only view of a deleted tag: its tag is no live tag and no notebook carries it, so it matches nothing.
+    expect(targetLib.smartViews.get(goneView.id)?.tags).toEqual([gone.id]);
+    expect(targetLib.tags.get(gone.id)).toBeNull();
+    expect(targetLib.notebooks.list().filter((entry) => entry.tags.includes(gone.id))).toEqual([]);
+    // A merged tag still remaps; a dead id the target uses gets one fresh id, shared by every view.
+    const mixed = required(targetLib.smartViews.get(mixedView.id)).tags;
+    expect(mixed).toHaveLength(3);
+    expect(mixed[0]).toBe(exam.id);
+    expect(mixed[2]).toBe(gone.id);
+    const fresh = required(mixed[1]);
+    expect(fresh).not.toBe(clash.id);
+    expect(targetLib.tags.get(fresh)).toBeNull();
+    expect(targetLib.tags.get(other.id)?.name).toBe('homework');
+    expect(targetLib.notebooks.list().filter((entry) => entry.tags.includes(fresh))).toEqual([]);
+  });
+
   it('refuses a damaged archive with zero writes: checksums, decoding, schema, paths and ZIP structure', async () => {
     const rig = await createRig();
     const fx = await buildLibrary(rig.services);
