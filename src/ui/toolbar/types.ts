@@ -55,6 +55,16 @@ export interface ToolbarItem {
   readonly badge?: 'warning' | 'danger';
   /** Optional ink color CSS variable (e.g. `var(--ink-lavender)`) for pen/highlighter bars. */
   readonly inkColor?: string;
+  /** Preset rendering variant: `'filled'` renders pen glyph + ink bar + width badge; `'add'` renders dashed well. */
+  readonly presetKind?: 'filled' | 'add';
+  /** Formatted stroke width shown in the width badge on filled preset slots (e.g. `'1.5'`). */
+  readonly widthBadge?: string;
+  /** Ephemeral feedback state for preset slots (`'enter'` on save, `'highlight'` on duplicate). */
+  readonly presetFeedback?: 'enter' | 'highlight';
+  /** Optional concise visible label used in MoreMenu rows while `label` stays the full `aria-label`. */
+  readonly menuLabel?: string;
+  /** Optional secondary detail text shown in MoreMenu rows (e.g. `'Ballpoint · 1.5'`). */
+  readonly menuDetail?: string;
   readonly group?: 'tools' | 'page' | 'share';
 }
 

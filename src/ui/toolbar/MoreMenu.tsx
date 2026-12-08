@@ -66,6 +66,10 @@ function toMenuItem(
   item: {
     readonly id: string;
     readonly label: string;
+    readonly menuLabel?: string;
+    readonly menuDetail?: string;
+    readonly inkColor?: string;
+    readonly presetKind?: 'filled' | 'add';
     readonly icon: ToolbarItem['icon'];
     readonly pressed?: boolean;
     readonly disabled?: boolean;
@@ -76,7 +80,12 @@ function toMenuItem(
 ): ContextMenuItem {
   return {
     id: item.id,
-    label: item.label,
+    label: item.menuLabel ?? item.label,
+    ...(item.menuLabel !== undefined ? { ariaLabel: item.label } : {}),
+    ...(item.menuDetail !== undefined ? { detail: item.menuDetail } : {}),
+    ...(item.presetKind === 'filled' && item.inkColor !== undefined
+      ? { swatch: item.inkColor }
+      : {}),
     icon: item.icon,
     active: item.pressed,
     disabled: item.disabled,
@@ -87,6 +96,21 @@ function toMenuItem(
   };
 }
 
+function orderMorePresets(items: readonly ToolbarItem[]): ToolbarItem[] {
+  const addIdx = items.findIndex((it) => it.presetKind === 'add');
+  if (addIdx === -1) return [...items];
+  const firstPresetIdx = items.findIndex(
+    (it) => it.presetKind === 'filled' || it.presetKind === 'add',
+  );
+  if (firstPresetIdx === -1 || firstPresetIdx >= addIdx) return [...items];
+  const next = [...items];
+  const [addItem] = next.splice(addIdx, 1);
+  if (addItem) {
+    next.splice(firstPresetIdx, 0, addItem);
+  }
+  return next;
+}
+
 function buildGroups(
   items: readonly ToolbarItem[],
   extraItems: readonly MoreRowItem[],
@@ -94,7 +118,7 @@ function buildGroups(
   anchorRect: AnchorRect,
   onFind?: () => void,
 ): ContextMenuGroup[] {
-  const tools = items.filter((it) => inferGroup(it) === 'tools');
+  const tools = orderMorePresets(items.filter((it) => inferGroup(it) === 'tools'));
   const page = items.filter((it) => inferGroup(it) === 'page');
   const share = items.filter((it) => inferGroup(it) === 'share');
 
@@ -217,10 +241,15 @@ export function MoreMenu({
         detent="medium"
         compact
       >
-        {statusRow ? <div data-more-status-row="true">{statusRow}</div> : null}
+        {statusRow ? (
+          <div data-more-status-row="true" className={styles.moreStatusRow}>
+            {statusRow}
+          </div>
+        ) : null}
         <ContextMenu
           open
           inline
+          fillWidth
           onClose={onClose}
           label={t('editor.more')}
           groups={groups}

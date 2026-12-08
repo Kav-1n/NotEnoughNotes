@@ -666,12 +666,12 @@ describe('B3-fix ToolsUiOverlay & RadialOverlay (rulings 4, 6, 8)', () => {
 
     try {
       const { prefs, actions } = handle.services;
-      // Seed 1 existing preset BEFORE spying
+      // Seed 1 existing preset BEFORE spying (distinct width from default 2.0 so Save current isn't a duplicate)
       prefs.accessor.setPreset('p-seed', {
         name: 'First Pen',
         tool: TOOL.ballpoint,
         color: '#191820FF',
-        width: 2,
+        width: 3,
         stabiliser: 0,
       });
 

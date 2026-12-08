@@ -85,6 +85,11 @@
   min-height: 0;
 }
 
+.sheetCompact .sheetBody {
+  padding: var(--space-3);
+  gap: var(--space-3);
+}
+
 .sheetFoot {
   padding-block: var(--space-3);
   padding-inline: var(--space-5);
@@ -155,6 +160,11 @@
   flex-direction: column;
   gap: var(--space-0-5);
   z-index: var(--z-popover);
+}
+
+.menuFillWidth {
+  width: 100%;
+  max-height: none;
 }
 
 .menuHeader {
@@ -248,6 +258,58 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.menuItemLeadWithDetail {
+  min-width: calc(var(--space-6) + 6ch);
+}
+
+.menuItemIconWrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-0-5);
+  flex-shrink: 0;
+}
+
+.menuItemSwatch {
+  width: var(--space-3);
+  height: 3px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+
+.menuItemLabelTruncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 6ch;
+}
+
+.menuItemTrail {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.menuItemDetail {
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.menuItemDetail:empty::after {
+  content: attr(data-detail);
 }
 
 .menuShortcut {
