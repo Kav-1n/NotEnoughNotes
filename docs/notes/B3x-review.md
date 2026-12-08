@@ -1,4 +1,4 @@
-VERDICT: FIX NEEDED (re-check)
+VERDICT: PASS (re-check 2)
 
 # B3x review: Pencil tool, Study Tape, Zoom Box (independent reviewer)
 
@@ -1058,3 +1058,223 @@ fixture under load ≈ 39 on 8 cores: p50 6.38 ms, p95 27.23 ms, max 49.42 ms.
 - A PDF page's pending background in the overview on a device.
 - A remote strip move mid-gesture keeping the old outline in the session (by reading only).
 - VoiceOver names and announcements on a device; an iPadOS hardware Return.
+
+## Re-check 2 (2026-12-08)
+
+- **Commit re-checked:** `a1ac2e9` on `Kav-1n/b3x-ink-extras`. `git log --first-parent aa68276..a1ac2e9` lists 10
+  commits:
+  - the merge `c2e37e4` (of the sync train `41a339c`);
+  - the fixes `20bb9b7` (m1), `2a33b08` (m3, tests only) and `3e12fb5` (`math.ts`, the coordinator-approved exception);
+  - the test commits `fc21f81`, `07c94a0`, `a57d9f8`, `8e905c1` and `94e0ffb`, and the note `a1ac2e9` ("Fix round 2"
+    in `docs/notes/B3x.md`).
+- **Bundle base:** `41a339c`.
+- **Re-checker:** claude-opus-5-5 on Antigravity, a different model family from the fixer (gemini-4-neon).
+  - Port 5922.
+  - Server load 26 to 38.
+  - Time box: 18:54 to 19:45 UTC.
+- **Rulings checked:** `docs/task-specs/reviews/B3x-fix2.md` (main checkout) and the "Fix round 2" section of
+  `docs/notes/B3x.md`.
+- **Scope:** `git diff --stat c2e37e4 a1ac2e9` touches only the allowed paths and the approved `math.ts`:
+  - the spec;
+  - `ZoomBoxPane.tsx`, `overviewRenderer.ts`, `inkExtras.test.tsx` and `zoomBox.test.ts`;
+  - `tape.test.ts`;
+  - `math.ts`;
+  - `docs/notes/B3x.md`.
+
+  `git diff aa68276 a1ac2e9` is empty for `src/engine/tape/shield.ts` and `src/engine/tools/eraser.ts`.
+- **Method:**
+  - I read every commit in the round.
+  - I restored the pre-fix sources of `20bb9b7` and `3e12fb5` to show that their tests fail without the fixes.
+  - I re-applied my round-1 mutants M-R3b and M-R1b.
+  - I disabled the Zoom Box contact gate, and then its contact-end flush. For each I rebuilt the E2E bundle and ran
+    the Zoom Box E2E test with temporary lines that log tab 1's stroke count and the overview's dark-pixel count.
+  - I ran the commands below and looked at the Study Tape options shots.
+  - I undid every mutation with `git restore`, and `git status` was clean before this commit.
+
+### Verdict
+
+**PASS (re-check 2): 0 blockers, 0 majors, 3 minors, 4 nits.**
+
+- **The fixes are in, and their tests fail without them.**
+  - m1: the overview is reset on close.
+  - m3: the thick-candidate case and the random strip geometry are in, and they kill M-R3b and M-R1b.
+  - `math.ts`: the page-edge tolerance.
+  - Rulings 4 and 5 are met, and the Study Tape options shots are right in light and dark.
+- **Every R1 bullet now asserts an effect.** No assertion is hollow, and no skipped branch can bypass one. Three are
+  weaker than the ruling's wording, but each still fails on the main regression it targets:
+  - m7: Return checks the direction but not "one line";
+  - m8: the tab 2 check has no sync point, and its held pen draws a dot on the lift. So the E2E test cannot see a
+    broken contact-end flush; the unit test catches that, and the E2E test does catch a broken gate;
+  - n9: Close cannot see `xPt`.
+- **The merge meets the conditions as stated, but it lost one B3x behaviour (m6).** The sync train moved
+  `presetIcon` into `src/app/editor/tools/presets.ts`. It left an empty `// region B3x` there, and nothing filled it,
+  so a Pencil preset now shows the generic pen icon and is named "Pen". This touches no ink, and `presets.ts` was
+  outside this round's paths, so it is a train-8 merge item. It is the first follow-up below.
+- **The bundle is within its caps.**
+  - Initial JS: +0.04 KB gz against the +1.0 cap.
+  - Editor: 164.3 → 174.2 KB gz against the absolute cap of 250.
+- **No new way to lose ink or erase hidden ink.** The shield and eraser sources are unchanged in this round. m1 is
+  display-only.
+
+### Items 1 to 7
+
+| Item | Result | Evidence (file:line at `a1ac2e9`) |
+|---|---|---|
+| 1. Merge `41a339c` | **Met as stated** (m6 below) | **Parents and conflicts:** `c2e37e4` has parents `aa68276` and `41a339c`. `git merge-tree --write-tree aa68276 41a339c` (tree `843e729d`) conflicts only in `src/app/editor/toolbarItems.ts` and `src/ui/strings/editor.ts`, and `git diff 843e729d c2e37e4` touches only those two files. So nothing else was merged and the merge is not evil. No later commit touches either file. **`editor.ts`:** both sides are kept with no lines removed. Each region appears once: B14p 212-223, B4 224-352, B6 353-382, B12 383-536, U2 537-552 and B3x 553-590 (the last). The B3x region is byte-identical to `aa68276`. **`toolbarItems.ts`:** the EXTRA_MORE `// region B3x` (61-66: `tool.select:tape`, `zoomBox.toggle`, `tape.revealAll`, `tape.hideAll`) is unchanged, and the train's lines are kept. The pen slot combines both sides at `:127`. **Lost:** B3x's `presetIcon` Pencil branch (`aa68276:toolbarItems.ts:90-91`) did not survive, because the train moved `presetIcon` to `presets.ts:89-92` (m6). |
+| 2. R1 bullets | **Met** (m7, m8, n9 to n11) | See the per-bullet table below. |
+| 3. m1 | **Met** | **Fix:** `ZoomBoxPane.tsx:400-403` calls `overviewRendererRef.current?.reset()` when the box closes. `overviewRenderer.ts:151-153` runs `reset()` → `resetForPage(null, null)`, so the next open's `setPage` (`:146-149`) runs `resetForPage(pageId, accessor)` (`:78-87`). That queues every id for the same sliced drain a first open uses (`:111-121`, which yields on `deadline.timeRemaining()`), so opening stays sliced (by reading; the m1 test does not assert slicing). **Test** (`inkExtras.test.tsx:600-778`): open draws `s-remove` (`:752`). Close, delete `s-remove` and add `s-added` (`:754-759`). Reopen: `#dc2626` is gone (`:767`) and `#0e7278` is drawn (`:768`). **Proof:** with both files restored from `20bb9b7^` the test fails at `inkExtras.test.tsx:767:77`, `AssertionError: expected true to be false` (1 failed, 5 passed). |
+| 4. m3 | **Met** | **Thick-candidate case** (`tape.test.ts:1398-1422`): `ink-thick` is 20 pt wide (footprint radius 10) under a strip, and a precise eraser passes just outside the strip but inside the candidate's footprint. It must survive (`:1422`). **Random strip geometry** (`:1444-1475`): `stripX0` 110-160, `stripY` 92-124, `stripDy` -24..24, `stripWidth` 12-36, eraser x 80 or 140, both modes, 1-3 batches. **Mutants:** M-R3b (`pad = radius` at `shield.ts:178`) is killed at `:1422:46`, `expected null not to be null` (1 failed, 88 passed). M-R1b (no page walk at `shield.ts:142`) is killed at `:1330:51` and by the property at `:1570:60`, "Property failed after 22 tests" (counterexample: a 12 pt strip at x 110, y 93, eraser x 80), 2 failed, 87 passed. In round 1 the property missed M-R1b. `shield.ts` and `eraser.ts` are unchanged in this round. |
+| 5. Rulings 4 and 5 | **Met** | **Ruling 4:** More → Study Tape twice (`spec:481-482`, the way a user opens an active tool's options) with no `if`. The dialog and its hint "Tap a strip to reveal or hide it." are visible (`:485`), then `tape-options-light` (`:486`) and `tape-options-dark` (`:489`) are taken. Both `.shots/B3x/chromium-landscape-tape-options-{light,dark}.png` look right: the panel is anchored under More with the title, hint, palette tabs, 12 swatches (lavender checked), the light and dark paper preview, three width presets, the 24.0 pt slider and a preview stroke; the dark chrome is correct. **Ruling 5 (n6):** `pane.focus()`, then Tab, then `expect(moveLeftBtn).toBeFocused()` (`:808-812`), then Enter moves the frame left. |
+| 6. `math.ts` | **Met** | **Change:** `PAGE_EDGE_SNAP_TOLERANCE_PT = 1` (`math.ts:37-43`) is used in `atBottom` (`:147`) and `atTop` (`:182`). `camera.restore` snaps to device pixels, at most `0.5 / (zoom · dpr)` pt; at the lowest magnification (1.5, `math.ts:11`) and dpr 1 that is 0.33 pt, so 1 pt covers every magnification. **Proof:** with `math.ts` restored from `3e12fb5^`, `zoomBox.test.ts:190:23` fails with `expected { pageId: 'p1', xPt: +0, topPt: 592 } to deeply equal { pageId: 'p2', xPt: +0, topPt: +0 }` (1 failed, 10 passed). **Cannot skip a line or wrap early.** A line step is `max(1, frame.h)` with `frame.h = viewport height / zoom` and magnification at most 4.0 (`:14`), so a step is tens of points, far more than 1 pt (about 200 pt at 350 % in the E2E viewport). `frameFromCamera` (`:78-89`) shortens `h` only at the page bottom, where the frame sits at `maxY` under either tolerance. On the first or last page the wider check returns the same `topPt` as before (`:158-159`, `:194-195`). With a neighbouring page, a frame within 1 pt of the edge now wraps instead of nudging less than 1 pt; the band it skips is under 1 pt, holds no line of writing, and stays visible in the overview. |
+| 7. Bundle against `41a339c` | **Met** | Initial JS 185.5 → 185.5 KB gz (+0.04 KB real, cap +1.0; the fixer reported +0.05). Editor 164.3 → 174.2 KB gz (+9.9; absolute cap 250). Lucide icons 61 → 61. |
+
+#### R1, bullet by bullet
+
+| Bullet | Result | Evidence (`e2e/b3x-ink-extras.spec.ts`) |
+|---|---|---|
+| Lasso filters | Met | Study Tape off: the selection is exactly `[inkId]` (`:701`). Handwriting off: exactly `[tapeId]` (`:715`). Both are read through `__nen` `snapshot('selection')`. |
+| Pencil, wet equals committed | Met (n10) | The pen is held after the last move (`:339-350`). Wet samples need layer `wet` and alpha > 100, and at least one is required (`:357`). After the lift each point is polled until the top layer is `ink`, so a committed grain hole fails, then RGB is compared within `WET_COMMIT_TOL = 16` (`:314`, `:360-366`). The tolerance is stated in the test and in the note (`B3x.md:244`). The `if (committed)` at `:363` comes after `expect(committed).not.toBeNull()`. |
+| Grain hole | Met (n11) | `PAPER_TOL = 16` is stated (`:373`). The paper sample is beside the stroke (`:374`). The interior band is dy -1..1 on a 12 pt Pencil stroke, x 190-290: at least one sample must be paper and more than 50 ink (`:400-401`). The Ballpoint control is 12 pt, in the same band: more than 200 ink and no paper (`:442-443`). The alpha count is gone. |
+| Return | Partly met (m7) | Two Returns, each asserted only as `top > previous` (`:833-841`). The page-break loop meets its part: at most 16 Enters, each must change the page or move `topPt` by more than 1 pt (`:951-964`), and it ends on page 2 (`:965`) with the frame top under 5 % (`:966`). |
+| Tab 2 | Met (m8) | The first remote stroke is polled until the overview's dark-pixel count rises (`:879`); the ruling asks for a pixel at the stroke's place. A pen contact is held on tab 1 (`:883-904`) while tab 2 draws again. A fixed 300 ms wait follows, then "no change" (`:915-917`). After the lift the count is polled until it rises (`:942`). With the contact gate disabled the test fails. With the contact-end flush disabled it still passes, because the lift draws a dot (m8). |
+| Close | Met (n9) | The box is closed right after opening, then the snapshot is polled to `toEqual(beforeCam)` (`:736-741`). The snapshot is `viewport` {zoom, fitWidth, topPt} plus `pageId` from `engine.getSnapshot` (`:97-108`, via `src/app/editor/e2e.ts:24`). |
+| Erase | Met | Stroke erase: the ids equal `[inkId]` (`:643`). Precise erase: `inkId` is kept and `tapeId` is gone (`:673`). |
+| Reveal | Met | The sample is compared with `inkBeforeTape` (`:475`) within `REVEAL_INK_TOL = 64` per channel and alpha > 200 (`:528-536`). The note explains 64: the revealed strip is composited at 30 % (`B3x.md:246`). |
+| Reduced motion | Met | Under `reduce`, `getAnimations({ subtree: true })` is 0 on the open pane (`:986-994`) and on the Study Tape options (`:996-1006`). The comment says it guards future animations. |
+| Axe | Met | `runAxe` (`:216-230`) uses `AxeBuilder` with `NEN_AXE_TAGS`, disables nothing and expects no violations. Pane-scoped and full-page runs (only `[data-testid="page-indicator-wrap"]` excluded) run in light (`:851-852`) and dark (`:857-858`). The comment names KNOWN_ISSUES `B4PILL` and the zoom suffix "1 of 2 · 350%" (`:849-850`). |
+
+Other `if`s in the spec: `:651` and `:1058` only bring the UI to a known state. `:755` and `:1096` follow
+not-null expects. `:1068` can skip the round-1 320 pt containment check if a bounding box is null (n12).
+
+### Failure proofs and mutants (each restored with `git restore`; tree clean afterwards)
+
+| Probe | Change | Suites | Result |
+|---|---|---|---|
+| m1 proof | `ZoomBoxPane.tsx` and `overviewRenderer.ts` from `20bb9b7^` | `src/app/editor/inkExtras` | **Fails:** `inkExtras.test.tsx:767:77` `AssertionError: expected true to be false` (1 failed, 5 passed). |
+| `math.ts` proof | `math.ts` from `3e12fb5^` (tolerance `1e-3`) | `src/engine/zoomBox` | **Fails:** `zoomBox.test.ts:190:23` `expected { pageId: 'p1', xPt: +0, topPt: 592 } to deeply equal { pageId: 'p2', xPt: +0, topPt: +0 }` (1 failed, 10 passed). |
+| M-R3b | `pad = radius` (`shield.ts:178`) | `src/engine/tape`, `src/engine/tools` (89 tests) | **Killed:** `tape.test.ts:1422:46` `expected null not to be null` (1 failed, 88 passed). It survived in round 1. |
+| M-R1b | No page walk: `for (const sid of [] as string[])` (`shield.ts:142`) | the same | **Killed:** `:1330:51` `expected null not to be null`, and the session property `:1570:60` "Property failed after 22 tests" (2 failed, 87 passed). In round 1 only the visible-tail case killed it. |
+| Gate mutant | Contact checks removed: `if (!live.open)` at `ZoomBoxPane.tsx:288` and `if (!current.open)` at `:367`; E2E bundle rebuilt | `e2e/b3x-ink-extras.spec.ts -g "Zoom Box"`, `chromium-landscape` | **Killed:** `spec:917` (line number without the probe lines) `Expected: 12, Received: 24` (1 failed, 1 passed). At the 300 ms check tab 1 already held tab 2's stroke (3 → 4 strokes). |
+| Flush mutant | `if (false && …)` in the contact-end flush (`ZoomBoxPane.tsx:434`); E2E bundle rebuilt | The Zoom Box E2E test, then `src/app/editor/inkExtras` | **Survives the E2E test** (1 passed): the lift adds a stroke (4 → 5), and that local change redraws the overview with the deferred stroke. **Killed by the unit test:** `inkExtras.test.tsx:565:23` `expected +0 to be 1`. The m1 test after it then times out at `:600`, a knock-on from the fake timers (2 failed, 4 passed). |
+
+### Commands (all from `. scripts/env.sh`; port 5922)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | Exit 0, "All 4 TypeScript projects passed". |
+| `npm run lint` | Exit 0. |
+| `npx vitest run --maxWorkers=2 src/engine/tape src/engine/zoomBox src/app/editor/inkExtras src/engine/tools src/engine/selection src/app/editor/tools src/app/keyboard src/ui/toolbar src/ui/strings scripts/catalogue-guards.test.ts` | 32 files, 534 tests passed (23.9 s). This matches the note. |
+| `npm run build` / `npm run check:dist` / `npm run check:bundle` | Exit 0. `check:dist`: 259 files checked, CSP verified. `check:bundle`: initial 185.5 KB ≤ 200, editor 174.2 KB ≤ 250, precache 5.75 MB ≤ 12 MB (255 files). |
+| `node scripts/bundle-report.ts --base 41a339c` | Exit 0. See "Bundle" below. |
+| `npm run build:e2e` | Exit 0. Built from the clean tree after the unit mutants were restored. Rebuilt for each E2E mutant, then once more from the clean tree at the end (19:16 UTC). |
+| `E2E_PORT=5922 E2E_WORKERS=2 npx playwright test e2e/b3x-ink-extras.spec.ts --project=chromium-landscape` | 5 passed (41.1 s). |
+| The same, `--project=webkit-portrait` under `nice -n 10` | 5 passed (1.4 m). |
+| `e2e/b3-toolbar.spec.ts --project=chromium-landscape` | 7 passed (37.9 s). |
+| The Zoom Box E2E test with probe lines: `-g "Zoom Box"` (gate mutant), then `-g "Zoom Box: focus"` (clean, then flush mutant) | 1 failed and 1 passed; 1 passed; 1 passed. The first remote redraw took 166, 415 and 408 ms, measured by `expect.poll` with its poll steps. The probe lines were removed with `git restore`. |
+
+### Bundle (against `41a339c`)
+
+- **Library initial JS:** 185.5 → 185.5 KB gz, +0.04 KB real, within the +1.0 KB cap. Lucide icons stay at 61 (none
+  added or removed). No package, source area or module moves by 48 B or more.
+- **Editor chunks:** 164.3 → 174.2 KB gz (+9.9), all of it B3x, since the base has no B3x. The absolute cap is 250 KB.
+  The chunks are:
+  - `editor` 118.6
+  - `ink` 29.6
+  - `registerEditor` 9.9
+  - `extension` 5.7
+  - `thumbnails` 5.1
+  - `procedural` 3.2
+  - `types` 1.2
+  - `useLiveSettings` 0.8
+- The round-1 follow-up still stands: lazy-load the Zoom Box (about 6 KB) and `TapeOptionsPanel` (about 0.5 KB).
+
+### Findings by severity
+
+**Blockers: none. Majors: none.**
+
+**Minors (3):**
+
+- **m6, the merge lost B3x's Pencil preset icon, and the train's preset name has no Pencil entry.**
+  - **What was lost:** `aa68276:src/app/editor/toolbarItems.ts:90-91` (`// B3x: pencil preset icon`,
+    `if (id === 'pencil') return 'pencil-line'`). The train moved `presetIcon` to
+    `src/app/editor/tools/presets.ts:89-92`, which reads `PRESET_TOOL_META` (`:34-41`). That map's `// region B3x`
+    (`:39-40`) is empty, so a Pencil preset (`TOOL.pencil`, code 5) shows:
+    - the generic `pen` icon, which is also Fineliner's;
+    - the fallback name "Pen" from `presetToolName` (`:94-98`), so its accessible name (`buildPresetAriaLabel`)
+      reads "Preset n: Pen, …";
+    - "Pen, …" as its More-menu detail (`buildPresetMoreDetail`).
+  - **Why no test caught it:** the spec's preset step checks only the Pencil radio.
+  - **Fix:** in the B3x region add `pencil: { icon: 'pencil-line', nameKey: 'editor.toolPencil' }`, add
+    `'editor.toolPencil'` to `PresetToolNameKey` (`:21-26`; the string is at `editor.ts:555`), and add a unit test for
+    the icon, the name and the aria label.
+  - **Why it is not a major:** no ink is at risk. The merge conditions as worded hold (B3x region unchanged, the
+    train's lines unchanged, nothing else merged), and `presets.ts` was outside this round's allowed paths.
+  - **Where it lands:** at the train-8 merge (B8 and B3x), or in the first B3x follow-up.
+- **m7, Return checks only the direction (`spec:833-841`).** Each Return asserts `top > previous`, not "one line" as
+  ruling R1 words it.
+  - **What gets through:** two lines per Return, for example a handler that fires twice. The unit tests pin
+    `stepFrameNewLine`'s step (`zoomBox.test.ts:180-192`) but not the key wiring. The page-break loop's 16-Enter bound
+    only catches steps that are too small.
+  - **Fix:** read the frame's height in % and assert that `top1 - top0` and `top2 - top1` each equal it within 0.5.
+- **m8, the tab 2 check has no sync point, and its held pen draws (`spec:883-917`, `:942`).**
+  - **The wait:** after tab 2's second stroke the test waits a fixed 300 ms, then asserts that the overview has not
+    changed. It never confirms that tab 1 has received the stroke.
+    - On this server it had: in all three probe runs tab 1 held tab 2's stroke at the check (3 → 4 strokes), and the
+      gate mutant fails at `:917`.
+    - The first remote redraw took 166 to 415 ms (poll steps included), so on a slower runner the check could pass
+      without testing the gate.
+  - **The held contact:** it is a pen `pointerdown` (id 88) with a drawing tool active, so the lift commits a dot
+    (4 → 5 strokes, measured).
+    - That local change redraws the overview by itself, so the test still passes with the contact-end flush disabled.
+      The "one redraw after the lift" half cannot catch a missing flush.
+    - It would still catch a contact that never ends, such as a leaked contact token, because the dot's change would
+      then be gated too (by reading).
+    - The dot lands in the test's own notebook, so no user ink is at risk.
+  - **Cover meanwhile:** the unit test kills the flush mutant (`inkExtras.test.tsx:565`), and the E2E test kills the
+    gate mutant.
+  - **Why it is not a major:**
+    - the ruling allows holding a pointer down;
+    - the held half fails without the gate;
+    - the post-lift poll can still fail;
+    - a unit test that fails without the flush pins the missing-flush case.
+  - **Fix:**
+    - Poll tab 1's stroke count until tab 2's stroke has arrived, then assert that the overview has not changed.
+    - Hold the contact with `palmContact` or a pointer that does not draw, and assert that the lift leaves the stroke
+      count unchanged.
+    - Check a pixel at the remote stroke's place, as the ruling words it, instead of a page-wide count.
+
+**Nits (4):**
+
+- **n9, Close compares 4 of the 5 `CameraState` fields (`spec:741`).**
+  - **Why:** `ViewportSnapshot` (`src/engine/types.ts:488-492`) has no `xPt`, so a Close that lost only the horizontal
+    offset would pass.
+  - **Impact:** harmless while the state before opening is fit-width (unverified).
+  - **Fix:** add `xPt` to the viewport snapshot (engine owner), then compare it.
+- **n10, wet against committed compares RGB, not alpha (`spec:364-366`).** The layer poll at `:360` catches a committed
+  hole, but a fainter committed pixel would pass. Add an alpha tolerance.
+- **n11, "most are ink" is `inkCount > 50` of 303 samples (`spec:400`).** That is not most. The Ballpoint control in the
+  same band (`:442-443`) shows the band lies inside a 12 pt body, so the paper hits are grain holes. Assert more than
+  151.
+- **n12, `if (dBox && pBox)` (`spec:1068`) can skip the 320 pt Pencil-segment containment check.** Both elements are
+  asserted visible first, so in practice it runs. Replace the `if` with not-null expects.
+
+### Follow-ups for KNOWN_ISSUES
+
+- **m6 first (train-8 merge):** fill the empty `// region B3x` in `src/app/editor/tools/presets.ts:39-40` with the
+  Pencil entry, add `'editor.toolPencil'` to `PresetToolNameKey`, and add the unit test.
+- **Test tightening in `e2e/b3x-ink-extras.spec.ts`:** m7 (one-line Return), m8 (a tab 2 sync point, a contact that
+  does not draw, and a pixel at the stroke's place), n10, n11 and n12.
+- **For the engine owner:** expose `xPt` in `ViewportSnapshot`, then make the Close check compare it (n9).
+- **For B4's owner:** `B4PILL`, the zoom suffix in the page indicator's accessible name. After the fix, remove the
+  `exclude('[data-testid="page-indicator-wrap"]')` at `spec:852` and `:858`.
+- **Still open from re-check 1:** lazy-load the Zoom Box and `TapeOptionsPanel`, plus m2 (remote mid-gesture strip,
+  X4), m4, m5 and n1 to n8 as listed there.
+
+### Unverified
+
+- Whether the state before opening (`beforeCam`, `spec:724`) is fit-width, so that `xPt` does not matter (n9).
+- How long the cross-tab hop takes on WebKit or a loaded CI runner. In three chromium runs here, m8's 300 ms wait
+  covered it.
+- That m8's post-lift poll fails on a leaked contact token: I checked this by reading only.
+- That opening stays sliced after `reset()`: I checked it by reading `overviewRenderer.ts`; no test asserts it.
+- Real iPad Pencil, palm and VoiceOver behaviour, as in re-check 1.
