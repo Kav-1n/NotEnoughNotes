@@ -9,7 +9,14 @@ import {
   SaveIndicator,
   SyncStatusIndicator,
 } from '@/ui/status';
-import { resetStatusStore, resetToasts, showToast, StatusHost, statusStore } from './index';
+import {
+  getActiveToast,
+  resetStatusStore,
+  resetToasts,
+  showToast,
+  StatusHost,
+  statusStore,
+} from './index';
 
 afterEach(() => {
   cleanup();
@@ -279,5 +286,21 @@ describe('src/ui/status & src/app/status', () => {
     const exportBtn = screen.getByRole('button', { name: 'Export notebook' });
     fireEvent.click(exportBtn);
     expect(onExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('showToast uses the shared lookup: an unregistered key with params gives the raw key, never throws (P11)', () => {
+    const options = { key: 'nope.notRegistered', params: { title: 'x' } } as never;
+    expect(() => showToast(options)).not.toThrow();
+    expect(getActiveToast()?.message).toBe('nope.notRegistered');
+  });
+
+  it('showToast interpolates a registered key and resolves the action label', () => {
+    showToast({
+      key: 'sync.movedToTrashToast',
+      params: { title: 'Bio 101' },
+      action: { key: 'library.restore', run: vi.fn() },
+    });
+    expect(getActiveToast()?.message).toBe('Bio 101 was moved to Trash on another device');
+    expect(getActiveToast()?.action?.label).toBe('Restore');
   });
 });
