@@ -179,12 +179,6 @@ function install(h: Harness, search = searchClient()): EngineExtension {
   })(h.ctx);
 }
 
-function keydown(init: KeyboardEventInit, target: EventTarget = document.body): KeyboardEvent {
-  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
-  target.dispatchEvent(event);
-  return event;
-}
-
 describe('readoutText', () => {
   it('reads the 1-based position or no matches', () => {
     expect(readoutText(1, 3)).toBe(t('search.hitCount', { current: '2', total: '3' }));
@@ -214,6 +208,9 @@ describe("the 'b10.find' extension", () => {
     expect(h.actions.get('find.next')?.enabled(KEYBOARD)).toBe(false);
     expect(h.actions.get('find.prev')?.enabled(KEYBOARD)).toBe(false);
     expect(h.actions.get('find.next')?.shortcuts).toEqual([{ key: 'g', mod: true }]);
+    expect(h.actions.get('find.prev')?.shortcuts).toEqual([{ key: 'g', mod: true, shift: true }]);
+    // R8: B12's `find.open` is the only ⌘F binding; it runs `find.inNotebook` in the editor.
+    expect(h.actions.get('find.inNotebook')?.shortcuts).toBeUndefined();
     expect(h.actions.get('find.prev')?.icon).toBe('chevron-up');
     expect(findControllerOf(h.engine)).not.toBeNull();
     expect(h.overlay.querySelector('[data-find-highlights]')).not.toBeNull();
@@ -260,17 +257,16 @@ describe("the 'b10.find' extension", () => {
     expect(h.panBy).not.toHaveBeenCalled();
   });
 
-  it('steps with ⌘G and ⇧⌘G, centring each hit and reading the readout', async () => {
+  it('steps with find.next and find.prev (⌘G and ⇧⌘G), centring each hit and reading the readout', async () => {
     extension = install(h);
     findControllerOf(h.engine)?.open({ query: 'beta' });
     await flushAsync();
-    const next = keydown({ key: 'g', metaKey: true });
-    expect(next.defaultPrevented).toBe(true);
+    expect(await h.actions.invoke('find.next', KEYBOARD)).toBe(true);
     await flushAsync();
     // Hit b: client y 1200..1240, centre 1220; the viewport centre is 300.
     expect(h.panBy).toHaveBeenLastCalledWith(0, 920);
     expect(h.announced.at(-1)).toBe(readoutText(1, 3));
-    keydown({ key: 'G', metaKey: true, shiftKey: true });
+    expect(await h.actions.invoke('find.prev', KEYBOARD)).toBe(true);
     await flushAsync();
     // Hit a is now at client y -820..-780, centre -800.
     expect(h.panBy).toHaveBeenLastCalledWith(0, -1100);
@@ -278,21 +274,24 @@ describe("the 'b10.find' extension", () => {
     expect(h.announced.at(-1)).toBe(readoutText(0, 3));
   });
 
-  it('leaves ⌘G alone when another handler took it, with Alt, or without hits', async () => {
+  it('leaves ⌘G to the keymap: no key listener of its own, and next and prev stay disabled without hits', async () => {
     extension = install(h);
-    const prevent = (event: Event): void => {
-      event.preventDefault();
+    const chord = (): KeyboardEvent => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'g',
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.body.dispatchEvent(event);
+      return event;
     };
-    document.body.addEventListener('keydown', prevent, { capture: true });
-    keydown({ key: 'g', metaKey: true });
-    document.body.removeEventListener('keydown', prevent, { capture: true });
-    expect(keydown({ key: 'g', ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(chord().defaultPrevented).toBe(false);
+    expect(await h.actions.invoke('find.next', KEYBOARD)).toBe(false);
+    expect(await h.actions.invoke('find.prev', KEYBOARD)).toBe(false);
     findControllerOf(h.engine)?.open({ query: 'beta' });
     await flushAsync();
-    document.body.addEventListener('keydown', prevent, { capture: true });
-    keydown({ key: 'g', metaKey: true });
-    document.body.removeEventListener('keydown', prevent, { capture: true });
-    expect(keydown({ key: 'g', metaKey: true, altKey: true }).defaultPrevented).toBe(false);
+    expect(chord().defaultPrevented).toBe(false);
     await flushAsync();
     expect(findControllerOf(h.engine)?.getSnapshot().index).toBe(0);
     expect(h.panBy).not.toHaveBeenCalled();

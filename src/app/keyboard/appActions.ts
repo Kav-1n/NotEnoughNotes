@@ -39,6 +39,17 @@ function libraryReady(ctx: ActionContext, library: LibraryHandlersSource): boole
   return ctx.screen === 'library' && library.get() !== null;
 }
 
+// region B10
+/** B10's find bar action (`src/features/search/extension.ts`), registered while an editor is mounted. */
+export const FIND_IN_NOTEBOOK_ACTION_ID = 'find.inNotebook';
+
+/** B10 ruling R8: in the editor, `find.open` (the only ⌘F binding) runs `find.inNotebook` while it is enabled. */
+function editorFindReady(ctx: ActionContext, actions: ActionRegistry): boolean {
+  if (ctx.screen !== 'editor') return false;
+  return actions.get(FIND_IN_NOTEBOOK_ACTION_ID)?.enabled(ctx) === true;
+}
+// endregion B10
+
 /** Registers the four app actions; the returned function unregisters them and drops the subscription. */
 export function registerAppActions(deps: AppActionDeps): () => void {
   const { actions, library } = deps;
@@ -65,10 +76,16 @@ export function registerAppActions(deps: AppActionDeps): () => void {
       group: 'find',
       shortcuts: [{ key: 'f', mod: true }],
       inEditable: true,
-      enabled: (ctx) => libraryReady(ctx, library),
-      run: () => {
+      // region B10
+      enabled: (ctx) => libraryReady(ctx, library) || editorFindReady(ctx, actions),
+      run: async (ctx) => {
+        if (ctx.screen === 'editor') {
+          await actions.invoke(FIND_IN_NOTEBOOK_ACTION_ID, ctx);
+          return;
+        }
         library.get()?.focusSearch();
       },
+      // endregion B10
     }),
     actions.register({
       id: SIDEBAR_ACTION_ID,

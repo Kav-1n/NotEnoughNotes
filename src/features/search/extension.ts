@@ -54,15 +54,6 @@ function contains(outer: ClientRect, inner: ClientRect): boolean {
   );
 }
 
-function isFindChord(event: KeyboardEvent): boolean {
-  return (
-    (event.metaKey || event.ctrlKey) &&
-    !event.altKey &&
-    !event.isComposing &&
-    event.key.toLowerCase() === 'g'
-  );
-}
-
 export function createFindExtension(deps: FindExtensionDeps) {
   return (ctx: EngineExtensionContext): EngineExtension => {
     const win = ctx.overlay.element.ownerDocument.defaultView;
@@ -178,6 +169,7 @@ export function createFindExtension(deps: FindExtensionDeps) {
       return snap.open && snap.total > 0;
     };
 
+    // No chord: B12's `find.open` stays the only ⌘F binding and runs this action in the editor (ruling R8).
     const openAction: Action<{ readonly query?: string } | undefined> = {
       id: 'find.inNotebook',
       title: t('editor.findInNotebook'),
@@ -213,16 +205,7 @@ export function createFindExtension(deps: FindExtensionDeps) {
       },
     };
 
-    // ⌘G / ⇧⌘G until B12's keymap lands: B12 handles declared chords in the capture phase and prevents the default,
-    // so this bubble-phase listener steps aside then (it also ignores events another handler took).
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || !isFindChord(event) || !hasHits()) return;
-      event.preventDefault();
-      void ctx.actions.invoke(event.shiftKey ? 'find.prev' : 'find.next', {
-        screen: 'editor',
-        source: 'keyboard',
-      });
-    };
+    // B12's keymap runs `find.next` and `find.prev` from their declared chords (⌘G, ⇧⌘G) while they are enabled.
     const onPointerDown = (): void => {
       cancelMotion();
     };
@@ -242,7 +225,6 @@ export function createFindExtension(deps: FindExtensionDeps) {
       }),
       bindFind(ctx.engine, controller),
     ];
-    win?.addEventListener('keydown', onKeyDown);
     const viewport = ctx.overlay.element.parentElement;
     viewport?.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
     viewport?.addEventListener('wheel', onPointerDown, { capture: true, passive: true });
@@ -253,7 +235,6 @@ export function createFindExtension(deps: FindExtensionDeps) {
     return {
       destroy() {
         cancelMotion();
-        win?.removeEventListener('keydown', onKeyDown);
         viewport?.removeEventListener('pointerdown', onPointerDown, { capture: true });
         viewport?.removeEventListener('wheel', onPointerDown, { capture: true });
         for (const off of offs.reverse()) off();
