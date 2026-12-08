@@ -44,7 +44,7 @@ Opt-in handwriting recognition model weights (`Xenova/trocr-small-handwritten`, 
 
 | Package | Version | Licence | Upstream / Source URL | Where Used |
 |---|---|---|---|---|
-| `@fontsource-variable/inter` | `5.3.1` | OFL-1.1 | https://github.com/rsms/inter · https://github.com/fontsource/fontsource | `src/design/fonts.css` (`latin` & `latin-ext` variable normal + italic WOFF2 for UI chrome fallback and `noteSans`) |
+| `@fontsource-variable/inter` | `5.3.1` | OFL-1.1 | https://github.com/rsms/inter · https://github.com/fontsource/fontsource | `src/design/fonts.css` (`latin` & `latin-ext` variable normal + italic WOFF2 — primary UI chrome face (`typography.fontFamily.ui`) and `noteSans`) |
 | `@fontsource-variable/plus-jakarta-sans` | `5.3.1` | OFL-1.1 | https://github.com/tokotype/PlusJakartaSans · https://github.com/fontsource/fontsource | `src/design/fonts.css` (`latin` & `latin-ext` variable normal WOFF2 for the *"NotEnoughNotes"* wordmark lockup) |
 | `@fontsource-variable/newsreader` | `5.3.1` | OFL-1.1 | https://github.com/productiontype/Newsreader · https://github.com/fontsource/fontsource | `src/design/fonts.css` (`latin` & `latin-ext` optical-size variable normal + italic WOFF2 for `noteSerif`) |
 | `@fontsource-variable/jetbrains-mono` | `5.3.1` | OFL-1.1 | https://github.com/JetBrains/JetBrainsMono · https://github.com/fontsource/fontsource | `src/design/fonts.css` (`latin` & `latin-ext` variable normal + italic WOFF2 for `noteMono` and keycaps) |
