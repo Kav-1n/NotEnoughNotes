@@ -71,7 +71,9 @@ export function RecordingPill({
   );
 
   const showGlobalBackBtn =
-    compact && currentNotebookId === null && Boolean(onNavigateToNotebook && recordingNotebookTitle);
+    compact &&
+    currentNotebookId === null &&
+    Boolean(onNavigateToNotebook && recordingNotebookTitle);
 
   return (
     <section
