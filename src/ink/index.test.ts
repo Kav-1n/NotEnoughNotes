@@ -145,6 +145,11 @@ const RUNTIME_EXPORTS = [
   'resolvePenInk',
   'splitInkHex',
   'srgbToOklch',
+  // Scribble-to-erase (B12).
+  'SCRIBBLE_CONFIG',
+  'SCRIBBLE_TOOLS',
+  'findScribbleEraseTargets',
+  'isScribbleStroke',
 ] as const;
 
 describe('src/ink/index.ts', () => {
