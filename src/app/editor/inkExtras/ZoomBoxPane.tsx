@@ -463,10 +463,11 @@ export function ZoomBoxPane({ engine }: SlotMap['editor.dockedPane']): JSX.Eleme
     pointerDownRef.current = null;
   };
 
-  // Keep pointer taps from leaving focus on pane buttons in Chromium so Enter still runs New line (ruling 4).
+  // Keep pointer taps from leaving focus on pane buttons in Chromium/WebKit so Enter still runs New line (ruling 4).
   const handleControlsMouseDown = (e: ReactMouseEvent<HTMLDivElement>): void => {
     if (e.target instanceof HTMLElement && e.target.closest('button, [role="switch"]')) {
       e.preventDefault();
+      paneRef.current?.focus({ preventScroll: true });
     }
   };
 
