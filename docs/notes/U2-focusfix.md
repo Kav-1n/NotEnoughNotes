@@ -100,3 +100,39 @@ After the fix: `src/app/editor/tools` 3 files, 32 tests pass.
 | `npm run build:e2e` | ok |
 | `playwright e2e/u2-presets.spec.ts:57 --project=webkit-landscape --repeat-each=5` | 5 passed |
 | `playwright e2e/u2-presets.spec.ts --project=chromium-landscape` | 4 passed |
+
+## Round 3 (2026-12-08, re-check major R2-1)
+
+### Cause
+A pointer-opened preset menu (450 ms touch/Pencil long-press, WebKit right-click) made `OverlayHost` record the
+previously focused element (for example `preset4` or Pen) as the menu's `returnFocusTo`. The Remove request's expected
+set held only `preset<slot+1>`, so the menu's own single focus return fired `focusin` on an unexpected element and
+cancelled the hand-off. Focus stayed on the old element; with prior focus on `preset4` (removed) it dropped to `<body>`.
+
+### Fix (`ToolsOverlay.tsx`)
+For a Remove request, `requestPresetFocus` reads `getOverlayStack().at(-1)?.returnFocusTo` while the menu is still
+mounted. `onFocusIn` accepts that element once (the variable is cleared on first use), so the menu's single return
+never cancels the hand-off; any later move elsewhere still cancels. If the recorded element was removed, the menu skips
+its return (not connected) and the hand-off proceeds. Result: focus goes to the replacement or the add slot.
+
+### Tests (3 new in `presets.test.tsx`; `removeVia` gained an optional prior-focus argument)
+1. pointer-opened menu on preset 1, 4 presets, prior focus on slot 4: ends on the replacement slot 1.
+2. pointer-opened menu on preset 3, 3 presets, prior focus on Pen: ends on the add slot.
+3. single use: after the menu's return the hand-off is still pending (1 frame); a second move to slot 2 cancels it and
+   focus stays there.
+
+Failure on `f236723` (`ToolsOverlay.tsx` restored from it): `Tests 3 failed | 15 passed (18)`
+- 1: `AssertionError: expected <body>…(1)</div></body> to be <button …>` (focus lost to body)
+- 2: `AssertionError: expected <button …(2)…> to be <button …(1)…>` (focus left on Pen)
+- 3: `AssertionError: expected +0 to be 1` (hand-off already cancelled by the menu's return)
+After the fix: `src/app/editor/tools` 35 passed (all round 1 and 2 tests included).
+
+### Commands
+| Command | Result |
+|---|---|
+| `npm run typecheck` | all 4 projects pass |
+| eslint `--max-warnings 0` + `prettier --check` on the 2 files | clean |
+| `vitest run src/app/editor/tools --maxWorkers=2` | 35 passed |
+| `npm run build:e2e` | ok |
+| `playwright e2e/u2-presets.spec.ts --project=chromium-landscape` | 4 passed |
+| `playwright e2e/u2-presets.spec.ts:57 --project=webkit-landscape --repeat-each=3` (`nice -n 10`) | 3 passed |
