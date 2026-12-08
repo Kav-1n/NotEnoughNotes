@@ -30,6 +30,7 @@ import type {
   NotebookHistory,
   PageAccessor,
   PageEntry,
+  PaletteSwatch,
   PrefsAccessor,
 } from '@/model';
 import type { PlatformBridge } from '@/platform';
@@ -148,6 +149,8 @@ export interface Tool {
   onPointerCancel(p: ToolPointer, reason: CancelReason): void;
   onHover?(p: ToolPointer | null): void;
   cursor(): CursorSpec;
+  /** True while the tool has something to draw on the overlay; absent means always active (B3-fix2 ruling 1). */
+  overlayActive?(): boolean;
   renderOverlay?(o: OverlayContext): void;
   deactivate(): void;
 }
@@ -288,8 +291,50 @@ export interface WetInkApi {
 export interface ToolSettingsSnapshot {
   readonly styles: Readonly<Record<ToolId, StrokeStyle>>;
   // region B3 (tool settings snapshot members; no snap members, J2)
+  readonly activeId?: ToolId;
+  readonly previousId?: ToolId | null;
+  readonly penType?: PenToolId;
+  readonly eraser?: EraserOptions;
+  readonly highlighterStraight?: boolean;
+  readonly shapeAngleLock?: boolean;
+  readonly presets?: readonly StoredPreset[];
+  readonly customColors?: readonly PaletteSwatch[];
+  readonly usbcPressureSeen?: boolean;
   // endregion B3
 }
+
+// region B3 (tool settings & device state types; kept inline so types.ts stays free of ./tools imports)
+export type PenToolId = 'ballpoint' | 'fountain' | 'fineliner';
+export type EraserMode = 'stroke' | 'precise';
+
+export interface EraserOptions {
+  readonly mode: EraserMode;
+  readonly size: number;
+  readonly highlighterOnly: boolean;
+  readonly autoDeselect: boolean;
+}
+
+export interface StoredPreset {
+  readonly id: string;
+  readonly order: string;
+  readonly name?: string;
+  readonly tool: ToolCode;
+  readonly color: string;
+  readonly width: number;
+  readonly stabiliser: number;
+  readonly nibAngle?: number | 'auto';
+}
+
+export interface ToolsState {
+  readonly activeId: string;
+  readonly previousId: string | null;
+  readonly penType: PenToolId;
+  readonly styles: Readonly<Record<string, StrokeStyle>>;
+  readonly eraser: EraserOptions;
+  readonly highlighterStraight: boolean;
+  readonly shapeAngleLock: boolean;
+}
+// endregion B3
 
 export interface ToolSettingsApi {
   style(toolId: ToolId): StrokeStyle;
@@ -297,6 +342,16 @@ export interface ToolSettingsApi {
   snapshot(): ToolSettingsSnapshot;
   subscribe(cb: () => void): Unsubscribe;
   // region B3 (presets, widths, colour state)
+  setPenType?(penType: PenToolId): void;
+  setEraser?(patch: Partial<EraserOptions>): void;
+  setHighlighterStraight?(enabled: boolean): void;
+  setShapeAngleLock?(enabled: boolean): void;
+  markUsbcPressureSeen?(): void;
+  activePenStyle?(): StrokeStyle;
+  activePenType?(): PenToolId;
+  hoverPreview?(): boolean;
+  returnToPrevious?(): void;
+  flush?(): void;
   // endregion B3
 }
 
@@ -518,6 +573,21 @@ export interface EngineStrings {
   /** Announcement label for an unlabeled entry (text typing outside `run()`): "Undid typing". */
   readonly historyTyping: string;
   // region B3
+  readonly pen: string;
+  readonly fountain: string;
+  readonly fineliner: string;
+  readonly highlighter: string;
+  readonly eraser: string;
+  readonly shapes: string;
+  readonly previousTool: string;
+  readonly toggleEraser: string;
+  readonly widthDecrease: string;
+  readonly widthIncrease: string;
+  readonly nextPreset: string;
+  readonly clearPage: string;
+  readonly eraseLabel: string;
+  readonly shapeLabel: string;
+  applyPreset(n: number): string;
   // endregion B3
   // region B3s
   /** Selection strings; optional so fixtures need not supply them (B3s falls back to English defaults). */
@@ -563,6 +633,8 @@ export interface DeviceSettings {
   readonly edgeProtection: EdgeProtection;
   // endregion B1b
   // region B3
+  readonly toolsState?: ToolsState | undefined;
+  setToolsState?(value: ToolsState): void;
   // endregion B3
   // region B3s
   /** Lasso filters (B3s item 14); optional so fixtures need not supply them (all on). */

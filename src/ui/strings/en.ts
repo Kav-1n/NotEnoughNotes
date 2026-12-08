@@ -617,6 +617,107 @@ export const en = {
     'Browser storage is blocked or unavailable in this window. Turn off Private Browsing or check browser settings, then reload.',
   // endregion B2w
   // region B3
+  // src: docs/task-specs/B3.md §13
+  'editor.toggleEraser': 'Toggle eraser',
+  // src: docs/task-specs/B3.md §13
+  'editor.toolOptions': 'Tool options',
+  // src: docs/task-specs/B3.md §13
+  'editor.colorPalette': 'Color palette',
+  // src: docs/task-specs/B3.md §13
+  'editor.applyPreset': 'Apply preset {n}',
+  // src: docs/task-specs/B3.md §13
+  'editor.nextPreset': 'Next preset or color',
+  // src: docs/task-specs/B3.md §13
+  'editor.widthDecrease': 'Decrease stroke width',
+  // src: docs/task-specs/B3.md §13
+  'editor.widthIncrease': 'Increase stroke width',
+  // src: docs/design/screens/03-tool-options.md §2.3
+  'toolOptions.clearPage': 'Clear page',
+  // src: docs/design/screens/03-tool-options.md §2.2
+  'toolOptions.highlighterTitle': 'Highlighter options',
+  // src: docs/design/screens/03-tool-options.md §2.3
+  'toolOptions.eraserTitle': 'Eraser options',
+  // src: docs/design/screens/03-tool-options.md §2.5
+  'toolOptions.shapesTitle': 'Shapes options',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.penType': 'Pen type',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.nibAuto': 'Auto (tilt/barrel roll)',
+  // src: docs/design/screens/03-tool-options.md §2.3
+  'toolOptions.eraserSize': 'Eraser size',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.usbcPressure': 'Velocity width active for USB-C Pencil',
+  // src: docs/design/screens/03-tool-options.md §2.2
+  'toolOptions.drawsBehindInk': 'Draws behind ink',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.hexLabel': 'Hex color',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.pipette': 'Pick color from page',
+  // src: docs/design/screens/03-tool-options.md §2.5
+  'toolOptions.shapeHoldSnap': 'Hold to snap with any pen',
+  // src: docs/design/screens/03-tool-options.md §2.5
+  'toolOptions.shapeAngleLock': 'Snap angle lock',
+  // src: docs/design/screens/03-tool-options.md §2.3
+  'toolOptions.clearPageConfirmTitle': 'Clear this page?',
+  // src: docs/design/screens/03-tool-options.md §2.3
+  'toolOptions.clearPageConfirmBody':
+    'Removes all strokes and items from this page. You can undo this.',
+  // src: docs/design/screens/03-tool-options.md §4
+  'toolOptions.widthValue': '{value} points',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.presetLabel': 'Preset {n}',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.presetAdd': 'Pin current pen to preset {n}',
+  // src: docs/task-specs/B3.md §11
+  'toolOptions.presetUpdate': 'Update from current',
+  // src: docs/task-specs/B3.md §11
+  'toolOptions.presetRename': 'Rename',
+  // src: docs/task-specs/B3.md §11
+  'toolOptions.presetRemove': 'Remove',
+  // src: docs/design/screens/03-tool-options.md §3.1
+  'editor.radialClose': 'Close radial palette',
+  // src: docs/design/screens/02-editor.md §3.3
+  'editor.puckCorner': 'Focus puck corner',
+  // src: docs/task-specs/B3.md §18
+  'editor.puckCornerAuto': 'Automatic',
+  // src: docs/design/screens/02-editor.md §3.3
+  'editor.puckCornerTopLeft': 'Top left',
+  // src: docs/design/screens/02-editor.md §3.3
+  'editor.puckCornerTopRight': 'Top right',
+  // src: docs/design/screens/02-editor.md §3.3
+  'editor.puckCornerBottomLeft': 'Bottom left',
+  // src: docs/design/screens/02-editor.md §3.3
+  'editor.puckCornerBottomRight': 'Bottom right',
+  // src: docs/design/screens/11-settings.md §2.2
+  'settings.hoverPreview': 'Apple Pencil hover preview',
+  // src: docs/design/screens/11-settings.md §2.4
+  'settings.defaultDock': 'Default dock',
+  // src: docs/design/screens/11-settings.md §2.4
+  'settings.visibleTools': 'Visible toolbar tools',
+  // src: docs/task-specs/B3.md §17
+  'settings.radialPalette': 'Radial palette',
+  // src: docs/task-specs/B3.md §18
+  'settings.radialSlot': 'Slot {n}',
+  // src: docs/task-specs/B3.md §17
+  'settings.radialReset': 'Reset to defaults',
+  // src: docs/task-specs/B3.md §18
+  'settings.radialUnavailable': '{label} (unavailable)',
+  // src: docs/task-specs/B3.md §18
+  'toolOptions.eraseLabel': 'Erase',
+  // src: docs/task-specs/B3.md §18
+  'toolOptions.shapeLabel': 'Shape',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.moveUp': 'Move up',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.moveDown': 'Move down',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.addCustomColor': 'Save custom color',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.colorSquare': 'Lightness and chroma',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.colorHue': 'Hue',
+  // src: docs/design/screens/03-tool-options.md §2.1
+  'toolOptions.strokePreview': 'Stroke preview',
   // endregion B3
   // region B3s
   // src: docs/design/screens/03-tool-options.md §3.2

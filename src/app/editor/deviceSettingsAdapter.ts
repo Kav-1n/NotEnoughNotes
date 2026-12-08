@@ -10,6 +10,7 @@ const keys = [
   'handedness',
   'penSeen',
   'edgeProtection',
+  'tools.state',
   'selection.lassoFilters',
 ] as const;
 
@@ -53,6 +54,14 @@ export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceS
     },
     // endregion B1b
     // region B3
+    get toolsState() {
+      return device.get('tools.state');
+    },
+    setToolsState(value) {
+      void device.set('tools.state', value).catch((error: unknown) => {
+        console.error('[editor] failed to save tools state', error);
+      });
+    },
     // endregion B3
     // region B3s
     get lassoFilters() {

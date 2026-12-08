@@ -28,7 +28,7 @@ const EXPECTED_B2W_KEYS: readonly DeviceSettingKey[] = [
   'penSeen',
 ];
 
-const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B3s', 'B9', 'B14']);
+const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B3', 'B3s', 'B9', 'B14']);
 
 const EXPECTED_OWNER_BLOCKS = [
   { id: 'B1b', mentions: ['editor.lastView'] },
@@ -61,6 +61,8 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
     expect(Object.keys(DEVICE_KEY_SPECS)).toEqual([
       ...EXPECTED_B2W_KEYS,
       'editor.lastView',
+      'tools.state',
+      'toolbar.puckCorner',
       'selection.lassoFilters',
       'library.view',
       'library.sort',
