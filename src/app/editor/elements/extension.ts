@@ -65,6 +65,20 @@ function resolveStampTarget(
     }
   }
 
+  // Try the visible overlay centre first (matches images & paste: always hits the page under the
+  // viewport centre even when the viewport top is still on the previous page).
+  const rect = ctx.overlay.element.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    const centerHit = ctx.pages.pageAt({
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    });
+    if (centerHit !== null) {
+      return { pageId: centerHit.pageId, centerPt: centerHit.at, cascade: true };
+    }
+  }
+
+  // Fallback when overlay is unmeasured or centre lies in a page gap: current page centre.
   const pageId = ctx.pages.currentId();
   if (pageId === null) {
     return null;
@@ -73,20 +87,11 @@ function resolveStampTarget(
   if (pageRec === null) {
     return null;
   }
-
-  // Visible viewport centre from camera state + overlay rect, falling back to page centre.
-  const cam = ctx.camera.state();
-  const rect = ctx.overlay.element.getBoundingClientRect();
-  const zoom = cam.zoom > 0 ? cam.zoom : 1;
-  const viewW = rect.width > 0 ? rect.width / zoom : pageRec.size.w;
-  const viewH = rect.height > 0 ? rect.height / zoom : pageRec.size.h;
-  const rawX = (cam.xPt ?? 0) + viewW / 2;
-  const rawY = cam.topPt + viewH / 2;
-  const centerPt: Point = {
-    x: Number.isFinite(rawX) ? Math.min(pageRec.size.w, Math.max(0, rawX)) : pageRec.size.w / 2,
-    y: Number.isFinite(rawY) ? Math.min(pageRec.size.h, Math.max(0, rawY)) : pageRec.size.h / 2,
+  return {
+    pageId,
+    centerPt: { x: pageRec.size.w / 2, y: pageRec.size.h / 2 },
+    cascade: true,
   };
-  return { pageId, centerPt, cascade: true };
 }
 
 export function createElementsExtension(
@@ -185,7 +190,11 @@ export function createElementsExtension(
       icon: 'sticker',
       enabled: () => true,
       run: (actionCtx) => {
-        openElementsPopover({ anchorPoint: actionCtx.point ?? null });
+        const pt = actionCtx.point ?? null;
+        openElementsPopover({
+          anchorPoint: pt,
+          stampPoint: actionCtx.source === 'menu' ? pt : null,
+        });
       },
     }),
   );

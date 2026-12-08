@@ -226,7 +226,7 @@ export function ElementsPopover({
     setMenuState(null);
     void services.actions.invoke('elements.stamp', POPOVER_CTX, {
       elementId,
-      point: point ?? ui.anchorPoint ?? undefined,
+      point: point ?? ui.stampPoint ?? undefined,
       colorMode: ui.colorMode,
     });
     closeElementsPopover();

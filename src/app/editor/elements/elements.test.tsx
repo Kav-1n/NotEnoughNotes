@@ -49,22 +49,40 @@ interface MockEngineEnv {
   readonly engine: Engine;
   readonly ctx: EngineExtensionContext;
   readonly page: Pick<PageAccessor, 'stroke' | 'setStroke' | 'strokeIds'>;
+  readonly page2: Pick<PageAccessor, 'stroke' | 'setStroke' | 'strokeIds'>;
   readonly announced: string[];
   setReadOnly(ro: boolean): void;
   setSelection(next: Partial<SelectionSnapshot>): void;
   setActiveColor(hex: string): void;
+  setOverlayRect(rect: { left: number; top: number; width: number; height: number }): void;
+  setPageAt(
+    fn: (pt: { readonly x: number; readonly y: number }) => {
+      readonly pageId: string;
+      readonly at: { readonly x: number; readonly y: number };
+    } | null,
+  ): void;
+  setCamera(next: { pageId: string; topPt: number; xPt: number; zoom: number }): void;
   readonly setSelectionSpy: ReturnType<typeof vi.fn>;
   readonly editCalls: string[];
+  readonly editPages: string[];
 }
 
 function createMockEngineEnv(services: AppServices): MockEngineEnv {
-  const strokes = new Map<string, Uint8Array>();
+  const strokes1 = new Map<string, Uint8Array>();
   const page: Pick<PageAccessor, 'stroke' | 'setStroke' | 'strokeIds'> = {
-    stroke: (id) => strokes.get(id) ?? null,
+    stroke: (id) => strokes1.get(id) ?? null,
     setStroke: (id, bytes) => {
-      strokes.set(id, new Uint8Array(bytes));
+      strokes1.set(id, new Uint8Array(bytes));
     },
-    strokeIds: () => [...strokes.keys()],
+    strokeIds: () => [...strokes1.keys()],
+  };
+  const strokes2 = new Map<string, Uint8Array>();
+  const page2: Pick<PageAccessor, 'stroke' | 'setStroke' | 'strokeIds'> = {
+    stroke: (id) => strokes2.get(id) ?? null,
+    setStroke: (id, bytes) => {
+      strokes2.set(id, new Uint8Array(bytes));
+    },
+    strokeIds: () => [...strokes2.keys()],
   };
 
   let readOnly = false;
@@ -136,28 +154,51 @@ function createMockEngineEnv(services: AppServices): MockEngineEnv {
 
   const announced: string[] = [];
   const editCalls: string[] = [];
+  const editPages: string[] = [];
   const setSelectionSpy = vi.fn();
   const overlayEl = document.createElement('div');
+  let overlayRect = { left: 0, top: 0, width: 0, height: 0 };
+  overlayEl.getBoundingClientRect = () =>
+    ({
+      left: overlayRect.left,
+      top: overlayRect.top,
+      right: overlayRect.left + overlayRect.width,
+      bottom: overlayRect.top + overlayRect.height,
+      width: overlayRect.width,
+      height: overlayRect.height,
+      x: overlayRect.left,
+      y: overlayRect.top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+  let cameraState = { pageId: 'p1', topPt: 0, xPt: 0, zoom: 1, fitWidth: true };
+  let pageAtImpl: (pt: { readonly x: number; readonly y: number }) => {
+    readonly pageId: string;
+    readonly at: { readonly x: number; readonly y: number };
+  } | null = (pt) => ({ pageId: 'p1', at: { x: pt.x, y: pt.y } });
+
+  const pageMap = new Map([
+    ['p1', page],
+    ['p2', page2],
+  ]);
 
   const ctx = {
     engine,
     notebookId: 'nb1',
     actions: services.actions,
     camera: {
-      state: () => ({ pageId: 'p1', topPt: 0, xPt: 0, zoom: 1, fitWidth: true }),
+      state: () => cameraState,
     },
     pages: {
-      currentId: () => 'p1',
-      record: (id: string) => (id === 'p1' ? { id: 'p1', size: { w: 612, h: 792 } } : null),
-      page: (id: string) => (id === 'p1' ? page : null),
-      pageAt: (pt: { readonly x: number; readonly y: number }) => ({
-        pageId: 'p1',
-        at: { x: pt.x, y: pt.y },
-      }),
+      currentId: () => cameraState.pageId,
+      record: (id: string) => (pageMap.has(id) ? { id, size: { w: 612, h: 792 } } : null),
+      page: (id: string) => pageMap.get(id) ?? null,
+      pageAt: (pt: { readonly x: number; readonly y: number }) => pageAtImpl(pt),
       edit: <T,>(pageId: string, label: string, fn: (p: typeof page) => T) => {
-        if (readOnly || pageId !== 'p1') return null;
+        const targetPage = pageMap.get(pageId);
+        if (readOnly || !targetPage) return null;
         editCalls.push(label);
-        return { value: fn(page) };
+        editPages.push(pageId);
+        return { value: fn(targetPage) };
       },
     },
     overlay: { element: overlayEl },
@@ -190,6 +231,7 @@ function createMockEngineEnv(services: AppServices): MockEngineEnv {
     engine,
     ctx,
     page,
+    page2,
     announced,
     setReadOnly: (ro) => {
       readOnly = ro;
@@ -215,8 +257,18 @@ function createMockEngineEnv(services: AppServices): MockEngineEnv {
       };
       emitTopic('toolSettings');
     },
+    setOverlayRect: (rect) => {
+      overlayRect = rect;
+    },
+    setPageAt: (fn) => {
+      pageAtImpl = fn;
+    },
+    setCamera: (next) => {
+      cameraState = { ...next, fitWidth: true };
+    },
     setSelectionSpy,
     editCalls,
+    editPages,
   };
 }
 
@@ -320,6 +372,63 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     await services.actions.invoke('elements.stamp', ctx, { elementId: created.id });
     expect(services.library.accessor.elements.list()).toHaveLength(1);
     expect(env.editCalls).toHaveLength(0);
+
+    ext.destroy();
+  });
+
+  it('stamps at overlay centre on page 2 when opened from toolbar or without point, and at ctx.point when opened from menu (Issue 1)', async () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    const saved = services.library.accessor.elements.create({
+      name: 'Logo',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    // Scrolled so viewport top is near bottom of p1 (topPt: 700), while viewport centre (590, 410) is on p2
+    env.setOverlayRect({ left: 0, top: 0, width: 1180, height: 820 });
+    env.setCamera({ pageId: 'p1', topPt: 700, xPt: 0, zoom: 1 });
+    env.setPageAt((pt) => {
+      // More button at (1133, 46) sits over p1 top-right; overlay centre (590, 410) sits over p2
+      if (pt.y < 100) return { pageId: 'p1', at: { x: 550, y: 720 } };
+      return { pageId: 'p2', at: { x: pt.x * 0.5, y: 120 } };
+    });
+
+    // Open via toolbar More button (carries button rect point, source: 'toolbar')
+    await services.actions.invoke('elements.open', {
+      screen: 'editor',
+      source: 'toolbar',
+      point: { x: 1133, y: 46 },
+    });
+
+    const { unmount } = render(
+      <ServicesProvider services={services}>
+        <OverlayHost />
+        <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+      </ServicesProvider>,
+    );
+
+    // Tap the card -> must stamp on p2 at overlay centre, NOT p1 under More button
+    fireEvent.click(screen.getByRole('button', { name: 'Logo' }));
+    expect(env.editPages).toEqual(['p2']);
+    expect(env.page2.strokeIds()).toHaveLength(1);
+    expect(env.page.strokeIds()).toHaveLength(0);
+    unmount();
+
+    // Now open via canvas context menu at (220, 60) -> must honour ctx.point on p1
+    await services.actions.invoke('elements.open', {
+      screen: 'editor',
+      source: 'menu',
+      point: { x: 220, y: 60 },
+    });
+    render(
+      <ServicesProvider services={services}>
+        <OverlayHost />
+        <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+      </ServicesProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: saved.name }));
+    expect(env.editPages).toEqual(['p2', 'p1']);
+    expect(env.page.strokeIds()).toHaveLength(1);
 
     ext.destroy();
   });

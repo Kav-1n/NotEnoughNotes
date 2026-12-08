@@ -12,8 +12,10 @@ export interface StampSpot {
 
 export interface ElementsUiState {
   readonly open: boolean;
-  /** Client-space press point when opened from `menu.context`, else `null`. */
+  /** Client-space anchor point for positioning the popover, else `null`. */
   readonly anchorPoint: Point | null;
+  /** Client-space target point for stamping (set ONLY when opened from `menu.context`). */
+  readonly stampPoint: Point | null;
   /** Element ID whose inline rename input should focus on open (E3 toast Rename action). */
   readonly renamingId: string | null;
   /** Session-only stamp colour mode (E3: no device key, defaults to `'original'`). */
@@ -25,6 +27,7 @@ export interface ElementsUiState {
 const INITIAL_STATE: ElementsUiState = {
   open: false,
   anchorPoint: null,
+  stampPoint: null,
   renamingId: null,
   colorMode: 'original',
   lastStampSpot: null,
@@ -56,25 +59,28 @@ export function useElementsUiState(): ElementsUiState {
 
 export function openElementsPopover(opts?: {
   readonly anchorPoint?: Point | null;
+  readonly stampPoint?: Point | null;
   readonly renamingId?: string | null;
 }): void {
   state = {
     ...state,
     open: true,
     anchorPoint: opts?.anchorPoint ?? null,
+    stampPoint: opts?.stampPoint ?? null,
     renamingId: opts?.renamingId ?? null,
   };
   emit();
 }
 
 export function closeElementsPopover(): void {
-  if (!state.open && state.renamingId === null) {
+  if (!state.open && state.renamingId === null && state.stampPoint === null) {
     return;
   }
   state = {
     ...state,
     open: false,
     anchorPoint: null,
+    stampPoint: null,
     renamingId: null,
   };
   emit();
