@@ -77,6 +77,7 @@ function makeEnv(opts: { readOnly?: boolean } = {}) {
         return { value: fn(page) };
       },
       itemEnv: () => ({ notebookId: 'nb-b' }),
+      bounds: () => ({ x: 0, y: 0, w: 612, h: 792 }),
       record: () => ({ size: { w: 612, h: 792 } }),
     },
     items: {
@@ -93,6 +94,7 @@ function makeEnv(opts: { readOnly?: boolean } = {}) {
           : undefined,
     },
     hit: {
+      strokesInRect: (): string[] => [...strokes.keys()],
       stroke: (_p: string, id: string) => {
         const b = strokes.get(id);
         const r = b ? decodeStroke(b) : null;
@@ -249,7 +251,7 @@ describe('D5: pasted image blobs are registered before the item is written', () 
     expect(clipboardHasContent()).toBe(true);
     const res = await pasteInternal(t.env, ctrl, {
       pageId: 'p',
-      anchor: null,
+      place: { anchor: null, viewportAt: null },
       strings,
       announce: vi.fn(),
     });

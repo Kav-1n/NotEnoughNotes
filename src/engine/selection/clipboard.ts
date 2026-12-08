@@ -2,27 +2,36 @@
  * Internal clipboard, duplicate and the system clipboard bridge (B3s item 8, C1 rules 1 to 8).
  * The clipboard is module-level so it survives editor remounts and notebook switches within the tab.
  */
-import { bakeTransform, decodeStroke, encodeStroke, type StrokeData } from '@/ink';
+import { bakeTransform, canRender, decodeStroke, encodeStroke, type StrokeData } from '@/ink';
 import type { Point, Rect } from '@/lib/pure/geometry';
 import type { CreateItemInput, ItemRecord } from '@/model';
 import type { ItemKind, PasteSource } from '../types';
+import { cloneRecordInput } from './clone';
 import { PASTE_OFFSET_PT } from './constants';
 import type { SelectionController } from './state';
 import type { SelectionStrings } from './strings';
 import type { SelectionEnv } from './index';
 
 interface ClipItem {
+  readonly kind: string;
+  /** JSON-clonable record with its frame relative to the clip bounds. */
   readonly record: ItemRecord;
-  readonly payload: unknown;
+  readonly blobRefs: readonly string[];
+  readonly payload?: unknown;
 }
 
+/** The internal clipboard (item 8). `pastes` counts pastes for the offset rule and is the only mutable field. */
 interface Clip {
+  readonly version: 1;
   readonly clipId: string;
   readonly copiedAt: number;
-  readonly notebookId: string;
+  readonly sourceNotebookId: string;
+  readonly sourcePageId: string;
+  /** Page-pt bounds of the selection at copy time. */
+  readonly bounds: Rect;
+  /** Strokes translated so `bounds` starts at (0, 0). */
   readonly strokes: readonly StrokeData[];
   readonly items: readonly ClipItem[];
-  readonly bounds: Rect;
   pastes: number;
 }
 
@@ -115,11 +124,12 @@ function capture(env: SelectionEnv, ctrl: SelectionController): Clip | null {
   if (page === null) {
     return null;
   }
+  const { bounds } = sel;
   const strokes: StrokeData[] = [];
   for (const id of sel.strokeIds) {
     const s = decode(page.stroke(id));
-    if (s !== null) {
-      strokes.push(s);
+    if (s !== null && canRender(s)) {
+      strokes.push(bakeTransform(s, translate(-bounds.x, -bounds.y)));
     }
   }
   const items: ClipItem[] = [];
@@ -127,19 +137,30 @@ function capture(env: SelectionEnv, ctrl: SelectionController): Clip | null {
     const record = page.item(id);
     if (record !== null) {
       const kind = env.items.get(record.kind);
-      items.push({ record, payload: kind?.capture?.(record, page) });
+      const payload = kind?.capture?.(record, page);
+      items.push({
+        kind: record.kind,
+        record: {
+          ...record,
+          frame: { ...record.frame, x: record.frame.x - bounds.x, y: record.frame.y - bounds.y },
+        },
+        blobRefs: 'blob' in record && typeof record.blob === 'string' ? [record.blob] : [],
+        ...(payload === undefined ? {} : { payload }),
+      });
     }
   }
   if (strokes.length + items.length === 0) {
     return null;
   }
   return {
+    version: 1,
     clipId: newClipId(env),
     copiedAt: env.clock.now(),
-    notebookId: notebookIdOf(env, sel.pageId),
+    sourceNotebookId: notebookIdOf(env, sel.pageId),
+    sourcePageId: sel.pageId,
+    bounds,
     strokes,
     items,
-    bounds: sel.bounds,
     pastes: 0,
   };
 }
@@ -220,29 +241,48 @@ export interface PasteResult {
   readonly skipped: number;
 }
 
-function recordClone(record: ItemRecord): CreateItemInput | null {
-  if (record.kind === 'image' && 'blob' in record) {
-    return {
-      kind: 'image',
-      frame: record.frame,
-      blob: record.blob,
-      crop: record.crop,
-      px: record.px,
-      mime: record.mime,
-      ...(record.alt === undefined ? {} : { alt: record.alt }),
-    };
-  }
-  if (record.kind === 'text') {
-    return null;
-  }
-  return { kind: record.kind, frame: record.frame };
-}
-
 function translate(
   x: number,
   y: number,
 ): readonly [number, number, number, number, number, number] {
   return [1, 0, 0, 1, x, y];
+}
+
+/** Where a paste lands: `anchor` is a page point on the target (the menu or tap point); `viewportAt` is the viewport centre as a page point on the target, when it lies on it. */
+export interface Placement {
+  readonly anchor: Point | null;
+  readonly viewportAt: Point | null;
+}
+
+/**
+ * The translation that moves the clip (stored at the origin) to its place on `pageId` (ruling 4): centred on the
+ * anchor; else offset from the source position on the source page; else centred in the viewport (the page centre
+ * when the viewport is elsewhere); then clamped into the page. Content larger than the page aligns to (0, 0).
+ */
+function placeClip(env: SelectionEnv, source: Clip, pageId: string, place: Placement): Point {
+  const { w, h } = source.bounds;
+  let x: number;
+  let y: number;
+  const page = env.pages.bounds(pageId);
+  if (place.anchor !== null) {
+    x = place.anchor.x - w / 2;
+    y = place.anchor.y - h / 2;
+  } else if (pageId === source.sourcePageId) {
+    x = source.bounds.x + PASTE_OFFSET_PT * (source.pastes + 1);
+    y = source.bounds.y + PASTE_OFFSET_PT * (source.pastes + 1);
+  } else {
+    const centre = place.viewportAt ?? {
+      x: (page?.w ?? w) / 2,
+      y: (page?.h ?? h) / 2,
+    };
+    x = centre.x - w / 2;
+    y = centre.y - h / 2;
+  }
+  if (page !== null) {
+    x = w >= page.w ? 0 : Math.min(Math.max(x, 0), page.w - w);
+    y = h >= page.h ? 0 : Math.min(Math.max(y, 0), page.h - h);
+  }
+  return { x, y };
 }
 
 /**
@@ -255,19 +295,14 @@ async function pasteClip(
   source: Clip,
   pageId: string,
   label: string,
-  anchor: Point | null,
+  place: Placement,
   strings: SelectionStrings,
   announce: (message: string) => void,
 ): Promise<PasteResult | null> {
   const notebookId = notebookIdOf(env, pageId);
-  const sameNotebook = notebookId === source.notebookId;
+  const sameNotebook = notebookId === source.sourceNotebookId;
   const nb = env.pages.notebook();
-  let dx = PASTE_OFFSET_PT * (source.pastes + 1);
-  let dy = dx;
-  if (anchor !== null) {
-    dx = anchor.x - (source.bounds.x + source.bounds.w / 2);
-    dy = anchor.y - (source.bounds.y + source.bounds.h / 2);
-  }
+  const { x: dx, y: dy } = placeClip(env, source, pageId, place);
   let skipped = 0;
   const inputs: CreateItemInput[] = [];
   try {
@@ -281,7 +316,7 @@ async function pasteClip(
           payload: entry.payload,
         });
       } else if (sameNotebook) {
-        input = recordClone(entry.record);
+        input = cloneRecordInput(entry.record);
       }
       if (input === null) {
         skipped += 1;
@@ -330,7 +365,7 @@ export function pasteInternal(
   ctrl: SelectionController,
   o: {
     readonly pageId: string;
-    readonly anchor: Point | null;
+    readonly place: Placement;
     readonly strings: SelectionStrings;
     readonly announce: (m: string) => void;
   },
@@ -338,16 +373,7 @@ export function pasteInternal(
   if (clip === null || env.status.readOnly() || env.history.busy) {
     return Promise.resolve(null);
   }
-  return pasteClip(
-    env,
-    ctrl,
-    clip,
-    o.pageId,
-    o.strings.pasteLabel,
-    o.anchor,
-    o.strings,
-    o.announce,
-  );
+  return pasteClip(env, ctrl, clip, o.pageId, o.strings.pasteLabel, o.place, o.strings, o.announce);
 }
 
 /** Duplicate: capture the selection and paste it at an offset on its own page; the clipboard is untouched. */
@@ -368,7 +394,7 @@ export async function duplicateSelection(
     snapshot,
     sel.pageId,
     strings.duplicateLabel,
-    null,
+    { anchor: null, viewportAt: null },
     strings,
     announce,
   );
@@ -385,7 +411,9 @@ export interface PasteData {
 export interface PasteCtx {
   readonly pageId: string;
   readonly anchor: Point | null;
-  /** Page point of the viewport centre or `ctx.point`. */
+  /** The viewport centre as a page point on `pageId`, when it lies on that page. */
+  readonly viewportAt: Point | null;
+  /** Page point of the viewport centre or `ctx.point` (what a paste source places at). */
   readonly sourceAt: Point;
   readonly sources: readonly PasteSource[];
   readonly strings: SelectionStrings;
@@ -404,7 +432,7 @@ export async function pasteWithData(
   const internal = (): Promise<PasteResult | null> =>
     pasteInternal(env, ctrl, {
       pageId: p.pageId,
-      anchor: p.anchor,
+      place: { anchor: p.anchor, viewportAt: p.viewportAt },
       strings: p.strings,
       announce: p.announce,
     });

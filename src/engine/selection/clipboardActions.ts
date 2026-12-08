@@ -4,6 +4,7 @@ import type { Action, ActionContext } from '../actions/types';
 import type { EngineExtensionContext } from '../types';
 import {
   clipboardHasContent,
+  clipboardIsFresh,
   clipMarker,
   currentClipId,
   copySelection,
@@ -54,7 +55,7 @@ interface Deps {
 function target(
   d: Deps,
   client: Point | null,
-): { pageId: string; anchor: Point | null; sourceAt: Point } | null {
+): { pageId: string; anchor: Point | null; viewportAt: Point | null; sourceAt: Point } | null {
   const centre = viewportCentre(d.ctx.overlay.element);
   const at = d.ctx.pages.pageAt(client ?? centre);
   const pageId = at?.pageId ?? d.ctx.pages.currentId();
@@ -62,7 +63,13 @@ function target(
     return null;
   }
   const sourceAt = at?.at ?? { x: 0, y: 0 };
-  return { pageId, anchor: client !== null && at !== null ? at.at : null, sourceAt };
+  const onPage = d.ctx.pages.pageAt(centre);
+  return {
+    pageId,
+    anchor: client !== null && at !== null ? at.at : null,
+    viewportAt: onPage !== null && onPage.pageId === pageId ? onPage.at : null,
+    sourceAt,
+  };
 }
 
 async function readSystemClipboard(doc: Document): Promise<PasteData | null> {
@@ -168,7 +175,7 @@ export function clipboardActions(d: Deps): Action<never>[] {
         return;
       }
       const data =
-        clipboardHasContent() && !keyboard
+        clipboardIsFresh() && !keyboard
           ? null
           : await readSystemClipboard(ctx.overlay.element.ownerDocument);
       await pasteWithData(env, ctrl, data, {
@@ -240,10 +247,11 @@ export function installClipboardListeners(d: Deps): () => void {
         stale();
         return;
       }
-      if (ctrl.api.get().empty) {
+      const duplicate = isDuplicate(kind, 'native', performance.now());
+      if (ctrl.api.get().empty && !duplicate) {
         return;
       }
-      if (isDuplicate(kind, 'native', performance.now())) {
+      if (duplicate) {
         ev.preventDefault();
         const id = currentClipId();
         if (id !== null) {

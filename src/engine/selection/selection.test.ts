@@ -42,9 +42,11 @@ function makeEnv() {
         return { value: fn(page) };
       },
       itemEnv: () => null,
+      bounds: () => ({ x: 0, y: 0, w: 612, h: 792 }),
     },
     items: { get: () => undefined },
     hit: {
+      strokesInRect: (): string[] => [...strokes.keys()],
       stroke: (_p: string, id: string) => {
         const b = strokes.get(id);
         const r = b ? decodeStroke(b) : null;

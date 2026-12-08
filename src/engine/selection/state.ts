@@ -2,7 +2,7 @@
  * Selection state (B3s item 1): one selection per engine, on one page. `get()` returns a reference-stable
  * snapshot that only changes when the selection, its geometry, the phase or the filters change.
  */
-import { decodeStroke, strokeBounds, TOOL } from '@/ink';
+import { canRender, decodeStroke, strokeBounds, TOOL } from '@/ink';
 import type { ItemRecord } from '@/model';
 import { createEmitter } from '@/lib/emitter';
 import { union, type Rect } from '@/lib/pure/geometry';
@@ -136,7 +136,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       for (const id of strokeIds) {
         const bytes = live.has(id) ? page.stroke(id) : null;
         const decoded = bytes === null ? null : decodeStroke(bytes);
-        if (decoded?.ok === true) {
+        if (decoded?.ok === true && canRender(decoded.stroke)) {
           strokes.push({
             id,
             rect: strokeBounds(decoded.stroke),

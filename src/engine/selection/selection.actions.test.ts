@@ -66,6 +66,7 @@ function makeEnv(opts: { readOnly?: boolean } = {}) {
         return { value: fn(page) };
       },
       itemEnv: () => ({ notebookId: 'nb-b' }),
+      bounds: () => ({ x: 0, y: 0, w: 612, h: 792 }),
       record: () => ({ size: { w: 612, h: 792 } }),
     },
     items: {
@@ -82,6 +83,7 @@ function makeEnv(opts: { readOnly?: boolean } = {}) {
           : undefined,
     },
     hit: {
+      strokesInRect: (): string[] => [...strokes.keys()],
       itemsAt: (): ItemRecord[] => [],
       strokesAt: (): string[] => [],
       stroke: (_p: string, id: string) => {

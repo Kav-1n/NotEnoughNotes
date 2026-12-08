@@ -2,6 +2,7 @@
 import { bakeTransform, decodeStroke, encodeStroke, type StrokeData } from '@/ink';
 import type { Point } from '@/lib/pure/geometry';
 import type { CreateItemInput, ItemRecord } from '@/model';
+import { cloneRecordInput } from './clone';
 import { applyMatrixToSelection } from './ops';
 import type { SelectionController } from './state';
 import type { SelectionStrings } from './strings';
@@ -24,25 +25,6 @@ async function openPage(env: SelectionEnv, pageId: string): Promise<boolean> {
     }
   }
   return false;
-}
-
-function cloneInput(record: ItemRecord): CreateItemInput | null {
-  if (record.kind === 'image' && 'blob' in record) {
-    return {
-      id: record.id,
-      kind: 'image',
-      frame: record.frame,
-      blob: record.blob,
-      crop: record.crop,
-      px: record.px,
-      mime: record.mime,
-      ...(record.alt === undefined ? {} : { alt: record.alt }),
-    };
-  }
-  if (record.kind === 'text') {
-    return null;
-  }
-  return { id: record.id, kind: record.kind, frame: record.frame };
 }
 
 /** Moves the selection to `targetPageId`; `anchor` (page pt on the target) centres it, else it keeps its coordinates. */
@@ -107,7 +89,6 @@ export async function moveSelectionToPage(
     }
   }
   const items: { record: ItemRecord; input: CreateItemInput }[] = [];
-  let skipped = 0;
   try {
     for (const id of sel.itemIds) {
       const record = src.item(id);
@@ -115,7 +96,7 @@ export async function moveSelectionToPage(
         continue;
       }
       const kind = env.items.get(record.kind);
-      let input: CreateItemInput | null = null;
+      let input: CreateItemInput;
       if (kind?.prepareClone !== undefined && nb !== null) {
         input = await kind.prepareClone(record, {
           notebookId,
@@ -124,13 +105,9 @@ export async function moveSelectionToPage(
         });
         input = { ...input, id: record.id };
       } else {
-        input = cloneInput(record);
+        input = { ...cloneRecordInput(record), id: record.id };
       }
-      if (input === null) {
-        skipped += 1;
-      } else {
-        items.push({ record, input });
-      }
+      items.push({ record, input });
     }
   } catch {
     announce(strings.pasteFailed);
@@ -169,8 +146,5 @@ export async function moveSelectionToPage(
     strokeIds: strokes.map((s) => s.id),
     itemIds: items.map((i) => i.record.id),
   });
-  if (skipped > 0) {
-    announce(strings.pasteSkipped);
-  }
   return true;
 }

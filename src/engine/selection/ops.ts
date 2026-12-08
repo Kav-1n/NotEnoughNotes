@@ -1,11 +1,11 @@
 /** Pure-ish selection operations: each write is ONE `pages.edit` run (one undo step). */
 import {
   bakeTransform,
+  canRender,
   decodeStroke,
   encodeStroke,
   lassoAreaFraction,
   lassoSelectsStroke,
-  TOOL,
   type StrokeData,
 } from '@/ink';
 import type { Matrix, Point, Rect } from '@/lib/pure/geometry';
@@ -29,6 +29,20 @@ function itemAllowed(kind: string, filters: LassoFilters): boolean {
   return kind === 'text' ? filters.typedText : filters.images;
 }
 
+function pathBounds(path: readonly Point[]): Rect {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of path) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x);
+    maxY = Math.max(maxY, p.y);
+  }
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
 /** What a closed lasso `path` (page pt) selects on `pageId`: ink by B1a's 60% rule, items by area (D3 strokes never). */
 export function lassoHits(
   env: SelectionEnv,
@@ -43,9 +57,13 @@ export function lassoHits(
     return { strokeIds, itemIds };
   }
   if (filters.handwriting) {
+    const near = new Set(env.hit.strokesInRect(pageId, pathBounds(path)));
     for (const id of page.strokeIds()) {
+      if (!near.has(id)) {
+        continue;
+      }
       const stroke = env.hit.stroke(pageId, id);
-      if (stroke === null || stroke.tool === TOOL.tape || !isHandwriting(stroke.tool)) {
+      if (stroke === null || !canRender(stroke) || !isHandwriting(stroke.tool)) {
         continue;
       }
       if (lassoSelectsStroke(path, stroke)) {
@@ -82,7 +100,7 @@ export function hitAt(
   }
   for (const id of env.hit.strokesAt(pageId, at, TAP_TOLERANCE_PT)) {
     const stroke = env.hit.stroke(pageId, id);
-    if (stroke !== null && stroke.tool !== TOOL.tape) {
+    if (stroke !== null && canRender(stroke)) {
       return { itemId: null, strokeId: id };
     }
   }
@@ -94,7 +112,7 @@ function decode(bytes: Uint8Array | null): StrokeData | null {
     return null;
   }
   const r = decodeStroke(bytes);
-  return r.ok ? r.stroke : null;
+  return r.ok && canRender(r.stroke) ? r.stroke : null;
 }
 
 /** Bakes `m` into every selected stroke (same ids) and routes items through `ItemKind.transform`, in ONE run. */
@@ -189,7 +207,7 @@ function restyle(
     let changed = 0;
     for (const id of sel.strokeIds) {
       const stroke = decode(page.stroke(id));
-      if (stroke !== null && stroke.tool !== TOOL.tape) {
+      if (stroke !== null && canRender(stroke)) {
         page.setStroke(id, encodeStroke({ ...stroke, style: style(stroke) }));
         changed += 1;
       }
@@ -207,7 +225,7 @@ export function selectAll(env: SelectionEnv, ctrl: SelectionController, pageId: 
   }
   const strokeIds = page.strokeIds().filter((id) => {
     const s = env.hit.stroke(pageId, id);
-    return s !== null && s.tool !== TOOL.tape;
+    return s !== null && canRender(s);
   });
   const itemIds = page
     .items()
