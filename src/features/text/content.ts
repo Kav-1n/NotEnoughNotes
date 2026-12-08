@@ -40,7 +40,7 @@ function fill(parent: Y.XmlElement | Y.XmlFragment, nodes: readonly TextDocNode[
       for (const mark of n.marks ?? []) {
         if (isMarkName(mark.type)) attrs[mark.type] = isRecord(mark.attrs) ? { ...mark.attrs } : {};
       }
-      run.text.insert(run.length, text, Object.keys(attrs).length > 0 ? attrs : undefined);
+      run.text.insert(run.length, text, attrs);
       run.length += text.length;
     } else if (isElementName(n.type)) {
       run = null;

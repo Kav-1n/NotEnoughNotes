@@ -51,14 +51,14 @@ export const ELEMENT_CHILDREN: Readonly<Record<ElementName, readonly Child[]>> =
 
 /** Mark names in schema rank order (outer to inner); the property test pins this to the TipTap schema. */
 export const MARK_ORDER = [
+  'link',
+  'textStyle',
   'bold',
   'code',
   'italic',
   'strike',
   'underline',
-  'link',
   'highlight',
-  'textStyle',
 ] as const;
 export type MarkName = (typeof MARK_ORDER)[number];
 
