@@ -161,7 +161,7 @@ export async function writeTextItem(
           w.fill(run.color.rgb);
           const size = num(run.sizePt, 2);
           w.op(
-            `BT ${fontName} ${size} Tf ${size} 0 0 -${size} ${num(box.x, 2)} ${num(baseline, 2)} Tm ${placed.font
+            `BT ${fontName} ${size} Tf 1 0 0 -1 ${num(box.x, 2)} ${num(baseline, 2)} Tm ${placed.font
               .encodeText(part)
               .toString()} Tj ET`,
           );
@@ -176,7 +176,7 @@ export async function writeTextItem(
           const baseline = first.y + (first.h - contentH) / 2 + ascent;
           const size = num(run.sizePt, 2);
           w.op(
-            `BT ${fontName} ${size} Tf ${size} 0 0 -${size} ${num(first.x - width, 2)} ${num(baseline, 2)} Tm ${placed.font
+            `BT ${fontName} ${size} Tf 1 0 0 -1 ${num(first.x - width, 2)} ${num(baseline, 2)} Tm ${placed.font
               .encodeText(marker)
               .toString()} Tj ET`,
           );
