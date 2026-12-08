@@ -13,8 +13,8 @@ import {
   strokeBytes,
   yieldTurn,
 } from '@/test/sync/devices';
-import { convergenceProblems } from '@/test/sync/oracle';
-import { FAILING_AFTER_MS, STORAGE_FULL_RETRY_MS } from '../config';
+import { blobProblems, convergenceProblems } from '@/test/sync/oracle';
+import { FAILING_AFTER_MS, RECONCILE_INTERVAL_MS, STORAGE_FULL_RETRY_MS } from '../config';
 import { FOLDER_MIME } from '../drive/client';
 import { StorageFullError } from '../drive/errors';
 import { buildAppProperties } from '../format/appProperties';
@@ -31,6 +31,7 @@ installUnhandledRejectionGuard();
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
 const TEST_TIMEOUT = 180_000;
 
 interface Traffic {
@@ -105,6 +106,82 @@ function exportsOf(sim: Simulator, notebookId: string): FakeFileView[] {
 
 async function bytesOf(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** Drive copies of blob `sha`; `live` keeps those not trashed (directly or through a folder). */
+function blobCopies(sim: Simulator, sha: string, live = false): FakeFileView[] {
+  return sim.drive
+    .files(sim.account.sub)
+    .filter(
+      (file) =>
+        file.appProperties.k === 'blob' &&
+        file.appProperties.sha === sha &&
+        (!live || !file.effectiveTrashed),
+    );
+}
+
+function rootsOf(sim: Simulator): FakeFileView[] {
+  return sim.drive.files(sim.account.sub).filter((file) => file.appProperties.k === 'root');
+}
+
+/** Metadata changes (an untrash is one) of any of `files`, by any device. */
+function patchesOf(log: readonly Traffic[], files: readonly FakeFileView[]): string[] {
+  const ids = new Set(files.map((file) => file.id));
+  return log
+    .filter(
+      (entry) => entry.method === 'PATCH' && ids.has(entry.url.pathname.split('/').pop() ?? ''),
+    )
+    .map((entry) => `device ${String(entry.index)}: PATCH ${entry.url.pathname}`);
+}
+
+/**
+ * Starts both devices on one sync folder: b joins once a has set it up. Two devices that set up at
+ * the same moment can each create a root, and each root then keeps its own copy of a blob.
+ */
+async function startOneRoot(sim: Simulator): Promise<void> {
+  const b = sim.device(1);
+  b.online.setOnline(false);
+  sim.start();
+  await sim.sync(0);
+  b.online.setOnline(true);
+  await sim.settle();
+  expect(rootsOf(sim)).toHaveLength(1);
+}
+
+/**
+ * a uploads a picture that b cannot download yet (every read of the copy fails), then a goes
+ * away: b is the device without the bytes when the sync folder is trashed.
+ */
+async function pictureOnlyOnA(sim: Simulator, title: string): Promise<[string, FakeFileView[]]> {
+  const [a, b] = [sim.device(0), sim.device(1)];
+  const nb = await createNotebook(a, title);
+  const sha = await addImage(sim, a, nb.notebookId, nb.pageId, strokeBytes(title, 512));
+  await sim.sync(0);
+  const oldCopies = blobCopies(sim, sha);
+  expect(oldCopies).toHaveLength(1);
+  sim.drive.injectFault({
+    route: 'getMedia',
+    fileId: oldCopies[0]?.id ?? '',
+    fault: 'error503',
+    times: Number.POSITIVE_INFINITY,
+  });
+  await sim.sync(1);
+  expect(b.diagnostics.map((entry) => entry.code)).toContain('sync.blobDownloadFailed');
+  expect(await sim.drain(b.services().blobStore.has(sha))).toBe(false);
+  a.online.setOnline(false);
+  return [sha, oldCopies];
+}
+
+/** Drive empties its trash 30 days later: each trashed root goes, with every file in it. */
+async function emptyTrash(sim: Simulator, roots: readonly FakeFileView[]): Promise<void> {
+  for (const root of roots) {
+    const request = new Request(`https://www.googleapis.com/drive/v3/files/${root.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${sim.drive.issueToken(sim.account.sub)}` },
+    });
+    const response = await sim.drain(sim.drive.fetch(request), 'empty trash');
+    expect(response.status).toBe(204);
+  }
 }
 
 /** Holds requests at the `beforeFetch` hook while closed. */
@@ -455,6 +532,186 @@ describe('global problems (§14)', () => {
           expect(strokes.get('g1')).toEqual(strokeBytes('g1'));
           expect(strokes.get('g2')).toEqual(strokeBytes('g2'));
         }
+        expect(await convergenceProblems(sim)).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'folderTrashed: useNewFolder puts every blob in the new root, never revives the old root (B11-fix ruling 4, P10)',
+    async () => {
+      const traffic: Traffic[] = [];
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 9110,
+        prefix: 'b11-pr-newroot',
+        beforeFetch: recorder(traffic),
+        autoStart: false,
+      });
+      try {
+        const [a, b] = [sim.device(0), sim.device(1)];
+        await startOneRoot(sim);
+        const nb = await createNotebook(a, 'Illustrated Notes');
+        const sha = await addImage(sim, a, nb.notebookId, nb.pageId, strokeBytes('diagram', 512));
+        await sim.converge();
+        const oldCopies = blobCopies(sim, sha);
+        expect(oldCopies).toHaveLength(1);
+        expect(await sim.drain(b.services().blobStore.has(sha))).toBe(true);
+
+        // The user trashes the sync folder in Drive, then picks Use a new folder.
+        const oldRoots = rootsOf(sim);
+        for (const root of oldRoots) {
+          sim.drive.adminTrash(sim.account.sub, root.id, true);
+        }
+        for (let round = 0; round < 2; round++) {
+          await sim.sync(0);
+          await sim.sync(1);
+        }
+        expect((await statusOf(sim, a)).problem?.code).toBe('sync.folderTrashed');
+        traffic.length = 0;
+        await sim.drain(a.engine().handle.resolve('useNewFolder'), 'use a new folder');
+        await sim.converge();
+        const newBlobs = a.engine().ctx.folders.ids?.blobs;
+        expect(newBlobs).toBeDefined();
+        expect(b.engine().ctx.folders.ids?.blobs).toBe(newBlobs);
+        expect(blobProblems(sim, [sha])).toEqual([]);
+        const [copy, ...others] = blobCopies(sim, sha, true);
+        expect(others).toEqual([]);
+        expect(copy?.parents).toEqual([newBlobs]);
+        // The old root's copy is never adopted or untrashed: it stays trashed with its folder.
+        expect(patchesOf(traffic, oldCopies)).toEqual([]);
+
+        // Drive loses the new copy while the old root is still in the trash: the self-heal of the
+        // next full reconciliation uploads the bytes again instead of untrashing the old copy.
+        sim.drive.adminDelete(sim.account.sub, copy?.id ?? '');
+        await sim.advance(RECONCILE_INTERVAL_MS + MINUTE);
+        await sim.converge();
+        expect(blobProblems(sim, [sha])).toEqual([]);
+        expect(blobCopies(sim, sha, true).map((file) => file.parents)).toEqual([[newBlobs]]);
+        expect(patchesOf(traffic, oldCopies)).toEqual([]);
+
+        // Drive empties its trash: the old root goes with everything in it; nothing is lost.
+        await emptyTrash(sim, oldRoots);
+        expect(blobProblems(sim, [sha])).toEqual([]);
+        await sim.converge();
+        for (const device of [a, b]) {
+          expect(await sim.drain(device.services().blobStore.has(sha))).toBe(true);
+        }
+        expect(blobProblems(sim, [sha])).toEqual([]);
+        expect(await convergenceProblems(sim)).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'folderTrashed: a device without the bytes reads the old root copy, then uploads it to the new root (B11-fix ruling 4)',
+    async () => {
+      const traffic: Traffic[] = [];
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 9112,
+        prefix: 'b11-pr-newroot-read',
+        beforeFetch: recorder(traffic),
+        autoStart: false,
+      });
+      try {
+        const [a, b] = [sim.device(0), sim.device(1)];
+        await startOneRoot(sim);
+        const [sha, oldCopies] = await pictureOnlyOnA(sim, 'Field Notes');
+
+        // The user trashes the sync folder while a is away; b moves to a new one, and only then
+        // can the old copy be read again.
+        traffic.length = 0;
+        const oldRoots = rootsOf(sim);
+        for (const root of oldRoots) {
+          sim.drive.adminTrash(sim.account.sub, root.id, true);
+        }
+        for (let round = 0; round < 2; round++) {
+          await sim.sync(1);
+        }
+        expect((await statusOf(sim, b)).problem?.code).toBe('sync.folderTrashed');
+        await sim.drain(b.engine().handle.resolve('useNewFolder'), 'use a new folder');
+        sim.drive.clearFaults();
+        for (let round = 0; round < 3; round++) {
+          await sim.sync(1);
+        }
+
+        // b read the old root's copy (without touching it) and uploaded the bytes to the new root.
+        expect(await sim.drain(b.services().blobStore.has(sha))).toBe(true);
+        expect(b.diagnostics.map((entry) => entry.code)).toContain('sync.blobOutsideRoot');
+        expect(patchesOf(traffic, oldCopies)).toEqual([]);
+        const newBlobs = b.engine().ctx.folders.ids?.blobs;
+        expect(newBlobs).toBeDefined();
+        expect(blobProblems(sim, [sha])).toEqual([]);
+        expect(blobCopies(sim, sha, true).map((file) => file.parents)).toEqual([[newBlobs]]);
+
+        // Drive empties its trash, then a comes back: one copy, in the new root, on every device.
+        await emptyTrash(sim, oldRoots);
+        expect(blobProblems(sim, [sha])).toEqual([]);
+        await sim.converge();
+        for (const device of [a, b]) {
+          expect(await sim.drain(device.services().blobStore.has(sha))).toBe(true);
+        }
+        expect(blobCopies(sim, sha, true).map((file) => file.parents)).toEqual([[newBlobs]]);
+        expect(await convergenceProblems(sim)).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'folderTrashed: until discovery has seen it, nothing in the trashed root is untrashed (B11-fix ruling 4)',
+    async () => {
+      const traffic: Traffic[] = [];
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 9113,
+        prefix: 'b11-pr-trashed-window',
+        beforeFetch: recorder(traffic),
+        autoStart: false,
+      });
+      try {
+        const b = sim.device(1);
+        await startOneRoot(sim);
+        const [sha, oldCopies] = await pictureOnlyOnA(sim, 'Window Notes');
+
+        // A day later a full reconciliation is due when the user trashes the sync folder, and the
+        // change reaches the change feed late: b reconciles and downloads in a tree that is gone.
+        b.online.setOnline(false);
+        await sim.advance(RECONCILE_INTERVAL_MS + MINUTE);
+        sim.drive.clearFaults();
+        sim.drive.setChangeDelayMs(HOUR);
+        traffic.length = 0;
+        const oldRoots = rootsOf(sim);
+        for (const root of oldRoots) {
+          sim.drive.adminTrash(sim.account.sub, root.id, true);
+        }
+        b.online.setOnline(true);
+        await sim.sync(1);
+        expect((await statusOf(sim, b)).problem?.code).toBe('sync.folderTrashed');
+        // b has the bytes now, but neither its download nor its self-heal untrashed the copy.
+        expect(await sim.drain(b.services().blobStore.has(sha))).toBe(true);
+        expect(patchesOf(traffic, oldCopies)).toEqual([]);
+
+        sim.drive.setChangeDelayMs(0);
+        await sim.drain(b.engine().handle.resolve('useNewFolder'), 'use a new folder');
+        for (let round = 0; round < 3; round++) {
+          await sim.sync(1);
+        }
+        const newBlobs = b.engine().ctx.folders.ids?.blobs;
+        expect(newBlobs).toBeDefined();
+        expect(blobCopies(sim, sha, true).map((file) => file.parents)).toEqual([[newBlobs]]);
+        await sim.converge();
+        expect(patchesOf(traffic, oldCopies)).toEqual([]);
+        expect(blobProblems(sim, [sha])).toEqual([]);
         expect(await convergenceProblems(sim)).toEqual([]);
       } finally {
         await sim.dispose();

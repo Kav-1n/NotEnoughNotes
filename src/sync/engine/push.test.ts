@@ -32,6 +32,7 @@ describe('push: owned blobs first (§6.6)', () => {
     const { sim } = await createSimHarness({
       devices: 2,
       seed: 11,
+      autoStart: false,
       beforeFetch: async (request) => {
         if (duringPass !== null && request.method === 'POST' && request.url.includes(UPLOAD)) {
           const run = duringPass;
@@ -49,6 +50,12 @@ describe('push: owned blobs first (§6.6)', () => {
       },
     });
     try {
+      // One sync folder: device 1 joins once device 0 has set it up. Two roots of a setup race
+      // each keep their own copy of a blob (B11-fix ruling 4); device 1 adopts this one.
+      sim.device(1).online.setOnline(false);
+      sim.start();
+      await sim.sync(0);
+      sim.device(1).online.setOnline(true);
       await sim.settle();
       const a = sim.device(0);
       const { notebookId } = await createNotebook(a, 'Race');

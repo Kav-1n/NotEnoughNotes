@@ -64,6 +64,19 @@ export interface MemorySession {
   readonly startedAt: number;
 }
 
+/**
+ * Every live `log`, `snap` and `blobs` folder under one root. Two devices that set up the same root
+ * at once can each create one (§3: duplicates are harmless); all of them hold the root's files.
+ */
+export interface ActiveDirs {
+  readonly rootId: string;
+  /** The root and every live `sync` and `v1` folder under it (where duplicates appear). */
+  readonly tree: readonly string[];
+  readonly log: readonly string[];
+  readonly snap: readonly string[];
+  readonly blobs: readonly string[];
+}
+
 export interface Ctx {
   readonly deps: SyncEngineDeps;
   readonly drive: DriveClient;
@@ -77,6 +90,8 @@ export interface Ctx {
   /** Resumable sessions of log/snapshot uploads (deviation: memory only). */
   readonly sessions: Map<string, MemorySession>;
   folders: FoldersRecord;
+  /** The active root's folders from the last listing of folders (B11-fix ruling 4). */
+  activeDirs: ActiveDirs | null;
   prioritized: string | null;
   /** A `dir=vN` folder with N > 1 exists: pushes stop, pulls continue. */
   updateRequired: boolean;
@@ -102,6 +117,7 @@ export function createCtxState(): Pick<
   | 'nbOf'
   | 'sessions'
   | 'folders'
+  | 'activeDirs'
   | 'prioritized'
   | 'updateRequired'
   | 'folderProblem'
@@ -115,6 +131,7 @@ export function createCtxState(): Pick<
     nbOf: new Map(),
     sessions: new Map(),
     folders: EMPTY_FOLDERS,
+    activeDirs: null,
     prioritized: null,
     updateRequired: false,
     folderProblem: null,

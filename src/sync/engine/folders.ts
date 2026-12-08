@@ -4,11 +4,11 @@ import type { AuthAccount } from '../auth/types';
 import { ROOT_FOLDER_NAME, SYNC_FORMAT_VERSION } from '../config';
 import type { DriveFile } from '../drive/client';
 import { ConflictError } from '../drive/errors';
-import { Q } from '../drive/query';
+import { Q, type DriveQuery } from '../drive/query';
 import { buildAppProperties, formatVersionOf, parseAppProperties } from '../format/appProperties';
 import { README_NAME, README_TEXT } from '../format/readme';
 import { readBinding } from './binding';
-import { type Ctx, ensureIdPool, sortDocIds, takeId } from './context';
+import { type ActiveDirs, type Ctx, ensureIdPool, sortDocIds, takeId } from './context';
 import {
   EMPTY_FOLDERS,
   encodeProblem,
@@ -126,6 +126,108 @@ function resolveDirs(
 
 function isComplete(ids: Partial<Record<FolderKey, string>>): ids is FolderIds {
   return CREATE_ORDER.every((key) => ids[key] !== undefined);
+}
+
+/**
+ * Every live `log`, `snap` and `blobs` folder under `rootId` (through every live `sync` and `v1`
+ * folder), the known ones first. A device keeps using the folders it resolved, but two devices
+ * that set up the root at once can each have created their own, and all of them belong to the
+ * active root (B11-fix ruling 4).
+ */
+function collectActiveDirs(rootId: string, ids: FolderIds, dirs: readonly DriveFile[]): ActiveDirs {
+  const live = dirs.filter((file) => file.trashed !== true);
+  const under = (parents: ReadonlySet<string>, key: FolderKey): Set<string> => {
+    const out = new Set([ids[key]]);
+    for (const file of live) {
+      if (
+        parseAppProperties(file.appProperties)?.dir === DIRS[key].dir &&
+        (file.parents ?? []).some((parent) => parents.has(parent))
+      ) {
+        out.add(file.id);
+      }
+    }
+    return out;
+  };
+  const sync = under(new Set([rootId]), 'sync');
+  const v1 = under(sync, 'v1');
+  return {
+    rootId,
+    tree: [rootId, ...sync, ...v1],
+    log: [...under(v1, 'log')],
+    snap: [...under(v1, 'snap')],
+    blobs: [...under(v1, 'blobs')],
+  };
+}
+
+/**
+ * The `log`, `snap` or `blobs` folders of the active root: the one this device writes to and every
+ * live duplicate the last listing found. Empty while the folder tree is unknown.
+ */
+export function activeFolders(ctx: Ctx, key: 'log' | 'snap' | 'blobs'): readonly string[] {
+  const { rootId, ids } = ctx.folders;
+  if (ids === null) {
+    return [];
+  }
+  const dirs = ctx.activeDirs;
+  const found = dirs !== null && dirs.rootId === rootId ? dirs[key] : [];
+  return found.includes(ids[key]) ? found : [ids[key], ...found];
+}
+
+/** Files directly in any of `folderIds` (at least one). */
+export function inFolders(folderIds: readonly string[]): DriveQuery {
+  const parts = folderIds.map((id) => Q.inParents(id));
+  return parts.length === 1 && parts[0] !== undefined ? parts[0] : Q.or(...parts);
+}
+
+/**
+ * Whether a folder change touches the active root's tree: the root itself, one of this device's
+ * folders, or a folder whose parent is the root or one of its live `sync` and `v1` folders (a
+ * duplicate another device created). Folders of other roots do not count.
+ */
+export function touchesActiveTree(ctx: Ctx, file: DriveFile): boolean {
+  const { rootId, ids } = ctx.folders;
+  if (rootId === null) {
+    return false;
+  }
+  const own = ids === null ? [] : Object.values(ids);
+  if (file.id === rootId || own.includes(file.id)) {
+    return true;
+  }
+  const dirs = ctx.activeDirs;
+  const tree = new Set([rootId, ...(ids === null ? [] : [ids.sync, ids.v1])]);
+  if (dirs !== null && dirs.rootId === rootId) {
+    for (const id of dirs.tree) {
+      tree.add(id);
+    }
+  }
+  return (file.parents ?? []).some((parent) => tree.has(parent));
+}
+
+/**
+ * Lists the folders again at a full reconciliation (B11-fix ruling 4). Folders created after
+ * discovery listed them but before the page token was read reach this device through no change,
+ * so every live duplicate folder under the active root is recorded here. When this device's own
+ * `log`, `snap` or `blobs` folder is no longer live (the root or the folder was trashed or deleted
+ * and the change has not been seen yet), discovery runs first: nothing may be untrashed, uploaded
+ * or trashed in a tree that is gone.
+ */
+export async function refreshActiveDirs(ctx: Ctx): Promise<void> {
+  const { rootId, ids } = ctx.folders;
+  if (rootId === null || ids === null) {
+    return;
+  }
+  const dirs = await ctx.drive.list(Q.and(Q.appProp('k', 'dir'), Q.trashed(false)), {
+    signal: ctx.signal,
+  });
+  if (ctx.folders.rootId !== rootId) {
+    return;
+  }
+  const live = new Set(dirs.value.filter((file) => file.trashed !== true).map((file) => file.id));
+  if (!live.has(ids.log) || !live.has(ids.snap) || !live.has(ids.blobs)) {
+    ctx.needsDiscovery = true;
+    return;
+  }
+  ctx.activeDirs = collectActiveDirs(rootId, ids, dirs.value);
 }
 
 async function createFolderIfMissing(
@@ -373,7 +475,8 @@ export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<v
 /**
  * Root discovery (§3). Sets `ctx.folderProblem` when the bound root is trashed or deleted and no
  * other live root exists, `ctx.updateRequired` when a newer `sync/vN` exists, and switches (with a
- * reset) when the live root differs from the known one.
+ * reset) when the live root differs from the known one. Records every live folder of the active
+ * root in `ctx.activeDirs`.
  */
 export async function discoverRoot(ctx: Ctx): Promise<void> {
   const folders = await loadFolders(ctx);
@@ -435,6 +538,7 @@ export async function discoverRoot(ctx: Ctx): Promise<void> {
       return value;
     });
   }
+  ctx.activeDirs = collectActiveDirs(rootId, ids, dirs.value);
 }
 
 /** *Restore* (§10): untrash the bound root. */

@@ -891,7 +891,12 @@ describe('sync invariants (ADR-0004 §17, D8)', () => {
   it(
     'S9 A blob referenced by a live asset-registry entry on any device is eventually present and untrashed on Drive.',
     async () => {
-      const { sim } = await createSimHarness({ devices: 2, seed: 909, prefix: 'inv-s9' });
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 909,
+        prefix: 'inv-s9',
+        autoStart: false,
+      });
       // Two devices that both hold the bytes may both re-upload a lost blob (each lists first,
       // so only a race duplicates it): duplicates are harmless, a missing blob is not.
       const blobFiles = (sha: string): FakeFileView[] =>
@@ -899,6 +904,12 @@ describe('sync invariants (ADR-0004 §17, D8)', () => {
           .files(sim.account.sub)
           .filter((f) => f.appProperties.k === 'blob' && f.appProperties.sha === sha);
       try {
+        // One sync folder: b joins once a has set it up. Two roots of a setup race each keep
+        // their own copy of a blob (B11-fix ruling 4), and this test counts copies.
+        sim.device(1).online.setOnline(false);
+        sim.start();
+        await sim.sync(0);
+        sim.device(1).online.setOnline(true);
         await sim.settle();
         const a = sim.device(0);
         const b = sim.device(1);

@@ -18,7 +18,7 @@ import { formatVersionOf, type NenProps, parseAppProperties } from '../format/ap
 import { type ContainerHeader, verifyAndDecode } from '../format/container';
 import { scanAssets } from './blobs';
 import { type Ctx, hasLocalState, readDocSnapshot, sortDocIds, unionIds } from './context';
-import { byCreated } from './folders';
+import { byCreated, touchesActiveTree } from './folders';
 import {
   advanceSV,
   type DocProblem,
@@ -453,7 +453,9 @@ async function processChanges(ctx: Ctx, changes: readonly DriveChange[]): Promis
       if (version !== null && version > SYNC_FORMAT_VERSION && file.trashed !== true) {
         ctx.updateRequired = true;
       }
-      if (isOwnFolder(ctx, file.id)) {
+      // Own folders, and duplicates another device created under the active root, whose files
+      // count as the root's (B11-fix ruling 4). Folders of other roots change nothing here.
+      if (touchesActiveTree(ctx, file)) {
         ctx.needsDiscovery = true;
       }
     } else if (props.k === 'log' || props.k === 'snap') {

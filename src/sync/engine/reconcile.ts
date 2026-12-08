@@ -3,6 +3,7 @@ import type { DriveFile } from '../drive/client';
 import { Q } from '../drive/query';
 import { fullAssetScan, localNotebookIds, maintainRemoteBlobs } from './blobs';
 import type { Ctx } from './context';
+import { refreshActiveDirs } from './folders';
 import { runPurges, libraryEntries } from './purge';
 import {
   applyAll,
@@ -94,6 +95,16 @@ export async function reconcile(ctx: Ctx): Promise<void> {
   ctx.setActivity('reconciling');
   ctx.diag('sync.reconcile');
   const { value: startToken } = await ctx.drive.getStartPageToken({ signal: ctx.signal });
+  // Folders created before the token but after discovery listed them (two devices that set up the
+  // root at once) are learnt here; later ones arrive through the change feed (B11-fix ruling 4).
+  await refreshActiveDirs(ctx);
+  if (ctx.needsDiscovery) {
+    // The folder tree changed or is gone: discovery runs first (the engine reruns at once) and
+    // this reconciliation runs again after it. Nothing is applied, untrashed, uploaded or trashed
+    // in a tree that may no longer be the active one.
+    ctx.setActivity('idle');
+    return;
+  }
   const { files } = await listLiveSyncFiles(ctx);
   await applyAll(ctx, candidatesOf(files));
   await settleProblems(ctx, new Set(files.map((file) => file.id)));

@@ -17,9 +17,9 @@ import { type DriveQuery, Q } from '../drive/query';
 import { type NenProps, parseAppProperties } from '../format/appProperties';
 import { createCanCollect, localNotebookIds } from './blobs';
 import { type Ctx, hasLocalState, readDocSnapshot, sortDocIds } from './context';
+import { activeFolders, inFolders } from './folders';
 import { writeSnapshot } from './push';
 import {
-  type FolderIds,
   hasProblem,
   metaGet,
   metaPut,
@@ -187,11 +187,7 @@ async function voidTarget(
  * Log and snapshot files of the target in the active root's `log` and `snap` folders, trashed or
  * not (a file in an old, trashed root is never untrashed into the user's Drive).
  */
-async function targetFiles(
-  ctx: Ctx,
-  ids: FolderIds,
-  marker: VoidableMarker,
-): Promise<readonly DriveFile[]> {
+async function targetFiles(ctx: Ctx, marker: VoidableMarker): Promise<readonly DriveFile[]> {
   let match: DriveQuery;
   if (marker.kind === 'notebook') {
     match = Q.appProp('nb', marker.notebookId);
@@ -201,7 +197,7 @@ async function targetFiles(
     // A recording's audio is a blob, which purge never trashes; its entry lives in the `nb:` doc.
     return [];
   }
-  const scope = Q.or(Q.inParents(ids.log), Q.inParents(ids.snap));
+  const scope = inFolders([...activeFolders(ctx, 'log'), ...activeFolders(ctx, 'snap')]);
   const { value } = await ctx.drive.list(Q.and(match, scope), { signal: ctx.signal });
   return value.filter((file) => isSyncFile(parseAppProperties(file.appProperties)));
 }
@@ -318,7 +314,6 @@ async function pagesWaitForNotebook(
  */
 async function handleVoidTarget(
   ctx: Ctx,
-  ids: FolderIds,
   target: VoidTarget,
   handled: Readonly<Record<string, true>>,
 ): Promise<void> {
@@ -327,7 +322,7 @@ async function handleVoidTarget(
   const purgedPages = new Set(
     (pages ?? []).filter((page) => isPurgeValid(page)).map((page) => page.id),
   );
-  const files = await targetFiles(ctx, ids, marker);
+  const files = await targetFiles(ctx, marker);
   const untrashKey = `${key}|untrash`;
   let complete = true;
   let untrashed = 0;
@@ -379,7 +374,6 @@ async function handleVoidTarget(
 
 async function handleVoidMarkers(
   ctx: Ctx,
-  ids: FolderIds,
   markers: readonly ReconciledVoidMarker[],
 ): Promise<void> {
   if (markers.length === 0) {
@@ -392,7 +386,7 @@ async function handleVoidMarkers(
   for (const marker of markers) {
     const target = await voidTarget(ctx, marker, library);
     if (target !== null && handled[target.key] !== true) {
-      await handleVoidTarget(ctx, ids, target, handled);
+      await handleVoidTarget(ctx, target, handled);
     }
   }
 }
@@ -540,9 +534,8 @@ export async function runPurges(ctx: Ctx, options: PurgeRunOptions): Promise<voi
     ctx.step('purge:local');
   }
   // A newer `sync/vN` on Drive stops every Drive write (§3); the local half above still runs.
-  const ids = ctx.folders.ids;
-  if (ids !== null && !ctx.updateRequired) {
-    await handleVoidMarkers(ctx, ids, result.voidMarkers);
+  if (ctx.folders.ids !== null && !ctx.updateRequired) {
+    await handleVoidMarkers(ctx, result.voidMarkers);
     await trashValidMarkers(ctx, new Set(result.skippedInUse), options.listing);
   }
   if (options.orphans) {

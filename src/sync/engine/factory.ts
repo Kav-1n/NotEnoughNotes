@@ -984,10 +984,16 @@ export function createSyncEngineInternal(
     if (canWrite()) {
       await writeDeviceFile();
     }
-    if (repairPending) {
+    if (repairPending && !discoveryPending()) {
+      // A reconciliation deferred to a rediscovery keeps the Repair for the next cycle.
       repairPending = false;
       ctx.forceRetry = false;
     }
+  }
+
+  /** Whether a step of this cycle asked for a rediscovery (read through a call on purpose). */
+  function discoveryPending(): boolean {
+    return ctx.needsDiscovery;
   }
 
   /** The pull, then a full reconciliation when one is due; `true` when it ran. */

@@ -23,7 +23,7 @@ import { Q } from '../drive/query';
 import { buildAppProperties, parseAppProperties } from '../format/appProperties';
 import { blobName } from '../format/names';
 import { type Ctx, ensureIdPool, takeId } from './context';
-import { byCreated } from './folders';
+import { activeFolders, byCreated, inFolders } from './folders';
 import { type UploadCallbacks, uploadConfirmed } from './upload';
 
 /**
@@ -33,6 +33,12 @@ import { type UploadCallbacks, uploadConfirmed } from './upload';
  * first, persist a pool id before the request and confirm by checksum (S3); downloads verify the
  * bytes against the sha and Drive's `sha256Checksum` (S5). Remote GC only ever trashes, and only
  * when every registry entry is purged or unreferenced for more than 90 days.
+ *
+ * Everything that writes (the upload dedupe, untrash, self-heal and GC) stays inside the active
+ * root's blobs folders (B11-fix ruling 4; usually one, more after two devices set up the root at
+ * once): a copy in an old, trashed root is gone once Drive empties its trash, so it is never
+ * adopted or untrashed. Downloads read such a copy only as a fallback, and then queue the bytes
+ * for upload into the active root.
  */
 
 const OCTET = 'application/octet-stream';
@@ -233,11 +239,19 @@ function isBlobFileFor(file: DriveFile, sha: string): boolean {
   return props?.k === 'blob' && props.sha === sha && file.sha256Checksum === sha;
 }
 
-/** Files holding `sha` with a matching checksum: untrashed first, then oldest first. */
-async function findBlobFiles(ctx: Ctx, sha: string): Promise<DriveFile[]> {
-  const { value } = await ctx.drive.list(Q.and(Q.appProp('k', 'blob'), Q.appProp('sha', sha)), {
-    signal: ctx.signal,
-  });
+/**
+ * Files holding `sha` with a matching checksum: untrashed first, then oldest first. `folderIds`
+ * scopes the lookup to those folders (the active root's blobs folders); `null` searches every
+ * folder, which only the download fallback does.
+ */
+async function findBlobFiles(
+  ctx: Ctx,
+  sha: string,
+  folderIds: readonly string[] | null,
+): Promise<DriveFile[]> {
+  const bySha = Q.and(Q.appProp('k', 'blob'), Q.appProp('sha', sha));
+  const query = folderIds === null ? bySha : Q.and(inFolders(folderIds), bySha);
+  const { value } = await ctx.drive.list(query, { signal: ctx.signal });
   return value
     .filter((file) => isBlobFileFor(file, sha))
     .sort((a, b) => Number(a.trashed === true) - Number(b.trashed === true) || byCreated(a, b));
@@ -361,7 +375,7 @@ async function uploadOne(
     }));
     return;
   }
-  const existing = await findBlobFiles(ctx, sha);
+  const existing = await findBlobFiles(ctx, sha, activeFolders(ctx, 'blobs'));
   const live = existing.find((file) => file.trashed !== true);
   if (live !== undefined) {
     await markUploaded(ctx, sha, live.id, row);
@@ -520,57 +534,101 @@ async function downloadRanged(ctx: Ctx, fileId: string, size: number): Promise<U
 }
 
 type RemoteBlob =
-  | { readonly status: 'ok'; readonly bytes: Uint8Array; readonly file: DriveFile }
+  | {
+      readonly status: 'ok';
+      readonly bytes: Uint8Array;
+      readonly file: DriveFile;
+      /** In one of the active root's blobs folders (false: a read fallback from elsewhere). */
+      readonly active: boolean;
+    }
   | { readonly status: 'missing' }
   | { readonly status: 'corrupt' };
 
-/** Downloads and verifies `sha` from the first good Drive file (sha and `sha256Checksum`, S5). */
-async function fetchRemote(ctx: Ctx, sha: string): Promise<RemoteBlob> {
-  const files = await findBlobFiles(ctx, sha);
-  let corrupt = false;
-  for (const file of files) {
-    ctx.alive();
-    const size = sizeOf(file);
-    let bytes: Uint8Array;
-    try {
-      bytes =
-        size !== undefined && size > BLOB_RANGE_THRESHOLD_BYTES
-          ? await downloadRanged(ctx, file.id, size)
-          : (await ctx.drive.getMedia(file.id, { signal: ctx.signal, expectedBytes: size })).value;
-    } catch (error) {
-      if (error instanceof NotFoundError) {
-        continue;
-      }
-      throw error;
+/** Bytes of `file` when they hash to `sha` (S5); `null` when the file is gone, `'corrupt'` if not. */
+async function readVerified(
+  ctx: Ctx,
+  sha: string,
+  file: DriveFile,
+): Promise<Uint8Array | null | 'corrupt'> {
+  ctx.alive();
+  const size = sizeOf(file);
+  let bytes: Uint8Array;
+  try {
+    bytes =
+      size !== undefined && size > BLOB_RANGE_THRESHOLD_BYTES
+        ? await downloadRanged(ctx, file.id, size)
+        : (await ctx.drive.getMedia(file.id, { signal: ctx.signal, expectedBytes: size })).value;
+  } catch (error) {
+    if (error instanceof NotFoundError) {
+      return null;
     }
-    if ((await sha256Hex(bytes)) !== sha) {
-      ctx.diag('sync.blobCorrupt', { fileId: file.id });
+    throw error;
+  }
+  if ((await sha256Hex(bytes)) !== sha) {
+    ctx.diag('sync.blobCorrupt', { fileId: file.id });
+    return 'corrupt';
+  }
+  return bytes;
+}
+
+/**
+ * Downloads and verifies `sha` from the first good Drive file (sha and `sha256Checksum`, S5).
+ * Copies in the active root's blobs folders come first, and a trashed one there is brought back
+ * (S9). Any other copy, such as one in an old root the user trashed, is only a read fallback
+ * (B11-fix ruling 4): it is never untrashed, since that would not bring back its trashed folder.
+ * One parent-unfiltered list serves both (`parents` tells them apart).
+ */
+async function fetchRemote(ctx: Ctx, sha: string): Promise<RemoteBlob> {
+  const active = new Set(activeFolders(ctx, 'blobs'));
+  const inActiveRoot = (file: DriveFile): boolean =>
+    (file.parents ?? []).some((parent) => active.has(parent));
+  const files = await findBlobFiles(ctx, sha, null);
+  let corrupt = false;
+  for (const file of [...files.filter(inActiveRoot), ...files.filter((f) => !inActiveRoot(f))]) {
+    const bytes = await readVerified(ctx, sha, file);
+    if (bytes === 'corrupt') {
       corrupt = true;
       continue;
     }
-    if (file.trashed === true) {
-      // A live reference needs it (S9): bring it back.
+    if (bytes === null) {
+      continue;
+    }
+    const active = inActiveRoot(file);
+    if (!active) {
+      ctx.diag('sync.blobOutsideRoot', { fileId: file.id });
+    } else if (file.trashed === true && !ctx.needsDiscovery) {
+      // A live reference needs it (S9): bring it back. Not while a folder change waits for
+      // discovery: a copy inside a trashed root reads as trashed too, and stays as it is.
       await untrash(ctx, file.id);
     }
-    return { status: 'ok', bytes, file };
+    return { status: 'ok', bytes, file, active };
   }
   return corrupt ? { status: 'corrupt' } : { status: 'missing' };
 }
 
+/**
+ * Stores downloaded bytes. A copy from the active root makes the row `present`; a fallback copy
+ * makes it `local`, so the next push uploads the bytes into the active root (its dedupe adopts a
+ * copy there if one appeared meanwhile).
+ */
 async function storeDownloaded(
   ctx: Ctx,
   sha: string,
-  bytes: Uint8Array,
-  file: DriveFile,
+  remote: Extract<RemoteBlob, { status: 'ok' }>,
 ): Promise<void> {
+  const { bytes, file, active } = remote;
   const mime = file.mimeType ?? OCTET;
   await ctx.deps.blobStore.put(new Blob([new Uint8Array(bytes)], { type: mime }), mime);
-  await putRow(ctx, sha, (rec) => ({
-    ...withoutTransient(rec ?? { state: 'present', owners: [], lazy: false, attempts: 0 }),
-    state: 'present',
-    fileId: file.id,
-    attempts: 0,
-  }));
+  await putRow(ctx, sha, (rec) => {
+    const base = withoutTransient(
+      rec ?? { state: 'present', owners: [], lazy: false, attempts: 0 },
+    );
+    if (active) {
+      return { ...base, state: 'present', fileId: file.id, attempts: 0 };
+    }
+    const { fileId: _fileId, ...rest } = base;
+    return { ...rest, state: 'local', attempts: 0 };
+  });
   ctx.step('blob:downloaded');
 }
 
@@ -580,7 +638,7 @@ export async function downloadBlob(ctx: Ctx, sha: string): Promise<Blob | null> 
   if (remote.status !== 'ok') {
     return null;
   }
-  await storeDownloaded(ctx, sha, remote.bytes, remote.file);
+  await storeDownloaded(ctx, sha, remote);
   return ctx.deps.blobStore.get(sha);
 }
 
@@ -623,7 +681,7 @@ export async function downloadBlobs(ctx: Ctx): Promise<number> {
       const attempts = row.attempts + 1;
       await putRow(ctx, sha, (rec) => (rec === undefined ? null : { ...rec, attempts }));
     } else if (remote.status === 'ok') {
-      await storeDownloaded(ctx, sha, remote.bytes, remote.file);
+      await storeDownloaded(ctx, sha, remote);
       downloaded++;
     }
   }
@@ -651,13 +709,18 @@ function isLiveRef(ref: AssetRef, purged: ReadonlySet<string>, now: number): boo
  * Self-heal (S9): a blob with a live registry entry is untrashed, or re-queued for upload when
  * Drive lost it and this device has the bytes. Remote GC: a blob is trashed only when it has at
  * least one registry entry and all of them are purged or unreferenced for more than 90 days;
- * shas without entries are never touched.
+ * shas without entries are never touched. Only the active root's blobs folders count (ruling 4):
+ * a copy in an old root neither satisfies a live reference nor is ever untrashed or trashed.
  */
 export async function maintainRemoteBlobs(ctx: Ctx, input: BlobMaintenance): Promise<void> {
-  if (input.registry.size === 0) {
+  const blobsFolders = activeFolders(ctx, 'blobs');
+  if (input.registry.size === 0 || blobsFolders.length === 0) {
     return;
   }
-  const { value: files } = await ctx.drive.list(Q.appProp('k', 'blob'), { signal: ctx.signal });
+  const { value: files } = await ctx.drive.list(
+    Q.and(inFolders(blobsFolders), Q.appProp('k', 'blob')),
+    { signal: ctx.signal },
+  );
   const bySha = new Map<string, DriveFile[]>();
   for (const file of files) {
     const sha = parseAppProperties(file.appProperties)?.sha;

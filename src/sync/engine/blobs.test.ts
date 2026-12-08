@@ -6,6 +6,7 @@ import type { SimDevice, Simulator } from '@/sync/testing/simulator';
 import { installUnhandledRejectionGuard } from '@/test/data';
 import { addImage, createNotebook, createSimHarness, IMAGE_MIME } from '@/test/sync/devices';
 import { blobProblems } from '@/test/sync/oracle';
+import { RECONCILE_INTERVAL_MS } from '../config';
 import {
   createCanCollect,
   fullAssetScan,
@@ -17,6 +18,7 @@ import type { Ctx } from './context';
 
 installUnhandledRejectionGuard();
 
+const MINUTE = 60_000;
 const DAY = 24 * 60 * 60_000;
 
 /**
@@ -182,6 +184,148 @@ describe('blobs: asset scan, canCollect, self-heal and remote GC (§9)', () => {
       expect(
         sim.drive.files(sim.account.sub).filter((f) => f.appProperties.sha === sha),
       ).toHaveLength(1);
+    } finally {
+      await sim.dispose();
+    }
+  }, 120_000);
+});
+
+describe('blobs: every blobs folder of the active root (B11-fix ruling 4)', () => {
+  it('two devices that set up one root at once share their blobs folders: one copy per blob', async () => {
+    let entered: () => void = () => undefined;
+    const holding = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { sim } = await createSimHarness({
+      devices: 2,
+      seed: 9114,
+      prefix: 'b11-blob-dirs',
+      autoStart: false,
+      // a is held just before it creates its `blobs` folder.
+      beforeFetch: async (request, index) => {
+        if (index === 0 && request.method === 'POST') {
+          if ((await request.clone().text()).includes('"dir":"blobs"')) {
+            entered();
+            await released;
+          }
+        }
+      },
+    });
+    try {
+      const [a, b] = [sim.device(0), sim.device(1)];
+      const rowState = async (device: SimDevice, sha: string) =>
+        new Map(await sim.drain(listBlobRows(device.services().store), 'rows')).get(sha)?.state;
+      const copies = (sha: string) =>
+        sim.drive
+          .files(sim.account.sub)
+          .filter((f) => f.appProperties.sha === sha && !f.effectiveTrashed)
+          .map((f) => f.parents);
+
+      // a sets up the sync folder; b finds it half made and adds the folders still missing.
+      b.online.setOnline(false);
+      sim.start();
+      await sim.drain(holding, 'a holds');
+      b.online.setOnline(true);
+      await sim.sync(1);
+      release();
+      await sim.converge();
+      const blobsA = a.engine().ctx.folders.ids?.blobs ?? '';
+      const blobsB = b.engine().ctx.folders.ids?.blobs ?? '';
+      expect(a.engine().ctx.folders.rootId).toBe(b.engine().ctx.folders.rootId);
+      expect(blobsA).not.toBe(blobsB);
+      const live = sim.drive
+        .files(sim.account.sub)
+        .filter((f) => f.appProperties.dir === 'blobs' && !f.effectiveTrashed)
+        .map((f) => f.id);
+      expect(live.sort()).toEqual([blobsA, blobsB].sort());
+      for (const device of [a, b]) {
+        expect([...(device.engine().ctx.activeDirs?.blobs ?? [])].sort()).toEqual(live);
+      }
+
+      // Each device uploads into its own blobs folder; the other one adopts that copy.
+      const fromA = await createNotebook(a, 'From A');
+      const shaA = await addImage(sim, a, fromA.notebookId, fromA.pageId, imageBytes(5));
+      await sim.converge();
+      const fromB = await createNotebook(b, 'From B');
+      const shaB = await addImage(sim, b, fromB.notebookId, fromB.pageId, imageBytes(6));
+      await sim.converge();
+      expect(copies(shaA)).toEqual([[blobsA]]);
+      expect(copies(shaB)).toEqual([[blobsB]]);
+      expect(await rowState(a, shaA)).toBe('uploaded');
+      expect(await rowState(b, shaA)).toBe('present');
+      expect(await rowState(b, shaB)).toBe('uploaded');
+      expect(await rowState(a, shaB)).toBe('present');
+
+      // A day later the self-heal of both full reconciliations finds both copies.
+      await sim.advance(RECONCILE_INTERVAL_MS + MINUTE);
+      await sim.converge();
+      expect(copies(shaA)).toEqual([[blobsA]]);
+      expect(copies(shaB)).toEqual([[blobsB]]);
+      expect(blobProblems(sim, [shaA, shaB])).toEqual([]);
+      for (const device of [a, b]) {
+        expect(device.diagnostics.map((d) => d.code)).not.toContain('sync.blobOutsideRoot');
+      }
+    } finally {
+      await sim.dispose();
+    }
+  }, 120_000);
+
+  it('two devices that each set up a root at once: each root keeps its own copy of a blob', async () => {
+    let held = 0;
+    let releaseRoots: () => void = () => undefined;
+    const bothHeld = new Promise<void>((resolve) => {
+      releaseRoots = resolve;
+    });
+    const { sim } = await createSimHarness({
+      devices: 2,
+      seed: 9115,
+      prefix: 'b11-blob-roots',
+      // Each device is held at its root create until both are there: two roots, made at once.
+      beforeFetch: async (request) => {
+        if (request.method === 'POST' && (await request.clone().text()).includes('"k":"root"')) {
+          held++;
+          if (held === 2) {
+            releaseRoots();
+          }
+          await bothHeld;
+        }
+      },
+    });
+    try {
+      const [a, b] = [sim.device(0), sim.device(1)];
+      const copies = (sha: string) =>
+        sim.drive
+          .files(sim.account.sub)
+          .filter((f) => f.appProperties.sha === sha && !f.effectiveTrashed)
+          .map((f) => f.parents.join(','))
+          .sort();
+      await sim.settle();
+      expect(
+        sim.drive.files(sim.account.sub).filter((f) => f.appProperties.k === 'root'),
+      ).toHaveLength(2);
+      expect(a.engine().ctx.folders.rootId).not.toBe(b.engine().ctx.folders.rootId);
+      const blobsA = a.engine().ctx.folders.ids?.blobs ?? '';
+      const blobsB = b.engine().ctx.folders.ids?.blobs ?? '';
+
+      // b reads a's copy from the other root, then puts the bytes into its own root.
+      const nb = await createNotebook(a, 'Two Roots');
+      const sha = await addImage(sim, a, nb.notebookId, nb.pageId, imageBytes(7));
+      await sim.converge();
+      expect(copies(sha)).toEqual([blobsA, blobsB].sort());
+      expect(b.diagnostics.map((d) => d.code)).toContain('sync.blobOutsideRoot');
+      const rowsB = new Map(await sim.drain(listBlobRows(b.services().store), 'rows'));
+      expect(rowsB.get(sha)?.state).toBe('uploaded');
+      expect(blobProblems(sim, [sha])).toEqual([]);
+
+      // The self-heal of each device's full reconciliation keeps to its own root.
+      await sim.advance(RECONCILE_INTERVAL_MS + MINUTE);
+      await sim.converge();
+      expect(copies(sha)).toEqual([blobsA, blobsB].sort());
+      expect(blobProblems(sim, [sha])).toEqual([]);
     } finally {
       await sim.dispose();
     }
