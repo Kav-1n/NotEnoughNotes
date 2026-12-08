@@ -6,7 +6,8 @@
 - **E2E port:** 5887 (`E2E_WORKERS=2`)
 - **Date:** 2026-12-07
 - **Depends on:** B3, B3s, B12 and B1p merged (and so B1b as amended 2026-12-07, B1a, B2, B2w, U1)
-- **Blocks:** B7 (tape in export), Q1 (benches), V1 (visual baselines); B3e (Elements, scheduled after wave 3b)
+- **Blocks:** Q1 (benches), V1 (visual baselines); B3e (Elements, scheduled after wave 3b). B7 exports tape
+  whenever B3x merges; whichever of B3x and B7 merges second adds the E2E row that exports tape (B7 R1, 2026-12-08).
 
 Read `docs/task-specs/_build-common.md` and `docs/task-specs/_feature-common.md` first. Their rules apply in full.
 
