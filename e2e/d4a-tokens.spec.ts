@@ -174,7 +174,7 @@ test.describe('[SET-1][APP-1] D4a token layer verification', () => {
       '--border-subtle',
       '--focus-ring',
     ]);
-    expect(hcLight['--glass-bg']?.toUpperCase()).toBe('#FFFFFF');
+    expect(hcLight['--glass-bg']?.toUpperCase()).toMatch(/^#(?:FFF|FFFFFF)$/);
     expect(hcLight['--glass-border']?.toUpperCase()).toBe('2PX SOLID #111114');
     expect(hcLight['--border-subtle']?.toUpperCase()).toBe('#111114');
     expect(hcLight['--focus-ring']?.toUpperCase()).toBe('#5E40A3');
