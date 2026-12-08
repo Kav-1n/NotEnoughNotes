@@ -25,7 +25,7 @@ import {
   strokeBytes,
   yieldTurn,
 } from '@/test/sync/devices';
-import { type OpsValueRead, spyOnOpsValueReads } from '@/test/sync/opsReads';
+import { type OpsValueRead, spyOnCountsReads, spyOnOpsValueReads } from '@/test/sync/opsReads';
 import { PUSH_DEBOUNCE_MS, PUSH_IMMEDIATE_BYTES } from '../config';
 import { type SettleOptions, settleForeignOpsInTx } from './context';
 import { readLocalCounts } from './status';
@@ -306,15 +306,23 @@ describe('bounded ops reads and status counts (B11-fix ruling 9)', () => {
         expect(a.status().pendingChanges).toBe(1);
         expect(reads()).toEqual([]);
 
-        // A refresh that falls due during contact waits until the contact ends.
+        // A refresh that falls due during contact waits until the contact ends. The status counts
+        // the new commit at once, from the commit event alone (E4: never too few while unpushed).
         await addStroke(a, two.pageId, 's2');
         await quiet(sim);
         const endContact = a.services().scheduler.beginContact();
         spy.clear();
-        await sim.advance(2_000);
-        expect(a.status().pendingChanges).toBe(1);
-        endContact();
-        await sim.advance(1_000);
+        const countsReads = spyOnCountsReads(`${prefix}-0-`);
+        try {
+          await sim.advance(2_000);
+          expect(countsReads.count()).toBe(0);
+          expect(a.status().pendingChanges).toBe(2);
+          endContact();
+          await sim.advance(1_000);
+          expect(countsReads.count()).toBeGreaterThan(0);
+        } finally {
+          countsReads.restore();
+        }
         expect(a.status().pendingChanges).toBe(2);
         expect(reads()).toEqual([]);
 

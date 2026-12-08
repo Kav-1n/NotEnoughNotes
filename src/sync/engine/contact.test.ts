@@ -153,6 +153,8 @@ describe('sync engine: no Drive work during Pencil contact (B11-fix ruling 17)',
 
         const release = a.services().scheduler.beginContact();
         await addStroke(a, pageId, 'during-contact');
+        // E4: the stroke counts as waiting at once, while the counts read waits for quiet().
+        expect(a.status().pendingChanges).toBeGreaterThan(0);
         let synced = false;
         const syncNow = a
           .engine()
@@ -167,12 +169,16 @@ describe('sync engine: no Drive work during Pencil contact (B11-fix ruling 17)',
         expect(requestsBy(log.slice(mark), 0)).toEqual([]);
         expect(synced).toBe(false);
         expect(logsOf(sim, docId)).toHaveLength(logsBefore);
+        // The status never reads 0 pending, or synced, while the stroke is only on this device.
+        expect(a.status().pendingChanges).toBeGreaterThan(0);
+        expect(a.status().state).toBe('syncing');
 
         // The pen lifts; inside the cooldown nothing starts yet.
         release();
         await frozen(tabs, turns(WINDOW_TURNS), 'cooldown');
         expect(requestsBy(log.slice(mark), 0)).toEqual([]);
         expect(synced).toBe(false);
+        expect(a.status().pendingChanges).toBeGreaterThan(0);
 
         // quiet() resolves: the push timer, every poll and `syncNow` became one cycle (one pull),
         // which pushed once. The clock stays frozen, so no poll interval passes during it.

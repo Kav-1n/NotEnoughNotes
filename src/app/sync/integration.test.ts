@@ -918,6 +918,7 @@ describe('E4: nothing from sync runs during a Pencil contact', () => {
         }
       });
       try {
+        const requestsAtContact = d.platform.requested.length;
         const release = scheduler.beginContact();
         try {
           // A long contact: the token expires, the last pull goes stale, and new ink waits to be pushed.
@@ -927,17 +928,26 @@ describe('E4: nothing from sync runs during a Pencil contact', () => {
           expect(d.services.docStore.status()).toBe('saved');
           await elapse(w, MINUTE);
 
+          // No navigation, and no request at all (B11-fix ruling 17): nothing during the contact
+          // needs the expired token, so nothing notices it yet. The new ink still counts as waiting.
           expect(d.platform.assigned).toEqual([]);
-          expect(c.auth.state().status).not.toBe('verified');
+          expect(d.platform.requested.slice(requestsAtContact)).toEqual([]);
+          expect(pending(c.engine)).toBeGreaterThan(0);
         } finally {
           release();
         }
 
         await waitForIdle(w, d);
         const assignTimes: number[] = [];
+        const reconnectTimes: number[] = [];
+        let minPending = Number.POSITIVE_INFINITY;
         await until(
           w,
           () => {
+            minPending = Math.min(minPending, pending(c.engine));
+            if (reconnectTimes.length === 0 && c.engine.status().state === 'reconnect') {
+              reconnectTimes.push(w.clock.now());
+            }
             if (assignTimes.length === 0 && d.platform.assigned.length > 0) {
               assignTimes.push(w.clock.now());
             }
@@ -947,6 +957,11 @@ describe('E4: nothing from sync runs during a Pencil contact', () => {
         );
 
         const assignAt = required(assignTimes[0], 'renewal time');
+        // The first cycle after the contact needs the token and finds it expired. It is not a safe
+        // moment yet (ADR-0004 §13.1), so the status shows Reconnect without navigating; the ink
+        // stays counted as waiting until the renewal.
+        expect(required(reconnectTimes[0], 'reconnect time')).toBeLessThan(assignAt);
+        expect(minPending).toBeGreaterThan(0);
         const idleStart = required(
           flips.filter((flip) => flip.idle && flip.at <= assignAt).pop(),
           'idle flip',
@@ -1005,17 +1020,31 @@ describe('E4: nothing from sync runs during a Pencil contact', () => {
       const nb = await createNotebook(w, a, 'Contact');
       await syncNow(w, ca.engine);
       await until(w, () => pending(ca.engine) === 0, 'A pushed');
+      const pageLogs = (): number =>
+        syncFiles(w, nb.notebookId).filter(
+          (file) =>
+            file.appProperties.k === 'log' && file.appProperties.doc === pageDocId(nb.pageId),
+        ).length;
+      const logsBefore = pageLogs();
 
       const release = a.services.scheduler.beginContact();
       try {
         await addStroke(w, a, nb.pageId, 'contact-1');
         expect(a.services.docStore.status()).toBe('saved');
+        // The stroke counts as waiting at once and for the whole contact, never as synced.
+        expect(pending(ca.engine)).toBeGreaterThan(0);
         await elapse(w, 2 * MINUTE);
+        expect(pending(ca.engine)).toBeGreaterThan(0);
+        expect(ca.engine.status().state).not.toBe('synced');
+        expect(pageLogs()).toBe(logsBefore);
       } finally {
         release();
       }
 
+      // No Sync now on A: the push the contact held runs after it, and pending reads 0 only once
+      // the stroke is on Drive.
       await until(w, () => pending(ca.engine) === 0, 'A pushed after the contact');
+      expect(pageLogs()).toBeGreaterThan(logsBefore);
       await syncNow(w, cb.engine);
       await eventually(
         w,
