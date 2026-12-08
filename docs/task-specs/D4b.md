@@ -35,7 +35,7 @@ transparency. No icon, string, behaviour or layout logic changes.
 
 ## Allowed paths
 
-- Every `*.module.css` under `src/app/**` except `src/app/editor/**` and `src/app/gallery/**`. At `2f8684c`:
+- Every `*.module.css` under `src/app/**` except `src/app/editor/**` and `src/app/gallery/**`. At `d700294`:
   `src/app/App.module.css`, `src/app/library/{Library,LibraryRootHeader}.module.css`,
   `src/app/library/smartViews/SmartViews.module.css`, `src/app/pwa/installHint.module.css`,
   `src/app/services/BootFailureScreen.module.css`, `src/app/splash/Splash.module.css`,
@@ -81,7 +81,7 @@ icons and brand art; `playwright.config.ts` (Q1, V1 R6); `e2e/support/**` (T1); 
 2. **Library content:** the selected nav row (`.navLink[aria-current='page']`, `.navLink[aria-selected='true']`) keeps
    `--accent-subtle` with `--text-accent-strong` (D4a audits the pair). Cards, folder tiles, trash rows and the batch
    bar take 10px, previews 8px, through the tokens; `.star`, `.chipButton`, `.folderPill` and other pills, chips,
-   badges and dots stay `--radius-full`. A module-local icon-only button with `--radius-full` (none at `2f8684c`;
+   badges and dots stay `--radius-full`. A module-local icon-only button with `--radius-full` (none at `d700294`;
    check what wave 3 adds) takes `--radius-md`. The shared `.iconBtn` is D4c's; never compensate for it here.
 3. **Overlays** (`Overlays.module.css`): sheet and dialog compute 10px and menus and popovers 10px from the tokens;
    menus and popovers compute an opaque background and `backdrop-filter: none`; the toast, grabber, progress and
@@ -89,14 +89,14 @@ icons and brand art; `playwright.config.ts` (Q1, V1 R6); `e2e/support/**` (T1); 
    the tokens and list it in the note.
 4. **`installHint.module.css` `.card`:** `box-shadow: var(--shadow-lg)` (drop `var(--glass-inner-highlight)`: the flat
    material has no inner highlight, and a `none` inside a shadow list voids the whole declaration).
-5. **Undefined variables** in your files (D4a's `KNOWN_UNDEFINED`; do not edit the test). At `1d6470d`, SmartViews:
+5. **Undefined variables** in your files (D4a's `KNOWN_UNDEFINED`; do not edit the test). At `d700294`, SmartViews:
    `.rowLink` `--dur-fast` / `--ease-standard` → `--motion-micro-duration` / `--motion-micro-ease`; `.groupLabel`
    `--text-subheadline` → `--text-subhead-size` and `--weight-medium` → `--font-weight-medium`; `.hint`, `.error`
    and `.footerCount` `--text-footnote` → `--text-footnote-size`; `.filterPill` `--radius-pill` → `--radius-full`
    (today it computes square); `.dateInput` `--border-default` → `--border-control` (a field boundary needs 3:1,
    WCAG 1.4.11; today the declaration is void and the field has no border). Fix any entry wave 3 added the same way.
 6. **Other modules:** replace any colour, radius or shadow literal that duplicates an old token with the token (none
-   at `2f8684c`; check the wave-3 modules). Keep layout literals (the drawer's 304 px, sheet widths, the splash rail).
+   at `d700294`; check the wave-3 modules). Keep layout literals (the drawer's 304 px, sheet widths, the splash rail).
 7. **"(U1, D4)" menus:** with D4a's opaque material the cause is gone; prove it for the notebook card menu and the
    Library options menu (Deliverable 3 covers the rest). The disposition goes in the note; D4d proposes Resolved.
 8. **Accessibility:** text 4.5:1 and non-text 3:1 hold in light, dark, high contrast and reduced transparency (field

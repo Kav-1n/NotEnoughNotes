@@ -50,7 +50,7 @@ Deliverable 4); icons and brand art; `src/ink/**`, `src/engine/**`, `src/ui/pape
 
 ## Deliverables
 
-1. **Pre-flight: what the restyle breaks.** Reading `e2e/` at `2f8684c`: only `shell.spec.ts` ("[APP-1] passes WCAG
+1. **Pre-flight: what the restyle breaks.** Reading `e2e/` at `d700294`: only `shell.spec.ts` ("[APP-1] passes WCAG
    2.2 AA axe checks in light, dark, and reduced-motion modes"), `pwa-shell.spec.ts` ("[APP-1] pre-JS splash matches
    theme-color…") and `u1-a11y-and-shell.spec.ts` ("[SET-1] supports theme modes…") pin palette values, and D4a
    updates them. No spec pins a radius except the 22px pre-JS splash, which stays. The geometry specs pin boxes that

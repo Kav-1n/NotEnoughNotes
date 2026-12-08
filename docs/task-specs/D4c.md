@@ -37,13 +37,13 @@ change.
 
 ## Allowed paths
 
-- Every `*.module.css` under `src/app/editor/**` except `src/app/editor/hud/**` (Q1). At `2f8684c`:
+- Every `*.module.css` under `src/app/editor/**` except `src/app/editor/hud/**` (Q1). At `d700294`:
   `EditorScreen`, `selection/{CanvasContextMenu,LassoOptionsPanel,SelectionActionBar,TransformOverlay}`,
   `tools/ui/ToolsUi`; from wave 3: `inkExtras/**` (B3x), `images/**` (B6), `pdf/**` (B7), `audio/**` (B8),
   `search/**` (B10), `present/**` (B14p), U2's preset files, and `elements/**` (B3e) only once B3e has merged.
 - `src/app/gallery/**/*.css`.
 - Every `*.module.css` under `src/features/**` except `templates/ui/LibraryCoverThumbnail.module.css` (D4b). At
-  `2f8684c`: `text/text`, `text/ui/{FaceRadio,FormatBar,LinkChip}`; from wave 3: B4 `templates/ui/Pages`.
+  `d700294`: `text/text`, `text/ui/{FaceRadio,FormatBar,LinkChip}`; from wave 3: B4 `templates/ui/Pages`.
 - `src/ui/**/*.css` except `src/ui/{overlays,brand,paper,icons}/**`: `primitives/{Button,Forms,Indicators}`,
   `toolbar/Toolbar`, `status/Status`, `a11y/LiveRegion`.
 - `src/ui/primitives/ToolButton.tsx` (the `toolSelected` class hook only) and the ToolButton case in
@@ -90,7 +90,7 @@ file except `ToolButton.tsx`; `src/app/editor/hud/**` (Q1); `src/ink/**`, `src/e
 4. **Stay round (`--radius-full`):** `.cornerBtn`, `.focusPuck`, `.focusPuckDot`, `.pill`, `.inkBar`, `.badgeDot`,
    swatches and `.swatchDot`, preset slots, the page indicator and `.returnPill` (B4), the recording pill (B8), the
    radial halo and its slots, `.radialPill`, `.grabber`, switches, sync dots and chips.
-5. **Undefined variables** in your files (D4a's `KNOWN_UNDEFINED`; do not edit the test). At `1d6470d`:
+5. **Undefined variables** in your files (D4a's `KNOWN_UNDEFINED`; do not edit the test). At `d700294`:
    - `ToolsUi.module.css`: `--surface-elevated` → `--bg-surface-elevated`; `--accent-soft` → `--accent-subtle`;
      `--surface-canvas` → `--bg-surface` (unless B3's note names a paper token); `--text-xs` →
      `--text-caption-size`; `--text-sm` → `--text-footnote-size`; `--font-mono` → `--font-ui` with
