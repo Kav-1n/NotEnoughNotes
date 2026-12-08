@@ -128,7 +128,11 @@ export function createImageCache(deps: ImageCacheDeps): ImageCache {
       const blob = await deps.blobStore.get(sha256);
       if (destroyed) return;
       if (blob === null) {
-        entries.set(sha256, { kind: 'missing', since: monotonicNow(deps.clock), unavailable: unavailableBy.get(sha256) ?? null });
+        entries.set(sha256, {
+          kind: 'missing',
+          since: monotonicNow(deps.clock),
+          unavailable: unavailableBy.get(sha256) ?? null,
+        });
         request(sha256, false);
         deps.onChange(sha256);
         // Re-render once the message may be shown (no flash for a local blob that resolves in time).

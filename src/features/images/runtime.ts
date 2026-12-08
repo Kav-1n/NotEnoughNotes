@@ -21,6 +21,8 @@ export interface ImagesRuntime {
   readonly cache: ImageCache;
   readonly codec: ImageCodec;
   readonly hosts: WeakMap<Engine, ImageHost>;
+  /** Byte-size lookups into the open notebook's asset index (each engine extension registers one; `null` = unknown). */
+  readonly assetLookups: Set<(sha256: string) => number | null>;
   /** Message for a blob that is not on this device. */
   missingMessage(unavailable: BlobUnavailable | null): string;
   /** Fires with the hash whose bitmap or availability changed. */
@@ -50,12 +52,15 @@ export function createImagesRuntime(deps: ImagesDeps): ImagesRuntime {
     cache,
     codec,
     hosts: new WeakMap(),
+    assetLookups: new Set(),
     missingMessage(unavailable) {
       if (unavailable?.reason === 'notUploadedYet' && unavailable.device !== null) {
         return t('blob.notUploadedYet', { device: unavailable.device });
       }
       if (unavailable !== null) return t('blob.availableOnline');
-      return online && deps.requestBlob !== undefined ? t('blob.downloading') : t('blob.availableOnline');
+      return online && deps.requestBlob !== undefined
+        ? t('blob.downloading')
+        : t('blob.availableOnline');
     },
     onChange: (cb) => changes.subscribe(cb),
     destroy() {

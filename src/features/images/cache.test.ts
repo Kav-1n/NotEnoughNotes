@@ -4,7 +4,13 @@ import { createFakeClock } from '@/test/data';
 import { createImageCache } from './cache';
 import { createFakeCodec } from './__fixtures__/images';
 
-function setup(opts: { blobs?: Map<string, Blob>; maxBytes?: number } = {}) {
+function setup(
+  opts: {
+    blobs?: Map<string, Blob>;
+    maxBytes?: number;
+    request?: (sha256: string) => void | Promise<void>;
+  } = {},
+) {
   const clock = createFakeClock();
   const codec = createFakeCodec({ size: () => ({ width: 100, height: 100 }) });
   const queue: Task[] = [];
@@ -19,7 +25,8 @@ function setup(opts: { blobs?: Map<string, Blob>; maxBytes?: number } = {}) {
     },
   } as unknown as Scheduler;
   const blobs = opts.blobs ?? new Map<string, Blob>();
-  const requestBlob = vi.fn();
+  // Default: a download that is still in flight (never settles).
+  const requestBlob = vi.fn(opts.request ?? (() => new Promise<void>(() => undefined)));
   const onChange = vi.fn();
   const cache = createImageCache({
     blobStore: { get: (sha) => Promise.resolve(blobs.get(sha) ?? null) },
@@ -93,10 +100,18 @@ describe('image cache', () => {
     const s = setup();
     s.cache.lookup('gone');
     await s.flush();
-    expect(s.cache.lookup('gone')).toEqual({ state: 'missing', showMessage: false });
+    expect(s.cache.lookup('gone')).toEqual({
+      state: 'missing',
+      showMessage: false,
+      unavailable: null,
+    });
     expect(s.requestBlob).toHaveBeenCalledTimes(1);
     s.clock.advance(300);
-    expect(s.cache.lookup('gone')).toEqual({ state: 'missing', showMessage: true });
+    expect(s.cache.lookup('gone')).toEqual({
+      state: 'missing',
+      showMessage: true,
+      unavailable: null,
+    });
     expect(s.requestBlob).toHaveBeenCalledTimes(1);
     s.cache.retryMissing();
     expect(s.requestBlob).toHaveBeenCalledTimes(2);
@@ -128,5 +143,95 @@ describe('image cache', () => {
     for (const t of queue.splice(0)) t.run({ timeRemaining: () => 10 });
     for (let i = 0; i < 6; i += 1) await Promise.resolve();
     expect(cache.lookup('bad')).toEqual({ state: 'failed' });
+  });
+});
+
+describe('image cache: requestBlob outcomes (B6-fix ruling 3)', () => {
+  it('reloads and re-renders when requestBlob resolves and the blob is now local', async () => {
+    const blobs = new Map<string, Blob>();
+    const s = setup({
+      blobs,
+      request: () => {
+        blobs.set('late', new Blob(['arrived']));
+        return Promise.resolve();
+      },
+    });
+    s.cache.lookup('late');
+    await s.flush();
+    await s.flush();
+    expect(s.cache.lookup('late').state).toBe('ready');
+    expect(s.onChange).toHaveBeenLastCalledWith('late');
+    expect(s.requestBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it('a resolved request whose blob is still absent settles on missing without looping', async () => {
+    const s = setup({ request: () => Promise.resolve() });
+    s.cache.lookup('gone');
+    for (let i = 0; i < 4; i += 1) await s.flush();
+    expect(s.cache.lookup('gone').state).toBe('missing');
+    expect(s.requestBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['notUploadedYet', { reason: 'notUploadedYet', device: 'Kav iPad' }],
+    ['offline', { reason: 'offline' }],
+    ['signedOut', { reason: 'signedOut' }],
+  ])('a %s rejection is kept on the missing state and re-rendered', async (reason, err) => {
+    const s = setup({ request: () => Promise.reject(Object.assign(new Error('x'), err)) });
+    s.cache.lookup('gone');
+    await s.flush();
+    await s.flush();
+    const found = s.cache.lookup('gone');
+    expect(found.state).toBe('missing');
+    if (found.state === 'missing') {
+      expect(found.unavailable).toEqual({
+        reason,
+        device: 'device' in err ? err.device : null,
+      });
+    }
+    expect(s.onChange.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('an unrelated rejection leaves the entry as it was', async () => {
+    const s = setup({ request: () => Promise.reject(new Error('boom')) });
+    s.cache.lookup('gone');
+    await s.flush();
+    await s.flush();
+    expect(s.cache.lookup('gone')).toMatchObject({ state: 'missing', unavailable: null });
+  });
+
+  it('a synchronous throw from requestBlob never loses the item', async () => {
+    const s = setup({
+      request: () => {
+        throw Object.assign(new Error('x'), { reason: 'offline' });
+      },
+    });
+    s.cache.lookup('gone');
+    await s.flush();
+    await s.flush();
+    expect(s.cache.lookup('gone')).toMatchObject({
+      state: 'missing',
+      unavailable: { reason: 'offline' },
+    });
+  });
+
+  it('retryMissing clears the stored reason and asks again', async () => {
+    let calls = 0;
+    const s = setup({
+      request: () => {
+        calls += 1;
+        return calls === 1
+          ? Promise.reject(Object.assign(new Error('x'), { reason: 'offline' }))
+          : new Promise<void>(() => undefined);
+      },
+    });
+    s.cache.lookup('gone');
+    await s.flush();
+    await s.flush();
+    expect(s.cache.lookup('gone')).toMatchObject({ unavailable: { reason: 'offline' } });
+    s.cache.retryMissing();
+    await s.flush();
+    expect(s.requestBlob).toHaveBeenCalledTimes(2);
+    expect(s.cache.lookup('gone')).toMatchObject({ state: 'missing', unavailable: null });
   });
 });

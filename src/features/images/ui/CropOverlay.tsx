@@ -14,8 +14,10 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { Engine } from '@/engine';
+import { INPUT_CONFIG, type Engine } from '@/engine';
 import type { NormRect } from '@/model';
+import { isTouchBlockedByPalmGuard, usePalmGuard } from '@/ui/a11y/palmGuard';
+import { getOverlayStack } from '@/ui/overlays';
 import { Button, IconButton } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { CROP_HANDLES, handleAnchor, type CropHandle } from '../crop';
@@ -27,6 +29,28 @@ import styles from './Images.module.css';
 const BAR_GAP_PX = 12;
 const EDGE_GAP_PX = 20;
 const HANDLE_HALF_PX = 22;
+const TAP_SLOP_PX = 10;
+const MAX_CANVAS_SIDE_PX = 4096;
+
+interface PointerLike {
+  readonly pointerType: string;
+  readonly button: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A touch whose contact is at or above the engine's palm size (`INPUT_CONFIG.contactSizePt`). */
+function isPalmContact(event: PointerLike): boolean {
+  return (
+    event.pointerType === 'touch' &&
+    Math.max(event.width, event.height) >= INPUT_CONFIG.contactSizePt.value
+  );
+}
+
+/** Pointers that may start a crop gesture: the primary button, not a guarded touch, not a palm. */
+function mayStartGesture(event: ReactPointerEvent<HTMLElement>): boolean {
+  return event.button === 0 && !isTouchBlockedByPalmGuard(event) && !isPalmContact(event);
+}
 
 function handleKind(handle: CropHandle): 'corner' | 'edge-h' | 'edge-v' {
   if (handle.length === 2) return 'corner';
@@ -47,6 +71,7 @@ const HANDLE_LABEL: Readonly<Record<CropHandle, () => string>> = {
 interface DragState {
   readonly handle: CropHandle;
   readonly pointerId: number;
+  readonly pointerType: string;
   readonly startX: number;
   readonly startY: number;
   readonly start: NormRect;
@@ -93,20 +118,50 @@ function Session({
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const [barWidth, setBarWidth] = useState(0);
+  const [barSize, setBarSize] = useState({ w: 0, h: 52 });
+  // Measure the bar (wrapping changes its height; a window resize changes both) so it is always re-placed.
   useLayoutEffect(() => {
-    const w = barRef.current?.offsetWidth ?? 0;
-    if (w !== barWidth) setBarWidth(w);
-  }, [barWidth]);
+    const bar = barRef.current;
+    if (bar === null) return;
+    const measure = (): void => {
+      const w = bar.offsetWidth;
+      const h = bar.offsetHeight;
+      setBarSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  const palmGuard = usePalmGuard();
+  // Roving focus in the bar: one Tab stop, arrows (and Home / End) move between its buttons.
+  const [active, setActive] = useState(0);
+  useLayoutEffect(() => {
+    const buttons = barRef.current?.querySelectorAll<HTMLElement>('button') ?? [];
+    buttons.forEach((b, i) => {
+      b.tabIndex = i === Math.min(active, buttons.length - 1) ? 0 : -1;
+      b.dataset.roving = '';
+    });
+  });
+  const tap = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const drag = useRef<DragState | null>(null);
   const zoom = controller.zoom();
   const { fullFrame, draft } = session;
+  const widthPx = fullFrame.w * zoom;
+  const heightPx = fullFrame.h * zoom;
   const centre = controller.toClient(session.pageId, {
     x: fullFrame.x + fullFrame.w / 2,
     y: fullFrame.y + fullFrame.h / 2,
   });
 
   // The full image, drawn from the shared bitmap cache.
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const scaleDown = Math.min(1, MAX_CANVAS_SIDE_PX / Math.max(1, widthPx * dpr, heightPx * dpr));
+  const canvasW = Math.max(1, Math.round(widthPx * dpr * scaleDown));
+  const canvasH = Math.max(1, Math.round(heightPx * dpr * scaleDown));
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const bitmap = controller.bitmap();
@@ -116,7 +171,17 @@ function Session({
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  }, [controller, revision, session.blob, zoom, fullFrame.w, fullFrame.h]);
+  }, [controller, revision, session.blob, canvasW, canvasH]);
+  // Release the backing store when crop mode closes.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    return () => {
+      if (canvas !== null) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+  }, []);
 
   // Focus moves into the crop bar when crop mode opens and back to the canvas when it closes.
   useEffect(() => {
@@ -133,11 +198,14 @@ function Session({
   // Escape cancels, Enter confirms (a focused button keeps its own Enter).
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || getOverlayStack().length > 0) return;
+      const onOwnButton =
+        event.target instanceof HTMLButtonElement && !event.target.hasAttribute('data-handle');
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
         controller.cancel();
-      } else if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
+      } else if (event.key === 'Enter' && !onOwnButton) {
         event.preventDefault();
         event.stopPropagation();
         controller.commit();
@@ -149,18 +217,16 @@ function Session({
     };
   }, [controller]);
 
-  const widthPx = fullFrame.w * zoom;
-  const heightPx = fullFrame.h * zoom;
-
   const onPointerDown = useCallback(
     (handle: CropHandle) => (event: ReactPointerEvent<HTMLButtonElement>) => {
-      if (drag.current !== null) return;
+      if (drag.current !== null || !mayStartGesture(event)) return;
       event.preventDefault();
       event.stopPropagation();
       event.currentTarget.setPointerCapture(event.pointerId);
       drag.current = {
         handle,
         pointerId: event.pointerId,
+        pointerType: event.pointerType,
         startX: event.clientX,
         startY: event.clientY,
         start: session.draft,
@@ -174,6 +240,12 @@ function Session({
     (event: ReactPointerEvent<HTMLButtonElement>) => {
       const d = drag.current;
       if (d?.pointerId !== event.pointerId) return;
+      if (isPalmContact(event)) {
+        // The contact grew to palm size mid-drag: roll the crop back to where the drag began.
+        drag.current = null;
+        controller.rollbackDrag(d.start);
+        return;
+      }
       const dx = event.clientX - d.startX;
       const dy = event.clientY - d.startY;
       const c = Math.cos(-session.fullFrame.rot);
@@ -184,6 +256,17 @@ function Session({
     },
     [controller, session.fullFrame.rot, widthPx, heightPx],
   );
+
+  // A Pencil arriving during a touch drag takes over: the touch drag and any pending outside tap are dropped.
+  useEffect(() => {
+    if (!palmGuard) return;
+    tap.current = null;
+    const d = drag.current;
+    if (d?.pointerType === 'touch') {
+      drag.current = null;
+      controller.rollbackDrag(d.start);
+    }
+  }, [palmGuard, controller]);
 
   const onPointerUp = useCallback(
     (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -207,6 +290,12 @@ function Session({
 
   const onHandleKey = useCallback(
     (handle: CropHandle) => (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+      if (event.key === 'Enter' && !event.defaultPrevented && getOverlayStack().length === 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        controller.commit();
+        return;
+      }
       if (controller.nudge(handle, event.key, event.shiftKey)) {
         event.preventDefault();
         event.stopPropagation();
@@ -235,7 +324,8 @@ function Session({
   const imageTop = ys.length > 0 ? Math.min(...ys) : centre.y - heightPx / 2;
   const imageMidX = xs.length > 0 ? (Math.max(...xs) + Math.min(...xs)) / 2 : centre.x;
   const vh = window.visualViewport?.height ?? window.innerHeight;
-  const barHeight = 52;
+  const barHeight = barSize.h;
+  const barWidth = Math.min(barSize.w, window.innerWidth - 2 * EDGE_GAP_PX);
   const below = imageBottom + BAR_GAP_PX;
   const top =
     below + barHeight <= vh - EDGE_GAP_PX
@@ -262,10 +352,29 @@ function Session({
         className={styles.backdrop}
         data-testid="image-crop-backdrop"
         onPointerDown={(event) => {
-          if (event.target === event.currentTarget) {
-            event.preventDefault();
-            controller.commit();
+          if (event.target !== event.currentTarget || !mayStartGesture(event)) return;
+          event.preventDefault();
+          tap.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+        }}
+        onPointerMove={(event) => {
+          const t0 = tap.current;
+          if (t0?.pointerId !== event.pointerId) return;
+          if (
+            isPalmContact(event) ||
+            Math.hypot(event.clientX - t0.x, event.clientY - t0.y) > TAP_SLOP_PX
+          ) {
+            tap.current = null;
           }
+        }}
+        onPointerUp={(event) => {
+          const t0 = tap.current;
+          tap.current = null;
+          if (t0?.pointerId !== event.pointerId || event.target !== event.currentTarget) return;
+          if (isTouchBlockedByPalmGuard(event) || isPalmContact(event)) return;
+          controller.commit();
+        }}
+        onPointerCancel={() => {
+          tap.current = null;
         }}
       >
         <div
@@ -282,8 +391,8 @@ function Session({
           <canvas
             ref={canvasRef}
             className={styles.image}
-            width={Math.max(1, Math.round(Math.min(widthPx, 2048)))}
-            height={Math.max(1, Math.round(Math.min(heightPx, 2048)))}
+            width={canvasW}
+            height={canvasH}
             aria-hidden="true"
           />
           <div className={styles.mask} style={{ clipPath: clipPath(draft) }} />
@@ -337,6 +446,27 @@ function Session({
         role="toolbar"
         aria-label={t('selection.crop')}
         tabIndex={-1}
+        onFocus={(event) => {
+          const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+          const at = buttons.findIndex((b) => b === event.target);
+          if (at >= 0) setActive(at);
+        }}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented) return;
+          const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+          const at = buttons.findIndex((b) => b === event.target);
+          if (at < 0) return;
+          let next = at;
+          if (event.key === 'ArrowRight' || event.key === 'ArrowDown')
+            next = (at + 1) % buttons.length;
+          else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+            next = (at - 1 + buttons.length) % buttons.length;
+          } else if (event.key === 'Home') next = 0;
+          else if (event.key === 'End') next = buttons.length - 1;
+          else return;
+          event.preventDefault();
+          buttons[next]?.focus();
+        }}
         data-testid="image-crop-bar"
         style={{
           top: clampedTop,

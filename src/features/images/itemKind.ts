@@ -211,19 +211,43 @@ export function createImageKind(
         crop: img.crop,
       });
     },
+    capture(item) {
+      const sha = asImage(item).blob;
+      for (const lookup of runtime.assetLookups) {
+        const bytes = lookup(sha);
+        if (bytes !== null) return { bytes };
+      }
+      return undefined;
+    },
     async prepareClone(item, o) {
       const img = asImage(item);
       const blob = await blobStore.get(img.blob);
-      o.registerAsset({ sha256: img.blob, kind: 'image', mime: img.mime, bytes: blob?.size ?? 0 });
+      const carried = (o.payload as { bytes?: unknown } | undefined)?.bytes;
+      let existing: number | null = null;
+      for (const lookup of runtime.assetLookups) {
+        existing = lookup(img.blob);
+        if (existing !== null) break;
+      }
+      const local = blob?.size ?? 0;
+      // A blob missing on this device must not shrink an asset entry that already knows its size.
+      const bytes =
+        existing !== null
+          ? Math.max(existing, local)
+          : local > 0
+            ? local
+            : typeof carried === 'number'
+              ? carried
+              : 0;
+      o.registerAsset({ sha256: img.blob, kind: 'image', mime: img.mime, bytes });
       return {
         kind: 'image',
         frame: img.frame,
-        z: img.z,
         blob: img.blob,
         crop: img.crop,
         px: img.px,
         mime: img.mime,
         ...(img.alt === undefined ? {} : { alt: img.alt }),
+        ...(img.unknownFields === undefined ? {} : { extra: img.unknownFields }),
       };
     },
     onTap(item, at, _ctx, env) {

@@ -219,7 +219,7 @@ export function createImagesExtension(
           const holds = ctx.pages
             .page(id)
             ?.items()
-            .some((i) => i.kind === 'image' && i.blob === sha256);
+            .some((i) => i.kind === 'image' && 'blob' in i && i.blob === sha256);
           if (holds === true) ctx.pages.invalidateBackground(id);
         }
         if (current() !== null) state.set({ revision: state.getSnapshot().revision + 1 });
@@ -252,6 +252,9 @@ export function createImagesExtension(
       },
     };
     runtime.hosts.set(ctx.engine, host);
+    const assetBytes = (sha256: string): number | null =>
+      ctx.pages.notebook()?.asset(sha256)?.bytes ?? null;
+    runtime.assetLookups.add(assetBytes);
 
     // --- controller for the UI ------------------------------------------------------------------------------------
     const controller: ImagesController = {
@@ -486,6 +489,7 @@ export function createImagesExtension(
     return {
       destroy(): void {
         runtime.hosts.delete(ctx.engine);
+        runtime.assetLookups.delete(assetBytes);
         for (const off of offs.reverse()) off();
       },
     };
