@@ -4,10 +4,12 @@ import type { InstalledE2eHooks } from '@/app/e2eHooks';
 import { pwaStatus } from '@/app/pwaEvents';
 import { runAppBoot } from '@/app/services'; // B2w
 import type { ServicesE2eInstaller } from '@/app/services/e2e'; // B2w
+import { completeBootAuthRedirect } from '@/app/sync/bootRedirect'; // B11w
 import '@/design/tokens.css';
 import '@/design/fonts.css';
 import '@/design/global.css';
 import { createPlatformBridge } from '@/platform';
+import { openLocalStore } from '@/storage'; // B11w
 
 declare const __NEN_APP_VERSION__: string;
 
@@ -63,6 +65,16 @@ async function boot(): Promise<void> {
     throw new Error('Missing #root mount container in index.html.');
   }
 
+  if (import.meta.env.VITE_NEN_SP1 === '1') {
+    // B11w: SP1a check page; only builds made with VITE_NEN_SP1=1 contain it (check-dist enforces)
+    const sp1 = await import('@/app/sync/sp1'); // B11w
+    if (sp1.shouldRunSp1(window)) {
+      // B11w
+      await sp1.runSp1(rootElement); // B11w
+      return; // B11w
+    } // B11w
+  } // B11w
+
   let e2eHooks: InstalledE2eHooks | null = null;
   let servicesE2e: ServicesE2eInstaller | null = null; // B2w
   if (import.meta.env.MODE === 'e2e') {
@@ -76,6 +88,11 @@ async function boot(): Promise<void> {
     root: createRoot(rootElement),
     ...(servicesE2e?.indexedDB !== undefined ? { indexedDB: servicesE2e.indexedDB } : {}),
     allowGallery: import.meta.env.MODE === 'e2e',
+    async openLocalStoreFn(opts) {
+      const store = await openLocalStore(opts); // B11w: boot step 1
+      await completeBootAuthRedirect(store); // B11w: boot step 2, before the device loads and the router starts
+      return store; // B11w
+    }, // B11w
     async createPlatformBridgeFn() {
       const bridge = await createPlatformBridge();
       if (import.meta.env.MODE === 'e2e') {
