@@ -102,6 +102,7 @@ export function toolbarItems(
     { id: 'back', slot: 'back', label: t('nav.backToLibrary'), icon: 'chevron-left' },
     { id: 'more', slot: 'more', label: t('editor.more'), icon: 'ellipsis' },
   ];
+  // No stub tool buttons before the engine reports mounted (no pop-in; B1b Stage A ruling).
   if (!mounted) {
     return { items, more: [] };
   }
