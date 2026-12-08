@@ -32,8 +32,9 @@ const baseURL = `http://localhost:${String(port)}${base}`;
 export default defineConfig({
   testDir: './e2e',
   timeout: 120_000,
-  // Raised from 600_000 to avoid spurious timeouts on a heavily loaded shared machine (F8)
-  globalTimeout: 1_800_000,
+  // Raised from 600_000 to avoid spurious timeouts on a heavily loaded shared machine (F8), then from 1_800_000:
+  // the merged suite runs 538+ tests at 2 workers, about 3.2 s each under load (merge train 2, 2026-12-08).
+  globalTimeout: 3_600_000,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
