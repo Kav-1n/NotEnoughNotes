@@ -1,9 +1,11 @@
 import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
 import { installTemplatesEditor } from '@/features/templates'; // B4
 import type { AppServices } from '@/app/services';
-import { registerSlotFill } from '@/app/slots'; // B4
+import { registerSlotFill } from '@/app/slots';
 import { showToast } from '@/app/status'; // B4
+import { install as installText } from '@/features/text';
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
+import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 
 export function installEditor(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -52,6 +54,19 @@ export function installEditor(services: AppServices): () => void {
   );
   // endregion B4
   // region B5
+  cleanups.push(
+    installText({
+      items: services.items,
+      tools: services.tools,
+      extensions: services.extensions,
+      origins: services.origins,
+      docStore: services.docStore,
+      idle: services.idle,
+    }),
+    registerSlotFill('editor.overlay', { id: 'b5.formatBar', Component: TextFormatBarFill }),
+    registerSlotFill('editor.overlay', { id: 'b5.linkChip', Component: TextLinkChipFill }),
+    registerSlotFill('editor.toolOptionsPanel', { id: 'text', Component: TextToolOptionsFill }),
+  );
   // endregion B5
   // region B12
   // endregion B12

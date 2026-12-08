@@ -1,16 +1,16 @@
 # STATUS (coordinator-owned) — read this second, after AGENTS.md
 
 **Phase:** 4 — Build, on `google-cloud-orca-server` (Linux) · **Coordinator:** Antigravity claude-opus-5-5 (Orca
-dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoint:** CP-11 (B1p merged; B4 fix
-round; B5 re-check passed, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
+dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoint:** CP-12 (B5 merged; P1 fix
+round, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
 to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA ≈ 2026-12-10 midday (± 1 day each)
 
-## Server state (2026-12-08 ≈ 07:35 UTC)
+## Server state (2026-12-08 ≈ 09:25 UTC)
 
 - **Merged and green:** B0, B0t, U1 (+ P1–P3, P5), B1a, LX1, B2, B2w, B1b (wave 1), B14 (CP-6, `3ae30bc`), the Codex
   fixes (`f4775a1`), AM3b (`663924b`), B1b-fix Stage A (`1f4e771`), B9 (`d2f69d5`) with B9-fix3 (`d063374`, CP-8),
   B9i (`37f14da`), OB3b (`1151d02`), B9b (`4c23e46`, CP-9), B1b-fix Stage B (`66ef1c6`, CP-10), B1p (`eaff126`,
-  CP-11), `d6c083e`
+  CP-11), B5 (`8c0a706`, CP-12), `d6c083e`
   (property-test timeouts under load) and `9d186bd` (node Vitest files isolated). Research R7 merged (`82857c2`).
 - **WebKit unload data loss:** fixed on integration by Stage B (`66ef1c6`): uncommitted ops are stashed in
   localStorage at `pagehide` and recovered at the next start. Branches that have not merged it still fail
@@ -32,27 +32,27 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
   (`MODEL_ROUTING.md`). Every icon or glyph we draw follows `iconography.md` §0 (the grid, stroke, caps and radius of
   the Lucide icons beside it, checked at 1x and 2x in light and dark), and Kavin sees a real-size sheet before it
   merges.
-- **Queue:** 2 server slots shared with fitnessAppAttempt; waits of 30–60 min; load 20–40 on 8 vCPU. Critical path:
+- **Queue:** 2 server slots shared with fitnessAppAttempt; 7–8 tickets in line, waits of 1–3 h; load 19–40 on 8 vCPU.
+  Ready branches merge in batches (one train CI, see Merge below). Critical path:
   Stage B2 → B12 → B3x → B3e and wave 4 → H1.
 - **In flight** (no fixed worker cap; heavy runs only through `scripts/ci-slot.sh`, see the CPU rules):
 
 | Task | Worker (model, dispatch) | Worktree / port | State |
 |---|---|---|---|
-| B3 tools | gemini-4-neon `ctx_d0214f4ae85d` (B3-fix2); re-check 2 claude-opus-5-5 | `b3-tools` / 5881 | fix round 2 (`reviews/B3-fix2.md`, eraser default on); then merge integration, `editor-core:7` 20/20 on WebKit, full CI; U2 next |
-| B3s selection | app half claude-opus-5-5 `ctx_6e2c93d1856b`; engine half claude-sonnet-5-5 `ctx_4640e578ef13` | `b3s-ui` / 5902, `b3s-selection` / 5882 | final round (`reviews/B3s-fix2.md`): part A running; ruling 8 done `f779e1b`; ruling 9 (merge, CI) on the coordinator's go; re-check gemini-4-carbon |
-| B11 sync core | claude-opus-5-5 `ctx_f577cf05b2cc`; re-check gemini-4-carbon | `b11-drive-sync` / 5874 | fix round (16 rulings; ruling 16 gates sync on `docStore.recovered()`) |
-| B11w sync UI | claude-opus-5-5 `ctx_7262fd746ec7`; review gemini-4-neon | `b11w-sync-ui` / 5878 | building; SP1a package due 08:15 (relay deadline 10:15) |
-| B5 text boxes | claude-sonnet-5-5 `ctx_3251b740572c`; re-check gemini-4-neon `ctx_efc021a4e443` | `b5-text` / 5885 | re-check PASS (`c3c268c`); final full CI ticket 97 on `26e5973`, then merge |
-| B4 pages | gemini-4-neon `ctx_4c004a447df9`; re-check claude-opus-5-5 | `b4-pages` / 5884 | fix round (`reviews/B4-fix.md`: `boot.ts` entry, `setDefaults`, +3.0 KB cap) |
-| B12 gestures | claude-opus-5-5 `ctx_97e9e940d0c9`; review gemini-4-carbon | `b12-gestures` / 5883 | building; merges integration (Stage B) now |
-| U2 preset slots | gemini-4-neon `ctx_35e7615d6b9c`; review claude-opus-5-5 | `u2-presets` / 5908 | building on B3; sheet to Kavin before merge |
-| G1 glyphs | gemini-4-neon `ctx_5bbb831ce2da`; re-check claude-opus-5-5 | `g1-glyphs` / 5907 | fix round (`reviews/G1-fix.md`); then Kavin's sheet sign-off |
-| P1 initial JS | claude-sonnet-5-5 `ctx_f72b9d8195b6`; review gemini-4-carbon | `p1-headroom` / 5893 | slice A built (CI ticket 93: entry 184.4 KB); fix round before review (`P1.md`, 07:45) |
-| B7 + B10 specs | claude-opus-5-5 `ctx_33a9fa18b6ee` | `draft-b7-b10` | `B7.md` done, `B10.md` in progress |
+| B3 tools | gemini-4-neon `ctx_d0214f4ae85d` (B3-fix2); re-check 2 claude-opus-5-5 | `b3-tools` / 5881 | fix round 2 done (`64d5967`), `editor-core:7` 20/20 on WebKit; merging integration `3a7b639` (B1p, B5; restores the pointer tap on *Text box*) before full CI ticket 111; then re-check 2 → merge; U2 next |
+| B3s selection | app half claude-opus-5-5 `ctx_6e2c93d1856b`; engine half claude-sonnet-5-5 `ctx_fa0eada6716a` | `b3s-ui` / 5902, `b3s-selection` / 5882 | final round done (part A `ea821d2`; part B `f779e1b`, merged integration `cf583ca`, `26e329a`); ticket 98: LIB-5 load flake only; merge CI ticket 113 queued; re-check gemini-4-carbon `ctx_cb034b90397f` running |
+| B11 sync core | claude-opus-5-5 `ctx_f577cf05b2cc`; re-check gemini-4-carbon | `b11-drive-sync` / 5874 | fix round (16 rulings): ruling 9 option A (`uploadedOpId` moves past remote and seed ops) in progress |
+| B11w sync UI | claude-opus-5-5 `ctx_7262fd746ec7`; review gemini-4-neon | `b11w-sync-ui` / 5878 | building D3–D8 (`8cbc8d2`: status view, slot fills, dialogs, settings, e2e hook) |
+| B4 pages | gemini-4-neon `ctx_4c004a447df9`; re-check claude-opus-5-5 | `b4-pages` / 5884 | fix round done (`6dbc911`); full CI ticket 106 next in line; then the re-check |
+| B12 gestures | claude-opus-5-5 `ctx_97e9e940d0c9`; review gemini-4-carbon | `b12-gestures` / 5883 | building; merged integration `3a7b639` (`81bc174`) |
+| U2 preset slots | gemini-4-neon `ctx_35e7615d6b9c`; review claude-opus-5-5 | `u2-presets` / 5908 | full CI ticket 103 running; then the review; sheet to Kavin before merge (after B3) |
+| G1 glyphs | gemini-4-neon `ctx_5bbb831ce2da`; re-check claude-opus-5-5 `ctx_c35ed896c09c` | `g1-glyphs` / 5907 | fix round done (`e039a27`, CI ticket 100 9/9); re-check running; then Kavin's sheet sign-off |
+| T1 E2E load hardening | claude-sonnet-5-5 `ctx_cea88eae6729`; review gemini-4-carbon | `t1-e2e-load` / 5903 | hardening committed (`15bcc02`); repeat run ticket 110 queued (11 tests × 2 WebKit projects × 10) |
+| P1 initial JS | claude-sonnet-5-5 `ctx_f72b9d8195b6`; review gemini-4-carbon | `p1-headroom` / 5893 | full CI ticket 105 running; merges integration cleanly (coordinator probe: guards 15/15, B1p and B5 tests 302/302, Initial JS 186.3 KB, editor 72.0 KB); then the review |
 
-- **Specs ruled, waiting on dependencies:** B14p (after B3 and Stage B), B6, B8, B3x, B13, B11v, B3e and wave 4
-  (Q1, Q2, Q3, S1, V1, H1). Planned: U2 (preset slots, after B3) and G1 (glyph redraw, no dependencies). Models,
-  reviewers and ports in `docs/TASKS.md`.
+- **Specs ruled, waiting on dependencies:** B14p (after B3 and Stage B), B6, B8, B3x, B13, B11v, B7 (after B4 and
+  B3s; rulings 2026-12-08), B10 (after B3s and B4; rulings 2026-12-08), B3e and wave 4 (Q1, Q2, Q3, S1, V1, H1).
+  Models, reviewers and ports in `docs/TASKS.md`.
 - **Re-review rule (owner):** work after 13:05 on 2026-12-07 that one model family both built and reviewed gets a
   re-review by the other family; findings are fixed as normal tasks (B1b → B1b-fix).
 
@@ -76,29 +76,27 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
   install or heavy run; release each settled worker; push with `git push --no-verify origin <branch>`; never delete
   branches or force-push the feature branch.
 - Briefs live in `docs/notes/server-handoff/brief-*.md`; launch pattern in `docs/notes/server-handoff.md` §10.
-- Merge: `--no-ff`, full CI on the merge unless its non-docs tree equals the tested commit, checkpoint, push.
+- Merge: `--no-ff`, full CI on the merge unless its non-docs tree equals the tested commit, checkpoint, push. Docs
+  that tests read count as code: `docs/design/ia.md` §8 (`src/ui/strings/strings.test.ts` parity with `en.ts`),
+  `docs/design/tokens.json`, `docs/design/specimen/`, `docs/design/tools/` and `docs/design/brand/` (`4ffbc94` broke
+  the parity test; fixed in `3a7b639`). While the queue is long, ready branches merge as a train: `--no-ff` merges on
+  a separate train branch and worktree, one full CI there, then the feature branch fast-forwards to the train.
 
 ## Exact next steps
 
-1. Stage B is merged (`66ef1c6`): B12, B5, B3, B1p and B11 merge integration now; B11w after its SP1a package; B4
-   in its fix round; B3s in ruling 9.
-2. B3 re-check → merge `Kav-1n/b3-tools` (or a fix round that includes U2) → U2 (gemini-4-neon, review
-   claude-opus-5-5, port 5908; sheet to Kavin first). Launch B14p (gemini-4-neon, review claude-opus-5-5, port 5904)
-   once B3 and Stage B are in.
-3. B11 fix round → re-check → merge (ADR-0004 §6, §9 and §10 amendments) → B11w merges the integration branch.
-4. B11w: SP1a is done (report forwarded for `docs/notes/B11w.md` §SP1); Deliverables 3–8, CI, review by
-   gemini-4-neon.
-5. B5: final CI (ticket 97) → merge. B4: fix round (`reviews/B4-fix.md`) → re-check by claude-opus-5-5 → merge.
-   Whichever of B3 and B5 merges second restores the pointer tap on *Text box* in `e2e/support/text.ts`.
-6. B3s: the engine half merges the app half and runs the final E2E and CI → re-check by gemini-4-carbon → merge.
-   Then B8 (port 5890, after B3 and B3s) and B6 (port 5888, after B3, B3s and B5).
-7. B12 review → merge. B7 + B10 specs: rule and merge; B7 (port 5889) after B4, B5 and B9; B10 (port 5891) after
-   B3s, B5 and B9.
-8. G1 (gemini-4-neon, review claude-opus-5-5, port 5907): redraw the eight U1 glyphs to `iconography.md` §0; sheet
-   to Kavin before merge.
-9. Wave 3b as dependencies land (B3x 5887, B13 5892, B11v 5894), then B3e → feature-complete.
-10. After feature-complete: the D4 apply (D4a–D4d; gemini-4-neon authors, claude-opus-5-5 reviews) with Q1, Q3 and
-    S1, then Q2, V1 Phase B and H1; then the R7 picks C2, C8, C4, C3 and C6.
+1. Integration `3a7b639` holds B1p, B5 and the strings-table fix: every branch merges it before its next full CI
+   (done: B12, B3s; B3 now; P1 merges cleanly).
+2. Reports due: G1 re-check (then the sheet to Kavin: redraw, pen family, focus mode), U2 CI 103 (then the review),
+   P1 CI 105 (then the carbon review), B4 CI 106 (then the re-check), T1 ticket 110 (then the carbon review), B3
+   CI 111 (then re-check 2), B3s re-check and merge CI 113.
+3. Merge train 1 when reviews pass: P1 (before the last of B4 and B12), B4, G1 (after Kavin), B3s, B3, U2 (after B3),
+   T1. At B3's merge: B14p (port 5904); after B3 and B3s: B6 (5888) and B8 (5890); after B4 and B3s: B7 (5889) and
+   B10 (5891).
+4. B11 fix round → re-check → merge (ADR-0004 §6, §6.1 invariant of ruling 9A, §9 and §10 amendments) → B11w merges
+   the integration branch, CI, review by gemini-4-neon.
+5. B12 → review by gemini-4-carbon → merge. Then B3x (5887), B13 (5892), B11v (5894), then B3e → feature-complete.
+6. After feature-complete: the D4 apply (D4a–D4d; gemini-4-neon authors, claude-opus-5-5 reviews) with Q1, Q3 and
+   S1, then Q2, V1 Phase B and H1; then the R7 picks C2, C8, C4, C3 and C6.
 
 ## Blockers / questions for the user (ask only when work reaches them)
 
