@@ -23,6 +23,10 @@ Round 2 (at the end of this note) applies the coordinator's rulings on open issu
 
 Still no product code changed.
 
+Round 3 applies the gemini-4-carbon review (`docs/notes/B3s-lasso-e2e-review.md`): P10 asserts the exact filters,
+the reload waits for the app, Test 2 checks the toolbar lasso icon, and the regular-width check asserts
+`aria-modal="false"`. Test and note changes only.
+
 ## Files
 
 - `e2e/b3s-lasso-options.spec.ts` (new): four tests and their local helpers.
@@ -32,15 +36,15 @@ No `e2e/support/*.ts` change. The local helpers (`openLassoOptions`, `expectLass
 `savedDeviceSetting`) serve only this spec. They can move to `e2e/support` if a second spec needs them.
 
 Round 2 also changes `src/engine/selection/selection.actions.test.ts` and `docs/notes/B3s-ui.md`. The round 2 dispatch
-names both as exceptions; see Round 2.
+names both as exceptions; see Round 2. Round 3 changes the spec, the actions test and this note again; see Round 3.
 
 ## What the tests cover
 
 | Task point | Test | What it asserts |
 |---|---|---|
-| 1. Toolbar to options, panel, 44 pt, axe | `tapping the selected Lasso opens its options: …` | Lasso has `aria-haspopup="dialog"`. The first tap only selects the tool (`aria-pressed="true"`, no dialog). The second tap opens the dialog "Tool options", in its regular-width form (not `aria-modal="true"`). Inside it: the region "Lasso" with its level-3 heading, the description, and the group "Include in selection" with three switches, in order and named exactly Handwriting, Typed text and Images, all `aria-checked="true"`. Each switch box is ≥ 44×44 pt. The axe helper runs on the whole page with the popover open, in light and then dark. |
-| 2. The filter decides the lasso | `the Typed text switch decides whether one lasso takes the text box, …` | Seeds one pen stroke and one typed text box. With Typed text off (tap, then a tap outside to close), one lasso around both gives `strokeIds.length === 1` and `itemIds.length === 0`. With Typed text back on, the same lasso gives 1 and 1 (`selectionSnapshot`, as the b3s E2Es read it). |
-| 3. The saved state survives a reload | same test | Turns Typed text off again, a non-default value, and polls until the saved `prefs` row for `selection.lassoFilters` is `{ handwriting: true, typedText: false, images: true }`. Then it reloads and reopens the options: Typed text is `aria-checked="false"` and the other two are `true`. A lasso after the reload still takes only the stroke (1 and 0), so the engine follows the saved key too. |
+| 1. Toolbar to options, panel, 44 pt, axe | `tapping the selected Lasso opens its options: …` | Lasso has `aria-haspopup="dialog"`. The first tap only selects the tool (`aria-pressed="true"`, no dialog). The second tap opens the dialog "Tool options", in its regular-width form (the anchored popover, `aria-modal="false"`; round 3). Inside it: the region "Lasso" with its level-3 heading, the description, and the group "Include in selection" with three switches, in order and named exactly Handwriting, Typed text and Images, all `aria-checked="true"`. Each switch box is ≥ 44×44 pt. The axe helper runs on the whole page with the popover open, in light and then dark. |
+| 2. The filter decides the lasso | `the Typed text switch decides whether one lasso takes the text box, …` | Seeds one pen stroke and one typed text box. With Typed text off (tap, then a tap outside to close), one lasso around both gives `strokeIds.length === 1` and `itemIds.length === 0`. With Typed text back on, the same lasso gives 1 and 1 (`selectionSnapshot`, as the b3s E2Es read it). The toolbar Lasso icon is `lasso` after the seeding, `lasso-select` with Typed text off and `lasso` again with it on (round 3). |
+| 3. The saved state survives a reload | same test | Turns Typed text off again, a non-default value, and polls until the saved `prefs` row for `selection.lassoFilters` is `{ handwriting: true, typedText: false, images: true }`. Then it reloads, waits for `__nen.ready` (`waitForAppReady`), checks that the toolbar icon is still `lasso-select` (round 3) and reopens the options: Typed text is `aria-checked="false"` and the other two are `true`. A lasso after the reload still takes only the stroke (1 and 0), so the engine follows the saved key too. |
 | 4. Compact width shows the sheet | `at a compact width (375 pt) the options open as the bottom sheet with the same panel` | At 375×812 the same dialog "Tool options" is `aria-modal="true"`. It is docked at the bottom (its bottom edge within 2 × 24 pt of the viewport bottom), stays in the lower half (medium detent), and spans the width between the 20 pt edge bands. It shows the same panel with 44 pt switches. Axe runs in light and dark. The sheet's dismiss button (Done or Close, see open issue 1) is ≥ 44×44 pt and closes the sheet when tapped. |
 | 5. Keyboard | `keyboard: Tab reaches each switch, Space toggles it, Escape closes and returns focus to Lasso` | Focus Lasso, then Enter opens the popover. The popover focuses its first switch (B3's existing behaviour), and Tab moves to Typed text and then Images. Space turns each switch off and back on. Shift+Tab goes back to Typed text and then Handwriting. Escape closes the popover, focus returns to Lasso, and the lasso stays the active tool. No focus trap is asserted (open issue 2). |
 
@@ -231,3 +235,57 @@ joins when study tape exists.
   calls and a two-line comment.
 - `docs/notes/B3s-ui.md` (named exception): open issue 14 struck.
 - `docs/notes/B3s-lasso-e2e.md`: this section. The outcome, files, open issues and follow-ups now point to it.
+
+## Round 3: the carbon review's minors and nits
+
+- Dispatch `task_f1c9ea1153a5`, 2026-12-08, after the gemini-4-carbon review (`docs/notes/B3s-lasso-e2e-review.md`:
+  PASS, 0 blockers, 0 majors, 2 minors, 3 nits).
+- Same branch; one commit on top of `b2be194`.
+- No product code changed: the spec, the actions test and this note only.
+
+### Review items
+
+| Item | Change here |
+|---|---|
+| Minor 1: P10 only asserted "not the defaults" | `selection.actions.test.ts` line 1179 now asserts the exact value: `expect(t.ctrl.filters()).toEqual({ handwriting: false, typedText: true, images: true });`. The import of `DEFAULT_LASSO_FILTERS` stays, because lines 1096, 1119, 1237, 1262 and 1263 still use it. |
+| Minor 2: no app-ready wait after the reload | Spec line 300: `await waitForAppReady(page);` right after `page.reload()`, as `e2e/b2w-boot.spec.ts` line 138 does. It comes from the existing import of `./support/test.ts`. The canvas check and the `__nen.editor` wait follow it, in the order `openNotebook` uses (`e2e/support/editor.ts`). No timeout changed. |
+| Nit 3: Test 2 did not check the toolbar lasso state | A new local helper, `expectLassoIcon(page, icon)` (spec line 89), reads the Lasso button's icon. That is an existing read: lucide-react 1.88.0 gives each svg the class `lucide-<name>` (`shared/src/build/buildLucideIconNode.mjs`; neither icon has aliases). The helper asserts one `svg.lucide-<icon>` and no svg of the other icon inside the button. Test 2 calls it five times: `lasso` after the seeding (line 279), `lasso-select` with Typed text off (283), `lasso` with it back on (289), `lasso-select` when it is off again (295), and `lasso-select` after the reload, before the options reopen (305). The other existing read, `filtersActive` in `__nen.editor.snapshot('selection')`, is not used. The icon is what the user sees, and it already follows that flag (`src/app/editor/toolbarItems.ts` lines 113 to 115). |
+| Nit 4 | The coordinator records it in `KNOWN_ISSUES`. Nothing here. |
+| Nit 5: the negative `aria-modal` check | Spec line 256 is now `await expect(dialog).toHaveAttribute('aria-modal', 'false');`. The anchored popover renders `aria-modal="false"` (`src/ui/overlays/Popover.tsx` line 211). |
+
+Both icon states showed up in the same passing runs, so the check tells them apart. If the icon stopped following the
+filter, one of the five calls would fail. No product mutation was run for the icon; the dispatch did not ask for one.
+
+### The reviewer's probe, repeated
+
+- `src/engine/selection/extension.ts` line 42 was hardcoded to
+  `ctrl.setFilters({ handwriting: false, typedText: false, images: false });`.
+- The whole actions file then gave **1 failed, 57 passed**. P10 fails at line 1179 with `expected { handwriting:
+  false, …(2) } to deeply equal { handwriting: false, …(2) }`; it received `typedText: false` and `images: false`.
+  In the review, the same probe survived (58 passed).
+- The icon check (line 341) still passes under this probe, as it should, because all filters off also shows
+  `lasso-select`. Round 2's mutation A covers that check.
+- The line was restored by hand. `git diff --quiet -- src/engine/selection/extension.ts` exited 0, and the file is
+  not in the commit. The rerun gave 58 passed.
+
+### Checks run
+
+Every command ran after `. scripts/env.sh`, on the final files. These were light runs only: no queue, no full CI.
+
+| Command | Result |
+|---|---|
+| `npx vitest run src/engine/selection/selection.actions.test.ts --maxWorkers=2` (after the edit) | 58 passed. |
+| the same, with the probe in place | 1 failed (P10, line 1179), 57 passed. |
+| the same, after the restore | 58 passed. |
+| `scripts/check-changed.sh` (full, with Vitest) | PASS. Prettier and `eslint --cache` on the two changed code files; incremental `tsc` for ink, worker, app and node (node includes `e2e/`); `vitest related`: 1 file, 58 passed. |
+| `nice -n 10 npm run build:e2e` | Exit 0 (PWA precache: 245 entries). |
+| `E2E_PORT=5902 E2E_WORKERS=2 timeout 900 npx playwright test e2e/b3s-lasso-options.spec.ts --project=chromium-landscape` | **4 passed (17.7 s)**, exit 0. |
+| `E2E_PORT=5902 E2E_WORKERS=2 nice -n 10 timeout 900 npx playwright test e2e/b3s-lasso-options.spec.ts --project=webkit-portrait` | **4 passed (1.1 min)**, exit 0. |
+
+### Files changed
+
+- `e2e/b3s-lasso-options.spec.ts`: the `waitForAppReady` import and call, `expectLassoIcon` and its five calls, the
+  `aria-modal` assertion, and the header and Test 2 comments.
+- `src/engine/selection/selection.actions.test.ts`: line 1179.
+- `docs/notes/B3s-lasso-e2e.md`: this section, plus Round 3 pointers in the outcome, the files list and the coverage
+  table.

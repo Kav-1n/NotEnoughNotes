@@ -10,6 +10,8 @@
  *   (`drawPenStroke`) and one typed text box (`selectTextTool`, `insertBoxAt`, the keyboard).
  * - Selections are read the way the b3s E2Es read them (`selectionSnapshot`). The pre-reload check reads the saved
  *   `selection.lassoFilters` row from IndexedDB (read-only) so the reload never races the write.
+ * - The toolbar lasso state is read from the Lasso button's icon: lucide-react's `lucide-lasso` or
+ *   `lucide-lasso-select` svg class (`lasso-select` while a filter is off).
  * - The compact width (< 507 pt) is set with `page.setViewportSize` at 375 pt, as B3's own compact check does
  *   (`b3-toolbar.spec.ts`); none of the full-suite projects is compact.
  * - Bounding boxes are in CSS px, which are pt on these DPR 2 iPad projects.
@@ -21,7 +23,7 @@ import { setColorScheme, settleTransitions } from './support/media.ts';
 import { drawPenStroke, type PenStrokePoint } from './support/pen.ts';
 import { selectionSnapshot } from './support/selection.ts';
 import { insertBoxAt, selectTextTool, viewportBox } from './support/text.ts';
-import { expect, test, type Locator, type Page } from './support/test.ts';
+import { expect, test, waitForAppReady, type Locator, type Page } from './support/test.ts';
 
 const FILTERS_KEY = 'selection.lassoFilters';
 const DESCRIPTION = 'Draw around ink, text, or images to transform or convert';
@@ -79,6 +81,16 @@ interface IdbFactoryLike {
 
 const lassoButton = (page: Page): Locator =>
   page.getByRole('button', { name: 'Lasso', exact: true });
+
+/**
+ * The toolbar Lasso icon: lucide-react names each svg `lucide-<icon>`, and the toolbar shows `lasso-select` while any
+ * lasso filter is off (the selection snapshot's `filtersActive`).
+ */
+async function expectLassoIcon(page: Page, icon: 'lasso' | 'lasso-select'): Promise<void> {
+  const other = icon === 'lasso' ? 'lasso-select' : 'lasso';
+  await expect(lassoButton(page).locator(`svg.lucide-${icon}`)).toHaveCount(1);
+  await expect(lassoButton(page).locator(`svg.lucide-${other}`)).toHaveCount(0);
+}
 
 /** The lasso's options: B3's popover (or its compact sheet), titled "Tool options" for tools B3 does not own. */
 const toolOptions = (page: Page): Locator => page.getByRole('dialog', { name: 'Tool options' });
@@ -241,7 +253,7 @@ test('tapping the selected Lasso opens its options: the panel, 44 pt switches an
   const dialog = toolOptions(page);
   await expect(dialog).toBeVisible();
   // The regular-width form is the anchored popover, not the compact sheet.
-  await expect(dialog).not.toHaveAttribute('aria-modal', 'true');
+  await expect(dialog).toHaveAttribute('aria-modal', 'false');
 
   await expectLassoPanel(dialog, ALL_ON);
   await expectNoAxeViolationsLightAndDark(page);
@@ -264,27 +276,33 @@ test('the Typed text switch decides whether one lasso takes the text box, and ke
   await expect(textBox).toHaveCount(1);
   await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
   const loop = loopAround(await contentRect(page, textBox));
+  await expectLassoIcon(page, 'lasso');
 
-  // Typed text off: the lasso around both takes only the stroke.
+  // Typed text off: the toolbar shows the filtered lasso, and the lasso around both takes only the stroke.
   await setFilter(page, 'Typed text', false);
+  await expectLassoIcon(page, 'lasso-select');
   await drawPenStroke(page, viewport, loop, { mode: 'synthetic' });
   await expectSelected(page, { strokes: 1, items: 0 });
 
-  // Typed text back on: the same lasso takes both.
+  // Typed text back on: the plain lasso icon returns, and the same lasso takes both.
   await setFilter(page, 'Typed text', true);
+  await expectLassoIcon(page, 'lasso');
   await drawPenStroke(page, viewport, loop, { mode: 'synthetic' });
   await expectSelected(page, { strokes: 1, items: 1 });
 
-  // Off again (not the default), saved, then reload: the panel and the engine both keep it.
+  // Off again (not the default), saved, then reload: the toolbar icon, the panel and the engine all keep it.
   await setFilter(page, 'Typed text', false);
+  await expectLassoIcon(page, 'lasso-select');
   await expect
     .poll(() => savedDeviceSetting(page, FILTERS_KEY))
     .toEqual({ handwriting: true, typedText: false, images: true });
   await page.reload();
+  await waitForAppReady(page);
   await expect(page.locator('.viewport canvas.tile.ink').first()).toBeVisible();
   await page.waitForFunction(() =>
     Boolean((globalThis as unknown as { __nen?: EditorHooks }).__nen?.editor),
   );
+  await expectLassoIcon(page, 'lasso-select');
   const reopened = await openLassoOptions(page);
   await expectLassoPanel(reopened, TYPED_OFF);
 
