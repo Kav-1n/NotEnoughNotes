@@ -110,7 +110,7 @@ async function readBody(
   response: Response,
   part: ManifestPart,
   onBytes: (received: number) => void,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const body = response.body;
   if (body === null) {
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -166,7 +166,7 @@ export async function downloadModel(deps: DownloadDeps): Promise<void> {
   let done = 0;
   try {
     for (const file of deps.manifest.files) {
-      const parts: Uint8Array[] = [];
+      const parts: Uint8Array<ArrayBuffer>[] = [];
       for (const part of file.parts) {
         if (deps.signal.aborted)
           throw new ModelDownloadError('cancelled', 'recognition: cancelled');
