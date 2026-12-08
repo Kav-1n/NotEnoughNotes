@@ -25,7 +25,7 @@ const SLOTS: Partial<Record<ToolbarSlotId, string>> = {
   previousTool: 'tool.previous',
   undo: 'history.undo',
   redo: 'history.redo',
-  record: 'audio.record',
+  record: 'audio.recordToggle', // B8
   addPage: 'page.insertAfter',
   pageNavigator: 'page.navigatorToggle',
   share: 'notebook.share',
@@ -61,6 +61,7 @@ const EXTRA_MORE = [
   // region B7
   // endregion B7
   // region B8
+  ['audio.openPlayer', 'tools', 'audio-lines'],
   // endregion B8
   // region B10
   // endregion B10

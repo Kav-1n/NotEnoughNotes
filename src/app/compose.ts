@@ -1,4 +1,5 @@
 import { createEditorRegistries } from '@/engine/registries';
+import { createAudioService } from '@/features/audio'; // B8
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
 import type { FrameSource } from '@/lib/scheduler'; // B2w
@@ -6,6 +7,7 @@ import type { PlatformBridge } from '@/platform';
 import { type DeviceInfo, type DocBroadcast, loadDevice, type LocalStore } from '@/storage'; // B2w
 import { announce } from '@/ui/a11y';
 import { t } from '@/ui/strings';
+import { GlobalRecordingPillFill } from './audio/GlobalRecordingPillFill'; // B8
 import { startLayoutObserver, startVisualViewportSync } from './layout';
 import { bindUpdateController, createIdleGate } from './pwa'; // B14
 import { pwaStatus as sharedPwaStatus, type pwaStatus } from './pwaEvents'; // B14
@@ -28,8 +30,8 @@ import {
   createFallbackMemoryLocalStore,
   type DeviceBroadcast,
 } from './services'; // B2w
-import { resetSlots } from './slots';
-import { resetStatusStore, resetToasts, statusStore } from './status';
+import { registerSlotFill, resetSlots } from './slots';
+import { resetStatusStore, resetToasts, showToast, statusStore } from './status';
 import { bindThemeToDocument, themeStore } from './theme';
 
 export interface ComposeInput {
@@ -115,6 +117,12 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B7
   // endregion B7
   // region B8
+  cleanups.push(
+    registerSlotFill('app.overlay', {
+      id: 'b8.recordingPillGlobal',
+      Component: GlobalRecordingPillFill,
+    }),
+  );
   // endregion B8
   // region B10
   // endregion B10
@@ -143,6 +151,27 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   ); // B14
   // Seam [B8]: step 6 — AudioService
   // region B8 step6
+  servicesRuntime.setAudio(
+    createAudioService({
+      ...services,
+      library: services.library.accessor,
+      announce,
+      showToast,
+    }),
+  );
+  if (import.meta.env.MODE === 'e2e') {
+    let audioE2eCleaned = false;
+    let removeAudioE2e: (() => void) | undefined;
+    cleanups.push(() => {
+      audioE2eCleaned = true;
+      removeAudioE2e?.();
+    });
+    void import('./audio/e2e').then(({ installAudioE2eHooks }) => {
+      if (!audioE2eCleaned) {
+        removeAudioE2e = installAudioE2eHooks(services);
+      }
+    });
+  }
   // endregion B8 step6
   // Seam [B11w]: step 6 — AuthProvider + SyncEngine, services.canCollect = createCanCollect(services.store), pushOnHide beside hidden flush, sync slot fills
   // region B13 onboarding

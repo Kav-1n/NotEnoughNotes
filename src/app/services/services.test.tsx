@@ -58,6 +58,7 @@ afterEach(() => {
 
 const EXPECTED_APP_SERVICES_KEYS = [
   'actions',
+  'audio',
   'backgrounds',
   'blobPins',
   'blobStore',

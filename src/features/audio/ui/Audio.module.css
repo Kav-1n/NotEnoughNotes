@@ -1,0 +1,661 @@
+/* Audio Recording Pill, Global Pill, Focus Badge & Synced Playback Bar (06-audio.md, B8) */
+
+@keyframes recDotPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.38;
+  }
+}
+
+/* Editor overlay anchor: sits in non-writing corner above PageIndicatorPill (76px from bottom) */
+.editorAnchor {
+  position: fixed;
+  z-index: var(--z-toolbar);
+  pointer-events: auto;
+  inset-block-end: calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-2));
+  max-inline-size: calc(100vw - (2 * var(--size-edge-band)));
+}
+
+.anchorStart {
+  inset-inline-start: var(--size-edge-band);
+}
+
+.anchorEnd {
+  inset-inline-end: var(--size-edge-band);
+}
+
+.anchorTop {
+  inset-block-end: auto;
+  inset-block-start: calc(var(--size-edge-band) + var(--size-toolbar-height) + var(--space-3));
+}
+
+/* Global recording pill (app.overlay on Library / Settings): safe bottom-end corner */
+.globalAnchor {
+  position: fixed;
+  z-index: var(--z-toolbar);
+  pointer-events: auto;
+  inset-block-end: var(--size-bottom-safe-min);
+  inset-inline-end: var(--size-edge-band);
+  max-inline-size: calc(100vw - (2 * var(--size-edge-band)));
+}
+
+/* Shared Lavender Glass surface */
+.glassSurface {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-backdrop);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glassSurface {
+    background: var(--glass-rt-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: 1px solid var(--glass-rt-border);
+  }
+}
+
+:global([data-reduce-transparency]) .glassSurface {
+  background: var(--glass-rt-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid var(--glass-rt-border);
+}
+
+@media (prefers-contrast: more) {
+  .glassSurface {
+    background: var(--glass-hc-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: 2px solid var(--glass-hc-border);
+  }
+}
+
+:global([data-contrast='more']) .glassSurface {
+  background: var(--glass-hc-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 2px solid var(--glass-hc-border);
+}
+
+/* Recording Pill: 52pt high (48pt compact) */
+.recordingPill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-toolbar-height);
+  padding-block: var(--space-1);
+  padding-inline-start: var(--space-3);
+  padding-inline-end: var(--space-1);
+  border-radius: var(--radius-full);
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+
+.recordingPillCompact {
+  min-block-size: var(--size-toolbar-compact);
+}
+
+@media (max-width: 743px) {
+  .recordingPill {
+    min-block-size: var(--size-toolbar-compact);
+    padding-inline-start: var(--space-3);
+    gap: var(--space-1-5);
+  }
+}
+
+.statusCluster {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.statusDot {
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+  background: var(--status-recording);
+  animation: recDotPulse 1.6s ease-in-out infinite;
+}
+
+.statusDotPaused {
+  background: var(--status-warning);
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .statusDot {
+    animation: none;
+  }
+}
+
+.timerText {
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.waveformLive {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  block-size: 18px;
+  padding-inline: var(--space-1);
+}
+
+.waveformLiveBar {
+  inline-size: 3px;
+  min-block-size: 4px;
+  max-block-size: 16px;
+  border-radius: var(--radius-full);
+  background: var(--accent-brand);
+}
+
+.captionWrap {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding-inline-end: var(--space-1);
+}
+
+.captionState {
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.captionStatePaused {
+  color: var(--status-warning);
+}
+
+.captionHint {
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+  font-weight: var(--font-weight-regular);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .captionWrap {
+    display: none;
+  }
+}
+
+@media (max-width: 399px) {
+  .waveformLive {
+    display: none;
+  }
+}
+
+.pillActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--size-touch-min);
+  min-block-size: var(--size-touch-min);
+  inline-size: var(--size-touch-min);
+  block-size: var(--size-touch-min);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--icon-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.iconBtn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.iconBtn:active:not(:disabled) {
+  background: var(--bg-pressed);
+}
+
+.iconBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.iconBtnPrimary {
+  background: var(--accent-solid);
+  color: var(--icon-on-accent);
+}
+
+.iconBtnPrimary:hover:not(:disabled) {
+  background: var(--accent-solid-hover);
+}
+
+.iconBtnStop {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+.iconBtnStop:hover:not(:disabled) {
+  border-color: var(--status-danger);
+}
+
+/* Focus Mode recording badge (44pt high in editor.puckAccessory) */
+.focusBadgeGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--size-focus-puck);
+  border-radius: var(--radius-full);
+  padding-inline: var(--space-1);
+  box-sizing: border-box;
+}
+
+.focusBadgeTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  min-inline-size: var(--size-touch-min);
+  min-block-size: var(--size-focus-puck);
+  block-size: var(--size-focus-puck);
+  padding-inline: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-subhead-size);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.focusBadgeTrigger:hover {
+  background: var(--bg-hover);
+}
+
+.focusBadgeTrigger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* AudioPlayerBar: min-height 56px, width min(620px, calc(100vw - 40px)), 2 rows at compact */
+.playerStack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1-5);
+  inline-size: min(620px, calc(100vw - (2 * var(--size-edge-band))));
+  max-inline-size: calc(100vw - (2 * var(--size-edge-band)));
+  box-sizing: border-box;
+}
+
+.tapHintPill {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-full);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+  color: var(--text-secondary);
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+
+.playerBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-block-size: 56px;
+  inline-size: 100%;
+  padding-block: var(--space-1-5);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-2xl);
+  box-sizing: border-box;
+}
+
+@media (max-width: 743px) {
+  .playerBar {
+    border-radius: var(--radius-xl);
+    padding-inline: var(--space-1-5);
+    gap: var(--space-1);
+  }
+}
+
+.selectorWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  flex: 0 1 168px;
+}
+
+@media (max-width: 743px) {
+  .selectorWrap {
+    flex: 1 1 calc(100% - 108px);
+  }
+}
+
+.selectorBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  inline-size: 100%;
+  min-inline-size: var(--size-touch-min);
+  min-block-size: var(--size-touch-min);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-footnote-size);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.selectorBtn:hover {
+  background: var(--bg-hover);
+}
+
+.selectorBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.selectorText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-inline-size: 0;
+}
+
+.transportRow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.skipBtnContent {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.skipStepBadge {
+  font-size: 0.625rem;
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  margin-inline-start: 1px;
+}
+
+/* Scrubber: min-height 44px, role="slider", waveform + 2pt stroke ticks */
+.scrubberWrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex: 1 1 140px;
+  min-inline-size: 96px;
+}
+
+@media (max-width: 743px) {
+  .scrubberWrap {
+    order: 4;
+    flex: 1 1 96px;
+  }
+  .transportRow {
+    order: 3;
+  }
+  .trailingCluster {
+    order: 2;
+  }
+}
+
+.scrubberSlider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-inline-size: var(--size-touch-min);
+  min-block-size: var(--size-touch-min);
+  block-size: var(--size-touch-min);
+  padding-inline: var(--space-1);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  border-radius: var(--radius-md);
+  box-sizing: border-box;
+}
+
+.scrubberSlider:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.scrubberTrack {
+  position: relative;
+  inline-size: 100%;
+  block-size: 18px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-control);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.scrubberProgressBg {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  background: var(--accent-subtle);
+  pointer-events: none;
+}
+
+.scrubberWaveform {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1px;
+  inline-size: 100%;
+  block-size: 100%;
+  padding-inline: var(--space-0-5);
+  pointer-events: none;
+}
+
+.scrubberWaveBar {
+  flex: 1 1 0;
+  min-inline-size: 1px;
+  border-radius: var(--radius-full);
+  background: var(--border-control);
+}
+
+.scrubberWaveBarPlayed {
+  background: var(--accent-solid);
+}
+
+.strokeTick {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: 0;
+  inline-size: 2px;
+  block-size: 6px;
+  background: var(--accent-highlight, var(--accent-brand));
+  border-radius: 1px;
+  transform: translateX(-1px);
+  pointer-events: none;
+}
+
+.scrubberPlayhead {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 50%;
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  border: 2px solid var(--accent-solid);
+  box-shadow: var(--shadow-sm);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.timeLabel {
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+@media (max-width: 479px) {
+  .timeLabel {
+    display: none;
+  }
+}
+
+.trailingCluster {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.speedBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--size-touch-min);
+  min-block-size: var(--size-touch-min);
+  block-size: var(--size-touch-min);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-footnote-size);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.speedBtn:hover {
+  background: var(--bg-hover);
+}
+
+.speedBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.missingBlobNotice {
+  inline-size: 100%;
+  order: 5;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+}
+
+/* Selector dropdown menu positioned cleanly above AudioPlayerBar */
+.selectorMenu {
+  position: absolute;
+  z-index: var(--z-popover);
+  inset-block-end: calc(100% + var(--space-2));
+  inset-inline-start: 0;
+  inline-size: min(300px, calc(100vw - (2 * var(--size-edge-band))));
+  max-block-size: 280px;
+  overflow-y: auto;
+  padding: var(--space-1-5);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  box-sizing: border-box;
+}
+
+.selectorMenuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: var(--size-touch-min);
+  padding-block: var(--space-1-5);
+  padding-inline: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-subhead-size);
+  font-weight: var(--font-weight-medium);
+  text-align: start;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.selectorMenuItem:hover {
+  background: var(--bg-hover);
+}
+
+.selectorMenuItem:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.selectorMenuItemActive {
+  background: var(--bg-selected);
+  font-weight: var(--font-weight-semibold);
+}
+
+.selectorMenuItemDanger {
+  color: var(--status-danger);
+}
+
+.selectorDivider {
+  block-size: 1px;
+  inline-size: 100%;
+  background: var(--border-subtle);
+  margin-block: var(--space-1);
+}

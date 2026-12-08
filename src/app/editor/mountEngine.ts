@@ -45,7 +45,9 @@ export function mountEngine({ services, notebookId, pageId, container, announce 
     device: createEngineDeviceSettings(services.device),
     strings: engineStrings(t),
     announce,
-    recordingClock: undefined, // B8
+    recordingClock: (services as { readonly audio?: AppServices['audio'] }).audio?.clockFor(
+      notebookId,
+    ), // B8
     ...(initial && { initial }),
   });
   const found = engineRuntime(engine);

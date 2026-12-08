@@ -16,7 +16,9 @@ import {
   createShapeTool,
   createToolsExtension,
 } from '@/engine/tools';
+import { install as installAudio } from '@/features/audio';
 import { install as installText } from '@/features/text';
+import { AudioOverlayFill, FocusPuckBadgeFill, ResumeBannerFill } from './audio/fills';
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
@@ -83,6 +85,25 @@ export function installEditor(services: AppServices): () => void {
   // region B7
   // endregion B7
   // region B8
+  cleanups.push(
+    installAudio({
+      extensions: services.extensions,
+      audio: services.audio,
+    }),
+    registerSlotFill('editor.overlay', {
+      id: 'b8.audioOverlay',
+      order: 30,
+      Component: AudioOverlayFill,
+    }),
+    registerSlotFill('editor.banner', {
+      id: 'b8.resumeBanner',
+      Component: ResumeBannerFill,
+    }),
+    registerSlotFill('editor.puckAccessory', {
+      id: 'b8.puckBadge',
+      Component: FocusPuckBadgeFill,
+    }),
+  );
   // endregion B8
   // region B10
   // endregion B10
