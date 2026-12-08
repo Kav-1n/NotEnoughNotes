@@ -963,4 +963,85 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
     expect(stops).toEqual([screen.getByRole('button', { name: 'Undo' })]);
     expect(screen.getByRole('button', { name: 'Redo' }).tabIndex).toBe(-1);
   });
+
+  it('[APP-4] restores focus to Focus toggle (or More when Focus is in overflow) on focus-mode exit without stealing held focus', () => {
+    // 1) Wide layout (1180 pt): Focus toggle is in the row -> gets focus when focusMode turns false.
+    const { rerender } = render(
+      <EditorChrome
+        width={1180}
+        items={SAMPLE_ITEMS}
+        onActivate={() => undefined}
+        title="Lecture"
+        focusMode
+        onExitFocus={() => undefined}
+      />,
+    );
+    screen.getByTestId('nen-focus-puck').focus();
+    rerender(
+      <EditorChrome
+        width={1180}
+        items={SAMPLE_ITEMS}
+        onActivate={() => undefined}
+        title="Lecture"
+        focusMode={false}
+        onExitFocus={() => undefined}
+      />,
+    );
+    expect(document.activeElement?.getAttribute('data-item-id')).toBe('focus');
+
+    // 2) Compact layout (390 pt): Focus sits in More overflow -> More button gets focus.
+    rerender(
+      <EditorChrome
+        width={390}
+        items={SAMPLE_ITEMS}
+        onActivate={() => undefined}
+        title="Lecture"
+        focusMode
+        onExitFocus={() => undefined}
+      />,
+    );
+    screen.getByTestId('nen-focus-puck').focus();
+    rerender(
+      <EditorChrome
+        width={390}
+        items={SAMPLE_ITEMS}
+        onActivate={() => undefined}
+        title="Lecture"
+        focusMode={false}
+        onExitFocus={() => undefined}
+      />,
+    );
+    expect(document.activeElement?.getAttribute('data-item-id')).toBe('more');
+
+    // 3) Focus held by another element outside chrome -> stays put.
+    const outside = document.createElement('button');
+    outside.textContent = 'Outside';
+    document.body.appendChild(outside);
+    try {
+      rerender(
+        <EditorChrome
+          width={1180}
+          items={SAMPLE_ITEMS}
+          onActivate={() => undefined}
+          title="Lecture"
+          focusMode
+          onExitFocus={() => undefined}
+        />,
+      );
+      outside.focus();
+      rerender(
+        <EditorChrome
+          width={1180}
+          items={SAMPLE_ITEMS}
+          onActivate={() => undefined}
+          title="Lecture"
+          focusMode={false}
+          onExitFocus={() => undefined}
+        />,
+      );
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
+  });
 });

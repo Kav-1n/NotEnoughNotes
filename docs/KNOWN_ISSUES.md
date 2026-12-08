@@ -176,6 +176,24 @@ the coordinator moves them to **Resolved**.
   review minor 1).
 - (T1, Q3) T1 review nits: a load lag over 2 s can trigger Reload before the test clicks it; `waitForEditorReady`
   assumes the editor unmounted first; the `settleTransitions` at `e2e/pwa-shell.spec.ts:372` is redundant.
+- (B14p, Q1) The B14p E2E hash leave (`e2e/b14p-present.spec.ts:284-303`) does not assert the wake-lock release
+  (the unmet part of ruling 6); jsdom covers every exit path (`present.test.tsx:234-302`). Wrap
+  `__nen.services.services.bridge.acquireWakeLock` in `page.evaluate`, count acquires and releases, and assert they
+  match after the puck exit and the hash leave (confirmation N1).
+- (B14p) No unit test pins the laser trail's `t` interpolation (`laserTool.ts:85-98`) or its opaque core
+  (`:259-277`): mutants X9 and X9b survive. Add a four-sample coalesced move over 12 ms and a `globalAlpha === 1`
+  check to `laserTool.test.ts` (confirmation N3).
+- (B14p, H1) The laser core is stroked at the width of each segment's newer end, so long synthetic segments show
+  faint width steps at the joints (`laserTool.ts:270-272`); at 120–240 Hz Pencil input they should vanish
+  (unverified). Fix only if it shows on an iPad (confirmation N4).
+- (B14p, Q1) The focus check after the puck exit accepts `focus` or `more` (`b14p-present.spec.ts:265-266`); assert
+  `focus` when `[data-item-id="focus"]` is in the chrome and `more` otherwise (confirmation N5).
+- (B14p, U1, Q2) The More menu's toggle rows (Presentation, Focus) are plain `menuitem`s: use `menuitemcheckbox`
+  with `aria-checked`, and `aria-keyshortcuts` (B14p ruling 7).
+- (B14p, B12) Four B14p E2E cases are `test.fixme` until B12 merges: `K`, ⌘., Escape and the 4-finger tap.
+  Whichever of B12 and B14p merges second lifts them (B14p ruling 3) and may switch to B12's `keymapMod`.
+- (B14p, H1) Unverified without an iPad: Pencil hover for the laser, `navigator.wakeLock` keeping the screen awake,
+  VoiceOver in presentation, and the trail's look and frame time at 120 Hz.
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
