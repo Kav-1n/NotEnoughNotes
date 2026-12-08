@@ -199,6 +199,61 @@ First, merge the integration branch as the follow-up message tells you.
   `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5880 -r "$PWD" -c 'timeout 3600 npm run ci'`
 - Write the "Stage B" section of the note and send worker_done.
 
+## Stage B2 (re-check fixes, 2026-12-08)
+
+Re-check: section "Stage B re-check (2026-12-08)" of `docs/notes/B1b-rereview.md` (`96bfede` on `Kav-1n/b1b-fix`),
+by gemini-4-carbon. Verdict FIX NEEDED: SB-1 (major) and SB-2 (minor). The coordinator accepts both. Rulings 5 to 14
+and every other part of ruling 15 stand. gemini-4-carbon re-checks this stage.
+
+16. **SB-1, stale stash ops after a local purge.** Ruling 15's "Purge" bullet assumed the doc's stored state still
+    exists, so invariant 8 can save a copy. After a completed local purge it does not: a recovered pre-purge op is a
+    headless delta that resurrects a `pg:` doc in `docs` or creates a fragmentary "Recovered ..." notebook. Replace
+    that bullet with the following.
+    - **Watermarks.** In both purge transactions of `purgeLocalInternal` (notebook and page targets, the existing
+      `strict` `['docs', 'ops', 'sync', 'meta']` transaction), record every purged doc id in
+      `meta['purge.purgedDocs']`, typed in `src/storage/types.ts` as
+      `Record<DocId, { at: HlcTimestamp; notebookId: string; pageId?: string }>`. `at` is the marker's `purgedAt`:
+      the notebook entry's for a notebook purge (the `nb:` doc and every owned doc), the page entry's for a page
+      purge (with `pageId`). Merge with the stored record and keep the newer `at`.
+    - **Filter.** In `commitRecoveredStash`, read the record inside the existing `strict` `['ops', 'meta']`
+      transaction and drop each stashed op whose doc has a watermark `w` with `compareHlc(op.at, w.at) <= 0`. A
+      `pg:` doc with no watermark of its own is checked against the `nb:` watermark of the notebook its stashed
+      updates name (a page created in the stash): decode that doc's stashed updates into a temporary `Y.Doc` and
+      read `getMap('meta').get('notebookId')`, as `ensureOrphanPagesByNb` does. Decode only when the record has an
+      `nb:` entry.
+    - **Consistency.** A dropped op leaves `pendingStashOps`, is never broadcast or emitted and does not raise the
+      HLC. Keys are still compare-and-removed as today, so a dropped op is gone for good. An op stamped after the
+      purge keeps ruling 15's invariant-8 path, unchanged.
+    - **Pruning.** In `reconcilePurges`, remove the entries whose `at` is more than 30 days old (its milliseconds
+      against the model clock) and the entries of a notebook or page whose purge marker is void. The sweep already
+      runs after the boot recovery has settled; keep it that way.
+    - **ADR.** The coordinator amended ADR-0003 invariant 11 to match. Do not edit the ADR.
+    - **Tests (unit).** Make the re-check probes permanent: `P_STALE_PURGE_PG` (page-only stash after a notebook
+      purge: after the boot sweep no `pg:` data in `docs` or `ops`, nothing resurrected) and `P_STALE_PURGE_NB`
+      (notebook and page stash: no "Recovered" notebook, no `nb:` or `pg:` data). Add: a page purge; a page created
+      in the stash of a purged notebook; an op stamped after the purge is still committed; both purge kinds write
+      the watermark in the purge transaction and a failed purge writes none; pruning by age and by void marker.
+      `P_LIVE_TABS` and the pre-sweep invariant-8 "Recovered" test in `docStore.test.ts` (near line 1957) pass
+      unchanged. Show in the note that removing the filter makes both probe tests fail.
+
+17. **SB-2, `claimTool` on an unopened page.** In `router.ts` `case 'claimTool'`, call
+    `host.ownerAt(c.startX, c.startY, true)` before `host.tool()`. On `null`, do what the `tool === null` branch
+    does (route `'ignored'`, release the token, no tool call); `ownerAt` raises `pageUnavailable` and schedules the
+    retry. Otherwise set `c.pageId` from the owner before `endPointer`. Unit tests in `router.test.ts`: a promoted
+    touch over an unopened page raises `pageUnavailable` once and never calls `onPointerDown`; over an open page
+    the tool gets the owner's `pageId`. In the note, drop the "B12: pass `draws` to `host.ownerAt`" follow-up, which
+    this ruling does.
+
+**Stage B2 paths and checks.**
+- Stage B's paths, plus these named exceptions for ruling 16: `src/storage/purge.ts`, the `meta` record type in
+  `src/storage/types.ts`, and purge tests in `src/storage/gcPurgeAndTorture.test.ts` or a new
+  `src/storage/purgeWatermarks.test.ts`.
+- Use changed-file checks while building (`scripts/check-changed.sh`).
+- At the end, merge the integration branch again, then run one full CI, only through the queue (one line):
+  `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5880 -r "$PWD" -c 'timeout 3600 npm run ci'`
+  The known webkit-portrait `b2w-boot.spec.ts:451` flake may recur; any other failure needs a fix or a named cause.
+- Write a "Stage B2" section in `docs/notes/B1b-fix.md` and send worker_done with the head.
+
 ## Rules
 
 - **Who commits.** Commit on your branch; never push. Never edit specs or coordinator-owned docs.
