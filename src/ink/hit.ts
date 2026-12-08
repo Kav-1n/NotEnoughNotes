@@ -117,7 +117,9 @@ export function segSegDist2(
 
 /**
  * Stroke eraser: true when the capsule path (every point within `radius` of the polyline
- * `eraserPath`; one point is a disc) meets the filled outline polygon (nonzero).
+ * `eraserPath`; one point is a disc) meets the filled outline polygon (nonzero). Only the body
+ * contours count: a pencil's grain holes are paper specks inside its body, and erasing over
+ * one still erases the stroke (B1p).
  */
 export function strokeTouches(
   outline: Outline,
@@ -125,7 +127,9 @@ export function strokeTouches(
   radius: number,
 ): boolean {
   const pts = outline.points;
-  const n = pts.length / 2;
+  const total = pts.length / 2;
+  const n =
+    outline.bodyContours === undefined ? total : (outline.contours[outline.bodyContours] ?? total);
   if (n === 0 || eraserPath.length === 0) {
     return false;
   }

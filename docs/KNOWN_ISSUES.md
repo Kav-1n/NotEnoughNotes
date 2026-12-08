@@ -9,8 +9,10 @@ the coordinator moves them to **Resolved**.
 - (B0) Informational `npm audit` reports 4 moderate dev-only advisories (`glob`/`minimatch` inside
   `workbox-build@7.4.1`, pinned by ADR-0005 §1). The production gate (`--omit=dev`, high) reports 0. Re-check at S1.
 - (B3) Auto-Fill Closed Shapes is not built: codec v1 has no fill field (ADR-0003 §3). Needs a codec amendment first.
-- (B3) Pencil tool (codec tool 5) is deferred: B1a has no pencil model. Follow-up: B1p's pencil model (wave 3b),
-  then B3x.
+- (B3) Pencil tool (codec tool 5) is deferred: B1p's pencil model is merged (`eaff126`); B3x wires the tool.
+- (B1p) A crafted stroke record below the decode caps can take about 0.75 s to outline (bounded; re-check
+  `c80d767`). Short-circuiting the `windowEnd` and spent loops could halve it with identical output. Grain
+  appearance on a Retina iPad and the hardware time budgets are unverified until B3x and Q1.
 - (B3s) WebKit `ClipboardItem` PNG write inside a user gesture is unverified on iPadOS; B3s records the result, Q1
   confirms on a real iPad (unverified).
 - (B4) Page rotation (`page.rotate90`) is not in v1: PRD `PAGE-2` does not ask for it and rotating every stroke,
@@ -20,6 +22,15 @@ the coordinator moves them to **Resolved**.
   through `blobPins`); pages that use one still carry its blob to other devices as a notebook asset (N5).
 - (B5) A text style field written by a newer client is kept but not adjusted when B5 rewrites the style (for
   example `size` on a uniform scale), because writes spread the raw stored object (D3; B5 ruling T16).
+- (B5) After a voided remote delete during an open typing burst, the session stays on the detached DOM host
+  (`pageView.ts` drops the host before the text controller voids the delete): the text is kept and a static box
+  remounts, but focus is lost and the format bar stays until the next tap. Fix: remount the live editor on the new
+  host and assert it in the ruling 1B test (B5 re-check minor, `c3c268c`).
+- (B5) A finger tap on a checkbox in an unfocused text box does nothing yet: B5's `ItemKind.onTap` toggles it
+  (one undo step), but B12's one-finger tap and B3s's `selection.selectAt` must route the tap there. B12 and B3s
+  wire it; the unfocused-checkbox and link-chip E2Es follow.
+- (B5) `e2e/support/text.ts` picks *Text box* in the More menu by keyboard, because the canvas took the tap before
+  B3 ruling 14. B3's merge restores the pointer tap.
 - (B2) A page doc of a purged notebook whose `nb:` doc never reached this device stays stored: hidden, not lost,
   because the purge sweep skips tombstones with no stored `nb:` doc (B2-fix ruling 3). Q3 decides if Repair clears it.
 - (U1) The `pickFiles` cancel path (`<input type="file">` `cancel` event, `focus` fallback) is unverified on real
@@ -96,6 +107,16 @@ the coordinator moves them to **Resolved**.
   storage type and the E2E repeats the prefix string. The next task that edits `src/storage/index.ts` adds them.
 - (B2w) `e2e/b2w-boot.spec.ts:451` is flaky on WebKit: its VersionError half sometimes boots to the library, so the
   `addInitScript` override of `indexedDB.open` was not in effect for that load (cause unverified). Q3.
+- (CI) Load flakes at server load 36–51 on 8 vCPU (B1p CI #4, 2026-12-08): WebKit takes about 5 s to reopen the
+  editor, so the 5 s polls at `e2e/editor-core.spec.ts:27` and `:58` can time out (tests `:7`, `:43`; the stroke
+  survives); the Retry click in `e2e/b2w-boot.spec.ts:329` can chase a detaching banner button; LIB-5
+  (`e2e/library-core.spec.ts:30`, 300 ms) measures 337–349 ms. B5 CI ticket 97 (load 36): the Retry click in
+  `e2e/pwa-shell.spec.ts:424` chases a detaching button too, and LIB-3 (`e2e/library-core.spec.ts:348`) missed
+  `Bulk 09xx` 5 s after the 200,000 px wheel on WebKit (re-run 2/2). Follow-up: longer post-reload polls and a
+  render wait after the wheel (test infra).
+- (CI) `e2e/shell.spec.ts:29` fails intermittently on axe colour contrast for the library pill and the empty-state
+  button (seen on b3-tools, b5-text, b9-library, b1p-pencil), likely axe running mid-transition. Follow-up: wait for
+  transitions before axe (Q2).
 - (V1) Undo and redo do not briefly highlight the changed bounds (B1b-fix ruling 6.2).
 - (Q3) The pinch unlock's A, A, B, B order (B1b Decision 9) and the B1b-fix ruling 7 token changes have no
   dedicated test.

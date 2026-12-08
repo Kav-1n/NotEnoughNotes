@@ -93,6 +93,13 @@ list it in your note and message the coordinator before you commit it.
    cursor) and `pendingOpStats()` (key cursors, no payload bytes for counts), exported from `src/storage/index.ts`;
    `src/sync` calls them. The refresh never runs during contact (`scheduler.inContact` gate or an idle lane). Tests:
    a counts refresh reads no payload bytes (spy), and `pushDocs` reads only its own doc's ops.
+   **Added 2026-12-08 08:50 (fixer's question, option A):** `src/sync` moves `uploadedOpId` past remote and seed
+   ops when no local op is above it, no upload is pending and the doc is not in catch-up, so the ops above the mark
+   are exactly the local ops not yet uploaded. The move happens in one readwrite `ops`+`sync` transaction per doc
+   that re-checks all three conditions and reads only that doc's ops above the mark. The 256 KB push check reads
+   only docs with a local commit since its last run (ops above the mark), on the leader, never during contact.
+   Tests: a commit racing the move uploads; a pull with no local ops reaches `synced` with no payload read; catch-up
+   never moves the mark; sign-in uploads every never-uploaded local notebook; 256 KB still pushes at once.
 10. **Issue 6, minor.** `downloadBlobs` orders visible (when known), then prioritized, then recent, then the rest.
     `BlobUnavailableError('notUploadedYet', device)` carries the device name from `devices/*.json` when known and
     `undefined` otherwise. P5 becomes tests.
@@ -113,6 +120,10 @@ list it in your note and message the coordinator before you commit it.
     Proposal 5 (`PendingUpload.session`) is a follow-up in KNOWN_ISSUES. Proposal 6 (`Date` and CORS) waits for
     B11w's SP1a run. If SP1a shows the header hidden, the skew comes from the server-stamped `createdTime` in
     responses; the coordinator assigns that.
+    **Added 2026-12-08 06:15 (SP1a result):** the `Date` header is readable through CORS (`drive.headers`, skew
+    −357 ms), so proposal 6 is accepted as built: keep the skew from `Date` with its existing fallback, and make no
+    `createdTime` change. `Content-Range` of a 206 download is not readable (`drive.media`), so nothing may depend on
+    it; the `Range` header of a 308 and the session `Location` are readable. Details in ADR-0004 §13.3 (amended).
 
 16. **Added 2026-12-08 05:55 (Stage B landed): no sync before the unload-stash recovery.** B1b-fix Stage B is on
     integration at `66ef1c6`. Merge it first. `DocStore.recovered()` (`src/storage/docStore.ts`) settles `true` once

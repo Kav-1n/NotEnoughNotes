@@ -369,3 +369,39 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   09:30 if it slips); B11w's estimate is 08:15.
 - **Next:** tell the branches to merge integration; B3s part A, then ruling 9 and the re-check; B4 and G1 reviews;
   P1 stage 2; B5, B3, B1p and B11 CIs and re-checks; SP1a package.
+
+## CP-11 — 2026-12-08 (B1p merged; B4 fix round; B5 re-check passed)
+
+- **B1p merged** (`eaff126`, `Kav-1n/b1p-pencil` at `c80d767`): the Pencil pen model for codec tool 5 (grain and
+  tilt shading in pure `src/ink`) with the B1p-fix rulings (every record `decodeStroke` accepts outlines in bounded
+  time: the hostile test that hung 120 s on `308da71` now passes in under 1 s; the 1e30 pt line fell from 427.6 to
+  2.4 ms; goldens bit-identical at algorithm version 1). Full CI #4 (ticket 89, `e8b83af`) passed stages 1–6
+  (984 unit tests, library entry 190.4 KB); stage 7 failed only on three webkit-landscape load flakes (slow editor
+  reopen, a detaching Retry button, LIB-5 at 337 ms), ruled and recorded in `KNOWN_ISSUES.md`; stages 8–9 passed
+  on `d1ecbb0`. Re-check by gemini-4-carbon: PASS, 0 issues. The merge's non-docs tree equals `e8b83af` apart
+  from `AGENTS.md`, so no CI ran on it.
+- **B4** review FIX NEEDED (`89ec40e`, 7 major); rulings `reviews/B4-fix.md` (`aacfc55`): a `features/<x>/boot.ts`
+  entry (ADR-0002 §2 amended), `NotebookAccessor.setDefaults`, a +3.0 KB cap. Fixer: the gemini-4-neon follow-up
+  `ctx_4c004a447df9`.
+- **B5** re-check PASS (`c3c268c`, 1 minor); final CI queued (ticket 97).
+- **Next:** B5 CI → merge; U2 and P1 slice A CIs → reviews; G1 fix → re-check → Kavin's sheet; B3 fix round 2,
+  B3s part B, B11 fix, B11w and B12 finishing.
+
+## CP-12 — 2026-12-08 (B5 merged; P1 fix round; B7 and B10 specs drafted)
+
+- **B5 merged** (`8c0a706`, `Kav-1n/b5-text` at `b339e27`): typed text boxes (rich text with checklists and links,
+  format bar, tool options, `ItemKind.exportPart` with `env.page`) and the fix rounds. The final round's new tests
+  found one bug, fixed before the CI: a checkbox toggle wrote with a null origin and was not undoable. Full CI ticket
+  97 on `8f19185` (B5 with integration `8c61ea8`, so with B1p): stages 1–6 passed (1082 unit tests, library entry
+  192.1 KB, editor chunk 65.1 KB); stage 7 passed 347 with 2 load flakes at load 36 (`pwa-shell.spec.ts:424`, a
+  known detaching Retry button; `library-core.spec.ts:348`, LIB-3 after a 200,000 px wheel on WebKit, re-run 2/2),
+  recorded in `KNOWN_ISSUES.md`; stages 8–9 passed. The merge's non-docs tree equals `8f19185`, so no CI ran on it.
+  Unfocused checkbox and link taps wait on B12 (one-finger tap, `handleArmed`) and B3s (`selection.selectAt` to
+  `ItemKind.onTap`); B3's merge restores the pointer tap in `e2e/support/text.ts`.
+- **P1** slice A CI ticket 93 failed on 26 u1 E2Es (raw keys in the gallery chunk); fix round rulings `7fc364d` and
+  `25e06a5` (one Vitest catalogue setup, lazy-chunk guard, one registration path, shortcuts back in core). Full CI
+  ticket 105 queued; the four u1 and editor specs run one per run while it waits.
+- **B13** `[GEST-3]` carries the Gesture Test Pad E2E that B12 cannot host (`8c61ea8`).
+- **B7 and B10** specs drafted by claude-opus-5-5 on `Kav-1n/draft-b7-b10` (`d47fcc9`); coordinator rulings next.
+- **Next:** B7/B10 rulings and docs merge; B12 and B3s wire the B5 taps; CIs in line: B3s 98, G1 100, B3 102, U2
+  103, P1 105, B4 106.
