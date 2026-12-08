@@ -8,14 +8,12 @@ import type { RasterContext } from './raster';
 import { lineHash } from './segment';
 import type { ManifestRole, ModelManifest } from './types';
 import {
-  createRecognitionHandler,
   downloadErrorOf,
   downloadFailureOf,
   MODEL_MISSING_ERROR,
-  type CreateSessions,
-  type PixelSource,
   type RecognitionProgressEvent,
-} from './worker';
+} from './protocol';
+import { createRecognitionHandler, type CreateSessions, type PixelSource } from './worker';
 
 const BASE = 'https://app.example/';
 

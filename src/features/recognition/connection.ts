@@ -13,7 +13,7 @@ import type {
   RecognitionRequestMap,
   RecognitionRequestType,
   RecognitionResultMap,
-} from './worker';
+} from './protocol';
 
 /** The part of `Worker` the connection uses (structural, so tests pass fakes). */
 export interface WorkerLike {

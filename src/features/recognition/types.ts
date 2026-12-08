@@ -3,6 +3,9 @@
  * it must never import runtime code.
  */
 import type { Unsubscribe } from '@/lib/emitter';
+import type { SegmentedLine, StrokeBytes } from './protocol';
+
+export type { SegmentedLine, StrokeBytes } from './protocol';
 
 export type ManifestRole =
   | 'ort-wasm'
@@ -73,6 +76,24 @@ export interface LineInput {
   readonly strokes: readonly Uint8Array[];
 }
 
+export type RecognitionPriority = 'idle' | 'foreground';
+
+/** The device key the client reads and writes (`services.device`, structural so tests pass fakes). */
+export interface ModelKeyStore {
+  get(key: 'recognition.model'): InstalledModel | null;
+  set(key: 'recognition.model', value: InstalledModel | null): Promise<void>;
+  subscribe(key: 'recognition.model', cb: () => void): Unsubscribe;
+}
+
+/** `services.idle` as the client uses it: `'b10.download'` and `'b10.convert'` hold the app's idle gate while busy. */
+export interface IdleBlockerHost {
+  registerBlocker(blocker: {
+    readonly id: string;
+    isBusy(): boolean;
+    subscribe(listener: () => void): Unsubscribe;
+  }): Unsubscribe;
+}
+
 export interface RecognitionClient {
   /** The same object until the state changes (a `useSyncExternalStore` snapshot). */
   readonly state: () => RecognitionState;
@@ -84,10 +105,14 @@ export interface RecognitionClient {
   cancel(): void;
   /** Deletes the cached files, the device key, every `derived` `hwr` line and the index's handwriting text. */
   remove(): Promise<void>;
-  /** Recognises one line; resolves `null` when the model is not ready or the line fails. */
-  recognizeLine(line: LineInput, priority?: 'idle' | 'foreground'): Promise<string | null>;
+  /** Recognises one line (foreground by default); resolves `null` when the model is not ready or the line fails. */
+  recognizeLine(line: LineInput, priority?: RecognitionPriority): Promise<string | null>;
+  /** Groups a selection's writing strokes into lines in the worker; resolves `null` when that failed. */
+  segment(strokes: readonly StrokeBytes[]): Promise<readonly SegmentedLine[] | null>;
   /** Background progress (`settings.hwrRecognizing`); the same object until it changes. */
   readonly progress: () => RecognitionProgress;
+  /** Holds the `'b10.convert'` idle blocker until `work` settles, and returns `work`. */
+  trackConvert<T>(work: Promise<T>): Promise<T>;
   dispose(): void;
 }
 

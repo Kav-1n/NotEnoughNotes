@@ -27,6 +27,12 @@ export const RECOGNITION_QUIET_MS = 2_000;
 /** A worker request that never answers counts as a crash after this long (the encoder runs well under it). */
 export const RECOGNITION_TIMEOUT_MS = 120_000;
 
+/**
+ * Background recognition stops for the session after this many worker failures in a row (an ORT session that cannot
+ * be created fails every line the same way, and each attempt reads and hashes the whole model again).
+ */
+export const IDLE_FAILURE_LIMIT = 3;
+
 /** Greedy decoding stops at end-of-sequence or after this many tokens (item 10). */
 export const HWR_MAX_TOKENS = 64;
 

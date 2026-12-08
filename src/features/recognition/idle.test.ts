@@ -7,7 +7,7 @@ import { createTestServices, type TestServicesHandle } from '@/test/services';
 import { createIdleRecognizer, type HwrMessage, type IdleRecognizer } from './idle';
 import { hwrKey, readMarker, readPageLines } from './store';
 import type { RecognitionProgress } from './types';
-import type { SegmentedLine, StrokeBytes } from './worker';
+import type { SegmentedLine, StrokeBytes } from './protocol';
 
 const MODEL = 'trocr@2';
 

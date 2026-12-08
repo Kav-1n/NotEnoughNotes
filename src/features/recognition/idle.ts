@@ -33,7 +33,7 @@ import {
   writePageLines,
 } from './store';
 import type { RecognitionProgress } from './types';
-import type { SegmentedLine, StrokeBytes } from './worker';
+import type { SegmentedLine, StrokeBytes } from './protocol';
 
 export interface HwrMessage {
   readonly type: 'hwr';
