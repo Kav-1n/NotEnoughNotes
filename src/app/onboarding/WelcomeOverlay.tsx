@@ -332,14 +332,15 @@ export function WelcomeOverlay({
       checkPinchZoom();
       activeTouches.delete(pe.pointerId);
       if (activeTouches.size === 0 && pinchStartZoom !== null) {
-        // Keep pinchStartZoom briefly (150 ms) so a palm-shield grazing-buffer release still counts.
+        // Keep pinchStartZoom briefly (400 ms) so a palm-shield grazing-buffer release still counts.
         clearPinchGrace();
         pinchGraceTimer = window.setTimeout(() => {
           pinchGraceTimer = null;
+          checkPinchZoom();
           if (activeTouches.size === 0) {
             pinchStartZoom = null;
           }
-        }, 150);
+        }, 400);
       }
     };
 
