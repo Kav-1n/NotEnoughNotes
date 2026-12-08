@@ -794,7 +794,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       // Best-effort thumbnail pipeline; ignore transient or teardown store errors.
     } finally {
       inFlightPages.delete(page.id);
-      const canRerun = !destroyed && !scheduledWorkerRetry;
+      const canRerun = !isDestroyed() && !scheduledWorkerRetry;
       if (canRerun && pendingRerunPages.delete(page.id)) {
         const latest = latestPages.get(page.id) ?? page;
         void revalidatePage(latest);
