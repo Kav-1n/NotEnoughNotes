@@ -47,7 +47,7 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 | B12 gestures | claude-opus-5-5 `ctx_97e9e940d0c9`; review gemini-4-carbon | `b12-gestures` / 5883 | building; merges integration (Stage B) now |
 | U2 preset slots | gemini-4-neon `ctx_35e7615d6b9c`; review claude-opus-5-5 | `u2-presets` / 5908 | building on B3; sheet to Kavin before merge |
 | G1 glyphs | gemini-4-neon `ctx_5bbb831ce2da`; re-check claude-opus-5-5 | `g1-glyphs` / 5907 | fix round (`reviews/G1-fix.md`); then Kavin's sheet sign-off |
-| P1 initial JS | claude-sonnet-5-5 `ctx_f72b9d8195b6`; review gemini-4-carbon | `p1-headroom` / 5893 | stage 2 slice A (lazy templates, editor icons and strings) built; CI ticket 93 |
+| P1 initial JS | claude-sonnet-5-5 `ctx_f72b9d8195b6`; review gemini-4-carbon | `p1-headroom` / 5893 | slice A built (CI ticket 93: entry 184.4 KB); fix round before review (`P1.md`, 07:45) |
 | B7 + B10 specs | claude-opus-5-5 `ctx_33a9fa18b6ee` | `draft-b7-b10` | `B7.md` done, `B10.md` in progress |
 
 - **Specs ruled, waiting on dependencies:** B14p (after B3 and Stage B), B6, B8, B3x, B13, B11v, B3e and wave 4
