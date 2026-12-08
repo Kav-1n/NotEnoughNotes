@@ -54,6 +54,16 @@ export interface StrokeStyle {
   /** Calligraphy degrees (counter-clockwise from the page horizontal on screen), 0 ≤ a < 180 in 0.01° steps, or `'auto'`. */
   readonly nibAngle: number | 'auto';
   // region C6a
+  /**
+   * Translucent shape fill (flag bit 7): `true` or absent, never `false`. C6 draws it on closed
+   * shape kinds 3–6 with tools 1, 2, 3 and 5; until then the stroke draws unfilled.
+   */
+  readonly filled?: true;
+  /**
+   * Dotted line (flag bit 8): `true` or absent, never `false`. C6 draws it with tools 1 and 3,
+   * where it wins over `dashed` (writers set at most one); until then the stroke draws solid.
+   */
+  readonly dotted?: true;
   // endregion C6a
 }
 

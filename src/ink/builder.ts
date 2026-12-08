@@ -166,6 +166,9 @@ function normaliseStyle(style: StrokeStyle): StrokeStyle {
     dashed: style.dashed,
     nibAngle: snapNib(style.nibAngle),
     // region C6a
+    // Copied as given: `createOutlineBuilder`'s `assertValidStroke` accepts only `true` or absent.
+    ...(style.filled === undefined ? {} : { filled: style.filled }),
+    ...(style.dotted === undefined ? {} : { dotted: style.dotted }),
     // endregion C6a
   };
 }

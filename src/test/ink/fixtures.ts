@@ -154,21 +154,26 @@ export function readingsArb(o: ReadingsOptions = {}): fc.Arbitrary<PointerReadin
 /** A tool among the four P0 pens. */
 export const toolArb: fc.Arbitrary<ToolCode> = fc.constantFrom<ToolCode>(1, 2, 3, 4);
 
-/** A random style (f32-exact width, 0.01° nib or auto). */
-export const styleArb: fc.Arbitrary<StrokeStyle> = fc.record({
-  color: fc
-    .integer({ min: 0, max: 0xffffffff })
-    .map((v) => `#${(v >>> 0).toString(16).toUpperCase().padStart(8, '0')}`),
-  width: fc.double({ min: 0.25, max: 40, noNaN: true }).map((w) => Math.fround(w)),
-  stabiliser: fc.integer({ min: 0, max: 100 }),
-  dashed: fc.boolean(),
-  nibAngle: fc.oneof(
-    fc.constant('auto' as const),
-    fc.integer({ min: 0, max: 17999 }).map((v) => v / 100),
-  ),
-  // region C6a
-  // endregion C6a
-});
+/** A random style (f32-exact width, 0.01° nib or auto; `filled` and `dotted` true or absent). */
+export const styleArb: fc.Arbitrary<StrokeStyle> = fc.record(
+  {
+    color: fc
+      .integer({ min: 0, max: 0xffffffff })
+      .map((v) => `#${(v >>> 0).toString(16).toUpperCase().padStart(8, '0')}`),
+    width: fc.double({ min: 0.25, max: 40, noNaN: true }).map((w) => Math.fround(w)),
+    stabiliser: fc.integer({ min: 0, max: 100 }),
+    dashed: fc.boolean(),
+    nibAngle: fc.oneof(
+      fc.constant('auto' as const),
+      fc.integer({ min: 0, max: 17999 }).map((v) => v / 100),
+    ),
+    // region C6a
+    filled: fc.constant(true as const),
+    dotted: fc.constant(true as const),
+    // endregion C6a
+  },
+  { requiredKeys: ['color', 'width', 'stabiliser', 'dashed', 'nibAngle'] },
+);
 
 /** A stroke with arbitrary planes (not grid-snapped; the codec quantises). */
 export const strokeArb: fc.Arbitrary<StrokeData> = fc
@@ -307,6 +312,8 @@ export function goldenStrokes(): GoldenStroke[] {
     });
   }
   // region C6a
+  // None: an entry here needs a new OUTLINE_GOLDEN entry. The bit-7/8 golden bytes live in
+  // src/ink/codec/compat.test.ts.
   // endregion C6a
   return out;
 }
