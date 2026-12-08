@@ -720,9 +720,15 @@ describe('importNenBackup', () => {
   it('round-trips into an empty library: nested folders, tags, smart views, trash, pages, PDFs, audio and blobs', async () => {
     const source = await createRig();
     const fx = await buildLibrary(source.services);
+    // The backup carries the source device's preferences (`docs/prefs.ybin`); the import keeps the target's (V7).
+    source.services.prefs.accessor.set('defaults', { device: 'source' });
+    await source.services.docStore.flush();
     const { file } = await exportBackup(source);
 
     const target = await createRig();
+    target.services.prefs.accessor.set('defaults', { device: 'target' });
+    await target.services.docStore.flush();
+    const prefsBefore = await sha256Hex(await target.services.docStore.exportState('prefs'));
     const progress: BackupProgress[] = [];
     const busy: boolean[] = [];
     const result = await importNenBackup(importDeps(target), file, {
@@ -799,6 +805,9 @@ describe('importNenBackup', () => {
       const blob = await target.services.blobStore.get(sha);
       expect(blob === null ? null : await sha256Hex(blob)).toBe(sha);
     }
+
+    expect(target.services.prefs.accessor.get('defaults')).toEqual({ device: 'target' });
+    expect(await sha256Hex(await target.services.docStore.exportState('prefs'))).toBe(prefsBefore);
   });
 
   it('imports into a populated library as new copies with fresh ids where they collide, and never touches the originals', async () => {
