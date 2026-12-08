@@ -21,11 +21,7 @@ import GeneralSection from './sections/General';
 import GesturesSection from './sections/Gestures';
 import HelpSection from './sections/Help';
 import SyncSection from './sections/Sync';
-import {
-  resolveSettingsSection,
-  SettingsScreen,
-  visibleSettingsSections,
-} from './SettingsScreen';
+import { resolveSettingsSection, SettingsScreen, visibleSettingsSections } from './SettingsScreen';
 import '@/ui/strings/registerEditor';
 
 function makeFakeRouter(initial: Route): Router & { readonly navigateCalls: Route[] } {

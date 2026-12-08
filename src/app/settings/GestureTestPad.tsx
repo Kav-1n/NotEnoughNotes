@@ -66,7 +66,9 @@ export function GestureTestPad({ session }: GestureTestPadProps): JSX.Element {
   const handleResetDefaults = async (): Promise<void> => {
     const prevGestures = services.prefs.accessor.get('gestures');
     const prevPencil = services.prefs.accessor.get('pencil');
-    const prevPalm = PALM_SLIDERS.map((slider) => [slider.key, services.device.get(slider.key)] as const);
+    const prevPalm = PALM_SLIDERS.map(
+      (slider) => [slider.key, services.device.get(slider.key)] as const,
+    );
     await session.resetDefaults();
     showSettingsToast({
       key: 'settings.resetGesturesToast',

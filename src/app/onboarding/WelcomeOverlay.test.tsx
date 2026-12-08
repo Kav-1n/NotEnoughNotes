@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Engine, EngineExtensionContext, EngineSnapshots, EngineTopic, GestureEvent } from '@/engine';
+import type {
+  Engine,
+  EngineExtensionContext,
+  EngineSnapshots,
+  EngineTopic,
+  GestureEvent,
+} from '@/engine';
 import { createEngine } from '@/engine/core/engine';
 import { selectionExtension } from '@/engine/selection';
 import {

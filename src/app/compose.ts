@@ -36,7 +36,7 @@ import { resetSlots } from './slots';
 import { resetStatusStore, resetToasts, statusStore } from './status';
 import { composeSyncLazily } from './sync/lazy'; // B11w
 import { bindThemeToDocument, themeStore } from './theme';
-import { hydrateTheme } from './settings/themePersistence'; // B13
+import { hydrateTheme } from './theme/hydrateTheme'; // B13
 import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
@@ -271,16 +271,17 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   router.start();
   // region B13 onboarding
   {
-    let onboardingDisposed = false;
-    let stopOnboarding: (() => void) | null = null;
-    void import('./onboarding/install')
-      .then(({ installOnboarding }) => {
-        if (!onboardingDisposed) stopOnboarding = installOnboarding(services, router, win);
-      })
-      .catch(() => undefined);
+    let disposed = false;
+    let stop: (() => void) | null = null;
+    void import('./onboarding/install').then(
+      ({ installOnboarding }) => {
+        if (!disposed) stop = installOnboarding(services, router, win);
+      },
+      () => undefined,
+    );
     cleanups.push(() => {
-      onboardingDisposed = true;
-      stopOnboarding?.();
+      disposed = true;
+      stop?.();
     });
   }
   // endregion B13 onboarding
@@ -291,7 +292,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   ) {
     router.navigate({ kind: 'library' }, { replace: true });
     announce(t('editor.notFound'));
-  // region B13 first run
+    // region B13 first run
   } else if (firstRunModule !== null) {
     const mod = await firstRunModule;
     if (mod !== null) {
@@ -310,7 +311,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
           },
         );
       } catch {
-        // Stay on the Library if first-run auto-open throws.
+        // Stay on Library.
       }
     }
   }

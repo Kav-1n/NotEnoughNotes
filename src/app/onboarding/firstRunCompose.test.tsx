@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeBridge } from '@/platform/testing';
 import { loadDevice, openLocalStore, type DocsMessage } from '@/storage';
 import type { DeviceBroadcastMessage } from '../services/device';
-import { createFakeClock, createIsolatedIdb, createManualFrames, createMemoryBroadcastHub } from '@/test/data';
+import {
+  createFakeClock,
+  createIsolatedIdb,
+  createManualFrames,
+  createMemoryBroadcastHub,
+} from '@/test/data';
 import { createBootLoadDeviceOptions } from '../services/boot';
 import { resetScreens } from '../router';
 import { resetSlots } from '../slots';
@@ -36,7 +41,10 @@ describe('[ONB-1] Ruling 10: compose() first-run and onboarding install hooks', 
     const idb = createIsolatedIdb();
     const clock = createFakeClock();
     const store = await openLocalStore({ indexedDB: idb.indexedDB, clock });
-    const device = await loadDevice(store, { clock, ids: createBootLoadDeviceOptions({ clock }).ids });
+    const device = await loadDevice(store, {
+      clock,
+      ids: createBootLoadDeviceOptions({ clock }).ids,
+    });
     expect(device.firstRun).toBe(true);
 
     const unhandled: unknown[] = [];

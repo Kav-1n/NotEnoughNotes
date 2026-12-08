@@ -264,8 +264,7 @@ export function WelcomeOverlay({
 
     // Ruling 4: ex5 completes only on a two-finger pinch whose centroid at 2nd finger-down lies
     // in page 3's ex5Zone and raises zoom by >= 1.25x before both fingers lift.
-    const hostTarget: EventTarget =
-      canvasHost ?? document.getElementById('nen-main') ?? window;
+    const hostTarget: EventTarget = canvasHost ?? document.getElementById('nen-main') ?? window;
     const activeTouches = new Map<number, { x: number; y: number }>();
     let pinchStartZoom: number | null = null;
     let pinchGraceTimer: number | null = null;

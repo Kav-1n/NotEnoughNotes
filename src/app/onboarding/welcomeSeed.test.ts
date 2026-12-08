@@ -1,12 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { decodeStroke, SHAPE_KIND } from '@/ink';
 import { isTrashed, notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
-import {
-  isReservedClientId,
-  WELCOME_NOTEBOOK_ID,
-  WELCOME_SEED_CLIENT_ID,
-  WELCOME_SEED_ID,
-} from '@/model/seed';
+import { isReservedClientId, WELCOME_NOTEBOOK_ID, WELCOME_SEED_CLIENT_ID } from '@/model/seed';
 import { applySeed, loadDevice, openLocalStore } from '@/storage';
 import { createFakeClock, createIsolatedIdb } from '@/test/data';
 import { createTestServices } from '@/test/services';
@@ -14,10 +9,15 @@ import { createBootLoadDeviceOptions } from '../services/boot';
 import { shouldAutoOpenWelcome } from './firstRun';
 import { reopenWelcome } from './reopen';
 import { WELCOME_TYPO_STROKES } from './welcomeContent';
-import { WELCOME_LAYOUT, WELCOME_PAGE_IDS, WELCOME_SEED_CREATED_AT } from './welcomeLayout';
+import {
+  WELCOME_LAYOUT,
+  WELCOME_PAGE_IDS,
+  WELCOME_SEED_CREATED_AT,
+  WELCOME_SEED_ID,
+} from './welcomeLayout';
 import loadSeed, { buildWelcomeSeedBundle } from './welcomeSeed';
 
-// If this changes, bump WELCOME_SEED_ID in src/model/seed.ts.
+// If this changes, bump WELCOME_SEED_ID in src/app/onboarding/welcomeLayout.ts.
 const EXPECTED_WELCOME_SEED_SHA256 =
   '5cb56f5cea9fc7ebf68fb31ddb98e4ce751aeefcd1cc0a0ca4c60f869060ad44';
 
@@ -270,11 +270,31 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
       }
 
       const zones = [
-        { pageId: WELCOME_PAGE_IDS[0], strokeId: `${WELCOME_PAGE_IDS[0]}-ex1-zone`, rect: WELCOME_LAYOUT.ex1Zone },
-        { pageId: WELCOME_PAGE_IDS[0], strokeId: `${WELCOME_PAGE_IDS[0]}-ex2-zone`, rect: WELCOME_LAYOUT.ex2Zone },
-        { pageId: WELCOME_PAGE_IDS[1], strokeId: `${WELCOME_PAGE_IDS[1]}-ex3-zone`, rect: WELCOME_LAYOUT.ex3Zone },
-        { pageId: WELCOME_PAGE_IDS[1], strokeId: `${WELCOME_PAGE_IDS[1]}-ex4-zone`, rect: WELCOME_LAYOUT.ex4Zone },
-        { pageId: WELCOME_PAGE_IDS[2], strokeId: `${WELCOME_PAGE_IDS[2]}-ex5-zone`, rect: WELCOME_LAYOUT.ex5Zone },
+        {
+          pageId: WELCOME_PAGE_IDS[0],
+          strokeId: `${WELCOME_PAGE_IDS[0]}-ex1-zone`,
+          rect: WELCOME_LAYOUT.ex1Zone,
+        },
+        {
+          pageId: WELCOME_PAGE_IDS[0],
+          strokeId: `${WELCOME_PAGE_IDS[0]}-ex2-zone`,
+          rect: WELCOME_LAYOUT.ex2Zone,
+        },
+        {
+          pageId: WELCOME_PAGE_IDS[1],
+          strokeId: `${WELCOME_PAGE_IDS[1]}-ex3-zone`,
+          rect: WELCOME_LAYOUT.ex3Zone,
+        },
+        {
+          pageId: WELCOME_PAGE_IDS[1],
+          strokeId: `${WELCOME_PAGE_IDS[1]}-ex4-zone`,
+          rect: WELCOME_LAYOUT.ex4Zone,
+        },
+        {
+          pageId: WELCOME_PAGE_IDS[2],
+          strokeId: `${WELCOME_PAGE_IDS[2]}-ex5-zone`,
+          rect: WELCOME_LAYOUT.ex5Zone,
+        },
       ] as const;
 
       for (const { pageId, strokeId, rect } of zones) {

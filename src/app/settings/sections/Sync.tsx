@@ -82,9 +82,7 @@ export default function SyncSection(): JSX.Element {
       });
       setPersisted(result.granted);
       showSettingsToast({
-        key: result.granted
-          ? 'settings.protectionGrantedToast'
-          : 'settings.protectionDeniedToast',
+        key: result.granted ? 'settings.protectionGrantedToast' : 'settings.protectionDeniedToast',
         tone: result.granted ? 'success' : 'warning',
       });
     } catch {

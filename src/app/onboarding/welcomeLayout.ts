@@ -5,6 +5,8 @@ import type { ItemFrame } from '@/model';
  * A4 portrait page size: 595 × 842 pt. Coordinates are deterministic page pt.
  */
 
+export const WELCOME_SEED_ID = 'welcome-v1';
+
 export const WELCOME_PAGE_SIZE = Object.freeze({ w: 595, h: 842 } as const);
 
 export const WELCOME_PAGE_IDS = Object.freeze([

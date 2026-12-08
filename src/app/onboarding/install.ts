@@ -11,10 +11,7 @@ import { registerSlotFill, type SlotMap } from '../slots';
 import { showToast } from '../status';
 import { registerSyncSettingsLink } from '../sync/extensions';
 import { themeStore } from '../theme';
-import {
-  registerOnboardingEngineContext,
-  unregisterOnboardingEngineContext,
-} from './engineBridge';
+import { registerOnboardingEngineContext, unregisterOnboardingEngineContext } from './engineBridge';
 import { createTipScheduler, type TipScheduler } from './tips';
 
 const LazyWelcomeOverlay = lazy(() =>
@@ -88,7 +85,10 @@ export function installOnboarding(
     if (e.metaKey || e.ctrlKey || e.altKey || e.key.length === 1) {
       tips.recordHardwareKeypress();
       const target = e.target;
-      if (!(target instanceof Element) || target.closest('[data-testid="welcome-overlay"]') === null) {
+      if (
+        !(target instanceof Element) ||
+        target.closest('[data-testid="welcome-overlay"]') === null
+      ) {
         userToolPickDeadline = performance.now() + USER_TOOL_PICK_WINDOW_MS;
       }
     }

@@ -19,7 +19,6 @@ export interface SeedBundle {
 
 // region B13 ids
 export const WELCOME_NOTEBOOK_ID = 'Welcome000000001';
-export const WELCOME_SEED_ID = 'welcome-v1';
 export const WELCOME_SEED_CLIENT_ID = 0x7e57_0001;
 // endregion B13 ids
 

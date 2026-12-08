@@ -4,11 +4,10 @@ import {
   buildSeedBundle,
   WELCOME_NOTEBOOK_ID,
   WELCOME_SEED_CLIENT_ID,
-  WELCOME_SEED_ID,
   type SeedBundle,
 } from '@/model/seed';
 import { populateWelcomeNotebook } from './welcomeContent';
-import { WELCOME_PAGE_IDS, WELCOME_SEED_CREATED_AT } from './welcomeLayout';
+import { WELCOME_PAGE_IDS, WELCOME_SEED_CREATED_AT, WELCOME_SEED_ID } from './welcomeLayout';
 
 const FIXED_CLOCK = {
   now: () => WELCOME_SEED_CREATED_AT.ms,

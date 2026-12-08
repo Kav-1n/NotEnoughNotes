@@ -300,9 +300,7 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
       await page.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + canvasBox.height / 2);
       await page.mouse.wheel(0, 260);
       await page.waitForTimeout(250);
-      const p2BoxAfterScroll = await page
-        .getByRole('group', { name: 'Page 2 of 3' })
-        .boundingBox();
+      const p2BoxAfterScroll = await page.getByRole('group', { name: 'Page 2 of 3' }).boundingBox();
       expect(p2BoxAfterScroll).not.toBeNull();
       if (p2BoxAfterScroll) {
         // ex4: draw a circle in ex4Zone and hold >= 500 ms for shape snap
