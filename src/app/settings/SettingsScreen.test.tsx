@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
+import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestServices } from '@/test/services';
+import { LOCAL_ORIGIN } from '@/model';
+import { createRecordingContext } from '@/test/recordingContext';
+import { registerOverlay, resetOverlayStack } from '@/ui/overlays';
+import { PALM_SLIDERS } from '../keyboard/settingsRows';
 import type { TestPadSession, TestPadSnapshot } from '../keyboard/testPad';
+import * as reopenMod from '../onboarding/reopen';
 import { pwaStatus } from '../pwaEvents';
 import type { Router, Route } from '../router';
 import { ServicesProvider } from '../services';
@@ -12,10 +18,10 @@ import { resetThemeStore, themeStore } from '../theme';
 import { GestureTestPad } from './GestureTestPad';
 import AboutSection from './sections/About';
 import GeneralSection from './sections/General';
+import GesturesSection from './sections/Gestures';
 import HelpSection from './sections/Help';
 import SyncSection from './sections/Sync';
 import {
-  resetSyncSettingsLinkRegistration,
   resolveSettingsSection,
   SettingsScreen,
   visibleSettingsSections,
@@ -116,17 +122,19 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
     resetSlots();
     resetToasts();
     resetThemeStore();
-    resetSyncSettingsLinkRegistration();
+    resetOverlayStack();
   });
 
   afterEach(() => {
     cleanup();
     resetSlots();
     resetToasts();
+    resetOverlayStack();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
-  it('orders sections per 11-settings, hides empty Recognition, and falls back to general on invalid section', () => {
+  it('orders sections per 11-settings, hides empty Recognition, and opens General on #/settings or invalid section (Ruling 9)', () => {
     expect(visibleSettingsSections(false).map((s) => s.id)).toEqual([
       'general',
       'pencil',
@@ -150,7 +158,41 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
     expect(resolveSettingsSection('bogus', false)).toBe('general');
     expect(resolveSettingsSection('recognition', false)).toBe('general');
     expect(resolveSettingsSection('recognition', true)).toBe('recognition');
-    expect(resolveSettingsSection(undefined, false, 'toolbar')).toBe('toolbar');
+    expect(resolveSettingsSection(undefined, false)).toBe('general');
+  });
+
+  it('Ruling 15: Escape runs Done unless defaultPrevented or an overlay is open', async () => {
+    const handle = await createTestServices();
+    const router = makeFakeRouter({ kind: 'settings', section: 'general' });
+    try {
+      render(
+        <ServicesProvider services={handle.services as never}>
+          <SettingsScreen route={{ kind: 'settings', section: 'general' }} router={router} />
+        </ServicesProvider>,
+      );
+
+      // Overlay open -> Escape does not close Settings
+      const pop = registerOverlay({
+        id: 'test-dialog',
+        kind: 'dialog',
+        onClose: () => undefined,
+      });
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(router.back).not.toHaveBeenCalled();
+      pop();
+
+      // defaultPrevented -> Escape does not close Settings
+      const ev = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      ev.preventDefault();
+      window.dispatchEvent(ev);
+      expect(router.back).not.toHaveBeenCalled();
+
+      // Normal Escape closes Settings
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(router.back).toHaveBeenCalledTimes(1);
+    } finally {
+      await handle.dispose();
+    }
   });
 
   it('shows Recognition when a settings.recognition fill registers and isolates a throwing fill', async () => {
@@ -276,6 +318,36 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
           expect(screen.getByTestId('settings-update-status').textContent).toContain(snippet);
         });
       }
+
+      // Ruling 14: rejections in both handlers are caught and announced cleanly
+      checkSpy.mockRejectedValueOnce(new Error('network fail'));
+      fireEvent.click(screen.getByTestId('settings-check-updates'));
+      await waitFor(() => {
+        expect(screen.getByTestId('settings-update-status').textContent).toContain(
+          "Couldn't check for updates.",
+        );
+      });
+
+      // Fresh handle for persistStorage rejection (so persisted isn't already true in store)
+      cleanup();
+      const handle2 = await createTestServices();
+      try {
+        vi.spyOn(handle2.services.bridge, 'persistStorage').mockRejectedValueOnce(
+          new Error('persist fail'),
+        );
+        render(
+          <ServicesProvider services={handle2.services as never}>
+            <SyncSection />
+          </ServicesProvider>,
+        );
+        const reqBtn = screen.getByTestId('settings-request-protection');
+        fireEvent.click(reqBtn);
+        await waitFor(() => {
+          expect((reqBtn as HTMLButtonElement).disabled).toBe(false);
+        });
+      } finally {
+        await handle2.dispose();
+      }
     } finally {
       await handle.dispose();
     }
@@ -294,6 +366,14 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
     });
 
     try {
+      let resolveReopen: ((v: { path: 'live'; notebookId: string }) => void) | null = null;
+      const reopenSpy = vi.spyOn(reopenMod, 'reopenWelcome').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveReopen = resolve;
+          }),
+      );
+
       const { unmount } = render(
         <ServicesProvider services={handle.services as never}>
           <HelpSection router={router} />
@@ -301,13 +381,29 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
       );
       fireEvent.click(screen.getByTestId('settings-help-shortcuts'));
       expect(shortcutsRun).toHaveBeenCalledTimes(1);
+
+      // Ruling 7: Help Reopen sets aria-disabled and ignores a second tap while in flight
+      const reopenBtn = screen.getByTestId('settings-help-reopen-welcome');
+      fireEvent.click(reopenBtn);
+      expect(reopenBtn.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(reopenBtn);
+      expect(reopenSpy).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        resolveReopen?.({ path: 'live', notebookId: 'WelcomeNotebook1' });
+        await Promise.resolve();
+      });
+      expect(reopenBtn.getAttribute('aria-disabled')).toBeNull();
       unmount();
 
+      // Ruling 13: About icon respects BASE_URL
+      vi.stubEnv('BASE_URL', '/subpath/');
       render(
         <ServicesProvider services={handle.services as never}>
           <AboutSection />
         </ServicesProvider>,
       );
+      const iconImg = document.querySelector('img');
+      expect(iconImg?.getAttribute('src')).toBe('/subpath/icons/icon-192.png');
       expect(screen.getByText('NotEnoughNotes')).toBeTruthy();
       expect(screen.getByText('Made by Kav1n')).toBeTruthy();
       expect(screen.getByTestId('settings-about-version').textContent).toContain('Version');
@@ -323,24 +419,79 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
     }
   });
 
-  it('GestureTestPad illuminates chips on gesture, shows keyboard/button equivalents, and wires Clear/Undo/Reset', () => {
+  it('Ruling 16: GestureTestPad has distinct group/list labels, Undo toast restores reset defaults, and GesturesSection works under StrictMode', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      createRecordingContext() as unknown as CanvasRenderingContext2D,
+    );
+    const handle = await createTestServices();
     const fakePad = makeFakeTestPadSession();
-    render(<GestureTestPad session={fakePad.session} />);
+    try {
+      const palmSlider = PALM_SLIDERS[0];
+      expect(palmSlider).toBeDefined();
+      if (!palmSlider) return;
+      handle.services.prefs.accessor.set('gestures', { 'touch.tap2': 'none' }, LOCAL_ORIGIN);
+      await handle.services.device.set(palmSlider.key, 40);
 
-    expect(screen.getByTestId('test-pad-equivalents').textContent).toContain('⌘Z');
-    expect(screen.getByTestId('test-pad-chip-undo2').getAttribute('data-active')).toBe('false');
+      const { unmount } = render(
+        <ServicesProvider services={handle.services as never}>
+          <GestureTestPad session={fakePad.session} />
+        </ServicesProvider>,
+      );
 
-    act(() => {
-      fakePad.triggerChip('undo2');
-    });
-    expect(screen.getByTestId('test-pad-chip-undo2').getAttribute('data-active')).toBe('true');
+      const surface = screen.getByTestId('gesture-test-pad-surface');
+      expect(surface.getAttribute('role')).toBe('group');
+      const chipsList = screen.getByRole('list');
+      expect(surface.getAttribute('aria-label')).not.toBe(chipsList.getAttribute('aria-label'));
 
-    fireEvent.click(screen.getByTestId('test-pad-undo'));
-    fireEvent.click(screen.getByTestId('test-pad-clear'));
-    fireEvent.click(screen.getByTestId('test-pad-reset'));
+      expect(screen.getByTestId('test-pad-equivalents').textContent).toContain('⌘Z');
+      expect(screen.getByTestId('test-pad-chip-undo2').getAttribute('data-active')).toBe('false');
 
-    expect(fakePad.undoSpy).toHaveBeenCalledTimes(1);
-    expect(fakePad.clearSpy).toHaveBeenCalledTimes(1);
-    expect(fakePad.resetSpy).toHaveBeenCalledTimes(1);
+      act(() => {
+        fakePad.triggerChip('undo2');
+      });
+      expect(screen.getByTestId('test-pad-chip-undo2').getAttribute('data-active')).toBe('true');
+
+      fireEvent.click(screen.getByTestId('test-pad-undo'));
+      fireEvent.click(screen.getByTestId('test-pad-clear'));
+
+      fakePad.resetSpy.mockImplementationOnce(async () => {
+        handle.services.prefs.accessor.reset('gestures');
+        await handle.services.device.reset(palmSlider.key);
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('test-pad-reset'));
+        await Promise.resolve();
+      });
+
+      expect(fakePad.undoSpy).toHaveBeenCalledTimes(1);
+      expect(fakePad.clearSpy).toHaveBeenCalledTimes(1);
+      expect(fakePad.resetSpy).toHaveBeenCalledTimes(1);
+
+      // Undo toast restores previous gesture prefs and palm slider
+      const toast = getActiveToast();
+      expect(toast?.action).toBeDefined();
+      act(() => {
+        toast?.action?.onAction();
+      });
+      expect(handle.services.prefs.accessor.get('gestures')).toMatchObject({
+        'touch.tap2': 'none',
+      });
+      expect(handle.services.device.get(palmSlider.key)).toBe(40);
+      unmount();
+
+      // Ruling 16: GesturesSection mounts cleanly under <StrictMode>
+      render(
+        <StrictMode>
+          <ServicesProvider services={handle.services as never}>
+            <GesturesSection />
+          </ServicesProvider>
+        </StrictMode>,
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId('gesture-test-pad-surface')).toBeTruthy();
+      });
+    } finally {
+      await handle.dispose();
+    }
   });
 });

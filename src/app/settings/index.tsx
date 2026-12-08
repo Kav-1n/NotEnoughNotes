@@ -1,3 +1,4 @@
+// Sections' editor-only keys need the editor catalogue (Test Pad, B3's dock settings).
 import '@/ui/strings/registerEditor';
 export {
   SettingsScreen as default,
@@ -5,7 +6,6 @@ export {
   SETTINGS_SECTION_META,
   resolveSettingsSection,
   visibleSettingsSections,
-  resetSyncSettingsLinkRegistration,
 } from './SettingsScreen';
 export {
   SettingsCard,

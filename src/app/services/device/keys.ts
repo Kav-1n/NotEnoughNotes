@@ -313,10 +313,6 @@ export const DEVICE_KEY_SPECS = {
   // B13: settings / onboarding device-only state
   'appearance.theme': enumSpec(['system', 'light', 'dark'] as const, 'system'),
   'appearance.reduceTransparency': booleanSpec(false),
-  'settings.lastSection': enumSpec(
-    ['general', 'pencil', 'gestures', 'toolbar', 'sync', 'recognition', 'help', 'about'] as const,
-    'general',
-  ),
   'tips.enabled': booleanSpec(true),
   ...(() => {
     const list: DeviceKeySpec<readonly string[]> = {

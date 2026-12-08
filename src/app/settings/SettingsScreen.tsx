@@ -1,12 +1,10 @@
 import { lazy, Suspense, useEffect, useState, type JSX } from 'react';
 import { Icon, type IconName } from '@/ui/icons';
-import { ProgressIndicator } from '@/ui/overlays';
+import { getOverlayStack, ProgressIndicator } from '@/ui/overlays';
 import { Button } from '@/ui/primitives';
-import { t, type StringKeyWithoutParams } from '@/ui/strings';
+import { t } from '@/ui/strings';
 import { useWidthClass } from '../layout';
 import { SETTINGS_SECTIONS, type ScreenComponentProps, type SettingsSection } from '../router';
-import { useServices } from '../services';
-import { registerSyncSettingsLink } from '../sync';
 import styles from './Settings.module.css';
 import { SettingsSectionSlot, useHasSettingsFill } from './slot';
 import { tSettings } from './strings';
@@ -44,16 +42,8 @@ export const SETTINGS_SECTION_META: readonly SettingsSectionMeta[] = [
 export function resolveSettingsSection(
   rawSection: string | undefined,
   hasRecognitionFill: boolean,
-  lastSection?: SettingsSection,
 ): SettingsSection {
   if (rawSection === undefined || rawSection.length === 0) {
-    if (
-      lastSection !== undefined &&
-      SETTINGS_SECTIONS.includes(lastSection) &&
-      (lastSection !== 'recognition' || hasRecognitionFill)
-    ) {
-      return lastSection;
-    }
     return 'general';
   }
   if (!SETTINGS_SECTIONS.includes(rawSection as SettingsSection)) {
@@ -70,15 +60,6 @@ export function visibleSettingsSections(
   hasRecognitionFill: boolean,
 ): readonly SettingsSectionMeta[] {
   return SETTINGS_SECTION_META.filter((entry) => entry.id !== 'recognition' || hasRecognitionFill);
-}
-
-let syncLinkRegistered = false;
-let unregisterSyncLink: (() => void) | null = null;
-
-export function resetSyncSettingsLinkRegistration(): void {
-  unregisterSyncLink?.();
-  unregisterSyncLink = null;
-  syncLinkRegistered = false;
 }
 
 function renderSectionBody(
@@ -106,7 +87,6 @@ function renderSectionBody(
 }
 
 export function SettingsScreen({ route, router }: ScreenComponentProps): JSX.Element | null {
-  const services = useServices();
   const widthClass = useWidthClass();
   const hasRecognitionFill = useHasSettingsFill('recognition');
   const isSheet = widthClass !== 'compact' && widthClass !== 'medium';
@@ -114,31 +94,29 @@ export function SettingsScreen({ route, router }: ScreenComponentProps): JSX.Ele
     route.kind === 'settings' && route.section !== 'general' ? 'detail' : 'list',
   );
 
-  // Register B11w's Sync popover -> Settings link once on first load (B13 §7 item 1).
-  useEffect(() => {
-    if (!syncLinkRegistered) {
-      syncLinkRegistered = true;
-      unregisterSyncLink = registerSyncSettingsLink(() => {
-        router.navigate({ kind: 'settings', section: 'sync' });
-      });
-    }
-  }, [router]);
-
   const rawSection = route.kind === 'settings' ? route.section : undefined;
-  const activeSection = resolveSettingsSection(
-    rawSection,
-    hasRecognitionFill,
-    services.device.get('settings.lastSection'),
-  );
+  const activeSection = resolveSettingsSection(rawSection, hasRecognitionFill);
 
   useEffect(() => {
     if (route.kind !== 'settings') return;
     if (route.section !== activeSection) {
       router.navigate({ kind: 'settings', section: activeSection }, { replace: true });
-      return;
     }
-    void services.device.set('settings.lastSection', activeSection);
-  }, [route, activeSection, router, services.device]);
+  }, [route, activeSection, router]);
+
+  // Ruling 15: Escape runs Done at every width unless defaultPrevented or an overlay is open.
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+      if (getOverlayStack().length > 0) return;
+      ev.preventDefault();
+      router.back();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [router]);
 
   if (route.kind !== 'settings') {
     return null;
@@ -153,7 +131,6 @@ export function SettingsScreen({ route, router }: ScreenComponentProps): JSX.Ele
     };
 
   const selectSection = (section: SettingsSection): void => {
-    void services.device.set('settings.lastSection', section);
     router.navigate({ kind: 'settings', section }, { replace: true });
     if (!isSheet) {
       setStackView('detail');
@@ -165,7 +142,7 @@ export function SettingsScreen({ route, router }: ScreenComponentProps): JSX.Ele
   };
 
   const sectionContent = (
-    <Suspense fallback={<ProgressIndicator label={t('a11y.loading' as StringKeyWithoutParams)} />}>
+    <Suspense fallback={<ProgressIndicator label={t('a11y.loading')} />}>
       {renderSectionBody(activeSection, router)}
       <SettingsSectionSlot section={activeSection} />
     </Suspense>

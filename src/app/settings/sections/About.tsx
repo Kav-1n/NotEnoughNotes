@@ -1,6 +1,6 @@
 import { useMemo, useState, type JSX } from 'react';
 import { Icon } from '@/ui/icons';
-import { SearchField } from '@/ui/primitives';
+import { Button, SearchField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { SettingsCard } from '../primitives';
 import styles from '../Settings.module.css';
@@ -24,15 +24,25 @@ export default function AboutSection(): JSX.Element {
   const version = getAppVersion();
   const [viewerOpen, setViewerOpen] = useState(false);
   const [bundle, setBundle] = useState<LicensesBundle | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [query, setQuery] = useState('');
+
+  const loadLicenses = (): void => {
+    setLoadError(false);
+    void import('../licenses.json')
+      .then((mod) => {
+        setBundle(mod.default);
+      })
+      .catch(() => {
+        setLoadError(true);
+      });
+  };
 
   const handleToggleLicenses = (): void => {
     const nextOpen = !viewerOpen;
     setViewerOpen(nextOpen);
     if (nextOpen && bundle === null) {
-      void import('../licenses.json').then((mod) => {
-        setBundle(mod.default);
-      });
+      loadLicenses();
     }
   };
 
@@ -53,7 +63,7 @@ export default function AboutSection(): JSX.Element {
       <SettingsCard testId="settings-about-hero">
         <div className={styles.aboutHero}>
           <img
-            src="/icons/icon-192.png"
+            src={`${import.meta.env.BASE_URL}icons/icon-192.png`}
             alt=""
             width={64}
             height={64}
@@ -98,7 +108,20 @@ export default function AboutSection(): JSX.Element {
               />
             </div>
 
-            {bundle === null ? (
+            {loadError ? (
+              <div className={styles.row} data-testid="settings-licenses-error">
+                <span className={styles.errorText} role="alert">
+                  {tSettings('settings.licensesLoadError')}
+                </span>
+                <Button
+                  variant="secondary"
+                  data-testid="settings-licenses-retry"
+                  onClick={loadLicenses}
+                >
+                  {tSettings('settings.licensesRetry')}
+                </Button>
+              </div>
+            ) : bundle === null ? (
               <div className={styles.row}>
                 <span className={styles.rowSubtitle}>{t('a11y.loading')}</span>
               </div>

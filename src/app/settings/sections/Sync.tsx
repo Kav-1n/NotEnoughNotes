@@ -1,16 +1,16 @@
 import { useEffect, useState, type JSX } from 'react';
 import { getPersistence, requestPersistence } from '@/storage';
+import { announce } from '@/ui/a11y';
 import { Icon } from '@/ui/icons';
 import { Badge, Button } from '@/ui/primitives';
 import { formatBytes, t } from '@/ui/strings';
 import { InstallCoachMark, useInstallHint } from '../../pwa/installHint';
 import { pwaStatus, type PwaUpdateCheckResult } from '../../pwaEvents';
 import { useServices } from '../../services';
-import { showToast } from '../../status';
 import { SyncSettingsSection, useSyncAvailable } from '../../sync';
 import { SettingsCard, SettingsRow } from '../primitives';
 import styles from '../Settings.module.css';
-import { tSettings } from '../strings';
+import { showSettingsToast, tSettings } from '../strings';
 
 interface StorageEstimateState {
   readonly usage: number | null;
@@ -81,12 +81,14 @@ export default function SyncSection(): JSX.Element {
         clock: services.clock,
       });
       setPersisted(result.granted);
-      showToast({
-        key: (result.granted
+      showSettingsToast({
+        key: result.granted
           ? 'settings.protectionGrantedToast'
-          : 'settings.protectionDeniedToast') as unknown as 'brand.name',
+          : 'settings.protectionDeniedToast',
         tone: result.granted ? 'success' : 'warning',
       });
+    } catch {
+      announce(tSettings('settings.protectionError'));
     } finally {
       setRequesting(false);
     }
@@ -98,6 +100,10 @@ export default function SyncSection(): JSX.Element {
     try {
       const result = await pwaStatus.checkForUpdate();
       setUpdateMessage(UPDATE_RESULT_STRINGS[result]());
+    } catch {
+      const errText = tSettings('settings.updateError');
+      setUpdateMessage(errText);
+      announce(errText);
     } finally {
       setCheckingUpdate(false);
     }

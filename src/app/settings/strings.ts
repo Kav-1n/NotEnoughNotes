@@ -1,9 +1,12 @@
+import type { IconName } from '@/ui/icons';
+import type { ToastTone } from '@/ui/overlays';
 import {
   formatString,
   registerStrings,
   type ExtractPlaceholders,
   type StringKey,
 } from '@/ui/strings';
+import { showToast, type ToastActionInput } from '../status';
 
 /**
  * Settings-route string catalogue (P1 lazy catalogue rule, B13 R11).
@@ -83,6 +86,20 @@ export const settingsStrings = {
   'settings.testPadRedo': 'Redo',
   // src: docs/task-specs/B13.md §5.2
   'settings.testPadDetected': '{gesture} detected',
+  // src: docs/task-specs/reviews/B13-fix.md ruling 13
+  'settings.licensesLoadError': "Couldn't load open-source licences.",
+  // src: docs/task-specs/reviews/B13-fix.md ruling 13
+  'settings.licensesRetry': 'Retry',
+  // src: docs/task-specs/reviews/B13-fix.md ruling 14
+  'settings.protectionError': "Couldn't update storage protection.",
+  // src: docs/task-specs/reviews/B13-fix.md ruling 14
+  'settings.updateError': "Couldn't check for updates.",
+  // src: docs/task-specs/reviews/B13-fix.md ruling 16
+  'settings.testPadSurfaceLabel': 'Gesture test area',
+  // src: docs/task-specs/reviews/B13-fix.md ruling 16
+  'settings.testPadChipsLabel': 'Recognised gestures',
+  // src: docs/task-specs/reviews/B13-fix.md ruling 16
+  'settings.resetGesturesToast': 'Gestures reset to defaults.',
 } as const;
 
 export type SettingsStringKey = keyof typeof settingsStrings;
@@ -107,4 +124,17 @@ export function tSettings(
   params?: Readonly<Record<string, string | number>>,
 ): string {
   return formatString(key as unknown as StringKey, params);
+}
+
+/**
+ * Type-safe toast helper for lazy Settings strings registered above (B13-fix ruling 14).
+ */
+export function showSettingsToast(options: {
+  readonly key: SettingsKeysWithoutParams;
+  readonly tone?: ToastTone;
+  readonly icon?: IconName;
+  readonly durationMs?: number;
+  readonly action?: ToastActionInput;
+}): () => void {
+  return showToast(options as unknown as Parameters<typeof showToast>[0]);
 }

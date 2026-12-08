@@ -1,12 +1,15 @@
 import { useEffect, useRef, useSyncExternalStore, type JSX } from 'react';
 import type { ChipKind } from '@/engine/gestures/events';
+import { LOCAL_ORIGIN } from '@/model';
 import { Icon } from '@/ui/icons';
 import { Button } from '@/ui/primitives';
 import { t } from '@/ui/strings';
+import { PALM_SLIDERS } from '../keyboard/settingsRows';
 import type { TestPadSession } from '../keyboard/testPad';
+import { useServices } from '../services';
 import styles from './GestureTestPad.module.css';
 import { SettingsCard } from './primitives';
-import { tSettings } from './strings';
+import { showSettingsToast, tSettings } from './strings';
 
 function cx(...names: (string | undefined)[]): string {
   return names.filter((n) => n !== undefined && n !== '').join(' ');
@@ -30,6 +33,7 @@ export interface GestureTestPadProps {
  * reactive gesture chips and keyboard/button equivalents.
  */
 export function GestureTestPad({ session }: GestureTestPadProps): JSX.Element {
+  const services = useServices();
   const containerRef = useRef<HTMLDivElement>(null);
   const snapshot = useSyncExternalStore(
     session.subscribe,
@@ -59,6 +63,26 @@ export function GestureTestPad({ session }: GestureTestPadProps): JSX.Element {
     ? snapshot.chips.find((chip) => chip.kind === snapshot.lastGesture?.kind)
     : undefined;
 
+  const handleResetDefaults = async (): Promise<void> => {
+    const prevGestures = services.prefs.accessor.get('gestures');
+    const prevPencil = services.prefs.accessor.get('pencil');
+    const prevPalm = PALM_SLIDERS.map((slider) => [slider.key, services.device.get(slider.key)] as const);
+    await session.resetDefaults();
+    showSettingsToast({
+      key: 'settings.resetGesturesToast',
+      action: {
+        key: 'editor.undo',
+        run: () => {
+          services.prefs.accessor.set('gestures', prevGestures, LOCAL_ORIGIN);
+          services.prefs.accessor.set('pencil', prevPencil, LOCAL_ORIGIN);
+          for (const [key, value] of prevPalm) {
+            void services.device.set(key, value);
+          }
+        },
+      },
+    });
+  };
+
   return (
     <SettingsCard heading={t('settings.testPadTitle')} padded testId="gesture-test-pad">
       <div className={styles.wrapper}>
@@ -68,12 +92,13 @@ export function GestureTestPad({ session }: GestureTestPadProps): JSX.Element {
 
         <div
           ref={containerRef}
+          role="group"
           className={styles.surface}
           data-testid="gesture-test-pad-surface"
-          aria-label={t('settings.testPadTitle')}
+          aria-label={tSettings('settings.testPadSurfaceLabel')}
         />
 
-        <ul className={styles.chips} aria-label={t('settings.testPadTitle')}>
+        <ul className={styles.chips} aria-label={tSettings('settings.testPadChipsLabel')}>
           {displayedChips.map((chip) => {
             const active = chip.count > 0;
             return (
@@ -134,7 +159,7 @@ export function GestureTestPad({ session }: GestureTestPadProps): JSX.Element {
             variant="secondary"
             data-testid="test-pad-reset"
             onClick={() => {
-              void session.resetDefaults();
+              void handleResetDefaults();
             }}
           >
             {t('settings.resetDefaults')}

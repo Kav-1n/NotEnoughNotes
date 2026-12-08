@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { Icon } from '@/ui/icons';
 import { t } from '@/ui/strings';
 import { reopenWelcome } from '../../onboarding/reopen';
@@ -13,13 +13,18 @@ export interface HelpSectionProps {
 
 export default function HelpSection({ router }: HelpSectionProps): JSX.Element {
   const services = useServices();
+  const [reopening, setReopening] = useState(false);
 
   const handleOpenShortcuts = (): void => {
     void services.actions.invoke('help.shortcuts', { screen: 'settings', source: 'toolbar' });
   };
 
   const handleReopenWelcome = (): void => {
-    void reopenWelcome(services, router);
+    if (reopening) return;
+    setReopening(true);
+    void reopenWelcome(services, router).finally(() => {
+      setReopening(false);
+    });
   };
 
   return (
@@ -41,6 +46,7 @@ export default function HelpSection({ router }: HelpSectionProps): JSX.Element {
         <button
           type="button"
           className={styles.actionRowButton}
+          aria-disabled={reopening ? 'true' : undefined}
           data-testid="settings-help-reopen-welcome"
           onClick={handleReopenWelcome}
         >

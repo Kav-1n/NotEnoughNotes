@@ -60,8 +60,8 @@ interface NenFixtures {
 export const test = base.extend<NenFixtures>({
   // region B13 first run
   firstRun: [false, { option: true }],
-  // endregion B13 first run
   errorGuard: async ({ page, firstRun }, use) => {
+    // endregion B13 first run
     const allowedConsolePredicates: ((text: string) => boolean)[] = [];
     const allowedPageErrorPredicates: ((text: string) => boolean)[] = [];
     const allowedCspMatchers: (string | RegExp)[] = [];

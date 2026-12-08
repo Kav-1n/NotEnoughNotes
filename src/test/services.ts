@@ -139,8 +139,6 @@ export interface TestDeviceSettingValueMap {
   // B13: settings / onboarding device-only state
   readonly 'appearance.theme': 'system' | 'light' | 'dark';
   readonly 'appearance.reduceTransparency': boolean;
-  readonly 'settings.lastSection':
-    'general' | 'pencil' | 'gestures' | 'toolbar' | 'sync' | 'recognition' | 'help' | 'about';
   readonly 'tips.enabled': boolean;
   readonly 'tips.shown': readonly string[];
   readonly 'onboarding.progress': readonly string[];
@@ -491,10 +489,6 @@ const TEST_DEVICE_RULES: {
   // region B13
   'appearance.theme': testEnumRule(['system', 'light', 'dark'] as const, 'system'),
   'appearance.reduceTransparency': testBoolRule(false),
-  'settings.lastSection': testEnumRule(
-    ['general', 'pencil', 'gestures', 'toolbar', 'sync', 'recognition', 'help', 'about'] as const,
-    'general',
-  ),
   'tips.enabled': testBoolRule(true),
   'tips.shown': {
     defaultValue: [],

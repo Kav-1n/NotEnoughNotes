@@ -22,7 +22,7 @@ import { ContextMenu, Dialog } from '@/ui/overlays';
 import { Button, IconButton, SegmentedControl, Switch, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { TOOL_CLUSTER_SLOTS } from '../toolbarOrder';
-import { PuckCornerRadioGroup } from '../ui/DockPopover';
+import type { PuckCornerSetting } from '@/app/services/device';
 import styles from '../ui/ToolsUi.module.css';
 
 const TOOL_SLOT_LABELS = {
@@ -256,11 +256,19 @@ export function ToolbarPresetsSection(): JSX.Element {
       {/* Focus puck corner */}
       <div className={styles.section}>
         <p className={styles.sectionTitle}>{t('editor.puckCorner')}</p>
-        <PuckCornerRadioGroup
+        <SegmentedControl<PuckCornerSetting>
+          label={t('editor.puckCorner')}
           value={puckCorner}
           onChange={(val) => {
             void services.device.set('toolbar.puckCorner', val);
           }}
+          options={[
+            { value: 'auto', label: t('editor.puckCornerAuto') },
+            { value: 'topLeft', label: t('editor.puckCornerTopLeft') },
+            { value: 'topRight', label: t('editor.puckCornerTopRight') },
+            { value: 'bottomLeft', label: t('editor.puckCornerBottomLeft') },
+            { value: 'bottomRight', label: t('editor.puckCornerBottomRight') },
+          ]}
         />
       </div>
 

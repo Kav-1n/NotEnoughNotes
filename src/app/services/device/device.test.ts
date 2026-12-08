@@ -75,7 +75,6 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'diagnostics.hud',
       'appearance.theme',
       'appearance.reduceTransparency',
-      'settings.lastSection',
       'tips.enabled',
       'tips.shown',
       'onboarding.progress',

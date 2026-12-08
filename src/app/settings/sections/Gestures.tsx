@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import {
   BALLPOINT_ID,
   ERASER_ID,
@@ -15,7 +15,11 @@ import {
   createToolsExtension,
 } from '@/engine/tools';
 import { GestureSettingsSection } from '../../keyboard/SettingsRows';
-import { createTestPadSession, type TestPadRegistries } from '../../keyboard/testPad';
+import {
+  createTestPadSession,
+  type TestPadRegistries,
+  type TestPadSession,
+} from '../../keyboard/testPad';
 import { useServices } from '../../services';
 import { GestureTestPad } from '../GestureTestPad';
 
@@ -36,23 +40,25 @@ function installTestPadTools(registries: TestPadRegistries): () => void {
   };
 }
 
-export default function GesturesSection(): JSX.Element {
+export default function GesturesSection(): JSX.Element | null {
   const services = useServices();
-  const session = useMemo(
-    () =>
-      createTestPadSession({
-        services,
-        install: installTestPadTools,
-      }),
-    [services],
-  );
+  const [session, setSession] = useState<TestPadSession | null>(null);
 
-  useEffect(
-    () => () => {
-      void session.destroy();
-    },
-    [session],
-  );
+  // Ruling 16: create and destroy the session inside the effect so <StrictMode> never runs on a destroyed session.
+  useEffect(() => {
+    const next = createTestPadSession({
+      services,
+      install: installTestPadTools,
+    });
+    setSession(next);
+    return () => {
+      void next.destroy();
+    };
+  }, [services]);
+
+  if (session === null) {
+    return null;
+  }
 
   return (
     <GestureSettingsSection testPad={session}>

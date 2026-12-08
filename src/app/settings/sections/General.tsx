@@ -142,7 +142,7 @@ export default function GeneralSection(): JSX.Element {
 
   return (
     <div className={styles.sectionStack}>
-      <SettingsCard heading={t('settings.themeLabel')} testId="settings-general-appearance">
+      <SettingsCard testId="settings-general-appearance">
         <SettingsSegmentedRow<ThemePreference>
           title={t('settings.themeLabel')}
           value={theme}
