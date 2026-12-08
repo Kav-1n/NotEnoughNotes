@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { Button } from '@/ui/primitives';
 import { backupExportEntry, useSyncExtension } from '../extensions';
 import type { SyncControls } from '../store';
+import styles from './BackupExportFooterButton.module.css';
 import { versionsText } from './strings';
 
 export interface BackupExportFooterButtonProps {
@@ -12,7 +13,8 @@ export interface BackupExportFooterButtonProps {
 
 /**
  * The sync popover footer's Export backup (coordinator ruling, B11v Deliverable 4): one pill next to Version history,
- * shown only while B11v has registered its entry. The export's progress shows in the backup sheet.
+ * shown only while B11v has registered its entry, on a line of its own so no footer label is cut short. The export's
+ * progress shows in the backup sheet.
  */
 export function BackupExportFooterButton({
   controls,
@@ -25,6 +27,7 @@ export function BackupExportFooterButton({
   return (
     <Button
       pill
+      className={styles.footerButton}
       data-sync-action="backupExport"
       onClick={() => {
         onClose();

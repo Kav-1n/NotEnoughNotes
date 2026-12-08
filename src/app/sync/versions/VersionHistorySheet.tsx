@@ -395,21 +395,24 @@ export function VersionHistorySheet({
             <label htmlFor={selectId} className={styles.label}>
               {versionsText('sync.versionsNotebookLabel')}
             </label>
-            <select
-              id={selectId}
-              className={styles.select}
-              value={selectedId ?? ''}
-              disabled={restoring !== null}
-              onChange={(event) => {
-                setSelectedId(event.target.value);
-              }}
-            >
-              {options.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.title}
-                </option>
-              ))}
-            </select>
+            <div className={styles.selectWrap}>
+              <select
+                id={selectId}
+                className={styles.select}
+                value={selectedId ?? ''}
+                disabled={restoring !== null}
+                onChange={(event) => {
+                  setSelectedId(event.target.value);
+                }}
+              >
+                {options.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.title}
+                  </option>
+                ))}
+              </select>
+              <Icon name="chevron-down" size="sm" className={styles.selectChevron ?? ''} />
+            </div>
           </div>
         ) : null}
         {selectedId === null ? (

@@ -27,8 +27,9 @@ import { createSyncWorld, type SyncWorld } from './sync/routes.ts';
  * B11v [SYNC-4][SYNC-5]: version history and library backups in the app. Restore as copy from the sync popover's
  * Version history (a version on this iPad and one on Google Drive), Export backup from the popover footer, the backup
  * imported again through the Library's New menu without a duplicate id, a damaged backup refused with the library
- * unchanged, axe on the sheet and the popover in light and dark, and one @layout pass at 320 pt. Google and Drive are
- * the fakes in `e2e/sync/routes.ts`; service workers are blocked so the routes see every request.
+ * unchanged, every popover label inside its pill, axe on the sheet and the popover in light and dark, and one @layout
+ * pass at 320 pt. Google and Drive are the fakes in `e2e/sync/routes.ts`; service workers are blocked so the routes
+ * see every request.
  */
 
 test.use({ serviceWorkers: 'block' });
@@ -142,6 +143,58 @@ function syncPanel(page: Page): Locator {
   return page.getByRole('dialog', { name: 'Google Drive sync' });
 }
 
+interface PanelRect {
+  readonly left: number;
+  readonly right: number;
+}
+
+/** The parts of a DOM element and of `document` that the label check below reads in the page. */
+interface PanelElement {
+  readonly textContent: string | null;
+  getBoundingClientRect(): PanelRect;
+}
+
+interface PanelDocument {
+  createRange(): {
+    selectNodeContents(node: PanelElement): void;
+    getBoundingClientRect(): PanelRect;
+  };
+}
+
+/**
+ * Every pill in the open sync popover lies inside the popover, and every label inside its pill: the popover is at most
+ * 320 pt wide, and three pills in one footer line cut "Version history" and "Export backup" short.
+ */
+async function expectPanelLabelsFit(page: Page): Promise<void> {
+  await settleTransitions(page);
+  const box = await syncPanel(page).boundingBox();
+  expect(box, 'the sync popover box').not.toBeNull();
+  const edges: PanelRect = { left: box?.x ?? 0, right: (box?.x ?? 0) + (box?.width ?? 0) };
+  const cut = await syncPanel(page)
+    .getByRole('button')
+    .evaluateAll((raws, panel) => {
+      const doc = (globalThis as unknown as { document: PanelDocument }).document;
+      const misfits: string[] = [];
+      for (const raw of raws) {
+        const button = raw as unknown as PanelElement;
+        const pill = button.getBoundingClientRect();
+        const range = doc.createRange();
+        range.selectNodeContents(button);
+        const label = range.getBoundingClientRect();
+        if (
+          pill.left < panel.left - 0.5 ||
+          pill.right > panel.right + 0.5 ||
+          label.left < pill.left - 0.5 ||
+          label.right > pill.right + 0.5
+        ) {
+          misfits.push(button.textContent ?? '');
+        }
+      }
+      return misfits;
+    }, edges);
+  expect(cut, 'sync popover buttons cut short').toEqual([]);
+}
+
 function versionSheet(page: Page): Locator {
   return page.getByRole('dialog', { name: 'Version history' });
 }
@@ -153,6 +206,7 @@ function toast(page: Page): Locator {
 /** Sync popover → Version history, with `title` chosen in the sheet's notebook selector. */
 async function openVersionHistory(page: Page, title: string): Promise<Locator> {
   await openSyncPanel(page);
+  await expectPanelLabelsFit(page);
   await syncPanel(page).getByRole('button', { name: 'Version history' }).click();
   await expect(syncPanel(page)).toHaveCount(0);
   const sheet = versionSheet(page);
@@ -258,6 +312,7 @@ test.describe('[SYNC-5] library backups', () => {
     await openSyncPanel(page);
     const exportButton = syncPanel(page).getByRole('button', { name: 'Export backup' });
     await expect(exportButton).toBeVisible();
+    await expectPanelLabelsFit(page);
     await checkLightAndDark(page, testInfo, 'sync-panel-export');
     const [download] = await Promise.all([page.waitForEvent('download'), exportButton.click()]);
     const filename = download.suggestedFilename();

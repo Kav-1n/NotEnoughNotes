@@ -16,6 +16,7 @@ import { INITIAL_SYNC_VIEW, syncViewStore, type SyncControls } from '../store';
 import { installSyncUi, type InstallSyncUiDeps } from '../ui/install';
 import { BackupSheet } from './BackupUi';
 import { BackupExportFooterButton } from './BackupExportFooterButton';
+import footerStyles from './BackupExportFooterButton.module.css';
 import { runExport, runImport } from './backupJobs';
 import {
   backupJob,
@@ -234,6 +235,10 @@ describe('BackupExportFooterButton', () => {
       backupExportEntry.register(entry);
     });
     const button = screen.getByRole('button', { name: versionsText('sync.exportBackup') });
+    // A line of its own in the footer row (three pills in one line of the 320 pt popover cut the labels short).
+    const footerClass = footerStyles.footerButton ?? '';
+    expect(footerClass).not.toBe('');
+    expect(button.classList.contains(footerClass)).toBe(true);
     fireEvent.click(button);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(sync.run).toHaveBeenCalledWith('backupExport', entry);

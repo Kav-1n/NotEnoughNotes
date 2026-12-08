@@ -102,11 +102,17 @@
   font-weight: var(--font-weight-semibold);
 }
 
+/* The notebook selector: a native select keeps the iPadOS picker and VoiceOver, drawn like Settings' pickers. */
+.selectWrap {
+  position: relative;
+}
+
 .select {
+  appearance: none;
   inline-size: 100%;
   min-block-size: var(--size-touch-min);
   padding-block: var(--space-2);
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-3) var(--space-8);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
@@ -114,11 +120,36 @@
   font: inherit;
   font-size: var(--text-body-size);
   line-height: var(--text-body-lh);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.select:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.select:disabled {
+  opacity: 0.48;
+  color: var(--text-disabled);
+  cursor: default;
 }
 
 .select:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+.selectChevron {
+  position: absolute;
+  inset-inline-end: var(--space-3);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  color: var(--icon-secondary);
+  pointer-events: none;
+}
+
+.select:disabled + .selectChevron {
+  opacity: 0.48;
 }
 
 .context {
