@@ -1,0 +1,128 @@
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-start: calc(var(--safe-top, 0px) + 80px);
+  padding-block-end: var(--space-2);
+  padding-inline: var(--space-3);
+  background: var(--bg-surface-elevated);
+  border-block-end: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  z-index: var(--z-base, 1);
+}
+
+.overviewWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 112px;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg-surface-subtle);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  touch-action: none;
+}
+
+.overviewStage {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  cursor: pointer;
+}
+
+.overviewCanvas {
+  display: block;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-page);
+}
+
+.targetFrame {
+  position: absolute;
+  border: 2px solid var(--border-accent);
+  border-radius: var(--radius-xs, 2px);
+  background: color-mix(in srgb, var(--accent-brand) 12%, transparent);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.controlGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.autoAdvanceRow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-touch-min);
+  padding-inline: var(--space-1);
+}
+
+.autoAdvanceLabel {
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.newLineBtn {
+  min-height: var(--size-touch-min);
+  min-width: var(--size-touch-min);
+}
+
+@media (max-width: 506px) {
+  .pane {
+    padding-inline: var(--space-2);
+    gap: var(--space-1);
+  }
+
+  .overviewWrap {
+    height: 84px;
+  }
+
+  .controls {
+    gap: var(--space-1);
+  }
+
+  .autoAdvanceLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-height: 600px) {
+  .overviewWrap {
+    height: 76px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .pane {
+    background: var(--bg-surface);
+  }
+
+  .targetFrame {
+    background: transparent;
+  }
+}
