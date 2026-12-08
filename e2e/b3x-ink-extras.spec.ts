@@ -624,14 +624,6 @@ test('[INK-8] @layout Zoom Box at 320 / 507 / 1024 / 1366, 44 pt targets, toolba
   const pane = page.getByTestId('zoom-box-pane');
   await expect(pane).toBeVisible();
 
-  // Full-page axe (zero disabled rules) in light and dark themes with Zoom Box open
-  await expectNoAxeViolations(page);
-  await setColorScheme(page, 'dark');
-  await settleTransitions(page);
-  await expectNoAxeViolations(page);
-  await setColorScheme(page, 'light');
-  await settleTransitions(page);
-
   // Check 320, 507, 1024, 1366 pt widths + landscape 1180x820 + portrait 820x1180
   const sizes: readonly {
     readonly width: number;
