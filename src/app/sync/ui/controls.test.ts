@@ -10,6 +10,7 @@ import {
   type FakeUiSync,
 } from '@/test/syncHandle';
 import type { SyncControls } from '../store';
+import { syncText } from '../strings';
 import { createSyncControls, type SyncControlsDeps } from './controls';
 
 const CANDIDATE: AuthState = {
@@ -141,13 +142,52 @@ describe('createSyncControls', () => {
     expect(h.recorded).toEqual(['app.action.signInFailed']);
   });
 
-  it('merges: confirms the account, adopts it, starts, then announces with the email', async () => {
+  it('merges: confirms the account, adopts it, persists it, starts, then announces with the email', async () => {
     const h = harness();
     await h.controls.confirmMerge();
     expect(h.auth.confirmCalls()).toBe(1);
+    expect(h.auth.persistCalls()).toBe(1);
     expect(h.sync.calls).toEqual(['resolve:adoptAccount', 'start']);
-    expect(h.announced).toEqual([t('sync.announceMergeConfirmed', { email: 'other@example.com' })]);
+    expect(h.announced).toEqual([
+      syncText('sync.announceMergeConfirmed', { email: 'other@example.com' }),
+    ]);
     expect(h.recorded).toEqual([]);
+  });
+
+  it('persists verified only after the rebind, before the engine starts (B11w-fix ruling 3)', async () => {
+    const sync = createFakeUiSync({ state: 'synced' });
+    const auth = createFakeUiAuth(CANDIDATE, 'mismatch');
+    const seen: string[][] = [];
+    const controls = createSyncControls({
+      auth: {
+        state: () => auth.state(),
+        confirmAccount: () => auth.confirmAccount(),
+        persistVerified: () => {
+          seen.push([...sync.calls]);
+          return auth.persistVerified();
+        },
+      },
+      sync,
+      hand: () => 'right',
+      notebookTitle: () => '',
+      now: () => 0,
+      record: () => undefined,
+      announce: () => undefined,
+      online: () => true,
+    });
+    await controls.confirmMerge();
+    expect(seen).toEqual([['resolve:adoptAccount']]);
+    expect(sync.calls).toEqual(['resolve:adoptAccount', 'start']);
+  });
+
+  it('still starts and announces when nothing could be persisted (the next verify stores it)', async () => {
+    const h = harness();
+    h.auth.persistResult = false;
+    await h.controls.confirmMerge();
+    expect(h.sync.calls).toEqual(['resolve:adoptAccount', 'start']);
+    expect(h.announced).toEqual([
+      syncText('sync.announceMergeConfirmed', { email: 'other@example.com' }),
+    ]);
   });
 
   it('signs in again instead of merging when the candidate expired', async () => {
@@ -156,15 +196,17 @@ describe('createSyncControls', () => {
     await h.controls.confirmMerge();
     expect(h.recorded).toEqual(['app.mergeExpired']);
     expect(h.sync.calls).toEqual(['signIn']);
+    expect(h.auth.persistCalls()).toBe(0);
     expect(h.announced).toEqual([]);
   });
 
-  it('never announces a merge that failed', async () => {
+  it('never announces or persists a merge that failed', async () => {
     const h = harness();
     h.sync.failNext('resolve:adoptAccount');
     await h.controls.confirmMerge();
     expect(h.sync.calls).toEqual(['resolve:adoptAccount']);
     expect(h.recorded).toEqual(['app.action.confirmMergeFailed']);
+    expect(h.auth.persistCalls()).toBe(0);
     expect(h.announced).toEqual([]);
   });
 
@@ -172,14 +214,14 @@ describe('createSyncControls', () => {
     const h = harness();
     await h.controls.cancelMerge();
     expect(h.sync.calls).toEqual(['signOut']);
-    expect(h.announced).toEqual([t('sync.announceMergeCancelled')]);
+    expect(h.announced).toEqual([syncText('sync.announceMergeCancelled')]);
   });
 
   it('signs out, says so, and records a failed sign-out without announcing', async () => {
     const h = harness();
     await h.controls.signOut();
     expect(h.sync.calls).toEqual(['signOut']);
-    expect(h.announced).toEqual([t('sync.announceMergeCancelled')]);
+    expect(h.announced).toEqual([syncText('sync.announceMergeCancelled')]);
     h.sync.failNext('signOut');
     await h.controls.signOut();
     expect(h.recorded).toEqual(['app.action.signOutFailed']);
@@ -198,7 +240,7 @@ describe('createSyncControls', () => {
       online: () => true,
     });
     await controls.cancelMerge();
-    expect(getLiveRegionSnapshot().message).toBe(t('sync.announceMergeCancelled'));
+    expect(getLiveRegionSnapshot().message).toBe(syncText('sync.announceMergeCancelled'));
   });
 
   it('runs registered entries and records throws and rejections by name', async () => {

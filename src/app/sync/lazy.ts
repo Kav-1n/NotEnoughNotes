@@ -1,7 +1,7 @@
 import type { AppServices } from '@/app/services';
 import type { SyncHandle } from '@/sync';
 import type { WebTokenAuth } from '@/sync/auth';
-import { createSyncDiagnostics, type SyncDiagnostics } from './diagnostics';
+import type { SyncDiagnosticEntry, SyncDiagnostics } from './diagnostics';
 
 /**
  * The step-6 seam's entry (B11w Deliverable 4). `./compose` (the engine, the sign-in provider and their wiring) is
@@ -27,8 +27,7 @@ export async function composeSyncLazily(services: AppServices): Promise<SyncComp
     return await composeSync(services);
   } catch {
     services.canCollect = () => false;
-    const diagnostics = createSyncDiagnostics({ now: () => services.clock.now() });
-    diagnostics.record('app', 'app.syncUnavailable');
+    const diagnostics = localOnlyDiagnostics(() => services.clock.now());
     return {
       auth: null,
       sync: null,
@@ -37,4 +36,26 @@ export async function composeSyncLazily(services: AppServices): Promise<SyncComp
       dispose: () => Promise.resolve(),
     };
   }
+}
+
+/** The local-only log keeps at most this many entries, as `SYNC_DIAGNOSTICS_LIMIT` does. */
+const LOCAL_ONLY_LIMIT = 200;
+
+/**
+ * The local-only log, inline rather than `createSyncDiagnostics` (B11w-fix ruling 1): a static import of
+ * `./diagnostics` would put it in the initial chunk. It starts with the one `app.syncUnavailable` entry.
+ */
+function localOnlyDiagnostics(now: () => number): SyncDiagnostics {
+  const log: SyncDiagnosticEntry[] = [{ at: now(), source: 'app', code: 'app.syncUnavailable' }];
+  return {
+    record: (source, code, detail) => {
+      log.push(
+        detail === undefined ? { at: now(), source, code } : { at: now(), source, code, detail },
+      );
+      if (log.length > LOCAL_ONLY_LIMIT) {
+        log.shift();
+      }
+    },
+    entries: () => [...log],
+  };
 }

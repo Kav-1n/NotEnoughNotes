@@ -3,6 +3,7 @@ import type { AuthState, SyncProblemCode, SyncStatus } from '@/sync';
 import { t } from '@/ui/strings';
 import { TEST_SYNC_STATUS } from '@/test/syncHandle';
 import { DRIVE_STORAGE_URL } from '../links';
+import { syncText } from '../strings';
 import { problemRows, rowsOfferRetry, type ProblemRow, type ProblemRowInput } from './problems';
 
 const VERIFIED: AuthState = {
@@ -150,7 +151,7 @@ describe('problemRows (B11w problem table)', () => {
         id: 'reconnect',
         tone: 'warning',
         title: t('sync.reconnectBannerTitle'),
-        body: t('sync.reconnectDetailBody'),
+        body: syncText('sync.reconnectDetailBody'),
       });
       expect(row.actions.map((action) => [action.label, action.command])).toEqual([
         [t('sync.reconnect'), { type: 'signIn' }],

@@ -1,11 +1,7 @@
 import type { LocalStore } from '@/storage';
-// The one deep import from `src/app/sync`: `src/main.tsx` imports this file statically, and the `@/sync/auth` barrel
-// would pull the sign-in provider and the Drive client into the entry chunk. `redirect.ts` has only type imports.
-import {
-  completeAuthRedirect,
-  type AuthRedirectResult,
-  type CompleteAuthRedirectOptions,
-} from '@/sync/auth/redirect';
+// Types only (B11w-fix ruling 1): `src/main.tsx` imports this file statically, so the redirect code (the URL parser,
+// the redirect record and the token write) is loaded with `import()`, and only when the URL holds an OAuth answer.
+import type { AuthRedirectResult, CompleteAuthRedirectOptions } from '@/sync/auth/redirect';
 
 /**
  * Boot step 2 (ARCH §5; B11w Deliverable 1): `src/main.tsx` awaits this between opening the LocalStore and loading
@@ -15,16 +11,50 @@ import {
 
 let pending: AuthRedirectResult | undefined;
 
+const NOT_HANDLED: AuthRedirectResult = { handled: false };
+
+/**
+ * Whether the fragment may hold an OAuth answer: `parseAuthFragment`'s own first checks, so an app route such as
+ * `#/search?q=error=1` is neither scrubbed nor parsed.
+ */
+function mayHoldAuthAnswer(hash: string): boolean {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  return raw.includes('access_token=') || (raw.includes('error=') && !raw.startsWith('/'));
+}
+
+async function complete(
+  store: LocalStore,
+  options: CompleteAuthRedirectOptions | undefined,
+): Promise<AuthRedirectResult> {
+  const location = options?.location ?? (globalThis as { location?: { hash: string } }).location;
+  const hash = location?.hash ?? '';
+  if (!mayHoldAuthAnswer(hash)) {
+    // The fast path of every ordinary launch: no chunk load and no IndexedDB transaction.
+    return NOT_HANDLED;
+  }
+  const history = options?.history ?? (globalThis as { history?: History }).history;
+  // The token leaves the address bar synchronously, before anything is awaited (the chunk load included); from here
+  // on it lives only in `hash`, in memory.
+  try {
+    history?.replaceState(history.state, '', '#/');
+  } catch {
+    // A failing replaceState (e.g. a sandboxed document) must not break boot.
+  }
+  const { completeAuthRedirect } = await import('@/sync/auth/redirect');
+  return completeAuthRedirect(store, { ...options, location: { hash }, history });
+}
+
 export async function completeBootAuthRedirect(
   store: LocalStore,
   options?: CompleteAuthRedirectOptions,
 ): Promise<AuthRedirectResult> {
   let result: AuthRedirectResult;
   try {
-    result = await completeAuthRedirect(store, options);
+    result = await complete(store, options);
   } catch {
-    // `completeAuthRedirect` never throws by contract; boot must not fail even if it did.
-    result = { handled: false };
+    // The chunk failed to load (offline before the service worker cached it), or `completeAuthRedirect` threw against
+    // its contract: boot must not fail either way.
+    result = NOT_HANDLED;
   }
   pending = result.handled ? result : undefined;
   return result;

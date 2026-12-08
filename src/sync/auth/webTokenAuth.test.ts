@@ -322,6 +322,51 @@ describe('createWebTokenAuth: verify()', () => {
     await expect(auth.confirmAccount()).resolves.toBe(false);
   });
 
+  it('persists verified only once the binding names the confirmed account (B11w-fix ruling 3)', async () => {
+    const other = { sub: 'sub-2', email: 'b@example.com' };
+    const s = await setup({ auth: {}, binding: other });
+    await expect(s.auth.verify()).resolves.toBe('mismatch');
+    // The S7 prompt is still open: nothing is confirmed, so nothing is stored.
+    await expect(s.auth.persistVerified()).resolves.toBe(false);
+    await expect(s.auth.confirmAccount()).resolves.toBe(true);
+    // Before the rebind the binding still names the old account: a crash or a reload here shows S7 again.
+    await expect(s.auth.persistVerified()).resolves.toBe(false);
+    expect(await get(s.store, AUTH_META_KEY)).toMatchObject({ verified: false });
+    const crashed = await setup({ store: s.store });
+    await expect(crashed.auth.verify()).resolves.toBe('mismatch');
+    crashed.auth.dispose();
+
+    // `resolve('adoptAccount')` rebinds the install to the confirmed account; now the merge is kept.
+    await put(s.store, 'sync.binding', ACCOUNT);
+    await expect(s.auth.persistVerified()).resolves.toBe(true);
+    expect(await get(s.store, AUTH_META_KEY)).toMatchObject({ accessToken: TOKEN, verified: true });
+    const reloaded = await setup({ store: s.store, online: false });
+    expect(reloaded.auth.state()).toEqual({ status: 'verified', account: ACCOUNT });
+    expect(reloaded.auth.problem()).toBeNull();
+    await expect(reloaded.auth.verify()).resolves.toBe('offline');
+    await expect(reloaded.auth.getAccessToken()).resolves.toBe(TOKEN);
+  });
+
+  it('persists nothing once disposed, and never rejects when the store fails', async () => {
+    const other = { sub: 'sub-2', email: 'b@example.com' };
+    const confirmedAndRebound = async (): Promise<Setup> => {
+      const s = await setup({ auth: {}, binding: other });
+      await s.auth.verify();
+      await s.auth.confirmAccount();
+      await put(s.store, 'sync.binding', ACCOUNT);
+      return s;
+    };
+    const disposed = await confirmedAndRebound();
+    disposed.auth.dispose();
+    await expect(disposed.auth.persistVerified()).resolves.toBe(false);
+    expect(await get(disposed.store, AUTH_META_KEY)).toMatchObject({ verified: false });
+
+    const failing = await confirmedAndRebound();
+    failing.store.close();
+    await expect(failing.auth.persistVerified()).resolves.toBe(false);
+    expect(failing.diagnostics).toContain('auth.persistVerifiedFailed');
+  });
+
   it('reports missingPermission without the drive.file grant', async () => {
     const { auth } = await setup({ auth: { scopes: ['openid', 'email'] } });
     await expect(auth.verify()).resolves.toBe('missingPermission');

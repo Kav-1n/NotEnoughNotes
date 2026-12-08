@@ -91,8 +91,17 @@ export interface WebTokenAuth extends AuthProvider {
   whenReady(): Promise<void>;
   /** userinfo + `drive.file` + binding check (B11w Deliverable 2); single flight. */
   verify(): Promise<VerifyOutcome>;
-  /** Accepts a different account after the S7 dialog; the caller then runs `resolve('adoptAccount')`. */
+  /**
+   * Accepts a different account after the S7 dialog, in memory only; the caller then runs `resolve('adoptAccount')`
+   * and, once that rebind succeeded, `persistVerified()`.
+   */
   confirmAccount(): Promise<boolean>;
+  /**
+   * Stores `verified: true` for the confirmed account once `sync.binding` names it (B11w-fix ruling 3: after the S7
+   * Merge rebind), so a reload offline keeps the merged account. Before the rebind the binding check fails and nothing
+   * is stored, so a reload asks again. Never rejects; false when nothing was stored.
+   */
+  persistVerified(): Promise<boolean>;
   /** The S7/S8 problem found by the last `verify()`, if any. */
   problem(): AuthProblem | null;
   /** Inputs of the renewal scheduler: stored token expiry, the last silent attempt, a failed silent answer. */
@@ -669,10 +678,40 @@ export function createWebTokenAuth(deps: WebTokenAuthDeps): WebTokenAuth {
       const next = candidate;
       problem = null;
       candidate = null;
-      // Verified in memory only: `meta.auth` becomes `verified: true` on the next verify, once
-      // `resolve('adoptAccount')` has rebound the install, so a reload before that asks again.
+      // Verified in memory only: `meta.auth` becomes `verified: true` through `persistVerified()` (or the next verify)
+      // once `resolve('adoptAccount')` has rebound the install, so a reload before that asks again.
       setState('verified', next);
       return Promise.resolve(true);
+    },
+    async persistVerified() {
+      try {
+        await ready;
+        const record = current;
+        const confirmed = account;
+        if (
+          disposed ||
+          !isVerified() ||
+          record === null ||
+          confirmed === null ||
+          problem !== null
+        ) {
+          return false;
+        }
+        // The binding is the proof the rebind happened: until `adoptAccount` wrote it, it names the old account.
+        const check = await checkBinding(store, confirmed);
+        if (check !== 'match' || !stillCurrent(record.accessToken) || !isVerified()) {
+          return false;
+        }
+        await markVerified(record.accessToken);
+        if (!stillCurrent(record.accessToken)) {
+          return false;
+        }
+        current = { ...record, verified: true };
+        return true;
+      } catch {
+        diagnostic('auth.persistVerifiedFailed');
+        return false;
+      }
     },
     problem: () => problem,
     renewal: () => ({
