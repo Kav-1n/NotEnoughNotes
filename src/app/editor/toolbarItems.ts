@@ -97,9 +97,7 @@ export function toolbarItems(
   ];
 
   const penType = toolSettings?.penType ?? 'ballpoint';
-  const stylesMap = toolSettings?.styles as
-    | Record<string, { readonly color?: string }>
-    | undefined;
+  const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;
   const penColor = (stylesMap?.[penType]?.color ?? DEFAULT_PEN_STYLE.color).slice(0, 7);
   const hlColor = (stylesMap?.highlighter?.color ?? DEFAULT_PEN_STYLE.color).slice(0, 7);
 
