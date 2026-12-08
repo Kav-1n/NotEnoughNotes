@@ -584,6 +584,7 @@ describe('B3-fix ToolsUiOverlay & RadialOverlay (rulings 4, 6, 8)', () => {
         pageLabel: () => '1/1',
         undoAnnounce: () => 'Undid',
         redoAnnounce: () => 'Redid',
+        historyTyping: 'typing',
         pen: 'Pen',
         fountain: 'Fountain',
         fineliner: 'Fineliner',

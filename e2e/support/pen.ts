@@ -37,6 +37,8 @@ interface SerializedSample {
   readonly width: number;
   readonly height: number;
   readonly delayMs: number;
+  /** Event time after the pen-down's (ms): the deterministic `timeStamp` offset. */
+  readonly offsetMs: number;
   readonly coalesced: readonly {
     readonly clientX: number;
     readonly clientY: number;
@@ -59,10 +61,18 @@ interface SerializedSample {
   }[];
 }
 
+/** Synthetic points that have no `delayMs` are this far apart on their event timestamps. */
+const SYNTHETIC_SAMPLE_GAP_MS = 1;
+
 /**
  * Draws an Apple Pencil (`pointerType: 'pen'`) stroke on `target` (coordinates relative to `target`'s top-left).
  * - `mode: 'synthetic'` (default, all browsers): dispatches constructed `PointerEvent`s with pressure, tilt,
  *   altitude/azimuth, twist, contact size, and `coalescedEvents`/`predictedEvents` where `PointerEventInit` supports them.
+ *   Each event carries a deterministic `timeStamp`: the pen-down has the time the helper starts, each later point
+ *   comes `delayMs` after the one before it (1 ms when it has no delay), its coalesced samples are spread evenly in
+ *   between, predicted samples share its time, and the lift or cancel has the last point's time. A short stroke
+ *   therefore stays short however long the page takes to handle each event, as with trusted input, whose timestamps
+ *   record when the input happened (B1b-fix ruling 11). `delayMs` still waits that long in real time.
  * - `mode: 'trusted'` (Chromium only): sends CDP `Input.dispatchMouseEvent` with `pointerType: 'pen'`, exercising
  *   the real browser hit-test, `isTrusted: true`, and `touch-action: none` path.
  */
@@ -84,7 +94,17 @@ export async function drawPenStroke(
   const mode = options.mode ?? 'synthetic';
   const pointerId = options.pointerId ?? 41;
 
-  const normalized: SerializedSample[] = points.map((pt) => ({
+  const offsets: number[] = [];
+  for (const pt of points) {
+    const previous = offsets[offsets.length - 1];
+    const delay = pt.delayMs ?? 0;
+    offsets.push(
+      previous === undefined ? 0 : previous + (delay > 0 ? delay : SYNTHETIC_SAMPLE_GAP_MS),
+    );
+  }
+
+  const normalized: SerializedSample[] = points.map((pt, index) => ({
+    offsetMs: offsets[index] ?? 0,
     clientX: box.x + pt.x,
     clientY: box.y + pt.y,
     pressure: pt.pressure ?? 0.5,
@@ -193,16 +213,33 @@ export async function drawPenStroke(
         dispatchEvent: (ev: unknown) => boolean;
       };
 
+      const startedAt = (
+        globalThis as unknown as { performance: { now(): number } }
+      ).performance.now();
+      const stamp = (ev: unknown, at: number): unknown => {
+        Object.defineProperty(ev, 'timeStamp', { value: at, configurable: true });
+        return ev;
+      };
+      /** True when `list` holds exactly `want`'s events, in order (so their stamped times survive). */
+      const holds = (list: unknown, want: readonly unknown[]): boolean => {
+        if (!Array.isArray(list)) return false;
+        const got = list as readonly unknown[];
+        return got.length === want.length && want.every((sub, j) => got[j] === sub);
+      };
+
       const makeEvent = (
         type: string,
         sample: SerializedSample,
         buttons: number,
         pressure: number,
         includeSubEvents: boolean,
+        previousOffsetMs: number = sample.offsetMs,
       ): unknown => {
+        const at = startedAt + sample.offsetMs;
+        const from = startedAt + previousOffsetMs;
         const coalescedEvents = includeSubEvents
-          ? sample.coalesced.map(
-              (c) =>
+          ? sample.coalesced.map((c, j) =>
+              stamp(
                 new PointerEventCtor(type, {
                   pointerId: payload.pointerId,
                   pointerType: 'pen',
@@ -219,12 +256,14 @@ export async function drawPenStroke(
                   height: sample.height,
                   buttons,
                 }),
+                from + ((j + 1) * (at - from)) / (sample.coalesced.length + 1),
+              ),
             )
           : [];
 
         const predictedEvents = includeSubEvents
-          ? sample.predicted.map(
-              (p) =>
+          ? sample.predicted.map((p) =>
+              stamp(
                 new PointerEventCtor(type, {
                   pointerId: payload.pointerId,
                   pointerType: 'pen',
@@ -241,6 +280,8 @@ export async function drawPenStroke(
                   height: sample.height,
                   buttons,
                 }),
+                at,
+              ),
             )
           : [];
 
@@ -275,6 +316,7 @@ export async function drawPenStroke(
         } catch {
           ev = new PointerEventCtor(type, baseInit);
         }
+        stamp(ev, at);
 
         // WinCairo WebKit on Windows clobbers `tiltX` to 90 in `new PointerEvent(...)` and omits
         // `altitudeAngle`, `azimuthAngle`, and `getCoalescedEvents` from `PointerEvent.prototype`.
@@ -298,11 +340,11 @@ export async function drawPenStroke(
             configurable: true,
           });
         }
+        // A host that copies the sub-events would also drop their stamped times.
         if (
           includeSubEvents &&
           (typeof rec.getCoalescedEvents !== 'function' ||
-            (coalescedEvents.length > 0 &&
-              (rec.getCoalescedEvents as () => unknown[]).call(ev).length === 0))
+            !holds((rec.getCoalescedEvents as () => unknown).call(ev), coalescedEvents))
         ) {
           Object.defineProperty(ev, 'getCoalescedEvents', {
             value: () => coalescedEvents,
@@ -312,8 +354,7 @@ export async function drawPenStroke(
         if (
           includeSubEvents &&
           (typeof rec.getPredictedEvents !== 'function' ||
-            (predictedEvents.length > 0 &&
-              (rec.getPredictedEvents as () => unknown[]).call(ev).length === 0))
+            !holds((rec.getPredictedEvents as () => unknown).call(ev), predictedEvents))
         ) {
           Object.defineProperty(ev, 'getPredictedEvents', {
             value: () => predictedEvents,
@@ -342,7 +383,10 @@ export async function drawPenStroke(
         if (sample.delayMs > 0) {
           await sleep(sample.delayMs);
         }
-        targetEl.dispatchEvent(makeEvent('pointermove', sample, 1, sample.pressure, true));
+        const previousOffsetMs = payload.samples[i - 1]?.offsetMs ?? sample.offsetMs;
+        targetEl.dispatchEvent(
+          makeEvent('pointermove', sample, 1, sample.pressure, true, previousOffsetMs),
+        );
       }
 
       const last = payload.samples[payload.samples.length - 1] ?? first;

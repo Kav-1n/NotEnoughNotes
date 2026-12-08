@@ -510,6 +510,8 @@ export interface EngineStrings {
   pageLabel(index1: number, total: number): string;
   undoAnnounce(label: string): string;
   redoAnnounce(label: string): string;
+  /** Announcement label for an unlabeled entry (text typing outside `run()`): "Undid typing". */
+  readonly historyTyping: string;
   // region B3
   readonly pen: string;
   readonly fountain: string;

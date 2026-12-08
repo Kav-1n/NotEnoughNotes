@@ -153,6 +153,7 @@ export async function mountHarness(
       pageLabel: (index, total) => [index, total].join(' / '),
       undoAnnounce: (label) => `Undid ${label}`,
       redoAnnounce: (label) => `Redid ${label}`,
+      historyTyping: 'typing',
       pen: 'Pen',
       fountain: 'Fountain',
       fineliner: 'Fineliner',

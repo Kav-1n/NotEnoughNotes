@@ -2,16 +2,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNotebookHistory, pageDocId } from '@/model';
 import { createFakeClock } from '@/test/data';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
-import { createPageDocs } from './docs';
+import { createPageDocs, OPEN_ATTEMPTS, OPEN_RETRY_MS } from './docs';
 
 function setup() {
   const docs = createMemoryDocs();
-  const kit = createModelKit(docs, createFakeClock());
+  const clock = createFakeClock();
+  const kit = createModelKit(docs, clock);
   const history = createNotebookHistory({ docs, origins: kit.model.origins });
   const onOpened = vi.fn();
   const onClosing = vi.fn();
   const pages = createPageDocs({ docs, model: kit.model, history, onOpened, onClosing });
-  return { docs, kit, history, pages, onOpened, onClosing };
+  return { docs, clock, kit, history, pages, onOpened, onClosing };
+}
+
+/** Lets the fixture's open promises and the page-docs callbacks settle. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) await Promise.resolve();
 }
 
 describe('createPageDocs', () => {
@@ -57,11 +63,113 @@ describe('createPageDocs', () => {
   it('logs a failed open, renders nothing for it and retries when wanted again', async () => {
     const t = setup();
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    t.docs.fail(pageDocId('a'));
+    t.docs.fail(pageDocId('a'), 1);
     t.pages.setWanted(['a']);
     await expect(t.pages.opened('a')).resolves.toBeNull();
     expect(error).toHaveBeenCalled();
     expect(t.pages.get('a')).toBeNull();
+    expect(t.pages.openIds()).toEqual([]);
+    expect(t.docs.refCount(pageDocId('a'))).toBe(0);
+    // Leaving the window drops the pending retry; coming back opens the page afresh.
+    t.pages.setWanted([]);
+    expect(t.clock.pendingTimers()).toBe(0);
+    t.pages.setWanted(['a']);
+    const a = await t.pages.opened('a');
+    expect(a).not.toBeNull();
+    expect(t.pages.get('a')).toBe(a);
+    expect(t.onOpened).toHaveBeenCalledWith('a', a);
+    expect(t.docs.refCount(pageDocId('a'))).toBe(1);
+    error.mockRestore();
+  });
+
+  it('retries a failed open of a page that stays wanted, with backoff, up to the bound', async () => {
+    const t = setup();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const open = vi.spyOn(t.docs, 'open');
+    t.docs.fail(pageDocId('a'));
+    t.pages.setWanted(['a', 'b']);
+    await settle();
+    expect(open.mock.calls.filter(([id]) => id === pageDocId('a'))).toHaveLength(1);
+    // A window change that keeps the page leaves it to its retries.
+    t.pages.setWanted(['a', 'b', 'c']);
+    await settle();
+    expect(open.mock.calls.filter(([id]) => id === pageDocId('a'))).toHaveLength(1);
+    t.clock.advance(OPEN_RETRY_MS - 1);
+    await settle();
+    expect(open.mock.calls.filter(([id]) => id === pageDocId('a'))).toHaveLength(1);
+    t.clock.advance(1);
+    await settle();
+    expect(open.mock.calls.filter(([id]) => id === pageDocId('a'))).toHaveLength(2);
+    t.clock.advance(2 * OPEN_RETRY_MS);
+    await settle();
+    expect(open.mock.calls.filter(([id]) => id === pageDocId('a'))).toHaveLength(OPEN_ATTEMPTS);
+    // The round is spent: nothing more is scheduled.
+    expect(t.clock.pendingTimers()).toBe(0);
+    t.clock.advance(60 * OPEN_RETRY_MS);
+    await settle();
+    expect(open.mock.calls.filter(([id]) => id === pageDocId('a'))).toHaveLength(OPEN_ATTEMPTS);
+    expect(t.pages.get('a')).toBeNull();
+    expect(t.pages.openIds()).toEqual(['b', 'c']);
+    expect(t.docs.refCount(pageDocId('a'))).toBe(0);
+    expect(error).toHaveBeenCalledTimes(OPEN_ATTEMPTS);
+    error.mockRestore();
+  });
+
+  it('opens a failed page once a backoff retry succeeds', async () => {
+    const t = setup();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    t.docs.fail(pageDocId('a'), 1);
+    t.pages.setWanted(['a']);
+    await settle();
+    expect(t.pages.get('a')).toBeNull();
+    t.clock.advance(OPEN_RETRY_MS);
+    const a = await t.pages.opened('a');
+    expect(a).not.toBeNull();
+    expect(t.onOpened).toHaveBeenCalledWith('a', a);
+    expect(t.clock.pendingTimers()).toBe(0);
+    error.mockRestore();
+  });
+
+  it('retry() opens a failed page now with a fresh round, and is a no-op otherwise', async () => {
+    const t = setup();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const open = vi.spyOn(t.docs, 'open');
+    const opens = () => open.mock.calls.filter(([id]) => id === pageDocId('a')).length;
+    t.docs.fail(pageDocId('a'), OPEN_ATTEMPTS + 1);
+    t.pages.setWanted(['a', 'b']);
+    await settle();
+    t.clock.advance(OPEN_RETRY_MS);
+    await settle();
+    t.clock.advance(2 * OPEN_RETRY_MS);
+    await settle();
+    expect(opens()).toBe(OPEN_ATTEMPTS);
+    // Not failed, unwanted: nothing to retry.
+    expect(t.pages.retry('b')).toBe(false);
+    expect(t.pages.retry('z')).toBe(false);
+    // The spent page retries at once and gets a new round with its own backoff.
+    expect(t.pages.retry('a')).toBe(true);
+    expect(t.pages.retry('a')).toBe(false); // already opening
+    await settle();
+    expect(opens()).toBe(OPEN_ATTEMPTS + 1);
+    expect(t.pages.get('a')).toBeNull();
+    t.clock.advance(OPEN_RETRY_MS);
+    const a = await t.pages.opened('a');
+    expect(a).not.toBeNull();
+    expect(opens()).toBe(OPEN_ATTEMPTS + 2);
+    expect(t.pages.retry('a')).toBe(false); // open
+    error.mockRestore();
+  });
+
+  it('cancels pending retries on destroy', async () => {
+    const t = setup();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    t.docs.fail(pageDocId('a'));
+    t.pages.setWanted(['a']);
+    await settle();
+    expect(t.clock.pendingTimers()).toBe(1);
+    await t.pages.destroy();
+    expect(t.clock.pendingTimers()).toBe(0);
+    expect(t.pages.retry('a')).toBe(false);
     error.mockRestore();
   });
 
