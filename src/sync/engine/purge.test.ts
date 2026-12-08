@@ -30,6 +30,7 @@ import {
 installUnhandledRejectionGuard();
 
 const HOUR = 3_600_000;
+const MINUTE = 60_000;
 
 /**
  * Purge reconciliation paths of ADR-0004 §10 that the invariant tests (D8) do not reach: orphaned
@@ -483,5 +484,58 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
         await sim.dispose();
       }
     }, 120_000);
+  });
+
+  describe('recovered copies are per device (B11-fix ruling 2)', () => {
+    it('P11: two devices that wrote offline after a purge each keep their strokes in their own copy', async () => {
+      const { sim } = await createSimHarness({ devices: 3, seed: 9111, prefix: 'purge-copy-p11' });
+      try {
+        await sim.settle();
+        const a = sim.device(0);
+        const b = sim.device(1);
+        const c = sim.device(2);
+        const { notebookId, pageId } = await createNotebook(a, 'Shared Lecture');
+        await addStroke(a, pageId, 'v1');
+        await sim.converge();
+
+        // a and b go offline; c deletes the notebook forever and syncs.
+        a.online.setOnline(false);
+        b.online.setOnline(false);
+        await trashNotebook(c, notebookId);
+        await purgeNotebook(sim, c, notebookId);
+        await sim.sync(2);
+        // Later, a and b both write in the notebook while offline.
+        await sim.advance(MINUTE);
+        await addStroke(a, pageId, 'a1');
+        await addStroke(b, pageId, 'b1');
+
+        // a comes back first: its recovered copy reaches Drive before b is back.
+        a.online.setOnline(true);
+        await sim.sync(0);
+        await sim.sync(0);
+        b.online.setOnline(true);
+        await sim.converge();
+
+        for (const device of [a, b, c]) {
+          const strokes = await allStrokes(device);
+          for (const id of ['a1', 'b1']) {
+            expect(strokes.get(id) ?? [], `${id} on device ${String(device.index)}`).toContainEqual(
+              strokeBytes(id),
+            );
+          }
+          // One copy per device that wrote after the purge (accepted duplicate, ruling 2).
+          const copies = await editLibrary(device, (library) =>
+            library.notebooks
+              .list({ includeTrashed: true })
+              .filter((entry) => entry.recoveredFrom === notebookId),
+          );
+          expect(copies, `copies on device ${String(device.index)}`).toHaveLength(2);
+          expect(await reconstructionProblems(sim, device)).toEqual([]);
+        }
+        expect(await convergenceProblems(sim)).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
   });
 });

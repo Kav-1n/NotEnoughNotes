@@ -102,6 +102,38 @@ const REGRESSIONS: readonly { readonly name: string; readonly script: SimScript 
       ],
     },
   },
+  {
+    // Two devices wrote to a notebook after a third purged it. The first to sync saved them in a
+    // recovered copy; the second found that copy's `recoveredFrom` in the synced `lib`, made no
+    // copy of its own and purged its later strokes (fixed: the recovery dedupe is device-local,
+    // B11-fix ruling 2; see the P11 test in purge.test.ts).
+    name: "a second device's strokes after a purge (simScriptArb maxOps 25, seed 99991, path 8)",
+    script: {
+      devices: 3,
+      seed: 4,
+      ops: [
+        { kind: 'sync', device: 2 },
+        { kind: 'text', device: 0, pick: 727 },
+        { kind: 'converge' },
+        { kind: 'purgeNotebook', device: 2, pick: 643 },
+        { kind: 'restorePage', device: 0, pick: 748 },
+        { kind: 'erase', device: 0, pick: 189 },
+        { kind: 'image', device: 3, pick: 523, size: 736 },
+        { kind: 'trashPage', device: 3, pick: 444 },
+        { kind: 'movePage', device: 1, pick: 713, toFront: false },
+        { kind: 'sync', device: 3 },
+        { kind: 'stroke', device: 3, pick: 595 },
+        { kind: 'erase', device: 3, pick: 373 },
+        { kind: 'stroke', device: 1, pick: 834 },
+        { kind: 'expireTokens' },
+        { kind: 'notebook', device: 1 },
+        { kind: 'addPage', device: 3, pick: 737 },
+        { kind: 'converge' },
+        { kind: 'expireTokens' },
+        { kind: 'sync', device: 3 },
+      ],
+    },
+  },
 ];
 
 describe('SYNC-2', () => {
