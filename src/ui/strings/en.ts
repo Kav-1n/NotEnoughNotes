@@ -892,6 +892,33 @@ export const en = {
   'sync.signInOffline': "You're offline. Sign in to Google Drive once you're connected.",
   // endregion B11w
   // region B11v
+  // Version history and backup strings that only lazy chunks render are in src/app/sync/versions/strings.ts,
+  // registered with registerStrings(). These are toasts: U1's showToast takes a typed StringKey.
+  // src: coordinator (B11v D2)
+  'sync.versionRestored': 'Restored as “{title}”',
+  // src: coordinator (B11v D2)
+  'sync.openRestored': 'Open',
+  // src: coordinator (B11v D2)
+  'sync.versionRestoreFailed': "Couldn't restore this version. Your notebooks are unchanged.",
+  // src: coordinator (B11v D3)
+  'settings.backupSaved': 'Saved {filename}',
+  // src: coordinator (B11v D3, V7)
+  'settings.backupTooLarge':
+    'Your library is over the 512 MB backup limit. Export notebooks one at a time as .nen files, or turn on sync.',
+  // src: coordinator (B11v D3, V12)
+  'settings.backupTooManyFiles':
+    'Your library has too many files for one backup. Export notebooks one at a time as .nen files, or turn on sync.',
+  // src: coordinator (B11v D3)
+  'settings.backupExportFailed': "Couldn't export the backup. Nothing was saved.",
+  // src: coordinator (B11v D3)
+  'settings.backupImportedOne': 'Imported 1 notebook.',
+  // src: coordinator (B11v D3)
+  'settings.backupImportedMany': 'Imported {count} notebooks.',
+  // src: coordinator (B11v D3)
+  'settings.backupImportPartial':
+    'Imported {count} of {total} notebooks before the import stopped.',
+  // src: coordinator (B11v D3)
+  'settings.backupImportCancelled': 'Import cancelled. No notebooks were imported.',
   // endregion B11v
   // region B12
   // endregion B12
