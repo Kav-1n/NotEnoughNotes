@@ -9,8 +9,9 @@ import type { ScratchDoc } from '@/storage';
  *   library already uses it (then it gets a fresh one);
  * - **folders** that are live, with every ancestor live, are recreated parents first, keeping their id unless the
  *   live library already uses it (then a fresh one), so the backup's nesting is kept;
- * - **smart views** whose id the live library does not use are imported with their tag ids remapped (tags the
- *   backup does not have are dropped).
+ * - **smart views** whose id the live library does not use are imported with their tag ids remapped (a tag the
+ *   backup no longer has keeps its id, or a fresh one when the live library uses it, so the view still matches
+ *   nothing, as in the backup).
  *
  * Nothing from the scratch doc is put into the live doc as is: every value is copied into plain fields.
  */
@@ -106,13 +107,25 @@ export function mergeLibrary(
     }
 
     const liveViewIds = liveDoc.getMap<unknown>('smartViews');
+    // A view's tag the backup no longer has (deleted there) keeps its id, so the view still matches nothing and shows
+    // the missing-tag chip, as it did in the backup; an id the live library uses for another tag gets a fresh one.
+    const deadTags = new Map<string, string>();
+    const mapViewTag = (tagId: string): string => {
+      const liveId = tags.get(tagId);
+      if (liveId !== undefined) return liveId;
+      const known = deadTags.get(tagId);
+      if (known !== undefined) return known;
+      const dead = liveTagIds.has(tagId) ? model.ids.newId() : tagId;
+      deadTags.set(tagId, dead);
+      return dead;
+    };
     for (const view of scratch.smartViews.list()) {
       if (liveViewIds.has(view.id)) continue;
       live.smartViews.create(
         {
           id: view.id,
           name: view.name,
-          tags: [...new Set(view.tags.flatMap((tagId) => tags.get(tagId) ?? []))],
+          tags: [...new Set(view.tags.map(mapViewTag))],
           tagMode: view.tagMode,
           starred: view.starred,
           dateField: view.dateField,
