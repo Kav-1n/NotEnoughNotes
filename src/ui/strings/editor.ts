@@ -640,4 +640,6 @@ export const editorStrings = {
   // src: docs/task-specs/B3x.md §16
   'selection.filterStudyTape': 'Study Tape',
   // endregion B3x
+  // region B3e
+  // endregion B3e
 } as const;

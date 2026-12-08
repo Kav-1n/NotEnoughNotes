@@ -592,6 +592,8 @@ export const en = {
   // endregion B3s
   // region B3x
   // endregion B3x
+  // region B3e
+  // endregion B3e
   // region B4
   // Library-side B4 keys only; editor-only B4 keys live in src/ui/strings/editor.ts (Ruling 2).
   // src: docs/design/screens/05-pages-templates.md §3.4

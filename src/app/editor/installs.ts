@@ -164,6 +164,8 @@ export function installEditor(services: AppServices): () => void {
     }),
   );
   // endregion B3x
+  // region B3e
+  // endregion B3e
   // region B6
   const requestSyncBlob = createLateRequestBlob(() => services.sync);
   cleanups.push(

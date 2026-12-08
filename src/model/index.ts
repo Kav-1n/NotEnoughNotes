@@ -72,6 +72,8 @@ export {
   type SmartViewRecord,
   type SmartViewTagMode,
   // endregion B9b
+  // region B3e
+  // endregion B3e
 } from './library';
 export {
   CURRENT_SCHEMA,

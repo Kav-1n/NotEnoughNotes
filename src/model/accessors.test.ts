@@ -30,6 +30,8 @@ import {
   // region B9b
   orderBetween,
   // endregion B9b
+  // region B3e
+  // endregion B3e
   type PageChange,
   pageDocId,
   pageOf,
@@ -1305,6 +1307,9 @@ describe('src/model/library — smartViews (B9b)', () => {
   });
 });
 // endregion B9b
+
+// region B3e
+// endregion B3e
 
 // region B4
 describe('NotebookAccessor.setDefaults (B4 ruling 4)', () => {

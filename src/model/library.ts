@@ -20,6 +20,8 @@ import {
   readString,
   readTrashFields,
   setMapFieldIfChanged,
+  // region B3e
+  // endregion B3e
 } from './yHelpers';
 
 export interface LibraryMeta {
@@ -173,6 +175,9 @@ export interface SmartViewPatch {
 }
 // endregion B9b
 
+// region B3e
+// endregion B3e
+
 export interface LibraryChange {
   readonly metaChanged: boolean;
   readonly notebooks: IdDiff;
@@ -181,6 +186,8 @@ export interface LibraryChange {
   // region B9b
   readonly smartViews: IdDiff;
   // endregion B9b
+  // region B3e
+  // endregion B3e
   readonly origin: OriginKind;
 }
 
@@ -247,6 +254,9 @@ export interface LibrarySmartViewsApi {
 }
 // endregion B9b
 
+// region B3e
+// endregion B3e
+
 export interface LibraryAccessor {
   meta(): LibraryMeta | null;
   ensureMeta(origin?: WriteOrigin): LibraryMeta;
@@ -256,6 +266,8 @@ export interface LibraryAccessor {
   // region B9b
   readonly smartViews: LibrarySmartViewsApi;
   // endregion B9b
+  // region B3e
+  // endregion B3e
   /** Convenience alias for `notebooks.create` (including B11's `create(existingId)` orphan re-link). */
   create(input: CreateNotebookInput | string, origin?: WriteOrigin): NotebookEntry;
   touchModified(notebookId: string, atMs?: number, origin?: WriteOrigin): void;
@@ -378,6 +390,8 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
   // region B9b
   const smartViewsMap = doc.getMap<unknown>('smartViews');
   // endregion B9b
+  // region B3e
+  // endregion B3e
 
   function ensureMetaFieldsInTx(): void {
     if (!metaMap.has('schema')) {
@@ -623,6 +637,9 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
     }
   }
   // endregion B9b
+
+  // region B3e
+  // endregion B3e
 
   function applyMarkPurgedOnMap(entryMap: Y.Map<unknown>): boolean {
     const trash = readTrashFields(entryMap, ctx.hlc);
@@ -1449,6 +1466,9 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
   };
   // endregion B9b
 
+  // region B3e
+  // endregion B3e
+
   function resolveTarget(
     target: LibraryTarget,
   ): { kind: 'notebook' | 'folder'; id: string } | null {
@@ -1493,6 +1513,8 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
     // region B9b
     smartViews: smartViewsApi,
     // endregion B9b
+    // region B3e
+    // endregion B3e
 
     create(input: CreateNotebookInput | string, origin: WriteOrigin = LOCAL_ORIGIN): NotebookEntry {
       return notebooksApi.create(input, origin);
@@ -1625,6 +1647,8 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       // region B9b
       let prevSmartViews = collectValidKeys(smartViewsMap);
       // endregion B9b
+      // region B3e
+      // endregion B3e
 
       const computeDiff = (
         map: Y.Map<unknown>,
@@ -1690,6 +1714,8 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
         // region B9b
         const svRes = computeDiff(smartViewsMap, prevSmartViews, tr);
         // endregion B9b
+        // region B3e
+        // endregion B3e
 
         prevNotebooks = nbRes.nextSet;
         prevFolders = fldRes.nextSet;
@@ -1697,6 +1723,8 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
         // region B9b
         prevSmartViews = svRes.nextSet;
         // endregion B9b
+        // region B3e
+        // endregion B3e
 
         const hasChanges =
           metaChanged ||
@@ -1709,6 +1737,8 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
           tagRes.diff.added.length > 0 ||
           tagRes.diff.updated.length > 0 ||
           tagRes.diff.removed.length > 0 ||
+          // region B3e
+          // endregion B3e
           // region B9b
           svRes.diff.added.length > 0 ||
           svRes.diff.updated.length > 0 ||
@@ -1727,6 +1757,8 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
           // region B9b
           smartViews: svRes.diff,
           // endregion B9b
+          // region B3e
+          // endregion B3e
           origin: ctx.origins.classify(tr.origin),
         });
       };
