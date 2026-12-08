@@ -10,11 +10,14 @@ engineer who will maintain it.
 ## Where you are
 - You run in the author's worktree: `{WORKTREE}` (branch `{BRANCH}`). The author has finished and is idle.
 - Base: `{BASE}`. The change under review is `git diff {BASE}...HEAD` plus `git log {BASE}..HEAD`.
-- `node_modules` is installed. Start every shell with `. .\scripts\env.ps1` from the worktree root. Windows
-  PowerShell 5.1: no `&&`/`||` (use `;` and `$LASTEXITCODE`), no heredocs, no POSIX tools.
-- Other worktrees run Playwright at the same time. If a port is taken, set your own (`$env:E2E_PORT = 5870`).
-- At most 2 full CI/E2E runs at once on this machine (user rule): run `npm run ci` through
-  `C:\Users\kav1n\orca\workspaces\NotEnoughNotes\chinook\scripts\ci-slot.ps1 -Port <port>` (see `_build-common.md`).
+- `node_modules` is installed. Start every shell with `. scripts/env.sh` from the worktree root (Linux, bash).
+- Other worktrees run Playwright at the same time. Use the `E2E_PORT` your brief gives you.
+- Server CPU rules (owner; full text in `_build-common.md`): heavy runs (full CI, full or multi-spec Playwright
+  suites, coverage, repeat loops) only through the wrapper of the shared server queue (at most 2 heavy runs at once):
+  `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD" -c '<command>'`.
+  Reviews rely on focused runs: one spec file, `E2E_WORKERS=2`, `--project chromium-landscape` unless the check
+  needs Safari behaviour; WebKit runs and loops under `nice -n 10`. The author's CI log is the full-suite evidence;
+  run a full CI only if the log is missing or stale.
 
 ## Hard rules
 - **Read-only** except one file: `docs/notes/{ID}-review.md`. Do not edit source, tests or configs; do not stash,

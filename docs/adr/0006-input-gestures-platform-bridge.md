@@ -210,6 +210,8 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
 > Amended 2026-12-06 (A4 F15): `Action.icon` is a `string`, so `engine` never imports `ui/`.
 > Amended 2026-12-07 (wave 3a; B12 J5, J10, J12; B5 T17; B4 N2): `point` is in client coordinates; added ids;
 > Space-held pan is `view.panHold`; Escape chain and keymap rules.
+> Amended 2026-12-07 (wave 3b; B3x X9; B6 I2, I5, I9; B8 A9, A13; C1 rule 7): added ids; clipboard chords.
+> Amended 2026-12-08 (B3s-fix ruling 11): added `selection.moveHere`.
 
 Every command is an action, invoked the same way from the toolbar, menus, the radial palette, gestures, the Pencil
 bridge, the keymap and the cheat sheet, so labels, disabled states and announcements match everywhere (`HIST-1`).
@@ -244,13 +246,21 @@ interface ActionContext {
   `palette.colors`; `help.shortcuts`; `text.bold`, `text.italic`, `text.underline` (display-only shortcuts); `none`.
 - **Added ids (wave 3a; each owner's spec holds the full table):** B3 `preset.next`, `page.clear`,
   `toolbar.dockOptions`; B3s `selection.cancel`, `selection.clear`, `selection.selectAt`, `selection.nudge:<dir>`,
-  `selection.nudgeFar:<dir>`, `selection.recolor`, `selection.reweight`, `selection.moveTo`,
+  `selection.nudgeFar:<dir>`, `selection.recolor`, `selection.reweight`, `selection.moveTo`, `selection.moveHere`,
   `selection.moveToPage`, `selection.rotate90`, `selection.scale`; B4 `page.insertBefore`, `page.paperTemplate`,
   `page.duplicate`, `page.moveUp`, `page.moveDown`, `page.reorder`, `page.goTo`, `page.toggleBookmark`,
   `page.navigatorToggle`, `page.toggleRightMargin`; B5 `text.insertAt`, `text.stopEditing`, `text.strike`,
   `text.blockStyle`, `text.list`, `text.face`, `text.size`, `text.color`; B12 `view.panHold`,
-  `view.toggleDiagnosticsHud`. Later blocks register `selection.convertToText` (B10), `selection.shareImage` (B7),
-  `image.insert` and `image.crop` (B6).
+  `view.toggleDiagnosticsHud`. Later blocks register `selection.convertToText` (B10) and `selection.shareImage` (B7).
+- **Added ids (wave 3b; each owner's spec holds the full table):** B3x `tool.select:pencil`, `tool.select:tape`,
+  `tape.toggleAt`, `tape.revealAll`, `tape.hideAll`, `zoomBox.toggle`, `zoomBox.newLine` (Return, a bare navigation
+  key under the keymap rules below; not `inEditable`), `zoomBox.back`, `zoomBox.advance`; B6 `image.insert`,
+  `image.crop`, `image.resetCrop`, `image.bringForward`, `image.sendBackward` (no shortcuts: `[` and `]` are B3's
+  width keys); B8 `audio.recordToggle`, `audio.openPlayer`, `audio.pauseResume`, `audio.stop`, `audio.playPause`,
+  `audio.skipBack`, `audio.skipForward`.
+- **Added ids (wave 3c; B3e's spec holds the full table):** B3e `elements.open` (group `tools`),
+  `selection.saveAsElement` and `elements.stamp` (args `{ elementId }`; stamps at `ctx.point` when invoked from
+  `menu.context`, else at the viewport centre; not offered in the Radial); no shortcuts.
 - **Positional actions** (`selection.selectAt`, `selection.moveTo`, `edit.paste`, `text.insertAt`, `menu.context`,
   `palette.radial`, `page.insertAfter`) read `ctx.point`, never args. Gesture and Pencil invocations pass
   `source: 'gesture'` or `'pencil'` and the point.
@@ -271,6 +281,11 @@ interface ActionContext {
     keymap, so nothing runs twice.
   - Native text inputs keep native undo: in an `input` or `textarea` the keymap skips ⌘Z and ⇧⌘Z (no action, no
     `preventDefault`). Canvas text boxes (`contenteditable`) still run the notebook's undo (ADR-0005 §4).
+  - **Clipboard chords** (C1 rule 7): the keymap keeps ⌘C, ⌘X and ⌘V (cheat sheet, `aria-keyshortcuts`) and runs
+    `edit.copy`, `edit.cut` and `edit.paste` with `source: 'keyboard'`, but never calls `preventDefault` on them, so
+    the native `copy`, `cut` or `paste` event can follow (WebKit may not fire it when nothing editable is focused).
+    B3s performs one operation per keystroke. The three are not `inEditable`: inside an editable element the native
+    events belong to the editor.
   - Each chord is declared by at most one action (B12 tests the composed registry; a dev build logs duplicates).
     A disabled match does nothing, does not call `preventDefault` and never falls through to another action.
   - Bare navigation keys (arrows, Home, End, PageUp, PageDown, Space, Enter) never run while focus is inside a
@@ -476,3 +491,8 @@ both sides of every boundary (for example 240/241 ms, 12/12.01 pt).
   client coordinates; added ids; positional actions; Space held is `view.panHold` (no hand tool); Escape chain;
   keymap rules; B1b applies `edgeProtection`; page `role="group"`; synced gesture values live in `model/prefs.ts`,
   palm overrides mirrored and tested.
+- 2026-12-07 · wave 3b (B3x X9; B6 I2, I5, I9; B8 A9, A13; C1 rule 7) · §5 · added B3x, B6 and B8 ids (`image.insert`
+  and `image.crop` leave the later-blocks list); ⌘C, ⌘X and ⌘V run with `source: 'keyboard'`, never call
+  `preventDefault` and are not `inEditable`.
+- 2026-12-08 · wave 3c (B3e E4) · §5 · added B3e ids `elements.open`, `selection.saveAsElement` and `elements.stamp`.
+- 2026-12-08 · B3s-fix ruling 11 · §5 · added B3s id `selection.moveHere` (arms the one-shot Move here claim).

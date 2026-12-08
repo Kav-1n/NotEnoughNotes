@@ -365,7 +365,8 @@ describe('createOutlineBuilder', () => {
       }),
       { seed: INK_SEED, numRuns: 1500 },
     );
-  });
+    // Seeded and deterministic; the generous timeout only absorbs coverage and shared-machine load.
+  }, 30_000);
 
   it("[Issue 2] the reviewer's repro: a changed curve next to the start cap is covered", () => {
     const b = createOutlineBuilder({

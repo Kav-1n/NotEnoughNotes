@@ -374,6 +374,17 @@ describe.each(CONTRACT_HARNESSES)('PlatformBridge contract ($name)', ({ create }
 });
 
 describe('createWebBridge edge cases', () => {
+  it('[APP-1] caps.standalone is true for display-mode: standalone and for navigator.standalone', () => {
+    expect(createWebBridge(createMockWebWindow().win).caps.standalone).toBe(false);
+    // Both signals are set by the helper when `standalone: true`; isolate each one.
+    const viaMedia = createMockWebWindow({ standalone: true }).win;
+    delete (viaMedia.navigator as { standalone?: boolean }).standalone;
+    expect(createWebBridge(viaMedia).caps.standalone).toBe(true);
+    const viaNavigator = createMockWebWindow({ standalone: true }).win;
+    viaNavigator.matchMedia = () => ({ matches: false });
+    expect(createWebBridge(viaNavigator).caps.standalone).toBe(true);
+  });
+
   it('merges visibilitychange, pagehide, and pageshow without duplicate notifications', () => {
     const mock = createMockWebWindow();
     const bridge = createWebBridge(mock.win);

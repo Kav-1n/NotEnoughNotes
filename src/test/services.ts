@@ -32,6 +32,7 @@ import {
 } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import { createFakeBridge, type FakeBridge } from '@/platform/testing';
+import { createTestIdleGate, type TestIdleGate, type TestIdleGateHandle } from './idle'; // B14
 import {
   type BlobStore,
   createBlobStore,
@@ -102,7 +103,14 @@ export interface TestDeviceSettingValueMap {
   // B8: audio device-only state
   // endregion B8
   // region B9
-  // B9: library.view, library.sort, library.sidebarCollapsed, library.recents (max 50), library.recoveredDismissed
+  readonly 'library.view': 'grid' | 'list';
+  readonly 'library.sort': {
+    readonly by: 'edited' | 'created' | 'title';
+    readonly dir: 'asc' | 'desc';
+  };
+  readonly 'library.sidebarCollapsed': boolean;
+  readonly 'library.recents': readonly { notebookId: string; openedAt: number }[];
+  readonly 'library.recoveredDismissed': readonly string[];
   // endregion B9
   // region B10
   // B10: search / recognition device-only state
@@ -114,8 +122,15 @@ export interface TestDeviceSettingValueMap {
   // B13: settings / onboarding device-only state
   // endregion B13
   // region B14
-  // B14: pwa.installDismissed, pwa.installRemindAfter
+  readonly 'pwa.installDismissed': boolean;
+  readonly 'pwa.installRemindAfter': number | null;
   // endregion B14
+  // region B3x
+  // B3x: tape.lassoFilter, zoomBox.magnification, zoomBox.autoAdvance
+  // endregion B3x
+  // region B7
+  // B7: PDF / export device-only state
+  // endregion B7
 }
 
 export type TestDeviceSettingKey = keyof TestDeviceSettingValueMap;
@@ -196,8 +211,12 @@ export interface TestServices {
   // keymap
   // endregion B12
   // region B14
-  // idle (the app's one shared idle gate)
+  idle: TestIdleGate;
   // endregion B14
+  // region B7
+  // endregion B7
+  // region B10
+  // endregion B10
 }
 
 export interface TestDeviceBroadcastMessage {
@@ -274,6 +293,73 @@ const TEST_DEVICE_RULES: {
   handedness: testEnumRule(['left', 'right'] as const, 'right'),
   penSeen: testBoolRule(false),
   'editor.lastView': { defaultValue: {}, parse: parseLastView },
+  // B9
+  'library.view': testEnumRule(['grid', 'list'] as const, 'grid'),
+  'library.sort': {
+    defaultValue: { by: 'edited', dir: 'desc' },
+    parse(raw: unknown) {
+      const by = typeof raw === 'object' && raw !== null && 'by' in raw ? raw.by : undefined;
+      const dir = typeof raw === 'object' && raw !== null && 'dir' in raw ? raw.dir : undefined;
+      if (
+        (by === 'edited' || by === 'created' || by === 'title') &&
+        (dir === 'asc' || dir === 'desc')
+      ) {
+        return { by, dir };
+      }
+      return { by: 'edited', dir: 'desc' };
+    },
+  },
+  'library.sidebarCollapsed': testBoolRule(false),
+  'library.recents': {
+    defaultValue: [],
+    parse(raw: unknown) {
+      if (!Array.isArray(raw)) return [];
+      const recents = new Map<string, number>();
+      for (const entry of raw as unknown[]) {
+        if (
+          typeof entry !== 'object' ||
+          entry === null ||
+          !('notebookId' in entry) ||
+          typeof entry.notebookId !== 'string' ||
+          !('openedAt' in entry) ||
+          typeof entry.openedAt !== 'number' ||
+          !Number.isFinite(entry.openedAt)
+        )
+          continue;
+        recents.set(entry.notebookId, Math.max(recents.get(entry.notebookId) ?? 0, entry.openedAt));
+      }
+      return [...recents]
+        .map(([notebookId, openedAt]) => ({ notebookId, openedAt }))
+        .sort((a, b) => b.openedAt - a.openedAt)
+        .slice(0, 50);
+    },
+  },
+  'library.recoveredDismissed': {
+    defaultValue: [],
+    parse(raw: unknown) {
+      return Array.isArray(raw)
+        ? [...new Set((raw as unknown[]).filter((id): id is string => typeof id === 'string'))]
+        : [];
+    },
+  },
+  // region B14
+  'pwa.installDismissed': testBoolRule(false),
+  'pwa.installRemindAfter': {
+    defaultValue: null,
+    parse: (raw: unknown): number | null =>
+      typeof raw === 'number' && Number.isFinite(raw) ? raw : null,
+  },
+  // endregion B14
+  // region B3x
+  // endregion B3x
+  // region B7
+  // endregion B7
+  // region B8
+  // endregion B8
+  // region B10
+  // endregion B10
+  // region B13
+  // endregion B13
 };
 
 function isTestDeviceKey(key: string): key is TestDeviceSettingKey {
@@ -413,6 +499,7 @@ export interface TestServicesHandle {
   readonly frames: ManualFrames;
   readonly bridge: FakeBridge | PlatformBridge;
   readonly faultyIdb: FaultyIdbController;
+  readonly idle: TestIdleGateHandle; // B14
   readonly docBroadcastHub: MemoryBroadcastHub<DocsMessage>;
   readonly deviceBroadcastHub: MemoryBroadcastHub<TestDeviceBroadcastMessage>;
   setCurrentNotebookId(notebookId: string | null): void;
@@ -694,6 +781,7 @@ export async function createTestServices(
     return disposePromise;
   };
 
+  const idle = createTestIdleGate(); // B14
   const services: TestServices = {
     ...createEditorRegistries(),
     bridge,
@@ -721,6 +809,7 @@ export async function createTestServices(
     storageActions,
     blobPins,
     exportNotebook,
+    idle, // B14
     dispose,
   };
 
@@ -731,6 +820,7 @@ export async function createTestServices(
     frames,
     bridge,
     faultyIdb,
+    idle, // B14
     docBroadcastHub,
     deviceBroadcastHub,
     setCurrentNotebookId(notebookId: string | null): void {

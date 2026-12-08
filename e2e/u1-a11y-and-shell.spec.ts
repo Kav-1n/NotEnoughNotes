@@ -285,10 +285,10 @@ test('[APP-1] Router deep links, deterministic Back, unregistered redirects, and
   await waitForAppReady(page);
 
   // Unregistered deep-link routes redirect cleanly to #/ without console errors
+  // B9 registers #/trash, so only still-unregistered or legacy path shapes redirect.
   for (const deepHash of [
     '#/folder/f-1',
     '#/search?q=calc',
-    '#/trash',
     '#/settings',
     '#/notebook/nb-1',
     '#/notebook/nb-1/p/3',
@@ -481,17 +481,14 @@ test('[APP-1][TOOL-1] F4: More menu and item context menu pass WCAG 2.2 AA axe w
       ]
     : [{ width: 820, height: 1180, theme: 'light' }];
 
-  await setColorScheme(page, 'light');
-  await page.goto('./#/__gallery/toolbar?sync=synced');
-  await waitForAppReady(page);
-  await expect(page.locator('[aria-label="Writing tools"]')).toBeVisible({ timeout: 15000 });
-
   for (let entryIdx = 0; entryIdx < matrix.length; entryIdx++) {
     const entry = matrix[entryIdx];
     if (!entry) continue;
     await setColorScheme(page, entry.theme);
     await page.setViewportSize({ width: entry.width, height: entry.height });
-    await goHash(page, `#/__gallery/toolbar?sync=synced&case=f4-${String(entryIdx)}`);
+    await page.goto(`./?case=f4-${String(entryIdx)}#/__gallery/toolbar?sync=synced`);
+    await waitForAppReady(page);
+    await expect(page.locator('[aria-label="Writing tools"]')).toBeVisible({ timeout: 15000 });
     const moreBtn = page.getByRole('button', { name: 'More options' });
     await expect(moreBtn).toBeVisible({ timeout: 15000 });
     await moreBtn.click();
@@ -505,7 +502,9 @@ test('[APP-1][TOOL-1] F4: More menu and item context menu pass WCAG 2.2 AA axe w
   // Amendment 5 item context menu open at 820 pt light -> zero axe violations
   await setColorScheme(page, 'light');
   await page.setViewportSize({ width: 820, height: 1180 });
-  await goHash(page, '#/__gallery/toolbar?sync=synced');
+  await page.goto('./?case=f4-context#/__gallery/toolbar?sync=synced');
+  await waitForAppReady(page);
+  await expect(page.locator('[aria-label="Writing tools"]')).toBeVisible({ timeout: 15000 });
   const prevBtn = page.locator('[data-item-id="previousTool"]');
   await expect(prevBtn).toBeVisible({ timeout: 15000 });
   await prevBtn.focus();

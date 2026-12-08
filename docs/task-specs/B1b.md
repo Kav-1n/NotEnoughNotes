@@ -2,9 +2,9 @@
 
 - **Agent / model:** Antigravity `claude-opus-5-5` (high) · **Worktree:** new child branch `b1b-engine` of
   `Kav1n/feat-notenoughnotes-ipad-app` · **Reviewer:** `gemini-4-carbon` (high) (`reviews/B1b-review.md`)
-- **Date:** 2026-12-06, amended 2026-12-07 (coordinator rulings; B11w and wave-3a amendments, see the end) ·
-  **Depends on:** B1a, B2, U1 (after B0t) and B2w merged · **Blocks:** B3, B3s, B4, B5, B12 (wave 3a), B6, B8
-  (wave 3b), Q1
+- **Date:** 2026-12-06, amended 2026-12-07 (coordinator rulings; B11w, wave-3a and wave-3b seam amendments, see
+  the end) · **Depends on:** B1a, B2, U1 (after B0t) and B2w merged · **Blocks:** B3, B3s, B4, B5, B12 (wave 3a),
+  B6, B8, B3x (wave 3b), Q1
 
 Read `docs/task-specs/_build-common.md` and `docs/task-specs/_feature-common.md` first. Their rules apply in full.
 
@@ -96,7 +96,8 @@ install stubs, extensions, registries and slots without editing core.
    `backgrounds`, `items`, `actions`, `strokeFilters`, `extensions` = the `AppServices` members of B1b's owner block,
    filled at the composition step 3
    seam line; `bridge` from U1's `AppBoot.bridge`; `announce` from U1 `useAnnounce`; `strings` = `engineStrings(t)`;
-   `device` = `createEngineDeviceSettings(services.device)`; `recordingClock` absent until B8; `initial` from the
+   `device` = `createEngineDeviceSettings(services.device)`; `recordingClock: undefined, // B8`, one marked line in
+   `mountEngine.ts` that B8 replaces with `services.audio.clockFor(notebookId)` (seam 5); `initial` from the
    route (`?page=`) or `editor.lastView` (item 14). `Engine` members: `mount()` resolves when the first visible page
    is drawn; `destroy()` per ARCH §5 (removes its actions, releases docs so queued writes commit, releases every
    contact token, frees canvases with width = height = 0 and `ImageBitmap.close()`, registers nothing new, is
@@ -125,6 +126,9 @@ install stubs, extensions, registries and slots without editing core.
    margin; one LRU pool capped at 250 MB (w × h × 4), ≤ 4096 px a side; settled zoom rounded to 1/64, re-render about
    120 ms after settle, visible then margin, time-sliced ≤ 8 ms per frame, re-render ≤ 250 ms. `Path2D` cache
    {path, bbox, createdAt} filled through B1a `traceOutline` (Path2D is a `PathSink`), evicted on unmount or remove.
+   **Fill rule (seam 1):** every stroke draw (tiles, the wet canvas, `renderPageToCanvas`, thumbnails) builds one
+   `Path2D` from `traceOutline` and fills it once with `OUTLINE_FILL_RULE`; role `'highlighter'` is for tool 4 only
+   and every other tool is `'pen'` (B1p's pencil grain is reverse-wound holes and relies on it).
    Shared 512² highlighter scratch canvas, skipped when a tile has no highlighter strokes; composite from B1a
    `highlighterComposite` by `PageBackground.tone(page)` (`unknown` is treated as light). DPR from
    `devicePixelRatio`, re-read on change. `will-change: transform` only during gestures; verify text crispness in
@@ -220,14 +224,21 @@ install stubs, extensions, registries and slots without editing core.
     `rbush.d.ts` shim typed for the members used plus a type test (no new package). B1b ships `HitTestApi` (point and
     rect queries over rbush, then B1a `strokeTouches`), `OverlayApi`, `WetInkApi`, `CameraApi`, `PagesApi`,
     `ToolSettingsApi` (in-memory default style until `installTools` supplies one) and the `selection` topic;
-    `SelectionApi` = { `get`, `set`, `clear`, `toMeta`, `restore` } is a typed stub that always reports empty until
-    `installSelection` supplies one. Lasso, selection state, the selection bar, transforms and the transform measure
+    `SelectionApi` = { `get`, `set(selection: SelectionSnapshot)`, `clear`, `toMeta`, `restore`, `subscribe`,
+    `registerPasteSource(source: PasteSource)`, `registerTapHandler(handler: (tap: TapEvent) => boolean)` } (seam 7;
+    `PasteTarget`, `PasteSource` and `TapEvent` in `types.ts`, `at` in page pt) is a typed stub that always reports
+    empty, with both register members no-ops returning a no-op `Unsubscribe`, until `installSelection` supplies one
+    (B3s asks paste sources in registration order and calls tap handlers newest first; `true` consumes the tap).
+    Lasso, selection state, the selection bar, transforms and the transform measure
     are B3s's. **Coordinates and new members (T17, N2):** `ActionContext.point` is in client coordinates.
     `CameraApi.reveal(clientRect, { marginPx? })` pans minimally, never zooms and is instant under reduced motion;
     the visible area is `.viewport` ∩ the visual viewport. `camera.toClient(pageId, atPt)` maps a page point to
     client coordinates. `--nen-zoom` on `.world` is set at most once per frame. `PagesApi` gains `pageAt(clientPt):
     { pageId; at } | null`, `scrollToPage(pageId, { smooth? })` (smooth only without reduced motion),
-    `invalidateBackground(pageId?)` and `itemEnv(pageId): ItemEnv | null` (item 16). No new `Engine` methods.
+    `invalidateBackground(pageId?)` and `itemEnv(pageId): ItemEnv | null` (item 16), and (seam 4)
+    `excludeFromTiles(pageId, ids): Unsubscribe`, ref-counted per id: an excluded stroke or item is left out of the
+    live editor tiles until every holder has unsubscribed (thumbnails and `renderPageToCanvas` are not affected);
+    `SelectionEnv.excludeFromTiles` delegates to it (B8's ink replay uses it). No new `Engine` methods.
 16. **Registries and actions (ARCH §6.5–§6.6; ADR-0006 §5).** `createToolRegistry`, `createBackgroundRegistry`,
     `createItemKindRegistry`, `createActionRegistry` with every member named there; types include `ExportItem`,
     `ExportEnv` and `Action.icon?: string` (narrowed by U1 `isIconName`); `ActionRegistry.changed()` tells
@@ -249,7 +260,8 @@ install stubs, extensions, registries and slots without editing core.
     (composition step 3). Factories run once per engine in registration order, after the engine's own actions and
     before `mount()` resolves; `destroy()` runs in reverse order before docs are released; a throw is caught and
     logged; a late registration applies only to later engines. `EngineExtensionContext` = { `engine`, `notebookId`,
-    `tools: { activeId(), select(id): boolean }`, `actions`, `history`, `camera`, `pages`, `hit`, `overlay`, `items`,
+    `tools: { activeId(), select(id): boolean }`, `actions`, `history`, `camera`, `pages`, `hit`, `overlay`,
+    `selection` (seam 6: the installed `SelectionApi`, else the stub; B6 selects inserted images through it), `items`,
     `model`, `prefs`, `device`, `ids`, `hlc`, `clock`, `strings`, `announce` }: no `emit`, `activateTool`, `page()`
     or `pageAt()`; `tools.select` is the engine's one tool switch.
     **Item environment (T3, T18):** `ItemEnv { engine; pageId; notebookId; tone(): 'light' | 'dark' | 'unknown';
@@ -289,6 +301,10 @@ install stubs, extensions, registries and slots without editing core.
     void` }, `editor.pageIndicator` { `engine`, `notebookId`, `widthClass`, `hand` }, passed to `EditorChrome`'s
     `pageIndicator` prop, and `editor.columnFooter` { `engine`, `notebookId` }, rendered as the last child of
     `.world`. Fills read `engine.getSnapshot` / `subscribe` and run actions through `useServices().actions.invoke`.
+    **Wave-3b slots (seams 2, 3):** `editor.dockedPane` { `engine`, `notebookId` }, rendered as a flex sibling
+    directly above `.viewport` and empty until filled (B3x's zoom box), and `editor.puckAccessory` { `engine`,
+    `notebookId` }, rendered with `<Slot>` into U1's `EditorChrome` `puckAccessory` prop, fills in order (B8's
+    Focus Mode recording badge).
     **`installs.ts`:** `src/app/editor/installs.ts` runs the per-owner install blocks (B1b, B3, B3s, B4, B5, B12;
     slot fills and engine-side registrations). B1b's block holds the ballpoint registration line; B3 may move it
     into its own block (B3-15).
@@ -339,7 +355,8 @@ install stubs, extensions, registries and slots without editing core.
   edits `toolbarItems.ts` and the `EditorChrome` binding after B1b; fills `editor.toolOptionsPanel`.
 - **B3s:** fills `selection/` through `installSelection` (`SelectionEnv`, `setPointerInterceptor`, `PointerClaim`,
   `excludeFromTiles`, `renderSelection`), the `lassoFilters` device block and its `EngineStrings` block; calls
-  `ItemKind.capture?`, `prepareClone?` and `onTap?`.
+  `ItemKind.capture?`, `prepareClone?` and `onTap?`; implements `registerPasteSource` and `registerTapHandler`
+  (item 15, seam 7).
 - **B12:** `installGestures` (`GesturesEnv`, `GesturesInstall`, `PalmShield`, item 9), `palm/**`, `config.ts` and
   `config.test.ts` after B1b, the `// B12` blocks, `reclassifyAsPalm`, `view.panHold`, the `scribble` stroke-end
   filter (item 16) and its `src/ink/index.ts` export line, the `editor.overlay` HUD, 1-finger modes; never calls
@@ -350,8 +367,13 @@ install stubs, extensions, registries and slots without editing core.
   stepper (More keeps the Zoom row as the second place, 02-editor §6).
 - **B5:** the `text` engine extension, `ItemKind` dom layer with `ItemEnv` hosts (item 16), the editable router rule
   (item 7), the page group structure (item 18), `camera.reveal`, `camera.toClient`, `--nen-zoom` (item 15).
-- **B8:** `recordingClock`. **B8, Q1:** traces and `npm run bench` reuse `traces/` and the harness; Q1 reviews the
+- **B8:** `recordingClock` (the marked `// B8` line in `mountEngine.ts`, item 2, seam 5), an
+  `editor.puckAccessory` fill (item 17, seam 3), `pages.excludeFromTiles` for ink replay (item 15, seam 4) and a
+  tap handler (seam 7). **B8, Q1:** traces and `npm run bench` reuse `traces/` and the harness; Q1 reviews the
   provisional zoom constants.
+- **B1p, B3x, B6 (wave 3b):** B1p's pencil grain relies on the fill rule (item 5, seam 1); B3x's zoom box fills
+  `editor.dockedPane` (item 17, seam 2); B6 selects inserted images through `EngineExtensionContext.selection`
+  (item 16, seam 6) and registers a paste source (item 15, seam 7).
 - **B11w (wave 3a):** fills `editor.documentPill.sync`, `editor.more.statusRow` and `editor.banner` from its
   composition step 6 and sets statusStore's `syncState`; it relies on item 14's camera rule for silent renewal.
   B1b imports nothing from `src/app/sync/**`.
@@ -375,7 +397,9 @@ install stubs, extensions, registries and slots without editing core.
   background stack (newest wins, `Unsubscribe` restores the previous); `pageAt`, `reveal`, `toClient` and
   `--nen-zoom`; interceptor order and `onPointerCancel(p, 'palm')` on `reclassifyAsPalm`; `actions.changed()`;
   `edgeProtection` reaching `setEdgeDeferral` on open, on change and `'none'` on destroy; the three `null`
-  install stubs leave the engine's defaults in place.
+  install stubs leave the engine's defaults in place; the wave-3b seams (the fill rule on wet ink, tiles and
+  `renderPageToCanvas`; `excludeFromTiles` ref-counted per id; the selection stub's no-op register members; the
+  `editor.dockedPane` and `editor.puckAccessory` fills).
 - **fast-check:** camera screen↔page round-trip < 0.01 pt (PAGE-1); undo∘redo through the engine restores the doc.
 - **Invariants:** `E1` recording-context draw calls equal for wet and committed; `E2` blur, hidden and lost capture
   end strokes as cancel; `E4` above; `D4` read-only never writes.
@@ -494,3 +518,24 @@ These supersede the earlier rulings above where they differ (rulings 2, 12 and 1
     owner blocks (items 2, 14, 17, 21; `_build-common.md` "Shared files").
 20. 2026-12-07 (wave-3b drafting): `recordingClock` comes from B8 (`features/audio`, ARCH §2), not B6 (item 2,
     Seams).
+
+## Coordinator amendments (2026-12-07, wave-3b seams)
+Source: `docs/notes/server-handoff/b1b-seams-2026-12-07.md`, ruled for B1p, B3x, B6 and B8. B1b built all seven
+(`docs/notes/B1b.md`); the names below are the shipped ones.
+1. Seam 1, fill rule: every stroke draw (tiles, the wet canvas, `renderPageToCanvas`, thumbnails) fills one
+   `Path2D` from `traceOutline` once with `OUTLINE_FILL_RULE`; role `'highlighter'` is for tool 4 only (item 5).
+2. Seam 2: `SlotMap` `editor.dockedPane` { `engine`, `notebookId` }, a flex sibling directly above `.viewport`,
+   empty until filled; B3x's zoom box fills it (item 17).
+3. Seam 3: `SlotMap` `editor.puckAccessory` { `engine`, `notebookId` }, rendered with `<Slot>` into U1's
+   `EditorChrome` `puckAccessory` prop; B8's Focus Mode recording badge fills it (item 17).
+4. Seam 4: `PagesApi.excludeFromTiles(pageId, ids): Unsubscribe`, ref-counted per id, live tiles only;
+   `SelectionEnv.excludeFromTiles` delegates to it; B8's ink replay uses it (item 15).
+5. Seam 5: one marked line `recordingClock: undefined, // B8` in the `createEngine` deps of
+   `src/app/editor/mountEngine.ts`, where the shipped code builds `EngineDeps` (the seam named `EditorScreen.tsx`);
+   B8 replaces only that line with `services.audio.clockFor(notebookId)` (item 2).
+6. Seam 6: `EngineExtensionContext.selection: SelectionApi`, the installed one, else the stub (item 16).
+7. Seam 7: `SelectionApi` gains `registerPasteSource(source: PasteSource): Unsubscribe` (registration order) and
+   `registerTapHandler(handler: (tap: TapEvent) => boolean): Unsubscribe` (newest first; `true` consumes the tap),
+   with `PasteTarget`, `PasteSource` and `TapEvent` (`at` in page pt); the stub's are no-ops returning a no-op
+   `Unsubscribe` and B3s implements them. As shipped, `SelectionApi` also has `subscribe(cb)` and
+   `set(selection: SelectionSnapshot)` (item 15).

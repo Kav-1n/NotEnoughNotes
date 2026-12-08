@@ -1,11 +1,3 @@
-.shell {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-app);
-  color: var(--text-primary);
-}
-
 .header {
   padding-block-start: var(--size-edge-band);
   padding-block-end: var(--space-3);
@@ -16,6 +8,10 @@
   gap: var(--space-3);
   border-block-end: 1px solid var(--border-subtle);
   background: var(--bg-app);
+}
+
+.header[data-pinned='true'] {
+  padding-inline-start: var(--size-edge-band);
 }
 
 :root[data-width='compact'] .header {
@@ -64,18 +60,4 @@
   align-items: center;
   gap: var(--space-2);
   flex-shrink: 0;
-}
-
-.main {
-  flex: 1 1 auto;
-  padding-block: var(--space-6) var(--size-bottom-safe-min);
-  padding-inline: var(--size-edge-band);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-
-.main:focus {
-  outline: none;
 }

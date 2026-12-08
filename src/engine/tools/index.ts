@@ -12,12 +12,12 @@ import type {
   CameraApi,
   DeviceSettings,
   EngineStrings,
+  EngineToolRegistry,
   EngineTopic,
   HistoryMeta,
   HitTestApi,
   OverlayApi,
   PagesApi,
-  ToolRegistry,
   ToolSettingsApi,
   WetInkApi,
 } from '../types';
@@ -29,7 +29,7 @@ export interface InstallStatus {
 }
 
 export interface ToolsEnv {
-  readonly tools: ToolRegistry;
+  readonly tools: EngineToolRegistry;
   readonly actions: ActionRegistry;
   readonly history: NotebookHistory<HistoryMeta>;
   readonly hit: HitTestApi;

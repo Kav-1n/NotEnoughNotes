@@ -62,7 +62,10 @@
 
 *Verification shorthand:* **Vitest** = unit/integration/property test; **Playwright** = WebKit + Chromium E2E across 320–1366 pt iPad viewports; **iPad Check (H1/Q1/Q2/Q3)** = manual check on physical iPadOS 26/27 + Apple Pencil.
 
-### 5.1 Library & Organization (`LIB` — Owner: `B9`)
+### 5.1 Library & Organization (`LIB` — Owners: `B9`, `B9b`)
+
+> Amended 2026-12-07 (B9b/B11v rulings): the Smart Views half of `LIB-5` → `B9b`, at route `#/view/<id>`
+> (ADR-0002 §4).
 
 - **`LIB-1` — Nested Folders** (`P0` · `B9`): *As a user, I can nest folders freely so notes match my courses or projects.*
   - Playwright: Create folders ≥ 5 levels deep, navigate via breadcrumbs, rename, and move; circular moves are rejected with an inline error.
@@ -80,7 +83,7 @@
   - Playwright: Deleted notebooks/folders move to Trash showing days remaining (starting at 30) and leave active folders.
   - Playwright: Restore returns items to their original folder (or root if purged) with all content intact.
   - Playwright + Vitest: Permanent delete requires confirmation; clock test purges items > 30 days while keeping 29d 23h intact.
-- **`LIB-5` — Quick Note & Smart Views** (`P1` · `B9`): *As a user, I can open an instant blank note in one tap and browse auto-updating tag/date views.*
+- **`LIB-5` — Quick Note & Smart Views** (`P1` · `B9`; Smart Views `B9b`): *As a user, I can open an instant blank note in one tap and browse auto-updating tag/date views.*
   - Playwright: Quick Note (tap or `⌘N`) opens a dated blank/default-template note in ≤ 300 ms with no modal.
   - Playwright: Smart Views filter live by tag/date/starred and auto-include new matching notes.
   - Vitest: Date/tag predicates evaluate cleanly across timezones; deleting a Smart View preserves all notes.
@@ -120,9 +123,11 @@
   - Playwright: Zoom-to-content frames all strokes cleanly alongside fixed pages.
   - Playwright: PDF export scales or tiles Whiteboard content without arbitrarily slicing strokes.
 
-### 5.3 Ink, Highlighter, Erasers, Stabilizer & Colours (`INK` — Owners: `B1a`, `B1b`, `B3`, `B12`)
+### 5.3 Ink, Highlighter, Erasers, Stabilizer & Colours (`INK` — Owners: `B1a`, `B1b`, `B3`, `B3x`, `B3e`, `B12`)
 
 > Amended 2026-12-06 (A4 F8): split the retired single ink owner into `B1a` (pure ink math), `B1b` (engine), `B3` (tools and P0 E2E) and `B12` (scribble).
+> Amended 2026-12-07 (wave-3b amendments, B3x scope, X10): `INK-7` and `INK-8` move from `B3` to `B3x`; `INK-10`
+> (`P2`) moves to `B3e`, scheduled after wave 3b.
 
 `B1a` and `B1b` ship the unit and engine tests; `B3` (`INK-1`/`2`/`3`/`5`) and `B12` (`INK-6`) own completion of the P0 end-to-end tests.
 
@@ -150,11 +155,12 @@
   - Vitest + Playwright: Rapid scribble (≥ 3 reversals in 700 ms over ink) erases intersected strokes and discards the scribble; 1 Undo restores them.
   - Vitest: Cursive corpus (`m`, `w`, `t`-crosses, underlines) triggers 0 false-positive erases.
   - Playwright: Enabled by default; disabling in Settings turns it off immediately.
-- **`INK-7` — Active-Recall Tape Tool** (`P1` · `B3`): *As a student, I can mask terms with tap-to-reveal Tape strips for self-testing.*
+- **`INK-7` — Active-Recall Tape Tool** (`P1` · `B3x`): *As a student, I can mask terms with tap-to-reveal Tape
+  strips for self-testing.*
   - Playwright: Draw opaque Tape strips; finger tap toggles reveal/hide; page menu offers Reveal/Hide All.
   - Playwright: Eraser and Lasso manipulate Tape without harming underlying ink.
   - Vitest: Tape state persists cleanly in page Yjs doc.
-- **`INK-8` — Zoom Box Writing** (`P1` · `B3`): *As a writer, I can write neatly in a magnified auto-advancing strip.*
+- **`INK-8` — Zoom Box Writing** (`P1` · `B3x`): *As a writer, I can write neatly in a magnified auto-advancing strip.*
   - Playwright: Writing in docked magnified Zoom Box renders accurately inside the page target box.
   - Playwright: Reaching the right auto-advance zone shifts the target frame right; Return wraps to next line.
   - Playwright: Closing restores full canvas height.
@@ -162,7 +168,8 @@
   - Playwright: Hidden by default; displays live `rAF` Hz, coalesced/predicted counts, JS ms, pen telemetry, and tile MB.
   - Playwright: Uses `pointer-events: none` so it never intercepts input.
   - iPad Check (Q1): Verified live on real iPad without Web Inspector.
-- **`INK-10` — Sticker / Element Library** (`P2` · `B3`): *As a visual thinker, I can save grouped ink/shapes as reusable stamps.*
+- **`INK-10` — Sticker / Element Library** (`P2` · `B3e`): *As a visual thinker, I can save grouped ink/shapes as
+  reusable stamps.*
   - Playwright: Save a lassoed group into Elements and stamp an editable copy onto another notebook.
   - Playwright: Deleting an element leaves existing stamped copies intact.
   - Vitest: Element library serializes and syncs via Drive (`SYNC-2`).
@@ -243,6 +250,9 @@
 
 ### 5.9 Audio Recording & Synced Replay (`AUD` — Owner: `B8`)
 
+> Amended 2026-12-07 (wave-3b amendments, B8 A1): `AUD-3` is `P2` backlog with no owner; `B8` neither blocks nor
+> waits on `B10`.
+
 - **`AUD-1` — Crash-Safe Audio Recording** (`P0` · `B8`): *As a user, I can record while writing knowing a crash loses at most ~1 second.*
   - Playwright: Record, pause, resume, stop, rename, and delete multiple recordings per notebook.
   - Vitest + Playwright: Flushes ~1 s chunks (`timeslice = 1000 ms`) to local storage; simulated crash recovers playable audio up to ≤ 1 s before termination.
@@ -251,7 +261,8 @@
   - Vitest: Strokes written during recording store `recordingId`, `tStart` (ms), and per-point `dt`.
   - Playwright: Playback progressively highlights ink in sync with audio; offers scrubber, ±15 s skip, and speeds `0.5×`, `0.75×`, `1×`, `1.25×`, `1.5×`, `2×`.
   - Playwright: Tapping a recorded stroke seeks immediately to `max(0, tStart - 2000 ms)` (2 s lead-in).
-- **`AUD-3` — On-Device Audio Transcription** (`P2` · `B8`): *As a user, I can transcribe recordings locally so spoken words are searchable offline.*
+- **`AUD-3` — On-Device Audio Transcription** (`P2` · backlog): *As a user, I can transcribe recordings locally so
+  spoken words are searchable offline.*
   - Playwright: Opt-in local speech model transcribes stored audio in a Web Worker with zero network calls.
   - Playwright: Transcript words link to timestamps and index into `SRCH-1`.
   - Playwright: Model download/delete managed cleanly in Settings (`SET-2`).
@@ -267,7 +278,7 @@
   - Playwright (network audit): Model files come only from our own origin (never `huggingface.co`) and are runtime-cached, never precached; once cached, line segmentation, inference, and indexing emit zero network requests.
   - Vitest + Playwright: The in-house TrOCR pipeline on `onnxruntime-web` (ADR-0005 §6) runs debounced on idle in a Web Worker over changed lines only, keeping ink JS ≤ 4 ms p95.
 
-### 5.11 Google Drive Sync, Backup, Trash & Versions (`SYNC` — Owners: `B2`, `B11`, `B11w`, `B11v`)
+### 5.11 Google Drive Sync, Backup, Trash & Versions (`SYNC` — Owners: `B2`, `B11`, `B11w`, `B11v`, `B11e`)
 
 > Amended 2026-12-06 (A4 F12): `SYNC-1` requests `navigator.storage.persist()` asynchronously after first render, and again from Settings.
 > Amended 2026-12-06 (A4 additional 2): `SYNC-3` indicator states are Off, Syncing, Synced, Offline, Reconnect and Error (ADR-0004 §14).
@@ -275,6 +286,7 @@
 > Amended 2026-12-07 (B11 rulings): `SYNC-4`, `SYNC-5`, `SYNC-6` → `B11v` (versions and backups, after `B11w`).
 > Amended 2026-12-07 (B11w rulings): the `SYNC-3` "Export PDF Backups" check → `B7`; `B11w` shows its Settings
 > row only while `B7`'s exporter is registered.
+> Amended 2026-12-07 (B9b/B11v rulings): `SYNC-6` → backlog task `B11e`; `B11v` keeps `SYNC-4` and `SYNC-5`.
 
 - **`SYNC-1` — Crash-Safe Local-First Persistence** (`P0` · `B2`): *As a writer, I want every finished stroke committed locally before any network sync.*
   - Vitest (benchmark + crash injection): Finished strokes commit to IndexedDB (`ops`) in ≤ 50 ms p95 on `pointerup`; crashing at any boundary loses at most the single in-progress stroke and replays ops idempotently on restart.
@@ -299,7 +311,7 @@
   - Playwright + Vitest: `.nenbackup` exports all notebooks, folders, tags, media, and audio with integrity checksums.
   - Vitest: Importing into empty or populated libraries restores 100% cleanly without duplicating IDs.
   - Playwright: Corrupt `.nenbackup` files abort safely before mutating IndexedDB.
-- **`SYNC-6` — Optional End-to-End Encryption** (`P2` · `B11v`): *As a user, I can opt in to encrypt synced Drive files client-side with a passphrase.*
+- **`SYNC-6` — Optional End-to-End Encryption** (`P2` · `B11e`, backlog): *As a user, I can opt in to encrypt synced Drive files client-side with a passphrase.*
   - Vitest: AES-256-GCM (random IV/file, PBKDF2-SHA256 ≥ 600k) ensures zero plaintext uploads.
   - Playwright: Opt-in requires explicit acknowledgement that lost passphrases cannot be recovered.
   - Vitest: Wrong passphrase fails cleanly without corrupting local data.
@@ -531,8 +543,12 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 | **Accessibility** | `Q2` | `axe-core` (Light/Dark) + keyboard + real-iPad VoiceOver | 0 WCAG 2.2 AA violations; `#7151B8`/`#BCA5F2` contrast; ≥ 44×44 pt targets; Reduced Motion/Transparency. |
 | **Zero-Data-Loss** | `Q3` | Fake Drive v3 + fault/crash injection + `fast-check` | 0 lost strokes across ≥ 1,000 runs; ≤ 50 ms commit; ≤ 1 s audio loss; 100% convergence. |
 | **Security** | `S1` | CSP check, Playwright network audit, XSS fuzzing, license scan | 0 unexpected requests; CSP as in §7.4 (0 inline scripts, 0 `eval`); 0 XSS; 0 dependencies outside the ADR-0007 §8 licence allowlist (AGPL, GPL, LGPL, SSPL, BUSL, CC-BY-SA never); 0 paid services; 0 secrets. |
-| **Visual Craft** | `V1` | Playwright screenshots (portrait/landscape/Split View, Light/Dark) vs `visual-direction.png` | > 90% canvas (≥ 95% Focus); 0 clipping 320–1366 pt; 0 lorem UI. |
+| **Visual Craft** | `V1` | Playwright screenshots (portrait/landscape/Split View, Light/Dark) vs `visual-direction.png` | ≥ 90% canvas at 744–1366 pt, ≥ 85% below 744 pt reported honestly (`ia.md` §5), ≥ 95% Focus; 0 clipping 320–1366 pt; 0 lorem UI. |
 | **Real-iPad** | `H1` | Manual checklist on physical iPadOS 26/27 + Apple Pencil | Install, offline boot, `persist()`, Pencil telemetry/palm, vector PDF Share, Drive sync, audio replay pass. |
+
+> Amended 2026-12-08 (RT4b, V1 R8): the Visual Craft canvas share follows `docs/design/ia.md` §5 and
+> `docs/design/README.md`: ≥ 90% at `regular` and wider, ≥ 85% at `compact` and `medium` (reported honestly), ≥ 95% in
+> Focus Mode.
 
 ---
 
@@ -564,3 +580,8 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
   `B3s`'s selection bar and `B5`'s format bar (B3-6); page container `role="group"` with the ink in a
   `role="img"` "Handwriting" element and typed text beside it (T11). `PAGE-2` unchanged: no page rotation in v1
   (N7; `KNOWN_ISSUES.md`).
+- 2026-12-07 · coordinator (wave-3b amendments) · §5.3 (`INK-7`, `INK-8`, `INK-10`), §5.9 (`AUD-3`) · `INK-7`
+  and `INK-8` owned by `B3x`; `INK-10` (`P2`) by `B3e`, scheduled after wave 3b (X10); `AUD-3` is `P2` backlog
+  with no owner, and `B8` neither blocks nor waits on `B10` (B8 A1).
+- 2026-12-07 · coordinator (B9b/B11v rulings) · §5.1 (`LIB-5`), §5.11 (`SYNC-6`) · The Smart Views half of
+  `LIB-5` is `B9b`'s (route `#/view/<id>`); `SYNC-6` moves from `B11v` to the backlog task `B11e`.

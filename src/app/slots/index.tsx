@@ -46,11 +46,18 @@ export interface SlotMap {
   // region B5
   // endregion B5
   // region B9
+  'library.sync': { presentation: 'sidebarRow' | 'chipFull' | 'icon' };
   // endregion B9
   // region B11w
   // endregion B11w
   // region B12
   // endregion B12
+  // region B7
+  // endregion B7
+  // region B10
+  // endregion B10
+  // region B13
+  // endregion B13
 }
 
 export type SlotName = keyof SlotMap;

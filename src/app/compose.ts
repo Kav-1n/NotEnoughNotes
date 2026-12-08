@@ -7,11 +7,13 @@ import { type DeviceInfo, type DocBroadcast, loadDevice, type LocalStore } from 
 import { announce } from '@/ui/a11y';
 import { t } from '@/ui/strings';
 import { startLayoutObserver, startVisualViewportSync } from './layout';
-import { type pwaStatus } from './pwaEvents';
+import { bindUpdateController, createIdleGate } from './pwa'; // B14
+import { pwaStatus as sharedPwaStatus, type pwaStatus } from './pwaEvents'; // B14
 import {
   createRouter,
   getRegisteredScreen,
   listRegisteredScreens,
+  preloadScreen,
   registerScreen,
   resetScreens,
   type Router,
@@ -99,9 +101,23 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   }); // B2w
 
   // Seam [B14]: right after step 2 — create shared idle gate (`idle = createIdleGate({ scheduler, docStore, win })`)
+  const idle = createIdleGate({
+    scheduler: servicesFoundation.scheduler,
+    docStore: servicesFoundation.docStore,
+    win,
+  }); // B14
+  servicesFoundation.attachIdle(idle); // B14
   // Step 3 [B1b]: editor registries and lazy route.
   const editor = createEditorRegistries();
   // Seam [B4..B10]: step 4 — feature install(deps) descriptors & servicesFoundation.blobPins.register(...)
+  // region B6
+  // endregion B6
+  // region B7
+  // endregion B7
+  // region B8
+  // endregion B8
+  // region B10
+  // endregion B10
   // Seam [B12]: step 5 — keymap (src/app/keyboard) bound to actions + closeTopOverlay
 
   // Step 7 [B2w]: open `lib` & `prefs` docs, build ModelContext & accessors, load DeviceSettings
@@ -111,12 +127,40 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
   cleanups.push(startLayoutObserver(win));
   cleanups.push(startVisualViewportSync(win));
+  // region B13 theme
+  // endregion B13 theme
   cleanups.push(bindThemeToDocument(win.document));
 
   // Seam [B14]: after step 7 — bind update controller to pwaStatus, idle, services.docStore, and statusStore
+  cleanups.push(
+    bindUpdateController({
+      pwa: input.pwa ?? sharedPwaStatus,
+      idle,
+      docStore: services.docStore,
+      status: statusStore,
+      win,
+    }),
+  ); // B14
   // Seam [B8]: step 6 — AudioService
+  // region B8 step6
+  // endregion B8 step6
   // Seam [B11w]: step 6 — AuthProvider + SyncEngine, services.canCollect = createCanCollect(services.store), pushOnHide beside hidden flush, sync slot fills
-  // Seam [B9]: registerScreen('library', ...), router.setFolderParentLookup(...), and lazy services.storageActions.register('emptyTrash', ...)
+  // region B13 onboarding
+  // endregion B13 onboarding
+  // B9
+  cleanups.push(
+    registerScreen('library', {
+      load: () => import('@/app/library'),
+      skipLink: { targetId: 'main-content', labelKey: 'a11y.skipToNotebooks' },
+    }),
+    services.storageActions.register('emptyTrash', async () => {
+      const { emptyTrash } = await import('@/app/library/trash');
+      await emptyTrash(services);
+    }),
+  );
+
+  // Warm the Library chunk before first render so the root screen paints its heading and skip target at once.
+  await preloadScreen('library');
 
   cleanups.push(
     registerScreen('editor', {
@@ -124,6 +168,8 @@ export async function compose(input: ComposeInput): Promise<Composition> {
       skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToPage' },
     }),
   );
+  // region B13 screen
+  // endregion B13 screen
 
   // E2E-only UI-kit gallery screen registration (dead-code eliminated from production `dist/`).
   if (allowGallery && import.meta.env.MODE === 'e2e') {
@@ -137,6 +183,11 @@ export async function compose(input: ComposeInput): Promise<Composition> {
 
   // Step 8 [U1]: build router from registered screens and start it (after boot step 2 completeAuthRedirect)
   const router = createRouter(win, { allowGallery });
+  router.setFolderParentLookup((id) => {
+    const folders = services.library.accessor.folders.list();
+    const parent = folders.find((folder) => folder.id === id)?.parent;
+    return folders.some((folder) => folder.id === parent) ? (parent ?? null) : null;
+  }); // B9
   router.start();
   const initialRoute = router.current();
   if (

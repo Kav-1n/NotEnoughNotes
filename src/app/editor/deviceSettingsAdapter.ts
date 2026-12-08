@@ -47,5 +47,11 @@ export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceS
     // endregion B3
     // region B3s
     // endregion B3s
+    // region B3x
+    // endregion B3x
+    // region B7
+    // endregion B7
+    // region B10
+    // endregion B10
   };
 }

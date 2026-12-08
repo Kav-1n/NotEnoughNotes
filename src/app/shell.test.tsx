@@ -7,6 +7,7 @@ import { App } from './App';
 import { compose } from './compose';
 import { pwaStatus } from './pwaEvents';
 import { resetScreens } from './router';
+import { ServicesProvider } from './services';
 import { registerSlotFill, resetSlots, setSlotErrorHandler, Slot } from './slots';
 import { Splash } from './splash';
 import { resetStatusStore, resetToasts } from './status';
@@ -140,7 +141,11 @@ describe('src/app/slots — Deliverable 16 & Coordinator Amendment 1', () => {
         });
         return unsub;
       }, []);
-      return <App boot={{ bridge, pwa: pwaStatus, onFirstRender }} composition={composition} />;
+      return (
+        <ServicesProvider services={composition.services}>
+          <App boot={{ bridge, pwa: pwaStatus, onFirstRender }} composition={composition} />
+        </ServicesProvider>
+      );
     }
 
     render(
@@ -162,7 +167,7 @@ describe('src/app/slots — Deliverable 16 & Coordinator Amendment 1', () => {
         },
       });
     });
-    expect(screen.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'All notebooks' })).toBeTruthy();
     expect(onErr).toHaveBeenCalledTimes(1);
 
     // compose().dispose() clears every slot fill
@@ -235,11 +240,15 @@ describe('src/app/App & compose — EmptyLibrary, unregistered redirects, Settin
     const bridge = createFakeBridge();
     const composition = await compose({ bridge, pwa: pwaStatus, allowGallery: false });
 
-    render(<App boot={{ bridge, pwa: pwaStatus }} composition={composition} />);
+    render(
+      <ServicesProvider services={composition.services}>
+        <App boot={{ bridge, pwa: pwaStatus }} composition={composition} />
+      </ServicesProvider>,
+    );
 
     // Unregistered editor route redirects to #/ and renders EmptyLibrary
     expect(composition.router.current()).toEqual({ kind: 'library' });
-    expect(screen.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'All notebooks' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Skip to notebooks' })).toBeTruthy();
     expect(screen.getAllByRole('main')).toHaveLength(1);
 
@@ -305,7 +314,9 @@ describe('src/app/App & compose — EmptyLibrary, unregistered redirects, Settin
     });
 
     const { container } = render(
-      <App boot={{ bridge, pwa: pwaStatus }} composition={composition} />,
+      <ServicesProvider services={composition.services}>
+        <App boot={{ bridge, pwa: pwaStatus }} composition={composition} />
+      </ServicesProvider>,
     );
 
     const openBtn = await screen.findByRole('button', { name: 'Open Settings' });
@@ -381,7 +392,11 @@ describe('src/app/App & compose — EmptyLibrary, unregistered redirects, Settin
       ),
     });
 
-    render(<App boot={{ bridge, pwa: pwaStatus }} composition={composition} />);
+    render(
+      <ServicesProvider services={composition.services}>
+        <App boot={{ bridge, pwa: pwaStatus }} composition={composition} />
+      </ServicesProvider>,
+    );
 
     // Open Settings and confirm initial focus lands inside Settings
     act(() => {
@@ -477,7 +492,11 @@ describe('src/app/App & compose — EmptyLibrary, unregistered redirects, Settin
       skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToContent' },
     });
 
-    render(<App boot={{ bridge, pwa: pwaStatus }} composition={composition} />);
+    render(
+      <ServicesProvider services={composition.services}>
+        <App boot={{ bridge, pwa: pwaStatus }} composition={composition} />
+      </ServicesProvider>,
+    );
 
     const baseControl = await screen.findByRole('button', { name: 'Focused Base Control' });
     baseControl.focus();

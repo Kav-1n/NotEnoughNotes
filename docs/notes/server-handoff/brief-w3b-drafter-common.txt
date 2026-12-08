@@ -4,32 +4,38 @@ You are drafting a build-task spec for NotEnoughNotes ("Made by Kav1n"): an offl
 excellent Apple Pencil ink. It syncs to the user's own Google Drive. I am the coordinator. Today is 2026-12-07.
 Your task brief above names the spec or specs you write. The build itself starts later, in its own worktree.
 
-REPO
-Coordinator worktree (you run here): C:\Users\kav1n\orca\workspaces\NotEnoughNotes\chinook
-  (branch Kav1n/feat-notenoughnotes-ipad-app).
-- Merged into chinook: B0 scaffold and quality gate, B0t token generator, U1 UI kit and app shell (src/ui, src/app
-  shell, router, slots, strings catalog, platform bridge). Read U1's real code there, not only U1.md.
-- Built, in review, merged soon (read-only sibling worktrees; their code is the truth for names):
-  - B1a pure ink math: ..\b1a-ink-math (src/ink/**), note docs/notes/B1a.md there.
-  - B2 model, storage, history, scheduler: ..\b2-model-storage (src/model, src/storage, src/lib), docs/notes/B2.md.
-    Its review may still rename an exported API; the rulings will land in chinook as
-    docs/task-specs/reviews/B2-fix.md. Use B2's names; flag any you depend on heavily.
-- Being built now (partial code, do NOT rely on it; use the final specs): B2w (..\b2w-storage-wiring) and B1b
-  (..\b1b-engine).
-- Final specs, not built yet: wave 2 B9, B11, B14; wave 3a B3, B3s, B4, B5, B11w, B12. Each ends with a
-  "Coordinator rulings" section; the matching docs/notes/rulings-<ID>.md and docs/notes/amend-w3a.md explain them.
-- Design: chinook's docs/design (README.md first; screens/, components.md, ia.md, tokens.md, toolbar-rows.json,
+REPO (Linux server; updated 2026-12-07)
+Your worktree is a new child branch of the integration branch Kav1n/feat-notenoughnotes-ipad-app, under
+~/orca/workspaces/NotEnoughNotes/. Your task brief lists what has merged; `git log --oneline -20` confirms it.
+- Merged code is the truth for names: read it, not only its spec. docs/notes/<ID>.md describes each merged task.
+  At the time of writing: B0 scaffold and quality gate, B0t token generator, U1 UI kit and app shell (src/ui, the
+  src/app shell, router, slots, strings catalog, platform bridge), B1a pure ink math (src/ink), B2 model, storage,
+  history and scheduler (src/model, src/storage, src/lib), B2w storage boot and composition wiring
+  (src/app/services), B1b engine and editor (src/engine, src/app/editor) and B14 PWA shell (src/app/pwa).
+- Tasks in review or being built: do NOT rely on their partial code; use their final specs. Each spec ends with a
+  "Coordinator rulings" section; docs/notes/rulings-<ID>.md and docs/notes/amend-w3a.md explain them.
+  - B9 is in its last re-check on branch Kav-1n/b9-library and merges next. Use B9.md; you may confirm names
+    read-only with `git show Kav-1n/b9-library:<path>`, and list every mismatch with the spec in your report.
+  - B5 and B11 are being built (use their specs). B3, B3s, B4, B11w and B12 are final specs, not built yet.
+  - AM3b, an amendment pass, is rewriting parts of B1b.md, B2.md, B3.md, B3s.md, B12.md, B11w.md, B1p.md, B3x.md,
+    ADR-0006 section 5, ARCHITECTURE section 6.8, the PRD owners and KNOWN_ISSUES; it is not merged yet (its note
+    will be docs/notes/amend-w3b.md). Where your spec relies on one of those places, also read the sources AM3b
+    applies and follow them, because they win over the unamended text: docs/notes/server-handoff/
+    b1b-seams-2026-12-07.md, rulings-B1p-B3x.md, rulings-B6-B8.md, rulings-B6-I3-revised.md and
+    ruling-C1-clipboard.md (clipboard; B3s's registerPasteSource and registerTapHandler come from these).
+- Wave-3b specs already ruled (mirror their style and seams): B1p, B3x, B6 and B8, with
+  docs/notes/server-handoff/rulings-B1p-B3x.md, rulings-B6-B8.md and rulings-B6-I3-revised.md.
+- Design: docs/design (README.md first; screens/, components.md, ia.md, tokens.md, toolbar-rows.json,
   mockups/*.html).
 
 HARD RULES FOR YOU
-- Write only the spec file(s) your brief names: docs/task-specs/<ID>.md in chinook. Edit nothing else, in any
-  worktree.
-- No git commands that change state (no add, commit, stash, reset, checkout, switch, merge). Read-only git is fine.
+- Write only the spec file(s) your brief names (docs/task-specs/<ID>.md) in your own worktree. Edit nothing else.
+- Commit the spec(s) on your branch with `docs(specs): ...` messages. Never push, merge, rebase, stash or reset.
 - Do not start workers, servers, builds or test runs. Do not install packages. No logins of any kind.
-- Other agents work at the same time (other drafters in chinook's docs/task-specs/, builders and reviewers in their
-  own worktrees). Never touch their files.
-- Never use ChatGPT, Codex or GitHub Copilot.
-- PowerShell 5.1: no && or ||, no heredocs. Prefer your file-reading tool over shell commands.
+- Other agents work at the same time in their own worktrees. Never touch their files.
+- Never use ChatGPT or GitHub Copilot.
+- Linux bash. Run `. scripts/env.sh` first if you need node or npm (for example a read-only `npm view`). Prefer your
+  file-reading tool over shell commands.
 
 WHAT TO READ (stop when you have what you need, but verify every section you cite)
 - AGENTS.md.
@@ -82,9 +88,12 @@ WAVE FACTS (binding)
   must not be interrupted (export, import, recording) register an idle blocker on services.idle (B14.md).
 - Workers: created through composition's createWorker factories (A4x); worker code imports only
   features/<x>/worker.ts, ink and the worker-safe lib (ARCHITECTURE section 2 import rules).
-- E2E ports: each spec states its fixed E2E_PORT from your brief. Builders run full CI only through the machine-wide
-  queue (at most 2 full CI/E2E runs at once, user rule): scripts/ci-slot.ps1 -Port <port>, chinook path, as in
-  _build-common.md; it sets E2E_WORKERS=2.
+- E2E ports: each spec states its fixed E2E_PORT from your brief. Builders follow the owner's server CPU rules
+  (AGENTS.md Environment): heavy runs (full CI, multi-spec Playwright, coverage, repeat loops) only through the
+  main checkout's wrapper, /home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD",
+  which queues them in the shared server queue (heavy.sh, at most 2 heavy runs server-wide); changed-file checks
+  (scripts/check-changed.sh) while building; Playwright E2E_WORKERS=2 and
+  chromium-landscape unless a check needs Safari behaviour. Spec test plans name the WebKit projects they need.
 - Lint folder table (scripts/eslint-plugin-nen/index.js): bare packages are deny-by-default per folder; literal
   import() only; import.meta.glob is banned; lower layers never import app. A new package or import the table
   forbids: say who changes the table, and mark it. New dependencies must be free and open source (record the
@@ -111,9 +120,8 @@ GENERAL RULES FOR EVERY SPEC
 
 SPEC FORMAT (mirror the house style of B4.md, B5.md and B11w.md)
 - Title line `# <ID> — <name>`.
-- Bullet header: Agent/model; Worktree (`..\<name>`, new child branch `Kav1n/<name>` of
-  Kav1n/feat-notenoughnotes-ipad-app); Reviewer and review file (`reviews/<ID>-review.md`); E2E port; Date;
-  Depends on; Blocks.
+- Bullet header: Agent/model; Worktree (`<name>`, a new child branch of Kav1n/feat-notenoughnotes-ipad-app);
+  Reviewer and review file (`reviews/<ID>-review.md`); E2E port; Date; Depends on; Blocks.
 - Then this line: "Read `docs/task-specs/_build-common.md` and `docs/task-specs/_feature-common.md` first. Their
   rules apply in full."
 - Sections:
