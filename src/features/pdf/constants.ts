@@ -40,6 +40,16 @@ export const DARK_LUMINANCE = 0.4;
 /** How long an unused `PDFDocumentProxy` stays open before `loadingTask.destroy()`. */
 export const DOC_IDLE_GRACE_MS = 30_000;
 
+/** A finger tap this close to a link rectangle (page pt) still follows it. */
+export const LINK_SLOP_PT = 2;
+/** Pages whose link rectangles stay cached. */
+export const LINK_CACHE_MAX = 200;
+/** Outline nodes read per document (deeper or later nodes are dropped). */
+export const OUTLINE_MAX_NODES = 2000;
+export const OUTLINE_MAX_DEPTH = 16;
+/** How long the editor overlay waits for camera changes to settle before it measures pages again. */
+export const WINDOW_THROTTLE_MS = 100;
+
 /** `derived` store kind for extracted PDF text (`PdfTextPage` v1, R3). */
 export const PDF_TEXT_KIND = 'pdfText';
 /** Broadcast channel B7 posts `{ type: 'pdfText', blobHash, pageIndex }` on after each commit (R3). */
