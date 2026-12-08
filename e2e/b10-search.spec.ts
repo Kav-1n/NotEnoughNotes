@@ -3,7 +3,10 @@
  *
  * - [SRCH-1] Library search over titles, tags, typed text and PDF text: grouped rows, filter counts, one announcement
  *   per result change, and a row that opens its page with the Find bar on the hit. The Find bar itself: ⌘F,
- *   highlights, ⌘G and ⇧⌘G, announcements, highlights that follow zoom, and Escape (`@layout`, so Split View too).
+ *   highlights, a first match brought out from under the bar, ⌘G and ⇧⌘G, announcements, boxes that stay on their
+ *   words at 50 %, 100 % and 400 % and after a scroll, and Escape. The `@layout` cases run at 1180, 1366, 1024, 507
+ *   and 320 pt (two rows there): the Find bar, the result states (hits, indexing, partial, empty) with the opt-in
+ *   banner, and the Convert offer, each in both themes.
  * - [SRCH-2] The handwriting model is opt-in. No model, ORT or recognition-worker byte loads before the user asks.
  *   The download shows progress, Cancel stores nothing, every file comes from our own origin, Remove deletes it all,
  *   and once cached, recognition sends no request, offline included.
@@ -15,8 +18,11 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expectNoAxeViolations } from './support/axe.ts';
 import { editorViewport, openNotebook, strokeCount } from './support/editor.ts';
+import { expectGeometryPass } from './support/geometry.ts';
 import { wordBytes } from './support/handwriting.ts';
+import { setColorScheme, settleTransitions } from './support/media.ts';
 import { invokeAction, selectionSnapshot } from './support/selection.ts';
 import { shot } from './support/shot.ts';
 import { insertBoxAt, selectTextTool } from './support/text.ts';
@@ -79,7 +85,18 @@ const REBUILD_HINT =
 /** The R7 `{size}` the UI shows (the download total in whole MB). */
 const SIZE = `${String(Math.round(TOTAL_BYTES / 1e6))} MB`;
 const MODEL_PROJECTS = ['chromium-landscape', 'webkit-landscape'];
-const FIND_PROJECTS = ['chromium-landscape', 'webkit-split'];
+/** The `@layout` widths: 1180 (Chromium), 1366, 1024, 507 (Split View) and 320 (Slide Over). */
+const LAYOUT_PROJECTS = [
+  'chromium-landscape',
+  'webkit-pro13',
+  'webkit-1024',
+  'webkit-split',
+  'webkit-slim',
+];
+/** The engine's Ctrl+wheel zoom per wheel pixel (`WHEEL_ZOOM_FACTOR`, src/engine/camera/constants.ts). */
+const WHEEL_ZOOM_FACTOR = 0.01;
+/** Below this width the app is compact (`BREAKPOINT_PX.medium`) and a popover shows as a bottom sheet. */
+const COMPACT_BELOW_PX = 507;
 const PDF_FIXTURE: unknown = JSON.parse(
   readFileSync(path.join(ROOT, 'e2e', 'fixtures', 'search', 'pdf-text-page.json'), 'utf8'),
 );
@@ -92,6 +109,11 @@ const MODEL_FILE_RE = /\/(?:models|ort)\//;
 const ORT_FILE_RE = /\/ort-wasm[^/?#]*\.(?:wasm|mjs)(?:[?#]|$)/;
 const LIBRARY_ANNOUNCE = /matches? found|^No matches for/;
 const FIND_ANNOUNCE = /^\d+ of \d+$|^0 matches$/;
+/** The light papers' own lavender and amber (`--ink-lavender`, `--ink-ochre`), in either theme. */
+const FRAME_ON_LIGHT_PAPER = 'rgb(113, 81, 184)';
+const BORDER_ON_LIGHT_PAPER = 'rgb(141, 89, 0)';
+/** The light papers' graphite (`--ink-graphite`, 7.81:1 on white), in either theme. */
+const GRAPHITE_ON_LIGHT_PAPER = 'rgb(84, 79, 102)';
 
 // A trace records every response body, so each 83 MB model download would be copied out of the browser and into
 // the report. Playwright allows `trace` only at file level (it forces a new worker), so the whole file goes without.
@@ -630,26 +652,184 @@ function findPageCount(page: Page, notebookId: string, text: string): Promise<nu
   );
 }
 
-/** One Ctrl+wheel zoom-in step around `centre` (the engine's wheel path). */
-async function wheelZoomIn(page: Page, centre: { x: number; y: number }): Promise<void> {
-  await page.locator('.viewport').evaluate((el, p) => {
-    interface Dom {
-      WheelEvent: new (type: string, init: object) => object;
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** One wheel event on the canvas at `at` (the engine's wheel path): with Ctrl it zooms around `at`, else it scrolls. */
+async function wheelAt(
+  page: Page,
+  at: Point,
+  init: { readonly ctrlKey: boolean; readonly deltaY: number },
+): Promise<void> {
+  await page.locator('.viewport').evaluate(
+    (el, p) => {
+      interface Dom {
+        WheelEvent: new (type: string, init: object) => object;
+      }
+      const g = globalThis as unknown as Dom;
+      const target = el as unknown as { dispatchEvent(event: object): boolean };
+      target.dispatchEvent(
+        new g.WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          ctrlKey: p.ctrlKey,
+          deltaY: p.deltaY,
+          clientX: p.x,
+          clientY: p.y,
+        }),
+      );
+    },
+    { x: at.x, y: at.y, ctrlKey: init.ctrlKey, deltaY: init.deltaY },
+  );
+}
+
+/** Zooms to `target` around `at` in one Ctrl+wheel step (`zoom × exp(−deltaY × 0.01)`) and waits for the camera. */
+async function zoomTo(page: Page, target: number, at: Point): Promise<void> {
+  const from = (await editorViewport(page))?.zoom;
+  if (from === undefined) throw new Error('No viewport');
+  const deltaY = -Math.log(target / from) / WHEEL_ZOOM_FACTOR;
+  await wheelAt(page, at, { ctrlKey: true, deltaY });
+  await expect
+    .poll(async () => Math.abs(((await editorViewport(page))?.zoom ?? 0) / target - 1))
+    .toBeLessThan(0.02);
+}
+
+/** How far the current match's top sits below the Find bar's bottom edge (negative: under the bar or above it). */
+async function clearanceBelowBar(page: Page): Promise<number> {
+  const [hit, bar] = await Promise.all([
+    currentHit(page).boundingBox(),
+    findBar(page).boundingBox(),
+  ]);
+  return hit && bar ? hit.y - (bar.y + bar.height) : Number.NEGATIVE_INFINITY;
+}
+
+/**
+ * How far the visible Find boxes sit from the text they mark, in CSS px: each box against the nearest occurrence of
+ * `word` in the page's text (a DOM `Range` over the same text nodes), the largest edge gap, worst box first. Infinite
+ * when no box shows.
+ */
+function findBoxOffset(page: Page, word: string): Promise<number> {
+  return page.evaluate((needle) => {
+    interface RectLike {
+      readonly left: number;
+      readonly top: number;
+      readonly right: number;
+      readonly bottom: number;
+      readonly width: number;
+      readonly height: number;
     }
-    const g = globalThis as unknown as Dom;
-    const target = el as unknown as { dispatchEvent(event: object): boolean };
-    target.dispatchEvent(
-      new g.WheelEvent('wheel', {
-        bubbles: true,
-        cancelable: true,
-        ctrlKey: true,
-        deltaY: -240,
-        clientX: p.x,
-        clientY: p.y,
+    interface TextNodeLike {
+      readonly data: string;
+    }
+    interface Dom {
+      readonly document: {
+        querySelectorAll(selector: string): Iterable<{ getBoundingClientRect(): RectLike }>;
+        createTreeWalker(root: unknown, whatToShow: number): { nextNode(): TextNodeLike | null };
+        createRange(): {
+          setStart(node: TextNodeLike, offset: number): void;
+          setEnd(node: TextNodeLike, offset: number): void;
+          getBoundingClientRect(): RectLike;
+        };
+      };
+    }
+    const { document } = globalThis as unknown as Dom;
+    const words: RectLike[] = [];
+    for (const root of document.querySelectorAll('.viewport [data-text-root]')) {
+      const walker = document.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        for (let at = node.data.indexOf(needle); at >= 0; at = node.data.indexOf(needle, at + 1)) {
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + needle.length);
+          const rect = range.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) words.push(rect);
+        }
+      }
+    }
+    let worst = 0;
+    let boxes = 0;
+    for (const el of document.querySelectorAll('[data-find-hit="true"]:not([hidden])')) {
+      const box = el.getBoundingClientRect();
+      boxes += 1;
+      let nearest = Number.POSITIVE_INFINITY;
+      for (const w of words) {
+        nearest = Math.min(
+          nearest,
+          Math.max(
+            Math.abs(box.left - w.left),
+            Math.abs(box.top - w.top),
+            Math.abs(box.right - w.right),
+            Math.abs(box.bottom - w.bottom),
+          ),
+        );
+      }
+      worst = Math.max(worst, nearest);
+    }
+    return boxes === 0 ? Number.POSITIVE_INFINITY : worst;
+  }, word);
+}
+
+/** Every visible control inside `scope` is at least 44 × 44 CSS px (the geometry gate's rule, for one surface). */
+async function expectTargets(scope: Locator): Promise<void> {
+  const controls = scope.locator('button, a[href], input, textarea, [role="radio"]');
+  const sizes: string[] = [];
+  for (const control of await controls.all()) {
+    if (!(await control.isVisible())) continue;
+    const box = await control.boundingBox();
+    if (box && (box.width < 43.5 || box.height < 43.5)) {
+      const name = (await control.getAttribute('aria-label')) ?? (await control.innerText());
+      sizes.push(`${name.trim()} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`);
+    }
+  }
+  expect(sizes).toEqual([]);
+}
+
+/** The page does not scroll sideways. */
+async function expectNoOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      innerWidth: number;
+      document: { documentElement: { scrollWidth: number } };
+    };
+    return g.document.documentElement.scrollWidth - g.innerWidth;
+  });
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+/** Every filter segment holds its whole label inside its padding, and no two segments overlap. */
+async function expectFiltersFit(page: Page): Promise<void> {
+  const segments = await page
+    .getByRole('radiogroup', { name: 'Show matches from' })
+    .getByRole('radio')
+    .evaluateAll((els) =>
+      els.map((el) => {
+        const box = el as unknown as {
+          textContent: string | null;
+          scrollWidth: number;
+          clientWidth: number;
+          getBoundingClientRect(): { left: number; right: number };
+        };
+        const rect = box.getBoundingClientRect();
+        return {
+          label: (box.textContent ?? '').trim(),
+          spill: box.scrollWidth - box.clientWidth,
+          left: rect.left,
+          right: rect.right,
+        };
       }),
     );
-  }, centre);
-  await page.waitForTimeout(150);
+  expect(segments).toHaveLength(4);
+  const problems: string[] = [];
+  for (const [i, segment] of segments.entries()) {
+    if (segment.spill > 1) problems.push(`"${segment.label}" spills ${String(segment.spill)}px`);
+    const before = segments[i - 1];
+    if (before && segment.left < before.right - 0.5) {
+      problems.push(`"${segment.label}" overlaps "${before.label}"`);
+    }
+  }
+  expect(problems).toEqual([]);
 }
 
 function onlyOn(testInfo: TestInfo, projects: readonly string[]): void {
@@ -673,10 +853,58 @@ const hits = (page: Page): Locator => page.locator('[data-find-hit="true"]:not([
 const currentHit = (page: Page): Locator =>
   page.locator('[data-find-hit="true"][data-current="true"]:not([hidden])');
 const sheet = (page: Page): Locator => page.getByRole('dialog', { name: 'Convert to text' });
+const selectionBar = (page: Page): Locator =>
+  page.getByRole('toolbar', { name: 'Selection actions' });
 const convertButton = (page: Page): Locator =>
-  page
-    .getByRole('toolbar', { name: 'Selection actions' })
-    .getByRole('button', { name: 'Convert to text' });
+  selectionBar(page).getByRole('button', { name: 'Convert to text' });
+
+/** Axe in the light theme, then in the dark one with a screenshot, then back to light. */
+async function axeBothThemes(page: Page, testInfo: TestInfo, darkShot: string): Promise<void> {
+  await expectNoAxeViolations(page);
+  await setColorScheme(page, 'dark');
+  await expectNoAxeViolations(page);
+  await shot(page, testInfo, darkShot);
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
+}
+
+/** Sets or clears the app's Reduce Transparency hook (`applyTheme`'s root attribute). */
+async function setReduceTransparency(page: Page, on: boolean): Promise<void> {
+  await page.evaluate((value) => {
+    const root = (
+      globalThis as unknown as {
+        document: {
+          documentElement: {
+            setAttribute(name: string, value: string): void;
+            removeAttribute(name: string): void;
+          };
+        };
+      }
+    ).document.documentElement;
+    if (value) root.setAttribute('data-reduce-transparency', 'true');
+    else root.removeAttribute('data-reduce-transparency');
+  }, on);
+}
+
+/** The Convert sheet shows whole (nothing in it scrolls) and covers no part of the selection bar. */
+async function expectSheetWhole(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      sheet(page).evaluate((el) => {
+        const box = el as unknown as { scrollHeight: number; clientHeight: number };
+        return box.scrollHeight - box.clientHeight;
+      }),
+    )
+    .toBeLessThanOrEqual(1);
+  const own = await sheet(page).boundingBox();
+  const bar = await selectionBar(page).boundingBox();
+  if (!own || !bar) throw new Error('No Convert sheet or selection bar');
+  // Above or below the bar, never over it.
+  expect(
+    Math.max(bar.y - (own.y + own.height), own.y - (bar.y + bar.height)),
+  ).toBeGreaterThanOrEqual(0);
+}
+
 const rowLink = (page: Page, notebookId: string, pageId?: string): Locator => {
   const href =
     pageId === undefined
@@ -711,6 +939,7 @@ test('[SRCH-1] Library search groups title, tag, typed and PDF hits, filters the
   await expect(filter(page, 'Notebooks (2)')).toBeVisible();
   await expect(filter(page, 'Typed & PDF (2)')).toBeVisible();
   await expect(filter(page, 'Handwriting (0)')).toBeVisible();
+  await expectFiltersFit(page);
   await expect(group(page, 'notebooks').getByRole('listitem')).toHaveCount(2);
   await expect(group(page, 'textPdf').getByRole('listitem')).toHaveCount(2);
   await expect(group(page, 'handwriting')).toHaveCount(0);
@@ -752,6 +981,7 @@ test('[SRCH-1] Library search groups title, tag, typed and PDF hits, filters the
   await shot(page, testInfo, 'library-filter-typed-pdf');
   await filter(page, 'All (4)').click();
   await expect(filter(page, 'All (4)')).toHaveAttribute('aria-checked', 'true');
+  await axeBothThemes(page, testInfo, 'library-results-dark');
 
   await typed.click();
   await expect(page).toHaveURL(
@@ -764,19 +994,22 @@ test('[SRCH-1] Library search groups title, tag, typed and PDF hits, filters the
   await shot(page, testInfo, 'library-reveal');
 });
 
-test('[SRCH-1] the Find bar highlights matches, steps with ⌘G and ⇧⌘G, follows zoom and closes on Escape @layout', async ({
+test('[SRCH-1] the Find bar highlights matches, steps with ⌘G and ⇧⌘G, follows zoom and scrolling and closes on Escape @layout', async ({
   page,
 }, testInfo) => {
-  onlyOn(testInfo, FIND_PROJECTS);
+  onlyOn(testInfo, LAYOUT_PROJECTS);
   const { notebookId } = await openNotebook(page);
   await selectTextTool(page);
-  await insertBoxAt(page, 120, 200);
+  // Low enough to read below the two-row compact bar where the page cannot scroll (320 and 507 pt wide).
+  await insertBoxAt(page, 120, 320);
   await commitText(page, 'alpha beta alpha gamma alpha');
   await waitForB10(page);
   // Settle the index before the bar opens: the bar's own find supersedes a test find.
   await expect
     .poll(() => findPageCount(page, notebookId, 'alpha'), { timeout: 60_000 })
     .toBeGreaterThanOrEqual(1);
+  // Where the page scrolls, move the line up under the toolbar and the bar's band: the first match must come out.
+  await wheelAt(page, { x: 120, y: 320 }, { ctrlKey: false, deltaY: 220 });
 
   const mod = await keymapMod(page);
   await recordAnnouncements(page);
@@ -788,9 +1021,52 @@ test('[SRCH-1] the Find bar highlights matches, steps with ⌘G and ⇧⌘G, fol
   await expect(hits(page)).toHaveCount(3);
   await expect(currentHit(page)).toHaveCount(1);
   await expect(currentHit(page)).toHaveAttribute('data-source', 'typed');
+  // The first match reads below the bar (the band above the bar's bottom edge counts as covered).
+  await expect.poll(() => clearanceBelowBar(page)).toBeGreaterThanOrEqual(0);
+  // The wash takes its page's paper and blends under the ink like the highlighters (tokens.md §2.4: multiply on the
+  // light papers), so the matched text stays dark.
+  await expect(currentHit(page)).toHaveAttribute('data-paper', /^(white|ivory|lavenderMist)$/);
+  await expect(currentHit(page)).toHaveCSS('mix-blend-mode', 'multiply');
   await page.waitForTimeout(1000);
   expect(await announcements(page, FIND_ANNOUNCE)).toEqual(['1 of 3']);
   await shot(page, testInfo, 'find-bar');
+  // 44 pt targets, no sideways scroll, nothing in the edge band or the window controls' corner, at every width.
+  await expectGeometryPass(page);
+  await expectTargets(findBar(page));
+  // The current match's 2.2 px frame (an engine may snap it to device pixels) in the paper's own lavender.
+  await expect(currentHit(page)).toHaveCSS('outline-style', 'solid');
+  const frame = Number.parseFloat(
+    await currentHit(page).evaluate(
+      (el) =>
+        (
+          globalThis as unknown as { getComputedStyle(e: unknown): { outlineWidth: string } }
+        ).getComputedStyle(el).outlineWidth,
+    ),
+  );
+  expect(frame).toBeGreaterThanOrEqual(2);
+  expect(frame).toBeLessThanOrEqual(2.5);
+  await expect(currentHit(page)).toHaveCSS('outline-color', FRAME_ON_LIGHT_PAPER);
+  await expect(currentHit(page)).toHaveCSS('border-top-color', BORDER_ON_LIGHT_PAPER);
+  // The boxes never take a touch or a Pencil stroke.
+  await expect(currentHit(page)).toHaveCSS('pointer-events', 'none');
+  await expect(page.locator('[data-find-highlights="true"]')).toHaveCSS('pointer-events', 'none');
+  await expectNoAxeViolations(page);
+  // The page keeps its paper in the dark theme, and so do the boxes: the frame stays the paper's lavender (5.88:1 on
+  // white), not the dark theme's (2.14:1 on white).
+  await setColorScheme(page, 'dark');
+  await expect(currentHit(page)).toHaveAttribute('data-paper', /^(white|ivory|lavenderMist)$/);
+  await expect(currentHit(page)).toHaveCSS('mix-blend-mode', 'multiply');
+  await expect(currentHit(page)).toHaveCSS('outline-color', FRAME_ON_LIGHT_PAPER);
+  await expect(currentHit(page)).toHaveCSS('border-top-color', BORDER_ON_LIGHT_PAPER);
+  await expectNoAxeViolations(page);
+  await shot(page, testInfo, 'find-bar-dark');
+  await setColorScheme(page, 'light');
+  // Reduce Transparency: a solid bar without blur.
+  await setReduceTransparency(page, true);
+  await expect(findBar(page)).toHaveCSS('backdrop-filter', 'none');
+  await setReduceTransparency(page, false);
+  await expect(findBar(page)).not.toHaveCSS('backdrop-filter', 'none');
+  await settleTransitions(page);
 
   // `find.next` / `find.prev` run in editable fields, so they step while the input has focus.
   await page.keyboard.press(`${mod}+g`);
@@ -801,31 +1077,138 @@ test('[SRCH-1] the Find bar highlights matches, steps with ⌘G and ⇧⌘G, fol
     .poll(() => announcements(page, FIND_ANNOUNCE))
     .toEqual(['1 of 3', '2 of 3', '1 of 3']);
 
-  const box0 = await currentHit(page).boundingBox();
-  const vp0 = await editorViewport(page);
-  if (!box0 || !vp0) throw new Error('No current hit or viewport');
-  const centre = { x: box0.x + box0.width / 2, y: box0.y + box0.height / 2 };
-  for (let i = 0; i < 20; i += 1) {
-    const vp = await editorViewport(page);
-    if (vp && vp.zoom > vp0.zoom * 1.3) break;
-    await wheelZoomIn(page, centre);
+  // The boxes stay on their words at 50 %, 100 % and 400 % and after a scroll (a slow WebKit frame can lag one
+  // reading, hence the polls). Each zoom centres on the current match, so it stays on screen.
+  for (const zoom of [0.5, 1, 4]) {
+    const box = await currentHit(page).boundingBox();
+    if (!box) throw new Error('No current hit');
+    await zoomTo(page, zoom, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    await expect.poll(() => findBoxOffset(page, 'alpha')).toBeLessThanOrEqual(1);
+    if (zoom === 0.5) await shot(page, testInfo, 'find-zoomed-out');
   }
-  expect((await editorViewport(page))?.zoom ?? 0).toBeGreaterThan(vp0.zoom * 1.3);
-  // The highlight scales with the camera (a slow WebKit frame can lag one reading, hence the poll).
+  const top = (await editorViewport(page))?.topPt ?? 0;
+  // Then a plain scroll that brings the match to the middle of the area below the bar.
+  const box4 = await currentHit(page).boundingBox();
+  const bar4 = await findBar(page).boundingBox();
+  if (!box4 || !bar4) throw new Error('No current hit or no bar');
+  const middle = (bar4.y + bar4.height + (page.viewportSize()?.height ?? 0)) / 2;
+  const toMiddle = box4.y + box4.height / 2 - middle;
+  await wheelAt(
+    page,
+    { x: box4.x, y: box4.y },
+    { ctrlKey: false, deltaY: Math.abs(toMiddle) < 20 ? 40 : toMiddle },
+  );
   await expect
-    .poll(async () => {
-      const vp = await editorViewport(page);
-      const box = await currentHit(page).boundingBox();
-      if (!vp || !box) return Number.POSITIVE_INFINITY;
-      return Math.abs(box.width / box0.width / (vp.zoom / vp0.zoom) - 1);
-    })
-    .toBeLessThan(0.15);
+    .poll(async () => Math.abs(((await editorViewport(page))?.topPt ?? 0) - top))
+    .toBeGreaterThan(0.5);
+  await expect.poll(() => findBoxOffset(page, 'alpha')).toBeLessThanOrEqual(1);
+  await expect.poll(() => clearanceBelowBar(page)).toBeGreaterThanOrEqual(0);
   await shot(page, testInfo, 'find-zoomed');
 
   await findInput(page).press('Escape');
   await expect(findBar(page)).toBeHidden();
   await expect(hits(page)).toHaveCount(0);
   await shot(page, testInfo, 'find-closed');
+});
+
+test('[SRCH-1] @layout results, the indexing note, partial and empty states and the opt-in banner fit every width and pass axe in both themes', async ({
+  page,
+}, testInfo) => {
+  onlyOn(testInfo, LAYOUT_PROJECTS);
+  await page.goto('./#/');
+  await waitForB10(page);
+  await seedLibrary(page);
+  // Settle the index first, so each state below is the resting one.
+  await expect
+    .poll(() => searchCounts(page, 'photosynthesis'), { timeout: 60_000 })
+    .toEqual({ all: 3, notebooks: 2, textPdf: 1, handwriting: 0 });
+
+  // Hits (a title, a tag and a PDF text hit) and, with no model yet, the opt-in banner. Every filter segment shows
+  // its whole label: the filter row scrolls sideways inside itself where they don't fit, and the page never does.
+  await page.goto('./#/?q=photosynthesis');
+  await expect(filter(page, 'All (3)')).toHaveAttribute('aria-checked', 'true');
+  await expect(group(page, 'notebooks').getByRole('listitem')).toHaveCount(2);
+  await expect(group(page, 'textPdf').getByRole('listitem')).toHaveCount(1);
+  await expect(banner(page).getByRole('button', { name: `Download (${SIZE})` })).toBeVisible();
+  await expect(page.getByText('Updating search index…')).toBeHidden({ timeout: 30_000 });
+  await expectGeometryPass(page);
+  await expectFiltersFit(page);
+  await shot(page, testInfo, 'layout-results');
+  await axeBothThemes(page, testInfo, 'layout-results-dark');
+  // The page number on a hit's paper thumbnail is in the paper's graphite in both themes, since the paper stays white
+  // (the dark theme's secondary text is 1.92:1 on it). Axe can't judge text over a background image, so this does.
+  const thumbNumber = group(page, 'textPdf').locator('a > span[aria-hidden="true"] > bdi');
+  await expect(thumbNumber).toHaveText('2');
+  await expect(thumbNumber).toHaveCSS('color', GRAPHITE_ON_LIGHT_PAPER);
+  await setColorScheme(page, 'dark');
+  await expect(thumbNumber).toHaveCSS('color', GRAPHITE_ON_LIGHT_PAPER);
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
+
+  // A library change re-indexes, and the results say so while it runs.
+  await page.evaluate(async () => {
+    const hooks = (globalThis as unknown as B10Window).__nen.services;
+    if (!hooks) throw new Error('Missing services hooks');
+    await hooks.seedNotebook({ title: 'Photosynthesis field notes', pages: 1, strokesPerPage: 0 });
+  });
+  await expect(page.getByText('Updating search index…')).toBeVisible();
+  await shot(page, testInfo, 'layout-indexing');
+  await expectNoAxeViolations(page);
+  await expect(filter(page, 'All (4)')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Updating search index…')).toBeHidden({ timeout: 30_000 });
+
+  // Partial: no result has every word.
+  await page.goto('./#/?q=photosynthesis%20qzxjv');
+  await expect(
+    page.getByText('No result has every word. Showing partial matches.', { exact: true }),
+  ).toBeVisible();
+  await expectGeometryPass(page);
+  await expectFiltersFit(page);
+  await shot(page, testInfo, 'layout-partial');
+  await axeBothThemes(page, testInfo, 'layout-partial-dark');
+
+  // Empty: nothing matches, and the hint says handwriting needs the model.
+  await page.goto('./#/?q=qzxjv');
+  await expect(page.getByText('No matches for "qzxjv"')).toBeVisible();
+  await expect(
+    page.getByText('Download the handwriting model to include handwritten notes in search.'),
+  ).toBeVisible();
+  await expectGeometryPass(page);
+  await shot(page, testInfo, 'layout-empty');
+  await axeBothThemes(page, testInfo, 'layout-empty-dark');
+});
+
+test('[SEL-3] @layout the Convert offer fits every width and passes axe in both themes', async ({
+  page,
+}, testInfo) => {
+  onlyOn(testInfo, LAYOUT_PROJECTS);
+  await page.goto('./');
+  await waitForB10(page);
+  const field = await seedWriting(page, 'Field notes', 'world');
+  await openSeeded(page, field.notebookId, field.strokes);
+  await selectAllInk(page, field.strokes);
+  await convertButton(page).click();
+  const dialog = sheet(page);
+  await expect(dialog.locator('[data-view="needsModel"]')).toBeVisible();
+  await settleTransitions(page);
+  // A popover beside the selection from 507 pt up, a bottom sheet below (U1 Popover): whole either way.
+  if ((page.viewportSize()?.width ?? 0) >= COMPACT_BELOW_PX) await expectSheetWhole(page);
+  for (const part of [
+    dialog.getByText(
+      'Convert to text uses the on-device English handwriting model. Download it once to continue.',
+    ),
+    dialog.getByRole('button', { name: `Download (${SIZE})` }),
+    dialog.getByRole('button', { name: 'Cancel', exact: true }),
+  ]) {
+    await expect(part).toBeInViewport({ ratio: 1 });
+  }
+  await expectNoOverflow(page);
+  await expectTargets(dialog);
+  await shot(page, testInfo, 'layout-convert');
+  await axeBothThemes(page, testInfo, 'layout-convert-dark');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await strokeCount(page)).toBe(field.strokes);
 });
 
 test('[SRCH-2] [SEL-3] no model, ORT or recognition-worker byte loads before opt-in', async ({
@@ -851,7 +1234,10 @@ test('[SRCH-2] [SEL-3] no model, ORT or recognition-worker byte loads before opt
     ),
   ).toBeVisible();
   await expect(banner(page).getByRole('button', { name: `Download (${SIZE})` })).toBeVisible();
+  // The seeded notebook's indexing settles first, so the screenshot shows the resting state.
+  await expect(page.getByText('Updating search index…')).toBeHidden({ timeout: 30_000 });
   await shot(page, testInfo, 'library-opt-in');
+  await axeBothThemes(page, testInfo, 'library-opt-in-dark');
 
   await openSeeded(page, field.notebookId, field.strokes);
   await selectAllInk(page, field.strokes);
@@ -864,7 +1250,9 @@ test('[SRCH-2] [SEL-3] no model, ORT or recognition-worker byte loads before opt
     ),
   ).toBeVisible();
   await expect(dialog.getByRole('button', { name: `Download (${SIZE})` })).toBeVisible();
+  await expectSheetWhole(page);
   await shot(page, testInfo, 'convert-needs-model');
+  await axeBothThemes(page, testInfo, 'convert-needs-model-dark');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(await strokeCount(page)).toBe(field.strokes);
@@ -946,7 +1334,9 @@ test.describe('with the model files', () => {
         type: 'cancel-held-request',
         description: first ? `${first.url} (service worker: ${String(first.sw)})` : 'none',
       });
+      await expectSheetWhole(page);
       await shot(page, testInfo, 'convert-downloading');
+      await axeBothThemes(page, testInfo, 'convert-downloading-dark');
 
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(dialog).toBeHidden();
@@ -1209,7 +1599,9 @@ test.describe('with the model files', () => {
       const preview = dialog.getByRole('textbox', { name: 'Recognized text' });
       await expect(preview).toBeVisible({ timeout: 120_000 });
       await expect(preview).toHaveValue(/world/i);
+      await expectSheetWhole(page);
       await shot(page, testInfo, 'convert-preview');
+      await axeBothThemes(page, testInfo, 'convert-preview-dark');
       const recognized = (await preview.inputValue()).trim();
 
       await recordAnnouncements(page);
