@@ -16,12 +16,13 @@ every other value (including `false`) and `normaliseStyle` copies both, so `enco
 decoder (D3) hold. There is no new codec version, shape kind, trailing field, `CURRENT_SCHEMA.pg` bump, B2 migration,
 dependency or renderer change.
 
-The tests pin the three promises of ruling 4 and ruling 3: the 16 records a pre-C6a build wrote (each tool, each shape
-kind, audio, simulated pressure) decode and re-encode byte for byte; the frozen pre-C6a reader (`legacyDecode`)
-refuses every record with bit 7 or 8 as `unknown-flags` and a legacy Yjs peer never rewrites one; from C6a the
-renderers draw a bit-7 or bit-8 stroke exactly as before (solid, unfilled) and every edit path keeps both bits.
-The gate checks (typecheck, lint, Vitest, build, `check:dist`, `check:bundle`) pass; the results, the queued coverage
-run and the bundle numbers are in §5.
+The tests pin rulings 3 and 4: the 16 records a pre-C6a build wrote (each tool, each shape kind, audio, simulated
+pressure) decode and re-encode byte for byte; the frozen pre-C6a reader (`legacyDecode`) refuses every record with
+bit 7 or 8 as `unknown-flags` and a legacy Yjs peer never rewrites one; from C6a the renderers draw a bit-7 or bit-8
+stroke exactly as before (solid, unfilled) and every edit path keeps both bits. The gate checks (typecheck, lint,
+Vitest, build, `check:dist`, `check:bundle`) pass, the library entry is 2 B smaller and the editor chunk 123 B larger
+(gzip). The one queued coverage run passed all 499 tests with `src/ink` and `src/model` above their thresholds; it
+exits 1 only for folders a filtered run never loads (§5).
 
 ## 2. Files changed
 
@@ -39,7 +40,7 @@ run and the bundle numbers are in §5.
   rules in the doc comments.
 - `src/ink/stroke.ts` (`assertValidStroke`, after the style checks): `style.filled must be true or absent` and
   `style.dotted must be true or absent`. The style is read through an `unknown`-typed view, so `false`, `0`, `1`,
-  `'true'`, `null`, `{}` and `[]` from untyped callers (storage, sync, settings) are refused too.
+  `'true'`, `null`, `{}` and `[]` from an untyped path (a style parsed from JSON, say) are refused too.
 - `src/ink/builder.ts` (end of `normaliseStyle`'s object): copies both keys when present, as given.
   `createOutlineBuilder` runs `assertValidStroke` on the normalised start style, so a bad value throws before the
   first sample.
@@ -139,10 +140,10 @@ server at load 18–28.
 |---|---|
 | `RESERVED_FLAGS` back to `0xffff & ~0x7f` | 9 failures across `codec.test.ts` and `compat.test.ts` |
 | The encoder's `filled` line removed | 6 failures in `compat.test.ts` |
-| Selection recolour drops `filled` | only the recolour test fails |
-| Selection re-weight drops `dotted` | only the re-weight test fails |
-| `bakeTransform` drops both keys | the similarity, shear, paste and duplicate tests fail |
-| Precise-erase pieces drop both keys | only the precise-erase test fails |
+| Selection recolour (`src/engine/selection/ops.ts`) sets `filled: undefined` | only the recolour test fails |
+| Selection re-weight (`ops.ts`) sets `dotted: undefined` | only the re-weight test fails |
+| `bakeTransform` (`src/ink/transform.ts`) drops both keys | the similarity, shear, paste and duplicate tests fail |
+| Precise-erase pieces (`src/ink/erase.ts`) drop both keys | only the precise-erase test fails |
 | The decoder's `dotted` line removed | both `strokeFlags.test.ts` tests fail |
 
 ### Gate (ruling 9), on the code at `9cb0d26`
@@ -154,8 +155,8 @@ server at load 18–28.
 | `timeout 1800 nice -n 10 npx vitest run src/ink src/engine/selection/styleBits.test.ts src/model/strokeFlags.test.ts --maxWorkers=2` | 18 files, 350 tests passed, 52.3 s |
 | `npx prettier --check` on the 10 changed source files | all formatted |
 | `timeout 1800 npm run build` | passed (4 s) |
-| `npm run check:dist` | passed (308 files checked; CSP verified in `index.html`) |
-| `npm run check:bundle` | passed (library entry 188.9 KB of 200 KB, editor chunk 183.6 KB of 250 KB, precache 6.04 MB of 12 MB) |
+| `timeout 600 npm run check:dist` | passed (308 files checked; CSP verified in `index.html`) |
+| `timeout 600 npm run check:bundle` | passed (library entry 188.9 KB of 200 KB, editor chunk 183.6 KB of 250 KB, precache 6.04 MB of 12 MB) |
 
 **Bundle,** in gzip bytes from `checkBundleBudgets('dist')` (`scripts/check-bundle.ts`); the base is a build of
 `ebf92fd` in this worktree:
@@ -171,7 +172,27 @@ gzip noise from the renamed chunk hashes.
 
 ### Queued coverage run (ruling 8)
 
-PENDING
+`ci-slot.sh -p 5937 -r "$PWD" -l <scratch log> -c 'timeout 2700 npx vitest run --coverage src/ink src/model
+src/engine/selection'`, once: queued at 20:58:40 UTC as ticket 173, ran in slot 1 from 21:14:19 to 21:18:34 UTC.
+
+- **Tests:** 28 files, 499 tests, all passed; Vitest duration 252.8 s.
+- **Exit 1, from the thresholds of folders this run does not exercise.** `coverage.include` in `vitest.config.ts`
+  spans all of `src/`, so a filtered run reports `src/storage`, `src/sync`, `src/features`, `src/app` and
+  `src/platform` at 0%, `src/lib` at 10.8% and `src/ui` at 2.1% of lines, and `src/engine/**` as a whole at 16.5%
+  (only `engine/selection` ran). The `src/ink/**` and `src/model/**` thresholds passed (no error for either). The
+  merge train's full CI is the check for every folder.
+
+| Folder (lines / branches threshold) | Lines | Branches |
+|---|---|---|
+| `src/ink/**` (85 / 80) | 98.75% (3,077 / 3,116) | 82.32% (2,012 / 2,444) |
+| `src/model/**` (85 / 80) | 90.79% (2,307 / 2,541) | 80.43% (1,611 / 2,003) |
+| `src/engine/selection/**` (engine's 75 / 65) | 86.94% (1,098 / 1,263) | 75.80% (636 / 839) |
+
+The folder figures are aggregated from `coverage/coverage-final.json` (lines counted by statement start, as Istanbul
+does). Touched files: `src/ink/codec/index.ts` 99.46% lines and 90.76% branches (the one uncovered line, 230, is
+B1a's unreachable `catch`), `src/ink/stroke.ts` 100% and 95.06%, `src/ink/builder.ts` 100% and 92.03%,
+`src/ink/types.ts` 100%. Every C6a branch ran both ways: the encoder's two `=== true` tests, the decoder's two
+conditional spreads, both halves of the two `assertValidStroke` checks and the builder's two copies.
 
 ## 6. ADR-0003 §3 amendment (ruling 6; the coordinator applies it, C6a did not edit the ADR)
 
@@ -189,8 +210,8 @@ bit needs its own forward-compatible slice (a reader that keeps and draws it pla
 ## 7. Open issues and follow-ups
 
 - **Elements (B3e) is not in this base** (ruling 3). When B3e merges, add an Elements case to
-  `src/engine/selection/styleBits.test.ts`: save a selection holding a filled, dotted stroke as an element, insert
-  it, and check both bits on the inserted copies.
+  `src/engine/selection/styleBits.test.ts`: a filled, dotted stroke saved into an element and inserted again keeps
+  both bits on every inserted copy.
 - **Tool settings rebuild the style field by field** and would drop the keys: `parseStrokeStyle` in
   `src/engine/tools/toolsState.ts` (lines 156–158) and the style patch in `src/engine/tools/settings.ts` (lines
   189–190) build `{ color, width, stabiliser, dashed, nibAngle }`. No tool sets `filled` or `dotted` in C6a, so
