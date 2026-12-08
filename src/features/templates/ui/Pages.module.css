@@ -76,18 +76,30 @@
 .endCardWrap {
   display: flex;
   justify-content: center;
+  width: 100%;
+}
+
+.endCardScale {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: clamp(
+    min(280px, calc(100vw - var(--space-8))),
+    calc(100% * var(--nen-zoom, 1)),
+    min(596px, calc(100vw - var(--space-8)))
+  );
   padding-block-start: var(--space-6);
-  padding-inline: var(--space-4);
+  transform: scale(calc(1 / var(--nen-zoom, 1)));
+  transform-origin: top center;
 }
 
 .endCard {
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
   width: 100%;
-  max-width: 596px;
   min-height: 88px;
   padding: var(--space-4);
   border: 1.5px dashed var(--border-control);

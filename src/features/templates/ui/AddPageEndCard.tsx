@@ -43,13 +43,15 @@ export function AddPageEndCard({ engine }: AddPageEndCardProps): JSX.Element | n
 
   return (
     <div className={styles.endCardWrap} data-testid="add-page-end-card">
-      <div className={styles.endCard}>
-        <Button variant="primary" icon="file-plus" onClick={handleAddPage}>
-          {t('editor.addPageEndCard')}
-        </Button>
-        <Button variant="secondary" icon="notebook" onClick={handleChooseTemplate}>
-          {t('editor.chooseTemplate')}
-        </Button>
+      <div className={styles.endCardScale}>
+        <div className={styles.endCard} data-end-card-surface="">
+          <Button variant="primary" icon="file-plus" onClick={handleAddPage}>
+            {t('editor.addPageEndCard')}
+          </Button>
+          <Button variant="secondary" icon="notebook" onClick={handleChooseTemplate}>
+            {t('editor.chooseTemplate')}
+          </Button>
+        </div>
       </div>
     </div>
   );

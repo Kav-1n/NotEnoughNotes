@@ -835,3 +835,294 @@ test('[PAGE-1][PAGE-2] responsive geometry 320..1366 pt without setViewportSize,
     }
   }
 });
+
+test('[PAGE-2] AddPageEndCard keeps physical size, 44pt hits, font size and geometry across viewports and zoom range @layout', async ({
+  browser,
+}, testInfo) => {
+  test.slow();
+
+  interface EndCardMetrics {
+    readonly cardLeft: number;
+    readonly cardRight: number;
+    readonly cardTop: number;
+    readonly cardBottom: number;
+    readonly addBtn: {
+      readonly width: number;
+      readonly height: number;
+      readonly effectiveFontSize: number;
+    };
+    readonly templateBtn: {
+      readonly width: number;
+      readonly height: number;
+      readonly effectiveFontSize: number;
+    };
+  }
+
+  const readEndCardMetrics = async (
+    targetPage: Awaited<ReturnType<BrowserContext['newPage']>>,
+  ): Promise<EndCardMetrics> => {
+    const card = targetPage.getByTestId('add-page-end-card');
+    await expect(card).toBeVisible();
+    return card.evaluate((raw) => {
+      interface ElLike {
+        readonly offsetHeight: number;
+        getBoundingClientRect(): DomRect;
+        querySelector(sel: string): ElLike | null;
+        querySelectorAll(sel: string): Iterable<ElLike>;
+        readonly textContent: string | null;
+      }
+      const win = globalThis as unknown as {
+        getComputedStyle(el: ElLike): { readonly fontSize: string };
+      };
+      const root = raw as unknown as ElLike;
+      const buttons = [...root.querySelectorAll('button')];
+      const addEl = buttons[0];
+      const tplEl = buttons[1];
+      if (!addEl || !tplEl) {
+        throw new Error(`Expected 2 buttons in AddPageEndCard, found ${String(buttons.length)}`);
+      }
+      const cardEl = (root.querySelector('[data-end-card-surface]') ??
+        addEl.getBoundingClientRect()) as ElLike;
+      const cardRect =
+        typeof cardEl.getBoundingClientRect === 'function'
+          ? cardEl.getBoundingClientRect()
+          : root.getBoundingClientRect();
+      const measureBtn = (el: ElLike) => {
+        const r = el.getBoundingClientRect();
+        const computedFs = Number.parseFloat(win.getComputedStyle(el).fontSize);
+        const scaleY = el.offsetHeight > 0 ? r.height / el.offsetHeight : 1;
+        return {
+          width: r.width,
+          height: r.height,
+          effectiveFontSize: computedFs * scaleY,
+        };
+      };
+      return {
+        cardLeft: cardRect.left,
+        cardRight: cardRect.right,
+        cardTop: cardRect.top,
+        cardBottom: cardRect.bottom,
+        addBtn: measureBtn(addEl),
+        templateBtn: measureBtn(tplEl),
+      };
+    });
+  };
+
+  const scrollCanvasToBottom = async (
+    targetPage: Awaited<ReturnType<BrowserContext['newPage']>>,
+  ): Promise<void> => {
+    await targetPage.locator('.viewport').evaluate((raw) => {
+      const el = raw as unknown as DomEl;
+      const rect = el.getBoundingClientRect();
+      const WheelEventCtor = (
+        globalThis as unknown as {
+          WheelEvent: new (
+            type: string,
+            init: {
+              bubbles?: boolean;
+              cancelable?: boolean;
+              deltaY?: number;
+              clientX?: number;
+              clientY?: number;
+            },
+          ) => unknown;
+        }
+      ).WheelEvent;
+      for (let i = 0; i < 6; i++) {
+        el.dispatchEvent(
+          new WheelEventCtor('wheel', {
+            bubbles: true,
+            cancelable: true,
+            deltaY: 1200,
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + rect.height / 2,
+          }),
+        );
+      }
+    });
+    await targetPage.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const win = globalThis as unknown as {
+            requestAnimationFrame(cb: () => void): void;
+          };
+          win.requestAnimationFrame(() => {
+            win.requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        }),
+    );
+  };
+
+  const setZoomByWheel = async (
+    targetPage: Awaited<ReturnType<BrowserContext['newPage']>>,
+    targetZoom: number | 'min',
+  ): Promise<number> => {
+    const readLiveZoom = async () =>
+      targetPage.locator('.viewport .world').evaluate((raw) => {
+        const el = raw as unknown as {
+          style: { getPropertyValue(name: string): string };
+        };
+        const v = Number.parseFloat(el.style.getPropertyValue('--nen-zoom'));
+        return Number.isFinite(v) && v > 0 ? v : 1;
+      });
+    const cur = await readLiveZoom();
+    const deltaY = targetZoom === 'min' ? 600 : -Math.log(targetZoom / cur) / 0.01;
+    await targetPage.locator('.viewport').evaluate((raw, dy) => {
+      const el = raw as unknown as DomEl;
+      const rect = el.getBoundingClientRect();
+      const WheelEventCtor = (
+        globalThis as unknown as {
+          WheelEvent: new (
+            type: string,
+            init: {
+              bubbles?: boolean;
+              cancelable?: boolean;
+              ctrlKey?: boolean;
+              deltaY?: number;
+              clientX?: number;
+              clientY?: number;
+            },
+          ) => unknown;
+        }
+      ).WheelEvent;
+      el.dispatchEvent(
+        new WheelEventCtor('wheel', {
+          bubbles: true,
+          cancelable: true,
+          ctrlKey: true,
+          deltaY: dy,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+    }, deltaY);
+    await expect
+      .poll(async () => {
+        const z = await readLiveZoom();
+        return targetZoom === 'min' ? z <= 0.26 : Math.abs(z - targetZoom) <= 0.1;
+      })
+      .toBe(true);
+    return readLiveZoom();
+  };
+
+  const assertCardHealthy = async (
+    targetPage: Awaited<ReturnType<BrowserContext['newPage']>>,
+    vw: number,
+    vh: number,
+    baselineFontSize: number,
+    label: string,
+  ): Promise<void> => {
+    const m = await readEndCardMetrics(targetPage);
+    expect(m.addBtn.width, `${label}: Add new page width`).toBeGreaterThanOrEqual(43.5);
+    expect(m.addBtn.height, `${label}: Add new page height`).toBeGreaterThanOrEqual(43.5);
+    expect(m.templateBtn.width, `${label}: Choose template width`).toBeGreaterThanOrEqual(43.5);
+    expect(m.templateBtn.height, `${label}: Choose template height`).toBeGreaterThanOrEqual(43.5);
+    expect(m.cardLeft, `${label}: card left >= 0`).toBeGreaterThanOrEqual(-0.5);
+    expect(m.cardRight, `${label}: card right <= vw`).toBeLessThanOrEqual(vw + 0.5);
+    expect(m.cardBottom, `${label}: card bottom <= vh`).toBeLessThanOrEqual(vh + 0.5);
+    expect(
+      Math.abs(m.addBtn.effectiveFontSize - baselineFontSize),
+      `${label}: Add new page font size (${m.addBtn.effectiveFontSize.toFixed(2)}) vs zoom-1 (${baselineFontSize.toFixed(2)})`,
+    ).toBeLessThanOrEqual(0.6);
+    expect(
+      Math.abs(m.templateBtn.effectiveFontSize - baselineFontSize),
+      `${label}: Choose template font size (${m.templateBtn.effectiveFontSize.toFixed(2)}) vs zoom-1 (${baselineFontSize.toFixed(2)})`,
+    ).toBeLessThanOrEqual(0.6);
+    await expectGeometryPass(targetPage);
+  };
+
+  // Establish zoom-1 baseline font size at 1366x1024
+  let baselineFontSize: number;
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1366, height: 1024 },
+      colorScheme: 'light',
+    });
+    const ctxPage = await context.newPage();
+    try {
+      await openEditor(ctxPage, 1);
+      await setZoomByWheel(ctxPage, 1);
+      await scrollCanvasToBottom(ctxPage);
+      const base = await readEndCardMetrics(ctxPage);
+      baselineFontSize = base.addBtn.effectiveFontSize;
+      expect(baselineFontSize).toBeGreaterThanOrEqual(13);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 1. Check all 4 target viewports at fit-width on a 1-page notebook
+  const viewports = [
+    {
+      name: '320',
+      width: 320,
+      height: 900,
+      scheme: 'light' as const,
+      shotName: 'end-card-320-light',
+    },
+    { name: '507', width: 507, height: 900, scheme: 'light' as const, shotName: null },
+    {
+      name: '744',
+      width: 744,
+      height: 1133,
+      scheme: 'dark' as const,
+      shotName: 'end-card-744-dark',
+    },
+    {
+      name: '1366',
+      width: 1366,
+      height: 1024,
+      scheme: 'light' as const,
+      shotName: 'end-card-1366-light',
+    },
+  ] as const;
+
+  for (const vp of viewports) {
+    const context = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      colorScheme: vp.scheme,
+    });
+    const ctxPage = await context.newPage();
+    try {
+      await openEditor(ctxPage, 1);
+      await scrollCanvasToBottom(ctxPage);
+      await assertCardHealthy(ctxPage, vp.width, vp.height, baselineFontSize, `fit-${vp.name}`);
+      if (vp.shotName) {
+        if (vp.name === '320') {
+          // Focus the primary button so the shot also confirms crisp, unclipped focus rings
+          await ctxPage.getByTestId('add-page-end-card').getByRole('button').first().focus();
+        }
+        await shot(ctxPage, testInfo, vp.shotName);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 2. Check minimum zoom and 2x zoom (scrolled to the bottom)
+  {
+    const context = await browser.newContext({
+      viewport: { width: 744, height: 1133 },
+      colorScheme: 'light',
+    });
+    const ctxPage = await context.newPage();
+    try {
+      await openEditor(ctxPage, 1);
+
+      const minZoomVal = await setZoomByWheel(ctxPage, 'min');
+      expect(minZoomVal).toBeLessThanOrEqual(0.26);
+      await scrollCanvasToBottom(ctxPage);
+      await assertCardHealthy(ctxPage, 744, 1133, baselineFontSize, 'min-zoom-744');
+      await shot(ctxPage, testInfo, 'end-card-min-zoom');
+
+      const zoom2Val = await setZoomByWheel(ctxPage, 2);
+      expect(zoom2Val).toBeGreaterThanOrEqual(1.9);
+      await scrollCanvasToBottom(ctxPage);
+      await assertCardHealthy(ctxPage, 744, 1133, baselineFontSize, 'zoom-2x-744');
+    } finally {
+      await context.close();
+    }
+  }
+});
