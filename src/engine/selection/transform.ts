@@ -239,6 +239,7 @@ export function startTransformClaim(
   );
   const cleanup = (): void => {
     done = true;
+    ctrl.setActiveCancel(null);
     unexclude?.();
     unexclude = null;
     if (image !== null) URL.revokeObjectURL(image);
@@ -246,14 +247,19 @@ export function startTransformClaim(
     ctrl.setPreview(null);
     ctrl.setPhase('idle');
   };
+  ctrl.setActiveCancel(() => {
+    if (!done) cleanup();
+  });
   return {
     onPointerMove(q) {
+      if (done) return;
       const r = dragMatrix(handle, bounds, start, q.at);
       matrix = r.matrix;
       angleDeg = r.angleDeg;
       publish();
     },
     onPointerUp(q) {
+      if (done) return;
       const r = dragMatrix(handle, bounds, start, q.at);
       const final = r.matrix;
       cleanup();
@@ -263,7 +269,7 @@ export function startTransformClaim(
       }
     },
     onPointerCancel() {
-      cleanup();
+      if (!done) cleanup();
     },
   };
 }

@@ -66,6 +66,10 @@ export interface SelectionController {
   /** The install's env, bound by `installSelection` so engine extensions can share it. */
   bindEnv(env: SelectionEnv): void;
   env(): SelectionEnv | null;
+  /** The running claim's abort, set when a claim starts and cleared when it ends (Escape cancels through it). */
+  setActiveCancel(fn: (() => void) | null): void;
+  /** Aborts the running claim, if any; true when one was aborted. */
+  cancelActive(): boolean;
   setAnnouncer(fn: (message: string) => void): void;
   announce(message: string): void;
   tapHandlers(): readonly ((tap: TapEvent) => boolean)[];
@@ -103,6 +107,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
   let snapshot: SelectionSnapshot = EMPTY;
   let bound: SelectionEnv | null = null;
   let announcer: (message: string) => void = () => undefined;
+  let activeCancel: (() => void) | null = null;
 
   const compute = (): SelectionSnapshot => {
     const { pageId } = input;
@@ -296,6 +301,18 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       bound = e;
     },
     env: () => bound,
+    setActiveCancel: (fn) => {
+      activeCancel = fn;
+    },
+    cancelActive: () => {
+      const fn = activeCancel;
+      if (fn === null) {
+        return false;
+      }
+      activeCancel = null;
+      fn();
+      return true;
+    },
     setAnnouncer: (fn) => {
       announcer = fn;
     },

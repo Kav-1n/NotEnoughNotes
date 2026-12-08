@@ -158,13 +158,19 @@ export function startShapeClaim(
   const strokeId = sel.strokeIds[0];
   let last: NodeMove | null = null;
   ctrl.setPhase('shape');
+  let ended = false;
   const finish = (): void => {
+    ended = true;
+    ctrl.setActiveCancel(null);
     ctrl.setShapeDraft(null);
     ctrl.setPhase('idle');
   };
+  ctrl.setActiveCancel(() => {
+    if (!ended) finish();
+  });
   return {
     onPointerMove(p: ToolPointer) {
-      if (shape === null) {
+      if (shape === null || ended) {
         return;
       }
       last = moveNode(shape, index, p.at);
@@ -172,6 +178,7 @@ export function startShapeClaim(
       env.overlay.request();
     },
     onPointerUp() {
+      if (ended) return;
       const move = last;
       finish();
       if (move === null || pageId === null || strokeId === undefined) {
@@ -192,7 +199,7 @@ export function startShapeClaim(
       ctrl.refresh();
     },
     onPointerCancel() {
-      finish();
+      if (!ended) finish();
     },
   };
 }

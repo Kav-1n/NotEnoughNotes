@@ -117,9 +117,14 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
     id: 'selection.cancel',
     group: 'edit',
     title: s.cancelLabel,
-    enabled: () => ctrl.phase() !== 'idle',
+    enabled: () => {
+      const ph = ctrl.phase();
+      return ph === 'lasso' || ph === 'transform' || ph === 'shape' || ph === 'moveHere';
+    },
     run: () => {
-      ctrl.setPhase('idle');
+      if (!ctrl.cancelActive()) {
+        ctrl.setPhase('idle');
+      }
     },
   });
   add({

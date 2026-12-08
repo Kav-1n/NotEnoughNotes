@@ -63,17 +63,29 @@ export function startLassoClaim(
   session.before = ctrl.api.toMeta();
   ctrl.setPhase('lasso');
   env.overlay.request();
+  let ended = false;
   const finish = (): void => {
+    ended = true;
+    ctrl.setActiveCancel(null);
     session.pageId = null;
     session.path = [];
     env.overlay.request();
   };
+  const abort = (): void => {
+    if (ended) return;
+    finish();
+    ctrl.setPhase('idle');
+    ctrl.api.restore(session.before);
+  };
+  ctrl.setActiveCancel(abort);
   return {
     onPointerMove(q) {
+      if (ended) return;
       session.path.push({ x: q.at.x, y: q.at.y });
       env.overlay.request();
     },
     onPointerUp(q) {
+      if (ended) return;
       session.path.push({ x: q.at.x, y: q.at.y });
       const path = session.path;
       const pageId = session.pageId ?? q.pageId;
@@ -92,9 +104,7 @@ export function startLassoClaim(
       }
     },
     onPointerCancel(_q: ToolPointer, _reason: CancelReason) {
-      finish();
-      ctrl.setPhase('idle');
-      ctrl.api.restore(session.before);
+      abort();
     },
   };
 }
