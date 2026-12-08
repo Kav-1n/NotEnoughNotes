@@ -18,6 +18,7 @@ import {
   type SyncDiagnosticEntry,
   type SyncDiagnostics,
 } from './diagnostics';
+import type { SyncE2eHookDeps, SyncEventLog } from './e2eHooks';
 import { createEditorActivity } from './editorActivity';
 import { readGoogleClientId, readRedirectUri } from './env';
 import { createSyncEventHandler } from './events';
@@ -65,6 +66,12 @@ export const AUTH_READY_WAIT_MS = 1000;
 
 const NO_WORK: RenewalWork = { pendingChanges: 0, pendingFiles: 0, lastSyncAt: null };
 
+/** E2E builds only: the `window.__nen.sync` hook and its event log (`./e2eHooks`). */
+interface SyncE2e {
+  readonly events: SyncEventLog;
+  readonly install: (deps: SyncE2eHookDeps) => () => void;
+}
+
 function localOnly(diagnostics: SyncDiagnostics): SyncComposition {
   return {
     auth: null,
@@ -111,6 +118,14 @@ export async function composeSync(
     return localOnly(diagnostics);
   }
 
+  let e2e: SyncE2e | null = null;
+  if (import.meta.env.MODE === 'e2e') {
+    // Loaded before the engine exists, so the hook's log sees every event; absent from dist/.
+    const hooks = await import('./e2eHooks');
+    e2e = { events: hooks.createSyncEventLog(), install: hooks.installSyncE2eHook };
+  }
+  const e2eEvents = e2e?.events ?? null;
+
   const t = options.t ?? translate;
   const bridge = options.bridge ?? services.bridge;
   const { clock } = services;
@@ -151,6 +166,14 @@ export async function composeSync(
     docStore: services.docStore,
     session: services.session,
   });
+  const handleEvent = createSyncEventHandler({
+    library: () => services.library.accessor,
+    restore: (notebookId) => restoreTrashedNotebook(services, notebookId),
+    untitled: t('library.untitled'),
+    onDiagnostic: (code) => {
+      diagnostics.record('app', code);
+    },
+  });
   const channel = platform.openStatusChannel();
   const sync = createSyncEngine({
     store: services.store,
@@ -180,14 +203,10 @@ export async function composeSync(
       recovered: (title) => t('library.recoveredNotebookTitle', { title }),
       orphan: () => t('library.recoveredOrphanTitle'),
     },
-    onEvent: createSyncEventHandler({
-      library: () => services.library.accessor,
-      restore: (notebookId) => restoreTrashedNotebook(services, notebookId),
-      untitled: t('library.untitled'),
-      onDiagnostic: (code) => {
-        diagnostics.record('app', code);
-      },
-    }),
+    onEvent: (event) => {
+      e2eEvents?.record(event);
+      handleEvent(event);
+    },
     onDiagnostic: (code, detail) => {
       diagnostics.record('engine', code, detail);
     },
@@ -217,6 +236,17 @@ export async function composeSync(
 
   services.auth = auth;
   services.sync = sync;
+  const uninstallE2e =
+    e2e === null
+      ? null
+      : e2e.install({
+          auth,
+          sync,
+          store: services.store,
+          now: () => clock.now(),
+          events: e2e.events,
+          diagnostics,
+        });
 
   let unbindPushOnHide: (() => void) | null = null;
   const unbindPush = (): void => {
@@ -230,6 +260,7 @@ export async function composeSync(
 
   const dispose = (): Promise<void> => {
     disposing ??= (async () => {
+      uninstallE2e?.();
       uninstallUi?.();
       uninstallUi = null;
       unbindPush();
