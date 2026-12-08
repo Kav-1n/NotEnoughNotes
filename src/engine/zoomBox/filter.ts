@@ -1,10 +1,10 @@
 /**
- * Non-consuming `zoomBoxAdvance` stroke-end filter (INK-8; B3x item 12).
+ * Non-consuming `zoomBoxAdvance` stroke-end filter (INK-8; B3x item 12, ruling 7).
  *
  * Registered in `installs.ts` AFTER B12's `scribble` filter, so consumed scribble strokes never
  * reach it. Always returns `false` (never consumes a stroke). When the Zoom Box is open,
- * auto-advance is on, and the stroke ends in the right auto-advance zone, schedules a frame
- * advance right after the stroke commits, never during an active contact.
+ * auto-advance is on, and the stroke ends in the right auto-advance zone, schedules a coalesced
+ * frame advance on the controller (which waits until contacts end if any contact is still active).
  */
 import type { StrokeEndCandidate, StrokeFilterFactory } from '../types';
 import { zoomBoxControllerFor } from './controller';
@@ -27,13 +27,7 @@ export const createZoomBoxAdvanceFilter: StrokeFilterFactory = (ctx) => {
       if (!shouldAutoAdvance(c.bounds, snap.frame)) {
         return false;
       }
-      queueMicrotask(() => {
-        if (destroyed) return;
-        const live = ctrl.snapshot();
-        if (live.open && live.autoAdvance && !live.inContact && live.pageId === c.pageId) {
-          ctrl.advance();
-        }
-      });
+      ctrl.scheduleAutoAdvance(c.pageId);
       return false;
     },
     destroy() {

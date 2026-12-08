@@ -398,6 +398,8 @@ export const editorStrings = {
   'editor.zoomBoxClose': 'Close zoom box',
   // src: docs/task-specs/B3x.md §16
   'editor.zoomBoxNewLine': 'New line',
+  // src: docs/task-specs/reviews/B3x-fix.md ruling 17
+  'editor.zoomBoxPreviousLine': 'Previous line',
   // src: docs/task-specs/B3x.md §16
   'editor.zoomBoxBack': 'Move frame left',
   // src: docs/task-specs/B3x.md §16

@@ -613,6 +613,7 @@ export interface EngineStrings {
   readonly tapeHidden?: string;
   readonly zoomBox?: string;
   readonly zoomBoxNewLine?: string;
+  readonly zoomBoxPreviousLine?: string;
   readonly zoomBoxBack?: string;
   readonly zoomBoxAdvance?: string;
   // endregion B3x

@@ -87,6 +87,7 @@ export function engineStrings(translate: typeof t): EngineStrings {
     tapeHidden: translate('editor.tapeHidden'),
     zoomBox: translate('editor.zoomBox'),
     zoomBoxNewLine: translate('editor.zoomBoxNewLine'),
+    zoomBoxPreviousLine: translate('editor.zoomBoxPreviousLine'),
     zoomBoxBack: translate('editor.zoomBoxBack'),
     zoomBoxAdvance: translate('editor.zoomBoxAdvance'),
     // endregion B3x

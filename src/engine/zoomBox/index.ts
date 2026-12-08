@@ -6,7 +6,6 @@ export {
   ZOOM_BOX_MAG_STEP,
   ZOOM_BOX_MAX_MAG,
   ZOOM_BOX_MIN_MAG,
-  ZOOM_BOX_PANE_HEIGHT_PX,
   cameraForFrame,
   clampMagnification,
   frameFromCamera,
@@ -14,6 +13,7 @@ export {
   shouldAutoAdvance,
   stepFrameHorizontal,
   stepFrameNewLine,
+  stepFramePreviousLine,
   type PageExtent,
   type Size2D,
   type ZoomBounds,
@@ -21,8 +21,17 @@ export {
 export {
   createZoomBoxController,
   zoomBoxControllerFor,
+  type ContactSource,
   type ZoomBoxController,
+  type ZoomBoxControllerOptions,
   type ZoomBoxSnapshot,
 } from './controller';
 export { createZoomBoxAdvanceFilter, ZOOM_BOX_FILTER_ID } from './filter';
-export { createZoomBoxExtension } from './extension';
+export { createZoomBoxExtension, type ZoomBoxExtensionOptions } from './extension';
+export {
+  createOverviewRenderer,
+  type OverviewDeadline,
+  type OverviewRenderJob,
+  type OverviewRenderer,
+  type OverviewStrokeChange,
+} from './overviewRenderer';

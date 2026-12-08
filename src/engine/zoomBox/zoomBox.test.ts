@@ -310,4 +310,84 @@ describe('[INK-8] zoomBoxAdvance filter and extension actions', () => {
     ext.destroy();
     env.cleanup();
   });
+
+  it('ruling 4: zoomBox.newLine keyboard source is disabled when a widget has focus, enabled on body/section/toolbar', () => {
+    const env = makeFakeEnv([makePage('p1')], {
+      pageId: 'p1',
+      xPt: 0,
+      topPt: 0,
+      zoom: 1,
+      fitWidth: true,
+    });
+    const ext = createZoomBoxExtension(env.ctx);
+    void env.actions.invoke('zoomBox.toggle', { screen: 'editor', source: 'toolbar' });
+    const nl = env.actions.get('zoomBox.newLine');
+    const kb = { screen: 'editor', source: 'keyboard' } as const;
+    const tb = { screen: 'editor', source: 'toolbar' } as const;
+
+    const btn = document.createElement('button');
+    const link = document.createElement('a');
+    link.href = '#';
+    const sw = document.createElement('div');
+    sw.setAttribute('role', 'switch');
+    sw.tabIndex = 0;
+    const section = document.createElement('section');
+    section.tabIndex = -1;
+    document.body.append(btn, link, sw, section);
+
+    btn.focus();
+    expect(nl?.enabled(kb)).toBe(false);
+    expect(nl?.enabled(tb)).toBe(true);
+
+    link.focus();
+    expect(nl?.enabled(kb)).toBe(false);
+
+    sw.focus();
+    expect(nl?.enabled(kb)).toBe(false);
+
+    section.focus();
+    expect(nl?.enabled(kb)).toBe(true);
+
+    btn.remove();
+    link.remove();
+    sw.remove();
+    section.remove();
+    ext.destroy();
+    env.cleanup();
+  });
+
+  it('ruling 7 (P7): a resting palm pointerdown on the overlay parent does not block auto-advance', async () => {
+    const env = makeFakeEnv([makePage('p1')], {
+      pageId: 'p1',
+      xPt: 0,
+      topPt: 0,
+      zoom: 1,
+      fitWidth: true,
+    });
+    const ext = createZoomBoxExtension(env.ctx);
+    const filter = createZoomBoxAdvanceFilter({
+      engine: env.engine,
+    } as unknown as Parameters<typeof createZoomBoxAdvanceFilter>[0]);
+
+    void env.actions.invoke('zoomBox.toggle', { screen: 'editor', source: 'toolbar' });
+    const xBefore = env.getCamera().xPt ?? 0;
+
+    // Simulate a rejected palm pointerdown on the overlay parent (scheduler never receives a contact token)
+    const palmEvent = new Event('pointerdown', { bubbles: true });
+    Object.defineProperty(palmEvent, 'pointerId', { value: 7 });
+    (env.ctx.overlay.element.parentElement ?? env.ctx.overlay.element).dispatchEvent(palmEvent);
+
+    filter.onStrokeEnd({
+      pageId: 'p1',
+      toolId: 'pencil',
+      data: dummyStroke,
+      bounds: { x: 260, y: 10, w: 40, h: 10 },
+    });
+    await Promise.resolve();
+    expect(env.getCamera().xPt ?? 0).toBeGreaterThan(xBefore);
+
+    filter.destroy?.();
+    ext.destroy();
+    env.cleanup();
+  });
 });

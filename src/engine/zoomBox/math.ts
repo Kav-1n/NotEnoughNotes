@@ -7,9 +7,6 @@ import type { Point, Rect } from '@/lib/pure/geometry';
 import { MAX_ZOOM, MIN_ZOOM_ABSOLUTE } from '../camera/constants';
 import type { CameraState } from '../types';
 
-/** Default Zoom Box pane height in CSS px on standard viewports (compact viewports clamp via CSS). */
-export const ZOOM_BOX_PANE_HEIGHT_PX = 160;
-
 /** Minimum Zoom Box magnification (inside PAGE-1 camera clamp 0.25–8). */
 export const ZOOM_BOX_MIN_MAG = 1.5;
 
@@ -152,6 +149,42 @@ export function stepFrameNewLine(
   }
   const xPt = clamp(lineStartX, 0, Math.max(0, cur.w - frame.w));
   return { pageId: cur.id, xPt, topPt: maxY };
+}
+
+/**
+ * Inverse of `stepFrameNewLine` (ruling 17): moves the frame to `lineStartX` and up one frame
+ * height, continuing on the last line of the previous page when at the top of the current page.
+ */
+export function stepFramePreviousLine(
+  pages: readonly PageExtent[],
+  pageIndex: number,
+  frame: Rect,
+  lineStartX = ZOOM_BOX_LINE_START_X_PT,
+): { readonly pageId: string; readonly xPt: number; readonly topPt: number } {
+  if (pages.length === 0) {
+    return { pageId: '', xPt: 0, topPt: 0 };
+  }
+  const idx = clamp(Math.floor(pageIndex), 0, pages.length - 1);
+  const cur = pages[idx];
+  if (cur === undefined) {
+    return { pageId: '', xPt: 0, topPt: 0 };
+  }
+  const stepH = Math.max(1, frame.h);
+  const maxY = Math.max(0, cur.h - frame.h);
+  const atTop = frame.y <= 1e-3;
+  if (!atTop) {
+    const xPt = clamp(lineStartX, 0, Math.max(0, cur.w - frame.w));
+    const topPt = clamp(frame.y - stepH, 0, maxY);
+    return { pageId: cur.id, xPt, topPt };
+  }
+  const prev = pages[idx - 1];
+  if (prev !== undefined) {
+    const xPt = clamp(lineStartX, 0, Math.max(0, prev.w - frame.w));
+    const prevMaxY = Math.max(0, prev.h - frame.h);
+    return { pageId: prev.id, xPt, topPt: prevMaxY };
+  }
+  const xPt = clamp(lineStartX, 0, Math.max(0, cur.w - frame.w));
+  return { pageId: cur.id, xPt, topPt: 0 };
 }
 
 /** True when `strokeBounds` ends inside the right auto-advance zone of `frame`. */

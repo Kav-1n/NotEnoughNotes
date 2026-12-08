@@ -108,7 +108,9 @@ export function installEditor(services: AppServices): () => void {
     services.tools.register(PENCIL_ID, createPencil),
     services.tools.register(TAPE_ID, createTapeTool),
     services.extensions.register('b3x.tape', createTapeExtension),
-    services.extensions.register('b3x.zoomBox', createZoomBoxExtension),
+    services.extensions.register('b3x.zoomBox', (ctx) =>
+      createZoomBoxExtension(ctx, { contacts: services.scheduler }),
+    ),
     services.strokeFilters.register(ZOOM_BOX_FILTER_ID, createZoomBoxAdvanceFilter),
     registerSlotFill('editor.toolOptionsPanel', {
       id: 'b3x.tapeOptions',
