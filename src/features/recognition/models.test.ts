@@ -33,6 +33,8 @@ class FakeCache implements CacheLike {
   }
 
   async put(url: string, response: Response): Promise<void> {
+    // The browser's Cache API refuses a partial response, as here.
+    if (response.status === 206) throw new TypeError('Cache.put: a 206 response is unsupported');
     const bytes = new Uint8Array(await response.arrayBuffer());
     this.entries.set(url, { bytes, type: response.headers.get('Content-Type') });
   }
@@ -145,7 +147,7 @@ beforeAll(async () => {
 const URLS = () => [...served.keys()];
 
 /** A response whose body arrives in `chunk`-byte pieces, like the network delivers it. */
-function streamed(bytes: Uint8Array, chunk = 64 * 1024): Response {
+function streamed(bytes: Uint8Array, status = 200, chunk = 64 * 1024): Response {
   let offset = 0;
   const body = new ReadableStream<Uint8Array>({
     pull(controller) {
@@ -157,19 +159,20 @@ function streamed(bytes: Uint8Array, chunk = 64 * 1024): Response {
       offset += chunk;
     },
   });
-  return new Response(body, { status: 200 });
+  return new Response(body, { status });
 }
 
-/** A fetch that serves `served`, with per-URL overrides; 404 for anything else. */
+/** A fetch that serves `served` with `status`, with per-URL overrides; 404 for anything else. */
 function fakeFetch(
   overrides: Readonly<Record<string, (signal: AbortSignal) => Promise<Response>>> = {},
+  status = 200,
 ): FetchLike & ReturnType<typeof vi.fn> {
-  return vi.fn((url: string, init: { readonly signal: AbortSignal }) => {
+  return vi.fn((url: string, init: Parameters<FetchLike>[1]) => {
     const override = overrides[url];
     if (override !== undefined) return override(init.signal);
     const bytes = served.get(url);
     return Promise.resolve(
-      bytes === undefined ? new Response(null, { status: 404 }) : streamed(bytes),
+      bytes === undefined ? new Response(null, { status: 404 }) : streamed(bytes, status),
     );
   });
 }
@@ -212,9 +215,10 @@ describe('downloadModel', () => {
   it('stores every verified part under its URL with its content type, reporting progress to the total', async () => {
     const { caches, cache } = fakeCaches();
     const fetch = fakeFetch();
+    const { signal } = new AbortController();
     const progress: [number, number][] = [];
     await downloadModel(
-      deps({ caches, fetch, onProgress: (done, total) => progress.push([done, total]) }),
+      deps({ caches, fetch, signal, onProgress: (done, total) => progress.push([done, total]) }),
     );
 
     expect([...cache.entries.keys()].sort()).toEqual(URLS().sort());
@@ -228,8 +232,13 @@ describe('downloadModel', () => {
     expect(cache.entries.get(`${BASE}models/test-model/r1/encoder.onnx.part1`)?.type).toBe(
       'application/octet-stream',
     );
-    // Every request went to our origin, one per part, with the signal.
+    // Every request went to our origin, one per part, with the signal, asking for the whole file as a range (so the
+    // service worker's copy of the answer is a 206 it never stores).
     expect(fetch.mock.calls.map((call) => call[0] as string).sort()).toEqual(URLS().sort());
+    for (const call of fetch.mock.calls) {
+      expect(call[1]).toEqual({ signal, headers: { Range: 'bytes=0-' } });
+      expect((call[1] as Parameters<FetchLike>[1]).signal).toBe(signal);
+    }
 
     const total = manifest.files.reduce((sum, file) => sum + file.bytes, 0);
     expect(progress.length).toBeGreaterThan(manifest.files.length + 1); // the 600 KiB part reports mid-way
@@ -237,6 +246,15 @@ describe('downloadModel', () => {
     const dones = progress.map(([done]) => done);
     expect(dones).toEqual([...dones].sort((a, b) => a - b));
     expect(dones.at(-1)).toBe(total);
+  });
+
+  it('takes a 206 answer to the whole-file range and stores the verified bytes as a plain copy', async () => {
+    const { caches, cache } = fakeCaches();
+    await downloadModel(deps({ caches, fetch: fakeFetch({}, 206) }));
+    expect([...cache.entries.keys()].sort()).toEqual(URLS().sort());
+    for (const [url, bytes] of served) {
+      expect(cache.entries.get(url)?.bytes).toEqual(bytes);
+    }
   });
 
   it('deletes an earlier model revision or ORT build once the new one is complete', async () => {

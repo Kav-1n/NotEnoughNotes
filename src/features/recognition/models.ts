@@ -3,7 +3,8 @@
  * download and the reads run in the recognition worker, so the hashing and the 83 MB of bytes stay off the main
  * thread; `hasModel` and `deleteModel` also run on the main thread. Every URL comes from the manifest, relative to our
  * origin's `BASE_URL`: one that resolves anywhere else is refused before any request. Verified bytes are stored under
- * their URLs in B14's `nen-models` cache, so the service worker's CacheFirst route serves them offline.
+ * their URLs in B14's `nen-models` cache, so the service worker's CacheFirst route serves them offline; they are the
+ * only copy there (see `WHOLE_FILE`).
  */
 import { sha256Hex } from '@/lib/sha256';
 import { MODELS_CACHE } from './constants';
@@ -21,7 +22,10 @@ export interface CacheStorageLike {
   open(name: string): Promise<CacheLike>;
 }
 
-export type FetchLike = (url: string, init: { readonly signal: AbortSignal }) => Promise<Response>;
+export type FetchLike = (
+  url: string,
+  init: { readonly signal: AbortSignal; readonly headers: Readonly<Record<string, string>> },
+) => Promise<Response>;
 
 export interface ModelFilesDeps {
   readonly caches: CacheStorageLike;
@@ -61,6 +65,14 @@ export class ModelMissingError extends Error {
 
 /** Progress is reported at most once per this many received bytes (and at every part's end). */
 const PROGRESS_STEP_BYTES = 256 * 1024;
+
+/**
+ * Every part is requested whole as a range. The server answers 206 with the full file, and neither B14's CacheFirst
+ * route (`statuses: [200]`) nor the Cache API stores a 206, so the service worker keeps no copy of its own: its fetch
+ * outlives the page's abort, and its late copy would survive a cancel's clean-up (and a failed hash). The verified copy
+ * this file stores is the only one. A host that ignores ranges answers 200, as before.
+ */
+const WHOLE_FILE: Readonly<Record<string, string>> = { Range: 'bytes=0-' };
 
 /** Resolves a manifest URL against the base; anything outside our origin's `BASE_URL` throws. */
 export function resolvePartUrl(baseUrl: string, relative: string): string {
@@ -171,7 +183,7 @@ export async function downloadModel(deps: DownloadDeps): Promise<void> {
         if (deps.signal.aborted)
           throw new ModelDownloadError('cancelled', 'recognition: cancelled');
         const url = resolvePartUrl(deps.baseUrl, part.url);
-        const response = await deps.fetch(url, { signal: deps.signal });
+        const response = await deps.fetch(url, { signal: deps.signal, headers: WHOLE_FILE });
         if (!response.ok) {
           throw new ModelDownloadError(
             'failed',
