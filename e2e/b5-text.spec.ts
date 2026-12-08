@@ -181,16 +181,18 @@ test('[TXT-2] downs inside the focused box are never prevented; Tab, Escape and 
   await newBox(page, 'Focused');
   const live = page.locator('.text-layer [contenteditable="true"]');
   const prevented = await live.evaluate((el) => {
-    const results: boolean[] = [];
-    for (const type of ['pointerdown', 'mousedown']) {
-      const ev =
-        type === 'pointerdown'
-          ? new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'mouse' })
-          : new MouseEvent(type, { bubbles: true, cancelable: true });
-      el.dispatchEvent(ev);
-      results.push(ev.defaultPrevented);
+    interface Dom {
+      PointerEvent: new (t: string, i: object) => { defaultPrevented: boolean };
+      MouseEvent: new (t: string, i: object) => { defaultPrevented: boolean };
     }
-    return results;
+    const g = globalThis as unknown as Dom;
+    const target = el as unknown as { dispatchEvent(e: object): boolean };
+    const init = { bubbles: true, cancelable: true };
+    const down = new g.PointerEvent('pointerdown', { ...init, pointerType: 'mouse' });
+    const mouse = new g.MouseEvent('mousedown', init);
+    target.dispatchEvent(down);
+    target.dispatchEvent(mouse);
+    return [down.defaultPrevented, mouse.defaultPrevented];
   });
   expect(prevented).toEqual([false, false]);
   await expect(page.locator('[contenteditable="true"]')).toHaveCount(1);
@@ -207,8 +209,6 @@ test('[TXT-2] downs inside the focused box are never prevented; Tab, Escape and 
 test('[TXT-2] the text layer sits outside the ink role=img', async ({ page }) => {
   await newBox(page, 'a11y');
   await page.keyboard.press('Escape');
-  const inside = await page.evaluate(
-    () => document.querySelector('.text-layer')?.closest('[role="img"]') !== null,
-  );
-  expect(inside).toBe(false);
+  await expect(page.locator('[role="img"] .text-layer')).toHaveCount(0);
+  await expect(page.locator('.text-layer')).toHaveCount(1);
 });

@@ -41,6 +41,8 @@ const doc: fc.Arbitrary<TextDocJSON> = fc
   .array(block, { minLength: 1, maxLength: 3 })
   .map((content) => ({ type: 'doc', content }));
 
+const str = (f: unknown): string => (f as { toString(): string }).toString();
+
 function normalised(root: HTMLElement): string {
   return root.innerHTML.replace(/ (class|style|data-[a-z-]+)="[^"]*"/g, '');
 }
@@ -56,9 +58,7 @@ describe('content properties', () => {
         prosemirrorJSONToYXmlFragment(schema, d, f);
         // y-tiptap writes unset attributes as the string "null"; the builder omits them (equivalent content).
         const strip = (x: string): string => x.replace(/ [a-z]+="null"/g, '');
-        expect(strip((mine.getMap('m').get('f') as Y.XmlFragment).toString())).toBe(
-          strip(f.toString()),
-        );
+        expect(strip(str(mine.getMap('m').get('f')))).toBe(strip(str(f)));
       }),
       { numRuns: 60 },
     );
@@ -106,9 +106,7 @@ describe('content properties', () => {
           first(two).insert(0, b);
           Y.applyUpdate(one, Y.encodeStateAsUpdate(two));
           Y.applyUpdate(two, Y.encodeStateAsUpdate(one));
-          expect((one.getMap('m').get('f') as Y.XmlFragment).toString()).toBe(
-            (two.getMap('m').get('f') as Y.XmlFragment).toString(),
-          );
+          expect(str(one.getMap('m').get('f'))).toBe(str(two.getMap('m').get('f')));
         },
       ),
       { numRuns: 40 },
