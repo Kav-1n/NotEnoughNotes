@@ -140,7 +140,13 @@ describe('[GEST-4] buildKeyboardSections', () => {
     const presets = sections.find((section) => section.id === 'presets');
     // The live family takes over the descriptor; the width descriptor stays (no live [ or ]).
     expect(presets?.rows).toEqual([
-      { id: 'preset.apply', title: t('shortcuts.descPresets'), keys: ['1–9'], descriptor: false },
+      {
+        id: 'preset.apply',
+        title: t('shortcuts.descPresets'),
+        keys: ['1–9'],
+        searchKeys: digits,
+        descriptor: false,
+      },
       expect.objectContaining({ id: 'desc.width', descriptor: true }),
     ]);
     const history = sections.find((section) => section.id === 'history');
@@ -170,6 +176,25 @@ describe('[GEST-4] buildKeyboardSections', () => {
     expect(byKey.flatMap((section) => section.rows.map((row) => row.id))).toEqual([
       'selection.nudgeFar',
     ]);
+  });
+
+  const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+  it.each(
+    DIGITS.flatMap((digit) => [[digit, 'preset.apply'] as const, [digit, 'desc.presets'] as const]),
+  )('the filter %s finds the folded "Favorite presets 1–9" row %s (B12-fix nit 4)', (digit, id) => {
+    // The live family (B3's preset.apply:1…9) folds into `preset.apply`; with no live action, the descriptor shows.
+    const actions =
+      id === 'preset.apply'
+        ? DIGITS.map((n) =>
+            action(`preset.apply:${n}`, 'presets', [{ key: n }], `Apply preset ${n}`),
+          )
+        : [];
+    const rows = buildKeyboardSections(actions, apple, digit).flatMap((section) => section.rows);
+    const row = rows.find((r) => r.id === id);
+    expect(row).toBeDefined();
+    // The row still shows its one folded keycap.
+    expect(row?.title).toBe(t('shortcuts.descPresets'));
+    expect(row?.keys).toEqual(['1–9']);
   });
 
   it('filters by title or keycap, trimmed and case-insensitive, and drops empty categories', () => {
