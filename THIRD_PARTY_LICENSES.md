@@ -60,7 +60,7 @@ Opt-in handwriting recognition model weights (`Xenova/trocr-small-handwritten`, 
 | Asset | Version | Licence | Source URL | Where Used |
 |---|---|---|---|---|
 | **Lucide Icons** (`lucide-react`) | `1.88.0` | ISC | https://lucide.dev/license | Standard 24×24 UI icons across toolbar, sidebar, sheets, and status pills |
-| **NotEnoughNotes Custom Glyphs & Brand Masters** | `1.0.0` | Project-owned (MIT) | `docs/design/brand/` & `public/icons/` | App icons (`180`, `192`, `512`, `512-maskable`), header brand mark, and 8 custom note-taking tool glyphs |
+| **NotEnoughNotes Custom Glyphs & Brand Masters** | `1.0.0` | Project-owned (MIT) | `docs/design/brand/` & `public/icons/` | App icons (`180`, `192`, `512`, `512-maskable`), header brand mark, and 7 shipped custom note-taking tool glyphs (2 withdrawn masters kept under `docs/design/brand/glyphs/withdrawn/` as design records) |
 
 ---
 

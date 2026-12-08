@@ -1,5 +1,6 @@
 import { HORIZONTAL_ROWS, TOOLBAR_GEOMETRY, VERTICAL_ROWS } from './rows';
 import type {
+  DockPosition,
   DocumentSyncPresentation,
   HorizontalToolbarRow,
   ResolvedRowEntry,
@@ -10,6 +11,13 @@ import type {
   ToolbarSyncPresentation,
   VerticalToolbarRow,
 } from './types';
+
+export const VERTICAL_DOCK_MIN_WIDTH = 744;
+
+/** True when the toolbar renders as a vertical side rail (`left` or `right` dock at `>= 744 pt`). */
+export function usesVerticalDock(dock: DockPosition, width: number): boolean {
+  return (dock === 'left' || dock === 'right') && width >= VERTICAL_DOCK_MIN_WIDTH;
+}
 
 export interface OverflowOptions {
   /** True when root font size >= 150% (D3 re-check item 5: icon sync + title in More at every width). */

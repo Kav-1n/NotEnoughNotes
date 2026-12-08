@@ -3,7 +3,7 @@
 - **Purpose:** Design-system React components, string catalog, icons, accessibility live region / palm guard, overlays, status surfaces, and presentational editor chrome. Tokens only (`src/design/tokens.css`); zero business logic or store imports.
 - **Contents & public exports:**
   - `src/ui/strings/` — `en` (`docs/design/ia.md` §8 verbatim + per-task owner blocks), `t()`, `tPlural()`, `formatNumber`, `formatDate`, `formatRelativeTime`, `formatBytes`.
-  - `src/ui/icons/` — `Icon`, `IconName`, `ICON_NAMES`, `isIconName()`, and the 8 custom 24×24 SVG glyphs (`fountain-pen`, `calligraphy-nib`, `study-tape`, `zoom-window`, `pencil-only`, `stroke-eraser`, `partial-eraser`, `focus-mode`).
+  - `src/ui/icons/` — `Icon`, `IconName`, `ICON_NAMES`, `isIconName()`, and the 7 custom 24×24 SVG glyphs (`ballpoint-pen`, `fountain-pen`, `calligraphy-nib`, `study-tape`, `zoom-window`, `stroke-eraser`, `partial-eraser`).
   - `src/ui/a11y/` — single polite `LiveRegion`, `announce()`, `useAnnounce()`, `usePalmGuard()`, `isPenActive()`, `setPenActive()`, `isTouchBlockedByPalmGuard()`.
   - `src/ui/primitives/` — `Button`, `IconButton`, `ToolButton`, `SegmentedControl`, `Switch`, `Slider`, `Stepper`, `TextField`, `SearchField`, `ListRow`, `ColorSwatch`, `TagChip`, `Badge`, `StatusPill`, `KbdKeycap`, `SkipLink`.
   - `src/ui/brand/` — `Wordmark` (`inline`, `compact`, `hero`).
