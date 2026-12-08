@@ -11,6 +11,17 @@ describe('image header reader', () => {
     expect(info?.uprightHeight).toBe(4000);
   });
 
+  it.each([
+    { bigEndian: false, long: false },
+    { bigEndian: true, long: false },
+    { bigEndian: false, long: true },
+    { bigEndian: true, long: true },
+  ])('reads orientation 8 stored as $long (long) in big-endian $bigEndian', (exifLayout) => {
+    const info = parseImageHeader(makeJpeg({ width: 40, height: 20, orientation: 8, exifLayout }));
+    expect(info?.orientation).toBe(8);
+    expect(info?.uprightWidth).toBe(20);
+  });
+
   it('treats a JPEG without EXIF as orientation 1', () => {
     expect(parseImageHeader(makeJpeg({ width: 10, height: 20 }))).toMatchObject({
       orientation: 1,

@@ -25,8 +25,6 @@ export interface ImagesDeps {
   readonly requestBlob?: ((sha256: string) => void | Promise<void>) | undefined;
   /** Shows the `state.importError` toast (features cannot import `app`). */
   readonly onImportError?: ((filename: string) => void) | undefined;
-  /** Name of the device that has not uploaded `sha256` yet (`blob.notUploadedYet`), when sync knows it. */
-  readonly deviceNameFor?: ((sha256: string) => string | null) | undefined;
   /** Test seam: replaces the browser codec. */
   readonly codec?: ImageCodec | undefined;
 }

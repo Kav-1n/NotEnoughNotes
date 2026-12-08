@@ -5,7 +5,7 @@
 import type { Engine } from '@/engine';
 import { createEmitter, type Unsubscribe } from '@/lib/emitter';
 import { t } from '@/ui/strings';
-import { createImageCache, type ImageCache } from './cache';
+import { createImageCache, type BlobUnavailable, type ImageCache } from './cache';
 import { createBrowserCodec, type ImageCodec } from './codec';
 import type { ImagesDeps } from './types';
 
@@ -22,7 +22,7 @@ export interface ImagesRuntime {
   readonly codec: ImageCodec;
   readonly hosts: WeakMap<Engine, ImageHost>;
   /** Message for a blob that is not on this device. */
-  missingMessage(sha256: string): string;
+  missingMessage(unavailable: BlobUnavailable | null): string;
   /** Fires with the hash whose bitmap or availability changed. */
   onChange(cb: (sha256: string) => void): Unsubscribe;
   destroy(): void;
@@ -31,7 +31,7 @@ export interface ImagesRuntime {
 export function createImagesRuntime(deps: ImagesDeps): ImagesRuntime {
   const changes = createEmitter<string>();
   const codec = deps.codec ?? createBrowserCodec();
-  let online = typeof navigator === 'undefined' ? true : navigator.onLine;
+  let online = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
   const cache = createImageCache({
     blobStore: deps.blobStore,
     codec,
@@ -50,12 +50,12 @@ export function createImagesRuntime(deps: ImagesDeps): ImagesRuntime {
     cache,
     codec,
     hosts: new WeakMap(),
-    missingMessage(sha256) {
-      const device = deps.deviceNameFor?.(sha256) ?? null;
-      if (device !== null) return t('blob.notUploadedYet', { device });
-      return online && deps.requestBlob !== undefined
-        ? t('blob.downloading')
-        : t('blob.availableOnline');
+    missingMessage(unavailable) {
+      if (unavailable?.reason === 'notUploadedYet' && unavailable.device !== null) {
+        return t('blob.notUploadedYet', { device: unavailable.device });
+      }
+      if (unavailable !== null) return t('blob.availableOnline');
+      return online && deps.requestBlob !== undefined ? t('blob.downloading') : t('blob.availableOnline');
     },
     onChange: (cb) => changes.subscribe(cb),
     destroy() {

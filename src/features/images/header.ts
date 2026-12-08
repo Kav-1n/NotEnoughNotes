@@ -100,7 +100,8 @@ function tiffOrientation(b: Uint8Array, o: number, end: number): number {
     const e = ifd + 2 + i * 12;
     if (e + 12 > end) break;
     if (r16(e) === 0x0112) {
-      const v = r16(e + 8);
+      // TIFF type 4 (LONG) keeps the value in all four bytes (right-aligned in big-endian files).
+      const v = r16(e + 2) === 4 ? r32(e + 8) : r16(e + 8);
       return v >= 1 && v <= 8 ? v : 1;
     }
   }

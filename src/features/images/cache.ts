@@ -13,14 +13,34 @@ import { BITMAP_CACHE_MAX_BYTES, MISSING_FLASH_MS } from './constants';
 export type CacheLookup =
   | { readonly state: 'ready'; readonly image: DecodedImage }
   | { readonly state: 'loading' }
-  /** `showMessage` is false for the first `MISSING_FLASH_MS`, so a blob that is merely local never flashes text. */
-  | { readonly state: 'missing'; readonly showMessage: boolean }
+  /**
+   * `showMessage` is false for the first `MISSING_FLASH_MS`, so a blob that is merely local never flashes text.
+   * `unavailable` is the structural `BlobUnavailableError` of the last `requestBlob` (B11 §8), when it rejected.
+   */
+  | {
+      readonly state: 'missing';
+      readonly showMessage: boolean;
+      readonly unavailable: BlobUnavailable | null;
+    }
   | { readonly state: 'failed' };
+
+/** `BlobUnavailableError { reason, device? }` read structurally (B6 imports nothing from `src/sync/**`). */
+export interface BlobUnavailable {
+  readonly reason: 'offline' | 'notUploadedYet' | 'signedOut';
+  readonly device: string | null;
+}
+
+function readUnavailable(err: unknown): BlobUnavailable | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const { reason, device } = err as { reason?: unknown; device?: unknown };
+  if (reason !== 'offline' && reason !== 'notUploadedYet' && reason !== 'signedOut') return null;
+  return { reason, device: typeof device === 'string' ? device : null };
+}
 
 type Entry =
   | { kind: 'ready'; image: DecodedImage; bytes: number }
   | { kind: 'loading'; startedAt: number }
-  | { kind: 'missing'; since: number }
+  | { kind: 'missing'; since: number; unavailable: BlobUnavailable | null }
   | { kind: 'failed' };
 
 export interface ImageCacheDeps {
@@ -50,6 +70,8 @@ export function createImageCache(deps: ImageCacheDeps): ImageCache {
   /** Insertion order = recency (a hit re-inserts). */
   const entries = new Map<string, Entry>();
   const requested = new Set<string>();
+  /** Why the last `requestBlob` of a hash rejected; cleared by `retryMissing()`. */
+  const unavailableBy = new Map<string, BlobUnavailable>();
   const timers = new Set<TimerCancel>();
   let bytes = 0;
   let destroyed = false;
@@ -69,10 +91,35 @@ export function createImageCache(deps: ImageCacheDeps): ImageCache {
     if (deps.requestBlob === undefined) return;
     if (!force && requested.has(sha256)) return;
     requested.add(sha256);
+    const settle = (outcome: { ok: true } | { ok: false; err: unknown }): void => {
+      if (destroyed) return;
+      const entry = entries.get(sha256);
+      if (!outcome.ok) {
+        const unavailable = readUnavailable(outcome.err);
+        if (unavailable === null) return;
+        unavailableBy.set(sha256, unavailable);
+        if (entry?.kind !== 'missing') return;
+        entries.set(sha256, { ...entry, unavailable });
+        deps.onChange(sha256);
+        return;
+      }
+      if (entry?.kind !== 'missing') return;
+      // The download finished (or the blob became local): load it again and re-render.
+      entries.delete(sha256);
+      start(sha256);
+    };
     try {
-      void Promise.resolve(deps.requestBlob(sha256)).catch(() => undefined);
-    } catch {
+      Promise.resolve(deps.requestBlob(sha256)).then(
+        () => {
+          settle({ ok: true });
+        },
+        (err: unknown) => {
+          settle({ ok: false, err });
+        },
+      );
+    } catch (err) {
       /* a failing request never loses the item */
+      settle({ ok: false, err });
     }
   }
 
@@ -81,7 +128,7 @@ export function createImageCache(deps: ImageCacheDeps): ImageCache {
       const blob = await deps.blobStore.get(sha256);
       if (destroyed) return;
       if (blob === null) {
-        entries.set(sha256, { kind: 'missing', since: monotonicNow(deps.clock) });
+        entries.set(sha256, { kind: 'missing', since: monotonicNow(deps.clock), unavailable: unavailableBy.get(sha256) ?? null });
         request(sha256, false);
         deps.onChange(sha256);
         // Re-render once the message may be shown (no flash for a local blob that resolves in time).
@@ -145,6 +192,7 @@ export function createImageCache(deps: ImageCacheDeps): ImageCache {
           return {
             state: 'missing',
             showMessage: monotonicNow(deps.clock) - entry.since >= MISSING_FLASH_MS,
+            unavailable: entry.unavailable,
           };
         case 'failed':
           return { state: 'failed' };
@@ -154,6 +202,7 @@ export function createImageCache(deps: ImageCacheDeps): ImageCache {
       if (destroyed) return;
       for (const [sha256, entry] of [...entries]) {
         if (entry.kind !== 'missing') continue;
+        unavailableBy.delete(sha256);
         request(sha256, true);
         entries.delete(sha256);
         start(sha256);

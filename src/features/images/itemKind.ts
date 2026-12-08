@@ -193,7 +193,7 @@ export function createImageKind(
             ctx,
             img.frame,
             env.tone(),
-            found.showMessage ? runtime.missingMessage(img.blob) : null,
+            found.showMessage ? runtime.missingMessage(found.unavailable) : null,
           );
           return found.showMessage ? 'done' : 'pending';
         case 'failed':

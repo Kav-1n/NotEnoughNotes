@@ -121,6 +121,17 @@ export function createImagesExtension(
       ctx.pages.invalidateBackground(session.pageId);
     }
 
+    /** The image whose selection crop mode suspended (no selection chrome while cropping); restored on exit. */
+    let suspended: { pageId: string; itemId: string } | null = null;
+
+    function restoreSelection(): void {
+      const was = suspended;
+      suspended = null;
+      if (was === null) return;
+      if (ctx.pages.page(was.pageId)?.item(was.itemId) == null) return;
+      ctx.selection.set({ empty: false, pageId: was.pageId, strokeIds: [], itemIds: [was.itemId] });
+    }
+
     function startCrop(): boolean {
       if (readOnly() || current() !== null) return false;
       const sel = soleImage();
@@ -141,6 +152,8 @@ export function createImagesExtension(
         },
       });
       ctx.pages.invalidateBackground(pageId);
+      suspended = { pageId, itemId: item.id };
+      ctx.selection.clear();
       return true;
     }
 
@@ -149,6 +162,7 @@ export function createImagesExtension(
       if (session === null) return;
       state.set({ cropping: null });
       ctx.pages.invalidateBackground(session.pageId);
+      restoreSelection();
     }
 
     function commit(): void {
@@ -163,12 +177,15 @@ export function createImagesExtension(
       }
       const nextCrop = isFullCrop(draft) ? null : draft;
       const nextFrame = applyCropToFrame(session.fullFrame, nextCrop);
+      // The selection returns first so the history entry's meta (and so Undo) keeps the image selected.
+      state.set({ cropping: null });
+      restoreSelection();
       const result = ctx.pages.edit(session.pageId, 'image.crop', (page) => {
         if (page.item(session.itemId) === null) return false;
         page.updateItem(session.itemId, { frame: nextFrame, crop: nextCrop });
         return true;
       });
-      closeSession();
+      ctx.pages.invalidateBackground(session.pageId);
       if (result?.value === true) ctx.announce(t('image.croppedAnnounce'));
     }
 
@@ -181,21 +198,13 @@ export function createImagesExtension(
       });
     }
 
-    // Leaves crop mode when the selection or page goes away, or the notebook turns read-only.
+    // Leaves crop mode when the image or page goes away, or the notebook turns read-only. The selection itself is
+    // suspended while cropping, so it is not consulted.
     function validateSession(): void {
       const session = current();
       if (session === null) return;
-      const sel = ctx.selection.get();
-      const stillSelected =
-        !sel.empty &&
-        sel.pageId === session.pageId &&
-        sel.itemIds.length === 1 &&
-        sel.itemIds[0] === session.itemId &&
-        !sel.hasInk;
       const page = ctx.pages.page(session.pageId);
-      if (!stillSelected || !page?.item(session.itemId) || readOnly()) {
-        closeSession();
-      }
+      if (!page?.item(session.itemId) || readOnly()) closeSession();
     }
     offs.push(ctx.selection.subscribe(validateSession));
     offs.push(ctx.pages.subscribe(validateSession));
@@ -203,8 +212,16 @@ export function createImagesExtension(
 
     // --- cache changes re-render the tiles ----------------------------------------------------------------------
     offs.push(
-      runtime.onChange(() => {
-        ctx.pages.invalidateBackground();
+      runtime.onChange((sha256) => {
+        // Only mounted pages that hold an image with this blob (B6-fix ruling 12).
+        for (const { id } of ctx.pages.list()) {
+          if (ctx.pages.itemEnv(id) === null) continue;
+          const holds = ctx.pages
+            .page(id)
+            ?.items()
+            .some((i) => i.kind === 'image' && i.blob === sha256);
+          if (holds === true) ctx.pages.invalidateBackground(id);
+        }
         if (current() !== null) state.set({ revision: state.getSnapshot().revision + 1 });
       }),
     );
@@ -331,10 +348,14 @@ export function createImagesExtension(
     }
 
     // --- z order ------------------------------------------------------------------------------------------------
+    // z order is partitioned by kind (ADR-0002 §6): images order among images only.
+    const imagesOf = (pageId: string): ItemRecord[] =>
+      (ctx.pages.page(pageId)?.items() ?? []).filter((i) => i.kind === 'image');
+
     function zMove(direction: 'forward' | 'backward'): void {
       const sel = selectedItems();
       if (sel === null || readOnly()) return;
-      const move = planZMove(ctx.pages.page(sel.pageId)?.items() ?? [], sel.items, direction);
+      const move = planZMove(imagesOf(sel.pageId), sel.items, direction);
       if (move === null) return;
       ctx.pages.edit(
         sel.pageId,
@@ -352,7 +373,7 @@ export function createImagesExtension(
     const canMove = (direction: 'forward' | 'backward'): boolean => {
       const sel = selectedItems();
       if (sel === null || readOnly() || !sel.items.every((i) => i.kind === 'image')) return false;
-      return planZMove(ctx.pages.page(sel.pageId)?.items() ?? [], sel.items, direction) !== null;
+      return planZMove(imagesOf(sel.pageId), sel.items, direction) !== null;
     };
 
     const actions: Action[] = [

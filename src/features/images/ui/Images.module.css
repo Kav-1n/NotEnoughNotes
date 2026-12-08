@@ -10,6 +10,8 @@
   position: fixed;
   pointer-events: auto;
   transform-origin: center;
+  /* Page coordinates stay left-to-right in RTL locales (ia.md §5.5): handles use physical placement. */
+  direction: ltr;
 }
 
 .image {
@@ -22,7 +24,9 @@
 .mask {
   position: absolute;
   inset: 0;
-  background: var(--bg-scrim);
+  /* 45% dim (B6.md Deliverable 6) from an existing token; reduced transparency removes glass blur, never the image
+     (--glass-rt-scrim is not remapped by it, unlike --bg-scrim). */
+  background: color-mix(in srgb, var(--glass-rt-scrim) 45%, transparent);
   pointer-events: none;
 }
 
@@ -53,9 +57,10 @@
 
 .handle {
   position: absolute;
-  inline-size: 44px;
-  block-size: 44px;
-  margin: -22px 0 0 -22px;
+  inline-size: var(--size-touch-min);
+  block-size: var(--size-touch-min);
+  margin-block-start: calc(var(--size-touch-min) / -2);
+  margin-inline-start: calc(var(--size-touch-min) / -2);
   padding: 0;
   background: transparent;
   border: 0;
@@ -128,7 +133,7 @@
 
 .bar {
   position: fixed;
-  z-index: calc(var(--z-popover) + 1);
+  z-index: calc(var(--z-canvas-overlay) + 1);
   display: flex;
   gap: var(--space-1);
   flex-wrap: wrap;
@@ -137,6 +142,7 @@
   align-items: center;
   padding: var(--space-1) var(--space-2);
   background: var(--glass-bg, var(--bg-surface-elevated));
+  -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);
   border: var(--glass-border, 1px solid var(--border-subtle));
   border-radius: var(--radius-lg);
@@ -154,6 +160,49 @@
   inline-size: 1px;
   block-size: var(--space-6);
   background: var(--border-subtle);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .bar {
+    background: var(--glass-rt-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1px solid var(--glass-rt-border);
+  }
+}
+
+:root[data-reduce-transparency]:not([data-reduce-transparency='false']) .bar {
+  background: var(--glass-rt-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--glass-rt-border);
+}
+
+/* High contrast: a solid surface with a strong border, no shadow. */
+@media (prefers-contrast: more) {
+  .bar {
+    background: var(--glass-hc-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 2px solid var(--glass-hc-border);
+    box-shadow: none;
+  }
+
+  .sep {
+    background: var(--glass-hc-border);
+  }
+}
+
+:root[data-contrast='more'] .bar {
+  background: var(--glass-hc-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 2px solid var(--glass-hc-border);
+  box-shadow: none;
+}
+
+:root[data-contrast='more'] .sep {
+  background: var(--glass-hc-border);
 }
 
 @media (prefers-reduced-motion: no-preference) {
