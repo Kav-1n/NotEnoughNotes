@@ -1269,18 +1269,49 @@ export function createRouter(options: RouterOptions): Router {
     return true;
   }
 
-  /** Replays several held touches merged in one timestamp order (fingers that land together stay together). */
+  /** Replay order of held events that share one timestamp: landings, then moves, then lifts. */
+  const heldRank: Readonly<Record<RawPointerKind, number>> = {
+    down: 0,
+    move: 1,
+    hover: 1,
+    leave: 1,
+    up: 2,
+    cancel: 2,
+  };
+
+  /** Takes the next event to replay off `queues` (one per held finger, each in its arrival order). */
+  function shiftEarliest(queues: readonly RawPointerEvent[][]): RawPointerEvent | undefined {
+    let pick: RawPointerEvent[] | undefined;
+    for (const q of queues) {
+      const head = q[0];
+      const best = pick?.[0];
+      if (head === undefined) continue;
+      if (
+        best === undefined ||
+        head.t < best.t ||
+        (head.t === best.t && heldRank[head.kind] < heldRank[best.kind])
+      )
+        pick = q;
+    }
+    return pick?.shift();
+  }
+
+  /**
+   * Replays several held touches merged in one timestamp order (fingers that land together stay together). Each
+   * finger's events keep their arrival order. Events of different fingers that share a timestamp (WebKit's event clock
+   * steps by 1 ms, so one touch frame can carry one value) replay landings first, then moves, then lifts, so a fast
+   * 2-finger tap is never split into two 1-finger taps.
+   */
   function releaseHeld(pointerIds: readonly number[]): void {
-    const buffered: RawPointerEvent[] = [];
+    const queues: RawPointerEvent[][] = [];
     for (const id of pointerIds) {
       const c = contacts.get(id);
       if (c?.route !== 'held' || c.held === null) continue;
-      buffered.push(...c.held);
+      queues.push([...c.held]);
       tokens.release(id);
       untrack(id);
     }
-    buffered.sort((a, b) => a.t - b.t);
-    for (const e of buffered) handle(e, true);
+    for (let e = shiftEarliest(queues); e !== undefined; e = shiftEarliest(queues)) handle(e, true);
   }
 
   /** A `touchstart` whose new touch lands in the shield's Safari-tab edge band. */

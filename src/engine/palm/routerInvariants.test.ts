@@ -270,6 +270,8 @@ function world(options: WorldOptions) {
     actions.register({ id, title: id, group: 'edit', enabled: () => true, run: () => undefined });
 
   const palmEvents: number[] = [];
+  /** The kind of every gesture event, in order. */
+  const gestureKinds: string[] = [];
   let routerRef: Router | null = null;
   const env: GesturesEnv = {
     router: {
@@ -311,6 +313,7 @@ function world(options: WorldOptions) {
     announce: () => undefined,
     emit: () => undefined,
     emitGesture: (event) => {
+      gestureKinds.push(event.kind);
       if (event.kind === 'palm') palmEvents.push(clock.monotonic());
     },
   };
@@ -556,6 +559,7 @@ function world(options: WorldOptions) {
     sessions,
     violations,
     palmEvents,
+    gestures: gestureKinds,
     tokensHeld: held,
     destroy(): void {
       router.destroy();
@@ -638,6 +642,46 @@ describe('a 1-finger draw claim (B1b-fix ruling 17)', () => {
     w.apply({ dt: 10, op: { kind: 'touchUp', finger: 1 } });
     w.apply({ dt: 10, op: { kind: 'touchUp', finger: 2 } });
     expect(w.tokensHeld()).toBe(0);
+    expect(w.violations).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The grazing buffer's merged replay
+// ---------------------------------------------------------------------------------------------------------------
+
+describe('[GEST-1] fingers held by the grazing buffer replay in one order', () => {
+  it.each([
+    [2, 'undo2'],
+    [3, 'redo3'],
+  ] as const)(
+    'replays a %i-finger tap whose events share one timestamp as one tap (%s): landings before lifts',
+    (n, kind) => {
+      const w = make({ mode: 'scroll', standalone: true, claimLeft: false });
+      // WebKit's event clock steps by 1 ms, so a fast tap can carry one timestamp on every event.
+      for (let f = 1; f <= n; f++)
+        w.apply({ dt: 0, op: { kind: 'touchDown', finger: f, x: 200 + f * 120, y: 320, size: 8 } });
+      for (let f = n; f >= 1; f--) w.apply({ dt: 0, op: { kind: 'touchUp', finger: f } });
+      expect(w.gestures).toEqual([]);
+
+      w.apply({ dt: CONFIG.grazingMs, op: { kind: 'wait' } });
+      expect(w.gestures).toEqual([kind]);
+      // No 1-finger tap follows once its arrival window has passed.
+      w.apply({ dt: 400, op: { kind: 'wait' } });
+      expect(w.gestures).toEqual([kind]);
+      expect(w.tokensHeld()).toBe(0);
+      expect(w.violations).toEqual([]);
+    },
+  );
+
+  it('keeps each finger in its own order: a finger that lifts at the timestamp another lands still taps with it', () => {
+    const w = make({ mode: 'scroll', standalone: true, claimLeft: false });
+    w.apply({ dt: 0, op: { kind: 'touchDown', finger: 1, x: 320, y: 320, size: 8 } });
+    w.apply({ dt: 20, op: { kind: 'touchDown', finger: 2, x: 440, y: 320, size: 8 } });
+    w.apply({ dt: 0, op: { kind: 'touchUp', finger: 1 } });
+    w.apply({ dt: 10, op: { kind: 'touchUp', finger: 2 } });
+    w.apply({ dt: CONFIG.grazingMs + 400, op: { kind: 'wait' } });
+    expect(w.gestures).toEqual(['undo2']);
     expect(w.violations).toEqual([]);
   });
 });
