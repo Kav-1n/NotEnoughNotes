@@ -28,8 +28,10 @@ export interface FindExtensionDeps {
   readonly model: ModelContext;
 }
 
-/** Off-screen hits closer than this margin to the viewport edge are revealed with it (px). */
+/** A hit that is off screen or under the find bar is brought this far inside the readable area (px). */
 const REVEAL_MARGIN_PX = 48;
+/** The find bar's root (`FindBar.tsx`): the hits above its bottom edge are covered. */
+const FIND_BAR_SELECTOR = '[data-find-bar="true"]';
 /** A jump further than this many viewport heights is instant (no long smooth scroll). */
 const MAX_ANIMATED_SCREENS = 3;
 /** Frames to wait for a page to lay out after `scrollToPage`. */
@@ -45,13 +47,21 @@ function easeOut(p: number): number {
   return 1 - (1 - p) ** 3;
 }
 
-function contains(outer: ClientRect, inner: ClientRect): boolean {
-  return (
-    inner.x >= outer.x &&
-    inner.y >= outer.y &&
-    inner.x + inner.w <= outer.x + outer.w &&
-    inner.y + inner.h <= outer.y + outer.h
-  );
+/**
+ * The pan along one axis that brings `[start, start + size]` inside `[lo, hi]`, `margin` px clear of the edge it
+ * crossed: 0 when it is inside already. An item longer than the range keeps its start in view.
+ */
+export function nearestPan(
+  start: number,
+  size: number,
+  lo: number,
+  hi: number,
+  margin: number,
+): number {
+  if (start >= lo && start + size <= hi) return 0;
+  const m = Math.min(margin, (hi - lo) / 4);
+  if (start < lo) return start - (lo + m);
+  return Math.min(start - (lo + m), start + size - (hi - m));
 }
 
 export function createFindExtension(deps: FindExtensionDeps) {
@@ -79,9 +89,31 @@ export function createFindExtension(deps: FindExtensionDeps) {
       retry = 0;
     }
 
-    function viewRect(): ClientRect {
-      const r = ctx.overlay.element.getBoundingClientRect();
-      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    /**
+     * Where a hit can be read, in client px: the view inside the visual viewport (above an on-screen keyboard) and
+     * below the find bar. All of the band above the bar's bottom edge counts as covered, because the editor's toolbar
+     * sits above the bar at every width. Falls back to the whole view when nothing is left.
+     */
+    function readableRect(): ClientRect {
+      const doc = ctx.overlay.element.ownerDocument;
+      const view = ctx.overlay.element.getBoundingClientRect();
+      let left = view.left;
+      let top = view.top;
+      let right = view.right;
+      let bottom = view.bottom;
+      const vv = win?.visualViewport;
+      if (vv) {
+        left = Math.max(left, vv.offsetLeft);
+        top = Math.max(top, vv.offsetTop);
+        right = Math.min(right, vv.offsetLeft + vv.width);
+        bottom = Math.min(bottom, vv.offsetTop + vv.height);
+      }
+      const bar = doc.querySelector(FIND_BAR_SELECTOR)?.getBoundingClientRect();
+      if (bar !== undefined && bar.height > 0) top = Math.max(top, bar.bottom);
+      if (right <= left || bottom <= top) {
+        return { x: view.left, y: view.top, w: view.width, h: view.height };
+      }
+      return { x: left, y: top, w: right - left, h: bottom - top };
     }
 
     /** One pan of `(dx, dy)` px: animated with the smooth-spring duration, instant under Reduced Motion. */
@@ -123,15 +155,18 @@ export function createFindExtension(deps: FindExtensionDeps) {
           if (tries++ < LAYOUT_RETRIES && win !== null) retry = win.requestAnimationFrame(attempt);
           return;
         }
-        const view = viewRect();
+        const area = readableRect();
         if (mode === 'nearest') {
-          if (!contains(view, rect)) ctx.camera.reveal(rect, { marginPx: REVEAL_MARGIN_PX });
+          // The least move that clears the edges, the bar and the keyboard; nothing when the hit reads already.
+          const dx = nearestPan(rect.x, rect.w, area.x, area.x + area.w, REVEAL_MARGIN_PX);
+          const dy = nearestPan(rect.y, rect.h, area.y, area.y + area.h, REVEAL_MARGIN_PX);
+          if (dx !== 0 || dy !== 0) ctx.camera.panBy(dx, dy);
           return;
         }
-        const dy = rect.y + rect.h / 2 - (view.y + view.h / 2);
-        const offX = rect.x < view.x || rect.x + rect.w > view.x + view.w;
-        const dx = offX ? rect.x + rect.w / 2 - (view.x + view.w / 2) : 0;
-        pan(dx, dy, view.h);
+        const dy = rect.y + rect.h / 2 - (area.y + area.h / 2);
+        const offX = rect.x < area.x || rect.x + rect.w > area.x + area.w;
+        const dx = offX ? rect.x + rect.w / 2 - (area.x + area.w / 2) : 0;
+        pan(dx, dy, area.h);
       };
       attempt();
     }

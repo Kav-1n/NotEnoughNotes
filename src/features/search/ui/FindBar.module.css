@@ -2,6 +2,10 @@
  * The in-note find bar (B10 item 6; 07-search §2.1): a Lavender Glass pill, 52 pt high,
  * min(440px, 100vw - 40px) wide, top 82 pt and 20 pt from the trailing edge (regular and wider), top 104 pt and
  * centred at compact width. 440, 82 and 104 have no token (07 §2.1 literals). Tokens otherwise.
+ *
+ * Compact width takes two rows: the field above, the readout, previous, next and close below. One row cannot hold
+ * a usable field there: at 320 pt the bar is 280 pt wide and the three 44 pt buttons, the readout and the field's
+ * icon and clear button leave the input 2 pt. The two-row card takes `radius.xl` (the field's 12 pt plus the inset).
  */
 .bar {
   position: fixed;
@@ -28,12 +32,21 @@
 .bar[data-compact='true'] {
   inset-block-start: calc(env(safe-area-inset-top, 0px) + 104px);
   inset-inline: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: var(--space-1);
   margin-inline: auto;
+  padding-block: var(--space-1);
+  border-radius: var(--radius-xl);
 }
 
 .field {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.bar[data-compact='true'] .field {
+  flex-basis: 100%;
 }
 
 .readout {
@@ -47,6 +60,13 @@
 
 .readout:empty {
   display: none;
+}
+
+/* The second compact row: the readout fills the start, under the field's search icon, and the buttons keep the end. */
+.bar[data-compact='true'] .readout {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline-start: var(--space-3);
 }
 
 /* Reduced transparency: a solid surface, no blur. */

@@ -13,7 +13,7 @@ import type { ModelContext } from '@/model';
 import type { DocStore, LocalStore } from '@/storage';
 import { t } from '@/ui/strings';
 import { FIND_JUMP_MS } from './constants';
-import { createFindExtension, readoutText } from './extension';
+import { createFindExtension, nearestPan, readoutText } from './extension';
 import { findControllerOf } from './find';
 import { setPendingReveal, takePendingReveal } from './reveal';
 import type { FindResult } from './types';
@@ -179,11 +179,42 @@ function install(h: Harness, search = searchClient()): EngineExtension {
   })(h.ctx);
 }
 
+/** A stand-in for the open find bar (`FindBar.tsx`'s root) spanning client y `top..bottom`. */
+function findBarAt(top: number, bottom: number): HTMLElement {
+  const bar = document.createElement('div');
+  bar.dataset.findBar = 'true';
+  bar.getBoundingClientRect = () =>
+    ({
+      left: 340,
+      top,
+      width: 440,
+      height: bottom - top,
+      x: 340,
+      y: top,
+      right: 780,
+      bottom,
+    }) as DOMRect;
+  document.body.appendChild(bar);
+  return bar;
+}
+
 describe('readoutText', () => {
   it('reads the 1-based position or no matches', () => {
     expect(readoutText(1, 3)).toBe(t('search.hitCount', { current: '2', total: '3' }));
     expect(readoutText(-1, 0)).toBe(t('search.noMatches'));
     expect(readoutText(0, 0)).toBe(t('search.noMatches'));
+  });
+});
+
+describe('nearestPan', () => {
+  it('leaves an item inside the range and brings one outside it in, the margin clear of the edge it crossed', () => {
+    expect(nearestPan(100, 40, 0, 600, 48)).toBe(0);
+    expect(nearestPan(-700, 40, 0, 600, 48)).toBe(-748);
+    expect(nearestPan(580, 40, 0, 600, 48)).toBe(68);
+    // The margin shrinks to a quarter of a short range.
+    expect(nearestPan(-10, 20, 0, 100, 48)).toBe(-35);
+    // An item longer than the range keeps its start in view.
+    expect(nearestPan(50, 900, 0, 600, 48)).toBe(2);
   });
 });
 
@@ -252,9 +283,46 @@ describe("the 'b10.find' extension", () => {
     extension = install(h);
     findControllerOf(h.engine)?.open({ query: 'beta' });
     await flushAsync();
-    // Page 1's hit (client y -700) is above the viewport: `nearest` reveals it, without centring.
-    expect(h.reveal).toHaveBeenCalledWith({ x: 40, y: -700, w: 300, h: 40 }, { marginPx: 48 });
-    expect(h.panBy).not.toHaveBeenCalled();
+    // Page 1's hit (client y -700..-660) is above the viewport: `nearest` brings it 48 px inside, without centring.
+    expect(h.panBy).toHaveBeenCalledTimes(1);
+    expect(h.panBy).toHaveBeenCalledWith(0, -748);
+    expect(h.reveal).not.toHaveBeenCalled();
+  });
+
+  it('brings a hit under the find bar out below it and centres steps in the area the bar leaves', async () => {
+    const bar = findBarAt(82, 134);
+    try {
+      extension = install(h);
+      findControllerOf(h.engine)?.open({ query: 'beta' });
+      await flushAsync();
+      // Hit a (client y 100..140) is inside the viewport but under the bar, whose bottom edge is at 134.
+      expect(h.panBy).toHaveBeenCalledWith(0, -82);
+      expect(await h.actions.invoke('find.next', KEYBOARD)).toBe(true);
+      await flushAsync();
+      // Hit b: client y 1282..1322, centre 1302; the area below the bar (134..600) centres at 367.
+      expect(h.panBy).toHaveBeenLastCalledWith(0, 935);
+    } finally {
+      bar.remove();
+    }
+  });
+
+  it('keeps a revealed hit above the on-screen keyboard (the visual viewport)', async () => {
+    const win = document.defaultView;
+    if (win === null) throw new Error('jsdom window');
+    Object.defineProperty(win, 'visualViewport', {
+      configurable: true,
+      value: { offsetLeft: 0, offsetTop: 0, width: 800, height: 300 },
+    });
+    try {
+      h.scroll.y = -300;
+      extension = install(h);
+      findControllerOf(h.engine)?.open({ query: 'beta' });
+      await flushAsync();
+      // Hit a (client y 400..440) is under a keyboard that leaves the top 300 px: it rises to 48 px above it.
+      expect(h.panBy).toHaveBeenCalledWith(0, 188);
+    } finally {
+      Reflect.deleteProperty(win, 'visualViewport');
+    }
   });
 
   it('steps with find.next and find.prev (⌘G and ⇧⌘G), centring each hit and reading the readout', async () => {
