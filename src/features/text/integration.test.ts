@@ -51,8 +51,6 @@ Range.prototype.getBoundingClientRect = () => rect;
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 
 afterAll(() => {
-  // isolate:false shares the module cache: drop the real engine graph so later files' vi.mock() calls apply.
-  vi.resetModules();
   const doc = document as unknown as Record<string, unknown>;
   if (savedDocument.had.e) doc.elementFromPoint = savedDocument.e;
   else Reflect.deleteProperty(doc, 'elementFromPoint');
