@@ -58,8 +58,10 @@ the coordinator moves them to **Resolved**.
 - (U1) WebKit `click` `pointerType`/`detail` (review fix F6) is unverified on real iPadOS Safari and the PWA (H1).
 - (U1) The real `inert` focus fix-up and the Settings invoker focus return are covered in jsdom and Chromium only;
   B13 adds the WebKit E2E.
-- (B2w) Device settings remove the row when the user selects the current default. That choice follows any later default change (V1).
-- (B2w) Explicit exports and exports from the current route can include trashed notebooks. The last-opened fallback skips them (V1).
+- (B2w) Device settings remove the row when the user selects the current default. That choice follows any later
+  default change (V1).
+- (B2w) Explicit exports and exports from the current route can include trashed notebooks. The last-opened
+  fallback skips them (V1).
 - (B3x) A Study Tape toggle and a move of the same strip made at the same time on two devices resolve
   last-writer-wins on the whole stroke record (ADR-0003 §2 map semantics), so the strip keeps only one of the two
   changes. Accepted as B3x's concurrency limit (X4; `B3x.md` item 4).
@@ -190,9 +192,6 @@ the coordinator moves them to **Resolved**.
   `focus` when `[data-item-id="focus"]` is in the chrome and `more` otherwise (confirmation N5).
 - (B14p, U1, Q2) The More menu's toggle rows (Presentation, Focus) are plain `menuitem`s: use `menuitemcheckbox`
   with `aria-checked`, and `aria-keyshortcuts` (B14p ruling 7).
-- (B14p, B12) Four B14p E2E cases are `test.fixme` until train 7: `K`, ⌘., Escape and the 4-finger tap. B12's
-  branch lifts them (`988ecac`, B14p ruling 3); the 4-finger case first turns on `touch.tap4` (ADR-0006 §5
-  default: none). Remove this entry when train 7 lands.
 - (B14p, H1) Unverified without an iPad: Pencil hover for the laser, `navigator.wakeLock` keeping the screen awake,
   VoiceOver in presentation, and the trail's look and frame time at 120 Hz.
 - (B4, Q2) Page Navigator: drag auto-scroll keeps running after a drag that ends outside the list once the source
@@ -206,12 +205,6 @@ the coordinator moves them to **Resolved**.
 - (B4, Q1) The `thumbnails` lane has no frame-bound test and no per-task P20 bound (B4-fix2 ruling 3 tests (a) and
   (d)), so the exact R3 bug and a fallback that never yields both pass every test (re-check 2 C2, mutants M3a, M3b).
   With `systemClock` and a fake frame source, assert each task ≤ 8 ms and each frame ≤ budget + one task.
-- (B4, CI) WebKit's dark-mode axe step in `e2e/b4-pages.spec.ts:813-816` is flaky (1 of 4 in re-check 2; on
-  webkit-split in ticket 147, on webkit-portrait in ticket 157 and on webkit-slim in its catch-up run, passing alone
-  each time): `Button.module.css` keeps its colour transition under reduced motion, and `settleTransitions` could
-  return before the transition started or while a finished one still showed mid-transition colours. Train 7's
-  `91a0e66` makes it wait two frames, then until no transition is listed; remove this entry if train 7's CI shows
-  no repeat (re-check 2 C5).
 - (CI) WebKit `library-core.spec.ts:399` [LIB-4] (30-day Trash expiry) timed out once in ticket 136 and passed solo;
   not caused by B4 (re-check 2).
 - (B4) `docs/notes/B4.md` "Fix round 2" misreports ruling 2 (base 188.0 KB, not 188.6; the head is +2,385 B gz, not
@@ -267,6 +260,8 @@ the coordinator moves them to **Resolved**.
   of 807 tests in 60 minutes at a load average near 45 and stopped with 61 not run. `41a339c` (sync train) raises
   it to 90 minutes; trains run CI under `timeout 7200`. When a run stops on it, list what did not run (`npx
   playwright test --list` against the log), run those tests one spec file per command, then `npm run ci -- --from 8`.
+  Ticket 160 (train 7, which predates `41a339c`) ran under an outer `timeout 4500` that stopped it at 18:23:30 UTC with
+  45 tests not run; they passed one spec file per command (CP-17).
 - (U1, Q2) `StatusHost` mounts `ToastPill` outside any landmark: axe reports `region` (moderate) on the toast, so
   `checkTip` in `e2e/gestures-touch.spec.ts` turns `region` off with a TODO(Q2). Put the toast host in a landmark and
   remove the exception (B12 open issue 1).
@@ -302,6 +297,51 @@ the coordinator moves them to **Resolved**.
 - (P1) Candidate (c), editor keys and icons to `editor.ts`/`editorIcons.ts` (about −1.5 KB gz more), was left out
   of slice B because it conflicted with 8 branches; reverting `fce8bb9` brings it back in a later P1 slice once
   those branches have merged (P1 note, slice B).
+- (U2, U1) A preset that lives in More (narrow widths, or a fifth preset) cannot be renamed or updated where the
+  student sees it; rename happens in Settings only (U2 re-check, carried).
+- (U2, B13) Once the `#/settings` routes are registered, do the 375 pt preset rename through Settings in
+  `e2e/u2-presets.spec.ts` and drop its `TODO(B13)` (`:334`).
+- (U2, Q1) The ruling 4 E2E check on preset labels measures the colour swatch, not the label, so it cannot fail
+  (`e2e/u2-presets.spec.ts:290-291`, `:304-305`); measure the real label (U2 re-check 2, minor 1).
+- (U2, D4c) At 200 % text and 375 pt, the default names Preset 2 and Preset 3 truncate to "Prese…" in More: the
+  6ch floor is 4–5 px short (`src/ui/overlays/Overlays.module.css:259-292`). Let the detail give way first and
+  assert the whole name (U2 re-check 2, minor 2).
+- (U2, Q1) The ruling 8 reachability check compares the row with the unclipped `role="menu"` list, not its scroller
+  (`e2e/u2-presets.spec.ts:253-263`); use `toBeInViewport({ ratio: 1 })` or the scroller's box (re-check 2, nit 3).
+- (U2) Test tidy-ups: type with `userEvent` in the component rename test (`presets.test.tsx:647`), and use one
+  "has a detail" test in `ContextMenu.tsx` (`:187`, `:207` and `:213` differ) (re-check 2, nits 4 and 5).
+- (U2, D4c) Badge text is capped at 12 px; the Obsidian bar on dark glass, sticky hover on touch, and colour-only
+  presets of the same pen (identical glyphs) are open design follow-ups from the U2 review.
+- (U2, D4a) `components.md` §1.2 says "10×3" for the preset grid; the built grid is 12×3. Correct the doc.
+- (U2, H1) Real-iPad checks of the preset bar (Pencil hover, long-press, VoiceOver) are open.
+- (U2, Q1) More at 375×744 with three presets: the add row needs a 23 px scroll; 375×812 fits without one (U2 polish
+  check, nit 5).
+- (G1, D4c) Dark theme: the Obsidian ink dot (`rgb(25, 24, 32)`) on the active Pen slot and on the focus puck is
+  almost invisible on dark glass; give the dot a light ring there (G1 wiring check, observation 1).
+- (G1, D4c) At 320 pt the Pen options segmented controls are cramped: "Ballpoint" touches the Fountain glyph, and
+  "Curated | Color-blind safe | Custom" run together. The B3 overflow and axe tests still pass (G1 wiring check,
+  observation 2).
+- (G1, B13) The `pencil-only` icon role (Lucide `PointerOff`) has no rendering call site yet. A library-side
+  Settings row needs it in `CORE_ICON_MAP`; the catalogue guard test will flag that (G1 wiring check, nit 3).
+- (G1) `scripts/icon-sheet.ts` still reads the now empty `PROPOSED_DIR` (`:13`, `:409`; it falls back to
+  `withdrawn/` and `glyphs/`). Harmless; drop it at the next sheet change (G1 wiring check, nit 4).
+- (G1, Q1) Three icon behaviours work in the browser but have no unit pin: `tool.select:ballpoint` shows
+  `ballpoint-pen`, the live `preset.apply:N` icon follows the preset's tool (an empty slot reports `pen`), and
+  `RadialOverlay` feeds the live pen type (`toolsUi.test.tsx:909` passes `penType` as a prop; its title also claims
+  `view.focusToggle`, which `:720` asserts instead) (G1 wiring re-check, nit 5 and info 2).
+- (G1) The line references in `docs/notes/G1.md:123-124` drifted with the train 6 and U2 merges (for example
+  `EditorScreen.tsx:211` is gone; the preset icon now lives in `tools/presets.ts:35`) (G1 wiring re-check, nit 6).
+- (Engine, Q1) Dark theme: 1-device-pixel seams show on the white page on a grid of about 218 CSS px, like canvas
+  tile gaps showing the dark backdrop; the light theme hides them. Seen at 1180 pt in Chromium (unverified on a
+  device; G1 wiring re-check, `.shots/G1r/4-focus-puck-full-dark-land1180.png`).
+- (U2, D4c) At 320 pt the More bottom sheet shows its 23 rows in an inner scroll area of about 5 rows (Focus mode is
+  row 15) (G1 wiring re-check).
+- (U2, overlays) `.sheetBodyDense` beats `.sheetBody` by source order only (`Overlays.module.css`); use
+  `.sheetBody.sheetBodyDense` (U2 polish re-check, minor 1).
+- (U2, Q1) U2 test gaps: `u2-presets.spec.ts:328` reads the sheet body's `scrollTop`, not the menu card's
+  (`menu.parentElement`); `u2-sheet.spec.ts:183-185` skips the scroll instead of failing when the "Preset N" row is
+  missing; nothing checks More's own inline alignment (a mutant with 12 px inline padding passed); add a title
+  against menu card x check next to the Pen options one (U2 polish re-check, follow-ups 2, 3 and 5).
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
@@ -309,6 +349,9 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (B4, CI) WebKit's dark-mode axe step in `e2e/b4-pages.spec.ts:813-816` was flaky (tickets 147 and 157 and the
+  train-6 catch-up run): train 7's `91a0e66` makes `settleTransitions` wait two frames, then until no transition is
+  listed; no repeat in train 7's CI (`c2946d0`, CP-17).
 - (B3, B3s) The lasso-options E2E from B3's toolbar: `e2e/b3s-lasso-options.spec.ts` (`02bb8bb`, confirmed by
   gemini-4-carbon), merged by merge trains 2 and 3 (`a626251`).
 - (B3) The disabled stub Pen before the engine mounts: fixed by B3-fix3 (`1bb9298`); B3-fix4 (`ff7a144`) tightened the

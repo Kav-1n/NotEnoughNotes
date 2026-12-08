@@ -1,32 +1,31 @@
 # STATUS (coordinator-owned) — read this second, after AGENTS.md
 
 **Phase:** 4 — Build, on `google-cloud-orca-server` (Linux) · **Coordinator:** Antigravity claude-opus-5-5 (Orca
-dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoint:** CP-16 (merge trains
-5 and 6: B4, B6, P1 slice B, B12, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
+dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoint:** CP-17 (merge train
+7: G1 glyphs, U2 preset slots, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
 to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA ≈ 2026-12-10 midday (± 1 day each)
 
-## Server state (2026-12-08 ≈ 17:31 UTC)
+## Server state (2026-12-08 ≈ 18:40 UTC)
 
 - **Merged and green:** B0, B0t, U1 (+ P1–P3, P5), B1a, LX1, B2, B2w, B1b (wave 1), B14 (CP-6, `3ae30bc`), the Codex
   fixes (`f4775a1`), AM3b (`663924b`), B1b-fix Stage A (`1f4e771`), B9 (`d2f69d5`) with B9-fix3 (`d063374`, CP-8),
   B9i (`37f14da`), OB3b (`1151d02`), B9b (`4c23e46`, CP-9), B1b-fix Stage B (`66ef1c6`, CP-10), B1p (`eaff126`,
   CP-11), B5 (`8c0a706`, CP-12), B3s and B3 (merge train 1 `1b34f28`, CP-13), P1 stage 1 and slice A, B3-fix3 and
   B3-fix4, the B3s lasso-options E2E and T1 (merge trains 2 and 3 `a626251`, CP-14), B14p (merge train 4 `03e8e0e`,
-  CP-15), B4, B6, P1 slice B and B12 (merge trains 5 and 6 `4447ad2`, CP-16), `d6c083e` (property-test timeouts under
-  load) and `9d186bd` (node Vitest files isolated). Research R7 merged (`82857c2`).
-- **Merge train 7** (`Kav1n/train-7-stage`, worktree `train2`, port 5925): B12's lift of B14p's four `test.fixme`
-  E2E cases (`988ecac`), G1 (re-check PASS `9dc8c1f`; merged `26e07a3`), U2 (polish re-check PASS `28a2bd6`;
-  merged `e6bca94`) and the E2E settle fix `91a0e66` (WebKit dark-mode axe flake). Full CI ticket 160 running since
-  17:08 UTC; B8 rides a later train.
+  CP-15), B4, B6, P1 slice B and B12 (merge trains 5 and 6 `4447ad2`, CP-16), G1, U2 and B12's lift of B14p's four
+  `test.fixme` E2E cases (merge train 7 `c2946d0`, CP-17), `d6c083e` (property-test timeouts under load) and `9d186bd`
+  (node Vitest files isolated). Research R7 merged (`82857c2`).
 - **Sync train** (`Kav1n/sync-train-stage` at `41a339c`, worktree `train3`, port 5931): train 7, B11 (re-check PASS
   `178a477`) and B11w with the integration commit `f499b87`, the E4 fix `6140d6f`, the cover fix `48de910`, its
   gemini-4-carbon review PASS (`7d6737f`), the editor-chunk fix `49b733e` and the 90-minute E2E timeout `41a339c`.
-  Full CI ticket 162 in line. B11v follows in a later train.
+  Full CI ticket 162 running since 17:17 UTC; LIB-4 fails there on WebKit (a Trash purge race, fix in progress), so
+  it lands as train 8 (`Kav1n/train-8-stage`, worktree `train`, port 5926) with the fix, B8 and the U2 focus fix.
+  B11v follows in a later train.
 - **Queue policy (13:10, load 25–45 on 8 vCPU):** merge trains are the only full CIs. Feature workers run light
   checks and small targeted heavy runs (coverage of a few directories, a short multi-spec E2E) through
   `scripts/ci-slot.sh`; a train is every feature's merge CI.
-- **Bundle:** the library entry is 184.5 KB gz on the integration branch after train 6 (budget 200; editor chunk
-  160.6 KB). Still to come: U2 +0.3, G1 −0.2, B8 +0.7, B13 about +1.0 and B11w +1.9 KB, then B10, B7 and B11v.
+- **Bundle:** the library entry is 184.6 KB gz on the integration branch after train 7 (budget 200; editor chunk
+  163.1 KB). Still to come: B8 +1.0, B13 about +1.0 and B11w +1.9 KB, then B10, B7 and B11v.
 - **Google Drive:** B11 (sync core; re-check PASS `178a477`) and B11w (sign-in, wiring, UI; re-check PASS `a0c4ece`)
   form the sync train; B11v (versions) is building and follows in a later train. Kavin's OAuth web client exists
   (External, Testing, origin `http://localhost:5878`); the client id stays out of git. SP1a passed on Kavin's laptop
@@ -47,16 +46,17 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 
 | Task | Worker (model, dispatch) | Worktree / port | State |
 |---|---|---|---|
-| B3x Pencil, Study Tape, Zoom Box | gemini-4-neon `ctx_5fc1d472f8dd` (fix round `ctx_61ba4ca88515`); re-check claude-opus-5-5 `ctx_30066e2867e9` | `b3x-ink-extras` / 5887 (re-check 5922) | fix round done (`36c2b75`, merges train 6) → re-check running → train → B3e |
-| B13 Settings, onboarding, Welcome, themes | gemini-4-neon `ctx_9e50d0dc4e16` (fix round `ctx_3fdb6bdb30ca`); re-check claude-opus-5-5 | `b13-settings` / 5892 (re-check 5924) | fix round on rulings `reviews/B13-fix.md` (merges train 6) → re-check → train with or after the sync train |
-| U2 preset slots | gemini-4-neon `ctx_645f0d5e6604` (polish fix `ctx_bf863393d329`); polish check claude-opus-5-5 `ctx_7e57c862e59e` (re-check `ctx_f71a9e3364a0`) | `u2-presets` / 5908 | Kavin approved (15:19 UTC); polish `21a9cae` (his two picks); polish check FIX NEEDED (`f969e2b`: the denser body reached every compact sheet) → polish fix `7d9cafc` (More only) → re-check PASS (`28a2bd6`) → in train 7 (`e6bca94`) |
-| B8 audio | gemini-4-carbon `ctx_d30f596e32a2` (fix round `ctx_35db91034c1c`); review claude-sonnet-5-5 | `b8-audio` / 5890 | built (`0d2e0e4`); review FIX NEEDED (`3fa6f8c`: 2 majors, 5 minors); fix round (rulings `reviews/B8-fix.md`) → claude-sonnet-5-5 re-check → train |
+| B3x Pencil, Study Tape, Zoom Box | gemini-4-neon `ctx_5fc1d472f8dd` (fix rounds `ctx_61ba4ca88515`, `ctx_69e4001f3561`); re-check claude-opus-5-5 `ctx_30066e2867e9` | `b3x-ink-extras` / 5887 (re-check 5922) | fix round done (`36c2b75`, merges train 6) → re-check FIX NEEDED (`aa68276`: 0 blockers, 1 major, test-only; 5 minors, 8 nits) → fix round 2 (`reviews/B3x-fix2.md`: ruling 9's E2E bullets, the overview reset m1, shield tests m3; merges the sync train) → verification → train 9 → B3e |
+| B13 Settings, onboarding, Welcome, themes | gemini-4-neon `ctx_9e50d0dc4e16` (fix round `ctx_3fdb6bdb30ca`); re-check claude-opus-5-5 `ctx_8f5d48ae7ce5` | `b13-settings` / 5892 (re-check 5924) | fix round done (`066f22d`: 26 rulings, merges integration `4447ad2`; library initial JS +2.31 KB gz over D `bce4abe` after every ruling-19 lever, 0.97 KB of it barrel hoisting outside B13) → re-check → train 9 |
+| B8 audio | gemini-4-carbon `ctx_d30f596e32a2` (fix round `ctx_35db91034c1c`); re-check claude-sonnet-5-5 `ctx_0e3e09b53124` | `b8-audio` / 5890 | built (`0d2e0e4`); review FIX NEEDED (`3fa6f8c`: 2 majors, 5 minors) → fix round done (`b625b00`, merges integration `4447ad2`) → re-check PASS (`ca47841`: 0 blockers, 0 majors, 1 minor, 2 nits) → sync-train merge and `requestBlob` wiring (`ctx_1e482e00dd91`, `1717528`) → train 8 |
 | B11 sync core | claude-opus-5-5 `ctx_f577cf05b2cc`; re-check gemini-4-carbon `ctx_4df8fb38c240` | `b11-drive-sync` / 5874 (re-check 5927) | fix round done (`8a3dd30`, code `e873330`); re-check PASS (`178a477`: 0 blockers, 0 majors, 3 minors, 2 nits); staged in the sync train (`train3`) |
 | B11w sync UI | claude-opus-5-5 `ctx_7262fd746ec7`; re-check gemini-4-neon `ctx_9e5646368484` | `b11w-sync-ui` / 5878 | re-check PASS (`a0c4ece`); staged in the sync train with B11 (`f499b87`, worktree `train3`); E4 fix `6140d6f` (claude-opus-5-5 `ctx_b52bcd99bf1b`); cover fix `48de910` and gemini-4-carbon review PASS `7d6737f` → full CI ticket 162 (stacked on train 7) |
 | B11v versions | claude-opus-5-5 `ctx_fa892e01d806`; review gemini-4-carbon | `b11v-versions` / 5894 | building (`efd4871`) → review → a later train, after the sync train |
 | B10 search | claude-opus-5-5 `ctx_c2927fb0e25a`; review gemini-4-neon | `b10-search` / 5891 | building (`93d0898`) |
 | B7 PDF | claude-opus-5-5 `ctx_c2eccec4c7df`; review gemini-4-neon | `b7-pdf` / 5889 | building (`149c7fa`) |
-| G1 glyphs | gemini-4-neon `ctx_5c505686fab4` (wiring fix `ctx_4efdd4426feb`); check claude-opus-5-5 `ctx_def02d4a4e1d` (re-check `ctx_eea56cf7187b`) | `g1-glyphs` / 5907 | Kavin approved (15:06 UTC); wiring `c424b9d` check FIX NEEDED (`fe6d600`: 2 majors) → last wiring round `dfddd5b` (merges train 6 and U2) → re-check PASS (`9dc8c1f`) → in train 7 (`26e07a3`) |
+| C2, C8, C4 spec drafts (R7 picks) | gemini-4-argon `ctx_0aa279c8a81d` | `draft-c2-c8-c4` (builds later on 5933–5935) | drafted (`c694acc`, `ff4bc59`, `0d2ac01` on `Kav-1n/draft-c2-c8-c4`) → coordinator rulings |
+| Train 8 fixes: LIB-4 Trash purge race; U2 focus hand-off | claude-opus-5-5 `ctx_91b4b58c909f`; claude-sonnet-5-5 `ctx_43de016b4b81`; then one Gemini review | `synctrain-lib4` / 5938; `u2-focusfix` / 5939 | fixing → review → train 8 |
+| C3, C6 spec drafts and one ADR-0003 §3 codec amendment | claude-opus-5-5 `ctx_f38145acb15a` | `draft-c3-c6` (builds later on 5936–5937) | drafting, due Dec 9 midday → coordinator rulings |
 
 - **Specs ruled, waiting on dependencies:** B3e (after B3x; port 5901) and wave 4 (Q1, Q3, S1, Q2, V1, H1; ports
   5895–5900). Models, reviewers and ports in `docs/TASKS.md`.
@@ -95,15 +95,16 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 
 ## Exact next steps
 
-1. Train 7 (`Kav1n/train-7-stage`: B12's lift of B14p's four `test.fixme` cases, G1, U2 and the settle fix
-   `91a0e66`) → full CI ticket 160 → CP-17; then Elilarasi gets the U2 merge commit.
-2. B3x re-check (claude-opus-5-5 `ctx_30066e2867e9` on `36c2b75`); B13's fix round in its final checks → re-check
-   → trains → B3e (5901).
-3. Sync train (`41a339c`: train 7, B11 and B11w, the P1 repoints, B6's `requestBlob` wiring, the E4 and cover
-   fixes, review PASS `7d6737f`) → full CI ticket 162 → merge with the ADR-0004 §6, §6.1, §9, §10 and §13
-   amendments. B11v (building) → gemini-4-carbon review → a later train.
-4. B8 (claude-sonnet-5-5 re-check), B10 and B7 (gemini-4-neon reviews) → trains → feature-complete.
-5. After feature-complete: D4a–D4d with Q1, Q3 and S1; then Q2, V1 Phase B and H1; then the R7 picks C2, C8, C4,
+1. Train 8 (`Kav1n/train-8-stage`, worktree `train`, port 5926): the sync train (`41a339c`: train 7, B11 and B11w,
+   the P1 repoints, B6's `requestBlob` wiring, the E4 and cover fixes, review PASS `7d6737f`; CI ticket 162), the
+   LIB-4 Trash purge race fix (claude-opus-5-5 `ctx_91b4b58c909f`, then a Gemini review), B8 (re-check PASS
+   `ca47841`, `requestBlob` wiring `44057f4`) and the U2 focus hand-off fix (claude-sonnet-5-5 `ctx_43de016b4b81`)
+   → one full CI → merge with the ADR-0004 §6, §6.1, §9, §10 and §13 amendments.
+2. B3x: re-check FIX NEEDED (`aa68276`: 1 major, test-only: ruling 9's E2E bullets) → fix round 2 (gemini-4-neon
+   `ctx_69e4001f3561`, rulings `reviews/B3x-fix2.md`) → claude-opus-5-5 verification → train 9 → B3e (5901). B13:
+   fix round done (`066f22d`) → claude-opus-5-5 re-check `ctx_8f5d48ae7ce5` → train 9.
+3. B10 and B7 (gemini-4-neon reviews) and B11v (gemini-4-carbon review) → train 9 → feature-complete.
+4. After feature-complete: D4a–D4d with Q1, Q3 and S1; then Q2, V1 Phase B and H1; then the R7 picks C2, C8, C4,
    then C3 with C6 (both need an ADR-0003 §3 amendment). Their specs are drafted from the evening of Dec 8.
 
 ## Blockers / questions for the user (ask only when work reaches them)

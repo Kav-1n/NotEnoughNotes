@@ -548,3 +548,23 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   so the two CIs can run at the same time.
 - **Next:** train 7's CI, then the sync train's (stacked on train 7); the B3x and B13 re-checks and trains; the B10
   and B7 reviews, the B8 re-check and B11v's review.
+
+## CP-17 — 2026-12-08 (merge train 7: G1 glyphs, U2 preset slots, B14p's four E2E cases lifted)
+
+- **Merge train 7** (`c2946d0`; `Kav1n/train-7-stage` at `91a0e66`): B12's lift of B14p's four `test.fixme` E2E cases
+  (`988ecac`: `K`, ⌘., Escape and the 4-finger tap, which first turns on `touch.tap4`), G1 after its wiring re-check
+  (`9dc8c1f`, merged `26e07a3`, with the re-check's one-line `components.md` fix `2774b5f`), U2 after its polish
+  re-check (`28a2bd6`, merged `e6bca94`) and the coordinator's E2E settle fix `91a0e66` (`settleTransitions` waits
+  two frames, then until no transition is listed). Library entry 184.6 KB gz, editor chunk 163.1 KB.
+  Full CI ticket 160 on `91a0e66` passed stages 1–6; stage 7 had run 777 of 822 tests (713 passed, 64 skipped, 0 failed)
+  when the ticket's outer `timeout 4500` stopped it at 18:23:30 UTC under heavy server load. The 45 tests it did not
+  reach ran one spec file per command: 43 passed and 2 skipped by design. Stages 8–9 passed with `--from 8`. The merge's
+  non-docs tree equals `91a0e66`.
+  The WebKit dark-mode axe flake in `b4-pages` did not recur, so its KNOWN_ISSUES entry moved to Resolved.
+- **Owner:** Kavin's G1 icons (15:06 UTC) and U2 presets (15:19 UTC) are on the integration branch; Elilarasi has
+  the U2 merge commit.
+- **Next:** train 8 (worktree `train`, port 5926): the sync train (ticket 162, stacked on train 7), the fix for the
+  Trash purge race behind LIB-4 (claude-opus-5-5 `ctx_91b4b58c909f`), B8 (re-check PASS `ca47841`, with its
+  `requestBlob` wiring `44057f4`) and the U2 focus hand-off fix (claude-sonnet-5-5 `ctx_43de016b4b81`), one full CI,
+  then merge. Then train 9: B3x after fix round 2 and its verification, B13 after its re-check (claude-opus-5-5
+  `ctx_8f5d48ae7ce5` on `066f22d`), and B10, B7 and B11v after their reviews; then feature-complete.
