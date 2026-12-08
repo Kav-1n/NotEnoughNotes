@@ -70,7 +70,8 @@ test('[SEL-2] duplicates, copies, pastes and deletes through the bar and keyboar
   await bar(page).getByRole('button', { name: 'Copy', exact: true }).click();
   await invokeAction(page, 'edit.paste');
   await expect.poll(() => strokeCount(page)).toBe(2);
-  await bar(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  await bar(page).getByRole('button', { name: 'More selection actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
   await expect.poll(() => strokeCount(page)).toBe(1);
 });
 
