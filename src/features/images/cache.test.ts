@@ -33,7 +33,7 @@ function setup(opts: { blobs?: Map<string, Blob>; maxBytes?: number } = {}) {
   async function flush(): Promise<void> {
     const pending = queue.splice(0);
     for (const task of pending) {
-      if (task.run({ timeRemaining: () => 10 } as never)) queue.push(task);
+      if (task.run({ timeRemaining: () => 10 })) queue.push(task);
     }
     for (let i = 0; i < 6; i += 1) await Promise.resolve();
   }
@@ -125,7 +125,7 @@ describe('image cache', () => {
       onChange: () => undefined,
     });
     cache.lookup('bad');
-    for (const t of queue.splice(0)) t.run({ timeRemaining: () => 10 } as never);
+    for (const t of queue.splice(0)) t.run({ timeRemaining: () => 10 });
     for (let i = 0; i < 6; i += 1) await Promise.resolve();
     expect(cache.lookup('bad')).toEqual({ state: 'failed' });
   });
