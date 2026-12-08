@@ -3,6 +3,7 @@
  * so it must never import runtime code.
  */
 import type { Unsubscribe } from '@/lib/emitter';
+import type { LibraryAccessor, LibraryFoldersApi, LibraryNotebooksApi } from '@/model';
 
 /** Where a hit's text comes from (R3: page documents carry `typed`, `pdf` and `hwr`). */
 export type SearchSource = 'title' | 'tag' | 'typed' | 'pdf' | 'hwr';
@@ -91,8 +92,9 @@ export interface PageTextInput {
 
 /** Library-side search API (`services.search`). Every method is safe before the runtime has loaded. */
 export interface SearchClient {
-  status(): SearchStatus;
-  subscribe(listener: () => void): Unsubscribe;
+  /** The same object until a value changes (a `useSyncExternalStore` snapshot). */
+  readonly status: () => SearchStatus;
+  readonly subscribe: (listener: () => void) => Unsubscribe;
   /** Resolves `null` when a newer query superseded this one (stale reply dropped). */
   query(text: string, options?: QueryOptions): Promise<QueryResult | null>;
   /** Resolves `null` when a newer find for the same notebook superseded this one. */
@@ -100,11 +102,42 @@ export interface SearchClient {
   /** Drops every page's handwriting text (the model was removed). */
   clearHandwriting(): Promise<void>;
   /** Fires after the index changed (pages re-indexed); find bars re-run their query. */
-  subscribeIndex(listener: () => void): Unsubscribe;
+  readonly subscribeIndex: (listener: () => void) => Unsubscribe;
   /** True in the tab holding the Web Lock `'nen-index'` (R4): it persists the index and recognises handwriting. */
-  isHolder(): boolean;
-  subscribeHolder(listener: () => void): Unsubscribe;
+  readonly isHolder: () => boolean;
+  readonly subscribeHolder: (listener: () => void) => Unsubscribe;
   dispose(): void;
+}
+
+/** The Library provider props (structural copy of `LibrarySearchProps`; features never import `src/app/**`). */
+export interface SearchResultsProps {
+  readonly query: string;
+  readonly open: (notebookId: string, pageId?: string) => void;
+}
+
+/** What the results need from `services.recognition` (structural: search never imports the recognition feature). */
+export interface RecognitionStatusLike {
+  /** The same object until the state changes. */
+  readonly state: () => { readonly kind: string; readonly done?: number; readonly total?: number };
+  readonly subscribe: (listener: () => void) => Unsubscribe;
+  download(): Promise<void>;
+  /** The manifest's download total in bytes (R7 `{size}`). */
+  readonly downloadBytes: number;
+}
+
+/** Dependencies bound into the lazy Library results by `bindSearchResults` (compose region B10). */
+export interface SearchResultsDeps {
+  readonly search: SearchClient;
+  readonly recognition?: RecognitionStatusLike | undefined;
+  readonly library: {
+    readonly accessor: {
+      readonly notebooks: Pick<LibraryNotebooksApi, 'get'>;
+      readonly folders: Pick<LibraryFoldersApi, 'get'>;
+      readonly observe: LibraryAccessor['observe'];
+    };
+  };
+  /** Palette cover colour of a notebook (`readCover` + `COVERS` in the app), or `null` for a page-1 cover. */
+  readonly coverColor?: ((cover: unknown) => string | null) | undefined;
 }
 
 /** Pending reveal handed from a Library result to the editor's find bar (`reveal.ts`). */

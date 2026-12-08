@@ -134,7 +134,10 @@ export function createIndexer(deps: IndexerDeps): Indexer {
   let timer: TimerCancel | null = null;
   let timerAt = Infinity;
   let indexTimer: TimerCancel | null = null;
-  let lastStatus: SearchStatus = { indexing: false, pendingPages: 0 };
+  /** The status snapshot: the same object until a value changes (React's `useSyncExternalStore` needs that). */
+  let snapshot: SearchStatus = { indexing: false, pendingPages: 0 };
+  /** The snapshot listeners last heard about. */
+  let lastStatus = snapshot;
   /** Handwriting text to drop: `'all'` also deletes every record (this tab removed the model). */
   let clearHwr: 'local' | 'all' | null = null;
   const clearWaiters: (() => void)[] = [];
@@ -173,10 +176,17 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     return { indexing, pendingPages };
   }
 
-  function emitStatus(): void {
+  function currentStatus(): SearchStatus {
     const next = computeStatus();
-    if (next.indexing === lastStatus.indexing && next.pendingPages === lastStatus.pendingPages)
-      return;
+    if (next.indexing !== snapshot.indexing || next.pendingPages !== snapshot.pendingPages) {
+      snapshot = next;
+    }
+    return snapshot;
+  }
+
+  function emitStatus(): void {
+    const next = currentStatus();
+    if (next === lastStatus) return;
     lastStatus = next;
     for (const listener of [...statusListeners]) listener();
   }
@@ -671,7 +681,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
       });
     },
 
-    status: () => computeStatus(),
+    status: currentStatus,
 
     subscribe(listener: () => void): Unsubscribe {
       statusListeners.add(listener);

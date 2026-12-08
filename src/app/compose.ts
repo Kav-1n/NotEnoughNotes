@@ -1,4 +1,5 @@
 import { createEditorRegistries } from '@/engine/registries';
+import { bindSearchResults, createSearchClient } from '@/features/search/boot'; // B10
 import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
@@ -35,6 +36,8 @@ import { bindThemeToDocument, themeStore } from './theme';
 import { LibraryCoverThumbnailFill } from './editor/pages'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
+import { COVERS, readCover } from './library/covers'; // B10
+import { registerLibrarySearchProvider } from './library/search'; // B10
 
 export interface ComposeInput {
   readonly bridge: PlatformBridge;
@@ -151,6 +154,36 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   );
   // endregion B4
   // region B10
+  // After step 7 (R1, the B4 precedent): the search client reads services.library, services.device and the store.
+  // Only the boots are imported; the runtime, the worker connection and minisearch load with `import()`.
+  const search = createSearchClient({
+    docStore: services.docStore,
+    store: services.store,
+    model: services.model,
+    library: services.library,
+    session: services.session,
+    scheduler: services.scheduler,
+    clock: services.clock,
+    createWorker: () =>
+      new Worker(new URL('../workers/search.ts', import.meta.url), { type: 'module' }),
+  });
+  services.search = search;
+  cleanups.push(() => {
+    search.dispose();
+    delete services.search;
+  });
+  cleanups.push(
+    registerLibrarySearchProvider(
+      bindSearchResults({
+        search,
+        library: services.library,
+        coverColor: (value) => {
+          const cover = readCover(value);
+          return cover.kind === 'palette' ? COVERS[cover.id].color : null;
+        },
+      }),
+    ),
+  );
   // endregion B10
 
   // Bind layout width classes, visualViewport CSS variables, and theme/meta tags

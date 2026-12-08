@@ -1,4 +1,5 @@
 import type { createEditorRegistries } from '@/engine/registries';
+import type { SearchClient } from '@/features/search/boot'; // B10
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { FrameSource, Scheduler } from '@/lib/scheduler';
@@ -84,6 +85,7 @@ export interface AppServices {
   // region B7
   // endregion B7
   // region B10
+  search?: SearchClient; // set in compose region B10 (B11w `canCollect?` precedent)
   // endregion B10
 }
 

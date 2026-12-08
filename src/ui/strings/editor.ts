@@ -209,4 +209,31 @@ export const editorStrings = {
   'color.peach': 'Peach Coral',
   // src: docs/design/tokens.md §2.4
   'color.rose': 'Rose Quartz',
+  // region B10
+  // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
+  'search.noMatches': '0 matches',
+  // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
+  'search.prevMatch': 'Previous match',
+  // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
+  'search.nextMatch': 'Next match',
+  // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
+  'search.closeFind': 'Close find',
+  // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
+  'search.findLabel': 'Find in notebook',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.convertNeedsModel':
+    'Convert to text uses the on-device English handwriting model. Download it once to continue.',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.converting': 'Recognizing handwriting…',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.previewLabel': 'Recognized text',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.convertApply': 'Convert',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.convertFailed': 'The ink could not be converted. It is unchanged.',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.nothingToConvert': 'No handwriting was recognized in the selection.',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.convertDone': 'Converted to text',
+  // endregion B10
 } as const;
