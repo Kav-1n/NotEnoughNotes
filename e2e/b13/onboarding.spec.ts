@@ -1,43 +1,382 @@
 import { expectNoAxeViolations } from '../support/axe.ts';
+import { fingerPinchTimed, fingerTap } from '../support/fingers.ts';
 import { setColorScheme } from '../support/media.ts';
+import { drawPenStroke } from '../support/pen.ts';
 import { shot } from '../support/shot.ts';
 import { expect, test, waitForAppReady } from '../support/test.ts';
 
-test.describe('[ONB-1] Clean first run, Welcome notebook exercises, Skip, and Reopen', () => {
+interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+const WELCOME_PAGE_W = 595;
+const WELCOME_PAGE_H = 842;
+
+// Mirrors src/app/onboarding/welcomeLayout.ts
+const PAGE1_PROTECTED: readonly Rect[] = [
+  { x: 48, y: 120, w: 499, h: 94 }, // masthead (title + byline + sub)
+  { x: 48, y: 262, w: 499, h: 160 }, // ex1Zone
+  { x: 48, y: 494, w: 499, h: 160 }, // ex2Zone
+];
+const PAGE2_PROTECTED: readonly Rect[] = [
+  { x: 48, y: 102, w: 499, h: 176 }, // ex3Zone
+  { x: 48, y: 346, w: 499, h: 184 }, // ex4Zone
+];
+const EX1_ZONE: Rect = { x: 48, y: 262, w: 499, h: 160 };
+const EX3_ZONE: Rect = { x: 48, y: 102, w: 499, h: 176 };
+const EX4_ZONE: Rect = { x: 48, y: 346, w: 499, h: 184 };
+const EX5_ZONE: Rect = { x: 48, y: 128, w: 499, h: 240 };
+
+function rectsIntersect(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function pageRectToScreen(
+  pageBox: { x: number; y: number; width: number; height: number },
+  r: Rect,
+): Rect {
+  const sx = pageBox.width / WELCOME_PAGE_W;
+  const sy = pageBox.height / WELCOME_PAGE_H;
+  return {
+    x: pageBox.x + r.x * sx,
+    y: pageBox.y + r.y * sy,
+    w: r.w * sx,
+    h: r.h * sy,
+  };
+}
+
+function parseRgba(css: string): { r: number; g: number; b: number; a: number } {
+  const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/.exec(css);
+  if (!m) return { r: 0, g: 0, b: 0, a: 0 };
+  return {
+    r: Number(m[1]),
+    g: Number(m[2]),
+    b: Number(m[3]),
+    a: m[4] === undefined ? 1 : Number(m[4]),
+  };
+}
+
+function relativeLuminance(rgb: { r: number; g: number; b: number }): number {
+  const toLin = (c: number): number => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLin(rgb.r) + 0.7152 * toLin(rgb.g) + 0.0722 * toLin(rgb.b);
+}
+
+function contrastRatio(
+  fg: { r: number; g: number; b: number },
+  bg: { r: number; g: number; b: number },
+): number {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+interface DomProbeGlobals {
+  document: {
+    documentElement: unknown;
+    querySelector(sel: string): unknown;
+    createElement(tag: string): { style: Record<string, string>; remove(): void };
+    body: { appendChild(el: unknown): void };
+  };
+  getComputedStyle(el: unknown): {
+    backgroundColor: string;
+    color: string;
+    borderTopColor: string;
+  };
+}
+
+test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic exercises, keyboard run, Skip, and Reopen', () => {
   test.use({ firstRun: true });
 
-  test('[ONB-1] clean first run auto-opens Welcome editable, parity controls pass exercises, Skip persists, and Help reopens', async ({
+  test('[ONB-1] overlay clears masthead & zones at 320/820/1180, dark pill contrast, rotation no-op, and all 5 exercises via synthetic input (Rulings 1, 2, 4, 8)', async ({
     page,
   }, testInfo) => {
+    await setColorScheme(page, 'light');
+    await page.setViewportSize({ width: 1180, height: 820 });
     await page.goto('./');
     await waitForAppReady(page);
 
-    // Clean first run opens Welcome notebook directly
     await expect(page).toHaveURL(/#\/n\/Welcome000000001/);
-    await expect(page.getByTestId('welcome-overlay')).toBeVisible();
-    await expect(page.getByTestId('welcome-progress-pill')).toContainText('0 of 5 done');
-    await expect(page.getByTestId('welcome-skip-cta')).toBeVisible();
+    const overlay = page.getByTestId('welcome-overlay');
+    const pill = page.getByTestId('welcome-progress-pill');
+    await expect(overlay).toBeVisible();
+    await expect(pill).toContainText('0 of 5 done');
 
-    // Open exercise disclosure panel and complete exercises 2-5 via WCAG 2.1.1 parity buttons
-    await page.getByTestId('welcome-progress-pill').click();
+    // Ruling 2: closed overlay intersects neither masthead nor any visible zone at 1180x820, 820x1180, and 320x820
+    const sizes = [
+      { width: 1180, height: 820, tag: '1180x820' },
+      { width: 820, height: 1180, tag: '820x1180' },
+      { width: 320, height: 820, tag: '320x820' },
+    ] as const;
+
+    for (const sz of sizes) {
+      await page.setViewportSize({ width: sz.width, height: sz.height });
+      // Wait a frame for fit-width camera re-fit
+      await page.waitForTimeout(150);
+
+      const overlayBox = await overlay.boundingBox();
+      const page1Box = await page.getByRole('group', { name: 'Page 1 of 3' }).boundingBox();
+      expect(overlayBox).not.toBeNull();
+      expect(page1Box).not.toBeNull();
+      if (overlayBox && page1Box) {
+        const ovRect: Rect = {
+          x: overlayBox.x,
+          y: overlayBox.y,
+          w: overlayBox.width,
+          h: overlayBox.height,
+        };
+        for (const r of PAGE1_PROTECTED) {
+          const sr = pageRectToScreen(page1Box, r);
+          expect(
+            rectsIntersect(ovRect, sr),
+            `closed overlay intersects page 1 protected rect at ${sz.tag}`,
+          ).toBe(false);
+        }
+        const page2Box = await page.getByRole('group', { name: 'Page 2 of 3' }).boundingBox();
+        if (page2Box) {
+          for (const r of PAGE2_PROTECTED) {
+            const sr = pageRectToScreen(page2Box, r);
+            expect(
+              rectsIntersect(ovRect, sr),
+              `closed overlay intersects page 2 zone at ${sz.tag}`,
+            ).toBe(false);
+          }
+        }
+      }
+
+      await shot(page, testInfo, `B13/welcome-closed-${sz.tag}-light`);
+      await pill.click();
+      await expect(page.getByTestId('welcome-exercises-panel')).toBeVisible();
+      await shot(page, testInfo, `B13/welcome-open-${sz.tag}-light`);
+      await pill.click();
+      await expect(page.getByTestId('welcome-exercises-panel')).toBeHidden();
+    }
+
+    // Ruling 4: resizing from 1180x820 -> 820x1180 never ticks ex5
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await page.waitForTimeout(150);
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await page.waitForTimeout(150);
+    await expect(pill).toContainText('0 of 5 done');
+
+    // Ruling 1: dark theme pill contrast on hover (chromium) and after tap (webkit-portrait)
+    await setColorScheme(page, 'dark');
+    await shot(page, testInfo, 'B13/welcome-closed-820x1180-dark');
+    await pill.hover();
+    await shot(page, testInfo, 'B13/welcome-dark-pill-hover');
+    const hoveredColors = await page.evaluate(() => {
+      const g = globalThis as unknown as DomProbeGlobals;
+      const el = g.document.querySelector('[data-testid="welcome-progress-pill"]');
+      if (!el) return null;
+      const st = g.getComputedStyle(el);
+      return { bg: st.backgroundColor, fg: st.color };
+    });
+    expect(hoveredColors).not.toBeNull();
+    if (hoveredColors) {
+      const bg = parseRgba(hoveredColors.bg);
+      const fg = parseRgba(hoveredColors.fg);
+      expect(bg.a).toBe(1);
+      expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+
+    // Tap pill in dark mode and verify background alpha 1 and >= 4.5:1 contrast
+    await pill.click();
+    await expect(page.getByTestId('welcome-exercises-panel')).toBeVisible();
+    await shot(page, testInfo, 'B13/welcome-dark-pill-tapped');
+    const tappedColors = await page.evaluate(() => {
+      const g = globalThis as unknown as DomProbeGlobals;
+      const el = g.document.querySelector('[data-testid="welcome-progress-pill"]');
+      if (!el) return null;
+      const st = g.getComputedStyle(el);
+      return { bg: st.backgroundColor, fg: st.color };
+    });
+    if (tappedColors) {
+      const bg = parseRgba(tappedColors.bg);
+      const fg = parseRgba(tappedColors.fg);
+      expect(bg.a).toBe(1);
+      expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+    await expectNoAxeViolations(page);
+    await setColorScheme(page, 'light');
+    await expectNoAxeViolations(page);
+
+    // Back to 1180x820 for synthetic 5-exercise run
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await page.waitForTimeout(150);
+
+    // Ruling 2 & 8: with panel open, a pen stroke on visible part of ex1 zone collapses panel AND draws (completing ex1)
+    const canvas = page.getByRole('group', { name: 'Notebook canvas' });
+    const canvasBox = await canvas.boundingBox();
+    const p1Box = await page.getByRole('group', { name: 'Page 1 of 3' }).boundingBox();
+    expect(canvasBox).not.toBeNull();
+    expect(p1Box).not.toBeNull();
+    if (canvasBox && p1Box) {
+      const ex1Screen = pageRectToScreen(p1Box, EX1_ZONE);
+      const relX = ex1Screen.x - canvasBox.x + 40;
+      const relY = ex1Screen.y - canvasBox.y + ex1Screen.h / 2;
+      await drawPenStroke(page, canvas, [
+        { x: relX, y: relY, pressure: 0.5 },
+        { x: relX + 40, y: relY + 10, pressure: 0.6, delayMs: 12 },
+        { x: relX + 80, y: relY - 5, pressure: 0.55, delayMs: 12 },
+      ]);
+    }
+    await expect(page.getByTestId('welcome-exercises-panel')).toBeHidden();
+    await expect(pill).toContainText('1 of 5 done');
+
+    // Ruling 1: verify done exercise row border & icon match --status-success
+    await pill.click();
+    const doneRowCheck = await page.evaluate(() => {
+      const g = globalThis as unknown as DomProbeGlobals;
+      const probe = g.document.createElement('div');
+      probe.style['color'] = 'var(--status-success)';
+      g.document.body.appendChild(probe);
+      const expected = g.getComputedStyle(probe).color;
+      probe.remove();
+      const row = g.document.querySelector('[data-testid="welcome-ex-ex1"]');
+      const icon = g.document.querySelector('[data-testid="welcome-ex-ex1"] svg');
+      return {
+        expected,
+        border: row ? g.getComputedStyle(row).borderTopColor : null,
+        iconColor: icon ? g.getComputedStyle(icon).color : null,
+      };
+    });
+    expect(doneRowCheck.border).toBe(doneRowCheck.expected);
+    expect(doneRowCheck.iconColor).toBe(doneRowCheck.expected);
+    await pill.click();
+
+    // ex2: 2-finger tap for Undo
+    if (canvasBox && p1Box) {
+      const ex1Screen = pageRectToScreen(p1Box, EX1_ZONE);
+      const cx = ex1Screen.x - canvasBox.x + ex1Screen.w / 2;
+      const cy = ex1Screen.y - canvasBox.y + ex1Screen.h / 2;
+      await fingerTap(canvas, [
+        { x: cx - 30, y: cy },
+        { x: cx + 30, y: cy },
+      ]);
+    }
+    await expect(pill).toContainText('2 of 5 done');
+
+    // Navigate to Page 2 for ex3 (scribble erase) & ex4 (draw & hold circle)
+    await page.locator('#nen-main').focus();
+    await page.keyboard.press('PageDown');
+    await expect(page.getByRole('button', { name: /2 of 3, page navigator/ })).toBeVisible();
+    await page.waitForTimeout(450);
+    await shot(page, testInfo, 'B13/welcome-zones-typo-page2');
+
+    const p2Box = await page.getByRole('group', { name: 'Page 2 of 3' }).boundingBox();
+    expect(p2Box).not.toBeNull();
+    if (canvasBox && p2Box) {
+      // ex3: dense 14-leg zigzag scribble spanning the full seeded typo in ex3Zone
+      const ex3Screen = pageRectToScreen(p2Box, EX3_ZONE);
+      const tx = ex3Screen.x - canvasBox.x + ex3Screen.w * 0.22;
+      const ty = ex3Screen.y - canvasBox.y + ex3Screen.h * 0.5;
+      const legW = (ex3Screen.w * 0.56) / 14;
+      const halfH = ex3Screen.h * 0.34;
+      const scribblePts: { x: number; y: number; pressure: number; delayMs: number }[] = [
+        { x: tx, y: ty - halfH, pressure: 0.6, delayMs: 0 },
+      ];
+      for (let leg = 0; leg < 14; leg++) {
+        const x0 = tx + leg * legW;
+        const fromY = leg % 2 === 0 ? ty - halfH : ty + halfH;
+        const toY = leg % 2 === 0 ? ty + halfH : ty - halfH;
+        for (let s = 1; s <= 4; s++) {
+          scribblePts.push({
+            x: x0 + (legW * s) / 4,
+            y: fromY + ((toY - fromY) * s) / 4,
+            pressure: 0.6,
+            delayMs: 8,
+          });
+        }
+      }
+      await drawPenStroke(page, canvas, scribblePts);
+      await expect(pill).toContainText('3 of 5 done');
+
+      // Scroll slightly down on Page 2 so ex4Zone is fully centered in the 820px viewport
+      await page.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + canvasBox.height / 2);
+      await page.mouse.wheel(0, 260);
+      await page.waitForTimeout(250);
+      const p2BoxAfterScroll = await page
+        .getByRole('group', { name: 'Page 2 of 3' })
+        .boundingBox();
+      expect(p2BoxAfterScroll).not.toBeNull();
+      if (p2BoxAfterScroll) {
+        // ex4: draw a circle in ex4Zone and hold >= 500 ms for shape snap
+        const ex4Screen = pageRectToScreen(p2BoxAfterScroll, EX4_ZONE);
+        const cx = ex4Screen.x - canvasBox.x + ex4Screen.w / 2;
+        const cy = ex4Screen.y - canvasBox.y + ex4Screen.h / 2;
+        const r = Math.min(ex4Screen.w, ex4Screen.h) * 0.28;
+        const pts: { x: number; y: number; pressure: number; delayMs?: number }[] = [];
+        const steps = 20;
+        for (let i = 0; i <= steps; i++) {
+          const theta = (i / steps) * Math.PI * 2;
+          pts.push({
+            x: cx + Math.cos(theta) * r,
+            y: cy + Math.sin(theta) * r,
+            pressure: 0.55,
+            ...(i > 0 ? { delayMs: 10 } : {}),
+          });
+        }
+        // Hold at end for 550 ms so hold-to-snap triggers
+        pts.push({ x: cx + r, y: cy, pressure: 0.55, delayMs: 550 });
+        await drawPenStroke(page, canvas, pts);
+        await expect(pill).toContainText('4 of 5 done');
+      }
+    }
+
+    // Navigate to Page 3 for ex5 (two-finger pinch in ex5Zone); wait past palm penLockoutMs after ex4's pen stroke
+    await page.locator('#nen-main').focus();
+    await page.keyboard.press('PageDown');
+    await expect(page.getByRole('button', { name: /3 of 3, page navigator/ })).toBeVisible();
+    await page.waitForTimeout(900);
+    const p3Box = await page.getByRole('group', { name: 'Page 3 of 3' }).boundingBox();
+    expect(p3Box).not.toBeNull();
+    if (canvasBox && p3Box) {
+      const ex5Screen = pageRectToScreen(p3Box, EX5_ZONE);
+      const cx = ex5Screen.x - canvasBox.x + ex5Screen.w / 2;
+      const cy = Math.min(
+        canvasBox.height - 80,
+        Math.max(120, ex5Screen.y - canvasBox.y + ex5Screen.h / 2),
+      );
+      await fingerPinchTimed(canvas, {
+        center: { x: cx, y: cy },
+        startDistance: 90,
+        endDistance: 220,
+        steps: 8,
+        stepMs: 20,
+        restMs: 120,
+      });
+    }
+    await expect(pill).toContainText('5 of 5 done');
+    await expect(page.getByTestId('welcome-skip-cta')).toContainText('Start writing');
+  });
+
+  test('[ONB-1] keyboard-only parity run (ex3 -> ex2 -> ex4 -> ex5), Skip hides overlay across reload, and Help Reopen restores it (Rulings 5, 8, 11)', async ({
+    page,
+  }) => {
+    await page.goto('./');
+    await waitForAppReady(page);
+
+    await expect(page).toHaveURL(/#\/n\/Welcome000000001/);
+    const pill = page.getByTestId('welcome-progress-pill');
+    await pill.focus();
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId('welcome-exercises-panel')).toBeVisible();
 
-    await shot(page, testInfo, 'B13/welcome-overlay-light');
-    await expectNoAxeViolations(page);
+    // Keyboard order: ex3 (deletes typo), ex2 (undoes deletion, ex3 stays done), ex4 (selects shape), ex5 (zoomIn)
+    for (const ex of ['ex3', 'ex2', 'ex4', 'ex5'] as const) {
+      const btn = page.getByTestId(`welcome-parity-${ex}`);
+      await btn.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId(`welcome-ex-${ex}`)).toHaveAttribute('data-done', 'true');
+    }
+    await expect(pill).toContainText('4 of 5 done');
 
-    await setColorScheme(page, 'dark');
-    await expectNoAxeViolations(page);
-    await shot(page, testInfo, 'B13/welcome-overlay-dark');
-    await setColorScheme(page, 'light');
-
-    await page.getByTestId('welcome-parity-ex2').click();
-    await page.getByTestId('welcome-parity-ex3').click();
-    await page.getByTestId('welcome-parity-ex4').click();
-    await page.getByTestId('welcome-parity-ex5').click();
-
-    await expect(page.getByTestId('welcome-progress-pill')).toContainText('4 of 5 done');
-
-    // Skip & start writing persists onboarding.completed and survives reload
+    // Ruling 11: Skip navigates to Library; after reload + opening Welcome from Library, overlay stays hidden
     await page.getByTestId('welcome-skip-cta').click();
     await expect(page.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
 
@@ -45,7 +384,11 @@ test.describe('[ONB-1] Clean first run, Welcome notebook exercises, Skip, and Re
     await waitForAppReady(page);
     await expect(page.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
 
-    // Reopen Welcome from Settings -> Help
+    await page.getByText('Welcome to NotEnoughNotes').first().click();
+    await expect(page).toHaveURL(/#\/n\/Welcome000000001/);
+    await expect(page.getByTestId('welcome-overlay')).toBeHidden();
+
+    // Reopen Welcome from Settings -> Help clears onboarding.completed and shows overlay again
     await page.goto('./#/settings/help');
     await waitForAppReady(page);
     await page.getByTestId('settings-help-reopen-welcome').click();
@@ -55,24 +398,97 @@ test.describe('[ONB-1] Clean first run, Welcome notebook exercises, Skip, and Re
 });
 
 test.describe('[ONB-2] Contextual one-time tips', () => {
-  test('[ONB-2] tip shows once on hardware keypress and respects Settings tips toggle', async ({
+  test('[ONB-2] shows once on trigger, never on second trigger, never while pen contact is held, and never with tips off (Ruling 8)', async ({
+    page,
+  }) => {
+    // 1. Trigger once -> shows; second trigger -> shows nothing
+    await page.goto('./#/');
+    await waitForAppReady(page);
+
+    await page.keyboard.press('k');
+    const toast = page.getByTestId('nen-toast-pill');
+    await expect(toast).toContainText('Tip: Press ⌘/ anytime for keyboard shortcuts');
+    // Wait for toast to auto-dismiss or dismiss it, then press again -> nothing shows
+    await page.reload();
+    await waitForAppReady(page);
+    await page.keyboard.press('k');
+    await page.waitForTimeout(300);
+    await expect(toast).toBeHidden();
+  });
+
+  test('[ONB-2] never shows while a pen contact is held nor when tips switch is off', async ({
     page,
   }) => {
     await page.goto('./#/');
     await waitForAppReady(page);
 
-    // Hardware keypress triggers tipShortcuts once
+    // Hold a synthetic pen contact on documentElement -> keydown while contact is held must not show toast
+    await page.evaluate(() => {
+      const PointerEventCtor = (
+        globalThis as unknown as {
+          PointerEvent: new (type: string, init?: Record<string, unknown>) => unknown;
+        }
+      ).PointerEvent;
+      const docEl = (
+        globalThis as unknown as {
+          document: { documentElement: { dispatchEvent(ev: unknown): boolean } };
+        }
+      ).document.documentElement;
+      docEl.dispatchEvent(
+        new PointerEventCtor('pointerdown', {
+          bubbles: true,
+          pointerId: 77,
+          pointerType: 'pen',
+          clientX: 200,
+          clientY: 200,
+          pressure: 0.5,
+        }),
+      );
+    });
     await page.keyboard.press('k');
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('nen-toast-pill')).toBeHidden();
+
+    // Release pen contact -> tip now shows after 150 ms quiet window
+    await page.evaluate(() => {
+      const PointerEventCtor = (
+        globalThis as unknown as {
+          PointerEvent: new (type: string, init?: Record<string, unknown>) => unknown;
+        }
+      ).PointerEvent;
+      const docEl = (
+        globalThis as unknown as {
+          document: { documentElement: { dispatchEvent(ev: unknown): boolean } };
+        }
+      ).document.documentElement;
+      docEl.dispatchEvent(
+        new PointerEventCtor('pointerup', {
+          bubbles: true,
+          pointerId: 77,
+          pointerType: 'pen',
+          clientX: 200,
+          clientY: 200,
+          pressure: 0,
+        }),
+      );
+    });
     await expect(page.getByTestId('nen-toast-pill')).toContainText(
       'Tip: Press ⌘/ anytime for keyboard shortcuts',
     );
 
-    // Turn tips off in Settings -> General
+    // Turn tips off in Settings -> General, reload, trigger -> nothing shows
     await page.goto('./#/settings/general');
     await waitForAppReady(page);
     const tipsSwitch = page.locator('[data-testid="settings-row-tips"] [role="switch"]');
     await expect(tipsSwitch).toHaveAttribute('aria-checked', 'true');
     await tipsSwitch.click();
     await expect(tipsSwitch).toHaveAttribute('aria-checked', 'false');
+
+    await page.goto('./#/');
+    await page.reload();
+    await waitForAppReady(page);
+    await page.keyboard.press('k');
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('nen-toast-pill')).toBeHidden();
   });
 });

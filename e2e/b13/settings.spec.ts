@@ -11,12 +11,28 @@ interface BrowserGlobals {
       scrollWidth: number;
       clientWidth: number;
     } | null;
+    activeElement: {
+      textContent?: string | null;
+      getAttribute?(name: string): string | null;
+    } | null;
     querySelector(sel: string): { click(): void } | null;
     getAnimations(): readonly { readonly constructor?: { readonly name?: string } }[];
+    createElement(tag: string): {
+      style: Record<string, string>;
+      remove(): void;
+    };
+    body: {
+      appendChild(node: unknown): void;
+    };
   };
-  MutationObserver: new (cb: () => void) => {
-    observe(target: unknown, opts: Record<string, unknown>): void;
+  getComputedStyle(el: unknown): {
+    backgroundColor: string;
+    color: string;
+    fontSize: string;
+    fontWeight: string;
+    getPropertyValue(prop: string): string;
   };
+  requestAnimationFrame(cb: () => void): number;
   IDBDatabase: {
     prototype: {
       transaction: (
@@ -27,12 +43,15 @@ interface BrowserGlobals {
       ) => unknown;
     };
   };
-  __nenSeenThemes?: (string | null)[];
+  __nenFirstFrame?: {
+    theme: string | null;
+    bg: string;
+  };
   __nenIdbRwCount?: number;
 }
 
 test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaults, Test Pad, and About', () => {
-  test('[SET-1] System/Light/Dark persists with theme-color, zero transition animations on switch, and no light flash across reload', async ({
+  test('[SET-1] System/Light/Dark persists with theme-color, zero transition animations, first-rAF R6 no-flash, and computed token styles (Rulings 1, 8)', async ({
     page,
   }, testInfo) => {
     await setColorScheme(page, 'light');
@@ -41,6 +60,65 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
 
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
     await expect(page.getByTestId('settings-pane-general')).toBeVisible();
+
+    // Ruling 1: computed styles match tokens on :root (title, section heading, active nav row)
+    const tokenCheck = await page.evaluate(() => {
+      const g = globalThis as unknown as BrowserGlobals;
+      const root = g.document.documentElement;
+      if (!root) return null;
+      const resolveTokenColor = (varName: string): string => {
+        const probe = g.document.createElement('div');
+        probe.style['color'] = `var(${varName})`;
+        g.document.body.appendChild(probe);
+        const val = g.getComputedStyle(probe).color;
+        probe.remove();
+        return val;
+      };
+      const resolveTokenSize = (varName: string): string => {
+        const probe = g.document.createElement('div');
+        probe.style['fontSize'] = `var(${varName})`;
+        g.document.body.appendChild(probe);
+        const val = g.getComputedStyle(probe).fontSize;
+        probe.remove();
+        return val;
+      };
+      const rootStyle = g.getComputedStyle(root);
+      const h1 = g.document.querySelector(
+        '[data-testid="settings-sheet"] h1, [data-testid="settings-stack"] h1',
+      );
+      const h2 = g.document.querySelector(
+        '[data-testid="settings-sheet"] h2, [data-testid="settings-stack"] h2',
+      );
+      const activeNav = g.document.querySelector('[data-testid="settings-nav-general"]');
+      return {
+        h1Size: h1 ? g.getComputedStyle(h1).fontSize : null,
+        h1Weight: h1 ? g.getComputedStyle(h1).fontWeight : null,
+        expectedTitleSize: resolveTokenSize('--text-title1-size'),
+        expectedSemibold: rootStyle.getPropertyValue('--font-weight-semibold').trim(),
+        h2Size: h2 ? g.getComputedStyle(h2).fontSize : null,
+        h2Weight: h2 ? g.getComputedStyle(h2).fontWeight : null,
+        expectedSectionSize: resolveTokenSize('--text-title2-size'),
+        activeNavBg: activeNav ? g.getComputedStyle(activeNav).backgroundColor : null,
+        activeNavColor: activeNav ? g.getComputedStyle(activeNav).color : null,
+        expectedAccentSubtle: resolveTokenColor('--accent-subtle'),
+        expectedTextAccent: resolveTokenColor('--text-accent'),
+      };
+    });
+    expect(tokenCheck).not.toBeNull();
+    if (tokenCheck) {
+      expect(tokenCheck.h1Size).toBe(tokenCheck.expectedTitleSize);
+      expect(tokenCheck.h1Weight).toBe(tokenCheck.expectedSemibold);
+      if (tokenCheck.h2Size !== null) {
+        expect(tokenCheck.h2Size).toBe(tokenCheck.expectedSectionSize);
+        expect(tokenCheck.h2Weight).toBe(tokenCheck.expectedSemibold);
+      }
+      if (tokenCheck.activeNavBg !== null) {
+        expect(tokenCheck.activeNavBg).toBe(tokenCheck.expectedAccentSubtle);
+        expect(tokenCheck.activeNavColor).toBe(tokenCheck.expectedTextAccent);
+      }
+    }
+
+    await shot(page, testInfo, 'B13/settings-general-light');
 
     // Switch to Dark and verify zero CSSTransition animations right after switch
     const transitionCount = await page.evaluate((): number => {
@@ -68,38 +146,33 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
 
     await shot(page, testInfo, 'B13/settings-general-dark');
 
-    // Reload with OS light + MutationObserver from addInitScript to prove zero light flash (R6)
+    // Ruling 8 (R6): record data-theme and <html> background in the first requestAnimationFrame
+    // under stored Dark + OS light across reload. Fails if theme-hint.js is blanked.
     await page.addInitScript(() => {
       const g = globalThis as unknown as BrowserGlobals;
-      const seenThemes: (string | null)[] = [];
-      g.__nenSeenThemes = seenThemes;
-      const record = (): void => {
-        if (g.document.documentElement) {
-          seenThemes.push(g.document.documentElement.getAttribute('data-theme'));
-        }
-      };
-      record();
-      const obs = new g.MutationObserver(record);
-      obs.observe(g.document, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['data-theme'],
+      g.requestAnimationFrame(() => {
+        const root = g.document.documentElement;
+        g.__nenFirstFrame = {
+          theme: root?.getAttribute('data-theme') ?? null,
+          bg: root ? g.getComputedStyle(root).backgroundColor : '',
+        };
       });
     });
 
     await page.reload();
     await waitForAppReady(page);
 
-    const seenThemes = await page.evaluate(
-      (): (string | null)[] => (globalThis as unknown as BrowserGlobals).__nenSeenThemes ?? [],
+    const firstFrame = await page.evaluate(
+      () => (globalThis as unknown as BrowserGlobals).__nenFirstFrame ?? null,
     );
-    expect(seenThemes).not.toContain('light');
+    expect(firstFrame).not.toBeNull();
+    expect(firstFrame?.theme).toBe('dark');
+    expect(firstFrame?.bg).toBe('rgb(25, 24, 32)');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(page.locator('html')).toHaveAttribute('data-reduce-transparency', 'true');
   });
 
-  test('[SET-1] New-notebook defaults persist to prefs.defaults and are used by a new notebook', async ({
+  test('[SET-1] New-notebook defaults persist and are used by B9 create sheet and Quick note (Ruling 8)', async ({
     page,
   }) => {
     await page.goto('./#/settings/general');
@@ -112,17 +185,68 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await page.getByTestId('settings-done').click();
     await expect(page.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
 
-    // Verify reload keeps the defaults selected
-    await page.goto('./#/settings/general');
+    // Verify B9 create sheet picks up the new defaults (Letter, Grid, Ivory)
+    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New notebook' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('combobox', { name: 'Page size' })).toHaveValue('letter');
+    await expect(dialog.getByRole('radio', { name: 'Grid' })).toBeChecked();
+    await expect(dialog.getByRole('radio', { name: 'Ivory' })).toBeChecked();
+    await dialog.getByRole('textbox', { name: 'Title' }).fill('Defaults check');
+    await dialog.getByRole('button', { name: 'Create notebook' }).click();
+    await expect(page).toHaveURL(/#\/n\//);
+
+    // Go back to Library cleanly and verify Quick note creates a notebook using the saved defaults
+    await page.goto('about:blank');
+    await page.goto('./#/');
     await waitForAppReady(page);
-    await expect(page.getByTestId('settings-default-size-select')).toHaveValue('letter');
-    await expect(page.getByTestId('settings-default-template-select')).toHaveValue('grid');
-    await expect(page.getByTestId('settings-default-paper-select')).toHaveValue('ivory');
+    await expect(page.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
+    await page.getByRole('button', { name: 'New', exact: true }).click();
+    const quickNoteItem = page.getByRole('menuitem', { name: 'Quick note' });
+    await expect(quickNoteItem).toBeVisible();
+    await quickNoteItem.click();
+    await expect(page).toHaveURL(/#\/n\//);
+    await expect(page.locator('[data-item-id="more"]')).toBeVisible();
+    await page.locator('[data-item-id="more"]').click();
+    await page.getByRole('menuitem', { name: /Paper & template/i }).click();
+    await expect(page.getByRole('radio', { name: 'Ivory' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(page.getByRole('radio', { name: 'Grid' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('[SET-1] Ruling 15: Escape and Done each close Settings at 1180x820 and return focus to the gear', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await page.goto('./#/');
+    await waitForAppReady(page);
+
+    const gear = page.getByRole('button', { name: 'Settings' });
+    await expect(gear).toBeVisible();
+
+    // Open Settings via gear -> press Escape -> closes and returns focus to gear
+    await gear.click();
+    await expect(page.getByTestId('settings-sheet')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('settings-sheet')).toBeHidden();
+    await expect(gear).toBeFocused();
+
+    // Open Settings via gear -> click Done -> closes and returns focus to gear
+    await gear.click();
+    await expect(page.getByTestId('settings-sheet')).toBeVisible();
+    await page.getByTestId('settings-done').click();
+    await expect(page.getByTestId('settings-sheet')).toBeHidden();
+    await expect(gear).toBeFocused();
   });
 
   test('[TOOL-2] Toolbar settings route persists dock changes across reload', async ({
     page,
   }, testInfo) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await setColorScheme(page, 'light');
     await page.goto('./#/settings/toolbar');
     await waitForAppReady(page);
 
@@ -133,7 +257,10 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await bottomDock.click();
     await expect(bottomDock).toHaveAttribute('aria-checked', 'true');
 
-    await shot(page, testInfo, 'B13/settings-toolbar');
+    await shot(page, testInfo, 'B13/settings-toolbar-light');
+    await setColorScheme(page, 'dark');
+    await shot(page, testInfo, 'B13/settings-toolbar-dark');
+    await setColorScheme(page, 'light');
 
     await page.reload();
     await waitForAppReady(page);
@@ -146,6 +273,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
   test('[GEST-3] Gesture Test Pad responds to touch with zero IDB readwrite transactions and resets defaults', async ({
     page,
   }, testInfo) => {
+    await setColorScheme(page, 'light');
     await page.goto('./#/settings/gestures');
     await waitForAppReady(page);
 
@@ -153,7 +281,6 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await expect(pad).toBeVisible();
     await expect(page.getByTestId('test-pad-equivalents')).toBeVisible();
 
-    // Monitor IndexedDB readwrite transactions while interacting with the Test Pad
     await page.evaluate(() => {
       const g = globalThis as unknown as BrowserGlobals;
       g.__nenIdbRwCount = 0;
@@ -171,7 +298,6 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
       };
     });
 
-    // 1-finger drag triggers 1-Finger Scroll chip; 2-finger tap triggers 2-Finger Undo chip
     await fingerDrag(pad, [{ x: 100, y: 120 }], { x: 0, y: -80 });
     await fingerTap(pad, [
       { x: 120, y: 90 },
@@ -186,13 +312,14 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     );
     expect(rwCount).toBe(0);
 
-    await shot(page, testInfo, 'B13/settings-gestures-testpad');
+    await shot(page, testInfo, 'B13/settings-gestures-testpad-light');
+    await setColorScheme(page, 'dark');
+    await shot(page, testInfo, 'B13/settings-gestures-testpad-dark');
+    await setColorScheme(page, 'light');
 
-    // Clear pad resets chips
     await page.getByTestId('test-pad-clear').click();
     await expect(page.getByTestId('test-pad-chip-undo2')).toHaveAttribute('data-active', 'false');
 
-    // Change a gesture row and verify Reset gestures to defaults restores it
     const tap2Row = page.getByTestId('b12-row-tap2');
     await tap2Row.getByRole('radio', { name: 'Off' }).click();
     await expect(tap2Row.getByRole('radio', { name: 'Off' })).toHaveAttribute(
@@ -206,9 +333,11 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     );
   });
 
-  test('[SET-2] About renders branding, version, and lazy licences viewer; Sync & Storage renders storage and updates', async ({
+  test('[SET-2] About renders branding, version, lazy licences viewer, and passes axe light & dark', async ({
     page,
   }, testInfo) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await setColorScheme(page, 'light');
     await page.goto('./#/settings/sync');
     await waitForAppReady(page);
     await expect(page.getByTestId('settings-local-storage')).toBeVisible();
@@ -224,20 +353,34 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await page.getByRole('searchbox').fill('react');
     await expect(page.getByTestId('settings-licenses-list')).toContainText('react');
 
-    await shot(page, testInfo, 'B13/settings-about-licenses');
+    // Ruling 8: axe in light & dark on the opened licences viewer
+    await expectNoAxeViolations(page);
+    await shot(page, testInfo, 'B13/settings-about-licenses-light');
+    await setColorScheme(page, 'dark');
+    await expectNoAxeViolations(page);
+    await shot(page, testInfo, 'B13/settings-about-licenses-dark');
+    await setColorScheme(page, 'light');
   });
 
-  test('[SET-1] [SET-2] @layout Settings is overflow-free across 320–1366 pt and axe clean in light & dark', async ({
+  test('[SET-1] [SET-2] @layout Settings is overflow-free in portrait & landscape (320–1366 pt) and axe clean at compact & regular widths', async ({
     page,
   }, testInfo) => {
-    const widths = [320, 507, 744, 1024, 1366] as const;
+    const viewports = [
+      { width: 320, height: 820 },
+      { width: 507, height: 820 },
+      { width: 507, height: 1180 },
+      { width: 744, height: 1133 },
+      { width: 1024, height: 1366 },
+      { width: 1024, height: 768 },
+      { width: 1366, height: 1024 },
+    ] as const;
 
-    for (const width of widths) {
-      await page.setViewportSize({ width, height: 820 });
+    for (const vp of viewports) {
+      await page.setViewportSize(vp);
       await page.goto('./#/settings/general');
       await waitForAppReady(page);
       await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-      if (width >= 744) {
+      if (vp.width >= 744) {
         await expect(page.getByTestId('settings-row-theme')).toBeVisible();
       }
 
@@ -245,14 +388,27 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
         const el = (globalThis as unknown as BrowserGlobals).document.documentElement;
         return el !== null && el.scrollWidth > el.clientWidth + 1;
       });
-      expect(overflow, `horizontal overflow at width ${String(width)}`).toBe(false);
+      expect(overflow, `horizontal overflow at ${String(vp.width)}x${String(vp.height)}`).toBe(
+        false,
+      );
 
-      if (width === 320 || width === 744 || width === 1024) {
-        await shot(page, testInfo, `B13/settings-w${String(width)}`);
+      if (vp.width === 1024 && vp.height === 768) {
+        await shot(page, testInfo, 'B13/settings-w1024-light');
       }
     }
 
-    // Axe in light & dark across sections
+    // Ruling 8: axe in light & dark at compact widths 320 and 507
+    for (const width of [320, 507] as const) {
+      await page.setViewportSize({ width, height: 820 });
+      for (const scheme of ['light', 'dark'] as const) {
+        await setColorScheme(page, scheme);
+        await page.goto('./#/settings/general');
+        await waitForAppReady(page);
+        await expectNoAxeViolations(page);
+      }
+    }
+
+    // Axe in light & dark across all sections at 1180x820
     await page.setViewportSize({ width: 1180, height: 820 });
     for (const scheme of ['light', 'dark'] as const) {
       await setColorScheme(page, scheme);

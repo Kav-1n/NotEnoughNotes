@@ -267,10 +267,29 @@ export function WelcomeOverlay({
       canvasHost ?? document.getElementById('nen-main') ?? window;
     const activeTouches = new Map<number, { x: number; y: number }>();
     let pinchStartZoom: number | null = null;
+    let pinchGraceTimer: number | null = null;
+
+    const clearPinchGrace = (): void => {
+      if (pinchGraceTimer !== null) {
+        window.clearTimeout(pinchGraceTimer);
+        pinchGraceTimer = null;
+      }
+    };
+
+    const checkPinchZoom = (): void => {
+      if (pinchStartZoom === null || pinchStartZoom <= 0) return;
+      const current = extCtx ? extCtx.camera.zoom() : engine.getSnapshot('viewport').zoom;
+      if (current >= pinchStartZoom * 1.25) {
+        clearPinchGrace();
+        pinchStartZoom = null;
+        markComplete('ex5');
+      }
+    };
 
     const onTouchDown = (ev: Event): void => {
       const pe = ev as PointerEvent;
       if (pe.pointerType !== 'touch') return;
+      clearPinchGrace();
       activeTouches.set(pe.pointerId, { x: pe.clientX, y: pe.clientY });
       if (activeTouches.size === 2) {
         const pts = [...activeTouches.values()];
@@ -280,8 +299,13 @@ export function WelcomeOverlay({
           const centroid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
           const p3Id = extCtx.pages.list()[2]?.id ?? null;
           const hit = extCtx.pages.pageAt(centroid);
-          if (hit !== null && p3Id !== null && hit.pageId === p3Id && pointInZone(hit.point, WELCOME_LAYOUT.ex5Zone)) {
-            pinchStartZoom = engine.getSnapshot('viewport').zoom;
+          if (
+            hit !== null &&
+            p3Id !== null &&
+            hit.pageId === p3Id &&
+            pointInZone(hit.at, WELCOME_LAYOUT.ex5Zone)
+          ) {
+            pinchStartZoom = extCtx.camera.zoom();
           } else {
             pinchStartZoom = null;
           }
@@ -298,15 +322,24 @@ export function WelcomeOverlay({
       if (pe.pointerType !== 'touch') return;
       if (activeTouches.has(pe.pointerId)) {
         activeTouches.set(pe.pointerId, { x: pe.clientX, y: pe.clientY });
+        checkPinchZoom();
       }
     };
 
     const onTouchEnd = (ev: Event): void => {
       const pe = ev as PointerEvent;
       if (pe.pointerType !== 'touch') return;
+      checkPinchZoom();
       activeTouches.delete(pe.pointerId);
-      if (activeTouches.size === 0) {
-        pinchStartZoom = null;
+      if (activeTouches.size === 0 && pinchStartZoom !== null) {
+        // Keep pinchStartZoom briefly (150 ms) so a palm-shield grazing-buffer release still counts.
+        clearPinchGrace();
+        pinchGraceTimer = window.setTimeout(() => {
+          pinchGraceTimer = null;
+          if (activeTouches.size === 0) {
+            pinchStartZoom = null;
+          }
+        }, 150);
       }
     };
 
@@ -316,15 +349,12 @@ export function WelcomeOverlay({
     hostTarget.addEventListener('pointercancel', onTouchEnd, { capture: true, passive: true });
 
     const unsubViewport = engine.subscribe('viewport', () => {
-      if (pinchStartZoom === null || activeTouches.size === 0) return;
-      const current = engine.getSnapshot('viewport').zoom;
-      if (pinchStartZoom > 0 && current >= pinchStartZoom * 1.25) {
-        pinchStartZoom = null;
-        markComplete('ex5');
-      }
+      if (activeTouches.size === 0 && pinchGraceTimer === null) return;
+      checkPinchZoom();
     });
 
     return () => {
+      clearPinchGrace();
       unsubHistory();
       unsubGestures();
       unsubViewport();
@@ -343,10 +373,9 @@ export function WelcomeOverlay({
   const allDone = doneCount === WELCOME_EXERCISE_IDS.length;
 
   const handleSkip = (): void => {
-    void services.device.set('onboarding.completed', true);
-    if (router) {
-      router.navigate({ kind: 'library' });
-    }
+    void services.device.set('onboarding.completed', true).finally(() => {
+      router?.navigate({ kind: 'library' });
+    });
   };
 
   // Ruling 5: each parity button performs the real action and ticks only on its real effect.

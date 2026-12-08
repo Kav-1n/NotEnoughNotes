@@ -56,7 +56,7 @@ interface FakeEngineHandle {
   setZoom(zoom: number): void;
   addStrokeToPage1(strokeId: string, bytes: Uint8Array, inEx1Zone: boolean): void;
   moveExistingStrokeIntoEx1Zone(strokeId: string): void;
-  setPageAtResult(result: { pageId: string; point: { x: number; y: number } } | null): void;
+  setPageAtResult(result: { pageId: string; at: { x: number; y: number } } | null): void;
   emitGesture(event: GestureEvent): void;
   emitHistory(): void;
 }
@@ -67,7 +67,7 @@ function createFakeEngineWithCtx(): FakeEngineHandle {
   let activeToolId = 'ballpoint';
   let gestureSeq = 0;
   let lastGesture: GestureEvent | null = null;
-  let pageAtResult: { pageId: string; point: { x: number; y: number } } | null = null;
+  let pageAtResult: { pageId: string; at: { x: number; y: number } } | null = null;
 
   const p1Strokes = new Map<string, Uint8Array>();
   const ex1ZoneStrokes = new Set<string>();
@@ -138,6 +138,9 @@ function createFakeEngineWithCtx(): FakeEngineHandle {
 
   const extCtx = {
     engine,
+    camera: {
+      zoom: () => zoom,
+    },
     pages: {
       list: () => [
         { id: WELCOME_PAGE_IDS[0] },
@@ -383,7 +386,7 @@ describe('[ONB-1] WelcomeOverlay detectors, pinch rules, parity buttons, and pan
       // Pinch outside ex5Zone (e.g. on page 1) never counts
       fake.setPageAtResult({
         pageId: WELCOME_PAGE_IDS[0],
-        point: { x: WELCOME_LAYOUT.ex5Zone.x + 50, y: WELCOME_LAYOUT.ex5Zone.y + 50 },
+        at: { x: WELCOME_LAYOUT.ex5Zone.x + 50, y: WELCOME_LAYOUT.ex5Zone.y + 50 },
       });
       act(() => {
         dispatchTouchEvent(host, 'pointerdown', 1, 200, 200);
@@ -398,7 +401,7 @@ describe('[ONB-1] WelcomeOverlay detectors, pinch rules, parity buttons, and pan
       fake.setZoom(1.5);
       fake.setPageAtResult({
         pageId: WELCOME_PAGE_IDS[2],
-        point: { x: WELCOME_LAYOUT.ex5Zone.x + 100, y: WELCOME_LAYOUT.ex5Zone.y + 100 },
+        at: { x: WELCOME_LAYOUT.ex5Zone.x + 100, y: WELCOME_LAYOUT.ex5Zone.y + 100 },
       });
       act(() => {
         dispatchTouchEvent(host, 'pointerdown', 3, 200, 200);
@@ -593,7 +596,10 @@ describe('[ONB-1] WelcomeOverlay detectors, pinch rules, parity buttons, and pan
       expect(screen.queryByTestId('welcome-exercises-panel')).toBeNull();
 
       // Ruling 11: Skip navigates through router and persists onboarding.completed
-      fireEvent.click(screen.getByTestId('welcome-skip-cta'));
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('welcome-skip-cta'));
+        await Promise.resolve();
+      });
       expect(handle.services.device.get('onboarding.completed')).toBe(true);
       expect(navigate).toHaveBeenCalledWith({ kind: 'library' });
 
