@@ -169,7 +169,56 @@ export const DEVICE_KEY_SPECS = {
   // B8: audio device-only state
   // endregion B8
   // region B9
-  // B9: library.view, library.sort, library.sidebarCollapsed, library.recents (max 50), library.recoveredDismissed
+  'library.view': enumSpec(['grid', 'list'], 'grid'),
+  'library.sort': {
+    defaultValue: { by: 'edited', dir: 'desc' },
+    parse(raw: unknown): { by: 'edited' | 'created' | 'title'; dir: 'asc' | 'desc' } {
+      if (
+        typeof raw === 'object' &&
+        raw !== null &&
+        'by' in raw &&
+        'dir' in raw &&
+        isOneOf(['edited', 'created', 'title'], raw.by) &&
+        isOneOf(['asc', 'desc'], raw.dir)
+      ) {
+        return { by: raw.by, dir: raw.dir };
+      }
+      return { by: 'edited', dir: 'desc' };
+    },
+  },
+  'library.sidebarCollapsed': booleanSpec(false),
+  'library.recents': {
+    defaultValue: [],
+    parse(raw: unknown): readonly { notebookId: string; openedAt: number }[] {
+      if (!Array.isArray(raw)) return [];
+      const recents = new Map<string, number>();
+      for (const entry of raw as unknown[]) {
+        if (
+          typeof entry !== 'object' ||
+          entry === null ||
+          !('notebookId' in entry) ||
+          typeof entry.notebookId !== 'string' ||
+          !('openedAt' in entry) ||
+          typeof entry.openedAt !== 'number' ||
+          !Number.isFinite(entry.openedAt)
+        )
+          continue;
+        recents.set(entry.notebookId, Math.max(recents.get(entry.notebookId) ?? 0, entry.openedAt));
+      }
+      return [...recents]
+        .map(([notebookId, openedAt]) => ({ notebookId, openedAt }))
+        .sort((a, b) => b.openedAt - a.openedAt)
+        .slice(0, 50);
+    },
+  },
+  'library.recoveredDismissed': {
+    defaultValue: [],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string'))]
+        : [];
+    },
+  },
   // endregion B9
   // region B10
   // B10: search / recognition device-only state
@@ -189,6 +238,12 @@ export const DEVICE_KEY_SPECS = {
     },
   },
   // endregion B14
+  // region B3x
+  // B3x: tape.lassoFilter, zoomBox.magnification, zoomBox.autoAdvance
+  // endregion B3x
+  // region B7
+  // B7: PDF / export device-only state
+  // endregion B7
 } as const satisfies Readonly<Record<string, DeviceKeySpec<unknown>>>;
 
 export type DeviceSettingKey = keyof typeof DEVICE_KEY_SPECS;
