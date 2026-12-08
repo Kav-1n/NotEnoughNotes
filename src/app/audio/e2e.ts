@@ -1,4 +1,5 @@
 /** E2E-only test hooks for B8 audio (`import.meta.env.MODE === 'e2e'`); never deep-imports `features/audio`. */
+import '@/ui/strings/registerEditor';
 import type { AudioState, PlaybackRate } from '@/features/audio';
 import { decodeStroke } from '@/ink';
 import { notebookDocId, notebookOf, pageDocId, pageOf, type RecordingEntry } from '@/model';

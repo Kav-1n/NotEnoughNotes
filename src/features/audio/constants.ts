@@ -7,6 +7,7 @@ import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import type { IconName } from '@/ui/icons';
 import type { ToastTone } from '@/ui/overlays';
+import type { ExtractPlaceholders, StringCatalog, StringKey } from '@/ui/strings';
 
 export type { RecordingClock };
 
@@ -195,31 +196,34 @@ export interface AudioDeviceRateSlice {
   subscribe(key: 'audio.playbackRate', cb: () => void): Unsubscribe;
 }
 
-export type AudioToastInput =
-  | {
-      readonly key: 'audio.micPermissionDenied';
-      readonly tone?: ToastTone;
-      readonly icon?: IconName;
-      readonly durationMs?: number;
+type AudioKeysWithoutParams = {
+  [K in StringKey]: ExtractPlaceholders<StringCatalog[K]> extends never ? K : never;
+}[StringKey];
+
+type AudioKeysWithParams = Exclude<StringKey, AudioKeysWithoutParams>;
+
+export type AudioToastInput<K extends StringKey = StringKey> = (K extends AudioKeysWithoutParams
+  ? {
+      readonly key: K;
+      readonly params?: never;
     }
-  | {
-      readonly key: 'audio.backgroundSavedToast';
-      readonly params: { readonly duration: string };
-      readonly tone?: ToastTone;
-      readonly icon?: IconName;
-      readonly durationMs?: number;
-    }
-  | {
-      readonly key: 'audio.savedToast';
-      readonly params: { readonly title: string; readonly duration: string };
-      readonly tone?: ToastTone;
-      readonly icon?: IconName;
-      readonly durationMs?: number;
-      readonly action?: {
-        readonly key: 'audio.play';
-        readonly run: () => void;
-      };
-    };
+  : {
+      readonly key: K;
+      readonly params: Readonly<Record<ExtractPlaceholders<StringCatalog[K]>, string | number>>;
+    }) & {
+  readonly tone?: ToastTone;
+  readonly icon?: IconName;
+  readonly durationMs?: number;
+  readonly action?: {
+    readonly key: AudioKeysWithoutParams;
+    readonly run: () => void;
+  };
+};
+
+export interface AudioShowToastFn {
+  <K extends AudioKeysWithoutParams>(options: AudioToastInput<K>): () => void;
+  <K extends AudioKeysWithParams>(options: AudioToastInput<K>): () => void;
+}
 
 export type RequestBlobFn = (
   sha256: string,
@@ -239,7 +243,7 @@ export interface AudioServiceDeps {
   readonly ids: IdFactory;
   readonly device?: AudioDeviceRateSlice;
   readonly announce?: (message: string) => void;
-  readonly showToast?: (toast: AudioToastInput) => () => void;
+  readonly showToast?: AudioShowToastFn;
   readonly requestBlob?: RequestBlobFn;
   readonly capture?: MediaCaptureAdapter;
   readonly playbackHost?: AudioPlaybackHost;

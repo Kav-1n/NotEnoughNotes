@@ -1,3 +1,4 @@
+import '@/ui/strings/registerEditor';
 import type { Emitter } from '@/lib/emitter';
 import {
   AUDIO_ORIGIN,

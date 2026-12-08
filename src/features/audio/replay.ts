@@ -1,3 +1,4 @@
+import '@/ui/strings/registerEditor';
 import {
   canRender,
   decodeStroke,

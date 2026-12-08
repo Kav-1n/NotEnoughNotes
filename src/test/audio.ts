@@ -479,7 +479,7 @@ export function createTestAudioHarness(
     announce: (msg) => {
       announcements.push(msg);
     },
-    showToast: (toast) => {
+    showToast: (toast: AudioToastInput) => {
       toasts.push(toast);
       return () => undefined;
     },

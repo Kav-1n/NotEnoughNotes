@@ -1,3 +1,4 @@
+import '@/ui/strings/registerEditor';
 import type { Action } from '@/engine/actions/types';
 import type { EngineExtension, EngineExtensionContext, Unsubscribe } from '@/engine/types';
 import { createEmitter } from '@/lib/emitter';
@@ -110,9 +111,12 @@ export function mountAudioExtension(
   const unsubPages = ctx.pages.subscribe(() => {
     refreshSnapshot();
   });
-  const unsubStatus = ctx.engine.subscribe('status', () => {
-    ctx.actions.changed();
-  });
+  const unsubStatus =
+    typeof ctx.engine.subscribe === 'function'
+      ? ctx.engine.subscribe('status', () => {
+          ctx.actions.changed();
+        })
+      : () => undefined;
 
   const readOnly = (): boolean => ctx.engine.getSnapshot('status').readOnly;
   const isRecordingActive = (): boolean => {
