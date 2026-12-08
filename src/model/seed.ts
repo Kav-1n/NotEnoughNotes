@@ -18,6 +18,8 @@ export interface SeedBundle {
 }
 
 // region B13 ids
+export const WELCOME_NOTEBOOK_ID = 'Welcome000000001';
+export const WELCOME_SEED_CLIENT_ID = 0x7e57_0001;
 // endregion B13 ids
 
 /**
@@ -26,6 +28,7 @@ export interface SeedBundle {
  */
 export const RESERVED_CLIENT_IDS: ReadonlySet<number> = new Set<number>([
   // region B13 reserved
+  WELCOME_SEED_CLIENT_ID,
   // endregion B13 reserved
 ]);
 

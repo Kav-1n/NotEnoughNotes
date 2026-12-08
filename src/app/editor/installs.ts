@@ -1,6 +1,6 @@
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
-import { showToast } from '@/app/status';
+import { showToast } from '@/app/status'; // B4
 import { createLateRequestBlob } from '@/app/sync/lateRequestBlob'; // B11w
 import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';

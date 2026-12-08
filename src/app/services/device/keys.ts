@@ -318,6 +318,24 @@ export const DEVICE_KEY_SPECS = {
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state
+  'appearance.theme': enumSpec(['system', 'light', 'dark'] as const, 'system'),
+  'appearance.reduceTransparency': booleanSpec(false),
+  'tips.enabled': booleanSpec(true),
+  ...(() => {
+    const list: DeviceKeySpec<readonly string[]> = {
+      defaultValue: [],
+      parse: (raw: unknown): readonly string[] =>
+        Array.isArray(raw)
+          ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+          : [],
+    };
+    return {
+      'tips.shown': list,
+      'onboarding.progress': list,
+      'onboarding.completed': booleanSpec(false),
+      'onboarding.welcomeCopies': list,
+    };
+  })(),
   // endregion B13
   // region B14
   'pwa.installDismissed': booleanSpec(false),

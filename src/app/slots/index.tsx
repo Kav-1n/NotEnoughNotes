@@ -57,6 +57,14 @@ export interface SlotMap {
   // region B10
   // endregion B10
   // region B13
+  'settings.general': Record<string, never>;
+  'settings.pencil': Record<string, never>;
+  'settings.gestures': Record<string, never>;
+  'settings.toolbar': Record<string, never>;
+  'settings.sync': Record<string, never>;
+  'settings.recognition': Record<string, never>;
+  'settings.help': Record<string, never>;
+  'settings.about': Record<string, never>;
   // endregion B13
 }
 
