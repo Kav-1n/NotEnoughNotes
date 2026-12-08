@@ -13,8 +13,16 @@ Your worktree is a new child branch of the integration branch Kav1n/feat-notenou
   history and scheduler (src/model, src/storage, src/lib), B2w storage boot and composition wiring
   (src/app/services), B1b engine and editor (src/engine, src/app/editor) and B14 PWA shell (src/app/pwa).
 - Tasks in review or being built: do NOT rely on their partial code; use their final specs. Each spec ends with a
-  "Coordinator rulings" section; docs/notes/rulings-<ID>.md, docs/notes/amend-w3a.md and docs/notes/amend-w3b.md
-  explain them.
+  "Coordinator rulings" section; docs/notes/rulings-<ID>.md and docs/notes/amend-w3a.md explain them.
+  - B9 is in its last re-check on branch Kav-1n/b9-library and merges next. Use B9.md; you may confirm names
+    read-only with `git show Kav-1n/b9-library:<path>`, and list every mismatch with the spec in your report.
+  - B5 and B11 are being built (use their specs). B3, B3s, B4, B11w and B12 are final specs, not built yet.
+  - AM3b, an amendment pass, is rewriting parts of B1b.md, B2.md, B3.md, B3s.md, B12.md, B11w.md, B1p.md, B3x.md,
+    ADR-0006 section 5, ARCHITECTURE section 6.8, the PRD owners and KNOWN_ISSUES; it is not merged yet (its note
+    will be docs/notes/amend-w3b.md). Where your spec relies on one of those places, also read the sources AM3b
+    applies and follow them, because they win over the unamended text: docs/notes/server-handoff/
+    b1b-seams-2026-12-07.md, rulings-B1p-B3x.md, rulings-B6-B8.md, rulings-B6-I3-revised.md and
+    ruling-C1-clipboard.md (clipboard; B3s's registerPasteSource and registerTapHandler come from these).
 - Wave-3b specs already ruled (mirror their style and seams): B1p, B3x, B6 and B8, with
   docs/notes/server-handoff/rulings-B1p-B3x.md, rulings-B6-B8.md and rulings-B6-I3-revised.md.
 - Design: docs/design (README.md first; screens/, components.md, ia.md, tokens.md, toolbar-rows.json,
@@ -80,9 +88,12 @@ WAVE FACTS (binding)
   must not be interrupted (export, import, recording) register an idle blocker on services.idle (B14.md).
 - Workers: created through composition's createWorker factories (A4x); worker code imports only
   features/<x>/worker.ts, ink and the worker-safe lib (ARCHITECTURE section 2 import rules).
-- E2E ports: each spec states its fixed E2E_PORT from your brief. Builders run full CI only through the machine-wide
-  queue, `scripts/ci-slot.sh -p <port> -c 'timeout 2700 npm run ci'` with E2E_WORKERS=2: at most 2 runs at once,
-  started only while the 1-minute load is at most 12 (owner rule); above 12 they run only focused specs.
+- E2E ports: each spec states its fixed E2E_PORT from your brief. Builders follow the owner's server CPU rules
+  (AGENTS.md Environment): heavy runs (full CI, multi-spec Playwright, coverage, repeat loops) only through the
+  main checkout's wrapper, /home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD",
+  which queues them in the shared server queue (heavy.sh, at most 2 heavy runs server-wide); changed-file checks
+  (scripts/check-changed.sh) while building; Playwright E2E_WORKERS=2 and
+  chromium-landscape unless a check needs Safari behaviour. Spec test plans name the WebKit projects they need.
 - Lint folder table (scripts/eslint-plugin-nen/index.js): bare packages are deny-by-default per folder; literal
   import() only; import.meta.glob is banned; lower layers never import app. A new package or import the table
   forbids: say who changes the table, and mark it. New dependencies must be free and open source (record the

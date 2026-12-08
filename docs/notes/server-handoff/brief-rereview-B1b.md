@@ -22,7 +22,8 @@ finger or pan down on an unavailable page; judge them.
 
 Rules:
 - No full CI. Single tests and specs only: `E2E_PORT=5880 E2E_WORKERS=1`, `timeout` on every command, at most one
-  Playwright run at a time.
+  Playwright run at a time. Owner load rule: check `uptime` before each Playwright run; while the 1-minute load is
+  above 12, keep to one spec on one project (`--project <name>`) and add the other projects only where they matter.
 - Probes: temporary files only, deleted afterwards; mutation probes restored with `git restore`.
 - Create and commit only `docs/notes/B1b-rereview.md` on your branch. Never push. Never edit coordinator-owned docs.
 - Output: first line `VERDICT: PASS` or `VERDICT: FIX NEEDED`, then findings by severity (blocker, major, minor, nit)

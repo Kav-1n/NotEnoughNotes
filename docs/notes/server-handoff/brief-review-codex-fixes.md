@@ -16,7 +16,9 @@ Read `AGENTS.md` (Linux/bash: `. scripts/env.sh` first in every shell, then `npm
 
 Rules:
 - No full CI. Single tests and specs only: `E2E_PORT=5871 E2E_WORKERS=1`, `timeout` on every command, at most one
-  Playwright run at a time. Repeat flaky-prone tests (for example `--repeat-each` or a loop of 20 runs) to measure.
+  Playwright run at a time. Owner load rule: check `uptime` before each Playwright run; while the 1-minute load is
+  above 12, keep to one spec on one project (`--project <name>`) and add the other projects only where they matter.
+  Repeat flaky-prone tests (for example `--repeat-each` or a loop of 20 runs) to measure.
 - Probes: temporary files only, deleted afterwards; mutation probes restored with `git restore`.
 - Create and commit only `docs/notes/codex-fixes-review.md` on your branch. Never push. Never edit coordinator-owned
   docs.

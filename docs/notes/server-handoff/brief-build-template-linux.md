@@ -15,11 +15,16 @@ Rules:
   paths and its owner blocks in shared files).
 - Playwright serves `dist-e2e/`: run `npm run build:e2e` after source changes, before any Playwright run. Develop
   with single test files and single specs.
-- Run the full CI once at the end, only through the queue:
-  `scripts/ci-slot.sh -p {PORT} -c 'timeout 2700 npm run ci'`. It starts a run only while the 1-minute load is at
-  most 12 (owner rule), so it may wait; give it a long timeout. Before any other Playwright run, check `uptime`:
-  above 12, run only the single spec you need. If a Playwright worker hangs on teardown after the last test, kill
-  only that process (never `pkill -f` with a pattern matching your own shell).
+- Server CPU rules (owner; full text in `AGENTS.md` Environment and `_build-common.md`): while building, check only
+  what changed with `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh` plus the test files you
+  are working on. Focused Playwright runs: one spec file, `E2E_PORT={PORT} E2E_WORKERS=2`, on
+  `chromium-landscape` unless the check needs Safari behaviour; WebKit runs and loops under `nice -n 10`.
+- Run the full CI once at the end (and again only after a fix), only through the wrapper of the shared server queue
+  (at most 2 heavy runs server-wide; it may wait, and the `timeout` inside `-c` starts only when the run starts);
+  never wrap it in `heavy.sh` yourself; keep the command on one line:
+  `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p {PORT} -r "$PWD" -c 'timeout 2700 npm run ci'`
+  Repeat or flake loops and multi-spec Playwright runs go through the same queue. If a Playwright worker hangs on
+  teardown after the last test, kill only that process (never `pkill -f` with a pattern matching your own shell).
 - Commit small and often on your branch with clear messages; never push; never edit coordinator-owned docs
   (`docs/STATUS.md`, `docs/TASKS.md`, `docs/CHECKPOINTS.md`, `docs/MODEL_ROUTING.md`). Write `docs/notes/{ID}.md`
   (outcome, files, commands and results, decisions, open issues, inspected screenshots).

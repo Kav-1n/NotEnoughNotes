@@ -455,6 +455,7 @@ owner replaces the file. `createEngine` calls each once, treats `null` as not in
 > Amended 2026-12-07 (wave-3a rulings): stroke-end filters, so B12's scribble-to-erase needs no change to B3's pens.
 > Amended 2026-12-07 (wave-3a amendments, T1, T3, T18, B3s-12, N3, J8): `EngineExtensionRegistry`; `ItemEnv`;
 > `ItemKind.capture?`, `prepareClone?` and `onTap?`; `ToolContext.engine` and `emitGesture`; a background stack.
+> Amended 2026-12-07 (wave-3b amendments, S2, B1b seam 7): tap handlers (`registerTapHandler`) run before `onTap?`.
 
 ```ts
 interface ToolRegistry { register(id: ToolId, factory: (ctx: ToolContext) => Tool): Unsubscribe; ids(): ToolId[] }
@@ -537,8 +538,9 @@ no tool activation besides `tools.select`). **Item hooks.** B1b gives each `dom`
 `.text-layer` and passes the same `ItemEnv` to `render?` and `mount?`; `pages.itemEnv(pageId)` is `null` while the
 page is unmounted. `capture?` returns an opaque payload (a text item's is its fragment as Yjs update bytes) that B3s
 hands back to `prepareClone?`; kinds without `prepareClone?` get a same-notebook record clone and are skipped
-across notebooks. B3s's tap routing (`selection.selectAt`) calls the hit kind's `onTap?` first; `true` stops it
-(B5 links and text editing).
+across notebooks. B3s's tap routing (`selection.selectAt`) first offers the hit-tested tap to the handlers from
+`SelectionApi.registerTapHandler`, newest first (B8's audio seek), then calls the hit kind's `onTap?` (B5 links and
+text editing), then selects; `true` at either step stops it.
 
 ### 6.6 Actions (`engine/actions`, owner B1b; keymap B12)
 > Amended 2026-12-07 (wave-3a amendments, T17, N2): `ActionContext.point` is in client coordinates (ADR-0006 §5).
@@ -588,21 +590,34 @@ engine extension import neither (T12, amended 2026-12-07).
 
 ### 6.8 Sync, platform and audio
 > Amended 2026-12-06 (A4 F14): `completeAuthRedirect` is purely local; verification is asynchronous.
+> Amended 2026-12-07 (wave-3b amendments, B8 A3, A4, A5): `AudioService.clockFor`; notebook-first `play`;
+> `PlaybackRate`; `RecordingClock` is B1b's type.
 
 - `SyncEngine` and `AuthProvider`: ADR-0004 §15. `completeAuthRedirect(store: LocalStore): Promise<void>` is
   exported from `sync/auth` for `main.tsx` only. It is purely local (validated `#/…` `replaceState`, token stored
   with `verified: false`); `AuthProvider` verifies it before `SyncEngine` is enabled (ADR-0004 §13.1).
 - `PlatformBridge`: ADR-0006 §8 (optional members are absent, never throwing stubs). Tests use `FakeBridge`.
-- Audio (owner B8):
+- Audio (owner B8; `RecordingClock` is B1b's type in `engine/types.ts`, and B8 implements it):
   ```ts
-  interface RecordingClock { current(): { recordingId: string; offsetMs: number } | null; subscribe(cb: () => void): Unsubscribe }
+  interface RecordingClock {
+    current(): { readonly recordingId: string; readonly offsetMs: number } | null;
+    subscribe(cb: () => void): Unsubscribe;
+  }
+  type PlaybackRate = 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2;
   interface AudioService {
     readonly clock: RecordingClock;
+    clockFor(notebookId: string): RecordingClock;  // current() is null unless the running recording is this notebook's
     state(): AudioState; subscribe(cb: () => void): Unsubscribe;
     record(notebookId: string): Promise<void>; pause(): void; resume(): void; stop(): Promise<void>;
-    play(recordingId: string, atMs: number): Promise<void>; seek(atMs: number): void; setRate(r: number): void;
+    play(notebookId: string, recordingId: string, atMs?: number): Promise<void>; seek(atMs: number): void;
+    setRate(rate: PlaybackRate): void;
   }
   ```
+  Members that need a notebook take `notebookId` first. `offsetMs` counts from the recorder's `start` event and
+  excludes paused time. The editor passes `recordingClock: services.audio.clockFor(notebookId)` (in
+  `app/editor/mountEngine.ts`), so only the owning notebook's strokes are stamped while a recording keeps running
+  across notebooks. B8's further members (`pausePlayback`, player, rename, delete, levels, the interrupted prompt,
+  `dispose`) are in `B8.md` item 1.
 
 ### 6.9 Strings and locale
 - One catalog, `src/ui/strings/en.ts` (U1 creates it from the string table in `docs/design/ia.md`). Every
@@ -613,6 +628,7 @@ engine extension import neither (T12, amended 2026-12-07).
   concatenation, logical CSS properties (`margin-inline-start`) so a later locale or RTL is possible.
 
 ## 7. Key flows
+
 ### 7.1 Stroke commit
 > Amended 2026-12-06 (A4 F10): the router holds a contact token from `beginContact()` and releases it.
 
@@ -1004,3 +1020,8 @@ and with the user's OK.
   `emitGesture`; `ItemEnv` and `ItemKind.capture?`, `prepareClone?` (payload, `CreateItemInput`) and `onTap?` with
   `env` (T3, T18, B3s-12); a background stack per kind (N3); `ActionContext.point` in client coordinates (T17, N2);
   TipTap and ProseMirror only in B5's lazy chunk (T12).
+- 2026-12-07 · coordinator (wave-3b amendments) · §6.5, §6.8 · B3s's tap routing offers each hit-tested tap to the
+  `SelectionApi.registerTapHandler` handlers, newest first, before the kind's `onTap?` (S2, B1b seam 7);
+  `AudioService.clockFor(notebookId)`, passed as the editor's `recordingClock`, so only the owning notebook's strokes
+  are stamped; members that need a notebook take `notebookId` first (`play(notebookId, recordingId, atMs?)`);
+  `setRate(rate: PlaybackRate)`; `RecordingClock` is B1b's shipped type in `engine/types.ts` (B8 A3, A4, A5).

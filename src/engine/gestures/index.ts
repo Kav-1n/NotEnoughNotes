@@ -14,13 +14,13 @@ import type {
   CameraApi,
   DeviceSettings,
   EngineStrings,
+  EngineToolRegistry,
   EngineTopic,
   GestureEvent,
   HistoryMeta,
   HitTestApi,
   OverlayApi,
   PagesApi,
-  ToolRegistry,
 } from '../types';
 
 /** The router hooks B12 drives. */
@@ -34,7 +34,7 @@ export interface GesturesEnv {
   readonly camera: CameraApi;
   readonly pages: PagesApi;
   readonly hit: HitTestApi;
-  readonly tools: ToolRegistry;
+  readonly tools: EngineToolRegistry;
   readonly actions: ActionRegistry;
   readonly history: NotebookHistory<HistoryMeta>;
   readonly overlay: OverlayApi;

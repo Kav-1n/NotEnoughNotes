@@ -13,6 +13,7 @@ import type { InstallStatus } from '../tools';
 import type {
   CameraApi,
   EngineStrings,
+  EngineToolRegistry,
   EngineTopic,
   HistoryMeta,
   HitTestApi,
@@ -21,11 +22,10 @@ import type {
   PagesApi,
   PointerInterceptor,
   SelectionApi,
-  ToolRegistry,
 } from '../types';
 
 export interface SelectionEnv {
-  readonly tools: ToolRegistry;
+  readonly tools: EngineToolRegistry;
   readonly actions: ActionRegistry;
   readonly history: NotebookHistory<HistoryMeta>;
   readonly hit: HitTestApi;

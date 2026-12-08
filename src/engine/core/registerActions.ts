@@ -1,8 +1,8 @@
 import type { Action, ActionRegistry } from '../actions';
-import { BALLPOINT_ID } from '../builtin/ballpoint';
 import { ZOOM_STEP } from '../camera/constants';
 import type { EngineHistory } from '../history/engineHistory';
 import type { CameraApi, EngineStrings, PagesApi, ToolId, Unsubscribe } from '../types';
+import { DEFAULT_TOOL_ID } from './defaults';
 
 interface EngineActionOptions {
   readonly actions: ActionRegistry;
@@ -14,10 +14,13 @@ interface EngineActionOptions {
   readonly readOnly: () => boolean;
   readonly activeId: () => ToolId | null;
   readonly select: (id: ToolId) => boolean;
+  /** True while the tool registry holds a factory for `id`. */
+  readonly hasTool: (id: ToolId) => boolean;
 }
 
 export function registerEngineActions(options: EngineActionOptions): Unsubscribe[] {
-  const { actions, strings, camera, pages, history, enabled, readOnly, activeId, select } = options;
+  const { actions, strings, camera, pages, history, enabled, readOnly, activeId, select, hasTool } =
+    options;
   const list: Action[] = [
     {
       id: 'history.undo',
@@ -46,14 +49,15 @@ export function registerEngineActions(options: EngineActionOptions): Unsubscribe
       },
     },
     {
+      // B3-15: the default tool's action stays here; it is disabled while no factory is registered for it.
       id: 'tool.select:ballpoint',
       group: 'tools',
       title: strings.ballpoint,
       icon: 'pen',
-      enabled: () => enabled() && !readOnly(),
-      checked: () => activeId() === BALLPOINT_ID,
+      enabled: () => enabled() && !readOnly() && hasTool(DEFAULT_TOOL_ID),
+      checked: () => activeId() === DEFAULT_TOOL_ID,
       run: () => {
-        select(BALLPOINT_ID);
+        select(DEFAULT_TOOL_ID);
       },
     },
     {

@@ -41,10 +41,13 @@
   worker whenever the schedule needs it, including docs-only spec drafters. Hold back only when another worker would
   slow the whole server (8 cores, 31 GB RAM, shared with fitnessAppAttempt): agents are light, full CI and E2E runs
   are heavy.
-- Before a full CI or E2E run, check `uptime`. If the 1-minute load is above 12, wait for it to drop or run only the
-  focused specs needed. `scripts/ci-slot.sh` enforces this for queued runs (at most 2 at once, started at least
-  120 s apart, `E2E_WORKERS=2`). When the load is high, prefer workers that run no browsers (specs, reviews,
-  unit-only fixes).
+- **Owner CPU plan (2026-12-07 21:42 UTC; replaces the load-12 rule):** the server stays at 8 vCPU / 31 GB. Heavy
+  runs (full CI, full or multi-spec Playwright suites, coverage, repeat loops) go through the main checkout's
+  `scripts/ci-slot.sh` (`E2E_WORKERS` capped at 2) into the shared server queue
+  `/home/kav1nraavii/orca/shared/heavy.sh` (at most 2 heavy runs server-wide, `nice -n 10`). Vitest keeps
+  `maxWorkers` at 1. Builders check only changed files while building (`scripts/check-changed.sh`); full lint,
+  typecheck and CI run once at the pre-review or pre-merge gate. WebKit only where Safari behaviour matters. Full
+  rules in `AGENTS.md` (Environment). When the queue is long, prefer workers that run no browsers.
 - Each build worker gets its own `new-child` worktree and a fixed E2E port (see build specs). Keep `df -h /home`
   above 10 GB and release each finished worker.
 
