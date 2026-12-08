@@ -6,6 +6,7 @@ import { t } from '@/ui/strings';
 import { pdfBackupExporter, useSyncExtension, versionHistoryEntry } from '../extensions';
 import { openDriveConnect, openSignOutConfirm } from '../overlays';
 import { useSyncView } from '../store';
+import { syncText } from '../strings';
 import { MissingPermissionCard } from '../ui/MissingPermissionCard';
 import { ProblemCard } from '../ui/ProblemCard';
 import { problemRows } from '../ui/problems';
@@ -59,7 +60,7 @@ export function SyncSettingsSection(): JSX.Element | null {
             <h2 id={titleId} className={styles.title}>
               {t('sync.off')}
             </h2>
-            <p className={styles.body}>{t('sync.offBody')}</p>
+            <p className={styles.body}>{syncText('sync.offBody')}</p>
           </div>
         </div>
         <div className={styles.actions}>

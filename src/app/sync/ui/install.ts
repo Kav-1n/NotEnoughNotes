@@ -1,5 +1,6 @@
-import { registerRestoreFromDriveHandler } from '@/app/library/extensions';
-import { registerNotebookProblemSource } from '@/app/library/problems';
+// Types only (B11w-fix ruling 1): the seams arrive with the library chunk (`../compose`), so this chunk shares no module
+// with it.
+import type { registerNotebookProblemSource, registerRestoreFromDriveHandler } from '@/app/library';
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
 import type { OnlineSource, SyncHandle } from '@/sync';
@@ -18,6 +19,12 @@ import { SyncStatusRowFill } from './SyncStatusRowFill';
 /** Every B11w slot fill uses this id (one fill per slot). */
 export const SYNC_FILL_ID = 'b11w.sync';
 
+/** The two B9 library seams B11w fills, as `@/app/library` exports them. */
+export interface SyncLibrarySeams {
+  readonly registerNotebookProblemSource: typeof registerNotebookProblemSource;
+  readonly registerRestoreFromDriveHandler: typeof registerRestoreFromDriveHandler;
+}
+
 export interface InstallSyncUiDeps {
   readonly auth: Pick<
     WebTokenAuth,
@@ -26,6 +33,11 @@ export interface InstallSyncUiDeps {
   readonly sync: Pick<SyncHandle, 'engine' | 'resolve'>;
   readonly online: OnlineSource;
   readonly services: Pick<AppServices, 'device' | 'library' | 'clock'>;
+  /**
+   * B9's seams, from the library chunk. `null` when that chunk failed to load: the library cannot render then, so it
+   * has no problem rows to show and no Restore from Google Drive to offer.
+   */
+  readonly library: SyncLibrarySeams | null;
   /** Records an `app` diagnostic code. */
   readonly record: (code: string) => void;
   /** Boot step 2's result: S8 opens by itself after an interactive sign-in that lacked `drive.file`. */
@@ -82,15 +94,18 @@ export function installSyncUi(deps: InstallSyncUiDeps): () => void {
     registerSlotFill('editor.banner', { id: SYNC_FILL_ID, Component: SyncBannerFill }),
     registerSlotFill('library.sync', { id: SYNC_FILL_ID, Component: LibrarySyncFill }),
     registerSlotFill('app.overlay', { id: SYNC_FILL_ID, Component: SyncOverlays }),
-    registerNotebookProblemSource(createSyncProblemSource(controls)),
   ];
+  const { library } = deps;
+  if (library !== null) {
+    unregisters.push(library.registerNotebookProblemSource(createSyncProblemSource(controls)));
+  }
 
   // B9's first-run Restore from Google Drive opens the connect sheet; it is offered only while signed out.
   let unregisterRestore: (() => void) | null = null;
   const syncRestoreHandler = (view: SyncView): void => {
     const signedOut = view.auth.status === 'signedOut';
-    if (signedOut && unregisterRestore === null) {
-      unregisterRestore = registerRestoreFromDriveHandler(() => {
+    if (signedOut && unregisterRestore === null && library !== null) {
+      unregisterRestore = library.registerRestoreFromDriveHandler(() => {
         openDriveConnect();
       });
     } else if (!signedOut && unregisterRestore !== null) {

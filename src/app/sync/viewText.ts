@@ -2,6 +2,7 @@ import type { SyncProblemCode, SyncState, SyncStatus } from '@/sync';
 import type { IconName } from '@/ui/icons';
 import type { StatusTone } from '@/ui/primitives';
 import { formatDate, formatNumber, formatRelativeTime, t, tPlural } from '@/ui/strings';
+import { syncPlural, syncText } from './strings';
 
 /**
  * Text the sync surfaces derive from the view (B11w Deliverables 5 and 7), shared by the popover and Settings → Sync.
@@ -77,13 +78,13 @@ export function activityText(activity: SyncActivity): string | null {
     case 'idle':
       return null;
     case 'uploading':
-      return activity.total > 0 ? t('sync.activityUploading', counts) : t('sync.syncing');
+      return activity.total > 0 ? syncText('sync.activityUploading', counts) : t('sync.syncing');
     case 'downloading':
-      return activity.total > 0 ? t('sync.activityDownloading', counts) : t('sync.syncing');
+      return activity.total > 0 ? syncText('sync.activityDownloading', counts) : t('sync.syncing');
     case 'reconciling':
-      return t('sync.activityReconciling');
+      return syncText('sync.activityReconciling');
     case 'compacting':
-      return t('sync.activityCompacting');
+      return syncText('sync.activityCompacting');
   }
 }
 
@@ -94,7 +95,7 @@ export function pendingLines(
   const lines: string[] = [];
   if (status.pendingChanges > 0) {
     lines.push(
-      tPlural(status.pendingChanges, {
+      syncPlural(status.pendingChanges, {
         one: 'sync.pendingChangesOne',
         other: 'sync.pendingChangesMany',
       }),
@@ -102,7 +103,10 @@ export function pendingLines(
   }
   if (status.pendingFiles > 0) {
     lines.push(
-      tPlural(status.pendingFiles, { one: 'sync.pendingFilesOne', other: 'sync.pendingFilesMany' }),
+      syncPlural(status.pendingFiles, {
+        one: 'sync.pendingFilesOne',
+        other: 'sync.pendingFilesMany',
+      }),
     );
   }
   return lines;

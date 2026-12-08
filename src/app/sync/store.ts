@@ -10,7 +10,7 @@ import type {
 } from '@/sync';
 import type { AuthProblem, WebTokenAuth } from '@/sync/auth';
 import type { WritingHand } from '@/ui/overlays';
-import { announceSyncTransition } from '@/ui/status';
+import { announceSyncTransition } from '@/ui/status/SyncStatusIndicator';
 import { statusStore } from '../status';
 
 /**

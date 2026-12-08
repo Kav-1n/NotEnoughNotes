@@ -3,8 +3,8 @@ import type { SyncHandle } from '@/sync';
 import type { WebTokenAuth } from '@/sync/auth';
 import { announce as announceToLiveRegion } from '@/ui/a11y';
 import type { WritingHand } from '@/ui/overlays';
-import { t } from '@/ui/strings';
 import type { SyncControls } from '../store';
+import { syncText } from '../strings';
 
 /**
  * The one place the sync UI calls the provider and the engine (B11w Deliverables 5 and 6). Every action resolves:
@@ -60,7 +60,7 @@ export function createSyncControls(deps: SyncControlsDeps): SyncControls {
     signOut: () =>
       attempt('signOut', async () => {
         await engine.signOut();
-        announce(t('sync.announceMergeCancelled'));
+        announce(syncText('sync.announceMergeCancelled'));
       }),
     // A problem that offers Retry (failing, Drive full) is cleared through `retryNow`, which also resets the backoff;
     // a plain request would wait out the backoff first.
@@ -89,13 +89,13 @@ export function createSyncControls(deps: SyncControlsDeps): SyncControls {
         // failed adopt before this line still shows S7 again. It re-checks the binding and never rejects.
         await deps.auth.persistVerified();
         engine.start();
-        announce(t('sync.announceMergeConfirmed', { email }));
+        announce(syncText('sync.announceMergeConfirmed', { email }));
       }),
     // S7 Cancel: sync stays off; nothing is deleted and the old binding stays as it was.
     cancelMerge: () =>
       attempt('cancelMerge', async () => {
         await engine.signOut();
-        announce(t('sync.announceMergeCancelled'));
+        announce(syncText('sync.announceMergeCancelled'));
       }),
     hand: deps.hand,
     notebookTitle: deps.notebookTitle,

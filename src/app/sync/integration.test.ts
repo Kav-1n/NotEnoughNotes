@@ -50,6 +50,7 @@ import {
 import { t } from '@/ui/strings';
 import { composeSync } from './compose';
 import type { SyncComposition } from './lazy';
+import { syncText } from './strings';
 import { createSyncControls } from './ui/controls';
 
 /**
@@ -751,7 +752,7 @@ describe('S7: sign-out, Cancel, revoked tokens and Drive full never remove or hi
       expect(await readBinding(d.services.store)).toMatchObject({ sub: ACCOUNT.sub });
       expect(await snapshot(w, d, [kept.pageId])).toEqual(before);
       expect(w.drive.files(OTHER.sub)).toEqual([]);
-      expect(announced).toEqual([t('sync.announceMergeCancelled')]);
+      expect(announced).toEqual([syncText('sync.announceMergeCancelled')]);
       expect(recorded).toEqual([]);
       expectDriveUntouched(w, kept.notebookId);
     },

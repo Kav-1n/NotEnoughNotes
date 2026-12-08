@@ -1,4 +1,3 @@
-import { restoreTrashedNotebook } from '@/app/library/restore';
 import type { AppServices } from '@/app/services';
 import type { PlatformBridge } from '@/platform';
 import { createCanCollect, createSyncEngine, type SyncHandle } from '@/sync';
@@ -28,7 +27,7 @@ import { browserSyncPlatform, type SyncPlatform } from './platform';
 import { bindPushOnHide } from './pushOnHide';
 import { createSyncSession } from './session';
 import { createOnlineSource, createVisibilitySource } from './sources';
-import { installSyncUi } from './ui/install';
+import { installSyncUi, type SyncLibrarySeams } from './ui/install';
 
 /**
  * Composition step 6 (ARCH §5; B11w Deliverable 4): fills the B11w block of `AppServices`. Always
@@ -56,6 +55,8 @@ export interface ComposeSyncOptions {
   readonly readyWaitMs?: number;
   /** Registers the sync UI (slot fills, overlays, B9's feeds); defaults to `true`. Engine-only tests pass `false`. */
   readonly installUi?: boolean;
+  /** B9's seams for the sync UI; defaults to the library chunk's own exports (`import('@/app/library')`). */
+  readonly librarySeams?: () => Promise<SyncLibrarySeams>;
 }
 
 /**
@@ -65,6 +66,13 @@ export interface ComposeSyncOptions {
 export const AUTH_READY_WAIT_MS = 1000;
 
 const NO_WORK: RenewalWork = { pendingChanges: 0, pendingFiles: 0, lastSyncAt: null };
+
+/**
+ * B9's seams come from the library chunk itself (B11w-fix ruling 1). Compose preloads that chunk before every first
+ * render anyway, and a static import of its seam modules would split them into a chunk shared with this one, which
+ * the library entry would then load as one more initial file.
+ */
+const loadLibrarySeams = (): Promise<SyncLibrarySeams> => import('@/app/library');
 
 /** E2E builds only: the `window.__nen.sync` hook and its event log (`./e2eHooks`). */
 interface SyncE2e {
@@ -168,7 +176,12 @@ export async function composeSync(
   });
   const handleEvent = createSyncEventHandler({
     library: () => services.library.accessor,
-    restore: (notebookId) => restoreTrashedNotebook(services, notebookId),
+    // Loaded on tap (B11w-fix ruling 1), so this chunk never pulls B9's restore out of `library`. A failed load
+    // rejects, and the handler records `app.restoreFailed` as it does for a failed restore.
+    restore: async (notebookId) => {
+      const { restoreTrashedNotebook } = await import('@/app/library/restore');
+      await restoreTrashedNotebook(services, notebookId);
+    },
     untitled: t('library.untitled'),
     onDiagnostic: (code) => {
       diagnostics.record('app', code);
@@ -293,18 +306,30 @@ export async function composeSync(
     return disposing;
   };
 
+  // The library chunk loads beside the ready wait; a failed load leaves B9's seams empty (the library cannot render).
+  const library =
+    options.installUi === false
+      ? null
+      : (options.librarySeams ?? loadLibrarySeams)().catch(() => {
+          diagnostics.record('app', 'app.libraryUnavailable');
+          return null;
+        });
   await waitAtMost(auth.whenReady(), options.readyWaitMs ?? AUTH_READY_WAIT_MS, platform.timers);
-  if (options.installUi !== false && !disposed()) {
-    uninstallUi = installSyncUi({
-      auth,
-      sync,
-      online,
-      services,
-      record: (code) => {
-        diagnostics.record('app', code);
-      },
-      redirectResult,
-    });
+  if (library !== null) {
+    const seams = await library;
+    if (!disposed()) {
+      uninstallUi = installSyncUi({
+        auth,
+        sync,
+        online,
+        services,
+        library: seams,
+        record: (code) => {
+          diagnostics.record('app', code);
+        },
+        redirectResult,
+      });
+    }
   }
 
   return {

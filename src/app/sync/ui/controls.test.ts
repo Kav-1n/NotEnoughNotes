@@ -10,6 +10,7 @@ import {
   type FakeUiSync,
 } from '@/test/syncHandle';
 import type { SyncControls } from '../store';
+import { syncText } from '../strings';
 import { createSyncControls, type SyncControlsDeps } from './controls';
 
 const CANDIDATE: AuthState = {
@@ -147,7 +148,9 @@ describe('createSyncControls', () => {
     expect(h.auth.confirmCalls()).toBe(1);
     expect(h.auth.persistCalls()).toBe(1);
     expect(h.sync.calls).toEqual(['resolve:adoptAccount', 'start']);
-    expect(h.announced).toEqual([t('sync.announceMergeConfirmed', { email: 'other@example.com' })]);
+    expect(h.announced).toEqual([
+      syncText('sync.announceMergeConfirmed', { email: 'other@example.com' }),
+    ]);
     expect(h.recorded).toEqual([]);
   });
 
@@ -182,7 +185,9 @@ describe('createSyncControls', () => {
     h.auth.persistResult = false;
     await h.controls.confirmMerge();
     expect(h.sync.calls).toEqual(['resolve:adoptAccount', 'start']);
-    expect(h.announced).toEqual([t('sync.announceMergeConfirmed', { email: 'other@example.com' })]);
+    expect(h.announced).toEqual([
+      syncText('sync.announceMergeConfirmed', { email: 'other@example.com' }),
+    ]);
   });
 
   it('signs in again instead of merging when the candidate expired', async () => {
@@ -209,14 +214,14 @@ describe('createSyncControls', () => {
     const h = harness();
     await h.controls.cancelMerge();
     expect(h.sync.calls).toEqual(['signOut']);
-    expect(h.announced).toEqual([t('sync.announceMergeCancelled')]);
+    expect(h.announced).toEqual([syncText('sync.announceMergeCancelled')]);
   });
 
   it('signs out, says so, and records a failed sign-out without announcing', async () => {
     const h = harness();
     await h.controls.signOut();
     expect(h.sync.calls).toEqual(['signOut']);
-    expect(h.announced).toEqual([t('sync.announceMergeCancelled')]);
+    expect(h.announced).toEqual([syncText('sync.announceMergeCancelled')]);
     h.sync.failNext('signOut');
     await h.controls.signOut();
     expect(h.recorded).toEqual(['app.action.signOutFailed']);
@@ -235,7 +240,7 @@ describe('createSyncControls', () => {
       online: () => true,
     });
     await controls.cancelMerge();
-    expect(getLiveRegionSnapshot().message).toBe(t('sync.announceMergeCancelled'));
+    expect(getLiveRegionSnapshot().message).toBe(syncText('sync.announceMergeCancelled'));
   });
 
   it('runs registered entries and records throws and rejections by name', async () => {
