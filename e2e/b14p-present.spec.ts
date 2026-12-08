@@ -48,6 +48,13 @@ interface FrameGlobals {
       snapshot(topic: 'tool'): { readonly activeId: string | null };
       probe(x: number, y: number): { readonly top: ProbeTop | null };
     };
+    readonly services?: {
+      readonly services: {
+        readonly prefs: {
+          readonly accessor: { setGesture(key: string, value: unknown): void };
+        };
+      };
+    };
   };
   requestAnimationFrame(cb: () => void): number;
 }
@@ -400,7 +407,7 @@ test('[APP-4] laser as a tool and axe clean in light and dark', async ({ page })
   await expectNoAxeViolations(page);
 });
 
-test.fixme('[APP-4] K toggles laser pointer (needs the B12 keymap)', async ({ page }) => {
+test('[APP-4] K toggles laser pointer', async ({ page }) => {
   await openEditor(page);
   await expect.poll(() => activeToolId(page)).toBe('ballpoint');
   await page.keyboard.press('k');
@@ -409,7 +416,7 @@ test.fixme('[APP-4] K toggles laser pointer (needs the B12 keymap)', async ({ pa
   await expect.poll(() => activeToolId(page)).toBe('ballpoint');
 });
 
-test.fixme('[APP-4] Cmd+. exits presentation mode (needs the B12 keymap)', async ({ page }) => {
+test('[APP-4] Cmd+. exits presentation mode', async ({ page }) => {
   await openEditor(page);
   await openMoreMenu(page);
   await page.getByRole('menuitem', { name: 'Present' }).click();
@@ -420,7 +427,7 @@ test.fixme('[APP-4] Cmd+. exits presentation mode (needs the B12 keymap)', async
   await expect.poll(() => activeToolId(page)).toBe('ballpoint');
 });
 
-test.fixme('[APP-4] Escape exits presentation mode (needs the B12 keymap)', async ({ page }) => {
+test('[APP-4] Escape exits presentation mode', async ({ page }) => {
   await openEditor(page);
   await openMoreMenu(page);
   await page.getByRole('menuitem', { name: 'Present' }).click();
@@ -430,10 +437,15 @@ test.fixme('[APP-4] Escape exits presentation mode (needs the B12 keymap)', asyn
   await expect.poll(() => activeToolId(page)).toBe('ballpoint');
 });
 
-test.fixme('[APP-4] 4-finger tap exits presentation mode (needs the B12 gestures)', async ({
-  page,
-}) => {
+test('[APP-4] 4-finger tap exits presentation mode', async ({ page }) => {
   await openEditor(page);
+  // ADR-0006 §5: `touch.tap4` defaults to `none`. The 4-finger tap runs `view.focusToggle` only once the user turns on
+  // Settings → "4-finger stationary tap for Focus mode", which stores this value (B12's `setTap4Focus`).
+  await page.evaluate(() => {
+    const prefs = (globalThis as unknown as FrameGlobals).__nen?.services?.services.prefs;
+    if (!prefs) throw new Error('Missing __nen.services prefs hook');
+    prefs.accessor.setGesture('touch.tap4', 'view.focusToggle');
+  });
   await openMoreMenu(page);
   await page.getByRole('menuitem', { name: 'Present' }).click();
   await expect(page.getByTestId('nen-focus-puck')).toBeVisible();
