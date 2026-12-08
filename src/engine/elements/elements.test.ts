@@ -265,7 +265,6 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
         isReadOnly: () => false,
       },
       origins: ctx.origins,
-      clock: ctx.clock,
     });
     history.attach('pg:p1', doc);
 

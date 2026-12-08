@@ -14,6 +14,7 @@ import {
   type JSX,
   type KeyboardEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { Engine } from '@/engine';
 import type { ActionContext } from '@/engine/actions/types';
 import type { PaperMode } from '@/ink';
@@ -50,11 +51,42 @@ export interface ElementsPopoverProps {
   readonly hand: WritingHand;
 }
 
-function currentThemeMode(): PaperMode {
+function readThemeMode(): PaperMode {
   if (typeof document === 'undefined') {
     return 'light';
   }
-  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  const attr = document.documentElement.getAttribute('data-theme');
+  if (attr === 'dark' || attr === 'light') {
+    return attr;
+  }
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+}
+
+function useThemeMode(): PaperMode {
+  const [mode, setMode] = useState<PaperMode>(readThemeMode);
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
+      return;
+    }
+    const update = (): void => {
+      setMode(readThemeMode());
+    };
+    const obs = new MutationObserver(update);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    const mq =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)')
+        : null;
+    mq?.addEventListener('change', update);
+    return () => {
+      obs.disconnect();
+      mq?.removeEventListener('change', update);
+    };
+  }, []);
+  return mode;
 }
 
 function ElementThumb({
@@ -126,6 +158,7 @@ export function ElementsPopover({
   const [draftName, setDraftName] = useState('');
   const [prevRenamingId, setPrevRenamingId] = useState<string | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const themeMode = useThemeMode();
 
   if (prevRenamingId !== ui.renamingId) {
     setPrevRenamingId(ui.renamingId);
@@ -172,7 +205,6 @@ export function ElementsPopover({
   const penType = toolSettings.penType ?? 'ballpoint';
   const activePenColor = toolSettings.styles[penType]?.color ?? null;
   const previewColorOverride = ui.colorMode === 'active' ? activePenColor : null;
-  const themeMode = currentThemeMode();
 
   const anchorRect: AnchorRect | null =
     ui.anchorPoint !== null
@@ -449,24 +481,28 @@ export function ElementsPopover({
           </div>
         )}
       </div>
-      {menuState !== null && openMenuEl !== null && (
-        <div
-          className={styles.menuFloat}
-          style={{
-            insetInlineStart: `${String(menuState.left)}px`,
-            insetBlockStart: `${String(menuState.top)}px`,
-          }}
-        >
-          <ContextMenu
-            open
-            onClose={() => {
-              setMenuState(null);
+      {menuState !== null &&
+        openMenuEl !== null &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className={styles.menuFloat}
+            style={{
+              insetInlineStart: `${String(menuState.left)}px`,
+              insetBlockStart: `${String(menuState.top)}px`,
             }}
-            label={elementsText('elements.cardOptions', { name: openMenuEl.name })}
-            groups={[{ id: 'element-actions', items: menuItems }]}
-          />
-        </div>
-      )}
+          >
+            <ContextMenu
+              open
+              onClose={() => {
+                setMenuState(null);
+              }}
+              label={elementsText('elements.cardOptions', { name: openMenuEl.name })}
+              groups={[{ id: 'element-actions', items: menuItems }]}
+            />
+          </div>,
+          document.body,
+        )}
     </Popover>
   );
 }

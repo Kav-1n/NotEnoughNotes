@@ -1,0 +1,122 @@
+# B3e — Elements (stickers) hand-off note
+
+## Outcome
+
+Implemented **Elements (stickers)** (`INK-10`, P2) on branch `Kav-1n/b3e-elements` from base `d9a8457` (`Kav1n/train-9-stage` + pre-created `// region B3e` owner blocks). Users can save lassoed handwriting and shape strokes into a library-wide `lib.elements` collection, browse/rename/reorder/delete saved elements in an adaptive Elements popover (`medium+`) or bottom sheet (`compact`), and stamp editable copies (with fresh stroke IDs and monotonic HLC timestamps in one `history.run('elements.stamp', ...)` step) onto any page in any notebook.
+
+## Files changed
+
+- **Model (`// region B3e` blocks only):**
+  - `src/model/library.ts` — `ElementBounds`, `ElementRecord`, `CreateElementInput`, `ElementPatch`, `LibraryElementsApi`, `ElementLimitError`, cap constants, `LibraryChange.elements`, and `elementsApi` CRUD/ordering/diffing. `CURRENT_SCHEMA.lib` remains `1`.
+  - `src/model/yHelpers.ts` — added `'elements'` to `observeDocHlcFields`.
+  - `src/model/index.ts` — re-exported B3e types, `ElementLimitError`, and cap constants.
+  - `src/model/accessors.test.ts` — CRUD, HLC observation, caps (local creation only; synced over-cap readable), D3 unknown-key preservation, D4 read-only enforcement, and 2-peer `fast-check` convergence property test.
+- **Engine (`src/engine/elements/`):**
+  - `src/engine/elements/index.ts` — `extractElementFromSelection`, `buildStampedStrokes`, `translateMatrix`, `unionBounds`, `isElementStrokeTool`, `normalizeColorOverride`, `STAMP_CASCADE_OFFSET_PT`.
+  - `src/engine/elements/elements.test.ts` — extraction, audio stripping, non-ink/tape/corrupt skipping, stamping, clamping, Active color override (preserving highlighter), single Undo/Redo history step, and extract+stamp relative-geometry `fast-check` property test.
+- **Editor UI & extension (`src/app/editor/elements/`):**
+  - `src/app/editor/elements/strings.ts` — lazy string catalogue registered via `registerStrings()` when the lazy Elements popover chunk loads.
+  - `src/app/editor/elements/store.ts` — session-only UI state (`open`, `anchorPoint`, `renamingId`, `colorMode`, `lastStampSpot`).
+  - `src/app/editor/elements/thumbnail.ts` — offscreen-cached 2D canvas thumbnail renderer (`outlineStroke` + `traceOutline` + `resolveInkColor`, 8 pt padding, D3-safe).
+  - `src/app/editor/elements/extension.ts` — `b3e.elements` extension registering `elements.open`, `selection.saveAsElement`, `elements.stamp`, E3 single-toast + Rename flow, and `window.__nen.elements` E2E hook.
+  - `src/app/editor/elements/ElementsPopover.tsx` & `ElementsPopover.module.css` — adaptive U1 `Popover` (`medium+`, 3-col grid) / `Sheet` (`compact`, 2-col grid), `EmptyState`, live dark-theme thumbnail adaptation via `MutationObserver`, portaled `ContextMenu` (Safari/WebKit `backdrop-filter` fixed-positioning fix), inline rename, Move earlier/later (WCAG 2.5.7), Delete, drag-to-canvas & 1-tap stamp.
+  - `src/app/editor/elements/ElementsOverlayFill.tsx` — lazy `editor.overlay` fill (`b3e.elementsOverlay`) handling `undefined` module (B14 `vite:preloadError`) and rejected `import()` cleanly.
+  - `src/app/editor/elements/index.ts` — public barrel.
+  - `src/app/editor/elements/elements.test.tsx` — extension, read-only D4, lazy-load `undefined`/reject resilience, and Popover/Sheet CRUD component tests.
+- **Owner-block & seam wiring:**
+  - `src/app/editor/installs.ts` — registered `b3e.elements` and `b3e.elementsOverlay` inside `// region B3e` (+ `// B3e` import line).
+  - `src/app/editor/toolbarItems.ts` — added `['elements.open', 'tools', 'sticker']` in `EXTRA_MORE` (`// region B3e`).
+  - `src/ui/strings/editor.ts` — added eager editor-only B3e strings inside `// region B3e` (left `src/ui/strings/en.ts` empty per P1 catalogue rules).
+  - `src/app/editor/selection/SelectionActionBar.tsx` — minimal `// region B3e` hook wiring `selection.saveAsElement` (`icon="sticker"`) in `inkGroup`.
+  - `src/app/editor/selection/CanvasContextMenu.tsx` — minimal `// region B3e` hook wiring `elements.open` (`icon: 'sticker'`) after `image.insert` in `CANVAS_MENU_ROWS`.
+- **E2E:**
+  - `e2e/b3e-elements.spec.ts` — full `[INK-10]` save/skip/toast-rename/cross-notebook-stamp/undo-redo/delete/reload flow, `@layout` sweep across all 11 widths × 2 heights, light/dark screenshots, and `@axe-core/playwright` zero-violation audit.
+
+## Size cap constants & 4 MiB benchmark (E2)
+
+| Constant | Value | Scope |
+| --- | --- | --- |
+| `MAX_ELEMENT_NAME_LENGTH` | `80` UTF-16 code units | Per element (trimmed, fallback `'Element'`) |
+| `MAX_ELEMENT_STROKES` | `500` strokes | Local creation (`ElementLimitError('tooLarge')`) |
+| `MAX_ELEMENT_BYTES` | `262_144` (256 KiB) | Local creation (`ElementLimitError('tooLarge')`) |
+| `MAX_LIBRARY_ELEMENTS` | `200` elements | Local creation (`ElementLimitError('limitReached')`) |
+| `MAX_LIBRARY_ELEMENT_BYTES` | `4_194_304` (4 MiB) | Local creation (`ElementLimitError('limitReached')`) |
+
+- **4 MiB `lib` fixture timing (16 × 256 KiB elements = 4,196,290 bytes V2):**
+  - `Y.encodeStateAsUpdateV2(doc)`: **14.71 ms**
+  - `Y.applyUpdateV2(doc2, encoded)`: **4.25 ms**
+
+## Seam touches (`B3s`, `B11v`)
+
+- **`B3s`:** minimal `// region B3e` hooks in `SelectionActionBar.tsx` (`selection.saveAsElement` button) and `CanvasContextMenu.tsx` (`elements.open` row after `image.insert`). All 46 `SelectionActionBar.test.tsx` and 10 `CanvasContextMenu.test.tsx` tests pass unchanged.
+- **`B11v` (E6):** deferred per coordinator early-start ruling because `B11v` is not yet staged in `Kav1n/train-9-stage`. Listed under Open issues below.
+
+## Strings added
+
+- `src/ui/strings/en.ts`: none (left `// region B3e` empty per P1 rules).
+- `src/ui/strings/editor.ts` (`// region B3e`, all with `// src:` comments): `editor.elements`, `selection.addToElements`, `elements.stamp`, `elements.defaultName`, `elements.skippedNonInkNotice`, `elements.savedSkippedNonInkNotice` (single toast combining saved + skipped per E3), `elements.limitReachedNotice` (reworded per E2/E10), `elements.tooLargeNotice` (E2/E10), `elements.renameAction` (E9/E10), `elements.savedAnnounce`, `elements.stampedAnnounce`, `elements.deletedAnnounce`.
+- `src/app/editor/elements/strings.ts` (lazy chunk via `registerStrings()`): `elements.title`, `elements.saveSelection`, `elements.emptyTitle`, `elements.emptyBody`, `elements.rename`, `elements.renameTitle`, `elements.moveUp`, `elements.moveDown`, `elements.delete`, `elements.colorOriginal`, `elements.colorActivePreset`, `elements.cardOptions`, `elements.colorModeLabel`, `elements.close`.
+
+## Bundle numbers (`npm run build && npm run check:bundle`)
+
+| Metric | Base (`d9a8457`) | Head (`B3e`) | Delta | Limit | Status |
+| --- | --- | --- | --- | --- | --- |
+| Initial JS (library entry, gzip) | `188.9 KB` | `189.6 KB` | `+0.7 KB` (≤ +1.0 KB) | `<= 200.0 KB` | PASS |
+| Editor chunk JS (gzip) | `183.3 KB` | `185.8 KB` | `+2.5 KB` | `<= 250.0 KB` | PASS |
+| Precache raw total | `6.04 MB` (304 files) | `6.06 MB` (306 files) | `+0.02 MB` | `<= 12.00 MB` | PASS |
+| Lazy `ElementsPopover` chunk | — | `9.12 KB` raw / `3.60 KB` gz | lazy on open | — | PASS |
+
+## Feature → test table
+
+| PRD ID | Unit / Component tests | E2E tests (`e2e/b3e-elements.spec.ts`) | Screenshots |
+| --- | --- | --- | --- |
+| `INK-10` | `src/model/accessors.test.ts` (`LibraryElementsApi`, 5 tests incl. 2-peer property), `src/engine/elements/elements.test.ts` (6 tests incl. geometry property), `src/app/editor/elements/elements.test.tsx` (5 tests incl. lazy `undefined` load & Popover/Sheet CRUD) | `[INK-10] save lassoed ink skipping text box, rename via toast, stamp in another notebook, undo/redo, delete, and persist across reload`; `[INK-10] @layout geometry sweep, light/dark screenshots, and axe audit` | `.shots/B3e/chromium-landscape-popover-light.png`, `.shots/B3e/chromium-landscape-popover-dark.png`, `.shots/B3e/chromium-landscape-sheet-light.png`, `.shots/B3e/chromium-landscape-sheet-dark.png` |
+
+## Commands & results
+
+- `npm run typecheck` → **PASS** (all 4 TypeScript projects passed).
+- `npm run lint` → **PASS** (`eslint . --max-warnings 0`, 0 errors, 0 warnings).
+- `npx vitest run --maxWorkers=2 src/model src/engine/elements src/app/editor/elements src/ui/strings/strings.test.ts src/app/editor/selection/SelectionActionBar.test.tsx src/app/editor/selection/CanvasContextMenu.test.tsx` → **PASS** (10 files, 127/127 tests, 6.73s).
+- **1,000-run property tests (E7):**
+  - Command: `. scripts/env.sh && FC_RUNS=1000 timeout 300 npx vitest run --maxWorkers=2 src/model/accessors.test.ts src/engine/elements/elements.test.ts -t "property, E7"`
+  - Result: **PASS** (2/2 property tests passed, 1,000 runs each)
+  - Duration: **1.88s** total (`1244 ms` 2-peer `lib.elements` convergence, `816 ms` extract+stamp geometry).
+- `npm run build` → **PASS** (built in 1.36s).
+- `npm run check:dist` → **PASS** (310 files checked; CSP verified in `index.html`).
+- `npm run check:bundle` → **PASS** (library `189.6 KB` gz, editor `185.8 KB` gz, precache `6.06 MB`).
+- `npm run build:e2e` → **PASS** (built in 1.53s).
+- `e2e/b3e-elements.spec.ts` on `chromium-landscape` (run 1, with `SHOTS=1 NEN_TASK=B3e`) → **PASS** (2/2, 12.9s).
+- `e2e/b3e-elements.spec.ts` on `chromium-landscape` (run 2) → **PASS** (2/2, 12.2s).
+- `nice -n 10 env E2E_PORT=5901 E2E_WORKERS=2 npx playwright test e2e/b3e-elements.spec.ts --project webkit-landscape` → **PASS** (2/2, 25.8s).
+
+## Inspected screenshots
+
+All four screenshots in `.shots/B3e/` were visually inspected:
+- `.shots/B3e/chromium-landscape-popover-light.png` — Light Lavender Glass popover at 1180×820 with Original/Active color segmented control, Save selection button, 3-col grid thumbnails, SelectionActionBar sticker button, and bottom action toast with Rename button.
+- `.shots/B3e/chromium-landscape-popover-dark.png` — Dark theme popover at 1180×820; thumbnails adapt dark ink to crisp off-white via `MutationObserver` + `resolveInkColor`.
+- `.shots/B3e/chromium-landscape-sheet-light.png` — Compact bottom sheet at 375×812 with standard Sheet header/close button and 2-col grid.
+- `.shots/B3e/chromium-landscape-sheet-dark.png` — Dark compact bottom sheet at 375×812 with crisp dark-adapted thumbnails.
+
+## Real-iPad checks for H1
+
+1. Lasso a group of ink + shape strokes (with a text box inside) using both **Apple Pencil** and **finger**, then tap **Add to Elements** on `SelectionActionBar` and verify the single toast + Rename flow.
+2. Long-press / right-click on the canvas to open `menu.context` → **Elements**, and verify stamping lands at the context-menu point (and consecutive stamps cascade by `+16 pt`).
+3. Verify the compact **Sheet** presentation and 2-column grid in iPad **Split View** (320 pt / 375 pt widths), including card `ContextMenu` positioning under Safari `backdrop-filter`.
+4. Verify **VoiceOver** navigation on the Elements popover/sheet: dialog title, Original/Active color segmented control, Save selection button, element card buttons, card options menu (Stamp, Rename…, Move earlier, Move later, Delete), and polite live-region announcements.
+
+## Open issues
+
+- **E6 (`.nenbackup` round-trip test):** Waiting on `B11v` to be staged in `Kav1n/train-9-stage`. Once staged, merge `Kav1n/train-9-stage` and add the `.nenbackup` round-trip test under `src/features/export/backup/` (named exception per early-start ruling).
+
+## Done checklist
+
+- [x] PRD acceptance criteria for my features (`INK-10`) are tests, and they pass
+- [x] Plugged in only through registries, actions and `installEditor`; no forbidden imports
+- [x] Every gesture- or shortcut-bound action has a visible control
+- [x] All strings in the catalog (`editor.ts` + lazy `elements/strings.ts`); no placeholder content
+- [x] Writes through accessors/DocStore with origins; one undo step per operation (`elements.stamp`)
+- [x] Lazy loading keeps bundle budgets (`+0.7 KB` gz library, `185.8 KB` gz editor)
+- [x] Light/dark, 320–1366 pt, keyboard & pointer checked; screenshots inspected
+- [x] axe clean in both themes; reduced motion and transparency respected
+- [x] No custom glyphs drawn (uses Lucide `sticker` icon from `editorIcons.ts`)
+- [x] All required pre-review checks (`typecheck`, `lint`, Vitest, `build`, `check:dist`, `check:bundle`, Chromium ×2, WebKit ×1) pass at final commit
