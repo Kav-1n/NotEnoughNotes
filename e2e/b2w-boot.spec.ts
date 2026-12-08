@@ -504,9 +504,7 @@ test('[APP-1][SYNC-1] boot failure screens (missing IndexedDB and VersionError) 
     await pageVer.addInitScript(() => {
       const g = globalThis as unknown as {
         indexedDB: BrowserIdbFactory;
-        __nenVersionErrorInstalled?: boolean;
       };
-      g.__nenVersionErrorInstalled = true;
       const origOpen = g.indexedDB.open.bind(g.indexedDB);
       g.indexedDB.open = (name: string, version?: number): BrowserIdbRequest => {
         if (name === 'notenoughnotes') {
@@ -519,23 +517,7 @@ test('[APP-1][SYNC-1] boot failure screens (missing IndexedDB and VersionError) 
     });
 
     await setColorScheme(pageVer, 'light');
-    // WebKit sometimes loads the first navigation of a fresh page without running the init script (the failure
-    // snapshot showed the normal Library). Navigate again until the override is confirmed installed; once it is,
-    // the VersionError screen below must appear, so a real app failure still fails the test.
-    await expect
-      .poll(
-        async () => {
-          await pageVer.goto('./#/');
-          return pageVer.evaluate(() =>
-            Boolean(
-              (globalThis as unknown as { __nenVersionErrorInstalled?: boolean })
-                .__nenVersionErrorInstalled,
-            ),
-          );
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(true);
+    await pageVer.goto('./#/');
     await waitForAppReady(pageVer);
 
     await expect(
