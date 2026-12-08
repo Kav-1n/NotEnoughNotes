@@ -86,6 +86,8 @@ export function RecordingPill({
         .join(' ')}
       data-testid="nen-recording-pill"
     >
+      <div className={styles.statusCluster}>{statusContent}</div>
+
       {showGlobalBackBtn && onNavigateToNotebook && recordingNotebookTitle ? (
         <button
           type="button"
@@ -98,12 +100,9 @@ export function RecordingPill({
             onNavigateToNotebook(state.notebookId);
           }}
         >
-          {statusContent}
           <span className={styles.notebookLinkText}>{recordingNotebookTitle}</span>
         </button>
-      ) : (
-        <div className={styles.statusCluster}>{statusContent}</div>
-      )}
+      ) : null}
 
       {!compact ? (
         <div className={styles.waveformLive} aria-hidden="true">
@@ -144,7 +143,7 @@ export function RecordingPill({
         <button
           type="button"
           className={styles.notebookLinkBtn}
-          aria-label={t('audio.backToNotebook', { title: recordingNotebookTitle })}
+          aria-label={`${t('audio.recordingInNotebook', { title: recordingNotebookTitle })}, ${t('audio.backToNotebook', { title: recordingNotebookTitle })}`}
           data-testid="nen-recording-other-notebook"
           onPointerDown={onPointerDownGuard}
           onClick={(ev) => {
