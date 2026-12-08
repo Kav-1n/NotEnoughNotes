@@ -46,12 +46,12 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 | B12 gestures | claude-opus-5-5 `ctx_97e9e940d0c9`; review gemini-4-carbon | `b12-gestures` / 5883 | building; merges integration (Stage B) now |
 | U2 preset slots | gemini-4-neon `ctx_35e7615d6b9c`; review claude-opus-5-5 | `u2-presets` / 5908 | building on B3; sheet to Kavin before merge |
 | G1 glyphs | gemini-4-neon `ctx_5bbb831ce2da`; re-check claude-opus-5-5 | `g1-glyphs` / 5907 | fix round (`reviews/G1-fix.md`); then Kavin's sheet sign-off |
+| T1 E2E load hardening | claude-sonnet-5-5 `ctx_cea88eae6729`; review gemini-4-carbon | `t1-e2e-load` / 5903 | building (`T1.md`): KNOWN_ISSUES "(CI)" flakes, no check weakened |
 | P1 initial JS | claude-sonnet-5-5 `ctx_f72b9d8195b6`; review gemini-4-carbon | `p1-headroom` / 5893 | slice A fix round (`P1.md`, `25e06a5`); full CI ticket 105 queued; then the review |
-| B7 + B10 specs | claude-opus-5-5 `ctx_33a9fa18b6ee` | `draft-b7-b10` | both drafted (`d47fcc9`); coordinator rulings next |
 
-- **Specs ruled, waiting on dependencies:** B14p (after B3 and Stage B), B6, B8, B3x, B13, B11v, B3e and wave 4
-  (Q1, Q2, Q3, S1, V1, H1). Planned: U2 (preset slots, after B3) and G1 (glyph redraw, no dependencies). Models,
-  reviewers and ports in `docs/TASKS.md`.
+- **Specs ruled, waiting on dependencies:** B14p (after B3 and Stage B), B6, B8, B3x, B13, B11v, B7 (after B4 and
+  B3s; rulings 2026-12-08), B10 (after B3s and B4; rulings 2026-12-08), B3e and wave 4 (Q1, Q2, Q3, S1, V1, H1).
+  Models, reviewers and ports in `docs/TASKS.md`.
 - **Re-review rule (owner):** work after 13:05 on 2026-12-07 that one model family both built and reviewed gets a
   re-review by the other family; findings are fixed as normal tasks (B1b → B1b-fix).
 
@@ -91,8 +91,8 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
    restores the pointer tap on *Text box* in `e2e/support/text.ts`.
 6. B3s: the engine half merges the app half and runs the final E2E and CI → re-check by gemini-4-carbon → merge.
    Then B8 (port 5890, after B3 and B3s) and B6 (port 5888, after B3, B3s and B5).
-7. B12 review → merge. B7 + B10 specs: rule and merge; B7 (port 5889) after B4, B5 and B9; B10 (port 5891) after
-   B3s, B5 and B9.
+7. B12 review → merge. B7 (port 5889, after B4 and B3s) and B10 (port 5891, after B3s and B4): specs ruled
+   2026-12-08; claude-opus-5-5 builds, gemini-4-neon reviews; B11w has `registerPdfBackupExporter` (B7 R8).
 8. G1 (gemini-4-neon, review claude-opus-5-5, port 5907): redraw the eight U1 glyphs to `iconography.md` §0; sheet
    to Kavin before merge.
 9. Wave 3b as dependencies land (B3x 5887, B13 5892, B11v 5894), then B3e → feature-complete.

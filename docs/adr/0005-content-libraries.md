@@ -110,6 +110,11 @@ Rules:
   blending comes from the mean luminance of a small render (ADR-0002 §6).
 - **Text:** `getTextContent()` runs at idle after import. Words with bounding boxes in page pt are stored in IDB
   `derived` (keyed by blob hash and page index; rebuildable, not synced) and feed search (§5) and hit highlighting.
+  The key is `['pdfText', blobHash, String(pageIndex)]` and the value `PdfTextPage` v1 (`{ v: 1, pageIndex,
+  size: { w, h }, items: [{ str, box: { x, y, w, h }, dir, eol }] }`, page pt, top-left origin, displayed
+  orientation). Only `features/pdf` writes it, then posts `{ type: 'pdfText', blobHash, pageIndex }` on
+  `BroadcastChannel('nen-derived')`; only `features/search` reads it; each validates the shape itself and imports
+  nothing from the other (amended 2026-12-08, B7 R3).
 - **Links and outline (P1):** link annotations from `getAnnotations()` allow only `http:`, `https:`, `mailto:` and
   internal destinations. A finger tap activates them, never the Pencil; external links open only
   after a confirm chip that shows the host.
@@ -226,8 +231,10 @@ Rules:
   excluded with `globIgnores` (§3).
 
 ### 5. Search: MiniSearch in a worker
-- The `search` worker owns the index: one document per page (`text`: recognised handwriting, typed text, PDF text)
-  and one per notebook (`title`, `tags`), each with a `notebookId` for filtering. Boosts: title 3, tags 2, text 1.
+- The `search` worker owns the index: one document per page (fields `typed`, `pdf` and `hwr` for typed text, PDF
+  text and recognised handwriting, so hits group by source) and one per notebook (`title`, `tags`), each with a
+  `notebookId` for filtering. Boosts: title 3, tags 2, each text field 1. Folders are not indexed (amended
+  2026-12-08, B10 R3).
 - Queries: `prefix: true`; `fuzzy: 0.2` for terms of 4 or more characters, exact below that;
   `combineWith: 'AND'`, falling back to `'OR'` when AND finds nothing (shown as partial matches).
 - Text processing, identical for indexing and queries: `Intl.Segmenter` word segmentation, NFKD normalisation,
@@ -235,24 +242,28 @@ Rules:
   on the page.
 - Updates are debounced 2 s per page (`replace`). The serialised index is stored in IDB `search` with an index
   version; a version mismatch or a corrupt index triggers a background rebuild from the docs. The index loads lazily
-  (at idle or on the first search).
+  (at idle or on the first search). The main thread persists it with `store.tx(['search'], 'readwrite', …)`
+  (`LocalStore` lives there), only in the tab holding the Web Lock `'nen-index'`; other tabs index in memory
+  (amended 2026-12-08, B10 R4).
 - Budget: a query over 10,000 pages answers in ≤ 150 ms in the worker (Q1 bench). Find in notebook (⌘F) uses the
   same index filtered by `notebookId`.
 
 ### 6. Handwriting recognition: in-house TrOCR on onnxruntime-web
 > Amended 2026-12-06 (A4 F14): P0 ships only `ort-wasm-simd-threaded.{wasm,mjs}`; a later WebGPU build is chunked.
 
-- **Opt-in:** Settings → Handwriting recognition → download the English model (≈ 61 MB). Nothing is downloaded before
-  that. English only in P0.
+- **Opt-in:** Settings → Handwriting recognition → download the English model (≈ 76 MB: the ≈ 61 MB model plus the
+  ≈ 15 MB ORT runtime, which is not precached; the UI shows the manifest's total as `{size}`, amended 2026-12-08,
+  B10 R7). Nothing is downloaded before that. English only in P0.
 - **Model:** TrOCR-small-handwritten (MIT), ONNX export `Xenova/trocr-small-handwritten` (quantised encoder ≈ 22 MB,
   merged quantised decoder ≈ 39 MB); line-level; IAM character error rate ≈ 4.2 % (R6).
 - **Runtime:** `onnxruntime-web` imported as `onnxruntime-web/wasm` inside the `recognition` worker, with
   `env.wasm.numThreads = 1` (threads would need cross-origin isolation, which we do not enable),
-  `env.wasm.proxy = false` (we already are in a worker) and `env.wasm.wasmPaths = '/ort/'`. The CSP's
-  `'wasm-unsafe-eval'` allows the WebAssembly compile. P0 ships only ORT's `ort-wasm-simd-threaded.wasm` and
-  `ort-wasm-simd-threaded.mjs` in `/ort/`. The WebGPU build (`onnxruntime-web/webgpu`) is used only if B10/Q1
-  benchmarks on the iPad justify it; its files are then chunked with the same ≤ 20 MB splitter as the model weights
-  (Model hosting, below).
+  `env.wasm.proxy = false` (we already are in a worker) and `env.wasm.wasmPaths` set to the versioned
+  `<BASE_URL>ort/1.31.1/` (amended 2026-12-08, B10 R5: a new ORT version gets a new path, so CacheFirst never pairs
+  a new ORT script with an old wasm). The CSP's `'wasm-unsafe-eval'` allows the WebAssembly compile. P0 ships only
+  ORT's `ort-wasm-simd-threaded.wasm` and `ort-wasm-simd-threaded.mjs` in `/ort/1.31.1/`. The WebGPU build
+  (`onnxruntime-web/webgpu`) is used only if B10/Q1 benchmarks on the iPad justify it; its files are then chunked
+  with the same ≤ 20 MB splitter as the model weights (Model hosting, below).
 - **Pipeline** (about 300 lines in `features/recognition`):
   1. *Segmentation:* the page's pen strokes (not highlighters, shapes or very large strokes) are grouped into lines by
      vertical overlap relative to the median stroke height, then split at large horizontal gaps;
@@ -418,6 +429,12 @@ Rules:
   stored byte-for-byte after a lossless metadata strip (JPEG `APP1`/`APP13`/`COM`; PNG `eXIf`/`tEXt`/`zTXt`/`iTXt`/
   `tIME`); everything else re-encodes to PNG (PNG or alpha) or JPEG 0.9; stored bytes are JPEG or PNG only; GIF is
   not accepted in P0.
+- 2026-12-08 · coordinator (B7 R3) · §2 · the PDF text seam: `derived` `['pdfText', blobHash, String(pageIndex)]`
+  holds `PdfTextPage` v1, written only by `features/pdf`, which then posts on `BroadcastChannel('nen-derived')`;
+  only `features/search` reads it.
+- 2026-12-08 · coordinator (B10 R3, R4, R5, R7) · §5, §6 · page documents have the fields `typed`, `pdf` and `hwr`;
+  folders are not indexed; the main thread persists the index under the Web Lock `'nen-index'`; ORT loads from the
+  versioned `<BASE_URL>ort/1.31.1/`; the opt-in download is ≈ 76 MB (model plus ORT), shown from the manifest.
 
 ## Verification
 - **PDF round trip (E2E):** import fixture PDFs (text, a link, a rotated page, a password-protected file, 100 pages),
