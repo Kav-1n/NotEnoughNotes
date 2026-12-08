@@ -94,7 +94,7 @@ coordinator); `AGENTS.md`, `docs/PRD.md` and the other coordinator files (propos
 
    - Unchanged: `color.primitive.*`, `bg.selected`, `text.accent*`, `icon.accent*`, `accent.*`, `border.accent`,
      `focus.*`, `text.disabled`, `icon.disabled`, other `status.*`, `radius.xs` (6px) and `.full`, `shadow.*.page`,
-     `material.glass.*.innerHighlight` (it joins shadow lists, so it never becomes `none`), paper, ink, `space`,
+     `material.glass.*.innerHighlight` (D4b drops it from the one shadow list using it), paper, ink, `space`,
      `size`, `motion`, `zIndex`, `breakpoint` and the other `typography` values.
    - `border.control` light: README §8's `#858B94` is 2.999:1 on the new `bg.surfaceSubtle`; use `#848A93` (3.04:1 on
      surfaceSubtle, 3.39:1 on surface, 3.33:1 on app) **(coordinator: confirm)**. The `reducedTransparency` and
