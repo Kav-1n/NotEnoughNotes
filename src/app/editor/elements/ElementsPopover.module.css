@@ -16,15 +16,16 @@
   gap: var(--space-2);
   padding-inline: var(--space-4) var(--space-2);
   padding-block: var(--space-2);
-  border-block-end: 1px solid var(--border-hairline);
+  border-block-end: 1px solid var(--border-subtle);
 }
 
 .title {
   margin: 0;
   font-family: var(--font-ui);
-  font-size: var(--type-title-sm-size);
-  font-weight: var(--type-title-sm-weight);
-  line-height: var(--type-title-sm-leading);
+  font-size: var(--text-headline-size);
+  font-weight: var(--text-headline-weight);
+  line-height: var(--text-headline-lh);
+  letter-spacing: var(--text-headline-ls);
   color: var(--text-primary);
 }
 
@@ -34,7 +35,7 @@
   gap: var(--space-2);
   padding-inline: var(--space-3);
   padding-block: var(--space-2);
-  border-block-end: 1px solid var(--border-hairline);
+  border-block-end: 1px solid var(--border-subtle);
 }
 
 .controlsRow {
@@ -66,15 +67,15 @@
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-md);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
   transition:
-    border-color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard);
+    border-color var(--motion-micro-duration) var(--motion-micro-ease),
+    background-color var(--motion-micro-duration) var(--motion-micro-ease);
 }
 
 .card:hover {
-  border-color: var(--accent-primary);
+  border-color: var(--border-accent);
 }
 
 .cardButton {
@@ -110,8 +111,8 @@
   inline-size: 100%;
   aspect-ratio: 4 / 3;
   border-radius: var(--radius-sm);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
   overflow: hidden;
 }
 
@@ -137,9 +138,10 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   font-family: var(--font-ui);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-caption-weight);
-  line-height: var(--type-caption-leading);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  line-height: var(--text-caption-lh);
+  letter-spacing: var(--text-caption-ls);
   color: var(--text-primary);
 }
 
@@ -150,7 +152,7 @@
   z-index: 1;
 }
 
-/* R2: elevated surface chip behind the "…" glyph so it keeps >= 3:1 contrast over dense ink (WCAG 1.4.11)
+/* R2 / RC2-1: elevated surface chip behind the "…" glyph so it keeps >= 3:1 contrast over dense ink (WCAG 1.4.11)
    while keeping the 44x44 pt IconButton hit target intact. */
 .menuCorner::before {
   content: '';
@@ -160,9 +162,9 @@
   inline-size: 1.75rem;
   block-size: 1.75rem;
   transform: translate(-50%, -50%);
-  border-radius: var(--radius-pill);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-sm);
   pointer-events: none;
 }
@@ -190,13 +192,13 @@
   min-inline-size: 0;
   min-block-size: 2rem;
   padding-inline: var(--space-1-5);
-  border: 1px solid var(--accent-primary);
+  border: 1px solid var(--border-accent);
   border-radius: var(--radius-sm);
-  background: var(--surface-elevated);
+  background: var(--bg-surface-elevated);
   color: var(--text-primary);
   font-family: var(--font-ui);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-leading);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
 }
 
 .renameInput:focus-visible {
@@ -212,12 +214,5 @@
 @media (prefers-reduced-motion: reduce) {
   .card {
     transition: none;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .popover {
-    backdrop-filter: none;
-    background: var(--surface-elevated);
   }
 }
