@@ -39,9 +39,73 @@ function isDataCloneFailure(err: unknown): boolean {
   return false;
 }
 
+const QUOTA_BAILOUT_NAME = 'NenAudioQuotaBailoutError';
+const RETRY_BAILOUT_NAME = 'NenAudioRetryBailoutError';
+
+function isErrorNamed(err: unknown, target: string): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { readonly name?: unknown }).name === target
+  );
+}
+
+async function putRecChunkBounded(
+  store: LocalStore,
+  key: RecChunkKey,
+  row: RecChunkRow,
+): Promise<void> {
+  let quotaSeen = false;
+  let attempts = 0;
+  try {
+    await store.tx(
+      ['recChunks'],
+      'readwrite',
+      async (tx) => {
+        attempts += 1;
+        if (quotaSeen && attempts > 1) {
+          const bail = new Error('Storage quota exceeded');
+          bail.name = QUOTA_BAILOUT_NAME;
+          throw bail;
+        }
+        if (attempts > 2) {
+          const bail = new Error('Audio chunk write stalled');
+          bail.name = RETRY_BAILOUT_NAME;
+          throw bail;
+        }
+        try {
+          await tx.objectStore('recChunks').put(row, key);
+        } catch (err) {
+          if (
+            isErrorNamed(err, 'QuotaExceededError') ||
+            isErrorNamed(tx.error, 'QuotaExceededError')
+          ) {
+            quotaSeen = true;
+          }
+          throw err;
+        }
+      },
+      { durability: 'strict' },
+    );
+  } catch (err) {
+    if (isErrorNamed(err, QUOTA_BAILOUT_NAME)) {
+      const quotaErr = new Error('Storage quota exceeded', { cause: err });
+      quotaErr.name = 'QuotaExceededError';
+      throw quotaErr;
+    }
+    if (isErrorNamed(err, RETRY_BAILOUT_NAME)) {
+      throw new Error('Audio chunk write failed', { cause: err });
+    }
+    throw err;
+  }
+}
+
 /**
  * Appends a single `1 s` chunk row to `recChunks` (`[recordingId, segmentIndex, chunkIndex]`, strict durability).
- * Automatically falls back to `Uint8Array` if the IndexedDB engine rejects `Blob` structured cloning (WinCairo WebKit).
+ * Automatically falls back to `Uint8Array` if the IndexedDB engine rejects `Blob` structured cloning (WinCairo WebKit),
+ * and bounds `LocalStore`'s unbounded `QuotaExceededError` loop after disposable-store eviction so `recorder.ts`
+ * can surface the non-blocking M1 warning and seal the stored prefix cleanly on Stop.
  */
 export async function writeRecChunk(
   store: LocalStore,
@@ -51,14 +115,7 @@ export async function writeRecChunk(
 ): Promise<void> {
   if (!forceUint8Fallback && row.data instanceof Blob) {
     try {
-      await store.tx(
-        ['recChunks'],
-        'readwrite',
-        async (tx) => {
-          await tx.objectStore('recChunks').put(row, key);
-        },
-        { durability: 'strict' },
-      );
+      await putRecChunkBounded(store, key, row);
       return;
     } catch (err) {
       if (!isDataCloneFailure(err)) {
@@ -73,14 +130,7 @@ export async function writeRecChunk(
     ...row,
     data: bytes,
   };
-  await store.tx(
-    ['recChunks'],
-    'readwrite',
-    async (tx) => {
-      await tx.objectStore('recChunks').put(fallbackRow, key);
-    },
-    { durability: 'strict' },
-  );
+  await putRecChunkBounded(store, key, fallbackRow);
 }
 
 export function normalizeRecChunk(

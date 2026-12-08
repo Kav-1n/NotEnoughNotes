@@ -315,7 +315,7 @@ export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRec
           cancelRetryTimer = scheduleClockTimer(clock, CHUNK_RETRY_INTERVAL_MS, () => {
             cancelRetryTimer = null;
             if (!finishing && pendingChunks.length > 0) {
-              enqueueDrain();
+              void enqueueDrain();
             }
           });
         }

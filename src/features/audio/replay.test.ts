@@ -460,11 +460,6 @@ describe('src/features/audio/replay — phase transitions, ref-counted tile excl
             see(cpx, cpy);
             see(x, y);
           },
-          bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y) {
-            see(cp1x, cp1y);
-            see(cp2x, cp2y);
-            see(x, y);
-          },
           closePath() {
             // no-op
           },

@@ -82,6 +82,9 @@ export async function installAudioTestMedia(page: Page): Promise<void> {
 
     interface FakeMicCtl {
       denyNext: boolean;
+      failRecChunkWrites: boolean;
+      suppressAudioData: boolean;
+      failNextAudioPlay: boolean;
       stopActiveTracks(): void;
       setVisibility(state: 'hidden' | 'visible'): void;
     }
@@ -96,9 +99,21 @@ export async function installAudioTestMedia(page: Page): Promise<void> {
           getUserMedia?: (constraints?: { readonly audio?: unknown }) => Promise<StreamLike>;
         };
       };
+      IDBObjectStore?: {
+        readonly prototype: {
+          put: (...args: unknown[]) => unknown;
+        };
+      };
+      HTMLMediaElement?: {
+        readonly prototype: {
+          play: () => Promise<void>;
+        };
+      };
       AudioContext?: AudioContextCtor;
       webkitAudioContext?: AudioContextCtor;
-      MediaRecorder?: unknown;
+      MediaRecorder?: {
+        readonly prototype?: object;
+      };
       Blob: typeof Blob;
       Event: typeof Event;
       setInterval: typeof setInterval;
@@ -227,6 +242,10 @@ export async function installAudioTestMedia(page: Page): Promise<void> {
         }
 
         private emitSlice(ms: number): void {
+          if (g.__nenFakeMic?.suppressAudioData) {
+            this.ondataavailable?.({ data: new g.Blob([], { type: this.mimeType }) });
+            return;
+          }
           const bytes = makePcmChunk(ms, !this.emittedHeader);
           this.emittedHeader = true;
           const buf = new ArrayBuffer(bytes.byteLength);
@@ -237,6 +256,37 @@ export async function installAudioTestMedia(page: Page): Promise<void> {
       }
 
       g.MediaRecorder = LinuxWebKitMediaRecorder;
+    } else if (g.MediaRecorder.prototype) {
+      const mrProto = g.MediaRecorder.prototype;
+      const origDesc = Object.getOwnPropertyDescriptor(mrProto, 'ondataavailable') as
+        | {
+            readonly get?: (this: unknown) => unknown;
+            readonly set?: (this: unknown, v: unknown) => void;
+          }
+        | undefined;
+      if (origDesc?.set && origDesc.get) {
+        const origGet = origDesc.get;
+        const origSet = origDesc.set;
+        Object.defineProperty(mrProto, 'ondataavailable', {
+          configurable: true,
+          get() {
+            return origGet.call(this);
+          },
+          set(handler: ((ev: { readonly data: Blob }) => void) | null) {
+            if (typeof handler !== 'function') {
+              origSet.call(this, handler);
+              return;
+            }
+            origSet.call(this, (ev: { readonly data: Blob }) => {
+              if (g.__nenFakeMic?.suppressAudioData) {
+                handler({ data: new g.Blob([], { type: ev.data.type }) });
+                return;
+              }
+              handler(ev);
+            });
+          },
+        });
+      }
     }
     const activeTracks = new Set<TrackLike>();
     let audioCtx: AudioContextLike | null = null;
@@ -253,6 +303,9 @@ export async function installAudioTestMedia(page: Page): Promise<void> {
 
     const ctl: FakeMicCtl = {
       denyNext: false,
+      failRecChunkWrites: false,
+      suppressAudioData: false,
+      failNextAudioPlay: false,
       stopActiveTracks() {
         for (const tr of [...activeTracks]) {
           activeTracks.delete(tr);
@@ -271,6 +324,29 @@ export async function installAudioTestMedia(page: Page): Promise<void> {
     };
 
     g.__nenFakeMic = ctl;
+
+    if (g.IDBObjectStore?.prototype) {
+      const idbProto = g.IDBObjectStore.prototype;
+      const origPut = idbProto.put;
+      idbProto.put = function (this: { readonly name?: string }, ...args: unknown[]): unknown {
+        if (ctl.failRecChunkWrites && this.name === 'recChunks') {
+          throw new g.DOMException('Storage quota exceeded', 'QuotaExceededError');
+        }
+        return origPut.apply(this, args);
+      };
+    }
+
+    if (g.HTMLMediaElement?.prototype) {
+      const mediaProto = g.HTMLMediaElement.prototype;
+      const origPlay = mediaProto.play;
+      mediaProto.play = function (this: unknown): Promise<void> {
+        if (ctl.failNextAudioPlay) {
+          ctl.failNextAudioPlay = false;
+          return Promise.reject(new g.DOMException('Autoplay blocked', 'NotAllowedError'));
+        }
+        return origPlay.call(this);
+      };
+    }
 
     const createOscillatorStream = async (): Promise<StreamLike> => {
       const Ctor = g.AudioContext ?? g.webkitAudioContext;
@@ -461,4 +537,40 @@ export function setDocumentVisibility(page: Page, state: 'hidden' | 'visible'): 
     if (!g.__nenFakeMic) throw new Error('Missing __nenFakeMic helper');
     g.__nenFakeMic.setVisibility(next);
   }, state);
+}
+
+export function setFailRecChunkWrites(page: Page, fail: boolean): Promise<void> {
+  return page.evaluate((next) => {
+    const g = globalThis as unknown as {
+      __nenFakeMic?: { failRecChunkWrites: boolean };
+    };
+    if (!g.__nenFakeMic) throw new Error('Missing __nenFakeMic helper');
+    g.__nenFakeMic.failRecChunkWrites = next;
+  }, fail);
+}
+
+export function setSuppressAudioData(page: Page, suppress: boolean): Promise<void> {
+  return page.evaluate((next) => {
+    const g = globalThis as unknown as {
+      __nenFakeMic?: { suppressAudioData: boolean };
+    };
+    if (!g.__nenFakeMic) throw new Error('Missing __nenFakeMic helper');
+    g.__nenFakeMic.suppressAudioData = next;
+  }, suppress);
+}
+
+export function playAndFailNextSegment(
+  page: Page,
+  input: { readonly notebookId: string; readonly recordingId: string; readonly startAt: number },
+): Promise<void> {
+  return page.evaluate(async ({ notebookId, recordingId, startAt }) => {
+    const g = globalThis as unknown as {
+      __nen?: { audio?: { play(n: string, r: string, at?: number): Promise<void> } };
+      __nenFakeMic?: { failNextAudioPlay: boolean };
+    };
+    if (!g.__nen?.audio) throw new Error('Missing __nen.audio hooks');
+    if (!g.__nenFakeMic) throw new Error('Missing __nenFakeMic helper');
+    await g.__nen.audio.play(notebookId, recordingId, startAt);
+    g.__nenFakeMic.failNextAudioPlay = true;
+  }, input);
 }

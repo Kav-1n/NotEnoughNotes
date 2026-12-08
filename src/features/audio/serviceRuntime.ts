@@ -480,12 +480,16 @@ export function createAudioServiceRuntime(
     releaseWakeLockOf(rec);
     setState({ kind: 'idle' }, true);
 
-    let sealedDurationMs = 0;
-    let hadSealedSegment = false;
-    let hadUnpersisted = false;
-    let sealThrew = false;
-
-    const stopTask = (async () => {
+    const stopTask = (async (): Promise<{
+      readonly sealedDurationMs: number;
+      readonly hadSealedSegment: boolean;
+      readonly hadUnpersisted: boolean;
+      readonly sealThrew: boolean;
+    }> => {
+      let sealedDurationMs = 0;
+      let hadSealedSegment = false;
+      let hadUnpersisted = false;
+      let sealThrew = false;
       try {
         const outcome = await rec.session.stopAndSeal();
         hadUnpersisted = outcome.hadUnpersistedChunks;
@@ -509,10 +513,11 @@ export function createAudioServiceRuntime(
         rec.releaseWebLock();
         deps.docStore.release(rec.nbDocId);
       }
+      return { sealedDurationMs, hadSealedSegment, hadUnpersisted, sealThrew };
     })();
 
-    pendingFinalize = pendingFinalize.then(() => stopTask);
-    await stopTask;
+    pendingFinalize = pendingFinalize.then(() => stopTask.then(() => undefined));
+    const { sealedDurationMs, hadSealedSegment, hadUnpersisted, sealThrew } = await stopTask;
 
     if (isDisposedNow()) return;
 
@@ -556,6 +561,7 @@ export function createAudioServiceRuntime(
       deps.showToast?.({
         key: 'audio.nothingRecordedToast',
         tone: 'neutral',
+        durationMs: SAVED_TOAST_DURATION_MS,
       });
       return;
     }

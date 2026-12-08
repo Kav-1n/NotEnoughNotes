@@ -8,9 +8,12 @@ import {
   listStampedStrokes,
   openRecordingsFromMore,
   pauseAudioPlayback,
+  playAndFailNextSegment,
   seedOrphanChunk,
   seekAudio,
   setDocumentVisibility,
+  setFailRecChunkWrites,
+  setSuppressAudioData,
   startToolbarRecording,
 } from './support/audio.ts';
 import { expectNoAxeViolations } from './support/axe.ts';
@@ -377,4 +380,107 @@ test('[AUD-1][AUD-2] @layout RecordingPill and AudioPlayerBar pass R10 geometry 
   await expectGeometryPass(page);
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'layout-player-dark');
+});
+
+test('[AUD-1][AUD-2] @layout B8f fix-round: nothing-recorded toast, not-saving pill + warning toast with recovery, and paused-at-boundary player', async ({
+  page,
+}, testInfo) => {
+  await installAudioTestMedia(page);
+  await setColorScheme(page, 'light');
+  const { notebookId } = await openNotebook(page, 1);
+
+  // 1. m4: Stop with zero stored chunks -> trashes empty row & shows "Nothing was recorded"
+  await setSuppressAudioData(page, true);
+  await startToolbarRecording(page);
+  await expect(page.getByTestId('nen-recording-pill')).toBeVisible();
+  await page.getByTestId('nen-recording-stop').click();
+  await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
+
+  const toast = page.getByTestId('nen-toast-pill');
+  await expect(toast).toContainText('Nothing was recorded');
+  expect(await listRecordings(page, notebookId)).toHaveLength(0);
+
+  await expectGeometryPass(page);
+  await expect(toast).toContainText('Nothing was recorded');
+  await shot(page, testInfo, 'nothing-recorded-light');
+  await setColorScheme(page, 'dark');
+  await settleTransitions(page);
+  await expectGeometryPass(page);
+  if ((await toast.count()) === 0) {
+    await startToolbarRecording(page);
+    await expect(page.getByTestId('nen-recording-pill')).toBeVisible();
+    await page.getByTestId('nen-recording-stop').click();
+  }
+  await expect(toast).toContainText('Nothing was recorded');
+  await shot(page, testInfo, 'nothing-recorded-dark');
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
+  await clearToasts(page);
+  await setSuppressAudioData(page, false);
+
+  // 2. M1: Quota failure surfaces persistent warning toast + "Not saving" pill caption, then recovers cleanly
+  await setFailRecChunkWrites(page, true);
+  await startToolbarRecording(page);
+  await expect(page.getByTestId('nen-recording-not-saving')).toBeVisible({ timeout: 6000 });
+  await expect(toast).toContainText('Storage is full — audio not saving');
+
+  await expectGeometryPass(page);
+  await shot(page, testInfo, 'not-saving-warning-light');
+  await setColorScheme(page, 'dark');
+  await settleTransitions(page);
+  await expectGeometryPass(page);
+  await shot(page, testInfo, 'not-saving-warning-dark');
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
+
+  await setFailRecChunkWrites(page, false);
+  await expect(page.getByTestId('nen-recording-not-saving')).toHaveCount(0, { timeout: 6000 });
+  await expect(toast).toHaveCount(0);
+  await expect.poll(() => countRecChunks(page), { timeout: 6000 }).toBeGreaterThanOrEqual(1);
+
+  // Split into 2 segments so m2 boundary handoff can be exercised
+  await setDocumentVisibility(page, 'hidden');
+  await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
+  await setDocumentVisibility(page, 'visible');
+  await clearToasts(page);
+  await page
+    .locator('[data-notice-id="b8.resume"]')
+    .getByRole('button', { name: 'Resume recording', exact: true })
+    .click();
+  await expect.poll(() => countRecChunks(page), { timeout: 6000 }).toBeGreaterThanOrEqual(1);
+  await page.getByTestId('nen-recording-stop').click();
+  await expect(toast).toContainText('Saved Recording');
+  await clearToasts(page);
+  await expect(toast).toHaveCount(0);
+
+  const recs = await listRecordings(page, notebookId);
+  expect(recs).toHaveLength(1);
+  expect(recs[0]?.segments).toHaveLength(2);
+
+  // 3. m2: Blocked 2nd-segment play() pauses cleanly at segment boundary without advancing silently
+  const seg0Dur = recs[0]?.segments[0]?.durationMs ?? 1000;
+  const nearBoundaryMs = Math.max(0, seg0Dur - 900);
+  await playAndFailNextSegment(page, {
+    notebookId,
+    recordingId: recs[0]?.id ?? '',
+    startAt: nearBoundaryMs,
+  });
+  await expect(page.getByTestId('nen-audio-player')).toBeVisible();
+
+  await expect
+    .poll(async () => (await audioState(page)).kind, { timeout: 6000 })
+    .toBe('pausedPlayback');
+  const pausedState = await audioState(page);
+  expect(pausedState.positionMs).toBe(seg0Dur);
+  expect(pausedState.positionMs ?? 0).toBeLessThan(pausedState.durationMs ?? 0);
+
+  await expectGeometryPass(page);
+  await expectNoAxeViolations(page);
+  await shot(page, testInfo, 'paused-at-boundary-light');
+
+  await setColorScheme(page, 'dark');
+  await settleTransitions(page);
+  await expectGeometryPass(page);
+  await expectNoAxeViolations(page);
+  await shot(page, testInfo, 'paused-at-boundary-dark');
 });

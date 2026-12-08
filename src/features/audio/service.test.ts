@@ -595,8 +595,8 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
 
       const segSha = saved[0]?.segments[0]?.blob ?? '';
       const blob = await h.services.blobStore.get(segSha);
-      expect(blob).not.toBeNull();
-      const joinedBytes = new Uint8Array(await (blob as Blob).arrayBuffer());
+      if (!blob) throw new Error('Expected sealed blob');
+      const joinedBytes = new Uint8Array(await blob.arrayBuffer());
       expect(Array.from(joinedBytes)).toEqual([10, 20, 30, 40]);
 
       h.services.docStore.release(nbDocId);
@@ -672,9 +672,8 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
       expect(savedAfterPartA).toHaveLength(1);
       const prefixSha = savedAfterPartA[0]?.segments[0]?.blob ?? '';
       const prefixBlob = await h.services.blobStore.get(prefixSha);
-      expect(Array.from(new Uint8Array(await (prefixBlob as Blob).arrayBuffer()))).toEqual([
-        11, 22,
-      ]);
+      if (!prefixBlob) throw new Error('Expected prefix blob');
+      expect(Array.from(new Uint8Array(await prefixBlob.arrayBuffer()))).toEqual([11, 22]);
 
       // Part B: 30-minute pending audio cap stops and seals stored prefix automatically with pendingCapToast
       failWrites = false;
@@ -741,7 +740,8 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
         }).finally(() => {
           done = true;
         });
-        while (!done) {
+        const isDone = (): boolean => done;
+        while (!isDone()) {
           h.frames.step((ms) => {
             h.clock.advance(ms);
           }, 60);
@@ -839,7 +839,7 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
       const spiedScheduler = {
         ...h.services.scheduler,
         enqueue(task: Parameters<typeof origEnqueue>[0], signal?: AbortSignal) {
-          enqueueLabels.push(task.label ?? '');
+          enqueueLabels.push(task.label);
           return origEnqueue(task, signal);
         },
       };
@@ -892,8 +892,8 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
 
       // n4: Partial chunk emitted at 350 ms stores real elapsed 350 ms (not 1000 ms)
       await harness.audio.record(nb.id);
-      const partialRecId =
-        harness.audio.state().kind === 'recording' ? harness.audio.state().recordingId : '';
+      const st = harness.audio.state();
+      const partialRecId = st.kind === 'recording' ? st.recordingId : '';
       const rec = harness.capture.latestRecorder();
       h.clock.advance(350);
       rec?.emitChunk(new Uint8Array([1, 2, 3]));
