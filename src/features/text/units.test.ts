@@ -249,5 +249,11 @@ describe('kind geometry', () => {
       [2, 0, 0, 2, 0, 0],
     );
     expect(locked.style).toBeUndefined();
+    // B5-fix ruling 6: a locked box never gets its autoWidth flipped by a non-uniform scale.
+    const lockedWide = textTransform(
+      { ...item, style: { v: 2, size: 20 } } as ItemRecord,
+      [2, 0, 0, 1, 0, 0],
+    );
+    expect(lockedWide).not.toHaveProperty('autoWidth');
   });
 });

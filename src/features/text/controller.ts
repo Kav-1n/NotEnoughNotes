@@ -87,7 +87,8 @@ export function firstLineOf(fragment: XmlFragment): string {
           lines.push('');
       } else if (typeof node.toDelta === 'function') {
         for (const d of node.toDelta()) {
-          if (typeof d.insert === 'string') lines[lines.length - 1] += d.insert;
+          if (typeof d.insert === 'string')
+            lines[lines.length - 1] = (lines[lines.length - 1] ?? '') + d.insert;
         }
       }
     }

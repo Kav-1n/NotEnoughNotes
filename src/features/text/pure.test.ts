@@ -1,7 +1,14 @@
+import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';
 import { describe, expect, it, vi } from 'vitest';
 import { fontFileKey } from './fonts';
 import { isSafeLinkHref, openSafeLink } from './link';
-import { DEFAULT_TEXT_STYLE, parseTextDefaults, parseTextStyle, writeTextStyle } from './style';
+import {
+  DEFAULT_TEXT_STYLE,
+  FACE_FONT,
+  parseTextDefaults,
+  parseTextStyle,
+  writeTextStyle,
+} from './style';
 
 describe('style', () => {
   it('falls back for junk and clamps size', () => {
@@ -114,6 +121,27 @@ describe('bundle seam (B5-fix ruling 2)', () => {
     for (const [f, text] of entries) {
       expect(text, f).not.toMatch(/@\/features\/text/);
       expect(text, f).not.toMatch(/installText/);
+    }
+  });
+});
+
+describe('font loading names (B5-fix ruling 8)', () => {
+  const text = (name: string): string =>
+    getNodeFs().readFileSync(getNodePath().join(getRepoRoot(), 'src', 'design', name), 'utf8');
+  const varName: Record<string, string> = {
+    inter: '--font-note-sans',
+    newsreader: '--font-note-serif',
+    'jetbrains-mono': '--font-note-mono',
+    'patrick-hand': '--font-note-hand',
+  };
+  it('every FACE_FONT name is a declared @font-face family and leads its token', () => {
+    const faces = text('fonts.css');
+    const tokens = text('tokens.css');
+    for (const [face, quoted] of Object.entries(FACE_FONT)) {
+      const family = quoted.replace(/'/g, '');
+      expect(faces, face).toContain(`font-family: '${family}';`);
+      const token = new RegExp(`${varName[face] ?? '?'}:\\s*'([^']+)'`).exec(tokens);
+      expect(token?.[1], face).toBe(family);
     }
   });
 });

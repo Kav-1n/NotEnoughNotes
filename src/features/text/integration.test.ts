@@ -296,14 +296,18 @@ describe('text feature integration', () => {
   });
 
   it('format bar renders while editing and drives the controller', async () => {
-    const { engine, controller, settle } = await boot();
+    const { s: h, engine, controller, settle } = await boot();
     const view = render(createElement(FormatBar, { engine }));
     expect(view.container.firstChild).toBeNull();
     await controller.insertAt({ x: 100, y: 120 });
     await settle();
     const buttons = await screen.findAllByRole('button');
     expect(buttons.length).toBeGreaterThan(8);
+    expect(view.container.querySelector('[data-palm-guarded="true"]')).not.toBeNull();
+    const invoke = vi.spyOn(h.deps.actions, 'invoke');
     for (const b of buttons) fireEvent.click(b);
+    expect(invoke).toHaveBeenCalled();
+    for (const call of invoke.mock.calls) expect(call[1].source).toBe('toolbar');
     for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Escape', 'Tab']) {
       if (buttons[0]) fireEvent.keyDown(buttons[0], { key });
     }
@@ -665,4 +669,165 @@ describe('write-back, busy history and zero loss', () => {
       expect(Y.encodeStateAsUpdate(ydoc, sv).byteLength).toBeGreaterThan(0);
     });
   }
+});
+
+describe('B5 fix round: remote delete, unmount, invalid, touch', () => {
+  type Boot = Awaited<ReturnType<typeof boot>>;
+  async function withEnv(): Promise<{ h: Boot; env: ItemEnv }> {
+    const h = await boot();
+    const kind = h.s.deps.items.get('text');
+    if (!kind?.mount) throw new Error('no text kind');
+    const real = kind.mount.bind(kind);
+    let captured: ItemEnv | null = null;
+    let mounted: { unmount(): void } | null = null;
+    Object.assign(kind, {
+      mount: (el: HTMLElement, item: ItemRecord, env: ItemEnv) => {
+        captured = env;
+        mounted = real(el, item, env);
+        return mounted;
+      },
+    });
+    await h.controller.insertAt({ x: 100, y: 120 });
+    await h.settle();
+    const env = captured as ItemEnv | null;
+    if (!env) throw new Error('not mounted');
+    Object.assign(env, { __mounted: mounted });
+    return { h, env };
+  }
+  const itemId = (h: Boot): string => {
+    const e = h.controller.editing();
+    if (!e) throw new Error('not editing');
+    return e.itemId;
+  };
+
+  it('ruling 1A: remote delete with no open burst stops editing and writes nothing', async () => {
+    const { h, env } = await withEnv();
+    const id = itemId(h);
+    const stamp = vi.spyOn(env.page, 'markEdited');
+    env.page.deleteItem(id, 'remote' as never);
+    await h.settle();
+    expect(h.controller.editing()).toBeNull();
+    expect(env.page.isDeleted(id)).toBe(true);
+    expect(stamp).not.toHaveBeenCalled();
+  });
+
+  it('ruling 1B: remote delete during an open burst is voided and editing continues', async () => {
+    const { h, env } = await withEnv();
+    const id = itemId(h);
+    h.controller.run({ type: 'blockStyle', block: 'h1' });
+    const stamp = vi.spyOn(env.page, 'markEdited');
+    env.page.deleteItem(id, 'remote' as never);
+    await h.settle();
+    expect(stamp).toHaveBeenCalled();
+    expect(env.page.isDeleted(id)).toBe(false);
+    expect(h.controller.editing()?.itemId).toBe(id);
+  });
+
+  it('ruling 1C: a local delete during an open burst stays deleted and is not stamped', async () => {
+    const { h, env } = await withEnv();
+    const id = itemId(h);
+    h.controller.run({ type: 'blockStyle', block: 'h1' });
+    const stamp = vi.spyOn(env.page, 'markEdited');
+    env.page.deleteItem(id, 'local');
+    await h.settle();
+    expect(env.page.isDeleted(id)).toBe(true);
+    expect(h.controller.editing()).toBeNull();
+    expect(stamp).not.toHaveBeenCalled();
+  });
+
+  it('ruling 4: unmounting the page stops editing', async () => {
+    const { h, env } = await withEnv();
+    (env as unknown as { __mounted: { unmount(): void } }).__mounted.unmount();
+    expect(h.controller.editing()).toBeNull();
+  });
+
+  const ptr = (
+    type: string,
+    target: Element,
+    o: { pointerType: string; id?: number; x: number; y: number; primary?: boolean },
+  ): void => {
+    target.dispatchEvent(
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+        pointerType: o.pointerType,
+        pointerId: o.id ?? 1,
+        isPrimary: o.primary ?? true,
+        button: 0,
+        clientX: o.x,
+        clientY: o.y,
+      }),
+    );
+  };
+  const arm = (): Element => {
+    const grip = document.querySelector('[data-handle="move"]');
+    if (!grip) throw new Error('no grip');
+    grip.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    return grip;
+  };
+  const frameOf = (env: ItemEnv, id: string): { x: number; y: number } => {
+    const f = env.page.item(id)?.frame;
+    if (!f) throw new Error('no frame');
+    return { x: f.x, y: f.y };
+  };
+
+  for (const pointerType of ['touch', 'pen', 'mouse'] as const) {
+    it(`ruling 3: ${pointerType} places on the up-event, never the down`, async () => {
+      const { h, env } = await withEnv();
+      const id = itemId(h);
+      const before = frameOf(env, id);
+      const grip = arm();
+      expect(grip.getAttribute('aria-pressed')).toBe('true');
+      expect(textStateOf(h.engine)?.getSnapshot().handleArmed).toBe('move');
+      ptr('pointerdown', document.body, { pointerType, x: 400, y: 500 });
+      expect(frameOf(env, id)).toEqual(before);
+      ptr('pointerup', document.body, { pointerType, x: 402, y: 501 });
+      await h.settle();
+      expect(frameOf(env, id)).not.toEqual(before);
+      expect(textStateOf(h.engine)?.getSnapshot().handleArmed).toBeNull();
+    });
+  }
+
+  it('ruling 3: a second pointer or pointercancel cancels the placement and keeps the handle armed', async () => {
+    const { h, env } = await withEnv();
+    const id = itemId(h);
+    const before = frameOf(env, id);
+    const grip = arm();
+    ptr('pointerdown', document.body, { pointerType: 'touch', x: 400, y: 500 });
+    ptr('pointerdown', document.body, {
+      pointerType: 'touch',
+      id: 2,
+      primary: false,
+      x: 410,
+      y: 500,
+    });
+    ptr('pointerup', document.body, { pointerType: 'touch', x: 400, y: 500 });
+    ptr('pointerup', document.body, {
+      pointerType: 'touch',
+      id: 2,
+      primary: false,
+      x: 410,
+      y: 500,
+    });
+    expect(frameOf(env, id)).toEqual(before);
+    expect(grip.getAttribute('aria-pressed')).toBe('true');
+    ptr('pointerdown', document.body, { pointerType: 'pen', id: 3, x: 400, y: 500 });
+    ptr('pointercancel', document.body, { pointerType: 'pen', id: 3, x: 400, y: 500 });
+    ptr('pointerup', document.body, { pointerType: 'pen', id: 3, x: 400, y: 500 });
+    expect(frameOf(env, id)).toEqual(before);
+    expect(textStateOf(h.engine)?.getSnapshot().handleArmed).toBe('move');
+  });
+
+  it("ruling 5: 'invalid' content stops editing without stamping", async () => {
+    const { h, env } = await withEnv();
+    const id = itemId(h);
+    const stamp = vi.spyOn(env.page, 'markEdited');
+    h.controller.run({ type: 'blockStyle', block: 'h1' });
+    stamp.mockClear();
+    const f = env.page.textFragment(id);
+    f?.insert(0, [new Y.XmlElement('listItem')]);
+    await h.settle();
+    expect(h.controller.editing()).toBeNull();
+    expect(stamp).not.toHaveBeenCalled();
+  });
 });

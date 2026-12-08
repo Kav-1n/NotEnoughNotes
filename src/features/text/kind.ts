@@ -171,7 +171,12 @@ function mountText(el: HTMLElement, item: ItemRecord, env: ItemEnv): ItemMount {
       // Item 6: a page or item unmount (virtualisation) ends the edit first, with the usual stamp and write-back.
       const controller = textControllerOf(env.engine);
       const editing = controller?.editing();
-      if (editing?.pageId === env.pageId && editing.itemId === item.id)
+      // A deleted item is the controller's own observer's business (it voids a remote delete during a burst).
+      if (
+        editing?.pageId === env.pageId &&
+        editing.itemId === item.id &&
+        !env.page.isDeleted(item.id)
+      )
         controller?.stopEditing('page');
       stopEnv();
       fragment?.unobserveDeep(rerender);
