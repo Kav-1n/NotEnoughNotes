@@ -9,9 +9,14 @@ import {
   createHlc,
   createOriginRegistry,
   type DocId,
+  type HlcTimestamp,
+  isHlc,
+  libraryOf,
   LOAD_ORIGIN,
   LOCAL_ORIGIN,
   type ModelContext,
+  notebookDocId,
+  notebookOf,
   pageDocId,
   pageOf,
   REMOTE_ORIGIN,
@@ -27,18 +32,30 @@ import {
   installUnhandledRejectionGuard,
 } from '@/test/data';
 import {
+  UNLOAD_STASH_PREFIX,
+  UNLOAD_STASH_RECOVERY_WAIT_MS,
+  type UnloadStashOptions,
+  type UnloadStashStorage,
+} from './docStore';
+import {
   COMPACTION_IDLE_MS,
   COMPACTION_OP_THRESHOLD,
   createDocBroadcast,
   createDocStore,
   DocNotOpenError,
+  emptySyncRecord,
   ERROR_STATUS_DELAY_MS,
+  type LocalStore,
+  type LocalTx,
   openLocalStore,
+  reconcilePurges,
   type SaveStatus,
   StoreClosedError,
   type StorageProblem,
+  type StoreName,
   TEXT_COALESCE_MAX_MS,
   TEXT_GUARD_MAX_WAIT_MS,
+  type TxOptions,
   UnknownDocKindError,
 } from './index';
 
@@ -76,18 +93,30 @@ function createEnv(opts?: {
     hub.closeAll();
   });
 
-  async function bootTab(tabName = 'tab-1') {
-    const store = await openLocalStore({
+  async function bootTab(
+    tabName = 'tab-1',
+    extra?: {
+      /** Unload stash and its boot recovery (D11); off when absent. */
+      readonly unloadStash?: UnloadStashOptions;
+      /** Wraps the store `DocStore` uses (the raw store is still closed on cleanup). */
+      readonly wrapStore?: (store: LocalStore) => LocalStore;
+      /** Runs after the store opens and right before `createDocStore`. */
+      readonly beforeCreate?: () => void;
+    },
+  ) {
+    const rawStore = await openLocalStore({
       indexedDB: faulty.indexedDB,
       clock,
       random: () => 0.5,
       onProblem: (p) => problems.push(p),
     });
+    const store = extra?.wrapStore?.(rawStore) ?? rawStore;
     const broadcast = createDocBroadcast('nen-docs', {
       BroadcastChannel: hub.BroadcastChannel,
       onProblem: (p) => problems.push(p),
     });
     const tabHlc = createHlc({ clock });
+    extra?.beforeCreate?.();
     const docStore = createDocStore({
       store,
       scheduler,
@@ -101,6 +130,7 @@ function createEnv(opts?: {
       ...(opts?.reservedClientIds !== undefined
         ? { reservedClientIds: opts.reservedClientIds }
         : {}),
+      ...(extra?.unloadStash !== undefined ? { unloadStash: extra.unloadStash } : {}),
     });
     const ctx: ModelContext = {
       origins,
@@ -114,7 +144,7 @@ function createEnv(opts?: {
     cleanups.push(() => {
       docStore.destroy();
       broadcast.close();
-      store.close();
+      rawStore.close();
     });
 
     return { store, broadcast, docStore, ctx, tabHlc };
@@ -1352,5 +1382,634 @@ describe('D10: compaction bookkeeping is monotonic: compactedLocalThrough and la
 
     const readDoc2 = await reader.docStore.open(pgId2);
     expect(pageOf(readDoc2, reader.ctx).stroke('s-wait')).toEqual(new Uint8Array([99]));
+  });
+});
+
+// D11 helpers: the unload stash (ADR-0003 §11 invariant 11, B1b-fix ruling 15).
+
+/** A `Map`-backed `localStorage` stand-in that can fail like a full or blocked storage. */
+class FakeStashStorage implements UnloadStashStorage {
+  readonly map = new Map<string, string>();
+  /** `setItem` throws a `DOMException` with this name (for example `QuotaExceededError`). */
+  failSet: string | null = null;
+  /** `length`, `key` and `getItem` throw `SecurityError`, as a blocked storage does. */
+  failRead = false;
+
+  get length(): number {
+    this.guardRead();
+    return this.map.size;
+  }
+
+  key(index: number): string | null {
+    this.guardRead();
+    return [...this.map.keys()][index] ?? null;
+  }
+
+  getItem(key: string): string | null {
+    this.guardRead();
+    return this.map.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string): void {
+    if (this.failSet !== null) {
+      throw new DOMException(`Injected ${this.failSet}`, this.failSet);
+    }
+    this.map.set(key, value);
+  }
+
+  removeItem(key: string): void {
+    this.map.delete(key);
+  }
+
+  private guardRead(): void {
+    if (this.failRead) {
+      throw new DOMException('Storage is blocked', 'SecurityError');
+    }
+  }
+}
+
+/** Holds the recovery transaction (readwrite on `ops` and `meta`) until `release()`. */
+function stallRecoveryTx(): {
+  readonly wrap: (store: LocalStore) => LocalStore;
+  readonly release: () => void;
+  readonly stalled: () => number;
+} {
+  let open: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  let stalled = 0;
+  return {
+    wrap: (target) => ({
+      async tx<T, Mode extends 'readonly' | 'readwrite' = 'readonly' | 'readwrite'>(
+        stores: readonly StoreName[],
+        mode: Mode,
+        fn: (t: LocalTx<Mode>) => Promise<T>,
+        txOpts?: TxOptions,
+      ): Promise<T> {
+        if (mode === 'readwrite' && stores.includes('ops') && stores.includes('meta')) {
+          stalled += 1;
+          await gate;
+        }
+        return target.tx(stores, mode, fn, txOpts);
+      },
+      onVersionChange: (cb) => target.onVersionChange(cb),
+      close: () => {
+        target.close();
+      },
+      get closed() {
+        return target.closed;
+      },
+      get versionChanged() {
+        return target.versionChanged;
+      },
+    }),
+    release: () => {
+      open();
+    },
+    stalled: () => stalled,
+  };
+}
+
+/** One op as the stash writes it. */
+interface StashOpJson {
+  readonly docId: string;
+  readonly u: string;
+  readonly local: boolean;
+  readonly userEdit: boolean;
+  readonly at: HlcTimestamp;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes));
+}
+
+function fromBase64(text: string): Uint8Array {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
+/** A model context for building updates outside any `DocStore`. */
+function writerCtx(env: ReturnType<typeof createEnv>): ModelContext {
+  return {
+    origins: env.origins,
+    hlc: env.hlc,
+    clock: env.clock,
+    ids: createIdFactory(),
+    deviceId: 'stash-writer',
+    isReadOnly: () => false,
+  };
+}
+
+/** A stashed local op whose V2 update sets one stroke on a page doc. */
+function stashedStroke(
+  env: ReturnType<typeof createEnv>,
+  docId: DocId,
+  strokeId: string,
+  bytes: Uint8Array,
+): StashOpJson {
+  const scratch = new Y.Doc({ guid: docId });
+  try {
+    pageOf(scratch, writerCtx(env)).setStroke(strokeId, bytes);
+    return {
+      docId,
+      u: toBase64(Y.encodeStateAsUpdateV2(scratch)),
+      local: true,
+      userEdit: true,
+      at: env.hlc.now(),
+    };
+  } finally {
+    scratch.destroy();
+  }
+}
+
+function stashJson(ops: readonly StashOpJson[]): string {
+  return JSON.stringify({ v: 1, ops });
+}
+
+function readStashOps(storage: FakeStashStorage, key: string): StashOpJson[] | null {
+  const raw = storage.map.get(key);
+  return raw === undefined ? null : (JSON.parse(raw) as { readonly ops: StashOpJson[] }).ops;
+}
+
+async function allOps(store: LocalStore) {
+  return store.tx(['ops'], 'readonly', async (tx) => tx.objectStore('ops').getAll());
+}
+
+async function settle(rounds = 6): Promise<void> {
+  for (let i = 0; i < rounds; i++) {
+    await tickMacrotask();
+  }
+}
+
+function track(promise: Promise<unknown>): { readonly settled: () => boolean } {
+  const state = { settled: false };
+  void promise.then(
+    () => {
+      state.settled = true;
+    },
+    () => {
+      state.settled = true;
+    },
+  );
+  return { settled: () => state.settled };
+}
+
+/** Pumps frames, macrotasks and the fake clock until `promise` settles. */
+async function drive<T>(env: ReturnType<typeof createEnv>, promise: Promise<T>): Promise<T> {
+  const state = track(promise);
+  for (let guard = 0; guard < 200 && !state.settled(); guard++) {
+    await tickMacrotask();
+    env.frames.flushAll({
+      advanceClock: (ms) => {
+        env.clock.advance(ms);
+      },
+    });
+    if (!state.settled() && env.clock.pendingTimers() > 0) {
+      env.clock.advance(250);
+    }
+  }
+  return promise;
+}
+
+describe('D11: the unload stash keeps uncommitted ops across a page unload (ADR-0003 §11 invariant 11)', () => {
+  it('stashes the in-flight batch then the queue, and the next boot commits them in one strict ops+meta transaction that raises the HLC', async () => {
+    const envA = createEnv({ initialWallMs: 2_000_000 });
+    const storage = new FakeStashStorage();
+    const keyA = `${UNLOAD_STASH_PREFIX}a`;
+    const tabA = await envA.bootTab('tab-a', { unloadStash: { storage, pageId: 'a' } });
+    const pgId = pageDocId('p-stash');
+    const doc = await tabA.docStore.open(pgId);
+    const page = pageOf(doc, tabA.ctx);
+    await tabA.docStore.flush();
+
+    // Op 1 is in flight and its `ops` transaction never ends, as when WebKit unloads the page.
+    envA.faulty.hangOnNthRequest(envA.faulty.requestCount() + 1);
+    page.setStroke('s1', new Uint8Array([1, 1]));
+    envA.frames.step();
+    await settle(2);
+    // Op 2 (system: local, not a user edit) and op 3 queue behind it.
+    doc.transact(() => {
+      doc.getMap('d11-system').set('k', 1);
+    }, SYSTEM_ORIGIN);
+    page.setStroke('s2', new Uint8Array([2, 2]));
+
+    tabA.docStore.stashUncommitted();
+    // The stash never counts as saved.
+    expect(tabA.docStore.status()).toBe('saving');
+    const stashed = readStashOps(storage, keyA) ?? [];
+    expect(stashed.map((op) => [op.docId, op.local, op.userEdit])).toEqual([
+      [pgId, true, true],
+      [pgId, true, false],
+      [pgId, true, true],
+    ]);
+    const ats = stashed.map((op) => op.at);
+    expect([...ats].sort(compareHlc)).toEqual(ats);
+    const maxAt = ats[ats.length - 1];
+    if (maxAt === undefined) {
+      throw new Error('no stashed ops');
+    }
+
+    // A fresh start (its own database and a wall clock behind every stashed op) recovers the key.
+    const envB = createEnv({ initialWallMs: 1_000_000 });
+    const tabB = await envB.bootTab('tab-b', { unloadStash: { storage, pageId: 'b' } });
+    await expect(tabB.docStore.recovered()).resolves.toBe(true);
+
+    const rows = await allOps(tabB.store);
+    expect(
+      rows.map((r) => ({
+        docId: r.docId,
+        u: toBase64(r.u),
+        local: r.local,
+        userEdit: r.userEdit,
+        at: r.at,
+      })),
+    ).toEqual(stashed);
+    const metaHlc = await tabB.store.tx(['meta'], 'readonly', async (tx) =>
+      tx.objectStore('meta').get('hlc'),
+    );
+    expect(isHlc(metaHlc) && compareHlc(metaHlc, maxAt) >= 0).toBe(true);
+    expect(compareHlc(tabB.tabHlc.current(), maxAt)).toBeGreaterThanOrEqual(0);
+    const recoveryTxs = envB.faulty.transactions.filter(
+      (t) => t.mode === 'readwrite' && [...t.storeNames].sort().join(',') === 'meta,ops',
+    );
+    expect(recoveryTxs.map((t) => t.durability)).toEqual(['strict']);
+    expect(storage.map.has(keyA)).toBe(false);
+
+    const recoveredPage = pageOf(await tabB.docStore.open(pgId), tabB.ctx);
+    expect(recoveredPage.stroke('s1')).toEqual(new Uint8Array([1, 1]));
+    expect(recoveredPage.stroke('s2')).toEqual(new Uint8Array([2, 2]));
+
+    // If the first page's transaction lands after all, replay stays idempotent (invariant 6).
+    envA.faulty.releaseHungRequests('complete');
+    await tabA.docStore.flush();
+    expect(tabA.docStore.status()).toBe('saved');
+  });
+
+  it('copies ops in queue order up to the byte cap and clears its key once they commit', async () => {
+    const env = createEnv();
+    const storage = new FakeStashStorage();
+    const key = `${UNLOAD_STASH_PREFIX}cap`;
+    const tab = await env.bootTab('tab-cap', {
+      unloadStash: { storage, pageId: 'cap', maxBytes: 2_500 },
+    });
+    const doc = await tab.docStore.open(pageDocId('p-cap'));
+    const page = pageOf(doc, tab.ctx);
+    const updates: Uint8Array[] = [];
+    doc.on('updateV2', (update: Uint8Array) => {
+      updates.push(update);
+    });
+    for (let i = 0; i < 3; i++) {
+      page.setStroke(`big-${String(i)}`, new Uint8Array(1_000).fill(i + 1));
+    }
+    expect(updates).toHaveLength(3);
+    expect(updates.every((u) => u.byteLength > 1_000 && u.byteLength <= 1_250)).toBe(true);
+
+    tab.docStore.stashUncommitted();
+    // Ops 1 and 2 fit in 2,500 bytes; op 3 would pass the cap, so the stash stops before it.
+    expect((readStashOps(storage, key) ?? []).map((op) => fromBase64(op.u))).toEqual(
+      updates.slice(0, 2),
+    );
+
+    // A cap below the first op writes no key at all.
+    const small = new FakeStashStorage();
+    const tabSmall = await env.bootTab('tab-cap-small', {
+      unloadStash: { storage: small, pageId: 'small', maxBytes: 900 },
+    });
+    const smallDoc = await tabSmall.docStore.open(pageDocId('p-cap-small'));
+    pageOf(smallDoc, tabSmall.ctx).setStroke('big', new Uint8Array(1_000).fill(9));
+    tabSmall.docStore.stashUncommitted();
+    expect(small.map.size).toBe(0);
+
+    env.frames.step();
+    await tab.docStore.flush();
+    await tabSmall.docStore.flush();
+    expect(tab.docStore.status()).toBe('saved');
+    expect(storage.map.has(key)).toBe(false);
+  });
+
+  it('never throws or changes the save status when localStorage is full', async () => {
+    const env = createEnv();
+    const storage = new FakeStashStorage();
+    storage.failSet = 'QuotaExceededError';
+    const tab = await env.bootTab('tab-quota', { unloadStash: { storage, pageId: 'quota' } });
+    const doc = await tab.docStore.open(pageDocId('p-quota'));
+    pageOf(doc, tab.ctx).setStroke('s', new Uint8Array([5]));
+
+    expect(() => {
+      tab.docStore.stashUncommitted();
+    }).not.toThrow();
+    expect(tab.docStore.status()).toBe('saving');
+    expect(storage.map.size).toBe(0);
+
+    env.frames.step();
+    await tab.docStore.flush();
+    expect(tab.docStore.status()).toBe('saved');
+  });
+
+  it('is off without localStorage, and a storage that throws on read or write still boots', async () => {
+    const env = createEnv();
+    const off = await env.bootTab('tab-off', { unloadStash: { storage: null } });
+    await expect(off.docStore.recovered()).resolves.toBe(true);
+    const offDoc = await off.docStore.open(pageDocId('p-off'));
+    pageOf(offDoc, off.ctx).setStroke('s', new Uint8Array([1]));
+    expect(() => {
+      off.docStore.stashUncommitted();
+    }).not.toThrow();
+
+    const blocked = new FakeStashStorage();
+    const kept = stashJson([stashedStroke(env, pageDocId('p-kept'), 's', new Uint8Array([3]))]);
+    blocked.map.set(`${UNLOAD_STASH_PREFIX}kept`, kept);
+    blocked.failRead = true;
+    blocked.failSet = 'SecurityError';
+    const tab = await env.bootTab('tab-blocked', {
+      unloadStash: { storage: blocked, pageId: 'blocked' },
+    });
+    await expect(tab.docStore.recovered()).resolves.toBe(true);
+    const doc = await tab.docStore.open(pageDocId('p-blocked'));
+    pageOf(doc, tab.ctx).setStroke('s', new Uint8Array([2]));
+    expect(() => {
+      tab.docStore.stashUncommitted();
+    }).not.toThrow();
+    expect([...blocked.map]).toEqual([[`${UNLOAD_STASH_PREFIX}kept`, kept]]);
+
+    env.frames.step();
+    await off.docStore.flush();
+    await tab.docStore.flush();
+    expect(tab.docStore.status()).toBe('saved');
+  });
+
+  it('removes a recovered key only while its value is unchanged (compare and remove)', async () => {
+    const env = createEnv();
+    const pgId = pageDocId('p-cas');
+    const key = `${UNLOAD_STASH_PREFIX}live-tab`;
+    const opA = stashedStroke(env, pgId, 's-a', new Uint8Array([0xa]));
+    const valueB = stashJson([stashedStroke(env, pgId, 's-b', new Uint8Array([0xb]))]);
+    const storage = new FakeStashStorage();
+    storage.map.set(key, stashJson([opA]));
+    const stall = stallRecoveryTx();
+    const tab = await env.bootTab('tab-cas', {
+      unloadStash: { storage, pageId: 'cas' },
+      wrapStore: stall.wrap,
+    });
+    expect(stall.stalled()).toBe(1);
+
+    // The page that owns the key, still alive, stashes again before the recovery commits.
+    storage.map.set(key, valueB);
+    stall.release();
+    await expect(tab.docStore.recovered()).resolves.toBe(true);
+    expect(storage.map.get(key)).toBe(valueB);
+    expect((await allOps(tab.store)).map((r) => toBase64(r.u))).toEqual([opA.u]);
+  });
+
+  it('keeps its key until committedUpToSeq reaches the highest stashed seq', async () => {
+    const env = createEnv();
+    const storage = new FakeStashStorage();
+    const key = `${UNLOAD_STASH_PREFIX}clear`;
+    const tab = await env.bootTab('tab-clear', { unloadStash: { storage, pageId: 'clear' } });
+    const doc = await tab.docStore.open(pageDocId('p-clear'));
+    const page = pageOf(doc, tab.ctx);
+    await tab.docStore.flush();
+
+    env.faulty.hangOnNthRequest(env.faulty.requestCount() + 1);
+    page.setStroke('s1', new Uint8Array([1]));
+    env.frames.step();
+    await settle(2);
+    page.setStroke('s2', new Uint8Array([2]));
+    tab.docStore.stashUncommitted();
+    expect(readStashOps(storage, key)).toHaveLength(2);
+    // A later stash replaces the page's value.
+    page.setStroke('s3', new Uint8Array([3]));
+    tab.docStore.stashUncommitted();
+    expect(readStashOps(storage, key)).toHaveLength(3);
+
+    // s1 commits while the batch with s2 and s3 hangs: the key stays.
+    env.faulty.hangOnNthRequest(env.faulty.requestCount() + 1);
+    env.faulty.releaseHungRequests('complete');
+    await settle(4);
+    env.frames.step();
+    await settle(4);
+    expect(tab.docStore.status()).not.toBe('saved');
+    expect(storage.map.has(key)).toBe(true);
+
+    env.faulty.releaseHungRequests('complete');
+    await tab.docStore.flush();
+    expect(tab.docStore.status()).toBe('saved');
+    expect(storage.map.has(key)).toBe(false);
+  });
+
+  it('holds open() until the recovery commits', async () => {
+    const env = createEnv();
+    const pgId = pageDocId('p-wait');
+    const storage = new FakeStashStorage();
+    storage.map.set(
+      `${UNLOAD_STASH_PREFIX}gone`,
+      stashJson([stashedStroke(env, pgId, 's-w', new Uint8Array([7]))]),
+    );
+    const stall = stallRecoveryTx();
+    const tab = await env.bootTab('tab-wait', {
+      unloadStash: { storage, pageId: 'wait' },
+      wrapStore: stall.wrap,
+    });
+
+    const opening = tab.docStore.open(pgId);
+    const openState = track(opening);
+    await settle(6);
+    expect(openState.settled()).toBe(false);
+
+    stall.release();
+    const doc = await opening;
+    expect(pageOf(doc, tab.ctx).stroke('s-w')).toEqual(new Uint8Array([7]));
+    expect(await allOps(tab.store)).toHaveLength(1);
+    expect(storage.map.size).toBe(0);
+  });
+
+  it('after the bounded wait, open() and exportState apply stashed ops from memory until the recovery commits', async () => {
+    const env = createEnv();
+    const p1 = pageDocId('p-mem-1');
+    const p2 = pageDocId('p-mem-2');
+    const key = `${UNLOAD_STASH_PREFIX}full-disk`;
+    const storage = new FakeStashStorage();
+    storage.map.set(
+      key,
+      stashJson([
+        stashedStroke(env, p1, 's-p1', new Uint8Array([1])),
+        stashedStroke(env, p2, 's-p2', new Uint8Array([2])),
+      ]),
+    );
+    const stall = stallRecoveryTx();
+    const tab = await env.bootTab('tab-mem', {
+      unloadStash: { storage, pageId: 'mem' },
+      wrapStore: stall.wrap,
+    });
+    const recovery = track(tab.docStore.recovered());
+
+    // A full disk keeps the recovery retrying; boot goes on after the bounded wait.
+    env.clock.advance(UNLOAD_STASH_RECOVERY_WAIT_MS);
+    const doc1 = await tab.docStore.open(p1);
+    const page1 = pageOf(doc1, tab.ctx);
+    expect(page1.stroke('s-p1')).toEqual(new Uint8Array([1]));
+    expect(await allOps(tab.store)).toHaveLength(0);
+    const exported = new Y.Doc({ guid: p2 });
+    Y.applyUpdateV2(exported, await tab.docStore.exportState(p2));
+    expect(pageOf(exported, tab.ctx).stroke('s-p2')).toEqual(new Uint8Array([2]));
+    exported.destroy();
+
+    // `lastLocalAt` and compaction wait for the real commit.
+    const lastAt = tab.docStore.lastLocalAt(p1);
+    const lastAtState = track(lastAt);
+    page1.setStroke('s-live', new Uint8Array([3]));
+    env.frames.step();
+    await tab.docStore.flush();
+    env.clock.advance(COMPACTION_IDLE_MS);
+    await env.pumpFramesAndIdb(10);
+    const docsBefore = await tab.store.tx(['docs'], 'readonly', async (tx) =>
+      tx.objectStore('docs').get(p1),
+    );
+    expect(docsBefore).toBeUndefined();
+    expect(lastAtState.settled()).toBe(false);
+    expect(recovery.settled()).toBe(false);
+    expect(storage.map.has(key)).toBe(true);
+
+    stall.release();
+    await expect(tab.docStore.recovered()).resolves.toBe(true);
+    expect(storage.map.has(key)).toBe(false);
+    expect(await lastAt).not.toBeNull();
+    await env.pumpFramesAndIdb(12);
+    const docsAfter = await tab.store.tx(['docs'], 'readonly', async (tx) =>
+      tx.objectStore('docs').get(p1),
+    );
+    expect(docsAfter).toBeDefined();
+
+    tab.docStore.release(p1);
+    const reader = await env.bootTab('tab-mem-reader');
+    const reread = pageOf(await reader.docStore.open(p1), reader.ctx);
+    expect(reread.stroke('s-p1')).toEqual(new Uint8Array([1]));
+    expect(reread.stroke('s-live')).toEqual(new Uint8Array([3]));
+    expect(pageOf(await reader.docStore.open(p2), reader.ctx).stroke('s-p2')).toEqual(
+      new Uint8Array([2]),
+    );
+  });
+
+  it('leaves undecodable values and other keys untouched (invariant 3)', async () => {
+    const env = createEnv();
+    const pgId = pageDocId('p-undecodable');
+    const good = stashedStroke(env, pgId, 's', new Uint8Array([1]));
+    const notYjs = new Uint8Array([0xff, 0xde, 0xad, 0xbe, 0xef]);
+    expect(() => Y.decodeUpdateV2(notYjs)).toThrow();
+    const values: Record<string, string> = {
+      [`${UNLOAD_STASH_PREFIX}json`]: '{"v":1,"ops":[',
+      [`${UNLOAD_STASH_PREFIX}version`]: JSON.stringify({ v: 2, ops: [good] }),
+      [`${UNLOAD_STASH_PREFIX}base64`]: stashJson([{ ...good, u: '!!!' }]),
+      [`${UNLOAD_STASH_PREFIX}doc-id`]: stashJson([{ ...good, docId: 'bogus' }]),
+      [`${UNLOAD_STASH_PREFIX}flags`]: JSON.stringify({ v: 1, ops: [{ ...good, local: 'yes' }] }),
+      [`${UNLOAD_STASH_PREFIX}at`]: JSON.stringify({ v: 1, ops: [{ ...good, at: { ms: 'x' } }] }),
+      // All or nothing: one bad op keeps the whole key, good ops included.
+      [`${UNLOAD_STASH_PREFIX}yjs`]: stashJson([good, { ...good, u: toBase64(notYjs) }]),
+      'nen.other.v1': stashJson([good]),
+    };
+    const storage = new FakeStashStorage();
+    for (const [k, v] of Object.entries(values)) {
+      storage.map.set(k, v);
+    }
+    const tab = await env.bootTab('tab-undecodable', {
+      unloadStash: { storage, pageId: 'undecodable' },
+    });
+
+    await expect(tab.docStore.recovered()).resolves.toBe(true);
+    expect(Object.fromEntries(storage.map)).toEqual(values);
+    const doc = await tab.docStore.open(pgId);
+    expect(pageOf(doc, tab.ctx).strokeIds()).toEqual([]);
+    expect(await allOps(tab.store)).toHaveLength(0);
+  });
+
+  it('a failed recovery keeps the keys, reports the write failure and boots; the next start recovers them', async () => {
+    const env = createEnv();
+    const pgId = pageDocId('p-retry');
+    const key = `${UNLOAD_STASH_PREFIX}retry`;
+    const value = stashJson([stashedStroke(env, pgId, 's-r', new Uint8Array([4]))]);
+    const storage = new FakeStashStorage();
+    storage.map.set(key, value);
+
+    const first = await env.bootTab('tab-retry-1', {
+      unloadStash: { storage, pageId: 'retry-1' },
+      beforeCreate: () => {
+        env.faulty.failNextTx('ConstraintError', 1);
+      },
+    });
+    await expect(first.docStore.recovered()).resolves.toBe(false);
+    expect(storage.map.get(key)).toBe(value);
+    expect(env.problems).toContainEqual(
+      expect.objectContaining({ code: 'storage.writeFailed', docIds: [pgId] }),
+    );
+    // The stroke is still shown, from memory, while the key waits for the next start.
+    const doc = await first.docStore.open(pgId);
+    expect(pageOf(doc, first.ctx).stroke('s-r')).toEqual(new Uint8Array([4]));
+    expect(await allOps(first.store)).toHaveLength(0);
+
+    const second = await env.bootTab('tab-retry-2', {
+      unloadStash: { storage, pageId: 'retry-2' },
+    });
+    await expect(second.docStore.recovered()).resolves.toBe(true);
+    expect(storage.map.has(key)).toBe(false);
+    expect((await allOps(second.store)).map((r) => r.docId)).toEqual([pgId]);
+  });
+
+  it('a recovered edit to a purge-marked notebook counts as un-uploaded, so the purge saves a copy first (invariant 8)', async () => {
+    const env = createEnv({ initialWallMs: 30_000_000 });
+    const storage = new FakeStashStorage();
+    const nbId = notebookDocId('nb-x');
+    const pgId = pageDocId('p-x');
+    const tab1 = await env.bootTab('tab-purge-1', { unloadStash: { storage, pageId: 'purge-1' } });
+
+    const lib = libraryOf(await tab1.docStore.open('lib'), tab1.ctx);
+    lib.notebooks.create({ id: 'nb-x', title: 'Optics' });
+    const nb = notebookOf(await tab1.docStore.open(nbId), tab1.ctx);
+    nb.ensureMeta({ notebookId: 'nb-x' });
+    nb.pages.create({ id: 'p-x' });
+    const page = pageOf(await tab1.docStore.open(pgId), tab1.ctx);
+    page.ensureMeta({ notebookId: 'nb-x' });
+    page.setStroke('s-old', new Uint8Array([1]));
+    env.clock.advance(1_000);
+    lib.trash('nb-x');
+    lib.markPurged('nb-x');
+    env.frames.step();
+    await tab1.docStore.flush();
+
+    // Everything stored so far reached Drive.
+    const uploadedOpId = Math.max(...(await allOps(tab1.store)).map((r) => r.id ?? 0));
+    await tab1.store.tx(['sync'], 'readwrite', async (tx) => {
+      for (const docId of [nbId, pgId]) {
+        await tx.objectStore('sync').put({ ...emptySyncRecord(docId), uploadedOpId });
+      }
+    });
+
+    // The last stroke's `ops` transaction never runs: only the unload stash has it.
+    env.clock.advance(1_000);
+    page.setStroke('s-new', new Uint8Array([2]));
+    tab1.docStore.stashUncommitted();
+    tab1.store.close();
+    tab1.docStore.destroy();
+
+    const tab2 = await env.bootTab('tab-purge-2', { unloadStash: { storage, pageId: 'purge-2' } });
+    await expect(tab2.docStore.recovered()).resolves.toBe(true);
+    const result = await drive(
+      env,
+      reconcilePurges(
+        { store: tab2.store, docStore: tab2.docStore, model: tab2.ctx },
+        { recoveredTitle: (title) => `Recovered ${title}` },
+      ),
+    );
+    expect(result.purged).toEqual(['nb-x']);
+    expect(result.recovered).toHaveLength(1);
+
+    const copyNb = notebookOf(
+      await tab2.docStore.open(notebookDocId(result.recovered[0] ?? '')),
+      tab2.ctx,
+    );
+    const copyPages = copyNb.pages.list();
+    expect(copyPages).toHaveLength(1);
+    const copyPage = pageOf(await tab2.docStore.open(pageDocId(copyPages[0]?.id ?? '')), tab2.ctx);
+    expect(copyPage.stroke('s-old')).toEqual(new Uint8Array([1]));
+    expect(copyPage.stroke('s-new')).toEqual(new Uint8Array([2]));
   });
 });

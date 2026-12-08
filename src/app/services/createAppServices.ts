@@ -14,6 +14,7 @@ import {
   createBlobStore,
   createDocBroadcast,
   createDocStore,
+  type CreateDocStoreOptions,
   type DocBroadcast,
   type DocStore,
   reconcilePurges,
@@ -39,6 +40,31 @@ const DEFAULT_APP_VERSION = typeof __NEN_APP_VERSION__ === 'string' ? __NEN_APP_
 
 const firstRenderHooks = new WeakMap<AppServices, () => void>();
 const problemSinks = new WeakMap<AppServices, (problem: AppStorageProblem) => void>();
+
+/** The `localStorage` shape DocStore's unload stash takes (named in `@/storage/docStore`). */
+type UnloadStashStorage = NonNullable<NonNullable<CreateDocStoreOptions['unloadStash']>['storage']>;
+
+/**
+ * `win.localStorage` for the unload stash (ADR-0003 §11 invariant 11), or `null` when it is
+ * missing or reading it throws (Safari private mode, blocked storage).
+ */
+function readUnloadStashStorage(win: unknown): UnloadStashStorage | null {
+  try {
+    const storage = (win as { readonly localStorage?: unknown } | undefined)?.localStorage;
+    if (typeof storage !== 'object' || storage === null) {
+      return null;
+    }
+    const s = storage as Record<string, unknown>;
+    return typeof s.getItem === 'function' &&
+      typeof s.setItem === 'function' &&
+      typeof s.removeItem === 'function' &&
+      typeof s.key === 'function'
+      ? (storage as UnloadStashStorage)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export function notifyServicesFirstRender(services: AppServices): void {
   firstRenderHooks.get(services)?.();
@@ -117,6 +143,8 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
     origins,
     frames,
     onProblem: forwardStorageProblem,
+    // Ruling 15: `pagehide` and hidden stash uncommitted ops; boot recovers every stash key.
+    unloadStash: { storage: readUnloadStashStorage(win) },
   });
 
   const blobStore = createBlobStore({ store, clock });
@@ -226,6 +254,9 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
         if (!isStopped()) {
           // B2 accepts overlapping flush requests and retries a stalled commit immediately.
           void docStore.flush();
+          // WebKit drops an `ops` transaction still open at unload: copy what is not committed yet
+          // to `localStorage` synchronously, after flush() drained the text buffers (ruling 15).
+          docStore.stashUncommitted();
         }
       };
 
@@ -354,6 +385,11 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
           try {
             await scheduler.quiet(undefined, startupAbort.signal);
             if (isStopped()) return;
+
+            // Ruling 15: purge and blob GC never run before every stashed op is in `ops`; after a
+            // failed recovery they wait for the next start, when the recovery is retried.
+            const recoveredAll = await docStore.recovered();
+            if (isStopped() || !recoveredAll) return;
 
             await reconcilePurges(
               {
