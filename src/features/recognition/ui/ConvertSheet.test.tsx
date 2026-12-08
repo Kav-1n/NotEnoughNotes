@@ -7,7 +7,7 @@ import { closeTopOverlay, resetOverlayStack } from '@/ui/overlays';
 import { t } from '@/ui/strings';
 import { bindConvert, type ConvertController, type ConvertSnapshot } from '../convert';
 import type { RecognitionState } from '../types';
-import { ConvertSheet, sheetAnchor } from './ConvertSheet';
+import { ConvertSheet, placeSheet, sheetAnchor } from './ConvertSheet';
 import { sizeLabel } from './format';
 
 const BYTES = 82_984_037;
@@ -18,6 +18,9 @@ const READY: RecognitionState = {
 };
 const OFF: RecognitionState = { kind: 'off', missing: false };
 const BOX = { x: 300, y: 400, w: 200, h: 100 };
+/** The window height of the placement cases (jsdom's own is 768). */
+const VH = 820;
+const JSDOM_VH = window.innerHeight;
 
 interface Fake {
   readonly engine: Engine;
@@ -110,6 +113,7 @@ beforeEach(() => {
     const { message } = getLiveRegionSnapshot();
     if (message !== '') announced.push(message);
   });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: VH });
 });
 
 afterEach(() => {
@@ -118,6 +122,8 @@ afterEach(() => {
   resetOverlayStack();
   resetLiveRegion();
   document.body.replaceChildren();
+  vi.restoreAllMocks();
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: JSDOM_VH });
 });
 
 function button(name: string): HTMLButtonElement {
@@ -128,8 +134,36 @@ function sheet(f: Fake, widthClass = 'regular'): void {
   render(<ConvertSheet engine={f.engine} widthClass={widthClass} hand="right" />);
 }
 
+function dialog(): HTMLElement {
+  return screen.getByRole('dialog', { name: t('selection.convertToText') });
+}
+
 function preview(): HTMLTextAreaElement {
   return screen.getByRole<HTMLTextAreaElement>('textbox', { name: t('recognition.previewLabel') });
+}
+
+/** A toolbar 200 px wide at x 300, laid out at `rect` (jsdom has no layout). */
+function toolbar(label: string, rect: { top: number; height: number }): void {
+  const el = document.createElement('div');
+  el.setAttribute('role', 'toolbar');
+  el.setAttribute('aria-label', label);
+  el.getBoundingClientRect = () => ({
+    left: 300,
+    top: rect.top,
+    width: 200,
+    height: rect.height,
+    right: 500,
+    bottom: rect.top + rect.height,
+    x: 300,
+    y: rect.top,
+    toJSON: () => ({}),
+  });
+  document.body.append(el);
+}
+
+/** jsdom has no layout: every element reports `height` as its content height, so the sheet's natural height. */
+function naturalHeight(height: number) {
+  return vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(height);
 }
 
 describe('ConvertSheet', () => {
@@ -285,50 +319,120 @@ describe('ConvertSheet', () => {
     const f = fake(OFF);
     sheet(f, 'compact');
     f.open({ phase: 'offer', session: 1 });
-    const dialog = screen.getByRole('dialog', { name: t('selection.convertToText') });
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog().getAttribute('aria-modal')).toBe('true');
+  });
+
+  it("opens past the box when the sheet does not fit whole on the bar's side, before it paints", () => {
+    // 260 px above the bar (over BOX), 288 px below the box.
+    toolbar(t('selection.barLabel'), { top: 340, height: 44 });
+    naturalHeight(270);
+    const f = fake(OFF);
+    sheet(f);
+    f.open({ phase: 'offer', session: 1, box: BOX });
+    expect(dialog().style.insetBlockStart).toBe('508px');
+    expect(dialog().style.insetBlockEnd).toBe('');
+  });
+
+  it('keeps its place across views while it fits there whole, and moves once a view outgrows it', () => {
+    toolbar(t('selection.barLabel'), { top: 340, height: 44 });
+    const height = naturalHeight(200);
+    const f = fake(OFF);
+    sheet(f);
+    f.open({ phase: 'offer', session: 1, box: BOX });
+    // Above the bar, on its side away from the box.
+    expect(dialog().style.insetBlockEnd).toBe(`${String(VH - 340 + 8)}px`);
+    height.mockReturnValue(258);
+    f.setState({ kind: 'downloading', done: 1, total: BYTES });
+    expect(dialog().style.insetBlockEnd).toBe(`${String(VH - 340 + 8)}px`);
+    // 300 px fits neither above the bar nor below the box: below the bar, over part of the writing, it shows whole.
+    height.mockReturnValue(300);
+    f.setState(READY);
+    expect(dialog().style.insetBlockStart).toBe('392px');
+    expect(dialog().style.insetBlockEnd).toBe('');
+    height.mockReturnValue(280);
+    f.open({ phase: 'preview', text: 'tea' });
+    expect(dialog().style.insetBlockStart).toBe('392px');
+  });
+});
+
+describe('placeSheet', () => {
+  const bar = (top: number) => ({
+    left: 300,
+    top,
+    right: 500,
+    bottom: top + 44,
+    width: 200,
+    height: 44,
+  });
+
+  it("opens on the bar's side away from the box, else past the box, while the sheet fits there whole", () => {
+    // The bar above the box: 260 px above it, 288 px below the box, 404 px below the bar.
+    const both = { left: 300, top: 340, right: 500, bottom: 500, width: 200, height: 160 };
+    expect(placeSheet(BOX, bar(340), 200, VH)).toEqual({ rect: both, side: 'above', room: 260 });
+    expect(placeSheet(BOX, bar(340), 270, VH)).toEqual({ rect: both, side: 'below', room: 288 });
+    // The bar below the box: 224 px below it, 320 px above the box.
+    const under = { left: 300, top: 400, right: 500, bottom: 564, width: 200, height: 164 };
+    expect(placeSheet(BOX, bar(520), 200, VH)).toEqual({ rect: under, side: 'below', room: 224 });
+    expect(placeSheet(BOX, bar(520), 250, VH)).toEqual({ rect: under, side: 'above', room: 320 });
+  });
+
+  it('otherwise shows the sheet whole beside the bar toward the box, else on the roomier side', () => {
+    expect(placeSheet(BOX, bar(340), 300, VH)).toEqual({
+      rect: bar(340),
+      side: 'below',
+      room: 404,
+    });
+    expect(placeSheet(BOX, bar(340), 500, VH)).toEqual({
+      rect: bar(340),
+      side: 'below',
+      room: 404,
+    });
+    // A tall box low on screen: 460 px above the bar beat 204 px below it.
+    const low = { x: 300, y: 600, w: 200, h: 150 };
+    expect(placeSheet(low, bar(540), 500, VH)).toEqual({
+      rect: { left: 300, top: 540, right: 500, bottom: 750, width: 200, height: 210 },
+      side: 'above',
+      room: 460,
+    });
+  });
+
+  it('leaves the placement to U1 without a bar, and opens below a bar without a box', () => {
+    expect(placeSheet(BOX, null, 200, VH)).toEqual({
+      rect: { left: 300, top: 400, right: 500, bottom: 500, width: 200, height: 100 },
+      side: 'auto',
+      room: Infinity,
+    });
+    expect(placeSheet(null, null, 200, VH)).toEqual({ rect: null, side: 'auto', room: Infinity });
+    expect(placeSheet(null, bar(340), 200, VH)).toEqual({
+      rect: bar(340),
+      side: 'below',
+      room: Infinity,
+    });
   });
 });
 
 describe('sheetAnchor', () => {
-  function toolbar(label: string, rect: { top: number; height: number }): void {
-    const el = document.createElement('div');
-    el.setAttribute('role', 'toolbar');
-    el.setAttribute('aria-label', label);
-    el.getBoundingClientRect = () => ({
-      left: 300,
-      top: rect.top,
-      width: 200,
-      height: rect.height,
-      right: 500,
-      bottom: rect.top + rect.height,
-      x: 300,
-      y: rect.top,
-      toJSON: () => ({}),
-    });
-    document.body.append(el);
-  }
-
-  it('anchors to the selection bar, on its side away from the box', () => {
+  it('finds the selection bar by its name and places a sheet at least 16 rem tall in the window', () => {
     toolbar('Something else', { top: 100, height: 44 });
     toolbar(t('selection.barLabel'), { top: 340, height: 44 });
     expect(sheetAnchor(BOX)).toEqual({
-      rect: { left: 300, top: 340, right: 500, bottom: 384, width: 200, height: 44 },
+      rect: { left: 300, top: 340, right: 500, bottom: 500, width: 200, height: 160 },
       side: 'above',
+      room: 260,
     });
+    expect(sheetAnchor(BOX, 270)).toMatchObject({ side: 'below', room: 288 });
+    // 16 rem (256 px) still fit above the bar in a shorter window.
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: VH - 300 });
+    expect(sheetAnchor(BOX)).toMatchObject({ side: 'above', room: 260 });
   });
 
-  it('opens below a bar under the box', () => {
-    toolbar(t('selection.barLabel'), { top: 520, height: 44 });
-    expect(sheetAnchor(BOX).side).toBe('below');
-  });
-
-  it('falls back to the box, then to no anchor', () => {
+  it('falls back to the box, then to no anchor, while the bar is not laid out', () => {
     toolbar(t('selection.barLabel'), { top: 0, height: 0 });
     expect(sheetAnchor(BOX)).toEqual({
       rect: { left: 300, top: 400, right: 500, bottom: 500, width: 200, height: 100 },
       side: 'auto',
+      room: Infinity,
     });
-    expect(sheetAnchor(null)).toEqual({ rect: null, side: 'auto' });
+    expect(sheetAnchor(null)).toEqual({ rect: null, side: 'auto', room: Infinity });
   });
 });
