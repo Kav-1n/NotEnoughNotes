@@ -1,0 +1,422 @@
+VERDICT: FIX NEEDED
+
+# U2 independent review: preset slots (one add slot, width badge)
+
+- **Reviewer:** Antigravity, Claude Opus 5.5. This is a different model family from the author (gemini-4-neon), as the owner rule requires. Review ran 2026-12-08, from 09:51 UTC, plus the wait for ticket 115.
+- **Change under review:** branch `Kav-1n/u2-presets` at `9dbe0b4`, against base `64d5967`. Seven commits: `4304213`, `f71012d`, `b996590`, `687bb1c`, `9c450ab`, `7613ba7` (a merge of B3) and `9dbe0b4`. E2E port 5908. While this review waited for ticket 115, the author added `e7da91d` (11:08 UTC). It adds `docs/notes/U2.md` and nothing else, and issue 10 reviews it.
+
+**Summary: 0 blockers, 2 majors, 8 minors, 3 nits.**
+
+The core of U2 is right and well built:
+
+- The slot model is a pure function with full tests.
+- The bar never shows more than one add slot, and shows none at four presets. Empty slots collapse and leave no gaps.
+- The width badge is legible: 10 pt semibold, tabular figures, contrast 4.76:1 to 8.7:1.
+- One registered action, `preset.saveCurrent`, replaces the direct `preset.pin:` path.
+- A mutation that brings back the old row of `+` slots fails both the unit test and the E2E.
+
+Two problems block a PASS:
+
+1. Saving from More gives no visible confirmation whenever the saved preset (or the duplicate it matches) is not a visible bar slot. More closes, the bar looks the same, and the confirmation exists only in the screen-reader live region. This covers every save at 375 pt, and every save at 661–1365 pt once the bar is full (for example an 11" iPad in landscape with three presets).
+2. At 375 pt the More rows show the full spoken label. Every preset row wraps to two lines, the rows run together, and with three presets the add row falls below the fold of the More card.
+
+The note `docs/notes/U2.md` was missing when this review started and arrived in `e7da91d`. It covers what deliverable 6 asks for, but some of its figures are wrong and it claims more than the evidence shows (issue 10). Ticket 115 (stages 7–9 on `9dbe0b4`) passed: 374 tests passed and none failed.
+
+**The sheet is not final.** It shows the real bar at device scale 2, so the owner can see it as work in progress. It must be recaptured after the fixes. Its 375 captures also show a stuck hover state on More, and never show the add row inside More. The before set carries focus rings that U2 did not cause. Its index opens the captures at between about half and twice their real size, unless _Show at 1x CSS size_ is ticked.
+
+## Evidence runs
+
+All runs used `E2E_PORT=5908 E2E_WORKERS=2`, one at a time, against `npm run build:e2e` output of `9dbe0b4`. Logs are in the gitignored `.shots/U2r/`.
+
+| Command                                                                                          | Result                         |
+| ------------------------------------------------------------------------------------------------ | ------------------------------ |
+| `npx vitest run src/ui/toolbar src/app/editor --maxWorkers=2`                                    | 9 files, 51 tests passed       |
+| `npm run typecheck`                                                                              | all 4 projects passed          |
+| `npx playwright test e2e/u2-presets.spec.ts --project chromium-landscape --workers=2`            | 2 passed (13.6 s)              |
+| `nice -n 10 npx playwright test e2e/u2-presets.spec.ts --project webkit-portrait --workers=2`    | 2 passed (33.1 s)              |
+| `npx playwright test e2e/b3-toolbar.spec.ts --project chromium-landscape --workers=2`            | 7 passed (25.2 s)              |
+| `npx prettier --check` and `npx eslint --max-warnings 0` on `e2e/u2-presets.spec.ts` (at `9dbe0b4`, run after ticket 115) | both clean |
+
+The last row matters because `e2e/u2-presets.spec.ts` is the only file that changed between `7613ba7` (stages 1–6 of ticket 103) and `9dbe0b4` (`git diff --stat 7613ba7 9dbe0b4`). My typecheck run above covered it too.
+
+**Ticket 103.** Full CI on the sources of `7613ba7`, log `~/.local/state/NotEnoughNotes/ci-logs/u2-presets-20261208-073153.log`:
+
+```
+[1/9] format:check   PASS    15.34s
+[2/9] lint           PASS    57.46s
+[3/9] typecheck      PASS    21.37s
+[4/9] tokens:check   PASS     1.05s
+[5/9] test:coverage  PASS   197.43s  node: 834 ran · jsdom: 171 ran
+[6/9] build          PASS     3.81s  Initial JS (library entry, gzip) 191.7 KB <= 200.0 KB PASS
+[7/9] e2e            FAIL  1020.46s  373 passed, 1 failed, 30 skipped
+Result: FAILED at stage 7 (e2e) · Total duration: 1316.92s
+```
+
+- The one failure is U2's own test: `[webkit-landscape] e2e/u2-presets.spec.ts:63`, at line 91. It expected `p1Box.width >= 44` and received 43.758.
+- Cause: the 140 ms entrance `scale()` was still running when `boundingBox()` was read.
+- `9dbe0b4` wraps the check in `expect.poll` (`u2-presets.spec.ts:91-98`). The fix is legitimate and does not weaken the assertion: the slot's layout size is a fixed 44×44 (`Toolbar.module.css:407-410`), and only the passing transform shrank the box.
+
+**Ticket 115.** `npm run ci -- --from e2e` on `9dbe0b4`. Stages 7–9 passed: 374 passed, 30 skipped, 0 failed. The details are in the [Ticket 115](#ticket-115) section at the end.
+
+**Bundle.** I built both ends from `git archive` in `/tmp` and ran `npm run build && npm run check:bundle`:
+
+| Measure                         | Base `64d5967`         | Head `9dbe0b4`         | Change                      |
+| ------------------------------- | ---------------------- | ---------------------- | --------------------------- |
+| Library initial JS (gzip)       | 191.6 KB (175,033 B)   | 191.7 KB (175,110 B)   | **+77 B** (budget +0.5 KB)  |
+| Editor chunk (lazy)             | 74.3 KB                | 75.7 KB                | +1,419 B (not initial JS)   |
+
+**Mutation proof.**
+
+- Mutation: in `src/app/editor/tools/presets.ts:209-214`, I replaced the single add entry with one add entry per empty slot (the old row of `+` buttons).
+- Unit test: `presets.test.tsx` had 2 failures, for example `overflow k=0 P=0 moreAdds: expected 4 to be 1`.
+- E2E: after `npm run build:e2e`, `u2-presets.spec.ts` on chromium had 2 failures (`Expected: 1 Received: 4` at :71 and :206).
+- Restore: `git checkout -- src/app/editor/tools/presets.ts`, rebuild, re-run: 2 passed.
+- Logs: `.shots/U2r/mut-vitest.log`, `mut-e2e.log`, `restore-e2e.log`.
+
+**B3 drift.** `Kav-1n/b3-tools` is now at `a598a4a`, 117 commits past the base, including the B1p/B5 integration merge.
+
+- `git merge-tree --write-tree HEAD Kav-1n/b3-tools` merges cleanly.
+- The only file both sides touch is `src/ui/strings/en.ts`, and it merges cleanly.
+- U2 still has to merge B3 again and run one full CI before it merges (spec "Seams").
+
+**Probes.** `.shots/U2r/probe.spec.ts` holds 17 probe tests (chromium-landscape, port 5908). Outputs are in `.shots/U2r/probe-out/`. Issues below cite them by letter (probe A to probe K).
+
+## Issues
+
+### Majors
+
+#### 1. Major: saving from More, or a duplicate in More, gives no visible confirmation
+
+- **File:** `src/app/editor/tools/ui/ToolsOverlay.tsx:146-164`, and its copy at `:250-268`. Also `src/app/editor/tools/store.ts:138-142` and `src/ui/a11y/LiveRegion.tsx:32-41`.
+- **What is wrong:** The action gives feedback in only two ways:
+  - `flashPresetFeedback(id, 'enter' | 'highlight')`, which styles a slot in the bar;
+  - `announce(...)`, which writes to the polite live region. That region is hidden from sight (1×1 px, `clip-path: inset(50%)`).
+
+  So when the saved preset, or the duplicate it matches, is not a rendered bar slot, a sighted student sees nothing: More closes and the bar does not change. This happens:
+  - on every save at 375 pt, because all presets live in More there;
+  - on every save at 661–1365 pt once P ≥ k. Examples: 1180×820 (an 11" iPad in landscape) with three presets, 776 with two, 661 with one;
+  - on a duplicate of a preset that lives in More.
+
+  The student cannot tell whether the tap worked. A second tap produces an "Already saved as preset 4" that is just as invisible.
+- **Evidence:**
+  - Probe B (`B-1180.json`): after tapping _Save current pen as preset_ in More at 1180 with P=3, the result was `menuOpen: 0` and `feedbackEls: 0`. The only "Saved as preset 4" text is the 1×1 `role=status` div with `clip-path: inset(50%)`. `B-1180-after-60ms.png` and `B-776-after-60ms.png` show an unchanged bar.
+  - Probe C (`C-776-dup.json`, `C-776-dup-after-60ms.png`): saving a duplicate of preset 3 at 776 produces only the hidden "Already saved as preset 3".
+- **Suggested fix:**
+  - Show a toast with the same message: `showToast({ key: 'toolOptions.presetSavedAnnounce', params: { n } })`, and the same for `presetDuplicateAnnounce` (`src/app/status/toasts.ts:73-75`).
+  - Do this always (simplest), or only when the target is not rendered in the bar (the toolbar knows this from `overflowFor`).
+  - `ToastPill` already announces through the same live region (`src/ui/overlays/ToastPill.tsx:74`), so drop the `announce` call wherever a toast is shown, to avoid announcing twice.
+  - Add an E2E check at 375 and at 1180 with P=3 that a visible confirmation appears.
+
+#### 2. Major: at 375 pt the More rows wrap to two lines and run together, and the add row falls below the fold
+
+- **File:** `src/app/editor/toolbarItems.ts:146-159`. The filled item's `label` is the full accessible name, and More renders it as the visible row text. The rendering itself is B3's More menu, unchanged.
+- **What is wrong:**
+  - B3 showed one-line rows ("Apply preset 1"). U2 shows the full spoken label, for example "Preset 1: Ballpoint, Obsidian, 1.5 points".
+  - At 375 every preset row and the _Save current pen as preset_ row wrap to two lines. The spacing between lines equals the spacing between rows (about 22 pt), so the list reads as one block of text.
+  - The rows have no ink colour or width badge, so the text is the only cue.
+  - With three presets, the add row is below the fold of the More card and needs a scroll.
+  - 375 pt is the narrow Split View column a student uses next to lecture slides, and More is the only way to reach presets there.
+- **Evidence:**
+  - `docs/design/brand/sheets/U2/after/w375-light-p1-more.png`: both rows wrap.
+  - `after/w375-light-p3-more.png`: the card ends partway through "Preset 3: Fountain,", and the add row is not visible.
+  - Compare `before/w375-light-p3-more.png`, which has one-line rows.
+- **Suggested fix:**
+  - Give More rows a short visible text and keep the full label as the accessible name. For example: the preset name ("Preset 1" or the user's name) as the main text, "Ballpoint · 1.5" as trailing secondary text, and the slot's ink bar as a leading swatch.
+  - Keep the spec's add-row label, but add row separation (padding or a divider) so rows no longer run together.
+  - If the add row is still below the fold at P=3, see the question about the More order under [Views on open questions and proposals](#views-on-open-questions-and-proposals).
+- **Scope:** a More row has one `label` that is both its visible text and its accessible name (`src/ui/overlays/ContextMenu.tsx:16-23`). The menu also keeps its 256 pt popover width inside the 335 pt sheet at 375 (`src/ui/overlays/Overlays.module.css:143-144`; I measured the card at 256 pt in `after/w375-light-p1-more.png`). Both files are outside U2's allowed paths. Within U2's paths, the only lever is a shorter label, which would also cut what VoiceOver reads. I recommend that the coordinator allow a small `ContextMenu` change: an optional secondary text or accessible name, and full width when the menu is inline in a sheet.
+
+### Minors
+
+#### 3. Minor: keyboard focus falls to `<body>` when the focused slot disappears
+
+- **File:** `src/ui/toolbar/ToolbarCapsule.tsx:277-301`. The roving tabindex does not hand focus on when the focused item unmounts. Related code: `ToolsOverlay.tsx:146-164` (save) and `ToolsOverlay.tsx:288` (`deletePreset`, from the menu item at `:431`).
+- **What is wrong:**
+  - Enter on the add slot with three presets saves preset 4. The add slot unmounts, and `document.activeElement` becomes `<body>`.
+  - _Remove_ from the preset menu, by keyboard or pointer, removes the slot, and focus again falls to `<body>`.
+  - A keyboard or Switch Control user loses their place, and the next Tab starts from the top of the page (WCAG 2.4.3).
+  - Two related paths work: saving at P=1 keeps focus on the moved add slot, and Escape from the menu returns focus to the preset.
+- **Evidence:** probe J (`J-keyboard.json`: `afterEnter.active.tag` is `"BODY"`). Probe K (`K-focus.json`: `afterRemoveClick.tag` and `afterRemoveKeyboard.tag` are both `"BODY"`).
+- **Suggested fix:**
+  - After a save, focus the new preset slot when it is in the bar, else the previous roving item.
+  - After Remove, focus the slot that took its place, else the add slot, else the Pen button.
+  - Add a `toBeFocused` E2E check for each case.
+
+#### 4. Minor: with large text, the width badge spills out of the fixed 44 pt ring
+
+- **File:** `src/ui/toolbar/Toolbar.module.css:473-482` (`font-size: 0.625rem`), with the fixed 44 px slot at `:406-411`.
+- **What is wrong:**
+  - The app has a large-text mode: when the root font size is at least 150%, it sets `data-large-text="true"` (`src/app/layout/widthClass.ts:23-65`). `overflow.ts:149-164` already adapts the toolbar to it.
+  - The badge scales with `rem`, but the ring does not.
+  - At 200% the badge is 20 px and "16.0" is 43 px wide. The text runs over the bottom and sides of the ring, and the glyph is pushed against the ring's top edge.
+- **Evidence:** probe H (`H-1366.json`, `H-1366-200pct-cluster.png`, `H-1180-200pct-cluster.png`).
+- **Why minor and not major:** no code in the app sets the root font size (there is no in-app text-size setting yet), and I could not verify that iPadOS Larger Text or Safari text zoom reaches the large-text mode inside the installed PWA. The design docs still expect text to scale (`tokens.md:204`) and layouts to hold at 150% and above (`ia.md:86`, `:199`). If a device check shows the mode is reachable, raise this to major (WCAG 1.4.4).
+- **Suggested fix:**
+  - Cap the badge size (for example `font-size: min(0.625rem, 12px)`), or add a `:root[data-large-text='true']` rule. That rule could use the 48×44 pill from §1.3, or hide the badge, since the accessible name carries the width.
+  - Check 150% as well (unverified).
+
+#### 5. Minor: the dark border override beats the duplicate highlight and both high-contrast rules
+
+- **File:** `Toolbar.module.css:493-504` wins over `:458-463`, `:576-583` and `:604-611`.
+- **What is wrong:** The dark override comes in two forms, both with specificity 0,4,0:
+  - `:root[data-theme='dark'] .presetSlot:not(.presetSlotSelected)`;
+  - its media twin `:root:not([data-theme='light']) …`.
+
+  They beat `.presetSlotHighlight` (0,1,0), the high-contrast media rule `.presetSlot` (0,1,0) and `:root[data-contrast='more'] .presetSlot` (0,3,0). Three results:
+  - **(a) Dark theme.** The duplicate highlight on an unselected slot keeps the `#4b4561` ring instead of the accent ring. Fill, halo and pulse still show, so the highlight is weaker but not gone.
+  - **(b) Dark theme with Increase Contrast.** Unselected rings and the add well stay `2px #4b4561` instead of `#f5f3fa`. That is about 1.8–1.9:1 against the dark surfaces `#222129` and `#191820`, where about 15:1 was intended.
+  - **(c) Light theme with Increase Contrast.** `.presetSlotSelected` gets the same `2px #191820` ring as unselected slots (`:576-579`). Selection then shows only through the `#ebe4fa` fill (about 1.23:1 against white) and the accent glyph colour. That is colour alone (WCAG 1.4.1), in the very mode meant for low vision.
+- **Evidence:** probe D (`D-1366-dark.json`: the highlighted, unselected slot has `border: 1px solid rgb(75, 69, 97)`; see also `D-1366-dark-highlight-unselected.png`). Probe E (`E-1366-dark.json`, `E-1366-dark-hc.png`, `E-1366-light-hc.png`).
+- **Suggested fix:**
+  - Keep the dark override away from highlight and high contrast. For example, use `:not(.presetSlotSelected, .presetSlotHighlight)` and scope the rule to `not (prefers-contrast: more)` and `:root:not([data-contrast='more'])`. Alternatively, restate the high-contrast and highlight rules after it with equal specificity.
+  - In high contrast, keep a distinct selected ring (for example `border.accent` at 3 px, or a visible inner ring).
+
+#### 6. Minor: the sheet has capture artefacts and gaps
+
+- **File:** `e2e/u2-sheet.spec.ts:141-162` and `docs/design/brand/sheets/U2/index.html`. Images in `docs/design/brand/sheets/U2/after/` and `before/`.
+- **What is wrong:**
+  - **(a) Stuck hover, and focus rings in the before set.** The spec opens More with a pointer click and closes it with Escape, but never moves the mouse. Every 375 bar capture after the first (all except `after/w375-light-p0.png`) therefore shows the More button in its hover state, which a student never sees on iPad. The before set has a different artefact, a focus ring (`#7151B8` in light):
+    - on More in every 375 bar capture except the two p0 captures;
+    - on More in all eight 661 captures;
+    - on the close button of the More sheet from p1 on.
+
+    The spec's blur step (`u2-sheet.spec.ts:107-115`) should prevent these rings, so the before set was most likely captured with an earlier version of the spec (unverified). Apart from the More button, the 375 bars of before and after are identical (`before/w375-light-p0.png` and `after/w375-light-p0.png` match pixel for pixel). So the owner sees before/after differences that U2 did not cause.
+  - **(b) The add row is never visible in More.** The 375 More captures are clipped to the visible sheet, which ends before the add row at P=3. `after/w375-light-p3-more.png` and `after/w375-light-p4-more.png` are byte-identical, and so is the dark pair. The sheet cannot show the add row leaving More at four presets.
+  - **(c) Idle slots only.** No capture shows a selected, focus-visible or disabled (read-only) slot, or the duplicate highlight.
+  - **(d) Look-alike pairs.** `w375-light-p1` = `w375-light-p3` and `w375-dark-p0` = `w375-dark-p1` are correctly identical (the presets are in More), but the index has no caption, so they look like duplicates.
+  - **(e) The index does not open at real size.** The images have no density descriptor, so `index.html` shows each 2x capture at its pixel width in CSS px, capped by the column (`img { max-width: 100% }`). In a 1440 px browser window (two columns, images at most 662 px wide) that gives these scales against real size:
+    - 375 bar about 1.9 times, 375 More about 2.0 times;
+    - 661 about 1.15 times, 776 about 0.96 times;
+    - 1000 about 0.72 times, 1366 about 0.52 times.
+
+    So the small text at 375 looks bigger than it is, and the 1366 badges look smaller. Real size needs the _Show at 1x CSS size_ toggle.
+- **Evidence:**
+  - `cmp` on the pairs above.
+  - Compare `.shots/U2r/c-375-after-w375-light-p1.png` (More hovered) with `c-375-after-w375-light-p0.png`.
+  - `node .shots/U2r/png.cjs diff`: light p0 against p1, p3 and p4 differs only in a 54 pt box around More in the before set (the focus ring), and only in the 44 pt More button in the after set (the hover). `before/w661-light-p0.png` has `rgb(113, 81, 184)` at (945, 76) on the More ring, and `after/w661-light-p0.png` has the glass colour there. The More sheet captures differ from p1 on only in a 54 pt box around the close button.
+  - Contact sheets of all 96 PNGs: `.shots/U2r/montage/`.
+- **Suggested fix:**
+  - Call `page.mouse.move(0, 0)` before each capture, and recapture the before set with the same final spec, so the two sets differ only where U2 changed the bar.
+  - At 375, scroll the More card to its end, or capture its full scroll height.
+  - Add a state row at 1366 in both themes: selected, focus-visible, read-only and duplicate highlight.
+  - Caption the 375 bar captures "presets live in More".
+  - Open the index at 1x by default (for example `img.srcset = src + ' 2x'`, or a width of half the natural width), and keep fit-to-width as the option.
+
+#### 7. Minor: geometry of the filled-slot ring
+
+- **File:** `Toolbar.module.css:406-413`, `:366-381`, `:440-445`.
+- **What is wrong:**
+  - The 1 px ring is drawn on the full 44×44 hit box, and the cluster has no gap. Adjacent rings touch and look like a chain of beads (776 with two presets, 1000 with three, 1366 with four).
+  - The 44 pt ring is larger than the 36 pt dashed well beside it, so the add slot reads as a different, smaller control rather than an empty preset.
+  - Components §1.3 asks for a 2 px inner gap in the selected state. It is drawn as `box-shadow: inset 0 0 0 2px var(--bg-selected)`, the same colour as the fill, so it is invisible.
+- **Evidence:** `after/w776-light-p3.png`, `after/w1000-light-p3.png`, `.shots/U2r/c-1366-l-p3.png`, `probe-out/I-1366-light-selected.png`.
+- **Suggested fix:**
+  - Draw the ring on an inset circle of about 38–40 pt, the size of the well, and keep the 44 pt hit area.
+  - Make the inner gap visible by drawing it in the glass colour.
+  - This is a matter of taste, not a contract breach, so confirm with the owner.
+
+#### 8. Minor: E2E and unit-test gaps
+
+- **File:** `e2e/u2-presets.spec.ts`, `src/app/editor/tools/presets.test.tsx`.
+- **What is wrong:**
+  - **"Apply by key 1" presses no key** (`:131-140`). It reads the shortcut declaration and calls `actions.invoke(...)`. The reason: this branch has no keymap yet. A real "1" with focus on the page does nothing (probe A), and the keymap is B12's commit `5437a8c` on `Kav-1n/b12-gestures`. That is acceptable for now, but the test needs a TODO naming B12, so that it moves to `page.keyboard.press('1')` once B12 merges.
+  - **Portrait is never tested.** Test 1 forces 1366×820 (`:66`), so the `webkit-portrait` run never exercises portrait. Nothing covers 820×1180, where k = 2.
+  - **The 375 test is thin** (`:191-237`). It covers only 0, 1 and 4 presets: no apply, duplicate, rename or remove through More. The 44×44 check exists only at 1366.
+  - **Missing assertions.** Nothing checks visible feedback (issue 1) or focus after save and remove (issue 3). The duplicate case is tested only for a preset that is in the bar.
+  - **A test name claims more than it checks.** `presets.test.tsx:255` is named "announces save & duplicate", but it asserts no announcement text, only the feedback kinds `enter` and `highlight` (`:396`, `:406`). Only the E2E checks the announcements (`:84`, `:101`, `:210`). Assert the live-region text in the unit test, or rename it.
+  - **What is covered:** the unit test covers every k from 0 to 4 against every P from 0 to 5 (`presets.test.tsx:82-84`), the label builder with default and custom names, palette names and "custom color" (`:136-176`), and the duplicate rules (`:184-250`). The E2E saves one and then up to four presets, with no add row in More at four (`:103-123`). It rejects a duplicate (`:98-101`) and applies by tap (`:125-129`). It also runs Update from current (`:142-147`), Rename (`:149-156`), reorder in Manage presets (`:158-172`) and Remove with the add slot returning (`:174-180`).
+- **Evidence:** the lines quoted above, and probe A (`A-keys.json`).
+- **Suggested fix:** add a portrait case, a 375 sequence of apply, duplicate and remove, and the checks for issues 1 and 3.
+
+#### 9. Minor: the save logic is duplicated
+
+- **File:** `ToolsOverlay.tsx:146-164` and `:250-268`.
+- **What is wrong:** the registered action and the Pen options _Save current_ handler are line-for-line copies (19 lines). Any fix for issues 1 and 3 has to be made twice, and the two will drift apart.
+- **Suggested fix:** have `handleSavePreset` call `services.actions.invoke('preset.saveCurrent', { screen: 'editor', source: 'menu' })`, or extract one `savePresetFromCurrent()` and use it in both places.
+
+#### 10. Minor: the hand-off note has wrong figures and claims more than the evidence shows
+
+- **File:** `docs/notes/U2.md`. The author added it in `e7da91d` at 11:08 UTC, after ticket 115 ended, while this review was waiting for that ticket. Until then the note did not exist, and this review rated that a major.
+- **What is right:** the note covers every part of deliverable 6 (spec, `task-specs/U2.md:89-90`):
+  - the outcome and the slot rules as built;
+  - reasons for the badge, the well and the entrance;
+  - the sheet files with sizes;
+  - commands and results;
+  - proposals.
+
+  It also says what changed in `[TOOL-2]`, answers the highlighter question, records the dark ring token, and quotes the stage lines of tickets 103 and 115 correctly.
+- **What is wrong:**
+  - **Contrast of the selected badge.** The note claims more than 5.1:1 in light and more than 6.9:1 in dark (`notes/U2.md:22`). On the selected fill I measured 4.76:1 in light (`#7151b8` on `#ebe4fa`) and 6.73:1 in dark. Both pass 4.5:1, but the light margin is small, and the note should not hide it.
+  - **Bundle baseline.** The note measures against `1eb196b`, a B3 commit from before Stage B, and attributes the +1.2 KB to Stage B by reasoning, not measurement (`notes/U2.md:66-75`). The Seams (`task-specs/U2.md:97-98`) ask for the merge base. My builds of `64d5967` and `9dbe0b4` give +77 B, so the conclusion holds, but the note should carry measured numbers.
+  - **Wrong references:**
+    - The `[TOOL-2]` change is at `b3-toolbar.spec.ts:224`, not line 168 (`notes/U2.md:47`).
+    - The seed change is at `toolsUi.test.tsx:666-673`, not line 640 (`:48`).
+    - `b3-toolbar.spec.ts` has 7 tests, all of which passed in my run, not "5/5" (`:97`).
+    - The feature table cites `src/ui/toolbar/toolbar.test.tsx` for the badge, the label, `aria-pressed` and 44×44 (`:90`). U2 did not change that file, and it checks none of these.
+  - **Claims beyond the evidence:**
+    - The outcome reads "Complete", every acceptance box is ticked, and the CI line says "Full CI green" (`:5`, `:124-131`).
+    - In fact stages 1–6 ran on `7613ba7` and stages 7–9 on `9dbe0b4`. Ticket 115's own summary reads "PARTIAL - NOT A MERGE PASS", and the note leaves that line out.
+    - Together the two runs are fair evidence: the only change between the two commits is the poll in `u2-presets.spec.ts`, which I ran through typecheck, ESLint and Prettier.
+    - The note never says that the Seams still require a B3 re-merge (B3 is now at `a598a4a`) and one full CI.
+    - It says every PNG was inspected, yet records none of the artefacts in issue 6.
+  - **Divergences not flagged:**
+    - The ink bar is 14×3, against 10×3 in components §1.2 (`components.md:45`), and the neighbouring tool buttons use 12 px (`src/ui/primitives/Button.module.css:157-162`). The note gives the size but not the divergence.
+    - It does not propose the dark ring token for `tokens.md` or §1.3 (nit 12).
+- **Suggested fix:**
+  - Correct the figures and references above, and use the `64d5967` bundle numbers.
+  - Add the work that remains: the B3 re-merge, one full CI, and any issue of this review that the fix round leaves open.
+
+### Nits
+
+#### 11. Nit: the add slot can render without its action
+
+`toolbarItems.ts:160-168`: if `preset.saveCurrent` is not registered yet but `tool.select:pen` is, the add slot still renders with id `preset.saveCurrent`. A tap in that window does nothing, because `EditorScreen` invokes an unknown id. Render the add slot only when `saveAction` exists.
+
+#### 12. Nit: hard-coded sizes, and a token swap the design docs do not record
+
+- `Toolbar.module.css` hard-codes values instead of using tokens: the 36 px well, the 1.5 px dash, the 14×3 ink bar (§1.2 says 10×3, and `ToolButton` uses 12 px), the 140 ms and 260 ms animations, and the 2 px and 3 px paddings.
+- The dark ring uses `--glass-rt-border` (`:493-504`) instead of the spec's `border.subtle` (`task-specs/U2.md:58`). The CSS comment gives a good reason: `#322f3f` is invisible on the `#2c273c` glass. The note now records the swap (`notes/U2.md:25`). Record it in `tokens.md` or §1.3 as well, so the next component that puts `border.subtle` on dark glass does not repeat the problem.
+
+#### 13. Nit: interaction details to check on a device
+
+- **Sticky hover (unverified).** Hover styles are not behind `@media (hover: hover)`. On iPad a tapped slot may keep `scale(1.02)` and `bg.hover`, and the add well may keep its accent border, until the next tap elsewhere. This is a project-wide pattern (`Button.module.css` does the same).
+- **Tool buttons shift.** The capsule is centred, so saving or removing a preset moves the Pen, Highlighter and Eraser buttons by half a slot (22 pt). The owner asked for the space back, so this is expected, but worth a look at real size.
+- **Obsidian ink bar on dark.** The bar is nearly invisible on the dark glass (`after/w1000-dark-p4.png`). The Pen button has the same B3 pattern, and the colour-bar redesign is out of scope. The note raises the same point (`notes/U2.md:122`), and I agree that it belongs to the colour-bar pass.
+
+## Deliverables and acceptance checklist
+
+| #   | Deliverable                                                                                  | Status                       | Evidence                                                                                                                                                                                                                                                             |
+| --- | -------------------------------------------------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Slot model                                                                                   | Done                         | `presets.ts:186-223`; `toolbarItems.ts:134-170`; `presets.test.tsx:55-134` (every k from 0 to 4 × P from 0 to 5); probe G (P=6: at 1366 the bar shows 4, no add slot, nothing in More; at 776 the bar shows 2, More has presets 3–4 and no add row)          |
+| 2   | Add slot: dashed well, registered action, read-only, duplicate, announcements, entrance      | Done, with issue 1           | `ToolsOverlay.tsx:140-165`; `Toolbar.module.css:351-404` and `:454-456` (140 ms entrance), `:506-530` (reduced motion, probe F); the `preset.pin:` branch is removed from `EditorScreen.tsx`; `presets.test.tsx:255` (read-only, feedback kinds); announcements only in E2E `:84`, `:101`, `:210` |
+| 3   | Filled slot: glyph, ink bar, width badge, states, label, menu                                | Done, with issues 4, 5 and 7 | `ToolbarCapsule.tsx:153-200`; `presets.ts:115-129`; `src/engine/tools/index.ts:380-404`; `Toolbar.module.css:406-491`; probe J (Shift+F10 opens the menu, Escape returns focus)                                                                                      |
+| 4   | E2E `u2-presets.spec.ts`                                                                     | Partly done                  | Green on chromium-landscape and webkit-portrait in my runs, and on all three projects that run it in ticket 115; gaps listed in issue 8 |
+| 5   | Real-size sheet                                                                              | Partly done                  | Real bar at device scale 2 (`u2-sheet.spec.ts:81-82`, `:122-138`); 48 before and 48 after PNGs, all under 1 MB (largest about 78 KB), plus `index.html`; artefacts and gaps in issue 6                                                                              |
+| 6   | Note `docs/notes/U2.md`                                                                      | Done in `e7da91d`, with issue 10 | Added at 11:08 UTC, after ticket 115 ended. It has every section deliverable 6 lists; its errors and overclaims are in issue 10 |
+
+| Acceptance line                                                                              | Status                                                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Never more than one add slot; none at four presets; empty slots collapse at every width      | Met. Unit tests for every k × P; E2E `:71`, `:83`, `:111`, `:118-122`, `:206`, `:229`; probe G; mutation proof                                                                                                |
+| Width badge on every filled slot, legible, 4.5:1 in both themes; labels as specified         | Met at the default text size: badge 10 pt semibold with tabular figures; light 6.5–7.3:1 (selected 4.76:1); dark 7.6–8.7:1 (selected 6.73:1). Breaks at 200% text (issue 4)                                    |
+| Add action registered; duplicate save handled; announcements made                            | Met for screen readers. No visible confirmation when the target is in More (issue 1)                                                                                                                          |
+| `u2-presets.spec.ts` green on both projects; sheet before and after, inspected; note written | Partly met: tests green; sheet present but with artefacts (issue 6); note written in `e7da91d`, with errors (issue 10) |
+| Full CI green apart from the known WebKit item (log tail in the note); library JS ≤ +0.5 KB  | Met across two partial runs: stages 1–6 in ticket 103 (`7613ba7`) and stages 7–9 in ticket 115 (`9dbe0b4`: 374 passed, 0 failed; see [Ticket 115](#ticket-115)). The note quotes both tails. Bundle +77 B. A full run is still due after the B3 re-merge (Seams) |
+
+**Allowed paths.** `git diff --name-only 64d5967...9dbe0b4` lists 18 files plus 96 PNGs under `docs/design/brand/sheets/U2/`, and `e7da91d` adds `docs/notes/U2.md`. Every one is inside the allowed paths:
+
+| Path                                    | What changed                                                          |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| `src/app/editor/toolbarItems.ts`        | preset parts                                                          |
+| `src/app/editor/EditorScreen.tsx`       | removed the `preset.pin:` branch; passes `presetFeedback` through     |
+| `src/ui/toolbar/`                       | `Toolbar.module.css`, `ToolbarCapsule.tsx`, `types.ts`                |
+| `src/app/editor/tools/`                 | `index.ts`, `presets.ts`, `presets.test.tsx`, `store.ts`, `toolsUi.test.tsx`, `ui/ToolsOverlay.tsx` |
+| `src/engine/tools/index.ts`             | preset `checked` only                                                 |
+| `src/ui/strings/en.ts`                  | new `toolOptions.preset*` keys with `// src:` lines, and the new `presetAdd` value |
+| `docs/design/components.md`             | §1.3 aria-label example and menu line                                 |
+| `e2e/`                                  | `u2-presets.spec.ts`, `u2-sheet.spec.ts`, and one line of `b3-toolbar.spec.ts` |
+| `docs/design/brand/sheets/U2/`          | 96 PNGs and `index.html`                                              |
+| `docs/notes/U2.md`                      | new, in `e7da91d`                                                     |
+
+Nothing changed in `src/ui/icons/**`, in any other part of `src/engine/**`, or in `src/app/compose.ts`.
+
+**`[TOOL-2]` in `b3-toolbar.spec.ts`.**
+
+- The only change is line 224: `{ name: 'Save current' }` became `{ name: 'Save current', exact: true }`.
+- It removes no assertion. It is needed because the new add slot's name, "Save current pen as preset", also contains "Save current".
+- The test still saves, reorders and deletes presets, and applies them with keys 1–9. It passed (7 passed) in my run.
+- The note says so (`notes/U2.md:47`), though it gives the line as 168 (issue 10).
+
+## Views on open questions and proposals
+
+The note makes two proposals (`notes/U2.md:119-122`). It confirms the highlighter behaviour, and it flags the Obsidian ink bar on dark glass as out of scope. It asks no open questions. Here are my views on both, and on the other questions the spec raises.
+
+- **Should the add slot save the highlighter when the highlighter is the active tool?** It already does, as the note confirms (`notes/U2.md:121`).
+  - `buildPresetValueFromCurrent` (B3, unchanged) saves the highlighter's style when the highlighter is active. Otherwise it saves the current pen type, including when the eraser, shapes or lasso is active.
+  - I agree with this behaviour. A student who has set up a yellow chisel highlighter and taps the add slot expects that highlighter to be kept.
+  - But in exactly that case the label "Save current pen as preset" is wrong, and the note does not mention it.
+  - Proposal for the owner: keep the behaviour and make the label follow it. Use "Save current highlighter as preset" while the highlighter is active, and "Save current pen as preset" otherwise. This needs one new `toolOptions.preset*` key and the owner's OK, because the owner chose the label.
+- **Obsidian ink bar on dark glass** (the note's second proposal). I agree. The bar is close to invisible there (nit 13), the Pen button has the same problem from B3, and the spec puts the colour-bar redesign out of scope. The coordinator should record it for the colour-bar pass, for example in `docs/KNOWN_ISSUES.md`, so that it is not lost.
+- **Dark ring token** (`--glass-rt-border` instead of `border.subtle`). I agree with the change, because `border.subtle` (`#322f3f`) is invisible on the dark glass (`#2c273c`). The note records it (`notes/U2.md:25`). Record it in `tokens.md` or §1.3 as well, and fix the specificity problem (issue 5).
+- **The width badge only separates same-pen presets whose widths differ.** Two Ballpoint 1.5 presets in Obsidian and Crimson still differ by colour alone. A student with red–green colour blindness sees two identical slots (only the label and tooltip differ). This is a limit of the amended §1.3, not a U2 defect. It needs an owner decision outside U2's fix round, for example showing the initial of a custom name, or a pattern on the ink bar.
+- **Order of the add row in More.** The spec puts presets first, then the add row. At 375 with three presets the add row is below the fold (issue 2). If shorter rows do not fix that, ask the owner whether the add row may lead the presets group in More.
+
+## Checked and fine
+
+- **Slot model.**
+  - Correct for every k × P, including P ≥ 5. Presets 5–9 never reach the bar or More, and stay reachable through keys 1–9 and Manage presets.
+  - `applyToolbarOrder` does not reorder or hide presets.
+- **Add action.**
+  - One registered `preset.saveCurrent` (group `presets`, title equal to the label, `plus` icon, disabled while read-only) replaces the `preset.pin:` branch in `EditorScreen`, so More and command search reach it.
+  - The add slot in the bar is disabled in read-only notebooks (unit test).
+- **Preset numbering and duplicates.**
+  - `setPreset` appends, so "Saved as preset {n}" names the right slot.
+  - `presetsEqual` (`presets.ts:139-148`) compares tool, colour (case-insensitive), width, stabiliser, and the fountain nib angle (default `auto`).
+  - Widths count as equal when they differ by less than 0.01. So 1.5 and 1.50000001 are duplicates, and 1.5 and 2.0 are not.
+  - The width picker steps by 0.5, so the 0.01 tolerance and `toFixed(1)` agree.
+- **Width badge.**
+  - The badge shows the same `toFixed(1)` text as the width picker: 10 pt semibold, tabular figures (`Toolbar.module.css:473-482`).
+  - At the default text size it fits inside the 44×44 target, with the 18 pt glyph and the ink bar (every after PNG from 661 to 1366).
+  - Measured contrast: light 6.5–7.3:1 (selected 4.76:1); dark 7.6–8.7:1 (selected 6.73:1).
+  - The plus glyph reaches at least 3:1, and the dashed border is decorative.
+- **Labels.**
+  - Examples: "Preset 1: Ballpoint, Obsidian, 1.5 points" and, with a custom name, "Lecture Ink: Fountain, Forest Green, 4.0 points".
+  - Labels use palette names, or "custom color", which matches the catalog's US spelling ("Color palette", "Recolor").
+  - Labels never say "selected"; tooltips equal the labels.
+  - `aria-pressed` is always a boolean, derived from `isPresetActive` (`src/engine/tools/index.ts:380-404`). It is true only while the active tool and its style equal the preset.
+- **Keyboard.**
+  - The toolbar has a roving tabindex, so it is one Tab stop.
+  - ArrowRight reaches the presets and the add slot, with a visible 2 px focus ring.
+  - Shift+F10 opens _Update from current_, _Rename_ and _Remove_, and Escape returns focus to the preset (probe J).
+- **Motion.**
+  - The entrance takes 140 ms and the highlight 260 ms.
+  - Under reduced motion both use `animation: none` and no transform (probe F; `Toolbar.module.css:506-530`).
+- **Accessibility scan.** axe is clean in light and dark (`u2-presets.spec.ts:183-188` and `:234-236`).
+- **Strings and seams.**
+  - The only string changes are new `toolOptions.preset*` keys and the new `presetAdd` value, each with a `// src:` line (`en.ts:669-678`).
+  - The changed components contain no hard-coded English.
+  - Preset icons and tool names come from the data map `PRESET_TOOL_META` (`presets.ts:28`), so B3x (pencil) and B14p (laser) only need to add a mapping.
+- **Sheet.**
+  - It uses the real app with real CSS and theme tokens, at `deviceScaleFactor: 2` (`u2-sheet.spec.ts:82`). It is opt-in through `NEN_SHEETS=1` (`:81`).
+  - It seeds two Ballpoints with different colours and widths (`:38-53`), and has before and after sets with an `index.html`.
+  - I viewed all 96 PNGs, through contact sheets in `.shots/U2r/montage/`. Every after PNG from 661 to 1366 shows no stray `+`, and the dashed well reads as "add".
+  - The after set matches the slot model at every width: 661 shows one slot, 776 two, 1000 three and 1366 four, and the add slot appears only while P < k. The before set shows B3's row of `+` slots (four at 1366 with no presets).
+  - Collapsed slots leave no gaps.
+  - Same-pen presets are told apart by the badge (1.5 vs 3.0).
+- **Ticket 103 fix.** The `expect.poll` fix in `9dbe0b4` is sound (see Evidence runs), and in ticket 115 the test passed on all three projects that run it.
+- **The rest of the note.** What issue 10 does not flag matches the code and the logs:
+  - the slot rules (`notes/U2.md:9-15`);
+  - the CSS values: 36 px well, 1.5 px dash, 14×3 bar, 0.625rem tabular semibold badge, 140 ms entrance from `scale(0.84)`, 260 ms pulse to `scale(1.06)`, and both off under reduced motion;
+  - the five string keys and their `// src:` lines (`en.ts:669-678`);
+  - the file list, which matches `git diff --name-status 64d5967...9dbe0b4`;
+  - the sheet sizes: 17–78 KB per PNG, about 2.0 MB for the before set and 2.1 MB for the after set;
+  - the stage lines quoted from tickets 103 and 115.
+- **Hygiene.** No secrets, no files over 1 MB, and no new dependencies, so there are no licences to record.
+
+## Unverified
+
+- **Real iPad:** rendering, Apple Pencil and finger taps, sticky hover after a tap (nit 13), and the 44×44 pt targets on the glass.
+- **VoiceOver:**
+  - how it speaks the polite "Saved as preset {n}";
+  - where the VoiceOver cursor lands when the add slot or a removed slot disappears (issue 3 was measured with DOM focus only);
+  - how it reads the More rows.
+- **Safari on a device:** WebKit was tested only through Playwright.
+- **iPadOS text size:** whether iPadOS Larger Text or Safari text zoom can raise the root font size of the installed PWA to the app's large-text mode (no in-app setting does). Issue 4 was measured at a 200% root size in Chromium; 150% was not probed.
+
+## Ticket 115
+
+`npm run ci -- --from e2e` on `9dbe0b4`. It was queued at 09:33 UTC and ran from 10:42 to about 11:06 UTC. Its sources are the ones under review, because `e7da91d` adds only the note. The log is `~/.local/state/NotEnoughNotes/ci-logs/u2-presets-20261208-093308.log`:
+
+```
+[7/9] e2e            PASS   1406.60s  E2E build & Playwright (8 WebKit/Chromium projects)
+       projects: webkit-landscape: 105 ran, 11 skipped · webkit-portrait: 102 ran, 14 skipped · chromium-landscape: 114 ran, 2 skipped · webkit-pro13: 12 ran, 1 skipped · webkit-1024: 13 ran, 0 skipped · webkit-split: 12 ran, 1 skipped · webkit-slim: 12 ran, 1 skipped · chromium-desktop: 4 ran, 0 skipped
+[8/9] check:deps     PASS     3.55s  Licences, singletons & exclusions
+[9/9] audit          PASS     2.30s  Security vulnerability audit
+Result: PARTIAL - NOT A MERGE PASS (run full `npm run ci` before merging) · Total duration: 1412.46s
+```
+
+- **Playwright:** 374 passed, 30 skipped, 0 failed, none flaky (23.3 min).
+- **Classification:** the run is clean, so there is no failure to classify.
+  - The test that failed in ticket 103, `u2-presets.spec.ts:63`, passed on webkit-landscape (27.3 s), webkit-portrait (39.8 s) and chromium-landscape (11.6 s). The 375 test (`:191`) passed on all three too.
+  - The known WebKit item, `editor-core.spec.ts:7`, passed on webkit-landscape and webkit-portrait (and on chromium-landscape).
+- **Audit:** it passed with 4 moderate findings: the `glob` and `minimatch` advisories, which reach the app through `workbox-build` and `vite-plugin-pwa`. They are not U2's, because U2 changes no dependency (neither `package.json` nor the lockfile is in the diff).
+- **What it proves:** together with stages 1–6 of ticket 103, every CI stage has now passed on U2's sources (Evidence runs covers the one file that changed in between). It does not replace the full `npm run ci` the Seams require after the B3 re-merge, and the fix round needs that run anyway.
