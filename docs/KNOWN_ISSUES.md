@@ -99,7 +99,7 @@ the coordinator moves them to **Resolved**.
   have touch; and the 60vh popover-cap case (`:614`) can pass without testing anything if its selectors stop
   matching. Q3 hardens both: a mouse pass on every project (or a `@desktop` copy), a boolean from each `evaluate`,
   `scrollHeight > clientHeight` after the append, and the below-chip gap check.
-- (U1, Q2) A hovered selected `SegmentedControl` segment shows primary text, not accent:
+- (U1, D4c) A hovered selected `SegmentedControl` segment shows primary text, not accent:
   `.segBtn:hover:not(:disabled)` outranks `.segBtnActive` (`Forms.module.css:38`, `:42`). It shows with trackpad or
   Pencil hover, perhaps as sticky hover after a tap (unverified). Fix: `.segBtn:not(.segBtnActive):hover:not(:disabled)`
   or `@media (hover: hover)`.
@@ -109,6 +109,17 @@ the coordinator moves them to **Resolved**.
   explicit return target (Q2); H1 checks on a real iPad.
 - (U1, D4) Text under an open menu shows faintly through the glass material (B9 re-checks 2 and 3). The D4 apply
   and Q2's contrast pass check it.
+- (B3, B5, B9b; D4a–D4d) Merged CSS uses 19 custom property names that no token defines (in
+  `SmartViews.module.css`, `ToolsUi.module.css`, `FormatBar.module.css` and `text.module.css`; count from the D4
+  drafter, 2026-12-08). `FormatBar.module.css:12` leaves the format bar transparent, `ToolsUi.module.css:239-243`
+  voids the radial halo's blur, border and bloom, `SmartViews.module.css:205` leaves `.filterPill` square and `:139`
+  leaves `.dateInput` without a border. D4a adds `cssVars.test.ts` with a `KNOWN_UNDEFINED` map, D4b and D4c fix
+  their files, D4d empties the map.
+- (D4b) `src/app/pwa/installHint.module.css:18` puts `var(--glass-inner-highlight)` in a shadow list; the
+  reduced-transparency and high-contrast hooks set it to `none` (`src/design/tokens.css:620-655`), which voids the
+  whole shadow. D4b drops it.
+- (B3, D4c) `.hexInput` (`ToolsUi.module.css:127`) uses `--border-subtle` as the field boundary, below 3:1
+  (WCAG 1.4.11). D4c moves it to `--border-control`.
 - (B1b-fix, B11) Sync must await `docStore.recovered()` (and treat `false` as "not yet") before it uploads or
   purges, as `createAppServices` does for purge and blob GC. The B11 fix round adds it before B11 merges.
 - (B1b-fix) The unload stash does not cover `unsavedAfterClose` (the closed-store path) or deferred remote updates

@@ -97,7 +97,7 @@ D4a–D4d: gemini-4-neon authors and claude-opus-5-5 reviews (owner UI rule, 202
 | D4a | D4 apply part A: tokens and design docs (direction 3 with lavender: neutral greys `#F9FAFB`/`#101011`, surfaces `#FCFCFC`/`#202025`, hairlines; Inter bundled locally under the OFL; AGENTS.md visual-identity line) | planned (4–6 h); with Q1, Q3 and S1; source README §7 on `Kav-1n/ui-directions` `f991e42` |
 | D4b | D4 apply part B: Library shell and flush full-height sidebar | planned (4–5 h); after D4a, parallel with D4c |
 | D4c | D4 apply part C: editor chrome, toolbar and primitives | planned (4–6 h); after D4a, parallel with D4b |
-| D4d | D4 apply part D: E2E geometry, Q2 contrast re-check, then V1 baselines | planned (4–5 h); after D4b and D4c |
+| D4d | D4 apply part D: E2E geometry, contrast re-check and the owner hand-off (no baselines: V1 Deliverable 4 makes them) | planned (4–5 h); after D4b and D4c |
 | C2 | Selection export as SVG or PDF (R7 C2) | planned; first after feature-complete |
 | C8 | Tool lock and Option-drag duplicate (R7 C8) | planned; after C2 |
 | C4 | Alignment guides while moving a selection (R7 C4) | planned; after C8 |
