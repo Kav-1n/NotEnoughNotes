@@ -29,7 +29,7 @@ import { HudOverlay } from './hud/HudOverlay'; // B12
 import { registerTextHandleOwners } from './hud/textHandleOwner'; // B12
 import { ImagesOverlayFill } from './images/fills';
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
-import { installPdfE2eHooks, PDF_OVERLAY_ORDER, PdfOverlayFill } from './pdf'; // B7
+import { PDF_OVERLAY_ORDER, PdfOverlayFill } from './pdf'; // B7
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
@@ -182,7 +182,6 @@ function installEditorFeatures(services: AppServices): () => void {
       Component: PdfOverlayFill,
     }),
   );
-  if (import.meta.env.MODE === 'e2e') cleanups.push(installPdfE2eHooks(services));
   // endregion B7
   // region B8
   // endregion B8

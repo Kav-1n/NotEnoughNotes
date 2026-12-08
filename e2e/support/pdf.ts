@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFStream } from '@cantoo/pdf-lib';
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  PDFRef,
+  PDFStream,
+  decodePDFRawStream,
+} from '@cantoo/pdf-lib';
 import { waitForEditorReady } from './settle.ts';
 import { expect, waitForAppReady, type Page } from './test.ts';
 
@@ -246,29 +255,67 @@ export async function baseRgbaAt(page: Page, x: number, y: number): Promise<Rgba
   );
 }
 
-/** Device-pixel row of a base tile's pixels across `[x0, x1]` client px at client `y` (the tile under `x0`). */
-export async function baseRow(page: Page, x0: number, x1: number, y: number): Promise<number[]> {
+export interface BaseRow {
+  /** The lowest canvas px per client px among the tiles read (the device pixel ratio once tiles are current). */
+  readonly scale: number;
+  /** The red channel, one sample per device pixel, left to right. */
+  readonly reds: readonly number[];
+}
+
+/**
+ * The red channel across `[x0, x1)` client px at client `y`, one sample per device pixel, each read from the
+ * sharpest base tile (most canvas px per client px) that covers it, so tiles of an older zoom still placed under the
+ * current ones never mix in.
+ */
+export async function baseRow(page: Page, x0: number, x1: number, y: number): Promise<BaseRow> {
   return page.evaluate(
     ({ ax, bx, cy }) => {
-      const doc = (
-        globalThis as unknown as {
-          document: { querySelectorAll(selector: string): Iterable<PixelCanvas> };
+      const g = globalThis as unknown as {
+        devicePixelRatio: number;
+        document: { querySelectorAll(selector: string): Iterable<PixelCanvas> };
+      };
+      const tiles: {
+        canvas: PixelCanvas;
+        rect: { left: number; top: number; width: number; height: number };
+      }[] = [];
+      for (const canvas of g.document.querySelectorAll('.viewport canvas.base')) {
+        const rect = canvas.getBoundingClientRect();
+        if (
+          rect.width === 0 ||
+          canvas.width === 0 ||
+          cy < rect.top ||
+          cy >= rect.top + rect.height
+        ) {
+          continue;
         }
-      ).document;
-      for (const canvas of doc.querySelectorAll('.viewport canvas.base')) {
-        const r = canvas.getBoundingClientRect();
-        if (ax < r.left || bx > r.left + r.width || cy < r.top || cy > r.top + r.height) continue;
-        const scale = canvas.width / r.width;
-        const left = Math.round((ax - r.left) * scale);
-        const right = Math.round((bx - r.left) * scale);
-        const row = Math.round((cy - r.top) * scale);
-        const data = canvas.getContext('2d')?.getImageData(left, row, right - left, 1).data;
-        if (data === undefined) return [];
-        const out: number[] = [];
-        for (let i = 0; i < data.length; i += 4) out.push(data[i] ?? 0);
-        return out;
+        tiles.push({ canvas, rect });
       }
-      return [];
+      const step = 1 / g.devicePixelRatio;
+      const reds: number[] = [];
+      let scale = Infinity;
+      for (let x = ax; x < bx; x += step) {
+        let best: (typeof tiles)[number] | null = null;
+        let bestScale = 0;
+        for (const tile of tiles) {
+          if (x < tile.rect.left || x >= tile.rect.left + tile.rect.width) continue;
+          const s = tile.canvas.width / tile.rect.width;
+          if (s > bestScale) {
+            best = tile;
+            bestScale = s;
+          }
+        }
+        if (best === null) continue;
+        const px = Math.min(best.canvas.width - 1, Math.floor((x - best.rect.left) * bestScale));
+        const py = Math.min(
+          best.canvas.height - 1,
+          Math.floor(((cy - best.rect.top) * best.canvas.height) / best.rect.height),
+        );
+        const data = best.canvas.getContext('2d')?.getImageData(px, py, 1, 1).data;
+        if (data === undefined) continue;
+        reds.push(data[0] ?? 0);
+        scale = Math.min(scale, bestScale);
+      }
+      return { scale: reds.length === 0 ? 0 : scale, reds };
     },
     { ax: x0, bx: x1, cy: y },
   );
@@ -341,43 +388,6 @@ export async function derivedPdfTextPages(page: Page): Promise<number[]> {
   });
 }
 
-/** Runs a registered action by id, as the toolbar would. */
-export async function runAction(
-  page: Page,
-  id: string,
-  args?: unknown,
-  point?: { x: number; y: number },
-): Promise<boolean> {
-  return page.evaluate(
-    async ({ actionId, actionArgs, at }) => {
-      const hooks = (
-        globalThis as unknown as {
-          __nen?: {
-            services?: {
-              services: {
-                actions: {
-                  invoke(
-                    id: string,
-                    ctx: { screen: string; source: string; point?: { x: number; y: number } },
-                    args?: unknown,
-                  ): Promise<boolean>;
-                };
-              };
-            };
-          };
-        }
-      ).__nen;
-      if (hooks?.services === undefined) throw new Error('Missing services hooks');
-      return hooks.services.services.actions.invoke(
-        actionId,
-        { screen: 'editor', source: 'toolbar', ...(at !== undefined ? { point: at } : {}) },
-        actionArgs,
-      );
-    },
-    { actionId: id, actionArgs: args, at: point },
-  );
-}
-
 /** Stubs `navigator.share` and `navigator.canShare` before the app loads; `sharedFileNames` reads what was shared. */
 export async function stubWebShare(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -423,6 +433,11 @@ export interface PdfSummary {
   readonly screen: number;
   /** Bytes of embedded font programs (`FontFile`, `FontFile2`, `FontFile3` streams). */
   readonly fontProgramBytes: number;
+  /**
+   * Serialised bytes of every indirect object a `/Type /Font` dictionary reaches (the font dictionaries, descendant
+   * fonts, descriptors, programs, `/ToUnicode` maps and width arrays), as written uncompressed.
+   */
+  readonly fontObjectBytes: number;
   /** Bytes of image XObject streams. */
   readonly imageBytes: number;
 }
@@ -477,9 +492,36 @@ export async function inspectPdf(bytes: Uint8Array): Promise<PdfSummary> {
     if (blend === PDFName.of('Screen')) screen += 1;
     for (const [, item] of value.entries()) visit(item);
   };
+  const fontRefs = new Set<string>();
+  let fontObjectBytes = 0;
+  const collectFont = (value: unknown): void => {
+    if (value instanceof PDFRef) {
+      const key = value.toString();
+      if (fontRefs.has(key)) return;
+      fontRefs.add(key);
+      const object = doc.context.lookup(value);
+      if (object === undefined) return;
+      // `N G obj\n` … `\nendobj\n` around the object itself.
+      fontObjectBytes += object.sizeInBytes() + value.sizeInBytes() + 12;
+      collectFont(object);
+      return;
+    }
+    if (value instanceof PDFStream) {
+      collectFont(value.dict);
+      return;
+    }
+    if (value instanceof PDFArray) {
+      for (const item of value.asArray()) collectFont(item);
+      return;
+    }
+    if (value instanceof PDFDict) for (const [, item] of value.entries()) collectFont(item);
+  };
   let fontProgramBytes = 0;
   let imageBytes = 0;
-  for (const [, object] of doc.context.enumerateIndirectObjects()) {
+  for (const [ref, object] of doc.context.enumerateIndirectObjects()) {
+    if (object instanceof PDFDict && object.get(PDFName.of('Type')) === PDFName.of('Font')) {
+      collectFont(ref);
+    }
     visit(object);
     if (
       object instanceof PDFRawStream &&
@@ -489,27 +531,27 @@ export async function inspectPdf(bytes: Uint8Array): Promise<PdfSummary> {
     }
     if (object instanceof PDFDict) {
       for (const key of ['FontFile', 'FontFile2', 'FontFile3']) {
-        const ref = object.get(PDFName.of(key));
-        const stream = ref === undefined ? undefined : doc.context.lookup(ref);
+        const programRef = object.get(PDFName.of(key));
+        const stream = programRef === undefined ? undefined : doc.context.lookup(programRef);
         if (stream instanceof PDFRawStream) fontProgramBytes += stream.contents.length;
       }
     }
   }
-  return { pages, multiply, screen, fontProgramBytes, imageBytes };
+  return { pages, multiply, screen, fontProgramBytes, fontObjectBytes, imageBytes };
 }
 
-/** Taps a client point with a finger through B7's e2e hook (`window.__nen.pdf.tapAt`). */
-export async function pdfTapAt(page: Page, x: number, y: number): Promise<boolean> {
-  return page.evaluate(
-    async ({ px, py }) => {
-      const hooks = (
-        globalThis as unknown as {
-          __nen?: { pdf?: { tapAt(x: number, y: number): Promise<boolean> } };
-        }
-      ).__nen;
-      if (hooks?.pdf === undefined) throw new Error('Missing pdf hooks');
-      return hooks.pdf.tapAt(px, py);
-    },
-    { px: x, py: y },
-  );
+/** The decoded content streams of page `index` (0-based) as latin-1 text, streams joined with newlines. */
+export async function pageContentText(bytes: Uint8Array, index: number): Promise<string> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const pdfPage = doc.getPages()[index];
+  if (pdfPage === undefined) throw new Error(`No page at index ${String(index)}`);
+  const contents = pdfPage.node.Contents();
+  const streams: unknown[] =
+    contents instanceof PDFArray
+      ? contents.asArray().map((item) => doc.context.lookup(item))
+      : [contents];
+  return streams
+    .filter((stream): stream is PDFRawStream => stream instanceof PDFRawStream)
+    .map((stream) => Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1'))
+    .join('\n');
 }

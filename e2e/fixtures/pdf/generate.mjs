@@ -49,7 +49,7 @@ function addAnnotation(doc, page, dict) {
 
 /**
  * `links.pdf`: three pages of mixed sizes and rotation, an internal link (page 1 to page 3), an external link, a solid
- * square for the sharpness check and a two-level outline.
+ * square, a 0.25 pt hairline for the 400 % sharpness check and a two-level outline.
  */
 async function links() {
   const doc = await createDoc('Links fixture');
@@ -61,6 +61,14 @@ async function links() {
   one.drawText('Go to chapter three', { x: 72, y: 640, size: 18, font, color: rgb(0.2, 0.2, 0.7) });
   one.drawText('example.com/docs', { x: 72, y: 600, size: 18, font, color: rgb(0.2, 0.2, 0.7) });
   one.drawRectangle({ x: 300, y: 300, width: 144, height: 144, color: rgb(0, 0, 0) });
+  // 2 device px wide at 400 % on a 2x screen, so it reads near-black only when the PDF renders at the tile's scale (a
+  // raster stretched from the fit zoom shows it as a grey smear).
+  one.drawLine({
+    start: { x: 480, y: 300 },
+    end: { x: 480, y: 444 },
+    thickness: 0.25,
+    color: rgb(0, 0, 0),
+  });
   one.drawText('PDF annotation fixture', { x: 72, y: 250, size: 14, font });
 
   const two = doc.addPage([612, 792]);

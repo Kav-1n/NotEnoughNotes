@@ -19,5 +19,3 @@ export function PdfOverlayFill({ engine }: SlotMap['editor.overlay']): JSX.Eleme
     </Suspense>
   );
 }
-
-export { installPdfE2eHooks } from './e2e';
