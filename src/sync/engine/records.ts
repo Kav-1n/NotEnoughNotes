@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { CURRENT_SCHEMA, parseDocId } from '@/model';
 import type { LocalTx } from '@/storage';
 
 /**
@@ -154,6 +155,17 @@ export function hasProblem(problem: DocProblem): boolean {
   return (
     problem.quarantined.length > 0 || problem.unsupported.length > 0 || problem.newerSchema !== null
   );
+}
+
+/**
+ * The recorded newer schema that still makes `docId` read-only for this build (§7.5), or `null`.
+ * A value this build reads (after an app update) no longer blocks uploads, so a doc that waited
+ * for an update is written again, its re-seed included (B11-fix ruling 13).
+ */
+export function blockingSchema(docId: string, problem: DocProblem): number | null {
+  const parsed = parseDocId(docId);
+  const limit = parsed === null ? Number.MAX_SAFE_INTEGER : CURRENT_SCHEMA[parsed.kind];
+  return problem.newerSchema !== null && problem.newerSchema > limit ? problem.newerSchema : null;
 }
 
 // --- Pending snapshot -----------------------------------------------------------------------------

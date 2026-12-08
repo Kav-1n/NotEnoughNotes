@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { CURRENT_SCHEMA } from '@/model';
 import {
   advanceSV,
+  blockingSchema,
   decodeSV,
   type DocProblem,
   EMPTY_FOLDERS,
@@ -157,6 +159,23 @@ describe('SyncRecord.problem', () => {
       unsupported: [],
       newerSchema: 4,
     });
+  });
+
+  it('blocks uploads only for a newer schema than this build reads (B11-fix ruling 13)', () => {
+    const newer = (newerSchema: number | null): DocProblem => ({
+      quarantined: [],
+      unsupported: [],
+      newerSchema,
+    });
+    expect(blockingSchema('pg:p1', newer(null))).toBeNull();
+    expect(blockingSchema('pg:p1', newer(CURRENT_SCHEMA.pg + 1))).toBe(CURRENT_SCHEMA.pg + 1);
+    expect(blockingSchema('nb:n1', newer(CURRENT_SCHEMA.nb + 3))).toBe(CURRENT_SCHEMA.nb + 3);
+    expect(blockingSchema('lib', newer(CURRENT_SCHEMA.lib + 1))).toBe(CURRENT_SCHEMA.lib + 1);
+    // After an app update this build reads the recorded schema: the doc is writable again.
+    expect(blockingSchema('pg:p1', newer(CURRENT_SCHEMA.pg))).toBeNull();
+    expect(blockingSchema('prefs', newer(CURRENT_SCHEMA.prefs))).toBeNull();
+    // Not a doc id: nothing to block here (uploads check the id first).
+    expect(blockingSchema('pg:', newer(9))).toBeNull();
   });
 });
 

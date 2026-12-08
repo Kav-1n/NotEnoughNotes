@@ -23,6 +23,7 @@ import {
 } from './context';
 import {
   advanceSV,
+  blockingSchema,
   decodeSV,
   encodeSV,
   maxSV,
@@ -120,12 +121,15 @@ export function buildLogPayload(snapshot: DocSnapshot): BuiltLog | null {
   return { payload, opIdMax: maxOpId({ ops: local }), svAfter: advanceSV(sync.syncedSV, payload) };
 }
 
-/** May this device upload to `docId` at all? (S8: never to a newer-schema or read-only doc.) */
+/**
+ * May this device upload to `docId` at all? (S8: never to a newer-schema or read-only doc. A newer
+ * schema this build reads, after an app update, no longer counts: `blockingSchema`.)
+ */
 export function canUpload(ctx: Ctx, docId: string, sync: SyncRecord | undefined): boolean {
   if (!isDocId(docId) || ctx.deps.docStore.isReadOnly(docId)) {
     return false;
   }
-  return sync === undefined || readProblem(sync.problem).newerSchema === null;
+  return sync === undefined || blockingSchema(docId, readProblem(sync.problem)) === null;
 }
 
 async function headerFor(ctx: Ctx, docId: string): Promise<ContainerHeader> {
@@ -157,8 +161,11 @@ async function fileProps(
   });
 }
 
-/** What one log or snapshot write did. */
-export type WriteOutcome = 'confirmed' | 'skipped' | 'deferred';
+/**
+ * What one log or snapshot write did. `readOnly`: the doc has local state this build may not write
+ * (a read-only or newer-schema doc, S8); it is written once it can be (B11-fix ruling 13).
+ */
+export type WriteOutcome = 'confirmed' | 'skipped' | 'deferred' | 'readOnly';
 
 /**
  * Runs after a payload was read from the store and before it is committed as pending; `false`
@@ -357,7 +364,8 @@ async function uploadPendingSnap(
  * that one already satisfied the request) builds the full stored state. Compaction snapshots
  * abort when the doc is dirty; `forceApply` snapshots also back up local ops (`opIdMax`).
  * `confirmed` once a snapshot satisfying the request is on Drive, `skipped` when there was
- * nothing to write, `deferred` when the request's gate held it back.
+ * nothing to write, `readOnly` when the doc has local state this build may not write, `deferred`
+ * when the request's gate held it back.
  */
 export async function writeSnapshot(
   ctx: Ctx,
@@ -375,8 +383,11 @@ export async function writeSnapshot(
     }
   }
   const snapshot = await readDocSnapshot(ctx, docId);
-  if (!hasLocalState(snapshot) || !canUpload(ctx, docId, snapshot.sync)) {
+  if (!hasLocalState(snapshot)) {
     return 'skipped';
+  }
+  if (!canUpload(ctx, docId, snapshot.sync)) {
+    return 'readOnly';
   }
   if (!request.forceApply && isDirty(snapshot)) {
     return 'skipped';
@@ -553,6 +564,8 @@ export async function pushDocs(
     }
     const outcome = await writeSnapshot(ctx, docId, { forceApply: true, gate: gateOf(docId) });
     if (outcome === 'skipped') {
+      // Nothing stored to re-seed. A read-only or newer-schema doc (`readOnly`) keeps its place
+      // until this build may write it, after an update (B11-fix ruling 13).
       await dropReseed(ctx, docId);
     }
     count(outcome, reseedNb);

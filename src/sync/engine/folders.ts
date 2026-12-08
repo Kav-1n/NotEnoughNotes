@@ -381,7 +381,8 @@ export interface ResetOptions {
 
 /**
  * Forgets everything known about the old root in one transaction (local data is never touched):
- * `applied`, `syncedSV`, pending uploads and quarantine/unsupported entries are cleared, blob rows
+ * `applied`, `syncedSV`, pending uploads and quarantine/unsupported entries are cleared, the upload
+ * mark `uploadedOpId` drops to 0 (nothing is on the new root yet, B11-fix ruling 13), blob rows
  * fall back to `local`/`remote`, void-marker, remote blob GC and orphan records are dropped, and every doc
  * with local state is queued for a `forceApply` snapshot (`folders.reseed`) so the new root receives
  * all of it (§10).
@@ -420,6 +421,9 @@ export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<v
         const encoded = encodeProblem({ quarantined: [], unsupported: [], newerSchema: kept });
         const next: SyncRecord = {
           ...rest,
+          // Uploads the old root confirmed are not on the new one (ruling 13): every local op
+          // counts as unuploaded again until the re-seed snapshot confirms it there.
+          uploadedOpId: 0,
           syncedSV: new Uint8Array(0),
           applied: [],
           ...(encoded !== undefined ? { problem: encoded } : {}),

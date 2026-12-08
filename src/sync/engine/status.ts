@@ -3,7 +3,7 @@ import { pendingOpStats } from '@/storage';
 import { SYNCED_POLL_INTERVALS } from '../config';
 import type { Ctx } from './context';
 import { resolveNotebookId } from './push';
-import { metaGet, readFolders, readNumber, readProblem } from './records';
+import { blockingSchema, metaGet, readFolders, readNumber, readProblem } from './records';
 import type {
   NotebookProblem,
   SyncActivity,
@@ -345,7 +345,7 @@ export async function readLocalCounts(ctx: Ctx): Promise<LocalCounts> {
       pending.add(rec.docId);
     }
     const problem = readProblem(rec.problem);
-    if (problem.newerSchema !== null) {
+    if (blockingSchema(rec.docId, problem) !== null) {
       flagged.push({ docId: rec.docId, code: 'readOnly' });
     }
     if (problem.unsupported.length > 0) {
