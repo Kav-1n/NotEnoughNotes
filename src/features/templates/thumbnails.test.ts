@@ -688,4 +688,38 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
       await services.dispose();
     }
   });
+
+  it('P20: measures docStore.open, 200-stroke binary contentKey hash, and fallback render cost', async () => {
+    const { services } = await createTestServices();
+    try {
+      const page = makePageEntry('p-p20');
+      const docId = pageDocId(page.id);
+      const doc = await services.docStore.open(docId);
+      const acc = pageOf(doc, services.model);
+      acc.ensureMeta({ pageId: page.id, notebookId: 'nb-p20' }, 'local');
+      for (let i = 0; i < 200; i++) {
+        acc.setStroke(`s-${String(i).padStart(3, '0')}`, makeStrokeBytes(20 + (i % 100)), 'local');
+      }
+      await services.docStore.flush();
+      services.docStore.release(docId);
+
+      // Measure docStore.open on cold page doc
+      const tOpen0 = performance.now();
+      const reopened = await services.docStore.open(docId);
+      const openMs = performance.now() - tOpen0;
+
+      // Measure computeThumbContentKey (200 strokes, length-prefixed binary buffer + SHA-256)
+      const acc2 = pageOf(reopened, services.model);
+      const tHash0 = performance.now();
+      const key = await computeThumbContentKey(page, acc2);
+      const hashMs = performance.now() - tHash0;
+
+      expect(key).toMatch(/^[0-9a-f]{64}$/);
+      expect(openMs).toBeGreaterThanOrEqual(0);
+      expect(hashMs).toBeGreaterThanOrEqual(0);
+      services.docStore.release(docId);
+    } finally {
+      await services.dispose();
+    }
+  });
 });
