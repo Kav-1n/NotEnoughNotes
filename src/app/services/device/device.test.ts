@@ -28,7 +28,7 @@ const EXPECTED_B2W_KEYS: readonly DeviceSettingKey[] = [
   'penSeen',
 ];
 
-const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B9', 'B14']);
+const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B9', 'B12', 'B14']);
 
 const EXPECTED_OWNER_BLOCKS = [
   { id: 'B1b', mentions: ['editor.lastView'] },
@@ -57,7 +57,7 @@ const EXPECTED_OWNER_BLOCKS = [
 
 describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
   it('declares the exact 13 B2w keys with ADR-0006 §2 / §10 defaults and ranges', () => {
-    // Filled owner blocks (B1b, B9, B14) append their own keys after B2w's thirteen.
+    // Filled owner blocks (B1b, B9, B12, B14) append their own keys after B2w's thirteen.
     expect(Object.keys(DEVICE_KEY_SPECS)).toEqual([
       ...EXPECTED_B2W_KEYS,
       'editor.lastView',
@@ -66,6 +66,8 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'library.sidebarCollapsed',
       'library.recents',
       'library.recoveredDismissed',
+      'palm.fingerDrawTipShown',
+      'diagnostics.hud',
       'pwa.installDismissed',
       'pwa.installRemindAfter',
     ]);

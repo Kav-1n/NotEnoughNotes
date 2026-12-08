@@ -974,18 +974,12 @@ export const en = {
   'shortcuts.touchDrag2Action': 'Scroll the page',
   // src: docs/PRD.md §6.1
   'shortcuts.touchDrag1': '1-finger drag',
-  // src: docs/PRD.md §6.1 (Scroll / Draw / Nothing)
-  'shortcuts.touchDrag1Action': 'Scroll, draw or nothing (your setting)',
   // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (empty-canvas double-tap)
   'shortcuts.touchDoubleTap1': 'Double-tap empty paper',
   // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (fit width, or back to the previous zoom)
   'shortcuts.touchDoubleTap1Action': 'Zoom in or fit width',
-  // src: docs/PRD.md §6.1 (default Context menu)
-  'shortcuts.touchLongPressAction': 'Context menu (your setting)',
   // src: docs/PRD.md §6.1 (P1, default Off)
   'shortcuts.touchTap4': '4-finger tap',
-  // src: docs/PRD.md §6.1 (P1, default Off)
-  'shortcuts.touchTap4Action': 'Focus mode (when turned on)',
   // src: docs/PRD.md §6.2
   'shortcuts.pencilScribble': 'Scribble over ink',
   // src: docs/PRD.md §6.2
@@ -1000,12 +994,22 @@ export const en = {
   'shortcuts.pencilHoverAction': 'Preview the nib or eraser',
   // src: docs/PRD.md §6.2
   'shortcuts.pencilDoubleTap': 'Double-tap (Apple Pencil 2, Pro)',
-  // src: docs/PRD.md §6.2 (native shell; WebKit gap → Previous tool button)
-  'shortcuts.pencilDoubleTapAction': 'Your Pencil setting',
   // src: docs/PRD.md §6.2
   'shortcuts.pencilSqueeze': 'Squeeze (Apple Pencil Pro)',
-  // src: docs/PRD.md §6.2 (native shell; WebKit gap → long-press Previous tool)
-  'shortcuts.pencilSqueezeAction': 'Radial palette at the Pencil',
+  // src: docs/design/mockups/shortcuts.html (Space keycap)
+  'shortcuts.keySpace': 'Space',
+  // src: no design copy; V1 (PageUp keycap; docs/PRD.md §6.3 names the key)
+  'shortcuts.keyPageUp': 'Page Up',
+  // src: no design copy; V1 (PageDown keycap; docs/PRD.md §6.3 names the key)
+  'shortcuts.keyPageDown': 'Page Down',
+  // src: docs/PRD.md §6.3 ("Find"; title of `find.open`)
+  'shortcuts.actionFind': 'Find',
+  // src: docs/PRD.md §6.3 ("Sidebar"; title of `view.sidebarToggle`); V1 wording
+  'shortcuts.actionSidebar': 'Show or hide sidebar',
+  // src: docs/design/screens/11-settings.md §2.3 (Double option of the 2-finger tap)
+  'shortcuts.touchDoubleTap2': '2-finger double-tap',
+  // src: docs/design/screens/11-settings.md §2.3 (Double option of the 3-finger tap)
+  'shortcuts.touchDoubleTap3': '3-finger double-tap',
   // endregion B12
   // region B13
   // endregion B13
