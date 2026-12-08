@@ -318,6 +318,12 @@ export interface SelectionSnapshot extends SelectionInput {
   /** Item kinds in the selection (`'ink'` is not listed; see `hasInk`). */
   readonly kinds: readonly string[];
   readonly hasInk: boolean;
+  /** Any selected stroke is a pen stroke (not a highlighter or tape). */
+  readonly hasPen: boolean;
+  /** Ink is selected and every selected stroke is a highlighter. */
+  readonly highlighterOnly: boolean;
+  /** Width in pt of the first selected pen stroke, else `null`. */
+  readonly penWidth: number | null;
   /** The snapped shape of a single selected shape stroke (vertex handles), else `null`. */
   readonly shape: ShapeFit | null;
   readonly phase: 'idle' | 'lasso' | 'transform' | 'shape' | 'moveHere';

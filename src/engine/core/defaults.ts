@@ -42,6 +42,9 @@ const empty: SelectionSnapshot = Object.freeze({
   phase: 'idle',
   preview: null,
   shapeDraft: null,
+  hasPen: false,
+  highlighterOnly: false,
+  penWidth: null,
   filtersActive: false,
 });
 

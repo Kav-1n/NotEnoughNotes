@@ -42,6 +42,9 @@ const EMPTY: SelectionSnapshot = Object.freeze({
   bounds: null,
   kinds: Object.freeze([]),
   hasInk: false,
+  hasPen: false,
+  highlighterOnly: false,
+  penWidth: null,
   shape: null,
   phase: 'idle',
   preview: null,
@@ -116,11 +119,20 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     let itemIds = input.itemIds;
     let bounds: Rect | null = null;
     let hasInk = false;
+    let hasPen = false;
+    let highlighterOnly = false;
+    let penWidth: number | null = null;
     let shape: SelectionSnapshot['shape'] = null;
     const kinds = new Set<string>();
     if (page !== null) {
       const live = new Set(page.strokeIds());
-      const strokes: { id: string; rect: Rect; shape: SelectionSnapshot['shape'] }[] = [];
+      const strokes: {
+        id: string;
+        rect: Rect;
+        shape: SelectionSnapshot['shape'];
+        tool: number;
+        width: number;
+      }[] = [];
       for (const id of strokeIds) {
         const bytes = live.has(id) ? page.stroke(id) : null;
         const decoded = bytes === null ? null : decodeStroke(bytes);
@@ -129,6 +141,8 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
             id,
             rect: strokeBounds(decoded.stroke),
             shape: decoded.stroke.shape ?? null,
+            tool: decoded.stroke.tool,
+            width: decoded.stroke.style.width,
           });
         }
       }
@@ -149,6 +163,10 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
           kinds.add(rec.kind);
         }
       }
+      highlighterOnly = strokes.length > 0 && strokes.every((s) => s.tool === TOOL.highlighter);
+      const firstPen = strokes.find((s) => isPen(s.tool));
+      hasPen = firstPen !== undefined;
+      penWidth = firstPen?.width ?? null;
       if (strokes.length === 1 && items.length === 0) {
         shape = strokes[0]?.shape ?? null;
       }
@@ -174,6 +192,9 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       bounds,
       kinds: Object.freeze([...kinds]),
       hasInk,
+      hasPen,
+      highlighterOnly,
+      penWidth,
       shape,
       phase,
       preview,
@@ -189,6 +210,9 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     a.preview === b.preview &&
     a.shapeDraft === b.shapeDraft &&
     a.hasInk === b.hasInk &&
+    a.hasPen === b.hasPen &&
+    a.highlighterOnly === b.highlighterOnly &&
+    a.penWidth === b.penWidth &&
     a.filtersActive === b.filtersActive &&
     a.shape === b.shape &&
     sameIds(a.strokeIds, b.strokeIds) &&
@@ -327,6 +351,11 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
   };
   controllers.set(api, controller);
   return controller;
+}
+
+/** Pen strokes: every tool except highlighter and tape. */
+export function isPen(tool: number): boolean {
+  return tool !== TOOL.highlighter && tool !== TOOL.tape;
 }
 
 /** Whether a stroke counts as handwriting for the lasso filter (every tool except tape, D3). */
