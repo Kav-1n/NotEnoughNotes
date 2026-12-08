@@ -1,30 +1,30 @@
 # STATUS (coordinator-owned) — read this second, after AGENTS.md
 
 **Phase:** 4 — Build, on `google-cloud-orca-server` (Linux) · **Coordinator:** Antigravity claude-opus-5-5 (Orca
-dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoint:** CP-13 (B3s and B3
-merged by merge train 1, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
+dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoint:** CP-14 (merge trains
+2 and 3: P1, B3-fix3, B3-fix4 and T1, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
 to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA ≈ 2026-12-10 midday (± 1 day each)
 
-## Server state (2026-12-08 ≈ 13:55 UTC)
+## Server state (2026-12-08 ≈ 14:15 UTC)
 
 - **Merged and green:** B0, B0t, U1 (+ P1–P3, P5), B1a, LX1, B2, B2w, B1b (wave 1), B14 (CP-6, `3ae30bc`), the Codex
   fixes (`f4775a1`), AM3b (`663924b`), B1b-fix Stage A (`1f4e771`), B9 (`d2f69d5`) with B9-fix3 (`d063374`, CP-8),
   B9i (`37f14da`), OB3b (`1151d02`), B9b (`4c23e46`, CP-9), B1b-fix Stage B (`66ef1c6`, CP-10), B1p (`eaff126`,
-  CP-11), B5 (`8c0a706`, CP-12), B3s and B3 (merge train 1 `1b34f28`, CP-13), `d6c083e`
-  (property-test timeouts under load) and `9d186bd` (node Vitest files isolated). Research R7 merged (`82857c2`).
-- **Merge train 3** (`Kav1n/train-3` at `9a66952`, worktree `train3`, port 5916; it contains train 2, whose ticket 123
-  failed on WebKit load flakes): P1 stage 1 and slice A (library entry 193.9 → 188.0 KB), B3-fix3 and B3-fix4, the
-  B3s lasso-options E2E, T1 E2E load hardening (review PASS `c42c8d2`), the 60 min Playwright `globalTimeout` and a
-  15 s web-first `expect`. Full CI ticket 132 running (stages 1–6 passed, E2E at 13:42).
-- **Merge train 4** (`Kav1n/train-4` from `9a66952`, worktree `train4`, port 5923, CI ticket 140 in line) takes
-  whichever of B14p, U2, B4, B6, B12's fix and G1 are ready before its slot.
+  CP-11), B5 (`8c0a706`, CP-12), B3s and B3 (merge train 1 `1b34f28`, CP-13), P1 stage 1 and slice A, B3-fix3 and
+  B3-fix4, the B3s lasso-options E2E and T1 (merge trains 2 and 3 `a626251`, CP-14), `d6c083e` (property-test
+  timeouts under load) and `9d186bd` (node Vitest files isolated). Research R7 merged (`82857c2`).
+- **Merge train 4** (`Kav1n/train-4` at `79d612b`, worktree `train4`, port 5923): integration plus B14p. Full CI
+  ticket 140 running since 14:03 UTC.
+- **Merge train 5** (`Kav1n/train-5` from train 4, worktree `train2`, port 5925, CI ticket 145 in line): B14p N2
+  (`d6550ae`), then B4 and B6 if their re-checks pass and U2 if Kavin answers, merged before its slot opens.
 - **Queue policy (13:10, load 25–45 on 8 vCPU):** merge trains are the only full CIs. Feature workers run light
   checks and small targeted heavy runs (coverage of a few directories, a short multi-spec E2E) through
   `scripts/ci-slot.sh`; a train is every feature's merge CI.
-- **Bundle:** the library entry is 188.0 KB gz on `9a66952` (budget 200). The next branches add about 7 KB and B13,
-  the sync train, B10 and B7 would cross 200 KB, so P1 slice B (rulings `cdb84fb`) takes at least 8 KB out first.
-- **Google Drive:** B11 (sync core) fix round on 17 rulings (seed loop in ticket 135), B11w (sign-in, wiring, UI)
-  last fix round, B11v (versions) building; the three merge as one sync train. Kavin's OAuth web client exists
+- **Bundle:** the library entry is 188.0 KB gz on the integration branch (budget 200). The next branches add about
+  7 KB and B13, the sync train, B10 and B7 would cross 200 KB, so P1 slice B (rulings `cdb84fb`) takes at least 8 KB
+  out first.
+- **Google Drive:** B11 (sync core) fix round on 17 rulings, B11w (sign-in, wiring, UI) re-check PASS (`a0c4ece`),
+  B11v (versions) building; the three merge as one sync train. Kavin's OAuth web client exists
   (External, Testing, origin `http://localhost:5878`); the client id stays out of git. SP1a passed on Kavin's laptop
   (06:04 UTC); the secretless PKCE exchange fails, so ADR-0004 §13.1 (token response plus `prompt=none` renewal)
   stays (amendment in §13.3).
@@ -41,15 +41,15 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 | Task | Worker (model, dispatch) | Worktree / port | State |
 |---|---|---|---|
 | B12 gestures | claude-opus-5-5 `ctx_220729017b32`; re-check gemini-4-carbon `ctx_1d215f12fe7f` | `b12-gestures` / 5883 | built (`0c1d1e7`); review FIX NEEDED (2 majors: palm-shield grazing group, cancel replay; `reviews/B12-fix.md`); fix round → re-check → train |
-| B3x Pencil, Study Tape, Zoom Box | gemini-4-neon `ctx_5fc1d472f8dd`; review claude-opus-5-5 `ctx_e002a2fac53b` | `b3x-ink-extras` / 5887 (review 5922) | built (`4b29836`); review running → fix round (merges B12's fix head) → train → B3e |
+| B3x Pencil, Study Tape, Zoom Box | gemini-4-neon `ctx_5fc1d472f8dd`; review claude-opus-5-5 `ctx_e002a2fac53b` | `b3x-ink-extras` / 5887 (review 5922) | built (`4b29836`); review FIX NEEDED (`35b377c`: 2 blockers, 9 majors) → fix round (merges B12's fix head) → re-check → train → B3e |
 | B13 Settings, onboarding, Welcome, themes | gemini-4-neon `ctx_9e50d0dc4e16`; review claude-opus-5-5 `ctx_cb1c708f1bcc` | `b13-settings` / 5892 (review 5924) | built (`af5853e`); review running; merges after B4, B11w and B12's fix |
-| B14p presentation and laser | gemini-4-neon `ctx_63bc376a963f`; review claude-opus-5-5 `ctx_543fc5c1ce22` | `b14p-laser` / 5904 (review 5919) | fix round done (`d3382b6`); confirmation running → train 4 |
-| U2 preset slots | gemini-4-neon `ctx_eaefbe249168`; re-check claude-opus-5-5 `ctx_74161c0835be` | `u2-presets` / 5908 | last round done (`c68444f`); re-check 2 running; Kavin's sheet (Elilarasi item 8) → train 4 |
-| B4 pages | gemini-4-neon `ctx_3ed6be16ed66`; re-check claude-opus-5-5 `ctx_1124c71b7571` | `b4-pages` / 5884 | last round B4-fix2 (`e5ef1e7`); targeted E2E ticket 136 → re-check 2 → train 4 |
-| B6 images | claude-sonnet-5-5 `ctx_6172f13a271b`; re-check gemini-4-carbon `ctx_c0e35918a216` | `b6-images` / 5888 | fix round (2 blockers, 7 majors; `reviews/B6-fix.md`); coverage ticket 138 → re-check → train |
-| B8 audio | gemini-4-carbon `ctx_d30f596e32a2`; review claude-sonnet-5-5 | `b8-audio` / 5890 | building; coverage ticket 139 |
+| B14p presentation and laser | gemini-4-neon `ctx_63bc376a963f`; review claude-opus-5-5 `ctx_543fc5c1ce22` | `b14p-laser` / 5904 (review 5919) | CONFIRMED (`e7f2255`); in train 4 (ticket 140 running); N2 (`ab50e75`) in train 5 |
+| U2 preset slots | gemini-4-neon `ctx_eaefbe249168`; re-check claude-opus-5-5 `ctx_74161c0835be` | `u2-presets` / 5908 | re-check 2 PASS (`04beac9`); Kavin's sheet (Elilarasi item 8) → train 5 |
+| B4 pages | gemini-4-neon `ctx_3ed6be16ed66`; re-check claude-opus-5-5 `ctx_dc0f7bf4202e` | `b4-pages` / 5884 (re-check 5905) | last round done (`e54dae2`; ticket 136 77/78, one known flake); re-check 2 running → train 5 |
+| B6 images | claude-sonnet-5-5 `ctx_6172f13a271b`; re-check gemini-4-carbon `ctx_fa2c1efc5b9a` | `b6-images` / 5888 (re-check 5918) | fix round done (`6de0ee9`; coverage ticket 138 passed); re-check running → train 5 |
+| B8 audio | gemini-4-carbon `ctx_d30f596e32a2`; review claude-sonnet-5-5 | `b8-audio` / 5890 | building |
 | B11 sync core | claude-opus-5-5 `ctx_f577cf05b2cc`; re-check gemini-4-carbon `ctx_987f3b647845` | `b11-drive-sync` / 5874 | fix round (17 rulings); seed loop ticket 135 → re-check (with ruling 17) → sync train |
-| B11w sync UI | claude-opus-5-5 `ctx_7262fd746ec7`; re-check gemini-4-neon `ctx_7a0ddd18b785` | `b11w-sync-ui` / 5878 | last round B11w-fix (`53a9f56` and on) → re-check → sync train after B11 |
+| B11w sync UI | claude-opus-5-5 `ctx_7262fd746ec7`; re-check gemini-4-neon `ctx_9e5646368484` | `b11w-sync-ui` / 5878 | last round done (`1b8a742`); re-check PASS (`a0c4ece`) → sync train after B11 |
 | B11v versions | claude-opus-5-5 `ctx_fa892e01d806`; review gemini-4-carbon | `b11v-versions` / 5894 | building (`bbc07a1`) → review → sync train |
 | B10 search | claude-opus-5-5 `ctx_c2927fb0e25a`; review gemini-4-neon | `b10-search` / 5891 | building (`93d0898`) |
 | B7 PDF | claude-opus-5-5 `ctx_c2eccec4c7df`; review gemini-4-neon | `b7-pdf` / 5889 | building (`149c7fa`) |
@@ -93,15 +93,14 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 
 ## Exact next steps
 
-1. Train 3 (ticket 132) → merge, CP-14, `KNOWN_ISSUES.md`, the T1 review notes (`c42c8d2`) as docs; every branch
-   merges the integration branch.
-2. Train 4 (ticket 140): B14p after its confirmation, U2 after re-check 2 and Kavin's answers (item 8), B4 after
-   re-check 2, B6 after its re-check, B12's fix after its re-check, G1 after Kavin (item 2).
+1. Train 4 (ticket 140, B14p) → merge, CP-15. Train 5 (ticket 145): B14p N2, then B4 after re-check 2, B6 after its
+   re-check, U2 after Kavin's answers (item 8) and G1 after Kavin (item 2) and its ruling 9 wiring.
+2. B12's fix → gemini-4-carbon re-check → a train. The B3x fix round (rulings on review `35b377c`) and B13's fix
+   round merge B12's fix head → re-checks → trains → B3e (5901).
 3. P1 slice B → gemini-4-carbon review → the next train, before B13, the sync train, B10 and B7 merge.
-4. B12's fix → B3x and B13 fix rounds merge it → a train → B3e (5901).
-5. Sync train: B11 (re-check with ruling 17; ADR-0004 §6, §6.1, §9, §10 amendments), B11w (re-check), B11v (review).
-6. B10, B7 and B8 finish → reviews (gemini-4-neon, gemini-4-neon, claude-sonnet-5-5) → trains → feature-complete.
-7. After feature-complete: D4a–D4d with Q1, Q3 and S1; then Q2, V1 Phase B and H1; then the R7 picks C2, C8, C4,
+4. Sync train: B11 (re-check with ruling 17; ADR-0004 §6, §6.1, §9, §10 amendments), B11w (re-check), B11v (review).
+5. B10, B7 and B8 finish → reviews (gemini-4-neon, gemini-4-neon, claude-sonnet-5-5) → trains → feature-complete.
+6. After feature-complete: D4a–D4d with Q1, Q3 and S1; then Q2, V1 Phase B and H1; then the R7 picks C2, C8, C4,
    then C3 with C6 (both need an ADR-0003 §3 amendment). Their specs are drafted from the evening of Dec 8.
 
 ## Blockers / questions for the user (ask only when work reaches them)
