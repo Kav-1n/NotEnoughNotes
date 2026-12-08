@@ -53,6 +53,7 @@ function rig(options: RigOptions = {}) {
     reclassifyAsPalm: vi.fn<PalmHooks['reclassifyAsPalm']>(),
     rollbackCamera: vi.fn<PalmHooks['rollbackCamera']>(),
     releaseAll: vi.fn<NonNullable<PalmHooks['releaseAll']>>(),
+    discard: vi.fn<NonNullable<PalmHooks['discard']>>(),
   };
   let disconnect = (): void => undefined;
   if (options.hooks !== false) {
@@ -380,7 +381,66 @@ describe('[GEST-1] palm shield: rule 3, every touch survives its own window (B12
   });
 });
 
-describe('[GEST-1] palm shield: grazing window property (B12-fix ruling 1)', () => {
+describe('[GEST-1] palm shield: pointercancel on a held touch (B12-fix ruling 2)', () => {
+  it('drops a cancelled held touch at once: no release, no palm, and its emptied group stops its timer', () => {
+    const r = rig();
+    expect(r.touch('down', 1)).toBe('hold');
+    r.clock.advance(20);
+    expect(r.touch('cancel', 1)).toBe('pass');
+    expect(r.hooks.discard.mock.calls).toEqual([[1]]);
+    expect(r.clock.pendingTimers()).toBe(0);
+    r.clock.advance(100);
+    expect(r.hooks.releaseAll).not.toHaveBeenCalled();
+    expect(r.hooks.release).not.toHaveBeenCalled();
+    expect(r.hooks.reject).not.toHaveBeenCalled();
+    expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
+    expect(r.palms).toEqual([]);
+    // Forgotten: the id's later events pass untouched.
+    expect(r.touch('move', 1, { size: 80 })).toBe('pass');
+  });
+
+  it('lets the rest of the group through at the end of their own windows', () => {
+    const r = rig();
+    r.touch('down', 1);
+    r.clock.advance(10);
+    r.touch('down', 2);
+    r.clock.advance(10);
+    r.touch('cancel', 1);
+    expect(r.hooks.discard.mock.calls).toEqual([[1]]);
+    r.clock.advance(39);
+    expect(r.hooks.releaseAll).not.toHaveBeenCalled();
+    r.clock.advance(1);
+    // 60 ms: Touch 2's window is over; the cancelled Touch 1 never comes back.
+    expect(r.hooks.releaseAll.mock.calls).toEqual([[[2]]]);
+    expect(r.palms).toEqual([]);
+  });
+
+  it('forgets a cancelled live touch without calling a hook', () => {
+    const r = rig();
+    liveTouch(r, 1);
+    expect(r.touch('cancel', 1)).toBe('pass');
+    expect(r.hooks.discard).not.toHaveBeenCalled();
+    expect(r.hooks.reject).not.toHaveBeenCalled();
+    expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
+    expect(r.palms).toEqual([]);
+  });
+
+  it('falls back to reject for hooks without discard', () => {
+    const r = rig({ hooks: false });
+    const { release, reject, reclassifyAsPalm, rollbackCamera } = r.hooks;
+    r.shield.connect({ release, reject, reclassifyAsPalm, rollbackCamera });
+    r.touch('down', 1);
+    r.clock.advance(20);
+    r.touch('cancel', 1);
+    expect(reject.mock.calls).toEqual([[1]]);
+    expect(r.palms).toEqual([]);
+    expect(r.clock.pendingTimers()).toBe(0);
+    r.clock.advance(100);
+    expect(release).not.toHaveBeenCalled();
+  });
+});
+
+describe('[GEST-1] palm shield: grazing window property (B12-fix rulings 1 and 2)', () => {
   type Op =
     | {
         readonly kind: 'down' | 'move';
@@ -415,6 +475,8 @@ describe('[GEST-1] palm shield: grazing window property (B12-fix ruling 1)', () 
     const outcomes = new Map<number, string[]>();
     const releases: { readonly id: number; readonly t: number }[] = [];
     const arrivals: number[] = [];
+    /** Touches cancelled while held: none may ever be released (ruling 2). */
+    const cancelled = new Set<number>();
     const slots: (number | null)[] = [null, null, null, null];
     let nextId = 1;
     let penDown = false;
@@ -430,6 +492,9 @@ describe('[GEST-1] palm shield: grazing window property (B12-fix ruling 1)', () 
     });
     r.hooks.reject.mockImplementation((id) => {
       settle(id, 'reject');
+    });
+    r.hooks.discard.mockImplementation((id) => {
+      settle(id, 'discard');
     });
     // 1 ms steps: a timer fires at its own due time, so the recorded release time is exact.
     const step = (ms: number): void => {
@@ -460,6 +525,7 @@ describe('[GEST-1] palm shield: grazing window property (B12-fix ruling 1)', () 
           const id = slots[o.slot] ?? null;
           if (id === null) break;
           slots[o.slot] = null;
+          if (o.kind === 'cancel' && held.has(id)) cancelled.add(id);
           r.touch(o.kind, id);
           break;
         }
@@ -485,14 +551,15 @@ describe('[GEST-1] palm shield: grazing window property (B12-fix ruling 1)', () 
     }
     // Every window still open ends.
     step(200);
-    return { downAt, held, outcomes, releases, arrivals };
+    return { downAt, held, outcomes, releases, arrivals, cancelled };
   }
 
-  it('releases no touch before its own grazingMs, nor one whose window a pen arrival falls in', () => {
+  it('releases no touch before its own grazingMs, nor one whose window a pen arrival falls in, nor a cancelled one', () => {
     fc.assert(
       fc.property(fc.array(op, { minLength: 1, maxLength: 50 }), (ops) => {
-        const { downAt, held, outcomes, releases, arrivals } = play(ops);
+        const { downAt, held, outcomes, releases, arrivals, cancelled } = play(ops);
         for (const { id, t } of releases) {
+          expect(cancelled.has(id), `touch ${String(id)} released after its cancel`).toBe(false);
           const down = downAt.get(id) ?? Number.NaN;
           expect(t - down, `touch ${String(id)} released early`).toBeGreaterThanOrEqual(50);
           expect(
@@ -500,7 +567,7 @@ describe('[GEST-1] palm shield: grazing window property (B12-fix ruling 1)', () 
             `touch ${String(id)} released after a pen arrived in its window`,
           ).toEqual([]);
         }
-        // Every held touch ends exactly once: released, rejected by a pen, or a palm by size.
+        // Every held touch ends exactly once: released, rejected by a pen, a palm by size, or dropped on cancel.
         expect([...held]).toEqual([]);
         for (const [id, list] of outcomes) expect(list, `touch ${String(id)}`).toHaveLength(1);
       }),

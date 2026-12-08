@@ -957,6 +957,9 @@ export function createRouter(options: RouterOptions): Router {
           releaseAll(pointerIds) {
             releaseHeld(pointerIds);
           },
+          discard(pointerId) {
+            discardHeld(pointerId);
+          },
           // endregion B12
         });
 
@@ -1312,6 +1315,19 @@ export function createRouter(options: RouterOptions): Router {
       untrack(id);
     }
     for (let e = shiftEarliest(queues); e !== undefined; e = shiftEarliest(queues)) handle(e, true);
+  }
+
+  /**
+   * A held touch the system cancelled (B12-fix ruling 2): its buffer is dropped with no replay, so it never reaches a
+   * tool, an interceptor or the recogniser; its token is released and the contact forgotten. Not a palm.
+   */
+  function discardHeld(pointerId: number): void {
+    const c = contacts.get(pointerId);
+    if (c?.route !== 'held') return;
+    c.held = null;
+    c.route = 'ignored';
+    tokens.release(pointerId);
+    untrack(pointerId);
   }
 
   /** A `touchstart` whose new touch lands in the shield's Safari-tab edge band. */

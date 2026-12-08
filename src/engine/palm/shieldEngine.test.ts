@@ -300,8 +300,58 @@ describe('[GEST-1] palm shield on a real engine: every touch survives its own wi
     r.touch('up', 1, 80);
     r.at(200);
     expect(r.downs).toEqual([1]);
+    // The wet layer drew it (so `wetFills() === 0` below means no wet ink at all).
+    expect(r.wetFills()).toBeGreaterThan(0);
     expect(r.strokes()).toBe(1);
     expect(r.palms()).toEqual([]);
     await r.destroy();
   });
+});
+
+describe('[GEST-1] palm shield on a real engine: pointercancel on a held touch (B12-fix ruling 2)', () => {
+  type Rig = Awaited<ReturnType<typeof rig>>;
+
+  /** Nothing of the cancelled touch reached a tool, the wet layer, the page, the status or the gesture events. */
+  function expectDropped(r: Rig): void {
+    expect(r.strokes()).toBe(0);
+    expect(r.downs).toEqual([]);
+    expect(r.wetFills()).toBe(0);
+    expect(r.announce).not.toHaveBeenCalledWith('Page unavailable');
+    expect(r.engine.getSnapshot('status').pageUnavailable).toBe(false);
+    // Not a palm (no `palm` event) and no finger-draw tip (it follows `drag1` events).
+    expect(r.events.filter((event) => event.kind === 'palm' || event.kind === 'drag1')).toEqual([]);
+    expect(r.router.liveTokens).toBe(0);
+  }
+
+  it.each([false, true])(
+    'P4b: a touch cancelled at 70 ms of a 100 ms window is dropped, not replayed (unopened page: %s)',
+    async (unopened) => {
+      const r = await rig({ palm: { grazingMs: 100, cancelShortMs: 60 }, unopened });
+      r.touch('down', 1, 0);
+      r.at(30);
+      r.touch('move', 1, 30);
+      r.at(70);
+      // Older than cancelShortMs: a replay would end it as a committed stroke.
+      r.touch('cancel', 1, 70);
+      r.at(110);
+      expectDropped(r);
+      r.at(400);
+      expectDropped(r);
+      await r.destroy();
+    },
+  );
+
+  it.each([false, true])(
+    'a cancel stamped 82 ms that beats a late grazing timer is dropped (default config, unopened page: %s)',
+    async (unopened) => {
+      const r = await rig({ unopened });
+      r.touch('down', 1, 0);
+      r.at(40);
+      // A busy main thread: the 50 ms timer has not run yet when the cancel, stamped past cancelShortMs (80), arrives.
+      r.touch('cancel', 1, 82);
+      r.at(400);
+      expectDropped(r);
+      await r.destroy();
+    },
+  );
 });

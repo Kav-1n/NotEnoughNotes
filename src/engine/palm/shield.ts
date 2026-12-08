@@ -14,7 +14,9 @@
  *    touches started less than `penArrivalMs` ago is rolled back (eased over `penArrivalRollbackEaseMs` after a hover,
  *    instant on pen-down so a live stroke never runs under a moving camera, instant under reduced motion).
  * 5–6. **`pointercancel`** (`cancelShortMs`, `cornerPt`) — the router's `endByCancel` applies them to every tool
- *    contact, 1-finger draw strokes included (`E2`).
+ *    contact, 1-finger draw strokes included (`E2`). A touch cancelled while still held never reaches a tool, an
+ *    interceptor or the recogniser: it leaves its group and is dropped at once (`PalmHooks.discard`), with no `palm`
+ *    event (B12-fix ruling 2).
  * 7. **Safari-tab edge guard** — when not standalone, a touch within `edgeGuardPt` of the left or right window edge is
  *    palm (the router's B12 touch guard `preventDefault()`s its `touchstart`).
  * 8. **Draw-mode handover** — the router's B12 `handover` (the provisional stroke or claim is cancelled with reason
@@ -404,6 +406,22 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     else touches.delete(id);
   }
 
+  /** The system cancelled the touch: a held one is dropped with its buffer, never replayed, and is not a palm. */
+  function touchCancel(e: PalmContactEvent): void {
+    const id = e.pointerId;
+    palms.delete(id);
+    forgetClaimId(id);
+    const k = touches.get(id);
+    if (k === undefined) return;
+    touches.delete(id);
+    if (k.state !== 'held') return;
+    dropFromGroup(id);
+    const h = hooks;
+    if (h === null) return;
+    if (h.discard !== undefined) h.discard(id);
+    else h.reject(id);
+  }
+
   function cancelGroups(): void {
     for (const g of groups) g.cancel();
     groups.clear();
@@ -431,8 +449,10 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
         case 'move':
           return touchMove(e, cfg);
         case 'up':
-        case 'cancel':
           touchEnd(e);
+          return 'pass';
+        case 'cancel':
+          touchCancel(e);
           return 'pass';
         case 'hover':
           return 'pass';
