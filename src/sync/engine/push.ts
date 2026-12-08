@@ -261,6 +261,13 @@ export async function pushDoc(ctx: Ctx, docId: string, gate?: WriteGate): Promis
     });
   });
   ctx.step('push:confirmed');
+  if (resumed) {
+    // The resumed payload predates every later edit, and edits made while no cycle could run (a
+    // crash, missing permission, a closed gate) trigger nothing more: push them in this pass
+    // instead of after the next poll. One level deep at most: `pending` was just cleared.
+    const next = await pushDoc(ctx, docId, gate);
+    return next === 'deferred' ? 'deferred' : 'confirmed';
+  }
   return 'confirmed';
 }
 
