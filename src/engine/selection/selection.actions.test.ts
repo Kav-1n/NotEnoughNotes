@@ -154,7 +154,7 @@ function setup() {
   };
   const setFilters = (f: { ink: boolean; text: boolean; images: boolean }) => {
     device.lassoFilters = f;
-    deviceSubs.forEach((cb) => cb());
+    deviceSubs.forEach((cb) => { cb(); });
   };
   const doc = Object.assign(new EventTarget(), {
     defaultView: null,

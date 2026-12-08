@@ -190,7 +190,7 @@ export function clipboardActions(d: Deps): Action<never>[] {
     id: 'selection.moveToPage',
     group: 'edit',
     title: s.moveToPageLabel,
-    enabled: () => has() && writable(),
+    enabled: () => has() && writable() && ctx.pages.list().length > 1,
     run: async (_a, args) => {
       await moveSelectionToPage(env, ctrl, args.pageId, null, s, announce);
     },

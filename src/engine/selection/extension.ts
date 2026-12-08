@@ -44,6 +44,27 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
   };
   syncFilters();
   const offDevice = ctx.device.subscribe(syncFilters);
+  // Ruling 8: the selection belongs to one page and to a writable notebook.
+  let wasReadOnly = env.status.readOnly();
+  let lastPage = ctx.pages.currentId();
+  const dropSelection = (): void => {
+    ctrl.cancelActive();
+    ctrl.api.clear();
+  };
+  const checkClear = (): void => {
+    const ro = env.status.readOnly();
+    const page = ctx.pages.currentId();
+    const selPage = ctrl.api.get().pageId;
+    const enteredReadOnly = ro && !wasReadOnly;
+    const moved = page !== lastPage && selPage !== null && page !== selPage;
+    wasReadOnly = ro;
+    lastPage = page;
+    if (enteredReadOnly || moved) {
+      dropSelection();
+    }
+  };
+  const offStatus = ctx.engine.subscribe('status', checkClear);
+  const offPage = ctx.engine.subscribe('page', checkClear);
   const writable = (): boolean => !env.status.readOnly() && !ctx.history.busy;
   const has = (): boolean => !ctrl.api.get().empty;
   const doc = ctx.overlay.element.ownerDocument;
@@ -228,6 +249,8 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
     destroy() {
       nudger.destroy();
       offDevice();
+      offStatus();
+      offPage();
       offSel();
       offClip();
       for (const off of offs) {

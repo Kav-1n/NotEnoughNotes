@@ -7,7 +7,6 @@ import type { IdFactory } from '@/lib/ids';
 import type { Unsubscribe } from '@/lib/pure/geometry';
 import type { Hlc, ModelContext, NotebookHistory } from '@/model';
 import type { ActionRegistry } from '../actions/types';
-import type { InstallStatus } from '../tools';
 import type {
   CameraApi,
   EngineStrings,
@@ -29,6 +28,11 @@ import { selectAtPoint } from './tap';
 export { selectionExtension } from './extension';
 export { lassoToolFactory } from './lasso';
 export { transformMeasureFixture } from './transform';
+
+/** The slice of the install status the selection reads. */
+interface InstallStatus {
+  readonly readOnly: () => boolean;
+}
 
 export interface SelectionEnv {
   readonly tools: EngineToolRegistry;
@@ -78,7 +82,7 @@ export function createSelection(env: SelectionEnv): SelectionInstall {
   const onTap = (p: ToolPointer): void => {
     selectAtPoint(env, ctrl, { pageId: p.pageId, at: p.at }, p.pointerType, {
       screen: 'editor',
-      source: 'gesture',
+      source: p.pointerType === 'pen' ? 'pencil' : 'gesture',
       point: p.client,
     });
   };
