@@ -10,6 +10,7 @@ out/
 coverage/
 .vite/
 *.tsbuildinfo
+.eslintcache
 
 # Test artifacts
 test-results/
