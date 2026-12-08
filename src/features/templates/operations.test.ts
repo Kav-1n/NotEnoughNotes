@@ -604,7 +604,8 @@ describe('[PAGE-2][HIST-1] 12 actions, positional insert, duplicate, reorder & s
         template: { kind: 'dot', spacing: 'narrow' },
         size: { w: 612, h: 792 },
       });
-      expect(h.services.prefs.accessor.get('defaults')).toBeTruthy();
+      expect(h.nb.meta()?.defaults.size).toEqual({ w: 612, h: 792 });
+      expect(h.services.prefs.accessor.get('defaults')).toBeNull();
 
       // PDF template importer seam registration & unsubscribe
       let pdfEvents = 0;
@@ -872,6 +873,98 @@ describe('D5: custom template asset registered in nb.assets before PageEntry.tem
         },
       });
       expect(order).toEqual(['registerAsset', 'pages.update']);
+    } finally {
+      await h.cleanup();
+    }
+  });
+});
+
+describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, multi-duplicate order, split LWW margin', () => {
+  it('P9: New page default writes nb.meta.defaults via setDefaults, leaves prefs.defaults untouched, and toast Undo restores previous defaults', async () => {
+    const h = await setupHarness();
+    const { setActiveTemplatesRuntime } = await import('./runtime');
+    let lastUndo: (() => void) | null = null;
+    setActiveTemplatesRuntime({
+      device: h.services.device,
+      blobStore: h.services.blobStore,
+      ids: h.services.ids,
+      clock: h.services.clock,
+      onToast: (opts) => {
+        if (opts.action) lastUndo = opts.action.run;
+      },
+    });
+    try {
+      const prefsBefore = h.services.prefs.accessor.get('defaults');
+      const applied = applyPaperAndTemplate(h.ctx, {
+        scope: 'default',
+        paper: 'ivory',
+        template: { kind: 'grid', spacing: 'college', showMargin: false, lineTint: 'default' },
+      });
+      expect(applied).toBe(true);
+      expect(h.services.prefs.accessor.get('defaults')).toEqual(prefsBefore);
+
+      // Inserting a new page uses the updated notebook defaults
+      await h.actions.invoke('page.insertAfter', { screen: 'editor', source: 'menu' });
+      const created = h.nb.pages.list()[1];
+      expect(created?.paper).toBe('ivory');
+      expect((created?.template as { kind?: string })?.kind).toBe('grid');
+
+      // Toast Undo restores previous defaults
+      expect(lastUndo).not.toBeNull();
+      lastUndo?.();
+      expect(h.nb.meta()?.defaults.paper).toBe('white');
+      expect((h.nb.meta()?.defaults.template as { kind?: string })?.kind).toBe('lined');
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  it('Nit 22: clampBookmarkLabel never splits a UTF-16 surrogate pair at 120 units', async () => {
+    const { clampBookmarkLabel } = await import('./operations');
+    // 119 ASCII chars + 1 emoji (2 UTF-16 code units = 121 total) -> drops the emoji cleanly (119 units, no lone high surrogate)
+    const raw = `${'a'.repeat(119)}😀`;
+    const clamped = clampBookmarkLabel(raw);
+    expect(clamped).toBe('a'.repeat(119));
+    expect(clamped.length).toBe(119);
+  });
+
+  it('Nit 23: duplicating multiple selected pages places each copy immediately after its own source', async () => {
+    const h = await setupHarness();
+    try {
+      const p3 = h.nb.pages.create({}, 'local');
+      // Pages are [p1, p2, p3]; duplicate p1 and p3 -> [p1, copy(p1), p2, p3, copy(p3)]
+      await h.actions.invoke(
+        'page.duplicate',
+        { screen: 'editor', source: 'menu' },
+        { pageIds: [h.p1.id, p3.id] },
+      );
+      const ids = h.nb.pages.list().map((p) => p.id);
+      expect(ids).toHaveLength(5);
+      expect(ids[0]).toBe(h.p1.id);
+      expect(ids[2]).toBe(h.p2.id);
+      expect(ids[3]).toBe(p3.id);
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  it('Nit 24: expanding right margin on split LWW state reuses finite baseWidthPt instead of widening 2.25x', async () => {
+    const h = await setupHarness();
+    try {
+      // Simulate split LWW: template has baseWidthPt=600 & marginRight50=true, but size.w=800 (fails 0.5pt guard)
+      h.nb.pages.update(
+        h.p1.id,
+        {
+          size: { w: 800, h: 841.89 },
+          template: { kind: 'lined', baseWidthPt: 600, marginRight50: true },
+        },
+        'local',
+      );
+      const ctrl = templatesControllerOf(h.engine);
+      if (!ctrl) throw new Error('expected controller');
+      await toggleRightMargin(h.ctx, { docStore: h.services.docStore }, ctrl, h.p1.id);
+      const updated = h.nb.pages.get(h.p1.id);
+      expect(updated?.size.w).toBe(900); // 600 * 1.5, NOT 800 * 1.5 = 1200
     } finally {
       await h.cleanup();
     }

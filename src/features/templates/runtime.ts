@@ -2,11 +2,21 @@ import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { Unsubscribe } from '@/lib/pure/geometry';
 import type { BlobStore } from '@/storage';
+import type { StringKey, StringKeyWithoutParams } from '@/ui/strings';
 import type { CustomTemplateDeviceStore } from './custom';
 import type { TemplatesExtensionDevice } from './extension';
 import type { ThumbnailService } from './thumbnails';
 
 export type TemplatesDeviceLike = CustomTemplateDeviceStore & TemplatesExtensionDevice;
+
+export interface TemplatesToastOptions {
+  readonly key: StringKey;
+  readonly params?: Readonly<Record<string, string | number>>;
+  readonly tone?: 'neutral' | 'success' | 'warning' | 'danger';
+  readonly action?: { readonly key: StringKeyWithoutParams; readonly run: () => void };
+}
+
+export type TemplatesToastFn = (options: TemplatesToastOptions) => void;
 
 export interface ActiveTemplatesRuntime {
   readonly thumbnails: ThumbnailService | null;
@@ -14,6 +24,7 @@ export interface ActiveTemplatesRuntime {
   readonly blobStore: BlobStore | null;
   readonly ids: IdFactory | null;
   readonly clock: Clock | null;
+  readonly onToast: TemplatesToastFn | null;
 }
 
 let activeThumbnailService: ThumbnailService | null = null;
@@ -25,6 +36,7 @@ let activeDevice: TemplatesDeviceLike | null = null;
 let activeBlobStore: BlobStore | null = null;
 let activeIds: IdFactory | null = null;
 let activeClock: Clock | null = null;
+let activeOnToast: TemplatesToastFn | null = null;
 
 const serviceListeners = new Set<() => void>();
 
@@ -50,6 +62,7 @@ export function getActiveTemplatesRuntime(): ActiveTemplatesRuntime {
     blobStore: activeBlobStore,
     ids: activeIds,
     clock: activeClock,
+    onToast: activeOnToast,
   };
 }
 
@@ -58,11 +71,15 @@ export function setActiveTemplatesRuntime(rt: {
   readonly blobStore: BlobStore;
   readonly ids: IdFactory;
   readonly clock: Clock;
+  readonly onToast?: TemplatesToastFn;
 }): void {
   activeDevice = rt.device;
   activeBlobStore = rt.blobStore;
   activeIds = rt.ids;
   activeClock = rt.clock;
+  if (rt.onToast !== undefined) {
+    activeOnToast = rt.onToast;
+  }
 }
 
 export function setActiveThumbnailService(service: ThumbnailService | null): void {
@@ -136,4 +153,5 @@ export function clearActiveTemplatesRuntime(match: {
   if (match.blobStore && activeBlobStore === match.blobStore) activeBlobStore = null;
   if (match.ids && activeIds === match.ids) activeIds = null;
   if (match.clock && activeClock === match.clock) activeClock = null;
+  if (match.device) activeOnToast = null;
 }

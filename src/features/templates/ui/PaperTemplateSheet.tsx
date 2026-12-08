@@ -1,7 +1,7 @@
 import { useRef, useState, useSyncExternalStore, type ChangeEvent, type JSX } from 'react';
 import { PAPER_TOKENS, type PaperId } from '@/design/tokens';
 import type { EngineExtensionContext } from '@/engine';
-import { Sheet } from '@/ui/overlays';
+import { Dialog, Sheet } from '@/ui/overlays';
 import { PaperPreview, type PaperTemplateId } from '@/ui/paper';
 import { Button, IconButton, SegmentedControl, Stepper, TextField } from '@/ui/primitives';
 import { Switch } from '@/ui/primitives/Switch';
@@ -15,7 +15,7 @@ import {
   type CustomTemplateRecord,
 } from '../custom';
 import { getActiveTemplatesRuntime } from '../runtime';
-import { applyPaperAndTemplate, type ApplyScope } from '../operations';
+import { applyPaperAndTemplate, hasPageSizeOverflow, type ApplyScope } from '../operations';
 import { PAPER_IDS, PAPER_LABEL_KEYS, resolvePaperId } from '../paper';
 import {
   PROCEDURAL_TEMPLATE_IDS,
@@ -31,6 +31,7 @@ import {
   getPageMarginGeometry,
   ptToUnit,
   resolvePageSize,
+  unitToPt,
   validateCustomPageSize,
   type Orientation,
   type PageSizePresetId,
@@ -133,8 +134,41 @@ export function PaperTemplateSheet({
   const [customW, setCustomW] = useState<string>(() => String(Math.round(baseSize.w)));
   const [customH, setCustomH] = useState<string>(() => String(Math.round(baseSize.h)));
   const [sizeError, setSizeError] = useState<string | null>(null);
+  const [pendingShrinkSize, setPendingShrinkSize] = useState<PageSizePt | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [customName, setCustomName] = useState<string>('');
+
+  const syncControlsFromSource = (nextScope: ApplyScope): void => {
+    const nbDefaults = ctx.pages.notebook()?.meta()?.defaults;
+    const srcPaper =
+      nextScope === 'default'
+        ? resolvePaperId(nbDefaults?.paper)
+        : resolvePaperId(targetPage?.paper);
+    const srcSpec =
+      nextScope === 'default'
+        ? parseTemplateSpec(nbDefaults?.template)
+        : parseTemplateSpec(targetPage?.template);
+    const srcSize: PageSizePt =
+      nextScope === 'default' && nbDefaults?.size ? nbDefaults.size : baseSize;
+    const srcDetected = detectPageSizePreset(srcSize);
+
+    setPaper(srcPaper);
+    setTemplateTab(srcSpec.kind === 'custom' ? 'custom' : 'procedural');
+    if (srcSpec.kind === 'custom') {
+      setSelectedCustomId(srcSpec.customId);
+    } else {
+      setProcKind(srcSpec.kind);
+      setSpacing(srcSpec.spacing ?? 'college');
+      setShowMargin(srcSpec.showMargin ?? true);
+      setLineTint(srcSpec.lineTint ?? 'default');
+      setSelectedCustomId(null);
+    }
+    setSizePreset(srcDetected.preset);
+    setOrientation(srcDetected.orientation);
+    setCustomW(String(Math.round(ptToUnit(srcSize.w, unit) * 100) / 100));
+    setCustomH(String(Math.round(ptToUnit(srcSize.h, unit) * 100) / 100));
+    setSizeError(null);
+  };
 
   if (!open) return null;
 
@@ -197,14 +231,35 @@ export function PaperTemplateSheet({
     applyNow({ template: buildSpec({ spacing: next }) });
   };
 
+  const applySizeWithShrinkCheck = (nextSize: PageSizePt): void => {
+    if (
+      scope !== 'default' &&
+      targetPage &&
+      (nextSize.w < baseSize.w - 0.5 || nextSize.h < baseSize.h - 0.5)
+    ) {
+      const openAccessor = ctx.pages.page(targetPage.id);
+      if (openAccessor) {
+        void hasPageSizeOverflow(openAccessor, nextSize).then((overflow) => {
+          if (overflow) {
+            setPendingShrinkSize(nextSize);
+          } else {
+            applyNow({ size: nextSize });
+          }
+        });
+        return;
+      }
+    }
+    applyNow({ size: nextSize });
+  };
+
   const handleSizePill = (id: PageSizePresetId): void => {
     setSizePreset(id);
     setSizeError(null);
     if (id !== 'custom') {
       const resolved = resolvePageSize(id, orientation);
-      setCustomW(String(Math.round(ptToUnit(resolved.w, unit))));
-      setCustomH(String(Math.round(ptToUnit(resolved.h, unit))));
-      applyNow({ size: resolved });
+      setCustomW(String(Math.round(ptToUnit(resolved.w, unit) * 100) / 100));
+      setCustomH(String(Math.round(ptToUnit(resolved.h, unit) * 100) / 100));
+      applySizeWithShrinkCheck(resolved);
     }
   };
 
@@ -212,7 +267,7 @@ export function PaperTemplateSheet({
     setOrientation(next);
     if (sizePreset !== 'custom') {
       const resolved = resolvePageSize(sizePreset, next);
-      applyNow({ size: resolved });
+      applySizeWithShrinkCheck(resolved);
     } else {
       const wNum = Number.parseFloat(customW);
       const hNum = Number.parseFloat(customH);
@@ -224,24 +279,24 @@ export function PaperTemplateSheet({
         const check = validateCustomPageSize({ width: swappedW, height: swappedH, unit });
         if (check.ok) {
           setSizeError(null);
-          applyNow({ size: check.size });
+          applySizeWithShrinkCheck(check.size);
         }
       }
     }
   };
 
-  const applyCustomDimensions = (wStr: string, hStr: string, nextUnit: PageUnit): void => {
+  const commitCustomDimensions = (wStr: string, hStr: string, activeUnit: PageUnit): void => {
     const check = validateCustomPageSize({
       width: Number.parseFloat(wStr),
       height: Number.parseFloat(hStr),
-      unit: nextUnit,
+      unit: activeUnit,
     });
     if (!check.ok) {
       setSizeError(t(check.errorKey));
       return;
     }
     setSizeError(null);
-    applyNow({ size: check.size });
+    applySizeWithShrinkCheck(check.size);
   };
 
   const handleFileImport = async (ev: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -312,7 +367,10 @@ export function PaperTemplateSheet({
           <SegmentedControl
             label={t('pages.applyScopeLabel')}
             value={scope}
-            onChange={setScope}
+            onChange={(nextScope) => {
+              setScope(nextScope);
+              syncControlsFromSource(nextScope);
+            }}
             options={[
               { value: 'current', label: t('pages.applyCurrent') },
               { value: 'all', label: t('pages.applyAll') },
@@ -513,7 +571,20 @@ export function PaperTemplateSheet({
                         label={t('pages.deleteCustomTemplate')}
                         onClick={() => {
                           if (device) {
-                            void deleteCustomTemplate(rec.id, device);
+                            const removed = rec;
+                            const prevList = device.get('pages.customTemplates');
+                            void deleteCustomTemplate(rec.id, device).then(() => {
+                              runtime.onToast?.({
+                                key: 'pages.customTemplateRemoved',
+                                params: { name: removed.name },
+                                action: {
+                                  key: 'editor.undo',
+                                  run: () => {
+                                    void device.set('pages.customTemplates', prevList);
+                                  },
+                                },
+                              });
+                            });
                           }
                         }}
                       />
@@ -572,7 +643,20 @@ export function PaperTemplateSheet({
                     onChange={(ev) => {
                       const val = ev.currentTarget.value;
                       setCustomW(val);
-                      applyCustomDimensions(val, customH, unit);
+                      const check = validateCustomPageSize({
+                        width: Number.parseFloat(val),
+                        height: Number.parseFloat(customH),
+                        unit,
+                      });
+                      setSizeError(check.ok ? null : t(check.errorKey));
+                    }}
+                    onBlur={() => {
+                      commitCustomDimensions(customW, customH, unit);
+                    }}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'Enter') {
+                        commitCustomDimensions(customW, customH, unit);
+                      }
                     }}
                   />
                   <TextField
@@ -582,15 +666,38 @@ export function PaperTemplateSheet({
                     onChange={(ev) => {
                       const val = ev.currentTarget.value;
                       setCustomH(val);
-                      applyCustomDimensions(customW, val, unit);
+                      const check = validateCustomPageSize({
+                        width: Number.parseFloat(customW),
+                        height: Number.parseFloat(val),
+                        unit,
+                      });
+                      setSizeError(check.ok ? null : t(check.errorKey));
+                    }}
+                    onBlur={() => {
+                      commitCustomDimensions(customW, customH, unit);
+                    }}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'Enter') {
+                        commitCustomDimensions(customW, customH, unit);
+                      }
                     }}
                   />
                   <SegmentedControl
                     label={t('pageSize.unitLabel')}
                     value={unit}
                     onChange={(nextUnit) => {
+                      // Minor 13: unit switch converts shown values and never resizes the page.
+                      const wNum = Number.parseFloat(customW);
+                      const hNum = Number.parseFloat(customH);
+                      if (Number.isFinite(wNum)) {
+                        const convertedW = ptToUnit(unitToPt(wNum, unit), nextUnit);
+                        setCustomW(String(Math.round(convertedW * 100) / 100));
+                      }
+                      if (Number.isFinite(hNum)) {
+                        const convertedH = ptToUnit(unitToPt(hNum, unit), nextUnit);
+                        setCustomH(String(Math.round(convertedH * 100) / 100));
+                      }
                       setUnit(nextUnit);
-                      applyCustomDimensions(customW, customH, nextUnit);
                     }}
                     options={[
                       { value: 'pt', label: t('pageSize.unitPt') },
@@ -646,6 +753,31 @@ export function PaperTemplateSheet({
           </div>
         </section>
       </div>
+      <Dialog
+        open={pendingShrinkSize !== null}
+        onClose={() => {
+          setPendingShrinkSize(null);
+        }}
+        role="alertdialog"
+        title={t('pages.pageSizeShrinkTitle')}
+        body={t('pages.pageSizeShrinkBody')}
+        primary={{
+          label: t('pages.pageSizeShrinkConfirm'),
+          variant: 'dangerSolid',
+          onPress: () => {
+            if (pendingShrinkSize) {
+              applyNow({ size: pendingShrinkSize });
+            }
+            setPendingShrinkSize(null);
+          },
+        }}
+        secondary={{
+          label: t('common.cancel'),
+          onPress: () => {
+            setPendingShrinkSize(null);
+          },
+        }}
+      />
     </Sheet>
   );
 }

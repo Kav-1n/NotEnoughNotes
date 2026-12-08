@@ -33,6 +33,9 @@ export function installEditor(services: AppServices): () => void {
       onNotifyError: (key) => {
         showToast({ key, tone: 'danger' });
       },
+      onToast: (opts) => {
+        showToast(opts as Parameters<typeof showToast>[0]);
+      },
     }),
     registerSlotFill('editor.pageIndicator', {
       id: 'b4.pageIndicator',

@@ -12,13 +12,16 @@ import {
   type PageEntry,
 } from '@/model';
 import type { DocStore } from '@/storage';
-import { t, type StringKeyWithoutParams } from '@/ui/strings';
+import { formatNumber, t, type StringKeyWithoutParams } from '@/ui/strings';
+import { paperLabelKey, resolvePaperId } from './paper';
 import {
   DEFAULT_PROCEDURAL_SPEC,
+  TEMPLATE_LABEL_KEYS,
   parseTemplateSpec,
   withTemplate,
   type TemplateSpec,
 } from './procedural';
+import { getActiveTemplatesRuntime } from './runtime';
 import { getPageMarginGeometry, type PageSizePt } from './sizes';
 import type { TemplatesController } from './state';
 
@@ -123,6 +126,23 @@ function buildFallbackCloneInput(item: ItemRecord, newId: string): CreateItemInp
     };
   }
   if (item.kind === 'text' && 'autoWidth' in item) {
+    const rawContent = 'content' in item ? item.content : undefined;
+    if (rawContent !== undefined) {
+      if (typeof rawContent.clone !== 'function') {
+        throw new Error('Cannot clone text item content without ItemKind.prepareClone');
+      }
+      const cloned = rawContent.clone();
+      return {
+        id: newId,
+        kind: 'text',
+        frame: { ...item.frame },
+        z: item.z,
+        content: cloned,
+        style: item.style,
+        autoWidth: item.autoWidth,
+        ...(extra ? { extra } : {}),
+      };
+    }
     return {
       id: newId,
       kind: 'text',
@@ -232,12 +252,11 @@ export async function duplicatePages(
       detachHandles.push(ctx.history.attach(targetDocId, doc));
     }
 
-    const lastSource = sources[sources.length - 1];
-    const lastIdx = lastSource ? live.findIndex((p) => p.id === lastSource.id) : live.length - 1;
-    let prevOrder: string | null = live[lastIdx]?.order ?? null;
-    const nextOrder: string | null =
-      lastIdx >= 0 && lastIdx + 1 < live.length ? (live[lastIdx + 1]?.order ?? null) : null;
+    // Re-read the live page list after awaits (Minor 9) and place each copy after its own source (Nit 23).
+    const liveNow = ctx.pages.list();
+    if (isReadOnly(ctx)) return null;
 
+    const lastSource = sources[sources.length - 1];
     const meta = currentMeta(ctx, lastSource?.id ?? ctx.pages.currentId());
     const createdPages = ctx.history.run(t('pages.duplicatePage'), meta, () => {
       const created: PageEntry[] = [];
@@ -245,8 +264,14 @@ export async function duplicatePages(
         const plan = prepared[i];
         const targetEntry = openedTargets[i];
         if (!plan || !targetEntry) continue;
+        const srcIdx = liveNow.findIndex((p) => p.id === plan.source.id);
+        const prevOrder: string | null =
+          srcIdx >= 0
+            ? (liveNow[srcIdx]?.order ?? null)
+            : (liveNow[liveNow.length - 1]?.order ?? null);
+        const nextOrder: string | null =
+          srcIdx >= 0 && srcIdx + 1 < liveNow.length ? (liveNow[srcIdx + 1]?.order ?? null) : null;
         const order = orderBetween(prevOrder, nextOrder);
-        prevOrder = order;
 
         const entry = nb.pages.create(
           {
@@ -288,7 +313,10 @@ export async function duplicatePages(
     }
     return createdPages;
   } finally {
-    // Keep attached docs alive until released; NotebookHistory pins docs with undo entries automatically.
+    // Release history attach handles (Minor 9); NotebookHistory keeps docs with active undo entries pinned.
+    for (const detach of detachHandles) {
+      detach();
+    }
     for (const target of openedTargets) {
       deps.docStore.release(target.docId);
     }
@@ -336,9 +364,16 @@ export function reorderPage(
   const fromNum = fromIdx + 1;
   if (beforePageId !== null) {
     const toOriginalIdx = live.findIndex((p) => p.id === beforePageId);
-    ctx.announce(t('pages.movedBefore', { from: String(fromNum), to: String(toOriginalIdx + 1) }));
+    ctx.announce(
+      t('pages.movedBefore', {
+        from: formatNumber(fromNum),
+        to: formatNumber(toOriginalIdx + 1),
+      }),
+    );
   } else {
-    ctx.announce(t('pages.movedAfter', { from: String(fromNum), to: String(live.length) }));
+    ctx.announce(
+      t('pages.movedAfter', { from: formatNumber(fromNum), to: formatNumber(live.length) }),
+    );
   }
   return true;
 }
@@ -374,7 +409,7 @@ export function movePageRelative(
   ctx.history.run(t('pages.moveDown'), meta, () => {
     nb.pages.move(pageId, newOrder, 'local');
   });
-  ctx.announce(t('pages.movedAfter', { from: String(idx + 1), to: String(idx + 2) }));
+  ctx.announce(t('pages.movedAfter', { from: formatNumber(idx + 1), to: formatNumber(idx + 2) }));
   return true;
 }
 
@@ -403,8 +438,8 @@ export function applyPaperAndTemplate(
   const targetPageId = options.pageId ?? ctx.pages.currentId();
   const meta = currentMeta(ctx, targetPageId);
 
-  ctx.history.run(t('editor.paperTemplate'), meta, () => {
-    // D5: register custom template asset in nb.assets before any page references its blob hash.
+  if (options.scope === 'default') {
+    // D5: register custom template asset in nb.assets before defaults reference its blob hash.
     if (options.template?.kind === 'custom') {
       nb.registerAsset(
         {
@@ -417,32 +452,56 @@ export function applyPaperAndTemplate(
       );
     }
 
-    if (options.scope === 'default') {
-      const currentDefaults = nb.meta()?.defaults ?? {
-        size: DEFAULT_PAGE_SIZE,
-        template: DEFAULT_PROCEDURAL_SPEC,
-        paper: 'white',
-      };
-      const rawPrefs = ctx.prefs.get('defaults');
-      const prefsObj =
-        typeof rawPrefs === 'object' && rawPrefs !== null
-          ? (rawPrefs as Record<string, unknown>)
-          : {};
-      const baseTemplate = prefsObj.template ?? currentDefaults.template;
-      const nextTemplate = options.template
-        ? withTemplate({ template: baseTemplate }, options.template)
-        : baseTemplate;
-      ctx.prefs.set(
-        'defaults',
+    const prevDefaults = nb.meta()?.defaults ?? {
+      size: DEFAULT_PAGE_SIZE,
+      template: DEFAULT_PROCEDURAL_SPEC,
+      paper: 'white',
+    };
+    const nextTemplate = options.template
+      ? withTemplate({ template: prevDefaults.template }, options.template)
+      : prevDefaults.template;
+    const nextDefaults = nb.setDefaults(
+      {
+        ...(options.size !== undefined ? { size: options.size } : {}),
+        template: nextTemplate,
+        ...(options.paper !== undefined ? { paper: options.paper } : {}),
+      },
+      'local',
+    );
+
+    const parsedNext = parseTemplateSpec(nextDefaults.template);
+    const templateLabel =
+      parsedNext.kind === 'custom'
+        ? parsedNext.name || t('pages.tabCustom')
+        : t(TEMPLATE_LABEL_KEYS[parsedNext.kind]);
+    const paperLabel = t(paperLabelKey(resolvePaperId(nextDefaults.paper)));
+
+    ctx.announce(t('pages.defaultUpdated', { template: templateLabel, paper: paperLabel }));
+    getActiveTemplatesRuntime().onToast?.({
+      key: 'pages.defaultUpdated',
+      params: { template: templateLabel, paper: paperLabel },
+      action: {
+        key: 'editor.undo',
+        run: () => {
+          nb.setDefaults(prevDefaults, 'local');
+        },
+      },
+    });
+    return true;
+  }
+
+  ctx.history.run(t('editor.paperTemplate'), meta, () => {
+    // D5: register custom template asset in nb.assets before any page references its blob hash.
+    if (options.template?.kind === 'custom') {
+      nb.registerAsset(
         {
-          ...prefsObj,
-          size: options.size ?? prefsObj.size ?? currentDefaults.size,
-          template: nextTemplate,
-          paper: options.paper ?? prefsObj.paper ?? currentDefaults.paper,
+          sha256: options.template.blob,
+          kind: 'template',
+          mime: options.template.mime,
+          bytes: options.template.bytes,
         },
         'local',
       );
-      return;
     }
 
     const targets: readonly PageEntry[] =
@@ -529,6 +588,44 @@ export async function hasMarginOverflow(
 }
 
 /**
+ * Checks whether any stroke or live item on `accessor` extends past `targetSize` (Nit 35).
+ */
+export async function hasPageSizeOverflow(
+  accessor: PageAccessor,
+  targetSize: PageSizePt,
+): Promise<boolean> {
+  const strokeIds = accessor.strokeIds();
+  if (strokeIds.length > 0) {
+    const { decodeStroke, strokeBounds } = await import('@/ink');
+    for (const strokeId of strokeIds) {
+      const bytes = accessor.stroke(strokeId);
+      if (!bytes) continue;
+      const decoded = decodeStroke(bytes);
+      if (!decoded.ok) continue;
+      const bounds = strokeBounds(decoded.stroke);
+      if (bounds.x + bounds.w > targetSize.w || bounds.y + bounds.h > targetSize.h) {
+        return true;
+      }
+    }
+  }
+  for (const item of accessor.items()) {
+    const { x, y, w, h, rot } = item.frame;
+    if (rot === 0) {
+      if (x + w > targetSize.w || y + h > targetSize.h) return true;
+    } else {
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+      const cos = Math.abs(Math.cos(rot));
+      const sin = Math.abs(Math.sin(rot));
+      const halfW = (w * cos + h * sin) / 2;
+      const halfH = (w * sin + h * cos) / 2;
+      if (cx + halfW > targetSize.w || cy + halfH > targetSize.h) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Toggles the `+50%` right margin on `pageId` (PAGE-5, N6).
  * Turning off checks for strokes/items in the margin area and opens the confirmation dialog unless `force: true`.
  */
@@ -549,7 +646,11 @@ export async function toggleRightMargin(
   const spec = parseTemplateSpec(page.template);
 
   if (!geom.active) {
-    const baseWidthPt = page.size.w;
+    // Nit 24: on a split LWW state where baseWidthPt is already recorded, reuse it so width is never widened 2.25x.
+    const baseWidthPt =
+      spec.baseWidthPt !== undefined && Number.isFinite(spec.baseWidthPt) && spec.baseWidthPt > 0
+        ? spec.baseWidthPt
+        : page.size.w;
     const nextSize: PageSizePt = {
       w: Math.round(baseWidthPt * 1.5 * 100) / 100,
       h: page.size.h,
@@ -588,12 +689,19 @@ export async function toggleRightMargin(
     }
   }
 
-  const nextTemplate = withTemplate(page, {
-    ...spec,
-    baseWidthPt: geom.baseWidthPt,
+  // Minor 10: re-read page entry after awaits and write only size.w + margin fields.
+  const latestPage = ctx.pages.record(pageId);
+  if (!latestPage || isReadOnly(ctx)) return 'noop';
+  const latestGeom = getPageMarginGeometry(latestPage);
+  if (!latestGeom.active) return 'noop';
+  const latestSpec = parseTemplateSpec(latestPage.template);
+
+  const nextTemplate = withTemplate(latestPage, {
+    ...latestSpec,
+    baseWidthPt: latestGeom.baseWidthPt,
     marginRight50: false,
   });
-  const nextSize: PageSizePt = { w: geom.baseWidthPt, h: page.size.h };
+  const nextSize: PageSizePt = { w: latestGeom.baseWidthPt, h: latestPage.size.h };
   const meta = currentMeta(ctx, pageId);
   ctx.history.run(t('editor.expandRightMargin'), meta, () => {
     nb.pages.update(pageId, { size: nextSize, template: nextTemplate }, 'local');
@@ -604,9 +712,16 @@ export async function toggleRightMargin(
 
 export function clampBookmarkLabel(raw: string): string {
   const trimmed = raw.trim();
-  return trimmed.length > MAX_BOOKMARK_LABEL_LENGTH
-    ? trimmed.slice(0, MAX_BOOKMARK_LABEL_LENGTH)
-    : trimmed;
+  if (trimmed.length <= MAX_BOOKMARK_LABEL_LENGTH) {
+    return trimmed;
+  }
+  const sliced = trimmed.slice(0, MAX_BOOKMARK_LABEL_LENGTH);
+  const lastCode = sliced.charCodeAt(sliced.length - 1);
+  // Nit 22: never split a UTF-16 surrogate pair at the clamp boundary.
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    return sliced.slice(0, -1);
+  }
+  return sliced;
 }
 
 /**

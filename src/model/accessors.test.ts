@@ -1305,3 +1305,56 @@ describe('src/model/library — smartViews (B9b)', () => {
   });
 });
 // endregion B9b
+
+// region B4
+describe('NotebookAccessor.setDefaults (B4 ruling 4)', () => {
+  it('merges patch over readDefaults, validates inputs, enforces read-only, passes origin, and notifies observers once', () => {
+    const doc = new Y.Doc({ guid: 'nb:defaults-test' });
+    const { ctx } = makeContext({ deviceId: 'dev-defaults' });
+    const nb = notebookOf(doc, ctx);
+    nb.ensureMeta({ notebookId: 'defaults-test' }, LOCAL_ORIGIN);
+
+    const txOrigins: unknown[] = [];
+    doc.on('afterTransaction', (tx) => {
+      txOrigins.push(tx.origin);
+    });
+    let observerCalls = 0;
+    nb.observe(() => {
+      observerCalls += 1;
+    });
+
+    const updated = nb.setDefaults({ template: { kind: 'grid' }, paper: 'ivory' }, 'sync');
+    expect(updated).toEqual({
+      size: DEFAULT_PAGE_SIZE,
+      template: { kind: 'grid' },
+      paper: 'ivory',
+    });
+    expect(nb.meta()?.defaults).toEqual(updated);
+    expect(observerCalls).toBe(1);
+    expect(txOrigins).toEqual(['sync']);
+
+    // Partial size update preserves template and paper
+    const resized = nb.setDefaults({ size: { w: 400, h: 600 } }, LOCAL_ORIGIN);
+    expect(resized).toEqual({
+      size: { w: 400, h: 600 },
+      template: { kind: 'grid' },
+      paper: 'ivory',
+    });
+
+    // Validation errors
+    expect(() => nb.setDefaults({ size: { w: 0, h: 600 } })).toThrow(RangeError);
+    expect(() => nb.setDefaults({ size: { w: Number.NaN, h: 600 } })).toThrow(RangeError);
+    expect(() => nb.setDefaults({ paper: '   ' })).toThrow(RangeError);
+
+    // Read-only refusal
+    const { ctx: roCtx } = makeContext({
+      deviceId: 'dev-ro',
+      readOnlyIds: new Set(['nb:defaults-test']),
+    });
+    const roNb = notebookOf(doc, roCtx);
+    expect(() => roNb.setDefaults({ paper: 'white' })).toThrow(/read-only/i);
+
+    doc.destroy();
+  });
+});
+// endregion B4

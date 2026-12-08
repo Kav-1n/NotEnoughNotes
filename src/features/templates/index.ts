@@ -115,6 +115,7 @@ import {
   setActiveTemplatesRuntime,
   setActiveThumbnailService,
   type TemplatesDeviceLike,
+  type TemplatesToastFn,
 } from './runtime';
 
 export interface TemplatesDeps {
@@ -198,6 +199,7 @@ export interface TemplatesEditorDeps {
   readonly bridge: PlatformBridge;
   readonly createWorker: () => Worker;
   readonly onNotifyError?: (key: StringKeyWithoutParams) => void;
+  readonly onToast?: TemplatesToastFn;
 }
 
 /**
@@ -213,6 +215,7 @@ export function installTemplatesEditor(deps: TemplatesEditorDeps): Unsubscribe {
     blobStore: deps.blobStore,
     ids: deps.ids,
     clock: deps.clock,
+    ...(deps.onToast ? { onToast: deps.onToast } : {}),
   });
 
   // 1. Register `'template'` background factory (stacks over B1b's plain background, N3).
