@@ -157,8 +157,9 @@ export interface Simulator {
   advance(ms: number): Promise<void>;
   /**
    * Quiescence (§17 S10): clears faults, restarts crashed devices, brings every device online,
-   * visible and signed in, then syncs every device in turn until a whole round writes nothing to
-   * Drive and nothing is pending anywhere.
+   * visible and signed in (a device that asks the user to sign in again gets the tap), then syncs
+   * every device in turn until a whole round writes nothing to Drive and nothing is pending
+   * anywhere.
    */
   converge(maxRounds?: number): Promise<void>;
   dispose(): Promise<void>;
@@ -422,6 +423,20 @@ export async function createSimulator(options: SimulatorOptions): Promise<Simula
     await settle();
   }
 
+  /**
+   * The user's tap on Sign in, through the engine as the status sheet does it. After its one silent
+   * renewal (ADR-0004 §13) an engine shows Reconnect on the next 401 and waits for the provider to
+   * change, so a device whose fake token works again (a token revoked, renewed, then a 401 before
+   * a cycle succeeds) still waits for the user; so does a problem that offers `signIn`.
+   */
+  async function answerSignIn(index: number): Promise<void> {
+    const engine = stateOf(index).engine.handle.engine;
+    const status = engine.status();
+    if (status.state === 'reconnect' || status.problem?.actions.includes('signIn') === true) {
+      await drain(engine.signIn(), 'sign in');
+    }
+  }
+
   async function converge(rounds = 12): Promise<void> {
     drive.clearFaults();
     drive.setRandomFaults(null);
@@ -447,6 +462,7 @@ export async function createSimulator(options: SimulatorOptions): Promise<Simula
     for (let round = 0; round < rounds; round++) {
       const before = drive.requests.length;
       for (let index = 0; index < states.length; index++) {
+        await answerSignIn(index);
         await sync(index);
       }
       await settle();
