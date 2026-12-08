@@ -44,8 +44,10 @@ export interface PdfImportRequest {
   readonly folderId: string | null;
   /** Opens the imported notebook (`#/n/<id>`). */
   readonly open: (notebookId: string) => void;
-  /** Called before each library write so the screen can wrap it (optional). */
+  /** The PDF host: password dialog, progress and error pills. */
   readonly host: PdfHostStore;
+  /** After each notebook is published (the text job extracts its pages first). */
+  readonly onImported?: (notebookId: string, blobHash: string) => void;
 }
 
 /** Runs `write(start, end)` over `[0, total)` in batches on the scheduler's visible lane (one batch per slice). */
@@ -215,11 +217,11 @@ export async function importPdfFiles(
         const progress = request.host.startProgress(pre.pages.length);
         try {
           const title = pre.title.length > 0 ? pre.title : untitled;
-          created.push(
-            await writePdfNotebook(deps, pre, request.folderId, title, (done) => {
-              progress.update(done);
-            }),
-          );
+          const id = await writePdfNotebook(deps, pre, request.folderId, title, (done) => {
+            progress.update(done);
+          });
+          created.push(id);
+          request.onImported?.(id, pre.blobHash);
         } finally {
           progress.end();
         }
