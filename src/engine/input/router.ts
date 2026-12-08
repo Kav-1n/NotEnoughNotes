@@ -509,12 +509,6 @@ export function createRouter(options: RouterOptions): Router {
         });
         return;
       case 'claimTool': {
-        // region B12 (a 1-finger draw stroke starts from its real down sample)
-        if (palm !== null) {
-          claimForDraw(effect.id, t);
-          return;
-        }
-        // endregion B12
         const c = contacts.get(effect.id);
         if (c?.route !== 'gesture') return;
         gestureContacts.delete(c.id);
@@ -654,10 +648,10 @@ export function createRouter(options: RouterOptions): Router {
       c.route = 'gesture';
       tokens.acquire(c.id);
       gestureContacts.set(c.id, { id: c.id, x: e.x, y: e.y, t: e.t });
-      // region B12 (the down sample a 1-finger draw claim starts from)
-      drawDown = e;
-      // endregion B12
       stepGesture({ kind: 'down', id: c.id, t: e.t, contacts: gestureList() });
+      // region B12 (a 1-finger draw claimed in this step keeps its down samples)
+      if (palm !== null) feedDownSamples(c, e);
+      // endregion B12
       return c;
     }
 
@@ -1189,40 +1183,20 @@ export function createRouter(options: RouterOptions): Router {
   // region B12 (router hook points: palm handover, 1-finger modes, hover preview)
   /** The recogniser's pending `timer` effect: one at a time, a later one replaces it. */
   let gestureTimer: TimerCancel | null = null;
-  /** The touch down being stepped, so a draw claim keeps its pressure and coalesced samples. */
-  let drawDown: RawPointerEvent | null = null;
 
   /**
-   * `claimTool` while the shield is installed: the contact becomes a tool stroke that starts from its down sample
-   * (pressure, coalesced points) when nothing moved since, else from its last position. Off a page it is ignored.
+   * A 1-finger draw claim (`claimTool`) goes through the shared claim (B1b-fix ruling 17: the page owner with `draws`,
+   * refused over an unopened page), which starts the tool stroke from `endPointer`, without samples. When that claim
+   * happened inside the down's own step, the down event's coalesced samples (position, pressure) follow as the
+   * stroke's first move, so the stroke keeps its first point and a 1-finger tap in Draw mode leaves a dot.
    */
-  function claimForDraw(id: number, t: number): void {
-    const down = drawDown;
-    drawDown = null;
-    const c = contacts.get(id);
-    if (c?.route !== 'gesture') return;
-    gestureContacts.delete(c.id);
-    const tool = c.pageId === '' ? null : host.tool();
-    if (tool === null) {
-      c.route = 'ignored';
-      tokens.release(c.id);
-      return;
-    }
-    c.route = 'tool';
-    c.tool = tool;
-    // Keeps the token the gesture contact holds (a second acquire is a no-op).
-    tokens.acquire(c.id);
-    const p =
-      down !== null &&
-      down.pointerId === c.id &&
-      down.t === c.lastT &&
-      down.x === c.lastX &&
-      down.y === c.lastY
-        ? pointerOf(c, down, true)
-        : endPointer(c, t);
+  function feedDownSamples(c: Contact, e: RawPointerEvent): void {
+    const tool = c.tool;
+    if (c.route !== 'tool' || tool === null || c.lastT !== e.t || e.samples.length === 0) return;
+    const p = pointerOf(c, e, true);
     c.last = p;
-    safely('pointer down', () => {
-      tool.onPointerDown(p);
+    safely('pointer move', () => {
+      tool.onPointerMove(p);
     });
   }
 
