@@ -1,7 +1,21 @@
 import type { Clock } from '@/lib/clock';
 import type { LocalStore } from '@/storage';
-import { DRIVE_SCOPE, type AuthAccount, type LockProvider, type SyncEngineDeps } from '@/sync';
-import { AUTH_META_KEY, GOOGLE_REVOKE_URL, type AuthNavigation } from '@/sync/auth';
+import {
+  DRIVE_SCOPE,
+  type AuthAccount,
+  type AuthState,
+  type LockProvider,
+  type SyncEngine,
+  type SyncEngineDeps,
+  type SyncHandle,
+  type SyncStatus,
+} from '@/sync';
+import {
+  AUTH_META_KEY,
+  GOOGLE_REVOKE_URL,
+  type AuthNavigation,
+  type AuthProblem,
+} from '@/sync/auth';
 import type { FakeDrive } from '@/sync/testing/fakeDrive';
 import { createClockTimers, type StatusChannelHub } from '@/sync/testing/fakes';
 import { yieldTurn } from './sync/devices';
@@ -14,6 +28,8 @@ import { yieldTurn } from './sync/devices';
  * and a navigation that records every `assign`. `seedTestSignIn` writes the `meta.auth` record a
  * redirect would write; `drainUntil` pumps frames and IndexedDB turns, moving the clock only when
  * nothing settles (the simulator's drain loop, for code that only has the public handle).
+ * `createFakeUiAuth` and `createFakeUiSync` drive the sync UI's sources directly (no engine, no
+ * IndexedDB) for the view, control and component tests.
  */
 
 export type TestStatusChannel = SyncEngineDeps['statusChannel'] & { close(): void };
@@ -182,4 +198,134 @@ export async function drainPromise<T>(promise: Promise<T>, options: DrainOptions
   );
   await drainUntil(() => settled, options);
   return promise;
+}
+
+/** An engine status at rest: signed out, nothing pending, no problem. Spread it and override what a test needs. */
+export const TEST_SYNC_STATUS: SyncStatus = {
+  state: 'off',
+  account: null,
+  lastSyncAt: null,
+  leader: true,
+  pendingChanges: 0,
+  pendingFiles: 0,
+  activity: { kind: 'idle', done: 0, total: 0 },
+  problem: null,
+  problems: [],
+};
+
+/**
+ * The provider half the sync UI reads (`state`, `problem`, `subscribe`, `confirmAccount`), driven by the test. It
+ * holds no token: `account` carries the `sub` and `email` the UI shows.
+ */
+export interface FakeUiAuth {
+  state(): AuthState;
+  problem(): AuthProblem | null;
+  subscribe(listener: () => void): () => void;
+  confirmAccount(): Promise<boolean>;
+  /** Sets the state and the S7/S8 problem (default `null`), then notifies. */
+  set(state: AuthState, problem?: AuthProblem | null): void;
+  /** What the next `confirmAccount()` resolves to (default `true`). */
+  confirmResult: boolean;
+  /** Number of `confirmAccount()` calls. */
+  readonly confirmCalls: () => number;
+  /** Number of live subscriptions. */
+  readonly listeners: () => number;
+}
+
+export function createFakeUiAuth(
+  initial?: AuthState,
+  problem: AuthProblem | null = null,
+): FakeUiAuth {
+  let state: AuthState = initial ?? { status: 'signedOut', account: null };
+  let current = problem;
+  let confirmCalls = 0;
+  const listeners = new Set<() => void>();
+  const auth: FakeUiAuth = {
+    state: () => state,
+    problem: () => current,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    confirmAccount() {
+      confirmCalls += 1;
+      return Promise.resolve(auth.confirmResult);
+    },
+    set(next, nextProblem = null) {
+      state = next;
+      current = nextProblem;
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+    confirmResult: true,
+    confirmCalls: () => confirmCalls,
+    listeners: () => listeners.size,
+  };
+  return auth;
+}
+
+/**
+ * The handle half the sync UI calls (`engine` and `resolve`), driven by the test. Every call is logged by name
+ * (`signIn`, `signOut`, `syncNow`, `start`, `stop`, `resolve:<action>`); `failNext(name)` makes the next call of
+ * that name reject once, so tests reach the UI's failure paths.
+ */
+export interface FakeUiSync extends Pick<SyncHandle, 'engine' | 'resolve'> {
+  /** Merges into the engine status, then notifies. */
+  setStatus(patch: Partial<SyncStatus>): void;
+  readonly calls: readonly string[];
+  failNext(name: string): void;
+  /** Number of live subscriptions. */
+  readonly listeners: () => number;
+}
+
+export function createFakeUiSync(initial: Partial<SyncStatus> = {}): FakeUiSync {
+  let status: SyncStatus = { ...TEST_SYNC_STATUS, ...initial };
+  const listeners = new Set<() => void>();
+  const calls: string[] = [];
+  const failing = new Set<string>();
+  const call = (name: string): Promise<void> => {
+    calls.push(name);
+    if (failing.delete(name)) {
+      return Promise.reject(new Error(`fake ${name} failed`));
+    }
+    return Promise.resolve();
+  };
+  const engine: SyncEngine = {
+    start: () => {
+      calls.push('start');
+    },
+    stop: () => call('stop'),
+    status: () => status,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    syncNow: () => call('syncNow'),
+    prioritize: (notebookId) => {
+      calls.push(`prioritize:${notebookId}`);
+    },
+    requestBlob: () => Promise.reject(new Error('fake requestBlob')),
+    signIn: () => call('signIn'),
+    signOut: () => call('signOut'),
+  };
+  return {
+    engine,
+    resolve: (action) => call(`resolve:${action}`),
+    setStatus(patch) {
+      status = { ...status, ...patch };
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+    calls,
+    failNext(name) {
+      failing.add(name);
+    },
+    listeners: () => listeners.size,
+  };
 }

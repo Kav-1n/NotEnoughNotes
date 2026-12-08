@@ -19,6 +19,7 @@ import {
 import { AUTH_READY_WAIT_MS, composeSync, type ComposeSyncOptions } from './compose';
 import type { SyncDiagnosticEntry } from './diagnostics';
 import type { SyncComposition } from './lazy';
+import { syncViewStore } from './store';
 
 installUnhandledRejectionGuard();
 
@@ -234,6 +235,25 @@ describe('composeSync with a client id', () => {
     h.bridge.emitVisibility('visible');
     h.bridge.emitVisibility('hidden');
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('installs the sync UI after the ready wait and removes it on dispose', async () => {
+    const h = await setup();
+    const composition = await compose(h);
+
+    expect(syncViewStore.getState().controls).not.toBeNull();
+    expect(syncViewStore.getState().auth.status).toBe('signedOut');
+
+    await drainPromise(composition.dispose(), h.drainOptions);
+    expect(syncViewStore.getState().controls).toBeNull();
+  });
+
+  it('installs no sync UI for engine-only callers (installUi: false)', async () => {
+    const h = await setup();
+    const composition = await compose(h, { installUi: false });
+
+    expect(composition.sync).not.toBeNull();
+    expect(syncViewStore.getState().controls).toBeNull();
   });
 
   it('disposes once: stops the engine, closes the channel and clears the services fields', async () => {

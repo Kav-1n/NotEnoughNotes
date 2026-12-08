@@ -27,6 +27,7 @@ import { browserSyncPlatform, type SyncPlatform } from './platform';
 import { bindPushOnHide } from './pushOnHide';
 import { createSyncSession } from './session';
 import { createOnlineSource, createVisibilitySource } from './sources';
+import { installSyncUi } from './ui/install';
 
 /**
  * Composition step 6 (ARCH §5; B11w Deliverable 4): fills the B11w block of `AppServices`. Always
@@ -52,6 +53,8 @@ export interface ComposeSyncOptions {
   readonly onDiagnostic?: (entry: SyncDiagnosticEntry) => void;
   /** Upper bound on the wait for the stored sign-in state before the first render. */
   readonly readyWaitMs?: number;
+  /** Registers the sync UI (slot fills, overlays, B9's feeds); defaults to `true`. Engine-only tests pass `false`. */
+  readonly installUi?: boolean;
 }
 
 /**
@@ -117,6 +120,8 @@ export async function composeSync(
 
   let handle: SyncHandle | null = null;
   const work = (): RenewalWork => handle?.engine.status() ?? NO_WORK;
+  const redirectResult =
+    'redirectResult' in options ? options.redirectResult : takeBootRedirectResult();
 
   const auth: WebTokenAuth = createWebTokenAuth({
     store: services.store,
@@ -134,7 +139,7 @@ export async function composeSync(
     work,
     beforeLeave: createBeforeLeave(services.device),
     activity,
-    redirectResult: 'redirectResult' in options ? options.redirectResult : takeBootRedirectResult(),
+    redirectResult,
     onDiagnostic: (id) => {
       diagnostics.record('auth', id);
     },
@@ -219,9 +224,14 @@ export async function composeSync(
     unbindPushOnHide = null;
   };
   let disposing: Promise<void> | null = null;
+  let uninstallUi: (() => void) | null = null;
+  // Read through a function: control-flow narrowing would keep `disposing` at its initial `null` after the await.
+  const disposed = (): boolean => disposing !== null;
 
   const dispose = (): Promise<void> => {
     disposing ??= (async () => {
+      uninstallUi?.();
+      uninstallUi = null;
       unbindPush();
       renewal.dispose();
       session.dispose();
@@ -253,6 +263,18 @@ export async function composeSync(
   };
 
   await waitAtMost(auth.whenReady(), options.readyWaitMs ?? AUTH_READY_WAIT_MS, platform.timers);
+  if (options.installUi !== false && !disposed()) {
+    uninstallUi = installSyncUi({
+      auth,
+      sync,
+      online,
+      services,
+      record: (code) => {
+        diagnostics.record('app', code);
+      },
+      redirectResult,
+    });
+  }
 
   return {
     auth,
