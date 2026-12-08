@@ -423,3 +423,168 @@ exception line counts.
 - Safari/WebKit pointer capture and first-sample behaviour with a pen. Trusted pen input exists only in Chromium
   (CDP), so probes B and D ran in Chromium only. In WebKit I ran the builder's spec and probes A, C and F.
 - The B12 keymap behaviour, which I read but did not run.
+
+## Confirmation (2026-12-08)
+
+CONFIRMED
+
+- **Reviewer:** Antigravity, Claude Opus 5.5. Date: 2026-12-08, 13:33–13:52 UTC.
+- **Confirmed:** the fix round on `Kav-1n/b14p-laser` up to `d3382b6`, against the rulings in
+  `docs/task-specs/reviews/B14p-fix.md` (integration `46215f9`). I brought it into this worktree with
+  `git merge --ff-only d3382b6`; `94bebc7`, this review, was already an ancestor.
+  - The fix commits are `424e498` (the merge of `9a66952`), `bc5d1e4` (ruling 1), `6bbc108` (rulings 4, 5, 8, 9, 10
+    and 12), `542c84a` (the E2E rulings 1, 2, 3 and 6) and `d3382b6` (the note).
+  - The fix commits (`424e498..d3382b6`) touch 8 files.
+  - B14p as a whole (`git diff --stat 9a66952 d3382b6`) is 29 files, +2927/−20, in B14p's allowed paths plus the
+    named exceptions.
+- **Result:** every ruling is met except one part of ruling 6: the E2E test does not check that the wake lock is
+  released (N1). Ruling 7 needed no change, as ruled.
+  - I found no blocker and no major.
+  - New findings: 2 minor and 3 nits. All of them are follow-ups for `docs/KNOWN_ISSUES.md`.
+
+### Merge check
+
+- `git show --remerge-diff 424e498`, the builder's merge of `9a66952` (first parent `ed9dcfd`, the merge of
+  `94bebc7`, which has no remerge diff):
+  - `playwright.config.ts`: `9a66952`'s side whole (`expect: { timeout: 15_000 }`, `globalTimeout: 3_600_000`).
+  - `src/ui/icons/Icon.tsx`: `9a66952`'s side. The `Presentation` import and the `CORE_ICON_MAP` entry are gone, so
+    the core map gains nothing.
+  - `src/ui/icons/editorIcons.ts` +2: the `Presentation` import, and `presentation: Presentation` in
+    `EDITOR_ICON_MAP`, right after `laser: Laser`.
+  - `src/ui/strings/editor.ts` +12: `// region B14p` … `// endregion B14p` holds the five keys, each with its
+    `// src: docs/task-specs/B14p.md §7` line.
+  - `src/ui/strings/en.ts` −12.
+- `git diff 9a66952 d3382b6 -- playwright.config.ts src/ui/icons/Icon.tsx src/ui/strings/en.ts` is empty.
+- `scripts/catalogue-guards.test.ts` and `src/ui/strings` pass, as part of my Vitest run below.
+
+### Rulings
+
+| # | Ruling | Met | Evidence |
+|---|---|---|---|
+| 1 | Focus after the puck exit | Yes | `bc5d1e4`. [EditorChrome.tsx:212-231](../../src/ui/toolbar/EditorChrome.tsx#L212-L231) adds one `useLayoutEffect` on `focusMode`, above the `if (focusMode)` return at :255. It acts only on true→false with `activeElement` null or body, and focuses `[data-item-id="focus"]`, else `[data-item-id="more"]`, inside the `<header ref={chromeRef}>` (:452). Nothing else in the file changed: the import and the two refs serve the effect, and the other 3 added lines against `9a66952` are first-round `focusLabel` lines. Tests: [toolbar.test.tsx:967](../../src/ui/toolbar/toolbar.test.tsx#L967) (1180 → Focus, 390 → More, held focus stays), [present.test.tsx:583](../../src/app/editor/present/present.test.tsx#L583) (`activeElement` after the puck click), and E2E [b14p-present.spec.ts:259-266](../../e2e/b14p-present.spec.ts#L259-L266). **Mutant R1** (the effect removed) is killed by both unit tests ("expected null to be 'focus'"). **Probe A** (keyboard and pointer exit): Chromium 1180×820 lands on the "Focus mode" button both times; WebKit 820×1180 lands on "More options" both times, because Focus sits in the overflow at that width. It was `BODY` on `c78536f`. |
+| 2 | `K` fixme asserts the tool | Yes | [b14p-present.spec.ts:403-410](../../e2e/b14p-present.spec.ts#L403-L410): `activeToolId` (`snapshot('tool').activeId`) is `'laser'` after the first `k` and `'ballpoint'` after the second. Still `fixme`, so not run. |
+| 3 | ⌘. and 4-finger fixmes | Yes | `keymapMod` at [b14p-present.spec.ts:88-95](../../e2e/b14p-present.spec.ts#L88-L95) uses B12's `detectKeymapPlatform` regex on `platform + userAgent` (`src/app/keyboard/lazyKeymap.ts:113-121` on `Kav-1n/b12-gestures`). It adds the `/i` flag, which gives the same answer on every user agent in our matrix. ⌘. (:412-421) presses `${mod}+.`. 4-finger (:433-448) calls `fingerTap` with four points. Both assert the puck is gone and `ballpoint` is back. `fixme` stays on K, ⌘., Escape and 4-finger. |
+| 4 | Exit idempotence | Yes | [present.test.tsx:488](../../src/app/editor/present/present.test.tsx#L488): mount and unmount leave `seq` unchanged (:492-504); `setFocus(false)` then unmount gives +1 (:523-530); the puck click then unmount gives +1 (:576-585). **M9** (`presentStore.exit();` without the early return) is killed by it ("expected 1 to be +0"). |
+| 5 | Mounted-engine `tools.state` | Yes | [laserTool.test.ts:381-389](../../src/app/editor/present/laserTool.test.ts#L381-L389) calls `rt?.settings.flush()` before reading `device.get('tools.state')`. **Mutant R5** (the `isTransientToolId` guard dropped, `laserTool.test.ts` alone) is now killed ("expected { activeId: 'laser', …(6) } to deeply equal undefined"). It survived 6/6 on `c78536f` (P4). |
+| 6 | E2E gaps | **Partly** (N1) | `activeId` asserts at :249, :257, :264, :276, :313, :357 and :377. The two `isVisible()` checks left (:243, :270) only pick the row button or the More menu, and a hard `activeId` assert follows each. The in-app leave mid-laser-drag (:284-303) asserts no `.viewport`, no `.overlay` and no puck. The reopen (:305-320) asserts no puck, the chrome and `ballpoint`. A pen stroke after the exit (:268-282) and after the toggle (:373-384) checks `strokeCount` and `probeTop(...).layer === 'ink'` at the first sample; the pen input is trusted in Chromium and synthetic in WebKit (`drawPenRow`). `strokeCount` is read after `nextFrame` (:278, :316, :369-370, :380). **Missing:** the wake-lock release, which the test can see (N1). |
+| 7 | Menu semantics | No change, as ruled | `docs/KNOWN_ISSUES.md` is untouched on the branch. The builder's note (`docs/notes/B14p.md:141`) lists it as a follow-up, so the coordinator still files it for U1 and Q2. |
+| 8 | Redundant subscriptions | Yes | `6bbc108` removes both `engine.subscribe('status' \| 'tool', …)` calls and their unsubscribes from `PresentOverlay.tsx` (−10). The checked laser row still flips back in E2E (:373-377). |
+| 9 | The trail | Yes | `6bbc108`. [laserTool.ts:73-106](../../src/app/editor/present/laserTool.ts#L73-L106) interpolates `t`: each sample gets its lag behind the batch's last sample, or an even spread over at most 16 ms when the samples carry no span. Glow, [laserTool.ts:229-257](../../src/app/editor/present/laserTool.ts#L229-L257): one path per contiguous page run, round caps and joins, constant alpha. Core, [laserTool.ts:259-277](../../src/app/editor/present/laserTool.ts#L259-L277): `globalAlpha = 1`, width `max(0.75, 6·life)`. All five shots in `.shots/B14p/` were recaptured at 13:27 and I inspected them: no translucent beading is left, the core tapers to the head, the halo is even on blank and grid paper, the puck is legible in light and dark, and no editing chrome shows. Two notes: faint width steps on long synthetic segments (N4), and no test pins the new rendering (N3). |
+| 10 | Hover dot | Yes | [laserTool.ts:283-295](../../src/app/editor/present/laserTool.ts#L283-L295) draws the hover dot whenever `hoverPoint` is set, after the down and linger dots and before the fading tip. The trail (step 1) still draws behind it. [laserTool.test.ts:220](../../src/app/editor/present/laserTool.test.ts#L220) kills **X10** (the old order: hover dot behind the fading tip), "expected [ 60, 60 ] to deeply equal [ 200, 210 ]". |
+| 11 | Bundle deltas in the note | Yes | `docs/notes/B14p.md:156-159`. Initial JS: 189.0 against 188.0 KB, +0.90 KB real. Editor: 117.0 against 115.0 KB. Precache: 5.28 against 5.27 MB. My `bundle-report` agrees: 188.1 → 189.0 KB (+0.91 KB), editor 115.0 → 117.0 KB, Lucide icons in the initial set 61 → 61. That is within the +1.0 KB cap, but most of it is unused token data (N2). |
+| 12 | `helpRow` assert | Yes | [present.test.tsx:420](../../src/app/editor/present/present.test.tsx#L420): `expect(helpRow).toBeDefined()`. |
+
+**Named exceptions,** against `9a66952`:
+
+- `EditorChrome.tsx` +25/−0: ruling 1, plus the 3 first-round `focusLabel` lines.
+- `toolbar.test.tsx` +81: one new `it`.
+- `Icon.tsx`: no diff.
+- `editorIcons.ts` +2: the conflict only.
+- `editor.ts` +12: the five keys only.
+- `en.ts` and `playwright.config.ts`: no diff.
+
+### Commands (this worktree, port 5919)
+
+| Command | Result |
+|---|---|
+| `git merge --ff-only d3382b6` | Fast-forward. The worktree is clean. |
+| `npx vitest run --maxWorkers=2 src/app/editor/present src/app/editor/tools src/ui/toolbar src/engine/tools src/ui/icons src/ui/strings scripts/catalogue-guards.test.ts` | 15 files, 148/148 passed, 19.0 s |
+| My mutation script (outside the repo; each mutant restored with `git restore`, worktree clean after each) | R1, R4 (M9), R5 and X10 killed, as above. **X9** (`t` instead of the interpolated `sampleT`) and **X9b** (the core back to `globalAlpha = life * 0.85`) **survive** 6/6 (N3). |
+| `node scripts/bundle-report.ts --base 9a66952 --head d3382b6` (builds in an OS temp dir) | Initial JS 188.1 → 189.0 KB gzip (+0.91 KB real). Editor 115.0 → 117.0 KB. By module: `src/design/tokens.ts` 1.1 → 1.8 KB (+0.71 est. gzip), `react-dom-client` +0.06. Lucide 61 → 61, nothing added or removed. |
+| `npm run build:e2e` | built (Vite 8.4.1), 245 precache entries |
+| `E2E_PORT=5919 E2E_WORKERS=2 npx playwright test e2e/b14p-present.spec.ts --project chromium-landscape` | 3 passed, 4 skipped (`fixme`), 22.6 s |
+| The same with `--project webkit-portrait`, under `nice -n 10` | 3 passed, 4 skipped (`fixme`), 58.1 s |
+| Probe A (`.shots/B14p-review/probe.spec.ts`, gitignored), chromium-landscape then webkit-portrait | Passed (6.1 s, 18.7 s). Focus after the keyboard and the pointer exit: "Focus mode" in Chromium, "More options" in WebKit |
+| The five shots in `b14p-laser/.shots/B14p/` (read only) | Inspected; see ruling 9 and N4 |
+
+No full CI and no CI ticket, as the dispatch says: a merge train runs B14p's merge CI.
+
+### New findings
+
+#### N1. [minor] The E2E test does not check the wake-lock release (part of ruling 6)
+
+- **Where:** [b14p-present.spec.ts:284-303](../../e2e/b14p-present.spec.ts#L284-L303), the in-app leave.
+- **What is wrong:** Ruling 6 asks for the cleanup after `location.hash = '#/'`, including "wake lock released where
+  the test can see it". The test asserts that the viewport, the overlay and the puck are gone, but nothing about the
+  wake lock. The builder's note (`docs/notes/B14p.md:140`) does not say why.
+- **Evidence:**
+  - The test can see the wake lock. `window.__nen.services.services` is the live `AppServices`
+    (`src/app/services/e2e.ts:40`, `:184-190`). Its `bridge.acquireWakeLock` is what `PresentOverlay` calls
+    ([PresentOverlay.tsx:45](../../src/app/editor/present/PresentOverlay.tsx#L45)).
+  - Low risk: jsdom covers the release on every exit path, including unmount
+    ([present.test.tsx:234-302](../../src/app/editor/present/present.test.tsx#L234-L302)). The puck and overlay
+    asserts show that the overlay unmounted.
+- **Suggested fix:**
+  1. Before entering presentation, wrap `__nen.services.services.bridge.acquireWakeLock` in `page.evaluate` so that
+     it counts acquires and calls to the returned release.
+  2. Assert that releases equal acquires after the puck exit and after the hash leave.
+
+#### N2. [minor] The laser colours pull all of `INK_TOKENS` into the library entry chunk
+
+- **Where:** [laserTool.ts:8](../../src/app/editor/present/laserTool.ts#L8) (`import { INK_TOKENS }`), together with
+  the generated `src/design/tokens.ts:216` and its generator `scripts/tokens.ts:1031`.
+- **What is wrong:** B14p's entry growth (+0.91 KB of the +1.0 KB cap) is mostly token data the library never uses.
+  - At `9a66952`, no shipped module imported `INK_TOKENS`. Outside test files and `tokens.ts` itself,
+    `git grep INK_TOKENS 9a66952 -- src` finds only the test helper `src/test/ink/designTokens.ts:5`, so the bundler
+    dropped the object.
+  - `laserTool.ts` is its first shipped importer, so the whole object now ships: pens, highlighters,
+    `adaptiveRule` and the laser.
+  - `tokens.ts` sits in the entry chunk (through `app/library/operations.ts`), so the whole object lands in the
+    library's initial JS, not in the lazy editor chunk that uses two of its strings.
+- **Evidence:**
+  - `bundle-report` puts +0.71 KB of the +0.91 KB on `src/design/tokens.ts`, whose only B14p change is the 4-line
+    `laser` block.
+  - In `dist-e2e/assets/main-*.js`, the entry, the full `INK_TOKENS` literal, highlighter colours to
+    `laser:{core:…}`, sits next to the toolbar size tokens.
+  - This answers the open trace in issue 11.
+  - The codebase already has a pattern that avoids this. `src/ink/color.ts:3-4` copies its palettes from the design
+    tokens instead of importing them, and `src/ink/color.test.ts:58-82` asserts exact parity with `INK_TOKENS`.
+- **Suggested fix:** either of these.
+  - Follow that pattern: put the two laser colours as constants in `laserTool.ts`, and assert parity with
+    `INK_TOKENS.laser` in `laserTool.test.ts`. Both files are in B14p's paths.
+  - Or have `scripts/tokens.ts` emit the laser group as its own export, which `INK_TOKENS.laser` references, and
+    import that export.
+  - The expected saving is about 0.7 KB gzip on the entry **(unverified until measured)**.
+
+#### N3. [nit] No test pins the new trail rendering (X9 and X9b survive)
+
+- **Where:** [laserTool.ts:85-98](../../src/app/editor/present/laserTool.ts#L85-L98) (the `t` interpolation) and
+  [laserTool.ts:259-277](../../src/app/editor/present/laserTool.ts#L259-L277) (the opaque core).
+- **What is wrong:** Two regressions pass all 6 laserTool tests: stamping every coalesced sample with the event time,
+  and bringing back the core's alpha fade.
+- **Suggested fix:** add two cases to `laserTool.test.ts`:
+  - a coalesced move of four samples spread over 12 ms that checks the core `lineWidth` falls toward the tail within
+    one event;
+  - a check that every core `stroke()` runs at `globalAlpha === 1`.
+
+#### N4. [nit] The core shows faint width steps on long segments
+
+- **Where:** [laserTool.ts:270-272](../../src/app/editor/present/laserTool.ts#L270-L272).
+- **What is wrong:** Each core segment is stroked at the constant width of its newer end. Where segments are long,
+  the width visibly steps at the joints. The builder's "zero joint artifacts" (`docs/notes/B14p.md:143`) is a little
+  strong.
+  - In the synthetic drags of the shots, segments are about 60–70 px long. In
+    `chromium-landscape-present-trail-light.png`, small knots show at three joints along the thicker half.
+  - With 120–240 Hz Pencil input, segments are a few pixels long and the steps should vanish **(unverified on a
+    device)**.
+  - The translucent cap beading from the first round is gone.
+- **Suggested fix:** only if it shows on an iPad. Split core segments longer than about 8 px and interpolate the
+  width along them, or fill the core as one variable-width outline.
+
+#### N5. [nit] The E2E focus check accepts either target
+
+- **Where:** [b14p-present.spec.ts:265-266](../../e2e/b14p-present.spec.ts#L265-L266),
+  `expect(['focus', 'more']).toContain(focusedAfterExit)`.
+- **What is wrong:** Probe A shows that each project has exactly one right answer: `focus` at 1180×820 and `more` at
+  820×1180. The check would still pass if focus landed on More while the Focus toggle is in the row.
+- **Suggested fix:** assert `'focus'` when `[data-item-id="focus"]` is visible in the chrome, and `'more'` otherwise.
+
+### Follow-ups for `docs/KNOWN_ISSUES.md`
+
+- Issue 7 (ruling 7): `menuitemcheckbox` with `aria-checked`, and `aria-keyshortcuts`, for U1 and Q2.
+- N1 to N5 above.
+- When B12 and B14p have both merged, whichever merges second lifts the four `fixme` cases (K, ⌘., Escape and
+  4-finger), as ruling 3 says, and may switch to B12's `keymapMod`.
+
+Still **unverified**, as in the review: real-iPad Pencil hover, `navigator.wakeLock` keeping the screen awake,
+VoiceOver, and the trail's look and frame time at 120 Hz.
