@@ -435,3 +435,40 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - **Next:** B4 (ticket 116 running, re-check) joins train 2 if both pass before ticket 123 starts. U2 (ticket 115
   passed, review, Kavin's sheet), T1 (ticket 120, review), B3-fix4 (re-check 4) and G1 (Kavin's answers, ruling 9
   wiring) go to train 3.
+
+## CP-14 — 2026-12-08 (merge trains 2 and 3: P1, B3-fix3 and B3-fix4, lasso E2E, T1; wave 3 reviews; trains 4 and 5)
+
+- **Merge trains 2 and 3** (`a626251`; `Kav1n/train-3` at `9a66952`, built on train 2 `a8536a2` from `e32bf77`):
+  P1 stage 1, slice A and two fix rounds (`76acb56`, re-check PASS, 0 issues; library entry 193.9 → 188.0 KB),
+  B3-fix3 (`1bb9298`) and B3-fix4 (`ff7a144`, the last B3 round), the B3s lasso-options E2E (`02bb8bb`, confirmed by
+  gemini-4-carbon), T1 E2E load hardening (`7518351`; review gemini-4-carbon PASS `c42c8d2`: 0 blocker, 0 major,
+  1 minor, 3 nits, merged as docs in `4d46b61`), the Playwright `globalTimeout` raise from 30 to 60 min (`01f0d6e`)
+  and a 15 s web-first `expect` timeout for the loaded shared server (`9a66952`). Train 2's ticket 123 failed on load
+  only (five WebKit 5 s `expect` timeouts), so train 3 replaced it. Full CI ticket 132 on `9a66952`: all 9 stages
+  passed in 51.7 min (Vitest 1,433 tests; E2E 515 passed and 35 skipped in 37.7 min, no retries needed). The merge's
+  non-docs tree equals `9a66952`, so no CI ran on it.
+- **Queue policy** (13:10, server load 25–40): merge trains are the only full CIs; feature workers run light checks
+  and small targeted heavy runs (coverage of a few directories, a short multi-spec E2E). Feature full-CI tickets 125
+  (B14p), 127 (T1), 129 (B11w), 130 (B12) and 131 (B3x) were cancelled; a train is each one's merge CI.
+- **Built:** B3x (Pencil, Study Tape, Zoom Box; gemini-4-neon `4b29836`), B12 (gestures; claude-opus-5-5 `0c1d1e7`),
+  B13 (Settings, onboarding, Welcome notebook, themes; gemini-4-neon `af5853e`), B14p (presentation and laser;
+  gemini-4-neon), U2 fix round 2 (`c68444f`), B4 fix round 2 (`e54dae2`, the last B4 round) and the B6 fix round
+  (`6de0ee9`).
+- **Reviews:** B14p claude-opus-5-5 PASS with fixes, fix round `d3382b6` (rulings `7cc421f`), confirmation CONFIRMED
+  (`e7f2255`) and the N2 bundle follow-up `ab50e75` (library entry back to 188.0 KB); U2 re-check 2 PASS (`04beac9`:
+  0 blocker, 0 major, 2 minor, 4 nits), held for Kavin's answers on Elilarasi item 8; B11w last round (`1b8a742`) and
+  gemini-4-neon re-check PASS (`a0c4ece`, no new findings), waiting for B11 and the sync train; B3x claude-opus-5-5 FIX
+  NEEDED (`35b377c`: 2 blockers, 9 majors, 7 minors, 9 nits); B12 gemini-4-carbon FIX NEEDED (rulings `46215f9`, fix
+  round running); B4 re-check 2 (claude-opus-5-5) and B6 re-check (gemini-4-carbon) running; B13 review
+  (claude-opus-5-5) running.
+- **P1 slice B** (rulings `cdb84fb`, claude-sonnet-5-5): at least 8 KB gz off the library entry before B13, the sync
+  train, B10 and B7 push it past 200 KB (purge and blob GC loaded on first use, the export module, the remaining
+  editor-only keys and icons, lazy library sheets with a warm-up, an entry guard). The storage barrel keeps only type
+  re-exports of `./purge` and `./blobGc`; the trains repoint in-flight value importers.
+- **Merge train 4** (`Kav1n/train-4` at `79d612b`, worktree `train4`, port 5923): train 3 plus B14p (`d3382b6` and
+  `e7f2255`). CI ticket 140 started at 14:03 UTC.
+- **Merge train 5** (`Kav1n/train-5` from train 4, worktree `train2`, port 5925, CI ticket 145 in line): B14p N2
+  (`d6550ae`), then B4 and B6 if their re-checks pass, and U2 if Kavin answers, before its slot opens.
+- **Next:** train 4's result; the B3x fix rulings; B4 and B6 re-checks into train 5; B12's fix and carbon re-check,
+  then B3x and B13 merge B12's fix head; B13's review; B11's re-check and the sync train (B11, B11w, B11v);
+  P1 slice B and its review.
