@@ -15,7 +15,7 @@
 - **Delivery (ADR-0001):** Strict TypeScript/React/Vite web core shipping first as an offline-first Home Screen PWA (Stage A, P0), plus optional thin Capacitor shell (Stage B, P1, `B15`, gated on user OK) for Pencil double-tap/squeeze, haptics, edge deferral, and Keychain OAuth.
 - **Zero-data-loss Drive sync (ADR-0003/0004):** Per-stroke IndexedDB commit (≤ 50 ms p95), per-page Yjs CRDTs, and automatic two-way sync to visible `NotEnoughNotes/` in the user's Drive via immutable logs and content-addressed blobs (`R1 §6`).
 - **Low-latency web ink (ADR-0002):** Canvas2D tiled vector engine with 240 Hz `getCoalescedEvents()`, transient `getPredictedEvents()` wet-tip (≤ 18 ms perceived lag at 60 Hz), One Euro stabilizer, behind-ink highlighter (multiply on light pages, screen on dark), scribble-to-erase, and hold-to-snap shapes.
-- **Complete P0 loop:** Fixed page sizes + 8 procedural dark-aware templates, rich typed text, image import/crop, fast PDF import and compact vector PDF export, crash-safe ink-synced audio (≤ 1 s loss), and instant search with opt-in on-device English HWR (~60 MB).
+- **Complete P0 loop:** Fixed page sizes + 8 procedural dark-aware templates, rich typed text, image import/crop, fast PDF import and compact vector PDF export, crash-safe ink-synced audio (≤ 1 s loss), and instant search with opt-in on-device English HWR (≈ 76 MB).
 - **Calm ergonomics:** Dockable, collapsible ~48–52 pt capsule toolbar, 1-tap favourite presets, Focus Mode, palm-safe customizable gestures + test pad, and `⌘/` shortcuts.
 - **P1 differentiators:** +50% right margin on any page/PDF, working PDF links/outlines, Tape tool, Zoom Box, custom image/PDF templates, Quick Note, bookmarks, Smart Views, version history ("restore as copy"), `.nenbackup`, and Ink Diagnostics HUD.
 - **Zero-cost privacy:** No subscriptions, paywalls, ads, telemetry, cloud AI credits, or operated servers; self-hosted fonts and on-device HWR only.
@@ -48,7 +48,7 @@
 | Differentiator | Competitor Gap (Citation) | How We Deliver It | Feature IDs |
 |---|---|---|---|
 | **Two-Way Drive Sync ($0)** | Notability & Goodnotes limit Drive to one-way backup; sync loss is #1 pain point (`R1 §6, §8`; `R5 §6`). Apple Notes is iCloud-only (`R2 §1.5`). | Per-page Yjs CRDTs with immutable logs & content-addressed blobs in `NotEnoughNotes/`, plus 2-layer Trash. | `SYNC-1`–`SYNC-5` |
-| **Zero Subscriptions / Cloud AI** | Incumbents charge $12–$127/yr + AI passes (`R1 §1, §6`; `R2 §2, §4`). | Free OSS stack; all features unlocked; opt-in on-device English HWR (~60 MB); zero ads/telemetry. | `SRCH-2`, `APP-1`, `SET-2` |
+| **Zero Subscriptions / Cloud AI** | Incumbents charge $12–$127/yr + AI passes (`R1 §1, §6`; `R2 §2, §4`). | Free OSS stack; all features unlocked; opt-in on-device English HWR (≈ 76 MB); zero ads/telemetry. | `SRCH-2`, `APP-1`, `SET-2` |
 | **Dockable Capsule + Focus** | Goodnotes dual bars eat 14–18% height; Notability pill blocks margins (`R1 §3, §6`; `R3 §5`). | ~48–52 pt capsule dockable to 4 edges, 1-tap presets, PWA toggle/radial menu, ≥ 95% Focus Mode. | `TOOL-1`–`TOOL-3` |
 | **Folders + `#Tags` + Views** | Notability & Goodnotes lack `#tags` (`R1 §2, §6, §8`); Freeform lacks folders (`R2 §2.13`). | Nested folders + `#tags`, Starred, Recents, instant search, P1 Smart Views. | `LIB-1`, `LIB-3`, `LIB-5`, `SRCH-1` |
 | **Custom Gestures + Test Pad** | Neither Notability nor Goodnotes lets users remap gestures (`R1 §4`; `R3 §4, §6`). | Safe defaults + Gesture Studio with live test pad + `⌘/` shortcuts. | `GEST-1`, `GEST-3`, `GEST-4` |
@@ -188,7 +188,7 @@
   - Playwright: Cross-notebook paste preserves referenced image blobs cleanly.
 - **`SEL-3` — Convert Handwriting to Text** (`P0` · `B10`): *As a user, I can convert lassoed handwriting into an editable typed text box on-device.*
   - Playwright: With the English HWR model installed (`SRCH-2`), the lasso action "Convert to Text" (action hook from `B3s`) replaces lassoed ink with a `TXT-1` box at ink bounds; Undo restores original ink.
-  - Playwright: Without the model, the action offers the opt-in English model download (~60 MB, non-blocking) instead of converting.
+  - Playwright: Without the model, the action offers the opt-in English model download (≈ 76 MB, non-blocking) instead of converting.
   - Playwright: Conversion makes zero network requests offline.
 
 ### 5.5 Shapes (`SHP` — Owners: `B3`, `B3s`)
@@ -235,6 +235,9 @@
 
 > Amended 2026-12-06 (A4 F9): `PDF-2` size budget is ≤ 180 KB per 1,000 variable-width strokes (≤ 60 KB per 1,000 uniform-width strokes).
 
+> Amended 2026-12-08 (B7 R9): pencil strokes export as their full outline with grain holes (B1p) and sit outside the
+> `PDF-2` stroke budget, like images, font subsets and raster pages; B7 reports their sizes for Q1.
+
 - **`PDF-1` — PDF Import & Lossless Annotation** (`P0` · `B7`): *As a user, I can import PDFs quickly as notebooks or inserted pages and annotate them with every tool.*
   - Playwright: Import as "New Notebook" or "Insert at page N"; Page 1 of a 100-page PDF renders ≤ 2.0 s while remaining thumbnails/text index in background.
   - Playwright: Every pen, highlighter, eraser, lasso, shape, text box, and image works over PDFs; PDF text stays sharp at 400% zoom and uninverted in Dark Mode (`PAGE-3`).
@@ -273,8 +276,8 @@
   - Playwright: Global and in-note (`⌘F`) search matches titles, tags, typed text, PDF text, and HWR with prefix + fuzzy tolerance.
   - Vitest (benchmark): Querying 10,000 MiniSearch pages updates results in ≤ 150 ms per keystroke (p95).
   - Playwright: Selecting a hit jumps to the page, highlights matched bboxes/strokes, and supports `⌘G`/`⇧⌘G` next/prev.
-- **`SRCH-2` — Opt-In On-Device English HWR (~60 MB)** (`P0` · `B10`): *As a user, I can opt in to download a local English HWR model so handwriting stays private and searchable.*
-  - Playwright: Zero model bytes download until explicit opt-in in Settings (`SET-2`) or HWR prompt; shows ~60 MB size, progress, cancel, and delete.
+- **`SRCH-2` — Opt-In On-Device English HWR (≈ 76 MB)** (`P0` · `B10`): *As a user, I can opt in to download a local English HWR model so handwriting stays private and searchable.*
+  - Playwright: Zero model bytes download until explicit opt-in in Settings (`SET-2`) or HWR prompt; shows ≈ 76 MB size, progress, cancel, and delete.
   - Playwright (network audit): Model files come only from our own origin (never `huggingface.co`) and are runtime-cached, never precached; once cached, line segmentation, inference, and indexing emit zero network requests.
   - Vitest + Playwright: The in-house TrOCR pipeline on `onnxruntime-web` (ADR-0005 §6) runs debounced on idle in a Web Worker over changed lines only, keeping ink JS ≤ 4 ms p95.
 
@@ -383,7 +386,7 @@
   - Playwright: In-app "Reduce transparency" toggle switches chrome to tinted, opaque surfaces immediately; (`P1`) Left/Right-handedness toggle applies cleanly.
 - **`SET-2` — Sync, Storage Persistence, HWR & About** (`P0` · `B13`): *As a user, I can inspect Drive sync, storage quota/`persist()`, HWR download, licenses, and About.*
   - Playwright: Sync & Storage shows Drive status (`SYNC-3`), `storage.estimate()` usage/quota, `storage.persisted()` badge (`Protected` vs `May be cleared`), and Home Screen install tip in browser tabs.
-  - Playwright: HWR section shows ~60 MB English model status, Download/Cancel/Delete, and "Runs 100% on-device" note.
+  - Playwright: HWR section shows ≈ 76 MB English model status, Download/Cancel/Delete, and "Runs 100% on-device" note.
   - Playwright: About shows **"NotEnoughNotes"**, **"Made by Kav1n"**, version, and Open-Source Licenses viewer.
 
 ### 5.17 App Shell, Install, Offline, Branding & Splash (`APP` — Owners: `B14`, `B15`)
@@ -585,3 +588,7 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
   with no owner, and `B8` neither blocks nor waits on `B10` (B8 A1).
 - 2026-12-07 · coordinator (B9b/B11v rulings) · §5.1 (`LIB-5`), §5.11 (`SYNC-6`) · The Smart Views half of
   `LIB-5` is `B9b`'s (route `#/view/<id>`); `SYNC-6` moves from `B11v` to the backlog task `B11e`.
+- 2026-12-08 · coordinator (B7 R9) · §5.8 (`PDF-2`) · Pencil strokes export as their full outline with grain holes
+  and sit outside the stroke size budget (like images, font subsets and raster pages).
+- 2026-12-08 · coordinator (B10 R7) · §1, §4, §5.4 (`SEL-3`), §5.10 (`SRCH-2`), §5.16 (`SET-2`) · The opt-in English
+  model download is ≈ 76 MB (≈ 61 MB model, ≈ 15 MB ONNX Runtime); the UI shows the manifest's total.

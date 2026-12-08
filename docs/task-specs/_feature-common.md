@@ -41,6 +41,13 @@ user-visible behaviour. Your own spec (`docs/task-specs/<ID>.md`) wins where it 
 - Load heavy code lazily (dynamic `import()`), so the library chunk stays ≤ 200 KB gz and the editor ≤ 250 KB gz
   (`npm run ci` checks it). Respect the budgets in ADR-0002 §11 and PRD §7.1; measure with the harness where your
   spec asks.
+- **Library initial JS per branch (P1, 2026-12-08):** a branch adds at most +1.0 KB gz to the library entry over
+  its merge base with integration, unless its spec or a ruling names another number. Compare stage 6's "Initial JS
+  (library entry, gzip)" on your head and on `git merge-base HEAD Kav1n/feat-notenoughnotes-ipad-app` (once P1 is
+  merged, `node scripts/bundle-report.ts --base <merge base>` shows what entered and why). Editor-only registrations
+  install from `installEditor` (ARCHITECTURE §5 step 4); `compose.ts` and library code import only a feature's
+  `boot.ts` (ADR-0002 §2, amended 2026-12-08 by B4-fix) or nothing, and load the rest with `import()`; import
+  primitives so unused ones stay out of the entry.
 
 ## Design fidelity
 - Build from the design system: tokens only (CSS variables from `src/design/tokens.css`), components from

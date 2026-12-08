@@ -222,6 +222,21 @@ async function setup(options: SetupOptions = {}) {
       undoAnnounce: (label) => `Undid ${label}`,
       redoAnnounce: (label) => `Redid ${label}`,
       historyTyping: 'typing',
+      pen: 'Pen',
+      fountain: 'Fountain',
+      fineliner: 'Fineliner',
+      highlighter: 'Highlighter',
+      eraser: 'Eraser',
+      shapes: 'Shapes',
+      previousTool: 'Switch back to previous tool',
+      toggleEraser: 'Toggle eraser',
+      widthDecrease: 'Decrease stroke width',
+      widthIncrease: 'Increase stroke width',
+      nextPreset: 'Next preset or color',
+      clearPage: 'Clear page',
+      eraseLabel: 'Erase',
+      shapeLabel: 'Shape',
+      applyPreset: (n) => `Apply preset ${String(n)}`,
     },
   };
   let nextFrame = 0;
@@ -987,7 +1002,13 @@ describe('renderSelection (B1b-fix ruling 3)', () => {
   it("renders the selection's page, not the current one, and frees the canvas only once encoded", async () => {
     const owned: SelectionApi = {
       ...emptySelection,
-      get: () => ({ empty: false, pageId: 'lower', strokeIds: ['picked'], itemIds: [] }),
+      get: () => ({
+        ...emptySelection.get(),
+        empty: false,
+        pageId: 'lower',
+        strokeIds: ['picked'],
+        itemIds: [],
+      }),
     };
     const { s, engine, render } = await twoPages(owned);
     const encodes = holdEncodes();
@@ -1233,5 +1254,34 @@ describe('history restore (B1b-fix ruling 6)', () => {
     expect(runtime.pages.currentId()).toBe('page-1');
     s.docs.release(pageDocId('page-1'));
     await engine.destroy();
+  });
+});
+
+describe('pages.hold (B3s-fix ruling 1)', () => {
+  it('opens a far page on demand, keeps it open while held and closes it on the last release', async () => {
+    const s = await setup();
+    for (let i = 1; i < 20; i += 1) s.notebook.pages.create({ id: `page-${String(i)}` });
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    if (!runtime) throw new Error('Engine did not start');
+    const far = 'page-18';
+    expect(runtime.pages.page(far)).toBeNull();
+    const first = runtime.pages.hold(far);
+    const second = runtime.pages.hold(far);
+    const accessor = await first.ready;
+    expect(accessor).not.toBeNull();
+    expect(await second.ready).toBe(accessor);
+    expect(runtime.pages.page(far)).toBe(accessor);
+    first.release();
+    first.release();
+    expect(runtime.pages.page(far)).toBe(accessor);
+    second.release();
+    expect(runtime.pages.page(far)).toBeNull();
+    const none = runtime.pages.hold('no-such-page');
+    expect(await none.ready).toBeNull();
+    expect(() => {
+      none.release();
+    }).not.toThrow();
   });
 });

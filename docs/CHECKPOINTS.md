@@ -369,3 +369,69 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   09:30 if it slips); B11w's estimate is 08:15.
 - **Next:** tell the branches to merge integration; B3s part A, then ruling 9 and the re-check; B4 and G1 reviews;
   P1 stage 2; B5, B3, B1p and B11 CIs and re-checks; SP1a package.
+
+## CP-11 — 2026-12-08 (B1p merged; B4 fix round; B5 re-check passed)
+
+- **B1p merged** (`eaff126`, `Kav-1n/b1p-pencil` at `c80d767`): the Pencil pen model for codec tool 5 (grain and
+  tilt shading in pure `src/ink`) with the B1p-fix rulings (every record `decodeStroke` accepts outlines in bounded
+  time: the hostile test that hung 120 s on `308da71` now passes in under 1 s; the 1e30 pt line fell from 427.6 to
+  2.4 ms; goldens bit-identical at algorithm version 1). Full CI #4 (ticket 89, `e8b83af`) passed stages 1–6
+  (984 unit tests, library entry 190.4 KB); stage 7 failed only on three webkit-landscape load flakes (slow editor
+  reopen, a detaching Retry button, LIB-5 at 337 ms), ruled and recorded in `KNOWN_ISSUES.md`; stages 8–9 passed
+  on `d1ecbb0`. Re-check by gemini-4-carbon: PASS, 0 issues. The merge's non-docs tree equals `e8b83af` apart
+  from `AGENTS.md`, so no CI ran on it.
+- **B4** review FIX NEEDED (`89ec40e`, 7 major); rulings `reviews/B4-fix.md` (`aacfc55`): a `features/<x>/boot.ts`
+  entry (ADR-0002 §2 amended), `NotebookAccessor.setDefaults`, a +3.0 KB cap. Fixer: the gemini-4-neon follow-up
+  `ctx_4c004a447df9`.
+- **B5** re-check PASS (`c3c268c`, 1 minor); final CI queued (ticket 97).
+- **Next:** B5 CI → merge; U2 and P1 slice A CIs → reviews; G1 fix → re-check → Kavin's sheet; B3 fix round 2,
+  B3s part B, B11 fix, B11w and B12 finishing.
+
+## CP-12 — 2026-12-08 (B5 merged; P1 fix round; B7 and B10 specs drafted)
+
+- **B5 merged** (`8c0a706`, `Kav-1n/b5-text` at `b339e27`): typed text boxes (rich text with checklists and links,
+  format bar, tool options, `ItemKind.exportPart` with `env.page`) and the fix rounds. The final round's new tests
+  found one bug, fixed before the CI: a checkbox toggle wrote with a null origin and was not undoable. Full CI ticket
+  97 on `8f19185` (B5 with integration `8c61ea8`, so with B1p): stages 1–6 passed (1082 unit tests, library entry
+  192.1 KB, editor chunk 65.1 KB); stage 7 passed 347 with 2 load flakes at load 36 (`pwa-shell.spec.ts:424`, a
+  known detaching Retry button; `library-core.spec.ts:348`, LIB-3 after a 200,000 px wheel on WebKit, re-run 2/2),
+  recorded in `KNOWN_ISSUES.md`; stages 8–9 passed. The merge's non-docs tree equals `8f19185`, so no CI ran on it.
+  Unfocused checkbox and link taps wait on B12 (one-finger tap, `handleArmed`) and B3s (`selection.selectAt` to
+  `ItemKind.onTap`); B3's merge restores the pointer tap in `e2e/support/text.ts`.
+- **P1** slice A CI ticket 93 failed on 26 u1 E2Es (raw keys in the gallery chunk); fix round rulings `7fc364d` and
+  `25e06a5` (one Vitest catalogue setup, lazy-chunk guard, one registration path, shortcuts back in core). Full CI
+  ticket 105 queued; the four u1 and editor specs run one per run while it waits.
+- **B13** `[GEST-3]` carries the Gesture Test Pad E2E that B12 cannot host (`8c61ea8`).
+- **B7 and B10** specs drafted by claude-opus-5-5 on `Kav-1n/draft-b7-b10` (`d47fcc9`); coordinator rulings next.
+- **Next:** B7/B10 rulings and docs merge; B12 and B3s wire the B5 taps; CIs in line: B3s 98, G1 100, B3 102, U2
+  103, P1 105, B4 106.
+
+## CP-13 — 2026-12-08 (B3s and B3 merged by merge train 1)
+
+- **Merge train 1** (`1b34f28`; `Kav1n/train-1` at `e32bf77`, built from integration `184e705`): B3s selection
+  (`369b1e1`, notes `e5a1da6`) and B3 tools (`16c9787`, notes `a598a4a`). Four owner-block conflicts were resolved
+  (`installs.ts`, `deviceSettingsAdapter.ts`, `device.test.ts`, `src/test/services.ts`) and three test stubs gained the
+  new APIs (B3's `EngineStrings` members in `selection.textTap.test.ts`; `PagesApi.hold` in `tools.test.ts` and
+  `toolsUi.test.tsx`). Full CI ticket 114 on `e32bf77`: stages 1–6 passed (1380 unit tests in 123 files; library entry
+  193.9 KB, editor chunk 108.0 KB, precache 5.27 MB); stage 7 passed (503 passed, 35 skipped, 29.0 min, one minute under
+  the 30 min Playwright `globalTimeout`); stages 8–9 passed. The merge's non-docs tree equals `e32bf77`, so no CI ran on
+  it. B3 re-check 2's notes (`be5be6d`) merged as docs (`6c6c4f8`).
+- **B3** (tools and toolbar: pens, highlighter, erasers, draw-and-hold snap, shapes, presets, docks, radial palette,
+  tool options, hover preview, Focus Mode) after two fix rounds: the hover overlay releases its canvas when idle, the
+  snap dead zone latches, and the eraser's *Return to previous tool after lifting* is on by default (Kavin, PRD INK-5).
+  Re-check 2 (claude-opus-5-5): 0 blocker, 0 major, 3 minor, 6 nits, none blocking. The follow-up B3-fix3 (`1bb9298`,
+  notes `336e6d1`) passed re-check 3 (`f66a0f3`: 1 minor test gap and 4 nits, none blocking) and is in merge train 2
+  (`a8536a2`); B3-fix4 (`reviews/B3-fix4.md`, `0ad19b4`), the last B3 round, fixes those for the next train.
+- **B3s** (selection and objects: lasso, selection bar, transforms, recolour, clipboard, shape-fit handles, context
+  menu) after two fix rounds; re-check gemini-4-carbon PASS with 3 nits (in `KNOWN_ISSUES.md`). The lasso-options E2E is
+  owed now that both have merged.
+- **Merge train 2** (`Kav1n/train-2` from `e32bf77`, CI ticket 123 with `timeout 4500`): P1 fix round 2 (`47869e7`,
+  re-check PASS `76acb56`, 0 issues), B3-fix3 (`a8536a2`) and a Playwright `globalTimeout` raise from 30 to 60 min
+  (`01f0d6e`), because ticket 114's E2E took 29.0 of the 30 min. Light checks on `a8536a2`: typecheck, 1432 unit tests,
+  library entry 188.0 KB, editor chunk 115.0 KB. B4's branch got the same raise (`5600e53`) before its ticket 116.
+- **Launched from `6c6c4f8`:** B14p (gemini-4-neon `ctx_63bc376a963f`, port 5904), B6 (claude-sonnet-5-5
+  `ctx_6172f13a271b`, 5888) and B8 (gemini-4-carbon `ctx_d30f596e32a2`, 5890). Their briefs say to cherry-pick `01f0d6e`
+  before their final CI if train 2 has not merged by then.
+- **Next:** B4 (ticket 116 running, re-check) joins train 2 if both pass before ticket 123 starts. U2 (ticket 115
+  passed, review, Kavin's sheet), T1 (ticket 120, review), B3-fix4 (re-check 4) and G1 (Kavin's answers, ruling 9
+  wiring) go to train 3.

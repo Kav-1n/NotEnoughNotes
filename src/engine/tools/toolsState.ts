@@ -1,0 +1,190 @@
+/**
+ * Dependency-light device-key default and validator for `tools.state` (B3-fix ruling 5 & 10).
+ *
+ * Imports NO runtime code from `@/ink` so `src/app/services/device/keys.ts` keeps the ink
+ * engine and palettes out of the initial bundle chunk. Literal colour defaults are pinned to
+ * `PEN_PALETTE` and `HIGHLIGHTER_PALETTE` in `prefs.test.ts`.
+ */
+import type { StrokeStyle } from '@/ink';
+import type { EraserMode, EraserOptions, PenToolId, ToolsState } from '../types';
+
+export const PEN_TOOL_IDS = [
+  'ballpoint',
+  'fountain',
+  'fineliner',
+  // region B3x
+  // endregion B3x
+] as const satisfies readonly PenToolId[];
+
+type AssertEqual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+export const _penToolIdsCheck: AssertEqual<(typeof PEN_TOOL_IDS)[number], PenToolId> = true;
+
+export function isPenToolId(id: string): id is PenToolId {
+  return (PEN_TOOL_IDS as readonly string[]).includes(id);
+}
+
+/** Obsidian `ink.pen.obsidian` (`#191820FF`) and Sunbeam Yellow (`#FCE87AFF`); pinned in `prefs.test.ts`. */
+export const DEFAULT_PEN_COLOR = '#191820FF';
+export const DEFAULT_HIGHLIGHTER_COLOR = '#FCE87AFF';
+
+export const DEFAULT_PEN_STYLE: StrokeStyle = Object.freeze({
+  color: DEFAULT_PEN_COLOR,
+  width: 2,
+  stabiliser: 0,
+  dashed: false,
+  nibAngle: 'auto',
+});
+
+export const DEFAULT_HIGHLIGHTER_STYLE: StrokeStyle = Object.freeze({
+  color: DEFAULT_HIGHLIGHTER_COLOR,
+  width: 16,
+  stabiliser: 0,
+  dashed: false,
+  nibAngle: 'auto',
+});
+
+export const DEFAULT_TOOL_STYLES: Readonly<Record<string, StrokeStyle>> = Object.freeze({
+  ballpoint: DEFAULT_PEN_STYLE,
+  fountain: DEFAULT_PEN_STYLE,
+  fineliner: DEFAULT_PEN_STYLE,
+  highlighter: DEFAULT_HIGHLIGHTER_STYLE,
+  shape: DEFAULT_PEN_STYLE,
+  // region B3x
+  // endregion B3x
+});
+
+export const PEN_QUICK_WIDTHS = Object.freeze([1, 2, 4] as const);
+export const PEN_WIDTH_RANGE = Object.freeze({ min: 0.5, max: 16 } as const);
+
+export const HIGHLIGHTER_QUICK_WIDTHS = Object.freeze([10, 16, 24] as const);
+export const HIGHLIGHTER_WIDTH_RANGE = Object.freeze({ min: 6, max: 36 } as const);
+
+export const ERASER_QUICK_SIZES = Object.freeze([12, 24, 40] as const);
+export const ERASER_SIZE_RANGE = Object.freeze({ min: 6, max: 48 } as const);
+
+export const DEFAULT_ERASER_OPTIONS: EraserOptions = Object.freeze({
+  mode: 'stroke',
+  size: 24,
+  highlighterOnly: false,
+  autoDeselect: true,
+});
+
+export const DEFAULT_TOOLS_STATE: ToolsState = Object.freeze({
+  activeId: 'ballpoint',
+  previousId: null,
+  penType: 'ballpoint',
+  styles: DEFAULT_TOOL_STYLES,
+  eraser: DEFAULT_ERASER_OPTIONS,
+  highlighterStraight: true,
+  shapeAngleLock: true,
+});
+
+const HEX6_RE = /^#[0-9A-F]{6}$/;
+const HEX8_RE = /^#[0-9A-F]{8}$/;
+
+function isPlainRecord(raw: unknown): raw is Record<string, unknown> {
+  return typeof raw === 'object' && raw !== null && !Array.isArray(raw);
+}
+
+export function normalizeHex8(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim().toUpperCase();
+  if (HEX6_RE.test(trimmed)) return `${trimmed}FF`;
+  if (HEX8_RE.test(trimmed)) return trimmed;
+  return fallback;
+}
+
+function clampNumber(raw: unknown, min: number, max: number, fallback: number): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
+  return Math.min(max, Math.max(min, raw));
+}
+
+export function parseNibAngle(raw: unknown, fallback: number | 'auto'): number | 'auto' {
+  if (raw === 'auto') return 'auto';
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw < 180) {
+    return Math.round(raw * 100) / 100;
+  }
+  return fallback;
+}
+
+function parseStrokeStyle(
+  raw: unknown,
+  fallback: StrokeStyle,
+  widthRange: { readonly min: number; readonly max: number },
+): StrokeStyle {
+  if (!isPlainRecord(raw)) return fallback;
+  const color = normalizeHex8(raw.color, fallback.color);
+  const width = clampNumber(raw.width, widthRange.min, widthRange.max, fallback.width);
+  const stabiliser = Math.round(clampNumber(raw.stabiliser, 0, 100, fallback.stabiliser));
+  const dashed = typeof raw.dashed === 'boolean' ? raw.dashed : fallback.dashed;
+  const nibAngle = parseNibAngle(raw.nibAngle, fallback.nibAngle);
+  return Object.freeze({ color, width, stabiliser, dashed, nibAngle });
+}
+
+function widthRangeForTool(toolId: string): { readonly min: number; readonly max: number } {
+  return toolId === 'highlighter' ? HIGHLIGHTER_WIDTH_RANGE : PEN_WIDTH_RANGE;
+}
+
+/**
+ * Validates device key `tools.state`. Garbage falls back to defaults; never throws.
+ */
+export function parseToolsState(raw: unknown): ToolsState {
+  if (!isPlainRecord(raw)) return DEFAULT_TOOLS_STATE;
+  const penType: PenToolId =
+    typeof raw.penType === 'string' && isPenToolId(raw.penType) ? raw.penType : 'ballpoint';
+  const activeId =
+    typeof raw.activeId === 'string' && raw.activeId.length > 0 ? raw.activeId : 'ballpoint';
+  const previousId =
+    typeof raw.previousId === 'string' && raw.previousId.length > 0 && raw.previousId !== activeId
+      ? raw.previousId
+      : null;
+
+  const stylesObj: Record<string, StrokeStyle> = { ...DEFAULT_TOOL_STYLES };
+  if (isPlainRecord(raw.styles)) {
+    for (const [key, fallback] of Object.entries(DEFAULT_TOOL_STYLES)) {
+      if (Object.hasOwn(raw.styles, key)) {
+        stylesObj[key] = parseStrokeStyle(raw.styles[key], fallback, widthRangeForTool(key));
+      }
+    }
+  }
+
+  let eraser = DEFAULT_ERASER_OPTIONS;
+  if (isPlainRecord(raw.eraser)) {
+    const mode: EraserMode =
+      raw.eraser.mode === 'precise' || raw.eraser.mode === 'stroke' ? raw.eraser.mode : 'stroke';
+    const size = clampNumber(
+      raw.eraser.size,
+      ERASER_SIZE_RANGE.min,
+      ERASER_SIZE_RANGE.max,
+      DEFAULT_ERASER_OPTIONS.size,
+    );
+    const highlighterOnly =
+      typeof raw.eraser.highlighterOnly === 'boolean'
+        ? raw.eraser.highlighterOnly
+        : DEFAULT_ERASER_OPTIONS.highlighterOnly;
+    const autoDeselect =
+      typeof raw.eraser.autoDeselect === 'boolean'
+        ? raw.eraser.autoDeselect
+        : DEFAULT_ERASER_OPTIONS.autoDeselect;
+    eraser = Object.freeze({ mode, size, highlighterOnly, autoDeselect });
+  }
+
+  const highlighterStraight =
+    typeof raw.highlighterStraight === 'boolean'
+      ? raw.highlighterStraight
+      : DEFAULT_TOOLS_STATE.highlighterStraight;
+  const shapeAngleLock =
+    typeof raw.shapeAngleLock === 'boolean'
+      ? raw.shapeAngleLock
+      : DEFAULT_TOOLS_STATE.shapeAngleLock;
+
+  return Object.freeze({
+    activeId,
+    previousId,
+    penType,
+    styles: Object.freeze(stylesObj),
+    eraser,
+    highlighterStraight,
+    shapeAngleLock,
+  });
+}

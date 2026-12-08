@@ -669,3 +669,122 @@ describe('src/ui/overlays — OverlayHost, focus return, Escape & closeTopOverla
     expect(screen.getByRole('menuitem', { name: 'Duplicate' }).tabIndex).toBe(-1);
   });
 });
+
+describe('Popover side (B3s-fix2 ruling 2)', () => {
+  // The safe area for a named side: below the top tool pill (the 20 pt edge band plus the 52 pt toolbar) and above
+  // the 24 pt bottom safe band; the popover keeps an 8 pt gap from its anchor.
+  const SAFE_TOP = 72;
+  const BOTTOM = 24;
+  const GAP = 8;
+  const cap = (room: number): string =>
+    `min(${String(room)}px, 60vh, calc(var(--vv-height, 100dvh) - 96px))`;
+  const anchorAt = (top: number, bottom: number) => ({
+    left: 500,
+    top,
+    right: 544,
+    bottom,
+    width: 44,
+    height: bottom - top,
+  });
+
+  it("keeps 'auto' as it was: under the anchor, toward the non-writing side, with only the --popover-space cap", () => {
+    const anchor = anchorAt(400, 444);
+    const before = {
+      insetBlockStart: '452px',
+      insetInlineStart: '224px',
+      '--popover-space': '344px',
+    };
+    expect(computePopoverPosition(anchor, 'right', 1180, 820, 320)).toEqual(before);
+    expect(computePopoverPosition(anchor, 'right', 1180, 820, 320, 'auto', 500)).toEqual(before);
+    expect(computePopoverPosition(null, 'right', 1180, 820, 320, 'auto', 500)).toEqual(
+      computePopoverPosition(null, 'right', 1180, 820, 320),
+    );
+  });
+
+  it("opens 'above' with its bottom edge over the anchor and 'below' with its top edge under it, capped to the room", () => {
+    const anchor = anchorAt(400, 444);
+    expect(computePopoverPosition(anchor, 'right', 1180, 820, 320, 'above', 200)).toEqual({
+      insetBlockEnd: `${String(820 - (400 - GAP))}px`,
+      insetInlineStart: '224px',
+      maxHeight: cap(400 - GAP - SAFE_TOP),
+    });
+    expect(computePopoverPosition(anchor, 'right', 1180, 820, 320, 'below', 200)).toEqual({
+      insetBlockStart: `${String(444 + GAP)}px`,
+      insetInlineStart: '224px',
+      maxHeight: cap(820 - BOTTOM - (444 + GAP)),
+    });
+  });
+
+  it('follows decision 5 when the named side is short: the named side while it shows half, else the roomier side', () => {
+    // Near the top, 'above' has 40 pt of room: a 200 pt popover opens below.
+    expect(
+      computePopoverPosition(anchorAt(120, 164), 'right', 1180, 820, 320, 'above', 200),
+    ).toHaveProperty('insetBlockStart', `${String(164 + GAP)}px`);
+    // 300 pt above and 364 pt below: a 400 pt popover fits neither side and keeps 'above', which shows over half of it.
+    const mid = anchorAt(380, 424);
+    expect(computePopoverPosition(mid, 'right', 1180, 820, 320, 'above', 400)).toEqual({
+      insetBlockEnd: `${String(820 - (380 - GAP))}px`,
+      insetInlineStart: '224px',
+      maxHeight: cap(380 - GAP - SAFE_TOP),
+    });
+    // A 340 pt popover would fit whole below (over whatever the named side keeps clear), yet 'above' shows over half
+    // of it, so it stays above, capped.
+    expect(computePopoverPosition(mid, 'right', 1180, 820, 320, 'above', 340)).toEqual({
+      insetBlockEnd: `${String(820 - (380 - GAP))}px`,
+      insetInlineStart: '224px',
+      maxHeight: cap(380 - GAP - SAFE_TOP),
+    });
+    // A 700 pt popover would show under half above, so it takes the roomier side.
+    expect(computePopoverPosition(mid, 'right', 1180, 820, 320, 'above', 700)).toHaveProperty(
+      'insetBlockStart',
+      `${String(424 + GAP)}px`,
+    );
+  });
+
+  it('never puts a named side above the top chrome', () => {
+    const high = anchorAt(20, 50);
+    expect(computePopoverPosition(high, 'right', 1180, 820, 320, 'below', 100)).toHaveProperty(
+      'insetBlockStart',
+      `${String(SAFE_TOP)}px`,
+    );
+    expect(computePopoverPosition(high, 'right', 1180, 820, 320, 'above', 100)).toHaveProperty(
+      'insetBlockStart',
+      `${String(SAFE_TOP)}px`,
+    );
+  });
+
+  it('renders a named side on the popover style', () => {
+    const onClose = vi.fn();
+    const anchor = anchorAt(400, 444);
+    const view = render(
+      <Popover
+        open
+        onClose={onClose}
+        title="Move to page"
+        anchorRect={anchor}
+        side="above"
+        compact={false}
+      >
+        <button type="button">Move</button>
+      </Popover>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Move to page' });
+    expect(dialog.style.insetBlockEnd).toBe(`${String(window.innerHeight - (400 - GAP))}px`);
+    expect(dialog.style.insetBlockStart).toBe('');
+    view.rerender(
+      <Popover
+        open
+        onClose={onClose}
+        title="Move to page"
+        anchorRect={anchor}
+        side="below"
+        compact={false}
+      >
+        <button type="button">Move</button>
+      </Popover>,
+    );
+    expect(screen.getByRole('dialog', { name: 'Move to page' }).style.insetBlockStart).toBe(
+      `${String(444 + GAP)}px`,
+    );
+  });
+});
