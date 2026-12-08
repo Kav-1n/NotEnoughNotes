@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { unzipSync } from 'fflate';
 import { expectNoAxeViolations } from './support/axe.ts';
+import { waitForAnimations } from './support/settle.ts';
 import { setColorScheme } from './support/media.ts';
 import { shot } from './support/shot.ts';
 import { expect, test, waitForAppReady, type Page } from './support/test.ts';
@@ -314,10 +315,12 @@ test('[APP-1][SYNC-1] another-tab banner with Reload shows when a second page up
     await expect(banner.getByRole('button', { name: 'Reload' })).toBeVisible();
     expect(navigationsAfterReady).toBe(0);
 
+    await waitForAnimations(page1); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(page1);
     await shot(page1, testInfo, 'another-tab-light');
 
     await switchColorScheme(page1, 'dark');
+    await waitForAnimations(page1); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(page1);
     await shot(page1, testInfo, 'another-tab-dark');
   } finally {
@@ -351,10 +354,12 @@ test('[SYNC-1] failNextTx escalates to Can’t save after 2 s, Export downloads 
   await expect(alertBanner.getByRole('button', { name: 'Export notebook' })).toBeVisible();
   await expect(alertBanner.getByRole('button', { name: 'Retry' })).toBeVisible();
 
+  await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'cant-save-light');
 
   await switchColorScheme(page, 'dark');
+  await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'cant-save-dark');
   await switchColorScheme(page, 'light');
@@ -394,8 +399,12 @@ test('[SYNC-1] failNextTx escalates to Can’t save after 2 s, Export downloads 
     const hooks = (globalThis as unknown as BrowserGlobal).__nen?.services;
     hooks?.clearFaults();
   });
-  await alertBanner.getByRole('button', { name: 'Retry' }).click();
-  await expect(alertBanner).toHaveCount(0, { timeout: 10_000 });
+  // The banner re-renders while the cleared fault is retried, so a click can land on a Retry button that is
+  // being replaced (WebKit under load). Repeat click + effect until the banner is gone.
+  await expect(async () => {
+    await alertBanner.getByRole('button', { name: 'Retry' }).click({ timeout: 3_000 });
+    await expect(alertBanner).toHaveCount(0, { timeout: 3_000 });
+  }).toPass({ timeout: 15_000 });
 
   await page.reload();
   await waitForAppReady(page);
@@ -434,10 +443,12 @@ test('[SYNC-1][APP-1] Storage full sheet opens from real QuotaExceededError and 
   await expect(sheet).toBeVisible({ timeout: 10_000 });
   await expect(sheet.getByRole('button', { name: 'Export notebook' })).toBeVisible();
 
+  await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'storage-full-light');
 
   await switchColorScheme(page, 'dark');
+  await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'storage-full-dark');
 
@@ -472,10 +483,12 @@ test('[APP-1][SYNC-1] boot failure screens (missing IndexedDB and VersionError) 
       }),
     ).toBeVisible();
     await expect(pageNoIdb.getByRole('button', { name: 'Reload' })).toBeVisible();
+    await waitForAnimations(pageNoIdb); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(pageNoIdb);
     await shot(pageNoIdb, testInfo, 'boot-failure-light');
 
     await switchColorScheme(pageNoIdb, 'dark');
+    await waitForAnimations(pageNoIdb); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(pageNoIdb);
     await shot(pageNoIdb, testInfo, 'boot-failure-dark');
   } finally {
@@ -511,9 +524,11 @@ test('[APP-1][SYNC-1] boot failure screens (missing IndexedDB and VersionError) 
       }),
     ).toBeVisible();
     await expect(pageVer.getByRole('button', { name: 'Reload' })).toBeVisible();
+    await waitForAnimations(pageVer); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(pageVer);
 
     await switchColorScheme(pageVer, 'dark');
+    await waitForAnimations(pageVer); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(pageVer);
   } finally {
     await pageVer.close();

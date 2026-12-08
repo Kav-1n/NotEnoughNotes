@@ -28,34 +28,46 @@ async function pick(page: Page, trigger: string, item: string): Promise<void> {
 
 test.describe('[LIB-5] Quick note', () => {
   test('[LIB-5] tap Quick note opens #/n/<id> within 300 ms with no modal', async ({ page }) => {
-    await open(page);
-    await installNavLog(page);
-    await page.getByRole('button', { name: 'New', exact: true }).click();
-    const menuItem = page.getByRole('menuitem', { name: 'Quick note' });
-    await expect(menuItem).toBeVisible();
-    // Time from the page's own click event, so Playwright's actionability/scroll overhead is excluded.
-    await page.evaluate(() => {
-      const g = globalThis as unknown as {
-        document: { addEventListener: (t: string, f: () => void, c: boolean) => void };
-        __clickedAt?: number;
-      };
-      g.document.addEventListener(
-        'click',
-        () => {
-          g.__clickedAt ??= performance.now();
-        },
-        true,
+    // Budget ruling (T1, coordinator): the 300 ms budget is the FASTEST of three runs, each from a freshly
+    // opened Library, so a CPU-load spike on one run cannot fail the test while a real regression (a modal, a
+    // heavy import on the Quick note path) slows every run and still fails. Every run must open #/n/<id> with
+    // no modal. Real-device timing stays with Q1 and H1.
+    const elapsed: number[] = [];
+    for (let run = 0; run < 3; run += 1) {
+      // A fresh document each run: resets the in-page click timestamp and the navigation log.
+      await page.goto('about:blank');
+      await open(page);
+      await installNavLog(page);
+      await page.getByRole('button', { name: 'New', exact: true }).click();
+      const menuItem = page.getByRole('menuitem', { name: 'Quick note' });
+      await expect(menuItem).toBeVisible();
+      // Time from the page's own click event, so Playwright's actionability/scroll overhead is excluded.
+      await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          document: { addEventListener: (t: string, f: () => void, c: boolean) => void };
+          __clickedAt?: number;
+        };
+        g.document.addEventListener(
+          'click',
+          () => {
+            g.__clickedAt ??= performance.now();
+          },
+          true,
+        );
+      });
+      await menuItem.click();
+      const clickedAt = await page.evaluate(
+        () => (globalThis as unknown as { __clickedAt?: number }).__clickedAt ?? 0,
       );
-    });
-    await menuItem.click();
-    const clickedAt = await page.evaluate(
-      () => (globalThis as unknown as { __clickedAt?: number }).__clickedAt ?? 0,
+      await expect.poll(async () => (await readNavLog(page)).length).toBeGreaterThan(0);
+      const nav = (await readNavLog(page)).find((entry) => entry.hash.startsWith('#/n/'));
+      expect(nav).toBeDefined();
+      elapsed.push((nav?.at ?? Infinity) - clickedAt);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+    expect(Math.min(...elapsed), `Quick note open times (ms): ${elapsed.join(', ')}`).toBeLessThan(
+      300,
     );
-    await expect.poll(async () => (await readNavLog(page)).length).toBeGreaterThan(0);
-    const nav = (await readNavLog(page)).find((entry) => entry.hash.startsWith('#/n/'));
-    expect(nav).toBeDefined();
-    expect((nav?.at ?? Infinity) - clickedAt).toBeLessThan(300);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 });
 
@@ -360,7 +372,28 @@ test.describe('[LIB-3] tags, starred, recent, search', () => {
     const rendered = await page.locator('main article').count();
     expect(rendered).toBeLessThan(400);
     await page.mouse.wheel(0, 200_000);
-    await expect(page.getByRole('link', { name: /^Bulk 09\d\d/ }).first()).toBeVisible();
+    // Wait for the virtualised list to settle (scroll position stable, target row rendered) before asserting.
+    let lastPosition = '';
+    await expect
+      .poll(
+        async () => {
+          const position = await page.evaluate(() => {
+            const g = globalThis as unknown as {
+              scrollY: number;
+              document: { querySelector(s: string): { scrollTop: number } | null };
+            };
+            return [g.scrollY, g.document.querySelector('main')?.scrollTop ?? 0].join(':');
+          });
+          const stable = position === lastPosition && position !== '0:0'; // moved, then still
+          lastPosition = position;
+          return stable;
+        },
+        { timeout: 15_000 }, // wheel -> virtual window render is correct but slow on WebKit under load
+      )
+      .toBe(true);
+    await expect(page.getByRole('link', { name: /^Bulk 09\d\d/ }).first()).toBeVisible({
+      timeout: 15_000,
+    });
     await installNavLog(page);
     await page
       .getByRole('link', { name: /^Bulk 09\d\d/ })
