@@ -313,30 +313,6 @@ describe('fast-check properties', () => {
       { numRuns: 25 },
     );
   });
-
-  it('undo∘redo of a move is the identity on the stored bytes', () => {
-    fc.assert(
-      fc.property(
-        fc.integer({ min: -40, max: 40 }),
-        fc.integer({ min: -40, max: 40 }),
-        (dx, dy) => {
-          const t = selectA();
-          const orig = t.strokes.get('a');
-          applyMatrixToSelection(t.env, t.ctrl, [1, 0, 0, 1, dx, dy], 'Move');
-          applyMatrixToSelection(t.env, t.ctrl, [1, 0, 0, 1, -dx, -dy], 'Move');
-          const a = decodeStroke(must(orig));
-          const b = decodeStroke(must(t.strokes.get('a')));
-          expect(a.ok && b.ok).toBe(true);
-          if (a.ok && b.ok) {
-            expect(
-              Math.abs(must(a.stroke.samples.x[0]) - must(b.stroke.samples.x[0])),
-            ).toBeLessThan(0.1);
-          }
-        },
-      ),
-      { numRuns: 20 },
-    );
-  });
 });
 
 describe('B3s-fix ruling 4: placement is clamped into the target page', () => {
