@@ -395,12 +395,16 @@ async function writeArchive(
   const notebookIds: string[] = [];
   let total = verified.format === 'nen' ? 1 : 0;
   let skipped = 0;
+  let elements = 0; // B3e (E6)
+  let elementsSkipped = 0; // B3e (E6)
   const result = (cancelled: boolean): ImportNenBackupResult => ({
     format: verified.format,
     notebookIds: [...notebookIds],
     imported: notebookIds.length,
     total,
     skipped,
+    elements, // B3e (E6)
+    elementsSkipped, // B3e (E6)
     cancelled,
   });
 
@@ -417,6 +421,8 @@ async function writeArchive(
       let merge: LibraryMergeResult;
       try {
         merge = mergeLibrary(liveDoc, lib.doc, deps.model);
+        elements = merge.elements; // B3e (E6)
+        elementsSkipped = merge.elementsSkipped; // B3e (E6)
       } finally {
         deps.docStore.release('lib');
       }

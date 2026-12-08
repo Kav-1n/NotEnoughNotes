@@ -1,4 +1,11 @@
-import { isHlc, type LibraryAccessor, libraryOf, LOCAL_ORIGIN, type ModelContext } from '@/model';
+import {
+  isHlc,
+  type LibraryAccessor,
+  libraryOf,
+  LOCAL_ORIGIN,
+  type ModelContext,
+  ordersBetween, // B3e (E6)
+} from '@/model';
 import type { ScratchDoc } from '@/storage';
 
 /**
@@ -24,6 +31,8 @@ export interface LibraryMergeResult {
   /** Backup tag id → live tag id. */
   readonly tags: ReadonlyMap<string, string>;
   readonly smartViews: number;
+  readonly elements: number; // B3e (E6)
+  readonly elementsSkipped: number; // B3e (E6)
 }
 
 /** How the library matches tag names: no leading `#`, trimmed, case-insensitive. */
@@ -68,6 +77,8 @@ export function mergeLibrary(
   const folders = new Map<string, string>();
   const tags = new Map<string, string>();
   let smartViews = 0;
+  let elements = 0; // B3e (E6)
+  let elementsSkipped = 0; // B3e (E6)
 
   liveDoc.transact(() => {
     const liveTagIds = liveDoc.getMap<unknown>('tags');
@@ -137,9 +148,48 @@ export function mergeLibrary(
       );
       smartViews += 1;
     }
+
+    // B3e (E6): merge saved Elements (cap-free, like sync; live id wins; 0-stroke records skipped).
+    const liveElementIds = liveDoc.getMap<unknown>('elements');
+    const existingLiveElements = live.elements.list();
+    const scratchElements = scratch.elements.list();
+    const toImport = [];
+    for (const el of scratchElements) {
+      if (el.strokes.length === 0 || liveElementIds.has(el.id)) {
+        elementsSkipped += 1;
+        continue;
+      }
+      toImport.push(el);
+    }
+    const lastLiveOrder = existingLiveElements[existingLiveElements.length - 1]?.order ?? null;
+    const appendedOrders =
+      existingLiveElements.length > 0 && toImport.length > 0
+        ? ordersBetween(lastLiveOrder, null, toImport.length)
+        : null;
+    for (let i = 0; i < toImport.length; i++) {
+      const el = toImport[i];
+      if (el === undefined) continue;
+      const order = appendedOrders?.[i] ?? el.order;
+      const imported = live.elements.importRecord(
+        {
+          id: el.id,
+          name: el.name,
+          order,
+          createdAt: { ms: el.createdAt.ms, counter: el.createdAt.counter },
+          bounds: { w: el.bounds.w, h: el.bounds.h },
+          strokes: el.strokes,
+        },
+        LOCAL_ORIGIN,
+      );
+      if (imported !== null) {
+        elements += 1;
+      } else {
+        elementsSkipped += 1;
+      }
+    }
   }, LOCAL_ORIGIN);
 
-  return { folders, tags, smartViews };
+  return { folders, tags, smartViews, elements, elementsSkipped }; // B3e (E6)
 }
 
 /** The live folder for a backup notebook: its folder's copy, else the nearest recreated ancestor, else the root. */

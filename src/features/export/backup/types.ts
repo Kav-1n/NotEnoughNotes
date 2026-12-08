@@ -163,6 +163,8 @@ export interface ImportNenBackupResult {
   readonly total: number;
   /** Library entries left out because the archive has no notebook document for them. */
   readonly skipped: number;
+  readonly elements: number; // B3e (E6)
+  readonly elementsSkipped: number; // B3e (E6)
   /** True when the signal stopped the import between notebooks; `imported` finished first. */
   readonly cancelled: boolean;
 }
