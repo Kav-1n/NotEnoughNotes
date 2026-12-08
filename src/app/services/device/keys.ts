@@ -227,6 +227,12 @@ export const DEVICE_KEY_SPECS = {
     },
   },
   // endregion B14
+  // region B3x
+  // B3x: tape.lassoFilter, zoomBox.magnification, zoomBox.autoAdvance
+  // endregion B3x
+  // region B7
+  // B7: PDF / export device-only state
+  // endregion B7
 } as const satisfies Readonly<Record<string, DeviceKeySpec<unknown>>>;
 
 export type DeviceSettingKey = keyof typeof DEVICE_KEY_SPECS;

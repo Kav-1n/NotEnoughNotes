@@ -52,6 +52,12 @@ export interface SlotMap {
   // endregion B11w
   // region B12
   // endregion B12
+  // region B7
+  // endregion B7
+  // region B10
+  // endregion B10
+  // region B13
+  // endregion B13
 }
 
 export type SlotName = keyof SlotMap;
