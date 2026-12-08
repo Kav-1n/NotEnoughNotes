@@ -10,10 +10,16 @@ import {
   EDITOR_ROUTE_ENTRY,
   checkBundleBudgets,
   findEditorManifestKey,
+  LIBRARY_ROUTE_ENTRY,
+  findLibraryManifestKey,
   type ViteManifest,
 } from './check-bundle.ts';
 
 const tempDirs: string[] = [];
+
+function emptyLibraryDir(distDir: string): string {
+  return path.join(distDir, '__no_library_src__');
+}
 
 function makeTempDir(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -86,7 +92,10 @@ describe('scripts/check-bundle.ts', () => {
       'utf-8',
     );
 
-    const res = checkBundleBudgets(distDir, { editorSrcDir: emptyEditorDir });
+    const res = checkBundleBudgets(distDir, {
+      editorSrcDir: emptyEditorDir,
+      librarySrcDir: emptyLibraryDir(distDir),
+    });
     expect(res.ok).toBe(true);
     expect(res.editorJsGzipBytes).toBeNull();
     expect(res.table).toContain('not built yet');
@@ -145,7 +154,10 @@ describe('scripts/check-bundle.ts', () => {
       'utf-8',
     );
 
-    const res = checkBundleBudgets(distDir, { editorSrcDir });
+    const res = checkBundleBudgets(distDir, {
+      editorSrcDir,
+      librarySrcDir: emptyLibraryDir(distDir),
+    });
     expect(res.ok).toBe(true);
 
     const expectedInitial =
@@ -188,7 +200,10 @@ describe('scripts/check-bundle.ts', () => {
       'utf-8',
     );
 
-    const res = checkBundleBudgets(distDir, { editorSrcDir });
+    const res = checkBundleBudgets(distDir, {
+      editorSrcDir,
+      librarySrcDir: emptyLibraryDir(distDir),
+    });
     expect(res.ok).toBe(false);
     expect(res.editorJsGzipBytes).toBeGreaterThan(EDITOR_JS_GZIP_BUDGET_BYTES);
     expect(res.errors.some((e) => e.includes('Editor chunk JS'))).toBe(true);
@@ -217,9 +232,66 @@ describe('scripts/check-bundle.ts', () => {
       'utf-8',
     );
 
-    const res = checkBundleBudgets(distDir, { editorSrcDir });
+    const res = checkBundleBudgets(distDir, {
+      editorSrcDir,
+      librarySrcDir: emptyLibraryDir(distDir),
+    });
     expect(res.ok).toBe(false);
     expect(res.errors.some((e) => e.includes(EDITOR_ROUTE_ENTRY))).toBe(true);
     expect(res.table).toContain('FAIL (missing entry)');
+  });
+
+  it('counts the static closure of the Library entry in the initial JS (R8) and fails closed when it is missing', () => {
+    const distDir = makeTempDir('nen-bundle-library-');
+    writeBaseSwAndAssets(distDir);
+    const libraryChunk = crypto.randomBytes(4096).toString('hex');
+    fs.writeFileSync(path.join(distDir, 'assets', 'main.js'), 'console.log("shell");', 'utf-8');
+    fs.writeFileSync(path.join(distDir, 'assets', 'library.js'), libraryChunk, 'utf-8');
+    fs.writeFileSync(
+      path.join(distDir, 'assets', 'shared.js'),
+      'export const shared = 1;',
+      'utf-8',
+    );
+    const manifest: ViteManifest = {
+      'index.html': { file: 'assets/main.js', isEntry: true, imports: ['shared.js'] },
+      'shared.js': { file: 'assets/shared.js' },
+      [LIBRARY_ROUTE_ENTRY]: {
+        file: 'assets/library.js',
+        src: LIBRARY_ROUTE_ENTRY,
+        isDynamicEntry: true,
+        imports: ['shared.js'],
+      },
+    };
+    expect(findLibraryManifestKey(manifest)).toBe(LIBRARY_ROUTE_ENTRY);
+    fs.writeFileSync(
+      path.join(distDir, '.vite', 'manifest.json'),
+      JSON.stringify(manifest),
+      'utf-8',
+    );
+    const withoutLibrarySources = checkBundleBudgets(distDir, {
+      editorSrcDir: emptyLibraryDir(distDir),
+      librarySrcDir: emptyLibraryDir(distDir),
+    });
+    const expected = [libraryChunk, 'console.log("shell");', 'export const shared = 1;']
+      .map((source) => zlib.gzipSync(Buffer.from(source), { level: 9 }).byteLength)
+      .reduce((a, b) => a + b, 0);
+    expect(withoutLibrarySources.initialJsGzipBytes).toBe(expected);
+
+    const missing = makeTempDir('nen-bundle-library-missing-');
+    writeBaseSwAndAssets(missing);
+    fs.writeFileSync(path.join(missing, 'assets', 'main.js'), 'console.log("shell");', 'utf-8');
+    fs.writeFileSync(
+      path.join(missing, '.vite', 'manifest.json'),
+      JSON.stringify({ 'index.html': { file: 'assets/main.js', isEntry: true } }),
+      'utf-8',
+    );
+    const sources = makeTempDir('nen-library-src-');
+    fs.writeFileSync(path.join(sources, 'index.tsx'), 'export default 1;', 'utf-8');
+    const failed = checkBundleBudgets(missing, {
+      editorSrcDir: emptyLibraryDir(missing),
+      librarySrcDir: sources,
+    });
+    expect(failed.ok).toBe(false);
+    expect(failed.errors.join('\n')).toContain(LIBRARY_ROUTE_ENTRY);
   });
 });

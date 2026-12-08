@@ -1,0 +1,137 @@
+COMMON BRIEF FOR WAVE-4 SPEC DRAFTERS (Q1, Q2, Q3, S1, V1, H1) AND THE WAVE-3C SPEC B3e
+
+You are drafting task specs for NotEnoughNotes ("Made by Kav1n"): an offline-first iPad note-taking PWA with
+excellent Apple Pencil ink. It syncs to the user's own Google Drive. I am the coordinator. Today is 2026-12-08.
+Your task brief above names the spec or specs you write. Each task starts later, in its own worktree.
+
+REPO (Linux server; updated 2026-12-08 00:30 UTC)
+Your worktree is a new child branch of the integration branch Kav1n/feat-notenoughnotes-ipad-app (head d6c083e or
+later), under ~/orca/workspaces/NotEnoughNotes/. `git log --oneline -30` shows what has merged.
+- Merged code is the truth for names: read it, not only its spec. docs/notes/<ID>.md describes each merged task.
+  Merged now: B0 scaffold and quality gate (scripts/ci.ts, playwright.config.ts, e2e/), B0t token generator, U1 UI
+  kit and app shell (src/ui, src/app shell, router, slots, strings catalog, platform bridge), B1a pure ink math
+  (src/ink), B2 model, storage, history and scheduler, B2w storage boot and wiring (src/app/services), B1b engine
+  and editor (src/engine, src/app/editor) with B1b-fix Stage A (rulings 1-4), B14 PWA shell (src/app/pwa), B9
+  library (src/app/library) with B9i (the per-kind import seam) and OB3b (empty owner blocks for wave 3b).
+- In flight: do NOT rely on their partial code; use their final specs. B3 tools and toolbar (in review), B3s
+  selection, B4 pages, B5 text, B9b smart views, B11 Drive sync core, B1p Pencil ink, B1b-fix Stage B (rulings
+  5-15 in docs/task-specs/reviews/B1b-fix.md; ruling 15 fixes a WebKit unload data loss, ADR-0003 section 11) and
+  B9-fix2 (docs/task-specs/reviews/B9-fix2.md). Final specs not started yet: B12, B11w, B3x, B6, B8, B13, B11v.
+  B7 and B10 are being drafted on branch Kav-1n/draft-b7-b10; you may read them read-only with
+  `git show Kav-1n/draft-b7-b10:docs/task-specs/B7.md` (and B10.md once it exists). They may still change: where
+  you rely on them, say so in your report.
+- Every final spec ends with a "Coordinator rulings" section; docs/notes/rulings-<ID>.md, amend-w3a.md and
+  amend-w3b.md explain them. Review templates for wave-3 tasks are in docs/task-specs/reviews/.
+- Design: docs/design (README.md first; screens/, components.md, ia.md, tokens.md, toolbar-rows.json,
+  mockups/*.html); the reference image is docs/design/reference/visual-direction.png.
+
+HARD RULES FOR YOU
+- Write only the spec file(s) your brief names (docs/task-specs/<ID>.md) in your own worktree. Edit nothing else.
+- Commit the spec(s) on your branch with `docs(specs): ...` messages. Never push, merge, rebase, stash or reset.
+- Do not start workers, servers, builds or test runs. Do not install packages. No logins of any kind.
+- Other agents work at the same time in their own worktrees. Never touch their files.
+- Never use ChatGPT or GitHub Copilot.
+- Linux bash. Run `. scripts/env.sh` first if you need node or npm (for example a read-only `npm view`). Prefer your
+  file-reading tool over shell commands. The server is heavily loaded: no heavy commands of any kind.
+
+WHAT TO READ (stop when you have what you need, but verify every section you cite)
+- AGENTS.md, including Environment: the server CPU rules bind every heavy run your spec plans.
+- docs/task-specs/_build-common.md and _feature-common.md, all of both. Your spec must not repeat them, only add.
+  Note the "Shared files several tasks extend" rule (owner blocks in en.ts, keys.ts, AppServices/TestServices,
+  installs.ts, SlotMap, EngineStrings, device settings, topics; e2e hooks).
+- PRD section 7 (7.1 performance, 7.2 reliability and zero data loss, 7.3 accessibility, 7.4 privacy and security,
+  7.5 compatibility and offline), section 10 (quality gates: the row for your task is its pass bar) and section 11
+  (resolved decisions that name your task).
+- ADR-0007, especially section 5 (E2E, projects, visual baselines), 7 (the `npm run ci` gate), 8 (licences) and 9
+  (performance and device verification outside the gate).
+- docs/ARCHITECTURE.md: sections 2 (owners and import rules), 4, 5, 8, 9 (invariants), 10, 11 (testing map, the
+  "Gates outside ci" row), 12, 13 (open items) and the amendment log.
+- Every line that names your task: grep the docs tree for the task id as a whole word (skip docs/CHECKPOINTS.md and
+  docs/notes/server-handoff/). Every item addressed to your task in a spec, a review file, a ruling note, a builder
+  note or docs/KNOWN_ISSUES.md must appear in your spec as a deliverable, a check, or an explicit "out of scope,
+  owner X". List the sources you collected in your report.
+- The merged code your task measures, audits or extends (scripts/ci.ts, playwright.config.ts, e2e/ helpers and
+  projects, scripts/eslint-plugin-nen, the test helpers under src/test). Never plan a helper that already exists.
+
+WAVE-4 FACTS (binding)
+- Wave 4 starts when the features are complete: every wave-3 task merged (B3e, wave 3c, may run alongside wave 4).
+  Q1, Q2, Q3, S1 and V1 run in parallel where their file sets are disjoint; H1 runs last, because it gathers the
+  owner checks of the others. Each wave-4 spec says which other wave-4 tasks it must not run alongside and why (Q2
+  and V1 both edit UI code and CSS: say who goes first, or split the files).
+- Wave-4 tasks are audit-and-fix tasks. Every wave-4 spec defines:
+  1. What is measured or audited, with pass criteria from PRD section 7 and its section 10 gate row. Numbers only
+     from cited docs; where a doc gives none, propose one and mark it "(coordinator: confirm)".
+  2. The tooling it adds (scripts, npm scripts, Playwright projects or tags, fixtures, generators, harness pages),
+     with exact paths, and what runs inside `npm run ci` versus outside it (`npm run bench`, long seed runs).
+  3. A fix policy: what it fixes itself (which folders, each fix with a test that fails before it) and how it
+     reports the rest: a findings table in docs/notes/<ID>.md (id, severity blocker/major/minor/nit, where,
+     evidence, owner, proposed fix). A fix in a folder another task owns (ARCHITECTURE section 2) needs a
+     coordinator ruling unless the spec lists that finding class as pre-approved; say how the worker asks.
+  4. Owner steps on a real iPad. There is no Mac, iPad or Xcode on the server. Write the owner's part as a
+     numbered checklist with exact steps, expected results, device and OS fields and a results template the owner
+     fills in, in a doc the spec names. The agent prepares and never claims an iPad result.
+  5. A heavy-run budget. Full CI, multi-spec Playwright, coverage and every repeat or many-seed loop go only
+     through `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD" -c '<cmd>'`
+     (AGENTS.md). Each queued run waits 30-60 minutes for a slot, so plan how many the task needs and keep the
+     number small. Server timings are noisy (8 vCPU at load 20-30): no wall-clock assertion inside `npm run ci`
+     unless it is robust to that.
+- Nothing is deployed, published or signed in by an agent. Hosting, Google Cloud setup, publishing the OAuth app,
+  real-iPad runs and the GitHub repo need Kavin's OK through the coordinator (AGENTS.md Safety & access). Specs
+  plan them as owner steps with the exact point where the worker stops and asks.
+- A missing seam in an earlier task is expensive now. In this order: use what exists (registries, actions,
+  topics, slots, install(deps), owner blocks, e2e hooks); extend an earlier task's file only where its spec lets
+  later tasks extend it, inside your own marked block; otherwise propose the seam in your report and mark the spec
+  line "(coordinator: confirm)".
+- Owner blocks: list every block your task needs in shared files (file, block name, contents). I add empty marked
+  blocks for all wave-4 owners in one coordinator commit before wave 4 starts. Never plan to append to a shared
+  file outside a block.
+- Strings: user-visible copy comes only from docs/design/ia.md section 8 through U1's catalog. Name catalog keys;
+  list new keys as proposals for your en.ts block. Developer-only surfaces (a perf HUD, test pages) say whether
+  they ship, how they are reached and why they need no catalog copy, if so.
+- New dependencies must be free and open source (record licence and size; check versions with read-only `npm
+  view`). The lint folder table (scripts/eslint-plugin-nen/index.js) is deny-by-default per folder: a new package
+  or import it forbids needs a named owner for the table change.
+- E2E: each spec states its fixed E2E_PORT from your brief. Playwright E2E_WORKERS=2 and chromium-landscape unless a
+  check needs Safari behaviour; name the WebKit projects a check needs.
+
+GENERAL RULES FOR EVERY SPEC
+- Every task has its own worktree and branch, writes docs/notes/<ID>.md, ends with `npm run ci` green, then gets an
+  independent review by the other model family, a fix loop and a --no-ff merge.
+- Accepted ADRs are binding. If two docs conflict, do not resolve it silently. Pick the reading most consistent with
+  the ADRs, mark it "(coordinator: confirm)" only if it truly matters, and list it in your report.
+- Persisted formats: a new field in a Yjs doc, a codec change or a new blob kind follows ADR-0003 (schemaVersion,
+  unknown-field preservation, migrations through B2). Say exactly which doc and field, and whether an ADR amendment
+  is needed (draft its text in your report, never in the ADR).
+- Never invent APIs or numbers. Every threshold, budget, schema field and version comes from a doc you cite.
+- In the spec, cite sections, function names or constants, never line numbers. (Your report may cite file:line.)
+- UI: 44x44 pt targets, light and dark, portrait, landscape and narrow Split View (320 pt), WCAG 2.2 AA including a
+  single-pointer alternative for every drag (2.5.7), VoiceOver names, keyboard operation, reduced motion.
+
+SPEC FORMAT (mirror the house style of B4.md, B5.md and B11w.md)
+- Title line `# <ID> — <name>`.
+- Bullet header: Agent/model; Worktree (`<name>`, a new child branch of Kav1n/feat-notenoughnotes-ipad-app);
+  Reviewer and review file (`reviews/<ID>-review.md`); E2E port; Date; Depends on; Blocks; Runs alongside (wave 4).
+- Then this line: "Read `docs/task-specs/_build-common.md` and `docs/task-specs/_feature-common.md` first. Their
+  rules apply in full."
+- Sections: Goal; Read (exact ADR, ARCHITECTURE, PRD and design sections); Allowed paths (explicit globs, named
+  blocks of shared files, what is NOT yours and who owns it); Deliverables (numbered, concrete: every module, file,
+  script and public member, behaviours, error handling, edge cases); for wave-4 specs also "Findings and fix
+  policy", "Owner steps (real iPad)" and "Heavy-run budget"; Seams with parallel and later tasks; Tests (unit,
+  fast-check properties where ADR-0007 requires them, Playwright E2E on B0's projects with titles tagged by PRD id,
+  invariant tests named exactly after ARCHITECTURE section 9 ids, coverage, benches); Out of scope (who does it);
+  Acceptance checklist (objective and tickable); Hand-off extras (what the note must contain beyond the common
+  files); Names used (every module path and member you rely on, with the spec section or merged file it comes
+  from).
+- Dense and precise: no fluff, no repetition of the common files. A blank line before every heading. Lines of at most
+  120 characters (tables exempt). Target 160-280 lines per spec.
+
+YOUR REPORT (send it with worker_done after committing the spec(s); under 90 lines in total)
+1. Path and line count of each spec, and its commit.
+2. Conflicts, gaps or ambiguities between docs or between a spec and merged code (with file:line), and how the spec
+   handles each.
+3. Decisions you made that I should confirm, one line each.
+4. Seams you need from earlier tasks: exact names and members, which task owns them, whether they exist already.
+5. Owner blocks you need in shared files (file, block, contents).
+6. Action ids, catalog keys, keys.ts entries, persisted fields, npm scripts and new dependencies you add.
+7. Owner (Kavin) steps and approvals each spec needs, and at which point the worker stops to ask.
+8. Anything in the scaffold, the merged code, the specs or the design that looked wrong or missing for your task.

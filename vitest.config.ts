@@ -64,6 +64,11 @@ export default defineConfig({
     // scans on fresh `npm ci` checkouts and parallel worktrees never cause fork startup contention.
     pool: 'forks',
     maxWorkers: 1,
+    // CI runs through the shared server queue at load 20-30 on 8 vCPU with v8 coverage on, where
+    // seeded fast-check properties that take about 1 s idle reach 5-6 s (B3s CI, 2026-12-08).
+    // 20 s keeps a real hang failing fast while ending those false timeouts.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
     reporters: ['default', nenProjectSummaryReporter()],
     projects: [
       {

@@ -138,7 +138,7 @@ describe('src/app/services — AppServices & TestServices mutual assignability a
     const composeSrc = fs.readFileSync(path.join(root, 'src', 'app', 'compose.ts'), 'utf8');
 
     for (const src of [appTypesSrc, testServicesSrc]) {
-      for (const owner of ['B1b', 'B8', 'B11w', 'B12', 'B14']) {
+      for (const owner of ['B1b', 'B8', 'B11w', 'B12', 'B14', 'B7', 'B10']) {
         expect(src).toContain(`// region ${owner}`);
         expect(src).toContain(`// endregion ${owner}`);
       }
@@ -248,7 +248,7 @@ describe('src/app/services — ServicesProvider, useServices, StrictMode & Boot 
       render(<>{currentTree}</>);
       expect(composeSpy).toHaveBeenCalledTimes(1);
       expect(onReady).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeTruthy();
+      expect(await screen.findByRole('heading', { level: 1, name: 'All notebooks' })).toBeTruthy();
     } finally {
       result.composition.dispose();
     }
@@ -571,7 +571,8 @@ describe('src/app/services — statusStore feeds, dynamic Export gating, and sto
 
       const dialog0 = screen.getByRole('dialog', { name: 'iPad storage is full' });
       expect(within(dialog0).getByRole('button', { name: 'Export notebook' })).toBeTruthy();
-      expect(within(dialog0).queryByRole('button', { name: 'Empty Trash' })).toBeNull();
+      // B9's compose() seam already registered `emptyTrash`.
+      expect(within(dialog0).getByRole('button', { name: 'Empty Trash' })).toBeTruthy();
       expect(
         within(dialog0).queryByRole('button', { name: 'Remove handwriting model' }),
       ).toBeNull();
