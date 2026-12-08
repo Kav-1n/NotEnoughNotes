@@ -24,3 +24,25 @@ export type {
 } from './engine/types';
 // A class (a value), so B6/B7 can test `error instanceof BlobUnavailableError` and read `reason`.
 export { BlobUnavailableError } from './engine/types';
+// B11v: local versions, retention and restore (V4, V10).
+export {
+  createLocalVersions,
+  LOCAL_VERSION_INTERVAL_MS,
+  LOCAL_VERSION_STORAGE_LIMIT,
+  type LocalVersionReason,
+  type LocalVersionsDeps,
+  type LocalVersionsLibrary,
+  type LocalVersionsManager,
+  type VersionsIdle,
+  type VersionsSession,
+} from './versions/localVersions';
+export {
+  DRIVE_VERSION_KEEP_DAYS,
+  DRIVE_VERSION_KEEP_MONTHS,
+  DRIVE_VERSION_KEEP_WEEKS,
+  LOCAL_VERSION_KEEP_DAYS,
+  LOCAL_VERSION_KEEP_NEWEST,
+  selectDriveVersionsToKeep,
+  selectLocalVersionsToKeep,
+} from './versions/retention';
+// End B11v.

@@ -1,5 +1,14 @@
+import * as Y from 'yjs';
 import { sha256Hex } from '@/lib/sha256';
-import { type DocId, type HlcTimestamp, isHlc, parseDocId } from '@/model';
+import {
+  type DocId,
+  type HlcTimestamp,
+  isHlc,
+  isPurgeValid,
+  type ModelContext,
+  notebookOf,
+  parseDocId,
+} from '@/model';
 import { isUnsupportedIdbBlobError } from './localStore';
 import type { LocalStore } from './types';
 
@@ -429,6 +438,71 @@ export async function readVerifiedLocalVersionDocs(
     out.set(entry.docId, bytes);
   }
   return out;
+}
+
+/**
+ * The pages a copy of the notebook keeps, in the order the `nb:` doc lists them: every page with an entry that is not
+ * validly purged, trashed pages included (the same rule as `copyNotebookFromScratch`).
+ */
+export function listKeptPageIds(nb: Y.Doc, ctx: ModelContext): string[] {
+  const pagesMap = nb.getMap<unknown>('pages');
+  return notebookOf(nb, ctx)
+    .pages.list({ includeTrashed: true })
+    .filter((page) => !isPurgeValid(page) && pagesMap.get(page.id) instanceof Y.Map)
+    .map((page) => page.id);
+}
+
+function templateBlob(template: unknown): string | null {
+  const raw =
+    template instanceof Y.Map
+      ? (template as Y.Map<unknown>).get('blob')
+      : typeof template === 'object' && template !== null && 'blob' in template
+        ? (template as { readonly blob?: unknown }).blob
+        : null;
+  return typeof raw === 'string' ? raw : null;
+}
+
+/**
+ * Every blob a notebook's docs reference, as blob GC counts them (B11v V2, V3; backup export): the asset registry,
+ * the PDF and template backgrounds of kept pages, every item `blob` of the given page docs (deleted items included)
+ * and the segments of recordings that are not validly purged. Only lowercase SHA-256 hex values, sorted.
+ */
+export function collectNotebookBlobHashes(
+  nb: Y.Doc,
+  pages: Iterable<Y.Doc>,
+  ctx: ModelContext,
+): string[] {
+  const out = new Set<string>();
+  const add = (value: unknown): void => {
+    if (typeof value === 'string' && SHA256_RE.test(value)) {
+      out.add(value);
+    }
+  };
+  const acc = notebookOf(nb, ctx);
+  for (const asset of acc.assets()) {
+    add(asset.sha256);
+  }
+  for (const page of acc.pages.list({ includeTrashed: true })) {
+    if (!isPurgeValid(page)) {
+      add(page.pdf?.blob);
+      add(templateBlob(page.template));
+    }
+  }
+  for (const recording of acc.recordings.list({ includeTrashed: true })) {
+    if (!isPurgeValid(recording)) {
+      for (const segment of recording.segments) {
+        add(segment.blob);
+      }
+    }
+  }
+  for (const page of pages) {
+    page.getMap<unknown>('items').forEach((raw) => {
+      if (raw instanceof Y.Map) {
+        add((raw as Y.Map<unknown>).get('blob'));
+      }
+    });
+  }
+  return [...out].sort();
 }
 
 /** Packs doc states into the row layout: one `Blob` plus its `docIndex` with each SHA-256. */

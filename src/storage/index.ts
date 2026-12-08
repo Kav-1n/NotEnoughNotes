@@ -108,6 +108,7 @@ export {
 } from './types';
 // B11v: local version rows (V3).
 export {
+  collectNotebookBlobHashes,
   compareVersionsNewestFirst,
   deleteLocalVersions,
   deleteNotebookVersions,
@@ -115,9 +116,14 @@ export {
   InvalidLocalVersionError,
   isLocalVersionId,
   isLocalVersionKey,
+  listKeptPageIds,
   listLocalVersionKeys,
   listLocalVersionNotebooks,
   listLocalVersions,
+  LOCAL_VERSION_MAX_BLOBS,
+  LOCAL_VERSION_MAX_DOCS,
+  LOCAL_VERSION_MAX_ID,
+  LOCAL_VERSION_MAX_TEXT,
   type LocalVersion,
   LocalVersionCorruptError,
   type LocalVersionDoc,
