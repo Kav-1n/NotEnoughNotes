@@ -54,9 +54,7 @@ import {
   type LocalStore,
   type LocalTx,
   openLocalStore,
-  purgeLocal,
   type PurgeTarget,
-  reconcilePurges,
   type SaveStatus,
   StoreClosedError,
   type StorageProblem,
@@ -66,6 +64,7 @@ import {
   type TxOptions,
   UnknownDocKindError,
 } from './index';
+import { purgeLocal, reconcilePurges } from './purge';
 
 const cleanups: (() => void)[] = [];
 
