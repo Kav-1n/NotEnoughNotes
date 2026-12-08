@@ -99,4 +99,10 @@ export type { PdfBadge, PdfBadgeKind, PdfEditorState, PdfLinkPrompt, PdfSnapshot
 export type { OpenExport, OpenExportRequest } from './extension';
 export type { PdfTextItem, PdfTextPage } from './text';
 export { hasSessionPassword, sessionPassword } from './passwords';
-export { renderPdfPagesForExport, type ExportRasterPage } from './exportRaster';
+export {
+  renderPdfPagesForExport,
+  renderPdfPageTones,
+  type ExportRasterPage,
+  type ExportRasterRequest,
+} from './exportRaster';
+export { pdfTargetOf } from './background';
