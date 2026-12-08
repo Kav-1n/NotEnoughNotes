@@ -23,6 +23,7 @@ import { INPUT_CONFIG } from '../input/config';
 import { createHoverPreview } from '../tools/hover';
 import { audioAtPenDown, splitForStorage } from '../tools/pen';
 import type { CancelReason, Tool, ToolContext, ToolFactory, ToolPointer } from '../types';
+import { tapeAnnouncerFor } from './extension';
 import { toCoveredColor, toggleTapeOnPage } from './toggle';
 
 export const TAPE_ID = 'tape';
@@ -86,9 +87,19 @@ export const createTapeTool: ToolFactory = (ctx: ToolContext): Tool => {
     for (const id of ctx.hit.strokesAt(pageId, at, TAPE_TAP_TOLERANCE_PT)) {
       const stroke = ctx.hit.stroke(pageId, id);
       if (stroke !== null && canRender(stroke) && stroke.tool === TOOL.tape) {
-        ctx.pages.edit(pageId, ctx.strings.tapeToggle ?? 'Reveal or hide tape', (page) =>
-          toggleTapeOnPage(page, id),
+        const res = ctx.pages.edit(
+          pageId,
+          ctx.strings.tapeToggle ?? 'Reveal or hide tape',
+          (page) => toggleTapeOnPage(page, id),
         );
+        if (res?.value.toggled) {
+          const msg = res.value.revealed
+            ? (ctx.strings.tapeRevealed ?? 'Tape revealed')
+            : (ctx.strings.tapeHidden ?? 'Tape hidden');
+          const announce =
+            (ctx as { announce?: (m: string) => void }).announce ?? tapeAnnouncerFor(ctx.engine);
+          announce?.(msg);
+        }
         return;
       }
     }
@@ -139,7 +150,8 @@ export const createTapeTool: ToolFactory = (ctx: ToolContext): Tool => {
       addLength(c, p);
       try {
         if (ctx.readOnly()) return;
-        if (c.pathLength < INPUT_CONFIG.panSlopPt.value) {
+        const zoom = ctx.camera.zoom();
+        if (c.pathLength * zoom < INPUT_CONFIG.panSlopPt.value) {
           handleTap(c.pageId, p.at);
           return;
         }

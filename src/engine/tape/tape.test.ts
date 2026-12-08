@@ -382,6 +382,7 @@ describe('[INK-7] Page tape helpers, history undo and D3 safety', () => {
         }),
         hoverPreview: () => false,
       },
+      camera: { zoom: () => 1 },
       wet: { draw: wetDraw, clear: wetClear },
       overlay: { request: vi.fn() },
       hlc: { now: () => ({ ms: 1_700_000_000_000, counter: 0 }) },
@@ -669,7 +670,6 @@ async function createRealEraserHarness(eraserOpts: Partial<EraserOptions> = {}) 
   const toolCtx = {
     pages: {
       page: (id: string) => (id === pageId ? page : null),
-      edit: (id: string, label: string, fn: (p: typeof page) => void) => pages.edit(id, label, fn),
     },
     hit: {
       strokesTouching: (_pid: string, path: readonly Point[], radius: number) =>
@@ -694,15 +694,25 @@ async function createRealEraserHarness(eraserOpts: Partial<EraserOptions> = {}) 
 
   function gesture(batches: readonly (readonly Point[])[], pointerId = 1) {
     const firstBatch = batches[0];
-    if (firstBatch === undefined || firstBatch.length === 0) return;
-    const start = firstBatch[0]!;
+    const start = firstBatch?.[0];
+    if (firstBatch === undefined || start === undefined) return;
     const makeEvt = (pts: readonly Point[], t: number) => ({
       pointerId,
       pointerType: 'pen' as const,
       pageId,
       at: pts[pts.length - 1] ?? start,
       client: pts[pts.length - 1] ?? start,
-      samples: pts.map((pt, i) => ({ x: pt.x, y: pt.y, pressure: 0.5, t: t + i })),
+      samples: pts.map((pt, i) => ({
+        x: pt.x,
+        y: pt.y,
+        pressure: 0.5,
+        t: t + i,
+        tiltX: 0,
+        tiltY: 0,
+        twist: 0,
+        buttons: 1,
+        pointerType: 'pen' as const,
+      })),
       predicted: [],
       t,
       buttons: 1,
@@ -712,11 +722,11 @@ async function createRealEraserHarness(eraserOpts: Partial<EraserOptions> = {}) 
     });
     eraser.onPointerDown(makeEvt(firstBatch, 0));
     for (let i = 1; i < batches.length; i++) {
-      const b = batches[i]!;
-      eraser.onPointerMove(makeEvt(b, i * 16));
+      const b = batches[i];
+      if (b !== undefined) eraser.onPointerMove(makeEvt(b, i * 16));
     }
-    const lastBatch = batches[batches.length - 1]!;
-    const end = lastBatch[lastBatch.length - 1] ?? start;
+    const lastBatch = batches[batches.length - 1];
+    const end = lastBatch?.[lastBatch.length - 1] ?? start;
     eraser.onPointerUp({ ...makeEvt([end], batches.length * 16), buttons: 0 });
   }
 
@@ -731,7 +741,7 @@ async function createRealEraserHarness(eraserOpts: Partial<EraserOptions> = {}) 
     },
     gesture,
     dispose: () => {
-      pages.destroy();
+      void pages.destroy();
       history.destroy();
     },
   };
@@ -786,7 +796,12 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
     h.syncIndex();
 
     // Cut X's visible tail at x = 80 (re-keys pieces after tape-t in Y.Map)
-    h.gesture([[{ x: 80, y: 92 }, { x: 80, y: 108 }]]);
+    h.gesture([
+      [
+        { x: 80, y: 92 },
+        { x: 80, y: 108 },
+      ],
+    ]);
     const idsAfterCut = h.page.strokeIds().filter((id) => id !== 'tape-t');
     expect(idsAfterCut.length).toBeGreaterThanOrEqual(2);
 
@@ -939,12 +954,20 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
       h.syncIndex();
       // First gesture cuts a wide notch in tape-t at x=180 (ink-x stays intact)
       h.gesture([
-        [{ x: 165, y: 100 }, { x: 195, y: 100 }],
+        [
+          { x: 165, y: 100 },
+          { x: 195, y: 100 },
+        ],
       ]);
       expect(h.page.stroke('ink-x')).not.toBeNull();
       // Second gesture inside the open notch cuts ink-x
       h.setOpts({ size: 8 });
-      h.gesture([[{ x: 180, y: 98 }, { x: 180, y: 102 }]]);
+      h.gesture([
+        [
+          { x: 180, y: 98 },
+          { x: 180, y: 102 },
+        ],
+      ]);
       expect(h.page.stroke('ink-x')).toBeNull();
       h.dispose();
     }
@@ -971,11 +994,16 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
       hPrecise.page.setStroke('ink-long', encodeStroke(longInk), 'local');
       hPrecise.page.setStroke('tape-r', encodeStroke(rightTape), 'local');
       hPrecise.syncIndex();
-      hPrecise.gesture([[{ x: 60, y: 94 }, { x: 60, y: 106 }]]);
+      hPrecise.gesture([
+        [
+          { x: 60, y: 94 },
+          { x: 60, y: 106 },
+        ],
+      ]);
       expect(hPrecise.page.stroke('ink-long')).toBeNull();
-      expect(hPrecise.page.strokeIds().filter((id) => id !== 'tape-r').length).toBeGreaterThanOrEqual(
-        2,
-      );
+      expect(
+        hPrecise.page.strokeIds().filter((id) => id !== 'tape-r').length,
+      ).toBeGreaterThanOrEqual(2);
       hPrecise.dispose();
     }
 
@@ -1038,9 +1066,9 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
       expect(session.filter(['ink-x'], [{ x: 180, y: 100 }], 6, 'stroke')).toEqual(['ink-x']);
       // Remote tape arrives before batch 2
       strokes.set('tape-remote', tapeT);
-      expect(
-        session.filter(['tape-remote', 'ink-x'], [{ x: 180, y: 100 }], 6, 'stroke'),
-      ).toEqual(['tape-remote']);
+      expect(session.filter(['tape-remote', 'ink-x'], [{ x: 180, y: 100 }], 6, 'stroke')).toEqual([
+        'tape-remote',
+      ]);
     }
   });
 
@@ -1073,11 +1101,29 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
             const y = spec.kind === 'coveredTape' || spec.kind === 'revealedTape' ? 100 : spec.y;
             let stroke: StrokeData;
             if (spec.kind === 'pen') {
-              stroke = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(y, 80, 220, 20), createdAt);
+              stroke = makeStroke(
+                TOOL.ballpoint,
+                '#191820FF',
+                2,
+                horizontalLine(y, 80, 220, 20),
+                createdAt,
+              );
             } else if (spec.kind === 'highlighter') {
-              stroke = makeStroke(TOOL.highlighter, '#FACC1566', 16, horizontalLine(y, 80, 220, 20), createdAt);
+              stroke = makeStroke(
+                TOOL.highlighter,
+                '#FACC1566',
+                16,
+                horizontalLine(y, 80, 220, 20),
+                createdAt,
+              );
             } else if (spec.kind === 'coveredTape') {
-              stroke = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100, 80, 220, 20), createdAt);
+              stroke = makeStroke(
+                TOOL.tape,
+                '#7151B8FF',
+                24,
+                horizontalLine(100, 80, 220, 20),
+                createdAt,
+              );
             } else {
               stroke = withTapeRevealed(
                 makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100, 80, 220, 20), createdAt),
@@ -1128,10 +1174,10 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
                 const surviving = hWithTape.page
                   .strokeIds()
                   .map((sid) => hWithTape.index.get(sid)?.data)
-                  .filter((s): s is StrokeData => s !== undefined && s.tool === item.stroke.tool);
+                  .filter((s): s is StrokeData => s?.tool === item.stroke.tool);
                 const { x, y } = item.stroke.samples;
                 for (let i = 0; i < x.length; i++) {
-                  const pt = { x: x[i]!, y: y[i]! };
+                  const pt = { x: x[i] ?? 0, y: y[i] ?? 0 };
                   const insideStrip = coveredOutlines.some((o) => strokeTouches(o, [pt], 0));
                   if (!insideStrip) continue;
                   const kept = surviving.some((s) => {

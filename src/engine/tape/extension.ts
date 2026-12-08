@@ -10,11 +10,22 @@
 import { canRender, TOOL } from '@/ink';
 import type { Action, ActionContext } from '../actions/types';
 import { PENCIL_ID } from '../tools/pen';
-import type { EngineExtension, EngineExtensionFactory, Unsubscribe } from '../types';
+import type { Engine, EngineExtension, EngineExtensionFactory, Unsubscribe } from '../types';
 import { pageHasTapeInState, setAllTapeRevealed, toggleTapeOnPage } from './toggle';
 import { TAPE_ID, TAPE_TAP_TOLERANCE_PT } from './tool';
 
+const tapeAnnouncers = new WeakMap<Engine, (message: string) => void>();
+
+/** Returns the polite announcer registered by `createTapeExtension` for `engine` (ruling 14). */
+export function tapeAnnouncerFor(engine: Engine): ((message: string) => void) | undefined {
+  return tapeAnnouncers.get(engine);
+}
+
 export const createTapeExtension: EngineExtensionFactory = (ctx): EngineExtension => {
+  const announce = (message: string): void => {
+    ctx.announce(message);
+  };
+  tapeAnnouncers.set(ctx.engine, announce);
   let destroyed = false;
   let observedPageId: string | null = null;
   let unsubObservedPage: Unsubscribe | null = null;
@@ -173,6 +184,9 @@ export const createTapeExtension: EngineExtensionFactory = (ctx): EngineExtensio
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      if (tapeAnnouncers.get(ctx.engine) === announce) {
+        tapeAnnouncers.delete(ctx.engine);
+      }
       unsubObservedPage?.();
       unsubObservedPage = null;
       for (const off of cleanups.reverse()) off();
