@@ -3,8 +3,9 @@
  * `pointer-events: none`, `aria-hidden`), placed with `camera.toClient` and repainted on the next frame after a camera,
  * page or find change. Typed text uses DOM `Range` rects over the item host's text nodes, PDF text the
  * character-proportional sub-box, handwriting the live `strokeBounds` union of the line's strokes. Each box carries its
- * page's `data-paper`, so that paper's `--hl-yellow` and `--hl-blend` apply: like the under-ink highlighters
- * (tokens.md §2.4) the wash multiplies on light papers and screens on dark ones, instead of tinting the matched text.
+ * page's `data-paper`, so that paper's tokens apply in either theme: `--hl-yellow` and `--hl-blend` (like the under-ink
+ * highlighters, tokens.md §2.4, the wash multiplies on light papers and screens on dark ones instead of tinting the
+ * matched text), and the `--ink-ochre` border and `--ink-lavender` current frame.
  */
 import type { CameraApi, ClientRect, PagesApi } from '@/engine/types';
 import { strokeBounds, type StrokeData } from '@/ink';

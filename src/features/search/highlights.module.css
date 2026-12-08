@@ -11,20 +11,24 @@
   display: none;
 }
 
+/* The box carries its page's `data-paper`, so its colours are that paper's tokens (tokens.css, decoupled paper
+   surfaces). A page keeps its paper in either theme, but `--status-warning` and `--accent-solid` follow the theme: the
+   dark theme's lavender frame measured 2.1:1 on white paper. `--ink-ochre` and `--ink-lavender` are the same amber and
+   lavender in the paper's tone, 5.3:1 or more on every paper (tokens.md §7, curated pen palette). */
 .box {
   position: absolute;
   box-sizing: border-box;
-  border: 1px solid var(--status-warning);
+  border: 1px solid var(--ink-ochre);
   border-radius: var(--radius-xs);
   background: var(--hl-yellow);
-  /* Blended like the under-ink highlighters (tokens.md §2.4), so the matched text keeps its contrast: the box carries
-     its page's `data-paper`, so light papers multiply and dark papers screen. */
+  /* Blended like the under-ink highlighters (tokens.md §2.4), so the matched text keeps its contrast: light papers
+     multiply and dark papers screen. The blend only darkens the frame on light paper and lightens it on dark. */
   mix-blend-mode: var(--hl-blend, multiply);
   pointer-events: none;
 }
 
 .box[data-current='true'] {
-  outline: 2.2px solid var(--accent-solid);
+  outline: 2.2px solid var(--ink-lavender);
   outline-offset: 1px;
 }
 
