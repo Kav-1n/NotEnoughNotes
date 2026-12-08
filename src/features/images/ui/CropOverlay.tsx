@@ -26,6 +26,7 @@ import styles from './Images.module.css';
 
 const BAR_GAP_PX = 12;
 const EDGE_GAP_PX = 20;
+const HANDLE_HALF_PX = 22;
 
 function handleKind(handle: CropHandle): 'corner' | 'edge-h' | 'edge-v' {
   if (handle.length === 2) return 'corner';
@@ -92,6 +93,11 @@ function Session({
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const [barWidth, setBarWidth] = useState(0);
+  useLayoutEffect(() => {
+    const w = barRef.current?.offsetWidth ?? 0;
+    if (w !== barWidth) setBarWidth(w);
+  }, [barWidth]);
   const drag = useRef<DragState | null>(null);
   const zoom = controller.zoom();
   const { fullFrame, draft } = session;
@@ -237,9 +243,21 @@ function Session({
       : Math.max(EDGE_GAP_PX, imageTop - BAR_GAP_PX - barHeight);
   const clampedTop = Math.min(Math.max(top, EDGE_GAP_PX), vh - EDGE_GAP_PX - barHeight);
   const vw = window.innerWidth;
+  const stageLeft = centre.x - widthPx / 2;
+  const stageTop = centre.y - heightPx / 2;
+  const reach = EDGE_GAP_PX + HANDLE_HALF_PX;
+  // An unrotated stage may extend past the viewport; keep every handle reachable (drags are delta-based).
+  const clampX = (pct: number): string =>
+    fullFrame.rot === 0
+      ? `clamp(${String(reach - stageLeft)}px, ${String(pct)}%, ${String(vw - reach - stageLeft)}px)`
+      : `${String(pct)}%`;
+  const clampY = (pct: number): string =>
+    fullFrame.rot === 0
+      ? `clamp(${String(reach - stageTop)}px, ${String(pct)}%, ${String(vh - reach - stageTop)}px)`
+      : `${String(pct)}%`;
 
   return (
-    <>
+    <div role="region" aria-label={t('selection.crop')} className={styles.root}>
       <div
         className={styles.backdrop}
         data-testid="image-crop-backdrop"
@@ -300,8 +318,8 @@ function Session({
                 data-testid={`image-crop-handle-${handle}`}
                 aria-label={HANDLE_LABEL[handle]()}
                 style={{
-                  left: `${String((draft.x + a.fx * draft.w) * 100)}%`,
-                  top: `${String((draft.y + a.fy * draft.h) * 100)}%`,
+                  left: clampX((draft.x + a.fx * draft.w) * 100),
+                  top: clampY((draft.y + a.fy * draft.h) * 100),
                 }}
                 onPointerDown={onPointerDown(handle)}
                 onPointerMove={onPointerMove}
@@ -322,7 +340,10 @@ function Session({
         data-testid="image-crop-bar"
         style={{
           top: clampedTop,
-          left: Math.min(Math.max(imageMidX, EDGE_GAP_PX), vw - EDGE_GAP_PX),
+          left: Math.min(
+            Math.max(imageMidX, EDGE_GAP_PX + barWidth / 2),
+            vw - EDGE_GAP_PX - barWidth / 2,
+          ),
           translate: '-50% 0',
         }}
       >
@@ -372,7 +393,7 @@ function Session({
           {t('common.done')}
         </Button>
       </div>
-    </>
+    </div>
   );
 }
 

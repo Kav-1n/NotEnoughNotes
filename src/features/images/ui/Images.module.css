@@ -131,12 +131,15 @@
   z-index: calc(var(--z-canvas-overlay) + 1);
   display: flex;
   gap: var(--space-1);
+  flex-wrap: wrap;
+  justify-content: center;
+  inline-size: max-content;
   align-items: center;
   padding: var(--space-1) var(--space-2);
   background: var(--glass-bg, var(--bg-surface-elevated));
   backdrop-filter: var(--glass-backdrop);
   border: var(--glass-border, 1px solid var(--border-subtle));
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-glass, var(--shadow-md));
   pointer-events: auto;
   max-inline-size: calc(100vw - 2 * var(--space-5));
@@ -164,4 +167,8 @@
     opacity: 0;
     transform: translateY(var(--space-2));
   }
+}
+
+.root {
+  display: contents;
 }

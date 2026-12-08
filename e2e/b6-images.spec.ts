@@ -1,4 +1,8 @@
+import { expectNoAxeViolations } from './support/axe.ts';
 import { editorViewport, openEditor } from './support/editor.ts';
+import { expectGeometryPass } from './support/geometry.ts';
+import { setColorScheme } from './support/media.ts';
+import { shot } from './support/shot.ts';
 import {
   blobBytes,
   deleteStoredBlob,
@@ -180,3 +184,43 @@ test('[IMG-2] a missing blob keeps the item and shows a message instead of an im
   expect((await imageItems(page))[0]?.blob).toBe(item.blob);
   expect(await editorViewport(page)).toBeDefined();
 });
+
+test('[IMG-2] steppers shrink and expand by 5%, Reset restores the full image', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await insertViaPicker(page, [await makeImage(page)]);
+  await expectImageCount(page, 1);
+  await invokeAction(page, 'image.crop');
+  await page.getByRole('button', { name: 'Shrink crop' }).click();
+  await page.getByRole('button', { name: 'Shrink crop' }).click();
+  await page.getByRole('button', { name: 'Expand crop' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect.poll(async () => (await imageItems(page))[0]?.crop).not.toBeNull();
+  const crop = (await imageItems(page))[0]?.crop;
+  expect(crop?.w).toBeLessThan(1);
+  expect(crop?.w).toBeGreaterThan(0.8);
+  await invokeAction(page, 'image.crop');
+  await page.getByRole('button', { name: 'Reset crop' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect.poll(async () => (await imageItems(page))[0]?.crop).toBeNull();
+});
+
+for (const width of [320, 507, 1024, 1366]) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`[IMG-2] crop mode passes axe and geometry at ${String(width)} pt ${scheme}`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      await setColorScheme(page, scheme);
+      await openEditor(page);
+      await insertViaPicker(page, [await makeImage(page, { width: 600, height: 400 })]);
+      await expectImageCount(page, 1);
+      await invokeAction(page, 'image.crop');
+      await expect(page.getByTestId('image-crop-frame')).toBeVisible();
+      await expectNoAxeViolations(page);
+      await expectGeometryPass(page);
+      await shot(page, testInfo, `crop-${String(width)}-${scheme}`);
+    });
+  }
+}
