@@ -9,6 +9,7 @@ import {
   type JSX,
   type MouseEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { Engine, EngineExtensionContext } from '@/engine';
 import type { PageEntry } from '@/model';
 import { Icon } from '@/ui/icons';
@@ -719,21 +720,23 @@ export function PageNavigator({
         )}
       </div>
 
-      {menuState && (
-        <div
-          className={styles.inlineMenuPopover}
-          style={{ top: `${String(menuState.top)}px`, left: `${String(menuState.left)}px` }}
-        >
-          <ContextMenu
-            open
-            onClose={() => {
-              setMenuState(null);
-            }}
-            label={t('pages.actionsForPage', { page: formatNumber(menuState.index + 1) })}
-            groups={menuGroups}
-          />
-        </div>
-      )}
+      {menuState &&
+        createPortal(
+          <div
+            className={styles.inlineMenuPopover}
+            style={{ top: `${String(menuState.top)}px`, left: `${String(menuState.left)}px` }}
+          >
+            <ContextMenu
+              open
+              onClose={() => {
+                setMenuState(null);
+              }}
+              label={t('pages.actionsForPage', { page: formatNumber(menuState.index + 1) })}
+              groups={menuGroups}
+            />
+          </div>,
+          document.body,
+        )}
     </>
   );
 

@@ -1,6 +1,6 @@
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openEditor } from './support/editor.ts';
-import { setColorScheme, setReducedMotion } from './support/media.ts';
+import { setColorScheme, setReducedMotion, settleTransitions } from './support/media.ts';
 import { shot } from './support/shot.ts';
 import { expect, test } from './support/test.ts';
 
@@ -133,6 +133,7 @@ test('[PAGE-1][PAGE-2] responsive layout, axe light/dark, reduced motion & scree
   // Dark theme + reduced motion
   await setColorScheme(page, 'dark');
   await setReducedMotion(page, 'reduce');
+  await settleTransitions(page);
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'B4/navigator-landscape-dark');
 

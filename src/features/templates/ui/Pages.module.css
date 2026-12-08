@@ -2,19 +2,14 @@
 /* All visual properties come strictly from src/design/tokens.css */
 
 .indicatorWrap {
-  position: fixed;
-  inset-block-end: max(var(--space-6), env(safe-area-inset-bottom, 0px));
-  inset-inline-start: max(var(--space-5), env(safe-area-inset-left, 0px));
-  z-index: var(--z-toolbar);
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   pointer-events: auto;
 }
 
 .indicatorWrapLeftHand {
-  inset-inline-start: auto;
-  inset-inline-end: max(var(--space-5), env(safe-area-inset-right, 0px));
+  flex-direction: row-reverse;
 }
 
 .indicatorPill {
@@ -122,6 +117,7 @@
   flex-direction: column;
   border-radius: var(--radius-xl);
   border: var(--glass-border);
+  background-color: var(--bg-surface-elevated);
   background: var(--glass-bg);
   backdrop-filter: var(--glass-backdrop);
   -webkit-backdrop-filter: var(--glass-backdrop);
