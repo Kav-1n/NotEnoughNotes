@@ -38,9 +38,9 @@
 
 .title {
   margin: 0;
-  font-size: var(--text-title-size);
-  line-height: var(--text-title-line);
-  font-weight: var(--weight-semibold);
+  font-size: var(--text-title1-size);
+  line-height: var(--text-title1-lh);
+  font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
 }
 
@@ -67,24 +67,24 @@
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-body-size);
-  line-height: var(--text-body-line);
-  font-weight: var(--weight-medium);
+  line-height: var(--text-body-lh);
+  font-weight: var(--font-weight-medium);
   text-align: start;
   cursor: pointer;
 }
 
 .navItem:hover {
-  background: var(--bg-surface-hover);
+  background: var(--bg-hover);
 }
 
 .navItemActive {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-weight: var(--weight-semibold);
+  background: var(--accent-subtle);
+  color: var(--text-accent);
+  font-weight: var(--font-weight-semibold);
 }
 
 .navItemActive:hover {
-  background: var(--accent-soft);
+  background: var(--accent-subtle);
 }
 
 .navIconBadge {
@@ -95,7 +95,7 @@
   height: 32px;
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
-  color: var(--accent-text);
+  color: var(--text-accent);
   flex: none;
 }
 
@@ -131,9 +131,9 @@
 
 .detailTitle {
   margin: 0;
-  font-size: var(--text-section-size);
-  line-height: var(--text-section-line);
-  font-weight: var(--weight-semibold);
+  font-size: var(--text-title2-size);
+  line-height: var(--text-title2-lh);
+  font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
   min-width: 0;
   overflow: hidden;
@@ -196,15 +196,15 @@
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--accent-text);
+  color: var(--text-accent);
   font: inherit;
   font-size: var(--text-body-size);
-  font-weight: var(--weight-medium);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
 }
 
 .backButton:hover {
-  background: var(--bg-surface-hover);
+  background: var(--bg-hover);
 }
 
 .srOnly {
@@ -230,8 +230,8 @@
   margin: 0;
   padding-inline: var(--space-1);
   font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
-  font-weight: var(--weight-semibold);
+  line-height: var(--text-caption-lh);
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--text-secondary);
@@ -279,14 +279,14 @@
 
 .rowTitle {
   font-size: var(--text-body-size);
-  line-height: var(--text-body-line);
-  font-weight: var(--weight-medium);
+  line-height: var(--text-body-lh);
+  font-weight: var(--font-weight-medium);
   color: var(--text-primary);
 }
 
 .rowSubtitle {
   font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
+  line-height: var(--text-caption-lh);
   color: var(--text-secondary);
 }
 
@@ -301,7 +301,7 @@
   margin: 0;
   padding-inline: var(--space-2);
   font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
+  line-height: var(--text-caption-lh);
   color: var(--text-secondary);
 }
 
@@ -316,7 +316,7 @@
   padding-block: var(--space-2);
   padding-inline: var(--space-3);
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-control);
   background: var(--bg-surface);
   color: var(--text-primary);
   font: inherit;
@@ -356,7 +356,7 @@
   width: 96px;
   padding-inline: var(--space-3);
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-control);
   background: var(--bg-surface);
   color: var(--text-primary);
   font: inherit;
@@ -365,7 +365,7 @@
 .errorText {
   margin: 0;
   font-size: var(--text-caption-size);
-  color: var(--status-danger-text);
+  color: var(--status-danger);
 }
 
 /* Storage meter & badges */
@@ -417,9 +417,9 @@
 
 .aboutName {
   margin: 0;
-  font-size: var(--text-title-size);
-  line-height: var(--text-title-line);
-  font-weight: var(--weight-bold);
+  font-size: var(--text-title1-size);
+  line-height: var(--text-title1-lh);
+  font-weight: var(--font-weight-bold);
   color: var(--text-primary);
 }
 
@@ -439,13 +439,18 @@
   margin: var(--space-2) 0 0;
   max-width: 44ch;
   font-size: var(--text-body-size);
-  line-height: var(--text-body-line);
+  line-height: var(--text-body-lh);
   color: var(--text-secondary);
 }
 
 .licenseSearchWrap {
   padding: var(--space-3) var(--space-4);
   border-block-end: 1px solid var(--border-subtle);
+}
+
+.licenseSearchWrap input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .licenseList {
@@ -479,7 +484,7 @@
 }
 
 .licenseName {
-  font-weight: var(--weight-medium);
+  font-weight: var(--font-weight-medium);
   color: var(--text-primary);
 }
 
@@ -495,7 +500,7 @@
   padding-inline: var(--space-4);
   background: var(--bg-surface-subtle);
   border-block-start: 1px solid var(--border-subtle);
-  font-family: var(--font-mono);
+  font-family: var(--font-note-mono);
   font-size: var(--text-caption-size);
   line-height: 1.45;
   color: var(--text-secondary);
@@ -519,7 +524,7 @@
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-body-size);
-  font-weight: var(--weight-medium);
+  font-weight: var(--font-weight-medium);
   text-align: start;
   cursor: pointer;
 }
@@ -529,7 +534,7 @@
 }
 
 .actionRowButton:hover {
-  background: var(--bg-surface-hover);
+  background: var(--bg-hover);
 }
 
 .actionRowLead {
