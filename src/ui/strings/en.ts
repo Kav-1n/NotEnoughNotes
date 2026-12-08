@@ -687,56 +687,6 @@ export const en = {
   // region B7
   // endregion B7
   // region B8
-  // src: docs/design/screens/06-audio.md §2
-  'audio.recordings': 'Recordings',
-  // src: docs/design/screens/06-audio.md §4
-  'audio.controlsLabel': 'Audio recording controls',
-  // src: docs/design/screens/06-audio.md §4
-  'audio.playerLabel': 'Audio playback controls',
-  // src: docs/design/screens/06-audio.md §2
-  'audio.defaultTitle': 'Recording {index}',
-  // src: docs/design/screens/06-audio.md §2
-  'audio.pause': 'Pause',
-  // src: docs/design/screens/06-audio.md §2
-  'audio.resume': 'Resume',
-  // src: docs/design/screens/06-audio.md §2
-  'audio.play': 'Play',
-  // src: docs/design/screens/06-audio.md §3
-  'audio.speedLabel': '{rate}×, playback speed',
-  // src: docs/design/screens/06-audio.md §3
-  'audio.scrubberLabel': 'Playback position',
-  // src: docs/design/screens/06-audio.md §3
-  'audio.renameRecording': 'Rename recording',
-  // src: docs/design/screens/06-audio.md §3
-  'audio.deleteRecording': 'Delete recording',
-  // src: docs/design/screens/06-audio.md §3
-  'audio.deleteConfirmTitle': 'Delete "{title}"?',
-  // src: docs/design/screens/06-audio.md §3
-  'audio.deleteConfirmBody': 'Moves to Trash for 30 days. Ink stays on the page.',
-  // src: docs/design/screens/06-audio.md §4
-  'audio.startedAnnounce': 'Recording started',
-  // src: docs/design/screens/06-audio.md §4
-  'audio.pausedAnnounce': 'Recording paused',
-  // src: docs/design/screens/06-audio.md §4
-  'audio.stoppedAnnounce': 'Recording stopped',
-  // src: docs/task-specs/reviews/B8-fix.md Ruling 8
-  'audio.resumedAnnounce': 'Recording resumed',
-  // src: docs/task-specs/reviews/B8-fix.md Ruling 4
-  'audio.playbackPausedAnnounce': 'Playback paused',
-  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
-  'audio.notSavingCaption': 'Not saving',
-  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
-  'audio.saveWarningQuota': 'Storage is full — audio not saving',
-  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
-  'audio.saveWarningError': 'Cannot save audio — retrying',
-  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
-  'audio.pendingCapToast': 'Stopped after 30 minutes of unsaved audio. Earlier audio was kept.',
-  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
-  'audio.partialSaveErrorToast': 'Saved {duration} of {title} — latest audio could not be saved.',
-  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
-  'audio.saveErrorToast': 'Could not save this recording.',
-  // src: docs/task-specs/reviews/B8-fix.md Ruling 6
-  'audio.nothingRecordedToast': 'Nothing was recorded',
   // endregion B8
   // region B9
   // src: PRD §5.1 LIB-5

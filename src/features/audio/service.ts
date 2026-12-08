@@ -1,132 +1,110 @@
 import { createEmitter } from '@/lib/emitter';
-import { t } from '@/ui/strings';
 import type {
   AudioService,
   AudioServiceDeps,
   AudioState,
   FiveBarLevels,
-  PlaybackRate,
   RecordingClock,
 } from './constants';
 import type { AudioServiceRuntime } from './serviceRuntime';
 
-const IDLE_STATE: AudioState = { kind: 'idle' };
+const IDLE: AudioState = { kind: 'idle' };
 const ZERO: FiveBarLevels = [0, 0, 0, 0, 0];
-const isRate = (v: unknown): v is PlaybackRate =>
-  v === 0.5 || v === 0.75 || v === 1 || v === 1.25 || v === 1.5 || v === 2;
 
 export function createAudioService(deps: AudioServiceDeps): AudioService {
-  const stateEmitter = createEmitter();
-  const clockEmitter = createEmitter();
-  const abort = new AbortController();
-  let disposed = false;
+  const se = createEmitter();
+  const ce = createEmitter();
+  const ac = new AbortController();
+  let off = false;
   let rt: AudioServiceRuntime | null = null;
-  let rtPromise: Promise<AudioServiceRuntime | null> | null = null;
-  const isStopped = (): boolean => disposed;
-
-  const initRate = deps.device?.get('audio.playbackRate');
-  let rate: PlaybackRate = isRate(initRate) ? initRate : 1;
+  let p: Promise<AudioServiceRuntime | null> | null = null;
+  const live = (): boolean => !off;
 
   const unsubIdle = deps.idle.registerBlocker({
     id: 'audio',
     isBusy: () => (rt?.state().kind ?? 'idle') !== 'idle',
-    subscribe: (cb) => stateEmitter.subscribe(cb),
+    subscribe: (cb) => se.subscribe(cb),
   });
-  const unsubRate =
-    deps.device?.subscribe('audio.playbackRate', () => {
-      const next = deps.device?.get('audio.playbackRate');
-      if (isRate(next) && next !== rate) {
-        rate = next;
-        rt?.setRate(next);
-      }
-    }) ?? (() => undefined);
 
   const load = (): Promise<AudioServiceRuntime | null> =>
-    disposed
+    off
       ? Promise.resolve(null)
-      : rt !== null
+      : rt
         ? Promise.resolve(rt)
-        : (rtPromise ??= import('./serviceRuntime').then(({ createAudioServiceRuntime }) =>
-            isStopped()
-              ? null
-              : (rt = createAudioServiceRuntime(deps, svc, stateEmitter, clockEmitter, () => rate)),
+        : (p ??= import('./serviceRuntime').then((m) =>
+            live() ? (rt = m.createAudioServiceRuntime(deps, svc, se, ce)) : null,
           ));
 
-  const run =
+  const call =
     <A extends unknown[]>(fn: (r: AudioServiceRuntime, ...a: A) => Promise<void>) =>
-    async (...a: A): Promise<void> => {
-      const r = await load();
-      if (r) await fn(r, ...a);
-    };
+    (...a: A): Promise<void> =>
+      load().then((r) => (r ? fn(r, ...a) : undefined));
 
   if (deps.autoRecover !== false) {
-    const ok = (): boolean => !isStopped() && !abort.signal.aborted && !deps.store.closed;
+    const ok = (): boolean => live() && !ac.signal.aborted && !deps.store.closed;
     void deps.scheduler
-      .quiet(undefined, abort.signal)
-      .then(async () => {
-        if (!ok()) return;
-        const count = await deps.store.tx(['recChunks'], 'readonly', (tx) =>
-          tx.objectStore('recChunks').count(),
-        );
-        if (count <= 0 || !ok()) return;
-        const r = await load();
-        if (r && ok()) await r.runBootRecovery(abort.signal);
-      })
+      .quiet(undefined, ac.signal)
+      .then(() =>
+        ok()
+          ? deps.store.tx(['recChunks'], 'readonly', (t) => t.objectStore('recChunks').count())
+          : 0,
+      )
+      .then((n) =>
+        n > 0 && ok()
+          ? load().then((r) => (ok() ? r?.runBootRecovery(ac.signal) : undefined))
+          : undefined,
+      )
       .catch(() => undefined);
   }
 
   const clockFor = (id: string | null): RecordingClock => ({
     current: () => rt?.clockSampleFor(id) ?? null,
-    subscribe: (cb) => clockEmitter.subscribe(cb),
+    subscribe: (cb) => ce.subscribe(cb),
   });
 
   const svc: AudioService = {
     clock: clockFor(null),
     clockFor,
-    state: () => rt?.state() ?? IDLE_STATE,
-    subscribe: (cb) => stateEmitter.subscribe(cb),
-    record: run((r, nbId: string) => r.record(nbId)),
-    resumeInterrupted: run((r, nbId: string) => r.resumeInterrupted(nbId)),
+    state: () => rt?.state() ?? IDLE,
+    subscribe: (cb) => se.subscribe(cb),
+    record: call((r, id: string) => r.record(id)),
     pause: () => rt?.pause(),
     resume: () => rt?.resume(),
-    stop: async () => {
-      if (rt) await rt.stop();
-    },
-    play: run((r, nbId: string, recId: string, atMs?: number) => r.play(nbId, recId, atMs)),
+    stop: () => (rt ? rt.stop() : Promise.resolve()),
+    play: call((r, n: string, id: string, at?: number) => r.play(n, id, at)),
     pausePlayback: () => rt?.pausePlayback(),
     seek: (ms) => rt?.seek(ms),
-    setRate(next) {
-      if (disposed || !isRate(next)) return;
-      rate = next;
-      void deps.device?.set('audio.playbackRate', next).catch(() => undefined);
-      rt?.setRate(next);
-      deps.announce?.(t('audio.speedLabel', { rate: next }));
+    setRate: (r) => {
+      if (rt) rt.setRate(r);
+      else void load().then((x) => x?.setRate(r));
     },
-    openPlayer(nbId, recId) {
-      void load().then((r) => r?.openPlayer(nbId, recId));
+    openPlayer: (n, r) => {
+      void load().then((x) => x?.openPlayer(n, r));
     },
     closePlayer: () => rt?.closePlayer(),
-    renameRecording: run((r, nbId: string, recId: string, title: string) =>
-      r.renameRecording(nbId, recId, title),
-    ),
-    deleteRecording: run((r, nbId: string, recId: string) => r.deleteRecording(nbId, recId)),
+    renameRecording: call((r, n: string, id: string, t: string) => r.renameRecording(n, id, t)),
+    deleteRecording: call((r, n: string, id: string) => r.deleteRecording(n, id)),
     levels: () => rt?.levels() ?? ZERO,
-    interruptedFor: (nbId) => rt?.interruptedFor(nbId) ?? null,
-    dismissInterrupted: (nbId) => rt?.dismissInterrupted(nbId),
+    interruptedFor: (id) => rt?.interruptedFor(id) ?? null,
+    resumeInterrupted: call((r, id: string) => r.resumeInterrupted(id)),
+    dismissInterrupted: (id) => rt?.dismissInterrupted(id),
     playerDiagnostics: () => rt?.playerDiagnostics() ?? null,
-    async dispose() {
-      if (disposed) return;
-      disposed = true;
-      abort.abort();
+    dispose: () => {
+      if (off) return Promise.resolve();
+      off = true;
+      ac.abort();
       unsubIdle();
-      unsubRate();
-      const p = rtPromise;
-      rtPromise = null;
-      const loaded = rt ?? (p ? await p.catch(() => null) : null);
+      const q = p;
+      p = null;
+      const cur = rt;
       rt = null;
-      if (loaded) await loaded.dispose();
-      clockEmitter.clear();
-      stateEmitter.clear();
+      return (cur ? Promise.resolve(cur) : q ? q.catch(() => null) : Promise.resolve(null)).then(
+        (x) =>
+          Promise.resolve(x?.dispose()).then(() => {
+            ce.clear();
+            se.clear();
+          }),
+      );
     },
   };
   return svc;

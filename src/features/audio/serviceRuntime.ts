@@ -126,14 +126,19 @@ export interface AudioServiceRuntime {
   dispose(): Promise<void>;
 }
 
+const isValidPlaybackRate = (v: unknown): v is PlaybackRate =>
+  v === 0.5 || v === 0.75 || v === 1 || v === 1.25 || v === 1.5 || v === 2;
+
 export function createAudioServiceRuntime(
   deps: AudioServiceDeps,
   facade: AudioService,
   stateEmitter: Emitter,
   clockEmitter: Emitter,
-  getPreferredRate: () => PlaybackRate,
 ): AudioServiceRuntime {
   const locks = deps.locks !== undefined ? deps.locks : getDefaultWebLocks();
+  const initRate = deps.device?.get('audio.playbackRate');
+  let preferredRate: PlaybackRate = isValidPlaybackRate(initRate) ? initRate : 1;
+  const getPreferredRate = (): PlaybackRate => preferredRate;
 
   let disposed = false;
   let startingRecord = false;
@@ -181,6 +186,18 @@ export function createAudioServiceRuntime(
         };
     setState(nextState, false);
   }
+
+  const unsubRate =
+    deps.device?.subscribe('audio.playbackRate', () => {
+      const next = deps.device?.get('audio.playbackRate');
+      if (isValidPlaybackRate(next) && next !== preferredRate) {
+        preferredRate = next;
+        if (activePlayer !== null) {
+          activePlayer.player.setRate(next);
+          syncPlayerState();
+        }
+      }
+    }) ?? (() => undefined);
 
   function teardownPlayer(resetToIdle: boolean): void {
     playerOpSeq += 1;
@@ -803,11 +820,14 @@ export function createAudioServiceRuntime(
     },
 
     setRate(rate) {
-      if (disposed) return;
+      if (disposed || !isValidPlaybackRate(rate)) return;
+      preferredRate = rate;
+      void deps.device?.set('audio.playbackRate', rate).catch(() => undefined);
       if (activePlayer !== null) {
         activePlayer.player.setRate(rate);
         syncPlayerState();
       }
+      deps.announce?.(t('audio.speedLabel', { rate }));
     },
 
     openPlayer(notebookId, recordingId) {
@@ -899,6 +919,7 @@ export function createAudioServiceRuntime(
       if (disposed) return;
       disposed = true;
       unsubVisibility();
+      unsubRate();
       teardownPlayer(false);
       if (activeRec !== null) {
         const rec = activeRec;

@@ -3,26 +3,12 @@ import { lazy, Suspense, useSyncExternalStore, type JSX } from 'react';
 import { loadAudioUi } from '@/features/audio/boot';
 import { useServices } from '@/app/services/context';
 
-const LazyGlobalPill = lazy(async () => ({
-  default: (await loadAudioUi()).GlobalRecordingPill,
-}));
+const Pill = lazy(async () => ({ default: (await loadAudioUi()).GlobalRecordingPill }));
 
 export function GlobalRecordingPillFill(): JSX.Element | null {
-  const s = useServices() as {
-    readonly audio?: {
-      subscribe: (cb: () => void) => () => void;
-      state: () => { readonly kind: string };
-    };
-    readonly session?: {
-      subscribe: (cb: () => void) => () => void;
-      readonly currentNotebookId: string | null;
-    };
-  };
-  const audio = s.audio;
-  const session = s.session;
+  const { audio, session } = useServices();
   const show = useSyncExternalStore(
     (cb) => {
-      if (!audio || !session) return () => undefined;
       const a = audio.subscribe(cb);
       const b = session.subscribe(cb);
       return () => {
@@ -31,16 +17,13 @@ export function GlobalRecordingPillFill(): JSX.Element | null {
       };
     },
     () => {
-      if (!audio || !session) return false;
       const k = audio.state().kind;
       return (k === 'recording' || k === 'paused') && session.currentNotebookId === null;
     },
-    () => false,
   );
-  const fullServices = useServices();
-  return show && audio ? (
+  return show ? (
     <Suspense fallback={null}>
-      <LazyGlobalPill audio={fullServices.audio} />
+      <Pill audio={audio} />
     </Suspense>
   ) : null;
 }

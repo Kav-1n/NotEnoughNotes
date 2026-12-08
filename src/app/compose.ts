@@ -1,5 +1,4 @@
 import { createEditorRegistries } from '@/engine/registries';
-import { createAudioService } from '@/features/audio/boot'; // B8
 import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
@@ -8,7 +7,6 @@ import type { PlatformBridge } from '@/platform';
 import { type DeviceInfo, type DocBroadcast, loadDevice, type LocalStore } from '@/storage'; // B2w
 import { announce } from '@/ui/a11y';
 import { t } from '@/ui/strings';
-import { GlobalRecordingPillFill } from './audio/GlobalRecordingPillFill'; // B8
 import { dropHudLaunch, noteHudLaunch } from './editor/hud/launchFlag'; // B12
 import { createLazyKeymap } from './keyboard/lazyKeymap'; // B12
 import { startLayoutObserver, startVisualViewportSync } from './layout';
@@ -124,12 +122,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B7
   // endregion B7
   // region B8
-  cleanups.push(
-    registerSlotFill('app.overlay', {
-      id: 'b8.recordingPillGlobal',
-      Component: GlobalRecordingPillFill,
-    }),
-  );
+  // GlobalRecordingPillFill lazy-registers in step 6 on first active recording so Library boot stays lean.
   // endregion B8
   // region B10
   // endregion B10
@@ -219,22 +212,23 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   ); // B14
   // Seam [B8]: step 6 — AudioService
   // region B8 step6
-  servicesRuntime.setAudio(
-    createAudioService({
-      store: services.store,
-      docStore: services.docStore,
-      blobStore: services.blobStore,
-      model: services.model,
-      library: services.library.accessor,
-      device: services.device,
-      bridge: services.bridge,
-      scheduler: services.scheduler,
-      idle: services.idle,
-      clock: services.clock,
-      ids: services.ids,
-      announce,
-      showToast,
+  const audio = servicesRuntime.initAudio({ announce, showToast });
+  let pillFillRegistered = false;
+  let offPillFill: (() => void) | undefined;
+  cleanups.push(
+    audio.subscribe(() => {
+      if (pillFillRegistered || audio.state().kind === 'idle') return;
+      pillFillRegistered = true;
+      void import('./audio/GlobalRecordingPillFill').then(({ GlobalRecordingPillFill }) => {
+        if (!disposed) {
+          offPillFill = registerSlotFill('app.overlay', {
+            id: 'b8.recordingPillGlobal',
+            Component: GlobalRecordingPillFill,
+          });
+        }
+      });
     }),
+    () => offPillFill?.(),
   );
   if (import.meta.env.MODE === 'e2e') {
     let audioE2eCleaned = false;
