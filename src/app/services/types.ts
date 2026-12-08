@@ -1,4 +1,5 @@
 import type { createEditorRegistries } from '@/engine/registries';
+import type { AudioService } from '@/features/audio/boot'; // B8
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { FrameSource, Scheduler } from '@/lib/scheduler';
@@ -72,7 +73,7 @@ export interface AppServices {
   readonly extensions: ReturnType<typeof createEditorRegistries>['extensions'];
   // endregion B1b
   // region B8
-  // audio
+  readonly audio: AudioService;
   // endregion B8
   // region B11w
   // auth, sync

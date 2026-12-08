@@ -12,6 +12,6 @@
   - `features/images/` — Image ingest (header reader, metadata strip, normalise), bitmap cache with missing-blob states, the `image` item kind, crop mode and the `image.*` actions (Owner: B6; React/Lucide only in `ui/`; editor-only, installed by `installEditor`).
   - `features/pdf/` — PDF import, rasterisation, text extraction, links/outline (Owner: B7; npm: `pdfjs-dist`, React/Lucide in `ui/`).
   - `features/export/` — Vector PDF export and `.nenbackup` archives (Owner: B7; npm: `@cantoo/pdf-lib`, `@pdf-lib/fontkit`, `fflate`, static `@fontsource/*` font `?url` imports, React/Lucide in `ui/`).
-  - `features/audio/` — Lecture audio recording, chunk persistence, synced replay (Owner: B8; npm: React/Lucide in `ui/`).
+  - `features/audio/` — Lecture audio recording, crash-safe `1 s` `recChunks` persistence, boot recovery, multi-segment player, ink-timed replay & stroke-tap seek (Owner: B8; npm: React/Lucide in `ui/`).
   - `features/search/` — MiniSearch full-text index and hit highlighting (Owner: B10; npm: `minisearch`, React/Lucide in `ui/`).
   - `features/recognition/` — On-device TrOCR handwriting recognition and convert-to-text (Owner: B10; npm: `onnxruntime-web`, React/Lucide in `ui/`).

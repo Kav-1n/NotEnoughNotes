@@ -247,7 +247,14 @@ export const DEVICE_KEY_SPECS = {
   // B5: none yet
   // endregion B5
   // region B8
-  // B8: audio device-only state
+  'audio.playbackRate': {
+    defaultValue: 1,
+    parse(raw: unknown): 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 {
+      return raw === 0.5 || raw === 0.75 || raw === 1 || raw === 1.25 || raw === 1.5 || raw === 2
+        ? raw
+        : 1;
+    },
+  },
   // endregion B8
   // region B9
   'library.view': enumSpec(['grid', 'list'], 'grid'),
