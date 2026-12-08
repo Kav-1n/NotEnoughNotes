@@ -82,6 +82,7 @@ export interface EditorChromeProps {
   /** First row of More sheet at compact (`< 507 pt`); B1b passes `<Slot name="editor.more.statusRow" />`. */
   readonly statusRow?: ReactNode;
   readonly focusMode?: boolean;
+  readonly focusLabel?: string;
   readonly focusLongPressMs?: number;
   readonly onExitFocus?: () => void;
   readonly onOpenFocusMenu?: () => void;
@@ -158,6 +159,7 @@ export function EditorChrome({
   syncSlot,
   statusRow,
   focusMode = false,
+  focusLabel,
   focusLongPressMs,
   onExitFocus,
   onOpenFocusMenu,
@@ -239,6 +241,7 @@ export function EditorChrome({
         onOpenMenu={onOpenFocusMenu}
         icon={activeToolIcon}
         inkColor={activeInkColor}
+        label={focusLabel}
         hand={hand}
         corner={puckCorner}
         onDragEnd={onPuckDragEnd}
