@@ -18,7 +18,9 @@ import {
   sameState,
 } from '@/test/sync/oracle';
 import { runScript } from '@/test/sync/script';
-import { assertFaultProperty } from './fcConfig';
+import { assertFaultProperty, getFcRuns } from './fcConfig';
+
+const PROP_TIMEOUT = getFcRuns() > 25 ? 1_800_000 : 20_000;
 
 /**
  * Q3 Invariant Attack Suite: Drive Sync, Fault Tolerance & Multi-Device Convergence (`S1`–`S10`).
@@ -358,5 +360,5 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
       },
     );
     expect(runs).toBeGreaterThanOrEqual(1);
-  }, 20_000);
+  }, PROP_TIMEOUT);
 });

@@ -52,7 +52,9 @@ import {
 } from '@/test/data';
 import { createFakeBridge } from '@/platform/testing';
 import { unzipNenForTest } from '@/test/services';
-import { assertFaultProperty } from './fcConfig';
+import { assertFaultProperty, getFcRuns } from './fcConfig';
+
+const PROP_TIMEOUT = getFcRuns() > 25 ? 1_800_000 : 20_000;
 
 /**
  * Q3 Invariant Attack Suite: Storage, Compaction, GC, Purge & Unload Stash (`D1`–`D11`).
@@ -526,7 +528,7 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
       { file: 'src/test/faults/invariants-d.test.ts' },
     );
     expect(runs).toBeGreaterThanOrEqual(1);
-  }, 20_000);
+  }, PROP_TIMEOUT);
 
   it('D7: persistent IDB failure drives status() to "error", in-memory .nen export preserves unsaved strokes with omitted blobs, and recovery flushes', async () => {
     const idb = createIsolatedIdb('q3-d7-error');
