@@ -98,6 +98,11 @@ export interface HwrLine {
   readonly model: string;
   readonly text: string;
   /** Page points. */
-  readonly bounds: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  readonly bounds: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+  };
   readonly strokeIds: readonly string[];
 }
