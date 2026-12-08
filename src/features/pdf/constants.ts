@@ -14,13 +14,28 @@ export const MAX_CONCURRENT_RENDERS = 2;
 export const WHOLE_PAGE_MAX_PX = 4096;
 /** Upper bound of B7's own raster cache (the engine pool is not exposed to backgrounds). */
 export const RASTER_POOL_BYTES = 96 * 1024 * 1024;
-/** Pages within this distance of the current page keep their renders (others are cancelled). */
+/** Side of a deep-zoom block raster in device px (the rest of a page is not rendered at that scale). */
+export const BLOCK_PX = 1024;
+/** Extra device px rendered around each block so neighbouring blocks overlap without seams. */
+export const BLOCK_BLEED_PX = 2;
+/** Raster scales are rounded up to powers of this step, so small zoom changes reuse rasters. */
+export const SCALE_STEP = 2 ** 0.25;
+/**
+ * A destroyed background's renders up to this scale (device px per pt) still finish and notify it: B4's thumbnails
+ * create a background per render and re-run the page on `invalidate`. Larger renders are cancelled with it.
+ */
+export const DETACHED_KEEP_MAX_SCALE = 1.5;
+/** Pages within this distance of the visible pages keep their renders (others are cancelled). */
 export const HOT_RADIUS = 2;
-/** Pages farther than this from the current page drop pdf.js page resources (`page.cleanup()`). */
+/** Pages farther than this from the visible pages drop pdf.js page resources (`page.cleanup()`). */
 export const CLEANUP_RADIUS = 1;
+/** Upgrades of a page that already shows a raster wait this long after the last contact. */
+export const UPGRADE_QUIET_MS = 150;
+/** A missing blob is asked for again after this long. */
+export const STATUS_RETRY_MS = 30_000;
 /** Side of the downsampled raster used to classify a page's tone. */
 export const TONE_SAMPLE_PX = 32;
-/** Mean relative luminance below which a PDF page counts as dark (ink resolves for dark paper; never inverted). */
+/** Mean luma (Rec. 709 weights on sRGB values) below which a PDF page counts as dark (ink adapts; never inverted). */
 export const DARK_LUMINANCE = 0.4;
 /** How long an unused `PDFDocumentProxy` stays open before `loadingTask.destroy()`. */
 export const DOC_IDLE_GRACE_MS = 30_000;
