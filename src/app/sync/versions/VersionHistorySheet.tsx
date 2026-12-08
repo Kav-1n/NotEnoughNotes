@@ -230,9 +230,15 @@ export function VersionHistorySheet({
       return undefined;
     }
     let live = true;
+    const pinned = { unpin: (): void => undefined };
     listLocalVersions(services.store, selectedId).then(
       (value) => {
         if (live) {
+          // Retention keeps the listed rows while they show, so a Restore here never meets a pruned row.
+          pinned.unpin = runtime.local.pin(
+            selectedId,
+            value.map((version) => version.versionId),
+          );
           setLocal({ key: selectedId, value });
         }
       },
@@ -244,8 +250,9 @@ export function VersionHistorySheet({
     );
     return () => {
       live = false;
+      pinned.unpin();
     };
-  }, [services.store, selectedId]);
+  }, [services.store, runtime.local, selectedId]);
 
   useEffect(() => {
     if (drive === null || driveMode !== 'ready' || selectedId === null) {

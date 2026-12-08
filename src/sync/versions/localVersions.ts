@@ -94,6 +94,12 @@ export interface LocalVersionsManager {
   create(notebookId: string, reason?: LocalVersionReason): Promise<LocalVersionSummary | null>;
   /** Runs retention for one notebook, or for every notebook with rows. */
   prune(notebookId?: string): Promise<void>;
+  /**
+   * Keeps these rows of `notebookId` through retention until the returned unpin runs: the version history sheet pins
+   * the rows it lists, so a prune never removes a row the user can still tap. Pins count per row, and a second unpin
+   * does nothing. A validly purged notebook loses its rows all the same.
+   */
+  pin(notebookId: string, versionIds: readonly string[]): Unsubscribe;
   /** Resolves once queued work has finished. */
   settled(): Promise<void>;
   dispose(): void;
@@ -150,6 +156,8 @@ export function createLocalVersions(deps: LocalVersionsDeps): LocalVersionsManag
   let queue: Promise<unknown> = Promise.resolve();
   let openNotebook: string | null = deps.session.currentNotebookId;
   let cancelInterval: TimerCancel | null = null;
+  /** Pinned rows: notebook id, then version id, then how many holders pin it. */
+  const pins = new Map<string, Map<string, number>>();
 
   const diagnose = (code: string): void => {
     deps.onDiagnostic?.(code);
@@ -211,7 +219,10 @@ export function createLocalVersions(deps: LocalVersionsDeps): LocalVersionsManag
     }
     const rows = await listLocalVersions(store, notebookId);
     const keep = selectLocalVersionsToKeep(rows, clock.now(), deps.timeZone);
-    const drop = rows.filter((row) => !keep.has(row.versionId));
+    const pinned = pins.get(notebookId);
+    const drop = rows.filter(
+      (row) => !keep.has(row.versionId) && pinned?.has(row.versionId) !== true,
+    );
     if (drop.length > 0) {
       await deleteLocalVersions(
         store,
@@ -397,6 +408,32 @@ export function createLocalVersions(deps: LocalVersionsDeps): LocalVersionsManag
         await (notebookId === undefined ? pruneAll() : pruneNotebook(notebookId));
       }),
     settled: () => queue.then(() => undefined),
+    pin(notebookId, versionIds): Unsubscribe {
+      const ids = [...new Set(versionIds)];
+      const counts = pins.get(notebookId) ?? new Map<string, number>();
+      pins.set(notebookId, counts);
+      for (const id of ids) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+      let pinned = true;
+      return () => {
+        if (!pinned) {
+          return;
+        }
+        pinned = false;
+        for (const id of ids) {
+          const left = (counts.get(id) ?? 0) - 1;
+          if (left > 0) {
+            counts.set(id, left);
+          } else {
+            counts.delete(id);
+          }
+        }
+        if (counts.size === 0 && pins.get(notebookId) === counts) {
+          pins.delete(notebookId);
+        }
+      };
+    },
     dispose(): void {
       if (disposed) {
         return;
