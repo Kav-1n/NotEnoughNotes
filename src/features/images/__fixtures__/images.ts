@@ -72,7 +72,10 @@ export function makeJpeg(o: JpegOptions): Uint8Array {
   ];
   if (o.orientation !== undefined || o.gps === true) {
     bytes.push(
-      ...segment(0xe1, exifBody(o.orientation ?? 1, o.gps === true ? enc(GPS_MARKER) : [], o.exifLayout)),
+      ...segment(
+        0xe1,
+        exifBody(o.orientation ?? 1, o.gps === true ? enc(GPS_MARKER) : [], o.exifLayout),
+      ),
     );
   }
   if (o.icc === true) bytes.push(...segment(0xe2, [...enc(ICC_MARKER), 0, 1, 1, 9, 9, 9]));

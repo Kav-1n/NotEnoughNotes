@@ -450,7 +450,6 @@ describe('images integration (real engine)', () => {
     await h.s.deps.actions.invoke('image.crop', ACTX);
     h.controller().commit();
     const top = h.engine.history.top;
-    expect(top).toBeNull === undefined;
     await h.s.deps.actions.invoke('image.crop', ACTX);
     h.controller().nudge('e', 'ArrowLeft', true);
     h.controller().commit();
