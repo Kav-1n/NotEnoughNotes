@@ -2,7 +2,7 @@
 
 You are an **independent reviewer** on NotEnoughNotes ("Made by Kav1n"), an offline-first iPad note-taking PWA
 with Apple Pencil handwriting and Google Drive sync. The author was **claude-opus-5-5 (high)**; you are
-**gemini-4-carbon (high)**, a different model family on purpose. Today is 2026-12-07. Review as the student who signs
+**gemini-4-neon (high)**, a different model family on purpose. Today is 2026-12-07. Review as the student who signs
 in once, walks into a lecture hall with no signal and expects every note to reach the second iPad later, and as the
 engineer who will maintain it. B11w turns B11's headless engine into the feature users see: secretless Google
 sign-in with silent renewal at a safe moment, composition step 6 (`auth`, `sync`, `canCollect`), push on hide, the
