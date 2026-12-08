@@ -329,10 +329,10 @@ describe('[INK-8] ZoomBoxPane', () => {
     };
     const origPath2D = globalThis.Path2D;
     globalThis.Path2D = class FakePath2D {
-      moveTo() {}
-      lineTo() {}
-      quadraticCurveTo() {}
-      closePath() {}
+      moveTo = vi.fn();
+      lineTo = vi.fn();
+      quadraticCurveTo = vi.fn();
+      closePath = vi.fn();
     } as unknown as typeof Path2D;
 
     const origGetContext = Object.getOwnPropertyDescriptor(
@@ -635,10 +635,10 @@ describe('[INK-8] ZoomBoxPane', () => {
     };
     const origPath2D = globalThis.Path2D;
     globalThis.Path2D = class FakePath2D {
-      moveTo() {}
-      lineTo() {}
-      quadraticCurveTo() {}
-      closePath() {}
+      moveTo = vi.fn();
+      lineTo = vi.fn();
+      quadraticCurveTo = vi.fn();
+      closePath = vi.fn();
     } as unknown as typeof Path2D;
 
     const origGetContext = Object.getOwnPropertyDescriptor(
