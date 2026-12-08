@@ -257,6 +257,11 @@ export function createFindController(deps: FindControllerDeps): FindController {
   let runSeq = 0;
   let timer: unknown = null;
   let destroyed = false;
+  /**
+   * The options of a run the user asked for (an open, a typed query, a Library reveal) whose hits are not shown yet.
+   * An index refresh that supersedes it runs with them, so its camera move and announcement are not lost.
+   */
+  let owed: RunOptions | null = null;
 
   function set(patch: Partial<FindSnapshot>): void {
     const next = { ...snapshot, ...patch };
@@ -319,10 +324,12 @@ export function createFindController(deps: FindControllerDeps): FindController {
     const seq = ++runSeq;
     cancelTimer();
     if (query.trim() === '') {
+      owed = null;
       hits = [];
       set({ total: 0, index: -1, pending: false, partial: false });
       return;
     }
+    owed = options.show === undefined ? null : options;
     set({ pending: true });
     let result: Awaited<ReturnType<SearchClient['find']>>;
     try {
@@ -333,6 +340,7 @@ export function createFindController(deps: FindControllerDeps): FindController {
     if (result === null || stale(seq)) return;
     const list = await collect(result.pages, seq);
     if (list === null || stale(seq) || !snapshot.open) return;
+    owed = null;
     hits = list;
     const index = startIndex(list, options);
     set({ total: list.length, index, pending: false, partial: result.partial });
@@ -345,7 +353,9 @@ export function createFindController(deps: FindControllerDeps): FindController {
 
   const offIndex = deps.client.subscribeIndex(() => {
     if (!snapshot.open || snapshot.query.trim() === '' || destroyed) return;
-    void run(snapshot.query, { keepId: hits[snapshot.index]?.id });
+    // A typed query still in its debounce reads the new index when it runs.
+    if (timer !== null) return;
+    void run(snapshot.query, owed ?? { keepId: hits[snapshot.index]?.id });
   });
 
   function step(delta: 1 | -1): void {
@@ -397,6 +407,7 @@ export function createFindController(deps: FindControllerDeps): FindController {
     close() {
       runSeq++;
       cancelTimer();
+      owed = null;
       hits = [];
       set({ open: false, total: 0, index: -1, pending: false, partial: false });
     },

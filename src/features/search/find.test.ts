@@ -293,6 +293,44 @@ describe('createFindController', () => {
     expect(h.show).not.toHaveBeenCalled();
   });
 
+  it('keeps the camera move and the announcement of a typed query when an index change lands first', async () => {
+    const replies: ((value: FindResult) => void)[] = [];
+    const h = harness(
+      () =>
+        new Promise<FindResult>((resolve) => {
+          replies.push(resolve);
+        }),
+      TEXTS,
+    );
+    h.controller.open();
+    h.controller.setQuery('bio');
+    // In the debounce, the index change waits: the typed query reads the new index when it runs.
+    h.emitIndex();
+    expect(h.find).not.toHaveBeenCalled();
+    expect(h.hasTimer()).toBe(true);
+    h.fire();
+    await settle();
+    expect(h.find).toHaveBeenCalledTimes(1);
+    // While it runs, the index change re-runs it with the query's own camera move and announcement.
+    h.emitIndex();
+    await settle();
+    expect(h.find).toHaveBeenCalledTimes(2);
+    for (const reply of replies) reply(BIO_PAGES);
+    await settle();
+    expect(h.controller.getSnapshot()).toMatchObject({ total: 3, index: 0, pending: false });
+    expect(h.show).toHaveBeenCalledTimes(1);
+    expect(h.show).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1:typed:a:0' }), 'nearest');
+    expect(h.announce).toHaveBeenCalledTimes(1);
+    expect(h.announce).toHaveBeenLastCalledWith(0, 3);
+    // Once shown, a later index change is a plain refresh again.
+    h.emitIndex();
+    replies.at(-1)?.(BIO_PAGES);
+    await settle();
+    expect(h.find).toHaveBeenCalledTimes(3);
+    expect(h.show).toHaveBeenCalledTimes(1);
+    expect(h.announce).toHaveBeenCalledTimes(1);
+  });
+
   it('closes without losing the query, and reopening runs it again', async () => {
     const h = harness(() => Promise.resolve(BIO_PAGES), TEXTS);
     h.controller.open({ query: 'bio' });
