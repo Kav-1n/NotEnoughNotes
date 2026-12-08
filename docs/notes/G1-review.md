@@ -573,3 +573,116 @@ wired after B3 (`ICON_MAP` plus the FocusPuck default).
 - logs: `vitest-icons.log`, `typecheck.log`, `probes-summary.log`, `probe-*.log`, `zoom.log`, `sheet-run.log`;
 - scripts: `probes.mjs`, `zoom.mjs`, `crops.mjs`, `sheetcrops.mjs`;
 - folders: `zoom/` (renders and `metrics.json`), `crops/`, `sheetcrops/`, and `sheet/` (the regenerated sheet).
+
+## Re-check 2 (2026-12-08)
+
+VERDICT (eight glyphs): PASS
+VERDICT (ballpoint proposal): PASS
+
+Reviewer claude-opus-5-5; author gemini-4-neon. Head `5ce75b6`: code commit `ff01b73`, then a notes-only commit. I read
+the change as `git diff c466bfd..5ce75b6` and checked it against rulings 1–8 in `docs/task-specs/reviews/G1-fix2.md`
+(integration `dc6a857`) and the "Fix round 2" section of `docs/notes/G1.md`.
+
+All eight rulings are met. The `pencil-only` slot shows Lucide `pointer-off` on the sheet and in the docs, the rule
+test now uses allow-lists (P8 and P9 fail), and the ballpoint barrel is parallel with a 2.49 px clip gap. The committed
+sheet is ready for Kavin. Counts: 0 blocker, 0 major, 0 minor, 2 nit. Left for G1: Kavin's answers on the sheet (pen
+family, focus mode, the `zoom-window` weight) and the wiring step after B3 (ruling 9).
+
+### My runs
+- **Scope.** 10 files changed (174+, 275−), all inside G1's allowed paths:
+  - `proposed/ballpoint-pen.svg` and the 5 sheet files;
+  - `iconography.md` and `G1.md`;
+  - `icon-sheet.ts` and `customGlyphs.test.tsx`.
+
+  No change to the eight masters, `customGlyphs.tsx`, `Icon.tsx`, the package file or the lockfile. No file that G1
+  changes since `4a29b29` has changed on integration (`dc6a857`), so no merge conflict is expected.
+- **Unit tests:** `npx vitest run src/ui/icons --maxWorkers=2` → 2 files, 7/7 passed.
+- **Typecheck:** `npm run typecheck` → all 4 projects passed.
+- **Changed-file checks:** `check-changed.sh -T -V` (Prettier and ESLint on the 20 files changed since `4a29b29`) →
+  PASS.
+- **Sheet regeneration:** `node scripts/icon-sheet.ts --out .shots/G1r/recheck2/sheet` → all 5 outputs are
+  byte-identical (`cmp`) to the committed sheet files.
+  - The PNGs are 960×2425 and 1920×4850, 279,039–677,314 bytes; the HTML is 164,775 bytes. All match `G1.md:62-66`.
+  - With `--id U2-glyphs`, the title is "U2 — Custom Glyphs Real-Size Sheet", both panel headings and both "After (U2)"
+    headers say U2, and "G1" appears nowhere.
+- **Real-size renders** (`zoom.mjs`): WebKit and Chromium; DPR 1 and 2; light and dark; 16, 20 and 24 px. Also crops
+  of the committed sheets: the Before/After rows, the settings row, the pen-family rows and the alternatives cards.
+- **Geometry** (`geom.mjs`): segment directions, joint angles, axes, gaps and fillet tangency for the ballpoint,
+  `fountain-pen` and Lucide `pen` and `pencil`, computed from the path data.
+- **Mutation probes** (`probes.mjs`). Each probe mutates `focus-mode` in the master and/or the component, runs the glyph
+  test, then restores both with `git checkout`. `git status` was clean afterwards. The results match the author's
+  table (`G1.md:84-95`).
+
+| Probe | Mutation | Result |
+|---|---|---|
+| P1 | master `x` 8→9 | FAIL, identity ✓ |
+| P2 | component `x` 8→9 | FAIL, identity ✓ |
+| P3 | `rx` 2→1 in both | FAIL, `rect rx violates Lucide rule: expected 1 to be 2` ✓ |
+| P4 | child `stroke-linecap="butt"`, `stroke-linejoin="miter"` | FAIL, `disallowed attr "stroke-linecap" on <rect>` ✓ |
+| P5 | `<g transform="translate(2 0)">` wrapper | FAIL, `disallowed element <g> (allowed: path, circle, rect)` ✓ |
+| P6 | `<text>` in the component only | FAIL, identity plus `disallowed element <text>` ✓ |
+| P7 | sharp path corner `M3 7V3h4` | passes (optional; skipped, sharp vertices listed at `G1.md:53-59`) |
+| P8 | child `stroke="#000"` | **FAIL**, `disallowed attr "stroke" on <rect>` ✓ (passed in re-check 1) |
+| P9 | `<line x1="0" y1="0" x2="1" y2="1">` | **FAIL**, `disallowed element <line>` ✓ (passed in re-check 1) |
+
+### Rulings
+Conventions as in re-check 1, except that **ink** is now relative to Lucide `circle` = 1.00 at stroke 2, as in
+`G1.md:40`. On this scale Lucide `pencil` is 0.99 and `pen` 0.94.
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 `pencil-only` → `pointer-off` | Met | **Sheet:** the Before/After row "Pencil only → pointer-off (Lucide)" renders Lucide `PointerOff` in its After cells (`icon-sheet.ts:83-84`, `:427`); the settings row ships it beside "Apple Pencil only" (`:145`, `:149`); the alternatives card captions "pointer-off (shipped)" and "pencil-only (withdrawn)" and gives the reason (`:199-207`). The crops show `pointer-off` in every After cell at 16, 20 and 24 px, 1x and 2x, light and dark. **Docs:** `iconography.md:152` and `G1.md:15`, `:35` say Lucide `pointer-off` and why. **Kept for ruling 9:** `PencilOnlyGlyph` and `pencil-only.svg` (both unchanged) and the test entry (`customGlyphs.test.tsx:41`). |
+| 2 geometry claims | Met | Every row of the re-check 1 table is resolved. **Stylus edges and shoulders:** gone with the drawing; the vertex list (`G1.md:53-59`) no longer names `pencil-only`, and `iconography.md:152` is replaced. **`fountain-pen`:** now "r=3 shoulder arcs … ~5–6° off exact tangency" (`G1.md:11`); I measure 6.0° and 4.6° at each shoulder, so it holds within rounding. **Ballpoint clip gap:** "2.49 px" (`G1.md:51`, `:79`) is now true (ruling 5). |
+| 3 final-state `G1.md` | Met | Lines 1–66 describe only the final state, and the claims I checked match the files: the coordinates and paths in `:10-18` match the masters, ink and centroid in all eight metric rows (`:42-51`) match my measurements exactly, and the sheet sizes (`:61-66`) match the files. Pen mapping: Proposed, Kavin decides (`:36`). Focus mode: `maximize` + `minimize` recommended, custom `focus-mode` the state-neutral fallback, Kavin decides (`:37`). The Fix round 2 log (`:70-105`) records this round and contradicts nothing; its only older item, the CI on `bbc161d`, is labelled prior (`:105`). |
+| 4 allow-lists | Met | `ALLOWED_ELEMENTS` = {`path`, `circle`, `rect`} (`customGlyphs.test.tsx:47`) and `ALLOWED_CHILD_ATTRS` = the ten geometry attributes (`:49-60`), checked on every node of the tree (`:419-450`) with clear messages (`:439`, `:445`). Root attributes stay pinned by `FORBIDDEN_ROOT_ATTRS` (`:62-68`) and the identity test (`:391-417`). P8 and P9 now fail for the right reason, and P1–P6 still fail. |
+| 5 ballpoint barrel | Met | **Barrel** (`proposed/ballpoint-pen.svg:2`): lower edge (20.5, 7.5) → (9.5, 18.5) on x + y = 28 and upper edge (6.5, 15.5) → (17.5, 4.5) on x + y = 22, both at 45°, so the width is 4.24 throughout. **Axis:** the cap centre (19, 6) puts the cap axis on x + y = 25; the outline mirrors exactly about it (worst vertex mismatch 0.000), and the tip arc centre (3.98, 21.02) lies on it. **Clip** (`:3`): its root (16.5, 5.5) is on the upper edge; its free leg runs on x + y = 16, 4.24 from the edge, so the gap is 2.49 visible at 1.75 and 2.24 at stroke 2. **Ink** 0.93 and **centroid** (+0.41, −0.46), as the author reports (`G1.md:51`, `:79`); the old ballpoint was 0.95 and (+0.02, −0.48). Centreline bbox x 3.48–21.12, y 3.08–21.52, inside [2, 22]. |
+| 6 `fountain-pen` fillets | Met | The author chose to correct the note and keep r 3 (`G1.md:80`); the note is now true (ruling 2). The gaps still hold: the hole is 2.42 visible from the long flanks, 2.47 from the upper edges and 2.82 from the shoulder arcs, and the slit meets the hole by design. |
+| 7 sheet text from `--id` | Met | `deriveSheetLabel` (`icon-sheet.ts:419-421`) feeds the title and panel headings (`:685`, `:713-715`) and the "After (…)" header (`:459`). The `--id U2-glyphs` run above proves it. |
+| 8 nits 1, 3, 4 | Met | No change, as ruled: the `zoom-window` weight (ink 1.26), the `partial-eraser` size (ink 1.02) and the `calligraphy-nib` counters. The eight masters and `customGlyphs.tsx` are byte-identical to `c466bfd`. |
+
+Ruling 9 (wiring after B3) is not in this round.
+
+### New findings
+No blocker, major or minor findings.
+
+#### Nit
+1. **The ballpoint's cone joints are not tangent** (`proposed/ballpoint-pen.svg:2`).
+   - **Measured:** the outline turns 11.7° where each r 2 shoulder arc meets a cone side, at (8.67, 19) and
+     (6, 16.33), and 12.5° where each cone side meets the r 0.5 tip arc, at (4.12, 21.5) and (3.5, 20.88). Every other
+     joint, and every joint of Lucide `pen` and `pencil`, turns 0.2° or less.
+   - **Cause:** the arcs keep Lucide `pen`'s sweeps (shoulders 28°, tip about 123°), but the cone is narrower: its
+     half-angle is 16.2° with 5.19-unit sides, against Lucide's 28.1° with 4.55-unit sides.
+   - **Effect:** none at 16–24 px, where the round joins hide it; it shows faintly in the 8× render. `G1.md` makes no
+     claim about it.
+   - **Fix (optional, when wiring):** recompute the arcs for the 16.2° cone, with shoulders sweeping about 16° and the
+     tip about 148°, or keep Lucide's cone proportions.
+2. **The ballpoint's ink sits toward the cap end.**
+   - **Measured:** the centroid (+0.41, −0.46) lies 0.62 units along the pen axis toward the cap and 0.03 across it,
+     about 0.5 px at 20 px. Lucide `pen` is at (−0.06, +0.07).
+   - **Cause:** the cap and the clip weight the top-right end, while the cone tapers to a point.
+   - **Effect:** small. In the pen picker the glyph sits beside `fountain-pen`, whose centroid is 1.03 units off toward
+     its own tip (−0.73, +0.73), and the Proposed row does not look unbalanced (`sheetcrops/alt-penfamily-*`).
+   - **Fix (optional, only if Kavin finds it high):** translate the whole glyph by (−0.44, +0.44). That moves the
+     centroid to about (−0.03, −0.02) and the lowest centreline point to y 21.96, still inside [2, 22]. This is
+     computed, not rendered.
+
+#### Observation (no defect)
+- **Pen family (decision b).** In the Proposed row the Ballpoint now differs from the Fineliner (Lucide `pen`) in three
+  ways, not only by the clip: a slimmer barrel (4.24 against 5.64 units), a longer pointed cone (1.34 against 0.84
+  barrel widths) and the clip. Its counter stays open at 16 px and 1x (about 1.5 px). This weakens the caveat in my
+  re-check 1 recommendation (b), and the recommendation stands: adopt the Proposed mapping, wired after B3.
+
+### What a student sees at 20 px
+- **`pointer-off`:** a hand with a raised pointing finger, cut by a diagonal slash, which beside the label "Apple Pencil
+  only" reads as "finger input off".
+- **Ballpoint (proposal):** a slim, straight-sided pen with a long pointed tip and a small hooked clip near the cap,
+  which reads as a ballpoint and stands apart from the broader Fineliner beside it.
+
+### Evidence files (gitignored, this worktree)
+`.shots/G1r/recheck2/` contains:
+- logs: `vitest-icons.log`, `typecheck.log`, `check-changed.log`, `probes-summary.log`, `probes-run.log`,
+  `probe-*.log`, `zoom.log`, `geom.log`, `sheet-run.log`, `sheet-u2-run.log` and `sheetboxes.json`;
+- scripts: `probes.mjs`, `zoom.mjs`, `geom.mjs`, `crops.mjs`, `sheetboxes.mjs` and `sheetcrops.mjs`;
+- folders: `zoom/`, `crops/`, `sheetcrops/`, `sheet/` (the regenerated sheet) and `sheet-u2/` (the `--id U2-glyphs`
+  run);
+- `ballpoint-c466bfd.svg`, the previous ballpoint, for comparison.
