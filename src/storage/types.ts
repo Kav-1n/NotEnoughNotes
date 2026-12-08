@@ -1,6 +1,6 @@
 import type { DBSchema, IDBPTransaction } from 'idb';
 import type { Unsubscribe } from '@/lib/emitter';
-import type { HlcTimestamp } from '@/model';
+import type { DocId, HlcTimestamp } from '@/model';
 
 /**
  * IndexedDB layout, record schemas, typed `meta` keys, and storage error types
@@ -144,6 +144,23 @@ export interface PurgeRecoveryMetaEntry {
 
 export type PurgeRecoveryMetaMap = Readonly<Record<string, PurgeRecoveryMetaEntry>>;
 
+/**
+ * One doc whose stored state a local purge deleted (ADR-0003 §11 invariant 11, B1b-fix ruling 16).
+ * `at` is the purge marker's `purgedAt`: the notebook entry's for a notebook purge, the page entry's
+ * (with `pageId`) for a page purge.
+ */
+export interface PurgedDocWatermark {
+  readonly at: HlcTimestamp;
+  readonly notebookId: string;
+  readonly pageId?: string;
+}
+
+/**
+ * `meta['purge.purgedDocs']`: a recovered unload-stash op of one of these docs stamped no later than
+ * its `at` is dropped. Only `nb:` and `pg:` docs are ever purged, so the record is partial.
+ */
+export type PurgedDocsMetaMap = Readonly<Partial<Record<DocId, PurgedDocWatermark>>>;
+
 export interface KnownMetaValueMap {
   readonly device: DeviceMetaRecord;
   readonly hlc: HlcTimestamp;
@@ -159,6 +176,7 @@ export interface KnownMetaValueMap {
   readonly 'sync.lastPullAt': number;
   readonly 'sync.purgeTrashed': unknown;
   readonly 'purge.recoveries': PurgeRecoveryMetaMap;
+  readonly 'purge.purgedDocs': PurgedDocsMetaMap;
 }
 
 export type SeedMetaKey = `seed.${string}`;

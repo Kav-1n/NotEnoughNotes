@@ -114,12 +114,23 @@ list it in your note and message the coordinator before you commit it.
     B11w's SP1a run. If SP1a shows the header hidden, the skew comes from the server-stamped `createdTime` in
     responses; the coordinator assigns that.
 
+16. **Added 2026-12-08 05:55 (Stage B landed): no sync before the unload-stash recovery.** B1b-fix Stage B is on
+    integration at `66ef1c6`. Merge it first. `DocStore.recovered()` (`src/storage/docStore.ts`) settles `true` once
+    every stashed op is committed and `false` when the recovery failed; "purge, blob GC and sync must not run before
+    it settles with `true`". `createAppServices` already gates purge and blob GC that way. The engine reads
+    `deps.docStore.recovered()` and runs nothing that reads or writes Drive state (cycle, pull and apply, purge
+    sweep, remote blob GC, compaction, `syncNow`) until it settles `true`. `pushOnHide()` answers `'nothing'` before
+    then. After `false` nothing runs this session; the status shows it through the closest existing state and
+    problem (name it in your note; never `synced`). Tests: no Drive request before `true`, none in a session where it
+    settles `false`, and a stash recovered at start uploads in the first cycle (`SYNC-2` keeps passing).
+
 The coordinator writes the ADR-0004 amendments (§6 pull before push after reconnect, §9 remote blob GC, §10 void
 markers and device-local recovery records) at merge, from this file and your note.
 
 ## Order and done means
 
-- Work in order: rulings 1 and 2, then 3 to 9, then 10 to 14.
+- Work in order: rulings 1 and 2, then 3 to 9, then 10 to 14, then 16. Merge integration (`66ef1c6` or later)
+  before ruling 16.
 - The focused checks pass: `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh`, the
   `src/sync` and `src/storage` tests, and `SYNC-2` with the review's seeds (`20261208`, `99991`, `424242`) plus three
   fresh seeds of your choice.
