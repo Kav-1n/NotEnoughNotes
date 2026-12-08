@@ -1,11 +1,13 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Engine } from '@/engine';
+import { createActionRegistry } from '@/engine/actions';
 import { INPUT_CONFIG } from '@/engine/input/config';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
 import { ServicesProvider, type AppServices } from '../../services';
 import { resetSlots } from '../../slots';
 import { resetStatusStore } from '../../status';
+import { toolbarItems } from '../toolbarItems';
 
 const capturedProps: Record<string, unknown>[] = [];
 
@@ -85,5 +87,35 @@ describe('B3-fix ruling 6: EditorScreen chrome binding prop mapping', () => {
     expect(updated?.puckCorner).toBe('bottomRight');
     expect(updated?.longPressMs).toBe(INPUT_CONFIG.longPressMs.value);
     expect(updated?.focusLongPressMs).toBe(INPUT_CONFIG.longPressMs.value);
+  });
+
+  it('B3-fix3 ruling 1: toolbarItems emits no tool buttons (and no stub Pen) while mounted is false, then all of them once mounted is true', () => {
+    const actions = createActionRegistry();
+    const reg = (id: string, title: string, icon: string) =>
+      actions.register({
+        id,
+        group: 'tools',
+        title,
+        icon,
+        enabled: () => true,
+        run: () => undefined,
+      });
+    reg('tool.select:pen', 'Pen', 'pen');
+    reg('tool.select:highlighter', 'Highlighter', 'highlighter');
+    reg('tool.select:eraser', 'Eraser', 'eraser');
+    reg('tool.select:shape', 'Shapes', 'shapes');
+    reg('history.undo', 'Undo', 'undo-2');
+
+    const unmounted = toolbarItems(actions, { mounted: false });
+    expect(unmounted.items.map((i) => i.slot)).toEqual(['back', 'more']);
+    expect(unmounted.more).toEqual([]);
+
+    const mounted = toolbarItems(actions, { mounted: true });
+    const slots = mounted.items.map((i) => i.slot);
+    expect(slots).toContain('pen');
+    expect(slots).toContain('highlighter');
+    expect(slots).toContain('eraser');
+    expect(slots).toContain('shapes');
+    expect(slots).toContain('undo');
   });
 });

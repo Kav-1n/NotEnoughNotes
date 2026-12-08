@@ -1,6 +1,7 @@
-export { en, type StringKey } from './en';
+export { registerStrings, type StringKey } from './t';
 export { formatBytes, formatDate, formatNumber, formatRelativeTime } from './format';
 export {
+  formatString,
   t,
   tPlural,
   type ExtractPlaceholders,

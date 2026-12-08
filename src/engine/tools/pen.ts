@@ -35,7 +35,7 @@ import type {
 import { createDrawHold, type DrawHoldController } from './drawHold';
 import { readGesturePrefs } from './gesturePrefs';
 import { createHoverPreview } from './hover';
-import { DEFAULT_PEN_STYLE } from './prefs';
+import { DEFAULT_PEN_STYLE, DEFAULT_TOOLS_STATE } from './prefs';
 
 export const BALLPOINT_ID = 'ballpoint';
 export const FOUNTAIN_ID = 'fountain';
@@ -201,7 +201,8 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
 
         // Read live gesture prefs via engine-private channel (ruling 2; no literal defaults).
         const gestures = readGesturePrefs(ctx.settings);
-        const angleLock = ctx.settings.snapshot().shapeAngleLock ?? true;
+        const angleLock =
+          ctx.settings.snapshot().shapeAngleLock ?? DEFAULT_TOOLS_STATE.shapeAngleLock;
 
         const c: PenContact = {
           pageId: p.pageId,
