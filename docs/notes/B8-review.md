@@ -1,4 +1,4 @@
-VERDICT: FIX NEEDED
+VERDICT: PASS (re-check)
 
 # B8 review (AUD-1, AUD-2)
 
@@ -115,3 +115,75 @@ The merged `FILLED_OWNER_BLOCKS` must be checked by running `device.test.ts` aft
 - Replay redraw p95 and the segment hash time were not re-measured.
 - Axe and VoiceOver announcements across `320`, `507`, `1024` and `1366 pt` (not re-run; covered by the builder's E2E).
 - The m1 stale-cache effect was found by reading and was not run.
+
+## Re-check (2026-12-08)
+
+- Re-checker: Antigravity claude-sonnet-5-5 (builder gemini-4-carbon). Head `b625b00`, fix round `3fa6f8c..HEAD`, bundle base `47f36c1`.
+- **Verdict: PASS.** 0 blockers, 0 majors, 0 minors that block, 3 minors/nits go to follow-ups. No new data-loss or duplicate-audio path found.
+
+### Rulings
+
+| # | Ruling | Result | Evidence |
+|---|---|---|---|
+| 1 | M1 failed write | Met | `recorder.ts:285-330` ordered FIFO `pendingChunks`, head only shifts after a successful `writeRecChunk`, so stored rows stay a contiguous prefix; retry timer; 30 min cap; `chunks.ts:42-100` bounds LocalStore quota retries; `serviceRuntime.ts:490-590` Stop never rejects, M1 toast wins, warning toast + pill caption. Tests: two `M1:` tests in `service.test.ts:513,609`. |
+| 2 | M2 sealed twice | Met | `chunks.ts` `existingSeg` (sha256) guard, still `flush()` and delete rows; `recovery.ts:236-249` handles `alreadySealed` and recomputes `cumulativeStartMs`. Test `M2:` (`service.test.ts:709`). |
+| 3 | m1 stale replay cache | Met | `replay.ts:302-326` key adds sample count, first/last point, bbox; test in `replay.test.ts` (bakeTransform move). |
+| 4 | m2 second segment | Met | One reused `<audio>` (src swap, `player.ts:107-141`); rejected `play()` -> `handleBlockedPlaybackAt` (`player.ts:301-315`, `:357`) sets `playing=false`, playhead at boundary, polite announce. Choice recorded in B8.md. Test in the `m2,m3,m4…` test with a rejecting second `play()`. |
+| 5 | m3 boot recovery | Met | `service.ts` counts `recChunks` with `store.tx` readonly, imports runtime only when `n > 0` and still `ok()`; test asserts empty boot skips the runtime load. |
+| 6 | m4 Stop, no chunk | Met | `serviceRuntime.ts` trashes a 0-segment row with `AUDIO_ORIGIN`, "nothing recorded" toast, M1 error wins. Test + E2E. |
+| 7 | m5 | Met | No code change; decision in B8.md. |
+| 8 | n1..n4 | Met | n1 `rename` takes `fallbackTitle` (no English literal in `src/model`; `notebook.test.ts`, `accessors.test.ts`); n2 `audio.resumedAnnounce`; n3 note fixed; n4 `recorder.ts` stores `Math.max(1, round(computeSegmentElapsed()))` per row. |
+| Coord. | Finger-tap seek, `requestBlob`, bundle cap | Met / deferred as ruled | Bundle +0.98 KB gz (cap +1.0). KNOWN_ISSUES items are for the merge. |
+
+### Failure proofs
+
+1. Restored `chunks.ts recorder.ts recovery.ts serviceRuntime.ts service.ts constants.ts player.ts` from `0d2e0e4`, ran `npx vitest run src/features/audio/service.test.ts -t "M1:|M2:"`: 3 failed.
+   - M1 (transient quota): `AssertionError: expected { kind: 'recording', …(6) } to match object { kind: 'recording', …(1) }` with `- "savingProblem": null` (`service.test.ts:557`).
+   - M1 (unrecoverable): same assertion with `- "savingProblem": "error"` (`service.test.ts:653`).
+   - M2: `AssertionError: expected [ { …(4) }, { …(4) } ] to have a length of 1 but got 2`.
+   Restored with `git restore --source=HEAD`; tree clean.
+2. Own mutants (both reverted with `git restore`):
+   - Ruling 1: `drainPendingOnce` shifts the head on a failed write (chunk dropped). Killed by both M1 tests: `expected [ 10, 40 ] to deeply equal [ 10, 20, 30, 40 ]` and the toast assertion.
+   - Ruling 2: `if (existingSeg === null)` -> `if (true)` in `sealSegmentFromChunks`. Killed by the M2 test: `expected [ { …(4) }, { …(4) } ] to have a length of 1 but got 2`.
+
+### Data-loss paths examined (no new path)
+
+- Failed write: head stays queued, later chunks queue behind it (no holes); retry on timer and once more at Stop; a put that succeeded but reported failure is re-put on the same key (idempotent). Chunks still queued only in memory at Stop after a persistent failure are unavoidable; the user gets the partial-save or save-error toast and the stored prefix is sealed.
+- Crash between chunk and seal: rows stay; boot recovery seals them (E2E boot recovery passes).
+- Re-recovery after flush: the sha256 guard gives one segment, timeline unchanged; rows deleted.
+- Stop with a write pending: `await writeChain` then one more drain before sealing.
+- Two tabs: Web Lock skip in recovery unchanged (`recovery.ts`), covered by the existing live-lock test.
+- Merges: `c23e998` keeps both sides (`createAppServices`, `keys.ts` with `audio.playbackRate`, `types.ts` `audio`, `toolbarItems.ts`, `mountEngine.ts`, `services.test.tsx`); `516870f`/`4447ad2` differ from `47f36c1` in docs only. Start-up imports: `createAppServices.ts`, `types.ts`, `GlobalRecordingPillFill.tsx` use `@/features/audio/boot`.
+
+### Commands (all with `timeout`, `. scripts/env.sh`)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | PASS (4 projects) |
+| `npm run lint` | PASS |
+| `npx vitest run src/features/audio src/app/audio src/app/services/device src/ui/strings scripts/catalogue-guards.test.ts --maxWorkers=2` | PASS, 10 files, 63 tests |
+| `npm run build`, `check:dist`, `check:bundle` | PASS (263 files, CSP ok; library initial JS 185.5 KB gz <= 200, editor 162.0 KB <= 250, precache 5.62 MB <= 12) |
+| `node scripts/bundle-report.ts --base 47f36c1` | Initial JS gz 184.5 -> 185.5 KB (**+0.98 KB**, cap +1.0); editor 160.6 -> 162.0 KB; Lucide 61 -> 61 |
+| `npm run build:e2e`; chromium-landscape `e2e/b8-audio.spec.ts` | PASS 5/5 (31.4 s) |
+| webkit-landscape, `nice -n 10` | PASS 5/5 (1.0 m) |
+
+No full CI run. No `vite preview` started by hand.
+
+### Findings
+
+- Blocker: none. Major: none.
+- Minor (m-a): `serviceRuntime.ts:~512-525` if `stopAndSeal` throws before any segment exists (e.g. blob put fails), the empty recording is trashed while its `recChunks` rows stay; boot recovery then appends the segment to the trashed recording (`recovery.ts` accepts trashed entries), so the audio is recoverable only from Trash. Not lost.
+- Nit (n-a): `service.ts` was rewritten with one-letter names (`se`, `ce`, `ac`, `p`, `off`, `call`); behaviour is right, readability worse.
+- Nit (n-b): `service.test.ts` packs m2, m3, m4, n1, n2, n4 into one test (`:833`), so a failure there does not say which ruling broke.
+- Observation: bundle headroom is 0.02 KB gz; the next audio change needs a trim.
+
+### Follow-ups for KNOWN_ISSUES
+
+1. m-a above (trashed empty recording with leftover chunks after a failed seal).
+2. n-a and n-b (readability, split the combined test).
+3. Bundle headroom 0.02 KB over `47f36c1`.
+4. From the review and decisions: finger-tap seek not firing with `oneFingerMode === 'draw'` or the text tool; `requestBlob` unwired until sync.
+
+### Unverified
+
+Real-iPad `MediaRecorder`, WebM and MP4 playback, interruptions, wake lock, the single-element segment handoff on iPad Safari (m2), replay p95 (not re-measured), the builder's `.shots/B8f/` screenshots (not re-inspected), WebKit on Linux uses the MediaRecorder stand-in.
