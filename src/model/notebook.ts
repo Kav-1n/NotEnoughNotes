@@ -169,6 +169,7 @@ export interface NotebookRecordingsApi {
 export interface NotebookAccessor {
   meta(): NotebookMeta | null;
   ensureMeta(init?: EnsureNotebookMetaInit, origin?: WriteOrigin): NotebookMeta;
+  setDefaults(patch: Partial<NotebookDefaults>, origin?: WriteOrigin): NotebookDefaults;
   readonly pages: NotebookPagesApi;
   readonly recordings: NotebookRecordingsApi;
   asset(sha256: string): AssetEntry | null;
@@ -756,6 +757,40 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
       const meta = this.meta();
       invariant(meta !== null, 'Notebook meta must exist after ensureMeta');
       return meta;
+    },
+
+    setDefaults(
+      patch: Partial<NotebookDefaults>,
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): NotebookDefaults {
+      assertWritable(ctx, resolveDocId());
+      const current = readDefaults();
+      const nextSize = patch.size ?? current.size;
+      if (
+        typeof nextSize !== 'object' ||
+        typeof nextSize.w !== 'number' ||
+        !Number.isFinite(nextSize.w) ||
+        nextSize.w <= 0 ||
+        typeof nextSize.h !== 'number' ||
+        !Number.isFinite(nextSize.h) ||
+        nextSize.h <= 0
+      ) {
+        throw new RangeError('Notebook defaults.size must have finite positive w and h.');
+      }
+      const nextPaper = patch.paper ?? current.paper;
+      if (typeof nextPaper !== 'string' || nextPaper.trim().length === 0) {
+        throw new RangeError('Notebook defaults.paper must be a non-empty string.');
+      }
+      const nextTemplate = patch.template !== undefined ? patch.template : current.template;
+      const nextDefaults: NotebookDefaults = {
+        size: { w: nextSize.w, h: nextSize.h },
+        template: nextTemplate,
+        paper: nextPaper,
+      };
+      doc.transact(() => {
+        metaMap.set('defaults', nextDefaults);
+      }, origin);
+      return nextDefaults;
     },
 
     pages: pagesApi,

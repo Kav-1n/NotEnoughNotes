@@ -71,6 +71,11 @@ describe('eslint-plugin-nen RuleTester suite', () => {
           options: BOUNDARY_OPTS,
           code: "import { runWorker } from '@/features/search/worker'; import { k } from '@/ink'; import { p } from '@/lib/pure/assert'; import { id } from '@/lib/ids'; import { h } from '@/lib/sha256';",
         },
+        {
+          filename: 'C:\\repo\\src\\app\\compose.ts',
+          options: BOUNDARY_OPTS,
+          code: "import { bootTemplates } from '@/features/templates/boot';",
+        },
       ],
       invalid: [
         // Issue 5(d): stray root files under src/
@@ -105,6 +110,24 @@ describe('eslint-plugin-nen RuleTester suite', () => {
           options: BOUNDARY_OPTS,
           code: "import { secret } from '@/features/text/internal';",
           errors: [{ messageId: 'featureDeepImport' }],
+        },
+        {
+          filename: 'C:\\repo\\src\\features\\pdf\\loader.ts',
+          options: BOUNDARY_OPTS,
+          code: "import { bootTemplates } from '@/features/templates/boot';",
+          errors: [{ messageId: 'featureDeepImport' }],
+        },
+        {
+          filename: 'C:\\repo\\src\\app\\compose.ts',
+          options: BOUNDARY_OPTS,
+          code: "import { sub } from '@/features/templates/boot/sub';",
+          errors: [{ messageId: 'featureDeepImport' }],
+        },
+        {
+          filename: 'C:\\repo\\src\\workers\\search.ts',
+          options: BOUNDARY_OPTS,
+          code: "import { bootTemplates } from '@/features/templates/boot';",
+          errors: [{ messageId: 'workerFeatureImport' }],
         },
         {
           filename: 'C:\\repo\\src\\workers\\search.ts',
