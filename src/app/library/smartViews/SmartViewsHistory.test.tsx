@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { useSyncExternalStore, type JSX } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { orderBetween, type CreateNotebookHistoryOptions, type NotebookHistory } from '@/model';
 
 const capturedHistory = vi.hoisted(() => ({ current: null as NotebookHistory | null }));
@@ -31,7 +31,19 @@ import { createRouter, type Router } from '../../router';
 import { ServicesProvider, type AppServices } from '../../services';
 import { resetSlots } from '../../slots';
 import { resetToasts } from '../../status/toasts';
+import type * as LazySheetsModule from '../lazySheets';
+import { warmLibrarySheets } from '../lazySheets';
 import Library from '../index';
+
+// The idle warm-up timer would count in the "exactly one timer" assertions below; sheets are warmed explicitly instead.
+vi.mock('../lazySheets', async (importOriginal) => ({
+  ...(await importOriginal<typeof LazySheetsModule>()),
+  warmLibrarySheetsWhenIdle: () => () => undefined,
+}));
+
+beforeAll(async () => {
+  await warmLibrarySheets();
+});
 
 const handles: TestServicesHandle[] = [];
 let routers: Router[] = [];

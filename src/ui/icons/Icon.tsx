@@ -19,7 +19,6 @@ import {
   Download,
   Ellipsis,
   ExternalLink,
-  Eye,
   EyeOff,
   FileText,
   Folder,
@@ -28,7 +27,6 @@ import {
   Info,
   Keyboard,
   LayoutGrid,
-  Link,
   List,
   ListFilter,
   Lock,
@@ -95,9 +93,7 @@ const CORE_ICON_MAP = {
   download: Download,
   upload: Upload,
   'file-text': FileText,
-  link: Link,
   'external-link': ExternalLink,
-  eye: Eye,
   'eye-off': EyeOff,
 
   // §2.4 Library & Navigation
