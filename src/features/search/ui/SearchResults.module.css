@@ -146,6 +146,9 @@
 }
 
 .thumbPaper {
+  /* The page number sits on paper, so it takes the paper's ink: the paper stays white in the dark theme, where the
+     theme's secondary text is 1.92:1 on it. */
+  color: var(--ink-graphite);
   background-color: var(--paper-surface);
   background-image: repeating-linear-gradient(
     to bottom,
