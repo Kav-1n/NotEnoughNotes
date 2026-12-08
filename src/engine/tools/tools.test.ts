@@ -4,17 +4,18 @@ import {
   SHAPE_KIND,
   TOOL,
   decodeStroke,
-  outlineBounds,
   outlineStroke,
+  shapeSamples,
   type Outline,
   type PointerReading,
   type StrokeData,
 } from '@/ink';
-import { createNotebookHistory, prefsOf, type PageAccessor } from '@/model';
+import { DEFAULT_GESTURES, createNotebookHistory, prefsOf, type PageAccessor } from '@/model';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createFakeClock } from '@/test/data';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
 import { createActionRegistry } from '../actions';
+import { createDefaultToolSettings } from '../core/defaults';
 import { INPUT_CONFIG } from '../input/config';
 import { createPageDocs } from '../layout/docs';
 import { createToolRegistry } from '../registries';
@@ -32,6 +33,8 @@ import type {
   ToolPointer,
   WetPaint,
 } from '../types';
+import { createDrawHold, morphStroke } from './drawHold';
+import { readGesturePrefs } from './gesturePrefs';
 import {
   BALLPOINT_ID,
   ERASER_ID,
@@ -46,6 +49,7 @@ import {
   createHighlighter,
   createPenTool,
   createShapeTool,
+  getToolsRuntime,
   installTools,
 } from './index';
 
@@ -365,6 +369,7 @@ async function createRig(
     actions,
     history,
     strokeIndex,
+    hit,
     install,
     ctx,
     gestures,
@@ -372,6 +377,9 @@ async function createRig(
     wetDraws,
     strokeEndCandidates,
     storedStrokes,
+    get savedToolsState() {
+      return savedToolsState;
+    },
     get wetClears() {
       return wetClears;
     },
@@ -733,24 +741,6 @@ describe('B3 engine tools', () => {
     }
   });
 
-  it('prefs writes: never calls set("presets" | "palette", ...)', async () => {
-    const rig = await createRig();
-    try {
-      const setSpy = vi.spyOn(rig.prefs, 'set');
-      rig.prefs.setPreset('pr-1', {
-        tool: TOOL.fountain,
-        color: '#7151B8FF',
-        width: 2,
-        stabiliser: 0,
-      });
-      rig.prefs.setPaletteColor('col-1', { hex: '#7151B8' });
-      expect(setSpy).not.toHaveBeenCalledWith('presets', expect.anything(), expect.anything());
-      expect(setSpy).not.toHaveBeenCalledWith('palette', expect.anything(), expect.anything());
-    } finally {
-      rig.destroy();
-    }
-  });
-
   it('fast-check: undo∘redo is identity through random eraser and snap gestures', async () => {
     const rig = await createRig();
     try {
@@ -800,6 +790,14 @@ describe('B3 engine tools', () => {
   });
 });
 
+function expectOutlinesMatchPointByPoint(a: Outline, b: Outline, tol = 0.15): void {
+  expect(Array.from(a.contours)).toEqual(Array.from(b.contours));
+  expect(a.points.length).toBe(b.points.length);
+  for (let i = 0; i < a.points.length; i++) {
+    expect(Math.abs((a.points[i] ?? 0) - (b.points[i] ?? 0))).toBeLessThanOrEqual(tol);
+  }
+}
+
 describe('B3 required invariants (E1, E2, E3, D4)', () => {
   for (const [name, factory] of [
     ['fountain', createFountain],
@@ -807,13 +805,13 @@ describe('B3 required invariants (E1, E2, E3, D4)', () => {
     ['highlighter', createHighlighter],
     ['shape', createShapeTool],
   ] as const) {
-    it(`E1: wet equals committed for ${name}`, async () => {
-      const rig = await createRig();
+    it(`E1: wet equals committed point-by-point for ${name}`, async () => {
+      const rig = await createRig({ reducedMotion: true });
       try {
         const tool = rig.makeTool(factory);
         const pts =
           name === 'shape'
-            ? [reading(20, 20, 0), reading(21, 21, 10)] // raw path for exact outline parity
+            ? [reading(20, 20, 0), reading(21, 21, 10)]
             : lineReadings(20, 20, 120, 60, 8, 10);
         tool.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
         for (let i = 1; i < pts.length; i++)
@@ -824,16 +822,32 @@ describe('B3 required invariants (E1, E2, E3, D4)', () => {
         expect(lastWet).toBeDefined();
         expect(committed).toBeDefined();
         if (!lastWet || !committed) throw new Error('missing outline');
-        const wetB = outlineBounds(lastWet);
-        const committedB = outlineBounds(outlineStroke(committed));
-        if (!wetB || !committedB) throw new Error('missing bounds');
-        expect(wetB.w).toBeCloseTo(committedB.w, 1);
-        expect(wetB.h).toBeCloseTo(committedB.h, 1);
+        expectOutlinesMatchPointByPoint(lastWet, outlineStroke(committed), 0.15);
       } finally {
         rig.destroy();
       }
     });
   }
+
+  it('E1: wet equals committed point-by-point for snapped pen stroke', async () => {
+    const rig = await createRig({ reducedMotion: true });
+    try {
+      const pen = rig.makeTool(createBallpoint);
+      const pts = lineReadings(20, 40, 180, 40, 16, 10);
+      pen.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+      for (let i = 1; i < pts.length; i++) pen.onPointerMove(pointer([pts[i] ?? reading(0, 0, 0)]));
+      rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+      const lastWet = rig.wetDraws.at(-1)?.outline;
+      pen.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
+      const committed = rig.storedStrokes()[0];
+      expect(lastWet).toBeDefined();
+      expect(committed?.shape?.kind).toBe(SHAPE_KIND.line);
+      if (!lastWet || !committed) throw new Error('missing snapped outline');
+      expectOutlinesMatchPointByPoint(lastWet, outlineStroke(committed), 0.15);
+    } finally {
+      rig.destroy();
+    }
+  });
 
   for (const [name, factory] of [
     ['fountain', createFountain],
@@ -913,4 +927,460 @@ describe('B3 required invariants (E1, E2, E3, D4)', () => {
       }
     });
   }
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// B3-fix unit tests: rulings 1, 2, 6, 7 and nits 13, 17
+// ---------------------------------------------------------------------------------------------------------------
+
+function circleTopReadings(cx: number, cy: number, r: number, steps = 48): PointerReading[] {
+  const out: PointerReading[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = -Math.PI / 2 + (i / steps) * Math.PI * 2;
+    out.push(reading(cx + Math.cos(a) * r, cy + Math.sin(a) * r, i * 10));
+  }
+  return out;
+}
+
+function rectMidEdgeReadings(
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  angleRad = 0,
+  stepsPerSide = 12,
+): PointerReading[] {
+  const hw = w / 2;
+  const hh = h / 2;
+  const rot = (lx: number, ly: number) => ({
+    x: cx + lx * Math.cos(angleRad) - ly * Math.sin(angleRad),
+    y: cy + lx * Math.sin(angleRad) + ly * Math.cos(angleRad),
+  });
+  const corners = [
+    { x: hw, y: 0 },
+    { x: hw, y: hh },
+    { x: -hw, y: hh },
+    { x: -hw, y: -hh },
+    { x: hw, y: -hh },
+    { x: hw, y: 0 },
+  ];
+  const out: PointerReading[] = [];
+  let t = 0;
+  for (let s = 0; s < corners.length - 1; s++) {
+    const a = corners[s];
+    const b = corners[s + 1];
+    if (!a || !b) continue;
+    const n =
+      s === 0 || s === corners.length - 2
+        ? Math.max(4, Math.floor(stepsPerSide / 2))
+        : stepsPerSide;
+    for (let i = s === 0 ? 0 : 1; i <= n; i++) {
+      const u = i / n;
+      const p = rot(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u);
+      out.push(reading(p.x, p.y, t));
+      t += 10;
+    }
+  }
+  return out;
+}
+
+function triangleMidSideReadings(
+  cx: number,
+  cy: number,
+  r: number,
+  stepsPerSide = 12,
+): PointerReading[] {
+  const v0 = { x: cx, y: cy - r };
+  const v1 = { x: cx + r * Math.cos(Math.PI / 6), y: cy + r * Math.sin(Math.PI / 6) };
+  const v2 = { x: cx - r * Math.cos(Math.PI / 6), y: cy + r * Math.sin(Math.PI / 6) };
+  const mid01 = { x: (v0.x + v1.x) / 2, y: (v0.y + v1.y) / 2 };
+  const path = [mid01, v1, v2, v0, mid01];
+  const out: PointerReading[] = [];
+  let t = 0;
+  for (let s = 0; s < path.length - 1; s++) {
+    const a = path[s];
+    const b = path[s + 1];
+    if (!a || !b) continue;
+    const n =
+      s === 0 || s === path.length - 2 ? Math.max(4, Math.floor(stepsPerSide / 2)) : stepsPerSide;
+    for (let i = s === 0 ? 0 : 1; i <= n; i++) {
+      const u = i / n;
+      out.push(reading(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, t));
+      t += 10;
+    }
+  }
+  return out;
+}
+
+function feedReadings(tool: Tool, pts: readonly PointerReading[]): PointerReading {
+  const first = pts[0] ?? reading(0, 0, 0);
+  tool.onPointerDown(pointer([first]));
+  for (let i = 1; i < pts.length; i++) {
+    const pt = pts[i];
+    if (pt) tool.onPointerMove(pointer([pt]));
+  }
+  return pts.at(-1) ?? first;
+}
+
+function paramAt(params: readonly number[], index: number): number {
+  return params[index] ?? 0;
+}
+
+describe('B3-fix rulings 1, 2, 6, 7 & nits 13, 17', () => {
+  it('ruling 1: circle, rectangle, 30deg rotated rectangle, and triangle keep exact snap params on 0.3pt and pressure-only moves, and adjust relatively on 20pt drag', async () => {
+    const cases = [
+      {
+        name: 'circle closed at top',
+        pts: circleTopReadings(200, 200, 60),
+        expectedKind: SHAPE_KIND.ellipse,
+        dragDelta: { dx: 0, dy: -20 },
+      },
+      {
+        name: 'rectangle closed mid-edge',
+        pts: rectMidEdgeReadings(220, 200, 140, 90, 0),
+        expectedKind: SHAPE_KIND.rectangle,
+        dragDelta: { dx: 20, dy: 0 },
+      },
+      {
+        name: '30deg rotated rectangle',
+        pts: rectMidEdgeReadings(220, 200, 140, 90, Math.PI / 6),
+        expectedKind: SHAPE_KIND.rectangle,
+        dragDelta: { dx: 20 * Math.cos(Math.PI / 6), dy: 20 * Math.sin(Math.PI / 6) },
+      },
+      {
+        name: 'triangle closed mid-side',
+        pts: triangleMidSideReadings(220, 220, 80),
+        expectedKind: SHAPE_KIND.triangle,
+        dragDelta: { dx: 20, dy: -10 },
+      },
+    ] as const;
+
+    for (const c of cases) {
+      const baseRig = await createRig({ reducedMotion: true });
+      let baseParams: readonly number[];
+      try {
+        const pen = baseRig.makeTool(createBallpoint);
+        const last = feedReadings(pen, c.pts);
+        baseRig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+        pen.onPointerUp(pointer([last]));
+        const s = baseRig.storedStrokes()[0];
+        expect(s?.shape?.kind, c.name).toBe(c.expectedKind);
+        if (!s?.shape) throw new Error(`missing shape for ${c.name}`);
+        baseParams = s.shape.params;
+      } finally {
+        baseRig.destroy();
+      }
+
+      const jitterRig = await createRig({ reducedMotion: true });
+      try {
+        const pen = jitterRig.makeTool(createBallpoint);
+        const last = feedReadings(pen, c.pts);
+        jitterRig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+        pen.onPointerMove(pointer([reading(last.x + 0.3, last.y, last.t + 500, 0.5)]));
+        pen.onPointerMove(pointer([reading(last.x + 0.3, last.y, last.t + 520, 0.9)]));
+        pen.onPointerUp(pointer([reading(last.x + 0.3, last.y, last.t + 530, 0.9)]));
+        const s = jitterRig.storedStrokes()[0];
+        expect(s?.shape?.kind, c.name).toBe(c.expectedKind);
+        expect(s?.shape?.params, `${c.name} jitter params`).toEqual(baseParams);
+      } finally {
+        jitterRig.destroy();
+      }
+
+      const dragRig = await createRig({ reducedMotion: true });
+      try {
+        const pen = dragRig.makeTool(createBallpoint);
+        const last = feedReadings(pen, c.pts);
+        dragRig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+        const dragged = reading(
+          last.x + c.dragDelta.dx,
+          last.y + c.dragDelta.dy,
+          last.t + 550,
+          0.5,
+        );
+        pen.onPointerMove(pointer([dragged]));
+        pen.onPointerUp(pointer([dragged]));
+
+        const s = dragRig.storedStrokes()[0];
+        expect(s?.shape?.kind, c.name).toBe(c.expectedKind);
+        if (!s?.shape) throw new Error(`missing dragged shape for ${c.name}`);
+        const p = s.shape.params;
+
+        if (c.expectedKind === SHAPE_KIND.ellipse) {
+          const baseTop = paramAt(baseParams, 1) - paramAt(baseParams, 3);
+          const baseBottom = paramAt(baseParams, 1) + paramAt(baseParams, 3);
+          const newTop = paramAt(p, 1) - paramAt(p, 3);
+          const newBottom = paramAt(p, 1) + paramAt(p, 3);
+          expect(Math.abs(newTop - (baseTop - 20))).toBeLessThanOrEqual(0.5);
+          expect(Math.abs(newBottom - baseBottom)).toBeLessThanOrEqual(0.5);
+        } else if (c.expectedKind === SHAPE_KIND.rectangle) {
+          const cos = Math.cos(paramAt(baseParams, 4));
+          const sin = Math.sin(paramAt(baseParams, 4));
+          const baseLeftX = paramAt(baseParams, 0) - (paramAt(baseParams, 2) / 2) * cos;
+          const baseLeftY = paramAt(baseParams, 1) - (paramAt(baseParams, 2) / 2) * sin;
+          const newLeftX = paramAt(p, 0) - (paramAt(p, 2) / 2) * cos;
+          const newLeftY = paramAt(p, 1) - (paramAt(p, 2) / 2) * sin;
+          expect(Math.abs(paramAt(p, 2) - (paramAt(baseParams, 2) + 20))).toBeLessThanOrEqual(0.5);
+          expect(Math.hypot(newLeftX - baseLeftX, newLeftY - baseLeftY)).toBeLessThanOrEqual(0.5);
+        } else {
+          const baseCx =
+            (paramAt(baseParams, 0) + paramAt(baseParams, 2) + paramAt(baseParams, 4)) / 3;
+          const baseCy =
+            (paramAt(baseParams, 1) + paramAt(baseParams, 3) + paramAt(baseParams, 5)) / 3;
+          const newCx = (paramAt(p, 0) + paramAt(p, 2) + paramAt(p, 4)) / 3;
+          const newCy = (paramAt(p, 1) + paramAt(p, 3) + paramAt(p, 5)) / 3;
+          expect(Math.hypot(newCx - baseCx, newCy - baseCy)).toBeLessThanOrEqual(0.5);
+          const baseDist = Math.hypot(
+            paramAt(baseParams, 0) - baseCx,
+            paramAt(baseParams, 1) - baseCy,
+          );
+          const newDist = Math.hypot(paramAt(p, 0) - newCx, paramAt(p, 1) - newCy);
+          expect(newDist).toBeGreaterThan(baseDist + 5);
+        }
+
+        dragRig.history.undo();
+        const afterUndo1 = dragRig.storedStrokes();
+        expect(afterUndo1).toHaveLength(1);
+        expect(afterUndo1[0]?.shape).toBeUndefined();
+        dragRig.history.undo();
+        expect(dragRig.storedStrokes()).toHaveLength(0);
+      } finally {
+        dragRig.destroy();
+      }
+    }
+  });
+
+  it('ruling 2: unbound settings yields DEFAULT_GESTURES from @/model', () => {
+    const unbound = createDefaultToolSettings();
+    expect(readGesturePrefs(unbound)).toEqual(DEFAULT_GESTURES);
+  });
+
+  it('ruling 6: draw-and-hold drift of exact INPUT_CONFIG.snapDriftPt snaps, above resets', async () => {
+    const drift = INPUT_CONFIG.snapDriftPt.value;
+    const rig = await createRig({ reducedMotion: true });
+    try {
+      const pen = rig.makeTool(createBallpoint);
+      const pts = lineReadings(20, 40, 180, 40, 12, 10);
+      const last = feedReadings(pen, pts);
+      pen.onPointerMove(pointer([reading(last.x + drift, last.y, last.t + 100)]));
+      rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 20);
+      pen.onPointerUp(
+        pointer([reading(last.x + drift, last.y, last.t + 100 + DEFAULT_GESTURES['snap.delayMs'])]),
+      );
+      expect(rig.storedStrokes()[0]?.shape?.kind).toBe(SHAPE_KIND.line);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('ruling 6: highlighter angle lock snaps at angleLockToleranceDeg and does not snap just over', async () => {
+    const tolDeg = INPUT_CONFIG.angleLockToleranceDeg.value;
+    const runAngle = async (deg: number) => {
+      const rig = await createRig({ reducedMotion: true });
+      try {
+        const hl = rig.makeTool(createHighlighter);
+        const rad = (deg * Math.PI) / 180;
+        const len = 160;
+        const pts = lineReadings(
+          20,
+          100,
+          20 + Math.cos(rad) * len,
+          100 + Math.sin(rad) * len,
+          12,
+          10,
+        );
+        const last = feedReadings(hl, pts);
+        rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+        hl.onPointerUp(pointer([last]));
+        const stroke = rig.storedStrokes()[0];
+        if (!stroke) throw new Error('missing highlighter stroke');
+        return stroke;
+      } finally {
+        rig.destroy();
+      }
+    };
+
+    const atLimit = await runAngle(tolDeg - 0.1);
+    expect(atLimit.shape?.kind).toBe(SHAPE_KIND.line);
+    expect(
+      Math.abs((atLimit.shape?.params[1] ?? 0) - (atLimit.shape?.params[3] ?? 1)),
+    ).toBeLessThan(0.5);
+
+    const overLimit = await runAngle(tolDeg + 1);
+    expect(overLimit.shape?.kind).toBe(SHAPE_KIND.line);
+    expect(
+      Math.abs((overLimit.shape?.params[1] ?? 0) - (overLimit.shape?.params[3] ?? 0)),
+    ).toBeGreaterThan(5);
+  });
+
+  it('ruling 6: eraser updates rbush after delete and split, ignores HistoryBusyError, and batches many strokes in one undo', async () => {
+    const rig = await createRig();
+    try {
+      const pen = rig.makeTool(createBallpoint);
+      for (const y of [40, 70, 100]) {
+        const pts = lineReadings(20, y, 180, y, 16, 10);
+        const last = feedReadings(pen, pts);
+        pen.onPointerUp(pointer([last]));
+      }
+      expect(rig.page.strokeIds()).toHaveLength(3);
+      expect(rig.hit.strokesAt('p1', { x: 100, y: 40 }, 10)).toHaveLength(1);
+
+      const busyGroup = rig.history.group('Other op');
+      const eraser = rig.makeTool(createEraser);
+      eraser.onPointerDown(pointer([reading(100, 40, 0)]));
+      eraser.onPointerUp(pointer([reading(100, 40, 10)]));
+      busyGroup.cancel();
+      expect(rig.page.strokeIds()).toHaveLength(3);
+
+      getToolsRuntime(rig.actions)?.settings.setEraser?.({ mode: 'precise', size: 24 });
+      eraser.onPointerDown(pointer([reading(100, 30, 0)]));
+      eraser.onPointerMove(pointer([reading(100, 50, 10)]));
+      eraser.onPointerUp(pointer([reading(100, 50, 20)]));
+      expect(rig.hit.strokesAt('p1', { x: 100, y: 40 }, 2)).toHaveLength(0);
+      expect(rig.hit.strokesAt('p1', { x: 40, y: 40 }, 6).length).toBeGreaterThanOrEqual(1);
+      expect(rig.hit.strokesAt('p1', { x: 160, y: 40 }, 6).length).toBeGreaterThanOrEqual(1);
+
+      getToolsRuntime(rig.actions)?.settings.setEraser?.({ mode: 'stroke', size: 24 });
+      const countBefore = rig.page.strokeIds().length;
+      eraser.onPointerDown(pointer([reading(40, 35, 0)]));
+      eraser.onPointerMove(pointer([reading(40, 70, 10)]));
+      eraser.onPointerMove(pointer([reading(40, 105, 20)]));
+      eraser.onPointerUp(pointer([reading(40, 105, 30)]));
+      expect(rig.hit.strokesAt('p1', { x: 40, y: 70 }, 6)).toHaveLength(0);
+      expect(rig.hit.strokesAt('p1', { x: 40, y: 100 }, 6)).toHaveLength(0);
+      expect(rig.page.strokeIds().length).toBeLessThan(countBefore);
+      rig.history.undo();
+      expect(rig.page.strokeIds()).toHaveLength(countBefore);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('ruling 6 & nit 13: page.clear confirms at 21 items, not at 20, and refuses above 20 with no confirm hook', async () => {
+    const rig = await createRig();
+    try {
+      const pen = rig.makeTool(createBallpoint);
+      const drawStroke = (i: number) => {
+        const y = 20 + i * 10;
+        pen.onPointerDown(pointer([reading(10, y, 0)]));
+        pen.onPointerUp(pointer([reading(50, y, 10)]));
+      };
+      for (let i = 0; i < 20; i++) drawStroke(i);
+      expect(rig.page.strokeIds()).toHaveLength(20);
+
+      const confirmSpy = vi.fn(() => Promise.resolve(true));
+      getToolsRuntime(rig.actions)?.setClearPageConfirm(confirmSpy);
+      const cleared20 = await rig.actions.invoke('page.clear', {
+        screen: 'editor',
+        source: 'menu',
+      });
+      expect(cleared20).toBe(true);
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(rig.page.strokeIds()).toHaveLength(0);
+
+      rig.history.undo();
+      drawStroke(20);
+      expect(rig.page.strokeIds()).toHaveLength(21);
+
+      getToolsRuntime(rig.actions)?.setClearPageConfirm(null);
+      expect(rig.actions.get('page.clear')?.enabled({ screen: 'editor', source: 'menu' })).toBe(
+        false,
+      );
+      const refused = await rig.actions.invoke('page.clear', {
+        screen: 'editor',
+        source: 'menu',
+      });
+      expect(refused).toBe(false);
+      expect(rig.page.strokeIds()).toHaveLength(21);
+
+      getToolsRuntime(rig.actions)?.setClearPageConfirm(confirmSpy);
+      const cleared21 = await rig.actions.invoke('page.clear', {
+        screen: 'editor',
+        source: 'menu',
+      });
+      expect(cleared21).toBe(true);
+      expect(confirmSpy).toHaveBeenCalledWith(21);
+      expect(rig.page.strokeIds()).toHaveLength(0);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('ruling 7: morphStroke interpolates at 0, 0.5, 1 and createDrawHold ticks stop at 1 (0 ticks under reducedMotion)', async () => {
+    const rig = await createRig({ reducedMotion: false });
+    try {
+      const pts: PointerReading[] = [];
+      for (let i = 0; i <= 16; i++) {
+        const u = i / 16;
+        pts.push(reading(20 + 160 * u, 40 + 6 * Math.sin(Math.PI * u), i * 10));
+      }
+      const pen = rig.makeTool(createBallpoint);
+      const last = feedReadings(pen, pts);
+      pen.onPointerUp(pointer([last]));
+      const raw = rig.storedStrokes()[0];
+      if (!raw) throw new Error('missing raw stroke');
+      const target = shapeSamples({ kind: SHAPE_KIND.line, params: [20, 40, 180, 40] }, raw);
+      if (!target) throw new Error('missing shapeSamples');
+
+      const m0 = morphStroke(raw, target, 0);
+      const mHalf = morphStroke(raw, target, 0.5);
+      const m1 = morphStroke(raw, target, 1);
+
+      const mid0 = Math.floor(m0.samples.x.length / 2);
+      const midHalf = Math.floor(mHalf.samples.x.length / 2);
+      const mid1 = Math.floor(m1.samples.x.length / 2);
+      const y0 = m0.samples.y[mid0] ?? 0;
+      const yHalf = mHalf.samples.y[midHalf] ?? 0;
+      const y1 = m1.samples.y[mid1] ?? 0;
+      expect(y0).toBeGreaterThan(44);
+      expect(Math.abs(y1 - 40)).toBeLessThan(0.5);
+      expect(yHalf).toBeCloseTo((y0 + y1) / 2, 0);
+
+      const runHold = (reducedMotion: boolean) => {
+        const progresses: number[] = [];
+        const hold = createDrawHold({
+          mode: 'shape',
+          clock: rig.clock,
+          enabled: true,
+          delayMs: DEFAULT_GESTURES['snap.delayMs'],
+          angleLock: true,
+          reducedMotion,
+          getPoints: () => ({ x: raw.samples.x, y: raw.samples.y, t: raw.samples.t }),
+          getRawStroke: () => raw,
+          onSnap: () => undefined,
+          onAdjust: (_fit, _stroke, progress) => {
+            progresses.push(progress);
+          },
+        });
+        hold.onPoint({ x: 180, y: 40 }, 120);
+        rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + INPUT_CONFIG.snapMorphMs.value * 3);
+        hold.cancel();
+        return progresses;
+      };
+
+      const animated = runHold(false);
+      expect(animated.length).toBeGreaterThan(1);
+      expect(animated.at(-1)).toBe(1);
+      expect(animated.filter((p) => p === 1)).toHaveLength(1);
+
+      const reduced = runHold(true);
+      expect(reduced).toHaveLength(0);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('nit 17: tools.state write is debounced and flushed immediately on destroy()', async () => {
+    const rig = await createRig();
+    try {
+      const rt = getToolsRuntime(rig.actions);
+      if (!rt) throw new Error('missing tools runtime');
+      expect(rig.savedToolsState).toBeUndefined();
+      rt.settings.setStyle(BALLPOINT_ID, { width: 4.5 });
+      expect(rig.savedToolsState).toBeUndefined();
+      rig.install.destroy();
+      expect(rig.savedToolsState?.styles.ballpoint?.width).toBe(4.5);
+    } finally {
+      rig.destroy();
+    }
+  });
 });

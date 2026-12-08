@@ -1,18 +1,22 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { TOOL } from '@/ink';
+import { HIGHLIGHTER_PALETTE, PEN_PALETTE, TOOL } from '@/ink';
 import {
   DEFAULT_ERASER_OPTIONS,
+  DEFAULT_HIGHLIGHTER_COLOR,
+  DEFAULT_PEN_COLOR,
   DEFAULT_PEN_STYLE,
   DEFAULT_TOOLBAR_PREFS,
   DEFAULT_TOOLS_STATE,
   ERASER_SIZE_RANGE,
   HIGHLIGHTER_WIDTH_RANGE,
   PEN_WIDTH_RANGE,
+  PRESET_TOOL_CODES,
   parsePresets,
   parseToolbarPrefs,
   parseToolsState,
 } from './prefs';
+import * as toolsState from './toolsState';
 
 describe('engine/tools/prefs validators', () => {
   it('parsePresets accepts valid entries, drops garbage, and clamps ranges', () => {
@@ -134,6 +138,24 @@ describe('engine/tools/prefs validators', () => {
     });
     expect(parsed.highlighterStraight).toBe(false);
     expect(parsed.shapeAngleLock).toBe(false);
+  });
+
+  it('pins toolsState literal defaults to PEN_PALETTE, HIGHLIGHTER_PALETTE, and TOOL (B3-fix ruling 5)', () => {
+    const obsidian = PEN_PALETTE.find((s) => s.id === 'obsidian');
+    const yellow = HIGHLIGHTER_PALETTE.find((s) => s.id === 'yellow');
+    expect(obsidian).toBeDefined();
+    expect(yellow).toBeDefined();
+    if (!obsidian || !yellow) throw new Error('missing palette defaults');
+    expect(DEFAULT_PEN_COLOR).toBe(`${obsidian.light.toUpperCase()}FF`);
+    expect(DEFAULT_HIGHLIGHTER_COLOR).toBe(`${yellow.light.toUpperCase()}FF`);
+    expect(toolsState.DEFAULT_PEN_STYLE.color).toBe(DEFAULT_PEN_COLOR);
+    expect(toolsState.DEFAULT_HIGHLIGHTER_STYLE.color).toBe(DEFAULT_HIGHLIGHTER_COLOR);
+    expect(PRESET_TOOL_CODES).toEqual([
+      TOOL.ballpoint,
+      TOOL.fountain,
+      TOOL.fineliner,
+      TOOL.highlighter,
+    ]);
   });
 
   it('fast-check: validators never throw on arbitrary values and preserve valid values', () => {
