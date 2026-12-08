@@ -12,7 +12,7 @@ import { createPageDocs } from '../layout/docs';
 import type { HistoryMeta } from '../types';
 import { copySelection, pasteInternal, resetClipboard } from './clipboard';
 import { createSelection, type SelectionEnv } from './index';
-import { applyMatrixToSelection, deleteSelection } from './ops';
+import { applyMatrixToSelection, deleteSelection, recolorSelection } from './ops';
 import { controllerFor } from './state';
 import { selectionStrings } from './strings';
 import { transformMeasureFixture } from './transform';
@@ -105,7 +105,7 @@ async function realEnv(strokeCount: number) {
     sel.set({ empty: false, pageId: 'p', strokeIds, itemIds: [] });
     return true;
   };
-  return { env, ctrl, history, snapshot, selectAll };
+  return { env, ctrl, history, snapshot, selectAll, page, sel };
 }
 
 type Op =
@@ -175,5 +175,80 @@ describe('undo and redo are the identity on stored bytes (real NotebookHistory)'
     expect(t.history.undo()).not.toBeNull();
     expect(t.snapshot()).toBe(original);
     expect(t.history.undo()).toBeNull();
+  });
+});
+
+describe('inkColor snapshot field (B3s-fix2 ruling 8)', () => {
+  const styled = (i: number, tool: StrokeData['tool'], color: string): StrokeData => {
+    const base = stroke(i, tool);
+    return { ...base, style: { ...base.style, color } };
+  };
+
+  async function withStrokes(specs: readonly [StrokeData['tool'], string][]) {
+    const t = await realEnv(0);
+    specs.forEach(([tool, color], i) => {
+      t.page.setStroke(`c${String(i)}`, encodeStroke(styled(i, tool, color)), 'seed');
+    });
+    const ids = t.page.strokeIds();
+    if (ids.length > 0) t.sel.set({ empty: false, pageId: 'p', strokeIds: ids, itemIds: [] });
+    return t;
+  }
+
+  it('is the shared colour when every pen stroke has the same colour', async () => {
+    const t = await withStrokes([
+      [TOOL.ballpoint, '#112233FF'],
+      [TOOL.fountain, '#112233FF'],
+    ]);
+    expect(t.sel.get().inkColor).toBe('#112233');
+  });
+
+  it('is null for mixed colours', async () => {
+    const t = await withStrokes([
+      [TOOL.ballpoint, '#112233FF'],
+      [TOOL.ballpoint, '#445566FF'],
+    ]);
+    expect(t.sel.get().inkColor).toBeNull();
+  });
+
+  it('looks only at the pen strokes when a pen stroke is selected', async () => {
+    const t = await withStrokes([
+      [TOOL.ballpoint, '#112233FF'],
+      [TOOL.highlighter, '#FFEE0066'],
+    ]);
+    expect(t.sel.get().inkColor).toBe('#112233');
+  });
+
+  it('looks at the highlighter strokes when there is no pen stroke', async () => {
+    const t = await withStrokes([
+      [TOOL.highlighter, '#FFEE0066'],
+      [TOOL.highlighter, '#FFEE0066'],
+    ]);
+    expect(t.sel.get().inkColor).toBe('#FFEE00');
+    const mixed = await withStrokes([
+      [TOOL.highlighter, '#FFEE0066'],
+      [TOOL.highlighter, '#00EEFF66'],
+    ]);
+    expect(mixed.sel.get().inkColor).toBeNull();
+  });
+
+  it('is null without strokes', async () => {
+    const t = await withStrokes([]);
+    expect(t.sel.get().inkColor).toBeNull();
+    t.sel.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: [] });
+    expect(t.sel.get().inkColor).toBeNull();
+  });
+
+  it('follows a recolour and its undo', async () => {
+    const t = await withStrokes([
+      [TOOL.ballpoint, '#112233FF'],
+      [TOOL.ballpoint, '#445566FF'],
+    ]);
+    expect(t.sel.get().inkColor).toBeNull();
+    expect(recolorSelection(t.env, t.ctrl, '#ff0000', 'Recolor')).toBe(true);
+    expect(t.sel.get().inkColor).toBe('#FF0000');
+    expect(t.history.undo()).not.toBeNull();
+    expect(t.sel.get().inkColor).toBeNull();
+    expect(t.history.redo()).not.toBeNull();
+    expect(t.sel.get().inkColor).toBe('#FF0000');
   });
 });

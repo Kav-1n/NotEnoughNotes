@@ -45,6 +45,7 @@ const EMPTY: SelectionSnapshot = Object.freeze({
   hasPen: false,
   highlighterOnly: false,
   penWidth: null,
+  inkColor: null,
   shape: null,
   phase: 'idle',
   preview: null,
@@ -126,6 +127,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     let hasPen = false;
     let highlighterOnly = false;
     let penWidth: number | null = null;
+    let inkColor: string | null = null;
     let shape: SelectionSnapshot['shape'] = null;
     const kinds = new Set<string>();
     if (page !== null) {
@@ -136,6 +138,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
         shape: SelectionSnapshot['shape'];
         tool: number;
         width: number;
+        color: string;
       }[] = [];
       for (const id of strokeIds) {
         const bytes = live.has(id) ? page.stroke(id) : null;
@@ -147,6 +150,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
             shape: decoded.stroke.shape ?? null,
             tool: decoded.stroke.tool,
             width: decoded.stroke.style.width,
+            color: decoded.stroke.style.color.slice(0, 7),
           });
         }
       }
@@ -171,6 +175,10 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       const firstPen = strokes.find((s) => isPen(s.tool));
       hasPen = firstPen !== undefined;
       penWidth = firstPen?.width ?? null;
+      // The strokes `selection.recolor` changes: the pens when any is selected, else every stroke (highlighters).
+      const recolored = strokes.filter((s) => !hasPen || isPen(s.tool));
+      const first = recolored[0]?.color;
+      inkColor = first !== undefined && recolored.every((s) => s.color === first) ? first : null;
       if (strokes.length === 1 && items.length === 0) {
         shape = strokes[0]?.shape ?? null;
       }
@@ -199,6 +207,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       hasPen,
       highlighterOnly,
       penWidth,
+      inkColor,
       shape,
       phase,
       preview,
@@ -217,6 +226,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     a.hasPen === b.hasPen &&
     a.highlighterOnly === b.highlighterOnly &&
     a.penWidth === b.penWidth &&
+    a.inkColor === b.inkColor &&
     a.filtersActive === b.filtersActive &&
     a.shape === b.shape &&
     sameIds(a.strokeIds, b.strokeIds) &&
