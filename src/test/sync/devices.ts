@@ -15,6 +15,7 @@ import {
   createSimulator,
   type SimDevice,
   type SimDeviceFactory,
+  type SimDeviceFactoryInput,
   type SimServices,
   type Simulator,
   type SimulatorOptions,
@@ -52,6 +53,11 @@ export function yieldTurn(): Promise<void> {
 export interface SimDeviceFactoryOptions {
   readonly prefix?: string;
   readonly appVersion?: string;
+  /**
+   * Replaces parts of a device's services before its engine is built (B11-fix ruling 16 tests swap
+   * `docStore.recovered()`), for the boot of device `index` with the given `generation`.
+   */
+  readonly wrapServices?: (services: SimServices, input: SimDeviceFactoryInput) => SimServices;
 }
 
 /** A `SimDeviceFactory` over `createTestServices`; one IndexedDB per device index. */
@@ -60,7 +66,8 @@ export function createSimDeviceFactory(
   options: SimDeviceFactoryOptions = {},
 ): SimDeviceFactory {
   const idbs = new Map<number, IsolatedIdb>();
-  return async ({ index, seed, generation }) => {
+  return async (input) => {
+    const { index, seed, generation } = input;
     let idb = idbs.get(index);
     if (idb === undefined) {
       idb = createIsolatedIdb(`${options.prefix ?? 'nen-sim'}-${String(index)}`);
@@ -91,7 +98,7 @@ export function createSimDeviceFactory(
       },
       dispose: () => handle.dispose(),
     };
-    return sim;
+    return options.wrapServices?.(sim, input) ?? sim;
   };
 }
 
@@ -100,6 +107,7 @@ export interface SimHarnessOptions extends Partial<Omit<SimulatorOptions, 'facto
   readonly seed: number;
   readonly clock?: FakeClock;
   readonly prefix?: string;
+  readonly wrapServices?: SimDeviceFactoryOptions['wrapServices'];
 }
 
 export interface SimHarness {
@@ -113,8 +121,14 @@ export async function createSimHarness(options: SimHarnessOptions): Promise<SimH
   const clock = options.clock ?? createFakeClock();
   const factory = createSimDeviceFactory(clock, {
     ...(options.prefix !== undefined ? { prefix: options.prefix } : {}),
+    ...(options.wrapServices !== undefined ? { wrapServices: options.wrapServices } : {}),
   });
-  const { clock: _ignoredClock, prefix: _ignoredPrefix, ...rest } = options;
+  const {
+    clock: _ignoredClock,
+    prefix: _ignoredPrefix,
+    wrapServices: _ignoredWrap,
+    ...rest
+  } = options;
   const sim = await createSimulator({ yieldTurn, ...rest, factory, clock });
   return { sim, clock, factory };
 }

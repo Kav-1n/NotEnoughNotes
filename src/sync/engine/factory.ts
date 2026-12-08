@@ -206,6 +206,14 @@ export function createSyncEngineInternal(
   let leader = false;
   let lockRequest: AbortController | null = null;
   let releaseLock: (() => void) | null = null;
+  /**
+   * B11-fix ruling 16: the doc store's boot recovery of the unload stash (`DocStore.recovered()`).
+   * The gate stays shut until it settles `true`; after `false` nothing that reads or writes Drive
+   * state runs this session (the status shows `sync.failing`; a reload runs the recovery again).
+   */
+  let recovery: 'pending' | 'ok' | 'failed' = 'pending';
+  /** Settles with the recovery's outcome (`false` too once the engine is disposed). */
+  const recoverySettled = deferred<boolean>();
 
   // --- Timers ---
   let wakeTimer: unknown = null;
@@ -445,6 +453,10 @@ export function createSyncEngineInternal(
   }
 
   function problemCode(now: number): SyncProblemCode | null {
+    if (recovery === 'failed') {
+      // Ruling 16: the closest existing problem; nothing runs this session, never `synced`.
+      return 'sync.failing';
+    }
     if (ctx.folderProblem !== null) {
       return ctx.folderProblem;
     }
@@ -492,7 +504,9 @@ export function createSyncEngineInternal(
     const auth = deps.auth.state();
     const isSignedIn = signedIn();
     const account = isSignedIn && auth.account !== null ? { email: auth.account.email } : null;
+    // Ruling 16: before the stash recovery succeeds this tab shows its own state, never a leader's.
     const fresh =
+      recovery === 'ok' &&
       !leader &&
       leaderMessage !== null &&
       Math.abs(now - leaderMessage.receivedAt) <= FOLLOWER_FALLBACK_POLL_INTERVALS * POLL_IDLE_MS
@@ -525,7 +539,8 @@ export function createSyncEngineInternal(
       problem,
       reconnect: auth.status === 'reconnect' || authFailed,
       offline: offline || !deps.online.online(),
-      busy: activity.kind !== 'idle',
+      // A pending stash recovery reads as `syncing` (ruling 16).
+      busy: activity.kind !== 'idle' || recovery === 'pending',
       pendingChanges: counts.pendingChanges,
       pendingFiles: counts.pendingFiles,
       lastPullAt: counts.lastPullAt,
@@ -668,11 +683,13 @@ export function createSyncEngineInternal(
 
   // --- Gate, binding and leadership ---
 
+  /** Sync may touch Drive: started, signed in to the bound account, stash recovered (ruling 16). */
   function gateOpen(): boolean {
     const auth = deps.auth.state();
     return (
       wanted &&
       !disposed &&
+      recovery === 'ok' &&
       bindingState === 'ok' &&
       auth.status === 'verified' &&
       auth.account !== null &&
@@ -699,6 +716,33 @@ export function createSyncEngineInternal(
     });
     evalChain = run;
     return run;
+  }
+
+  /**
+   * B11-fix ruling 16: waits for `DocStore.recovered()`. `true` opens the gate (leadership, then
+   * the first cycle, which uploads the recovered ops); `false` keeps it shut for this session. A
+   * rejection, which the contract rules out, counts as `false`.
+   */
+  async function awaitRecovery(): Promise<void> {
+    let ok = false;
+    try {
+      ok = await deps.docStore.recovered();
+      if (!ok) {
+        ctx.diag('sync.recoveryFailed');
+      }
+    } catch (error) {
+      diagError('sync.recoveryFailed', error);
+    }
+    recovery = ok ? 'ok' : 'failed';
+    recoverySettled.resolve(ok);
+    if (disposed) {
+      return;
+    }
+    if (ok) {
+      void evaluate();
+    } else {
+      publish(false);
+    }
   }
 
   async function evaluateNow(): Promise<void> {
@@ -1395,6 +1439,11 @@ export function createSyncEngineInternal(
     if (disposed) {
       return;
     }
+    // Ruling 16: wait for the stash recovery; after `false` nothing runs this session. A dispose
+    // during the wait settles it `false`; gateOpen() below re-checks it after the binding read.
+    if (!(await recoverySettled.promise)) {
+      return;
+    }
     await ensureBinding();
     if (!gateOpen()) {
       return;
@@ -1418,6 +1467,10 @@ export function createSyncEngineInternal(
     const account = auth.account;
     if (auth.status !== 'verified' || account === null) {
       throw new Error('adoptAccount needs a verified account');
+    }
+    // Ruling 16: the re-seed resets sync records; never before the stash recovery succeeds.
+    if (!(await recoverySettled.promise) || disposed) {
+      return;
     }
     if ((await checkBinding(deps.store, account)) !== 'match') {
       const reset = (): Promise<void> =>
@@ -1678,6 +1731,8 @@ export function createSyncEngineInternal(
     if (local !== null) {
       return local;
     }
+    // Ruling 16: no download before the stash recovery settles; after `false` the gate stays shut.
+    await recoverySettled.promise;
     await ensureBinding();
     if (!gateOpen() || authFailed) {
       throw new BlobUnavailableError('signedOut');
@@ -1702,6 +1757,8 @@ export function createSyncEngineInternal(
   // --- PDF exports (§11) ---
 
   async function writeExport(notebookId: string, title: string, pdf: Blob): Promise<void> {
+    // Ruling 16: no Drive write before the stash recovery settles; after `false` sync is off.
+    await recoverySettled.promise;
     await ensureBinding();
     if (!gateOpen()) {
       throw new Error('Sync is off');
@@ -1820,6 +1877,7 @@ export function createSyncEngineInternal(
     disposing ??= (async () => {
       disposed = true;
       wanted = false;
+      recoverySettled.resolve(false);
       for (const unsubscribe of unsubscribers.splice(0)) {
         try {
           unsubscribe();
@@ -1887,6 +1945,8 @@ export function createSyncEngineInternal(
   unsubscribers.push(() => {
     deps.statusChannel.removeEventListener('message', onChannelMessage);
   });
+  // Untracked on purpose: `idle()` settles while the recovery is pending (full-disk retries).
+  void awaitRecovery();
 
   return { handle, ctx, idle, isLeader: () => leader };
 }
