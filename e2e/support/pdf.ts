@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFStream } from '@cantoo/pdf-lib';
 import { waitForEditorReady } from './settle.ts';
 import { expect, waitForAppReady, type Page } from './test.ts';
 
@@ -375,6 +376,126 @@ export async function runAction(
     },
     { actionId: id, actionArgs: args, at: point },
   );
+}
+
+/** Stubs `navigator.share` and `navigator.canShare` before the app loads; `sharedFileNames` reads what was shared. */
+export async function stubWebShare(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const g = globalThis as unknown as { navigator: object; __shared?: string[][] };
+    const shared: string[][] = [];
+    g.__shared = shared;
+    Object.defineProperty(g.navigator, 'canShare', {
+      configurable: true,
+      value: (data?: { files?: unknown }) => Array.isArray(data?.files),
+    });
+    Object.defineProperty(g.navigator, 'share', {
+      configurable: true,
+      value: (data: { files?: readonly { name: string }[] }) => {
+        shared.push((data.files ?? []).map((file) => file.name));
+        return Promise.resolve();
+      },
+    });
+  });
+}
+
+/** The file names of every `navigator.share` call since `stubWebShare`. */
+export async function sharedFileNames(page: Page): Promise<string[][]> {
+  return page.evaluate(() => (globalThis as unknown as { __shared?: string[][] }).__shared ?? []);
+}
+
+export interface PdfPageSummary {
+  /** The MediaBox size in pt, before `/Rotate`. */
+  readonly width: number;
+  readonly height: number;
+  readonly rotate: number;
+  /** Extracted text, items joined with spaces. */
+  readonly text: string;
+  /** `constructPath` operators (vector paths, form XObjects included). */
+  readonly paths: number;
+  /** Image paint operators (XObject, inline and mask images). */
+  readonly images: number;
+}
+
+export interface PdfSummary {
+  readonly pages: readonly PdfPageSummary[];
+  /** Graphics state dictionaries with `/BM /Multiply` and `/BM /Screen`. */
+  readonly multiply: number;
+  readonly screen: number;
+  /** Bytes of embedded font programs (`FontFile`, `FontFile2`, `FontFile3` streams). */
+  readonly fontProgramBytes: number;
+  /** Bytes of image XObject streams. */
+  readonly imageBytes: number;
+}
+
+/** Reads a PDF the way a viewer does (pdf.js, Node legacy build) and walks its objects with pdf-lib. */
+export async function inspectPdf(bytes: Uint8Array): Promise<PdfSummary> {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const imageOps = new Set<number>([
+    pdfjs.OPS.paintImageXObject,
+    pdfjs.OPS.paintInlineImageXObject,
+    pdfjs.OPS.paintImageMaskXObject,
+  ]);
+  const task = pdfjs.getDocument({ data: bytes.slice(), verbosity: 0, disableFontFace: true });
+  const pages: PdfPageSummary[] = [];
+  try {
+    const doc = await task.promise;
+    for (let n = 1; n <= doc.numPages; n += 1) {
+      const pdfPage = await doc.getPage(n);
+      const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = pdfPage.view;
+      const content = await pdfPage.getTextContent();
+      const text = content.items.map((item) => ('str' in item ? item.str : '')).join(' ');
+      const ops = await pdfPage.getOperatorList();
+      let paths = 0;
+      let images = 0;
+      for (const fn of ops.fnArray) {
+        if (fn === pdfjs.OPS.constructPath) paths += 1;
+        if (imageOps.has(fn)) images += 1;
+      }
+      pages.push({ width: x1 - x0, height: y1 - y0, rotate: pdfPage.rotate, text, paths, images });
+    }
+  } finally {
+    await task.destroy();
+  }
+
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const seen = new Set<PDFDict>();
+  let multiply = 0;
+  let screen = 0;
+  const visit = (value: unknown): void => {
+    if (value instanceof PDFStream) {
+      visit(value.dict);
+      return;
+    }
+    if (value instanceof PDFArray) {
+      for (const item of value.asArray()) visit(item);
+      return;
+    }
+    if (!(value instanceof PDFDict) || seen.has(value)) return;
+    seen.add(value);
+    const blend = value.get(PDFName.of('BM'));
+    if (blend === PDFName.of('Multiply')) multiply += 1;
+    if (blend === PDFName.of('Screen')) screen += 1;
+    for (const [, item] of value.entries()) visit(item);
+  };
+  let fontProgramBytes = 0;
+  let imageBytes = 0;
+  for (const [, object] of doc.context.enumerateIndirectObjects()) {
+    visit(object);
+    if (
+      object instanceof PDFRawStream &&
+      object.dict.get(PDFName.of('Subtype')) === PDFName.of('Image')
+    ) {
+      imageBytes += object.contents.length;
+    }
+    if (object instanceof PDFDict) {
+      for (const key of ['FontFile', 'FontFile2', 'FontFile3']) {
+        const ref = object.get(PDFName.of(key));
+        const stream = ref === undefined ? undefined : doc.context.lookup(ref);
+        if (stream instanceof PDFRawStream) fontProgramBytes += stream.contents.length;
+      }
+    }
+  }
+  return { pages, multiply, screen, fontProgramBytes, imageBytes };
 }
 
 /** Taps a client point with a finger through B7's e2e hook (`window.__nen.pdf.tapAt`). */
