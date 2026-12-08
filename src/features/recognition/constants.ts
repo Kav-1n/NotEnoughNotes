@@ -61,3 +61,11 @@ export const MIN_STROKE_HEIGHT = 4;
  * height on every side (IAM line images, TrOCR's training data, are cropped close to the ink).
  */
 export const RASTER_PADDING_RATIO = 0.1;
+
+/**
+ * Convert to Text (item 12) places the text box at the ink's bounds, but never narrower than B5's resize minimum
+ * (`MIN_BOX_WIDTH_PT` in `features/text/handles.ts`) nor shorter than one line of the default text style (B5's insert
+ * uses `size × 1.45`), so a single short mark still gets a usable box.
+ */
+export const CONVERT_MIN_WIDTH_PT = 48;
+export const CONVERT_LINE_HEIGHT = 1.45;
