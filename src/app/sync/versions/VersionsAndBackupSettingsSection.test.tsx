@@ -52,7 +52,6 @@ afterEach(() => {
     uninstalls.pop()?.();
   }
   resetVersionsState();
-  backupExportEntry.reset();
   resetSlots();
   resetOverlayStack();
   resetLiveRegion();
@@ -242,6 +241,19 @@ describe('BackupExportFooterButton', () => {
     fireEvent.click(button);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(sync.run).toHaveBeenCalledWith('backupExport', entry);
+  });
+
+  it('resetSyncExtensions clears the registered export, and the button goes (fix round 1)', () => {
+    render(<BackupExportFooterButton controls={controls()} onClose={vi.fn()} />);
+    act(() => {
+      backupExportEntry.register(vi.fn());
+    });
+    expect(document.querySelector('[data-sync-action="backupExport"]')).not.toBeNull();
+    resetSyncExtensions();
+    expect(backupExportEntry.get()).toBeNull();
+    cleanup();
+    render(<BackupExportFooterButton controls={controls()} onClose={vi.fn()} />);
+    expect(document.querySelector('[data-sync-action="backupExport"]')).toBeNull();
   });
 });
 
