@@ -1,4 +1,10 @@
-export { tapeShield, type OrderedStroke } from './shield';
+export {
+  compareStrokeOrder,
+  createTapeShieldSession,
+  tapeShield,
+  type OrderedStroke,
+  type TapeShieldSession,
+} from './shield';
 export {
   pageHasTapeInState,
   setAllTapeRevealed,

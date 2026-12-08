@@ -3,6 +3,7 @@
  * (INK-1, INK-2, INK-7; B3x items 1, 3–8, 14, 15, B1p Seams).
  */
 import fc from 'fast-check';
+import * as Y from 'yjs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   encodeStroke,
@@ -13,6 +14,7 @@ import {
   outlineStroke,
   PEN_PALETTE,
   strokeBounds,
+  strokeTouches,
   TAPE_REVEALED_ALPHA,
   TOOL,
   type PathSink,
@@ -23,8 +25,9 @@ import {
 import { createActionRegistry } from '@/engine/actions';
 import { createPath2DCache, inkColor } from '@/engine/render/path2dCache';
 import { createTileRenderer, type TileSource } from '@/engine/render/tileRenderer';
-import { createStrokeIndex } from '@/engine/spatial/strokeIndex';
+import { compareZ, createStrokeIndex, type IndexedStroke } from '@/engine/spatial/strokeIndex';
 import {
+  createEraser,
   DEFAULT_PENCIL_STYLE,
   DEFAULT_TAPE_STYLE,
   DEFAULT_TOOL_STYLES,
@@ -32,14 +35,16 @@ import {
   PENCIL_ID,
 } from '@/engine/tools';
 import { isTransientToolId } from '@/engine/tools/toolsState';
-import type { Ctx2D, TileView } from '@/engine/types';
-import { createNotebookHistory } from '@/model';
+import type { Ctx2D, EraserOptions, TileView, ToolContext } from '@/engine/types';
+import { createNotebookHistory, pageOf } from '@/model';
 import { createIdFactory } from '@/lib/ids';
 import { createFakeClock } from '@/test/data/fakeClock';
 import { createMemoryDocs, createModelKit } from '@/engine/__fixtures__/model';
 import { createPageDocs } from '@/engine/layout/docs';
 import {
+  compareStrokeOrder,
   createTapeExtension,
+  createTapeShieldSession,
   createTapeTool,
   pageHasTapeInState,
   setAllTapeRevealed,
@@ -57,6 +62,7 @@ function makeStroke(
   color: string,
   width: number,
   pts: readonly Point[],
+  createdAt: { ms: number; counter: number } = { ms: 1_700_000_000_000, counter: 0 },
 ): StrokeData {
   const n = pts.length;
   const x = new Float64Array(n);
@@ -74,7 +80,7 @@ function makeStroke(
     algorithmVersion: INK_ALGORITHM_VERSION,
     style: { color, width, stabiliser: 0, dashed: false, nibAngle: 'auto' },
     pressureMode: 'measured',
-    createdAt: { ms: 1_700_000_000_000, counter: 0 },
+    createdAt,
     samples: { x, y, pressure, t },
   };
 }
@@ -140,19 +146,38 @@ describe('[INK-7] Study Tape reveal convention round-trip', () => {
 });
 
 describe('[INK-7] tapeShield truth table and fast-check property', () => {
-  const olderInk = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(100));
-  const coveredTape = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100));
+  const olderInk = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(100), {
+    ms: 1000,
+    counter: 0,
+  });
+  const coveredTape = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100), {
+    ms: 2000,
+    counter: 0,
+  });
   const revealedTape = withTapeRevealed(coveredTape, true);
-  const newerInk = makeStroke(TOOL.pencil, '#544F66FF', 2, horizontalLine(100));
+  const newerInk = makeStroke(TOOL.pencil, '#544F66FF', 2, horizontalLine(100), {
+    ms: 3000,
+    counter: 0,
+  });
+  const separateInk = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(300), {
+    ms: 1000,
+    counter: 1,
+  });
 
-  it('shields older non-tape ink under a covered strip, keeps strip and newer ink erasable', () => {
+  it('shields older non-tape ink under a covered strip, keeps strip, newer ink, and non-overlapping ink erasable', () => {
     const strokes: OrderedStroke[] = [
-      { id: 'ink-old', stroke: olderInk },
-      { id: 'tape-1', stroke: coveredTape },
       { id: 'ink-new', stroke: newerInk },
+      { id: 'tape-1', stroke: coveredTape },
+      { id: 'ink-old', stroke: olderInk },
+      { id: 'ink-far', stroke: separateInk },
     ];
-    const result = tapeShield(strokes, ['ink-old', 'tape-1', 'ink-new'], [{ x: 100, y: 100 }], 12);
-    expect(result).toEqual(['tape-1', 'ink-new']);
+    const result = tapeShield(
+      strokes,
+      ['ink-old', 'tape-1', 'ink-new', 'ink-far'],
+      [{ x: 100, y: 100 }],
+      12,
+    );
+    expect(result).toEqual(['tape-1', 'ink-new', 'ink-far']);
   });
 
   it('revealed strip shields nothing', () => {
@@ -164,57 +189,107 @@ describe('[INK-7] tapeShield truth table and fast-check property', () => {
     expect(result).toEqual(['ink-old', 'tape-1']);
   });
 
-  it('eraser contact outside the covered strip shields nothing', () => {
+  it('precise eraser contact outside the covered strip (beyond radius) shields nothing', () => {
     const strokes: OrderedStroke[] = [
       { id: 'ink-old', stroke: olderInk },
       { id: 'tape-1', stroke: coveredTape },
     ];
-    const result = tapeShield(strokes, ['ink-old', 'tape-1'], [{ x: 100, y: 300 }], 12);
+    const result = tapeShield(strokes, ['ink-old', 'tape-1'], [{ x: 100, y: 300 }], 12, 'precise');
     expect(result).toEqual(['ink-old', 'tape-1']);
   });
 
-  it('[fast-check] never returns ink under a covered, newer strip, and never drops a tape candidate', () => {
-    const kindArb = fc.constantFrom<'pen' | 'pencil' | 'coveredTape' | 'revealedTape'>(
-      'pen',
-      'pencil',
-      'coveredTape',
-      'revealedTape',
+  it('[fast-check] compareStrokeOrder agrees with compareZ', () => {
+    const itemArb = fc.record({
+      id: fc.string({ minLength: 1, maxLength: 8 }),
+      ms: fc.integer({ min: 0, max: 5 }),
+      counter: fc.integer({ min: 0, max: 5 }),
+    });
+    fc.assert(
+      fc.property(itemArb, itemArb, (a, b) => {
+        const sa = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(100), {
+          ms: a.ms,
+          counter: a.counter,
+        });
+        const sb = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(100), {
+          ms: b.ms,
+          counter: b.counter,
+        });
+        const ia = { id: a.id, data: sa } as IndexedStroke;
+        const ib = { id: b.id, data: sb } as IndexedStroke;
+        expect(Math.sign(compareStrokeOrder(a.id, sa, b.id, sb))).toBe(Math.sign(compareZ(ia, ib)));
+      }),
+      { numRuns: 200, seed: 0xb302 },
     );
+  });
+
+  it('[fast-check] shields by z-order (not map order), protects highlighters, honours radius, and keeps tape erasable', () => {
+    const kindArb = fc.constantFrom<
+      'pen' | 'pencil' | 'highlighter' | 'coveredTape' | 'revealedTape'
+    >('pen', 'pencil', 'highlighter', 'coveredTape', 'revealedTape');
+    const rowArb = fc.constantFrom(100, 110, 260);
+    const itemArb = fc.record({
+      kind: kindArb,
+      y: rowArb,
+      ms: fc.integer({ min: 1000, max: 1005 }),
+      counter: fc.integer({ min: 0, max: 4 }),
+    });
     fc.assert(
       fc.property(
-        fc.array(kindArb, { minLength: 1, maxLength: 12 }),
-        fc.integer({ min: 60, max: 190 }),
-        (kinds, hitX) => {
-          const strokes: OrderedStroke[] = kinds.map((k, i) => {
-            const id = `s${String(i)}`;
-            if (k === 'pen') return { id, stroke: olderInk };
-            if (k === 'pencil') return { id, stroke: newerInk };
-            if (k === 'coveredTape') return { id, stroke: coveredTape };
-            return { id, stroke: revealedTape };
+        fc.array(itemArb, { minLength: 1, maxLength: 10 }),
+        fc.constantFrom<'stroke' | 'precise'>('stroke', 'precise'),
+        fc.constantFrom(100, 116, 260),
+        (items, mode, eraseY) => {
+          // Shuffle map order independently of createdAt order
+          const indexed = items.map((it, i) => {
+            const id = `s${String(i).padStart(2, '0')}`;
+            const createdAt = { ms: it.ms, counter: it.counter };
+            const y = it.kind === 'coveredTape' || it.kind === 'revealedTape' ? 100 : it.y;
+            let stroke: StrokeData;
+            if (it.kind === 'pen') {
+              stroke = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(y), createdAt);
+            } else if (it.kind === 'pencil') {
+              stroke = makeStroke(TOOL.pencil, '#544F66FF', 2, horizontalLine(y), createdAt);
+            } else if (it.kind === 'highlighter') {
+              stroke = makeStroke(TOOL.highlighter, '#FACC1566', 16, horizontalLine(y), createdAt);
+            } else if (it.kind === 'coveredTape') {
+              stroke = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100), createdAt);
+            } else {
+              stroke = withTapeRevealed(
+                makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100), createdAt),
+                true,
+              );
+            }
+            return { id, stroke, kind: it.kind, y };
           });
+          // Reverse map order relative to index so map order != createdAt order
+          const strokes: OrderedStroke[] = [...indexed]
+            .reverse()
+            .map(({ id, stroke }) => ({ id, stroke }));
           const candidateIds = strokes.map((s) => s.id);
-          const result = tapeShield(strokes, candidateIds, [{ x: hitX, y: 100 }], 10);
+          const result = tapeShield(strokes, candidateIds, [{ x: 100, y: eraseY }], 12, mode);
           const resultSet = new Set(result);
 
-          let highestCovered = -1;
-          for (let i = 0; i < kinds.length; i++) {
-            if (kinds[i] === 'coveredTape') highestCovered = i;
-          }
-
-          for (let i = 0; i < kinds.length; i++) {
-            const id = `s${String(i)}`;
-            const isTape = kinds[i] === 'coveredTape' || kinds[i] === 'revealedTape';
-            if (isTape) {
-              expect(resultSet.has(id)).toBe(true);
-            } else if (highestCovered > i) {
-              expect(resultSet.has(id)).toBe(false);
-            } else {
-              expect(resultSet.has(id)).toBe(true);
+          const coveredStrips = indexed.filter((x) => x.kind === 'coveredTape');
+          for (const item of indexed) {
+            if (item.kind === 'coveredTape' || item.kind === 'revealedTape') {
+              expect(resultSet.has(item.id)).toBe(true);
+              continue;
             }
+            const meetsStrip = item.y === 100 || item.y === 110;
+            const underSomeCovered = coveredStrips.some(
+              (strip) =>
+                item.kind === 'highlighter' ||
+                compareStrokeOrder(item.id, item.stroke, strip.id, strip.stroke) < 0,
+            );
+            // Strip at y=100 (width 24 -> edge y=112): eraser radius 12 at y=100 or y=116 reaches strip, y=260 does not
+            const eraserReachesStrip = eraseY === 100 || eraseY === 116;
+            const expectedShielded =
+              meetsStrip && underSomeCovered && (mode === 'stroke' || eraserReachesStrip);
+            expect(resultSet.has(item.id)).toBe(!expectedShielded);
           }
         },
       ),
-      { numRuns: 100, seed: 0xb301 },
+      { numRuns: 120, seed: 0xb301 },
     );
   });
 });
@@ -552,5 +627,540 @@ describe('[B1p Seams] Renderer proof: one fill with OUTLINE_FILL_RULE and role p
   it('keeps pencil and tape non-transient (B14p seam)', () => {
     expect(isTransientToolId(PENCIL_ID)).toBe(false);
     expect(isTransientToolId(TAPE_ID)).toBe(false);
+  });
+});
+
+async function createRealEraserHarness(eraserOpts: Partial<EraserOptions> = {}) {
+  const docs = createMemoryDocs();
+  const kit = createModelKit(docs, createFakeClock());
+  const history = createNotebookHistory({ docs, origins: kit.model.origins });
+  const index = createStrokeIndex();
+  const pageId = 'p1';
+  const pages = createPageDocs({
+    docs,
+    model: kit.model,
+    history,
+    onOpened: vi.fn(),
+    onClosing: vi.fn(),
+  });
+  pages.setWanted([pageId]);
+  const page = await pages.opened(pageId);
+  if (page === null) throw new Error('expected page');
+  page.ensureMeta({ notebookId: 'nb1' }, 'seed');
+  const syncIndex = () => {
+    index.clear();
+    for (const id of page.strokeIds()) {
+      const bytes = page.stroke(id);
+      if (bytes !== null) index.upsert(id, bytes);
+    }
+  };
+  page.observe(() => {
+    syncIndex();
+  });
+
+  let opts: EraserOptions = {
+    mode: 'stroke',
+    size: 12,
+    highlighterOnly: false,
+    autoDeselect: false,
+    ...eraserOpts,
+  };
+  let nextPiece = 1;
+  const toolCtx = {
+    pages: {
+      page: (id: string) => (id === pageId ? page : null),
+      edit: (id: string, label: string, fn: (p: typeof page) => void) => pages.edit(id, label, fn),
+    },
+    hit: {
+      strokesTouching: (_pid: string, path: readonly Point[], radius: number) =>
+        index.strokesTouching(path, radius),
+      stroke: (_pid: string, id: string) => index.get(id)?.data ?? null,
+    },
+    history: {
+      group: (label: string) => history.group(label),
+    },
+    settings: {
+      snapshot: () => ({ eraser: opts }),
+      hoverPreview: () => false,
+    },
+    overlay: { request: vi.fn() },
+    ids: { newId: () => `piece${String(nextPiece++)}` },
+    meta: () => ({ pageId }),
+    readOnly: () => false,
+    strings: { eraseLabel: 'Erase' },
+  } as unknown as ToolContext;
+
+  const eraser = createEraser(toolCtx);
+
+  function gesture(batches: readonly (readonly Point[])[], pointerId = 1) {
+    const firstBatch = batches[0];
+    if (firstBatch === undefined || firstBatch.length === 0) return;
+    const start = firstBatch[0]!;
+    const makeEvt = (pts: readonly Point[], t: number) => ({
+      pointerId,
+      pointerType: 'pen' as const,
+      pageId,
+      at: pts[pts.length - 1] ?? start,
+      client: pts[pts.length - 1] ?? start,
+      samples: pts.map((pt, i) => ({ x: pt.x, y: pt.y, pressure: 0.5, t: t + i })),
+      predicted: [],
+      t,
+      buttons: 1,
+      twistSeen: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    eraser.onPointerDown(makeEvt(firstBatch, 0));
+    for (let i = 1; i < batches.length; i++) {
+      const b = batches[i]!;
+      eraser.onPointerMove(makeEvt(b, i * 16));
+    }
+    const lastBatch = batches[batches.length - 1]!;
+    const end = lastBatch[lastBatch.length - 1] ?? start;
+    eraser.onPointerUp({ ...makeEvt([end], batches.length * 16), buttons: 0 });
+  }
+
+  return {
+    page,
+    pageId,
+    index,
+    syncIndex,
+    history,
+    setOpts(next: Partial<EraserOptions>) {
+      opts = { ...opts, ...next };
+    },
+    gesture,
+    dispose: () => {
+      pages.destroy();
+      history.destroy();
+    },
+  };
+}
+
+describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
+  it('P1: protects older ink under a covered strip across multi-batch gestures in stroke and precise modes', async () => {
+    // P1(b): stroke mode approaching from below in 2 pt steps
+    const hStroke = await createRealEraserHarness({ mode: 'stroke', size: 12 });
+    const inkX = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(100, 100, 260), {
+      ms: 1000,
+      counter: 0,
+    });
+    const tapeT = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100, 80, 280), {
+      ms: 2000,
+      counter: 0,
+    });
+    hStroke.page.setStroke('ink-x', encodeStroke(inkX), 'local');
+    hStroke.page.setStroke('tape-t', encodeStroke(tapeT), 'local');
+    hStroke.syncIndex();
+
+    const approach: Point[][] = [];
+    for (let y = 130; y >= 94; y -= 2) {
+      approach.push([{ x: 180, y }]);
+    }
+    hStroke.gesture(approach);
+    expect(hStroke.page.strokeIds()).toEqual(['ink-x']);
+    hStroke.dispose();
+
+    // P1(d): precise mode approaching from below
+    const hPrecise = await createRealEraserHarness({ mode: 'precise', size: 12 });
+    hPrecise.page.setStroke('ink-x', encodeStroke(inkX), 'local');
+    hPrecise.page.setStroke('tape-t', encodeStroke(tapeT), 'local');
+    hPrecise.syncIndex();
+    hPrecise.gesture(approach);
+    expect(hPrecise.page.stroke('ink-x')).not.toBeNull();
+    hPrecise.dispose();
+  });
+
+  it('P2: shields hidden piece after precise erase re-keys it later in Y.Map order', async () => {
+    const h = await createRealEraserHarness({ mode: 'precise', size: 12 });
+    const inkX = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(100, 50, 300, 50), {
+      ms: 1000,
+      counter: 0,
+    });
+    const tapeT = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100, 150, 300, 30), {
+      ms: 2000,
+      counter: 0,
+    });
+    h.page.setStroke('ink-x', encodeStroke(inkX), 'local');
+    h.page.setStroke('tape-t', encodeStroke(tapeT), 'local');
+    h.syncIndex();
+
+    // Cut X's visible tail at x = 80 (re-keys pieces after tape-t in Y.Map)
+    h.gesture([[{ x: 80, y: 92 }, { x: 80, y: 108 }]]);
+    const idsAfterCut = h.page.strokeIds().filter((id) => id !== 'tape-t');
+    expect(idsAfterCut.length).toBeGreaterThanOrEqual(2);
+
+    // Stroke erase inside T at (220, 100) must delete tape-t but keep the hidden piece
+    h.setOpts({ mode: 'stroke' });
+    h.gesture([[{ x: 220, y: 100 }]]);
+    expect(h.page.stroke('tape-t')).toBeNull();
+    const survivingNonTape = h.page.strokeIds().filter((id) => id !== 'tape-t');
+    expect(survivingNonTape).toEqual(idsAfterCut);
+    h.dispose();
+  });
+
+  it('P3: shields older ink even when Y.Map order is reversed by Y.Doc clientIDs on reload/sync', () => {
+    const docs = createMemoryDocs();
+    const kit = createModelKit(docs, createFakeClock());
+    const doc1 = new Y.Doc();
+    doc1.clientID = 100;
+    const doc2 = new Y.Doc();
+    doc2.clientID = 900;
+    const fresh = new Y.Doc();
+
+    const inkX = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(100), {
+      ms: 1000,
+      counter: 0,
+    });
+    const tapeT = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100), {
+      ms: 2000,
+      counter: 0,
+    });
+
+    const p1 = pageOf(doc1, kit.model);
+    p1.setStroke('ink-x', encodeStroke(inkX), 'local');
+    const p2 = pageOf(doc2, kit.model);
+    p2.setStroke('tape-t', encodeStroke(tapeT), 'local');
+
+    Y.applyUpdate(
+      fresh,
+      Y.mergeUpdates([Y.encodeStateAsUpdate(doc1), Y.encodeStateAsUpdate(doc2)]),
+    );
+    const pFresh = pageOf(fresh, kit.model);
+    const ordered: OrderedStroke[] = [];
+    for (const id of pFresh.strokeIds()) {
+      const bytes = pFresh.stroke(id);
+      if (bytes === null) continue;
+      const decoded = decodeStroke(bytes);
+      if (decoded.ok) ordered.push({ id, stroke: decoded.stroke });
+    }
+    expect(ordered.map((o) => o.id)).toEqual(['tape-t', 'ink-x']);
+    expect(tapeShield(ordered, ['tape-t', 'ink-x'], [{ x: 100, y: 100 }], 12)).toEqual(['tape-t']);
+  });
+
+  it('P4: honours the eraser disc radius when the centre is outside the strip edge', () => {
+    // Strip centred at y=100, width 24 -> bottom edge at y=112. Ink at y=110. Eraser radius 12 at y=116.
+    const ink = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(110), {
+      ms: 1000,
+      counter: 0,
+    });
+    const strip = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100), {
+      ms: 2000,
+      counter: 0,
+    });
+    const ordered: OrderedStroke[] = [
+      { id: 'ink', stroke: ink },
+      { id: 'strip', stroke: strip },
+    ];
+    expect(tapeShield(ordered, ['ink', 'strip'], [{ x: 100, y: 116 }], 12)).toEqual(['strip']);
+  });
+
+  it('ruling 2: highlighter newer than a covered strip it crosses is still under the strip and shielded', () => {
+    const strip = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100), {
+      ms: 1000,
+      counter: 0,
+    });
+    const hi = makeStroke(TOOL.highlighter, '#FACC1566', 16, horizontalLine(100), {
+      ms: 2000,
+      counter: 0,
+    });
+    const ordered: OrderedStroke[] = [
+      { id: 'strip', stroke: strip },
+      { id: 'hi', stroke: hi },
+    ];
+    expect(tapeShield(ordered, ['strip', 'hi'], [{ x: 100, y: 100 }], 12)).toEqual(['strip']);
+  });
+
+  it('ruling 1 & 3: real createEraser covers P1(a)/(c), all directions, notch follow-up, visible tail, revealed strip, highlighter-only, P4 both modes, and remote mid-gesture strip', async () => {
+    const inkX = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(100, 120, 240, 24), {
+      ms: 1000,
+      counter: 0,
+    });
+    const tapeT = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100, 80, 280, 24), {
+      ms: 2000,
+      counter: 0,
+    });
+
+    // P1(a) pen-down inside T on X, P1(c) pen-down inside T's left end then along T over X,
+    // plus approaches from top, bottom, left, right, and diagonal in both modes
+    const paths: readonly Point[][] = [
+      [{ x: 180, y: 100 }], // P1(a)
+      [
+        { x: 90, y: 100 },
+        { x: 120, y: 100 },
+        { x: 160, y: 100 },
+        { x: 200, y: 100 },
+      ], // P1(c) from left end along strip
+      [
+        { x: 180, y: 70 },
+        { x: 180, y: 84 },
+        { x: 180, y: 100 },
+      ], // from top
+      [
+        { x: 180, y: 130 },
+        { x: 180, y: 116 },
+        { x: 180, y: 100 },
+      ], // from bottom
+      [
+        { x: 60, y: 100 },
+        { x: 90, y: 100 },
+        { x: 180, y: 100 },
+      ], // from left
+      [
+        { x: 300, y: 100 },
+        { x: 260, y: 100 },
+        { x: 180, y: 100 },
+      ], // from right
+      [
+        { x: 140, y: 70 },
+        { x: 160, y: 88 },
+        { x: 180, y: 100 },
+        { x: 200, y: 116 },
+      ], // diagonal
+    ];
+
+    for (const mode of ['stroke', 'precise'] as const) {
+      for (const pts of paths) {
+        const h = await createRealEraserHarness({ mode, size: 12 });
+        h.page.setStroke('ink-x', encodeStroke(inkX), 'local');
+        h.page.setStroke('tape-t', encodeStroke(tapeT), 'local');
+        h.syncIndex();
+        h.gesture(pts.map((pt) => [pt]));
+        expect(h.page.stroke('ink-x')).not.toBeNull();
+        h.dispose();
+      }
+    }
+
+    // Later precise gesture in a cut notch erases the now-visible ink
+    {
+      const h = await createRealEraserHarness({ mode: 'precise', size: 16 });
+      h.page.setStroke('ink-x', encodeStroke(inkX), 'local');
+      h.page.setStroke('tape-t', encodeStroke(tapeT), 'local');
+      h.syncIndex();
+      // First gesture cuts a wide notch in tape-t at x=180 (ink-x stays intact)
+      h.gesture([
+        [{ x: 165, y: 100 }, { x: 195, y: 100 }],
+      ]);
+      expect(h.page.stroke('ink-x')).not.toBeNull();
+      // Second gesture inside the open notch cuts ink-x
+      h.setOpts({ size: 8 });
+      h.gesture([[{ x: 180, y: 98 }, { x: 180, y: 102 }]]);
+      expect(h.page.stroke('ink-x')).toBeNull();
+      h.dispose();
+    }
+
+    // Visible tail: stroke mode keeps stroke, precise mode cuts only the visible tail
+    {
+      const longInk = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(100, 40, 260, 40), {
+        ms: 1000,
+        counter: 0,
+      });
+      const rightTape = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100, 150, 260, 20), {
+        ms: 2000,
+        counter: 0,
+      });
+      const hStroke = await createRealEraserHarness({ mode: 'stroke', size: 12 });
+      hStroke.page.setStroke('ink-long', encodeStroke(longInk), 'local');
+      hStroke.page.setStroke('tape-r', encodeStroke(rightTape), 'local');
+      hStroke.syncIndex();
+      hStroke.gesture([[{ x: 60, y: 100 }]]);
+      expect(hStroke.page.stroke('ink-long')).not.toBeNull();
+      hStroke.dispose();
+
+      const hPrecise = await createRealEraserHarness({ mode: 'precise', size: 12 });
+      hPrecise.page.setStroke('ink-long', encodeStroke(longInk), 'local');
+      hPrecise.page.setStroke('tape-r', encodeStroke(rightTape), 'local');
+      hPrecise.syncIndex();
+      hPrecise.gesture([[{ x: 60, y: 94 }, { x: 60, y: 106 }]]);
+      expect(hPrecise.page.stroke('ink-long')).toBeNull();
+      expect(hPrecise.page.strokeIds().filter((id) => id !== 'tape-r').length).toBeGreaterThanOrEqual(
+        2,
+      );
+      hPrecise.dispose();
+    }
+
+    // Revealed strip shields nothing
+    {
+      const h = await createRealEraserHarness({ mode: 'stroke', size: 12 });
+      h.page.setStroke('ink-x', encodeStroke(inkX), 'local');
+      h.page.setStroke('tape-rev', encodeStroke(withTapeRevealed(tapeT, true)), 'local');
+      h.syncIndex();
+      h.gesture([[{ x: 180, y: 100 }]]);
+      expect(h.page.stroke('ink-x')).toBeNull();
+      h.dispose();
+    }
+
+    // Highlighter-only mode: highlighter under covered strip stays, separate highlighter erases
+    {
+      const h = await createRealEraserHarness({ mode: 'stroke', size: 12, highlighterOnly: true });
+      const hiUnder = makeStroke(TOOL.highlighter, '#FACC1566', 16, horizontalLine(100, 120, 240), {
+        ms: 3000,
+        counter: 0,
+      });
+      const hiFree = makeStroke(TOOL.highlighter, '#FACC1566', 16, horizontalLine(200, 120, 240), {
+        ms: 3000,
+        counter: 1,
+      });
+      h.page.setStroke('tape-t', encodeStroke(tapeT), 'local');
+      h.page.setStroke('hi-under', encodeStroke(hiUnder), 'local');
+      h.page.setStroke('hi-free', encodeStroke(hiFree), 'local');
+      h.syncIndex();
+      h.gesture([[{ x: 180, y: 100 }], [{ x: 180, y: 200 }]]);
+      expect(h.page.stroke('hi-under')).not.toBeNull();
+      expect(h.page.stroke('hi-free')).toBeNull();
+      expect(h.page.stroke('tape-t')).not.toBeNull();
+      h.dispose();
+    }
+
+    // P4 in both modes through real createEraser
+    for (const mode of ['stroke', 'precise'] as const) {
+      const h = await createRealEraserHarness({ mode, size: 24 });
+      const ink110 = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(110, 100, 240), {
+        ms: 1000,
+        counter: 0,
+      });
+      h.page.setStroke('ink-110', encodeStroke(ink110), 'local');
+      h.page.setStroke('tape-t', encodeStroke(tapeT), 'local');
+      h.syncIndex();
+      h.gesture([[{ x: 180, y: 116 }]]);
+      expect(h.page.stroke('ink-110')).not.toBeNull();
+      h.dispose();
+    }
+
+    // Remote covered strip appearing mid-gesture joins when candidates include it
+    {
+      const strokes = new Map<string, StrokeData>([['ink-x', inkX]]);
+      const session = createTapeShieldSession(
+        { strokeIds: () => [...strokes.keys()] },
+        (id) => strokes.get(id) ?? null,
+      );
+      // Batch 1: no tape yet
+      expect(session.filter(['ink-x'], [{ x: 180, y: 100 }], 6, 'stroke')).toEqual(['ink-x']);
+      // Remote tape arrives before batch 2
+      strokes.set('tape-remote', tapeT);
+      expect(
+        session.filter(['tape-remote', 'ink-x'], [{ x: 180, y: 100 }], 6, 'stroke'),
+      ).toEqual(['tape-remote']);
+    }
+  });
+
+  it('[fast-check] ruling 1 multi-batch session property over random strips, ink, highlighters, and batch splits', async () => {
+    const strokeSpecArb = fc.record({
+      kind: fc.constantFrom<'pen' | 'highlighter' | 'coveredTape' | 'revealedTape'>(
+        'pen',
+        'highlighter',
+        'coveredTape',
+        'revealedTape',
+      ),
+      y: fc.constantFrom(100, 110, 180),
+      ms: fc.integer({ min: 1000, max: 1004 }),
+      counter: fc.integer({ min: 0, max: 3 }),
+    });
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(strokeSpecArb, { minLength: 2, maxLength: 6 }),
+        fc.constantFrom<'stroke' | 'precise'>('stroke', 'precise'),
+        fc.constantFrom(100, 116, 180),
+        fc.integer({ min: 1, max: 3 }),
+        async (specs, mode, eraseY, batchCount) => {
+          const hWithTape = await createRealEraserHarness({ mode, size: 12 });
+          const hNoTape = await createRealEraserHarness({ mode, size: 12 });
+
+          const items = specs.map((spec, i) => {
+            const id = `k${String(i)}`;
+            const createdAt = { ms: spec.ms, counter: spec.counter };
+            const y = spec.kind === 'coveredTape' || spec.kind === 'revealedTape' ? 100 : spec.y;
+            let stroke: StrokeData;
+            if (spec.kind === 'pen') {
+              stroke = makeStroke(TOOL.ballpoint, '#191820FF', 2, horizontalLine(y, 80, 220, 20), createdAt);
+            } else if (spec.kind === 'highlighter') {
+              stroke = makeStroke(TOOL.highlighter, '#FACC1566', 16, horizontalLine(y, 80, 220, 20), createdAt);
+            } else if (spec.kind === 'coveredTape') {
+              stroke = makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100, 80, 220, 20), createdAt);
+            } else {
+              stroke = withTapeRevealed(
+                makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100, 80, 220, 20), createdAt),
+                true,
+              );
+            }
+            return { id, stroke, kind: spec.kind, y };
+          });
+
+          // Insert in reverse order so map order != createdAt order
+          for (const item of [...items].reverse()) {
+            const bytes = encodeStroke(item.stroke);
+            hWithTape.page.setStroke(item.id, bytes, 'local');
+            if (item.kind !== 'coveredTape' && item.kind !== 'revealedTape') {
+              hNoTape.page.setStroke(item.id, bytes, 'local');
+            }
+          }
+          hWithTape.syncIndex();
+          hNoTape.syncIndex();
+
+          const batches: Point[][] = [];
+          for (let b = 0; b < batchCount; b++) {
+            const x = 120 + b * 20;
+            batches.push([{ x, y: eraseY }]);
+          }
+          hWithTape.gesture(batches);
+          hNoTape.gesture(batches);
+
+          const coveredStrips = items.filter((it) => it.kind === 'coveredTape');
+          const coveredOutlines = coveredStrips.map((s) => outlineStroke(s.stroke));
+
+          for (const item of items) {
+            if (item.kind === 'coveredTape' || item.kind === 'revealedTape') continue;
+            const meetsCovered = item.y === 100 || item.y === 110;
+            const underCovered =
+              meetsCovered &&
+              coveredStrips.some(
+                (strip) =>
+                  item.kind === 'highlighter' ||
+                  compareStrokeOrder(item.id, item.stroke, strip.id, strip.stroke) < 0,
+              );
+
+            if (underCovered) {
+              if (mode === 'stroke') {
+                expect(hWithTape.page.stroke(item.id)).not.toBeNull();
+              } else {
+                // Every spine point inside a covered strip must stay on a surviving stroke
+                const surviving = hWithTape.page
+                  .strokeIds()
+                  .map((sid) => hWithTape.index.get(sid)?.data)
+                  .filter((s): s is StrokeData => s !== undefined && s.tool === item.stroke.tool);
+                const { x, y } = item.stroke.samples;
+                for (let i = 0; i < x.length; i++) {
+                  const pt = { x: x[i]!, y: y[i]! };
+                  const insideStrip = coveredOutlines.some((o) => strokeTouches(o, [pt], 0));
+                  if (!insideStrip) continue;
+                  const kept = surviving.some((s) => {
+                    for (let j = 0; j < s.samples.x.length; j++) {
+                      if (
+                        Math.abs((s.samples.x[j] ?? 0) - pt.x) < 1e-3 &&
+                        Math.abs((s.samples.y[j] ?? 0) - pt.y) < 1e-3
+                      ) {
+                        return true;
+                      }
+                    }
+                    return false;
+                  });
+                  expect(kept).toBe(true);
+                }
+              }
+            } else {
+              // Every other stroke ends exactly as it would with no tape
+              const withTapeExists = hWithTape.page.stroke(item.id) !== null;
+              const noTapeExists = hNoTape.page.stroke(item.id) !== null;
+              expect(withTapeExists).toBe(noTapeExists);
+            }
+          }
+
+          hWithTape.dispose();
+          hNoTape.dispose();
+        },
+      ),
+      { numRuns: 30, seed: 0xb303 },
+    );
   });
 });
