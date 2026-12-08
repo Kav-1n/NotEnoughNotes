@@ -376,25 +376,30 @@
   flex-wrap: wrap;
 }
 
-/* ToastPill */
+/* ToastPill — B8 (fix) */
 .toast {
   position: fixed;
-  inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
+  inset-block-end: calc(
+    max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) +
+      var(--size-touch-min) + var(--space-2)
+  );
+  inset-inline: var(--size-edge-band);
+  margin-inline: auto;
+  inline-size: max-content;
+  max-inline-size: min(440px, calc(100vw - (2 * var(--size-edge-band))));
+  box-sizing: border-box;
   z-index: var(--z-toast);
   min-height: var(--size-touch-min);
-  max-width: min(440px, calc(100vw - (2 * var(--size-edge-band))));
-  padding-block: var(--space-1);
+  padding-block: var(--space-1-5);
   padding-inline: var(--space-4);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-lg);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);
   border: var(--glass-border);
   box-shadow: var(--shadow-md);
   color: var(--text-primary);
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--space-2);
   font-size: var(--text-subhead-size);
@@ -404,9 +409,29 @@
 
 .toastInline {
   position: static;
-  transform: none;
   inset-block-end: auto;
-  inset-inline-start: auto;
+  inset-inline: auto;
+  margin-inline: 0;
+}
+
+/* B8 (fix) */
+.toastIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* B8 (fix) */
+.toastMessage {
+  min-inline-size: 0;
+  flex: 1 1 auto;
+  overflow-wrap: break-word;
+}
+
+/* B8 (fix) */
+.toastAction {
+  flex-shrink: 0;
 }
 
 .toastToneSuccess {
