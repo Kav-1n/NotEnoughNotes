@@ -1,5 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
-import { decodeStroke, encodeStroke, shapeSamples, SHAPE_KIND, TOOL, type StrokeData } from '@/ink';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import type * as Ink from '@/ink';
+import {
+  canRender,
+  decodeStroke,
+  encodeStroke,
+  shapeSamples,
+  SHAPE_KIND,
+  TOOL,
+  type StrokeData,
+} from '@/ink';
 import type { ItemRecord, PageAccessor } from '@/model';
 import type { PointerClaim, ToolPointer } from '../types';
 import type { Action, ActionContext } from '../actions/types';
@@ -20,6 +29,13 @@ function must<T>(v: T | null | undefined): T {
   if (v === null || v === undefined) throw new Error('expected a value');
   return v;
 }
+
+// Every tool the codec accepts is now renderable, so "cannot render" is simulated: the real predicate
+// except that pencil strokes (tool 5) are reported as unrenderable while a test asks for it.
+vi.mock('@/ink', async (importOriginal) => {
+  const actual = await importOriginal<typeof Ink>();
+  return { ...actual, canRender: vi.fn(actual.canRender) };
+});
 
 function stroke(i: number, tool: StrokeData['tool'] = TOOL.ballpoint): StrokeData {
   const f = must(transformMeasureFixture(i + 1).strokes[i]);
@@ -1082,6 +1098,12 @@ describe('ruling 10: canRender and strokesInRect', () => {
 
   it('skips strokes that fail canRender in every selection path', async () => {
     const t = setup();
+    const real = vi.mocked(canRender).getMockImplementation();
+    if (!real) throw new Error('canRender mock');
+    vi.mocked(canRender).mockImplementation((st) => st.tool !== TOOL.pencil && real(st));
+    onTestFinished(() => {
+      vi.mocked(canRender).mockImplementation(real);
+    });
     t.strokes.set('x', encodeStroke(stroke(5, TOOL.pencil)));
     const bad = must(decodeStroke(must(t.strokes.get('x'))).ok ? 'ok' : null);
     expect(bad).toBe('ok');
