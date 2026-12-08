@@ -153,12 +153,15 @@ build with `check:bundle` (initial JS 191.7 KB, editor 127.7 KB).
   - the grid at 1180×820 and 820×1180.
 
   Inspect them and list them in the note. Do not commit them.
-- `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh` while building. Then commit everything,
-  the note included, and run one full CI through the queue at that head:
-  `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5884 -r "$PWD" -c 'timeout 4500 npm run ci'`.
+- `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh` while building. At the end, after the
+  checks above and `npm run build:e2e`, commit everything, the note included, and run one targeted E2E ticket through
+  the queue (more than one spec file counts as heavy):
+  `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5884 -r "$PWD" -c 'timeout 2700 npx playwright
+  test e2e/b4-pages.spec.ts e2e/library-core.spec.ts e2e/editor-core.spec.ts e2e/b3-toolbar.spec.ts
+  --project=chromium-landscape --project=webkit-portrait --workers=2'` (one line).
+  - No full CI: the merge train that takes B4 is its merge CI.
   - The ticket runs on what is on disk when its slot opens, so edit nothing in the worktree while it waits or runs.
     Add the result to the note afterwards, in a docs-only commit.
-  - Known flakes: `shell.spec.ts:29`, `library-core.spec.ts:30` and `:348`, and `pwa-shell.spec.ts:424`. If only
-    these fail, run that spec alone, then `npm run ci -- --from 8`, and report both. WebKit `editor-core.spec.ts:7` is
-    not yours: report it and do not chase it.
+  - Known flakes: WebKit `library-core.spec.ts:30` and `:348`. If only these fail, run that test alone and report
+    both runs. WebKit `editor-core.spec.ts:7` is not yours: report it and do not chase it.
 - Commit on `Kav-1n/b4-pages`; no push. Report with `worker_done`.
