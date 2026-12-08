@@ -77,6 +77,15 @@ function diagnosticsSince(device: SimDevice, from: number, code: string): unknow
     .map((entry) => entry.detail);
 }
 
+/** `getMedia` requests (downloads) of any of `ids` since request number `from`. */
+function downloadsSince(sim: Simulator, from: number, ids: readonly string[]): number {
+  return sim.drive.requests
+    .slice(from)
+    .filter(
+      (entry) => entry.route === 'getMedia' && entry.fileId !== null && ids.includes(entry.fileId),
+    ).length;
+}
+
 /** Drive's 30-day trash expiry (or "Empty trash"): the matching trashed files are gone for good. */
 function expireDriveTrash(
   sim: Simulator,
@@ -375,6 +384,165 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
     } finally {
       await sim.dispose();
     }
+  });
+
+  describe('late files of a validly purged page go back to the trash on pull (B11-fix ruling 11)', () => {
+    /** One device with a notebook of two pages; the first one, with a stroke, is purged. */
+    async function purgedPage(sim: Simulator) {
+      await sim.settle();
+      const a = sim.device(0);
+      const { notebookId, pageId } = await createNotebook(a, 'Pages');
+      const otherPage = await addPage(a, notebookId);
+      await addStroke(a, pageId, 'p1');
+      await sim.converge();
+      await trashPage(a, notebookId, pageId);
+      await purgePage(sim, a, notebookId, pageId);
+      await sim.converge();
+      const files = syncFiles(sim, (props) => props.doc === pageDocId(pageId));
+      expect(files.length).toBeGreaterThan(0);
+      for (const file of files) {
+        expect(file.effectiveTrashed).toBe(true);
+      }
+      const [first] = files;
+      if (first === undefined) {
+        throw new Error('Expected a purged page file');
+      }
+      return { a, notebookId, pageId, otherPage, first };
+    }
+
+    /** The page stays purged on the device, its notebook and other page live on, no copy was made. */
+    async function expectStillPurged(
+      sim: Simulator,
+      device: SimDevice,
+      world: { notebookId: string; pageId: string; otherPage: string },
+    ): Promise<void> {
+      expect(await localDocIds(sim, device)).not.toContain(pageDocId(world.pageId));
+      expect(await readPages(device, world.notebookId)).toEqual([world.otherPage]);
+      const titles = await editLibrary(device, (library) =>
+        library.notebooks.list({ includeTrashed: true }).map((entry) => entry.title),
+      );
+      expect(titles).toEqual(['Pages']);
+    }
+
+    it('P4: a purged page file restored from Drive trash is trashed again, never downloaded', async () => {
+      const { sim } = await createSimHarness({ devices: 1, seed: 4111, prefix: 'purge-late-page' });
+      try {
+        const world = await purgedPage(sim);
+        // Someone restores one of the page's files from Drive's trash by hand.
+        sim.drive.adminTrash(sim.account.sub, world.first.id, false);
+        expect(sim.drive.file(sim.account.sub, world.first.id)?.effectiveTrashed).toBe(false);
+        const from = sim.drive.requests.length;
+        await sim.converge();
+        // The pull that sees it trashes it again without downloading it, as for notebooks.
+        expect(sim.drive.file(sim.account.sub, world.first.id)?.effectiveTrashed).toBe(true);
+        expect(downloadsSince(sim, from, [world.first.id])).toBe(0);
+        await expectStillPurged(sim, world.a, world);
+      } finally {
+        await sim.dispose();
+      }
+    });
+
+    it('a page file written offline after the purge is trashed by the pull that sees it; its writer keeps the stroke', async () => {
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 4112,
+        prefix: 'purge-late-page-two',
+      });
+      try {
+        await sim.settle();
+        const a = sim.device(0);
+        const b = sim.device(1);
+        const { notebookId, pageId } = await createNotebook(a, 'Pages');
+        const otherPage = await addPage(a, notebookId);
+        await addStroke(a, pageId, 'v1');
+        await sim.converge();
+
+        // a deletes the page forever; b has not pulled since and keeps writing on it.
+        await trashPage(a, notebookId, pageId);
+        await purgePage(sim, a, notebookId, pageId);
+        await sim.sync(0);
+        const purgedIds = new Set(
+          syncFiles(sim, (props) => props.doc === pageDocId(pageId)).map((file) => file.id),
+        );
+        expect(purgedIds.size).toBeGreaterThan(0);
+        expect((await pageEntryOf(b, notebookId, pageId))?.deletedAt).toBeUndefined();
+        await addStroke(b, pageId, 'b1');
+        // b's late log lands, its pull does not.
+        await pushThenDrop(sim, 1);
+        const late = syncFiles(sim, (props) => props.doc === pageDocId(pageId)).filter(
+          (file) => !purgedIds.has(file.id),
+        );
+        expect(late.length).toBeGreaterThan(0);
+        for (const file of late) {
+          expect(file.effectiveTrashed).toBe(false);
+        }
+
+        // a's pull trashes the late file without downloading it.
+        const from = sim.drive.requests.length;
+        await sim.sync(0);
+        for (const file of late) {
+          expect(sim.drive.file(sim.account.sub, file.id)?.effectiveTrashed).toBe(true);
+        }
+        expect(
+          downloadsSince(
+            sim,
+            from,
+            late.map((file) => file.id),
+          ),
+        ).toBe(0);
+        expect(await localDocIds(sim, a)).not.toContain(pageDocId(pageId));
+
+        // b comes back: the stroke it wrote after the purge is kept in a recovered copy everywhere.
+        b.online.setOnline(true);
+        await sim.converge();
+        for (const device of [a, b]) {
+          const strokes = await allStrokes(device);
+          expect(strokes.get('b1') ?? [], `b1 on device ${String(device.index)}`).toContainEqual(
+            strokeBytes('b1'),
+          );
+          expect(await readPages(device, notebookId)).toEqual([otherPage]);
+          expect(await reconstructionProblems(sim, device)).toEqual([]);
+        }
+        for (const file of late) {
+          expect(sim.drive.file(sim.account.sub, file.id)?.effectiveTrashed).toBe(true);
+        }
+        expect(await convergenceProblems(sim)).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
+
+    it('a purged page file that names no notebook reaches the doc; the sweep that purges it again trashes it', async () => {
+      const { sim } = await createSimHarness({
+        devices: 1,
+        seed: 4113,
+        prefix: 'purge-late-page-relist',
+      });
+      try {
+        const world = await purgedPage(sim);
+        // Another client copies a page file back without its `nb` property: the pull cannot tell
+        // which notebook it belongs to, so it applies it.
+        const { nb: _nb, ...appProperties } = world.first.appProperties;
+        const copyId = await sim.drain(
+          sim.drive.plant(sim.account.sub, {
+            name: world.first.name,
+            parents: world.first.parents,
+            appProperties,
+            content: world.first.content,
+          }),
+          'plant copy',
+        );
+        const from = sim.drive.requests.length;
+        await sim.converge();
+        expect(downloadsSince(sim, from, [copyId])).toBeGreaterThan(0);
+        // The sweep purged the page again, so it listed the page's files although it had handled
+        // the marker before.
+        expect(sim.drive.file(sim.account.sub, copyId)?.effectiveTrashed).toBe(true);
+        await expectStillPurged(sim, world.a, world);
+      } finally {
+        await sim.dispose();
+      }
+    });
   });
 
   describe('void markers are handled once per device and never cleared (B11-fix ruling 1)', () => {

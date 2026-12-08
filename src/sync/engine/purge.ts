@@ -45,7 +45,9 @@ import {
  *    ever clears the marker: it is the signal that makes every holder re-upload, so a device
  *    without the docs must not be able to erase it (a crash repeats steps, never skips them);
  * 4. the Drive files of every valid marker are trashed (never deleted), once per marker and again
- *    for late files seen in a full reconciliation listing;
+ *    for late files seen in a full reconciliation listing, or for a target this pass purged locally
+ *    again (a file the pull could not place reached its doc; B11-fix ruling 11). The pull trashes
+ *    the late files it sees of a purged notebook or page without reading them;
  * 5. after a full reconciliation, `nb:` docs with no library entry are re-linked as
  *    "Recovered notebook" (no notebook data is ever unreachable).
  */
@@ -402,6 +404,8 @@ async function handleVoidMarkers(
 
 interface TrashTarget {
   readonly key: string;
+  /** The id `reconcilePurges` reports when it purges the target here (notebook id or `pg:` id). */
+  readonly purgedId: string;
   readonly query: DriveQuery;
   readonly matches: (props: NenProps) => boolean;
 }
@@ -419,6 +423,7 @@ async function collectTrashTargets(ctx: Ctx, skipped: ReadonlySet<string>): Prom
         const id = entry.id;
         targets.push({
           key: `notebook:${id}:${hlcKey(entry.purgeOf)}`,
+          purgedId: id,
           query: Q.and(Q.appProp('nb', id), Q.trashed(false)),
           matches: (props) => props.nb === id || props.doc === `nb:${id}`,
         });
@@ -433,6 +438,7 @@ async function collectTrashTargets(ctx: Ctx, skipped: ReadonlySet<string>): Prom
       if (isPurgeValid(page) && !skipped.has(docId)) {
         targets.push({
           key: `page:${page.id}:${hlcKey(page.purgeOf)}`,
+          purgedId: docId,
           query: Q.and(Q.appProp('doc', docId), Q.trashed(false)),
           matches: (props) => props.doc === docId,
         });
@@ -446,6 +452,7 @@ async function trashValidMarkers(
   ctx: Ctx,
   skipped: ReadonlySet<string>,
   listing: readonly DriveFile[] | undefined,
+  purgedNow: ReadonlySet<string>,
 ): Promise<void> {
   const targets = await collectTrashTargets(ctx, skipped);
   if (targets.length === 0) {
@@ -459,7 +466,9 @@ async function trashValidMarkers(
     if (listing !== undefined) {
       // A full listing also catches late files uploaded after the marker was first handled.
       files = listing;
-    } else if (done[target.key] === true) {
+    } else if (done[target.key] === true && !purgedNow.has(target.purgedId)) {
+      // Handled, and nothing reached its docs since: a target purged here again had a file applied
+      // after that (one naming no notebook, B11-fix ruling 11), so its files are listed again.
       continue;
     } else {
       files = (await ctx.drive.list(target.query, { signal: ctx.signal })).value;
@@ -602,7 +611,12 @@ export async function runPurges(ctx: Ctx, options: PurgeRunOptions): Promise<voi
   // A newer `sync/vN` on Drive stops every Drive write (§3); the local half above still runs.
   if (ctx.folders.ids !== null && !ctx.updateRequired) {
     await handleVoidMarkers(ctx, result.voidMarkers);
-    await trashValidMarkers(ctx, new Set(result.skippedInUse), options.listing);
+    await trashValidMarkers(
+      ctx,
+      new Set(result.skippedInUse),
+      options.listing,
+      new Set(result.purged),
+    );
   }
   if (options.orphans) {
     await relinkOrphans(ctx);

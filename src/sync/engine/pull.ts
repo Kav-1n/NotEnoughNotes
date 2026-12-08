@@ -252,6 +252,47 @@ export function notebookOfCandidate(cand: Candidate): string | null {
   return parsed?.kind === 'pg' ? (cand.props.nb ?? null) : null;
 }
 
+/**
+ * Whether a page of a notebook is validly purged, read from the stored `nb:` doc once per notebook
+ * (B11-fix ruling 11). One reader serves one batch: every `nb:` file of a batch comes before its
+ * `pg:` files (`orderCandidates`), so a notebook is read after its last change in the batch.
+ */
+export type PurgedPages = (notebookId: string, pageId: string) => Promise<boolean>;
+
+export function purgedPages(ctx: Ctx): PurgedPages {
+  const byNotebook = new Map<string, ReadonlySet<string>>();
+  return async (notebookId, pageId) => {
+    let ids = byNotebook.get(notebookId);
+    if (ids === undefined) {
+      const pages = (await pageEntries(ctx, notebookId)) ?? [];
+      ids = new Set(pages.filter((page) => isPurgeValid(page)).map((page) => page.id));
+      byNotebook.set(notebookId, ids);
+    }
+    return ids.has(pageId);
+  };
+}
+
+/**
+ * A file of a validly purged notebook, or of a validly purged page of a live one (B11-fix ruling
+ * 11): it goes back to Drive's trash and is never downloaded (§10). A file that names no notebook
+ * is applied; the sweep that then purges its page again lists the page's files (`runPurges`).
+ */
+async function ofPurgedTarget(
+  cand: Candidate,
+  purged: ReadonlySet<string>,
+  pages: PurgedPages,
+): Promise<boolean> {
+  const nb = notebookOfCandidate(cand);
+  if (nb === null) {
+    return false;
+  }
+  if (purged.has(nb)) {
+    return true;
+  }
+  const parsed = parseDocId(cand.props.doc);
+  return parsed?.kind === 'pg' && (await pages(nb, parsed.id));
+}
+
 export type ApplyOutcome =
   'applied' | 'skipped' | 'already' | 'quarantined' | 'unsupported' | 'gone' | 'purged';
 
@@ -260,6 +301,7 @@ export async function applyCandidate(
   ctx: Ctx,
   cand: Candidate,
   purged: ReadonlySet<string>,
+  pages: PurgedPages = purgedPages(ctx),
 ): Promise<ApplyOutcome> {
   const { file, props } = cand;
   const docId = props.doc;
@@ -282,8 +324,7 @@ export async function applyCandidate(
     await recordUnsupported(ctx, docId, file.id, 'docId');
     return 'unsupported';
   }
-  const nb = notebookOfCandidate(cand);
-  if (nb !== null && purged.has(nb)) {
+  if (await ofPurgedTarget(cand, purged, pages)) {
     if (file.trashed !== true) {
       try {
         ctx.alive();
@@ -491,14 +532,16 @@ export async function applyAll(ctx: Ctx, list: readonly Candidate[]): Promise<Ap
   await noteUnapplied(ctx, notebookFiles);
   const before = await readLibraryView(ctx);
   // `lib` files come first (§6.6); a library change in this batch (a restore that voids a purge
-  // marker, §10) is seen before any notebook file is judged "late for a purged notebook".
+  // marker, §10) is seen before any notebook file is judged "late for a purged notebook". `nb:`
+  // files come before `pg:` files, so the same holds for pages (B11-fix ruling 11).
   let purged = before.purged;
+  const pages = purgedPages(ctx);
   let applied = 0;
   let libTouched = false;
   const touched = new Set<string>();
   ctx.setActivity('downloading', 0, ordered.length);
   for (const [index, cand] of ordered.entries()) {
-    const outcome = await applyCandidate(ctx, cand, purged);
+    const outcome = await applyCandidate(ctx, cand, purged, pages);
     if (outcome === 'applied') {
       applied++;
       const parsed = parseDocId(cand.props.doc);
