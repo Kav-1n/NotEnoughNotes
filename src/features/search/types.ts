@@ -101,6 +101,9 @@ export interface SearchClient {
   clearHandwriting(): Promise<void>;
   /** Fires after the index changed (pages re-indexed); find bars re-run their query. */
   subscribeIndex(listener: () => void): Unsubscribe;
+  /** True in the tab holding the Web Lock `'nen-index'` (R4): it persists the index and recognises handwriting. */
+  isHolder(): boolean;
+  subscribeHolder(listener: () => void): Unsubscribe;
   dispose(): void;
 }
 
