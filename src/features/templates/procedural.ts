@@ -492,8 +492,8 @@ export function renderProceduralTemplate(
       const slope = Math.tan(Math.PI / 6); // 1 / sqrt(3)
       const yStep = spacing; // vertical intercept step
       const spanY = baseW * slope;
-      // 30 deg lines: y(x) = b + slope * x
-      for (let b = -spanY; b <= h + spanY; b += yStep) {
+      // 30 deg lines: y(x) = b + slope * x (Minor 12: integer multiple of yStep so all 3 families share lattice points)
+      for (let b = -Math.ceil(spanY / yStep) * yStep; b <= h + spanY; b += yStep) {
         const seg = clipSegment(0, b, baseW, b + spanY, minX, minY, maxX, maxY);
         if (seg) {
           sink.strokeLine(

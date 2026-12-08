@@ -75,7 +75,78 @@ function hasTransparency(
   }
 }
 
-async function defaultReencodeImage(file: Blob): Promise<{
+const ALPHA_CAPABLE_MIMES = new Set([
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/heic',
+  'image/heif',
+]);
+
+async function sniffImageMime(file: Blob): Promise<string | null> {
+  try {
+    const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    if (
+      header.length >= 4 &&
+      header[0] === 0x89 &&
+      header[1] === 0x50 &&
+      header[2] === 0x4e &&
+      header[3] === 0x47
+    ) {
+      return 'image/png';
+    }
+    if (header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    if (
+      header.length >= 12 &&
+      header[0] === 0x52 &&
+      header[1] === 0x49 &&
+      header[2] === 0x46 &&
+      header[3] === 0x46 &&
+      header[8] === 0x57 &&
+      header[9] === 0x45 &&
+      header[10] === 0x42 &&
+      header[11] === 0x50
+    ) {
+      return 'image/webp';
+    }
+    if (
+      header.length >= 4 &&
+      header[0] === 0x47 &&
+      header[1] === 0x49 &&
+      header[2] === 0x46 &&
+      header[3] === 0x38
+    ) {
+      return 'image/gif';
+    }
+    if (
+      header.length >= 12 &&
+      header[4] === 0x66 &&
+      header[5] === 0x74 &&
+      header[6] === 0x79 &&
+      header[7] === 0x70
+    ) {
+      const brand = String.fromCharCode(
+        header[8] ?? 0,
+        header[9] ?? 0,
+        header[10] ?? 0,
+        header[11] ?? 0,
+      );
+      if (brand === 'heic' || brand === 'heix' || brand === 'mif1' || brand === 'hevc') {
+        return 'image/heic';
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function defaultReencodeImage(
+  file: Blob,
+  detectedMime: string,
+): Promise<{
   readonly blob: Blob;
   readonly mime: 'image/jpeg' | 'image/png';
   readonly naturalSize: PageSizePt;
@@ -100,13 +171,14 @@ async function defaultReencodeImage(file: Blob): Promise<{
     const scale = maxDim > MAX_CUSTOM_TEMPLATE_DIM_PX ? MAX_CUSTOM_TEMPLATE_DIM_PX / maxDim : 1;
     const outW = Math.max(1, Math.round(srcW * scale));
     const outH = Math.max(1, Math.round(srcH * scale));
+    const keepPng = ALPHA_CAPABLE_MIMES.has(detectedMime);
 
     if (typeof OffscreenCanvas !== 'undefined') {
       const canvas = new OffscreenCanvas(outW, outH);
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('2D context unavailable');
       ctx.drawImage(bitmap, 0, 0, outW, outH);
-      const transparent = hasTransparency(ctx, outW, outH);
+      const transparent = keepPng || hasTransparency(ctx, outW, outH);
       const mime: 'image/jpeg' | 'image/png' = transparent ? 'image/png' : 'image/jpeg';
       const blob = await canvas.convertToBlob(
         transparent ? { type: 'image/png' } : { type: 'image/jpeg', quality: 0.9 },
@@ -121,7 +193,7 @@ async function defaultReencodeImage(file: Blob): Promise<{
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('2D context unavailable');
       ctx.drawImage(bitmap, 0, 0, outW, outH);
-      const transparent = hasTransparency(ctx, outW, outH);
+      const transparent = keepPng || hasTransparency(ctx, outW, outH);
       const mime: 'image/jpeg' | 'image/png' = transparent ? 'image/png' : 'image/jpeg';
       const blob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
@@ -154,7 +226,10 @@ export async function importImageTemplate(
   if (file.size > MAX_CUSTOM_TEMPLATE_BYTES) {
     return { ok: false, errorKey: 'pages.customTemplateTooLarge' };
   }
-  const normalizedMime = file.type.toLowerCase().trim();
+  let normalizedMime = file.type.toLowerCase().trim();
+  if (normalizedMime.length === 0) {
+    normalizedMime = (await sniffImageMime(file)) ?? '';
+  }
   if (!ALLOWED_IMAGE_TEMPLATE_MIMES.has(normalizedMime)) {
     return { ok: false, errorKey: 'pages.customTemplateInvalidType' };
   }
@@ -165,7 +240,9 @@ export async function importImageTemplate(
     readonly naturalSize: PageSizePt;
   };
   try {
-    encoded = await (deps.reencode ? deps.reencode(file) : defaultReencodeImage(file));
+    encoded = await (deps.reencode
+      ? deps.reencode(file)
+      : defaultReencodeImage(file, normalizedMime));
   } catch {
     return { ok: false, errorKey: 'pages.customTemplateInvalidType' };
   }

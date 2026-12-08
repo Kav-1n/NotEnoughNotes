@@ -132,6 +132,7 @@ async function setupHarness(options?: { readonly readOnly?: boolean }) {
     scrollToPage: (id) => {
       currentId = id;
       scrolledTo.push(id);
+      for (const cb of pageListeners) cb();
     },
     invalidateBackground: () => undefined,
     itemEnv: () => null,
@@ -965,6 +966,105 @@ describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, m
       await toggleRightMargin(h.ctx, { docStore: h.services.docStore }, ctrl, h.p1.id);
       const updated = h.nb.pages.get(h.p1.id);
       expect(updated?.size.w).toBe(900); // 600 * 1.5, NOT 800 * 1.5 = 1200
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  it('Nit 27: importImageTemplate accepts empty file.type via PNG magic-byte sniffing', async () => {
+    const h = await setupHarness();
+    try {
+      const pngMagic = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const emptyTypeBlob = new Blob([pngMagic], { type: '' });
+      const res = await importImageTemplate(emptyTypeBlob, 'Sniffed PNG', {
+        blobStore: h.services.blobStore,
+        device: h.services.device,
+        ids: h.services.ids,
+        clock: h.services.clock,
+        reencode: () =>
+          Promise.resolve({
+            blob: new Blob([pngMagic], { type: 'image/png' }),
+            mime: 'image/png',
+            naturalSize: { w: 100, h: 100 },
+          }),
+      });
+      expect(res.ok).toBe(true);
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  it('Minor 8: Back pill clears after jump target is reached and page subsequently changes another way', async () => {
+    const h = await setupHarness();
+    try {
+      const p3 = h.nb.pages.create({}, 'local');
+      // Jump from p1 to p2 with recordReturn
+      await h.actions.invoke(
+        'page.goTo',
+        { screen: 'editor', source: 'menu' },
+        { pageId: h.p2.id, recordReturn: true },
+      );
+      expect(templatesStateOf(h.engine)?.getSnapshot().returnTarget?.pageId).toBe(h.p1.id);
+
+      // Navigate manually to p3 -> Back pill clears
+      h.ctx.pages.scrollToPage(p3.id);
+      expect(templatesStateOf(h.engine)?.getSnapshot().returnTarget).toBeNull();
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  it('Minor 15: runBlobGc keeps custom template blob referenced by a closed notebook', async () => {
+    const h = await setupHarness();
+    try {
+      const bytes = new Uint8Array([1, 2, 3, 4]);
+      const sha = await h.services.blobStore.put(
+        new Blob([bytes], { type: 'image/png' }),
+        'image/png',
+      );
+      applyPaperAndTemplate(h.ctx, {
+        scope: 'current',
+        pageId: h.p1.id,
+        template: {
+          kind: 'custom',
+          customId: 'c-closed',
+          name: 'Closed',
+          blob: sha,
+          mime: 'image/png',
+          bytes: bytes.byteLength,
+          sourceKind: 'image',
+          naturalSize: { w: 400, h: 600 },
+        },
+      });
+      // Register notebook in lib so blob GC scans it while closed
+      h.services.library.accessor.create(
+        { id: h.notebookId, title: 'Closed NB', folder: null, cover: { kind: 'page1' } },
+        'local',
+      );
+      // Flush and close notebook doc completely
+      await h.services.docStore.flush();
+      h.services.docStore.release(notebookDocId(h.notebookId));
+
+      // Advance clock > 24h past grace window and run GC with notebook closed
+      h.clock.advance(25 * 60 * 60 * 1000);
+      const timer = setInterval(() => {
+        h.frames.flushAll();
+      }, 5);
+      try {
+        await runBlobGc({
+          store: h.services.store,
+          docs: h.services.docStore,
+          scheduler: h.services.scheduler,
+          clock: h.clock,
+          pinned: () => h.services.blobPins.collect(),
+        });
+      } finally {
+        clearInterval(timer);
+      }
+      expect(await h.services.blobStore.has(sha)).toBe(true);
+
+      // Re-open so h.cleanup() releases cleanly
+      await h.services.docStore.open(notebookDocId(h.notebookId));
     } finally {
       await h.cleanup();
     }

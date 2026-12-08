@@ -330,7 +330,7 @@ const TEST_DEVICE_RULES: {
           seen.has(r.id) ||
           typeof r.name !== 'string' ||
           typeof r.blob !== 'string' ||
-          r.blob.length === 0 ||
+          !/^[0-9a-f]{64}$/i.test(r.blob) ||
           typeof r.mime !== 'string' ||
           typeof r.bytes !== 'number' ||
           !Number.isFinite(r.bytes) ||

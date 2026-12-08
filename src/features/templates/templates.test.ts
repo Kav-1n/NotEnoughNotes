@@ -501,3 +501,54 @@ describe('Ruling 6 (P22): custom template background waiting set, retry backoff,
     }
   });
 });
+
+describe('Minor 12 (P17): isometric 30° / 150° / 90° families share exact lattice intersections', () => {
+  it('places 30° lines at integer multiples of yStep so all three families meet at lattice points', () => {
+    const lines: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    const sink: TemplatePathSink = {
+      fillRect: () => undefined,
+      strokeLine: (x1, y1, x2, y2) => {
+        lines.push({ x1, y1, x2, y2 });
+      },
+      strokeRect: () => undefined,
+      fillCircle: () => undefined,
+    };
+    const w = 600;
+    const h = 800;
+    const spacing = LINE_SPACING_PT.college;
+    renderProceduralTemplate(
+      sink,
+      { size: { w, h }, paper: 'white' },
+      { kind: 'isometric', spacing: 'college' },
+    );
+
+    const dxVert = spacing * Math.cos(Math.PI / 6);
+    const slope = Math.tan(Math.PI / 6);
+    const verts = lines.filter((l) => Math.abs(l.x1 - l.x2) < 1e-6);
+    const pos30 = lines.filter(
+      (l) => Math.abs(l.x2 - l.x1) > 1 && (l.y2 - l.y1) / (l.x2 - l.x1) > 0,
+    );
+    const neg150 = lines.filter(
+      (l) => Math.abs(l.x2 - l.x1) > 1 && (l.y2 - l.y1) / (l.x2 - l.x1) < 0,
+    );
+
+    expect(verts.length).toBeGreaterThan(0);
+    expect(pos30.length).toBeGreaterThan(0);
+    expect(neg150.length).toBeGreaterThan(0);
+
+    const lx = 2 * dxVert;
+    const ly = 4 * spacing;
+    const hasVert = verts.some((l) => Math.abs(l.x1 - lx) < 1e-3);
+    const has30 = pos30.some((l) => {
+      const yAtLx = l.y1 + slope * (lx - l.x1);
+      return Math.abs(yAtLx - ly) < 1e-3;
+    });
+    const has150 = neg150.some((l) => {
+      const yAtLx = l.y1 - slope * (lx - l.x1);
+      return Math.abs(yAtLx - ly) < 1e-3;
+    });
+    expect(hasVert).toBe(true);
+    expect(has30).toBe(true);
+    expect(has150).toBe(true);
+  });
+});
