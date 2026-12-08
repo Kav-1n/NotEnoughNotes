@@ -175,7 +175,8 @@
 /* R1: while a card drag is active, let dragover/drop pass through the popover backdrop and compact sheet scrim
    to the canvas viewport, while the popover/sheet itself stays interactive so dropping back on it cancels. */
 :global(html[data-elements-dragging='true']) [aria-hidden='true']:has(+ .popover),
-:global(html[data-elements-dragging='true']) :has(> [data-sheet-detent] [data-testid='elements-body']) {
+:global(html[data-elements-dragging='true'])
+  :has(> [data-sheet-detent] [data-testid='elements-body']) {
   pointer-events: none;
 }
 

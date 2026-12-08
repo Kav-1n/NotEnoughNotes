@@ -483,18 +483,18 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     ).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Options for RO Test' }));
     expect(screen.queryByRole('menuitem', { name: 'Stamp' })).toBeNull();
-    expect(
-      (screen.getByRole('menuitem', { name: 'Rename…' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect((screen.getByRole('menuitem', { name: 'Rename…' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
     expect(
       (screen.getByRole('menuitem', { name: 'Move earlier' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(
       (screen.getByRole('menuitem', { name: 'Move later' }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect(
-      (screen.getByRole('menuitem', { name: 'Delete' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect((screen.getByRole('menuitem', { name: 'Delete' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
     unmount();
     closeElementsPopover();
 

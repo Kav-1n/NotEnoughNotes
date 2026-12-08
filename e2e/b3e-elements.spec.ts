@@ -177,8 +177,19 @@ test.describe('B3e — Elements (stickers)', () => {
     await invokeAction(page, 'history.redo');
     await expect.poll(() => strokeCount(page)).toBe(2);
 
-    // Delete element from Elements; Notebook B's stamped strokes stay intact
+    // Delete element from Elements -> press Undo on Delete toast to verify restore (N2), then delete again
     await openElementsFromToolbar(page);
+    await page.getByRole('button', { name: 'Options for Star Sticker', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    await expect(page.getByText('No elements yet')).toBeVisible();
+    const deleteUndoBtn = page
+      .getByTestId('nen-toast-pill')
+      .getByRole('button', { name: 'Undo', exact: true });
+    await expect(deleteUndoBtn).toBeVisible();
+    await deleteUndoBtn.click();
+    await expect(page.getByRole('button', { name: 'Star Sticker', exact: true })).toBeVisible();
+
+    // Delete again; Notebook B's stamped strokes stay intact
     await page.getByRole('button', { name: 'Options for Star Sticker', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
     await expect(page.getByText('No elements yet')).toBeVisible();
@@ -246,6 +257,67 @@ test.describe('B3e — Elements (stickers)', () => {
     expect(sel3.strokes).toBe(1);
   });
 
+  test('[INK-10] drags a card onto the page to stamp at drop point, and cancelled drag stamps nothing (R1)', async ({
+    page,
+  }, testInfo) => {
+    const nb = await openNotebook(page, 2);
+    const canvas = page.locator('.viewport canvas.tile.ink').first();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    // Draw one stroke and save it as Element 1
+    await drawPenStroke(page, canvas, [
+      { x: box.width * 0.2, y: box.height * 0.15 },
+      { x: box.width * 0.28, y: box.height * 0.2 },
+    ]);
+    await expect.poll(() => strokeCount(page)).toBe(1);
+    await invokeAction(page, 'edit.selectAll');
+    await invokeAction(page, 'selection.saveAsElement');
+    await expect.poll(() => getElementsCount(page)).toBe(1);
+
+    await openElementsFromToolbar(page);
+    const dialog = page.getByRole('dialog', { name: 'Elements' });
+    const card = dialog.getByRole('button', { name: 'Element 1', exact: true });
+    const cardBox = await card.boundingBox();
+    const dialogBox = await dialog.boundingBox();
+    expect(cardBox).not.toBeNull();
+    expect(dialogBox).not.toBeNull();
+    if (!cardBox || !dialogBox) return;
+
+    const startX = cardBox.x + cardBox.width / 2;
+    const startY = cardBox.y + cardBox.height / 2;
+
+    // 1. Cancelled drag: drag onto another spot inside the popover and release -> stamps nothing
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(dialogBox.x + 24, dialogBox.y + 24, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => strokeCount(page)).toBe(1);
+
+    // 2. Real mouse drag from card onto the open page canvas outside the popover -> stamps at drop point
+    const dropX = Math.min(dialogBox.x - 140, 460);
+    const dropY = 480;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX - 40, startY + 20, { steps: 4 });
+    await page.mouse.move(dropX, dropY, { steps: 10 });
+    await shot(page, testInfo, 'r1-drag-over');
+    await page.mouse.up();
+
+    await expect.poll(() => strokeCount(page)).toBe(2);
+    await expect(page.getByRole('dialog', { name: 'Elements' })).toHaveCount(0);
+    await shot(page, testInfo, 'r1-drag-dropped');
+
+    const sel = await getSelectionSnap(page);
+    expect(sel.pageId).toBe(nb.pageIds[0]);
+    expect(sel.strokes).toBe(1);
+    expect(sel.bounds).not.toBeNull();
+    if (sel.bounds) {
+      expect(sel.bounds.y).toBeGreaterThan(80);
+    }
+  });
+
   test('[INK-10] @layout geometry sweep, readable names, 44 pt targets, screenshots, and axe across states & widths', async ({
     page,
   }, testInfo) => {
@@ -268,12 +340,18 @@ test.describe('B3e — Elements (stickers)', () => {
     expect(box).not.toBeNull();
     if (!box) return;
 
-    // Draw a stroke and save 2 elements (default "Element 1" + long 80-char name)
+    // Draw a dense scribble covering the top-right corner so R2 options chip is visually tested
     const rx = box.width * 0.4;
     const ry = box.height * 0.35;
     await drawPenStroke(page, canvas, [
-      { x: rx - 30, y: ry - 20 },
-      { x: rx + 30, y: ry + 20 },
+      { x: rx - 40, y: ry - 30 },
+      { x: rx + 40, y: ry - 30 },
+      { x: rx - 40, y: ry - 10 },
+      { x: rx + 40, y: ry - 10 },
+      { x: rx - 40, y: ry + 10 },
+      { x: rx + 40, y: ry + 10 },
+      { x: rx - 40, y: ry + 30 },
+      { x: rx + 40, y: ry + 30 },
     ]);
     await expect.poll(() => strokeCount(page)).toBe(1);
     await invokeAction(page, 'edit.selectAll');
@@ -322,14 +400,12 @@ test.describe('B3e — Elements (stickers)', () => {
         await settleTransitions(page);
         await shot(page, testInfo, `${tag}-${scheme}`);
 
-        // Axe on 320 (Sheet), 1024, and 1366 (Popover) in both themes
-        if (w === 320 || w === 1024 || w === 1366) {
-          const axe = await new AxeBuilder({ page })
-            .include('[role="dialog"]')
-            .withTags([...NEN_AXE_TAGS])
-            .analyze();
-          expect(axe.violations).toEqual([]);
-        }
+        // Axe on 320 (Sheet), 507, 1024, and 1366 (Popover) in both themes (N7)
+        const axe = await new AxeBuilder({ page })
+          .include('[role="dialog"]')
+          .withTags([...NEN_AXE_TAGS])
+          .analyze();
+        expect(axe.violations).toEqual([]);
 
         // Issue 7: "Element 1" must show in full (no horizontal truncation)
         const nameEl = dialog.getByText('Element 1', { exact: true });

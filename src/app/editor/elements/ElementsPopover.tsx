@@ -202,19 +202,23 @@ export function ElementsPopover({
     };
   }, [ui.open, ui.renamingId]);
 
-  // R1: while dragging a card, mark the document root so the popover backdrop / sheet scrim lets
-  // pointer/drag events pass through to the canvas viewport while keeping the drag source mounted.
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    if (ui.draggingId !== null) {
-      document.documentElement.setAttribute('data-elements-dragging', 'true');
-    } else {
+  const dragBackdropRef = useRef<HTMLElement | null>(null);
+
+  const restoreDragBackdrop = (): void => {
+    if (dragBackdropRef.current !== null) {
+      dragBackdropRef.current.style.pointerEvents = '';
+      dragBackdropRef.current = null;
+    }
+    if (typeof document !== 'undefined') {
       document.documentElement.removeAttribute('data-elements-dragging');
     }
+  };
+
+  useEffect(() => {
     return () => {
-      document.documentElement.removeAttribute('data-elements-dragging');
+      restoreDragBackdrop();
     };
-  }, [ui.draggingId]);
+  }, []);
 
   if (!ui.open) {
     return null;
@@ -348,13 +352,28 @@ export function ElementsPopover({
     if (stampReadOnly) return;
     event.dataTransfer.setData(ELEMENT_DRAG_MIME, el.id);
     event.dataTransfer.effectAllowed = 'copy';
-    // Defer backdrop pass-through to the next frame so the browser starts the drag on the card first.
-    requestAnimationFrame(() => {
-      setElementsDraggingId(el.id);
-    });
+    setElementsDraggingId(el.id);
+    document.documentElement.setAttribute('data-elements-dragging', 'true');
+    // R1: synchronously let dragover/drop pass through the sibling popover backdrop (or parent
+    // sheet scrim) to the canvas viewport while keeping the dialog itself interactive so dropping
+    // back on the dialog cancels cleanly.
+    const dialog = event.currentTarget.closest<HTMLElement>('[role="dialog"]');
+    if (dialog !== null) {
+      const prev = dialog.previousElementSibling;
+      const backdrop =
+        prev instanceof HTMLElement && prev.getAttribute('aria-hidden') === 'true'
+          ? prev
+          : dialog.parentElement;
+      if (backdrop instanceof HTMLElement) {
+        backdrop.style.pointerEvents = 'none';
+        dialog.style.pointerEvents = 'auto';
+        dragBackdropRef.current = backdrop;
+      }
+    }
   };
 
   const handleCardDragEnd = (): void => {
+    restoreDragBackdrop();
     setElementsDraggingId(null);
   };
 
