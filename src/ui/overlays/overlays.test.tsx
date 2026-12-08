@@ -687,9 +687,13 @@ describe('Popover side (B3s-fix2 ruling 2)', () => {
     height: bottom - top,
   });
 
-  it("keeps 'auto' as it was: under the anchor, toward the non-writing side, with no cap", () => {
+  it("keeps 'auto' as it was: under the anchor, toward the non-writing side, with only the --popover-space cap", () => {
     const anchor = anchorAt(400, 444);
-    const before = { insetBlockStart: '452px', insetInlineStart: '224px' };
+    const before = {
+      insetBlockStart: '452px',
+      insetInlineStart: '224px',
+      '--popover-space': '344px',
+    };
     expect(computePopoverPosition(anchor, 'right', 1180, 820, 320)).toEqual(before);
     expect(computePopoverPosition(anchor, 'right', 1180, 820, 320, 'auto', 500)).toEqual(before);
     expect(computePopoverPosition(null, 'right', 1180, 820, 320, 'auto', 500)).toEqual(
