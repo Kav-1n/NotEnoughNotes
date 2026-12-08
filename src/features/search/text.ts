@@ -23,6 +23,13 @@ const RUN_RE = /[\p{Alphabetic}\p{Nd}\p{M}]+/gu;
 const DICTIONARY_RE =
   /[\p{Ideographic}\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\u3000-\u303f\u3190-\u319f\u3200-\u33ff\u{1f200}-\u{1f2ff}]/u;
 const MARKS_RE = /\p{M}+/gu;
+/**
+ * ICU reports a word that ends in joining punctuation followed by combining marks or format characters (`a_\u0301`,
+ * Hebrew `ו'\u0301`) as not word-like, although `a_` and `a_\u0301b` are words. A segment that ends in punctuation and
+ * such marks therefore still yields its letters, as the `RUN_RE` path gives them, so a stray mark never drops a word;
+ * punctuation alone yields no terms either way.
+ */
+const TRAILING_MARKS_RE = /[^\p{L}\p{N}\p{M}\p{Cf}][\p{M}\p{Cf}]+$/u;
 const FINAL_SIGMA_RE = /ς/gu;
 // eslint-disable-next-line no-control-regex -- ASCII range test, not a control-character match
 const NON_ASCII_RE = /[^\u0000-\u007f]/u;
@@ -106,7 +113,7 @@ function forEachWord(text: string, visit: WordVisitor): void {
   const seg = segmenter();
   if (seg !== null) {
     for (const part of seg.segment(text)) {
-      if (part.isWordLike === false) continue;
+      if (part.isWordLike === false && !TRAILING_MARKS_RE.test(part.segment)) continue;
       const terms = termsOf(part.segment);
       if (terms.length > 0 && !visit(part.index, part.index + part.segment.length, terms)) return;
     }

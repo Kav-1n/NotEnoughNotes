@@ -21,6 +21,14 @@ describe('processText', () => {
     expect(normalizeWord('Ångström')).toBe('angstrom');
   });
 
+  it('keeps the letters of a word that ends in punctuation and a stray combining mark', () => {
+    expect(processText('a_\u0947')).toEqual(['a']);
+    expect(processText('note_\u0301 two')).toEqual(['note', 'two']);
+    expect(processText("ו'\u200c")).toEqual(['ו']);
+    // The same on the Intl.Segmenter path, which text in a dictionary script takes.
+    expect(processText('東京 a_\u0301')).toEqual(['東京', 'a']);
+  });
+
   it('keeps numbers and splits punctuation', () => {
     expect(processText('Meeting 2026-12-08, room #4: agenda.')).toEqual([
       'meeting',
@@ -51,10 +59,14 @@ describe('processText', () => {
 
   it('splits text outside the dictionary scripts into the terms Intl.Segmenter gives (fast-check)', () => {
     const reference = new Intl.Segmenter(undefined, { granularity: 'word' });
+    // ICU reports a word that ends in joining punctuation followed by combining marks or format characters
+    // (`a_\u0301`, Hebrew `ו'\u200c`) as not word-like, although `a_` and `a_\u0301b` are words. B10 keeps the letters
+    // of such a word (`a`) rather than drop it over a stray mark, so the reference counts these segments as words too.
+    const icuTrailingMarks = /[^\p{L}\p{N}\p{M}\p{Cf}][\p{M}\p{Cf}]+$/u;
     const referenceTerms = (text: string): string[] => {
       const out: string[] = [];
       for (const part of reference.segment(text)) {
-        if (part.isWordLike === false) continue;
+        if (part.isWordLike === false && !icuTrailingMarks.test(part.segment)) continue;
         for (const match of normalizeWord(part.segment).matchAll(/[\p{L}\p{N}]+/gu)) {
           out.push(match[0]);
         }
