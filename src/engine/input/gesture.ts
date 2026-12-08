@@ -57,7 +57,13 @@ export type GestureEffect =
   /** The camera is released without a fling (rubber band springs back). */
   | { readonly kind: 'release' }
   /** Runs an action with `source: 'gesture'` at a client point. */
-  | { readonly kind: 'invoke'; readonly actionId: string; readonly point: Point };
+  | { readonly kind: 'invoke'; readonly actionId: string; readonly point: Point }
+  // region B12 (timer and installer effects)
+  /** Asks for one `tick` at `at` (router clock ms); a later `timer` replaces it and a non-finite `at` cancels it. */
+  | { readonly kind: 'timer'; readonly at: number }
+  /** Runs installer work (actions, announcements, camera snaps) in effect order; never touches router state. */
+  | { readonly kind: 'call'; readonly run: () => void };
+// endregion B12
 
 export interface GestureStep<S> {
   readonly state: S;
@@ -68,6 +74,15 @@ export interface GestureStep<S> {
 export interface GestureRecognizer<S = unknown> {
   initial(): S;
   step(state: S, input: GestureInput, config: GestureConfig): GestureStep<S>;
+  // region B12 (timer tick)
+  /** Runs once at the time of the last `timer` effect, with the touches still down. */
+  tick?(
+    state: S,
+    t: number,
+    contacts: readonly GestureContact[],
+    config: GestureConfig,
+  ): GestureStep<S>;
+  // endregion B12
 }
 
 /** One contact event as the palm shield sees it, before routing. */
@@ -96,6 +111,10 @@ export interface PalmHooks {
   reclassifyAsPalm(pointerId: number): void;
   /** Undoes camera pan and zoom driven by touches that began at or after `sinceT` (ADR-0006 §2 rule 4). */
   rollbackCamera(sinceT: number): void;
+  // region B12 (merged release)
+  /** Lets several held touches through at once, replaying their buffered events merged in one timestamp order. */
+  releaseAll?(pointerIds: readonly number[]): void;
+  // endregion B12
 }
 
 /** The palm shield hook (J4). `installGestures` (B12) creates it; without one every touch passes. */

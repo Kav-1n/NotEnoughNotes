@@ -494,6 +494,12 @@ export function createRouter(options: RouterOptions): Router {
         });
         return;
       case 'claimTool': {
+        // region B12 (a 1-finger draw stroke starts from its real down sample)
+        if (palm !== null) {
+          claimForDraw(effect.id, t);
+          return;
+        }
+        // endregion B12
         const c = contacts.get(effect.id);
         if (c?.route !== 'gesture') return;
         gestureContacts.delete(c.id);
@@ -514,6 +520,14 @@ export function createRouter(options: RouterOptions): Router {
         });
         return;
       }
+      // region B12 (timer and installer effects)
+      case 'timer':
+        scheduleGestureTimer(effect.at);
+        return;
+      case 'call':
+        safely('gesture effect', effect.run);
+        return;
+      // endregion B12
     }
   }
 
@@ -594,6 +608,9 @@ export function createRouter(options: RouterOptions): Router {
 
     if (e.pointerType === 'touch') {
       if (penDownCount > 0 || e.t < penBusyUntil) return c; // pen lockout
+      // region B12 (draw-mode handover, ADR-0006 §2 rule 8)
+      if (palm !== null && handover(c, e)) return c;
+      // endregion B12
       const others = [...contacts.values()].some(
         (o) => o !== c && o.type === 'touch' && o.route !== 'ignored',
       );
@@ -614,6 +631,9 @@ export function createRouter(options: RouterOptions): Router {
       c.route = 'gesture';
       tokens.acquire(c.id);
       gestureContacts.set(c.id, { id: c.id, x: e.x, y: e.y, t: e.t });
+      // region B12 (the down sample a 1-finger draw claim starts from)
+      drawDown = e;
+      // endregion B12
       stepGesture({ kind: 'down', id: c.id, t: e.t, contacts: gestureList() });
       return c;
     }
@@ -916,6 +936,11 @@ export function createRouter(options: RouterOptions): Router {
           rollbackCamera(sinceT) {
             host.camera.rollback(sinceT);
           },
+          // region B12 (merged release)
+          releaseAll(pointerIds) {
+            releaseHeld(pointerIds);
+          },
+          // endregion B12
         });
 
   // --- DOM wiring --------------------------------------------------------------------------------------------
@@ -1065,6 +1090,9 @@ export function createRouter(options: RouterOptions): Router {
   const touchGuard = (e: Event): void => {
     const te = e as TouchEvent;
     if (te.touches.length === 1 && inFocusedEditable(e.target)) return;
+    // region B12 (three fingers go to iPadOS while a canvas text box is edited, ADR-0006 §3)
+    if (palm !== null && te.touches.length >= 3 && textBoxFocused()) return;
+    // endregion B12
     if (e.cancelable) e.preventDefault();
   };
   listenAny('touchstart', touchGuard, { passive: false });
@@ -1130,6 +1158,137 @@ export function createRouter(options: RouterOptions): Router {
   );
 
   // region B12 (router hook points: palm handover, 1-finger modes, hover preview)
+  /** The recogniser's pending `timer` effect: one at a time, a later one replaces it. */
+  let gestureTimer: TimerCancel | null = null;
+  /** The touch down being stepped, so a draw claim keeps its pressure and coalesced samples. */
+  let drawDown: RawPointerEvent | null = null;
+
+  /**
+   * `claimTool` while the shield is installed: the contact becomes a tool stroke that starts from its down sample
+   * (pressure, coalesced points) when nothing moved since, else from its last position. Off a page it is ignored.
+   */
+  function claimForDraw(id: number, t: number): void {
+    const down = drawDown;
+    drawDown = null;
+    const c = contacts.get(id);
+    if (c?.route !== 'gesture') return;
+    gestureContacts.delete(c.id);
+    const tool = c.pageId === '' ? null : host.tool();
+    if (tool === null) {
+      c.route = 'ignored';
+      tokens.release(c.id);
+      return;
+    }
+    c.route = 'tool';
+    c.tool = tool;
+    // Keeps the token the gesture contact holds (a second acquire is a no-op).
+    tokens.acquire(c.id);
+    const p =
+      down !== null &&
+      down.pointerId === c.id &&
+      down.t === c.lastT &&
+      down.x === c.lastX &&
+      down.y === c.lastY
+        ? pointerOf(c, down, true)
+        : endPointer(c, t);
+    c.last = p;
+    safely('pointer down', () => {
+      tool.onPointerDown(p);
+    });
+  }
+
+  function scheduleGestureTimer(at: number): void {
+    gestureTimer?.();
+    gestureTimer = null;
+    if (destroyed || !Number.isFinite(at) || recognizer.tick === undefined) return;
+    gestureTimer = scheduleClockTimer(clock, Math.max(0, at - host.now()), onGestureTimer);
+  }
+
+  function onGestureTimer(): void {
+    gestureTimer = null;
+    if (destroyed || recognizer.tick === undefined) return;
+    const t = host.now();
+    const result = recognizer.tick(gestureState, t, gestureList(), host.config());
+    gestureState = result.state;
+    for (const effect of result.effects) applyEffect(effect, t);
+  }
+
+  listeners.push(() => {
+    gestureTimer?.();
+    gestureTimer = null;
+  });
+
+  /**
+   * Draw-mode handover (ADR-0006 §2 rule 8): while exactly one other touch draws (`tool`) or holds a selection claim,
+   * a second finger within `handoverMs` of its down cancels that provisional stroke or claim (reason `palm`) and both
+   * fingers start a 2-finger gesture; a later second finger is ignored until the first lifts. `true` when the down was
+   * handled here.
+   */
+  function handover(c: Contact, e: RawPointerEvent): boolean {
+    let first: Contact | null = null;
+    for (const o of contacts.values()) {
+      if (o === c || o.type !== 'touch' || o.route === 'ignored') continue;
+      if (first !== null) return false;
+      first = o;
+    }
+    if (first === null || (first.route !== 'tool' && first.route !== 'claim')) return false;
+    if (e.t - first.startT > host.config().handoverMs) return true;
+    const tgt = target(first);
+    const p = endPointer(first, e.t);
+    first.route = 'gesture';
+    first.tool = null;
+    first.claim = null;
+    if (tgt !== null)
+      safely('palm cancel', () => {
+        tgt.onPointerCancel(p, 'palm');
+      });
+    // The first finger keeps its token; it enters the gesture at its start point and time (tap slop and arrival).
+    gestureContacts.set(first.id, {
+      id: first.id,
+      x: first.startX,
+      y: first.startY,
+      t: first.startT,
+    });
+    c.route = 'gesture';
+    tokens.acquire(c.id);
+    gestureContacts.set(c.id, { id: c.id, x: e.x, y: e.y, t: e.t });
+    stepGesture({ kind: 'down', id: c.id, t: e.t, contacts: gestureList() });
+    // The provisional stroke's travel counts against the tap slop, and a pan starts from here (no camera jump).
+    if (first.lastX !== first.startX || first.lastY !== first.startY) {
+      gestureContacts.set(first.id, {
+        id: first.id,
+        x: first.lastX,
+        y: first.lastY,
+        t: first.lastT,
+      });
+      stepGesture({ kind: 'move', t: e.t, contacts: gestureList() });
+    }
+    return true;
+  }
+
+  /** Replays several held touches merged in one timestamp order (fingers that land together stay together). */
+  function releaseHeld(pointerIds: readonly number[]): void {
+    const buffered: RawPointerEvent[] = [];
+    for (const id of pointerIds) {
+      const c = contacts.get(id);
+      if (c?.route !== 'held' || c.held === null) continue;
+      buffered.push(...c.held);
+      tokens.release(id);
+      untrack(id);
+    }
+    buffered.sort((a, b) => a.t - b.t);
+    for (const e of buffered) handle(e, true);
+  }
+
+  /** A canvas text box has focus (any target). */
+  function textBoxFocused(): boolean {
+    const active = viewport.ownerDocument.activeElement;
+    return (
+      active?.getAttribute('contenteditable') === 'true' &&
+      viewport.contains(active) &&
+      active.closest('.text-layer') !== null
+    );
+  }
   // endregion B12
 
   function endAll(): void {
