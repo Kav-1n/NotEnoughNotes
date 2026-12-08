@@ -74,6 +74,8 @@ function titleForTool(toolId: string): string {
   if (toolId === 'highlighter') return t('toolOptions.highlighterTitle');
   if (toolId === 'eraser') return t('toolOptions.eraserTitle');
   if (toolId === 'shape') return t('toolOptions.shapesTitle');
+  // B3x: tape options title
+  if (toolId === 'tape') return t('editor.toolTape');
   return t('editor.toolOptions');
 }
 
@@ -133,6 +135,7 @@ export function ToolOptionsPopover({
     { value: 'fineliner' as const, label: t('editor.toolFineliner'), icon: 'pen' as const },
     // region B3x
     // B3x named exception 2: fourth Pen Type segment (Pencil) goes here.
+    { value: 'pencil' as const, label: t('editor.toolPencil'), icon: 'pencil-line' as const },
     // endregion B3x
   ];
 
@@ -155,6 +158,7 @@ export function ToolOptionsPopover({
                 value={penType}
                 onChange={onPenTypeChange}
                 options={penTypeOptions}
+                {...(compact ? { className: styles.penTypeCompact } : {})}
               />
               {snapshot.usbcPressureSeen && (
                 <p className={styles.caption}>{t('toolOptions.usbcPressure')}</p>

@@ -262,6 +262,9 @@ export const DEVICE_KEY_SPECS = {
   // endregion B14
   // region B3x
   // B3x: tape.lassoFilter, zoomBox.magnification, zoomBox.autoAdvance
+  'tape.lassoFilter': booleanSpec(true),
+  'zoomBox.magnification': clampedNumberSpec(2.5, 1.5, 4),
+  'zoomBox.autoAdvance': booleanSpec(true),
   // endregion B3x
   // region B7
   // B7: PDF / export device-only state

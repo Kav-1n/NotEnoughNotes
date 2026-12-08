@@ -132,6 +132,9 @@ export interface TestDeviceSettingValueMap {
   // endregion B14
   // region B3x
   // B3x: tape.lassoFilter, zoomBox.magnification, zoomBox.autoAdvance
+  readonly 'tape.lassoFilter': boolean;
+  readonly 'zoomBox.magnification': number;
+  readonly 'zoomBox.autoAdvance': boolean;
   // endregion B3x
   // region B7
   // B7: PDF / export device-only state
@@ -396,6 +399,13 @@ const TEST_DEVICE_RULES: {
   },
   // endregion B14
   // region B3x
+  'tape.lassoFilter': testBoolRule(true),
+  'zoomBox.magnification': {
+    defaultValue: 2.5,
+    parse: (raw: unknown): number =>
+      typeof raw === 'number' && Number.isFinite(raw) ? Math.min(4, Math.max(1.5, raw)) : 2.5,
+  },
+  'zoomBox.autoAdvance': testBoolRule(true),
   // endregion B3x
   // region B7
   // endregion B7

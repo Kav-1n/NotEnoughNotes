@@ -13,6 +13,7 @@ export const PEN_TOOL_IDS = [
   'fountain',
   'fineliner',
   // region B3x
+  'pencil',
   // endregion B3x
 ] as const satisfies readonly PenToolId[];
 
@@ -26,6 +27,9 @@ export function isPenToolId(id: string): id is PenToolId {
 /** Obsidian `ink.pen.obsidian` (`#191820FF`) and Sunbeam Yellow (`#FCE87AFF`); pinned in `prefs.test.ts`. */
 export const DEFAULT_PEN_COLOR = '#191820FF';
 export const DEFAULT_HIGHLIGHTER_COLOR = '#FCE87AFF';
+// B3x: Graphite `ink.pen.graphite` (`#544F66FF`) for Pencil; Lavender `ink.pen.lavender` (`#7151B8FF`) for Study Tape.
+export const DEFAULT_PENCIL_COLOR = '#544F66FF';
+export const DEFAULT_TAPE_COLOR = '#7151B8FF';
 
 export const DEFAULT_PEN_STYLE: StrokeStyle = Object.freeze({
   color: DEFAULT_PEN_COLOR,
@@ -43,6 +47,23 @@ export const DEFAULT_HIGHLIGHTER_STYLE: StrokeStyle = Object.freeze({
   nibAngle: 'auto',
 });
 
+// B3x: Pencil defaults to Graphite 2 pt, stabiliser 0 (ruling X3); Study Tape defaults to Lavender 24 pt, opaque.
+export const DEFAULT_PENCIL_STYLE: StrokeStyle = Object.freeze({
+  color: DEFAULT_PENCIL_COLOR,
+  width: 2,
+  stabiliser: 0,
+  dashed: false,
+  nibAngle: 'auto',
+});
+
+export const DEFAULT_TAPE_STYLE: StrokeStyle = Object.freeze({
+  color: DEFAULT_TAPE_COLOR,
+  width: 24,
+  stabiliser: 0,
+  dashed: false,
+  nibAngle: 'auto',
+});
+
 export const DEFAULT_TOOL_STYLES: Readonly<Record<string, StrokeStyle>> = Object.freeze({
   ballpoint: DEFAULT_PEN_STYLE,
   fountain: DEFAULT_PEN_STYLE,
@@ -50,6 +71,8 @@ export const DEFAULT_TOOL_STYLES: Readonly<Record<string, StrokeStyle>> = Object
   highlighter: DEFAULT_HIGHLIGHTER_STYLE,
   shape: DEFAULT_PEN_STYLE,
   // region B3x
+  pencil: DEFAULT_PENCIL_STYLE,
+  tape: DEFAULT_TAPE_STYLE,
   // endregion B3x
 });
 
@@ -61,6 +84,10 @@ export const HIGHLIGHTER_WIDTH_RANGE = Object.freeze({ min: 6, max: 36 } as cons
 
 export const ERASER_QUICK_SIZES = Object.freeze([12, 24, 40] as const);
 export const ERASER_SIZE_RANGE = Object.freeze({ min: 6, max: 48 } as const);
+
+// B3x: Study Tape width range (8–48 pt) and quick widths (16, 24, 36 pt) for masking lines and blocks of notes.
+export const TAPE_QUICK_WIDTHS = Object.freeze([16, 24, 36] as const);
+export const TAPE_WIDTH_RANGE = Object.freeze({ min: 8, max: 48 } as const);
 
 export const DEFAULT_ERASER_OPTIONS: EraserOptions = Object.freeze({
   mode: 'stroke',
@@ -122,7 +149,10 @@ function parseStrokeStyle(
 }
 
 function widthRangeForTool(toolId: string): { readonly min: number; readonly max: number } {
-  return toolId === 'highlighter' ? HIGHLIGHTER_WIDTH_RANGE : PEN_WIDTH_RANGE;
+  if (toolId === 'highlighter') return HIGHLIGHTER_WIDTH_RANGE;
+  // B3x: tape width range
+  if (toolId === 'tape') return TAPE_WIDTH_RANGE;
+  return PEN_WIDTH_RANGE;
 }
 
 /**

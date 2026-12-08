@@ -12,6 +12,7 @@ import {
   createOutlineBuilder,
   encodeStroke,
   isValidAudio,
+  maxFootprintRadius,
   outlineStroke,
   shapeSamples,
   sliceStroke,
@@ -40,6 +41,8 @@ import { DEFAULT_PEN_STYLE } from './prefs';
 export const BALLPOINT_ID = 'ballpoint';
 export const FOUNTAIN_ID = 'fountain';
 export const FINELINER_ID = 'fineliner';
+// B3x: named exception 1 — Pencil tool id
+export const PENCIL_ID = 'pencil';
 
 /** Obsidian `ink.pen.obsidian` (tokens.md §2.2), 2 pt (03-tool-options §2.1), stabiliser 0. */
 export const BALLPOINT_DEFAULT_STYLE: StrokeStyle = DEFAULT_PEN_STYLE;
@@ -300,11 +303,20 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         const style = ctx.settings.style(id);
         hover.render(o, ctx.settings.hoverPreview?.() ?? true, {
           kind: 'nib',
-          diameterPt: style.width,
+          // B3x: pencil hover footprint via maxFootprintRadius
+          diameterPt:
+            code === TOOL.pencil ? maxFootprintRadius({ tool: code, style }) * 2 : style.width,
           color: style.color,
         });
       },
-      cursor: () => ({ css: 'crosshair', hoverRadiusPt: ctx.settings.style(id).width / 2 }),
+      cursor: () => {
+        const style = ctx.settings.style(id);
+        return {
+          css: 'crosshair',
+          hoverRadiusPt:
+            code === TOOL.pencil ? maxFootprintRadius({ tool: code, style }) : style.width / 2,
+        };
+      },
       deactivate() {
         for (const c of contacts.values()) c.hold?.cancel();
         contacts.clear();
@@ -317,3 +329,5 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
 
 export const createFountain: ToolFactory = createPenTool(FOUNTAIN_ID, TOOL.fountain);
 export const createFineliner: ToolFactory = createPenTool(FINELINER_ID, TOOL.fineliner);
+// B3x: named exception 1 — Pencil tool factory
+export const createPencil: ToolFactory = createPenTool(PENCIL_ID, TOOL.pencil);

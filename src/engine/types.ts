@@ -304,7 +304,7 @@ export interface ToolSettingsSnapshot {
 }
 
 // region B3 (tool settings & device state types; kept inline so types.ts stays free of ./tools imports)
-export type PenToolId = 'ballpoint' | 'fountain' | 'fineliner';
+export type PenToolId = 'ballpoint' | 'fountain' | 'fineliner' | 'pencil'; // B3x: pencil
 export type EraserMode = 'stroke' | 'precise';
 
 export interface EraserOptions {
@@ -604,6 +604,17 @@ export interface EngineStrings {
   readonly panHold?: string;
   // endregion B12
   // region B3x
+  readonly pencil?: string;
+  readonly tape?: string;
+  readonly tapeToggle?: string;
+  readonly tapeRevealAll?: string;
+  readonly tapeHideAll?: string;
+  readonly tapeRevealed?: string;
+  readonly tapeHidden?: string;
+  readonly zoomBox?: string;
+  readonly zoomBoxNewLine?: string;
+  readonly zoomBoxBack?: string;
+  readonly zoomBoxAdvance?: string;
   // endregion B3x
   // region B7
   // endregion B7
@@ -656,6 +667,15 @@ export interface DeviceSettings {
   }): void;
   // endregion B3s
   // region B3x
+  /** Lasso Study Tape filter (B3x item 7); optional so fixtures need not supply it (default true). */
+  readonly tapeLassoFilter?: boolean;
+  setTapeLassoFilter?(enabled: boolean): void;
+  /** Zoom Box magnification (B3x item 10); optional so fixtures need not supply it. */
+  readonly zoomBoxMagnification?: number;
+  setZoomBoxMagnification?(magnification: number): void;
+  /** Zoom Box auto-advance (B3x item 10); optional so fixtures need not supply it (default true). */
+  readonly zoomBoxAutoAdvance?: boolean;
+  setZoomBoxAutoAdvance?(enabled: boolean): void;
   // endregion B3x
   // region B7
   // endregion B7
