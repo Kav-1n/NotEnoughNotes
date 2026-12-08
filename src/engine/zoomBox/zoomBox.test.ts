@@ -183,6 +183,13 @@ describe('[INK-8] Zoom Box pure frame maths', () => {
     // Return at bottom of page 1 wraps to top of page 2
     const nl2 = stepFrameNewLine(pages, 0, { x: 200, y: 592, w: 300, h: 200 }, 0);
     expect(nl2).toEqual({ pageId: 'p2', xPt: 0, topPt: 0 });
+
+    // Round-2 bug: frame sitting a device-pixel snap (0.2 pt) below maxY still wraps to page 2,
+    // and a frame sitting 0.2 pt above top of page 2 still wraps to bottom of page 1 on Previous line
+    const nlSnapped = stepFrameNewLine(pages, 0, { x: 200, y: 591.8, w: 300, h: 200 }, 0);
+    expect(nlSnapped).toEqual({ pageId: 'p2', xPt: 0, topPt: 0 });
+    const plSnapped = stepFramePreviousLine(pages, 1, { x: 200, y: 0.2, w: 300, h: 200 }, 0);
+    expect(plSnapped).toEqual({ pageId: 'p1', xPt: 0, topPt: 592 });
   });
 
   it('detects right auto-advance zone and clamps overview taps', () => {

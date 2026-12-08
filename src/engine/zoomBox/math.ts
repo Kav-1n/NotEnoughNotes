@@ -34,6 +34,14 @@ export const ZOOM_BOX_ADVANCE_STEP_FRACTION = 0.55;
 /** Default line-start x offset in page pt when wrapping with Return / New line. */
 export const ZOOM_BOX_LINE_START_X_PT = 0;
 
+/**
+ * Page-edge wrap tolerance (pt) for `stepFrameNewLine` (`atBottom`) and `stepFramePreviousLine`
+ * (`atTop`). `camera.restore` snaps `y` to integer device pixels (up to `0.5 / (zoom * dpr)` pt,
+ * ~0.14–0.33 pt at Zoom Box magnifications), so a 1 pt tolerance ensures a frame snapped just
+ * inside a page edge still wraps cleanly to the next or previous page.
+ */
+const PAGE_EDGE_SNAP_TOLERANCE_PT = 1;
+
 export interface Size2D {
   readonly w: number;
   readonly h: number;
@@ -136,7 +144,7 @@ export function stepFrameNewLine(
   }
   const stepH = Math.max(1, frame.h);
   const maxY = Math.max(0, cur.h - frame.h);
-  const atBottom = frame.y >= maxY - 1e-3;
+  const atBottom = frame.y >= maxY - PAGE_EDGE_SNAP_TOLERANCE_PT;
   if (!atBottom) {
     const xPt = clamp(lineStartX, 0, Math.max(0, cur.w - frame.w));
     const topPt = clamp(frame.y + stepH, 0, maxY);
@@ -171,7 +179,7 @@ export function stepFramePreviousLine(
   }
   const stepH = Math.max(1, frame.h);
   const maxY = Math.max(0, cur.h - frame.h);
-  const atTop = frame.y <= 1e-3;
+  const atTop = frame.y <= PAGE_EDGE_SNAP_TOLERANCE_PT;
   if (!atTop) {
     const xPt = clamp(lineStartX, 0, Math.max(0, cur.w - frame.w));
     const topPt = clamp(frame.y - stepH, 0, maxY);
