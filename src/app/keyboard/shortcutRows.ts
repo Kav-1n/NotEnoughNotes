@@ -254,14 +254,16 @@ export interface GestureSection {
   readonly note?: string;
 }
 
-const PENCIL_ACTION_KEY: Readonly<Record<PencilAction, StringKeyWithoutParams>> = Object.freeze({
-  system: 'settings.pencilSystem',
-  eraserToggle: 'settings.pencilEraserToggle',
-  previousTool: 'settings.pencilPreviousTool',
-  colorPalette: 'settings.pencilColorPalette',
-  radialPalette: 'settings.radialPalette',
-  off: 'settings.optOff',
-});
+/** The label of each Pencil double-tap and squeeze action (overlay rows and `PencilActionRows`). */
+export const PENCIL_ACTION_KEY: Readonly<Record<PencilAction, StringKeyWithoutParams>> =
+  Object.freeze({
+    system: 'settings.pencilSystem',
+    eraserToggle: 'settings.pencilEraserToggle',
+    previousTool: 'settings.pencilPreviousTool',
+    colorPalette: 'settings.pencilColorPalette',
+    radialPalette: 'settings.radialPalette',
+    off: 'settings.optOff',
+  });
 
 function row(id: string, gesture: string, action: string | null): GestureRow {
   return { id, gesture, action: action ?? t('settings.optOff'), off: action === null };

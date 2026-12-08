@@ -784,20 +784,30 @@ export const en = {
   'settings.holdDelayLabel': 'Hold delay',
   // src: docs/design/screens/11-settings.md §2.3
   'settings.longPressLabel': '1-finger long-press',
+  // src: docs/design/mockups/settings.html (Gestures pane, 1-finger long-press row)
+  'settings.longPressSub': 'Ignored automatically while Apple Pencil is writing',
   // src: docs/design/screens/11-settings.md §2.3
   'settings.longPressContext': 'Context menu',
   // src: docs/design/screens/11-settings.md §2.3; docs/adr/0006-input-gestures-platform-bridge.md §4
   'settings.radialPalette': 'Radial palette',
   // src: docs/design/screens/11-settings.md §2.3
   'settings.scribbleEraseLabel': 'Scribble to erase',
+  // src: docs/design/mockups/settings.html (Gestures pane, Scribble-to-erase row)
+  'settings.scribbleEraseSub': 'Scratch back and forth over strokes with any pen',
   // src: docs/design/screens/11-settings.md §2.3
   'settings.holdSnapLabel': 'Draw & hold shape snap',
+  // src: docs/design/mockups/settings.html (Gestures pane, Draw & hold shape snap row)
+  'settings.holdSnapSub': 'Pause briefly at stroke end to snap lines, circles, and polygons',
   // src: docs/design/screens/11-settings.md §2.3 ("hold delay selector")
   'settings.snapDelayLabel': 'Shape hold delay',
   // src: docs/design/screens/11-settings.md §2.3
   'settings.pinchSnapLabel': 'Fast pinch-in fits width',
   // src: docs/design/screens/11-settings.md §2.3
   'settings.tap4FocusLabel': '4-finger stationary tap for Focus mode',
+  // src: docs/design/mockups/settings.html (Gestures pane, 4-finger tap row; "(default Off)" dropped)
+  'settings.tap4FocusSub': 'Stationary tap only — never interferes with iPadOS swipes',
+  // src: no design copy; V1 (announced after Reset gestures to defaults)
+  'settings.resetDone': 'Gestures reset to defaults',
   // src: docs/adr/0006-input-gestures-platform-bridge.md §10 (Test Pad)
   'settings.showTouchDetails': 'Show touch details',
   // src: docs/adr/0006-input-gestures-platform-bridge.md §8, §10
