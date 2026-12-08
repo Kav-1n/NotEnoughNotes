@@ -576,7 +576,9 @@ describe('Ruling 8 #2: background.ts retry timer invalidates and draws after blo
     const invalidated: string[] = [];
     const bg = createTemplateBackgroundFactory({
       blobStore: {
-        get: vi.fn((sha: string) => Promise.resolve(sha === blobSha && blobAvailable ? fakeBlob : null)),
+        get: vi.fn((sha: string) =>
+          Promise.resolve(sha === blobSha && blobAvailable ? fakeBlob : null),
+        ),
       } as unknown as Parameters<typeof createTemplateBackgroundFactory>[0]['blobStore'],
       now: () => Date.now(),
       retryBaseMs: 1000,
@@ -584,6 +586,7 @@ describe('Ruling 8 #2: background.ts retry timer invalidates and draws after blo
       invalidate: (pageId) => {
         if (pageId) invalidated.push(pageId);
       },
+      paperVar: () => '',
     });
 
     try {

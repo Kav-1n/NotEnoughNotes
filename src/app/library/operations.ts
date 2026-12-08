@@ -71,16 +71,18 @@ export async function createNotebook(
       readonly mime?: unknown;
       readonly bytes?: unknown;
     };
-    const hasMime = typeof tplRec.mime === 'string' && tplRec.mime.length > 0;
-    const hasBytes =
-      typeof tplRec.bytes === 'number' && Number.isFinite(tplRec.bytes) && tplRec.bytes >= 0;
-    if (hasMime && hasBytes) {
+    const mimeStr = typeof tplRec.mime === 'string' && tplRec.mime.length > 0 ? tplRec.mime : null;
+    const bytesNum =
+      typeof tplRec.bytes === 'number' && Number.isFinite(tplRec.bytes) && tplRec.bytes >= 0
+        ? tplRec.bytes
+        : null;
+    if (mimeStr !== null && bytesNum !== null) {
       const exists = await services.blobStore.has(tplRec.blob);
       if (exists) {
         customAsset = {
           sha256: tplRec.blob,
-          mime: tplRec.mime as string,
-          bytes: tplRec.bytes as number,
+          mime: mimeStr,
+          bytes: bytesNum,
         };
       } else {
         effectiveDefaults = { ...input.defaults, template: { kind: 'lined' } };
@@ -91,8 +93,8 @@ export async function createNotebook(
       if (stored) {
         customAsset = {
           sha256: tplRec.blob,
-          mime: hasMime ? (tplRec.mime as string) : stored.type || 'image/png',
-          bytes: hasBytes ? (tplRec.bytes as number) : stored.size,
+          mime: mimeStr ?? (stored.type || 'image/png'),
+          bytes: bytesNum ?? stored.size,
         };
       } else {
         effectiveDefaults = { ...input.defaults, template: { kind: 'lined' } };

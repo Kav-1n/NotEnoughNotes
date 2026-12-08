@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type DragEvent,
   type JSX,
   type KeyboardEvent,
@@ -313,10 +312,7 @@ export function PageNavigator({
   const overscanRows = 2;
   const totalSlots = pages.length + (statusSnap.readOnly ? 0 : 1);
   const totalRows = Math.max(1, Math.ceil(totalSlots / cols));
-  const firstVisibleRow = Math.max(
-    0,
-    Math.min(totalRows - 1, Math.floor(scrollTop / rowHeight)),
-  );
+  const firstVisibleRow = Math.max(0, Math.min(totalRows - 1, Math.floor(scrollTop / rowHeight)));
   const visibleRowCount = Math.max(1, Math.ceil(viewportHeight / rowHeight));
   const startRow = Math.max(0, firstVisibleRow - overscanRows);
   const endRow = Math.min(totalRows - 1, firstVisibleRow + visibleRowCount + overscanRows);
@@ -336,16 +332,19 @@ export function PageNavigator({
   }>({ modeKey, firstVisiblePage: 0, wasFocusedInList: false });
 
   // Track latest firstVisiblePage for the current mode so a switch knows where the user was.
-  if (lastViewRef.current.modeKey === modeKey) {
-    lastViewRef.current.firstVisiblePage = Math.max(
-      0,
-      Math.min(Math.max(0, pages.length - 1), firstVisibleRow * cols),
-    );
-    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
-    lastViewRef.current.wasFocusedInList = Boolean(
-      activeEl && gridListRef.current?.contains(activeEl),
-    );
-  }
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (lastViewRef.current.modeKey === modeKey) {
+      lastViewRef.current.firstVisiblePage = Math.max(
+        0,
+        Math.min(Math.max(0, pages.length - 1), firstVisibleRow * cols),
+      );
+      const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+      lastViewRef.current.wasFocusedInList = Boolean(
+        activeEl && gridListRef.current?.contains(activeEl),
+      );
+    }
+  }, [open, modeKey, firstVisibleRow, cols, pages.length]);
 
   const focusPageIndex = useCallback(
     (targetIdx: number): void => {

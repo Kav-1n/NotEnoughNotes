@@ -929,6 +929,7 @@ describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, m
       clock: h.services.clock,
       onToast: (opts) => {
         if (opts.action) undoState.run = opts.action.run;
+        return () => undefined;
       },
     });
     try {
@@ -1118,7 +1119,7 @@ describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, m
 
       const moveDown = h.actions.get('page.moveDown');
       expect(moveDown).toBeDefined();
-      expect(moveDown?.enabled?.({ screen: 'editor', source: 'menu' })).toBe(true);
+      expect(moveDown?.enabled({ screen: 'editor', source: 'menu' })).toBe(true);
 
       await h.actions.invoke(
         'page.moveDown',
@@ -1191,7 +1192,7 @@ describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, m
     try {
       applyPaperAndTemplate(h.ctx, {
         scope: 'default',
-        paper: 'cream',
+        paper: 'ivory',
       });
       expect(dismissed).toBe(0);
       expect(undoFn).not.toBeNull();

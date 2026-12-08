@@ -18,7 +18,9 @@ function extractStaticImports(source: string): string[] {
 describe('Ruling 7: compose.ts imports only @/features/templates/boot from templates', () => {
   it('never imports editor-side templates modules in compose.ts', () => {
     expect(
-      extractStaticImports("import '@/features/templates/thumbnails';\nexport { a } from '@/features/templates/index';"),
+      extractStaticImports(
+        "import '@/features/templates/thumbnails';\nexport { a } from '@/features/templates/index';",
+      ),
     ).toEqual(['@/features/templates/thumbnails', '@/features/templates/index']);
     const imports = extractStaticImports(composeSource);
     const templateImports = imports.filter((s) => s.startsWith('@/features/templates'));

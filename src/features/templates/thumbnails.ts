@@ -5,7 +5,7 @@ import type { PageBackground, PageBackgroundRegistry, TileView } from '@/engine'
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { Unsubscribe } from '@/lib/pure/geometry';
-import type { FrameDeadline, Scheduler } from '@/lib/scheduler';
+import type { Deadline, Scheduler } from '@/lib/scheduler';
 import { sha256Hex } from '@/lib/sha256';
 import {
   notebookDocId,
@@ -354,7 +354,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
    */
   const runSyncInThumbLane = <T>(
     label: string,
-    fn: (deadline: FrameDeadline) => T,
+    fn: (deadline: Deadline) => T,
   ): Promise<{ readonly value: T } | null> => {
     if (destroyed) return Promise.resolve(null);
     return new Promise<{ readonly value: T } | null>((resolve, reject) => {
@@ -620,8 +620,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     let strokeIdx = 0;
     const penStrokes: ReturnType<typeof inkMod.decodeStroke>[] = [];
     const hlStrokes: ReturnType<typeof inkMod.decodeStroke>[] = [];
-    let aborted = false;
-    let sawPending = false;
+    const renderState = { aborted: false, sawPending: false };
 
     try {
       // 2. Resumable drawing task inside the `thumbnails` lane (Ruling 3).
@@ -632,7 +631,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
             label: `thumbs.render:${page.id}`,
             run(deadline) {
               if (isDestroyed() || (pageGenerations.get(page.id) ?? 0) !== startGen) {
-                aborted = true;
+                renderState.aborted = true;
                 resolve();
                 return false;
               }
@@ -653,7 +652,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
                   };
                   const status = pdfBg.render(ctx, page, view);
                   if (status === 'pending') {
-                    sawPending = true;
+                    renderState.sawPending = true;
                     ctx.restore();
                     resolve();
                     return false;
@@ -784,7 +783,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       for (const img of imageItems) img.bitmap.close();
     }
 
-    if (aborted || sawPending || isDestroyed()) {
+    if (renderState.aborted || renderState.sawPending || isDestroyed()) {
       return null;
     }
 
@@ -1115,7 +1114,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         } finally {
           deps.docStore.release(nbDocId);
         }
-        if (firstPage && !isDestroyed()) {
+        if (!isDestroyed()) {
           await revalidatePage(firstPage);
         }
       })();

@@ -23,9 +23,10 @@ function extractStaticImports(source: string): string[] {
 
 describe('Ruling 7: boot.ts stays free of editor-side templates modules', () => {
   it('boot.ts has no static runtime imports of editor-side templates modules', () => {
-    expect(
-      extractStaticImports("import './thumbnails';\nexport { foo } from './index';"),
-    ).toEqual(['./thumbnails', './index']);
+    expect(extractStaticImports("import './thumbnails';\nexport { foo } from './index';")).toEqual([
+      './thumbnails',
+      './index',
+    ]);
     const imports = extractStaticImports(bootSource);
     const forbidden = [
       './index',
