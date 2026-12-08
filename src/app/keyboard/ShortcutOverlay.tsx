@@ -13,6 +13,9 @@ import { Icon } from '@/ui/icons';
 import { useOverlayBehavior } from '@/ui/overlays';
 import { Button, IconButton, KbdKeycap, SearchField, SegmentedControl } from '@/ui/primitives';
 import { t } from '@/ui/strings';
+// The overlay's rows are editor-catalogue keys (`// region B12` of src/ui/strings/editor.ts). This lazy chunk also
+// opens over the Library, so it registers that catalogue itself (idempotent; P1, scripts/catalogue-guards.test.ts).
+import '@/ui/strings/registerEditor';
 import { type AppServices, useServices } from '../services';
 import { formatShortcut } from './format';
 import styles from './ShortcutOverlay.module.css';

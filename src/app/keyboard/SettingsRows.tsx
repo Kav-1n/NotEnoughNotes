@@ -39,11 +39,11 @@ import {
   HOLD_DELAY_RANGE,
   PALM_SLIDERS,
   type PalmSlider,
+  PENCIL_ACTION_KEY,
   resetGestureDefaults,
   SNAP_DELAY_RANGE,
 } from './settingsRows';
 import styles from './SettingsRows.module.css';
-import { PENCIL_ACTION_KEY } from './shortcutRows';
 import type { TestPadSession } from './testPad';
 import { useDeviceSetting, useGestureSettings, usePencilPrefs } from './useLiveSettings';
 
