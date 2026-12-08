@@ -2,7 +2,7 @@
 
 Every runtime library, self-hosted font family, and icon set shipped by NotEnoughNotes uses a permissive open-source licence on the ADR-0007 §8 allowlist (`MIT`, `ISC`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `0BSD`, `CC0-1.0`, `Unlicense`, `BlueOak-1.0.0`, `OFL-1.1`, `Python-2.0`, `Zlib`), verified automatically in `npm run check:deps`.
 
-Opt-in handwriting recognition model weights (`Xenova/trocr-small-handwritten`, MIT) will be added here and in `scripts/models.lock.json` by task B10. Vendored `perfect-freehand` (1.2.3, MIT) was adapted into `src/ink/freehand/` by task B1a (see §4).
+Opt-in handwriting recognition model weights (`Xenova/trocr-small-handwritten`, MIT) and the ONNX Runtime Wasm files they run on are listed in §5 and pinned, with a SHA-256 per file, in `scripts/models.lock.json` (task B10). Vendored `perfect-freehand` (1.2.3, MIT) was adapted into `src/ink/freehand/` by task B1a (see §4).
 
 ---
 
@@ -72,3 +72,14 @@ Source code copied into this repository and modified. Each file keeps the upstre
 |---|---|---|---|---|
 | `perfect-freehand` (Stephen Ruiz; Copyright (c) 2021 Stephen Ruiz Ltd) | `1.2.3` (gitHead `f56f097e0e211fffa1601b93883e4d9f9dccf122`) | MIT | https://github.com/steveruizok/perfect-freehand | `src/ink/freehand/outline.ts` (stroke outline geometry, adapted from `getStrokeOutlinePoints.ts`, `constants.ts` and `vec.ts`; not an npm dependency) |
 | fdlibm `k_sin.c` / `k_cos.c` (Sun Microsystems; Copyright (C) 1993 by Sun Microsystems, Inc.), as kept in FreeBSD `lib/msun` | FreeBSD commit `0dd5a5603e7a33d976f8e6015620bbc79839c609` for both files (verified by the B1a reviewer through the GitHub commits API on 2026-12-07; the kernels are unchanged fdlibm 1993 code) | SunPro (fdlibm notice: "Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.") | https://github.com/freebsd/freebsd-src/blob/main/lib/msun/src/k_sin.c, https://github.com/freebsd/freebsd-src/blob/main/lib/msun/src/k_cos.c | `src/ink/detmath.ts` (deterministic sine and cosine; Sun's notice kept verbatim at the top). Changes: ported to TypeScript; the tail argument `y` is always 0, so its terms are dropped; Cody–Waite two-constant reduction by π/2 instead of `__ieee754_rem_pio2`; new quadrant dispatch (`detSin`, `detCos`) |
+
+---
+
+## 5. Opt-in Model Files (downloaded on request from our own origin, never bundled or precached)
+
+None of these files is in git, in the JS bundles or in the service-worker precache. `npm run fetch:models` places them in `public/` from the pinned sources below (checking every SHA-256 against `scripts/models.lock.json`), and the app downloads them only after the user opts in (Settings → Handwriting recognition, or the search banner). Remove deletes them from the device.
+
+| Asset | Version | Licence | Source URL | Where Used |
+|---|---|---|---|---|
+| **TrOCR-small-handwritten**, ONNX export `Xenova/trocr-small-handwritten` of Microsoft's `microsoft/trocr-small-handwritten` (Li et al., "TrOCR", arXiv:2109.10282; fine-tuned by Microsoft on the IAM Handwriting Database, of which we ship no data) | Hugging Face revision `02bea33ca09a70e2e2d91140a7e6e1a729606a5b`: `onnx/encoder_model_quantized.onnx` (23,082,942 B), `onnx/decoder_model_merged_quantized.onnx` (40,527,613 B), `tokenizer.json`, `config.json`, `generation_config.json`, `preprocessor_config.json` | MIT | https://huggingface.co/Xenova/trocr-small-handwritten · https://huggingface.co/microsoft/trocr-small-handwritten · https://github.com/microsoft/unilm/tree/master/trocr | `src/features/recognition/` and the `recognition` worker (on-device English handwriting recognition for search and Convert to Text); served from `<base>models/trocr-small-handwritten/<revision>/` in parts of at most 20,000,000 B |
+| **ONNX Runtime Web** Wasm binary and its glue module (`ort-wasm-simd-threaded.wasm`, 14,848,852 B; `ort-wasm-simd-threaded.mjs`, 24,738 B), copied from the installed `onnxruntime-web` package (see §1) | `1.31.1` | MIT | https://github.com/microsoft/onnxruntime | The `recognition` worker's inference runtime; served from `<base>ort/1.31.1/` and loaded only after opt-in |
