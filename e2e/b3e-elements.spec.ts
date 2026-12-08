@@ -16,7 +16,14 @@ interface NenBridge {
       }): Promise<{ notebookId: string; pageIds: readonly string[] }>;
       readonly services?: {
         readonly actions?: {
-          invoke(id: string, ctx: { screen: string; source: string }): Promise<boolean>;
+          invoke(
+            id: string,
+            ctx: {
+              screen: string;
+              source: string;
+              point?: { readonly x: number; readonly y: number };
+            },
+          ): Promise<boolean>;
         };
       };
     };
@@ -24,8 +31,15 @@ interface NenBridge {
       strokeIds(): string[];
       snapshot(topic: 'selection'): {
         readonly empty: boolean;
+        readonly pageId: string | null;
         readonly strokeIds: readonly string[];
         readonly itemIds: readonly string[];
+        readonly bounds: {
+          readonly x: number;
+          readonly y: number;
+          readonly w: number;
+          readonly h: number;
+        } | null;
       };
     };
     readonly elements?: {
@@ -42,22 +56,33 @@ async function openElementsFromToolbar(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'Elements' })).toBeVisible();
 }
 
-async function invokeAction(page: Page, id: string): Promise<boolean> {
-  return page.evaluate(async (actionId) => {
-    const actions = (globalThis as unknown as NenBridge).__nen?.services?.services?.actions;
-    if (!actions) return false;
-    return actions.invoke(actionId, { screen: 'editor', source: 'toolbar' });
-  }, id);
+async function invokeAction(
+  page: Page,
+  id: string,
+  opts?: { source?: string; point?: { readonly x: number; readonly y: number } },
+): Promise<boolean> {
+  return page.evaluate(
+    async ({ actionId, source, point }) => {
+      const actions = (globalThis as unknown as NenBridge).__nen?.services?.services?.actions;
+      if (!actions) return false;
+      return actions.invoke(actionId, {
+        screen: 'editor',
+        source,
+        ...(point ? { point } : {}),
+      });
+    },
+    { actionId: id, source: opts?.source ?? 'toolbar', point: opts?.point },
+  );
 }
 
-async function getSelectionCounts(
-  page: Page,
-): Promise<{ readonly strokes: number; readonly items: number }> {
+async function getSelectionSnap(page: Page) {
   return page.evaluate(() => {
     const sel = (globalThis as unknown as NenBridge).__nen?.editor?.snapshot('selection');
     return {
+      pageId: sel?.pageId ?? null,
       strokes: sel?.strokeIds.length ?? 0,
       items: sel?.itemIds.length ?? 0,
+      bounds: sel?.bounds ?? null,
     };
   });
 }
@@ -67,7 +92,7 @@ async function getElementsCount(page: Page): Promise<number> {
 }
 
 test.describe('B3e — Elements (stickers)', () => {
-  test('[INK-10] save lassoed ink skipping text box, rename via toast, stamp in another notebook, undo/redo, delete, and persist across reload', async ({
+  test('[INK-10] save lassoed ink skipping text box, rename via toast, stamp in another notebook, undo/redo, delete+undo, and persist across reload', async ({
     page,
   }) => {
     await openNotebook(page, 1);
@@ -95,11 +120,11 @@ test.describe('B3e — Elements (stickers)', () => {
     await page.getByRole('button', { name: 'Text box', exact: true }).click();
     await page.mouse.click(box.x + rx + 80, box.y + ry);
     await page.keyboard.type('Skip me');
-    // Exit text editing by switching to Lasso and selecting all
+    // Switch to Lasso and select all
     await page.getByRole('button', { name: 'Lasso', exact: true }).click();
     await invokeAction(page, 'edit.selectAll');
 
-    await expect.poll(async () => (await getSelectionCounts(page)).strokes).toBe(2);
+    await expect.poll(async () => (await getSelectionSnap(page)).strokes).toBe(2);
 
     // Tap "Add to Elements" on SelectionActionBar
     const addBtn = page.getByRole('button', { name: 'Add to Elements', exact: true });
@@ -111,7 +136,7 @@ test.describe('B3e — Elements (stickers)', () => {
     const toast = page.getByTestId('nen-toast-pill');
     const toastRenameBtn = toast.getByRole('button', { name: 'Rename', exact: true });
     await expect(toastRenameBtn).toBeVisible();
-    await expect(toast).toContainText(/text boxes and images were skipped/i);
+    await expect(toast).toContainText(/other items were skipped/i);
 
     // Click Rename on toast -> opens Elements popover with inline rename input focused
     await toastRenameBtn.click();
@@ -144,7 +169,7 @@ test.describe('B3e — Elements (stickers)', () => {
 
     // Stamped strokes appear and are selected
     await expect.poll(() => strokeCount(page)).toBe(2);
-    await expect.poll(async () => (await getSelectionCounts(page)).strokes).toBe(2);
+    await expect.poll(async () => (await getSelectionSnap(page)).strokes).toBe(2);
 
     // Single Undo removes the entire stamp; single Redo restores it
     await invokeAction(page, 'history.undo');
@@ -171,17 +196,81 @@ test.describe('B3e — Elements (stickers)', () => {
     await expect.poll(() => getElementsCount(page)).toBe(1);
   });
 
-  test('[INK-10] @layout geometry sweep, light/dark screenshots, and axe audit', async ({
+  test('[INK-10] stamps at visible viewport centre from toolbar, on page 2 after scrolling, and at context-menu point (Issue 1)', async ({
+    page,
+  }) => {
+    const nb = await openNotebook(page, 2);
+    const canvas = page.locator('.viewport canvas.tile.ink').first();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    // Draw one stroke and save it as Element 1
+    await drawPenStroke(page, canvas, [
+      { x: box.width * 0.25, y: box.height * 0.2 },
+      { x: box.width * 0.35, y: box.height * 0.25 },
+    ]);
+    await expect.poll(() => strokeCount(page)).toBe(1);
+    await invokeAction(page, 'edit.selectAll');
+    await invokeAction(page, 'selection.saveAsElement');
+    await expect.poll(() => getElementsCount(page)).toBe(1);
+
+    // 1. Toolbar route at scroll 0: must land near viewport centre, NOT under top-right More button
+    await openElementsFromToolbar(page);
+    await page.getByRole('button', { name: 'Element 1', exact: true }).click();
+    await expect.poll(() => strokeCount(page)).toBe(2);
+
+    const selBox = page.locator('[data-testid="selection-box"], [aria-label="Selection"]').first();
+    const sel1 = await getSelectionSnap(page);
+    expect(sel1.pageId).toBe(nb.pageIds[0]);
+    expect(sel1.bounds).not.toBeNull();
+    // Verify the stamp did not land in the top-right toolbar corner (y > 80 pt)
+    if (sel1.bounds) {
+      expect(sel1.bounds.y).toBeGreaterThan(80);
+    }
+    void selBox;
+
+    // 2. Scroll to page 2 and stamp via toolbar: must land on page 2
+    await invokeAction(page, 'page.next');
+    await settleTransitions(page);
+    await openElementsFromToolbar(page);
+    await page.getByRole('button', { name: 'Element 1', exact: true }).click();
+    await expect.poll(async () => (await getSelectionSnap(page)).pageId).toBe(nb.pageIds[1]);
+
+    // 3. Context-menu route at an explicit point on page 2: honours menu point
+    const menuPt = { x: 320, y: 360 };
+    await invokeAction(page, 'menu.context', { source: 'menu', point: menuPt });
+    await page.getByRole('menuitem', { name: 'Elements', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Elements' })).toBeVisible();
+    await page.getByRole('button', { name: 'Element 1', exact: true }).click();
+    const sel3 = await getSelectionSnap(page);
+    expect(sel3.pageId).toBe(nb.pageIds[1]);
+    expect(sel3.strokes).toBe(1);
+  });
+
+  test('[INK-10] @layout geometry sweep, readable names, 44 pt targets, screenshots, and axe across states & widths', async ({
     page,
   }, testInfo) => {
     await openNotebook(page, 1);
+
+    // 1. Axe audit on empty state first
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await setColorScheme(page, 'light');
+    await openElementsFromToolbar(page);
+    await expect(page.getByText('No elements yet')).toBeVisible();
+    const emptyAxe = await new AxeBuilder({ page })
+      .include('[role="dialog"][aria-label="Elements"]')
+      .withTags([...NEN_AXE_TAGS])
+      .analyze();
+    expect(emptyAxe.violations).toEqual([]);
+    await page.getByRole('button', { name: 'Close Elements', exact: true }).click();
 
     const canvas = page.locator('.viewport canvas.tile.ink').first();
     const box = await canvas.boundingBox();
     expect(box).not.toBeNull();
     if (!box) return;
 
-    // Draw a stroke and save two elements so the grid is populated
+    // Draw a stroke and save 2 elements (default "Element 1" + long 80-char name)
     const rx = box.width * 0.4;
     const ry = box.height * 0.35;
     await drawPenStroke(page, canvas, [
@@ -194,49 +283,91 @@ test.describe('B3e — Elements (stickers)', () => {
     await invokeAction(page, 'selection.saveAsElement');
     await expect.poll(() => getElementsCount(page)).toBe(2);
 
-    // Light & dark screenshots + axe audit on Popover (1180x820)
-    await page.setViewportSize({ width: 1180, height: 820 });
-    await setColorScheme(page, 'light');
+    // Rename Element 2 to an 80-character name and run axe on card menu + inline rename input
     await openElementsFromToolbar(page);
-    await settleTransitions(page);
-    await shot(page, testInfo, 'popover-light');
+    await page.getByRole('button', { name: 'Options for Element 2', exact: true }).click();
+    const menuAxe = await new AxeBuilder({ page })
+      .include('[role="menu"]')
+      .withTags([...NEN_AXE_TAGS])
+      .analyze();
+    expect(menuAxe.violations).toEqual([]);
 
-    const lightAxe = await new AxeBuilder({ page })
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
+    const renameInput = page.getByRole('textbox', { name: 'Rename Element' });
+    await expect(renameInput).toBeVisible();
+    const renameAxe = await new AxeBuilder({ page })
       .include('[role="dialog"][aria-label="Elements"]')
       .withTags([...NEN_AXE_TAGS])
       .analyze();
-    expect(lightAxe.violations).toEqual([]);
+    expect(renameAxe.violations).toEqual([]);
 
-    await setColorScheme(page, 'dark');
-    await settleTransitions(page);
-    await shot(page, testInfo, 'popover-dark');
+    const longName = 'LongElementName_'.repeat(5); // 80 chars
+    await renameInput.fill(longName);
+    await renameInput.press('Enter');
+    await expect(page.getByRole('button', { name: longName, exact: true })).toBeVisible();
 
-    const darkAxe = await new AxeBuilder({ page })
-      .include('[role="dialog"][aria-label="Elements"]')
-      .withTags([...NEN_AXE_TAGS])
-      .analyze();
-    expect(darkAxe.violations).toEqual([]);
+    // 2. Check screenshots, axe, and readable "Element 1" at 320, 507, 1024, 1366 pt (light & dark)
+    const inspectWidths = [
+      { w: 320, h: 667, tag: '320-sheet' },
+      { w: 507, h: 820, tag: '507-popover' },
+      { w: 1024, h: 768, tag: '1024-popover' },
+      { w: 1366, h: 1024, tag: '1366-popover' },
+    ] as const;
 
-    // Compact Sheet screenshots (375x812) in light & dark
-    await page.setViewportSize({ width: 375, height: 812 });
+    for (const { w, h, tag } of inspectWidths) {
+      await page.setViewportSize({ width: w, height: h });
+      const dialog = page.getByRole('dialog', { name: 'Elements' });
+      await expect(dialog).toHaveAttribute('aria-modal', w < 507 ? 'true' : 'false');
+
+      for (const scheme of ['light', 'dark'] as const) {
+        await setColorScheme(page, scheme);
+        await settleTransitions(page);
+        await shot(page, testInfo, `${tag}-${scheme}`);
+
+        // Axe on 320 (Sheet), 1024, and 1366 (Popover) in both themes
+        if (w === 320 || w === 1024 || w === 1366) {
+          const axe = await new AxeBuilder({ page })
+            .include('[role="dialog"]')
+            .withTags([...NEN_AXE_TAGS])
+            .analyze();
+          expect(axe.violations).toEqual([]);
+        }
+
+        // Issue 7: "Element 1" must show in full (no horizontal truncation)
+        const nameEl = dialog.getByText('Element 1', { exact: true });
+        await expect(nameEl).toBeVisible();
+        const fits = await nameEl.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+        expect(fits).toBe(true);
+      }
+    }
+
+    // 3. Full 44 pt touch target checks (cards, Close, Save selection, colour toggle, options menu)
+    await page.setViewportSize({ width: 1024, height: 768 });
     await setColorScheme(page, 'light');
-    await settleTransitions(page);
-    await expect(page.getByRole('dialog', { name: 'Elements' })).toBeVisible();
-    await shot(page, testInfo, 'sheet-light');
+    const dialog = page.getByRole('dialog', { name: 'Elements' });
+    const targets = [
+      dialog.getByRole('button', { name: 'Close Elements', exact: true }),
+      dialog.getByRole('button', { name: 'Save selection', exact: true }),
+      dialog.getByRole('radio', { name: 'Original color', exact: true }),
+      dialog.getByRole('radio', { name: 'Active color', exact: true }),
+      dialog.getByRole('button', { name: 'Element 1', exact: true }),
+      dialog.getByRole('button', { name: 'Options for Element 1', exact: true }),
+    ];
+    for (const loc of targets) {
+      const r = await loc.boundingBox();
+      expect(r).not.toBeNull();
+      if (r) {
+        expect(r.width).toBeGreaterThanOrEqual(43.5);
+        expect(r.height).toBeGreaterThanOrEqual(43.5);
+      }
+    }
 
-    await setColorScheme(page, 'dark');
-    await settleTransitions(page);
-    await shot(page, testInfo, 'sheet-dark');
-
-    // @layout width sweep across all 11 widths (both orientations / heights)
-    await setColorScheme(page, 'light');
+    // 4. @layout geometry sweep across all 11 widths
     const widths = [320, 375, 506, 507, 678, 768, 820, 834, 1024, 1194, 1366] as const;
     for (const width of widths) {
       for (const height of [667, 900]) {
         await page.setViewportSize({ width, height });
-        const dialog = page.getByRole('dialog', { name: 'Elements' });
         await expect(dialog).toBeVisible();
-        // Compact (< 507) uses Sheet (aria-modal="true"); medium+ (>= 507) uses Popover (aria-modal="false")
         await expect(dialog).toHaveAttribute('aria-modal', width < 507 ? 'true' : 'false');
         const rect = await dialog.boundingBox();
         expect(rect).not.toBeNull();
@@ -244,15 +375,6 @@ test.describe('B3e — Elements (stickers)', () => {
           expect(rect.x).toBeGreaterThanOrEqual(-1);
           expect(rect.x + rect.width).toBeLessThanOrEqual(width + 1);
           expect(rect.y + rect.height).toBeLessThanOrEqual(height + 1);
-        }
-
-        // Verify interactive touch targets inside the dialog are >= 44x44
-        const menuBtns = dialog.locator('button[aria-haspopup="menu"]');
-        const firstMenuBox = await menuBtns.first().boundingBox();
-        expect(firstMenuBox).not.toBeNull();
-        if (firstMenuBox) {
-          expect(firstMenuBox.width).toBeGreaterThanOrEqual(43.5);
-          expect(firstMenuBox.height).toBeGreaterThanOrEqual(43.5);
         }
       }
     }
