@@ -942,19 +942,25 @@ test('[INK-8] Zoom Box: focus, Tab + Enter on controls (n6), frame stability, pa
   await expect.poll(() => countOverviewDarkPixels(page)).toBeGreaterThan(darkAfterFirstRemote);
   await tab2.close();
 
-  // R1 (Return across page break): press Enter in a bounded loop until frame leaves page 1
-  // and lands on page 2 at its first line
+  // R1 (Return across page break): press Enter in a bounded loop, waiting for each Enter to move
+  // the camera before sending the next so slow WebKit ticks never queue extra Enters past line 1
+  // of page 2.
   await page.bringToFront();
   await pane.focus();
   let onPage2 = false;
   for (let i = 0; i < 16; i++) {
-    const snap = await getCameraSnapshot(page);
-    if (snap.pageId === pageIds[1]) {
+    const before = await getCameraSnapshot(page);
+    if (before.pageId === pageIds[1]) {
       onPage2 = true;
       break;
     }
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(80);
+    await expect
+      .poll(async () => {
+        const after = await getCameraSnapshot(page);
+        return after.pageId !== before.pageId || Math.abs(after.viewport.topPt - before.viewport.topPt) > 1;
+      })
+      .toBe(true);
   }
   expect(onPage2).toBe(true);
   await expect.poll(() => readPercentStyle(frame, 'top')).toBeLessThan(5);
