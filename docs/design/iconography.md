@@ -145,14 +145,16 @@ Eight domain-specific note-taking glyphs unavailable in Lucide are authored as o
 
 | File | Purpose | Visual Motif |
 |---|---|---|
-| [`fountain-pen.svg`](./brand/glyphs/fountain-pen.svg) | Pressure-sensitive Fountain Pen | Faceted nib angled 45° with breather hole and central ink slit |
-| [`calligraphy-nib.svg`](./brand/glyphs/calligraphy-nib.svg) | Barrel-roll Calligraphy / Reed Nib | Broad oblique italic chisel nib with ink channel and baseline stroke |
-| [`study-tape.svg`](./brand/glyphs/study-tape.svg) | Active-Recall Study Tape | Perforated masking tape strip with diagonal translucent hatch lines |
-| [`zoom-window.svg`](./brand/glyphs/zoom-window.svg) | Magnified Auto-Advancing Zoom Box | Small source focus box linked to wide ruled magnified writing frame |
-| [`pencil-only.svg`](./brand/glyphs/pencil-only.svg) | Apple Pencil Only (Palm Rejection) | Stylus paired with crossed-out fingertip gesture icon |
-| [`stroke-eraser.svg`](./brand/glyphs/stroke-eraser.svg) | Whole-Stroke Eraser Mode | Angled eraser lifting an entire dashed ink curve |
-| [`partial-eraser.svg`](./brand/glyphs/partial-eraser.svg) | Precision / Partial Eraser Mode | Angled eraser removing a clean middle segment of a continuous stroke |
-| [`focus-mode.svg`](./brand/glyphs/focus-mode.svg) | 4-Finger / 1-Tap Focus Mode | Four minimal corner expand brackets framing an uncluttered page |
+| [`fountain-pen.svg`](./brand/glyphs/fountain-pen.svg) | Pressure-sensitive Fountain Pen | Faceted nib angled 45° down-left with rounded collar, central ink slit, and `r=2` breather hole |
+| [`calligraphy-nib.svg`](./brand/glyphs/calligraphy-nib.svg) | Barrel-roll Calligraphy / Reed Nib | Broad-edge oblique chisel nib angled 45° down-left with rounded collar and central ink channel |
+| [`study-tape.svg`](./brand/glyphs/study-tape.svg) | Active-Recall Study Tape | Horizontal masking tape strip with two clean notched ends and two diagonal stripe lines |
+| [`zoom-window.svg`](./brand/glyphs/zoom-window.svg) | Magnified Auto-Advancing Zoom Box | Small top-left source box (`rx=1`) linked by a rounded elbow arrow to a wide ruled writing frame (`rx=2`) |
+| [`pencil-only.svg`](./brand/glyphs/pencil-only.svg) | Apple Pencil Only (Palm Rejection) | Compact 45° stylus paired with a crossed-out upright fingertip in the bottom-right |
+| [`stroke-eraser.svg`](./brand/glyphs/stroke-eraser.svg) | Whole-Stroke Eraser Mode | Angled Lucide-style eraser with top-left `×` mark above a solid full-width curved ink wave |
+| [`partial-eraser.svg`](./brand/glyphs/partial-eraser.svg) | Precision / Partial Eraser Mode | Angled Lucide-style eraser centered over a clean open gap in a split horizontal stroke |
+| [`focus-mode.svg`](./brand/glyphs/focus-mode.svg) | 4-Finger / 1-Tap Focus Mode | Four `rx=2` corner expand brackets framing a clean, uncluttered portrait page (`rx=2`) |
+
+*Real-size review sheet (16/20/24 px, 1x & 2x, light & dark, alongside Lucide neighbours): [`docs/design/brand/sheets/G1-glyphs.html`](./brand/sheets/G1-glyphs.html).*
 
 ---
 
