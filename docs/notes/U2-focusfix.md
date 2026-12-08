@@ -62,3 +62,41 @@ Not run: `e2e/u2-presets.spec.ts:202` is inside the CI-only failing flow; the We
   stale-DOM hand-off, which matches the symptom (add slot never focused).
 - Saves beyond the bar capacity never change the DOM signature, so that hand-off waits 10 frames (~160 ms) and then
   uses the unchanged fallback.
+
+## Round 2 (2026-12-08, review blocker U1 + minor U2)
+
+### Change (`ToolsOverlay.tsx`)
+- U1: `requestPresetFocus` arms a capturing `focusin` listener with every request. It cancels the request (frame
+  cancelled, pending ref cleared, listener removed) when focus lands on anything except `document.body`,
+  `document.documentElement`, an element inside `[role="menu"]` (the closing menu), or the exact invoker element(s)
+  captured at request time (the element focused outside the menu, plus for Remove the `preset<slot+1>` element the
+  menu returns focus to). Another preset slot cancels. The tick settles (`cancelPresetFocus()`) before it calls
+  `focus()`, so its own focus cannot trip the listener. Listener is also removed on settle, on a new request, and on
+  unmount (the layout-effect cleanup is `cancelPresetFocus`).
+- Away-and-back: the first unexpected `focusin` cancels permanently, so a later return to the invoker does not
+  revive the hand-off; nothing is stolen afterwards.
+- Minor U2: the frame counter is a ref reset per request; a new request cancels the old one and gets a fresh 10 frames.
+- Nit U3 (`presetDomSignature` ignores non-label fields such as `nibAngle`/`stabiliser`, so two otherwise equal
+  unnamed presets cause a 10-frame wait before the unchanged fallback focus): for `docs/KNOWN_ISSUES.md`; not edited
+  here because the file is outside my allowed paths. Coordinator please add it.
+
+### Tests (3 new, plus the frame mock now honours `cancelAnimationFrame`)
+1. "does not steal focus a user moved to another slot before a late frame fires (U1)".
+2. "gives a second request inside the wait window a fresh 10-frame budget (U2)" (second request after 8 frames, 9 more frames still pending, then slot 2 add slot wins).
+3. "drops the hand-off when focus moves away and back before the frames drain (U1)" (design case: cancelled on the first away move; `focus()` is never called afterwards).
+
+Failure on `a5e2af4` (`ToolsOverlay.tsx` restored from it, same tests): `Tests 3 failed | 12 passed (15)`
+- 1: `AssertionError: expected <button type="button" …(9)…> to be <button type="button" …(7)…>` (focus yanked back from slot 3 to slot 1)
+- 2: `AssertionError: expected +0 to be 1` (old shared counter gave up early, nothing pending)
+- 3: `AssertionError: expected "focus" to not be called at all, but actually been called 1 times`
+After the fix: `src/app/editor/tools` 3 files, 32 tests pass.
+
+### Commands
+| Command | Result |
+|---|---|
+| `npm run typecheck` | all 4 projects pass |
+| eslint `--max-warnings 0` + `prettier --check` on the 2 files | clean |
+| `vitest run src/app/editor/tools --maxWorkers=2` | 32 passed |
+| `npm run build:e2e` | ok |
+| `playwright e2e/u2-presets.spec.ts:57 --project=webkit-landscape --repeat-each=5` | 5 passed |
+| `playwright e2e/u2-presets.spec.ts --project=chromium-landscape` | 4 passed |
