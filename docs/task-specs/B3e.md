@@ -310,3 +310,9 @@ Cross-family check: the spec was drafted by gemini-4-argon and ruled by the coor
 - E7: property tests run at least 100 times in CI with explicit timeouts, and 1,000 times once locally (recorded in
   the note).
 - E8: launch when B3x merges: gemini-4-neon builds, claude-opus-5-5 reviews, port 5901.
+- E9 (RT4a question 1): the toast's Rename action uses a new key `elements.renameAction` ("Rename") in the `// region
+  B3e` block; its accessible name is its visible text.
+- E10 (RT4a question 2): item 10's string table is read as amended by E2 and E9: add `elements.tooLargeNotice` and
+  `elements.renameAction`, and use the reworded `elements.limitReachedNotice`.
+- E11 (RT4a questions 3 and 4): "`E4` (`NoOp` services)" in the Tests list is a drafting slip; drop it, no test is
+  needed for it. E7's run counts replace the Tests list's "≥ 200 runs".
