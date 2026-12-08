@@ -197,6 +197,8 @@ export function createSyncEngineInternal(
   const hooks = options.hooks ?? {};
   const aborted = new AbortController();
   aborted.abort();
+  /** Aborted by `dispose`: ends every wait for `Scheduler.quiet` (ruling 17). */
+  const lifetime = new AbortController();
 
   // --- Gate and leadership ---
   let wanted = false;
@@ -234,6 +236,11 @@ export function createSyncEngineInternal(
   let repairPending = false;
   let nextDelay: number | null = null;
   let hidePushPending = false;
+  /**
+   * A trigger that came during Pencil contact, waiting for `Scheduler.quiet` (ruling 17). `idle()`
+   * counts it only once the contact has ended (the cooldown), so it settles while one is held.
+   */
+  let quietTrigger: Promise<void> | null = null;
   /** A local `lib`/`nb:` change (where purge markers live) awaits upload; sweep once it is up. */
   let purgeAfterPush = false;
   /**
@@ -296,6 +303,13 @@ export function createSyncEngineInternal(
       clock: deps.clock,
       timers: deps.timers,
       random: deps.random,
+      // B11-fix ruling 17 (E4): no Drive request starts during Pencil contact, and the work after
+      // one in flight waits for the contact to end (plus the scheduler's cooldown). The hide push
+      // never waits: hiding ends every contact first (E2), and its bound is short.
+      gate: (signal) =>
+        hidePushPending
+          ? Promise.resolve()
+          : deps.scheduler.quiet(undefined, signal ?? lifetime.signal),
     }),
     hooks,
     get signal(): AbortSignal {
@@ -870,11 +884,37 @@ export function createSyncEngineInternal(
       rerun = true;
       return;
     }
+    if (deps.scheduler.inContact) {
+      // Ruling 17: no cycle starts during contact (a push timer, a poll, `syncNow`).
+      triggerWhenQuiet();
+      return;
+    }
     cycleState = 'queued';
     cancelWake();
     exclusive(runCycleTask).catch((error: unknown) => {
       diagError('sync.cycleTaskFailed', error);
     });
+  }
+
+  /**
+   * Ruling 17: everything that asks for a cycle during contact becomes one trigger once
+   * `Scheduler.quiet` resolves (coalesced, never dropped; the `syncNow` waiters stay queued for
+   * that cycle). Not tracked while the contact is held, so `idle()` settles then.
+   */
+  function triggerWhenQuiet(): void {
+    if (quietTrigger !== null) {
+      return;
+    }
+    quietTrigger = deps.scheduler.quiet(undefined, lifetime.signal).then(
+      () => {
+        quietTrigger = null;
+        trigger();
+      },
+      () => {
+        // Disposed.
+        quietTrigger = null;
+      },
+    );
   }
 
   function scheduleWake(): void {
@@ -896,6 +936,12 @@ export function createSyncEngineInternal(
   }
 
   async function runCycleTask(): Promise<void> {
+    if (deps.scheduler.inContact && canCycle()) {
+      // Ruling 17: a contact began after the trigger; start the cycle once it ends.
+      cycleState = 'none';
+      triggerWhenQuiet();
+      return;
+    }
     const batch = waiters;
     waiters = [];
     cycleState = 'running';
@@ -1878,6 +1924,7 @@ export function createSyncEngineInternal(
       disposed = true;
       wanted = false;
       recoverySettled.resolve(false);
+      lifetime.abort();
       for (const unsubscribe of unsubscribers.splice(0)) {
         try {
           unsubscribe();
@@ -1910,6 +1957,10 @@ export function createSyncEngineInternal(
     }
     if (blobRunning !== null) {
       list.push(blobRunning);
+    }
+    if (quietTrigger !== null && !deps.scheduler.inContact) {
+      // Ruling 17: the contact ended; the trigger it held back runs after the cooldown.
+      list.push(quietTrigger);
     }
     return list;
   }
