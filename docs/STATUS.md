@@ -16,11 +16,11 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
   `e2e/editor-core.spec.ts:7` on WebKit.
 - **Google Drive:** B11 (sync core) review FIX NEEDED: two blockers, both cross-device data loss in purge recovery;
   the 15 rulings in `reviews/B11-fix.md` (`5eab0ed`) are being fixed. B11w (sign-in, wiring, UI) builds on B11's
-  unchanged API, SP1a first. Kavin's OAuth web client exists (External, Testing, origin `http://localhost:5878`);
-  the client id stays out of git (B11w's uncommitted `.env.local`). SP1a, the live sign-in check, runs overnight on
-  Kavin's laptop: his laptop bot drives his signed-in Chrome (owner, 03:46 UTC), may click the consents and the
-  unverified-app Continue and create and delete Drive test files, and stops at any password, code, verify or
-  CAPTCHA screen.
+  unchanged API. Kavin's OAuth web client exists (External, Testing, origin `http://localhost:5878`); the client id
+  stays out of git (B11w's uncommitted `.env.local`). SP1a, the live sign-in check, ran on Kavin's laptop through his
+  laptop bot at 06:02–06:04 UTC (commit `60f34aa`): 19 passed, 1 failed, 2 skipped, 1 info. The secretless PKCE
+  exchange fails ("client_secret is missing"), so ADR-0004 §13.3 is not adopted and §13.1 (token response plus
+  `prompt=none` renewal) stays; every §13.1 and Drive check passed (amendment in ADR-0004 §13.3).
 - **Owner picks (2026-12-08):** UI direction 3 (Tldraw Ink) with the lavender accent, applied after feature-complete
   and before V1 Phase B (D4a–D4d; `Kav-1n/ui-directions` `f991e42` README §7, never merged). R7: laser pointer and
   presentation mode as B14p before Dec 9 (spec `f1188d7`); selection export, tool lock and Option-drag duplicate,
@@ -84,8 +84,8 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
    once B3 and Stage B are in.
 3. B11 fix round → re-check → merge (ADR-0004 §6, §9 and §10 amendments) → B11w merges the integration branch. B1p
    fix round → re-check → merge.
-4. B11w: send its SP1a package to Kavin's laptop bot through bot:Elilarasi the moment it asks and pass the report
-   back; then Deliverables 3–8, CI, review by gemini-4-neon.
+4. B11w: SP1a is done (report forwarded for `docs/notes/B11w.md` §SP1); Deliverables 3–8, CI, review by
+   gemini-4-neon.
 5. B5 (full CI running) and B4 (ticket 75): a review after each green CI (gemini-4-neon, claude-opus-5-5), fixes,
    re-check, merge. Whichever of B3 and B5 merges second restores the pointer tap on *Text box* in
    `e2e/support/text.ts`.
@@ -101,9 +101,9 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 
 ## Blockers / questions for the user (ask only when work reaches them)
 
-- Google Drive OAuth: the web client exists (2026-12-08); SP1a runs overnight on Kavin's laptop through his laptop
-  bot (owner, 03:46 UTC). Still needed from Kavin: H1's HTTPS origin added to the client, and the consent screen
-  moved to Production before release.
+- Google Drive OAuth: the web client exists (2026-12-08); SP1a passed on Kavin's laptop (06:04 UTC); SP1b (iPad
+  Safari and the Home Screen app) needs his iPad later. Still needed from Kavin: H1's HTTPS origin added to the
+  client, and the consent screen moved to Production before release.
 - Real-iPad checks (Pencil latency and feel, palm rejection, Stage Manager safe areas) — at Q1 / H1.
 - Approval + host for deployment (needs login + explicit OK) — at H1.
 - Approval to create a GitHub repo for macOS CI builds of a native shell — at B15.
