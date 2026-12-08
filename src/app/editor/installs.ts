@@ -1,5 +1,6 @@
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
+import { showToast } from '@/app/status';
 import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';
 import {
@@ -25,11 +26,15 @@ import {
   createZoomBoxExtension,
   ZOOM_BOX_FILTER_ID,
 } from '@/engine/zoomBox'; // B3x
+import { install as installImages } from '@/features/images';
+import { installTemplatesEditor } from '@/features/templates'; // B4
 import { install as installText } from '@/features/text';
 import { t } from '@/ui/strings'; // B12
 import { registerHudAction } from './hud/hudAction'; // B12
 import { HudOverlay } from './hud/HudOverlay'; // B12
 import { registerTextHandleOwners } from './hud/textHandleOwner'; // B12
+import { ImagesOverlayFill } from './images/fills';
+import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
@@ -73,6 +78,39 @@ export function installEditor(services: AppServices): () => void {
   );
   // endregion B3s
   // region B4
+  cleanups.push(
+    installTemplatesEditor({
+      backgrounds: services.backgrounds,
+      extensions: services.extensions,
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      model: services.model,
+      device: services.device,
+      scheduler: services.scheduler,
+      clock: services.clock,
+      ids: services.ids,
+      bridge: services.bridge,
+      createWorker: () =>
+        new Worker(new URL('../../workers/thumbs.ts', import.meta.url), { type: 'module' }),
+      onNotifyError: (key) => {
+        showToast({ key, tone: 'danger' });
+      },
+      onToast: (opts) => showToast(opts),
+    }),
+    registerSlotFill('editor.pageIndicator', {
+      id: 'b4.pageIndicator',
+      Component: PageIndicatorSlotFill,
+    }),
+    registerSlotFill('editor.columnFooter', {
+      id: 'b4.columnFooter',
+      Component: ColumnFooterSlotFill,
+    }),
+    registerSlotFill('editor.overlay', {
+      id: 'b4.pagesOverlay',
+      Component: PagesOverlaySlotFill,
+    }),
+  );
   // endregion B4
   // region B5
   cleanups.push(
@@ -124,6 +162,29 @@ export function installEditor(services: AppServices): () => void {
   );
   // endregion B3x
   // region B6
+  cleanups.push(
+    installImages({
+      items: services.items,
+      extensions: services.extensions,
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      model: services.model,
+      scheduler: services.scheduler,
+      clock: services.clock,
+      bridge: services.bridge,
+      onImportError: (filename) => {
+        showToast({
+          key: 'state.importError',
+          params: { filename },
+          tone: 'danger',
+          icon: 'triangle-exclamation-point',
+        });
+      },
+      // requestBlob: createLateRequestBlob(() => services.sync) — wired by whichever of B6 and B11w merges second.
+    }),
+    registerSlotFill('editor.overlay', { id: 'b6.imagesOverlay', Component: ImagesOverlayFill }),
+  );
   // endregion B6
   // region B7
   // endregion B7

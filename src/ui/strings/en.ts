@@ -595,6 +595,16 @@ export const en = {
   // region B3x
   // endregion B3x
   // region B4
+  // Library-side B4 keys only; editor-only B4 keys live in src/ui/strings/editor.ts (Ruling 2).
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.a5': 'A5',
+  // src: docs/design/screens/05-pages-templates.md §3.4
+  'pageSize.square': 'Square',
+  // src: docs/design/screens/05-pages-templates.md §3.3
+  'pages.tabCustom': 'Custom',
+  // src: docs/task-specs/reviews/B4-fix.md ruling 5
+  'pages.customTemplateMissingFallback':
+    'Custom template was unavailable. Using Lined paper instead.',
   // endregion B4
   // region B5
   // src: docs/design/screens/04-selection-objects.md §2.2

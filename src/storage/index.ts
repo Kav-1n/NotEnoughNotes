@@ -1,10 +1,5 @@
-export {
-  BLOB_TOUCHED_GRACE_MS,
-  BLOB_UNREF_RETENTION_MS,
-  type BlobGcReport,
-  runBlobGc,
-  type RunBlobGcOptions,
-} from './blobGc';
+// purge and blobGc are imported by path (import() from entry-chunk code) to stay out of the library entry.
+export type { BlobGcReport, runBlobGc, RunBlobGcOptions } from './blobGc';
 export { type BlobStore, createBlobStore, type CreateBlobStoreOptions } from './blobStore';
 export {
   applySeed,
@@ -48,17 +43,14 @@ export {
   VERSION_CHANGE_FLUSH_TIMEOUT_MS,
 } from './localStore';
 export { getPersistence, requestPersistence, type RequestPersistenceOptions } from './persistence';
-export {
-  type CopyNotebookOptions,
-  type CopyNotebookResult,
-  copyNotebookWithNewIds,
-  type PurgeDeps,
-  purgeLocal,
-  type PurgeTarget,
-  type ReconciledVoidMarker,
-  reconcilePurges,
-  type ReconcilePurgesOptions,
-  type ReconcilePurgesResult,
+export type {
+  CopyNotebookOptions,
+  CopyNotebookResult,
+  PurgeDeps,
+  PurgeTarget,
+  ReconciledVoidMarker,
+  ReconcilePurgesOptions,
+  ReconcilePurgesResult,
 } from './purge';
 export {
   type AuthMetaRecord,

@@ -4,8 +4,11 @@
  * Draws a theme-independent red dot and fading trail strictly on the screen-space
  * overlay canvas (`renderOverlay`). Never writes to the document, history, wet ink,
  * tile invalidation, or tool settings.
+ *
+ * Laser colours are copied from `INK_TOKENS.laser` (never imported, so `INK_TOKENS`
+ * stays tree-shaken out of the library entry chunk); `laserTool.test.ts` asserts
+ * exact parity with `INK_TOKENS.laser` (same pattern as `src/ink/color.ts`).
  */
-import { INK_TOKENS } from '@/design/tokens';
 import type {
   CursorSpec,
   OverlayContext,
@@ -19,6 +22,12 @@ import { monotonicNow, scheduleClockTimer, type TimerCancel } from '@/lib/clock'
 export const LASER_ID = 'laser';
 export const LASER_TRAIL_MS = 900;
 export const LASER_REDUCED_MOTION_LINGER_MS = 400;
+
+/** Copied from `docs/design/tokens.json` `ink.laser`; pinned in `laserTool.test.ts`. */
+export const LASER_COLORS = Object.freeze({
+  core: '#F02D22',
+  glow: 'rgba(240, 45, 34, 0.35)',
+});
 
 // Sizes in CSS px, independent of zoom (B14p Deliverable 1: ~14 px glow, ~6 px core).
 export const LASER_GLOW_RADIUS_PX = 7;
@@ -123,12 +132,12 @@ export const createLaserTool: ToolFactory = (ctx: ToolContext): Tool => {
 
     c.save();
     c.globalAlpha = alpha;
-    c.fillStyle = INK_TOKENS.laser.glow;
+    c.fillStyle = LASER_COLORS.glow;
     c.beginPath();
     c.arc(pos.x, pos.y, LASER_GLOW_RADIUS_PX, 0, Math.PI * 2);
     c.fill();
 
-    c.fillStyle = INK_TOKENS.laser.core;
+    c.fillStyle = LASER_COLORS.core;
     c.beginPath();
     c.arc(pos.x, pos.y, LASER_CORE_RADIUS_PX, 0, Math.PI * 2);
     c.fill();
@@ -227,7 +236,7 @@ export const createLaserTool: ToolFactory = (ctx: ToolContext): Tool => {
         c.lineJoin = 'round';
 
         // Single continuous translucent glow stroke per contiguous visible page run.
-        c.strokeStyle = INK_TOKENS.laser.glow;
+        c.strokeStyle = LASER_COLORS.glow;
         c.lineWidth = LASER_GLOW_RADIUS_PX * 1.4;
         c.globalAlpha = 1;
         let runPageId: string | null = null;
@@ -257,7 +266,7 @@ export const createLaserTool: ToolFactory = (ctx: ToolContext): Tool => {
         flushGlowRun();
 
         // Opaque core tapered by width only (zero translucent cap overlap).
-        c.strokeStyle = INK_TOKENS.laser.core;
+        c.strokeStyle = LASER_COLORS.core;
         c.globalAlpha = 1;
         for (let i = 1; i < trail.length; i++) {
           const prev = trail[i - 1];

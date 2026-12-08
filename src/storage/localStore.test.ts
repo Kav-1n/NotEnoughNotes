@@ -40,19 +40,18 @@ import {
   type KnownMetaValueMap,
   loadDevice,
   openLocalStore,
-  purgeLocal,
   raiseMetaHlcInTx,
-  reconcilePurges,
   requestPersistence,
   RETRY_INITIAL_BACKOFF_MS,
   RETRY_MAX_BACKOFF_MS,
-  runBlobGc,
   STORE_NAMES,
   StorageUnavailableError,
   StoreClosedError,
   type StorageProblem,
   VERSION_CHANGE_FLUSH_TIMEOUT_MS,
 } from './index';
+import { purgeLocal, reconcilePurges } from './purge';
+import { runBlobGc } from './blobGc';
 import * as Y from 'yjs';
 
 const openResources: (() => void)[] = [];

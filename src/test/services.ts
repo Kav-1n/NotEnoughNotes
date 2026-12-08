@@ -97,7 +97,17 @@ export interface TestDeviceSettingValueMap {
   readonly 'selection.lassoFilters': { handwriting: boolean; typedText: boolean; images: boolean };
   // endregion B3s
   // region B4
-  // B4: pages.navigatorTab, pages.customTemplates
+  readonly 'pages.navigatorTab': 'pages' | 'outlines' | 'bookmarks';
+  readonly 'pages.customTemplates': readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly blob: string;
+    readonly mime: string;
+    readonly bytes: number;
+    readonly sourceKind: 'image' | 'pdf';
+    readonly naturalSize: { readonly w: number; readonly h: number };
+    readonly createdAt: number;
+  }[];
   // endregion B4
   // region B5
   // B5: none yet
@@ -337,6 +347,68 @@ const TEST_DEVICE_RULES: {
     },
   },
   // endregion B3s
+  // region B4
+  'pages.navigatorTab': testEnumRule(['pages', 'outlines', 'bookmarks'] as const, 'pages'),
+  'pages.customTemplates': {
+    defaultValue: [],
+    parse(raw: unknown) {
+      if (!Array.isArray(raw)) return [];
+      const out: {
+        readonly id: string;
+        readonly name: string;
+        readonly blob: string;
+        readonly mime: string;
+        readonly bytes: number;
+        readonly sourceKind: 'image' | 'pdf';
+        readonly naturalSize: { readonly w: number; readonly h: number };
+        readonly createdAt: number;
+      }[] = [];
+      const seen = new Set<string>();
+      for (const entry of raw as unknown[]) {
+        if (typeof entry !== 'object' || entry === null) continue;
+        const r = entry as Record<string, unknown>;
+        const ns = r.naturalSize as Record<string, unknown> | null | undefined;
+        if (
+          typeof r.id !== 'string' ||
+          r.id.length === 0 ||
+          seen.has(r.id) ||
+          typeof r.name !== 'string' ||
+          typeof r.blob !== 'string' ||
+          !/^[0-9a-f]{64}$/i.test(r.blob) ||
+          typeof r.mime !== 'string' ||
+          typeof r.bytes !== 'number' ||
+          !Number.isFinite(r.bytes) ||
+          r.bytes < 0 ||
+          (r.sourceKind !== 'image' && r.sourceKind !== 'pdf') ||
+          typeof r.createdAt !== 'number' ||
+          !Number.isFinite(r.createdAt) ||
+          typeof ns !== 'object' ||
+          ns === null ||
+          typeof ns.w !== 'number' ||
+          !Number.isFinite(ns.w) ||
+          ns.w <= 0 ||
+          typeof ns.h !== 'number' ||
+          !Number.isFinite(ns.h) ||
+          ns.h <= 0
+        ) {
+          continue;
+        }
+        seen.add(r.id);
+        out.push({
+          id: r.id,
+          name: r.name,
+          blob: r.blob,
+          mime: r.mime,
+          bytes: r.bytes,
+          sourceKind: r.sourceKind,
+          naturalSize: { w: ns.w, h: ns.h },
+          createdAt: r.createdAt,
+        });
+      }
+      return out;
+    },
+  },
+  // endregion B4
   // B9
   'library.view': testEnumRule(['grid', 'list'] as const, 'grid'),
   'library.sort': {

@@ -8,6 +8,7 @@ import {
 } from '@/model';
 import { t } from '@/ui/strings';
 import { formatDate } from '@/ui/strings/format';
+import { showToast } from '../status';
 import type { AppServices } from '../services';
 import type { Cover } from './covers';
 import { purgeDeps } from './deps';
@@ -50,13 +51,76 @@ export async function createNotebook(
   input: NewNotebook,
   commitLibrary: (write: () => NotebookEntry) => NotebookEntry,
 ): Promise<NotebookEntry> {
+  let effectiveDefaults: NotebookDefaults = input.defaults;
+  let customAsset: {
+    readonly sha256: string;
+    readonly mime: string;
+    readonly bytes: number;
+  } | null = null;
+
+  const rawTpl = input.defaults.template;
+  if (
+    typeof rawTpl === 'object' &&
+    rawTpl !== null &&
+    'blob' in rawTpl &&
+    typeof (rawTpl as { readonly blob?: unknown }).blob === 'string' &&
+    (rawTpl as { readonly blob: string }).blob.length > 0
+  ) {
+    const tplRec = rawTpl as {
+      readonly blob: string;
+      readonly mime?: unknown;
+      readonly bytes?: unknown;
+    };
+    const mimeStr = typeof tplRec.mime === 'string' && tplRec.mime.length > 0 ? tplRec.mime : null;
+    const bytesNum =
+      typeof tplRec.bytes === 'number' && Number.isFinite(tplRec.bytes) && tplRec.bytes >= 0
+        ? tplRec.bytes
+        : null;
+    if (mimeStr !== null && bytesNum !== null) {
+      const exists = await services.blobStore.has(tplRec.blob);
+      if (exists) {
+        customAsset = {
+          sha256: tplRec.blob,
+          mime: mimeStr,
+          bytes: bytesNum,
+        };
+      } else {
+        effectiveDefaults = { ...input.defaults, template: { kind: 'lined' } };
+        showToast({ key: 'pages.customTemplateMissingFallback', tone: 'warning' });
+      }
+    } else {
+      const stored = await services.blobStore.get(tplRec.blob);
+      if (stored) {
+        customAsset = {
+          sha256: tplRec.blob,
+          mime: mimeStr ?? (stored.type || 'image/png'),
+          bytes: bytesNum ?? stored.size,
+        };
+      } else {
+        effectiveDefaults = { ...input.defaults, template: { kind: 'lined' } };
+        showToast({ key: 'pages.customTemplateMissingFallback', tone: 'warning' });
+      }
+    }
+  }
+
   const id = services.ids.newId();
   const docId = notebookDocId(id);
   const doc = await services.docStore.open(docId);
   try {
     const accessor = notebookOf(doc, services.model);
     doc.transact(() => {
-      accessor.ensureMeta({ notebookId: id, defaults: input.defaults }, 'local');
+      accessor.ensureMeta({ notebookId: id, defaults: effectiveDefaults }, 'local');
+      if (customAsset) {
+        accessor.registerAsset(
+          {
+            sha256: customAsset.sha256,
+            kind: 'template',
+            mime: customAsset.mime,
+            bytes: customAsset.bytes,
+          },
+          'local',
+        );
+      }
       accessor.pages.create({}, 'local');
     }, 'local');
     // The first page and defaults must be durable before publishing the notebook in lib.

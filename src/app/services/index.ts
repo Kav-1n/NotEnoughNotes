@@ -47,13 +47,8 @@ export {
   type OpenDeviceSettingsResult,
   PALM_KEY_RANGES,
 } from './device';
-export {
-  EXPORT_READ_TIMEOUT_MS,
-  exportNotebookFromMemory,
-  type ExportNotebookDeps,
-  formatNenFileName,
-  resolveExportTarget,
-} from './exportNotebook';
+export type { ExportNotebookDeps } from './exportNotebook';
+export { resolveExportTarget } from './exportTarget';
 export { createFallbackMemoryLocalStore } from './fallbackLocalStore';
 export { type AppSession, createSessionController, type SessionController } from './session';
 export {
