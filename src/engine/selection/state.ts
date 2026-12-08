@@ -24,12 +24,15 @@ export interface LassoFilters {
   readonly handwriting: boolean;
   readonly typedText: boolean;
   readonly images: boolean;
+  // B3x: named exception 5 — Study Tape lasso filter (default true when omitted)
+  readonly studyTape?: boolean;
 }
 
 export const DEFAULT_LASSO_FILTERS: LassoFilters = Object.freeze({
   handwriting: true,
   typedText: true,
   images: true,
+  studyTape: true,
 });
 
 export type SelectionPhase = SelectionSnapshot['phase'];
@@ -190,7 +193,12 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     if (empty && phase !== 'lasso') {
       phase = 'idle';
     }
-    const filtersActive = !(filters.handwriting && filters.typedText && filters.images);
+    const filtersActive = !(
+      filters.handwriting &&
+      filters.typedText &&
+      filters.images &&
+      (filters.studyTape ?? true) // B3x: named exception 5
+    );
     if (empty) {
       return phase === EMPTY.phase && !filtersActive && preview === null && shapeDraft === null
         ? EMPTY

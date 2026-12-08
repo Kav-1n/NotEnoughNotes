@@ -7,6 +7,7 @@
  */
 import { TOOL, encodeStroke, preciseErase, type Point } from '@/ink';
 import { HistoryBusyError, type HistoryGroup } from '@/model';
+import { tapeShield, type OrderedStroke } from '../tape/shield'; // B3x: named exception 3
 import type { CancelReason, HistoryMeta, Tool, ToolContext, ToolFactory } from '../types';
 import { createHoverPreview } from './hover';
 import { DEFAULT_ERASER_OPTIONS } from './prefs';
@@ -17,6 +18,7 @@ interface EraserContact {
   readonly pointerId: number;
   readonly pageId: string;
   readonly group: HistoryGroup<HistoryMeta>;
+  readonly shieldedIds: Set<string>; // B3x: ink shielded by covered tape earlier in this gesture
   lastAt: Point;
   erasedAny: boolean;
 }
@@ -38,6 +40,7 @@ export const createEraser: ToolFactory = (ctx: ToolContext): Tool => {
 
     const toDelete: string[] = [];
     const toReplace: { readonly id: string; readonly pieces: Uint8Array[] }[] = [];
+    let allowedIds: Set<string> | null = null; // B3x
 
     for (const id of hitIds) {
       const stroke = ctx.hit.stroke(c.pageId, id);
@@ -45,6 +48,18 @@ export const createEraser: ToolFactory = (ctx: ToolContext): Tool => {
       if (opts.highlighterOnly && stroke.tool !== TOOL.highlighter) continue;
       // region B3x
       // B3x named exception 3: tapeShield check goes here.
+      if (allowedIds === null) {
+        const ordered: OrderedStroke[] = [];
+        for (const sid of page.strokeIds()) {
+          const s = ctx.hit.stroke(c.pageId, sid);
+          if (s !== null) ordered.push({ id: sid, stroke: s });
+        }
+        allowedIds = new Set(tapeShield(ordered, hitIds, path, radius));
+        for (const hid of hitIds) {
+          if (!allowedIds.has(hid)) c.shieldedIds.add(hid);
+        }
+      }
+      if (!allowedIds.has(id) || c.shieldedIds.has(id)) continue;
       // endregion B3x
       if (opts.mode === 'stroke') {
         toDelete.push(id);
@@ -91,6 +106,7 @@ export const createEraser: ToolFactory = (ctx: ToolContext): Tool => {
         pointerId: p.pointerId,
         pageId: p.pageId,
         group,
+        shieldedIds: new Set(),
         lastAt: pts[pts.length - 1] ?? p.at,
         erasedAny: false,
       };
