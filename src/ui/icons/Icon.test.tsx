@@ -1,4 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
+import { Maximize, Minimize, PointerOff } from 'lucide-react';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Icon, ICON_NAMES, isIconName } from './Icon';
 
@@ -10,6 +13,7 @@ describe('src/ui/icons/Icon', () => {
     const sample = [
       'pencil',
       'pencil-line',
+      'ballpoint-pen',
       'crop',
       'square',
       'cloud-check',
@@ -22,6 +26,7 @@ describe('src/ui/icons/Icon', () => {
       'stroke-eraser',
       'partial-eraser',
       'focus-mode',
+      'minimize',
     ] as const;
 
     for (const name of sample) {
@@ -46,13 +51,40 @@ describe('src/ui/icons/Icon', () => {
   it('narrows Action.icon strings via isIconName', () => {
     expect(isIconName('pencil')).toBe(true);
     expect(isIconName('pencil-line')).toBe(true);
+    expect(isIconName('ballpoint-pen')).toBe(true);
     expect(isIconName('crop')).toBe(true);
     expect(isIconName('square')).toBe(true);
     expect(isIconName('fountain-pen')).toBe(true);
     expect(isIconName('focus-mode')).toBe(true);
+    expect(isIconName('minimize')).toBe(true);
     expect(isIconName('chevron-up')).toBe(true);
     expect(isIconName('nonexistent-icon')).toBe(false);
     expect(isIconName(undefined)).toBe(false);
     expect(isIconName(42)).toBe(false);
+  });
+
+  it('G1 ruling 9: pins pencil-only -> PointerOff, focus-mode -> Maximize, and minimize -> Minimize', () => {
+    const stripClass = (html: string): string => html.replace(/\sclass="[^"]*"/g, '');
+    expect(stripClass(renderToStaticMarkup(<Icon name="pencil-only" />))).toBe(
+      stripClass(
+        renderToStaticMarkup(
+          createElement(PointerOff, { size: 20, strokeWidth: 1.75, 'aria-hidden': 'true' }),
+        ),
+      ),
+    );
+    expect(stripClass(renderToStaticMarkup(<Icon name="focus-mode" />))).toBe(
+      stripClass(
+        renderToStaticMarkup(
+          createElement(Maximize, { size: 20, strokeWidth: 1.75, 'aria-hidden': 'true' }),
+        ),
+      ),
+    );
+    expect(stripClass(renderToStaticMarkup(<Icon name="minimize" />))).toBe(
+      stripClass(
+        renderToStaticMarkup(
+          createElement(Minimize, { size: 20, strokeWidth: 1.75, 'aria-hidden': 'true' }),
+        ),
+      ),
+    );
   });
 });

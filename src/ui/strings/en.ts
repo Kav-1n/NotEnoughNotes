@@ -463,8 +463,6 @@ export const en = {
   'toolOptions.widthValue': '{value} points',
   // src: docs/design/screens/03-tool-options.md §2.1
   'toolOptions.presetLabel': 'Preset {n}',
-  // src: docs/design/screens/03-tool-options.md §2.1
-  'toolOptions.presetAdd': 'Pin current pen to preset {n}',
   // src: docs/task-specs/B3.md §11
   'toolOptions.presetUpdate': 'Update from current',
   // src: docs/task-specs/B3.md §11
