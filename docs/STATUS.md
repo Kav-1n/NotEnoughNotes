@@ -1,20 +1,19 @@
 # STATUS (coordinator-owned) — read this second, after AGENTS.md
 
 **Phase:** 4 — Build, on `google-cloud-orca-server` (Linux) · **Coordinator:** Antigravity claude-opus-5-5 (Orca
-dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoint:** CP-9 (B9b merged; B11 fix round;
-owner rules for UI design models and icons, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
+dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoint:** CP-10 (Stage B merged; B3s final
+round; B4 and G1 built, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
 to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA ≈ 2026-12-10 midday (± 1 day each)
 
-## Server state (2026-12-08 ≈ 05:00 UTC)
+## Server state (2026-12-08 ≈ 05:55 UTC)
 
 - **Merged and green:** B0, B0t, U1 (+ P1–P3, P5), B1a, LX1, B2, B2w, B1b (wave 1), B14 (CP-6, `3ae30bc`), the Codex
   fixes (`f4775a1`), AM3b (`663924b`), B1b-fix Stage A (`1f4e771`), B9 (`d2f69d5`) with B9-fix3 (`d063374`, CP-8),
-  B9i (`37f14da`), OB3b (`1151d02`), B9b (`4c23e46`, CP-9), `d6c083e` (property-test timeouts under load) and
-  `9d186bd` (node Vitest files isolated). Research R7 merged (`82857c2`).
-- **WebKit unload data loss:** B1b-fix ruling 15 (a localStorage stash of uncommitted ops) is built in Stage B; its
-  re-check found that a stale stash recovered after a purge resurrects the purged document, so Stage B2 (rulings
-  16–17, `f51d0d0`) is being fixed. Until Stage B merges, a reload right after an edit can lose that edit in Safari,
-  and `e2e/editor-core.spec.ts:7` fails on WebKit in every branch's CI.
+  B9i (`37f14da`), OB3b (`1151d02`), B9b (`4c23e46`, CP-9), B1b-fix Stage B (`66ef1c6`, CP-10), `d6c083e`
+  (property-test timeouts under load) and `9d186bd` (node Vitest files isolated). Research R7 merged (`82857c2`).
+- **WebKit unload data loss:** fixed on integration by Stage B (`66ef1c6`): uncommitted ops are stashed in
+  localStorage at `pagehide` and recovered at the next start. Branches that have not merged it still fail
+  `e2e/editor-core.spec.ts:7` on WebKit.
 - **Google Drive:** B11 (sync core) review FIX NEEDED: two blockers, both cross-device data loss in purge recovery;
   the 15 rulings in `reviews/B11-fix.md` (`5eab0ed`) are being fixed. B11w (sign-in, wiring, UI) builds on B11's
   unchanged API, SP1a first. Kavin's OAuth web client exists (External, Testing, origin `http://localhost:5878`);
@@ -38,15 +37,17 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 
 | Task | Worker (model, dispatch) | Worktree / port | State |
 |---|---|---|---|
-| B1b-fix Stage B2 | claude-opus-5-5 `ctx_da5bdb76387d`; re-check gemini-4-carbon | `b1b-fix` / 5880 | rulings 16–17 (stale stash after a purge, `claimTool` `ownerAt`) |
-| B3 tools | B3-fix gemini-4-neon (`def66bb`); re-check claude-opus-5-5 `ctx_3e132f7ed971` | `b3-tools` / 5906 | full CI stages 1–6 and 8–9 pass, E2E 317/320 (3 failures outside B3); re-check running; U2 next |
-| B3s selection | engine half claude-sonnet-5-5 (`b3s-selection`, `1dc0145`); app half claude-opus-5-5 `ctx_35b197327531` | `b3s-ui` / 5902 | fix round (`reviews/B3s-fix.md`): app half building, then the final merge, CI and re-check by gemini-4-carbon |
-| B1p pencil + tape | claude-opus-5-5 `ctx_166cd92a3cfa`; re-check gemini-4-carbon | `b1p-pencil` / 5886 | fix round (`reviews/B1p-fix.md`, `6b14abe`: bounded grain loops for huge widths) |
-| B11 sync core | claude-opus-5-5 `ctx_f577cf05b2cc`; re-check gemini-4-carbon | `b11-drive-sync` / 5874 | fix round (`reviews/B11-fix.md`, `5eab0ed`, 15 rulings) |
-| B11w sync UI | claude-opus-5-5 `ctx_7262fd746ec7`; review gemini-4-neon | `b11w-sync-ui` / 5878 | building; SP1a package to Kavin's laptop bot when it asks |
-| B5 text boxes | claude-sonnet-5-5 `ctx_397143601da9`; review gemini-4-neon | `b5-text` / 5885 | ticket 72 failed (the canvas takes taps meant for the More menu, fixed in B3; the E2E helper uses the keyboard until B3 lands); full CI running |
-| B4 pages | gemini-4-neon `ctx_cb9ef737745f`; review claude-opus-5-5 | `b4-pages` / 5884 | ticket 73 failed the initial-JS budget (212 KB over 200 KB); ink loads lazily (`f0a1869`); ticket 75 running |
-| B12 gestures | claude-opus-5-5 `ctx_97e9e940d0c9`; review gemini-4-carbon | `b12-gestures` / 5883 | building |
+| B3 tools | gemini-4-neon `ctx_d0214f4ae85d` (B3-fix2); re-check 2 claude-opus-5-5 | `b3-tools` / 5881 | fix round 2 (`reviews/B3-fix2.md`, eraser default on); then merge integration, `editor-core:7` 20/20 on WebKit, full CI; U2 next |
+| B3s selection | app half claude-opus-5-5 `ctx_6e2c93d1856b`; engine half claude-sonnet-5-5 `ctx_4640e578ef13` | `b3s-ui` / 5902, `b3s-selection` / 5882 | final round (`reviews/B3s-fix2.md`): part A running; ruling 8 done `f779e1b`; ruling 9 (merge, CI) on the coordinator's go; re-check gemini-4-carbon |
+| B1p pencil + tape | claude-opus-5-5 `ctx_166cd92a3cfa`; re-check gemini-4-carbon | `b1p-pencil` / 5886 | fix round; full CI on the merged head |
+| B11 sync core | claude-opus-5-5 `ctx_f577cf05b2cc`; re-check gemini-4-carbon | `b11-drive-sync` / 5874 | fix round (16 rulings; ruling 16 gates sync on `docStore.recovered()`) |
+| B11w sync UI | claude-opus-5-5 `ctx_7262fd746ec7`; review gemini-4-neon | `b11w-sync-ui` / 5878 | building; SP1a package due 08:15 (relay deadline 10:15) |
+| B5 text boxes | claude-sonnet-5-5 `ctx_e3bb87f0b8ee`; re-check gemini-4-neon | `b5-text` / 5885 | fixes done `fe68b4b`; merge Stage B, then full CI |
+| B4 pages | gemini-4-neon `ctx_cb9ef737745f`; review claude-opus-5-5 `ctx_e448d3befc9f` | `b4-pages` / 5884 | built `12ca275` (CI 9/9); review running |
+| B12 gestures | claude-opus-5-5 `ctx_97e9e940d0c9`; review gemini-4-carbon | `b12-gestures` / 5883 | building; merges integration (Stage B) now |
+| U2 preset slots | gemini-4-neon `ctx_35e7615d6b9c`; review claude-opus-5-5 | `u2-presets` / 5908 | building on B3; sheet to Kavin before merge |
+| G1 glyphs | gemini-4-neon (done); review claude-opus-5-5 | `g1-glyphs` / 5907 | built `26f6f76`; review and Kavin's sheet sign-off |
+| P1 initial JS | claude-sonnet-5-5 (stage 1 done) | `p1-headroom` / 5893 | stage 1 report `docs/notes/P1.md`; stage 2 ruling next |
 | B7 + B10 specs | claude-opus-5-5 `ctx_33a9fa18b6ee` | `draft-b7-b10` | `B7.md` done, `B10.md` in progress |
 
 - **Specs ruled, waiting on dependencies:** B14p (after B3 and Stage B), B6, B8, B3x, B13, B11v, B3e and wave 4
@@ -76,8 +77,8 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 
 ## Exact next steps
 
-1. Stage B2 → re-check by gemini-4-carbon (rulings 16–17) → merge `Kav-1n/b1b-fix` → tell B12, B4, B5, B3, both
-   B3s halves and B11w to merge the integration branch.
+1. Stage B is merged (`66ef1c6`): B12, B5, B3, B1p and B11 merge integration now; B11w after its SP1a package; B4
+   in its fix round; B3s in ruling 9.
 2. B3 re-check → merge `Kav-1n/b3-tools` (or a fix round that includes U2) → U2 (gemini-4-neon, review
    claude-opus-5-5, port 5908; sheet to Kavin first). Launch B14p (gemini-4-neon, review claude-opus-5-5, port 5904)
    once B3 and Stage B are in.

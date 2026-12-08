@@ -398,6 +398,7 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
   let currentStroke: StrokeData | null = null;
   let morphProgress = 0;
   let snapStartT = 0;
+  let deadZoneExited = false;
   let cancelled = false;
 
   function clearTimers(): void {
@@ -447,6 +448,7 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
       const regenerated = shapeSamples(fit, raw);
       if (regenerated === null) return;
       snapped = true;
+      deadZoneExited = false;
       snapFit = fit;
       snapPoint = lastPoint ?? anchor ?? { x: 0, y: 0 };
       snapRaw = raw;
@@ -493,9 +495,12 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
       if (cancelled || !options.enabled) return;
       lastPoint = at;
       if (snapped && snapFit !== null && snapPoint !== null) {
-        // Ruling 1: dead zone within snapDriftPt (covers tremors and pressure/tilt-only moves).
-        if (Math.hypot(at.x - snapPoint.x, at.y - snapPoint.y) <= driftPt) {
-          return;
+        // B3-fix2 ruling 2: latch dead zone until pointer first leaves snapDriftPt.
+        if (!deadZoneExited) {
+          if (Math.hypot(at.x - snapPoint.x, at.y - snapPoint.y) <= driftPt) {
+            return;
+          }
+          deadZoneExited = true;
         }
         const adjusted = adjustFit(snapFit, snapPoint, at, {
           mode: options.mode,

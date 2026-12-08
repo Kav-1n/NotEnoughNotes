@@ -8,7 +8,7 @@
 import type { OverlayContext, Point, ToolPointer } from '../types';
 import { DEFAULT_PEN_COLOR } from './toolsState';
 
-// src: ADR-0006 §4 (hover preview visual geometry & contrast rings)
+// src: B3 choice (hover preview visual geometry & contrast rings)
 const HOVER_MIN_RADIUS_PX = 1.5;
 const ERASER_OUTER_STROKE = 'rgba(25, 24, 32, 0.7)';
 const ERASER_INNER_STROKE = 'rgba(255, 255, 255, 0.75)';
@@ -28,6 +28,7 @@ export interface HoverStyle {
 export interface HoverPreview {
   update(p: ToolPointer | null): void;
   clear(): void;
+  active(): boolean;
   render(o: OverlayContext, enabled: boolean, style: HoverStyle): void;
 }
 
@@ -51,6 +52,9 @@ export function createHoverPreview(requestOverlay: () => void): HoverPreview {
         state = null;
         requestOverlay();
       }
+    },
+    active(): boolean {
+      return state !== null;
     },
     render(o: OverlayContext, enabled: boolean, style: HoverStyle): void {
       if (!enabled || state === null) return;

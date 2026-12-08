@@ -71,6 +71,9 @@ export interface InstallStatus {
   readOnly(): boolean;
 }
 
+/** Pages with more than this many items require confirmation before `page.clear` (B3-fix2 nit 9). */
+export const CLEAR_PAGE_CONFIRM_THRESHOLD = 20;
+
 export interface ToolsEnv {
   readonly tools: EngineToolRegistry;
   readonly actions: ActionRegistry;
@@ -241,8 +244,8 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     if (!isEnabled()) return;
     const info = currentPageContentCount();
     if (info === null || info.count === 0) return;
-    if (info.count > 20) {
-      // Nit 13: refuse above 20 items when no confirm hook is installed.
+    if (info.count > CLEAR_PAGE_CONFIRM_THRESHOLD) {
+      // Nit 13: refuse above threshold when no confirm hook is installed.
       if (confirmClear === null) return;
       const confirmed = await confirmClear(info.count);
       if (!confirmed || destroyed || env.status.readOnly()) return;
@@ -466,7 +469,11 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     enabled: () => {
       if (!isEnabled()) return false;
       const info = currentPageContentCount();
-      return info !== null && info.count > 0 && (info.count <= 20 || confirmClear !== null);
+      return (
+        info !== null &&
+        info.count > 0 &&
+        (info.count <= CLEAR_PAGE_CONFIRM_THRESHOLD || confirmClear !== null)
+      );
     },
     run: () => clearCurrentPage(),
   });

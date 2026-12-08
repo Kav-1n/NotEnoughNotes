@@ -62,6 +62,7 @@ const TEST_STRINGS: EngineStrings = {
   pageLabel: (i, n) => `${String(i)} / ${String(n)}`,
   undoAnnounce: (l) => `Undid ${l}`,
   redoAnnounce: (l) => `Redid ${l}`,
+  historyTyping: 'typing',
   pen: 'Pen',
   fountain: 'Fountain',
   fineliner: 'Fineliner',

@@ -29,7 +29,7 @@ import { RadialQuickMenu } from './RadialQuickMenu';
 import { ToolOptionsPopover, buildPresetValueFromCurrent } from './ToolOptionsPopover';
 import styles from './ToolsUi.module.css';
 
-// src: docs/design/screens/03-tool-options.md §2.1 (pipette hit tolerance in page pt)
+// src: B3 choice (pipette hit tolerance in page pt)
 const PIPETTE_HIT_TOLERANCE_PT = 12;
 
 export interface EditorOverlayProps {

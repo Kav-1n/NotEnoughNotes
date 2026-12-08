@@ -4,6 +4,12 @@
  * faster than `momentumMinVelocityPtPerMs` over the last `momentumWindowMs` hands the camera a momentum velocity,
  * otherwise it is released (the camera springs back over `springBackMs`). One finger is ignored; three or more end the
  * gesture (iPadOS owns three-finger gestures).
+ *
+ * Zoom is gated (B1b-fix ruling 5.2): it unlocks only once the finger distance is more than `pinchSlopPt` away from
+ * its start distance, and it zooms from the distance at that moment (no jump). DOM pointer events move one finger at
+ * a time, so between two events of a pure pan one finger lags the other and the distance looks skewed for one step;
+ * the unlock therefore needs `PINCH_UNLOCK_STEPS` consecutive moves past the slop. A pure two-finger pan never zooms
+ * (so it never changes zoom or fit-width).
  */
 import type {
   GestureConfig,
@@ -27,8 +33,15 @@ export interface PanPinchState {
   readonly lastCx: number;
   readonly lastCy: number;
   readonly lastDist: number;
+  /** The pinch slop has unlocked: distance changes zoom from here on. */
+  readonly zooming: boolean;
+  /** Consecutive moves past the pinch slop while zoom is still locked. */
+  readonly pinchSteps: number;
   readonly samples: readonly Sample[];
 }
+
+/** Consecutive moves past `pinchSlopPt` that unlock zoom (one skewed step between per-finger events never does). */
+export const PINCH_UNLOCK_STEPS = 2;
 
 const IDLE: PanPinchState = Object.freeze({
   phase: 'idle',
@@ -36,6 +49,8 @@ const IDLE: PanPinchState = Object.freeze({
   lastCx: 0,
   lastCy: 0,
   lastDist: 0,
+  zooming: false,
+  pinchSteps: 0,
   samples: [],
 });
 
@@ -106,6 +121,8 @@ function step(
             lastCx: c.x,
             lastCy: c.y,
             lastDist: distance(input.contacts),
+            zooming: false,
+            pinchSteps: 0,
             samples: [],
           },
           effects: [],
@@ -123,12 +140,12 @@ function step(
       if (pair.length < 2) return { state, effects: [] };
       const c = centroid(pair);
       const d = distance(pair);
+      const pinched = Math.abs(d - distance(state.start)) > config.pinchSlopPt;
       if (state.phase === 'pending') {
         const moved = pair.some((p, i) => {
           const s = state.start[i];
           return s !== undefined && Math.hypot(p.x - s.x, p.y - s.y) > config.panSlopPt;
         });
-        const pinched = Math.abs(d - distance(state.start)) > config.pinchSlopPt;
         if (!moved && !pinched) return { state, effects: [] };
         // Start from here: no jump by the slop distance.
         return {
@@ -138,13 +155,18 @@ function step(
             lastCx: c.x,
             lastCy: c.y,
             lastDist: d,
+            zooming: false,
+            pinchSteps: pinched ? 1 : 0,
             samples: [{ t: input.t, x: c.x, y: c.y }],
           },
           effects: [{ kind: 'claimCamera', ids: state.start.map((s) => s.id) }],
         };
       }
       const effects: GestureEffect[] = [];
-      if (state.lastDist > 0 && d > 0 && d !== state.lastDist) {
+      // Zoom follows the distance only once unlocked; the step that unlocks zooms from `d` on (no jump).
+      const pinchSteps = state.zooming ? state.pinchSteps : pinched ? state.pinchSteps + 1 : 0;
+      const zooming = state.zooming || pinchSteps >= PINCH_UNLOCK_STEPS;
+      if (state.zooming && state.lastDist > 0 && d > 0 && d !== state.lastDist) {
         effects.push({
           kind: 'zoom',
           factor: d / state.lastDist,
@@ -159,7 +181,7 @@ function step(
         (s) => input.t - s.t <= config.momentumWindowMs,
       );
       return {
-        state: { ...state, lastCx: c.x, lastCy: c.y, lastDist: d, samples },
+        state: { ...state, lastCx: c.x, lastCy: c.y, lastDist: d, zooming, pinchSteps, samples },
         effects,
       };
     }
