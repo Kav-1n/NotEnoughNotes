@@ -12,6 +12,7 @@ import { t } from '@/ui/strings';
 import { engineStrings } from '../engineStrings';
 import { createEngineDeviceSettings } from '../deviceSettingsAdapter';
 import {
+  LASER_COLORS,
   LASER_CORE_RADIUS_PX,
   LASER_GLOW_RADIUS_PX,
   LASER_ID,
@@ -121,6 +122,10 @@ afterEach(() => {
 });
 
 describe('laserTool', () => {
+  it('[APP-4] LASER_COLORS equals INK_TOKENS.laser exactly', () => {
+    expect(LASER_COLORS).toEqual(INK_TOKENS.laser);
+  });
+
   it('[APP-4] draws tapered trail + glow/core dot in CSS px, drops points after 900 ms, and stops requesting frames when idle', () => {
     const { clock, requestOverlay, forbidden, tool, render } = createToolHarness();
 
