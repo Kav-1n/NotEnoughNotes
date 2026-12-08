@@ -19,6 +19,7 @@ import {
 } from '@/model';
 import type { DocStore } from './docStore';
 import type { BlobSyncRecord, LocalStore, SyncRecord } from './types';
+import { isLocalVersionKey, readLocalVersionAt } from './versions';
 
 /**
  * Local content-addressed blob garbage collection in the `compaction` lane
@@ -30,6 +31,9 @@ import type { BlobSyncRecord, LocalStore, SyncRecord } from './types';
  *   loses no blob or registry entry meanwhile (B11-fix ruling 7, see `syncHoldsDoc`).
  * - Re-registers a blob a notebook references without a registry entry when the bytes are stored
  *   here (another device removed the entry while this one was offline; B11-fix ruling 7).
+ * - Keeps every blob a local version row references (B11v V2): step 1 walks `versions` with a cursor
+ *   through the V3 validator and records the scanned keys; a malformed row blocks deletion, and a key
+ *   that was not scanned cancels step 5. Rows are immutable, so one deleted meanwhile is safe.
  */
 
 export const BLOB_UNREF_RETENTION_MS = TRASH_RETENTION_MS; // 30 days
@@ -253,8 +257,37 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
   // Step 1: walk `docs` one record at a time with a cursor and `ops.byDoc` with key cursors
   // to record lightweight watermarks without holding doc states or op values in memory (Ruling 4).
   const watermarks = new Map<string, StoredDocWatermark>();
-  const versionsCount = await store.tx(['docs', 'ops', 'versions'], 'readonly', async (tx) => {
-    const vCount = await tx.objectStore('versions').count();
+  const versionsScan = await store.tx(['docs', 'ops', 'versions'], 'readonly', async (tx) => {
+    // B11v (V2): the blobs of every valid version row join the referenced set, recorded per notebook so the rows of
+    // a validly purged notebook drop out after the `lib` scan (fix round 1); a malformed row blocks deletion unless
+    // its notebook is validly purged. Values are read one row at a time (a row's `docs` stays an out-of-line `Blob`).
+    const versionHashesByNotebook = new Map<string, Set<string>>();
+    const versionKeys = new Set<string>();
+    const malformedNotebooks = new Set<string>();
+    let malformedUnkeyed = false;
+    let versionCursor = await tx.objectStore('versions').openCursor();
+    while (versionCursor !== null) {
+      const key: unknown = versionCursor.key;
+      const row = readLocalVersionAt(key, versionCursor.value);
+      if (row === null) {
+        if (isLocalVersionKey(key)) {
+          malformedNotebooks.add(key[0]);
+        } else {
+          malformedUnkeyed = true;
+        }
+      } else {
+        let hashes = versionHashesByNotebook.get(row.notebookId);
+        if (hashes === undefined) {
+          hashes = new Set<string>();
+          versionHashesByNotebook.set(row.notebookId, hashes);
+        }
+        for (const hash of row.blobs) {
+          hashes.add(hash);
+        }
+      }
+      versionKeys.add(JSON.stringify(key));
+      versionCursor = await versionCursor.continue();
+    }
 
     const throughOpByDoc = new Map<string, number | undefined>();
     let docCursor = await tx.objectStore('docs').openCursor();
@@ -291,7 +324,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
       });
     }
 
-    return vCount;
+    return { versionHashesByNotebook, versionKeys, malformedNotebooks, malformedUnkeyed };
   });
 
   const allStoredDocIds = new Set<string>(watermarks.keys());
@@ -305,7 +338,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     isReadOnly: (id) => docs.isReadOnly(id),
   };
 
-  let deletionBlocked = versionsCount > 0;
+  let deletionBlocked = versionsScan.malformedUnkeyed;
   const validlyPurgedNotebooks = new Set<string>();
 
   if (allStoredDocIds.has('lib')) {
@@ -331,6 +364,23 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
           libScratch.doc.destroy();
         }
       }
+    }
+  }
+
+  // B11v fix round 1: the rows of a validly purged notebook (left behind by a purge from before the fix, or by one
+  // whose row delete failed) reference nothing and their malformed rows block nothing; the boot prune deletes them.
+  // Without a readable `lib` no notebook counts as purged, so every row keeps its blobs.
+  const versionHashes = new Set<string>();
+  for (const [notebookId, hashes] of versionsScan.versionHashesByNotebook) {
+    if (!validlyPurgedNotebooks.has(notebookId)) {
+      for (const hash of hashes) {
+        versionHashes.add(hash);
+      }
+    }
+  }
+  for (const notebookId of versionsScan.malformedNotebooks) {
+    if (!validlyPurgedNotebooks.has(notebookId)) {
+      deletionBlocked = true;
     }
   }
 
@@ -690,7 +740,8 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     if (
       globalReferencedHashes.has(hash) ||
       protectedByOpenNotebook.has(hash) ||
-      pinnedHashes.has(hash)
+      pinnedHashes.has(hash) ||
+      versionHashes.has(hash)
     ) {
       continue;
     }
@@ -742,7 +793,8 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     };
   }
 
-  // Step 5: atomic delete re-checking `versions` empty and that scanned docs gained no ops (key cursors, no `getAll`).
+  // Step 5: atomic delete re-checking that no unscanned `versions` row appeared (B11v V2) and that
+  // scanned docs gained no ops (key cursors, no `getAll`).
   const step5State = { cancelledByConcurrentOps: false };
   const deletedHashes: string[] = [];
 
@@ -750,10 +802,14 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     ['blobs', 'docs', 'ops', 'versions'],
     'readwrite',
     async (tx) => {
-      const currentVersions = await tx.objectStore('versions').count();
-      if (currentVersions > 0) {
-        step5State.cancelledByConcurrentOps = true;
-        return;
+      let versionKeyCursor = await tx.objectStore('versions').openKeyCursor();
+      while (versionKeyCursor !== null) {
+        const key: unknown = versionKeyCursor.key;
+        if (!isLocalVersionKey(key) || !versionsScan.versionKeys.has(JSON.stringify(key))) {
+          step5State.cancelledByConcurrentOps = true;
+          return;
+        }
+        versionKeyCursor = await versionKeyCursor.continue();
       }
 
       let docKeyCursor = await tx.objectStore('docs').openKeyCursor();

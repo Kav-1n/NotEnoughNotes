@@ -25,3 +25,7 @@ export {
   type SyncResolveAction,
   type SyncView,
 } from './store';
+// B11v: Settings shows versions and backups inside `SyncSettingsSection`; B13 needs nothing more (B11v Deliverable 4).
+export { registerBackupExportEntry, type BackupExportEntry } from './extensions';
+export { VersionsAndBackupSettingsSection } from './versions/VersionsAndBackupSettingsSection';
+// End B11v.

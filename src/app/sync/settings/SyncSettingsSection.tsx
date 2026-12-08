@@ -13,6 +13,7 @@ import { problemRows } from '../ui/problems';
 import uiStyles from '../ui/SyncUi.module.css';
 import { BACKED_UP_REFRESH_MS, backedUpTime, stateBadge } from '../viewText';
 import styles from './SyncSettings.module.css';
+import { VersionsAndBackupSettingsSection } from '../versions/VersionsAndBackupSettingsSection'; // B11v
 
 /** Whether this build can sync at all (a client id and Web Locks); B13 can hide its Sync entry when it cannot. */
 export function useSyncAvailable(): boolean {
@@ -25,7 +26,7 @@ export function useSyncAvailable(): boolean {
  * account, the state, what is saved and backed up, any problem with its action, Sync now, B7's PDF backup export and
  * B11v's version history while they are registered, and Sign out (S15). With no client id it renders nothing.
  */
-export function SyncSettingsSection(): JSX.Element | null {
+function SyncSettingsCard(): JSX.Element | null {
   const view = useSyncView();
   const save = useStatusStore((state) => state.save);
   const exporter = useSyncExtension(pdfBackupExporter);
@@ -173,3 +174,15 @@ export function SyncSettingsSection(): JSX.Element | null {
     </section>
   );
 }
+
+// B11v: B11v's versions and backup section follows the sync card in every state (coordinator ruling): alone with no
+// client id, after Turn on sync while off, and after the account card while on. B13 mounts only this component.
+export function SyncSettingsSection(): JSX.Element {
+  return (
+    <>
+      <SyncSettingsCard />
+      <VersionsAndBackupSettingsSection />
+    </>
+  );
+}
+// End B11v.
