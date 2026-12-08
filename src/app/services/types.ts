@@ -1,4 +1,5 @@
 import type { createEditorRegistries } from '@/engine/registries';
+import type { RecognitionClient } from '@/features/recognition/boot'; // B10
 import type { SearchClient } from '@/features/search/boot'; // B10
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
@@ -86,6 +87,7 @@ export interface AppServices {
   // endregion B7
   // region B10
   search?: SearchClient; // set in compose region B10 (B11w `canCollect?` precedent)
+  recognition?: RecognitionClient; // set in compose region B10, after `search`
   // endregion B10
 }
 

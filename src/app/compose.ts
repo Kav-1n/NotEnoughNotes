@@ -38,6 +38,8 @@ import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
 import { COVERS, readCover } from './library/covers'; // B10
 import { registerLibrarySearchProvider } from './library/search'; // B10
+import { bindRecognitionCard, createRecognitionClient } from '@/features/recognition/boot'; // B10
+import { registerSlotFill } from './slots'; // B10
 
 export interface ComposeInput {
   readonly bridge: PlatformBridge;
@@ -172,10 +174,35 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     search.dispose();
     delete services.search;
   });
+  // Handwriting recognition: without an installed model nothing loads; with one, the runtime loads at the first
+  // `scheduler.quiet()`. Every model and ORT file comes from our origin's `BASE_URL` (B10 item 8, R5).
+  const recognition = createRecognitionClient({
+    device: services.device,
+    scheduler: services.scheduler,
+    clock: services.clock,
+    createWorker: () =>
+      new Worker(new URL('../workers/recognition.ts', import.meta.url), { type: 'module' }),
+    baseUrl: new URL(import.meta.env.BASE_URL, win.location.href).href,
+    online: () => win.navigator.onLine,
+    caches: 'caches' in win ? win.caches : null,
+    store: services.store,
+    docStore: services.docStore,
+    model: services.model,
+    library: services.library,
+    session: services.session,
+    search,
+    idle: services.idle,
+  });
+  services.recognition = recognition;
+  cleanups.push(() => {
+    recognition.dispose();
+    delete services.recognition;
+  });
   cleanups.push(
     registerLibrarySearchProvider(
       bindSearchResults({
         search,
+        recognition,
         library: services.library,
         coverColor: (value) => {
           const cover = readCover(value);
@@ -183,6 +210,10 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         },
       }),
     ),
+    registerSlotFill('settings.recognition', {
+      id: 'b10.recognition',
+      Component: bindRecognitionCard(recognition),
+    }),
   );
   // endregion B10
 

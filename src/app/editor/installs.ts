@@ -19,9 +19,10 @@ import {
 } from '@/engine/tools';
 import { installTemplatesEditor } from '@/features/templates'; // B4
 import { installSearchEditor } from '@/features/search'; // B10
+import { installRecognitionEditor } from '@/features/recognition'; // B10
 import { install as installText } from '@/features/text';
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
-import { FindBarFill } from './search/fills'; // B10
+import { ConvertSheetFill, FindBarFill } from './search/fills'; // B10
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
@@ -128,7 +129,13 @@ export function installEditor(services: AppServices): () => void {
   // region B10
   cleanups.push(
     installSearchEditor(services),
+    installRecognitionEditor(services),
     registerSlotFill('editor.overlay', { id: 'b10.findBar', Component: FindBarFill }),
+    registerSlotFill('editor.overlay', {
+      id: 'b10.convertSheet',
+      order: 21,
+      Component: ConvertSheetFill,
+    }),
   );
   // endregion B10
   // region B14p

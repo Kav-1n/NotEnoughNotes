@@ -8,6 +8,7 @@ import {
   type NenDocInput,
   type NenOmittedEntry,
 } from '@/features/export';
+import type { RecognitionClient } from '@/features/recognition'; // B10
 import type { SearchClient } from '@/features/search'; // B10
 import { type Clock, scheduleClockTimer } from '@/lib/clock';
 import { createEmitter, type Emitter, type Unsubscribe } from '@/lib/emitter';
@@ -236,6 +237,7 @@ export interface TestServices {
   // endregion B7
   // region B10
   search?: SearchClient;
+  recognition?: RecognitionClient;
   // endregion B10
 }
 
