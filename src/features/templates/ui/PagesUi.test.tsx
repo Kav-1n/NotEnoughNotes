@@ -1,0 +1,275 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Engine, EngineExtensionContext, HistoryMeta, PagesApi } from '@/engine';
+import { DEFAULT_PAGE_SIZE, createNotebookHistory, notebookDocId, notebookOf } from '@/model';
+import { createTestServices } from '@/test/services';
+import { registerOutlineSource } from '../custom';
+import { createTemplatesExtensionFactory } from '../extension';
+import { templatesControllerOf } from '../state';
+import { AddPageEndCard } from './AddPageEndCard';
+import { PageIndicatorPill } from './PageIndicatorPill';
+import { PagesOverlay } from './PagesOverlay';
+
+afterEach(() => {
+  cleanup();
+});
+
+async function setupUiHarness() {
+  const { services } = await createTestServices();
+  const notebookId = services.ids.newId();
+  const nbDocId = notebookDocId(notebookId);
+  const nbDoc = await services.docStore.open(nbDocId);
+  const nb = notebookOf(nbDoc, services.model);
+  nb.ensureMeta(
+    {
+      notebookId,
+      defaults: {
+        size: DEFAULT_PAGE_SIZE,
+        template: { kind: 'lined', spacing: 'college', showMargin: true },
+        paper: 'white',
+      },
+    },
+    'local',
+  );
+  const p1 = nb.pages.create({ order: 'a0' }, 'local');
+  const p2 = nb.pages.create({ order: 'a1' }, 'local');
+  const history = createNotebookHistory<HistoryMeta>({
+    docs: services.docStore,
+    origins: services.origins,
+  });
+  history.attach(nbDocId, nbDoc);
+
+  let currentId: string | null = p1.id;
+  const pageListeners = new Set<() => void>();
+  const statusSnap = {
+    mounted: true,
+    readOnly: false,
+    localEditCount: 0,
+    decodeFailures: 0,
+    pageUnavailable: false,
+  };
+  const viewportSnap = { zoom: 1, fitWidth: true, topPt: 0 };
+  let pageSnap = { index: 0, total: 2, pageId: currentId };
+  const refreshPageSnap = () => {
+    const list = nb.pages.list();
+    const idx = currentId ? list.findIndex((p) => p.id === currentId) : -1;
+    pageSnap = { index: idx, total: list.length, pageId: currentId };
+    for (const cb of pageListeners) cb();
+  };
+  nb.observe(refreshPageSnap);
+
+  const engine = {
+    mount: async () => undefined,
+    destroy: async () => undefined,
+    history,
+    subscribe(topic: string, cb: () => void) {
+      if (topic === 'page') {
+        pageListeners.add(cb);
+        return () => pageListeners.delete(cb);
+      }
+      return () => undefined;
+    },
+    getSnapshot(topic: string) {
+      if (topic === 'status') return statusSnap;
+      if (topic === 'page') return pageSnap;
+      return viewportSnap;
+    },
+  } as unknown as Engine;
+
+  const pages: PagesApi = {
+    list: () => nb.pages.list(),
+    record: (id) => nb.pages.get(id),
+    indexOf: (id) => nb.pages.list().findIndex((p) => p.id === id),
+    currentId: () => currentId,
+    page: () => null,
+    notebook: () => nb,
+    bounds: () => ({ x: 0, y: 0, w: DEFAULT_PAGE_SIZE.w, h: DEFAULT_PAGE_SIZE.h }),
+    pageAt: () => null,
+    scrollToPage: (id) => {
+      currentId = id;
+      refreshPageSnap();
+    },
+    invalidateBackground: () => undefined,
+    itemEnv: () => null,
+    edit: () => null,
+    excludeFromTiles: () => () => undefined,
+    subscribe: (cb) => {
+      pageListeners.add(cb);
+      return () => pageListeners.delete(cb);
+    },
+  };
+
+  const ctx: EngineExtensionContext = {
+    engine,
+    notebookId,
+    tools: { activeId: () => null, select: () => false },
+    actions: services.actions,
+    history,
+    camera: {
+      state: () => ({ pageId: currentId ?? p1.id, topPt: 0, zoom: 1, fitWidth: true }),
+      zoom: () => 1,
+      fitWidthZoom: () => 1,
+      isFitWidth: () => true,
+      minZoom: () => 0.25,
+      maxZoom: () => 8,
+      setZoom: () => undefined,
+      zoomBy: () => undefined,
+      fitWidth: () => undefined,
+      panBy: () => undefined,
+      restore: () => undefined,
+      reveal: () => undefined,
+      toClient: () => ({ x: 0, y: 0 }),
+      reducedMotion: false,
+      subscribe: () => () => undefined,
+    },
+    pages,
+    hit: {
+      strokesAt: () => [],
+      strokesInRect: () => [],
+      strokesTouching: () => [],
+      stroke: () => null,
+      itemsAt: () => [],
+    },
+    overlay: { element: document.createElement('div'), request: () => undefined },
+    selection: {
+      get: () => ({ empty: true, pageId: null, strokeIds: [], itemIds: [] }),
+      set: () => undefined,
+      clear: () => undefined,
+      toMeta: () => null,
+      restore: () => undefined,
+      subscribe: () => () => undefined,
+      registerPasteSource: () => () => undefined,
+      registerTapHandler: () => () => undefined,
+    },
+    items: services.items,
+    model: services.model,
+    prefs: services.prefs.accessor,
+    device: {
+      oneFingerMode: 'scroll',
+      palm: {},
+      hoverPreview: true,
+      handedness: 'right',
+      penSeen: false,
+      edgeProtection: 'bottom',
+      markPenSeen: () => undefined,
+      subscribe: () => () => undefined,
+    },
+    ids: services.ids,
+    hlc: services.hlc,
+    clock: services.clock,
+    strings: {} as EngineExtensionContext['strings'],
+    announce: vi.fn(),
+  };
+
+  const factory = createTemplatesExtensionFactory({
+    docStore: services.docStore,
+    device: services.device,
+  });
+  const ext = factory(ctx);
+
+  const dispose = async () => {
+    ext.destroy();
+    history.destroy();
+    services.docStore.release(nbDocId);
+    await services.dispose();
+  };
+
+  return { services, notebookId, nb, p1, p2, engine, ctx, dispose };
+}
+
+describe('[PAGE-1][PAGE-2][PAGE-3] Pages UI components', () => {
+  it('renders PageIndicatorPill with WCAG 2.5.3 name and persistent Back-to-page pill', async () => {
+    const h = await setupUiHarness();
+    try {
+      const ctrl = templatesControllerOf(h.engine)!;
+      render(
+        <PageIndicatorPill
+          engine={h.engine}
+          notebookId={h.notebookId}
+          widthClass="expanded"
+          hand="right"
+        />,
+      );
+      const pill = screen.getByRole('button', { name: /1 of 2, page navigator/i });
+      expect(pill.getAttribute('aria-expanded')).toBe('false');
+
+      fireEvent.click(pill);
+      expect(ctrl.getSnapshot().navigatorOpen).toBe(true);
+
+      // Jump with recordReturn: true shows persistent Back to page pill
+      await h.ctx.actions.invoke(
+        'page.goTo',
+        { screen: 'editor', source: 'menu' },
+        { pageId: h.p2.id, recordReturn: true },
+      );
+      expect(screen.getByRole('button', { name: /Back to page 1/i })).toBeTruthy();
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('renders AddPageEndCard and inserts a new page on click', async () => {
+    const h = await setupUiHarness();
+    try {
+      render(<AddPageEndCard engine={h.engine} notebookId={h.notebookId} />);
+      fireEvent.click(screen.getByRole('button', { name: /Add new page/i }));
+      expect(h.nb.pages.list()).toHaveLength(3);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('hides Outlines tab without sources, shows it with a source, omits Rotate row, and opens PaperTemplateSheet', async () => {
+    const h = await setupUiHarness();
+    try {
+      const ctrl = templatesControllerOf(h.engine)!;
+      ctrl.setNavigatorOpen(true);
+
+      const { rerender } = render(
+        <PagesOverlay
+          engine={h.engine}
+          notebookId={h.notebookId}
+          widthClass="expanded"
+          hand="right"
+        />,
+      );
+
+      expect(screen.getByTestId('page-navigator-drawer')).toBeTruthy();
+      expect(screen.queryByRole('tab', { name: 'Outlines' })).toBeNull();
+
+      // Register a fake outline source -> Outlines tab appears
+      const unsubOutline = registerOutlineSource({
+        id: 'fake-pdf-toc',
+        getEntries: () => [
+          { id: 'o1', title: 'Introduction', pageId: h.p2.id, pageNumber: 2, level: 0 },
+        ],
+      });
+      rerender(
+        <PagesOverlay
+          engine={h.engine}
+          notebookId={h.notebookId}
+          widthClass="expanded"
+          hand="right"
+        />,
+      );
+      const outlinesTab = screen.getByRole('tab', { name: 'Outlines' });
+      fireEvent.click(outlinesTab);
+      expect(screen.getByText('Introduction')).toBeTruthy();
+      unsubOutline();
+
+      // Switch back to Pages tab, open per-page menu: no Rotate row, Move down present
+      fireEvent.click(screen.getByRole('tab', { name: 'Pages' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for page 1' }));
+      expect(screen.queryByRole('menuitem', { name: /Rotate/i })).toBeNull();
+      expect(screen.getByRole('menuitem', { name: 'Move down' })).toBeTruthy();
+
+      // Open Paper & template sheet from per-page menu
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Paper & template' }));
+      expect(screen.getByTestId('paper-template-sheet')).toBeTruthy();
+      fireEvent.click(screen.getByRole('radio', { name: 'Ivory' }));
+      expect(h.nb.pages.get(h.p1.id)?.paper).toBe('ivory');
+    } finally {
+      await h.dispose();
+    }
+  });
+});

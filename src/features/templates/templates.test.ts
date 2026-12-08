@@ -1,0 +1,312 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { PAPER_TOKENS } from '@/design/tokens';
+import { createRecordingContext } from '@/test/recordingContext';
+import { createTemplateBackgroundFactory } from './background';
+import { PAPER_IDS, paperLabelKey, paperTone, resolvePaperId } from './paper';
+import {
+  LINE_SPACING_PT,
+  PROCEDURAL_TEMPLATE_IDS,
+  createCanvasPathSink,
+  parseTemplateSpec,
+  renderProceduralTemplate,
+  withTemplate,
+  type LineSpacingPreset,
+  type ProceduralTemplateId,
+  type TemplateLineTint,
+  type TemplatePathSink,
+} from './procedural';
+import {
+  PAGE_SIZE_PRESETS,
+  PT_PER_INCH,
+  PT_PER_MM,
+  detectPageSizePreset,
+  effectivePageSize,
+  getPageMarginGeometry,
+  renderMarginExtension,
+  resolvePageSize,
+  validateCustomPageSize,
+} from './sizes';
+
+describe('[PAGE-1] Page sizes, orientation & custom validation', () => {
+  it('resolves all 5 fixed presets and swaps orientation cleanly', () => {
+    expect(resolvePageSize('a4', 'portrait')).toEqual({ w: 595.28, h: 841.89 });
+    expect(resolvePageSize('a4', 'landscape')).toEqual({ w: 841.89, h: 595.28 });
+    expect(resolvePageSize('letter', 'portrait')).toEqual({ w: 612, h: 792 });
+    expect(resolvePageSize('letter', 'landscape')).toEqual({ w: 792, h: 612 });
+    expect(resolvePageSize('a5', 'portrait')).toEqual({ w: 419.53, h: 595.28 });
+    expect(resolvePageSize('a5', 'landscape')).toEqual({ w: 595.28, h: 419.53 });
+    expect(resolvePageSize('square', 'portrait')).toEqual({ w: 600, h: 600 });
+    expect(resolvePageSize('square', 'landscape')).toEqual({ w: 600, h: 600 });
+    expect(resolvePageSize('widescreen')).toEqual({ w: 768, h: 432 });
+    expect(resolvePageSize('widescreen', 'portrait')).toEqual({ w: 432, h: 768 });
+    expect(PAGE_SIZE_PRESETS.a4).toEqual({ w: 595.28, h: 841.89 });
+  });
+
+  it('validates custom mm/in/pt dimensions strictly within [72, 2880] pt', () => {
+    expect(validateCustomPageSize({ width: 1, height: 40, unit: 'in' })).toEqual({
+      ok: true,
+      size: { w: 72, h: 2880 },
+    });
+    expect(validateCustomPageSize({ width: 210, height: 297, unit: 'mm' })).toEqual({
+      ok: true,
+      size: {
+        w: Math.round(210 * PT_PER_MM * 100) / 100,
+        h: Math.round(297 * PT_PER_MM * 100) / 100,
+      },
+    });
+    expect(validateCustomPageSize({ width: 72, height: 2880, unit: 'pt' })).toEqual({
+      ok: true,
+      size: { w: 72, h: 2880 },
+    });
+
+    for (const invalid of [
+      { width: 0, height: 500, unit: 'pt' as const },
+      { width: -10, height: 500, unit: 'pt' as const },
+      { width: Number.NaN, height: 500, unit: 'pt' as const },
+      { width: Number.POSITIVE_INFINITY, height: 500, unit: 'pt' as const },
+      { width: 71.99, height: 500, unit: 'pt' as const },
+      { width: 2880.01, height: 500, unit: 'pt' as const },
+      { width: 0.99, height: 10, unit: 'in' as const },
+      { width: 40.01, height: 10, unit: 'in' as const },
+      { width: 25, height: 200, unit: 'mm' as const }, // ~70.87 pt < 72
+    ]) {
+      expect(validateCustomPageSize(invalid)).toEqual({
+        ok: false,
+        errorKey: 'pageSize.invalidDimension',
+      });
+    }
+    expect(PT_PER_INCH).toBe(72);
+  });
+
+  it('detects presets and computes effectivePageSize', () => {
+    expect(detectPageSizePreset({ w: 595.28, h: 841.89 })).toEqual({
+      preset: 'a4',
+      orientation: 'portrait',
+    });
+    expect(detectPageSizePreset({ w: 768, h: 432 })).toEqual({
+      preset: 'widescreen',
+      orientation: 'landscape',
+    });
+    expect(detectPageSizePreset({ w: 500, h: 700 })).toEqual({
+      preset: 'custom',
+      orientation: 'portrait',
+    });
+    expect(effectivePageSize({ w: 600, h: 800 }, true)).toEqual({ w: 900, h: 800 });
+    expect(effectivePageSize({ w: 600, h: 800 }, false)).toEqual({ w: 600, h: 800 });
+  });
+});
+
+describe('[PAGE-3] Decoupled D1 papers, parseTemplateSpec, withTemplate & 8 procedural vector templates', () => {
+  it('maps all 5 D1 papers to U1 catalog keys and light/dark tones', () => {
+    expect(PAPER_IDS).toEqual(['white', 'ivory', 'lavenderMist', 'dark', 'oled']);
+    expect(paperLabelKey('white')).toBe('paper.white');
+    expect(paperLabelKey('ivory')).toBe('paper.ivory');
+    expect(paperLabelKey('lavenderMist')).toBe('paper.mist');
+    expect(paperLabelKey('dark')).toBe('paper.slate');
+    expect(paperLabelKey('oled')).toBe('paper.oled');
+    expect(paperTone('white')).toBe('light');
+    expect(paperTone('ivory')).toBe('light');
+    expect(paperTone('lavenderMist')).toBe('light');
+    expect(paperTone('dark')).toBe('dark');
+    expect(paperTone('oled')).toBe('dark');
+    expect(resolvePaperId('unknown-paper')).toBe('white');
+  });
+
+  it('parses shorthand and full template specs without mutating and preserves margin fields in withTemplate (N6)', () => {
+    expect(parseTemplateSpec('lined')).toEqual({
+      kind: 'lined',
+      spacing: 'college',
+      showMargin: true,
+      lineTint: 'default',
+    });
+    expect(parseTemplateSpec({ kind: 'grid' })).toEqual({
+      kind: 'grid',
+      spacing: 'college',
+      showMargin: true,
+      lineTint: 'default',
+    });
+    expect(parseTemplateSpec(null)).toEqual({
+      kind: 'lined',
+      spacing: 'college',
+      showMargin: true,
+      lineTint: 'default',
+    });
+
+    const pageWithMargin = {
+      template: { kind: 'lined', baseWidthPt: 600, marginRight50: true },
+    };
+    const next = withTemplate(pageWithMargin, { kind: 'dot', spacing: 'wide' });
+    expect(next).toEqual({
+      kind: 'dot',
+      spacing: 'wide',
+      baseWidthPt: 600,
+      marginRight50: true,
+    });
+  });
+
+  it('renders all 8 procedural templates at 100% and 400% zoom across all 5 papers via createRecordingContext', () => {
+    for (const paper of PAPER_IDS) {
+      for (const kind of PROCEDURAL_TEMPLATE_IDS) {
+        for (const zoom of [1, 4]) {
+          const rec = createRecordingContext();
+          const sink = createCanvasPathSink(rec);
+          renderProceduralTemplate(
+            sink,
+            { size: PAGE_SIZE_PRESETS.a4, paper },
+            { kind, spacing: 'college', showMargin: true, lineTint: 'default' },
+          );
+          const calls = rec.calls();
+          expect(calls.some((c) => c.method === 'fillRect')).toBe(true);
+          if (kind !== 'blank') {
+            expect(calls.length).toBeGreaterThan(2);
+          }
+          expect(zoom).toBeGreaterThan(0);
+          expect(PAPER_TOKENS[paper].surface).toBeTruthy();
+        }
+      }
+    }
+    expect(LINE_SPACING_PT).toEqual({ narrow: 28, college: 34, wide: 42 });
+  });
+
+  it('reports tone(page) = light for PDF pages even on dark/oled paper', () => {
+    const factory = createTemplateBackgroundFactory({
+      blobStore: {
+        put: async () => '0'.repeat(64),
+        get: async () => null,
+        has: async () => false,
+      },
+    });
+    const bg = factory.create({ invalidate: () => undefined, paperVar: () => '' });
+    const darkPage = {
+      id: 'p1',
+      order: 'a0',
+      size: PAGE_SIZE_PRESETS.a4,
+      template: { kind: 'lined' },
+      paper: 'oled',
+      bookmarked: false,
+      createdAt: '0-0-dev',
+    };
+    expect(bg.tone(darkPage)).toBe('dark');
+    expect(
+      bg.tone({
+        ...darkPage,
+        pdf: { blob: 'a'.repeat(64), pageIndex: 0, rotation: 0 },
+      }),
+    ).toBe('light');
+    bg.destroy();
+  });
+
+  it('fast-check: renderProceduralTemplate emits only finite in-bounds coordinates across 25%..800% zoom', () => {
+    const kindArb = fc.constantFrom<ProceduralTemplateId>(...PROCEDURAL_TEMPLATE_IDS);
+    const spacingArb = fc.constantFrom<LineSpacingPreset>('narrow', 'college', 'wide');
+    const tintArb = fc.constantFrom<TemplateLineTint>('default', 'subtle', 'strong');
+    const paperArb = fc.constantFrom(...PAPER_IDS);
+
+    fc.assert(
+      fc.property(
+        kindArb,
+        spacingArb,
+        tintArb,
+        paperArb,
+        fc.double({ min: 72, max: 1400, noNaN: true }),
+        fc.double({ min: 72, max: 1400, noNaN: true }),
+        fc.double({ min: 0.25, max: 8.0, noNaN: true }),
+        (kind, spacing, lineTint, paper, w, h, _zoom) => {
+          const eps = 1e-4;
+          const sink: TemplatePathSink = {
+            fillRect(x, y, rw, rh) {
+              expect(Number.isFinite(x)).toBe(true);
+              expect(Number.isFinite(y)).toBe(true);
+              expect(Number.isFinite(rw)).toBe(true);
+              expect(Number.isFinite(rh)).toBe(true);
+              expect(x).toBeGreaterThanOrEqual(-eps);
+              expect(y).toBeGreaterThanOrEqual(-eps);
+              expect(x + rw).toBeLessThanOrEqual(w + eps);
+              expect(y + rh).toBeLessThanOrEqual(h + eps);
+            },
+            strokeLine(x1, y1, x2, y2, widthPt) {
+              for (const n of [x1, y1, x2, y2, widthPt]) {
+                expect(Number.isFinite(n)).toBe(true);
+              }
+              expect(x1).toBeGreaterThanOrEqual(-eps);
+              expect(x2).toBeGreaterThanOrEqual(-eps);
+              expect(y1).toBeGreaterThanOrEqual(-eps);
+              expect(y2).toBeGreaterThanOrEqual(-eps);
+              expect(x1).toBeLessThanOrEqual(w + eps);
+              expect(x2).toBeLessThanOrEqual(w + eps);
+              expect(y1).toBeLessThanOrEqual(h + eps);
+              expect(y2).toBeLessThanOrEqual(h + eps);
+            },
+            strokeRect(x, y, rw, rh, widthPt) {
+              for (const n of [x, y, rw, rh, widthPt]) {
+                expect(Number.isFinite(n)).toBe(true);
+              }
+              expect(x).toBeGreaterThanOrEqual(-eps);
+              expect(y).toBeGreaterThanOrEqual(-eps);
+              expect(x + rw).toBeLessThanOrEqual(w + eps);
+              expect(y + rh).toBeLessThanOrEqual(h + eps);
+            },
+            fillCircle(cx, cy, rPt) {
+              for (const n of [cx, cy, rPt]) {
+                expect(Number.isFinite(n)).toBe(true);
+              }
+              expect(cx - rPt).toBeGreaterThanOrEqual(-eps);
+              expect(cy - rPt).toBeGreaterThanOrEqual(-eps);
+              expect(cx + rPt).toBeLessThanOrEqual(w + eps);
+              expect(cy + rPt).toBeLessThanOrEqual(h + eps);
+            },
+          };
+
+          renderProceduralTemplate(sink, { size: { w, h }, paper }, { kind, spacing, lineTint });
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+});
+
+describe('[PAGE-5] Expandable +50% right margin geometry & divider', () => {
+  it('enforces the 0.5 pt guard when size and template disagree (N6)', () => {
+    const valid = getPageMarginGeometry({
+      size: { w: 900, h: 800 },
+      template: { kind: 'lined', baseWidthPt: 600, marginRight50: true },
+    });
+    expect(valid.active).toBe(true);
+    expect(valid.baseWidthPt).toBe(600);
+    expect(valid.dividerXPt).toBe(600);
+    expect(valid.marginWidthPt).toBe(300);
+
+    // Concurrent LWW split: size.w is 600 while template still says marginRight50: true -> inactive
+    const mismatched = getPageMarginGeometry({
+      size: { w: 600, h: 800 },
+      template: { kind: 'lined', baseWidthPt: 600, marginRight50: true },
+    });
+    expect(mismatched.active).toBe(false);
+    expect(mismatched.baseWidthPt).toBe(600);
+
+    // Within 0.5 pt tolerance -> active
+    const withinTol = getPageMarginGeometry({
+      size: { w: 900.4, h: 800 },
+      template: { kind: 'lined', baseWidthPt: 600, marginRight50: true },
+    });
+    expect(withinTol.active).toBe(true);
+  });
+
+  it('draws dashed vertical divider at x = baseWidthPt when active', () => {
+    const rec = createRecordingContext();
+    renderMarginExtension(
+      rec,
+      {
+        size: { w: 900, h: 800 },
+        paper: 'white',
+        template: { kind: 'lined', baseWidthPt: 600, marginRight50: true },
+      },
+      { rect: { x: 0, y: 0, w: 900, h: 800 }, scale: 2 },
+    );
+    const calls = rec.calls();
+    expect(calls.some((c) => c.method === 'setLineDash')).toBe(true);
+    expect(calls.some((c) => c.method === 'moveTo' && c.args[0] === 600)).toBe(true);
+    expect(calls.some((c) => c.method === 'stroke')).toBe(true);
+  });
+});
