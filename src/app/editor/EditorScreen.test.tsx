@@ -1,5 +1,6 @@
 import { StrictMode, type ReactNode } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import '@/ui/strings/registerEditor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Engine } from '@/engine';
 import { createTestServices, type TestServicesHandle } from '@/test/services';

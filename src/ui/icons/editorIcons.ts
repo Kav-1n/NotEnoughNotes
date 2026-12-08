@@ -1,4 +1,13 @@
 import {
+  CheckCheck,
+  GripVertical,
+  EllipsisVertical,
+  SlidersHorizontal,
+  RotateCcwClock,
+  Printer,
+  FileArchive,
+  BookOpen,
+  CirclePersonArmsSpread,
   AudioLines,
   Bookmark,
   BookmarkCheck,
@@ -58,6 +67,15 @@ import { registerIcons } from './Icon';
  * scripts/catalogue-guards.test.ts fails if it does.
  */
 export const EDITOR_ICON_MAP = {
+  'check-check': CheckCheck,
+  'grip-vertical': GripVertical,
+  'ellipsis-vertical': EllipsisVertical,
+  'sliders-horizontal': SlidersHorizontal,
+  'rotate-ccw-clock': RotateCcwClock,
+  printer: Printer,
+  'file-archive': FileArchive,
+  'book-open': BookOpen,
+  'circle-person-arms-spread': CirclePersonArmsSpread,
   'pencil-line': PencilLine,
   highlighter: Highlighter,
   eraser: Eraser,
