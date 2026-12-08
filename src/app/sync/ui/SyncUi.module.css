@@ -1,0 +1,357 @@
+/* B11w sync surfaces: the popover panel, problem cards, the connect sheet and S8 (tokens only; 08 §1–§2). */
+
+/* The fills wrap U1's control so the popover can point at it without a ref on U1's component. */
+.anchor {
+  display: contents;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.email {
+  margin: 0;
+  min-inline-size: 0;
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.identityBadge {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+.problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Problem card: tinted by tone; the icon carries the tone colour, text stays primary for contrast. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+}
+
+.cardDanger {
+  background: var(--status-danger-bg);
+}
+
+.cardWarning {
+  background: var(--status-warning-bg);
+}
+
+.cardInfo {
+  background: var(--status-info-bg);
+}
+
+.cardTitle {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.cardIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding-block-start: var(--space-0-5);
+}
+
+.cardDanger .cardIcon {
+  color: var(--status-danger);
+}
+
+.cardWarning .cardIcon,
+.permissionIcon {
+  color: var(--status-warning);
+}
+
+.cardInfo .cardIcon {
+  color: var(--status-info);
+}
+
+.cardSubject,
+.cardBody {
+  margin: 0;
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+}
+
+.cardSubject {
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.cardActions > * {
+  flex: 1 1 auto;
+  white-space: normal;
+}
+
+/* An external link that looks like U1's primary pill button (a link, so it opens a new browsing context). */
+.linkButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-touch-min);
+  min-inline-size: var(--size-touch-min);
+  padding-block: var(--space-0);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--accent-solid);
+  color: var(--text-on-accent);
+  font-family: var(--font-ui);
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-semibold);
+  text-align: center;
+  text-decoration: none;
+}
+
+.linkButton:hover {
+  background: var(--accent-solid-hover);
+}
+
+/* Facts: saved on this iPad, last backup, pending work, activity. */
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  list-style: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.fact {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-primary);
+}
+
+.factIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding-block-start: var(--space-0-5);
+  color: var(--icon-secondary);
+}
+
+.factText {
+  min-inline-size: 0;
+}
+
+.factStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.disclosure svg:last-child {
+  transition: transform var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.disclosureOpen svg:last-child {
+  transform: rotate(180deg);
+}
+
+.pendingList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  color: var(--text-secondary);
+}
+
+.pendingList[hidden] {
+  display: none;
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.footerRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.footerRow > * {
+  flex: 1 1 0;
+}
+
+.fullWidth {
+  inline-size: 100%;
+  white-space: normal;
+}
+
+/* DriveConnectSheet (08 §1.1). */
+.lead {
+  margin: 0;
+  font-size: var(--text-callout-size);
+  line-height: var(--text-callout-lh);
+  color: var(--text-secondary);
+}
+
+.bullets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bullet {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.bulletIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--space-8);
+  block-size: var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--bg-selected);
+  color: var(--icon-accent-active);
+}
+
+.bulletText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-inline-size: 0;
+}
+
+.bulletTitle {
+  margin: 0;
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+}
+
+.bulletBody {
+  margin: 0;
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+}
+
+.sheetFooter {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.sheetFooter > * {
+  white-space: normal;
+}
+
+/* S8 MissingPermissionCard, sheet form. */
+.permission {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.permissionTile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: calc(var(--space-8) + var(--space-2));
+  block-size: calc(var(--space-8) + var(--space-2));
+  border-radius: var(--radius-md);
+  background: var(--status-warning-bg);
+}
+
+.permissionTitle,
+.mergeTitle {
+  margin: 0;
+  font-size: var(--text-headline-size);
+  line-height: var(--text-headline-lh);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+}
+
+.permissionBody,
+.mergeBody {
+  margin: 0;
+  font-size: var(--text-callout-size);
+  line-height: var(--text-callout-lh);
+  color: var(--text-secondary);
+}
+
+.permissionNote {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin: 0;
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+}
+
+.mergeText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Library sidebar row in `off`: a quiet secondary row. */
+.turnOnRow {
+  inline-size: 100%;
+  justify-content: flex-start;
+  white-space: normal;
+}

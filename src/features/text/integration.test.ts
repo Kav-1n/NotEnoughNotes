@@ -287,6 +287,7 @@ describe('text feature integration', () => {
     expect(textStateOf(engine)?.getSnapshot().size).toBe(36);
     expect(await a.invoke('text.stopEditing', ACTX)).toBe(true);
     expect(controller.editing()).toBeNull();
+    expect(a.get('tool.select:text')?.icon).toBe('type');
     expect(await a.invoke('tool.select:text', ACTX)).toBe(true);
   });
 

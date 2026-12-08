@@ -76,7 +76,7 @@ One consistent rule governs corner chrome across both hands (device setting **Wr
 
 ### 3.3 Focus Mode (`TOOL-2`)
 - **Entry:** 1-tap `Focus Mode` button (top-right pill or More menu), keyboard `⌘.`, or `P1` stationary 4-finger tap (default Off in Settings).
-- **Visual State:** All top chrome pills and the bottom Page Indicator Pill collapse into a single **`44×44 pt` circular Lavender Glass Exit Puck** (`FocusPuck`, `radius.full`) showing the active tool glyph + tiny active ink dot.
+- **Visual State:** All top chrome pills and the bottom Page Indicator Pill collapse into a single **`44×44 pt` circular Lavender Glass Exit Puck** (`FocusPuck`, `radius.full`) showing the Lucide `minimize` exit glyph + tiny active ink dot (G1 decision 4, Kavin 2026-12-08).
 - **Resting & Draggable Position:** Rests in the **non-writing bottom corner** (`bottom: 24 pt, left: 20 pt` for right-handed default; `bottom: 24 pt, right: 20 pt` for left-handed). Users can drag the puck to snap to any of the four safe corners (`top: 20/right: 20`, `bottom: 24/right: 20`, `bottom: 24/left: 20`, `top: 56/left: 20` clearing `72×44`).
 - **Interactions:** Single tap restores full chrome immediately; long-press (or `Shift+F10`) opens the 6-slot Radial Palette without exiting Focus Mode. If audio is recording, a tiny `status.recording` dot + `MM:SS` badge attaches quietly beside the puck.
 

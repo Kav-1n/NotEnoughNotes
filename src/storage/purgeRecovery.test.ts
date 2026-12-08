@@ -1,0 +1,505 @@
+import 'fake-indexeddb/auto';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createIdFactory } from '@/lib/ids';
+import { createScheduler, type Scheduler } from '@/lib/scheduler';
+import {
+  createHlc,
+  createOriginRegistry,
+  type DocId,
+  libraryOf,
+  type ModelContext,
+  notebookDocId,
+  notebookOf,
+  pageDocId,
+  pageOf,
+} from '@/model';
+import {
+  createFakeClock,
+  createFaultyIdb,
+  createManualFrames,
+  createMemoryBroadcastHub,
+  installUnhandledRejectionGuard,
+} from '@/test/data';
+import {
+  createDocBroadcast,
+  createDocStore,
+  type DocStore,
+  emptySyncRecord,
+  type LocalStore,
+  type LocalTx,
+  openLocalStore,
+  type PurgeDeps,
+  type StoreName,
+} from './index';
+import { reconcilePurges } from './purge';
+
+/**
+ * B11-fix ruling 2: the recovery dedupe of the purge sweep is device-local. A copy another device
+ * made never stops this device's copy, and a crash in the middle of a copy never leads to a second
+ * copy on the re-run (pre-copy intent in `meta['purge.recoveryIntents']`).
+ */
+
+const cleanups: (() => void)[] = [];
+
+installUnhandledRejectionGuard();
+
+afterEach(() => {
+  while (cleanups.length > 0) {
+    cleanups.pop()?.();
+  }
+});
+
+function tickMacrotask(): Promise<void> {
+  return new Promise((resolve) => {
+    globalThis.setTimeout(resolve, 0);
+  });
+}
+
+class SimulatedCrash extends Error {
+  override readonly name = 'SimulatedCrash';
+}
+
+function createRig() {
+  const faulty = createFaultyIdb();
+  const clock = createFakeClock(30_000_000, 0);
+  const frames = createManualFrames();
+  const hub = createMemoryBroadcastHub();
+  const origins = createOriginRegistry();
+  const scheduler = createScheduler({ clock, frames });
+  cleanups.push(() => {
+    hub.closeAll();
+  });
+
+  async function bootInstance(deviceId: string) {
+    const store = await openLocalStore({ indexedDB: faulty.indexedDB, clock, random: () => 0.5 });
+    const broadcast = createDocBroadcast('nen-docs', { BroadcastChannel: hub.BroadcastChannel });
+    const hlc = createHlc({ clock });
+    const docStore = createDocStore({
+      store,
+      scheduler,
+      hlc,
+      clock,
+      frames,
+      broadcast,
+      origins,
+      random: () => 0.5,
+    });
+    const model: ModelContext = {
+      origins,
+      hlc,
+      clock,
+      ids: createIdFactory(),
+      deviceId,
+      isReadOnly: (id) => docStore.isReadOnly(id),
+    };
+    let closed = false;
+    const closeInstance = (): void => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      docStore.destroy();
+      broadcast.close();
+      store.close();
+    };
+    cleanups.push(closeInstance);
+    return { store, docStore, model, closeInstance };
+  }
+
+  async function drive<T>(promise: Promise<T>, stepMs = 250): Promise<T> {
+    const state = { settled: false };
+    const isSettled = (): boolean => state.settled;
+    void promise.then(
+      () => {
+        state.settled = true;
+      },
+      () => {
+        state.settled = true;
+      },
+    );
+    let guard = 0;
+    while (!isSettled() && guard < 400) {
+      guard += 1;
+      await tickMacrotask();
+      frames.flushAll({
+        advanceClock: (ms) => {
+          clock.advance(ms);
+        },
+      });
+      if (!isSettled() && clock.pendingTimers() > 0) {
+        clock.advance(stepMs);
+      }
+    }
+    return promise;
+  }
+
+  return { clock, scheduler, bootInstance, drive };
+}
+
+type Instance = Awaited<ReturnType<ReturnType<typeof createRig>['bootInstance']>>;
+
+const RECOVERED = (title: string): string => `Recovered ${title}`;
+
+function forward(target: object, prop: string | symbol): unknown {
+  const val: unknown = Reflect.get(target, prop, target);
+  return typeof val === 'function' ? (val as (...a: unknown[]) => unknown).bind(target) : val;
+}
+
+/** A store whose first write of `meta[metaKey]` while `trap.armed` throws, so that tx never commits. */
+function crashOnMetaPut(store: LocalStore, metaKey: string, trap: { armed: boolean }): LocalStore {
+  const wrapMeta = (os: object): object =>
+    new Proxy(os, {
+      get(target, prop) {
+        if (prop !== 'put') {
+          return forward(target, prop);
+        }
+        const put = forward(target, prop) as (value: unknown, key?: unknown) => Promise<unknown>;
+        return (value: unknown, key?: unknown): Promise<unknown> => {
+          if (trap.armed && key === metaKey) {
+            trap.armed = false;
+            throw new SimulatedCrash(`crash before meta['${metaKey}'] is written`);
+          }
+          return put(value, key);
+        };
+      },
+    });
+  const wrapTx = (tx: object): object =>
+    new Proxy(tx, {
+      get(target, prop) {
+        if (prop !== 'objectStore') {
+          return forward(target, prop);
+        }
+        const objectStore = forward(target, prop) as (name: StoreName) => object;
+        return (name: StoreName): object =>
+          name === 'meta' ? wrapMeta(objectStore(name)) : objectStore(name);
+      },
+    });
+  return new Proxy(store, {
+    get(target, prop) {
+      if (prop !== 'tx') {
+        return forward(target, prop);
+      }
+      const tx: LocalStore['tx'] = (stores, mode, fn, opts) =>
+        target.tx(stores, mode, (t) => fn(wrapTx(t) as LocalTx<typeof mode>), opts);
+      return tx;
+    },
+  });
+}
+
+/**
+ * A doc store that throws once from `open('lib')` after a recovery copy opened its new `nb:` doc:
+ * the copy's page and notebook docs are written, its `lib` entry is not.
+ */
+function crashBeforeLibEntry(
+  docStore: DocStore,
+  sourceNbDocId: DocId,
+): { readonly docStore: DocStore; readonly openedCopies: DocId[] } {
+  const openedCopies: DocId[] = [];
+  let fired = false;
+  const proxy = new Proxy(docStore, {
+    get(target, prop) {
+      if (prop !== 'open') {
+        return forward(target, prop);
+      }
+      const open: DocStore['open'] = async (docId) => {
+        if (docId === 'lib' && openedCopies.length > 0 && !fired) {
+          fired = true;
+          throw new SimulatedCrash('crash before the copy gets its lib entry');
+        }
+        if (docId.startsWith('nb:') && docId !== sourceNbDocId) {
+          openedCopies.push(docId);
+        }
+        return target.open(docId);
+      };
+      return open;
+    },
+  });
+  return { docStore: proxy, openedCopies };
+}
+
+function depsOf(inst: Instance, scheduler: Scheduler): PurgeDeps {
+  return { store: inst.store, docStore: inst.docStore, model: inst.model, scheduler };
+}
+
+/** Marks every op of `docIds` uploaded, as a push between a crash and the re-run would. */
+async function markUploaded(store: LocalStore, docIds: readonly DocId[]): Promise<void> {
+  await store.tx(['ops', 'sync'], 'readwrite', async (tx) => {
+    const ops = await tx.objectStore('ops').getAll();
+    for (const docId of docIds) {
+      const existing = (await tx.objectStore('sync').get(docId)) ?? emptySyncRecord(docId);
+      const uploadedOpId = Math.max(
+        existing.compactedLocalThrough,
+        ...ops.filter((op) => op.docId === docId).map((op) => op.id ?? 0),
+      );
+      await tx.objectStore('sync').put({ ...existing, uploadedOpId });
+    }
+  });
+}
+
+async function createNotebook(
+  inst: Instance,
+  notebookId: string,
+  title: string,
+  pages: readonly { readonly id: string; readonly stroke?: readonly [string, number] }[],
+): Promise<void> {
+  const { docStore, model } = inst;
+  const libDoc = await docStore.open('lib');
+  libraryOf(libDoc, model).notebooks.create({ id: notebookId, title });
+  docStore.release('lib');
+  const nbDoc = await docStore.open(notebookDocId(notebookId));
+  const nb = notebookOf(nbDoc, model);
+  nb.ensureMeta({ notebookId });
+  for (const page of pages) {
+    nb.pages.create({ id: page.id });
+  }
+  docStore.release(notebookDocId(notebookId));
+  for (const page of pages) {
+    if (page.stroke !== undefined) {
+      const pgDoc = await docStore.open(pageDocId(page.id));
+      pageOf(pgDoc, model).setStroke(page.stroke[0], new Uint8Array([page.stroke[1]]));
+      docStore.release(pageDocId(page.id));
+    }
+  }
+  await docStore.flush();
+}
+
+/** The `lib` entry another device's recovery copy leaves behind once it has synced here. */
+async function addOtherDevicesCopy(inst: Instance, recoveredFrom: string): Promise<void> {
+  const libDoc = await inst.docStore.open('lib');
+  libraryOf(libDoc, inst.model).notebooks.create({
+    id: 'copy-from-other-device',
+    title: 'Recovered on the other iPad',
+    recoveredFrom,
+  });
+  inst.docStore.release('lib');
+  await inst.docStore.flush();
+}
+
+async function purgeNotebookInLib(inst: Instance, notebookId: string): Promise<void> {
+  const libDoc = await inst.docStore.open('lib');
+  const lib = libraryOf(libDoc, inst.model);
+  lib.trash(notebookId);
+  lib.markPurged(notebookId);
+  inst.docStore.release('lib');
+  await inst.docStore.flush();
+}
+
+async function copiesOf(inst: Instance, recoveredFrom: string): Promise<string[]> {
+  const libDoc = await inst.docStore.open('lib');
+  const ids = libraryOf(libDoc, inst.model)
+    .notebooks.list({ includeTrashed: true })
+    .filter((entry) => entry.recoveredFrom === recoveredFrom)
+    .map((entry) => entry.id);
+  inst.docStore.release('lib');
+  return ids;
+}
+
+/** Page ids of the copy and the strokes on each of its pages. */
+async function copyContent(
+  inst: Instance,
+  copyId: string,
+): Promise<{ readonly pageIds: string[]; readonly strokes: Uint8Array[][] }> {
+  const { docStore, model } = inst;
+  const nbDoc = await docStore.open(notebookDocId(copyId));
+  const pageIds = notebookOf(nbDoc, model)
+    .pages.list({ includeTrashed: true })
+    .map((p) => p.id);
+  docStore.release(notebookDocId(copyId));
+  const strokes: Uint8Array[][] = [];
+  for (const pageId of pageIds) {
+    const pgDoc = await docStore.open(pageDocId(pageId));
+    const page = pageOf(pgDoc, model);
+    strokes.push(
+      page.strokeIds().flatMap((id) => {
+        const bytes = page.stroke(id);
+        return bytes === null ? [] : [bytes];
+      }),
+    );
+    docStore.release(pageDocId(pageId));
+  }
+  return { pageIds, strokes };
+}
+
+async function readMeta(store: LocalStore, key: string): Promise<unknown> {
+  return store.tx(['meta'], 'readonly', async (tx) => tx.objectStore('meta').get(key));
+}
+
+/** Every `nb:` / `pg:` doc with stored ops or a stored snapshot. */
+async function storedDocIds(store: LocalStore): Promise<string[]> {
+  const ids = await store.tx(['ops', 'docs'], 'readonly', async (tx) => {
+    const out = new Set<string>();
+    for (const key of await tx.objectStore('docs').getAllKeys()) {
+      out.add(key);
+    }
+    for (const op of await tx.objectStore('ops').getAll()) {
+      out.add(op.docId);
+    }
+    return out;
+  });
+  return [...ids].filter((id) => id.startsWith('nb:') || id.startsWith('pg:')).sort();
+}
+
+describe("a copy another device made never stops this device's copy (B11-fix ruling 2)", () => {
+  it("copies a notebook whose purge another device already recovered, with this device's strokes", async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-b');
+    await createNotebook(inst, 'nb-physics', 'Physics', [
+      { id: 'pg-forces', stroke: ['s-written-on-b', 41] },
+    ]);
+    await addOtherDevicesCopy(inst, 'nb-physics');
+    rig.clock.advance(50);
+    await purgeNotebookInLib(inst, 'nb-physics');
+
+    const res = await rig.drive(
+      reconcilePurges(depsOf(inst, rig.scheduler), { recoveredTitle: RECOVERED }),
+    );
+
+    expect(res.purged).toEqual(['nb-physics']);
+    expect(res.recovered).toHaveLength(1);
+    const ownCopy = res.recovered[0] ?? '';
+    expect(ownCopy).not.toBe('copy-from-other-device');
+    expect((await copiesOf(inst, 'nb-physics')).sort()).toEqual(
+      ['copy-from-other-device', ownCopy].sort(),
+    );
+    const content = await copyContent(inst, ownCopy);
+    expect(content.strokes).toEqual([[new Uint8Array([41])]]);
+  });
+
+  it("copies a page whose purge another device already recovered, with this device's strokes", async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-b');
+    await createNotebook(inst, 'nb-chem', 'Chemistry', [
+      { id: 'pg-keep', stroke: ['s-kept', 1] },
+      { id: 'pg-gone', stroke: ['s-written-on-b', 42] },
+    ]);
+    await addOtherDevicesCopy(inst, 'pg:pg-gone');
+    rig.clock.advance(50);
+    const nbDoc = await inst.docStore.open(notebookDocId('nb-chem'));
+    const nb = notebookOf(nbDoc, inst.model);
+    nb.pages.trash('pg-gone');
+    nb.pages.markPurged('pg-gone');
+    inst.docStore.release(notebookDocId('nb-chem'));
+    await inst.docStore.flush();
+
+    const res = await rig.drive(
+      reconcilePurges(depsOf(inst, rig.scheduler), { recoveredTitle: RECOVERED }),
+    );
+
+    expect(res.purged).toEqual(['pg:pg-gone']);
+    expect(res.recovered).toHaveLength(1);
+    const ownCopy = res.recovered[0] ?? '';
+    expect((await copiesOf(inst, 'pg:pg-gone')).sort()).toEqual(
+      ['copy-from-other-device', ownCopy].sort(),
+    );
+    const content = await copyContent(inst, ownCopy);
+    expect(content.strokes).toEqual([[new Uint8Array([42])]]);
+  });
+});
+
+describe('a crash in the middle of a recovery copy never makes a second copy (B11-fix ruling 2)', () => {
+  it('records the finished copy after a crash between the lib flush and the recovery record', async () => {
+    const rig = createRig();
+    const first = await rig.bootInstance('ipad-b');
+    await createNotebook(first, 'nb-bio', 'Biology', [
+      { id: 'pg-cells', stroke: ['s-cells', 51] },
+      { id: 'pg-dna', stroke: ['s-dna', 52] },
+    ]);
+    rig.clock.advance(50);
+    await purgeNotebookInLib(first, 'nb-bio');
+
+    const trap = { armed: true };
+    const crashing: PurgeDeps = {
+      ...depsOf(first, rig.scheduler),
+      store: crashOnMetaPut(first.store, 'purge.recoveries', trap),
+    };
+    await expect(
+      rig.drive(reconcilePurges(crashing, { recoveredTitle: RECOVERED })),
+    ).rejects.toBeInstanceOf(SimulatedCrash);
+    expect(trap.armed).toBe(false);
+    const [madeBeforeCrash, ...extra] = await copiesOf(first, 'nb-bio');
+    expect(extra).toEqual([]);
+    expect(madeBeforeCrash).toBeDefined();
+    first.closeInstance();
+
+    const second = await rig.bootInstance('ipad-b');
+    const res = await rig.drive(
+      reconcilePurges(depsOf(second, rig.scheduler), { recoveredTitle: RECOVERED }),
+    );
+
+    expect(res.recovered).toEqual([madeBeforeCrash]);
+    expect(res.purged).toEqual(['nb-bio']);
+    expect(await copiesOf(second, 'nb-bio')).toEqual([madeBeforeCrash]);
+    const content = await copyContent(second, madeBeforeCrash ?? '');
+    expect(content.strokes).toEqual([[new Uint8Array([51])], [new Uint8Array([52])]]);
+    expect(await readMeta(second.store, 'purge.recoveries')).toMatchObject({
+      'nb-bio': { copyNotebookId: madeBeforeCrash },
+    });
+    expect(await readMeta(second.store, 'purge.recoveryIntents')).toBeUndefined();
+
+    // A later sweep finds nothing more to do.
+    const again = await rig.drive(
+      reconcilePurges(depsOf(second, rig.scheduler), { recoveredTitle: RECOVERED }),
+    );
+    expect(again.recovered).toEqual([]);
+    expect(await copiesOf(second, 'nb-bio')).toEqual([madeBeforeCrash]);
+  });
+
+  it.each([
+    { uploadedInBetween: false, label: '' },
+    { uploadedInBetween: true, label: ', even when its changes were uploaded in between' },
+  ])(
+    'finishes the same copy, under the same ids, after a crash before its lib entry$label',
+    async ({ uploadedInBetween }) => {
+      const rig = createRig();
+      const first = await rig.bootInstance('ipad-b');
+      await createNotebook(first, 'nb-geo', 'Geography', [
+        { id: 'pg-rivers', stroke: ['s-rivers', 61] },
+        { id: 'pg-hills', stroke: ['s-hills', 62] },
+      ]);
+      rig.clock.advance(50);
+      await purgeNotebookInLib(first, 'nb-geo');
+
+      const crashing = crashBeforeLibEntry(first.docStore, notebookDocId('nb-geo'));
+      await expect(
+        rig.drive(
+          reconcilePurges(
+            { ...depsOf(first, rig.scheduler), docStore: crashing.docStore },
+            { recoveredTitle: RECOVERED },
+          ),
+        ),
+      ).rejects.toBeInstanceOf(SimulatedCrash);
+      expect(crashing.openedCopies).toHaveLength(1);
+      const copyNbDocId = crashing.openedCopies[0] ?? 'nb:missing';
+      expect(await copiesOf(first, 'nb-geo')).toEqual([]);
+      expect(await storedDocIds(first.store)).toContain(copyNbDocId);
+      first.closeInstance();
+
+      const second = await rig.bootInstance('ipad-b');
+      if (uploadedInBetween) {
+        // The source's changes now count as uploaded and are older than the purge, so only the
+        // unfinished copy says this device must keep them.
+        await markUploaded(second.store, [
+          notebookDocId('nb-geo'),
+          pageDocId('pg-rivers'),
+          pageDocId('pg-hills'),
+        ]);
+      }
+      const res = await rig.drive(
+        reconcilePurges(depsOf(second, rig.scheduler), { recoveredTitle: RECOVERED }),
+      );
+
+      const copyId = copyNbDocId.slice('nb:'.length);
+      expect(res.recovered).toEqual([copyId]);
+      expect(res.purged).toEqual(['nb-geo']);
+      expect(await copiesOf(second, 'nb-geo')).toEqual([copyId]);
+      const content = await copyContent(second, copyId);
+      expect(content.strokes).toEqual([[new Uint8Array([61])], [new Uint8Array([62])]]);
+      // Only the copy's docs are stored: the re-run rewrote the docs the crashed attempt wrote,
+      // so no half copy is left behind.
+      expect(await storedDocIds(second.store)).toEqual(
+        [copyNbDocId, ...content.pageIds.map((id) => pageDocId(id))].sort(),
+      );
+      expect(await readMeta(second.store, 'purge.recoveryIntents')).toBeUndefined();
+    },
+  );
+});

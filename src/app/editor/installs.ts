@@ -1,6 +1,7 @@
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
 import { showToast } from '@/app/status';
+import { createLateRequestBlob } from '@/app/sync/lateRequestBlob'; // B11w
 import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';
 import {
@@ -137,6 +138,7 @@ export function installEditor(services: AppServices): () => void {
   // region B3x
   // endregion B3x
   // region B6
+  const requestSyncBlob = createLateRequestBlob(() => services.sync);
   cleanups.push(
     installImages({
       items: services.items,
@@ -156,7 +158,10 @@ export function installEditor(services: AppServices): () => void {
           icon: 'triangle-exclamation-point',
         });
       },
-      // requestBlob: createLateRequestBlob(() => services.sync) — wired by whichever of B6 and B11w merges second.
+      // B11w Deliverable 4: the cache asks once per missing hash, for an image item it is rendering.
+      requestBlob: async (sha256) => {
+        await requestSyncBlob(sha256, 'visible');
+      },
     }),
     registerSlotFill('editor.overlay', { id: 'b6.imagesOverlay', Component: ImagesOverlayFill }),
   );

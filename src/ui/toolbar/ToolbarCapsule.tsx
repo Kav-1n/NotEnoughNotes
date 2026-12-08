@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { isTouchBlockedByPalmGuard } from '@/ui/a11y';
+import { Icon } from '@/ui/icons';
 import { ToolButton } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import styles from './Toolbar.module.css';
@@ -125,6 +126,81 @@ export function ToolbarItemButton({
     }
     onActivate(item.id, elementToAnchorRect(ev.currentTarget));
   };
+
+  if (item.presetKind === 'add') {
+    return (
+      <button
+        type="button"
+        data-item-id={item.slot}
+        data-preset-kind="add"
+        data-roving-item={tabIndex !== undefined ? 'true' : undefined}
+        className={styles.presetAddSlot}
+        aria-label={item.label}
+        title={item.label}
+        disabled={item.disabled}
+        aria-keyshortcuts={item.ariaKeyShortcuts}
+        tabIndex={tabIndex}
+        onFocus={onFocus}
+        onClick={handleClick}
+      >
+        <span className={styles.presetAddWell} aria-hidden="true">
+          <Icon name={item.icon} size="md" />
+        </span>
+      </button>
+    );
+  }
+
+  if (item.presetKind === 'filled') {
+    const slotClass = [
+      styles.presetSlot,
+      item.pressed === true ? styles.presetSlotSelected : '',
+      item.presetFeedback === 'enter' ? styles.presetSlotEnter : '',
+      item.presetFeedback === 'highlight' ? styles.presetSlotHighlight : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return (
+      <button
+        type="button"
+        data-item-id={item.slot}
+        data-preset-kind="filled"
+        data-preset-feedback={item.presetFeedback}
+        data-roving-item={tabIndex !== undefined ? 'true' : undefined}
+        className={slotClass}
+        aria-label={item.label}
+        aria-pressed={item.pressed}
+        aria-keyshortcuts={item.ariaKeyShortcuts}
+        title={item.label}
+        disabled={item.disabled}
+        tabIndex={tabIndex}
+        onFocus={onFocus}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onPointerLeave={handlePointerEnd}
+        onContextMenu={handleContextMenu}
+        onKeyDown={handleKeyDown}
+        onClick={handleClick}
+      >
+        <span className={styles.presetFace} data-preset-face="true" aria-hidden="true">
+          <Icon name={item.icon} size="sm" />
+          {item.inkColor ? (
+            <span
+              className={styles.presetInkBar}
+              style={{ backgroundColor: item.inkColor }}
+              aria-hidden="true"
+            />
+          ) : null}
+          {item.widthBadge ? (
+            <span className={styles.presetWidthBadge} aria-hidden="true">
+              {item.widthBadge}
+            </span>
+          ) : null}
+        </span>
+      </button>
+    );
+  }
 
   return (
     <ToolButton

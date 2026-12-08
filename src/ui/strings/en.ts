@@ -463,8 +463,6 @@ export const en = {
   'toolOptions.widthValue': '{value} points',
   // src: docs/design/screens/03-tool-options.md §2.1
   'toolOptions.presetLabel': 'Preset {n}',
-  // src: docs/design/screens/03-tool-options.md §2.1
-  'toolOptions.presetAdd': 'Pin current pen to preset {n}',
   // src: docs/task-specs/B3.md §11
   'toolOptions.presetUpdate': 'Update from current',
   // src: docs/task-specs/B3.md §11
@@ -896,6 +894,10 @@ export const en = {
   // region B11
   // endregion B11
   // region B11w
+  // The sync strings only lazy chunks render are in src/app/sync/strings.ts, registered with registerStrings()
+  // (B11w-fix ruling 1). This one stays because U1's showToast takes a typed StringKey.
+  // src: B11w (offline sign-in guard; wording for V1 to confirm, see docs/notes/B11w.md)
+  'sync.signInOffline': "You're offline. Sign in to Google Drive once you're connected.",
   // endregion B11w
   // region B11v
   // endregion B11v

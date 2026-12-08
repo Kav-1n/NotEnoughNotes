@@ -130,7 +130,11 @@ export function ToolOptionsPopover({
   };
 
   const penTypeOptions = [
-    { value: 'ballpoint' as const, label: t('editor.toolBallpoint'), icon: 'pencil' as const },
+    {
+      value: 'ballpoint' as const,
+      label: t('editor.toolBallpoint'),
+      icon: 'ballpoint-pen' as const,
+    },
     { value: 'fountain' as const, label: t('editor.toolFountain'), icon: 'fountain-pen' as const },
     { value: 'fineliner' as const, label: t('editor.toolFineliner'), icon: 'pen' as const },
     // region B3x

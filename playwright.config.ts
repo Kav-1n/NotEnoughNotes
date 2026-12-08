@@ -36,8 +36,9 @@ export default defineConfig({
   // notebook in WebKit alone took over 5 s (merge train 2, 2026-12-08). Speed budgets keep their own timed checks.
   expect: { timeout: 15_000 },
   // Raised from 600_000 to avoid spurious timeouts on a heavily loaded shared machine (F8), then from 1_800_000:
-  // the merged suite runs 538+ tests at 2 workers, about 3.2 s each under load (merge train 2, 2026-12-08).
-  globalTimeout: 3_600_000,
+  // the merged suite runs 538+ tests at 2 workers, about 3.2 s each under load (merge train 2, 2026-12-08). Then
+  // from 3_600_000: train 6 reached 746 of 807 tests in 60 minutes at a load average near 45 (ticket 157).
+  globalTimeout: 5_400_000,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
