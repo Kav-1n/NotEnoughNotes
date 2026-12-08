@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { CSP_POLICY, formatHeadersFile } from './scripts/csp.ts';
 import { resolvePort } from './scripts/port.ts';
@@ -159,6 +159,10 @@ export default defineConfig(({ mode }) => {
       alias: {
         '@': path.resolve(ROOT_DIR, 'src'),
       },
+      // B10 (R15): ORT's extern-wasm build. The default `onnxruntime-web/wasm` export bundles the 14.8 MB wasm into
+      // `/assets/`, outside the `nen-models` cache; this condition selects `ort.wasm.min.mjs`, which takes the
+      // verified wasm bytes from the recognition worker (`env.wasm.wasmBinary`) and its glue from `/ort/1.31.1/`.
+      conditions: [...defaultClientConditions, 'onnxruntime-web-use-extern-wasm'],
     },
     server: {
       port,
