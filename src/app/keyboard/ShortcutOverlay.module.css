@@ -51,8 +51,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: calc(var(--space-8) + var(--space-1));
+  height: calc(var(--space-8) + var(--space-1));
   border-radius: var(--radius-sm);
   background: var(--bg-selected);
   color: var(--icon-accent-active);
@@ -78,7 +78,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
   /* Keeps focus rings inside the scroll box. */
@@ -96,7 +96,7 @@
 .column {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -132,14 +132,15 @@
   justify-content: space-between;
   gap: var(--space-3);
   min-height: var(--size-touch-min);
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--border-subtle);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border-block-end: 1px solid var(--border-subtle);
   font-size: var(--text-subhead-size);
   line-height: var(--text-subhead-lh);
 }
 
 .row:last-child {
-  border-bottom: 0;
+  border-block-end: 0;
 }
 
 .rowTitle {
@@ -163,7 +164,7 @@
 }
 
 .match {
-  border-radius: 3px;
+  border-radius: calc(var(--radius-xs) / 2);
   background: var(--bg-selected);
   color: inherit;
 }

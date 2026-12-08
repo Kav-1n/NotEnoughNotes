@@ -45,7 +45,7 @@
 }
 
 .row {
-  min-height: 52px;
+  min-height: calc(var(--size-touch-min) + var(--space-2));
   padding-block: var(--space-2);
   padding-inline: var(--space-4);
   display: flex;
@@ -64,7 +64,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 
 .title {
@@ -102,7 +102,7 @@
 
 .noteIcon {
   flex: none;
-  margin-block-start: 2px;
+  margin-block-start: var(--space-0-5);
   color: var(--icon-secondary);
 }
 
@@ -143,7 +143,7 @@
 
 /* Palm thresholds disclosure (ADR-0006 §10 "advanced"). */
 .summary {
-  min-height: 52px;
+  min-height: calc(var(--size-touch-min) + var(--space-2));
   padding-block: var(--space-2);
   padding-inline: var(--space-4);
   display: flex;
