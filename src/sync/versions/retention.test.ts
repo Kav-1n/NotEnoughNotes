@@ -164,19 +164,39 @@ describe('selectDriveVersionsToKeep (V8)', () => {
     expect(sorted(keep)).toEqual(['latest', 'month11', 'oct1', 'week7']);
   });
 
-  it('counts a manifest created after the response date as now', () => {
+  it('keeps every manifest created after the response date, and none of them takes a bucket (fix round 1)', () => {
     const earlier = v('earlier', NOW - HOUR);
     const skewed = v('skewed', NOW + 2 * DAY);
     const newest = v('newest', NOW + 3 * DAY);
-    expect(sorted(selectDriveVersionsToKeep([earlier, newest], NOW))).toEqual([
-      'earlier',
-      'newest',
-    ]);
-    // `skewed` lands in today's bucket, where `earlier` is the oldest, and it is not the latest.
     expect(sorted(selectDriveVersionsToKeep([earlier, skewed, newest], NOW))).toEqual([
       'earlier',
       'newest',
+      'skewed',
     ]);
+    // A manifest a second after the response date does not take today's bucket from the oldest manifest of today.
+    const second = v('second', NOW + 1000);
+    expect(sorted(selectDriveVersionsToKeep([second, earlier], NOW))).toEqual([
+      'earlier',
+      'second',
+    ]);
+    expect(sorted(selectDriveVersionsToKeep([v('only', NOW + 1000)], NOW))).toEqual(['only']);
+  });
+
+  it('P5: a manifest created just after a whole-second response date keeps the next day it owns (fix round 1)', () => {
+    // Drive stamps createdTime in milliseconds; the listing's HTTP `Date` has whole seconds.
+    const m0 = v('m0', at('2026-12-08T01:00:00Z'));
+    const m1 = v('m1', at('2026-12-09T00:00:00.100Z')); // the oldest manifest of 9 December
+    const m2 = v('m2', at('2026-12-09T00:00:00.400Z')); // the latest
+    const all = [m0, m1, m2];
+    expect(sorted(selectDriveVersionsToKeep(all, at('2026-12-08T23:59:59Z')))).toEqual([
+      'm0',
+      'm1',
+      'm2',
+    ]);
+    // A device whose listing is dated two seconds or an hour later keeps the same set.
+    for (const later of ['2026-12-09T00:00:01Z', '2026-12-09T01:00:00Z']) {
+      expect(sorted(selectDriveVersionsToKeep(all, at(later)))).toEqual(['m0', 'm1', 'm2']);
+    }
   });
 
   it('breaks createdAt ties on the id, so every device keeps the same manifest', () => {
