@@ -5,7 +5,7 @@
  * |---|---|
  * | 0 | version (1) |
  * | 1 | tool (1–6) |
- * | 2–3 | flags u16: 0 pressure plane, 1 altitude + azimuth planes, 2 twist plane, 3 simulated pressure, 4 shape, 5 audio, 6 dashed; 7–15 reserved (0) |
+ * | 2–3 | flags u16: 0 pressure plane, 1 altitude + azimuth planes, 2 twist plane, 3 simulated pressure, 4 shape, 5 audio, 6 dashed, 7 filled, 8 dotted; 9–15 reserved (0) |
  * | 4 | algorithmVersion |
  * | 5 | stabiliser 0–100 |
  * | 6–7 | nib angle u16, 0.01° (0–17999) or 0xFFFF auto |
@@ -66,9 +66,11 @@ export const FLAG = Object.freeze({
   shape: 1 << 4,
   audio: 1 << 5,
   dashed: 1 << 6,
+  filled: 1 << 7,
+  dotted: 1 << 8,
 } as const);
 
-const RESERVED_FLAGS = 0xffff & ~0x7f;
+const RESERVED_FLAGS = 0xffff & ~0x1ff;
 
 /** Why `decodeStroke` refused a record. */
 export type DecodeFailure =
@@ -134,6 +136,8 @@ export function encodeStroke(stroke: StrokeData): Uint8Array {
   if (shape !== undefined) flags |= FLAG.shape;
   if (stroke.audio !== undefined) flags |= FLAG.audio;
   if (stroke.style.dashed) flags |= FLAG.dashed;
+  if (stroke.style.filled === true) flags |= FLAG.filled;
+  if (stroke.style.dotted === true) flags |= FLAG.dotted;
 
   const w = new ByteWriter(HEADER_BYTES + 16 + count * 8);
   w.u8(CODEC_VERSION);
@@ -373,6 +377,8 @@ function decodeUnchecked(bytes: Uint8Array): DecodeResult {
       stabiliser,
       dashed: (flags & FLAG.dashed) !== 0,
       nibAngle: dequantNib(nib),
+      ...((flags & FLAG.filled) !== 0 ? { filled: true as const } : {}),
+      ...((flags & FLAG.dotted) !== 0 ? { dotted: true as const } : {}),
     },
     algorithmVersion,
     createdAt: { ms, counter },
