@@ -15,6 +15,28 @@ the coordinator moves them to **Resolved**.
   appearance on a Retina iPad and the hardware time budgets are unverified until B3x and Q1.
 - (B3s) WebKit `ClipboardItem` PNG write inside a user gesture is unverified on iPadOS; B3s records the result, Q1
   confirms on a real iPad (unverified).
+- (B3s) Two engine constants repeat `INPUT_CONFIG` values as literals: `SNAP_TOLERANCE_DEG = 5` in
+  `src/engine/selection/shapeEdit.ts` and `TAP_TOLERANCE_PT = 8` in `src/engine/selection/constants.ts` (same values
+  today). Import them from `INPUT_CONFIG` (B3s re-check nit R1).
+- (B3s) `moveSelectionToPage` (`move.ts`) relies on `state.ts` having filtered strokes with `codec.canRender`; add the
+  same check as `clipboard.ts` so it defends itself (B3s re-check nit R3).
+- (B3s) Kept as built for Q2 to check with VoiceOver: native `disabled` on U1 rows and Steppers (a disabled control
+  leaves the focus order), the Stepper's value change is silent, and the vertex handle `<title>` is hidden.
+- (B3s) In landscape (1180 × 820) the selection More menu is capped above the bar, so its Size Stepper needs a scroll:
+  put Size first in More, or let More widen into two columns. A capped popup also sits flush under the top tool pill; an
+  8 pt gap needs a ruling because it moves the bar's flip point (V1 or D4).
+- (B3s) Share as image and Convert to Text in the selection More menu render once B7 (`selection.shareImage`,
+  `renderSelection`) and B10 register their actions.
+- (B3s) No 1,000-stroke transform timing on WebKit was recorded (B3s-fix ruling 16); Q1 measures it on the server and on
+  a real iPad.
+- (B3, B3s) The E2E that opens the lasso options from B3's toolbar (`editor.toolOptionsPanel` slot in
+  `ToolOptionsPopover`) is owed now that both have merged (B3s-fix2 open issue 14).
+- (B3) `EditorScreen.tsx` passes a controlled `moreOpen` to `EditorChrome` and sets `pointer-events: auto` on the
+  `<header>` while More is open, so More items are clickable over `<main>` (accepted, B3 ruling 14). U1 follow-up:
+  `EditorChrome` handles that layering itself.
+- (B3) Until merge train 2 lands B3-fix3 (`1bb9298`), the editor toolbar shows a disabled stub Pen before the engine
+  mounts (B3 re-check 2 finding 1). B3-fix4, the last B3 round, tightens ruling 8's cap tests and names the
+  hover-preview and highlighter-straight defaults.
 - (B4) Page rotation (`page.rotate90`) is not in v1: PRD `PAGE-2` does not ask for it and rotating every stroke,
   item and PDF background is a risky bulk rewrite (B4 ruling N7). Backlog; V1 removes the Rotate rows from
   `05-pages-templates.md`.
@@ -26,11 +48,9 @@ the coordinator moves them to **Resolved**.
   (`pageView.ts` drops the host before the text controller voids the delete): the text is kept and a static box
   remounts, but focus is lost and the format bar stays until the next tap. Fix: remount the live editor on the new
   host and assert it in the ruling 1B test (B5 re-check minor, `c3c268c`).
-- (B5) A finger tap on a checkbox in an unfocused text box does nothing yet: B5's `ItemKind.onTap` toggles it
-  (one undo step), but B12's one-finger tap and B3s's `selection.selectAt` must route the tap there. B12 and B3s
-  wire it; the unfocused-checkbox and link-chip E2Es follow.
-- (B5) `e2e/support/text.ts` picks *Text box* in the More menu by keyboard, because the canvas took the tap before
-  B3 ruling 14. B3's merge restores the pointer tap.
+- (B5) A finger tap on a checkbox in an unfocused text box does nothing yet: B5's `ItemKind.onTap` toggles it (one undo
+  step) and B3s routes `selection.selectAt` there (merge train 1), but B12's one-finger tap is still owed; the
+  unfocused-checkbox and link-chip E2Es follow.
 - (B2) A page doc of a purged notebook whose `nb:` doc never reached this device stays stored: hidden, not lost,
   because the purge sweep skips tombstones with no stored `nb:` doc (B2-fix ruling 3). Q3 decides if Repair clears it.
 - (U1) The `pickFiles` cancel path (`<input type="file">` `cancel` event, `focus` fallback) is unverified on real
@@ -79,7 +99,7 @@ the coordinator moves them to **Resolved**.
   have touch; and the 60vh popover-cap case (`:614`) can pass without testing anything if its selectors stop
   matching. Q3 hardens both: a mouse pass on every project (or a `@desktop` copy), a boolean from each `evaluate`,
   `scrollHeight > clientHeight` after the append, and the below-chip gap check.
-- (U1, Q2) A hovered selected `SegmentedControl` segment shows primary text, not accent:
+- (U1, D4c) A hovered selected `SegmentedControl` segment shows primary text, not accent:
   `.segBtn:hover:not(:disabled)` outranks `.segBtnActive` (`Forms.module.css:38`, `:42`). It shows with trackpad or
   Pencil hover, perhaps as sticky hover after a tap (unverified). Fix: `.segBtn:not(.segBtnActive):hover:not(:disabled)`
   or `@media (hover: hover)`.
@@ -89,6 +109,17 @@ the coordinator moves them to **Resolved**.
   explicit return target (Q2); H1 checks on a real iPad.
 - (U1, D4) Text under an open menu shows faintly through the glass material (B9 re-checks 2 and 3). The D4 apply
   and Q2's contrast pass check it.
+- (B3, B5, B9b; D4a–D4d) Merged CSS uses 19 custom property names that no token defines (in
+  `SmartViews.module.css`, `ToolsUi.module.css`, `FormatBar.module.css` and `text.module.css`; count from the D4
+  drafter, 2026-12-08). `FormatBar.module.css:12` leaves the format bar transparent, `ToolsUi.module.css:239-243`
+  voids the radial halo's blur, border and bloom, `SmartViews.module.css:205` leaves `.filterPill` square and `:139`
+  leaves `.dateInput` without a border. D4a adds `cssVars.test.ts` with a `KNOWN_UNDEFINED` map, D4b and D4c fix
+  their files, D4d empties the map.
+- (D4b) `src/app/pwa/installHint.module.css:18` puts `var(--glass-inner-highlight)` in a shadow list; the
+  reduced-transparency and high-contrast hooks set it to `none` (`src/design/tokens.css:620-655`), which voids the
+  whole shadow. D4b drops it.
+- (B3, D4c) `.hexInput` (`ToolsUi.module.css:127`) uses `--border-subtle` as the field boundary, below 3:1
+  (WCAG 1.4.11). D4c moves it to `--border-control`.
 - (B1b-fix, B11) Sync must await `docStore.recovered()` (and treat `false` as "not yet") before it uploads or
   purges, as `createAppServices` does for purge and blob GC. The B11 fix round adds it before B11 merges.
 - (B1b-fix) The unload stash does not cover `unsavedAfterClose` (the closed-store path) or deferred remote updates
@@ -117,6 +148,9 @@ the coordinator moves them to **Resolved**.
 - (CI) `e2e/shell.spec.ts:29` fails intermittently on axe colour contrast for the library pill and the empty-state
   button (seen on b3-tools, b5-text, b9-library, b1p-pencil), likely axe running mid-transition. Follow-up: wait for
   transitions before axe (Q2).
+- (CI) The merged suite runs 538 E2E tests at 2 workers; at load 35–45 merge train 1's E2E took 29.0 of the 30 min
+  Playwright `globalTimeout` (ticket 114). Merge train 2 raises it to 60 min (`01f0d6e`, also on `b4-pages` as
+  `5600e53`) and queues with `timeout 4500`; until train 2 merges, branches cherry-pick `01f0d6e` before their final CI.
 - (V1) Undo and redo do not briefly highlight the changed bounds (B1b-fix ruling 6.2).
 - (Q3) The pinch unlock's A, A, B, B order (B1b Decision 9) and the B1b-fix ruling 7 token changes have no
   dedicated test.
@@ -127,4 +161,5 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
-- (none)
+- (B5) `e2e/support/text.ts` picked *Text box* in the More menu by keyboard because the canvas took the tap before B3
+  ruling 14; B3 restored the pointer tap (`7a4d00e`, merged by merge train 1 `1b34f28`).
