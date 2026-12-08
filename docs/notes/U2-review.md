@@ -1,4 +1,4 @@
-VERDICT: FIX NEEDED (polish check)
+VERDICT: PASS (polish re-check)
 
 # U2 independent review: preset slots (one add slot, width badge)
 
@@ -1064,3 +1064,209 @@ used no queue ticket and ran no full CI. Logs are in `/tmp/nen-u2pc/`.
 - **Open causes:**
   - What produced the builder's `codec.ts` errors.
   - The 776 pt order in nit 3 comes from reading the code, not from a capture.
+
+## Polish re-check (2026-12-08)
+
+**Polish re-check verdict: PASS.** 0 blockers, 0 majors, 1 minor, 4 nits. All four rulings are met, and Kavin's three
+answers still hold. The minor and the nits are follow-ups 1 to 5.
+
+- Reviewer: claude-opus-5-5.
+- Head: `7d9cafc` (the builder's polish fix). It sits on my polish check `f969e2b`. The sheet padding baseline is
+  re-check 2's head `c68444f`.
+- Scope: only what `7d9cafc` changed, checked against the coordinator's four rulings.
+
+`7d9cafc` touches 15 files: `Overlays.module.css`, `Sheet.tsx`, `overlays.test.tsx`, `MoreMenu.tsx`, the two E2E
+specs, `docs/notes/U2.md` and eight PNGs. From `c68444f` to `7d9cafc`, `src/ui/overlays/` gains only the dense rule,
+the active shortcut rule and the `dense` prop with its test. The fix does what the rulings ask. The minor is that the
+dense rule wins by source order alone. One WebKit run had an axe failure that `7d9cafc` did not cause. Probe B1
+reproduced it as a test timing race, and the colours pass at rest (see the WebKit section).
+
+### Ruling 1: More-only dense body (finding 1): met
+
+**The shared rule is gone, and only More is dense.**
+- `.sheetCompact .sheetBody` is gone. Only `.sheetBody` and `.sheetBodyDense` set the body padding.
+  `.sheetBodyDense` (`Overlays.module.css:88-91`) sets `padding-block` and `gap` to `var(--space-3)`. `.sheetBody`
+  (`:78-86`) is byte-identical to `c68444f`: `padding: var(--space-5)`, `gap: var(--space-4)`.
+- `Sheet.tsx:16-17` adds `dense?: boolean` (default `false` at `:42`). `:112` adds `sheetBodyDense` only when `dense`
+  is set.
+- `MoreMenu.tsx:243` is the only caller (`grep -rn '\bdense\b' src`). `Popover.tsx:188` renders Pen options as
+  `<Sheet … compact>` without `dense`.
+- `overlays.test.tsx:844-862` checks that the class is there with `dense` and absent without it.
+
+**More at 375×812, 3 presets (probe R1, chromium, light and dark, Pen and then Highlighter active).**
+- Body: classes `_sheetBody_7yzjh_78 _sheetBodyDense_7yzjh_88`, padding 12/20/12/20 px, gap 12 px. The head's
+  `padding-inline` is 20 px. The title and the menu card both start at x 41, so the body lines up with the title.
+- Add row: "Save current pen as preset" with Pen, "Save current highlighter as preset" with Highlighter. It is the
+  fifth row, directly before Presets 1 to 3. In all four cases it spans y 723.2 to 767.2, fully inside the scroller
+  (516.6 to 775). That scroller is the menu card (`menu.parentElement`, scrollHeight 1226, clientHeight 256), and its
+  scrollTop is 0.
+- Rows: all 23 rows are 44 px tall and 279 px wide in all four cases, so none wraps.
+
+**Other compact sheets keep their `c68444f` body (probe R2, 375×812).**
+
+| Sheet | Where | Body classes | Padding | Gap | Title x / first child x |
+| --- | --- | --- | --- | --- | --- |
+| Pen options, light | toolbar popover as a sheet | `sheetBody` | 20 px each side | 16 px | 41 / 41 |
+| Pen options, dark | toolbar popover as a sheet | `sheetBody` | 20 px each side | 16 px | 41 / 41 |
+| Paper & template | from More | `sheetBody` | 20 px each side | 16 px | 41 / 41 |
+| New notebook | library, outside the editor | `sheetBody` | 20 px each side | 16 px | 41 / 41 |
+
+All four dialogs carry `sheetCompact`. While each was open, the document held no `sheetBodyDense` element.
+
+**Minor 1, precedence: the dense rule wins by source order only.**
+- Both selectors are single classes, with specificity (0,1,0). R1's rule list shows only two rules matching the More
+  body: `._sheetBody_7yzjh_78` (index 81) and `._sheetBodyDense_7yzjh_88` (index 82), neither inside a media query.
+- In `dist-e2e`, each rule appears once, both in `assets/main-BQbZDfxT.css`, and the dense rule comes later (byte
+  2117 against 1980).
+- This is deterministic today, because Vite keeps one CSS module's rules together and in order. Still, it is source
+  order and nothing more: if the rules were swapped, or a later `.sheetBody` padding override were added, More would
+  silently lose its compaction.
+- Not a broken ruling, because the computed values are right in every case. It is follow-up 1:
+  `.sheetBody.sheetBodyDense` (0,2,0) makes the intent explicit.
+
+**Mutant: the Pen options check catches a shared padding change.**
+- Setup: an export of `7d9cafc` (`git archive`, `node_modules` symlinked) in `/tmp/nen-u2prc/tree-mut`. I changed
+  `Overlays.module.css:79` from `padding: var(--space-5);` to `padding: var(--space-3);`, then ran `npm run build:e2e`.
+- Result: the 375 test (`u2-presets.spec.ts:213`) failed at `:359`, the Pen options alignment check, with "Expected:
+  <= 1, Received: 8".
+- Reverted: the copy is identical to the worktree file again (`diff -q`). The worktree itself was never edited.
+
+**Nit, follow-up 2: the new scrollTop check reads the wrong element.**
+- `u2-presets.spec.ts:328` takes `menu.parentElement.parentElement`, which is the sheet body. The element that
+  scrolls is `menu.parentElement`. The body never scrolls here, so the `scrollTop` check at `:335` cannot fail.
+- Visibility is still guarded twice: by `toBeInViewport({ ratio: 1 })` at `:314`, and on the first pass by the box
+  check against `menu.parentElement` at `:281-294`.
+
+### Ruling 2: active shortcut contrast (minor 2): met
+
+- `.menuItemActive .menuShortcut { color: var(--text-secondary); }` (`Overlays.module.css:323-325`, specificity
+  (0,2,0)) beats `.menuShortcut`'s `var(--text-tertiary)` (`:315-321`). The `any-pointer: fine` block only sets
+  `display`.
+- Probe R1 with the Highlighter active (Preset 2 is the active row, because it matches the default highlighter):
+
+| Theme | Shortcut colour | Background (`--bg-selected`) | Ratio |
+| --- | --- | --- | --- |
+| Light | `rgb(86, 81, 105)` (`#565169`) | `rgb(235, 228, 250)` (`#ebe4fa`) | 6.13:1 |
+| Dark | `rgb(190, 184, 207)` (`#beb8cf`) | `rgb(46, 35, 74)` (`#2e234a`) | 7.52:1 |
+
+- Both match the builder's figures. The inactive shortcuts are unchanged at 5.15:1 (light) and 4.87:1 (dark).
+- chromium-landscape has no fine pointer, so the shortcut is `display: none` there. I measured its computed colour,
+  which does not depend on the pointer query.
+
+### Ruling 3: 375 More captures (nit 4): met
+
+- `u2-sheet.spec.ts:172-187`: for 1, 3 and 4 presets, it scrolls `[role="menuitem"][aria-label^="Preset N"]` into
+  view with `block: 'end'`. With 0 presets, it does not scroll.
+- `git diff --name-only 7d9cafc^ 7d9cafc` lists eight PNGs, exactly
+  `docs/design/brand/sheets/U2/after/w375-{light,dark}-p{0,1,3,4}-more.png`. No other image changed.
+- I looked at each of the eight.
+  - p0: the add row is the last row in view, and there are no presets.
+  - p1: the add row, then Preset 1 (Ballpoint · 1.5).
+  - p3: the add row, then Presets 1 to 3.
+  - p4: Presets 1 to 4, and no add row, because all four slots are full.
+  - In all eight, the card's left edge lines up with the title.
+- Nit, follow-up 3: the scroll is a silent no-op if the selector misses (`target?.scrollIntoView?.(…)` at `:185`).
+  If a label changed, a recapture would quietly fall back to the p0 framing.
+
+### Ruling 4: one add-row rule (nit 3): met
+
+- `docs/notes/U2.md:311` states one rule: the add row comes first at every width where presets live in More (all of
+  them at 375 pt, or the overflow at wider or vertical widths).
+- `docs/design/components.md:54` (§1.3, States) says the same: "When presets live in More (all of them at `375 pt`,
+  or overflow at wider widths), the *Save current … as preset* row comes first in the presets run before the filled
+  presets". The two differ only in the word "vertical", and they do not conflict.
+- The code matches the rule. `orderMorePresets` (`MoreMenu.tsx:99-112`) runs on every More tools group
+  (`MoreMenu.tsx:121`), with no width condition.
+
+### WebKit axe failure (not caused by `7d9cafc`)
+
+**What happened.**
+- The first webkit-portrait run of `u2-presets.spec.ts` had 3 passed and 1 failed. Test `:57` failed at its last axe
+  check (`:209`) with `[serious] color-contrast` on the selected preset's width badge
+  (`._presetSlotSelected… > ._presetFace…[data-preset-face="true"] > ._presetWidthBadge…`).
+- A re-run of that test passed (1.2 m). The last three rounds passed this spec on webkit-portrait, 4 of 4 each.
+
+**Not from `7d9cafc`.** `git diff --stat f969e2b 7d9cafc` shows no change to `Toolbar.module.css`, `src/app/editor`
+or `src/ui/strings`. The badge rules (`Toolbar.module.css:494-507`) are as before.
+
+**Cause: a test timing race in WebKit (probe B1).**
+- B1 ran on webkit-portrait with 2 presets, the first one applied, and reduced motion on. It switched light, dark,
+  light, dark. After each switch it waited with `settleTransitions` and ran axe on the preset slots. Then it waited
+  2.5 s and ran axe again.
+- After the second switch to dark, the early axe run reproduced the exact violation: `#bca5f2` on `#817797`, 1.95:1.
+- At that moment the face's `background-color` was still mid-transition, `rgb(129, 119, 151)`. WebKit already listed
+  the face's `CSSTransition`s as `finished`, and `settleTransitions` waits only for `running` ones
+  (`e2e/support/media.ts:31`), so it returned at once.
+- The badge colour does not transition, but the face background does (`Toolbar.module.css:437-441`; 150 ms under
+  reduced motion, `:537-543`). Mid-switch, the badge has the new theme's colour on a partly old background.
+- After the 2.5 s wait, all four switches were axe-clean, the computed colours equalled the tokens, and
+  `getAnimations()` listed no transitions.
+
+**At rest the badge passes AA (4.5:1 for 10 px text):**
+
+| Theme | Badge (`--text-accent`) | Face (`--bg-selected`) | Ratio |
+| --- | --- | --- | --- |
+| Light | `#7151b8` | `#ebe4fa` | 4.76:1 |
+| Dark | `#bca5f2` | `#2e234a` | 6.73:1 |
+
+This is not a WCAG failure and not a U2 defect. It is a test flake that load makes likely (load average about 34 on
+8 cores), and it becomes follow-up 4. The light ratio, 4.76:1, leaves little margin.
+
+### Commands
+
+All runs started with `. scripts/env.sh`. Playwright used `E2E_PORT=5908 E2E_WORKERS=2`, one spec per command,
+with no queue ticket and no full CI. Logs are in `/tmp/nen-u2prc/`. Every vite preview was Playwright's own, and
+port 5908 was free at the end.
+
+- `npx prettier --check` on the six changed code files: clean. `docs/` is in `.prettierignore`.
+- `npx eslint --max-warnings 0` on the five changed TS and TSX files: exit 0.
+- `npm run typecheck`: PASS, all 4 projects (38 s).
+- `npx vitest run src/ui/overlays src/ui/toolbar src/app/editor/tools --maxWorkers=2`: 6 files, 56 tests passed.
+- `npm run build:e2e`: PASS.
+- `npx playwright test e2e/u2-presets.spec.ts --project chromium-landscape --workers=2`: 4 passed (20.3 s).
+- `nice -n 10 npx playwright test e2e/u2-presets.spec.ts --project webkit-portrait --workers=2`: 3 passed, 1 failed
+  (1.1 m). The failure is the axe badge race above.
+- The same command with `-g "preset slots collapse"` (test `:57` alone): 1 passed (1.2 m).
+- `npx playwright test e2e/b3-toolbar.spec.ts --project chromium-landscape --workers=2`: 7 passed (39.3 s).
+- `npm run build`, then `npm run check:bundle`: PASS, the same figures as the builder's.
+  - Initial JS 184.8 KB gzip (limit 200).
+  - Editor chunk 162.7 KB (limit 250).
+  - Precache 5.56 MB (limit 12).
+- Probes `rc.spec.ts` (R1, R2) on chromium-landscape: 2 passed.
+- Probe `rc2.spec.ts` (B1) on webkit-portrait under `nice -n 10`: 1 passed. It caught the axe violation once in four
+  theme switches.
+- Mutant 1 (shared `.sheetBody` padding to `var(--space-3)`), `build:e2e` in the export, then the 375 test on
+  chromium-landscape: failed at `:359`, as intended. Reverted.
+- Mutant 2 (`.sheetBodyDense` `padding-block` to `padding`, so More's body has 12 px inline padding and starts 8 px
+  left of its title): the 375 test still passed (14.4 s). Reverted. This is follow-up 5.
+- `git diff --check`: clean.
+
+### Follow-ups for KNOWN_ISSUES
+
+1. Minor 1, overlays owner: `.sheetBodyDense` beats `.sheetBody` by source order only. Use
+   `.sheetBody.sheetBodyDense`.
+2. U2 test: `u2-presets.spec.ts:328` reads the sheet body's `scrollTop`. Read `menu.parentElement` (the menu card)
+   instead.
+3. U2 test: `u2-sheet.spec.ts:183-185` should fail if the "Preset N" row is missing rather than skip the scroll.
+4. Test infra, `e2e/support/media.ts`: `settleTransitions` returns while WebKit still lists finished
+   `CSSTransition`s whose end colours are not applied yet, so axe can sample mid-switch colours (probe B1). Wait
+   until no transitions are listed, or until the computed colours settle.
+5. U2 test: nothing checks More's own inline alignment (mutant 2). Add a title against menu card x check next to the
+   Pen options one.
+6. Carried from the polish check: nit 5 (at 375×744 the add row needs a 23 px scroll), the `tsbuildinfo` hard-link
+   tooling item, and stopping hand-started `vite preview` runs.
+7. Carried from re-check 2: minor 2 (the preset names at 200%) and its other follow-ups.
+
+### Unverified
+
+- **Real iPad:**
+  - VoiceOver reading the More rows;
+  - the dense More sheet in a real 375 pt Split View.
+- **Coverage gaps:**
+  - Probes R1 and R2 ran on chromium only. The u2-presets E2E passed on webkit-portrait in the re-run.
+  - Only three other compact sheets were probed (Pen options, Paper & template, New notebook). The rest share the
+    unchanged `.sheetBody` rule and pass no `dense`, so they should match `c68444f`. I did not open them.
+  - Probe B1 ran once. That the race is the only cause of the first run's failure is an inference, because the
+    first run's trace was cleared by the later runs.
+- **Seen, not measured:** in the dark 375 captures, Preset 1's black ink bar is hard to see on the dark sheet. This
+  predates `7d9cafc`, and I did not check whether an earlier round logged it.
