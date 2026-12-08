@@ -6,11 +6,6 @@
   color: var(--text-primary);
 }
 
-/* Keep theme color switches in lockstep with .shell so dark-mode flips never flash mid-transition contrast. */
-.shell button {
-  transition-property: transform;
-}
-
 .content {
   flex: 1 1 auto;
   min-width: 0;
@@ -488,35 +483,6 @@
   gap: var(--space-0-5);
 }
 
-.treeItem {
-  padding-inline-end: 0;
-}
-
-.treeLabel {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.treeDisclosure {
-  flex: 0 0 var(--size-touch-min);
-  inline-size: var(--size-touch-min);
-  block-size: var(--size-touch-min);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-inline-start: auto;
-  border-radius: var(--radius-md);
-  color: var(--icon-secondary);
-}
-
-.treeDisclosure:hover {
-  background: var(--bg-hover);
-  color: var(--icon-primary);
-}
-
 .navLink {
   display: flex;
   align-items: center;
@@ -535,12 +501,43 @@
   cursor: pointer;
 }
 
-.navLink span {
+.navLink > span:not(.treeDisclosure) {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.treeItem {
+  padding-block: 0;
+  padding-inline-end: 0;
+}
+
+.treeLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.treeDisclosure {
+  flex: 0 0 var(--size-touch-min);
+  inline-size: var(--size-touch-min);
+  min-inline-size: var(--size-touch-min);
+  block-size: var(--size-touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: auto;
+  border-radius: var(--radius-md);
+  color: var(--icon-secondary);
+}
+
+.treeDisclosure:hover {
+  background: var(--bg-hover);
+  color: var(--icon-primary);
 }
 
 .navLink small {

@@ -729,10 +729,6 @@ export const en = {
   'library.readOnlyLibrary': 'Update NotEnoughNotes to edit your library',
   // src: docs/design/screens/01-library.md §4.1
   'library.moveFolder': 'Move folder {folder}',
-  // src: docs/design/screens/01-library.md §3
-  'library.expandFolder': 'Expand {folder}',
-  // src: docs/design/screens/01-library.md §3
-  'library.collapseFolder': 'Collapse {folder}',
   // src: docs/design/screens/07-search.md §1
   'library.searchLabel': 'Search notebooks',
   // src: docs/design/screens/01-library.md §4.2
