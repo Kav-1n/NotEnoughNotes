@@ -1,6 +1,8 @@
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openEditor, strokeCount } from './support/editor.ts';
+import { fingerTap } from './support/fingers.ts';
 import { setColorScheme, settleTransitions } from './support/media.ts';
+import { drawPenStroke } from './support/pen.ts';
 import { shot } from './support/shot.ts';
 import { expect, test, type Page } from './support/test.ts';
 
@@ -20,9 +22,32 @@ interface OverlayCanvasLike {
   };
 }
 
+interface ProbeTop {
+  readonly layer: string;
+  readonly rgba: readonly [number, number, number, number];
+}
+
+interface ActiveElLike {
+  readonly tagName: string;
+  getAttribute(name: string): string | null;
+}
+
 interface FrameGlobals {
   readonly document: {
     querySelector(selector: string): OverlayCanvasLike | null;
+    readonly activeElement: ActiveElLike | null;
+  };
+  readonly navigator: {
+    readonly platform?: string;
+    readonly userAgent?: string;
+  };
+  readonly location: { hash: string };
+  readonly __nen?: {
+    readonly editor?: {
+      strokeIds(): string[];
+      snapshot(topic: 'tool'): { readonly activeId: string | null };
+      probe(x: number, y: number): { readonly top: ProbeTop | null };
+    };
   };
   requestAnimationFrame(cb: () => void): number;
 }
@@ -36,6 +61,59 @@ async function nextFrame(page: Page): Promise<void> {
         });
       }),
   );
+}
+
+function activeToolId(page: Page): Promise<string | null> {
+  return page.evaluate(
+    () => (globalThis as unknown as FrameGlobals).__nen?.editor?.snapshot('tool').activeId ?? null,
+  );
+}
+
+function activeFocusItemId(page: Page): Promise<string | null> {
+  return page.evaluate(
+    () =>
+      (globalThis as unknown as FrameGlobals).document.activeElement?.getAttribute(
+        'data-item-id',
+      ) ?? null,
+  );
+}
+
+function probeTop(page: Page, x: number, y: number): Promise<ProbeTop | null> {
+  return page.evaluate(
+    ([px, py]) => (globalThis as unknown as FrameGlobals).__nen?.editor?.probe(px, py).top ?? null,
+    [x, y] as const,
+  );
+}
+
+/** Mirrors B12's `detectKeymapPlatform`: Meta on Apple platforms, Control elsewhere (ruling 3). */
+async function keymapMod(page: Page): Promise<'Meta' | 'Control'> {
+  return page.evaluate(() => {
+    const nav = (globalThis as unknown as FrameGlobals).navigator;
+    const raw = `${nav.platform ?? ''} ${nav.userAgent ?? ''}`;
+    return /Mac|iPhone|iPad|iPod/i.test(raw) ? 'Meta' : 'Control';
+  });
+}
+
+async function drawPenRow(
+  page: Page,
+  fx: number,
+  fy: number,
+): Promise<{ readonly x: number; readonly y: number }> {
+  const viewport = page.locator('.viewport');
+  const box = await viewport.boundingBox();
+  if (!box) throw new Error('Missing viewport bounding box');
+  const x0 = box.width * fx;
+  const y0 = box.height * fy;
+  const points: { readonly x: number; readonly y: number; readonly pressure: number }[] = [
+    { x: x0, y: y0, pressure: 0.6 },
+  ];
+  for (let i = 1; i <= 12; i++) {
+    points.push({ x: x0 + 14 * i, y: y0 + (i % 2), pressure: 0.6 });
+  }
+  const mode =
+    page.context().browser()?.browserType().name() === 'chromium' ? 'trusted' : 'synthetic';
+  await drawPenStroke(page, viewport, points, { mode });
+  return { x: box.x + x0, y: box.y + y0 };
 }
 
 async function sampleOverlayRedPixels(
@@ -96,13 +174,14 @@ test('[APP-4] present hides chrome and points with a fading laser', async ({ pag
   await openMoreMenu(page);
   await page.getByRole('menuitem', { name: 'Present' }).click();
 
-  // Editing chrome disappears; focus puck reads "Exit presentation".
+  // Editing chrome disappears; focus puck reads "Exit presentation" and laser is active.
   await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveCount(0);
   const puck = page.getByTestId('nen-focus-puck');
   await expect(puck).toBeVisible();
   await expect(puck).toHaveAttribute('aria-label', 'Exit presentation');
+  await expect.poll(() => activeToolId(page)).toBe('laser');
 
-  // Drag with a mouse pointer (synthetic pen/mouse pointer) and sample overlay pixels mid-drag.
+  // Drag with a mouse pointer and sample overlay pixels mid-drag.
   const startX = box.x + box.width * 0.3;
   const startY = box.y + box.height * 0.35;
   const endX = box.x + box.width * 0.65;
@@ -147,13 +226,16 @@ test('[APP-4] present hides chrome and points with a fading laser', async ({ pag
   const afterSample = await sampleOverlayRedPixels(page, { x: endX, y: endY }, 60);
   expect(afterSample.totalNonEmpty).toBe(0);
 
-  // Nothing written to document or undo stack.
+  // Nothing written to document or undo stack (read after frame).
+  await nextFrame(page);
   expect(await strokeCount(page)).toBe(0);
   await puck.click();
   await expect(page.getByRole('button', { name: 'Undo', exact: true }).first()).toBeDisabled();
 });
 
-test('[APP-4] exiting restores the prior tool and chrome', async ({ page }, testInfo) => {
+test('[APP-4] exiting restores the prior tool, focus, and chrome; mid-drag leave cleans up', async ({
+  page,
+}, testInfo) => {
   const notebookId = await openEditor(page);
 
   // Select Highlighter before presenting so we verify non-default tool restoration.
@@ -164,9 +246,7 @@ test('[APP-4] exiting restores the prior tool and chrome', async ({ page }, test
     await openMoreMenu(page);
     await page.getByRole('menuitem', { name: 'Highlighter' }).click();
   }
-  if (await hlBtn.isVisible()) {
-    await expect(hlBtn).toHaveAttribute('aria-pressed', 'true');
-  }
+  await expect.poll(() => activeToolId(page)).toBe('highlighter');
 
   // Enter presentation via More -> Present.
   await openMoreMenu(page);
@@ -174,41 +254,83 @@ test('[APP-4] exiting restores the prior tool and chrome', async ({ page }, test
   const puck = page.getByTestId('nen-focus-puck');
   await expect(puck).toBeVisible();
   await expect(puck).toHaveAttribute('aria-label', 'Exit presentation');
+  await expect.poll(() => activeToolId(page)).toBe('laser');
 
-  // Tap puck -> toolbar back, Highlighter still checked.
-  await puck.click();
+  // Exit via puck (focus puck first so browser focus lands on Focus toggle or More per ruling 1).
+  await puck.focus();
+  await page.keyboard.press('Enter');
   await expect(puck).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'More options', exact: true })).toBeVisible();
-  if (await hlBtn.isVisible()) {
-    await expect(hlBtn).toHaveAttribute('aria-pressed', 'true');
-  }
+  await expect.poll(() => activeToolId(page)).toBe('highlighter');
+  const focusedAfterExit = await activeFocusItemId(page);
+  expect(['focus', 'more']).toContain(focusedAfterExit);
 
-  // Enter presentation again, leave editor, and reopen: normal chrome and drawing tool.
+  // Draw a pen stroke immediately after exiting presentation and verify first-sample ink (ruling 6, probe B).
+  const penBtn = page.getByRole('button', { name: 'Pen', exact: true }).first();
+  if (await penBtn.isVisible()) {
+    await penBtn.click();
+  } else {
+    await openMoreMenu(page);
+    await page.getByRole('menuitem', { name: 'Pen' }).click();
+  }
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
+  const firstSample = await drawPenRow(page, 0.25, 0.42);
+  await nextFrame(page);
+  await expect.poll(() => strokeCount(page)).toBe(1);
+  await expect
+    .poll(async () => (await probeTop(page, firstSample.x, firstSample.y))?.layer)
+    .toBe('ink');
+
+  // Enter presentation again, leave editor in-app via location.hash mid-laser-drag (ruling 6, probe D).
   await openMoreMenu(page);
   await page.getByRole('menuitem', { name: 'Present' }).click();
   await expect(puck).toBeVisible();
-
-  await page.goto('./');
-  await page.goto(`./#/n/${encodeURIComponent(notebookId)}`);
-  await expect(page.locator('.viewport canvas.tile.ink').first()).toBeVisible();
-  await expect(page.getByTestId('nen-focus-puck')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'More options', exact: true })).toBeVisible();
-  if (await hlBtn.isVisible()) {
-    await expect(hlBtn).toHaveAttribute('aria-pressed', 'true');
+  const vpBox = await page.locator('.viewport').boundingBox();
+  if (!vpBox) throw new Error('Missing viewport bounding box');
+  const dragX = vpBox.x + vpBox.width * 0.3;
+  const dragY = vpBox.y + vpBox.height * 0.4;
+  await page.mouse.move(dragX, dragY);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) {
+    await page.mouse.move(dragX + 20 * i, dragY + 4 * i);
   }
+  await page.evaluate(() => {
+    (globalThis as unknown as FrameGlobals).location.hash = '#/';
+  });
+  await expect(page.locator('.viewport')).toHaveCount(0);
+  await expect(page.locator('.overlay')).toHaveCount(0);
+  await expect(puck).toHaveCount(0);
+  await page.mouse.up();
+
+  // Reopen in-app: normal chrome, no puck, drawing tool restored, and pen drawing works immediately.
+  await page.evaluate((id) => {
+    (globalThis as unknown as FrameGlobals).location.hash = `#/n/${encodeURIComponent(id)}`;
+  }, notebookId);
+  await expect(page.locator('.viewport canvas.tile.ink').first()).toBeVisible();
+  await page.waitForFunction(() => Boolean((globalThis as unknown as FrameGlobals).__nen?.editor));
+  await expect(puck).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'More options', exact: true })).toBeVisible();
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
+
+  const reopenSample = await drawPenRow(page, 0.25, 0.56);
+  await nextFrame(page);
+  await expect.poll(() => strokeCount(page)).toBe(2);
+  await expect
+    .poll(async () => (await probeTop(page, reopenSample.x, reopenSample.y))?.layer)
+    .toBe('ink');
 
   // Optional narrow Split View width screenshot (507x820) when SHOTS=1.
   if (process.env.SHOTS === '1' && testInfo.project.name === 'chromium-landscape') {
     await page.setViewportSize({ width: 507, height: 820 });
     await openMoreMenu(page);
     await page.getByRole('menuitem', { name: 'Present' }).click();
-    await expect(page.getByTestId('nen-focus-puck')).toBeVisible();
-    const vpBox = await page.locator('.viewport').boundingBox();
-    if (vpBox) {
-      const sx = vpBox.x + vpBox.width * 0.25;
-      const sy = vpBox.y + vpBox.height * 0.35;
-      const ex = vpBox.x + vpBox.width * 0.7;
-      const ey = vpBox.y + vpBox.height * 0.5;
+    await expect(puck).toBeVisible();
+    const splitBox = await page.locator('.viewport').boundingBox();
+    if (splitBox) {
+      const sx = splitBox.x + splitBox.width * 0.25;
+      const sy = splitBox.y + splitBox.height * 0.35;
+      const ex = splitBox.x + splitBox.width * 0.7;
+      const ey = splitBox.y + splitBox.height * 0.5;
       await page.mouse.move(sx, sy);
       await page.mouse.down();
       for (let i = 1; i <= 8; i++) {
@@ -232,6 +354,7 @@ test('[APP-4] laser as a tool and axe clean in light and dark', async ({ page })
   const laserItem = page.getByRole('menuitem', { name: 'Laser pointer' });
   await expect(laserItem).toBeVisible();
   await laserItem.click();
+  await expect.poll(() => activeToolId(page)).toBe('laser');
 
   // Draw with laser: red pixels appear, nothing is saved, Undo stays disabled.
   const cx = box.x + box.width * 0.5;
@@ -243,17 +366,22 @@ test('[APP-4] laser as a tool and axe clean in light and dark', async ({ page })
   const sample = await sampleOverlayRedPixels(page, { x: cx, y: cy });
   expect(sample.redCount).toBeGreaterThan(10);
   await page.mouse.up();
+  await nextFrame(page);
   expect(await strokeCount(page)).toBe(0);
   await expect(page.getByRole('button', { name: 'Undo', exact: true }).first()).toBeDisabled();
 
-  // Tapping the checked Laser pointer row returns to the pen (no popover opened).
+  // Tapping the checked Laser pointer row returns to the pen (no popover opened), and pen writes immediately.
   await openMoreMenu(page);
   await page.getByRole('menuitem', { name: 'Laser pointer' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  const penBtn = page.getByRole('button', { name: 'Pen', exact: true }).first();
-  if (await penBtn.isVisible()) {
-    await expect(penBtn).toHaveAttribute('aria-pressed', 'true');
-  }
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
+
+  const afterToggleSample = await drawPenRow(page, 0.25, 0.58);
+  await nextFrame(page);
+  await expect.poll(() => strokeCount(page)).toBe(1);
+  await expect
+    .poll(async () => (await probeTop(page, afterToggleSample.x, afterToggleSample.y))?.layer)
+    .toBe('ink');
 
   // Axe clean in light and dark with presentation off and presentation on.
   await setColorScheme(page, 'light');
@@ -274,13 +402,11 @@ test('[APP-4] laser as a tool and axe clean in light and dark', async ({ page })
 
 test.fixme('[APP-4] K toggles laser pointer (needs the B12 keymap)', async ({ page }) => {
   await openEditor(page);
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
   await page.keyboard.press('k');
-  await openMoreMenu(page);
-  await expect(page.getByRole('menuitem', { name: 'Laser pointer' })).toHaveAttribute(
-    'aria-current',
-    'true',
-  );
+  await expect.poll(() => activeToolId(page)).toBe('laser');
   await page.keyboard.press('k');
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
 });
 
 test.fixme('[APP-4] Cmd+. exits presentation mode (needs the B12 keymap)', async ({ page }) => {
@@ -288,8 +414,10 @@ test.fixme('[APP-4] Cmd+. exits presentation mode (needs the B12 keymap)', async
   await openMoreMenu(page);
   await page.getByRole('menuitem', { name: 'Present' }).click();
   await expect(page.getByTestId('nen-focus-puck')).toBeVisible();
-  await page.keyboard.press('Meta+.');
+  const mod = await keymapMod(page);
+  await page.keyboard.press(`${mod}+.`);
   await expect(page.getByTestId('nen-focus-puck')).toHaveCount(0);
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
 });
 
 test.fixme('[APP-4] Escape exits presentation mode (needs the B12 keymap)', async ({ page }) => {
@@ -299,6 +427,7 @@ test.fixme('[APP-4] Escape exits presentation mode (needs the B12 keymap)', asyn
   await expect(page.getByTestId('nen-focus-puck')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('nen-focus-puck')).toHaveCount(0);
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
 });
 
 test.fixme('[APP-4] 4-finger tap exits presentation mode (needs the B12 gestures)', async ({
@@ -308,4 +437,12 @@ test.fixme('[APP-4] 4-finger tap exits presentation mode (needs the B12 gestures
   await openMoreMenu(page);
   await page.getByRole('menuitem', { name: 'Present' }).click();
   await expect(page.getByTestId('nen-focus-puck')).toBeVisible();
+  await fingerTap(page.locator('.viewport'), [
+    { x: 200, y: 260 },
+    { x: 260, y: 260 },
+    { x: 320, y: 260 },
+    { x: 380, y: 260 },
+  ]);
+  await expect(page.getByTestId('nen-focus-puck')).toHaveCount(0);
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
 });
