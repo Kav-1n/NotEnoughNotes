@@ -8,6 +8,7 @@ import {
   buildKeyboardSections,
   buildTouchPencilSections,
   categoryOf,
+  FAMILY_ROWS,
   GROUP_CATEGORY,
   PENCIL_ACTION_KEY,
   SHORTCUT_CATEGORIES,
@@ -115,6 +116,60 @@ describe('[GEST-4] buildKeyboardSections', () => {
       id: 'view.toggleDiagnosticsHud',
       keys: ['Ctrl+Alt+Shift+D'],
     });
+  });
+
+  it('folds the preset and nudge families into one row each instead of one row per key', () => {
+    const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+    const dirs = [
+      ['left', 'ArrowLeft'],
+      ['right', 'ArrowRight'],
+      ['up', 'ArrowUp'],
+      ['down', 'ArrowDown'],
+    ] as const;
+    const actions = [
+      ...digits.map((n) =>
+        action(`preset.apply:${n}`, 'presets', [{ key: n }], `Apply preset ${n}`),
+      ),
+      ...dirs.flatMap(([dir, key]) => [
+        action(`selection.nudge:${dir}`, 'edit', [{ key }], 'Nudge'),
+        action(`selection.nudgeFar:${dir}`, 'edit', [{ key, shift: true }], 'Nudge'),
+      ]),
+      action('selection.recolor:red', 'edit', [{ key: 'r', mod: true, alt: true }], 'Recolor'),
+    ];
+    const sections = buildKeyboardSections(actions, apple);
+    const presets = sections.find((section) => section.id === 'presets');
+    // The live family takes over the descriptor; the width descriptor stays (no live [ or ]).
+    expect(presets?.rows).toEqual([
+      { id: 'preset.apply', title: t('shortcuts.descPresets'), keys: ['1–9'], descriptor: false },
+      expect.objectContaining({ id: 'desc.width', descriptor: true }),
+    ]);
+    const history = sections.find((section) => section.id === 'history');
+    expect(history?.rows.slice(0, 3)).toEqual([
+      {
+        id: 'selection.nudge',
+        title: t('shortcuts.descNudge'),
+        keys: ['←', '→', '↑', '↓'],
+        descriptor: false,
+      },
+      {
+        id: 'selection.nudgeFar',
+        title: t('shortcuts.descNudgeFar'),
+        keys: ['⇧←', '⇧→', '⇧↑', '⇧↓'],
+        descriptor: false,
+      },
+      // An id with a colon outside FAMILY_ROWS keeps its own row.
+      { id: 'selection.recolor:red', title: 'Recolor', keys: ['⌥⌘R'], descriptor: false },
+    ]);
+    expect(Object.keys(FAMILY_ROWS)).toEqual([
+      'preset.apply',
+      'selection.nudge',
+      'selection.nudgeFar',
+    ]);
+    // The filter sees the folded keycaps.
+    const byKey = buildKeyboardSections(actions, apple, '⇧↑');
+    expect(byKey.flatMap((section) => section.rows.map((row) => row.id))).toEqual([
+      'selection.nudgeFar',
+    ]);
   });
 
   it('filters by title or keycap, trimmed and case-insensitive, and drops empty categories', () => {

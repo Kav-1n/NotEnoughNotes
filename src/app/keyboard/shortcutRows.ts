@@ -161,6 +161,25 @@ export const SHORTCUT_DESCRIPTORS: readonly Descriptor[] = Object.freeze([
   },
 ]);
 
+/**
+ * Live action families the sheet folds into one row, so per-key actions do not repeat a title once per key: B3's
+ * `preset.apply:1`…`9` take the mockup row "Favorite presets 1–9", and B3s's `selection.nudge:<dir>` and
+ * `selection.nudgeFar:<dir>` one row each with their four arrow keycaps (04-selection-objects.md: arrows nudge 1 pt,
+ * Shift + Arrow 10 pt). The row id is the family (`preset.apply`).
+ */
+export const FAMILY_ROWS: Readonly<
+  Record<string, { readonly titleKey: StringKeyWithoutParams; readonly caps?: readonly string[] }>
+> = Object.freeze({
+  'preset.apply': { titleKey: 'shortcuts.descPresets', caps: ['1–9'] },
+  'selection.nudge': { titleKey: 'shortcuts.descNudge' },
+  'selection.nudgeFar': { titleKey: 'shortcuts.descNudgeFar' },
+});
+
+const familyOf = (id: string): string | undefined => {
+  const colon = id.indexOf(':');
+  return colon > 0 ? id.slice(0, colon) : undefined;
+};
+
 export interface KeyboardRow {
   readonly id: string;
   readonly title: string;
@@ -191,10 +210,29 @@ export function buildKeyboardSections(
     if (list === undefined) byCategory.set(category, [row]);
     else list.push(row);
   };
+  const families = new Map<string, string[]>();
   for (const action of actions) {
     const shortcuts = action.shortcuts ?? [];
     if (shortcuts.length === 0) continue;
     for (const shortcut of shortcuts) live.add(chordOf(shortcut));
+    const family = familyOf(action.id);
+    const fold = family === undefined ? undefined : FAMILY_ROWS[family];
+    if (family !== undefined && fold !== undefined) {
+      const keys = families.get(family);
+      if (keys !== undefined) {
+        keys.push(...shortcuts.map(format));
+        continue;
+      }
+      const first = shortcuts.map(format);
+      families.set(family, first);
+      push(categoryOf(action), {
+        id: family,
+        title: t(fold.titleKey),
+        keys: fold.caps ?? first,
+        descriptor: false,
+      });
+      continue;
+    }
     push(categoryOf(action), {
       id: action.id,
       title: action.title,

@@ -62,6 +62,8 @@ describe('[GEST-4] ShortcutOverlay', () => {
     expect(document.activeElement).toBe(keyboard);
     const panel = within(dialog()).getByRole('tabpanel', { name: t('shortcuts.tabKeyboard') });
     expect(panel.dataset.tab).toBe('keyboard');
+    // The panel scrolls, so the keyboard can reach it (axe scrollable-region-focusable).
+    expect(panel.tabIndex).toBe(0);
     // The sheet's head and foot add no landmarks next to the page's own banner (axe landmark-no-duplicate-banner).
     expect(dialog().querySelector('header, footer')).toBeNull();
 
@@ -135,6 +137,8 @@ describe('[GEST-4] ShortcutOverlay', () => {
     expect(getShortcutOverlayState().tab).toBe('touch');
     const panel = screen.getByRole('tabpanel', { name: t('shortcuts.tabTouchPencil') });
     expect(panel.dataset.tab).toBe('touch');
+    // No control of its own: the panel itself takes focus so the keyboard can scroll it.
+    expect(panel.tabIndex).toBe(0);
     const grid = within(panel).getByTestId('gesture-grid');
     const row = (id: string): Element | null => grid.querySelector(`[data-gesture-id="${id}"]`);
     expect(row('touch.tap2')?.getAttribute('data-off')).toBeNull();

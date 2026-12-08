@@ -286,7 +286,15 @@ export default function ShortcutOverlay(): JSX.Element {
             />
           </div>
         </div>
-        <div role="tabpanel" aria-label={tabLabel(tab)} className={styles.body} data-tab={tab}>
+        {/* tabIndex 0 (WAI-ARIA APG tabs): the keyboard can focus and scroll the panel, which at 320 pt overflows and,
+            on Touch & Pencil, has no control of its own (axe scrollable-region-focusable). */}
+        <div
+          role="tabpanel"
+          aria-label={tabLabel(tab)}
+          tabIndex={0}
+          className={styles.body}
+          data-tab={tab}
+        >
           {tab === 'keyboard' ? (
             <KeyboardPanel services={services} />
           ) : (

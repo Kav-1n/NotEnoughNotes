@@ -555,4 +555,25 @@ test('[GEST-4] @layout the shortcut overlay fits the layout matrix and passes R1
   await expectGeometryPass(page);
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'shortcuts-touch');
+
+  // The panel takes keyboard focus; where it overflows (the 320 pt slim layout) PageDown scrolls it.
+  interface ScrollBox {
+    readonly scrollHeight: number;
+    readonly clientHeight: number;
+    readonly scrollTop: number;
+  }
+  const panel = dialog.getByRole('tabpanel');
+  await panel.focus();
+  await expect(panel).toBeFocused();
+  const overflows = await panel.evaluate((el: unknown): boolean => {
+    const box = el as ScrollBox;
+    return box.scrollHeight > box.clientHeight + 1;
+  });
+  if (size.width <= 320) expect(overflows).toBe(true);
+  if (overflows) {
+    await page.keyboard.press('PageDown');
+    await expect
+      .poll(() => panel.evaluate((el: unknown): number => (el as ScrollBox).scrollTop))
+      .toBeGreaterThan(0);
+  }
 });

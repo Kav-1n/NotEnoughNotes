@@ -324,6 +324,10 @@ test('[INK-9] @layout the HUD fits the layout matrix and passes R10 and axe', as
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(size.width + 0.5);
   expect(box.y + box.height).toBeLessThanOrEqual(size.height + 0.5);
+  // It clears the top toolbar lane, including the compact lane under the window controls.
+  const lane = await page.locator('header[data-toolbar-row]').boundingBox();
+  if (!lane) throw new Error('no toolbar lane');
+  expect(box.y).toBeGreaterThanOrEqual(lane.y + lane.height + 8);
   await expectGeometryPass(page);
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'hud');

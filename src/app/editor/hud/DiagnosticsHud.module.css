@@ -27,6 +27,13 @@
   -webkit-user-select: none;
 }
 
+/* Compact width (< 507 pt): the toolbar lane sits under the window controls (Toolbar.module.css .topLaneCompact). */
+:root[data-width='compact'] .hud {
+  inset-block-start: calc(
+    var(--size-window-controls-h) + var(--space-1) + var(--size-toolbar-compact) + var(--space-3)
+  );
+}
+
 .hud[data-side='start'] {
   inset-inline-start: max(env(safe-area-inset-left, var(--space-0)), var(--size-edge-band));
 }
