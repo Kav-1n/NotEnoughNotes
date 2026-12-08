@@ -17,6 +17,7 @@ interface FakeSession {
 const sessions: FakeSession[] = [];
 const mountCalls: Record<string, unknown>[] = [];
 let pageUnavailable = false;
+let closeResult: () => Promise<void> = () => Promise.resolve();
 
 vi.mock('./mountEngine', () => ({
   mountEngine(options: Record<string, unknown>) {
@@ -30,7 +31,7 @@ vi.mock('./mountEngine', () => ({
       } as unknown as Engine,
       runtime: { camera: { zoom: () => 1.5 }, footer: document.createElement('div') },
       ready: Promise.resolve(),
-      close: vi.fn(() => Promise.resolve()),
+      close: vi.fn(() => closeResult()),
     };
     sessions.push(session);
     return session;
@@ -56,8 +57,9 @@ vi.mock('@/ui/toolbar', () => ({
 
 const { default: EditorScreen } = await import('./EditorScreen');
 
+const navigate = vi.fn();
 const router = {
-  navigate: vi.fn(),
+  navigate,
 } as unknown as Parameters<typeof EditorScreen>[0]['router'];
 let handle: TestServicesHandle;
 let services: AppServices;
@@ -66,6 +68,7 @@ beforeEach(async () => {
   sessions.length = 0;
   mountCalls.length = 0;
   pageUnavailable = false;
+  closeResult = () => Promise.resolve();
   handle = await createTestServices();
   services = handle.services;
   services.library.accessor.create({ id: 'nb1', title: 'Geometry' });
@@ -193,5 +196,32 @@ describe('EditorScreen', () => {
     });
     await act(() => Promise.resolve());
     expect(sessions[0]?.close).toHaveBeenCalledWith(false, true);
+  });
+
+  it('removes the saved view and leaves only after the session has closed (B1b-fix ruling 9)', async () => {
+    const view = { pageId: 'pg-a', zoom: 2, topPt: 120, openedAt: 1, fitWidth: false };
+    await services.device.set('editor.lastView', { nb1: view, nb9: view });
+    let release = (): void => undefined;
+    closeResult = () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    render(screenFor());
+    await act(() => Promise.resolve());
+    const set = vi.spyOn(services.device, 'set');
+    act(() => {
+      services.library.accessor.trash({ kind: 'notebook', id: 'nb1' } as never);
+    });
+    await act(() => Promise.resolve());
+    expect(sessions[0]?.close).toHaveBeenCalledWith(false, false);
+    expect(set).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    expect(set).toHaveBeenCalledWith('editor.lastView', { nb9: view });
+    expect(navigate).toHaveBeenCalledWith({ kind: 'library' }, { replace: true });
+    expect(services.device.get('editor.lastView')).toEqual({ nb9: view });
   });
 });

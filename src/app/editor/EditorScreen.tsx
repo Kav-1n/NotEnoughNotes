@@ -63,8 +63,9 @@ function NotebookEditor({
         router.navigate({ kind: 'library' }, { replace: true });
         announce(t(`editor.${reason}`));
       };
-      void stop(false, reason === 'closedPurged' || reason === 'notFound').then(finish, finish);
-      if (reason !== 'notFound') {
+      // The saved view goes only once the session has stopped, so no save of its own lands after.
+      const forget = () => {
+        if (reason === 'notFound') return;
         const view = Object.fromEntries(
           Object.entries(services.device.get('editor.lastView')).filter(
             ([id]) => id !== notebookId,
@@ -73,7 +74,10 @@ function NotebookEditor({
         void services.device.set('editor.lastView', view).catch((error: unknown) => {
           console.error('[editor] failed to remove saved view', error);
         });
-      }
+      };
+      void stop(false, reason === 'closedPurged' || reason === 'notFound')
+        .then(forget, forget)
+        .then(finish, finish);
     });
     const refreshActions = services.actions.subscribe(refresh);
     const refreshEntry = library.observe(refresh);
