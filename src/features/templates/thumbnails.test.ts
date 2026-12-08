@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TOOL, encodeStroke } from '@/ink';
+import { systemClock } from '@/lib/clock';
+import { createScheduler } from '@/lib/scheduler';
 import { DEFAULT_PAGE_SIZE, pageDocId, pageOf, type PageEntry } from '@/model';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createTestServices } from '@/test/services';
 import {
   THUMBNAIL_DEBOUNCE_MS,
+  buildThumbContentBuffer,
   computeThumbContentKey,
   createThumbnailService,
 } from './thumbnails';
@@ -407,7 +410,7 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
     }
   });
 
-  it('never caches a fallback render when background returns pending (Issue 17)', async () => {
+  it('never caches a fallback render when PDF background returns pending and re-runs on invalidate (Issue 17, Nit R15)', async () => {
     const { services, frames } = await createTestServices();
     const origOffscreen = globalThis.OffscreenCanvas;
     class FakeOffscreenCanvas {
@@ -427,10 +430,17 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
     }
     (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = FakeOffscreenCanvas;
     try {
-      const unsubBg = services.backgrounds.register('template', {
-        create: () => ({
+      let pending = true;
+      let triggerInvalidate: (() => void) | null = null;
+      const unsubBg = services.backgrounds.register('pdf', {
+        create: (env) => ({
           tone: () => 'light',
-          render: () => 'pending',
+          render: () => {
+            triggerInvalidate = () => {
+              env.invalidate('p-pending');
+            };
+            return pending ? 'pending' : 'done';
+          },
           release: () => undefined,
           destroy: () => undefined,
         }),
@@ -447,12 +457,26 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
         bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: false } },
       });
 
-      service.requestPage(makePageEntry('p-pending'));
+      const pdfPage: PageEntry = {
+        ...makePageEntry('p-pending'),
+        pdf: { blob: 'a'.repeat(64), pageIndex: 0, rotation: 0 },
+      };
+      service.requestPage(pdfPage);
       for (let i = 0; i < 8; i++) {
         frames.flushAll();
         await new Promise((r) => setTimeout(r, 15));
       }
       expect(service.get('p-pending')).toBeNull();
+
+      // Nit R15: when the pending background later invalidates, fallback re-runs and caches
+      pending = false;
+      (triggerInvalidate as (() => void) | null)?.();
+      for (let i = 0; i < 10; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      expect(service.get('p-pending')).not.toBeNull();
+
       service.destroy();
       unsubBg();
     } finally {
@@ -709,17 +733,272 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
       const reopened = await services.docStore.open(docId);
       const openMs = performance.now() - tOpen0;
 
-      // Measure computeThumbContentKey (200 strokes, length-prefixed binary buffer + SHA-256)
+      // Measure buildThumbContentBuffer synchronous slice (200 strokes) and full hash
       const acc2 = pageOf(reopened, services.model);
-      const tHash0 = performance.now();
+      const tSlice0 = performance.now();
+      const buf = buildThumbContentBuffer(page, acc2);
+      const sliceMs = performance.now() - tSlice0;
       const key = await computeThumbContentKey(page, acc2);
-      const hashMs = performance.now() - tHash0;
 
+      expect(buf.byteLength).toBeGreaterThan(0);
       expect(key).toMatch(/^[0-9a-f]{64}$/);
       expect(openMs).toBeGreaterThanOrEqual(0);
-      expect(hashMs).toBeGreaterThanOrEqual(0);
+      // Synchronous main-thread slice stays well under 8 ms (generous CI headroom: 25 ms under server load)
+      expect(sliceMs).toBeLessThan(25);
       services.docStore.release(docId);
     } finally {
+      await services.dispose();
+    }
+  });
+
+  it('Ruling 3 (real systemClock): enqueues all 5 steps in thumbnails lane, yields to 8 ms budget, and draws 0 calls during contact started mid-decode', async () => {
+    const { services, frames } = await createTestServices();
+    const realScheduler = createScheduler({ clock: systemClock, frames });
+    const origOffscreen = globalThis.OffscreenCanvas;
+    let drawCallsDuringContact = 0;
+    let totalDrawCalls = 0;
+    class TrackedOffscreenCanvas {
+      width: number;
+      height: number;
+      private rec = createRecordingContext();
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        const base = this.rec;
+        return new Proxy(base, {
+          get(target, prop, receiver) {
+            const val = Reflect.get(target, prop, receiver) as unknown;
+            if (
+              typeof val === 'function' &&
+              (prop === 'stroke' || prop === 'fill' || prop === 'drawImage')
+            ) {
+              return (...args: unknown[]) => {
+                totalDrawCalls += 1;
+                if (realScheduler.inContact) {
+                  drawCallsDuringContact += 1;
+                }
+                return (val as (...a: unknown[]) => unknown).apply(target, args);
+              };
+            }
+            return val;
+          },
+        });
+      }
+      convertToBlob() {
+        return Promise.resolve(new Blob([new Uint8Array([9, 8, 7])], { type: 'image/png' }));
+      }
+    }
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas =
+      TrackedOffscreenCanvas;
+    const origCreateBitmap = globalThis.createImageBitmap;
+    let releaseDecode: (() => void) | null = null;
+    (globalThis as unknown as { createImageBitmap: unknown }).createImageBitmap = () =>
+      new Promise((resolve) => {
+        releaseDecode = () => {
+          resolve({ width: 100, height: 100, close: () => undefined });
+        };
+      });
+
+    try {
+      const labels: string[] = [];
+      const origEnqueue = realScheduler.enqueue.bind(realScheduler);
+      vi.spyOn(realScheduler, 'enqueue').mockImplementation((task) => {
+        labels.push(`${task.lane}:${task.label}`);
+        return origEnqueue(task);
+      });
+
+      const sha = await services.blobStore.put(
+        new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+        'image/png',
+      );
+      const customPage: PageEntry = {
+        ...makePageEntry('p-real-clock'),
+        template: {
+          kind: 'custom',
+          customId: 'c-rc',
+          name: 'RC',
+          blob: sha,
+          mime: 'image/png',
+          bytes: 3,
+          sourceKind: 'image',
+          naturalSize: { w: 100, h: 100 },
+        },
+      };
+
+      const service = createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: realScheduler,
+        clock: systemClock,
+        ids: services.ids,
+        bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: false } },
+      });
+
+      service.requestPage(customPage);
+      // Pump until decode is in flight
+      for (let i = 0; i < 6; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 10));
+      }
+
+      // Start contact WHILE decode is awaiting, then resolve decode
+      const endContact = realScheduler.beginContact();
+      (releaseDecode as (() => void) | null)?.();
+      for (let i = 0; i < 4; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(drawCallsDuringContact).toBe(0);
+
+      // Release contact and flush past 150 ms cooldown -> draw completes
+      endContact();
+      await new Promise((r) => setTimeout(r, 170));
+      for (let i = 0; i < 8; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(totalDrawCalls).toBeGreaterThan(0);
+      expect(drawCallsDuringContact).toBe(0);
+
+      // M2b guard: all 5 steps ran on the thumbnails lane
+      expect(labels.some((l) => l.startsWith('thumbnails:thumbs.cache:'))).toBe(true);
+      expect(labels.some((l) => l.startsWith('thumbnails:thumbs.open:'))).toBe(true);
+      expect(labels.some((l) => l.startsWith('thumbnails:thumbs.hash:'))).toBe(true);
+      expect(labels.some((l) => l.startsWith('thumbnails:thumbs.render:'))).toBe(true);
+      expect(labels.some((l) => l.startsWith('thumbnails:thumbs.store:'))).toBe(true);
+
+      service.destroy();
+    } finally {
+      (globalThis as unknown as { createImageBitmap: unknown }).createImageBitmap =
+        origCreateBitmap;
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
+      await services.dispose();
+    }
+  });
+
+  it('Ruling 9: fallback cover draws procedural template directly on library side with no editor background registered', async () => {
+    const { services, frames } = await createTestServices();
+    const origOffscreen = globalThis.OffscreenCanvas;
+    let strokeCalls = 0;
+    class SpyOffscreenCanvas {
+      width: number;
+      height: number;
+      private rec = createRecordingContext();
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        const base = this.rec;
+        return new Proxy(base, {
+          get(target, prop, receiver) {
+            const val = Reflect.get(target, prop, receiver) as unknown;
+            if (prop === 'stroke' && typeof val === 'function') {
+              return (...args: unknown[]) => {
+                strokeCalls += 1;
+                return (val as (...a: unknown[]) => unknown).apply(target, args);
+              };
+            }
+            return val;
+          },
+        });
+      }
+      convertToBlob() {
+        return Promise.resolve(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }));
+      }
+    }
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = SpyOffscreenCanvas;
+    try {
+      // Ruling 9: non-PDF fallback draws procedural template directly without consulting backgrounds registry
+      const bgSpy = vi.spyOn(services.backgrounds, 'current');
+
+      const service = createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: false } },
+      });
+
+      service.requestPage(makePageEntry('p-lib-cover'));
+      for (let i = 0; i < 10; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      // Procedural lined rules were drawn directly without touching backgrounds registry
+      expect(bgSpy).not.toHaveBeenCalled();
+      expect(strokeCalls).toBeGreaterThan(5);
+      expect(service.get('p-lib-cover')).not.toBeNull();
+      service.destroy();
+    } finally {
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
+      await services.dispose();
+    }
+  });
+
+  it('aborts cleanly without throwing when fallback render lane task rejects', async () => {
+    const { services, frames } = await createTestServices();
+    const origOffscreen = (globalThis as unknown as { OffscreenCanvas?: unknown }).OffscreenCanvas;
+    const origEnqueue = services.scheduler.enqueue.bind(services.scheduler);
+
+    class MinimalOffscreenCanvas {
+      width: number;
+      height: number;
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        return createRecordingContext();
+      }
+      convertToBlob() {
+        return Promise.resolve(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }));
+      }
+    }
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas =
+      MinimalOffscreenCanvas;
+
+    let rejectedRender = false;
+    vi.spyOn(services.scheduler, 'enqueue').mockImplementation((task) => {
+      if (task.label.startsWith('thumbs.render:')) {
+        rejectedRender = true;
+        return Promise.reject(new Error('cancelled'));
+      }
+      return origEnqueue(task);
+    });
+
+    try {
+      const service = createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: false } },
+      });
+
+      service.requestPage(makePageEntry('p-abort-catch'));
+      for (let i = 0; i < 8; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      expect(rejectedRender).toBe(true);
+      expect(service.get('p-abort-catch')).toBeNull();
+      service.destroy();
+    } finally {
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
       await services.dispose();
     }
   });

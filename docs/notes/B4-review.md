@@ -1,4 +1,4 @@
-VERDICT: FIX NEEDED
+VERDICT: PASS (re-check 2)
 
 # B4 review: pages, paper, templates, Page Navigator and thumbnails (independent reviewer)
 
@@ -478,3 +478,532 @@ No forbidden file was edited: `src/app/slots/index.tsx`, `plainBackground.ts`, `
   - B11's upload of unregistered template blobs (issue 4): B11 is not merged.
   - The exact saving from importing `Switch` and `Badge` directly (issue 7): it depends on Rollup's chunking.
 - **Coverage:** templates-only coverage figures; I relied on the CI folder thresholds.
+
+## Re-check (2026-12-08)
+
+RE-CHECK VERDICT: FIX NEEDED
+
+- **Commit re-checked:** `bd92096` on `Kav-1n/b4-pages`. It merges integration `03c5e8f`, which is the merge base; B4 against it is 49 files, +12,368/−7. Integration has since moved to `79c00f6` with docs only, and P1 slice A is not on it, so ruling 7's cap is +3,072 B.
+- **Coordinator commit on top:** `5600e53` cherry-picks train 2's `01f0d6e`. It touches only `playwright.config.ts` and raises `globalTimeout` from 30 to 60 min. It is a named exception, not part of the review, and changes none of my probes.
+- **Note commit:** `d99a1b6` landed at 11:38, after ticket 116. It adds the "Fix round (2026-12-08)" section to `docs/notes/B4.md` and changes nothing else. I checked it against my results (R4).
+- **Fix commits:**
+
+  | Commit | Content |
+  |---|---|
+  | `17e6e97` | ruling 1 |
+  | `e268955` | rulings 7 and 8, nit 31 |
+  | `1bee1f7` | rulings 2 and 3 |
+  | `cc220e4` | rulings 4 and 5 |
+  | `e27e871` | ruling 6 |
+  | `a1bcb3d` | rulings 9 and 10 |
+  | `1154d3b` | E2E (minor 15, nit 32) |
+  | `d5726e8` | P20 test |
+  | `81bb081`, `6dbc911` | lint |
+  | `5856129` | strict TypeScript |
+  | `cc61d5a`, `bd92096` | merges of integration |
+
+- **Re-checker:** claude-opus-5-5 on Antigravity. The fixer is gemini-4-neon. Date: 2026-12-08.
+- **Scope:**
+  - the 10 rulings and the "Done means" list of `docs/task-specs/reviews/B4-fix.md` (as on integration);
+  - minors 8–18 and nits 20–35 of my review;
+  - the strict-TypeScript commit;
+  - the fix-round section that `d99a1b6` adds to `docs/notes/B4.md`;
+  - full CI ticket 116.
+- **Method:**
+  - I read every fix commit and the files it changed.
+  - **Vitest mutation probes** on the real modules. I made one edit at a time, ran the related tests, then restored the file; `git status --short` was empty after each probe.
+  - **A Vitest probe of the thumbnail lane with the real clock.** It ran outside the worktree (`/tmp/nen-b4r/lane/`, its own config, `@` aliased to the worktree's `src`).
+  - **Playwright** against `vite preview` of `npm run build:e2e` at `bd92096`. I ran `e2e/b4-pages.spec.ts` on chromium-landscape and webkit-portrait, then four probe scripts (A–D) in Chromium from a temporary spec file, now deleted.
+  - **Build and tests:** `npm run build` of `bd92096` and of a `03c5e8f` export for the bundle, `npm run typecheck`, and plain Vitest with `--maxWorkers=2`.
+  - I ran no full CI (owner's CPU rules). Ticket 116 is the fix round's run.
+
+**Summary:**
+- **Fixed:**
+  - Move up and Move down act on the menu's page (ruling 1).
+  - "New page default" writes the notebook's defaults, with a toast Undo. The create flow registers the custom asset before the first page (rulings 4 and 5).
+  - The custom background invalidates every waiting page, retries with backoff and closes bitmaps at refcount zero (ruling 6).
+  - The compose block has its region and its reason, and blob GC runs only after the provider registers (ruling 8).
+  - 9 of the 11 open minors and every must-fix nit are done.
+  - Typecheck passes on all four projects. `e2e/b4-pages.spec.ts` passes 4/4 on both projects. My mutation probes are caught for 13 of 18 edits.
+- **Fix needed:**
+  - **The virtualised navigator goes blank after a switch between the drawer and the grid.** This is new, from ruling 3. The fixer's own grid-manager shots show it.
+  - **Initial JS is +3,812 B gz over the merge base, against a cap of +3,072 B** (ruling 7). The note's "+2,639 B, under the cap" leaves out three initial chunks (R4).
+  - **The `thumbnails` lane does not bound the work** (ruling 2). Each lane task only starts a promise, so one frame dequeues every queued step and the work runs as one unbounded burst. Fallback draws can also run during contact.
+  - **Minors:**
+    - the new fix-round section of `docs/notes/B4.md` understates initial JS and repeats claims that the re-check disproves;
+    - the Back pill still stays after manual scrolling (minor 8);
+    - a fixed row height makes the virtualised list jump;
+    - the P3 and P4 tests are weak;
+    - three fixed defects can come back without a failing test;
+    - fallback covers can be cached with the plain background.
+- **Counts:** 0 blockers, 3 majors (R1–R3), 6 minors (R4–R9) and 8 nits (R10–R17). Full CI ticket 116 passed all 9 stages at `5600e53` and adds no finding.
+
+### Rulings
+
+| Ruling | Status | Code | Tests, and my probes |
+|---|---|---|---|
+| 1. Move up and Move down | **Done** (`17e6e97`) | `enabled` is `isWritable && list.length > 1`, and `run` takes `args.pageId` ([actions.ts:131](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/actions.ts#L131), [:149](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/actions.ts#L149)). The menu disables each row for its own page ([PageNavigator.tsx:520-546](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L520-L546)). | E2E checks the order after each move ([b4-pages.spec.ts:52-63](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/e2e/b4-pages.spec.ts#L52-L63)). Mutation M1 is caught; M1b (the old Move down) survives (R8). |
+| 2. Thumbnail pipeline | **Not met** (`1bee1f7`) | The five steps are lane tasks ([thumbnails.ts:662-797](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L662-L797)), but each task's `run()` only starts a promise ([thumbnails.ts:316-345](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L316-L345)). Done: the binary hash, the worker timeout and restart with backoff, the re-run with the newest entry, and the pending-decode rule. | P19, the timeout, re-run and pending tests pass. The lane probe fails (R3). The note's P20 numbers leave out the fallback render (R4). M2a is caught; M2b survives. |
+| 3. Grid and freshness | **Partly met, with a regression** (`1bee1f7`) | Done: the window plus 2 overscan rows ([PageNavigator.tsx:296-310](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L296-L310)), `aria-setsize` and `aria-posinset`, keys and focus on open, a read-only `get()`, eviction notifies, and freshness ([extension.ts:88-152](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/extension.ts#L88-L152)) debounced at 1,000 ms. | Probes D, B and C: R1 and R6. E2E P3 is weak and P4 is missing (R7). There is no drag auto-scroll; the note records it as a follow-up. M3a, M3b and M3d are caught; M3c survives. |
+| 4. New page default | **Done** (`cc220e4`) | `setDefaults` ([notebook.ts:762-793](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/model/notebook.ts#L762-L793)), tested in `accessors.test.ts:1310`. The sheet writes it and shows a toast Undo ([operations.ts:443-492](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/operations.ts#L443-L492)). | P9 passes. M4a and M4b are caught. Nit R10. |
+| 5. D5 in the create flow | **Done** (`cc220e4`) | [library/operations.ts:61-110](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/library/operations.ts#L61-L110) | Both cases are tested. M5a and M5b are caught. Nit R14. |
+| 6. Custom background | **Done** (`e27e871`) | The waiting set, refcounted `close()` and a retry from 1 s to 30 s ([background.ts:57-144](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/background.ts#L57-L144)). The engine releases pages (`engine.ts:418`, `:639`). | P22 passes. M6a and M6b are caught; M6c (the retry timer) survives (R8). |
+| 7. `boot.ts` entry and cap | **Not met** (`e268955`) | Done: `boot.ts` imports no editor-side module, and `installTemplatesEditor` ([index.ts:210-275](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/index.ts#L210-L275)) runs from region B4 of [installs.ts:19-55](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/editor/installs.ts#L19-L55). The eslint entry and the README line are done. | Initial JS is +3,812 B (R2). M7a, M7c and M7d are caught; M7b survives (R8). |
+| 8. Placement | **Done in code** (`e268955`) | Region B4 in [compose.ts:131-154](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/compose.ts#L131-L154), with the reason as a code comment. Regions in `src/test/services.ts` (96–108, 306–367). GC runs after the first render and `scheduler.quiet()` ([createAppServices.ts:363-410](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/services/createAppServices.ts#L363-L410)). | Checked by reading. The note gives the line references but not the reason (R4). |
+| 9. Minors 8–18 | **9 of 11 done** (`a1bcb3d`, `cc220e4`, `1bee1f7`) | See the list below. | Minor 8: R5. Minor 15: R7. |
+| 10. Nits 20–35 | **Done, except 26 and 30, which are partly done** (`a1bcb3d`, `e268955`, `1154d3b`) | See the list below. | Nit 26: R11. Nit 30: R16. |
+
+### Probe table
+
+"Real Chromium" means Playwright against the e2e build on port 5884. Timings from Node are indicative only: the server load was about 30 on 8 vCPU.
+
+| # | Property | Probe | Result |
+|---|---|---|---|
+| Q1 | `e2e/b4-pages.spec.ts` | chromium-landscape and webkit-portrait, `--workers=2` | 4/4 in 42.8 s and 4/4 in 1.2 min. OK |
+| Q2 | The round's unit tests | Vitest over templates, `app/editor/pages`, library operations, model accessors and the eslint plugin (9 files) | 82/82. OK |
+| Q3 | Strict TypeScript (`5856129`) | `npm run typecheck` | All 4 projects pass. OK |
+| Q4 | Initial JS (ruling 7) | `npm run build` at `03c5e8f` and `bd92096`, gzip of the initial chunks | 196,743 → 200,555 B: **+3,812 B against a cap of +3,072 B**. **DEFECT** (R2) |
+| Q5 | The lane bounds the work per frame (ruling 2) | Vitest, real clock (`systemClock`), fallback path, 12 pages × 300 strokes × 80 samples | Each frame dequeues all 12 tasks of a step. The render step then runs as one **884 ms** block. **DEFECT** (R3) |
+| Q6 | No fallback draw during contact (ruling 2) | Same probe with 4 pages. Contact starts just after the render tasks are dequeued. | 0 draw calls before contact and **1,296 during it**. **DEFECT** (R3) |
+| QA | Back clears on manual navigation (minor 8) | Real Chromium, 6 pages: jump to the bookmarked page 5, then scroll by hand to page 3 | "5 of 6" with Back, then "3 of 6" **with Back still shown**. **DEFECT** (R5) |
+| QB | Virtual scrolling stays smooth (ruling 3) | Real Chromium, 60 pages, 1180×820: scroll 20 px across each window boundary in the drawer and in the grid | No blank area. But each boundary moves the cards **−28 px in the drawer (an 8 px jump) and +31 px in the grid (a 51 px jump back)**. **DEFECT** (R6) |
+| QC | A mounted card refreshes (ruling 3, P4) | Real Chromium: navigator open, the Paper & template sheet over it, set Grid | The card's image URL changed after 761 ms. OK |
+| QD | A switch between drawer and grid keeps the cards (ruling 3) | Real Chromium, 100 pages: scroll the drawer to the end, then expand. Scroll the grid to 1,200 px, then collapse. | The grid shows **0 cards** (11,200 px top padding at scroll 0) until the next scroll. The drawer is **blank** (488 px top padding over a 461 px viewport). **DEFECT** (R1) |
+
+**Mutation probes** (Vitest, one edit at a time, each restored):
+
+| # | Edit | Caught by |
+|---|---|---|
+| M1 | The old `enabled()` of Move up (`actions.ts:131`) | `operations.test.ts:785` |
+| M1b | The old `enabled()` of Move down (`actions.ts:149`) | **nothing** (R8) |
+| M2a | Revalidation bypasses the lane | P19, `thumbnails.test.ts:220` |
+| M2b | Only `thumbs.cache` stays in the lane | **nothing** (R3) |
+| M3a | `overscanRows = 1000` | `PagesUi.test.tsx` |
+| M3b | Eviction notifies no subscriber | `thumbnails.test.ts:100` |
+| M3c | `syncFreshness` does nothing | **nothing** (R7) |
+| M3d | `get()` bumps the LRU again | `thumbnails.test.ts` |
+| M4a | `setDefaults` writes nothing (its `doc.transact` block removed) | `accessors.test.ts:1310`, and the N7 reorder test in `operations.test.ts` |
+| M4b | The toast's Undo does nothing | P9, `operations.test.ts:884` |
+| M5a, M5b | D5 removed from `createNotebook`, each branch | `src/app/library/operations.test.ts` |
+| M6a | Only the first waiting page is invalidated | P22, `templates.test.ts:408` |
+| M6b | No `close()` at refcount 0 | `templates.test.ts` |
+| M6c | The retry timer invalidates no holder (`background.ts:140-141`) | **nothing** (R8) |
+| M7a | `boot.ts` imports `./index` | `boot.test.ts:21` |
+| M7b | `boot.ts` gets a side-effect `import './thumbnails';` | **nothing** (R8) |
+| M7c, M7d | The eslint boot entry: deep path, and import from another feature | `scripts/eslint-plugin-nen/index.test.ts` |
+
+### CI (ticket 116)
+
+- **Run:** ticket 116, `timeout 2700 npm run ci` through `ci-slot.sh` (port 5884), at `5600e53`, which is `bd92096` plus the coordinator's `playwright.config.ts` change. It ran in slot 1 from 11:05:56 to about 11:37:03 UTC.
+- **Log:** `~/.local/state/NotEnoughNotes/ci-logs/b4-pages-20261208-093707.log` on the server.
+- **Result: ALL STAGES PASSED** in 1,866.8 s.
+
+  | Stage | Result | Time |
+  |---|---|---|
+  | 1. format:check | PASS | 17.7 s |
+  | 2. lint | PASS | 122.4 s |
+  | 3. typecheck, 4 projects | PASS | 77.6 s |
+  | 4. tokens:check | PASS, 294 of 294 checks | 1.4 s |
+  | 5. test:coverage | PASS: node 979 and jsdom 160 tests, none skipped; thresholds met | 298.5 s |
+  | 6. build | PASS: `check:dist`, and `check:bundle` with initial JS 195.9 KB of 200 KB and the editor chunk 77.4 KB | 3.1 s |
+  | 7. e2e, 8 projects | PASS: 365 passed, 33 skipped, none failed, no retries (22.3 min) | 1,340.9 s |
+  | 8. check:deps | PASS | 2.9 s |
+  | 9. audit | PASS | 2.4 s |
+
+- **`e2e/b4-pages.spec.ts`:** all 4 tests passed on webkit-landscape, webkit-portrait and chromium-landscape. The `@layout` test also passed on webkit-pro13, webkit-1024, webkit-split and webkit-slim.
+- **Classification:** there is no failure to classify, so I ran no flake re-run. The known flakes all passed on webkit-landscape, webkit-portrait and chromium-landscape: `shell.spec.ts:29`, `library-core.spec.ts:30` and `:348`, `pwa-shell.spec.ts:424`, and `editor-core.spec.ts:7`, which is not B4's.
+- **What a green run does not show:** it does not contradict R1–R9. The E2E steps near them check no grid card after a switch (R1), include no manual scroll after a jump (R5), and move down the current page (R8). `check:bundle` measures the 200 KB budget, not ruling 7's cap (R2).
+
+### Findings
+
+#### R1. [major] The navigator goes blank after a switch between the drawer and the grid (new, ruling 3)
+
+- **Where:**
+  - `scrollTop` is React state ([PageNavigator.tsx:252](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L252)). Only `onScroll` ([685-687](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L685-L687)) and `focusPageIndex` ([312-326](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L312-L326)) update it.
+  - The drawer and the grid Sheet each render their own scroll body. The effect that runs on a switch ([328-344](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L328-L344)) reads only the new body's height.
+- **What is wrong:** the new body starts at scroll 0, but the window ([300-305](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L300-L305)) and the top padding ([695](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L695)) still use the old body's offset. So the visible part of the list is padding.
+  - Probe QD (real Chromium, 100 pages): after the drawer is scrolled to the end, expanding shows a grid with 0 cards and 11,200 px of top padding, until the user scrolls. After the grid is scrolled to 1,200 px, collapsing shows a blank drawer (488 px of top padding over a 461 px viewport).
+  - It starts early. The grid at 1180×820 is blank once the drawer was scrolled past about 1,120 px, which is about 9 pages.
+  - The fixer's own shots are blank grids: `.shots/B4/chromium-landscape-grid-manager-light.png` and `.shots/B4/webkit-portrait-grid-manager-light.png`.
+  - A width-class change that swaps the drawer for the Sheet should behave the same way (same state; not probed).
+  - E2E P3 ([b4-pages.spec.ts:143-184](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/e2e/b4-pages.spec.ts#L143-L184)) opens the grid right after scrolling to page 100, but it checks no card in the grid.
+- **Fix:**
+  - Keep the reading position across a switch. Note the first visible page before the switch, and once the new body is mounted, call `focusPageIndex` for it. At the least, call `setScrollTop(el.scrollTop)` in the effect at 328–344.
+  - E2E: expand from a scrolled drawer and collapse from a scrolled grid. After each, assert that cards lie inside the scroll body's visible rectangle and that the expected page is among them.
+
+#### R2. [major] Initial JS is +3,812 B gz over the merge base; the cap is +3,072 B (ruling 7)
+
+- **Measured** (`npm run build`, gzip of the initial chunks):
+  - **Merge base `03c5e8f`:** 196,743 B in total: index 175,453, library 17,832, history 2,081, trash 929 and runtime 448. Editor chunk: 66,688 B.
+  - **Head `bd92096`:** 200,555 B in total: index 179,200, library 17,443, history 2,085, trash 922, a new initial `paper` chunk of 457, and runtime 448. Editor chunks: 79,303 B (engine 26,312, editor 24,534, ink 18,324, thumbnails 4,398, procedural 3,285 and extension 2,450).
+  - `check:bundle` reports 195.9 KB, so the 200 KB budget passes.
+  - **The delta is +3,812 B, 740 B over the cap.** The note's own figures are not like for like (R4).
+- **Where the bytes are** (sourcemap attribution, approximate gzip):
+  - **Strings:** `src/ui/strings/en.ts` +1,066, mostly editor-only B4 keys.
+  - **Boot code:** `src/features/templates/boot.ts` 940, of which `BOOT_PROCEDURAL_TEMPLATES` (lines 55–112) is a large part, and `src/features/templates/runtime.ts` 463.
+  - **Device keys:** `src/app/services/device/keys.ts` +346.
+  - **`src/app/editor/pages/index.tsx`, about 230:** [compose.ts:35](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/compose.ts#L35) imports `LibraryCoverThumbnailFill` from `./editor/pages`, which pulls the module's other lazy fills into the entry.
+  - **`Switch` (about 269) and `Badge`:** they stay in the entry through the `@/ui/primitives` barrel, although B4 now imports them directly (`PageNavigator.tsx:35`, `PaperTemplateSheet.tsx:7`). This is P1's barrel retention.
+  - **Smaller items (raw sizes):** `notebook.ts` +530 (`setDefaults`), `compose.ts` +397, and Lucide `arrow-up`/`arrow-down` +279.
+- **Fix:** about 750 B must go.
+  - Move `LibraryCoverThumbnailFill` into a library-side module (for example under `src/app/library/`), so that `compose.ts` no longer imports `src/app/editor/pages`. That saves about 150–230 B.
+  - Make `BOOT_PROCEDURAL_TEMPLATES` a compact data table, and keep in `runtime.ts` only what the library needs.
+  - Ask the coordinator either to move the editor-only `en.ts` keys before P1 lands, or for a ruling on the barrel bytes.
+  - Record like-for-like base, head and editor numbers in the note (R4).
+
+#### R3. [major] The `thumbnails` lane does not bound thumbnail work, and fallback draws can run during contact (ruling 2)
+
+- **Where:** `runInThumbLane` ([thumbnails.ts:316-345](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L316-L345)) enqueues a lane task whose `run()` calls `Promise.resolve().then(fn)` and returns `false` (done) at once.
+  - The scheduler's frame loop ([scheduler/index.ts:441-489](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/lib/scheduler/index.ts#L441-L489)) dequeues tasks while the 8 ms budget lasts ([line 18](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/lib/scheduler/index.ts#L18)). Each `run()` returns within microseconds, so one frame takes every queued thumbnail task.
+  - The real work then runs in the microtask checkpoint after the frame, with no bound.
+  - Anything after an `await` inside a step continues later, whether or not the pen is down. That covers the IndexedDB read, and in `renderFallback` ([470-580](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L470-L580)) the `await import('@/engine')`, the custom decode and `convertToBlob`.
+- **Evidence:** Vitest with the real clock, Node on a loaded server, fallback path, 12 pages × 300 strokes × 80 samples. Canvas calls go to a recording context, so the milliseconds are indicative only; what matters is the shape.
+
+  | Frame | Lane tasks dequeued in that frame | Longest synchronous block after it |
+  |---|---|---|
+  | 1 | 12 × `thumbs.cache` | 37 ms |
+  | 2 | 12 × `thumbs.open` | 4.7 ms |
+  | 4 | 12 × `thumbs.hash` | 15.2 ms |
+  | 5 | 12 × `thumbs.render` | **884 ms** |
+  | 6 | 12 × `thumbs.store` | 6.5 ms |
+
+  - Frame 3 dequeued no thumbnail task. The scheduler's own `onFrame` took under 1 ms in every frame, so it saw none of this work.
+  - **Contact:** with 4 pages, I started contact just after the render tasks were dequeued. That gave 0 draw calls before contact and **1,296 during contact**. No new lane task started during contact, so only work already dequeued escapes the pause.
+  - **P20 in the same probe:** a cold open of a 200-stroke page took 24 ms and its hash 6.2 ms.
+- **Scope:**
+  - Production passes `createWorker` ([compose.ts:148](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/compose.ts#L148), [installs.ts:33](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/editor/installs.ts#L33)), so most renders happen in the worker.
+  - The fallback renders PDF pages, browsers without `OffscreenCanvas`, and pages whose worker failed 3 times ([thumbnails.ts:729-747](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L729-L747)).
+  - The cache, open and hash bursts happen on the worker path too. Each card that virtual scrolling mounts runs every step (R13).
+- **Tests:**
+  - P19 ([thumbnails.test.ts:220](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.test.ts#L220)) checks only that no step starts during contact. It runs on the fake clock, where `timeRemaining()` never falls.
+  - M2b (only `thumbs.cache` in the lane) survives.
+  - The P20 test ([thumbnails.test.ts:693-725](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.test.ts#L693-L725)) asserts only `>= 0` and does not measure the fallback render its title names.
+  - The note's P20 numbers (a cold open of 12.92 ms and a hash of 0.89 ms) come from that test. The fallback render cost, which the ruling also asks for, is missing.
+- **Fix:**
+  - Let each lane task do its synchronous step inside `run()` and return.
+  - Do the I/O between tasks (the IndexedDB read, the doc load, the decode and `convertToBlob`). When it resolves, enqueue the next step as a new lane task.
+  - Draw a fallback page synchronously inside one task, after its inputs are ready.
+  - Test with `systemClock` that one frame runs no more than the budget plus one task, and that contact during an awaited decode defers the draw. Add the fallback render cost to the note.
+
+#### R4. [minor] The new fix-round section of `docs/notes/B4.md` understates initial JS and repeats claims that the re-check disproves ("Done means"; rulings 2, 7, 8 and 10)
+
+- **Where:** "Fix round (2026-12-08)" ([B4.md:91-166](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/docs/notes/B4.md#L91-L166)), added by `d99a1b6` after ticket 116. It gives a commit and a test for each ruling, the CI result, the shot list, the drag auto-scroll follow-up and the corrected claims.
+- **What is wrong:**
+  - **Bundle** ([B4.md:110-126](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/docs/notes/B4.md#L110-L126)):
+    - Each "Initial JS total" adds only the `index`, `library` and `paper` chunks. It leaves out `history`, `trash` and the runtime chunk, which `check:bundle` counts as initial (the static closure of `index.html` and the library entry, at zlib level 9).
+    - For the same build, the note gives 196,634 B. `check:bundle` in ticket 116 reports 195.9 KB, in units of 1,024 B, so about 200,600 B. With its rule I measured 200,555 B.
+    - The pre-B5 "+2,639 B, under the +3.0 KB cap" compares such a partial sum (195,543 B) with my review's base total of 192,904 B, which includes `history` and `trash`. Correction 3 ([B4.md:165](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/docs/notes/B4.md#L165)) repeats the figure.
+    - For the actual head the note gives no merge-base total and no delta. Like for like, the head is +3,812 B over `03c5e8f` (R2).
+    - The editor figure, 24,435 B, is the single `editor-*.js` file. `check:bundle` reports the editor closure: 77.4 KB. With its rule I measured 66,688 B at the base and 79,303 B at the head.
+  - **P20** ([B4.md:128-133](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/docs/notes/B4.md#L128-L133)): the fallback render cost that ruling 2 asks for is missing. The line "runs 1 page per `thumbnails` lane task (never during E4 contact)" is what probes Q5 and Q6 disprove (R3). Correction 1 ([B4.md:163](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/docs/notes/B4.md#L163)) says the same.
+  - **Rulings 9 and 10** ([B4.md:107-108](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/docs/notes/B4.md#L107-L108)): they list minor 8 and nits 26 and 30 as fixed. Minor 8 is not fixed in the app (R5), and nits 26 and 30 are only partly done (R11, R16). Ruling 10 asks for each nit left undone to go in the note with its reason.
+  - **Ruling 8** ([B4.md:106](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/docs/notes/B4.md#L106)): the row gives the line references, but not the reason for the placement that the ruling asks for (the block needs `services.*` that are built later).
+  - **Shots** ([B4.md:143](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/docs/notes/B4.md#L143)): the grid-manager shots listed as inspected are the blank grids of R1.
+- **Fix:**
+  - Measure base and head with the same rule (`check:bundle`'s, or every initial chunk at zlib level 9). Give the delta against the cap, and the editor closure at base and head.
+  - Add the fallback render cost.
+  - Correct the lane claim, minor 8, and nits 26 and 30. Add the ruling 8 reason, and mark R1 against the grid shots.
+  - Or fix R1–R3 and R5 first, then write the section as it then stands.
+
+#### R5. [minor] The Back pill still stays after manual scrolling (minor 8)
+
+- **Where:**
+  - The clear logic runs in `ctx.pages.subscribe` ([extension.ts:135-152](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/extension.ts#L135-L152)).
+  - In the engine that is `pagesChanged` ([engine.ts:318](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/engine/core/engine.ts#L318)), which fires only from `refreshLayout` ([engine.ts:652](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/engine/core/engine.ts#L652)).
+  - Scrolling changes the current page through the camera, which emits `cameraChanged` and `'page'` ([engine.ts:787-788](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/engine/core/engine.ts#L787-L788)) but not `pagesChanged`.
+- **What is wrong:**
+  - Probe QA (real Chromium): the bookmark jump shows "5 of 6" with Back. After a manual scroll to "3 of 6", Back is still shown.
+  - The unit test ([operations.test.ts:999-1016](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/operations.test.ts#L999-L1016)) passes only because its fake `scrollToPage` calls the `pages.subscribe` listeners ([132-136](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/operations.test.ts#L132-L136)). The engine does not do that.
+- **Fix:**
+  - Run the clear logic on the engine's `'page'` event, the one `PageIndicatorPill` already uses ([PageIndicatorPill.tsx:32-36](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageIndicatorPill.tsx#L32-L36)).
+  - Make the fake emit only what the engine emits.
+  - Add an E2E step: jump, scroll by hand, and check that Back is gone.
+
+#### R6. [minor] A fixed row height makes the virtualised list jump at each row boundary (ruling 3)
+
+- **Where:** `rowHeight` is a constant, 280 px in the grid and 244 px in the drawer ([PageNavigator.tsx:296](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L296)). It drives the window, both paddings ([695-696](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L695-L696)) and `focusPageIndex`. The real row pitch at 1180×820 is 229–230 px in the grid and 252–253 px in the drawer.
+- **What is wrong** (probe QB, 60 pages): each time the window moves by a row, the padding changes by `rowHeight` while one real row leaves the list.
+  - A 20 px scroll across a boundary moves the cards −28 px in the drawer, an 8 px jump.
+  - In the grid it moves them +31 px, a 51 px jump backwards, against the direction of the scroll.
+  - The list's total height changes while scrolling (the drawer's `scrollHeight` went from 12,498 to 12,440 to 12,515 px in probe QD), so the scrollbar thumb jumps too.
+  - `focusPageIndex` misplaces its target by the same error for each row.
+- **Fix:**
+  - Measure the row pitch (a `ResizeObserver` on the first rendered row, or the card's height plus the gap), and use it for the window, the paddings and `focusPageIndex`.
+  - Or give the cards a fixed CSS height that equals the constant at every width class.
+  - Test that a 1 px scroll across a boundary moves the cards by 1 px.
+
+#### R7. [minor] The P3 and P4 tests do not test what ruling 3 and minor 15 ask
+
+- **Where:** the E2E test "P3 & P4" ([b4-pages.spec.ts:143-184](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/e2e/b4-pages.spec.ts#L143-L184)) and the freshness code ([extension.ts:88-131](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/extension.ts#L88-L131)).
+- **What is wrong:**
+  - P3 checks only that fewer than 35 cards are mounted at the top and at the bottom. It does not scroll through the grid, look for blank cards once settled, bound the live object URLs, or check the grid's content (R1 passes it).
+  - There is no P4 step, despite the title. No mounted thumbnail is checked after a template change or a stroke.
+  - No unit test covers freshness: making `syncFreshness` a no-op (M3c) fails nothing.
+  - The refresh works in the real app (probe QC: 761 ms after a template change). A stroke synced from another device while the navigator is open is unverified.
+- **Fix:**
+  - **P3:** scroll the grid from top to bottom in steps. At each step, assert that every card in the viewport shows a loaded `<img>`. Then count the live blob URLs (wrap `URL.createObjectURL` and `URL.revokeObjectURL`) and bound them.
+  - **P4:** with the navigator open, change the template, then add a stroke. Assert that the card's image URL changes within about 2 s each time.
+  - **Unit:** `syncFreshness` invalidates a page whose fingerprint changed, and a page whose doc emits an update.
+
+#### R8. [minor] Three fixed defects can come back without a failing test (rulings 1, 6 and 7)
+
+Each item is a one-line mutation that I made, tested with the related tests, and restored.
+
+- **Move down from another page's menu (ruling 1):**
+  - Restoring the old `enabled()` of `page.moveDown` ([actions.ts:149](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/actions.ts#L149)) fails nothing (M1b).
+  - The E2E Move down step ([b4-pages.spec.ts:59-63](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/e2e/b4-pages.spec.ts#L59-L63)) uses page 1, which is the current page, so the old code passes it.
+  - Add a test that moves another page down while the last page is current.
+- **The retry timer (ruling 6):**
+  - A timer callback that invalidates no holder ([background.ts:140-141](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/background.ts#L140-L141)) fails nothing (M6c).
+  - Add a test: a decode fails, the blob arrives, the fake clock advances 1 s, and the waiting pages are invalidated and drawn.
+- **The boot source scan (ruling 7):**
+  - A side-effect `import './thumbnails';` in `boot.ts` fails nothing (M7b).
+  - The regex in both scans ([templates/boot.test.ts:12](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/boot.test.ts#L12) and [editor/pages/boot.test.ts:6](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/editor/pages/boot.test.ts#L6)) requires `from`. It skips side-effect imports and `export … from`, and its lazy `[\s\S]*?` runs on to the next import's specifier.
+  - Match each statement form on its own, without crossing a `;` or a quote: `^\s*import\s+['"]([^'"]+)['"]`, plus `^\s*(?:import|export)\s+(?!type\b)[^;'"]*?\bfrom\s+['"]([^'"]+)['"]`. Or use the TypeScript parser.
+
+#### R9. [minor] A fallback cover can be drawn with the plain background and cached that way
+
+- **Where:**
+  - `renderFallback` asks the registry for the background: `deps.backgrounds.current('template')` ([thumbnails.ts:500](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L500)).
+  - On the library screen, `deps.backgrounds` is the shared registry from `bootTemplates` ([boot.ts:173-187](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/boot.ts#L173-L187), [compose.ts:137](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/compose.ts#L137)).
+  - The `'template'` factory registers only in `installTemplatesEditor`, when the editor loads.
+- **What is wrong:**
+  - Until a notebook has been opened in the session, a fallback cover is drawn with B1b's plain background, without its template.
+  - It is stored under a `contentKey` ([thumbnails.ts:126-178](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L126-L178)) that does not change when the factory registers. So the cover stays wrong until the page's content changes.
+  - This affects browsers without `OffscreenCanvas` and pages whose worker failed 3 times. I found it by reading; I did not reproduce it in a browser.
+- **Fix:** draw the template in `renderFallback` with the templates' own code, as the worker does (`procedural.ts` and the custom decode), not through the registry. Or skip caching while the registry has no `'template'` factory.
+
+#### R10–R17. [nit]
+
+- **R10. The toast's Undo can throw.** The "New page default" Undo calls `nb.setDefaults(prevDefaults, 'local')` without a guard ([operations.ts:487-489](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/operations.ts#L487-L489)). `setDefaults` throws when the notebook is read-only ([notebook.ts:766](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/model/notebook.ts#L766)). A toast that outlives the editor could also write to a released notebook (unverified). Check `isWritable`, catch the error, and drop the action when the notebook closes.
+- **R11. Casts in region B4 of `installs.ts` (nit 26).** `onNotifyError` uses `as unknown as` and `onToast` uses `as` ([installs.ts:35-39](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/editor/installs.ts#L35-L39)), so a wrong key would compile. Type the runtime's toast callbacks with `showToast`'s parameter type in `runtime.ts`.
+- **R12. A separator outside `t()`.** A bookmarked card's caption joins the number and the label with a hard-coded `·` ([PageNavigator.tsx:861](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L861)). Use a string key with parameters.
+- **R13. Every card mount re-runs the whole pipeline.** `requestPage` always calls `revalidatePage` ([thumbnails.ts:816-826](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L816-L826)), which reads IndexedDB, opens the page doc and hashes it even when the memory entry is fresh. Virtual scrolling mounts cards all the time, so a scroll through 100 pages opens and hashes 100 docs (in bursts, see R3). Skip the work when the entry is not stale and no invalidation came since, for example with a generation counter per page.
+- **R14. Guessed asset metadata.** When the template record lacks them, `createNotebook` registers the custom asset as `image/png` with `bytes: 0` ([library/operations.ts:78-82](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/library/operations.ts#L78-L82)). Read both from the stored blob.
+- **R15. A fallback render with a pending background is dropped.** `renderFallback` passes `invalidate: () => undefined` ([thumbnails.ts:503](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L503)) and returns `null` when the background was pending ([543-544](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L543-L544)). `revalidatePage` then returns ([762](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L762)) without another attempt, so the card waits for an unrelated invalidation. Re-run the page when the background invalidates.
+- **R16. No line clamp in the fallback (nit 30).** The worker clamps template lines to one device pixel ([worker.ts:201](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/worker.ts#L201)). The `'template'` background, which the fallback uses (and the editor at low zoom), does not ([background.ts:223](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/background.ts#L223)). Pass the same minimum width there.
+- **R17. At `wide` the LRU is smaller than ruling 3 asks.** The grid has 5 columns at `wide`, which starts at 1366 px ([PageNavigator.tsx:287-289](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L287-L289)). The window spans the visible rows plus 5 ([300-305](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L300-L305)). With a list taller than 280 px, as on a 13-inch iPad in landscape, that is at least 7 rows × 5 = 35 cards. Twice that is 70, but the LRU holds 64 ([thumbnails.ts:35](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L35)). Use the larger of 64 and twice the window.
+
+**Counts:** 0 blockers, 3 majors (R1–R3), 6 minors (R4–R9), 8 nits (R10–R17). Ticket 116 adds none.
+
+### Minors 8–18 and nits 20–35 of the review
+
+- **Minors:**
+  - **8:** not fixed in the app (R5).
+  - **9:** done. The duplicate releases its history handles and re-reads the list after each `await` (`operations.ts:243-325`).
+  - **10:** done (`operations.ts:694-711`).
+  - **11:** done. Text content is cloned, or the duplicate fails with `pages.duplicateFailed` (`operations.ts:128-146`).
+  - **12:** done (`procedural.ts:495-496`), tested in `templates.test.ts:513`.
+  - **13:** done (`PaperTemplateSheet.tsx:288-299`, `:689-700`).
+  - **14:** done (`PageNavigator.tsx:123-124`).
+  - **15:** partly done (R7). Done: geometry from 320 to 1366 pt, 200 % text, Outlines with a fake source (`PagesUi.test.tsx:230-267`), the order after moves, and GC with the notebook closed (`operations.test.ts:1019`). P3 and P4 are weak.
+  - **16:** done (`custom.ts:182-197`).
+  - **17:** done through ruling 2 (`thumbnails.test.ts:410`).
+  - **18:** done (`PageNavigator.tsx:147-151`, `:743-790`).
+- **Nits:**
+  - **20:** done (`PageNavigator.tsx:523`, `:536`).
+  - **21:** done (`actions.ts:227`; `operations.ts:369-377`, `:414`).
+  - **22:** done (`operations.ts:715-727`; `operations.test.ts:925`).
+  - **23:** done (`operations.ts:257-276`; test `:934`).
+  - **24:** done (`operations.ts:651-662`; test `:954`).
+  - **25:** done; the pattern is only in `worker.ts:21` now.
+  - **26:** done, but with casts (R11).
+  - **27:** done (`custom.ts:86`, `:231`; `operations.test.ts:976`).
+  - **28:** done (`LibraryCoverThumbnail.tsx:61-62`).
+  - **29:** done (`keys.ts:153-210`).
+  - **30:** partly done: the worker clamps, the fallback does not (R16).
+  - **31:** done (`boot.test.ts:42`).
+  - **32:** done. 18 PNGs are in `.shots/B4/`.
+  - **33:** ratified by the fix spec.
+  - **34:** done; deleting a template shows a toast with Undo (`PaperTemplateSheet.tsx:571-590`).
+  - **35:** done (`PaperTemplateSheet.tsx:234-252`). It uses the shared destructive `Dialog`: `role="alertdialog"`, with focus on Cancel.
+
+### Checked and fine
+
+- **Ruling 3, apart from R1 and R6:** each card has `aria-setsize` and `aria-posinset` (`PageNavigator.tsx:131-132`). The arrow keys, Home and End mount their target first ([705-711](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L705-L711)), and the current card gets focus on open. `get()` is read-only. Eviction notifies the page's subscribers (`thumbnails.ts:280-294`). `pagesVersion` includes template, size and PDF ([268-275](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L268-L275)). In probe QB no blank area appeared while scrolling within one mode.
+- **Ruling 2, apart from the lane:**
+  - The hash is one length-prefixed buffer (`thumbnails.ts:126-178`).
+  - A worker timeout frees the page and restarts the worker with capped backoff, and a request that arrives during flight re-runs with the newest entry. Both are tested (`thumbnails.test.ts:410`).
+  - A render drawn while a custom decode was pending is never cached.
+- **Ruling 4:** `setDefaults` merges, validates, refuses when read-only, passes the origin through, and notifies observers once (`accessors.test.ts:1310`). `prefs.defaults` is never written.
+- **Ruling 7:**
+  - `boot.ts` imports no editor-side module, and the thumbnail service is created on the first request (`boot.ts:172-188`).
+  - The eslint rule accepts `@/features/<x>/boot` only from `src/app/**`, and its tests cover the cases the ruling names.
+  - `src/features/README.md:7` documents the entry.
+- **Ruling 8:** blob GC runs after the first render, then `scheduler.quiet()`, then recovery and `reconcilePurges` ([createAppServices.ts:363-410](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/app/services/createAppServices.ts#L363-L410)). `bootTemplates` registers the `blobPins` provider synchronously in compose, before any of that.
+- **`5856129`:** it touches only B4 files and `src/model/accessors.test.ts`. It adapts the shrink warning to integration's `Dialog` API and adds the cast in R11.
+- **Shots:** all those the fix spec lists are in `.shots/B4/` for both projects: the navigator in portrait, landscape and at 375 pt, light and dark; the paper and template sheet; the pill with Back. The grid-manager shots show R1.
+- **Scope:** no file outside B4's paths and the named exceptions. No change to `package.json` or the lockfile.
+
+### Outside the fix round (not counted)
+
+At 1180×820 the grid Sheet's list area is only 327 px tall, because the zoom strip and the tabs take the rest. That leaves about 1.4 rows of cards. Consider `flex: 1` for the list, or hiding the zoom strip in grid mode.
+
+### Unverified
+
+- **Pencil and display:** real-iPad Apple Pencil feel and 120 Hz ProMotion frame pacing, always.
+- **Lane timings on a real device:** the lane bursts in R3 under JavaScriptCore, and whether they drop frames while writing. My numbers come from Node on a loaded server, with a recording canvas.
+- **R1 on rotation:** the blank list after a width-class change that swaps the drawer for the Sheet (same cause; not probed).
+- **Remote freshness:** a mounted card's refresh after a stroke synced from another device.
+- **Carried from the review:** iPad Safari drag reorder, Safari's `OffscreenCanvas` worker, memory with 100 pages, and WebKit's JPEG fill.
+- **The R2 split:** how much moving `LibraryCoverThumbnailFill` and trimming `boot.ts` actually save depends on Rollup's chunking.
+
+## Re-check 2 (2026-12-08)
+
+RE-CHECK 2 VERDICT: PASS
+
+- **Commit re-checked:** `e54dae2` on `Kav-1n/b4-pages`, with code at `e5ef1e7`. The fix round is `4d81d20` (merge of train 2 trial `85f045e`), `6112af3` (ruling 2), `11d0be3` (rulings 3 and 9), `b11d181` (rulings 1, 6, 10, 11, 12), `e9f6f4e` (rulings 5, 7, 8, nits), `3cb222e` (E2E), `52cb9d4`, `e5ef1e7` and the note commit `e54dae2`. Against `4d81d20` it is 28 files, +2,422/−648.
+- **Re-checker:** claude-opus-5-5 on Antigravity. The fixer is gemini-4-neon. Spec: `docs/task-specs/reviews/B4-fix2.md` as of `d700294`.
+- **Method:** I read every fix commit. I ran mutations for rulings 1, 3 and 10 and five Playwright probes in a scratch worktree (`/tmp/nen-b4r2/mut`, detached at `e54dae2`); `git status --short` was empty after each mutation. I built train 2 `a8536a2` in a second scratch worktree for the bundle. I ran no full CI (owner's CPU rules).
+- **Counts:** 0 blockers, 0 majors, 5 minors (C1–C5), 3 nits (N1–N3). The code meets every ruling and the merge-first step, except ruling 1's focus clause (C4). Ruling 3's tests and ruling 4's note corrections are incomplete (C2, C3). Nothing left is a major, so it all goes to `KNOWN_ISSUES.md` (list at the end).
+- **The cap:** initial JS is **+2,385 B gz** over `a8536a2`, which is **337 B over the +2,048 B cap**. All four levers of ruling 2 are applied, so the overrun is the coordinator's decision and not a finding by itself. The note's "+1.8 KB, under the cap" is wrong (C3).
+
+### Rulings
+
+| # | Status | Evidence | Covering test |
+|---|---|---|---|
+| 1 | Met. The focus clause is not (C4). | Mode tracking [PageNavigator.tsx:346-365](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L346-L365); the swap takes `scrollTop` from the new element [:385-413](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L385-L413); it re-anchors once the pitch is measured [:445-458](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L445-L458). | E2E `:195` (drawer at the end, then expand; grid at 1,200 px, then collapse) and `:346` (1180×820 to 375×812). The mutation is caught by both. Probe A. |
+| 2 | Levers met, cap missed by 337 B, note wrong (C3). | 1: `en.ts` keeps 4 B4 keys, all used on the library side; 61 moved to `editor.ts`. 2: `arrow-up`/`arrow-down` are in `editorIcons.ts`; `Icon.tsx` has no diff against `a8536a2`. 3: `compose.ts` imports the lazy `app/library/coverThumbnail.tsx`, not `app/editor/pages`. 4: `boot.ts` has data tables (L51-81); `runtime.ts` is 79 lines, the editor half is in `editorRuntime.ts`. | `check:bundle` passes its own budgets. Numbers below. |
+| 3 | Code met. Tests (a) and (d) and the P20 numbers are missing (C2, C3). | `fn` runs inside the lane task's `run()` [thumbnails.ts:355-382](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L355-L382). The fallback is resumable [:516-806](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L516-L806), with I/O between tasks (L528-570) and yields at L696 and L748. Frame budget 8 ms (`scheduler/index.ts:18`). | (b) and (c): [thumbnails.test.ts:754](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.test.ts#L754) (0 draws during contact, all 5 steps in the lane). (a) is missing. (d): P20 [:717-752](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.test.ts#L717-L752) still asserts `openMs >= 0` and `sliceMs < 25`. |
+| 4 | Partly met (C3). | Fix round 2 section of `docs/notes/B4.md`. The grid shots were retaken as `.shots/B4/*-grid-after-expand-*.png` (13:16) and show cards; the old grid-manager shots are still there (N3). | n/a |
+| 5 | Met. | `ctx.engine.subscribe('page')` at `extension.ts:139`. | E2E `:126`: a hand scroll clears the Back pill. |
+| 6 | Met. | Pitch from a ResizeObserver [PageNavigator.tsx:415-443](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L415-L443). | E2E `:461`. |
+| 7 | Met. | n/a | E2E `:195` (P3) and `:387` (P4); `operations.test.ts:1136` (`syncFreshness`). |
+| 8 | Met. | n/a | `operations.test.ts:1113` (#1), `templates.test.ts:564` (#2), the two-pattern checks in both `boot.test.ts` files (#3). |
+| 9 | Met. | Procedural template drawn through `createCanvasPathSink`, `thumbnails.ts:667-670`. | `thumbnails.test.ts:884`. |
+| 10 | Met. | Measured height [PageNavigator.tsx:467-476](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L467-L476); `computePopoverPosition` plus below, above or clamp [:1150-1176](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L1150-L1176). | E2E `:677` and `:686` on both projects. The mutation is caught at L620. Probe D. |
+| 11 | Met when the rows line up (N2). | `.gridSheet` height and hidden zoom strip, `Pages.module.css:643-656`. | E2E `:677`. Probe E. |
+| 12 | Works in the drawer and the grid. It does not stop after a cancelled drag (C1). | [PageNavigator.tsx:478-530](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L478-L530), body `onDragOver` L900-904. | E2E `:695` (grid, 60 pages, both projects). Probe F (drawer, 100 pages). |
+| 13 | Met. | R10 `dismissActiveDefaultToast` in `extension.ts`; R12 `pages.bookmarkRowNamed` (`editor.ts:314`); R13 `thumbnails.ts:247,1078`; R14 `blobStore.has`/`get` (`app/library/operations.ts:80,92`); R15 `thumbnails.ts:600`; R16 L667-670; R17 `setMinEntries(max(64, 2× window))` at `PageNavigator.tsx:460-465`. | Unit tests in `operations.test.ts` and `thumbnails.test.ts`. |
+| Merge first | Kept. | `import '@/ui/strings/registerEditor'` in `templates/operations.ts:17`, `thumbnails.ts:2` and `ui/index.ts:2`. Since `85f045e`, the only barrel changed is `src/features/templates/index.ts`. `src/ink/index.ts` is untouched. | Typecheck. |
+
+### Bundle (ruling 2)
+
+Rule: `scripts/check-bundle.ts` (the same file in base and head). It takes the static JS closure of `index.html` plus the library entry, gzip at zlib level 9, in bytes. I measured with `npm run build` and that rule, and checked it with `scripts/bundle-report.ts`.
+
+| | `a8536a2` | `e54dae2` | Change |
+|---|---|---|---|
+| Initial JS, `npm run build` + `check-bundle.ts` rule | 192,561 B (188.0 KB) | 194,946 B (190.4 KB) | **+2,385 B** (cap +2,048 B: 337 B over) |
+| Initial JS, `bundle-report.ts` (own build) | 192,566 B | 194,946 B | +2,380 B |
+| `index.js` | 171,264 B | 173,555 B | +2,291 B |
+| `paper.js` (new shared chunk) | n/a | 458 B | +458 B |
+| `library.js` | 17,836 B | 17,469 B | −367 B |
+| `trash.js` | not recorded | not recorded | +3 B |
+| Editor chunk | 117,751 B | 137,186 B | +19,435 B |
+
+- `history.js` (2,087 B) and `rolldown-runtime.js` (448 B) are unchanged.
+- `check:bundle` at the head: initial 190.4 KB, editor 134.0 KB, precache 5.42 MB (236 files): PASS.
+- Where the +2.4 KB comes from (bundle-report estimates, gz):
+  - `features/templates/boot.ts` +0.73 KB;
+  - bundler glue +0.39 KB;
+  - `app/services/device/keys.ts` +0.26 KB;
+  - `features/templates/runtime.ts` +0.23 KB;
+  - `app/library/operations.ts` +0.21 KB;
+  - `app/compose.ts` +0.15 KB;
+  - `model/notebook.ts` +0.14 KB;
+  - `ui/primitives/Badge.tsx` +0.14 KB (the navigator's use pulls it into the initial chunk);
+  - `app/library/coverThumbnail.tsx` +0.11 KB;
+  - the rest is under 0.1 KB each.
+- The initial icon set is 61 icons in both.
+
+### Mutations
+
+| Mutation | Result |
+|---|---|
+| R1: the swap effect returns before it re-anchors (inserted before `PageNavigator.tsx:399`). | Caught. `:195` fails at L261 (the grid shows no cards) and `:346` fails at L381 (0 visible cards in the Sheet). |
+| R10: the old rule `top = max(12, min(vh − 360, anchor.bottom + 4))`. | Caught. `:677` and `:686` fail at L620: "Clear page" and "Delete page" are below the viewport (bottom 902 px at 1180×820). |
+| M3a: `runSyncInThumbLane` wraps `fn` in `Promise.resolve().then`, the exact R3 bug. | **Survives.** All 60 template tests pass. |
+| M3b: the fallback never yields (`timeRemaining() <= 1` becomes `false`, 2 places). | **Survives.** |
+| M3c: the render task moves to the `'visible'` lane. | Caught by `thumbnails.test.ts:754`. |
+
+### Probes (100 pages, chromium-landscape, from a scratch spec)
+
+| Probe | Result |
+|---|---|
+| A1: drawer scrolled to 40 %, then expand. | The drawer's first visible page was 39. The grid shows 12 cards from page 37, including 39. |
+| A2: grid at 1,200 px, then collapse. | The grid's first visible page was 21. The drawer shows 4 cards from page 21. |
+| A3: drawer at 60 %, then 1180×820 to 507×820. | The Sheet replaces the drawer and shows 4 cards from page 59, the same first page. Focus was on page 61's card; afterwards it is on a button outside the list (C4). |
+| D: menu of the lowest card, list scrolled to the end. | Every menu item is inside the viewport: drawer and grid at 1180×820 (items 23–458 px and 366–801 px), drawer and grid at 820×1180, Sheet at 375×820 (366–801 px). |
+| E: grid list height. | 1180×820: list 487 px, cards 217 px; 2 full rows when the rows line up, 1 full row of pages at the end of the list (the add card fills the last row). 820×1180: list 613 px, cards 252 px, 2 full rows. |
+| F: drawer drag. | Holding page 2 at the bottom edge shows page 100 after 10.7 s. After `dragend` on the source card, which the window has unmounted, and a manual scroll to 0, the list is back at 1,787 px 1.5 s later (C1). |
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | All 4 projects pass. |
+| ESLint `--max-warnings 0` on the 45 TS/TSX files changed since `a8536a2` | Exit 0. |
+| Vitest `--maxWorkers=2` on `src/features/templates`, `src/app/editor/pages`, `src/ui/strings`, `src/app/library/{operations,extensions}.test.ts`, `src/app/services/device/device.test.ts`, `scripts/catalogue-guards.test.ts` | 13 files, 106 tests pass. |
+| `npm run build && npm run check:bundle` | PASS (numbers above). |
+| `npm run build:e2e`, then `e2e/b4-pages.spec.ts` on chromium-landscape, `--workers=2` | 10/10 pass (1.2 min). |
+| The same on webkit-portrait under `nice -n 10` | 9/10. `:780` failed once at L816 (axe color-contrast in the dark step), then passed 2/2 with `--repeat-each=2` (C5). |
+| R1 and R10 mutations, E2E on chromium-landscape | All 4 runs fail as expected (table above). |
+| R3 mutations, Vitest on `src/features/templates` | M3a and M3b survive, M3c is caught. |
+| Probe spec, chromium-landscape, `--workers=2` | 5/5 ran (31 s); results above. |
+
+**Ticket 136.** The one failure is WebKit `e2e/library-core.spec.ts:399`, "[LIB-4] 30-day wall-clock expiry". At L415 the IndexedDB record count was still 1 when the 5 s poll ran out. Chromium passed the same test in that run, and the fixer reports it passed alone in 4.0 s. It is not one of the known flakes (`library-core.spec.ts:30` LIB-5 and `:348` LIB-3). B4 changes no trash or purge code and not that spec; its library changes are the cover thumbnail and the create flow. So it is a new WebKit timing flake, not caused by B4.
+
+### Findings
+
+**C1 (minor): drag auto-scroll does not stop after a cancelled drag.**
+- **Where:** [PageNavigator.tsx:478-530](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L478-L530), `onDragEnd={stopDragAutoScroll}` at L970, `draggedPageId` cleared only on a drop (L980-981, L1005-1006).
+- **What is wrong:**
+  - The loop stops only on a drop in the list or on the card's `dragend`.
+  - Once auto-scroll has moved the source card out of the window, React unmounts it, so its `dragend` never arrives. A drag that ends outside the list (over the footer, the canvas, or by Escape) leaves the loop running with the last pointer Y. If that Y was in an edge zone, the list keeps pulling to that end against manual scrolling until the navigator closes (probe F).
+  - Otherwise the loop still reads layout every frame.
+  - `draggedPageId` is never cleared on `dragend`, so a later drag of anything else onto a card (cards accept every `dragover`) would reorder the stale page. This is by reading only.
+- **Fix:** stop on `dragleave` out of the body, on document-level `dragend`/`drop`, and when no `dragover` has come for about 150 ms. Clear `draggedPageId` in all of these. Add an E2E for a drag that ends outside the list.
+- **Why minor:** it needs a cancelled drag after the source has scrolled away, it recovers when the navigator closes, no data is lost, and touch drag on iPadOS Safari is unverified.
+
+**C2 (minor): two of ruling 3's four required tests are missing.**
+- **Where:** [thumbnails.test.ts:717-752](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.test.ts#L717-L752) and L754-882.
+- **What is wrong:** no test checks that one frame runs no more than the budget plus one task (a). P20 still asserts `openMs >= 0`, and it bounds only `buildThumbContentBuffer` at 25 ms (d). As a result M3a, the exact R3 bug, and M3b, a fallback that never yields, both pass every test. The code is right by reading.
+- **Fix:** with `systemClock` and a fake frame source, record each lane task's duration and each frame's total. Assert each task is at most 8 ms and each frame is at most the budget plus one task, for every step and for the fallback. Then M3a and M3b fail.
+
+**C3 (minor): the fix-round-2 note is inaccurate.**
+- **Where:** `docs/notes/B4.md`, "Fix round 2", Ruling 4 corrections and the ruling bullets.
+- **What is wrong:**
+  - Ruling 2: the base is given as 188.6 KB; the same rule measures 188.0 KB (192,561 B). The claim "+1.8 KB, under the cap" is false (+2,385 B). The attribution the ruling asks for when the cap is still missed is absent.
+  - Ruling 3: there are no P20 numbers (per-task maximum for each step, doc open on its own, fallback total per page).
+  - Correction 5 gives a reason about where `PageIndicatorPill` sits; ruling 4 asked to correct ruling 8's reason (the block needs `services.*` that are built later).
+  - Ruling 10 is labelled minor; it was a major.
+- **Fix:** correct the numbers, add the attribution above and the P20 table, and fix correction 5 and the label.
+
+**C4 (minor): focus after a swap does not go to the same page's card.**
+- **Where:** [PageNavigator.tsx:346-365](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/ui/PageNavigator.tsx#L346-L365) and L407-411.
+- **What is wrong:**
+  - `wasFocusedInList` is sampled only when the scroll or row changes, so a card focused after the last scroll counts as "not in the list".
+  - When it does count, focus goes to the first visible page (`anchorPage`), not the focused page.
+  - In probe A3, focus on page 61's card ended on a button outside the list after the Sheet replaced the drawer.
+- **Fix:** record the focused card's page id on `focusin`/`focusout` and restore focus to that card after the swap.
+
+**C5 (minor): WebKit's dark-mode axe step in `b4-pages.spec.ts:780` is flaky.**
+- **Where:** `e2e/b4-pages.spec.ts:813-816`.
+- **What is wrong:** it failed 1 of 4 WebKit runs (ticket 136, my run, 2 reruns) with color-contrast on the active Pages segment and the drawer's Add page button. Both animate color, and `Button.module.css` keeps the color transition under reduced motion. The test switches the scheme and then calls `settleTransitions`, which can return before the transition starts.
+- **Fix:** wait one or two animation frames after `setColorScheme` before settling, or wait until the computed colors equal the dark tokens.
+
+**N1 (nit):** the fallback's last task draws every highlighter and DOM item without a yield ([thumbnails.ts:754-768](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b4-pages/src/features/templates/thumbnails.ts#L754-L768)). A page with many highlighter strokes can go past 8 ms in that task. It affects the fallback path only.
+
+**N2 (nit):** at 1180×820 the grid list (487 px) fits two 217 px rows plus the gap with about 40 px to spare. Two full rows show only when the rows line up; at most scroll offsets one full row and two partial rows show. Probe E and the retaken shot show one full row of pages at the end of the list.
+
+**N3 (nit):** the round-1 shots `chromium-landscape-grid-manager-light.png` (07:59) and `webkit-portrait-grid-manager-light.png` (08:00), which showed the blank list, are still in `.shots/B4/` next to the retaken `*-grid-after-expand-*` shots. Replace them, or say in the note which files are current.
+
+### Follow-ups for `KNOWN_ISSUES.md`
+
+1. C1: stop drag auto-scroll on `dragleave`, document `dragend`/`drop` and a `dragover` timeout; clear `draggedPageId`; add an E2E for a cancelled drag.
+2. C2: add the frame-bound and per-task timing tests for the `thumbnails` lane so that M3a and M3b fail.
+3. C3: correct the fix-round-2 note (ruling 2 numbers and attribution, P20 table, correction 5, ruling 10 label).
+4. C4: restore focus to the focused page's card after a body swap.
+5. C5: make the dark-mode axe step wait for the theme transition to start before settling.
+6. N1: yield between highlighter and DOM item draws in the fallback.
+7. N2: give the grid list more height at 1180×820, or snap scrolling to rows.
+8. N3: replace the stale round-1 grid-manager shots.
+9. Initial JS is 337 B over the +2,048 B cap with all four levers applied: coordinator decision.
+10. New WebKit flake `library-core.spec.ts:399` ([LIB-4] 30-day expiry), not caused by B4.
+
+### Unverified
+
+- Real-iPad Apple Pencil feel and 120 Hz frame pacing, always.
+- Lane task timings under JavaScriptCore on a device. My checks are by reading and in Node on a loaded server.
+- Touch drag and drop on iPadOS Safari (rulings 12 and C1). All drag tests use synthetic events.
+- Whether a real browser fires the card's `dragend` at all once React has unmounted the card. Probe F dispatches it on the detached node.

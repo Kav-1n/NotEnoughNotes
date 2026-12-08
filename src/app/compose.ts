@@ -32,7 +32,7 @@ import {
 import { resetSlots } from './slots';
 import { resetStatusStore, resetToasts, statusStore } from './status';
 import { bindThemeToDocument, themeStore } from './theme';
-import { LibraryCoverThumbnailFill } from './editor/pages'; // B4
+import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
 import { importPdfNotebooks, installPdfBoot, PdfHost } from '@/features/pdf/boot'; // B7

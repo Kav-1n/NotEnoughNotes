@@ -80,11 +80,9 @@ function installEditorFeatures(services: AppServices): () => void {
       createWorker: () =>
         new Worker(new URL('../../workers/thumbs.ts', import.meta.url), { type: 'module' }),
       onNotifyError: (key) => {
-        showToast({ key, tone: 'danger' } as unknown as Parameters<typeof showToast>[0]);
+        showToast({ key, tone: 'danger' });
       },
-      onToast: (opts) => {
-        showToast(opts as Parameters<typeof showToast>[0]);
-      },
+      onToast: (opts) => showToast(opts),
     }),
     registerSlotFill('editor.pageIndicator', {
       id: 'b4.pageIndicator',

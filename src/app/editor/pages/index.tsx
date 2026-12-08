@@ -1,5 +1,5 @@
 import { lazy, Suspense, type JSX } from 'react';
-import { loadLibraryCoverThumbnail, loadTemplatesUi } from '@/features/templates/boot';
+import { loadTemplatesUi } from '@/features/templates/boot';
 import type { SlotMap } from '@/app/slots';
 
 const LazyPageIndicatorPill = lazy(() =>
@@ -9,9 +9,6 @@ const LazyAddPageEndCard = lazy(() =>
   loadTemplatesUi().then((m) => ({ default: m.AddPageEndCard })),
 );
 const LazyPagesOverlay = lazy(() => loadTemplatesUi().then((m) => ({ default: m.PagesOverlay })));
-const LazyLibraryCoverThumbnail = lazy(() =>
-  loadLibraryCoverThumbnail().then((m) => ({ default: m.LibraryCoverThumbnail })),
-);
 
 export function PageIndicatorSlotFill(props: SlotMap['editor.pageIndicator']): JSX.Element {
   return (
@@ -33,14 +30,6 @@ export function PagesOverlaySlotFill(props: SlotMap['editor.overlay']): JSX.Elem
   return (
     <Suspense fallback={null}>
       <LazyPagesOverlay {...props} />
-    </Suspense>
-  );
-}
-
-export function LibraryCoverThumbnailFill(props: { readonly notebookId: string }): JSX.Element {
-  return (
-    <Suspense fallback={null}>
-      <LazyLibraryCoverThumbnail {...props} />
     </Suspense>
   );
 }
