@@ -321,6 +321,61 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
     expect(translateMatrix(5, -3)).toEqual([1, 0, 0, 1, 5, -3]);
   });
 
+  it('preserves C6a filled and dotted flag bits (codec v1 bits 7 and 8) through Save to Elements and stamping', () => {
+    const doc = new Y.Doc({ guid: 'pg:c6a' });
+    const ctx = makeModelCtx();
+    const page = pageOf(doc, ctx);
+
+    const base = makeStroke({ tool: TOOL.ballpoint, withShape: true });
+    const withBits: StrokeData = {
+      ...base,
+      style: { ...base.style, filled: true, dotted: true },
+    };
+    const origId = ctx.ids.newId();
+    page.setStroke(origId, encodeStroke(withBits));
+
+    const extracted = extractElementFromSelection(page, [origId], []);
+    expect(extracted).not.toBeNull();
+    const savedBytes = extracted?.strokes[0];
+    expect(savedBytes).toBeDefined();
+    if (!extracted || !savedBytes) return;
+
+    // Codec v1 header bytes 2-3 (u16 LE): bits 7 (filled) and 8 (dotted)
+    const savedFlags = (savedBytes[2] ?? 0) | ((savedBytes[3] ?? 0) << 8);
+    expect(savedFlags & (1 << 7)).not.toBe(0);
+    expect(savedFlags & (1 << 8)).not.toBe(0);
+    const decSaved = decodeStroke(savedBytes);
+    expect(decSaved.ok).toBe(true);
+    if (decSaved.ok) {
+      expect(decSaved.stroke.style.filled).toBe(true);
+      expect(decSaved.stroke.style.dotted).toBe(true);
+    }
+
+    // Stamp with Active color override -> both bits still preserved
+    const stamped = buildStampedStrokes(
+      extracted,
+      { x: 250, y: 300 },
+      { w: 612, h: 792 },
+      ctx,
+      '#9373d1',
+    );
+    const stampedBytes = stamped.encodedStrokes[0];
+    expect(stampedBytes).toBeDefined();
+    if (!stampedBytes) return;
+    const stampedFlags = (stampedBytes[2] ?? 0) | ((stampedBytes[3] ?? 0) << 8);
+    expect(stampedFlags & (1 << 7)).not.toBe(0);
+    expect(stampedFlags & (1 << 8)).not.toBe(0);
+    const decStamped = decodeStroke(stampedBytes);
+    expect(decStamped.ok).toBe(true);
+    if (decStamped.ok) {
+      expect(decStamped.stroke.style.filled).toBe(true);
+      expect(decStamped.stroke.style.dotted).toBe(true);
+      expect(decStamped.stroke.style.color).toBe('#9373D1FF');
+    }
+
+    doc.destroy();
+  });
+
   it(
     'preserves inter-stroke relative geometry within codec quantisation tolerance and mints distinct strokeIds (property, E7)',
     { timeout: 30_000 },

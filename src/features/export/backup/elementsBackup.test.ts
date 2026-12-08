@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
-import { encodeStroke, INK_ALGORITHM_VERSION, TOOL, type StrokeData } from '@/ink';
+import { decodeStroke, encodeStroke, INK_ALGORITHM_VERSION, TOOL, type StrokeData } from '@/ink';
 import { compareHlc, MAX_LIBRARY_ELEMENTS, notebookDocId, notebookOf } from '@/model';
 import { createFakeBridge, type FakeBridge } from '@/platform/testing';
 import { createFakeClock, createIsolatedIdb } from '@/test/data';
@@ -273,5 +273,67 @@ describe('B3e (E6) — .nenbackup Elements merge', () => {
       strokes: [makePenStrokeBytes(2)],
     });
     expect(compareHlc(localCreated.createdAt, importedSource.createdAt)).toBeGreaterThan(0);
+  });
+
+  it('(e) preserves C6a filled and dotted flag bits (codec v1 bits 7 and 8) through .nenbackup export and import', async () => {
+    const src = await createRig(1_700_000_000_000);
+    await seedRealNotebook(src, 'C6a NB');
+
+    const c6aStroke: StrokeData = {
+      tool: TOOL.ballpoint,
+      style: {
+        color: '#191820ff',
+        width: 2,
+        stabiliser: 20,
+        dashed: false,
+        nibAngle: 'auto',
+        filled: true,
+        dotted: true,
+      },
+      algorithmVersion: INK_ALGORITHM_VERSION,
+      createdAt: { ms: 1_700_000_000_001, counter: 0 },
+      pressureMode: 'none',
+      samples: {
+        x: new Float64Array([10, 50, 50, 10]),
+        y: new Float64Array([10, 10, 50, 50]),
+        t: new Float64Array([0, 16, 32, 48]),
+      },
+    };
+    const encoded = encodeStroke(c6aStroke);
+    src.services.library.accessor.elements.create({
+      id: 'el-c6a',
+      name: 'Filled Dotted',
+      order: 'a0',
+      bounds: { w: 40, h: 40 },
+      strokes: [encoded],
+    });
+    await src.services.docStore.flush();
+
+    const blob = await exportBackupBlob(src);
+    const dest = await createRig(1_700_000_000_000);
+    const res = await importNenBackup(
+      {
+        store: dest.services.store,
+        docStore: dest.services.docStore,
+        blobStore: dest.services.blobStore,
+        model: dest.services.model,
+      },
+      blob,
+    );
+    expect(res.elements).toBe(1);
+
+    const restored = dest.services.library.accessor.elements.get('el-c6a');
+    const restoredBytes = restored?.strokes[0];
+    expect(restoredBytes).toEqual(encoded);
+    if (!restoredBytes) return;
+    const flags = (restoredBytes[2] ?? 0) | ((restoredBytes[3] ?? 0) << 8);
+    expect(flags & (1 << 7)).not.toBe(0);
+    expect(flags & (1 << 8)).not.toBe(0);
+    const decoded = decodeStroke(restoredBytes);
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) {
+      expect(decoded.stroke.style.filled).toBe(true);
+      expect(decoded.stroke.style.dotted).toBe(true);
+    }
   });
 });

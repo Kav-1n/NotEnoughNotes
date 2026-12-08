@@ -190,3 +190,8 @@ All 8 screenshots were visually inspected:
 - **`npm run build:e2e` & Playwright `e2e/b3e-elements.spec.ts` (`E2E_PORT=5901 E2E_WORKERS=2`):**
   - `chromium-landscape`: **PASS** (3/3, 23.6s).
   - `webkit-landscape` (`nice -n 10`): **PASS** (3/3, 1.2m).
+
+### C6a flag-bit tests (after merging `Kav1n/train-9-stage` at `5e0bc0d`, containing `690c313`)
+
+- `src/engine/elements/elements.test.ts` — `preserves C6a filled and dotted flag bits (codec v1 bits 7 and 8) through Save to Elements and stamping` (PASS; verifies bits 7 & 8 in raw header flags and decoded `StrokeStyle` through `extractElementFromSelection` and `buildStampedStrokes` with Active color override).
+- `src/features/export/backup/elementsBackup.test.ts` — `(e) preserves C6a filled and dotted flag bits (codec v1 bits 7 and 8) through .nenbackup export and import` (PASS; verifies byte-identical stroke bytes, header flag bits 7 & 8, and decoded `filled`/`dotted` through `writeNenBackup` → `importNenBackup`).
