@@ -51,6 +51,14 @@ the coordinator moves them to **Resolved**.
 - (B8) A recording keeps the format the recording browser chose (ADR-0005 §8), so WebM/Opus recorded in Chromium
   may not play on another device, such as iPadOS Safari (unverified). H1 checks WebM recorded on Chromium played on
   iPadOS, and MP4 played on Chromium (A2).
+- (B3s) In read-only, only `edit.selectAll` (⌘A) selects: the router drops the pointer interceptor in read-only
+  (`engine.ts`), so lasso and tap select do not work there (B3s-fix ruling 8). Follow-up: let read-only lasso and
+  tap claims through the router while the box, handles and vertices stay inert.
+- (B3s) `SelectionActionBar` and `TransformOverlay` read `camera.toClient`, `camera.subscribe` and `pages.list()`
+  through `engineRuntime` (named exception, B3s-fix ruling 6). Follow-up: a public read-only camera and page-list
+  seam on `Engine`.
+- (B3s) Shape vertices have the two-tap path (WCAG 2.5.7) but no keyboard path (WCAG 2.1.1): it needs new action
+  ids and a focus model that does not fight the keymap (B3s-fix ruling 7). Q2 rules on it and fixes it.
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
