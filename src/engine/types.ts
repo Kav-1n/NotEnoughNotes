@@ -463,6 +463,12 @@ export interface EngineStrings {
   // endregion B5
   // region B12
   // endregion B12
+  // region B3x
+  // endregion B3x
+  // region B7
+  // endregion B7
+  // region B10
+  // endregion B10
 }
 
 /** Palm-shield thresholds (ADR-0006 §2); device overrides are clamped to `INPUT_CONFIG` ranges. */
@@ -496,6 +502,12 @@ export interface DeviceSettings {
   // endregion B3
   // region B3s
   // endregion B3s
+  // region B3x
+  // endregion B3x
+  // region B7
+  // endregion B7
+  // region B10
+  // endregion B10
 }
 
 // ---------------------------------------------------------------------------------------------------------------
