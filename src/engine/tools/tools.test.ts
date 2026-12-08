@@ -2,6 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import toolsStateSource from './toolsState.ts?raw';
 import {
+  MAX_SAMPLES,
   SHAPE_KIND,
   TOOL,
   decodeStroke,
@@ -19,6 +20,7 @@ import { createActionRegistry } from '../actions';
 import { createDefaultToolSettings } from '../core/defaults';
 import { INPUT_CONFIG } from '../input/config';
 import { createPageDocs } from '../layout/docs';
+import { OVERLAY_RELEASE_IDLE_MS, createOverlay } from '../overlay/overlay';
 import { createToolRegistry } from '../registries';
 import { createStrokeIndex } from '../spatial/strokeIndex';
 import type {
@@ -1497,6 +1499,8 @@ describe('B3-fix2 rulings 2, 8 & 13 (latch, mutation kills, source-scan, eraser 
     }
 
     const baseRig = await createRig({ reducedMotion: true });
+    let baseCx: number;
+    let baseCy: number;
     let baseW: number;
     let baseH: number;
     try {
@@ -1506,6 +1510,8 @@ describe('B3-fix2 rulings 2, 8 & 13 (latch, mutation kills, source-scan, eraser 
       pen.onPointerUp(pointer([last]));
       const p = baseRig.storedStrokes()[0]?.shape?.params;
       if (!p) throw new Error('missing corner base');
+      baseCx = paramAt(p, 0);
+      baseCy = paramAt(p, 1);
       baseW = paramAt(p, 2);
       baseH = paramAt(p, 3);
     } finally {
@@ -1524,6 +1530,13 @@ describe('B3-fix2 rulings 2, 8 & 13 (latch, mutation kills, source-scan, eraser 
       if (!p) throw new Error('missing corner adjusted');
       expect(Math.abs(paramAt(p, 2) - (baseW + 20))).toBeLessThanOrEqual(0.5);
       expect(Math.abs(paramAt(p, 3) - (baseH + 20))).toBeLessThanOrEqual(0.5);
+      // B3-fix3 ruling 8: opposite bottom-left corner stays anchored within ±0.5 pt
+      const baseLeft = baseCx - baseW / 2;
+      const baseBottom = baseCy + baseH / 2;
+      const nextLeft = paramAt(p, 0) - paramAt(p, 2) / 2;
+      const nextBottom = paramAt(p, 1) + paramAt(p, 3) / 2;
+      expect(Math.abs(nextLeft - baseLeft)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(nextBottom - baseBottom)).toBeLessThanOrEqual(0.5);
     } finally {
       cornerRig.destroy();
     }
@@ -1737,4 +1750,148 @@ describe('B3-fix2 rulings 2, 8 & 13 (latch, mutation kills, source-scan, eraser 
       rig3.destroy();
     }
   });
+});
+
+describe('B3-fix3 rulings 2 & 8 (real-tool overlay lifecycle, MAX_SAMPLES cap)', () => {
+  it.each<[string, ToolFactory]>([
+    ['ballpoint', createBallpoint],
+    ['highlighter', createHighlighter],
+    ['eraser', createEraser],
+    ['shape', createShapeTool],
+  ])(
+    'ruling 2: real %s tool allocates no overlay on activation, sizes on hover, clears on leave, releases after OVERLAY_RELEASE_IDLE_MS',
+    async (_name, factory) => {
+      const rig = await createRig();
+      try {
+        const tool = rig.makeTool(factory);
+        const rec = createRecordingContext();
+        let widthVal = 0;
+        let heightVal = 0;
+        let widthWrites = 0;
+        const canvas = {
+          get width() {
+            return widthVal;
+          },
+          set width(v: number) {
+            widthVal = v;
+            widthWrites += 1;
+          },
+          get height() {
+            return heightVal;
+          },
+          set height(v: number) {
+            heightVal = v;
+          },
+          style: { width: '', height: '' },
+          getContext: () => rec as unknown as CanvasRenderingContext2D,
+        } as unknown as HTMLCanvasElement;
+
+        let now = 0;
+        let nextTimer = 1;
+        const timers = new Map<number, { due: number; fn: () => void }>();
+        const setTimer = (fn: () => void, ms: number): number => {
+          const id = nextTimer++;
+          timers.set(id, { due: now + ms, fn });
+          return id;
+        };
+        const clearTimer = (id: unknown): void => {
+          timers.delete(id as number);
+        };
+        const advance = (ms: number): void => {
+          now += ms;
+          for (const [id, entry] of [...timers]) {
+            if (entry.due <= now) {
+              timers.delete(id);
+              entry.fn();
+            }
+          }
+        };
+
+        const overlay = createOverlay({
+          element: {} as HTMLElement,
+          canvas,
+          requestFrame: () => 1,
+          cancelFrame: () => undefined,
+          size: () => ({ w: 100, h: 50 }),
+          dpr: () => 2,
+          zoom: () => 1,
+          toOverlay: (_pageId, at) => at,
+          tool: () => tool,
+          setTimer,
+          clearTimer,
+        });
+
+        // 1) Activating tool without hover makes no width writes
+        overlay.flush();
+        expect(widthWrites).toBe(0);
+        expect(widthVal).toBe(0);
+        expect(heightVal).toBe(0);
+
+        // 2) onHover(p) sizes the canvas and draws the preview
+        tool.onHover?.(pointer([reading(100, 100, 10)]));
+        overlay.flush();
+        expect(widthWrites).toBe(1);
+        expect(widthVal).toBe(200);
+        expect(heightVal).toBe(100);
+        expect(rec.calls('arc').length + rec.calls('stroke').length).toBeGreaterThan(0);
+
+        // 3) onHover(null) clears the canvas once and starts idle release timer
+        const clearsBefore = rec.calls('clearRect').length;
+        tool.onHover?.(null);
+        overlay.flush();
+        expect(rec.calls('clearRect').length).toBe(clearsBefore + 1);
+
+        // 4) Backing store stays sized before OVERLAY_RELEASE_IDLE_MS, releases at threshold
+        advance(OVERLAY_RELEASE_IDLE_MS - 1);
+        expect(widthVal).toBe(200);
+        advance(1);
+        expect(widthVal).toBe(0);
+        expect(heightVal).toBe(0);
+
+        overlay.destroy();
+      } finally {
+        rig.destroy();
+      }
+    },
+  );
+
+  it.each<[string, ToolFactory]>([
+    ['ballpoint', createBallpoint],
+    ['highlighter', createHighlighter],
+  ])(
+    'ruling 8: %s snaps at MAX_SAMPLES and does not snap at MAX_SAMPLES + 1',
+    async (_name, factory) => {
+      const runWithCount = async (totalSamples: number): Promise<number | undefined> => {
+        const rig = await createRig({ reducedMotion: true });
+        try {
+          const tool = rig.makeTool(factory);
+          const first = reading(20, 120, 0);
+          tool.onPointerDown(pointer([first]));
+          const remaining = totalSamples - 1;
+          const batchSize = 500;
+          let last = first;
+          for (let sent = 0; sent < remaining; sent += batchSize) {
+            const count = Math.min(batchSize, remaining - sent);
+            const batch: PointerReading[] = [];
+            for (let j = 1; j <= count; j++) {
+              const idx = sent + j;
+              const u = idx / remaining;
+              const pt = reading(20 + u * 200, 120, idx * 0.1);
+              batch.push(pt);
+              last = pt;
+            }
+            tool.onPointerMove(pointer(batch));
+          }
+          rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+          tool.onPointerUp(pointer([last]));
+          return rig.storedStrokes()[0]?.shape?.kind;
+        } finally {
+          rig.destroy();
+        }
+      };
+
+      expect(await runWithCount(MAX_SAMPLES)).toBe(SHAPE_KIND.line);
+      expect(await runWithCount(MAX_SAMPLES + 1)).toBeUndefined();
+    },
+  );
 });

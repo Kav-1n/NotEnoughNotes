@@ -8,6 +8,7 @@ import { useState, type JSX } from 'react';
 import {
   DEFAULT_ERASER_OPTIONS,
   DEFAULT_PEN_STYLE,
+  DEFAULT_TOOLS_STATE,
   ERASER_QUICK_SIZES,
   ERASER_SIZE_RANGE,
   HIGHLIGHTER_QUICK_WIDTHS,
@@ -111,7 +112,7 @@ export function ToolOptionsPopover({
   const presets: readonly StoredPreset[] = snapshot.presets ?? [];
   const customColors: readonly PaletteSwatch[] = snapshot.customColors ?? [];
   const highlighterStraight = snapshot.highlighterStraight ?? true;
-  const shapeAngleLock = snapshot.shapeAngleLock ?? true;
+  const shapeAngleLock = snapshot.shapeAngleLock ?? DEFAULT_TOOLS_STATE.shapeAngleLock;
 
   const isPen = isPenToolId(toolId) || toolId === 'pen';
   const isHighlighter = toolId === 'highlighter';
