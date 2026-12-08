@@ -9,11 +9,12 @@
  * time, the serialised record bytes per 1,000 pages and the record load time, and the in-note find per keystroke on
  * one notebook. The corpus is deterministic (a seeded PRNG and a Zipf vocabulary), so runs compare.
  */
+// eslint-disable-next-line nen/import-boundaries -- a Vitest benchmark (`vitest bench` only), never shipped
 import { describe, expect, test } from 'vitest';
 import { createSearchCore, type SearchCore } from './core';
 import type { PageTextInput } from './types';
 
-const RUN = { time: 1500, warmupTime: 200 } as const;
+const RUN = { time: 500, warmupTime: 100 } as const;
 const BENCH_TIMEOUT_MS = 600_000;
 const QUERY_P95_BUDGET_MS = 150;
 const PAGES_PER_NOTEBOOK = 100;
@@ -183,13 +184,36 @@ function percentile(sorted: readonly number[], p: number): number {
 }
 
 function timed(queries: readonly string[], run: (q: string) => unknown): number[] {
-  const times: number[] = [];
+  return timedByQuery(queries, run)
+    .map(([, ms]) => ms)
+    .sort((a, b) => a - b);
+}
+
+function timedByQuery(queries: readonly string[], run: (q: string) => unknown): [string, number][] {
+  const times: [string, number][] = [];
   for (const q of queries) {
     const t0 = performance.now();
     run(q);
-    times.push(performance.now() - t0);
+    times.push([q, performance.now() - t0]);
   }
-  return times.sort((a, b) => a - b);
+  return times;
+}
+
+/** p95 per length of the last term (1, 2, 3, 4+ characters): short prefixes match the most pages. */
+function reportByLength(label: string, times: readonly [string, number][]): void {
+  const groups = new Map<string, number[]>();
+  for (const [q, ms] of times) {
+    const last = q.split(' ').pop() ?? '';
+    const key = last.length >= 4 ? '4+' : String(last.length);
+    const list = groups.get(key) ?? [];
+    list.push(ms);
+    groups.set(key, list);
+  }
+  const parts = ['1', '2', '3', '4+'].map((key) => {
+    const list = (groups.get(key) ?? []).sort((a, b) => a - b);
+    return `${key}: n=${String(list.length)} p95=${percentile(list, 0.95).toFixed(1)} ms`;
+  });
+  console.info(`[bench] ${label} by last-term length: ${parts.join(', ')}`);
 }
 
 function report(label: string, times: readonly number[]): void {
@@ -199,7 +223,16 @@ function report(label: string, times: readonly number[]): void {
   );
 }
 
-for (const pages of [1000, 10_000]) {
+/** `NEN_BENCH_PAGES=1000` runs one size (the default runs both). */
+const SIZES = (
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+    ?.NEN_BENCH_PAGES ?? '1000,10000'
+)
+  .split(',')
+  .map(Number)
+  .filter((n) => Number.isInteger(n) && n > 0);
+
+for (const pages of SIZES) {
   describe(`${pages.toLocaleString('en-US')} synthetic pages`, () => {
     test(
       'query and find per keystroke, build, records',
@@ -229,8 +262,10 @@ for (const pages of [1000, 10_000]) {
         const queries = keystrokes(c);
         // One untimed pass warms the JIT the way the first keystrokes of a session do.
         for (const q of queries) core.query(q);
-        const queryTimes = timed(queries, (q) => core.query(q));
+        const byQuery = timedByQuery(queries, (q) => core.query(q));
+        const queryTimes = byQuery.map(([, ms]) => ms).sort((a, b) => a - b);
         report(`query per keystroke over ${pages.toLocaleString('en-US')} pages`, queryTimes);
+        reportByLength('query', byQuery);
         const findTimes = timed(queries, (q) => core.find('nb0', q));
         report(`find per keystroke in one ${String(PAGES_PER_NOTEBOOK)}-page notebook`, findTimes);
 

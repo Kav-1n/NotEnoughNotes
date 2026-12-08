@@ -140,12 +140,37 @@ function matchesTags(state: NotebookState, filters: readonly string[]): boolean 
   return filters.every((filter) => state.tagKeys.some((key) => key.startsWith(filter)));
 }
 
-function termsInField(result: SearchResult, field: Field): Set<string> {
-  const terms = new Set<string>();
+const NO_TERMS: ReadonlySet<string> = new Set();
+
+/** The matched terms of a result, per field (one pass over `result.match`). */
+function termsByField(result: SearchResult): Map<string, Set<string>> {
+  const byField = new Map<string, Set<string>>();
   for (const [term, fields] of Object.entries(result.match)) {
-    if (fields.includes(field)) terms.add(term);
+    for (const field of fields) {
+      let terms = byField.get(field);
+      if (terms === undefined) {
+        terms = new Set();
+        byField.set(field, terms);
+      }
+      terms.add(term);
+    }
   }
-  return terms;
+  return byField;
+}
+
+/**
+ * A hit before its snippet. Snippets scan the stored text, so a query builds them only for the hits it returns
+ * (after sorting, counting, filtering and the limit): a short prefix can match thousands of pages.
+ */
+interface PendingHit {
+  readonly hit: Omit<SearchHit, 'snippet' | 'ranges'>;
+  readonly text: string;
+  readonly terms: ReadonlySet<string>;
+}
+
+function finishHit(pending: PendingHit): SearchHit {
+  const { snippet, ranges } = makeSnippet(pending.text, pending.terms);
+  return { ...pending.hit, snippet, ranges };
 }
 
 function storedText(result: SearchResult, field: Field): string {
@@ -155,11 +180,11 @@ function storedText(result: SearchResult, field: Field): string {
 
 const EMPTY_COUNTS: SearchCounts = { all: 0, notebooks: 0, textPdf: 0, handwriting: 0 };
 
-function countHits(hits: readonly SearchHit[]): SearchCounts {
+function countHits(hits: readonly PendingHit[]): SearchCounts {
   let notebooks = 0;
   let textPdf = 0;
   let handwriting = 0;
-  for (const hit of hits) {
+  for (const { hit } of hits) {
     if (hit.kind === 'notebook') notebooks++;
     else if (hit.source === 'hwr') handwriting++;
     else textPdf++;
@@ -167,7 +192,7 @@ function countHits(hits: readonly SearchHit[]): SearchCounts {
   return { all: hits.length, notebooks, textPdf, handwriting };
 }
 
-function passesFilter(hit: SearchHit, filter: QueryOptions['filter']): boolean {
+function passesFilter(hit: PendingHit['hit'], filter: QueryOptions['filter']): boolean {
   switch (filter) {
     case 'notebooks':
       return hit.kind === 'notebook';
@@ -180,7 +205,7 @@ function passesFilter(hit: SearchHit, filter: QueryOptions['filter']): boolean {
   }
 }
 
-function compareHits(a: SearchHit, b: SearchHit): number {
+function compareHits({ hit: a }: PendingHit, { hit: b }: PendingHit): number {
   if (b.score !== a.score) return b.score - a.score;
   if (a.notebookId !== b.notebookId) return a.notebookId < b.notebookId ? -1 : 1;
   return (a.pageNo ?? 0) - (b.pageNo ?? 0);
@@ -224,28 +249,26 @@ export function createSearchCore(): SearchCore {
     terms: readonly string[],
     combineWith: 'AND' | 'OR',
     partial: boolean,
-    out: SearchHit[],
+    out: PendingHit[],
   ): void {
     const results = state.ms.search(terms.join(' '), searchOptions(combineWith));
     for (const result of results) {
       const id = String(result.id);
+      const byField = termsByField(result);
       if (id.startsWith('n:')) {
-        const inTitle = termsInField(result, 'title');
-        const source: SearchSource = inTitle.size > 0 ? 'title' : 'tag';
-        const text = source === 'title' ? state.title : state.tags.map((t) => `#${t}`).join(' ');
-        const { snippet, ranges } = makeSnippet(
-          text,
-          source === 'title' ? inTitle : termsInField(result, 'tags'),
-        );
+        const inTitle = byField.get('title');
+        const source: SearchSource = inTitle !== undefined ? 'title' : 'tag';
         out.push({
-          id: `n:${notebookId}:${source}`,
-          kind: 'notebook',
-          notebookId,
-          source,
-          score: result.score,
-          snippet,
-          ranges,
-          partial,
+          hit: {
+            id: `n:${notebookId}:${source}`,
+            kind: 'notebook',
+            notebookId,
+            source,
+            score: result.score,
+            partial,
+          },
+          text: source === 'title' ? state.title : state.tags.map((t) => `#${t}`).join(' '),
+          terms: inTitle ?? byField.get('tags') ?? NO_TERMS,
         });
         continue;
       }
@@ -253,27 +276,28 @@ export function createSearchCore(): SearchCore {
       const pageNo = state.pages.get(pageId);
       if (pageNo === undefined) continue;
       for (const field of PAGE_FIELDS) {
-        const fieldTerms = termsInField(result, field);
-        if (fieldTerms.size === 0) continue;
-        const { snippet, ranges } = makeSnippet(storedText(result, field), fieldTerms);
+        const fieldTerms = byField.get(field);
+        if (fieldTerms === undefined) continue;
         out.push({
-          id: `p:${pageId}:${field}`,
-          kind: 'page',
-          notebookId,
-          pageId,
-          pageNo,
-          source: field,
-          score: result.score,
-          snippet,
-          ranges,
-          partial,
+          hit: {
+            id: `p:${pageId}:${field}`,
+            kind: 'page',
+            notebookId,
+            pageId,
+            pageNo,
+            source: field,
+            score: result.score,
+            partial,
+          },
+          text: storedText(result, field),
+          terms: fieldTerms,
         });
       }
     }
   }
 
-  function tagOnlyHits(filters: readonly string[]): SearchHit[] {
-    const hits: SearchHit[] = [];
+  function tagOnlyHits(filters: readonly string[]): PendingHit[] {
+    const hits: PendingHit[] = [];
     for (const [notebookId, state] of notebooks) {
       if (state.trashed || !matchesTags(state, filters)) continue;
       const matched = new Set<string>();
@@ -282,16 +306,17 @@ export function createSearchCore(): SearchCore {
           for (const term of key.split(' ')) matched.add(term);
         }
       }
-      const { snippet, ranges } = makeSnippet(state.tags.map((t) => `#${t}`).join(' '), matched);
       hits.push({
-        id: `n:${notebookId}:tag`,
-        kind: 'notebook',
-        notebookId,
-        source: 'tag',
-        score: 1,
-        snippet,
-        ranges,
-        partial: false,
+        hit: {
+          id: `n:${notebookId}:tag`,
+          kind: 'notebook',
+          notebookId,
+          source: 'tag',
+          score: 1,
+          partial: false,
+        },
+        text: state.tags.map((t) => `#${t}`).join(' '),
+        terms: matched,
       });
     }
     return hits;
@@ -391,7 +416,7 @@ export function createSearchCore(): SearchCore {
       } catch {
         return { hits: [], counts: EMPTY_COUNTS, partial: false };
       }
-      let hits: SearchHit[] = [];
+      let hits: PendingHit[] = [];
       let partial = false;
       if (parsed.terms.length === 0) {
         if (parsed.tags.length === 0) return { hits: [], counts: EMPTY_COUNTS, partial: false };
@@ -412,8 +437,12 @@ export function createSearchCore(): SearchCore {
       }
       hits.sort(compareHits);
       const counts = countHits(hits);
-      const filtered = hits.filter((hit) => passesFilter(hit, options.filter)).slice(0, limit);
-      return { hits: filtered, counts, partial };
+      const shown: SearchHit[] = [];
+      for (const pending of hits) {
+        if (shown.length >= limit) break;
+        if (passesFilter(pending.hit, options.filter)) shown.push(finishHit(pending));
+      }
+      return { hits: shown, counts, partial };
     },
 
     find(notebookId, text) {
@@ -428,11 +457,12 @@ export function createSearchCore(): SearchCore {
           const pageId = id.slice(2);
           const pageNo = state.pages.get(pageId);
           if (pageNo === undefined) continue;
-          const sources = PAGE_FIELDS.filter((field) => termsInField(result, field).size > 0);
+          const byField = termsByField(result);
+          const sources = PAGE_FIELDS.filter((field) => byField.has(field));
           if (sources.length === 0) continue;
           const pageTerms = new Set<string>();
           for (const field of sources) {
-            for (const term of termsInField(result, field)) pageTerms.add(term);
+            for (const term of byField.get(field) ?? NO_TERMS) pageTerms.add(term);
           }
           pages.push({ pageId, pageNo, terms: [...pageTerms], sources });
         }

@@ -49,6 +49,57 @@ describe('processText', () => {
     expect(processText('')).toEqual([]);
   });
 
+  it('splits text outside the dictionary scripts into the terms Intl.Segmenter gives (fast-check)', () => {
+    const reference = new Intl.Segmenter(undefined, { granularity: 'word' });
+    const referenceTerms = (text: string): string[] => {
+      const out: string[] = [];
+      for (const part of reference.segment(text)) {
+        if (part.isWordLike === false) continue;
+        for (const match of normalizeWord(part.segment).matchAll(/[\p{L}\p{N}]+/gu)) {
+          out.push(match[0]);
+        }
+      }
+      return out;
+    };
+    // Latin with accents and ligatures, Greek (with both sigmas), Cyrillic, Arabic, Hebrew, Devanagari, Hangul,
+    // digits, other numbers, a circled letter, a combining mark, ZWNJ and the punctuation UAX #29 joins words across
+    // (apostrophe, period, comma, colon, underscore).
+    const char = fc.constantFrom(
+      ...'aZéÉçßøĳﬁǅ΄αβγλΩΣσςжЖщ0129²½①Ⓐسلام٣שלוםनमस्तेहान글 \n\t\'’.,:;-_/()!?"\u0301\u200c'.split(
+        '',
+      ),
+    );
+    fc.assert(
+      fc.property(fc.array(char, { maxLength: 60 }), (chars) => {
+        const text = chars.join('');
+        expect(processText(text)).toEqual(referenceTerms(text));
+      }),
+      { numRuns: 400 },
+    );
+  });
+
+  it('hands only text in a dictionary script to the segmenter', () => {
+    const seen: string[] = [];
+    const fake = {
+      segment(input: string) {
+        seen.push(input);
+        return [{ segment: input, index: 0, isWordLike: true }];
+      },
+    };
+    setSegmenterForTests(fake);
+    expect(processText('Plain Latin, ελληνικά и кириллица')).toEqual([
+      'plain',
+      'latin',
+      'ελληνικα',
+      'и',
+      'кириллица',
+    ]);
+    expect(seen).toEqual([]);
+    expect(processText('東京タワー')).toEqual(['東京タワー']);
+    expect(processText('ภาษาไทย')).toEqual(['ภาษาไทย']);
+    expect(seen).toEqual(['東京タワー', 'ภาษาไทย']);
+  });
+
   it('is total and idempotent (fast-check)', () => {
     for (const fallback of [false, true]) {
       setSegmenterForTests(fallback ? null : undefined);
@@ -90,6 +141,14 @@ describe('snippets', () => {
     const first = ranges[0];
     expect(first).toBeDefined();
     if (first !== undefined) expect(snippet.slice(first.start, first.end)).toBe('needle');
+  });
+
+  it('marks every whole match inside the window and none past it', () => {
+    const text = 'alpha '.repeat(100);
+    const { snippet, ranges } = makeSnippet(text, new Set(['alpha']), 60);
+    expect(snippet).toBe(`${'alpha '.repeat(9)}alpha…`);
+    expect(ranges).toHaveLength(10);
+    expect(ranges[9]).toEqual({ start: 54, end: 59 });
   });
 
   it('every range lies inside its snippet and covers a match (fast-check)', () => {
