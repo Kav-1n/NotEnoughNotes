@@ -1129,6 +1129,10 @@ export const en = {
   'shortcuts.descMatches': 'Next / Previous match',
   // src: docs/design/screens/12-help-splash.md §1.1; docs/PRD.md §6.3
   'shortcuts.descFocus': 'Focus mode',
+  // src: docs/design/screens/04-selection-objects.md (Arrow keys nudge selected objects 1 pt)
+  'shortcuts.descNudge': 'Nudge 1 pt',
+  // src: docs/design/screens/04-selection-objects.md (Shift + Arrow nudges 10 pt)
+  'shortcuts.descNudgeFar': 'Nudge 10 pt',
   // src: docs/PRD.md §6.1
   'shortcuts.catTouch': 'Touch',
   // src: docs/PRD.md §6.2
