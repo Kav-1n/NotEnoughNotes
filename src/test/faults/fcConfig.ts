@@ -10,11 +10,17 @@ import * as fc from 'fast-check';
 
 export const DEFAULT_FC_RUNS = 25;
 
+function getEnv(name: string): string | undefined {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+    ?.env;
+  return env?.[name];
+}
+
 export function getFcRuns(override?: number): number {
   if (override !== undefined && Number.isFinite(override) && override > 0) {
     return Math.floor(override);
   }
-  const raw = process.env['NEN_FC_RUNS'];
+  const raw = getEnv('NEN_FC_RUNS');
   if (raw !== undefined) {
     const parsed = Number.parseInt(raw, 10);
     if (Number.isFinite(parsed) && parsed > 0) {
@@ -25,7 +31,7 @@ export function getFcRuns(override?: number): number {
 }
 
 export function getFcSeed(): number | undefined {
-  const raw = process.env['NEN_FC_SEED'];
+  const raw = getEnv('NEN_FC_SEED');
   if (raw !== undefined) {
     const parsed = Number.parseInt(raw, 10);
     if (Number.isFinite(parsed)) {
@@ -36,7 +42,7 @@ export function getFcSeed(): number | undefined {
 }
 
 export function getFcPath(): string | undefined {
-  const raw = process.env['NEN_FC_PATH'];
+  const raw = getEnv('NEN_FC_PATH');
   return raw !== undefined && raw.length > 0 ? raw : undefined;
 }
 
@@ -67,11 +73,11 @@ export async function assertFaultProperty<Ts extends [unknown, ...unknown[]]>(
         endOnFailure: options.endOnFailure ?? false,
       });
     } catch (err: unknown) {
-      const details = fc.defaultReportMessage(err as fc.RunDetails<Ts>);
+      const details = fc.defaultReportMessage(err as fc.RunDetails<Ts>) ?? '';
       const seedMatch = /seed:\s*(-?\d+)/.exec(details);
       const pathMatch = /path:\s*"([^"]+)"/.exec(details);
-      const seedHint = seedMatch ? `NEN_FC_SEED=${seedMatch[1]} ` : '';
-      const pathHint = pathMatch ? `NEN_FC_PATH="${pathMatch[1]}" ` : '';
+      const seedHint = seedMatch?.[1] !== undefined ? `NEN_FC_SEED=${seedMatch[1]} ` : '';
+      const pathHint = pathMatch?.[1] !== undefined ? `NEN_FC_PATH="${pathMatch[1]}" ` : '';
       const repro = `Reproduce with: ${seedHint}${pathHint}npx vitest run ${options.file} --maxWorkers=1`;
       const baseMsg = err instanceof Error ? err.message : String(err);
       throw new Error(`${baseMsg}\n${repro}`, { cause: err });

@@ -15,7 +15,6 @@ import {
   convergenceProblems,
   driveProblems,
   rewriteProblems,
-  sameState,
 } from '@/test/sync/oracle';
 import { runScript } from '@/test/sync/script';
 import { assertFaultProperty, getFcRuns } from './fcConfig';
@@ -35,7 +34,7 @@ function p95(values: readonly number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const idx = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[idx]!;
+  return sorted[idx] ?? 0;
 }
 
 describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
@@ -63,7 +62,7 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
       // Kick off a Drive sync that hangs in `beforeFetch`.
       holdActive = true;
       const syncPromise = sim.sync(0);
-      sim.drive.injectFault({ route: 'changesList', fault: 'error503', count: 2 });
+      sim.drive.injectFault({ route: 'changes', fault: 'error503', times: 2 });
 
       const latenciesMs: number[] = [];
       for (let i = 0; i < 20; i++) {
@@ -121,12 +120,12 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
       const { pageId } = await createNotebook(a, 'S3 Push Faults');
       await addStroke(a, pageId, 's3-1');
 
-      sim.drive.injectFault({ route: 'updateMedia', fault: 'networkAfter', count: 1 });
-      sim.drive.injectFault({ route: 'updateMedia', fault: 'alter', count: 1 });
+      sim.drive.injectFault({ route: 'updateMedia', fault: 'networkAfter', times: 1 });
+      sim.drive.injectFault({ route: 'updateMedia', fault: 'alter', times: 1 });
       await sim.sync(0);
 
-      // Arm crash right before `push:confirm`.
-      a.crashAt('push:confirm', 1);
+      // Arm crash right before `push:confirmed`.
+      a.crashAt('push:confirmed', 1);
       await addStroke(a, pageId, 's3-2');
       await sim.sync(0).catch(() => undefined);
       await sim.converge();
@@ -185,7 +184,7 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
             // Write another stroke on a, then corrupt `getMedia` downloads for b.
             await addStroke(a, pageId, 's5-corrupt');
             await sim.sync(0);
-            sim.drive.injectFault({ route: 'getMedia', fault: faultKind, count: 5 });
+            sim.drive.injectFault({ route: 'getMedia', fault: faultKind, times: 5 });
             await sim.sync(1);
 
             // Live doc on b still has `s5-good` intact (never mutated by corrupt download).
@@ -196,7 +195,7 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
             sim.drive.clearFaults();
             await sim.drain(b.engine().handle.resolve('repair'), 'repair');
             await sim.converge();
-            expect(await sameState(a, b)).toBe(true);
+            expect(await convergenceProblems(sim)).toEqual([]);
           } finally {
             await sim.dispose();
           }
@@ -243,7 +242,7 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
       const a = sim.device(0);
       const { notebookId, pageId } = await createNotebook(a, 'S7 Safe Local');
       await addStroke(a, pageId, 's7-keep');
-      await addImage(sim, a, notebookId, pageId, new Uint8Array([1, 2, 3, 4]));
+      const sha = await addImage(sim, a, notebookId, pageId, new Uint8Array([1, 2, 3, 4]));
       await sim.converge();
 
       // Quota full on Drive + token revocation.
@@ -256,7 +255,7 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
       const strokes = await readStrokes(a, pageId);
       expect(strokes.has('s7-keep')).toBe(true);
       expect(strokes.has('s7-offline')).toBe(true);
-      expect(await blobProblems(sim)).toEqual([]);
+      expect(blobProblems(sim, [sha])).toEqual([]);
     } finally {
       await sim.dispose();
     }
@@ -309,9 +308,9 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
     });
     try {
       await sim.settle();
-      const [a, b] = [sim.device(0), sim.device(1)];
+      const [a] = [sim.device(0)];
       const { notebookId, pageId } = await createNotebook(a, 'S9 Blob Heal');
-      await addImage(sim, a, notebookId, pageId, new Uint8Array([9, 8, 7, 6, 5]));
+      const sha = await addImage(sim, a, notebookId, pageId, new Uint8Array([9, 8, 7, 6, 5]));
       await sim.converge();
 
       const blobFiles = sim.drive
@@ -325,8 +324,8 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
       // Repair / reconcile untrashes or re-uploads the referenced blob.
       await sim.drain(a.engine().handle.resolve('repair'), 'repair');
       await sim.converge();
-      expect(await blobProblems(sim)).toEqual([]);
-      expect(await sameState(a, b)).toBe(true);
+      expect(blobProblems(sim, [sha])).toEqual([]);
+      expect(await convergenceProblems(sim)).toEqual([]);
     } finally {
       await sim.dispose();
     }
@@ -344,10 +343,10 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
           });
           try {
             await sim.settle();
-            await runScript(sim, script);
+            const run = await runScript(sim, script);
             expect(rewriteProblems(sim)).toEqual([]);
             expect(await convergenceProblems(sim)).toEqual([]);
-            expect(await blobProblems(sim)).toEqual([]);
+            expect(blobProblems(sim, run.model.images.keys())).toEqual([]);
             expect(await driveProblems(sim)).toEqual([]);
           } finally {
             await sim.dispose();

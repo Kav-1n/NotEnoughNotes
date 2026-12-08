@@ -7,22 +7,23 @@ import { spawnSync } from 'node:child_process';
  */
 
 function parseArgs(argv: readonly string[]): { runs: number; seed: string | undefined } {
-  let runs = Number.parseInt(process.env['NEN_FC_RUNS'] ?? '1000', 10);
+  let runs = Number.parseInt(process.env.NEN_FC_RUNS ?? '1000', 10);
   if (!Number.isFinite(runs) || runs <= 0) {
     runs = 1000;
   }
-  let seed = process.env['NEN_FC_SEED'];
+  let seed = process.env.NEN_FC_SEED;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--runs' && i + 1 < argv.length) {
-      const parsed = Number.parseInt(argv[i + 1]!, 10);
+    const next = argv[i + 1];
+    if (arg === '--runs' && next !== undefined) {
+      const parsed = Number.parseInt(next, 10);
       if (Number.isFinite(parsed) && parsed > 0) {
         runs = parsed;
       }
       i += 1;
-    } else if (arg === '--seed' && i + 1 < argv.length) {
-      seed = argv[i + 1];
+    } else if (arg === '--seed' && next !== undefined) {
+      seed = next;
       i += 1;
     }
   }

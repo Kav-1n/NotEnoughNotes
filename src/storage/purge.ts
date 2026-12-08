@@ -1177,7 +1177,7 @@ export async function copyNotebookFromScratch(
     }
     await writeCopiedPageDoc(docStore, srcPage, newPageId, newNotebookId, origin);
   }
-  await writeCopiedNotebookDoc(docStore, source.nb, newNotebookId, pageIdPairs, {
+  await writeCopiedNotebookDoc(docStore, source.nb, newNotebookId, pageIdPairs, model, {
     clearPageTrash: false,
     origin,
   });

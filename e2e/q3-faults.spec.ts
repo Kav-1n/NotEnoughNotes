@@ -54,7 +54,7 @@ function saveStatus(page: Page): Promise<string | null> {
 }
 
 test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webkit-portrait)', () => {
-  test.beforeEach(({}, testInfo) => {
+  test.beforeEach((_fixtures, testInfo) => {
     test.skip(
       !['chromium-landscape', 'webkit-landscape', 'webkit-portrait'].includes(
         testInfo.project.name,
@@ -84,8 +84,9 @@ test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webk
     // so only the synchronous `pagehide` unload stash (D11) can carry the pending change.
     const box = await viewport.boundingBox();
     expect(box).not.toBeNull();
-    const px = box!.x + 280;
-    const py = box!.y + 240;
+    if (box === null) return;
+    const px = box.x + 280;
+    const py = box.y + 240;
     await page.mouse.move(px, py);
     await page.mouse.down();
     await page.mouse.move(px + 30, py + 20);
@@ -139,7 +140,8 @@ test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webk
     const viewportB = tabB.locator('.viewport');
     const boxB = await viewportB.boundingBox();
     expect(boxB).not.toBeNull();
-    await tabB.mouse.move(boxB!.x + 300, boxB!.y + 260);
+    if (boxB === null) return;
+    await tabB.mouse.move(boxB.x + 300, boxB.y + 260);
     await tabB.mouse.down();
 
     await drawPenStroke(
@@ -216,7 +218,7 @@ test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webk
     const viewport = page.locator('.viewport');
 
     // Instrument PWA update and inject persistent IDB fault before drawing a stroke.
-    const result = await page.evaluate(async () => {
+    const result = await page.evaluate(() => {
       const g = globalThis as unknown as BrowserGlobals;
       const pwa = g.__nen?.pwa;
       const svc = g.__nen?.services;

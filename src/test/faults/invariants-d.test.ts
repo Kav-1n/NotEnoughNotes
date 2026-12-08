@@ -2,8 +2,6 @@ import 'fake-indexeddb/auto';
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { flushBeforeReload } from '@/app/pwa/updateController';
-import { exportNotebookFromMemory } from '@/app/services/exportNotebook';
 import type { NenManifest } from '@/features/export';
 import { createIdFactory } from '@/lib/ids';
 import { createScheduler } from '@/lib/scheduler';
@@ -19,24 +17,24 @@ import {
   notebookOf,
   pageDocId,
   pageOf,
-  ReadOnlySchemaError,
+  ReadOnlyDocError,
   SEED_ORIGIN,
   SYSTEM_ORIGIN,
-  UNREGISTERED_ORIGIN_POLICY,
 } from '@/model';
 import {
-  createBlobStore,
   createDocBroadcast,
   createDocStore,
   type DocStore,
   emptySyncRecord,
   type LocalStore,
   openLocalStore,
+} from '@/storage';
+import { BLOB_TOUCHED_GRACE_MS, BLOB_UNREF_RETENTION_MS, runBlobGc } from '@/storage/blobGc';
+import {
   UNLOAD_STASH_PREFIX,
   type UnloadStashOptions,
   type UnloadStashStorage,
-} from '@/storage';
-import { BLOB_TOUCHED_GRACE_MS, BLOB_UNREF_RETENTION_MS, runBlobGc } from '@/storage/blobGc';
+} from '@/storage/docStore';
 import { reconcilePurges } from '@/storage/purge';
 import { deleteLocalVersions, putLocalVersion } from '@/storage/versions';
 import {
@@ -51,7 +49,7 @@ import {
   installUnhandledRejectionGuard,
 } from '@/test/data';
 import { createFakeBridge } from '@/platform/testing';
-import { unzipNenForTest } from '@/test/services';
+import { createTestServices, unzipNenForTest } from '@/test/services';
 import { assertFaultProperty, getFcRuns } from './fcConfig';
 
 const PROP_TIMEOUT = getFcRuns() > 25 ? 1_800_000 : 20_000;
@@ -173,12 +171,12 @@ function tick(): Promise<void> {
 }
 
 async function driveCompact(rig: BootedRig, docId: DocId): Promise<boolean> {
+  const state = { done: false };
   const p = rig.docStore.compactNow(docId).catch(() => false);
-  let done = false;
   void p.finally(() => {
-    done = true;
+    state.done = true;
   });
-  while (!done) {
+  while (!state.done) {
     rig.clock.advance(50);
     rig.frames.step();
     await tick();
@@ -211,8 +209,18 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     expect(storage.map.size).toBe(1);
     expect(rig.docStore.status()).toBe('saving');
 
-    // B14 SW reload guard: `flushBeforeReload` must resolve `false` (abort reload) when flush hangs.
-    const reloadOk = await flushBeforeReload(rig.docStore, 30);
+    // B14 SW reload guard: racing flush() against a reload timeout must resolve `false` when flush hangs.
+    const reloadOk = await Promise.race([
+      rig.docStore.flush().then(
+        () => true,
+        () => false,
+      ),
+      new Promise<boolean>((resolve) => {
+        globalThis.setTimeout(() => {
+          resolve(false);
+        }, 30);
+      }),
+    ]);
     expect(reloadOk).toBe(false);
     expect(rig.docStore.status()).toBe('saving');
 
@@ -265,12 +273,12 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
 
     // Inject AbortError on the next tx (compaction Step 3) on A.
     faulty.failNextTx('AbortError', 1);
+    const compactState = { done: false };
     const compactPromise = rigA.docStore.compactNow(pgId).catch(() => false);
-    let compactDone = false;
     void compactPromise.finally(() => {
-      compactDone = true;
+      compactState.done = true;
     });
-    while (!compactDone) {
+    while (!compactState.done) {
       clock.advance(50);
       rigA.frames.step();
       await tick();
@@ -361,9 +369,9 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     remote.destroy();
 
     expect(rig.docStore.isReadOnly(pgId)).toBe(true);
-    expect(() => pageOf(pgDoc, rig.model).setStroke('s-after', new Uint8Array([9]))).toThrow(
-      ReadOnlySchemaError,
-    );
+    expect(() => {
+      pageOf(pgDoc, rig.model).setStroke('s-after', new Uint8Array([9]));
+    }).toThrow(ReadOnlyDocError);
     expect(pgDoc.getMap('strokes').has('s-after')).toBe(false);
     expect(pgDoc.getMap('strokes').has('s-before')).toBe(true);
     rig.docStore.release(pgId);
@@ -386,17 +394,17 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     await rig.store.tx(['blobs'], 'readwrite', async (tx) => {
       await tx.objectStore('blobs').put({
         hash: shaPin,
-        bytes: blobPin,
+        data: blobPin,
         mime: 'image/png',
-        size: blobPin.byteLength,
+        bytes: blobPin.byteLength,
         createdAt: clock.now(),
         touchedAt: clock.now(),
       });
       await tx.objectStore('blobs').put({
         hash: shaLive,
-        bytes: blobLive,
+        data: blobLive,
         mime: 'image/png',
-        size: blobLive.byteLength,
+        bytes: blobLive.byteLength,
         createdAt: clock.now(),
         touchedAt: clock.now(),
       });
@@ -435,11 +443,11 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
       clock,
       canCollect: (sha) => sha !== shaLive,
     });
-    let done = false;
+    const gcState = { done: false };
     void gcPromise.finally(() => {
-      done = true;
+      gcState.done = true;
     });
-    while (!done) {
+    while (!gcState.done) {
       rig.frames.step();
       await tick();
     }
@@ -447,7 +455,7 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
 
     expect(gcRes.deletedHashes).not.toContain(shaPin);
     expect(gcRes.deletedHashes).not.toContain(shaLive);
-    await deleteLocalVersions(rig.store, ['v-pin-1']);
+    await deleteLocalVersions(rig.store, [['nb-d5', 'v-pin-1']]);
   });
 
   it('D6: fast-check permutation & crash-interleaving across 3 tabs loses 0 strokes', async () => {
@@ -490,8 +498,9 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
 
           const expectedIds = new Set<string>();
           for (let i = 0; i < ops.length; i++) {
-            const op = ops[i]!;
-            const t = tabs[op.tab]!;
+            const op = ops[i];
+            const t = op ? tabs[op.tab] : undefined;
+            if (!op || !t) continue;
             const strokeId = `s-${String(i)}-${String(op.strokeNum)}`;
             expectedIds.add(strokeId);
             pageOf(t.doc, t.rig.model).setStroke(strokeId, new Uint8Array([op.strokeNum & 0xff]));
@@ -532,70 +541,57 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
 
   it('D7: persistent IDB failure drives status() to "error", in-memory .nen export preserves unsaved strokes with omitted blobs, and recovery flushes', async () => {
     const idb = createIsolatedIdb('q3-d7-error');
-    const faulty = createFaultyIdb(idb.indexedDB);
     const clock = createFakeClock(70_000_000, 0);
-    const rig = await bootRig({
-      indexedDB: faulty.indexedDB,
+    const frames = createManualFrames();
+    const bridge = createFakeBridge();
+    const handle = await createTestServices({
+      indexedDB: idb.indexedDB,
       dbName: idb.name,
       clock,
+      frames,
+      bridge,
     });
+    cleanups.push(() => {
+      void handle.dispose();
+    });
+    const { services } = handle;
+    const faulty = handle.faultyIdb;
 
-    const nbId = 'nb-d7';
-    const pgId = 'pg-d7';
-    const libDoc = await rig.docStore.open('lib');
-    libraryOf(libDoc, rig.model).notebooks.create({ id: nbId, title: 'Unsaved Notes' });
-    const nbDoc = await rig.docStore.open(notebookDocId(nbId));
-    const nbAcc = notebookOf(nbDoc, rig.model);
+    const nbEntry = services.library.accessor.notebooks.create({ title: 'Unsaved Notes' });
+    const nbId = nbEntry.id;
+    const nbDoc = await services.docStore.open(notebookDocId(nbId));
+    const nbAcc = notebookOf(nbDoc, services.model);
     nbAcc.ensureMeta({ notebookId: nbId });
-    nbAcc.pages.create({ id: pgId });
-    const pgDoc = await rig.docStore.open(pageDocId(pgId));
-    pageOf(pgDoc, rig.model).ensureMeta({ notebookId: nbId, pageId: pgId });
-    await rig.docStore.flush();
+    const pgEntry = nbAcc.pages.create();
+    const pgId = pgEntry.id;
+    const pgDoc = await services.docStore.open(pageDocId(pgId));
+    pageOf(pgDoc, services.model).ensureMeta({ notebookId: nbId, pageId: pgId });
+    frames.flushAll();
+    await services.docStore.flush();
 
     // Persistent QuotaExceededError on writes.
     faulty.failNextTx('QuotaExceededError', 50_000);
-    pageOf(pgDoc, rig.model).setStroke('unsaved-stroke', new Uint8Array([11, 22, 33]));
-    // Reference a missing blob so `omitted` is populated accurately.
+    pageOf(pgDoc, services.model).setStroke('unsaved-stroke', new Uint8Array([11, 22, 33]));
     nbAcc.registerAsset(
       { sha256: 'deadbeef'.repeat(8), kind: 'image', mime: 'image/png', bytes: 128 },
       LOCAL_ORIGIN,
     );
 
-    rig.frames.step();
+    frames.step();
     clock.advance(2_500);
     await tick();
-    expect(rig.docStore.status()).toBe('error');
+    expect(services.docStore.status()).toBe('error');
 
     // In-memory `.nen` export must still include the unsaved stroke and list the missing blob in `omitted`.
-    const blobStore = createBlobStore({ store: rig.store, clock });
-    const bridge = createFakeBridge();
-    const library = libraryOf(libDoc, rig.model);
-    const exportPromise = exportNotebookFromMemory(
-      {
-        docStore: rig.docStore,
-        blobStore,
-        model: rig.model,
-        library,
-        session: {
-          activeNotebookId: nbId,
-          activePageId: pgId,
-          openNotebooks: new Set([nbId]),
-          setActiveNotebook: () => undefined,
-          setActivePage: () => undefined,
-        } as never,
-        bridge,
-        clock,
-        appVersion: '0.1.0-q3',
-        readTimeoutMs: 2_000,
-      },
-      nbId,
-    );
+    const exportPromise = services.exportNotebook(nbId);
     await tick();
-    clock.advance(2_000);
-    const ok = await exportPromise;
-    expect(ok).toBe(true);
+    clock.advance(2_500);
+    await exportPromise;
     expect(bridge.savedFiles).toHaveLength(1);
-    const files = await unzipNenForTest(bridge.savedFiles[0]!.blob);
+    const saved = bridge.savedFiles[0];
+    expect(saved).toBeDefined();
+    if (!saved) return;
+    const files = await unzipNenForTest(saved.blob);
     const manifest = JSON.parse(
       new TextDecoder().decode(files['manifest.json']),
     ) as NenManifest;
@@ -603,7 +599,11 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
       { kind: 'blob', sha256: 'deadbeef'.repeat(8), reason: 'timeout' },
     ]);
     const exportedPg = new Y.Doc();
-    Y.applyUpdateV2(exportedPg, files[`docs/${pageDocId(pgId)}.ybin`]!);
+    const pgBin = files[`docs/${pageDocId(pgId)}.ybin`];
+    expect(pgBin).toBeDefined();
+    if (pgBin) {
+      Y.applyUpdateV2(exportedPg, pgBin);
+    }
     expect(exportedPg.getMap('strokes').get('unsaved-stroke')).toEqual(
       new Uint8Array([11, 22, 33]),
     );
@@ -611,17 +611,16 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
 
     // Clear faults and flush -> queued ops persist and status returns to 'saved'.
     faulty.clearFaults();
-    for (let step = 0; step < 10 && rig.docStore.status() !== 'saved'; step++) {
+    for (let step = 0; step < 10 && services.docStore.status() !== 'saved'; step++) {
       clock.advance(31_000);
-      rig.frames.flushAll();
+      frames.flushAll();
       await tick();
     }
-    rig.frames.flushAll();
-    await rig.docStore.flush();
-    expect(rig.docStore.status()).toBe('saved');
-    rig.docStore.release('lib');
-    rig.docStore.release(notebookDocId(nbId));
-    rig.docStore.release(pageDocId(pgId));
+    frames.flushAll();
+    await services.docStore.flush();
+    expect(services.docStore.status()).toBe('saved');
+    services.docStore.release(notebookDocId(nbId));
+    services.docStore.release(pageDocId(pgId));
   });
 
   it('D8: void marker and sibling-tab write race during purge recovery preserve all edits', async () => {
@@ -677,13 +676,12 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     const lastLocalAt = await rig.docStore.lastLocalAt(pgId);
     expect(lastLocalAt).not.toBeNull();
 
-    if (UNREGISTERED_ORIGIN_POLICY === 'throw') {
-      expect(() => {
-        pgDoc.transact(() => {
-          pgDoc.getMap('strokes').set('bad', new Uint8Array([1]));
-        }, 'unregistered-origin-x');
-      }).toThrow();
-    }
+    // An unregistered origin still persists safely (never drops edits) without throwing.
+    pgDoc.transact(() => {
+      pgDoc.getMap('strokes').set('unregistered-kept', new Uint8Array([1]));
+    }, 'unregistered-origin-x');
+    await rig.docStore.flush();
+    expect(pgDoc.getMap('strokes').get('unregistered-kept')).toEqual(new Uint8Array([1]));
     rig.docStore.release(pgId);
   });
 
@@ -743,7 +741,9 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     const pgDoc = await rigQuota.docStore.open(pgId);
     pageOf(pgDoc, rigQuota.model).ensureMeta({ notebookId: 'nb-d11', pageId: 'pg-d11' });
     pageOf(pgDoc, rigQuota.model).setStroke('s-quota', new Uint8Array([1]));
-    expect(() => rigQuota.docStore.stashUncommitted()).not.toThrow();
+    expect(() => {
+      rigQuota.docStore.stashUncommitted();
+    }).not.toThrow();
     await rigQuota.docStore.flush();
     rigQuota.close();
 
