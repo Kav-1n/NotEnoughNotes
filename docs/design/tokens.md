@@ -154,6 +154,13 @@ function resolvePenInk(storedHex: Hex, paperMode: "light" | "dark", darkPaperHex
 
 *Custom highlighters on dark paper:* convert stored light highlighter to OKLCH, remap `L_out = clamp(L * 0.72, 0.50, 0.68)`, preserve `H`, clamp chroma into sRGB, and composite with `screen` at `alpha = 0.42`.
 
+### 2.6 Laser Pointer (Theme-Independent Overlay)
+The presentation laser pointer is transient (never stored) and uses fixed theme-independent colors that pass **≥ 3:1 WCAG 2.2 SC 1.4.11** non-text contrast on all five papers:
+
+| Name | Token | Core / Glow | White | Ivory | Lavender Mist | Dark | OLED |
+|---|---|---|---:|---:|---:|---:|---:|
+| **Laser** | `ink.laser` | `#F02D22` / `#F02D2259` (35% α) | 4.11:1 | 3.82:1 | 3.72:1 | 3.87:1 | 5.10:1 |
+
 ---
 
 ## 3. Floating Chrome Material ("Lavender Glass")

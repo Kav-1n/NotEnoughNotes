@@ -1,5 +1,6 @@
 import { CSP_POLICY } from '../scripts/csp.ts';
 import { expectNoAxeViolations } from './support/axe.ts';
+import { waitForAnimations } from './support/settle.ts';
 import { setColorScheme, setReducedMotion } from './support/media.ts';
 import { shot } from './support/shot.ts';
 import { expect, test, waitForAppReady } from './support/test.ts';
@@ -32,6 +33,7 @@ test('[APP-1] passes WCAG 2.2 AA axe checks in light, dark, and reduced-motion m
   await setColorScheme(page, 'light');
   await page.goto('./');
   await waitForAppReady(page);
+  await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
   await expectNoAxeViolations(page);
 
   const lightBg = await page.evaluate(() => {
@@ -53,6 +55,7 @@ test('[APP-1] passes WCAG 2.2 AA axe checks in light, dark, and reduced-motion m
     return g.getComputedStyle(g.document.body).backgroundColor;
   });
   expect(darkBg).toBe('rgb(25, 24, 32)'); // #191820
+  await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
   await expectNoAxeViolations(page);
 
   // Explicit data-theme="light" overrides system dark
@@ -79,6 +82,7 @@ test('[APP-1] passes WCAG 2.2 AA axe checks in light, dark, and reduced-motion m
     };
     g.document.documentElement.setAttribute('data-theme', 'dark');
   });
+  await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
   await expectNoAxeViolations(page);
 });
 
@@ -241,10 +245,12 @@ test(
     await expect(page.getByText('NotEnoughNotes')).toBeVisible();
     await expect(page.getByText('Made by Kav1n')).toBeVisible();
 
+    await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(page);
     await shot(page, testInfo, 'shell-light');
 
     await setColorScheme(page, 'dark');
+    await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(page);
     await shot(page, testInfo, 'shell-dark');
   },
@@ -310,6 +316,7 @@ test(
     await page.keyboard.press('Enter');
     await expect(page.getByRole('main')).toBeFocused();
 
+    await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
     await expectNoAxeViolations(page);
     await shot(page, testInfo, 'desktop-focus');
   },

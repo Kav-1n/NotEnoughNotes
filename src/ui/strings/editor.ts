@@ -338,4 +338,16 @@ export const editorStrings = {
   // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
   'pages.pageSizeShrinkConfirm': 'Resize anyway',
   // endregion B4
+  // region B14p
+  // src: docs/task-specs/B14p.md §7
+  'editor.laserPointer': 'Laser pointer',
+  // src: docs/task-specs/B14p.md §7
+  'editor.present': 'Present',
+  // src: docs/task-specs/B14p.md §7
+  'editor.exitPresentation': 'Exit presentation',
+  // src: docs/task-specs/B14p.md §7
+  'editor.presentationOn': 'Presentation mode on. Toolbar hidden.',
+  // src: docs/task-specs/B14p.md §7
+  'editor.presentationOff': 'Presentation mode off.',
+  // endregion B14p
 } as const;

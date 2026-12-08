@@ -1120,3 +1120,156 @@ RE-CHECK 3 VERDICT: FIX NEEDED
   - `head-16c9787` and `base-3a7b639` are registered git worktrees, with hard-linked `node_modules` plus `dist` and `dist-e2e`. Remove them with `git worktree remove`.
   - `dist-e2e-probe-centre` is re-check 2's T3 build.
   - This round's scripts and logs are the `rc3-*` files.
+
+## Re-check 4 (2026-12-08)
+
+RE-CHECK 4 VERDICT: PASS
+
+- **Commits re-checked:** `b6d9272` (code and tests) and `91b5016` (the note's "Fix round 4" section) on `Kav-1n/b3-tools`, on top of `f66a0f3`, against the rulings in `docs/task-specs/reviews/B3-fix4.md` (integration `0ad19b4`).
+  - The fix diff `f66a0f3..b6d9272` has 11 files, +112/−46.
+  - All of them are inside B3's allowed paths ([B3.md:35-55](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/docs/task-specs/B3.md#L35-L55)): `src/engine/tools/**`, `src/app/editor/tools/**`, `src/app/editor/toolbarItems.ts` and `e2e/b3-toolbar.spec.ts`. No exception was needed.
+  - `src/engine/types.ts` is unchanged, and no integration merge was made, as the rulings ask.
+- **Reviewer:** Antigravity claude-opus-5-5; the fixer was gemini-4-neon. Date: 2026-12-08.
+- **Method:**
+  - I read the rulings, the fix diff and the note's "Fix round 4" section ([B3.md:238-264](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/docs/notes/B3.md#L238-L264)). Every line reference below is at `b6d9272`, or at `91b5016` for the note.
+  - Light checks ran on the clean head in b3-tools (see below).
+  - 8 mutation runs, plus a check of the fix that I suggest for finding 1, all in b3-tools:
+    - the 4 named mutations, 3 extras, and E1, a probe of ruling 2's test;
+    - each edit was applied on its own and run against the named tests, then undone with `git restore`.
+  - Then a clean `npm run build:e2e` and three single-spec runs on port 5881 with 2 workers.
+  - No full CI and no CI ticket (B3-fix4, "Done means").
+- **Counts:** blocker 0, major 0, minor 0, nit 1. **Nothing blocks the merge.**
+
+**Summary:**
+- **All five rulings are met.**
+  - **Ruling 1:** the cap test now fails on R8-cap-pen and on R8-cap-hl, each in its own row, at `tools.test.ts:1898`.
+  - **Ruling 2:** the new screen test fails on R1-screen at `chromeBinding.test.tsx:161`.
+  - **Ruling 3:** the note shows R8-anchor failing next to the other three. My run of the named form fails at `tools.test.ts:1534`.
+  - **Ruling 4:** no literal `true` default for either flag is left in the shipped code of `src/engine/tools` or in `ToolOptionsPopover.tsx`. Both named values are `true`, so behaviour is unchanged.
+  - **Ruling 5:** one helper serves both layout loops, and the guard's comment is back word for word.
+- **Finding 1 (nit): ruling 2's test reads only the last render before the flip.**
+  - The screen renders three times before the flip, and the first render comes before the engine exists.
+  - If the screen treated an unknown status as mounted (E1), that first render would show every tool, and the test would still pass.
+  - A five-line test change fixes it. F0 to F2 check it.
+- **Bundle:** initial JS is 197,731 B gz, −1 B against `1bb9298`, within the +0.2 KB limit.
+- All light checks and the three E2E runs pass.
+
+### Light checks (clean head)
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` (4 projects) | Pass |
+| `check-changed.sh -T -V`: Prettier and ESLint on the 14 files changed since `be5be6d` (tsc and Vitest ran on their own) | Pass |
+| Vitest on `src/engine/tools`, `src/engine/overlay`, `src/app/editor` and `src/app/services/device`, `--maxWorkers=2` | 12 files and 111 tests passed (110 at `1bb9298`; the new one is ruling 2's) |
+| `npm run build` and `check-bundle` | Initial JS 193.1 KB, editor chunk 87.9 KB, precache 5.20 MB: all pass |
+
+### E2E (single spec, `dist-e2e` built from `91b5016`)
+
+| Spec | Project | Result |
+|---|---|---|
+| `b3-toolbar` | chromium-landscape | 7 passed (53.1 s) |
+| `b3-tools` | chromium-landscape | 5 passed (21.6 s) |
+| `b3-toolbar` | webkit-portrait | 7 passed (2.1 min) |
+
+The JSON reports show no retry and no flaky test.
+
+### Bundle (`npm run build`, `check-bundle`)
+
+| Metric | `1bb9298` | `b6d9272` | Change |
+|---|---|---|---|
+| Initial JS (library entry), gz | 197,732 B (193.1 KB) | 197,731 B (193.1 KB) | −1 B (limit +0.2 KB) |
+| Editor chunk per `check-bundle`, gz | 90,005 B (87.9 KB) | 90,004 B (87.9 KB) | −1 B (budget 250 KB) |
+| Precache, raw (225 files) | 5,447,729 B | 5,447,769 B | +40 B (budget 12 MB) |
+
+- **The initial set at `b6d9272`:** `index` 176,454 B, `library` 17,819 B, `history` 2,080 B, `rolldown-runtime` 448 B and `trash` 930 B.
+- **Against `3a7b639`,** the initial JS is +989 B (+0.97 KB), within B3-fix3 ruling 4's 2 KB limit.
+
+### Probes (temporary edits, each restored)
+
+"Killed" names the failing test. "Survived" means every test in the run still passed.
+
+| # | Ruling | Mutation | Run | Result |
+|---|---|---|---|---|
+| R8-cap-pen | 1 (named) | Make the pen's `canSnap` return `true` ([pen.ts:227](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/pen.ts#L227)) | `tools.test.ts -t "ruling 8: "` | **Killed:** the ballpoint row fails at `tools.test.ts:1898`, "expected [ 'alignment' ] to deeply equal []". The highlighter row passes |
+| R8-cap-hl | 1 (named) | Make the highlighter's `canSnap` return `true` ([highlighter.ts:142](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/highlighter.ts#L142)) | As above | **Killed:** the highlighter row fails at `:1898` with the same message. The ballpoint row passes |
+| R1-screen | 2 (named) | Make [EditorScreen.tsx:183](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/EditorScreen.tsx#L183) always pass `mounted: true` | `src/app/editor` | **Killed** at `chromeBinding.test.tsx:161`: "expected [ 'back', 'more', 'undo', …(8) ] to deeply equal [ 'back', 'more' ]". 1 failed, 33 passed |
+| R8-anchor | 3 (named) | Make the corner branch of `adjustBoxInLocalFrame` resize about the centre ([drawHold.ts:249-259](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/drawHold.ts#L249-L259)) | `tools.test.ts -t "R1e & R1f"` | **Killed** at `tools.test.ts:1534`: "expected 10 to be less than or equal to 0.5" |
+| R1-guard | 2 (extra) | Delete the early return at [toolbarItems.ts:105-107](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/toolbarItems.ts#L105-L107) | `src/app/editor` | **Killed:** B3-fix3 ruling 1's test fails at `chromeBinding.test.tsx:124` and the new test at `:161`. 2 failed, 32 passed |
+| R8-cap-lt-hl | 1 (extra) | Use `<` instead of `<=` in the highlighter's rule | `tools.test.ts -t "ruling 8: "` | **Killed:** the highlighter row fails at `:1893`, "expected undefined to be 1" |
+| R8-no-haptic | 1 (extra) | Delete the pen's `alignment` haptic ([pen.ts:241](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/pen.ts#L241)) | As above | **Killed:** the ballpoint row fails at `:1894`, "expected [] to deeply equal [ 'alignment' ]" |
+| E1 | 2 (extra) | Make `EditorScreen.tsx:183` pass `status?.mounted !== false`, so an unknown status counts as mounted | `chromeBinding.test.tsx` | **Survived:** 3 of 3 passed (finding 1). A render log shows all 11 items in the first render, before the engine exists |
+| F0 to F2 | 2 (fix check) | Apply finding 1's suggested test change: on clean code (F0), with E1 (F1) and with R1-screen (F2) | As above | **F0:** 3 passed. **F1 and F2: killed** in the new loop (`:163` in the patched file). The patched file passes Prettier, ESLint and `npm run typecheck` |
+
+**Tally:**
+- 7 of the 8 mutations are killed, including all four named ones.
+- E1 is finding 1.
+- The render log on clean code (P0) shows three renders with only `back` and `more` before the flip. The first render after it has all 11 items: `back`, `more`, `undo`, `preset1` to `preset4`, `pen`, `highlighter`, `eraser` and `shapes`.
+
+### Rulings 1–5
+
+| # | Evidence at `b6d9272` | Tests, mutations, probes | Verdict |
+|---|---|---|---|
+| 1 | `runWithCount` copies `rig.haptics` once the hold delay has passed, before pointer up ([tools.test.ts:1883-1885](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/tools.test.ts#L1883-L1885)). It expects `['alignment']` at `MAX_SAMPLES` (`:1894`) and `[]` at `MAX_SAMPLES + 1` (`:1898`), next to the shape checks (`:1893` and `:1897`) | Note lines 244 and 251-252. R8-cap-pen, R8-cap-hl, R8-cap-lt-hl and R8-no-haptic red | **Met** |
+| 2 | [chromeBinding.test.tsx:136-177](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/tools/chromeBinding.test.tsx#L136-L177). The mocked status starts with `mounted: false` (`:137`), and `subscribe` keeps the listeners (`:30-35`). The flip runs in `act` (`:164-167`). Before it, the last captured render has only `back` and `more` (`:160-161`). The first render after it has the pen, highlighter, eraser, shapes and undo slots (`:169-176`) | Note lines 245 and 253. R1-screen and R1-guard red. E1 green | **Met** (finding 1) |
+| 3 | Note line 254 shows R8-anchor failing at the opposite-corner check, with its message, next to lines 251-253 | My run of the named form is red at `tools.test.ts:1534`, with the same message | **Met** |
+| 4 | `DEFAULT_TOOLS_STATE.highlighterStraight` at [highlighter.ts:130-131](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/highlighter.ts#L130-L131) and [ToolOptionsPopover.tsx:114-115](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/tools/ui/ToolOptionsPopover.tsx#L114-L115). `DEFAULT_HOVER_PREVIEW = true` sits next to `DEFAULT_TOOLS_STATE` ([toolsState.ts:72-73](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/toolsState.ts#L72-L73)) and is re-exported at `prefs.ts:14` and `:37`. `overlayActive` and `renderOverlay` use it in `pen.ts:299-303`, `shape.ts:175-178`, `eraser.ts:144-147` and `highlighter.ts:221-224`. `hoverPreview?()` stays optional, and `types.ts` is unchanged | A grep finds no literal `true` fallback for either flag in shipped code. Typecheck and the tools tests pass | **Met** |
+| 5 | `waitTwoFrames(page)` at [b3-toolbar.spec.ts:56-70](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/e2e/b3-toolbar.spec.ts#L56-L70), used at `:497` and `:517`; no inline copy is left. The comment is back at [toolbarItems.ts:104](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/toolbarItems.ts#L104), word for word | E2E table | **Met** |
+
+### Findings
+
+#### 1. [nit] Ruling 2's test reads only the last render before the flip
+- **Where:** [chromeBinding.test.tsx:160-161](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/tools/chromeBinding.test.tsx#L160-L161) reads `capturedProps.at(-1)`.
+- **What is wrong:**
+  - The screen renders three times before the flip (render log, P0). The first time, there is no engine yet: `editor` starts as `null` ([EditorScreen.tsx:40](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/EditorScreen.tsx#L40)), so `status` is `undefined` (`:173`).
+  - If `:183` treated an unknown status as mounted (`status?.mounted !== false`, E1), the first render would show all 11 items before the engine exists. That is the pop-in the guard's comment forbids.
+  - The next two renders drop back to `back` and `more`, so the test still passes.
+  - The ruling asks for "only `back` and `more` in the captured `items` first". The test checks the last render before the flip, not all of them.
+- **Merge:** this does not block. The code is right (`=== true`), and the named mutation, R1-screen, fails the test.
+- **Fix (optional):** check every render before the flip. F0 to F2 checked this change:
+
+  ```ts
+  // Replaces chromeBinding.test.tsx:160-161:
+  expect(capturedProps.length).toBeGreaterThan(0);
+  for (const props of capturedProps) {
+    const items = props.items as readonly { slot: string }[] | undefined;
+    expect(items?.map((i) => i.slot)).toEqual(['back', 'more']);
+  }
+  ```
+
+  - The after-flip check could also use `toEqual` on the full list. Today it checks 5 of the 9 tool slots with `toContain`, and `preset1` to `preset4` are not checked.
+- **Suggested KNOWN_ISSUES entry:** "B3 test gap (nit): the B3-fix4 ruling 2 test in `chromeBinding.test.tsx` checks only the last render before mount, so a screen that treats an unknown engine status as mounted would show the tools before the engine exists and still pass; check every render before the flip (B3-review, re-check 4, finding 1)."
+
+### Not counted
+
+- **The test rig's `opts.hoverPreview ?? true`** ([tools.test.ts:189](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/tools.test.ts#L189)) is the one literal `true` left for these flags in `src/engine/tools`.
+  - It stands in for the device setting (`keys.ts`, `hoverPreview: booleanSpec(true)`), not for the engine fallback, so I read ruling 4 as met.
+  - It needs no KNOWN_ISSUES entry.
+- **The note's R8-anchor is a different edit with the same effect.**
+  - It keeps the old centre in the rectangle case: `[cx, cy]` instead of `[next.cx, next.cy]` ([drawHold.ts:333](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/drawHold.ts#L333)). So the box resizes about its centre.
+  - My edit of the corner branch fails at the same line, with the same message.
+
+### Verified correct
+
+- **Scope:** every changed file is inside B3's allowed paths. No exception was used, `types.ts` is unchanged, and no integration merge was made.
+- **Rulings 1 to 5**, as in the table. Each named mutation fails the test the note names, with the message it shows (note lines 251-254).
+- **Behaviour is unchanged:** both named values are `true` ([toolsState.ts:73](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/toolsState.ts#L73) and `:81`). The only changes in the tools are the `??` fallbacks and their imports.
+- **Bundle:** nothing new entered the initial chunk (−1 B).
+- **The note's numbers match mine:** 111 tests; 193.1 KB, 87.9 KB and 5.20 MB; 7 passed for `b3-toolbar` on chromium-landscape.
+- **The tree is clean** after every probe, and `dist-e2e` is built from the clean head.
+
+### Unverified
+
+- Real iPad and Apple Pencil behaviour: hover preview with a real Pencil hovering, and the snap feedback on very long strokes.
+- Machine load during the runs: a load average of 30 to 49.
+
+### For the coordinator
+
+- **PASS: nothing blocks the merge.** `91b5016` (code at `b6d9272`) can go into the next merge train. This commit adds only this section.
+- **Finding 1 goes to `docs/KNOWN_ISSUES.md`,** with the entry above.
+  - The suggested change is the five-line test edit above.
+  - F0 to F2 show it passes on the head and fails on E1 and R1-screen.
+  - The patched file passes Prettier, ESLint and the typecheck.
+- **Clean-up:** I deleted none of my scratch outputs. Under `/home/kav1nraavii/.gemini/antigravity-cli/brain/f85dfcb7-1b11-485a-bf38-89de27da1116/scratch/`:
+  - `head-16c9787` and `base-3a7b639` are registered git worktrees, with hard-linked `node_modules` plus `dist` and `dist-e2e`. Remove them with `git worktree remove`.
+  - `dist-e2e-probe-centre` is re-check 2's T3 build.
+  - The scripts and logs are the `rc3-*` and `rc4-*` files.

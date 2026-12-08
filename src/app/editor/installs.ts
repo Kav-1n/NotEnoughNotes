@@ -29,6 +29,7 @@ import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 import { RadialOverlay, ToolsUiOverlay } from './tools';
+import { LASER_ID, PresentOverlay, createLaserTool } from './present';
 
 export function installEditor(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -139,6 +140,12 @@ export function installEditor(services: AppServices): () => void {
   // endregion B8
   // region B10
   // endregion B10
+  // region B14p
+  cleanups.push(services.tools.register(LASER_ID, createLaserTool));
+  cleanups.push(
+    registerSlotFill('editor.overlay', { id: 'b14p.present', Component: PresentOverlay }),
+  );
+  // endregion B14p
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();
   };

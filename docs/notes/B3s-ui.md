@@ -328,8 +328,10 @@ Portrait: More fits above the bar with no scroll.
     announce its value live.
 13. The vertex node `<title>` (`selection.nodeLabel`) sits in the aria-hidden overlay layer, so it is not exposed.
     Keyboard vertex editing is deferred to Q2 (ruling 7).
-14. No host renders `editor.toolOptionsPanel` yet, so the lasso panel is reachable only in tests. The Study Tape row
-    is deferred; the lasso toolbar dot is B3's.
+14. ~~No host renders `editor.toolOptionsPanel` yet, so the lasso panel is reachable only in tests. The Study Tape row
+    is deferred; the lasso toolbar dot is B3's.~~ Closed: B3's `ToolOptionsPopover` renders the slot, and
+    `e2e/b3s-lasso-options.spec.ts` (commit `47f901a`, note `docs/notes/B3s-lasso-e2e.md`) opens the lasso options
+    from the toolbar. The Study Tape row stays deferred.
 15. Share as image (`selection.shareImage`) and Convert (`selection.convertToText`) are not registered on this
     branch, so their rows and buttons do not show. The UI renders them once their owners register them.
 
