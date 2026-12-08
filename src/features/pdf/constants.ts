@@ -54,9 +54,3 @@ export const WINDOW_THROTTLE_MS = 100;
 export const PDF_TEXT_KIND = 'pdfText';
 /** Broadcast channel B7 posts `{ type: 'pdfText', blobHash, pageIndex }` on after each commit (R3). */
 export const DERIVED_CHANNEL = 'nen-derived';
-
-/**
- * Longest side of a PDF page-1 template raster. Restates B4's `MAX_CUSTOM_TEMPLATE_DIM_PX`.
- * TODO(R5a): import it from `@/features/templates` once B4-fix2 exports it.
- */
-export const TEMPLATE_MAX_DIM_PX = 4096;

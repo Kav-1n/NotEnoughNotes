@@ -35,7 +35,12 @@ import { bindThemeToDocument, themeStore } from './theme';
 import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
-import { importPdfNotebooks, installPdfBoot, PdfHost } from '@/features/pdf/boot'; // B7
+import {
+  createInstallsLease,
+  importPdfNotebooks,
+  installPdfBoot,
+  PdfHost,
+} from '@/features/pdf/boot'; // B7
 import { ExportHost, exportLibraryNotebooks, installExportBoot } from '@/features/export/boot'; // B7
 import { registerLibraryExportAction, registerLibraryImportAction } from './library/extensions'; // B7
 import { registerSlotFill } from './slots'; // B7
@@ -123,6 +128,12 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B7
   // PDF import, text job and host (items 1, 2, 5) and the export sheet, worker and host (items 9 to 11). `services`
   // exists from step 7: the late closures throw a ReferenceError until then, and both boots wait for it.
+  const loadEditorInstalls = async (): Promise<() => void> => {
+    const { installEditor } = await import('@/app/editor/installs');
+    return installEditor(services);
+  };
+  // R5b: B4's PDF page thumbnails and covers hold the installs (the 'pdf' background) through a lingering lease.
+  const holdPdfThumbnailInstalls = createInstallsLease(loadEditorInstalls);
   cleanups.push(
     installPdfBoot({
       createPdfWorker: () =>
@@ -136,10 +147,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
       createWorker: () =>
         new Worker(new URL('../workers/export.ts', import.meta.url), { type: 'module' }),
       services: () => services,
-      loadEditorInstalls: async () => {
-        const { installEditor } = await import('@/app/editor/installs');
-        return installEditor(services);
-      },
+      loadEditorInstalls,
     }),
     registerLibraryImportAction('pdf', async ({ services: current, router, folderId }) => {
       await importPdfNotebooks(current, {
@@ -187,6 +195,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         new Worker(new URL('../workers/thumbs.ts', import.meta.url), { type: 'module' }),
       registerLibraryTemplates,
       registerThumbnailProvider: () => registerThumbnailProvider(LibraryCoverThumbnailFill),
+      holdEditorInstalls: holdPdfThumbnailInstalls, // B7 (R5b)
     }),
   );
   // endregion B4

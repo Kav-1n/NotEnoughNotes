@@ -610,6 +610,9 @@ export function PageNavigator({
   const readOnly = statusSnap.readOnly;
   const hasPageClear = actionsCount >= 0 && ctx.actions.get('page.clear') !== undefined;
   const hasExportPages = actionsCount >= 0 && ctx.actions.get('export.pages') !== undefined;
+  // B7 (R5c): the "Insert PDF…" row shows while B7's `pdf.insertPages` is registered and enabled.
+  const insertPdfAction = actionsCount >= 0 ? ctx.actions.get('pdf.insertPages') : undefined;
+  const canInsertPdf = insertPdfAction?.enabled({ screen: 'editor', source: 'menu' }) === true;
 
   const tabOptions: SegmentedOption<NavigatorTab>[] = [
     { value: 'pages', label: t('pages.tabPages') },
@@ -709,6 +712,24 @@ export function PageNavigator({
                 );
               },
             },
+            // B7 (R5c): imports a PDF's pages after this page.
+            ...(canInsertPdf
+              ? [
+                  {
+                    id: 'insert-pdf',
+                    label: t('pages.insertPdf'),
+                    icon: 'file-text' as const,
+                    disabled: readOnly,
+                    onSelect: () => {
+                      void ctx.actions.invoke(
+                        'pdf.insertPages',
+                        { screen: 'editor', source: 'menu' },
+                        { afterPageId: menuState.page.id },
+                      );
+                    },
+                  },
+                ]
+              : []),
             {
               id: 'duplicate',
               label: t('pages.duplicatePage'),

@@ -16,6 +16,7 @@ import type { PdfTextJob } from './text';
 
 export { PdfHost } from './ui/PdfHost';
 export type { PdfLibraryDeps } from './import';
+export { createInstallsLease } from './installsLease';
 
 /** After the first idle moment, the library text scan waits this long so first paint and first strokes come first. */
 export const TEXT_SCAN_DELAY_MS = 5000;

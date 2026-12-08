@@ -459,4 +459,65 @@ describe('[PAGE-1][PAGE-2][PAGE-3] Pages UI components', () => {
       await h.dispose();
     }
   });
+
+  // B7 (R5c): the per-page "Insert PDF…" row follows B7's `pdf.insertPages` action.
+  it('shows Insert PDF… while pdf.insertPages is registered and enabled, and runs it with afterPageId', async () => {
+    const h = await setupUiHarness();
+    try {
+      const ctrl = templatesControllerOf(h.engine);
+      if (!ctrl) throw new Error('expected templates controller');
+      ctrl.setNavigatorOpen(true);
+      render(
+        <PagesOverlay
+          engine={h.engine}
+          notebookId={h.notebookId}
+          widthClass="expanded"
+          hand="right"
+        />,
+      );
+      const openPageMenu = (): void => {
+        fireEvent.click(screen.getByRole('button', { name: 'Actions for page 1' }));
+      };
+
+      // Not registered: no row.
+      openPageMenu();
+      expect(screen.getByRole('menuitem', { name: 'Insert page after' })).toBeTruthy();
+      expect(screen.queryByRole('menuitem', { name: 'Insert PDF…' })).toBeNull();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+      // Registered but disabled: still no row.
+      let enabled = false;
+      const run = vi.fn();
+      const unregister = h.ctx.actions.register<{ readonly afterPageId?: string } | undefined>({
+        id: 'pdf.insertPages',
+        title: 'Insert PDF…',
+        group: 'pages',
+        enabled: () => enabled,
+        run,
+      });
+      openPageMenu();
+      expect(screen.queryByRole('menuitem', { name: 'Insert PDF…' })).toBeNull();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+      // Enabled: the row sits right after "Insert page after" and runs with this page as `afterPageId`.
+      enabled = true;
+      h.ctx.actions.changed();
+      openPageMenu();
+      const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
+      const after = items.findIndex((label) => label.includes('Insert page after'));
+      expect(items[after + 1]).toContain('Insert PDF…');
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Insert PDF…' }));
+      await waitFor(() => {
+        expect(run).toHaveBeenCalledTimes(1);
+      });
+      expect(run.mock.calls[0]?.[1]).toEqual({ afterPageId: h.p1.id });
+
+      // Unregistered: gone again.
+      unregister();
+      openPageMenu();
+      expect(screen.queryByRole('menuitem', { name: 'Insert PDF…' })).toBeNull();
+    } finally {
+      await h.dispose();
+    }
+  });
 });
