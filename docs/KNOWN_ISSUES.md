@@ -199,6 +199,12 @@ the coordinator moves them to **Resolved**.
   one at a time as .nen files or turn on sync. Bigger backups need a streaming ZIP writer (follow-up).
 - (B11v) A backup's `prefs.ybin` (this device's preferences) is exported but never imported (V7): Import adds the
   notebooks only and keeps the preferences of the device that imports.
+- (B11v) Importing the same backup again, or re-running an import that was cancelled or failed part-way, adds new
+  copies of the notebooks that had already come in, with new ids, as Duplicate does (V13; PRD `SYNC-5` forbids only
+  duplicate ids). An interrupted import shows only complete notebooks: one cut off after its `nb:` write stays hidden
+  until the ADR-0003 §10 orphan rule re-links it, its loose page docs are left to local GC, and the backup's tags,
+  folders and smart views stay merged (the backup file still holds everything). Follow-up: skip notebooks already
+  imported from the same backup.
 - (B11v, B13) No E2E reaches the Settings backup card (`VersionsAndBackupSettingsSection`) yet: nothing routes to
   `SyncSettingsSection` until B13 adds `#/settings/sync`. jsdom covers the card in all three sync states; whichever of
   B13 and B11v merges second adds its axe pass and Export and Import clicks to `e2e/b11v-versions-backup.spec.ts`.
