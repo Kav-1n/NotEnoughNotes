@@ -729,6 +729,58 @@ test.describe('[PDF-1] header CSP', () => {
     expect(routed.some((entry) => entry.startsWith('document '))).toBe(true);
     expect(errorGuard.cspViolations()).toEqual([]);
   });
+
+  test('[PDF-1] an embedded-font PDF renders and yields its text under the header CSP', async ({
+    page,
+    errorGuard,
+  }, testInfo) => {
+    onlyOn(testInfo, WITH_WEBKIT);
+    const extra = HTTP_SECURITY_HEADERS.map((line) => {
+      const colon = line.indexOf(':');
+      return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()] as const;
+    });
+    const routed: string[] = [];
+    await page.route('**/*', async (route) => {
+      const response = await route.fetch();
+      const headers: Record<string, string> = {};
+      for (const [name, value] of Object.entries(response.headers())) {
+        if (name === 'content-encoding' || name === 'content-length') continue;
+        headers[name] = value;
+      }
+      for (const [name, value] of extra) headers[name] = value;
+      routed.push(new URL(route.request().url()).pathname);
+      await route.fulfill({ response, headers });
+    });
+
+    // fonts.pdf carries an embedded Inter subset: pdf.js must load it as a FontFace under the policy.
+    await openLibrary(page);
+    await listenDerived(page);
+    await importPdfFromLibrary(page, 'fonts.pdf');
+    const notebookId = await waitForImportedEditor(page);
+    const { pageIds } = await waitForPages(page, notebookId, 1);
+    await expect(page.getByTestId('pdf-host-pills')).toHaveCount(0, { timeout: 60_000 });
+    await expect.poll(() => darkPixelBox(page), { timeout: 30_000 }).not.toBeNull();
+    await expect.poll(() => derivedPdfTextPages(page), { timeout: 30_000 }).toContain(0);
+    expect(normalised(await persistedText(page))).toContain(
+      'Searchable text under the header policy',
+    );
+    const p1 = nth(pageIds, 0);
+    await penPath(page, [
+      await pagePoint(page, p1, P1, 330, 240),
+      await pagePoint(page, p1, P1, 450, 250),
+    ]);
+    await expect.poll(() => strokeCount(page)).toBe(1);
+    await openExportSheet(page);
+    await prepareExport(page);
+
+    // The policy reached both worker scripts: pdf.js's and the export writer's.
+    process.stdout.write(
+      `[B7] CSP fonts routed (${testInfo.project.name}): ${routed.join(' | ')}\n`,
+    );
+    expect(routed.some((path) => /\/assets\/pdf\.worker[^/]*\.m?js$/u.test(path))).toBe(true);
+    expect(routed.some((path) => /\/assets\/export-[^/]*\.js$/u.test(path))).toBe(true);
+    expect(errorGuard.cspViolations()).toEqual([]);
+  });
 });
 
 test.describe('[PDF-2] export', () => {
