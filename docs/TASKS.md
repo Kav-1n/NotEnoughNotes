@@ -39,6 +39,7 @@ Every feature task follows `docs/task-specs/_build-common.md` and `docs/task-spe
 | D2 | IA + 12 screen specs + HTML mockups + 42 verified shots | gemini-4-neon-xhigh | ctx_eeae35e9fb45 | done (proposals 1–7 accepted, 8 → H1) |
 | D3 | Design review (other family) | claude-sonnet-5-5-high | ctx_e4e89ed20768 | done (FIX NEEDED, 7.5/10: 0 blocker, 12 major, 16 minor, 8 nit → D2f); re-check ctx_004fc18a7328: FIX NEEDED (small), 8.2/10, `docs/notes/D3-recheck.md` |
 | D2f | Design fixes from D3 (sync vocabulary = ADR-0004 §14, missing states, a11y/ARIA, contrast, compact chrome, copy, stricter shoot gate) | gemini-4-neon-high | ctx_4888cf24ad00 → round 2 ctx_8b47f83b2499 (worktree `d2f-design-fixes`) | **done**: round 1 f75028f, round 2 294a69a (`toolbar-rows.json` binding; gates: contrast 294/294, shoot 76 + 7 WebKit, axe 136/136, layout 2,025/2,025); merged 6bb9d27 |
+| D4 | UI refresh directions (owner, 2026-12-08 02:34 UTC): 2 or 3 Screenrove-inspired directions as token and component deltas with before and after shots of the library, editor, tool options and one sheet; throwaway branch `Kav-1n/ui-directions` (from `Kav-1n/b3-tools` 1777b20, port 5903), never merged; apply the pick after feature-complete, before V1 Phase B baselines | gemini-4-neon | ctx_2fd9c828fa20 | phase A running (before shots, inventory); phase B waits for the Screenrove MCP server set up by the fitnessAppAttempt coordinator |
 
 ## Phase 4 — Build
 | ID | Wave | Title | Author model | Reviewer | Dispatch | Status |
