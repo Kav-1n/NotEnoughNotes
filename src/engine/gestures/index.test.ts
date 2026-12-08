@@ -421,7 +421,7 @@ function hold(d: Driver, fingers: 2 | 3): void {
 
 const GESTURE_CTX = { screen: 'editor', source: 'gesture' } as const;
 
-describe('installGestures: recognised gestures run their actions (J8, J10)', () => {
+describe('[GEST-1][HIST-1] installGestures: recognised gestures run their actions (J8, J10)', () => {
   it('a 2-finger tap undoes and a 3-finger tap redoes at the centroid, each reported once', () => {
     const r = rig();
     const d = r.driver();
@@ -554,7 +554,7 @@ describe('installGestures: recognised gestures run their actions (J8, J10)', () 
   });
 });
 
-describe('installGestures: empty-canvas double tap (J11)', () => {
+describe('[GEST-1] installGestures: empty-canvas double tap (J11)', () => {
   /** Two taps 150 ms apart; the first one selects when its arrival window closes. */
   function doubleTap(d: Driver, start: number, point: Point = { x: 300, y: 300 }): void {
     d.tap(1, point.x, point.y, at(start));
@@ -627,7 +627,7 @@ describe('installGestures: empty-canvas double tap (J11)', () => {
   });
 });
 
-describe('installGestures: fast pinch to fit width (pinch.snapFit)', () => {
+describe('[GEST-1] installGestures: fast pinch to fit width (pinch.snapFit)', () => {
   /** A closing pinch (fast when the lift comes right after the last move). */
   function pinch(d: Driver, liftAt: number): void {
     d.down(1, 100, 100, at(0));
@@ -660,7 +660,7 @@ describe('installGestures: fast pinch to fit width (pinch.snapFit)', () => {
   });
 });
 
-describe('installGestures: canvas text boxes', () => {
+describe('[GEST-1][TXT-1] installGestures: canvas text boxes', () => {
   it('[GEST-1][TXT-1] a tap owner registered on the overlay takes the 1-finger tap from its raw down', () => {
     const r = rig();
     let armed = true;
@@ -713,7 +713,7 @@ describe('installGestures: canvas text boxes', () => {
   });
 });
 
-describe('installGestures: camera claims reach the palm shield (ADR-0006 §2 rule 4, E3)', () => {
+describe('[GEST-1] installGestures: camera claims reach the palm shield (ADR-0006 §2 rule 4, E3)', () => {
   it('a pen landing within penArrivalMs of a 1-finger scroll rolls the camera back to where it began', () => {
     const r = rig({ palm: { grazingMs: 0 } });
     const before = r.cam();
@@ -762,7 +762,7 @@ describe('installGestures: camera claims reach the palm shield (ADR-0006 §2 rul
   });
 });
 
-describe('installGestures: gesture events (J8)', () => {
+describe('[GEST-1][GEST-3] installGestures: gesture events (J8)', () => {
   it.each([
     ['ballpoint', true],
     ['highlighter', true],
@@ -806,7 +806,7 @@ describe('installGestures: gesture events (J8)', () => {
   });
 });
 
-describe('installGestures: live device settings', () => {
+describe('[GEST-1] installGestures: live device settings', () => {
   it('applies palm settings at once, clamped to their ranges', () => {
     const r = rig();
     expect(r.touch('down', 1, { x: 300, y: 300 }, at(0), 40)).not.toBe('reject');
@@ -830,7 +830,7 @@ describe('installGestures: live device settings', () => {
   });
 });
 
-describe('installGestures: view.panHold (ADR-0006 §5)', () => {
+describe('[GEST-4] installGestures: view.panHold (ADR-0006 §5)', () => {
   it('registers a display-only Space shortcut that drives the router Space pan', async () => {
     const r = rig();
     expect(r.actions.get('view.panHold')).toMatchObject({
@@ -861,7 +861,7 @@ describe('installGestures: view.panHold (ADR-0006 §5)', () => {
   });
 });
 
-describe('installGestures: Apple Pencil (ADR-0006 §4)', () => {
+describe('[GEST-2] installGestures: Apple Pencil (ADR-0006 §4)', () => {
   it('runs a double-tap at the viewport centre, then at the last pen point once the pen has been seen', () => {
     const r = rig();
     r.bridge.emitPencilTap({ preferredAction: 'switchEraser' });
@@ -887,7 +887,7 @@ describe('installGestures: Apple Pencil (ADR-0006 §4)', () => {
   });
 });
 
-describe('installGestures: destroy', () => {
+describe('[GEST-1] installGestures: destroy', () => {
   it('releases the device, prefs, view.panHold and Pencil subscriptions and the shield, once', () => {
     const r = rig();
     expect(r.deviceSubs.size).toBe(1);

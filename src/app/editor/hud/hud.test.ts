@@ -22,7 +22,7 @@ async function device(): Promise<DeviceSettingsStore> {
   return handle.services.device;
 }
 
-describe('the ?hud=1 launch flag', () => {
+describe('[INK-9] the ?hud=1 launch flag', () => {
   it.each([
     [{ hash: '#/notebook/n1?hud=1', search: '' }, true],
     [{ hash: '', search: '?hud=1' }, true],
@@ -41,7 +41,7 @@ describe('the ?hud=1 launch flag', () => {
   });
 });
 
-describe('session forces (hudParam)', () => {
+describe('[INK-9] session forces (hudParam)', () => {
   it('is forced by the launch flag or the e2e hook, and notifies only when that changes', () => {
     const listener = vi.fn();
     const off = subscribeHudForced(listener);
@@ -69,7 +69,7 @@ describe('session forces (hudParam)', () => {
   });
 });
 
-describe('toggleHud (⌥⇧⌘D)', () => {
+describe('[INK-9] toggleHud (⌥⇧⌘D)', () => {
   it('shows a hidden HUD through the device setting and hides it again', async () => {
     const store = await device();
     expect(hudVisible(store)).toBe(false);
@@ -102,7 +102,7 @@ describe('toggleHud (⌥⇧⌘D)', () => {
   });
 });
 
-describe('registerHudAction', () => {
+describe('[INK-9] registerHudAction', () => {
   it('registers ⌥⇧⌘D, reports the visible state as checked and tells subscribers about every change', async () => {
     const store = await device();
     const actions = createActionRegistry({ strict: true });

@@ -197,7 +197,7 @@ function action(
     : { kind: 'action', gesture, actionId, point, detail };
 }
 
-describe('1-finger tap (ADR-0006 §3, J11)', () => {
+describe('[GEST-1][TXT-1] 1-finger tap (ADR-0006 §3, J11)', () => {
   it('selects at the down point once the arrival window closes', () => {
     const d = driver();
     d.down(1, 100, 200, 0);
@@ -285,7 +285,7 @@ describe('1-finger tap (ADR-0006 §3, J11)', () => {
   });
 });
 
-describe('empty-canvas double tap (J11)', () => {
+describe('[GEST-1] empty-canvas double tap (J11)', () => {
   function doubleTap(over: Partial<EnvState>, gapMs: number, dx: number): Driver {
     const d = driver(over);
     d.tap(1, 100, 100, 0);
@@ -328,7 +328,7 @@ describe('empty-canvas double tap (J11)', () => {
   });
 });
 
-describe('1-finger long press', () => {
+describe('[GEST-1] 1-finger long press', () => {
   it('runs touch.longPress1 at the finger after 450 ms and ends the sequence', () => {
     const d = driver();
     d.down(1, 100, 100, 0);
@@ -380,7 +380,7 @@ describe('1-finger long press', () => {
   });
 });
 
-describe('1-finger Scroll mode', () => {
+describe('[GEST-1] 1-finger Scroll mode', () => {
   it('claims the camera past 8 pt, pans from there and flings on a fast lift', () => {
     const d = driver();
     d.down(1, 100, 100, 0);
@@ -445,7 +445,7 @@ describe('1-finger Scroll mode', () => {
   });
 });
 
-describe('1-finger Draw and Nothing modes', () => {
+describe('[GEST-1] 1-finger Draw and Nothing modes', () => {
   it('Draw on a page hands the touch to the tool at once, blurring a text box first', () => {
     const d = driver({ mode: 'draw', textEditing: true });
     d.down(1, 50, 50, 0);
@@ -612,7 +612,7 @@ describe('[GEST-1][TXT-1] a first finger whose tap another layer owns (B5 armed 
   });
 });
 
-describe('2-, 3- and 4-finger taps', () => {
+describe('[GEST-1][HIST-1] 2-, 3- and 4-finger taps', () => {
   it('a 2-finger tap undoes and a 3-finger tap redoes, at the centroid of the downs', () => {
     const two = driver();
     two.down(1, 100, 100, 0);
@@ -732,7 +732,7 @@ describe('2-, 3- and 4-finger taps', () => {
   });
 });
 
-describe('2- and 3-finger double taps', () => {
+describe('[GEST-1][HIST-1] 2- and 3-finger double taps', () => {
   function twoFingerTap(d: Driver, t: number): void {
     d.down(1, 100, 100, t);
     d.down(2, 200, 100, t + 10);
@@ -811,7 +811,7 @@ describe('2- and 3-finger double taps', () => {
   });
 });
 
-describe('2- and 3-finger hold (HIST-1)', () => {
+describe('[GEST-1][HIST-1] 2- and 3-finger hold (HIST-1)', () => {
   function hold(d: Driver, fingers = 2, t = 0): void {
     for (let i = 1; i <= fingers; i += 1) d.down(i, i * 50, 100, t + (i - 1) * 10);
   }
@@ -905,7 +905,7 @@ describe('2- and 3-finger hold (HIST-1)', () => {
   });
 });
 
-describe('2-finger pan and pinch', () => {
+describe('[GEST-1] 2-finger pan and pinch', () => {
   it('claims the camera once, pans and flings', () => {
     const d = driver();
     d.down(1, 100, 100, 0);
@@ -1011,7 +1011,7 @@ describe('2-finger pan and pinch', () => {
   });
 });
 
-describe('pen down (ADR-0006 §1)', () => {
+describe('[GEST-1] pen down (ADR-0006 §1)', () => {
   it('releases a running scroll and drops the rest of the sequence', () => {
     const d = driver();
     d.down(1, 0, 0, 0);
@@ -1076,7 +1076,7 @@ describe('pen down (ADR-0006 §1)', () => {
   });
 });
 
-describe('deadlines and the router timer', () => {
+describe('[GEST-1] deadlines and the router timer', () => {
   it('a late timer still runs the deadlines, in order, before the next input', () => {
     const d = driver();
     d.autoTick = false;
@@ -1111,7 +1111,7 @@ describe('deadlines and the router timer', () => {
   });
 });
 
-describe('draw-mode handover window (ADR-0006 §2 rule 8)', () => {
+describe('[GEST-1] draw-mode handover window (ADR-0006 §2 rule 8)', () => {
   it.each([
     [250, 1],
     [251, 0],
@@ -1127,7 +1127,7 @@ describe('draw-mode handover window (ADR-0006 §2 rule 8)', () => {
   });
 });
 
-describe('random touch streams (fast-check)', () => {
+describe('[GEST-1] random touch streams (fast-check)', () => {
   type Op =
     | { readonly kind: 'down'; readonly id: number; readonly x: number; readonly y: number }
     | { readonly kind: 'move'; readonly id: number; readonly dx: number; readonly dy: number }

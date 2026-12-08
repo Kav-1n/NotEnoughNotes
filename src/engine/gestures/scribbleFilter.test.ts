@@ -180,7 +180,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('fixtures', () => {
+describe('[INK-6] fixtures', () => {
   it('the zigzag is a scribble that targets the word; the word is not a scribble', () => {
     const s = scribble();
     expect(isScribbleStroke(s)).toBe(true);
@@ -193,7 +193,7 @@ describe('fixtures', () => {
   });
 });
 
-describe('scribble filter', () => {
+describe('[INK-6][HIST-1] scribble filter', () => {
   it('registers as "scribble" with the INPUT_CONFIG thresholds (equal to ink SCRIBBLE_CONFIG)', () => {
     expect(SCRIBBLE_FILTER_ID).toBe('scribble');
     expect(SCRIBBLE_FILTER_CONFIG).toEqual(SCRIBBLE_CONFIG);
@@ -306,7 +306,7 @@ describe('scribble filter', () => {
   });
 });
 
-describe('scribble fade', () => {
+describe('[INK-6] scribble fade', () => {
   it('draws the erased outlines under the camera transform for exactly scribbleFadeMs (149 ms stays, 150 ms goes)', () => {
     const h = harness({ w: word() });
     expect(INPUT_CONFIG.scribbleFadeMs.value).toBe(150);

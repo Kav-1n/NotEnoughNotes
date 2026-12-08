@@ -31,7 +31,7 @@ function deviceKey(name: (typeof PALM_CONFIG_NAMES)[number]): keyof typeof PALM_
   return `palm.${name}`;
 }
 
-describe('palm thresholds: keys.ts and config.ts', () => {
+describe('[GEST-1][GEST-3] palm thresholds: keys.ts and config.ts', () => {
   // B12 Tests: "keys.ts vs config.ts equality for all 8 palm.* keys". The engine may not import app code, so this
   // check lives on the app side, where both modules are visible.
   it.each(PALM_CONFIG_NAMES.map((name) => [name]))(
@@ -64,7 +64,7 @@ describe('palm thresholds: keys.ts and config.ts', () => {
   );
 });
 
-describe('synced delay sliders', () => {
+describe('[GEST-3] synced delay sliders', () => {
   it.each([
     ['hold.delayMs', HOLD_DELAY_RANGE],
     ['snap.delayMs', SNAP_DELAY_RANGE],
@@ -77,7 +77,7 @@ describe('synced delay sliders', () => {
   });
 });
 
-describe('resetGestureDefaults on createTestServices()', () => {
+describe('[GEST-3] resetGestureDefaults on createTestServices()', () => {
   it('restores the synced gestures and Pencil choices and the 8 palm thresholds, and keeps the other choices', async () => {
     handle = await createTestServices();
     const { prefs, device } = handle.services;

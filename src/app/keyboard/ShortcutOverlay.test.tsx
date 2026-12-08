@@ -48,7 +48,7 @@ function dialog(): HTMLElement {
   return screen.getByRole('dialog', { name: t('shortcuts.title') });
 }
 
-describe('ShortcutOverlay', () => {
+describe('[GEST-4] ShortcutOverlay', () => {
   it('is a modal dialog named by its title, on the overlay stack, with focus on the selected tab', async () => {
     openShortcutOverlay();
     await renderWith();
@@ -179,7 +179,7 @@ describe('ShortcutOverlay', () => {
   });
 });
 
-describe('ShortcutOverlayHost', () => {
+describe('[GEST-4] ShortcutOverlayHost', () => {
   it('loads the overlay only while open and returns focus to the invoker when it closes', async () => {
     await renderWith(
       <>
@@ -205,7 +205,7 @@ describe('ShortcutOverlayHost', () => {
   });
 });
 
-describe('splitColumns', () => {
+describe('[GEST-4] splitColumns', () => {
   const section = (rows: number): { rows: number[] } => ({
     rows: Array.from({ length: rows }, (_, i) => i),
   });

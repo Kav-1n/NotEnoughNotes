@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ariaKeyShortcuts, type Shortcut } from '@/engine/actions';
 import { formatShortcut } from './format';
 
-describe('formatShortcut', () => {
+describe('[GEST-4] formatShortcut', () => {
   it.each([
     [{ key: 'z', mod: true, shift: true }, '⇧⌘Z', 'Ctrl+Shift+Z'],
     [{ key: 'd', mod: true, shift: true, alt: true }, '⌥⇧⌘D', 'Ctrl+Alt+Shift+D'],

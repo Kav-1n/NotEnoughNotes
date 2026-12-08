@@ -46,7 +46,7 @@ async function mount(): Promise<{
   return { handle, keymap };
 }
 
-describe('installAppKeyboard, loaded by createLazyKeymap', () => {
+describe('[GEST-4] installAppKeyboard, loaded by createLazyKeymap', () => {
   it('opens the shortcuts overlay on the first ⌘/, the press that starts the import', async () => {
     const { handle, keymap } = await mount();
     const { actions } = handle.services;

@@ -48,7 +48,7 @@ function settings(patch: Partial<GestureSettings>): GestureSettings {
   return { ...DEFAULT_GESTURES, ...patch };
 }
 
-describe('resolveGestureAction', () => {
+describe('[GEST-3] resolveGestureAction', () => {
   it('maps none to null and keeps a registered id', () => {
     const actions = registry('history.undo', 'view.focusToggle');
     expect(
@@ -83,7 +83,7 @@ describe('resolveGestureAction', () => {
   });
 });
 
-describe('readPencilPrefs', () => {
+describe('[GEST-2][GEST-3] readPencilPrefs', () => {
   it.each([undefined, null, 42, 'eraserToggle', ['off', 'off']])(
     'reads %o as the defaults',
     (raw) => {
@@ -106,7 +106,7 @@ describe('readPencilPrefs', () => {
   });
 });
 
-describe('gesture prefs on createTestServices()', () => {
+describe('[GEST-3] gesture prefs on createTestServices()', () => {
   it.each([
     [399, 600],
     [400, 400],

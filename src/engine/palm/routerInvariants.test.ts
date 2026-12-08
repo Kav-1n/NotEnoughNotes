@@ -587,7 +587,7 @@ function make(options: WorldOptions): World {
 // Ruling 17: a 1-finger Draw claim
 // ---------------------------------------------------------------------------------------------------------------
 
-describe('a 1-finger draw claim (B1b-fix ruling 17)', () => {
+describe('[GEST-1] a 1-finger draw claim (B1b-fix ruling 17)', () => {
   it('starts the stroke after the grazing buffer and feeds the down sample as its first move', () => {
     const w = make({ mode: 'draw', standalone: true, claimLeft: false });
     w.apply({ dt: 0, op: { kind: 'touchDown', finger: 1, x: 300, y: 320, size: 8 } });
@@ -833,7 +833,7 @@ const stepArb: fc.Arbitrary<Step> = fc.record({
   op: opArb,
 });
 
-describe('random pen, finger and palm interleavings (fast-check)', () => {
+describe('[GEST-1] random pen, finger and palm interleavings (fast-check)', () => {
   it('keep E2, E3 and E4 in every 1-finger mode, standalone or in a Safari tab, with and without claims', () => {
     /** How often each ending happened over all runs, so the property is never vacuous. */
     const seen = new Map<string, number>();

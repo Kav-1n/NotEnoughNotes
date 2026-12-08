@@ -49,7 +49,7 @@ function setup() {
   return { actions, library, toggleShortcuts, dispose };
 }
 
-describe('registerAppActions', () => {
+describe('[GEST-4] registerAppActions', () => {
   it('registers the four PRD §6.3 app actions with their chords', () => {
     const { actions } = setup();
     expect(APP_ACTION_IDS).toEqual([

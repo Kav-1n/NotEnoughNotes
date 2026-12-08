@@ -70,7 +70,7 @@ function focusToggle(checked: () => boolean): AnyAction {
   };
 }
 
-describe('watchFingerDrawTip (J14, ONB-2 fallback)', () => {
+describe('[GEST-1] watchFingerDrawTip (J14, ONB-2 fallback)', () => {
   it('offers "Draw with finger" once, after the first completed 1-finger drag with an ink tool', async () => {
     const { services } = await start();
     const { engine, emit } = gestureTopic();

@@ -18,7 +18,7 @@ function unitStep(name: InputConfigName): number {
   throw new Error(`no unit step for ${name}`);
 }
 
-describe('INPUT_CONFIG', () => {
+describe('[GEST-1][INK-6] INPUT_CONFIG', () => {
   it('is frozen, entries included', () => {
     expect(Object.isFrozen(INPUT_CONFIG)).toBe(true);
     for (const name of names) {
@@ -57,7 +57,7 @@ describe('INPUT_CONFIG', () => {
   });
 });
 
-describe('clampConfig boundaries on both sides', () => {
+describe('[GEST-1] clampConfig boundaries on both sides', () => {
   it.each(names)('%s', (name) => {
     const e = INPUT_CONFIG[name];
     expect(clampConfig(name)).toBe(e.value);
@@ -70,7 +70,7 @@ describe('clampConfig boundaries on both sides', () => {
   });
 });
 
-describe('clampConfig one unit step either side of every boundary', () => {
+describe('[GEST-1] clampConfig one unit step either side of every boundary', () => {
   it('knows the unit of every entry', () => {
     for (const name of names) expect(unitStep(name)).toBeGreaterThan(0);
   });
@@ -92,7 +92,7 @@ describe('clampConfig one unit step either side of every boundary', () => {
   });
 });
 
-describe('resolveInputConfig', () => {
+describe('[GEST-1] resolveInputConfig', () => {
   it('resolves every entry to its value without overrides, frozen', () => {
     const resolved = resolveInputConfig();
     expect(Object.isFrozen(resolved)).toBe(true);

@@ -171,7 +171,7 @@ function vzig(
   return through(keys, 40, { tool: o.tool });
 }
 
-describe('SCRIBBLE_CONFIG', () => {
+describe('[INK-6] SCRIBBLE_CONFIG', () => {
   it('holds the ADR-0006 §4 thresholds, frozen', () => {
     expect(SCRIBBLE_CONFIG).toEqual({
       minReversals: 3,
@@ -194,7 +194,7 @@ describe('SCRIBBLE_CONFIG', () => {
   });
 });
 
-describe('isScribbleStroke', () => {
+describe('[INK-6] isScribbleStroke', () => {
   const five = zigzag(5);
 
   it('accepts a zigzag from each scribble pen, never from the highlighter or tape', () => {
@@ -366,7 +366,7 @@ function curly(curl: number): StrokeData {
   return poly(pts, { times: pts.map((_, i) => i * 1.5) });
 }
 
-describe('findScribbleEraseTargets', () => {
+describe('[INK-6] findScribbleEraseTargets', () => {
   const scribble = vzig();
   /** A horizontal line at `y` across the scribble (x −10 … 58 by default). */
   const across = (y: number, x0 = -10, x1 = 58) => line([x0, y], [x1, y]);
@@ -2421,7 +2421,7 @@ function scribbleOver(rng: () => number, box: Rect, margin: number): StrokeData 
 /** Corpus runs: the seeds and how many of each scene. */
 const SEEDS = Array.from({ length: 10 }, (_, i) => INK_SEED + i * 7919);
 
-describe('scribble corpus (seeded)', () => {
+describe('[INK-6] scribble corpus (seeded)', () => {
   it('never erases while writing paragraphs (print and joined-up, crowded lines, dots, crosses, underlines)', () => {
     let shaped = 0;
     let total = 0;

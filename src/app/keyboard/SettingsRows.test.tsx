@@ -57,7 +57,7 @@ async function settle(): Promise<void> {
   });
 }
 
-describe('OneFingerDragRowGroup', () => {
+describe('[GEST-3] OneFingerDragRowGroup', () => {
   it('writes oneFingerMode and follows changes made elsewhere', async () => {
     const { services } = await renderWith(<OneFingerDragRowGroup />);
     const group = t('settings.oneFingerLabel');
@@ -93,7 +93,7 @@ describe('OneFingerDragRowGroup', () => {
   });
 });
 
-describe('PencilActionRows', () => {
+describe('[GEST-2][GEST-3] PencilActionRows', () => {
   it('writes the synced Pencil choices and shows the web note where Pencil events cannot arrive', async () => {
     const { services } = await renderWith(<PencilActionRows />);
     const doubleTap = screen.getByLabelText<HTMLSelectElement>(t('settings.pencilDoubleTapLabel'));
@@ -116,7 +116,7 @@ describe('PencilActionRows', () => {
   });
 });
 
-describe('GestureSettingsSection', () => {
+describe('[GEST-3] GestureSettingsSection', () => {
   function touchDetails(): TestPadTouchDetailsControl & { readonly on: () => boolean } {
     let on = false;
     const listeners = new Set<() => void>();

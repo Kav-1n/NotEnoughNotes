@@ -23,7 +23,7 @@ function model(): ModelContext {
   };
 }
 
-describe('createScratchNotebook', () => {
+describe('[GEST-3] createScratchNotebook', () => {
   it('seeds one page of the default template in an in-memory notebook doc', async () => {
     const ctx = model();
     const scratch = createScratchNotebook(ctx, { notebookId: 'pad', pageId: 'pad-page' });

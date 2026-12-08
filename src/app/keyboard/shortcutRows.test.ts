@@ -33,7 +33,7 @@ function action(
   };
 }
 
-describe('categoryOf', () => {
+describe('[GEST-4] categoryOf', () => {
   it('maps every action group to one of the six mockup categories', () => {
     const ids = new Set(SHORTCUT_CATEGORIES.map((category) => category.id));
     expect(SHORTCUT_CATEGORIES.map((category) => category.id)).toEqual([
@@ -57,7 +57,7 @@ describe('categoryOf', () => {
   });
 });
 
-describe('buildKeyboardSections', () => {
+describe('[GEST-4] buildKeyboardSections', () => {
   it('shows every PRD §6.3 descriptor in mockup order when no action declares a chord', () => {
     const sections = buildKeyboardSections([], apple);
     expect(sections.map((section) => section.id)).toEqual(
@@ -146,7 +146,7 @@ function rowsOf(sections: ReturnType<typeof buildTouchPencilSections>, id: 'touc
   );
 }
 
-describe('buildTouchPencilSections', () => {
+describe('[GEST-4] buildTouchPencilSections', () => {
   it('documents the default gestures, with the web Pencil note instead of double-tap and squeeze', () => {
     const sections = buildTouchPencilSections(input());
     expect(sections.map((section) => [section.id, section.title])).toEqual([

@@ -27,7 +27,7 @@ import { resetTipDispatchers } from './fingerDrawTip';
 import { HudOverlay } from './HudOverlay';
 import { clearHudForced, isHudForced, setHudForcedByHook } from './hudParam';
 
-describe('createHudMetrics', () => {
+describe('[INK-9] createHudMetrics', () => {
   it('keeps one snapshot until B1b publishes, and remembers the last stylus sample', () => {
     let now = 0;
     const diagnostics = createDiagnostics({
@@ -81,7 +81,7 @@ describe('createHudMetrics', () => {
   });
 });
 
-describe('gestureLabel', () => {
+describe('[INK-9][GEST-1] gestureLabel', () => {
   it('names a chip gesture by its Test Pad label and any other gesture by its engine kind', () => {
     expect(Object.keys(CHIP_LABEL_KEYS)).toEqual([...CHIP_KINDS]);
     for (const kind of CHIP_KINDS)
@@ -98,7 +98,7 @@ describe('gestureLabel', () => {
   });
 });
 
-describe('installHudHooks (J13)', () => {
+describe('[INK-9] installHudHooks (J13)', () => {
   afterEach(() => {
     clearHudForced();
   });
@@ -136,7 +136,7 @@ class FakePath2D {
 
 const VIEW = { left: 0, top: 0, width: 800, height: 1000 };
 
-describe('on a real engine', () => {
+describe('[INK-9] on a real engine', () => {
   let handle: TestServicesHandle;
   let container: HTMLDivElement;
   let pad: TestPadSession | null = null;

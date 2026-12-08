@@ -166,7 +166,7 @@ function setup(overrides: Partial<LazyKeymapOptions<RecordingHandler>> = {}) {
   };
 }
 
-describe('createLazyKeymap', () => {
+describe('[GEST-4] createLazyKeymap', () => {
   it('listens at once (capture-phase keys, window blur, visibility) and imports nothing yet', () => {
     const { win, doc, load } = setup();
     expect(win.listeners.map(({ type, capture }) => `${type} ${String(capture)}`)).toEqual([
@@ -483,7 +483,7 @@ describe('createLazyKeymap', () => {
   });
 });
 
-describe('whenIdle', () => {
+describe('[GEST-4] whenIdle', () => {
   it('uses requestIdleCallback with a 1 s timeout where the browser has it', () => {
     const request = vi.fn((_run: () => void, _options?: IdleRequestOptions) => 7);
     const cancel = vi.fn();
@@ -517,7 +517,7 @@ describe('whenIdle', () => {
   });
 });
 
-describe('createInertKeymap', () => {
+describe('[GEST-4] createInertKeymap', () => {
   it('has a platform, no listeners, no conflicts and Escape owners that nothing consults', () => {
     const keymap = createInertKeymap();
     expect(keymap.platform).toBe('apple');
@@ -533,7 +533,7 @@ describe('createInertKeymap', () => {
   });
 });
 
-describe('detectKeymapPlatform', () => {
+describe('[GEST-4] detectKeymapPlatform', () => {
   it.each([
     [{ platform: 'MacIntel' }, 'apple'],
     [{ platform: 'iPad' }, 'apple'],

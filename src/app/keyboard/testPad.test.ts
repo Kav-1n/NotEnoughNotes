@@ -186,7 +186,7 @@ function drag(c: Contact, start: number): void {
   fire('pointerup', { ...c, y: c.y + 120 });
 }
 
-describe('createTestPadSession on a real engine (GEST-3)', () => {
+describe('[GEST-3] createTestPadSession on a real engine', () => {
   it('mounts a scratch engine on private registries and lists the seven chips', async () => {
     const pad = open();
     const before = readwrites();

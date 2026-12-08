@@ -6,7 +6,7 @@ import { CHIP_KINDS, isChipKind, subscribeGestureEvents } from './events';
 import { pencilActionId, subscribePencil } from './pencil';
 import { PENCIL_ACTIONS, type PencilAction, type PencilPrefs } from './prefs';
 
-describe('pencilActionId', () => {
+describe('[GEST-2] pencilActionId', () => {
   it.each([
     ['switchEraser', 'tool.toggleEraser'],
     ['switchPrevious', 'tool.previous'],
@@ -42,7 +42,7 @@ describe('pencilActionId', () => {
   });
 });
 
-describe('subscribePencil', () => {
+describe('[GEST-2] subscribePencil', () => {
   function setup(prefs: PencilPrefs, lastPen: { x: number; y: number } | null = null) {
     const bridge = createFakeBridge();
     const invoke = vi.fn(() => Promise.resolve(true));
@@ -119,7 +119,7 @@ describe('subscribePencil', () => {
   });
 });
 
-describe('gesture events', () => {
+describe('[GEST-2][GEST-3] gesture events', () => {
   it('knows the seven Test Pad chips in display order', () => {
     expect(CHIP_KINDS).toEqual([
       'undo2',

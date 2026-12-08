@@ -13,7 +13,7 @@ afterEach(() => {
   resetShortcutOverlay();
 });
 
-describe('shortcut overlay state', () => {
+describe('[GEST-4] shortcut overlay state', () => {
   it('starts closed on the keyboard tab', () => {
     expect(getShortcutOverlayState()).toEqual({ open: false, tab: 'keyboard' });
   });

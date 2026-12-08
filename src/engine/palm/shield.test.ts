@@ -114,7 +114,7 @@ function liveTouch(r: ReturnType<typeof rig>, id: number, init?: { x?: number; s
   expect(r.hooks.releaseAll).toHaveBeenLastCalledWith([id]);
 }
 
-describe('palm shield: rule 1, contact size', () => {
+describe('[GEST-1] palm shield: rule 1, contact size', () => {
   it.each([
     [40, 'hold'],
     [40.01, 'reject'],
@@ -176,7 +176,7 @@ describe('palm shield: rule 1, contact size', () => {
   });
 });
 
-describe('palm shield: rule 2, pen lockout', () => {
+describe('[GEST-1] palm shield: rule 2, pen lockout', () => {
   it('rejects touches while the pen is down', () => {
     const r = rig();
     r.pen('down');
@@ -233,7 +233,7 @@ describe('palm shield: rule 2, pen lockout', () => {
   });
 });
 
-describe('palm shield: rule 3, grazing buffer', () => {
+describe('[GEST-1] palm shield: rule 3, grazing buffer', () => {
   it('holds a new touch for grazingMs, then lets it through', () => {
     const r = rig();
     expect(r.touch('down', 1)).toBe('hold');
@@ -299,7 +299,7 @@ describe('palm shield: rule 3, grazing buffer', () => {
   });
 });
 
-describe('palm shield: rule 4, pen arrival', () => {
+describe('[GEST-1] palm shield: rule 4, pen arrival', () => {
   it.each([
     [749, true],
     [750, false],
@@ -451,7 +451,7 @@ describe('palm shield: rule 4, pen arrival', () => {
   });
 });
 
-describe('palm shield: rule 7, Safari-tab edge guard', () => {
+describe('[GEST-1] palm shield: rule 7, Safari-tab edge guard', () => {
   it.each([
     [24, 'reject'],
     [24.01, 'hold'],
@@ -570,7 +570,7 @@ describe('[GEST-1][TXT-1] palm shield: tap owners (B5-fix ruling 3)', () => {
   });
 });
 
-describe('palm shield lifecycle', () => {
+describe('[GEST-1] palm shield lifecycle', () => {
   it('reset forgets touches, timers and claims, and starts a lockout for a pen that was down', () => {
     const r = rig();
     liveTouch(r, 1);

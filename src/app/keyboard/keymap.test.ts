@@ -147,7 +147,7 @@ type Rig = ReturnType<typeof rig>;
 const KEYBOARD_CTX = { screen: 'editor', source: 'keyboard' } as const;
 const CMD = { metaKey: true } as const;
 
-describe('chordOf and findChordConflicts', () => {
+describe('[GEST-4] chordOf and findChordConflicts', () => {
   it.each<[Shortcut, string]>([
     [{ key: 'z', mod: true }, 'mod+z'],
     [{ key: 'Z', mod: true, shift: true }, 'mod+shift+z'],
@@ -180,7 +180,7 @@ describe('chordOf and findChordConflicts', () => {
   });
 });
 
-describe('rule 6: chords iPadOS reserves (GEST-4)', () => {
+describe('[GEST-4] rule 6: chords iPadOS reserves', () => {
   it('lists ⌘W, ⌘T, ⌘Q and ⌘H, frozen', () => {
     expect(NEVER_REGISTERED_SHORTCUTS.map(chordOf)).toEqual(['mod+w', 'mod+t', 'mod+q', 'mod+h']);
     expect(Object.isFrozen(NEVER_REGISTERED_SHORTCUTS)).toBe(true);
@@ -212,7 +212,7 @@ describe('rule 6: chords iPadOS reserves (GEST-4)', () => {
   });
 });
 
-describe('the composed registry (rule 1, GEST-4)', () => {
+describe('[GEST-4] the composed registry (rule 1)', () => {
   /** Every registration that declares shortcuts on this branch, on one registry, the way a mounted editor has them. */
   function composedRegistry(): ActionRegistry {
     const actions = createActionRegistry({ strict: true });
@@ -300,7 +300,7 @@ describe('the composed registry (rule 1, GEST-4)', () => {
   });
 });
 
-describe('matching', () => {
+describe('[GEST-4] matching', () => {
   function addHistory(r: Rig): void {
     r.add('history.undo', [{ key: 'z', mod: true }], { group: 'history', inEditable: true });
     r.add('history.redo', [{ key: 'z', mod: true, shift: true }], {
@@ -445,7 +445,7 @@ describe('matching', () => {
   });
 });
 
-describe('rule 1: one action per chord', () => {
+describe('[GEST-4] rule 1: one action per chord', () => {
   it('reports a duplicate once naming both ids, and the first registered action wins', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const r = rig({ reportConflicts: true });
@@ -483,7 +483,7 @@ describe('rule 1: one action per chord', () => {
   });
 });
 
-describe('rule 2: a disabled match', () => {
+describe('[GEST-4] rule 2: a disabled match', () => {
   it('does nothing: no preventDefault and no fall-through to another action declaring the chord', () => {
     const r = rig({ reportConflicts: false });
     r.add('first', [{ key: 'k', mod: true }]);
@@ -507,7 +507,7 @@ describe('rule 2: a disabled match', () => {
   });
 });
 
-describe('rule 3: editables, IME composition and open overlays', () => {
+describe('[GEST-4] rule 3: editables, IME composition and open overlays', () => {
   function editableRig(): Rig {
     const r = rig();
     r.add('history.undo', [{ key: 'z', mod: true }], { group: 'history', inEditable: true });
@@ -587,7 +587,7 @@ describe('rule 3: editables, IME composition and open overlays', () => {
   });
 });
 
-describe('isNativeTextField and isEditableElement', () => {
+describe('[GEST-4] isNativeTextField and isEditableElement', () => {
   it.each([
     ['input', {}, true, true],
     ['input', { type: 'email' }, true, true],
@@ -624,7 +624,7 @@ describe('isNativeTextField and isEditableElement', () => {
   });
 });
 
-describe('rule 4: bare navigation keys in composite widgets and form controls', () => {
+describe('[GEST-4] rule 4: bare navigation keys in composite widgets and form controls', () => {
   function pagesRig(): Rig {
     const r = rig();
     r.add('page.next', [{ key: 'PageDown' }, { key: 'ArrowDown', alt: true }], { group: 'pages' });
@@ -664,7 +664,7 @@ describe('rule 4: bare navigation keys in composite widgets and form controls', 
   });
 });
 
-describe('rule 5: displayOnly actions and the Space hold (view.panHold)', () => {
+describe('[GEST-4] rule 5: displayOnly actions and the Space hold (view.panHold)', () => {
   function panRig(): Rig {
     const r = rig();
     r.add('view.panHold', [{ key: ' ' }], { group: 'view', displayOnly: true });
@@ -774,7 +774,7 @@ describe('rule 5: displayOnly actions and the Space hold (view.panHold)', () => 
   });
 });
 
-describe('rule 7: the Escape chain', () => {
+describe('[GEST-4] rule 7: the Escape chain', () => {
   const STEPS = [...ESCAPE_CHAIN, 'view.focusToggle'] as const;
 
   function escapeRig() {
@@ -901,7 +901,7 @@ describe('rule 7: the Escape chain', () => {
   });
 });
 
-describe('rule 8: clipboard chords', () => {
+describe('[GEST-4] rule 8: clipboard chords', () => {
   function clipboardRig(extra: Partial<Action<unknown>> = {}): Rig {
     const r = rig();
     r.add('edit.copy', [{ key: 'c', mod: true }], extra);
