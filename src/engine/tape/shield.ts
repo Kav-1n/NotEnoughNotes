@@ -52,12 +52,7 @@ interface RecordedStrip {
  * Bottom-first z-order comparator matching `compareZ` (`src/engine/spatial/strokeIndex.ts:65-71`):
  * `createdAt.ms`, then `createdAt.counter`, then lexicographical `id`.
  */
-export function compareStrokeOrder(
-  aId: string,
-  a: StrokeData,
-  bId: string,
-  b: StrokeData,
-): number {
+export function compareStrokeOrder(aId: string, a: StrokeData, bId: string, b: StrokeData): number {
   if (a.createdAt.ms !== b.createdAt.ms) return a.createdAt.ms - b.createdAt.ms;
   if (a.createdAt.counter !== b.createdAt.counter) {
     return a.createdAt.counter - b.createdAt.counter;
@@ -65,11 +60,7 @@ export function compareStrokeOrder(
   return aId < bId ? -1 : aId > bId ? 1 : 0;
 }
 
-function isUnderStrip(
-  candidateId: string,
-  candidate: StrokeData,
-  strip: RecordedStrip,
-): boolean {
+function isUnderStrip(candidateId: string, candidate: StrokeData, strip: RecordedStrip): boolean {
   if (candidate.tool === TOOL.tape) return false;
   if (candidate.tool === TOOL.highlighter) return true;
   return compareStrokeOrder(candidateId, candidate, strip.id, strip.stroke) < 0;
