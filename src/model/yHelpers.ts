@@ -311,6 +311,7 @@ export function observeDocHlcFields(doc: Y.Doc, hlc: Hlc): void {
     'recordings',
     'items',
     // region B3e
+    'elements',
     // endregion B3e
   ]) {
     if (!shareKeys.includes(collectionName)) {

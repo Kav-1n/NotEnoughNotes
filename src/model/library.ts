@@ -21,6 +21,9 @@ import {
   readTrashFields,
   setMapFieldIfChanged,
   // region B3e
+  isPlainObject,
+  isYArray,
+  readPositiveFiniteNumber,
   // endregion B3e
 } from './yHelpers';
 
@@ -176,6 +179,50 @@ export interface SmartViewPatch {
 // endregion B9b
 
 // region B3e
+export const MAX_ELEMENT_NAME_LENGTH = 80;
+export const MAX_ELEMENT_STROKES = 500;
+export const MAX_ELEMENT_BYTES = 262_144;
+export const MAX_LIBRARY_ELEMENTS = 200;
+export const MAX_LIBRARY_ELEMENT_BYTES = 4_194_304;
+
+export type ElementLimitKind = 'tooLarge' | 'limitReached';
+
+export class ElementLimitError extends RangeError {
+  readonly kind: ElementLimitKind;
+
+  constructor(kind: ElementLimitKind, message: string) {
+    super(message);
+    this.name = 'ElementLimitError';
+    this.kind = kind;
+  }
+}
+
+export interface ElementBounds {
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface ElementRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly createdAt: HlcTimestamp;
+  readonly order: string;
+  readonly bounds: ElementBounds;
+  readonly strokes: readonly Uint8Array[];
+}
+
+export interface CreateElementInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly order?: string;
+  readonly bounds: ElementBounds;
+  readonly strokes: readonly Uint8Array[];
+}
+
+export interface ElementPatch {
+  readonly name?: string;
+  readonly order?: string;
+}
 // endregion B3e
 
 export interface LibraryChange {
@@ -187,6 +234,7 @@ export interface LibraryChange {
   readonly smartViews: IdDiff;
   // endregion B9b
   // region B3e
+  readonly elements: IdDiff;
   // endregion B3e
   readonly origin: OriginKind;
 }
@@ -255,6 +303,14 @@ export interface LibrarySmartViewsApi {
 // endregion B9b
 
 // region B3e
+export interface LibraryElementsApi {
+  get(id: string): ElementRecord | null;
+  list(): ElementRecord[];
+  create(input: CreateElementInput, origin?: WriteOrigin): ElementRecord;
+  update(id: string, patch: ElementPatch, origin?: WriteOrigin): ElementRecord | null;
+  move(id: string, order: string, origin?: WriteOrigin): ElementRecord | null;
+  delete(id: string, origin?: WriteOrigin): void;
+}
 // endregion B3e
 
 export interface LibraryAccessor {
@@ -267,6 +323,7 @@ export interface LibraryAccessor {
   readonly smartViews: LibrarySmartViewsApi;
   // endregion B9b
   // region B3e
+  readonly elements: LibraryElementsApi;
   // endregion B3e
   /** Convenience alias for `notebooks.create` (including B11's `create(existingId)` orphan re-link). */
   create(input: CreateNotebookInput | string, origin?: WriteOrigin): NotebookEntry;
@@ -391,6 +448,7 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
   const smartViewsMap = doc.getMap<unknown>('smartViews');
   // endregion B9b
   // region B3e
+  const elementsMap = doc.getMap<unknown>('elements');
   // endregion B3e
 
   function ensureMetaFieldsInTx(): void {
@@ -639,6 +697,45 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
   // endregion B9b
 
   // region B3e
+  function normalizeElementName(raw: unknown): string {
+    if (typeof raw !== 'string') {
+      return 'Element';
+    }
+    const clamped = raw.trim().slice(0, MAX_ELEMENT_NAME_LENGTH).trim();
+    return clamped.length > 0 ? clamped : 'Element';
+  }
+
+  function readElementEntry(id: string, raw: unknown): ElementRecord | null {
+    if (!isYMap(raw)) {
+      return null;
+    }
+    const rawOrder = readString(raw.get('order'), 'a0');
+    const order = isValidOrderKey(rawOrder) ? rawOrder : 'a0';
+    const rawBounds = raw.get('bounds');
+    const bounds: ElementBounds = isPlainObject(rawBounds)
+      ? {
+          w: readPositiveFiniteNumber(rawBounds.w, 1),
+          h: readPositiveFiniteNumber(rawBounds.h, 1),
+        }
+      : { w: 1, h: 1 };
+    const rawStrokes = raw.get('strokes');
+    const strokes: Uint8Array[] = [];
+    if (isYArray(rawStrokes)) {
+      for (const item of rawStrokes.toArray()) {
+        if (item instanceof Uint8Array) {
+          strokes.push(item);
+        }
+      }
+    }
+    return {
+      id,
+      name: normalizeElementName(raw.get('name')),
+      createdAt: readObservedHlc(raw.get('createdAt'), ctx.hlc),
+      order,
+      bounds,
+      strokes,
+    };
+  }
   // endregion B3e
 
   function applyMarkPurgedOnMap(entryMap: Y.Map<unknown>): boolean {
@@ -1467,6 +1564,131 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
   // endregion B9b
 
   // region B3e
+  const elementsApi: LibraryElementsApi = {
+    get(id: string): ElementRecord | null {
+      return readElementEntry(id, elementsMap.get(id));
+    },
+
+    list(): ElementRecord[] {
+      const list: ElementRecord[] = [];
+      elementsMap.forEach((raw, id) => {
+        const rec = readElementEntry(id, raw);
+        if (rec !== null) {
+          list.push(rec);
+        }
+      });
+      list.sort((a, b) => compareOrderAndId(a.order, a.id, b.order, b.id));
+      return list;
+    },
+
+    create(input: CreateElementInput, origin: WriteOrigin = LOCAL_ORIGIN): ElementRecord {
+      assertWritable(ctx, DOC_ID);
+      if (
+        !Number.isFinite(input.bounds.w) ||
+        input.bounds.w <= 0 ||
+        !Number.isFinite(input.bounds.h) ||
+        input.bounds.h <= 0
+      ) {
+        throw new RangeError('Element bounds must have positive finite dimensions.');
+      }
+      if (input.strokes.length === 0) {
+        throw new RangeError('Element must contain at least one stroke.');
+      }
+      if (input.strokes.length > MAX_ELEMENT_STROKES) {
+        throw new ElementLimitError(
+          'tooLarge',
+          `Element exceeds max strokes (${MAX_ELEMENT_STROKES}).`,
+        );
+      }
+      let inputBytes = 0;
+      for (const s of input.strokes) {
+        inputBytes += s.byteLength;
+      }
+      if (inputBytes > MAX_ELEMENT_BYTES) {
+        throw new ElementLimitError('tooLarge', `Element exceeds max bytes (${MAX_ELEMENT_BYTES}).`);
+      }
+
+      const existingList = this.list();
+      if (existingList.length >= MAX_LIBRARY_ELEMENTS) {
+        throw new ElementLimitError(
+          'limitReached',
+          `Library exceeds max elements (${MAX_LIBRARY_ELEMENTS}).`,
+        );
+      }
+      let existingBytes = 0;
+      for (const el of existingList) {
+        for (const s of el.strokes) {
+          existingBytes += s.byteLength;
+        }
+      }
+      if (existingBytes + inputBytes > MAX_LIBRARY_ELEMENT_BYTES) {
+        throw new ElementLimitError(
+          'limitReached',
+          `Library elements exceed max total bytes (${MAX_LIBRARY_ELEMENT_BYTES}).`,
+        );
+      }
+
+      const id = input.id ?? ctx.ids.newId();
+      const lastOrder = existingList[existingList.length - 1]?.order ?? null;
+      const order = input.order ?? orderBetween(lastOrder, null);
+      invariant(isValidOrderKey(order), 'Invalid order key');
+
+      doc.transact(() => {
+        ensureMetaFieldsInTx();
+        const m = new Y.Map<unknown>();
+        m.set('name', normalizeElementName(input.name));
+        m.set('order', order);
+        m.set('createdAt', ctx.hlc.now());
+        m.set('bounds', { w: input.bounds.w, h: input.bounds.h });
+        const strokesArr = new Y.Array<Uint8Array>();
+        strokesArr.push(input.strokes.map((s) => new Uint8Array(s)));
+        m.set('strokes', strokesArr);
+        elementsMap.set(id, m);
+      }, origin);
+
+      const created = this.get(id);
+      invariant(created !== null, 'Created element entry must exist');
+      return created;
+    },
+
+    update(
+      id: string,
+      patch: ElementPatch,
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): ElementRecord | null {
+      assertWritable(ctx, DOC_ID);
+      const raw = elementsMap.get(id);
+      if (!isYMap(raw)) {
+        return null;
+      }
+      if (patch.order !== undefined) {
+        invariant(isValidOrderKey(patch.order), 'Invalid order key');
+      }
+      doc.transact(() => {
+        if (patch.name !== undefined) {
+          setMapFieldIfChanged(raw, 'name', normalizeElementName(patch.name));
+        }
+        if (patch.order !== undefined) {
+          setMapFieldIfChanged(raw, 'order', patch.order);
+        }
+      }, origin);
+      return this.get(id);
+    },
+
+    move(id: string, order: string, origin: WriteOrigin = LOCAL_ORIGIN): ElementRecord | null {
+      return this.update(id, { order }, origin);
+    },
+
+    delete(id: string, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      if (!elementsMap.has(id)) {
+        return;
+      }
+      doc.transact(() => {
+        elementsMap.delete(id);
+      }, origin);
+    },
+  };
   // endregion B3e
 
   function resolveTarget(
@@ -1514,6 +1736,7 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
     smartViews: smartViewsApi,
     // endregion B9b
     // region B3e
+    elements: elementsApi,
     // endregion B3e
 
     create(input: CreateNotebookInput | string, origin: WriteOrigin = LOCAL_ORIGIN): NotebookEntry {
@@ -1648,6 +1871,7 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       let prevSmartViews = collectValidKeys(smartViewsMap);
       // endregion B9b
       // region B3e
+      let prevElements = collectValidKeys(elementsMap);
       // endregion B3e
 
       const computeDiff = (
@@ -1715,6 +1939,7 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
         const svRes = computeDiff(smartViewsMap, prevSmartViews, tr);
         // endregion B9b
         // region B3e
+        const elRes = computeDiff(elementsMap, prevElements, tr);
         // endregion B3e
 
         prevNotebooks = nbRes.nextSet;
@@ -1724,6 +1949,7 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
         prevSmartViews = svRes.nextSet;
         // endregion B9b
         // region B3e
+        prevElements = elRes.nextSet;
         // endregion B3e
 
         const hasChanges =
@@ -1738,6 +1964,9 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
           tagRes.diff.updated.length > 0 ||
           tagRes.diff.removed.length > 0 ||
           // region B3e
+          elRes.diff.added.length > 0 ||
+          elRes.diff.updated.length > 0 ||
+          elRes.diff.removed.length > 0 ||
           // endregion B3e
           // region B9b
           svRes.diff.added.length > 0 ||
@@ -1758,6 +1987,7 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
           smartViews: svRes.diff,
           // endregion B9b
           // region B3e
+          elements: elRes.diff,
           // endregion B3e
           origin: ctx.origins.classify(tr.origin),
         });
