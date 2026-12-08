@@ -332,9 +332,9 @@ export function createElementsExtension(
     }
   };
   const onDrop = (ev: DragEvent): void => {
-    const elementId =
-      ev.dataTransfer?.getData(ELEMENT_DRAG_MIME) || getElementsUiState().draggingId || '';
-    if (!elementId) return;
+    const mimeId = ev.dataTransfer?.getData(ELEMENT_DRAG_MIME) ?? '';
+    const elementId = mimeId !== '' ? mimeId : (getElementsUiState().draggingId ?? '');
+    if (elementId === '') return;
     ev.preventDefault();
     ev.stopPropagation();
     setElementsDraggingId(null);
