@@ -15,7 +15,7 @@ import {
   type FakeUiSync,
 } from '@/test/syncHandle';
 import { getLiveRegionSnapshot, resetLiveRegion } from '@/ui/a11y';
-import { OverlayHost, resetOverlayStack } from '@/ui/overlays';
+import { OverlayHost, registerOverlay, resetOverlayStack } from '@/ui/overlays';
 import { t } from '@/ui/strings';
 import {
   registerSyncSettingsLink,
@@ -331,6 +331,73 @@ describe('sync slot fills', () => {
     expect(sidebarRow.getAttribute('data-sync-presentation')).toBe('moreRow');
     fireEvent.click(sidebarRow);
     expect(syncOverlayStore.getState().popover?.source).toBe('library');
+  });
+
+  describe("rows in B9's overlay drawer", () => {
+    function Drawer(): JSX.Element {
+      return (
+        <>
+          <div data-testid="toolbar">
+            <Slot name="library.sync" presentation="chipFull" />
+          </div>
+          <div data-testid="pinned">
+            <Slot name="library.sync" presentation="sidebarRow" />
+          </div>
+          <div data-testid="drawer" role="dialog" aria-modal="true">
+            <Slot name="library.sync" presentation="sidebarRow" />
+          </div>
+          <Slot name="app.overlay" />
+        </>
+      );
+    }
+
+    function openDrawer(): ReturnType<typeof vi.fn> {
+      const close = vi.fn();
+      registerOverlay({ id: 'library-drawer', onClose: close, returnFocusTo: null });
+      return close;
+    }
+
+    it('close the drawer before Turn on sync opens the connect sheet', () => {
+      install({ auth: SIGNED_OUT });
+      const closeDrawer = openDrawer();
+      render(<Drawer />);
+      fireEvent.click(within(surface('drawer')).getByRole('button', { name: t('sync.turnOn') }));
+      expect(closeDrawer).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('dialog', { name: t('sync.connectTitle') })).toBeTruthy();
+    });
+
+    it('close the drawer and point the popover at the header control; the pinned row closes nothing', () => {
+      install();
+      const closeDrawer = openDrawer();
+      render(<Drawer />);
+      const header = within(surface('toolbar')).getByRole('button');
+      const rect = { left: 600, top: 20, right: 720, bottom: 64, width: 120, height: 44 };
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({
+        ...rect,
+        x: rect.left,
+        y: rect.top,
+        toJSON: () => rect,
+      });
+
+      fireEvent.click(within(surface('pinned')).getByRole('button'));
+      expect(closeDrawer).not.toHaveBeenCalled();
+      expect(syncOverlayStore.getState().popover?.anchorRect).not.toEqual(rect);
+
+      act(() => {
+        resetSyncOverlays();
+      });
+      fireEvent.click(within(surface('drawer')).getByRole('button'));
+      expect(closeDrawer).toHaveBeenCalledTimes(1);
+      expect(syncOverlayStore.getState().popover).toEqual({ source: 'library', anchorRect: rect });
+    });
+
+    it('centre the popover when the header shows the Reconnect chip instead', () => {
+      install({ auth: RECONNECT });
+      openDrawer();
+      render(<Drawer />);
+      fireEvent.click(within(surface('drawer')).getByRole('button'));
+      expect(syncOverlayStore.getState().popover).toEqual({ source: 'library', anchorRect: null });
+    });
   });
 
   it('keeps the More row in every state but off', () => {
