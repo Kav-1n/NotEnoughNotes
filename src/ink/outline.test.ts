@@ -98,9 +98,12 @@ describe('outline invariants (ADR-0007 §4)', () => {
     }
   }
 
+  // About one stroke in five is a pencil (B1p) whose random segments, up to 20,000 pt long, hold
+  // tens of thousands of grain holes: about 4 s for the 300 runs without coverage on the build
+  // server, several times that with coverage under load.
   it('[ADR-0007] no NaN or infinity; outline ⊆ strokeBounds; spine ⊆ raw bounds (arbitrary strokes)', () => {
     fc.assert(fc.property(strokeArb, checkInvariants), RUNS);
-  });
+  }, 120_000);
 
   it('[ADR-0007] the same for builder strokes with duplicates, zero pressure and extreme angles', () => {
     fc.assert(fc.property(builtArb, checkInvariants), RUNS);
@@ -163,10 +166,14 @@ describe('golden outlines (algorithmVersion 1)', () => {
 });
 
 describe('outlineStroke, strokeSpine and traceOutline', () => {
-  it('gives an empty outline for tools P0 cannot draw and throws on bad input', () => {
+  it('draws every valid tool (pencil and tape since B1p) and throws on bad input', () => {
     const pencil = makeStroke({ tool: 5, x: [0, 10], y: [0, 0] });
-    expect(outlineStroke(pencil).points).toHaveLength(0);
-    expect(outlineStroke(pencil).contours).toHaveLength(0);
+    expect(outlineStroke(pencil).points.length).toBeGreaterThan(0);
+    expect(outlineStroke(pencil).bodyContours).toBe(1);
+    const tape = makeStroke({ tool: 6, x: [0, 10], y: [0, 0] });
+    expect(outlineStroke(tape).contours).toHaveLength(1);
+    expect(outlineStroke(tape).bodyContours).toBeUndefined();
+    expect(() => outlineStroke({ ...pencil, tool: 7 as ToolCode })).toThrow(/tool/);
     expect(() => outlineStroke({ ...pencil, algorithmVersion: 2 })).toThrow(/algorithmVersion/);
     expect(() => outlineStroke({ ...pencil, pressureMode: 'measured' })).toThrow();
     expect(() => strokeSpine({ ...pencil, tool: 9 as ToolCode })).toThrow(/tool/);
