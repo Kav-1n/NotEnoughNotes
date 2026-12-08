@@ -1,5 +1,7 @@
 import {
+  ArrowDown,
   ArrowLeftRight,
+  ArrowUp,
   ArrowUpDown,
   Check,
   ChevronDown,
@@ -112,6 +114,8 @@ const CORE_ICON_MAP = {
   list: List,
   search: Search,
   'list-filter': ListFilter,
+  'arrow-up': ArrowUp,
+  'arrow-down': ArrowDown,
   'arrow-up-down': ArrowUpDown,
   'arrow-left-right': ArrowLeftRight,
   tag: Tag,

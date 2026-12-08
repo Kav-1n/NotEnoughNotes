@@ -1,4 +1,5 @@
 import { createEditorRegistries } from '@/engine/registries';
+import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
 import type { FrameSource } from '@/lib/scheduler'; // B2w
@@ -31,6 +32,9 @@ import {
 import { resetSlots } from './slots';
 import { resetStatusStore, resetToasts, statusStore } from './status';
 import { bindThemeToDocument, themeStore } from './theme';
+import { LibraryCoverThumbnailFill } from './editor/pages'; // B4
+import { registerThumbnailProvider } from './library/extensions'; // B4
+import { registerLibraryTemplates } from './library/templates'; // B4
 
 export interface ComposeInput {
   readonly bridge: PlatformBridge;
@@ -123,6 +127,31 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // Step 7 [B2w]: open `lib` & `prefs` docs, build ModelContext & accessors, load DeviceSettings
   const servicesRuntime = await servicesFoundation.finishStep7(editor); // B2w
   const { services } = servicesRuntime; // B2w
+
+  // region B4
+  // Placed after step 7 because bootTemplates needs services.device, services.store,
+  // services.docStore, services.blobStore, and services.model; blob GC cannot run until
+  // after first render and scheduler.quiet().
+  cleanups.push(
+    bootTemplates({
+      backgrounds: services.backgrounds,
+      blobPins: services.blobPins,
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      model: services.model,
+      device: services.device,
+      scheduler: services.scheduler,
+      clock: services.clock,
+      ids: services.ids,
+      bridge: services.bridge,
+      createWorker: () =>
+        new Worker(new URL('../workers/thumbs.ts', import.meta.url), { type: 'module' }),
+      registerLibraryTemplates,
+      registerThumbnailProvider: () => registerThumbnailProvider(LibraryCoverThumbnailFill),
+    }),
+  );
+  // endregion B4
 
   // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
   cleanups.push(startLayoutObserver(win));
