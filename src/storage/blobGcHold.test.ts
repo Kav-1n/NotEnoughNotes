@@ -23,17 +23,15 @@ import {
   installUnhandledRejectionGuard,
 } from '@/test/data';
 import {
-  BLOB_TOUCHED_GRACE_MS,
-  BLOB_UNREF_RETENTION_MS,
   type BlobGcReport,
   createBlobStore,
   createDocBroadcast,
   createDocStore,
   emptySyncRecord,
   openLocalStore,
-  runBlobGc,
   type SyncRecord,
 } from './index';
+import { BLOB_TOUCHED_GRACE_MS, BLOB_UNREF_RETENTION_MS, runBlobGc } from './blobGc';
 
 /**
  * B11-fix ruling 7: local blob GC holds a notebook while sync shows remote state of it that this

@@ -30,10 +30,7 @@ import {
 } from '@/test/data';
 import {
   applySeed,
-  BLOB_TOUCHED_GRACE_MS,
-  BLOB_UNREF_RETENTION_MS,
   type BlobRecord,
-  copyNotebookWithNewIds,
   createBlobStore,
   createDocBroadcast,
   createDocStore,
@@ -44,11 +41,10 @@ import {
   type LocalTx,
   openLocalStore,
   PurgeInvalidError,
-  purgeLocal,
-  reconcilePurges,
-  runBlobGc,
   type StoreName,
 } from './index';
+import { copyNotebookWithNewIds, purgeLocal, reconcilePurges } from './purge';
+import { BLOB_TOUCHED_GRACE_MS, BLOB_UNREF_RETENTION_MS, runBlobGc } from './blobGc';
 
 const cleanups: (() => void)[] = [];
 

@@ -748,7 +748,10 @@ const importBoundariesRule = {
             return;
           }
 
-          const allowedPublicEntry = rest === '' || rest === 'index' || rest === 'index.ts';
+          const isAppImporter = srcRel.startsWith('app/');
+          const allowedBootEntry = isAppImporter && (rest === 'boot' || rest === 'boot.ts');
+          const allowedPublicEntry =
+            rest === '' || rest === 'index' || rest === 'index.ts' || allowedBootEntry;
           if (!allowedPublicEntry) {
             context.report({
               node,

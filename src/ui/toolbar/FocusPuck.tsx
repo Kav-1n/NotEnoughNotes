@@ -74,7 +74,7 @@ export function FocusPuck({
   longPressMs,
   onRestore,
   onOpenMenu,
-  icon = 'focus-mode',
+  icon = 'minimize',
   inkColor,
   label,
   hand = 'right',

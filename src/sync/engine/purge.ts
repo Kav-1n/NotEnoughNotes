@@ -10,7 +10,7 @@ import {
   SYSTEM_ORIGIN,
   type TrashFields,
 } from '@/model';
-import { type ReconciledVoidMarker, reconcilePurges } from '@/storage';
+import { type ReconciledVoidMarker, reconcilePurges } from '@/storage/purge';
 import { ORPHAN_RELINK_AFTER_MS } from '../config';
 import type { DriveFile } from '../drive/client';
 import { NotFoundError } from '../drive/errors';

@@ -288,6 +288,8 @@ export interface LocalCounts {
    * counts until the engine settles its doc (§6.1 mark rule).
    */
   readonly pendingChanges: number;
+  /** The docs counted in `pendingChanges`. */
+  readonly pendingDocs: ReadonlySet<string>;
   /** Blob rows in state `local` or `uploading`. */
   readonly pendingFiles: number;
   readonly lastPullAt: number | null;
@@ -296,6 +298,7 @@ export interface LocalCounts {
 
 export const EMPTY_COUNTS: LocalCounts = {
   pendingChanges: 0,
+  pendingDocs: new Set<string>(),
   pendingFiles: 0,
   lastPullAt: null,
   problems: [],
@@ -380,6 +383,7 @@ export async function readLocalCounts(ctx: Ctx): Promise<LocalCounts> {
   );
   return {
     pendingChanges: pending.size,
+    pendingDocs: pending,
     pendingFiles: read.blobRows.filter((row) => row.state === 'local' || row.state === 'uploading')
       .length,
     lastPullAt: readNumber(read.lastPullAt),

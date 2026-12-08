@@ -13,6 +13,8 @@ export interface SheetProps {
   readonly title: string;
   readonly detent?: SheetDetent;
   readonly compact?: boolean;
+  /** Uses tighter block padding and gap on the body while keeping inline alignment with the title. */
+  readonly dense?: boolean;
   readonly leadingAction?: ReactNode;
   readonly trailingAction?: ReactNode;
   readonly footer?: ReactNode;
@@ -37,6 +39,7 @@ export function Sheet({
   title,
   detent = 'large',
   compact,
+  dense = false,
   leadingAction,
   trailingAction,
   footer,
@@ -106,7 +109,9 @@ export function Sheet({
         </div>
         <div
           ref={bodyRef}
-          className={styles.sheetBody}
+          className={[styles.sheetBody, dense ? styles.sheetBodyDense : '']
+            .filter(Boolean)
+            .join(' ')}
           tabIndex={needsBodyTabStop ? 0 : undefined}
           role={needsBodyTabStop ? 'region' : undefined}
           aria-label={needsBodyTabStop ? title : undefined}

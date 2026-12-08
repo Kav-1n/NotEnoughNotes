@@ -1,13 +1,8 @@
 import * as Y from 'yjs';
 import { sha256Hex } from '@/lib/sha256';
 import { type AssetEntry, notebookOf } from '@/model';
-import {
-  BLOB_UNREF_RETENTION_MS,
-  type BlobSyncRecord,
-  type BlobSyncState,
-  type LocalStore,
-  opDocIds,
-} from '@/storage';
+import { type BlobSyncRecord, type BlobSyncState, type LocalStore, opDocIds } from '@/storage';
+import { BLOB_UNREF_RETENTION_MS } from '@/storage/blobGc';
 import {
   BLOB_RANGE_THRESHOLD_BYTES,
   CORRUPT_RETRY_LIMIT,

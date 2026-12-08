@@ -29,9 +29,9 @@ import {
   type LocalTx,
   openLocalStore,
   type PurgeDeps,
-  reconcilePurges,
   type StoreName,
 } from './index';
+import { reconcilePurges } from './purge';
 
 /**
  * B11-fix ruling 2: the recovery dedupe of the purge sweep is device-local. A copy another device

@@ -1,4 +1,7 @@
-import { BlobUnavailableError, type SyncHandle } from '@/sync';
+import type { SyncHandle } from '@/sync';
+// By path, not from the `@/sync` barrel: a value import of the barrel would link the sync core, purge and blob GC
+// chunks (about 39 KB gz) into the editor route, which installs this at step 4 (sync-train review, minor 3).
+import { BlobUnavailableError } from '@/sync/engine/types';
 
 /**
  * `requestBlob` for step-4 feature installs (B6, B7; B11w Deliverable 4). Step 4 runs before step 6 creates the

@@ -1,13 +1,14 @@
 import { useId, useState, useSyncExternalStore } from 'react';
 import type { PaperId } from '@/design/tokens';
 import { Sheet } from '@/ui/overlays';
-import { PaperPreview } from '@/ui/paper';
 import { Button, TextField } from '@/ui/primitives';
 import { t, type StringKeyWithoutParams } from '@/ui/strings';
 import type { AppServices } from '../services';
-import { COVERS, readCover, type Cover, type CoverSpec } from './covers';
+import { CoverPreview } from './CoverPreview';
+import { COVERS, readCover, type Cover } from './covers';
+import { FolderPicker } from './FolderPicker';
 import { notebookDefaults, type NewNotebook } from './operations';
-import { folderRows, type FolderProjection } from './projection';
+import type { FolderProjection } from './projection';
 import { getTemplateOptions, libraryTemplates } from './templates';
 import styles from './Library.module.css';
 
@@ -18,57 +19,6 @@ const papers = {
   dark: 'paper.slate',
   oled: 'paper.oled',
 } as const satisfies Record<PaperId, StringKeyWithoutParams>;
-
-export function FolderPicker({
-  folders,
-  value,
-  setValue,
-}: {
-  readonly folders: FolderProjection;
-  readonly value: string | null;
-  readonly setValue: (value: string | null) => void;
-}) {
-  return (
-    <label className={styles.field}>
-      {t('newNotebook.folderLabel')}
-      <select
-        value={value ?? ''}
-        onChange={(event) => {
-          setValue(event.currentTarget.value || null);
-        }}
-      >
-        <option value="">{t('library.moveToRoot')}</option>
-        {folderRows(folders).map(({ folder, level }) => (
-          <option key={folder.id} value={folder.id}>
-            {'  '.repeat(level - 1)}
-            {folder.name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-export function CoverPreview({
-  cover,
-  paper = 'white',
-  template = 'lined',
-}: {
-  readonly cover: Cover;
-  readonly paper?: PaperId;
-  readonly template?: Parameters<typeof PaperPreview>[0]['template'];
-}) {
-  if (cover.kind === 'page1') return <PaperPreview paper={paper} template={template} />;
-  const spec: CoverSpec = COVERS[cover.id];
-  return (
-    <div
-      className={styles.cover}
-      data-paper={spec.paper}
-      style={{ backgroundColor: spec.color }}
-      aria-hidden="true"
-    />
-  );
-}
 
 export function NewNotebookSheet({
   services,

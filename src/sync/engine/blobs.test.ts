@@ -2,13 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { sha256Hex } from '@/lib/sha256';
 import { type AssetEntry, notebookDocId, notebookOf, pageDocId } from '@/model';
-import {
-  type BlobGcReport,
-  type BlobSyncState,
-  emptySyncRecord,
-  runBlobGc,
-  type SyncRecord,
-} from '@/storage';
+import { type BlobGcReport, type BlobSyncState, emptySyncRecord, type SyncRecord } from '@/storage';
+import { runBlobGc } from '@/storage/blobGc';
 import type { FakeFileView } from '@/sync/testing/fakeDrive';
 import type { SimDevice, Simulator } from '@/sync/testing/simulator';
 import { installUnhandledRejectionGuard } from '@/test/data';

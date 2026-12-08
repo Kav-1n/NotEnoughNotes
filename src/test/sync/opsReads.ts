@@ -107,3 +107,37 @@ export function spyOnOpsValueReads(): OpsReadSpy {
     },
   };
 }
+
+export interface CountsReadSpy {
+  /** Status counts reads of the matching databases since the spy was installed. */
+  count(): number;
+  restore(): void;
+}
+
+/**
+ * Counts the status refresh's reads (`readLocalCounts`, the only `blobSync.getAll`) of the
+ * databases whose name starts with `dbPrefix`. Install it after `spyOnOpsValueReads` and restore it
+ * first, since both wrap `getAll`.
+ */
+export function spyOnCountsReads(dbPrefix: string): CountsReadSpy {
+  const proto = FakeIDBObjectStore.prototype;
+  const original = Reflect.get(proto, 'getAll') as Method;
+  let count = 0;
+  const replacement: Method = function (this: unknown, ...args: unknown[]) {
+    if (
+      this instanceof FakeIDBObjectStore &&
+      this.name === 'blobSync' &&
+      this.transaction.db.name.startsWith(dbPrefix)
+    ) {
+      count += 1;
+    }
+    return original.apply(this, args);
+  };
+  Reflect.set(proto, 'getAll', replacement);
+  return {
+    count: () => count,
+    restore: () => {
+      Reflect.set(proto, 'getAll', original);
+    },
+  };
+}

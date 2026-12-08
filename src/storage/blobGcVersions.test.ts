@@ -24,14 +24,16 @@ import {
   BLOB_TOUCHED_GRACE_MS,
   BLOB_UNREF_RETENTION_MS,
   type BlobGcReport,
+  runBlobGc,
+  type RunBlobGcOptions,
+} from './blobGc';
+import {
   createBlobStore,
   createDocBroadcast,
   createDocStore,
   type LocalStore,
   type LocalVersion,
   openLocalStore,
-  runBlobGc,
-  type RunBlobGcOptions,
 } from './index';
 import { deleteLocalVersions, packLocalVersionDocs, putLocalVersion } from './versions';
 

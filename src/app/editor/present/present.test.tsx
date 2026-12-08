@@ -458,7 +458,6 @@ describe('Presentation mode and laser wiring', () => {
         title="Lecture"
         focusMode
         focusLabel={t('editor.exitPresentation')}
-        activeToolIcon="laser"
         onExitFocus={onExitFocus}
       />,
     );
@@ -476,7 +475,6 @@ describe('Presentation mode and laser wiring', () => {
         onActivate={() => undefined}
         title="Lecture"
         focusMode
-        activeToolIcon="pencil"
         onExitFocus={onExitFocus}
       />,
     );
@@ -551,7 +549,6 @@ describe('Presentation mode and laser wiring', () => {
               title="Lecture"
               focusMode={focus}
               focusLabel={t('editor.exitPresentation')}
-              activeToolIcon="laser"
               onExitFocus={() => {
                 toolsUiStore.setFocus(false);
               }}

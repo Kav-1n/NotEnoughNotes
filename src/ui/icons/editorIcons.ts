@@ -1,4 +1,6 @@
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCheck,
   GripVertical,
   EllipsisVertical,
@@ -27,13 +29,16 @@ import {
   LassoSelect,
   Layers,
   LockOpen,
+  Maximize,
   Mic,
   MicOff,
+  Minimize,
   PanelRight,
   Pause,
   PencilLine,
   Pipette,
   Play,
+  PointerOff,
   Presentation,
   Redo2,
   RotateCcw,
@@ -50,11 +55,10 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
+  BallpointPenGlyph,
   CalligraphyNibGlyph,
-  FocusModeGlyph,
   FountainPenGlyph,
   PartialEraserGlyph,
-  PencilOnlyGlyph,
   StrokeEraserGlyph,
   StudyTapeGlyph,
   ZoomWindowGlyph,
@@ -68,6 +72,8 @@ import {
  * scripts/catalogue-guards.test.ts fails if it does.
  */
 export const EDITOR_ICON_MAP = {
+  'arrow-up': ArrowUp,
+  'arrow-down': ArrowDown,
   'check-check': CheckCheck,
   'grip-vertical': GripVertical,
   'ellipsis-vertical': EllipsisVertical,
@@ -117,12 +123,14 @@ export const EDITOR_ICON_MAP = {
   dock: Dock,
   bookmark: Bookmark,
   'bookmark-check': BookmarkCheck,
+  'ballpoint-pen': BallpointPenGlyph,
   'fountain-pen': FountainPenGlyph,
   'calligraphy-nib': CalligraphyNibGlyph,
   'study-tape': StudyTapeGlyph,
   'zoom-window': ZoomWindowGlyph,
-  'pencil-only': PencilOnlyGlyph,
+  'pencil-only': PointerOff,
   'stroke-eraser': StrokeEraserGlyph,
   'partial-eraser': PartialEraserGlyph,
-  'focus-mode': FocusModeGlyph,
+  'focus-mode': Maximize,
+  minimize: Minimize,
 } as const;

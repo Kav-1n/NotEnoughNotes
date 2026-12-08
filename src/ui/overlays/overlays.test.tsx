@@ -787,4 +787,77 @@ describe('Popover side (B3s-fix2 ruling 2)', () => {
       `${String(444 + GAP)}px`,
     );
   });
+
+  it('ContextMenu supports additive ariaLabel, detail, swatch, and inline fillWidth without affecting plain rows', () => {
+    const onSelect = vi.fn();
+    render(
+      <ContextMenu
+        open
+        inline
+        fillWidth
+        onClose={vi.fn()}
+        label="More options"
+        groups={[
+          {
+            id: 'tools',
+            items: [
+              {
+                id: 'p1',
+                label: 'Preset 1',
+                ariaLabel: 'Preset 1: Ballpoint, Obsidian, 1.5 points',
+                detail: 'Ballpoint · 1.5',
+                swatch: '#191820',
+                icon: 'pencil',
+                onSelect,
+              },
+              {
+                id: 'plain',
+                label: 'Shapes',
+                icon: 'shapes',
+                shortcut: 'S',
+                onSelect,
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+
+    const presetItem = screen.getByRole('menuitem', {
+      name: 'Preset 1: Ballpoint, Obsidian, 1.5 points',
+    });
+    expect(presetItem.textContent).toContain('Preset 1');
+    expect(presetItem.querySelector('[data-detail="Ballpoint · 1.5"]')).toBeTruthy();
+    expect(presetItem.querySelector('[style*="background-color"]')).toBeTruthy();
+
+    const plainItem = screen.getByRole('menuitem', { name: 'Shapes' });
+    expect(plainItem.getAttribute('aria-label')).toBeNull();
+    expect(plainItem.querySelector('[style*="background-color"]')).toBeNull();
+    // Nit 9: shortcut-only row renders bare shortcut span directly under the button (no .menuItemTrail wrapper)
+    expect(plainItem.children).toHaveLength(2);
+    expect(plainItem.lastElementChild?.textContent).toBe('S');
+    // Ruling 4: plain rows without detail do not receive truncation class even in inline fillWidth menus
+    const plainLabel = plainItem.querySelector('span > span');
+    expect(plainLabel?.className ?? '').not.toContain('menuItemLabelTruncate');
+  });
+
+  it('Sheet applies sheetBodyDense only when dense is set (U2 polish finding 1)', () => {
+    const { rerender } = render(
+      <Sheet open onClose={() => undefined} title="Pen options" compact>
+        <p data-testid="sheet-child">Content</p>
+      </Sheet>,
+    );
+    const defaultBody = screen.getByTestId('sheet-child').parentElement;
+    expect(defaultBody?.className ?? '').toContain('sheetBody');
+    expect(defaultBody?.className ?? '').not.toContain('sheetBodyDense');
+
+    rerender(
+      <Sheet open onClose={() => undefined} title="More options" compact dense>
+        <p data-testid="sheet-child">Content</p>
+      </Sheet>,
+    );
+    const denseBody = screen.getByTestId('sheet-child').parentElement;
+    expect(denseBody?.className ?? '').toContain('sheetBody');
+    expect(denseBody?.className ?? '').toContain('sheetBodyDense');
+  });
 });

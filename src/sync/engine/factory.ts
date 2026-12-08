@@ -266,6 +266,14 @@ export function createSyncEngineInternal(
   // --- Status ---
   let activity: SyncActivity = IDLE_ACTIVITY;
   let counts: LocalCounts = EMPTY_COUNTS;
+  /**
+   * Docs with a local commit that no counts read has seen yet, with the commit's sequence number.
+   * The read waits up to `STATUS_REFRESH_MS`, and for a whole Pencil contact (ruling 9), so the
+   * status counts these docs as pending until a read that started after the commit (E4): it never
+   * shows 0 pending, or `synced`, while ink is only on this device.
+   */
+  const uncounted = new Map<string, number>();
+  let commitSeq = 0;
   let leaderMessage: { readonly msg: StatusMessage; readonly receivedAt: number } | null = null;
   let lastCompactAt = Number.NEGATIVE_INFINITY;
   const listeners = new Set<() => void>();
@@ -548,6 +556,7 @@ export function createSyncEngineInternal(
           };
     }
     const problem = isSignedIn ? activeProblem(now) : null;
+    const pendingChanges = pendingChangeCount();
     const state = computeState({
       signedIn: isSignedIn,
       problem,
@@ -555,7 +564,7 @@ export function createSyncEngineInternal(
       offline: offline || !deps.online.online(),
       // A pending stash recovery reads as `syncing` (ruling 16).
       busy: activity.kind !== 'idle' || recovery === 'pending',
-      pendingChanges: counts.pendingChanges,
+      pendingChanges,
       pendingFiles: counts.pendingFiles,
       lastPullAt: counts.lastPullAt,
       now,
@@ -566,12 +575,24 @@ export function createSyncEngineInternal(
       account,
       lastSyncAt: counts.lastPullAt,
       leader,
-      pendingChanges: counts.pendingChanges,
+      pendingChanges,
       pendingFiles: counts.pendingFiles,
       activity: isSignedIn ? activity : IDLE_ACTIVITY,
       problem,
       problems: counts.problems,
     };
+  }
+
+  /** Docs pending in the last counts read plus the docs committed locally since (`uncounted`). */
+  function pendingChangeCount(): number {
+    if (uncounted.size === 0) {
+      return counts.pendingChanges;
+    }
+    const docs = new Set(counts.pendingDocs);
+    for (const docId of uncounted.keys()) {
+      docs.add(docId);
+    }
+    return docs.size;
   }
 
   function queueNotify(): void {
@@ -624,8 +645,15 @@ export function createSyncEngineInternal(
   }
 
   async function loadCounts(): Promise<void> {
+    // A `committed` event comes after its transaction, so this read sees every commit up to here.
+    const seenUpTo = commitSeq;
     try {
       counts = await readLocalCounts(ctx);
+      for (const [docId, seq] of uncounted) {
+        if (seq <= seenUpTo) {
+          uncounted.delete(docId);
+        }
+      }
     } catch (error) {
       diagError('sync.countsFailed', error);
     }
@@ -1325,6 +1353,11 @@ export function createSyncEngineInternal(
     if (disposed || !event.local) {
       return;
     }
+    // E4: pending at once, also during contact (in memory only; the counts read waits for quiet).
+    for (const docId of event.docIds) {
+      uncounted.set(docId, ++commitSeq);
+    }
+    publish(false);
     scheduleCountsRefresh();
     if (!leader) {
       return;

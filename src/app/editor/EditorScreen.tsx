@@ -2,7 +2,6 @@ import { useEffect, useReducer, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { INPUT_CONFIG } from '@/engine/input/config';
 import { DEFAULT_PEN_STYLE, parseToolbarPrefs } from '@/engine/tools/prefs';
-import type { IconName } from '@/ui/icons';
 import { useAnnounce } from '@/ui/a11y';
 import { ProgressIndicator } from '@/ui/overlays';
 import { SafetyBanner } from '@/ui/status';
@@ -17,7 +16,7 @@ import { useStatusStore } from '../status';
 import { mountEngine } from './mountEngine';
 import { usePresentStore } from './present';
 import { watchNotebook } from './purgeWatch';
-import { buildPresetValueFromCurrent, toolsUiStore, useToolsUiStore } from './tools';
+import { toolsUiStore, useToolsUiStore } from './tools';
 import { toolbarItems } from './toolbarItems';
 import styles from './EditorScreen.module.css';
 
@@ -50,6 +49,7 @@ function NotebookEditor({
   const entry = library.notebooks.get(notebookId);
   const hand = services.device.get('handedness');
   const focusMode = useToolsUiStore((s) => s.focusMode);
+  const presetFeedback = useToolsUiStore((s) => s.presetFeedback);
   const presenting = usePresentStore((s) => s.presenting);
   const puckCornerSetting = services.device.get('toolbar.puckCorner');
   const toolbarPrefs = parseToolbarPrefs(services.prefs.accessor.get('toolbar'));
@@ -187,29 +187,12 @@ function NotebookEditor({
     toolbarPrefs,
     selectionFiltersActive: selectionSnap?.filtersActive === true,
     readOnly: status?.readOnly === true,
+    presetFeedback,
   });
   // Slot fills mount only against an installed engine, never the stub state before `docs.open` settles.
   const slotProps =
     editor && status?.mounted === true ? { engine: editor.engine, notebookId } : null;
 
-  const activeToolIcon: IconName =
-    activeToolId === 'highlighter'
-      ? 'highlighter'
-      : activeToolId === 'eraser'
-        ? 'eraser'
-        : activeToolId === 'shape'
-          ? 'shapes'
-          : activeToolId === 'lasso'
-            ? 'lasso'
-            : activeToolId === 'laser'
-              ? 'laser'
-              : activeToolId === 'text'
-                ? 'type'
-                : activeToolId === 'fountain'
-                  ? 'fountain-pen'
-                  : activeToolId === 'ballpoint'
-                    ? 'pencil'
-                    : 'pen';
   const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;
   const activeInkColor =
     activeToolId === 'eraser' || activeToolId === 'lasso' || activeToolId === 'laser'
@@ -222,13 +205,6 @@ function NotebookEditor({
   function activate(id: string, rect: AnchorRect): void {
     if (id === 'back') {
       router.back();
-      return;
-    }
-    if (id.startsWith('preset.pin:')) {
-      if (toolSettings && status?.readOnly !== true) {
-        const val = buildPresetValueFromCurrent(toolSettings, activeToolId);
-        services.prefs.accessor.setPreset(services.ids.newId(), val);
-      }
       return;
     }
     const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -319,7 +295,6 @@ function NotebookEditor({
             });
           }}
           onOpenFocusMenu={handleOpenFocusMenu}
-          activeToolIcon={activeToolIcon}
           {...(activeInkColor !== undefined ? { activeInkColor } : {})}
           {...(puckCornerSetting !== 'auto' ? { puckCorner: puckCornerSetting } : {})}
           onPuckDragEnd={handlePuckDragEnd}

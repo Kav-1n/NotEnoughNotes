@@ -257,3 +257,5 @@ export {
   type PaperMode,
   type PenSwatch,
 } from './color';
+
+export * from './scribble';

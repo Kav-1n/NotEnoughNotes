@@ -13,6 +13,7 @@ import { Icon, isIconName, type IconName } from '@/ui/icons';
 import { useOverlayBehavior } from '@/ui/overlays';
 import { t } from '@/ui/strings';
 import { placeRadial, RADIAL_ORBIT_PT, RADIAL_RADIUS_PT } from '../placeRadial';
+import { penTypeIcon } from '../presets';
 import styles from './ToolsUi.module.css';
 
 export interface RadialQuickMenuProps {
@@ -22,6 +23,7 @@ export interface RadialQuickMenuProps {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly slots: readonly RadialSlotSpec[];
   readonly actions: ActionRegistry;
+  readonly penType?: string;
 }
 
 const SLOT_ANGLES_DEG = [0, 60, 120, 180, 240, 300] as const;
@@ -33,6 +35,7 @@ export function RadialQuickMenu({
   viewport,
   slots,
   actions,
+  penType = 'ballpoint',
 }: RadialQuickMenuProps): JSX.Element | null {
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -60,7 +63,12 @@ export function RadialQuickMenu({
     const rad = ((deg - 90) * Math.PI) / 180;
     const x = RADIAL_RADIUS_PT + Math.cos(rad) * RADIAL_ORBIT_PT;
     const y = RADIAL_RADIUS_PT + Math.sin(rad) * RADIAL_ORBIT_PT;
-    const icon: IconName = action.icon && isIconName(action.icon) ? action.icon : 'pen';
+    const icon: IconName =
+      spec.actionId === 'tool.select:pen'
+        ? penTypeIcon(penType)
+        : action.icon && isIconName(action.icon)
+          ? action.icon
+          : 'pen';
     return {
       idx,
       spec,
