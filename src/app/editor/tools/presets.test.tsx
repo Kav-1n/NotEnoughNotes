@@ -315,6 +315,7 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
         pageLabel: () => '1/1',
         undoAnnounce: () => 'Undid',
         redoAnnounce: () => 'Redid',
+        historyTyping: 'Typing',
         pen: 'Pen',
         ballpoint: 'Ballpoint',
         fountain: 'Fountain',
