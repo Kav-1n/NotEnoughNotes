@@ -6,7 +6,12 @@ import type { Simulator } from '@/sync/testing/simulator';
 import { installUnhandledRejectionGuard } from '@/test/data';
 import { addStroke, createNotebook, createSimHarness, yieldTurn } from '@/test/sync/devices';
 import { createTabHarness } from '@/test/sync/tabs';
-import { HIDDEN_PUSH_TIMEOUT_MS, POLL_IDLE_MS, SYNC_LOCK_NAME } from '../config';
+import {
+  HIDDEN_PUSH_TIMEOUT_MS,
+  POLL_IDLE_MS,
+  REQUEST_MAX_ATTEMPTS,
+  SYNC_LOCK_NAME,
+} from '../config';
 import { decodeDeviceFile } from '../format/deviceFile';
 import type { SyncState } from './types';
 
@@ -271,9 +276,30 @@ describe('leadership', () => {
         await tabs.advance(HIDDEN_PUSH_TIMEOUT_MS + SECOND);
         expect(device.locks.holder(SYNC_LOCK_NAME)).toBeNull();
 
-        // Lock free: flush, then one push, well inside the bound, and the lock is released.
+        // B11-fix ruling 3: a tab that has not pulled yet pushes nothing, even with the lock free.
         await addStroke(device, pageId, 'hide-2');
-        const known = fileIds(sim);
+        let known = fileIds(sim);
+        log.length = 0;
+        expect(await tabs.drain(tab.engine.handle.pushOnHide(), { moveClock: false })).toBe(
+          'nothing',
+        );
+        expect(log).toEqual(['flush']);
+        expect(newLogs(sim, known, docId)).toHaveLength(0);
+        await tabs.settle();
+        expect(device.locks.holder(SYNC_LOCK_NAME)).toBeNull();
+
+        // Once it has led, its first cycle pulls and then pushes; hidden, it gives the lock up.
+        tab.visibility.setVisible(true);
+        await tabs.settle();
+        expect(device.locks.holder(SYNC_LOCK_NAME)).toBe('tab-b');
+        expect(newLogs(sim, known, docId)).toHaveLength(1);
+        tab.visibility.setVisible(false);
+        await tabs.advance(HIDDEN_PUSH_TIMEOUT_MS + SECOND);
+        expect(device.locks.holder(SYNC_LOCK_NAME)).toBeNull();
+
+        // Lock free: flush, then one push, well inside the bound, and the lock is released.
+        await addStroke(device, pageId, 'hide-2b');
+        known = fileIds(sim);
         log.length = 0;
         const pushedAt = clock.now();
         expect(await tabs.drain(tab.engine.handle.pushOnHide(), { moveClock: false })).toBe(
@@ -479,6 +505,71 @@ describe('device file', () => {
         expect(next).toMatchObject({ appVersion: '0.0.1', createdAt: body?.createdAt });
       } finally {
         await tabs.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'takes a fresh id when a deleted device file held its reserved id (B11-fix ruling 14)',
+    async () => {
+      const { sim } = await createSimHarness({
+        devices: 1,
+        seed: 2119,
+        prefix: 'b11-fa-dev-burned',
+        autoStart: false,
+      });
+      const device = sim.device(0);
+      try {
+        // The create reaches Drive but its answer is lost, and the rewrite after the retry's `409`
+        // keeps failing: the cycle fails with the id still reserved (`at: 0`).
+        sim.drive.injectFault({
+          route: 'createMultipart',
+          fault: 'networkAfter',
+          match: (info) => info.appProperties?.k === 'dev',
+        });
+        sim.drive.injectFault({
+          route: 'updateMedia',
+          fault: 'error500',
+          times: REQUEST_MAX_ATTEMPTS,
+        });
+        sim.start();
+        await sim.settle();
+        sim.drive.clearFaults();
+        const reserved = device.engine().ctx.folders.device;
+        expect(reserved).toMatchObject({ at: 0 });
+        const burned = reserved?.fileId ?? '';
+        expect(deviceFiles(sim).map((file) => file.id)).toEqual([burned]);
+        expect(
+          sim.drive.requests
+            .filter((entry) => entry.fileId === burned)
+            .map((entry) => [entry.route, entry.status]),
+        ).toEqual([
+          ['createMultipart', 'network'],
+          ['createMultipart', 409],
+          ...Array.from({ length: REQUEST_MAX_ATTEMPTS }, () => ['updateMedia', 500]),
+        ]);
+
+        // The file goes away before the retry; Drive never takes its id again.
+        sim.drive.adminDelete(sim.account.sub, burned);
+        sim.drive.clearRequests();
+        await sim.advance(MINUTE);
+        const [file] = deviceFiles(sim);
+        expect(deviceFiles(sim)).toHaveLength(1);
+        expect(file?.id).not.toBe(burned);
+        expect(device.engine().ctx.folders.device).toMatchObject({ fileId: file?.id });
+        expect(device.engine().ctx.folders.device?.at).toBeGreaterThan(0);
+        expect(
+          sim.drive.requests
+            .filter((entry) => entry.fileId === burned)
+            .map((entry) => [entry.route, entry.status]),
+        ).toEqual([
+          ['createMultipart', 409],
+          ['updateMedia', 404],
+        ]);
+        expect(device.status()).toMatchObject({ state: 'synced', problem: null });
+      } finally {
+        await sim.dispose();
       }
     },
     TEST_TIMEOUT,

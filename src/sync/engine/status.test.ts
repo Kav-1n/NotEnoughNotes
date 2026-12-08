@@ -523,7 +523,6 @@ describe('local counts', () => {
         expect(synced).toMatchObject({
           pendingChanges: 0,
           pendingFiles: 0,
-          pendingBytes: 0,
           problems: [],
         });
         expect(typeof synced.lastPullAt).toBe('number');
@@ -575,7 +574,6 @@ describe('local counts', () => {
         expect(counts.pendingChanges).toBe(3);
         // Rows still `local` or `uploading`.
         expect(counts.pendingFiles).toBe(2);
-        expect(counts.pendingBytes).toBeGreaterThan(0);
         expect(counts.lastPullAt).toBe(synced.lastPullAt);
         const expected: NotebookProblem[] = [
           { notebookId: first.notebookId, code: 'quarantined' },

@@ -66,7 +66,7 @@ const MANY_LOGS: readonly SimOp[] = [notebook(0), ...repeat(33, [stroke(0), sync
 
 /**
  * A void marker (§10): B restores the trashed notebook offline and writes to it while A purges
- * it; when B comes back, the purge is undone (or B's work is kept in a recovered copy).
+ * it; when B comes back, the purge is undone (the marker is handled, never cleared).
  */
 function voidScenario(step: StepName): SimOp[] {
   return [
@@ -164,7 +164,7 @@ const CASES: Record<Exclude<StepName, 'folders:plan'>, CrashCase> = {
   },
   'void:untrash': { device: 1, ops: voidScenario('void:untrash') },
   'void:snapshot': { device: 1, ops: voidScenario('void:snapshot') },
-  'void:clear': { device: 1, ops: voidScenario('void:clear') },
+  'void:record': { device: 1, ops: voidScenario('void:record') },
   'blob:uploading': {
     device: 0,
     ops: [...offline(0, [notebook(0), image(0)]), crash(0, 'blob:uploading'), stroke(0)],

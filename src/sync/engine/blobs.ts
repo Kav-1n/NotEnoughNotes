@@ -1,11 +1,19 @@
 import * as Y from 'yjs';
 import { sha256Hex } from '@/lib/sha256';
 import { type AssetEntry, notebookOf } from '@/model';
-import type { BlobSyncRecord, BlobSyncState, LocalStore } from '@/storage';
+import {
+  BLOB_UNREF_RETENTION_MS,
+  type BlobSyncRecord,
+  type BlobSyncState,
+  type LocalStore,
+  opDocIds,
+} from '@/storage';
 import {
   BLOB_RANGE_THRESHOLD_BYTES,
   CORRUPT_RETRY_LIMIT,
   REMOTE_BLOB_GC_AGE_MS,
+  REMOTE_BLOB_GC_MIN_FILE_AGE_MS,
+  REMOTE_BLOB_GC_PURGED_MS,
   REQUEST_MAX_ATTEMPTS,
 } from '../config';
 import { backoffDelayMs, sleep } from '../drive/backoff';
@@ -23,7 +31,19 @@ import { Q } from '../drive/query';
 import { buildAppProperties, parseAppProperties } from '../format/appProperties';
 import { blobName } from '../format/names';
 import { type Ctx, ensureIdPool, takeId } from './context';
-import { byCreated } from './folders';
+import { activeFolders, byCreated, inFolders } from './folders';
+import {
+  BLOB_GC_WAKE_KEY,
+  BLOB_GONE_KEY,
+  BLOB_PURGE_SEEN_KEY,
+  type BlobGoneRecord,
+  metaDelete,
+  metaGet,
+  metaPut,
+  readBlobGone,
+  readNumber,
+  readStringSet,
+} from './records';
 import { type UploadCallbacks, uploadConfirmed } from './upload';
 
 /**
@@ -32,7 +52,15 @@ import { type UploadCallbacks, uploadConfirmed } from './upload';
  * each one (`local` → `uploading` → `uploaded`, `remote` → `present`). Uploads dedupe by `sha`
  * first, persist a pool id before the request and confirm by checksum (S3); downloads verify the
  * bytes against the sha and Drive's `sha256Checksum` (S5). Remote GC only ever trashes, and only
- * when every registry entry is purged or unreferenced for more than 90 days.
+ * from this device's own history (B11-fix ruling 6): a blob it saw in a live registry and then saw
+ * leave every one (a purged notebook, or an asset entry B2 deleted), or one it has seen in none for
+ * 60 days, with a complete view and a Drive copy at least a day old (see `maintainRemoteBlobs`).
+ *
+ * Everything that writes (the upload dedupe, untrash, self-heal and GC) stays inside the active
+ * root's blobs folders (B11-fix ruling 4; usually one, more after two devices set up the root at
+ * once): a copy in an old, trashed root is gone once Drive empties its trash, so it is never
+ * adopted or untrashed. Downloads read such a copy only as a fallback, and then queue the bytes
+ * for upload into the active root.
  */
 
 const OCTET = 'application/octet-stream';
@@ -202,11 +230,8 @@ export async function scanAssets(ctx: Ctx, notebookIds: readonly string[]): Prom
 /** Ids of every notebook doc with local state (stored state or ops). */
 export async function localNotebookIds(ctx: Ctx): Promise<string[]> {
   const docIds = await ctx.deps.store.tx(['docs', 'ops'], 'readonly', async (t) => {
-    const [keys, ops] = await Promise.all([
-      t.objectStore('docs').getAllKeys(),
-      t.objectStore('ops').getAll(),
-    ]);
-    return new Set<string>([...keys, ...ops.map((op) => op.docId)]);
+    const [keys, opDocs] = await Promise.all([t.objectStore('docs').getAllKeys(), opDocIds(t)]);
+    return new Set<string>([...keys, ...opDocs]);
   });
   return [...docIds]
     .filter((id) => id.startsWith('nb:'))
@@ -233,11 +258,19 @@ function isBlobFileFor(file: DriveFile, sha: string): boolean {
   return props?.k === 'blob' && props.sha === sha && file.sha256Checksum === sha;
 }
 
-/** Files holding `sha` with a matching checksum: untrashed first, then oldest first. */
-async function findBlobFiles(ctx: Ctx, sha: string): Promise<DriveFile[]> {
-  const { value } = await ctx.drive.list(Q.and(Q.appProp('k', 'blob'), Q.appProp('sha', sha)), {
-    signal: ctx.signal,
-  });
+/**
+ * Files holding `sha` with a matching checksum: untrashed first, then oldest first. `folderIds`
+ * scopes the lookup to those folders (the active root's blobs folders); `null` searches every
+ * folder, which only the download fallback does.
+ */
+async function findBlobFiles(
+  ctx: Ctx,
+  sha: string,
+  folderIds: readonly string[] | null,
+): Promise<DriveFile[]> {
+  const bySha = Q.and(Q.appProp('k', 'blob'), Q.appProp('sha', sha));
+  const query = folderIds === null ? bySha : Q.and(inFolders(folderIds), bySha);
+  const { value } = await ctx.drive.list(query, { signal: ctx.signal });
   return value
     .filter((file) => isBlobFileFor(file, sha))
     .sort((a, b) => Number(a.trashed === true) - Number(b.trashed === true) || byCreated(a, b));
@@ -361,7 +394,7 @@ async function uploadOne(
     }));
     return;
   }
-  const existing = await findBlobFiles(ctx, sha);
+  const existing = await findBlobFiles(ctx, sha, activeFolders(ctx, 'blobs'));
   const live = existing.find((file) => file.trashed !== true);
   if (live !== undefined) {
     await markUploaded(ctx, sha, live.id, row);
@@ -520,57 +553,101 @@ async function downloadRanged(ctx: Ctx, fileId: string, size: number): Promise<U
 }
 
 type RemoteBlob =
-  | { readonly status: 'ok'; readonly bytes: Uint8Array; readonly file: DriveFile }
+  | {
+      readonly status: 'ok';
+      readonly bytes: Uint8Array;
+      readonly file: DriveFile;
+      /** In one of the active root's blobs folders (false: a read fallback from elsewhere). */
+      readonly active: boolean;
+    }
   | { readonly status: 'missing' }
   | { readonly status: 'corrupt' };
 
-/** Downloads and verifies `sha` from the first good Drive file (sha and `sha256Checksum`, S5). */
-async function fetchRemote(ctx: Ctx, sha: string): Promise<RemoteBlob> {
-  const files = await findBlobFiles(ctx, sha);
-  let corrupt = false;
-  for (const file of files) {
-    ctx.alive();
-    const size = sizeOf(file);
-    let bytes: Uint8Array;
-    try {
-      bytes =
-        size !== undefined && size > BLOB_RANGE_THRESHOLD_BYTES
-          ? await downloadRanged(ctx, file.id, size)
-          : (await ctx.drive.getMedia(file.id, { signal: ctx.signal, expectedBytes: size })).value;
-    } catch (error) {
-      if (error instanceof NotFoundError) {
-        continue;
-      }
-      throw error;
+/** Bytes of `file` when they hash to `sha` (S5); `null` when the file is gone, `'corrupt'` if not. */
+async function readVerified(
+  ctx: Ctx,
+  sha: string,
+  file: DriveFile,
+): Promise<Uint8Array | null | 'corrupt'> {
+  ctx.alive();
+  const size = sizeOf(file);
+  let bytes: Uint8Array;
+  try {
+    bytes =
+      size !== undefined && size > BLOB_RANGE_THRESHOLD_BYTES
+        ? await downloadRanged(ctx, file.id, size)
+        : (await ctx.drive.getMedia(file.id, { signal: ctx.signal, expectedBytes: size })).value;
+  } catch (error) {
+    if (error instanceof NotFoundError) {
+      return null;
     }
-    if ((await sha256Hex(bytes)) !== sha) {
-      ctx.diag('sync.blobCorrupt', { fileId: file.id });
+    throw error;
+  }
+  if ((await sha256Hex(bytes)) !== sha) {
+    ctx.diag('sync.blobCorrupt', { fileId: file.id });
+    return 'corrupt';
+  }
+  return bytes;
+}
+
+/**
+ * Downloads and verifies `sha` from the first good Drive file (sha and `sha256Checksum`, S5).
+ * Copies in the active root's blobs folders come first, and a trashed one there is brought back
+ * (S9). Any other copy, such as one in an old root the user trashed, is only a read fallback
+ * (B11-fix ruling 4): it is never untrashed, since that would not bring back its trashed folder.
+ * One parent-unfiltered list serves both (`parents` tells them apart).
+ */
+async function fetchRemote(ctx: Ctx, sha: string): Promise<RemoteBlob> {
+  const active = new Set(activeFolders(ctx, 'blobs'));
+  const inActiveRoot = (file: DriveFile): boolean =>
+    (file.parents ?? []).some((parent) => active.has(parent));
+  const files = await findBlobFiles(ctx, sha, null);
+  let corrupt = false;
+  for (const file of [...files.filter(inActiveRoot), ...files.filter((f) => !inActiveRoot(f))]) {
+    const bytes = await readVerified(ctx, sha, file);
+    if (bytes === 'corrupt') {
       corrupt = true;
       continue;
     }
-    if (file.trashed === true) {
-      // A live reference needs it (S9): bring it back.
+    if (bytes === null) {
+      continue;
+    }
+    const active = inActiveRoot(file);
+    if (!active) {
+      ctx.diag('sync.blobOutsideRoot', { fileId: file.id });
+    } else if (file.trashed === true && !ctx.needsDiscovery) {
+      // A live reference needs it (S9): bring it back. Not while a folder change waits for
+      // discovery: a copy inside a trashed root reads as trashed too, and stays as it is.
       await untrash(ctx, file.id);
     }
-    return { status: 'ok', bytes, file };
+    return { status: 'ok', bytes, file, active };
   }
   return corrupt ? { status: 'corrupt' } : { status: 'missing' };
 }
 
+/**
+ * Stores downloaded bytes. A copy from the active root makes the row `present`; a fallback copy
+ * makes it `local`, so the next push uploads the bytes into the active root (its dedupe adopts a
+ * copy there if one appeared meanwhile).
+ */
 async function storeDownloaded(
   ctx: Ctx,
   sha: string,
-  bytes: Uint8Array,
-  file: DriveFile,
+  remote: Extract<RemoteBlob, { status: 'ok' }>,
 ): Promise<void> {
+  const { bytes, file, active } = remote;
   const mime = file.mimeType ?? OCTET;
   await ctx.deps.blobStore.put(new Blob([new Uint8Array(bytes)], { type: mime }), mime);
-  await putRow(ctx, sha, (rec) => ({
-    ...withoutTransient(rec ?? { state: 'present', owners: [], lazy: false, attempts: 0 }),
-    state: 'present',
-    fileId: file.id,
-    attempts: 0,
-  }));
+  await putRow(ctx, sha, (rec) => {
+    const base = withoutTransient(
+      rec ?? { state: 'present', owners: [], lazy: false, attempts: 0 },
+    );
+    if (active) {
+      return { ...base, state: 'present', fileId: file.id, attempts: 0 };
+    }
+    const { fileId: _fileId, ...rest } = base;
+    return { ...rest, state: 'local', attempts: 0 };
+  });
   ctx.step('blob:downloaded');
 }
 
@@ -580,26 +657,108 @@ export async function downloadBlob(ctx: Ctx, sha: string): Promise<Blob | null> 
   if (remote.status !== 'ok') {
     return null;
   }
-  await storeDownloaded(ctx, sha, remote.bytes, remote.file);
+  await storeDownloaded(ctx, sha, remote);
   return ctx.deps.blobStore.get(sha);
 }
 
+/** What decides the eager download order besides the rows themselves (B11-fix ruling 10). */
+export interface DownloadOrder {
+  /** Shas that visible pages asked for (`requestBlob(sha, 'visible')`); empty when unknown. */
+  readonly visible: ReadonlySet<string>;
+  /** The notebook `prioritize` named (the open one). */
+  readonly prioritized: string | null;
+  /** Each live library notebook's latest change (`lastModifiedMs`). */
+  readonly recency: ReadonlyMap<string, number>;
+}
+
+type BlobRow = readonly [string, BlobSyncRecord];
+
+/**
+ * ADR-0004 §9 order: blobs of visible pages (when known), then the prioritized notebook's, then
+ * those of recently changed notebooks (latest change first), then the rest; sha order breaks ties.
+ * A blob several notebooks hold ranks by the best of them.
+ */
+export function compareDownloads(order: DownloadOrder): (a: BlobRow, b: BlobRow) => number {
+  const rank = ([sha, row]: BlobRow): readonly [number, number] => {
+    if (order.visible.has(sha)) {
+      return [0, 0];
+    }
+    if (order.prioritized !== null && row.owners.includes(order.prioritized)) {
+      return [1, 0];
+    }
+    let latest: number | null = null;
+    for (const owner of row.owners) {
+      const at = order.recency.get(owner);
+      if (at !== undefined && (latest === null || at > latest)) {
+        latest = at;
+      }
+    }
+    return latest === null ? [3, 0] : [2, -latest];
+  };
+  return (a, b) => {
+    const [bucketA, withinA] = rank(a);
+    const [bucketB, withinB] = rank(b);
+    return bucketA - bucketB || withinA - withinB || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  };
+}
+
+/** Latest change per live library notebook; empty when the library cannot be read. */
+function notebookRecency(ctx: Ctx): Map<string, number> {
+  const recency = new Map<string, number>();
+  try {
+    for (const entry of ctx.deps.library().notebooks.list()) {
+      if (entry.lastModifiedMs !== null) {
+        recency.set(entry.id, entry.lastModifiedMs);
+      }
+    }
+  } catch {
+    // Order only: without a readable library every blob simply ranks as "the rest".
+  }
+  return recency;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
 /**
  * Eager downloads (§9): every non-lazy `remote` row (`downloading` counts as `remote` after a
- * restart). A missing file is simply not uploaded yet; a corrupt one counts an attempt and stops
- * eager retries after `CORRUPT_RETRY_LIMIT` until *Repair*. A network failure ends the pass.
+ * restart), in `compareDownloads` order. The order is taken again whenever `prioritize` or the
+ * visible set changes mid-pass (`visible` returns the same set until it changes). A missing file is
+ * simply not uploaded yet; a corrupt one counts an attempt and stops eager retries after
+ * `CORRUPT_RETRY_LIMIT` until *Repair*. A network failure ends the pass.
  */
-export async function downloadBlobs(ctx: Ctx): Promise<number> {
-  const rows = (await listBlobRows(ctx.deps.store)).filter(
+export async function downloadBlobs(
+  ctx: Ctx,
+  visible: () => ReadonlySet<string> = () => NONE,
+): Promise<number> {
+  const queue = (await listBlobRows(ctx.deps.store)).filter(
     ([, row]) =>
       (row.state === 'remote' || row.state === 'downloading') &&
       !row.lazy &&
       (row.attempts < CORRUPT_RETRY_LIMIT || ctx.forceRetry),
   );
+  const total = queue.length;
+  const recency = total > 0 ? notebookRecency(ctx) : new Map<string, number>();
+  const sortedFor: { visible: ReadonlySet<string> | null; prioritized: string | null } = {
+    visible: null,
+    prioritized: null,
+  };
   let downloaded = 0;
-  for (const [index, [sha, row]] of rows.entries()) {
+  for (let index = 0; index < total; index++) {
     ctx.alive();
-    ctx.setActivity('downloading', index, rows.length);
+    const wanted = visible();
+    if (sortedFor.visible !== wanted || sortedFor.prioritized !== ctx.prioritized) {
+      sortedFor.visible = wanted;
+      sortedFor.prioritized = ctx.prioritized;
+      const compare = compareDownloads({ visible: wanted, prioritized: ctx.prioritized, recency });
+      // Best last, so each step pops it.
+      queue.sort((a, b) => compare(b, a));
+    }
+    const next = queue.pop();
+    if (next === undefined) {
+      break;
+    }
+    const [sha, row] = next;
+    ctx.setActivity('downloading', index, total);
     if (await ctx.deps.blobStore.has(sha)) {
       await putRow(ctx, sha, (rec) => (rec === undefined ? null : { ...rec, state: 'present' }));
       continue;
@@ -623,7 +782,7 @@ export async function downloadBlobs(ctx: Ctx): Promise<number> {
       const attempts = row.attempts + 1;
       await putRow(ctx, sha, (rec) => (rec === undefined ? null : { ...rec, attempts }));
     } else if (remote.status === 'ok') {
-      await storeDownloaded(ctx, sha, remote.bytes, remote.file);
+      await storeDownloaded(ctx, sha, remote);
       downloaded++;
     }
   }
@@ -632,81 +791,207 @@ export async function downloadBlobs(ctx: Ctx): Promise<number> {
 
 // --- Self-heal and remote GC (§9, reconciliation step 4) -------------------------------------------
 
+/**
+ * B11-fix ruling 6: a blob in no live registry is trashed after 90 days unreferenced in total. B2
+ * keeps an unreferenced registry entry for 30 of them (`BLOB_UNREF_RETENTION_MS`); this device's
+ * own clock covers the rest, from when it saw the sha leave every live registry (60 days).
+ */
+const UNREGISTERED_GC_MS = REMOTE_BLOB_GC_AGE_MS - BLOB_UNREF_RETENTION_MS;
+
 export interface BlobMaintenance {
   readonly registry: AssetRegistry;
   /** Notebook ids with a valid purge marker in the library. */
   readonly purged: ReadonlySet<string>;
-  /** False when any notebook doc has a problem or a library notebook has no local state yet. */
-  readonly gcAllowed: boolean;
+  /**
+   * This device sees everything (ruling 6): every live doc file applied, no doc with a problem or a
+   * pending upload, no dirty `nb:` or `lib` doc, every library notebook held locally. Without it
+   * nothing is trashed and no new GC clock starts; self-heal still runs.
+   */
+  readonly viewComplete: boolean;
 }
 
-function isLiveRef(ref: AssetRef, purged: ReadonlySet<string>, now: number): boolean {
-  return (
-    !purged.has(ref.notebookId) &&
-    (ref.unrefAt === undefined || now - ref.unrefAt <= REMOTE_BLOB_GC_AGE_MS)
+function createdMs(file: DriveFile): number | null {
+  const ms = file.createdTime === undefined ? Number.NaN : Date.parse(file.createdTime);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+async function readGone(ctx: Ctx): Promise<Record<string, BlobGoneRecord>> {
+  return readBlobGone(
+    await ctx.deps.store.tx(['meta'], 'readonly', async (t) => metaGet(t, BLOB_GONE_KEY)),
   );
 }
 
 /**
- * Self-heal (S9): a blob with a live registry entry is untrashed, or re-queued for upload when
- * Drive lost it and this device has the bytes. Remote GC: a blob is trashed only when it has at
- * least one registry entry and all of them are purged or unreferenced for more than 90 days;
- * shas without entries are never touched.
+ * Notes the blobs of every notebook this device sees purged for the first time (ruling 6). It runs
+ * before the purge sweep deletes anything and takes the shas of their registries plus those of the
+ * `blobSync` rows they own (after a local purge the docs are already gone, and rows stay until the
+ * next full asset scan). `markers` maps each valid notebook purge marker's key to its notebook id;
+ * a marker is handled once, so a repeated run never moves a record's time forward. Times are the
+ * server clock estimate, like the listing `Date` they are compared with. The GC wake is set to when
+ * the new records fall due.
  */
-export async function maintainRemoteBlobs(ctx: Ctx, input: BlobMaintenance): Promise<void> {
-  if (input.registry.size === 0) {
+export async function recordPurgedBlobs(
+  ctx: Ctx,
+  markers: ReadonlyMap<string, string>,
+): Promise<void> {
+  const { store } = ctx.deps;
+  const seen = readStringSet(
+    await store.tx(['meta'], 'readonly', async (t) => metaGet(t, BLOB_PURGE_SEEN_KEY)),
+  );
+  const fresh = new Set<string>();
+  for (const [key, notebookId] of markers) {
+    if (seen[key] !== true) {
+      fresh.add(notebookId);
+    }
+  }
+  const stale = Object.keys(seen).some((key) => !markers.has(key));
+  if (fresh.size === 0 && !stale) {
     return;
   }
-  const { value: files } = await ctx.drive.list(Q.appProp('k', 'blob'), { signal: ctx.signal });
-  const bySha = new Map<string, DriveFile[]>();
-  for (const file of files) {
-    const sha = parseAppProperties(file.appProperties)?.sha;
-    if (sha !== undefined && isBlobFileFor(file, sha)) {
-      const list = bySha.get(sha) ?? [];
-      list.push(file);
-      bySha.set(sha, list);
+  const shas = new Set<string>();
+  if (fresh.size > 0) {
+    const { registry } = await buildRegistry(ctx, fresh);
+    for (const sha of registry.keys()) {
+      shas.add(sha);
+    }
+    for (const [sha, row] of await listBlobRows(store)) {
+      if (row.owners.some((owner) => fresh.has(owner))) {
+        shas.add(sha);
+      }
     }
   }
+  ctx.alive();
+  const now = ctx.drive.serverNow();
+  await store.tx(['meta'], 'readwrite', async (t) => {
+    if (shas.size > 0) {
+      const gone = readBlobGone(await metaGet(t, BLOB_GONE_KEY));
+      for (const sha of shas) {
+        gone[sha] = { at: now, purgedAt: now };
+      }
+      await metaPut(t, BLOB_GONE_KEY, gone);
+      const wake = readNumber(await metaGet(t, BLOB_GC_WAKE_KEY));
+      const dueAt = now + REMOTE_BLOB_GC_PURGED_MS;
+      await metaPut(t, BLOB_GC_WAKE_KEY, wake === null ? dueAt : Math.min(wake, dueAt));
+    }
+    const next: Record<string, true> = {};
+    for (const key of markers.keys()) {
+      next[key] = true;
+    }
+    await metaPut(t, BLOB_PURGE_SEEN_KEY, next);
+  });
+  if (shas.size > 0) {
+    ctx.diag('sync.blobPurgeNoted', { blobs: shas.size });
+  }
+}
+
+/** Self-heal (S9) of the live shas: untrash a copy, or re-queue the bytes when Drive lost them. */
+async function healLiveBlobs(
+  ctx: Ctx,
+  live: ReadonlySet<string>,
+  bySha: ReadonlyMap<string, readonly DriveFile[]>,
+): Promise<void> {
   const rows = new Map(await listBlobRows(ctx.deps.store));
-  const now = ctx.deps.clock.now();
-  for (const sha of [...input.registry.keys()].sort()) {
+  for (const sha of [...live].sort()) {
     ctx.alive();
-    const refs = input.registry.get(sha) ?? [];
     const remote = bySha.get(sha) ?? [];
-    if (refs.some((ref) => isLiveRef(ref, input.purged, now))) {
-      if (remote.some((file) => file.trashed !== true)) {
-        continue;
-      }
-      let restored = false;
-      for (const file of remote) {
-        if (await untrash(ctx, file.id)) {
-          ctx.diag('sync.blobUntrashed', { fileId: file.id });
-          restored = true;
-          break;
-        }
-      }
-      const row = rows.get(sha);
-      if (!restored && row !== undefined && row.state !== 'local' && row.state !== 'uploading') {
-        if (await ctx.deps.blobStore.has(sha)) {
-          ctx.diag('sync.blobReupload');
-          await putRow(ctx, sha, (rec) => {
-            if (rec === undefined) {
-              return null;
-            }
-            const { fileId: _fileId, ...rest } = withoutTransient(rec);
-            return { ...rest, state: 'local', attempts: 0 };
-          });
-        }
-      }
+    if (remote.some((file) => file.trashed !== true)) {
       continue;
     }
-    if (!input.gcAllowed) {
-      continue;
-    }
+    let restored = false;
     for (const file of remote) {
-      if (file.trashed === true) {
-        continue;
+      if (await untrash(ctx, file.id)) {
+        ctx.diag('sync.blobUntrashed', { fileId: file.id });
+        restored = true;
+        break;
       }
+    }
+    const row = rows.get(sha);
+    if (!restored && row !== undefined && row.state !== 'local' && row.state !== 'uploading') {
+      if (await ctx.deps.blobStore.has(sha)) {
+        ctx.diag('sync.blobReupload');
+        await putRow(ctx, sha, (rec) => {
+          if (rec === undefined) {
+            return null;
+          }
+          const { fileId: _fileId, ...rest } = withoutTransient(rec);
+          return { ...rest, state: 'local', attempts: 0 };
+        });
+      }
+    }
+  }
+}
+
+function isDue(rec: BlobGoneRecord, now: number): boolean {
+  return (
+    (rec.purgedAt !== undefined && now - rec.purgedAt >= REMOTE_BLOB_GC_PURGED_MS) ||
+    now - rec.at >= UNREGISTERED_GC_MS
+  );
+}
+
+/**
+ * Remote GC (ruling 6). Records: a live sha drops its record, and so does a sha with no untrashed
+ * copy left (a copy untrashed later starts a new clock); with a complete view, a listed sha in no
+ * live registry starts one now. Trash (never delete), only with a complete view: the untrashed
+ * copies, created at least 24 h before the listing's `Date`, of a sha in no live registry whose
+ * record is due (this device saw its notebook purged 24 h ago, or it has been in no live registry
+ * for 60 days). A trashed sha's record goes, so whatever brings the blob back starts from zero. The
+ * GC wake is set to when the next purge record falls due (none if no record waits for one).
+ */
+async function collectRemoteBlobs(
+  ctx: Ctx,
+  live: ReadonlySet<string>,
+  bySha: ReadonlyMap<string, readonly DriveFile[]>,
+  date: number,
+  viewComplete: boolean,
+): Promise<void> {
+  const before = await readGone(ctx);
+  const gone: Record<string, BlobGoneRecord> = {};
+  const due = new Map<string, DriveFile[]>();
+  for (const sha of [...bySha.keys()].sort()) {
+    const untrashed = (bySha.get(sha) ?? []).filter((file) => file.trashed !== true);
+    if (live.has(sha) || untrashed.length === 0) {
+      continue;
+    }
+    const rec = before[sha];
+    if (rec === undefined) {
+      if (viewComplete) {
+        gone[sha] = { at: date };
+      }
+      continue;
+    }
+    gone[sha] = rec;
+    if (!viewComplete || !isDue(rec, date)) {
+      continue;
+    }
+    const old = untrashed.filter((file) => {
+      const created = createdMs(file);
+      return created !== null && date - created >= REMOTE_BLOB_GC_MIN_FILE_AGE_MS;
+    });
+    if (old.length > 0) {
+      due.set(sha, old);
+    }
+  }
+  let wake: number | null = null;
+  for (const rec of Object.values(gone)) {
+    const dueAt = rec.purgedAt === undefined ? null : rec.purgedAt + REMOTE_BLOB_GC_PURGED_MS;
+    if (dueAt !== null && dueAt > date && (wake === null || dueAt < wake)) {
+      wake = dueAt;
+    }
+  }
+  ctx.alive();
+  await ctx.deps.store.tx(['meta'], 'readwrite', async (t) => {
+    await metaPut(t, BLOB_GONE_KEY, gone);
+    if (wake === null) {
+      await metaDelete(t, BLOB_GC_WAKE_KEY);
+    } else {
+      await metaPut(t, BLOB_GC_WAKE_KEY, wake);
+    }
+  });
+  if (due.size === 0) {
+    return;
+  }
+  for (const copies of due.values()) {
+    for (const file of copies) {
       ctx.alive();
       try {
         await ctx.drive.update(file.id, { trashed: true }, { signal: ctx.signal });
@@ -718,6 +1003,51 @@ export async function maintainRemoteBlobs(ctx: Ctx, input: BlobMaintenance): Pro
       }
     }
   }
+  ctx.alive();
+  await ctx.deps.store.tx(['meta'], 'readwrite', async (t) => {
+    // Whatever brings a trashed blob back (an untrash, a fresh upload) starts a new clock.
+    const current = readBlobGone(await metaGet(t, BLOB_GONE_KEY));
+    await metaPut(
+      t,
+      BLOB_GONE_KEY,
+      Object.fromEntries(Object.entries(current).filter(([sha]) => !due.has(sha))),
+    );
+  });
+}
+
+/**
+ * Reconciliation step 4 (§9): self-heal of every sha with a live registry entry (an entry of a
+ * notebook that is not purged; an `unrefAt` mark does not end it, B2 deletes the entry after its
+ * 30 days), then remote GC from this device's own records (ruling 6, see `collectRemoteBlobs`).
+ * Only the active root's blobs folders count (ruling 4): a copy in an old root neither satisfies
+ * a live reference nor is ever untrashed or trashed.
+ */
+export async function maintainRemoteBlobs(ctx: Ctx, input: BlobMaintenance): Promise<void> {
+  const blobsFolders = activeFolders(ctx, 'blobs');
+  if (blobsFolders.length === 0) {
+    return;
+  }
+  const { value: files, date } = await ctx.drive.list(
+    Q.and(inFolders(blobsFolders), Q.appProp('k', 'blob')),
+    { signal: ctx.signal },
+  );
+  const bySha = new Map<string, DriveFile[]>();
+  for (const file of files) {
+    const sha = parseAppProperties(file.appProperties)?.sha;
+    if (sha !== undefined && isBlobFileFor(file, sha)) {
+      const list = bySha.get(sha) ?? [];
+      list.push(file);
+      bySha.set(sha, list);
+    }
+  }
+  const live = new Set<string>();
+  for (const [sha, refs] of input.registry) {
+    if (refs.some((ref) => !input.purged.has(ref.notebookId))) {
+      live.add(sha);
+    }
+  }
+  await healLiveBlobs(ctx, live, bySha);
+  await collectRemoteBlobs(ctx, live, bySha, date, input.viewComplete);
 }
 
 /**

@@ -1255,12 +1255,17 @@ describe('uploadConfirmed (ADR-0004 §6.4 doubt protocol)', () => {
       u.callbacks,
       false,
     );
-    expect(conflicted.fileId).toBe(smallId);
+    // A `409` and then no file: a deleted file held the id, and Drive never takes an id twice, so
+    // the resend goes under a fresh id (B11-fix ruling 14).
+    expect(conflicted.fileId).not.toBe(smallId);
+    expect(u.replaced).toEqual([smallId]);
     expect(u.drive.requests.map((r) => `${r.route}:${String(r.status)}`)).toEqual([
       'createMultipart:409',
       'get:404',
+      'generateIds:200',
       'createMultipart:200',
     ]);
+    expect(u.drive.requests.at(-1)?.fileId).toBe(conflicted.fileId);
   });
 
   it('settles doubt by checksum: same bytes are done, other bytes take a new id', async () => {

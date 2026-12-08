@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { CURRENT_SCHEMA, parseDocId } from '@/model';
 import type { LocalTx } from '@/storage';
 
 /**
@@ -156,6 +157,17 @@ export function hasProblem(problem: DocProblem): boolean {
   );
 }
 
+/**
+ * The recorded newer schema that still makes `docId` read-only for this build (§7.5), or `null`.
+ * A value this build reads (after an app update) no longer blocks uploads, so a doc that waited
+ * for an update is written again, its re-seed included (B11-fix ruling 13).
+ */
+export function blockingSchema(docId: string, problem: DocProblem): number | null {
+  const parsed = parseDocId(docId);
+  const limit = parsed === null ? Number.MAX_SAFE_INTEGER : CURRENT_SCHEMA[parsed.kind];
+  return problem.newerSchema !== null && problem.newerSchema > limit ? problem.newerSchema : null;
+}
+
 // --- Pending snapshot -----------------------------------------------------------------------------
 
 export interface PendingSnap {
@@ -298,6 +310,12 @@ export function readFolders(raw: unknown): FoldersRecord {
 
 // --- Meta access inside a transaction -------------------------------------------------------------
 
+/**
+ * Void markers this device has handled (B11-fix ruling 1), a string set: `<target>@<purgedAt>/<purgeOf>`
+ * once handled, `<that>|<step>` for each finished step before then. Device-local; a reset clears it.
+ */
+export const VOID_HANDLED_KEY = 'sync.voidHandled';
+
 export async function metaGet(t: LocalTx, key: string): Promise<unknown> {
   return t.objectStore('meta').get(key);
 }
@@ -329,6 +347,75 @@ export function readStringSet(raw: unknown): Record<string, true> {
     if (value === true) {
       out[key] = true;
     }
+  }
+  return out;
+}
+
+// --- Orphaned notebook docs (B11-fix ruling 8) ---------------------------------------------------
+
+/**
+ * Notebook ids whose `nb:` doc a full reconciliation found without a library entry: id → when it
+ * was first found (Drive clock estimate, ms). Device-local; a reset clears it.
+ */
+export const ORPHAN_SEEN_KEY = 'sync.orphanSeen';
+
+export function readOrphanSeen(raw: unknown): Record<string, number> {
+  if (!isRecord(raw)) {
+    return {};
+  }
+  const out: Record<string, number> = {};
+  for (const [id, value] of Object.entries(raw)) {
+    const at = readNumber(value);
+    if (at !== null) {
+      out[id] = at;
+    }
+  }
+  return out;
+}
+
+// --- Remote blob GC candidates (B11-fix ruling 6) --------------------------------------------------
+
+/**
+ * Blobs this device has seen leave every live registry: sha256 → {@link BlobGoneRecord}.
+ * Device-local (each device decides from its own history); a reset clears it.
+ */
+export const BLOB_GONE_KEY = 'sync.blobGone';
+
+/**
+ * Notebook purge markers whose blobs this device has recorded, a string set of
+ * `notebook:<id>@<purgedAt>/<purgeOf>` keys (exactly the valid markers of the last run).
+ */
+export const BLOB_PURGE_SEEN_KEY = 'sync.blobPurgeSeen';
+
+/**
+ * When the next purge record falls due (Drive clock estimate, ms): a full reconciliation runs then
+ * instead of at the next daily one, so a purged notebook's blobs go 24 h after the purge.
+ */
+export const BLOB_GC_WAKE_KEY = 'sync.blobGcWakeAt';
+
+/** Times are this device's estimate of Drive's clock (`serverNow()` or a listing's `Date`). */
+export interface BlobGoneRecord {
+  /** Since when the sha has been in no live registry this device can see. */
+  readonly at: number;
+  /** When this device saw a notebook holding the sha purged. */
+  readonly purgedAt?: number | undefined;
+}
+
+export function readBlobGone(raw: unknown): Record<string, BlobGoneRecord> {
+  if (!isRecord(raw)) {
+    return {};
+  }
+  const out: Record<string, BlobGoneRecord> = {};
+  for (const [sha, value] of Object.entries(raw)) {
+    if (!isRecord(value)) {
+      continue;
+    }
+    const at = readNumber(value.at);
+    if (at === null) {
+      continue;
+    }
+    const purgedAt = readNumber(value.purgedAt);
+    out[sha] = purgedAt === null ? { at } : { at, purgedAt };
   }
   return out;
 }

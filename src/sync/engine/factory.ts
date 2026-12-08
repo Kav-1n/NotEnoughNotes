@@ -54,11 +54,13 @@ import {
   updateFolders,
   useNewFolder,
 } from './folders';
+import { blobWaitsFor } from './peers';
 import { pullChanges } from './pull';
 import { runPurges } from './purge';
-import { listDirtyDocs, pushDocs } from './push';
+import { listDirtyDocs, pendingLocalBytes, pushDocs, settleMarksAtStart } from './push';
 import { reconcile } from './reconcile';
 import {
+  BLOB_GC_WAKE_KEY,
   type FolderIds,
   type FoldersRecord,
   metaGet,
@@ -116,6 +118,8 @@ export const BLOB_RANK: Readonly<Record<BlobPriority, number>> = {
 export const IDLE_SPIN_LIMIT = 10_000;
 /** Microtask turns `idle()` waits for follow-up work after the tracked promises settle. */
 export const IDLE_SETTLE_TURNS = 10;
+/** In-place export writes per export: one retry after a checksum mismatch (B11-fix ruling 14). */
+const EXPORT_UPDATE_ATTEMPTS = 2;
 
 type HideResult = 'pushed' | 'nothing' | 'timedOut' | 'notLeader';
 
@@ -143,6 +147,15 @@ function deferred<T>(): Deferred<T> {
 }
 
 const noop = (): void => undefined;
+
+/** A request that never reached Drive or never came back (§12 offline). */
+function isOfflineError(error: unknown): boolean {
+  return (
+    error instanceof RetryableError &&
+    error.status === null &&
+    (error.reason === 'network' || error.reason === 'timeout')
+  );
+}
 
 const OFF_STATUS: SyncStatus = {
   state: 'off',
@@ -193,6 +206,14 @@ export function createSyncEngineInternal(
   let leader = false;
   let lockRequest: AbortController | null = null;
   let releaseLock: (() => void) | null = null;
+  /**
+   * B11-fix ruling 16: the doc store's boot recovery of the unload stash (`DocStore.recovered()`).
+   * The gate stays shut until it settles `true`; after `false` nothing that reads or writes Drive
+   * state runs this session (the status shows `sync.failing`; a reload runs the recovery again).
+   */
+  let recovery: 'pending' | 'ok' | 'failed' = 'pending';
+  /** Settles with the recovery's outcome (`false` too once the engine is disposed). */
+  const recoverySettled = deferred<boolean>();
 
   // --- Timers ---
   let wakeTimer: unknown = null;
@@ -200,17 +221,28 @@ export function createSyncEngineInternal(
   let countsTimer: unknown = null;
   let followerTimer: unknown = null;
   const pushTimers = new Map<string, { readonly timer: unknown; readonly firstAt: number }>();
+  /** Docs with a local commit since the last 256 KB check (leader only, B11-fix ruling 9). */
+  const bytesCheckDocs = new Set<string>();
 
   // --- Cycle ---
   let cycleState: 'none' | 'queued' | 'running' = 'none';
   let rerun = false;
   let waiters: Deferred<undefined>[] = [];
   let bootstrapped = false;
+  /** The start pass of ruling 9 ran in this leadership (`settleMarksAtStart`). */
+  let marksSettled = false;
   let repairPending = false;
   let nextDelay: number | null = null;
   let hidePushPending = false;
   /** A local `lib`/`nb:` change (where purge markers live) awaits upload; sweep once it is up. */
   let purgeAfterPush = false;
+  /**
+   * B11-fix ruling 3: the first cycle after start, and after `offline`, a blocked state or an auth
+   * error, pulls (and sweeps purges) before it pushes, so work done while this tab could not pull
+   * meets every purge while it is still unuploaded. `pushOnHide` pushes nothing until that pull
+   * has completed.
+   */
+  let pullFirst = true;
 
   // --- Failures ---
   let failures = 0;
@@ -246,6 +278,10 @@ export function createSyncEngineInternal(
   const blobJobs = new Map<string, BlobJob>();
   let blobSeq = 0;
   let blobRunning: Promise<void> | null = null;
+  /** Shas visible pages asked for that no download serves yet (the eager order's "visible"). */
+  let visibleWanted: ReadonlySet<string> = new Set();
+  /** Peer device names read from their device files this session (ruling 10). */
+  const deviceNames = new Map<string, string>();
 
   // --- Lifecycle ---
   const background = new Set<Promise<void>>();
@@ -359,6 +395,7 @@ export function createSyncEngineInternal(
     const now = deps.clock.now();
     driveFullSince ??= now;
     driveFullUntil = now + STORAGE_FULL_RETRY_MS;
+    pullFirst = true;
   }
 
   function clearDriveFull(): void {
@@ -416,6 +453,10 @@ export function createSyncEngineInternal(
   }
 
   function problemCode(now: number): SyncProblemCode | null {
+    if (recovery === 'failed') {
+      // Ruling 16: the closest existing problem; nothing runs this session, never `synced`.
+      return 'sync.failing';
+    }
     if (ctx.folderProblem !== null) {
       return ctx.folderProblem;
     }
@@ -463,7 +504,9 @@ export function createSyncEngineInternal(
     const auth = deps.auth.state();
     const isSignedIn = signedIn();
     const account = isSignedIn && auth.account !== null ? { email: auth.account.email } : null;
+    // Ruling 16: before the stash recovery succeeds this tab shows its own state, never a leader's.
     const fresh =
+      recovery === 'ok' &&
       !leader &&
       leaderMessage !== null &&
       Math.abs(now - leaderMessage.receivedAt) <= FOLLOWER_FALLBACK_POLL_INTERVALS * POLL_IDLE_MS
@@ -496,7 +539,8 @@ export function createSyncEngineInternal(
       problem,
       reconnect: auth.status === 'reconnect' || authFailed,
       offline: offline || !deps.online.online(),
-      busy: activity.kind !== 'idle',
+      // A pending stash recovery reads as `syncing` (ruling 16).
+      busy: activity.kind !== 'idle' || recovery === 'pending',
       pendingChanges: counts.pendingChanges,
       pendingFiles: counts.pendingFiles,
       lastPullAt: counts.lastPullAt,
@@ -578,21 +622,52 @@ export function createSyncEngineInternal(
     publish(false);
   }
 
-  /** Counts follow local commits at most once per `STATUS_REFRESH_MS`; 256 KB pending pushes now. */
+  /**
+   * The status refresh with the 256 KB check after it, never started during Pencil contact
+   * (B11-fix ruling 9): then it waits another `STATUS_REFRESH_MS`.
+   */
+  function refreshWhenQuiet(): void {
+    if (deps.scheduler.inContact) {
+      scheduleCountsRefresh();
+      return;
+    }
+    track(refreshCounts().then(checkPendingBytes));
+  }
+
+  /** Counts follow local commits at most once per `STATUS_REFRESH_MS`. */
   function scheduleCountsRefresh(): void {
     if (countsTimer !== null || disposed) {
       return;
     }
     countsTimer = deps.timers.setTimeout(() => {
       countsTimer = null;
-      track(
-        refreshCounts().then(() => {
-          if (leader && counts.pendingBytes >= PUSH_IMMEDIATE_BYTES) {
-            trigger();
-          }
-        }),
-      );
+      refreshWhenQuiet();
     }, STATUS_REFRESH_MS);
+  }
+
+  /**
+   * §6.2 "as soon as 256 KB are pending", per doc (B11-fix ruling 9): only docs with a local commit
+   * since the last check, reading only their local ops above the mark; on the leader, only when it
+   * can push, and never during contact (the rest waits for the next refresh).
+   */
+  async function checkPendingBytes(): Promise<void> {
+    if (!canCycle() || !deps.online.online() || !canWrite()) {
+      bytesCheckDocs.clear();
+      return;
+    }
+    for (const docId of [...bytesCheckDocs]) {
+      if (deps.scheduler.inContact) {
+        scheduleCountsRefresh();
+        return;
+      }
+      bytesCheckDocs.delete(docId);
+      if ((await pendingLocalBytes(ctx, docId)) >= PUSH_IMMEDIATE_BYTES) {
+        // The cycle pushes every dirty doc, so the docs not checked yet need no check.
+        bytesCheckDocs.clear();
+        trigger();
+        return;
+      }
+    }
   }
 
   function armFollowerTimer(): void {
@@ -600,7 +675,7 @@ export function createSyncEngineInternal(
     followerTimer = deps.timers.setTimeout(
       () => {
         followerTimer = null;
-        track(refreshCounts());
+        refreshWhenQuiet();
       },
       FOLLOWER_FALLBACK_POLL_INTERVALS * POLL_IDLE_MS + 1,
     );
@@ -608,11 +683,13 @@ export function createSyncEngineInternal(
 
   // --- Gate, binding and leadership ---
 
+  /** Sync may touch Drive: started, signed in to the bound account, stash recovered (ruling 16). */
   function gateOpen(): boolean {
     const auth = deps.auth.state();
     return (
       wanted &&
       !disposed &&
+      recovery === 'ok' &&
       bindingState === 'ok' &&
       auth.status === 'verified' &&
       auth.account !== null &&
@@ -639,6 +716,33 @@ export function createSyncEngineInternal(
     });
     evalChain = run;
     return run;
+  }
+
+  /**
+   * B11-fix ruling 16: waits for `DocStore.recovered()`. `true` opens the gate (leadership, then
+   * the first cycle, which uploads the recovered ops); `false` keeps it shut for this session. A
+   * rejection, which the contract rules out, counts as `false`.
+   */
+  async function awaitRecovery(): Promise<void> {
+    let ok = false;
+    try {
+      ok = await deps.docStore.recovered();
+      if (!ok) {
+        ctx.diag('sync.recoveryFailed');
+      }
+    } catch (error) {
+      diagError('sync.recoveryFailed', error);
+    }
+    recovery = ok ? 'ok' : 'failed';
+    recoverySettled.resolve(ok);
+    if (disposed) {
+      return;
+    }
+    if (ok) {
+      void evaluate();
+    } else {
+      publish(false);
+    }
   }
 
   async function evaluateNow(): Promise<void> {
@@ -699,6 +803,8 @@ export function createSyncEngineInternal(
         }
         leader = true;
         bootstrapped = false;
+        marksSettled = false;
+        pullFirst = true;
         leaderMessage = null;
         followerTimer = clearTimer(followerTimer);
         const held = deferred<undefined>();
@@ -726,6 +832,7 @@ export function createSyncEngineInternal(
     }
     cancelWake();
     clearPushTimers();
+    bytesCheckDocs.clear();
     hideTimer = clearTimer(hideTimer);
     if (!leader) {
       flushWaiters();
@@ -751,6 +858,7 @@ export function createSyncEngineInternal(
       return;
     }
     if (!deps.online.online()) {
+      pullFirst = true;
       flushWaiters();
       publish(false);
       return;
@@ -848,6 +956,7 @@ export function createSyncEngineInternal(
       return pollInterval();
     }
     if (error instanceof AuthError) {
+      pullFirst = true;
       if (error.insufficientScope) {
         missingPermissionSince ??= now;
         return null;
@@ -864,12 +973,9 @@ export function createSyncEngineInternal(
       markDriveFull();
       return pollInterval();
     }
-    if (
-      error instanceof RetryableError &&
-      error.status === null &&
-      (error.reason === 'network' || error.reason === 'timeout')
-    ) {
+    if (isOfflineError(error)) {
       offline = true;
+      pullFirst = true;
       offlineAttempts++;
       return backoffDelayMs(offlineAttempts - 1, deps.random);
     }
@@ -907,15 +1013,31 @@ export function createSyncEngineInternal(
   }
 
   async function reconcileDue(): Promise<boolean> {
-    const last = await deps.store.tx(['meta'], 'readonly', async (t) =>
-      readNumber(await metaGet(t, 'sync.lastReconcileAt')),
+    const [last, wake] = await deps.store.tx(
+      ['meta'],
+      'readonly',
+      async (t) =>
+        [
+          readNumber(await metaGet(t, 'sync.lastReconcileAt')),
+          readNumber(await metaGet(t, BLOB_GC_WAKE_KEY)),
+        ] as const,
     );
-    return last === null || Math.abs(deps.clock.now() - last) >= RECONCILE_INTERVAL_MS;
+    return (
+      last === null ||
+      Math.abs(deps.clock.now() - last) >= RECONCILE_INTERVAL_MS ||
+      // A purge record of the remote blob GC falls due (B11-fix ruling 6).
+      (wake !== null && ctx.drive.serverNow() >= wake)
+    );
   }
 
   /** One sync cycle (ADR-0004 §6, §7, §9, §10). Every step is idempotent (S10). */
   async function cycle(): Promise<void> {
     ctx.forceRetry = repairPending;
+    if (!marksSettled) {
+      // Ruling 9: remote ops an older version or a stop left above the marks stop counting.
+      await settleMarksAtStart(ctx);
+      marksSettled = true;
+    }
     if (
       !bootstrapped ||
       ctx.folders.ids === null ||
@@ -928,25 +1050,38 @@ export function createSyncEngineInternal(
       publish(false);
     }
     if (ctx.folderProblem !== null) {
+      pullFirst = true;
       return;
     }
-    if (ctx.purgeDue) {
-      await runPurges(ctx, { orphans: false });
-    }
-    if (canWrite()) {
-      await pushPhase();
-    }
-    const pulled = await pullChanges(ctx);
-    if (pulled === 'needsReconcile' || repairPending || (await reconcileDue())) {
-      await reconcile(ctx);
-      if (canWrite()) {
-        await compactPhase();
+    // Ruling 3: after start, `offline`, a blocked state or an auth error, pull and sweep first.
+    const pullFirstNow = pullFirst;
+    let reconciled = false;
+    if (pullFirstNow) {
+      reconciled = await pullPhase();
+      if (!reconciled) {
+        // A reconciliation sweeps itself; otherwise sweep now, before anything is pushed.
+        ctx.purgeDue = true;
       }
     }
     if (ctx.purgeDue) {
       await runPurges(ctx, { orphans: false });
     }
-    await downloadBlobs(ctx);
+    if (pullFirstNow) {
+      pullFirst = false;
+    }
+    if (canWrite()) {
+      await pushPhase();
+    }
+    if (!pullFirstNow) {
+      reconciled = await pullPhase();
+    }
+    if (reconciled && canWrite()) {
+      await compactPhase();
+    }
+    if (ctx.purgeDue) {
+      await runPurges(ctx, { orphans: false });
+    }
+    await downloadBlobs(ctx, () => visibleWanted);
     ctx.setActivity('idle');
     if (canWrite() && deps.clock.now() - lastCompactAt >= COMPACTION_INTERVAL_MS) {
       await compactPhase();
@@ -954,10 +1089,26 @@ export function createSyncEngineInternal(
     if (canWrite()) {
       await writeDeviceFile();
     }
-    if (repairPending) {
+    if (repairPending && !discoveryPending()) {
+      // A reconciliation deferred to a rediscovery keeps the Repair for the next cycle.
       repairPending = false;
       ctx.forceRetry = false;
     }
+  }
+
+  /** Whether a step of this cycle asked for a rediscovery (read through a call on purpose). */
+  function discoveryPending(): boolean {
+    return ctx.needsDiscovery;
+  }
+
+  /** The pull, then a full reconciliation when one is due; `true` when it ran. */
+  async function pullPhase(): Promise<boolean> {
+    const pulled = await pullChanges(ctx);
+    if (pulled === 'needsReconcile' || repairPending || (await reconcileDue())) {
+      await reconcile(ctx);
+      return true;
+    }
+    return false;
   }
 
   async function compactPhase(): Promise<void> {
@@ -1059,7 +1210,16 @@ export function createSyncEngineInternal(
       if (!(error instanceof ConflictError)) {
         throw error;
       }
-      await ctx.drive.updateMedia(fileId, body, JSON_MIME, { signal: ctx.signal });
+      try {
+        await ctx.drive.updateMedia(fileId, body, JSON_MIME, { signal: ctx.signal });
+      } catch (updateError) {
+        if (reserved === null || !(updateError instanceof NotFoundError)) {
+          throw updateError;
+        }
+        // A `409` and then no file: the reserved id named a device file deleted since, and Drive
+        // never takes an id twice (B11-fix ruling 14). Reserve a fresh one.
+        return createDeviceFile(ids, body, null);
+      }
     }
     return fileId;
   }
@@ -1125,6 +1285,7 @@ export function createSyncEngineInternal(
     }
     const now = deps.clock.now();
     for (const docId of event.docIds) {
+      bytesCheckDocs.add(docId);
       const entry = pushTimers.get(docId);
       const firstAt = entry?.firstAt ?? now;
       if (entry !== undefined) {
@@ -1148,6 +1309,8 @@ export function createSyncEngineInternal(
     }
     if (deps.online.online()) {
       trigger();
+    } else {
+      pullFirst = true;
     }
     publish(false);
   }
@@ -1276,6 +1439,11 @@ export function createSyncEngineInternal(
     if (disposed) {
       return;
     }
+    // Ruling 16: wait for the stash recovery; after `false` nothing runs this session. A dispose
+    // during the wait settles it `false`; gateOpen() below re-checks it after the binding read.
+    if (!(await recoverySettled.promise)) {
+      return;
+    }
     await ensureBinding();
     if (!gateOpen()) {
       return;
@@ -1300,6 +1468,10 @@ export function createSyncEngineInternal(
     if (auth.status !== 'verified' || account === null) {
       throw new Error('adoptAccount needs a verified account');
     }
+    // Ruling 16: the re-seed resets sync records; never before the stash recovery succeeds.
+    if (!(await recoverySettled.promise) || disposed) {
+      return;
+    }
     if ((await checkBinding(deps.store, account)) !== 'match') {
       const reset = (): Promise<void> =>
         exclusive(async () => {
@@ -1318,6 +1490,7 @@ export function createSyncEngineInternal(
     bindingState = 'ok';
     boundSub = account.sub;
     bootstrapped = false;
+    pullFirst = true;
     ctx.folderProblem = null;
     ctx.updateRequired = false;
     ctx.needsDiscovery = true;
@@ -1354,16 +1527,22 @@ export function createSyncEngineInternal(
         return 'nothing';
       }
       if (
+        pullFirst ||
         ctx.folders.ids === null ||
         ctx.folderProblem !== null ||
         missingPermissionSince !== null ||
         authFailed ||
         !canWrite()
       ) {
+        // Ruling 3: nothing is pushed before the first pull after start or a reconnect; the
+        // changes are durable in IndexedDB and the next foreground cycle pulls first.
         return 'nothing';
       }
       return (await pushPhase()) ? 'pushed' : 'timedOut';
     } catch (error) {
+      if (isOfflineError(error) || error instanceof AuthError) {
+        pullFirst = true;
+      }
       if (!isAbort(error)) {
         diagError('sync.hiddenPushFailed', error);
       }
@@ -1468,9 +1647,26 @@ export function createSyncEngineInternal(
       throw new BlobUnavailableError('notUploadedYet');
     }
     if (blob === null) {
-      throw new BlobUnavailableError('notUploadedYet');
+      const device = await blobWaitsFor(withSignal(signal), sha, deviceNames);
+      if (signal.aborted) {
+        throw new BlobUnavailableError('signedOut');
+      }
+      throw new BlobUnavailableError('notUploadedYet', device);
     }
     return blob;
+  }
+
+  /** Keeps `visibleWanted` (a new set only when it changes, so the eager pass re-sorts once). */
+  function refreshVisibleWanted(): void {
+    const next = new Set<string>();
+    for (const job of blobJobs.values()) {
+      if (!job.started && job.rank === BLOB_RANK.visible) {
+        next.add(job.sha);
+      }
+    }
+    if (next.size !== visibleWanted.size || [...next].some((sha) => !visibleWanted.has(sha))) {
+      visibleWanted = next;
+    }
   }
 
   function pickBlobJob(): BlobJob | undefined {
@@ -1498,6 +1694,7 @@ export function createSyncEngineInternal(
       return;
     }
     job.started = true;
+    refreshVisibleWanted();
     blobRunning = fetchBlob(job.sha, blobAbort.signal)
       .then(
         (blob) => {
@@ -1512,6 +1709,7 @@ export function createSyncEngineInternal(
           blobJobs.delete(job.sha);
         }
         blobRunning = null;
+        refreshVisibleWanted();
         pumpBlobs();
       });
   }
@@ -1525,6 +1723,7 @@ export function createSyncEngineInternal(
         job.done.reject(new BlobUnavailableError('signedOut'));
       }
     }
+    refreshVisibleWanted();
   }
 
   async function requestBlob(sha: string, priority: BlobPriority): Promise<Blob> {
@@ -1532,6 +1731,8 @@ export function createSyncEngineInternal(
     if (local !== null) {
       return local;
     }
+    // Ruling 16: no download before the stash recovery settles; after `false` the gate stays shut.
+    await recoverySettled.promise;
     await ensureBinding();
     if (!gateOpen() || authFailed) {
       throw new BlobUnavailableError('signedOut');
@@ -1543,10 +1744,12 @@ export function createSyncEngineInternal(
     const existing = blobJobs.get(sha);
     if (existing !== undefined) {
       existing.rank = Math.min(existing.rank, rank);
+      refreshVisibleWanted();
       return existing.done.promise;
     }
     const job: BlobJob = { sha, rank, seq: blobSeq++, started: false, done: deferred<Blob>() };
     blobJobs.set(sha, job);
+    refreshVisibleWanted();
     pumpBlobs();
     return job.done.promise;
   }
@@ -1554,6 +1757,8 @@ export function createSyncEngineInternal(
   // --- PDF exports (§11) ---
 
   async function writeExport(notebookId: string, title: string, pdf: Blob): Promise<void> {
+    // Ruling 16: no Drive write before the stash recovery settles; after `false` sync is off.
+    await recoverySettled.promise;
     await ensureBinding();
     if (!gateOpen()) {
       throw new Error('Sync is off');
@@ -1577,8 +1782,23 @@ export function createSyncEngineInternal(
           })
           .sort(byCreated);
         if (existing !== undefined) {
-          // Exports are derived: updated in place, last writer wins (§11).
-          await ctx.drive.updateMedia(existing.id, bytes, PDF_MIME, { signal: ctx.signal });
+          // Exports are derived: updated in place, last writer wins (§11). Drive's checksum must
+          // match the bytes sent; one mismatch is retried, a second fails the export (B11-fix
+          // ruling 14).
+          const sha = await sha256Hex(bytes);
+          for (let attempt = 1; ; attempt++) {
+            ctx.alive();
+            const { value } = await ctx.drive.updateMedia(existing.id, bytes, PDF_MIME, {
+              signal: ctx.signal,
+            });
+            if (value.sha256Checksum === sha) {
+              break;
+            }
+            ctx.diag('sync.checksumMismatch', { fileId: existing.id });
+            if (attempt >= EXPORT_UPDATE_ATTEMPTS) {
+              throw new RetryableError(null, 'exportChecksum');
+            }
+          }
           if (existing.name !== name) {
             await ctx.drive.update(existing.id, { name }, { signal: ctx.signal });
           }
@@ -1623,7 +1843,7 @@ export function createSyncEngineInternal(
       }
       wanted = true;
       void evaluate();
-      track(refreshCounts());
+      refreshWhenQuiet();
     },
     async stop() {
       wanted = false;
@@ -1657,6 +1877,7 @@ export function createSyncEngineInternal(
     disposing ??= (async () => {
       disposed = true;
       wanted = false;
+      recoverySettled.resolve(false);
       for (const unsubscribe of unsubscribers.splice(0)) {
         try {
           unsubscribe();
@@ -1724,6 +1945,8 @@ export function createSyncEngineInternal(
   unsubscribers.push(() => {
     deps.statusChannel.removeEventListener('message', onChannelMessage);
   });
+  // Untracked on purpose: `idle()` settles while the recovery is pending (full-disk retries).
+  void awaitRecovery();
 
   return { handle, ctx, idle, isLeader: () => leader };
 }

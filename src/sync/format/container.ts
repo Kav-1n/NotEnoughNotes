@@ -1,16 +1,25 @@
 import * as Y from 'yjs';
 import { sha256Hex } from '@/lib/sha256';
 import { type HlcTimestamp, isHlc } from '@/model';
-import { CONTAINER_MAX_HEADER_BYTES, GUNZIP_MAX_BYTES, GZIP_MIN_BYTES } from '../config';
+import {
+  CONTAINER_MAX_HEADER_BYTES,
+  GUNZIP_MAX_BYTES,
+  GZIP_MIN_BYTES,
+  VERSION_MANIFEST_MAX_BYTES,
+} from '../config';
 import { gunzipBounded, gzip } from './gzip';
 
 /**
  * The `NEN1` file container (ADR-0004 §4). Bytes 0–3 `NEN1`, 4 version, 5 kind, 6 codec,
- * 7 flags, 8–11 header length H (u32 LE), then H bytes of UTF-8 JSON header, then the payload
- * (a Yjs V2 update, gzip-compressed when the codec says so).
+ * 7 flags, 8–11 header length H (u32 LE), then H bytes of UTF-8 JSON header, then the payload,
+ * gzip-compressed when the codec says so: a Yjs V2 update (log, kind 1, and snapshot, kind 2) or
+ * a UTF-8 JSON version manifest of at most 1 MiB (version, kind 3, §11).
  *
  * `decodeContainer` is total: it never throws, and it never allocates more than the stored length
- * allows (the header is bounded by the stored bytes and 1 MiB; inflation stops at 64 MiB).
+ * allows (the header is bounded by the stored bytes and 1 MiB; inflation stops at 64 MiB, 1 MiB
+ * for a version). A log or snapshot payload must decode in a scratch `Y.Doc`. A version payload is
+ * never handed to Yjs: it must be a JSON object, and its header must name the notebook (`doc` =
+ * `nb:<nb>`). The manifest's own fields are the version reader's to validate (B11v, §11).
  */
 
 export const CONTAINER_MAGIC = 'NEN1';
@@ -75,6 +84,10 @@ export function parseContainerHeader(raw: unknown, kind: ContainerKind): Contain
   if (r.nb !== undefined && !isIdString(r.nb)) {
     return null;
   }
+  // §4: a version (kind 3) header has `doc` = `nb:<id>` and `nb`.
+  if (kind === 'version' && (r.nb === undefined || r.doc !== `nb:${r.nb}`)) {
+    return null;
+  }
   if (typeof r.schema !== 'number' || !Number.isSafeInteger(r.schema) || r.schema < 1) {
     return null;
   }
@@ -117,6 +130,19 @@ export function chooseCodec(payload: Uint8Array): ContainerCodec {
   return payload.byteLength >= GZIP_MIN_BYTES ? 'gzip' : 'none';
 }
 
+/** §4 (kind 3): a version manifest is a JSON object in strict UTF-8, at most 1 MiB. */
+function isManifest(payload: Uint8Array): boolean {
+  if (payload.byteLength > VERSION_MANIFEST_MAX_BYTES) {
+    return false;
+  }
+  try {
+    const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload));
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 export async function encodeContainer(
   header: ContainerHeader,
   payload: Uint8Array,
@@ -124,6 +150,11 @@ export async function encodeContainer(
 ): Promise<Uint8Array> {
   if (parseContainerHeader(header, options.kind) === null) {
     throw new TypeError('encodeContainer: invalid container header.');
+  }
+  if (options.kind === 'version' && !isManifest(payload)) {
+    throw new TypeError(
+      'encodeContainer: a version payload must be a UTF-8 JSON object of at most 1 MiB.',
+    );
   }
   const headerBytes = new TextEncoder().encode(JSON.stringify(header));
   if (headerBytes.byteLength > CONTAINER_MAX_HEADER_BYTES) {
@@ -223,17 +254,23 @@ export async function decodeContainer(
       return { status: 'corrupt', reason: 'header' };
     }
     const stored = bytes.subarray(FIXED_HEADER_BYTES + headerLength);
+    const maxPayload = limits.maxPayloadBytes ?? GUNZIP_MAX_BYTES;
     let payload: Uint8Array;
     if (codecCode === 1) {
-      const inflated = await gunzipBounded(stored, limits.maxPayloadBytes ?? GUNZIP_MAX_BYTES);
+      const inflated = await gunzipBounded(
+        stored,
+        kind === 'version' ? Math.min(maxPayload, VERSION_MANIFEST_MAX_BYTES) : maxPayload,
+      );
       if (inflated === null) {
         return { status: 'corrupt', reason: 'gzip' };
       }
       payload = inflated;
+    } else if (kind === 'version' && stored.byteLength > VERSION_MANIFEST_MAX_BYTES) {
+      return { status: 'corrupt', reason: 'payload' };
     } else {
       payload = stored.slice();
     }
-    if (!scratchDecodes(payload)) {
+    if (!(kind === 'version' ? isManifest(payload) : scratchDecodes(payload))) {
       return { status: 'corrupt', reason: 'payload' };
     }
     return { status: 'ok', kind, header, payload };

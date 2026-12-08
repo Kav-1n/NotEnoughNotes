@@ -99,13 +99,30 @@ export const COMPACTION_INTERVAL_MS = 1 * HOUR;
 
 /** §9: downloads above 32 MB stream and resume with `Range`. */
 export const BLOB_RANGE_THRESHOLD_BYTES = 32 * MIB;
-/** §9: a Drive blob is trashed when every registry entry is purged or unreferenced > 90 days. */
+/**
+ * §9: a Drive blob is trashed once it has been unreferenced for 90 days in total (B11-fix ruling 6):
+ * B2 keeps an unreferenced registry entry for `BLOB_UNREF_RETENTION_MS` (30 days), and the remote
+ * GC trashes a blob only after it has been in no live registry for the remaining 60 days.
+ */
 export const REMOTE_BLOB_GC_AGE_MS = 90 * DAY;
+/** §9 (B11-fix ruling 6): a blob of a notebook this device saw purged is trashed 24 h later. */
+export const REMOTE_BLOB_GC_PURGED_MS = 1 * DAY;
+/**
+ * §9 (B11-fix ruling 6): only a Drive copy created at least 24 h before the listing's `Date` is
+ * trashed, so an upload whose `nb:` log has not arrived yet is never touched.
+ */
+export const REMOTE_BLOB_GC_MIN_FILE_AGE_MS = 1 * DAY;
 
 // --- ADR-0004 §10 Deletion, purge and recovery -------------------------------------------------
 
 /** §10 (B11 Deliverable 6): `trashedElsewhere` fires when the newest local edit is within 7 days. */
 export const TRASHED_ELSEWHERE_WINDOW_MS = 7 * DAY;
+/**
+ * §10 (B11-fix ruling 8): an orphaned `nb:` doc is re-linked only when two full reconciliations at
+ * least 24 h apart both found it without a library entry, so an entry that is still on its way
+ * from another device is never replaced by a "Recovered notebook" placeholder.
+ */
+export const ORPHAN_RELINK_AFTER_MS = 1 * DAY;
 
 // --- ADR-0004 §14 Status -----------------------------------------------------------------------
 
@@ -136,6 +153,8 @@ export const CONTAINER_MAX_HEADER_BYTES = 1 * MIB;
 export const GUNZIP_MAX_BYTES = 64 * MIB;
 /** §4: payloads above this size are gzip-compressed when written. */
 export const GZIP_MIN_BYTES = 1 * KIB;
+/** §4 (amended 2026-12-07, B11v): a kind 3 payload is a UTF-8 JSON version manifest of ≤ 1 MiB. */
+export const VERSION_MANIFEST_MAX_BYTES = 1 * MIB;
 
 // --- ADR-0004 §3 Drive layout ------------------------------------------------------------------
 

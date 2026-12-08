@@ -17,6 +17,7 @@ import type { AuthAccount } from '../auth/types';
 import { decodeContainer } from '../format/container';
 import { README_NAME, README_TEXT } from '../format/readme';
 import { loadBinding } from './binding';
+import { metaGet, metaPut, VOID_HANDLED_KEY } from './records';
 import type { SyncStatus } from './types';
 
 /**
@@ -267,6 +268,20 @@ describe('adoptAccount (§10)', () => {
         expect(sharedBefore).toHaveLength(1);
         expect(blobFiles(simB, own)).toEqual([]);
         const driveA = driveLines(simA.drive, [simA.account.sub]);
+        // A void marker handled for the old root (B11-fix ruling 1): adoption forgets it.
+        const { store } = a.services();
+        const voidRecords = (): Promise<unknown> =>
+          simA.drain(
+            store.tx(['meta'], 'readonly', (t) => metaGet(t, VOID_HANDLED_KEY)),
+            'void records',
+          );
+        await simA.drain(
+          store.tx(['meta'], 'readwrite', (t) =>
+            metaPut(t, VOID_HANDLED_KEY, { 'nb:old@1/1': true }),
+          ),
+          'seed void record',
+        );
+        expect(await voidRecords()).toEqual({ 'nb:old@1/1': true });
 
         a.auth.setAccount(ACCOUNT_B);
         await simA.settle();
@@ -280,6 +295,7 @@ describe('adoptAccount (§10)', () => {
           email: ACCOUNT_B.email,
           rootId: rootB?.id,
         });
+        expect(await voidRecords()).toBeUndefined();
 
         for (let round = 0; round < 2; round++) {
           await simA.converge();

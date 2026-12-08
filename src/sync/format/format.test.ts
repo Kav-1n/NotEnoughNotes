@@ -3,7 +3,13 @@ import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
 import { sha256Hex } from '@/lib/sha256';
 import { fcRuns } from '@/test/sync/arbitraries';
-import { buildAppProperties, formatVersionOf, parseAppProperties } from './appProperties';
+import { VERSION_MANIFEST_MAX_BYTES } from '../config';
+import {
+  DIR_NAMES,
+  buildAppProperties,
+  formatVersionOf,
+  parseAppProperties,
+} from './appProperties';
 import {
   chooseCodec,
   type ContainerHeader,
@@ -216,6 +222,131 @@ describe('NEN1 container', () => {
     expect(
       (await verifyAndDecode(truncated, { ...ok, sha: tSha, sha256Checksum: tSha })).status,
     ).toBe('corrupt');
+  });
+});
+
+describe('version manifests, kind 3 (B11-fix ruling 12)', () => {
+  const MIB = 1024 * 1024;
+  const MANIFEST = {
+    versionId: 'ver-1',
+    notebookId: 'abc',
+    createdAt: 1_700_000_000_000,
+    snapshots: { 'nb:abc': { fileId: 'f1', sha256: 'd'.repeat(64) } },
+    blobs: ['e'.repeat(64)],
+  };
+  const json = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
+  /** A JSON object of exactly `size` bytes. */
+  const manifestOfSize = (size: number): Uint8Array => json({ p: 'x'.repeat(size - 8) });
+  /** A kind 3 container around any payload: encoded as a log (no payload check), kind patched. */
+  async function forgedVersion(
+    payload: Uint8Array,
+    codec: 'none' | 'gzip' = 'none',
+    header: ContainerHeader = HEADER,
+  ): Promise<Uint8Array> {
+    const bytes = await encodeContainer(header, payload, { kind: 'log', codec });
+    bytes[5] = 3;
+    return bytes;
+  }
+
+  it('round-trips a manifest with both codecs, never decodes it as Yjs, and reads `versions` (P6)', async () => {
+    const payload = json(MANIFEST);
+    for (const codec of ['none', 'gzip'] as const) {
+      const bytes = await encodeContainer(HEADER, payload, { kind: 'version', codec });
+      expect(bytes[5]).toBe(3);
+      expect(await decodeContainer(bytes)).toEqual({
+        status: 'ok',
+        kind: 'version',
+        header: HEADER,
+        payload,
+      });
+      const sha = await sha256Hex(bytes);
+      expect(
+        await verifyAndDecode(bytes, { sha, sha256Checksum: sha, doc: 'nb:abc', dev: 'dev-1' }),
+      ).toMatchObject({ status: 'ok', kind: 'version', payload });
+    }
+    // The same JSON is no Yjs update: as a log it fails the scratch decode a version skips.
+    const asLog = await encodeContainer(HEADER, payload, { kind: 'log', codec: 'none' });
+    expect(await decodeContainer(asLog)).toEqual({ status: 'corrupt', reason: 'payload' });
+    // A manifest of exactly 1 MiB is accepted, stored or compressed.
+    const full = manifestOfSize(VERSION_MANIFEST_MAX_BYTES);
+    expect(full.byteLength).toBe(MIB);
+    for (const codec of ['none', 'gzip'] as const) {
+      const bytes = await encodeContainer(HEADER, full, { kind: 'version', codec });
+      expect(await decodeContainer(bytes)).toMatchObject({ status: 'ok', kind: 'version' });
+    }
+    // The `versions` folder (§3) and the `k=ver` file properties.
+    expect(DIR_NAMES).toContain('versions');
+    const dir = buildAppProperties({ k: 'dir', dir: 'versions' });
+    expect(dir).toEqual({ nen: '1', k: 'dir', dir: 'versions' });
+    expect(parseAppProperties(dir)).toEqual({ k: 'dir', dir: 'versions' });
+    expect(formatVersionOf('versions')).toBeNull();
+    const sha = 'f'.repeat(64);
+    const ver = buildAppProperties({ k: 'ver', nb: 'abc', dev: 'dev-1', sha, sch: 1 });
+    expect(parseAppProperties(ver)).toEqual({ k: 'ver', nb: 'abc', dev: 'dev-1', sha, sch: 1 });
+  });
+
+  it('rejects a manifest over 1 MiB, in invalid UTF-8, invalid JSON or not an object', async () => {
+    const over = manifestOfSize(VERSION_MANIFEST_MAX_BYTES + 1);
+    expect(await decodeContainer(await forgedVersion(over))).toEqual({
+      status: 'corrupt',
+      reason: 'payload',
+    });
+    expect(await decodeContainer(await forgedVersion(over, 'gzip'))).toEqual({
+      status: 'corrupt',
+      reason: 'gzip',
+    });
+    // A smaller caller cap still applies to versions.
+    const small = await encodeContainer(HEADER, json(MANIFEST), { kind: 'version', codec: 'gzip' });
+    expect(await decodeContainer(small, { maxPayloadBytes: 10 })).toEqual({
+      status: 'corrupt',
+      reason: 'gzip',
+    });
+    const invalid: Uint8Array[] = [
+      new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]), // {"a":"\xff"}
+      new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0xed, 0xa0, 0x80, 0x7d]), // lone surrogate
+      new TextEncoder().encode('{"a":'),
+      new TextEncoder().encode(''),
+      json([MANIFEST]),
+      json('manifest'),
+      json(null),
+      json(42),
+      sampleUpdate('not a manifest'),
+    ];
+    for (const payload of invalid) {
+      for (const codec of ['none', 'gzip'] as const) {
+        expect(await decodeContainer(await forgedVersion(payload, codec))).toEqual({
+          status: 'corrupt',
+          reason: 'payload',
+        });
+      }
+    }
+  });
+
+  it('requires `doc` = `nb:<nb>` in a version header and a manifest payload when encoding', async () => {
+    const noNb = { doc: 'nb:abc', dev: 'dev-1', schema: 1, at: HEADER.at, app: '0.1.0' };
+    expect(parseContainerHeader(HEADER, 'version')).toEqual(HEADER);
+    expect(parseContainerHeader(noNb, 'version')).toBeNull();
+    expect(parseContainerHeader(noNb, 'log')).toEqual(noNb);
+    expect(parseContainerHeader({ ...HEADER, doc: 'pg:p1' }, 'version')).toBeNull();
+    expect(parseContainerHeader({ ...HEADER, doc: 'nb:other' }, 'version')).toBeNull();
+    expect(parseContainerHeader({ ...HEADER, covers: ['f1'] }, 'version')).toBeNull();
+    const pageHeader = { ...HEADER, doc: 'pg:p1' };
+    expect(await decodeContainer(await forgedVersion(json(MANIFEST), 'none', pageHeader))).toEqual({
+      status: 'corrupt',
+      reason: 'header',
+    });
+    await expect(
+      encodeContainer(pageHeader, json(MANIFEST), { kind: 'version', codec: 'none' }),
+    ).rejects.toThrow(TypeError);
+    for (const payload of [
+      sampleUpdate(),
+      json([1]),
+      manifestOfSize(VERSION_MANIFEST_MAX_BYTES + 1),
+    ]) {
+      await expect(
+        encodeContainer(HEADER, payload, { kind: 'version', codec: 'gzip' }),
+      ).rejects.toThrow(TypeError);
+    }
   });
 });
 

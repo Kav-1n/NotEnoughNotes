@@ -430,6 +430,42 @@ describe('upload: the doubt protocol (ADR-0004 §6.4, S3)', () => {
     }
   });
 
+  it('a 409 for an id whose file was deleted since takes a fresh id (B11-fix ruling 14)', async () => {
+    const { sim, ctx, parent, ids } = await probe(16);
+    try {
+      // Drive never accepts a deleted file's id again: a resend under it would answer 409 forever.
+      for (const [size, route] of [
+        [2_000, 'createMultipart'],
+        [BIG, 'createResumable'],
+      ] as const) {
+        const id = take(ids);
+        const spec = await specOf(parent, bytesOf(size, 15));
+        const recorded = callbacks(ctx, ids);
+        await sim.drain(uploadConfirmed(ctx, id, spec, recorded, false), 'first upload');
+        sim.drive.adminDelete(sim.account.sub, id);
+        sim.drive.clearRequests();
+        // A retry that does not know the first create went through, after the file was deleted.
+        const result = await sim.drain(uploadConfirmed(ctx, id, spec, recorded, false), 'again');
+        expect(recorded.replaced, route).toEqual([id]);
+        expect(result.fileId, route).not.toBe(id);
+        expect(result.file.sha256Checksum, route).toBe(spec.sha);
+        expect(
+          sim.drive.requests
+            .filter((entry) => entry.fileId === id)
+            .map((entry) => [entry.route, entry.status]),
+          route,
+        ).toEqual([
+          [route, 409],
+          ['get', 404],
+        ]);
+        expect(probeFiles(sim), route).toEqual([result.fileId]);
+        sim.drive.adminDelete(sim.account.sub, result.fileId);
+      }
+    } finally {
+      await sim.dispose();
+    }
+  });
+
   it('deletes a copy with the wrong checksum, takes a new id and gives up after six rounds', async () => {
     const { sim, ctx, diags, parent, ids } = await probe(11);
     try {

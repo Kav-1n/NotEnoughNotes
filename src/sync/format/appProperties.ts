@@ -19,11 +19,21 @@ export const FILE_KINDS = [
 ] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
 
-export const DIR_NAMES = ['sync', 'v1', 'devices', 'log', 'snap', 'blobs', 'exports'] as const;
+/** `versions` holds the flat kind 3 version manifests (§3, §11; written by B11v). */
+export const DIR_NAMES = [
+  'sync',
+  'v1',
+  'devices',
+  'log',
+  'snap',
+  'blobs',
+  'exports',
+  'versions',
+] as const;
 export type DirName = (typeof DIR_NAMES)[number];
 
 /** `dir` values this build understands, plus `vN` (N ≥ 1) so newer formats are detectable. */
-const DIR_PATTERN = /^(?:sync|devices|log|snap|blobs|exports|v[1-9]\d*)$/;
+const DIR_PATTERN = /^(?:sync|devices|log|snap|blobs|exports|versions|v[1-9]\d*)$/;
 const SHA_PATTERN = /^[0-9a-f]{64}$/;
 const SCH_PATTERN = /^[1-9]\d{0,8}$/;
 

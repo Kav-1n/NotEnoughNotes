@@ -12,9 +12,11 @@ import type { Ctx, MemorySession } from './context';
 /**
  * Upload of an immutable file under a pre-generated id with the "doubt" protocol (ADR-0004 §6.4):
  * after a timeout, network error, crash (an existing pending record) or `409`, `get(id)` decides:
- * the same `sha256Checksum` means it was uploaded; `404` resends the same bytes under the same id;
- * different content takes a new pool id that the caller persists *before* the resend. A checksum
- * mismatch right after a create deletes the bad file (best effort) and retries under a new id.
+ * the same `sha256Checksum` means it was uploaded; `404` resends the same bytes under the same id
+ * (after a `409` it takes a new pool id instead: the id belonged to a file deleted since, and Drive
+ * never accepts an id twice, B11-fix ruling 14); different content takes a new pool id that the
+ * caller persists *before* the resend. A checksum mismatch right after a create deletes the bad
+ * file (best effort) and retries under a new id.
  */
 
 export interface UploadSpec {
@@ -163,6 +165,8 @@ export async function uploadConfirmed(
 ): Promise<{ readonly fileId: string; readonly file: DriveFile }> {
   let fileId = initialId;
   let doubt = startInDoubt;
+  /** The doubt check follows a `409`: Drive has seen the id. */
+  let conflicted = false;
   for (let round = 0; round < MAX_UPLOAD_ROUNDS; round++) {
     ctx.alive();
     if (doubt) {
@@ -174,7 +178,13 @@ export async function uploadConfirmed(
         }
         ctx.alive();
         fileId = await callbacks.replaceId(fileId);
+      } else if (conflicted) {
+        // A `409` and then no file: the id named a file that was deleted since. Drive never takes
+        // an id twice, so a resend under it would answer `409` forever (B11-fix ruling 14).
+        ctx.alive();
+        fileId = await callbacks.replaceId(fileId);
       }
+      conflicted = false;
     }
     try {
       const file =
@@ -201,6 +211,7 @@ export async function uploadConfirmed(
     } catch (error) {
       if (error instanceof ConflictError) {
         doubt = true;
+        conflicted = true;
         continue;
       }
       if (error instanceof ParentGoneError) {
