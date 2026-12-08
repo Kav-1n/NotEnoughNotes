@@ -22,6 +22,11 @@ import { createEngine, engineRuntime } from '@/engine/core/engine';
 import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createTextTool } from './tool';
+import * as liveEditorModule from './editor/liveEditor';
+import { checkFragment } from './table';
+import { PEN_PALETTE } from '@/ink/color';
+import { t, type StringKeyWithoutParams } from '@/ui/strings';
+import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';
 import { buildTextContent, type TextDocJSON } from './content';
 import { FormatBar, LinkChip, TextToolOptions } from './ui';
 import { install, textControllerOf, textStateOf } from './index';
@@ -830,5 +835,234 @@ describe('B5 fix round: remote delete, unmount, invalid, touch', () => {
     await h.settle();
     expect(h.controller.editing()).toBeNull();
     expect(stamp).not.toHaveBeenCalled();
+  });
+
+  const style = { v: 1, face: 'inter', size: 17, color: '#191820' } as const;
+  /** Stops the current edit and creates a box with `content` (not yet editing). */
+  async function makeBox(
+    h: Boot,
+    env: ItemEnv,
+    content: string | TextDocJSON,
+    extra: object = {},
+  ): Promise<string> {
+    h.controller.stopEditing('page');
+    const created = h.engine.history.run(
+      'test',
+      { pageId: env.pageId, camera: null, selection: null },
+      () =>
+        env.page.createItem({
+          kind: 'text',
+          frame: { x: 50, y: 50, w: 200, h: 80, rot: 0 },
+          content: buildTextContent(content),
+          style,
+          autoWidth: false,
+          ...extra,
+        }),
+    );
+    await h.settle();
+    return created.id;
+  }
+  const label = (): string | null =>
+    document.querySelector('.text-layer [contenteditable="true"]')?.getAttribute('aria-label') ??
+    null;
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+  it('ruling 5: a synchronous onInvalidContent during creation destroys the new editor and returns false', async () => {
+    const { h, env } = await withEnv();
+    const id = await makeBox(h, env, 'hello');
+    const stamp = vi.spyOn(env.page, 'markEdited');
+    const real = liveEditorModule.createLiveEditor;
+    const destroyed = vi.fn();
+    vi.spyOn(liveEditorModule, 'createLiveEditor').mockImplementation((o) => {
+      const editor = real(o);
+      const destroy = editor.destroy.bind(editor);
+      editor.destroy = () => {
+        destroyed();
+        destroy();
+      };
+      o.callbacks.invalid();
+      return editor;
+    });
+    expect(await h.controller.startEditing(env.pageId, id)).toBe(false);
+    expect(destroyed).toHaveBeenCalledTimes(1);
+    expect(h.controller.editing()).toBeNull();
+    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(0);
+    expect(stamp).not.toHaveBeenCalled();
+  });
+
+  it('ruling 7: the colour swatch follows the textStyle mark and falls back to the box colour', async () => {
+    const { h, env } = await withEnv();
+    const [, second] = PEN_PALETTE;
+    if (!second) throw new Error('palette');
+    const view = render(createElement(FormatBar, { engine: h.engine }));
+    const pressed = async (): Promise<string[]> => {
+      fireEvent.click(await screen.findByRole('button', { name: t('text.color') }));
+      const on = screen
+        .getAllByRole('button', { pressed: true })
+        .map((b) => b.getAttribute('aria-label') ?? '')
+        .filter((n) => PEN_PALETTE.some((p) => n === t(`color.${p.id}` as StringKeyWithoutParams)));
+      fireEvent.click(screen.getByRole('button', { name: t('text.color') }));
+      return on;
+    };
+    const marked = await makeBox(h, env, {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'ink',
+              marks: [{ type: 'textStyle', attrs: { color: second.light } }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(await h.controller.startEditing(env.pageId, marked)).toBe(true);
+    await h.settle();
+    expect(textStateOf(h.engine)?.getSnapshot().color.toLowerCase()).toBe(
+      second.light.toLowerCase(),
+    );
+    expect(await pressed()).toEqual([t(`color.${second.id}` as StringKeyWithoutParams)]);
+    const plain = await makeBox(h, env, 'plain');
+    expect(await h.controller.startEditing(env.pageId, plain)).toBe(true);
+    await h.settle();
+    expect(textStateOf(h.engine)?.getSnapshot().color.toLowerCase()).toBe(
+      style.color.toLowerCase(),
+    );
+    view.unmount();
+  });
+
+  it('ruling 9: an unfocused checkbox tap toggles and is exactly one undo step', async () => {
+    const { h, env } = await withEnv();
+    const id = await makeBox(h, env, {
+      type: 'doc',
+      content: [
+        {
+          type: 'taskList',
+          content: [
+            {
+              type: 'taskItem',
+              attrs: { checked: false },
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'todo' }] }],
+            },
+          ],
+        },
+      ],
+    });
+    await wait(600);
+    const kind = h.s.deps.items.get('text');
+    const item = env.page.item(id);
+    if (!kind?.onTap || !item) throw new Error('no kind or item');
+    const tap = kind.onTap.bind(kind);
+    const checked = (): unknown => {
+      const list = env.page.textFragment(id)?.get(0);
+      const ti = list instanceof Y.XmlElement ? list.get(0) : null;
+      return ti instanceof Y.XmlElement ? ti.getAttribute('checked') : undefined;
+    };
+    const before = String(checked());
+    const at = { x: 0, y: 0 };
+    expect(tap(item, at, { source: 'mouse', point: at } as never, env)).toBe(true);
+    await h.settle();
+    expect(String(checked())).not.toBe(before);
+    h.engine.history.undo();
+    await h.settle();
+    expect(String(checked())).toBe(before);
+    expect(env.page.item(id)).not.toBeNull();
+    expect(env.page.isDeleted(id)).toBe(false);
+  });
+
+  it('ruling 9: a listItem in the root is locked and refused with text.cannotEdit', async () => {
+    const { h, env } = await withEnv();
+    const doc: TextDocJSON = {
+      type: 'doc',
+      content: [
+        {
+          type: 'listItem',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }],
+        },
+      ],
+    };
+    const id = await makeBox(h, env, doc);
+    const stored = env.page.textFragment(id);
+    if (!stored) throw new Error('no fragment');
+    expect(checkFragment(stored)).toBe('locked');
+    expect(await h.controller.startEditing(env.pageId, id)).toBe(false);
+    expect(h.s.announce).toHaveBeenCalledWith(t('text.cannotEdit'));
+    expect(h.controller.editing()).toBeNull();
+  });
+
+  for (const [gap, merged] of [
+    [100, true],
+    [600, false],
+  ] as const) {
+    it(`ruling 9: two edits ${String(gap)} ms apart ${merged ? 'merge into one undo step' : 'are two undo steps'}`, async () => {
+      const { h, env } = await withEnv();
+      h.s.kit.model.origins.registerText(liveEditorModule.ySyncPluginKey);
+      const id = await makeBox(h, env, 'hello');
+      await wait(600);
+      expect(await h.controller.startEditing(env.pageId, id)).toBe(true);
+      const fragment = env.page.textFragment(id);
+      const para = fragment?.get(0);
+      const text = para instanceof Y.XmlElement ? para.get(0) : null;
+      if (!fragment?.doc || !(text instanceof Y.XmlText)) throw new Error('no text node');
+      const doc = fragment.doc;
+      const type = (ch: string): void =>
+        doc.transact(() => {
+          text.insert(text.length, ch);
+        }, liveEditorModule.ySyncPluginKey);
+      type('A');
+      await wait(gap);
+      type('B');
+      expect(text.toString()).toContain('helloAB');
+      h.engine.history.undo();
+      await h.settle();
+      expect(text.toString().includes('A')).toBe(!merged);
+      expect(text.toString().includes('B')).toBe(false);
+      expect(env.page.isDeleted(id)).toBe(false);
+    });
+  }
+
+  it('ruling 10: the live textbox is labelled with its first line, else editor.toolText', async () => {
+    const { h, env } = await withEnv();
+    expect(label()).toBe(t('editor.toolText'));
+    const id = await makeBox(h, env, {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'first line' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'second' }] },
+      ],
+    });
+    expect(await h.controller.startEditing(env.pageId, id)).toBe(true);
+    expect(label()).toBe('first line');
+  });
+
+  it('ruling 10: destroy() removes the remaining locked listeners', async () => {
+    const { h, env } = await withEnv();
+    const id = await makeBox(h, env, 'hello');
+    const fragment = env.page.textFragment(id);
+    if (!fragment) throw new Error('no fragment');
+    const real = liveEditorModule.createLiveEditor;
+    vi.spyOn(liveEditorModule, 'createLiveEditor').mockImplementation((o) => {
+      const editor = real(o);
+      o.callbacks.invalid();
+      return editor;
+    });
+    expect(await h.controller.startEditing(env.pageId, id)).toBe(false);
+    const off = vi.spyOn(fragment, 'unobserveDeep');
+    h.controller.destroy();
+    expect(off).toHaveBeenCalled();
+  });
+});
+
+describe('B5 fix round: caret colour', () => {
+  it('ruling 10: the editing root sets caret-color from the accent token', () => {
+    const css = getNodeFs().readFileSync(
+      getNodePath().join(getRepoRoot(), 'src', 'features', 'text', 'text.module.css'),
+      'utf8',
+    );
+    const block = /\.root\[data-editing='true'\]\s*\{[^}]*\}/.exec(css)?.[0] ?? '';
+    expect(block).toMatch(/caret-color:\s*var\(--accent-solid\)/);
   });
 });
