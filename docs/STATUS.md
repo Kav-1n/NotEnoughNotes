@@ -70,9 +70,11 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
   runs server-wide for both projects); Playwright `--workers=2`, Vitest `--maxWorkers` at most 2; changed-file
   checks while building (`scripts/check-changed.sh`); `nice -n 10` for loops and WebKit; WebKit only for Safari
   behaviour; E2E on one `build:e2e` output with `vite preview`.
-- Disk (owner, 06:25 UTC): delete nothing; check `df -h /` before each new workspace; under 10 GB free start no
-  new workspace, install or heavy run; release each settled worker; push with `git push --no-verify origin <branch>`;
-  never delete branches or force-push the feature branch.
+- Disk (owner, 06:25 and 06:26 UTC): workers delete nothing; the coordinator cleans up only with the owner's OK,
+  only regenerable output, only in merged, stopped, unused workspaces (first clean-up 06:30: 11 workspaces,
+  0.15 GB; 27 GB free after); check `df -h /` before each new workspace; under 10 GB free start no new workspace,
+  install or heavy run; release each settled worker; push with `git push --no-verify origin <branch>`; never delete
+  branches or force-push the feature branch.
 - Briefs live in `docs/notes/server-handoff/brief-*.md`; launch pattern in `docs/notes/server-handoff.md` §10.
 - Merge: `--no-ff`, full CI on the merge unless its non-docs tree equals the tested commit, checkpoint, push.
 
