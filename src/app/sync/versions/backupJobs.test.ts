@@ -341,28 +341,41 @@ describe('runImport', () => {
     expect(getActiveToast()?.action).toBeUndefined();
   });
 
-  // B3e (E6): R3 import summary includes element counts when elements > 0 or elementsSkipped > 0
-  it('mentions imported and skipped elements in the import summary when present (B3e R3)', async () => {
+  // B3e (E6): R3 / RC2-2 import summary includes whole-sentence singular/plural element counts when present
+  it('formats singular and plural element counts as whole sentences without spliced punctuation (B3e R3, RC2-2)', async () => {
     install();
     importBackup.mockResolvedValueOnce(
-      imported(['nb-1', 'nb-2'], { elements: 3, elementsSkipped: 1 }),
+      imported(['nb-1', 'nb-2'], { elements: 1, elementsSkipped: 1 }),
     );
     await runImport(Promise.resolve([file()]), { origin: 'card' });
-    expect(getActiveToast()?.message).toContain('3 elements imported');
-    expect(getActiveToast()?.message).toContain('1 skipped');
+    expect(getActiveToast()?.message).toBe('Imported 2 notebooks and 1 element (1 skipped).');
 
     resetToasts();
-    importBackup.mockResolvedValueOnce(imported(['nb-1'], { elements: 2, elementsSkipped: 0 }));
+    importBackup.mockResolvedValueOnce(imported(['nb-1'], { elements: 1, elementsSkipped: 0 }));
     await runImport(Promise.resolve([file()]), { origin: 'card' });
-    expect(getActiveToast()?.message).toContain('2 elements imported');
+    expect(getActiveToast()?.message).toBe('Imported 1 notebook and 1 element.');
     expect(getActiveToast()?.action?.label).toBe(t('sync.openRestored'));
+
+    resetToasts();
+    importBackup.mockResolvedValueOnce(
+      imported(['nb-1', 'nb-2'], { elements: 0, elementsSkipped: 1 }),
+    );
+    await runImport(Promise.resolve([file()]), { origin: 'card' });
+    expect(getActiveToast()?.message).toBe('Imported 2 notebooks. 1 element skipped.');
+
+    resetToasts();
+    importBackup.mockResolvedValueOnce(
+      imported(['nb-1', 'nb-2'], { elements: 3, elementsSkipped: 2 }),
+    );
+    await runImport(Promise.resolve([file()]), { origin: 'card' });
+    expect(getActiveToast()?.message).toBe('Imported 2 notebooks and 3 elements (2 skipped).');
 
     resetToasts();
     importBackup.mockResolvedValueOnce(
       imported(['nb-1', 'nb-2'], { elements: 0, elementsSkipped: 2 }),
     );
     await runImport(Promise.resolve([file()]), { origin: 'card' });
-    expect(getActiveToast()?.message).toContain('2 elements skipped');
+    expect(getActiveToast()?.message).toBe('Imported 2 notebooks. 2 elements skipped.');
   });
 
   it('reports a cancelled import, with what it finished first', async () => {

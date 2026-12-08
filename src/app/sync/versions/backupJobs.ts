@@ -188,32 +188,90 @@ function announceImported(
         }
       : undefined;
 
-  // B3e (E6): mention element counts when either count is above 0.
+  // B3e (E6): mention element counts as whole sentences (one/many forms) when either count is above 0.
   if (elements > 0 || elementsSkipped > 0) {
-    const notebooks =
-      notebookIds.length === 1 && only !== undefined
-        ? t('settings.backupImportedOne')
-        : t('settings.backupImportedMany', { count: notebookIds.length });
+    const oneNb = notebookIds.length === 1 && only !== undefined;
+    const notebooks = notebookIds.length;
+    const common = {
+      tone: 'success' as const,
+      ...(openAction !== undefined ? { action: openAction } : {}),
+    };
     if (elements > 0 && elementsSkipped > 0) {
-      showVersionsToast({
-        key: 'settings.backupImportedWithElementsSkipped',
-        params: { notebooks, elements, skipped: elementsSkipped },
-        tone: 'success',
-        ...(openAction !== undefined ? { action: openAction } : {}),
-      });
+      if (oneNb) {
+        if (elements === 1) {
+          showVersionsToast({
+            key: 'settings.backupImportedOneWithOneElementSkipped',
+            params: { skipped: elementsSkipped },
+            ...common,
+          });
+        } else {
+          showVersionsToast({
+            key: 'settings.backupImportedOneWithManyElementsSkipped',
+            params: { elements, skipped: elementsSkipped },
+            ...common,
+          });
+        }
+      } else if (elements === 1) {
+        showVersionsToast({
+          key: 'settings.backupImportedManyWithOneElementSkipped',
+          params: { notebooks, skipped: elementsSkipped },
+          ...common,
+        });
+      } else {
+        showVersionsToast({
+          key: 'settings.backupImportedManyWithManyElementsSkipped',
+          params: { notebooks, elements, skipped: elementsSkipped },
+          ...common,
+        });
+      }
     } else if (elements > 0) {
+      if (oneNb) {
+        if (elements === 1) {
+          showVersionsToast({ key: 'settings.backupImportedOneWithOneElement', ...common });
+        } else {
+          showVersionsToast({
+            key: 'settings.backupImportedOneWithManyElements',
+            params: { elements },
+            ...common,
+          });
+        }
+      } else if (elements === 1) {
+        showVersionsToast({
+          key: 'settings.backupImportedManyWithOneElement',
+          params: { notebooks },
+          ...common,
+        });
+      } else {
+        showVersionsToast({
+          key: 'settings.backupImportedManyWithManyElements',
+          params: { notebooks, elements },
+          ...common,
+        });
+      }
+    } else if (oneNb) {
+      if (elementsSkipped === 1) {
+        showVersionsToast({
+          key: 'settings.backupImportedOneWithOneElementSkippedOnly',
+          ...common,
+        });
+      } else {
+        showVersionsToast({
+          key: 'settings.backupImportedOneWithManyElementsSkippedOnly',
+          params: { skipped: elementsSkipped },
+          ...common,
+        });
+      }
+    } else if (elementsSkipped === 1) {
       showVersionsToast({
-        key: 'settings.backupImportedWithElements',
-        params: { notebooks, elements },
-        tone: 'success',
-        ...(openAction !== undefined ? { action: openAction } : {}),
+        key: 'settings.backupImportedManyWithOneElementSkippedOnly',
+        params: { notebooks },
+        ...common,
       });
     } else {
       showVersionsToast({
-        key: 'settings.backupImportedElementsSkippedOnly',
+        key: 'settings.backupImportedManyWithManyElementsSkippedOnly',
         params: { notebooks, skipped: elementsSkipped },
-        tone: 'success',
-        ...(openAction !== undefined ? { action: openAction } : {}),
+        ...common,
       });
     }
     return;
