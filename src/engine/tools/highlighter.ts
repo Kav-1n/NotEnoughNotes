@@ -216,6 +216,7 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
       }
       hover.update(p);
     },
+    overlayActive: () => hover.active() && (ctx.settings.hoverPreview?.() ?? true),
     renderOverlay(o) {
       const style = ctx.settings.style(HIGHLIGHTER_ID);
       hover.render(o, ctx.settings.hoverPreview?.() ?? true, {

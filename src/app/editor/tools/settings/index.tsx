@@ -22,6 +22,7 @@ import { ContextMenu, Dialog } from '@/ui/overlays';
 import { Button, IconButton, SegmentedControl, Switch, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { TOOL_CLUSTER_SLOTS } from '../toolbarOrder';
+import { PuckCornerRadioGroup } from '../ui/DockPopover';
 import styles from '../ui/ToolsUi.module.css';
 
 const TOOL_SLOT_LABELS = {
@@ -255,34 +256,12 @@ export function ToolbarPresetsSection(): JSX.Element {
       {/* Focus puck corner */}
       <div className={styles.section}>
         <p className={styles.sectionTitle}>{t('editor.puckCorner')}</p>
-        <div
-          className={styles.puckCornerGrid}
-          role="radiogroup"
-          aria-label={t('editor.puckCorner')}
-        >
-          {(
-            [
-              ['auto', t('editor.puckCornerAuto')],
-              ['topLeft', t('editor.puckCornerTopLeft')],
-              ['topRight', t('editor.puckCornerTopRight')],
-              ['bottomLeft', t('editor.puckCornerBottomLeft')],
-              ['bottomRight', t('editor.puckCornerBottomRight')],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              role="radio"
-              aria-checked={puckCorner === val}
-              className={styles.puckCornerBtn}
-              onClick={() => {
-                void services.device.set('toolbar.puckCorner', val);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <PuckCornerRadioGroup
+          value={puckCorner}
+          onChange={(val) => {
+            void services.device.set('toolbar.puckCorner', val);
+          }}
+        />
       </div>
 
       {/* Visible toolbar tools */}

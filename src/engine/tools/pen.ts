@@ -31,7 +31,6 @@ import type {
   ToolContext,
   ToolFactory,
   ToolPointer,
-  ToolSettingsApi,
 } from '../types';
 import { createDrawHold, type DrawHoldController } from './drawHold';
 import { readGesturePrefs } from './gesturePrefs';
@@ -202,9 +201,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
 
         // Read live gesture prefs via engine-private channel (ruling 2; no literal defaults).
         const gestures = readGesturePrefs(ctx.settings);
-        const settingsPartial = ctx.settings as Partial<ToolSettingsApi>;
-        const angleLock = settingsPartial.snapshot?.().shapeAngleLock ?? true;
-        const partialCtx = ctx as Partial<ToolContext>;
+        const angleLock = ctx.settings.snapshot().shapeAngleLock ?? true;
 
         const c: PenContact = {
           pageId: p.pageId,
@@ -218,39 +215,36 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           wetMorphStroke: null,
         };
 
-        const hold =
-          partialCtx.clock !== undefined
-            ? createDrawHold({
-                mode: 'shape',
-                clock: partialCtx.clock,
-                enabled: gestures['snap.enabled'],
-                delayMs: gestures['snap.delayMs'],
-                angleLock,
-                reducedMotion: partialCtx.camera?.reducedMotion ?? false,
-                // Nit 18: do not snap when the raw stroke would split into multiple pieces.
-                canSnap: () => builder.sampleCount <= MAX_SAMPLES,
-                getPoints: () => ({ x: pointsX, y: pointsY }),
-                getRawStroke: () => {
-                  if (cachedRaw === null) {
-                    cachedRaw = builder.finish(finishOptions(audioAtDown)).stroke;
-                    c.rawStroke = cachedRaw;
-                  }
-                  return cachedRaw;
-                },
-                onSnap: (_fit, wetStroke, atTime) => {
-                  c.wetMorphStroke = wetStroke;
-                  ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
-                  const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
-                  const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
-                  ctx.haptic('alignment', { x: lastX, y: lastY });
-                  ctx.emitGesture({ kind: 'holdShape', at: atTime });
-                },
-                onAdjust: (_fit, wetStroke) => {
-                  c.wetMorphStroke = wetStroke;
-                  ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
-                },
-              })
-            : null;
+        const hold = createDrawHold({
+          mode: 'shape',
+          clock: ctx.clock,
+          enabled: gestures['snap.enabled'],
+          delayMs: gestures['snap.delayMs'],
+          angleLock,
+          reducedMotion: ctx.camera.reducedMotion,
+          // Nit 18: do not snap when the raw stroke would split into multiple pieces.
+          canSnap: () => builder.sampleCount <= MAX_SAMPLES,
+          getPoints: () => ({ x: pointsX, y: pointsY }),
+          getRawStroke: () => {
+            if (cachedRaw === null) {
+              cachedRaw = builder.finish(finishOptions(audioAtDown)).stroke;
+              c.rawStroke = cachedRaw;
+            }
+            return cachedRaw;
+          },
+          onSnap: (_fit, wetStroke, atTime) => {
+            c.wetMorphStroke = wetStroke;
+            ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
+            const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
+            const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
+            ctx.haptic('alignment', { x: lastX, y: lastY });
+            ctx.emitGesture({ kind: 'holdShape', at: atTime });
+          },
+          onAdjust: (_fit, wetStroke) => {
+            c.wetMorphStroke = wetStroke;
+            ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
+          },
+        });
 
         const contactWithHold: PenContact = { ...c, hold };
         // Keep shared reference so getRawStroke/onSnap/onAdjust mutate the stored contact.
@@ -301,6 +295,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         }
         hover.update(p);
       },
+      overlayActive: () => hover.active() && (ctx.settings.hoverPreview?.() ?? true),
       renderOverlay(o) {
         const style = ctx.settings.style(id);
         hover.render(o, ctx.settings.hoverPreview?.() ?? true, {

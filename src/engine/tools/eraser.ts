@@ -141,6 +141,7 @@ export const createEraser: ToolFactory = (ctx: ToolContext): Tool => {
       }
       hover.update(p);
     },
+    overlayActive: () => hover.active() && (ctx.settings.hoverPreview?.() ?? true),
     renderOverlay(o) {
       const opts = ctx.settings.snapshot().eraser ?? DEFAULT_ERASER_OPTIONS;
       hover.render(o, ctx.settings.hoverPreview?.() ?? true, {

@@ -95,10 +95,8 @@ function NotebookEditor({
       const current = session;
       mounted.current = current;
       setEditor(current);
-      if (typeof current.engine.subscribe === 'function') {
-        unsubToolSettings = current.engine.subscribe('toolSettings', refresh);
-        unsubSelection = current.engine.subscribe('selection', refresh);
-      }
+      unsubToolSettings = current.engine.subscribe('toolSettings', refresh);
+      unsubSelection = current.engine.subscribe('selection', refresh);
       void current.ready.then(
         () => {
           if (!active) return;

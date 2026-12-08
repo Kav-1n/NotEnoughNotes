@@ -1,5 +1,5 @@
 import { parseLastView } from '@/engine/camera/lastView';
-import { DEFAULT_TOOLS_STATE, parseToolsState } from '@/engine/tools/toolsState';
+import type { ToolsState } from '@/engine/types';
 
 /**
  * Device-only settings schema, defaults, ranges, and per-task owner blocks
@@ -144,7 +144,22 @@ export const DEVICE_KEY_SPECS = {
   'editor.lastView': { defaultValue: {}, parse: parseLastView },
   // endregion B1b
   // region B3
-  'tools.state': { defaultValue: DEFAULT_TOOLS_STATE, parse: parseToolsState },
+  'tools.state': {
+    defaultValue: undefined as ToolsState | undefined,
+    parse(raw: unknown): ToolsState | undefined {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+      const r = raw as Record<string, unknown>;
+      if (
+        typeof r.activeId !== 'string' ||
+        typeof r.penType !== 'string' ||
+        typeof r.styles !== 'object' ||
+        r.styles === null
+      ) {
+        return undefined;
+      }
+      return raw as ToolsState;
+    },
+  },
   'toolbar.puckCorner': enumSpec(
     ['auto', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as const,
     'auto',

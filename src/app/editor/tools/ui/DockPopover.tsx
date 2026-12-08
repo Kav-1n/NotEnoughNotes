@@ -3,7 +3,7 @@
  *
  * Single-pointer alternative to dragging the toolbar dock and dragging the FocusPuck (WCAG 2.5.7).
  */
-import type { JSX } from 'react';
+import { useRef, type JSX, type KeyboardEvent } from 'react';
 import type { ToolbarDock } from '@/engine/tools/prefs';
 import { Popover, type AnchorRect, type WritingHand } from '@/ui/overlays';
 import { SegmentedControl } from '@/ui/primitives';
@@ -23,6 +23,77 @@ export interface DockPopoverProps {
   readonly onDockChange: (dock: ToolbarDock) => void;
   readonly puckCorner: PuckCornerSetting;
   readonly onPuckCornerChange: (corner: PuckCornerSetting) => void;
+}
+
+const PUCK_CORNER_OPTIONS = [
+  ['auto', 'editor.puckCornerAuto'],
+  ['topLeft', 'editor.puckCornerTopLeft'],
+  ['topRight', 'editor.puckCornerTopRight'],
+  ['bottomLeft', 'editor.puckCornerBottomLeft'],
+  ['bottomRight', 'editor.puckCornerBottomRight'],
+] as const;
+
+export function PuckCornerRadioGroup({
+  value,
+  onChange,
+}: {
+  readonly value: PuckCornerSetting;
+  readonly onChange: (corner: PuckCornerSetting) => void;
+}): JSX.Element {
+  const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const activeIdx = Math.max(
+    0,
+    PUCK_CORNER_OPTIONS.findIndex(([v]) => v === value),
+  );
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    const count = PUCK_CORNER_OPTIONS.length;
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      nextIdx = (activeIdx + 1) % count;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      nextIdx = (activeIdx - 1 + count) % count;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = count - 1;
+    }
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextOption = PUCK_CORNER_OPTIONS[nextIdx];
+    if (nextOption) {
+      onChange(nextOption[0]);
+      btnRefs.current[nextIdx]?.focus();
+    }
+  };
+
+  return (
+    <div
+      className={styles.puckCornerGrid}
+      role="radiogroup"
+      aria-label={t('editor.puckCorner')}
+      onKeyDown={handleKeyDown}
+    >
+      {PUCK_CORNER_OPTIONS.map(([val, key], idx) => (
+        <button
+          key={val}
+          ref={(el) => {
+            btnRefs.current[idx] = el;
+          }}
+          type="button"
+          role="radio"
+          aria-checked={value === val}
+          tabIndex={idx === activeIdx ? 0 : -1}
+          className={styles.puckCornerBtn}
+          onClick={() => {
+            onChange(val);
+          }}
+        >
+          {t(key)}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function DockPopover({
@@ -64,34 +135,7 @@ export function DockPopover({
 
         <div className={styles.section}>
           <p className={styles.sectionTitle}>{t('editor.puckCorner')}</p>
-          <div
-            className={styles.puckCornerGrid}
-            role="radiogroup"
-            aria-label={t('editor.puckCorner')}
-          >
-            {(
-              [
-                ['auto', t('editor.puckCornerAuto')],
-                ['topLeft', t('editor.puckCornerTopLeft')],
-                ['topRight', t('editor.puckCornerTopRight')],
-                ['bottomLeft', t('editor.puckCornerBottomLeft')],
-                ['bottomRight', t('editor.puckCornerBottomRight')],
-              ] as const
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                role="radio"
-                aria-checked={puckCorner === val}
-                className={styles.puckCornerBtn}
-                onClick={() => {
-                  onPuckCornerChange(val);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <PuckCornerRadioGroup value={puckCorner} onChange={onPuckCornerChange} />
         </div>
       </div>
     </Popover>

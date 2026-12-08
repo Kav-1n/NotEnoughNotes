@@ -172,6 +172,7 @@ export const createShapeTool: ToolFactory = (ctx: ToolContext): Tool => {
       }
       hover.update(p);
     },
+    overlayActive: () => hover.active() && (ctx.settings.hoverPreview?.() ?? true),
     renderOverlay(o) {
       const style = activePenStyle();
       hover.render(o, ctx.settings.hoverPreview?.() ?? true, {

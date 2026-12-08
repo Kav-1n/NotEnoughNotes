@@ -17,7 +17,7 @@ export const PEN_TOOL_IDS = [
 ] as const satisfies readonly PenToolId[];
 
 type AssertEqual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
-export type _PenToolIdsExact = AssertEqual<(typeof PEN_TOOL_IDS)[number], PenToolId>;
+export const _penToolIdsCheck: AssertEqual<(typeof PEN_TOOL_IDS)[number], PenToolId> = true;
 
 export function isPenToolId(id: string): id is PenToolId {
   return (PEN_TOOL_IDS as readonly string[]).includes(id);
@@ -66,7 +66,7 @@ export const DEFAULT_ERASER_OPTIONS: EraserOptions = Object.freeze({
   mode: 'stroke',
   size: 24,
   highlighterOnly: false,
-  autoDeselect: false,
+  autoDeselect: true,
 });
 
 export const DEFAULT_TOOLS_STATE: ToolsState = Object.freeze({

@@ -148,6 +148,8 @@ export interface Tool {
   onPointerCancel(p: ToolPointer, reason: CancelReason): void;
   onHover?(p: ToolPointer | null): void;
   cursor(): CursorSpec;
+  /** True while the tool has something to draw on the overlay; absent means always active (B3-fix2 ruling 1). */
+  overlayActive?(): boolean;
   renderOverlay?(o: OverlayContext): void;
   deactivate(): void;
 }

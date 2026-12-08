@@ -27,6 +27,7 @@ vi.mock('./mountEngine', () => ({
           topic === 'viewport'
             ? { zoom: 1.5, fitWidth: true, topPt: 0 }
             : { mounted: true, readOnly: false, localEditCount: 0, pageUnavailable },
+        subscribe: () => () => undefined,
       } as unknown as Engine,
       runtime: { camera: { zoom: () => 1.5 }, footer: document.createElement('div') },
       ready: Promise.resolve(),
