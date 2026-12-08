@@ -2,6 +2,7 @@ import { StrictMode, useSyncExternalStore, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { IconName } from '@/ui/icons';
 import { Badge, Button, type StatusTone } from '@/ui/primitives';
+import { SP1_COPY } from './copy';
 import { SP1_DIST_MARKER } from './marker';
 import { SP1_CHECKS, type Sp1Outcome, type Sp1Pass } from './report';
 import type { Sp1Runner, Sp1View } from './runner';
@@ -80,7 +81,7 @@ function Actions({ view, runner }: { view: Sp1View; runner: Sp1Runner }): JSX.El
         void runner.finishNow();
       }}
     >
-      {view.finishing ? 'Finishing…' : 'Finish now (skip the rest)'}
+      {view.finishing ? SP1_COPY.finishing : SP1_COPY.finishNow}
     </Button>
   );
   const exitButton = (
@@ -90,7 +91,7 @@ function Actions({ view, runner }: { view: Sp1View; runner: Sp1Runner }): JSX.El
         void runner.exit();
       }}
     >
-      Exit check page
+      {SP1_COPY.exit}
     </Button>
   );
   const startOverButton = (
@@ -101,7 +102,7 @@ function Actions({ view, runner }: { view: Sp1View; runner: Sp1Runner }): JSX.El
         void runner.startOver();
       }}
     >
-      Start over
+      {SP1_COPY.startOver}
     </Button>
   );
   switch (view.phase) {
@@ -118,7 +119,7 @@ function Actions({ view, runner }: { view: Sp1View; runner: Sp1Runner }): JSX.El
               void runner.startPass1();
             }}
           >
-            Start sign-in (pass 1 of 3)
+            {SP1_COPY.startPass1}
           </Button>
           {finishButton}
           {exitButton}
@@ -133,7 +134,7 @@ function Actions({ view, runner }: { view: Sp1View; runner: Sp1Runner }): JSX.El
               void runner.startPass2();
             }}
           >
-            Start pass 2 of 3: code + PKCE sign-in
+            {SP1_COPY.startPass2}
           </Button>
           {finishButton}
         </>
@@ -147,7 +148,7 @@ function Actions({ view, runner }: { view: Sp1View; runner: Sp1Runner }): JSX.El
               void runner.startPass3();
             }}
           >
-            Start pass 3 of 3: sign in again
+            {SP1_COPY.startPass3}
           </Button>
           {finishButton}
         </>
@@ -174,7 +175,7 @@ function Actions({ view, runner }: { view: Sp1View; runner: Sp1Runner }): JSX.El
               runner.downloadReport();
             }}
           >
-            Download report
+            {SP1_COPY.download}
           </Button>
           {startOverButton}
           {exitButton}
@@ -209,7 +210,7 @@ function CheckRow({
       <div className={styles.checkHead}>
         <span className={styles.checkTitle}>{titleOf(id)}</span>
         {badge === null ? (
-          <span className={styles.pending}>{running ? 'Running…' : 'Not run yet'}</span>
+          <span className={styles.pending}>{running ? SP1_COPY.running : SP1_COPY.notRunYet}</span>
         ) : (
           <Badge icon={badge.icon} tone={badge.tone}>
             {badge.label}
@@ -221,7 +222,7 @@ function CheckRow({
       )}
       {result === undefined ? null : (
         <details className={styles.evidence}>
-          <summary>Evidence</summary>
+          <summary>{SP1_COPY.evidence}</summary>
           <pre>{JSON.stringify(result.evidence, null, 2)}</pre>
         </details>
       )}
@@ -238,12 +239,11 @@ export function Sp1Page({ runner }: { runner: Sp1Runner }): JSX.Element {
   return (
     <main id={SP1_DIST_MARKER} className={styles.page} data-sp1-state={view.phase}>
       <header className={styles.header}>
-        <h1 className={styles.title}>SP1a check</h1>
-        <p className={styles.subtitle}>
-          Development only. This page checks Google sign-in and Drive from this browser; it never
-          opens or changes your notes.
+        <h1 className={styles.title}>{SP1_COPY.title}</h1>
+        <p className={styles.subtitle}>{SP1_COPY.subtitle}</p>
+        <p className={styles.meta}>
+          {SP1_COPY.commit} {view.commit}
         </p>
-        <p className={styles.meta}>Commit {view.commit}</p>
       </header>
       <p className={styles.status} role="status" aria-live="polite" data-sp1-state={view.phase}>
         {statusText(view)}
@@ -252,8 +252,9 @@ export function Sp1Page({ runner }: { runner: Sp1Runner }): JSX.Element {
       {view.phase === 'noClientId' ? (
         <div className={styles.notice}>
           <p>
-            Add a line <code>VITE_GOOGLE_CLIENT_ID=&lt;your client id&gt;</code> to{' '}
-            <code>.env.local</code>, then build again with <code>VITE_NEN_SP1=1</code>.
+            {SP1_COPY.noClientIdLead} <code>{SP1_COPY.noClientIdLine}</code> {SP1_COPY.noClientIdTo}{' '}
+            <code>{SP1_COPY.noClientIdFile}</code>
+            {SP1_COPY.noClientIdThen} <code>{SP1_COPY.noClientIdFlag}</code>.
           </p>
         </div>
       ) : null}
@@ -262,7 +263,7 @@ export function Sp1Page({ runner }: { runner: Sp1Runner }): JSX.Element {
       </div>
       <section className={styles.checks} aria-labelledby="sp1-checks-title">
         <h2 id="sp1-checks-title" className={styles.sectionTitle}>
-          Checks
+          {SP1_COPY.checks}
         </h2>
         {passes.map((pass) => (
           <section key={pass} className={styles.pass} aria-labelledby={`sp1-pass-${String(pass)}`}>
@@ -280,10 +281,10 @@ export function Sp1Page({ runner }: { runner: Sp1Runner }): JSX.Element {
       {view.reportJson === null ? null : (
         <section className={styles.report} aria-labelledby="sp1-report-title">
           <h2 id="sp1-report-title" className={styles.sectionTitle}>
-            Report
+            {SP1_COPY.report}
           </h2>
           <label className={styles.reportLabel}>
-            Report (JSON)
+            {SP1_COPY.reportJson}
             <textarea className={styles.reportText} readOnly value={view.reportJson} rows={16} />
           </label>
         </section>
