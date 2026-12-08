@@ -2372,3 +2372,62 @@ describe('D11b: the stash recovery drops ops of a locally purged doc (ADR-0003 Â
     expect(nb.pages.list().map((p) => p.id)).toEqual(['p-y']);
   });
 });
+
+describe('whenReleased: settles once the last holder lets go (synctrain LIB-4)', () => {
+  it('resolves at once for a doc nobody holds', async () => {
+    const env = createEnv();
+    const { docStore } = await env.bootTab();
+    const pgId = pageDocId('p-free');
+    await expect(docStore.whenReleased(pgId)).resolves.toBeUndefined();
+    await docStore.open(pgId);
+    docStore.release(pgId);
+    await expect(docStore.whenReleased(pgId)).resolves.toBeUndefined();
+  });
+
+  it('waits for the release of the last holder, and a later open needs a new call', async () => {
+    const env = createEnv();
+    const { docStore } = await env.bootTab();
+    const pgId = pageDocId('p-held');
+    await docStore.open(pgId);
+    await docStore.open(pgId);
+    const released = docStore.whenReleased(pgId);
+    const first = track(released);
+    docStore.release(pgId);
+    await tickMacrotask();
+    expect(first.settled()).toBe(false);
+    docStore.release(pgId);
+    await expect(released).resolves.toBeUndefined();
+
+    await docStore.open(pgId);
+    const again = docStore.whenReleased(pgId);
+    const second = track(again);
+    await tickMacrotask();
+    expect(second.settled()).toBe(false);
+    docStore.release(pgId);
+    await expect(again).resolves.toBeUndefined();
+  });
+
+  it('resolves when every reference of a pending open is released before it loads', async () => {
+    const env = createEnv();
+    const { docStore } = await env.bootTab();
+    const pgId = pageDocId('p-opening');
+    const opening = docStore.open(pgId);
+    expect(docStore.isOpen(pgId)).toBe(true);
+    const released = docStore.whenReleased(pgId);
+    docStore.release(pgId);
+    await expect(released).resolves.toBeUndefined();
+    await opening;
+    expect(docStore.isOpen(pgId)).toBe(false);
+  });
+
+  it('rejects with StoreClosedError when the store is destroyed first, and after that', async () => {
+    const env = createEnv();
+    const { docStore } = await env.bootTab();
+    const pgId = pageDocId('p-destroyed');
+    await docStore.open(pgId);
+    const released = docStore.whenReleased(pgId);
+    docStore.destroy();
+    await expect(released).rejects.toBeInstanceOf(StoreClosedError);
+    await expect(docStore.whenReleased(pgId)).rejects.toBeInstanceOf(StoreClosedError);
+  });
+});
