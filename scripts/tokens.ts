@@ -926,6 +926,8 @@ export function generateTokensTs(root: JsonRecord): string {
     adaptiveRule[key] = typeof val === 'number' ? val : String(val);
   }
 
+  const laser = resolveColorMap('ink.laser');
+
   const springsNode = asRecord(getByDottedPath(root, 'motion.spring'), 'motion.spring');
   const springs: Record<
     string,
@@ -1033,6 +1035,7 @@ export function generateTokensTs(root: JsonRecord): string {
       okabeIto,
       highlighter,
       adaptiveRule,
+      laser,
     })} as const;`,
     '',
     `export const MOTION_TOKENS = ${serializeTsObject(motion)} as const;`,

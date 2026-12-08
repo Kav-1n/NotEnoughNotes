@@ -202,4 +202,27 @@ describe('engine/tools/prefs validators', () => {
       { numRuns: 50 },
     );
   });
+
+  it('[APP-4] parseToolsState maps stored transient activeId to default pen and previousId to null', () => {
+    expect(toolsState.TRANSIENT_TOOL_IDS.has('laser')).toBe(true);
+    expect(toolsState.isTransientToolId('laser')).toBe(true);
+    expect(toolsState.isTransientToolId('ballpoint')).toBe(false);
+
+    const fromTransientActive = parseToolsState({
+      activeId: 'laser',
+      previousId: 'highlighter',
+      penType: 'fountain',
+    });
+    expect(fromTransientActive.activeId).toBe('ballpoint');
+    expect(fromTransientActive.previousId).toBe('highlighter');
+    expect(fromTransientActive.penType).toBe('fountain');
+
+    const fromTransientPrev = parseToolsState({
+      activeId: 'highlighter',
+      previousId: 'laser',
+      penType: 'ballpoint',
+    });
+    expect(fromTransientPrev.activeId).toBe('highlighter');
+    expect(fromTransientPrev.previousId).toBeNull();
+  });
 });

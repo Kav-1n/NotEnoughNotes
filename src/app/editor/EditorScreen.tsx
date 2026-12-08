@@ -15,6 +15,7 @@ import { pwaStatus } from '../pwaEvents';
 import type { ScreenComponentProps } from '../router';
 import { useStatusStore } from '../status';
 import { mountEngine } from './mountEngine';
+import { usePresentStore } from './present';
 import { watchNotebook } from './purgeWatch';
 import { buildPresetValueFromCurrent, toolsUiStore, useToolsUiStore } from './tools';
 import { toolbarItems } from './toolbarItems';
@@ -49,6 +50,7 @@ function NotebookEditor({
   const entry = library.notebooks.get(notebookId);
   const hand = services.device.get('handedness');
   const focusMode = useToolsUiStore((s) => s.focusMode);
+  const presenting = usePresentStore((s) => s.presenting);
   const puckCornerSetting = services.device.get('toolbar.puckCorner');
   const toolbarPrefs = parseToolbarPrefs(services.prefs.accessor.get('toolbar'));
 
@@ -199,16 +201,18 @@ function NotebookEditor({
           ? 'shapes'
           : activeToolId === 'lasso'
             ? 'lasso'
-            : activeToolId === 'text'
-              ? 'type'
-              : activeToolId === 'fountain'
-                ? 'fountain-pen'
-                : activeToolId === 'ballpoint'
-                  ? 'pencil'
-                  : 'pen';
+            : activeToolId === 'laser'
+              ? 'laser'
+              : activeToolId === 'text'
+                ? 'type'
+                : activeToolId === 'fountain'
+                  ? 'fountain-pen'
+                  : activeToolId === 'ballpoint'
+                    ? 'pencil'
+                    : 'pen';
   const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;
   const activeInkColor =
-    activeToolId === 'eraser' || activeToolId === 'lasso'
+    activeToolId === 'eraser' || activeToolId === 'lasso' || activeToolId === 'laser'
       ? undefined
       : (
           stylesMap?.[
@@ -230,7 +234,7 @@ function NotebookEditor({
     const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     const ctx = { screen: 'editor', source: 'toolbar', point } as const;
     const action = services.actions.get(id);
-    if (id.startsWith('tool.select:') && action?.checked?.(ctx)) {
+    if (id.startsWith('tool.select:') && id !== 'tool.select:laser' && action?.checked?.(ctx)) {
       toolsUiStore.openToolPopover(activeToolId, rect, false);
       return;
     }
@@ -307,6 +311,7 @@ function NotebookEditor({
           dock={toolbarPrefs.dock}
           onDockDragEnd={handleDockDragEnd}
           focusMode={focusMode}
+          {...(presenting ? { focusLabel: t('editor.exitPresentation') } : {})}
           onExitFocus={() => {
             void services.actions.invoke('view.focusToggle', {
               screen: 'editor',

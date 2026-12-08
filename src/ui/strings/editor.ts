@@ -363,4 +363,16 @@ export const editorStrings = {
   // src: docs/design/screens/11-settings.md §2.3 (Double option of the 3-finger tap)
   'shortcuts.touchDoubleTap3': '3-finger double-tap',
   // endregion B12
+  // region B14p
+  // src: docs/task-specs/B14p.md §7
+  'editor.laserPointer': 'Laser pointer',
+  // src: docs/task-specs/B14p.md §7
+  'editor.present': 'Present',
+  // src: docs/task-specs/B14p.md §7
+  'editor.exitPresentation': 'Exit presentation',
+  // src: docs/task-specs/B14p.md §7
+  'editor.presentationOn': 'Presentation mode on. Toolbar hidden.',
+  // src: docs/task-specs/B14p.md §7
+  'editor.presentationOff': 'Presentation mode off.',
+  // endregion B14p
 } as const;
