@@ -1,42 +1,76 @@
 /**
- * Font files for the export (B7 item 9, ADR-0005 §3): the static fontsource WOFF2 files of B5's four faces, keyed by
- * B5's `fontFileKey`. Vite turns each `?url` import into a hashed asset URL that the service worker precaches, so
- * exports work offline; the bytes are fetched on the first export and cached for the session. Main thread.
+ * Font files for the export (B7 item 9, ADR-0005 §3): B5's four faces, keyed by B5's `fontFileKey` (the WOFF2 file
+ * the app shows), with the bytes taken from the same face's fontsource WOFF (1.0) file. `@pdf-lib/fontkit` 1.1.1
+ * subsets of WOFF2 fonts keep no outlines (their glyphs come out empty, and composite glyphs such as "i" throw), while
+ * its WOFF subsets match the source outlines. Each file is a lazy `?inline` chunk: the service worker precaches
+ * JavaScript but not `.woff`, so exports work offline, and a file loads only when an export needs it. Main thread.
  * Licences: Inter, Newsreader, JetBrains Mono and Patrick Hand are SIL Open Font License 1.1 (fontsource 5.3.1).
  */
-import interItalic400 from '@fontsource/inter/files/inter-latin-400-italic.woff2?url';
-import interNormal400 from '@fontsource/inter/files/inter-latin-400-normal.woff2?url';
-import interItalic700 from '@fontsource/inter/files/inter-latin-700-italic.woff2?url';
-import interNormal700 from '@fontsource/inter/files/inter-latin-700-normal.woff2?url';
-import monoItalic400 from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-italic.woff2?url';
-import monoNormal400 from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2?url';
-import monoItalic700 from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-italic.woff2?url';
-import monoNormal700 from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2?url';
-import serifItalic400 from '@fontsource/newsreader/files/newsreader-latin-400-italic.woff2?url';
-import serifNormal400 from '@fontsource/newsreader/files/newsreader-latin-400-normal.woff2?url';
-import serifItalic700 from '@fontsource/newsreader/files/newsreader-latin-700-italic.woff2?url';
-import serifNormal700 from '@fontsource/newsreader/files/newsreader-latin-700-normal.woff2?url';
-import handNormal400 from '@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2?url';
 import { fontFileKey, type NoteFace } from '@/features/text';
 
-/** Asset URL of every font file the export can embed, by `fontFileKey`. */
-export const FONT_FILE_URLS: Readonly<Record<string, string>> = Object.freeze({
-  '@fontsource/inter/files/inter-latin-400-normal.woff2': interNormal400,
-  '@fontsource/inter/files/inter-latin-400-italic.woff2': interItalic400,
-  '@fontsource/inter/files/inter-latin-700-normal.woff2': interNormal700,
-  '@fontsource/inter/files/inter-latin-700-italic.woff2': interItalic700,
-  '@fontsource/newsreader/files/newsreader-latin-400-normal.woff2': serifNormal400,
-  '@fontsource/newsreader/files/newsreader-latin-400-italic.woff2': serifItalic400,
-  '@fontsource/newsreader/files/newsreader-latin-700-normal.woff2': serifNormal700,
-  '@fontsource/newsreader/files/newsreader-latin-700-italic.woff2': serifItalic700,
-  '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2': monoNormal400,
-  '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-italic.woff2': monoItalic400,
-  '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2': monoNormal700,
-  '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-italic.woff2': monoItalic700,
-  '@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2': handNormal400,
+type InlineFont = () => Promise<{ readonly default: string }>;
+
+/** The WOFF data URI loader of every font file the export can embed, by `fontFileKey`. */
+export const FONT_FILE_LOADERS: Readonly<Record<string, InlineFont>> = Object.freeze({
+  '@fontsource/inter/files/inter-latin-400-normal.woff2': () =>
+    import('@fontsource/inter/files/inter-latin-400-normal.woff?inline'),
+  '@fontsource/inter/files/inter-latin-400-italic.woff2': () =>
+    import('@fontsource/inter/files/inter-latin-400-italic.woff?inline'),
+  '@fontsource/inter/files/inter-latin-700-normal.woff2': () =>
+    import('@fontsource/inter/files/inter-latin-700-normal.woff?inline'),
+  '@fontsource/inter/files/inter-latin-700-italic.woff2': () =>
+    import('@fontsource/inter/files/inter-latin-700-italic.woff?inline'),
+  '@fontsource/newsreader/files/newsreader-latin-400-normal.woff2': () =>
+    import('@fontsource/newsreader/files/newsreader-latin-400-normal.woff?inline'),
+  '@fontsource/newsreader/files/newsreader-latin-400-italic.woff2': () =>
+    import('@fontsource/newsreader/files/newsreader-latin-400-italic.woff?inline'),
+  '@fontsource/newsreader/files/newsreader-latin-700-normal.woff2': () =>
+    import('@fontsource/newsreader/files/newsreader-latin-700-normal.woff?inline'),
+  '@fontsource/newsreader/files/newsreader-latin-700-italic.woff2': () =>
+    import('@fontsource/newsreader/files/newsreader-latin-700-italic.woff?inline'),
+  '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2': () =>
+    import('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff?inline'),
+  '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-italic.woff2': () =>
+    import('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-italic.woff?inline'),
+  '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2': () =>
+    import('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff?inline'),
+  '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-italic.woff2': () =>
+    import('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-italic.woff?inline'),
+  '@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2': () =>
+    import('@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff?inline'),
 });
 
-export type FontFetch = (url: string) => Promise<ArrayBuffer>;
+/** The bytes of a `data:` URI (base64 or percent-encoded). */
+export function dataUriBytes(uri: string): ArrayBuffer {
+  const comma = uri.indexOf(',');
+  if (!uri.startsWith('data:') || comma < 0) throw new Error('not a data URI');
+  const meta = uri.slice(5, comma);
+  const body = uri.slice(comma + 1);
+  if (meta.endsWith(';base64')) {
+    const binary = atob(body);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+    return out.buffer;
+  }
+  // Percent-encoded: each `%XX` is one byte, any other character is its UTF-8 bytes.
+  const encoder = new TextEncoder();
+  const bytes: number[] = [];
+  for (let i = 0; i < body.length;) {
+    const hex = body.slice(i + 1, i + 3);
+    if (body[i] === '%' && /^[0-9a-f]{2}$/i.test(hex)) {
+      bytes.push(Number.parseInt(hex, 16));
+      i += 3;
+      continue;
+    }
+    const char = String.fromCodePoint(body.codePointAt(i) ?? 0);
+    bytes.push(...encoder.encode(char));
+    i += char.length;
+  }
+  return new Uint8Array(bytes).buffer;
+}
+
+/** Loads the bytes of the font file a `fontFileKey` names; null when the key is unknown. */
+export type FontFetch = (key: string) => Promise<ArrayBuffer> | null;
 
 /** CSS families of the faces as the app loads them (B5's `FACE_FONT`), for canvas rasters of uncovered runs. */
 const CSS_FAMILY: Readonly<Record<string, string>> = Object.freeze({
@@ -57,10 +91,9 @@ export function cssFontOf(fontKey: string, sizePx: number): string {
   return `${style}${weight} ${String(Math.max(1, sizePx))}px ${family}`;
 }
 
-const defaultFetch: FontFetch = async (url) => {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`font ${url}: HTTP ${String(res.status)}`);
-  return res.arrayBuffer();
+const defaultFetch: FontFetch = (key) => {
+  const loader = FONT_FILE_LOADERS[key];
+  return loader === undefined ? null : loader().then((mod) => dataUriBytes(mod.default));
 };
 
 export interface FontFiles {
@@ -80,13 +113,13 @@ function asFace(face: string): NoteFace {
 export function createFontFiles(fetchFont: FontFetch = defaultFetch): FontFiles {
   const cache = new Map<string, Promise<ArrayBuffer>>();
   function load(key: string): Promise<ArrayBuffer> | null {
-    const url = FONT_FILE_URLS[key];
-    if (url === undefined) return null;
     let pending = cache.get(key);
     if (pending === undefined) {
-      pending = fetchFont(url);
+      const loaded = fetchFont(key);
+      if (loaded === null) return null;
+      pending = loaded;
       cache.set(key, pending);
-      // A failed fetch is retried by the next export.
+      // A failed load is retried by the next export.
       pending.catch(() => cache.delete(key));
     }
     return pending;

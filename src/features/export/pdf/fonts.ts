@@ -1,11 +1,11 @@
 /**
- * Fonts in the export worker (B7 item 9, ADR-0005 §3): the note fonts' WOFF2 files, parsed once for coverage checks
- * and embedded as subsets only when a run uses them. Worker code.
+ * Fonts in the export worker (B7 item 9, ADR-0005 §3): the note fonts' WOFF files (`fontFiles.ts` says why not
+ * WOFF2), parsed once for coverage checks and embedded as subsets only when a run uses them. Worker code.
  *
  * `@pdf-lib/fontkit` 1.1.1 subsets cannot be written by `@cantoo/pdf-lib` 2.11.1 as they come: the subset has an
  * `encode` method, so pdf-lib calls `subset.encode()` without the stream it expects and fontkit throws (`Cannot read
  * properties of undefined (reading 'pos')`). `subsetSafeFontkit` hides `encode` and leaves pdf-lib on the
- * `encodeStream` path, which works for WOFF2 and gives the same bytes every time.
+ * `encodeStream` path, which keeps the source outlines and gives the same bytes every time.
  */
 import fontkit from '@pdf-lib/fontkit';
 import type { PDFDocument, PDFFont } from '@cantoo/pdf-lib';
