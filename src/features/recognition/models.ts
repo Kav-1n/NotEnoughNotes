@@ -212,6 +212,12 @@ export async function downloadModel(deps: DownloadDeps): Promise<void> {
     await deleteUrls(cache, urls);
     throw failureOf(error, deps);
   }
+  // The new model is complete: an earlier revision or ORT build only takes space now.
+  const current = new Set(urls);
+  await deleteUrls(
+    cache,
+    (await modelEntries(cache, deps.baseUrl).catch(() => [])).filter((url) => !current.has(url)),
+  );
 }
 
 /** True when every part of the manifest is cached (bodies are not read). */
@@ -223,17 +229,22 @@ export async function hasModel(deps: ModelFilesDeps): Promise<boolean> {
   return true;
 }
 
+/** Every cached URL under `<base>models/` or `<base>ort/`, whichever model or ORT build it belongs to. */
+async function modelEntries(cache: CacheLike, baseUrl: string): Promise<string[]> {
+  const base = new URL(baseUrl).href;
+  const prefixes = [`${base}models/`, `${base}ort/`];
+  return (await cache.keys())
+    .map((request) => request.url)
+    .filter((url) => prefixes.some((prefix) => url.startsWith(prefix)));
+}
+
 /**
  * Deletes every part of the manifest, and every other entry under `<base>models/` and `<base>ort/` (an earlier model
  * revision or ORT version).
  */
 export async function deleteModel(deps: ModelFilesDeps): Promise<void> {
   const cache = await deps.caches.open(MODELS_CACHE);
-  const base = new URL(deps.baseUrl).href;
-  const prefixes = [`${base}models/`, `${base}ort/`];
-  const stale = (await cache.keys())
-    .map((request) => request.url)
-    .filter((url) => prefixes.some((prefix) => url.startsWith(prefix)));
+  const stale = await modelEntries(cache, deps.baseUrl);
   await deleteUrls(cache, [...new Set([...partUrls(deps), ...stale])]);
 }
 

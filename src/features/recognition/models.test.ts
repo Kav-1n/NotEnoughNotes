@@ -239,6 +239,17 @@ describe('downloadModel', () => {
     expect(dones.at(-1)).toBe(total);
   });
 
+  it('deletes an earlier model revision or ORT build once the new one is complete', async () => {
+    const { caches, cache } = fakeCaches();
+    const keep = [`${BASE}assets/index.js`, 'https://app.example/other/models/x'];
+    const old = [`${BASE}models/test-model/r0/encoder.onnx`, `${BASE}ort/0.9.0/ort.wasm`];
+    for (const url of [...keep, ...old])
+      cache.entries.set(url, { bytes: new Uint8Array([1]), type: null });
+
+    await downloadModel(deps({ caches, fetch: fakeFetch() }));
+    expect([...cache.entries.keys()].sort()).toEqual([...keep, ...URLS()].sort());
+  });
+
   it('refuses a manifest URL on another origin before any request', async () => {
     const { caches, cache } = fakeCaches();
     const fetch = fakeFetch();
