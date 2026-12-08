@@ -148,7 +148,7 @@
   - Playwright: Switching Light ↔ Dark paper adapts ink luminance to ≥ 4.5:1 contrast while preserving hue.
   - Vitest: Dark-paper adaptation is deterministic and non-destructive to stored canonical colour.
 - **`INK-5` — Stroke & Precise (Partial) Erasers** (`P0` · `B1a`, `B3`): *As a writer, I can erase whole strokes or split partial segments cleanly with adjustable size.*
-  - Playwright: Stroke mode deletes intersected strokes and the size slider updates hit radius; (`P1`) Highlighter-only filter and Auto-deselect-on-lift toggles work cleanly.
+  - Playwright: Stroke mode deletes intersected strokes and the size slider updates hit radius; (`P1`) Highlighter-only filter and Auto-deselect-on-lift toggles work cleanly; Auto-deselect-on-lift ("Return to previous tool after lifting") is **on by default** (owner decision 2026-12-08), so an eraser stroke returns to the previous tool at pen-up until the user turns it off.
   - Playwright: Precise mode splits strokes cleanly along capsule path preserving style/audio timestamps.
   - Vitest: `rbush` updates accurately on delete/split; Undo (`HIST-1`) restores exact prior strokes.
 - **`INK-6` — Scribble-to-Erase Gesture** (`P0` · `B12`): *As a writer, I can scratch out mistakes with any pen without switching tools.*
@@ -400,7 +400,7 @@
   - Playwright: At ≥ 1024 pt width, opens two notebooks side-by-side with draggable divider and independent scroll/undo.
   - Playwright: Narrowing < 1024 pt collapses cleanly to one pane without data loss.
   - Playwright: Copy/paste works cleanly across panes.
-- **`APP-4` — Presentation Mode & Laser Pointer** (`P2` · `B14`): *As a presenter, I can show a clean chrome-free page and point with a fading laser trail.*
+- **`APP-4` — Presentation Mode & Laser Pointer** (`P1` · `B14p`; pulled in from `P2` by owner decision 2026-12-08): *As a presenter, I can show a clean chrome-free page and point with a fading laser trail.*
   - Playwright: Hides editing chrome and provides a fading Laser Pointer dot/trail.
   - Vitest: Laser strokes are strictly transient (never written to Yjs or undo).
   - Playwright: Exiting restores prior tool/chrome immediately.
@@ -449,7 +449,7 @@ Every gesture has a 1-tap UI equivalent (WCAG 2.2 SC 2.5.1/2.5.7) and is customi
 
 | Category | Shortcut | Action |
 |---|---|---|
-| **Tools** | `P` / `H` / `E` / `L` / `S` / `T` | Pen / Highlighter / Eraser / Lasso / Shapes / Text |
+| **Tools** | `P` / `H` / `E` / `L` / `S` / `T` · `K` | Pen / Highlighter / Eraser / Lasso / Shapes / Text · Laser pointer (B14p) |
 | **Size & Presets** | `[` / `]` · `1`–`9` · `X` · `R` | Width down/up · Favourite Presets 1–9 · Previous tool · Radial palette (at the pointer, else the canvas centre) |
 | **History & Clipboard** | `⌘Z` / `⇧⌘Z` · `⌘X`/`C`/`V`/`D` · `Backspace` | Undo/Redo · Cut/Copy/Paste/Duplicate · Delete |
 | **Zoom & Pages** | `⌘+` / `⌘-` / `⌘0` · `PageUp`/`PageDown` (`⌥↑`/`⌥↓`) · `Space` | Zoom / Fit · Prev/Next page · Hold to pan |

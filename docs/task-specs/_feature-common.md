@@ -49,6 +49,11 @@ user-visible behaviour. Your own spec (`docs/task-specs/<ID>.md`) wins where it 
   closest compliant thing and explain it in your note with a screenshot.
 - Chrome stays minimal, contextual and collapsible; the writing surface comes first. Respect window controls,
   safe areas, the 20 pt edge bands and the width classes (ADR-0006 §6).
+- Icons come from Lucide through `src/ui/icons`. A glyph you draw follows the owner icon rule
+  (`docs/design/iconography.md` §0): the grid, stroke weight, caps and corner radius of the Lucide icons beside
+  it, clean paths, readable at real size in light and dark. Commit its real-size sheet (16, 20 and 24 px; 1x
+  and 2x; light and dark; next to its Lucide neighbours) and name it in your note: it goes to Kavin before
+  the work merges.
 
 ## Tests and evidence
 - A **feature → test table** in your note: PRD id → unit test(s) → E2E test(s) → screenshot(s).
@@ -73,4 +78,5 @@ user-visible behaviour. Your own spec (`docs/task-specs/<ID>.md`) wins where it 
 - [ ] Background work on scheduler lanes; nothing during contact; lazy loading keeps bundle budgets
 - [ ] Light/dark, 320–1366 pt, finger/Pencil/mouse/keyboard checked; screenshots inspected
 - [ ] axe clean in both themes; reduced motion and transparency respected
+- [ ] Any glyph I drew follows `iconography.md` §0 and its real-size sheet is committed and named in my note
 - [ ] `npm run ci` green at the final commit (tail pasted in the note)

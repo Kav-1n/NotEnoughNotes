@@ -62,6 +62,16 @@ export {
   type TagPatch,
   type TagRecord,
   type TrashItem,
+  // region B9b
+  type CreateSmartViewInput,
+  type LibrarySmartViewsApi,
+  type SmartViewDateField,
+  type SmartViewDatePreset,
+  type SmartViewFilter,
+  type SmartViewPatch,
+  type SmartViewRecord,
+  type SmartViewTagMode,
+  // endregion B9b
 } from './library';
 export {
   CURRENT_SCHEMA,

@@ -71,6 +71,7 @@ test.describe('[LIB-1] @layout Library geometry, accessibility and drawers', () 
     await expect(page.getByRole('menu', { name: 'Library options' })).toBeVisible();
     const mainWidthAfter = (await page.locator('main').boundingBox())?.width ?? 0;
     expect(Math.abs(mainWidthAfter - mainWidthBefore)).toBeLessThanOrEqual(1);
+    await shot(page, testInfo, 'library-menu-light');
     await checkLightAndDark(page);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu', { name: 'Library options' })).toHaveCount(0);

@@ -20,6 +20,9 @@ const SETTINGS_SECTION_SET: ReadonlySet<string> = new Set(SETTINGS_SECTIONS);
 export type Route =
   | { readonly kind: 'library'; readonly folderId?: string; readonly query?: string }
   | { readonly kind: 'tag'; readonly tagId: string }
+  // region B9b
+  | { readonly kind: 'view'; readonly viewId: string }
+  // endregion B9b
   | { readonly kind: 'starred' }
   | { readonly kind: 'recent' }
   | { readonly kind: 'trash' }
@@ -37,6 +40,7 @@ export function screenKindForRoute(route: Route): ScreenKind {
   switch (route.kind) {
     case 'library':
     case 'tag':
+    case 'view': // region B9b / endregion B9b
     case 'starred':
     case 'recent':
     case 'trash':
@@ -167,6 +171,17 @@ export function parseHashDetailed(
     return { route, normalized: params.size > 0 || trimmed !== formatRoute(route) };
   }
 
+  // region B9b
+  if (first === 'view' && segments.length === 2 && segments[1]) {
+    const viewId = safeDecode(segments[1]);
+    if (viewId === null || viewId.length === 0) {
+      return { route: { kind: 'library' }, normalized: true };
+    }
+    const route: Route = { kind: 'view', viewId };
+    return { route, normalized: params.size > 0 || trimmed !== formatRoute(route) };
+  }
+  // endregion B9b
+
   if (first === 'n' && segments.length === 2 && segments[1]) {
     const notebookId = safeDecode(segments[1]);
     if (notebookId === null || notebookId.length === 0) {
@@ -245,6 +260,10 @@ export function formatRoute(route: Route): string {
     }
     case 'tag':
       return `#/tag/${encodeURIComponent(route.tagId)}`;
+    // region B9b
+    case 'view':
+      return `#/view/${encodeURIComponent(route.viewId)}`;
+    // endregion B9b
     case 'starred':
       return '#/starred';
     case 'recent':
