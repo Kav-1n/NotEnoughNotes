@@ -332,3 +332,114 @@ Portrait: More fits above the bar with no scroll.
     is deferred; the lasso toolbar dot is B3's.
 15. Share as image (`selection.shareImage`) and Convert (`selection.convertToText`) are not registered on this
     branch, so their rows and buttons do not show. The UI renders them once their owners register them.
+
+## Final round (B3s-fix2)
+
+Part A of `docs/task-specs/reviews/B3s-fix2.md` (rulings 1 to 7), on `Kav-1n/b3s-ui` after merging
+`Kav-1n/b3s-selection` at `f779e1b` (merge `7749fc2`: the `inkColor` snapshot field and `data-nen-canvas`). The
+integration branch is not merged here. Commits: `0e15739` (code and tests), then the commit that adds this note.
+
+### Rulings, changes and tests
+
+| Ruling | Change | Tests |
+|---|---|---|
+| 1. Stroke width in the recolour row | `RecolorPalette.tsx` is one `role=group` "Recolor": a `.swatches` scroller, an `aria-hidden` divider, then the U1 `Stepper` "Stroke width" (`toolOptions.width`). The Stepper shows when `hasPen`, `penWidth !== null` and `selection.reweight` is registered (`showsWidthStepper` in `barModel.ts`); each step sends one `selection.reweight` `{ index }` from the toolbar context. More keeps Size and the 90° turns. The swatches are one tab stop: the last focused swatch, else the pressed one, else the first enabled one; arrows rove (RTL aware), Home and End jump, Enter and Space are the buttons' own; Tab goes on to the Stepper's two buttons. At narrow widths the swatches scroll (`overflow-x: auto`, no scrollbar) under a D2.2 edge fade (`data-fade` left, right or both, a token-length mask) while the Stepper stays at the row's end. | `SelectionActionBar.test.tsx`: "holds the swatches, a divider and the Stroke width Stepper in that order…", "makes the swatches one tab stop with roving focus, then the Stepper, with one pressed swatch", "steps the stroke width by index … in the row", "shows the quick width nearest…", "hides the width Stepper for … and keeps Size in More", "hides the width Stepper when selection.reweight is not registered", the viewport cases at 375, 820 × 1180 and 1180 × 820. `boundaries.test.ts` ruling 13 (the row imports `QUICK_WIDTHS_PT`, More imports `SIZE_STEP_PCT`, no `[1, 2, 4]` copy). E2E: `b3s-anatomy.spec.ts` (Stepper in the row, not in More; every swatch and Stepper button 44 × 44; the 375 pt state with the scroller fade and every swatch reachable). |
+| 2. Placement | `placeSelectionBar.ts`: the safe top is the top chrome's bottom, `TOP_CHROME_BOTTOM` 72 (edge band + tool pill) or 96 compact, for the bar and for `placeBeside` (row, More). When Recolor shows, the bar is placed with a 60 pt reserve (`RECOLOR_ROW_RESERVE`: the 52 pt row and its 8 pt gap) on the side away from the box, so the row opens without moving the bar and never over the pill, a handle zone or the box; when no side has room for bar and row, the bar falls back to the unreserved placement (and the row to decision 5 through `placeBeside`). The bar never moves when the row opens or closes (the reserve depends on whether Recolor shows, not on the row). `Popover.tsx` gets `side?: 'auto' \| 'above' \| 'below'` (default `'auto'`, output unchanged): a named side is kept while its room shows at least half of the popover (whole when it fits), else the roomier side, capped to its room and never above the top chrome. `placeBeside` (row and More) follows the same rule: away from the box while that side shows half, even when the satellite would fit whole over the box (decision 7). `MoveToPagePicker` passes `side` away from the box. | `placeSelectionBar.test.ts`: "the recolour row beside the bar (B3s-fix2 ruling 2)" — a fast-check property at 1180 × 820 and 820 × 1180 (boxes near the top and in the 185–197 band): the row is on the side away from the box, whole, inside the safe area, and neither the row nor the bar overlaps the box, the rotate pill or a handle zone; the 185–197 sweep; the bar's stability; `reserve: 0` equal to the old placement; "stays away from the box, capped, even when it would fit whole on the box side (decision 5)". The safe-area property now includes the reserve and the compact top. `overlays.test.tsx` "Popover side (B3s-fix2 ruling 2)": `'auto'` byte-identical, `'above'` and `'below'` positions and caps, decision 5, the top chrome, and the rendered style. `SelectionActionBar.test.tsx`: "keeps the bar still while the row opens and closes…", the three viewport cases. E2E `b3s-anatomy.spec.ts`: the row, More and the picker at least 20 pt inside the window and clear of the top toolbar; the row and the picker clear of the box; the bar unmoved when the row opens and closes. |
+| 3. Recolor dot = `inkColor` | The dot's `background-color` is the palette swatch token when `inkColor` matches a swatch (case-insensitive `#rrggbb`), the stored colour otherwise, and the conic ring when `inkColor` is null. The pressed swatch is the one equal to `inkColor` (`inkSwatchFor`); the local `applied` state is gone. | `SelectionActionBar.test.tsx`: "shows the selection ink on the dot…", "makes the swatches one tab stop … with one pressed swatch", "recolours with the picked swatch once and keeps the row open with the swatch pressed" (pressed only once the snapshot reports the colour). `barModel.test.ts` unchanged. |
+| 4. Pre-prevented Escape | No source change: `OverlayHost` and the bar's `onKeyDown` already skip `defaultPrevented`. | `SelectionActionBar.test.tsx` "leaves a pre-prevented Escape alone: the row stays open and the selection stays (ruling 4)" (a window capture listener prevents Escape; the same Escape without it clears). |
+| 5. E2E | The `test.fixme` in `e2e/b3s-selection-fix.spec.ts` is replaced by three real UI tests. The app installs no highlighter tool yet (only the ballpoint and the lasso; `tool.select:highlighter` is not registered), so the highlighter test seeds one highlighter stroke (codec tool 4, Sunbeam Yellow) with the app's own `encodeStroke`, the way `e2e/support/shape.ts` seeds its triangle, and selects it with `edit.selectAll`. | "the bar Recolor row recolours and steps the stroke width, one undo step each" (Cobalt Blue stored as `#1d5ec4`, pressed; two width steps; three undos: width, width, colour), "a highlighter-only selection opens the highlighter palette, with no Stroke width" (Mint Leaf shown, Cobalt Blue and the Stepper absent, Sunbeam Yellow pressed, Mint Leaf recolours and is pressed, one undo restores the yellow), "the open row passes axe in light and in dark". |
+| 6. Stem and `BAR_MAX_WIDTH` | The 23 pt stem stays. `BAR_MAX_WIDTH` 460 stays a literal with a D2.1 comment in `placeSelectionBar.ts` and `SelectionActionBar.module.css`. | — |
+| 7. Done | See the checks, shots and bundle below. | — |
+
+### Checks run
+
+All after `. scripts/env.sh`, on the final code, at 06:33–06:46 UTC (single-spec E2E runs directly, two workers,
+`nice -n 10`; no full CI, no WebKit):
+
+| Command | Result |
+|---|---|
+| `scripts/check-changed.sh -V` (Prettier, ESLint `--cache`, incremental `tsc` on the four projects) | PASS |
+| `npx vitest run src/app/editor src/ui/overlays src/ui/strings --maxWorkers=2` | 14 files, 162 tests passed |
+| `npx vitest related <the changed selection files and Popover.tsx> --run --maxWorkers=2` | 19 files, 236 tests passed |
+| `npm run build:e2e` | OK |
+| `SHOTS=1 NEN_TASK=B3s E2E_PORT=5902 npx playwright test e2e/b3s-anatomy.spec.ts --project=chromium-landscape --workers=2` | 3 passed (1.5 min) |
+| `E2E_PORT=5902 npx playwright test e2e/b3s-selection-fix.spec.ts --project=chromium-landscape --workers=2` | 21 passed (1.6 min) |
+| `npm run build && npm run check:bundle` | PASS on every budget; Initial JS 185.4 KB (see Bundle) |
+
+The first anatomy run on this code failed 2 of 3, and both are fixed above: landscape More opened whole below the bar,
+over the box (decision 7), and the 375 pt test wrote its second stroke off the short fitted first page (it now writes
+at 0.4 of the viewport height instead of 0.6).
+
+### Screenshots
+
+Retaken at 06:39–06:41 UTC with `SHOTS=1 NEN_TASK=B3s` into `.shots/B3s/` (not committed), all
+`chromium-landscape-*.png`, and inspected:
+
+- Portrait 820 × 1180 and landscape 1180 × 820, each in light and dark (24): `{portrait,landscape}-{light,dark}-`
+  `bar`, `-rotate`, `-palette`, `-more`, `-move-to-page` and `-context-menu`.
+- The open recolour row at 375 × 820 (2): `narrow-light-palette` and `narrow-dark-palette`.
+
+What they show: the row opens one row above the bar (swatches, divider, `− 2 pt +`) with the bar unmoved and the box,
+handles and rotate pill clear; at 375 pt three swatches show with the fourth under the edge fade and the Stepper whole
+at the row's end, 20 pt from both edges and under the compact tool bar. The picker opens whole above the bar, away
+from the box. Portrait More opens whole above the bar with Size showing; landscape More is capped above the bar, flush
+under the top tool pill, and Size is below its scroll (see open issues).
+
+### Decisions
+
+1. **Safe top.** The bar's own safe top is now the top chrome (72 pt, 96 compact) instead of the 20 pt edge band, so
+   it flips under the box for box tops under 187 pt with handles (138 pt read-only) instead of 185/136.
+2. **Reserve, then fall back.** The bar reserves room for the row whenever Recolor shows (not only while the row is
+   open), so opening the row never moves the bar. With no room for both on either side, it falls back to the old
+   placement and the row takes decision 5. Images (no Recolor) reserve nothing.
+3. **Popover side semantics.** `'auto'` is unchanged for every other caller. A named side is kept while its room
+   shows at least half of the popover (whole when it fits), else the roomier side wins (ties go to the named side);
+   it is capped to its room and to `.popover`'s own cap and never starts above the top tool pill.
+4. **Toolbar context.** `selection.reweight` now comes from the toolbar context (it used to be the menu's).
+5. **No visible Stepper label.** The row has no room for a "Stroke width" caption at 375 pt; the Stepper group is
+   named "Stroke width" for assistive tech, its value reads "2 pt", and the stepper buttons say Increase and Decrease.
+6. **Dot colour.** The dot uses `background-color` (not the shorthand), like `ColorSwatch`.
+7. **Away from the box first (decision 5, tightened).** `placeBeside` (row and More) and the Popover's named side
+   keep the side away from the box while that room shows half of the popup, even when the popup would fit whole on
+   the box side; below half they take the roomier side. Why: ruling 1 made More shorter (no Stroke width row), so in
+   landscape it fitted whole only below the bar and opened over the box, hiding the Size preview, which decision 5
+   ("never covers the box while possible") rules out; the anatomy E2E caught it. Cost: in the rare fallback where the
+   bar has no room for the row on either side, the row is capped on the side away from the box instead of opening
+   over it.
+
+### Bundle
+
+`npm run build && npm run check:bundle` (exact gzip level 9 bytes from the manifest walk that check-bundle uses):
+
+| Metric | Before (HEAD `7749fc2`, built from a clean `git archive` copy) | After | Limit |
+|---|---|---|---|
+| Initial JS (library entry, gzip) | 185.2 KB (189 604 B) | **185.4 KB (189 846 B, +242 B)** | 200.0 KB |
+| Editor chunk JS (gzip) | 72.4 KB | 73.0 KB | 250.0 KB |
+
+**Ruling 7's "Initial JS does not grow" is not met: it grows by 242 B.** No selection code is in the initial chunk
+(the bar, row, More, picker and `placeSelectionBar` are all in the editor chunk). All of the growth is the ruling 2
+named exception in `src/ui/overlays/Popover.tsx`, a shared U1 primitive that the library already loads: the `side`
+prop, the named-side branch of `computePopoverPosition` and the layout effect that measures the popover's natural
+height for decision 5. I golfed it once (from +305 B). The remaining options are a follow-up for the coordinator to
+choose: (a) accept it as the cost of the named exception; (b) move the height measurement and the side choice into
+`MoveToPagePicker` (editor chunk), leaving Popover a hook-free "open on this side, capped" branch (estimate, unbuilt:
+about half the growth, so still about 185.3 KB); (c) avoid Popover entirely with a picker-local position, which drops
+the named exception the ruling asked for.
+
+### Open issues
+
+- **Initial JS +242 B** (185.4 KB against 185.2 KB): see Bundle; options (a) to (c) are for the coordinator.
+- **Landscape More hides Size below its scroll.** At 1180 × 820 with the box mid-page, More (about 348 pt) is capped
+  to about 270 pt above the bar, so the Size Stepper, the reason to keep the box in view, needs a scroll. It was
+  already capped there before this round (when More also held Stroke width). Follow-up: put Size first in More, or
+  let More widen into two columns when it is capped.
+- **A capped popup sits flush under the top tool pill** (the safe top is the pill's bottom, 72 pt). An 8 pt gap
+  (`space.2`) below the pill would read better; it changes the bar's flip point too, so it needs a ruling.
+- **Dark Ink swatch check mark.** In dark, the pressed Ink swatch shows its ring, but its check mark is hard to see
+  (U1 `ColorSwatch`, outside this task).
+- **No highlighter tool yet.** The highlighter E2E seeds its stroke through the codec; when a highlighter tool lands,
+  switch the test to draw with it.
+- **U1 Stepper live value.** The Stroke width Stepper's value change is not announced live (U1 Stepper, as before).
+- Old open issues: 3, 4, 5, 7, 9 and 12 are resolved (12 except the Stepper's live value, above); 6 is resolved in
+  part (More no longer covers the top tool pill and Stroke width has left it, but Size still scrolls in landscape);
+  8 and 2 stay as ruling 6 decided; 1 is fixed on the engine half (`data-nen-canvas`, merged at `f779e1b`).
