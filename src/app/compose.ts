@@ -31,6 +31,7 @@ import {
 } from './services'; // B2w
 import { resetSlots } from './slots';
 import { resetStatusStore, resetToasts, statusStore } from './status';
+import { composeSyncLazily } from './sync/lazy'; // B11w
 import { bindThemeToDocument, themeStore } from './theme';
 import { LibraryCoverThumbnailFill } from './editor/pages'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
@@ -174,6 +175,9 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B8 step6
   // endregion B8 step6
   // Seam [B11w]: step 6 — AuthProvider + SyncEngine, services.canCollect = createCanCollect(services.store), pushOnHide beside hidden flush, sync slot fills
+  const syncComposition = await composeSyncLazily(services); // B11w: lazy chunk, awaited before the first render
+  cleanups.push(syncComposition.bindPushOnHide()); // B11w: push on hide, its own line beside B2w's hidden flush
+  cleanups.push(() => void syncComposition.dispose()); // B11w: stop, close the channel, dispose the handle
   // region B13 onboarding
   // endregion B13 onboarding
   // B9

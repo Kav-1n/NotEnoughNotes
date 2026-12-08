@@ -405,3 +405,33 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - **B7 and B10** specs drafted by claude-opus-5-5 on `Kav-1n/draft-b7-b10` (`d47fcc9`); coordinator rulings next.
 - **Next:** B7/B10 rulings and docs merge; B12 and B3s wire the B5 taps; CIs in line: B3s 98, G1 100, B3 102, U2
   103, P1 105, B4 106.
+
+## CP-13 — 2026-12-08 (B3s and B3 merged by merge train 1)
+
+- **Merge train 1** (`1b34f28`; `Kav1n/train-1` at `e32bf77`, built from integration `184e705`): B3s selection
+  (`369b1e1`, notes `e5a1da6`) and B3 tools (`16c9787`, notes `a598a4a`). Four owner-block conflicts were resolved
+  (`installs.ts`, `deviceSettingsAdapter.ts`, `device.test.ts`, `src/test/services.ts`) and three test stubs gained the
+  new APIs (B3's `EngineStrings` members in `selection.textTap.test.ts`; `PagesApi.hold` in `tools.test.ts` and
+  `toolsUi.test.tsx`). Full CI ticket 114 on `e32bf77`: stages 1–6 passed (1380 unit tests in 123 files; library entry
+  193.9 KB, editor chunk 108.0 KB, precache 5.27 MB); stage 7 passed (503 passed, 35 skipped, 29.0 min, one minute under
+  the 30 min Playwright `globalTimeout`); stages 8–9 passed. The merge's non-docs tree equals `e32bf77`, so no CI ran on
+  it. B3 re-check 2's notes (`be5be6d`) merged as docs (`6c6c4f8`).
+- **B3** (tools and toolbar: pens, highlighter, erasers, draw-and-hold snap, shapes, presets, docks, radial palette,
+  tool options, hover preview, Focus Mode) after two fix rounds: the hover overlay releases its canvas when idle, the
+  snap dead zone latches, and the eraser's *Return to previous tool after lifting* is on by default (Kavin, PRD INK-5).
+  Re-check 2 (claude-opus-5-5): 0 blocker, 0 major, 3 minor, 6 nits, none blocking. The follow-up B3-fix3 (`1bb9298`,
+  notes `336e6d1`) passed re-check 3 (`f66a0f3`: 1 minor test gap and 4 nits, none blocking) and is in merge train 2
+  (`a8536a2`); B3-fix4 (`reviews/B3-fix4.md`, `0ad19b4`), the last B3 round, fixes those for the next train.
+- **B3s** (selection and objects: lasso, selection bar, transforms, recolour, clipboard, shape-fit handles, context
+  menu) after two fix rounds; re-check gemini-4-carbon PASS with 3 nits (in `KNOWN_ISSUES.md`). The lasso-options E2E is
+  owed now that both have merged.
+- **Merge train 2** (`Kav1n/train-2` from `e32bf77`, CI ticket 123 with `timeout 4500`): P1 fix round 2 (`47869e7`,
+  re-check PASS `76acb56`, 0 issues), B3-fix3 (`a8536a2`) and a Playwright `globalTimeout` raise from 30 to 60 min
+  (`01f0d6e`), because ticket 114's E2E took 29.0 of the 30 min. Light checks on `a8536a2`: typecheck, 1432 unit tests,
+  library entry 188.0 KB, editor chunk 115.0 KB. B4's branch got the same raise (`5600e53`) before its ticket 116.
+- **Launched from `6c6c4f8`:** B14p (gemini-4-neon `ctx_63bc376a963f`, port 5904), B6 (claude-sonnet-5-5
+  `ctx_6172f13a271b`, 5888) and B8 (gemini-4-carbon `ctx_d30f596e32a2`, 5890). Their briefs say to cherry-pick `01f0d6e`
+  before their final CI if train 2 has not merged by then.
+- **Next:** B4 (ticket 116 running, re-check) joins train 2 if both pass before ticket 123 starts. U2 (ticket 115
+  passed, review, Kavin's sheet), T1 (ticket 120, review), B3-fix4 (re-check 4) and G1 (Kavin's answers, ruling 9
+  wiring) go to train 3.

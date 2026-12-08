@@ -1020,6 +1020,34 @@ export const en = {
   // region B11
   // endregion B11
   // region B11w
+  // src: coordinator (B11w rulings)
+  'sync.pendingChangesOne': '1 change waiting to back up',
+  // src: coordinator (B11w rulings)
+  'sync.pendingChangesMany': '{count} changes waiting to back up',
+  // src: coordinator (B11w rulings)
+  'sync.pendingFilesOne': '1 file waiting to back up',
+  // src: coordinator (B11w rulings)
+  'sync.pendingFilesMany': '{count} files waiting to back up',
+  // src: coordinator (B11w rulings)
+  'sync.activityUploading': 'Backing up · {done} of {total}',
+  // src: coordinator (B11w rulings)
+  'sync.activityDownloading': 'Downloading changes · {done} of {total}',
+  // src: coordinator (B11w rulings)
+  'sync.activityReconciling': 'Checking Google Drive…',
+  // src: coordinator (B11w rulings)
+  'sync.activityCompacting': 'Tidying up backups…',
+  // src: coordinator (S7)
+  'sync.announceMergeConfirmed': "Syncing with {email}'s Google Drive. Nothing was deleted.",
+  // src: coordinator (S7)
+  'sync.announceMergeCancelled': 'Sync is off. Your notes stay on this iPad.',
+  // src: docs/design/screens/11-settings.md §2.5
+  'sync.offBody':
+    'Your notebooks are saved on this iPad. Sign in with Google Drive to back them up and sync across iPads.',
+  // src: docs/design/screens/08-sync-storage.md §2
+  'sync.reconnectDetailBody':
+    "Google Drive needs you to sign in again. Your notes stay saved on this iPad — tap below whenever you're ready to resume backup.",
+  // src: B11w (offline sign-in guard; wording for V1 to confirm, see docs/notes/B11w.md)
+  'sync.signInOffline': "You're offline. Sign in to Google Drive once you're connected.",
   // endregion B11w
   // region B11v
   // endregion B11v

@@ -1,0 +1,199 @@
+/* SP1a check page (development only). Tokens only; light and dark follow the app's theme tokens. */
+
+.page {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) var(--space-16);
+  color: var(--text-primary);
+  background: var(--bg-app);
+  font-family: var(--font-ui);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-lh);
+}
+
+.header {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-title1-size);
+  line-height: var(--text-title1-lh);
+  font-weight: var(--text-title1-weight);
+  letter-spacing: var(--text-title1-ls);
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.meta {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  font-family: var(--font-note-mono);
+}
+
+.status {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-weight: var(--font-weight-semibold);
+}
+
+.notice {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--status-info-bg);
+  color: var(--text-primary);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-8);
+}
+
+.actions > button {
+  min-height: var(--size-touch-min);
+  min-width: var(--size-touch-min);
+}
+
+.checks {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--text-title2-size);
+  line-height: var(--text-title2-lh);
+  font-weight: var(--text-title2-weight);
+  letter-spacing: var(--text-title2-ls);
+}
+
+.pass {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.passTitle {
+  margin: 0;
+  font-size: var(--text-headline-size);
+  line-height: var(--text-headline-lh);
+  font-weight: var(--text-headline-weight);
+  letter-spacing: var(--text-headline-ls);
+}
+
+.list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.checkHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.checkTitle {
+  font-weight: var(--font-weight-medium);
+}
+
+.pending {
+  color: var(--text-tertiary);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+}
+
+.note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+}
+
+.evidence summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-touch-min);
+  color: var(--accent-solid);
+  cursor: pointer;
+}
+
+.evidence summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.evidence pre {
+  margin: 0;
+  padding: var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  font-family: var(--font-note-mono);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.report {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-8);
+}
+
+.reportLabel {
+  display: grid;
+  gap: var(--space-2);
+  font-weight: var(--font-weight-medium);
+}
+
+.reportText {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-note-mono);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+}
+
+.reportText:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
