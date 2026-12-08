@@ -1,6 +1,6 @@
 import type { ActionContext, EngineExtensionContext } from '@/engine';
 import type { Unsubscribe } from '@/lib/pure/geometry';
-import { t } from '@/ui/strings';
+import { formatNumber, t } from '@/ui/strings';
 import type { PageOpsDeps } from './operations';
 import { getPageMarginGeometry } from './sizes';
 import type { NavigatorTab, TemplatesController } from './state';
@@ -128,12 +128,7 @@ export function registerPageActions(
       title: t('pages.moveUp'),
       icon: 'arrow-up',
       group: 'pages',
-      enabled: () => {
-        if (!isWritable(ctx)) return false;
-        const currentId = ctx.pages.currentId();
-        if (!currentId) return false;
-        return ctx.pages.indexOf(currentId) > 0;
-      },
+      enabled: () => isWritable(ctx) && ctx.pages.list().length > 1,
       async run(_actionCtx, args) {
         const pageId = args?.pageId ?? ctx.pages.currentId();
         if (pageId) {
@@ -151,13 +146,7 @@ export function registerPageActions(
       title: t('pages.moveDown'),
       icon: 'arrow-down',
       group: 'pages',
-      enabled: () => {
-        if (!isWritable(ctx)) return false;
-        const currentId = ctx.pages.currentId();
-        if (!currentId) return false;
-        const idx = ctx.pages.indexOf(currentId);
-        return idx >= 0 && idx < ctx.pages.list().length - 1;
-      },
+      enabled: () => isWritable(ctx) && ctx.pages.list().length > 1,
       async run(_actionCtx, args) {
         const pageId = args?.pageId ?? ctx.pages.currentId();
         if (pageId) {
@@ -231,7 +220,7 @@ export function registerPageActions(
         }
 
         ctx.pages.scrollToPage(targetId, { smooth: true });
-        ctx.announce(t('pages.jumpedToPage', { page: String(targetNumber) }));
+        ctx.announce(t('pages.jumpedToPage', { page: formatNumber(targetNumber) }));
       },
     }),
   );

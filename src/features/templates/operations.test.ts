@@ -779,6 +779,47 @@ describe('D3: unknown item kinds and unknown fields preserved across page duplic
   });
 });
 
+describe('Ruling 1 (P8): page.moveUp / page.moveDown work on non-current target page', () => {
+  it('moves p3 up while p1 is current, moves p1 down while p3 is current, and refuses at boundaries', async () => {
+    const h = await setupHarness();
+    try {
+      const actCtx = { screen: 'editor', source: 'menu' } as const;
+      // Add p3 after p2; currentId remains p1 (index 0)
+      const p3 = h.nb.pages.create({ order: 'a2' }, 'local');
+      expect(h.ctx.pages.currentId()).toBe(h.p1.id);
+      expect(h.nb.pages.list().map((p) => p.id)).toEqual([h.p1.id, h.p2.id, p3.id]);
+
+      // With > 1 page, both actions are enabled even when currentId is at index 0
+      expect(h.actions.get('page.moveUp')?.enabled(actCtx)).toBe(true);
+      expect(h.actions.get('page.moveDown')?.enabled(actCtx)).toBe(true);
+
+      // Move p3 up while p1 is current
+      await h.actions.invoke('page.moveUp', actCtx, { pageId: p3.id });
+      expect(h.nb.pages.list().map((p) => p.id)).toEqual([h.p1.id, p3.id, h.p2.id]);
+
+      // Boundary no-op: moving index-0 page up does nothing
+      await h.actions.invoke('page.moveUp', actCtx, { pageId: h.p1.id });
+      expect(h.nb.pages.list().map((p) => p.id)).toEqual([h.p1.id, p3.id, h.p2.id]);
+
+      // Boundary no-op: moving last page down does nothing
+      await h.actions.invoke('page.moveDown', actCtx, { pageId: h.p2.id });
+      expect(h.nb.pages.list().map((p) => p.id)).toEqual([h.p1.id, p3.id, h.p2.id]);
+
+      // Move p1 down explicitly
+      await h.actions.invoke('page.moveDown', actCtx, { pageId: h.p1.id });
+      expect(h.nb.pages.list().map((p) => p.id)).toEqual([p3.id, h.p1.id, h.p2.id]);
+
+      // Single page: both disabled
+      h.nb.pages.trash(h.p2.id, 'local');
+      h.nb.pages.trash(p3.id, 'local');
+      expect(h.actions.get('page.moveUp')?.enabled(actCtx)).toBe(false);
+      expect(h.actions.get('page.moveDown')?.enabled(actCtx)).toBe(false);
+    } finally {
+      await h.cleanup();
+    }
+  });
+});
+
 describe('D4: read-only notebook blocks all mutating page actions', () => {
   it('disables all mutating page actions when status.readOnly is true', async () => {
     const h = await setupHarness({ readOnly: true });
