@@ -22,6 +22,7 @@ on top of it.
   status test fails the same way without this fix (I did not re-run the layout test at that baseline). The
   fix belongs in `src/app/library` or `e2e/`, outside my allowed paths, so it is not made (details and
   options below).
+- **Round 2 update:** option 1 is now made (`48de910`, last section). Status passes 10 of 10 and layout 2 of 2.
 
 ## Failure 2: root cause (product)
 
@@ -251,7 +252,7 @@ bundle moves, which is about 185.4 KB. The measured 185.3 KB matches.
 
 1. **b11w status and layout e2e (blocks a green train):** one offline test in each fails on train 6's lazy
    cover thumbnail chunk (section above). It needs a fix in `src/app/library/coverThumbnail.tsx` (option 1),
-   which is outside this task's allowed paths.
+   which is outside this task's allowed paths. **Fixed in round 2** (`48de910`, last section).
 2. **Follower tabs** show the leader's posted status. A local commit in a follower appears in its chip after
    the round trip through the leader: the `committed` broadcast, the leader's `onCommitted`, then a status
    post. That takes milliseconds, and the path is unchanged.
@@ -267,3 +268,163 @@ bundle moves, which is about 185.4 KB. The measured 185.3 KB matches.
    - **§13.1:** "An expired token is noticed when sync next needs one. During Pencil contact sync makes no
      request (B11-fix ruling 17), so Reconnect can first appear after the contact."
 6. **purge.test.ts:652** load flake: see above.
+
+## Round 2 (task `task_490d556fa61d`): the cover thumbnail survives a missing lazy chunk
+
+This is option 1 from the b11w e2e section above. Task `task_490d556fa61d` (dispatch `ctx_b944e3081326`),
+2026-12-08, same worktree and branch. The code and test are commit `48de910`; this section is committed on top of
+it.
+
+### The change (`src/app/library/coverThumbnail.tsx`)
+
+- **Loader:** `React.lazy` and `Suspense` are replaced by a small module-level loader.
+  - `load()` (lines 22-40) calls `loadLibraryCoverThumbnail()`, which is unchanged (`boot.ts:171-173`), so the
+    thumbnail stays a lazy chunk. Only one import runs at a time.
+  - Three outcomes leave nothing kept: a rejection (caught), an `undefined` module (B14 prevented the preload
+    error), or a module without `LibraryCoverThumbnail`. `loading` resets, so the next attempt imports again.
+  - Only a loaded component is kept.
+- **Retries:**
+  - Every mount calls `load()` (`useEffect(load, [])`, line 57).
+  - So does the window's `online` event. The listener is attached while at least one cover is on screen
+    (lines 42-51).
+- **Render (lines 53-61):**
+  - `useSyncExternalStore` returns the loaded component or `undefined`.
+  - `undefined` renders `null`. That is the plain fill: the old `<Suspense fallback={null}>` showed the same
+    thing.
+  - When the chunk arrives, every cover on screen re-renders with the thumbnail.
+  - It uses `createElement`, as `NotebookCard.tsx` does. The React Compiler lint
+    (`react-hooks/static-components`) rejects a JSX tag whose component comes from a hook. The component's
+    identity never changes once loaded.
+- **Why not keep `React.lazy`:** it keeps a rejection, or a resolved `undefined`, for the life of the page.
+  Retrying would need a new lazy instance and an error boundary. The store is smaller and throws nothing.
+- **Not changed:** `loadLibraryCoverThumbnail` in `boot.ts`, and B14's listener in `src/main.tsx`.
+
+### The test (`src/app/library/coverThumbnail.test.tsx`, 5 tests)
+
+The test mocks `loadLibraryCoverThumbnail` and loads a fresh copy of the module for each test
+(`vi.resetModules()`). Every test also checks that there was no window `error` event and no `console.error`.
+Vitest fails the run on an unhandled rejection by itself.
+
+1. A rejected import keeps the plain fill. A later mount imports again.
+2. An `undefined` module (prevented preload error) keeps the plain fill. A later mount imports again.
+3. A later mount that loads the chunk shows the thumbnail.
+4. The `online` event retries:
+   - two cards share one import while it runs;
+   - the thumbnail then appears in every card on screen;
+   - after that, a new card shows it at once, and further `online` events import nothing.
+5. No `online` listener is left once no card is on screen.
+
+**Against the old file, all 5 fail.** The rejected import throws its `TypeError`. The `undefined` module
+throws `Cannot read properties of undefined (reading 'LibraryCoverThumbnail')`, the page error from the e2e
+runs.
+
+### Commands and results (round 2)
+
+Every shell first ran `. scripts/env.sh`.
+
+| Command | Result |
+|---|---|
+| `npx vitest run --maxWorkers=1 src/app/library/coverThumbnail.test.tsx` | 5 passed |
+| The same, with the old `coverThumbnail.tsx` put back for the run, then restored (`cmp` equal) | 5 failed, as described above |
+| `npx prettier --check` and `npx eslint --max-warnings 0` on the 2 files | clean (after replacing a `forEach` arrow and a JSX tag on the component, both flagged by ESLint) |
+| `npm run typecheck` | all 4 TypeScript projects passed |
+| `npx vitest run --maxWorkers=2 src/app/library` | 11 files, 71 tests, all passed |
+| `npm run build`, then `npm run check:bundle` | passed; PASS (figures below) |
+| `npm run build:e2e` | passed |
+| `E2E_PORT=5931 npx playwright test e2e/b11w-sync-status.spec.ts --project=chromium-landscape --workers=2` | 10 passed (1.2 min); `:171` "offline and back" now passes |
+| `E2E_PORT=5931 npx playwright test e2e/b11w-sync-layout.spec.ts --project=chromium-landscape --workers=2` | 2 passed (1.0 min); `:143` (Library control) now passes |
+| `E2E_PORT=5931 npx playwright test e2e/library-core.spec.ts --project=chromium-landscape --workers=2` | 18 passed (45.3 s) |
+| `E2E_PORT=5931 npx playwright test e2e/b4-pages.spec.ts --grep "thumbnail" --project=chromium-landscape --workers=2` | 1 passed (9.7 s): `:387` [PAGE-2] R7 (P4), live thumbnail refresh on template change and stroke edit within 2 s |
+
+The Playwright runs wrote their output outside the worktree (`--output`), so `test-results/` was not touched.
+
+### Bundle (exact gzip bytes from `checkBundleBudgets`)
+
+| Metric | Before (`d5dfd29`) | After | Change |
+|---|---|---|---|
+| Initial JS (library entry) | 189,772 B (185.3 KB) | 189,862 B (185.4 KB) | +90 B (0.088 KB, within the 0.1 KB limit) |
+| Editor chunk JS | 204,489 B (199.7 KB) | 204,491 B (199.7 KB) | +2 B |
+
+### Other lazy loaders that break the same way (for KNOWN_ISSUES; report only, nothing changed)
+
+**Why they break:** B14's listener (`src/main.tsx:24-27`) prevents `vite:preloadError`. After that, every
+dynamic import that goes through Vite's preload helper resolves `undefined` when its chunk fails to load. Any
+code that then reads a property of the module throws a `TypeError`.
+
+**A. Crash like the cover did: render path, no error boundary**
+
+- `src/app/router/screenRegistry.tsx:53` (`lazy(registration.load)`) wraps two loaders:
+  - `src/app/compose.ts:239` (`import('@/app/editor')`).
+  - `src/app/compose.ts:225` (`import('@/app/library')`).
+- React reads `.default` of the resolved module, so `undefined` throws during render. No boundary wraps the
+  screen; the only boundary is the slots' `FillErrorBoundary`.
+- `preloadScreen` (`screenRegistry.tsx:66-71`) also reads `mod.default` (line 70).
+- The likely user case: opening a notebook offline before the editor chunk is cached.
+
+**B. Inside a slot `FillErrorBoundary` (`src/app/slots/index.tsx:210`)**
+
+These do not crash the page. The fill disappears, and React's lazy keeps the failure until the page reloads.
+
+- `src/app/keyboard/ShortcutOverlayHost.tsx:8`: the ⌘/ overlay, a fill in the `app.overlay` slot
+  (`appKeyboard.ts:53`).
+- `src/app/editor/pages/index.tsx:5`, `:8` and `:11`: the page indicator pill, the add-page end card and the
+  pages overlay, through `loadTemplatesUi` (`boot.ts:178-180`).
+- `src/app/editor/images/fills.tsx:7`: the crop overlay, through `loadImagesUi`
+  (`src/features/images/index.ts:34`).
+- `src/app/editor/text/fills.tsx:7`, `:8` and `:9`: the format bar, the link chip and the text tool options,
+  through `loadTextUi` (`src/features/text/loader.ts:33`).
+
+**C. Async loaders that read a property of the module**
+
+Each throws a `TypeError` instead of failing cleanly. That becomes a page error only if the caller leaves the
+rejection unhandled; I did not check each caller **(unverified)**.
+
+- `src/features/text/loader.ts:22-28` (`loadTextEditor`): reads `mod.ySyncPluginKey`. `loading ??=` also
+  keeps the rejected promise, so text editing stays broken until reload.
+- Library and editor actions:
+  - `src/app/library/operations.ts:156` (duplicate a notebook).
+  - `src/app/library/trash.ts:49` (delete forever).
+  - `src/app/compose.ts:229` (empty the trash).
+  - `src/app/services/createAppServices.ts:234` (export).
+  - `src/features/export/index.ts:28`.
+  - `src/features/templates/operations.ts:587` and `:623`.
+  - `src/features/templates/thumbnails.ts:528`.
+- Background work:
+  - `src/app/services/createAppServices.ts:422` (purge reconcile) and `:439` (blob GC).
+  - `src/app/sync/compose.ts:75` and `:183`.
+  - `src/app/sync/bootRedirect.ts:43`.
+  - `src/lib/sha256.ts:33` and `:43`.
+
+**D. Already safe**
+
+- `src/app/library/lazySheets.tsx:29-36`: the `TypeError` from `m.X` rejects `load()`. `warm` catches it and
+  resets, so the next open retries.
+- `src/features/templates/runtime.ts:55-58`: `ensureThumbnailService` catches and resets. That covers the
+  `import('./thumbnails')` at `boot.ts:137`.
+- `src/app/sync/lazy.ts:25-28`: a `try`/`catch` falls back to local-only.
+- `src/app/keyboard/lazyKeymap.ts:172-177`: the error is caught and the next keydown retries. Its
+  `console.error` would trip the e2e error guard.
+
+**E2E-only hooks (not in production builds):** `src/app/compose.ts:156`,
+`src/app/editor/EditorScreen.tsx:122`, `src/app/editor/images/fills.tsx:15`, `src/app/sync/compose.ts:132`,
+and `src/main.tsx:52`, `:81`, `:83` and `:99`.
+
+**Suggested shared fix (not made):** a helper that turns an `undefined` module into a rejection, used by
+every loader, plus a screen-level error boundary with a Retry. Group A is the urgent one.
+
+### Files changed (round 2)
+
+- `src/app/library/coverThumbnail.tsx`: the fix.
+- `src/app/library/coverThumbnail.test.tsx`: the new unit test.
+- `docs/notes/sync-train.md`: this section, and pointers to it from the outcome and open issue 1 above.
+
+### Open issues (round 2)
+
+1. **Offline looks like an outdated build:** B14 reports every `vite:preloadError` as an outdated build
+   (`src/app/pwaEvents.ts:133-136`, `reportOutdated('preloadError')`). Offline, a missing cover chunk can
+   therefore raise the update banner. Each failed retry, on a mount or an `online` event that comes before the
+   network is really back, fires the event again. Whether the banner is shown only once is **(unverified)**.
+   This is B14's behaviour, not changed here.
+2. **No retry when the network returns without an `online` event:** an import that failed while the device
+   was online and the server was unreachable is retried on the next mount only, for example when the
+   Library re-renders its virtual list.
