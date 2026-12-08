@@ -15,8 +15,10 @@ import {
   LOAD_ORIGIN,
   LOCAL_ORIGIN,
   type ModelContext,
+  type NotebookAccessor,
   notebookDocId,
   notebookOf,
+  type PageAccessor,
   pageDocId,
   pageOf,
   REMOTE_ORIGIN,
@@ -32,6 +34,8 @@ import {
   installUnhandledRejectionGuard,
 } from '@/test/data';
 import {
+  parsePurgedDocs,
+  PURGED_DOCS_META_KEY,
   UNLOAD_STASH_PREFIX,
   UNLOAD_STASH_RECOVERY_WAIT_MS,
   type UnloadStashOptions,
@@ -40,14 +44,18 @@ import {
 import {
   COMPACTION_IDLE_MS,
   COMPACTION_OP_THRESHOLD,
+  type CommittedEvent,
   createDocBroadcast,
   createDocStore,
   DocNotOpenError,
+  type DocsMessage,
   emptySyncRecord,
   ERROR_STATUS_DELAY_MS,
   type LocalStore,
   type LocalTx,
   openLocalStore,
+  purgeLocal,
+  type PurgeTarget,
   reconcilePurges,
   type SaveStatus,
   StoreClosedError,
@@ -2011,5 +2019,357 @@ describe('D11: the unload stash keeps uncommitted ops across a page unload (ADR-
     const copyPage = pageOf(await tab2.docStore.open(pageDocId(copyPages[0]?.id ?? '')), tab2.ctx);
     expect(copyPage.stroke('s-old')).toEqual(new Uint8Array([1]));
     expect(copyPage.stroke('s-new')).toEqual(new Uint8Array([2]));
+  });
+});
+
+// D11b helpers: stashed ops of a locally purged doc (ADR-0003 §11 invariant 11, B1b-fix ruling 16).
+
+type TestEnv = ReturnType<typeof createEnv>;
+type TestTab = Awaited<ReturnType<TestEnv['bootTab']>>;
+
+const STALE_NB = notebookDocId('nb-x');
+const STALE_PG = pageDocId('p-x');
+const STALE_KEY = `${UNLOAD_STASH_PREFIX}stale-1`;
+
+interface StaleStashEdits {
+  readonly tab: TestTab;
+  readonly nb: NotebookAccessor;
+  readonly page: PageAccessor;
+}
+
+interface StaleStashSetup {
+  readonly env: TestEnv;
+  readonly storage: FakeStashStorage;
+  /** What the killed tab stashed, in queue order. */
+  readonly stashed: readonly StashOpJson[];
+  /** The purge marker's `purgedAt`: the notebook entry's or the page entry's. */
+  readonly purgedAt: HlcTimestamp;
+  /** `meta.hlc` right after the purge. */
+  readonly metaHlc: HlcTimestamp;
+  /** `meta['purge.purgedDocs']` right after the purge. */
+  readonly watermarks: ReturnType<typeof parsePurgedDocs>;
+}
+
+async function readMetaHlc(store: LocalStore): Promise<unknown> {
+  return store.tx(['meta'], 'readonly', async (tx) => tx.objectStore('meta').get('hlc'));
+}
+
+async function readPurgedDocs(store: LocalStore): Promise<ReturnType<typeof parsePurgedDocs>> {
+  return parsePurgedDocs(
+    await store.tx(['meta'], 'readonly', async (tx) =>
+      tx.objectStore('meta').get(PURGED_DOCS_META_KEY),
+    ),
+  );
+}
+
+/**
+ * Tab 1 saves notebook `nb-x` (title "Private Diary") with page `p-x`, makes `stashEdits` and dies
+ * with only the unload stash holding them, as when WebKit drops a page's `ops` transaction. One
+ * second later another tab trashes and purges the notebook (or the page) and runs the local purge,
+ * so every stashed op is stamped before `purgedAt`.
+ */
+async function stashThenPurge(
+  purge: 'notebook' | 'page',
+  stashEdits: (edits: StaleStashEdits) => void | Promise<void>,
+): Promise<StaleStashSetup> {
+  const env = createEnv({ initialWallMs: 40_000_000 });
+  const storage = new FakeStashStorage();
+  const tab1 = await env.bootTab('tab-stale-1', { unloadStash: { storage, pageId: 'stale-1' } });
+  const lib = libraryOf(await tab1.docStore.open('lib'), tab1.ctx);
+  lib.notebooks.create({ id: 'nb-x', title: 'Private Diary' });
+  const nb = notebookOf(await tab1.docStore.open(STALE_NB), tab1.ctx);
+  nb.ensureMeta({ notebookId: 'nb-x' });
+  nb.pages.create({ id: 'p-x' });
+  const page = pageOf(await tab1.docStore.open(STALE_PG), tab1.ctx);
+  page.ensureMeta({ notebookId: 'nb-x' });
+  page.setStroke('s-saved', new Uint8Array([1]));
+  env.frames.step();
+  await tab1.docStore.flush();
+
+  env.clock.advance(1_000);
+  await stashEdits({ tab: tab1, nb, page });
+  tab1.docStore.stashUncommitted();
+  const stashed = readStashOps(storage, STALE_KEY) ?? [];
+  tab1.store.close();
+  tab1.docStore.destroy();
+
+  env.clock.advance(1_000);
+  const purger = await env.bootTab('tab-stale-purger');
+  let target: PurgeTarget;
+  let purgedAt: HlcTimestamp | undefined;
+  if (purge === 'notebook') {
+    const purgerLib = libraryOf(await purger.docStore.open('lib'), purger.ctx);
+    purgerLib.trash('nb-x');
+    purgerLib.markPurged('nb-x');
+    purgedAt = purgerLib.notebooks.get('nb-x')?.purgedAt;
+    target = { kind: 'notebook', notebookId: 'nb-x' };
+  } else {
+    const purgerNb = notebookOf(await purger.docStore.open(STALE_NB), purger.ctx);
+    purgerNb.pages.trash('p-x');
+    purgerNb.pages.markPurged('p-x');
+    purgedAt = purgerNb.pages.get('p-x')?.purgedAt;
+    target = { kind: 'page', notebookId: 'nb-x', pageId: 'p-x' };
+  }
+  env.frames.step();
+  await purger.docStore.flush();
+  await purgeLocal({ store: purger.store, docStore: purger.docStore, model: purger.ctx }, target);
+  const metaHlc = await readMetaHlc(purger.store);
+  const watermarks = await readPurgedDocs(purger.store);
+  purger.docStore.destroy();
+  if (purgedAt === undefined || !isHlc(metaHlc)) {
+    throw new Error('the purge did not run');
+  }
+  for (const op of stashed) {
+    expect(compareHlc(op.at, purgedAt)).toBeLessThan(0);
+  }
+  return { env, storage, stashed, purgedAt, metaHlc, watermarks };
+}
+
+/** The next start: the stash recovery, then the boot purge sweep and the boot compaction. */
+async function recoverAndSweep(setup: StaleStashSetup) {
+  const { env, storage } = setup;
+  const tab = await env.bootTab('tab-stale-boot', {
+    unloadStash: { storage, pageId: 'stale-boot' },
+  });
+  await expect(tab.docStore.recovered()).resolves.toBe(true);
+  const sweep = await drive(
+    env,
+    reconcilePurges(
+      { store: tab.store, docStore: tab.docStore, model: tab.ctx },
+      { recoveredTitle: (title) => `Recovered ${title}` },
+    ),
+  );
+  // The boot compaction scan compacts any stored op after its idle wait.
+  await env.pumpFramesAndIdb(10);
+  env.clock.advance(COMPACTION_IDLE_MS + 100);
+  await env.pumpFramesAndIdb(15);
+  return { tab, sweep };
+}
+
+/** Every `nb:` and `pg:` doc with a `docs` record or an `ops` row. */
+async function storedNotebookData(store: LocalStore): Promise<string[]> {
+  const ids = await store.tx(['docs', 'ops'], 'readonly', async (tx) => {
+    const docKeys: string[] = await tx.objectStore('docs').getAllKeys();
+    const opRows = await tx.objectStore('ops').getAll();
+    return [...docKeys, ...opRows.map((r) => r.docId)];
+  });
+  return [...new Set(ids)].filter((id) => id.startsWith('nb:') || id.startsWith('pg:')).sort();
+}
+
+/** Every notebook title in the library, trashed and purged ones included. */
+async function notebookTitles(tab: TestTab): Promise<string[]> {
+  const lib = libraryOf(await tab.docStore.open('lib'), tab.ctx);
+  return lib.notebooks.list({ includeTrashed: true, includePurged: true }).map((n) => n.title);
+}
+
+/** Collects what other tabs hear on the docs channel. */
+function listenToDocsChannel(env: TestEnv): DocsMessage[] {
+  const messages: DocsMessage[] = [];
+  const listener = createDocBroadcast('nen-docs', { BroadcastChannel: env.hub.BroadcastChannel });
+  listener.subscribe((message) => {
+    messages.push(message);
+  });
+  cleanups.push(() => {
+    listener.close();
+  });
+  return messages;
+}
+
+function uniqueDocIds(ops: readonly StashOpJson[]): string[] {
+  return [...new Set(ops.map((op) => op.docId))];
+}
+
+describe('D11b: the stash recovery drops ops of a locally purged doc (ADR-0003 §11 invariant 11, ruling 16)', () => {
+  it('P_STALE_PURGE_PG: a page-only stash after a notebook purge leaves no page data after the boot sweep and resurrects nothing', async () => {
+    const setup = await stashThenPurge('notebook', ({ page }) => {
+      page.setStroke('s-stashed', new Uint8Array([2]));
+    });
+    expect(uniqueDocIds(setup.stashed)).toEqual([STALE_PG]);
+
+    const { tab, sweep } = await recoverAndSweep(setup);
+    expect(setup.storage.map.has(STALE_KEY)).toBe(false);
+    expect(sweep.purged).toEqual([]);
+    expect(sweep.recovered).toEqual([]);
+    expect(await storedNotebookData(tab.store)).toEqual([]);
+    expect(await notebookTitles(tab)).toEqual(['Private Diary']);
+  });
+
+  it('P_STALE_PURGE_NB: a notebook and page stash after a notebook purge leaves no "Recovered" notebook and no nb: or pg: data', async () => {
+    const setup = await stashThenPurge('notebook', ({ nb, page }) => {
+      nb.pages.update('p-x', { bookmarked: true });
+      page.setStroke('s-stashed', new Uint8Array([2]));
+    });
+    expect(uniqueDocIds(setup.stashed)).toEqual([STALE_NB, STALE_PG]);
+
+    const { tab, sweep } = await recoverAndSweep(setup);
+    expect(setup.storage.map.has(STALE_KEY)).toBe(false);
+    expect(sweep.purged).toEqual([]);
+    expect(sweep.recovered).toEqual([]);
+    expect(await storedNotebookData(tab.store)).toEqual([]);
+    expect(await notebookTitles(tab)).toEqual(['Private Diary']);
+  });
+
+  it('after a page purge, drops the page ops and commits the stashed notebook ops', async () => {
+    const setup = await stashThenPurge('page', ({ nb, page }) => {
+      nb.pages.create({ id: 'p-y' });
+      page.setStroke('s-stashed', new Uint8Array([2]));
+    });
+    expect(uniqueDocIds(setup.stashed)).toEqual([STALE_NB, STALE_PG]);
+    expect(setup.watermarks).toEqual({
+      [STALE_PG]: { at: setup.purgedAt, notebookId: 'nb-x', pageId: 'p-x' },
+    });
+
+    const { tab, sweep } = await recoverAndSweep(setup);
+    expect(setup.storage.map.has(STALE_KEY)).toBe(false);
+    expect(sweep.purged).toEqual([]);
+    expect(sweep.recovered).toEqual([]);
+    expect(await storedNotebookData(tab.store)).toEqual([STALE_NB]);
+    const nb = notebookOf(await tab.docStore.open(STALE_NB), tab.ctx);
+    expect(nb.pages.list().map((p) => p.id)).toEqual(['p-y']);
+    expect(await notebookTitles(tab)).toEqual(['Private Diary']);
+  });
+
+  it('a page created in the stash of a purged notebook takes the notebook watermark', async () => {
+    const pNew = pageDocId('p-new');
+    const setup = await stashThenPurge('notebook', async ({ tab, nb }) => {
+      const fresh = pageOf(await tab.docStore.open(pNew), tab.ctx);
+      nb.pages.create({ id: 'p-new' });
+      fresh.ensureMeta({ notebookId: 'nb-x' });
+      fresh.setStroke('s-new', new Uint8Array([3]));
+    });
+    expect(uniqueDocIds(setup.stashed)).toEqual([STALE_NB, pNew]);
+    // The purge knew only the stored pages, so `pg:p-new` has no watermark of its own.
+    expect(Object.keys(setup.watermarks).sort()).toEqual([STALE_NB, STALE_PG]);
+
+    const { tab, sweep } = await recoverAndSweep(setup);
+    expect(setup.storage.map.has(STALE_KEY)).toBe(false);
+    expect(sweep.purged).toEqual([]);
+    expect(sweep.recovered).toEqual([]);
+    expect(await storedNotebookData(tab.store)).toEqual([]);
+    expect(await notebookTitles(tab)).toEqual(['Private Diary']);
+  });
+
+  it('still commits, broadcasts and emits a stashed op stamped after the purge', async () => {
+    const setup = await stashThenPurge('notebook', ({ page }) => {
+      page.setStroke('s-stale', new Uint8Array([2]));
+    });
+    const { env, storage, purgedAt } = setup;
+    const lateKey = `${UNLOAD_STASH_PREFIX}late`;
+    const atPurge: StashOpJson = {
+      ...stashedStroke(env, STALE_PG, 's-at', new Uint8Array([4])),
+      at: purgedAt,
+    };
+    const afterPurge: StashOpJson = {
+      ...stashedStroke(env, STALE_PG, 's-after', new Uint8Array([5])),
+      at: { ms: purgedAt.ms, counter: purgedAt.counter + 1 },
+    };
+    storage.map.set(lateKey, stashJson([atPurge, afterPurge]));
+    const messages = listenToDocsChannel(env);
+    const stall = stallRecoveryTx();
+    const tab = await env.bootTab('tab-stale-late', {
+      unloadStash: { storage, pageId: 'stale-late' },
+      wrapStore: stall.wrap,
+    });
+    const events: CommittedEvent[] = [];
+    tab.docStore.subscribeCommitted((event) => {
+      events.push(event);
+    });
+    stall.release();
+    await expect(tab.docStore.recovered()).resolves.toBe(true);
+    await settle();
+
+    const rows = (await allOps(tab.store)).filter(
+      (r) => r.docId.startsWith('nb:') || r.docId.startsWith('pg:'),
+    );
+    expect(rows.map((r) => ({ docId: r.docId, u: toBase64(r.u), at: r.at }))).toEqual([
+      { docId: STALE_PG, u: afterPurge.u, at: afterPurge.at },
+    ]);
+    expect(storage.map.has(STALE_KEY)).toBe(false);
+    expect(storage.map.has(lateKey)).toBe(false);
+    expect(messages).toEqual([
+      { type: 'update', docId: STALE_PG, updateV2: fromBase64(afterPurge.u) },
+      { type: 'committed', docIds: [STALE_PG], local: true },
+    ]);
+    expect(events).toEqual([{ docIds: [STALE_PG], local: true }]);
+    const exported = new Y.Doc({ guid: STALE_PG });
+    Y.applyUpdateV2(exported, await tab.docStore.exportState(STALE_PG));
+    expect(pageOf(exported, tab.ctx).strokeIds()).toEqual(['s-after']);
+    exported.destroy();
+  });
+
+  it('a dropped op is gone for good: not stored, broadcast or emitted, and no HLC moves past the purge', async () => {
+    const setup = await stashThenPurge('notebook', ({ nb, page }) => {
+      nb.pages.update('p-x', { bookmarked: true });
+      page.setStroke('s-stale', new Uint8Array([2]));
+    });
+    const { env, storage, metaHlc } = setup;
+    const messages = listenToDocsChannel(env);
+    const stall = stallRecoveryTx();
+    const tab = await env.bootTab('tab-stale-gone', {
+      unloadStash: { storage, pageId: 'stale-gone' },
+      wrapStore: stall.wrap,
+    });
+    const events: CommittedEvent[] = [];
+    tab.docStore.subscribeCommitted((event) => {
+      events.push(event);
+    });
+    stall.release();
+    await expect(tab.docStore.recovered()).resolves.toBe(true);
+    await settle();
+
+    expect(await storedNotebookData(tab.store)).toEqual([]);
+    expect(storage.map.has(STALE_KEY)).toBe(false);
+    expect(messages).toEqual([]);
+    expect(events).toEqual([]);
+    // The purge transaction raised `meta.hlc` past every dropped op; the recovery leaves it as is.
+    expect(await readMetaHlc(tab.store)).toEqual(metaHlc);
+    // This tab's clock starts unseeded (the app seeds it at or above `meta.hlc`, `loadDevice`).
+    expect(compareHlc(tab.tabHlc.current(), metaHlc)).toBeLessThanOrEqual(0);
+    for (const docId of [STALE_NB, STALE_PG]) {
+      const state = await tab.docStore.exportState(docId);
+      expect(Y.decodeStateVector(Y.encodeStateVectorFromUpdateV2(state)).size).toBe(0);
+    }
+
+    const next = await env.bootTab('tab-stale-next', {
+      unloadStash: { storage, pageId: 'stale-next' },
+    });
+    await expect(next.docStore.recovered()).resolves.toBe(true);
+    expect(await storedNotebookData(next.store)).toEqual([]);
+  });
+
+  it('two tabs that start together both drop the purged page ops and both commit the rest', async () => {
+    const setup = await stashThenPurge('page', ({ nb, page }) => {
+      nb.pages.create({ id: 'p-y' });
+      page.setStroke('s-stale', new Uint8Array([2]));
+    });
+    const { env, storage, stashed } = setup;
+    const nbOp = stashed.find((op) => op.docId === STALE_NB);
+    if (nbOp === undefined) {
+      throw new Error('no stashed notebook op');
+    }
+    const stallC = stallRecoveryTx();
+    const stallD = stallRecoveryTx();
+    const tabC = await env.bootTab('tab-stale-c', {
+      unloadStash: { storage, pageId: 'stale-c' },
+      wrapStore: stallC.wrap,
+    });
+    const tabD = await env.bootTab('tab-stale-d', {
+      unloadStash: { storage, pageId: 'stale-d' },
+      wrapStore: stallD.wrap,
+    });
+    expect([stallC.stalled(), stallD.stalled()]).toEqual([1, 1]);
+
+    stallC.release();
+    await expect(tabC.docStore.recovered()).resolves.toBe(true);
+    stallD.release();
+    await expect(tabD.docStore.recovered()).resolves.toBe(true);
+
+    expect(storage.map.has(STALE_KEY)).toBe(false);
+    const rows = await allOps(tabC.store);
+    expect(rows.filter((r) => r.docId === STALE_PG)).toEqual([]);
+    // Each tab commits the kept op once; replaying a Yjs update twice is idempotent (invariant 6).
+    expect(rows.filter((r) => r.docId === STALE_NB && toBase64(r.u) === nbOp.u)).toHaveLength(2);
+    const nb = notebookOf(await tabD.docStore.open(STALE_NB), tabD.ctx);
+    expect(nb.pages.list().map((p) => p.id)).toEqual(['p-y']);
   });
 });
