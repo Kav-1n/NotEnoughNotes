@@ -41,13 +41,18 @@ function mapAngle(m: Matrix, phi: number): number {
   return Math.atan2(m[1] * c + m[3] * s, m[0] * c + m[2] * s);
 }
 
-/** True when `m`'s linear part is a rotation or reflection times a uniform scale. */
+/**
+ * True when `m`'s linear part is a rotation or reflection times a uniform scale. False when
+ * the squared column lengths overflow (`Infinity <= Infinity` would otherwise pass any
+ * stretch, B1a review R2-1).
+ */
 export function isSimilarity(m: Matrix): boolean {
   const [a, b, c, d] = m;
   const p = a * a + b * b;
   const q = c * c + d * d;
   const scale = Math.max(p, q);
   return (
+    Number.isFinite(scale) &&
     Math.abs(p - q) <= SIMILARITY_TOLERANCE * scale &&
     Math.abs(a * c + b * d) <= SIMILARITY_TOLERANCE * scale
   );
@@ -129,6 +134,12 @@ function bakeShape(fit: ShapeFit, m: Matrix): ShapeFit {
  * rectangle becomes a polygon and an ellipse is refitted; a baked shape that fails
  * `isValidShape` is dropped). Sample positions are clamped to ±`MAX_ABS_POSITION`.
  * `createdAt` is unchanged. Throws when `m` is singular or not finite.
+ *
+ * Returns the input stroke unchanged (the same object) when an extreme finite matrix would
+ * make the result unencodable (B1a review R2-1, ruling P8): a raw mapped coordinate (before
+ * `clampPosition`) that is not finite, an f32 scaled width that is not finite or not > 0, or
+ * a baked shape parameter that is not finite. A finite baked shape outside ±2^44 still only
+ * drops the shape (R1.6).
  */
 export function bakeTransform(
   stroke: StrokeData,
@@ -144,14 +155,31 @@ export function bakeTransform(
   const reflect = det < 0;
   const s = stroke.samples;
   const n = s.x.length;
+  const scaleWidth = options.scaleWidth ?? true;
+  const width = scaleWidth ? stroke.style.width * Math.sqrt(Math.abs(det)) : stroke.style.width;
+  const width32 = Math.fround(width);
+  if (!(Number.isFinite(width32) && width32 > 0)) {
+    return stroke;
+  }
   const x = new Float64Array(n);
   const y = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const xi = s.x[i] ?? 0;
     const yi = s.y[i] ?? 0;
+    const rx = m[0] * xi + m[2] * yi + m[4];
+    const ry = m[1] * xi + m[3] * yi + m[5];
+    if (!Number.isFinite(rx) || !Number.isFinite(ry)) {
+      return stroke;
+    }
     // Clamped to the codec's range as erase and ingest do (a no-op for in-range results).
-    x[i] = clampPosition(m[0] * xi + m[2] * yi + m[4]);
-    y[i] = clampPosition(m[1] * xi + m[3] * yi + m[5]);
+    x[i] = clampPosition(rx);
+    y[i] = clampPosition(ry);
+  }
+  // The samples stay the truth: a baked shape that is no longer valid (out of range, f32
+  // overflow) is dropped, as erase drops shapes; a non-finite one keeps the whole stroke.
+  const shape = stroke.shape ? bakeShape(stroke.shape, m) : undefined;
+  if (shape !== undefined && !shape.params.every((v) => Number.isFinite(v))) {
+    return stroke;
   }
   const azimuth = s.azimuth ? s.azimuth.map((a) => wrap(mapAngle(m, a))) : undefined;
 
@@ -184,15 +212,11 @@ export function bakeTransform(
     ...(s.altitude && azimuth ? { altitude: Float64Array.from(s.altitude), azimuth } : {}),
     ...(twist ? { twist } : {}),
   };
-  const scaleWidth = options.scaleWidth ?? true;
-  // The samples stay the truth: a baked shape that is no longer valid (out of range, f32
-  // overflow) is dropped, as erase drops shapes.
-  const shape = stroke.shape ? bakeShape(stroke.shape, m) : undefined;
   return {
     tool,
     style: {
       ...stroke.style,
-      width: scaleWidth ? stroke.style.width * Math.sqrt(Math.abs(det)) : stroke.style.width,
+      width,
       nibAngle,
     },
     algorithmVersion: stroke.algorithmVersion,

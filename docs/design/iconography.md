@@ -98,6 +98,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Bookmark Page** | `bookmark` / `bookmark-check` | `<Bookmark />` / `<BookmarkCheck />` | Quick jump in page navigator |
 | **Internal Note Link** | `link` / `external-link` | `<Link />` / `<ExternalLink />` | Cross-note hyperlinks & URLs |
 | **Show / Hide Layers or Tape** | `eye` / `eye-off` | `<Eye />` / `<EyeOff />` | Reveal all Study Tape covers |
+| **Present** | `presentation` | `<Presentation />` | Presentation mode toggle (More → Share) |
 
 ### 2.4 Library & Navigation
 | Function | Lucide Icon Name | React Component | Notes |
@@ -114,7 +115,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Tool Tuning / Filter / Sort** | `sliders-horizontal`, `list-filter`, `arrow-up-down` | `<SlidersHorizontal />`, `<ListFilter />`, `<ArrowUpDown />` | Stabilization, tag filter, sort order |
 | **Native `#Tags`** | `tag` / `tags` | `<Tag />` / `<Tags />` | Cross-folder tagging |
 | **Starred / Recent** | `star` / `clock` | `<Star />` / `<Clock />` | Smart sidebar sections (`Starred`, `Recent`) |
-| **Navigation & Overflow** | `chevron-left`, `chevron-right`, `chevron-down`, `ellipsis`, `ellipsis-vertical` | `<ChevronLeft />`, … `<Ellipsis />` | Disclosure & overflow menus |
+| **Navigation & Overflow** | `chevron-left`, `chevron-right`, `chevron-down`, `chevron-up`, `ellipsis`, `ellipsis-vertical` | `<ChevronLeft />`, … `<Ellipsis />` | Disclosure & overflow menus; `chevron-up` / `chevron-down` for Move up / Move down (B3) |
 | **Add / Close / Confirm / Drag** | `plus`, `x`, `check`, `grip-vertical` | `<Plus />`, `<X />`, `<Check />`, `<GripVertical />` | Standard UI actions & reorder handle |
 
 ### 2.5 Sync, Status, Settings & Help
