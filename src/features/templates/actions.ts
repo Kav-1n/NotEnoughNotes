@@ -1,18 +1,13 @@
 import type { ActionContext, EngineExtensionContext } from '@/engine';
 import type { Unsubscribe } from '@/lib/pure/geometry';
 import { t } from '@/ui/strings';
-import {
-  duplicatePages,
-  insertPage,
-  movePageRelative,
-  reorderPage,
-  softDeletePages,
-  toggleBookmark,
-  toggleRightMargin,
-  type PageOpsDeps,
-} from './operations';
+import type { PageOpsDeps } from './operations';
 import { getPageMarginGeometry } from './sizes';
 import type { NavigatorTab, TemplatesController } from './state';
+
+function loadOps() {
+  return import('./operations');
+}
 
 function isWritable(ctx: EngineExtensionContext): boolean {
   return !ctx.engine.getSnapshot('status').readOnly && ctx.pages.notebook() !== null;
@@ -50,8 +45,9 @@ export function registerPageActions(
       icon: 'file-plus',
       group: 'pages',
       enabled: () => isWritable(ctx),
-      run(actionCtx, args) {
+      async run(actionCtx, args) {
         const anchorPageId = resolvePositionalPageId(ctx, actionCtx, args?.pageId);
+        const { insertPage } = await loadOps();
         insertPage(ctx, { position: 'after', anchorPageId });
       },
     }),
@@ -65,8 +61,9 @@ export function registerPageActions(
       icon: 'file-plus',
       group: 'pages',
       enabled: () => isWritable(ctx),
-      run(actionCtx, args) {
+      async run(actionCtx, args) {
         const anchorPageId = resolvePositionalPageId(ctx, actionCtx, args?.pageId);
+        const { insertPage } = await loadOps();
         insertPage(ctx, { position: 'before', anchorPageId });
       },
     }),
@@ -83,9 +80,10 @@ export function registerPageActions(
         if (!isWritable(ctx)) return false;
         return ctx.pages.list().length > 1;
       },
-      run(_actionCtx, args) {
+      async run(_actionCtx, args) {
         const cur = ctx.pages.currentId();
         const ids = args?.pageIds ?? (cur !== null ? [cur] : []);
+        const { softDeletePages } = await loadOps();
         softDeletePages(ctx, ids);
       },
     }),
@@ -117,6 +115,7 @@ export function registerPageActions(
       async run(_actionCtx, args) {
         const cur = ctx.pages.currentId();
         const ids = args?.pageIds ?? (cur !== null ? [cur] : []);
+        const { duplicatePages } = await loadOps();
         await duplicatePages(ctx, deps, ids);
       },
     }),
@@ -135,9 +134,12 @@ export function registerPageActions(
         if (!currentId) return false;
         return ctx.pages.indexOf(currentId) > 0;
       },
-      run(_actionCtx, args) {
+      async run(_actionCtx, args) {
         const pageId = args?.pageId ?? ctx.pages.currentId();
-        if (pageId) movePageRelative(ctx, pageId, 'up');
+        if (pageId) {
+          const { movePageRelative } = await loadOps();
+          movePageRelative(ctx, pageId, 'up');
+        }
       },
     }),
   );
@@ -156,9 +158,12 @@ export function registerPageActions(
         const idx = ctx.pages.indexOf(currentId);
         return idx >= 0 && idx < ctx.pages.list().length - 1;
       },
-      run(_actionCtx, args) {
+      async run(_actionCtx, args) {
         const pageId = args?.pageId ?? ctx.pages.currentId();
-        if (pageId) movePageRelative(ctx, pageId, 'down');
+        if (pageId) {
+          const { movePageRelative } = await loadOps();
+          movePageRelative(ctx, pageId, 'down');
+        }
       },
     }),
   );
@@ -170,8 +175,9 @@ export function registerPageActions(
       title: t('pages.reorderPage'),
       group: 'pages',
       enabled: () => isWritable(ctx) && ctx.pages.list().length > 1,
-      run(_actionCtx, args) {
+      async run(_actionCtx, args) {
         if (typeof args.pageId !== 'string') return;
+        const { reorderPage } = await loadOps();
         reorderPage(ctx, args.pageId, args.beforePageId);
       },
     }),
@@ -243,9 +249,12 @@ export function registerPageActions(
         if (!id) return false;
         return ctx.pages.record(id)?.bookmarked === true;
       },
-      run(_actionCtx, args) {
+      async run(_actionCtx, args) {
         const pageId = args?.pageId ?? ctx.pages.currentId();
-        if (pageId) toggleBookmark(ctx, pageId, args?.label);
+        if (pageId) {
+          const { toggleBookmark } = await loadOps();
+          toggleBookmark(ctx, pageId, args?.label);
+        }
       },
     }),
   );
@@ -291,6 +300,7 @@ export function registerPageActions(
       async run(_actionCtx, args) {
         const pageId = args?.pageId ?? ctx.pages.currentId();
         if (!pageId) return;
+        const { toggleRightMargin } = await loadOps();
         await toggleRightMargin(ctx, deps, controller, pageId, {
           ...(args?.force !== undefined ? { force: args.force } : {}),
         });

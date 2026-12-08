@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Engine, EngineExtensionContext, HistoryMeta, PagesApi } from '@/engine';
 import { DEFAULT_PAGE_SIZE, createNotebookHistory, notebookDocId, notebookOf } from '@/model';
@@ -219,7 +219,9 @@ describe('[PAGE-1][PAGE-2][PAGE-3] Pages UI components', () => {
     try {
       render(<AddPageEndCard engine={h.engine} notebookId={h.notebookId} />);
       fireEvent.click(screen.getByRole('button', { name: /Add new page/i }));
-      expect(h.nb.pages.list()).toHaveLength(3);
+      await waitFor(() => {
+        expect(h.nb.pages.list()).toHaveLength(3);
+      });
     } finally {
       await h.dispose();
     }
@@ -349,7 +351,7 @@ describe('[PAGE-1][PAGE-2][PAGE-3] Pages UI components', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Actions for page 1' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Bookmark page' }));
       fireEvent.click(screen.getByRole('tab', { name: 'Bookmarks' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Change…' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Change…' }));
       fireEvent.change(screen.getByLabelText('Bookmark label'), {
         target: { value: 'Key formula' },
       });
