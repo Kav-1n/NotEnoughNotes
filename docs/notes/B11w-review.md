@@ -1,4 +1,4 @@
-VERDICT: FIX NEEDED
+VERDICT: PASS (re-check)
 
 # B11w review: sign-in, sync wiring and sync UI (independent reviewer)
 
@@ -127,3 +127,53 @@ Rolldown sourcemap diff (`index` grew by +10,701 B raw / +2,940 B gz; `restore-*
 - **iPadOS Safari and Home Screen standalone mode (`prompt=none` without opening Safari, real-device timing):** awaits SP1b after H1's HTTPS origin and owner OK.
 - **Google Workspace storage URL** (`https://one.google.com/storage` for Workspace accounts): unverified.
 - **Full CI (ticket 129):** queued in shared server queue at review time; coordinator adds final result.
+
+## Re-check (2026-12-08)
+
+RE-CHECK: **PASS** (`VERDICT: PASS (re-check)`).
+
+- **Commits re-checked:** `1b8a742` on `Kav-1n/b11w-sync-ui` (code `7e5c68c`; merged cleanly into `Kav-1n/b11w-review` with `--no-ff`). Includes train-2 merge `cce3fb4` (`a8536a2`), SP1a icon catalogue registration `05a322f`, Ruling 2 `d50fd4a`, Ruling 3 `53a9f56`, Ruling 1 `7e5c68c`, and note `1b8a742`.
+- **Merge & catalogue check:**
+  - `git show --remerge-diff cce3fb4` is empty (zero merge conflicts; train 2 is completely intact).
+  - `05a322f` registers `@/ui/strings/registerEditor` in [src/app/sync/sp1/index.ts](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b11w-review/src/app/sync/sp1/index.ts#L1-L3) for its editor-catalogue icons (P1 guard 5).
+  - `npm run typecheck`: all 4 TypeScript projects passed.
+  - `npx vitest run --maxWorkers=2 scripts/catalogue-guards.test.ts src/ui/strings`: **4/4 files passed (33/33 tests)**, including P1 guard 5 and the AST literal scanner.
+
+### Ruling table (B11w-fix rulings 1–6)
+
+| Ruling | Status | Evidence (code, probes, mutants) |
+|---|---|---|
+| 1 — Library initial JS (lazy redirect, direct status imports, inline `app.syncUnavailable`, lazy `restoreTrashedNotebook`, P1 string moves) | **Met** (within +2.0 KB fallback; +1.94 KB real over `a8536a2`) | [bootRedirect.ts](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b11w-review/src/app/sync/bootRedirect.ts#L20-L45) keeps fast path (0 IDB opens, verified by probe R1) and synchronous `replaceState('#/')` before `await import('@/sync/auth/redirect')`. All sync fills and `store.ts` import `SyncStatusIndicator`/`ReconnectChip`/`SafetyBanner` directly by module. [lazy.ts](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b11w-review/src/app/sync/lazy.ts#L48-L61) inlines `localOnlyDiagnostics` with `app.syncUnavailable`. [compose.ts:181-184](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b11w-review/src/app/sync/compose.ts#L181-L184) loads `restoreTrashedNotebook` with `import()`. 12 lazy keys moved to [strings.ts](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b11w-review/src/app/sync/strings.ts) (`registerStrings`), leaving only `sync.signInOffline` (typed `showToast` key) with `// src:` in `en.ts`. |
+| 2 — Silent renewal re-checks safe moment before `nav.assign()` | **Met** | [webTokenAuth.ts:488-519](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b11w-review/src/sync/auth/webTokenAuth.ts#L488-L519) & [582-603](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b11w-review/src/sync/auth/webTokenAuth.ts#L582-L603): re-checks `!disposed && status !== 'signedOut' && current !== null && problem === null && online.online() && safe()` after `await leave()` and after `await storePendingRedirect()`, withdrawing the pending redirect and restoring `previousLastSilentAt` on abort. **Independent probes (all passed):** holding `docStore.flush()` open and holding `storePendingRedirect()` open under each of `idle -> false`, `signOut()`, and `dispose()` returned `'unavailable'`, 0 `nav.assign()`, `pending === null`; normal idle path navigated once. **Mutant:** disabling `if (!stillWanted())` in `webTokenAuth.ts:503` failed 6 tests in `webTokenAuth.test.ts` (restored cleanly). |
+| 3 — Persist `verified: true` after Merge rebind | **Met** | [controls.ts:87-91](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b11w-review/src/app/sync/ui/controls.ts#L87-L91) calls `await deps.auth.persistVerified()` only after `await deps.sync.resolve('adoptAccount')`; [webTokenAuth.ts:686-715](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b11w-review/src/sync/auth/webTokenAuth.ts#L686-L715) re-checks `checkBinding === 'match'` before writing `verified: true`. **Independent probe:** `persistVerified()` refused before rebind, crash before adopt re-prompted S7, and offline reload after adopt+persist stayed `verified` (not `unverified`). **Mutant:** dropping `await deps.auth.persistVerified()` in `controls.ts:90` failed 2 tests in `controls.test.ts` (restored cleanly). |
+| 4 — B11 fix round & E4 `it.fails` | **Met** | `it.fails` stays at [integration.test.ts:981](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b11w-review/src/app/sync/integration.test.ts#L981), naming B11-fix ruling 17, ready to flip when B11 lands. |
+| 5 — Nit 4 (`sync.announceMergeCancelled`) | **Met** | No change (sent to `KNOWN_ISSUES.md` for V1). |
+| 6 — CI / ticket 129 | **Met** | Ticket 129 cancelled; sync train serves as B11w's merge CI; all light checks passed. |
+
+### Bundle measurement (`node scripts/bundle-report.ts --base a8536a2 --head 7e5c68c`)
+
+- **Initial JS (library entry, gzip):** `188.1 KB` (`a8536a2`) → `190.0 KB` (`7e5c68c`) — **+1.94 KB real** (builder reported `192,563 → 194,539 B`, +1,976 B / +1.93 KB; within Ruling 1's +2.0 KB fallback, above the 189.0 KB target).
+- **Editor chunk (gzip):** `115.0 KB` → **`114.9 KB`** (budget 250 KB).
+- **Lucide icons in initial set:** `61 → 61` (0 added).
+- **Module attribution of the +1.94 KB delta:** `src/ui/status/SyncStatusIndicator.tsx` (+0.72 KB) + `src/ui/status/ReconnectChip.tsx` (+0.27 KB) = **+0.99 KB** (pulled via `app/library/index.tsx > ui/status/index.ts` and `StatusHost.tsx:3`), `src/app/sync/bootRedirect.ts` (+0.30 KB) + `src/app/sync/lazy.ts` (+0.27 KB) = **+0.57 KB** (genuinely eager), bundler runtime/glue (+0.28 KB), `src/ui/primitives/Badge.tsx` (+0.14 KB via `library/index.tsx > ui/primitives/index.ts`), `yjs.mjs` (+0.06 KB est gz), `src/app/library/restore.ts` (+0.05 KB est gz; `assets/restore-*.js` 0.3 KB gz).
+
+### Judgement on the outside moves for the sync train
+
+1. **U1 `src/app/status/StatusHost.tsx:3` and B9 `src/app/library/index.tsx:34` importing `SafetyBanner` (and `StorageFullSheet`) directly instead of `@/ui/status` (−736 B to ~−1.0 KB gz):** **Safe and recommended.** `git grep "from '@/ui/status'"` confirms those are the only two runtime imports of `@/ui/status` in the initial closure; switching them has zero API/behavioral risk and immediately drops `SyncStatusIndicator` and `ReconnectChip` into the lazy `compose` chunk (bringing initial JS to **~189.0 KB**).
+2. **B9 re-exporting `restoreTrashedNotebook` from `@/app/library` (`src/app/library/index.tsx`, −238 B gz):** **Safe for the sync train**, paired with updating `compose.ts:182` to `import('@/app/library')`. Eliminates the tiny `assets/restore-*.js` shared chunk with zero risk.
+3. **B11's engine wiring placing ~178 B of Yjs in the entry (+0.06 KB est gz):** **Accept as-is.** Yjs is already a singleton in `index` (`src/model`/`src/storage`); keeping it there is correct and negligible.
+4. **Any B11w-owned move missed?** **No.** B11w's own eager footprint is down to `bootRedirect.ts` (0.30 KB) + `lazy.ts` (0.27 KB) = **0.57 KB gz**. The only remaining +0.14 KB (`Badge.tsx`) is hoisted by B9's `@/ui/primitives` barrel import in `library/index.tsx:33`, outside B11w's paths.
+
+### New findings
+
+None (0 blocker, 0 major, 0 minor, 0 nit).
+
+### Light checks run by reviewer
+
+- `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh -V` (Prettier, ESLint `--cache`, incremental `tsc` on 197 changed files): **PASS**.
+- B11w Vitest suites (`src/sync/auth`, `src/app/sync`, `scripts/csp-sync.test.ts`, `scripts/check-dist.test.ts`, `--maxWorkers=2`): **34/34 files passed** (414 passed, 1 expected `it.fails` for E4 / ruling 17, 17.99 s).
+- `npm run build:e2e`: exit 0.
+- Playwright (`dist-e2e/`, `E2E_PORT=5920`, `E2E_WORKERS=2`, one spec at a time):
+  - `e2e/b11w-sync-sign-in.spec.ts` (`webkit-landscape`, `nice -n 10`): **4/4 passed** (51.8 s).
+  - `e2e/b11w-sync-status.spec.ts` (`chromium-landscape`): **10/10 passed** (30.7 s).
+  - `e2e/b11w-sync-layout.spec.ts` (`chromium-landscape`): **2/2 passed** (25.8 s).
