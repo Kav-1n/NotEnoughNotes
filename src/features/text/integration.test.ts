@@ -1008,18 +1008,20 @@ describe('B5 fix round: remote delete, unmount, invalid, touch', () => {
       const text = para instanceof Y.XmlElement ? para.get(0) : null;
       if (!fragment?.doc || !(text instanceof Y.XmlText)) throw new Error('no text node');
       const doc = fragment.doc;
-      const type = (ch: string): void =>
+      const type = (ch: string): void => {
         doc.transact(() => {
           text.insert(text.length, ch);
         }, liveEditorModule.ySyncPluginKey);
+      };
+      const read = (): string => String(text.toString());
       type('A');
       await wait(gap);
       type('B');
       expect(text.toString()).toContain('helloAB');
       h.engine.history.undo();
       await h.settle();
-      expect(text.toString().includes('A')).toBe(!merged);
-      expect(text.toString().includes('B')).toBe(false);
+      expect(read().includes('A')).toBe(!merged);
+      expect(read().includes('B')).toBe(false);
       expect(env.page.isDeleted(id)).toBe(false);
     });
   }
