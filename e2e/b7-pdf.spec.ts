@@ -1,18 +1,18 @@
 /**
  * B7 Tests: PDF import, annotation and export ([PDF-1], [PDF-2], [PDF-3]).
  *
- * Projects: every row runs on chromium-landscape. The header-CSP, Share/Save and 400 % rows also run on
- * webkit-landscape, and the export sheet layout row (`@layout`) runs on webkit-split only.
+ * Projects: every row runs on chromium-landscape. The header-CSP, Share/Save, 400 %, tape export and [SYNC-3] rows
+ * also run on webkit-landscape, and the export sheet layout row (`@layout`) runs on webkit-split only.
  *
- * [SYNC-3] (PDF backups) is unit-only under ruling R8: B11w's `registerPdfBackupExporter` and its fake Drive routes are
- * not on the integration branch, so `src/features/export/backupExporter.test.ts` covers the exporter. The row moves
- * here when B11w merges.
+ * [SYNC-3] (PDF backups, B11w ruling 5) runs against B11w's fake Google and B11's FakeDrive (`e2e/sync/routes.ts`)
+ * with service workers blocked, as B11w's specs do; `src/features/export/backupExporter.test.ts` keeps the exporter's
+ * unit rows.
  */
 import { readFileSync } from 'node:fs';
 import { HTTP_SECURITY_HEADERS } from '../scripts/csp.ts';
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openNotebook, strokeCount } from './support/editor.ts';
-import { fingerSequence } from './support/fingers.ts';
+import { fingerSequence, fingerTap } from './support/fingers.ts';
 import {
   blobBytes,
   expectImageCount,
@@ -38,6 +38,7 @@ import {
   openLibrary,
   pageClientBox,
   pageContentText,
+  pageFillAlphas,
   pdfFixture,
   pdfFixtureBytes,
   ptToClient,
@@ -54,6 +55,15 @@ import { waitForEditorReady } from './support/settle.ts';
 import { shot } from './support/shot.ts';
 import { insertBoxAt, selectTextTool, viewportBox } from './support/text.ts';
 import { expect, test, waitForAppReady, type Page, type TestInfo } from './support/test.ts';
+import {
+  appOrigin,
+  expectSyncState,
+  openLibrary as openSyncLibrary,
+  seedNotebook,
+  signIn,
+  syncUntilSynced,
+} from './sync/app.ts';
+import { ACCOUNT_A, createSyncWorld, type FakeDriveFile, type SyncWorld } from './sync/routes.ts';
 
 const CHROMIUM = ['chromium-landscape'] as const;
 const WITH_WEBKIT = ['chromium-landscape', 'webkit-landscape'] as const;
@@ -332,6 +342,111 @@ async function exportHoldState(page: Page): Promise<{ held: boolean; posted: num
       .__exportHold;
     return { held: hold?.held ?? false, posted: hold?.posted ?? 0 };
   });
+}
+
+async function releaseExportWorker(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    (globalThis as unknown as { __exportHold?: { release(): void } }).__exportHold?.release();
+  });
+}
+
+/**
+ * Records, in every document from now on, each `tone|message` the PDF backups pill shows, so a poll cannot miss an
+ * outcome pill (it hides after 3.5 s). Consecutive repeats are dropped.
+ */
+async function recordBackupPills(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    interface PillElement {
+      getAttribute(name: string): string | null;
+      querySelector(selector: string): { textContent: string | null } | null;
+    }
+    const g = globalThis as unknown as {
+      __backupPills?: string[];
+      document: { querySelectorAll(selector: string): Iterable<PillElement> };
+      MutationObserver: new (callback: () => void) => {
+        observe(
+          target: unknown,
+          options: { childList: boolean; subtree: boolean; characterData: boolean },
+        ): void;
+      };
+    };
+    const seen: string[] = [];
+    g.__backupPills = seen;
+    const record = (): void => {
+      for (const pill of g.document.querySelectorAll(
+        '[data-testid="export-host-pills"] [data-testid="nen-toast-pill"]',
+      )) {
+        const message = pill.querySelector(':scope > span:nth-of-type(2)')?.textContent ?? '';
+        const entry = `${pill.getAttribute('data-toast-tone') ?? ''}|${message}`;
+        if (seen[seen.length - 1] !== entry) seen.push(entry);
+      }
+    };
+    new g.MutationObserver(record).observe(g.document, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+}
+
+async function backupPills(page: Page): Promise<string[]> {
+  return page.evaluate(
+    () => (globalThis as unknown as { __backupPills?: string[] }).__backupPills ?? [],
+  );
+}
+
+/** True when every entry of `wanted` appears in `seen` in this order (other entries may come between). */
+function inOrder(seen: readonly string[], wanted: readonly string[]): boolean {
+  let next = 0;
+  for (const entry of seen) if (entry === wanted[next]) next += 1;
+  return next === wanted.length;
+}
+
+/** The PDF backups on ACCOUNT_A's Drive (`appProperties.k` is `export`), by name. */
+function driveBackups(world: SyncWorld): FakeDriveFile[] {
+  return world
+    .liveFiles(ACCOUNT_A)
+    .filter((file) => file.appProperties.k === 'export')
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The ink tiles' alpha at a client point, or null off the tiles (B3x's sampler in `e2e/b3x-ink-extras.spec.ts`). */
+async function inkAlphaAt(page: Page, x: number, y: number): Promise<number | null> {
+  return page.evaluate(
+    ({ cx, cy }) => {
+      interface TileCanvas {
+        readonly width: number;
+        readonly height: number;
+        getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+        getContext(type: '2d'): {
+          getImageData(x: number, y: number, w: number, h: number): { data: ArrayLike<number> };
+        } | null;
+      }
+      const doc = (
+        globalThis as unknown as {
+          document: { querySelectorAll(selector: string): Iterable<TileCanvas> };
+        }
+      ).document;
+      for (const canvas of doc.querySelectorAll('.viewport canvas.tile.ink')) {
+        const r = canvas.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (cx < r.left || cx > r.left + r.width || cy < r.top || cy > r.top + r.height) continue;
+        const context = canvas.getContext('2d');
+        if (context === null) continue;
+        const px = Math.min(
+          canvas.width - 1,
+          Math.max(0, Math.floor(((cx - r.left) / r.width) * canvas.width)),
+        );
+        const py = Math.min(
+          canvas.height - 1,
+          Math.max(0, Math.floor(((cy - r.top) / r.height) * canvas.height)),
+        );
+        return context.getImageData(px, py, 1, 1).data[3] ?? 0;
+      }
+      return null;
+    },
+    { cx: x, cy: y },
+  );
 }
 
 /** Records `window.open` calls (and opens nothing) before the app loads. */
@@ -1020,6 +1135,142 @@ test.describe('[PDF-2] export', () => {
         `value ${String(i)}: wrote ${String(got)}, expected ${String(want)}`,
       ).toBeLessThanOrEqual(0.06);
     });
+  });
+
+  test('[PDF-2] exports revealed Study Tape at its stored alpha and covered tape opaque', async ({
+    page,
+  }, testInfo) => {
+    onlyOn(testInfo, WITH_WEBKIT);
+    await openNotebook(page);
+    const viewport = page.locator('.viewport');
+    const box = await viewport.boundingBox();
+    if (box === null) throw new Error('The editor viewport is not laid out');
+    const alphaAt = (y: number): Promise<number | null> => inkAlphaAt(page, box.x + 270, box.y + y);
+    // Two strips 100 px apart (a strip is 24 pt tall), drawn as B3x's spec does: the first is revealed below.
+    const revealedY = 240;
+    const coveredY = 340;
+    await selectTool(page, 'Study Tape');
+    for (const [index, y] of [revealedY, coveredY].entries()) {
+      await drawPenStroke(
+        page,
+        viewport,
+        [
+          { x: 160, y, pressure: 0.5 },
+          { x: 380, y, pressure: 0.5 },
+        ],
+        { mode: 'synthetic' },
+      );
+      await expect.poll(() => strokeCount(page)).toBe(index + 1);
+      await expect.poll(async () => (await alphaAt(y)) ?? 0).toBeGreaterThan(200);
+    }
+    // B3x's reveal: the Pen, past the palm shield's 300 ms pen lockout, then a one-finger tap on the strip.
+    await selectTool(page, 'Pen');
+    await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.waitForTimeout(350);
+    await fingerTap(viewport, [{ x: 270, y: revealedY }]);
+    await expect.poll(async () => (await alphaAt(revealedY)) ?? 255).toBeLessThan(200);
+    expect((await alphaAt(coveredY)) ?? 0).toBeGreaterThan(200);
+
+    await openExportSheet(page);
+    const lines = exportDialog(page).getByRole('switch', { name: 'Include paper lines & grid' });
+    await lines.click();
+    await expect(lines).toHaveAttribute('aria-checked', 'false');
+    await prepareExport(page);
+    const saved = await saveExport(page);
+    // With the paper lines off the strips' fills set the page's only graphics states, in z order: the revealed
+    // strip's stored alpha (0x4D / 255) and the covered strip opaque, as `build.test.ts` checks on the writer.
+    expect(await pageFillAlphas(saved.bytes, 0)).toEqual([0.302, 1]);
+  });
+});
+
+test.describe('[SYNC-3] PDF backups', () => {
+  // `context.route` does not see a service worker's fetches (B11w's specs block them too).
+  test.use({ serviceWorkers: 'block' });
+
+  test('[SYNC-3] Export PDF backups writes every notebook to Drive’s Exports folder, with progress and Cancel', async ({
+    page,
+    context,
+    baseURL,
+  }, testInfo) => {
+    onlyOn(testInfo, WITH_WEBKIT);
+    test.slow(); // A sign-in round trip and two backup runs on a shared machine.
+    await holdExportWorker(page);
+    await recordBackupPills(page);
+    const world = await createSyncWorld({ origin: appOrigin(baseURL) });
+    await world.connect(context);
+    await openSyncLibrary(page);
+
+    // Signed out, Settings → Sync offers Turn on sync and no backups row.
+    const row = page.locator('[data-sync-action="exportPdfBackups"]');
+    await page.goto('./#/settings/sync');
+    await waitForAppReady(page);
+    await expect(page.locator('section[data-sync-settings="off"]')).toBeVisible();
+    await expect(row).toHaveCount(0);
+
+    await page.goto('./#/');
+    await waitForAppReady(page);
+    await signIn(page);
+    await expectSyncState(page, 'synced');
+    const biology = await seedNotebook(page, 'Biology lecture', { pages: 2 });
+    const trip = await seedNotebook(page, 'Trip plans', { pages: 1 });
+    await syncUntilSynced(page);
+
+    // Signed in, with B7's exporter registered at boot (compose region B7), the row is there.
+    await page.goto('./#/settings/sync');
+    await waitForAppReady(page);
+    await expect(page.locator('section[data-sync-settings="on"]')).toBeVisible();
+    await expect(row).toHaveText('Export PDF backups');
+
+    // Run 1: the first notebook waits in the held export worker; Cancel ends the run and writes nothing.
+    const pill = page.getByTestId('export-host-pills').getByTestId('nen-toast-pill');
+    await row.click();
+    await expect(pill).toContainText('Exporting PDF backups · 0 of 2 notebooks');
+    await expect.poll(async () => (await exportHoldState(page)).posted).toBeGreaterThanOrEqual(1);
+    await pill.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => backupPills(page)).toContain('warning|0 of 2 PDF backups exported');
+    expect(driveBackups(world)).toEqual([]);
+
+    // Run 2: progress per notebook, then both backups in Exports/ (`Exports/<title>.pdf`, B11w §7).
+    await releaseExportWorker(page);
+    const before = (await backupPills(page)).length;
+    await row.click();
+    const outcome = async (): Promise<string | null> =>
+      (await backupPills(page)).slice(before).find((entry) => !entry.startsWith('neutral|')) ??
+      null;
+    await expect.poll(outcome, { timeout: 120_000 }).not.toBeNull();
+    expect(await outcome()).toBe('success|PDF backups exported');
+    const seen = await backupPills(page);
+    expect(
+      inOrder(seen, [
+        'neutral|Exporting PDF backups · 0 of 2 notebooks',
+        'warning|0 of 2 PDF backups exported',
+        'neutral|Exporting PDF backups · 0 of 2 notebooks',
+        'neutral|Exporting PDF backups · 1 of 2 notebooks',
+        'success|PDF backups exported',
+      ]),
+      seen.join('\n'),
+    ).toBe(true);
+
+    const backups = driveBackups(world);
+    expect(backups.map((file) => [file.name, file.appProperties.nb, file.mimeType])).toEqual([
+      ['Biology lecture.pdf', biology.notebookId, 'application/pdf'],
+      ['Trip plans.pdf', trip.notebookId, 'application/pdf'],
+    ]);
+    const root = world.rootFolder(ACCOUNT_A);
+    expect(root).not.toBeNull();
+    for (const file of backups) {
+      const folder = world.liveFiles(ACCOUNT_A).find((f) => f.id === file.parents[0]);
+      expect(folder?.name).toBe('Exports');
+      expect(folder?.parents ?? []).toContain(root?.id ?? 'no root folder');
+    }
+    const pages = await Promise.all(
+      backups.map(async (file) => (await inspectPdf(file.content)).pages.length),
+    );
+    expect(pages).toEqual([2, 1]);
+    expect(world.escaped).toEqual([]);
   });
 });
 
