@@ -153,8 +153,23 @@ export interface Router {
   /** Number of live contact tokens. */
   readonly liveTokens: number;
   readonly penDown: boolean;
+  // region B12 (touch details, INK-9: a read-only view of the live contacts)
+  /** The live contacts and where each one went; a fresh array per call. */
+  contacts(): readonly RouterContactInfo[];
+  // endregion B12
   destroy(): void;
 }
+
+// region B12 (touch details, INK-9)
+/** One live contact as the router routed it: `ignored` covers palms and contacts no one wanted. */
+export interface RouterContactInfo {
+  readonly id: number;
+  readonly type: PointerType;
+  readonly route: 'tool' | 'claim' | 'gesture' | 'pan' | 'ignored' | 'held';
+  /** Event time (ms, `performance.now()` base) of the contact's down event. */
+  readonly startT: number;
+}
+// endregion B12
 
 // ---------------------------------------------------------------------------------------------------------------
 // Implementation
@@ -522,6 +537,14 @@ export function createRouter(options: RouterOptions): Router {
         });
         return;
       }
+      // region B12 (timer and installer effects)
+      case 'timer':
+        scheduleGestureTimer(effect.at);
+        return;
+      case 'call':
+        safely('gesture effect', effect.run);
+        return;
+      // endregion B12
     }
   }
 
@@ -602,6 +625,9 @@ export function createRouter(options: RouterOptions): Router {
 
     if (e.pointerType === 'touch') {
       if (penDownCount > 0 || e.t < penBusyUntil) return c; // pen lockout
+      // region B12 (draw-mode handover, ADR-0006 §2 rule 8)
+      if (palm !== null && handover(c, e)) return c;
+      // endregion B12
       const others = [...contacts.values()].some(
         (o) => o !== c && o.type === 'touch' && o.route !== 'ignored',
       );
@@ -623,6 +649,9 @@ export function createRouter(options: RouterOptions): Router {
       tokens.acquire(c.id);
       gestureContacts.set(c.id, { id: c.id, x: e.x, y: e.y, t: e.t });
       stepGesture({ kind: 'down', id: c.id, t: e.t, contacts: gestureList() });
+      // region B12 (a 1-finger draw claimed in this step keeps its down samples)
+      if (palm !== null) feedDownSamples(c, e);
+      // endregion B12
       return c;
     }
 
@@ -924,6 +953,14 @@ export function createRouter(options: RouterOptions): Router {
           rollbackCamera(sinceT) {
             host.camera.rollback(sinceT);
           },
+          // region B12 (merged release)
+          releaseAll(pointerIds) {
+            releaseHeld(pointerIds);
+          },
+          discard(pointerId) {
+            discardHeld(pointerId);
+          },
+          // endregion B12
         });
 
   // --- DOM wiring --------------------------------------------------------------------------------------------
@@ -1072,7 +1109,16 @@ export function createRouter(options: RouterOptions): Router {
   // Non-passive touch listeners exist only to preventDefault (ADR-0006 §1, §7).
   const touchGuard = (e: Event): void => {
     const te = e as TouchEvent;
+    // region B12 (Safari-tab edge guard, ADR-0006 §2 rule 7: prevented even over a focused text box)
+    if (e.type === 'touchstart' && edgeTouchStart(te)) {
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    // endregion B12
     if (te.touches.length === 1 && inFocusedEditable(e.target)) return;
+    // region B12 (three fingers go to iPadOS while a canvas text box is edited, ADR-0006 §3)
+    if (palm !== null && te.touches.length >= 3 && textBoxFocused()) return;
+    // endregion B12
     if (e.cancelable) e.preventDefault();
   };
   listenAny('touchstart', touchGuard, { passive: false });
@@ -1138,12 +1184,183 @@ export function createRouter(options: RouterOptions): Router {
   );
 
   // region B12 (router hook points: palm handover, 1-finger modes, hover preview)
+  /** The recogniser's pending `timer` effect: one at a time, a later one replaces it. */
+  let gestureTimer: TimerCancel | null = null;
+
+  /**
+   * A 1-finger draw claim (`claimTool`) goes through the shared claim (B1b-fix ruling 17: the page owner with `draws`,
+   * refused over an unopened page), which starts the tool stroke from `endPointer`, without samples. When that claim
+   * happened inside the down's own step, the down event's coalesced samples (position, pressure) follow as the
+   * stroke's first move, so the stroke keeps its first point and a 1-finger tap in Draw mode leaves a dot.
+   */
+  function feedDownSamples(c: Contact, e: RawPointerEvent): void {
+    const tool = c.tool;
+    if (c.route !== 'tool' || tool === null || c.lastT !== e.t || e.samples.length === 0) return;
+    const p = pointerOf(c, e, true);
+    c.last = p;
+    safely('pointer move', () => {
+      tool.onPointerMove(p);
+    });
+  }
+
+  function scheduleGestureTimer(at: number): void {
+    gestureTimer?.();
+    gestureTimer = null;
+    if (destroyed || !Number.isFinite(at) || recognizer.tick === undefined) return;
+    gestureTimer = scheduleClockTimer(clock, Math.max(0, at - host.now()), onGestureTimer);
+  }
+
+  function onGestureTimer(): void {
+    gestureTimer = null;
+    if (destroyed || recognizer.tick === undefined) return;
+    const t = host.now();
+    const result = recognizer.tick(gestureState, t, gestureList(), host.config());
+    gestureState = result.state;
+    for (const effect of result.effects) applyEffect(effect, t);
+  }
+
+  listeners.push(() => {
+    gestureTimer?.();
+    gestureTimer = null;
+  });
+
+  /**
+   * Draw-mode handover (ADR-0006 §2 rule 8): while exactly one other touch draws (`tool`) or holds a selection claim,
+   * a second finger within `handoverMs` of its down cancels that provisional stroke or claim (reason `palm`) and both
+   * fingers start a 2-finger gesture; a later second finger is ignored until the first lifts. `true` when the down was
+   * handled here.
+   */
+  function handover(c: Contact, e: RawPointerEvent): boolean {
+    let first: Contact | null = null;
+    for (const o of contacts.values()) {
+      if (o === c || o.type !== 'touch' || o.route === 'ignored') continue;
+      if (first !== null) return false;
+      first = o;
+    }
+    if (first === null || (first.route !== 'tool' && first.route !== 'claim')) return false;
+    if (e.t - first.startT > host.config().handoverMs) return true;
+    const tgt = target(first);
+    const p = endPointer(first, e.t);
+    first.route = 'gesture';
+    first.tool = null;
+    first.claim = null;
+    if (tgt !== null)
+      safely('palm cancel', () => {
+        tgt.onPointerCancel(p, 'palm');
+      });
+    // The first finger keeps its token; it enters the gesture at its start point and time (tap slop and arrival).
+    gestureContacts.set(first.id, {
+      id: first.id,
+      x: first.startX,
+      y: first.startY,
+      t: first.startT,
+    });
+    c.route = 'gesture';
+    tokens.acquire(c.id);
+    gestureContacts.set(c.id, { id: c.id, x: e.x, y: e.y, t: e.t });
+    stepGesture({ kind: 'down', id: c.id, t: e.t, contacts: gestureList() });
+    // The provisional stroke's travel counts against the tap slop, and a pan starts from here (no camera jump).
+    if (first.lastX !== first.startX || first.lastY !== first.startY) {
+      gestureContacts.set(first.id, {
+        id: first.id,
+        x: first.lastX,
+        y: first.lastY,
+        t: first.lastT,
+      });
+      stepGesture({ kind: 'move', t: e.t, contacts: gestureList() });
+    }
+    return true;
+  }
+
+  /** Replay order of held events that share one timestamp: landings, then moves, then lifts. */
+  const heldRank: Readonly<Record<RawPointerKind, number>> = {
+    down: 0,
+    move: 1,
+    hover: 1,
+    leave: 1,
+    up: 2,
+    cancel: 2,
+  };
+
+  /** Takes the next event to replay off `queues` (one per held finger, each in its arrival order). */
+  function shiftEarliest(queues: readonly RawPointerEvent[][]): RawPointerEvent | undefined {
+    let pick: RawPointerEvent[] | undefined;
+    for (const q of queues) {
+      const head = q[0];
+      const best = pick?.[0];
+      if (head === undefined) continue;
+      if (
+        best === undefined ||
+        head.t < best.t ||
+        (head.t === best.t && heldRank[head.kind] < heldRank[best.kind])
+      )
+        pick = q;
+    }
+    return pick?.shift();
+  }
+
+  /**
+   * Replays several held touches merged in one timestamp order (fingers that land together stay together). Each
+   * finger's events keep their arrival order. Events of different fingers that share a timestamp (WebKit's event clock
+   * steps by 1 ms, so one touch frame can carry one value) replay landings first, then moves, then lifts, so a fast
+   * 2-finger tap is never split into two 1-finger taps.
+   */
+  function releaseHeld(pointerIds: readonly number[]): void {
+    const queues: RawPointerEvent[][] = [];
+    for (const id of pointerIds) {
+      const c = contacts.get(id);
+      if (c?.route !== 'held' || c.held === null) continue;
+      queues.push([...c.held]);
+      tokens.release(id);
+      untrack(id);
+    }
+    for (let e = shiftEarliest(queues); e !== undefined; e = shiftEarliest(queues)) handle(e, true);
+  }
+
+  /**
+   * A held touch the system cancelled (B12-fix ruling 2): its buffer is dropped with no replay, so it never reaches a
+   * tool, an interceptor or the recogniser; its token is released and the contact forgotten. Not a palm.
+   */
+  function discardHeld(pointerId: number): void {
+    const c = contacts.get(pointerId);
+    if (c?.route !== 'held') return;
+    c.held = null;
+    c.route = 'ignored';
+    tokens.release(pointerId);
+    untrack(pointerId);
+  }
+
+  /** A `touchstart` whose new touch lands in the shield's Safari-tab edge band. */
+  function edgeTouchStart(te: TouchEvent): boolean {
+    if (palm === null) return false;
+    // A script-made `touchstart` may carry no `changedTouches` (a browser without touch constructors): no edge touch.
+    const list = (te as Partial<Pick<TouchEvent, 'changedTouches'>>).changedTouches;
+    if (list === undefined) return false;
+    for (let i = 0; i < list.length; i += 1) {
+      const touch = list.item(i);
+      if (touch !== null && palm.edgeGuarded?.(touch.clientX) === true) return true;
+    }
+    return false;
+  }
+
+  /** A canvas text box has focus (any target). */
+  function textBoxFocused(): boolean {
+    const active = viewport.ownerDocument.activeElement;
+    return (
+      active?.getAttribute('contenteditable') === 'true' &&
+      viewport.contains(active) &&
+      active.closest('.text-layer') !== null
+    );
+  }
   // endregion B12
 
   function endAll(): void {
     const t = host.now();
     for (const c of [...contacts.values()]) endContact(c, 'lifecycle', t);
     editableIds.clear();
+    // region B12 (the shield forgets contacts that ended without their events)
+    palm?.reset?.();
+    // endregion B12
   }
 
   return {
@@ -1161,6 +1378,16 @@ export function createRouter(options: RouterOptions): Router {
     get penDown() {
       return penDownCount > 0;
     },
+    // region B12 (touch details, INK-9)
+    contacts() {
+      return Array.from(contacts.values(), (c) => ({
+        id: c.id,
+        type: c.type,
+        route: c.route,
+        startT: c.startT,
+      }));
+    },
+    // endregion B12
     destroy() {
       if (destroyed) return;
       endAll();

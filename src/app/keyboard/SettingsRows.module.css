@@ -1,0 +1,193 @@
+/* B12 Settings row groups (B12 item 7; 11-settings.md §2.2–§2.3; mockup docs/design/mockups/settings.html and kit.css
+   list rows). Tokens only. */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.heading {
+  margin: var(--space-0);
+  padding-inline: var(--space-4);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.card + .card {
+  margin-block-start: var(--space-1);
+}
+
+/* Bare rows inside B13's SettingsCard. */
+.group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.row {
+  min-height: calc(var(--size-touch-min) + var(--space-2));
+  padding-block: var(--space-2);
+  padding-inline: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.row:last-child {
+  border-block-end: none;
+}
+
+.text {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.title {
+  font-size: var(--text-callout-size);
+  line-height: var(--text-callout-lh);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-primary);
+}
+
+.sub {
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+}
+
+.control {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.sliderRow {
+  padding-block: var(--space-3);
+}
+
+.slider {
+  flex: 1 1 100%;
+}
+
+.note {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.noteIcon {
+  flex: none;
+  margin-block-start: var(--space-0-5);
+  color: var(--icon-secondary);
+}
+
+/* Pencil action picker: a native select keeps the iPadOS popover and VoiceOver rotor behaviour. */
+.selectWrap {
+  position: relative;
+}
+
+.select {
+  appearance: none;
+  min-height: var(--size-touch-min);
+  min-width: 200px;
+  max-width: 100%;
+  padding-block: var(--space-0);
+  padding-inline: var(--space-3) var(--space-8);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-callout-size);
+  line-height: var(--text-callout-lh);
+  cursor: pointer;
+}
+
+.select:hover {
+  background: var(--bg-hover);
+}
+
+.selectChevron {
+  position: absolute;
+  inset-inline-end: var(--space-3);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  color: var(--icon-secondary);
+  pointer-events: none;
+}
+
+/* Palm thresholds disclosure (ADR-0006 §10 "advanced"). */
+.summary {
+  min-height: calc(var(--size-touch-min) + var(--space-2));
+  padding-block: var(--space-2);
+  padding-inline: var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  cursor: pointer;
+  list-style: none;
+}
+
+.summary::-webkit-details-marker {
+  display: none;
+}
+
+.summary:hover {
+  background: var(--bg-hover);
+}
+
+.chevron {
+  flex: none;
+  color: var(--icon-secondary);
+  transition: transform var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.details[open] .chevron {
+  transform: rotate(180deg);
+}
+
+.details[open] .summary {
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.palmRows {
+  display: flex;
+  flex-direction: column;
+}
+
+.resetRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}

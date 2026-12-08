@@ -306,6 +306,8 @@ export const DEVICE_KEY_SPECS = {
   // endregion B10
   // region B12
   // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false)
+  'palm.fingerDrawTipShown': booleanSpec(false),
+  'diagnostics.hud': booleanSpec(false),
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state
