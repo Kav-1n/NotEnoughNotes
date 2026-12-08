@@ -35,6 +35,10 @@ import { bindThemeToDocument, themeStore } from './theme';
 import { LibraryCoverThumbnailFill } from './editor/pages'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
+import { importPdfNotebooks, installPdfBoot, PdfHost } from '@/features/pdf/boot'; // B7
+import { ExportHost, exportLibraryNotebooks, installExportBoot } from '@/features/export/boot'; // B7
+import { registerLibraryExportAction, registerLibraryImportAction } from './library/extensions'; // B7
+import { registerSlotFill } from './slots'; // B7
 
 export interface ComposeInput {
   readonly bridge: PlatformBridge;
@@ -117,6 +121,40 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B6
   // endregion B6
   // region B7
+  // PDF import, text job and host (items 1, 2, 5) and the export sheet, worker and host (items 9 to 11). `services`
+  // exists from step 7: the late closures throw a ReferenceError until then, and both boots wait for it.
+  cleanups.push(
+    installPdfBoot({
+      createPdfWorker: () =>
+        new Worker(new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url), {
+          type: 'module',
+        }),
+      idle,
+      services: () => services,
+    }),
+    installExportBoot({
+      createWorker: () =>
+        new Worker(new URL('../workers/export.ts', import.meta.url), { type: 'module' }),
+      services: () => services,
+      loadEditorInstalls: async () => {
+        const { installEditor } = await import('@/app/editor/installs');
+        return installEditor(services);
+      },
+    }),
+    registerLibraryImportAction('pdf', async ({ services: current, router, folderId }) => {
+      await importPdfNotebooks(current, {
+        folderId,
+        open: (notebookId) => {
+          router.navigate({ kind: 'editor', notebookId });
+        },
+      });
+    }),
+    registerLibraryExportAction((_context, notebookIds) => {
+      exportLibraryNotebooks(notebookIds);
+    }),
+    registerSlotFill('app.overlay', { id: 'b7.pdfHost', Component: PdfHost }),
+    registerSlotFill('app.overlay', { id: 'b7.exportHost', Component: ExportHost }),
+  );
   // endregion B7
   // region B8
   // endregion B8

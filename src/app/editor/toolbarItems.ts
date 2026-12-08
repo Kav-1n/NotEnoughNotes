@@ -59,6 +59,7 @@ const EXTRA_MORE = [
   // region B6
   // endregion B6
   // region B7
+  ['pdf.insertPages', 'page', 'file-text'],
   // endregion B7
   // region B8
   // endregion B8

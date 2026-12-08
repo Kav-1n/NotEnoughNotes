@@ -18,14 +18,17 @@ import {
   createToolsExtension,
 } from '@/engine/tools';
 import { installTemplatesEditor } from '@/features/templates'; // B4
+import { openExport } from '@/features/export/boot'; // B7
+import { installPdfEditor } from '@/features/pdf'; // B7
 import { install as installText } from '@/features/text';
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
+import { installPdfE2eHooks, PDF_OVERLAY_ORDER, PdfOverlayFill } from './pdf'; // B7
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 import { RadialOverlay, ToolsUiOverlay } from './tools';
 
-export function installEditor(services: AppServices): () => void {
+function installEditorFeatures(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
   // region B1b
   // endregion B1b
@@ -119,6 +122,26 @@ export function installEditor(services: AppServices): () => void {
   // region B6
   // endregion B6
   // region B7
+  cleanups.push(
+    installPdfEditor({
+      backgrounds: services.backgrounds,
+      extensions: services.extensions,
+      scheduler: services.scheduler,
+      blobStore: services.blobStore,
+      bridge: services.bridge,
+      idle: services.idle,
+      device: services.device,
+      ids: services.ids,
+      clock: services.clock,
+      openExport,
+    }),
+    registerSlotFill('editor.overlay', {
+      id: 'b7.pdf',
+      order: PDF_OVERLAY_ORDER,
+      Component: PdfOverlayFill,
+    }),
+  );
+  if (import.meta.env.MODE === 'e2e') cleanups.push(installPdfE2eHooks(services));
   // endregion B7
   // region B8
   // endregion B8
@@ -126,6 +149,39 @@ export function installEditor(services: AppServices): () => void {
   // endregion B10
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();
+  };
+}
+
+// B7 (R4): ref-counted installs.
+interface EditorInstallHold {
+  count: number;
+  readonly uninstall: () => void;
+}
+
+const installHolds = new WeakMap<AppServices, EditorInstallHold>();
+
+/**
+ * Installs the editor features (tools, item kinds and their `exportPart`, backgrounds, extensions, editor fills) once
+ * per `services` and counts the holders (B7 R4): the editor route holds them while an engine is mounted, the export
+ * sheet and the PDF backups hold them while they run. The first hold installs, the last release uninstalls, in
+ * either order; each release is idempotent.
+ */
+export function installEditor(services: AppServices): () => void {
+  let hold = installHolds.get(services);
+  if (hold === undefined) {
+    hold = { count: 0, uninstall: installEditorFeatures(services) };
+    installHolds.set(services, hold);
+  }
+  hold.count += 1;
+  const current = hold;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    current.count -= 1;
+    if (current.count > 0) return;
+    if (installHolds.get(services) === current) installHolds.delete(services);
+    current.uninstall();
   };
 }
 
