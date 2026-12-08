@@ -782,6 +782,8 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
   interface Routed {
     readonly route: FakeRoute;
     readonly fileId: string | null;
+    /** `appProperties` of a file being created (or of an upload session's file), for fault rules. */
+    readonly creating?: (acc: Account) => Readonly<Record<string, string>> | null;
     readonly run: (acc: Account) => Promise<Response>;
   }
 
@@ -814,6 +816,7 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       return {
         route: 'createMultipart',
         fileId: create.id ?? null,
+        creating: () => create.appProperties,
         run: async (acc) => json(200, resource(acc, await createFile(acc, create, media), null)),
       };
     }
@@ -827,6 +830,7 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       return {
         route: 'createResumable',
         fileId: create.id ?? null,
+        creating: () => create.appProperties,
         run: (acc) => {
           if (!Number.isFinite(total) || total < 0) {
             throw new HttpError(400, 'badContent');
@@ -859,6 +863,7 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       return {
         route: 'uploadChunk',
         fileId: null,
+        creating: (acc) => acc.sessions.get(sessionId)?.meta.appProperties ?? null,
         run: async (acc) => {
           const session = acc.sessions.get(sessionId);
           if (
@@ -914,6 +919,7 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       return {
         route: 'create',
         fileId: create.id ?? null,
+        creating: () => create.appProperties,
         run: async (acc) =>
           json(200, resource(acc, await createFile(acc, create, new Uint8Array(0)), null)),
       };
@@ -1228,7 +1234,7 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
       method: request.method,
       account: acc.sub,
       fileId: routed.fileId,
-      appProperties: fileState?.appProperties ?? null,
+      appProperties: fileState?.appProperties ?? routed.creating?.(acc) ?? null,
     };
     const fault = pickFault(info);
     if (fault !== null && PRE_FAULTS.has(fault)) {
