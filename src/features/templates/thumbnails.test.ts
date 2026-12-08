@@ -805,7 +805,7 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
       const labels: string[] = [];
       const origEnqueue = realScheduler.enqueue.bind(realScheduler);
       vi.spyOn(realScheduler, 'enqueue').mockImplementation((task) => {
-        labels.push(`${task.lane}:${task.label ?? ''}`);
+        labels.push(`${task.lane}:${task.label}`);
         return origEnqueue(task);
       });
 
@@ -938,6 +938,64 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
       expect(bgSpy).not.toHaveBeenCalled();
       expect(strokeCalls).toBeGreaterThan(5);
       expect(service.get('p-lib-cover')).not.toBeNull();
+      service.destroy();
+    } finally {
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
+      await services.dispose();
+    }
+  });
+
+  it('aborts cleanly without throwing when fallback render lane task rejects', async () => {
+    const { services, frames } = await createTestServices();
+    const origOffscreen = (globalThis as unknown as { OffscreenCanvas?: unknown }).OffscreenCanvas;
+    const origEnqueue = services.scheduler.enqueue.bind(services.scheduler);
+
+    class MinimalOffscreenCanvas {
+      width: number;
+      height: number;
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        return createRecordingContext();
+      }
+      convertToBlob() {
+        return Promise.resolve(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }));
+      }
+    }
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas =
+      MinimalOffscreenCanvas;
+
+    let rejectedRender = false;
+    vi.spyOn(services.scheduler, 'enqueue').mockImplementation((task) => {
+      if (task.label.startsWith('thumbs.render:')) {
+        rejectedRender = true;
+        return Promise.reject(new Error('cancelled'));
+      }
+      return origEnqueue(task);
+    });
+
+    try {
+      const service = createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: false } },
+      });
+
+      service.requestPage(makePageEntry('p-abort-catch'));
+      for (let i = 0; i < 8; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      expect(rejectedRender).toBe(true);
+      expect(service.get('p-abort-catch')).toBeNull();
       service.destroy();
     } finally {
       (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;

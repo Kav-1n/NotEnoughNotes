@@ -773,7 +773,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
             },
           })
           .catch(() => {
-            aborted = true;
+            renderState.aborted = true;
             resolve();
           });
       });
