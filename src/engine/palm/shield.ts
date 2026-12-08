@@ -5,8 +5,11 @@
  * 1. **Contact size** — `max(width, height) > contactSizePt` on down or on any move is palm.
  * 2. **Pen lockout** — a touch that starts while the pen is down or hovering, or within `penLockoutMs` after the last
  *    pen event (lift, hover, hover-leave), is palm.
- * 3. **Grazing buffer** — a new touch is held up to `grazingMs`; touches that land while a group is held are released
- *    with it, their buffered events merged in timestamp order (`PalmHooks.releaseAll`), so no distance is lost.
+ * 3. **Grazing buffer** — a new touch is held for `grazingMs` from its own down. A touch that lands while a member of a
+ *    held group is still down joins that group and moves its release to the end of its own window, so every member
+ *    survives its own `grazingMs` and the group is released at once, their buffered events merged in timestamp order
+ *    (`PalmHooks.releaseAll`), so no distance is lost. A touch that lands after every member lifted starts a new group;
+ *    a group left empty stops its timer (B12-fix ruling 1).
  * 4. **Pen arrival** — a pen-down or hover makes every touch still down a palm; camera pan/zoom of a claim whose
  *    touches started less than `penArrivalMs` ago is rolled back (eased over `penArrivalRollbackEaseMs` after a hover,
  *    instant on pen-down so a live stroke never runs under a moving camera, instant under reduced motion).
@@ -103,6 +106,14 @@ interface CameraClaim {
   readonly before: CameraState;
 }
 
+/** Held touches released together (rule 3). */
+interface Group {
+  readonly ids: number[];
+  /** The end of the newest member's window (monotonic ms): no member is released before its own `grazingMs`. */
+  deadline: number;
+  cancel: TimerCancel;
+}
+
 interface Ease {
   readonly from: CameraState;
   readonly to: CameraState;
@@ -148,7 +159,10 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   const pens = new Set<number>();
   let lastPenT = Number.NEGATIVE_INFINITY;
   let lastPenPoint: Point | null = null;
-  let group: { readonly ids: number[]; readonly cancel: TimerCancel } | null = null;
+  /** Every held group whose timer runs; a group whose members all lifted waits out its own deadline. */
+  const groups = new Set<Group>();
+  /** The newest group: a touch joins it while one of its members is still down. */
+  let open: Group | null = null;
   let claim: CameraClaim | null = null;
   let ease: Ease | null = null;
 
@@ -191,17 +205,55 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
 
   // --- grazing buffer --------------------------------------------------------------------------------------------
 
-  function dropFromGroup(id: number): void {
-    if (group === null) return;
-    const i = group.ids.indexOf(id);
-    if (i >= 0) group.ids.splice(i, 1);
+  function closeGroup(g: Group): void {
+    g.cancel();
+    groups.delete(g);
+    if (open === g) open = null;
   }
 
-  /** The held group survived: every member is let through at once, merged in timestamp order. */
-  function releaseGroup(ids: readonly number[]): void {
-    group = null;
+  /** `id` leaves its group; a group left empty stops its timer. */
+  function dropFromGroup(id: number): void {
+    for (const g of groups) {
+      const i = g.ids.indexOf(id);
+      if (i < 0) continue;
+      g.ids.splice(i, 1);
+      if (g.ids.length === 0) closeGroup(g);
+      return;
+    }
+  }
+
+  function scheduleGroup(g: Group): TimerCancel {
+    return scheduleClockTimer(deps.clock, g.deadline - deps.now(), () => {
+      releaseGroup(g);
+    });
+  }
+
+  /** Holds the new touch `id` (down at `t`) in the open group, or in a new one. */
+  function hold(id: number, t: number, cfg: GestureConfig): void {
+    const deadline = t + cfg.grazingMs;
+    const g = open;
+    // Fingers that land together stay together, but a touch never rides on the window of touches that already lifted.
+    if (g?.ids.some((member) => touches.get(member)?.ended === false) === true) {
+      g.ids.push(id);
+      if (deadline > g.deadline) {
+        g.deadline = deadline;
+        g.cancel();
+        g.cancel = scheduleGroup(g);
+      }
+      return;
+    }
+    const fresh: Group = { ids: [id], deadline, cancel: () => undefined };
+    fresh.cancel = scheduleGroup(fresh);
+    groups.add(fresh);
+    open = fresh;
+  }
+
+  /** Every member of the held group survived its window: all are let through at once, merged in timestamp order. */
+  function releaseGroup(g: Group): void {
+    groups.delete(g);
+    if (open === g) open = null;
     if (destroyed) return;
-    const out = ids.filter((id) => touches.get(id)?.state === 'held');
+    const out = g.ids.filter((id) => touches.get(id)?.state === 'held');
     for (const id of out) {
       const k = touches.get(id);
       if (k !== undefined) k.state = 'live';
@@ -318,16 +370,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       return 'pass';
     }
     touches.set(id, { id, startT: e.t, state: 'held', ended: false, owned });
-    if (group === null) {
-      const ids = [id];
-      const delay = e.t + cfg.grazingMs - deps.now();
-      group = {
-        ids,
-        cancel: scheduleClockTimer(deps.clock, delay, () => {
-          releaseGroup(ids);
-        }),
-      };
-    } else group.ids.push(id);
+    hold(id, e.t, cfg);
     return 'hold';
   }
 
@@ -361,9 +404,14 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     else touches.delete(id);
   }
 
+  function cancelGroups(): void {
+    for (const g of groups) g.cancel();
+    groups.clear();
+    open = null;
+  }
+
   function cancelTimers(): void {
-    group?.cancel();
-    group = null;
+    cancelGroups();
     ease?.cancel?.();
     ease = null;
   }
@@ -422,8 +470,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       return touches.get(id)?.owned === true;
     },
     reset() {
-      group?.cancel();
-      group = null;
+      cancelGroups();
       finishEase();
       touches.clear();
       palms.clear();
