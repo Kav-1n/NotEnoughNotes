@@ -220,6 +220,8 @@ export const editorStrings = {
   'state.importProgress': 'Importing PDF · {done} of {total} pages',
   // src: docs/design/screens/05-pages-templates.md (page menu; More menu Page group)
   'pages.insertPdf': 'Insert PDF…',
+  // src: docs/design/ia.md S2 (missing-blob placeholder; the uploading device is unknown)
+  'blob.notUploadedYetUnknown': 'Not uploaded yet from another device',
   // src: docs/design/screens/09-export.md §2.1
   'export.subtitle': '{title} ({count} pages)',
   // src: docs/design/screens/09-export.md §2.1

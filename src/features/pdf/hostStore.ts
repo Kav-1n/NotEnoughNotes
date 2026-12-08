@@ -39,8 +39,8 @@ export interface ProgressHandle {
   end(): void;
 }
 
-/** Progress updates closer together than this are coalesced (the pill announces its text). */
-export const PROGRESS_THROTTLE_MS = 400;
+/** Progress updates closer together than this are coalesced (the pill announces each new text to screen readers). */
+export const PROGRESS_THROTTLE_MS = 1000;
 
 export interface PdfHostStore {
   get(): PdfHostState;
