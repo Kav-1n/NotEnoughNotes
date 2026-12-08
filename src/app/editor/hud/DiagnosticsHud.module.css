@@ -1,0 +1,171 @@
+/* INK-9 diagnostics HUD (B12 item 8; PRD INK-9; ADR-0006 §10). Read-only: it never takes a touch or a click. */
+
+.hud {
+  position: absolute;
+  inset-block-start: calc(
+    max(env(safe-area-inset-top, var(--space-0)), var(--size-edge-band)) +
+      var(--size-toolbar-height) + var(--space-3)
+  );
+  z-index: var(--z-page-chrome);
+  width: min(296px, calc(100% - 2 * var(--size-edge-band)));
+  max-height: calc(100% - 160px);
+  overflow: hidden;
+  padding-block: var(--space-3);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  color: var(--text-primary);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Compact width (< 507 pt): the toolbar lane sits under the window controls (Toolbar.module.css .topLaneCompact). */
+:root[data-width='compact'] .hud {
+  inset-block-start: calc(
+    var(--size-window-controls-h) + var(--space-1) + var(--size-toolbar-compact) + var(--space-3)
+  );
+}
+
+.hud[data-side='start'] {
+  inset-inline-start: max(env(safe-area-inset-left, var(--space-0)), var(--size-edge-band));
+}
+
+.hud[data-side='end'] {
+  inset-inline-end: max(env(safe-area-inset-right, var(--space-0)), var(--size-edge-band));
+}
+
+.title,
+.subtitle {
+  margin: var(--space-0);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.subtitle {
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.metrics {
+  display: grid;
+  gap: var(--space-0-5);
+  margin-block: var(--space-1-5) var(--space-0);
+  margin-inline: var(--space-0);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.row dt {
+  color: var(--text-secondary);
+}
+
+.row dd {
+  margin: var(--space-0);
+  text-align: end;
+}
+
+.line {
+  display: block;
+}
+
+.touches {
+  display: grid;
+  gap: var(--space-0-5);
+  margin-block: var(--space-1) var(--space-0);
+  margin-inline: var(--space-0);
+  padding: var(--space-0);
+  list-style: none;
+}
+
+.touches li[data-ended='true'],
+.marker[data-ended='true'] {
+  opacity: 0.55;
+}
+
+.touches li[data-claim='palm'] {
+  color: var(--status-danger);
+}
+
+.gesture {
+  margin-block: var(--space-1) var(--space-0);
+  margin-inline: var(--space-0);
+  color: var(--text-secondary);
+}
+
+.markers {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-page-chrome);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.origin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+
+.marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--accent-solid);
+  border-radius: var(--radius-full);
+  box-sizing: border-box;
+}
+
+.marker[data-claim='palm'] {
+  border-color: var(--status-danger);
+  border-style: dashed;
+}
+
+.marker[data-claim='scroll'],
+.marker[data-claim='gesture'] {
+  border-color: var(--status-info);
+}
+
+.marker[data-claim='ignored'] {
+  border-color: var(--text-tertiary);
+  border-style: dotted;
+}
+
+@media (max-width: 743px) {
+  .hud {
+    width: min(260px, calc(100% - 2 * var(--size-edge-band)));
+  }
+}
+
+@media (prefers-contrast: more) {
+  .hud {
+    background: var(--glass-hc-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 2px solid var(--glass-hc-border);
+    box-shadow: none;
+  }
+}
+
+:root[data-contrast='more'] .hud {
+  background: var(--glass-hc-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 2px solid var(--glass-hc-border);
+  box-shadow: none;
+}

@@ -1,0 +1,514 @@
+/**
+ * The palm shield (B12 item 2; ADR-0006 §1–§2, invariants `E2`–`E4`). It sees every pointer event before the router
+ * routes it and decides per touch: `pass`, `hold` (the grazing buffer) or `reject` (palm). The eight rules:
+ *
+ * 1. **Contact size** — `max(width, height) > contactSizePt` on down or on any move is palm.
+ * 2. **Pen lockout** — a touch that starts while the pen is down or hovering, or within `penLockoutMs` after the last
+ *    pen event (lift, hover, hover-leave), is palm.
+ * 3. **Grazing buffer** — a new touch is held for `grazingMs` from its own down. A touch that lands while a member of a
+ *    held group is still down joins that group and moves its release to the end of its own window, so every member
+ *    survives its own `grazingMs` and the group is released at once, their buffered events merged in timestamp order
+ *    (`PalmHooks.releaseAll`), so no distance is lost. A touch that lands after every member lifted starts a new group;
+ *    a group left empty stops its timer (B12-fix ruling 1).
+ * 4. **Pen arrival** — a pen-down or hover makes every touch still down a palm; camera pan/zoom of a claim whose
+ *    touches started less than `penArrivalMs` ago is rolled back (eased over `penArrivalRollbackEaseMs` after a hover,
+ *    instant on pen-down so a live stroke never runs under a moving camera, instant under reduced motion).
+ * 5–6. **`pointercancel`** (`cancelShortMs`, `cornerPt`) — the router's `endByCancel` applies them to every tool
+ *    contact, 1-finger draw strokes included (`E2`). A touch cancelled while still held never reaches a tool, an
+ *    interceptor or the recogniser: it leaves its group and is dropped at once (`PalmHooks.discard`), with no `palm`
+ *    event (B12-fix ruling 2).
+ * 7. **Safari-tab edge guard** — when not standalone, a touch within `edgeGuardPt` of the left or right window edge is
+ *    palm (the router's B12 touch guard `preventDefault()`s its `touchstart`).
+ * 8. **Draw-mode handover** — the router's B12 `handover` (the provisional stroke or claim is cancelled with reason
+ *    `palm`, both fingers start a 2-finger gesture).
+ *
+ * Reclassification goes through the router (`reclassifyAsPalm`: tool or claim cancel `palm`, token release once,
+ * pending gestures cancelled), then the camera rolls back and `onPalm` reports it.
+ *
+ * Each accepted touch also records, at its raw down, whether another layer owned its tap then (`tapOwned`; B5's armed
+ * text-box handle through `../gestures/tapOwners.ts`). The recogniser reads it at its first down, which for a held
+ * touch comes after the raw up that let the owner go.
+ */
+import { scheduleClockTimer, type Clock, type TimerCancel } from '@/lib/clock';
+import type { Unsubscribe } from '@/lib/emitter';
+import type { Point } from '@/lib/pure/geometry';
+import type {
+  GestureConfig,
+  PalmContactEvent,
+  PalmHooks,
+  PalmShield,
+  PalmVerdict,
+} from '../input/gesture';
+import type { CameraState } from '../types';
+
+/** Why a touch became a palm (the `detail.reason` of the `palm` gesture event). */
+export type PalmReason = 'size' | 'lockout' | 'pen' | 'edge';
+
+export interface PalmCamera {
+  state(): CameraState;
+  restore(state: CameraState): void;
+  readonly reducedMotion: boolean;
+}
+
+export interface PalmShieldDeps {
+  /** Resolved thresholds (device overrides clamped). */
+  config(): GestureConfig;
+  /** Installed to the Home Screen (no Safari tab edge swipes). */
+  standalone(): boolean;
+  /** Window width in CSS px (0 when unknown: only the left edge is guarded). */
+  viewportWidth(): number;
+  /** Monotonic ms on the router's event clock. */
+  now(): number;
+  readonly clock: Clock;
+  readonly camera: PalmCamera;
+  onPalm(reason: PalmReason, pointerId: number): void;
+  /**
+   * Another layer takes the next one-finger tap (`../gestures/tapOwners.ts`; B5's armed text-box handle). Asked once
+   * per accepted touch at its raw down, before the grazing buffer, and kept on the touch (`tapOwned`).
+   */
+  tapOwned?(): boolean;
+}
+
+export interface PalmShieldControl extends PalmShield {
+  /** The touches `ids` drive the camera since `since`; the camera state now is the rollback target. */
+  noteCameraClaim(ids: readonly number[], since: number): void;
+  /** More touches join the running camera claim (a second finger joins a 1-finger scroll). */
+  extendCameraClaim(ids: readonly number[]): void;
+  /** The last pen point (client px) and its time, `null` before any pen event. */
+  lastPen(): { readonly point: Point; readonly t: number } | null;
+  /** Time of the last pen event (`-Infinity` before any). */
+  lastPenAt(): number;
+  /** The pen is down, or its lockout still runs at `t`. */
+  penBusy(t: number): boolean;
+  /** A touch at client `x` falls in the Safari-tab edge band (rule 7). */
+  edgeGuarded(clientX: number): boolean;
+  /**
+   * The touch `id`'s tap belonged to another layer when it went down (`PalmShieldDeps.tapOwned`). Readable while the
+   * shield tracks the touch: from its down through a held touch's release, which covers the recogniser's first down.
+   */
+  tapOwned(id: number): boolean;
+  /** Every contact ended without its events (blur, hidden page): forget them. */
+  reset(): void;
+  destroy(): void;
+}
+
+interface Touch {
+  readonly id: number;
+  readonly startT: number;
+  state: 'held' | 'live';
+  /** A held touch already lifted (its up waits in the router's buffer). */
+  ended: boolean;
+  /** Its tap belonged to another layer at the raw down (`PalmShieldDeps.tapOwned`). */
+  readonly owned: boolean;
+}
+
+interface CameraClaim {
+  readonly ids: Set<number>;
+  readonly since: number;
+  readonly before: CameraState;
+}
+
+/** Held touches released together (rule 3). */
+interface Group {
+  readonly ids: number[];
+  /** The end of the newest member's window (monotonic ms): no member is released before its own `grazingMs`. */
+  deadline: number;
+  cancel: TimerCancel;
+}
+
+interface Ease {
+  readonly from: CameraState;
+  readonly to: CameraState;
+  readonly start: number;
+  readonly ms: number;
+  cancel: TimerCancel | null;
+}
+
+/** About one display frame; the ease restores the camera at most this often. */
+const EASE_FRAME_MS = 16;
+
+/**
+ * A pen counted as down that sent nothing for this long lost its `pointerup` (capture lost off the canvas): it stops
+ * locking touches out. A Pencil on the glass reports pressure and tilt changes many times a second, so a pen that is
+ * really down never goes this quiet; the router's own pen-down lockout still guards the rare still pen.
+ */
+const PEN_STALE_MS = 2000;
+
+function easeOutCubic(k: number): number {
+  return 1 - (1 - k) ** 3;
+}
+
+function lerp(a: number, b: number, k: number): number {
+  return a + (b - a) * k;
+}
+
+function between(from: CameraState, to: CameraState, k: number): CameraState {
+  return {
+    pageId: to.pageId,
+    topPt: lerp(from.topPt, to.topPt, k),
+    ...(to.xPt === undefined ? {} : { xPt: lerp(from.xPt ?? to.xPt, to.xPt, k) }),
+    zoom: lerp(from.zoom, to.zoom, k),
+    fitWidth: false,
+  };
+}
+
+export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
+  let hooks: PalmHooks | null = null;
+  let destroyed = false;
+  const touches = new Map<number, Touch>();
+  /** Touches already reclassified (their later moves stay rejected until they lift). */
+  const palms = new Set<number>();
+  const pens = new Set<number>();
+  let lastPenT = Number.NEGATIVE_INFINITY;
+  let lastPenPoint: Point | null = null;
+  /** Every held group whose timer runs; a group whose members all lifted waits out its own deadline. */
+  const groups = new Set<Group>();
+  /** The newest group: a touch joins it while one of its members is still down. */
+  let open: Group | null = null;
+  let claim: CameraClaim | null = null;
+  let ease: Ease | null = null;
+
+  // --- camera rollback -------------------------------------------------------------------------------------------
+
+  function finishEase(): void {
+    const e = ease;
+    if (e === null) return;
+    ease = null;
+    e.cancel?.();
+    deps.camera.restore(e.to);
+  }
+
+  function easeFrame(): void {
+    const e = ease;
+    if (e === null || destroyed) return;
+    e.cancel = null;
+    const k = Math.min(1, (deps.now() - e.start) / e.ms);
+    if (k >= 1) {
+      finishEase();
+      return;
+    }
+    deps.camera.restore(between(e.from, e.to, easeOutCubic(k)));
+    e.cancel = scheduleClockTimer(deps.clock, EASE_FRAME_MS, easeFrame);
+  }
+
+  /** Restores the camera to where it was when `c` began (ADR-0006 §2 rule 4; `E3`). */
+  function rollback(c: CameraClaim, eased: boolean): void {
+    finishEase();
+    const ms = deps.config().penArrivalRollbackEaseMs;
+    const from = deps.camera.state();
+    if (!eased || deps.camera.reducedMotion || ms <= 0 || from.pageId !== c.before.pageId) {
+      if (hooks !== null) hooks.rollbackCamera(c.since);
+      else deps.camera.restore(c.before);
+      return;
+    }
+    ease = { from, to: c.before, start: deps.now(), ms, cancel: null };
+    ease.cancel = scheduleClockTimer(deps.clock, EASE_FRAME_MS, easeFrame);
+  }
+
+  // --- grazing buffer --------------------------------------------------------------------------------------------
+
+  function closeGroup(g: Group): void {
+    g.cancel();
+    groups.delete(g);
+    if (open === g) open = null;
+  }
+
+  /** `id` leaves its group; a group left empty stops its timer. */
+  function dropFromGroup(id: number): void {
+    for (const g of groups) {
+      const i = g.ids.indexOf(id);
+      if (i < 0) continue;
+      g.ids.splice(i, 1);
+      if (g.ids.length === 0) closeGroup(g);
+      return;
+    }
+  }
+
+  function scheduleGroup(g: Group): TimerCancel {
+    return scheduleClockTimer(deps.clock, g.deadline - deps.now(), () => {
+      releaseGroup(g);
+    });
+  }
+
+  /** Holds the new touch `id` (down at `t`) in the open group, or in a new one. */
+  function hold(id: number, t: number, cfg: GestureConfig): void {
+    const deadline = t + cfg.grazingMs;
+    const g = open;
+    // Fingers that land together stay together, but a touch never rides on the window of touches that already lifted.
+    if (g?.ids.some((member) => touches.get(member)?.ended === false) === true) {
+      g.ids.push(id);
+      if (deadline > g.deadline) {
+        g.deadline = deadline;
+        g.cancel();
+        g.cancel = scheduleGroup(g);
+      }
+      return;
+    }
+    const fresh: Group = { ids: [id], deadline, cancel: () => undefined };
+    fresh.cancel = scheduleGroup(fresh);
+    groups.add(fresh);
+    open = fresh;
+  }
+
+  /** Every member of the held group survived its window: all are let through at once, merged in timestamp order. */
+  function releaseGroup(g: Group): void {
+    groups.delete(g);
+    if (open === g) open = null;
+    if (destroyed) return;
+    const out = g.ids.filter((id) => touches.get(id)?.state === 'held');
+    for (const id of out) {
+      const k = touches.get(id);
+      if (k !== undefined) k.state = 'live';
+    }
+    const h = hooks;
+    if (h !== null) {
+      if (h.releaseAll !== undefined) h.releaseAll(out);
+      else for (const id of out) h.release(id);
+    }
+    for (const id of out) if (touches.get(id)?.ended === true) touches.delete(id);
+  }
+
+  // --- verdicts --------------------------------------------------------------------------------------------------
+
+  /** The pen is down at `t` (a pen whose `pointerup` never came is forgotten after `PEN_STALE_MS`). */
+  function penDownAt(t: number): boolean {
+    if (pens.size === 0) return false;
+    if (t - lastPenT < PEN_STALE_MS) return true;
+    pens.clear();
+    return false;
+  }
+
+  /** Rule 7: in a Safari tab, the left and right `edgeGuardPt` bands of the window belong to the system swipes. */
+  function inEdgeBand(x: number, cfg: GestureConfig): boolean {
+    if (deps.standalone()) return false;
+    const width = deps.viewportWidth();
+    const guard = cfg.edgeGuardPt;
+    return x <= guard || (width > 0 && x >= width - guard);
+  }
+
+  function askTapOwned(): boolean {
+    try {
+      return deps.tapOwned?.() ?? false;
+    } catch (error) {
+      console.error('[engine] tap owner check failed', error);
+      return false;
+    }
+  }
+
+  function reject(id: number, reason: PalmReason): PalmVerdict {
+    palms.add(id);
+    deps.onPalm(reason, id);
+    return 'reject';
+  }
+
+  function forgetClaimId(id: number): void {
+    if (claim === null) return;
+    claim.ids.delete(id);
+    if (claim.ids.size === 0) claim = null;
+  }
+
+  /** The pen touched down or hovers (rule 4): every touch still down becomes a palm. */
+  function arrive(t: number, eased: boolean): void {
+    if (touches.size === 0) return;
+    const cfg = deps.config();
+    const c = claim;
+    let undo = false;
+    const made: number[] = [];
+    for (const k of [...touches.values()]) {
+      touches.delete(k.id);
+      palms.add(k.id);
+      made.push(k.id);
+      if (k.state === 'held') {
+        dropFromGroup(k.id);
+        hooks?.reject(k.id);
+        continue;
+      }
+      if (c?.ids.has(k.id) === true && t - c.since < cfg.penArrivalMs) undo = true;
+      hooks?.reclassifyAsPalm(k.id);
+    }
+    // Every touch of the claim was down, so the claim is over.
+    claim = null;
+    if (undo && c !== null) rollback(c, eased);
+    for (const id of made) deps.onPalm('pen', id);
+  }
+
+  function seePen(e: PalmContactEvent): void {
+    lastPenT = Math.max(lastPenT, e.t);
+    lastPenPoint = e.client;
+    switch (e.kind) {
+      case 'down':
+        pens.add(e.pointerId);
+        // A stroke never starts under a moving camera.
+        finishEase();
+        arrive(e.t, false);
+        return;
+      case 'hover':
+        if (pens.size === 0) arrive(e.t, true);
+        return;
+      case 'up':
+      case 'cancel':
+        pens.delete(e.pointerId);
+        return;
+      case 'move':
+        return;
+    }
+  }
+
+  function touchDown(e: PalmContactEvent, cfg: GestureConfig): PalmVerdict {
+    const id = e.pointerId;
+    touches.delete(id);
+    palms.delete(id);
+    dropFromGroup(id);
+    forgetClaimId(id);
+    if (inEdgeBand(e.client.x, cfg)) return reject(id, 'edge');
+    if (penDownAt(e.t) || e.t - lastPenT < cfg.penLockoutMs) return reject(id, 'lockout');
+    if (Math.max(e.width, e.height) > cfg.contactSizePt) return reject(id, 'size');
+    // A new finger: a size rollback still easing is finished so it never fights a new pan.
+    finishEase();
+    // Asked now: the owner may let go on the raw up, before a held down reaches the recogniser (B5-fix ruling 3).
+    const owned = askTapOwned();
+    if (cfg.grazingMs <= 0) {
+      touches.set(id, { id, startT: e.t, state: 'live', ended: false, owned });
+      return 'pass';
+    }
+    touches.set(id, { id, startT: e.t, state: 'held', ended: false, owned });
+    hold(id, e.t, cfg);
+    return 'hold';
+  }
+
+  function touchMove(e: PalmContactEvent, cfg: GestureConfig): PalmVerdict {
+    const id = e.pointerId;
+    if (palms.has(id)) return 'reject';
+    const k = touches.get(id);
+    if (k === undefined || Math.max(e.width, e.height) <= cfg.contactSizePt) return 'pass';
+    // Palms often land small and grow (rule 1 is re-checked on every move).
+    touches.delete(id);
+    if (k.state === 'held') {
+      // The router turns the held contact into a palm on this verdict; its buffered events are dropped.
+      dropFromGroup(id);
+      return reject(id, 'size');
+    }
+    const c = claim?.ids.has(id) === true ? claim : null;
+    if (c !== null) claim = null;
+    // Reclassify first so the gesture releases the camera, then roll back what the touch did (E3).
+    hooks?.reclassifyAsPalm(id);
+    if (c !== null) rollback(c, true);
+    return reject(id, 'size');
+  }
+
+  function touchEnd(e: PalmContactEvent): void {
+    const id = e.pointerId;
+    palms.delete(id);
+    forgetClaimId(id);
+    const k = touches.get(id);
+    if (k === undefined) return;
+    if (k.state === 'held') k.ended = true;
+    else touches.delete(id);
+  }
+
+  /** The system cancelled the touch: a held one is dropped with its buffer, never replayed, and is not a palm. */
+  function touchCancel(e: PalmContactEvent): void {
+    const id = e.pointerId;
+    palms.delete(id);
+    forgetClaimId(id);
+    const k = touches.get(id);
+    if (k === undefined) return;
+    touches.delete(id);
+    if (k.state !== 'held') return;
+    dropFromGroup(id);
+    const h = hooks;
+    if (h === null) return;
+    if (h.discard !== undefined) h.discard(id);
+    else h.reject(id);
+  }
+
+  function cancelGroups(): void {
+    for (const g of groups) g.cancel();
+    groups.clear();
+    open = null;
+  }
+
+  function cancelTimers(): void {
+    cancelGroups();
+    ease?.cancel?.();
+    ease = null;
+  }
+
+  return {
+    see(e) {
+      if (destroyed) return 'pass';
+      if (e.pointerType === 'pen') {
+        seePen(e);
+        return 'pass';
+      }
+      if (e.pointerType !== 'touch') return 'pass';
+      const cfg = deps.config();
+      switch (e.kind) {
+        case 'down':
+          return touchDown(e, cfg);
+        case 'move':
+          return touchMove(e, cfg);
+        case 'up':
+          touchEnd(e);
+          return 'pass';
+        case 'cancel':
+          touchCancel(e);
+          return 'pass';
+        case 'hover':
+          return 'pass';
+      }
+    },
+    connect(next): Unsubscribe {
+      hooks = next;
+      return () => {
+        if (hooks !== next) return;
+        hooks = null;
+        cancelTimers();
+      };
+    },
+    noteCameraClaim(ids, since) {
+      const live = ids.filter((id) => touches.get(id)?.ended === false);
+      claim = live.length === 0 ? null : { ids: new Set(live), since, before: deps.camera.state() };
+    },
+    extendCameraClaim(ids) {
+      if (claim === null) return;
+      for (const id of ids) if (touches.get(id)?.ended === false) claim.ids.add(id);
+    },
+    lastPen() {
+      return lastPenPoint === null ? null : { point: lastPenPoint, t: lastPenT };
+    },
+    lastPenAt() {
+      return lastPenT;
+    },
+    penBusy(t) {
+      return penDownAt(t) || t - lastPenT < deps.config().penLockoutMs;
+    },
+    edgeGuarded(x) {
+      return !destroyed && inEdgeBand(x, deps.config());
+    },
+    tapOwned(id) {
+      return touches.get(id)?.owned === true;
+    },
+    reset() {
+      cancelGroups();
+      finishEase();
+      touches.clear();
+      palms.clear();
+      claim = null;
+      if (pens.size > 0) {
+        pens.clear();
+        lastPenT = Math.max(lastPenT, deps.now());
+      }
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      cancelTimers();
+      hooks = null;
+      touches.clear();
+      palms.clear();
+      pens.clear();
+      claim = null;
+    },
+  };
+}

@@ -197,7 +197,9 @@ test('[INK-2] stabiliser smoothing reduces lateral variance of a jittery stroke'
           for (let y = yc - 22; y <= yc + 22; y++) {
             const c = nen.editor.probe(r.left + x, r.top + y).top?.rgba ?? bg;
             const diff = Math.abs(c[0] - bg[0]) + Math.abs(c[1] - bg[1]) + Math.abs(c[2] - bg[2]);
-            if (diff > 30) {
+            // Count only ink-dark pixels: B4's default ruled paper draws light lines that a summed
+            // RGB threshold of 30 counted as ink.
+            if (diff > 300) {
               if (y < minY) minY = y;
               if (y > maxY) maxY = y;
             }

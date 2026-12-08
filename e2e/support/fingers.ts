@@ -446,3 +446,194 @@ export async function palmContact(
     height: options.height ?? 84,
   });
 }
+
+// --- Timed touch and pen sequences (B12) -----------------------------------------------------------------------------
+
+/** One event of a timed touch-and-pen sequence (`pointerSequence`). */
+export interface TimedPointerStep {
+  readonly type: 'down' | 'move' | 'up' | 'cancel';
+  readonly pointerType: 'touch' | 'pen';
+  readonly pointerId: number;
+  /** Relative to the target's box. */
+  readonly x: number;
+  readonly y: number;
+  /** Milliseconds after the sequence starts. */
+  readonly t: number;
+  /** Contact size in CSS px (default 22 × 22 for a finger, 0.5 × 0.5 for the pen). */
+  readonly width?: number;
+  readonly height?: number;
+}
+
+/**
+ * Dispatches a timed sequence of touch and pen events on `target`, in array order. Every event carries a deterministic
+ * `timeStamp` (as `fingerFling` does): the latest step lands just before the dispatch and the others `t` apart from
+ * it, so time-based rules (tap windows, hold delays, the pen lockout, the grazing buffer, release velocity) see the
+ * intended timing however slowly the browser runs. `isPrimary` follows the browser rule: a pointer is primary when no
+ * other pointer of its type is down as it lands, and stays so until it lifts.
+ */
+export async function pointerSequence(
+  target: Locator,
+  steps: readonly TimedPointerStep[],
+): Promise<void> {
+  const box = await target.boundingBox();
+  if (!box) {
+    throw new Error('Target element for pointerSequence is not visible.');
+  }
+  await target.evaluate(
+    (el, p: { steps: readonly TimedPointerStep[]; left: number; top: number }) => {
+      const g = globalThis as unknown as {
+        PointerEvent: new (type: string, init?: Record<string, unknown>) => object;
+        performance: { now(): number };
+      };
+      const targetEl = el as unknown as { dispatchEvent: (ev: unknown) => boolean };
+      let end = 0;
+      for (const s of p.steps) end = Math.max(end, s.t);
+      const base = g.performance.now() - end - 2;
+      /** Pointers down now: their type and the `isPrimary` they landed with. */
+      const down = new Map<number, { readonly type: string; readonly primary: boolean }>();
+      for (const s of p.steps) {
+        let state = down.get(s.pointerId);
+        if (s.type === 'down' || state === undefined) {
+          let alone = true;
+          for (const [id, other] of down) {
+            if (id !== s.pointerId && other.type === s.pointerType) alone = false;
+          }
+          state = { type: s.pointerType, primary: alone };
+          if (s.type === 'down') down.set(s.pointerId, state);
+        }
+        if (s.type === 'up' || s.type === 'cancel') down.delete(s.pointerId);
+        const pressed = s.type === 'down' || s.type === 'move';
+        const pen = s.pointerType === 'pen';
+        const ev = new g.PointerEvent(`pointer${s.type}`, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          pointerId: s.pointerId,
+          pointerType: s.pointerType,
+          isPrimary: state.primary,
+          clientX: p.left + s.x,
+          clientY: p.top + s.y,
+          width: s.width ?? (pen ? 0.5 : 22),
+          height: s.height ?? (pen ? 0.5 : 22),
+          pressure: pressed ? 0.5 : 0,
+          button: s.type === 'move' ? -1 : 0,
+          buttons: pressed ? 1 : 0,
+        });
+        Object.defineProperty(ev, 'timeStamp', { value: base + s.t });
+        targetEl.dispatchEvent(ev);
+      }
+    },
+    { steps, left: box.x, top: box.y },
+  );
+}
+
+/** One touch event of a timed sequence: `t` ms after the sequence starts, `(x, y)` relative to the target's box. */
+export interface TimedTouchStep {
+  readonly type: 'down' | 'move' | 'up' | 'cancel';
+  /** Finger index (0–3): pointer id `basePointerId + finger`. `isPrimary` is set as `pointerSequence` sets it. */
+  readonly finger: number;
+  readonly x: number;
+  readonly y: number;
+  readonly t: number;
+}
+
+/**
+ * Dispatches a timed touch sequence on `target` through `pointerSequence` (deterministic timestamps, browser
+ * `isPrimary`): the sequence's last step lands just before the dispatch, earlier steps `t` apart from it, so
+ * time-based rules (tap windows, hold delays, release velocity) see the intended timing however slowly the browser
+ * runs.
+ */
+export async function fingerSequence(
+  target: Locator,
+  steps: readonly TimedTouchStep[],
+  options: FingerContactOptions = {},
+): Promise<void> {
+  const baseId = options.basePointerId ?? 101;
+  const width = options.width ?? 22;
+  const height = options.height ?? 22;
+  await pointerSequence(
+    target,
+    steps.map((s) => ({
+      type: s.type,
+      pointerType: 'touch',
+      pointerId: baseId + s.finger,
+      x: s.x,
+      y: s.y,
+      t: s.t,
+      width,
+      height,
+    })),
+  );
+}
+
+export interface FingerDoubleTapOptions extends FingerContactOptions {
+  /** Milliseconds from the first lift to the second touch (default 150: past the 75 ms arrival window). */
+  readonly gapMs?: number;
+  /** Milliseconds each tap stays down (default 40). */
+  readonly holdMs?: number;
+}
+
+/**
+ * A 1-finger double tap at `point` (relative to the target's box), with deterministic timestamps. Each tap has its
+ * own pointer id (`basePointerId`, then `basePointerId + 1`), as browsers give every new touch a new id.
+ */
+export async function fingerDoubleTap(
+  target: Locator,
+  point: TouchPoint,
+  options: FingerDoubleTapOptions = {},
+): Promise<void> {
+  const gap = options.gapMs ?? 150;
+  const hold = options.holdMs ?? 40;
+  const { x, y } = point;
+  await fingerSequence(
+    target,
+    [
+      { type: 'down', finger: 0, x, y, t: 0 },
+      { type: 'up', finger: 0, x, y, t: hold },
+      { type: 'down', finger: 1, x, y, t: hold + gap },
+      { type: 'up', finger: 1, x, y, t: hold + gap + hold },
+    ],
+    options,
+  );
+}
+
+export interface FingerPinchTimedOptions extends FingerPinchOptions {
+  /** Milliseconds between two moves (default 8, a 120 Hz touch rate). */
+  readonly stepMs?: number;
+  /** Milliseconds the fingers rest at the end distance before they lift (default 0: still closing at the lift). */
+  readonly restMs?: number;
+}
+
+/**
+ * A symmetric two-finger pinch like `fingerPinch`, with deterministic timestamps: the distance changes over
+ * `steps × stepMs`, then the fingers rest `restMs` before lifting. With no rest the pinch ends while still closing
+ * fast; a rest longer than the 80 ms momentum window ends it at rest.
+ */
+export async function fingerPinchTimed(
+  target: Locator,
+  options: FingerPinchTimedOptions,
+): Promise<void> {
+  const steps = Math.max(1, options.steps ?? 6);
+  const stepMs = Math.max(1, options.stepMs ?? 8);
+  const rest = Math.max(0, options.restMs ?? 0);
+  const { x: cx, y: cy } = options.center;
+  const startHalf = options.startDistance / 2;
+  const endHalf = options.endDistance / 2;
+  const seq: TimedTouchStep[] = [
+    { type: 'down', finger: 0, x: cx - startHalf, y: cy, t: 0 },
+    { type: 'down', finger: 1, x: cx + startHalf, y: cy, t: 0.1 },
+  ];
+  for (let s = 1; s <= steps; s++) {
+    const half = startHalf + (endHalf - startHalf) * (s / steps);
+    seq.push(
+      { type: 'move', finger: 0, x: cx - half, y: cy, t: s * stepMs },
+      { type: 'move', finger: 1, x: cx + half, y: cy, t: s * stepMs + 0.5 },
+    );
+  }
+  const liftAt = steps * stepMs + 1 + rest;
+  seq.push(
+    { type: 'up', finger: 1, x: cx + endHalf, y: cy, t: liftAt },
+    { type: 'up', finger: 0, x: cx - endHalf, y: cy, t: liftAt + 0.5 },
+  );
+  await fingerSequence(target, seq, { basePointerId: options.basePointerId ?? 201 });
+}

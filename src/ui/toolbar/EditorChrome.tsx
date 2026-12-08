@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -82,6 +83,7 @@ export interface EditorChromeProps {
   /** First row of More sheet at compact (`< 507 pt`); B1b passes `<Slot name="editor.more.statusRow" />`. */
   readonly statusRow?: ReactNode;
   readonly focusMode?: boolean;
+  readonly focusLabel?: string;
   readonly focusLongPressMs?: number;
   readonly onExitFocus?: () => void;
   readonly onOpenFocusMenu?: () => void;
@@ -158,6 +160,7 @@ export function EditorChrome({
   syncSlot,
   statusRow,
   focusMode = false,
+  focusLabel,
   focusLongPressMs,
   onExitFocus,
   onOpenFocusMenu,
@@ -206,6 +209,26 @@ export function EditorChrome({
   } | null>(null);
   const [dockSnapping, setDockSnapping] = useState(false);
   const dockSnapTimerRef = useRef<number | null>(null);
+  const chromeRef = useRef<HTMLElement | null>(null);
+  const prevFocusModeRef = useRef(focusMode);
+
+  useLayoutEffect(() => {
+    const wasFocus = prevFocusModeRef.current;
+    prevFocusModeRef.current = focusMode;
+    if (!wasFocus || focusMode) return;
+    if (
+      typeof document === 'undefined' ||
+      (document.activeElement !== null && document.activeElement !== document.body)
+    ) {
+      return;
+    }
+    const root = chromeRef.current;
+    if (!root) return;
+    const target =
+      root.querySelector<HTMLElement>('[data-item-id="focus"]') ??
+      root.querySelector<HTMLElement>('[data-item-id="more"]');
+    target?.focus();
+  }, [focusMode]);
 
   useEffect(
     () => () => {
@@ -239,6 +262,7 @@ export function EditorChrome({
         onOpenMenu={onOpenFocusMenu}
         icon={activeToolIcon}
         inkColor={activeInkColor}
+        label={focusLabel}
         hand={hand}
         corner={puckCorner}
         onDragEnd={onPuckDragEnd}
@@ -425,6 +449,7 @@ export function EditorChrome({
       ) : null}
 
       <header
+        ref={chromeRef}
         aria-label={t('a11y.documentControls')}
         data-toolbar-row={layout.row.id}
         data-dock={dock}

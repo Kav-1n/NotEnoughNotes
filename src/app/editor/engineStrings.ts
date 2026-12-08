@@ -73,6 +73,9 @@ export function engineStrings(translate: typeof t): EngineStrings {
     // region B5
     // endregion B5
     // region B12
+    undoRepeatHud: (count) => translate('editor.undoRepeatHud', { count }),
+    redoRepeatHud: (count) => translate('editor.redoRepeatHud', { count }),
+    panHold: translate('editor.panHold'),
     // endregion B12
     // region B3x
     // endregion B3x

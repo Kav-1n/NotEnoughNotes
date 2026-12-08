@@ -27,13 +27,11 @@ import {
   type LocalStore,
   type LocalTx,
   openLocalStore,
-  purgeLocal,
   type PurgeTarget,
-  reconcilePurges,
   type StoreName,
   type TxOptions,
 } from './index';
-import { PURGED_DOCS_RETENTION_MS } from './purge';
+import { PURGED_DOCS_RETENTION_MS, purgeLocal, reconcilePurges } from './purge';
 import type { PurgedDocsMetaMap, PurgedDocWatermark } from './types';
 
 /**

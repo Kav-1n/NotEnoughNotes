@@ -1,6 +1,7 @@
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
-import { showToast } from '@/app/status'; // B4
+import { showToast } from '@/app/status';
+import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';
 import {
   BALLPOINT_ID,
@@ -17,16 +18,23 @@ import {
   createShapeTool,
   createToolsExtension,
 } from '@/engine/tools';
+import { install as installImages } from '@/features/images';
 import { installTemplatesEditor } from '@/features/templates'; // B4
 import { openExport } from '@/features/export/boot'; // B7
 import { installPdfEditor } from '@/features/pdf'; // B7
 import { install as installText } from '@/features/text';
+import { t } from '@/ui/strings'; // B12
+import { registerHudAction } from './hud/hudAction'; // B12
+import { HudOverlay } from './hud/HudOverlay'; // B12
+import { registerTextHandleOwners } from './hud/textHandleOwner'; // B12
+import { ImagesOverlayFill } from './images/fills';
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
 import { installPdfE2eHooks, PDF_OVERLAY_ORDER, PdfOverlayFill } from './pdf'; // B7
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 import { RadialOverlay, ToolsUiOverlay } from './tools';
+import { LASER_ID, PresentOverlay, createLaserTool } from './present';
 
 function installEditorFeatures(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -114,10 +122,45 @@ function installEditorFeatures(services: AppServices): () => void {
   );
   // endregion B5
   // region B12
+  cleanups.push(
+    services.strokeFilters.register(
+      SCRIBBLE_FILTER_ID,
+      createScribbleFilter({
+        enabled: () => services.prefs.accessor.get('gestures')['scribbleErase.enabled'],
+        label: () => t('editor.scribbleEraseLabel'),
+      }),
+    ),
+    registerSlotFill('editor.overlay', { id: 'b12.hud', Component: HudOverlay }),
+    registerHudAction(services.actions, services.device),
+    registerTextHandleOwners(services.extensions, services.keymap),
+  );
   // endregion B12
   // region B3x
   // endregion B3x
   // region B6
+  cleanups.push(
+    installImages({
+      items: services.items,
+      extensions: services.extensions,
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      model: services.model,
+      scheduler: services.scheduler,
+      clock: services.clock,
+      bridge: services.bridge,
+      onImportError: (filename) => {
+        showToast({
+          key: 'state.importError',
+          params: { filename },
+          tone: 'danger',
+          icon: 'triangle-exclamation-point',
+        });
+      },
+      // requestBlob: createLateRequestBlob(() => services.sync) — wired by whichever of B6 and B11w merges second.
+    }),
+    registerSlotFill('editor.overlay', { id: 'b6.imagesOverlay', Component: ImagesOverlayFill }),
+  );
   // endregion B6
   // region B7
   cleanups.push(
@@ -145,6 +188,12 @@ function installEditorFeatures(services: AppServices): () => void {
   // endregion B8
   // region B10
   // endregion B10
+  // region B14p
+  cleanups.push(services.tools.register(LASER_ID, createLaserTool));
+  cleanups.push(
+    registerSlotFill('editor.overlay', { id: 'b14p.present', Component: PresentOverlay }),
+  );
+  // endregion B14p
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();
   };
