@@ -18,7 +18,7 @@ interface BrowserGlobals {
     querySelector(sel: string): { click(): void } | null;
     getAnimations(): readonly { readonly constructor?: { readonly name?: string } }[];
     createElement(tag: string): {
-      style: Record<string, string>;
+      style: { color: string; fontSize: string };
       remove(): void;
     };
     body: {
@@ -68,7 +68,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
       if (!root) return null;
       const resolveTokenColor = (varName: string): string => {
         const probe = g.document.createElement('div');
-        probe.style['color'] = `var(${varName})`;
+        probe.style.color = `var(${varName})`;
         g.document.body.appendChild(probe);
         const val = g.getComputedStyle(probe).color;
         probe.remove();
@@ -76,7 +76,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
       };
       const resolveTokenSize = (varName: string): string => {
         const probe = g.document.createElement('div');
-        probe.style['fontSize'] = `var(${varName})`;
+        probe.style.fontSize = `var(${varName})`;
         g.document.body.appendChild(probe);
         const val = g.getComputedStyle(probe).fontSize;
         probe.remove();

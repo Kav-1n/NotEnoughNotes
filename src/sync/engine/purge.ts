@@ -8,7 +8,7 @@ import {
   type PageEntry,
   SYSTEM_ORIGIN,
 } from '@/model';
-import { type ReconciledVoidMarker, reconcilePurges } from '@/storage';
+import { type ReconciledVoidMarker, reconcilePurges } from '@/storage/purge';
 import type { DriveFile } from '../drive/client';
 import { NotFoundError } from '../drive/errors';
 import { type DriveQuery, Q } from '../drive/query';

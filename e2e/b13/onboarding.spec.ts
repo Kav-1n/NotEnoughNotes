@@ -80,7 +80,7 @@ interface DomProbeGlobals {
   document: {
     documentElement: unknown;
     querySelector(sel: string): unknown;
-    createElement(tag: string): { style: Record<string, string>; remove(): void };
+    createElement(tag: string): { style: { color: string }; remove(): void };
     body: { appendChild(el: unknown): void };
   };
   getComputedStyle(el: unknown): {
@@ -233,7 +233,7 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
     const doneRowCheck = await page.evaluate(() => {
       const g = globalThis as unknown as DomProbeGlobals;
       const probe = g.document.createElement('div');
-      probe.style['color'] = 'var(--status-success)';
+      probe.style.color = 'var(--status-success)';
       g.document.body.appendChild(probe);
       const expected = g.getComputedStyle(probe).color;
       probe.remove();

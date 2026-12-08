@@ -31,7 +31,7 @@ import {
   type ContextMenuItem,
 } from '@/ui/overlays';
 import { Button, IconButton, SearchField, TagChip } from '@/ui/primitives';
-import { SafetyBanner } from '@/ui/status';
+import { SafetyBanner } from '@/ui/status/SafetyBanner';
 import { t } from '@/ui/strings';
 import { formatNumber } from '@/ui/strings/format';
 import { sidebarModeFor, useLargeText, useWidthClass } from '../layout';
@@ -98,6 +98,7 @@ export {
   registerThumbnailProvider,
 } from './extensions';
 export { registerNotebookProblemSource, type NotebookProblemSource } from './problems';
+export { restoreTrashedNotebook } from './restore';
 export { registerLibrarySearchProvider } from './search';
 export { registerLibraryTemplates } from './templates';
 

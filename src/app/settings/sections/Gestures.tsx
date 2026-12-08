@@ -46,12 +46,18 @@ export default function GesturesSection(): JSX.Element | null {
 
   // Ruling 16: create and destroy the session inside the effect so <StrictMode> never runs on a destroyed session.
   useEffect(() => {
+    let cancelled = false;
     const next = createTestPadSession({
       services,
       install: installTestPadTools,
     });
-    setSession(next);
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setSession(next);
+      }
+    });
     return () => {
+      cancelled = true;
       void next.destroy();
     };
   }, [services]);

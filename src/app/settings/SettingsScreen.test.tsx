@@ -163,7 +163,8 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
 
   it('Ruling 15: Escape runs Done unless defaultPrevented or an overlay is open', async () => {
     const handle = await createTestServices();
-    const router = makeFakeRouter({ kind: 'settings', section: 'general' });
+    const backSpy = vi.fn();
+    const router = { ...makeFakeRouter({ kind: 'settings', section: 'general' }), back: backSpy };
     try {
       render(
         <ServicesProvider services={handle.services as never}>
@@ -174,22 +175,22 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
       // Overlay open -> Escape does not close Settings
       const pop = registerOverlay({
         id: 'test-dialog',
-        kind: 'dialog',
         onClose: () => undefined,
+        returnFocusTo: null,
       });
       fireEvent.keyDown(window, { key: 'Escape' });
-      expect(router.back).not.toHaveBeenCalled();
+      expect(backSpy).not.toHaveBeenCalled();
       pop();
 
       // defaultPrevented -> Escape does not close Settings
       const ev = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
       ev.preventDefault();
       window.dispatchEvent(ev);
-      expect(router.back).not.toHaveBeenCalled();
+      expect(backSpy).not.toHaveBeenCalled();
 
       // Normal Escape closes Settings
       fireEvent.keyDown(window, { key: 'Escape' });
-      expect(router.back).toHaveBeenCalledTimes(1);
+      expect(backSpy).toHaveBeenCalledTimes(1);
     } finally {
       await handle.dispose();
     }
@@ -454,9 +455,9 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
       fireEvent.click(screen.getByTestId('test-pad-undo'));
       fireEvent.click(screen.getByTestId('test-pad-clear'));
 
-      fakePad.resetSpy.mockImplementationOnce(async () => {
+      fakePad.resetSpy.mockImplementationOnce(() => {
         handle.services.prefs.accessor.reset('gestures');
-        await handle.services.device.reset(palmSlider.key);
+        void handle.services.device.reset(palmSlider.key);
       });
       await act(async () => {
         fireEvent.click(screen.getByTestId('test-pad-reset'));

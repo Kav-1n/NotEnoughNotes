@@ -14,7 +14,7 @@ import {
   SHAPE_ID,
 } from '@/engine/tools';
 import { encodeStroke, INK_ALGORITHM_VERSION, SHAPE_KIND, TOOL } from '@/ink';
-import { notebookDocId, pageDocId, pageOf } from '@/model';
+import { notebookDocId, pageDocId, pageOf, SEED_ORIGIN } from '@/model';
 import { WELCOME_NOTEBOOK_ID } from '@/model/seed';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createTestServices } from '@/test/services';
@@ -336,7 +336,7 @@ describe('[ONB-1] WelcomeOverlay detectors, pinch rules, parity buttons, and pan
           x: new Float64Array([120, 180]),
           y: new Float64Array([300, 310]),
           t: new Float64Array([0, 30]),
-          pressure: new Float32Array([0.5, 0.7]),
+          pressure: new Float64Array([0.5, 0.7]),
         },
       });
       act(() => {
@@ -453,7 +453,7 @@ describe('[ONB-1] WelcomeOverlay detectors, pinch rules, parity buttons, and pan
       notebookId: WELCOME_NOTEBOOK_ID,
       pageIds: WELCOME_PAGE_IDS,
       model: handle.services.model,
-      origin: 'remote',
+      origin: SEED_ORIGIN,
       openDoc: (id) => {
         const d = docMap.get(id);
         if (!d) throw new Error(`missing doc ${id}`);
@@ -511,7 +511,6 @@ describe('[ONB-1] WelcomeOverlay detectors, pinch rules, parity buttons, and pan
       strokeFilters: handle.services.strokeFilters,
       extensions: handle.services.extensions,
       announce: () => undefined,
-      measure: () => ({ width: 1000, height: 800, left: 0, top: 0, dpr: 1 }),
     });
 
     const navigate = vi.fn();

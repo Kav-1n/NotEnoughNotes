@@ -358,10 +358,12 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
         expect(titleItem?.kind).toBe('text');
         expect(bylineItem?.kind).toBe('text');
         if (titleItem?.kind === 'text' && bylineItem?.kind === 'text') {
-          expect(titleItem.style.size).toBe(22);
-          expect(titleItem.style.color).toBe('#191820');
-          expect(bylineItem.style.size).toBeLessThan(titleItem.style.size);
-          expect(bylineItem.style.color).toBe('#565169');
+          const titleStyle = (titleItem as { style: { size: number; color: string } }).style;
+          const bylineStyle = (bylineItem as { style: { size: number; color: string } }).style;
+          expect(titleStyle.size).toBe(22);
+          expect(titleStyle.color).toBe('#191820');
+          expect(bylineStyle.size).toBeLessThan(titleStyle.size);
+          expect(bylineStyle.color).toBe('#565169');
         }
       } finally {
         handle.services.docStore.release(pageDocId(WELCOME_PAGE_IDS[0]));
@@ -390,8 +392,14 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
         expect(op.local).toBe(true);
         expect(op.userEdit).toBe(true);
       }
-      const unpushed = ops.filter((op) => op.local && !op.pushed);
-      expect(unpushed.length).toBeGreaterThanOrEqual(copyOps.length);
+      const syncRecs = await handle.services.store.tx(['sync'], 'readonly', async (tx) =>
+        tx.objectStore('sync').getAll(),
+      );
+      const uploadedByDoc = new Map(syncRecs.map((rec) => [rec.docId, rec.uploadedOpId]));
+      const unpushed = copyOps.filter(
+        (op) => op.local && (op.id ?? 0) > (uploadedByDoc.get(op.docId) ?? 0),
+      );
+      expect(unpushed.length).toBe(copyOps.length);
     } finally {
       await handle.dispose();
     }

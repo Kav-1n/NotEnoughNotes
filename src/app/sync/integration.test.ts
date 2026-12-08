@@ -6,15 +6,9 @@ import { resetStatusStore } from '@/app/status';
 import { sha256Hex } from '@/lib/sha256';
 import { isTrashed, notebookDocId, notebookOf, pageDocId, pageOf, type DocId } from '@/model';
 import { createFakeBridge, type FakeBridge } from '@/platform/testing';
-import type * as StorageModule from '@/storage';
-import {
-  BLOB_TOUCHED_GRACE_MS,
-  BLOB_UNREF_RETENTION_MS,
-  loadDevice,
-  openLocalStore,
-  type DocsMessage,
-  type LocalStore,
-} from '@/storage';
+import { loadDevice, openLocalStore, type DocsMessage, type LocalStore } from '@/storage';
+import { BLOB_TOUCHED_GRACE_MS, BLOB_UNREF_RETENTION_MS } from '@/storage/blobGc';
+import type * as PurgeModule from '@/storage/purge';
 import type { AuthAccount, SyncEngine, SyncHandle } from '@/sync';
 import { AUTH_META_KEY, type WebTokenAuth } from '@/sync/auth';
 import { IDLE_FOR_MS } from '@/sync/auth/renewal';
@@ -64,8 +58,8 @@ installUnhandledRejectionGuard();
 /** Every local purge sweep (`reconcilePurges`) any device runs, and the recovered title its caller passes. */
 const sweeps = vi.hoisted(() => ({ stores: [] as unknown[], titles: [] as string[] }));
 
-vi.mock('@/storage', async (importOriginal) => {
-  const actual = await importOriginal<typeof StorageModule>();
+vi.mock('@/storage/purge', async (importOriginal) => {
+  const actual = await importOriginal<typeof PurgeModule>();
   return {
     ...actual,
     reconcilePurges: (...args: Parameters<typeof actual.reconcilePurges>) => {

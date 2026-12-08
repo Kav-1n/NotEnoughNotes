@@ -8,7 +8,7 @@ import {
   pageOf,
   type LibraryAccessor,
 } from '@/model';
-import { purgeLocal } from '@/storage';
+import { purgeLocal } from '@/storage/purge';
 import { createCanCollect } from '@/sync';
 import { createSeededIds } from '@/sync/testing/prng';
 import {

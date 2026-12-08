@@ -1,21 +1,22 @@
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';
 import { editorStrings } from '@/ui/strings/editor';
 import { en } from '@/ui/strings/en';
 import { onboardingStrings } from '../onboarding/strings';
 import { settingsStrings } from './strings';
 
-const REPO_ROOT = resolve(import.meta.dirname, '../../..');
+const fs = getNodeFs();
+const path = getNodePath();
+const REPO_ROOT = getRepoRoot();
 
 function checkSrcComments(relPath: string, expectedKeys: readonly string[]): string[] {
-  const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+  const src = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
   const lines = src.split('\n');
   const missing: string[] = [];
   for (const key of expectedKeys) {
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const keyRe = new RegExp(`['"]${escaped}['"]\\s*:`);
-    const idx = lines.findIndex((line) => keyRe.test(line));
+    const idx = lines.findIndex((line: string) => keyRe.test(line));
     if (idx === -1) {
       missing.push(`${relPath}: key "${key}" not found in source`);
       continue;

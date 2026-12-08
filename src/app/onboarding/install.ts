@@ -1,6 +1,8 @@
 import { createElement, lazy, Suspense, useEffect, useState, type JSX } from 'react';
 import { isTransientToolId } from '@/engine/tools/toolsState';
 import { WELCOME_NOTEBOOK_ID } from '@/model/seed';
+// Tips use editor-catalogue strings (`tip.*`), so this lazy chunk registers the editor catalogue.
+import '@/ui/strings/registerEditor';
 import { registerTipDispatcher } from '../editor/hud/fingerDrawTip';
 import type { Router } from '../router';
 import type { AppServices } from '../services';

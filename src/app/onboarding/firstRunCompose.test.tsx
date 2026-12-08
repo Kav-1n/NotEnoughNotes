@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeBridge } from '@/platform/testing';
-import { loadDevice, openLocalStore } from '@/storage';
+import { loadDevice, openLocalStore, type DocsMessage } from '@/storage';
+import type { DeviceBroadcastMessage } from '../services/device';
 import { createFakeClock, createIsolatedIdb, createManualFrames, createMemoryBroadcastHub } from '@/test/data';
 import { createBootLoadDeviceOptions } from '../services/boot';
 import { resetScreens } from '../router';
@@ -50,8 +51,8 @@ describe('[ONB-1] Ruling 10: compose() first-run and onboarding install hooks', 
       bridge: createFakeBridge(),
       clock,
       frames: createManualFrames(),
-      broadcast: createMemoryBroadcastHub().connect(),
-      deviceBroadcast: createMemoryBroadcastHub().connect(),
+      broadcast: createMemoryBroadcastHub<DocsMessage>().connect(),
+      deviceBroadcast: createMemoryBroadcastHub<DeviceBroadcastMessage>().connect(),
       win: window,
     });
 
@@ -94,8 +95,8 @@ describe('[ONB-1] Ruling 10: compose() first-run and onboarding install hooks', 
       bridge: createFakeBridge(),
       clock,
       frames: createManualFrames(),
-      broadcast: createMemoryBroadcastHub().connect(),
-      deviceBroadcast: createMemoryBroadcastHub().connect(),
+      broadcast: createMemoryBroadcastHub<DocsMessage>().connect(),
+      deviceBroadcast: createMemoryBroadcastHub<DeviceBroadcastMessage>().connect(),
       win: window,
     });
 

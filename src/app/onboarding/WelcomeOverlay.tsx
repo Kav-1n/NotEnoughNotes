@@ -6,6 +6,8 @@ import { announce } from '@/ui/a11y';
 import { Icon } from '@/ui/icons';
 import { Button } from '@/ui/primitives';
 import { t } from '@/ui/strings';
+// Welcome exercises use editor-catalogue strings (`onboarding.*`) and icons.
+import '@/ui/strings/registerEditor';
 import type { Router } from '../router';
 import { useServices } from '../services';
 import type { SlotMap } from '../slots';
@@ -236,8 +238,7 @@ export function WelcomeOverlay({
         ) {
           const hasPressure =
             stroke.pressureMode === 'measured' &&
-            stroke.samples.pressure !== undefined &&
-            stroke.samples.pressure.some((p) => p > 0);
+            stroke.samples.pressure?.some((p) => p > 0) === true;
           if (hasPressure) {
             setPressureSeen(true);
           }

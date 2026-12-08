@@ -22,7 +22,7 @@ import { ContextMenu, Dialog } from '@/ui/overlays';
 import { Button, IconButton, SegmentedControl, Switch, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { TOOL_CLUSTER_SLOTS } from '../toolbarOrder';
-import type { PuckCornerSetting } from '@/app/services/device';
+type PuckCornerSetting = 'auto' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
 import styles from '../ui/ToolsUi.module.css';
 
 const TOOL_SLOT_LABELS = {

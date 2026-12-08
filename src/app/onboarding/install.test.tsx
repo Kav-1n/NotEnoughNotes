@@ -65,7 +65,6 @@ async function mountRealEngine(handle: Awaited<ReturnType<typeof createTestServi
     strokeFilters: handle.services.strokeFilters,
     extensions: handle.services.extensions,
     announce: () => undefined,
-    measure: () => ({ width: 1000, height: 800, left: 0, top: 0, dpr: 1 }),
   });
   await engine.mount();
   return engine;
@@ -180,7 +179,7 @@ describe('[ONB-2] installOnboarding tip wiring (Ruling 6), Sync link (Ruling 14)
       // Ruling 14: syncSettingsLink works before SettingsScreen ever mounts
       const openSync = syncSettingsLink.get();
       expect(openSync).not.toBeNull();
-      openSync?.();
+      await openSync?.();
       expect(navigate).toHaveBeenCalledWith({ kind: 'settings', section: 'sync' });
 
       // Ruling 17: keydown from an editable <input> is ignored
