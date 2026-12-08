@@ -581,6 +581,7 @@ describe('B3-fix ToolsUiOverlay & RadialOverlay (rulings 4, 6, 8)', () => {
         itemEnv: () => null,
         edit: () => null,
         excludeFromTiles: () => () => undefined,
+        hold: () => ({ ready: Promise.resolve(null), release: () => undefined }),
         subscribe: () => () => undefined,
       },
       prefs: handle.services.prefs.accessor,

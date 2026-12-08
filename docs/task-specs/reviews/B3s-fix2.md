@@ -65,6 +65,8 @@ Paths: each half's allowed paths, the exceptions B3s already holds and the named
      `src/ui/overlays` and `src/ui/strings`; `npm run build:e2e`; single-spec runs of `e2e/b3s-anatomy.spec.ts` and
      `e2e/b3s-selection-fix.spec.ts` on chromium-landscape. No full CI and no WebKit: part B runs them.
    - Library JS (`check-bundle` "Initial JS") does not grow: the selection UI is in the editor chunk.
+     *Amended 2026-12-08, coordinator:* part A's +242 B, all from the Popover named exception, is accepted (option
+     a in `docs/notes/B3s-ui.md`); part B reports stage 6 against `a2d9329` (194943 B).
    - A section "Final round (B3s-fix2)" in `docs/notes/B3s-ui.md` maps rulings 1 to 5 to commits and tests. Commit
      on `Kav-1n/b3s-ui`; no push. Report with `worker_done`.
 8. **Part B now: the canvas focus target and `inkColor`** (open issues 1 and 4).

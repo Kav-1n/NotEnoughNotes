@@ -307,6 +307,141 @@ export function goldenStrokes(): GoldenStroke[] {
   return out;
 }
 
+/** The `goldenStrokes()` shapes (S-curve measured, simulated, dot) for one tool and width. */
+function goldenShapes(tool: ToolCode, label: string, width: number): GoldenStroke[] {
+  const n = 24;
+  const idx = Array.from({ length: n }, (_, i) => i);
+  const x = idx.map((i) => 10 + 6 * i);
+  const y = idx.map((i) => 50 + 20 * Math.sin(i / 4));
+  const t = idx.map((i) => 8 * i);
+  return [
+    {
+      name: `${label} measured`,
+      stroke: makeStroke({
+        tool,
+        style: { width, stabiliser: 30 },
+        x,
+        y,
+        t,
+        pressure: idx.map((i) => 0.3 + (0.6 * i) / (n - 1)),
+        altitude: idx.map(() => 0.9),
+        azimuth: idx.map((i) => Math.PI / 4 + 0.02 * i),
+        twist: idx.map((i) => 0.1 * i),
+      }),
+    },
+    {
+      name: `${label} simulated`,
+      stroke: makeStroke({ tool, style: { width }, x, y, t, pressureMode: 'simulated' }),
+    },
+    {
+      name: `${label} dot`,
+      stroke: makeStroke({ tool, style: { width }, x: [40], y: [40], pressure: [0.7] }),
+    },
+  ];
+}
+
+/**
+ * The fixed pencil (tool 5) strokes whose outlines `src/test/ink/pencilGolden.ts` locks (B1p):
+ * the `goldenStrokes()` shapes at width 6, then a 40-sample handwriting loop at width 3 as each
+ * device stores it (measured pressure rising 0.1 → 1 without tilt; a USB-C Pencil, which
+ * reports tilt but zero pressure, so the builder stores simulated pressure; a finger, simulated
+ * and without angles; a strong tilt at altitude 0.3), and a three-sample tap at width 8.
+ */
+export function pencilGoldenStrokes(): GoldenStroke[] {
+  const out = goldenShapes(5, 'pencil', 6);
+  const n = 40;
+  const idx = Array.from({ length: n }, (_, i) => i);
+  const x = idx.map((i) => 20 + 2.5 * i + 5 * Math.cos(i * 0.35));
+  const y = idx.map((i) => 60 + 7 * Math.sin(i * 0.35));
+  const t = idx.map((i) => 4 * i);
+  const base = { tool: 5 as const, style: { width: 3 }, x, y, t };
+  out.push(
+    {
+      name: 'pencil measured pressure',
+      stroke: makeStroke({ ...base, pressure: idx.map((i) => 0.1 + (0.9 * i) / (n - 1)) }),
+    },
+    {
+      name: 'pencil USB-C zero pressure',
+      stroke: makeStroke({
+        ...base,
+        pressureMode: 'simulated',
+        altitude: idx.map(() => 0.8),
+        azimuth: idx.map(() => 2.2),
+      }),
+    },
+    { name: 'pencil finger', stroke: makeStroke({ ...base, pressureMode: 'simulated' }) },
+    {
+      name: 'pencil strong tilt',
+      stroke: makeStroke({
+        ...base,
+        pressure: idx.map(() => 0.5),
+        altitude: idx.map(() => 0.3),
+        azimuth: idx.map((i) => 1 + 0.01 * i),
+      }),
+    },
+    {
+      name: 'pencil tap',
+      stroke: makeStroke({
+        tool: 5,
+        style: { width: 8 },
+        x: [60, 60, 60],
+        y: [60, 60, 60],
+        pressure: [0.4, 0.6, 0.5],
+        altitude: [1, 1, 1],
+        azimuth: [0.5, 0.5, 0.5],
+      }),
+    },
+  );
+  return out;
+}
+
+/**
+ * The fixed tape (tool 6) strokes whose outlines `src/test/ink/tapeGolden.ts` locks (B1p): the
+ * `goldenStrokes()` shapes at width 12 and a straight 3-sample strip at width 24.
+ */
+export function tapeGoldenStrokes(): GoldenStroke[] {
+  const out = goldenShapes(6, 'tape', 12);
+  out.push({
+    name: 'tape strip',
+    stroke: makeStroke({
+      tool: 6,
+      style: { width: 24, color: '#9373D14D' },
+      x: [20, 90, 160],
+      y: [200, 201, 203],
+      pressure: [0.2, 1, 0.6],
+    }),
+  });
+  return out;
+}
+
+/**
+ * The dense pencil fixture (B1p spec item 12): a 300 × 300 pt square shaded with 8 pt pencil
+ * strokes at 50 % overlap. 74 horizontal strokes with spines 4 pt apart (y = 4 … 296), each from
+ * x = 4 to x = 296 so the round caps reach the square's edges, sampled every 2 pt at 4 ms
+ * (500 pt/s) with constant measured `pressure` (default 0.3, light shading) and a shading
+ * tilt (altitude π/4, azimuth π/2).
+ */
+export function pencilShadingFixture(pressure = 0.3): StrokeData[] {
+  const out: StrokeData[] = [];
+  const n = 147;
+  const idx = Array.from({ length: n }, (_, i) => i);
+  for (let row = 1; row <= 74; row++) {
+    out.push(
+      makeStroke({
+        tool: 5,
+        style: { width: 8 },
+        x: idx.map((i) => 4 + 2 * i),
+        y: idx.map(() => 4 * row),
+        t: idx.map((i) => 4 * i),
+        pressure: idx.map(() => pressure),
+        altitude: idx.map(() => Math.PI / 4),
+        azimuth: idx.map(() => Math.PI / 2),
+      }),
+    );
+  }
+  return out;
+}
+
 /** Max |a − b| over two equal-length arrays (Infinity on a length mismatch). */
 export function maxAbsDiff(a: ArrayLike<number>, b: ArrayLike<number>): number {
   if (a.length !== b.length) return Infinity;

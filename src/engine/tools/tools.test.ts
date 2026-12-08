@@ -241,6 +241,10 @@ async function createRig(
       };
     },
     excludeFromTiles: () => () => undefined,
+    hold: (id: string) => ({
+      ready: Promise.resolve(id === 'p1' ? page : null),
+      release: () => undefined,
+    }),
     subscribe: () => () => undefined,
   };
 

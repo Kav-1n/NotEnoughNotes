@@ -7,6 +7,7 @@
 import type {
   Outline,
   PointerReading,
+  ShapeFit,
   PointerType,
   StrokeData,
   StrokeStyle,
@@ -205,6 +206,14 @@ export interface PageAt {
   readonly at: Point;
 }
 
+/** A counted claim that keeps one page's document open until released (B3s-fix ruling 1). */
+export interface PageHold {
+  /** The accessor once the page is open and attached to history; `null` for an unknown page, a failed open or after destroy. */
+  readonly ready: Promise<PageAccessor | null>;
+  /** Idempotent; the last release of a page outside the wanted window closes it. */
+  release(): void;
+}
+
 export interface PagesApi {
   /** Live pages in order. */
   list(): readonly PageRecord[];
@@ -238,6 +247,11 @@ export interface PagesApi {
    * id (seam added 2026-12-07 for B8's ink replay). Thumbnails and `renderPageToCanvas` are not affected.
    */
   excludeFromTiles(pageId: string, ids: readonly string[]): Unsubscribe;
+  /**
+   * Keeps a page's document open and attached to history until the hold is released, wherever the visible window
+   * is (seam added 2026-12-08 for B3s's Move to page). Counted per page; never scrolls.
+   */
+  hold(pageId: string): PageHold;
   subscribe(cb: () => void): Unsubscribe;
 }
 
@@ -341,17 +355,63 @@ export interface ToolSettingsApi {
   // endregion B3
 }
 
-export interface SelectionSnapshot {
+/** What a caller hands to `SelectionApi.set` (the page and the ids); B3s derives the rest. */
+export interface SelectionInput {
   readonly empty: boolean;
   readonly pageId: string | null;
   readonly strokeIds: readonly string[];
   readonly itemIds: readonly string[];
 }
 
+/** The live matrix (page pt) of a drag in progress, a rotation badge, and the lifted bitmap of the page once ready. */
+export interface SelectionPreview {
+  readonly matrix: Matrix;
+  /** Rotation in degrees while the rotate handle is dragged, else `null`. */
+  readonly angleDeg: number | null;
+  /** Object URL of the page-sized PNG of the selection (`PagesApi.page` pt at `scale` px per pt); `null` until ready. */
+  readonly image: string | null;
+  readonly pageSize: { readonly w: number; readonly h: number };
+}
+
+/** A shape being edited by a vertex drag: the draft fit and the dashed snap guide (page pt), when snapped. */
+export interface ShapeDraft {
+  readonly fit: ShapeFit;
+  readonly guide: readonly [Point, Point] | null;
+}
+
+/** The `selection` topic snapshot (B3s item 1). Reference-stable between changes. */
+export interface SelectionSnapshot extends SelectionInput {
+  /** Union of the selected strokes' and items' page-pt bounds; `null` when empty. */
+  readonly bounds: Rect | null;
+  /** Item kinds in the selection (`'ink'` is not listed; see `hasInk`). */
+  readonly kinds: readonly string[];
+  readonly hasInk: boolean;
+  /** Any selected stroke is a pen stroke (not a highlighter or tape). */
+  readonly hasPen: boolean;
+  /** Ink is selected and every selected stroke is a highlighter. */
+  readonly highlighterOnly: boolean;
+  /** Width in pt of the first selected pen stroke, else `null`. */
+  readonly penWidth: number | null;
+  /**
+   * The `#rrggbb` colour shared by every stroke `selection.recolor` would change (the pen strokes when any pen
+   * stroke is selected, else the highlighter strokes); `null` when they differ or there are none.
+   */
+  readonly inkColor: string | null;
+  /** The snapped shape of a single selected shape stroke (vertex handles), else `null`. */
+  readonly shape: ShapeFit | null;
+  readonly phase: 'idle' | 'lasso' | 'transform' | 'shape' | 'moveHere';
+  /** Live transform preview while a handle or the box is dragged; `null` otherwise. */
+  readonly preview: SelectionPreview | null;
+  /** Live vertex-edit draft while a shape node is dragged; `null` otherwise. */
+  readonly shapeDraft: ShapeDraft | null;
+  /** Any lasso filter is off. */
+  readonly filtersActive: boolean;
+}
+
 /** Typed stub until B3s's `installSelection` supplies one (always empty). */
 export interface SelectionApi {
   get(): SelectionSnapshot;
-  set(selection: SelectionSnapshot): void;
+  set(selection: SelectionInput): void;
   clear(): void;
   /** Serialisable value stored in history meta. */
   toMeta(): unknown;
@@ -530,6 +590,8 @@ export interface EngineStrings {
   applyPreset(n: number): string;
   // endregion B3
   // region B3s
+  /** Selection strings; optional so fixtures need not supply them (B3s falls back to English defaults). */
+  readonly selection?: SelectionStrings;
   // endregion B3s
   // region B5
   // endregion B5
@@ -575,6 +637,17 @@ export interface DeviceSettings {
   setToolsState?(value: ToolsState): void;
   // endregion B3
   // region B3s
+  /** Lasso filters (B3s item 14); optional so fixtures need not supply them (all on). */
+  readonly lassoFilters?: {
+    readonly handwriting: boolean;
+    readonly typedText: boolean;
+    readonly images: boolean;
+  };
+  setLassoFilters?(filters: {
+    readonly handwriting: boolean;
+    readonly typedText: boolean;
+    readonly images: boolean;
+  }): void;
   // endregion B3s
   // region B3x
   // endregion B3x
@@ -755,6 +828,8 @@ export type ExportItem =
   | { readonly kind: 'text'; readonly frame: Frame; readonly runs: readonly MeasuredTextRun[] };
 
 export interface ExportEnv {
+  /** The page being exported (B5 reads a text item's fragment from it). */
+  readonly page: PageAccessor;
   readBlob(sha256: string): Promise<Blob>;
   fontBytes(face: string, weight: number, style: 'normal' | 'italic'): Promise<ArrayBuffer>;
 }
@@ -824,3 +899,39 @@ export interface EngineDeps {
   announce(message: string): void;
   readonly initial?: { readonly pageId?: string; readonly camera?: CameraState };
 }
+
+// region B3s
+/** Engine-side selection strings (B3s item 17); lives here so this file imports only siblings. */
+export interface SelectionStrings {
+  readonly selectionCleared: string;
+  readonly contextMenuLabel: string;
+  readonly pasteSkipped: string;
+  readonly pasteFailed: string;
+  readonly nothingToPaste: string;
+  readonly moveHerePrompt: string;
+  readonly cutLabel: string;
+  readonly copyLabel: string;
+  readonly pasteLabel: string;
+  readonly duplicateLabel: string;
+  readonly deleteLabel: string;
+  readonly selectAllLabel: string;
+  readonly cancelLabel: string;
+  readonly clearLabel: string;
+  readonly nudgeLabel: string;
+  readonly lassoLabel: string;
+  readonly recolorLabel: string;
+  readonly reweightLabel: string;
+  readonly moveHereLabel: string;
+  readonly moveToPageLabel: string;
+  readonly rotateLeftLabel: string;
+  readonly rotateRightLabel: string;
+  readonly sizeLabel: string;
+  readonly contextMenuAction: string;
+  readonly editShapeLabel: string;
+  readonly shapeEditFailed: string;
+  /** Title of the tap-select action. */
+  readonly selectLabel: string;
+  /** Announced when a tap arms a shape node (WCAG 2.5.7). */
+  readonly vertexPrompt: string;
+}
+// endregion B3s

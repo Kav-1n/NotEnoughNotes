@@ -1,19 +1,15 @@
 /**
- * Selection install stub (B1b item 1, S1). **Owner: B3s**, who replaces this file whole.
- *
- * `createEngine` calls `installSelection` once per engine. `null` means not installed: the engine keeps its empty
- * `SelectionApi` stub and no pointer interceptor.
+ * Selection install (B3s). `createEngine` calls `installSelection` once per engine. It owns the selection state,
+ * the pointer interceptor (lasso claims), the engine actions, and the `lasso` tool factory's shared controller.
  */
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { Unsubscribe } from '@/lib/pure/geometry';
 import type { Hlc, ModelContext, NotebookHistory } from '@/model';
 import type { ActionRegistry } from '../actions/types';
-import type { InstallStatus } from '../tools';
 import type {
   CameraApi,
   EngineStrings,
-  EngineToolRegistry,
   EngineTopic,
   HistoryMeta,
   HitTestApi,
@@ -22,7 +18,21 @@ import type {
   PagesApi,
   PointerInterceptor,
   SelectionApi,
+  ToolPointer,
+  EngineToolRegistry,
 } from '../types';
+import { createInterceptor } from './claims';
+import { createSelectionState } from './state';
+import { selectAtPoint } from './tap';
+
+export { selectionExtension } from './extension';
+export { lassoToolFactory } from './lasso';
+export { transformMeasureFixture } from './transform';
+
+/** The slice of the install status the selection reads. */
+interface InstallStatus {
+  readonly readOnly: () => boolean;
+}
 
 export interface SelectionEnv {
   readonly tools: EngineToolRegistry;
@@ -56,6 +66,42 @@ export interface SelectionInstall {
   destroy(): void;
 }
 
-export function installSelection(_env: SelectionEnv): SelectionInstall | null {
-  return null;
+/** The engine's entry. `| null` keeps the stub contract (`null` = not installed) that the core tests mock. */
+export function installSelection(env: SelectionEnv): SelectionInstall | null {
+  return createSelection(env);
+}
+
+export function createSelection(env: SelectionEnv): SelectionInstall {
+  const ctrl = createSelectionState({
+    pages: env.pages,
+    items: env.items,
+    onChange: () => {
+      env.actions.changed();
+    },
+  });
+  const onTap = (p: ToolPointer): void => {
+    selectAtPoint(env, ctrl, { pageId: p.pageId, at: p.at }, p.pointerType, {
+      screen: 'editor',
+      source: p.pointerType === 'pen' ? 'pencil' : 'gesture',
+      point: p.client,
+    });
+  };
+  const offInterceptor = env.setPointerInterceptor(createInterceptor({ env, ctrl, onTap }));
+  ctrl.bindEnv(env);
+  // Page edits (undo, redo, remote) can remove selected ids or move bounds: keep the snapshot true.
+  const offPages = env.pages.subscribe(() => {
+    ctrl.refresh();
+  });
+  const offHistory = env.history.subscribe(() => {
+    ctrl.refresh();
+  });
+  return {
+    selection: ctrl.api,
+    destroy() {
+      offInterceptor();
+      offPages();
+      offHistory();
+      ctrl.destroy();
+    },
+  };
 }

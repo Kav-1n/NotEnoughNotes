@@ -974,8 +974,9 @@ export function shapeVertices(f: ShapeFit, spacing: number = SHAPE_CONFIG.sample
  * 0, and the raw tool, style, `createdAt`, audio and `algorithmVersion`; `shape` is the fit.
  * Every sample position goes through `clampPosition` (a no-op for an in-range fit; it absorbs
  * trigonometric rounding at ±`MAX_ABS_POSITION`), so the result always encodes. Returns
- * `null` for a fit that fails `isValidShape` or whose perimeter is not finite; the caller
- * then keeps the raw (or previous) stroke.
+ * `null` for a fit that fails `isValidShape`, whose perimeter is not finite, or whose raw
+ * duration (last `t` minus first) is not finite; the caller then keeps the raw (or previous)
+ * stroke.
  */
 export function shapeSamples(f: ShapeFit, raw: StrokeData): StrokeData | null {
   if (!isValidShape(f)) {
@@ -1027,11 +1028,16 @@ export function shapeSamples(f: ShapeFit, raw: StrokeData): StrokeData | null {
   const n = xs.length;
   const rt = raw.samples.t;
   const duration = Math.max(0, (rt[rt.length - 1] ?? 0) - (rt[0] ?? 0));
+  if (!Number.isFinite(duration)) {
+    // A synthetic raw stroke whose time span overflows (B1a review R2-2); real strokes start
+    // at t = 0 and stay far below this.
+    return null;
+  }
   const t = new Float64Array(n);
   let acc = 0;
   for (let i = 1; i < n; i++) {
     acc += Math.hypot(at(xs, i) - at(xs, i - 1), at(ys, i) - at(ys, i - 1));
-    t[i] = perimeter > 0 ? Math.min(duration, (duration * acc) / perimeter) : 0;
+    t[i] = perimeter > 0 ? Math.min(duration, (acc / perimeter) * duration) : 0;
   }
   const ep = median(Array.from(strokeSpine(raw).pressure));
   return {

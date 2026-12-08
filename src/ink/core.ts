@@ -44,6 +44,14 @@ import {
 import { HALF_PI, dequantPressure, quantPressure } from './quant';
 import { snapPos } from './quant';
 import {
+  createGrain,
+  dotGrain,
+  renderGrain,
+  reserveGrain,
+  settleGrain,
+  type PencilGrain,
+} from './pencil';
+import {
   MIN_DT_MS,
   createStabilizerState,
   stabilizerParams,
@@ -105,6 +113,12 @@ export interface CoreConfig {
   readonly hasAngles: boolean;
   /** Record per-sample spine values (for `strokeSpine`). */
   readonly trackSamples: boolean;
+  /**
+   * False leaves a pencil core without its grain: it keeps the same spine but renders no
+   * holes. `spineCore` (read by `strokeSpine`, and so by `strokeBounds`) passes false, because
+   * the grain never changes the centreline and its hole work would be thrown away. Default true.
+   */
+  readonly grain?: boolean;
 }
 
 /** Mutable core state. Treat as opaque outside `core.ts` and the builder. */
@@ -133,6 +147,8 @@ export interface InkCore {
   kvx: Float64Array;
   kvy: Float64Array;
   kep: Float64Array;
+  /** Altitude per kept point (radians; π/2 for samples without angle planes). */
+  kalt: Float64Array;
   knx: Float64Array;
   kny: Float64Array;
   sx: Float64Array;
@@ -143,6 +159,11 @@ export interface InkCore {
   readonly bufs: SideBuffers;
   committedK: number;
   commitsEnabled: boolean;
+  /**
+   * The pencil's grain state (`pencil.ts`); null for every other tool, for `grain: false`, and
+   * for a pencil wider than `PENCIL_GRAIN_MAX_WIDTH_PT` (a solid body, `createGrain`).
+   */
+  readonly grain: PencilGrain | null;
 }
 
 /** The tail window of a pen: max(end noise, end taper), in pt along the stroke. */
@@ -180,6 +201,7 @@ export function createCore(cfg: CoreConfig): InkCore {
     kvx: new Float64Array(KEPT_INITIAL),
     kvy: new Float64Array(KEPT_INITIAL),
     kep: new Float64Array(KEPT_INITIAL),
+    kalt: new Float64Array(KEPT_INITIAL),
     knx: new Float64Array(KEPT_INITIAL),
     kny: new Float64Array(KEPT_INITIAL),
     sx: new Float64Array(cap),
@@ -190,6 +212,16 @@ export function createCore(cfg: CoreConfig): InkCore {
     bufs: createSideBuffers(),
     committedK: 0,
     commitsEnabled: true,
+    grain:
+      cfg.tool === TOOL.pencil && cfg.grain !== false
+        ? createGrain(
+            cfg.width,
+            profile.smoothing,
+            CAP_TABLES.arcCos,
+            CAP_TABLES.arcSin,
+            KEPT_INITIAL,
+          )
+        : null,
   };
 }
 
@@ -209,8 +241,12 @@ function reserveKept(core: InkCore): void {
   core.kvx = grow(core.kvx);
   core.kvy = grow(core.kvy);
   core.kep = grow(core.kep);
+  core.kalt = grow(core.kalt);
   core.knx = grow(core.knx);
   core.kny = grow(core.kny);
+  if (core.grain !== null) {
+    reserveGrain(core.grain, core.kx.length);
+  }
 }
 
 function reserveTracked(core: InkCore): void {
@@ -300,6 +336,8 @@ export function coreAdd(
   }
 
   const [nx, ny] = nibVector(core, dt, altitude, azimuth, twist);
+  // B1a Issue 3 rule: samples without angle planes are upright.
+  const alt = core.cfg.hasAngles ? altitude : HALF_PI;
   core.lastT = t;
   core.lastRawX = x;
   core.lastRawY = y;
@@ -307,6 +345,7 @@ export function coreAdd(
   const K = core.K;
   if (K > 0 && fx === core.kx[K - 1] && fy === core.ky[K - 1]) {
     core.kep[K - 1] = ep;
+    core.kalt[K - 1] = alt;
     core.knx[K - 1] = nx;
     core.kny[K - 1] = ny;
   } else {
@@ -314,6 +353,7 @@ export function coreAdd(
     core.kx[K] = fx;
     core.ky[K] = fy;
     core.kep[K] = ep;
+    core.kalt[K] = alt;
     core.knx[K] = nx;
     core.kny[K] = ny;
     if (K === 0) {
@@ -351,10 +391,12 @@ export function pointRadius(core: InkCore, k: number): number {
   const { tool, width } = core.cfg;
   const nx = core.knx[k] ?? 1;
   const ny = core.kny[k] ?? 0;
+  const p = core.kep[k] ?? 0;
+  const alt = core.kalt[k] ?? HALF_PI;
   if (core.K === 1) {
-    return Math.max(MIN_RADIUS, penHalfWidth(tool, width, core.kep[k] ?? 0, -ny, nx, nx, ny));
+    return Math.max(MIN_RADIUS, penHalfWidth(tool, width, p, -ny, nx, nx, ny, alt));
   }
-  return penHalfWidth(tool, width, core.kep[k] ?? 0, core.kvx[k] ?? 1, core.kvy[k] ?? 0, nx, ny);
+  return penHalfWidth(tool, width, p, core.kvx[k] ?? 1, core.kvy[k] ?? 0, nx, ny, alt);
 }
 
 /**
@@ -404,6 +446,7 @@ function stepPoint(core: InkCore, cur: OutlineCursor, k: number, isLast: boolean
       core.kvy[k] ?? 0,
       core.knx[k] ?? 1,
       core.kny[k] ?? 0,
+      core.kalt[k] ?? HALF_PI,
     );
     radius += sigma * (tap - radius);
     if (taperStart > 0 || taperEnd > 0) {
@@ -433,11 +476,16 @@ function stepPoint(core: InkCore, cur: OutlineCursor, k: number, isLast: boolean
     Math.min(profile.endNoise, total),
     core.minDistance,
   );
+  if (core.grain !== null) {
+    core.grain.kl[k] = cur.leftLen;
+    core.grain.kr[k] = cur.rightLen;
+  }
 }
 
 /**
  * Steps every kept point that is now final into the committed cursor. Nothing is final while
- * the stroke is shorter than the pen's short range.
+ * the stroke is shorter than the pen's short range. A pencil then settles the grain of every
+ * segment whose local polygon is final (`settleGrain`).
  */
 export function coreCommit(core: InkCore): void {
   const total = core.krun[core.K - 1] ?? 0;
@@ -451,6 +499,9 @@ export function coreCommit(core: InkCore): void {
   while (core.committedK + 1 < core.K && total - (core.krun[core.committedK] ?? 0) >= core.window) {
     stepPoint(core, core.cursor, core.committedK, false);
     core.committedK++;
+  }
+  if (core.grain !== null) {
+    settleGrain(core.grain, core, core.bufs.left, core.bufs.right, core.committedK, core.window);
   }
 }
 
@@ -467,6 +518,10 @@ export interface CoreRender {
   readonly left: number;
   readonly right: number;
   readonly endCap: number;
+  /** Pencil grain hole quads (4 vertices, 8 numbers each; empty for other tools). */
+  readonly holes: Float64Array;
+  /** How many leading hole quads are settled (never change as the stroke grows). */
+  readonly finalHoles: number;
 }
 
 const EMPTY_POINTS = new Float64Array(0);
@@ -512,15 +567,37 @@ function dotRender(core: InkCore): CoreRender {
     core.cfg.tool === TOOL.highlighter
       ? chiselDot(core, 0)
       : drawDot(CAP_TABLES, core.kx[0] ?? 0, core.ky[0] ?? 0, dotRadius(core));
-  return { points, full: true, committedLeft: 0, committedRight: 0, left: 0, right: 0, endCap: 0 };
+  const grain = core.grain === null ? NO_GRAIN : dotGrain(core.grain, core, dotRadius(core));
+  return {
+    points,
+    full: true,
+    committedLeft: 0,
+    committedRight: 0,
+    left: 0,
+    right: 0,
+    endCap: 0,
+    holes: grain.holes,
+    finalHoles: grain.finalHoles,
+  };
 }
+
+const NO_GRAIN = Object.freeze({ holes: EMPTY_POINTS, finalHoles: 0 });
 
 function dotRadius(core: InkCore): number {
   const nx = core.knx[0] ?? 1;
   const ny = core.kny[0] ?? 0;
   return Math.max(
     MIN_RADIUS,
-    penHalfWidth(core.cfg.tool, core.cfg.width, core.kep[0] ?? 0, -ny, nx, nx, ny),
+    penHalfWidth(
+      core.cfg.tool,
+      core.cfg.width,
+      core.kep[0] ?? 0,
+      -ny,
+      nx,
+      nx,
+      ny,
+      core.kalt[0] ?? HALF_PI,
+    ),
   );
 }
 
@@ -546,6 +623,7 @@ function twoPointView(core: InkCore): InkCore {
   const kvx = new Float64Array(n);
   const kvy = new Float64Array(n);
   const kep = new Float64Array(n);
+  const kalt = new Float64Array(n);
   const knx = new Float64Array(n);
   const kny = new Float64Array(n);
   const x0 = core.kx[0] ?? 0;
@@ -565,6 +643,7 @@ function twoPointView(core: InkCore): InkCore {
     kvy[i] = core.kvy[1] ?? 0;
     kep[i] = i === last ? p1 : p0 + (p1 - p0) * f;
     const end = i * 2 < last ? 0 : 1;
+    kalt[i] = core.kalt[end] ?? HALF_PI;
     knx[i] = core.knx[end] ?? 1;
     kny[i] = core.kny[end] ?? 0;
   }
@@ -577,6 +656,7 @@ function twoPointView(core: InkCore): InkCore {
     kvx,
     kvy,
     kep,
+    kalt,
     knx,
     kny,
     cursor: createCursor(),
@@ -608,6 +688,8 @@ function renderKept(core: InkCore): CoreRender {
       left: 0,
       right: 0,
       endCap: 0,
+      holes: EMPTY_POINTS,
+      finalHoles: 0,
     };
   }
   if (K === 1) {
@@ -644,6 +726,20 @@ function renderKept(core: InkCore): CoreRender {
   }
   const committedLeft = core.cursor.leftLen;
   const committedRight = core.cursor.rightLen;
+  const grain =
+    core.grain === null
+      ? NO_GRAIN
+      : renderGrain(
+          core.grain,
+          core,
+          core.bufs.left,
+          core.bufs.right,
+          points,
+          cur.leftLen,
+          endCap,
+          cur.rightLen,
+          core.window,
+        );
   return {
     points,
     // Two committed vertices per side keep every changed curve off the start cap.
@@ -653,6 +749,8 @@ function renderKept(core: InkCore): CoreRender {
     left: cur.leftLen,
     right: cur.rightLen,
     endCap,
+    holes: grain.holes,
+    finalHoles: grain.finalHoles,
   };
 }
 
@@ -831,6 +929,7 @@ export interface CoreSnapshot {
   readonly nibSy: number;
   readonly K: number;
   readonly lastEp: number;
+  readonly lastAlt: number;
   readonly lastNx: number;
   readonly lastNy: number;
   readonly cursor: OutlineCursor;
@@ -852,6 +951,7 @@ export function coreSnapshot(core: InkCore): CoreSnapshot {
     nibSy: core.nibSy,
     K: core.K,
     lastEp: core.kep[last] ?? 0,
+    lastAlt: core.kalt[last] ?? HALF_PI,
     lastNx: core.knx[last] ?? 0,
     lastNy: core.kny[last] ?? 0,
     cursor: { ...core.cursor },
@@ -873,6 +973,7 @@ export function coreRestore(core: InkCore, s: CoreSnapshot): void {
   core.K = s.K;
   if (s.K > 0) {
     core.kep[s.K - 1] = s.lastEp;
+    core.kalt[s.K - 1] = s.lastAlt;
     core.knx[s.K - 1] = s.lastNx;
     core.kny[s.K - 1] = s.lastNy;
   }
