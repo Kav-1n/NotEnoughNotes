@@ -150,6 +150,40 @@
   z-index: 1;
 }
 
+/* R2: elevated surface chip behind the "…" glyph so it keeps >= 3:1 contrast over dense ink (WCAG 1.4.11)
+   while keeping the 44x44 pt IconButton hit target intact. */
+.menuCorner::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-pill);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+}
+
+.menuCorner > button {
+  position: relative;
+  z-index: 1;
+}
+
+/* R1: while a card drag is active, let dragover/drop pass through the popover backdrop and compact sheet scrim
+   to the canvas viewport, while the popover/sheet itself stays interactive so dropping back on it cancels. */
+:global(html[data-elements-dragging='true']) [aria-hidden='true']:has(+ .popover),
+:global(html[data-elements-dragging='true']) :has(> [data-sheet-detent] [data-testid='elements-body']) {
+  pointer-events: none;
+}
+
+:global(html[data-elements-dragging='true']) .popover,
+:global(html[data-elements-dragging='true']) [data-sheet-detent] {
+  pointer-events: auto;
+}
+
 .renameInput {
   flex: 1 1 auto;
   min-inline-size: 0;

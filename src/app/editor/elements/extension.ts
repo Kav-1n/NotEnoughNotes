@@ -20,6 +20,8 @@ import {
   closeElementsPopover,
   getElementsUiState,
   openElementsPopover,
+  registerSaveToastDismiss,
+  setElementsDraggingId,
   setLastStampSpot,
   type ElementColorMode,
 } from './store';
@@ -273,19 +275,18 @@ export function createElementsExtension(
               openElementsPopover({ renamingId: created.id });
             },
           };
-          if (extracted.skippedNonInk) {
-            showElementsToast({
-              key: 'elements.savedSkippedNonInkNotice',
-              params: { name: created.name },
-              action: renameAction,
-            });
-          } else {
-            showElementsToast({
-              key: 'elements.savedAnnounce',
-              params: { name: created.name },
-              action: renameAction,
-            });
-          }
+          const dismiss = extracted.skippedNonInk
+            ? showElementsToast({
+                key: 'elements.savedSkippedNonInkNotice',
+                params: { name: created.name },
+                action: renameAction,
+              })
+            : showElementsToast({
+                key: 'elements.savedAnnounce',
+                params: { name: created.name },
+                action: renameAction,
+              });
+          registerSaveToastDismiss(created.id, dismiss);
         } catch (err) {
           if (err instanceof ElementLimitError) {
             showElementsToast({
@@ -317,29 +318,39 @@ export function createElementsExtension(
     }),
   );
 
-  // Issue 5: accept dragged Element cards on the canvas overlay; cancelled drags never stamp.
-  const overlayEl = ctx.overlay.element;
+  // R1 (capture phase on viewport, matching images): accept dragged Element cards over the canvas
+  // `.world`; cancelled drags or drops back on the popover never reach the viewport and never stamp.
+  const dropTarget = ctx.overlay.element.parentElement ?? ctx.overlay.element;
+  const isElementDrag = (dt: DataTransfer | null): boolean =>
+    Boolean(dt?.types.includes(ELEMENT_DRAG_MIME)) || getElementsUiState().draggingId !== null;
   const onDragOver = (ev: DragEvent): void => {
-    if (ev.dataTransfer?.types.includes(ELEMENT_DRAG_MIME)) {
-      ev.preventDefault();
+    if (!isElementDrag(ev.dataTransfer) || isNotebookReadOnly() || isLibReadOnly()) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.dataTransfer !== null) {
       ev.dataTransfer.dropEffect = 'copy';
     }
   };
   const onDrop = (ev: DragEvent): void => {
-    const elementId = ev.dataTransfer?.getData(ELEMENT_DRAG_MIME);
+    const elementId =
+      ev.dataTransfer?.getData(ELEMENT_DRAG_MIME) || getElementsUiState().draggingId || '';
     if (!elementId) return;
     ev.preventDefault();
-    const ok = stampElement({ elementId, point: { x: ev.clientX, y: ev.clientY } });
+    ev.stopPropagation();
+    setElementsDraggingId(null);
+    const dropPt = { x: ev.clientX, y: ev.clientY };
+    if (ctx.pages.pageAt(dropPt) === null) return;
+    const ok = stampElement({ elementId, point: dropPt });
     closeElementsPopover();
     if (!ok) {
       showElementsToast({ key: 'elements.stampFailedNotice', tone: 'neutral' });
     }
   };
-  overlayEl.addEventListener('dragover', onDragOver);
-  overlayEl.addEventListener('drop', onDrop);
+  dropTarget.addEventListener('dragover', onDragOver, true);
+  dropTarget.addEventListener('drop', onDrop, true);
   unsubs.push(() => {
-    overlayEl.removeEventListener('dragover', onDragOver);
-    overlayEl.removeEventListener('drop', onDrop);
+    dropTarget.removeEventListener('dragover', onDragOver, true);
+    dropTarget.removeEventListener('drop', onDrop, true);
   });
 
   unsubs.push(

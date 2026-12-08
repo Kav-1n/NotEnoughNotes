@@ -65,6 +65,7 @@ interface MockEngineEnv {
   readonly setSelectionSpy: ReturnType<typeof vi.fn>;
   readonly editCalls: string[];
   readonly editPages: string[];
+  readonly worldEl: HTMLDivElement;
 }
 
 function createMockEngineEnv(services: AppServices): MockEngineEnv {
@@ -157,7 +158,11 @@ function createMockEngineEnv(services: AppServices): MockEngineEnv {
   const editCalls: string[] = [];
   const editPages: string[] = [];
   const setSelectionSpy = vi.fn();
+  const viewportEl = document.createElement('div');
+  const worldEl = document.createElement('div');
   const overlayEl = document.createElement('div');
+  overlayEl.style.pointerEvents = 'none';
+  viewportEl.append(worldEl, overlayEl);
   let overlayRect = { left: 0, top: 0, width: 0, height: 0 };
   overlayEl.getBoundingClientRect = () => ({
     left: overlayRect.left,
@@ -273,6 +278,7 @@ function createMockEngineEnv(services: AppServices): MockEngineEnv {
     setSelectionSpy,
     editCalls,
     editPages,
+    worldEl,
   };
 }
 
@@ -458,10 +464,39 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     const isRoSpy = vi.spyOn(services.model, 'isReadOnly');
     const ctx = { screen: 'editor', source: 'toolbar' } as const;
 
-    // 1. lib read-only: Save and Stamp disabled
+    // 1. lib read-only: Save and Stamp actions disabled, AND popover Rename/Move/Delete/Save disabled (N2)
     isRoSpy.mockImplementation((docId) => docId === 'lib');
     expect(services.actions.get('selection.saveAsElement')?.enabled(ctx)).toBe(false);
     expect(services.actions.get('elements.stamp')?.enabled(ctx)).toBe(false);
+
+    act(() => {
+      openElementsPopover();
+    });
+    const { unmount } = render(
+      <ServicesProvider services={services}>
+        <OverlayHost />
+        <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+      </ServicesProvider>,
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Save selection' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Options for RO Test' }));
+    expect(screen.queryByRole('menuitem', { name: 'Stamp' })).toBeNull();
+    expect(
+      (screen.getByRole('menuitem', { name: 'Rename…' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('menuitem', { name: 'Move earlier' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('menuitem', { name: 'Move later' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('menuitem', { name: 'Delete' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    unmount();
+    closeElementsPopover();
 
     // 2. target page read-only while notebook & lib writable: Stamp disabled
     isRoSpy.mockImplementation((docId) => docId === 'pg:p1');
@@ -600,6 +635,75 @@ describe('b3e.elements extension & actions (INK-10)', () => {
     expect(env.editCalls).toHaveLength(0);
     expect(getActiveToast()?.message).toBe('Could not stamp element on this page.');
     expect(el.id).toBeTruthy();
+
+    ext.destroy();
+  });
+
+  it('stamps on capture-phase viewport drop targeting .world (sibling of .overlay) (R1)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    const el = services.library.accessor.elements.create({
+      name: 'DropMe',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    env.setPageAt((pt) => ({ pageId: 'p2', at: { x: pt.x, y: pt.y } }));
+
+    // Dispatch dragover + drop on worldEl (sibling of overlayEl inside viewportEl)
+    const dt = {
+      types: ['application/x-nen-element'],
+      dropEffect: 'none',
+      getData: (mime: string) => (mime === 'application/x-nen-element' ? el.id : ''),
+    };
+    const overEv = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(overEv, 'dataTransfer', { value: dt });
+    env.worldEl.dispatchEvent(overEv);
+    expect(overEv.defaultPrevented).toBe(true);
+
+    const dropEv = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEv, 'dataTransfer', { value: dt });
+    Object.defineProperty(dropEv, 'clientX', { value: 320 });
+    Object.defineProperty(dropEv, 'clientY', { value: 280 });
+    env.worldEl.dispatchEvent(dropEv);
+
+    expect(env.editPages).toEqual(['p2']);
+    expect(env.page2.strokeIds()).toHaveLength(1);
+
+    ext.destroy();
+  });
+
+  it('dismisses the element save toast when that element is deleted so Delete Undo shows immediately (N1)', async () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    const sId = services.ids.newId();
+    env.page.setStroke(sId, makeStroke());
+    env.setSelection({
+      empty: false,
+      pageId: 'p1',
+      strokeIds: [sId],
+      itemIds: [],
+      hasInk: true,
+    });
+
+    await services.actions.invoke('selection.saveAsElement', {
+      screen: 'editor',
+      source: 'toolbar',
+    });
+    expect(getActiveToast()?.action?.label).toBe('Rename');
+
+    act(() => {
+      openElementsPopover();
+    });
+    render(
+      <ServicesProvider services={services}>
+        <OverlayHost />
+        <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+      </ServicesProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Element 1' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    // Save toast was dismissed, so Delete's Undo toast is immediately active (not queued behind Save)
+    expect(getActiveToast()?.action?.label).toBe('Undo');
+    expect(getActiveToast()?.message).toContain('Deleted "Element 1"');
 
     ext.destroy();
   });

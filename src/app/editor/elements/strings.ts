@@ -8,10 +8,11 @@ import {
 import type { ToastTone } from '@/ui/overlays';
 
 /**
- * Lazy-chunk strings for the Elements popover and sheet (B3e, P1 catalogue rules).
+ * Elements-only string catalogue (B3e, P1 catalogue rules).
  *
- * Registered via `registerStrings()` when the lazy Elements UI chunk loads, so these keys cost
- * nothing in the library entry or eager editor chunk.
+ * Registered via `registerStrings()` when the editor Elements module loads (`extension.ts` imports
+ * this file statically, so these keys ship in the editor chunk — never in the library entry — while
+ * keeping the global `StringKey` union lean).
  */
 export const elementsStrings = {
   // src: docs/task-specs/B3e.md §10

@@ -34,7 +34,9 @@ import { ELEMENT_DRAG_MIME } from './extension';
 import styles from './ElementsPopover.module.css';
 import {
   closeElementsPopover,
+  dismissSaveToast,
   setElementsColorMode,
+  setElementsDraggingId,
   setElementsRenamingId,
   useElementsUiState,
   type ElementColorMode,
@@ -200,6 +202,20 @@ export function ElementsPopover({
     };
   }, [ui.open, ui.renamingId]);
 
+  // R1: while dragging a card, mark the document root so the popover backdrop / sheet scrim lets
+  // pointer/drag events pass through to the canvas viewport while keeping the drag source mounted.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (ui.draggingId !== null) {
+      document.documentElement.setAttribute('data-elements-dragging', 'true');
+    } else {
+      document.documentElement.removeAttribute('data-elements-dragging');
+    }
+    return () => {
+      document.documentElement.removeAttribute('data-elements-dragging');
+    };
+  }, [ui.draggingId]);
+
   if (!ui.open) {
     return null;
   }
@@ -311,6 +327,8 @@ export function ElementsPopover({
       strokes: el.strokes.map((s) => new Uint8Array(s)),
     };
     services.library.accessor.elements.delete(el.id);
+    // N1: dismiss any queued "Saved … / Rename" toast for this deleted element so Undo shows promptly.
+    dismissSaveToast(el.id);
     // Nit 14: Undo toast restores the exact record (same id, order, strokes, createdAt).
     showElementsToast({
       key: 'elements.deletedAnnounce',
@@ -330,6 +348,14 @@ export function ElementsPopover({
     if (stampReadOnly) return;
     event.dataTransfer.setData(ELEMENT_DRAG_MIME, el.id);
     event.dataTransfer.effectAllowed = 'copy';
+    // Defer backdrop pass-through to the next frame so the browser starts the drag on the card first.
+    requestAnimationFrame(() => {
+      setElementsDraggingId(el.id);
+    });
+  };
+
+  const handleCardDragEnd = (): void => {
+    setElementsDraggingId(null);
   };
 
   const openMenuEl =
@@ -472,6 +498,7 @@ export function ElementsPopover({
                     onDragStart={(ev) => {
                       handleCardDragStart(el, ev);
                     }}
+                    onDragEnd={handleCardDragEnd}
                     onClick={() => {
                       if (!isRenaming) {
                         handleStamp(el.id);

@@ -18,6 +18,8 @@ export interface ElementsUiState {
   readonly stampPoint: Point | null;
   /** Element ID whose inline rename input should focus on open (E3 toast Rename action). */
   readonly renamingId: string | null;
+  /** Element ID currently being dragged from the picker onto the canvas (R1). */
+  readonly draggingId: string | null;
   /** Session-only stamp colour mode (E3: no device key, defaults to `'original'`). */
   readonly colorMode: ElementColorMode;
   /** Tracks consecutive stamps at the same spot for +16 pt cascade offset. */
@@ -29,9 +31,24 @@ const INITIAL_STATE: ElementsUiState = {
   anchorPoint: null,
   stampPoint: null,
   renamingId: null,
+  draggingId: null,
   colorMode: 'original',
   lastStampSpot: null,
 };
+
+const saveToastDismissers = new Map<string, () => void>();
+
+export function registerSaveToastDismiss(elementId: string, dismiss: () => void): void {
+  saveToastDismissers.set(elementId, dismiss);
+}
+
+export function dismissSaveToast(elementId: string): void {
+  const dismiss = saveToastDismissers.get(elementId);
+  if (dismiss !== undefined) {
+    saveToastDismissers.delete(elementId);
+    dismiss();
+  }
+}
 
 let state: ElementsUiState = INITIAL_STATE;
 const listeners = new Set<() => void>();
@@ -73,7 +90,12 @@ export function openElementsPopover(opts?: {
 }
 
 export function closeElementsPopover(): void {
-  if (!state.open && state.renamingId === null && state.stampPoint === null) {
+  if (
+    !state.open &&
+    state.renamingId === null &&
+    state.stampPoint === null &&
+    state.draggingId === null
+  ) {
     return;
   }
   state = {
@@ -82,7 +104,16 @@ export function closeElementsPopover(): void {
     anchorPoint: null,
     stampPoint: null,
     renamingId: null,
+    draggingId: null,
   };
+  emit();
+}
+
+export function setElementsDraggingId(draggingId: string | null): void {
+  if (state.draggingId === draggingId) {
+    return;
+  }
+  state = { ...state, draggingId };
   emit();
 }
 
@@ -107,6 +138,7 @@ export function setLastStampSpot(lastStampSpot: StampSpot | null): void {
 }
 
 export function resetElementsUiState(): void {
+  saveToastDismissers.clear();
   state = INITIAL_STATE;
   emit();
 }
