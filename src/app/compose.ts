@@ -36,6 +36,10 @@ import { resetSlots } from './slots';
 import { resetStatusStore, resetToasts, statusStore } from './status';
 import { composeSyncLazily } from './sync/lazy'; // B11w
 import { bindThemeToDocument, themeStore } from './theme';
+import { WELCOME_NOTEBOOK_ID } from '@/model/seed'; // B13
+import { isE2eFirstRunSkipped, shouldAutoOpenWelcome } from './onboarding/firstRun'; // B13
+import { installOnboarding } from './onboarding/install'; // B13
+import { hydrateTheme, persistTheme } from './settings/themePersistence'; // B13
 import { LibraryCoverThumbnailFill } from './editor/pages'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
@@ -197,6 +201,8 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   cleanups.push(startLayoutObserver(win));
   cleanups.push(startVisualViewportSync(win));
   // region B13 theme
+  hydrateTheme(services.device, themeStore);
+  cleanups.push(persistTheme(services.device, themeStore));
   // endregion B13 theme
   cleanups.push(bindThemeToDocument(win.document));
 
@@ -218,6 +224,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   cleanups.push(syncComposition.bindPushOnHide()); // B11w: push on hide, its own line beside B2w's hidden flush
   cleanups.push(() => void syncComposition.dispose()); // B11w: stop, close the channel, dispose the handle
   // region B13 onboarding
+  cleanups.push(installOnboarding(services, win));
   // endregion B13 onboarding
   // B9
   cleanups.push(
@@ -241,6 +248,12 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     }),
   );
   // region B13 screen
+  cleanups.push(
+    registerScreen('settings', {
+      load: () => import('@/app/settings'),
+      skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToContent' },
+    }),
+  );
   // endregion B13 screen
 
   // E2E-only UI-kit gallery screen registration (dead-code eliminated from production `dist/`).
@@ -254,6 +267,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   }
 
   // Step 8 [U1]: build router from registered screens and start it (after boot step 2 completeAuthRedirect)
+  const startHash = win.location.hash; // B13: capture before router.start() normalizes '' -> '#/'
   const router = createRouter(win, { allowGallery });
   router.setFolderParentLookup((id) => {
     const folders = services.library.accessor.folders.list();
@@ -268,6 +282,17 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   ) {
     router.navigate({ kind: 'library' }, { replace: true });
     announce(t('editor.notFound'));
+  } else if (
+    shouldAutoOpenWelcome({
+      firstRun: device.firstRun,
+      startHash,
+      initialRoute,
+      library: services.library.accessor,
+      device: services.device,
+      skipFirstRun: isE2eFirstRunSkipped(),
+    })
+  ) {
+    router.navigate({ kind: 'editor', notebookId: WELCOME_NOTEBOOK_ID }, { replace: true }); // B13
   }
   servicesRuntime.bindRouter(router); // B2w
   cleanups.push(() => {

@@ -137,6 +137,15 @@ export interface TestDeviceSettingValueMap {
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state
+  readonly 'appearance.theme': 'system' | 'light' | 'dark';
+  readonly 'appearance.reduceTransparency': boolean;
+  readonly 'settings.lastSection':
+    'general' | 'pencil' | 'gestures' | 'toolbar' | 'sync' | 'recognition' | 'help' | 'about';
+  readonly 'tips.enabled': boolean;
+  readonly 'tips.shown': readonly string[];
+  readonly 'onboarding.progress': readonly string[];
+  readonly 'onboarding.completed': boolean;
+  readonly 'onboarding.welcomeCopies': readonly string[];
   // endregion B13
   // region B14
   readonly 'pwa.installDismissed': boolean;
@@ -480,6 +489,38 @@ const TEST_DEVICE_RULES: {
   // region B10
   // endregion B10
   // region B13
+  'appearance.theme': testEnumRule(['system', 'light', 'dark'] as const, 'system'),
+  'appearance.reduceTransparency': testBoolRule(false),
+  'settings.lastSection': testEnumRule(
+    ['general', 'pencil', 'gestures', 'toolbar', 'sync', 'recognition', 'help', 'about'] as const,
+    'general',
+  ),
+  'tips.enabled': testBoolRule(true),
+  'tips.shown': {
+    defaultValue: [],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
+  'onboarding.progress': {
+    defaultValue: [],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
+  'onboarding.completed': testBoolRule(false),
+  'onboarding.welcomeCopies': {
+    defaultValue: [],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
   // endregion B13
 };
 

@@ -318,6 +318,38 @@ export const DEVICE_KEY_SPECS = {
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state
+  'appearance.theme': enumSpec(['system', 'light', 'dark'] as const, 'system'),
+  'appearance.reduceTransparency': booleanSpec(false),
+  'settings.lastSection': enumSpec(
+    ['general', 'pencil', 'gestures', 'toolbar', 'sync', 'recognition', 'help', 'about'] as const,
+    'general',
+  ),
+  'tips.enabled': booleanSpec(true),
+  'tips.shown': {
+    defaultValue: [] as readonly string[],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
+  'onboarding.progress': {
+    defaultValue: [] as readonly string[],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
+  'onboarding.completed': booleanSpec(false),
+  'onboarding.welcomeCopies': {
+    defaultValue: [] as readonly string[],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
   // endregion B13
   // region B14
   'pwa.installDismissed': booleanSpec(false),

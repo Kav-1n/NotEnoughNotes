@@ -42,10 +42,72 @@ export function applyThemeToDocument(
 }
 
 export function bindThemeToDocument(doc: Document = document): () => void {
-  const sync = (): void => {
+  const win = doc.defaultView;
+  let raf1: number | null = null;
+  let raf2: number | null = null;
+  let lastTheme: ThemePreference = themeStore.getState().theme;
+
+  const cancelSuppressionFrames = (): void => {
+    if (win && raf1 !== null) {
+      win.cancelAnimationFrame(raf1);
+      raf1 = null;
+    }
+    if (win && raf2 !== null) {
+      win.cancelAnimationFrame(raf2);
+      raf2 = null;
+    }
+  };
+
+  const suppressTransitions = (): void => {
+    const root = doc.documentElement;
+    cancelSuppressionFrames();
+    root.setAttribute('data-theme-switching', 'true');
+    if (win && typeof win.requestAnimationFrame === 'function') {
+      raf1 = win.requestAnimationFrame(() => {
+        raf1 = null;
+        raf2 = win.requestAnimationFrame(() => {
+          raf2 = null;
+          root.removeAttribute('data-theme-switching');
+        });
+      });
+    } else {
+      root.removeAttribute('data-theme-switching');
+    }
+  };
+
+  const applyCurrent = (): void => {
     const s = themeStore.getState();
     applyThemeToDocument(s.theme, s.reduceTransparency, doc);
   };
-  sync();
-  return themeStore.subscribe(sync);
+
+  applyCurrent();
+
+  const unsubStore = themeStore.subscribe((next) => {
+    if (next.theme !== lastTheme) {
+      lastTheme = next.theme;
+      suppressTransitions();
+    }
+    applyThemeToDocument(next.theme, next.reduceTransparency, doc);
+  });
+
+  const mediaQuery =
+    win && typeof win.matchMedia === 'function'
+      ? win.matchMedia('(prefers-color-scheme: dark)')
+      : null;
+
+  const onMediaChange = (): void => {
+    const s = themeStore.getState();
+    if (s.theme !== 'system') return;
+    suppressTransitions();
+    applyThemeToDocument(s.theme, s.reduceTransparency, doc);
+  };
+
+  mediaQuery?.addEventListener('change', onMediaChange);
+
+  return () => {
+    unsubStore();
+    mediaQuery?.removeEventListener('change', onMediaChange);
+    cancelSuppressionFrames();
+    doc.documentElement.removeAttribute('data-theme-switching');
+  };
 }

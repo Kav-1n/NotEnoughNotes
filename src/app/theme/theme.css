@@ -53,3 +53,11 @@ textarea,
 :root[data-pen-active='true'] [data-palm-guarded='true'] {
   pointer-events: none;
 }
+
+/* B13 (B9-fix2 rulings 5 & 9): suppress color transitions during an explicit or OS theme switch */
+:root[data-theme-switching],
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition: none !important;
+}

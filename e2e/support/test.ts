@@ -52,10 +52,16 @@ export async function waitForAppReady(page: Page): Promise<void> {
 interface NenFixtures {
   errorGuard: ErrorGuard;
   autoErrorMonitor: undefined;
+  // region B13 first run
+  firstRun: boolean;
+  // endregion B13 first run
 }
 
 export const test = base.extend<NenFixtures>({
-  errorGuard: async ({ page }, use) => {
+  // region B13 first run
+  firstRun: [false, { option: true }],
+  // endregion B13 first run
+  errorGuard: async ({ page, firstRun }, use) => {
     const allowedConsolePredicates: ((text: string) => boolean)[] = [];
     const allowedPageErrorPredicates: ((text: string) => boolean)[] = [];
     const allowedCspMatchers: (string | RegExp)[] = [];
@@ -91,6 +97,14 @@ export const test = base.extend<NenFixtures>({
         });
       });
     });
+
+    // region B13 first run
+    if (!firstRun) {
+      await page.addInitScript(() => {
+        (globalThis as unknown as { __nenSkipFirstRun?: boolean }).__nenSkipFirstRun = true;
+      });
+    }
+    // endregion B13 first run
 
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;
