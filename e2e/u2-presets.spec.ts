@@ -478,14 +478,16 @@ test('[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring 
   });
   await settleTransitions(page);
   const darkHcBorders = await page.evaluate(() => {
-    const doc = (globalThis as unknown as { document: { querySelector(s: string): unknown } })
-      .document;
-    const cs = (
-      globalThis as unknown as { getComputedStyle(el: unknown): { borderTopColor: string } }
-    ).getComputedStyle;
-    const face = doc.querySelector('[data-item-id="preset2"] [data-preset-face="true"]');
-    const well = doc.querySelector('[data-preset-kind="add"] > span');
-    return { face: cs(face).borderTopColor, well: cs(well).borderTopColor };
+    const g = globalThis as unknown as {
+      document: { querySelector(s: string): unknown };
+      getComputedStyle(el: unknown): { borderTopColor: string };
+    };
+    const face = g.document.querySelector('[data-item-id="preset2"] [data-preset-face="true"]');
+    const well = g.document.querySelector('[data-preset-kind="add"] > span');
+    return {
+      face: g.getComputedStyle(face).borderTopColor,
+      well: g.getComputedStyle(well).borderTopColor,
+    };
   });
   expect(darkHcBorders.face).toBe('rgb(245, 243, 250)');
   expect(darkHcBorders.well).toBe('rgb(245, 243, 250)');
@@ -496,20 +498,17 @@ test('[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring 
   await expect(page.locator('[data-item-id="preset1"]')).toHaveAttribute('aria-pressed', 'true');
   await settleTransitions(page);
   const lightHc = await page.evaluate(() => {
-    const doc = (globalThis as unknown as { document: { querySelector(s: string): unknown } })
-      .document;
-    const cs = (
-      globalThis as unknown as {
-        getComputedStyle(el: unknown): { borderTopWidth: string; borderTopColor: string };
-      }
-    ).getComputedStyle;
-    const sel = doc.querySelector('[data-item-id="preset1"] [data-preset-face="true"]');
-    const unsel = doc.querySelector('[data-item-id="preset2"] [data-preset-face="true"]');
+    const g = globalThis as unknown as {
+      document: { querySelector(s: string): unknown };
+      getComputedStyle(el: unknown): { borderTopWidth: string; borderTopColor: string };
+    };
+    const sel = g.document.querySelector('[data-item-id="preset1"] [data-preset-face="true"]');
+    const unsel = g.document.querySelector('[data-item-id="preset2"] [data-preset-face="true"]');
     return {
-      selWidth: cs(sel).borderTopWidth,
-      selColor: cs(sel).borderTopColor,
-      unselWidth: cs(unsel).borderTopWidth,
-      unselColor: cs(unsel).borderTopColor,
+      selWidth: g.getComputedStyle(sel).borderTopWidth,
+      selColor: g.getComputedStyle(sel).borderTopColor,
+      unselWidth: g.getComputedStyle(unsel).borderTopWidth,
+      unselColor: g.getComputedStyle(unsel).borderTopColor,
     };
   });
   expect(lightHc.selWidth).toBe('3px');

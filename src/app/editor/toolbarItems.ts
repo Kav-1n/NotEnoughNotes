@@ -90,7 +90,6 @@ export function toolbarItems(
     toolSettings,
     toolbarPrefs,
     selectionFiltersActive = false,
-    readOnly = false,
     presetFeedback = null,
   } = options;
   const ctx = { screen: 'editor', source: 'toolbar' } as const;

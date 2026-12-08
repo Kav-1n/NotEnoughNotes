@@ -7,7 +7,7 @@
  *   `HitTestApi`, and renders ToolOptionsPopover, DockPopover, Preset ContextMenu & Dialogs.
  * - `RadialOverlay` (`b3.radial`): registers `palette.radial` and renders `RadialQuickMenu`.
  */
-import { useEffect, useReducer, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useReducer, useState, type JSX } from 'react';
 import {
   DEFAULT_RADIAL_SLOTS,
   getToolsRuntime,
@@ -117,9 +117,6 @@ function focusAfterPresetRemove(removedSlotIndex: number): void {
 export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps): JSX.Element {
   const services = useServices();
   const announce = useAnnounce();
-  const viewport = useViewportSize();
-  const viewportRef = useRef(viewport);
-  viewportRef.current = viewport;
   const [, refresh] = useReducer((v: number) => v + 1, 0);
   const popover = useToolsUiStore((s) => s.popover);
   const presetMenu = useToolsUiStore((s) => s.presetMenu);
@@ -127,6 +124,48 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
   const clearConfirm = useToolsUiStore((s) => s.clearConfirm);
   const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+
+  const saveCurrentPreset = useCallback(
+    (fromBar: boolean): void => {
+      if (engine.getSnapshot('status').readOnly) return;
+      const curSnapshot = engine.getSnapshot('toolSettings');
+      const active = engine.getSnapshot('tool').activeId ?? 'ballpoint';
+      const val = buildPresetValueFromCurrent(curSnapshot, active);
+      const existingPresets = curSnapshot.presets ?? [];
+      const dock = parseToolbarPrefs(services.prefs.accessor.get('toolbar')).dock;
+      const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1024;
+      const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 768;
+      const capacity = barPresetCapacity(vw, vh, dock);
+
+      const dupIdx = findDuplicatePresetIndex(existingPresets, val);
+      if (dupIdx !== -1) {
+        const dup = existingPresets[dupIdx];
+        const n = dupIdx + 1;
+        if (dupIdx < capacity) {
+          if (dup) toolsUiStore.flashPresetFeedback(dup.id, 'highlight');
+          announce(t('toolOptions.presetDuplicateAnnounce', { n }));
+        } else {
+          showToast({ key: 'toolOptions.presetDuplicateAnnounce', params: { n } });
+        }
+        return;
+      }
+
+      const newId = services.ids.newId();
+      const newIdx = existingPresets.length;
+      const nextNum = newIdx + 1;
+      services.prefs.accessor.setPreset(newId, val);
+      if (newIdx < capacity) {
+        toolsUiStore.flashPresetFeedback(newId, 'enter');
+        announce(t('toolOptions.presetSavedAnnounce', { n: nextNum }));
+      } else {
+        showToast({ key: 'toolOptions.presetSavedAnnounce', params: { n: nextNum } });
+      }
+      if (fromBar) {
+        focusAfterPresetSave(nextNum);
+      }
+    },
+    [announce, engine, services],
+  );
 
   // Reset ephemeral Focus Mode & popovers when mounting a notebook editor.
   useEffect(() => {
@@ -212,7 +251,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
             ctx.source === 'toolbar' &&
             typeof document !== 'undefined' &&
             document.activeElement?.closest('[role="toolbar"]') !== null;
-          saveCurrentPresetRef.current(fromBar);
+          saveCurrentPreset(fromBar);
         },
       }),
     ];
@@ -221,7 +260,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
       runtime?.setClearPageConfirm(null);
       for (const cleanup of cleanups.reverse()) cleanup();
     };
-  }, [engine, services]);
+  }, [engine, saveCurrentPreset, services]);
 
   // Flush debounced tools.state on pagehide and visibilitychange to hidden (B3-fix nit 17).
   useEffect(() => {
@@ -298,54 +337,6 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
       console.error('[tools] failed to save puckCorner', err);
     });
   };
-
-  const saveCurrentPreset = (fromBar: boolean): void => {
-    if (engine.getSnapshot('status').readOnly) return;
-    const curSnapshot = engine.getSnapshot('toolSettings');
-    const active = engine.getSnapshot('tool').activeId ?? 'ballpoint';
-    const val = buildPresetValueFromCurrent(curSnapshot, active);
-    const existingPresets = curSnapshot.presets ?? [];
-    const dock = parseToolbarPrefs(services.prefs.accessor.get('toolbar')).dock;
-    const vw =
-      typeof window !== 'undefined' && window.innerWidth > 0
-        ? window.innerWidth
-        : viewportRef.current.width;
-    const vh =
-      typeof window !== 'undefined' && window.innerHeight > 0
-        ? window.innerHeight
-        : viewportRef.current.height;
-    const capacity = barPresetCapacity(vw, vh, dock);
-
-    const dupIdx = findDuplicatePresetIndex(existingPresets, val);
-    if (dupIdx !== -1) {
-      const dup = existingPresets[dupIdx];
-      const n = dupIdx + 1;
-      if (dupIdx < capacity) {
-        if (dup) toolsUiStore.flashPresetFeedback(dup.id, 'highlight');
-        announce(t('toolOptions.presetDuplicateAnnounce', { n }));
-      } else {
-        showToast({ key: 'toolOptions.presetDuplicateAnnounce', params: { n } });
-      }
-      return;
-    }
-
-    const newId = services.ids.newId();
-    const newIdx = existingPresets.length;
-    const nextNum = newIdx + 1;
-    services.prefs.accessor.setPreset(newId, val);
-    if (newIdx < capacity) {
-      toolsUiStore.flashPresetFeedback(newId, 'enter');
-      announce(t('toolOptions.presetSavedAnnounce', { n: nextNum }));
-    } else {
-      showToast({ key: 'toolOptions.presetSavedAnnounce', params: { n: nextNum } });
-    }
-    if (fromBar) {
-      focusAfterPresetSave(nextNum);
-    }
-  };
-
-  const saveCurrentPresetRef = useRef(saveCurrentPreset);
-  saveCurrentPresetRef.current = saveCurrentPreset;
 
   const handleSavePreset = (): void => {
     saveCurrentPreset(false);
