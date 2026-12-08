@@ -31,6 +31,8 @@ function NotebookEditor({
   const announce = useAnnounce();
   const host = useRef<HTMLElement>(null);
   const mounted = useRef<MountedEditor | null>(null);
+  // The first `?page=` opens the engine there; a later one in the same notebook scrolls it, so undo survives.
+  const routedPage = useRef(pageId);
   const [editor, setEditor] = useState<MountedEditor | null>(null);
   const [opening, showOpening] = useState(false);
   const [, refresh] = useReducer((value: number) => value + 1, 0);
@@ -84,7 +86,13 @@ function NotebookEditor({
     const refreshEntry = library.observe(refresh);
     const refreshHand = services.device.subscribe('handedness', refresh);
     if (isActive()) {
-      session = mountEngine({ services, notebookId, pageId, container, announce });
+      session = mountEngine({
+        services,
+        notebookId,
+        pageId: routedPage.current,
+        container,
+        announce,
+      });
       const current = session;
       mounted.current = current;
       // Tool settings change outside the action registry (B3 swaps its own in at mount): slots re-read them.
@@ -124,7 +132,28 @@ function NotebookEditor({
         console.error('[editor] failed to close notebook', error);
       });
     };
-  }, [announce, library, notebookId, pageId, router, services]);
+  }, [announce, library, notebookId, router, services]);
+
+  useEffect(() => {
+    const previous = routedPage.current;
+    routedPage.current = pageId;
+    if (pageId === undefined || pageId === previous) return;
+    const current = mounted.current;
+    if (!current) return;
+    let live = true;
+    // The layout exists only once the engine has mounted; an unknown page id scrolls nowhere.
+    void current.ready.then(
+      () => {
+        if (live && mounted.current === current) {
+          current.runtime.pages.scrollToPage(pageId, { smooth: true });
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [pageId]);
 
   const { items, more } = toolbarItems(services.actions);
   const status = editor?.engine.getSnapshot('status');

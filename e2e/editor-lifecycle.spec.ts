@@ -1,4 +1,5 @@
-import { openEditor } from './support/editor.ts';
+import { openEditor, openNotebook, strokeCount } from './support/editor.ts';
+import { drawPenStroke } from './support/pen.ts';
 import { expect, test, waitForAppReady, type Page } from './support/test.ts';
 
 interface ClientPoint {
@@ -143,6 +144,18 @@ async function penUp(page: Page, point: ClientPoint): Promise<void> {
   }, point);
 }
 
+/** The engine's current page: the one at the top of the viewport (`__nen.editor.snapshot('page')`). */
+function currentPageId(page: Page): Promise<string | null> {
+  return page.evaluate(
+    () =>
+      (
+        globalThis as unknown as {
+          __nen?: { editor?: { snapshot(topic: 'page'): { readonly pageId: string | null } } };
+        }
+      ).__nen?.editor?.snapshot('page').pageId ?? null,
+  );
+}
+
 test('[APP-1][SYNC-1] closes an editor after a notebook is trashed and releases its viewport', async ({
   page,
 }) => {
@@ -222,4 +235,43 @@ test('[SYNC-1] discards a stroke still down when another tab permanently deletes
   const after = await pageOpIds(page);
   const newest = Math.max(0, ...before);
   expect(after.filter((opId) => opId > newest)).toEqual([]);
+});
+
+test('[PAGE-1][HIST-1] a ?page= link inside the open notebook scrolls there and keeps undo', async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'chromium-landscape',
+    'Route checks run on chromium-landscape (B1b-fix ruling 13)',
+  );
+  const { notebookId, pageIds } = await openNotebook(page, 3);
+  const [first, , last] = pageIds;
+  if (first === undefined || last === undefined) throw new Error('Missing seeded pages');
+  await drawPenStroke(
+    page,
+    page.locator('.viewport'),
+    [
+      { x: 130, y: 180, pressure: 0.4 },
+      { x: 190, y: 200, pressure: 0.6 },
+      { x: 260, y: 220, pressure: 0.5 },
+    ],
+    { mode: 'synthetic' },
+  );
+  await expect.poll(() => strokeCount(page)).toBe(1);
+  const goToPage = (pageId: string) =>
+    page.evaluate(
+      (hash) => {
+        (globalThis as unknown as { location: { hash: string } }).location.hash = hash;
+      },
+      `#/n/${encodeURIComponent(notebookId)}?page=${encodeURIComponent(pageId)}`,
+    );
+  await goToPage(last);
+  await expect.poll(() => currentPageId(page)).toBe(last);
+  // The same engine is still mounted, so the stroke's undo entry survived the route change.
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await goToPage(first);
+  await expect.poll(() => currentPageId(page)).toBe(first);
+  await expect.poll(() => strokeCount(page)).toBe(0);
 });

@@ -9,7 +9,11 @@ import { resetStatusStore, statusStore } from '../status';
 
 interface FakeSession {
   engine: Engine;
-  runtime: { camera: { zoom(): number }; footer: HTMLElement };
+  runtime: {
+    camera: { zoom(): number };
+    footer: HTMLElement;
+    pages: { scrollToPage: ReturnType<typeof vi.fn> };
+  };
   ready: Promise<void>;
   close: ReturnType<typeof vi.fn>;
 }
@@ -43,7 +47,11 @@ vi.mock('./mountEngine', () => ({
           };
         },
       } as unknown as Engine,
-      runtime: { camera: { zoom: () => 1.5 }, footer: document.createElement('div') },
+      runtime: {
+        camera: { zoom: () => 1.5 },
+        footer: document.createElement('div'),
+        pages: { scrollToPage: vi.fn() },
+      },
       ready: readyResult(),
       close: vi.fn(() => closeResult()),
     };
@@ -117,6 +125,37 @@ describe('EditorScreen', () => {
     await act(() => Promise.resolve());
     expect(mountCalls).toHaveLength(1);
     expect(mountCalls[0]).toMatchObject({ notebookId: 'nb1', pageId: 'pg-7' });
+  });
+
+  it('scrolls the mounted engine on a ?page= change in the same notebook instead of remounting (B1b-fix ruling 13)', async () => {
+    let open = (): void => undefined;
+    readyResult = () =>
+      new Promise<void>((resolve) => {
+        open = resolve;
+      });
+    const view = render(screenFor('pg-1'));
+    await act(() => Promise.resolve());
+    view.rerender(screenFor('pg-2'));
+    await act(() => Promise.resolve());
+    const scroll = sessions[0]?.runtime.pages.scrollToPage;
+    // There is no layout to scroll before the engine has mounted: the change waits for it.
+    expect(scroll).not.toHaveBeenCalled();
+    await act(async () => {
+      open();
+      await Promise.resolve();
+    });
+    expect(scroll).toHaveBeenCalledWith('pg-2', { smooth: true });
+    view.rerender(screenFor());
+    await act(() => Promise.resolve());
+    view.rerender(screenFor('pg-1'));
+    await act(() => Promise.resolve());
+    expect(scroll?.mock.calls).toEqual([
+      ['pg-2', { smooth: true }],
+      ['pg-1', { smooth: true }],
+    ]);
+    expect(mountCalls).toHaveLength(1);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]?.close).not.toHaveBeenCalled();
   });
 
   it('closes the first session and mounts a second one under StrictMode, then closes on unmount', async () => {
