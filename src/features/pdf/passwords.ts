@@ -2,6 +2,7 @@
  * PDF passwords for this page session only (`S17`, B7 item 3). They live in this module's `Map` and nowhere else:
  * never IndexedDB, prefs, device keys, `derived`, sync, URLs, logs or errors. A reload or another device asks again.
  */
+import { pdfHostStore } from './hostStore';
 
 export interface PasswordRequest {
   /** File name for the dialog, or `null` for a page already in a notebook. */
@@ -40,7 +41,7 @@ export function onPasswordRemembered(listener: (blobHash: string) => void): () =
   };
 }
 
-/** Installs the dialog that asks for passwords (the PDF host). Returns the uninstall. */
+/** Replaces the dialog that asks for passwords (default: the PDF host's `PasswordDialog`). Returns the uninstall. */
 export function setPasswordPrompter(next: PasswordPrompter): () => void {
   prompter = next;
   return () => {
@@ -48,17 +49,18 @@ export function setPasswordPrompter(next: PasswordPrompter): () => void {
   };
 }
 
-/** Asks the installed prompter; `null` (no password) when there is none or the user cancels. */
+/** Asks the prompter (the PDF host unless replaced); `null` when the user cancels. */
 export async function requestPassword(request: PasswordRequest): Promise<string | null> {
-  if (prompter === null || request.signal?.aborted === true) return null;
+  if (request.signal?.aborted === true) return null;
+  const ask = prompter ?? ((next: PasswordRequest) => pdfHostStore.askPassword(next));
   try {
-    return await prompter(request);
+    return await ask(request);
   } catch {
     return null;
   }
 }
 
-/** Test helper: forgets every password and prompter. */
+/** Test helper: forgets every password and listener and restores the default prompter. */
 export function resetPasswordsForTests(): void {
   passwords.clear();
   listeners.clear();

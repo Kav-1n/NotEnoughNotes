@@ -1,9 +1,10 @@
 /**
  * State of the PDF host (`b7.pdfHost`, an `'app.overlay'` fill): the password dialog, the import progress pill and the
- * import error pill. React-free and tiny so it can sit in the library entry; the host renders nothing until it has
- * something to show.
+ * import error pill. Lives in the lazy PDF chunks; the library entry only holds the `runtime.ts` latch that tells
+ * `PdfHost` to load its UI the first time this store has something to show.
  */
 import type { PasswordRequest } from './passwords';
+import { activatePdfHost } from './runtime';
 
 export interface PdfPasswordAsk {
   readonly id: number;
@@ -52,7 +53,10 @@ export interface PdfHostStore {
 
 const EMPTY: PdfHostState = Object.freeze({ password: null, progress: null, error: null });
 
-export function createPdfHostStore(now: () => number = () => Date.now()): PdfHostStore {
+export function createPdfHostStore(
+  now: () => number = () => Date.now(),
+  onShow: () => void = () => undefined,
+): PdfHostStore {
   let state: PdfHostState = EMPTY;
   let nextId = 1;
   const listeners = new Set<() => void>();
@@ -64,6 +68,7 @@ export function createPdfHostStore(now: () => number = () => Date.now()): PdfHos
   const set = (patch: Partial<PdfHostState>): void => {
     state = { ...state, ...patch };
     if (state.password === null && state.progress === null && state.error === null) state = EMPTY;
+    else onShow();
     for (const listener of [...listeners]) listener();
   };
 
@@ -146,5 +151,5 @@ export function createPdfHostStore(now: () => number = () => Date.now()): PdfHos
   };
 }
 
-/** The app's single PDF host store (one host per app). */
-export const pdfHostStore: PdfHostStore = createPdfHostStore();
+/** The app's single PDF host store (one host per app); its first notice mounts the host UI. */
+export const pdfHostStore: PdfHostStore = createPdfHostStore(undefined, activatePdfHost);

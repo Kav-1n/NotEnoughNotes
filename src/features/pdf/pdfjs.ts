@@ -6,26 +6,21 @@ import type * as PdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { DOC_IDLE_GRACE_MS } from './constants';
 import { PdfError, toPdfError } from './errors';
+import { pdfjsConfig, setPdfjsConfig, type PdfjsConfig } from './runtime';
 
 export type Pdfjs = typeof PdfjsLib;
+export type { PdfjsConfig };
 
-export interface PdfjsConfig {
-  /** Creates pdf.js's module worker (`pdfjs-dist/build/pdf.worker.min.mjs`); set once as `workerPort`. */
-  readonly createWorker?: (() => Worker) | undefined;
-  /** Base URL of the vendored `cmaps/`, `standard_fonts/`, `wasm/` and `iccs/` folders, ending in `/`. */
-  readonly assetBase?: string | undefined;
-}
-
-let config: PdfjsConfig = {};
 let pdfjsPromise: Promise<Pdfjs> | null = null;
 let workerPortSet = false;
 
+/** Sets the worker factory and asset base (the PDF boot does this at startup through `runtime.ts`). */
 export function configurePdfjs(next: PdfjsConfig): void {
-  config = { ...config, ...next };
+  setPdfjsConfig(next);
 }
 
 function assetBase(): string {
-  return config.assetBase ?? `${import.meta.env.BASE_URL}pdfjs/`;
+  return pdfjsConfig().assetBase ?? `${import.meta.env.BASE_URL}pdfjs/`;
 }
 
 /** Loads pdf.js once and installs the worker port from `createWorker()`. */
@@ -44,7 +39,7 @@ export function getPdfjs(): Promise<Pdfjs> {
 }
 
 function installWorker(lib: Pdfjs): void {
-  const create = config.createWorker;
+  const create = pdfjsConfig().createWorker;
   if (workerPortSet || create === undefined) return;
   lib.GlobalWorkerOptions.workerPort ??= create();
   workerPortSet = true;
