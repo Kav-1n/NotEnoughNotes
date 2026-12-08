@@ -508,9 +508,15 @@ test('[INK-7] Study Tape: options shots (light/dark), draw opaque strip, tap tog
     .toBeGreaterThan(200);
   await shot(page, testInfo, 'tape-covered-light');
 
-  // Switch to Pen tool, then 1-finger tap on the strip toggles it to revealed
+  // Switch to Pen tool, wait past the palm shield's 300 ms pen-lockout window (penLockoutMs),
+  // then 1-finger tap on the strip toggles it to revealed
   await page.locator('#nen-main').focus();
   await page.keyboard.press('p');
+  await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.waitForTimeout(350);
   await fingerTap(viewport, [{ x: 270, y: 280 }]);
   await expect
     .poll(async () => (await sampleCanvasPixel(page, box.x + 270, box.y + 272))?.a ?? 255)
