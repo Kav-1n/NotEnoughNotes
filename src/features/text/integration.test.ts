@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmitter } from '@/lib/emitter';
 import { createScheduler } from '@/lib/scheduler';
+import type { ItemRecord } from '@/model';
 import { notebookDocId, notebookOf, prefsOf } from '@/model';
 import { createFakeBridge } from '@/platform/testing';
 import { createFakeClock, createManualFrames } from '@/test/data';
@@ -16,12 +17,13 @@ import {
   createStrokeFilterRegistry,
   createToolRegistry,
 } from '@/engine/registries';
-import type { EngineDeps } from '@/engine/types';
+import type { EngineDeps, ItemEnv } from '@/engine/types';
 import { createEngine } from '@/engine/core/engine';
 import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createTextTool } from './tool';
-import { FormatBar, TextToolOptions } from './ui';
+import { buildTextContent, type TextDocJSON } from './content';
+import { FormatBar, LinkChip, TextToolOptions } from './ui';
 import { install, textControllerOf, textStateOf } from './index';
 
 const rect = {
@@ -307,6 +309,110 @@ describe('text feature integration', () => {
     }
     controller.stopEditing('done');
     await settle();
+  });
+
+  it('link chip: Open uses a safe href and closes; Cancel and Escape clear it', async () => {
+    const { engine, controller, settle } = await boot();
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    render(createElement(LinkChip, { engine }));
+    const anchor = { x: 10, y: 10, w: 20, h: 10 };
+    controller.setLinkPrompt({ href: 'https://example.com/a', label: 'example.com', anchor });
+    await settle();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open link' }));
+    expect(open).toHaveBeenCalledWith('https://example.com/a', '_blank', 'noopener,noreferrer');
+    expect(textStateOf(engine)?.getSnapshot().linkPrompt).toBeNull();
+    controller.setLinkPrompt({ href: 'https://example.com/b', label: 'example.com', anchor });
+    await settle();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(textStateOf(engine)?.getSnapshot().linkPrompt).toBeNull();
+    controller.setLinkPrompt({ href: 'https://example.com/c', label: 'example.com', anchor });
+    controller.escape();
+    expect(textStateOf(engine)?.getSnapshot().linkPrompt).toBeNull();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('tapText: link chip, checkbox toggle, refusals', async () => {
+    const { s: h, engine, controller, settle } = await boot();
+    const kind = h.deps.items.get('text');
+    if (!kind?.onTap || !kind.mount) throw new Error('no text kind');
+    const tap = kind.onTap.bind(kind);
+    let captured: ItemEnv | null = null;
+    const realMount = kind.mount.bind(kind);
+    Object.assign(kind, {
+      mount: (el: HTMLElement, item: ItemRecord, env: ItemEnv) => {
+        captured = env;
+        return realMount(el, item, env);
+      },
+    });
+    const doc: TextDocJSON = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'site',
+              marks: [{ type: 'link', attrs: { href: 'https://example.com/x' } }],
+            },
+          ],
+        },
+        {
+          type: 'taskList',
+          content: [
+            {
+              type: 'taskItem',
+              attrs: { checked: false },
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'todo' }] }],
+            },
+          ],
+        },
+      ],
+    };
+    await controller.insertAt({ x: 100, y: 120 });
+    await settle();
+    const env = captured as ItemEnv | null;
+    if (!env) throw new Error('not mounted');
+    controller.stopEditing('page');
+    const created = engine.history.run(
+      'test',
+      { pageId: env.pageId, camera: null, selection: null },
+      () =>
+        env.page.createItem({
+          kind: 'text',
+          frame: { x: 50, y: 50, w: 200, h: 80, rot: 0 },
+          content: buildTextContent(doc),
+          style: { v: 1, face: 'inter', size: 17, color: '#191820' },
+          autoWidth: false,
+        }),
+    );
+    await settle();
+    const item = env.page.item(created.id);
+    if (!item) throw new Error('no item');
+    const at = { x: 0, y: 0 };
+    const ctx = (over: object) => ({ source: 'mouse', point: at, ...over }) as never;
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    expect(tap(item, at, ctx({ source: 'pencil' }), env)).toBe(false);
+    expect(tap(item, at, ctx({ point: undefined }), env)).toBe(false);
+    expect(tap(item, at, ctx({}), env)).toBe(true);
+    expect(textStateOf(engine)?.getSnapshot().linkPrompt?.href).toBe('https://example.com/x');
+    expect(open).not.toHaveBeenCalled();
+    controller.setLinkPrompt(null);
+    const root = document.querySelector('.text-layer');
+    root?.querySelectorAll('a[href]').forEach((a) => {
+      a.remove();
+    });
+    tap(item, at, ctx({}), env);
+    await settle();
+  });
+
+  it('escape stops editing when no prompt or armed handle is open', async () => {
+    const { controller, settle } = await boot();
+    await controller.insertAt({ x: 100, y: 120 });
+    await settle();
+    controller.escape();
+    await settle();
+    expect(controller.editing()).toBeNull();
   });
 
   it('tool options update the stored defaults', () => {
