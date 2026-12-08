@@ -29,7 +29,13 @@ import { useViewportSize, type WidthClass } from '@/app/layout';
 import { useServices } from '@/app/services';
 import { showToast } from '@/app/status';
 import { useAnnounce } from '@/ui/a11y';
-import { ContextMenu, Dialog, type AnchorRect, type WritingHand } from '@/ui/overlays';
+import {
+  ContextMenu,
+  Dialog,
+  getOverlayStack,
+  type AnchorRect,
+  type WritingHand,
+} from '@/ui/overlays';
 import { Button, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { barPresetCapacity, findDuplicatePresetIndex } from '../presets';
@@ -150,46 +156,89 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
   // and the context menu's own focus return cannot win.
   const pendingFocusRef = useRef<PendingPresetFocus | null>(null);
   const focusFrameRef = useRef<number | null>(null);
-  const unmountedRef = useRef(false);
+  const framesRef = useRef(0);
+  const disarmRef = useRef<(() => void) | null>(null);
 
-  useLayoutEffect(() => {
-    unmountedRef.current = false;
-    return () => {
-      unmountedRef.current = true;
-      pendingFocusRef.current = null;
-      if (focusFrameRef.current !== null && typeof window !== 'undefined') {
-        window.cancelAnimationFrame(focusFrameRef.current);
-      }
-      focusFrameRef.current = null;
-    };
+  /** Drops the pending hand-off: frame cancelled, request cleared, focusin listener removed. */
+  const cancelPresetFocus = useCallback((): void => {
+    pendingFocusRef.current = null;
+    if (focusFrameRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(focusFrameRef.current);
+    }
+    focusFrameRef.current = null;
+    disarmRef.current?.();
+    disarmRef.current = null;
   }, []);
 
-  const requestPresetFocus = useCallback((request: PendingPresetFocus): void => {
-    pendingFocusRef.current = request;
-    if (focusFrameRef.current !== null) return; // loop already running; it reads the latest request
-    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
-      pendingFocusRef.current = null;
-      if (request.kind === 'save') applyPresetSaveFocus(request.slot);
-      else applyPresetRemoveFocus(request.slot);
-      return;
-    }
-    let frames = 0;
-    const tick = (): void => {
-      focusFrameRef.current = null;
-      const pending = pendingFocusRef.current;
-      if (unmountedRef.current || pending === null) return;
-      frames += 1;
-      const settled = presetDomSignature() !== pending.before;
-      if (!settled && frames < PRESET_FOCUS_MAX_FRAMES) {
-        focusFrameRef.current = window.requestAnimationFrame(tick);
+  useLayoutEffect(() => cancelPresetFocus, [cancelPresetFocus]);
+
+  const requestPresetFocus = useCallback(
+    (request: PendingPresetFocus): void => {
+      cancelPresetFocus();
+      const runNow = (): void => {
+        if (request.kind === 'save') applyPresetSaveFocus(request.slot);
+        else applyPresetRemoveFocus(request.slot);
+      };
+      if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+        runNow();
         return;
       }
-      pendingFocusRef.current = null;
-      if (pending.kind === 'save') applyPresetSaveFocus(pending.slot);
-      else applyPresetRemoveFocus(pending.slot);
-    };
-    focusFrameRef.current = window.requestAnimationFrame(tick);
-  }, []);
+      // Focus the hand-off may expect to find: the page itself, the closing menu, and the exact
+      // invoker element (the slot the menu returns focus to, or the add slot a bar save started
+      // from). Focus anywhere else means the user or a test moved on: never steal it back.
+      const invokers = new Set<Element>();
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest('[role="menu"]') === null) {
+        invokers.add(active);
+      }
+      if (request.kind === 'remove') {
+        const slotEl = document.querySelector(
+          `[role="toolbar"] [data-item-id="preset${String(request.slot + 1)}"]`,
+        );
+        if (slotEl) invokers.add(slotEl);
+      }
+      // The open menu returns focus once, to whatever OverlayHost recorded as its invoker: with a
+      // pointer-opened menu (long-press, right-click) that is the previously focused element, not
+      // the slot. Let that single return pass; every later move elsewhere still cancels.
+      let menuReturnTo: Element | null =
+        request.kind === 'remove' ? (getOverlayStack().at(-1)?.returnFocusTo ?? null) : null;
+      const onFocusIn = (ev: FocusEvent): void => {
+        const target = ev.target;
+        if (!(target instanceof Element)) return;
+        if (target === document.body || target === document.documentElement) return;
+        if (target.closest('[role="menu"]') !== null) return;
+        if (menuReturnTo !== null && target === menuReturnTo) {
+          menuReturnTo = null;
+          return;
+        }
+        if (invokers.has(target)) return;
+        cancelPresetFocus();
+      };
+      document.addEventListener('focusin', onFocusIn, true);
+      disarmRef.current = () => {
+        document.removeEventListener('focusin', onFocusIn, true);
+      };
+      pendingFocusRef.current = request;
+      framesRef.current = 0;
+      const tick = (): void => {
+        focusFrameRef.current = null;
+        const pending = pendingFocusRef.current;
+        if (pending === null) return;
+        framesRef.current += 1;
+        const settled = presetDomSignature() !== pending.before;
+        if (!settled && framesRef.current < PRESET_FOCUS_MAX_FRAMES) {
+          focusFrameRef.current = window.requestAnimationFrame(tick);
+          return;
+        }
+        // Settle first, so our own focus() below cannot trip the listener.
+        cancelPresetFocus();
+        if (pending.kind === 'save') applyPresetSaveFocus(pending.slot);
+        else applyPresetRemoveFocus(pending.slot);
+      };
+      focusFrameRef.current = window.requestAnimationFrame(tick);
+    },
+    [cancelPresetFocus],
+  );
 
   const saveCurrentPreset = useCallback(
     (fromBar: boolean): void => {

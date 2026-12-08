@@ -1111,13 +1111,25 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
     };
 
     const frames: Frame[] = [];
+    const ids: number[] = [];
+    let nextId = 1;
     const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextId;
+      nextId += 1;
+      ids.push(id);
       frames.push(() => {
         cb(0);
       });
-      return frames.length;
+      return id;
+    });
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      const at = ids.indexOf(id);
+      if (at === -1) return;
+      ids.splice(at, 1);
+      frames.splice(at, 1);
     });
     const runFrame = (): void => {
+      ids.shift();
       const fn = frames.shift();
       if (fn) act(fn);
     };
@@ -1165,7 +1177,7 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
     render(<Harness />);
     flushPrefs();
     drain();
-    return { handle, flushPrefs, runFrame, drain, rafSpy, frames };
+    return { handle, flushPrefs, runFrame, drain, rafSpy, cancelSpy, frames };
   }
 
   const slot = (n: number): HTMLElement => {
@@ -1174,8 +1186,13 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
     return el;
   };
 
-  async function removeVia(ctx: Awaited<ReturnType<typeof setup>>, n: number): Promise<void> {
-    slot(n).focus();
+  async function removeVia(
+    ctx: Awaited<ReturnType<typeof setup>>,
+    n: number,
+    settle = true,
+    prior?: HTMLElement,
+  ): Promise<void> {
+    (prior ?? slot(n)).focus();
     act(() => {
       toolsUiStore.openPresetMenu(n - 1, `p-${String(n)}`, {
         left: 0,
@@ -1186,8 +1203,10 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
         height: 44,
       });
     });
-    ctx.flushPrefs();
-    ctx.drain();
+    if (settle) {
+      ctx.flushPrefs();
+      ctx.drain();
+    }
     fireEvent.click(await screen.findByRole('menuitem', { name: /remove/i }));
   }
 
@@ -1203,6 +1222,7 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
       expect(document.activeElement).toBe(slot(3));
     } finally {
       ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
     }
   });
 
@@ -1218,6 +1238,7 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
       expect(document.activeElement).toBe(slot(1));
     } finally {
       ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
     }
   });
 
@@ -1239,6 +1260,7 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
       expect(document.activeElement).toBe(slot(3));
     } finally {
       ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
     }
   });
 
@@ -1257,6 +1279,110 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
       expect(ctx.frames.length).toBe(0);
     } finally {
       ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('does not steal focus a user moved to another slot before a late frame fires (U1)', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 1);
+      ctx.flushPrefs(); // DOM now shows the change, frames not yet run
+      slot(3).focus();
+      ctx.drain();
+      expect(document.activeElement).toBe(slot(3));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('gives a second request inside the wait window a fresh 10-frame budget (U2)', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 3);
+      for (let i = 0; i < 8; i += 1) ctx.runFrame(); // first request has used 8 frames
+      await removeVia(ctx, 2, false);
+      for (let i = 0; i < 9; i += 1) ctx.runFrame(); // old shared counter would give up at frame 2
+      expect(ctx.frames.length).toBe(1); // still waiting
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(2).getAttribute('data-preset-kind')).toBe('add');
+      expect(document.activeElement).toBe(slot(2));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('drops the hand-off when focus moves away and back before the frames drain (U1)', async () => {
+    const ctx = await setup(3);
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      await removeVia(ctx, 1);
+      ctx.flushPrefs();
+      slot(3).focus(); // away: cancels the hand-off for good
+      slot(1).focus(); // back on the invoker slot
+      focusSpy.mockClear();
+      ctx.drain();
+      expect(focusSpy).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(slot(1));
+    } finally {
+      focusSpy.mockRestore();
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  const penButton = (): HTMLElement => {
+    const el = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
+    if (!el) throw new Error('no pen button');
+    return el;
+  };
+
+  it('hands focus to the replacement after a pointer-opened Remove with prior focus on slot 4 (R2-1)', async () => {
+    const ctx = await setup(4);
+    try {
+      await removeVia(ctx, 1, true, slot(4)); // long-press on preset 1 while preset 4 had focus
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(4).getAttribute('data-preset-kind')).toBe('add');
+      expect(slot(1).getAttribute('data-preset-kind')).toBe('filled');
+      expect(document.activeElement).toBe(slot(1));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('hands focus to the add slot after a pointer-opened Remove of the last preset with prior focus on Pen (R2-1)', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 3, true, penButton());
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('add');
+      expect(document.activeElement).toBe(slot(3));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
+    }
+  });
+
+  it('lets the menu focus return pass only once; a later move elsewhere still cancels (R2-1)', async () => {
+    const ctx = await setup(4);
+    try {
+      await removeVia(ctx, 1, true, slot(4));
+      expect(document.activeElement).toBe(slot(4)); // the menu's single return
+      expect(ctx.frames.length).toBe(1); // hand-off survived it
+      ctx.flushPrefs();
+      slot(2).focus(); // a second move: cancels
+      expect(ctx.frames.length).toBe(0);
+      ctx.drain();
+      expect(document.activeElement).toBe(slot(2));
+    } finally {
+      ctx.rafSpy.mockRestore();
+      ctx.cancelSpy.mockRestore();
     }
   });
 });

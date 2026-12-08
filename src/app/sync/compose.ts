@@ -28,6 +28,7 @@ import { bindPushOnHide } from './pushOnHide';
 import { createSyncSession } from './session';
 import { createOnlineSource, createVisibilitySource } from './sources';
 import { installSyncUi, type SyncLibrarySeams } from './ui/install';
+import { composeVersions } from './versions/compose'; // B11v
 
 /**
  * Composition step 6 (ARCH §5; B11w Deliverable 4): fills the B11w block of `AppServices`. Always
@@ -105,9 +106,9 @@ function waitAtMost(
   });
 }
 
-export async function composeSync(
+async function composeSyncCore(
   services: AppServices,
-  options: ComposeSyncOptions = {},
+  options: ComposeSyncOptions,
 ): Promise<SyncComposition> {
   services.canCollect = createCanCollect(services.store);
   const diagnostics = createSyncDiagnostics({
@@ -354,3 +355,16 @@ export async function composeSync(
     dispose,
   };
 }
+
+// B11v: step 6 then installs versions and backups (B11v Deliverables 1 to 4), in local-only builds too (D1).
+// Engine-only callers (`installUi: false`) get no B11v either.
+export async function composeSync(
+  services: AppServices,
+  options: ComposeSyncOptions = {},
+): Promise<SyncComposition> {
+  const composition = await composeSyncCore(services, options);
+  return options.installUi === false
+    ? composition
+    : composeVersions(services, composition, options);
+}
+// End B11v.

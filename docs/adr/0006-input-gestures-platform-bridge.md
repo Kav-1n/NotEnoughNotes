@@ -266,6 +266,9 @@ interface ActionContext {
   `K`, a bare key) and `view.presentToggle` (group `view`, no shortcut, checked while presenting). The laser is a
   transient tool: it is never stored as the active or previous tool (`isTransientToolId`). Presentation ends whenever
   focus mode ends, so the Escape chain and `touch.tap4` end it through `view.focusToggle`.
+- **Added ids (C3 and C6; each owner's spec holds the full table):** C3 `selection.arrowStart`, `selection.arrowEnd`
+  (toggles); C6 `selection.fill` (toggle) and `selection.lineStyle:solid`, `selection.lineStyle:dashed`,
+  `selection.lineStyle:dotted`; group `edit`, no shortcuts.
 - **Positional actions** (`selection.selectAt`, `selection.moveTo`, `edit.paste`, `text.insertAt`, `menu.context`,
   `palette.radial`, `page.insertAfter`) read `ctx.point`, never args. Gesture and Pencil invocations pass
   `source: 'gesture'` or `'pencil'` and the point.
@@ -505,3 +508,5 @@ both sides of every boundary (for example 240/241 ms, 12/12.01 pt).
   laser is a transient tool.
 - 2026-12-08 · B3x fix round 2 (train 9) · §5 · added B3x id `zoomBox.previousLine` (group `view`, no shortcut;
   steps the Zoom Box frame back one line, wrapping to the previous page).
+- 2026-12-08 · coordinator (C3/C6 rulings) · §5 · added C3 `selection.arrowStart`, `selection.arrowEnd` and C6
+  `selection.fill`, `selection.lineStyle:<solid|dashed|dotted>`.

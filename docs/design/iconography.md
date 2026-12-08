@@ -100,6 +100,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Internal Note Link** | `link` / `external-link` | `<Link />` / `<ExternalLink />` | Cross-note hyperlinks & URLs |
 | **Show / Hide Layers or Tape** | `eye` / `eye-off` | `<Eye />` / `<EyeOff />` | Reveal all Study Tape covers |
 | **Present** | `presentation` | `<Presentation />` | Presentation mode toggle (More → Share) |
+| **Move Page Up / Down** | `arrow-up` / `arrow-down` | `<ArrowUp />` / `<ArrowDown />` | Page Navigator menu (B4) |
 | **Apple Pencil Only** | `pointer-off` | `<PointerOff />` | Role name `pencil-only` in `editorIcons.ts` (Kavin approved, 2026-12-08 15:06 UTC) |
 | **Enter Focus Mode** | `maximize` | `<Maximize />` | Role name `focus-mode` in `editorIcons.ts` (Kavin approved, 2026-12-08 15:06 UTC) |
 | **Exit Focus Mode** | `minimize` | `<Minimize />` | `FocusPuck` exit icon for Focus Mode and Presentation Mode, paired with the active ink dot (G1 decision 4, Kavin approved 2026-12-08 15:06 UTC) |
