@@ -93,6 +93,9 @@ const routeArb: fc.Arbitrary<Route> = fc.oneof(
   fc.record({ kind: fc.constant('library' as const), query: nonEmptyId }),
   fc.record({ kind: fc.constant('library' as const), folderId: nonEmptyId, query: nonEmptyId }),
   fc.record({ kind: fc.constant('tag' as const), tagId: nonEmptyId }),
+  // region B9b
+  fc.record({ kind: fc.constant('view' as const), viewId: nonEmptyId }),
+  // endregion B9b
   fc.constant({ kind: 'starred' as const }),
   fc.constant({ kind: 'recent' as const }),
   fc.constant({ kind: 'trash' as const }),
@@ -134,6 +137,20 @@ describe('src/app/router — parseHash / formatRoute', () => {
     const badPercent = parseHashDetailed('#/tag/%E0%A4%A');
     expect(badPercent.route).toEqual({ kind: 'library' });
     expect(badPercent.normalized).toBe(true);
+
+    // region B9b
+    const emptyView = parseHashDetailed('#/view/');
+    expect(emptyView.route).toEqual({ kind: 'library' });
+    expect(emptyView.normalized).toBe(true);
+
+    const bareView = parseHashDetailed('#/view');
+    expect(bareView.route).toEqual({ kind: 'library' });
+    expect(bareView.normalized).toBe(true);
+
+    const badViewPercent = parseHashDetailed('#/view/%E0%A4%A');
+    expect(badViewPercent.route).toEqual({ kind: 'library' });
+    expect(badViewPercent.normalized).toBe(true);
+    // endregion B9b
 
     const badSettings = parseHashDetailed('#/settings/does-not-exist');
     expect(badSettings.route).toEqual({ kind: 'settings', section: 'general' });
@@ -187,9 +204,12 @@ describe('src/app/router — createRouter deterministic Back, state index & life
     router.back();
     expect(router.current()).toEqual({ kind: 'library' });
 
-    // Back from tag/starred/recent/trash -> #/
+    // Back from tag/view/starred/recent/trash -> #/
     for (const r of [
       { kind: 'tag', tagId: 'calculus' } as const,
+      // region B9b
+      { kind: 'view', viewId: 'sv-1' } as const,
+      // endregion B9b
       { kind: 'starred' } as const,
       { kind: 'recent' } as const,
       { kind: 'trash' } as const,
@@ -198,6 +218,14 @@ describe('src/app/router — createRouter deterministic Back, state index & life
       router.back();
       expect(router.current()).toEqual({ kind: 'library' });
     }
+
+    // region B9b
+    // Editor Back returns to Smart View
+    router.navigate({ kind: 'view', viewId: 'sv-1' });
+    router.navigate({ kind: 'editor', notebookId: 'nb-1' });
+    router.back();
+    expect(router.current()).toEqual({ kind: 'view', viewId: 'sv-1' });
+    // endregion B9b
 
     router.dispose();
     expect(mock.listenerCount()).toBe(0);

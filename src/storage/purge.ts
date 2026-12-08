@@ -5,12 +5,14 @@ import {
   deepCloneYValue,
   type DocId,
   type HlcTimestamp,
+  isDocId,
   isHlc,
   isPurgeValid,
   isVoidMarker,
   libraryOf,
   LOAD_ORIGIN,
   type ModelContext,
+  type NotebookEntry,
   notebookDocId,
   notebookOf,
   pageDocId,
@@ -19,11 +21,12 @@ import {
 } from '@/model';
 import { runBlobGc } from './blobGc';
 import { deleteOpsAndDocsInTx, raiseMetaHlcInTx } from './deleteHelpers';
-import type { DocStore } from './docStore';
+import { type DocStore, parsePurgedDocs, PURGED_DOCS_META_KEY } from './docStore';
 import {
   DocInUseError,
   type LocalStore,
   type LocalTx,
+  type PurgedDocWatermark,
   PurgeInvalidError,
   type PurgeRecoveryMetaEntry,
   type PurgeRecoveryMetaMap,
@@ -364,6 +367,30 @@ async function writePurgeRecoveryEntry(
   );
 }
 
+/** A local purge watermark older than this (by the model clock) goes in the next sweep (ruling 16). */
+export const PURGED_DOCS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Records `docIds` in `meta['purge.purgedDocs']` inside the purge transaction (ADR-0003 §11
+ * invariant 11, B1b-fix ruling 16), so the unload-stash recovery drops their pre-purge ops. A doc
+ * that already has a watermark keeps the newer `at`.
+ */
+async function recordPurgedDocsInTx(
+  tx: LocalTx<'readwrite'>,
+  docIds: readonly DocId[],
+  mark: PurgedDocWatermark,
+): Promise<void> {
+  const metaStore = tx.objectStore('meta');
+  const next = parsePurgedDocs(await metaStore.get(PURGED_DOCS_META_KEY));
+  for (const docId of docIds) {
+    const prev = next[docId];
+    if (prev === undefined || compareHlc(mark.at, prev.at) > 0) {
+      next[docId] = mark;
+    }
+  }
+  await metaStore.put(next, PURGED_DOCS_META_KEY);
+}
+
 async function getNbSummary(
   deps: PurgeDeps,
   index: SweepIndex,
@@ -540,7 +567,7 @@ async function purgeLocalInternal(
       (libDoc) => {
         const libAcc = libraryOf(libDoc, model);
         const nbEntry = libAcc.notebooks.get(target.notebookId);
-        if (nbEntry === null || !isPurgeValid(nbEntry)) {
+        if (nbEntry === null || !isPurgeValid(nbEntry) || !isHlc(nbEntry.purgedAt)) {
           throw new PurgeInvalidError(target.notebookId);
         }
         return {
@@ -589,6 +616,11 @@ async function purgeLocalInternal(
             cursor = await cursor.continue();
           }
         }
+        // Ruling 16: the `nb:` doc and every owned doc, at the notebook marker's `purgedAt`.
+        await recordPurgedDocsInTx(tx, docIds, {
+          at: entryPurgedAt,
+          notebookId: target.notebookId,
+        });
         await deleteOpsAndDocsInTx(tx, {
           reason: 'purge',
           docIds,
@@ -611,7 +643,7 @@ async function purgeLocalInternal(
       (nbDoc) => {
         const nbAcc = notebookOf(nbDoc, model);
         const pageEntry = nbAcc.pages.get(target.pageId);
-        if (pageEntry === null || !isPurgeValid(pageEntry)) {
+        if (pageEntry === null || !isPurgeValid(pageEntry) || !isHlc(pageEntry.purgedAt)) {
           throw new PurgeInvalidError(target.pageId);
         }
         return {
@@ -651,6 +683,12 @@ async function purgeLocalInternal(
           }
           cursor = await cursor.continue();
         }
+        // Ruling 16: the page doc, at the page marker's `purgedAt`.
+        await recordPurgedDocsInTx(tx, [pgId], {
+          at: pagePurgedAt,
+          notebookId: target.notebookId,
+          pageId: target.pageId,
+        });
         await deleteOpsAndDocsInTx(tx, {
           reason: 'purge',
           docIds: [pgId],
@@ -1058,6 +1096,104 @@ function hasNewerOpsThanRecovery(
   return false;
 }
 
+function sameWatermark(a: PurgedDocWatermark, b: PurgedDocWatermark): boolean {
+  return compareHlc(a.at, b.at) === 0 && a.notebookId === b.notebookId && a.pageId === b.pageId;
+}
+
+/**
+ * Prunes `meta['purge.purgedDocs']` (ruling 16): an entry goes when its `at` is more than 30 days old
+ * by the model clock, or when its notebook's (for a page purge, its page's) purge marker is no
+ * longer valid. A valid marker only stops being valid by going void (a restore changes `deletedAt`);
+ * a void marker may then be cleared, and either way the purge no longer holds. An entry whose
+ * marker cannot be read stays until it is old enough. Runs before the sweep purges anything and
+ * removes an entry only while it is unchanged; a failure keeps the record for the next sweep.
+ */
+async function prunePurgedDocWatermarks(
+  deps: PurgeDeps,
+  allNotebooks: readonly NotebookEntry[],
+  sweepIndex: SweepIndex,
+): Promise<void> {
+  const { store, docStore, model } = deps;
+  try {
+    const record = parsePurgedDocs(
+      await store.tx(['meta'], 'readonly', async (tx) =>
+        tx.objectStore('meta').get(PURGED_DOCS_META_KEY),
+      ),
+    );
+    const nowMs = model.clock.now();
+    const notebooks = new Map(allNotebooks.map((nb) => [nb.id, nb]));
+    const prune = new Map<string, PurgedDocWatermark>();
+    for (const [docId, mark] of Object.entries(record)) {
+      if (mark === undefined) {
+        continue;
+      }
+      if (nowMs - mark.at.ms > PURGED_DOCS_RETENTION_MS) {
+        prune.set(docId, mark);
+        continue;
+      }
+      if (mark.pageId === undefined) {
+        const nbEntry = notebooks.get(mark.notebookId);
+        if (nbEntry !== undefined && !isPurgeValid(nbEntry)) {
+          prune.set(docId, mark);
+        }
+        continue;
+      }
+      const nbDocId = notebookDocId(mark.notebookId);
+      try {
+        const hasNbData =
+          docStore.isOpen(nbDocId) ||
+          sweepIndex.nbSummaries.has(nbDocId) ||
+          (await docHasStoredData(store, nbDocId));
+        if (!hasNbData) {
+          continue;
+        }
+        const { pages } = await getNbSummary(deps, sweepIndex, nbDocId, true);
+        const pageEntry = pages.find((p) => p.id === mark.pageId);
+        if (pageEntry !== undefined && !isPurgeValid(pageEntry)) {
+          prune.set(docId, mark);
+        }
+      } catch {
+        // An unreadable notebook doc: the entry stays until it is old enough.
+      }
+    }
+    if (prune.size === 0) {
+      return;
+    }
+    await store.tx(
+      ['meta'],
+      'readwrite',
+      async (tx) => {
+        const metaStore = tx.objectStore('meta');
+        const current = parsePurgedDocs(await metaStore.get(PURGED_DOCS_META_KEY));
+        const next: Partial<Record<DocId, PurgedDocWatermark>> = {};
+        let removed = false;
+        for (const [docId, mark] of Object.entries(current)) {
+          if (mark === undefined || !isDocId(docId)) {
+            continue;
+          }
+          const stale = prune.get(docId);
+          if (stale !== undefined && sameWatermark(stale, mark)) {
+            removed = true;
+            continue;
+          }
+          next[docId] = mark;
+        }
+        if (!removed) {
+          return;
+        }
+        if (Object.keys(next).length === 0) {
+          await metaStore.delete(PURGED_DOCS_META_KEY);
+        } else {
+          await metaStore.put(next, PURGED_DOCS_META_KEY);
+        }
+      },
+      { durability: 'strict' },
+    );
+  } catch {
+    // Housekeeping only: an entry that stays is pruned by a later sweep.
+  }
+}
+
 /**
  * Idempotent remote-purge reconciliation sweep (ARCHITECTURE §7.6, ADR-0004 §7.9 & §10, B2 §7,
  * B2-fix Rulings 3 & 6).
@@ -1101,6 +1237,8 @@ export async function reconcilePurges(
   }
 
   const sweepIndex = createSweepIndex();
+  // Ruling 16: before this sweep's own purges, which write fresh watermarks.
+  await prunePurgedDocWatermarks(deps, allNotebooks, sweepIndex);
   let cachedRecoveryMap: PurgeRecoveryMetaMap | null = null;
   const getRecoveryMeta = async (key: string): Promise<PurgeRecoveryMetaEntry | undefined> => {
     cachedRecoveryMap ??= await readPurgeRecoveryMap(store);

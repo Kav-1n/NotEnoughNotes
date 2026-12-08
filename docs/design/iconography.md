@@ -5,6 +5,26 @@
 
 ---
 
+## 0. Owner rule for drawn icons (2026-12-08 04:13 UTC)
+
+Kavin's standing instruction: every icon or glyph drawn for NotEnoughNotes is well made and thought through,
+never generic or machine-made looking. It applies to every task that adds or changes a glyph.
+
+- **Consistent with Lucide:** the same `24×24` grid and live area, stroke weight, round line caps and joins and
+  corner radius as the Lucide icons beside it (§1). Clean geometry on whole or half pixels: no stray nodes, no
+  wobbly or over-noded paths, no hairline details or dashes that vanish at `16px`.
+- **Readable at real size:** legible at `16`, `20` and `24px` in light and dark, and distinct from its
+  neighbours (two tools never share a glyph).
+- **Reviewed side by side:** the reviewer renders the glyph next to its Lucide neighbours at 1x and 2x in light
+  and dark and checks the points above.
+- **Sheet before merge:** the task commits a real-size sheet (a PNG under 1 MB in `docs/design/brand/sheets/`
+  plus the HTML that renders it), and the coordinator sends it to Kavin before the work merges.
+- **Models:** glyph work follows the UI design rule in `docs/MODEL_ROUTING.md` (gemini-4-neon and
+  claude-opus-5-5: one authors, the other reviews).
+- **Existing glyphs:** the eight U1 glyphs in §3 predate this rule; G1 redraws them to it.
+
+---
+
 ## 1. Visual Rules, Sizes & Optical Alignment
 
 | Rule | Standard | Rationale |

@@ -297,3 +297,75 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - **Next:** Stage B2 re-check and merge; B3, B1p and B11 merges after their reviews; B14p after B3 and Stage B; B5
   (ticket 72 running) and B4 (ticket 73) reviews. Feature-complete ≈ 2026-12-09 evening, tested PWA ≈ 2026-12-10
   midday (± 1 day each); the five later picks add about 25–33 h.
+
+## CP-9 — 2026-12-08 (B9b merged; B11 fix round; owner rules for UI design models and icons; no new importers)
+
+- **B9b merged** (`4c23e46`; Smart Views, the LIB-5 P1 half): final round `ba53b95` by gemini-4-hydrogen. Nit 2:
+  `useLongPress` clears its click suppression on the tick after `pointerup` or `pointercancel`; nit 3: a jsdom
+  long-press test on a real sidebar row; nit 1: the `// region B9b` line in `src/model/history.ts` that adds
+  `lib.smartViews` to the library undo scope is accepted as a named exception to B9b's paths. Combined full CI
+  ticket 74 on `1ec33a7`: stages 1–6 pass (717 node and 149 jsdom tests), E2E 285/286 (the one failure is WebKit
+  `editor-core:7`, Stage B's unload data loss), stages 8–9 pass. The merge's non-docs tree equals `1ec33a7`, so no
+  CI ran on the merge. Long-press on a real iPad is unverified (Q1).
+- **B11 review** (gemini-4-carbon, `aabecb3` on `Kav-1n/b11-drive-sync`): FIX NEEDED, 2 blockers, 3 major, 5 minor,
+  3 nits. Blockers: a device that holds no copy clears a void purge marker, so a restored notebook is lost when
+  Drive's trash expires; two offline devices' recovery copies collide in `reconcilePurges` and the second device's
+  strokes are deleted (SYNC-2 seed 99991). Majors: *Use a new folder* adopts blobs inside the trashed old root; the
+  *Moved to Trash elsewhere* check misses page edits and fires on valid purges; remote blob GC never runs. Rulings
+  `reviews/B11-fix.md` (`5eab0ed`, 15): void markers are never cleared and each device acts once per marker;
+  recovery dedupe is device-local (a duplicate copy is accepted); the first cycle after start or reconnect pulls
+  before it pushes; blob dedupe stays inside the active root; remote blob GC is conservative and only trashes; ops
+  queries without `ops.getAll()`. Fixer claude-opus-5-5, re-check gemini-4-carbon; ADR-0004 §6, §9 and §10 are
+  amended at merge. B11w keeps building on B11's unchanged `SyncHandle`; its SP1a run also records whether Drive's
+  `Date` header is readable from the browser (B11 proposal 6).
+- **B5** ticket 72 failed stage 7: 13 WebKit tests could not tap *Text box* in the More menu because the canvas
+  layer took the tap, the bug B3 fixes (B3 ruling 14). B5's E2E helper picks the item by keyboard until B3 lands;
+  whichever of B3 and B5 merges second restores the pointer tap. Also seen: the Chromium `shell:29` axe contrast
+  check caught mid theme switch (known load flake) and ENOENT on trace files after another run cleared
+  `test-results/`. Re-queued.
+- **B4** ticket 73 failed stage 6: initial JS 212 KB gzip over the 200 KB budget; the ink layer now loads lazily
+  (`f0a1869`); ticket 75 running.
+- **Owner (Kavin) rules, 2026-12-08:**
+  - UI design work (directions, themes and tokens, icons and glyphs, screen restyles, UI reviews) uses Antigravity
+    gemini-4-neon and claude-opus-5-5 together, one authoring and the other reviewing (default: Neon authors, Opus
+    reviews). Running tasks keep their models; the rule applies to the next UI tasks and to reviews not yet
+    started. Changed: B14p and V1 (Neon builds, Opus reviews), B13 and Q2 (Opus reviews), D4a–D4d, U2 and G1 (Neon
+    authors, Opus reviews), B5 and B11w (Neon reviews) (`MODEL_ROUTING.md`, `TASKS.md`).
+  - Icons: any icon or glyph we draw matches the grid, stroke weight, line caps and corner radius of the Lucide
+    icons beside it, has no stray nodes or wobbly paths and reads at real size in light and dark. The reviewer
+    checks it side by side at 1x and 2x, and Kavin gets a real-size sheet before it merges (`iconography.md` §0).
+    G1 redraws the eight U1 glyphs to this rule. U2 replaces the row of identical empty `+` preset slots with one
+    *Save current pen as preset* well (`components.md` §1.3 amended).
+  - Importers: none beyond PDF (B7) and images (IMG-1); page management as planned, with no page rotation and no
+    Help-hint task.
+- **Next:** Stage B2 re-check and merge; B3 re-check, then U2; B11 and B1p fix rounds; B5 and B4 reviews after
+  their CIs; G1; B14p after B3 and Stage B.
+
+## CP-10 — 2026-12-08 (Stage B merged; B3s final round; B4 and G1 built; B5 fix round; P1 measured; SP1a deadline)
+
+- **Stage B merged** (`66ef1c6`, `Kav-1n/b1b-fix` at `58ba9e4`): B1b-fix rulings 5–17, including ruling 15's
+  localStorage stash of uncommitted ops (the WebKit unload loss behind `editor-core.spec.ts:7`), ruling 16 (a stale
+  stash never resurrects a locally purged doc) and ruling 17 (`claimTool` asks the page owner with draws). CI ticket
+  78 passed 9/9 on `0348c39`; the re-check by gemini-4-carbon passed (0 blocker, 0 major, 0 minor, 1 nit;
+  `editor-core.spec.ts:7` 10/10 on each WebKit project). The merge's non-docs tree equals `0348c39`, so no CI ran on
+  the merge. Ten follow-ups went to `KNOWN_ISSUES.md`. B11-fix gains ruling 16: the sync engine runs nothing until
+  `docStore.recovered()` settles `true`.
+- **B4** (pages, paper, templates, navigator) built by gemini-4-neon at `12ca275`: CI 9/9 (initial JS 199.7 KB of
+  200). Review by claude-opus-5-5 running, with a shrink check for the template installs.
+- **B5** review (gemini-4-neon): FIX NEEDED, 3 majors (a remote delete during a typing burst, `installText` in the
+  initial JS, touch arm-then-tap). Rulings `reviews/B5-fix.md`; ARCHITECTURE §6 step 4 amended: editor-only
+  registrations install with the editor chunk. Fixes done at `fe68b4b`; CI after merging Stage B.
+- **B3** re-check (claude-opus-5-5): FIX NEEDED, 1 major (the hover overlay keeps a full-size canvas). Rulings
+  `reviews/B3-fix2.md`. Owner decision: the eraser's *Return to previous tool after lifting* is on by default, with
+  no long-press one-shot eraser.
+- **B3s** app half done at `5a810c6`; final round `reviews/B3s-fix2.md` (Stroke width moves into the Recolor row,
+  `components.md` D2.1 and `04-selection-objects.md` §1.1 amended); engine ruling 8 done at `f779e1b`.
+- **G1** (glyph redraw) built by gemini-4-neon at `26f6f76`: stages 1–6 pass, E2E one WebKit timing flake
+  (`library-core.spec.ts:30`, passed alone). Opus review and Kavin's sheet sign-off before merge.
+- **P1** stage 1 (`scripts/bundle-report.ts`, `docs/notes/P1.md`): integration 188.4 KB; all in-flight branches
+  together project to about 212 KB. Lazy templates (about 9 KB), editor icons (5.8 KB) and editor strings (5.2 KB)
+  restore the budget. Stage 2 ruling next.
+- **SP1a:** the owner's laptop window is fixed. The package goes to the owner relay by 10:15 UTC (a heads-up by
+  09:30 if it slips); B11w's estimate is 08:15.
+- **Next:** tell the branches to merge integration; B3s part A, then ruling 9 and the re-check; B4 and G1 reviews;
+  P1 stage 2; B5, B3, B1p and B11 CIs and re-checks; SP1a package.
