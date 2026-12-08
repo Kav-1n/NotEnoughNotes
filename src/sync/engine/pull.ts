@@ -149,6 +149,23 @@ function withProblem(rec: SyncRecord, problem: DocProblem): SyncRecord {
   return encoded === undefined ? rest : { ...rest, problem: encoded };
 }
 
+/**
+ * `rec` without `ids` in its `unapplied` list; the field goes when nothing is left (B11-fix ruling
+ * 7). Returns `rec` itself when it listed none of them.
+ */
+export function withoutUnapplied(rec: SyncRecord, ids: Iterable<string>): SyncRecord {
+  if (rec.unapplied === undefined) {
+    return rec;
+  }
+  const drop = new Set(ids);
+  const left = rec.unapplied.filter((id) => !drop.has(id));
+  if (left.length === rec.unapplied.length) {
+    return rec;
+  }
+  const { unapplied: _old, ...rest } = rec;
+  return left.length === 0 ? rest : { ...rest, unapplied: left };
+}
+
 /** The pure `mutate` of `applyRemote`: applied ids, contiguous `syncedSV`, cleared problems. */
 export function markApplied(
   rec: SyncRecord,
@@ -158,7 +175,7 @@ export function markApplied(
   newerSchema: number | null,
 ): SyncRecord {
   const problem = readProblem(rec.problem);
-  const next = withProblem(rec, {
+  const next = withProblem(withoutUnapplied(rec, [fileId, ...extraIds]), {
     quarantined: problem.quarantined.filter((q) => q.fileId !== fileId),
     unsupported: problem.unsupported.filter((u) => u.fileId !== fileId),
     newerSchema:
@@ -389,12 +406,79 @@ export interface ApplySummary {
   readonly touchedNotebooks: ReadonlySet<string>;
 }
 
+/** The listed files of each `nb:` and `pg:` doc in a batch (the docs local blob GC reads). */
+function notebookFilesByDoc(list: readonly Candidate[]): Map<string, Set<string>> {
+  const byDoc = new Map<string, Set<string>>();
+  for (const cand of list) {
+    const parsed = parseDocId(cand.props.doc);
+    if (parsed?.kind === 'nb' || parsed?.kind === 'pg') {
+      const ids = byDoc.get(parsed.docId) ?? new Set<string>();
+      ids.add(cand.file.id);
+      byDoc.set(parsed.docId, ids);
+    }
+  }
+  return byDoc;
+}
+
+/**
+ * Records the listed files of `nb:` and `pg:` docs that are not applied yet in `unapplied`, so
+ * local blob GC holds their notebook until they are (B11-fix ruling 7): a page whose remote edits
+ * have not arrived may reference blobs this device would otherwise call unreferenced. Applying a
+ * file removes its id (`markApplied`); a pass that ends removes the rest of its batch, whose
+ * outcome then lives in `problem` or needs nothing; a pass that throws leaves them for the next one.
+ */
+async function noteUnapplied(
+  ctx: Ctx,
+  byDoc: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<void> {
+  if (byDoc.size === 0) {
+    return;
+  }
+  ctx.alive();
+  await ctx.deps.store.tx(['sync'], 'readwrite', async (t) => {
+    const store = t.objectStore('sync');
+    for (const [docId, ids] of byDoc) {
+      const rec = (await store.get(docId)) ?? emptySyncRecord(docId);
+      const known = new Set([...rec.applied, ...(rec.unapplied ?? [])]);
+      const add = [...ids].filter((id) => !known.has(id));
+      if (add.length > 0) {
+        await store.put({ ...rec, unapplied: [...(rec.unapplied ?? []), ...add] });
+      }
+    }
+  });
+}
+
+/** Removes a finished batch from `unapplied` (see `noteUnapplied`). */
+async function settleUnapplied(
+  ctx: Ctx,
+  byDoc: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<void> {
+  if (byDoc.size === 0) {
+    return;
+  }
+  ctx.alive();
+  await ctx.deps.store.tx(['sync'], 'readwrite', async (t) => {
+    const store = t.objectStore('sync');
+    for (const [docId, ids] of byDoc) {
+      const rec = await store.get(docId);
+      if (rec !== undefined) {
+        const next = withoutUnapplied(rec, ids);
+        if (next !== rec) {
+          await store.put(next);
+        }
+      }
+    }
+  });
+}
+
 /** Applies candidates in order, then scans the assets of every touched notebook doc (§9). */
 export async function applyAll(ctx: Ctx, list: readonly Candidate[]): Promise<ApplySummary> {
   const ordered = orderCandidates(ctx, list);
   if (ordered.length === 0) {
     return { applied: 0, touchedNotebooks: new Set() };
   }
+  const notebookFiles = notebookFilesByDoc(ordered);
+  await noteUnapplied(ctx, notebookFiles);
   const before = await readLibraryView(ctx);
   // `lib` files come first (§6.6); a library change in this batch (a restore that voids a purge
   // marker, §10) is seen before any notebook file is judged "late for a purged notebook".
@@ -417,6 +501,7 @@ export async function applyAll(ctx: Ctx, list: readonly Candidate[]): Promise<Ap
     }
     ctx.setActivity('downloading', index + 1, ordered.length);
   }
+  await settleUnapplied(ctx, notebookFiles);
   if (touched.size > 0) {
     await scanAssets(ctx, [...touched]);
   }
@@ -429,7 +514,7 @@ export async function applyAll(ctx: Ctx, list: readonly Candidate[]): Promise<Ap
   return { applied, touchedNotebooks: touched };
 }
 
-/** Removed files leave `applied` (one batch transaction per page). */
+/** Removed files leave `applied` and `unapplied` (one batch transaction per page). */
 async function forgetRemoved(ctx: Ctx, removed: ReadonlySet<string>): Promise<void> {
   for (const id of removed) {
     ctx.covers.delete(id);
@@ -439,8 +524,14 @@ async function forgetRemoved(ctx: Ctx, removed: ReadonlySet<string>): Promise<vo
     const store = t.objectStore('sync');
     const all = await store.getAll();
     for (const rec of all) {
-      if (rec.applied.some((id) => removed.has(id))) {
-        await store.put({ ...rec, applied: rec.applied.filter((id) => !removed.has(id)) });
+      const next = withoutUnapplied(
+        rec.applied.some((id) => removed.has(id))
+          ? { ...rec, applied: rec.applied.filter((id) => !removed.has(id)) }
+          : rec,
+        removed,
+      );
+      if (next !== rec) {
+        await store.put(next);
       }
     }
   });

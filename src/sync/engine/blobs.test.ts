@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import { sha256Hex } from '@/lib/sha256';
-import { notebookDocId, notebookOf, pageDocId } from '@/model';
-import { type BlobGcReport, type BlobSyncState, runBlobGc } from '@/storage';
+import { type AssetEntry, notebookDocId, notebookOf, pageDocId } from '@/model';
+import {
+  type BlobGcReport,
+  type BlobSyncState,
+  emptySyncRecord,
+  runBlobGc,
+  type SyncRecord,
+} from '@/storage';
 import type { FakeFileView } from '@/sync/testing/fakeDrive';
 import type { SimDevice, Simulator } from '@/sync/testing/simulator';
 import { installUnhandledRejectionGuard } from '@/test/data';
@@ -143,6 +150,32 @@ async function localGc(sim: Simulator, device: SimDevice): Promise<BlobGcReport>
       canCollect: createCanCollect(store),
     }),
     'local blob gc',
+  );
+}
+
+/** The device's registry entry for `sha` in a notebook (`null` when it has none). */
+async function assetOf(
+  device: SimDevice,
+  notebookId: string,
+  sha: string,
+): Promise<AssetEntry | null> {
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdateV2(doc, await device.state(notebookDocId(notebookId)));
+    return notebookOf(doc, device.services().model).asset(sha);
+  } finally {
+    doc.destroy();
+  }
+}
+
+async function syncRecordOf(
+  sim: Simulator,
+  device: SimDevice,
+  docId: string,
+): Promise<SyncRecord | undefined> {
+  return sim.drain(
+    device.services().store.tx(['sync'], 'readonly', async (t) => t.objectStore('sync').get(docId)),
+    'sync record',
   );
 }
 
@@ -741,6 +774,100 @@ describe('remote blob GC from device-local records (B11-fix ruling 6)', () => {
       // a comes back and finishes its upload: nothing was lost.
       await sim.converge();
       expect(blobProblems(sim, [sha])).toEqual([]);
+    } finally {
+      await sim.dispose();
+    }
+  }, 300_000);
+});
+
+describe('local blob GC waits for remote state sync has not applied (B11-fix ruling 7)', () => {
+  it('a device whose pull stopped before a page file stamps nothing in that notebook until it applies it', async () => {
+    const { sim } = await createSimHarness({
+      devices: 2,
+      seed: 9125,
+      prefix: 'b11-gc-hold',
+      autoStart: false,
+    });
+    try {
+      const [a, b] = [sim.device(0), sim.device(1)];
+      await startOneRoot(sim);
+      const trip = await createNotebook(a, 'Trip');
+      await sim.converge();
+      const pageDoc = pageDocId(trip.pageId);
+      const pageFiles = (): string[] =>
+        sim.drive
+          .files(sim.account.sub)
+          .filter((file) => file.appProperties.doc === pageDoc)
+          .map((file) => file.id);
+      const earlier = new Set(pageFiles());
+
+      // With b away, a adds a picture: its registry entry goes up in the notebook's log and its
+      // reference in the page's. b then reads the notebook log, but every read of the page log fails.
+      b.online.setOnline(false);
+      const sha = await addImage(sim, a, trip.notebookId, trip.pageId, imageBytes(17));
+      await sim.sync(0);
+      const late = pageFiles().filter((id) => !earlier.has(id));
+      expect(late).not.toEqual([]);
+      for (const fileId of late) {
+        sim.drive.injectFault({
+          route: 'getMedia',
+          fileId,
+          fault: 'networkBefore',
+          times: Number.POSITIVE_INFINITY,
+        });
+      }
+      b.online.setOnline(true);
+      await sim.sync(1);
+      expect(await assetOf(b, trip.notebookId, sha)).not.toBeNull();
+      const record = await syncRecordOf(sim, b, pageDoc);
+      expect([...(record?.unapplied ?? [])].sort()).toEqual([...late].sort());
+
+      // The picture looks unreferenced on b, but b's GC holds the notebook.
+      const held = await localGc(sim, b);
+      expect(held.heldNotebooks).toEqual([trip.notebookId]);
+      expect(held.markedUnref).toEqual([]);
+      expect((await assetOf(b, trip.notebookId, sha))?.unrefAt).toBeUndefined();
+
+      // Once the page log reads, b applies it and the hold ends; the picture is referenced.
+      sim.drive.clearFaults();
+      await sim.converge();
+      expect((await syncRecordOf(sim, b, pageDoc))?.unapplied).toBeUndefined();
+      const free = await localGc(sim, b);
+      expect(free.heldNotebooks).toEqual([]);
+      expect(free.markedUnref).toEqual([]);
+      expect(blobProblems(sim, [sha])).toEqual([]);
+    } finally {
+      await sim.dispose();
+    }
+  }, 300_000);
+
+  it('a listed file that left Drive stops holding at the next full reconciliation', async () => {
+    const { sim } = await createSimHarness({
+      devices: 1,
+      seed: 9126,
+      prefix: 'b11-gc-unlisted',
+      autoStart: false,
+    });
+    try {
+      const a = sim.device(0);
+      sim.start();
+      await sim.sync(0);
+      const notes = await createNotebook(a, 'Notes');
+      await sim.sync(0);
+      const pageDoc = pageDocId(notes.pageId);
+      // A pass that threw left the id of a file that was deleted since.
+      await sim.drain(
+        a.services().store.tx(['sync'], 'readwrite', async (t) => {
+          const rec = (await t.objectStore('sync').get(pageDoc)) ?? emptySyncRecord(pageDoc);
+          await t.objectStore('sync').put({ ...rec, unapplied: ['file-gone'] });
+        }),
+        'put unapplied',
+      );
+      expect((await localGc(sim, a)).heldNotebooks).toEqual([notes.notebookId]);
+
+      await sim.advance(RECONCILE_INTERVAL_MS + HOUR);
+      expect((await syncRecordOf(sim, a, pageDoc))?.unapplied).toBeUndefined();
+      expect((await localGc(sim, a)).heldNotebooks).toEqual([]);
     } finally {
       await sim.dispose();
     }

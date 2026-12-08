@@ -13,6 +13,7 @@ import {
   notebookOfCandidate,
   readLibraryView,
   toCandidate,
+  withoutUnapplied,
 } from './pull';
 import { listDirtyDocs } from './push';
 import {
@@ -30,9 +31,9 @@ import { getOrNull } from './upload';
  * Full reconciliation (ADR-0004 §7.7): on bootstrap, every 24 h, after Drive rejected the page
  * token and on *Repair*. The start page token is read first, so every change after the listing is
  * still delivered by the next pull; the token is stored only after everything listed was applied
- * (S4). Steps: apply every live log and snapshot, settle problems of files that left the listing,
- * purge sweep with orphan re-linking, full asset scan with blob self-heal and remote GC. Besides the
- * daily pass, one runs when the blob GC wake falls due (B11-fix ruling 6).
+ * (S4). Steps: apply every live log and snapshot, settle problems and unapplied files that left the
+ * listing, purge sweep with orphan re-linking, full asset scan with blob self-heal and remote GC.
+ * Besides the daily pass, one runs when the blob GC wake falls due (B11-fix ruling 6).
  */
 
 /** Every live log and snapshot (not parent-filtered: a file the user moved is still applied). */
@@ -80,6 +81,28 @@ async function settleProblems(ctx: Ctx, live: ReadonlySet<string>): Promise<void
       }
     }
   }
+}
+
+/**
+ * Files left in `unapplied` by an earlier pass that threw, and no longer live: nothing is left to
+ * apply, so they stop holding local blob GC (B11-fix ruling 7).
+ */
+async function forgetUnlisted(ctx: Ctx, live: ReadonlySet<string>): Promise<void> {
+  ctx.alive();
+  await ctx.deps.store.tx(['sync'], 'readwrite', async (t) => {
+    let cursor = await t.objectStore('sync').openCursor();
+    while (cursor !== null) {
+      const rec = cursor.value;
+      const next = withoutUnapplied(
+        rec,
+        (rec.unapplied ?? []).filter((id) => !live.has(id)),
+      );
+      if (next !== rec) {
+        await cursor.update(next);
+      }
+      cursor = await cursor.continue();
+    }
+  });
 }
 
 /**
@@ -153,8 +176,10 @@ export async function reconcile(ctx: Ctx): Promise<void> {
     return;
   }
   const { files } = await listLiveSyncFiles(ctx);
+  const live = new Set(files.map((file) => file.id));
   await applyAll(ctx, candidatesOf(files));
-  await settleProblems(ctx, new Set(files.map((file) => file.id)));
+  await forgetUnlisted(ctx, live);
+  await settleProblems(ctx, live);
   await runPurges(ctx, { listing: files, orphans: true });
   const registry = await fullAssetScan(ctx);
   if (!ctx.updateRequired) {

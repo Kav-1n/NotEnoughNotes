@@ -410,7 +410,13 @@ export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<v
         withState.add(op.docId);
       }
       for (const rec of syncs) {
-        const { pending: _pending, pendingSnap: _snap, problem, ...rest } = rec;
+        const {
+          pending: _pending,
+          pendingSnap: _snap,
+          unapplied: _unapplied,
+          problem,
+          ...rest
+        } = rec;
         const kept = readProblem(problem).newerSchema;
         const encoded = encodeProblem({ quarantined: [], unsupported: [], newerSchema: kept });
         const next: SyncRecord = {
