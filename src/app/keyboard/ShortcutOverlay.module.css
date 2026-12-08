@@ -211,6 +211,35 @@
   .sheet {
     padding: var(--space-5);
   }
+
+  /* Narrow sheets (Split View, Slide Over, 320 pt): the title and Close share the first row and the tabs take the
+     whole second row, so Close stays inside the sheet and out of the 20 pt edge band (PRD GEST-1). The DOM order,
+     and so the focus order, stays tabs then Close. */
+  .head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title close'
+      'tabs tabs';
+  }
+
+  .titleRow {
+    grid-area: title;
+  }
+
+  /* A plain wrapper with no role, so display: contents keeps both controls in the accessibility tree. */
+  .headControls {
+    display: contents;
+  }
+
+  .tabs {
+    grid-area: tabs;
+    width: 100%;
+  }
+
+  .close {
+    grid-area: close;
+  }
 }
 
 @media (prefers-contrast: more) {
