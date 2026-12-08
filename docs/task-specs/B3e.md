@@ -277,3 +277,36 @@ In `docs/notes/B3e.md`, record the element size cap constants (`MAX_ELEMENT_STRO
 | `elements.open`, `selection.saveAsElement`, `elements.stamp` | Action IDs (proposed) | `src/app/editor/elements/` (`B3e`) |
 | `b3e.elements`, `b3e.elementsOverlay` | Extension & overlay fill | `src/app/editor/installs.ts` (`B3e` block) |
 | `'sticker'` | Icon name (`<Sticker />`) | `src/ui/icons/Icon.tsx` (`U1`) |
+
+## Coordinator rulings (2026-12-08)
+
+These rulings answer every `(coordinator: confirm)` marker above and override any conflicting text in this spec.
+Cross-family check: the spec was drafted by gemini-4-argon and ruled by the coordinator (Claude).
+
+- E1 (owner blocks, confirmed): the named `// region B3e` exception covers
+  `src/model/{library,yHelpers,index,accessors.test}.ts` (including `'elements'` in `observeDocHlcFields`),
+  `src/app/editor/installs.ts`, `src/app/editor/toolbarItems.ts` and `src/ui/strings/en.ts`. The coordinator
+  pre-creates the blocks at launch, after B9b merges. Only minimal hooks in `SelectionActionBar.tsx` and B3s's context
+  menu.
+- E2 (size caps, confirmed with an addition): 500 strokes and 256 KiB per element and 200 elements, plus
+  `MAX_LIBRARY_ELEMENT_BYTES = 4_194_304` (4 MiB) for the whole map. The caps gate local creation only: synced data
+  over a cap stays readable and nothing is deleted. Per-element caps show the new key `elements.tooLargeNotice` ("This
+  selection is too big to save. Select fewer strokes."); the 200-element and 4 MiB caps keep
+  `elements.limitReachedNotice`, reworded "Elements is full. Delete an element to save a new one." The note records
+  `lib` encode and decode time with a 4 MiB fixture.
+- E3 (save flow and colour, confirmed with a change): the Original (default) / Active colour toggle is session-only
+  with no device key; Active colour never recolours highlighter strokes. Add to Elements saves at once with the
+  default name and shows `elements.savedAnnounce` as a toast with a Rename action (U1's action-toast rules) that opens
+  the popover with that card's rename field focused. The popover never opens by itself; rename stays in the card menu.
+  If `skippedNonInk` is true, one toast carries both messages.
+- E4 (actions, confirmed): `elements.open`, `selection.saveAsElement` and `elements.stamp`. `elements.stamp` takes an
+  `elementId` arg and is not offered in the Radial; `elements.open` may be offered in Radial slots. ADR-0006 §5 is
+  amended in the commit that adds these rulings.
+- E5: ADR-0003 §1 (the `lib` row) and §2 (the `elements` bullet) are amended in the same commit; where item 1 and the
+  ADR differ, the ADR wins.
+- E6: the B11v seam mirrors `smartViews`: no code if `importNenBackup` merges `lib` as a Yjs update, plus a
+  `.nenbackup` round-trip test. Item 7's minting rule is dropped: element strokes are written once and never edited,
+  so two elements never share an id with different strokes.
+- E7: property tests run at least 100 times in CI with explicit timeouts, and 1,000 times once locally (recorded in
+  the note).
+- E8: launch when B3x merges: gemini-4-neon builds, claude-opus-5-5 reviews, port 5901.

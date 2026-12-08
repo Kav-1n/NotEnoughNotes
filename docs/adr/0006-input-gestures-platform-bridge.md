@@ -257,6 +257,9 @@ interface ActionContext {
   `image.crop`, `image.resetCrop`, `image.bringForward`, `image.sendBackward` (no shortcuts: `[` and `]` are B3's
   width keys); B8 `audio.recordToggle`, `audio.openPlayer`, `audio.pauseResume`, `audio.stop`, `audio.playPause`,
   `audio.skipBack`, `audio.skipForward`.
+- **Added ids (wave 3c; B3e's spec holds the full table):** B3e `elements.open` (group `tools`),
+  `selection.saveAsElement` and `elements.stamp` (args `{ elementId }`; stamps at `ctx.point` when invoked from
+  `menu.context`, else at the viewport centre; not offered in the Radial); no shortcuts.
 - **Positional actions** (`selection.selectAt`, `selection.moveTo`, `edit.paste`, `text.insertAt`, `menu.context`,
   `palette.radial`, `page.insertAfter`) read `ctx.point`, never args. Gesture and Pencil invocations pass
   `source: 'gesture'` or `'pencil'` and the point.
@@ -490,3 +493,4 @@ both sides of every boundary (for example 240/241 ms, 12/12.01 pt).
 - 2026-12-07 · wave 3b (B3x X9; B6 I2, I5, I9; B8 A9, A13; C1 rule 7) · §5 · added B3x, B6 and B8 ids (`image.insert`
   and `image.crop` leave the later-blocks list); ⌘C, ⌘X and ⌘V run with `source: 'keyboard'`, never call
   `preventDefault` and are not `inEditable`.
+- 2026-12-08 · wave 3c (B3e E4) · §5 · added B3e ids `elements.open`, `selection.saveAsElement` and `elements.stamp`.
