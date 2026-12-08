@@ -765,8 +765,6 @@ export const en = {
   'editor.panHold': 'Hold to pan page',
   // src: no design copy; V1 (history label of a scribble erase, read as "Undid scribble erase")
   'editor.scribbleEraseLabel': 'scribble erase',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 ("a button that switches the mode"); no exact copy; V1
-  'editor.fingerDrawTipAction': 'Turn on',
   // src: docs/design/screens/11-settings.md §2.2
   'settings.oneFingerFootnote': 'Two fingers always scroll and zoom regardless of this setting.',
   // src: docs/design/screens/11-settings.md §2.2 (USB-C Pencil note)

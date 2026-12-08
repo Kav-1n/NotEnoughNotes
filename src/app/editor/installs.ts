@@ -2,6 +2,8 @@ import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
 import type { AppServices } from '@/app/services';
 import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
 import { t } from '@/ui/strings'; // B12
+import { registerSlotFill } from '../slots'; // B12
+import { HudOverlay } from './hud/HudOverlay'; // B12
 
 export function installEditor(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -25,6 +27,7 @@ export function installEditor(services: AppServices): () => void {
         label: () => t('editor.scribbleEraseLabel'),
       }),
     ),
+    registerSlotFill('editor.overlay', { id: 'b12.hud', Component: HudOverlay }),
   );
   // endregion B12
   // region B3x

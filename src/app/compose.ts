@@ -166,6 +166,17 @@ export async function compose(input: ComposeInput): Promise<Composition> {
           resetHudParam();
         },
       );
+      if (import.meta.env.MODE === 'e2e') {
+        let offHudHooks: (() => void) | null = null;
+        let hudHooksDisposed = false;
+        void import('./editor/hud/e2e').then(({ installHudHooks }) => {
+          if (!hudHooksDisposed) offHudHooks = installHudHooks();
+        });
+        cleanups.push(() => {
+          hudHooksDisposed = true;
+          offHudHooks?.();
+        });
+      }
     },
   ); // B12
 

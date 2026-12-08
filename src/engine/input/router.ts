@@ -153,8 +153,23 @@ export interface Router {
   /** Number of live contact tokens. */
   readonly liveTokens: number;
   readonly penDown: boolean;
+  // region B12 (touch details, INK-9: a read-only view of the live contacts)
+  /** The live contacts and where each one went; a fresh array per call. */
+  contacts(): readonly RouterContactInfo[];
+  // endregion B12
   destroy(): void;
 }
+
+// region B12 (touch details, INK-9)
+/** One live contact as the router routed it: `ignored` covers palms and contacts no one wanted. */
+export interface RouterContactInfo {
+  readonly id: number;
+  readonly type: PointerType;
+  readonly route: 'tool' | 'claim' | 'gesture' | 'pan' | 'ignored' | 'held';
+  /** Event time (ms, `performance.now()` base) of the contact's down event. */
+  readonly startT: number;
+}
+// endregion B12
 
 // ---------------------------------------------------------------------------------------------------------------
 // Implementation
@@ -1332,6 +1347,16 @@ export function createRouter(options: RouterOptions): Router {
     get penDown() {
       return penDownCount > 0;
     },
+    // region B12 (touch details, INK-9)
+    contacts() {
+      return Array.from(contacts.values(), (c) => ({
+        id: c.id,
+        type: c.type,
+        route: c.route,
+        startT: c.startT,
+      }));
+    },
+    // endregion B12
     destroy() {
       if (destroyed) return;
       endAll();
