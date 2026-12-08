@@ -61,8 +61,10 @@ function compareOldestFirst(a: RetentionCandidate, b: RetentionCandidate): numbe
  * Drive manifests to keep (V8): the latest overall, plus the OLDEST manifest of each UTC day in the last
  * `DRIVE_VERSION_KEEP_DAYS` days, each ISO week in the last `DRIVE_VERSION_KEEP_WEEKS` weeks and each UTC month in
  * the last `DRIVE_VERSION_KEEP_MONTHS` months. Keeping the oldest means a newer manifest never displaces a kept one.
- * `createdAt` is Drive's `createdTime` and `nowMs` the `Date` of the listing response (both server clocks); a time a
- * little after `nowMs` counts as now.
+ * `createdAt` is Drive's `createdTime` (milliseconds) and `nowMs` the `Date` of the listing response (whole seconds,
+ * and maybe another server's clock). A manifest created after `nowMs` is always kept and takes no bucket: folding it
+ * into the current bucket could drop the oldest manifest of the next day, week or month, which a prune a second later
+ * keeps.
  */
 export function selectDriveVersionsToKeep(
   manifests: readonly RetentionCandidate[],
@@ -86,7 +88,11 @@ export function selectDriveVersionsToKeep(
     const current = of(nowMs);
     const seen = new Set<number>();
     for (const manifest of oldestFirst) {
-      const bucket = Math.min(of(Math.min(manifest.createdAt, nowMs)), current);
+      if (manifest.createdAt > nowMs) {
+        keep.add(manifest.versionId);
+        continue;
+      }
+      const bucket = Math.min(of(manifest.createdAt), current);
       if (!Number.isFinite(bucket) || current - bucket >= span || seen.has(bucket)) {
         continue;
       }
