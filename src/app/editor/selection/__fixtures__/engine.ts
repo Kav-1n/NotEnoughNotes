@@ -34,6 +34,7 @@ export const EMPTY_SELECTION: SelectionSnapshot = {
   hasPen: false,
   highlighterOnly: false,
   penWidth: null,
+  inkColor: null,
   shape: null,
   phase: 'idle',
   preview: null,

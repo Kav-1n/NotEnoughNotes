@@ -1,14 +1,19 @@
+import { encodeStroke } from '../src/ink/codec/index.ts';
+import { TOOL, type StrokeData } from '../src/ink/types.ts';
+import { expectNoAxeViolations } from './support/axe.ts';
 import type { BrowserGlobals } from './support/dom.ts';
 import { openEditor, strokeCount } from './support/editor.ts';
+import { setColorScheme, settleTransitions } from './support/media.ts';
 import { centreInViewport, pointer } from './support/pointer.ts';
 import {
   fakeActionCalls,
   invokeAction,
   registerFakeAction,
   selectionSnapshot,
+  type SelectionHookSnapshot,
 } from './support/selection.ts';
 import { openEditorWithShape } from './support/shape.ts';
-import { expect, test, type Page } from './support/test.ts';
+import { expect, test, waitForAppReady, type Page } from './support/test.ts';
 
 const INK = [
   { x: 140, y: 200 },
@@ -49,6 +54,82 @@ async function seeded(page: Page, kind: 'pen' | 'touch' = 'pen'): Promise<void> 
 }
 
 const undo = (page: Page) => page.getByRole('button', { name: 'Undo', exact: true }).click();
+const recolorButton = (page: Page) =>
+  bar(page).getByRole('button', { name: 'Recolor', exact: true });
+const recolorRow = (page: Page) => page.getByRole('group', { name: 'Recolor', exact: true });
+/** The snapshot with the B3s-fix2 fields (the ink colour is `#rrggbb`, or null for mixed ink). */
+const inkSnap = async (page: Page) =>
+  (await selectionSnapshot(page)) as SelectionHookSnapshot & {
+    readonly inkColor?: string | null;
+    readonly highlighterOnly?: boolean;
+  };
+const rgb = (color: string | null | undefined) => color?.slice(0, 7).toLowerCase() ?? null;
+
+interface SeedHooks {
+  readonly services?: {
+    seedNotebook(i: {
+      pages: number;
+      strokesPerPage: number;
+      title: string;
+    }): Promise<{ notebookId: string; pageIds: readonly string[] }>;
+    readonly services: {
+      readonly docStore: {
+        open(id: string): Promise<{
+          getMap(name: string): { set(k: string, v: unknown): void };
+          transact(fn: () => void, origin?: unknown): void;
+        }>;
+        flush(): Promise<void>;
+      };
+    };
+  };
+}
+
+/** One Sunbeam Yellow highlighter stroke (page pt), encoded by the app's own codec. */
+function highlighterBytes(): number[] {
+  const stroke: StrokeData = {
+    tool: TOOL.highlighter,
+    style: { color: '#FCE87AFF', width: 12, stabiliser: 0, dashed: false, nibAngle: 'auto' },
+    algorithmVersion: 1,
+    createdAt: { ms: 1_700_000_000_000, counter: 0 },
+    pressureMode: 'none',
+    samples: {
+      x: new Float64Array([140, 200, 260, 300]),
+      y: new Float64Array([200, 215, 200, 230]),
+      t: new Float64Array([0, 10, 20, 30]),
+    },
+  };
+  return [...encodeStroke(stroke)];
+}
+
+/**
+ * Opens a notebook whose only page holds one highlighter stroke. The app installs no highlighter tool yet (only the
+ * ballpoint and the lasso), so the stroke is seeded the way `openEditorWithShape` seeds its triangle.
+ */
+async function openEditorWithHighlighter(page: Page): Promise<void> {
+  const bytes = highlighterBytes();
+  await page.goto('./');
+  await waitForAppReady(page);
+  const notebookId = await page.evaluate(async (data) => {
+    const { __nen } = globalThis as unknown as { __nen: SeedHooks };
+    if (!__nen.services) throw new Error('Missing services hooks');
+    const seeded = await __nen.services.seedNotebook({
+      title: 'Highlighter',
+      pages: 1,
+      strokesPerPage: 0,
+    });
+    const pageId = seeded.pageIds[0];
+    if (pageId === undefined) throw new Error('no page');
+    const doc = await __nen.services.services.docStore.open(`pg:${pageId}`);
+    doc.transact(() => {
+      doc.getMap('strokes').set('highlighter-1', new Uint8Array(data));
+    }, 'local');
+    await __nen.services.services.docStore.flush();
+    return seeded.notebookId;
+  }, bytes);
+  await page.goto(`./#/n/${encodeURIComponent(notebookId)}`);
+  await expect(page.locator('.viewport canvas.tile.ink').first()).toBeVisible();
+  await expect.poll(() => strokeCount(page)).toBe(1);
+}
 
 test.describe('finger selection', () => {
   test('a finger lasso selects and a finger tap selects', async ({ page }) => {
@@ -127,9 +208,79 @@ test.describe('recolour and re-weight', () => {
     await expect.poll(async () => (await selectionSnapshot(page)).penWidth).toBe(w0);
   });
 
-  // needs Kav-1n/b3s-ui
-  test.fixme('the bar Recolor popover and the More-menu width stepper apply', () => {
-    // Drives the 'Recolor' bar button and the 'Stroke width' Stepper once the UI half lands.
+  // B3s-fix2 ruling 5: the UI path. Recolor opens one row of swatches with the Stroke width Stepper after them.
+  test('the bar Recolor row recolours and steps the stroke width, one undo step each', async ({
+    page,
+  }) => {
+    await seeded(page);
+    const start = await inkSnap(page);
+    const w0 = start.penWidth ?? null;
+    expect(w0, 'a pen selection reports its width').not.toBeNull();
+    await recolorButton(page).click();
+    const row = recolorRow(page);
+    await expect(row).toBeVisible();
+    const cobalt = row.getByRole('button', { name: 'Cobalt Blue', exact: true });
+    await cobalt.click();
+    await expect.poll(async () => (await inkSnap(page)).inkColor?.toLowerCase()).toBe('#1d5ec4');
+    await expect(cobalt).toHaveAttribute('aria-pressed', 'true');
+    await expect(row.locator('[aria-pressed="true"]')).toHaveCount(1);
+    const width = row.getByRole('group', { name: 'Stroke width', exact: true });
+    const up = width.getByRole('button', { name: 'Increase', exact: true });
+    const down = width.getByRole('button', { name: 'Decrease', exact: true });
+    // Two steps that both apply from any start width: toward the open end first, then back.
+    const towardUp = (await up.getAttribute('aria-disabled')) !== 'true';
+    await (towardUp ? up : down).click();
+    await expect.poll(async () => (await inkSnap(page)).penWidth).not.toBe(w0);
+    const w1 = (await inkSnap(page)).penWidth;
+    await (towardUp ? down : up).click();
+    await expect.poll(async () => (await inkSnap(page)).penWidth).not.toBe(w1);
+    expect(await strokeCount(page)).toBe(1);
+    // One undo step per change: the second width step, the first one, then the colour.
+    await undo(page);
+    await expect.poll(async () => (await inkSnap(page)).penWidth).toBe(w1);
+    await undo(page);
+    await expect.poll(async () => (await inkSnap(page)).penWidth).toBe(w0);
+    expect((await inkSnap(page)).inkColor?.toLowerCase()).toBe('#1d5ec4');
+    await undo(page);
+    await expect
+      .poll(async () => (await inkSnap(page)).inkColor ?? null)
+      .toBe(start.inkColor ?? null);
+  });
+
+  test('a highlighter-only selection opens the highlighter palette, with no Stroke width', async ({
+    page,
+  }) => {
+    await openEditorWithHighlighter(page);
+    expect(await invokeAction(page, 'edit.selectAll')).toBe(true);
+    await expect.poll(async () => (await inkSnap(page)).highlighterOnly).toBe(true);
+    await recolorButton(page).click();
+    const row = recolorRow(page);
+    const yellow = row.getByRole('button', { name: 'Sunbeam Yellow', exact: true });
+    const mint = row.getByRole('button', { name: 'Mint Leaf', exact: true });
+    await expect(mint).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Cobalt Blue', exact: true })).toHaveCount(0);
+    await expect(row.getByRole('group', { name: 'Stroke width', exact: true })).toHaveCount(0);
+    // Ruling 3: the stroke's own colour is the pressed swatch.
+    await expect(yellow).toHaveAttribute('aria-pressed', 'true');
+    await mint.click();
+    await expect.poll(async () => rgb((await inkSnap(page)).inkColor)).toBe('#9beac8');
+    await expect(mint).toHaveAttribute('aria-pressed', 'true');
+    await expect(row.locator('[aria-pressed="true"]')).toHaveCount(1);
+    await undo(page);
+    await expect.poll(async () => rgb((await inkSnap(page)).inkColor)).toBe('#fce87a');
+  });
+
+  test('the open row passes axe in light and in dark', async ({ page }) => {
+    await seeded(page);
+    for (const scheme of ['light', 'dark'] as const) {
+      await setColorScheme(page, scheme);
+      await recolorButton(page).click();
+      await expect(recolorRow(page).getByRole('group', { name: 'Stroke width' })).toBeVisible();
+      await settleTransitions(page);
+      await expectNoAxeViolations(page);
+      await recolorButton(page).click();
+      await expect(recolorRow(page)).toBeHidden();
+    }
   });
 });
 

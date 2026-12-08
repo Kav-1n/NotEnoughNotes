@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -14,6 +15,12 @@ import styles from './Overlays.module.css';
 import { Sheet } from './Sheet';
 
 export type WritingHand = 'right' | 'left';
+
+/**
+ * Which side of the anchor a popover opens on: `auto` keeps the default (below, flipping above near the bottom);
+ * `above` and `below` name the preferred side, e.g. the side of a selection bar away from the box (B3s-fix2 ruling 2).
+ */
+export type PopoverSide = 'auto' | 'above' | 'below';
 
 export interface AnchorRect {
   readonly left: number;
@@ -32,6 +39,8 @@ export interface PopoverProps {
   /** Opens toward the non-writing side (left for right-handed, right for left-handed; D2f R12). */
   readonly hand?: WritingHand;
   readonly compact?: boolean;
+  /** The preferred side of `anchorRect` (default `auto`). */
+  readonly side?: PopoverSide;
   readonly showHeader?: boolean;
   readonly children: ReactNode;
   readonly className?: string;
@@ -48,12 +57,20 @@ function detectCompact(): boolean {
   return false;
 }
 
+/**
+ * The position of a popover next to `anchor`, 8 px (`space.2`) away. With `side` `above` or `below`, it opens on that
+ * side while the room there shows at least half of its `height` (whole when it fits), else on the roomier side. Either
+ * way it stays below the top chrome and is capped to the room on its side (`maxHeight`), where it scrolls, so it never
+ * covers its anchor. `auto` keeps the default placement.
+ */
 export function computePopoverPosition(
   anchor: AnchorRect | null | undefined,
   hand: WritingHand,
   vw: number,
   vh: number,
   popoverWidth = 320,
+  side: PopoverSide = 'auto',
+  height = 0,
 ): CSSProperties {
   const edge = SIZE_PX.edgeBand;
   const maxW = Math.min(popoverWidth, Math.max(200, vw - 2 * edge));
@@ -70,16 +87,36 @@ export function computePopoverPosition(
     };
   }
 
+  // Right-handed users write on the right -> open toward the left (non-writing side);
+  // Left-handed users write on the left -> open toward the right (non-writing side).
+  const preferredLeft = hand === 'right' ? anchor.right - maxW : anchor.left;
+  const clampedLeft = Math.max(edge, Math.min(vw - edge - maxW, preferredLeft));
+
+  if (side !== 'auto') {
+    // Below the top tool pill (the edge band plus one toolbar) and above the bottom safe band.
+    const safeTop = Math.max(minTop, edge + SIZE_PX.toolbarHeight);
+    const belowTop = Math.max(anchor.bottom + 8, safeTop);
+    const roomAbove = Math.max(0, anchor.top - 8 - safeTop);
+    const roomBelow = Math.max(0, vh - SIZE_PX.bottomSafeMin - belowTop);
+    const named = side === 'above';
+    const mine = named ? roomAbove : roomBelow;
+    const other = named ? roomBelow : roomAbove;
+    const above = named === (mine >= height / 2 || mine >= other);
+    return {
+      ...(above
+        ? { insetBlockEnd: `${String(Math.round(vh - anchor.top + 8))}px` }
+        : { insetBlockStart: `${String(Math.round(belowTop))}px` }),
+      insetInlineStart: `${String(Math.round(clampedLeft))}px`,
+      // Capped to the room on its side as well as by `.popover`'s own cap.
+      maxHeight: `min(${String(Math.round(above ? roomAbove : roomBelow))}px, 60vh, calc(var(--vv-height, 100dvh) - 96px))`,
+    };
+  }
+
   const preferredTop = anchor.bottom + 8;
   const top =
     preferredTop + 200 > vh - SIZE_PX.bottomSafeMin
       ? Math.max(minTop, anchor.top - 8 - Math.min(360, vh * 0.5))
       : Math.max(minTop, preferredTop);
-
-  // Right-handed users write on the right -> open toward the left (non-writing side);
-  // Left-handed users write on the left -> open toward the right (non-writing side).
-  const preferredLeft = hand === 'right' ? anchor.right - maxW : anchor.left;
-  const clampedLeft = Math.max(edge, Math.min(vw - edge - maxW, preferredLeft));
 
   return {
     insetBlockStart: `${String(Math.round(top))}px`,
@@ -94,6 +131,7 @@ export function Popover({
   anchorRect,
   hand = 'right',
   compact,
+  side = 'auto',
   showHeader = true,
   children,
   className,
@@ -102,6 +140,7 @@ export function Popover({
   const titleId = `${id}-title`;
   const containerRef = useRef<HTMLDivElement>(null);
   const [needsTabStop, setNeedsTabStop] = useState(false);
+  const [naturalHeight, setNaturalHeight] = useState(0);
 
   const isCompact = compact ?? detectCompact();
 
@@ -118,6 +157,14 @@ export function Popover({
     setNeedsTabStop(getFocusableElements(containerRef.current).length === 0);
   }, [open, isCompact, children]);
 
+  // A named side needs the popover's natural height (its content, uncapped) to pick the side that shows it whole.
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (open && !isCompact && side !== 'auto' && el) {
+      setNaturalHeight(Math.ceil(el.scrollHeight + el.offsetHeight - el.clientHeight));
+    }
+  }, [open, isCompact, side, children]);
+
   if (!open) {
     return null;
   }
@@ -132,7 +179,7 @@ export function Popover({
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1180;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 820;
-  const posStyle = computePopoverPosition(anchorRect, hand, vw, vh);
+  const posStyle = computePopoverPosition(anchorRect, hand, vw, vh, 320, side, naturalHeight);
 
   return (
     <>

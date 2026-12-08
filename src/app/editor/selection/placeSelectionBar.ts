@@ -10,6 +10,11 @@
  * - with no handles drawn (read-only), it sits 14 pt from the box either way (04 §1).
  * When neither side fits inside the safe area (a box taller than the window), the bar goes inside the box just above
  * the bottom handles' zones; only when that fails too is it clamped over the box.
+ *
+ * The safe area is D2.1's: at least 20 pt inside every window edge and below the top chrome (B3s-fix2 ruling 2), for
+ * the bar and its satellites alike, so none of them covers the top tool pill. While Recolor shows, the bar also keeps
+ * room for the recolour row beyond it on its side, so the bar never moves when the row opens or closes and the row,
+ * opening away from the box, never covers the rotate pill, a handle zone or the box.
  */
 import { SIZE_PX, SPACE_PX } from '@/design/tokens';
 import { HANDLE_ZONE_PT, ROTATE_HANDLE_OFFSET_PX } from '@/engine/selection/transform';
@@ -41,7 +46,19 @@ export const BAR_BELOW_OFFSET = HANDLE_ZONE_PT / 2;
 export const BAR_FLIP_BELOW_WITHIN = 136;
 export const BAR_EDGE_MIN: number = SIZE_PX.edgeBand;
 export const BAR_BOTTOM_MIN: number = SIZE_PX.bottomSafeMin;
+/**
+ * components.md D2.1 (Sizes): the bar's max width is `min(460px, 100vw - 40px)`. 460 has no token; the same literal is
+ * in `.bar`'s `max-width` in SelectionActionBar.module.css (B3s-fix2 ruling 6).
+ */
 export const BAR_MAX_WIDTH = 460;
+/**
+ * The bottom edge of the top chrome, the lane that holds the top tool pill (Toolbar.module.css): `.topLane` sits on
+ * the 20 pt edge band and is one toolbar high; `.topLaneCompact` sits under the window controls (+ `space.1`) and is
+ * one compact toolbar high.
+ */
+export const TOP_CHROME_BOTTOM: number = SIZE_PX.edgeBand + SIZE_PX.toolbarHeight;
+export const TOP_CHROME_BOTTOM_COMPACT: number =
+  SIZE_PX.windowControlClearanceHeight + SPACE_PX['1'] + SIZE_PX.toolbarHeightCompact;
 export const BAR_HEIGHT: number = SIZE_PX.toolbarHeight;
 export const BAR_HEIGHT_COMPACT: number = SIZE_PX.toolbarHeightCompact;
 /** Bar to satellite gap: `space.2`, the popover anchor gap (components.md §2.1). */
@@ -66,7 +83,22 @@ export interface BarOptions {
   readonly handles?: boolean | undefined;
   /** The bar's laid-out height when taller than the toolbar height (a wrapped Move here prompt). */
   readonly height?: number | undefined;
+  /**
+   * Room to keep beyond the bar on its side, away from the box: `RECOLOR_ROW_RESERVE` while Recolor shows, else 0.
+   * A side counts only when the bar and this room both fit in the safe area; when no side has that room, the bar
+   * places as if it were 0.
+   */
+  readonly reserve?: number | undefined;
 }
+
+/** The top of the safe area (D2.1): below the top chrome, which sits inside the 20 pt edge band. */
+export function safeTop(compact: boolean): number {
+  return Math.max(BAR_EDGE_MIN, compact ? TOP_CHROME_BOTTOM_COMPACT : TOP_CHROME_BOTTOM);
+}
+
+/** The recolour row is one bar-high row (`.palette`'s min-height), 8 pt (`space.2`) from the bar. */
+export const RECOLOR_ROW_HEIGHT: number = SIZE_PX.toolbarHeight;
+export const RECOLOR_ROW_RESERVE: number = RECOLOR_ROW_HEIGHT + SATELLITE_GAP;
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(Math.max(v, lo), Math.max(lo, hi));
@@ -107,6 +139,7 @@ export function placeSelectionBar(
   opts: BarOptions = {},
 ): BarPlacement {
   const handles = opts.handles ?? true;
+  const reserve = Math.max(0, opts.reserve ?? 0);
   const height = Math.max(compact ? BAR_HEIGHT_COMPACT : BAR_HEIGHT, opts.height ?? 0);
   const maxWidth = Math.max(0, Math.min(BAR_MAX_WIDTH, viewport.w - 2 * BAR_EDGE_MIN));
   const width = Math.min(maxWidth, Math.max(0, contentWidth));
@@ -115,7 +148,7 @@ export function placeSelectionBar(
     BAR_EDGE_MIN,
     viewport.w - BAR_EDGE_MIN - width,
   );
-  const minTop = BAR_EDGE_MIN;
+  const minTop = safeTop(compact);
   const maxTop = Math.max(minTop, viewport.h - BAR_BOTTOM_MIN - height);
   const aboveOffset = handles ? BAR_ABOVE_OFFSET : BAR_GAP;
   const belowOffset = handles ? BAR_BELOW_OFFSET : BAR_GAP;
@@ -129,9 +162,16 @@ export function placeSelectionBar(
     top >= minTop &&
     top <= maxTop &&
     !zones.some((z) => rectsIntersect({ x: left, y: top, w: width, h: height }, z));
+  // Room for the recolour row beyond the bar: above it for a bar above the box, below it for a bar under the box.
+  const roomy = (top: number): boolean =>
+    top === belowTop ? top + reserve <= maxTop : top - reserve >= minTop;
   const sides = preferBelow ? [belowTop, aboveTop] : [aboveTop, belowTop];
-  for (const top of sides) {
-    if (usable(top)) return { left, top, width, height, below: top === belowTop };
+  for (const reserved of reserve > 0 ? [true, false] : [false]) {
+    for (const top of sides) {
+      if (usable(top) && (!reserved || roomy(top))) {
+        return { left, top, width, height, below: top === belowTop };
+      }
+    }
   }
   if (handles) {
     const inside = box.y + box.h - BAR_BELOW_OFFSET - BAR_GAP - height;
@@ -152,11 +192,11 @@ export interface SatellitePlacement {
 }
 
 /**
- * Places a satellite of `size` next to `anchor` (the bar): on the `preferAbove` side (away from the box) when it fits
- * in the safe area, else on the other side. When it fits on neither, it stays on the preferred side while the room
- * there shows at least `SATELLITE_MIN_SHOWN` of it, so the selection stays visible for live previews (the page remains
- * visible: components.md §2.1), else it takes the roomier side. `maxHeight` caps it to the room on its side, where it
- * scrolls, so it never covers its anchor. `align` lines it up with the anchor: `center`, `start` (left edges, so it
+ * Places a satellite of `size` next to `anchor` (the bar) on the `preferAbove` side (away from the box) while the room
+ * there in the safe area shows at least `SATELLITE_MIN_SHOWN` of it, even when it would fit whole on the box side,
+ * so the selection stays visible for live previews (decision 5; the page remains visible: components.md §2.1);
+ * otherwise it takes the roomier side. `maxHeight` caps it to the room on its side, where it scrolls, so it never
+ * covers its anchor. `align` lines it up with the anchor: `center`, `start` (left edges, so it
  * extends right) or `end` (right edges, so it extends left).
  */
 export function placeBeside(
@@ -165,6 +205,7 @@ export function placeBeside(
   viewport: Size,
   preferAbove: boolean,
   align: 'center' | 'start' | 'end' = 'center',
+  compact = false,
 ): SatellitePlacement {
   const width = Math.min(Math.max(0, size.w), Math.max(0, viewport.w - 2 * BAR_EDGE_MIN));
   const rawLeft =
@@ -174,21 +215,18 @@ export function placeBeside(
         ? anchor.x + anchor.w - width
         : anchor.x + anchor.w / 2 - width / 2;
   const left = clamp(rawLeft, BAR_EDGE_MIN, viewport.w - BAR_EDGE_MIN - width);
-  const minTop = BAR_EDGE_MIN;
+  const minTop = safeTop(compact);
   const maxBottom = Math.max(minTop, viewport.h - BAR_BOTTOM_MIN);
   // Above, the satellite's bottom edge is the gap above the anchor; below, its top edge is the gap under it.
   const aboveBottom = Math.min(anchor.y - SATELLITE_GAP, maxBottom);
   const belowTop = Math.max(anchor.y + anchor.h + SATELLITE_GAP, minTop);
   const roomAbove = Math.max(0, aboveBottom - minTop);
   const roomBelow = Math.max(0, maxBottom - belowTop);
-  const fitsAbove = size.h <= roomAbove;
-  const fitsBelow = size.h <= roomBelow;
   const roomPreferred = preferAbove ? roomAbove : roomBelow;
-  let above: boolean;
-  if (preferAbove ? fitsAbove : fitsBelow) above = preferAbove;
-  else if (preferAbove ? fitsBelow : fitsAbove) above = !preferAbove;
-  else if (roomPreferred >= size.h * SATELLITE_MIN_SHOWN) above = preferAbove;
-  else above = roomAbove >= roomBelow;
+  // A satellite that fits on neither side, or only on the box side, stays away from the box while that side shows
+  // half of it; below half, the roomier side (the box side whenever the satellite fits whole only there).
+  const above =
+    roomPreferred >= size.h * SATELLITE_MIN_SHOWN ? preferAbove : roomAbove >= roomBelow;
   const maxHeight = above ? roomAbove : roomBelow;
   const height = Math.min(Math.max(0, size.h), maxHeight);
   const top = clamp(above ? aboveBottom - height : belowTop, minTop, maxBottom - height);

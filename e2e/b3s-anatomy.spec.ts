@@ -7,6 +7,10 @@
  * - the palette is one row above or below the bar, never inline in it, and the More menu never covers the bar or (at
  *   these sizes) the selection box, whose previews its Steppers drive;
  * - Escape closes only the open popup; the selection stays.
+ * B3s-fix2 (rulings 1 and 2): the row holds the swatches and then the Stroke width Stepper (More keeps Size and the
+ * 90° turns); the row, More and the page picker stay at least 20 pt inside the window and clear of the top chrome;
+ * the bar does not move when the row opens; the picker opens away from the box; and at 375 pt every swatch and both
+ * Stepper buttons are 44 × 44 targets in the row, the swatches scrolling under an edge fade while the Stepper stays.
  * With `SHOTS=1 NEN_TASK=B3s` each state is saved to `.shots/B3s/` (not committed) for the visual review against
  * `docs/design/shots/D2-editor-lasso-light-1180x820.png`.
  */
@@ -41,6 +45,10 @@ const SCHEMES = ['light', 'dark'] as const;
 const HANDLE_ZONE = 44;
 /** The palette row and the More menu keep this gap from the bar (8 pt, `space.2`), less half a pixel of rounding. */
 const ROW_GAP = 7.5;
+/** Popups stay this far inside every window edge (the edge band, B3s-fix2 ruling 2). */
+const SAFE_EDGE = 20;
+/** The minimum touch target (WCAG 2.5.8 and 2.5.5 at AA here: 44 × 44 pt). */
+const TARGET = 44;
 
 const bar = (page: Page): Locator =>
   page.getByRole('toolbar', { name: 'Selection actions', exact: true });
@@ -87,6 +95,58 @@ function expectInsideWindow(r: Box, size: { width: number; height: number }, wha
   expect(r.y + r.height, `${what} ${fmt(r)} ends below the window`).toBeLessThanOrEqual(
     size.height,
   );
+}
+
+/** The other toolbars in the top half of the window: the top chrome a popup must not cover. */
+async function topChrome(page: Page, size: { height: number }): Promise<Box[]> {
+  const others = page.locator('[role="toolbar"]:not([aria-label="Selection actions"])');
+  const boxes: Box[] = [];
+  for (const el of await others.all()) {
+    const r = await el.boundingBox();
+    if (r !== null && r.width > 0 && r.y < size.height / 2) boxes.push(r);
+  }
+  return boxes;
+}
+
+/** At least 20 pt inside every window edge and clear of the top chrome (B3s-fix2 ruling 2). */
+async function expectInsideSafeArea(
+  page: Page,
+  r: Box,
+  size: { width: number; height: number },
+  what: string,
+): Promise<void> {
+  const e = 0.5;
+  expect(r.x, `${what} ${fmt(r)} is within 20 pt of the left edge`).toBeGreaterThanOrEqual(
+    SAFE_EDGE - e,
+  );
+  expect(r.y, `${what} ${fmt(r)} is within 20 pt of the top edge`).toBeGreaterThanOrEqual(
+    SAFE_EDGE - e,
+  );
+  expect(r.x + r.width, `${what} ${fmt(r)} is within 20 pt of the right edge`).toBeLessThanOrEqual(
+    size.width - SAFE_EDGE + e,
+  );
+  expect(
+    r.y + r.height,
+    `${what} ${fmt(r)} is within 20 pt of the bottom edge`,
+  ).toBeLessThanOrEqual(size.height - SAFE_EDGE + e);
+  for (const chrome of await topChrome(page, size)) {
+    expect(overlaps(r, chrome), `${what} ${fmt(r)} covers the top chrome ${fmt(chrome)}`).toBe(
+      false,
+    );
+  }
+}
+
+function expectSameRect(a: Box, b: Box, what: string): void {
+  for (const k of ['x', 'y', 'width', 'height'] as const) {
+    expect(Math.abs(a[k] - b[k]), `${what}: ${fmt(a)} became ${fmt(b)}`).toBeLessThanOrEqual(0.5);
+  }
+}
+
+async function expectTarget(locator: Locator, what: string): Promise<Box> {
+  const r = await rectOf(locator);
+  expect(r.width, `${what} ${fmt(r)} is narrower than 44 pt`).toBeGreaterThanOrEqual(TARGET - 0.5);
+  expect(r.height, `${what} ${fmt(r)} is shorter than 44 pt`).toBeGreaterThanOrEqual(TARGET - 0.5);
+  return r;
 }
 
 /** A handwritten-looking word and its underline around `c` (`.viewport` px). */
@@ -140,12 +200,19 @@ async function barSettled(page: Page): Promise<void> {
   await settleTransitions(page);
 }
 
-/** Opens a two-page notebook at `size`, writes two strokes and lassoes them with the Pencil. */
-async function inkAndSelect(page: Page, size: { width: number; height: number }): Promise<void> {
+/**
+ * Opens a two-page notebook at `size`, writes two strokes `at` that fraction of the viewport's height and lassoes them
+ * with the Pencil.
+ */
+async function inkAndSelect(
+  page: Page,
+  size: { width: number; height: number },
+  at = 0.6,
+): Promise<void> {
   await page.setViewportSize(size);
   await openEditor(page, 2);
   const vp = await rectOf(page.locator('.viewport'));
-  const c = { x: Math.round(vp.width / 2), y: Math.round(vp.height * 0.6) };
+  const c = { x: Math.round(vp.width / 2), y: Math.round(vp.height * at) };
   for (const [i, stroke] of inkAround(c).entries()) {
     await pointer(page, 'pen', 61 + i).path(stroke);
     await expect.poll(() => strokeCount(page)).toBe(i + 1);
@@ -207,25 +274,41 @@ async function paletteState(
   testInfo: TestInfo,
   tag: string,
   barRect: Box,
+  size: Box,
 ): Promise<void> {
   await recolorButton(page).click();
   await expect(palette(page)).toBeVisible();
   await expect(recolorButton(page)).toHaveAttribute('aria-expanded', 'true');
   // One row outside the bar (04 §1), never inline in it.
   await expect(bar(page).getByRole('group')).toHaveCount(0);
+  // The bar does not move when the row opens (B3s-fix2 ruling 2).
+  expectSameRect(barRect, await rectOf(bar(page)), 'the bar moved when the row opened');
   const row = await rectOf(palette(page));
   const clear =
     row.y + row.height <= barRect.y - ROW_GAP || row.y >= barRect.y + barRect.height + ROW_GAP;
   expect(clear, `the palette ${fmt(row)} is not one row beside the bar ${fmt(barRect)}`).toBe(true);
-  const { zones } = await overlayGeometry(page);
+  await expectInsideSafeArea(page, row, size, 'the palette');
+  const { box, zones } = await overlayGeometry(page);
+  expect(overlaps(row, box), `the palette ${fmt(row)} covers the selection ${fmt(box)}`).toBe(
+    false,
+  );
   for (const z of zones) {
     expect(overlaps(row, z), `the palette ${fmt(row)} covers the handle zone ${fmt(z)}`).toBe(
       false,
     );
   }
+  // A pen selection: the row ends with the Stroke width Stepper on a pen quick width (B3s-fix2 ruling 1).
+  const width = palette(page).getByRole('group', { name: 'Stroke width', exact: true });
+  await expect(width).toBeVisible();
+  await expect(width).toContainText(/\b[124] pt\b/);
+  for (const b of await width.getByRole('button').all()) await expectTarget(b, 'a Stepper button');
+  for (const s of await palette(page).locator('button[aria-pressed]').all()) {
+    await expectTarget(s, 'a swatch');
+  }
   await check(page, testInfo, `${tag}-palette`);
   await recolorButton(page).click();
   await expect(palette(page)).toBeHidden();
+  expectSameRect(barRect, await rectOf(bar(page)), 'the bar moved when the row closed');
 }
 
 async function moreState(
@@ -238,17 +321,16 @@ async function moreState(
   await moreButton(page).click();
   await expect(moreMenu(page)).toBeVisible();
   await expect(moreButton(page)).toHaveAttribute('aria-expanded', 'true');
-  // A pen selection: the Stroke width Stepper shows a pen quick width (B3s-fix ruling 5).
-  const width = page.getByRole('group', { name: 'Stroke width', exact: true });
-  await expect(width).toBeVisible();
-  await expect(width).toContainText(/\b[124] pt\b/);
+  // The Stroke width Stepper moved to the recolour row (B3s-fix2 ruling 1); Size and the 90° turns stay here.
+  await expect(page.getByRole('group', { name: 'Stroke width', exact: true })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Size', exact: true })).toBeVisible();
   await expect(moreMenu(page).getByRole('menuitem', { name: 'Rotate left 90°' })).toBeVisible();
   const panel = await rectOf(morePanel(page));
   expectInsideWindow(panel, size, 'the More menu');
+  await expectInsideSafeArea(page, panel, size, 'the More menu');
   expect(overlaps(panel, barRect), `the More menu ${fmt(panel)} covers the bar`).toBe(false);
   // One row beside the bar: a menu with no room on either side is capped and scrolls instead, away from the box while
-  // that side shows half of it (both sizes here), so the Stroke width and Size previews stay in view.
+  // that side shows half of it (both sizes here), so the Size preview stays in view.
   const beside =
     panel.y + panel.height <= barRect.y - ROW_GAP ||
     panel.y >= barRect.y + barRect.height + ROW_GAP;
@@ -262,12 +344,26 @@ async function moreState(
   await check(page, testInfo, `${tag}-more`);
 }
 
-async function pagePickerState(page: Page, testInfo: TestInfo, tag: string): Promise<void> {
+async function pagePickerState(
+  page: Page,
+  testInfo: TestInfo,
+  tag: string,
+  size: Box,
+): Promise<void> {
   await moreMenu(page).getByRole('menuitem', { name: 'Move to page…', exact: true }).click();
   await expect(pagePicker(page)).toBeVisible();
   await expect(moreMenu(page)).toBeHidden();
   await expect(pagePicker(page).getByRole('group', { name: 'Page', exact: true })).toBeVisible();
   await expect(pagePicker(page).getByRole('button', { name: 'Move', exact: true })).toBeVisible();
+  // The picker opens on the side away from the box, inside the safe area (B3s-fix2 ruling 2).
+  await settleTransitions(page);
+  const picker = await rectOf(pagePicker(page));
+  await expectInsideSafeArea(page, picker, size, 'the page picker');
+  const { box } = await overlayGeometry(page);
+  expect(
+    overlaps(picker, box),
+    `the page picker ${fmt(picker)} covers the selection ${fmt(box)}`,
+  ).toBe(false);
   await check(page, testInfo, `${tag}-move-to-page`);
   await page.keyboard.press('Escape');
   await expect(pagePicker(page)).toBeHidden();
@@ -313,10 +409,63 @@ for (const size of SIZES) {
       const tag = `${size.name}-${scheme}`;
       const barRect = await barState(page, testInfo, tag, windowBox);
       await rotateState(page, testInfo, tag);
-      await paletteState(page, testInfo, tag, barRect);
+      await paletteState(page, testInfo, tag, barRect, windowBox);
       await moreState(page, testInfo, tag, barRect, windowBox);
-      await pagePickerState(page, testInfo, tag);
+      await pagePickerState(page, testInfo, tag, windowBox);
     }
     await canvasMenuStates(page, testInfo, size.name);
   });
+}
+
+test('the open recolour row at 375 pt keeps every swatch and the Stepper reachable (light and dark)', async ({
+  page,
+}, testInfo) => {
+  const size = { width: 375, height: 820 };
+  const windowBox = { x: 0, y: 0, ...size };
+  // The page fitted to 375 pt is short: write on its upper half, clear of the gap before the second page.
+  await inkAndSelect(page, size, 0.4);
+  for (const scheme of SCHEMES) {
+    await setColorScheme(page, scheme);
+    await barSettled(page);
+    const barRect = await rectOf(bar(page));
+    await recolorButton(page).click();
+    const row = palette(page);
+    await expect(row).toBeVisible();
+    expectSameRect(barRect, await rectOf(bar(page)), 'the bar moved when the row opened');
+    const rowRect = await rectOf(row);
+    await expectInsideSafeArea(page, rowRect, windowBox, 'the palette');
+    const { box } = await overlayGeometry(page);
+    expect(overlaps(rowRect, box), `the palette ${fmt(rowRect)} covers the selection`).toBe(false);
+    // The Stepper stays in view at the row's end; the swatches scroll under the D2.2 edge fade.
+    const width = row.getByRole('group', { name: 'Stroke width', exact: true });
+    await expect(width).toBeVisible();
+    for (const b of await width.getByRole('button').all()) {
+      const r = await expectTarget(b, 'a Stepper button');
+      expect(r.x + r.width, `a Stepper button ${fmt(r)} is cut off`).toBeLessThanOrEqual(
+        rowRect.x + rowRect.width + 0.5,
+      );
+    }
+    const scroller = row.locator(':scope > :first-child');
+    await expect(scroller).toHaveAttribute('data-fade', /^(left|right|both)$/);
+    const visible = await rectOf(scroller);
+    const swatchList = await row.locator('button[aria-pressed]').all();
+    expect(swatchList.length).toBeGreaterThan(6);
+    for (const s of swatchList) {
+      await s.scrollIntoViewIfNeeded();
+      const r = await expectTarget(s, 'a swatch');
+      expect(r.x, `a swatch ${fmt(r)} is not reachable`).toBeGreaterThanOrEqual(visible.x - 0.5);
+      expect(r.x + r.width, `a swatch ${fmt(r)} is not reachable`).toBeLessThanOrEqual(
+        visible.x + visible.width + 0.5,
+      );
+    }
+    await must(swatchList[0]).scrollIntoViewIfNeeded();
+    await check(page, testInfo, `narrow-${scheme}-palette`);
+    await recolorButton(page).click();
+    await expect(row).toBeHidden();
+  }
+});
+
+function must<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('missing test value');
+  return value;
 }

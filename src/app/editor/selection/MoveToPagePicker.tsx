@@ -1,6 +1,7 @@
 /**
  * The Move to page picker (B3s item 7; 04-selection-objects §1.1 item 6): a popover anchored to the selection bar
- * with a page Stepper and a Move button. It starts on the next page (the previous one from the last page). The page
+ * with a page Stepper and a Move button, on the side of the bar away from the box (B3s-fix2 ruling 2). It starts on
+ * the next page (the previous one from the last page). The page
  * count is the `page` topic's `total` (B3s-fix ruling 6). The Stepper and Move are disabled from
  * `selection.moveToPage`'s `enabled` (ruling 8), and Move is also disabled on the selection's own page.
  */
@@ -21,6 +22,8 @@ export interface MoveToPagePickerProps {
   readonly enabled: boolean;
   /** The bar's rectangle (client px). */
   readonly anchor: BarRect;
+  /** Open above the bar (the bar sits above the box) rather than below it. */
+  readonly preferAbove: boolean;
   readonly hand: WritingHand;
   readonly compact: boolean;
   /** Moves the selection to `pageNo` (1-based). */
@@ -33,6 +36,7 @@ export function MoveToPagePicker({
   total,
   enabled,
   anchor,
+  preferAbove,
   hand,
   compact,
   onMove,
@@ -58,6 +62,7 @@ export function MoveToPagePicker({
       }}
       hand={hand}
       compact={compact}
+      side={preferAbove ? 'above' : 'below'}
       className={styles.pagePicker ?? ''}
     >
       <div className={styles.pageRow}>

@@ -16,6 +16,10 @@
   gap: var(--space-0-5);
   box-sizing: border-box;
   width: max-content;
+  /*
+   * components.md D2.1 (Sizes): min(460px, 100vw - 40px). 460 has no token; BAR_MAX_WIDTH in placeSelectionBar.ts
+   * is the same literal (B3s-fix2 ruling 6).
+   */
   max-width: min(460px, calc(100vw - (2 * var(--size-edge-band))));
   min-height: var(--size-toolbar-height);
   /* The 44 pt controls sit centred in the 52 pt (48 pt compact) pill: no block padding to overflow. */
@@ -150,23 +154,81 @@
   color: var(--text-secondary);
 }
 
-/* The recolour row, one row above or below the bar (ruling 5). */
+/*
+ * The recolour row, one bar-high row above or below the bar (B3s-fix ruling 5; B3s-fix2 ruling 1): the swatches,
+ * a divider and the Stroke width Stepper. Like the bar, the 44 pt controls sit centred in the 52 pt pill with no
+ * block padding, so the row is one toolbar high (RECOLOR_ROW_HEIGHT) in every contrast mode.
+ */
 .palette {
   position: fixed;
   z-index: var(--z-popover);
   display: flex;
   align-items: center;
-  gap: var(--space-0-5);
   box-sizing: border-box;
   max-width: calc(100vw - (2 * var(--size-edge-band)));
-  padding: var(--space-1);
-  overflow-x: auto;
+  min-height: var(--size-toolbar-height);
+  padding-block: var(--space-0);
+  /* The swatch scroller brings its own start padding; the end keeps the Stepper inside the pill's curve. */
+  padding-inline: var(--space-0) var(--space-2);
   border-radius: var(--radius-full);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);
   border: var(--glass-border);
   box-shadow: var(--shadow-glass);
+}
+
+/*
+ * The swatches scroll sideways when the window is narrow (D2.2), so the Stepper after them always stays in view.
+ * The inline padding keeps the end swatches' focus rings inside the scroller.
+ */
+.swatches {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  flex: 1 1 auto;
+  gap: var(--space-0-5);
+  min-width: var(--size-touch-min);
+  padding-inline: var(--space-1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.swatches::-webkit-scrollbar {
+  display: none;
+}
+
+/* The edge fade over swatches scrolled out of view: mask alpha (black shows, transparent hides), not a colour. */
+.swatches[data-fade='left'] {
+  -webkit-mask-image: linear-gradient(to right, transparent, black var(--space-6));
+  mask-image: linear-gradient(to right, transparent, black var(--space-6));
+}
+
+.swatches[data-fade='right'] {
+  -webkit-mask-image: linear-gradient(to left, transparent, black var(--space-6));
+  mask-image: linear-gradient(to left, transparent, black var(--space-6));
+}
+
+.swatches[data-fade='both'] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--space-6),
+    black calc(100% - var(--space-6)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--space-6),
+    black calc(100% - var(--space-6)),
+    transparent
+  );
+}
+
+.palette .rowStepper {
+  flex-shrink: 0;
 }
 
 /*

@@ -1,12 +1,15 @@
 /**
  * The floating selection action bar (B3s item 7; B3s-fix rulings 5 to 8, 13 to 15 and 17; 04-selection-objects §1.1;
  * components.md D2.1): a Lavender Glass pill with Cut, Copy and Duplicate | Recolor and Convert to Text | More.
- * - Recolor opens a one-row palette above or below the bar (`RecolorPalette`); More opens a menu with the Stroke width
- *   and Size Steppers (`SelectionMoreMenu`); Move to page… opens a page picker (`MoveToPagePicker`).
+ * - Recolor opens a one-row palette above or below the bar (`RecolorPalette`) with the Stroke width Stepper after the
+ *   swatches; its dot shows the selection's ink. More opens a menu with the Size Stepper (`SelectionMoreMenu`); Move
+ *   to page… opens a page picker on the side of the bar away from the box (`MoveToPagePicker`).
  * - A control shows only when its action is registered and is `aria-disabled` from the action's `enabled`, so in
  *   read-only the writing controls stay visible but inert. The registry's version counter re-renders the bar on every
  *   `changed()`.
- * - Placement keeps the bar off every drawn handle's 44 × 44 hit zone (`placeSelectionBar`). While a lasso, transform
+ * - Placement keeps the bar off every drawn handle's 44 × 44 hit zone and inside D2.1's safe area, below the top
+ *   chrome (`placeSelectionBar`). While Recolor shows, the bar keeps room for the recolour row on its side, so it does
+ *   not move when the row opens. While a lasso, transform
  *   or shape drag runs, the bar fades out and lets pointers through.
  * - Arrow keys rove between the controls; Escape clears the selection (or cancels Move here), and the engine returns
  *   focus to the canvas.
@@ -19,6 +22,7 @@ import {
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type FocusEvent,
   type JSX,
   type KeyboardEvent,
@@ -33,7 +37,14 @@ import { Icon, type IconName } from '@/ui/icons';
 import { getOverlayStack, type WritingHand } from '@/ui/overlays';
 import { IconButton } from '@/ui/primitives';
 import { t } from '@/ui/strings';
-import { barFaded, nextRovingIndex, paletteFor, selectionKey, type BarSwatch } from './barModel';
+import {
+  barFaded,
+  inkSwatchFor,
+  nextRovingIndex,
+  paletteFor,
+  selectionKey,
+  showsWidthStepper,
+} from './barModel';
 import {
   actionEnabled,
   clientRect,
@@ -46,7 +57,12 @@ import {
   type RuntimeView,
 } from './hooks';
 import { MoveToPagePicker } from './MoveToPagePicker';
-import { BAR_MAX_WIDTH, placeSelectionBar, type BarRect } from './placeSelectionBar';
+import {
+  BAR_MAX_WIDTH,
+  placeSelectionBar,
+  RECOLOR_ROW_RESERVE,
+  type BarRect,
+} from './placeSelectionBar';
 import { RecolorPalette } from './RecolorPalette';
 import styles from './SelectionActionBar.module.css';
 import { moreMenuHasContent, SelectionMoreMenu } from './SelectionMoreMenu';
@@ -132,10 +148,6 @@ export function SelectionActionBar({
     setPopup(null);
   }
   const [focusKey, setFocusKey] = useState<string | null>(null);
-  const [applied, setApplied] = useState<{
-    readonly key: string;
-    readonly swatch: BarSwatch;
-  } | null>(null);
 
   // When the bar goes away with focus inside it (Cut, Delete, a remote change), focus returns to the canvas.
   useEffect(() => {
@@ -162,7 +174,7 @@ export function SelectionActionBar({
     viewport,
     compact,
     measured !== null && measured.w > 0 ? measured.w : BAR_MAX_WIDTH,
-    { handles: !readOnly, height: measured?.h },
+    { handles: !readOnly, height: measured?.h, reserve: showRecolor ? RECOLOR_ROW_RESERVE : 0 },
   );
   const barRect: BarRect = { x: place.left, y: place.top, w: place.width, h: place.height };
   // More is the last control: its right edge is the bar's, less the bar's inline padding.
@@ -218,10 +230,11 @@ export function SelectionActionBar({
   };
 
   const palette = paletteFor(snap);
-  const pickedSwatch =
-    applied !== null && applied.key === key && palette.includes(applied.swatch)
-      ? applied.swatch
-      : null;
+  // The dot and the pressed swatch show the selection's ink (ruling 3): the themed token for a palette colour, the
+  // stored colour for another one, and the multicolour ring when the strokes differ.
+  const inkSwatch = inkSwatchFor(palette, snap.inkColor);
+  const dotStyle: CSSProperties | undefined =
+    snap.inkColor === null ? undefined : { backgroundColor: inkSwatch?.token ?? snap.inkColor };
   const recolorEnabled = enabled('selection.recolor');
   const paletteOpen = popup === 'palette';
   const moreOpen = popup === 'more';
@@ -259,8 +272,8 @@ export function SelectionActionBar({
         {...roving('recolor')}
       >
         <span
-          className={cx(styles.swatchDot, pickedSwatch === null && styles.swatchRing)}
-          style={pickedSwatch === null ? undefined : { background: pickedSwatch.token }}
+          className={cx(styles.swatchDot, snap.inkColor === null && styles.swatchRing)}
+          style={dotStyle}
           aria-hidden="true"
         />
       </button>
@@ -359,16 +372,22 @@ export function SelectionActionBar({
           id={paletteId}
           swatches={palette}
           highlighter={snap.highlighterOnly}
-          selectedId={pickedSwatch?.id ?? null}
+          selectedId={inkSwatch?.id ?? null}
           disabled={!recolorEnabled}
+          penWidth={showsWidthStepper(actions, snap) ? snap.penWidth : null}
+          widthDisabled={!enabled('selection.reweight')}
+          onReweight={(index) => {
+            // One reweight per step, by index into the pen quick widths (B3s-fix ruling 5).
+            void actions.invoke('selection.reweight', TOOLBAR, { index });
+          }}
           anchor={barRect}
           viewport={viewport}
           preferAbove={!place.below}
+          compact={compact}
           rootRef={paletteRef}
           returnFocusRef={recolorRef}
           onPick={(swatch) => {
             void actions.invoke('selection.recolor', TOOLBAR, { color: swatch.value });
-            setApplied({ key, swatch });
           }}
           onClose={() => {
             setPopup((p) => (p === 'palette' ? null : p));
@@ -382,6 +401,7 @@ export function SelectionActionBar({
           anchor={moreAnchor}
           viewport={viewport}
           preferAbove={!place.below}
+          compact={compact}
           hand={hand}
           rootRef={moreRef}
           onClose={() => {
@@ -399,6 +419,7 @@ export function SelectionActionBar({
           total={page.total}
           enabled={enabled('selection.moveToPage', MENU)}
           anchor={barRect}
+          preferAbove={!place.below}
           hand={hand}
           compact={compact}
           onMove={(pageNo) => {

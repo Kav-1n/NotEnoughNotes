@@ -91,8 +91,12 @@ describe('ruling 6: the engine-core exception', () => {
 
 describe('ruling 13: shared constants, not copies', () => {
   it('imports the size step, the quick widths and the node size', () => {
+    // B3s-fix2 ruling 1: the width Stepper lives in the recolour row, Size stays in More.
     expect(read('SelectionMoreMenu.tsx')).toMatch(
-      /import \{[^}]*\bQUICK_WIDTHS_PT\b[^}]*\bSIZE_STEP_PCT\b[^}]*\} from '@\/engine\/selection\/constants';/,
+      /import \{[^}]*\bSIZE_STEP_PCT\b[^}]*\} from '@\/engine\/selection\/constants';/,
+    );
+    expect(read('RecolorPalette.tsx')).toMatch(
+      /import \{[^}]*\bQUICK_WIDTHS_PT\b[^}]*\} from '@\/engine\/selection\/constants';/,
     );
     expect(read('TransformOverlay.tsx')).toMatch(
       /import \{[^}]*\bNODE_SIZE_PT\b[^}]*\} from '@\/engine\/selection\/shapeEdit';/,

@@ -68,6 +68,30 @@ export function paletteFor(snap: Pick<SelectionSnapshot, 'highlighterOnly'>): re
   return snap.highlighterOnly ? HIGHLIGHTER_SWATCHES : PEN_SWATCHES;
 }
 
+/**
+ * The swatch matching the selection's ink (`inkColor`, `#rrggbb`), compared without the value's alpha and case; null
+ * when the strokes differ or the colour is not on the palette (B3s-fix2 ruling 3).
+ */
+export function inkSwatchFor(
+  palette: readonly BarSwatch[],
+  inkColor: string | null,
+): BarSwatch | null {
+  if (inkColor === null) return null;
+  const ink = inkColor.slice(0, 7).toLowerCase();
+  return palette.find((sw) => sw.value.slice(0, 7).toLowerCase() === ink) ?? null;
+}
+
+/**
+ * The Stroke width Stepper (in the recolour row) shows only when a pen stroke is selected (B3s-fix ruling 5;
+ * B3s-fix2 ruling 1): highlighters and tape keep their own widths.
+ */
+export function showsWidthStepper(
+  actions: { get: (id: string) => unknown },
+  snap: Pick<SelectionSnapshot, 'hasPen' | 'penWidth'>,
+): boolean {
+  return snap.hasPen && snap.penWidth !== null && actions.get('selection.reweight') !== undefined;
+}
+
 /** The index of the quick width nearest `width` (pt); a tie goes to the thinner width. */
 export function nearestQuickWidthIndex(
   width: number,
