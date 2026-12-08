@@ -195,3 +195,64 @@ All 8 screenshots were visually inspected:
 
 - `src/engine/elements/elements.test.ts` — `preserves C6a filled and dotted flag bits (codec v1 bits 7 and 8) through Save to Elements and stamping` (PASS; verifies bits 7 & 8 in raw header flags and decoded `StrokeStyle` through `extractElementFromSelection` and `buildStampedStrokes` with Active color override).
 - `src/features/export/backup/elementsBackup.test.ts` — `(e) preserves C6a filled and dotted flag bits (codec v1 bits 7 and 8) through .nenbackup export and import` (PASS; verifies byte-identical stroke bytes, header flag bits 7 & 8, and decoded `filled`/`dotted` through `writeNenBackup` → `importNenBackup`).
+
+
+## Fix round 2 (from `docs/notes/B3e-review.md` "Re-check 1", base `77c8c12`)
+
+### Summary of fixes & quoted failures on `77c8c12`
+
+1. **R1 (major) — Drag a card onto the page (`store.ts`, `extension.ts`, `ElementsPopover.tsx`, `elements.test.tsx`, `e2e/b3e-elements.spec.ts`):**
+   - Moved `dragover`/`drop` listeners in `extension.ts` from `ctx.overlay.element` (a `pointer-events: none` sibling of `.world`) to the shared viewport parent (`ctx.overlay.element.parentElement ?? ctx.overlay.element`) in the **capture phase** (`true`). Accepted drags carrying `ELEMENT_DRAG_MIME` or active `draggingId` (matching `onDragStart`), rejected drops where `ctx.pages.pageAt(dropPt) === null`, and closed the popover on a valid drop.
+   - In `ElementsPopover.tsx`, `handleCardDragStart` synchronously sets `pointer-events: none` on the popover backdrop/scrim while keeping the dialog itself `pointer-events: auto` (restored in `handleCardDragEnd` and unmount cleanup) so real mouse drags pass straight through the backdrop to `.world`, while dropping back inside the popover cancels cleanly and stamps nothing.
+   - Unit test: `src/app/editor/elements/elements.test.tsx` (`accepts dragover/drop on the viewport parent in capture phase while overlay has pointer-events: none (R1)`).
+   - Quoted failure on `77c8c12`: `AssertionError: expected false to be true // Object.is equality` (at `elements.test.tsx:631`, `overEv.defaultPrevented` was `false` on the `.world` sibling because listeners sat on `.overlay`).
+   - E2E test: `e2e/b3e-elements.spec.ts` (`[INK-10] drags an element card onto the page to stamp at drop point, and cancelled drag stamps nothing (R1)` — real `page.mouse` drag back onto the popover stamps nothing, then real `page.mouse` drag onto open canvas stamps at the drop point and closes the popover; **PASS on both `chromium-landscape` and `webkit-landscape`**).
+2. **R2 (minor) — Card options button (`…`) surface chip over dense ink (`ElementsPopover.module.css`, `e2e/b3e-elements.spec.ts`):**
+   - Added an elevated pill surface chip (`::before`, `28×28` visual pill inside the full `44×44` pt hit target) behind `.menuCorner` using `var(--surface-elevated)`, `1px solid var(--border-subtle)`, and `box-shadow` so the `…` glyph keeps `>= 3:1` contrast (WCAG 2.2 SC 1.4.11) even when a dense dark/light ink thumbnail fills the top-trailing corner.
+   - Added a dense zigzag scribble element in `e2e/b3e-elements.spec.ts` Test 4 and visually verified the chip in light and dark themes.
+3. **R3 (minor) — `.nenbackup` import summary reports element counts (`src/app/sync/versions/strings.ts`, `src/app/sync/versions/backupJobs.ts`, `src/app/sync/versions/backupJobs.test.ts`):**
+   - Added lazy toast strings in `src/app/sync/versions/strings.ts` (`settings.backupImportedWithElements`, `settings.backupImportedWithElementsSkipped`, `settings.backupImportedElementsSkippedOnly`) and `showVersionsToast` (marked `// B3e (E6)`), avoiding any addition to core `en.ts`.
+   - Updated `announceImported` in `src/app/sync/versions/backupJobs.ts` (marked `// B3e (E6)`) to include `elements` and `elementsSkipped` counts whenever either is `> 0`, preserving the exact existing summary when both are `0`.
+   - Unit test: `src/app/sync/versions/backupJobs.test.ts` (`mentions imported and skipped element counts in the import summary when non-zero (R3)` — covers imported only, both imported and skipped, and skipped only).
+   - Quoted failure on `77c8c12`: `AssertionError: expected 'Imported 2 notebooks.' to contain '3 elements imported'` (at `backupJobs.test.ts:351`).
+4. **Nits fixed (N1, N2, N4, N6, N7):**
+   - **N1:** Registered a per-element save-toast dismisser in `store.ts` / `extension.ts` and called `dismissSaveToast(el.id)` on Delete in `ElementsPopover.tsx` so the Delete Undo toast is not queued behind the save toast. Unit test: `elements.test.tsx` (`dismisses the save toast for an element when that element is deleted (N1)`).
+   - **N2:** Extended `e2e/b3e-elements.spec.ts` Test 1 to click `Undo` on the Delete toast and verify the deleted element returns to the popover; extended `elements.test.tsx` Issue 2 test to assert the popover's `Save selection`, `Rename…`, `Move earlier`, `Move later`, and `Delete` controls are disabled (and `Stamp` omitted) when `lib` is read-only.
+   - **N4:** Updated the bundle-cost comment in `src/app/editor/elements/strings.ts` to accurately describe keeping B3e strings out of the library entry bundle (`en.ts`).
+   - **N6:** Added the closing `// end B3e (E6)` marker in `src/features/export/backup/libMerge.ts` (`ordersBetween` import already had `// B3e (E6)`).
+   - **N7:** Added an axe audit at `507 pt` in `e2e/b3e-elements.spec.ts` Test 4.
+
+### Files changed in Fix round 2 (since `77c8c12`)
+
+- `src/app/editor/elements/store.ts`
+- `src/app/editor/elements/extension.ts`
+- `src/app/editor/elements/ElementsPopover.tsx`
+- `src/app/editor/elements/ElementsPopover.module.css`
+- `src/app/editor/elements/strings.ts`
+- `src/app/editor/elements/elements.test.tsx`
+- `src/app/sync/versions/strings.ts`
+- `src/app/sync/versions/backupJobs.ts`
+- `src/app/sync/versions/backupJobs.test.ts`
+- `src/features/export/backup/libMerge.ts`
+- `e2e/b3e-elements.spec.ts`
+
+### Inspected screenshots (`.shots/b3e-fix2/`)
+
+- `chromium-landscape-r1-drag-over.png`: popover stays mounted and open while dragging over the page; `…` surface chip visible.
+- `chromium-landscape-r1-drag-dropped.png`: real mouse drag stamped the element on open canvas at the drop point with selection handles + action bar, and closed the popover.
+- `chromium-landscape-1024-popover-{light,dark}.png`: dense zigzag thumbnail under the top-trailing `…` button — the elevated pill surface chip stays legible with crisp contrast in both light and dark themes while keeping the `44×44` pt hit area.
+- All 10 screenshots captured cleanly in `.shots/b3e-fix2/` (`320`, `507`, `1024`, `1366` light/dark + `r1-drag-over` and `r1-drag-dropped`).
+
+### Fix round 2 check results
+
+- **`npm run typecheck`:** **PASS** (all 4 TypeScript projects passed; 0 TS2590 regressions).
+- **`npm run lint`:** **PASS** (full repo `eslint . --max-warnings 0` clean after fixing 7 warnings/errors in `elements.test.tsx` and `extension.ts`, re-verified with `eslint --max-warnings 0`).
+- **Prettier:** **PASS** on all changed files.
+- **Targeted Vitest (`--maxWorkers=2`, `src/model`, `src/engine/elements`, `src/app/editor/elements`, `src/app/editor/selection`, `src/features/export/backup`, `src/app/sync/versions`, `src/ui/strings`):** **PASS** (31 files, 311/311 tests, 20.45s).
+- **`npm run build` / `npm run check:bundle` / `npm run check:dist`:**
+  - `check:dist`: **PASS** (324 files checked; CSP verified in `index.html`).
+  - `check:bundle`: **PASS** — Initial JS (library entry, gzip): **`190.5 KB`** (`+0.0 KB` vs `77c8c12` `190.5 KB`, `<= 200.0 KB`); Editor chunk JS (gzip): **`187.0 KB`** (`+0.2 KB` vs `77c8c12` `186.8 KB`, `<= 250.0 KB`); Precache raw total (320 files): **`6.15 MB`** (`<= 12.00 MB`); Lazy `ElementsPopover`: `10.06 KB` raw / `3.94 KB` gz.
+- **Playwright E2E (`E2E_PORT=5901 E2E_WORKERS=2`):**
+  - `e2e/b3e-elements.spec.ts` (`chromium-landscape`, `SHOTS=1 NEN_TASK=b3e-fix2`): **PASS** (4/4, 54.6s).
+  - `e2e/b3e-elements.spec.ts` (`webkit-landscape`, `nice -n 10`): **PASS** (4/4, 2.0m).
+  - `e2e/b11v-versions-backup.spec.ts` (`chromium-landscape`): **PASS** (2 passed, 1 skipped `@layout`, 18.2s).
