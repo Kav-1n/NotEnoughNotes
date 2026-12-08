@@ -4,7 +4,13 @@ import * as Y from 'yjs';
 import { sha256Hex } from '@/lib/sha256';
 import { CURRENT_SCHEMA, type DocId, notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
 import type { LocalVersion } from '@/storage';
-import { listKeptPageIds, packLocalVersionDocs, putLocalVersion } from '@/storage/versions';
+import {
+  deleteNotebookVersions,
+  listKeptPageIds,
+  listLocalVersionKeys,
+  packLocalVersionDocs,
+  putLocalVersion,
+} from '@/storage/versions';
 import { createIsolatedIdb } from '@/test/data';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
 import {
@@ -425,6 +431,77 @@ describe('restoreVersionAsCopy (local)', () => {
     rig.lib.folders.trash(rig.folderId, { origin: 'local' });
     const trashed = await restoreLocalVersion(rig.deps(), rig.notebookId, 'v1');
     expect(rig.lib.notebooks.get(trashed.notebookId)?.folder).toBeNull();
+  });
+
+  it('refuses a validly purged notebook as notFound before reading or writing anything, local and Drive (fix round 1)', async () => {
+    const rig = await setup();
+    await rig.takeVersion('v1');
+    rig.lib.notebooks.trash(rig.notebookId, 'local');
+    // A trashed notebook still restores; only a valid purge marker refuses.
+    const fromTrash = await restoreLocalVersion(rig.deps(), rig.notebookId, 'v1');
+    expect(fromTrash.notebookId).not.toBe(rig.notebookId);
+    rig.lib.notebooks.markPurged(rig.notebookId, 'local');
+    await rig.services.docStore.flush();
+
+    // The row is still there (a purge from before the fix left it): the marker alone refuses.
+    const mark = rig.handle.faultyIdb.transactions.length;
+    const local = await restoreLocalVersion(rig.deps(), rig.notebookId, 'v1').catch(
+      (e: unknown) => e,
+    );
+    const loadStates = vi.fn(() => Promise.resolve(new Map<string, Uint8Array>()));
+    const drive = await restoreVersionAsCopy(rig.deps(), {
+      kind: 'drive',
+      notebookId: rig.notebookId,
+      title: 'Mechanics',
+      createdAt: VERSION_AT,
+      loadStates,
+    }).catch((e: unknown) => e);
+    for (const error of [local, drive]) {
+      expect(error).toBeInstanceOf(VersionRestoreError);
+      expect(error instanceof VersionRestoreError ? [error.code, error.detail] : null).toEqual([
+        'notFound',
+        rig.notebookId,
+      ]);
+    }
+    expect(loadStates).not.toHaveBeenCalled();
+    await rig.services.docStore.flush();
+    expect(rig.writesSince(mark)).toEqual([]);
+  });
+
+  it('a delete of the rows waits for a restore that is reading them, so no row vanishes mid-read (fix round 1)', async () => {
+    const rig = await setup();
+    await rig.takeVersion('v1');
+    const { store } = rig.services;
+    const events: string[] = [];
+    const pending: { deleting: Promise<void> | null } = { deleting: null };
+    const subtle = globalThis.crypto.subtle;
+    const digest = subtle.digest.bind(subtle);
+    // Each doc of the row is hashed while it is read: start the delete during the first read, then give it ample
+    // time to commit before the read goes on.
+    vi.spyOn(subtle, 'digest').mockImplementation(async (algorithm, data) => {
+      pending.deleting ??= deleteNotebookVersions(store, rig.notebookId).then(() => {
+        events.push('deleted');
+      });
+      for (let i = 0; i < 40; i++) {
+        await new Promise((resolve) => {
+          globalThis.setTimeout(resolve, 0);
+        });
+      }
+      events.push(
+        `rows during read: ${String((await listLocalVersionKeys(store, rig.notebookId)).length)}`,
+      );
+      return digest(algorithm, data);
+    });
+
+    const restored = await restoreLocalVersion(rig.deps(), rig.notebookId, 'v1');
+    vi.restoreAllMocks();
+    await pending.deleting;
+    // The rows are there for every read, the delete lands after the reads, and the restore still writes its copy.
+    expect(events.filter((event) => event !== 'deleted').length).toBeGreaterThanOrEqual(2);
+    expect(events.at(-1)).toBe('deleted');
+    expect(events.filter((event) => event.startsWith('rows'))).not.toContain('rows during read: 0');
+    expect(rig.lib.notebooks.get(restored.notebookId)).not.toBeNull();
+    expect(await listLocalVersionKeys(store, rig.notebookId)).toEqual([]);
   });
 });
 

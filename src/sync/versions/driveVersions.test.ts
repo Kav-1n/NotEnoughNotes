@@ -369,14 +369,9 @@ describe('Drive version manifests (B11v V8)', () => {
         expect(sameState(before.p2, await a.state(pageDocId(page2)))).toBe(true);
         expect(await entryOf(a, notebookId)).toEqual(before.entry);
 
-        // A page whose snapshot is gone shows blank in the copy.
-        const withoutPage: DriveVersionManifest = {
-          ...entry.manifest,
-          snapshots: {
-            ...entry.manifest.snapshots,
-            [pageDocId(page2)]: { fileId: 'gone-file', sha256: 'c'.repeat(64) },
-          },
-        };
+        // A page the manifest does not list was never written: the copy shows it blank.
+        const { [pageDocId(page2)]: _unlisted, ...listed } = entry.manifest.snapshots;
+        const withoutPage: DriveVersionManifest = { ...entry.manifest, snapshots: listed };
         const partial = await sim.drain(
           restoreVersionAsCopy(deps, {
             kind: 'drive',
@@ -418,6 +413,68 @@ describe('Drive version manifests (B11v V8)', () => {
         expect(failure).toBeInstanceOf(VersionRestoreError);
         expect(failure instanceof VersionRestoreError ? failure.code : null).toBe('corrupt');
         expect(await notebookCount(a)).toBe(countBefore);
+        detach();
+      } finally {
+        vi.restoreAllMocks();
+        await sim.dispose();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'P3: a listed page snapshot deleted from Drive (404) aborts the restore as missing with zero writes (fix round 1)',
+    async () => {
+      const { sim } = await createSimHarness({
+        devices: 1,
+        seed: 5207,
+        prefix: 'ver-gone',
+        clock: createFakeClock(Date.UTC(2026, 11, 7, 9, 0)),
+      });
+      try {
+        await sim.settle();
+        const a = sim.device(0);
+        const detach = attachDriveVersionsHost(a.services().store, { isIdle: () => false });
+        const { notebookId, pageId } = await createNotebook(a, 'Biology');
+        await addStroke(a, pageId, 's-1');
+        const page2 = await addPage(a, notebookId);
+        await addStroke(a, page2, 's-2');
+        await sim.sync(0);
+        const manifest = await manifestIn(sim, createdId(await requestVersion(sim, a, notebookId)));
+        const goneRef = manifest.snapshots[pageDocId(page2)];
+        expect(goneRef).toBeDefined();
+        sim.drive.adminDelete(sim.account.sub, goneRef?.fileId ?? '');
+
+        const reader = readerFor(sim, a);
+        const deps = restoreDeps(a);
+        const count = await notebookCount(a);
+        const opened: string[] = [];
+        const open = deps.docStore.open.bind(deps.docStore);
+        vi.spyOn(deps.docStore, 'open').mockImplementation((docId) => {
+          opened.push(docId);
+          return open(docId);
+        });
+        const failure = await sim.drain(
+          restoreVersionAsCopy(deps, {
+            kind: 'drive',
+            notebookId,
+            title: manifest.title,
+            createdAt: manifest.createdAt,
+            loadStates: (signal) => reader.loadStates(manifest, signal),
+          }).then(
+            () => null,
+            (error: unknown) => error,
+          ),
+          'restore with a listed snapshot gone',
+        );
+        vi.restoreAllMocks();
+        expect(failure).toBeInstanceOf(VersionRestoreError);
+        expect(
+          failure instanceof VersionRestoreError ? [failure.code, failure.detail] : null,
+        ).toEqual(['missing', pageDocId(page2)]);
+        // Only the purge check read `lib`; the copy writes pages first, so no copy doc was opened.
+        expect(opened.filter((docId) => docId !== 'lib')).toEqual([]);
+        expect(await notebookCount(a)).toBe(count);
         detach();
       } finally {
         vi.restoreAllMocks();

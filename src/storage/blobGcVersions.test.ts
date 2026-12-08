@@ -312,4 +312,40 @@ describe('blob GC with local versions (B11v V2)', () => {
     expect(await rig.blobStore.has(stray)).toBe(true);
     expect(await rig.blobStore.has(live)).toBe(true);
   }, 60_000);
+
+  it('ignores the rows of a validly purged notebook: their blobs go and their malformed rows block nothing (fix round 1)', async () => {
+    const rig = await createRig();
+    const { live, expired, stray } = await seedNotebook(rig);
+    const libDoc = await rig.docStore.open('lib');
+    const lib = libraryOf(libDoc, rig.model);
+    lib.notebooks.create({ id: 'nb-gone', title: 'Purged' });
+    lib.notebooks.trash('nb-gone');
+    lib.notebooks.markPurged('nb-gone');
+    rig.docStore.release('lib');
+    await rig.docStore.flush();
+    // Rows a purge left behind (from before the fix, or a failed row delete) until the boot prune runs.
+    await putLocalVersion(rig.store, await versionRow('v1', [live]));
+    await putLocalVersion(rig.store, await versionRow('v-gone', [stray], 'nb-gone'));
+    await putRawVersion(rig.store, ['nb-gone', 'v-bad'], { snap: true });
+
+    const report = await rig.gc();
+    expect(report.deletionBlocked).toBe(false);
+    expect(report.cancelledByConcurrentOps).toBe(false);
+    expect([...report.deletedHashes].sort()).toEqual([expired, stray].sort());
+    expect(await rig.blobStore.has(live)).toBe(true);
+    expect(await rig.blobStore.has(stray)).toBe(false);
+  });
+
+  it("keeps every row's blobs when `lib` is missing: no notebook counts as purged", async () => {
+    const rig = await createRig();
+    const kept = await rig.blobStore.put(pngBlob('kept'), MIME);
+    const other = await rig.blobStore.put(pngBlob('other'), MIME);
+    rig.clock.advance(BLOB_UNREF_RETENTION_MS + BLOB_TOUCHED_GRACE_MS + 60_000);
+    await putLocalVersion(rig.store, await versionRow('v1', [kept], 'nb-x'));
+
+    const report = await rig.gc();
+    expect(report.deletionBlocked).toBe(false);
+    expect(report.deletedHashes).toEqual([other]);
+    expect(await rig.blobStore.has(kept)).toBe(true);
+  });
 });
