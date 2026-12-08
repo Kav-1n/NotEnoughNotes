@@ -15,6 +15,13 @@
   box-shadow: var(--shadow-md);
 }
 
+.row {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  width: max-content;
+}
+
 .bar[data-placement='box'] {
   inset-inline: auto;
   bottom: auto;

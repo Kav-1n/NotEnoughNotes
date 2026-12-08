@@ -364,7 +364,7 @@ export function createController(
   }
 
   function focusBar(): void {
-    const first = doc().querySelector<HTMLElement>(`[role="toolbar"][${UI_ATTR}] button`);
+    const first = doc().querySelector<HTMLElement>(`[${UI_ATTR}] [role="toolbar"] button`);
     first?.focus();
   }
 

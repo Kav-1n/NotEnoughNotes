@@ -12,7 +12,9 @@ export async function selectTextTool(page: Page): Promise<void> {
   await expect(page.getByRole('menu', { name: 'More options' })).toHaveCount(0);
 }
 
-export async function viewportBox(page: Page): Promise<{ x: number; y: number; w: number; h: number }> {
+export async function viewportBox(
+  page: Page,
+): Promise<{ x: number; y: number; w: number; h: number }> {
   const box = await page.locator('.viewport').boundingBox();
   if (!box) throw new Error('no viewport');
   return { x: box.x, y: box.y, w: box.width, h: box.height };

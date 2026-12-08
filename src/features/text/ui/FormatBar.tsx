@@ -26,6 +26,8 @@ const FACE_KEY: Record<NoteFace, StringKeyWithoutParams> = {
 const KEYBOARD_DELTA_PX = 120;
 const EDGE_PT = 20;
 const GAP_PT = 12;
+/** The move grip sits this far above the box; the bar must clear it. */
+const GRIP_PX = 44;
 
 function subscribeViewport(cb: () => void): () => void {
   const vv = window.visualViewport;
@@ -66,7 +68,7 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
       const h = el.offsetHeight || 52;
       const w = el.offsetWidth || 0;
       const chrome = document.querySelector('.viewport')?.getBoundingClientRect().top ?? 0;
-      const above = rect.y - GAP_PT - h;
+      const above = rect.y - GRIP_PX - GAP_PT - h;
       const top = above >= Math.max(chrome, EDGE_PT) ? above : rect.y + rect.h + GAP_PT;
       const maxTop = window.innerHeight - h - EDGE_PT;
       const maxLeft = Math.max(EDGE_PT, window.innerWidth - EDGE_PT - w);
@@ -129,13 +131,17 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
     <button
       type="button"
       className={[styles.btn, extra ?? ''].join(' ')}
-      aria-label={label}
+      aria-label={
+        label.toLowerCase().includes(glyph.toLowerCase().replace(/\.$/, ''))
+          ? label
+          : `${glyph} ${label}`
+      }
       title={label}
       aria-pressed={pressed}
       tabIndex={tab()}
       onClick={onClick}
     >
-      {glyph}
+      <span aria-hidden="true">{glyph}</span>
     </button>
   );
   const nextFace = (): void => {
@@ -144,162 +150,168 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
   };
   return (
     <div
-      ref={ref}
       {...{ [UI_ATTR]: '' }}
       className={styles.bar}
-      role="toolbar"
+      role="region"
       aria-label={t('text.formatBar')}
       data-placement={soft ? 'keyboard' : 'box'}
       style={soft ? undefined : (pos ?? { visibility: 'hidden' })}
       onPointerDown={keep}
-      onKeyDown={onKeyDown}
-      onFocus={onFocus}
     >
-      {btn(
-        t('text.heading1'),
-        'H1',
-        () => {
-          controller.run({ type: 'blockStyle', block: 'h1' });
-        },
-        snap.block === 'h1',
-      )}
-      {btn(
-        t('text.heading2'),
-        'H2',
-        () => {
-          controller.run({ type: 'blockStyle', block: 'h2' });
-        },
-        snap.block === 'h2',
-      )}
-      {btn(
-        t('text.heading3'),
-        'H3',
-        () => {
-          controller.run({ type: 'blockStyle', block: 'h3' });
-        },
-        snap.block === 'h3',
-      )}
-      {btn(
-        t('text.body'),
-        'P',
-        () => {
-          controller.run({ type: 'blockStyle', block: 'paragraph' });
-        },
-        snap.block === 'paragraph',
-      )}
-      <span className={styles.sep} aria-hidden="true" />
-      {btn(
-        t('text.bold'),
-        t('text.bold').slice(0, 1),
-        () => {
-          controller.run({ type: 'bold' });
-        },
-        snap.marks.bold,
-      )}
-      {btn(
-        t('text.italic'),
-        t('text.italic').slice(0, 1),
-        () => {
-          controller.run({ type: 'italic' });
-        },
-        snap.marks.italic,
-      )}
-      {btn(
-        t('text.underline'),
-        t('text.underline').slice(0, 1),
-        () => {
-          controller.run({ type: 'underline' });
-        },
-        snap.marks.underline,
-      )}
-      {btn(
-        t('text.strike'),
-        t('text.strike').slice(0, 1),
-        () => {
-          controller.run({ type: 'strike' });
-        },
-        snap.marks.strike,
-      )}
-      <span className={styles.sep} aria-hidden="true" />
-      {btn(
-        t('text.listBullet'),
-        '•',
-        () => {
-          controller.run({ type: 'list', kind: 'bullet' });
-        },
-        snap.list === 'bullet',
-      )}
-      {btn(
-        t('text.listNumbered'),
-        '1.',
-        () => {
-          controller.run({ type: 'list', kind: 'ordered' });
-        },
-        snap.list === 'ordered',
-      )}
-      {btn(
-        t('text.listCheck'),
-        '☑',
-        () => {
-          controller.run({ type: 'list', kind: 'task' });
-        },
-        snap.list === 'task',
-      )}
-      <span className={styles.sep} aria-hidden="true" />
-      {btn(t('text.face'), t(FACE_KEY[snap.face]), nextFace)}
-      {btn(t('text.sizeDecrease'), '−', () => {
-        controller.setItemStyle({ size: Math.max(MIN_SIZE_PT, snap.size - 1) });
-      })}
-      <span className={styles.value} aria-live="polite">
-        {snap.size}
-      </span>
-      {btn(t('text.sizeIncrease'), '+', () => {
-        controller.setItemStyle({ size: Math.min(MAX_SIZE_PT, snap.size + 1) });
-      })}
-      <button
-        type="button"
-        className={styles.btn}
-        aria-label={t('text.color')}
-        aria-expanded={colorOpen}
-        tabIndex={tab()}
-        onClick={() => {
-          setColorOpen((v) => !v);
-        }}
+      <div
+        ref={ref}
+        className={styles.row}
+        role="toolbar"
+        aria-label={t('text.formatBar')}
+        onKeyDown={onKeyDown}
+        onFocus={onFocus}
       >
-        <span className={styles.swatch} style={{ background: snap.color }} />
-      </button>
-      {colorOpen
-        ? PEN_PALETTE.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className={styles.btn}
-              aria-label={t(`color.${s.id}` as StringKeyWithoutParams)}
-              aria-pressed={snap.color.toLowerCase() === s.light.toLowerCase()}
-              tabIndex={tab()}
-              onClick={() => {
-                controller.run({ type: 'color', color: s.light });
-                setColorOpen(false);
-              }}
-            >
-              <span
-                className={styles.swatch}
-                style={{ background: resolveInkColor(s.light, 'light', 'pen') }}
-              />
-            </button>
-          ))
-        : null}
-      <button
-        type="button"
-        className={[styles.btn, styles.done].join(' ')}
-        aria-label={t('text.formatDone')}
-        tabIndex={tab()}
-        onClick={() => {
-          controller.stopEditing('done');
-        }}
-      >
-        <Icon name="check" size="md" />
-      </button>
+        {btn(
+          t('text.heading1'),
+          'H1',
+          () => {
+            controller.run({ type: 'blockStyle', block: 'h1' });
+          },
+          snap.block === 'h1',
+        )}
+        {btn(
+          t('text.heading2'),
+          'H2',
+          () => {
+            controller.run({ type: 'blockStyle', block: 'h2' });
+          },
+          snap.block === 'h2',
+        )}
+        {btn(
+          t('text.heading3'),
+          'H3',
+          () => {
+            controller.run({ type: 'blockStyle', block: 'h3' });
+          },
+          snap.block === 'h3',
+        )}
+        {btn(
+          t('text.body'),
+          'P',
+          () => {
+            controller.run({ type: 'blockStyle', block: 'paragraph' });
+          },
+          snap.block === 'paragraph',
+        )}
+        <span className={styles.sep} aria-hidden="true" />
+        {btn(
+          t('text.bold'),
+          t('text.bold').slice(0, 1),
+          () => {
+            controller.run({ type: 'bold' });
+          },
+          snap.marks.bold,
+        )}
+        {btn(
+          t('text.italic'),
+          t('text.italic').slice(0, 1),
+          () => {
+            controller.run({ type: 'italic' });
+          },
+          snap.marks.italic,
+        )}
+        {btn(
+          t('text.underline'),
+          t('text.underline').slice(0, 1),
+          () => {
+            controller.run({ type: 'underline' });
+          },
+          snap.marks.underline,
+        )}
+        {btn(
+          t('text.strike'),
+          t('text.strike').slice(0, 1),
+          () => {
+            controller.run({ type: 'strike' });
+          },
+          snap.marks.strike,
+        )}
+        <span className={styles.sep} aria-hidden="true" />
+        {btn(
+          t('text.listBullet'),
+          '•',
+          () => {
+            controller.run({ type: 'list', kind: 'bullet' });
+          },
+          snap.list === 'bullet',
+        )}
+        {btn(
+          t('text.listNumbered'),
+          '1.',
+          () => {
+            controller.run({ type: 'list', kind: 'ordered' });
+          },
+          snap.list === 'ordered',
+        )}
+        {btn(
+          t('text.listCheck'),
+          '☑',
+          () => {
+            controller.run({ type: 'list', kind: 'task' });
+          },
+          snap.list === 'task',
+        )}
+        <span className={styles.sep} aria-hidden="true" />
+        {btn(`${t('text.face')}: ${t(FACE_KEY[snap.face])}`, t(FACE_KEY[snap.face]), nextFace)}
+        {btn(t('text.sizeDecrease'), '−', () => {
+          controller.setItemStyle({ size: Math.max(MIN_SIZE_PT, snap.size - 1) });
+        })}
+        <span className={styles.value} aria-live="polite">
+          {snap.size}
+        </span>
+        {btn(t('text.sizeIncrease'), '+', () => {
+          controller.setItemStyle({ size: Math.min(MAX_SIZE_PT, snap.size + 1) });
+        })}
+        <button
+          type="button"
+          className={styles.btn}
+          aria-label={t('text.color')}
+          aria-expanded={colorOpen}
+          tabIndex={tab()}
+          onClick={() => {
+            setColorOpen((v) => !v);
+          }}
+        >
+          <span className={styles.swatch} style={{ background: snap.color }} />
+        </button>
+        {colorOpen
+          ? PEN_PALETTE.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className={styles.btn}
+                aria-label={t(`color.${s.id}` as StringKeyWithoutParams)}
+                aria-pressed={snap.color.toLowerCase() === s.light.toLowerCase()}
+                tabIndex={tab()}
+                onClick={() => {
+                  controller.run({ type: 'color', color: s.light });
+                  setColorOpen(false);
+                }}
+              >
+                <span
+                  className={styles.swatch}
+                  style={{ background: resolveInkColor(s.light, 'light', 'pen') }}
+                />
+              </button>
+            ))
+          : null}
+        <button
+          type="button"
+          className={[styles.btn, styles.done].join(' ')}
+          aria-label={t('text.formatDone')}
+          tabIndex={tab()}
+          onClick={() => {
+            controller.stopEditing('done');
+          }}
+        >
+          <Icon name="check" size="md" />
+        </button>
+      </div>
     </div>
   );
 }
