@@ -11,6 +11,8 @@ import type { ImageCodec } from './codec';
 export interface ImagesDeps {
   readonly items: ItemKindRegistry;
   readonly extensions: EngineExtensionRegistry;
+  // `store`, `docStore` and `model` are part of the composition seam of B6.md Deliverable 1; the current
+  // `prepareClone` reads asset bytes through the runtime lookups instead, so they are not used yet.
   readonly store: LocalStore;
   readonly docStore: DocStore;
   readonly blobStore: BlobStore;
