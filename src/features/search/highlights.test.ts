@@ -287,6 +287,31 @@ describe('createHighlights', () => {
     highlights.destroy();
   });
 
+  it("gives every box its page's paper, so that paper's highlight colour and blend apply", () => {
+    // The engine's page element carries both attributes; the highlight boxes themselves never match.
+    const pageEl = document.createElement('div');
+    pageEl.dataset.pageId = 'p1';
+    pageEl.dataset.paper = 'dark';
+    h.viewport.prepend(pageEl);
+    const controller = fakeController([
+      pdfHit('a', { x: 10, y: 20, w: 30, h: 12 }),
+      pdfHit('b', { x: 50, y: 20, w: 30, h: 12 }),
+    ]);
+    const highlights = createHighlights({ ...h.deps, controller, stroke: () => null });
+    highlights.repaint();
+    expect(boxes(h.overlay).map((el) => el.dataset.paper)).toEqual(['dark', 'dark']);
+    // A new paper shows on the next pass.
+    pageEl.dataset.paper = 'ivory';
+    h.pagesEmit();
+    flush(h.frames);
+    expect(boxes(h.overlay).map((el) => el.dataset.paper)).toEqual(['ivory', 'ivory']);
+    // Without a page element the box drops the attribute and takes the root tokens.
+    pageEl.remove();
+    highlights.repaint();
+    expect(boxes(h.overlay).map((el) => el.hasAttribute('data-paper'))).toEqual([false, false]);
+    highlights.destroy();
+  });
+
   it('boxes handwriting with the union of its live strokes, else the stored bounds', () => {
     const strokes = new Map([
       ['s1', makeStroke({ x: [100, 140], y: [50, 60] })],

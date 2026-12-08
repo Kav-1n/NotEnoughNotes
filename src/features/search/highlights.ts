@@ -2,7 +2,9 @@
  * Find highlights (B10 item 6, 07 §2.1): one box per visible hit inside `ctx.overlay.element` (screen space,
  * `pointer-events: none`, `aria-hidden`), placed with `camera.toClient` and repainted on the next frame after a camera,
  * page or find change. Typed text uses DOM `Range` rects over the item host's text nodes, PDF text the
- * character-proportional sub-box, handwriting the live `strokeBounds` union of the line's strokes.
+ * character-proportional sub-box, handwriting the live `strokeBounds` union of the line's strokes. Each box carries its
+ * page's `data-paper`, so that paper's `--hl-yellow` and `--hl-blend` apply: like the under-ink highlighters
+ * (tokens.md §2.4) the wash multiplies on light papers and screens on dark ones, instead of tinting the matched text.
  */
 import type { CameraApi, ClientRect, PagesApi } from '@/engine/types';
 import { strokeBounds, type StrokeData } from '@/ink';
@@ -109,6 +111,7 @@ export function createHighlights(deps: HighlightDeps): Highlights {
   const pool: HTMLDivElement[] = [];
   let frame = 0;
   let hosts: Map<string, Element> | null = null;
+  let papers: Map<string, string> | null = null;
   const itemTexts = new Map<string, ItemText | null>();
   const hwrBoxes = new Map<string, PageBox>();
 
@@ -122,6 +125,20 @@ export function createHighlights(deps: HighlightDeps): Highlights {
       }
     }
     return hosts.get(itemId) ?? null;
+  }
+
+  /** The paper of a laid-out page (the engine's page element carries `data-page-id` and `data-paper`). */
+  function paperOf(pageId: string): string | null {
+    if (papers === null) {
+      papers = new Map();
+      const scope = deps.overlay.parentElement ?? doc;
+      for (const el of scope.querySelectorAll('[data-page-id][data-paper]')) {
+        const id = el.getAttribute('data-page-id');
+        const paper = el.getAttribute('data-paper');
+        if (id !== null && paper !== null && !papers.has(id)) papers.set(id, paper);
+      }
+    }
+    return papers.get(pageId) ?? null;
   }
 
   function textOf(itemId: string): ItemText | null {
@@ -208,6 +225,7 @@ export function createHighlights(deps: HighlightDeps): Highlights {
 
   function beginPass(): void {
     hosts = null;
+    papers = null;
     itemTexts.clear();
   }
 
@@ -238,7 +256,9 @@ export function createHighlights(deps: HighlightDeps): Highlights {
     let used = 0;
     for (const hit of list) {
       if (used >= MAX_VISIBLE_BOXES) break;
-      for (const r of rectsOf(hit, view)) {
+      const rects = rectsOf(hit, view);
+      const paper = rects.length > 0 ? paperOf(hit.pageId) : null;
+      for (const r of rects) {
         if (used >= MAX_VISIBLE_BOXES || !intersects(r, view)) continue;
         const el = box(used++);
         el.hidden = false;
@@ -250,6 +270,8 @@ export function createHighlights(deps: HighlightDeps): Highlights {
         if (hit.id === currentId) el.dataset.current = 'true';
         else delete el.dataset.current;
         el.dataset.source = hit.source;
+        if (paper === null) delete el.dataset.paper;
+        else el.dataset.paper = paper;
       }
     }
     for (let i = used; i < pool.length; i++) {

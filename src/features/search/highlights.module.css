@@ -17,6 +17,9 @@
   border: 1px solid var(--status-warning);
   border-radius: var(--radius-xs);
   background: var(--hl-yellow);
+  /* Blended like the under-ink highlighters (tokens.md §2.4), so the matched text keeps its contrast: the box carries
+     its page's `data-paper`, so light papers multiply and dark papers screen. */
+  mix-blend-mode: var(--hl-blend, multiply);
   pointer-events: none;
 }
 
