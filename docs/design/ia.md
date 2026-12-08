@@ -170,7 +170,8 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
 | **S10** | **Moved to Trash on another device** (`R2d`, ARCH §8) | Remote pull moves a recently edited item to Trash | One-time `ToastPill` (`≥ 8 s`, pauses on hover/focus; polite live region) | **`"{title} was moved to Trash on another device"`** · Action: **`Restore`** (permanent path: Library → Trash). | Never vanishes without notice. |
 | **S11** | **Updated in another tab** (`R2e`, ARCH §8) | Another browser tab upgraded local storage | Persistent `SafetyBanner` (`status.info`) until reload | **`"NotEnoughNotes was updated in another tab"`** · *"Reload this tab so your notes stay up to date."* · Action: **`Reload`**. | Never continues writing to a closed connection. |
 | **S12** | **Update available (idle-gated)** (`APP-1`) | New app version waiting — shown **only when idle** | Quiet Lavender Glass `SafetyBanner` | *"Update ready"* · *"Reload whenever you're ready. All changes are saved on this iPad."* · Actions: **`Reload`**, **`Later`**. | Never appears or reloads mid-stroke or while recording. |
-| **S13** | **Resume recording** (`R2f`, ARCH §8) | App backgrounded or interrupted during recording | Non-modal `SafetyBanner` (`status.warning`) | **`"Recording paused when you left the app"`** · **`"Everything up to that point is saved."`** · Actions: **`Resume recording`**, **`Dismiss`**. | Never blocks editing or discards recorded segments. |
+| **S13** | **Resume recording** (`R2f`, ARCH §8) | App backgrounded or interrupted during recording (persisted on this device only across reloads until acted on) | Non-modal `SafetyBanner` (`status.warning`) | **`"Recording paused when you left the app"`** · **`"Everything up to that point is saved."`** · Actions: **`Resume recording`**, **`Dismiss`**. | Never blocks editing or discards recorded segments. |
+| **S13b** | **Reloaded mid-recording** (B8 uifix R1) | Boot recovery seals an interrupted recording into an existing notebook (trashed included); persisted on this device only until acted on | Non-modal `SafetyBanner` (`status.warning`, `mic-off`) in `editor.banner` | **`"Recording stopped when NotEnoughNotes reloaded"`** · **`"Everything recorded before that is saved."`** · Actions: **`Resume recording`** (or **`Play`** if last saved chunk is > 30 min old at boot), **`Dismiss`**. | Never syncs the notice; drops it if the notebook is deleted. |
 | **S14** | **Recovered content** (`R2h`, D3 16, ARCH §8) | Remote purge with unuploaded local edits, orphan notebook, or interrupted audio chunks | Library items named **`"Recovered {title}"`**, **`"Recovered notebook"`**, or **`"Recovered recording – {date}"`** + one-time `Recovered` badge/banner | Banner: *"Recovered from this iPad — your recent edits were kept safe."* · Actions: **`Move to folder…`** + **`Keep`** (single consistent label everywhere). | Never discards local work on remote purge. |
 | **S15** | **Settings → Sync `off` & Sign-out confirm** (`R2i`) | Not signed in, or user taps Sign out | Settings → Sync card + `Dialog` | Off state: *"Sync is off"* + **`Turn on sync`**. Sign-out confirm: *"Sign out of Google Drive?"* · *"Your notes stay on this iPad. Sync stops until you sign in again."* · **`Sign out`** / **`Cancel`**. | Never deletes local notes on sign-out. |
 | **S16** | **Trash: Delete now & Restore destinations** (`R2k`, D3 33, ADR-0004 §10) | Deleting a single item in Trash or restoring an item | `Dialog` (Delete now) + `ToastPill` (Restore) | Delete now confirm: *"Delete "{title}" permanently?"* · **`"This removes it from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days."`** · **`Delete now`** / **`Cancel`**. Restore toast: *"Restored to {folder}"* or *"Restored to Library because its folder was deleted"*. Trash row shows visible **`Delete now`** text at `≥ 744 pt`. | Never deletes without confirmation. |
@@ -454,18 +455,20 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `pages.applyAll` | `All pages` |
 | `pages.applyDefault` | `New page default` |
 | `audio.recording` | `Recording` |
-| `audio.linkingInk` | `Lining up with your audio` |
+| `audio.linkingInk` | `Your writing is linked to this audio` |
 | `audio.paused` | `Paused` |
 | `audio.stop` | `Stop recording` |
 | `audio.skipBack` | `Back 15 seconds` |
 | `audio.skipForward` | `Forward 15 seconds` |
 | `audio.tapInkHint` | `Tap any handwritten stroke to jump to that moment` |
 | `audio.savedToast` | `Saved {title} · {duration}` |
-| `audio.backgroundSavedToast` | `Recording saved at {duration} before leaving the app` |
+| `audio.backgroundSavedToast` | `Saved {duration} of audio before you left the app.` |
 | `audio.resumeBannerTitle` | `Recording paused when you left the app` |
 | `audio.resumeBannerBody` | `Everything up to that point is saved.` |
 | `audio.resumeBannerCta` | `Resume recording` |
-| `audio.micPermissionDenied` | `Microphone access is turned off. Turn it on in iPad Settings → Privacy & Security → Microphone.` |
+| `audio.reloadedBannerTitle` | `Recording stopped when NotEnoughNotes reloaded` |
+| `audio.reloadedBannerBody` | `Everything recorded before that is saved.` |
+| `audio.micPermissionDenied` | `Microphone is blocked for this site. In Safari, tap aA → Website Settings → Microphone → Allow.` |
 | `search.filterAll` | `All ({count})` |
 | `search.filterNotebooks` | `Notebooks ({count})` |
 | `search.filterTextPdf` | `Typed & PDF ({count})` |

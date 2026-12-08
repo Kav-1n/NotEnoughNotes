@@ -16,8 +16,9 @@
   - When Toolbar is docked **Bottom**: Audio Pill floats cleanly at **`top: 20 pt`**, centered between Left Document Pill and Right Utility Pill (or at `top: 84 pt` on narrow screens).
   - **Palm Guard:** Audio controls carry `.nen-palm-guarded` (`data-pen-active="true"` ignores touches while a pen contact is active and during post-pen touch lockout) and require a deliberate tap so resting palms never pause or stop a lecture recording.
 - **Interrupted Recording Recovery (`AUD-1`, `R2f`, `R2h`):** Local 1-second chunk flushing runs silently (`recChunks` store, ADR-0003 §5); Screen Wake Lock stays active while recording.
-  - **App backgrounded / interrupted (`R2f`):** Returning displays a calm non-modal **`Resume recording`** `SafetyBanner` (*"Recording paused when you left the app"* / *"Everything up to that point is saved."* + **`Resume recording`** / **`Dismiss`**).
-  - **Orphaned chunks after crash (`R2h`):** On next launch, recovered audio appears in the Library as **`"Recovered recording – {date}"`** with the one-time `Recovered` label and **`Keep`** action.
+  - **App backgrounded / interrupted (`R2f`):** Returning displays a calm non-modal **`Resume recording`** `SafetyBanner` (*"Recording paused when you left the app"* / *"Everything up to that point is saved."* + **`Resume recording`** / **`Dismiss`**), persisted on this device until acted on.
+  - **Reloaded / crashed mid-recording (R1):** When boot recovery seals an interrupted recording into an existing notebook (trashed included), that notebook displays a one-time `SafetyBanner` (*"Recording stopped when NotEnoughNotes reloaded"* / *"Everything recorded before that is saved."* + **`Resume recording`** — or **`Play`** if the last saved chunk is more than 30 minutes old — and **`Dismiss`**), persisted on this device until acted on or the notebook is deleted.
+  - **Orphaned chunks after crash in a deleted notebook (`R2h`):** On next launch, recovered audio appears in the Library as **`"Recovered recording – {date}"`** with the one-time `Recovered` label and **`Keep`** action.
 
 ---
 
@@ -36,9 +37,9 @@
 
 ## 3. Synced Audio Playback Bar (`AUD-2`)
 
-Opened by tapping the Recordings pill (next to `mic` when a notebook has ≥ 1 recording) or tapping any timestamped ink stroke in Playback mode.
+Opened by tapping the floating **Recordings pill** (in the non-writing bottom corner above the page pill when a notebook has ≥ 1 live recording; hidden while recording, while the player is open, in Focus mode, or while a bottom panel like Zoom Box is open; icon-only below `640 pt`), via **More → Recordings**, or by tapping any timestamped ink stroke in Playback mode.
 
-- **Dimensions:** Floating Lavender Glass capsule (`min-height: 56 pt`, `width: min(620px, calc(100vw - 40px))`, `padding: 6 pt 10 pt`, `radius.xl` at compact wrapping to 2 tidy rows, `radius.full` single-row at `regular+`), docked at `bottom: 24 pt`.
+- **Dimensions:** Floating Lavender Glass capsule (`min-height: 56 pt`, `width: min(880px, calc(100vw - 40px))`, `padding: 6 pt 10 pt`, `radius.xl` at compact wrapping to 2 tidy rows with the scrubber + elapsed/total time on its own row, `radius.full` single-row at `regular+`), docked at `bottom: 24 pt` above the page pill.
 - **Anatomy:**
   1. **Recording Selector** (when multiple recordings exist): subtle dropdown pill (`Lecture 14 · 42:10` + `chevron-down`, opening list with Rename and Delete options).
   2. **Transport Controls (`44×44 pt` each):**
@@ -59,6 +60,6 @@ Opened by tapping the Recordings pill (next to `mic` when a notebook has ≥ 1 r
 ---
 
 ## 4. Accessibility & Edge Cases
-- **Microphone Permission Denied:** Shows calm inline `ToastPill` / `Dialog`: *"Microphone access is turned off for Safari / NotEnoughNotes. Enable it in iPad Settings → Privacy & Security → Microphone."*
+- **Microphone Permission & Start Errors:** Actionable microphone errors (`NotAllowedError`/`SecurityError` blocked, `NotReadableError`/`AbortError` in use, `NotFoundError`/`OverconstrainedError` missing, or unsupported browser) show a persistent `SafetyBanner` notice in `editor.banner` until dismissed or recording starts. Blocked access points to Safari settings (*"Microphone is blocked for this site. In Safari, tap aA → Website Settings → Microphone → Allow."*) with a **How to fix** sheet covering both Safari tabs and Home Screen apps. General start failures show an action toast (`≥ 8 s`, pauses on hover/focus) with **Try again**.
 - **Never Blocks SW Updates Incorrectly:** While recording is active, Service Worker updates (`APP-1`) and contextual tips (`ONB-2`) are strictly suppressed until recording stops.
 - **VoiceOver:** Region labeled `"Audio recording controls"` or `"Audio playback controls"`; explicit polite announcements on Start, Pause, Resume, Stop, and Speed change.
