@@ -10,15 +10,23 @@ import {
   FINELINER_ID,
   FOUNTAIN_ID,
   HIGHLIGHTER_ID,
+  PENCIL_ID, // B3x
   SHAPE_ID,
   createBallpoint,
   createEraser,
   createFineliner,
   createFountain,
   createHighlighter,
+  createPencil, // B3x
   createShapeTool,
   createToolsExtension,
 } from '@/engine/tools';
+import { createTapeExtension, createTapeTool, TAPE_ID } from '@/engine/tape'; // B3x
+import {
+  createZoomBoxAdvanceFilter,
+  createZoomBoxExtension,
+  ZOOM_BOX_FILTER_ID,
+} from '@/engine/zoomBox'; // B3x
 import { install as installAudio } from '@/features/audio';
 import { install as installImages } from '@/features/images';
 import { installTemplatesEditor } from '@/features/templates'; // B4
@@ -33,6 +41,7 @@ import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } fro
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
+import { TapeOptionsPanel, ZoomBoxPane } from './inkExtras'; // B3x
 import { RadialOverlay, ToolsUiOverlay } from './tools';
 import { LASER_ID, PresentOverlay, createLaserTool } from './present';
 
@@ -136,6 +145,24 @@ export function installEditor(services: AppServices): () => void {
   );
   // endregion B12
   // region B3x
+  cleanups.push(
+    services.tools.register(PENCIL_ID, createPencil),
+    services.tools.register(TAPE_ID, createTapeTool),
+    services.extensions.register('b3x.tape', createTapeExtension),
+    services.extensions.register('b3x.zoomBox', (ctx) =>
+      createZoomBoxExtension(ctx, { contacts: services.scheduler }),
+    ),
+    services.strokeFilters.register(ZOOM_BOX_FILTER_ID, createZoomBoxAdvanceFilter),
+    registerSlotFill('editor.toolOptionsPanel', {
+      id: 'b3x.tapeOptions',
+      order: 25,
+      Component: TapeOptionsPanel,
+    }),
+    registerSlotFill('editor.dockedPane', {
+      id: 'b3x.zoomBoxPane',
+      Component: ZoomBoxPane,
+    }),
+  );
   // endregion B3x
   // region B6
   const requestSyncBlob = createLateRequestBlob(() => services.sync);

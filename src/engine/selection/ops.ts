@@ -6,6 +6,7 @@ import {
   encodeStroke,
   lassoAreaFraction,
   lassoSelectsStroke,
+  TOOL, // B3x: named exception 5
   type StrokeData,
 } from '@/ink';
 import type { Matrix, Point, Rect } from '@/lib/pure/geometry';
@@ -57,14 +58,21 @@ export function lassoHits(
   if (page === null || path.length < 3) {
     return { strokeIds, itemIds };
   }
-  if (filters.handwriting) {
+  const studyTape = filters.studyTape ?? true; // B3x: named exception 5
+  if (filters.handwriting || studyTape) {
     const near = new Set(env.hit.strokesInRect(pageId, pathBounds(path)));
     for (const id of page.strokeIds()) {
       if (!near.has(id)) {
         continue;
       }
       const stroke = env.hit.stroke(pageId, id);
-      if (stroke === null || !canRender(stroke) || !isHandwriting(stroke.tool)) {
+      if (stroke === null || !canRender(stroke)) {
+        continue;
+      }
+      // B3x: named exception 5 — Study Tape uses studyTape filter; Handwriting excludes tool 6.
+      if (stroke.tool === TOOL.tape) {
+        if (!studyTape) continue;
+      } else if (!filters.handwriting || !isHandwriting(stroke.tool)) {
         continue;
       }
       if (lassoSelectsStroke(path, stroke)) {

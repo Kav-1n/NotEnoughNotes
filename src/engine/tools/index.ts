@@ -30,7 +30,15 @@ import type {
 import { BALLPOINT_DEFAULT_STYLE, BALLPOINT_ID, createBallpoint } from './ballpoint';
 import { ERASER_ID, createEraser } from './eraser';
 import { HIGHLIGHTER_ID, createHighlighter } from './highlighter';
-import { FINELINER_ID, FOUNTAIN_ID, createFineliner, createFountain, createPenTool } from './pen';
+import {
+  FINELINER_ID,
+  FOUNTAIN_ID,
+  PENCIL_ID,
+  createFineliner,
+  createFountain,
+  createPenTool,
+  createPencil,
+} from './pen';
 import {
   DEFAULT_ERASER_OPTIONS,
   ERASER_QUICK_SIZES,
@@ -52,6 +60,7 @@ export {
   FINELINER_ID,
   FOUNTAIN_ID,
   HIGHLIGHTER_ID,
+  PENCIL_ID,
   SHAPE_ID,
   createBallpoint,
   createEraser,
@@ -59,6 +68,7 @@ export {
   createFountain,
   createHighlighter,
   createPenTool,
+  createPencil,
   createShapeTool,
 };
 export * from './prefs';

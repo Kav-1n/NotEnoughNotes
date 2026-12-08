@@ -114,7 +114,11 @@ describe('lasso selection (D3, thresholds)', () => {
       { x: -50, y: 500 },
     ];
     const r = lassoHits(env, 'p', big, DEFAULT_LASSO_FILTERS);
-    expect(r.strokeIds).toEqual(['a']);
+    // B3x named exception 5: Study Tape filter defaults to true; disabling it excludes tape.
+    expect(r.strokeIds).toEqual(['a', 'tape']);
+    expect(
+      lassoHits(env, 'p', big, { ...DEFAULT_LASSO_FILTERS, studyTape: false }).strokeIds,
+    ).toEqual(['a']);
     const tiny = [
       { x: 900, y: 900 },
       { x: 910, y: 900 },
@@ -123,7 +127,22 @@ describe('lasso selection (D3, thresholds)', () => {
     expect(lassoHits(env, 'p', tiny, DEFAULT_LASSO_FILTERS).strokeIds).toEqual([]);
     expect(
       lassoHits(env, 'p', big, { ...DEFAULT_LASSO_FILTERS, handwriting: false }).strokeIds,
+    ).toEqual(['tape']);
+    expect(
+      lassoHits(env, 'p', big, { ...DEFAULT_LASSO_FILTERS, handwriting: false, studyTape: false })
+        .strokeIds,
     ).toEqual([]);
+  });
+
+  it('sets filtersActive when Study Tape filter is off (B3x ruling 6)', () => {
+    const { env } = makeEnv();
+    const sel = createSelection(env).selection;
+    const ctrl = controllerFor(sel);
+    expect(sel.get().filtersActive).toBe(false);
+    ctrl?.setFilters({ ...DEFAULT_LASSO_FILTERS, studyTape: false });
+    expect(sel.get().filtersActive).toBe(true);
+    ctrl?.setFilters({ ...DEFAULT_LASSO_FILTERS, studyTape: true });
+    expect(sel.get().filtersActive).toBe(false);
   });
 });
 

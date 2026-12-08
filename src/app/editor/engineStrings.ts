@@ -78,6 +78,18 @@ export function engineStrings(translate: typeof t): EngineStrings {
     panHold: translate('editor.panHold'),
     // endregion B12
     // region B3x
+    pencil: translate('editor.toolPencil'),
+    tape: translate('editor.toolTape'),
+    tapeToggle: translate('editor.tapeToggle'),
+    tapeRevealAll: translate('editor.tapeRevealAll'),
+    tapeHideAll: translate('editor.tapeHideAll'),
+    tapeRevealed: translate('editor.tapeRevealed'),
+    tapeHidden: translate('editor.tapeHidden'),
+    zoomBox: translate('editor.zoomBox'),
+    zoomBoxNewLine: translate('editor.zoomBoxNewLine'),
+    zoomBoxPreviousLine: translate('editor.zoomBoxPreviousLine'),
+    zoomBoxBack: translate('editor.zoomBoxBack'),
+    zoomBoxAdvance: translate('editor.zoomBoxAdvance'),
     // endregion B3x
     // region B7
     // endregion B7

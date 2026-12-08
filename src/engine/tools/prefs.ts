@@ -14,6 +14,10 @@ import {
   DEFAULT_HOVER_PREVIEW,
   DEFAULT_PEN_COLOR,
   DEFAULT_PEN_STYLE,
+  DEFAULT_PENCIL_COLOR,
+  DEFAULT_PENCIL_STYLE,
+  DEFAULT_TAPE_COLOR,
+  DEFAULT_TAPE_STYLE,
   DEFAULT_TOOLS_STATE,
   DEFAULT_TOOL_STYLES,
   ERASER_QUICK_SIZES,
@@ -23,6 +27,8 @@ import {
   PEN_QUICK_WIDTHS,
   PEN_TOOL_IDS,
   PEN_WIDTH_RANGE,
+  TAPE_QUICK_WIDTHS,
+  TAPE_WIDTH_RANGE,
   isPenToolId,
   normalizeHex8,
   parseNibAngle,
@@ -37,6 +43,10 @@ export {
   DEFAULT_HOVER_PREVIEW,
   DEFAULT_PEN_COLOR,
   DEFAULT_PEN_STYLE,
+  DEFAULT_PENCIL_COLOR,
+  DEFAULT_PENCIL_STYLE,
+  DEFAULT_TAPE_COLOR,
+  DEFAULT_TAPE_STYLE,
   DEFAULT_TOOLS_STATE,
   DEFAULT_TOOL_STYLES,
   ERASER_QUICK_SIZES,
@@ -46,6 +56,8 @@ export {
   PEN_QUICK_WIDTHS,
   PEN_TOOL_IDS,
   PEN_WIDTH_RANGE,
+  TAPE_QUICK_WIDTHS,
+  TAPE_WIDTH_RANGE,
   isPenToolId,
   normalizeHex8,
   parseToolsState,
@@ -61,6 +73,7 @@ export const PRESET_TOOL_CODES: readonly ToolCode[] = [
   TOOL.fineliner,
   TOOL.highlighter,
   // region B3x
+  TOOL.pencil,
   // endregion B3x
 ];
 
@@ -70,6 +83,7 @@ export const TOOL_ID_TO_CODE: Readonly<Record<string, ToolCode>> = Object.freeze
   fineliner: TOOL.fineliner,
   highlighter: TOOL.highlighter,
   // region B3x
+  pencil: TOOL.pencil,
   // endregion B3x
 });
 
@@ -79,6 +93,7 @@ export const TOOL_CODE_TO_ID: Readonly<Record<number, string>> = Object.freeze({
   [TOOL.fineliner]: 'fineliner',
   [TOOL.highlighter]: 'highlighter',
   // region B3x
+  [TOOL.pencil]: 'pencil',
   // endregion B3x
 });
 

@@ -28,7 +28,7 @@ const EXPECTED_B2W_KEYS: readonly DeviceSettingKey[] = [
   'penSeen',
 ];
 
-const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B3', 'B3s', 'B4', 'B8', 'B9', 'B12', 'B14']);
+const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B3', 'B3s', 'B4', 'B8', 'B9', 'B12', 'B14', 'B3x']);
 
 const EXPECTED_OWNER_BLOCKS = [
   { id: 'B1b', mentions: ['editor.lastView'] },
@@ -76,6 +76,9 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'diagnostics.hud',
       'pwa.installDismissed',
       'pwa.installRemindAfter',
+      'tape.lassoFilter',
+      'zoomBox.magnification',
+      'zoomBox.autoAdvance',
     ]);
 
     expect(DEVICE_KEY_SPECS.oneFingerMode.defaultValue).toBe('scroll');
