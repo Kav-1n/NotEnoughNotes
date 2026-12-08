@@ -119,19 +119,53 @@ describe('watchFingerDrawTip (J14, ONB-2 fallback)', () => {
     off();
   });
 
-  it('waits while the app is busy, without using up the tip', async () => {
+  it('waits while the app is busy, without using up the tip, and offers it once idle', async () => {
     const h = await start();
     const { engine, emit } = gestureTopic();
     const off = watchFingerDrawTip({ engine, services: h.services });
+    // The qualifying drag has only just lifted, so the real gate is not idle yet (IDLE_QUIET_MS).
     h.idle.setIdle(false);
     emit('drag1', INK_DRAG);
+    emit('drag1', INK_DRAG);
+    await Promise.resolve();
     expect(getActiveToast()).toBeNull();
     expect(h.services.device.get('palm.fingerDrawTipShown')).toBe(false);
 
     h.idle.setIdle(true);
-    emit('drag1', INK_DRAG);
-    expect(getActiveToast()?.message).toBe(t('onboarding.tipFingerDraw'));
+    await vi.waitFor(() => {
+      expect(getActiveToast()?.message).toBe(t('onboarding.tipFingerDraw'));
+    });
+    // Two drags while busy still show it once.
+    expect(getToastQueueLength()).toBe(1);
+    expect(h.services.device.get('palm.fingerDrawTipShown')).toBe(true);
     off();
+  });
+
+  it('checks Focus mode again once idle, and drops the wait when unsubscribed', async () => {
+    const h = await start();
+    const { engine, emit } = gestureTopic();
+    let focused = false;
+    h.services.actions.register(focusToggle(() => focused));
+    const off = watchFingerDrawTip({ engine, services: h.services });
+    h.idle.setIdle(false);
+    emit('drag1', INK_DRAG);
+    focused = true;
+    h.idle.setIdle(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getActiveToast()).toBeNull();
+    expect(h.services.device.get('palm.fingerDrawTipShown')).toBe(false);
+
+    // Unmounting while waiting: becoming idle afterwards shows nothing.
+    focused = false;
+    h.idle.setIdle(false);
+    emit('drag1', INK_DRAG);
+    off();
+    h.idle.setIdle(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getActiveToast()).toBeNull();
+    expect(h.services.device.get('palm.fingerDrawTipShown')).toBe(false);
   });
 
   it('waits in Focus mode, and treats a Focus state that cannot be read as on', async () => {

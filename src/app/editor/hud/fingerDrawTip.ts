@@ -3,8 +3,9 @@
  * completed 1-finger drag with an ink tool active, while no Apple Pencil has been seen, 1-finger draw is off and the
  * tip was never shown, the user is offered "Draw with finger". B13's `ONB-2` scheduler takes the tip over by
  * registering a dispatcher (`installOnboarding` passes its `show`); until then B12's fallback shows a U1 toast, only
- * while the app is idle and the editor is not in Focus mode. Accepting sets `oneFingerMode = 'draw'`; showing sets
- * `palm.fingerDrawTipShown`, so the tip appears once per device.
+ * while the app is idle and the editor is not in Focus mode. The qualifying drag has only just lifted, so the idle
+ * gate is still quiet-waiting (`IDLE_QUIET_MS`): the fallback waits for idle, then checks every rule again. Accepting
+ * sets `oneFingerMode = 'draw'`; showing sets `palm.fingerDrawTipShown`, so the tip appears once per device.
  */
 import type { Engine } from '@/engine';
 import { subscribeGestureEvents } from '@/engine/gestures/events';
@@ -71,6 +72,8 @@ function focusModeOn(actions: FingerDrawTipServices['actions']): boolean {
 export function watchFingerDrawTip({ engine, services }: FingerDrawTipOptions): () => void {
   const { device, idle, actions } = services;
   let shown = false;
+  let waiting = false;
+  const stop = new AbortController();
   const tip: FingerDrawTip = {
     id: FINGER_DRAW_TIP_ID,
     key: 'onboarding.tipFingerDraw',
@@ -89,18 +92,39 @@ export function watchFingerDrawTip({ engine, services }: FingerDrawTipOptions): 
         void device.set('palm.fingerDrawTipShown', true).catch(report);
     },
   };
-  return subscribeGestureEvents(engine, (event) => {
-    if (shown || event.kind !== 'drag1' || event.detail?.inkTool !== true) return;
-    if (!fingerDrawTipEligible(device)) return;
+  const offer = (): void => {
+    if (shown || stop.signal.aborted || !fingerDrawTipEligible(device)) return;
     const dispatch = dispatchers.at(-1);
     if (dispatch !== undefined) {
       dispatch(tip);
       return;
     }
-    if (!idle.isIdle() || focusModeOn(actions)) return;
-    tip.markShown();
-    showToast({ key: tip.key, action: tip.action });
+    if (focusModeOn(actions)) return;
+    if (idle.isIdle()) {
+      tip.markShown();
+      showToast({ key: tip.key, action: tip.action });
+      return;
+    }
+    // One wait at a time; a later drag while waiting adds nothing. Unmounting aborts it.
+    if (waiting) return;
+    waiting = true;
+    idle.whenIdle(stop.signal).then(
+      () => {
+        waiting = false;
+        offer();
+      },
+      () => {
+        waiting = false;
+      },
+    );
+  };
+  const off = subscribeGestureEvents(engine, (event) => {
+    if (event.kind === 'drag1' && event.detail?.inkTool === true) offer();
   });
+  return () => {
+    stop.abort();
+    off();
+  };
 }
 
 /** Tests. */
