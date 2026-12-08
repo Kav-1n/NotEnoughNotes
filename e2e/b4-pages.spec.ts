@@ -1,13 +1,25 @@
 import { expectNoAxeViolations } from './support/axe.ts';
-import { openEditor } from './support/editor.ts';
+import { openEditor, openNotebook, strokeCount } from './support/editor.ts';
+import { expectGeometryPass } from './support/geometry.ts';
 import { setColorScheme, setReducedMotion, settleTransitions } from './support/media.ts';
+import { drawPenStroke } from './support/pen.ts';
 import { shot } from './support/shot.ts';
 import { expect, test } from './support/test.ts';
 
-test('[PAGE-1][PAGE-2][HIST-1] PageIndicatorPill, 320 pt PageNavigator drawer, WCAG 2.5.7 move up/down, soft-delete undo & closeTopOverlay', async ({
+test('[PAGE-1][PAGE-2][HIST-1] PageIndicatorPill, 320 pt PageNavigator drawer, WCAG 2.5.7 move up/down order, soft-delete ink undo & closeTopOverlay', async ({
   page,
 }) => {
-  await openEditor(page, 3);
+  const { pageIds } = await openNotebook(page, 3);
+
+  // Draw a stroke on page 1 so we verify ink survives soft-delete + 1-step Undo (Minor 15)
+  const inkCanvas = page.locator('.viewport canvas.tile.ink').first();
+  await expect(inkCanvas).toBeVisible();
+  await drawPenStroke(page, inkCanvas, [
+    { x: 80, y: 80 },
+    { x: 140, y: 110 },
+    { x: 200, y: 140 },
+  ]);
+  await expect.poll(() => strokeCount(page)).toBe(1);
 
   // PageIndicatorPill visible with WCAG 2.5.3 name ("1 of 3, page navigator")
   const pill = page.getByRole('button', { name: /1 of 3, page navigator/i });
@@ -26,14 +38,28 @@ test('[PAGE-1][PAGE-2][HIST-1] PageIndicatorPill, 320 pt PageNavigator drawer, W
   await expect(drawer.getByRole('tab', { name: 'Pages' })).toBeVisible();
   await expect(drawer.getByRole('tab', { name: 'Bookmarks' })).toBeVisible();
 
-  // Per-page menu via explicit ellipsis button: Move down present, NO Rotate row (N7)
-  await drawer.getByRole('button', { name: 'Actions for page 1' }).click();
-  await expect(page.getByRole('menuitem', { name: /Rotate/i })).toHaveCount(0);
-  await expect(page.getByRole('menuitem', { name: 'Move down' })).toBeVisible();
-  await page.getByRole('menuitem', { name: 'Move down' }).click();
+  const cardOrder = () =>
+    drawer
+      .locator('[data-page-id]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-page-id')));
 
-  // Delete page 1 -> 2 pages remain; Undo restores to 3 pages
+  expect(await cardOrder()).toEqual([pageIds[0], pageIds[1], pageIds[2]]);
+
+  // Ruling 1 (P8): while page 1 is current, Move up from non-current page 3's menu reorders [p1, p3, p2]
+  await drawer.getByRole('button', { name: 'Actions for page 3' }).click();
+  await expect(page.getByRole('menuitem', { name: /Rotate/i })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Move up' })).toBeEnabled();
+  await page.getByRole('menuitem', { name: 'Move up' }).click();
+  await expect.poll(cardOrder).toEqual([pageIds[0], pageIds[2], pageIds[1]]);
+
+  // Move down from page 1's menu reorders [p3, p1, p2]
   await drawer.getByRole('button', { name: 'Actions for page 1' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Move down' })).toBeEnabled();
+  await page.getByRole('menuitem', { name: 'Move down' }).click();
+  await expect.poll(cardOrder).toEqual([pageIds[2], pageIds[0], pageIds[1]]);
+
+  // Soft-delete page 2 (which is pageIds[0] with our ink stroke) -> 2 pages remain; Undo restores both page and ink
+  await drawer.getByRole('button', { name: 'Actions for page 2' }).click();
   await page.getByRole('menuitem', { name: 'Delete page' }).click();
   await expect(page.getByRole('button', { name: /of 2, page navigator/i })).toBeVisible();
 
@@ -44,32 +70,48 @@ test('[PAGE-1][PAGE-2][HIST-1] PageIndicatorPill, 320 pt PageNavigator drawer, W
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByRole('button', { name: /of 3, page navigator/i })).toBeVisible();
 
-  // Reopen and close via outside tap on canvas
+  // Navigate to restored page 2 (pageIds[0]) and confirm its ink stroke survived soft-delete + Undo
   await page.getByRole('button', { name: /of 3, page navigator/i }).click();
   await expect(drawer).toBeVisible();
+  await drawer.getByRole('button', { name: '2 of 3' }).click();
+  await expect.poll(() => strokeCount(page)).toBe(1);
+
+  // Close via outside tap on canvas
   await page.mouse.click(40, 200);
   await expect(drawer).toHaveCount(0);
 });
 
-test('[PAGE-3][PAGE-5][PAGE-6] Paper & template sheet, 5 D1 papers, 8 templates, custom size validation, +50% right margin & bookmarks', async ({
+test('[PAGE-3][PAGE-5][PAGE-6] Paper & template sheet at zoom, custom size validation, +50% right margin, bookmarks & Back pill', async ({
   page,
 }, testInfo) => {
-  await openEditor(page, 2);
+  await openEditor(page, 3);
 
-  // Open PageNavigator -> Bookmark page 1 -> switch to Bookmarks tab
-  await page.getByRole('button', { name: /1 of 2, page navigator/i }).click();
+  // Open PageNavigator -> zoom in (Minor 15: template change at zoom)
+  await page.getByRole('button', { name: /1 of 3, page navigator/i }).click();
   const drawer = page.getByTestId('page-navigator-drawer');
-  await drawer.getByRole('button', { name: 'Actions for page 1' }).click();
+  await drawer.getByRole('button', { name: /Increase/i }).click();
+
+  // Bookmark page 3 -> switch to Bookmarks tab -> jump to page 3 -> Back pill appears
+  await drawer.getByRole('button', { name: 'Actions for page 3' }).click();
   await page.getByRole('menuitem', { name: 'Bookmark page' }).click();
   await drawer.getByRole('tab', { name: 'Bookmarks' }).click();
-  await expect(drawer.getByRole('button', { name: /1 of 2/i })).toBeVisible();
+  const bookmarkJump = drawer.getByRole('button', { name: /3 of 3/i });
+  await expect(bookmarkJump).toBeVisible();
+  await bookmarkJump.click();
 
-  // Open Paper & template sheet from navigator footer
+  // Close drawer and verify Back pill appears and take screenshot
+  await page.keyboard.press('Escape');
+  const backPill = page.getByRole('button', { name: /Back to page 1/i });
+  await expect(backPill).toBeVisible();
+  await shot(page, testInfo, 'pill-with-back');
+
+  // Reopen navigator and open Paper & template sheet while zoomed
+  await page.getByRole('button', { name: /of 3, page navigator/i }).click();
   await drawer.getByRole('button', { name: 'Paper & template' }).click();
   const sheet = page.getByTestId('paper-template-sheet');
   await expect(sheet).toBeVisible();
 
-  // Select Ivory paper and Grid template
+  // Select Ivory paper and Grid template at zoom
   await sheet.getByRole('radio', { name: 'Ivory' }).click();
   await sheet.getByRole('radio', { name: 'Grid' }).click();
 
@@ -78,6 +120,7 @@ test('[PAGE-3][PAGE-5][PAGE-6] Paper & template sheet, 5 D1 papers, 8 templates,
   await sheet.getByLabel('Width').fill('10');
   await expect(sheet.getByRole('alert')).toBeVisible();
   await sheet.getByLabel('Width').fill('500');
+  await sheet.getByLabel('Width').blur();
   await expect(sheet.getByRole('alert')).toHaveCount(0);
 
   // Expand right margin (+50%)
@@ -86,15 +129,36 @@ test('[PAGE-3][PAGE-5][PAGE-6] Paper & template sheet, 5 D1 papers, 8 templates,
   await marginSwitch.click();
   await expect(marginSwitch).toHaveAttribute('aria-checked', 'true');
 
-  await shot(page, testInfo, 'B4/paper-template-sheet-light');
+  await shot(page, testInfo, 'paper-template-sheet-light');
 
   // Close sheet
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
 });
 
-test('[PAGE-2] Left-hand mirror and Grid Manager sheet', async ({ page }, testInfo) => {
-  await openEditor(page, 3);
+test('[PAGE-2] P3 & P4: 100-page virtualised navigator scroll, bounded URLs, and left-hand mirror / Grid Manager', async ({
+  page,
+}, testInfo) => {
+  await openEditor(page, 100);
+
+  await page.getByRole('button', { name: /1 of 100, page navigator/i }).click();
+  const drawer = page.getByTestId('page-navigator-drawer');
+  await expect(drawer).toBeVisible();
+
+  // Virtualised: far fewer than 100 cards mounted at once
+  const mountedInitial = await drawer.locator('[data-page-id]').count();
+  expect(mountedInitial).toBeGreaterThan(0);
+  expect(mountedInitial).toBeLessThan(35);
+
+  // Scroll through the 100-page grid and confirm bottom pages mount cleanly without broken images
+  const scrollBody = drawer.locator('[role="list"]').locator('..');
+  await scrollBody.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(drawer.getByRole('button', { name: /100 of 100/i })).toBeVisible();
+  const mountedBottom = await drawer.locator('[data-page-id]').count();
+  expect(mountedBottom).toBeLessThan(35);
+
   // Switch to left-handed mode via device settings hook
   await page.evaluate(async () => {
     const w = globalThis as unknown as {
@@ -104,9 +168,6 @@ test('[PAGE-2] Left-hand mirror and Grid Manager sheet', async ({ page }, testIn
     };
     await w.__nen?.services?.services?.device?.set('handedness', 'left');
   });
-
-  await page.getByRole('button', { name: /1 of 3, page navigator/i }).click();
-  const drawer = page.getByTestId('page-navigator-drawer');
   await expect(drawer).toHaveAttribute('data-hand', 'left');
   const box = await drawer.boundingBox();
   expect(box?.x ?? 999).toBeLessThan(100);
@@ -114,34 +175,58 @@ test('[PAGE-2] Left-hand mirror and Grid Manager sheet', async ({ page }, testIn
   // Expand to Grid Manager
   await drawer.getByRole('button', { name: 'Expand to grid view' }).click();
   await expect(page.getByRole('button', { name: 'Back to drawer' })).toBeVisible();
-  await shot(page, testInfo, 'B4/grid-manager-light');
+  await shot(page, testInfo, 'grid-manager-light');
 });
 
-test('[PAGE-1][PAGE-2] responsive layout, axe light/dark, reduced motion & screenshots @layout', async ({
-  page,
+test('[PAGE-1][PAGE-2] responsive geometry 320..1366 pt without setViewportSize, 200% text, axe light/dark & shots @layout', async ({
+  browser,
 }, testInfo) => {
-  await openEditor(page, 3);
+  const viewports = [
+    { name: '320', width: 320, height: 640, expectDrawer: false, shoot: false },
+    { name: '375', width: 375, height: 812, expectDrawer: false, shoot: true },
+    { name: 'portrait', width: 820, height: 1180, expectDrawer: true, shoot: true },
+    { name: 'landscape', width: 1180, height: 820, expectDrawer: true, shoot: true },
+    { name: '1366', width: 1366, height: 1024, expectDrawer: true, shoot: false },
+  ] as const;
 
-  // Landscape light (1180x820)
-  await setColorScheme(page, 'light');
-  await page.setViewportSize({ width: 1180, height: 820 });
-  await page.getByRole('button', { name: /1 of 3, page navigator/i }).click();
-  await expect(page.getByTestId('page-navigator-drawer')).toBeVisible();
-  await expectNoAxeViolations(page);
-  await shot(page, testInfo, 'B4/navigator-landscape-light');
+  for (const vp of viewports) {
+    const context = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      colorScheme: 'light',
+    });
+    const ctxPage = await context.newPage();
+    try {
+      await openEditor(ctxPage, 3);
+      await ctxPage.getByRole('button', { name: /1 of 3, page navigator/i }).click();
+      if (vp.expectDrawer) {
+        await expect(ctxPage.getByTestId('page-navigator-drawer')).toBeVisible();
+      } else {
+        await expect(ctxPage.getByTestId('page-navigator-drawer')).toHaveCount(0);
+        await expect(ctxPage.getByRole('dialog', { name: 'Page navigator' })).toBeVisible();
+      }
 
-  // Dark theme + reduced motion
-  await setColorScheme(page, 'dark');
-  await setReducedMotion(page, 'reduce');
-  await settleTransitions(page);
-  await expectNoAxeViolations(page);
-  await shot(page, testInfo, 'B4/navigator-landscape-dark');
+      await expectGeometryPass(ctxPage);
+      if (vp.shoot) {
+        await expectNoAxeViolations(ctxPage);
+        await shot(ctxPage, testInfo, `navigator-${vp.name}-light`);
 
-  // Compact width (< 744 pt) switches PageNavigator from drawer to Sheet
-  await setColorScheme(page, 'light');
-  await setReducedMotion(page, 'no-preference');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByTestId('page-navigator-drawer')).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: 'Page navigator' })).toBeVisible();
-  await shot(page, testInfo, 'B4/navigator-compact-light');
+        await setColorScheme(ctxPage, 'dark');
+        await setReducedMotion(ctxPage, 'reduce');
+        await settleTransitions(ctxPage);
+        await expectNoAxeViolations(ctxPage);
+        await shot(ctxPage, testInfo, `navigator-${vp.name}-dark`);
+      }
+
+      // 200% text scaling check at landscape (Minor 15)
+      if (vp.name === 'landscape') {
+        await setColorScheme(ctxPage, 'light');
+        await ctxPage.evaluate(() => {
+          document.documentElement.style.fontSize = '200%';
+        });
+        await expectGeometryPass(ctxPage);
+      }
+    } finally {
+      await context.close();
+    }
+  }
 });

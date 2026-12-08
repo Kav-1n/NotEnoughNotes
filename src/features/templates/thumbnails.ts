@@ -21,6 +21,7 @@ import { paperTokensFor, paperTone, resolvePaperId } from './paper';
 import { parseTemplateSpec } from './procedural';
 import { getPageMarginGeometry } from './sizes';
 import {
+  drawSchematicDomItem,
   extractDomItemColor,
   type ThumbWorkerDomItem,
   type ThumbWorkerImageItem,
@@ -549,7 +550,6 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
 
       // Draw schematic DOM items on fallback path too (N9).
       if (accessor !== null) {
-        const { drawSchematicDomItem } = await import('./worker');
         const tokens = paperTokensFor(page.paper);
         const mode = paperTone(page.paper);
         ctx.save();
