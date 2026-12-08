@@ -36,6 +36,7 @@ import {
   parsePresets,
   parseToolsState,
 } from './prefs';
+import { isTransientToolId } from './toolsState';
 
 /** Trailing debounce window for `tools.state` device persistence (B3-fix nit 17). */
 export const TOOLS_STATE_DEBOUNCE_MS = 150;
@@ -243,7 +244,7 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
   }
 
   function recordActiveTool(activeId: ToolId): void {
-    if (activeId === state.activeId) return;
+    if (isTransientToolId(activeId) || activeId === state.activeId) return;
     const previousId = state.activeId !== activeId ? state.activeId : state.previousId;
     const penType = isPenToolId(activeId) ? activeId : state.penType;
     updateState({
@@ -255,7 +256,11 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
   }
 
   function setActiveAndPrevious(activeId: ToolId, previousId: ToolId | null): void {
-    const safePrev = previousId !== null && previousId !== activeId ? previousId : null;
+    if (isTransientToolId(activeId)) return;
+    const safePrev =
+      previousId !== null && previousId !== activeId && !isTransientToolId(previousId)
+        ? previousId
+        : null;
     const penType = isPenToolId(activeId) ? activeId : state.penType;
     if (state.activeId === activeId && state.previousId === safePrev && state.penType === penType) {
       return;

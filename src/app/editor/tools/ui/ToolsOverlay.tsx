@@ -15,6 +15,7 @@ import {
   type PenToolId,
   type ToolbarDock,
 } from '@/engine/tools';
+import { isTransientToolId } from '@/engine/tools/toolsState';
 import type { Engine } from '@/engine';
 import { useViewportSize, type WidthClass } from '@/app/layout';
 import { useServices } from '@/app/services';
@@ -88,12 +89,15 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
     const runtime = getToolsRuntime(services.actions);
     runtime?.setClearPageConfirm((count) => toolsUiStore.requestClearConfirm(count));
 
+    const activeNotTransient = (): boolean =>
+      !isTransientToolId(engine.getSnapshot('tool').activeId ?? 'ballpoint');
+
     const cleanups = [
       services.actions.register({
         id: 'tool.options',
         group: 'tools',
         title: t('editor.toolOptions'),
-        enabled: () => true,
+        enabled: activeNotTransient,
         run: (ctx) => {
           const active = engine.getSnapshot('tool').activeId ?? 'ballpoint';
           toolsUiStore.openToolPopover(active, pointToAnchor(ctx.point), false);
@@ -104,7 +108,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
         group: 'tools',
         title: t('editor.colorPalette'),
         icon: 'palette',
-        enabled: () => true,
+        enabled: activeNotTransient,
         run: (ctx) => {
           const active = engine.getSnapshot('tool').activeId ?? 'ballpoint';
           toolsUiStore.openToolPopover(active, pointToAnchor(ctx.point), true);
