@@ -29,6 +29,9 @@ interface SidebarProps {
   readonly close: () => void;
   readonly newFolder?: (() => void) | undefined;
   readonly drop?: ((folder: FolderRecord) => void) | undefined;
+  // region B9b
+  readonly smartViews?: ReactNode;
+  // endregion B9b
 }
 
 export function Sidebar({
@@ -42,6 +45,9 @@ export function Sidebar({
   close,
   newFolder,
   drop,
+  // region B9b
+  smartViews,
+  // endregion B9b
 }: SidebarProps) {
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -139,6 +145,9 @@ export function Sidebar({
             );
           })}
         </div>
+        {/* region B9b */}
+        {smartViews}
+        {/* endregion B9b */}
         <div className={styles.sectionHead}>
           <h2 id={id + '-folders'}>{t('nav.folders')}</h2>
           {newFolder && (

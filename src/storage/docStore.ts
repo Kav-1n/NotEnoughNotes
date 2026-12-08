@@ -3,6 +3,7 @@ import { type Clock, monotonicNow, scheduleClockTimer, type TimerCancel } from '
 import { createEmitter, type Unsubscribe } from '@/lib/emitter';
 import { createFrameSource, type FrameSource, type Scheduler } from '@/lib/scheduler';
 import {
+  compareHlc,
   CURRENT_SCHEMA,
   type DocId,
   type DocProvider,
@@ -14,6 +15,7 @@ import {
   LOAD_ORIGIN,
   maxHlc,
   type MigrationsMap,
+  notebookDocId,
   observeDocHlcFields,
   originPolicy,
   type OriginRegistry,
@@ -32,6 +34,7 @@ import {
   type DocRecord,
   emptySyncRecord,
   type LocalStore,
+  type PurgedDocWatermark,
   StoreClosedError,
   type StoredOpRecord,
   type StorageProblem,
@@ -340,6 +343,103 @@ function scanUnloadStash(storage: UnloadStashStorage | null): FoundStash[] {
   return found;
 }
 
+/**
+ * `meta` key of the local purge watermarks (`PurgedDocsMetaMap`): `purgeLocal` writes them in its
+ * purge transaction and the unload-stash recovery reads them (ADR-0003 §11 invariant 11, ruling 16).
+ */
+export const PURGED_DOCS_META_KEY = 'purge.purgedDocs';
+
+/** Reads a stored `meta['purge.purgedDocs']` value, keeping only well-formed entries. */
+export function parsePurgedDocs(raw: unknown): Partial<Record<DocId, PurgedDocWatermark>> {
+  const out: Partial<Record<DocId, PurgedDocWatermark>> = {};
+  if (typeof raw !== 'object' || raw === null) {
+    return out;
+  }
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isDocId(key) || typeof value !== 'object' || value === null) {
+      continue;
+    }
+    const entry = value as {
+      readonly at?: unknown;
+      readonly notebookId?: unknown;
+      readonly pageId?: unknown;
+    };
+    if (!isHlc(entry.at) || typeof entry.notebookId !== 'string' || entry.notebookId.length === 0) {
+      continue;
+    }
+    if (
+      entry.pageId !== undefined &&
+      (typeof entry.pageId !== 'string' || entry.pageId.length === 0)
+    ) {
+      continue;
+    }
+    out[key] = {
+      at: { ms: entry.at.ms, counter: entry.at.counter },
+      notebookId: entry.notebookId,
+      ...(entry.pageId !== undefined ? { pageId: entry.pageId } : {}),
+    };
+  }
+  return out;
+}
+
+/** The `meta.notebookId` that a page's stashed updates name, or `null` (as `ensureOrphanPagesByNb`). */
+function stashedPageNotebookId(ops: readonly StashedOp[], docId: DocId): string | null {
+  const scratch = new Y.Doc({ guid: docId, gc: true });
+  try {
+    for (const op of ops) {
+      if (op.docId === docId) {
+        Y.applyUpdateV2(scratch, op.u, LOAD_ORIGIN);
+      }
+    }
+    const raw = scratch.getMap('meta').get('notebookId');
+    return typeof raw === 'string' && raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  } finally {
+    scratch.destroy();
+  }
+}
+
+/**
+ * Drops each stashed op whose doc a local purge deleted at or after the op's stamp (ruling 16): a
+ * headless pre-purge delta would otherwise resurrect the doc. A `pg:` doc without a watermark of
+ * its own (a page created in the stash) takes the `nb:` watermark of the notebook its stashed
+ * updates name; those updates are decoded only when the record has an `nb:` entry.
+ */
+function keepUnpurgedStashOps(
+  ops: readonly StashedOp[],
+  watermarks: Partial<Record<DocId, PurgedDocWatermark>>,
+): StashedOp[] {
+  const keys = Object.keys(watermarks);
+  if (keys.length === 0) {
+    return [...ops];
+  }
+  const anyNotebook = keys.some((key) => key.startsWith('nb:'));
+  const inherited = new Map<DocId, PurgedDocWatermark | null>();
+  const watermarkOf = (docId: DocId): PurgedDocWatermark | null => {
+    const own = watermarks[docId];
+    if (own !== undefined) {
+      return own;
+    }
+    if (!anyNotebook || !docId.startsWith('pg:')) {
+      return null;
+    }
+    const cached = inherited.get(docId);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const notebookId = stashedPageNotebookId(ops, docId);
+    const fromNotebook =
+      notebookId === null ? null : (watermarks[notebookDocId(notebookId)] ?? null);
+    inherited.set(docId, fromNotebook);
+    return fromNotebook;
+  };
+  return ops.filter((op) => {
+    const w = watermarkOf(op.docId);
+    return w === null || compareHlc(op.at, w.at) > 0;
+  });
+}
+
 export function createDocStore(options: CreateDocStoreOptions): DocStore {
   const { store, scheduler, hlc, clock, broadcast, origins } = options;
   const frames = options.frames ?? createFrameSource();
@@ -412,22 +512,31 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
    * Adds every found op in one `strict` `['ops', 'meta']` transaction and raises the `meta` HLC,
    * then removes each key only if its value is unchanged. On failure the keys stay for the next
    * start (and their ops stay in `pendingStashOps`). Never rejects.
+   *
+   * The same transaction reads `meta['purge.purgedDocs']` and drops each op stamped no later than
+   * its doc's local purge (ruling 16): a dropped op is never stored, broadcast or emitted, does not
+   * raise the HLC, and its key is still compare-and-removed, so it is gone for good.
    */
   async function commitRecoveredStash(found: readonly FoundStash[]): Promise<boolean> {
     try {
       const ops = found.flatMap((f) => f.ops);
+      let kept: readonly StashedOp[] = [];
       let maxAt: HlcTimestamp | null = null;
-      for (const op of ops) {
-        maxAt = maxHlc(maxAt, op.at);
-      }
       if (ops.length > 0) {
         try {
-          await store.tx(
+          const committed = await store.tx(
             ['ops', 'meta'],
             'readwrite',
             async (tx) => {
+              // Computed inside the callback: a retried transaction reads the record again.
+              const watermarks = parsePurgedDocs(
+                await tx.objectStore('meta').get(PURGED_DOCS_META_KEY),
+              );
+              const keep = keepUnpurgedStashOps(ops, watermarks);
+              let keepMaxAt: HlcTimestamp | null = null;
               const opsStore = tx.objectStore('ops');
-              for (const op of ops) {
+              for (const op of keep) {
+                keepMaxAt = maxHlc(keepMaxAt, op.at);
                 await opsStore.add({
                   docId: op.docId,
                   u: op.u,
@@ -436,10 +545,13 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
                   at: op.at,
                 });
               }
-              await raiseMetaHlcInTx(tx, maxAt);
+              await raiseMetaHlcInTx(tx, keepMaxAt);
+              return { keep, keepMaxAt };
             },
             { durability: 'strict' },
           );
+          kept = committed.keep;
+          maxAt = committed.keepMaxAt;
         } catch (err: unknown) {
           const errName =
             typeof err === 'object' && err !== null && 'name' in err
@@ -466,6 +578,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
 
       pendingStashOps.clear();
       if (maxAt !== null) {
+        // Kept ops only (ruling 16).
         hlc.observe(maxAt);
       }
       if (stashStorage !== null) {
@@ -480,11 +593,11 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
         }
       }
 
-      if (!destroyed && ops.length > 0) {
+      if (!destroyed && kept.length > 0) {
         try {
           const updatesByDoc = new Map<DocId, Uint8Array[]>();
           let anyLocal = false;
-          for (const op of ops) {
+          for (const op of kept) {
             anyLocal ||= op.local;
             const list = updatesByDoc.get(op.docId);
             if (list === undefined) {
@@ -522,7 +635,10 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
   if (foundStashes.length > 0) {
     for (const found of foundStashes) {
       for (const op of found.ops) {
-        // New local edits this session must stamp after every stashed op.
+        // New local edits this session must stamp after every stashed op. An op that ruling 16
+        // later drops is stamped no later than its purge, whose transaction raised `meta.hlc` to
+        // at least that stamp; the app's clock starts at or above `meta.hlc` (`loadDevice`), so
+        // observing such an op never moves it.
         hlc.observe(op.at);
         const list = pendingStashOps.get(op.docId);
         if (list === undefined) {

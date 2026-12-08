@@ -105,8 +105,8 @@ export interface RouterHost {
   interceptor(): PointerInterceptor | null;
   /**
    * The page owning a contact that starts at this client point: the page under it, else the nearest one. `draws`: the
-   * contact would draw or claim (a pen or primary mouse button without space-pan), so a page that cannot take it
-   * may tell the user; pans, gesture touches and hover pass `false`.
+   * contact would draw or claim (a pen or primary mouse button without space-pan, or a touch that a gesture hands to
+   * the tool), so a page that cannot take it may tell the user; pans, gesture touches and hover pass `false`.
    */
   ownerAt(clientX: number, clientY: number, draws?: boolean): PageAt | null;
   /** Client point → page pt of `pageId` (valid outside the page too). */
@@ -497,12 +497,20 @@ export function createRouter(options: RouterOptions): Router {
         const c = contacts.get(effect.id);
         if (c?.route !== 'gesture') return;
         gestureContacts.delete(c.id);
-        const tool = host.tool();
-        if (tool === null) {
+        // A promoted touch draws, so it asks for its page with intent (B1b-fix ruling 17): over an
+        // unopened page `ownerAt` tells the user and retries the page, and the touch is refused like
+        // one with no tool.
+        const owner = host.ownerAt(c.startX, c.startY, true);
+        const tool = owner === null ? null : host.tool();
+        if (owner === null || tool === null) {
           c.route = 'ignored';
           tokens.release(c.id);
           return;
         }
+        // The tool works on the owner's page. A down-time pointer of another page (the camera or the
+        // layout moved since the down) is dropped, so the first pointer is rebuilt on the owner's page.
+        if (c.last !== null && c.last.pageId !== owner.pageId) c.last = null;
+        c.pageId = owner.pageId;
         c.route = 'tool';
         c.tool = tool;
         // Keeps the token the gesture contact holds (a second acquire is a no-op).

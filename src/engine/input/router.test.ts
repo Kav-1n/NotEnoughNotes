@@ -1140,3 +1140,84 @@ describe('router: page owner intent (B1b-fix ruling 8)', () => {
     expect(ownerAt).toHaveBeenCalledTimes(1); // the hover asked without an intent
   });
 });
+
+describe('router: a touch handed to the tool asks for its page with intent (B1b-fix ruling 17)', () => {
+  const touch = { pointerId: 11, pointerType: 'touch' as const };
+  /** Hands each touch to the tool on its down, as finger drawing or a long press would later. */
+  const claimOnDown: GestureRecognizer<null> = {
+    initial: () => null,
+    step: (state, input) => ({
+      state,
+      effects: input.kind === 'down' ? [{ kind: 'claimTool', id: input.id }] : [],
+    }),
+  };
+
+  /** Fires one event of the touch at client (`x`, `y`). */
+  function touchAt(type: string, x: number, y: number, t: number): void {
+    firePointer(rig.viewport, type, { ...touch, clientX: x, clientY: y, timeStamp: t });
+  }
+
+  beforeEach(() => {
+    rig = makeRig({ recognizer: claimOnDown });
+  });
+
+  it('over an unopened page raises pageUnavailable once and never reaches the tool', () => {
+    // The engine host's contract: a page that is not open owns nothing, and an ask with intent tells the user.
+    const pageUnavailable = vi.fn<() => void>();
+    const ownerAt = vi.fn((_x: number, _y: number, draws?: boolean): PageAt | null => {
+      if (draws === true) pageUnavailable();
+      return null;
+    });
+    rig.host.ownerAt = ownerAt;
+    touchAt('pointerdown', 120, 340, 0);
+    // The down asks without intent (a gesture touch); the claim asks with it.
+    expect(ownerAt.mock.calls).toEqual([
+      [120, 340, false],
+      [120, 340, true],
+    ]);
+    expect(rig.router.liveTokens).toBe(0);
+    touchAt('pointermove', 160, 380, 10);
+    touchAt('pointerup', 160, 380, 20);
+    expect(pageUnavailable).toHaveBeenCalledTimes(1);
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    expect(rig.spy.move).not.toHaveBeenCalled();
+    expect(rig.spy.up).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+    expect(rig.released).toHaveLength(rig.begin.mock.calls.length);
+  });
+
+  it('over an open page hands the tool the owner page', () => {
+    // The page opens between the down, asked without intent, and the claim, asked with it.
+    const ownerAt = vi.fn((x: number, y: number, draws?: boolean): PageAt | null =>
+      draws === true ? { pageId: 'p-open', at: { x: x / 2, y: y / 2 } } : null,
+    );
+    rig.host.ownerAt = ownerAt;
+    touchAt('pointerdown', 120, 340, 0);
+    expect(ownerAt).toHaveBeenLastCalledWith(120, 340, true);
+    expect(rig.spy.down).toHaveBeenCalledTimes(1);
+    expect(rig.spy.down.mock.calls[0]?.[0]).toMatchObject({
+      pointerId: 11,
+      pointerType: 'touch',
+      pageId: 'p-open',
+      at: { x: 60, y: 170 },
+      client: { x: 120, y: 340 },
+    });
+    touchAt('pointermove', 160, 380, 10);
+    touchAt('pointerup', 160, 380, 20);
+    expect(rig.spy.move.mock.calls[0]?.[0]).toMatchObject({ pageId: 'p-open' });
+    expect(rig.spy.up.mock.calls[0]?.[0]).toMatchObject({ pageId: 'p-open' });
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('drops a down-time pointer of another page, so the tool starts on the owner page', () => {
+    // An interceptor that claims nothing still builds the down-time pointer, on p1; by the claim, p2 owns the point.
+    rig.setInterceptor(() => null);
+    rig.host.ownerAt = (x, y, draws) => ({
+      pageId: draws === true ? 'p2' : 'p1',
+      at: { x: x / 2, y: y / 2 },
+    });
+    touchAt('pointerdown', 120, 340, 0);
+    expect(rig.spy.down).toHaveBeenCalledTimes(1);
+    expect(rig.spy.down.mock.calls[0]?.[0]).toMatchObject({ pageId: 'p2', at: { x: 60, y: 170 } });
+  });
+});

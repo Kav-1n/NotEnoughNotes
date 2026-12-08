@@ -82,7 +82,14 @@ function getScopeForDoc(id: DocId, doc: Y.Doc): Y.Map<unknown>[] {
     return [doc.getMap('pages'), doc.getMap('recordings')];
   }
   if (id === 'lib') {
-    return [doc.getMap('notebooks'), doc.getMap('folders'), doc.getMap('tags')];
+    return [
+      doc.getMap('notebooks'),
+      doc.getMap('folders'),
+      doc.getMap('tags'),
+      // region B9b
+      doc.getMap('smartViews'),
+      // endregion B9b
+    ];
   }
   return [
     doc.getMap('prefs'),
