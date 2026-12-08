@@ -336,3 +336,338 @@ From `docs/notes/B3.md` and the log `~/.local/state/NotEnoughNotes/ci-logs/b3-to
 - **`:7` awaits B1b-fix Stage B.** Re-run B3's WebKit `editor-core.spec.ts` after Stage B merges.
 - **Rulings needed:** the out-of-block edits of issue 9, and the gesture-prefs channel of issue 2.
 - **Bundle headroom:** after B3 the initial chunk has 12.3 KB gz left under its 200 KB budget. The fix in issue 5 should recover most of the 24.2 KB.
+
+## Re-check (2026-12-08)
+
+RE-CHECK: FIX NEEDED
+
+- **Commit re-checked:** `def66bb` on `Kav-1n/b3-tools`. The fix round has seven commits:
+  - `b2fcd41`: merge of integration `b1ce956`
+  - `4659b3a`: code
+  - `02d0753`: tests
+  - `efe38f4`: E2E and the dark preview CSS
+  - `1777b20`: note
+  - `819b8bc`: merge of integration `9d186bd`
+  - `def66bb`: note for CI ticket 68
+
+  Integration has since moved to `b67ecaa` (CP-9). B1b-fix Stage B (`Kav-1n/b1b-fix`, `0348c39`) is still not on it.
+- **Reviewer:** Antigravity claude-opus-5-5; the fixer was gemini-4-neon. Date: 2026-12-08.
+- **Method:**
+  - I read the fix diff, the "Review fixes" section of `docs/notes/B3.md` and every ruling in `docs/task-specs/reviews/B3-fix.md`. Every line reference below is at `def66bb`.
+  - Probes P1–P8 ran against the real modules in a temporary copy of `tools.test.ts` (`src/engine/tools/__probe__b3rc.test.ts`, now deleted).
+  - 39 mutation runs: 36 mutations, one check of a proposed fix, and two re-runs against probe P7.
+    - Each edit was applied on its own and run against the named test files with `--maxWorkers=2`, or through `tsc` or ESLint where stated.
+    - Each edit was then restored with `git restore`.
+  - `npm run build` and `check-bundle` at `1cd6d5e` (the same `src/` as the merged `9d186bd`) and at `def66bb`.
+  - Single-spec Playwright runs on port 5906, with 2 workers under `nice -n 10`. The variant builds ran in a scratch worktree, since removed.
+  - I ran no full CI; the CI section uses the fixer's queued run.
+- **Counts:** blocker 0, major 1, minor 6, nit 5.
+
+**Summary:**
+- **The core fixes hold.**
+  - The adjust is relative (P2, P3).
+  - The gesture prefs are live and engine-private (P8). R2a, R2b, R2c and R2e are red.
+  - The morph is drawn and ends on the committed geometry (P4).
+  - `palette.radial` uses the point (R8 is red).
+  - The "no whole-map write" tests now fail on a whole-map write (M1 and M2 are red).
+  - The author's tests kill 22 of 36 mutations.
+- **Finding 1 (major) is about never losing a stroke.**
+  - The pen's hover `renderOverlay` keeps the overlay canvas at viewport size × DPR for the whole session.
+  - On webkit-landscape, that raises the redo-then-reload loss in `editor-core.spec.ts:7` (B1b-fix ruling 15) from 1 failure in 12 runs to 12 in 15 (p ≈ 0.0003).
+  - Removing either `renderOverlay` or the resize brings it back to the base rate.
+  - The loss itself predates B3, and Stage B should fix it. Even so, B3 should not merge until `:7` passes on both WebKit projects with Stage B.
+  - This corrects my first review. After one run, I wrote that B3 does not widen the window (line 48 above). The hover ring was already in `29c6d52`.
+- **The six minors:**
+  - Ruling 5 is missed: +2.5 KB gz against a 2 KB limit.
+  - Ruling 10's type check cannot fail.
+  - Moving back into the dead zone after an adjust leaves the shape 4.5–5 pt off.
+  - Several E2E tests still check less than `B3.md` asks.
+  - The puck-corner radio groups ignore arrow keys.
+  - The drift test passes even when a move of exactly `snapDriftPt` resets the hold timer.
+- **`shell.spec.ts:29` in ticket 68 is not B3.** Axe sampled the theme transition halfway, and integration already fixes that.
+
+### CI (ticket 68; I ran none)
+
+From `~/.local/state/NotEnoughNotes/ci-logs/b3-tools-20261208-025108.log`, lines 1815-1824 (separator lines left out). The run was on `819b8bc`, which has the same code as `def66bb`.
+
+```
+  [1/9] format:check   PASS     8.62s  Prettier format check
+  [2/9] lint           PASS    43.35s  ESLint (max warnings 0 + boundaries)
+  [3/9] typecheck      PASS    13.60s  TypeScript (4 isolated projects)
+  [4/9] tokens:check   PASS     0.59s  Design tokens & WCAG contrast audit
+  [5/9] test:coverage  PASS   174.58s  Vitest unit tests & coverage thresholds
+         projects: node: 753 ran, 0 skipped · jsdom: 146 ran, 0 skipped
+  [6/9] build          PASS     3.61s  Production build, dist hygiene & bundle budgets
+  [7/9] e2e            FAIL   719.61s  E2E build & Playwright (8 WebKit/Chromium projects)
+  Result: FAILED at stage 7 (e2e) · Total duration: 963.97s
+```
+
+- **Stage 7:** 317 passed, 6 skipped and 3 failed in 11.9 min (log lines 1805-1810). The first review's run also skipped 6.
+- **Failures 1 and 2:** `editor-core.spec.ts:7` "[INK-1][INK-2][HIST-1] commits Pencil ink, undoes, redoes and reloads".
+  - They ran on webkit-landscape (log line 1711) and webkit-portrait (log line 1740).
+  - Both fail at line 27, right after the reload, with "Expected: 1, Received: 0" after the 5 s poll.
+  - That is B1b-fix ruling 15. `B3-fix.md:126-127` exempts it, but B3 makes it much more frequent (finding 1).
+- **Failure 3:** `shell.spec.ts:29` "[APP-1] passes WCAG 2.2 AA axe checks …" on chromium-landscape (log line 1769). Axe reports `color-contrast` on `._pill_1wlxb_93 > span` and on the empty-state primary button.
+  - The trace measures `#3d3c43` on `#b098e9`: 4.42:1 at 10.5 pt.
+  - On every channel, both colours sit about 84 % of the way from the light pair (`#ffffff` on `#7151b8`) to the dark pair (`#191820` on `#bca5f2`). So axe ran mid-transition.
+  - B3 does not touch these elements. `shell.spec.ts` ×3 on chromium-landscape passed 18/18 at `def66bb` and 18/18 at `1cd6d5e`. `:29` alone ×3 at `def66bb` passed 3/3.
+  - Integration fixes it. `66a293d` (B9-fix2 ruling 9) and `6d726dd` (B9-fix3), merged as `d063374`, make `expectNoAxeViolations` call `settleTransitions` first (`e2e/support/axe.ts`).
+  - The brief's `673787e` is B9's docs commit, not this fix.
+- **Stages 8–9:** the fixer ran `npm run ci -- --from 8` directly, and both passed (note lines 129-131).
+  - `B3-fix.md:127-128` allows that only when the `editor-core` failures are the only ones, and `shell:29` was a third.
+  - It makes no difference here: B3 changes neither `package.json` nor `package-lock.json`.
+
+### E2E isolation runs (`editor-core.spec.ts:7`, webkit-landscape, `--repeat-each`)
+
+`editor-core.spec.ts` and its helpers are identical at `1cd6d5e` and `def66bb`. Each E variant makes one change to `def66bb`. Every failure is at line 27, after the reload, as in CI.
+
+| Run | Code | `:7` failed |
+|---|---|---|
+| HEAD | `def66bb` | 12 of 15 (2/3, 4/6, 6/6) |
+| INT | `1cd6d5e` | 1 of 12 (0/6, 1/6); a traced run 0/2 |
+| E1 | HEAD without B3's UI overlay slots (`installs.ts`) | 6/6 |
+| E2 | HEAD with B1b's built-in ballpoint instead of B3's | 1/6 |
+| E3 | HEAD, pen without `onHover`, `renderOverlay` and `hoverRadiusPt` | 0/6 |
+| E4a | HEAD, pen without `renderOverlay` only | 0/6 |
+| E5 | HEAD, pen unchanged, resize removed from `overlay.ts` | 1/6 |
+
+- **Significance (one-sided Fisher exact test):** HEAD against INT gives p = 0.00028. E1 against E3, and E1 against E4a, each give p ≈ 0.001.
+- **Reading:** the trigger is the canvas size, not the drawing and not the React overlay. With `renderOverlay` kept but the resize removed (E5), the rate is back at the base rate. The chain is:
+  1. B3's pen is active on load.
+  2. `engine.ts:571` requests an overlay frame on tool activation.
+  3. `overlay.ts:48-52` sizes the canvas because the tool has a `renderOverlay`.
+
+  How that changes WebKit's reload is not proven. Memory pressure and `pagehide` timing are guesses.
+- **Corroboration:** B9b's note (`ba53b95`) shows the loss without B3. Its CI failed `:7` on webkit-portrait only, and one solo run failed `:7` once on webkit-portrait.
+
+### Bundle (`npm run build`, `check-bundle`)
+
+| Metric | `1cd6d5e` | `def66bb` |
+|---|---|---|
+| Initial JS, gz | 182.8 KB | 185.3 KB (+2.5) |
+| `index` chunk, raw / gz | 559.32 kB / 172.45 KB | 567.77 kB / 174.97 KB |
+| Editor chunk per `check-bundle`, gz | 50.4 KB | 72.3 KB |
+| `editor` chunk, raw / gz | 152.55 kB / 52.18 KB | 227.13 kB / 74.84 KB |
+| Precache | 4.62 MB | 4.70 MB |
+
+- The ink barrel has left the initial chunk, and 21.7 KB gz came back. `#1D5EC4`, `taperStart`, `pressureMode` and `push after finish` now appear only in `editor-*.js`.
+- `#191820FF` (the default pen colour) and `chevron-up` appear in both chunks.
+- +2.5 KB is over ruling 5's 2 KB limit (finding 4).
+- The note splits it into B3's `en.ts` strings, the validator and the icon (note line 48). That is plausible, but it was not measured.
+- My `def66bb` numbers match the note's, which were taken at `efe38f4`.
+
+### Probes (temporary file, deleted)
+
+| # | Property | Probe | Result |
+|---|---|---|---|
+| P1 | Back into the dead zone after an adjust (ruling 1) | Ballpoint rectangle 140×90 at (220, 200), closed mid-right edge; hold; drag out to +20 pt and back | 1 pt steps ending at +0.3: `[222.5,200,145,90,0]`. 0.5 pt steps ending at 0: `[222.25,200,144.5,90,0]`. The snapped width was 140. **DEFECT** (finding 2) |
+| P2 | Corner drag (ruling 1) | Rectangle closed at the top-right corner, drag (+20, −20); circle r60 closed at −45°, same drag | Rectangle: right 290 → 310, top 155 → 135, left 150 and bottom 245 kept. Circle box: right 260.03 → 280.03, top 139.96 → 119.96, left and bottom kept. OK |
+| P3 | Edge drag applies only the normal (ruling 1) | Mid-edge drag (+20, +15) | `[220,200,140,90,0]` → `[230,200,160,90,0]`. OK |
+| P4 | The morph ends on the committed shape (ruling 7) | Pen rectangle and highlighter line, `reducedMotion: false` | 8 frames after the snap frame. The last wet bounding box equals the committed one (pen 149.2, 154.2, 141.6×91.6; highlighter 20, 91.84, 160×16.32). OK |
+| P5 | `tools.state` debounce (nit 17) | Change a width, read the device store | Unset at 149 ms, the new value (4.5) at 150 ms. OK |
+| P6 | Morph pressure (ruling 7) | Fountain, pressure 0.15 → 0.95 | Outline height 1.58 at p = 0 and 1.41 from p = 0.01. Pressure takes the target's values from the first frame (`drawHold.ts:169`, `:191`); only positions blend. Fine for feel, but the note says "linear blend" (nit 12) |
+| P7 | A move of exactly the drift keeps the timer (ruling 6) | Advance `delay − 50` ms, move exactly `snapDriftPt`, advance 60 ms | 1 gesture. OK. Red under R6a and R6d |
+| P8 | The highlighter reads the live delay (ruling 2) | `snap.delayMs` 300 through prefs | 0 gestures at 299 ms, 1 at 300 ms. OK |
+
+### Mutations (39 runs)
+
+"Red" names the first failing line; "green" means every test still passed.
+
+| Ruling | Red (killed) | Green (survived) |
+|---|---|---|
+| 1 (`tools.test.ts`) | R1a adjust off (`:1113`); R1b no dead zone (`:1084`); R1g polygon scale fixed at 1 (`:1137`); R1i edge drag translates instead of anchoring (`:1122`) | R1e corner branch off; R1f a vertical-edge drag also applies dy; R1h `snapDist < 1` guard removed (an edge case, expected) |
+| 2 (`engineIntegration.test.ts`, `tools.test.ts`) | R2a `readGesturePrefs` always returns `DEFAULT_GESTURES`, R2b no bind, R2c no live refresh: each red at EI `:309` and the `tools.test.ts:458` test; R2e pen ignores `snap.enabled` (EI `:325`) | R2d highlighter reads unbound prefs (54 tests; P8 covers it) |
+| 4 (`toolsUi.test.tsx`) | M1 Settings whole-map write (`:251`); M2 overlay whole-map write (`:799`) | — |
+| 5 | R5b `DEFAULT_PEN_COLOR` off by one (`prefs.test.ts:149`) | R5a runtime `PEN_PALETTE` import in `toolsState.ts`: ESLint exit 0, 11/11 tests; only the stage-6 budget would catch it (not built) |
+| 6 (`tools.test.ts`) | R6b angle tolerance ×1.5 (`:1212`); R6c confirm at `>= 20` (the `:1258` test) | R6a drift reset at `>=`; R6d drift halved (both red against P7) |
+| 7 (`tools.test.ts`) | R7a target at any progress (`:1334`); R7a2 raw until progress 1 (`:1336`); R7c2 blend by progress² (`:1336`); R7b ticks stop after one frame (`:1361`); R7b1 ticks never stop (`:1363`, 15 frames at p = 1); R7b2 reduced motion ignored (`:1366`, 8 ticks) | R7c no start or direction alignment; R7d pen `onAdjust` draws no wet ink; R7e the same for the highlighter |
+| 8 (`toolsUi.test.tsx`) | R8 pre-fix radial point rule (`:696`) | — |
+| 10 (`tsc`) | R10b, a check of the fix and not a mutation: R10a plus the const in finding 3 gives `tsc` exit 2, TS2322 at `toolsState.ts(20,14)` | R10a `'fineliner'` dropped from `PEN_TOOL_IDS`: `tsc` exit 0 |
+| 13 (`tools.test.ts`, persistence tests) | n13b enabled rule ignores the hook (`:1285`); n17 destroy does not flush (`:1381`) | n13a inner guard flipped (expected: the enabled rule stops it first); n17b debounce 150 000 ms (7 persistence test files); n18 `canSnap` always true |
+
+Tally: 22 of 36 mutations are killed. Of the 14 survivors:
+- R1h and n13a are expected.
+- R10a is finding 3.
+- R6a and R6d are finding 7.
+- The other nine are nit 8.
+
+### Rulings 1–14
+
+| # | Evidence at `def66bb` | Tests, mutations, probes | Verdict |
+|---|---|---|---|
+| 1 | [drawHold.ts:492-513](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/drawHold.ts#L492-L513): dead zone `:495-499`, adjust, morph cancel. Box adjust in the local frame at `:214` (corner at `:248`); polygon scale in `adjustFit` at `:295` (`snapDist < 1` at `:368`) | `tools.test.ts:1030` covers four shapes, 0.3 pt and pressure-only moves, 20 pt drags, and undo 1 and 2. Note line 89 shows it red on `29c6d52`. R1a, b, g and i red; P2 and P3 OK | **Met, except finding 2** (P1) |
+| 2 | `gesturePrefs.ts:1-21`, not re-exported. Bound at `settings.ts:296`; read at `pen.ts:204`, `:226-227` and `highlighter.ts:130`. Snap members gone from `ToolSettingsApi`; no snap `?? true` or `?? 450` left in `pen.ts` or `highlighter.ts` | `engineIntegration.test.ts:298`; `tools.test.ts:1152` compares with `DEFAULT_GESTURES`. R2a, b, c and e red; R2d green; P8 OK | **Met.** The note's pre-fix account is wrong (nit 12) |
+| 3 | `e2e/b3-ink.spec.ts`, `b3-shapes.spec.ts` and `b3-toolbar.spec.ts` added; `b3-tools.spec.ts` retitled | All passed in ticket 68 | **Partly** (finding 5) |
+| 4 | Spy tests for Settings and for the overlay in `toolsUi.test.tsx`. E1 is point by point plus a snapped case (`tools.test.ts:808`, `:832`); E2 is at `engineIntegration.test.ts:331-385` | M1 red at `:251`, M2 red at `:799` | **Met** (E2 is loose, nit 8) |
+| 5 | `toolsState.ts` (type-only imports at `:8-9`), imported by `keys.ts` | Bundle table: +2.5 KB gz | **Not met** (finding 4) |
+| 6 | Tests at `tools.test.ts:458` (thresholds), `:1157` (drift), `:1175` (highlighter lock), `:1215` (eraser) and `:1258` (`page.clear`), plus the UI tests | R6b and R6c red; R6a and R6d green | **Mostly** (findings 7 and 9) |
+| 7 | `resampleByArcLength` (`drawHold.ts:70`), `morphStroke` (`:120-208`); ticks stop at 1; reduced motion draws once | `tools.test.ts:1308`; six of nine mutations red; P4 OK | **Met** (R7c, d and e survive, nit 8) |
+| 8 | `ToolsOverlay.tsx:472-479` uses `ctx.point ?? centre` for every source | `toolsUi.test.tsx:686` (`source: 'menu'` with a point); R8 red at `:696` | **Met** |
+| 9 | Listed at note lines 18-24 | — | **Met**, but two edits are listed under it without a ruling (nit 11) |
+| 10 | Types are defined once, in the B3 region of `types.ts`. `PEN_TOOL_IDS … satisfies` at `toolsState.ts:11-17`; the check at `:19-20` | R10a: `tsc` passes | **Partly** (finding 3) |
+| 11 | Note lines 50-54: method, fountain p95 2.4 ms, highlighter p95 0.8 ms, marked "Chromium on the server, not an iPad number" | — | **Met** |
+| 12 | `ToolsUi.module.css:222-225` | — | **Met** |
+| 13 | See "Verified correct" | n13b and n17 red; n17b and n18 green | **Mostly:** nit 15 not done (nit 9); nit 27 partly done (finding 6) |
+| 14 | "Review fixes" section and ruling map (note lines 63-86); `moreOpen` recorded as an accepted deviation (line 57) | — | **Partly** (nit 12) |
+
+### Findings
+
+#### 1. [major] B3's hover overlay makes the WebKit redo-then-reload loss far more frequent
+- **Where:**
+  - [overlay.ts:48-52](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/overlay/overlay.ts#L48-L52) sizes the canvas to the viewport × DPR whenever the active tool has a `renderOverlay`.
+  - B3's pen has one at [pen.ts:304-312](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/pen.ts#L304-L312).
+  - [engine.ts:571](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/core/engine.ts#L571) requests an overlay frame on every tool activation.
+- **What is wrong:**
+  - With B3's pen active, the overlay canvas stays full size for the whole session.
+  - `editor-core.spec.ts:7` then loses the redone stroke on reload in 12 of 15 webkit-landscape runs, instead of 1 of 12.
+  - The loss is B1b-fix ruling 15 ([B1b-fix.md:161-192](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/docs/task-specs/reviews/B1b-fix.md#L161-L192)), but B3 makes it the common case.
+  - The full-size canvas also costs about 16 MB on an 11-inch iPad and about 22 MB on a 13-inch one, kept even when nothing is drawn (unverified on a device).
+- **Evidence:** the isolation table above. The exemption at `B3-fix.md:126-127` predates this evidence, and the fixer followed it correctly.
+- **Fix:**
+  1. Bring Stage B and B3 together, by merging Stage B into B3 or merging B3 after Stage B. Then run `editor-core.spec.ts:7 --repeat-each=10` on webkit-landscape and webkit-portrait, and keep the test strict.
+  2. Do not keep a sized canvas when nothing is drawn. Either let `renderOverlay` report whether it drew, so that `flush` can shrink the canvas to 0×0 when nothing was drawn, or draw the hover ring with a small positioned element. `overlay.ts` is B1b's file, so the coordinator assigns this change.
+  3. If Stage B alone gives 10/10 on both projects, fix 2 drops to minor (memory only).
+
+#### 2. [minor] Moving back into the dead zone after an adjust leaves the shape off by the last move
+- **Where:** [drawHold.ts:495-499](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/drawHold.ts#L495-L499).
+- **What is wrong:**
+  - The dead-zone check runs on every move, not only before the first adjust.
+  - Once the pointer has left the zone and comes back, moves inside the zone are ignored, so the shape keeps the last adjust made outside it.
+  - In P1, a rectangle dragged out and back ended 5 pt and 4.5 pt wider than snapped.
+  - Ruling 1 says moves within the drift "leave the fit exactly as snapped".
+- **Fix:** choose one of these, then add an out-and-back test that expects the snapped parameters within 0.01.
+  - Latch: once the pointer has left the zone, keep applying the delta, so returning to the snap point gives the snapped fit with no jump. This needs the coordinator's OK.
+  - Reset: inside the zone, go back to `snapFit` and call `onAdjust`. This is the literal ruling, with a jump of up to the drift.
+
+#### 3. [minor] Ruling 10's compile-time check cannot fail
+- **Where:** [toolsState.ts:19-20](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/toolsState.ts#L19-L20).
+- **What is wrong:** `AssertEqual` gives `never` on a mismatch, and an unused type alias that resolves to `never` is not an error. R10a (drop `'fineliner'` from `PEN_TOOL_IDS`) passes `tsc`.
+- **Fix:** `export const _penToolIdsCheck: AssertEqual<(typeof PEN_TOOL_IDS)[number], PenToolId> = true;`. With this line, R10b shows `tsc` failing with TS2322.
+
+#### 4. [minor] Ruling 5 is missed: the initial chunk is 2.5 KB gz over the base, against a 2 KB limit
+- **Where:**
+  - Note lines 45 and 139 say PASS, but that refers to the 200 KB budget, not to ruling 5's limit ([B3-fix.md:55-59](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/docs/task-specs/reviews/B3-fix.md#L55-L59)).
+- **What is wrong:** the initial chunk is 185.3 KB against 182.8 KB at the merged base. The main fix worked: the ink barrel is gone from the initial chunk, and 21.7 KB came back.
+- **Fix:**
+  1. Measure the split: build once with B3's `en.ts` region emptied, and once with `keys.ts` not importing `toolsState.ts`.
+  2. Move what can move, for example a cheap shape check in `keys.ts` with the full parse in the editor chunk, or ask the coordinator for a waiver.
+  3. After merging `b67ecaa`, re-measure against that base (B9b adds to `en.ts`).
+  4. Correct the note either way.
+
+#### 5. [minor] The E2E tests still check less than [B3.md:320-330](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/docs/task-specs/B3.md#L320-L330) and ruling 3 ask
+- **SHP-1** (`b3-shapes.spec.ts:105`): the adjusts at `:143` and `:164` are never checked, so the collapse from the first review's issue 1 would still pass.
+- **TOOL-1** (`b3-toolbar.spec.ts:53`):
+  - The toolbar is never docked by drag.
+  - The 20 pt bands are not checked; only the 72×44 zone is, at `:76-82`.
+  - No seeded order or hidden set is checked.
+- **TOOL-2** (`:106`):
+  - Presets are not edited through the pen popover or the item menus, and the order is not checked.
+  - The puck corner is clicked at `:181`, but it is never checked or dragged.
+- **TOOL-3** (`:198`): the radial is not opened by long press, so the clamp at the pointer is untested.
+- **INK-1** (`b3-ink.spec.ts:75`): `toBeGreaterThanOrEqual` at `:125` passes when the widths are equal, and there is no pressure-0 caption check.
+- **INK-3** (`:199`): no lock check. It uses `?? 450` at `:224`, and so does `b3-shapes.spec.ts:30`.
+- **INK-5** (`:348`): no size check.
+- **Layout** (`b3-toolbar.spec.ts:299`): only widths 744 and 834 (`:304`) and 375 (`:318`). `B3.md` lists 320, 507, 744, 834, 1024 and 1366 in both orientations.
+- **`@layout` tag:** `b3-tools.spec.ts:145` mixes non-layout checks into an `@layout` test, which ruling 3 rules out.
+- **Dark axe** at `b3-tools.spec.ts:165-166` runs right after `emulateMedia`. Until integration's `settleTransitions` is merged, it can race the same way `shell:29` did.
+- **Fix:**
+  - Add the missing assertions.
+  - Open the radial by long press near an edge.
+  - Read the pref value instead of using `?? 450`.
+  - Split the test at `b3-tools.spec.ts:145`.
+  - Merge `b67ecaa`.
+
+#### 6. [minor] The puck-corner radio groups ignore arrow keys
+- **Where:** [DockPopover.tsx:67-94](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/tools/ui/DockPopover.tsx#L67-L94) and [settings/index.tsx:258-285](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/tools/settings/index.tsx#L258-L285).
+- **What is wrong:**
+  - Both use `role="radiogroup"` with `role="radio"` buttons, but they have no roving `tabIndex` and no `onKeyDown`. Each corner is its own Tab stop, and arrow keys do nothing.
+  - Tab and Space still reach every corner, so this is not a WCAG 2.1.1 failure. It does break the APG radio-group pattern that screen-reader and keyboard users expect.
+  - `SegmentedControl` already does this (`src/ui/primitives/SegmentedControl.tsx:39-42`, `:78`, `:88`), and `DockPopover.tsx:52` uses it.
+- **Test gaps (nit 27):**
+  - The test at `toolsUi.test.tsx:450-477` checks only roles and count, not the 44 pt targets.
+  - It sets `window.innerWidth` at `:451` (and again at `:687`) without restoring it in the `afterEach` at `:47`.
+- **Fix:**
+  - Use `SegmentedControl`, with icons and accessible names if five segments crowd at 320 pt, or add roving tabindex and arrow keys.
+  - Restore `innerWidth` after the test.
+  - Check the target size in the `@layout` E2E.
+
+#### 7. [minor] The drift test cannot fail on a wrong comparison or a halved drift
+- **Where:** [tools.test.ts:1157-1173](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/tools.test.ts#L1157-L1173).
+- **What is wrong:**
+  - The test moves exactly the drift before advancing the clock at all, so a move that resets the hold timer still snaps after `delay + 20`.
+  - R6a (reset at `>=`) and R6d (half the drift) stay green, and both fail against P7.
+  - The title says "above resets", but that is never asserted.
+- **Fix:** write it like P7: advance `delay − 50`, move exactly the drift, advance 60 and expect a snap. Add a `drift + 0.01` case that expects no snap.
+
+#### 8. [nit] Mutation survivors and untested paths
+- **Ruling 1:** R1e (corner branch) and R1f (edge normal) survive; P2 and P3 show the code is right. The check at `tools.test.ts:1137` is loose (`newDist > baseDist + 5`).
+- **Ruling 2:** R2d (highlighter) survives; P8 covers it.
+- **Ruling 7:** R7c (alignment) and R7d and R7e (wet ink drawn on adjust) survive.
+- **Nits 17 and 18:** n17b (debounce 150 000 ms) and n18 (`canSnap` always true) survive. The `pagehide`, hidden and popover-close flushes are untested.
+- **E2:** the test at `engineIntegration.test.ts:331-385` counts `clearRect` calls on one recorder shared by every canvas (`:146-149`). So it does not prove the wet layer ends empty.
+- **R5a:** an ESLint `no-restricted-imports` rule on `toolsState.ts` would catch a runtime import of `@/ink` before the bundle stage does.
+
+#### 9. [nit] Nit 15 not done, and a literal 20
+- **Nit 15:**
+  - `pen.ts:205-207`, `:222` and `:229` still cast `ctx.settings` and `ctx` to `Partial<…>` and check members that always exist.
+  - `EditorScreen.tsx:98` still tests `typeof current.engine.subscribe === 'function'`.
+  - The note's row for ruling 13 (line 85) leaves nit 15 out.
+- **Literal 20:** `src/engine/tools/index.ts:244` and `:452`, and the test at `tools.test.ts:1258`, use a literal 20 for the `page.clear` threshold. Ruling 6 asks for "the named constant, never a literal".
+
+#### 10. [nit] Two `// src:` comments cite sources that do not say that
+- `hover.ts:11` cites "ADR-0006 §4 (hover preview visual geometry & contrast rings)", but ADR-0006 §4 only names the hover preview.
+- `ToolsOverlay.tsx:30` cites `03-tool-options.md` §2.1 for a 12 pt pipette tolerance, but §2.1 only mentions the pipette.
+- **Fix:** say "B3 choice", or add the values to the design docs.
+
+#### 11. [nit] Two edits are listed under ruling 9 without a ruling
+- `src/engine/core/engine.test.ts` (+15 lines) and `src/harness/engine.ts` (+17 lines) add the now-required B3 `EngineStrings` members (note line 23).
+- They follow from nit 14, but ruling 9 does not list them, and the first is under `src/engine/core/**`.
+- The coordinator should accept them explicitly.
+
+#### 12. [nit] Note corrections
+- **Line 90:**
+  - At `29c6d52`, `engine.ts:887` swapped in `tools.settings` and `settings.ts:238-239` had `snapEnabled`/`snapDelayMs`, so the live prefs did reach the pens.
+  - "Probe P4" is my `page.clear` probe. The live-prefs probe was P5 (line 58), and it passed.
+  - No failing run of ruling 2's tests on `29c6d52` is shown.
+- **Line 79:** "linear blend" is true for positions only; pressure is not blended (P6).
+- **Lines 125 and 142:** "all 8 Playwright projects" is wrong (`playwright.config.ts:57-132`).
+  - Untagged tests run on the three default projects.
+  - `@layout` tests run on those three and on the four layout projects.
+  - No B3 test runs on `chromium-desktop`.
+- **Line 140:** 320–1366 pt is not covered (finding 5).
+- **Line 48:** "solely" is unmeasured (see Bundle).
+- **Stages 8–9:** they were run directly despite a third failure (see CI).
+
+### Verified correct
+
+- **Rulings:** 2, 4, 7, 8, 11 and 12, and the core of ruling 1.
+  - P2 and P3 pass.
+  - The four shapes keep exact parameters on 0.3 pt and pressure-only moves.
+  - Undo 1 restores the raw stroke, and undo 2 removes it.
+- **The morph:**
+  - Positions follow the arc-length resample.
+  - The last frame equals the committed shape (P4).
+  - Reduced motion draws once with no ticks.
+  - The commit path is unchanged.
+- **Nits:** 13, 14, 16, 17 (P5: 150 ms debounce; destroy flushes), 18, 21, 22, 23, 25, 26, and the CSS for 27 (44 pt minimum at `ToolsUi.module.css:321-323`).
+- **Other:** the guarded `runtimes.delete` (`index.ts:502-503`) and `.dangerBtn:disabled` (`ToolsUi.module.css:222-225`).
+- **Trial merge:** `git merge-tree --write-tree def66bb b67ecaa` reports no conflicts.
+
+### Unverified
+
+- Real iPad and Apple Pencil behaviour: hover, Safari timing and the canvas memory figures.
+- The WebKit mechanism behind finding 1. It is inferred from the variants, not traced.
+- WebKit-portrait isolation runs (not run). B9b shows a non-zero portrait rate without B3.
+- The per-module split of the +2.5 KB.
+- R5a's effect on the bundle (not built).
+- Machine load during the runs. The samples are small: 6 to 15 runs per variant.
+
+### For the coordinator
+
+- Bring Stage B and B3 together, by merging Stage B into B3 or merging B3 after Stage B. Then run `editor-core.spec.ts:7 --repeat-each=10` on both WebKit projects before B3 merges.
+- Decide who changes `overlay.ts` (B1b's file) for fix 2 of finding 1.
+- B3 should merge integration `b67ecaa` (the trial merge is clean). That brings in `settleTransitions` and the B9-fix2 and B9-fix3 `Popover.tsx` changes (`d063374`). Then re-run B3's popover E2E.
+- Accept or reject the two unlisted edits in nit 11. One of them is under `src/engine/core/**`.
+- Rule on ruling 5: a fix or a waiver.
+- Choose latch or reset for finding 2.
+- The decision at `B3-fix.md:110-111` held: B9-fix2 and B9-fix3 landed on integration with `d063374` at 04:06, after the 02:51 CI.
