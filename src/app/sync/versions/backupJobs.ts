@@ -6,6 +6,7 @@ import {
   writeNenBackup,
   type BackupProgress,
 } from '@/features/export';
+import { announce } from '@/ui/a11y';
 import { openNotebook } from './navigate';
 import {
   backupJob,
@@ -15,11 +16,13 @@ import {
   versionsRuntime,
   type BackupJob,
 } from './state';
+import { versionsText } from './strings';
 
 /**
  * The one library backup job at a time (B11v Deliverable 3): export to a `.nenbackup` file, or import a `.nenbackup`
  * or `.nen` file. Both report progress through `backupJob`, keep the app from reloading for an update (the writer and
- * the importer register an idle blocker), can be cancelled, and end with one toast. Never rejects.
+ * the importer register an idle blocker), can be cancelled, and end with one toast. Never rejects. A start and an
+ * export cancel (which shows no toast) are announced to the polite live region.
  *
  * - `card`: started from the Settings card, which shows the progress itself.
  * - `sheet`: started from the sync popover's footer or the Library "+" menu; the backup sheet opens to show the
@@ -81,6 +84,10 @@ function begin(kind: BackupJob['kind'], origin: BackupOrigin): RunningJob | null
   if (origin === 'sheet') {
     openBackupSheet();
   }
+  // The progress bar does not speak: say the job started (the end toast is announced as it shows).
+  announce(
+    versionsText(kind === 'export' ? 'settings.backupExporting' : 'settings.backupImporting'),
+  );
   return {
     signal: controller.signal,
     onProgress: (progress) => {
@@ -142,7 +149,8 @@ export async function runExport(origin: BackupOrigin): Promise<void> {
     });
   } catch (error) {
     if (isAbortError(error)) {
-      // Cancelled on request: nothing was saved, and the user knows why.
+      // Cancelled on request: nothing was saved. No toast, but a screen reader hears it.
+      announce(versionsText('settings.backupExportCancelled'));
     } else if (isBackupExportError(error)) {
       if (error.code === 'tooLarge') {
         showToast({ key: 'settings.backupTooLarge', tone: 'warning' });

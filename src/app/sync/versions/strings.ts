@@ -49,6 +49,8 @@ export const versionsStrings = {
   'settings.backupExporting': 'Exporting the library backup…',
   // src: coordinator (B11v D3)
   'settings.backupImporting': 'Importing…',
+  // src: B11v fix round 1 (review issue 4: the live region hears an export cancel, which shows no toast)
+  'settings.backupExportCancelled': 'Export cancelled. Nothing was saved.',
 } as const;
 
 registerStrings(versionsStrings);
