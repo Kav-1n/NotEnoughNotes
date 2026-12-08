@@ -6,7 +6,8 @@
   cherry-picks integration `d6c083e` (20 s Vitest timeouts) and `7b978c6` merges integration at `9d186bd` (node Vitest
   `isolate: true`), with no conflict. The final commit hash is in the `worker_done` message.
 - **Review fixes (B1p-fix, 2026-12-08):** `cce3c8b` merges integration `6b14abe`; the fixes for the review `e8a1f37`
-  of `308da71` follow it. §19 maps each ruling to its commits and tests and gives the hang proof and full CI #3.
+  of `308da71` follow it, and `e8b83af` merges integration `0d6154a` before the last CI. §19 maps each ruling to its
+  commits and tests and gives the hang proof and full CIs #3 and #4.
 
 ## 1. Outcome
 
@@ -680,7 +681,9 @@ whole pencil stroke a mean of 49.5 ms.
   - Bench: §13.
   - CI: green. The second full CI, at `308da71` after the merge of integration `9d186bd`, passed all 9 stages in
     881.54 s, with 886 unit tests and 264 E2E tests (§15). The first, at `9532940`, failed on one B1a property's
-    timeout (§16). Full CI #3, after the review fixes: §19.
+    timeout (§16).
+  - After the review fixes, neither full CI passed. Both #3 and #4 failed only at stage 7, on WebKit tests outside
+    `src/ink`: #3 on the two that integration has since fixed, #4 on three timing tests under load (§19).
   - `git diff 638f693 -- package.json package-lock.json` is empty.
   - Production files in `src/ink` import only `src/ink` and `src/lib/pure`. A check of every import path in
     `git ls-files 'src/ink/**/*.ts'` (tests excluded) found nothing else.
@@ -705,7 +708,8 @@ workers.
 | `npx vitest bench --run src/test/ink/ink.bench.ts` | 2 projects, 14 benches passed, 137.72 s (§13) |
 | Full CI #1, one line: `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5886 -r "$PWD" -c 'timeout 2700 npm run ci'` (ticket 55; its slot started 02:18:48 UTC at `9532940`) | **FAILED at stage 5**, 406.28 s. Stages 1–4 passed: format 12.66 s, lint 65.65 s, typecheck 19.62 s, tokens 1.11 s. Stage 5 (307.24 s): 85 files, 824 of 825 tests passed; B1a's arbitrary-strokes property in `outline.test.ts` hit the 20 s timeout. Cause and fix: §16 (`3003661`, `142270c`) |
 | Full CI #2, the same line (ticket 67, at `308da71`, after the merge `7b978c6` of integration `9d186bd`; its slot started 03:18:53 UTC) | **ALL 9 STAGES PASSED**, 881.54 s: format 13.38 s, lint 53.71 s, typecheck 19.20 s, tokens 0.91 s, test:coverage 231.41 s, build 4.32 s, e2e 554.29 s, check:deps 2.18 s, audit 2.14 s (0 production vulnerabilities). Unit: 90 files, 886 tests passed (node 752, jsdom 134); the arbitrary-strokes property took 8,287 ms. E2E: 264 passed, 6 skipped (3 in each of webkit-landscape and webkit-portrait, the same skips as in other branches' CIs that day). Coverage, statements / branches / functions / lines: `ink` 98.56 / 81.22 / 100 / 98.86 (other branches' CIs that day, whose `ink` is integration's: 98.34 / 81.38 / 100 / 98.78); `ink/codec` 99.64 / 90.76 / 100 / 99.57; `ink/shapes` 97.42 / 86.76 / 100 / 97.51; `pencil.ts` 99.66 / 76.25 / 100 / 99.65. `outline.ts` lines fell from 100 to 97.77 %. Of its two uncovered lines, 232 is the `!canRender` return of `outlineStroke`, which no valid stroke reaches (§16, D3), and 78 is the empty-body return of `pencilOutline`, which a pencil builder reaches through `current()` or `peek()` before its first sample, a case the builder test checks for tool 1 only (§17). `pencil.ts` line 330 is the early return of `reserveGrain`, which its one caller, the core growing its planes, never takes |
-| Full CI #3, the same line (B1p-fix, ticket 83, at `bf9a094`) | §19 |
+| Full CI #3, the same line (B1p-fix, ticket 83, queued at `bf9a094`, run on `8b4b571`) | **FAILED at stage 7** (e2e) on two known WebKit tests that integration has since fixed; stages 1–6 passed (§19) |
+| Full CI #4, the same line (B1p-fix, ticket 89, at the merge `e8b83af` of integration `0d6154a`) | **FAILED at stage 7** (e2e), 2021.67 s, on three webkit-landscape tests outside `src/ink`: a 5 s poll that ran out while the editor reopened, a click on a banner button that kept being detached, and a 300 ms budget. Stages 1–6 passed (§19) |
 
 **Tail of full CI #2** (`npm run ci` at `308da71`, colour codes removed):
 
@@ -875,7 +879,7 @@ re-frozen goldens and no version bump.
 - **One reachable line untested (resolved by nit 4, §19).** No test asked a pencil builder for `current()` or
   `peek()` before its first sample, which runs `outline.ts` line 78 (the empty-body return of `pencilOutline`).
   CI #2's coverage report showed it after the gate. `1fd762d` adds the two assertions to the builder test 'peek with
-  nothing stored or an empty prediction …'.
+  nothing stored or an empty prediction …', and CI #3's coverage report shows line 78 covered.
 
 **Follow-ups:**
 - **B3x.** The pixel check inside a grain hole (§11); tile cost with `pencilShadingFixture()`; the tape colour from
@@ -901,7 +905,12 @@ The review `docs/notes/B1p-review.md` (`e8a1f37`, by gemini-4-carbon, of the cod
   a checkpoint). That change (56 files) touches nothing in `src/ink`, `src/test/ink`, `vitest.config.ts`,
   `vite.config.ts`, `scripts/`, the package files or the TypeScript, ESLint, Playwright and Prettier configs, so I
   did not merge again before full CI #3.
-- **Paths.** The fixes change 10 files under `src/ink` (+374 / −33 against `cce3c8b`), plus this note.
+  - After CI #3, integration reached `0d6154a`, which merges B1b-fix Stage B (`66ef1c6`) with the fixes for CI #3's
+    two WebKit failures. `e8b83af` merges it, with no conflict, before full CI #4. From `6b14abe` to `0d6154a`
+    integration changes nothing in `src/ink`, `src/test/ink`, `src/lib` or those configs.
+  - Integration has since moved to `4a29b29` (`2655ddc`, `dd33b21`, `4a29b29`), which changes only `AGENTS.md`,
+    `docs/STATUS.md`, `docs/TASKS.md` and the G1-fix spec. Its code is still `0d6154a`'s, so I did not merge again.
+- **Paths.** The fixes change 10 files under `src/ink` (+419 / −33 from `cce3c8b` to `a03a16a`), plus this note.
   `scribble.ts`, `src/test/ink`, `package.json`, `package-lock.json` and every file outside `src/ink` are unchanged.
   No existing assertion changed: the fixes add cases and assertions, and the two lists of exported names gain
   `PENCIL_GRAIN_MAX_WIDTH_PT`.
@@ -911,7 +920,7 @@ The review `docs/notes/B1p-review.md` (`e8a1f37`, by gemini-4-carbon, of the cod
 
 | Ruling | Fix | Commits | Tests |
 |---|---|---|---|
-| 1, major: every record `decodeStroke` accepts outlines in bounded time | No grain past `PENCIL_GRAIN_MAX_WIDTH_PT` (2²⁰ pt); guards on the lattice loops of `decideSegment` and `dotGrain`; skipped columns count against a bound | `0a4e80e`; `386563d` (a far-corner case); `bf9a094` (a README figure) | `pencil.test.ts`: 'hostile records give finite outlines with a bounded hole count' (extended); 'lattice loops that cannot finish within the budget spend it at once, without walking' (new); 'the grain reaches the end of long, dense shading; only hostile records reach its bounds' (extended); 'every pencil and tape constant is exported from index.ts, finite and positive'. `index.test.ts`: 'exports exactly the documented runtime names, all defined' |
+| 1, major: every record `decodeStroke` accepts outlines in bounded time | No grain past `PENCIL_GRAIN_MAX_WIDTH_PT` (2²⁰ pt); guards on the lattice loops of `decideSegment` and `dotGrain`; skipped columns count against a bound | `0a4e80e`; `386563d` (a far-corner case); `bf9a094` (a README figure); `a03a16a` (two bound tests, after CI #3) | `pencil.test.ts`: 'hostile records give finite outlines with a bounded hole count' (extended); 'lattice loops that cannot finish within the budget spend it at once, without walking' (new); 'the grain reaches the end of long, dense shading; only hostile records reach its bounds' (extended); 'every pencil and tape constant is exported from index.ts, finite and positive'. `index.test.ts`: 'exports exactly the documented runtime names, all defined' |
 | 2, minor: `assertValidStroke` checks the width as f32 | `Math.fround(st.width)` must be finite and > 0 | `bc92423` | `stroke.test.ts`: the `assertValidStroke` rows 'width 1e40 (Infinity as f32)' and 'width 1e-50 (0 as f32)'. `pencil.test.ts`: 'a width that is not finite and > 0 as f32 is rejected everywhere, as the codec and builder did' (new) |
 | Nit 3: `grainCell` rounds and clamps | `Math.fround` inside; NaN, zero or negative input gives the 0.6 pt floor cell | `0a4e80e` | `pencil.test.ts`: 'grainCell rounds the width to f32 like stored strokes; NaN, zero or negative give the floor cell' (new) |
 | Nit 4: two empty-body assertions | `pencil.current()` and `pencil.peek([])` before the first `push` | `1fd762d` | `builder.test.ts`: 'peek with nothing stored or an empty prediction shows the stored ink; the pencil draws (B1p)' |
@@ -952,6 +961,10 @@ The review `docs/notes/B1p-review.md` (`e8a1f37`, by gemini-4-carbon, of the cod
    - `decideSegment`: a segment whose column range, or one column's row range, is not walkable within 2²⁴ spends
      the whole visit bound at once and returns. Walking would have spent it: each reached column has at least
      3 rows, and a segment skips at most 4 columns.
+   - This refines the rulings' "same fallback" for `decideSegment`. A stroke-wide fallback would have to take back
+     holes the builder had already shown when a later segment trips a guard. Ending the grain at that segment, where
+     the old walk ran out of budget, keeps the earlier holes, so the output changes only inside that segment. The
+     builder and `outlineStroke` decide it at the same segment (the "both ways" tests below), so E1 holds.
    - `dotGrain`: a dot whose lattice box is not walkable within 2¹⁸ cells, in width or height, gets no holes at
      once. Walking spent its 2¹⁸ visits in the box's first column, which lies outside the disc, so the output is
      the same.
@@ -992,10 +1005,14 @@ which also checks E1: the finished outline equals `outlineStroke` of the finishe
     budget as it was.
   - `dotGrain` at 10²⁰ pt, or with a 10⁷ pt radius, gives no holes; a normal dot gives some.
   - A grain whose skips are spent makes no holes.
+  - A 1 pt vertical line exactly on a cell border reaches no column: each settled segment skips its four columns
+    and visits none. Given one skip left, it stops at exactly 2²⁴ skips, inside its first segment (`a03a16a`).
 - 'the grain reaches the end of long, dense shading; only hostile records reach its bounds', extended:
   - The 3,000 pt line skips columns, at most 4 per settled segment.
   - Segments 4 × 10⁷ pt long, along x and along y, spend the visit bound at once and decide no cell.
   - The cap's two sides and the line at the cap, above.
+  - A tap at the cap, the narrowest dot (no pressure, upright), stops at the dot's 2¹⁸ visits: it has holes, all
+    left of its centre (`a03a16a`).
 - `PENCIL_GRAIN_MAX_WIDTH_PT` joins the exported-name lists of 'every pencil and tape constant is exported from
   index.ts, finite and positive' and of `index.test.ts`.
 
@@ -1067,7 +1084,8 @@ which also checks E1: the finished outline equals `outlineStroke` of the finishe
     `src/ink` calls `grainCell` (`@/ink` exports it).
   - The README line that documents `grainCell` mentions the rounding.
 - **Nit 4** (`1fd762d`). Before the first `push`, `pencil.current()` and `pencil.peek([])` both have no points. This
-  runs `outline.ts` line 78, the empty-body return of `pencilOutline`, which CI #2's coverage left uncovered.
+  runs `outline.ts` line 78, the empty-body return of `pencilOutline`, which CI #2's coverage left uncovered. CI #3's
+  coverage shows it covered.
 - **Nit 5** (`1fd762d` and this note). The `short.test.ts` comment and §9's 1 pt row now say that holes can fit at
   1 pt upright (capsule radius up to 0.081 pt), but these short 0° and −45° samples hit no hole cell.
 
@@ -1075,20 +1093,109 @@ which also checks E1: the finished outline equals `outlineStroke` of the finishe
 
 | Check | Result |
 |---|---|
-| `check-changed.sh -b Kav1n/feat-notenoughnotes-ipad-app -V`, after each change | PASS (Prettier, ESLint, the four `tsc` projects). ci-slot's pre-flight passed again at `bf9a094` |
+| `check-changed.sh -b Kav1n/feat-notenoughnotes-ipad-app -V`, after each change | PASS (Prettier, ESLint, the four `tsc` projects), last after `a03a16a` and after the merge `e8b83af` (29 changed files each time). ci-slot's pre-flight passed again at `bf9a094` and at `e8b83af` |
 | `timeout 1800 nice -n 10 npx vitest run src/ink src/test/ink src/engine/spatial/strokeIndex.test.ts --maxWorkers=2 --project node`, on the code of `1fd762d` (one comment reworded since) | **15 files, 287 tests passed** (282 before the fixes), 70.05 s at load about 36. `pencil.test.ts`: 34 tests, 40.4 s |
 | The hostile test alone, after the far-corner case (`386563d`) | Passed, 483 ms |
+| The two bound tests `a03a16a` extends, alone (`-t 'the grain reaches the end\|lattice loops that cannot finish'`) | Both passed, about 4 s |
+| Mutation checks of those two tests: a script edits `pencil.ts`, runs both, then restores the file from git | Unmutated, both pass. Without the stop after a skipped column (lines 605–607), the border-line case fails: 16,777,219 skips, not 16,777,216. With the dot's in-loop visit bound (line 779) made to throw, the cap tap fails on the throw. Without that bound (lines 778–780), the cap tap fails: 741,945 holes, over 2¹⁸. `pencil.ts` was clean afterwards |
 | `python3 scripts/ink-adaptive-golden.py --check`, at `bf9a094` | Up to date. `git diff --stat 308da71 HEAD -- src/test/ink` is empty |
 | `timeout 600 nice -n 10 npx vitest bench --run src/test/ink/ink.bench.ts --maxWorkers=1`, on the code of `1fd762d` | 2 projects, 14 benches passed, 169.31 s at load about 37. Node p50 / p95 per pointermove: tools 1–4 0.0129 / 0.0233 ms; pencil 2.5 pt 0.0328 / 0.0867 ms; pencil 8 pt 0.0405 / 0.0840 ms; tape 12 pt 0.0106 / 0.0193 ms. Sample and vertex counts equal §13's. Pencil `outlineStroke` means were 0.72 / 5.90 / 10.7 ms, against 0.45 / 5.41 / 8.44 ms in §13 (rme ±18–25 %). The fix adds two range checks per segment and one counter per skipped column, so I put the gap down to load |
-| Full CI #3 | Below |
+| On the merged head `e8b83af`: `timeout 600 nice -n 10 npm run typecheck`; the focused Vitest line above, without `--project node`; `timeout 600 nice -n 10 npm run build:e2e` | All passed. Typecheck: the four projects, 63 s. Vitest: 15 files, 287 tests, 107.36 s at load about 33 (`pencil.test.ts` 57.8 s). `build:e2e`: 21.7 s. CI #4 took its slot at 06:29:35, 3 s after the typecheck ended. The Vitest run and the build overlapped CI #4's first stage (Prettier, which reads sources only), and that stage passed |
+| Full CIs #3 and #4, and the WebKit runs after CI #4 | Below |
 
 ### Full CI #3
 
-`/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5886 -r "$PWD" -c 'timeout 2700 npm run ci'`
-at `bf9a094`, queued at 05:25 UTC as ticket 83. Log:
+`/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5886 -r "$PWD" -c 'timeout 2700 npm run ci'`,
+queued at `bf9a094` at 05:25 UTC as ticket 83. Its slot ran from 05:45:00 to 06:15:35 UTC on `8b4b571`, which adds
+only this note to `bf9a094`. Log:
 `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/b1p-pencil-20261208-052518.log`.
 
-Result: pending.
+**Result: FAILED at stage 7 (e2e)**, 1833.96 s, on two WebKit tests that integration has since fixed.
+- Stages 1–6 passed: format 35.98 s, lint 124.59 s, typecheck 40.82 s, tokens 1.26 s, test:coverage 407.19 s,
+  build 18.45 s. Library entry 182.9 KB gzip (limit 200 KB).
+- Unit: 90 files, 893 tests passed (node 757, jsdom 136).
+- Coverage, statements / branches / functions / lines: `ink` 98.52 / 81.37 / 100 / 98.81; `ink/codec`
+  99.64 / 90.76 / 100 / 99.57; `ink/shapes` 97.42 / 86.76 / 100 / 97.51; `pencil.ts` 99.05 / 77.21 / 100 / 99.01.
+  - `outline.ts` line 78 is now covered (nit 4). Only line 232 is left (§16, D3).
+  - `pencil.ts` left lines 360, 606 and 779 uncovered. Line 360 is the early return of `reserveGrain` (line 330 at
+    `308da71`). Lines 606 (the stop after a skipped column) and 779 (the dot's in-loop visit bound) are new guards.
+    `a03a16a` adds cases that reach both, and the mutation checks above show that those cases fail without them.
+- E2E (stage 7, 1205.66 s): 282 tests, 274 passed, 6 skipped, 2 failed. Both failures are in
+  `e2e/editor-core.spec.ts` on webkit-portrait. Both tests passed on webkit-landscape and chromium-landscape in the
+  same run.
+  - `:7` '[INK-1][INK-2][HIST-1] commits Pencil ink, undoes, redoes and reloads': at line 27 it expected 1 stroke
+    after the reload and got 0. This is the WebKit unload data loss, which B1b-fix Stage B fixes (`66ef1c6`, the
+    unload stash and recovery).
+  - `:30` '[INK-1] rolls back a short cancelled Pencil contact and can draw again': at line 38 it expected 0 strokes
+    after the cancel and got 1. This is the short-cancel flake under CPU load, which also failed in the B9 and B9b
+    CIs (no ink changes). B1b-fix ruling 11.1 fixes it (`92a2aa8`): `drawPenStroke` in `e2e/support/pen.ts` stamps
+    deterministic event times, and `e2e/editor-ink.spec.ts` covers a stalled pen-down.
+  - `8b4b571` had neither fix. Integration `0d6154a` has both, so `e8b83af` merges it.
+- Stages 8 and 9 did not run.
+
+### Full CI #4
+
+The same line, queued at `e8b83af` at 06:25:43 UTC as ticket 89. Its slot ran from 06:29:35 to 07:03:17 UTC on
+`e8b83af`, with no commit, merge or branch switch meanwhile. Log:
+`/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/b1p-pencil-20261208-062533.log`.
+
+**Result: FAILED at stage 7 (e2e)**, 2021.67 s, on three webkit-landscape tests outside `src/ink`.
+- Stages 1–6 passed: format 45.23 s, lint 99.59 s, typecheck 25.31 s, tokens 0.79 s, test:coverage 362.93 s,
+  build 13.50 s. Library entry 190.4 KB gzip (limit 200 KB), editor chunk 54.4 KB. The production code in `src/ink`
+  is CI #3's, so the growth from 182.9 KB came with the merged integration.
+- Unit: 97 files, 984 tests passed (node 829, jsdom 155). The arbitrary-strokes property took 9,737 ms.
+- Coverage, statements / branches / functions / lines: `ink` 98.63 / 81.51 / 100 / 98.92; `ink/codec`
+  99.64 / 90.76 / 100 / 99.57; `ink/shapes` 97.42 / 86.76 / 100 / 97.51; `pencil.ts` 99.68 / 78.05 / 100 / 99.67.
+  `a03a16a`'s cases now cover `pencil.ts` lines 606 and 779, which leaves line 360 (the early return of
+  `reserveGrain`). In `outline.ts` only line 232 is left (§16, D3).
+- E2E (stage 7, 1474.30 s): 330 tests, 300 passed, 27 skipped and 3 failed, all three on webkit-landscape. CI #3's
+  two failures (`editor-core.spec.ts:7` and `:30` on webkit-portrait) passed; `:7` failed on webkit-landscape for
+  another reason.
+  1. `e2e/editor-core.spec.ts:7` '[INK-1][INK-2][HIST-1] commits Pencil ink, undoes, redoes and reloads', line 27,
+     `await expect.poll(() => strokeCount(page)).toBe(1);` after `page.reload()`: "Expected: 1, Received: -1,
+     Timeout 5000ms exceeded while waiting on the predicate".
+     - -1 means `window.__nen.editor` did not exist yet: `src/app/editor/EditorScreen.tsx` installs it once the
+       engine is ready.
+     - In the trace, counted from the end of the reload, six polls from 0.05 s to 3.84 s returned -1. The seventh
+       began at 4.88 s and returned 1 at 5.00 s, as the 5 s ran out.
+     - So the stroke survived the reload (CI #3's loss is fixed), and the editor took about 5 s to open. The test
+       draws with the default pen, whose goldens are bit-identical, not with the pencil.
+  2. `e2e/b2w-boot.spec.ts:329` '[SYNC-1] failNextTx escalates to Can’t save after 2 s, …', line 397,
+     `await alertBanner.getByRole('button', { name: 'Retry' }).click();`: "Test timeout of 120000ms exceeded …
+     element was detached from the DOM, retrying".
+     - In the trace the click began 28.2 s into the test and retried for 94 s, as the button was detached again and
+       again.
+     - The test seeds three 3-byte stand-in strokes through the services hooks and draws nothing, so no ink code
+       runs.
+  3. `e2e/library-core.spec.ts:30` '[LIB-5] tap Quick note opens #/n/<id> within 300 ms with no modal', line 57,
+     `expect((nav?.at ?? Infinity) - clickedAt).toBeLessThan(300);`: "Expected: < 300, Received: 337". g1-glyphs's
+     CI at 05:14 failed the same test on webkit-landscape (349 ms).
+- Stages 8 and 9 did not run.
+- I changed no test file. The three tests are outside my paths, and the integration owner asked for failures left
+  after the merge to be reported with their log lines.
+
+**After CI #4.** One spec or test at a time, with `E2E_PORT=5886`, `--workers=2` and `nice -n 10`, on CI #4's
+`dist-e2e`, at load 38–51 on 8 CPUs:
+- `e2e/editor-core.spec.ts` on webkit-portrait and webkit-landscape: 7 passed, 1 failed.
+  - `:7` and `:30` passed on both.
+  - `:43` '[GEST-1][PAGE-1] pinches on the canvas and saves the zoom on reopen' failed on webkit-landscape, at the
+    poll on line 58: "Expected: 2.885492748540137, Received: 0, Timeout 5000ms exceeded". Its trace shows no editor
+    viewport for the whole 5 s after the reopen: the slow open of `:7` above. It passed on webkit-portrait here and
+    on all three projects in CI #4.
+- `e2e/editor-ink.spec.ts` on the same two projects: 1 passed (`:67`, the stalled pen-down, on webkit-landscape);
+  5 skipped by the spec's project filters (`:109` and `:163` run on chromium-landscape only, and `:67` skips
+  webkit-portrait).
+- `e2e/b2w-boot.spec.ts:329` alone on webkit-landscape: passed, 36.6 s.
+- `e2e/library-core.spec.ts:30` alone on webkit-landscape: failed again, 339 ms against 300.
+
+**Reading.** All four failures are timing on webkit-landscape under load, in code B1p does not change.
+- From CI #3 to CI #4, `src/ink`, `src/test/ink` and `src/lib` changed only in `pencil.test.ts` (`a03a16a`). The
+  rest of the difference is integration's merge. In CI #3 all three tests passed on webkit-landscape.
+- `src/ink` does no work at import beyond two small constant tables (`TURN_COS` and `TURN_SIN` in `pencil.ts`,
+  `CAP_TABLES` in `core.ts`), and the page in `editor-core.spec.ts:7` holds one pen stroke.
+- A longer timeout on the polls at `editor-core.spec.ts` lines 27 and 58, or a wait for the editor before them,
+  would cover the slow open. The 300 ms budget and the Retry click need their owners' call. Other branches' CIs
+  this morning also failed WebKit tests at this load: g1-glyphs at 05:14, b5-text at 05:54.
 
 ### Left open
 
@@ -1102,3 +1209,6 @@ Result: pending.
     bound.
 - **Hostile cost below the cap** (§17): most of a second per stroke at worst on this server.
 - **Scaled strokes** (§17): a future lasso scale past 2²⁰ pt drops the grain. No such caller exists yet.
+- **CI #4's E2E failures** (for the integration owner): three webkit-landscape tests at stage 7, and
+  `editor-core.spec.ts:43` in one manual run, all timing under load in code B1p does not change (Full CI #4 above).
+  I changed no shared test file and queued no further CI.
