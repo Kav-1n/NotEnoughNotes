@@ -118,5 +118,9 @@ export type {
   ScratchDoc,
   ScratchDocErrorCode,
 } from './versions';
-export type { CopyNotebookFromScratchOptions, ScratchNotebookSource } from './purge';
+export type {
+  CopyNotebookFromScratchOptions,
+  ScratchNotebookSource,
+  ScratchPageSource,
+} from './purge';
 // End B11v.

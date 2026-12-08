@@ -73,6 +73,7 @@ export interface RestoredVersionInfo {
 
 /** Decoded scratch docs of one version; the caller destroys them. */
 export interface DecodedVersion extends ScratchNotebookSource {
+  readonly pages: ReadonlyMap<string, Y.Doc>;
   destroy(): void;
 }
 

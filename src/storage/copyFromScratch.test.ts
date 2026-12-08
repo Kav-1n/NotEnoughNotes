@@ -132,13 +132,15 @@ function buildSource(model: ModelContext): {
   const nbDoc = new Y.Doc({ guid: notebookDocId('nb-src'), gc: true });
   const nb = notebookOf(nbDoc, model);
   nb.ensureMeta({ notebookId: 'nb-src' });
+  // All four pages are created before any is trashed, so each has its own order key (`create` orders a new page
+  // after the last live one, and pages that tie on order sort by id, which the copy changes).
   nb.pages.create({ id: 'p-1' });
   nb.pages.create({ id: 'p-trashed' });
-  nb.pages.trash('p-trashed');
   nb.pages.create({ id: 'p-purged' });
+  nb.pages.create({ id: 'p-blank' });
+  nb.pages.trash('p-trashed');
   nb.pages.trash('p-purged');
   nb.pages.markPurged('p-purged');
-  nb.pages.create({ id: 'p-blank' });
   nb.createRecording({ id: 'rec-keep', title: 'Lecture' });
   nb.appendSegment('rec-keep', { blob: AUDIO, startMs: 0, durationMs: 1_000, mime: 'audio/mp4' });
   nb.createRecording({ id: 'rec-gone', title: 'Old' });
@@ -381,6 +383,37 @@ describe('copyNotebookFromScratch (B11v V5)', () => {
       .map((n) => n.id);
     rig.docStore.release('lib');
     expect(ids).toEqual(['nb-existing']);
+    expect(snapshot()).toEqual(before);
+  });
+
+  it('reads page docs one at a time from a lazy source (backup import)', async () => {
+    const rig = await createRig();
+    const { source, snapshot } = buildSource(rig.model);
+    const before = snapshot();
+    const asked: string[] = [];
+    const lazy: ScratchNotebookSource = {
+      nb: source.nb,
+      pages: {
+        async get(pageId: string): Promise<Y.Doc | undefined> {
+          asked.push(pageId);
+          await tickMacrotask();
+          return source.pages.get(pageId);
+        },
+      },
+    };
+    const deps: PurgeDeps = { store: rig.store, docStore: rig.docStore, model: rig.model };
+
+    const result = await rig.drive(
+      copyNotebookFromScratch(deps, lazy, { title: 'Imported', folder: null }),
+    );
+
+    // Every kept page is asked for once, in notebook order; the blank page has no doc.
+    expect(asked).toEqual(['p-1', 'p-trashed', 'p-blank']);
+    expect(result.pageIds).toHaveLength(3);
+    const firstPageId = pageDocId(result.pageIds[0] ?? 'missing');
+    const pgDoc = await rig.docStore.open(firstPageId);
+    expect(pageOf(pgDoc, rig.model).stroke('s-1')).toEqual(new Uint8Array([1, 2, 3]));
+    rig.docStore.release(firstPageId);
     expect(snapshot()).toEqual(before);
   });
 });

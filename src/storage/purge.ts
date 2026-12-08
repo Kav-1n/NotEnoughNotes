@@ -1080,10 +1080,19 @@ export async function copyNotebookWithNewIds(
 
 // B11v: copy from decoded docs (V5).
 
+/**
+ * Where `copyNotebookFromScratch` reads each page doc (`undefined` = a blank page): a map of decoded docs, or a lazy
+ * source that decodes one page at a time so a large notebook is never held in memory at once (backup import). The
+ * copy has finished with a returned doc (its page doc is written) before it asks for the next one.
+ */
+export interface ScratchPageSource {
+  get(pageId: string): Y.Doc | undefined | Promise<Y.Doc | undefined>;
+}
+
 /** Decoded source docs: the `nb:` doc and the page docs it lists, keyed by page id (a blank page has none). */
 export interface ScratchNotebookSource {
   readonly nb: Y.Doc;
-  readonly pages: ReadonlyMap<string, Y.Doc>;
+  readonly pages: ScratchPageSource;
 }
 
 export interface CopyNotebookFromScratchOptions {
@@ -1122,7 +1131,7 @@ export async function copyNotebookFromScratch(
   }
 
   for (const { oldPageId, newPageId } of pageIdPairs) {
-    const srcPage = source.pages.get(oldPageId);
+    const srcPage = await source.pages.get(oldPageId);
     if (srcPage === undefined) {
       continue;
     }

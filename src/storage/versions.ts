@@ -499,12 +499,30 @@ export function collectNotebookBlobHashes(
     }
   }
   for (const page of pages) {
-    page.getMap<unknown>('items').forEach((raw) => {
-      if (raw instanceof Y.Map) {
-        add((raw as Y.Map<unknown>).get('blob'));
-      }
-    });
+    addPageItemBlobs(page, add);
   }
+  return [...out].sort();
+}
+
+function addPageItemBlobs(page: Y.Doc, add: (value: unknown) => void): void {
+  page.getMap<unknown>('items').forEach((raw) => {
+    if (raw instanceof Y.Map) {
+      add((raw as Y.Map<unknown>).get('blob'));
+    }
+  });
+}
+
+/**
+ * Every item `blob` of one page doc (deleted items included), as blob GC counts them: lowercase SHA-256 hex values,
+ * sorted. With `collectNotebookBlobHashes(nb, [], ctx)` it gives a notebook's blobs one page at a time (backup export).
+ */
+export function collectPageBlobHashes(page: Y.Doc): string[] {
+  const out = new Set<string>();
+  addPageItemBlobs(page, (value) => {
+    if (typeof value === 'string' && SHA256_RE.test(value)) {
+      out.add(value);
+    }
+  });
   return [...out].sort();
 }
 
