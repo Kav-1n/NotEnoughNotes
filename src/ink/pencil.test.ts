@@ -1667,6 +1667,27 @@ describe('pencil outlines (B1p)', () => {
       expect(capLine.visits).toBeLessThan(PENCIL_GRAIN_MAX_VISITS);
       expect(capLine.centres.length).toBeGreaterThan(0);
       expect(lastX(capLine.centres)).toBeLessThan(2 ** 23);
+      // The narrowest dot at the cap (no pressure, upright) has a lattice box of about 1,125^2
+      // cells, 4.8 times the dot's 2^18 visits, so its walk stops in the box's left part.
+      const tapQuads = holeQuads(
+        outlineStroke(
+          makeStroke({
+            tool: TOOL.pencil,
+            style: { width: PENCIL_GRAIN_MAX_WIDTH_PT },
+            x: [0],
+            y: [0],
+            pressure: [0],
+            altitude: [HALF_PI],
+            azimuth: [0],
+          }),
+        ),
+      );
+      const tapCentres = Array.from({ length: tapQuads.length / 8 }, (_, h) =>
+        holeCentre(tapQuads, h),
+      );
+      expect(tapCentres.length).toBeGreaterThan(0);
+      expect(tapCentres.length).toBeLessThanOrEqual(PENCIL_GRAIN_MAX_CELLS);
+      expect(lastX(tapCentres)).toBeLessThan(0);
     },
     SLOW,
   );
@@ -1719,6 +1740,30 @@ describe('pencil outlines (B1p)', () => {
     };
     expect(holesWith(0)).toBeGreaterThan(0);
     expect(holesWith(PENCIL_GRAIN_MAX_VISITS)).toBe(0);
+    // A 1 pt vertical line exactly on a cell border (x = 0) reaches no lattice column: each
+    // settled segment skips its four columns and visits none, so only the skip bound limits it.
+    const border = makeStroke({
+      tool: TOOL.pencil,
+      style: { width: 1 },
+      x: Array.from({ length: 101 }, () => 0),
+      y: Array.from({ length: 101 }, (_, i) => i * 2),
+    });
+    const counts = (skips: number): { visits: number; skips: number } => {
+      const c = createCore(coreConfigFor(border, false));
+      if (c.grain === null) throw new Error('a pencil core has grain state');
+      c.grain.skips = skips;
+      feedStroke(c, border);
+      return { visits: c.grain.visits, skips: c.grain.skips };
+    };
+    const free = counts(0);
+    expect(free.visits).toBe(0);
+    expect(free.skips).toBeGreaterThan(0);
+    expect(free.skips % 4).toBe(0);
+    // With one skip left, the walk stops at the bound inside the first segment, not after it.
+    expect(counts(PENCIL_GRAIN_MAX_VISITS - 1)).toEqual({
+      visits: 0,
+      skips: PENCIL_GRAIN_MAX_VISITS,
+    });
   });
 
   it('[D3] decode failures and unknown tools still give no outline and never throw', () => {
