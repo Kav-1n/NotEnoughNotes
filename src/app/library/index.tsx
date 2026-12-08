@@ -14,6 +14,9 @@ import {
   isTrashed,
   notebookDocId,
   type FolderRecord,
+  // region B9b
+  type SmartViewRecord,
+  // endregion B9b
   type TrashItem,
 } from '@/model';
 import { useAnnounce } from '@/ui/a11y';
@@ -60,6 +63,16 @@ import { breadcrumbs, compareNotebooks, projectFolders } from './projection';
 import { restoreTrashedNotebook } from './restore';
 import { librarySearchProvider } from './search';
 import { Sidebar } from './Sidebar';
+// region B9b
+import {
+  evaluateSmartView,
+  msUntilNextLocalMidnight,
+  smartViewEditPatch,
+  SmartViewSheet,
+  SmartViewsSidebarSection,
+} from './smartViews';
+import smartViewsStyles from './smartViews/SmartViews.module.css';
+// endregion B9b
 import {
   deleteFromTrash,
   emptyTrash,
@@ -93,7 +106,11 @@ type Panel =
   | { kind: 'quarantine'; target: Target; anchorRect: AnchorRect }
   | { kind: 'move'; targets: readonly Target[] }
   | { kind: 'tags'; ids: readonly string[] }
-  | { kind: 'deleteNow'; item: TrashItem };
+  | { kind: 'deleteNow'; item: TrashItem }
+  // region B9b
+  | { kind: 'smartViewCreate' }
+  | { kind: 'smartViewEdit' | 'smartViewRename' | 'smartViewDelete'; view: SmartViewRecord };
+// endregion B9b
 
 interface OpenMenu {
   readonly target: 'new' | 'more' | Target;
@@ -144,6 +161,9 @@ function readLibrary(lib: ReturnType<typeof useServices>['library']['accessor'])
     active: lib.notebooks.list(),
     tags: lib.tags.list(),
     trashItems: lib.listTrash(),
+    // region B9b
+    smartViews: lib.smartViews.list(),
+    // endregion B9b
   };
 }
 
@@ -239,7 +259,35 @@ export default function Library({ route, router }: ScreenComponentProps) {
     if (trash && !readOnly) action(() => runTrashExpirySweep(services));
   }, [trash, readOnly, services]);
 
-  const { folders, active, tags, trashItems } = snapshot;
+  const { folders, active, tags, trashItems, smartViews } = snapshot;
+  // region B9b
+  const [, setDateTick] = useState(0);
+  useEffect(() => {
+    let timerId = 0;
+    const scheduleMidnight = () => {
+      window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        setDateTick((v) => v + 1);
+        scheduleMidnight();
+      }, msUntilNextLocalMidnight(services.clock.now()));
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setDateTick((v) => v + 1);
+      }
+    };
+    scheduleMidnight();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [services]);
+  const nowMs = services.clock.now();
+  const activeSmartView =
+    route.kind === 'view' ? smartViews.find((sv) => sv.id === route.viewId) : undefined;
+  const isMissingSmartView = route.kind === 'view' && activeSmartView === undefined;
+  // endregion B9b
   const folderId =
     route.kind === 'library' && route.folderId && folders.byId.has(route.folderId)
       ? route.folderId
@@ -253,11 +301,15 @@ export default function Library({ route, router }: ScreenComponentProps) {
   const isSearching = term.length > 0;
   const title =
     folder?.name ??
-    (route.kind === 'tag'
-      ? (tag?.name ?? t('nav.tags'))
-      : route.kind in titleKeys
-        ? t(titleKeys[route.kind as keyof typeof titleKeys])
-        : t('nav.allNotebooks'));
+    // region B9b
+    (route.kind === 'view'
+      ? (activeSmartView?.name ?? t('library.smartViewMissingTitle'))
+      : // endregion B9b
+        route.kind === 'tag'
+        ? (tag?.name ?? t('nav.tags'))
+        : route.kind in titleKeys
+          ? t(titleKeys[route.kind as keyof typeof titleKeys])
+          : t('nav.allNotebooks'));
   const sidebarPinned = pinned && !collapsed;
   const drawerOpen = !pinned && drawer;
   const starredCount = active.filter((entry) => entry.starred).length;
@@ -268,24 +320,32 @@ export default function Library({ route, router }: ScreenComponentProps) {
           const entry = activeById.get(notebookId);
           return entry ? [entry] : [];
         })
-      : active
-          .filter((entry) => {
-            if (trash) return false;
-            if (isSearching) {
-              const tagQuery = term.startsWith('#') ? term.slice(1) : term;
-              return (
-                (!term.startsWith('#') && entry.title.toLocaleLowerCase().includes(term)) ||
-                entry.tags.some((id) =>
-                  tagById.get(id)?.name.replace(/^#/, '').toLocaleLowerCase().includes(tagQuery),
-                )
-              );
-            }
-            if (route.kind === 'tag') return entry.tags.includes(route.tagId);
-            if (route.kind === 'starred') return entry.starred;
-            if (folderId !== null) return entry.folder === folderId;
-            return true;
-          })
-          .sort((a, b) => compareNotebooks(a, b, sort));
+      : // region B9b
+        route.kind === 'view'
+        ? activeSmartView
+          ? evaluateSmartView(activeSmartView, active, { nowMs }).sort((a, b) =>
+              compareNotebooks(a, b, sort),
+            )
+          : []
+        : // endregion B9b
+          active
+            .filter((entry) => {
+              if (trash) return false;
+              if (isSearching) {
+                const tagQuery = term.startsWith('#') ? term.slice(1) : term;
+                return (
+                  (!term.startsWith('#') && entry.title.toLocaleLowerCase().includes(term)) ||
+                  entry.tags.some((id) =>
+                    tagById.get(id)?.name.replace(/^#/, '').toLocaleLowerCase().includes(tagQuery),
+                  )
+                );
+              }
+              if (route.kind === 'tag') return entry.tags.includes(route.tagId);
+              if (route.kind === 'starred') return entry.starred;
+              if (folderId !== null) return entry.folder === folderId;
+              return true;
+            })
+            .sort((a, b) => compareNotebooks(a, b, sort));
   const visibleFolders =
     route.kind === 'library' && !isSearching ? (folders.children.get(folderId) ?? []) : [];
   const selectedNotebooks = notebooks.filter((entry) => selected.has(entry.id));
@@ -361,13 +421,18 @@ export default function Library({ route, router }: ScreenComponentProps) {
     return mem.history?.run(label, undefined, run) ?? run();
   }
 
-  function mutate(label: string, write: () => void) {
-    if (services.model.isReadOnly('lib')) return;
+  function mutate(label: string, write: () => void): boolean {
+    if (services.model.isReadOnly('lib')) return false;
     try {
-      commit(label, write);
+      commit(label, () => {
+        write();
+        return true;
+      });
       action(() => services.docStore.flush());
+      return true;
     } catch {
       errorToast();
+      return false;
     }
   }
 
@@ -702,6 +767,44 @@ export default function Library({ route, router }: ScreenComponentProps) {
           body={t('library.emptyTagBody')}
         />
       );
+    // region B9b
+    if (isMissingSmartView)
+      return (
+        <EmptyState
+          icon="list-filter"
+          title={t('library.smartViewMissingTitle')}
+          body={t('library.smartViewMissingBody')}
+          actions={
+            <Button
+              variant="primary"
+              onClick={() => {
+                navigate({ kind: 'library' });
+              }}
+            >
+              {t('nav.allNotebooks')}
+            </Button>
+          }
+        />
+      );
+    if (route.kind === 'view' && activeSmartView !== undefined)
+      return (
+        <EmptyState
+          icon="list-filter"
+          title={t('library.emptySmartViewTitle')}
+          body={t('library.emptySmartViewBody')}
+          actions={
+            <Button
+              disabled={!mutable}
+              onClick={() => {
+                showPanel({ kind: 'smartViewEdit', view: activeSmartView });
+              }}
+            >
+              {t('library.editSmartView')}
+            </Button>
+          }
+        />
+      );
+    // endregion B9b
     return (
       <EmptyState
         icon={folder ? 'folder-open' : 'notebook-pen'}
@@ -932,6 +1035,82 @@ export default function Library({ route, router }: ScreenComponentProps) {
             }}
           />
         );
+      // region B9b
+      case 'smartViewCreate':
+        return (
+          <SmartViewSheet
+            tags={tags}
+            activeNotebooks={active}
+            nowMs={nowMs}
+            onClose={closePanel}
+            onSave={(val) => {
+              let createdId = '';
+              mutate(t('library.undoCreateSmartView'), () => {
+                createdId = lib.smartViews.create(val).id;
+              });
+              closePanel();
+              if (createdId !== '') {
+                navigate({ kind: 'view', viewId: createdId });
+              }
+            }}
+          />
+        );
+      case 'smartViewEdit':
+        return (
+          <SmartViewSheet
+            initial={panel.view}
+            tags={tags}
+            activeNotebooks={active}
+            nowMs={nowMs}
+            onClose={closePanel}
+            onSave={(val) => {
+              const patch = smartViewEditPatch(panel.view, val);
+              if (Object.keys(patch).length > 0) {
+                mutate(t('library.undoUpdateSmartView'), () => {
+                  lib.smartViews.update(panel.view.id, patch);
+                });
+              }
+              closePanel();
+            }}
+          />
+        );
+      case 'smartViewRename':
+        return (
+          <NameSheet
+            title={t('library.renameSmartViewTitle')}
+            label={t('library.smartViewNameLabel')}
+            value={panel.view.name}
+            confirm={t('common.save')}
+            close={closePanel}
+            onSave={(value) => {
+              mutate(t('library.undoRenameSmartView'), () => {
+                lib.smartViews.update(panel.view.id, { name: value });
+              });
+              closePanel();
+            }}
+          />
+        );
+      case 'smartViewDelete':
+        return (
+          <Dialog
+            open
+            destructive
+            title={t('library.deleteSmartViewTitle')}
+            body={t('library.deleteSmartViewBody', { name: panel.view.name })}
+            confirmLabel={t('common.delete')}
+            onClose={closePanel}
+            onConfirm={() => {
+              const deletedId = panel.view.id;
+              const ok = mutate(t('library.undoDeleteSmartView'), () => {
+                lib.smartViews.delete(deletedId);
+              });
+              if (ok && route.kind === 'view' && route.viewId === deletedId) {
+                router.navigate({ kind: 'library' }, { replace: true });
+              }
+            }}
+          />
+        );
+      // endregion B9b
       case 'quarantine':
         if (panelNotebook === undefined) return null;
         return (
@@ -981,6 +1160,30 @@ export default function Library({ route, router }: ScreenComponentProps) {
           : undefined
       }
       drop={mutable ? drop : undefined}
+      // region B9b
+      smartViews={
+        <SmartViewsSidebarSection
+          smartViews={smartViews}
+          activeNotebooks={active}
+          nowMs={nowMs}
+          route={route}
+          readOnly={!mutable}
+          navigate={navigate}
+          onCreate={() => {
+            showPanel({ kind: 'smartViewCreate' });
+          }}
+          onEdit={(sv) => {
+            showPanel({ kind: 'smartViewEdit', view: sv });
+          }}
+          onRename={(sv) => {
+            showPanel({ kind: 'smartViewRename', view: sv });
+          }}
+          onDelete={(sv) => {
+            showPanel({ kind: 'smartViewDelete', view: sv });
+          }}
+        />
+      }
+      // endregion B9b
     />
   );
 
@@ -1182,6 +1385,81 @@ export default function Library({ route, router }: ScreenComponentProps) {
             </>
           ) : (
             <>
+              {/* region B9b */}
+              {activeSmartView !== undefined && (
+                <div className={smartViewsStyles.filterBar}>
+                  <div className={smartViewsStyles.filterPills}>
+                    {activeSmartView.tags.map((tid) => (
+                      <span key={tid} className={smartViewsStyles.filterPill}>
+                        #
+                        {tagById.get(tid)?.name.replace(/^#/, '') ??
+                          t('library.smartViewDeletedTag')}
+                      </span>
+                    ))}
+                    {activeSmartView.starred !== null && (
+                      <span className={smartViewsStyles.filterPill}>
+                        {t(
+                          activeSmartView.starred
+                            ? 'library.smartViewStarredOnly'
+                            : 'library.smartViewUnstarredOnly',
+                        )}
+                      </span>
+                    )}
+                    {activeSmartView.dateField !== null && activeSmartView.datePreset !== null && (
+                      <span className={smartViewsStyles.filterPill}>
+                        {t(
+                          activeSmartView.dateField === 'edited'
+                            ? 'library.smartViewDateEdited'
+                            : 'library.smartViewDateCreated',
+                        )}
+                        {': '}
+                        {activeSmartView.datePreset === 'custom'
+                          ? `${activeSmartView.dateFrom ?? '…'} – ${activeSmartView.dateTo ?? '…'}`
+                          : t(
+                              activeSmartView.datePreset === 'today'
+                                ? 'library.smartViewDateToday'
+                                : activeSmartView.datePreset === 'last7d'
+                                  ? 'library.smartViewDateLast7d'
+                                  : 'library.smartViewDateLast30d',
+                            )}
+                      </span>
+                    )}
+                  </div>
+                  <div className={smartViewsStyles.filterActions}>
+                    <Button
+                      icon="list-filter"
+                      variant="secondary"
+                      disabled={!mutable}
+                      onClick={() => {
+                        showPanel({ kind: 'smartViewEdit', view: activeSmartView });
+                      }}
+                    >
+                      {t('library.editSmartView')}
+                    </Button>
+                    <Button
+                      icon="pencil"
+                      variant="ghost"
+                      disabled={!mutable}
+                      onClick={() => {
+                        showPanel({ kind: 'smartViewRename', view: activeSmartView });
+                      }}
+                    >
+                      {t('library.rename')}
+                    </Button>
+                    <Button
+                      icon="trash"
+                      variant="ghost"
+                      disabled={!mutable}
+                      onClick={() => {
+                        showPanel({ kind: 'smartViewDelete', view: activeSmartView });
+                      }}
+                    >
+                      {t('common.delete')}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {/* endregion B9b */}
               {!small && (
                 <div className={styles.toolbar}>
                   <Button

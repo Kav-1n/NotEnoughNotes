@@ -49,6 +49,9 @@ engineer who will maintain it.
    - API/version misuse: verify library calls against `node_modules/…` or official docs;
    - UI: matches `docs/design/`; light and dark; 1180×820, 820×1180 and 320–1366 widths; WCAG 2.2 AA (run axe
      yourself), VoiceOver names, keyboard, 44×44 pt targets, reduced motion; no placeholder text;
+   - icons: every new or changed glyph follows `docs/design/iconography.md` §0; render it next to its Lucide
+     neighbours at 1x and 2x in light and dark yourself and report stray nodes, uneven radii or stroke
+     weights, and details that blur at 16 px;
    - input: pen vs finger vs mouse routing, palm contacts, `pointercancel`, empty coalesced lists.
 4. {FOCUS}
 5. Where you claim a bug, prove it: a failing input, a quoted line, a screenshot path, or a short script you ran.

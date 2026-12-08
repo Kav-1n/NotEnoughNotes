@@ -1,8 +1,8 @@
 # V1-review — Independent review of task V1
 
 You are an **independent reviewer** on NotEnoughNotes ("Made by Kav1n"), an offline-first iPad note-taking PWA with
-Apple Pencil handwriting and Google Drive sync. The author was **claude-sonnet-5-5 (high)**; you are
-**gemini-4-neon (high)**, a different model family on purpose. Today is the date in your brief. Review as the student
+Apple Pencil handwriting and Google Drive sync. The author was **gemini-4-neon (high)**; you are
+**claude-opus-5-5 (high)**, a different model family on purpose. Today is the date in your brief. Review as the student
 who opens the app on an iPad in portrait, in landscape and in a 320 pt Slide Over, in light and in dark, and wants the
 page to be almost all canvas, and as the engineer who will maintain the visual baselines. V1 owns the visual
 refinement loop: the string-catalog fold into `docs/design/ia.md` §8, the design-doc reconciliation, the UI polish

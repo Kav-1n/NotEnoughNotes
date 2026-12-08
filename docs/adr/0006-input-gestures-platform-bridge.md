@@ -261,6 +261,10 @@ interface ActionContext {
 - **Added ids (wave 3c; B3e's spec holds the full table):** B3e `elements.open` (group `tools`),
   `selection.saveAsElement` and `elements.stamp` (args `{ elementId }`; stamps at `ctx.point` when invoked from
   `menu.context`, else at the viewport centre; not offered in the Radial); no shortcuts.
+- **Added ids (B14p, owner decision 2026-12-08; `docs/task-specs/B14p.md`):** `tool.select:laser` (group `tools`,
+  `K`, a bare key) and `view.presentToggle` (group `view`, no shortcut, checked while presenting). The laser is a
+  transient tool: it is never stored as the active or previous tool (`isTransientToolId`). Presentation ends whenever
+  focus mode ends, so the Escape chain and `touch.tap4` end it through `view.focusToggle`.
 - **Positional actions** (`selection.selectAt`, `selection.moveTo`, `edit.paste`, `text.insertAt`, `menu.context`,
   `palette.radial`, `page.insertAfter`) read `ctx.point`, never args. Gesture and Pencil invocations pass
   `source: 'gesture'` or `'pencil'` and the point.
@@ -496,3 +500,5 @@ both sides of every boundary (for example 240/241 ms, 12/12.01 pt).
   `preventDefault` and are not `inEditable`.
 - 2026-12-08 · wave 3c (B3e E4) · §5 · added B3e ids `elements.open`, `selection.saveAsElement` and `elements.stamp`.
 - 2026-12-08 · B3s-fix ruling 11 · §5 · added B3s id `selection.moveHere` (arms the one-shot Move here claim).
+- 2026-12-08 · owner decision (R7 C1, B14p) · §5 · added `tool.select:laser` (`K`) and `view.presentToggle`; the
+  laser is a transient tool.
