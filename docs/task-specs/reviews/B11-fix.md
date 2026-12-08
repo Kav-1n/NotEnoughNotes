@@ -135,13 +135,29 @@ list it in your note and message the coordinator before you commit it.
     problem (name it in your note; never `synced`). Tests: no Drive request before `true`, none in a session where it
     settles `false`, and a stash recovered at start uploads in the first cycle (`SYNC-2` keeps passing).
 
+17. **Added 2026-12-08 10:15 (B11w's question): no Drive work starts during contact (E4).** ARCHITECTURE §9 E4 and
+    ADR-0002 §3: during contact only input, wet ink, visible tiles and op writes run. Today only pull's apply and the
+    compactor check contact. B11w's test (`src/app/sync/integration.test.ts`, `196c6ed` on `Kav-1n/b11w-sync-ui`)
+    holds a contact, saves a stroke, moves the clock 2 minutes and sees the page log uploaded during the contact.
+    While `scheduler.inContact` is true the engine starts no cycle, push, poll, device-file write, purge sweep or
+    remote blob GC. A trigger, timer, poll or `syncNow` that comes during contact waits for `scheduler.quiet()` and
+    then runs once (coalesced, never dropped). Inside a cycle, await `scheduler.quiet()` before each Drive request
+    it starts, so a contact that begins mid-cycle pauses the cycle at its next request. A request already in flight
+    may finish; the work after it waits for `quiet()`, as apply does now. Running cycles through
+    `scheduler.enqueue` in the `sync` lane is fine instead if it gives the same guarantees; say which in your note.
+    `pushOnHide()` does not wait: hide ends every contact first (E2), and the hide push stays immediate.
+    Tests: with a contact held and the clock moved past every push and poll interval, no Drive request starts (no
+    upload, list, changes or device-file call); after the contact ends the pending push runs once; a contact that
+    begins mid-cycle stops new requests until `quiet()`; `pushOnHide()` right after a hide still uploads. B11w keeps
+    its test as `it.fails` until B11 lands and then flips it.
+
 The coordinator writes the ADR-0004 amendments (§6 pull before push after reconnect, §9 remote blob GC, §10 void
 markers and device-local recovery records) at merge, from this file and your note.
 
 ## Order and done means
 
-- Work in order: rulings 1 and 2, then 3 to 9, then 10 to 14, then 16. Merge integration (`66ef1c6` or later)
-  before ruling 16.
+- Work in order: rulings 1 and 2, then 3 to 9, then 10 to 14, then 16, then 17. Merge integration (`66ef1c6` or
+  later) before ruling 16.
 - The focused checks pass: `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh`, the
   `src/sync` and `src/storage` tests, and `SYNC-2` with the review's seeds (`20261208`, `99991`, `424242`) plus three
   fresh seeds of your choice.
