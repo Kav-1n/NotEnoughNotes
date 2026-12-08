@@ -72,3 +72,32 @@ VoiceOver names, long-press and context-menu behaviour on a real iPad, Pencil Sc
 ## Author's note, proposals
 
 Design gap about the missing sheet mockup (`01-library.md` §3, `ia.md` §8) is reasonable; V1 should fold the keys into `ia.md`. The note should list the CI result as "stage 7: 3 unrelated WebKit failures" and drop the claim that all stages passed (it does not make it).
+
+---
+
+## Re-check (2026-12-08)
+
+**VERDICT: PASS** (0 blockers, 0 major, 0 minor, 3 nits; none blocks merge). Reviewer: claude-sonnet-5-5. Head `482ad6f` (fixes in `becd081`, integration `9d186bd` merged in `c14ac32`). Builder's CI (`b9b-smart-views-20261208-023805.log`, 889 s, 9/9 stages) taken, not re-run; the tree is clean on `482ad6f` and I committed only this file.
+
+### Rulings
+
+| # | Ruling | Evidence | Probe / command | Result |
+|---|---|---|---|---|
+| 1 | Save writes only changed fields; tags as `tagsAdded`/`tagsRemoved` | `editPatch.ts` (name compared trimmed, sorted deltas); `index.tsx:1064-1073` skips `mutate` on empty patch; `library.ts` `applySmartViewTagDeltaInTx` never deletes unnamed keys; `SmartViewPatch` has no `tags`. Tests: `editPatch.test.ts` (3), two-doc test in `accessors.test.ts`, jsdom sheet test in `SmartViews.test.tsx` | Mutation 1: sheet diffs against a fake empty `before` (writes all fields) -> jsdom R1 test fails (1 of 6). Mutation 2: `update` applies `syncSmartViewTagsInTx(tagsAdded)` (drops unnamed tags) -> 4 tests fail (2 CRUD/D3, two-doc R1, jsdom R1). Note `docs/notes/B9b.md:131` explains why the jsdom test fails on `55793fe` (full-filter submit overwrote name and tags); consistent with my original probe. | OK |
+| 2 | Long-press on row | `useLongPress.ts`: touch/pen only, 450 ms / 10 pt constants citing ADR-0006 §3, cancel on up, cancel, drift, scroll; click and duplicate `contextmenu` suppressed; `-webkit-touch-callout: none` in `SmartViews.module.css:46`; `readOnly` disables; ellipsis and `onContextMenu` kept. `useLongPress.test.tsx` (3): 449/450 ms, up at 300 ms, 11 pt drift, mouse, read-only, trailing click, duplicate contextmenu | Browser probe (temporary `e2e/__probe__b9br.spec.ts`, deleted) on chromium-landscape and webkit-landscape: synthetic touch `pointerdown`, 600 ms, menu visible with Rename; `pointerup` plus click leaves the menu open and the URL unchanged; Escape closes it; a 100 ms tap still navigates to `#/view/sv1`. Both passed. Touch scroll is left to the browser (it sends `pointercancel`; `touch-action: manipulation` kept). | OK (real iPad **unverified**; `getComputedStyle` returned an empty `-webkit-touch-callout` on both engines, so the callout suppression is **unverified**) |
+| 3 | Missing tests | R6: `SmartViewsHistory.test.tsx` renders the library with the real history; create, edit, move, delete each undo then redo; top labels equal the `en.ts` keys for create, update, delete. R5: one pending timer (`getTimerCount()===1`), midnight changes a `today` count, `visibilitychange` re-evaluates, unmount leaves 0 timers. R1: `router.test.ts:206-228` (Back from view to `#/`, Editor Back to view). E2E axe: `b9b-smart-views.spec.ts:208-220` scans the open delete `alertdialog` in dark and light, after the sheet scans | Mutation 3: drop `smartViews` from the lib history scope (`history.ts`) -> R6 test fails. Mutation 4: drop `clearTimeout` on unmount -> R5 test fails. Ran the e2e spec: chromium-landscape 2/2 (12.2 s), webkit-landscape 2/2 (22.8 s) | OK |
+| 4 | Delete navigates only on success | `mutate` returns `false` for read-only or a throw (after the toast), else `true`; delete uses `ok && route...` (`index.tsx:1104-1108`); other callers ignore the result; sheet saves guard double submit with `savedRef` | Mutation 5: remove `ok &&` -> "keeps the view route and shows an error toast if delete throws (R4)" fails. | OK |
+| 5 | `isYMap` | `library.ts` `update`, `syncSmartViewTagsInTx` and the new delta helper use `isYMap`; no `instanceof Y.Map` left in the B9b blocks (grep) | none needed | OK |
+| 6 | CI record | `docs/notes/B9b.md:103`: stage 7 FAIL with 3 unrelated WebKit failures named (`b2w-boot.spec.ts:451`, `editor-core.spec.ts:7` and `:30`), no claim that every stage passed; cites my two 7/7 solo runs | read | OK |
+
+Commands: `npx vitest run src/app/library/smartViews src/app/router/router.test.ts src/model/accessors.test.ts src/ui/strings --maxWorkers=2`: 9 files, 48 tests passed. `npm run build:e2e` once, then `E2E_PORT=5906 E2E_WORKERS=2 nice -n 10 npx playwright test e2e/b9b-smart-views.spec.ts --project=chromium-landscape` and `--project=webkit-landscape`: 2/2 each. Every mutated file was restored with `git restore`; the tree was clean afterwards.
+
+### New findings
+
+1. **Nit.** `src/model/history.ts` (lines ~85-92, B9b region) is outside the paths the ruling named. The change is needed (Mutation 3 shows R6 undo would otherwise not cover Smart Views, a defect in the original B9b that my first review did not catch because no undo test existed), but the note should list the file as an edit outside B9b's allowed paths so the coordinator accepts it knowingly.
+2. **Nit.** `useLongPress.ts` `onPointerDown`/`onPointerUp`: `suppressClickRef` stays `true` after a long press until the next `pointerdown`. If no click follows (finger slid off the row), a later keyboard Enter on the link is swallowed once. Fix: clear it on `pointerup` after a `setTimeout(0)`.
+3. **Nit.** `useLongPress.test.tsx` tests the hook through a stand-in component, and `SmartViews.test.tsx` has no test that a long press on a real `SmartViewsSidebarSection` row opens the menu and does not navigate. The browser probe above covers it once; a permanent test would keep it covered.
+
+Also noted: my first review's issue 3 said the router Back tests were missing; `router.test.ts` already had them at `55793fe` (added in `0d60e17`), so the fix correctly added none. The move test in `SmartViewsHistory.test.tsx` drives `history.run('Move smart view', ...)` directly because there is no move UI yet; acceptable.
+
+Unverified: real-iPad long-press, callout, Scribble, VoiceOver.
