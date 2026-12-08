@@ -1,4 +1,4 @@
-VERDICT: FIX NEEDED
+VERDICT: FIX NEEDED (re-check)
 
 # B3x review: Pencil tool, Study Tape, Zoom Box (independent reviewer)
 
@@ -688,3 +688,373 @@ See the Tests map below for the full list. The ones that matter most:
 - An iPadOS hardware-keyboard Return. P5 ran in WebKit on Linux.
 - Overview render time and Split View on a device.
 - Full-suite coverage (no CI run).
+
+## Re-check (2026-12-08)
+
+- **Commit re-checked:** `36c2b75` on `Kav-1n/b3x-ink-extras`. `git log --first-parent 35b377c..36c2b75` lists 16
+  commits (the brief says 17):
+  - three merges: `c7024ef` (`0c13940`), `0ddf19f` (`e68f6fb`) and `ad7268e` (train 6, `47f36c1`);
+  - the strings move `a065490`;
+  - the fixes `8af80a7` (tape shield), `1760b31` (Zoom Box) and `c9995f5` (tape taps), and the overview pre-warm
+    `f46e2aa`;
+  - the tests `2688603`, `d656bb1`, `747b2a8`, `f1de6a3`, `583e1f5` and `3aa7d6c`, the format commit `259f1d0`, and
+    the note `36c2b75`.
+- **Bundle base:** `47f36c1` (train 6).
+- **Re-checker:** claude-opus-5-5 on Antigravity, so a different model family from the fixer (gemini-4-neon).
+  - Port 5922.
+  - The server load was 25 to 45 during the runs.
+  - Time box: 17:11 to 18:45 UTC.
+- **Rulings checked:** `docs/task-specs/reviews/B3x-fix.md` (main checkout) and the "Fix round (2026-12-08)" section
+  of `docs/notes/B3x.md`.
+- **Method:**
+  - I read every fix-round commit.
+  - I ran the commands below.
+  - I restored the pre-fix source to show the new tests fail without their fixes.
+  - I wrote 6 mutants of my own on `shield.ts`.
+  - I ran unit probes on the real `createEraser`, page docs, `history` and the overview renderer.
+  - I ran one E2E axe probe, appended to the spec.
+  - Every probe was temporary, and I undid each one with `git restore`. `git status` was clean before this commit.
+  - My own screenshots are in `.shots/B3x-recheck/` (tape options, light and dark). They are not committed.
+
+### Verdict
+
+**FIX NEEDED (re-check): 0 blockers, 1 major, 5 minors, 8 nits.**
+
+- **The product code is sound.** It meets Merge first 1 to 6, rulings 1 to 8 and 10 to 20, and the coordinator
+  decisions, and each has a test that catches a regression. The new tests for issues 1, 2, 3, 4 and 7 fail when their
+  fixes are removed.
+- **No probe lost ink.** I tried pointercancel, a tool switch, undo mid-gesture, a second pointer, and a strip
+  erased or revealed mid-gesture.
+- **One narrow case can erase ink that a strip hides (m2).** A remote edit can cover a strip in the middle of a
+  stroke-mode gesture. Ruling 1 prescribes this behaviour, the case needs a concurrent remote edit inside one gesture,
+  and one Undo restores the stroke. So it is a minor, filed with X4.
+- **The bundle is within its cap.** The library's initial JS grew by +0.05 KB gz against the +1.0 KB cap.
+- **The one major is test-only: ruling 9.** Five of its Playwright bullets are missing or assert nothing. A comment in
+  the spec claims a full-page axe run with no rule disabled, but that run was added in `583e1f5` and removed in
+  `3aa7d6c`. The fix touches only `e2e/b3x-ink-extras.spec.ts`; no product code needs to change.
+
+### Rulings
+
+| Item | Result | Evidence (file:line at `36c2b75`) |
+|---|---|---|
+| Merge first 1 (no full CI) | Met | The fix round queued no full CI. Its coverage ticket (159) is the targeted run that "Done means" asks for. |
+| Merge first 2 (merges) | Met | See "Merge checks" below. |
+| Merge first 3 (strings) | Met | `src/ui/strings/editor.ts:537-574` holds 18 keys (17 + `editor.zoomBoxPreviousLine`), each with a `// src:` line. The `editor.ts` diff against `47f36c1` is +38/−0. `en.ts` keeps the empty B3x markers (595-596) and no B3x key. |
+| Merge first 4 (icons) | Met | `git diff 47f36c1 36c2b75 -- src/ui/icons` is empty. The `ICON_NAMES` assertion is gone, and `inkExtras.test.tsx:11` imports `registerEditor`. |
+| Merge first 5 (guards) | Met | `catalogue-guards.test.ts` and `strings.test.ts` pass inside the 639-test run. |
+| Merge first 6 (B14p seam) | Met | `tape.test.ts:967-969`. |
+| 1 (shield session) | Met (test gap m3) | `createTapeShieldSession` is at `src/engine/tape/shield.ts:106`. `eraser.ts` creates the session at `pointerdown` (`:104`), keeps it in the `EraserContact` field `tapeShield` (`:21`), and makes one region call per batch, after the highlighter-only skip (`:43-54`). The `shieldedIds` field, the lazy `allowedIds` set and the per-batch `tapeShield(ordered, …)` walk of `35b377c` are gone. `allowedIds` survives only as the local name of the session's result (`:53`). Real-eraser tests: P1 `tape.test.ts:1090`; directions, notch, visible tail, revealed strip, highlighter-only and P4 at `:1228-1413`. Session property at `:1414`. The proof and mutants are below. |
+| 2 (under = screen) | Met | The highlighter is always under (`shield.ts:65`). Pen-role strokes use `compareZ` order (`shield.ts:57-59`). Tests: P2 `:1123`, P3 `:1156`, highlighter `:1212`. A fast-check property checks agreement with `compareZ` (`:201`) and the order (`:225`). |
+| 3 (eraser disc) | Met (test gap m3) | Every check uses `radius` (`shield.ts:178`). Tests: P4 `:1195` and the real-eraser precise case `:1393`. M-R3 is killed; M-R3b survives (m3). |
+| 4 (Enter on a control) | Met | `src/engine/zoomBox/extension.ts:19-62` copies `WIDGET_SELECTOR` entry for entry and names its source. Unit tests: `zoomBox.test.ts:366`. E2E: `spec:542-567`, focusing with `focus()` rather than Tab (n6). `keymap.ts` is unchanged. |
+| 5 (WebKit modifier) | Met | `keymapMod` at `spec:34`. The spec is green on `webkit-portrait`: 5 passed. |
+| 6 (mutants, coverage) | Met | Tests and lines: <br>• M-a `tape.test.ts:331` <br>• M-b1, M-b2, E1 and ruling 14 `:621` <br>• E2 `:516` <br>• M-e2 `:552` <br>• E4 `zoomBox.test.ts:446` <br>• `filtersActive` with Study Tape off `selection.test.ts:137` <br>Coverage per the note (tape 95.14/71.00, zoomBox 87.42/71.75, inkExtras 86.85/78.60) was not re-run. |
+| 7 (contacts) | Met | `services.scheduler` is passed in `installs.ts:148-150`, and the raw listeners are gone. Tests: P7 `zoomBox.test.ts:411` and P8/E4 `:446`. The E2E resting palm plus advance is at `spec:527-540`. Proof below. |
+| 8 (slice the overview) | Met (budget: m4) | `overviewRenderer.ts` is a resumable job; it keeps its index and re-decodes only the named ids. Tests: `zoomBox.test.ts:655`. `git diff 47f36c1 36c2b75 -- src/engine/render src/engine/spatial` is empty. The slice budget is in m4. |
+| 9 (Playwright bullets) | **Not met** | Major R1 below. |
+| 10 (X8 numbers) | Met (gaps: m5) | The note records the method, the numbers and the load. See "X8 numbers" below. |
+| 11 (toolbar clearance) | Met | A measured inset plus a ResizeObserver; `--safe-top` is dropped. E2E `@layout` `spec:606-737` covers 320/507/1024/1366 and 1180 × 820, both docks, and the focus puck hit at `:735`. Unit test `inkExtras.test.tsx:292`. The fixer's shots show no overlap. |
+| 12 (Close, same page) | Met | `zoomBox.test.ts:614`: P9 gives one reveal; with the frame inside, the camera is exact. |
+| 13 (over-protection) | Met | By ruling 1. Ink that meets no covered strip erases as before (real-eraser cases at `:1228`). |
+| 14 (tool taps) | Met | `tape.test.ts:621`: at zoom 2.5 a dash draws, at zoom 1 a move toggles, and each announces once. |
+| 15 (zoom box details) | Met | Frame stable at 500 ms (`zoomBox.test.ts:614`, and the E2E). Tap vs drag (`inkExtras.test.tsx:292`). The Auto-advance label is visible at 320 pt in the shots. The palm-gate units comment is present. |
+| 16 (overview robustness) | Met | `inkExtras.test.tsx:292`: a late background redraws once, there is one background per page, and paper colours are cached. A new staleness bug on reopen is m1. |
+| 17 (focus, Previous line) | Met | The section gets focus, and Close returns focus to where it was. Previous line is `zoomBox.previousLine` with a pane button. Tests: the property at `zoomBox.test.ts:237` and `inkExtras.test.tsx:292`. The E2E uses `focus()` (n6). Shots show the button disabled on line 1. |
+| 18 (outside regions) | Met | The note lists the edits. |
+| 19 (nits 19-26) | Met | Test counts are corrected. `wetClear.mockClear` at `tape.test.ts:481` and `:517`. Nit 21 at `zoomBox.test.ts:198`. Nit 23 uses a page with one covered and one revealed strip (`:552`). Nit 24 at `inkExtras.test.tsx:32` and `spec:183-192`. Nit 26: heights are in the note, and `ZOOM_BOX_PANE_HEIGHT_PX` is removed (grep is empty). |
+| 20 (nit 27) | Met | No B3x change; it goes to KNOWN_ISSUES. |
+| Decision: item 6 amended, exception 3 reworded | Met (n3) | `eraser.ts` has one import, one `EraserContact` field, the session at `pointerdown` and one region call. It also splits the hit loop outside the region (n3). |
+| Decision: issue 4 on B3x's side | Met | `git diff 47f36c1 36c2b75 -- src/app/keyboard/keymap.ts` is empty. |
+| Decision: issue 7 via `services.scheduler`; issue 8 composes B1b unedited | Met | `git diff 47f36c1 36c2b75` is empty for `src/ink`, `src/engine/render`, `src/engine/spatial` and `Engine.ts`. |
+| Decision: issue 11 measures the DOM | Met | The U1 variable is a follow-up. |
+| Decision: bundle (≤ +1.0 KB gz initial) | Met | +0.05 KB gz against `47f36c1`. |
+| Decision: X8 over budget, report only | Met | The note reports it; the coordinator rules (m4). |
+
+### Major R1: ruling 9 is not met (test-only)
+
+Ruling 9 lists the Playwright bullets for `e2e/b3x-ink-extras.spec.ts`. Five are missing or assert nothing:
+
+1. **Lasso with Study Tape off, and with Handwriting off** (`spec:451-465`). The test only flips the two switches and
+   reads `aria-checked`. It draws no lasso and asserts no selection, although the comment says "excludes tape". There
+   is unit cover (`selection.test.ts:106-135`), but the bullet asks for E2E.
+2. **Pencil: wet equals committed.** The title (`spec:177`) claims it, but the spec captures no wet ink at all.
+3. **A grain-hole pixel shows the paper** (`spec:216-244`). It counts pixels with alpha ≤ 20 in an 80 × 9 device-px
+   window around a 2 pt line. The rows above and below the line are transparent, so `holePixels > 0` holds with no
+   grain at all. Nothing compares a pixel with the paper.
+4. **Return twice and across a page break** (`spec:577-580`). Enter is pressed twice with no assertion. In the fixer's
+   own shots the frame is still on page 1.
+5. **A remote PageChange from tab 2 redraws the overview, but not while a pen is held.** No E2E exists. Unit cover
+   exists (`inkExtras.test.tsx:292`, `zoomBox.test.ts:446`).
+
+Four more bullets are only partly asserted:
+- **Close restores every `CameraState` field exactly.** Only zoom is checked, within ±0.05 (`spec:601-603`). The
+  units are exact (`zoomBox.test.ts:198`, `:614`).
+- **Erase keeps "same id, same pixels".** It asserts a stroke count and one pixel (`spec:415`, `:444-446`), not the
+  ids.
+- **"Ink pixels unchanged after a reveal".** It checks that ink is present (`spec:313-314`), not that it equals the
+  sample at `:276`.
+- **"Reduced motion, asserted by its effect".** It asserts `matchMedia` (`spec:612-621`). B3x has no animation or
+  transition to observe (grep of B3x's CSS and TSX is empty), so the spec should say so instead of claiming an effect.
+
+The axe comment at `spec:582-584` says "full-page axe with zero disabled rules also runs on the 1-page Zoom Box test
+below in both light and dark themes". That run was added in `583e1f5` and removed in `3aa7d6c`. The only axe calls left
+are at `:585` and `:591`, and both disable `label-content-name-mismatch`. My probe shows the claimed run would fail
+today, because of B4's pill (see "B4 page indicator pill"). B3x's own UI passes the rule.
+
+**Fix (test-only, `e2e/b3x-ink-extras.spec.ts`):**
+- For both filters, draw a lasso over ink and a strip and assert what is selected.
+- Capture the wet Pencil layer before lift and compare it with the committed tiles.
+- Check a pixel inside the stroke's body that matches the paper colour.
+- Press Return until the frame crosses to page 2, and assert the page and the frame.
+- Open tab 2 and edit there. Assert that the overview redraws, and that it does not while a pen is held (use
+  `palmContact` or a held pointer).
+- Compare the full camera with `__nen.engine.getSnapshot`.
+- Assert the ids in the erase cases.
+- Compare the ink sample before and after the reveal.
+- Fix or drop the reduced-motion claim.
+- Replace the axe comment with a pane-scoped axe run that keeps `label-content-name-mismatch` enabled
+  (`include('[data-testid="zoom-box-pane"]')`, light and dark), plus the existing full-page run, with the rule
+  disabled only for B4's pill.
+
+### Failure proofs (pre-fix source restored, then `git restore`)
+
+| Issue | Files restored | Result |
+|---|---|---|
+| 1, 2, 3 | `git restore --source=8af80a7^ -- src/engine/tape/shield.ts src/engine/tape/index.ts src/engine/tools/eraser.ts` | 10 failed. See the list below the table. |
+| 4 | `src/engine/zoomBox/extension.ts` from `1760b31^` | Failed: `zoomBox.test.ts:391` `AssertionError: expected true to be false`, plus `:490` and `:627`. |
+| 7 | `controller.ts`, `filter.ts`, `extension.ts` (zoomBox) from `1760b31^` | 6 failed: P7 `:439` `expected 0 to be greater than 0`; P8 `:490` `expected 292 to be +0`. |
+
+The 10 failures for issues 1, 2 and 3:
+- P1 `tape.test.ts:1110` `expected [] to deeply equal [ 'ink-x' ]`
+- P2 `:1152` `expected [ 'piece1' ] to deeply equal [ 'piece1', 'piece2' ]`
+- P3 `:1192` `expected [ 'tape-t', 'ink-x' ] to deeply equal [ 'tape-t' ]`
+- P4 `:1209` `expected [ 'ink', 'strip' ] to deeply equal [ 'strip' ]`
+- highlighter `:1225` `expected [ 'strip', 'hi' ] to deeply equal [ 'strip' ]`
+- real eraser `:1283` `expected null not to be null`
+- the truth table `:180`
+- the properties `:207` and `:1505`, with `TypeError: compareStrokeOrder is not a function`
+
+The fixer's note quotes older line numbers (n2).
+
+### Mutants of my own (rulings 1, 2, 3; tape and tools suites, 89 tests)
+
+| Mutant | Change | Result |
+|---|---|---|
+| M-R1 | Re-walk the page on every batch (`recorded.clear(); initialized = false` at the top of the filter) | **Killed**, 4 failed: `:1110` `expected [] to deeply equal [ 'ink-x' ]`, `:1152`, `:1283`, and the session property `:1510` ("Property failed after 26 tests"). |
+| M-R1b | No page walk; record only candidate strips | **Killed by one test**: the visible-tail case `:1329` `expected null not to be null`. The session property misses it (m3). |
+| M-R2a | Drop "highlighter always under" (`shield.ts:65`) | **Killed**, 4 failed: `:288` `expected true to be false`, `:1225`, `:1376`, `:1510`. |
+| M-R2b | Drop the counter comparison (`shield.ts:57-59`) | **Killed** by the `compareZ` agreement property: `:219` `expected +0 to be -1`. |
+| M-R3 | `pad = candRadius` (no eraser radius, `shield.ts:178`) | **Killed**, 2 failed: `:288` and the real-eraser P4 precise case `:1393`. |
+| M-R3b | `pad = radius` (no candidate footprint radius) | **Survived**, 89/89 passed (m3). |
+
+### Ink-loss probes (real `createEraser`, `pages.edit` and history)
+
+| Case | Result |
+|---|---|
+| `pointercancel` mid-gesture | Everything is restored exactly. |
+| Tool switch mid-gesture | Everything is restored exactly. |
+| Undo mid-gesture | `history.undo()` throws `HistoryBusyError` (`src/model/history.ts:507`, via `assertNotBusy` at `:334-337`). The gesture stays consistent, and one Undo afterwards restores everything. |
+| Second pointer | Ignored (`eraser.ts:88`, `:111`, `:122`). |
+| Strip erased earlier in the same gesture | The hidden ink stays shielded. |
+| Strip revealed mid-gesture | Conservative: the ink stays. |
+| Strip hidden mid-gesture (remote) after the first-batch walk | Stroke mode: touching the visible tail of an older stroke removes the whole stroke if the strip is not among that batch's candidates. Ruling 1 lets the strip join only through the candidates, so this is within the ruling (m2). It is rare and undoable. |
+| Sliced overview holding a stale page | Display only: no edit path reads the overview. It is stale after close and reopen on the same page (m1). |
+
+### Merge checks
+
+- **Parents:**
+  - `c7024ef` = `35b377c` + `0c13940`
+  - `0ddf19f` = `c7024ef` + `e68f6fb`
+  - `ad7268e` = `f46e2aa` + `47f36c1`
+  - `8a91b0c` and `988ecac` are not ancestors.
+- **One-step comparison:** `git diff --stat $(git merge-tree --write-tree 35b377c 8a91b0c) 0ddf19f` prints nothing.
+- **`installs.ts`:** keeps all three regions: B4 at 80-114, B3x at 144-163 and B6 at 164-188.
+- **`editor.ts`:** each region appears once:
+  - B14p 212-223
+  - B4 224-352
+  - B6 353-382
+  - B12 383-536
+  - B3x 537-574, the last
+- **Unchanged files:** `createAppServices.ts` and `en.ts` are identical to `47f36c1`, with the `import()` form at 234,
+  422 and 439.
+- **Coordinator docs:** the fixer's own commits touch none. The `STATUS.md` and `TASKS.md` diffs come from the
+  coordinator commits `0c13940` and `23b8907`, which were merged in.
+
+### Commands (all from `. scripts/env.sh`; port 5922)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | Exit 0, 4 projects. |
+| `npm run lint` | Exit 0. |
+| `npx vitest run src/engine/tape src/engine/zoomBox src/app/editor/inkExtras src/engine/tools src/engine/selection src/app/editor/selection src/app/editor/tools src/app/keyboard src/ui/toolbar src/ui/strings scripts/catalogue-guards.test.ts --maxWorkers=2` | 39 files, 639 tests passed (42.2 s). |
+| `npm run build` / `npm run check:dist` / `npm run check:bundle` | Exit 0. `check:dist` passed: 255 files, CSP OK. Initial 184.6 KB ≤ 200; editor 170.4 KB ≤ 250; precache 5.58 MB ≤ 12 MB. |
+| `npm run build:e2e` | Exit 0, built from the clean tree after the mutation probes were restored. |
+| `E2E_PORT=5922 E2E_WORKERS=2 npx playwright test e2e/b3x-ink-extras.spec.ts --project=chromium-landscape` | 5 passed (35.8 s). |
+| The same, `--project=webkit-portrait` under `nice -n 10` | 5 passed (1.7 m). |
+| `e2e/b3-toolbar.spec.ts --project=chromium-landscape` | 7 passed (43.5 s). |
+| `e2e/b4-pages.spec.ts --project=chromium-landscape` | 11 passed (1.5 m). |
+| `node scripts/bundle-report.ts --head 36c2b75 --base 47f36c1` | See "Bundle" below. |
+| Failure proofs, mutants, probes | As above. Each was restored, and the tree was clean afterwards. |
+
+### Bundle (against `47f36c1`)
+
+- **Library initial JS:** 184.6 → 184.6 KB gz, really +0.05 KB, within the +1.0 KB cap. Lucide icons stay at 61.
+- **Editor chunks:** 160.6 → 170.4 KB gz (+9.8). The main editor chunk went from 106.8 to 116.4, and
+  `registerEditor` from 9.3 to 9.5. The other editor chunks are unchanged. The absolute cap is 250 KB.
+
+Module deltas in the editor chunk (gz):
+
+| Group | Modules | Total |
+|---|---|---|
+| Zoom Box | `ZoomBoxPane.tsx` +2.41, `zoomBox/controller.ts` +1.49, `overviewRenderer.ts` +0.84, `zoomBox/extension.ts` +0.57, `math.ts` +0.53, `filter.ts` +0.15 | ≈ 5.99 KB |
+| Study Tape | `tape/tool.ts` +0.86, `tape/extension.ts` +0.66, `shield.ts` +0.52, `TapeOptionsPanel.tsx` +0.48, `toggle.ts` +0.28 | ≈ 2.80 KB |
+| Strings and glue | `strings/editor.ts` +0.15, glue +0.14 | ≈ 0.29 KB |
+| Small edits | `selection/tap` +0.09, `deviceSettingsAdapter` +0.09, `engineStrings` +0.08, `installs` +0.07, `LassoOptionsPanel` +0.07, `toolsState` +0.06, `toolbarItems` +0.05, eraser +0.05, pen +0.03 | ≈ 0.75 KB |
+
+What could load later:
+- **The Zoom Box (≈ 6 KB):** the pane, the controller, `overviewRenderer`, `math` and `filter` could load with
+  `lazy()`/`import()` the first time the box opens, the way B4's `PageIndicatorSlotFill` loads. The action
+  registration stays eager.
+- **`TapeOptionsPanel` (≈ 0.5 KB):** could load the first time its options open.
+- **Must stay eager:** `shield.ts`, because the eraser needs it on any page with tape, and the extension and action
+  registrations.
+
+No ruling caps this growth, so this is a follow-up, not a finding.
+
+### B4 page indicator pill, for B4's owner (WCAG 2.5.3 Label in Name; not a B3x finding)
+
+- **Element:** a `<button>` in `src/features/templates/ui/PageIndicatorPill.tsx:84-96`, loaded via
+  `src/app/editor/pages/index.tsx:13`.
+- **Accessible name (`:87`):** `editor.pageIndicatorA11y` = `'{current} of {total}, page navigator'`
+  (`src/ui/strings/editor.ts:46`).
+- **Visible text:**
+  - the `<bdi>` at `:93`, which renders `editor.pageIndicator` = `'{current} of {total}'` (`src/ui/strings/en.ts:119`);
+  - plus `` ` · ${zoomPct}%` `` at `:94` whenever `showZoom` is true (`:58`: not fit width, and zoom ≠ fit zoom).
+- **What I measured** (axe probe at axe time; chromium-landscape):
+
+| Case | Visible text | Accessible name | Result |
+|---|---|---|---|
+| 2-page notebook, fit width | "1 of 2" | "1 of 2, page navigator" | Passes the rule. |
+| 2-page notebook, Zoom Box open (camera at 250 %) | "1 of 2 · 250%" | "1 of 2, page navigator" | Fails: "Text inside the element is not included in the accessible name". |
+| 1-page notebook, Zoom Box open | "1 of 1 · 250%" | "1 of 1, page navigator" | Fails the same way, in light and dark. |
+
+- **Cause:** the zoom suffix, not the page count. The spec comment's "1 / 2" and "multi-page notebooks" are both wrong.
+  Any zoom away from fit width triggers it, with or without B3x.
+- **Fix for B4:** put the zoom into the name, and start the name with the visible text. For example, when the zoom
+  shows, use a key `'{current} of {total} · {zoom}%, page navigator'`.
+- **Scope of the disable:** `label-content-name-mismatch` is disabled only at `e2e/b3x-ink-extras.spec.ts:585` and
+  `:591` (grep finds it nowhere else).
+- **B3x's own UI passes**, with all WCAG 2.0 to 2.2 A/AA and best-practice tags and nothing disabled:
+
+| Scope | Violations | Rules passed | Note |
+|---|---|---|---|
+| Zoom Box pane | 0 | 18 | The rule marks Zoom in and Zoom out "incomplete" (needs review): their only text is an `aria-hidden` "+" or "−" glyph. The names are fine. |
+| Study Tape options, light and dark | 0 | 27 | |
+| Lasso options with the Study Tape row | 0 | 20 | |
+| Pen options with Pencil selected | 0 | 27 | |
+| Full page, 1-page notebook, Zoom Box open, light and dark | Only B4's pill | 36 | |
+
+### X8 numbers
+
+**The numbers hold up as reported, but they show a budget miss.** The note measured overview slices on the dense
+fixture under load ≈ 39 on 8 cores: p50 6.38 ms, p95 27.23 ms, max 49.42 ms.
+
+- **Why the miss is structural:**
+  - Only the outline warm-up yields to the deadline (`overviewRenderer.ts:272-286`).
+  - Each 512 px chunk's `renderBase` plus `appendInk` for every stroke in the chunk runs in one step with no deadline
+    check (`:288-297`; `RENDER_CHUNK_PX` at `renderPage.ts:27`).
+  - A pane-sized overview is one to four chunks, so one step draws a large share of the page.
+- **On a quiet machine:** scaling by load/cores (≈ 4.9×) gives a max near 10 ms and a p95 near 5.6 ms. So the dense
+  fixture's draw step can still exceed 8 ms. This is an estimate (unverified); I did not re-measure.
+- **What the rulings say:** ruling 8 says "stop and ask" over 8 ms. The coordinator decision says report it, and the
+  fixer reported it. The coordinator rules (m4).
+
+### Findings by severity
+
+**Major**
+- **R1:** ruling 9 is not met. See "Major R1" above. Lines: `spec:177`, `:216-244`, `:451-465`, `:577-580`,
+  `:582-584`, `:601-603`.
+
+**Minor (for KNOWN_ISSUES)**
+- **m1: the overview is stale after close and reopen on the same page.**
+  - **Cause:**
+    - The renderer is created once per mount (`ZoomBoxPane.tsx:250-259`).
+    - The PageChange observer is attached only while the box is open (`:397-424`).
+    - `setPage` returns early for the same page (`overviewRenderer.ts:144-147`), and `startJob` resets only on a page
+      change (`:165-167`).
+  - **Effect:** a stroke added while the box was closed is missing from the overview on reopen until the page changes.
+    I probed this: the new stroke is never decoded. A stroke removed while closed stays drawn, by the same path (by
+    reading).
+  - **Severity:** display only, with no data effect. It is a regression from ruling 8's cache.
+  - **Fix:** reset the renderer on close, or force `setPage` on open. Add a unit test: close, add, reopen, and the
+    stroke is drawn.
+- **m2: a strip hidden mid-gesture can miss the shield.**
+  - **What happens:** if a remote edit covers a strip after the first batch's walk, the strip joins only when a
+    batch's candidates include it. In stroke mode, touching the visible tail of an older stroke that runs under that
+    strip removes the whole stroke, including the part the strip now hides.
+  - **Why it is a minor and not a major:** this is the task's "strip hidden mid-gesture" check, and the result is
+    hidden ink erased. But ruling 1 prescribes it ("A covered strip that appears mid-gesture (a remote edit) joins when
+    a batch's candidates include it"; "Remove … the per-batch page walk"). It also needs a concurrent remote edit
+    inside one gesture. The stroke was fully visible when the gesture began, and one Undo restores it. The per-batch
+    walk of `35b377c` would have caught it, so this is a narrow trade-off that ruling 1 made.
+  - **Where it belongs:** with the tape concurrency limit (X4).
+  - **Possible fix:** re-walk when a PageChange turns a tape stroke's alpha to covered during a gesture.
+- **m3: the shield tests have gaps.**
+  - M-R3b survives: with `pad = radius` (no candidate footprint, `shield.ts:178`), all 89 tests pass. `preciseErase`
+    reaches spine points within `radius` plus the stroke's half-width (`src/ink/erase.ts:194`). So under that mutant,
+    an eraser that passes just outside a strip could cut the spine of a thick stroke under the strip's edge, and no
+    test would notice. The code is right; the test is missing.
+  - Only one case catches M-R1b, the visible tail at `tape.test.ts:1329`.
+  - The session property uses one fixed geometry: strips at y 100, x 80-220, 24 pt; ink at y 100, 110 or 180
+    (`:1415-1468`).
+  - **Fix:** add a thick-candidate edge case, and randomise strip position, angle and width in the property.
+- **m4: overview slices are over 8 ms.** See "X8 numbers". To fix it, bound the draw step: draw a chunk's strokes in
+  deadline-sized sub-batches, if B1b's `appendInk` composes additively (unverified); otherwise the coordinator rules
+  on a B1b change.
+- **m5: the X8 report has gaps.**
+  - The wet-draw p95 (budget 1.5 ms) is not separated from the `pointermove` p95.
+  - The wet-against-committed diff for tape is not reported.
+  - WebKit `pointermove` p95 is 4.0 ms, exactly at the 4 ms budget.
+  - The shield's first batch took 23.89 ms under load.
+  - All were measured under load ≈ 39.
+
+**Nit (for KNOWN_ISSUES)**
+- **n1:** the spec comment says the pill shows "1 / 2" and fails on "multi-page notebooks" (`spec:582-583`). It shows
+  "1 of 2 · 250%", and it fails on any zoom away from fit width.
+- **n2:** the fixer's note quotes outdated proof lines. It cites `tape.test.ts:689/726/797/781` and
+  `zoomBox.test.ts:339/387`; they are now `:1110/:1152/:1225/:1209` and `:391/:439`.
+- **n3:** `eraser.ts` splits its hit loop (an `eligibleIds` loop plus a second loop) outside the B3x region. That is
+  wider than exception 3's "one call", but the behaviour is the same.
+- **n4:** a tap on the overview with no pointerdown seen still moves the frame.
+- **n5:** the `isTopBand` heuristic in the toolbar-inset measure (`ZoomBoxPane.tsx:188-240`) assumes the toolbar is a
+  top band. It works for the docks tested, but it is brittle.
+- **n6:** the E2E for rulings 4 and 17 uses `focus()`, so "Tab reaches the controls" is not asserted.
+- **n7:** the "tape options" screenshot that "Done means" asks for is missing. `spec:281-285` looks for a toolbar
+  button named "Study Tape", which never exists, so it skips silently. The options do open from More → Study Tape when
+  tape is active (`EditorScreen.tsx:237-240`), by tap and by keyboard; I checked both. My shots in
+  `.shots/B3x-recheck/` show a clean panel in light and dark.
+- **n8:** at 320 pt the pane is 343 px tall, 42 % of the height. That is acceptable, but it is a lot of a small
+  window; V1's layout should revisit it.
+
+### Follow-ups for KNOWN_ISSUES
+
+- **From this re-check:** m1 to m5 and n1 to n8, as above.
+- **For B4's owner:** the page indicator pill fails WCAG 2.5.3 whenever its zoom suffix shows (details above). After
+  that fix, remove the two `disableRules` in `e2e/b3x-ink-extras.spec.ts:585` and `:591`.
+- **For the editor chunk:** lazy-load the Zoom Box (≈ 6 KB gz) and `TapeOptionsPanel` (≈ 0.5 KB gz) on first use.
+- **Already listed by the coordinator:**
+  - the U1 toolbar-inset variable
+  - the keymap rule for bare Enter while a widget has focus (B12's owner)
+  - the focus puck's `pen` icon for Pencil and tape (B3's owner)
+  - nit 25 (G1 and V1) and nit 27 (B3's owner and D4c)
+  - the tape concurrency limit (X4)
+  - the original review's unverified items
+
+### Unverified
+
+- Real iPad Pencil pressure, tilt, hover and palm; 120 Hz feel; the grain look.
+- Overview slice time on a quiet machine or a device (estimate only).
+- The coverage numbers. I took them from the note (ticket 159) and did not re-run them.
+- A PDF page's pending background in the overview on a device.
+- A remote strip move mid-gesture keeping the old outline in the session (by reading only).
+- VoiceOver names and announcements on a device; an iPadOS hardware Return.
