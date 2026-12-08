@@ -2,8 +2,8 @@
  * B1p: a pencil's spine skips the grain. `strokeSpine`, and `strokeBounds` through it, run for
  * every stroke in the spatial index, hit testing, the lasso and the eraser, so the core they
  * read (`spineCore`) must not build grain state whose hole work would be thrown away, and
- * skipping it must not change the spine by a bit. No module mock: the node project shares one
- * module graph across files (`isolate: false`), so a mock of `./pencil` never reaches `core.ts`.
+ * skipping it must not change the spine by a bit. `spineCore` exposes that core, so these tests
+ * need no spy and no module mock.
  */
 import { describe, expect, it } from 'vitest';
 import { createCore, pointRadius } from './core';
