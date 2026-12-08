@@ -15,6 +15,7 @@ export function createEngineDom(container: HTMLElement, label: string) {
   const doc = container.ownerDocument;
   const viewport = layer(doc, 'div', 'viewport');
   viewport.tabIndex = -1;
+  viewport.dataset.nenCanvas = ''; // the focus target of the selection actions and the action bar
   viewport.setAttribute('aria-label', label);
   viewport.setAttribute('role', 'group'); // not a landmark: the surrounding <main> already carries this name
   Object.assign(viewport.style, {

@@ -8,11 +8,7 @@ export async function selectTextTool(page: Page): Promise<void> {
     return;
   }
   await page.getByRole('button', { name: 'More options' }).click();
-  // Keyboard activation: in WebKit the open More menu is not hit-testable above the page ink layer
-  // (elementFromPoint returns .page-ink), so a pointer click never lands. Recorded in docs/notes/B5.md.
-  const item = page.getByRole('menuitem', { name: 'Text box' });
-  await item.focus();
-  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Text box' }).click();
   await expect(page.getByRole('menu', { name: 'More options' })).toHaveCount(0);
 }
 
