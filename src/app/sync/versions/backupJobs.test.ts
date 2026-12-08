@@ -11,10 +11,12 @@ import {
   type WriteNenBackupResult,
 } from '@/features/export';
 import type { LocalVersionsManager } from '@/sync';
+import { getLiveRegionSnapshot, resetLiveRegion, subscribeLiveRegion } from '@/ui/a11y';
 import { t } from '@/ui/strings';
 import { progressPercent, runExport, runImport } from './backupJobs';
 import { openNotebook } from './navigate';
 import { backupJob, resetVersionsState, versionsOverlay, versionsRuntime } from './state';
+import { versionsText } from './strings';
 
 vi.mock('@/features/export', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -56,10 +58,27 @@ function importError(code: BackupImportErrorCode, detail: string, imported = 0):
   });
 }
 
+const unsubscribes: (() => void)[] = [];
+
 afterEach(() => {
+  while (unsubscribes.length > 0) {
+    unsubscribes.pop()?.();
+  }
+  resetLiveRegion();
   resetVersionsState();
   resetToasts();
 });
+
+/** Every polite live-region announcement from now on (toasts announce when they render, which no test here does). */
+function heard(): readonly string[] {
+  const messages: string[] = [];
+  unsubscribes.push(
+    subscribeLiveRegion(() => {
+      messages.push(getLiveRegionSnapshot().message);
+    }),
+  );
+  return messages;
+}
 
 function install(): void {
   const services = {
@@ -224,6 +243,31 @@ describe('runExport', () => {
     expect(backupJob.get()).toBeNull();
   });
 
+  it('announces the start, and a cancel that shows no toast, to the polite live region (fix round 1)', async () => {
+    install();
+    const messages = heard();
+    write.mockImplementation(
+      (_deps, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => {
+            reject(abortError());
+          });
+        }),
+    );
+    const run = runExport('sheet');
+    expect(messages).toEqual([versionsText('settings.backupExporting')]);
+    // A second tap opens the sheet on the running job and says nothing new.
+    await runExport('sheet');
+    expect(messages).toHaveLength(1);
+    backupJob.get()?.cancel();
+    await run;
+    expect(messages).toEqual([
+      versionsText('settings.backupExporting'),
+      versionsText('settings.backupExportCancelled'),
+    ]);
+    expect(getToastQueueLength()).toBe(0);
+  });
+
   it('runs one job at a time; a second tap from the popover opens the sheet on the running job', async () => {
     install();
     const pending = deferred<WriteNenBackupResult>();
@@ -268,6 +312,21 @@ describe('runImport', () => {
     expect(open).toHaveBeenCalledWith('nb-1');
     expect(backupJob.get()).toBeNull();
     expect(versionsOverlay.get()).toBeNull();
+  });
+
+  it('announces the start to the polite live region (fix round 1)', async () => {
+    install();
+    const messages = heard();
+    const pending = deferred<ImportNenBackupResult>();
+    importBackup.mockReturnValue(pending.promise);
+    const run = runImport(Promise.resolve([file()]), { origin: 'card' });
+    await vi.waitFor(() => {
+      expect(importBackup).toHaveBeenCalledTimes(1);
+    });
+    expect(messages).toEqual([versionsText('settings.backupImporting')]);
+    pending.resolve(imported(['nb-1', 'nb-2']));
+    await run;
+    expect(messages).toEqual([versionsText('settings.backupImporting')]);
   });
 
   it('counts a library import', async () => {
