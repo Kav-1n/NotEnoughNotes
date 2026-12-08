@@ -43,7 +43,11 @@ import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
 import { createInstallsLease, importPdfNotebooks, installPdfBoot } from '@/features/pdf/boot'; // B7
-import { exportLibraryNotebooks, installExportBoot } from '@/features/export/boot'; // B7
+import {
+  exportLibraryNotebooks,
+  exportPdfBackups,
+  installExportBoot,
+} from '@/features/export/boot'; // B7
 import { registerLibraryExportAction, registerLibraryImportAction } from './library/extensions'; // B7
 
 export interface ComposeInput {
@@ -131,6 +135,9 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // PDF import, text job and host (items 1, 2, 5) and the export sheet, worker and host (items 9 to 11). `services`
   // exists from step 7: the late closures throw a ReferenceError until then, and both boots wait for it. Each host
   // registers its 'app.overlay' fill on first use, so the library entry carries no host UI.
+  // R8: B11w's late blob download for both boots (it rejects with `BlobUnavailableError('signedOut')` while
+  // `services.sync` is absent) and its Drive writer for the PDF backups (item 11).
+  const requestBlob = createLateRequestBlob(() => services.sync);
   const loadEditorInstalls = async (): Promise<() => void> => {
     const { installEditor } = await import('@/app/editor/installs');
     return installEditor(services);
@@ -145,6 +152,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         }),
       idle,
       services: () => services,
+      requestBlob,
       registerHost: (Component) => {
         cleanups.push(registerSlotFill('app.overlay', { id: 'b7.pdfHost', Component }));
       },
@@ -154,6 +162,15 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         new Worker(new URL('../workers/export.ts', import.meta.url), { type: 'module' }),
       services: () => services,
       loadEditorInstalls,
+      requestBlob,
+      // Signed in (`status().account` is set while auth is verified or in Reconnect), the backups go to Drive's
+      // `Exports/`; signed out or without a sync engine, they save locally. Read once per notebook.
+      writeExport: () => {
+        const sync = services.sync;
+        return sync === undefined || sync.engine.status().account === null
+          ? null
+          : (notebookId, title, pdf) => sync.writeExport(notebookId, title, pdf);
+      },
       registerHost: (Component) => {
         cleanups.push(registerSlotFill('app.overlay', { id: 'b7.exportHost', Component }));
       },
@@ -170,6 +187,22 @@ export async function compose(input: ComposeInput): Promise<Composition> {
       exportLibraryNotebooks(notebookIds);
     }),
   );
+  {
+    // R8: Settings → Sync shows `sync.exportPdfBackups` while the exporter is registered. The registry loads by
+    // `import()` (the sync chunks already hold it), so the library entry carries only the call. B14's preloadError
+    // handler makes a failed chunk resolve undefined, so the catch covers the callback too.
+    let exporterDisposed = false;
+    let offExporter: (() => void) | null = null;
+    void import('./sync/extensions')
+      .then(({ registerPdfBackupExporter }) => {
+        if (!exporterDisposed) offExporter = registerPdfBackupExporter(exportPdfBackups);
+      })
+      .catch(() => undefined);
+    cleanups.push(() => {
+      exporterDisposed = true;
+      offExporter?.();
+    });
+  }
   // endregion B7
   // region B8
   // GlobalRecordingPillFill lazy-registers in step 6 on first active recording so Library boot stays lean.
