@@ -23,6 +23,7 @@ export function RecordingPill({ audio, compact = false }: RecordingPillProps): J
   }
 
   const isPaused = state.kind === 'paused';
+  const hasSavingProblem = Boolean(state.savingProblem);
   const levels = audio.levels();
 
   const onPointerDownGuard = (ev: PointerEvent<HTMLButtonElement>): void => {
@@ -59,7 +60,7 @@ export function RecordingPill({ audio, compact = false }: RecordingPillProps): J
       <div className={styles.statusCluster}>
         <span
           aria-hidden="true"
-          className={[styles.statusDot, isPaused ? styles.statusDotPaused : '']
+          className={[styles.statusDot, isPaused || hasSavingProblem ? styles.statusDotPaused : '']
             .filter(Boolean)
             .join(' ')}
         />
@@ -69,30 +70,40 @@ export function RecordingPill({ audio, compact = false }: RecordingPillProps): J
       </div>
 
       {!compact ? (
-        <>
-          <div className={styles.waveformLive} aria-hidden="true">
-            {levels.map((lvl, idx) => {
-              const barPx = isPaused ? 4 : Math.round(4 + Math.max(0, Math.min(1, lvl)) * 12);
-              return (
-                <span
-                  key={idx}
-                  className={styles.waveformLiveBar}
-                  style={{ blockSize: `${String(barPx)}px` }}
-                />
-              );
-            })}
-          </div>
-          <div className={styles.captionWrap}>
-            <span
-              className={[styles.captionState, isPaused ? styles.captionStatePaused : '']
-                .filter(Boolean)
-                .join(' ')}
-            >
-              {isPaused ? t('audio.paused') : t('audio.recording')}
-            </span>
-            <span className={styles.captionHint}>{t('audio.linkingInk')}</span>
-          </div>
-        </>
+        <div className={styles.waveformLive} aria-hidden="true">
+          {levels.map((lvl, idx) => {
+            const barPx = isPaused ? 4 : Math.round(4 + Math.max(0, Math.min(1, lvl)) * 12);
+            return (
+              <span
+                key={idx}
+                className={styles.waveformLiveBar}
+                style={{ blockSize: `${String(barPx)}px` }}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+
+      {hasSavingProblem ? (
+        <div
+          className={[styles.captionWrap, styles.captionWrapProblem].join(' ')}
+          data-testid="nen-recording-not-saving"
+        >
+          <span className={[styles.captionState, styles.captionStatePaused].join(' ')}>
+            {t('audio.notSavingCaption')}
+          </span>
+        </div>
+      ) : !compact ? (
+        <div className={styles.captionWrap}>
+          <span
+            className={[styles.captionState, isPaused ? styles.captionStatePaused : '']
+              .filter(Boolean)
+              .join(' ')}
+          >
+            {isPaused ? t('audio.paused') : t('audio.recording')}
+          </span>
+          <span className={styles.captionHint}>{t('audio.linkingInk')}</span>
+        </div>
       ) : null}
 
       <div className={styles.pillActions}>

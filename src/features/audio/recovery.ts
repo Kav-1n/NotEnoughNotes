@@ -236,8 +236,17 @@ export async function runAudioBootRecovery(
             },
           });
           if (sealed !== null) {
-            cumulativeStartMs = startMs + sealed.durationMs;
-            segmentsRecovered += 1;
+            if (!sealed.alreadySealed) {
+              cumulativeStartMs = startMs + sealed.durationMs;
+              segmentsRecovered += 1;
+            } else {
+              const latestEntry = nbAcc.recordings.get(recordingId);
+              cumulativeStartMs =
+                latestEntry?.segments.reduce(
+                  (end, s) => Math.max(end, s.startMs + s.durationMs),
+                  0,
+                ) ?? cumulativeStartMs;
+            }
           }
         }
 

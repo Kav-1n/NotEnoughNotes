@@ -507,12 +507,15 @@ export interface SealedSegmentResult {
   readonly sha256: string;
   readonly bytes: number;
   readonly durationMs: number;
+  readonly alreadySealed?: boolean;
 }
 
 /**
  * Seals `[recordingId, segmentIndex, 0..N]` into `BlobStore` and `nb:<id>` following strict
- * invariants `D5` (`registerAsset` before `appendSegment`), `D6` (`AUDIO_ORIGIN`), and `A12`
- * (`recChunks` rows deleted ONLY after `docStore.flush()` resolves; kept on any failure).
+ * invariants `D5` (`registerAsset` before `appendSegment`), `D6` (`AUDIO_ORIGIN`), `A12`
+ * (`recChunks` rows deleted ONLY after `docStore.flush()` resolves; kept on any failure),
+ * and `M2` idempotence (skips `appendSegment` if a segment with the same content-addressed
+ * `sha256` already exists, while still flushing and deleting leftover `recChunks`).
  */
 export async function sealSegmentFromChunks(
   opts: SealSegmentOptions,
@@ -540,41 +543,52 @@ export async function sealSegmentFromChunks(
 
   opts.afterBlobPut?.();
 
-  // Step 2 (D5, D6): Register asset in `nb:<id>` BEFORE appending segment reference, with AUDIO_ORIGIN
-  opts.notebook.registerAsset(
-    {
-      sha256,
-      kind: 'audio',
-      mime: effectiveMime,
-      bytes: segmentBlob.size,
-    },
-    AUDIO_ORIGIN,
-  );
+  const existingRec = opts.notebook.recordings.get(opts.recordingId);
+  const existingSeg = existingRec?.segments.find((s) => s.blob === sha256) ?? null;
 
-  // Step 3 (D5, D6): Append segment reference with AUDIO_ORIGIN
-  opts.notebook.recordings.appendSegment(
-    opts.recordingId,
-    {
-      blob: sha256,
-      startMs: Math.max(0, Math.round(opts.startMs)),
-      durationMs: effectiveDurationMs,
-      mime: effectiveMime,
-      ...(effectivePeaks !== undefined && effectivePeaks.length > 0
-        ? { peaks: effectivePeaks }
-        : {}),
-    },
-    AUDIO_ORIGIN,
-  );
+  if (existingSeg === null) {
+    // Step 2 (D5, D6): Register asset in `nb:<id>` BEFORE appending segment reference, with AUDIO_ORIGIN
+    opts.notebook.registerAsset(
+      {
+        sha256,
+        kind: 'audio',
+        mime: effectiveMime,
+        bytes: segmentBlob.size,
+      },
+      AUDIO_ORIGIN,
+    );
+
+    // Step 3 (D5, D6): Append segment reference with AUDIO_ORIGIN
+    opts.notebook.recordings.appendSegment(
+      opts.recordingId,
+      {
+        blob: sha256,
+        startMs: Math.max(0, Math.round(opts.startMs)),
+        durationMs: effectiveDurationMs,
+        mime: effectiveMime,
+        ...(effectivePeaks !== undefined && effectivePeaks.length > 0
+          ? { peaks: effectivePeaks }
+          : {}),
+      },
+      AUDIO_ORIGIN,
+    );
+  }
 
   // Step 4 (A12): Await durable op-log commit BEFORE deleting `recChunks` rows
   await opts.docStore.flush();
 
-  // Step 5 (A12): Delete `recChunks` rows only after `flush()` resolved
-  await deleteSegmentChunks(opts.store, opts.recordingId, opts.segmentIndex);
+  // Step 5 (A12, M2): Delete `recChunks` rows only after `flush()` resolved; if cleanup itself
+  // fails (e.g. full disk), M2 idempotence prevents duplicate sealing on next recovery.
+  try {
+    await deleteSegmentChunks(opts.store, opts.recordingId, opts.segmentIndex);
+  } catch {
+    // Best-effort post-flush cleanup; segment is already durably committed.
+  }
 
   return {
     sha256,
     bytes: segmentBlob.size,
-    durationMs: effectiveDurationMs,
+    durationMs: existingSeg?.durationMs ?? effectiveDurationMs,
+    alreadySealed: existingSeg !== null,
   };
 }

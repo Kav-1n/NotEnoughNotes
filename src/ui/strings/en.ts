@@ -709,6 +709,24 @@ export const en = {
   'audio.pausedAnnounce': 'Recording paused',
   // src: docs/design/screens/06-audio.md §4
   'audio.stoppedAnnounce': 'Recording stopped',
+  // src: docs/task-specs/reviews/B8-fix.md Ruling 8
+  'audio.resumedAnnounce': 'Recording resumed',
+  // src: docs/task-specs/reviews/B8-fix.md Ruling 4
+  'audio.playbackPausedAnnounce': 'Playback paused',
+  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
+  'audio.notSavingCaption': 'Not saving',
+  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
+  'audio.saveWarningQuota': 'Storage is full — audio not saving',
+  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
+  'audio.saveWarningError': 'Cannot save audio — retrying',
+  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
+  'audio.pendingCapToast': 'Stopped after 30 minutes of unsaved audio. Earlier audio was kept.',
+  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
+  'audio.partialSaveErrorToast': 'Saved {duration} of {title} — latest audio could not be saved.',
+  // src: docs/task-specs/reviews/B8-fix.md Ruling 1
+  'audio.saveErrorToast': 'Could not save this recording.',
+  // src: docs/task-specs/reviews/B8-fix.md Ruling 6
+  'audio.nothingRecordedToast': 'Nothing was recorded',
   // endregion B8
   // region B9
   // src: PRD §5.1 LIB-5

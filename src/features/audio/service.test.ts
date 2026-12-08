@@ -11,9 +11,20 @@ import { createFakeBridge } from '@/platform/testing';
 import { createFakeLockManager, createTestAudioHarness } from '@/test/audio';
 import { createTestServices } from '@/test/services';
 import { t } from '@/ui/strings';
-import { readAllRecChunks, readSegmentChunks, writeRecChunk } from './chunks';
-import { PLAYBACK_RATES, SAVED_TOAST_DURATION_MS, WEB_LOCK_PREFIX } from './constants';
+import {
+  readAllRecChunks,
+  readSegmentChunks,
+  sealSegmentFromChunks,
+  writeRecChunk,
+} from './chunks';
+import {
+  PENDING_AUDIO_CAP_MS,
+  PLAYBACK_RATES,
+  SAVED_TOAST_DURATION_MS,
+  WEB_LOCK_PREFIX,
+} from './constants';
 import { negotiateCodec } from './recorder';
+import { runAudioBootRecovery } from './recovery';
 
 describe('src/features/audio/service — codec order, clockFor, pause/resume, S13 backgrounding, S14 boot recovery & multi-segment player', () => {
   it('negotiates MediaRecorder codecs in strict ADR-0005 §8 order (48 kbps Opus WebM -> 64 kbps AAC MP4 -> MP4)', () => {
@@ -494,6 +505,326 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
       h.services.docStore.release(pageDocId('pg_hist_1'));
       h.services.docStore.release(nbDocId);
       await harness.audio.dispose();
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('M1: recovers from transient QuotaExceededError on recChunks put and seals all chunks in order without holes', async () => {
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'M1 Transient Quota' });
+      const baseStore = h.services.store;
+      let recPutAttempt = 0;
+      const wrappedStore: typeof baseStore = {
+        ...baseStore,
+        tx(stores, mode, fn, options) {
+          if (mode === 'readwrite' && stores.includes('recChunks')) {
+            recPutAttempt += 1;
+            // Reject attempts 2 and 3 (chunk 2), recover from attempt 4 onward
+            if (recPutAttempt === 2 || recPutAttempt === 3) {
+              return Promise.reject(
+                new DOMException('Storage quota exceeded', 'QuotaExceededError'),
+              );
+            }
+          }
+          return baseStore.tx(stores, mode, fn, options);
+        },
+      };
+
+      const harness = createTestAudioHarness({
+        ...h.services,
+        store: wrappedStore,
+        library: h.services.library.accessor,
+        autoRecover: false,
+        captureOptions: {
+          autoTimesliceClock: undefined,
+          emitTailOnStop: false,
+          supportedMimeTypes: ['audio/mp4'],
+        },
+      });
+
+      await harness.audio.record(nb.id);
+      const rec = harness.capture.latestRecorder();
+      expect(rec).not.toBeNull();
+
+      // Chunk 1 succeeds immediately
+      h.clock.advance(1_000);
+      rec?.emitChunk(new Uint8Array([10]));
+      await vi.waitFor(() => {
+        expect(recPutAttempt).toBe(1);
+      });
+      expect(harness.audio.state()).toMatchObject({ kind: 'recording', savingProblem: null });
+
+      // Chunk 2 fails (attempt 2) -> warning toast shown + savingProblem === 'quota'
+      h.clock.advance(1_000);
+      rec?.emitChunk(new Uint8Array([20]));
+      await vi.waitFor(() => {
+        expect(harness.audio.state()).toMatchObject({ kind: 'recording', savingProblem: 'quota' });
+      });
+      expect(harness.activeToasts).toContainEqual(
+        expect.objectContaining({ key: 'audio.saveWarningQuota', tone: 'warning', durationMs: 0 }),
+      );
+
+      // Chunk 3 also sees attempt 3 fail (chunk 2 stays at head of pending queue!)
+      h.clock.advance(1_000);
+      rec?.emitChunk(new Uint8Array([30]));
+      await vi.waitFor(() => {
+        expect(recPutAttempt).toBe(3);
+      });
+
+      // Chunk 4 triggers drain -> chunk 2, chunk 3, and chunk 4 all succeed in exact order!
+      h.clock.advance(1_000);
+      rec?.emitChunk(new Uint8Array([40]));
+      await vi.waitFor(() => {
+        expect(harness.audio.state()).toMatchObject({ kind: 'recording', savingProblem: null });
+      });
+      // Persistent warning toast was dismissed when writes recovered!
+      expect(harness.activeToasts.some((item) => item.key === 'audio.saveWarningQuota')).toBe(
+        false,
+      );
+
+      await harness.audio.stop();
+
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      const nbAcc = notebookOf(nbDoc, h.services.model);
+      const saved = nbAcc.recordings.list();
+      expect(saved).toHaveLength(1);
+      expect(saved[0]?.segments).toHaveLength(1);
+
+      const segSha = saved[0]?.segments[0]?.blob ?? '';
+      const blob = await h.services.blobStore.get(segSha);
+      expect(blob).not.toBeNull();
+      const joinedBytes = new Uint8Array(await (blob as Blob).arrayBuffer());
+      expect(Array.from(joinedBytes)).toEqual([10, 20, 30, 40]);
+
+      h.services.docStore.release(nbDocId);
+      await harness.audio.dispose();
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('M1: unrecoverable write failure seals stored prefix without rejecting stop(), and 30-min cap auto-stops and seals', async () => {
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'M1 Unrecoverable & Cap' });
+      const baseStore = h.services.store;
+      let failWrites = false;
+      const wrappedStore: typeof baseStore = {
+        ...baseStore,
+        tx(stores, mode, fn, options) {
+          if (failWrites && mode === 'readwrite' && stores.includes('recChunks')) {
+            return Promise.reject(new Error('Disk I/O failure'));
+          }
+          return baseStore.tx(stores, mode, fn, options);
+        },
+      };
+
+      const harness = createTestAudioHarness({
+        ...h.services,
+        store: wrappedStore,
+        library: h.services.library.accessor,
+        autoRecover: false,
+        captureOptions: {
+          autoTimesliceClock: undefined,
+          emitTailOnStop: false,
+          supportedMimeTypes: ['audio/mp4'],
+        },
+      });
+
+      // Part A: Unrecoverable write after 2 saved chunks -> stop() resolves, seals [11, 22], shows partialSaveErrorToast
+      await harness.audio.record(nb.id);
+      const rec1 = harness.capture.latestRecorder();
+      h.clock.advance(1_000);
+      rec1?.emitChunk(new Uint8Array([11]));
+      h.clock.advance(1_000);
+      rec1?.emitChunk(new Uint8Array([22]));
+      await vi.waitFor(async () => {
+        const all = await readAllRecChunks(baseStore, h.clock.now());
+        expect(all).toHaveLength(2);
+      });
+
+      failWrites = true;
+      h.clock.advance(1_000);
+      rec1?.emitChunk(new Uint8Array([33]));
+      await vi.waitFor(() => {
+        expect(harness.audio.state()).toMatchObject({ kind: 'recording', savingProblem: 'error' });
+      });
+      expect(harness.activeToasts).toContainEqual(
+        expect.objectContaining({ key: 'audio.saveWarningError', tone: 'warning', durationMs: 0 }),
+      );
+
+      await expect(harness.audio.stop()).resolves.toBeUndefined();
+      expect(harness.audio.state()).toEqual({ kind: 'idle' });
+      expect(harness.activeToasts.some((item) => item.key === 'audio.saveWarningError')).toBe(
+        false,
+      );
+      expect(harness.toasts).toContainEqual(
+        expect.objectContaining({ key: 'audio.partialSaveErrorToast', tone: 'danger' }),
+      );
+
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      const nbAcc = notebookOf(nbDoc, h.services.model);
+      const savedAfterPartA = nbAcc.recordings.list();
+      expect(savedAfterPartA).toHaveLength(1);
+      const prefixSha = savedAfterPartA[0]?.segments[0]?.blob ?? '';
+      const prefixBlob = await h.services.blobStore.get(prefixSha);
+      expect(Array.from(new Uint8Array(await (prefixBlob as Blob).arrayBuffer()))).toEqual([
+        11, 22,
+      ]);
+
+      // Part B: 30-minute pending audio cap stops and seals stored prefix automatically with pendingCapToast
+      failWrites = false;
+      await harness.audio.record(nb.id);
+      const rec2 = harness.capture.latestRecorder();
+      h.clock.advance(1_000);
+      rec2?.emitChunk(new Uint8Array([77]));
+      await vi.waitFor(async () => {
+        const all = await readAllRecChunks(baseStore, h.clock.now());
+        expect(all.length).toBeGreaterThanOrEqual(1);
+      });
+
+      failWrites = true;
+      h.clock.advance(PENDING_AUDIO_CAP_MS + 1_000);
+      rec2?.emitChunk(new Uint8Array([88]));
+
+      await vi.waitFor(() => {
+        expect(harness.audio.state()).toEqual({ kind: 'idle' });
+      });
+      expect(harness.toasts).toContainEqual(
+        expect.objectContaining({ key: 'audio.pendingCapToast', tone: 'danger' }),
+      );
+      expect(nbAcc.recordings.list()).toHaveLength(2);
+      expect(nbAcc.recordings.list()[1]?.segments).toHaveLength(1);
+
+      h.services.docStore.release(nbDocId);
+      await harness.audio.dispose();
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('M2: sealing twice and crash between docStore.flush() and deleteSegmentChunks both produce one segment with unchanged timeline', async () => {
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'M2 Idempotent Seal' });
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      const nbAcc = notebookOf(nbDoc, h.services.model);
+      nbAcc.ensureMeta({ notebookId: nb.id }, 'system');
+      nbAcc.recordings.create({ id: 'rec_m2_dup', title: 'Lecture M2' }, AUDIO_ORIGIN);
+
+      await writeRecChunk(h.services.store, ['rec_m2_dup', 0, 0], {
+        notebookId: nb.id,
+        mime: 'audio/mp4',
+        startMs: 0,
+        durationMs: 2_000,
+        createdAtMs: h.clock.now(),
+        data: new Uint8Array([1, 2, 3, 4]),
+      });
+
+      const pumpRecovery = async (): Promise<void> => {
+        let done = false;
+        const p = runAudioBootRecovery({
+          store: h.services.store,
+          docStore: h.services.docStore,
+          blobStore: h.services.blobStore,
+          library: h.services.library.accessor,
+          model: h.services.model,
+          scheduler: h.services.scheduler,
+          clock: h.clock,
+          ids: h.services.ids,
+          locks: null,
+        }).finally(() => {
+          done = true;
+        });
+        while (!done) {
+          h.frames.step((ms) => {
+            h.clock.advance(ms);
+          }, 60);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        await p;
+      };
+
+      // Run recovery 1 -> seals segment [0..2000]
+      await pumpRecovery();
+      expect(nbAcc.recordings.get('rec_m2_dup')?.segments).toHaveLength(1);
+      expect(nbAcc.recordings.get('rec_m2_dup')?.segments[0]).toMatchObject({
+        startMs: 0,
+        durationMs: 2_000,
+      });
+
+      // Simulate crash between flush() and deleteSegmentChunks: identical chunk row is still in recChunks on next boot!
+      await writeRecChunk(h.services.store, ['rec_m2_dup', 0, 0], {
+        notebookId: nb.id,
+        mime: 'audio/mp4',
+        startMs: 0,
+        durationMs: 2_000,
+        createdAtMs: h.clock.now(),
+        data: new Uint8Array([1, 2, 3, 4]),
+      });
+
+      await pumpRecovery();
+
+      // Must still have ONE segment at startMs=0, durationMs=2000, and recChunks cleaned up!
+      const segmentsAfter = nbAcc.recordings.get('rec_m2_dup')?.segments ?? [];
+      expect(segmentsAfter).toHaveLength(1);
+      expect(segmentsAfter[0]).toMatchObject({ startMs: 0, durationMs: 2_000 });
+      const remainingRows = await h.services.store.tx(['recChunks'], 'readonly', (tx) =>
+        tx.objectStore('recChunks').count(),
+      );
+      expect(remainingRows).toBe(0);
+
+      // Direct sealSegmentFromChunks twice on identical chunks also yields one segment
+      await writeRecChunk(h.services.store, ['rec_m2_dup', 1, 0], {
+        notebookId: nb.id,
+        mime: 'audio/mp4',
+        startMs: 2_000,
+        durationMs: 1_500,
+        createdAtMs: h.clock.now(),
+        data: new Uint8Array([9, 8, 7]),
+      });
+      await sealSegmentFromChunks({
+        store: h.services.store,
+        blobStore: h.services.blobStore,
+        docStore: h.services.docStore,
+        notebook: nbAcc,
+        recordingId: 'rec_m2_dup',
+        segmentIndex: 1,
+        startMs: 2_000,
+        durationMs: 1_500,
+        mime: 'audio/mp4',
+      });
+      await writeRecChunk(h.services.store, ['rec_m2_dup', 1, 0], {
+        notebookId: nb.id,
+        mime: 'audio/mp4',
+        startMs: 3_500,
+        durationMs: 1_500,
+        createdAtMs: h.clock.now(),
+        data: new Uint8Array([9, 8, 7]),
+      });
+      await sealSegmentFromChunks({
+        store: h.services.store,
+        blobStore: h.services.blobStore,
+        docStore: h.services.docStore,
+        notebook: nbAcc,
+        recordingId: 'rec_m2_dup',
+        segmentIndex: 1,
+        startMs: 3_500,
+        durationMs: 1_500,
+        mime: 'audio/mp4',
+      });
+      expect(nbAcc.recordings.get('rec_m2_dup')?.segments).toHaveLength(2);
+      expect(nbAcc.recordings.get('rec_m2_dup')?.segments[1]).toMatchObject({
+        startMs: 2_000,
+        durationMs: 1_500,
+      });
+
+      h.services.docStore.release(nbDocId);
     } finally {
       await h.dispose();
     }

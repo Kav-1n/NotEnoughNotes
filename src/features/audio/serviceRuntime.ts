@@ -7,6 +7,7 @@ import {
   notebookDocId,
   notebookOf,
   type DocId,
+  type NotebookAccessor,
 } from '@/model';
 import { t } from '@/ui/strings';
 import {
@@ -14,6 +15,7 @@ import {
   SAVED_TOAST_DURATION_MS,
   WEB_LOCK_PREFIX,
   ZERO_LEVELS,
+  type AudioSaveProblem,
   type AudioService,
   type AudioServiceDeps,
   type AudioState,
@@ -37,11 +39,14 @@ import { runAudioBootRecovery } from './recovery';
 interface ActiveRecordingHandle {
   readonly notebookId: string;
   readonly nbDocId: DocId;
+  readonly nbAcc: NotebookAccessor;
   readonly recordingId: string;
   readonly title: string;
   readonly segmentIndex: number;
   readonly priorDurationMs: number;
   readonly session: ActiveRecorderSession;
+  savingProblem: AudioSaveProblem | null;
+  dismissWarningToast: (() => void) | null;
   releaseWakeLock: (() => void) | null;
   readonly releaseWebLock: () => void;
 }
@@ -201,10 +206,21 @@ export function createAudioServiceRuntime(
     }
   }
 
+  function dismissWarningToastOf(handle: ActiveRecordingHandle): void {
+    const dismiss = handle.dismissWarningToast;
+    handle.dismissWarningToast = null;
+    try {
+      dismiss?.();
+    } catch {
+      // Ignore toast dismiss errors
+    }
+  }
+
   function handleBackgroundInterrupt(): void {
     if (disposed || activeRec === null) return;
     const rec = activeRec;
     activeRec = null;
+    dismissWarningToastOf(rec);
     const totalMs = Math.max(rec.priorDurationMs, Math.round(rec.session.totalOffsetMs()));
 
     interruptedByNotebook.set(rec.notebookId, {
@@ -360,10 +376,13 @@ export function createAudioServiceRuntime(
               segmentIndex,
               elapsedMs: Math.round(session.totalOffsetMs()),
               started: true,
+              savingProblem: handleRef.savingProblem,
             },
             true,
           );
-          deps.announce?.(t('audio.startedAnnounce'));
+          deps.announce?.(
+            resumePrompt !== null ? t('audio.resumedAnnounce') : t('audio.startedAnnounce'),
+          );
         },
         onStateTick: () => {
           if (disposed || handleRef === null || activeRec !== handleRef) return;
@@ -377,6 +396,7 @@ export function createAudioServiceRuntime(
                 segmentIndex,
                 elapsedMs: Math.round(session.totalOffsetMs()),
                 started: session.started,
+                savingProblem: handleRef.savingProblem,
               },
               false,
             );
@@ -387,16 +407,40 @@ export function createAudioServiceRuntime(
             handleBackgroundInterrupt();
           }
         },
+        onWriteProblemChange: (problem) => {
+          if (disposed || handleRef === null || activeRec !== handleRef) return;
+          handleRef.savingProblem = problem;
+          dismissWarningToastOf(handleRef);
+          if (problem !== null) {
+            const dismiss = deps.showToast?.({
+              key: problem === 'quota' ? 'audio.saveWarningQuota' : 'audio.saveWarningError',
+              tone: 'warning',
+              durationMs: 0,
+            });
+            handleRef.dismissWarningToast = dismiss ?? null;
+          }
+          if (currentState.kind === 'recording' || currentState.kind === 'paused') {
+            setState({ ...currentState, savingProblem: problem }, false);
+          }
+        },
+        onPendingCapReached: () => {
+          if (handleRef !== null && activeRec === handleRef) {
+            void stopActiveRecording('cap');
+          }
+        },
       });
 
       const handle: ActiveRecordingHandle = {
         notebookId,
         nbDocId,
+        nbAcc,
         recordingId,
         title,
         segmentIndex,
         priorDurationMs,
         session,
+        savingProblem: session.savingProblem,
+        dismissWarningToast: null,
         releaseWakeLock,
         releaseWebLock,
       };
@@ -412,15 +456,125 @@ export function createAudioServiceRuntime(
           segmentIndex,
           elapsedMs: Math.round(session.totalOffsetMs()),
           started: session.started,
+          savingProblem: handle.savingProblem,
         },
         true,
       );
       if (session.started) {
-        deps.announce?.(t('audio.startedAnnounce'));
+        deps.announce?.(
+          resumePrompt !== null ? t('audio.resumedAnnounce') : t('audio.startedAnnounce'),
+        );
       }
     } finally {
       startingRecord = false;
     }
+  }
+
+  async function stopActiveRecording(reason: 'manual' | 'cap'): Promise<void> {
+    if (disposed || activeRec === null) {
+      return;
+    }
+    const rec = activeRec;
+    activeRec = null;
+    dismissWarningToastOf(rec);
+    releaseWakeLockOf(rec);
+    setState({ kind: 'idle' }, true);
+
+    let sealedDurationMs = 0;
+    let hadSealedSegment = false;
+    let hadUnpersisted = false;
+    let sealThrew = false;
+
+    const stopTask = (async () => {
+      try {
+        const outcome = await rec.session.stopAndSeal();
+        hadUnpersisted = outcome.hadUnpersistedChunks;
+        if (outcome.sealed !== null) {
+          hadSealedSegment = true;
+          sealedDurationMs = outcome.sealed.durationMs;
+        }
+      } catch {
+        sealThrew = true;
+      }
+
+      try {
+        const currentEntry = rec.nbAcc.recordings.get(rec.recordingId);
+        if (currentEntry !== null && currentEntry.segments.length === 0) {
+          rec.nbAcc.recordings.trash(rec.recordingId, AUDIO_ORIGIN);
+          await deps.docStore.flush();
+        }
+      } catch {
+        // Ignore cleanup flush error so stop() never rejects into the void
+      } finally {
+        rec.releaseWebLock();
+        deps.docStore.release(rec.nbDocId);
+      }
+    })();
+
+    pendingFinalize = pendingFinalize.then(() => stopTask);
+    await stopTask;
+
+    if (isDisposedNow()) return;
+
+    const totalSavedMs = rec.priorDurationMs + sealedDurationMs;
+    const hasAnySavedAudio = hadSealedSegment || rec.priorDurationMs > 0;
+
+    if (reason === 'cap') {
+      deps.announce?.(t('audio.stoppedAnnounce'));
+      deps.showToast?.({
+        key: 'audio.pendingCapToast',
+        tone: 'danger',
+        durationMs: SAVED_TOAST_DURATION_MS,
+      });
+      return;
+    }
+
+    if (sealThrew || hadUnpersisted) {
+      deps.announce?.(t('audio.stoppedAnnounce'));
+      if (hasAnySavedAudio) {
+        deps.showToast?.({
+          key: 'audio.partialSaveErrorToast',
+          params: {
+            title: rec.title,
+            duration: formatAudioDuration(totalSavedMs),
+          },
+          tone: 'danger',
+          durationMs: SAVED_TOAST_DURATION_MS,
+        });
+      } else {
+        deps.showToast?.({
+          key: 'audio.saveErrorToast',
+          tone: 'danger',
+          durationMs: SAVED_TOAST_DURATION_MS,
+        });
+      }
+      return;
+    }
+
+    if (!hasAnySavedAudio) {
+      deps.announce?.(t('audio.nothingRecordedToast'));
+      deps.showToast?.({
+        key: 'audio.nothingRecordedToast',
+        tone: 'neutral',
+      });
+      return;
+    }
+
+    deps.announce?.(t('audio.stoppedAnnounce'));
+    deps.showToast?.({
+      key: 'audio.savedToast',
+      params: {
+        title: rec.title,
+        duration: formatAudioDuration(totalSavedMs),
+      },
+      durationMs: SAVED_TOAST_DURATION_MS,
+      action: {
+        key: 'audio.play',
+        run: () => {
+          void facade.play(rec.notebookId, rec.recordingId, 0);
+        },
+      },
+    });
   }
 
   async function mountPlayer(
@@ -577,6 +731,7 @@ export function createAudioServiceRuntime(
           title: activeRec.title,
           segmentIndex: activeRec.segmentIndex,
           elapsedMs: Math.round(activeRec.session.totalOffsetMs()),
+          savingProblem: activeRec.savingProblem,
         },
         true,
       );
@@ -609,52 +764,15 @@ export function createAudioServiceRuntime(
           segmentIndex: rec.segmentIndex,
           elapsedMs: Math.round(rec.session.totalOffsetMs()),
           started: rec.session.started,
+          savingProblem: rec.savingProblem,
         },
         true,
       );
-      deps.announce?.(t('audio.startedAnnounce'));
+      deps.announce?.(t('audio.resumedAnnounce'));
     },
 
     async stop() {
-      if (disposed || activeRec === null) {
-        return;
-      }
-      const rec = activeRec;
-      activeRec = null;
-      releaseWakeLockOf(rec);
-      setState({ kind: 'idle' }, true);
-
-      let sealedDurationMs = 0;
-      const stopTask = (async () => {
-        try {
-          const sealed = await rec.session.stopAndSeal();
-          sealedDurationMs = sealed?.durationMs ?? Math.round(rec.session.segmentElapsedMs());
-        } finally {
-          rec.releaseWebLock();
-          deps.docStore.release(rec.nbDocId);
-        }
-      })();
-      pendingFinalize = pendingFinalize.then(() => stopTask.catch(() => undefined));
-      await stopTask;
-
-      if (!isDisposedNow()) {
-        const totalDurationMs = rec.priorDurationMs + sealedDurationMs;
-        deps.announce?.(t('audio.stoppedAnnounce'));
-        deps.showToast?.({
-          key: 'audio.savedToast',
-          params: {
-            title: rec.title,
-            duration: formatAudioDuration(totalDurationMs),
-          },
-          durationMs: SAVED_TOAST_DURATION_MS,
-          action: {
-            key: 'audio.play',
-            run: () => {
-              void facade.play(rec.notebookId, rec.recordingId, 0);
-            },
-          },
-        });
-      }
+      await stopActiveRecording('manual');
     },
 
     async play(notebookId, recordingId, atMs) {
@@ -771,6 +889,7 @@ export function createAudioServiceRuntime(
       if (activeRec !== null) {
         const rec = activeRec;
         activeRec = null;
+        dismissWarningToastOf(rec);
         releaseWakeLockOf(rec);
         try {
           await rec.session.abort();

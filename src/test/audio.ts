@@ -29,7 +29,8 @@ export interface FakeMediaCaptureOptions {
   readonly supportedMimeTypes?: readonly string[];
   readonly denyPermission?: boolean;
   readonly autoFireStart?: boolean;
-  readonly autoTimesliceClock?: Clock;
+  readonly autoTimesliceClock?: Clock | undefined;
+  readonly emitTailOnStop?: boolean;
   readonly chunkPayload?: Uint8Array;
   readonly initialSample?: AudioLevelSample;
 }
@@ -203,8 +204,10 @@ export function createFakeMediaCapture(
           stopCount += 1;
           cancelAutoChunk?.();
           cancelAutoChunk = null;
-          // Emit trailing tail chunk on stop just like real MediaRecorder!
-          rec.emitChunk();
+          if (options.emitTailOnStop !== false) {
+            // Emit trailing tail chunk on stop just like real MediaRecorder!
+            rec.emitChunk();
+          }
           state = 'inactive';
           rec.onstop?.();
         },
@@ -450,6 +453,7 @@ export interface TestAudioHarness {
   readonly lockManager: FakeLockManagerHandle;
   readonly announcements: readonly string[];
   readonly toasts: readonly AudioToastInput[];
+  readonly activeToasts: readonly AudioToastInput[];
 }
 
 export function createTestAudioHarness(
@@ -470,6 +474,8 @@ export function createTestAudioHarness(
   const lockManager = baseDeps.lockManager ?? createFakeLockManager();
   const announcements: string[] = [];
   const toasts: AudioToastInput[] = [];
+  const activeToastMap = new Map<number, AudioToastInput>();
+  let nextToastSeq = 1;
 
   const audio = createAudioService({
     ...baseDeps,
@@ -480,8 +486,12 @@ export function createTestAudioHarness(
       announcements.push(msg);
     },
     showToast: (toast: AudioToastInput) => {
+      const id = nextToastSeq++;
       toasts.push(toast);
-      return () => undefined;
+      activeToastMap.set(id, toast);
+      return () => {
+        activeToastMap.delete(id);
+      };
     },
   });
 
@@ -492,6 +502,9 @@ export function createTestAudioHarness(
     lockManager,
     announcements,
     toasts,
+    get activeToasts() {
+      return [...activeToastMap.values()];
+    },
   };
 }
 

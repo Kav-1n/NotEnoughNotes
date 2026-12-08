@@ -12,6 +12,8 @@ import type { ExtractPlaceholders, StringCatalog, StringKey } from '@/ui/strings
 export type { RecordingClock };
 
 export const CHUNK_TIMESLICE_MS = 1000;
+export const CHUNK_RETRY_INTERVAL_MS = 2_000;
+export const PENDING_AUDIO_CAP_MS = 30 * 60 * 1000;
 export const PEAK_INTERVAL_MS = 100;
 export const TAP_SEEK_LEAD_IN_MS = 2000;
 export const SKIP_STEP_MS = 15_000;
@@ -63,6 +65,8 @@ export interface InterruptedRecordingPrompt {
   readonly priorDurationMs: number;
 }
 
+export type AudioSaveProblem = 'quota' | 'error';
+
 export type AudioState =
   | { readonly kind: 'idle' }
   | {
@@ -73,6 +77,7 @@ export type AudioState =
       readonly segmentIndex: number;
       readonly elapsedMs: number;
       readonly started: boolean;
+      readonly savingProblem?: AudioSaveProblem | null;
     }
   | {
       readonly kind: 'paused';
@@ -81,6 +86,7 @@ export type AudioState =
       readonly title: string;
       readonly segmentIndex: number;
       readonly elapsedMs: number;
+      readonly savingProblem?: AudioSaveProblem | null;
     }
   | {
       readonly kind: 'playing';

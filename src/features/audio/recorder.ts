@@ -3,17 +3,26 @@ import { type Clock, monotonicNow, scheduleClockTimer, type TimerCancel } from '
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import type { NotebookAccessor } from '@/model';
 import {
+  CHUNK_RETRY_INTERVAL_MS,
   CHUNK_TIMESLICE_MS,
   CODEC_CANDIDATES,
   type AudioLevelSampler,
+  type AudioSaveProblem,
   type FiveBarLevels,
   type MediaCaptureAdapter,
   type MediaRecorderLike,
   type MediaStreamLike,
   PEAK_INTERVAL_MS,
+  PENDING_AUDIO_CAP_MS,
   ZERO_LEVELS,
 } from './constants';
-import { sealSegmentFromChunks, writeRecChunk, type SealedSegmentResult } from './chunks';
+import {
+  sealSegmentFromChunks,
+  writeRecChunk,
+  type RecChunkKey,
+  type RecChunkRow,
+  type SealedSegmentResult,
+} from './chunks';
 
 export interface NegotiatedCodec {
   readonly mimeType: string;
@@ -146,11 +155,21 @@ export interface ActiveRecorderSessionDeps {
   readonly onStarted: () => void;
   readonly onStateTick: () => void;
   readonly onTrackEnded: () => void;
+  readonly onWriteProblemChange?: (problem: AudioSaveProblem | null) => void;
+  readonly onPendingCapReached?: () => void;
+}
+
+export interface StopAndSealOutcome {
+  readonly sealed: SealedSegmentResult | null;
+  readonly hadUnpersistedChunks: boolean;
+  readonly failureKind: AudioSaveProblem | null;
+  readonly persistedChunkCount: number;
 }
 
 export interface ActiveRecorderSession {
   readonly mime: string;
   readonly started: boolean;
+  readonly savingProblem: AudioSaveProblem | null;
   /** Active elapsed ms within this segment (excluding pauses). */
   segmentElapsedMs(): number;
   /** Total recording offset ms (`priorDurationMs + segmentElapsedMs`), clamped to `MAX_AUDIO_OFFSET_MS`. */
@@ -160,10 +179,21 @@ export interface ActiveRecorderSession {
   levels(): FiveBarLevels;
   pause(): void;
   resume(): void;
-  /** Stops recorder, flushes pending `recChunks` writes, seals segment, and releases media tracks. */
-  stopAndSeal(): Promise<SealedSegmentResult | null>;
+  /** Stops recorder, attempts pending `recChunks` writes once more, seals stored prefix, and releases media tracks. */
+  stopAndSeal(): Promise<StopAndSealOutcome>;
   /** Aborts immediately on dispose without sealing further chunks. */
   abort(): Promise<void>;
+}
+
+function isQuotaExceededError(err: unknown): boolean {
+  if (typeof err === 'object' && err !== null) {
+    const name = 'name' in err ? String((err as { readonly name?: unknown }).name) : '';
+    const msg = 'message' in err ? String((err as { readonly message?: unknown }).message) : '';
+    if (name === 'QuotaExceededError' || /quota/i.test(msg)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRecorderSession {
@@ -187,9 +217,15 @@ export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRec
   const peaks: number[] = [];
 
   let chunkIndex = 0;
+  let persistedChunkCount = 0;
+  let persistedDurationMs = 0;
+  let writeProblem: AudioSaveProblem | null = null;
+  let capTriggered = false;
+  const pendingChunks: { readonly key: RecChunkKey; readonly row: RecChunkRow }[] = [];
   let writeChain: Promise<void> = Promise.resolve();
   let cancelPeakTimer: TimerCancel | null = null;
   let cancelUiTickTimer: TimerCancel | null = null;
+  let cancelRetryTimer: TimerCancel | null = null;
   let stopDoneResolve: (() => void) | null = null;
   const stopDonePromise = new Promise<void>((resolve) => {
     stopDoneResolve = resolve;
@@ -243,6 +279,54 @@ export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRec
     cancelPeakTimer = null;
     cancelUiTickTimer?.();
     cancelUiTickTimer = null;
+    cancelRetryTimer?.();
+    cancelRetryTimer = null;
+  }
+
+  async function drainPendingOnce(): Promise<void> {
+    while (pendingChunks.length > 0) {
+      const head = pendingChunks[0];
+      if (!head) break;
+      try {
+        await writeRecChunk(deps.store, head.key, head.row);
+        pendingChunks.shift();
+        persistedChunkCount += 1;
+        persistedDurationMs = Math.max(persistedDurationMs, head.row.durationMs);
+        if (pendingChunks.length === 0 && writeProblem !== null) {
+          writeProblem = null;
+          cancelRetryTimer?.();
+          cancelRetryTimer = null;
+          deps.onWriteProblemChange?.(null);
+        }
+      } catch (err) {
+        const kind: AudioSaveProblem = isQuotaExceededError(err) ? 'quota' : 'error';
+        if (writeProblem !== kind) {
+          writeProblem = kind;
+          deps.onWriteProblemChange?.(kind);
+        }
+        const latestRowDur = pendingChunks[pendingChunks.length - 1]?.row.durationMs ?? 0;
+        const pendingSpanMs = Math.max(0, latestRowDur - persistedDurationMs);
+        if (pendingSpanMs >= PENDING_AUDIO_CAP_MS && !capTriggered && !finishing) {
+          capTriggered = true;
+          cancelRetryTimer?.();
+          cancelRetryTimer = null;
+          deps.onPendingCapReached?.();
+        } else if (!finishing && cancelRetryTimer === null) {
+          cancelRetryTimer = scheduleClockTimer(clock, CHUNK_RETRY_INTERVAL_MS, () => {
+            cancelRetryTimer = null;
+            if (!finishing && pendingChunks.length > 0) {
+              enqueueDrain();
+            }
+          });
+        }
+        return;
+      }
+    }
+  }
+
+  function enqueueDrain(): Promise<void> {
+    writeChain = writeChain.then(() => drainPendingOnce()).catch(() => undefined);
+    return writeChain;
   }
 
   function cleanupTracksAndSampler(): void {
@@ -294,13 +378,10 @@ export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRec
       resolvedMime = ev.data.type;
     }
     const idx = chunkIndex++;
-    const segElapsed = Math.max(
-      CHUNK_TIMESLICE_MS * (idx + 1),
-      Math.round(computeSegmentElapsed()),
-    );
+    const segElapsed = Math.max(1, Math.round(computeSegmentElapsed()));
     const snapshotPeaks = peaks.length > 0 ? new Uint8Array(peaks) : undefined;
-    const key: [string, number, number] = [deps.recordingId, deps.segmentIndex, idx];
-    const row = {
+    const key: RecChunkKey = [deps.recordingId, deps.segmentIndex, idx];
+    const row: RecChunkRow = {
       notebookId: deps.notebookId,
       mime: resolvedMime,
       startMs: deps.priorDurationMs,
@@ -309,7 +390,8 @@ export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRec
       data: ev.data,
       ...(snapshotPeaks !== undefined ? { peaks: snapshotPeaks } : {}),
     };
-    writeChain = writeChain.then(() => writeRecChunk(deps.store, key, row));
+    pendingChunks.push({ key, row });
+    void enqueueDrain();
   };
 
   recorder.onstop = () => {
@@ -329,6 +411,10 @@ export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRec
 
     get started(): boolean {
       return started;
+    },
+
+    get savingProblem(): AudioSaveProblem | null {
+      return writeProblem;
     },
 
     segmentElapsedMs(): number {
@@ -373,8 +459,15 @@ export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRec
       scheduleUiTickLoop();
     },
 
-    async stopAndSeal(): Promise<SealedSegmentResult | null> {
-      if (finishing) return null;
+    async stopAndSeal(): Promise<StopAndSealOutcome> {
+      if (finishing) {
+        return {
+          sealed: null,
+          hadUnpersistedChunks: pendingChunks.length > 0,
+          failureKind: writeProblem,
+          persistedChunkCount,
+        };
+      }
       finishing = true;
       if (started && !paused && activeRunStartMono !== null) {
         accumulatedSegmentMs += Math.max(0, monotonicNow(clock) - activeRunStartMono);
@@ -393,13 +486,31 @@ export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRec
 
       cleanupTracksAndSampler();
 
-      // Wait for every `ondataavailable` `recChunks` write to commit first
+      // Wait for in-flight write, then try remaining pending chunks once more (M1).
       await writeChain;
+      if (pendingChunks.length > 0) {
+        await enqueueDrain();
+      }
 
-      const finalDurationMs = Math.max(0, Math.round(accumulatedSegmentMs));
-      const finalPeaks = peaks.length > 0 ? new Uint8Array(peaks) : undefined;
+      const hadUnpersistedChunks = pendingChunks.length > 0;
+      const failureKind = hadUnpersistedChunks ? (writeProblem ?? 'error') : null;
 
-      return sealSegmentFromChunks({
+      if (persistedChunkCount === 0) {
+        return {
+          sealed: null,
+          hadUnpersistedChunks,
+          failureKind,
+          persistedChunkCount: 0,
+        };
+      }
+
+      const finalDurationMs = hadUnpersistedChunks
+        ? Math.max(1, Math.round(persistedDurationMs))
+        : Math.max(1, Math.round(accumulatedSegmentMs || persistedDurationMs));
+      const finalPeaks =
+        !hadUnpersistedChunks && peaks.length > 0 ? new Uint8Array(peaks) : undefined;
+
+      const sealed = await sealSegmentFromChunks({
         store: deps.store,
         blobStore: deps.blobStore,
         docStore: deps.docStore,
@@ -411,6 +522,13 @@ export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRec
         mime: resolvedMime,
         ...(finalPeaks !== undefined ? { peaks: finalPeaks } : {}),
       });
+
+      return {
+        sealed,
+        hadUnpersistedChunks,
+        failureKind,
+        persistedChunkCount,
+      };
     },
 
     async abort(): Promise<void> {
