@@ -1,8 +1,9 @@
 /**
- * Source scan (B10 tests; B4-fix ruling 7): the Library entry loads `boot.ts` and everything it imports statically,
- * so that graph never reaches `minisearch`, the worker or the editor-side search code (they load with literal
- * `import()`), and compose region B10 imports nothing of B10 but the two boots. `recognition/boot.test.ts` scans the
- * recognition boot the same way.
+ * Source scan (B10 tests; B4-fix ruling 7): the Library entry loads `boot.ts`, which imports nothing at runtime and
+ * loads `wire.ts` (the client facade and the Library results binding) with a literal `import()`. Neither graph
+ * reaches `minisearch`, the worker or the editor-side search code (they load with literal `import()` later still),
+ * and compose region B10 imports nothing of B10 but the two boots. `recognition/boot.test.ts` scans the recognition
+ * boot and wire the same way.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -82,24 +83,31 @@ describe('static imports', () => {
 
   it('resolves relative specifiers to this folder’s sources', () => {
     expect(resolve('./ui/bindResults.tsx', '../types')).toBe('./types.ts');
-    expect(resolve('./boot.ts', './ui/bindResults')).toBe('./ui/bindResults.tsx');
+    expect(resolve('./wire.ts', './ui/bindResults')).toBe('./ui/bindResults.tsx');
     expect(resolve('./ui/FindBar.tsx', './FindBar.module.css')).toBe('./ui/FindBar.module.css');
   });
 });
 
-describe('search boot.ts (B4-fix ruling 7)', () => {
-  it('loads only the client facade and the results binding', () => {
+describe('search boot.ts and wire.ts (B4-fix ruling 7)', () => {
+  it('boot.ts imports nothing at runtime and loads ./wire with a literal import()', () => {
     expect(sources.size).toBeGreaterThan(10);
-    const { modules, external } = staticGraph('./boot.ts');
-    expect(modules).toEqual(['./boot.ts', './client.ts', './ui/bindResults.tsx']);
+    expect(staticGraph('./boot.ts')).toEqual({ modules: ['./boot.ts'], external: [] });
+    expect(sources.get('./boot.ts')).toMatch(/\bimport\(\s*'\.\/wire'\s*\)/);
+  });
+
+  it('wire.ts loads only the boot, the client facade and the results binding', () => {
+    const { modules, external } = staticGraph('./wire.ts');
+    expect(modules).toEqual(['./boot.ts', './client.ts', './ui/bindResults.tsx', './wire.ts']);
     expect(external).toEqual(['react']);
   });
 
   it('never reaches minisearch, the worker, the runtime or the UI modules statically', () => {
-    const { modules, external } = staticGraph('./boot.ts');
-    for (const spec of external) expect(spec).not.toMatch(/^(minisearch|onnxruntime-web)/);
-    for (const heavy of ['./core.ts', './worker.ts', './runtime.ts', './ui/index.ts'])
-      expect(modules).not.toContain(heavy);
+    for (const entry of ['./boot.ts', './wire.ts']) {
+      const { modules, external } = staticGraph(entry);
+      for (const spec of external) expect(spec).not.toMatch(/^(minisearch|onnxruntime-web)/);
+      for (const heavy of ['./core.ts', './worker.ts', './runtime.ts', './ui/index.ts'])
+        expect(modules).not.toContain(heavy);
+    }
   });
 });
 

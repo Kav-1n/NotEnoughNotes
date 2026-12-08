@@ -2,11 +2,7 @@ import 'fake-indexeddb/auto';
 import { useSyncExternalStore, type JSX } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  bindSearchResults,
-  type SearchClient,
-  type SearchResultsDeps,
-} from '@/features/search/boot';
+import { bindSearchResults, type SearchClient, type SearchResultsDeps } from '@/features/search';
 import { createIsolatedIdb } from '@/test/data';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
 import { getLiveRegionSnapshot, LiveRegion, resetLiveRegion, subscribeLiveRegion } from '@/ui/a11y';

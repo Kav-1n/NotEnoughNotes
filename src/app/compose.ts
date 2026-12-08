@@ -1,5 +1,5 @@
 import { createEditorRegistries } from '@/engine/registries';
-import { bindSearchResults, createSearchClient } from '@/features/search/boot'; // B10
+import { bootSearch } from '@/features/search/boot'; // B10
 import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
@@ -41,7 +41,7 @@ import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
 import { COVERS, readCover } from './library/covers'; // B10
 import { registerLibrarySearchProvider } from './library/search'; // B10
-import { bindRecognitionCard, createRecognitionClient } from '@/features/recognition/boot'; // B10
+import { bootRecognition } from '@/features/recognition/boot'; // B10
 import { registerSlotFill } from './slots'; // B10
 
 export interface ComposeInput {
@@ -195,63 +195,26 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   );
   // endregion B4
   // region B10
-  // After step 7 (R1, the B4 precedent): the search client reads services.library, services.device and the store.
-  // Only the boots are imported; the runtime, the worker connection and minisearch load with `import()`.
-  const search = createSearchClient({
-    docStore: services.docStore,
-    store: services.store,
-    model: services.model,
-    library: services.library,
-    session: services.session,
-    scheduler: services.scheduler,
-    clock: services.clock,
-    createWorker: () =>
-      new Worker(new URL('../workers/search.ts', import.meta.url), { type: 'module' }),
-  });
-  services.search = search;
-  cleanups.push(() => {
-    search.dispose();
-    delete services.search;
-  });
-  // Handwriting recognition: without an installed model nothing loads; with one, the runtime loads at the first
-  // `scheduler.quiet()`. Every model and ORT file comes from our origin's `BASE_URL` (B10 item 8, R5).
-  const recognition = createRecognitionClient({
-    device: services.device,
-    scheduler: services.scheduler,
-    clock: services.clock,
-    createWorker: () =>
-      new Worker(new URL('../workers/recognition.ts', import.meta.url), { type: 'module' }),
-    baseUrl: new URL(import.meta.env.BASE_URL, win.location.href).href,
-    online: () => win.navigator.onLine,
-    caches: 'caches' in win ? win.caches : null,
-    store: services.store,
-    docStore: services.docStore,
-    model: services.model,
-    library: services.library,
-    session: services.session,
-    search,
-    idle: services.idle,
-  });
-  services.recognition = recognition;
-  cleanups.push(() => {
-    recognition.dispose();
-    delete services.recognition;
-  });
+  // After step 7 (R1, the B4 precedent): the wires read services.library, services.device and the store. Only the
+  // boots are imported; each loads its wire (the client facade with the Library results or the Settings card) with
+  // `import()`, and the runtimes, the worker connections, minisearch and ORT load later still. Without an installed
+  // model nothing more of recognition loads; every model and ORT file comes from our origin's `BASE_URL` (R5).
   cleanups.push(
-    registerLibrarySearchProvider(
-      bindSearchResults({
-        search,
-        recognition,
-        library: services.library,
-        coverColor: (value) => {
-          const cover = readCover(value);
-          return cover.kind === 'palette' ? COVERS[cover.id].color : null;
-        },
-      }),
-    ),
-    registerSlotFill('settings.recognition', {
-      id: 'b10.recognition',
-      Component: bindRecognitionCard(recognition),
+    bootSearch(services, {
+      createWorker: () =>
+        new Worker(new URL('../workers/search.ts', import.meta.url), { type: 'module' }),
+      registerResults: registerLibrarySearchProvider,
+      coverColor: (value) => {
+        const cover = readCover(value);
+        return cover.kind === 'palette' ? COVERS[cover.id].color : null;
+      },
+    }),
+    bootRecognition(services, {
+      createWorker: () =>
+        new Worker(new URL('../workers/recognition.ts', import.meta.url), { type: 'module' }),
+      win,
+      registerCard: (Component) =>
+        registerSlotFill('settings.recognition', { id: 'b10.recognition', Component }),
     }),
   );
   // endregion B10

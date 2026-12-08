@@ -1,13 +1,15 @@
 /**
  * Recognition feature API (B10 items 9 to 12; ADR-0005 §6): types, constants, the editor installer (the
  * `'b10.convert'` extension, which registers `selection.convertToText`) and `loadRecognitionUi()`. Library-side code
- * imports `./boot` instead (B4-fix ruling 7).
+ * imports `./boot` instead (B4-fix ruling 7). The installer wires recognition through `ensureRecognition` when the
+ * editor mounts before the boot's `./wire` chunk arrived (a deep link).
  */
 import type { EngineExtensionFactory } from '@/engine/types';
 import type { LocalStore } from '@/storage';
 import { createConvertExtension } from './extension';
 import type { RecognitionClient } from './types';
 import type * as UiModule from './ui';
+import { ensureRecognition } from './wire';
 
 export {
   CONVERT_LINE_HEIGHT,
@@ -55,14 +57,14 @@ function browserOnline(): boolean {
 }
 
 /**
- * Registers the `'b10.convert'` extension (a no-op without `services.recognition`, e.g. in fixtures); B3s's selection
- * bar shows Convert once `selection.convertToText` exists.
+ * Registers the `'b10.convert'` extension; B3s's selection bar shows Convert once `selection.convertToText` exists.
+ * Without `services.recognition` it wires the booted recognition first; with no boot (fixtures) it is a no-op.
  */
 export function installRecognitionEditor(
   services: RecognitionEditorServices,
   online: () => boolean = browserOnline,
 ): () => void {
-  const client = services.recognition;
+  const client = services.recognition ?? ensureRecognition();
   if (client === undefined) return () => undefined;
   return services.extensions.register(
     'b10.convert',

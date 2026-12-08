@@ -87,8 +87,8 @@ export interface AppServices {
   // region B7
   // endregion B7
   // region B10
-  search?: SearchClient; // set in compose region B10 (B11w `canCollect?` precedent)
-  recognition?: RecognitionClient; // set in compose region B10, after `search`
+  search?: SearchClient; // set by B10's search wire, booted in compose region B10 (B11w `canCollect?` precedent)
+  recognition?: RecognitionClient; // set by B10's recognition wire, booted in compose region B10
   // endregion B10
 }
 

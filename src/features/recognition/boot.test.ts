@@ -1,7 +1,8 @@
 /**
- * Source scan (B10 tests; B4-fix ruling 7): the Library entry loads `boot.ts` and everything it imports statically,
- * so that graph never reaches `onnxruntime-web`, the worker, the runtime or the editor-side recognition code (they
- * load with literal `import()`). `search/boot.test.ts` scans the search boot and compose region B10.
+ * Source scan (B10 tests; B4-fix ruling 7): the Library entry loads `boot.ts`, which imports nothing at runtime and
+ * loads `wire.ts` (the client facade and the Settings card binding) with a literal `import()`. Neither graph reaches
+ * `onnxruntime-web`, the worker, the runtime or the editor-side recognition code (they load with literal `import()`
+ * later still). `search/boot.test.ts` scans the search boot and compose region B10.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -53,27 +54,34 @@ function staticGraph(entry: string): { modules: string[]; external: string[] } {
   return { modules: [...modules].sort(), external: [...external].sort() };
 }
 
-describe('recognition boot.ts (B4-fix ruling 7)', () => {
-  it('loads only the client facade and the Settings card binding', () => {
+describe('recognition boot.ts and wire.ts (B4-fix ruling 7)', () => {
+  it('boot.ts imports nothing at runtime and loads ./wire with a literal import()', () => {
     expect(sources.size).toBeGreaterThan(10);
-    const { modules, external } = staticGraph('./boot.ts');
-    expect(modules).toEqual(['./boot.ts', './client.ts', './ui/bindCard.tsx']);
+    expect(staticGraph('./boot.ts')).toEqual({ modules: ['./boot.ts'], external: [] });
+    expect(sources.get('./boot.ts')).toMatch(/\bimport\(\s*'\.\/wire'\s*\)/);
+  });
+
+  it('wire.ts loads only the boot, the client facade and the Settings card binding', () => {
+    const { modules, external } = staticGraph('./wire.ts');
+    expect(modules).toEqual(['./boot.ts', './client.ts', './ui/bindCard.tsx', './wire.ts']);
     expect(external).toEqual(['react']);
   });
 
   it('never reaches ORT, the worker, the runtime, the manifest or the UI modules statically', () => {
-    const { modules, external } = staticGraph('./boot.ts');
-    for (const spec of external) expect(spec).not.toMatch(/^(onnxruntime-web|minisearch)/);
-    for (const heavy of [
-      './ort.ts',
-      './worker.ts',
-      './runtime.ts',
-      './manifest.ts',
-      './convert.ts',
-      './ui/index.ts',
-      './ui/RecognitionCard.tsx',
-    ])
-      expect(modules).not.toContain(heavy);
+    for (const entry of ['./boot.ts', './wire.ts']) {
+      const { modules, external } = staticGraph(entry);
+      for (const spec of external) expect(spec).not.toMatch(/^(onnxruntime-web|minisearch)/);
+      for (const heavy of [
+        './ort.ts',
+        './worker.ts',
+        './runtime.ts',
+        './manifest.ts',
+        './convert.ts',
+        './ui/index.ts',
+        './ui/RecognitionCard.tsx',
+      ])
+        expect(modules).not.toContain(heavy);
+    }
   });
 
   it('follows re-exports and relative paths, and skips type imports', () => {
