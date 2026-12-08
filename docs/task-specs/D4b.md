@@ -188,4 +188,4 @@ hc-border,rt-bg,inner-highlight}`, `--border-{subtle,control}`, `--accent-subtle
 
 ## Coordinator rulings
 
-None yet; the coordinator adds rulings here (`docs/notes/rulings-D4b.md`).
+The rulings of 2026-12-08 for all four parts are in `D4a.md` § Coordinator rulings; they bind this part too.

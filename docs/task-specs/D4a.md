@@ -97,8 +97,8 @@ coordinator); `AGENTS.md`, `docs/PRD.md` and the other coordinator files (propos
      `material.glass.*.innerHighlight` (D4b drops it from the one shadow list using it), paper, ink, `space`,
      `size`, `motion`, `zIndex`, `breakpoint` and the other `typography` values.
    - `border.control` light: README §8's `#858B94` is 2.999:1 on the new `bg.surfaceSubtle`; use `#848A93` (3.04:1 on
-     surfaceSubtle, 3.39:1 on surface, 3.33:1 on app) **(coordinator: confirm)**. The `reducedTransparency` and
-     `highContrast` rows are not in README §8; they apply the same neutral mapping **(coordinator: confirm)**.
+     surfaceSubtle, 3.39:1 on surface, 3.33:1 on app) **(confirmed)**. The `reducedTransparency` and
+     `highContrast` rows are not in README §8; they apply the same neutral mapping **(confirmed)**.
    - Update every `$description` citing an old hex or ratio; `meta.version` 1.0.0 → 1.1.0, `meta.date` → the build
      date. Keep the `--glass-*` names (docs: "chrome panel material, formerly Lavender Glass") and the hooks' selectors.
 3. **Paper, ink and template guard.** Repoint the paper group's `surfaceSubtle` and `borderControl` (aliases of
@@ -117,7 +117,7 @@ coordinator); `AGENTS.md`, `docs/PRD.md` and the other coordinator files (propos
    unchanged: `bg.brandMarkSheet` (`#FFFFFF` / `#222129`), `bg.brandMarkFold` (`#F0EEF7` / `#1D1C24`),
    `border.brandMark` (`#D6D2E3` / `#322F3F`), `border.brandMarkContainer` (`#9373D138` / `#BCA5F22E`); the hero
    `--shadow-md` follows the tokens. Brand art (`public/icons/**`, `docs/design/brand/**`, the splash SVG,
-   `Wordmark.tsx` paths) is untouched **(coordinator: confirm; the approved shot lets the lockup follow the chrome)**.
+   `Wordmark.tsx` paths) is untouched **(confirmed: ruling 3)**.
 5. **Generated outputs and token tests.** Run `npm run tokens`. In `scripts/tokens.test.ts`, update the
    `resolveTokenValue` `bg.app` and any `--font-ui` expectations (keep the `formatCssColorValue` `#19182052` case) and
    add the Tests below. Hand-update `docs/design/specimen/tokens.css` so "covers 100% of specimen CSS custom
@@ -170,20 +170,20 @@ coordinator); `AGENTS.md`, `docs/PRD.md` and the other coordinator files (propos
 | Element | Decision | Part |
 |---|---|---|
 | Toolbar islands, selection bar, recolor palette, FormatBar, page drawer | `--radius-xl` (10px), hairline `var(--glass-border)`, `--shadow-glass` | D4c |
-| Icon buttons (`.iconBtn` and module-local icon-only buttons) | `--radius-md` (8px) everywhere, transparent at rest, `--bg-hover` / `--bg-pressed` **(coordinator: confirm)** | D4c |
+| Icon buttons (`.iconBtn` and module-local icon-only buttons) | `--radius-md` (8px) everywhere, transparent at rest, `--bg-hover` / `--bg-pressed` **(confirmed)** | D4c |
 | Active tool (`ToolButton` `selected`) | solid `--accent-solid` tile, `--icon-on-accent` icon, ink bar ringed; 8px in a 10px island | D4c |
 | Pills, chips, badges, dots, swatches, preset slots, puck, page indicator | stay `--radius-full` | D4b, D4c |
 | Pinned sidebar (≥ 1024 pt) | flush, full height, 1px `--border-subtle` inline-end divider; drawer unchanged | D4b |
 | Overlays | sheet and dialog 10px, menus and popovers opaque, 60vh cap kept, toast round | D4b |
 
     The 8px tile in a 10px island breaks the concentric rule (6px); follow the approved shots and record the exception
-    in tokens.md §5 **(coordinator: confirm)**. direction.css squared only `[data-toolbar-row] button`; the global
+    in tokens.md §5 **(confirmed)**. direction.css squared only `[data-toolbar-row] button`; the global
     `.iconBtn` choice matches the approved library shot.
 11. **KNOWN_ISSUES dispositions** (in the note; do not edit the file): "(U1, D4) Text under an open menu shows faintly
     through the glass material" is a deliverable (the opaque material removes the cause; D4b and D4c assert it, D4d
     proposes Resolved, Q2's contrast pass is the final check). The B3s "8 pt gap … (V1 or D4)" item: out of scope,
-    owner V1 (placement, not style) **(coordinator: confirm)**. "(U1, Q2)" SegmentedControl hover: D4c
-    **(coordinator: confirm)**. Out of scope: WebKit reduced transparency on iPadOS (H1), the `shell.spec.ts:29` axe
+    owner V1 (placement, not style) **(confirmed)**. "(U1, Q2)" SegmentedControl hover: D4c
+    **(confirmed)**. Out of scope: WebKit reduced transparency on iPadOS (H1), the `shell.spec.ts:29` axe
     flake (Q2; the new pairs must pass), the 175 ms theme-switch lag (B13), the 60vh popover-cap case (Q3).
 12. **Design docs:** tokens.md (palette, renamed material, §5 with the exception, shadows, Inter first, §7);
     components.md (Deliverable 10); screens 01 (flush sidebar, cards, opaque menus), 02 (islands, solid tile, opaque
@@ -256,7 +256,7 @@ greys: light theme on `#F9FAFB` with `#FCFCFC` surfaces, dark theme on `#101011`
 borders, Inter for UI text"; the PRD §7.3 accent ranges (light `#7151B8` 5.63–5.88:1, dark `#BCA5F2` 7.57–8.88:1) and
 every PRD §8 or §10 sentence naming the old backgrounds or the glass; and `docs/design/reference/visual-direction.png`
 staying the brand and accent reference while D4d's approved after set becomes the chrome reference
-**(coordinator: confirm)**.
+**(confirmed)**.
 
 ## Names used
 
@@ -269,4 +269,31 @@ staying the brand and accent reference while D4d's approved after set becomes th
 
 ## Coordinator rulings
 
-None yet; the coordinator adds rulings here (`docs/notes/rulings-D4a.md`).
+Rulings of 2026-12-08 on the drafter's points marked "coordinator: confirm". They bind D4a, D4b, D4c and D4d.
+
+1. Light `border.control` is `#848A93` (3.04:1 on `bg.surfaceSubtle`), not README §8's `#858B94` (2.999:1).
+2. The `reducedTransparency` and `highContrast` material rows follow the same neutral mapping.
+3. The brand mark stays pinned with the four new keys (Deliverable 4). Brand identity does not follow a chrome
+   restyle, and changing the mark is a brand-art change that needs Kavin's real-size sheet first. D4d's hand-off
+   names the pinned mark as a difference from the approved shot.
+4. `.iconBtn` and module-local icon-only buttons are 8px everywhere.
+5. The 8px tile in a 10px island is accepted and recorded as a concentric-rule exception in tokens.md §5.
+6. The solid accent tile marks only the active tool (`ToolButton` `selected`); pressed toggles do not use it.
+7. The SegmentedControl hover fix moves from Q2 to D4c (KNOWN_ISSUES now says "(U1, D4c)").
+8. The B3s 8 pt selection-menu gap stays with V1 (placement, not style).
+9. For a file shared with T1 or S1, the second task to merge resolves the conflict and says so in its note.
+10. `visual-direction.png` stays the brand and accent reference. D4d's approved after set becomes the chrome
+    reference only after Kavin approves it; the AGENTS.md line and the PRD sentences change only after his answer,
+    through the coordinator.
+11. D4d makes no V1 baselines; V1 Deliverable 4 makes them (TASKS.md is corrected).
+12. Each part fixes only the E2E assertions its own restyle breaks. Its note lists each one (file:line, old → new,
+    reason). An exact value may become the new exact value; no assertion is loosened, skipped or deleted.
+13. The pinned sidebar's nav takes the drawer's padding so the lockup clears the window controls (R10). The lockup
+    sitting about 52 pt lower than in the approved shot is a deliberate deviation: D4b's note and D4d's hand-off
+    name it.
+14. The sidebar widths stay 268 and 288 (`size.sidebarRegular`, `size.sidebarWide`).
+15. The high-contrast sidebar divider is 2px.
+16. SmartViews `.dateInput` and ToolsUi `.hexInput` use `--border-control` (WCAG 1.4.11).
+17. Coordinator follow-ups, not part of any D4 part: H1.md's splash colours and V1.md's reference image are amended
+    after D4a merges, and Q2.md's 294/294 total after D4a's note gives the new one. The undefined CSS variables,
+    the installHint shadow and `.hexInput` are listed in KNOWN_ISSUES now.

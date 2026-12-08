@@ -90,7 +90,7 @@ Deliverable 4); icons and brand art; `src/ink/**`, `src/engine/**`, `src/ui/pape
 7. **Hand-off** (in the note, one paragraph each):
    - **V1:** D4d made no `toHaveScreenshot` baseline; V1 Deliverable 4 captures them after Q2 (V1 R1, R4, R9).
      Propose that the approved after set becomes V1's chrome reference beside `visual-direction.png`
-     **(coordinator: confirm)**. Phase A starts from D4a's docs; R8 values as measured; R6 untouched.
+     **(ruling 10: after Kavin approves)**. Phase A starts from D4a's docs; R8 values as measured; R6 untouched.
    - **Q2:** the new `contrast.py` total (294 before task D4) for its gate; the pairs checked here; R3 still holds
      (hex changes are proposals); the README §8 main risk to sign off.
    - **H1:** splash and theme colours are now `#F9FAFB` / `#101011`; check the Inter swap on a cold boot and
@@ -167,4 +167,4 @@ or proposed, and the V1, Q2 and H1 paragraphs.
 
 ## Coordinator rulings
 
-None yet; the coordinator adds rulings here (`docs/notes/rulings-D4d.md`).
+The rulings of 2026-12-08 for all four parts are in `D4a.md` § Coordinator rulings; they bind this part too.

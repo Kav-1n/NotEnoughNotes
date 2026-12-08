@@ -106,7 +106,7 @@ file except `ToolButton.tsx`; `src/app/editor/hud/**` (Q1); `src/ink/**`, `src/e
    - Fix any entry wave 3 added in your files the same way.
 6. **Segmented control** (`Forms.module.css`): `.segBtn:hover:not(:disabled)` →
    `.segBtn:not(.segBtnActive):hover:not(:disabled)`, so a hovered selected segment keeps its selected colours
-   (KNOWN_ISSUES "(U1, Q2)"; D4c takes it because it rewrites these hover colours) **(coordinator: confirm)**.
+   (KNOWN_ISSUES "(U1, Q2)"; D4c takes it because it rewrites these hover colours) **(confirmed)**.
 7. **Opaque editor menus and panels:** the More menu, the canvas context menu, the selection More menu, lasso
    options, tool options and the FormatBar compute an opaque background and `backdrop-filter: none` in light and dark
    (KNOWN_ISSUES "(U1, D4)"). The opacity comes from D4a's tokens; the shared popover and menu CSS is D4b's, so
@@ -213,4 +213,4 @@ full}`, `--bg-{hover,pressed,surface,surface-elevated}`, `--border-control`, `--
 
 ## Coordinator rulings
 
-None yet; the coordinator adds rulings here (`docs/notes/rulings-D4c.md`).
+The rulings of 2026-12-08 for all four parts are in `D4a.md` § Coordinator rulings; they bind this part too.
