@@ -76,6 +76,7 @@ import {
   Pipette,
   Play,
   Plus,
+  Presentation,
   Printer,
   Redo2,
   RefreshCw,
@@ -190,6 +191,7 @@ const ICON_MAP = {
   'external-link': ExternalLink,
   eye: Eye,
   'eye-off': EyeOff,
+  presentation: Presentation,
 
   // §2.4 Library & Navigation
   folder: Folder,

@@ -1103,6 +1103,18 @@ export const en = {
   // src: docs/design/screens/10-onboarding.md §4 (full-screen reason; ia.md §8 has only the lead-in)
   'onboarding.installBenefitFullBody': 'No browser bars, so the page gets all of the screen.',
   // endregion B14
+  // region B14p
+  // src: docs/task-specs/B14p.md §7
+  'editor.laserPointer': 'Laser pointer',
+  // src: docs/task-specs/B14p.md §7
+  'editor.present': 'Present',
+  // src: docs/task-specs/B14p.md §7
+  'editor.exitPresentation': 'Exit presentation',
+  // src: docs/task-specs/B14p.md §7
+  'editor.presentationOn': 'Presentation mode on. Toolbar hidden.',
+  // src: docs/task-specs/B14p.md §7
+  'editor.presentationOff': 'Presentation mode off.',
+  // endregion B14p
 } as const;
 
 export type StringKey = keyof typeof en;

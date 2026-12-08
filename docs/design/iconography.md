@@ -98,6 +98,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Bookmark Page** | `bookmark` / `bookmark-check` | `<Bookmark />` / `<BookmarkCheck />` | Quick jump in page navigator |
 | **Internal Note Link** | `link` / `external-link` | `<Link />` / `<ExternalLink />` | Cross-note hyperlinks & URLs |
 | **Show / Hide Layers or Tape** | `eye` / `eye-off` | `<Eye />` / `<EyeOff />` | Reveal all Study Tape covers |
+| **Present** | `presentation` | `<Presentation />` | Presentation mode toggle (More → Share) |
 
 ### 2.4 Library & Navigation
 | Function | Lucide Icon Name | React Component | Notes |
