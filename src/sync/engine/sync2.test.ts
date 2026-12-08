@@ -13,12 +13,22 @@ import { runScript } from '@/test/sync/script';
  * rewritten, and every live image blob is on Drive.
  *
  * `NEN_FC_RUNS` raises the run count (Q3 runs ≥ 1,000); the default keeps this suite under 60 s.
+ * `NEN_FC_SEED` runs the property under another seed (a soak or a replay).
  */
 
 installUnhandledRejectionGuard();
 
+/** The seed in `NEN_FC_SEED` when it is an integer, otherwise `fallback`. */
+function seedFromEnv(fallback: number): number {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+    ?.env;
+  const raw = env?.NEN_FC_SEED?.trim();
+  const parsed = raw === undefined || raw === '' ? Number.NaN : Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : fallback;
+}
+
 /** Fixed seed for `npm run ci`; a failing run prints its own seed and path for replay. */
-const SEED = 20_261_207;
+const SEED = seedFromEnv(20_261_207);
 
 let runCounter = 0;
 
@@ -29,12 +39,16 @@ async function problemsOf(script: SimScript): Promise<string[]> {
     seed: script.seed,
     prefix: `sync2-${String(runCounter)}`,
   });
+  let problems: string[];
   try {
-    const { problems } = await runScript(sim, script);
-    return problems;
-  } finally {
-    await sim.dispose();
+    ({ problems } = await runScript(sim, script));
+  } catch (error) {
+    // Report the run's own error: a dispose that fails after it must not replace it.
+    await sim.dispose().catch(() => undefined);
+    throw error;
   }
+  await sim.dispose();
+  return problems;
 }
 
 /**
