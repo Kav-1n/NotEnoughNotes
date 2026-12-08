@@ -426,3 +426,311 @@ Item 6 above is what keeps those bits through a backup.
   landscape only; the code path is the same at every size.
 - Reduced Motion at run time.
 - The C6a flag-bit test, deferred by ruling.
+
+## Re-check 1 (2026-12-08)
+
+VERDICT: FIX NEEDED
+
+- **Reviewer:** Antigravity on Claude Opus 5.5. The fixer was gemini-4-neon, so this is a different model family.
+- **Change re-checked:** fix round 1 on `Kav-1n/b3e-elements` at `ef39dfc`, that is the non-merge commits of
+  `git log --first-parent acb48bb..ef39dfc`: `09bb86c` (stamp position), `339048b` (items 2–8 and nits 9–14),
+  `ccf950f` (E6), `2781f26` (E2E), `583c044` (lint and note), `15c9f59` (format) and `1f88f31` (C6a tests). The train 9
+  merges `ea462d8` (`f4b7b4f`, B11v), `a227ea7` (`5e0bc0d`, C6a) and `ef39dfc` (`8264ff1`) are out of scope, except
+  where B3e uses them: E6 in `libMerge.ts` and the C6a bits in Elements.
+- **Typecheck:** `1f88f31` failed with TS2590 in `src/features/audio/service.test.ts:170-175`. Train 9's `8264ff1`
+  fixed that, and `ef39dfc` typechecks clean. It is not a B3e finding.
+- **Counts (new findings):** 0 blocker, 1 major, 2 minor, 7 nit.
+
+13 of the 14 items are fixed, each with a test. Every reverted behaviour test fails on the `acb48bb` source, and the
+HLC test (item 8, a test-only fix) fails under a mutation instead. E6 is solid: the block runs in the same
+transaction, the live id wins, the writer is cap-free, `createdAt` and the stroke bytes are kept, the order rules are
+right, and all five tests fail without the block. Delete's Undo restores the record exactly. The one regression is
+item 5. The fix moved the drop handler onto the canvas overlay, which never receives a real drop, so dragging a card
+onto the page no longer stamps at all (R1). That needs code before the merge: make the drop work, or remove
+`draggable`. R2 and R3 are small and can go into fix round 2; otherwise use the KNOWN_ISSUES lines at the end of this
+section.
+
+### Items, E6 and test gaps
+
+"Confirmed" means I put back the `acb48bb` version of the source the test covers (`git show acb48bb:<file> > <file>`),
+ran the test, saw it fail with the message shown, and restored the file with `git checkout -- <file>`. Line numbers
+are the `it(` and `test(` lines at `ef39dfc`. `elements.test.tsx` is `src/app/editor/elements/elements.test.tsx`.
+
+| # | Item | Status | Test | Failure confirmed |
+|---|---|---|---|---|
+| 1 | Major: stamp position | Fixed | `elements.test.tsx:384` ("stamps at overlay centre on page 2 when opened from toolbar or without point, and at ctx.point when opened from menu (Issue 1)") and E2E `e2e/b3e-elements.spec.ts:199` | Yes: `expected [ 'p1' ] to deeply equal [ 'p2' ]`. Both mutations below also fail it, and probe A confirms it in the app. |
+| 2 | Read-only lib or page | Fixed | `elements.test.tsx:441` | Yes: `expected true to be false`. The test checks only the two actions, not the popover controls its title names (N2). |
+| 3 | Tape-only save | Fixed | `elements.test.tsx:476` | Yes: `expected true to be false` |
+| 4 | Tied-order reorder | Fixed | `elements.test.tsx:493` | Yes: `expected [ 'W', 'X', 'Y', 'Z' ] to deeply equal [ 'W', 'X', 'Z', 'Y' ]` |
+| 5 | A cancelled drag stamps | The cancel half is fixed. The drop half no longer works (R1). | `elements.test.tsx:565` (a synthetic `dragend` only) | Yes: `expected [ 'elements.stamp' ] to have a length of +0 but got 1`. The fixer quoted no failure. No test drops a card. |
+| 6 | Surrogate clamp | Fixed | `src/model/accessors.test.ts:1423` | Yes, with `acb48bb`'s `library.ts`: `expected false to be true` |
+| 7 | Clipped names | Fixed | E2E `:249` (`scrollWidth <= clientWidth + 1` for "Element 1"), plus my metrics at five widths (probe E) | Not by revert, because that needs an E2E rebuild. The same source failed this condition in my first review (X5: a 45 px box for a 76 px name). New finding R2. |
+| 8 | Vacuous HLC test | Fixed | `src/model/accessors.test.ts:1395` | It passes at `acb48bb`, as a test fix should. Mutation: without `'elements'` at `src/model/yHelpers.ts:314` it fails with `expected -1 to be greater than 0`, so it is not vacuous. |
+| 9 | Property-test run count | Fixed | `fcRuns(100)` at `accessors.test.ts:1643` and `src/engine/elements/elements.test.ts:390`; delivery is now a random permutation with duplicates | n/a. Both pass at `NEN_FC_RUNS=1000` (587 ms and 1,147 ms). `fcRuns` validates its input (`src/test/sync/arbitraries.ts:12-18`). |
+| 10 | Double announcement | Fixed | `elements.test.tsx:301` | Yes: `expected [ 'Saved "Element 1" to Elements' ] to have a length of +0` |
+| 11 | "Skipped" wording | Fixed | Now "Ink and shapes only; other items were skipped." (`src/app/editor/elements/strings.ts:27`) | n/a (wording) |
+| 12 | Unused key | Fixed | `elements.skippedNonInkNotice` is gone from `src/` | n/a |
+| 13 | A no-op stamp reports success | Fixed by feedback | `elements.test.tsx:565` (a corrupt element shows `stampFailedNotice`) | Not separately: at `acb48bb` the same test fails earlier, on item 5's assertion. `run` still returns void, so `invoke` reports true; the toast covers what the user sees. Accepted. |
+| 14 | Delete acts at once | Fixed | `elements.test.tsx:663` (the Undo part is at about `:726-741`); probe D in the app | Yes: `expected undefined to be 'Undo'`. See N1 for the toast's timing. |
+
+**Mutations.** Each was restored afterwards, and `git status` was clean.
+
+- Item 1a: deleting the overlay-centre block in `resolveStampTarget` (`src/app/editor/elements/extension.ts:71-82`)
+  fails `elements.test.tsx:384` (`p1` against `p2`).
+- Item 1b: storing `stampPoint: pt` for every source, not only the context menu, fails the same test.
+- E6a: putting back the pre-E6 `libMerge.ts` (from `f4b7b4f`) fails all five tests in
+  `src/features/export/backup/elementsBackup.test.ts` (`:96`, `:153`, `:202`, `:246`, `:278`).
+- E6b: dropping `existingLiveElements.length > 0 &&` (`libMerge.ts:166`) fails test (a).
+- C6a: forcing `filled: false, dotted: false` into the stamp's colour-override style (`src/engine/elements/index.ts:241`)
+  fails `src/engine/elements/elements.test.ts:324`.
+
+**E6, by item.** The fourth block is `libMerge.ts:152-189`, inside the same `liveDoc.transact(…, LOCAL_ORIGIN)`
+(`:83-190`). The writer is `elements.importRecord` (`src/model/library.ts:1675`, inside the B3e region).
+
+| E6 | Requirement | Status | Evidence |
+|---|---|---|---|
+| 1 | Read through `scratch.elements.list()` and skip records with 0 strokes | Met | `libMerge.ts:155` and `:158`. No test covers the 0-stroke skip (N3). |
+| 2 | A live id wins and no new id is minted | Met | `:158`, and `importRecord` returns null for a live id. Test (b), `elementsBackup.test.ts:153`. |
+| 3 | Cap-free writer; no `ElementLimitError` or `RangeError` escapes | Met | Test (c), `:202`, imports more than 200 elements and still imports every notebook. The 4 MiB side is not tested (N3). |
+| 4 | `createdAt` copied and the HLC observed | Met | `:178`. Test (d), `:246`. |
+| 5 | Order: keep the keys in an empty library, otherwise `ordersBetween` after the live last key | Met | `:164-172`. Tests (a) and (b), and mutation E6b. |
+| 6 | Strokes copied byte for byte | Met | Tests (a) and (e), `:278` (C6a bits 7 and 8). |
+| 7 | Unknown record keys are dropped, and the note says so | Met | `docs/notes/B3e.md:169` |
+| 8 | `elements` and `elementsSkipped` in `LibraryMergeResult` and in the import summary | Half met (R3) | On `LibraryMergeResult` (`libMerge.ts:34-35`) and `ImportNenBackupResult` (`types.ts:166-167`, optional), but the summary toast shows notebooks only. |
+| 9 | Tests (a)–(d) | Met, plus (e) | All five fail with the pre-E6 `libMerge.ts` (mutation E6a). |
+
+E6 scope: the named exception covers `libMerge.ts`, `importer.ts` and their tests. `importer.ts:398-425` marks every
+added line `// B3e (E6)`. `types.ts:166-167` is not on that list, but the importer's result type lives there, and both
+lines carry the marker, so I accept it (see N6).
+
+**Test gaps** from "Missing deliverables and test gaps" above:
+
+| Gap | Status |
+|---|---|
+| Stamp position | Closed: item 1's unit test and E2E `:199` |
+| Axe | Mostly closed: the Sheet at 320 pt, the Popover at 1024 and 1366 pt, the empty state, the card menu and the rename field, in light and dark. 507 pt is not audited (N7). |
+| Touch targets | Closed: Close, Save selection, the colour radios, the cards and the options buttons |
+| Names and surrogates | Closed: E2E `:249` and `accessors.test.ts:1423` |
+| Read-only | Partly closed: the actions are tested, the popover controls are not (N2) |
+| `.nenbackup` round trip | Closed: `elementsBackup.test.ts`, tests (a)–(e) |
+| C6a flag bits (deferred by ruling) | Closed: `elements.test.ts:324` and `elementsBackup.test.ts:278`. Mutation C6a fails the first and mutation E6a fails the second. |
+| Reduced Motion, focus return, editing after a stamp, a real lasso drag, and the app-level stamp test that mocks `pages.edit` | Still open (N7) |
+| 4 MiB fixture shape | Unchanged and still acceptable (P11) |
+
+### New findings
+
+#### R1. Major: dragging a card onto the page never stamps
+
+- **Files:**
+  - `src/app/editor/elements/extension.ts:320-343` puts the `dragover` and `drop` listeners on `ctx.overlay.element`.
+  - `src/engine/core/dom.ts:36-37` gives that overlay `pointerEvents: 'none'`, and `:41` appends it as a sibling of
+    `.world` (`viewport.append(world, wet, overlay)`). Drag events over the page target elements inside `.world` and
+    bubble up to the viewport, never into its sibling, so the overlay can never be the drop target.
+  - While the popover is open, its transparent fixed backdrop (`.popoverBackdrop`,
+    `src/ui/overlays/Overlays.module.css:106-111`, rendered at `Popover.tsx:201`) covers the canvas and takes every
+    `dragover` anyway. From reading the code, the Sheet's scrim does the same at compact widths (not run).
+  - The card is still `draggable` (`ElementsPopover.tsx:471`), and `handleCardDragStart` (`:329-333`) sets the data.
+- **What is wrong:** fix round 1 took stamping out of `dragend` (item 5) and moved it into a drop handler that never
+  runs. A drag starts and then ends with nothing stamped. Spec §5 (`docs/task-specs/B3e.md:144-146`) asks for drag to
+  the canvas, or an armed one-shot tap-to-place, resolved through `pages.pageAt`. Neither works now. The fixer's note
+  (`docs/notes/B3e.md:150`) says drag-to-stamp moved onto the overlay, and nothing tests a drop.
+- **Evidence:** probe C, a temporary spec, deleted afterwards. Real mouse drags (`page.mouse` down, moves in steps,
+  up) from a card to the middle of the page, on `chromium-landscape` and on `webkit-landscape`:
+  - The drag events targeted only the card button, its thumbnail canvas and the popover backdrop.
+  - No `drop` event fired anywhere, and `dragend` reported `dropEffect` `none`. The stroke count stayed at 1 and the
+    dialog stayed open.
+  - A synthetic `dragover` and `drop` dispatched on the element at the drop point (the backdrop) did not stamp either.
+    The same synthetic `drop` dispatched directly on `.overlay` did stamp, so the handler works only when it is called
+    on the overlay itself.
+  - The only test, `elements.test.tsx:565`, fires a synthetic `dragend` on the card and checks that nothing stamps.
+- **Why major:** a spec'd interaction regressed in the fix round, behind an affordance that still invites the drag,
+  and no test caught it. Workarounds exist: Elements from the canvas context menu stamps at the pressed point, and a
+  stamp can be moved afterwards. If the coordinator accepts hiding the drag (remove `draggable`), this becomes a minor
+  issue with a KNOWN_ISSUES line.
+- **My part in it:** my item 5 suggestion said "a drop target on the canvas overlay". That was wrong, because the
+  overlay takes no pointer events, and the fixer followed it.
+- **Suggested fix:**
+  - Listen on the viewport (`ctx.overlay.element.parentElement`) in the capture phase, as images do
+    (`src/features/images/extension.ts:452-487`), and pass the drop's client point to `stampElement`. That already
+    resolves the page with `ctx.pages.pageAt` (`resolveStampTarget`, `extension.ts:60-69`).
+  - Let the drag reach the canvas. On `dragstart`, set the popover backdrop and the popover (or the Sheet and its
+    scrim) to `pointer-events: none` for the length of the drag, and close the popover on `drop` or `dragend`.
+    Unmounting the drag source mid-drag may cancel the drag on some engines (**unverified**), so hide it, and unmount
+    it only after `dragend`.
+  - Add an E2E with a real mouse drag (down, moves in steps, up) on `chromium-landscape` and `webkit-landscape`. It
+    should assert one stamp at the drop point, and that a cancelled drag (Escape, or a drop back on the popover)
+    stamps nothing.
+  - The alternative is the spec's armed one-shot tap-to-place. If neither is done before the merge, remove
+    `draggable` and log a known issue.
+
+#### R2. Minor: the options button disappears over dense ink
+
+- **Files:** `src/app/editor/elements/ElementsPopover.module.css:146-151` (`.menuCorner`: absolute, top-end corner, no
+  background), used at `ElementsPopover.tsx:487`.
+- **What is wrong:** the 44×44 "…" button now sits on the thumbnail's top-right corner with no surface of its own.
+  When the element has ink in that corner, the glyph vanishes in both themes. Assistive technology still finds it,
+  because it has a name, but a sighted user cannot see it. In that case it fails WCAG 2.2 SC 1.4.11 (non-text
+  contrast, 3:1).
+- **Evidence:** probe F saved a dense scribble as an element:
+  `.shots/b3e-recheck1/probe-dense-light-dialog.png` and `probe-dense-dark-dialog.png`. The E2E screenshots use a
+  sparse stroke, so they miss it.
+- **My part in it:** my item 7 suggestion moved the button onto the thumbnail's corner and did not ask for a backdrop.
+- **Suggested fix:** give the button a small surface chip (the surface colour with a hairline border or a shadow,
+  keeping the 44×44 hit area) so the glyph keeps 3:1 over any ink. Add a dense-thumbnail screenshot to the E2E.
+
+#### R3. Minor: the import summary does not show the element counts (E6 item 8, half met)
+
+- **Files:** `src/app/sync/versions/backupJobs.ts:174-194` (`announceImported`), called at `:244`.
+- **What is wrong:** E6 item 8 and the re-check brief ask for `elements` and `elementsSkipped` in the import summary.
+  The counts reach `ImportNenBackupResult`, but `announceImported` takes only `result.notebookIds`, so the toast says
+  "Imported N notebooks." and never mentions elements. A user whose backup's elements were skipped because the live
+  copies won gets no word of it.
+- **Suggested fix:** pass the counts to the summary and add a clause when either count is above 0, with new keys in
+  the import summary strings marked `// B3e (E6)`, as the named exception allows. Then run
+  `e2e/b11v-versions-backup.spec.ts` on `chromium-landscape`.
+
+#### Nits
+
+- **N1. Delete's Undo toast can wait 15 s.** Toasts show one at a time, first in, first out, and a toast with an
+  action stays at least 8 s (`src/app/status/toasts.ts:50-113`, `ACTION_TOAST_MIN_MS = 8000` at
+  `src/ui/overlays/ToastPill.tsx:28`). In probe D the Undo toast appeared 15.6 s after Delete, behind two "Saved … /
+  Rename" toasts, one of them offering Rename for the element just deleted. Inside B3e: keep the dismiss function that
+  `showElementsToast` returns for the save toast and call it on delete, or let the Undo toast go first. The queue
+  itself is app-wide and older than B3e.
+- **N2. Two test titles promise more than they test.** E2E test 1 (`e2e/b3e-elements.spec.ts:95`) says
+  "delete+undo" but never presses Undo (about `:180-186`). Item 2's unit test (`elements.test.tsx:441`) names Save,
+  Rename, Move, Delete and Stamp, but it checks only whether `selection.saveAsElement` and `elements.stamp` are
+  enabled. The popover's read-only states (`ElementsPopover.tsx:359-389`, guards at `:250`, `:260` and `:303`) are
+  untested.
+- **N3. E6 test gaps.** There is no test for the 0-stroke skip, and test (c) covers the 200-element cap but not
+  4 MiB. `elementsSkipped` counts id collisions and 0-stroke records together, so a summary built on it (R3) cannot
+  tell them apart.
+- **N4. A comment is wrong about bundle cost.** `src/app/editor/elements/strings.ts:10-15` says these keys "cost
+  nothing in the library entry or eager editor chunk". But `extension.ts:26` imports `strings.ts` statically, so the
+  keys ship in the editor chunk: "Ink and shapes only" is in `dist/assets/editor-dqEhQFIu.js`, not in the lazy
+  `ElementsPopover-*.js`. B3e adds 3.1 KB gz to the editor chunk in all, and the budget passes. Fix the comment, or
+  move the popover-only keys into the lazy chunk.
+- **N5. The cards check a different page from the one the stamp hits.** `stampReadOnly` uses `pageSnap.pageId`, the
+  current page (`ElementsPopover.tsx:207-212`), but the stamp goes to the page under the viewport centre or at
+  `ctx.point`. When only one of the two is read-only, the cards look enabled and the stamp shows
+  `stampFailedNotice`, or the cards look disabled although the stamp would work. Rare.
+- **N6. Scope markers.** `src/model/accessors.test.ts:6` (`import { fcRuns } …`), which nit 9 needs, sits outside the
+  B3e region. The `libMerge.ts` block (`:152-189`) has a `// B3e (E6)` heading but no closing marker, and the
+  `ordersBetween` import is unmarked. `types.ts:166-167` is outside the named exception but marked and needed. I
+  checked the fix round hunk by hunk: everything else is inside `region B3e` blocks, marked `// B3e (E6)`, or in B3e's
+  own files.
+- **N7. Remaining test gaps.** Axe does not run at 507 pt; the E2E audits 320, 1024 and 1366 pt. Reduced Motion,
+  focus return, editing after a stamp (arrow-nudge) and a real lasso drag are still untested. The "Element 1 in full"
+  check uses `scrollWidth`, which cannot see a vertical clamp. My metrics show `scrollHeight` equal to `clientHeight`,
+  so it is fine today.
+
+**Accepted, not counted.** Item 13's void `run` (see the table). `canStampCurrent` calls `library.elements.list()` on
+every `enabled` check, which takes 1–2 ms at 4 MiB (P11). The two-line name clamp breaks long names mid-word; the full
+name stays available in the rename field and in the accessible name.
+
+**Older than B3e, not counted.** At 320 pt the app-wide toast covers the Sheet's card grid. The one-at-a-time toast
+queue (N1).
+
+### Delete and Undo (brief item 3)
+
+Probe D, a temporary spec on `chromium-landscape`, deleted afterwards:
+
+- Undo restores the record exactly: id, name, order, `createdAt`, bounds and stroke bytes are deep-equal.
+- The Undo button goes away after one press, so a second Undo cannot happen.
+- A remote `importRecord` of the same id ("Remote copy") landing before Undo: Undo adds nothing, there is no duplicate,
+  and the remote record stays, because `importRecord` returns null for a live id.
+- Two deletes queue two Undo toasts, and each restores its own element at its original order.
+- The timing is N1.
+
+### UI (brief item 4)
+
+Probe E metrics, Chromium, light and dark:
+
+| Width (pt) | Container | "Element 1" | Long names (80 units, "Weekly planner…") | Targets |
+|---|---|---|---|---|
+| 320 | Sheet, `aria-modal="true"`, 280 px wide | One line, in full (`scrollWidth` = `clientWidth` = 91) | Two lines with an ellipsis | Close 44×44, radios 101×44, Save selection 158×44, cards 103×80, options 44×44 |
+| 507 and 1366 | Popover, `aria-modal="false"`, 340 px wide | In full | Two lines | Radios 151×44, cards 99×77, options 44×44 |
+| 820 and 1024 portrait | Popover | In full | Two lines | Options 44×44 |
+
+Screenshots I inspected:
+
+- Mine from the main spec (`SHOTS=1 NEN_TASK=b3e-recheck1`, `.shots/b3e-recheck1/`): the Sheet at 320 pt and the
+  Popover at 507, 1024 and 1366 pt, light and dark.
+- My probe shots: 820×1180 and 1024×1366 portrait, 320×800, 507×1180 and 1366×1024, and the dense thumbnail (R2).
+- The fixer's eight in `.shots/b3e-fix1/`, which match mine, and the first round's `.shots/B3e/`.
+
+What they show: "Element 1" in full at every width, long names clamped to two lines, light thumbnail ink in dark
+mode, and a visible focus ring on Close. "Original color" is tight in its pill at 320 pt, and the app-wide toast
+covers the grid there (older than B3e). The "…" glyph reads well over sparse ink and is lost over dense ink (R2).
+
+### Probes
+
+All probes were temporary specs, deleted after their runs; `git status` was clean afterwards.
+
+| # | Probe | Result |
+|---|---|---|
+| A | Stamp from the toolbar at zoom 1.83, with page 1's bottom at client y 75.8 and page 2 under the viewport centre | On page 2, centred at client (590.0, 410.0) against the viewport centre (590, 410). `elementFromPoint` there is `page-ink`, and the status reads `Stamped "Element 1"`. OK |
+| C | Real mouse drag from a card to the page, Chromium and WebKit | No `drop`, nothing stamped. DEFECT (R1) |
+| D | Delete then Undo; Undo after a remote copy; two deletes | Exact restore, no duplicate; Undo shown after 15.6 s. OK, plus N1 |
+| E | Names and targets at 320, 507, 820 and 1024 portrait, and 1366 pt | See the UI table. OK |
+| F | Dense thumbnail, light and dark | The options glyph is lost. DEFECT (R2) |
+
+### Check results at `ef39dfc`
+
+No full CI, by the brief: train 9's full CI is the merge gate. The load average was about 11 to 25 on 8 cores. Logs
+are in `/tmp/nen-b3er/rc1-*.log` and are not committed.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0, max-warnings 0 |
+| Targeted Vitest, `--maxWorkers=2`: `src/model`, `src/engine/elements`, `src/app/editor/elements`, `src/app/editor/selection`, `src/features/export/backup`, `src/ui/strings` | 23 files, 253/253 passed |
+| Property tests at `NEN_FC_RUNS=1000` | Both pass: elements 587 ms, lib convergence 1,147 ms |
+| `npm run build` | exit 0 |
+| `npm run check:bundle` | PASS. Library entry 190.5 KB gz, editor chunk 186.8 KB gz, precache 6.15 MB. Against train 9 `8264ff1` (189.5 / 183.7 KB): +1.0 and +3.1 KB. Lazy `ElementsPopover` 9.41 KB raw. |
+| `npm run check:dist` | PASS, 324 files |
+| `npm run build:e2e` | exit 0 |
+| `e2e/b3e-elements.spec.ts`, `chromium-landscape`, `--workers=2`, `SHOTS=1 NEN_TASK=b3e-recheck1` | 3/3 passed, 21.7 s |
+| The same spec, `webkit-landscape`, under `nice -n 10` | 3/3 passed, 40.1 s |
+| `e2e/b11v-versions-backup.spec.ts` | Not run: the import summary did not change (R3) |
+| `git merge-tree --write-tree Kav1n/train-9-stage ef39dfc` | Clean, exit 0. The train 9 head is `3c97491`, docs only over `8264ff1`. |
+
+### For KNOWN_ISSUES (ready to paste)
+
+R1 needs code before the merge: a working drop, or `draggable` removed. Paste the first line only if `draggable` is
+removed instead of fixed. Paste the R2 and R3 lines only if fix round 2 does not fix them. The nit lines need no code
+before the merge.
+
+```markdown
+- (B3e) Elements cards cannot be dragged onto the page: drag-to-stamp needs a capture-phase drop target on the
+  viewport and a way past the popover backdrop, or the spec's armed tap-to-place. Use the canvas context menu to stamp
+  at a point (B3e re-check 1, R1).
+- (B3e) The Elements card options button ("…") sits on the thumbnail corner with no backdrop and is hard to see over
+  dense ink (WCAG 2.2 SC 1.4.11). Give it a surface chip (B3e re-check 1, R2).
+- (B3e) The `.nenbackup` import summary shows notebook counts only: `elements` and `elementsSkipped` reach
+  `ImportNenBackupResult` but not `announceImported` in `src/app/sync/versions/backupJobs.ts` (B3e re-check 1, R3).
+- (B3e) After an element is deleted, its Undo toast waits behind queued toasts (15.6 s in a probe), and a stale
+  "Saved … / Rename" toast for the deleted element can show first. Dismiss the save toast on delete (B3e re-check 1,
+  N1).
+- (B3e) Two test titles overclaim: the E2E "delete+undo" never presses Undo, and the Issue 2 unit test does not check
+  the popover's Rename, Move and Delete read-only states (B3e re-check 1, N2).
+- (B3e) The `.nenbackup` Elements tests have no 0-stroke skip case and no 4 MiB case, and `elementsSkipped` does not
+  separate id collisions from 0-stroke records (B3e re-check 1, N3).
+- (B3e) `src/app/editor/elements/strings.ts` says its keys cost nothing in the eager editor chunk, but `extension.ts`
+  imports it statically, so they ship there (B3e re-check 1, N4).
+- (B3e) The Elements popover's read-only state checks the current page, while a stamp targets the page under the
+  viewport centre or the menu point; when only one of them is read-only, the cards and the result disagree (B3e
+  re-check 1, N5).
+- (B3e) Scope markers: `src/model/accessors.test.ts:6` imports `fcRuns` outside the B3e region, and the E6 block in
+  `libMerge.ts` has no closing marker (B3e re-check 1, N6).
+- (B3e) Untested: axe at 507 pt, Reduced Motion, focus return, editing after a stamp and a real lasso drag; the
+  "Element 1 in full" check sees horizontal overflow only (B3e re-check 1, N7).
+```
+
+### Unverified
+
+- Drag and drop on a real iPad: touch and Pencil drag starts, and whether a drop works once R1 is fixed.
+- Whether hiding or unmounting the drag source mid-drag cancels the drag (part of R1's fix).
+- The Sheet's scrim blocking a drag at compact widths (R1). That is from reading the code; probe C ran at 1180×820.
+- VoiceOver reading of the Undo toast and the card names.
+- Reduced Motion at run time.
