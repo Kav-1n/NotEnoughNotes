@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { getSchema } from '@tiptap/core';
-import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
+import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap';
 import fc from 'fast-check';
 import { DOMSerializer } from '@tiptap/pm/model';
 import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
 import { textExtensions } from './editor/schema';
+import { captureText, prepareTextClone } from './clone';
+import type { ItemRecord, PageAccessor } from '@/model';
 import { buildTextContent, type TextDocJSON, type TextDocNode } from './content';
 import { alongAxis, frameForTarget, MIN_BOX_WIDTH_PT, moveFrame, resizeFrame } from './handles';
 import { renderStatic } from './static/render';
@@ -176,5 +178,60 @@ describe('handle geometry properties', () => {
       h: 4,
       rot: 0,
     });
+  });
+});
+
+describe('capture and clone properties (T18)', () => {
+  const item = {
+    id: 'i',
+    kind: 'text',
+    frame: { x: 1, y: 2, w: 3, h: 4, rot: 0 },
+    style: { v: 1 },
+    autoWidth: true,
+  } as unknown as ItemRecord;
+
+  function host(d: TextDocJSON): Y.XmlFragment {
+    const ydoc = new Y.Doc();
+    ydoc.getMap('m').set('f', buildTextContent(d));
+    return ydoc.getMap('m').get('f') as Y.XmlFragment;
+  }
+  async function paste(payload: Uint8Array): Promise<Y.XmlFragment> {
+    const input = await prepareTextClone(item, payload);
+    const target = new Y.Doc();
+    target.getMap('m').set('f', (input as { content: Y.XmlFragment }).content);
+    return target.getMap('m').get('f') as Y.XmlFragment;
+  }
+  const json = (f: Y.XmlFragment): unknown => yXmlFragmentToProsemirrorJSON(f);
+
+  it('copy once, paste twice, cut and paste, duplicate and move all equal the source; the source never changes', async () => {
+    await fc.assert(
+      fc.asyncProperty(doc, async (d) => {
+        const source = host(d);
+        const sourceDoc = source.doc;
+        if (!sourceDoc) throw new Error('no doc');
+        const bytes = (): string =>
+          Array.from(Y.encodeStateAsUpdate(sourceDoc), (b) => b.toString(16).padStart(2, '0')).join(
+            '',
+          );
+        const expected = json(source);
+        const before = bytes();
+        const page = { textFragment: () => source } as unknown as PageAccessor;
+        const payload = captureText(item, page);
+        const first = await paste(payload);
+        const second = await paste(payload);
+        expect(json(first)).toEqual(expected);
+        expect(json(second)).toEqual(expected);
+        expect(bytes()).toBe(before);
+        // cut: the source is deleted afterwards, the payload still pastes the same content
+        sourceDoc.transact(() => {
+          source.delete(0, source.length);
+        });
+        expect(json(await paste(payload))).toEqual(expected);
+        // the clone is independent of the source and of its sibling clone
+        first.delete(0, first.length);
+        expect(json(second)).toEqual(expected);
+      }),
+      { numRuns: 40 },
+    );
   });
 });

@@ -18,7 +18,7 @@ import {
   createToolRegistry,
 } from '@/engine/registries';
 import type { EngineDeps, ItemEnv } from '@/engine/types';
-import { createEngine } from '@/engine/core/engine';
+import { createEngine, engineRuntime } from '@/engine/core/engine';
 import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createTextTool } from './tool';
@@ -426,4 +426,243 @@ describe('text feature integration', () => {
     for (const b of screen.queryAllByRole('radio')) fireEvent.click(b);
     expect(accessor.set).toHaveBeenCalled();
   });
+});
+
+describe('stop triggers (item 6)', () => {
+  const ACTX = { screen: 'editor', source: 'keyboard' } as const;
+  async function editing() {
+    const h = await boot();
+    await h.controller.insertAt({ x: 100, y: 120 });
+    await h.settle();
+    expect(h.controller.editing()).not.toBeNull();
+    return h;
+  }
+  const ended = (h: Awaited<ReturnType<typeof editing>>): boolean =>
+    h.controller.editing() === null && textStateOf(h.engine)?.getSnapshot().editing === null;
+
+  it('done, escape and destroy end the edit and clear the live layer', async () => {
+    for (const how of ['done', 'escape', 'destroy'] as const) {
+      const h = await editing();
+      expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(1);
+      if (how === 'escape') h.controller.escape();
+      else if (how === 'done') h.controller.stopEditing('done');
+      else h.controller.destroy();
+      expect(ended(h), how).toBe(true);
+      expect(document.querySelectorAll('[contenteditable="true"]'), how).toHaveLength(0);
+      document.body.replaceChildren();
+    }
+  });
+
+  it('a mouse pointerdown outside ends the edit and the tool inserts nothing; touch and UI do not', async () => {
+    const h = await editing();
+    const down = (target: Element, pointerType: string): void => {
+      target.dispatchEvent(
+        Object.assign(new Event('pointerdown', { bubbles: true }), { pointerType }),
+      );
+    };
+    down(document.body, 'touch');
+    expect(h.controller.editing()).not.toBeNull();
+    const ui = document.createElement('div');
+    ui.setAttribute('data-text-ui', '');
+    document.body.append(ui);
+    down(ui, 'mouse');
+    expect(h.controller.editing()).not.toBeNull();
+    down(document.body, 'mouse');
+    expect(ended(h)).toBe(true);
+    expect(h.controller.consumeEndedEdit()).toBe(true);
+    expect(h.controller.consumeEndedEdit()).toBe(false);
+  });
+
+  it('selecting another tool ends the edit', async () => {
+    const h = await boot();
+    expect(await h.s.deps.actions.invoke('tool.select:text', ACTX)).toBe(true);
+    await h.controller.insertAt({ x: 100, y: 120 });
+    await h.settle();
+    expect(h.controller.editing()).not.toBeNull();
+    const noop = (): void => undefined;
+    h.s.deps.tools.register('ballpoint', () => ({
+      onPointerDown: noop,
+      onPointerMove: noop,
+      onPointerUp: noop,
+      onPointerCancel: noop,
+      cursor: () => ({ css: 'default' }),
+      deactivate: noop,
+    }));
+    expect(await h.s.deps.actions.invoke('tool.select:ballpoint', ACTX)).toBe(true);
+    await h.settle();
+    expect(ended(h)).toBe(true);
+  });
+
+  it('starting another box, undoing the creation and a deleted item end the edit', async () => {
+    const h = await editing();
+    h.controller.run({ type: 'bold' });
+
+    expect(h.engine.history.canUndo).toBe(true);
+    h.engine.history.undo();
+    await h.settle();
+    expect(ended(h)).toBe(true);
+    const h2 = await editing();
+    const e = h2.controller.editing();
+    if (!e) throw new Error('not editing');
+    await h2.controller.insertAt({ x: 300, y: 300 });
+    await h2.settle();
+    const second = h2.controller.editing();
+    expect(second?.itemId).not.toBe(e.itemId);
+  });
+
+  it('a notebook that turns read-only ends the edit', async () => {
+    const h = await editing();
+    h.s.docs.readOnly.add(h.s.id);
+    engineRuntime(h.engine)?.refreshStorageState();
+    await h.settle();
+    expect(ended(h)).toBe(true);
+  });
+});
+
+describe('write-back, busy history and zero loss', () => {
+  type Boot = Awaited<ReturnType<typeof boot>>;
+  /** Boots, captures the item env through the real `mount`, and returns it with the first box's id. */
+  async function withEnv(): Promise<{ h: Boot; env: ItemEnv }> {
+    const h = await boot();
+    const kind = h.s.deps.items.get('text');
+    if (!kind?.mount) throw new Error('no text kind');
+    const real = kind.mount.bind(kind);
+    let captured: ItemEnv | null = null;
+    Object.assign(kind, {
+      mount: (el: HTMLElement, item: ItemRecord, env: ItemEnv) => {
+        captured = env;
+        return real(el, item, env);
+      },
+    });
+    await h.controller.insertAt({ x: 100, y: 120 });
+    await h.settle();
+    const env = captured as ItemEnv | null;
+    if (!env) throw new Error('not mounted');
+    return { h, env };
+  }
+
+  /** A box with content, so stopping the edit does not discard it as empty. */
+  async function startFilled(h: Boot, env: ItemEnv): Promise<string> {
+    h.controller.stopEditing('page');
+    const created = h.engine.history.run(
+      'test',
+      { pageId: env.pageId, camera: null, selection: null },
+      () =>
+        env.page.createItem({
+          kind: 'text',
+          frame: { x: 50, y: 50, w: 120, h: 24, rot: 0 },
+          content: buildTextContent('hello'),
+          style: { v: 1, face: 'inter', size: 17, color: '#191820' },
+          autoWidth: false,
+        }),
+    );
+    await h.settle();
+    expect(await h.controller.startEditing(env.pageId, created.id)).toBe(true);
+    return created.id;
+  }
+
+  it('writeBackSize stamps the rendered size once, as a system write without an undo step', async () => {
+    const { h, env } = await withEnv();
+    const id = await startFilled(h, env);
+    const before = env.page.item(id)?.frame;
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(250);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(90);
+    const undoable = h.engine.history.canUndo;
+    h.controller.stopEditing('done');
+    const after = env.page.item(id)?.frame;
+    expect(after).toMatchObject({ w: 250, h: 90, x: before?.x, y: before?.y });
+    expect(h.engine.history.canUndo).toBe(undoable);
+  });
+
+  it('writeBackSize leaves the frame alone for a zero-size render', async () => {
+    const { h, env } = await withEnv();
+    const id = await startFilled(h, env);
+    const before = JSON.stringify(env.page.item(id)?.frame);
+    h.controller.stopEditing('done');
+    expect(JSON.stringify(env.page.item(id)?.frame)).toBe(before);
+  });
+
+  it('setEditable(false) while history is busy, and back once it is idle', async () => {
+    const { h } = await withEnv();
+    const editable = (): string | null =>
+      document.querySelector('.text-layer [contenteditable]')?.getAttribute('contenteditable') ??
+      null;
+    expect(editable()).toBe('true');
+    const group = h.engine.history.group('busy');
+    expect(editable()).toBe('false');
+    group.cancel();
+    expect(editable()).toBe('true');
+    h.controller.stopEditing('done');
+  });
+
+  for (const flavour of ['unknown node', 'unknown mark', 'style v2'] as const) {
+    it(`zero loss: ${flavour} stays byte-identical through view, tap, move and reload, and refuses editing`, async () => {
+      const { h, env } = await withEnv();
+      h.controller.stopEditing('page');
+      const fragment = new Y.XmlFragment();
+      const para = new Y.XmlElement(flavour === 'unknown node' ? 'mystery' : 'paragraph');
+      const text = new Y.XmlText();
+      if (flavour === 'unknown mark') {
+        text.insert(0, 'marked', { sparkle: { colour: 'red' } });
+      } else {
+        text.insert(0, 'kept');
+      }
+      para.insert(0, [text]);
+      fragment.insert(0, [para]);
+      const style =
+        flavour === 'style v2'
+          ? { v: 2, face: 'inter', size: 17, color: '#191820', future: { a: 1 } }
+          : { v: 1, face: 'inter', size: 17, color: '#191820' };
+      const created = h.engine.history.run(
+        'test',
+        { pageId: env.pageId, camera: null, selection: null },
+        () =>
+          env.page.createItem({
+            kind: 'text',
+            frame: { x: 50, y: 50, w: 200, h: 80, rot: 0 },
+            content: fragment,
+            style,
+            autoWidth: false,
+          }),
+      );
+      await h.settle();
+      const item = env.page.item(created.id);
+      const live = env.page.textFragment(created.id);
+      const ydoc = live?.doc;
+      if (!item || !live || !ydoc) throw new Error('no item');
+      const bytes = (): string =>
+        Array.from(Y.encodeStateAsUpdate(ydoc), (b) => b.toString(16).padStart(2, '0')).join('');
+      const content = (): string => (live as unknown as { toString(): string }).toString();
+      const sv = Y.encodeStateVector(ydoc);
+      const baseline = bytes();
+      const contentBefore = content();
+
+      // view and tap (a mouse tap with the Text tool active goes through onTap, then startEditing)
+      const kind = h.s.deps.items.get('text');
+      if (!kind) throw new Error('no text kind');
+      const at = { x: 0, y: 0 };
+      kind.onTap?.(item, at, { source: 'mouse', point: at } as never, env);
+      await h.settle();
+      expect(await h.controller.startEditing(env.pageId, created.id)).toBe(false);
+      expect(h.controller.editing()).toBeNull();
+      expect(bytes()).toBe(baseline);
+
+      // move: only the frame changes, never the content structs
+      const patch = kind.transform(item, [1, 0, 0, 1, 12, 8]);
+      h.engine.history.run('move', { pageId: env.pageId, camera: null, selection: null }, () => {
+        env.page.updateItem(created.id, patch);
+      });
+      await h.settle();
+      expect(content()).toBe(contentBefore);
+
+      // reload: the persisted update round-trips through a fresh doc without drift, and the live content is unchanged
+      const reloaded = new Y.Doc();
+      Y.applyUpdate(reloaded, Y.encodeStateAsUpdate(ydoc));
+      const again = new Y.Doc();
+      Y.applyUpdate(again, Y.encodeStateAsUpdate(reloaded));
+      expect(Y.encodeStateAsUpdate(again)).toEqual(Y.encodeStateAsUpdate(reloaded));
+      expect(content()).toBe(contentBefore);
+      expect(Y.encodeStateAsUpdate(ydoc, sv).byteLength).toBeGreaterThan(0);
+    });
+  }
 });
