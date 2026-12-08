@@ -153,6 +153,8 @@ export const CONTAINER_MAX_HEADER_BYTES = 1 * MIB;
 export const GUNZIP_MAX_BYTES = 64 * MIB;
 /** §4: payloads above this size are gzip-compressed when written. */
 export const GZIP_MIN_BYTES = 1 * KIB;
+/** §4 (amended 2026-12-07, B11v): a kind 3 payload is a UTF-8 JSON version manifest of ≤ 1 MiB. */
+export const VERSION_MANIFEST_MAX_BYTES = 1 * MIB;
 
 // --- ADR-0004 §3 Drive layout ------------------------------------------------------------------
 
