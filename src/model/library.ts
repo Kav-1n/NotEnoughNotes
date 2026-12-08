@@ -1597,7 +1597,7 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       if (input.strokes.length > MAX_ELEMENT_STROKES) {
         throw new ElementLimitError(
           'tooLarge',
-          `Element exceeds max strokes (${MAX_ELEMENT_STROKES}).`,
+          `Element exceeds max strokes (${String(MAX_ELEMENT_STROKES)}).`,
         );
       }
       let inputBytes = 0;
@@ -1605,14 +1605,17 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
         inputBytes += s.byteLength;
       }
       if (inputBytes > MAX_ELEMENT_BYTES) {
-        throw new ElementLimitError('tooLarge', `Element exceeds max bytes (${MAX_ELEMENT_BYTES}).`);
+        throw new ElementLimitError(
+          'tooLarge',
+          `Element exceeds max bytes (${String(MAX_ELEMENT_BYTES)}).`,
+        );
       }
 
       const existingList = this.list();
       if (existingList.length >= MAX_LIBRARY_ELEMENTS) {
         throw new ElementLimitError(
           'limitReached',
-          `Library exceeds max elements (${MAX_LIBRARY_ELEMENTS}).`,
+          `Library exceeds max elements (${String(MAX_LIBRARY_ELEMENTS)}).`,
         );
       }
       let existingBytes = 0;
@@ -1624,7 +1627,7 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       if (existingBytes + inputBytes > MAX_LIBRARY_ELEMENT_BYTES) {
         throw new ElementLimitError(
           'limitReached',
-          `Library elements exceed max total bytes (${MAX_LIBRARY_ELEMENT_BYTES}).`,
+          `Library elements exceed max total bytes (${String(MAX_LIBRARY_ELEMENT_BYTES)}).`,
         );
       }
 

@@ -90,11 +90,31 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
   it('translates freehand and shape strokes to (0, 0), strips audio, and skips items/tape/corrupt strokes', () => {
     const doc = new Y.Doc({ guid: 'pg:p1' });
     const ctx = makeModelCtx();
-    const page = pageOf(doc, ctx, 'p1', 'nb1');
+    const page = pageOf(doc, ctx);
 
-    const pen = makeStroke({ tool: TOOL.ballpoint, withAudio: true, points: [[120, 200], [160, 240]] });
-    const shape = makeStroke({ tool: TOOL.fineliner, withShape: true, points: [[100, 200], [180, 260]] });
-    const tape = makeStroke({ tool: TOOL.tape, points: [[110, 210], [150, 210]] });
+    const pen = makeStroke({
+      tool: TOOL.ballpoint,
+      withAudio: true,
+      points: [
+        [120, 200],
+        [160, 240],
+      ],
+    });
+    const shape = makeStroke({
+      tool: TOOL.fineliner,
+      withShape: true,
+      points: [
+        [100, 200],
+        [180, 260],
+      ],
+    });
+    const tape = makeStroke({
+      tool: TOOL.tape,
+      points: [
+        [110, 210],
+        [150, 210],
+      ],
+    });
 
     const penId = ctx.ids.newId();
     const shapeId = ctx.ids.newId();
@@ -112,21 +132,28 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
       ['text-item-1'],
     );
     expect(extracted).not.toBeNull();
-    expect(extracted?.skippedNonInk).toBe(true);
-    expect(extracted?.strokes).toHaveLength(2);
-    expect(extracted!.bounds.w).toBeGreaterThan(70);
-    expect(extracted!.bounds.h).toBeGreaterThan(50);
+    if (extracted === null) return;
+    expect(extracted.skippedNonInk).toBe(true);
+    expect(extracted.strokes).toHaveLength(2);
+    expect(extracted.bounds.w).toBeGreaterThan(70);
+    expect(extracted.bounds.h).toBeGreaterThan(50);
 
-    const dec0 = decodeStroke(extracted!.strokes[0]!);
-    const dec1 = decodeStroke(extracted!.strokes[1]!);
+    const firstBytes = extracted.strokes[0];
+    const secondBytes = extracted.strokes[1];
+    expect(firstBytes).toBeDefined();
+    expect(secondBytes).toBeDefined();
+    if (!firstBytes || !secondBytes) return;
+    const dec0 = decodeStroke(firstBytes);
+    const dec1 = decodeStroke(secondBytes);
     expect(dec0.ok).toBe(true);
     expect(dec1.ok).toBe(true);
     if (dec0.ok && dec1.ok) {
       expect(dec0.stroke.audio).toBeUndefined();
       expect(dec1.stroke.shape).toBeDefined();
-      const b = unionBounds([strokeBounds(dec0.stroke), strokeBounds(dec1.stroke)])!;
-      expect(b.x).toBeCloseTo(0, 0);
-      expect(b.y).toBeCloseTo(0, 0);
+      const b = unionBounds([strokeBounds(dec0.stroke), strokeBounds(dec1.stroke)]);
+      expect(b).not.toBeNull();
+      expect(b?.x).toBeCloseTo(0, 0);
+      expect(b?.y).toBeCloseTo(0, 0);
     }
 
     // Tape-only selection returns null
@@ -142,7 +169,7 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
   it('throws ElementLimitError(tooLarge) when stroke count exceeds MAX_ELEMENT_STROKES', () => {
     const encoded = encodeStroke(makeStroke({}));
     const fakePage = { stroke: () => encoded };
-    const ids = Array.from({ length: MAX_ELEMENT_STROKES + 1 }, (_, i) => `s${i}`);
+    const ids = Array.from({ length: MAX_ELEMENT_STROKES + 1 }, (_, i) => `s${String(i)}`);
     let caught: unknown;
     try {
       extractElementFromSelection(fakePage, ids, []);
@@ -155,9 +182,30 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
 
   it('stamps with fresh IDs, monotonic HLCs, clamping, Original vs Active color (preserving highlighter), and skips corrupt records (D3)', () => {
     const ctx = makeModelCtx();
-    const pen = makeStroke({ tool: TOOL.ballpoint, color: '#191820ff', points: [[10, 10], [50, 40]] });
-    const hl = makeStroke({ tool: TOOL.highlighter, color: '#f5d74280', points: [[10, 20], [50, 20]] });
-    const pencil = makeStroke({ tool: TOOL.pencil, color: '#191820ff', points: [[15, 15], [45, 35]] });
+    const pen = makeStroke({
+      tool: TOOL.ballpoint,
+      color: '#191820ff',
+      points: [
+        [10, 10],
+        [50, 40],
+      ],
+    });
+    const hl = makeStroke({
+      tool: TOOL.highlighter,
+      color: '#f5d74280',
+      points: [
+        [10, 20],
+        [50, 20],
+      ],
+    });
+    const pencil = makeStroke({
+      tool: TOOL.pencil,
+      color: '#191820ff',
+      points: [
+        [15, 15],
+        [45, 35],
+      ],
+    });
 
     const element = {
       bounds: { w: 60, h: 50 },
@@ -184,26 +232,34 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
 
     const decoded = stamped.encodedStrokes.map((b) => decodeStroke(b));
     expect(decoded.every((d) => d.ok)).toBe(true);
-    const s0 = decoded[0]!.ok ? decoded[0]!.stroke : null;
-    const s1 = decoded[1]!.ok ? decoded[1]!.stroke : null;
-    const s2 = decoded[2]!.ok ? decoded[2]!.stroke : null;
+    const d0 = decoded[0];
+    const d1 = decoded[1];
+    const d2 = decoded[2];
+    const s0 = d0?.ok ? d0.stroke : null;
+    const s1 = d1?.ok ? d1.stroke : null;
+    const s2 = d2?.ok ? d2.stroke : null;
     expect(s0?.style.color).toBe('#9373D1FF');
     // Highlighter must NOT be recoloured (E3)
     expect(s1?.style.color).toBe('#F5D74280');
     // Pencil IS recoloured
     expect(s2?.style.color).toBe('#9373D1FF');
     // Monotonic HLCs
-    expect(compareHlc(s0!.createdAt, s1!.createdAt)).toBeLessThan(0);
-    expect(compareHlc(s1!.createdAt, s2!.createdAt)).toBeLessThan(0);
+    expect(s0).not.toBeNull();
+    expect(s1).not.toBeNull();
+    expect(s2).not.toBeNull();
+    if (s0 && s1 && s2) {
+      expect(compareHlc(s0.createdAt, s1.createdAt)).toBeLessThan(0);
+      expect(compareHlc(s1.createdAt, s2.createdAt)).toBeLessThan(0);
+    }
   });
 
   it('groups all stamped strokes into a single Undo/Redo step via NotebookHistory', () => {
     const doc = new Y.Doc({ guid: 'pg:p1' });
     const ctx = makeModelCtx();
-    const page = pageOf(doc, ctx, 'p1', 'nb1');
+    const page = pageOf(doc, ctx);
     const history = createNotebookHistory<{ pageId: string }>({
       docs: {
-        get: (id) => (id === 'pg:p1' ? doc : null),
+        open: () => Promise.resolve(doc),
         retain: () => undefined,
         release: () => undefined,
         isReadOnly: () => false,
@@ -216,8 +272,22 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
     const element = {
       bounds: { w: 40, h: 40 },
       strokes: [
-        encodeStroke(makeStroke({ points: [[0, 0], [20, 20]] })),
-        encodeStroke(makeStroke({ points: [[20, 0], [40, 20]] })),
+        encodeStroke(
+          makeStroke({
+            points: [
+              [0, 0],
+              [20, 20],
+            ],
+          }),
+        ),
+        encodeStroke(
+          makeStroke({
+            points: [
+              [20, 0],
+              [40, 20],
+            ],
+          }),
+        ),
       ],
     };
     const stamped = buildStampedStrokes(element, { x: 200, y: 200 }, { w: 612, h: 792 }, ctx);
@@ -225,7 +295,11 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
     history.run('elements.stamp', { pageId: 'p1' }, () => {
       page.ensureMeta({ notebookId: 'nb1' });
       for (let i = 0; i < stamped.strokeIds.length; i++) {
-        page.setStroke(stamped.strokeIds[i]!, stamped.encodedStrokes[i]!);
+        const sid = stamped.strokeIds[i];
+        const bytes = stamped.encodedStrokes[i];
+        if (sid !== undefined && bytes !== undefined) {
+          page.setStroke(sid, bytes);
+        }
       }
     });
     expect(page.strokeIds()).toHaveLength(2);
@@ -258,7 +332,9 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
         dy: fc.double({ min: 5, max: 80, noNaN: true }),
       });
 
-      const numRuns = Number(process.env.FC_RUNS ?? 100);
+      const fcRunsEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } })
+        .process?.env?.FC_RUNS;
+      const numRuns = fcRunsEnv !== undefined ? Number(fcRunsEnv) : 100;
       fc.assert(
         fc.property(
           fc.array(strokeArb, { minLength: 2, maxLength: 8 }),
@@ -267,7 +343,7 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
           (specs, cx, cy) => {
             const doc = new Y.Doc({ guid: 'pg:prop' });
             const ctx = makeModelCtx();
-            const page = pageOf(doc, ctx, 'prop', 'nb1');
+            const page = pageOf(doc, ctx);
 
             const origIds: string[] = [];
             const origStrokes: StrokeData[] = [];
@@ -281,15 +357,17 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
               const id = ctx.ids.newId();
               page.setStroke(id, encodeStroke(s));
               origIds.push(id);
-              const dec = decodeStroke(page.stroke(id)!);
-              if (dec.ok) origStrokes.push(dec.stroke);
+              const raw = page.stroke(id);
+              const dec = raw ? decodeStroke(raw) : null;
+              if (dec?.ok) origStrokes.push(dec.stroke);
             }
 
             const extracted = extractElementFromSelection(page, origIds, []);
             expect(extracted).not.toBeNull();
+            if (extracted === null) return;
 
             const stamped = buildStampedStrokes(
-              extracted!,
+              extracted,
               { x: cx, y: cy },
               { w: 612, h: 792 },
               ctx,
@@ -299,23 +377,30 @@ describe('src/engine/elements — extractElementFromSelection & buildStampedStro
             const allIds = new Set([...origIds, ...stamped.strokeIds]);
             expect(allIds.size).toBe(origIds.length + stamped.strokeIds.length);
 
-            const stampedStrokes = stamped.encodedStrokes.map((b) => {
+            const stampedStrokes: StrokeData[] = [];
+            for (const b of stamped.encodedStrokes) {
               const d = decodeStroke(b);
               expect(d.ok).toBe(true);
-              return d.ok ? d.stroke : null;
-            });
+              if (d.ok) stampedStrokes.push(d.stroke);
+            }
 
             // Relative offsets between stroke i and stroke 0 are preserved within codec quantisation (0.5 pt)
-            const refOrigX = origStrokes[0]!.samples.x[0]!;
-            const refOrigY = origStrokes[0]!.samples.y[0]!;
-            const refNewX = stampedStrokes[0]!.samples.x[0]!;
-            const refNewY = stampedStrokes[0]!.samples.y[0]!;
+            const refOrig = origStrokes[0];
+            const refNew = stampedStrokes[0];
+            if (!refOrig || !refNew) return;
+            const refOrigX = refOrig.samples.x[0] ?? 0;
+            const refOrigY = refOrig.samples.y[0] ?? 0;
+            const refNewX = refNew.samples.x[0] ?? 0;
+            const refNewY = refNew.samples.y[0] ?? 0;
 
             for (let i = 1; i < origStrokes.length; i++) {
-              const origDx = origStrokes[i]!.samples.x[0]! - refOrigX;
-              const origDy = origStrokes[i]!.samples.y[0]! - refOrigY;
-              const newDx = stampedStrokes[i]!.samples.x[0]! - refNewX;
-              const newDy = stampedStrokes[i]!.samples.y[0]! - refNewY;
+              const oi = origStrokes[i];
+              const ni = stampedStrokes[i];
+              if (!oi || !ni) continue;
+              const origDx = (oi.samples.x[0] ?? 0) - refOrigX;
+              const origDy = (oi.samples.y[0] ?? 0) - refOrigY;
+              const newDx = (ni.samples.x[0] ?? 0) - refNewX;
+              const newDy = (ni.samples.y[0] ?? 0) - refNewY;
               expect(Math.abs(newDx - origDx)).toBeLessThanOrEqual(0.5);
               expect(Math.abs(newDy - origDy)).toBeLessThanOrEqual(0.5);
             }

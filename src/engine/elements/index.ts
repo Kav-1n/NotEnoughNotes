@@ -139,7 +139,7 @@ export function extractElementFromSelection(
   if (kept.length > MAX_ELEMENT_STROKES) {
     throw new ElementLimitError(
       'tooLarge',
-      `Selection has ${kept.length} strokes, exceeding max ${MAX_ELEMENT_STROKES}.`,
+      `Selection has ${String(kept.length)} strokes, exceeding max ${String(MAX_ELEMENT_STROKES)}.`,
     );
   }
 
@@ -164,7 +164,7 @@ export function extractElementFromSelection(
     if (totalBytes > MAX_ELEMENT_BYTES) {
       throw new ElementLimitError(
         'tooLarge',
-        `Encoded selection exceeds max ${MAX_ELEMENT_BYTES} bytes.`,
+        `Encoded selection exceeds max ${String(MAX_ELEMENT_BYTES)} bytes.`,
       );
     }
     encoded.push(bytes);

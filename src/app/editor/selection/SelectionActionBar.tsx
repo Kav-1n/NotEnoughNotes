@@ -129,8 +129,18 @@ export function SelectionActionBar({
   ).filter((c) => registered(c.id));
   const showRecolor = snap.hasInk && registered('selection.recolor');
   const showConvert = snap.hasInk && registered('selection.convertToText');
+  // region B3e
+  const showSaveElement = snap.hasInk && registered('selection.saveAsElement');
+  // endregion B3e
   const showMore = moreMenuHasContent(actions, snap);
-  const hasControls = clip.length > 0 || showRecolor || showConvert || showMore;
+  const hasControls =
+    clip.length > 0 ||
+    showRecolor ||
+    showConvert ||
+    // region B3e
+    showSaveElement ||
+    // endregion B3e
+    showMore;
 
   const box =
     runtime !== undefined && !snap.empty && snap.bounds !== null && snap.pageId !== null
@@ -198,6 +208,9 @@ export function SelectionActionBar({
         ...clip.map((c) => c.id),
         ...(showRecolor ? ['recolor'] : []),
         ...(showConvert ? ['convert'] : []),
+        // region B3e
+        ...(showSaveElement ? ['saveElement'] : []),
+        // endregion B3e
         ...(showMore ? ['more'] : []),
       ];
   const tabStop = focusKey !== null && rovingKeys.includes(focusKey) ? focusKey : rovingKeys[0];
@@ -295,6 +308,20 @@ export function SelectionActionBar({
         <span className={styles.convertLabel}>{t('selection.convertToTextLabel')}</span>
       </button>
     ),
+    // region B3e
+    showSaveElement && (
+      <IconButton
+        key="saveElement"
+        icon="sticker"
+        label={t('selection.addToElements')}
+        aria-disabled={enabled('selection.saveAsElement') ? undefined : 'true'}
+        onClick={() => {
+          run('selection.saveAsElement');
+        }}
+        {...roving('saveElement')}
+      />
+    ),
+    // endregion B3e
   ].filter((node): node is JSX.Element => node !== false);
   const moreGroup = showMore ? (
     <IconButton

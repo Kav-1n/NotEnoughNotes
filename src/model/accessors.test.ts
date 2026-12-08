@@ -1451,11 +1451,19 @@ describe('LibraryElementsApi (B3e, INK-10)', () => {
 
     // Library-wide element count cap (200)
     for (let i = 0; i < MAX_LIBRARY_ELEMENTS; i++) {
-      lib.elements.create({ name: `E${i}`, bounds: { w: 10, h: 10 }, strokes: [sampleStroke()] });
+      lib.elements.create({
+        name: `E${String(i)}`,
+        bounds: { w: 10, h: 10 },
+        strokes: [sampleStroke()],
+      });
     }
     expect(lib.elements.list()).toHaveLength(MAX_LIBRARY_ELEMENTS);
     try {
-      lib.elements.create({ name: 'Overflow', bounds: { w: 10, h: 10 }, strokes: [sampleStroke()] });
+      lib.elements.create({
+        name: 'Overflow',
+        bounds: { w: 10, h: 10 },
+        strokes: [sampleStroke()],
+      });
     } catch (e) {
       err = e;
     }
@@ -1485,10 +1493,18 @@ describe('LibraryElementsApi (B3e, INK-10)', () => {
     const chunk = new Uint8Array(MAX_ELEMENT_BYTES); // 256 KiB each; 16 = 4 MiB
     const chunksNeeded = Math.floor(MAX_LIBRARY_ELEMENT_BYTES / MAX_ELEMENT_BYTES);
     for (let i = 0; i < chunksNeeded; i++) {
-      byteLib.elements.create({ name: `C${i}`, bounds: { w: 10, h: 10 }, strokes: [chunk] });
+      byteLib.elements.create({
+        name: `C${String(i)}`,
+        bounds: { w: 10, h: 10 },
+        strokes: [chunk],
+      });
     }
     try {
-      byteLib.elements.create({ name: 'Over4MiB', bounds: { w: 10, h: 10 }, strokes: [sampleStroke()] });
+      byteLib.elements.create({
+        name: 'Over4MiB',
+        bounds: { w: 10, h: 10 },
+        strokes: [sampleStroke()],
+      });
     } catch (e) {
       err = e;
     }
@@ -1544,7 +1560,9 @@ describe('LibraryElementsApi (B3e, INK-10)', () => {
     ).toThrow(ReadOnlyDocError);
     expect(() => lib.elements.update(el.id, { name: 'Blocked' })).toThrow(ReadOnlyDocError);
     expect(() => lib.elements.move(el.id, 'a1')).toThrow(ReadOnlyDocError);
-    expect(() => lib.elements.delete(el.id)).toThrow(ReadOnlyDocError);
+    expect(() => {
+      lib.elements.delete(el.id);
+    }).toThrow(ReadOnlyDocError);
 
     doc.destroy();
   });
@@ -1555,8 +1573,18 @@ describe('LibraryElementsApi (B3e, INK-10)', () => {
     () => {
       type Op =
         | { readonly peer: 0 | 1; readonly kind: 'create'; readonly name: string }
-        | { readonly peer: 0 | 1; readonly kind: 'rename'; readonly idx: number; readonly name: string }
-        | { readonly peer: 0 | 1; readonly kind: 'move'; readonly idx: number; readonly toFront: boolean }
+        | {
+            readonly peer: 0 | 1;
+            readonly kind: 'rename';
+            readonly idx: number;
+            readonly name: string;
+          }
+        | {
+            readonly peer: 0 | 1;
+            readonly kind: 'move';
+            readonly idx: number;
+            readonly toFront: boolean;
+          }
         | { readonly peer: 0 | 1; readonly kind: 'delete'; readonly idx: number };
 
       const opArb: fc.Arbitrary<Op> = fc.oneof(
@@ -1584,7 +1612,9 @@ describe('LibraryElementsApi (B3e, INK-10)', () => {
         }),
       );
 
-      const numRuns = Number(process.env.FC_RUNS ?? 100);
+      const fcRunsEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } })
+        .process?.env?.FC_RUNS;
+      const numRuns = fcRunsEnv !== undefined ? Number(fcRunsEnv) : 100;
       fc.assert(
         fc.property(
           fc.array(opArb, { minLength: 1, maxLength: 20 }),
@@ -1626,13 +1656,18 @@ describe('LibraryElementsApi (B3e, INK-10)', () => {
                   strokes: [sampleStroke(op.peer + 2)],
                 });
               } else if (list.length > 0) {
-                const target = list[op.idx % list.length]!;
+                const target = list[op.idx % list.length];
+                const first = list[0];
+                const last = list[list.length - 1];
+                if (target === undefined || first === undefined || last === undefined) {
+                  continue;
+                }
                 if (op.kind === 'rename') {
                   lib.elements.update(target.id, { name: op.name });
                 } else if (op.kind === 'move') {
                   const nextOrder = op.toFront
-                    ? orderBetween(null, list[0]!.order)
-                    : orderBetween(list[list.length - 1]!.order, null);
+                    ? orderBetween(null, first.order)
+                    : orderBetween(last.order, null);
                   lib.elements.move(target.id, nextOrder);
                 } else {
                   lib.elements.delete(target.id);
