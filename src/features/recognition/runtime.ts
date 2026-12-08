@@ -243,7 +243,7 @@ export function createRecognitionRuntime(deps: RecognitionRuntimeDeps): Recognit
   ): Promise<RecognitionResultMap[T]> {
     const running = connection.running();
     const pending = connection.request(type, payload);
-    if (!running && paused) connection.notify('pause');
+    if (!running && paused) connection.notify('pause'); // a message type: catalogue-guard: not-an-icon
     return pending;
   }
 
@@ -452,7 +452,7 @@ export function createRecognitionRuntime(deps: RecognitionRuntimeDeps): Recognit
       const contact = deps.scheduler.inContact;
       if (contact === paused) return;
       paused = contact;
-      connection.notify(contact ? 'pause' : 'resume');
+      connection.notify(contact ? 'pause' : 'resume'); // message types: catalogue-guard: not-an-icon
     }),
   ];
   if (deps.search !== undefined) offs.push(deps.search.subscribeHolder(syncIdle));

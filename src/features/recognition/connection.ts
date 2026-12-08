@@ -40,7 +40,7 @@ export interface RecognitionConnection {
     payload: RecognitionRequestMap[T],
   ): Promise<RecognitionResultMap[T]>;
   /** Posts to a running worker without waiting (pause and resume); never starts one. */
-  notify(type: 'pause' | 'resume' | 'cancel'): void;
+  notify(type: 'pause' | 'resume' | 'cancel'): void; // message types: catalogue-guard: not-an-icon
   /** True while a worker is running. */
   running(): boolean;
   /** Requests in flight. */
