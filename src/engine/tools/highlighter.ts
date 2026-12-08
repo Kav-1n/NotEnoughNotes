@@ -24,6 +24,7 @@ import { createDrawHold, type DrawHoldController } from './drawHold';
 import { readGesturePrefs } from './gesturePrefs';
 import { createHoverPreview } from './hover';
 import { audioAtPenDown, splitForStorage } from './pen';
+import { DEFAULT_HOVER_PREVIEW, DEFAULT_TOOLS_STATE } from './prefs';
 
 export const HIGHLIGHTER_ID = 'highlighter';
 
@@ -126,7 +127,8 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
       });
       const pointsX: number[] = [];
       const pointsY: number[] = [];
-      const snapStraight = ctx.settings.snapshot().highlighterStraight ?? true;
+      const snapStraight =
+        ctx.settings.snapshot().highlighterStraight ?? DEFAULT_TOOLS_STATE.highlighterStraight;
       const snapDelayMs = readGesturePrefs(ctx.settings)['snap.delayMs'];
       const audioAtDown = audioAtPenDown(ctx.recordingClock);
       let cachedRaw: StrokeData | null = null;
@@ -216,10 +218,10 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
       }
       hover.update(p);
     },
-    overlayActive: () => hover.active() && (ctx.settings.hoverPreview?.() ?? true),
+    overlayActive: () => hover.active() && (ctx.settings.hoverPreview?.() ?? DEFAULT_HOVER_PREVIEW),
     renderOverlay(o) {
       const style = ctx.settings.style(HIGHLIGHTER_ID);
-      hover.render(o, ctx.settings.hoverPreview?.() ?? true, {
+      hover.render(o, ctx.settings.hoverPreview?.() ?? DEFAULT_HOVER_PREVIEW, {
         kind: 'nib',
         diameterPt: style.width,
         color: style.color,

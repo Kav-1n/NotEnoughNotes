@@ -111,7 +111,8 @@ export function ToolOptionsPopover({
   const eraser = snapshot.eraser ?? DEFAULT_ERASER_OPTIONS;
   const presets: readonly StoredPreset[] = snapshot.presets ?? [];
   const customColors: readonly PaletteSwatch[] = snapshot.customColors ?? [];
-  const highlighterStraight = snapshot.highlighterStraight ?? true;
+  const highlighterStraight =
+    snapshot.highlighterStraight ?? DEFAULT_TOOLS_STATE.highlighterStraight;
   const shapeAngleLock = snapshot.shapeAngleLock ?? DEFAULT_TOOLS_STATE.shapeAngleLock;
 
   const isPen = isPenToolId(toolId) || toolId === 'pen';

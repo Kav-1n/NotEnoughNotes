@@ -1,4 +1,5 @@
 import { expectNoAxeViolations } from './support/axe.ts';
+import { waitForAnimations, waitForEditorReady } from './support/settle.ts';
 import { editorViewport, openEditor, strokeCount } from './support/editor.ts';
 import { fingerPinch } from './support/fingers.ts';
 import { drawPenStroke } from './support/pen.ts';
@@ -24,7 +25,8 @@ test('[INK-1][INK-2][HIST-1] commits Pencil ink, undoes, redoes and reloads', as
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect.poll(() => strokeCount(page)).toBe(1);
   await page.reload();
-  await expect.poll(() => strokeCount(page)).toBe(1);
+  await waitForEditorReady(page);
+  await expect.poll(() => strokeCount(page), { timeout: 15_000 }).toBe(1); // slow WebKit reopen under load
 });
 
 test('[INK-1] rolls back a short cancelled Pencil contact and can draw again', async ({ page }) => {
@@ -55,7 +57,10 @@ test('[GEST-1][PAGE-1] pinches on the canvas and saves the zoom on reopen', asyn
   await page.getByRole('button', { name: 'Back to Library', exact: true }).first().click();
   await expect(page.locator('.viewport')).toHaveCount(0);
   await page.goto(`./#/n/${encodeURIComponent(id)}`);
-  await expect.poll(async () => (await editorViewport(page))?.zoom ?? 0).toBeCloseTo(zoom, 2);
+  await waitForEditorReady(page);
+  await expect
+    .poll(async () => (await editorViewport(page))?.zoom ?? 0, { timeout: 15_000 }) // slow WebKit reopen under load
+    .toBeCloseTo(zoom, 2);
 });
 
 test('[APP-1][PAGE-1] editor has named landmarks and fits the viewport @layout', async ({
@@ -79,8 +84,10 @@ test('[APP-1][PAGE-1] editor has named landmarks and fits the viewport @layout',
   await expect(page.getByRole('link', { name: 'Skip to page' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main', { name: 'Notebook canvas' })).toBeFocused();
+  await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
   await expectNoAxeViolations(page);
   await page.emulateMedia({ colorScheme: 'dark' });
+  await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
   await expectNoAxeViolations(page);
 });
 

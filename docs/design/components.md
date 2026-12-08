@@ -42,7 +42,7 @@ Unless overridden below, every interactive control implements all 6 states ident
 - **Accessibility:** `role="toolbar"`, `aria-label="Writing tools"`, `aria-orientation="horizontal" | "vertical"`, roving `tabindex` with Arrow keys; `⌘.` or 4-finger tap toggles Focus Mode with live announcement *"Focus mode on/off"*.
 
 ### 1.2 Tool Button (`ToolButton`)
-- **Anatomy:** `44×44 pt` circular/rounded-pill target (`radius.full` inside capsule) centering a `20×20 pt` stroke glyph (`1.75` stroke width). Color-bearing tools (Pen, Fountain, Highlighter) display a `10×3 pt` rounded ink-color bar or `6 pt` dot subtly tucked at the bottom edge of the glyph; tapping an *already-selected* tool opens its tuning popover.
+- **Anatomy:** `44×44 pt` circular/rounded-pill target (`radius.full` inside capsule) centering a `20×20 pt` stroke glyph (`1.75` stroke width). Color-bearing tools (Pen, Fountain, Highlighter) display a `12×3 pt` rounded ink-color bar or `6 pt` dot subtly tucked at the bottom edge of the glyph; tapping an *already-selected* tool opens its tuning popover.
 - **Sizes:** Hitbox `44×44 pt` strict minimum; `gap: 4px` between siblings.
 - **States:** Default (`icon.primary` on transparent), Hover (`bg.hover`), Pressed (`scale(0.95)`), Selected (`bg.selected` pill + `icon.accentActive` + subtle `1px solid border.accent`), Focus-visible (2.5 px `focus.ring`), Disabled (`icon.disabled`).
 - **Tokens:** `size.touchMin`, `size.iconMd`, `bg.selected`, `icon.primary`, `icon.accentActive`, `border.accent`.

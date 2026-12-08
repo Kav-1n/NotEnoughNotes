@@ -69,6 +69,9 @@ export const DEFAULT_ERASER_OPTIONS: EraserOptions = Object.freeze({
   autoDeselect: true,
 });
 
+/** Engine fallback for `ToolSettingsApi.hoverPreview?.()` (matches `keys.ts` device default). */
+export const DEFAULT_HOVER_PREVIEW = true;
+
 export const DEFAULT_TOOLS_STATE: ToolsState = Object.freeze({
   activeId: 'ballpoint',
   previousId: null,
