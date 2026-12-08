@@ -365,6 +365,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
   test('[SET-1] [SET-2] @layout Settings is overflow-free in portrait & landscape (320–1366 pt) and axe clean at compact & regular widths', async ({
     page,
   }, testInfo) => {
+    test.slow(); // 25 page loads and 18 axe runs: 1.4 min alone on WebKit against the 120 s default (B13 re-check m9)
     const viewports = [
       { width: 320, height: 820 },
       { width: 507, height: 820 },

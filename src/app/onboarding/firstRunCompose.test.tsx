@@ -75,6 +75,54 @@ describe('[ONB-1] Ruling 10: compose() first-run and onboarding install hooks', 
     }
   });
 
+  it('leaves no unhandled rejection when the onboarding install hook throws', async () => {
+    // In the app, B14's `vite:preloadError` listener calls preventDefault(), so a failed chunk import resolves
+    // undefined instead of rejecting and the failure surfaces inside the success callback. A throwing hook takes
+    // the same path (a Vitest mock factory cannot resolve undefined).
+    vi.doMock('./install', () => ({
+      installOnboarding: () => {
+        throw new Error('install hook failure');
+      },
+    }));
+
+    const { compose } = await import('../compose');
+    const idb = createIsolatedIdb();
+    const clock = createFakeClock();
+    const store = await openLocalStore({ indexedDB: idb.indexedDB, clock });
+    await loadDevice(store, { clock, ids: createBootLoadDeviceOptions({ clock }).ids });
+    const returningDevice = await loadDevice(store, {
+      clock,
+      ids: createBootLoadDeviceOptions({ clock }).ids,
+    });
+
+    const unhandled: unknown[] = [];
+    const onUnhandled = (ev: PromiseRejectionEvent): void => {
+      unhandled.push(ev.reason);
+    };
+    window.addEventListener('unhandledrejection', onUnhandled);
+
+    const composed = await compose({
+      store,
+      device: returningDevice,
+      bridge: createFakeBridge(),
+      clock,
+      frames: createManualFrames(),
+      broadcast: createMemoryBroadcastHub<DocsMessage>().connect(),
+      deviceBroadcast: createMemoryBroadcastHub<DeviceBroadcastMessage>().connect(),
+      win: window,
+    });
+
+    try {
+      expect(composed.router.current().kind).toBe('library');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      window.removeEventListener('unhandledrejection', onUnhandled);
+      composed.dispose();
+      store.close();
+    }
+  });
+
   it('never loads firstRun on a returning device (firstRun: false)', async () => {
     const firstRunLoaded = vi.fn();
     vi.doMock('./firstRun', () => {

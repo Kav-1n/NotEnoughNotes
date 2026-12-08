@@ -323,12 +323,12 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   {
     let disposed = false;
     let stop: (() => void) | null = null;
-    void import('./onboarding/install').then(
-      ({ installOnboarding }) => {
+    // B14's preloadError handler makes a failed chunk resolve undefined, so the catch covers the callback too.
+    void import('./onboarding/install')
+      .then(({ installOnboarding }) => {
         if (!disposed) stop = installOnboarding(services, router, win);
-      },
-      () => undefined,
-    );
+      })
+      .catch(() => undefined);
     cleanups.push(() => {
       disposed = true;
       stop?.();
