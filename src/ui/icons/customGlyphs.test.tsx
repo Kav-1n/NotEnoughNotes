@@ -44,31 +44,19 @@ const GLYPHS: readonly GlyphSpec[] = [
   { file: 'focus-mode', Component: FocusModeGlyph },
 ];
 
-const FORBIDDEN_ELEMENTS = new Set([
-  'text',
-  'mask',
-  'filter',
-  'clipPath',
-  'defs',
-  'g',
-  'use',
-  'image',
-  'style',
-  'foreignObject',
-  'title',
-  'desc',
-]);
+const ALLOWED_ELEMENTS = new Set(['path', 'circle', 'rect']);
 
-const FORBIDDEN_CHILD_ATTRS = new Set([
-  'stroke-dasharray',
-  'fill',
-  'transform',
-  'stroke-width',
-  'style',
-  'stroke-linecap',
-  'stroke-linejoin',
-  'opacity',
-  'vector-effect',
+const ALLOWED_CHILD_ATTRS = new Set([
+  'd',
+  'cx',
+  'cy',
+  'r',
+  'x',
+  'y',
+  'width',
+  'height',
+  'rx',
+  'ry',
 ]);
 
 const FORBIDDEN_ROOT_ATTRS = new Set([
@@ -428,7 +416,7 @@ describe('src/ui/icons/customGlyphs (G1 identity & Lucide geometry rules)', () =
     }
   });
 
-  it('forbids disallowed elements and child attributes anywhere in the SVG tree', () => {
+  it('allows only path/circle/rect elements and geometry attributes anywhere in the SVG tree', () => {
     for (const { file, Component } of GLYPHS) {
       const rendered = parseSvgTree(
         renderToStaticMarkup(createElement(Component, { size: 24, strokeWidth: 1.75 })),
@@ -446,15 +434,16 @@ describe('src/ui/icons/customGlyphs (G1 identity & Lucide geometry rules)', () =
       expect(descendants.length).toBeGreaterThan(0);
 
       for (const node of descendants) {
-        expect(FORBIDDEN_ELEMENTS.has(node.tag), `${file}: forbidden element <${node.tag}>`).toBe(
-          false,
-        );
+        expect(
+          ALLOWED_ELEMENTS.has(node.tag),
+          `${file}: disallowed element <${node.tag}> (allowed: path, circle, rect)`,
+        ).toBe(true);
         expect(node.text, `${file}: unexpected text content in <${node.tag}>`).toBe('');
         for (const attr of Object.keys(node.attrs)) {
           expect(
-            FORBIDDEN_CHILD_ATTRS.has(attr),
-            `${file}: forbidden attr "${attr}" on <${node.tag}>`,
-          ).toBe(false);
+            ALLOWED_CHILD_ATTRS.has(attr),
+            `${file}: disallowed attr "${attr}" on <${node.tag}>`,
+          ).toBe(true);
         }
       }
     }

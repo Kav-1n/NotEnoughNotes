@@ -20,6 +20,7 @@ const DEFAULT_SHEETS_DIR = path.join(ROOT_DIR, 'docs', 'design', 'brand', 'sheet
 interface CustomGlyphEntry {
   readonly name: string;
   readonly label: string;
+  readonly afterOverride?: IconSource;
 }
 
 type IconSource =
@@ -66,7 +67,6 @@ interface AlternativeGroup {
 }
 
 const DEFAULT_SHEET_ID = 'G1-glyphs';
-const SHEET_TITLE = 'G1 — Custom Glyphs Real-Size Sheet';
 const SIZES: readonly { readonly px: number; readonly stroke: number }[] = [
   { px: 16, stroke: 2.0 },
   { px: 20, stroke: 1.75 },
@@ -78,7 +78,11 @@ const CUSTOM_GLYPHS: readonly CustomGlyphEntry[] = [
   { name: 'calligraphy-nib', label: 'Calligraphy nib' },
   { name: 'study-tape', label: 'Study tape' },
   { name: 'zoom-window', label: 'Zoom window' },
-  { name: 'pencil-only', label: 'Pencil only' },
+  {
+    name: 'pencil-only',
+    label: 'Pencil only → pointer-off (Lucide)',
+    afterOverride: { kind: 'lucide', name: 'pointer-off', component: 'PointerOff' },
+  },
   { name: 'stroke-eraser', label: 'Stroke eraser' },
   { name: 'partial-eraser', label: 'Partial eraser' },
   { name: 'focus-mode', label: 'Focus mode' },
@@ -138,10 +142,12 @@ const CONTEXT_ROWS: readonly ContextRowConfig[] = [
   },
   {
     id: 'settings-row',
-    title: 'Settings row (20 px leading icon)',
+    title: 'Settings row (20 px leading icon — ships Lucide pointer-off)',
     layout: 'settings-row',
     subLabel: 'Draw with Apple Pencil; scroll with finger',
-    items: [{ kind: 'custom', name: 'pencil-only', label: 'Apple Pencil only' }],
+    items: [
+      { kind: 'lucide', name: 'pointer-off', component: 'PointerOff', label: 'Apple Pencil only' },
+    ],
   },
 ];
 
@@ -190,15 +196,15 @@ const ALTERNATIVES: readonly AlternativeGroup[] = [
     ],
   },
   {
-    title: 'Pencil only: custom vs Lucide pointer-off',
-    note: 'Custom pairs Pencil + crossed-out fingertip; pointer-off shows touch-off without Pencil.',
+    title: 'Pencil only: Lucide pointer-off (shipped) vs withdrawn custom drawing',
+    note: 'Custom drawing withdrawn (failed 16–20 px legibility); row label carries Apple Pencil.',
     kind: 'cards',
     items: [
-      { caption: 'pencil-only (custom)', icon: { kind: 'custom', name: 'pencil-only' } },
       {
-        caption: 'pointer-off (Lucide)',
+        caption: 'pointer-off (shipped)',
         icon: { kind: 'lucide', name: 'pointer-off', component: 'PointerOff' },
       },
+      { caption: 'pencil-only (withdrawn)', icon: { kind: 'custom', name: 'pencil-only' } },
     ],
   },
   {
@@ -410,11 +416,15 @@ function escapeHtml(value: string): string {
 // HTML rendering (integer pixel geometry throughout for crisp 1x/2x renders)
 // ============================================================================
 
-function renderBeforeAfterSection(baseCommit: string): string {
+function deriveSheetLabel(sheetId: string): string {
+  return sheetId.replace(/-glyphs$/, '');
+}
+
+function renderBeforeAfterSection(baseCommit: string, sheetLabel: string): string {
   const shortBase = baseCommit.slice(0, 7);
   const rows = CUSTOM_GLYPHS.map((glyph) => {
     const beforeSvg = readGitSvg(baseCommit, glyph.name);
-    const afterSvg = readLocalSvg(GLYPHS_DIR, glyph.name);
+    const afterSource: IconSource = glyph.afterOverride ?? { kind: 'custom', name: glyph.name };
 
     const beforeCells = SIZES.map(({ px, stroke }) => {
       if (beforeSvg === null) {
@@ -425,7 +435,7 @@ function renderBeforeAfterSection(baseCommit: string): string {
 
     const afterCells = SIZES.map(
       ({ px, stroke }) =>
-        `<div class="icon-cell"><span class="size-box">${resizeSvgMarkup(afterSvg, px, stroke)}</span></div>`,
+        `<div class="icon-cell"><span class="size-box">${renderSource(afterSource, px, stroke)}</span></div>`,
     ).join('');
 
     return `
@@ -446,7 +456,7 @@ function renderBeforeAfterSection(baseCommit: string): string {
           <div class="th">Glyph</div>
           <div class="th span-3">Before (${escapeHtml(shortBase)})</div>
           <div class="divider-col"></div>
-          <div class="th span-3">After (G1)</div>
+          <div class="th span-3">After (${escapeHtml(sheetLabel)})</div>
         </div>
         <div class="ba-row ba-head-sub">
           <div class="th"></div>
@@ -670,8 +680,9 @@ function renderAlternativesSection(): string {
   `;
 }
 
-function renderThemePanel(theme: ThemeTokens, baseCommit: string): string {
+function renderThemePanel(theme: ThemeTokens, baseCommit: string, sheetLabel: string): string {
   const shortBase = baseCommit.slice(0, 7);
+  const title = `${sheetLabel} — Custom Glyphs Real-Size Sheet`;
   return `
     <article
       id="panel-${theme.id}"
@@ -688,24 +699,26 @@ function renderThemePanel(theme: ThemeTokens, baseCommit: string): string {
       "
     >
       <header class="panel-header">
-        <h1>${escapeHtml(SHEET_TITLE)} — ${escapeHtml(theme.label)}</h1>
+        <h1>${escapeHtml(title)} — ${escapeHtml(theme.label)}</h1>
         <span class="meta">NotEnoughNotes · 24×24 grid · Lucide v1.88.0 neighbours · base ${escapeHtml(shortBase)}</span>
       </header>
-      ${renderBeforeAfterSection(baseCommit)}
+      ${renderBeforeAfterSection(baseCommit, sheetLabel)}
       ${renderInContextSection(theme)}
       ${renderAlternativesSection()}
     </article>
   `;
 }
 
-function buildHtml(baseCommit: string): string {
-  const panels = THEMES.map((t) => renderThemePanel(t, baseCommit)).join('\n');
+function buildHtml(baseCommit: string, sheetId: string): string {
+  const sheetLabel = deriveSheetLabel(sheetId);
+  const title = `${sheetLabel} — Custom Glyphs Real-Size Sheet`;
+  const panels = THEMES.map((t) => renderThemePanel(t, baseCommit, sheetLabel)).join('\n');
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(SHEET_TITLE)}</title>
+  <title>${escapeHtml(title)}</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -1075,7 +1088,7 @@ async function generateSheets(): Promise<void> {
   const { baseCommit, outDir, sheetId } = parseCliArgs();
   fs.mkdirSync(outDir, { recursive: true });
 
-  const html = buildHtml(baseCommit);
+  const html = buildHtml(baseCommit, sheetId);
   const htmlPath = path.join(outDir, `${sheetId}.html`);
   fs.writeFileSync(htmlPath, html, 'utf-8');
   process.stdout.write(
