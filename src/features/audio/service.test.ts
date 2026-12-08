@@ -26,6 +26,12 @@ import {
 import { negotiateCodec } from './recorder';
 import { runAudioBootRecovery } from './recovery';
 
+interface SavedToastView {
+  readonly key: string;
+  readonly durationMs?: number;
+  readonly action?: { readonly run: () => void };
+}
+
 describe('src/features/audio/service — codec order, clockFor, pause/resume, S13 backgrounding, S14 boot recovery & multi-segment player', () => {
   it('negotiates MediaRecorder codecs in strict ADR-0005 §8 order (48 kbps Opus WebM -> 64 kbps AAC MP4 -> MP4)', () => {
     expect(negotiateCodec(() => true)).toEqual({
@@ -165,7 +171,9 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
       expect(sealedEntry?.segments).toHaveLength(1);
       expect(sealedEntry?.segments[0]?.durationMs).toBe(3_500);
 
-      const savedToast = harness.toasts[harness.toasts.length - 1];
+      // A plain view of the last toast: property access and narrowing on the full AudioToastInput union (one member
+      // per string key) exceed TypeScript's union size limit (TS2590) once the string catalogue grows.
+      const savedToast: SavedToastView | undefined = harness.toasts[harness.toasts.length - 1];
       expect(savedToast?.key).toBe('audio.savedToast');
       expect(savedToast?.durationMs).toBe(SAVED_TOAST_DURATION_MS);
       expect(SAVED_TOAST_DURATION_MS).toBeGreaterThanOrEqual(8_000);
