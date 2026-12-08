@@ -1,4 +1,4 @@
-import { renderPageToCanvas, renderedPageSize, type PageBackgroundRegistry } from '@/engine';
+import type { PageBackgroundRegistry } from '@/engine';
 import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { Unsubscribe } from '@/lib/pure/geometry';
@@ -339,6 +339,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     page: PageEntry,
     accessor: PageAccessor | null,
   ): Promise<ThumbWorkerResult | null> => {
+    const { renderPageToCanvas, renderedPageSize } = await import('@/engine');
     const zoom = THUMB_DEFAULT_WIDTH_PX / Math.max(1, page.size.w);
     const { widthPx, heightPx } = renderedPageSize(page, zoom, 1);
 

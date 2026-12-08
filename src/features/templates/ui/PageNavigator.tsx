@@ -168,6 +168,14 @@ function PageThumbnailCard({
         )}
       </button>
 
+      {active && (
+        <span className={styles.activeBadgeOverlay} aria-hidden="true">
+          <Badge icon="check" tone="info">
+            {t('pages.activeBadge')}
+          </Badge>
+        </span>
+      )}
+
       {selectMode && (
         <button
           type="button"
@@ -192,11 +200,6 @@ function PageThumbnailCard({
       <div className={styles.thumbMeta}>
         <span className={styles.pageNumLabel}>
           <bdi>{numStr}</bdi>
-          {active && (
-            <Badge icon="check" tone="info">
-              {t('pages.activeBadge')}
-            </Badge>
-          )}
         </span>
         <IconButton
           icon="ellipsis"
@@ -841,9 +844,11 @@ export function PageNavigator({
         <div
           className={styles.drawerScrim}
           onMouseDown={closeNavigator}
+          onPointerDown={closeNavigator}
+          onClick={closeNavigator}
           data-testid="page-navigator-scrim"
         />
-        <aside
+        <div
           ref={drawerRef}
           role="dialog"
           aria-label={t('pages.title')}
@@ -876,7 +881,7 @@ export function PageNavigator({
           </div>
           {bodyContent}
           {footerContent}
-        </aside>
+        </div>
       </>
     );
   }
