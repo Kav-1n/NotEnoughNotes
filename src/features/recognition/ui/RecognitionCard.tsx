@@ -1,9 +1,11 @@
 /**
  * The Settings card for the English handwriting model (B10 item 11; 11-settings §2.6, SRCH-2, R9). It fills B13's
  * `'settings.recognition'` slot through `bindRecognitionCard`, uses U1 components and core strings only, and imports
- * nothing from `src/app/settings/**`. States: off (privacy note and Download), missing (the key's files are gone),
- * downloading (progress and Cancel), installed (with background progress, and Remove behind a destructive Dialog),
- * and a failed or offline download (Try again). Nothing is requested before Download.
+ * nothing from `src/app/settings/**`. States: off (privacy note and Download), missing (the key's files are gone:
+ * Download again, or Remove to finish a removal that left something behind), downloading (progress and Cancel),
+ * installed (with background progress, and Remove behind a destructive Dialog), and a failed or offline download (Try
+ * again). A removal that could not delete everything says so until the state moves on. Nothing is requested before
+ * Download.
  */
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { useAnnounce } from '@/ui/a11y';
@@ -29,23 +31,33 @@ function errorMessage(state: RecognitionState): string | null {
   );
 }
 
+/** What the card shows: the state's kind, with a missing model apart from a plain off. */
+type CardView = RecognitionState['kind'] | 'missing';
+
+function viewOf(state: RecognitionState): CardView {
+  return state.kind === 'off' && state.missing ? 'missing' : state.kind;
+}
+
 export function RecognitionCard({ client }: RecognitionCardProps): JSX.Element {
   const state = useSyncExternalStore(client.subscribe, client.state, client.state);
   const progress = useSyncExternalStore(client.subscribe, client.progress, client.progress);
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
+  /** The state a removal that left something behind ended in: the card says so while that state lasts. */
+  const [failedOver, setFailedOver] = useState<RecognitionState | null>(null);
   const titleId = useId();
   const announce = useAnnounce();
   const actionRef = useRef<HTMLButtonElement>(null);
   /** The user acted here: once the state moves on, focus its new action (the old button is gone). */
   const refocus = useRef(false);
-  const previous = useRef(state.kind);
+  const view = viewOf(state);
+  const previous = useRef(view);
   const size = sizeLabel(client.downloadBytes);
 
   useEffect(() => {
     const before = previous.current;
-    previous.current = state.kind;
-    if (before === state.kind) return;
+    previous.current = view;
+    if (before === view) return;
     const message = errorMessage(state);
     if (message !== null) announce(message);
     else if (state.kind === 'ready' && before === 'downloading') {
@@ -55,12 +67,48 @@ export function RecognitionCard({ client }: RecognitionCardProps): JSX.Element {
       refocus.current = false;
       actionRef.current?.focus();
     }
-  }, [state, announce]);
+  }, [view, state, announce]);
 
   const download = (): void => {
     refocus.current = true;
+    setFailedOver(null);
     client.download().catch(() => undefined);
   };
+
+  const confirmRemove = (): void => {
+    const before = view;
+    setConfirming(false);
+    setRemoving(true);
+    setFailedOver(null);
+    refocus.current = true;
+    client
+      .remove()
+      .catch(() => {
+        const after = client.state();
+        // Still where it was: focus stays on Remove, where the dialog returned it.
+        if (viewOf(after) === before) refocus.current = false;
+        setFailedOver(after);
+        announce(t('recognition.removeFailed'));
+      })
+      .finally(() => {
+        setRemoving(false);
+      });
+  };
+
+  const removeButton = (withRef: boolean): JSX.Element => (
+    <Button
+      {...(withRef ? { ref: actionRef } : {})}
+      variant="danger"
+      pill
+      icon="trash"
+      aria-disabled={removing ? 'true' : undefined}
+      onClick={() => {
+        if (!removing) setConfirming(true);
+      }}
+    >
+      {t('settings.hwrRemove')}
+    </Button>
+  );
 
   let icon: IconName = 'shield-check';
   let status: JSX.Element;
@@ -115,20 +163,7 @@ export function RecognitionCard({ client }: RecognitionCardProps): JSX.Element {
           ) : null}
         </div>
       );
-      action = (
-        <Button
-          ref={actionRef}
-          variant="danger"
-          pill
-          icon="trash"
-          aria-disabled={removing ? 'true' : undefined}
-          onClick={() => {
-            if (!removing) setConfirming(true);
-          }}
-        >
-          {t('settings.hwrRemove')}
-        </Button>
-      );
+      action = removeButton(true);
       break;
     }
     case 'error': {
@@ -149,9 +184,13 @@ export function RecognitionCard({ client }: RecognitionCardProps): JSX.Element {
         <></>
       );
       action = (
-        <Button ref={actionRef} variant="primary" pill icon="download" onClick={download}>
-          {t('settings.hwrDownload', { size })}
-        </Button>
+        <>
+          <Button ref={actionRef} variant="primary" pill icon="download" onClick={download}>
+            {t('settings.hwrDownload', { size })}
+          </Button>
+          {/* A missing model may be a removal that left something behind: Remove finishes it. */}
+          {state.missing ? removeButton(false) : null}
+        </>
       );
       break;
     }
@@ -171,6 +210,9 @@ export function RecognitionCard({ client }: RecognitionCardProps): JSX.Element {
         </div>
       </div>
       {status}
+      {failedOver !== null && failedOver === state ? (
+        <p className={styles.error}>{t('recognition.removeFailed')}</p>
+      ) : null}
       <div className={styles.actions}>{action}</div>
       <Dialog
         open={confirming}
@@ -181,17 +223,7 @@ export function RecognitionCard({ client }: RecognitionCardProps): JSX.Element {
         onClose={() => {
           setConfirming(false);
         }}
-        onConfirm={() => {
-          setConfirming(false);
-          setRemoving(true);
-          refocus.current = true;
-          client
-            .remove()
-            .catch(() => undefined)
-            .finally(() => {
-              setRemoving(false);
-            });
-        }}
+        onConfirm={confirmRemove}
       />
     </section>
   );

@@ -95,11 +95,12 @@ describe('RecognitionCard', () => {
     expect(screen.getByRole('region', { name: t('settings.hwrTitle') }).dataset.state).toBe('off');
   });
 
-  it('says when the installed model files are gone', () => {
+  it('says when the installed model files are gone, and offers Download and Remove', () => {
     const f = fake({ kind: 'off', missing: true });
     render(<RecognitionCard client={f.client} />);
     expect(screen.getByText(t('recognition.modelMissing'))).toBeTruthy();
     expect(button(t('settings.hwrDownload', { size }))).toBeTruthy();
+    expect(button(t('settings.hwrRemove'))).toBeTruthy();
   });
 
   it('shows download progress in megabytes and cancels', () => {
@@ -186,6 +187,82 @@ describe('RecognitionCard', () => {
       expect(remove.getAttribute('aria-disabled')).toBeNull();
     });
     f.set({ kind: 'off', missing: false });
+    expect(document.activeElement).toBe(button(t('settings.hwrDownload', { size })));
+  });
+
+  it('says when a removal could not delete everything, keeps focus on Remove, and drops the message once the state moves on', async () => {
+    const f = fake({ kind: 'ready', model: MODEL });
+    f.remove.mockImplementation(() => Promise.reject(new Error('recognition: removal incomplete')));
+    render(
+      <OverlayHost>
+        <RecognitionCard client={f.client} />
+        <button type="button">elsewhere</button>
+      </OverlayHost>,
+    );
+    const remove = button(t('settings.hwrRemove'));
+    remove.focus();
+    fireEvent.click(remove);
+    const dialog = screen.getByRole('alertdialog', { name: t('recognition.removeTitle') });
+    fireEvent.click(within(dialog).getByRole('button', { name: t('settings.hwrRemove') }));
+    await waitFor(() => {
+      expect(screen.getByText(t('recognition.removeFailed'))).toBeTruthy();
+      expect(remove.getAttribute('aria-disabled')).toBeNull();
+    });
+    expect(announced).toEqual([t('recognition.removeFailed')]);
+    expect(document.activeElement).toBe(remove);
+
+    // Another tab finished the removal later: the message goes, and focus stays where the user put it.
+    const elsewhere = button('elsewhere');
+    elsewhere.focus();
+    f.set({ kind: 'off', missing: false });
+    expect(screen.queryByText(t('recognition.removeFailed'))).toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('reads missing with the failure when a removal deleted the files but not the rest, and focuses Download', async () => {
+    const f = fake({ kind: 'ready', model: MODEL });
+    f.remove.mockImplementation(() =>
+      Promise.resolve().then(() => {
+        f.set({ kind: 'off', missing: true });
+        throw new Error('recognition: removal incomplete');
+      }),
+    );
+    render(
+      <OverlayHost>
+        <RecognitionCard client={f.client} />
+      </OverlayHost>,
+    );
+    const remove = button(t('settings.hwrRemove'));
+    remove.focus();
+    fireEvent.click(remove);
+    const dialog = screen.getByRole('alertdialog', { name: t('recognition.removeTitle') });
+    fireEvent.click(within(dialog).getByRole('button', { name: t('settings.hwrRemove') }));
+    await waitFor(() => {
+      expect(screen.getByText(t('recognition.removeFailed'))).toBeTruthy();
+    });
+    expect(screen.getByText(t('recognition.modelMissing'))).toBeTruthy();
+    expect(document.activeElement).toBe(button(t('settings.hwrDownload', { size })));
+  });
+
+  it('removes a missing model after the dialog and then focuses Download', async () => {
+    const f = fake({ kind: 'off', missing: true });
+    render(
+      <OverlayHost>
+        <RecognitionCard client={f.client} />
+      </OverlayHost>,
+    );
+    const remove = button(t('settings.hwrRemove'));
+    remove.focus();
+    fireEvent.click(remove);
+    const dialog = screen.getByRole('alertdialog', { name: t('recognition.removeTitle') });
+    fireEvent.click(within(dialog).getByRole('button', { name: t('settings.hwrRemove') }));
+    expect(f.remove).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(remove.getAttribute('aria-disabled')).toBeNull();
+    });
+    f.set({ kind: 'off', missing: false });
+    expect(screen.queryByRole('button', { name: t('settings.hwrRemove') })).toBeNull();
+    expect(screen.queryByText(t('recognition.modelMissing'))).toBeNull();
     expect(document.activeElement).toBe(button(t('settings.hwrDownload', { size })));
   });
 

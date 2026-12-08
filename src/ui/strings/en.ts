@@ -926,6 +926,8 @@ export const en = {
   // src: docs/task-specs/B10.md item 11 · PRD SRCH-2
   'recognition.removeBody':
     'Handwriting will no longer be searchable or convertible until you download the model again. Your ink stays as it is.',
+  // src: docs/notes/B10.md (a removal that left something behind) · PRD SRCH-2
+  'recognition.removeFailed': 'The handwriting model could not be fully removed. Try again.',
   // endregion B10
   // region B11
   // endregion B11

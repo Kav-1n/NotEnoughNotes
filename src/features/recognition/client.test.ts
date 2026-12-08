@@ -230,13 +230,13 @@ describe('recognition client', () => {
     expect(changes.count).toBeGreaterThanOrEqual(2);
   });
 
-  it('reads error failed when the runtime chunk fails to load, and loads it again on the next try', async () => {
+  it('reads error failed when the runtime chunk fails to load, rejects a removal it cannot run, and loads it again on the next try', async () => {
     const rig = createRig();
     rig.loads.fail = true;
     await rig.client.download();
     expect(rig.client.state()).toEqual({ kind: 'error', reason: 'failed' });
     await expect(rig.client.segment([])).resolves.toBeNull();
-    await expect(rig.client.remove()).resolves.toBeUndefined();
+    await expect(rig.client.remove()).rejects.toThrow();
 
     rig.loads.fail = false;
     await rig.client.download();

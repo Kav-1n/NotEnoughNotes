@@ -8,6 +8,7 @@ import { INDEX_VERSION } from './constants';
 import type { SearchConnection } from './connection';
 import {
   createIndexer,
+  HWR_CLEAR_FAILED,
   HWR_CLEARED_MESSAGE,
   type DerivedChannelLike,
   type Indexer,
@@ -200,6 +201,32 @@ const hwrLine = (text: string, y = 0) => ({
   bounds: { x: 10, y, w: 200, h: 40 },
   strokeIds: [],
 });
+
+/** `real`, except that every `search` write fails while `failing()` says so; `attempts` counts the failures. */
+function failingSearchWrites(real: LocalStore, failing: () => boolean) {
+  const counter = { attempts: 0 };
+  const store: LocalStore = {
+    ...real,
+    tx: (stores, mode, fn, opts) => {
+      if (stores.includes('search') && mode === 'readwrite' && failing()) {
+        counter.attempts++;
+        return Promise.reject(new DOMException('full', 'QuotaExceededError'));
+      }
+      return real.tx(stores, mode, fn, opts);
+    },
+    onVersionChange: (cb) => real.onVersionChange(cb),
+    close: () => {
+      real.close();
+    },
+    get closed() {
+      return real.closed;
+    },
+    get versionChanged() {
+      return real.versionChanged;
+    },
+  };
+  return { store, counter };
+}
 
 function createRig(
   handle: TestServicesHandle,
@@ -479,34 +506,14 @@ describe('search indexer', () => {
     const handle = await services();
     const real = handle.services.store;
     let failWrites = true;
-    let attempts = 0;
-    const store: LocalStore = {
-      ...real,
-      tx: (stores, mode, fn, opts) => {
-        if (stores.includes('search') && mode === 'readwrite' && failWrites) {
-          attempts++;
-          return Promise.reject(new DOMException('full', 'QuotaExceededError'));
-        }
-        return real.tx(stores, mode, fn, opts);
-      },
-      onVersionChange: (cb) => real.onVersionChange(cb),
-      close: () => {
-        real.close();
-      },
-      get closed() {
-        return real.closed;
-      },
-      get versionChanged() {
-        return real.versionChanged;
-      },
-    };
+    const { store, counter } = failingSearchWrites(real, () => failWrites);
     const biology = await addNotebook(handle, 'Biology', [{ id: 'p1', typed: 'Mitochondria' }]);
     const rig = createRig(handle, { store });
     rig.indexer.start();
     await rig.idle();
-    const before = attempts;
+    const before = counter.attempts;
     await rig.indexer.flush();
-    expect(attempts).toBeGreaterThan(before);
+    expect(counter.attempts).toBeGreaterThan(before);
     expect((await rig.query('mitochondria')).map((hit) => hit.pageId)).toEqual(['p1']);
 
     failWrites = false;
@@ -628,6 +635,39 @@ describe('search indexer', () => {
     handle.clock.advance(30_000);
     await rig.settle(40);
     expect(await readRecord(handle.services.store, biology)).toBeDefined();
+  });
+
+  it('rejects a clear whose records it could not delete, and a retry deletes them', async () => {
+    const handle = await services();
+    const real = handle.services.store;
+    let failWrites = false;
+    const { store } = failingSearchWrites(real, () => failWrites);
+    const biology = await addNotebook(handle, 'Biology', [{ id: 'p1', typed: 'Mitochondria' }]);
+    await writeDerived(handle, ['hwr', 'p1', 'line-a'], hwrLine('photosynthesis'));
+    const rig = createRig(handle, { store });
+    rig.indexer.start();
+    await rig.idle();
+    await rig.indexer.flush();
+    expect(await readRecord(real, biology)).toBeDefined();
+
+    failWrites = true;
+    await expect(drive(handle, rig.indexer.clearHandwriting())).rejects.toThrow(HWR_CLEAR_FAILED);
+    // The stored record still holds the text: nothing may report the handwriting gone.
+    expect(await readRecord(real, biology)).toBeDefined();
+    expect(await rig.query('photosynthesis')).toEqual([]);
+
+    failWrites = false;
+    await drive(handle, rig.indexer.clearHandwriting());
+    expect(await readRecord(real, biology)).toBeUndefined();
+  });
+
+  it('rejects a clear still waiting when the indexer is disposed', async () => {
+    const handle = await services();
+    const rig = createRig(handle, { recovered: new Promise<boolean>(() => undefined) });
+    rig.indexer.start();
+    const clear = rig.indexer.clearHandwriting();
+    rig.indexer.dispose();
+    await expect(clear).rejects.toThrow('search: disposed');
   });
 
   it('drops handwriting text when another tab removed the model', async () => {

@@ -26,6 +26,8 @@ interface Entry {
 /** A `Cache` over a map of URL to bytes (structural, like the browser's). */
 class FakeCache implements CacheLike {
   readonly entries = new Map<string, Entry>();
+  /** `delete()` rejects for these URLs (a cache that serves an entry but refuses to delete it). */
+  readonly undeletable = new Set<string>();
 
   match(url: string): Promise<Response | undefined> {
     const entry = this.entries.get(url);
@@ -40,6 +42,8 @@ class FakeCache implements CacheLike {
   }
 
   delete(url: string): Promise<boolean> {
+    if (this.undeletable.has(url))
+      return Promise.reject(new DOMException('refused', 'UnknownError'));
     return Promise.resolve(this.entries.delete(url));
   }
 
@@ -417,6 +421,20 @@ describe('hasModel, deleteModel and readModelFiles', () => {
 
     await deleteModel({ caches, baseUrl: BASE, manifest });
     expect([...cache.entries.keys()].sort()).toEqual([...keep].sort());
+  });
+
+  it('deleteModel deletes what it can and rejects while an entry is left', async () => {
+    const { caches, cache } = await installed();
+    const stuck = `${BASE}models/test-model/r1/config.json`;
+    cache.undeletable.add(stuck);
+    await expect(deleteModel({ caches, baseUrl: BASE, manifest })).rejects.toThrow(
+      'could not be deleted',
+    );
+    expect([...cache.entries.keys()]).toEqual([stuck]);
+
+    cache.undeletable.clear();
+    await expect(deleteModel({ caches, baseUrl: BASE, manifest })).resolves.toBeUndefined();
+    expect(cache.entries.size).toBe(0);
   });
 
   it('reads files back whole, re-checking every part', async () => {

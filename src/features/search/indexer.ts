@@ -48,6 +48,14 @@ export interface DerivedChannelLike {
 /** Posted on `nen-derived` when this tab removed the handwriting model: other tabs drop their handwriting text. */
 export const HWR_CLEARED_MESSAGE = { type: 'hwrCleared' } as const;
 
+/** `clearHandwriting()` could not delete the stored records: they still hold handwriting text. */
+export const HWR_CLEAR_FAILED = 'search: handwriting not cleared';
+
+interface ClearWaiter {
+  readonly resolve: () => void;
+  readonly reject: (error: Error) => void;
+}
+
 export interface SessionLike {
   readonly currentNotebookId: string | null;
   subscribe(listener: () => void): Unsubscribe;
@@ -76,6 +84,7 @@ export interface Indexer {
   subscribeIndex(listener: () => void): Unsubscribe;
   /** The backend lost its state (worker crash): every notebook loads again. */
   reset(): void;
+  /** Drops all handwriting text and deletes every record; rejects when that failed (nothing reports it cleared). */
   clearHandwriting(): Promise<void>;
   /** Writes every clean, changed notebook now (holder only; `pagehide`, hidden, tests). */
   flush(): Promise<void>;
@@ -140,7 +149,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
   let lastStatus = snapshot;
   /** Handwriting text to drop: `'all'` also deletes every record (this tab removed the model). */
   let clearHwr: 'local' | 'all' | null = null;
-  const clearWaiters: (() => void)[] = [];
+  const clearWaiters: ClearWaiter[] = [];
 
   const now = (): number => deps.clock.now();
 
@@ -491,19 +500,30 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     }
   }
 
-  /** Runs as a pump job, so no extraction or record write interleaves with it. */
+  /**
+   * Runs as a pump job, so no extraction or record write interleaves with it. The waiters learn whether it worked: a
+   * record it could not delete, or a backend that kept the text, must not let a removal report success.
+   */
   async function dropHandwriting(): Promise<void> {
     const deleteAll = clearHwr === 'all';
     clearHwr = null;
     const waiters = clearWaiters.splice(0);
+    let failure: Error | null = null;
     try {
       // Any record may hold handwriting text: the holder writes the loaded notebooks again.
-      if (deleteAll) await deleteRecords(deps.store, null);
+      if (deleteAll && !(await deleteRecords(deps.store, null)))
+        failure = new Error(HWR_CLEAR_FAILED);
       await deps.connection.request('remove', { field: 'hwr' });
       for (const state of notebooks.values()) if (state.loaded) markUnsaved(state);
       indexChanged();
+    } catch (error: unknown) {
+      failure = error instanceof Error ? error : new Error(String(error));
+      throw error;
     } finally {
-      for (const resolve of waiters) resolve();
+      for (const waiter of waiters) {
+        if (failure === null) waiter.resolve();
+        else waiter.reject(failure);
+      }
     }
   }
 
@@ -721,8 +741,8 @@ export function createIndexer(deps: IndexerDeps): Indexer {
       } catch {
         // A closed channel: those tabs rebuild from the deleted records on their next load.
       }
-      const done = new Promise<void>((resolve) => {
-        clearWaiters.push(resolve);
+      const done = new Promise<void>((resolve, reject) => {
+        clearWaiters.push({ resolve, reject });
       });
       kick();
       return done;
@@ -745,7 +765,9 @@ export function createIndexer(deps: IndexerDeps): Indexer {
       indexTimer = null;
       statusListeners.clear();
       indexListeners.clear();
-      for (const resolve of clearWaiters.splice(0)) resolve();
+      // A clear that never ran cleared nothing.
+      const error = new Error('search: disposed');
+      for (const waiter of clearWaiters.splice(0)) waiter.reject(error);
     },
   };
 }

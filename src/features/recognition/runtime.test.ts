@@ -15,7 +15,12 @@ import {
   type SegmentedLine,
   type StrokeBytes,
 } from './protocol';
-import { createRecognitionRuntime, type HolderLike, type RecognitionRuntime } from './runtime';
+import {
+  createRecognitionRuntime,
+  REMOVE_INCOMPLETE,
+  type HolderLike,
+  type RecognitionRuntime,
+} from './runtime';
 import { hwrKey, readMarker, readPageLines, writeMarker } from './store';
 import type {
   InstalledModel,
@@ -183,6 +188,8 @@ function textOf(records: readonly Uint8Array[]): string {
 /** A `Cache` holding URLs only. */
 class FakeCache implements CacheLike {
   readonly entries = new Set<string>();
+  /** `delete()` rejects (a cache that serves its entries but refuses to delete them). */
+  failDelete = false;
 
   match(url: string): Promise<Response | undefined> {
     return Promise.resolve(this.entries.has(url) ? new Response('bytes') : undefined);
@@ -194,6 +201,7 @@ class FakeCache implements CacheLike {
   }
 
   delete(url: string): Promise<boolean> {
+    if (this.failDelete) return Promise.reject(new Error('UnknownError'));
     return Promise.resolve(this.entries.delete(url));
   }
 
@@ -655,7 +663,7 @@ describe('recognition runtime: the model state', () => {
     await expect(rig.runtime.recognizeLine(line(100))).resolves.toBeNull();
   });
 
-  it('remove cancels a running download first and carries on when a step fails', async () => {
+  it('remove cancels a running download first, runs every step when one fails, then reports the leftover', async () => {
     const handle = await services();
     const rig = createRig(handle);
     rig.host.config.download = 'hang';
@@ -664,11 +672,52 @@ describe('recognition runtime: the model state', () => {
     rig.caches.fail = true;
     const removal = rig.runtime.remove();
     expect(rig.runtime.remove()).toBe(removal);
-    await removal;
+    await expect(removal).rejects.toThrow(REMOVE_INCOMPLETE);
     await run;
     expect(types(rig.host.workers[0])).toEqual(['download', 'cancel']);
-    expect(rig.device.writes).toEqual([null]);
+    // The files could not be checked or deleted: the key (none here) is left as it was.
+    expect(rig.device.writes).toEqual([]);
     expect(rig.holder.clears).toBe(1);
+    expect(rig.runtime.state()).toEqual(OFF);
+  });
+
+  it('a removal that leaves something behind keeps the key, reads the model missing, and Remove again finishes', async () => {
+    const handle = await services();
+    await writeLine(handle, 'p1', 'a:a-1');
+    const rig = createRig(handle, { key: INSTALLED, cached: true });
+    await expect(rig.runtime.recognizeLine(line(100))).resolves.toBe('100');
+    rig.holder.onClear = () => Promise.reject(new Error('search: handwriting not cleared'));
+
+    await expect(rig.runtime.remove()).rejects.toThrow(REMOVE_INCOMPLETE);
+    // The index still holds handwriting text, so the key still names the model: this tab and the next start say so.
+    expect(rig.device.writes).toEqual([]);
+    expect(rig.device.state.value).toEqual(INSTALLED);
+    expect(rig.cache.entries.size).toBe(0);
+    expect(await texts(handle, 'p1')).toEqual(new Map());
+    expect(rig.runtime.state()).toEqual(MISSING);
+    await expect(rig.runtime.recognizeLine(line(100))).resolves.toBeNull();
+
+    rig.holder.onClear = () => Promise.resolve();
+    await rig.runtime.remove();
+    expect(rig.holder.clears).toBe(2);
+    expect(rig.device.writes).toEqual([null]);
+    expect(rig.runtime.state()).toEqual(OFF);
+  });
+
+  it('a removal whose files stay keeps the model ready', async () => {
+    const handle = await services();
+    const rig = createRig(handle, { key: INSTALLED, cached: true });
+    await rig.settle(5);
+    // The cache answers the check but refuses the delete.
+    rig.cache.failDelete = true;
+    await expect(rig.runtime.remove()).rejects.toThrow(REMOVE_INCOMPLETE);
+    expect(rig.device.writes).toEqual([]);
+    expect(rig.runtime.state()).toEqual({ kind: 'ready', model: INSTALLED });
+    await expect(rig.runtime.recognizeLine(line(7))).resolves.toBe('7');
+
+    rig.cache.failDelete = false;
+    await rig.runtime.remove();
+    expect(rig.cache.entries.size).toBe(0);
     expect(rig.runtime.state()).toEqual(OFF);
   });
 
@@ -687,6 +736,8 @@ describe('recognition runtime: the model state', () => {
     expect(rig.runtime.state()).toEqual(OFF);
     expect(rig.host.workers[0]?.terminated).toBe(true);
     await rig.until(async () => (await texts(handle, 'p1')).size === 0);
+    // The index drops that text too.
+    await rig.until(() => rig.holder.clears === 1);
     await expect(rig.runtime.recognizeLine(line(100))).resolves.toBeNull();
     expect(rig.host.workers).toHaveLength(1);
   });

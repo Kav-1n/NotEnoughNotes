@@ -252,12 +252,17 @@ async function modelEntries(cache: CacheLike, baseUrl: string): Promise<string[]
 
 /**
  * Deletes every part of the manifest, and every other entry under `<base>models/` and `<base>ort/` (an earlier model
- * revision or ORT version).
+ * revision or ORT version). Rejects when an entry is still there afterwards (a delete the cache refused, or a download
+ * in another tab that stored one meanwhile), so a removal never reports files gone that are not.
  */
 export async function deleteModel(deps: ModelFilesDeps): Promise<void> {
   const cache = await deps.caches.open(MODELS_CACHE);
   const stale = await modelEntries(cache, deps.baseUrl);
   await deleteUrls(cache, [...new Set([...partUrls(deps), ...stale])]);
+  const left = await modelEntries(cache, deps.baseUrl);
+  if (left.length > 0) {
+    throw new Error(`recognition: ${String(left.length)} model files could not be deleted`);
+  }
 }
 
 async function readFile(

@@ -102,6 +102,8 @@ const NO_PROGRESS: RecognitionProgress = { done: 0, total: 0 };
 
 /** Queued work was dropped (removal, a removed key, disposal). */
 const DROPPED = 'recognition: dropped';
+/** `remove()` could not delete everything: the key still names the model, and Remove can run again. */
+export const REMOVE_INCOMPLETE = 'recognition: removal incomplete';
 
 interface Job {
   readonly run: () => Promise<unknown>;
@@ -401,7 +403,12 @@ export function createRecognitionRuntime(deps: RecognitionRuntimeDeps): Recognit
       dropQueued();
       connection.terminate();
       setState(OFF);
-      if (wasRecognizing) void clearHandwriting(deps.store).catch(() => undefined);
+      // Drop any line this tab wrote while the removal ran, from the store and from the index.
+      if (wasRecognizing) {
+        void clearHandwriting(deps.store)
+          .then(() => deps.search?.clearHandwriting())
+          .catch(() => undefined);
+      }
       return;
     }
     if (state.kind === 'ready' && verified && sameModel(state.model, key)) return;
@@ -445,6 +452,44 @@ export function createRecognitionRuntime(deps: RecognitionRuntimeDeps): Recognit
     setState(outcome);
   }
 
+  /**
+   * Deletes the model's files, every `hwr` line and marker and the index's handwriting text, then the key. Each step
+   * runs even when an earlier one failed, and the key goes only once the rest are gone: a failed or interrupted
+   * removal keeps the key naming the model, so this tab and the next start show what is left (installed, or missing
+   * once its files went) and Remove can run again. It never reports success over a leftover. True when all went.
+   */
+  async function removeAll(): Promise<boolean> {
+    stopIdle();
+    if (downloading !== null) {
+      connection.notify('cancel');
+      await downloading.catch(() => undefined);
+    }
+    verifySeq += 1;
+    verifying = null;
+    verified = false;
+    dropQueued();
+    connection.terminate();
+    const attempt = async (step: () => Promise<unknown> | undefined): Promise<boolean> => {
+      try {
+        await step();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const filesGone = files === null || (await attempt(() => deleteModel(files)));
+    const linesGone = await attempt(() => clearHandwriting(deps.store));
+    const indexClear = await attempt(() => deps.search?.clearHandwriting());
+    const complete =
+      filesGone &&
+      linesGone &&
+      indexClear &&
+      (await attempt(() => deps.device.set(MODEL_KEY, null)));
+    idleStopped = false;
+    if (complete) setState(OFF);
+    return complete;
+  }
+
   if (deps.device.get(MODEL_KEY) !== null) void verify();
   const offs: Unsubscribe[] = [
     deps.device.subscribe(MODEL_KEY, onKeyChanged),
@@ -486,27 +531,16 @@ export function createRecognitionRuntime(deps: RecognitionRuntimeDeps): Recognit
     remove(): Promise<void> {
       if (disposed) return Promise.resolve();
       if (removing !== null) return removing;
-      const run = (async (): Promise<void> => {
-        stopIdle();
-        if (downloading !== null) {
-          connection.notify('cancel');
-          await downloading.catch(() => undefined);
-        }
-        verifySeq += 1;
-        verifying = null;
-        verified = false;
-        dropQueued();
-        connection.terminate();
-        // Each step runs even when an earlier one failed: what is left is retried by the next removal.
-        if (files !== null) await deleteModel(files).catch(() => undefined);
-        await deps.device.set(MODEL_KEY, null).catch(() => undefined);
-        await clearHandwriting(deps.store).catch(() => undefined);
-        await deps.search?.clearHandwriting().catch(() => undefined);
-        idleStopped = false;
-        setState(OFF);
-      })().finally(() => {
-        removing = null;
-      });
+      const run = removeAll()
+        .finally(() => {
+          removing = null;
+        })
+        .then(async (complete) => {
+          if (complete) return;
+          // Something is left: show what the key and the cache hold now, and tell the caller.
+          if (!disposed) await verify();
+          throw new Error(REMOVE_INCOMPLETE);
+        });
       removing = run;
       return run;
     },

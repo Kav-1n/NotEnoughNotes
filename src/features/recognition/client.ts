@@ -2,7 +2,8 @@
  * `services.recognition` (B10 items 9 to 12): a tiny facade in the Library entry. Without an installed model it loads
  * nothing; with one it loads the runtime (`import()`) at the first `scheduler.quiet()`, and `download()` or
  * `remove()` load it on demand. Until the runtime answers, the state follows the device key. It also holds the
- * `'b10.download'` and `'b10.convert'` idle blockers. A failed chunk load is retried on the next call.
+ * `'b10.download'` and `'b10.convert'` idle blockers. A failed chunk load is retried on the next call; `remove()`
+ * rejects on one (and on a removal that left something behind), so the card never reports a removal that did not run.
  */
 import type { Unsubscribe } from '@/lib/emitter';
 import type {
@@ -160,8 +161,9 @@ export function createRecognitionClient(
 
     async remove(): Promise<void> {
       if (disposed) return;
-      const ready = await start().catch(() => null);
-      await ready?.remove();
+      // A runtime that cannot load removes nothing, so the caller hears of it (`remove()` rejects).
+      const ready = await start();
+      await ready.remove();
     },
 
     async recognizeLine(line, priority): Promise<string | null> {
