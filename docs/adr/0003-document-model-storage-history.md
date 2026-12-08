@@ -443,6 +443,7 @@ downloads; persistence status; tutorial progress on this device.
 > Amended 2026-12-06 (A4 F1): invariant 9, persist by default.
 > Amended 2026-12-06 (A4 F2): invariant 10, monotonic compaction bookkeeping.
 > Amended 2026-12-07 (B1b-fix ruling 15): invariant 11, the unload stash.
+> Amended 2026-12-08 (B1b-fix ruling 16): invariant 11, stashed ops of a locally purged doc.
 
 1. A change is reported **saved** only after its `ops` transaction completes.
 2. No code path deletes an op unless the same transaction writes a `docs` state that contains it.
@@ -462,7 +463,9 @@ downloads; persistence status; tutorial progress on this device.
 11. WebKit can drop an `ops` transaction that is still open when the page unloads. So on `pagehide` and on hidden,
     `DocStore` synchronously stashes every op not yet committed (with its `docId`, `local`, `userEdit` and `at`) in
     `localStorage` under a per-page key. The next start adds every stashed op to `ops` before any doc opens, then
-    removes the key. The stash never counts as saved (invariant 1).
+    removes the key. The stash never counts as saved (invariant 1). A local purge records each purged doc's
+    `purgedAt` in `meta`; a stashed op for such a doc, stamped no later than that purge, is dropped instead, because
+    the doc's stored state is gone and invariant 8's copy can no longer be made.
 
 ## Options considered
 | Option | Pros | Cons | Verdict |

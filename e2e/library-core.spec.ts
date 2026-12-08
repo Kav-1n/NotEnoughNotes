@@ -7,6 +7,7 @@ import {
   seedRealNotebook,
   trashEntry,
 } from './support/library.ts';
+import { shot } from './support/shot.ts';
 import { expect, test, waitForAppReady, type Page } from './support/test.ts';
 
 async function open(page: Page, hash = './#/'): Promise<void> {
@@ -475,14 +476,385 @@ test.describe('[SYNC-3] badges', () => {
     await expect(page.getByText('Update to sync')).toBeVisible();
     const chip = page.getByRole('button', { name: /Sync issue/ });
     await expect(chip).toBeVisible();
-    await chip.click();
-    await expect(
-      page.getByRole('dialog', { name: /Part of "QuarantinedNote" couldn't sync cleanly/i }),
-    ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Retry now' })).toBeVisible();
-    await page.getByRole('button', { name: 'Retry now' }).click();
-    await expect(
-      page.getByRole('dialog', { name: /Part of "QuarantinedNote" couldn't sync cleanly/i }),
-    ).toHaveCount(0);
+
+    const initialViewport = page.viewportSize() ?? { width: 1180, height: 820 };
+    try {
+      // Medium+ width (1180x820): non-modal Popover anchored within 8 +/- 2 pt of the chip.
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await expect(chip).toBeVisible();
+      const chipBox = await chip.boundingBox();
+      expect(chipBox).not.toBeNull();
+      await chip.click();
+      const pop = page.getByRole('dialog', {
+        name: /Part of "QuarantinedNote" couldn't sync cleanly/i,
+      });
+      await expect(pop).toBeVisible();
+      await expect(pop).toHaveAttribute('aria-modal', 'false');
+      expect(await pop.getAttribute('data-sheet-detent')).toBeNull();
+      const popBox = await pop.boundingBox();
+      expect(popBox).not.toBeNull();
+      if (chipBox && popBox) {
+        const gapBelow = popBox.y - (chipBox.y + chipBox.height);
+        expect(gapBelow).toBeGreaterThanOrEqual(6);
+        expect(gapBelow).toBeLessThanOrEqual(10);
+      }
+      await expect(page.getByRole('button', { name: 'Retry now' })).toBeVisible();
+      await page.getByRole('button', { name: 'Retry now' }).click();
+      await expect(pop).toHaveCount(0);
+
+      // Compact width (320x800): renders as a medium-detent Sheet.
+      await page.setViewportSize({ width: 320, height: 800 });
+      await chip.scrollIntoViewIfNeeded();
+      await chip.click();
+      await expect(pop).toBeVisible();
+      await expect(pop).toHaveAttribute('data-sheet-detent', 'medium');
+      await page.keyboard.press('Escape');
+      await expect(pop).toHaveCount(0);
+    } finally {
+      await page.setViewportSize(initialViewport);
+    }
+  });
+
+  test('[SYNC-3] flipped bottom-row card menu and quarantine popover stay within 8 +/- 2 pt of trigger at 1180x820', async ({
+    page,
+  }, testInfo) => {
+    const initialViewport = page.viewportSize() ?? { width: 1180, height: 820 };
+    try {
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await open(page);
+      // Seed 1 folder + 8 notebooks so the second row sits in the bottom band where popovers flip above.
+      await createFolder(page, 'Archive');
+      const ids = await seedLibraryEntries(page, [
+        { title: 'Card 01' },
+        { title: 'Card 02' },
+        { title: 'Card 03' },
+        { title: 'Card 04' },
+        { title: 'Card 05' },
+        { title: 'Card 06' },
+        { title: 'Card 07' },
+        { title: 'Card 08' },
+      ]);
+      const targetId = ids[7] ?? '';
+      await page.evaluate((id) => {
+        const g = globalThis as unknown as {
+          __nen?: {
+            library?: {
+              registerProblemSource: (src: {
+                get(k: string): { quarantined?: boolean } | undefined;
+                subscribe(fn: () => void): () => void;
+              }) => () => void;
+            };
+          };
+        };
+        g.__nen?.library?.registerProblemSource({
+          get: (k) => (k === id ? { quarantined: true } : undefined),
+          subscribe: () => () => undefined,
+        });
+      }, targetId);
+
+      // Scroll Card 08's options button into the bottom flip band (y > 600 in 820 px viewport).
+      const optBtn = page.getByRole('button', { name: 'Options for Card 08', exact: true });
+      await optBtn.scrollIntoViewIfNeeded();
+      await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          document: {
+            querySelector: (
+              s: string,
+            ) => { getBoundingClientRect: () => { bottom: number } } | null;
+          };
+          scrollBy: (x: number, y: number) => void;
+        };
+        const btn = g.document.querySelector('button[aria-label="Options for Card 08"]');
+        if (btn) {
+          const delta = btn.getBoundingClientRect().bottom - 720;
+          g.scrollBy(0, delta);
+        }
+      });
+      const optBox = await optBtn.boundingBox();
+      expect(optBox).not.toBeNull();
+      expect((optBox?.y ?? 0) + (optBox?.height ?? 0)).toBeGreaterThan(600);
+
+      // 1. Flipped card Options menu: bottom edge within 8 +/- 2 pt of trigger top.
+      await optBtn.click();
+      const menuDialog = page.getByRole('dialog', { name: 'Options for Card 08' });
+      await expect(menuDialog).toBeVisible();
+      const menuBox = await menuDialog.boundingBox();
+      expect(menuBox).not.toBeNull();
+      if (optBox && menuBox) {
+        const gap = optBox.y - (menuBox.y + menuBox.height);
+        expect(gap).toBeGreaterThanOrEqual(6);
+        expect(gap).toBeLessThanOrEqual(10);
+      }
+      await page.keyboard.press('Escape');
+      await expect(menuDialog).toHaveCount(0);
+
+      // 2. Flipped quarantine popover: bottom edge within 8 +/- 2 pt of chip top.
+      const chip = page.getByRole('button', { name: /Sync issue/ });
+      const chipBox = await chip.boundingBox();
+      expect(chipBox).not.toBeNull();
+      await chip.click();
+      const quarDialog = page.getByRole('dialog', {
+        name: /Part of "Card 08" couldn't sync cleanly/i,
+      });
+      await expect(quarDialog).toBeVisible();
+      await shot(page, testInfo, 'library-quarantine-1180-light');
+      const quarBox = await quarDialog.boundingBox();
+      expect(quarBox).not.toBeNull();
+      if (chipBox && quarBox) {
+        const gap = chipBox.y - (quarBox.y + quarBox.height);
+        expect(gap).toBeGreaterThanOrEqual(6);
+        expect(gap).toBeLessThanOrEqual(10);
+      }
+      await page.keyboard.press('Escape');
+    } finally {
+      await page.setViewportSize(initialViewport);
+    }
+  });
+
+  test('[SYNC-3] popover respects 60vh cap on tall content and stays >= 24 pt above bottom from a mid-screen chip', async ({
+    page,
+  }) => {
+    const initialViewport = page.viewportSize() ?? { width: 1180, height: 820 };
+    try {
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await open(page);
+      const ids = await seedLibraryEntries(page, [
+        { title: 'Tall 01' },
+        { title: 'Tall 02' },
+        { title: 'Tall 03' },
+        { title: 'Tall 04' },
+        { title: 'Tall 05' },
+        { title: 'Tall 06' },
+      ]);
+      const midId = ids[4] ?? '';
+      await page.evaluate((id) => {
+        const g = globalThis as unknown as {
+          __nen?: {
+            library?: {
+              registerProblemSource: (src: {
+                get(k: string): { quarantined?: boolean } | undefined;
+                subscribe(fn: () => void): () => void;
+              }) => () => void;
+            };
+          };
+        };
+        g.__nen?.library?.registerProblemSource({
+          get: (k) => (k === id ? { quarantined: true } : undefined),
+          subscribe: () => () => undefined,
+        });
+      }, midId);
+
+      // 1. Tall content inside Library options popover stays <= 0.6 * innerHeight (+1 pt tolerance).
+      await page.getByRole('button', { name: 'Library options' }).click();
+      const moreDialog = page.getByRole('dialog', { name: 'Library options' });
+      await expect(moreDialog).toBeVisible();
+      await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          document: {
+            querySelector: (s: string) => { appendChild: (el: unknown) => void } | null;
+            createElement: (t: string) => { style: { height: string; flexShrink: string } };
+          };
+        };
+        const dlg = g.document.querySelector('[role="dialog"][aria-label="Library options"]');
+        if (dlg) {
+          const spacer = g.document.createElement('div');
+          spacer.style.height = '900px';
+          spacer.style.flexShrink = '0';
+          dlg.appendChild(spacer);
+        }
+      });
+      const moreBox = await moreDialog.boundingBox();
+      expect(moreBox).not.toBeNull();
+      expect(moreBox?.height ?? Infinity).toBeLessThanOrEqual(0.6 * 820 + 1);
+      await page.keyboard.press('Escape');
+      await expect(moreDialog).toHaveCount(0);
+
+      // 2. Below popover from a mid-screen chip (bottom ~460) with tall content ends >= 24 pt above window bottom.
+      const chip = page.getByRole('button', { name: /Sync issue/ });
+      await chip.scrollIntoViewIfNeeded();
+      await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          document: {
+            querySelector: (
+              s: string,
+            ) => { getBoundingClientRect: () => { bottom: number } } | null;
+          };
+          scrollBy: (x: number, y: number) => void;
+        };
+        for (const btn of (
+          g.document as unknown as {
+            querySelectorAll: (s: string) => Iterable<{
+              textContent: string | null;
+              getBoundingClientRect: () => { bottom: number };
+            }>;
+          }
+        ).querySelectorAll('button')) {
+          if (btn.textContent?.includes('Sync issue')) {
+            const delta = btn.getBoundingClientRect().bottom - 460;
+            g.scrollBy(0, delta);
+            break;
+          }
+        }
+      });
+      await chip.click();
+      const quarDialog = page.getByRole('dialog', {
+        name: /Part of "Tall 05" couldn't sync cleanly/i,
+      });
+      await expect(quarDialog).toBeVisible();
+      await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          document: {
+            querySelector: (s: string) => { appendChild: (el: unknown) => void } | null;
+            createElement: (t: string) => { style: { height: string; flexShrink: string } };
+          };
+        };
+        const dlg = g.document.querySelector('[role="dialog"][aria-modal="false"]');
+        if (dlg) {
+          const spacer = g.document.createElement('div');
+          spacer.style.height = '900px';
+          spacer.style.flexShrink = '0';
+          dlg.appendChild(spacer);
+        }
+      });
+      const quarBox = await quarDialog.boundingBox();
+      expect(quarBox).not.toBeNull();
+      expect((quarBox?.y ?? 0) + (quarBox?.height ?? 0)).toBeLessThanOrEqual(820 - 24 + 1);
+      await page.keyboard.press('Escape');
+    } finally {
+      await page.setViewportSize(initialViewport);
+    }
+  });
+});
+
+test.describe('[LIB-1] [LIB-2] tree disclosure geometry and outside-tap focus return', () => {
+  test('[LIB-1] 40+ char folder disclosure is >= 44x44, all tree rows are 44 pt, and tapping chevron toggles without navigating', async ({
+    page,
+  }) => {
+    const initialViewport = page.viewportSize() ?? { width: 1180, height: 820 };
+    try {
+      await open(page);
+      const longName = 'A very long academic semester folder name exceeding forty characters';
+      const parentId = await createFolder(page, longName);
+      const childId = await createFolder(page, 'Child Folder', parentId);
+      await createFolder(page, 'Grandchild Folder', childId);
+      await createFolder(page, 'Leaf Folder');
+
+      for (const size of [
+        { width: 1180, height: 820 },
+        { width: 320, height: 800 },
+      ]) {
+        await page.setViewportSize(size);
+        await open(page);
+        if (size.width < 1024) {
+          await page.getByRole('button', { name: 'Open sidebar' }).click();
+        }
+        const tree = page.getByRole('tree', { name: 'Folders' });
+        await expect(tree).toBeVisible();
+
+        // Every tree row (parent and leaf) is 44 +/- 1 pt tall, disclosures share one x,
+        // and folder icons indent by 16 * (level - 1).
+        const items = tree.getByRole('treeitem');
+        const count = await items.count();
+        expect(count).toBe(4);
+        const disclosureXs: number[] = [];
+        let level1IconX: number | null = null;
+        for (let i = 0; i < count; i++) {
+          const row = items.nth(i);
+          const rowBox = await row.boundingBox();
+          expect(rowBox).not.toBeNull();
+          expect(rowBox?.height ?? 0).toBeGreaterThanOrEqual(43);
+          expect(rowBox?.height ?? 0).toBeLessThanOrEqual(45);
+
+          const level = Number(await row.getAttribute('aria-level'));
+          const iconBox = await row.locator('svg').first().boundingBox();
+          expect(iconBox).not.toBeNull();
+          if (iconBox) {
+            if (level === 1 && level1IconX === null) level1IconX = iconBox.x;
+            if (level1IconX !== null) {
+              expect(Math.abs(iconBox.x - (level1IconX + 16 * (level - 1)))).toBeLessThanOrEqual(1);
+            }
+          }
+
+          const rowDisc = row.locator('span[aria-hidden="true"]');
+          if ((await rowDisc.count()) > 0) {
+            const box = await rowDisc.boundingBox();
+            expect(box).not.toBeNull();
+            if (box) disclosureXs.push(box.x);
+          }
+        }
+        expect(disclosureXs.length).toBeGreaterThanOrEqual(2);
+        const firstDiscX = disclosureXs[0] ?? 0;
+        for (const x of disclosureXs) {
+          expect(Math.abs(x - firstDiscX)).toBeLessThanOrEqual(1);
+        }
+
+        // Disclosure chevron on the 40+ char folder is >= 44x44 and toggles without navigating.
+        const longRow = items.filter({ hasText: longName }).first();
+        await expect(longRow).toHaveAttribute('aria-expanded', 'true');
+        const disclosure = longRow.locator('span[aria-hidden="true"]');
+        const discBox = await disclosure.boundingBox();
+        expect(discBox).not.toBeNull();
+        expect(discBox?.width ?? 0).toBeGreaterThanOrEqual(43.5);
+        expect(discBox?.height ?? 0).toBeGreaterThanOrEqual(43.5);
+
+        const hashBefore = await page.evaluate(
+          () => (globalThis as unknown as { location: { hash: string } }).location.hash,
+        );
+        if (discBox) {
+          await page.mouse.click(discBox.x + discBox.width / 2, discBox.y + discBox.height / 2);
+        }
+        await expect(longRow).toHaveAttribute('aria-expanded', 'false');
+        const hashAfterCollapse = await page.evaluate(
+          () => (globalThis as unknown as { location: { hash: string } }).location.hash,
+        );
+        expect(hashAfterCollapse).toBe(hashBefore);
+
+        if (discBox) {
+          await page.mouse.click(discBox.x + discBox.width / 2, discBox.y + discBox.height / 2);
+        }
+        await expect(longRow).toHaveAttribute('aria-expanded', 'true');
+      }
+    } finally {
+      await page.setViewportSize(initialViewport);
+    }
+  });
+
+  test('[LIB-2] outside tap on Library options menu returns focus to the trigger at 1180 and 320', async ({
+    page,
+  }, testInfo) => {
+    const initialViewport = page.viewportSize() ?? { width: 1180, height: 820 };
+    const useTouch = testInfo.project.use.hasTouch === true;
+    try {
+      await open(page);
+      for (const size of [
+        { width: 1180, height: 820 },
+        { width: 320, height: 800 },
+      ]) {
+        await page.setViewportSize(size);
+        const moreBtn = page.getByRole('button', { name: 'Library options' });
+        await expect(moreBtn).toBeVisible();
+        const tapX = size.width >= 1024 ? 360 : 160;
+        const tapY = size.width >= 1024 ? 300 : 120;
+
+        if (useTouch) {
+          const btnBox = await moreBtn.boundingBox();
+          expect(btnBox).not.toBeNull();
+          if (btnBox) {
+            await page.touchscreen.tap(btnBox.x + btnBox.width / 2, btnBox.y + btnBox.height / 2);
+          }
+          await expect(page.getByRole('menu', { name: 'Library options' })).toBeVisible();
+          await page.touchscreen.tap(tapX, tapY);
+        } else {
+          await moreBtn.focus();
+          await moreBtn.click();
+          await expect(page.getByRole('menu', { name: 'Library options' })).toBeVisible();
+          await page.mouse.click(tapX, tapY);
+        }
+        await expect(page.getByRole('menu', { name: 'Library options' })).toHaveCount(0);
+        await expect(moreBtn).toBeFocused();
+      }
+    } finally {
+      await page.setViewportSize(initialViewport);
+    }
   });
 });
