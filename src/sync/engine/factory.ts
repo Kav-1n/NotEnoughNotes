@@ -59,6 +59,7 @@ import { runPurges } from './purge';
 import { listDirtyDocs, pushDocs } from './push';
 import { reconcile } from './reconcile';
 import {
+  BLOB_GC_WAKE_KEY,
   type FolderIds,
   type FoldersRecord,
   metaGet,
@@ -924,10 +925,21 @@ export function createSyncEngineInternal(
   }
 
   async function reconcileDue(): Promise<boolean> {
-    const last = await deps.store.tx(['meta'], 'readonly', async (t) =>
-      readNumber(await metaGet(t, 'sync.lastReconcileAt')),
+    const [last, wake] = await deps.store.tx(
+      ['meta'],
+      'readonly',
+      async (t) =>
+        [
+          readNumber(await metaGet(t, 'sync.lastReconcileAt')),
+          readNumber(await metaGet(t, BLOB_GC_WAKE_KEY)),
+        ] as const,
     );
-    return last === null || Math.abs(deps.clock.now() - last) >= RECONCILE_INTERVAL_MS;
+    return (
+      last === null ||
+      Math.abs(deps.clock.now() - last) >= RECONCILE_INTERVAL_MS ||
+      // A purge record of the remote blob GC falls due (B11-fix ruling 6).
+      (wake !== null && ctx.drive.serverNow() >= wake)
+    );
   }
 
   /** One sync cycle (ADR-0004 §6, §7, §9, §10). Every step is idempotent (S10). */

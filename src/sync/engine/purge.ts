@@ -15,7 +15,7 @@ import type { DriveFile } from '../drive/client';
 import { NotFoundError } from '../drive/errors';
 import { type DriveQuery, Q } from '../drive/query';
 import { type NenProps, parseAppProperties } from '../format/appProperties';
-import { createCanCollect, localNotebookIds } from './blobs';
+import { createCanCollect, localNotebookIds, recordPurgedBlobs } from './blobs';
 import { type Ctx, hasLocalState, readDocSnapshot, sortDocIds } from './context';
 import { activeFolders, inFolders } from './folders';
 import { writeSnapshot } from './push';
@@ -31,16 +31,18 @@ import {
 /**
  * Purge reconciliation (ADR-0004 §10, B11 Deliverable 9). After every pull that applied something
  * and on the first cycle after `start()`:
- * 1. the local sweep (`reconcilePurges`, B2) purges validly marked notebooks and pages, saving
+ * 1. the blobs of every notebook this device sees purged for the first time are recorded for the
+ *    remote blob GC before anything is deleted (B11-fix ruling 6);
+ * 2. the local sweep (`reconcilePurges`, B2) purges validly marked notebooks and pages, saving
  *    later or unuploaded local changes into a recovered copy first (D8);
- * 2. every void marker (a purge raced with a restore) is handled once per device and marker (B11-fix
+ * 3. every void marker (a purge raced with a restore) is handled once per device and marker (B11-fix
  *    ruling 1): the device untrashes the target's trashed files in the active root and uploads
  *    `forceApply` snapshots of every target doc it holds, then records that in `meta`. No device
  *    ever clears the marker: it is the signal that makes every holder re-upload, so a device
  *    without the docs must not be able to erase it (a crash repeats steps, never skips them);
- * 3. the Drive files of every valid marker are trashed (never deleted), once per marker and again
+ * 4. the Drive files of every valid marker are trashed (never deleted), once per marker and again
  *    for late files seen in a full reconciliation listing;
- * 4. after a full reconciliation, `nb:` docs with no library entry are re-linked as
+ * 5. after a full reconciliation, `nb:` docs with no library entry are re-linked as
  *    "Recovered notebook" (no notebook data is ever unreachable).
  */
 
@@ -513,10 +515,30 @@ async function relinkOrphans(ctx: Ctx): Promise<void> {
   ctx.diag('sync.orphansRelinked', { count: orphans.length });
 }
 
+/**
+ * Remote blob GC candidates (B11-fix ruling 6): before the sweep deletes anything, the blobs of
+ * every notebook whose valid purge marker this device sees for the first time are recorded as gone,
+ * so the remote GC can trash them a day later. Local only: it runs under a newer `sync/vN` too.
+ */
+async function capturePurgedBlobs(ctx: Ctx): Promise<void> {
+  const entries = await libraryEntries(ctx);
+  if (entries === null) {
+    return;
+  }
+  const markers = new Map<string, string>();
+  for (const entry of entries) {
+    if (isPurgeValid(entry)) {
+      markers.set(markerKey(`notebook:${entry.id}`, entry), entry.id);
+    }
+  }
+  await recordPurgedBlobs(ctx, markers);
+}
+
 /** One purge pass (idempotent; a crash at any point repeats work, never skips it). */
 export async function runPurges(ctx: Ctx, options: PurgeRunOptions): Promise<void> {
   const { deps } = ctx;
   ctx.alive();
+  await capturePurgedBlobs(ctx);
   const result = await reconcilePurges(
     {
       store: deps.store,

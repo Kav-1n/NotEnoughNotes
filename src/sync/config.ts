@@ -99,8 +99,19 @@ export const COMPACTION_INTERVAL_MS = 1 * HOUR;
 
 /** §9: downloads above 32 MB stream and resume with `Range`. */
 export const BLOB_RANGE_THRESHOLD_BYTES = 32 * MIB;
-/** §9: a Drive blob is trashed when every registry entry is purged or unreferenced > 90 days. */
+/**
+ * §9: a Drive blob is trashed once it has been unreferenced for 90 days in total (B11-fix ruling 6):
+ * B2 keeps an unreferenced registry entry for `BLOB_UNREF_RETENTION_MS` (30 days), and the remote
+ * GC trashes a blob only after it has been in no live registry for the remaining 60 days.
+ */
 export const REMOTE_BLOB_GC_AGE_MS = 90 * DAY;
+/** §9 (B11-fix ruling 6): a blob of a notebook this device saw purged is trashed 24 h later. */
+export const REMOTE_BLOB_GC_PURGED_MS = 1 * DAY;
+/**
+ * §9 (B11-fix ruling 6): only a Drive copy created at least 24 h before the listing's `Date` is
+ * trashed, so an upload whose `nb:` log has not arrived yet is never touched.
+ */
+export const REMOTE_BLOB_GC_MIN_FILE_AGE_MS = 1 * DAY;
 
 // --- ADR-0004 §10 Deletion, purge and recovery -------------------------------------------------
 

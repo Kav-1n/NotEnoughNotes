@@ -10,10 +10,20 @@ import {
   applyCandidate,
   type Candidate,
   forgetProblem,
+  notebookOfCandidate,
   readLibraryView,
   toCandidate,
 } from './pull';
-import { hasProblem, metaPut, readProblem } from './records';
+import { listDirtyDocs } from './push';
+import {
+  BLOB_GC_WAKE_KEY,
+  hasProblem,
+  metaDelete,
+  metaGet,
+  metaPut,
+  readNumber,
+  readProblem,
+} from './records';
 import { getOrNull } from './upload';
 
 /**
@@ -21,7 +31,8 @@ import { getOrNull } from './upload';
  * token and on *Repair*. The start page token is read first, so every change after the listing is
  * still delivered by the next pull; the token is stored only after everything listed was applied
  * (S4). Steps: apply every live log and snapshot, settle problems of files that left the listing,
- * purge sweep with orphan re-linking, full asset scan with blob self-heal and remote GC.
+ * purge sweep with orphan re-linking, full asset scan with blob self-heal and remote GC. Besides the
+ * daily pass, one runs when the blob GC wake falls due (B11-fix ruling 6).
  */
 
 /** Every live log and snapshot (not parent-filtered: a file the user moved is still applied). */
@@ -72,14 +83,45 @@ async function settleProblems(ctx: Ctx, live: ReadonlySet<string>): Promise<void
 }
 
 /**
- * Remote blob GC needs a complete picture (§9): no doc may have a problem, and every notebook the
- * library lists (and has not purged) must exist locally, so no registry entry can be missing.
+ * Remote blob GC needs this device's complete view (B11-fix ruling 6), or a registry entry it
+ * cannot see yet could make a live blob look unreferenced:
+ * - no doc has a problem (quarantined, unsupported or newer schema; `prefs` too, to be safe) and
+ *   no doc has a pending log or snapshot upload;
+ * - every live doc file of the listing is applied, except files of purged notebooks (the purge
+ *   sweep trashes those);
+ * - no `nb:` or `lib` doc has unuploaded changes;
+ * - every notebook the library lists (and has not purged) exists locally.
  */
-async function blobGcAllowed(ctx: Ctx): Promise<boolean> {
+async function blobViewComplete(
+  ctx: Ctx,
+  files: readonly DriveFile[],
+  purged: ReadonlySet<string>,
+): Promise<boolean> {
   const syncs = await ctx.deps.store.tx(['sync'], 'readonly', async (t) =>
     t.objectStore('sync').getAll(),
   );
-  if (syncs.some((rec) => hasProblem(readProblem(rec.problem)))) {
+  if (
+    syncs.some(
+      (rec) =>
+        hasProblem(readProblem(rec.problem)) ||
+        rec.pending !== undefined ||
+        rec.pendingSnap !== undefined,
+    )
+  ) {
+    return false;
+  }
+  const applied = new Map(syncs.map((rec) => [rec.docId, new Set(rec.applied)]));
+  for (const cand of candidatesOf(files)) {
+    const notebookId = notebookOfCandidate(cand);
+    if (notebookId !== null && purged.has(notebookId)) {
+      continue;
+    }
+    if (applied.get(cand.props.doc)?.has(cand.file.id) !== true) {
+      return false;
+    }
+  }
+  const dirty = await listDirtyDocs(ctx);
+  if (dirty.some((docId) => docId === 'lib' || docId.startsWith('nb:'))) {
     return false;
   }
   const entries = await libraryEntries(ctx);
@@ -94,6 +136,11 @@ export async function reconcile(ctx: Ctx): Promise<void> {
   const { deps } = ctx;
   ctx.setActivity('reconciling');
   ctx.diag('sync.reconcile');
+  // A blob GC wake that is due is answered by this pass (the remote GC sets the next one).
+  const wake = await deps.store.tx(['meta'], 'readonly', async (t) =>
+    readNumber(await metaGet(t, BLOB_GC_WAKE_KEY)),
+  );
+  const answered = wake !== null && wake <= ctx.drive.serverNow() ? wake : null;
   const { value: startToken } = await ctx.drive.getStartPageToken({ signal: ctx.signal });
   // Folders created before the token but after discovery listed them (two devices that set up the
   // root at once) are learnt here; later ones arrive through the change feed (B11-fix ruling 4).
@@ -113,7 +160,8 @@ export async function reconcile(ctx: Ctx): Promise<void> {
   if (!ctx.updateRequired) {
     // Self-heal uploads and remote GC are Drive writes, stopped by a newer `sync/vN` (§3).
     const { purged } = await readLibraryView(ctx);
-    await maintainRemoteBlobs(ctx, { registry, purged, gcAllowed: await blobGcAllowed(ctx) });
+    const viewComplete = await blobViewComplete(ctx, files, purged);
+    await maintainRemoteBlobs(ctx, { registry, purged, viewComplete });
   }
   ctx.alive();
   const now = deps.clock.now();
@@ -121,6 +169,9 @@ export async function reconcile(ctx: Ctx): Promise<void> {
     await metaPut(t, 'sync.pageToken', startToken);
     await metaPut(t, 'sync.lastReconcileAt', now);
     await metaPut(t, 'sync.lastPullAt', now);
+    if (answered !== null && readNumber(await metaGet(t, BLOB_GC_WAKE_KEY)) === answered) {
+      await metaDelete(t, BLOB_GC_WAKE_KEY);
+    }
   });
   ctx.step('pull:token');
   // `ctx.forceRetry` (Repair) is cleared by the engine once the whole cycle succeeded.

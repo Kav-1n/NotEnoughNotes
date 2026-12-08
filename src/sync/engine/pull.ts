@@ -219,7 +219,8 @@ function schemaLimit(docId: string): number {
   return parsed === null ? Number.MAX_SAFE_INTEGER : CURRENT_SCHEMA[parsed.kind];
 }
 
-function notebookOfCandidate(cand: Candidate): string | null {
+/** The notebook a `nb:` or `pg:` file belongs to (`null` for `lib`, `prefs` and unknown pages). */
+export function notebookOfCandidate(cand: Candidate): string | null {
   const parsed = parseDocId(cand.props.doc);
   if (parsed?.kind === 'nb') {
     return parsed.id;

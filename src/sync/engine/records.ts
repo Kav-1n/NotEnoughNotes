@@ -338,3 +338,50 @@ export function readStringSet(raw: unknown): Record<string, true> {
   }
   return out;
 }
+
+// --- Remote blob GC candidates (B11-fix ruling 6) --------------------------------------------------
+
+/**
+ * Blobs this device has seen leave every live registry: sha256 → {@link BlobGoneRecord}.
+ * Device-local (each device decides from its own history); a reset clears it.
+ */
+export const BLOB_GONE_KEY = 'sync.blobGone';
+
+/**
+ * Notebook purge markers whose blobs this device has recorded, a string set of
+ * `notebook:<id>@<purgedAt>/<purgeOf>` keys (exactly the valid markers of the last run).
+ */
+export const BLOB_PURGE_SEEN_KEY = 'sync.blobPurgeSeen';
+
+/**
+ * When the next purge record falls due (Drive clock estimate, ms): a full reconciliation runs then
+ * instead of at the next daily one, so a purged notebook's blobs go 24 h after the purge.
+ */
+export const BLOB_GC_WAKE_KEY = 'sync.blobGcWakeAt';
+
+/** Times are this device's estimate of Drive's clock (`serverNow()` or a listing's `Date`). */
+export interface BlobGoneRecord {
+  /** Since when the sha has been in no live registry this device can see. */
+  readonly at: number;
+  /** When this device saw a notebook holding the sha purged. */
+  readonly purgedAt?: number | undefined;
+}
+
+export function readBlobGone(raw: unknown): Record<string, BlobGoneRecord> {
+  if (!isRecord(raw)) {
+    return {};
+  }
+  const out: Record<string, BlobGoneRecord> = {};
+  for (const [sha, value] of Object.entries(raw)) {
+    if (!isRecord(value)) {
+      continue;
+    }
+    const at = readNumber(value.at);
+    if (at === null) {
+      continue;
+    }
+    const purgedAt = readNumber(value.purgedAt);
+    out[sha] = purgedAt === null ? { at } : { at, purgedAt };
+  }
+  return out;
+}

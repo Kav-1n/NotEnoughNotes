@@ -590,7 +590,11 @@ describe('global problems (§14)', () => {
         await sim.advance(RECONCILE_INTERVAL_MS + MINUTE);
         await sim.converge();
         expect(blobProblems(sim, [sha])).toEqual([]);
-        expect(blobCopies(sim, sha, true).map((file) => file.parents)).toEqual([[newBlobs]]);
+        // Both devices hold the bytes and can re-upload at the same moment: a duplicate is harmless
+        // (blobs are found by sha), but every live copy is in the new root.
+        const healed = blobCopies(sim, sha, true);
+        expect(healed.length).toBeGreaterThan(0);
+        expect(healed.map((file) => file.parents)).toEqual(healed.map(() => [newBlobs]));
         expect(patchesOf(traffic, oldCopies)).toEqual([]);
 
         // Drive empties its trash: the old root goes with everything in it; nothing is lost.

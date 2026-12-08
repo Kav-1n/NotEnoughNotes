@@ -1,12 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { notebookDocId, notebookOf } from '@/model';
-import type { BlobSyncState } from '@/storage';
+import { sha256Hex } from '@/lib/sha256';
+import { notebookDocId, notebookOf, pageDocId } from '@/model';
+import { type BlobGcReport, type BlobSyncState, runBlobGc } from '@/storage';
 import type { FakeFileView } from '@/sync/testing/fakeDrive';
 import type { SimDevice, Simulator } from '@/sync/testing/simulator';
 import { installUnhandledRejectionGuard } from '@/test/data';
-import { addImage, createNotebook, createSimHarness, IMAGE_MIME } from '@/test/sync/devices';
+import {
+  addImage,
+  addPage,
+  addStroke,
+  createNotebook,
+  createSimHarness,
+  IMAGE_MIME,
+  purgeNotebook,
+  purgePage,
+  trashNotebook,
+  trashPage,
+} from '@/test/sync/devices';
 import { blobProblems } from '@/test/sync/oracle';
-import { RECONCILE_INTERVAL_MS } from '../config';
+import { QUARANTINE_RETRY_MS, RECONCILE_INTERVAL_MS } from '../config';
+import { buildAppProperties } from '../format/appProperties';
+import { blobName } from '../format/names';
 import {
   createCanCollect,
   fullAssetScan,
@@ -15,11 +29,13 @@ import {
   scanAssets,
 } from './blobs';
 import type { Ctx } from './context';
+import { BLOB_GONE_KEY, type BlobGoneRecord, metaGet, metaPut, readBlobGone } from './records';
 
 installUnhandledRejectionGuard();
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 /**
  * The engine context of a device with a live signal (outside a cycle `ctx.signal` is aborted), so
@@ -48,6 +64,86 @@ function blobFile(sim: Simulator, sha: string): FakeFileView | undefined {
 
 function imageBytes(seed: number): Uint8Array {
   return new Uint8Array(1_200).map((_, i) => (i * seed + 7) & 0xff);
+}
+
+/** Every Drive copy of `sha`, trashed or not (GC only ever trashes). */
+function copiesOf(sim: Simulator, sha: string): FakeFileView[] {
+  return sim.drive
+    .files(sim.account.sub)
+    .filter((file) => file.appProperties.k === 'blob' && file.appProperties.sha === sha);
+}
+
+/** The device's remote blob GC records (B11-fix ruling 6). */
+async function goneRecords(
+  sim: Simulator,
+  device: SimDevice,
+): Promise<Record<string, BlobGoneRecord>> {
+  const raw = await sim.drain(
+    device.services().store.tx(['meta'], 'readonly', async (t) => metaGet(t, BLOB_GONE_KEY)),
+    'gone records',
+  );
+  return readBlobGone(raw);
+}
+
+/** Per sha, whether its record started at first sight (`clock`) or from a purge (`purged`). */
+function recordKinds(records: Record<string, BlobGoneRecord>): Record<string, 'clock' | 'purged'> {
+  return Object.fromEntries(
+    Object.entries(records).map(([sha, rec]) => [
+      sha,
+      rec.purgedAt === undefined ? 'clock' : 'purged',
+    ]),
+  );
+}
+
+async function putGone(
+  sim: Simulator,
+  device: SimDevice,
+  records: Record<string, BlobGoneRecord>,
+): Promise<void> {
+  await sim.drain(
+    device.services().store.tx(['meta'], 'readwrite', async (t) => {
+      await metaPut(t, BLOB_GONE_KEY, records);
+    }),
+    'put gone records',
+  );
+}
+
+/** When the device last finished a full reconciliation (its own clock). */
+async function lastReconcileAt(sim: Simulator, device: SimDevice): Promise<unknown> {
+  return sim.drain(
+    device
+      .services()
+      .store.tx(['meta'], 'readonly', async (t) => metaGet(t, 'sync.lastReconcileAt')),
+    'last reconcile',
+  );
+}
+
+/** Starts both devices on one sync folder: b joins once a has set it up (one blobs folder). */
+async function startOneRoot(sim: Simulator): Promise<void> {
+  const b = sim.device(1);
+  b.online.setOnline(false);
+  sim.start();
+  await sim.sync(0);
+  b.online.setOnline(true);
+  await sim.settle();
+  expect(
+    sim.drive.files(sim.account.sub).filter((file) => file.appProperties.k === 'root'),
+  ).toHaveLength(1);
+}
+
+/** B2's local blob GC, as the app runs it once per session. */
+async function localGc(sim: Simulator, device: SimDevice): Promise<BlobGcReport> {
+  const { store, docStore, scheduler, model } = device.services();
+  return sim.drain(
+    runBlobGc({
+      store,
+      docs: docStore,
+      scheduler,
+      clock: model.clock,
+      canCollect: createCanCollect(store),
+    }),
+    'local blob gc',
+  );
 }
 
 describe('blobs: asset scan, canCollect, self-heal and remote GC (§9)', () => {
@@ -121,7 +217,7 @@ describe('blobs: asset scan, canCollect, self-heal and remote GC (§9)', () => {
     }
   }, 60_000);
 
-  it('self-heal untrashes or re-uploads a live blob; GC trashes only purged or long-unreferenced ones', async () => {
+  it('self-heal untrashes or re-uploads a live blob; GC trashes only old copies of due blobs (B11-fix ruling 6)', async () => {
     const { sim } = await createSimHarness({ devices: 1, seed: 33 });
     try {
       await sim.settle();
@@ -131,10 +227,11 @@ describe('blobs: asset scan, canCollect, self-heal and remote GC (§9)', () => {
       await sim.converge();
       expect(blobProblems(sim, [sha])).toEqual([]);
       const ctx = liveCtx(a);
-      const maintain = async (gcAllowed: boolean, purged: ReadonlySet<string> = new Set()) => {
+      const maintain = async (viewComplete: boolean, purged: ReadonlySet<string> = new Set()) => {
         const registry = await sim.drain(fullAssetScan(ctx), 'scan');
-        await sim.drain(maintainRemoteBlobs(ctx, { registry, purged, gcAllowed }), 'maintain');
+        await sim.drain(maintainRemoteBlobs(ctx, { registry, purged, viewComplete }), 'maintain');
       };
+      const ago = (ms: number) => sim.clock.now() - ms;
 
       // Trashed in the Drive UI: untrashed.
       const first = blobFile(sim, sha);
@@ -155,35 +252,77 @@ describe('blobs: asset scan, canCollect, self-heal and remote GC (§9)', () => {
       expect(blobProblems(sim, [sha])).toEqual([]);
       expect(blobFile(sim, sha)?.id).not.toBe(first?.id);
 
-      // Unreferenced for 89 days: kept. For 91 days: trashed, but only when GC is allowed.
+      // A registry entry of a notebook that is not purged keeps the blob live, even one marked
+      // unreferenced 91 days ago: B2 deletes the entry after its 30 days, and the remote clock
+      // starts only then.
       await a.edit(notebookDocId(notebookId), (doc, services) => {
-        notebookOf(doc, services.model).markUnref(sha, sim.clock.now() - 89 * DAY);
+        notebookOf(doc, services.model).markUnref(sha, ago(91 * DAY));
       });
       await maintain(true);
-      expect(blobProblems(sim, [sha])).toEqual([]);
-      await a.edit(notebookDocId(notebookId), (doc, services) => {
-        const notebook = notebookOf(doc, services.model);
-        notebook.clearUnref(sha);
-        notebook.markUnref(sha, sim.clock.now() - 91 * DAY);
-      });
-      await maintain(false);
-      expect(blobProblems(sim, [sha])).toEqual([]);
-      await maintain(true);
-      expect(blobFile(sim, sha)?.trashed).toBe(true);
-      expect(a.diagnostics.map((d) => d.code)).toContain('sync.blobTrashed');
+      expect(blobFile(sim, sha)?.trashed).toBe(false);
+      expect(await goneRecords(sim, a)).toEqual({});
 
-      // Referenced again (the page is back): untrashed. A purged notebook's blob: trashed.
-      await a.edit(notebookDocId(notebookId), (doc, services) => {
-        notebookOf(doc, services.model).clearUnref(sha);
-      });
+      // In no live registry (its notebook purged): a clock starts only with a complete view, and
+      // nothing is trashed at first sight.
+      const purged = new Set([notebookId]);
+      await maintain(false, purged);
+      expect(await goneRecords(sim, a)).toEqual({});
+      await maintain(true, purged);
+      expect(recordKinds(await goneRecords(sim, a))).toEqual({ [sha]: 'clock' });
+      expect(blobFile(sim, sha)?.trashed).toBe(false);
+
+      // Due (the purge was seen two days ago), but the only copy was uploaded minutes ago: kept.
+      const due = { at: ago(3 * DAY), purgedAt: ago(2 * DAY) };
+      await putGone(sim, a, { [sha]: due });
+      await maintain(true, purged);
+      expect(blobFile(sim, sha)?.trashed).toBe(false);
+      expect(await goneRecords(sim, a)).toEqual({ [sha]: due });
+      // Live again: the record goes.
       await maintain(true);
+      expect(await goneRecords(sim, a)).toEqual({});
+
+      // A copy no registry names, uploaded two days ago.
+      const orphanBytes = imageBytes(4);
+      const orphan = await sha256Hex(orphanBytes);
+      const orphanId = await sim.drive.plant(sim.account.sub, {
+        name: blobName(orphan, IMAGE_MIME),
+        parents: [a.engine().ctx.folders.ids?.blobs ?? ''],
+        mimeType: IMAGE_MIME,
+        appProperties: buildAppProperties({ k: 'blob', sha: orphan }),
+        content: orphanBytes,
+        createdTime: ago(2 * DAY),
+      });
+      const orphanTrashed = () =>
+        sim.drive.files(sim.account.sub).find((file) => file.id === orphanId)?.trashed;
+      // First sight starts the clock and trashes nothing.
+      await maintain(true);
+      expect(recordKinds(await goneRecords(sim, a))).toEqual({ [orphan]: 'clock' });
+      expect(orphanTrashed()).toBe(false);
+      // 59 days in no live registry: kept. Its notebook seen purged 23 hours ago: kept.
+      await putGone(sim, a, { [orphan]: { at: ago(59 * DAY) } });
+      await maintain(true);
+      expect(orphanTrashed()).toBe(false);
+      await putGone(sim, a, { [orphan]: { at: ago(HOUR), purgedAt: ago(23 * HOUR) } });
+      await maintain(true);
+      expect(orphanTrashed()).toBe(false);
+      // Seen purged 25 hours ago: trashed, and the record goes with it.
+      await putGone(sim, a, { [orphan]: { at: ago(HOUR), purgedAt: ago(25 * HOUR) } });
+      await maintain(true);
+      expect(orphanTrashed()).toBe(true);
+      expect(await goneRecords(sim, a)).toEqual({});
+      expect(a.diagnostics.map((d) => d.code)).toContain('sync.blobTrashed');
+      // Untrashed in the Drive UI: a new clock starts. 61 days in no live registry: trashed again.
+      sim.drive.adminTrash(sim.account.sub, orphanId, false);
+      await maintain(true);
+      expect(recordKinds(await goneRecords(sim, a))).toEqual({ [orphan]: 'clock' });
+      expect(orphanTrashed()).toBe(false);
+      await putGone(sim, a, { [orphan]: { at: ago(61 * DAY) } });
+      await maintain(true);
+      expect(orphanTrashed()).toBe(true);
+      // Never deleted: GC only trashes, so the bytes stay recoverable for 30 days. The live blob
+      // was never touched.
+      expect(copiesOf(sim, orphan)).toHaveLength(1);
       expect(blobProblems(sim, [sha])).toEqual([]);
-      await maintain(true, new Set([notebookId]));
-      expect(blobFile(sim, sha)?.trashed).toBe(true);
-      // Never deleted: GC only trashes, so the bytes stay recoverable for 30 days.
-      expect(
-        sim.drive.files(sim.account.sub).filter((f) => f.appProperties.sha === sha),
-      ).toHaveLength(1);
     } finally {
       await sim.dispose();
     }
@@ -330,4 +469,280 @@ describe('blobs: every blobs folder of the active root (B11-fix ruling 4)', () =
       await sim.dispose();
     }
   }, 120_000);
+});
+
+describe('remote blob GC from device-local records (B11-fix ruling 6)', () => {
+  it("a purged notebook's blob is trashed once the device saw the purge 24 h ago (real purgeNotebook)", async () => {
+    const { sim } = await createSimHarness({
+      devices: 2,
+      seed: 9120,
+      prefix: 'b11-gc-purged',
+      autoStart: false,
+    });
+    try {
+      const [a, b] = [sim.device(0), sim.device(1)];
+      await startOneRoot(sim);
+      const gone = await createNotebook(a, 'Purged');
+      const goneSha = await addImage(sim, a, gone.notebookId, gone.pageId, imageBytes(11));
+      const kept = await createNotebook(a, 'Kept');
+      const keptSha = await addImage(sim, a, kept.notebookId, kept.pageId, imageBytes(12));
+      await sim.converge();
+      expect(blobProblems(sim, [goneSha, keptSha])).toEqual([]);
+
+      // 30 hours later a deletes "Purged" forever. Both devices note its blob before their purge
+      // sweeps delete the notebook (a from its blob rows, b from its registry).
+      await sim.advance(30 * HOUR);
+      await trashNotebook(a, gone.notebookId);
+      await purgeNotebook(sim, a, gone.notebookId);
+      await sim.converge();
+      for (const device of [a, b]) {
+        expect(recordKinds(await goneRecords(sim, device))).toEqual({ [goneSha]: 'purged' });
+      }
+
+      // The daily full reconciliation 18 h after the purge keeps the blob, although its copy is two
+      // days old. The pass the GC wake starts 24 h after the purge trashes it, long before the next
+      // daily one.
+      const before = [await lastReconcileAt(sim, a), await lastReconcileAt(sim, b)];
+      await sim.advance(20 * HOUR);
+      await sim.converge();
+      expect(await lastReconcileAt(sim, a)).not.toBe(before[0]);
+      expect(await lastReconcileAt(sim, b)).not.toBe(before[1]);
+      expect(blobFile(sim, goneSha)?.trashed).toBe(false);
+      await sim.advance(6 * HOUR);
+      await sim.converge();
+      expect(blobFile(sim, goneSha)?.trashed).toBe(true);
+      expect([...a.diagnostics, ...b.diagnostics].map((d) => d.code)).toContain('sync.blobTrashed');
+      expect(blobProblems(sim, [keptSha])).toEqual([]);
+      // Trashed, never deleted; and no record is left to act on it again.
+      expect(copiesOf(sim, goneSha)).toHaveLength(1);
+      for (const device of [a, b]) {
+        expect((await goneRecords(sim, device))[goneSha]).toBeUndefined();
+      }
+    } finally {
+      await sim.dispose();
+    }
+  }, 300_000);
+
+  it('a blob B2 dropped from every registry is trashed 60 days later (90 days unreferenced in all)', async () => {
+    const { sim } = await createSimHarness({
+      devices: 2,
+      seed: 9121,
+      prefix: 'b11-gc-unref',
+      autoStart: false,
+    });
+    try {
+      const [a, b] = [sim.device(0), sim.device(1)];
+      await startOneRoot(sim);
+      const nb = await createNotebook(a, 'Pages');
+      const pageId = await addPage(a, nb.notebookId);
+      const sha = await addImage(sim, a, nb.notebookId, pageId, imageBytes(13));
+      await sim.converge();
+      expect(blobProblems(sim, [sha])).toEqual([]);
+
+      // The only page showing the picture is deleted forever: B2 marks the asset unreferenced,
+      // and its registry entry stays live for 30 days.
+      await trashPage(a, nb.notebookId, pageId);
+      await purgePage(sim, a, nb.notebookId, pageId);
+      await localGc(sim, a);
+      await sim.converge();
+      await sim.advance(31 * DAY);
+      await sim.converge();
+      expect(blobProblems(sim, [sha])).toEqual([]);
+      for (const device of [a, b]) {
+        expect((await goneRecords(sim, device))[sha]).toBeUndefined();
+      }
+
+      // B2 then deletes a's bytes and the entry; from then on each device counts 60 more days.
+      expect((await localGc(sim, a)).deletedHashes).toContain(sha);
+      await sim.converge();
+      await sim.advance(59 * DAY);
+      await sim.converge();
+      expect(blobFile(sim, sha)?.trashed).toBe(false);
+      for (const device of [a, b]) {
+        expect(recordKinds(await goneRecords(sim, device))).toEqual({ [sha]: 'clock' });
+      }
+      await sim.advance(4 * DAY);
+      await sim.converge();
+      expect(blobFile(sim, sha)?.trashed).toBe(true);
+      expect(copiesOf(sim, sha)).toHaveLength(1);
+    } finally {
+      await sim.dispose();
+    }
+  }, 300_000);
+
+  it('an upload whose notebook log has not reached Drive yet is not trashed (copies under 24 h)', async () => {
+    const { sim } = await createSimHarness({
+      devices: 2,
+      seed: 9122,
+      prefix: 'b11-gc-in-flight',
+      autoStart: false,
+    });
+    try {
+      const [a, b] = [sim.device(0), sim.device(1)];
+      b.online.setOnline(false);
+      sim.start();
+      await sim.sync(0);
+      const first = await createNotebook(a, 'Purged');
+      const sha = await addImage(sim, a, first.notebookId, first.pageId, imageBytes(14));
+      await sim.sync(0);
+      await trashNotebook(a, first.notebookId);
+      await purgeNotebook(sim, a, first.notebookId);
+      await sim.sync(0);
+      expect(recordKinds(await goneRecords(sim, a))).toEqual({ [sha]: 'purged' });
+      const oldCopy = blobFile(sim, sha);
+      expect(oldCopy).toBeDefined();
+
+      // A day later, with a away, the old copy is gone for good, and b (new here) puts the same
+      // picture into a new notebook: b uploads the bytes, but none of its doc logs gets through.
+      a.online.setOnline(false);
+      await sim.advance(25 * HOUR);
+      sim.drive.adminDelete(sim.account.sub, oldCopy?.id ?? '');
+      b.online.setOnline(true);
+      await sim.sync(1);
+      const deviceB = b.services().deviceId;
+      sim.drive.injectFault({
+        route: ['createMultipart', 'createResumable'],
+        match: (info) =>
+          info.appProperties?.dev === deviceB &&
+          (info.appProperties.k === 'log' || info.appProperties.k === 'snap'),
+        fault: 'networkBefore',
+        times: Number.POSITIVE_INFINITY,
+      });
+      const again = await createNotebook(b, 'Again');
+      expect(await addImage(sim, b, again.notebookId, again.pageId, imageBytes(14))).toBe(sha);
+      await sim.sync(1);
+      const fresh = blobFile(sim, sha);
+      expect(fresh?.id).not.toBe(oldCopy?.id);
+      expect(fresh?.trashed).toBe(false);
+      expect(
+        sim.drive
+          .files(sim.account.sub)
+          .filter((file) => file.appProperties.doc === notebookDocId(again.notebookId)),
+      ).toEqual([]);
+
+      // a is back: its record is due and its view complete (b's logs are not on Drive), but the
+      // only copy is minutes old, so a keeps it.
+      const before = await lastReconcileAt(sim, a);
+      a.online.setOnline(true);
+      await sim.sync(0);
+      expect(await lastReconcileAt(sim, a)).not.toBe(before);
+      expect(blobFile(sim, sha)?.trashed).toBe(false);
+      expect((await goneRecords(sim, a))[sha]).toBeDefined();
+
+      // Once b's logs arrive the blob is live again, and a drops its record at its next full
+      // reconciliation.
+      await sim.converge();
+      await sim.advance(RECONCILE_INTERVAL_MS + HOUR);
+      await sim.converge();
+      expect(blobProblems(sim, [sha])).toEqual([]);
+      expect((await goneRecords(sim, a))[sha]).toBeUndefined();
+    } finally {
+      await sim.dispose();
+    }
+  }, 300_000);
+
+  it('a device with a quarantined page file trashes nothing until it applies the file', async () => {
+    const { sim } = await createSimHarness({
+      devices: 2,
+      seed: 9123,
+      prefix: 'b11-gc-quarantine',
+      autoStart: false,
+    });
+    try {
+      const [a, b] = [sim.device(0), sim.device(1)];
+      await startOneRoot(sim);
+      const gone = await createNotebook(a, 'Purged');
+      const sha = await addImage(sim, a, gone.notebookId, gone.pageId, imageBytes(15));
+      const other = await createNotebook(a, 'Other');
+      await sim.converge();
+      const pageDoc = pageDocId(other.pageId);
+      const pageFiles = () =>
+        sim.drive
+          .files(sim.account.sub)
+          .filter((file) => file.appProperties.doc === pageDoc)
+          .map((file) => file.id);
+      const earlier = new Set(pageFiles());
+
+      // With b away, a writes on the other notebook's page and deletes "Purged" forever, then goes
+      // away too. Every read of the new page file is corrupt for b, which quarantines it.
+      b.online.setOnline(false);
+      await addStroke(a, other.pageId, 'late-stroke');
+      await trashNotebook(a, gone.notebookId);
+      await purgeNotebook(sim, a, gone.notebookId);
+      await sim.sync(0);
+      a.online.setOnline(false);
+      const late = pageFiles().filter((id) => !earlier.has(id));
+      expect(late).not.toEqual([]);
+      for (const fileId of late) {
+        sim.drive.injectFault({
+          route: 'getMedia',
+          fileId,
+          fault: 'alter',
+          times: Number.POSITIVE_INFINITY,
+        });
+      }
+      b.online.setOnline(true);
+      await sim.sync(1);
+      expect(b.diagnostics.map((d) => d.code)).toContain('sync.quarantined');
+      expect(recordKinds(await goneRecords(sim, b))).toEqual({ [sha]: 'purged' });
+
+      // Two months on b still cannot read the file: its view is not complete, nothing is trashed.
+      await sim.advance(61 * DAY);
+      expect(blobFile(sim, sha)?.trashed).toBe(false);
+
+      // Once the file reads cleanly b applies it at its next full reconciliation and trashes the
+      // blob.
+      sim.drive.clearFaults();
+      await sim.advance(QUARANTINE_RETRY_MS + RECONCILE_INTERVAL_MS + HOUR);
+      expect(blobFile(sim, sha)?.trashed).toBe(true);
+    } finally {
+      await sim.dispose();
+    }
+  }, 300_000);
+
+  it('a new device whose library lists a notebook it does not hold starts no clock and trashes nothing', async () => {
+    const { sim } = await createSimHarness({
+      devices: 2,
+      seed: 9124,
+      prefix: 'b11-gc-first-pull',
+      autoStart: false,
+    });
+    try {
+      const [a, b] = [sim.device(0), sim.device(1)];
+      b.online.setOnline(false);
+      sim.start();
+      await sim.sync(0);
+      // a's library lists the notebook and its picture reaches Drive, but the notebook's own doc
+      // does not, and a is gone before it retries.
+      const nb = await createNotebook(a, 'Unsent');
+      const nbDoc = notebookDocId(nb.notebookId);
+      sim.drive.injectFault({
+        route: ['createMultipart', 'createResumable'],
+        match: (info) => info.appProperties?.doc === nbDoc,
+        fault: 'networkBefore',
+        times: Number.POSITIVE_INFINITY,
+      });
+      const sha = await addImage(sim, a, nb.notebookId, nb.pageId, imageBytes(16));
+      await sim.sync(0);
+      a.online.setOnline(false);
+      expect(blobFile(sim, sha)?.trashed).toBe(false);
+      const docs = new Set(sim.drive.files(sim.account.sub).map((file) => file.appProperties.doc));
+      expect(docs.has('lib')).toBe(true);
+      expect(docs.has(nbDoc)).toBe(false);
+
+      // b joins and pulls the library. It lists a notebook b does not hold, so b's view is not
+      // complete, and the picture (in no registry b can see) gets no clock.
+      b.online.setOnline(true);
+      await sim.sync(1);
+      await sim.advance(61 * DAY);
+      expect(blobFile(sim, sha)?.trashed).toBe(false);
+      expect(await goneRecords(sim, b)).toEqual({});
+
+      // a comes back and finishes its upload: nothing was lost.
+      await sim.converge();
+      expect(blobProblems(sim, [sha])).toEqual([]);
+    } finally {
+      await sim.dispose();
+    }
+  }, 300_000);
 });

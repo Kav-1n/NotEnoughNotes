@@ -10,6 +10,9 @@ import { README_NAME, README_TEXT } from '../format/readme';
 import { readBinding } from './binding';
 import { type ActiveDirs, type Ctx, ensureIdPool, sortDocIds, takeId } from './context';
 import {
+  BLOB_GC_WAKE_KEY,
+  BLOB_GONE_KEY,
+  BLOB_PURGE_SEEN_KEY,
   EMPTY_FOLDERS,
   encodeProblem,
   type FolderIds,
@@ -377,8 +380,9 @@ export interface ResetOptions {
 /**
  * Forgets everything known about the old root in one transaction (local data is never touched):
  * `applied`, `syncedSV`, pending uploads and quarantine/unsupported entries are cleared, blob rows
- * fall back to `local`/`remote`, void-marker records are dropped, and every doc with local state
- * is queued for a `forceApply` snapshot (`folders.reseed`) so the new root receives all of it (§10).
+ * fall back to `local`/`remote`, void-marker and remote blob GC records are dropped, and every doc
+ * with local state is queued for a `forceApply` snapshot (`folders.reseed`) so the new root receives
+ * all of it (§10).
  */
 export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<void> {
   const { store, blobStore } = ctx.deps;
@@ -454,6 +458,10 @@ export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<v
       await metaDelete(t, 'sync.pageToken');
       // Void-marker records (ruling 1) name the old root's files; the reseed re-uploads every doc.
       await metaDelete(t, VOID_HANDLED_KEY);
+      // Remote blob GC records (ruling 6) start over: every clock restarts, never runs ahead.
+      await metaDelete(t, BLOB_GONE_KEY);
+      await metaDelete(t, BLOB_PURGE_SEEN_KEY);
+      await metaDelete(t, BLOB_GC_WAKE_KEY);
       if (options.adopt !== undefined) {
         await metaDelete(t, 'sync.idPool');
         await metaPut(t, 'sync.binding', { sub: options.adopt.sub, email: options.adopt.email });
