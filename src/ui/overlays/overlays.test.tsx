@@ -107,6 +107,124 @@ describe('src/ui/overlays — OverlayHost, focus return, Escape & closeTopOverla
     expect(dialog.getAttribute('data-sheet-detent')).toBe('medium');
   });
 
+  it('computePopoverPosition pins bottom edge when flipping above, supplies --popover-space in both directions, and handles short windows', () => {
+    const spaceOf = (style: Record<string, unknown>) => style['--popover-space'];
+
+    // No anchor: sets no --popover-space and no inline maxBlockSize
+    const noAnchorPos = computePopoverPosition(null, 'right', 1180, 820, 320);
+    expect(noAnchorPos.maxBlockSize).toBeUndefined();
+    expect(spaceOf(noAnchorPos as Record<string, unknown>)).toBeUndefined();
+
+    // Opens below: pinned to anchor.bottom + 8, --popover-space capped at bottomSafe (24)
+    const belowAnchor = { left: 400, top: 100, right: 444, bottom: 144, width: 44, height: 44 };
+    const belowPos = computePopoverPosition(belowAnchor, 'right', 1180, 820, 320);
+    expect(belowPos.insetBlockStart).toBe('152px');
+    expect(belowPos.insetBlockEnd).toBeUndefined();
+    expect(belowPos.maxBlockSize).toBeUndefined();
+    expect(spaceOf(belowPos as Record<string, unknown>)).toBe(`${String(820 - 24 - 152)}px`);
+
+    // Opens above (flipped): pinned to vh - anchor.top + 8, --popover-space capped at minTop (48)
+    const aboveAnchor = { left: 400, top: 620, right: 444, bottom: 664, width: 44, height: 44 };
+    const abovePos = computePopoverPosition(aboveAnchor, 'right', 1180, 820, 320);
+    expect(abovePos.insetBlockStart).toBeUndefined();
+    expect(abovePos.insetBlockEnd).toBe(`${String(820 - 620 + 8)}px`);
+    expect(abovePos.maxBlockSize).toBeUndefined();
+    expect(spaceOf(abovePos as Record<string, unknown>)).toBe(`${String(620 - 8 - 48)}px`);
+
+    // Short window (vh = 300), anchor low (top 210): more room above -> flips above with 154px space
+    const shortLowAnchor = { left: 400, top: 210, right: 444, bottom: 254, width: 44, height: 44 };
+    const shortLowPos = computePopoverPosition(shortLowAnchor, 'right', 1180, 300, 320);
+    expect(shortLowPos.insetBlockStart).toBeUndefined();
+    expect(shortLowPos.insetBlockEnd).toBe(`${String(300 - 210 + 8)}px`);
+    expect(shortLowPos.maxBlockSize).toBeUndefined();
+    expect(spaceOf(shortLowPos as Record<string, unknown>)).toBe(`${String(210 - 8 - 48)}px`);
+
+    // Short window (vh = 300), anchor high (top 60): more room below -> stays below with 164px space
+    const shortHighAnchor = { left: 400, top: 60, right: 444, bottom: 104, width: 44, height: 44 };
+    const shortHighPos = computePopoverPosition(shortHighAnchor, 'right', 1180, 300, 320);
+    expect(shortHighPos.insetBlockStart).toBe('112px');
+    expect(shortHighPos.insetBlockEnd).toBeUndefined();
+    expect(shortHighPos.maxBlockSize).toBeUndefined();
+    expect(spaceOf(shortHighPos as Record<string, unknown>)).toBe('164px');
+  });
+
+  it('Popover backdrop and Sheet scrim preventDefault on mousedown and return focus to trigger', () => {
+    function Harness({ mode }: { readonly mode: 'popover' | 'sheet' }) {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <OverlayHost />
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(true);
+            }}
+          >
+            Trigger {mode}
+          </button>
+          {mode === 'popover' ? (
+            <Popover
+              open={open}
+              onClose={() => {
+                setOpen(false);
+              }}
+              title="Pop"
+              compact={false}
+            >
+              <button type="button">Inside pop</button>
+            </Popover>
+          ) : (
+            <Sheet
+              open={open}
+              onClose={() => {
+                setOpen(false);
+              }}
+              title="Sht"
+              compact
+              detent="medium"
+            >
+              <button type="button">Inside sheet</button>
+            </Sheet>
+          )}
+        </>
+      );
+    }
+
+    // 1. Popover backdrop mousedown
+    const popView = render(<Harness mode="popover" />);
+    const popTrigger = screen.getByRole('button', { name: 'Trigger popover' });
+    popTrigger.focus();
+    fireEvent.click(popTrigger);
+    const popDialog = screen.getByRole('dialog', { name: 'Pop' });
+    const backdrop = popDialog.previousElementSibling;
+    expect(backdrop).not.toBeNull();
+    const popEv = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    act(() => {
+      backdrop?.dispatchEvent(popEv);
+    });
+    expect(popEv.defaultPrevented).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Pop' })).toBeNull();
+    expect(document.activeElement).toBe(popTrigger);
+    popView.unmount();
+
+    // 2. Sheet scrim mousedown
+    const sheetView = render(<Harness mode="sheet" />);
+    const sheetTrigger = screen.getByRole('button', { name: 'Trigger sheet' });
+    sheetTrigger.focus();
+    fireEvent.click(sheetTrigger);
+    const sheetDialog = screen.getByRole('dialog', { name: 'Sht' });
+    const scrim = sheetDialog.parentElement;
+    expect(scrim).not.toBeNull();
+    const sheetEv = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    act(() => {
+      scrim?.dispatchEvent(sheetEv);
+    });
+    expect(sheetEv.defaultPrevented).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Sht' })).toBeNull();
+    expect(document.activeElement).toBe(sheetTrigger);
+    sheetView.unmount();
+  });
+
   it('ContextMenu uses roving focus (single tab stop in menu), renders bottomSlot outside role="menu" inside a named group, and invokes selection (F4)', () => {
     const onCut = vi.fn();
     const onDelete = vi.fn();

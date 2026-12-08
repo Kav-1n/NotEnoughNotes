@@ -248,3 +248,52 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   feature-complete PWA around 2026-12-09 evening (Dec 10 at risk).
 - Next: B4 and B9b start now; B12 when Stage B's rulings 5–14 head is ready; reviews of B3 (running), B3s, B1p, B11 and
   B5 as their CIs pass.
+
+## CP-8 — 2026-12-08 (B9-fix3 merged; owner picks for the UI direction and the tldraw features; wave 3a in review)
+
+- **B9:** B9-fix2 (gemini-4-neon, `d996dd0`, `66a293d`: axe waits for running transitions) → re-check 2 by
+  claude-opus-5-5 FIX NEEDED (`c39608b`; N5 major: ruling 1's inline `maxBlockSize` dropped the 60vh popover cap, so
+  B3's Pen options grew from 492 to 720 pt) → `reviews/B9-fix3.md` (`--popover-space` beside the CSS 60vh cap, the
+  flip rule, stronger tests; a B3 cross-check replaces the combined CI) → fixer `673787e`, full CI ticket 66 9/9 (276
+  E2E passed, 6 skipped) → re-check 3 PASS (`d7f900a`, nits N11 and N12) → merged `d063374` (its non-docs tree equals
+  `673787e`, so no new CI). Theme switches must not animate colours: B13 §3 item 1 amended with a named U1 exception.
+  New KNOWN_ISSUES: N11 and N12 (Q3), `SegmentedControl` hover and `OverlayHost` focus return (Q2), menu glass (D4).
+- **Stage B (B1b-fix):** rulings 5–15 built (`5d57a34`; ticket 60 green apart from the `b2w-boot:451` WebKit flake) →
+  re-check by gemini-4-carbon FIX NEEDED at `96bfede` (SB-1 major: a stale localStorage stash recovered after a
+  finished purge resurrects the purged document; SB-2 minor: `claimTool` omits `host.ownerAt`) → Stage B2 rulings
+  16–17 (`f51d0d0`: pre-purge stash ops are dropped; ADR-0003 invariant 11 amended) → fixing (claude-opus-5-5).
+- **B3:** review FIX NEEDED → `reviews/B3-fix.md` (`b1ce956`) → fixer gemini-4-neon `def66bb` (merged `9d186bd`);
+  full CI ticket 68: stages 1–6 pass (899 unit tests), E2E 317/320 (the 3 failures are outside B3: WebKit
+  `editor-core:7` twice, a Stage B bug, and one Chromium `shell` axe contrast check), stages 8–9 pass → re-check by
+  claude-opus-5-5 running.
+- **B3s:** full CI on `69422c6` 9/9 → review by gemini-4-carbon FIX NEEDED (2 blockers, 7 major) →
+  `reviews/B3s-fix.md` (`da0f2d9`: Move to page through a `PagesApi.hold` seam, Escape aborts claims, read-only selects
+  only through ⌘A, nudge groups, new id `selection.moveHere`) → split in two (`4da0145`): engine half claude-sonnet-5-5
+  (`1dc0145`), app half claude-opus-5-5 (port 5902, building).
+- **B9b:** fix round `482ad6f` (full CI ticket 65 9/9) → re-check by claude-sonnet-5-5 PASS (`49fb505`, 3 nits) →
+  final round (2 nits, combined full CI) after this merge.
+- **B1p** (claude-opus-5-5): the pencil (tool 5: width from pressure and tilt, paper grain fixed to the page) and the
+  tape (tool 6), `aa7d261`; CI 1 failed stage 5 (the grain was built inside `strokeSpine`; fixed `3003661`,
+  `142270c`), CI 2 9/9 → review by gemini-4-carbon FIX NEEDED (`e8a1f37`; 1 major: the grain loop hangs on valid codec
+  strokes with huge f32 widths) → fix round.
+- **B11** (claude-opus-5-5): the headless Drive sync core (`src/sync`: client, NEN1, push, pull, reconcile,
+  compaction, blobs, purge, leadership; `FakeDrive`; a multi-device simulator; 168 tests, 93.5 % lines), `2e01742`;
+  full CI ticket 71 9/9 on `20ffa82` → review by gemini-4-carbon running. Open: six ADR amendment proposals; an
+  offline device pushes before it sees a purge marker (D8 case 3c); an orphan re-link can replace a library entry not
+  yet on Drive.
+- **B11w** (claude-opus-5-5, port 5878, child of B11 `20ffa82`) launched 03:55 UTC, the SP1a check page first
+  (`62560c5`): Kavin's laptop bot runs the live sign-in check overnight in his signed-in Chrome (owner, 03:46 UTC).
+- **B12** (claude-opus-5-5, port 5883) launched from the integration branch plus Stage B `9ba9fa8` (`d3a6df6`).
+- **Specs:** wave 4 Q1, Q3, S1 (`a4ff4e5`) and Q2, V1, H1 (`bbfc6f4`), wave 3c B3e (`375d3aa`), ruled `9bc62da`
+  (ADR-0003 `lib.elements`, ADR-0006 wave-3c ids); launch-timing amendments for B6, B8 and B11w (`bef8885`); review
+  templates RT4a and RT4b (`700083d`, `d6bf295`; ruled `84d4a63`); B14p (`f1188d7`).
+- **Owner picks:** UI direction 3 (Tldraw Ink) with lavender (D4 on `Kav-1n/ui-directions`, `f991e42`, never merged),
+  applied after feature-complete as D4a–D4d. R7 (`82857c2`): laser pointer and presentation mode before Dec 9 (B14p;
+  PRD APP-4 to P1; ADR-0006 §5 and ADR-0002 §8 amended), then selection export, tool lock and Option-drag duplicate,
+  alignment guides, ink-native arrows and shape fill with dashed strokes after feature-complete.
+- **CI:** Vitest test and hook timeouts are 20 s under the queue (`d6c083e`); `ci-slot.sh` runs a lint pre-flight
+  before a full CI joins the queue (`3b96b0e`); node Vitest files are isolated (`9d186bd`: an `engine.test.ts`
+  `vi.mock` leaked across files under `isolate: false`).
+- **Next:** Stage B2 re-check and merge; B3, B1p and B11 merges after their reviews; B14p after B3 and Stage B; B5
+  (ticket 72 running) and B4 (ticket 73) reviews. Feature-complete ≈ 2026-12-09 evening, tested PWA ≈ 2026-12-10
+  midday (± 1 day each); the five later picks add about 25–33 h.

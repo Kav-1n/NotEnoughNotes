@@ -70,21 +70,35 @@ export function computePopoverPosition(
     };
   }
 
-  const preferredTop = anchor.bottom + 8;
-  const top =
-    preferredTop + 200 > vh - SIZE_PX.bottomSafeMin
-      ? Math.max(minTop, anchor.top - 8 - Math.min(360, vh * 0.5))
-      : Math.max(minTop, preferredTop);
+  const gap = 8;
+  const bottomSafe = SIZE_PX.bottomSafeMin;
+  const preferredTop = anchor.bottom + gap;
+  const spaceBelow = vh - bottomSafe - preferredTop;
+  const spaceAbove = anchor.top - gap - minTop;
+  const flipAbove = preferredTop + 200 > vh - bottomSafe && spaceAbove > spaceBelow;
 
   // Right-handed users write on the right -> open toward the left (non-writing side);
   // Left-handed users write on the left -> open toward the right (non-writing side).
   const preferredLeft = hand === 'right' ? anchor.right - maxW : anchor.left;
   const clampedLeft = Math.max(edge, Math.min(vw - edge - maxW, preferredLeft));
 
+  if (flipAbove) {
+    const insetBlockEnd = Math.max(bottomSafe, vh - anchor.top + gap);
+    const space = Math.max(0, vh - insetBlockEnd - minTop);
+    return {
+      insetBlockEnd: `${String(Math.round(insetBlockEnd))}px`,
+      insetInlineStart: `${String(Math.round(clampedLeft))}px`,
+      '--popover-space': `${String(Math.round(space))}px`,
+    } as CSSProperties;
+  }
+
+  const top = Math.max(minTop, preferredTop);
+  const space = Math.max(0, vh - bottomSafe - top);
   return {
     insetBlockStart: `${String(Math.round(top))}px`,
     insetInlineStart: `${String(Math.round(clampedLeft))}px`,
-  };
+    '--popover-space': `${String(Math.round(space))}px`,
+  } as CSSProperties;
 }
 
 export function Popover({
@@ -136,7 +150,14 @@ export function Popover({
 
   return (
     <>
-      <div className={styles.popoverBackdrop} aria-hidden="true" onMouseDown={onClose} />
+      <div
+        className={styles.popoverBackdrop}
+        aria-hidden="true"
+        onMouseDown={(ev) => {
+          ev.preventDefault();
+          onClose();
+        }}
+      />
       <div
         ref={containerRef}
         role="dialog"
