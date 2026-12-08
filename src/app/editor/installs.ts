@@ -1,5 +1,7 @@
 import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
 import type { AppServices } from '@/app/services';
+import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
+import { t } from '@/ui/strings'; // B12
 
 export function installEditor(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -15,6 +17,15 @@ export function installEditor(services: AppServices): () => void {
   // region B5
   // endregion B5
   // region B12
+  cleanups.push(
+    services.strokeFilters.register(
+      SCRIBBLE_FILTER_ID,
+      createScribbleFilter({
+        enabled: () => services.prefs.accessor.get('gestures')['scribbleErase.enabled'],
+        label: () => t('editor.scribbleEraseLabel'),
+      }),
+    ),
+  );
   // endregion B12
   // region B3x
   // endregion B3x
