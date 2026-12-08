@@ -3,7 +3,10 @@ export { applyToolbarOrder, TOOL_CLUSTER_SLOTS } from './toolbarOrder';
 export {
   MAX_BAR_PRESETS,
   PRESET_SLOTS,
+  barPresetCapacity,
   buildPresetAriaLabel,
+  buildPresetMoreDetail,
+  buildPresetShortLabel,
   findDuplicatePresetIndex,
   formatPresetWidth,
   presetColorName,

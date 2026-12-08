@@ -183,19 +183,21 @@ export function ToolbarItemButton({
         onKeyDown={handleKeyDown}
         onClick={handleClick}
       >
-        <Icon name={item.icon} size={18} />
-        {item.inkColor ? (
-          <span
-            className={styles.presetInkBar}
-            style={{ backgroundColor: item.inkColor }}
-            aria-hidden="true"
-          />
-        ) : null}
-        {item.widthBadge ? (
-          <span className={styles.presetWidthBadge} aria-hidden="true">
-            {item.widthBadge}
-          </span>
-        ) : null}
+        <span className={styles.presetFace} data-preset-face="true" aria-hidden="true">
+          <Icon name={item.icon} size="sm" />
+          {item.inkColor ? (
+            <span
+              className={styles.presetInkBar}
+              style={{ backgroundColor: item.inkColor }}
+              aria-hidden="true"
+            />
+          ) : null}
+          {item.widthBadge ? (
+            <span className={styles.presetWidthBadge} aria-hidden="true">
+              {item.widthBadge}
+            </span>
+          ) : null}
+        </span>
       </button>
     );
   }

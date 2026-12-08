@@ -364,8 +364,8 @@
 }
 
 .presetAddWell {
-  width: 36px;
-  height: 36px;
+  width: var(--space-10);
+  height: var(--space-10);
   border-radius: var(--radius-full);
   border: 1.5px dashed var(--border-subtle);
   background: transparent;
@@ -380,11 +380,13 @@
     color var(--motion-micro-duration) var(--motion-micro-ease);
 }
 
-.presetAddSlot:hover:not(:disabled, [aria-disabled='true']) .presetAddWell {
-  background: var(--bg-hover);
-  border-color: var(--border-accent);
-  color: var(--icon-primary);
-  transform: scale(1.02);
+@media (hover: hover) {
+  .presetAddSlot:hover:not(:disabled, [aria-disabled='true']) .presetAddWell {
+    background: var(--bg-hover);
+    border-color: var(--border-accent);
+    color: var(--icon-primary);
+    transform: scale(1.02);
+  }
 }
 
 .presetAddSlot:active:not(:disabled, [aria-disabled='true']) .presetAddWell {
@@ -408,7 +410,20 @@
   height: var(--size-touch-min);
   min-width: var(--size-touch-min);
   min-height: var(--size-touch-min);
-  padding: 2px 0 3px;
+  padding: var(--space-0);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.presetFace {
+  width: var(--space-10);
+  height: var(--space-10);
+  padding-block: var(--space-0-5);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-full);
   background: transparent;
@@ -418,8 +433,7 @@
   align-items: center;
   justify-content: center;
   gap: 1px;
-  position: relative;
-  flex-shrink: 0;
+  pointer-events: none;
   transition:
     transform var(--motion-micro-duration) var(--motion-micro-ease),
     background-color var(--motion-micro-duration) var(--motion-micro-ease),
@@ -427,43 +441,50 @@
     color var(--motion-micro-duration) var(--motion-micro-ease);
 }
 
-.presetSlot:hover:not(:disabled, [aria-disabled='true']) {
-  background: var(--bg-hover);
-  transform: scale(1.02);
+@media (hover: hover) {
+  .presetSlot:hover:not(:disabled, [aria-disabled='true']) .presetFace {
+    background: var(--bg-hover);
+    transform: scale(1.02);
+  }
 }
 
-.presetSlot:active:not(:disabled, [aria-disabled='true']) {
+.presetSlot:active:not(:disabled, [aria-disabled='true']) .presetFace {
   background: var(--bg-pressed);
   transform: scale(0.95);
 }
 
-.presetSlotSelected {
+.presetSlotSelected .presetFace {
   background: var(--bg-selected);
+  background-clip: content-box;
+  padding: var(--space-0-5);
   color: var(--icon-accent-active);
   border: 2px solid var(--border-accent);
-  box-shadow: inset 0 0 0 2px var(--bg-selected);
 }
 
 .presetSlot:disabled,
 .presetSlot[aria-disabled='true'] {
-  color: var(--icon-disabled);
-  opacity: 0.48;
   cursor: default;
 }
 
-.presetSlotEnter {
-  animation: presetSlotEnter 140ms var(--motion-micro-ease) both;
+.presetSlot:disabled .presetFace,
+.presetSlot[aria-disabled='true'] .presetFace {
+  color: var(--icon-disabled);
+  opacity: 0.48;
 }
 
-.presetSlotHighlight {
+.presetSlotEnter .presetFace {
+  animation: presetSlotEnter var(--motion-reduced-duration) var(--motion-micro-ease) both;
+}
+
+.presetSlotHighlight .presetFace {
   border-color: var(--border-accent);
   background: var(--bg-selected);
   box-shadow: 0 0 0 2px var(--focus-halo);
-  animation: presetSlotPulse 260ms var(--motion-micro-ease);
+  animation: presetSlotPulse var(--motion-micro-duration) var(--motion-micro-ease);
 }
 
 .presetInkBar {
-  width: 14px;
+  width: var(--space-3);
   height: 3px;
   border-radius: var(--radius-full);
   flex-shrink: 0;
@@ -472,7 +493,7 @@
 
 .presetWidthBadge {
   font-family: var(--font-ui);
-  font-size: 0.625rem;
+  font-size: min(0.625rem, 12px);
   line-height: 1;
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
@@ -490,16 +511,20 @@
   color: var(--text-disabled);
 }
 
-/* Dark glass (#2c273c) is close in luminance to --border-subtle (#322f3f); step up to --glass-rt-border (#4b4561) */
+/* Dark glass (#2c273c) is close in luminance to --border-subtle (#322f3f); step up to --glass-rt-border (#4b4561) for idle slots only */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .presetAddWell,
-  :root:not([data-theme='light']) .presetSlot:not(.presetSlotSelected) {
+  :where(:root:not([data-theme='light']):not([data-contrast='more'])) .presetAddWell,
+  :where(:root:not([data-theme='light']):not([data-contrast='more']))
+    .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
+    .presetFace {
     border-color: var(--glass-rt-border);
   }
 }
 
-:root[data-theme='dark'] .presetAddWell,
-:root[data-theme='dark'] .presetSlot:not(.presetSlotSelected) {
+:where(:root[data-theme='dark']:not([data-contrast='more'])) .presetAddWell,
+:where(:root[data-theme='dark']:not([data-contrast='more']))
+  .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
+  .presetFace {
   border-color: var(--glass-rt-border);
 }
 
@@ -509,7 +534,7 @@
     transition: none;
   }
 
-  .presetSlot,
+  .presetFace,
   .presetAddWell {
     transition:
       background-color var(--motion-reduced-duration) var(--motion-reduced-ease),
@@ -517,15 +542,15 @@
       color var(--motion-reduced-duration) var(--motion-reduced-ease);
   }
 
-  .presetSlot:hover:not(:disabled, [aria-disabled='true']),
-  .presetSlot:active:not(:disabled, [aria-disabled='true']),
+  .presetSlot:hover:not(:disabled, [aria-disabled='true']) .presetFace,
+  .presetSlot:active:not(:disabled, [aria-disabled='true']) .presetFace,
   .presetAddSlot:hover:not(:disabled, [aria-disabled='true']) .presetAddWell,
   .presetAddSlot:active:not(:disabled, [aria-disabled='true']) .presetAddWell {
     transform: none;
   }
 
-  .presetSlotEnter,
-  .presetSlotHighlight {
+  .presetSlotEnter .presetFace,
+  .presetSlotHighlight .presetFace {
     animation: none;
   }
 }
@@ -573,12 +598,18 @@
     padding: 1px;
   }
 
-  .presetSlot,
-  .presetSlotSelected {
+  .presetSlot .presetFace {
     border: 2px solid var(--glass-hc-border);
   }
 
-  .presetAddWell {
+  .presetSlotSelected .presetFace {
+    border: 3px solid var(--border-accent);
+    padding: var(--space-0-5);
+    background: var(--bg-selected);
+    background-clip: content-box;
+  }
+
+  .presetAddSlot .presetAddWell {
     border: 2px dashed var(--glass-hc-border);
   }
 }
@@ -601,12 +632,18 @@
   padding: 1px;
 }
 
-:root[data-contrast='more'] .presetSlot,
-:root[data-contrast='more'] .presetSlotSelected {
+:root[data-contrast='more'] .presetSlot .presetFace {
   border: 2px solid var(--glass-hc-border);
 }
 
-:root[data-contrast='more'] .presetAddWell {
+:root[data-contrast='more'] .presetSlotSelected .presetFace {
+  border: 3px solid var(--border-accent);
+  padding: var(--space-0-5);
+  background: var(--bg-selected);
+  background-clip: content-box;
+}
+
+:root[data-contrast='more'] .presetAddSlot .presetAddWell {
   border: 2px dashed var(--glass-hc-border);
 }
 

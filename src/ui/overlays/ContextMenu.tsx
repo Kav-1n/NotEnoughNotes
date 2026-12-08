@@ -15,6 +15,12 @@ import styles from './Overlays.module.css';
 export interface ContextMenuItem {
   readonly id: string;
   readonly label: string;
+  /** Optional accessible name overriding visible text (e.g. concise More preset rows). */
+  readonly ariaLabel?: string | undefined;
+  /** Optional short secondary text rendered after the label (`text.secondary`, tabular figures). */
+  readonly detail?: string | undefined;
+  /** Optional decorative CSS colour drawn as a 12×3 ink bar under the row's icon. */
+  readonly swatch?: string | undefined;
   readonly icon?: IconName | undefined;
   readonly shortcut?: string | undefined;
   readonly active?: boolean | undefined;
@@ -40,6 +46,8 @@ export interface ContextMenuProps {
   /** Accessible name for the sibling `role="group"` wrapping `bottomSlot` outside `role="menu"` (F4). */
   readonly bottomSlotLabel?: string | undefined;
   readonly inline?: boolean | undefined;
+  /** When true with `inline`, fills the parent container width instead of the 256 pt popover cap. */
+  readonly fillWidth?: boolean | undefined;
   readonly className?: string | undefined;
 }
 
@@ -53,6 +61,7 @@ export function ContextMenu({
   bottomSlot,
   bottomSlotLabel,
   inline = false,
+  fillWidth = false,
   className,
 }: ContextMenuProps): JSX.Element | null {
   const id = useId();
@@ -123,7 +132,9 @@ export function ContextMenu({
       ref={containerRef}
       role={inline ? undefined : 'region'}
       aria-label={inline ? undefined : label}
-      className={[styles.menu, className ?? ''].filter(Boolean).join(' ')}
+      className={[styles.menu, inline && fillWidth ? styles.menuFillWidth : '', className ?? '']
+        .filter(Boolean)
+        .join(' ')}
     >
       {header ? <div className={styles.menuHeader}>{header}</div> : null}
       {topSlot}
@@ -151,6 +162,7 @@ export function ContextMenu({
                     key={item.id}
                     type="button"
                     role="menuitem"
+                    aria-label={item.ariaLabel}
                     tabIndex={itemPos === clampedActive ? 0 : -1}
                     disabled={item.disabled}
                     onFocus={() => {
@@ -170,12 +182,45 @@ export function ContextMenu({
                     }}
                   >
                     <span className={styles.menuItemLead}>
-                      {item.icon ? <Icon name={item.icon} size="sm" /> : null}
-                      <span>{item.label}</span>
+                      {item.icon ? (
+                        item.swatch ? (
+                          <span className={styles.menuItemIconWrap} aria-hidden="true">
+                            <Icon name={item.icon} size="sm" />
+                            <span
+                              className={styles.menuItemSwatch}
+                              style={{ backgroundColor: item.swatch }}
+                            />
+                          </span>
+                        ) : (
+                          <Icon name={item.icon} size="sm" />
+                        )
+                      ) : null}
+                      <span
+                        className={
+                          item.detail !== undefined || (inline && fillWidth)
+                            ? styles.menuItemLabelTruncate
+                            : undefined
+                        }
+                      >
+                        {item.label}
+                      </span>
                     </span>
-                    {item.shortcut ? (
-                      <span className={styles.menuShortcut} aria-hidden="true">
-                        {item.shortcut}
+                    {item.detail || item.shortcut ? (
+                      <span className={styles.menuItemTrail}>
+                        {item.detail ? (
+                          <span
+                            className={styles.menuItemDetail}
+                            data-detail={item.detail}
+                            aria-hidden={item.ariaLabel !== undefined ? 'true' : undefined}
+                          >
+                            {item.ariaLabel === undefined ? item.detail : null}
+                          </span>
+                        ) : null}
+                        {item.shortcut ? (
+                          <span className={styles.menuShortcut} aria-hidden="true">
+                            {item.shortcut}
+                          </span>
+                        ) : null}
                       </span>
                     ) : null}
                   </button>

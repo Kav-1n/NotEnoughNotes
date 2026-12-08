@@ -7,7 +7,7 @@
  *   `HitTestApi`, and renders ToolOptionsPopover, DockPopover, Preset ContextMenu & Dialogs.
  * - `RadialOverlay` (`b3.radial`): registers `palette.radial` and renders `RadialQuickMenu`.
  */
-import { useEffect, useReducer, useState, type JSX } from 'react';
+import { useEffect, useReducer, useRef, useState, type JSX } from 'react';
 import {
   DEFAULT_RADIAL_SLOTS,
   getToolsRuntime,
@@ -18,11 +18,12 @@ import {
 import type { Engine } from '@/engine';
 import { useViewportSize, type WidthClass } from '@/app/layout';
 import { useServices } from '@/app/services';
+import { showToast } from '@/app/status';
 import { useAnnounce } from '@/ui/a11y';
 import { ContextMenu, Dialog, type AnchorRect, type WritingHand } from '@/ui/overlays';
 import { Button, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
-import { findDuplicatePresetIndex } from '../presets';
+import { barPresetCapacity, findDuplicatePresetIndex } from '../presets';
 import { toolsUiStore, useToolsUiStore } from '../store';
 import { DockPopover, type PuckCornerSetting } from './DockPopover';
 import { RadialQuickMenu } from './RadialQuickMenu';
@@ -53,9 +54,72 @@ function pointToAnchor(
   };
 }
 
+function focusAfterPresetSave(newOneBasedIndex: number): void {
+  const applyFocus = (): void => {
+    const newSlot = document.querySelector<HTMLElement>(
+      `[role="toolbar"] [data-item-id="preset${String(newOneBasedIndex)}"][data-preset-kind="filled"]`,
+    );
+    if (newSlot && !newSlot.hasAttribute('disabled')) {
+      newSlot.focus();
+      return;
+    }
+    const roving = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[role="toolbar"] [data-roving-item]:not([disabled]):not([aria-disabled="true"])',
+      ),
+    );
+    const prevPreset =
+      newOneBasedIndex > 1
+        ? document.querySelector<HTMLElement>(
+            `[role="toolbar"] [data-item-id="preset${String(newOneBasedIndex - 1)}"]`,
+          )
+        : null;
+    if (prevPreset && !prevPreset.hasAttribute('disabled')) {
+      prevPreset.focus();
+      return;
+    }
+    const penBtn = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
+    (penBtn ?? roving[0])?.focus();
+  };
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(applyFocus);
+  } else {
+    applyFocus();
+  }
+}
+
+function focusAfterPresetRemove(removedSlotIndex: number): void {
+  const applyFocus = (): void => {
+    const replacement = document.querySelector<HTMLElement>(
+      `[role="toolbar"] [data-item-id="preset${String(removedSlotIndex + 1)}"][data-preset-kind="filled"]`,
+    );
+    if (replacement && !replacement.hasAttribute('disabled')) {
+      replacement.focus();
+      return;
+    }
+    const addSlot = document.querySelector<HTMLElement>(
+      '[role="toolbar"] [data-preset-kind="add"]:not([disabled])',
+    );
+    if (addSlot) {
+      addSlot.focus();
+      return;
+    }
+    const penBtn = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
+    penBtn?.focus();
+  };
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(applyFocus);
+  } else {
+    applyFocus();
+  }
+}
+
 export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps): JSX.Element {
   const services = useServices();
   const announce = useAnnounce();
+  const viewport = useViewportSize();
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
   const [, refresh] = useReducer((v: number) => v + 1, 0);
   const popover = useToolsUiStore((s) => s.popover);
   const presetMenu = useToolsUiStore((s) => s.presetMenu);
@@ -143,24 +207,12 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
         title: t('toolOptions.presetAdd'),
         icon: 'plus',
         enabled: () => !engine.getSnapshot('status').readOnly,
-        run: () => {
-          if (engine.getSnapshot('status').readOnly) return;
-          const curSnapshot = engine.getSnapshot('toolSettings');
-          const active = engine.getSnapshot('tool').activeId ?? 'ballpoint';
-          const val = buildPresetValueFromCurrent(curSnapshot, active);
-          const existingPresets = curSnapshot.presets ?? [];
-          const dupIdx = findDuplicatePresetIndex(existingPresets, val);
-          if (dupIdx !== -1) {
-            const dup = existingPresets[dupIdx];
-            if (dup) toolsUiStore.flashPresetFeedback(dup.id, 'highlight');
-            announce(t('toolOptions.presetDuplicateAnnounce', { n: dupIdx + 1 }));
-            return;
-          }
-          const newId = services.ids.newId();
-          const nextNum = existingPresets.length + 1;
-          services.prefs.accessor.setPreset(newId, val);
-          toolsUiStore.flashPresetFeedback(newId, 'enter');
-          announce(t('toolOptions.presetSavedAnnounce', { n: nextNum }));
+        run: (ctx) => {
+          const fromBar =
+            ctx.source === 'toolbar' &&
+            typeof document !== 'undefined' &&
+            document.activeElement?.closest('[role="toolbar"]') !== null;
+          saveCurrentPresetRef.current(fromBar);
         },
       }),
     ];
@@ -169,7 +221,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
       runtime?.setClearPageConfirm(null);
       for (const cleanup of cleanups.reverse()) cleanup();
     };
-  }, [announce, engine, services]);
+  }, [engine, services]);
 
   // Flush debounced tools.state on pagehide and visibilitychange to hidden (B3-fix nit 17).
   useEffect(() => {
@@ -247,24 +299,56 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
     });
   };
 
-  const handleSavePreset = (): void => {
+  const saveCurrentPreset = (fromBar: boolean): void => {
     if (engine.getSnapshot('status').readOnly) return;
     const curSnapshot = engine.getSnapshot('toolSettings');
     const active = engine.getSnapshot('tool').activeId ?? 'ballpoint';
     const val = buildPresetValueFromCurrent(curSnapshot, active);
     const existingPresets = curSnapshot.presets ?? [];
+    const dock = parseToolbarPrefs(services.prefs.accessor.get('toolbar')).dock;
+    const vw =
+      typeof window !== 'undefined' && window.innerWidth > 0
+        ? window.innerWidth
+        : viewportRef.current.width;
+    const vh =
+      typeof window !== 'undefined' && window.innerHeight > 0
+        ? window.innerHeight
+        : viewportRef.current.height;
+    const capacity = barPresetCapacity(vw, vh, dock);
+
     const dupIdx = findDuplicatePresetIndex(existingPresets, val);
     if (dupIdx !== -1) {
       const dup = existingPresets[dupIdx];
-      if (dup) toolsUiStore.flashPresetFeedback(dup.id, 'highlight');
-      announce(t('toolOptions.presetDuplicateAnnounce', { n: dupIdx + 1 }));
+      const n = dupIdx + 1;
+      if (dupIdx < capacity) {
+        if (dup) toolsUiStore.flashPresetFeedback(dup.id, 'highlight');
+        announce(t('toolOptions.presetDuplicateAnnounce', { n }));
+      } else {
+        showToast({ key: 'toolOptions.presetDuplicateAnnounce', params: { n } });
+      }
       return;
     }
+
     const newId = services.ids.newId();
-    const nextNum = existingPresets.length + 1;
+    const newIdx = existingPresets.length;
+    const nextNum = newIdx + 1;
     services.prefs.accessor.setPreset(newId, val);
-    toolsUiStore.flashPresetFeedback(newId, 'enter');
-    announce(t('toolOptions.presetSavedAnnounce', { n: nextNum }));
+    if (newIdx < capacity) {
+      toolsUiStore.flashPresetFeedback(newId, 'enter');
+      announce(t('toolOptions.presetSavedAnnounce', { n: nextNum }));
+    } else {
+      showToast({ key: 'toolOptions.presetSavedAnnounce', params: { n: nextNum } });
+    }
+    if (fromBar) {
+      focusAfterPresetSave(nextNum);
+    }
+  };
+
+  const saveCurrentPresetRef = useRef(saveCurrentPreset);
+  saveCurrentPresetRef.current = saveCurrentPreset;
+
+  const handleSavePreset = (): void => {
+    saveCurrentPreset(false);
   };
 
   const handleReorderPreset = (id: string, newOrder: string): void => {
@@ -432,8 +516,10 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
                   icon: 'trash',
                   danger: true,
                   onSelect: () => {
+                    const removedIdx = presetMenu.slotIndex;
                     handleDeletePreset(presetMenu.presetId);
                     toolsUiStore.closePresetMenu();
+                    focusAfterPresetRemove(removedIdx);
                   },
                 },
               ],

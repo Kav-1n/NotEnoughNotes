@@ -4,11 +4,13 @@
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import '@/ui/strings/registerEditor';
 import { createActionRegistry } from '@/engine/actions';
 import { installTools, type StoredPreset } from '@/engine/tools';
 import type { Engine, ToolId } from '@/engine';
 import { TOOL } from '@/ink';
 import { ServicesProvider } from '@/app/services';
+import { getActiveToast, resetToasts } from '@/app/status';
 import { createTestServices } from '@/test/services';
 import { LiveRegion } from '@/ui/a11y';
 import { OverlayHost } from '@/ui/overlays';
@@ -16,7 +18,10 @@ import { ToolbarCapsule, overflowFor } from '@/ui/toolbar';
 import { toolbarItems } from '../toolbarItems';
 import {
   PRESET_SLOTS,
+  barPresetCapacity,
   buildPresetAriaLabel,
+  buildPresetMoreDetail,
+  buildPresetShortLabel,
   findDuplicatePresetIndex,
   formatPresetWidth,
   presetColorName,
@@ -49,6 +54,7 @@ const WIDTH_FOR_K: Readonly<Record<number, number>> = {
 
 afterEach(() => {
   toolsUiStore.reset();
+  resetToasts();
 });
 
 describe('U2 preset slot model — resolvePresetSlots & overflowFor', () => {
@@ -179,6 +185,29 @@ describe('U2 preset label builder & duplicate detection', () => {
     expect(formatPresetWidth(1.5)).toBe('1.5');
     expect(presetIcon({ tool: TOOL.fountain })).toBe('fountain-pen');
     expect(presetIcon({ tool: TOOL.highlighter })).toBe('highlighter');
+    expect(buildPresetShortLabel(makePreset(1), 1)).toBe('Preset 1');
+    expect(buildPresetShortLabel(makePreset(1, { name: 'Headers' }), 1)).toBe('Headers');
+    expect(buildPresetMoreDetail(makePreset(1, { tool: TOOL.ballpoint, width: 1.5 }))).toBe(
+      'Ballpoint · 1.5',
+    );
+    expect(barPresetCapacity(375, 820, 'top')).toBe(0);
+    expect(barPresetCapacity(661, 820, 'top')).toBe(1);
+    expect(barPresetCapacity(776, 820, 'top')).toBe(2);
+    expect(barPresetCapacity(1000, 820, 'top')).toBe(3);
+    expect(barPresetCapacity(1366, 820, 'top')).toBe(4);
+  });
+
+  it('omits the add slot when preset.saveCurrent is not registered (Nit 11)', () => {
+    const actions = createActionRegistry();
+    actions.register({
+      id: 'tool.select:pen',
+      group: 'tools',
+      title: 'Pen',
+      enabled: () => true,
+      run: () => undefined,
+    });
+    const { items } = toolbarItems(actions, { mounted: true });
+    expect(items.some((it) => it.presetKind === 'add')).toBe(false);
   });
 
   it('detects duplicates across tool, colour, width, stabiliser and fountain nibAngle', () => {
@@ -364,6 +393,8 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
     } as unknown as Engine;
 
     try {
+      Object.defineProperty(window, 'innerWidth', { value: 1366, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: 820, configurable: true });
       render(
         <>
           <LiveRegion />
@@ -385,7 +416,7 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
       expect(saveAction?.title).toBe('Save current pen as preset');
       expect(saveAction?.enabled({ screen: 'editor', source: 'toolbar' })).toBe(true);
 
-      // Save first preset
+      // Save first preset (in bar at 1366): announces in live region, no toast
       await act(async () => {
         await handle.services.actions.invoke('preset.saveCurrent', {
           screen: 'editor',
@@ -394,8 +425,10 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
       });
       expect(installed.settings.snapshot().presets?.length).toBe(1);
       expect(toolsUiStore.getSnapshot().presetFeedback?.kind).toBe('enter');
+      expect(screen.getByRole('status').textContent).toContain('Saved as preset 1');
+      expect(getActiveToast()).toBeNull();
 
-      // Duplicate save adds nothing and flashes highlight
+      // Duplicate save (in bar): announces in live region, flashes highlight, no toast
       await act(async () => {
         await handle.services.actions.invoke('preset.saveCurrent', {
           screen: 'editor',
@@ -404,6 +437,20 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
       });
       expect(installed.settings.snapshot().presets?.length).toBe(1);
       expect(toolsUiStore.getSnapshot().presetFeedback?.kind).toBe('highlight');
+      expect(screen.getByRole('status').textContent).toContain('Already saved as preset 1');
+      expect(getActiveToast()).toBeNull();
+
+      // Off-bar target (375 pt compact, k = 0): duplicate shows a visible toast instead of hidden-only announce
+      Object.defineProperty(window, 'innerWidth', { value: 375, configurable: true });
+      fireEvent(window, new Event('resize'));
+      await act(async () => {
+        await handle.services.actions.invoke('preset.saveCurrent', {
+          screen: 'editor',
+          source: 'menu',
+        });
+      });
+      expect(getActiveToast()?.message).toBe('Already saved as preset 1');
+      resetToasts();
 
       // Render ToolbarCapsule with the saved preset + add slot
       const { items } = toolbarItems(handle.services.actions, {

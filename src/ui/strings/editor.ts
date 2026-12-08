@@ -209,4 +209,16 @@ export const editorStrings = {
   'color.peach': 'Peach Coral',
   // src: docs/design/tokens.md §2.4
   'color.rose': 'Rose Quartz',
+  // src: docs/design/components.md §1.3
+  'toolOptions.presetAdd': 'Save current pen as preset',
+  // src: docs/design/components.md §1.3
+  'toolOptions.presetAriaLabel': '{name}: {pen}, {color}, {width}',
+  // src: docs/design/components.md §1.3
+  'toolOptions.presetMoreDetail': '{pen} · {width}',
+  // src: docs/design/components.md §1.3
+  'toolOptions.presetCustomColor': 'custom color',
+  // src: docs/task-specs/U2.md §2
+  'toolOptions.presetSavedAnnounce': 'Saved as preset {n}',
+  // src: docs/task-specs/U2.md §2
+  'toolOptions.presetDuplicateAnnounce': 'Already saved as preset {n}',
 } as const;

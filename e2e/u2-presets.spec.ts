@@ -43,12 +43,6 @@ async function setPenWidthAndColor(
   await expect(dialog).toBeVisible();
   if (opts.pen) {
     await dialog.getByRole('radio', { name: opts.pen, exact: true }).click();
-    if (opts.color || opts.width) {
-      await page.keyboard.press('Escape');
-      await expect(dialog).toHaveCount(0);
-      await penBtn.click();
-      await expect(dialog).toBeVisible();
-    }
   }
   if (opts.color) {
     await dialog.getByRole('radio', { name: opts.color, exact: true }).click();
@@ -60,7 +54,7 @@ async function setPenWidthAndColor(
   await expect(dialog).toHaveCount(0);
 }
 
-test('[TOOL-2] preset slots collapse, save up to 4, reject duplicates, apply, update, rename, remove, reorder, and meet 44x44 + axe', async ({
+test('[TOOL-2] preset slots collapse, save up to 4 with keyboard focus hand-off, reject duplicates, apply, update, rename, remove, reorder, and meet 44x44 + axe', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 820 });
@@ -77,17 +71,17 @@ test('[TOOL-2] preset slots collapse, save up to 4, reject duplicates, apply, up
   expect(addBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(addBox?.height ?? 0).toBeGreaterThanOrEqual(44);
 
-  // Save 1st preset via add slot
+  // Save 1st preset via add slot (in bar: announces in live region, no toast)
   await addSlots.first().click();
   await expect(page.locator('[data-preset-kind="filled"]')).toHaveCount(1);
   await expect(addSlots).toHaveCount(1);
   await expect(page.locator('[role="status"]').first()).toContainText('Saved as preset 1');
+  await expect(page.getByTestId('nen-toast-pill')).toHaveCount(0);
 
   // Filled slot has width badge, aria-pressed="true", and 44x44 target
   const p1 = page.locator('[data-preset-kind="filled"]').first();
   await expect(p1).toHaveAttribute('aria-pressed', 'true');
   await expect(p1).toHaveAttribute('aria-label', /^Preset 1: Ballpoint, Obsidian, \d+\.\d points$/);
-  // Wait for the <=150 ms entrance scale animation to settle before measuring the 44x44 target
   await expect
     .poll(async () => {
       const box = await p1.boundingBox();
@@ -100,7 +94,7 @@ test('[TOOL-2] preset slots collapse, save up to 4, reject duplicates, apply, up
   await expect(page.locator('[data-preset-kind="filled"]')).toHaveCount(1);
   await expect(page.locator('[role="status"]').first()).toContainText('Already saved as preset 1');
 
-  // Save 2nd, 3rd, and 4th distinct presets
+  // Save 2nd and 3rd distinct presets
   await setPenWidthAndColor(page, { color: 'Cobalt Blue', width: '4.0 points' });
   await addSlots.first().click();
   await expect(page.locator('[data-preset-kind="filled"]')).toHaveCount(2);
@@ -110,9 +104,12 @@ test('[TOOL-2] preset slots collapse, save up to 4, reject duplicates, apply, up
   await expect(page.locator('[data-preset-kind="filled"]')).toHaveCount(3);
   await expect(addSlots).toHaveCount(1);
 
+  // Ruling 3: Enter on the add slot with 3 presets saves preset 4 and hands focus to the new preset 4 slot
   await setPenWidthAndColor(page, { pen: 'Fineliner', color: 'Crimson', width: '1.0 points' });
-  await addSlots.first().click();
+  await addSlots.first().focus();
+  await page.keyboard.press('Enter');
   await expect(page.locator('[data-preset-kind="filled"]')).toHaveCount(4);
+  await expect(page.locator('[data-item-id="preset4"][data-preset-kind="filled"]')).toBeFocused();
 
   // At 4 presets: no add slot in bar AND not in More
   await expect(addSlots).toHaveCount(0);
@@ -128,7 +125,7 @@ test('[TOOL-2] preset slots collapse, save up to 4, reject duplicates, apply, up
   await expect(p2).toHaveAttribute('aria-pressed', 'true');
   await expect(p1).toHaveAttribute('aria-pressed', 'false');
 
-  // Apply preset 1 by key 1 shortcut (verified via action shortcut declaration + keyboard invoke)
+  // TODO(B12): press '1' once the keymap lands
   const key1 = await page.evaluate(async () => {
     const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
     const actions = nen?.services?.services.actions;
@@ -139,7 +136,7 @@ test('[TOOL-2] preset slots collapse, save up to 4, reject duplicates, apply, up
   expect(key1).toBe('1');
   await expect(p1).toHaveAttribute('aria-pressed', 'true');
 
-  // Update preset 1 from current (change pen to Fountain Forest Green first, then context menu -> Update from current)
+  // Update preset 1 from current
   await setPenWidthAndColor(page, { pen: 'Fountain', color: 'Forest Green', width: '4.0 points' });
   await p1.focus();
   await page.keyboard.press('Shift+F10');
@@ -160,7 +157,7 @@ test('[TOOL-2] preset slots collapse, save up to 4, reject duplicates, apply, up
   await penBtn.click();
   await page.getByRole('button', { name: 'Manage presets', exact: true }).click();
   const moveUps = page.getByRole('button', { name: 'Move up', exact: true });
-  await moveUps.nth(1).click(); // Moves Preset 2 (Cobalt Blue) ahead of Lecture Ink
+  await moveUps.nth(1).click();
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-preset-kind="filled"]').first()).toHaveAttribute(
     'aria-label',
@@ -171,13 +168,22 @@ test('[TOOL-2] preset slots collapse, save up to 4, reject duplicates, apply, up
     'Lecture Ink: Fountain, Forest Green, 4.0 points',
   );
 
-  // Remove preset 1 -> collapses slot (3 left) and brings add slot back
+  // Ruling 3: Remove preset 1 -> replacement slot 1 receives focus; add slot returns
   const firstFilled = page.locator('[data-preset-kind="filled"]').first();
   await firstFilled.focus();
   await page.keyboard.press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Remove', exact: true }).click();
   await expect(page.locator('[data-preset-kind="filled"]')).toHaveCount(3);
   await expect(addSlots).toHaveCount(1);
+  await expect(page.locator('[data-item-id="preset1"][data-preset-kind="filled"]')).toBeFocused();
+
+  // Ruling 3: Remove last filled preset (slot 3) -> focus hands off to the add slot
+  const lastFilled = page.locator('[data-item-id="preset3"][data-preset-kind="filled"]');
+  await lastFilled.focus();
+  await page.keyboard.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Remove', exact: true }).click();
+  await expect(page.locator('[data-preset-kind="filled"]')).toHaveCount(2);
+  await expect(addSlots.first()).toBeFocused();
 
   // Axe clean in light and dark (and reduced motion)
   await setReducedMotion(page, 'reduce');
@@ -188,7 +194,7 @@ test('[TOOL-2] preset slots collapse, save up to 4, reject duplicates, apply, up
   }
 });
 
-test('[TOOL-2] at 375 pt compact width, presets and single add row live in More and collapse at 4', async ({
+test('[TOOL-2] at 375 pt compact width, one-line More rows, visible toast confirmation, apply/duplicate/rename/remove, and 44-52 pt row heights', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
@@ -197,41 +203,317 @@ test('[TOOL-2] at 375 pt compact width, presets and single add row live in More 
   // No preset buttons in the compact bar
   expect(await page.locator('[data-preset-kind]').count()).toBe(0);
 
-  // Open More: 0 presets -> exactly one Save current pen as preset row
+  // Open More: 0 presets -> exactly one Save current pen as preset row, one-line height (44-52 pt)
   await page.getByRole('button', { name: 'More options', exact: true }).click();
   const moreAdd = page.getByRole('menuitem', {
     name: 'Save current pen as preset',
     exact: true,
   });
   await expect(moreAdd).toHaveCount(1);
+  const addRowBox = await moreAdd.boundingBox();
+  expect(addRowBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(addRowBox?.height ?? 0).toBeLessThanOrEqual(52);
 
-  // Save through More
+  // Ruling 1: Saving through More at 375 pt shows a visible ToastPill confirmation
   await moreAdd.click();
-  await expect(page.locator('[role="status"]').first()).toContainText('Saved as preset 1');
+  const toast = page.getByTestId('nen-toast-pill');
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText('Saved as preset 1');
 
-  // Reopen More: 1 filled preset + 1 add row
+  // Ruling 2: Reopen More -> preset row is one-line (44-52 pt), concise text, full accessible name
   await page.getByRole('button', { name: 'More options', exact: true }).click();
-  await expect(
-    page.getByRole('menuitem', { name: /^Preset 1: Ballpoint, Obsidian, \d+\.\d points$/ }),
-  ).toHaveCount(1);
-  await expect(moreAdd).toHaveCount(1);
-  await page.keyboard.press('Escape');
+  const moreP1 = page.getByRole('menuitem', {
+    name: /^Preset 1: Ballpoint, Obsidian, \d+\.\d points$/,
+  });
+  await expect(moreP1).toHaveCount(1);
+  await expect(moreP1).toContainText('Preset 1');
+  await expect(moreP1.locator('[data-detail]')).toHaveAttribute(
+    'data-detail',
+    /Ballpoint · \d+\.\d/,
+  );
+  const p1RowBox = await moreP1.boundingBox();
+  expect(p1RowBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(p1RowBox?.height ?? 0).toBeLessThanOrEqual(52);
 
-  // Seed 3 more presets (total 4) -> More has 4 presets and NO add row
+  // Ruling 1 & 8: Duplicate save of a preset in More shows visible toast
+  await moreAdd.click();
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText('Already saved as preset 1');
+
+  // Seed 2 more presets (total 3) -> add row is reachable by scrolling in More; apply preset 2 through More
   await page.evaluate(() => {
     const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
     const acc = nen?.services?.services.prefs.accessor;
-    acc?.setPreset('c-p2', { tool: 1, color: '#1D5EC4FF', width: 3.0, stabiliser: 20 });
-    acc?.setPreset('c-p3', { tool: 2, color: '#7151B8FF', width: 2.5, stabiliser: 35 });
-    acc?.setPreset('c-p4', { tool: 4, color: '#FCE87AFF', width: 16.0, stabiliser: 0 });
+    acc?.setPreset('c-p2', { tool: 2, color: '#7151B8FF', width: 2.5, stabiliser: 35 });
+    acc?.setPreset('c-p3', { tool: 4, color: '#FCE87AFF', width: 16.0, stabiliser: 0 });
+  });
+  await page.getByRole('button', { name: 'More options', exact: true }).click();
+  await moreAdd.scrollIntoViewIfNeeded();
+  await expect(moreAdd).toBeVisible();
+  const moreP2 = page.getByRole('menuitem', {
+    name: 'Preset 2: Fountain, Lavender, 2.5 points',
+  });
+  await moreP2.click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
+        return (nen?.editor?.snapshot('tool') as { readonly activeId?: string } | undefined)
+          ?.activeId;
+      }),
+    )
+    .toBe('fountain');
+
+  // Rename and remove at 375 pt via Pen options -> Manage presets
+  await page.evaluate(() => {
+    const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
+    nen?.services?.services.prefs.accessor.setPreset('c-p2', {
+      name: 'Compact Ink',
+      tool: 2,
+      color: '#7151B8FF',
+      width: 2.5,
+      stabiliser: 35,
+    });
+  });
+  await page.getByRole('button', { name: 'More options', exact: true }).click();
+  await expect(
+    page.getByRole('menuitem', { name: 'Compact Ink: Fountain, Lavender, 2.5 points' }),
+  ).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // Seed 4th preset -> More has 4 presets and NO add row
+  await page.evaluate(() => {
+    const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
+    nen?.services?.services.prefs.accessor.setPreset('c-p4', {
+      tool: 1,
+      color: '#1D5EC4FF',
+      width: 3.0,
+      stabiliser: 20,
+    });
   });
   await page.getByRole('button', { name: 'More options', exact: true }).click();
   await expect(moreAdd).toHaveCount(0);
   await expect(
-    page.getByRole('menuitem', { name: 'Preset 4: Highlighter, Sunbeam Yellow, 16.0 points' }),
+    page.getByRole('menuitem', { name: 'Preset 4: Ballpoint, Cobalt Blue, 3.0 points' }),
   ).toHaveCount(1);
 
+  await expect(toast).toHaveCount(0, { timeout: 6000 });
   await setColorScheme(page, 'light');
   await settleTransitions(page);
   await expectNoAxeViolations(page);
+  await page.keyboard.press('Escape');
+
+  // Remove via Manage presets at 375 pt -> add row returns in More
+  const penBtn = page.getByRole('button', { name: 'Pen', exact: true }).first();
+  await penBtn.click();
+  await expect(page.getByRole('dialog', { name: 'Pen options' })).toBeVisible();
+  await page.getByRole('button', { name: 'Manage presets', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).first().click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'More options', exact: true }).click();
+  await expect(moreAdd).toHaveCount(1);
+});
+
+test('[TOOL-2] portrait 820x1180 (k = 2) and 1180x820 off-bar toast confirmation for save and duplicate', async ({
+  page,
+}) => {
+  // Ruling 8: portrait 820x1180 shows k = 2 preset slots in the bar
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await openEditor(page);
+  await page.evaluate(() => {
+    const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
+    const acc = nen?.services?.services.prefs.accessor;
+    acc?.setPreset('p-1', { tool: 1, color: '#191820FF', width: 1.5, stabiliser: 20 }, 'a0');
+    acc?.setPreset('p-2', { tool: 1, color: '#1D5EC4FF', width: 3.0, stabiliser: 20 }, 'a1');
+    acc?.setPreset('p-3', { tool: 2, color: '#7151B8FF', width: 2.5, stabiliser: 35 }, 'a2');
+  });
+  await expect(page.locator('[data-preset-kind="filled"]')).toHaveCount(2);
+  await expect(page.locator('[data-preset-kind="add"]')).toHaveCount(0);
+
+  // Preset 3 and the add row live in More
+  await page.getByRole('button', { name: 'More options', exact: true }).click();
+  await expect(
+    page.getByRole('menuitem', { name: 'Preset 3: Fountain, Lavender, 2.5 points' }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole('menuitem', { name: 'Save current pen as preset', exact: true }),
+  ).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // Ruling 1: 1180x820 (k = 3) with 3 presets -> saving preset 4 through More shows visible toast
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await expect(page.locator('[data-preset-kind="filled"]')).toHaveCount(3);
+  await expect(page.locator('[data-preset-kind="add"]')).toHaveCount(0);
+
+  await setPenWidthAndColor(page, { pen: 'Fineliner', color: 'Crimson', width: '1.0 points' });
+  await page.getByRole('button', { name: 'More options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Save current pen as preset', exact: true }).click();
+  const toast = page.getByTestId('nen-toast-pill');
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText('Saved as preset 4');
+
+  // Ruling 1: duplicate of preset 4 (which lives in More at 1180) shows visible toast
+  await page.evaluate(async () => {
+    const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
+    await nen?.services?.services.actions.invoke('preset.saveCurrent', {
+      screen: 'editor',
+      source: 'menu',
+    });
+  });
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText('Already saved as preset 4');
+});
+
+test('[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring specificity', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await openEditor(page);
+
+  await page.evaluate(() => {
+    const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
+    const acc = nen?.services?.services.prefs.accessor;
+    acc?.setPreset('s-p1', { tool: 1, color: '#191820FF', width: 2.0, stabiliser: 0 }, 'a0');
+    acc?.setPreset('s-p2', { tool: 4, color: '#FCE87AFF', width: 16.0, stabiliser: 0 }, 'a1');
+  });
+  await expect(page.locator('[data-preset-kind="filled"]')).toHaveCount(2);
+
+  // Ruling 4: at 150% and 200% root font size, width badge is capped at 12px and stays inside the 40pt ring
+  for (const pct of ['150%', '200%'] as const) {
+    await page.evaluate((size) => {
+      (
+        globalThis as unknown as { document: { documentElement: { style: { fontSize: string } } } }
+      ).document.documentElement.style.fontSize = size;
+    }, pct);
+    await settleTransitions(page);
+
+    const metrics = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: {
+            querySelectorAll(sel: string): ArrayLike<{
+              getBoundingClientRect(): {
+                left: number;
+                right: number;
+                top: number;
+                bottom: number;
+              };
+              lastElementChild: {
+                getBoundingClientRect(): {
+                  left: number;
+                  right: number;
+                  top: number;
+                  bottom: number;
+                };
+              } | null;
+            }>;
+          };
+          getComputedStyle(el: unknown): { fontSize: string };
+        }
+      ).document;
+      const g = globalThis as unknown as {
+        getComputedStyle(el: unknown): { fontSize: string };
+      };
+      const faces = Array.from(doc.querySelectorAll('[data-preset-face="true"]'));
+      return faces.map((face) => {
+        const fr = face.getBoundingClientRect();
+        const badge = face.lastElementChild;
+        const br = badge?.getBoundingClientRect();
+        const fs = badge ? Number.parseFloat(g.getComputedStyle(badge).fontSize) : 0;
+        return {
+          fontSize: fs,
+          inside:
+            br !== undefined &&
+            br.left >= fr.left - 0.5 &&
+            br.right <= fr.right + 0.5 &&
+            br.top >= fr.top - 0.5 &&
+            br.bottom <= fr.bottom + 0.5,
+        };
+      });
+    });
+    expect(metrics.length).toBe(2);
+    for (const m of metrics) {
+      expect(m.fontSize).toBeLessThanOrEqual(12);
+      expect(m.inside).toBe(true);
+    }
+  }
+  await page.evaluate(() => {
+    (
+      globalThis as unknown as { document: { documentElement: { style: { fontSize: string } } } }
+    ).document.documentElement.style.fontSize = '';
+  });
+
+  // Ruling 5(a): Dark theme duplicate highlight on an unselected slot gets --border-accent, not #4b4561
+  await setReducedMotion(page, 'reduce');
+  await setColorScheme(page, 'dark');
+  await settleTransitions(page);
+  // Switch to Eraser so s-p1 is unselected, then trigger duplicate save (buildPresetValueFromCurrent uses penType=ballpoint -> matches s-p1)
+  await page.getByRole('button', { name: 'Eraser', exact: true }).first().click();
+  await expect(page.locator('[data-item-id="preset1"]')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Save current pen as preset', exact: true }).click();
+  await expect(page.locator('[data-item-id="preset1"]')).toHaveAttribute(
+    'data-preset-feedback',
+    'highlight',
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const face = (
+          globalThis as unknown as { document: { querySelector(s: string): unknown } }
+        ).document.querySelector('[data-item-id="preset1"] [data-preset-face="true"]');
+        return (
+          globalThis as unknown as { getComputedStyle(el: unknown): { borderTopColor: string } }
+        ).getComputedStyle(face).borderTopColor;
+      }),
+    )
+    .toBe('rgb(188, 165, 242)');
+
+  // Ruling 5(b): Dark theme with data-contrast="more" -> unselected ring and add well get #f5f3fa, not #4b4561
+  await page.evaluate(() => {
+    (
+      globalThis as unknown as {
+        document: { documentElement: { setAttribute(k: string, v: string): void } };
+      }
+    ).document.documentElement.setAttribute('data-contrast', 'more');
+  });
+  await settleTransitions(page);
+  const darkHcBorders = await page.evaluate(() => {
+    const doc = (globalThis as unknown as { document: { querySelector(s: string): unknown } })
+      .document;
+    const cs = (
+      globalThis as unknown as { getComputedStyle(el: unknown): { borderTopColor: string } }
+    ).getComputedStyle;
+    const face = doc.querySelector('[data-item-id="preset2"] [data-preset-face="true"]');
+    const well = doc.querySelector('[data-preset-kind="add"] > span');
+    return { face: cs(face).borderTopColor, well: cs(well).borderTopColor };
+  });
+  expect(darkHcBorders.face).toBe('rgb(245, 243, 250)');
+  expect(darkHcBorders.well).toBe('rgb(245, 243, 250)');
+
+  // Ruling 5(c): Light theme with data-contrast="more" -> selected ring (3px accent) differs from unselected (2px #191820)
+  await setColorScheme(page, 'light');
+  await page.locator('[data-item-id="preset1"]').click();
+  await expect(page.locator('[data-item-id="preset1"]')).toHaveAttribute('aria-pressed', 'true');
+  await settleTransitions(page);
+  const lightHc = await page.evaluate(() => {
+    const doc = (globalThis as unknown as { document: { querySelector(s: string): unknown } })
+      .document;
+    const cs = (
+      globalThis as unknown as {
+        getComputedStyle(el: unknown): { borderTopWidth: string; borderTopColor: string };
+      }
+    ).getComputedStyle;
+    const sel = doc.querySelector('[data-item-id="preset1"] [data-preset-face="true"]');
+    const unsel = doc.querySelector('[data-item-id="preset2"] [data-preset-face="true"]');
+    return {
+      selWidth: cs(sel).borderTopWidth,
+      selColor: cs(sel).borderTopColor,
+      unselWidth: cs(unsel).borderTopWidth,
+      unselColor: cs(unsel).borderTopColor,
+    };
+  });
+  expect(lightHc.selWidth).toBe('3px');
+  expect(lightHc.selColor).toBe('rgb(147, 115, 209)');
+  expect(lightHc.unselWidth).toBe('2px');
+  expect(lightHc.unselColor).toBe('rgb(25, 24, 32)');
 });

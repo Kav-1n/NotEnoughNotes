@@ -61,6 +61,10 @@ export interface ToolbarItem {
   readonly widthBadge?: string;
   /** Ephemeral feedback state for preset slots (`'enter'` on save, `'highlight'` on duplicate). */
   readonly presetFeedback?: 'enter' | 'highlight';
+  /** Optional concise visible label used in MoreMenu rows while `label` stays the full `aria-label`. */
+  readonly menuLabel?: string;
+  /** Optional secondary detail text shown in MoreMenu rows (e.g. `'Ballpoint · 1.5'`). */
+  readonly menuDetail?: string;
   readonly group?: 'tools' | 'page' | 'share';
 }
 

@@ -463,16 +463,6 @@ export const en = {
   'toolOptions.widthValue': '{value} points',
   // src: docs/design/screens/03-tool-options.md §2.1
   'toolOptions.presetLabel': 'Preset {n}',
-  // src: docs/design/components.md §1.3
-  'toolOptions.presetAdd': 'Save current pen as preset',
-  // src: docs/design/components.md §1.3
-  'toolOptions.presetAriaLabel': '{name}: {pen}, {color}, {width}',
-  // src: docs/design/components.md §1.3
-  'toolOptions.presetCustomColor': 'custom color',
-  // src: docs/task-specs/U2.md §2
-  'toolOptions.presetSavedAnnounce': 'Saved as preset {n}',
-  // src: docs/task-specs/U2.md §2
-  'toolOptions.presetDuplicateAnnounce': 'Already saved as preset {n}',
   // src: docs/task-specs/B3.md §11
   'toolOptions.presetUpdate': 'Update from current',
   // src: docs/task-specs/B3.md §11

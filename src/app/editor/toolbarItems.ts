@@ -10,6 +10,8 @@ import { t } from '@/ui/strings';
 import {
   PRESET_SLOTS,
   buildPresetAriaLabel,
+  buildPresetMoreDetail,
+  buildPresetShortLabel,
   formatPresetWidth,
   presetIcon,
   resolvePresetSlots,
@@ -152,6 +154,8 @@ export function toolbarItems(
         id: applyId,
         slot: entry.slot,
         label: buildPresetAriaLabel(entry.preset, entry.index + 1),
+        menuLabel: buildPresetShortLabel(entry.preset, entry.index + 1),
+        menuDetail: buildPresetMoreDetail(entry.preset),
         icon: presetIcon(entry.preset),
         inkColor: entry.preset.color.slice(0, 7),
         presetKind: 'filled',
@@ -162,14 +166,14 @@ export function toolbarItems(
         ...(shortcut && { ariaKeyShortcuts: shortcut }),
         ...(feedback && { presetFeedback: feedback }),
       });
-    } else if (saveAction || actions.get('tool.select:pen')) {
+    } else if (saveAction) {
       items.push({
         id: 'preset.saveCurrent',
         slot: entry.slot,
-        label: saveAction?.title ?? t('toolOptions.presetAdd'),
+        label: saveAction.title,
         icon: 'plus',
         presetKind: 'add',
-        disabled: saveAction ? !saveAction.enabled(ctx) : readOnly,
+        disabled: !saveAction.enabled(ctx),
       });
     }
   }

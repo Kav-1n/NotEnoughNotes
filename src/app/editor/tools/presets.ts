@@ -4,10 +4,10 @@
  * Data-driven tool mapping keeps B3x (Pencil) and B14p (Laser) additions to a single entry.
  */
 import { HIGHLIGHTER_PALETTE, OKABE_ITO_PALETTE, PEN_PALETTE, TOOL, type ToolCode } from '@/ink';
-import { TOOL_CODE_TO_ID, type StoredPreset } from '@/engine/tools/prefs';
+import { TOOL_CODE_TO_ID, type StoredPreset, type ToolbarDock } from '@/engine/tools/prefs';
 import type { IconName } from '@/ui/icons';
 import { t } from '@/ui/strings';
-import type { ToolbarSlotId } from '@/ui/toolbar';
+import { matchHorizontalRow, matchVerticalRow, type ToolbarSlotId } from '@/ui/toolbar';
 
 export const MAX_BAR_PRESETS = 4;
 
@@ -114,6 +114,35 @@ export function presetColorName(hex: string, toolCode: ToolCode): string {
 
 export function formatPresetWidth(width: number): string {
   return width.toFixed(1);
+}
+
+/** Short secondary text for More menu preset rows: `"{pen} · {width}"` (e.g. `"Ballpoint · 1.5"`). */
+export function buildPresetMoreDetail(preset: Pick<StoredPreset, 'tool' | 'width'>): string {
+  return t('toolOptions.presetMoreDetail', {
+    pen: presetToolName(preset),
+    width: formatPresetWidth(preset.width),
+  });
+}
+
+/** Short primary label for More menu preset rows: custom name or `"Preset {n}"`. */
+export function buildPresetShortLabel(
+  preset: Pick<StoredPreset, 'name'>,
+  oneBasedIndex: number,
+): string {
+  return preset.name ?? t('toolOptions.presetLabel', { n: oneBasedIndex });
+}
+
+/** Number of preset slots (`0..4`) rendered in the toolbar for the current viewport and dock. */
+export function barPresetCapacity(width: number, height: number, dock: ToolbarDock): number {
+  const isVertical = (dock === 'left' || dock === 'right') && width >= 744;
+  const tokens = isVertical ? matchVerticalRow(height).items : matchHorizontalRow(width).center;
+  let count = 0;
+  for (const tok of tokens) {
+    if (PRESET_SLOTS.includes(tok as ToolbarSlotId)) {
+      count++;
+    }
+  }
+  return count;
 }
 
 /**

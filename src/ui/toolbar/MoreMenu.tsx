@@ -66,6 +66,10 @@ function toMenuItem(
   item: {
     readonly id: string;
     readonly label: string;
+    readonly menuLabel?: string;
+    readonly menuDetail?: string;
+    readonly inkColor?: string;
+    readonly presetKind?: 'filled' | 'add';
     readonly icon: ToolbarItem['icon'];
     readonly pressed?: boolean;
     readonly disabled?: boolean;
@@ -76,7 +80,12 @@ function toMenuItem(
 ): ContextMenuItem {
   return {
     id: item.id,
-    label: item.label,
+    label: item.menuLabel ?? item.label,
+    ...(item.menuLabel !== undefined ? { ariaLabel: item.label } : {}),
+    ...(item.menuDetail !== undefined ? { detail: item.menuDetail } : {}),
+    ...(item.presetKind === 'filled' && item.inkColor !== undefined
+      ? { swatch: item.inkColor }
+      : {}),
     icon: item.icon,
     active: item.pressed,
     disabled: item.disabled,
@@ -221,6 +230,7 @@ export function MoreMenu({
         <ContextMenu
           open
           inline
+          fillWidth
           onClose={onClose}
           label={t('editor.more')}
           groups={groups}
