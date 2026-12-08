@@ -153,7 +153,9 @@ test('[AUD-1] crash-safe 1s chunks, pen-down stamping, pause unstamped, undo iso
   await expect.poll(() => countRecChunks(page)).toBe(0);
   await setDocumentVisibility(page, 'visible');
 
-  await expect(page.getByTestId('nen-toast-pill')).toContainText('Recording saved at');
+  await expect(page.getByTestId('nen-toast-pill')).toContainText(
+    'of audio before you left the app.',
+  );
   await clearToasts(page);
 
   const resumeBanner = page.locator('[data-notice-id="b8.resume"]');
