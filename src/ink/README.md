@@ -126,9 +126,11 @@ export. No texture, no renderer change. Tests: `pencil.test.ts` unless named.
   only inside the ownership capsule and each covers a quarter of its cell: 8–13 % of a 3 pt line
   at the lowest coverage (measurements in `docs/notes/B1p.md`).
 - **Paper tooth.** A square lattice in page pt, anchored at the page origin. The cell is
-  `grainCell(width) = max(0.6, √(0.25 × maxHalfWidth))`: 0.6 pt up to a width of about 1.15 pt,
-  then `√(0.3125 × width)` (2.24 pt at 16 pt), so the holes per 100 pt, and the vertex budget,
-  stay flat as the pencil widens. The width is fixed when the stroke starts, so E1 holds. Cell
+  `grainCell(width) = max(0.6, √(0.25 × maxHalfWidth))` of the width rounded to f32
+  (`Math.fround`, as strokes store it; NaN, zero or negative input gives 0.6): 0.6 pt up to a
+  width of about 1.15 pt, then `√(0.3125 × width)` (2.24 pt at 16 pt), so the holes per 100 pt,
+  and the vertex budget, stay flat as the pencil widens. The width is fixed when the stroke
+  starts, so E1 holds. Cell
   (ix, iy) has a tooth `toothAt(ix, iy)` in [0, 1), a hole-centre jitter of at most ±0.14 cell
   per axis (`grainJitter`) and a turn of k × π/16, k < 8 (`grainTurn`): murmur3's 32-bit
   finaliser over `Math.imul` of the cell indices and three fixed seeds. No per-stroke seed: the
@@ -177,7 +179,21 @@ export. No texture, no renderer change. Tests: `pencil.test.ts` unless named.
   1.25 pt apart: 66 at 2.5 pt, 172 at 8 pt, 329 at 16 pt, 510 at 24 pt, 798 at 40 pt), so a
   record of the most samples (20,000) stays under the bound up to about 40 pt wide. A stroke
   scaled up by `bakeTransform` visits more per segment, so a very long one scaled several times
-  can still reach it.
+  can still reach it. No lattice loop runs without spending budget (B1p-fix): columns a
+  segment's capsule cannot reach (at most four per segment) count against a second bound of
+  2²⁴; a segment whose column range, or one column's row range, exceeds 2²⁴ cells, or whose
+  lattice indices are not safe integers, spends the whole visit bound at once (walking would
+  have spent it); a dot whose lattice box is wider or taller than 2¹⁸ cells is solid at once
+  (walking would spend its bound in the box's first column, outside the disc). A pencil wider
+  than `PENCIL_GRAIN_MAX_WIDTH_PT` (2²⁰ pt, about 370 m) has no grain, decided once from its f32
+  width: there the smallest capsule holds over four times `PENCIL_GRAIN_MAX_CELLS` cells, so
+  every wider stroke spent its whole budget on its first segment or dot, or hung (a 10³⁶ pt
+  width put the lattice indices past 2⁵³, where `ix++` stands still). Positions are clamped to
+  ±2⁴⁴ pt, so below the cap every lattice index is a safe integer. These bounds change only
+  records that hung or spent the whole budget before (widths over 2²⁰ pt, segments spanning
+  over 2²⁴ lattice columns or rows, about 3.75 × 10⁷ pt at 16 pt), plus, through the
+  skipped-column bound, strokes of over 2²² segments (200 times `MAX_SAMPLES`, in memory only).
+  No UI produces any of them: the algorithm version stays 1 and every golden is unchanged.
 - **Equivariance exception (ruling P6).** The body contours move with the stroke within B1a's
   bound; the holes are re-sampled from the lattice where the stroke lands, so a moved pencil
   stroke shows a different grain of the same density (`[equivariance]`).
@@ -222,7 +238,8 @@ export. No texture, no renderer change. Tests: `pencil.test.ts` unless named.
 | `PENCIL_GRAIN_MARGIN` | 0.1 | Clearance beyond the half-diagonal (cells): holes stay off the body's edge, so the edge stays a clean line |
 | `PENCIL_GRAIN_TURNS` | 8 | Hole rotations in π/16 steps over a square's quarter turn: no visible grid direction |
 | `PENCIL_GRAIN_MAX_CELLS` | 2¹⁸ | Bounds the decided cells and the hole count of hostile records (about 30,000 pt of the widest body) |
-| `PENCIL_GRAIN_MAX_VISITS` | 2²⁴ | Bounds the grain's work on hostile records; a record of 20,000 samples stays under it up to about 40 pt wide |
+| `PENCIL_GRAIN_MAX_VISITS` | 2²⁴ | Bounds the grain's work on hostile records (cells visited, and separately columns passed over); a record of 20,000 samples stays under it up to about 40 pt wide |
+| `PENCIL_GRAIN_MAX_WIDTH_PT` | 2²⁰ pt | Widest pencil with grain (about 370 m, far above every preset): every wider stroke spent its whole grain budget on its first segment or dot anyway, and below it lattice indices stay safe integers |
 
 ## Tape (tool 6, B1p)
 
@@ -247,7 +264,9 @@ rendered nothing before B1p, and `outlineGolden.ts` proves tools 1–4 unchanged
 and no persisted field. Until the first deploy (H1) no user stroke exists, so the pencil and tape
 constants may still be retuned (after B3x's or Q1's measurements) with re-frozen `pencilGolden.ts`
 and `tapeGolden.ts` and no version bump. From H1 on, any output change of any tool needs version
-2 (see the outline golden below).
+2 (see the outline golden below). B1p-fix's grain bounds (the width cap and the lattice-loop
+guards, § Pencil, Hostile records) change only records that hung or spent the whole grain
+budget, which no UI produces, so they keep version 1 and every golden.
 
 ## Regenerating golden fixtures
 

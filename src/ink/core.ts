@@ -159,7 +159,10 @@ export interface InkCore {
   readonly bufs: SideBuffers;
   committedK: number;
   commitsEnabled: boolean;
-  /** The pencil's grain state (`pencil.ts`); null for every other tool. */
+  /**
+   * The pencil's grain state (`pencil.ts`); null for every other tool, for `grain: false`, and
+   * for a pencil wider than `PENCIL_GRAIN_MAX_WIDTH_PT` (a solid body, `createGrain`).
+   */
   readonly grain: PencilGrain | null;
 }
 

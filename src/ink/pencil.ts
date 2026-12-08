@@ -56,7 +56,7 @@ export const PENCIL_GRAIN_TURNS = 8;
 /**
  * Most lattice cells one stroke's grain decides, counted in segment order: it bounds the
  * decided set and the hole count of hostile records (a decoded stroke may hold segments
- * 10¹³ pt long or a width of 10³⁰ pt). Past it the rest of the body is solid graphite.
+ * 10¹³ pt long). Past it the rest of the body is solid graphite.
  * Hand-drawn pencil decides at most about 800 cells per 100 pt at any width (README § Pencil),
  * so only one continuous stroke longer than about 30,000 pt reaches it.
  */
@@ -68,8 +68,24 @@ export const PENCIL_GRAIN_MAX_CELLS = 2 ** 18;
  * segment per point of width (about 330 at 16 pt), so a record of the most samples
  * (`MAX_SAMPLES`, 20,000) stays under this bound up to about 40 pt wide. Past it the rest of
  * the body is solid graphite.
+ *
+ * No lattice loop runs without spending budget: lattice columns a segment passes over without
+ * visiting a cell (at most four per segment) count against a second bound of the same size,
+ * and a segment whose column range, or one column's row range, is longer than this bound, or
+ * whose lattice indices are not safe integers, spends the whole bound at once instead of
+ * walking (it would have spent it walking).
  */
 export const PENCIL_GRAIN_MAX_VISITS = 2 ** 24;
+/**
+ * Widest pencil (pt, the f32 style width) that has grain; a wider stroke has none, decided once
+ * per stroke: its body is solid graphite with zero holes, the hostile-record fallback. 2²⁰ pt
+ * (about 370 m) is far above every preset and hand-drawn width. At it the smallest capsule
+ * holds over four times `PENCIL_GRAIN_MAX_CELLS` cells and a dot's lattice box over four times
+ * its visit bound, so every wider stroke spent its whole grain budget on its first segment or
+ * its dot anyway. Up to it, with positions clamped to ±2⁴⁴ pt (`MAX_ABS_POSITION`), every
+ * lattice index is a safe integer.
+ */
+export const PENCIL_GRAIN_MAX_WIDTH_PT = 2 ** 20;
 
 /**
  * How much of the lead's footprint is graphite, in [`PENCIL_MIN_COVERAGE`,
@@ -134,12 +150,14 @@ const TURN_SIN: readonly number[] = Object.freeze(
   Array.from({ length: PENCIL_GRAIN_TURNS }, (_, k) => detSin((k * Math.PI) / 16)),
 );
 
-/** The grain cell (pt) of a pencil of style `width` (pt, f32-rounded by the caller). */
+/**
+ * The grain cell (pt) of a pencil of style `width` (pt): `sqrt(PENCIL_GRAIN_AREA_PT ×
+ * maxHalfWidth)` of the width rounded to f32 (as strokes store it), at least
+ * `PENCIL_GRAIN_CELL_PT`; NaN, zero or negative input gives that floor cell.
+ */
 export function grainCell(width: number): number {
-  return Math.max(
-    PENCIL_GRAIN_CELL_PT,
-    Math.sqrt(PENCIL_GRAIN_AREA_PT * maxHalfWidth(TOOL.pencil, width)),
-  );
+  const s = Math.sqrt(PENCIL_GRAIN_AREA_PT * maxHalfWidth(TOOL.pencil, Math.fround(width)));
+  return s > PENCIL_GRAIN_CELL_PT ? s : PENCIL_GRAIN_CELL_PT;
 }
 
 /** The hole side (pt) for a grain cell: `PENCIL_GRAIN_HOLE_PT × cell / PENCIL_GRAIN_CELL_PT`. */
@@ -285,6 +303,11 @@ export interface PencilGrain {
   visits: number;
   /** Lattice cells decided so far (settled segments, plus the render in progress). */
   cells: number;
+  /**
+   * Lattice columns passed over without a visit so far (settled segments, plus the render in
+   * progress): the capsule cannot reach them.
+   */
+  skips: number;
   /** Hole quads of the settled segments, 8 numbers each. */
   readonly holes: number[];
   /** Decided cells: ix → set of iy. */
@@ -295,14 +318,20 @@ export interface PencilGrain {
   poly: Float64Array;
 }
 
-/** Fresh grain state for a pencil of f32 `width` and freehand `smoothing`. */
+/**
+ * Fresh grain state for a pencil of f32 `width` and freehand `smoothing`, or null (no grain:
+ * a solid body with zero holes) when the width exceeds `PENCIL_GRAIN_MAX_WIDTH_PT`.
+ */
 export function createGrain(
   width: number,
   smoothing: number,
   arcCos: readonly number[],
   arcSin: readonly number[],
   capacity: number,
-): PencilGrain {
+): PencilGrain | null {
+  if (!(Math.fround(width) <= PENCIL_GRAIN_MAX_WIDTH_PT)) {
+    return null;
+  }
   const cell = grainCell(width);
   return {
     half: width / 2,
@@ -317,6 +346,7 @@ export function createGrain(
     settled: 0,
     visits: 0,
     cells: 0,
+    skips: 0,
     holes: [],
     decided: new Map(),
     undo: [],
@@ -490,9 +520,21 @@ function decide(g: PencilGrain, ix: number, iy: number, rendering: boolean): boo
   return true;
 }
 
-/** True once the stroke's grain has used up its visits or its decided cells. */
+/** True once the stroke's grain has used up its visits, its skipped columns or its cells. */
 function spent(g: PencilGrain): boolean {
-  return g.visits >= PENCIL_GRAIN_MAX_VISITS || g.cells >= PENCIL_GRAIN_MAX_CELLS;
+  return (
+    g.visits >= PENCIL_GRAIN_MAX_VISITS ||
+    g.skips >= PENCIL_GRAIN_MAX_VISITS ||
+    g.cells >= PENCIL_GRAIN_MAX_CELLS
+  );
+}
+
+/**
+ * True when lattice indices `first` to `last` can be walked within `budget` steps: both are
+ * safe integers (so `++` advances) and the range is at most `budget` long.
+ */
+function walkable(first: number, last: number, budget: number): boolean {
+  return Number.isSafeInteger(first) && Number.isSafeInteger(last) && last - first <= budget;
 }
 
 function rollback(g: PencilGrain): void {
@@ -510,6 +552,8 @@ function rollback(g: PencilGrain): void {
  * Decides every undecided cell whose jittered centre lies in segment j's capsule, in column
  * then row order, appending the holes to `out`. `polygon` writes the segment's local polygon
  * into `g.poly` (called at most once, for the first candidate hole) and returns its size.
+ * A column or row range that cannot be walked within the visit bound (`walkable`) spends the
+ * whole bound instead: walking it would have, so the rest of the body is solid graphite.
  */
 function decideSegment(
   g: PencilGrain,
@@ -539,6 +583,10 @@ function decideSegment(
   let size = -1;
   const ixFirst = Math.floor((Math.min(x0, x1) - radius) / cell) - 1;
   const ixLast = Math.floor((Math.max(x0, x1) + radius) / cell) + 1;
+  if (!walkable(ixFirst, ixLast, PENCIL_GRAIN_MAX_VISITS)) {
+    g.visits = PENCIL_GRAIN_MAX_VISITS;
+    return;
+  }
   for (let ix = ixFirst; ix <= ixLast; ix++) {
     // The spine points whose capsule disc can reach this column's centres, and their y-range.
     const colLo = (ix + 0.5 - PENCIL_GRAIN_JITTER) * cell - radius;
@@ -550,16 +598,23 @@ function decideSegment(
       const v = (colHi - x0) / dx;
       ta = Math.max(0, Math.min(u, v));
       tb = Math.min(1, Math.max(u, v));
-      if (ta > tb) {
-        continue;
+    }
+    if (dx !== 0 ? ta > tb : x0 < colLo || x0 > colHi) {
+      // The capsule cannot reach this column; passing it over still spends budget.
+      g.skips++;
+      if (spent(g)) {
+        return;
       }
-    } else if (x0 < colLo || x0 > colHi) {
       continue;
     }
     const ya = y0 + dy * ta;
     const yb = y0 + dy * tb;
     const iyFirst = Math.floor((Math.min(ya, yb) - radius) / cell) - 1;
     const iyLast = Math.floor((Math.max(ya, yb) + radius) / cell) + 1;
+    if (!walkable(iyFirst, iyLast, PENCIL_GRAIN_MAX_VISITS)) {
+      g.visits = PENCIL_GRAIN_MAX_VISITS;
+      return;
+    }
     for (let iy = iyFirst; iy <= iyLast; iy++) {
       if (spent(g)) {
         return;
@@ -668,7 +723,7 @@ export function renderGrain(
   window: number,
 ): GrainRender {
   const tail: number[] = [];
-  const { visits, cells } = g;
+  const { visits, cells, skips } = g;
   for (let j = g.settled; j + 1 < planes.K; j++) {
     const radius = segmentRadius(g, planes, j);
     const reach = segmentReach(g, radius);
@@ -682,6 +737,7 @@ export function renderGrain(
   rollback(g);
   g.visits = visits;
   g.cells = cells;
+  g.skips = skips;
   return joinHoles(g, tail);
 }
 
@@ -691,7 +747,8 @@ export function renderGrain(
  * contains the disc of radius r·cos²(π/13), the in-circle of its edge midpoints), decided at
  * the point's pressure and altitude. A dot visits at most `PENCIL_GRAIN_MAX_CELLS` cells (a
  * hand-drawn one visits under a thousand), so it decides at most that many; past that its body
- * is solid graphite.
+ * is solid graphite. A dot whose lattice box is wider or taller than that, or whose indices are
+ * not safe integers (`walkable`), is solid graphite at once: walking it would spend the bound.
  */
 export function dotGrain(g: PencilGrain, planes: GrainPlanes, r: number): GrainRender {
   const tail: number[] = [];
@@ -703,13 +760,21 @@ export function dotGrain(g: PencilGrain, planes: GrainPlanes, r: number): GrainR
   const radius = r * cos * cos - (g.clear * pencilPressureWiden(p)) / PENCIL_PRESSURE_WIDTH_MIN;
   if (radius > 0) {
     const { cell } = g;
+    const ixFirst = Math.floor((x - radius) / cell) - 1;
+    const ixLast = Math.floor((x + radius) / cell) + 1;
+    const iyFirst = Math.floor((y - radius) / cell) - 1;
+    const iyLast = Math.floor((y + radius) / cell) + 1;
+    if (
+      !walkable(ixFirst, ixLast, PENCIL_GRAIN_MAX_CELLS) ||
+      !walkable(iyFirst, iyLast, PENCIL_GRAIN_MAX_CELLS)
+    ) {
+      return joinHoles(g, tail);
+    }
     const coverage = pencilCoverage(p, alt);
     const r2 = radius * radius;
-    const ixLast = Math.floor((x + radius) / cell) + 1;
-    const iyLast = Math.floor((y + radius) / cell) + 1;
     let visits = 0;
-    for (let ix = Math.floor((x - radius) / cell) - 1; ix <= ixLast; ix++) {
-      for (let iy = Math.floor((y - radius) / cell) - 1; iy <= iyLast; iy++) {
+    for (let ix = ixFirst; ix <= ixLast; ix++) {
+      for (let iy = iyFirst; iy <= iyLast; iy++) {
         if (visits >= PENCIL_GRAIN_MAX_CELLS) {
           return joinHoles(g, tail);
         }

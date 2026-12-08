@@ -27,15 +27,18 @@ import {
   type PathSink,
 } from './outline';
 import {
+  PENCIL_GRAIN_AREA_PT,
   PENCIL_GRAIN_CELL_PT,
   PENCIL_GRAIN_HOLE_PT,
   PENCIL_GRAIN_JITTER,
   PENCIL_GRAIN_MARGIN,
   PENCIL_GRAIN_MAX_CELLS,
   PENCIL_GRAIN_MAX_VISITS,
+  PENCIL_GRAIN_MAX_WIDTH_PT,
   PENCIL_GRAIN_TURNS,
   PENCIL_MAX_COVERAGE,
   PENCIL_MIN_COVERAGE,
+  dotGrain,
   grainCell,
   grainClearance,
   grainHash,
@@ -44,8 +47,10 @@ import {
   grainTurn,
   holeFits,
   pencilCoverage,
+  renderGrain,
   toothAt,
   writeHole,
+  type GrainPlanes,
 } from './pencil';
 import {
   MIN_RADIUS,
@@ -64,6 +69,7 @@ import {
 } from './pens';
 import {
   HALF_PI,
+  MAX_ABS_POSITION,
   clampPosition,
   dequantAltitude,
   dequantAngle,
@@ -1105,6 +1111,7 @@ const EXPECTED_CONSTANTS = [
   'PENCIL_GRAIN_MARGIN',
   'PENCIL_GRAIN_MAX_CELLS',
   'PENCIL_GRAIN_MAX_VISITS',
+  'PENCIL_GRAIN_MAX_WIDTH_PT',
   'PENCIL_GRAIN_TURNS',
   'PENCIL_MAX_COVERAGE',
   'PENCIL_MAX_TILT_WIDEN',
@@ -1179,6 +1186,29 @@ describe('pencil grain lattice (B1p)', () => {
     expect(grainCell(1)).toBe(PENCIL_GRAIN_CELL_PT);
     expect(grainCell(16)).toBe(Math.sqrt(5));
     expect((PENCIL_GRAIN_TURNS * Math.PI) / 16).toBeCloseTo(HALF_PI, 15);
+  });
+
+  it('grainCell rounds the width to f32 like stored strokes; NaN, zero or negative give the floor cell', () => {
+    // The cell outlineStroke and the builder use, whatever the caller passes.
+    for (const w of [0.3, 2.4, 16.1, 1000.7, 123456.789]) {
+      expect(Math.fround(w)).not.toBe(w);
+      expect(grainCell(w)).toBe(grainCell(Math.fround(w)));
+    }
+    expect(grainCell(2.4)).not.toBe(
+      Math.sqrt(PENCIL_GRAIN_AREA_PT * maxHalfWidth(TOOL.pencil, 2.4)),
+    );
+    // Idempotent for stored (f32) widths: the formula of B1p, so no golden moves.
+    for (const w of [0.25, 0.5, 1, 1.5, 2.4, 4, 8, 16, 24, 1000.7, PENCIL_GRAIN_MAX_WIDTH_PT]) {
+      const f = Math.fround(w);
+      const before = Math.max(
+        PENCIL_GRAIN_CELL_PT,
+        Math.sqrt(PENCIL_GRAIN_AREA_PT * maxHalfWidth(TOOL.pencil, f)),
+      );
+      expect(grainCell(f)).toBe(before);
+    }
+    for (const w of [NaN, 0, -0, -1, -1e30, -Infinity, 1e-50]) {
+      expect(grainCell(w)).toBe(PENCIL_GRAIN_CELL_PT);
+    }
   });
 
   it('writeHole: a clockwise square of the given side, centred, turned by k·π/16', () => {
@@ -1370,9 +1400,98 @@ describe('pencil outlines (B1p)', () => {
         expect(o.points.every((v) => Number.isFinite(v))).toBe(true);
         expect(holeQuads(o).length / 8).toBeLessThanOrEqual(PENCIL_GRAIN_MAX_CELLS);
       }
+
+      // Records the codec accepts, batch and streaming (E1). Wider than PENCIL_GRAIN_MAX_WIDTH_PT
+      // there is no grain: before B1p-fix these widths hung (lattice indices past 2^53, so
+      // `ix++` stood still). At 16 pt across the codec's whole range one segment spans more
+      // lattice columns (rows) than the visit budget, so it spends the budget at once.
+      const shapes: [string, number[], number[]][] = [
+        ['horizontal', [10, 20], [0, 0]],
+        ['vertical', [10, 10], [0, 20]],
+        ['tap', [5], [5]],
+      ];
+      const stored: [string, number, number[], number[]][] = [
+        ...[1e36, 3.4e38].flatMap((w) =>
+          shapes.map(([name, x, y]): [string, number, number[], number[]] => [
+            `${name} at width ${String(w)}`,
+            w,
+            x,
+            y,
+          ]),
+        ),
+        ['codec-wide horizontal', 16, [-MAX_ABS_POSITION, MAX_ABS_POSITION], [0, 0]],
+        ['codec-wide vertical', 16, [0, 0], [-MAX_ABS_POSITION, MAX_ABS_POSITION]],
+      ];
+      const solid = (name: string, o: Outline): void => {
+        expect(o.points.length, name).toBeGreaterThan(0);
+        expect(
+          o.points.every((v) => Number.isFinite(v)),
+          name,
+        ).toBe(true);
+        expect(holeQuads(o), name).toHaveLength(0);
+      };
+      const streamed = (name: string, s: StrokeData): void => {
+        const live = drive(
+          {
+            options: { tool: TOOL.pencil, style: s.style, pointerType: 'pen', twistSeen: false },
+            readings: Array.from(s.samples.x, (x, i) => reading(x, s.samples.y[i] ?? 0, i * 8)),
+            cuts: [1],
+            views: [0, 1],
+            reports: [true],
+          },
+          false,
+        );
+        expect(live.problem, name).toBeNull();
+        expect(outlineDiff(outlineStroke(live.stroke), live.outline), name).toBeNull();
+        solid(name, live.outline);
+      };
+      for (const [name, width, x, y] of stored) {
+        const back = decodeStroke(
+          encodeStroke(makeStroke({ tool: TOOL.pencil, style: { width }, x, y })),
+        );
+        expect(back.ok, name).toBe(true);
+        if (!back.ok) continue;
+        solid(name, outlineStroke(back.stroke));
+        streamed(name, back.stroke);
+      }
+      // In memory a stroke may hold any finite coordinate: the core clamps it to ±2^44 pt.
+      const far = makeStroke({
+        tool: TOOL.pencil,
+        style: { width: 16 },
+        x: [-1e300, 1e300],
+        y: [1e300, 1e300],
+      });
+      solid('far', outlineStroke(far));
+      streamed('far', far);
     },
     SLOW,
   );
+
+  it('a width that is not finite and > 0 as f32 is rejected everywhere, as the codec and builder did', () => {
+    for (const width of [1e40, 1e-50]) {
+      const s = makeStroke({ tool: TOOL.pencil, style: { width }, x: [0, 10], y: [0, 0] });
+      expect(() => outlineStroke(s)).toThrow(/width/);
+      expect(() => strokeSpine(s)).toThrow(/width/);
+      expect(() => strokeBounds(s)).toThrow(/width/);
+      expect(() => encodeStroke(s)).toThrow(/width/);
+      expect(() =>
+        createOutlineBuilder({
+          tool: TOOL.pencil,
+          style: s.style,
+          pointerType: 'pen',
+          twistSeen: false,
+        }),
+      ).toThrow(/width/);
+    }
+    // The widest and narrowest f32 widths still outline (solid past PENCIL_GRAIN_MAX_WIDTH_PT).
+    for (const width of [3.4e38, 1e-45]) {
+      const o = outlineStroke(
+        makeStroke({ tool: TOOL.pencil, style: { width }, x: [0, 10], y: [0, 0] }),
+      );
+      expect(o.points.every((v) => Number.isFinite(v))).toBe(true);
+      expect(holeQuads(o)).toHaveLength(0);
+    }
+  });
 
   it(
     'the grain reaches the end of long, dense shading; only hostile records reach its bounds',
@@ -1393,17 +1512,23 @@ describe('pencil outlines (B1p)', () => {
         });
       const grained = (
         s: StrokeData,
-      ): { visits: number; cells: number; settled: number; centres: [number, number][] } => {
+      ): {
+        visits: number;
+        cells: number;
+        skips: number;
+        settled: number;
+        centres: [number, number][];
+      } => {
         const core = createCore(coreConfigFor(s, false));
         feedStroke(core, s);
         const g = core.grain;
         if (g === null) throw new Error('a pencil core has grain state');
-        const { visits, cells, settled } = g;
+        const { visits, cells, skips, settled } = g;
         const o = renderOutline(TOOL.pencil, coreRender(core));
         expect(o.points.every((v) => Number.isFinite(v))).toBe(true);
         const q = holeQuads(o);
         const centres = Array.from({ length: q.length / 8 }, (_, h) => holeCentre(q, h));
-        return { visits, cells, settled, centres };
+        return { visits, cells, skips, settled, centres };
       };
       const xs = (n: number, step: number): number[] =>
         Array.from({ length: n }, (_, i) => 0.37 + i * step);
@@ -1423,6 +1548,9 @@ describe('pencil outlines (B1p)', () => {
       expect(line.visits / line.settled).toBeLessThan(400);
       expect(line.visits).toBeLessThan(PENCIL_GRAIN_MAX_VISITS / 4);
       expect(line.cells).toBeLessThan(PENCIL_GRAIN_MAX_CELLS / 8);
+      // Columns a segment's capsule cannot reach are counted too: at most four per segment.
+      expect(line.skips).toBeGreaterThan(0);
+      expect(line.skips).toBeLessThanOrEqual(4 * line.settled);
       for (let band = 0; band < 6; band++) {
         const inBand = line.centres.filter(([x]) => x >= band * 500 && x < (band + 1) * 500);
         expect(inBand.length, `holes in band ${String(band)} (500 pt each)`).toBeGreaterThan(1000);
@@ -1472,9 +1600,107 @@ describe('pencil outlines (B1p)', () => {
       expect(far.visits).toBeLessThan(PENCIL_GRAIN_MAX_VISITS);
       expect(far.centres.length).toBeLessThanOrEqual(PENCIL_GRAIN_MAX_CELLS);
       expect(lastX(far.centres)).toBeLessThan(1e6);
+
+      // Hostile: segments 4 × 10⁷ pt long span more lattice columns (or, upright, one column
+      // more rows) than the visit bound, so the first one spends it at once: no cell decided.
+      const span = [0, 4e7, 8e7, 1.2e8];
+      const rest = span.map(() => 0);
+      for (const [name, x, y] of [
+        ['columns', span, rest],
+        ['rows', rest, span],
+      ] as const) {
+        const long = grained(makeStroke({ tool: TOOL.pencil, style: { width: 16 }, x, y }));
+        expect(long.settled, name).toBeGreaterThan(0);
+        expect(long.visits, name).toBe(PENCIL_GRAIN_MAX_VISITS);
+        expect(long.cells, name).toBe(0);
+        expect(long.centres, name).toHaveLength(0);
+      }
+
+      // Up to PENCIL_GRAIN_MAX_WIDTH_PT a pencil has grain; the next f32 width has none.
+      const atCap = makeStroke({
+        tool: TOOL.pencil,
+        style: { width: PENCIL_GRAIN_MAX_WIDTH_PT },
+        x: [0, 10],
+        y: [0, 0],
+      });
+      const pastCap: StrokeData = {
+        ...atCap,
+        style: { ...atCap.style, width: PENCIL_GRAIN_MAX_WIDTH_PT + 0.125 },
+      };
+      expect(Math.fround(pastCap.style.width)).toBe(PENCIL_GRAIN_MAX_WIDTH_PT + 0.125);
+      expect(createCore(coreConfigFor(atCap, false)).grain).not.toBeNull();
+      expect(createCore(coreConfigFor(pastCap, false)).grain).toBeNull();
+      expect(holeQuads(outlineStroke(pastCap))).toHaveLength(0);
+      // At the cap the narrowest capsule (no pressure, upright) of the first segment already
+      // decides every cell the bound allows, so before B1p-fix every wider stroke that did not
+      // hang spent its grain budget on its first segment (or its dot): no other output changes.
+      const capLine = grained(
+        makeStroke({
+          tool: TOOL.pencil,
+          style: { width: PENCIL_GRAIN_MAX_WIDTH_PT },
+          x: [0, 1, 2, 3, 4].map((i) => i * 2 ** 23),
+          y: [0, 0, 0, 0, 0],
+          pressure: [0, 0, 0, 0, 0],
+        }),
+      );
+      expect(capLine.settled).toBeGreaterThan(0);
+      expect(capLine.cells).toBe(PENCIL_GRAIN_MAX_CELLS);
+      expect(capLine.visits).toBeLessThan(PENCIL_GRAIN_MAX_VISITS);
+      expect(capLine.centres.length).toBeGreaterThan(0);
+      expect(lastX(capLine.centres)).toBeLessThan(2 ** 23);
     },
     SLOW,
   );
+
+  it('lattice loops that cannot finish within the budget spend it at once, without walking', () => {
+    // Through outlineStroke and the builder, positions are clamped to ±2^44 pt and the grain
+    // stops at PENCIL_GRAIN_MAX_WIDTH_PT, so lattice indices stay safe integers. These synthetic
+    // planes check the guards anyway: past 2^53 `ix++` would stand still.
+    const core = createCore(
+      coreConfigFor(makeStroke({ tool: TOOL.pencil, style: { width: 16 }, x: [0], y: [0] }), false),
+    );
+    const g = core.grain;
+    if (g === null) throw new Error('a pencil core has grain state');
+    const planes = (kx: number[], ky: number[]): GrainPlanes => ({
+      K: kx.length,
+      kx: Float64Array.from(kx),
+      ky: Float64Array.from(ky),
+      krun: Float64Array.from(kx, (x, k) =>
+        k === 0 ? 0 : Math.hypot(x - (kx[0] ?? 0), (ky[k] ?? 0) - (ky[0] ?? 0)),
+      ),
+      kep: Float64Array.from(kx, () => 0.5),
+      kalt: Float64Array.from(kx, () => HALF_PI),
+    });
+    const none = new Float64Array(0);
+    const render = (p: GrainPlanes): number =>
+      renderGrain(g, p, none, none, none, 0, 0, 0, 0).holes.length;
+    expect(render(planes([1e20, 1e20 + 1e6], [0, 0]))).toBe(0);
+    expect(render(planes([0, 0], [1e20, 1e20 + 1e6]))).toBe(0);
+    expect(render(planes([0, 1e8], [0, 0]))).toBe(0);
+    expect(render(planes([0, 0], [0, 1e8]))).toBe(0);
+    // A render restores the budget it spent.
+    expect([g.visits, g.cells, g.skips]).toEqual([0, 0, 0]);
+    expect(dotGrain(g, planes([1e20], [1e20]), 8).holes).toHaveLength(0);
+    expect(dotGrain(g, planes([0], [0]), 1e7).holes).toHaveLength(0);
+    expect(dotGrain(g, planes([0], [0]), 8).holes.length).toBeGreaterThan(0);
+
+    // Spent skipped columns stop the grain like spent visits or cells.
+    const line = makeStroke({
+      tool: TOOL.pencil,
+      style: { width: 16 },
+      x: [0, 50, 100],
+      y: [0, 0, 0],
+    });
+    const holesWith = (skips: number): number => {
+      const c = createCore(coreConfigFor(line, false));
+      if (c.grain === null) throw new Error('a pencil core has grain state');
+      c.grain.skips = skips;
+      feedStroke(c, line);
+      return holeQuads(renderOutline(TOOL.pencil, coreRender(c))).length;
+    };
+    expect(holesWith(0)).toBeGreaterThan(0);
+    expect(holesWith(PENCIL_GRAIN_MAX_VISITS)).toBe(0);
+  });
 
   it('[D3] decode failures and unknown tools still give no outline and never throw', () => {
     const first = pencilGoldenStrokes()[0];
