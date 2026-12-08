@@ -24,6 +24,7 @@ import {
   WEB_LOCK_PREFIX,
 } from './constants';
 import { negotiateCodec } from './recorder';
+import { createAudioService } from './service';
 import { runAudioBootRecovery } from './recovery';
 
 interface SavedToastView {
@@ -52,7 +53,7 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
     });
   });
 
-  it('shows micPermissionDenied toast and performs zero writes when microphone permission is denied (A14)', async () => {
+  it('sets micBlocked start error, announces politely, and performs zero writes when microphone permission is denied (A14, M1, M3)', async () => {
     const h = await createTestServices();
     try {
       const nb = h.services.library.accessor.notebooks.create({ title: 'Bio 101' });
@@ -65,9 +66,11 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
 
       await harness.audio.record(nb.id);
       expect(harness.audio.state()).toEqual({ kind: 'idle' });
-      expect(harness.toasts).toEqual([
-        { key: 'audio.micPermissionDenied', tone: 'warning', icon: 'mic-off' },
-      ]);
+      expect(harness.audio.startErrorFor?.(nb.id)).toEqual({
+        notebookId: nb.id,
+        kind: 'micBlocked',
+      });
+      expect(harness.announcements.some((a) => a.includes('Safari'))).toBe(true);
       expect(await readAllRecChunks(h.services.store)).toEqual([]);
 
       const nbDocId = notebookDocId(nb.id);
@@ -76,7 +79,182 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
         [],
       );
       h.services.docStore.release(nbDocId);
+
+      harness.audio.dismissStartError?.(nb.id);
+      expect(harness.audio.startErrorFor?.(nb.id)).toBeNull();
       await harness.audio.dispose();
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('M2/R2/R3: maps NotReadableError, NotFoundError, unsupported codec, and unknown getUserMedia errors distinctly', async () => {
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'Physics' });
+
+      // NotReadableError -> micInUse banner
+      const inUse = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        autoRecover: false,
+        captureOptions: {
+          getUserMediaError: new DOMException('Device busy', 'NotReadableError'),
+        },
+      });
+      await inUse.audio.record(nb.id);
+      expect(inUse.audio.startErrorFor?.(nb.id)).toEqual({ notebookId: nb.id, kind: 'micInUse' });
+      await inUse.audio.dispose();
+
+      // NotFoundError -> micMissing banner
+      const missing = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        autoRecover: false,
+        captureOptions: {
+          getUserMediaError: new DOMException('No mic', 'NotFoundError'),
+        },
+      });
+      await missing.audio.record(nb.id);
+      expect(missing.audio.startErrorFor?.(nb.id)).toEqual({
+        notebookId: nb.id,
+        kind: 'micMissing',
+      });
+      await missing.audio.dispose();
+
+      // Unsupported codec -> notSupported banner
+      const unsupported = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        autoRecover: false,
+        captureOptions: { supportedMimeTypes: [] },
+      });
+      await unsupported.audio.record(nb.id);
+      expect(unsupported.audio.startErrorFor?.(nb.id)).toEqual({
+        notebookId: nb.id,
+        kind: 'notSupported',
+      });
+      await unsupported.audio.dispose();
+
+      // Unknown error -> >= 8s action toast (startFailed with Try again)
+      const unknown = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        autoRecover: false,
+        captureOptions: { getUserMediaError: new Error('Unexpected failure') },
+      });
+      await unknown.audio.record(nb.id);
+      const lastToast = unknown.toasts[unknown.toasts.length - 1] as
+        | {
+            readonly key?: string;
+            readonly durationMs?: number;
+            readonly action?: { readonly key?: string };
+          }
+        | undefined;
+      expect(lastToast?.key).toBe('audio.startFailed');
+      expect(lastToast?.durationMs).toBeGreaterThanOrEqual(8000);
+      expect(lastToast?.action?.key).toBe('audio.tryAgain');
+      await unknown.audio.dispose();
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('M5/R4/n3: cleans up tracks, locks, empty row and name numbers when recorder throws after getUserMedia, and seals on recorder.onerror', async () => {
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'Chem' });
+      let trackStopped = false;
+      const customLocks = createFakeLockManager();
+
+      const failingHarness = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        lockManager: customLocks,
+        autoRecover: false,
+        captureOptions: {
+          createRecorderError: new DOMException('Encoder unavailable', 'NotSupportedError'),
+        },
+      });
+      const origGetUserMedia = failingHarness.capture.adapter.getUserMedia.bind(
+        failingHarness.capture.adapter,
+      );
+      const patchedAdapter = {
+        ...failingHarness.capture.adapter,
+        async getUserMedia(constraints: MediaStreamConstraints) {
+          const stream = await origGetUserMedia(constraints);
+          const tracks = stream.getTracks().map((tr) => ({
+            ...tr,
+            stop() {
+              trackStopped = true;
+              tr.stop();
+            },
+          }));
+          return {
+            getAudioTracks: () => tracks,
+            getTracks: () => tracks,
+          };
+        },
+      };
+      const serviceWithPatch = createAudioService({
+        ...h.services,
+        library: h.services.library.accessor,
+        capture: patchedAdapter,
+        locks: customLocks.locks,
+        autoRecover: false,
+        showToast: (toast: unknown) => {
+          (failingHarness.toasts as unknown[]).push(toast);
+          return () => undefined;
+        },
+      });
+
+      // Must resolve (never reject), stop tracks, release lock, create 0 rows, show >= 8s startFailed toast
+      await expect(serviceWithPatch.record(nb.id)).resolves.toBeUndefined();
+      expect(trackStopped).toBe(true);
+      expect(serviceWithPatch.state()).toEqual({ kind: 'idle' });
+      const failToast = failingHarness.toasts[failingHarness.toasts.length - 1] as
+        { readonly key?: string; readonly durationMs?: number } | undefined;
+      expect(failToast?.key).toBe('audio.startFailed');
+      expect(failToast?.durationMs).toBeGreaterThanOrEqual(8000);
+
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      expect(notebookOf(nbDoc, h.services.model).recordings.list({ includeTrashed: true })).toEqual(
+        [],
+      );
+      h.services.docStore.release(nbDocId);
+      await serviceWithPatch.dispose();
+      await failingHarness.audio.dispose();
+
+      // Now verify recorder.onerror mid-recording seals saved chunks and notifies user (R4)
+      const okHarness = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        autoRecover: false,
+      });
+      await okHarness.audio.record(nb.id);
+      const rec = okHarness.capture.latestRecorder();
+      expect(rec).not.toBeNull();
+      h.clock.advance(2_100);
+      await vi.waitFor(async () => {
+        expect((await readAllRecChunks(h.services.store)).length).toBeGreaterThan(0);
+      });
+      rec?.triggerError(new Event('error'));
+      await vi.waitFor(() => {
+        expect(okHarness.audio.state()).toEqual({ kind: 'idle' });
+        const errToast = okHarness.toasts[okHarness.toasts.length - 1] as
+          { readonly key?: string; readonly durationMs?: number } | undefined;
+        expect(errToast?.key).toBe('audio.recorderErrorSavedToast');
+        expect(errToast?.durationMs).toBeGreaterThanOrEqual(8000);
+      });
+      // n3: first successful recording after failed start is named "Recording 1" (no wasted number)
+      const nbDoc2 = await h.services.docStore.open(nbDocId);
+      const recs = notebookOf(nbDoc2, h.services.model).recordings.list();
+      expect(recs).toHaveLength(1);
+      expect(recs[0]?.title).toBe('Recording 1');
+      expect(recs[0]?.segments.length).toBeGreaterThanOrEqual(1);
+      h.services.docStore.release(nbDocId);
+      await okHarness.audio.dispose();
     } finally {
       await h.dispose();
     }
@@ -341,14 +519,41 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
       expect(recoveredNb?.recoveredFrom).toBe(goneNotebookId);
       expect(recoveredNb?.title).toContain('Recovered recording');
 
-      // 4. Never raises S13 interrupted banner after boot recovery!
-      expect(tabB.audio.interruptedFor(existingNb.id)).toBeNull();
+      // 4. R1 (M6): raises a persisted one-time reload notice for the existing notebook,
+      //    and keeps no notice for the gone notebook (B9's Recovered badge/banner applies there).
+      const reloadPrompt = tabB.audio.interruptedFor(existingNb.id);
+      expect(reloadPrompt).toMatchObject({
+        notebookId: existingNb.id,
+        recordingId: existingRecId,
+        reason: 'reloaded',
+        nextSegmentIndex: 1,
+        priorDurationMs: 2000,
+      });
+      expect(reloadPrompt?.offerPlayOnly).toBeFalsy();
       if (recoveredNb) {
         expect(tabB.audio.interruptedFor(recoveredNb.id)).toBeNull();
       }
 
-      releaseLiveLock();
+      // Reloading again before acting rehydrates the persisted notice; >30 min later offers Play only (R1).
       await tabB.audio.dispose();
+      h.clock.advance(31 * 60 * 1000);
+      const tabC = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        lockManager: sharedLocks,
+        autoRecover: true,
+      });
+      await vi.waitFor(() => {
+        h.frames.step((ms) => {
+          h.clock.advance(ms);
+        }, 60);
+        expect(tabC.audio.interruptedFor(existingNb.id)?.offerPlayOnly).toBe(true);
+      });
+      tabC.audio.dismissInterrupted(existingNb.id);
+      expect(tabC.audio.interruptedFor(existingNb.id)).toBeNull();
+
+      releaseLiveLock();
+      await tabC.audio.dispose();
     } finally {
       await h.dispose();
     }

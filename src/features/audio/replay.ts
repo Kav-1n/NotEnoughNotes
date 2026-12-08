@@ -18,6 +18,8 @@ import type { Point, Rect, Unsubscribe } from '@/lib/pure/geometry';
 import { isPurgeValid, isTrashed } from '@/model';
 import type { Ctx2D, EngineExtensionContext, TapEvent } from '@/engine/types';
 import {
+  dismissTapHintStorage,
+  MIN_HALO_DURATION_MS,
   REPLAY_ACTIVE_OPACITY,
   REPLAY_COMPLETED_OPACITY,
   REPLAY_FUTURE_OPACITY,
@@ -96,9 +98,25 @@ interface CachedReplayStroke {
   readonly data: StrokeData;
   readonly offsetMs: number;
   readonly durationMs: number;
+  /** Effective halo duration (>= MIN_HALO_DURATION_MS or until next stroke starts, n4). */
+  haloDurationMs: number;
   readonly bbox: Rect;
   /** Cached page-space Path2D (or PathSink in recording tests) so outlines are never recomputed on redraw! */
   path: PathSink | null;
+}
+
+/** Computes effective halo duration for a stroke so brief dots/ticks stay visible (n4). */
+export function effectiveHaloDurationMs(
+  strokeDurationMs: number,
+  offsetMs: number,
+  nextStrokeOffsetMs: number | null,
+): number {
+  const raw = Math.max(0, strokeDurationMs);
+  if (nextStrokeOffsetMs !== null && nextStrokeOffsetMs > offsetMs) {
+    const gap = nextStrokeOffsetMs - offsetMs;
+    return Math.max(raw, Math.min(MIN_HALO_DURATION_MS, gap));
+  }
+  return Math.max(raw, MIN_HALO_DURATION_MS);
 }
 
 export interface ReplayHost {
@@ -164,16 +182,114 @@ export function createReplayController(
   let flashedStroke: { readonly pageId: string; readonly strokeId: string } | null = null;
   let unsubTapHandler: Unsubscribe | null = null;
 
+  // m7: batch camera redraws to 1/frame and cache overlay rect & tone-aware halo colours
+  let cameraRafId: number | null = null;
+  let cachedOverlayRect: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  } | null = null;
+  let cachedToneColors: {
+    readonly lightWash: string;
+    readonly lightFlash: string;
+    readonly darkWash: string;
+    readonly darkFlash: string;
+  } | null = null;
+  let resizeObserver: ResizeObserver | null = null;
+  let themeObserver: MutationObserver | null = null;
+
   let redraws = 0;
   let lastDrawDurationMs = 0;
   let destroyed = false;
 
-  function readCssToken(name: string, fallbackName: string): string {
+  function readCssToken(name: string, fallbackHex: string): string {
     if (!win || typeof win.getComputedStyle !== 'function') {
-      return '';
+      return fallbackHex;
     }
     const style = win.getComputedStyle(doc.documentElement);
-    return style.getPropertyValue(name).trim() || style.getPropertyValue(fallbackName).trim();
+    return style.getPropertyValue(name).trim() || fallbackHex;
+  }
+
+  function getToneColors(): {
+    readonly lightWash: string;
+    readonly lightFlash: string;
+    readonly darkWash: string;
+    readonly darkFlash: string;
+  } {
+    // m6: pick halo & flash colours by page tone (light paper vs dark paper), never app-theme --accent-wash
+    cachedToneColors ??= {
+      lightWash: readCssToken('--nen-lavender-300', '#bca5f2'),
+      lightFlash: readCssToken('--nen-lavender-500', '#9373d1'),
+      darkWash: readCssToken('--nen-lavender-400', '#a88be3'),
+      darkFlash: readCssToken('--nen-lavender-300', '#bca5f2'),
+    };
+    return cachedToneColors;
+  }
+
+  function getOverlayRect(): {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  } {
+    if (cachedOverlayRect === null) {
+      const r = ctx.overlay.element.getBoundingClientRect();
+      cachedOverlayRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    return cachedOverlayRect;
+  }
+
+  function invalidateOverlayRect(): void {
+    cachedOverlayRect = null;
+  }
+
+  function cancelCameraRaf(): void {
+    if (cameraRafId !== null) {
+      if (win && typeof win.cancelAnimationFrame === 'function') {
+        win.cancelAnimationFrame(cameraRafId);
+      } else if (typeof globalThis.cancelAnimationFrame === 'function') {
+        globalThis.cancelAnimationFrame(cameraRafId);
+      }
+      cameraRafId = null;
+    }
+  }
+
+  function scheduleCameraRedraw(): void {
+    if (destroyed || activeRecordingId === null || cameraRafId !== null) return;
+    const onFrame = (): void => {
+      cameraRafId = null;
+      if (!destroyed && activeRecordingId !== null) {
+        drawOverlay(currentPlayheadMs(), true);
+      }
+    };
+    if (win && typeof win.requestAnimationFrame === 'function') {
+      cameraRafId = win.requestAnimationFrame(onFrame);
+    } else if (typeof globalThis.requestAnimationFrame === 'function') {
+      cameraRafId = globalThis.requestAnimationFrame(onFrame);
+    } else {
+      drawOverlay(currentPlayheadMs(), true);
+    }
+  }
+
+  if (typeof ResizeObserver === 'function') {
+    resizeObserver = new ResizeObserver(() => {
+      invalidateOverlayRect();
+    });
+    resizeObserver.observe(ctx.overlay.element);
+  }
+  const onWinResize = (): void => {
+    invalidateOverlayRect();
+  };
+  win?.addEventListener('resize', onWinResize);
+  if (typeof MutationObserver === 'function') {
+    themeObserver = new MutationObserver(() => {
+      cachedToneColors = null;
+    });
+    themeObserver.observe(doc.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'class', 'style'],
+    });
   }
 
   function clearTransitionTimer(): void {
@@ -200,11 +316,13 @@ export function createReplayController(
   }
 
   function teardownCanvasAndTap(): void {
+    cancelCameraRaf();
     clearTransitionTimer();
     clearFlashTimer();
     unsubTapHandler?.();
     unsubTapHandler = null;
     releaseAllPageBindings();
+    invalidateOverlayRect();
     if (canvas !== null) {
       canvas.width = 0;
       canvas.height = 0;
@@ -248,8 +366,26 @@ export function createReplayController(
         flat.push(...list);
       }
     }
+    // n4: compute effective halo duration (>= MIN_HALO_DURATION_MS or until next stroke starts)
+    const byOffset = [...flat].sort((a, b) => a.offsetMs - b.offsetMs);
+    for (let i = 0; i < byOffset.length; i++) {
+      const cur = byOffset[i];
+      if (!cur) continue;
+      let nextOffset: number | null = null;
+      for (let j = i + 1; j < byOffset.length; j++) {
+        const candidate = byOffset[j];
+        if (candidate && candidate.offsetMs > cur.offsetMs) {
+          nextOffset = candidate.offsetMs;
+          break;
+        }
+      }
+      cur.haloDurationMs = effectiveHaloDurationMs(cur.durationMs, cur.offsetMs, nextOffset);
+    }
+
     allStrokes = flat;
-    transitions = computeTransitionTimestamps(flat);
+    transitions = computeTransitionTimestamps(
+      flat.map((s) => ({ offsetMs: s.offsetMs, durationMs: s.haloDurationMs })),
+    );
 
     if (durationMs > 0 && flat.length > 0) {
       const bucketed = new Set<number>();
@@ -331,6 +467,7 @@ export function createReplayController(
           data: decoded,
           offsetMs: decoded.audio.offsetMs,
           durationMs: strokeDurationOf(decoded),
+          haloDurationMs: Math.max(strokeDurationOf(decoded), MIN_HALO_DURATION_MS),
           bbox: nextBbox,
           path: null,
         });
@@ -399,7 +536,7 @@ export function createReplayController(
     let futureCount = 0;
     let activeIds = '';
     for (const s of allStrokes) {
-      const ph = classifyStrokeReplayPhase(s.offsetMs, s.durationMs, playheadMs);
+      const ph = classifyStrokeReplayPhase(s.offsetMs, s.haloDurationMs, playheadMs);
       if (ph === 'future') {
         futureCount += 1;
       } else if (ph === 'active') {
@@ -413,7 +550,7 @@ export function createReplayController(
   function pageOriginInOverlay(pageId: string): Point | null {
     const clientOrigin = ctx.camera.toClient(pageId, { x: 0, y: 0 });
     if (clientOrigin === null) return null;
-    const overlayRect = ctx.overlay.element.getBoundingClientRect();
+    const overlayRect = getOverlayRect();
     return {
       x: clientOrigin.x - overlayRect.left,
       y: clientOrigin.y - overlayRect.top,
@@ -433,7 +570,7 @@ export function createReplayController(
     const c = ensureCanvas();
     if (c === null || canvas === null) return;
 
-    const overlayRect = ctx.overlay.element.getBoundingClientRect();
+    const overlayRect = getOverlayRect();
     const cssW = Math.max(1, Math.round(overlayRect.width || (win?.innerWidth ?? 1024)));
     const cssH = Math.max(1, Math.round(overlayRect.height || (win?.innerHeight ?? 768)));
     const dpr = Math.max(1, win?.devicePixelRatio ?? 1);
@@ -449,8 +586,7 @@ export function createReplayController(
     c.clearRect(0, 0, widthPx, heightPx);
 
     const zoom = ctx.camera.zoom();
-    const washColor = readCssToken('--accent-wash', '--accent-subtle') || '#BCA5F2';
-    const flashColor = readCssToken('--accent-highlight', '--accent-brand') || '#9373D1';
+    const toneColors = getToneColors();
 
     for (const pageRec of ctx.pages.list()) {
       const entries = cachedByPage.get(pageRec.id);
@@ -467,6 +603,8 @@ export function createReplayController(
       }
 
       const tone = resolvePageTone(pageRec.paper);
+      const washColor = tone === 'dark' ? toneColors.darkWash : toneColors.lightWash;
+      const flashColor = tone === 'dark' ? toneColors.darkFlash : toneColors.lightFlash;
       const darkHex = resolveDarkPaperHex(pageRec.paper);
       const hlSpec = highlighterComposite(tone);
 
@@ -492,7 +630,7 @@ export function createReplayController(
         const path = getOrBuildPath(entry);
         if (path === null) continue;
 
-        const phase = classifyStrokeReplayPhase(entry.offsetMs, entry.durationMs, playheadMs);
+        const phase = classifyStrokeReplayPhase(entry.offsetMs, entry.haloDurationMs, playheadMs);
         const opacity =
           phase === 'future'
             ? REPLAY_FUTURE_OPACITY
@@ -606,6 +744,10 @@ export function createReplayController(
       }
     });
 
+    // m1: hide the tap-to-seek hint after the first successful stroke tap
+    dismissTapHintStorage();
+    onSnapshotChanged();
+
     return true;
   }
 
@@ -672,8 +814,7 @@ export function createReplayController(
     onSnapshotChanged();
   });
   const unsubCamera = ctx.camera.subscribe(() => {
-    if (destroyed || activeRecordingId === null) return;
-    drawOverlay(currentPlayheadMs(), true);
+    scheduleCameraRedraw();
   });
 
   syncWithAudioState();
@@ -695,6 +836,12 @@ export function createReplayController(
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
+      cancelCameraRaf();
+      resizeObserver?.disconnect();
+      resizeObserver = null;
+      themeObserver?.disconnect();
+      themeObserver = null;
+      win?.removeEventListener('resize', onWinResize);
       unsubAudio();
       unsubPages();
       unsubCamera();

@@ -17,10 +17,54 @@ export const PENDING_AUDIO_CAP_MS = 30 * 60 * 1000;
 export const PEAK_INTERVAL_MS = 100;
 export const TAP_SEEK_LEAD_IN_MS = 2000;
 export const SKIP_STEP_MS = 15_000;
-export const SCRUB_ARROW_STEP_MS = 10_000;
+export const SCRUB_ARROW_STEP_MS = 5_000;
 export const SCRUB_SHIFT_ARROW_STEP_MS = 15_000;
 export const SAVED_TOAST_DURATION_MS = 8_000;
 export const TAP_FLASH_DURATION_MS = 400;
+export const RELOAD_RESUME_MAX_AGE_MS = 30 * 60 * 1000;
+export const MIN_HALO_DURATION_MS = 1000;
+export const INTERRUPTED_PROMPTS_META_KEY = 'audio.interruptedPrompts';
+export const TAP_HINT_STORAGE_KEY = 'nen:audio:tapHint';
+export const TAP_HINT_MAX_PLAYS = 3;
+
+export interface TapHintState {
+  readonly shownCount: number;
+  readonly dismissed: boolean;
+}
+
+export function readTapHintState(): TapHintState {
+  try {
+    const raw = globalThis.localStorage.getItem(TAP_HINT_STORAGE_KEY);
+    if (!raw) return { shownCount: 0, dismissed: false };
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return { shownCount: 0, dismissed: false };
+    }
+    const r = parsed as Record<string, unknown>;
+    return {
+      shownCount:
+        typeof r.shownCount === 'number' && Number.isFinite(r.shownCount) ? r.shownCount : 0,
+      dismissed: r.dismissed === true,
+    };
+  } catch {
+    return { shownCount: 0, dismissed: false };
+  }
+}
+
+export function writeTapHintState(next: TapHintState): void {
+  try {
+    globalThis.localStorage.setItem(TAP_HINT_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors (private mode / quota)
+  }
+}
+
+export function dismissTapHintStorage(): void {
+  const cur = readTapHintState();
+  if (!cur.dismissed) {
+    writeTapHintState({ shownCount: cur.shownCount, dismissed: true });
+  }
+}
 
 export const REPLAY_FUTURE_OPACITY = 0.25;
 export const REPLAY_ACTIVE_OPACITY = 1.0;
@@ -57,12 +101,24 @@ export type AudioMissingBlobState =
   | { readonly kind: 'availableOnline' }
   | { readonly kind: 'notUploadedYet'; readonly device: string };
 
+export type InterruptedRecordingReason = 'backgrounded' | 'reloaded';
+
 export interface InterruptedRecordingPrompt {
   readonly notebookId: string;
   readonly recordingId: string;
   readonly title: string;
   readonly nextSegmentIndex: number;
   readonly priorDurationMs: number;
+  readonly reason?: InterruptedRecordingReason;
+  readonly lastSavedAtMs?: number;
+  readonly offerPlayOnly?: boolean;
+}
+
+export type AudioStartErrorKind = 'micBlocked' | 'micInUse' | 'micMissing' | 'notSupported';
+
+export interface AudioStartError {
+  readonly notebookId: string;
+  readonly kind: AudioStartErrorKind;
 }
 
 export type AudioSaveProblem = 'quota' | 'error';
@@ -147,6 +203,7 @@ export interface AudioLevelSampler {
 }
 
 export interface MediaCaptureAdapter {
+  isRecordingSupported?(): boolean;
   isTypeSupported(mimeType: string): boolean;
   getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStreamLike>;
   createRecorder(
@@ -279,6 +336,8 @@ export interface AudioService {
   interruptedFor(notebookId: string): InterruptedRecordingPrompt | null;
   resumeInterrupted(notebookId: string): Promise<void>;
   dismissInterrupted(notebookId: string): void;
+  startErrorFor?(notebookId: string): AudioStartError | null;
+  dismissStartError?(notebookId: string): void;
   playerDiagnostics(): {
     readonly liveElementCount: number;
     readonly lastTransitionGapMs: number;
@@ -317,6 +376,25 @@ export function formatAudioDuration(ms: number): string {
     return `${oneDigitInt.format(hours)}:${twoDigitInt.format(minutes)}:${twoDigitInt.format(seconds)}`;
   }
   return `${twoDigitInt.format(minutes)}:${twoDigitInt.format(seconds)}`;
+}
+
+/** Formats milliseconds as natural spoken words (e.g. "7 seconds", "1 minute 2 seconds") for VoiceOver and toasts. */
+export function formatSpokenDuration(ms: number): string {
+  const clampedSec = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
+  const hours = Math.floor(clampedSec / 3600);
+  const minutes = Math.floor((clampedSec % 3600) / 60);
+  const seconds = clampedSec % 60;
+  const parts: string[] = [];
+  if (hours > 0) {
+    parts.push(`${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`);
+  }
+  if (minutes > 0) {
+    parts.push(`${String(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}`);
+  }
+  if (seconds > 0 || parts.length === 0) {
+    parts.push(`${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`);
+  }
+  return parts.join(' ');
 }
 
 export interface ResolvedSegmentSpan {

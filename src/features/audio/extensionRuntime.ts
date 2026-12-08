@@ -15,6 +15,10 @@ export function mountAudioExtension(
   const emitter = createEmitter();
   let nbUnsub: Unsubscribe | null = null;
   let boundNb: object | null = null;
+  let cachedRecordings = [] as ReturnType<
+    NonNullable<ReturnType<typeof ctx.pages.notebook>>['recordings']['list']
+  >;
+  let recordingsDirty = true;
   let prevActionKey = '';
 
   function ensureNotebookObserver(): void {
@@ -23,8 +27,10 @@ export function mountAudioExtension(
     nbUnsub?.();
     nbUnsub = null;
     boundNb = nb;
+    recordingsDirty = true;
     if (nb !== null) {
       nbUnsub = nb.observe(() => {
+        recordingsDirty = true;
         refreshSnapshot();
       });
     }
@@ -71,8 +77,12 @@ export function mountAudioExtension(
   function computeSnapshot(): AudioSnapshot {
     ensureNotebookObserver();
     ensureReplayLoaded();
-    const nb = ctx.pages.notebook();
-    const recordings = nb ? nb.recordings.list() : [];
+    if (recordingsDirty) {
+      const nb = ctx.pages.notebook();
+      cachedRecordings = nb ? nb.recordings.list() : [];
+      recordingsDirty = false;
+    }
+    const recordings = cachedRecordings;
     const hasLiveRecordings = recordings.length > 0;
     const st = deps.audio.state();
     return {

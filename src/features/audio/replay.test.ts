@@ -341,8 +341,8 @@ describe('src/features/audio/replay — phase transitions, ref-counted tile excl
       // s1 under-halo (0.42) + s1 ink (1.0) + s2 future (0.25)
       expect(activeFillAlphas).toEqual([0.42, 1, 0.25]);
 
-      // Advance to 2,000 ms -> s1 is Completed (1.0, no halo), s2 is Future (0.25)!
-      h.clock.advance(800);
+      // Advance to 2,100 ms (past 1,000 ms minimum halo for s1, n4) -> s1 is Completed (1.0, no halo), s2 is Future (0.25)!
+      h.clock.advance(900);
       expect(spy2d.ops.filter((op) => op.kind === 'fill').map((op) => op.alpha)).toEqual([1, 0.25]);
 
       // Tap handler on unrecorded stroke or empty canvas returns false (leaves normal selection intact)
@@ -622,6 +622,136 @@ describe('src/features/audio/replay — phase transitions, ref-counted tile excl
       h.services.docStore.release(nbDocId);
       await harness.audio.dispose();
     } finally {
+      await h.dispose();
+    }
+  });
+
+  it('m6, m7, n4: uses light-paper lavender halo in dark mode, batches 10 camera moves to 1 redraw per frame, and keeps short-stroke halo >= 1s', async () => {
+    const h = await createTestServices();
+    const prevTheme = document.documentElement.dataset.theme;
+    const prevWash = document.documentElement.style.getPropertyValue('--accent-wash');
+    const prevLav300 = document.documentElement.style.getPropertyValue('--nen-lavender-300');
+    try {
+      document.documentElement.dataset.theme = 'dark';
+      document.documentElement.style.setProperty('--accent-wash', '#2e234a');
+      document.documentElement.style.setProperty('--nen-lavender-300', '#bca5f2');
+
+      const nb = h.services.library.accessor.notebooks.create({ title: 'Dark Mode Halo' });
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      const nbAcc = notebookOf(nbDoc, h.services.model);
+      const rec = nbAcc.recordings.create({ title: 'Lecture' }, AUDIO_ORIGIN);
+      const blobs = new Map<string, Blob>();
+      const memBlobStore = {
+        ...h.services.blobStore,
+        put: (blob: Blob) => {
+          const sha256 = `sha_m6_${String(blobs.size)}`;
+          blobs.set(sha256, blob);
+          return Promise.resolve(sha256);
+        },
+        get: (sha256: string) => Promise.resolve(blobs.get(sha256) ?? null),
+      };
+      const blobSha = await memBlobStore.put(
+        new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'audio/mp4' }),
+      );
+      nbAcc.recordings.appendSegment(
+        rec.id,
+        { startMs: 0, durationMs: 10_000, blob: blobSha, mime: 'audio/mp4' },
+        AUDIO_ORIGIN,
+      );
+
+      // n4: brief 100 ms stroke at offset 1,000 ms on white paper
+      const dotStroke = makeStroke({ recordingId: rec.id, offsetMs: 1_000, durationMs: 100 });
+      const pageRec = {
+        id: 'pg_white',
+        size: { w: 612, h: 792 },
+        paper: 'white',
+      };
+      const cameraEmitter = createEmitter();
+      const pagesEmitter = createEmitter();
+      const overlayEl = document.createElement('div');
+      Object.defineProperty(overlayEl, 'getBoundingClientRect', {
+        value: () => ({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 }),
+      });
+
+      const ctx = {
+        notebookId: nb.id,
+        clock: h.clock,
+        overlay: { element: overlayEl },
+        camera: {
+          zoom: () => 1,
+          toClient: (_pid: string, pt: { x: number; y: number }) => pt,
+          subscribe: (cb: () => void) => cameraEmitter.subscribe(cb),
+        },
+        pages: {
+          notebook: () => nbAcc,
+          list: () => [pageRec],
+          page: (pid: string) =>
+            pid === pageRec.id
+              ? {
+                  strokeIds: () => ['s_dot'],
+                  stroke: () => null,
+                  observe: () => () => undefined,
+                }
+              : null,
+          subscribe: (cb: () => void) => pagesEmitter.subscribe(cb),
+          excludeFromTiles: () => () => undefined,
+        },
+        hit: {
+          stroke: (_pid: string, sid: string) => (sid === 's_dot' ? dotStroke : null),
+        },
+        selection: {
+          registerTapHandler: () => () => undefined,
+        },
+      } as unknown as EngineExtensionContext;
+
+      const harness = createTestAudioHarness({
+        ...h.services,
+        blobStore: memBlobStore,
+        library: h.services.library.accessor,
+        autoRecover: false,
+      });
+      const spy2d = createSpyCanvas2d();
+      const controller = createReplayController(ctx, harness.audio, () => undefined, {
+        getContext2d: () => spy2d.ctx2d,
+      });
+
+      // Seek to 1,500 ms (500 ms after 100 ms dot started -> still active because of n4 1s min halo!)
+      await harness.audio.play(nb.id, rec.id, 1_500);
+      const haloOps = spy2d.ops.filter((op) => op.kind === 'fill' && op.alpha === 0.42);
+      expect(haloOps).toHaveLength(1);
+      // m6: white paper in dark theme uses light-paper lavender (#bca5f2), never dark --accent-wash (#2e234a)
+      expect(haloOps[0]?.fillStyle.toLowerCase()).toBe('#bca5f2');
+
+      // m7: 10 camera moves inside one animation frame trigger only 1 redraw (not 10)
+      const rafCallbacks: FrameRequestCallback[] = [];
+      const rafSpy = vi
+        .spyOn(window, 'requestAnimationFrame')
+        .mockImplementation((cb: FrameRequestCallback) => {
+          rafCallbacks.push(cb);
+          return rafCallbacks.length;
+        });
+      const beforeCamera = controller.redrawCount();
+      for (let i = 0; i < 10; i++) {
+        cameraEmitter.emit();
+      }
+      expect(controller.redrawCount()).toBe(beforeCamera);
+      expect(rafCallbacks).toHaveLength(1);
+      rafCallbacks[0]?.(16);
+      expect(controller.redrawCount()).toBe(beforeCamera + 1);
+      rafSpy.mockRestore();
+
+      controller.destroy();
+      h.services.docStore.release(nbDocId);
+      await harness.audio.dispose();
+    } finally {
+      if (prevTheme === undefined) {
+        delete document.documentElement.dataset.theme;
+      } else {
+        document.documentElement.dataset.theme = prevTheme;
+      }
+      document.documentElement.style.setProperty('--accent-wash', prevWash);
+      document.documentElement.style.setProperty('--nen-lavender-300', prevLav300);
       await h.dispose();
     }
   });

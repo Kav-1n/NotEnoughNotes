@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AppServices } from '@/app/services';
 import { ServicesProvider } from '@/app/services/context';
@@ -52,6 +52,12 @@ describe('src/app/audio/GlobalRecordingPillFill — lazy-loads global pill only 
       await waitFor(() => {
         expect(screen.getByTestId('nen-global-recording-pill')).toBeTruthy();
       });
+
+      // m8: global pill names the recording notebook and offers a "Back to <notebook>" button
+      const backBtn = screen.getByRole('button', { name: 'Back to Cross-Route Audio' });
+      expect(backBtn.textContent).toContain('Cross-Route Audio');
+      fireEvent.click(backBtn);
+      expect(window.location.hash).toContain(nb.id);
 
       // Navigate back to Editor -> global pill hides immediately while recording continues!
       act(() => {
