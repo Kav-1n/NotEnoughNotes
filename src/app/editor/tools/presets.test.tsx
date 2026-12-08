@@ -194,6 +194,13 @@ describe('U2 preset label builder & duplicate detection', () => {
     expect(presetIcon({ tool: TOOL.pencil })).toBe('pencil-line');
     expect(presetToolName({ tool: TOOL.pencil })).toBe('Pencil');
     expect(penTypeIcon('pencil')).toBe('pencil-line');
+    // B3x re-check 2 m6: the Pencil name reaches the accessible label and the More-menu detail.
+    expect(
+      buildPresetAriaLabel(makePreset(6, { tool: TOOL.pencil, color: '#191820FF', width: 1.5 }), 6),
+    ).toBe('Preset 6: Pencil, Obsidian, 1.5 points');
+    expect(buildPresetMoreDetail(makePreset(6, { tool: TOOL.pencil, width: 1.5 }))).toBe(
+      'Pencil · 1.5',
+    );
     expect(buildPresetShortLabel(makePreset(1), 1)).toBe('Preset 1');
     expect(buildPresetShortLabel(makePreset(1, { name: 'Headers' }), 1)).toBe('Headers');
     expect(buildPresetMoreDetail(makePreset(1, { tool: TOOL.ballpoint, width: 1.5 }))).toBe(
