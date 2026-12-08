@@ -4,7 +4,7 @@ import { drawPenStroke } from './support/pen.ts';
 import { shot } from './support/shot.ts';
 import { expect, test } from './support/test.ts';
 
-test('[INK-1][INK-2][INK-4] pen types, colors, custom hex across reload, USB-C caption, and pen-down dismiss', async ({
+test('pen options popover: fountain nib, color-blind safe tab, custom hex reload, USB-C caption, and pen-down dismiss', async ({
   page,
 }, testInfo) => {
   await openEditor(page);
@@ -28,7 +28,7 @@ test('[INK-1][INK-2][INK-4] pen types, colors, custom hex across reload, USB-C c
   await page.getByRole('tab', { name: 'Custom' }).click();
   const hexInput = page.getByLabel('Hex color');
   await hexInput.fill('#2B6CB0');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save custom color', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Custom #2B6CB0' })).toBeVisible();
 
   await expectNoAxeViolations(page);
@@ -60,9 +60,7 @@ test('[INK-1][INK-2][INK-4] pen types, colors, custom hex across reload, USB-C c
   await expect(page.getByRole('radio', { name: 'Custom #2B6CB0' })).toBeVisible();
 });
 
-test('[INK-3][INK-5] highlighter draws, eraser erases in stroke & precise modes with single undo', async ({
-  page,
-}) => {
+test('highlighter stroke erased by stroke eraser and restored by single undo', async ({ page }) => {
   await openEditor(page);
   const viewport = page.locator('.viewport');
 
@@ -105,7 +103,7 @@ test('[INK-3][INK-5] highlighter draws, eraser erases in stroke & precise modes 
   await expect.poll(() => strokeCount(page)).toBe(1);
 });
 
-test('[SHP-1][SHP-2] shapes tool snaps on lift and is erasable', async ({ page }) => {
+test('shapes tool commits a stroke on lift and eraser removes it', async ({ page }) => {
   await openEditor(page);
   const viewport = page.locator('.viewport');
 
@@ -144,7 +142,7 @@ test('[SHP-1][SHP-2] shapes tool snaps on lift and is erasable', async ({ page }
   await expect.poll(() => strokeCount(page)).toBe(0);
 });
 
-test('[TOOL-1][TOOL-2][TOOL-3] dock popover, presets, focus mode >= 95% canvas, radial palette, and dark axe @layout', async ({
+test('dock popover toggle, radial light/dark axe, focus mode >= 95% canvas, and zero overflow @layout', async ({
   page,
 }, testInfo) => {
   await openEditor(page);
