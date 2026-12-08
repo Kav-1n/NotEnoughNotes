@@ -11,7 +11,7 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(SCRIPT_DIR, '..');
 const GLYPHS_DIR = path.join(ROOT_DIR, 'docs', 'design', 'brand', 'glyphs');
 const PROPOSED_DIR = path.join(GLYPHS_DIR, 'proposed');
-const SHEETS_DIR = path.join(ROOT_DIR, 'docs', 'design', 'brand', 'sheets');
+const DEFAULT_SHEETS_DIR = path.join(ROOT_DIR, 'docs', 'design', 'brand', 'sheets');
 
 // ============================================================================
 // Declarative sheet configuration (reusable for future U2 / D4 icon sheets)
@@ -35,18 +35,37 @@ type IconSource =
 interface ContextRowConfig {
   readonly id: string;
   readonly title: string;
-  readonly layout: 'buttons' | 'eraser-segment' | 'focus-puck' | 'settings-row';
+  readonly layout: 'buttons' | 'segmented-pair' | 'puck-row' | 'settings-row';
   readonly items: readonly IconSource[];
   readonly selectedIndex?: number;
+  readonly leadingItem?: IconSource;
+  readonly segmentSelectedIndices?: readonly number[];
+  readonly subLabel?: string;
+  readonly states?: readonly {
+    readonly caption: string;
+    readonly variant: 'idle' | 'selected' | 'puck';
+  }[];
 }
 
 interface AlternativeGroup {
   readonly title: string;
   readonly note: string;
-  readonly items: readonly { readonly caption: string; readonly icon: IconSource }[];
+  readonly kind: 'cards' | 'focus-pair' | 'pen-family-compare';
+  readonly items?: readonly { readonly caption: string; readonly icon: IconSource }[];
+  readonly focusPairs?: readonly {
+    readonly heading: string;
+    readonly recommended?: boolean;
+    readonly enter: { readonly caption: string; readonly icon: IconSource };
+    readonly exit: { readonly caption: string; readonly icon: IconSource };
+  }[];
+  readonly penRows?: readonly {
+    readonly heading: string;
+    readonly selectedIndex: number;
+    readonly items: readonly IconSource[];
+  }[];
 }
 
-const SHEET_ID = 'G1-glyphs';
+const DEFAULT_SHEET_ID = 'G1-glyphs';
 const SHEET_TITLE = 'G1 — Custom Glyphs Real-Size Sheet';
 const SIZES: readonly { readonly px: number; readonly stroke: number }[] = [
   { px: 16, stroke: 2.0 },
@@ -83,10 +102,11 @@ const CONTEXT_ROWS: readonly ContextRowConfig[] = [
   {
     id: 'eraser-modes',
     title: 'Eraser mode control next to Lucide eraser',
-    layout: 'eraser-segment',
+    layout: 'segmented-pair',
+    leadingItem: { kind: 'lucide', name: 'eraser', component: 'Eraser', label: 'eraser (Lucide)' },
     selectedIndex: 0,
+    segmentSelectedIndices: [0, 1],
     items: [
-      { kind: 'lucide', name: 'eraser', component: 'Eraser', label: 'Eraser' },
       { kind: 'custom', name: 'stroke-eraser', label: 'Whole stroke' },
       { kind: 'custom', name: 'partial-eraser', label: 'Precise' },
     ],
@@ -108,13 +128,19 @@ const CONTEXT_ROWS: readonly ContextRowConfig[] = [
   {
     id: 'focus-puck',
     title: 'Focus puck (44 pt) + toolbar button',
-    layout: 'focus-puck',
+    layout: 'puck-row',
     items: [{ kind: 'custom', name: 'focus-mode', label: 'Focus mode' }],
+    states: [
+      { caption: 'Idle', variant: 'idle' },
+      { caption: 'Selected', variant: 'selected' },
+      { caption: 'FocusPuck 44 pt', variant: 'puck' },
+    ],
   },
   {
     id: 'settings-row',
     title: 'Settings row (20 px leading icon)',
     layout: 'settings-row',
+    subLabel: 'Draw with Apple Pencil; scroll with finger',
     items: [{ kind: 'custom', name: 'pencil-only', label: 'Apple Pencil only' }],
   },
 ];
@@ -123,6 +149,7 @@ const ALTERNATIVES: readonly AlternativeGroup[] = [
   {
     title: 'Fountain pen: custom vs Lucide pen-tool',
     note: 'Lucide pen-tool points up-left; all other writing tools point down-left.',
+    kind: 'cards',
     items: [
       { caption: 'fountain-pen (custom)', icon: { kind: 'custom', name: 'fountain-pen' } },
       {
@@ -132,14 +159,29 @@ const ALTERNATIVES: readonly AlternativeGroup[] = [
     ],
   },
   {
-    title: 'Focus mode: custom vs Lucide maximize / scan / fullscreen',
-    note: 'Custom frames a portrait page; maximize/scan are minimal brackets; fullscreen is landscape.',
-    items: [
-      { caption: 'focus-mode (custom)', icon: { kind: 'custom', name: 'focus-mode' } },
+    title: 'Focus mode (decision c): custom on both controls vs Lucide maximize / minimize pair',
+    note: 'Recommended: Lucide maximize on Enter focus + Lucide minimize on FocusPuck ("Exit focus").',
+    kind: 'focus-pair',
+    focusPairs: [
       {
-        caption: 'maximize (Lucide)',
-        icon: { kind: 'lucide', name: 'maximize', component: 'Maximize' },
+        heading: 'Custom focus-mode on both controls',
+        enter: { caption: 'Enter focus', icon: { kind: 'custom', name: 'focus-mode' } },
+        exit: { caption: 'FocusPuck (Exit)', icon: { kind: 'custom', name: 'focus-mode' } },
       },
+      {
+        heading: 'Lucide maximize + minimize (Recommended)',
+        recommended: true,
+        enter: {
+          caption: 'Enter (maximize)',
+          icon: { kind: 'lucide', name: 'maximize', component: 'Maximize' },
+        },
+        exit: {
+          caption: 'Exit (minimize)',
+          icon: { kind: 'lucide', name: 'minimize', component: 'Minimize' },
+        },
+      },
+    ],
+    items: [
       { caption: 'scan (Lucide)', icon: { kind: 'lucide', name: 'scan', component: 'Scan' } },
       {
         caption: 'fullscreen (Lucide)',
@@ -149,7 +191,8 @@ const ALTERNATIVES: readonly AlternativeGroup[] = [
   },
   {
     title: 'Pencil only: custom vs Lucide pointer-off',
-    note: 'Custom pairs Pencil + crossed-out finger; pointer-off shows touch-off without Pencil.',
+    note: 'Custom pairs Pencil + crossed-out fingertip; pointer-off shows touch-off without Pencil.',
+    kind: 'cards',
     items: [
       { caption: 'pencil-only (custom)', icon: { kind: 'custom', name: 'pencil-only' } },
       {
@@ -160,7 +203,8 @@ const ALTERNATIVES: readonly AlternativeGroup[] = [
   },
   {
     title: 'Zoom window: custom vs Lucide scan-search / picture-in-picture-2',
-    note: 'Custom depicts source box to magnified ruled writing frame directly.',
+    note: 'Custom depicts source box to magnified writing frame directly.',
+    kind: 'cards',
     items: [
       { caption: 'zoom-window (custom)', icon: { kind: 'custom', name: 'zoom-window' } },
       {
@@ -174,18 +218,31 @@ const ALTERNATIVES: readonly AlternativeGroup[] = [
     ],
   },
   {
-    title: 'Pen family pairing: Ballpoint vs Graphite Pencil',
-    note: 'Current reuses Lucide pencil silhouette 3x (pencil, pen, pencil-line). Proposed ballpoint-pen separates Ballpoint from Pencil.',
-    items: [
-      { caption: 'ballpoint-pen (proposed)', icon: { kind: 'proposed', name: 'ballpoint-pen' } },
-      { caption: 'pen (Fineliner)', icon: { kind: 'lucide', name: 'pen', component: 'Pen' } },
+    title: 'Pen family comparison at real size (decision b): Current vs Proposed ballpoint-pen',
+    note: 'Graphite Pencil keeps B3x planned pencil-line; proposed ballpoint-pen replaces pencil for Ballpoint.',
+    kind: 'pen-family-compare',
+    penRows: [
       {
-        caption: 'pencil (Graphite)',
-        icon: { kind: 'lucide', name: 'pencil', component: 'Pencil' },
+        heading: 'Current (Ballpoint = pencil)',
+        selectedIndex: 0,
+        items: [
+          { kind: 'lucide', name: 'pencil', component: 'Pencil', label: 'Ballpoint' },
+          { kind: 'custom', name: 'fountain-pen', label: 'Fountain' },
+          { kind: 'lucide', name: 'pen', component: 'Pen', label: 'Fineliner' },
+          { kind: 'lucide', name: 'pencil-line', component: 'PencilLine', label: 'Pencil' },
+          { kind: 'lucide', name: 'highlighter', component: 'Highlighter', label: 'Highlighter' },
+        ],
       },
       {
-        caption: 'pen-line (Lucide alt)',
-        icon: { kind: 'lucide', name: 'pen-line', component: 'PenLine' },
+        heading: 'Proposed (Ballpoint = ballpoint-pen)',
+        selectedIndex: 0,
+        items: [
+          { kind: 'proposed', name: 'ballpoint-pen', label: 'Ballpoint' },
+          { kind: 'custom', name: 'fountain-pen', label: 'Fountain' },
+          { kind: 'lucide', name: 'pen', component: 'Pen', label: 'Fineliner' },
+          { kind: 'lucide', name: 'pencil-line', component: 'PencilLine', label: 'Pencil' },
+          { kind: 'lucide', name: 'highlighter', component: 'Highlighter', label: 'Highlighter' },
+        ],
       },
     ],
   },
@@ -235,30 +292,70 @@ const THEMES: readonly ThemeTokens[] = [
 ];
 
 // ============================================================================
-// SVG helpers
+// CLI & SVG helpers
 // ============================================================================
 
-function parseBaseArg(): string {
-  const idx = process.argv.indexOf('--base');
-  if (idx !== -1 && process.argv[idx + 1]) {
-    return process.argv[idx + 1] ?? 'HEAD';
+interface CliArgs {
+  readonly baseCommit: string;
+  readonly outDir: string;
+  readonly sheetId: string;
+}
+
+function getFlagValue(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  if (idx === -1) return undefined;
+  const val = process.argv[idx + 1];
+  if (!val || val.startsWith('--')) {
+    throw new Error(`Flag ${flag} requires a value.`);
   }
-  try {
-    return execFileSync('git', ['merge-base', 'HEAD', 'Kav1n/feat-notenoughnotes-ipad-app'], {
+  return val;
+}
+
+function parseCliArgs(): CliArgs {
+  const explicitBase = getFlagValue('--base');
+  let baseCommit: string;
+  if (explicitBase) {
+    baseCommit = execFileSync('git', ['rev-parse', explicitBase], {
       cwd: ROOT_DIR,
       encoding: 'utf-8',
     }).trim();
-  } catch {
-    return 'HEAD';
+  } else {
+    try {
+      baseCommit = execFileSync(
+        'git',
+        ['merge-base', 'HEAD', 'Kav1n/feat-notenoughnotes-ipad-app'],
+        {
+          cwd: ROOT_DIR,
+          encoding: 'utf-8',
+        },
+      ).trim();
+    } catch (err) {
+      throw new Error(
+        `Could not determine merge base with Kav1n/feat-notenoughnotes-ipad-app. Pass --base <commit> explicitly. (${String(err)})`,
+      );
+    }
+    if (!baseCommit) {
+      throw new Error('git merge-base returned an empty commit hash. Pass --base <commit>.');
+    }
   }
+
+  const outArg = getFlagValue('--out');
+  const outDir = outArg ? path.resolve(ROOT_DIR, outArg) : DEFAULT_SHEETS_DIR;
+  const sheetId = getFlagValue('--id') ?? DEFAULT_SHEET_ID;
+  return { baseCommit, outDir, sheetId };
 }
 
-function readGitSvg(baseCommit: string, name: string): string {
+function readGitSvg(baseCommit: string, name: string): string | null {
   const relPath = `docs/design/brand/glyphs/${name}.svg`;
-  return execFileSync('git', ['show', `${baseCommit}:${relPath}`], {
-    cwd: ROOT_DIR,
-    encoding: 'utf-8',
-  });
+  try {
+    return execFileSync('git', ['show', `${baseCommit}:${relPath}`], {
+      cwd: ROOT_DIR,
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return null;
+  }
 }
 
 function readLocalSvg(dir: string, name: string): string {
@@ -266,12 +363,14 @@ function readLocalSvg(dir: string, name: string): string {
 }
 
 function resizeSvgMarkup(svg: string, size: number, strokeWidth: number): string {
-  return svg
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\bwidth="[^"]*"/, `width="${String(size)}"`)
-    .replace(/\bheight="[^"]*"/, `height="${String(size)}"`)
-    .replace(/\bstroke-width="[^"]*"/, `stroke-width="${String(strokeWidth)}"`)
-    .trim();
+  const cleaned = svg.replace(/<!--[\s\S]*?-->/g, '').trim();
+  return cleaned.replace(/<svg\b([^>]*)>/, (_match, rawAttrs: string) => {
+    const stripped = rawAttrs
+      .replace(/\swidth="[^"]*"/g, '')
+      .replace(/\sheight="[^"]*"/g, '')
+      .replace(/\sstroke-width="[^"]*"/g, '');
+    return `<svg${stripped} width="${String(size)}" height="${String(size)}" stroke-width="${String(strokeWidth)}">`;
+  });
 }
 
 function renderLucideSvg(componentName: string, size: number, strokeWidth: number): string {
@@ -307,71 +406,144 @@ function escapeHtml(value: string): string {
 }
 
 // ============================================================================
-// HTML rendering
+// HTML rendering (integer pixel geometry throughout for crisp 1x/2x renders)
 // ============================================================================
 
 function renderBeforeAfterSection(baseCommit: string): string {
+  const shortBase = baseCommit.slice(0, 7);
   const rows = CUSTOM_GLYPHS.map((glyph) => {
     const beforeSvg = readGitSvg(baseCommit, glyph.name);
     const afterSvg = readLocalSvg(GLYPHS_DIR, glyph.name);
 
-    const beforeCells = SIZES.map(
-      ({ px, stroke }) =>
-        `<td class="icon-cell"><span class="size-box">${resizeSvgMarkup(beforeSvg, px, stroke)}</span></td>`,
-    ).join('');
+    const beforeCells = SIZES.map(({ px, stroke }) => {
+      if (beforeSvg === null) {
+        return `<div class="icon-cell"><span class="new-badge">new</span></div>`;
+      }
+      return `<div class="icon-cell"><span class="size-box">${resizeSvgMarkup(beforeSvg, px, stroke)}</span></div>`;
+    }).join('');
 
     const afterCells = SIZES.map(
       ({ px, stroke }) =>
-        `<td class="icon-cell"><span class="size-box">${resizeSvgMarkup(afterSvg, px, stroke)}</span></td>`,
+        `<div class="icon-cell"><span class="size-box">${resizeSvgMarkup(afterSvg, px, stroke)}</span></div>`,
     ).join('');
 
     return `
-      <tr>
-        <td class="glyph-name"><code>${escapeHtml(glyph.name)}</code><span class="sub">${escapeHtml(glyph.label)}</span></td>
+      <div class="ba-row">
+        <div class="glyph-name"><code>${escapeHtml(glyph.name)}</code><span class="sub">${escapeHtml(glyph.label)}</span></div>
         ${beforeCells}
-        <td class="divider-col"></td>
+        <div class="divider-col"></div>
         ${afterCells}
-      </tr>
+      </div>
     `;
   }).join('');
 
   return `
     <section class="card">
       <h2>1. Before &amp; After (16 / 20 / 24 px · stroke 2.0 at 16 px, 1.75 otherwise)</h2>
-      <table class="ba-table">
-        <thead>
-          <tr>
-            <th>Glyph</th>
-            <th colspan="3" class="group-head">Before (${escapeHtml(baseCommit.slice(0, 7))})</th>
-            <th class="divider-col"></th>
-            <th colspan="3" class="group-head">After (G1)</th>
-          </tr>
-          <tr class="sub-head">
-            <th></th>
-            <th>16 px</th><th>20 px</th><th>24 px</th>
-            <th class="divider-col"></th>
-            <th>16 px</th><th>20 px</th><th>24 px</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rows}
-        </tbody>
-      </table>
+      <div class="ba-grid">
+        <div class="ba-row ba-head-group">
+          <div class="th">Glyph</div>
+          <div class="th span-3">Before (${escapeHtml(shortBase)})</div>
+          <div class="divider-col"></div>
+          <div class="th span-3">After (G1)</div>
+        </div>
+        <div class="ba-row ba-head-sub">
+          <div class="th"></div>
+          <div class="th">16 px</div><div class="th">20 px</div><div class="th">24 px</div>
+          <div class="divider-col"></div>
+          <div class="th">16 px</div><div class="th">20 px</div><div class="th">24 px</div>
+        </div>
+        ${rows}
+      </div>
     </section>
   `;
+}
+
+function renderButtonStrip(
+  items: readonly IconSource[],
+  selectedIndex: number | undefined,
+  surfaceOverride?: string,
+): string {
+  const styleAttr = surfaceOverride ? ` style="background:${surfaceOverride}"` : '';
+  const buttons = items
+    .map((item, idx) => {
+      const selected = idx === selectedIndex ? ' is-selected' : '';
+      return `
+        <div class="btn-wrap">
+          <div class="tool-btn${selected}">${renderSource(item, 20, 1.75)}</div>
+          <span class="btn-cap">${escapeHtml(item.label ?? item.name)}</span>
+        </div>
+      `;
+    })
+    .join('');
+  return `<div class="toolbar-strip"${styleAttr}>${buttons}</div>`;
 }
 
 function renderContextRow(row: ContextRowConfig, surfaceOverride?: string): string {
   const styleAttr = surfaceOverride ? ` style="background:${surfaceOverride}"` : '';
 
   if (row.layout === 'buttons') {
-    const buttons = row.items
-      .map((item, idx) => {
-        const selected = idx === row.selectedIndex ? ' is-selected' : '';
+    return `
+      <div class="ctx-block">
+        <div class="ctx-title">${escapeHtml(row.title)}</div>
+        ${renderButtonStrip(row.items, row.selectedIndex, surfaceOverride)}
+      </div>
+    `;
+  }
+
+  if (row.layout === 'segmented-pair') {
+    const leadingHtml = row.leadingItem
+      ? `
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected">${renderSource(row.leadingItem, 20, 1.75)}</div>
+          <span class="btn-cap">${escapeHtml(row.leadingItem.label ?? row.leadingItem.name)}</span>
+        </div>
+      `
+      : '';
+    const indices = row.segmentSelectedIndices ?? [row.selectedIndex ?? 0];
+    const controls = indices
+      .map((activeIdx) => {
+        const segItems = row.items
+          .map((item, idx) => {
+            const selected = idx === activeIdx ? ' is-selected' : '';
+            return `<div class="seg-item${selected}"><span class="icon-20">${renderSource(item, 20, 1.75)}</span><span>${escapeHtml(item.label ?? item.name)}</span></div>`;
+          })
+          .join('');
+        return `<div class="seg-control">${segItems}</div>`;
+      })
+      .join('');
+
+    return `
+      <div class="ctx-block">
+        <div class="ctx-title">${escapeHtml(row.title)}</div>
+        <div class="eraser-row"${styleAttr}>
+          ${leadingHtml}
+          ${controls}
+        </div>
+      </div>
+    `;
+  }
+
+  if (row.layout === 'puck-row') {
+    const item = row.items[0];
+    if (!item) return '';
+    const states = row.states ?? [
+      { caption: 'Idle', variant: 'idle' as const },
+      { caption: 'Selected', variant: 'selected' as const },
+      { caption: 'Puck', variant: 'puck' as const },
+    ];
+    const cells = states
+      .map((st) => {
+        const cls =
+          st.variant === 'puck'
+            ? 'focus-puck'
+            : st.variant === 'selected'
+              ? 'tool-btn is-selected'
+              : 'tool-btn';
         return `
           <div class="btn-wrap">
-            <div class="tool-btn${selected}">${renderSource(item, 20, 1.75)}</div>
-            <span class="btn-cap">${escapeHtml(item.label ?? item.name)}</span>
+            <div class="${cls}">${renderSource(item, 20, 1.75)}</div>
+            <span class="btn-cap">${escapeHtml(st.caption)}</span>
           </div>
         `;
       })
@@ -379,55 +551,7 @@ function renderContextRow(row: ContextRowConfig, surfaceOverride?: string): stri
     return `
       <div class="ctx-block">
         <div class="ctx-title">${escapeHtml(row.title)}</div>
-        <div class="toolbar-strip"${styleAttr}>${buttons}</div>
-      </div>
-    `;
-  }
-
-  if (row.layout === 'eraser-segment') {
-    const [eraserItem, strokeItem, preciseItem] = row.items;
-    if (!eraserItem || !strokeItem || !preciseItem) return '';
-    return `
-      <div class="ctx-block">
-        <div class="ctx-title">${escapeHtml(row.title)}</div>
-        <div class="eraser-row"${styleAttr}>
-          <div class="btn-wrap">
-            <div class="tool-btn is-selected">${renderSource(eraserItem, 20, 1.75)}</div>
-            <span class="btn-cap">eraser (Lucide)</span>
-          </div>
-          <div class="seg-control">
-            <div class="seg-item is-selected">${renderSource(strokeItem, 20, 1.75)}<span>${escapeHtml(strokeItem.label ?? '')}</span></div>
-            <div class="seg-item">${renderSource(preciseItem, 20, 1.75)}<span>${escapeHtml(preciseItem.label ?? '')}</span></div>
-          </div>
-          <div class="seg-control">
-            <div class="seg-item">${renderSource(strokeItem, 20, 1.75)}<span>${escapeHtml(strokeItem.label ?? '')}</span></div>
-            <div class="seg-item is-selected">${renderSource(preciseItem, 20, 1.75)}<span>${escapeHtml(preciseItem.label ?? '')}</span></div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  if (row.layout === 'focus-puck') {
-    const item = row.items[0];
-    if (!item) return '';
-    return `
-      <div class="ctx-block">
-        <div class="ctx-title">${escapeHtml(row.title)}</div>
-        <div class="toolbar-strip"${styleAttr}>
-          <div class="btn-wrap">
-            <div class="tool-btn">${renderSource(item, 20, 1.75)}</div>
-            <span class="btn-cap">Idle</span>
-          </div>
-          <div class="btn-wrap">
-            <div class="tool-btn is-selected">${renderSource(item, 20, 1.75)}</div>
-            <span class="btn-cap">Selected</span>
-          </div>
-          <div class="btn-wrap">
-            <div class="focus-puck">${renderSource(item, 20, 1.75)}</div>
-            <span class="btn-cap">FocusPuck 44 pt</span>
-          </div>
-        </div>
+        <div class="toolbar-strip"${styleAttr}>${cells}</div>
       </div>
     `;
   }
@@ -438,9 +562,9 @@ function renderContextRow(row: ContextRowConfig, surfaceOverride?: string): stri
     <div class="ctx-block">
       <div class="ctx-title">${escapeHtml(row.title)}</div>
       <div class="settings-row"${styleAttr}>
-        <span class="settings-icon">${renderSource(item, 20, 1.75)}</span>
+        <span class="icon-20">${renderSource(item, 20, 1.75)}</span>
         <span class="settings-label">${escapeHtml(item.label ?? item.name)}</span>
-        <span class="settings-sub">Draw with Apple Pencil; scroll with finger</span>
+        ${row.subLabel ? `<span class="settings-sub">${escapeHtml(row.subLabel)}</span>` : ''}
         <span class="switch-pill"><span class="switch-knob"></span></span>
       </div>
     </div>
@@ -466,32 +590,73 @@ function renderInContextSection(theme: ThemeTokens): string {
   `;
 }
 
+function renderAltCard(caption: string, icon: IconSource): string {
+  return `
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16">${renderSource(icon, 16, 2.0)}</span>
+        <span class="alt-sz sz-20">${renderSource(icon, 20, 1.75)}</span>
+        <span class="alt-sz sz-24">${renderSource(icon, 24, 1.75)}</span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn">${renderSource(icon, 20, 1.75)}</div>
+        <div class="tool-btn is-selected">${renderSource(icon, 20, 1.75)}</div>
+      </div>
+      <div class="alt-cap">${escapeHtml(caption)}</div>
+    </div>
+  `;
+}
+
 function renderAlternativesSection(): string {
   const groups = ALTERNATIVES.map((group) => {
-    const cards = group.items
-      .map(
-        ({ caption, icon }) => `
-        <div class="alt-card">
-          <div class="alt-sizes">
-            <span class="alt-sz">${renderSource(icon, 16, 2.0)}</span>
-            <span class="alt-sz">${renderSource(icon, 20, 1.75)}</span>
-            <span class="alt-sz">${renderSource(icon, 24, 1.75)}</span>
+    let body = '';
+
+    if (group.kind === 'focus-pair' && group.focusPairs) {
+      const pairCards = group.focusPairs
+        .map(
+          (pair) => `
+          <div class="focus-pair-card${pair.recommended ? ' is-recommended' : ''}">
+            <div class="pair-head">${escapeHtml(pair.heading)}</div>
+            <div class="pair-controls">
+              <div class="btn-wrap">
+                <div class="tool-btn">${renderSource(pair.enter.icon, 20, 1.75)}</div>
+                <span class="btn-cap">${escapeHtml(pair.enter.caption)}</span>
+              </div>
+              <div class="btn-wrap">
+                <div class="focus-puck">${renderSource(pair.exit.icon, 20, 1.75)}</div>
+                <span class="btn-cap">${escapeHtml(pair.exit.caption)}</span>
+              </div>
+            </div>
           </div>
-          <div class="alt-btn-row">
-            <div class="tool-btn">${renderSource(icon, 20, 1.75)}</div>
-            <div class="tool-btn is-selected">${renderSource(icon, 20, 1.75)}</div>
+        `,
+        )
+        .join('');
+      const extraCards = (group.items ?? [])
+        .map((it) => renderAltCard(it.caption, it.icon))
+        .join('');
+      body = `<div class="alt-grid">${pairCards}${extraCards}</div>`;
+    } else if (group.kind === 'pen-family-compare' && group.penRows) {
+      const rows = group.penRows
+        .map(
+          (pr) => `
+          <div class="pen-compare-row">
+            <div class="pair-head">${escapeHtml(pr.heading)}</div>
+            ${renderButtonStrip(pr.items, pr.selectedIndex)}
           </div>
-          <div class="alt-cap">${escapeHtml(caption)}</div>
-        </div>
-      `,
-      )
-      .join('');
+        `,
+        )
+        .join('');
+      body = `<div class="pen-compare-stack">${rows}</div>`;
+    } else {
+      const cards = (group.items ?? []).map((it) => renderAltCard(it.caption, it.icon)).join('');
+      body = `<div class="alt-grid">${cards}</div>`;
+    }
 
     return `
       <div class="alt-group">
         <div class="ctx-title">${escapeHtml(group.title)}</div>
         <div class="alt-note">${escapeHtml(group.note)}</div>
-        <div class="alt-grid">${cards}</div>
+        ${body}
       </div>
     `;
   }).join('');
@@ -505,6 +670,7 @@ function renderAlternativesSection(): string {
 }
 
 function renderThemePanel(theme: ThemeTokens, baseCommit: string): string {
+  const shortBase = baseCommit.slice(0, 7);
   return `
     <article
       id="panel-${theme.id}"
@@ -522,7 +688,7 @@ function renderThemePanel(theme: ThemeTokens, baseCommit: string): string {
     >
       <header class="panel-header">
         <h1>${escapeHtml(SHEET_TITLE)} — ${escapeHtml(theme.label)}</h1>
-        <span class="meta">NotEnoughNotes · 24×24 grid · Lucide v1.88.0 neighbours · base ${escapeHtml(baseCommit.slice(0, 7))}</span>
+        <span class="meta">NotEnoughNotes · 24×24 grid · Lucide v1.88.0 neighbours · base ${escapeHtml(shortBase)}</span>
       </header>
       ${renderBeforeAfterSection(baseCommit)}
       ${renderInContextSection(theme)}
@@ -545,9 +711,12 @@ function buildHtml(baseCommit: string): string {
       margin: 0;
       padding: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 12px;
+      line-height: 16px;
       background: #111017;
       -webkit-font-smoothing: antialiased;
     }
+    svg { display: block; flex-shrink: 0; }
     .theme-panel {
       width: 960px;
       padding: 28px 32px 36px;
@@ -557,19 +726,22 @@ function buildHtml(baseCommit: string): string {
     .panel-header {
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
-      margin-bottom: 18px;
-      padding-bottom: 10px;
+      align-items: center;
+      height: 36px;
+      margin-bottom: 16px;
+      padding-bottom: 8px;
       border-bottom: 1px solid var(--border-subtle);
     }
     .panel-header h1 {
       margin: 0;
       font-size: 18px;
+      line-height: 24px;
       font-weight: 600;
       letter-spacing: -0.015em;
     }
     .meta {
       font-size: 12px;
+      line-height: 16px;
       color: var(--text-secondary);
     }
     .card {
@@ -583,59 +755,80 @@ function buildHtml(baseCommit: string): string {
     .card h2 {
       margin: 0 0 12px;
       font-size: 14px;
+      line-height: 20px;
       font-weight: 600;
       color: var(--text-primary);
     }
-    .ba-table {
-      width: 100%;
-      border-collapse: collapse;
+    .ba-grid {
+      width: 852px;
     }
-    .ba-table th, .ba-table td {
-      padding: 6px 8px;
-      text-align: center;
+    .ba-row {
+      display: grid;
+      grid-template-columns: 200px 104px 104px 104px 28px 104px 104px 104px;
+      align-items: center;
+      height: 49px;
       border-bottom: 1px solid var(--border-subtle);
     }
-    .ba-table tr:last-child td { border-bottom: none; }
-    .ba-table th {
+    .ba-row:last-child { border-bottom: none; height: 48px; }
+    .ba-head-group {
+      height: 22px;
+      border-bottom: none;
+    }
+    .ba-head-sub {
+      height: 22px;
+    }
+    .ba-row .th {
       font-size: 11px;
+      line-height: 20px;
       font-weight: 600;
       color: var(--text-secondary);
+      text-align: center;
     }
-    .ba-table .group-head {
+    .ba-head-group .th {
       font-size: 12px;
       color: var(--text-primary);
-      border-bottom: none;
-      padding-bottom: 2px;
     }
-    .ba-table .sub-head th { padding-top: 2px; }
-    .ba-table .glyph-name {
+    .ba-head-group .th:first-child { text-align: left; padding-left: 8px; }
+    .span-3 { grid-column: span 3; }
+    .glyph-name {
       text-align: left;
-      width: 220px;
+      padding: 0 8px;
     }
-    .ba-table .glyph-name code {
+    .glyph-name code {
       font-size: 12px;
+      line-height: 16px;
       font-weight: 600;
       color: var(--text-primary);
       display: block;
     }
-    .ba-table .glyph-name .sub {
+    .glyph-name .sub {
       font-size: 11px;
+      line-height: 16px;
       color: var(--text-secondary);
-    }
-    .divider-col {
-      width: 24px;
-      border-bottom: none !important;
+      display: block;
     }
     .icon-cell {
-      color: var(--icon-primary);
-      vertical-align: middle;
-    }
-    .size-box {
-      display: inline-flex;
+      display: flex;
       align-items: center;
       justify-content: center;
-      min-width: 32px;
-      min-height: 32px;
+      color: var(--icon-primary);
+    }
+    .size-box {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+    }
+    .new-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 10px;
+      line-height: 14px;
+      font-weight: 600;
+      background: var(--bg-selected);
+      color: var(--icon-accent-active);
     }
     .ctx-block {
       margin-bottom: 14px;
@@ -643,6 +836,7 @@ function buildHtml(baseCommit: string): string {
     .ctx-block:last-child { margin-bottom: 0; }
     .ctx-title {
       font-size: 12px;
+      line-height: 16px;
       font-weight: 600;
       color: var(--text-secondary);
       margin-bottom: 6px;
@@ -650,7 +844,7 @@ function buildHtml(baseCommit: string): string {
     .toolbar-strip {
       display: inline-flex;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 12px;
       padding: 8px 12px;
       border-radius: 14px;
       border: 1px solid var(--border-subtle);
@@ -661,6 +855,7 @@ function buildHtml(baseCommit: string): string {
       flex-direction: column;
       align-items: center;
       gap: 4px;
+      width: 68px;
     }
     .tool-btn {
       width: 44px;
@@ -690,7 +885,10 @@ function buildHtml(baseCommit: string): string {
     }
     .btn-cap {
       font-size: 11px;
+      line-height: 16px;
       color: var(--text-secondary);
+      text-align: center;
+      white-space: nowrap;
     }
     .eraser-row {
       display: inline-flex;
@@ -712,11 +910,14 @@ function buildHtml(baseCommit: string): string {
     .seg-item {
       display: inline-flex;
       align-items: center;
+      justify-content: flex-start;
       gap: 6px;
+      width: 124px;
       height: 36px;
       padding: 0 12px;
       border-radius: 8px;
       font-size: 12px;
+      line-height: 16px;
       font-weight: 500;
       color: var(--icon-primary);
     }
@@ -724,27 +925,35 @@ function buildHtml(baseCommit: string): string {
       background: var(--bg-selected);
       color: var(--icon-accent-active);
     }
+    .icon-20 {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      color: inherit;
+    }
     .settings-row {
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 10px 14px;
+      height: 44px;
+      padding: 0 14px;
       border-radius: 12px;
       border: 1px solid var(--border-subtle);
       background: var(--bg-app);
-      max-width: 480px;
-    }
-    .settings-icon {
-      display: inline-flex;
+      width: 480px;
       color: var(--icon-primary);
     }
     .settings-label {
       font-size: 13px;
+      line-height: 16px;
       font-weight: 600;
       color: var(--text-primary);
     }
     .settings-sub {
       font-size: 11px;
+      line-height: 16px;
       color: var(--text-secondary);
       margin-right: auto;
     }
@@ -765,11 +974,12 @@ function buildHtml(baseCommit: string): string {
       background: var(--bg-surface);
     }
     .alt-group {
-      margin-bottom: 14px;
+      margin-bottom: 16px;
     }
     .alt-group:last-child { margin-bottom: 0; }
     .alt-note {
       font-size: 11px;
+      line-height: 16px;
       color: var(--text-secondary);
       margin: -2px 0 8px;
     }
@@ -782,32 +992,74 @@ function buildHtml(baseCommit: string): string {
       border: 1px solid var(--border-subtle);
       border-radius: 12px;
       background: var(--bg-app);
-      padding: 8px 12px;
+      padding: 10px 12px;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 6px;
-      min-width: 140px;
+      width: 156px;
     }
     .alt-sizes {
       display: flex;
       align-items: center;
-      gap: 10px;
+      justify-content: center;
+      gap: 12px;
+      height: 24px;
       color: var(--icon-primary);
     }
     .alt-sz {
-      display: inline-flex;
+      display: flex;
       align-items: center;
       justify-content: center;
     }
+    .sz-16 { width: 16px; height: 16px; }
+    .sz-20 { width: 20px; height: 20px; }
+    .sz-24 { width: 24px; height: 24px; }
     .alt-btn-row {
       display: flex;
-      gap: 4px;
+      gap: 8px;
     }
     .alt-cap {
       font-size: 11px;
+      line-height: 16px;
       color: var(--text-secondary);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+    }
+    .focus-pair-card {
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      background: var(--bg-app);
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 240px;
+    }
+    .focus-pair-card.is-recommended {
+      border-color: var(--icon-accent-active);
+    }
+    .pair-head {
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 4px;
+    }
+    .pair-controls {
+      display: flex;
+      gap: 20px;
+    }
+    .pen-compare-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .pen-compare-row {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
     }
   </style>
 </head>
@@ -819,11 +1071,11 @@ ${panels}
 }
 
 async function generateSheets(): Promise<void> {
-  const baseCommit = parseBaseArg();
-  fs.mkdirSync(SHEETS_DIR, { recursive: true });
+  const { baseCommit, outDir, sheetId } = parseCliArgs();
+  fs.mkdirSync(outDir, { recursive: true });
 
   const html = buildHtml(baseCommit);
-  const htmlPath = path.join(SHEETS_DIR, `${SHEET_ID}.html`);
+  const htmlPath = path.join(outDir, `${sheetId}.html`);
   fs.writeFileSync(htmlPath, html, 'utf-8');
   process.stdout.write(
     `Wrote ${path.relative(ROOT_DIR, htmlPath)} (${(Buffer.byteLength(html) / 1024).toFixed(1)} KB)\n`,
@@ -831,6 +1083,22 @@ async function generateSheets(): Promise<void> {
 
   const browser = await chromium.launch();
   try {
+    // Measure integer panel heights at 1x first so 2x PNG height is exactly 2x 1x height.
+    const measureCtx = await browser.newContext({
+      viewport: { width: 1024, height: 1800 },
+      deviceScaleFactor: 1,
+    });
+    const measurePage = await measureCtx.newPage();
+    await measurePage.setContent(html, { waitUntil: 'load' });
+    const targetHeights = await measurePage.evaluate(() => {
+      const heights: Record<string, number> = {};
+      for (const el of document.querySelectorAll<HTMLElement>('[id^="panel-"]')) {
+        heights[el.id] = Math.ceil(el.getBoundingClientRect().height);
+      }
+      return heights;
+    });
+    await measureCtx.close();
+
     for (const scale of [1, 2] as const) {
       const context = await browser.newContext({
         viewport: { width: 1024, height: 1800 },
@@ -839,16 +1107,27 @@ async function generateSheets(): Promise<void> {
       const page = await context.newPage();
       await page.setContent(html, { waitUntil: 'load' });
 
+      // Lock exact integer panel heights so 2x is strictly 2 * 1x
+      await page.evaluate((heights) => {
+        for (const [id, h] of Object.entries(heights)) {
+          const el = document.getElementById(id);
+          if (el) {
+            el.style.height = `${String(h)}px`;
+          }
+        }
+      }, targetHeights);
+
       for (const theme of THEMES) {
         const panel = page.locator(`#panel-${theme.id}`);
-        const outName = `${SHEET_ID}-${theme.id}-${String(scale)}x.png`;
-        const outPath = path.join(SHEETS_DIR, outName);
-        await panel.screenshot({ path: outPath });
-        const bytes = fs.statSync(outPath).size;
+        const outName = `${sheetId}-${theme.id}-${String(scale)}x.png`;
+        const outPath = path.join(outDir, outName);
+        const pngBuffer = await panel.screenshot();
+        const bytes = pngBuffer.byteLength;
         const kb = (bytes / 1024).toFixed(1);
         if (bytes >= 1024 * 1024) {
-          throw new Error(`Sheet PNG ${outName} exceeds 1 MB (${kb} KB).`);
+          throw new Error(`Sheet PNG ${outName} exceeds 1 MB (${kb} KB); refusing to write file.`);
         }
+        fs.writeFileSync(outPath, pngBuffer);
         process.stdout.write(`Wrote ${path.relative(ROOT_DIR, outPath)} (${kb} KB)\n`);
       }
 

@@ -33,7 +33,7 @@ export function FountainPenGlyph({
   return (
     <svg {...baseProps(size, strokeWidth, rest)}>
       <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
-      <path d="M13 6 7.8 8.2a3 3 0 0 0-1.66 1.88L3 21l10.92-3.14a3 3 0 0 0 1.88-1.66L18 11" />
+      <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
       <path d="M3 21 9.59 14.41" />
       <circle cx="11" cy="13" r="2" />
     </svg>
@@ -48,8 +48,8 @@ export function CalligraphyNibGlyph({
   return (
     <svg {...baseProps(size, strokeWidth, rest)}>
       <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
-      <path d="M13 6 3 16l5 5 10-10" />
-      <path d="m5.5 18.5 6-6" />
+      <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+      <path d="M4.62 19.38 11 13" />
     </svg>
   );
 }
@@ -61,9 +61,8 @@ export function StudyTapeGlyph({
 }: CustomGlyphProps): JSX.Element {
   return (
     <svg {...baseProps(size, strokeWidth, rest)}>
-      <path d="M3 6h18l-2 3 2 3-2 3 2 3H3l2-3-2-3 2-3Z" />
-      <path d="M11 6 7 18" />
-      <path d="M17 6 13 18" />
+      <path d="M3 6h18l-3 6 3 6H3l3-6Z" />
+      <path d="M14 6 10 18" />
     </svg>
   );
 }
@@ -75,11 +74,10 @@ export function ZoomWindowGlyph({
 }: CustomGlyphProps): JSX.Element {
   return (
     <svg {...baseProps(size, strokeWidth, rest)}>
-      <rect x="3" y="3" width="8" height="6" rx="1" />
-      <rect x="3" y="13" width="18" height="8" rx="2" />
-      <path d="M7 17h10" />
-      <path d="M14 5h3a2 2 0 0 1 2 2v3" />
-      <path d="m17 8 2 2 2-2" />
+      <rect x="4" y="3" width="6" height="5" rx="1" />
+      <rect x="4" y="14" width="16" height="6" rx="1" />
+      <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+      <path d="m16 7.5 2.5 2.5 2.5-2.5" />
     </svg>
   );
 }
@@ -91,9 +89,10 @@ export function PencilOnlyGlyph({
 }: CustomGlyphProps): JSX.Element {
   return (
     <svg {...baseProps(size, strokeWidth, rest)}>
-      <path d="M10.5 3.5a2.12 2.12 0 0 1 3 3L6.5 13.5 3 14.5 4 11Z" />
-      <path d="M15 21v-7.5a2 2 0 0 1 4 0V21" />
-      <path d="m12.5 13 8.5 7.5" />
+      <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+      <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+      <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+      <path d="m13 12 8 8" />
     </svg>
   );
 }
@@ -105,10 +104,8 @@ export function StrokeEraserGlyph({
 }: CustomGlyphProps): JSX.Element {
   return (
     <svg {...baseProps(size, strokeWidth, rest)}>
-      <path d="M9.5 14 7 11.5a1.41 1.41 0 0 1 0-2L12.5 4a1.41 1.41 0 0 1 2 0L19 8.5a1.41 1.41 0 0 1 0 2L15.5 14Z" />
-      <path d="m9.5 7 6.5 6.5" />
-      <path d="m3 3 3 3" />
-      <path d="M6 3 3 6" />
+      <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+      <path d="m8 8.5 8 8" />
       <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
     </svg>
   );
@@ -121,10 +118,10 @@ export function PartialEraserGlyph({
 }: CustomGlyphProps): JSX.Element {
   return (
     <svg {...baseProps(size, strokeWidth, rest)}>
-      <path d="M8.5 15 6 12.5a1.41 1.41 0 0 1 0-2L11.5 5a1.41 1.41 0 0 1 2 0L18 9.5a1.41 1.41 0 0 1 0 2L14.5 15Z" />
-      <path d="m8.5 8 6.5 6.5" />
-      <path d="M3 19h5" />
-      <path d="M16 19h5" />
+      <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+      <path d="m8.5 7 7.5 7.5" />
+      <path d="M3 19.5h5" />
+      <path d="M16 19.5h5" />
     </svg>
   );
 }

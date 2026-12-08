@@ -44,67 +44,104 @@ const GLYPHS: readonly GlyphSpec[] = [
   { file: 'focus-mode', Component: FocusModeGlyph },
 ];
 
-const FORBIDDEN_ELEMENTS = new Set(['text', 'mask', 'filter', 'clipPath', 'defs']);
+const FORBIDDEN_ELEMENTS = new Set([
+  'text',
+  'mask',
+  'filter',
+  'clipPath',
+  'defs',
+  'g',
+  'use',
+  'image',
+  'style',
+  'foreignObject',
+  'title',
+  'desc',
+]);
+
 const FORBIDDEN_CHILD_ATTRS = new Set([
   'stroke-dasharray',
   'fill',
   'transform',
   'stroke-width',
   'style',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'opacity',
+  'vector-effect',
 ]);
-const FORBIDDEN_ROOT_ATTRS = new Set(['stroke-dasharray', 'transform', 'style']);
+
+const FORBIDDEN_ROOT_ATTRS = new Set([
+  'stroke-dasharray',
+  'transform',
+  'style',
+  'opacity',
+  'vector-effect',
+]);
 
 interface ParsedNode {
   readonly tag: string;
   readonly attrs: Readonly<Record<string, string>>;
-}
-
-interface ParsedSvg {
-  readonly root: ParsedNode;
+  readonly text: string;
   readonly children: readonly ParsedNode[];
 }
 
-function parseAttributes(raw: string): Record<string, string> {
+function elementToNode(el: Element): ParsedNode {
   const attrs: Record<string, string> = {};
-  const attrRe = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*"([^"]*)"/g;
-  for (const match of raw.matchAll(attrRe)) {
-    const key = match[1];
-    const value = match[2];
-    if (key !== undefined && value !== undefined) {
-      attrs[key] = value.trim().replace(/\s+/g, ' ');
-    }
+  for (const attr of Array.from(el.attributes)) {
+    attrs[attr.name] = attr.value.trim().replace(/\s+/g, ' ');
   }
-  return attrs;
-}
-
-function parseSvg(markup: string): ParsedSvg {
-  const stripped = markup.replace(/<!--[\s\S]*?-->/g, '').trim();
-  const rootMatch = /^<svg\b([^>]*)>([\s\S]*)<\/svg>$/.exec(stripped);
-  if (!rootMatch) {
-    throw new Error(`Invalid SVG markup: ${stripped.slice(0, 120)}`);
-  }
-  const rootAttrs = parseAttributes(rootMatch[1] ?? '');
-  const inner = (rootMatch[2] ?? '').trim();
 
   const children: ParsedNode[] = [];
-  const childRe = /<([a-zA-Z][a-zA-Z0-9]*)\b([^>]*?)(?:\/>|><\/\1>)/g;
-  for (const match of inner.matchAll(childRe)) {
-    const tag = match[1];
-    const attrStr = match[2] ?? '';
-    if (tag) {
-      children.push({ tag, attrs: parseAttributes(attrStr) });
+  let text = '';
+  for (const child of Array.from(el.childNodes)) {
+    if (child.nodeType === 1) {
+      children.push(elementToNode(child as Element));
+    } else if (child.nodeType === 3) {
+      const trimmed = (child.textContent ?? '').trim().replace(/\s+/g, ' ');
+      if (trimmed) {
+        text = text ? `${text} ${trimmed}` : trimmed;
+      }
     }
   }
-  return { root: { tag: 'svg', attrs: rootAttrs }, children };
+
+  return { tag: el.tagName, attrs, text, children };
 }
 
-function normalizeNode(node: ParsedNode, omitAttrs: ReadonlySet<string> = new Set()): string {
+function parseSvgTree(markup: string): ParsedNode {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(markup.trim(), 'image/svg+xml');
+  const parseError = doc.querySelector('parsererror');
+  if (parseError) {
+    throw new Error(`Invalid SVG XML: ${parseError.textContent ?? 'parsererror'}`);
+  }
+  const root = doc.documentElement;
+  if (root.tagName !== 'svg') {
+    throw new Error(`Expected <svg> root element, got <${root.tagName}>`);
+  }
+  return elementToNode(root);
+}
+
+function serializeTree(node: ParsedNode, omitAttrs: ReadonlySet<string> = new Set()): string {
   const sorted = Object.entries(node.attrs)
     .filter(([k]) => !omitAttrs.has(k))
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => `${k}="${v}"`)
     .join(' ');
-  return `<${node.tag}${sorted ? ` ${sorted}` : ''}/>`;
+  const open = `<${node.tag}${sorted ? ` ${sorted}` : ''}`;
+  if (node.children.length === 0 && node.text === '') {
+    return `${open}/>`;
+  }
+  const inner = [node.text, ...node.children.map((c) => serializeTree(c))].filter(Boolean).join('');
+  return `${open}>${inner}</${node.tag}>`;
+}
+
+function walkDescendants(node: ParsedNode): readonly ParsedNode[] {
+  const out: ParsedNode[] = [];
+  for (const child of node.children) {
+    out.push(child, ...walkDescendants(child));
+  }
+  return out;
 }
 
 function hasAtMostTwoDecimals(token: string): boolean {
@@ -363,16 +400,16 @@ function validatePathData(d: string, label: string): void {
 }
 
 describe('src/ui/icons/customGlyphs (G1 identity & Lucide geometry rules)', () => {
-  it('matches every TSX component to its SVG master and obeys root baseProps', () => {
+  it('matches every TSX component to its SVG master recursively and obeys root baseProps', () => {
     for (const { file, Component } of GLYPHS) {
-      const masterSvg = parseSvg(readMasterSvg(file));
+      const masterTree = parseSvgTree(readMasterSvg(file));
       const renderedMarkup = renderToStaticMarkup(
         createElement(Component, { size: 24, strokeWidth: 1.75, 'aria-hidden': 'true' }),
       );
-      const renderedSvg = parseSvg(renderedMarkup);
+      const renderedTree = parseSvgTree(renderedMarkup);
 
       // Verify root baseProps on TSX output
-      expect(renderedSvg.root.attrs).toEqual({
+      expect(renderedTree.attrs).toEqual({
         xmlns: 'http://www.w3.org/2000/svg',
         width: '24',
         height: '24',
@@ -386,40 +423,37 @@ describe('src/ui/icons/customGlyphs (G1 identity & Lucide geometry rules)', () =
         'aria-hidden': 'true',
       });
 
-      // Verify root matches master (ignoring React-only focusable="false")
-      expect(normalizeNode(renderedSvg.root, new Set(['focusable']))).toBe(
-        normalizeNode(masterSvg.root),
-      );
-
-      // Verify every child element and attribute matches identically
-      expect(renderedSvg.children.map((c) => normalizeNode(c))).toEqual(
-        masterSvg.children.map((c) => normalizeNode(c)),
-      );
+      // Verify entire normalized SVG tree (tags, attributes, text, children) matches master
+      expect(serializeTree(renderedTree, new Set(['focusable']))).toBe(serializeTree(masterTree));
     }
   });
 
-  it('forbids dashed strokes, fills, transforms, per-element stroke-width, text, masks, and filters', () => {
+  it('forbids disallowed elements and child attributes anywhere in the SVG tree', () => {
     for (const { file, Component } of GLYPHS) {
-      const rendered = parseSvg(
+      const rendered = parseSvgTree(
         renderToStaticMarkup(createElement(Component, { size: 24, strokeWidth: 1.75 })),
       );
 
-      for (const attr of Object.keys(rendered.root.attrs)) {
+      for (const attr of Object.keys(rendered.attrs)) {
         expect(FORBIDDEN_ROOT_ATTRS.has(attr), `${file}: forbidden root attr "${attr}"`).toBe(
           false,
         );
       }
-      expect(rendered.root.attrs.fill).toBe('none');
-      expect(rendered.children.length).toBeGreaterThan(0);
+      expect(rendered.attrs.fill).toBe('none');
+      expect(rendered.text).toBe('');
 
-      for (const child of rendered.children) {
-        expect(FORBIDDEN_ELEMENTS.has(child.tag), `${file}: forbidden element <${child.tag}>`).toBe(
+      const descendants = walkDescendants(rendered);
+      expect(descendants.length).toBeGreaterThan(0);
+
+      for (const node of descendants) {
+        expect(FORBIDDEN_ELEMENTS.has(node.tag), `${file}: forbidden element <${node.tag}>`).toBe(
           false,
         );
-        for (const attr of Object.keys(child.attrs)) {
+        expect(node.text, `${file}: unexpected text content in <${node.tag}>`).toBe('');
+        for (const attr of Object.keys(node.attrs)) {
           expect(
             FORBIDDEN_CHILD_ATTRS.has(attr),
-            `${file}: forbidden attr "${attr}" on <${child.tag}>`,
+            `${file}: forbidden attr "${attr}" on <${node.tag}>`,
           ).toBe(false);
         }
       }
@@ -428,9 +462,9 @@ describe('src/ui/icons/customGlyphs (G1 identity & Lucide geometry rules)', () =
 
   it('keeps all coordinates, arcs, circles, and rects inside [2, 22], on 0.5 grid for axis-aligned edges, with <= 2 decimals', () => {
     for (const { file } of GLYPHS) {
-      const svg = parseSvg(readMasterSvg(file));
+      const tree = parseSvgTree(readMasterSvg(file));
 
-      for (const child of svg.children) {
+      for (const child of walkDescendants(tree)) {
         if (child.tag === 'path') {
           expect(child.attrs.d).toBeTruthy();
           validatePathData(child.attrs.d ?? '', file);

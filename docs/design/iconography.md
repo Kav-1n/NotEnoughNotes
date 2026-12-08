@@ -145,15 +145,16 @@ Eight domain-specific note-taking glyphs unavailable in Lucide are authored as o
 
 | File | Purpose | Visual Motif |
 |---|---|---|
-| [`fountain-pen.svg`](./brand/glyphs/fountain-pen.svg) | Pressure-sensitive Fountain Pen | Faceted nib angled 45° down-left with rounded collar, central ink slit, and `r=2` breather hole |
-| [`calligraphy-nib.svg`](./brand/glyphs/calligraphy-nib.svg) | Barrel-roll Calligraphy / Reed Nib | Broad-edge oblique chisel nib angled 45° down-left with rounded collar and central ink channel |
-| [`study-tape.svg`](./brand/glyphs/study-tape.svg) | Active-Recall Study Tape | Horizontal masking tape strip with two clean notched ends and two diagonal stripe lines |
-| [`zoom-window.svg`](./brand/glyphs/zoom-window.svg) | Magnified Auto-Advancing Zoom Box | Small top-left source box (`rx=1`) linked by a rounded elbow arrow to a wide ruled writing frame (`rx=2`) |
-| [`pencil-only.svg`](./brand/glyphs/pencil-only.svg) | Apple Pencil Only (Palm Rejection) | Compact 45° stylus paired with a crossed-out upright fingertip in the bottom-right |
-| [`stroke-eraser.svg`](./brand/glyphs/stroke-eraser.svg) | Whole-Stroke Eraser Mode | Angled Lucide-style eraser with top-left `×` mark above a solid full-width curved ink wave |
-| [`partial-eraser.svg`](./brand/glyphs/partial-eraser.svg) | Precision / Partial Eraser Mode | Angled Lucide-style eraser centered over a clean open gap in a split horizontal stroke |
+| [`fountain-pen.svg`](./brand/glyphs/fountain-pen.svg) | Pressure-sensitive Fountain Pen | Faceted pointed nib angled 45° down-left with rounded collar (shared with `calligraphy-nib`), central ink slit, and `r=2` breather hole |
+| [`calligraphy-nib.svg`](./brand/glyphs/calligraphy-nib.svg) | Barrel-roll Calligraphy / Reed Nib | Tapered broad-edge nib angled 45° down-left sharing `fountain-pen`'s collar cap, with flared shoulders, central ink slit, and a rounded square-cut tip (`r=1` corners) |
+| [`study-tape.svg`](./brand/glyphs/study-tape.svg) | Active-Recall Study Tape | Horizontal masking tape strip with one deep 3-unit notch per end and one centered diagonal stripe |
+| [`zoom-window.svg`](./brand/glyphs/zoom-window.svg) | Magnified Auto-Advancing Zoom Box | Small top-left source box (`rx=1`) linked by a rounded elbow arrow to a wide magnified writing frame (`rx=1`) |
+| [`pencil-only.svg`](./brand/glyphs/pencil-only.svg) | Apple Pencil Only (Palm Rejection) | Parallel-edged 45° stylus paired with a crossed-out pointing fingertip split across the slash (`-off` gap) |
+| [`stroke-eraser.svg`](./brand/glyphs/stroke-eraser.svg) | Whole-Stroke Eraser Mode | Lucide-proportioned angled eraser resting directly on an intact full-width curved ink wave |
+| [`partial-eraser.svg`](./brand/glyphs/partial-eraser.svg) | Precision / Partial Eraser Mode | Lucide-proportioned angled eraser centered directly over an 8-unit open gap in a split horizontal stroke |
 | [`focus-mode.svg`](./brand/glyphs/focus-mode.svg) | 4-Finger / 1-Tap Focus Mode | Four `rx=2` corner expand brackets framing a clean, uncluttered portrait page (`rx=2`) |
 
+*Note: `fountain-pen.svg` and `calligraphy-nib.svg` intentionally share the exact same cap/collar path as a nib-family trait.*
 *Real-size review sheet (16/20/24 px, 1x & 2x, light & dark, alongside Lucide neighbours): [`docs/design/brand/sheets/G1-glyphs.html`](./brand/sheets/G1-glyphs.html).*
 
 ---
