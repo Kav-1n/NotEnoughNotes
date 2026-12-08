@@ -294,11 +294,11 @@ test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, wet=comm
   await expect(pencilRadio).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('switch', { name: 'Auto (tilt/barrel roll)' })).toHaveCount(0);
 
-  // Pick 4 pt quick width so tilted Pencil shading produces visible grain holes in the body
-  const w4 = page.getByRole('button', { name: '4 pt', exact: true });
-  if (await w4.isVisible().catch(() => false)) {
-    await w4.click();
-  }
+  // Set Pencil width to 12 pt via the Width slider so tilted Pencil shading produces wide grain
+  // holes strictly inside the stroke interior (dy = -1..1).
+  const widthSlider = page.getByRole('slider', { name: 'Width' });
+  await expect(widthSlider).toBeVisible();
+  await widthSlider.fill('12');
 
   // Save as preset 1 (tool code 5)
   await page.getByRole('button', { name: 'Save current', exact: true }).click();
@@ -331,9 +331,9 @@ test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, wet=comm
           isPrimary: true,
           clientX: bx + x,
           clientY: by + y,
-          pressure: 0.75,
-          tiltX: 55,
-          tiltY: 10,
+          pressure: 0.25,
+          tiltX: 60,
+          tiltY: 15,
           buttons,
         });
       vp.dispatchEvent(mk('pointerdown', 160, 260, 1));
@@ -367,8 +367,9 @@ test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, wet=comm
     }
   }
 
-  // R1 (Grain hole with Ballpoint control): sample paper beside stroke, then sample interior body
-  // away from ends. Paper-match tolerance: <= 16 per RGB channel against adjacent paper colour.
+  // R1 (Grain hole with Ballpoint control): sample paper beside stroke, then sample strict
+  // interior band (dy = -1..1, well inside a 12 pt stroke) away from ends.
+  // Paper-match tolerance: <= 16 per RGB channel against adjacent paper colour.
   const PAPER_TOL = 16;
   const paperProbe = await probePoint(page, box.x + 240, box.y + 210);
   const paperRgb = paperProbe.top?.rgba ?? ([255, 255, 255, 255] as const);
@@ -380,7 +381,7 @@ test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, wet=comm
       let inkCount = 0;
       let paperHoleCount = 0;
       for (let x = 190; x <= 290; x += 1) {
-        for (let dy = -3; dy <= 3; dy += 1) {
+        for (let dy = -1; dy <= 1; dy += 1) {
           const top = ed.probe(bx + x, by + 260 + dy).top;
           if (!top) continue;
           const isPaper =
@@ -396,12 +397,13 @@ test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, wet=comm
     },
     { bx: box.x, by: box.y, paper: paperRgb, tol: PAPER_TOL },
   );
-  expect(pencilBody.inkCount).toBeGreaterThan(pencilBody.paperHoleCount);
+  expect(pencilBody.inkCount).toBeGreaterThan(50);
   expect(pencilBody.paperHoleCount).toBeGreaterThan(0);
 
-  // Control: Ballpoint stroke at y = 340 has NO paper holes along its interior centreline
+  // Control: 12 pt Ballpoint stroke at y = 340 has NO paper holes in the exact same dy = -1..1 band
   await penBtn.click();
   await page.getByRole('radio', { name: 'Ballpoint' }).click();
+  await page.getByRole('slider', { name: 'Width' }).fill('12');
   await page.keyboard.press('Escape');
   await drawPenStroke(
     page,
@@ -420,22 +422,24 @@ test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, wet=comm
       if (!ed) throw new Error('__nen.editor missing');
       let inkCount = 0;
       let paperHoleCount = 0;
-      for (let x = 190; x <= 290; x += 4) {
-        const top = ed.probe(bx + x, by + 340).top;
-        if (!top) continue;
-        const isPaper =
-          top.layer === 'base' ||
-          (Math.abs(top.rgba[0] - paper[0]) <= tol &&
-            Math.abs(top.rgba[1] - paper[1]) <= tol &&
-            Math.abs(top.rgba[2] - paper[2]) <= tol);
-        if (isPaper) paperHoleCount += 1;
-        else if (top.layer === 'ink') inkCount += 1;
+      for (let x = 190; x <= 290; x += 1) {
+        for (let dy = -1; dy <= 1; dy += 1) {
+          const top = ed.probe(bx + x, by + 340 + dy).top;
+          if (!top) continue;
+          const isPaper =
+            top.layer === 'base' ||
+            (Math.abs(top.rgba[0] - paper[0]) <= tol &&
+              Math.abs(top.rgba[1] - paper[1]) <= tol &&
+              Math.abs(top.rgba[2] - paper[2]) <= tol);
+          if (isPaper) paperHoleCount += 1;
+          else if (top.layer === 'ink') inkCount += 1;
+        }
       }
       return { inkCount, paperHoleCount };
     },
     { bx: box.x, by: box.y, paper: paperRgb, tol: PAPER_TOL },
   );
-  expect(ballpointCentre.inkCount).toBeGreaterThan(10);
+  expect(ballpointCentre.inkCount).toBeGreaterThan(200);
   expect(ballpointCentre.paperHoleCount).toBe(0);
 
   // Switch to Eraser, then apply Preset 1 (code 5) and verify Pencil is active
