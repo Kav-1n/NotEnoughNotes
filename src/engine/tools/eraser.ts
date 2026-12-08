@@ -80,7 +80,7 @@ export const createEraser: ToolFactory = (ctx: ToolContext): Tool => {
       if (page === null) return;
       let group: HistoryGroup<HistoryMeta>;
       try {
-        group = ctx.history.group(ctx.strings.eraseLabel ?? ctx.strings.strokeLabel);
+        group = ctx.history.group(ctx.strings.eraseLabel);
       } catch (error) {
         if (error instanceof HistoryBusyError) return;
         throw error;

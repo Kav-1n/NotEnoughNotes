@@ -1,9 +1,10 @@
 /**
  * Shared pen core (`ballpoint`, `fountain`, `fineliner`, and factory accepts code 5 for B1p/B3x;
- * B3 items 1, 2, 3, 8; ADR-0002 §7; ADR-0006 §4).
+ * B3 items 1, 2, 3, 8; B3-fix rulings 1, 2, 7, 15, 18; ADR-0002 §7; ADR-0006 §4).
  *
  * Uses B1a `createOutlineBuilder`, B1b wet-ink/prediction/history/`sliceStroke` rules,
  * draw-and-hold shape snap (`createDrawHold`), stroke-end filter order (item 2), and hover preview.
+ * Reads `snap.enabled` and `snap.delayMs` through the engine-private `gesturePrefs` channel.
  */
 import {
   MAX_SAMPLES,
@@ -24,15 +25,18 @@ import {
 } from '@/ink';
 import type {
   CancelReason,
+  PenToolId,
   RecordingClock,
   Tool,
   ToolContext,
   ToolFactory,
   ToolPointer,
+  ToolSettingsApi,
 } from '../types';
 import { createDrawHold, type DrawHoldController } from './drawHold';
+import { readGesturePrefs } from './gesturePrefs';
 import { createHoverPreview } from './hover';
-import { DEFAULT_PEN_STYLE, type PenToolId } from './prefs';
+import { DEFAULT_PEN_STYLE } from './prefs';
 
 export const BALLPOINT_ID = 'ballpoint';
 export const FOUNTAIN_ID = 'fountain';
@@ -73,9 +77,10 @@ interface PenContact {
   readonly style: StrokeStyle;
   readonly pointsX: number[];
   readonly pointsY: number[];
-  readonly hold: DrawHoldController;
+  readonly hold: DrawHoldController | null;
   readonly audioAtDown: AudioRef | null;
   rawStroke: StrokeData | null;
+  wetMorphStroke: StrokeData | null;
 }
 
 export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
@@ -86,9 +91,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
     });
     const paint = (style: StrokeStyle) => ({ color: style.color, tool: code });
 
-    function finishOptions(
-      audioAtDown: { readonly recordingId: string; readonly offsetMs: number } | null,
-    ): FinishOptions {
+    function finishOptions(audioAtDown: AudioRef | null): FinishOptions {
       return audioAtDown === null
         ? { createdAt: ctx.hlc.now() }
         : {
@@ -98,9 +101,11 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
     }
 
     function drawWet(c: PenContact, p: ToolPointer): void {
-      if (c.hold.snapped && c.hold.snappedStroke !== null) {
-        const outline = outlineStroke(c.hold.snappedStroke);
-        ctx.wet.draw(c.pageId, outline, paint(c.style), null);
+      if (c.hold?.snapped) {
+        const wetStroke = c.wetMorphStroke ?? c.hold.snappedStroke;
+        if (wetStroke !== null) {
+          ctx.wet.draw(c.pageId, outlineStroke(wetStroke), paint(c.style), null);
+        }
         return;
       }
       const outline = c.builder.peek(p.predicted);
@@ -110,7 +115,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
     function drop(pointerId: number): void {
       const c = contacts.get(pointerId);
       if (c !== undefined) {
-        c.hold.cancel();
+        c.hold?.cancel();
         contacts.delete(pointerId);
       }
       if (contacts.size === 0) ctx.wet.clear();
@@ -126,11 +131,10 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
       const raw = getOrFinishRaw(c);
 
       // Item 2(a): If draw-and-hold snapped, commit raw then shape under same strokeId; never call strokeEnd.
-      if (c.hold.snapped && c.hold.fit !== null) {
+      if (c.hold?.snapped && c.hold.fit !== null) {
         const snapped = shapeSamples(c.hold.fit, raw);
         const rawPieces = splitForStorage(raw);
         if (snapped === null || rawPieces.length > 1) {
-          // B1p ruling 8: null shapeSamples keeps the raw stroke only.
           const rawBytes = rawPieces.map((piece) => encodeStroke(piece));
           ctx.pages.edit(c.pageId, ctx.strings.strokeLabel, (page) => {
             for (const b of rawBytes) page.setStroke(ctx.ids.newId(), b, 'local');
@@ -145,7 +149,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           page.setStroke(strokeId, rawBytes, 'local');
         });
         if (first !== null) {
-          ctx.pages.edit(c.pageId, ctx.strings.shapeLabel ?? ctx.strings.strokeLabel, (page) => {
+          ctx.pages.edit(c.pageId, ctx.strings.shapeLabel, (page) => {
             page.setStroke(strokeId, shapeBytes, 'local');
           });
         }
@@ -193,44 +197,14 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         });
         const pointsX: number[] = [];
         const pointsY: number[] = [];
-        const snapEnabled = ctx.settings.snapEnabled?.() ?? true;
-        const snapDelayMs = ctx.settings.snapDelayMs?.() ?? 450;
-        const angleLock =
-          (typeof ctx.settings.snapshot === 'function'
-            ? ctx.settings.snapshot().shapeAngleLock
-            : undefined) ?? true;
-        const hasClock = (ctx.clock as unknown) !== undefined;
-        const reducedMotion =
-          (ctx.camera as { readonly reducedMotion?: boolean } | undefined)?.reducedMotion ?? false;
-
         const audioAtDown = audioAtPenDown(ctx.recordingClock);
         let cachedRaw: StrokeData | null = null;
-        const hold = createDrawHold({
-          mode: 'shape',
-          clock: ctx.clock,
-          enabled: snapEnabled && hasClock,
-          delayMs: snapDelayMs,
-          angleLock,
-          reducedMotion,
-          getPoints: () => ({ x: pointsX, y: pointsY }),
-          getRawStroke: () => {
-            if (cachedRaw === null) {
-              cachedRaw = builder.finish(finishOptions(audioAtDown)).stroke;
-              c.rawStroke = cachedRaw;
-            }
-            return cachedRaw;
-          },
-          onSnap: (_fit, snappedStroke, atTime) => {
-            ctx.wet.draw(p.pageId, outlineStroke(snappedStroke), paint(style), null);
-            const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
-            const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
-            ctx.haptic('alignment', { x: lastX, y: lastY });
-            ctx.emitGesture({ kind: 'holdShape', at: atTime });
-          },
-          onAdjust: (_fit, snappedStroke) => {
-            ctx.wet.draw(p.pageId, outlineStroke(snappedStroke), paint(style), null);
-          },
-        });
+
+        // Read live gesture prefs via engine-private channel (ruling 2; no literal defaults).
+        const gestures = readGesturePrefs(ctx.settings);
+        const settingsPartial = ctx.settings as Partial<ToolSettingsApi>;
+        const angleLock = settingsPartial.snapshot?.().shapeAngleLock ?? true;
+        const partialCtx = ctx as Partial<ToolContext>;
 
         const c: PenContact = {
           pageId: p.pageId,
@@ -238,37 +212,76 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           style,
           pointsX,
           pointsY,
-          hold,
+          hold: null,
           audioAtDown,
           rawStroke: null,
+          wetMorphStroke: null,
         };
+
+        const hold =
+          partialCtx.clock !== undefined
+            ? createDrawHold({
+                mode: 'shape',
+                clock: partialCtx.clock,
+                enabled: gestures['snap.enabled'],
+                delayMs: gestures['snap.delayMs'],
+                angleLock,
+                reducedMotion: partialCtx.camera?.reducedMotion ?? false,
+                // Nit 18: do not snap when the raw stroke would split into multiple pieces.
+                canSnap: () => builder.sampleCount <= MAX_SAMPLES,
+                getPoints: () => ({ x: pointsX, y: pointsY }),
+                getRawStroke: () => {
+                  if (cachedRaw === null) {
+                    cachedRaw = builder.finish(finishOptions(audioAtDown)).stroke;
+                    c.rawStroke = cachedRaw;
+                  }
+                  return cachedRaw;
+                },
+                onSnap: (_fit, wetStroke, atTime) => {
+                  c.wetMorphStroke = wetStroke;
+                  ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
+                  const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
+                  const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
+                  ctx.haptic('alignment', { x: lastX, y: lastY });
+                  ctx.emitGesture({ kind: 'holdShape', at: atTime });
+                },
+                onAdjust: (_fit, wetStroke) => {
+                  c.wetMorphStroke = wetStroke;
+                  ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
+                },
+              })
+            : null;
+
+        const contactWithHold: PenContact = { ...c, hold };
+        // Keep shared reference so getRawStroke/onSnap/onAdjust mutate the stored contact.
+        Object.assign(c, contactWithHold);
         contacts.set(p.pointerId, c);
         builder.push(p.samples);
         for (const s of p.samples) {
           pointsX.push(s.x);
           pointsY.push(s.y);
         }
-        hold.onPoint(p.at, p.t);
+        c.hold?.onPoint(p.at, p.t);
         drawWet(c, p);
       },
       onPointerMove(p) {
         const c = contacts.get(p.pointerId);
         if (c === undefined) return;
         checkUsbcPressure(p);
-        if (!c.hold.snapped) {
+        if (!c.hold?.snapped) {
           c.builder.push(p.samples);
           for (const s of p.samples) {
             c.pointsX.push(s.x);
             c.pointsY.push(s.y);
           }
         }
-        c.hold.onPoint(p.at, p.t);
+        c.hold?.onPoint(p.at, p.t);
         drawWet(c, p);
       },
       onPointerUp(p) {
         const c = contacts.get(p.pointerId);
         if (c === undefined) return;
-        if (!c.hold.snapped) {
+        if (!c.hold?.snapped) {
           c.builder.push(p.samples);
         }
         try {
@@ -298,7 +311,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
       },
       cursor: () => ({ css: 'crosshair', hoverRadiusPt: ctx.settings.style(id).width / 2 }),
       deactivate() {
-        for (const c of contacts.values()) c.hold.cancel();
+        for (const c of contacts.values()) c.hold?.cancel();
         contacts.clear();
         hover.clear();
         ctx.wet.clear();

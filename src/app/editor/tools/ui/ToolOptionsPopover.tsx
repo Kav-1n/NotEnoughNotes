@@ -262,7 +262,7 @@ export function ToolOptionsPopover({
                         </span>
                       </div>
                       <IconButton
-                        icon="chevron-left"
+                        icon="chevron-up"
                         label={t('toolOptions.moveUp')}
                         disabled={idx === 0}
                         onClick={() => {
@@ -270,7 +270,7 @@ export function ToolOptionsPopover({
                         }}
                       />
                       <IconButton
-                        icon="chevron-right"
+                        icon="chevron-down"
                         label={t('toolOptions.moveDown')}
                         disabled={idx === presets.length - 1}
                         onClick={() => {

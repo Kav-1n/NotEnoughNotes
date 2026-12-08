@@ -64,18 +64,34 @@ export function DockPopover({
 
         <div className={styles.section}>
           <p className={styles.sectionTitle}>{t('editor.puckCorner')}</p>
-          <SegmentedControl<PuckCornerSetting>
-            label={t('editor.puckCorner')}
-            value={puckCorner}
-            onChange={onPuckCornerChange}
-            options={[
-              { value: 'auto', label: t('editor.puckCornerAuto') },
-              { value: 'topLeft', label: t('editor.puckCornerTopLeft') },
-              { value: 'topRight', label: t('editor.puckCornerTopRight') },
-              { value: 'bottomLeft', label: t('editor.puckCornerBottomLeft') },
-              { value: 'bottomRight', label: t('editor.puckCornerBottomRight') },
-            ]}
-          />
+          <div
+            className={styles.puckCornerGrid}
+            role="radiogroup"
+            aria-label={t('editor.puckCorner')}
+          >
+            {(
+              [
+                ['auto', t('editor.puckCornerAuto')],
+                ['topLeft', t('editor.puckCornerTopLeft')],
+                ['topRight', t('editor.puckCornerTopRight')],
+                ['bottomLeft', t('editor.puckCornerBottomLeft')],
+                ['bottomRight', t('editor.puckCornerBottomRight')],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                role="radio"
+                aria-checked={puckCorner === val}
+                className={styles.puckCornerBtn}
+                onClick={() => {
+                  onPuckCornerChange(val);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </Popover>

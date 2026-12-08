@@ -1,6 +1,7 @@
 import { parseLastView, type LastView } from '@/engine/camera/lastView';
 import { createEditorRegistries } from '@/engine/registries';
-import { DEFAULT_TOOLS_STATE, parseToolsState, type ToolsState } from '@/engine/tools/prefs';
+import { DEFAULT_TOOLS_STATE, parseToolsState } from '@/engine/tools/toolsState';
+import type { ToolsState } from '@/engine/types';
 import * as Y from 'yjs';
 import {
   loadNenWriter,

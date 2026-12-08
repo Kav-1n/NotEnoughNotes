@@ -333,10 +333,9 @@ export interface ToolSettingsApi {
   markUsbcPressureSeen?(): void;
   activePenStyle?(): StrokeStyle;
   activePenType?(): PenToolId;
-  snapEnabled?(): boolean;
-  snapDelayMs?(): number;
   hoverPreview?(): boolean;
   returnToPrevious?(): void;
+  flush?(): void;
   // endregion B3
 }
 
@@ -510,21 +509,21 @@ export interface EngineStrings {
   undoAnnounce(label: string): string;
   redoAnnounce(label: string): string;
   // region B3
-  readonly pen?: string;
-  readonly fountain?: string;
-  readonly fineliner?: string;
-  readonly highlighter?: string;
-  readonly eraser?: string;
-  readonly shapes?: string;
-  readonly previousTool?: string;
-  readonly toggleEraser?: string;
-  readonly widthDecrease?: string;
-  readonly widthIncrease?: string;
-  readonly nextPreset?: string;
-  readonly clearPage?: string;
-  readonly eraseLabel?: string;
-  readonly shapeLabel?: string;
-  applyPreset?(n: number): string;
+  readonly pen: string;
+  readonly fountain: string;
+  readonly fineliner: string;
+  readonly highlighter: string;
+  readonly eraser: string;
+  readonly shapes: string;
+  readonly previousTool: string;
+  readonly toggleEraser: string;
+  readonly widthDecrease: string;
+  readonly widthIncrease: string;
+  readonly nextPreset: string;
+  readonly clearPage: string;
+  readonly eraseLabel: string;
+  readonly shapeLabel: string;
+  applyPreset(n: number): string;
   // endregion B3
   // region B3s
   // endregion B3s

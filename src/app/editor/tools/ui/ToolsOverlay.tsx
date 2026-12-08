@@ -27,6 +27,9 @@ import { RadialQuickMenu } from './RadialQuickMenu';
 import { ToolOptionsPopover, buildPresetValueFromCurrent } from './ToolOptionsPopover';
 import styles from './ToolsUi.module.css';
 
+// src: docs/design/screens/03-tool-options.md §2.1 (pipette hit tolerance in page pt)
+const PIPETTE_HIT_TOLERANCE_PT = 12;
+
 export interface EditorOverlayProps {
   readonly engine: Engine;
   readonly notebookId: string;
@@ -139,6 +142,23 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
     };
   }, [engine, services]);
 
+  // Flush debounced tools.state on pagehide and visibilitychange to hidden (B3-fix nit 17).
+  useEffect(() => {
+    const flushState = (): void => {
+      getToolsRuntime(services.actions)?.settings.flush();
+    };
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') flushState();
+    };
+    window.addEventListener('pagehide', flushState);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushState);
+      document.removeEventListener('visibilitychange', onVisibility);
+      flushState();
+    };
+  }, [services]);
+
   // Zero-blocking ink rule: pen-down on canvas dismisses open popovers in the same frame;
   // also handles pipette tap via HitTestApi.
   useEffect(() => {
@@ -152,7 +172,11 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
         if (runtime) {
           const pageAt = runtime.env.pages.pageAt({ x: ev.clientX, y: ev.clientY });
           if (pageAt) {
-            const ids = runtime.env.hit.strokesAt(pageAt.pageId, pageAt.at, 12);
+            const ids = runtime.env.hit.strokesAt(
+              pageAt.pageId,
+              pageAt.at,
+              PIPETTE_HIT_TOLERANCE_PT,
+            );
             const topId = ids[0];
             if (topId) {
               const stroke = runtime.env.hit.stroke(pageAt.pageId, topId);
@@ -263,6 +287,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
         <ToolOptionsPopover
           open
           onClose={() => {
+            runtime?.settings.flush();
             toolsUiStore.closePopover();
           }}
           toolId={popover.toolId}
@@ -445,13 +470,11 @@ export function RadialOverlay(_props: EditorOverlayProps): JSX.Element {
       shortcuts: [{ key: 'r' }],
       enabled: () => true,
       run: (ctx) => {
-        const pt =
-          ctx.source === 'menu' || !ctx.point
-            ? {
-                x: window.innerWidth / 2,
-                y: window.innerHeight / 2,
-              }
-            : ctx.point;
+        // Ruling 8 (J10): read ctx.point for every source; fall back to viewport centre only when absent.
+        const pt = ctx.point ?? {
+          x: window.innerWidth / 2,
+          y: window.innerHeight / 2,
+        };
         toolsUiStore.openRadial(pt);
       },
     });

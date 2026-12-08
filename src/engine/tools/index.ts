@@ -152,6 +152,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   const settings = createToolSettings({
     prefs: env.prefs,
     device: env.device,
+    clock: env.clock,
     onChange: () => {
       if (destroyed) return;
       env.emit('toolSettings');
@@ -240,11 +241,13 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     if (!isEnabled()) return;
     const info = currentPageContentCount();
     if (info === null || info.count === 0) return;
-    if (info.count > 20 && confirmClear !== null) {
+    if (info.count > 20) {
+      // Nit 13: refuse above 20 items when no confirm hook is installed.
+      if (confirmClear === null) return;
       const confirmed = await confirmClear(info.count);
       if (!confirmed || destroyed || env.status.readOnly()) return;
     }
-    env.pages.edit(info.pageId, env.strings.clearPage ?? 'Clear page', (page) => {
+    env.pages.edit(info.pageId, env.strings.clearPage, (page) => {
       for (const id of page.strokeIds()) {
         page.deleteStroke(id, 'local');
       }
@@ -263,7 +266,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'tool.select:pen',
     group: 'tools',
-    title: s.pen ?? 'Pen',
+    title: s.pen,
     icon: 'pen',
     shortcuts: [{ key: 'p' }],
     enabled: isEnabled,
@@ -276,7 +279,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'tool.select:fountain',
     group: 'tools',
-    title: s.fountain ?? 'Fountain',
+    title: s.fountain,
     icon: 'fountain-pen',
     enabled: isEnabled,
     checked: () => currentActiveId() === FOUNTAIN_ID,
@@ -288,7 +291,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'tool.select:fineliner',
     group: 'tools',
-    title: s.fineliner ?? 'Fineliner',
+    title: s.fineliner,
     icon: 'pen',
     enabled: isEnabled,
     checked: () => currentActiveId() === FINELINER_ID,
@@ -300,7 +303,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'tool.select:highlighter',
     group: 'tools',
-    title: s.highlighter ?? 'Highlighter',
+    title: s.highlighter,
     icon: 'highlighter',
     shortcuts: [{ key: 'h' }],
     enabled: isEnabled,
@@ -313,7 +316,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction<{ readonly mode?: EraserMode } | undefined>({
     id: 'tool.select:eraser',
     group: 'tools',
-    title: s.eraser ?? 'Eraser',
+    title: s.eraser,
     icon: 'eraser',
     shortcuts: [{ key: 'e' }],
     enabled: isEnabled,
@@ -329,7 +332,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'tool.select:shape',
     group: 'tools',
-    title: s.shapes ?? 'Shapes',
+    title: s.shapes,
     icon: 'shapes',
     shortcuts: [{ key: 's' }],
     enabled: isEnabled,
@@ -342,7 +345,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'tool.previous',
     group: 'tools',
-    title: s.previousTool ?? 'Switch back to previous tool',
+    title: s.previousTool,
     icon: 'arrow-left-right',
     shortcuts: [{ key: 'x' }],
     enabled: () => isEnabled() && settings.state.previousId !== null,
@@ -355,7 +358,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'tool.toggleEraser',
     group: 'tools',
-    title: s.toggleEraser ?? 'Toggle eraser',
+    title: s.toggleEraser,
     icon: 'eraser',
     enabled: isEnabled,
     run: () => {
@@ -372,7 +375,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     pushAction({
       id: `preset.apply:${String(n)}`,
       group: 'presets',
-      title: s.applyPreset ? s.applyPreset(n) : `Apply preset ${String(n)}`,
+      title: s.applyPreset(n),
       icon: 'pen',
       shortcuts: [{ key: String(n) }],
       enabled: () => isEnabled() && settings.snapshot().presets?.[idx] !== undefined,
@@ -389,7 +392,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'preset.next',
     group: 'presets',
-    title: s.nextPreset ?? 'Next preset or color',
+    title: s.nextPreset,
     icon: 'palette',
     enabled: isEnabled,
     run: () => {
@@ -419,7 +422,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'width.decrease',
     group: 'tools',
-    title: s.widthDecrease ?? 'Decrease stroke width',
+    title: s.widthDecrease,
     shortcuts: [{ key: '[' }],
     enabled: () => canStepWidth(-1),
     run: () => {
@@ -430,7 +433,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'width.increase',
     group: 'tools',
-    title: s.widthIncrease ?? 'Increase stroke width',
+    title: s.widthIncrease,
     shortcuts: [{ key: ']' }],
     enabled: () => canStepWidth(1),
     run: () => {
@@ -441,12 +444,12 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   pushAction({
     id: 'page.clear',
     group: 'pages',
-    title: s.clearPage ?? 'Clear page',
+    title: s.clearPage,
     icon: 'trash',
     enabled: () => {
       if (!isEnabled()) return false;
       const info = currentPageContentCount();
-      return info !== null && info.count > 0;
+      return info !== null && info.count > 0 && (info.count <= 20 || confirmClear !== null);
     },
     run: () => clearCurrentPage(),
   });
@@ -495,7 +498,10 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
-      runtimes.delete(env.actions);
+      // Nit 21: only delete if this install still owns the entry.
+      if (runtimes.get(env.actions) === runtime) {
+        runtimes.delete(env.actions);
+      }
       for (const cleanup of cleanups.reverse()) cleanup();
       settings.destroy();
     },

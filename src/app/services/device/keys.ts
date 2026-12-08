@@ -1,5 +1,5 @@
 import { parseLastView } from '@/engine/camera/lastView';
-import { DEFAULT_TOOLS_STATE, parseToolsState } from '@/engine/tools/prefs';
+import { DEFAULT_TOOLS_STATE, parseToolsState } from '@/engine/tools/toolsState';
 
 /**
  * Device-only settings schema, defaults, ranges, and per-task owner blocks

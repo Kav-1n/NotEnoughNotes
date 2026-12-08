@@ -116,10 +116,7 @@ export const createShapeTool: ToolFactory = (ctx: ToolContext): Tool => {
     const toStore = fitted ?? raw;
     const pieces = splitForStorage(toStore);
     const bytes = pieces.map((piece) => encodeStroke(piece));
-    const label =
-      fitted !== null
-        ? (ctx.strings.shapeLabel ?? ctx.strings.strokeLabel)
-        : ctx.strings.strokeLabel;
+    const label = fitted !== null ? ctx.strings.shapeLabel : ctx.strings.strokeLabel;
     ctx.pages.edit(c.pageId, label, (page) => {
       for (const b of bytes) page.setStroke(ctx.ids.newId(), b, 'local');
     });

@@ -1,26 +1,33 @@
 /**
- * Engine tool settings controller (B3 items 6, 9, 11, 16; ADR-0006 §10).
+ * Engine tool settings controller (B3 items 6, 9, 11, 16; ADR-0006 §10; B3-fix rulings 2 & 17).
  *
  * Replaces B1b's in-memory default `ToolSettingsApi` when `installTools` runs.
- * - Persists tool state to device key `tools.state` (via `DeviceSettings.setToolsState`).
- * - Reads presets, custom colours and gesture snap prefs from `EngineDeps.prefs` (`PrefsAccessor`),
- *   observing changes live so `snap.delayMs` / `snap.enabled` apply on the next contact without reload.
+ * - Persists tool state to device key `tools.state` with a trailing debounce (flushed on popover
+ *   close, `pagehide`, `visibilitychange` to hidden, and `destroy()`).
+ * - Binds live gesture prefs via the engine-private `gesturePrefs` channel (no snap members on
+ *   `ToolSettingsApi`, S2/J2).
  * - Never writes defaults; never writes whole `presets` or `palette` maps.
  */
-import { type StrokeStyle } from '@/ink';
+import type { StrokeStyle } from '@/ink';
+import { scheduleClockTimer, type Clock, type TimerCancel } from '@/lib/clock';
 import { createEmitter } from '@/lib/emitter';
 import type { PaletteSwatch, PrefsAccessor } from '@/model';
 import type {
   DeviceSettings,
+  EraserOptions,
+  PenToolId,
+  StoredPreset,
   ToolId,
   ToolSettingsApi,
   ToolSettingsSnapshot,
+  ToolsState,
   Unsubscribe,
 } from '../types';
+import { bindGesturePrefs } from './gesturePrefs';
 import {
   DEFAULT_PEN_STYLE,
-  DEFAULT_TOOL_STYLES,
   DEFAULT_TOOLS_STATE,
+  DEFAULT_TOOL_STYLES,
   ERASER_SIZE_RANGE,
   HIGHLIGHTER_WIDTH_RANGE,
   PEN_WIDTH_RANGE,
@@ -28,28 +35,29 @@ import {
   normalizeHex8,
   parsePresets,
   parseToolsState,
-  type EraserOptions,
-  type PenToolId,
-  type StoredPreset,
-  type ToolsState,
 } from './prefs';
+
+/** Trailing debounce window for `tools.state` device persistence (B3-fix nit 17). */
+export const TOOLS_STATE_DEBOUNCE_MS = 150;
 
 export interface ToolSettingsController extends ToolSettingsApi {
   readonly state: ToolsState;
   recordActiveTool(activeId: ToolId): void;
   setActiveAndPrevious(activeId: ToolId, previousId: ToolId | null): void;
+  flush(): void;
   destroy(): void;
 }
 
 export interface CreateToolSettingsOptions {
   readonly prefs: PrefsAccessor;
   readonly device: DeviceSettings;
+  readonly clock?: Clock;
   readonly onChange?: () => void;
   readonly onReturnToPrevious?: () => void;
 }
 
 export function createToolSettings(options: CreateToolSettingsOptions): ToolSettingsController {
-  const { prefs, device, onChange } = options;
+  const { prefs, device, clock, onChange } = options;
   const changed = createEmitter();
 
   let state: ToolsState =
@@ -58,6 +66,8 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
   let customColors: readonly PaletteSwatch[] = Object.freeze([...prefs.get('palette')]);
   let gestures = prefs.get('gestures');
   let usbcPressureSeen = false;
+  let pendingPersist = false;
+  let cancelPersistTimer: TimerCancel | null = null;
 
   const buildSnapshot = (): ToolSettingsSnapshot =>
     Object.freeze({
@@ -81,10 +91,42 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     onChange?.();
   }
 
+  function flush(): void {
+    if (cancelPersistTimer !== null) {
+      cancelPersistTimer();
+      cancelPersistTimer = null;
+    }
+    if (!pendingPersist) return;
+    pendingPersist = false;
+    device.setToolsState?.(state);
+  }
+
+  function schedulePersist(): void {
+    pendingPersist = true;
+    if (cancelPersistTimer !== null) {
+      cancelPersistTimer();
+      cancelPersistTimer = null;
+    }
+    if (clock) {
+      cancelPersistTimer = scheduleClockTimer(clock, TOOLS_STATE_DEBOUNCE_MS, () => {
+        cancelPersistTimer = null;
+        flush();
+      });
+    } else {
+      const id = setTimeout(() => {
+        cancelPersistTimer = null;
+        flush();
+      }, TOOLS_STATE_DEBOUNCE_MS);
+      cancelPersistTimer = () => {
+        clearTimeout(id);
+      };
+    }
+  }
+
   function updateState(next: ToolsState, persist = true): void {
     state = Object.freeze(next);
     if (persist) {
-      device.setToolsState?.(state);
+      schedulePersist();
     }
     notify();
   }
@@ -101,7 +143,6 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     }
     if (change.keys.includes('gestures')) {
       gestures = prefs.get('gestures');
-      // Gestures are read live by tools; no ToolSettingsSnapshot member for snap (J2).
     }
     if (dirty) notify();
   });
@@ -222,7 +263,7 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     updateState({ ...state, activeId, previousId: safePrev, penType });
   }
 
-  return {
+  const controller: ToolSettingsController = {
     get state() {
       return state;
     },
@@ -235,19 +276,24 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     markUsbcPressureSeen,
     activePenStyle: () => style(state.penType),
     activePenType: () => state.penType,
-    snapEnabled: () => gestures['snap.enabled'],
-    snapDelayMs: () => gestures['snap.delayMs'],
     hoverPreview: () => device.hoverPreview,
     returnToPrevious: () => {
       options.onReturnToPrevious?.();
     },
     recordActiveTool,
     setActiveAndPrevious,
+    flush,
     snapshot: () => currentSnapshot,
     subscribe: (cb): Unsubscribe => changed.subscribe(cb),
     destroy(): void {
+      flush();
       unsubPrefs();
       changed.clear();
     },
   };
+
+  // Engine-private gesture-prefs channel (B3-fix ruling 2; S2/J2).
+  bindGesturePrefs(controller, () => gestures);
+
+  return controller;
 }

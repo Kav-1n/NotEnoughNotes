@@ -1,17 +1,19 @@
 /**
- * Chisel highlighter tool (INK-3, ADR-0002 §7, B3 item 4).
+ * Chisel highlighter tool (INK-3, ADR-0002 §7, B3 item 4; B3-fix rulings 1, 2, 7, 18).
  *
- * Codec tool 4, drawn behind ink by B1b's compositor. Hold for `snap.delayMs` snaps to a
- * straight line (locked to 0°/90° within `INPUT_CONFIG.angleLockToleranceDeg`) when
- * `highlighterStraight` is on (independent of `snap.enabled`). Two-run history on snap;
- * never calls `strokeEnd`.
+ * Codec tool 4, drawn behind ink by B1b's compositor. Hold for `snap.delayMs` (read via the
+ * engine-private `gesturePrefs` channel) snaps to a straight line (locked to 0°/90° within
+ * `INPUT_CONFIG.angleLockToleranceDeg`) when `highlighterStraight` is on (independent of
+ * `snap.enabled`). Two-run history on snap; never calls `strokeEnd`.
  */
 import {
+  MAX_SAMPLES,
   TOOL,
   createOutlineBuilder,
   encodeStroke,
   outlineStroke,
   shapeSamples,
+  type AudioRef,
   type FinishOptions,
   type OutlineBuilder,
   type StrokeData,
@@ -19,6 +21,7 @@ import {
 } from '@/ink';
 import type { CancelReason, Tool, ToolContext, ToolFactory, ToolPointer } from '../types';
 import { createDrawHold, type DrawHoldController } from './drawHold';
+import { readGesturePrefs } from './gesturePrefs';
 import { createHoverPreview } from './hover';
 import { audioAtPenDown, splitForStorage } from './pen';
 
@@ -31,8 +34,9 @@ interface HighlighterContact {
   readonly pointsX: number[];
   readonly pointsY: number[];
   readonly hold: DrawHoldController;
-  readonly audioAtDown: { readonly recordingId: string; readonly offsetMs: number } | null;
+  readonly audioAtDown: AudioRef | null;
   rawStroke: StrokeData | null;
+  wetMorphStroke: StrokeData | null;
 }
 
 export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
@@ -42,9 +46,7 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
   });
   const paint = (style: StrokeStyle) => ({ color: style.color, tool: TOOL.highlighter });
 
-  function finishOptions(
-    audioAtDown: { readonly recordingId: string; readonly offsetMs: number } | null,
-  ): FinishOptions {
+  function finishOptions(audioAtDown: AudioRef | null): FinishOptions {
     return audioAtDown === null
       ? { createdAt: ctx.hlc.now() }
       : {
@@ -54,8 +56,11 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
   }
 
   function drawWet(c: HighlighterContact, p: ToolPointer): void {
-    if (c.hold.snapped && c.hold.snappedStroke !== null) {
-      ctx.wet.draw(c.pageId, outlineStroke(c.hold.snappedStroke), paint(c.style), null);
+    if (c.hold.snapped) {
+      const wetStroke = c.wetMorphStroke ?? c.hold.snappedStroke;
+      if (wetStroke !== null) {
+        ctx.wet.draw(c.pageId, outlineStroke(wetStroke), paint(c.style), null);
+      }
       return;
     }
     const outline = c.builder.peek(p.predicted);
@@ -93,7 +98,7 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
         page.setStroke(strokeId, rawBytes, 'local');
       });
       if (first !== null) {
-        ctx.pages.edit(c.pageId, ctx.strings.shapeLabel ?? ctx.strings.strokeLabel, (page) => {
+        ctx.pages.edit(c.pageId, ctx.strings.shapeLabel, (page) => {
           page.setStroke(strokeId, shapeBytes, 'local');
         });
       }
@@ -122,8 +127,7 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
       const pointsX: number[] = [];
       const pointsY: number[] = [];
       const snapStraight = ctx.settings.snapshot().highlighterStraight ?? true;
-      const snapDelayMs = ctx.settings.snapDelayMs?.() ?? 450;
-
+      const snapDelayMs = readGesturePrefs(ctx.settings)['snap.delayMs'];
       const audioAtDown = audioAtPenDown(ctx.recordingClock);
       let cachedRaw: StrokeData | null = null;
       const hold = createDrawHold({
@@ -133,6 +137,7 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
         delayMs: snapDelayMs,
         angleLock: true,
         reducedMotion: ctx.camera.reducedMotion,
+        canSnap: () => builder.sampleCount <= MAX_SAMPLES,
         getPoints: () => ({ x: pointsX, y: pointsY }),
         getRawStroke: () => {
           if (cachedRaw === null) {
@@ -141,15 +146,17 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
           }
           return cachedRaw;
         },
-        onSnap: (_fit, snappedStroke, atTime) => {
-          ctx.wet.draw(p.pageId, outlineStroke(snappedStroke), paint(style), null);
+        onSnap: (_fit, wetStroke, atTime) => {
+          c.wetMorphStroke = wetStroke;
+          ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
           const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
           const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
           ctx.haptic('alignment', { x: lastX, y: lastY });
           ctx.emitGesture({ kind: 'holdShape', at: atTime });
         },
-        onAdjust: (_fit, snappedStroke) => {
-          ctx.wet.draw(p.pageId, outlineStroke(snappedStroke), paint(style), null);
+        onAdjust: (_fit, wetStroke) => {
+          c.wetMorphStroke = wetStroke;
+          ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
         },
       });
 
@@ -162,6 +169,7 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
         hold,
         audioAtDown,
         rawStroke: null,
+        wetMorphStroke: null,
       };
       contacts.set(p.pointerId, c);
       builder.push(p.samples);

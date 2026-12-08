@@ -21,7 +21,6 @@ import { useServices } from '@/app/services';
 import { ContextMenu, Dialog } from '@/ui/overlays';
 import { Button, IconButton, SegmentedControl, Switch, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
-import type { PuckCornerSetting } from '../ui/DockPopover';
 import { TOOL_CLUSTER_SLOTS } from '../toolbarOrder';
 import styles from '../ui/ToolsUi.module.css';
 
@@ -256,20 +255,34 @@ export function ToolbarPresetsSection(): JSX.Element {
       {/* Focus puck corner */}
       <div className={styles.section}>
         <p className={styles.sectionTitle}>{t('editor.puckCorner')}</p>
-        <SegmentedControl<PuckCornerSetting>
-          label={t('editor.puckCorner')}
-          value={puckCorner}
-          onChange={(corner) => {
-            void services.device.set('toolbar.puckCorner', corner);
-          }}
-          options={[
-            { value: 'auto', label: t('editor.puckCornerAuto') },
-            { value: 'topLeft', label: t('editor.puckCornerTopLeft') },
-            { value: 'topRight', label: t('editor.puckCornerTopRight') },
-            { value: 'bottomLeft', label: t('editor.puckCornerBottomLeft') },
-            { value: 'bottomRight', label: t('editor.puckCornerBottomRight') },
-          ]}
-        />
+        <div
+          className={styles.puckCornerGrid}
+          role="radiogroup"
+          aria-label={t('editor.puckCorner')}
+        >
+          {(
+            [
+              ['auto', t('editor.puckCornerAuto')],
+              ['topLeft', t('editor.puckCornerTopLeft')],
+              ['topRight', t('editor.puckCornerTopRight')],
+              ['bottomLeft', t('editor.puckCornerBottomLeft')],
+              ['bottomRight', t('editor.puckCornerBottomRight')],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              role="radio"
+              aria-checked={puckCorner === val}
+              className={styles.puckCornerBtn}
+              onClick={() => {
+                void services.device.set('toolbar.puckCorner', val);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Visible toolbar tools */}
@@ -286,7 +299,7 @@ export function ToolbarPresetsSection(): JSX.Element {
                 <span className={styles.presetRowName}>{label}</span>
               </span>
               <IconButton
-                icon="chevron-left"
+                icon="chevron-up"
                 label={`${t('toolOptions.moveUp')} ${label}`}
                 disabled={idx === 0}
                 onClick={() => {
@@ -294,7 +307,7 @@ export function ToolbarPresetsSection(): JSX.Element {
                 }}
               />
               <IconButton
-                icon="chevron-right"
+                icon="chevron-down"
                 label={`${t('toolOptions.moveDown')} ${label}`}
                 disabled={idx === orderedTools.length - 1}
                 onClick={() => {
@@ -338,7 +351,7 @@ export function ToolbarPresetsSection(): JSX.Element {
               }}
             />
             <IconButton
-              icon="chevron-left"
+              icon="chevron-up"
               label={t('toolOptions.moveUp')}
               disabled={idx === 0}
               onClick={() => {
@@ -346,7 +359,7 @@ export function ToolbarPresetsSection(): JSX.Element {
               }}
             />
             <IconButton
-              icon="chevron-right"
+              icon="chevron-down"
               label={t('toolOptions.moveDown')}
               disabled={idx === presets.length - 1}
               onClick={() => {
@@ -406,7 +419,13 @@ export function ToolbarPresetsSection(): JSX.Element {
               items: radialChoices.map((choice, cIdx) => ({
                 id: `${choice.spec.actionId}-${String(cIdx)}`,
                 label: choice.label,
-                active: radialSlots[radialMenuIndex]?.actionId === choice.spec.actionId,
+                active: (() => {
+                  const slot = radialSlots[radialMenuIndex];
+                  return (
+                    slot?.actionId === choice.spec.actionId &&
+                    JSON.stringify(slot.args ?? null) === JSON.stringify(choice.spec.args ?? null)
+                  );
+                })(),
                 onSelect: () => {
                   const nextSlots = [...radialSlots];
                   nextSlots[radialMenuIndex] = choice.spec;

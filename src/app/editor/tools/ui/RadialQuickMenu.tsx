@@ -98,6 +98,9 @@ export function RadialQuickMenu({
     } else if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
+    } else if (e.key === 'Tab') {
+      // APG menu pattern (B3-fix nit 23): Tab leaves the menu.
+      onClose();
     }
   };
 

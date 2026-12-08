@@ -219,6 +219,11 @@
   cursor: pointer;
 }
 
+.dangerBtn:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
 .radialBackdrop {
   position: fixed;
   inset: 0;
@@ -287,10 +292,10 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 44px;
-  height: 44px;
-  margin-left: -22px;
-  margin-top: -22px;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 84px;
+  transform: translate(-50%, -50%);
   border-radius: var(--radius-full);
   border: 1px solid var(--border-subtle);
   background: var(--surface-elevated);
@@ -298,13 +303,39 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.15;
+  cursor: pointer;
+  white-space: normal;
+  padding: var(--space-1) var(--space-2);
+}
+
+.puckCornerGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.puckCornerBtn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
   font-size: var(--text-xs);
   font-weight: 600;
   cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0 var(--space-1);
+  flex: 1 1 auto;
+}
+
+.puckCornerBtn[aria-checked='true'] {
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
+  color: var(--text-accent);
 }
 
 .pipetteBanner {

@@ -110,7 +110,8 @@ export function ColorPicker({
       : resolvePenInk(value, 'dark', DEFAULT_DARK_PAPER);
 
   const selectHex6 = (hex6: string): void => {
-    const norm = normalizeHex8(hex6, value);
+    const existingAlpha = value.length === 9 ? value.slice(7, 9).toUpperCase() : 'FF';
+    const norm = normalizeHex8(`${hex6.slice(0, 7).toUpperCase()}${existingAlpha}`, value);
     setHexDraft(norm.slice(0, 7));
     onChange(norm);
   };
@@ -123,8 +124,18 @@ export function ColorPicker({
     selectHex6(hex6);
   };
 
+  const handleSquarePointerDown = (e: PointerEvent<HTMLDivElement>): void => {
+    if (typeof e.currentTarget.setPointerCapture === 'function') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    handleSquarePointer(e);
+  };
+
   const handleSquarePointer = (e: PointerEvent<HTMLDivElement>): void => {
-    if (e.buttons === 0 && e.type === 'pointermove') return;
+    const captured =
+      typeof e.currentTarget.hasPointerCapture === 'function' &&
+      e.currentTarget.hasPointerCapture(e.pointerId);
+    if (e.buttons === 0 && e.type === 'pointermove' && !captured) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const u = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
@@ -184,89 +195,99 @@ export function ColorPicker({
       />
 
       {tab === 'curated' && mode === 'pen' && (
-        <div
-          className={styles.swatchGrid}
-          role="radiogroup"
-          aria-label={t('toolOptions.curatedColors')}
-        >
-          {PEN_PALETTE.map((sw) => {
-            const selected = sw.light.toUpperCase() === currentHex6;
-            const key = PEN_COLOR_KEYS[sw.id as keyof typeof PEN_COLOR_KEYS] as
-              (typeof PEN_COLOR_KEYS)[keyof typeof PEN_COLOR_KEYS] | undefined;
-            return (
-              <ColorSwatch
-                key={sw.id}
-                color={sw.light}
-                label={key ? t(key) : sw.id}
-                selected={selected}
-                checkTone={checkToneFor(sw.light)}
-                roleMode="radio"
-                onSelect={() => {
-                  selectHex6(sw.light);
-                }}
-              />
-            );
-          })}
+        <div role="tabpanel" aria-label={t('toolOptions.curatedColors')}>
+          <div
+            className={styles.swatchGrid}
+            role="radiogroup"
+            aria-label={t('toolOptions.curatedColors')}
+          >
+            {PEN_PALETTE.map((sw) => {
+              const selected = sw.light.toUpperCase() === currentHex6;
+              const key = PEN_COLOR_KEYS[sw.id as keyof typeof PEN_COLOR_KEYS] as
+                (typeof PEN_COLOR_KEYS)[keyof typeof PEN_COLOR_KEYS] | undefined;
+              return (
+                <ColorSwatch
+                  key={sw.id}
+                  color={sw.light}
+                  label={key ? t(key) : sw.id}
+                  selected={selected}
+                  checkTone={checkToneFor(sw.light)}
+                  roleMode="radio"
+                  onSelect={() => {
+                    selectHex6(sw.light);
+                  }}
+                />
+              );
+            })}
+          </div>
         </div>
       )}
 
       {tab === 'curated' && mode === 'highlighter' && (
-        <div
-          className={styles.swatchGrid}
-          role="radiogroup"
-          aria-label={t('toolOptions.curatedColors')}
-        >
-          {HIGHLIGHTER_PALETTE.map((sw) => {
-            const selected = sw.light.toUpperCase() === currentHex6;
-            const key = HIGHLIGHTER_COLOR_KEYS[sw.id as keyof typeof HIGHLIGHTER_COLOR_KEYS] as
-              (typeof HIGHLIGHTER_COLOR_KEYS)[keyof typeof HIGHLIGHTER_COLOR_KEYS] | undefined;
-            return (
-              <ColorSwatch
-                key={sw.id}
-                color={sw.light}
-                label={key ? t(key) : sw.id}
-                selected={selected}
-                checkTone={checkToneFor(sw.light)}
-                roleMode="radio"
-                onSelect={() => {
-                  selectHex6(sw.light);
-                }}
-              />
-            );
-          })}
+        <div role="tabpanel" aria-label={t('toolOptions.curatedColors')}>
+          <div
+            className={styles.swatchGrid}
+            role="radiogroup"
+            aria-label={t('toolOptions.curatedColors')}
+          >
+            {HIGHLIGHTER_PALETTE.map((sw) => {
+              const selected = sw.light.toUpperCase() === currentHex6;
+              const key = HIGHLIGHTER_COLOR_KEYS[sw.id as keyof typeof HIGHLIGHTER_COLOR_KEYS] as
+                (typeof HIGHLIGHTER_COLOR_KEYS)[keyof typeof HIGHLIGHTER_COLOR_KEYS] | undefined;
+              return (
+                <ColorSwatch
+                  key={sw.id}
+                  color={sw.light}
+                  label={key ? t(key) : sw.id}
+                  selected={selected}
+                  checkTone={checkToneFor(sw.light)}
+                  roleMode="radio"
+                  onSelect={() => {
+                    selectHex6(sw.light);
+                  }}
+                />
+              );
+            })}
+          </div>
         </div>
       )}
 
       {tab === 'cbSafe' && mode === 'pen' && (
-        <div
-          className={styles.swatchGrid}
-          role="radiogroup"
-          aria-label={t('toolOptions.colorBlindSafe')}
-        >
-          {OKABE_ITO_PALETTE.map((sw) => {
-            const selected = sw.light.toUpperCase() === currentHex6;
-            const key = CB_COLOR_KEYS[sw.id as keyof typeof CB_COLOR_KEYS] as
-              (typeof CB_COLOR_KEYS)[keyof typeof CB_COLOR_KEYS] | undefined;
-            const label = key ? stripOkabePrefix(t(key)) : sw.id;
-            return (
-              <ColorSwatch
-                key={sw.id}
-                color={sw.light}
-                label={label}
-                selected={selected}
-                checkTone={checkToneFor(sw.light)}
-                roleMode="radio"
-                onSelect={() => {
-                  selectHex6(sw.light);
-                }}
-              />
-            );
-          })}
+        <div role="tabpanel" aria-label={t('toolOptions.colorBlindSafe')}>
+          <div
+            className={styles.swatchGrid}
+            role="radiogroup"
+            aria-label={t('toolOptions.colorBlindSafe')}
+          >
+            {OKABE_ITO_PALETTE.map((sw) => {
+              const selected = sw.light.toUpperCase() === currentHex6;
+              const key = CB_COLOR_KEYS[sw.id as keyof typeof CB_COLOR_KEYS] as
+                (typeof CB_COLOR_KEYS)[keyof typeof CB_COLOR_KEYS] | undefined;
+              const label = key ? stripOkabePrefix(t(key)) : sw.id;
+              return (
+                <ColorSwatch
+                  key={sw.id}
+                  color={sw.light}
+                  label={label}
+                  selected={selected}
+                  checkTone={checkToneFor(sw.light)}
+                  roleMode="radio"
+                  onSelect={() => {
+                    selectHex6(sw.light);
+                  }}
+                />
+              );
+            })}
+          </div>
         </div>
       )}
 
       {tab === 'custom' && (
-        <div className={styles.customControls}>
+        <div
+          role="tabpanel"
+          aria-label={t('toolOptions.customColor')}
+          className={styles.customControls}
+        >
           {customColors.length > 0 && (
             <div
               className={styles.swatchRowCompact}
@@ -299,7 +320,7 @@ export function ColorPicker({
             style={{
               background: `linear-gradient(to top, var(--ink-obsidian), transparent), linear-gradient(to right, var(--surface-canvas), ${oklchToHexClamped(0.65, 0.24, hue)})`,
             }}
-            onPointerDown={handleSquarePointer}
+            onPointerDown={handleSquarePointerDown}
             onPointerMove={handleSquarePointer}
           >
             <span
@@ -335,7 +356,10 @@ export function ColorPicker({
                 setHexDraft(raw);
                 const trimmed = raw.trim().toUpperCase();
                 if (/^#[0-9A-F]{6}$/.test(trimmed)) {
-                  onChange(`${trimmed}FF`);
+                  const existingAlpha = value.length === 9 ? value.slice(7, 9).toUpperCase() : 'FF';
+                  onChange(`${trimmed}${existingAlpha}`);
+                } else if (/^#[0-9A-F]{8}$/.test(trimmed)) {
+                  onChange(trimmed);
                 }
               }}
             />
@@ -352,30 +376,38 @@ export function ColorPicker({
                 onAddCustomColor(currentHex6);
               }}
             >
-              {t('common.save')}
+              {t('toolOptions.addCustomColor')}
             </Button>
           </div>
 
-          {customColors.length > 0 && (
-            <div className={styles.rowBetween}>
-              <span className={styles.caption}>{t('toolOptions.customColor')}</span>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  const match = customColors.find(
-                    (sw) => sw.hex.slice(0, 7).toUpperCase() === currentHex6,
-                  );
-                  if (match) onDeleteCustomColor(match.id);
-                }}
-              >
-                {t('common.delete')}
-              </Button>
-            </div>
-          )}
+          {customColors.length > 0 &&
+            (() => {
+              const savedMatch = customColors.find(
+                (sw) => sw.hex.slice(0, 7).toUpperCase() === currentHex6,
+              );
+              return (
+                <div className={styles.rowBetween}>
+                  <span className={styles.caption}>{t('toolOptions.customColor')}</span>
+                  <Button
+                    variant="ghost"
+                    disabled={savedMatch === undefined}
+                    onClick={() => {
+                      if (savedMatch) onDeleteCustomColor(savedMatch.id);
+                    }}
+                  >
+                    {t('common.delete')}
+                  </Button>
+                </div>
+              );
+            })()}
         </div>
       )}
 
-      <div className={styles.previewChip} aria-label={t('toolOptions.adaptivePreview')}>
+      <div
+        className={styles.previewChip}
+        role="group"
+        aria-label={t('toolOptions.adaptivePreview')}
+      >
         <div className={styles.previewHalfLight}>
           <span
             className={styles.previewDot}
