@@ -544,7 +544,7 @@ describe('[INK-7] Page tape helpers, history undo and D3 safety', () => {
         shiftKey: false,
         altKey: false,
       },
-      'lostcapture',
+      'system',
     );
     expect(committed).toHaveLength(1);
     expect(wetClear).toHaveBeenCalledTimes(1);

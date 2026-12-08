@@ -354,6 +354,7 @@ describe('[INK-8] ZoomBoxPane', () => {
             bgCtx.paperVar('white', '--paper-rule');
             return 'done';
           },
+          release: () => undefined,
           destroy: () => {
             bgDestroys += 1;
           },
