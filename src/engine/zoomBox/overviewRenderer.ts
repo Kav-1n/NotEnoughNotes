@@ -42,6 +42,8 @@ export interface OverviewRenderJob {
 export interface OverviewRenderer {
   /** Switches to `pageId`, queuing a sliced index rebuild if the page changed. */
   setPage(pageId: string | null, accessor: PageAccessor | null): void;
+  /** Clears cached page state so the next open starts a fresh sliced index rebuild (m1). */
+  reset(): void;
   /** Records incremental stroke changes for `pageId` so only changed ids are re-decoded. */
   applyChange(pageId: string, change: OverviewStrokeChange): void;
   /**
@@ -144,6 +146,10 @@ export function createOverviewRenderer(makePath?: PathFactory): OverviewRenderer
     setPage(pageId, accessor) {
       if (pageId === currentPageId) return;
       resetForPage(pageId, accessor);
+    },
+
+    reset() {
+      resetForPage(null, null);
     },
 
     applyChange(pageId, change) {

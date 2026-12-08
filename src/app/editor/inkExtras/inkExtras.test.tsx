@@ -14,6 +14,7 @@ import { ToolOptionsPopover } from '@/app/editor/tools/ui/ToolOptionsPopover';
 import { LassoOptionsPanel } from '@/app/editor/selection/LassoOptionsPanel';
 import { DEFAULT_TOOLS_STATE } from '@/engine/tools';
 import { createZoomBoxExtension } from '@/engine/zoomBox';
+import { encodeStroke, INK_ALGORITHM_VERSION, TOOL } from '@/ink';
 import type {
   BackgroundFactory,
   CameraState,
@@ -326,6 +327,14 @@ describe('[INK-8] ZoomBoxPane', () => {
       drawImage: drawImageSpy,
       fillStyle: '',
     };
+    const origPath2D = globalThis.Path2D;
+    globalThis.Path2D = class FakePath2D {
+      moveTo() {}
+      lineTo() {}
+      quadraticCurveTo() {}
+      closePath() {}
+    } as unknown as typeof Path2D;
+
     const origGetContext = Object.getOwnPropertyDescriptor(
       HTMLCanvasElement.prototype,
       'getContext',
@@ -577,6 +586,7 @@ describe('[INK-8] ZoomBoxPane', () => {
     if (origGetContext) {
       Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
     }
+    globalThis.Path2D = origPath2D;
     unregBg();
     ext.destroy();
     header.remove();
@@ -585,5 +595,185 @@ describe('[INK-8] ZoomBoxPane', () => {
     vi.useRealTimers();
     await handle.dispose();
     expect(bgDestroys).toBeGreaterThanOrEqual(0);
+  });
+
+  it('ruling 2 (m1): closing and reopening Zoom Box refreshes the overview for strokes added and removed while closed', async () => {
+    clearPaperVarCache();
+    const handle = await createTestServices();
+    vi.useFakeTimers();
+    const { services } = handle;
+    let cam: CameraState = { pageId: 'p1', xPt: 0, topPt: 0, zoom: 1, fitWidth: true };
+    const camListeners = new Set<() => void>();
+
+    const overlayEl = document.createElement('div');
+    Object.defineProperty(overlayEl, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 800, height: 320, right: 800, bottom: 320 }),
+    });
+    document.body.appendChild(overlayEl);
+
+    const filledColors: string[] = [];
+    let currentFillStyle = '';
+    const fakeCtx2d = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      setTransform: vi.fn(),
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      fill: () => {
+        filledColors.push(currentFillStyle);
+      },
+      drawImage: vi.fn(),
+      get fillStyle() {
+        return currentFillStyle;
+      },
+      set fillStyle(v: string) {
+        currentFillStyle = v;
+      },
+    };
+    const origPath2D = globalThis.Path2D;
+    globalThis.Path2D = class FakePath2D {
+      moveTo() {}
+      lineTo() {}
+      quadraticCurveTo() {}
+      closePath() {}
+    } as unknown as typeof Path2D;
+
+    const origGetContext = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      'getContext',
+    );
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value: vi.fn(() => fakeCtx2d),
+    });
+
+    const makeBytes = (color: string, y: number, ms: number) =>
+      encodeStroke({
+        tool: TOOL.ballpoint,
+        algorithmVersion: INK_ALGORITHM_VERSION,
+        style: { color, width: 4, stabiliser: 0, dashed: false, nibAngle: 'auto' },
+        pressureMode: 'measured',
+        createdAt: { ms, counter: 0 },
+        samples: {
+          x: new Float64Array([40, 200]),
+          y: new Float64Array([y, y]),
+          pressure: new Float64Array([0.5, 0.5]),
+          t: new Float64Array([0, 8]),
+        },
+      });
+
+    const strokeMap = new Map<string, Uint8Array>([
+      ['s-keep', makeBytes('#191820FF', 100, 1000)],
+      ['s-remove', makeBytes('#DC2626FF', 200, 2000)],
+    ]);
+    const pageRec: PageRecord = {
+      id: 'p1',
+      order: 'a0',
+      template: 'blank',
+      paper: 'white',
+      size: { w: 612, h: 792 },
+      bookmarked: false,
+      createdAt: { ms: 0, counter: 0 },
+    };
+    const fakeAccessor = {
+      strokeIds: () => [...strokeMap.keys()],
+      stroke: (id: string) => strokeMap.get(id) ?? null,
+      items: () => [],
+      observe: () => () => undefined,
+    };
+
+    const engine = {
+      getSnapshot: () => ({ readOnly: false, mounted: true }),
+      subscribe: () => () => undefined,
+    } as unknown as Engine;
+
+    const ext = createZoomBoxExtension(
+      {
+        engine,
+        notebookId: 'nb1',
+        actions: services.actions,
+        overlay: { element: overlayEl, request: vi.fn() },
+        camera: {
+          state: () => ({ ...cam }),
+          zoom: () => cam.zoom,
+          minZoom: () => 0.25,
+          maxZoom: () => 8,
+          restore: (next: CameraState) => {
+            cam = { ...next };
+            for (const cb of camListeners) cb();
+          },
+          reveal: vi.fn(),
+          toClient: () => ({ x: 0, y: 0 }),
+          subscribe: (cb: () => void) => {
+            camListeners.add(cb);
+            return () => camListeners.delete(cb);
+          },
+        },
+        pages: {
+          list: () => [pageRec],
+          record: (id: string) => (id === 'p1' ? pageRec : null),
+          indexOf: (id: string) => (id === 'p1' ? 0 : -1),
+          currentId: () => 'p1',
+          page: (id: string) => (id === 'p1' ? fakeAccessor : null),
+        },
+        device: {
+          zoomBoxMagnification: 2.5,
+          zoomBoxAutoAdvance: true,
+          subscribe: () => () => undefined,
+        },
+        strings: {},
+        announce: vi.fn(),
+      } as unknown as EngineExtensionContext,
+      { contacts: services.scheduler },
+    );
+
+    render(
+      <ServicesProvider services={services}>
+        <ZoomBoxPane engine={engine} notebookId="nb1" />
+      </ServicesProvider>,
+    );
+
+    const flush = async () => {
+      await act(async () => {
+        vi.advanceTimersByTime(100);
+        handle.frames.flushAll();
+        await Promise.resolve();
+      });
+    };
+
+    // 1. Open -> renders s-keep (#191820) and s-remove (#DC2626)
+    act(() => {
+      void services.actions.invoke('zoomBox.toggle', { screen: 'editor', source: 'toolbar' });
+    });
+    await flush();
+    expect(filledColors.some((c) => c.toLowerCase().startsWith('#dc2626'))).toBe(true);
+
+    // 2. Close -> mutate page while closed (remove s-remove, add s-added #0e7278)
+    act(() => {
+      void services.actions.invoke('zoomBox.toggle', { screen: 'editor', source: 'toolbar' });
+    });
+    strokeMap.delete('s-remove');
+    strokeMap.set('s-added', makeBytes('#0E7278FF', 300, 3000));
+
+    // 3. Reopen -> overview must draw s-added and NOT s-remove
+    filledColors.length = 0;
+    act(() => {
+      void services.actions.invoke('zoomBox.toggle', { screen: 'editor', source: 'toolbar' });
+    });
+    await flush();
+    expect(filledColors.some((c) => c.toLowerCase().startsWith('#dc2626'))).toBe(false);
+    expect(filledColors.some((c) => c.toLowerCase().startsWith('#0e7278'))).toBe(true);
+
+    if (origGetContext) {
+      Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+    }
+    globalThis.Path2D = origPath2D;
+    ext.destroy();
+    overlayEl.remove();
+    vi.useRealTimers();
+    await handle.dispose();
   });
 });

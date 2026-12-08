@@ -396,7 +396,13 @@ export function ZoomBoxPane({ engine }: SlotMap['editor.dockedPane']): JSX.Eleme
   // Re-render when page changes or opens, and observe PageChange (all origins: local + remote).
   useEffect(() => {
     const pageId = snap.pageId;
-    if (!snap.open || !ctrl || pageId === null) return;
+    if (!snap.open || !ctrl || pageId === null) {
+      // Reset renderer state on close so reopening always starts a fresh sliced rebuild (m1).
+      if (!snap.open) {
+        overviewRendererRef.current?.reset();
+      }
+      return;
+    }
     const pageInfo = ctrl.currentPage();
     overviewRendererRef.current?.setPage(pageId, pageInfo?.accessor ?? null);
     scheduleRender();
