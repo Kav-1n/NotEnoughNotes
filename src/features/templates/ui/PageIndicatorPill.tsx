@@ -90,7 +90,7 @@ export function PageIndicatorPill({ engine, hand }: PageIndicatorPillProps): JSX
       >
         <Icon name="panel-right" size="sm" />
         <span>
-          <bdi>{currentStr}</bdi> of <bdi>{totalStr}</bdi>
+          <bdi>{t('editor.pageIndicator', { current: currentStr, total: totalStr })}</bdi>
           {showZoom ? ` · ${formatNumber(zoomPct)}%` : ''}
         </span>
       </button>
