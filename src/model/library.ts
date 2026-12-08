@@ -1672,7 +1672,10 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       return created;
     },
 
-    importRecord(input: ImportElementInput, origin: WriteOrigin = LOCAL_ORIGIN): ElementRecord | null {
+    importRecord(
+      input: ImportElementInput,
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): ElementRecord | null {
       assertWritable(ctx, DOC_ID);
       if (input.strokes.length === 0 || elementsMap.has(input.id)) {
         return null;
