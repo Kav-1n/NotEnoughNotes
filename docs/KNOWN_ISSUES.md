@@ -194,6 +194,27 @@ the coordinator moves them to **Resolved**.
   Whichever of B12 and B14p merges second lifts them (B14p ruling 3) and may switch to B12's `keymapMod`.
 - (B14p, H1) Unverified without an iPad: Pencil hover for the laser, `navigator.wakeLock` keeping the screen awake,
   VoiceOver in presentation, and the trail's look and frame time at 120 Hz.
+- (B11v) Export backup refuses a library whose entries add up to more than 512 MiB uncompressed or more than 65,535
+  files (V7, V12, `src/features/export/backup/limits.ts`): nothing is written, and the toast says to export notebooks
+  one at a time as .nen files or turn on sync. Bigger backups need a streaming ZIP writer (follow-up).
+- (B11v) A backup's `prefs.ybin` (this device's preferences) is exported but never imported (V7): Import adds the
+  notebooks only and keeps the preferences of the device that imports.
+- (B11v, B13) No E2E reaches the Settings backup card (`VersionsAndBackupSettingsSection`) yet: nothing routes to
+  `SyncSettingsSection` until B13 adds `#/settings/sync`. jsdom covers the card in all three sync states; whichever of
+  B13 and B11v merges second adds its axe pass and Export and Import clicks to `e2e/b11v-versions-backup.spec.ts`.
+- (B11v) Remote blob GC keeps every blob a retained Drive version manifest pins, but `healLiveBlobs` does not upload
+  a pinned blob that has gone missing from Drive. A Drive version whose blob is on neither Drive nor this iPad cannot
+  be restored: Restore stops before it writes anything and says the notebooks are unchanged. Follow-up: heal pinned
+  blobs from local copies.
+- (B11v) When a notebook purge is voided (it raced with a restore, B11-fix ruling 1), the void path untrashes only
+  the notebook's log and snapshot files (`targetFiles` in `src/sync/engine/purge.ts`). The version manifests the purge
+  trashed stay in Drive's trash, so that notebook loses its Drive versions (the notebook itself is kept). Follow-up:
+  list the `k=ver` manifests of a notebook target there too.
+- (B11v, H1) Unverified without an iPad: saving and opening a `.nenbackup` through Files in Safari and in the Home
+  Screen app; the Library's New → Import .nen notebook picker with `accept` `.nen,.nenbackup` (iPadOS may grey out a
+  custom extension) and its need for the tap's user gesture; the backup download in Safari after the async export
+  (`saveFile` clicks an `<a download>` and revokes the object URL at `setTimeout` 0); memory with a library near the
+  512 MiB cap.
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
