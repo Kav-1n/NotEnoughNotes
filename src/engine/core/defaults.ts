@@ -45,6 +45,7 @@ const empty: SelectionSnapshot = Object.freeze({
   hasPen: false,
   highlighterOnly: false,
   penWidth: null,
+  inkColor: null,
   filtersActive: false,
 });
 

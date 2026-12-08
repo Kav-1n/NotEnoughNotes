@@ -337,6 +337,11 @@ export interface SelectionSnapshot extends SelectionInput {
   readonly highlighterOnly: boolean;
   /** Width in pt of the first selected pen stroke, else `null`. */
   readonly penWidth: number | null;
+  /**
+   * The `#rrggbb` colour shared by every stroke `selection.recolor` would change (the pen strokes when any pen
+   * stroke is selected, else the highlighter strokes); `null` when they differ or there are none.
+   */
+  readonly inkColor: string | null;
   /** The snapped shape of a single selected shape stroke (vertex handles), else `null`. */
   readonly shape: ShapeFit | null;
   readonly phase: 'idle' | 'lasso' | 'transform' | 'shape' | 'moveHere';
