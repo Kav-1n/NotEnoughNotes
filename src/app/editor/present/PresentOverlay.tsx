@@ -59,14 +59,6 @@ export function PresentOverlay({ engine }: EditorOverlayProps): JSX.Element | nu
       }
     });
 
-    const unsubStatus = engine.subscribe('status', () => {
-      services.actions.changed();
-    });
-
-    const unsubTool = engine.subscribe('tool', () => {
-      services.actions.changed();
-    });
-
     const unregLaser = services.actions.register({
       id: 'tool.select:laser',
       group: 'tools',
@@ -105,8 +97,6 @@ export function PresentOverlay({ engine }: EditorOverlayProps): JSX.Element | nu
     return () => {
       exitPresentation();
       unsubFocus();
-      unsubStatus();
-      unsubTool();
       unregPresent();
       unregLaser();
     };

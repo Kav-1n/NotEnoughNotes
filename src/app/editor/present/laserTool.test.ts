@@ -233,6 +233,17 @@ describe('laserTool', () => {
     tool.onHover?.(null);
     expect(tool.overlayActive?.()).toBe(false);
     expect(tool.cursor()).toEqual({ css: 'crosshair' });
+
+    // Ruling 10: hover dot draws at hoverPoint while a post-lift trail fades behind it.
+    tool.onPointerDown(makePointer([{ x: 10, y: 10, t: 0 }]));
+    tool.onPointerMove(makePointer([{ x: 40, y: 40, t: 20 }]));
+    tool.onPointerUp(makePointer([{ x: 60, y: 60, t: 40 }]));
+    tool.onHover?.(makePointer([{ x: 200, y: 210, t: 50 }], { buttons: 0 }));
+    const recHoverTrail = render();
+    const arcsHoverTrail = recHoverTrail.calls('arc');
+    expect(arcsHoverTrail).toHaveLength(2);
+    expect(arcsHoverTrail[0]?.args.slice(0, 2)).toEqual([200, 210]);
+    expect(recHoverTrail.calls('stroke').length).toBeGreaterThanOrEqual(2);
   });
 
   it('[APP-4] reduced motion draws dot only (no trail) and clears 400 ms after lift', () => {
@@ -367,6 +378,8 @@ describe('laserTool', () => {
         }),
       );
 
+      // Ruling 5: flush debounced tools.state persistence before checking device store.
+      rt?.settings.flush();
       expect(readStateVector(nbDoc)).toEqual(nbSvBefore);
       expect(readStateVector(pgDoc)).toEqual(pgSvBefore);
       expect(nbUpdateSpy).not.toHaveBeenCalled();

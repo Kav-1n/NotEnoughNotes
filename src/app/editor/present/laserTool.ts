@@ -78,8 +78,23 @@ export const createLaserTool: ToolFactory = (ctx: ToolContext): Tool => {
         downPoint = { pageId: p.pageId, x: last.x, y: last.y };
       }
       if (!reduced) {
-        for (const s of p.samples) {
-          trail.push({ pageId: p.pageId, x: s.x, y: s.y, t });
+        const count = p.samples.length;
+        const first = p.samples[0];
+        const rawSpan = first !== undefined && last !== undefined ? last.t - first.t : 0;
+        const prevT = trail.length > 0 ? (trail[trail.length - 1]?.t ?? t) : t;
+        for (let i = 0; i < count; i++) {
+          const s = p.samples[i];
+          if (s === undefined) continue;
+          let sampleT = t;
+          if (count > 1) {
+            if (rawSpan > 0 && last !== undefined) {
+              sampleT = t - Math.max(0, last.t - s.t);
+            } else {
+              const span = Math.min(16, Math.max(0, t - prevT));
+              sampleT = t - span * (1 - i / (count - 1));
+            }
+          }
+          trail.push({ pageId: p.pageId, x: s.x, y: s.y, t: sampleT });
         }
       }
     } else {
@@ -203,14 +218,47 @@ export const createLaserTool: ToolFactory = (ctx: ToolContext): Tool => {
         lingerDot = null;
       }
 
-      // 1. Tapered trail (omitted under reduced motion).
+      // 1. Tapered trail (omitted under reduced motion): translucent glow as one continuous path
+      //    per contiguous page run, plus opaque core tapered by width only (B14p ruling 9).
       if (!reduced && trail.length >= 2) {
         const { ctx: c } = o;
         c.save();
-        c.strokeStyle = INK_TOKENS.laser.core;
-        c.lineCap = 'butt';
+        c.lineCap = 'round';
         c.lineJoin = 'round';
 
+        // Single continuous translucent glow stroke per contiguous visible page run.
+        c.strokeStyle = INK_TOKENS.laser.glow;
+        c.lineWidth = LASER_GLOW_RADIUS_PX * 1.4;
+        c.globalAlpha = 1;
+        let runPageId: string | null = null;
+        let runCount = 0;
+        const flushGlowRun = (): void => {
+          if (runCount >= 2) c.stroke();
+          runCount = 0;
+          runPageId = null;
+        };
+        for (const pt of trail) {
+          const mapped = o.toOverlay(pt.pageId, { x: pt.x, y: pt.y });
+          if (mapped === null) {
+            flushGlowRun();
+            continue;
+          }
+          if (runPageId !== pt.pageId || runCount === 0) {
+            flushGlowRun();
+            c.beginPath();
+            c.moveTo(mapped.x, mapped.y);
+            runPageId = pt.pageId;
+            runCount = 1;
+          } else {
+            c.lineTo(mapped.x, mapped.y);
+            runCount++;
+          }
+        }
+        flushGlowRun();
+
+        // Opaque core tapered by width only (zero translucent cap overlap).
+        c.strokeStyle = INK_TOKENS.laser.core;
+        c.globalAlpha = 1;
         for (let i = 1; i < trail.length; i++) {
           const prev = trail[i - 1];
           const curr = trail[i];
@@ -221,8 +269,7 @@ export const createLaserTool: ToolFactory = (ctx: ToolContext): Tool => {
           if (a === null || b === null) continue;
           const life = Math.max(0, Math.min(1, 1 - (t - curr.t) / LASER_TRAIL_MS));
           if (life <= 0) continue;
-          c.globalAlpha = life * 0.85;
-          c.lineWidth = Math.max(1, LASER_CORE_RADIUS_PX * 2 * life);
+          c.lineWidth = Math.max(0.75, LASER_CORE_RADIUS_PX * 2 * life);
           c.beginPath();
           c.moveTo(a.x, a.y);
           c.lineTo(b.x, b.y);
@@ -231,20 +278,20 @@ export const createLaserTool: ToolFactory = (ctx: ToolContext): Tool => {
         c.restore();
       }
 
-      // 2. Leading dot: stays full alpha while contact is down (or lingering under reduced motion / hover),
-      //    otherwise fades with the newest trail sample.
+      // 2. Leading dot: contact-down dot, reduced-motion linger dot, or hover dot (with trail
+      //    fading behind it per B14p ruling 10); otherwise fading dot at newest trail sample.
       if (downPoint !== null) {
         drawDot(o, downPoint, 1);
       } else if (lingerDot !== null) {
         drawDot(o, lingerDot, 1);
+      } else if (hoverPoint !== null) {
+        drawDot(o, hoverPoint, 1);
       } else if (!reduced && trail.length > 0) {
         const newest = trail[trail.length - 1];
         if (newest !== undefined) {
           const life = Math.max(0, Math.min(1, 1 - (t - newest.t) / LASER_TRAIL_MS));
           drawDot(o, newest, life);
         }
-      } else if (hoverPoint !== null) {
-        drawDot(o, hoverPoint, 1);
       }
 
       // 3. Request another frame only while trail points are still aging out.

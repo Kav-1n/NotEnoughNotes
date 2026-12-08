@@ -416,7 +416,8 @@ describe('Presentation mode and laser wiring', () => {
         pressed: false,
       });
       expect(presentBefore?.ariaKeyShortcuts).toBeUndefined();
-      // Existing row without checked/shortcuts renders unchanged.
+      // Existing row without checked/shortcuts renders unchanged (ruling 12).
+      expect(helpRow).toBeDefined();
       expect(helpRow?.pressed).toBeUndefined();
       expect(helpRow?.ariaKeyShortcuts).toBeUndefined();
 
@@ -482,6 +483,109 @@ describe('Presentation mode and laser wiring', () => {
     expect(screen.getByTestId('nen-focus-puck').getAttribute('aria-label')).toBe(
       t('editor.exitFocus'),
     );
+  });
+
+  it('[APP-4] exit idempotence: mount/unmount without presenting leaves seq unchanged; exit then unmount announces off once (ruling 4)', async () => {
+    const fake = createFakePresentEngine(handle);
+    try {
+      // 1) Mount and unmount without ever presenting -> live-region seq unchanged.
+      const seqStart = getLiveRegionSnapshot().seq;
+      const first = render(
+        <ServicesProvider services={handle.services}>
+          <PresentOverlay
+            engine={fake.engine}
+            notebookId="nb1"
+            widthClass="expanded"
+            hand="right"
+          />
+        </ServicesProvider>,
+      );
+      first.unmount();
+      expect(getLiveRegionSnapshot().seq).toBe(seqStart);
+
+      // 2) Enter -> exit via setFocus(false) -> unmount: exactly one "off" announcement.
+      const second = render(
+        <ServicesProvider services={handle.services}>
+          <PresentOverlay
+            engine={fake.engine}
+            notebookId="nb1"
+            widthClass="expanded"
+            hand="right"
+          />
+        </ServicesProvider>,
+      );
+      await act(async () => {
+        await handle.services.actions.invoke('view.presentToggle', {
+          screen: 'editor',
+          source: 'menu',
+        });
+      });
+      const seqAfterEnter1 = getLiveRegionSnapshot().seq;
+      act(() => {
+        toolsUiStore.setFocus(false);
+      });
+      expect(getLiveRegionSnapshot().seq).toBe(seqAfterEnter1 + 1);
+      expect(getLiveRegionSnapshot().message).toBe(t('editor.presentationOff'));
+      second.unmount();
+      expect(getLiveRegionSnapshot().seq).toBe(seqAfterEnter1 + 1);
+
+      // 3) Enter -> exit via FocusPuck click -> unmount: exactly one "off" announcement & focus restored (rulings 1 & 4).
+      const focusItems = [
+        {
+          id: 'view.focusToggle',
+          slot: 'focus' as const,
+          label: t('editor.focusMode'),
+          icon: 'eye' as const,
+        },
+        { id: 'more', slot: 'more' as const, label: t('editor.more'), icon: 'ellipsis' as const },
+      ];
+      const Wrapper = () => {
+        const focus = toolsUiStore.getSnapshot().focusMode;
+        return (
+          <ServicesProvider services={handle.services}>
+            <EditorChrome
+              width={1180}
+              height={820}
+              items={focusItems}
+              onActivate={() => undefined}
+              title="Lecture"
+              focusMode={focus}
+              focusLabel={t('editor.exitPresentation')}
+              activeToolIcon="laser"
+              onExitFocus={() => {
+                toolsUiStore.setFocus(false);
+              }}
+            />
+            <PresentOverlay
+              engine={fake.engine}
+              notebookId="nb1"
+              widthClass="expanded"
+              hand="right"
+            />
+          </ServicesProvider>
+        );
+      };
+      const third = render(<Wrapper />);
+      await act(async () => {
+        await handle.services.actions.invoke('view.presentToggle', {
+          screen: 'editor',
+          source: 'menu',
+        });
+      });
+      third.rerender(<Wrapper />);
+      const seqAfterEnter2 = getLiveRegionSnapshot().seq;
+      const puck = screen.getByTestId('nen-focus-puck');
+      puck.focus();
+      fireEvent.click(puck);
+      third.rerender(<Wrapper />);
+      expect(getLiveRegionSnapshot().seq).toBe(seqAfterEnter2 + 1);
+      expect(getLiveRegionSnapshot().message).toBe(t('editor.presentationOff'));
+      expect(document.activeElement?.getAttribute('data-item-id')).toBe('focus');
+      third.unmount();
+      expect(getLiveRegionSnapshot().seq).toBe(seqAfterEnter2 + 1);
+    } finally {
+      fake.destroy();
+    }
   });
 
   it('[APP-4] activating a checked laser row in EditorScreen toggles back to the drawing tool without opening a popover', async () => {
