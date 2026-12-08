@@ -1,9 +1,11 @@
 /**
- * The app keymap (ADR-0006 §5, PRD §6.3, `GEST-4`, B12 item 6, rulings J5 and J12).
+ * The app keymap's matcher (ADR-0006 §5, PRD §6.3, `GEST-4`, B12 item 6, rulings J5 and J12). It loads after first
+ * paint: `createLazyKeymap` (`lazyKeymap.ts`, in the entry) owns the capture-phase `keydown`/`keyup` listeners on
+ * `window` and feeds them to the handler `createKeyHandler` returns, replaying the keys that arrived before it.
  *
- * One capture-phase `keydown`/`keyup` listener on `window` matches `KeyboardEvent.key` against the shortcuts the
- * live actions declare (`mod` = ⌘ on Apple platforms, Ctrl elsewhere) and invokes the action with
- * `source: 'keyboard'`. The rules, in the order the handler applies them:
+ * The handler matches `KeyboardEvent.key` against the shortcuts the live actions declare (`mod` = ⌘ on Apple
+ * platforms, Ctrl elsewhere) and invokes the action with `source: 'keyboard'`. The rules, in the order it applies
+ * them:
  *
  * 1. Each chord belongs to at most one action. `conflicts()` lists duplicates and a development build logs
  *    `console.error` naming both ids; at run time the first registered action wins.
@@ -17,25 +19,25 @@
  *    focus is not on a button, link, form control, widget or editable.
  * 6. `NEVER_REGISTERED_SHORTCUTS` (⌘W, ⌘T, ⌘Q, ⌘H) are never matched, even if an action declares one.
  * 7. Escape (which no action declares) walks `closeTopOverlay()` → `selection.cancel` → `text.stopEditing` →
- *    `selection.clear` → `view.focusToggle` (only while it is checked).
+ *    `selection.clear` → `view.focusToggle` (only while it is checked). A handled Escape is `preventDefault()`ed at
+ *    every step, never `stopPropagation()`ed, so `OverlayHost` and B3s's selection bar see it and skip it; an
+ *    Escape no step handles is left alone for them.
  * 8. `⌘C`, `⌘X` and `⌘V` run their action (B3s's `edit.copy`, `edit.cut`, `edit.paste`) but never call
  *    `preventDefault`, so the native clipboard event follows and B3s dedupes the pair (C1 rule 7).
  *
  * The keymap never moves focus and never touches `tabindex`, so Tab order stays the document's (D3 m8/n1).
  */
-import {
-  type ActionContext,
-  type ActionRegistry,
-  type AnyAction,
-  ariaKeyShortcuts as ariaKeyShortcutsFor,
-  type Shortcut,
-} from '@/engine/actions';
-import type { Unsubscribe } from '@/lib/emitter';
+import type { ActionContext, ActionRegistry, AnyAction, Shortcut } from '@/engine/actions';
 import { getOverlayStack } from '@/ui/overlays';
-import { t } from '@/ui/strings';
-
-export type KeymapPlatform = 'apple' | 'other';
-export type KeymapScreen = ActionContext['screen'];
+import {
+  detectKeymapPlatform,
+  type KeyHandler,
+  type KeyInput,
+  type KeymapConflict,
+  type KeymapDocument,
+  type KeymapPlatform,
+  type KeymapScreen,
+} from './lazyKeymap';
 
 /** iPadOS-reserved chords no action may claim (PRD §6.3, rule 6). */
 export const NEVER_REGISTERED_SHORTCUTS: readonly Shortcut[] = Object.freeze([
@@ -54,50 +56,9 @@ export const ESCAPE_CHAIN = Object.freeze([
 export const FOCUS_TOGGLE_ID = 'view.focusToggle';
 export const PAN_HOLD_ID = 'view.panHold';
 
-export interface KeymapConflict {
-  /** Normalised chord, for example `mod+shift+z`. */
-  readonly chord: string;
-  readonly ids: readonly [string, string];
-}
-
-/** The keymap as `AppServices.keymap` exposes it (B12 region in `src/app/services/types.ts`). */
-export interface Keymap {
-  readonly platform: KeymapPlatform;
-  /** Display form of one shortcut: `⇧⌘Z` on Apple platforms, `Ctrl+Shift+Z` elsewhere. */
-  formatShortcut(shortcut: Shortcut): string;
-  /** `aria-keyshortcuts` value for a control (`Meta+Shift+Z`), or `undefined` without shortcuts. */
-  ariaKeyShortcuts(shortcuts: readonly Shortcut[] | undefined): string | undefined;
-  /** Chords declared by more than one live action (rule 1), or claiming a reserved chord. */
-  conflicts(): readonly KeymapConflict[];
-  dispose(): void;
-}
-
-interface KeyListenerTarget {
-  addEventListener(
-    type: 'keydown' | 'keyup',
-    listener: (event: KeyboardEvent) => void,
-    capture: boolean,
-  ): void;
-  addEventListener(type: 'blur', listener: (event: Event) => void, capture: boolean): void;
-  removeEventListener(
-    type: 'keydown' | 'keyup',
-    listener: (event: KeyboardEvent) => void,
-    capture: boolean,
-  ): void;
-  removeEventListener(type: 'blur', listener: (event: Event) => void, capture: boolean): void;
-}
-
-interface KeymapDocument {
-  readonly activeElement: Element | null;
-  readonly visibilityState: DocumentVisibilityState;
-  addEventListener(type: 'visibilitychange', listener: () => void): void;
-  removeEventListener(type: 'visibilitychange', listener: () => void): void;
-}
-
-export interface CreateKeymapOptions {
-  /** Usually `window`. */
-  readonly target: KeyListenerTarget;
-  readonly doc?: KeymapDocument;
+export interface KeyHandlerOptions {
+  /** Usually `document`: the fallback for an event without an element target. */
+  readonly doc?: Pick<KeymapDocument, 'activeElement'>;
   readonly actions: ActionRegistry;
   /** `closeTopOverlay` from `@/ui/overlays` (first Escape step). */
   readonly closeTopOverlay: () => boolean;
@@ -188,16 +149,6 @@ const RESERVED_CHORDS: ReadonlySet<string> = new Set(NEVER_REGISTERED_SHORTCUTS.
 const REPEATABLE_GROUPS: ReadonlySet<string> = new Set(['history', 'pages']);
 const REPEATABLE_IDS: ReadonlySet<string> = new Set(['view.zoomIn', 'view.zoomOut']);
 
-/** Apple keyboards: ⌘ is `mod` (ADR-0006 §5). */
-export function detectKeymapPlatform(nav?: {
-  readonly platform?: string;
-  readonly userAgent?: string;
-}): KeymapPlatform {
-  const n = nav ?? (typeof navigator !== 'undefined' ? navigator : undefined);
-  const probe = `${n?.platform ?? ''} ${n?.userAgent ?? ''}`;
-  return /Mac|iPhone|iPad|iPod/.test(probe) ? 'apple' : 'other';
-}
-
 function normaliseKey(key: string): string {
   return key.length === 1 ? key.toLowerCase() : key;
 }
@@ -207,51 +158,6 @@ export function chordOf(shortcut: Shortcut): string {
   return `${shortcut.mod === true ? 'mod+' : ''}${shortcut.alt === true ? 'alt+' : ''}${
     shortcut.shift === true ? 'shift+' : ''
   }${normaliseKey(shortcut.key)}`;
-}
-
-function keyLabel(key: string): string {
-  switch (key) {
-    case ' ':
-      return t('shortcuts.keySpace');
-    case 'ArrowUp':
-      return '↑';
-    case 'ArrowDown':
-      return '↓';
-    case 'ArrowLeft':
-      return '←';
-    case 'ArrowRight':
-      return '→';
-    case 'Backspace':
-      return '⌫';
-    case 'Delete':
-      return '⌦';
-    case 'Enter':
-      return '↩';
-    case 'Tab':
-      return '⇥';
-    case 'PageUp':
-      return t('shortcuts.keyPageUp');
-    case 'PageDown':
-      return t('shortcuts.keyPageDown');
-    default:
-      return key.length === 1 ? key.toUpperCase() : key;
-  }
-}
-
-/** Display form of a shortcut (Apple modifier order ⌥⇧⌘; `Ctrl+Alt+Shift+` elsewhere). */
-export function formatShortcut(shortcut: Shortcut, platform: KeymapPlatform): string {
-  const key = keyLabel(shortcut.key);
-  if (platform === 'apple') {
-    return `${shortcut.alt === true ? '⌥' : ''}${shortcut.shift === true ? '⇧' : ''}${
-      shortcut.mod === true ? '⌘' : ''
-    }${key}`;
-  }
-  const parts: string[] = [];
-  if (shortcut.mod === true) parts.push('Ctrl');
-  if (shortcut.alt === true) parts.push('Alt');
-  if (shortcut.shift === true) parts.push('Shift');
-  parts.push(key);
-  return parts.join('+');
 }
 
 /** Duplicate chords across `actions` (rule 1) and actions claiming a reserved chord (rule 6). */
@@ -279,7 +185,10 @@ export function findChordConflicts(actions: readonly AnyAction[]): KeymapConflic
   return out;
 }
 
-function elementOf(event: Event, doc: KeymapDocument | undefined): Element | null {
+function elementOf(
+  event: KeyInput,
+  doc: Pick<KeymapDocument, 'activeElement'> | undefined,
+): Element | null {
   const target = event.target as { nodeType?: number } | null;
   if (target !== null && target.nodeType === 1) return target as unknown as Element;
   return doc?.activeElement ?? null;
@@ -338,7 +247,7 @@ function safely(fn: () => boolean | undefined): boolean {
  * names it (`⌘+` is Shift+`=` on US layouts); letters and named keys need an exact Shift. With ⌥ held the
  * physical `event.code` letter or digit is tried as well, because Option rewrites `event.key` on Apple layouts.
  */
-function eventChords(event: KeyboardEvent, platform: KeymapPlatform): string[] {
+function eventChords(event: KeyInput, platform: KeymapPlatform): string[] {
   const mod =
     platform === 'apple' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   if ((event.metaKey || event.ctrlKey) && !mod) return [];
@@ -368,11 +277,11 @@ function eventChords(event: KeyboardEvent, platform: KeymapPlatform): string[] {
   return out;
 }
 
-function isComposing(event: KeyboardEvent): boolean {
+function isComposing(event: KeyInput): boolean {
   return event.isComposing || event.key === 'Process';
 }
 
-function hasCommandModifier(event: KeyboardEvent): boolean {
+function hasCommandModifier(event: KeyInput): boolean {
   return event.metaKey || event.ctrlKey;
 }
 
@@ -380,19 +289,12 @@ function reportingDefault(): boolean {
   return import.meta.env.MODE !== 'production';
 }
 
-/** A keymap without listeners (services built outside `compose()`, unit tests, Test Pad). */
-export function createInertKeymap(platform: KeymapPlatform = 'apple'): Keymap {
-  return {
-    platform,
-    formatShortcut: (shortcut) => formatShortcut(shortcut, platform),
-    ariaKeyShortcuts: (shortcuts) => ariaKeyShortcutsFor(shortcuts, platform),
-    conflicts: () => [],
-    dispose: () => undefined,
-  };
-}
-
-export function createKeymap(options: CreateKeymapOptions): Keymap {
-  const { target, doc, actions, closeTopOverlay, screen } = options;
+/**
+ * The matcher behind `createLazyKeymap`: it attaches no listeners of its own and reads the live action registry,
+ * re-indexing its chords whenever the registry changes.
+ */
+export function createKeyHandler(options: KeyHandlerOptions): KeyHandler {
+  const { doc, actions, closeTopOverlay, screen } = options;
   const platform = options.platform ?? detectKeymapPlatform();
   const overlayOpen = options.overlayOpen ?? (() => getOverlayStack().length > 0);
   const report = options.reportConflicts ?? reportingDefault();
@@ -432,7 +334,7 @@ export function createKeymap(options: CreateKeymapOptions): Keymap {
 
   const context = (): ActionContext => ({ screen: screen(), source: 'keyboard' });
 
-  const runEscape = (event: KeyboardEvent): void => {
+  const runEscape = (event: KeyInput): void => {
     if (closeTopOverlay()) {
       event.preventDefault();
       return;
@@ -467,11 +369,7 @@ export function createKeymap(options: CreateKeymapOptions): Keymap {
   };
 
   /** Space hold (rule 5); returns true when the event was handled here. */
-  const handleSpaceDown = (
-    event: KeyboardEvent,
-    el: Element | null,
-    composing: boolean,
-  ): boolean => {
+  const handleSpaceDown = (event: KeyInput, el: Element | null, composing: boolean): boolean => {
     if (event.key !== ' ' || hasCommandModifier(event) || event.altKey) return false;
     if (panActive) {
       event.preventDefault();
@@ -486,8 +384,8 @@ export function createKeymap(options: CreateKeymapOptions): Keymap {
     return true;
   };
 
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (disposed || event.defaultPrevented) return;
+  const keydown = (event: KeyInput, prevented: boolean): void => {
+    if (disposed || prevented) return;
     const el = elementOf(event, doc);
     const composing = isComposing(event);
     if (event.key === 'Escape') {
@@ -527,27 +425,15 @@ export function createKeymap(options: CreateKeymapOptions): Keymap {
     void actions.invoke(matched.id, ctx);
   };
 
-  const onKeyUp = (event: KeyboardEvent): void => {
-    if (event.key === ' ') releasePan();
-  };
-  const onBlur = (): void => {
-    releasePan();
-  };
-  const onVisibility = (): void => {
-    if (doc?.visibilityState === 'hidden') releasePan();
-  };
-
-  target.addEventListener('keydown', onKeyDown, true);
-  target.addEventListener('keyup', onKeyUp, true);
-  target.addEventListener('blur', onBlur, false);
-  doc?.addEventListener('visibilitychange', onVisibility);
-  const offActions: Unsubscribe = actions.subscribe(reindex);
+  const offActions = actions.subscribe(reindex);
   reindex();
 
   return {
-    platform,
-    formatShortcut: (shortcut) => formatShortcut(shortcut, platform),
-    ariaKeyShortcuts: (shortcuts) => ariaKeyShortcutsFor(shortcuts, platform),
+    keydown,
+    keyup(event) {
+      if (event.key === ' ') releasePan();
+    },
+    release: releasePan,
     conflicts() {
       reindex();
       return currentConflicts;
@@ -556,10 +442,6 @@ export function createKeymap(options: CreateKeymapOptions): Keymap {
       if (disposed) return;
       releasePan();
       disposed = true;
-      target.removeEventListener('keydown', onKeyDown, true);
-      target.removeEventListener('keyup', onKeyUp, true);
-      target.removeEventListener('blur', onBlur, false);
-      doc?.removeEventListener('visibilitychange', onVisibility);
       offActions();
     },
   };

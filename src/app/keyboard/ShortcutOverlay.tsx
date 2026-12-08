@@ -7,12 +7,14 @@
  * Pencil tab shows the user's live gesture and Pencil settings, so it never documents a gesture that is turned off.
  */
 import { useId, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
+import type { Shortcut } from '@/engine/actions';
 import { announce } from '@/ui/a11y';
 import { Icon } from '@/ui/icons';
 import { useOverlayBehavior } from '@/ui/overlays';
 import { Button, IconButton, KbdKeycap, SearchField, SegmentedControl } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { type AppServices, useServices } from '../services';
+import { formatShortcut } from './format';
 import styles from './ShortcutOverlay.module.css';
 import {
   closeShortcutOverlay,
@@ -106,6 +108,7 @@ function KeyboardCategory({
 
 function KeyboardPanel({ services }: { readonly services: AppServices }): JSX.Element {
   const { actions, keymap } = services;
+  const { platform } = keymap;
   const store = useMemo(
     () => ({
       subscribe: (onChange: () => void) => actions.subscribe(onChange),
@@ -115,7 +118,10 @@ function KeyboardPanel({ services }: { readonly services: AppServices }): JSX.El
   );
   const list = useSyncExternalStore(store.subscribe, store.list, store.list);
   const [query, setQuery] = useState('');
-  const format = useMemo(() => keymap.formatShortcut.bind(keymap), [keymap]);
+  const format = useMemo(
+    () => (shortcut: Shortcut) => formatShortcut(shortcut, platform),
+    [platform],
+  );
   const sections = useMemo(() => buildKeyboardSections(list, format, query), [list, format, query]);
   const [left, right] = splitColumns(sections);
   const needle = query.trim().toLocaleLowerCase();

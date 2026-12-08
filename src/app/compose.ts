@@ -5,19 +5,10 @@ import type { FrameSource } from '@/lib/scheduler'; // B2w
 import type { PlatformBridge } from '@/platform';
 import { type DeviceInfo, type DocBroadcast, loadDevice, type LocalStore } from '@/storage'; // B2w
 import { announce } from '@/ui/a11y';
-import { closeTopOverlay } from '@/ui/overlays'; // B12
 import { t } from '@/ui/strings';
-import { noteHudParam, resetHudParam } from './editor/hud/hudParam'; // B12
-import { registerAppActions } from './keyboard/appActions'; // B12
-import { createKeymap, type KeymapScreen } from './keyboard/keymap'; // B12
-import { ShortcutOverlayHost } from './keyboard/ShortcutOverlayHost'; // B12
-import {
-  openShortcutOverlay,
-  resetShortcutOverlay,
-  toggleShortcutOverlay,
-} from './keyboard/shortcutOverlayState'; // B12
+import { dropHudLaunch, noteHudLaunch } from './editor/hud/launchFlag'; // B12
+import { createLazyKeymap } from './keyboard/lazyKeymap'; // B12
 import { startLayoutObserver, startVisualViewportSync } from './layout';
-import { libraryActionHandlers } from './library/actions'; // B12
 import { registerShortcutSheetAction } from './library/extensions'; // B12
 import { bindUpdateController, createIdleGate } from './pwa'; // B14
 import { pwaStatus as sharedPwaStatus, type pwaStatus } from './pwaEvents'; // B14
@@ -32,7 +23,6 @@ import {
   type ScreenKind,
   type ScreenRegistration,
 } from './router';
-import { parseHash, screenKindForRoute } from './router'; // B12
 import {
   type AppServices,
   type AppStorageProblem,
@@ -42,7 +32,6 @@ import {
   type DeviceBroadcast,
 } from './services'; // B2w
 import { resetSlots } from './slots';
-import { registerSlotFill } from './slots'; // B12
 import { resetStatusStore, resetToasts, statusStore } from './status';
 import { bindThemeToDocument, themeStore } from './theme';
 
@@ -133,38 +122,28 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B10
   // endregion B10
   // Seam [B12]: step 5 — keymap (src/app/keyboard) bound to actions + closeTopOverlay
-  noteHudParam(win.location.hash); // B12: `?hud=1` before step 8's router normalizes the hash
-  noteHudParam(win.location.search); // B12
-  const keymapScreen = (): KeymapScreen => {
-    const kind = screenKindForRoute(parseHash(win.location.hash));
-    return kind === 'gallery' ? 'library' : kind;
-  }; // B12
-  servicesFoundation.attachKeymap(
-    createKeymap({
-      target: win,
-      doc: win.document,
-      actions: editor.actions,
-      closeTopOverlay,
-      screen: keymapScreen,
-    }),
-    (ready) => {
-      // Runs once step 7 has built the services, so a failed boot leaves no slot fill or action behind.
-      const unregisterAppActions = registerAppActions({
-        actions: editor.actions,
-        library: libraryActionHandlers,
-        device: ready.device,
-        toggleShortcuts: toggleShortcutOverlay,
-      });
+  noteHudLaunch(win.location); // B12: `?hud=1` before step 8's router normalizes the URL
+  const keymap = createLazyKeymap({
+    target: win,
+    doc: win.document,
+    load: async () => {
+      const { installAppKeyboard } = await import('./keyboard/appKeyboard');
+      return (platform) => installAppKeyboard(win, editor.actions, platform);
+    },
+  }); // B12: the matcher, app actions and `⌘/` overlay load once the page is idle after first paint
+  servicesFoundation.attachKeymap(keymap, {
+    firstRender: () => {
+      keymap.loadWhenIdle();
+    },
+    ready: () => {
+      // Runs once step 7 has built the services, so a failed boot leaves nothing behind.
       cleanups.push(
-        registerSlotFill('app.overlay', { id: 'b12.shortcuts', Component: ShortcutOverlayHost }),
         registerShortcutSheetAction(() => {
-          openShortcutOverlay();
+          void keymap.whenLoaded().then((keyboard) => {
+            keyboard?.openShortcuts();
+          });
         }),
-        () => {
-          unregisterAppActions();
-          resetShortcutOverlay();
-          resetHudParam();
-        },
+        dropHudLaunch,
       );
       if (import.meta.env.MODE === 'e2e') {
         let offHudHooks: (() => void) | null = null;
@@ -178,7 +157,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         });
       }
     },
-  ); // B12
+  }); // B12
 
   // Step 7 [B2w]: open `lib` & `prefs` docs, build ModelContext & accessors, load DeviceSettings
   const servicesRuntime = await servicesFoundation.finishStep7(editor); // B2w

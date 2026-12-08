@@ -13,7 +13,7 @@ import type {
   runBlobGc,
   StorageProblem,
 } from '@/storage';
-import type { Keymap } from '../keyboard/keymap'; // B12
+import type { Keymap } from '../keyboard/lazyKeymap'; // B12
 import type { IdleGate } from '../pwa'; // B14
 import type { BlobPins } from './blobPins';
 import type { DeviceBroadcast, DeviceSettingsStore, DeviceStorageProblem } from './device';
