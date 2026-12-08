@@ -1,0 +1,295 @@
+/* Export sheet (B7 item 10, docs/design/screens/09-export.md, mockup docs/design/mockups/export.html). */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.subtitle {
+  margin: var(--space-0);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The step 1 choices; disabled (and dimmed by the controls themselves) while preparing. */
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  margin: var(--space-0);
+  padding: var(--space-0);
+  border: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.overline {
+  margin: var(--space-0);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.styleGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+@media (max-width: 520px) {
+  .styleGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.styleCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  width: 100%;
+  min-height: var(--size-touch-min);
+  padding-block: var(--space-3);
+  padding-inline: var(--space-3);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-micro-duration) var(--motion-micro-ease),
+    border-color var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.styleCard:hover {
+  background: var(--bg-hover);
+}
+
+.styleCard:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.styleCard:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.styleCardSelected,
+.styleCardSelected:hover {
+  background: var(--bg-selected);
+  border-color: var(--border-accent);
+}
+
+.styleHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.styleTitle {
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.styleCardSelected .styleTitle {
+  color: var(--text-accent);
+}
+
+.styleIcon {
+  flex-shrink: 0;
+  color: var(--icon-secondary);
+}
+
+.styleCardSelected .styleIcon {
+  color: var(--icon-accent);
+}
+
+.styleDesc {
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+}
+
+/* The range and paper-lines card. */
+.card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.rangeRow,
+.switchRow {
+  padding-block: var(--space-3);
+  padding-inline: var(--space-4);
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.rangeRow:last-child,
+.switchRow:last-child {
+  border-block-end: 0;
+}
+
+.rangeRow {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.switchRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-touch-min);
+}
+
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-width: 0;
+}
+
+.rowTitle {
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-lh);
+  color: var(--text-primary);
+}
+
+.customRange {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.caption {
+  margin: var(--space-0);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-0);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--status-info-bg);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-primary);
+}
+
+.noteIcon {
+  flex-shrink: 0;
+  margin-block-start: var(--space-0-5);
+  color: var(--status-info);
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.error {
+  margin: var(--space-0);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--status-danger-bg);
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--status-danger);
+}
+
+/* Step 2. */
+.ready {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  padding-inline: var(--space-4);
+  border: 1px solid var(--status-success);
+  border-radius: var(--radius-lg);
+  background: var(--status-success-bg);
+}
+
+.readyIcon {
+  flex-shrink: 0;
+  color: var(--status-success);
+}
+
+.readyText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-width: 0;
+}
+
+.readyTitle {
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-semibold);
+  color: var(--status-success);
+}
+
+.readyFile {
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.readyNote {
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+}
+
+/* The PDF backups pill: one toast row above the app's ToastPill position, like the PDF import pills. */
+.pills {
+  position: fixed;
+  inset-block-end: calc(
+    max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) +
+      var(--size-touch-min) + var(--space-2)
+  );
+  inset-inline: var(--size-edge-band);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.pill {
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .styleCard {
+    transition: none;
+  }
+}

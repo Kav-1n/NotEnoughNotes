@@ -228,12 +228,33 @@ export const editorStrings = {
   'export.subtitleOne': '{title} (1 page)',
   // src: docs/design/screens/09-export.md §1 (determinate progress)
   'export.progress': 'Preparing page {done} of {total}…',
-  // src: docs/design/screens/09-export.md §1
-  'export.readyFile': '{filename} · {size} · Vector ink',
+  // src: docs/design/screens/09-export.md §2.1 (Library export of several notebooks, one file each)
+  'export.subtitleNotebooks': '{count} notebooks',
+  // src: docs/design/screens/09-export.md §2.2 (section label; mockups/export.html)
+  'export.formatLabel': 'Format',
+  // src: docs/design/screens/09-export.md §2.3 (section label; mockups/export.html)
+  'export.appearanceLabel': 'Appearance',
+  // src: docs/design/screens/09-export.md §2.3 (Include paper lines switch; mockups/export.html)
+  'export.includeLinesDesc': 'Turn off to export strokes and text on blank white paper',
+  // src: docs/design/screens/09-export.md §2.4 (section label; mockups/export.html)
+  'export.rangeLabel': 'Page range',
+  // src: docs/design/screens/09-export.md §2.4 (custom range TextField label)
+  'export.customRangeField': 'Pages',
+  // src: docs/design/screens/09-export.md §2.4 (custom range example)
+  'export.customRangePlaceholder': 'For example 1–3, 5',
+  // src: docs/design/screens/09-export.md §1 (.nen: B2w's notebook archive is written)
+  'export.preparingNen': 'Preparing the notebook archive…',
   // src: docs/design/screens/09-export.md §2.5
   'export.readySummary': '{size} · {count} pages ready',
   // src: docs/design/screens/09-export.md §2.5
   'export.readySummaryOne': '{size} · 1 page ready',
+  // src: docs/design/screens/09-export.md §2.5 (several notebooks, one file each)
+  'export.readyFiles': '{count} PDF files',
+  // src: docs/design/screens/09-export.md §2.5 (zero data loss: strokes or items left out)
+  'export.skippedNote':
+    '{count} items couldn’t be included because they are missing or unreadable.',
+  // src: docs/design/screens/09-export.md §2.5 (zero data loss: strokes or items left out)
+  'export.skippedNoteOne': '1 item couldn’t be included because it is missing or unreadable.',
   // src: docs/design/screens/09-export.md §2.4
   'export.rangeCount': '{count} pages selected',
   // src: docs/design/screens/09-export.md §2.4
@@ -245,10 +266,6 @@ export const editorStrings = {
     'Encrypted source PDF pages export at 300 dpi if decryption isn’t permitted by the file.',
   // src: docs/design/screens/09-export.md §3 (worker failure)
   'export.failed': 'Couldn’t prepare this export. Try again.',
-  // src: docs/design/screens/09-export.md §2.5 (ready pill size, megabytes)
-  'export.sizeMb': '{size} MB',
-  // src: docs/design/screens/09-export.md §2.5 (ready pill size, kilobytes)
-  'export.sizeKb': '{size} KB',
   // src: docs/PRD.md §5.11 SYNC-3 (Export PDF backups progress)
   'export.backupProgress': 'Exporting PDF backups · {done} of {total} notebooks',
   // src: docs/PRD.md §5.11 SYNC-3

@@ -177,6 +177,33 @@ export function looksEncrypted(bytes: Uint8Array): boolean {
   return includesKey(bytes, 0, ENCRYPT_SCAN_BYTES) || includesKey(bytes, n - ENCRYPT_SCAN_BYTES, n);
 }
 
+/**
+ * Whether any source PDF of `pages` is encrypted (a session password, or `/Encrypt` near either end of its local
+ * blob), for the sheet's `export.encryptedNote` before anything is prepared. Reads at most 128 KiB per source.
+ */
+export async function hasEncryptedSource(
+  services: Pick<ExportPlanServices, 'blobStore'>,
+  pages: readonly PageEntry[],
+): Promise<boolean> {
+  const hashes = new Set<string>();
+  for (const page of pages) {
+    const target = pdfTargetOf(page);
+    if (target !== null) hashes.add(target.hash);
+  }
+  for (const hash of hashes) {
+    if (hasSessionPassword(hash)) return true;
+    const blob = await services.blobStore.get(hash);
+    if (blob === null) continue;
+    const head = new Uint8Array(await blob.slice(0, ENCRYPT_SCAN_BYTES).arrayBuffer());
+    if (looksEncrypted(head)) return true;
+    if (blob.size > ENCRYPT_SCAN_BYTES) {
+      const tail = new Uint8Array(await blob.slice(-ENCRYPT_SCAN_BYTES).arrayBuffer());
+      if (looksEncrypted(tail)) return true;
+    }
+  }
+  return false;
+}
+
 /** Decodes any image the browser reads and re-encodes it as PNG. */
 async function canvasToPng(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
   const bitmap = await createImageBitmap(blob);
@@ -280,6 +307,38 @@ export function packStrokes(page: Pick<PageAccessor, 'stroke' | 'strokeIds'>): E
   return { bytes, offsets };
 }
 
+/** The notebook's title for exports and file names (`library.untitled` when blank or unknown). */
+export function notebookTitle(
+  library: { readonly accessor: Pick<LibraryAccessor, 'notebooks'> },
+  notebookId: string,
+): string {
+  const title = library.accessor.notebooks.get(notebookId)?.title.trim() ?? '';
+  return title !== '' ? title : t('library.untitled');
+}
+
+export interface NotebookPages {
+  readonly title: string;
+  /** Live pages in notebook order. */
+  readonly pages: readonly PageEntry[];
+}
+
+/** Reads the notebook's live pages (opening and releasing its doc) and its title. */
+export async function readNotebook(
+  services: Pick<ExportPlanServices, 'docStore' | 'model' | 'library'>,
+  notebookId: string,
+): Promise<NotebookPages> {
+  const docId = notebookDocId(notebookId);
+  const doc = await services.docStore.open(docId);
+  try {
+    return {
+      title: notebookTitle(services.library, notebookId),
+      pages: notebookOf(doc, services.model).pages.list(),
+    };
+  } finally {
+    services.docStore.release(docId);
+  }
+}
+
 /** Builds the export plan of one notebook. Rejects with an `AbortError` when `signal` aborts. */
 export async function buildExportPlan(
   deps: ExportPlanDeps,
@@ -364,21 +423,9 @@ export async function buildExportPlan(
   });
 
   // 1. The notebook's pages and title.
-  const nbDocId = notebookDocId(request.notebookId);
-  const nbDoc = await services.docStore.open(nbDocId);
-  let entries: PageEntry[];
-  try {
-    const all = notebookOf(nbDoc, services.model).pages.list();
-    const wanted = request.pageIds === null ? null : new Set(request.pageIds);
-    entries = all.filter((p) => wanted === null || wanted.has(p.id));
-  } finally {
-    services.docStore.release(nbDocId);
-  }
-  const libraryEntry = services.library.accessor.notebooks.get(request.notebookId);
-  const title =
-    libraryEntry !== null && libraryEntry.title.trim() !== ''
-      ? libraryEntry.title.trim()
-      : t('library.untitled');
+  const { title, pages: all } = await readNotebook(services, request.notebookId);
+  const wanted = request.pageIds === null ? null : new Set(request.pageIds);
+  const entries = all.filter((p) => wanted === null || wanted.has(p.id));
 
   // 2. One draft per page.
   const drafts: PageDraft[] = [];
