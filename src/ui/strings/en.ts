@@ -1124,8 +1124,6 @@ export const en = {
   'settings.longPressSub': 'Ignored automatically while Apple Pencil is writing',
   // src: docs/design/screens/11-settings.md §2.3
   'settings.longPressContext': 'Context menu',
-  // src: docs/design/screens/11-settings.md §2.3; docs/adr/0006-input-gestures-platform-bridge.md §4
-  'settings.radialPalette': 'Radial palette',
   // src: docs/design/screens/11-settings.md §2.3
   'settings.scribbleEraseLabel': 'Scribble to erase',
   // src: docs/design/mockups/settings.html (Gestures pane, Scribble-to-erase row)

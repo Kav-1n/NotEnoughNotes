@@ -276,13 +276,13 @@ export default function ShortcutOverlay(): JSX.Element {
               options={tabs}
               value={tab}
               onChange={setShortcutOverlayTab}
-              className={styles.tabs}
+              className={styles.tabs ?? ''}
             />
             <IconButton
               icon="x"
               label={t('common.close')}
               onClick={closeShortcutOverlay}
-              className={styles.close}
+              className={styles.close ?? ''}
             />
           </div>
         </div>

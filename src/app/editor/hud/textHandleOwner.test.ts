@@ -1,18 +1,29 @@
 // @vitest-environment jsdom
 /**
  * B5's armed text-box handle owns the next one-finger tap and the next Escape (B5-fix ruling 3,
- * `textHandleOwner.ts`). A real engine with the editor's own registrations (`installEditor`: the ballpoint, B5's text
- * boxes and B12's owners) runs on a scratch notebook and is driven with DOM pointer and key events. B5's document
- * listeners place the box on the tap's up; the router, palm shield and recogniser must give that tap nothing else.
- * Escape goes through the app keymap as `compose()` builds it, whose chain must leave an armed handle to B5. No
- * module mocks.
+ * `textHandleOwner.ts`). A real engine with the editor's own registrations (`installEditor`: B3's pens, B3s's
+ * selection, B5's text boxes and B12's owners) runs on a scratch notebook and is driven with DOM pointer and key events.
+ * B5's document listeners place the box on the tap's up; the router, palm shield and recogniser must give that tap
+ * nothing else. Escape goes through the app keymap as `compose()` builds it, whose chain must leave an armed handle to
+ * B5. No module mocks.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from 'vitest';
 import { createKeyHandler } from '@/app/keyboard/keymap';
 import { createLazyKeymap, type KeymapPlatform } from '@/app/keyboard/lazyKeymap';
 import {
   createEngine,
   type ActionContext,
+  type ActionRegistry,
   type Engine,
   type EngineExtensionContext,
   type GestureEvent,
@@ -76,7 +87,8 @@ interface Rig {
   readonly ctx: EngineExtensionContext;
   readonly host: HTMLElement;
   readonly events: GestureEvent[];
-  readonly selectAt: ReturnType<typeof vi.fn<(ctx: ActionContext) => void>>;
+  /** `services.actions.invoke`, spied: the recogniser invokes B3s's real `selection.selectAt` through it. */
+  readonly invoke: MockInstance<ActionRegistry['invoke']>;
   readonly contextMenu: ReturnType<typeof vi.fn<(ctx: ActionContext) => void>>;
   readonly customTap2: ReturnType<typeof vi.fn<(ctx: ActionContext) => void>>;
   /** The edited box's page and item (B5 starts editing the box it inserts). */
@@ -178,8 +190,8 @@ function spyAction(id: string): ReturnType<typeof vi.fn<(ctx: ActionContext) => 
  */
 async function boot(): Promise<Rig> {
   const { services } = handle;
-  // Gesture actions that no merged task registers yet (B3s and B4 own them): spies stand in.
-  const selectAt = spyAction('selection.selectAt');
+  // B3s's `CanvasContextMenu` registers `menu.context` when it renders, and this test renders no React: a spy stands
+  // in. `selection.selectAt` is B3s's real action, which `installEditor` brings in.
   const contextMenu = spyAction('menu.context');
   const customTap2 = spyAction('test.tap2');
   cleanups.push(installEditor(services));
@@ -230,7 +242,8 @@ async function boot(): Promise<Rig> {
   const editing = controller.editing();
   if (editing === null) throw new Error('not editing');
   base = handle.clock.monotonic();
-  return { engine: live, ctx, host, events, selectAt, contextMenu, customTap2, ...editing };
+  const invoke = vi.spyOn(services.actions, 'invoke');
+  return { engine: live, ctx, host, events, invoke, contextMenu, customTap2, ...editing };
 }
 
 /** Arms B5's Move handle from the keyboard (Enter on the grip), as B5's own tests do. */
@@ -347,7 +360,7 @@ describe('[GEST-1][TXT-1] an armed B5 handle owns the next one-finger tap (real 
     expect(frameOf(rig)).not.toEqual(before);
     expect(armed(rig)).toBeNull();
     expect(kinds(rig)).not.toContain('tap1');
-    expect(rig.selectAt).not.toHaveBeenCalled();
+    expect(invokedIds(rig.invoke)).not.toContain('selection.selectAt');
     expect(errors).not.toHaveBeenCalled();
   });
 
@@ -448,8 +461,9 @@ describe('[GEST-1][TXT-1] an armed B5 handle owns the next one-finger tap (real 
     at(1_500);
     await flush();
     expect(kinds(rig)).toContain('tap1');
-    expect(rig.selectAt).toHaveBeenCalledTimes(1);
-    expect(rig.selectAt.mock.calls[0]?.[0]).toMatchObject({ source: 'gesture', point: TAP_AT });
+    const selects = rig.invoke.mock.calls.filter(([id]) => id === 'selection.selectAt');
+    expect(selects).toHaveLength(1);
+    expect(selects[0]?.[1]).toMatchObject({ source: 'gesture', point: TAP_AT });
     // A touch outside blurs the box first (ADR-0006 §3); B5 then ends the edit and discards the empty box.
     expect(textBoxFocused()).toBe(false);
     expect(textControllerOf(rig.engine)?.editing()).toBeNull();
@@ -534,7 +548,7 @@ describe('[GEST-4][TXT-1] an armed B5 handle owns Escape (real engine, installEd
   it('Escape on the armed grip disarms it and keeps the edit; the next Escape walks the chain and ends it', async () => {
     await appKeymap();
     const rig = await boot();
-    const invoke = vi.spyOn(handle.services.actions, 'invoke');
+    const { invoke } = rig;
     const grip = moveGrip();
     grip.focus();
     arm();
@@ -555,7 +569,7 @@ describe('[GEST-4][TXT-1] an armed B5 handle owns Escape (real engine, installEd
   it('Escape in the box while the handle is armed disarms it through B5’s editor and keeps the box focused', async () => {
     await appKeymap();
     const rig = await boot();
-    const invoke = vi.spyOn(handle.services.actions, 'invoke');
+    const { invoke } = rig;
     arm();
     expect(armed(rig)).toBe('move');
     expect(textBoxFocused()).toBe(true);

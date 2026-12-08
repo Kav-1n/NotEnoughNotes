@@ -833,7 +833,68 @@ const stepArb: fc.Arbitrary<Step> = fc.record({
   op: opArb,
 });
 
+type PropertyInput = [
+  mode: DeviceSettings['oneFingerMode'],
+  standalone: boolean,
+  claimLeft: boolean,
+  steps: Step[],
+];
+
+/** Runs one input, checks E2, E3 and E4, and returns how each stroke and claim ended (`tool up`, …). */
+function endings(...[mode, standalone, claimLeft, steps]: PropertyInput): string[] {
+  const w = world({ mode, standalone, claimLeft });
+  try {
+    for (const step of steps) w.apply(step);
+    w.finish();
+    expect(w.violations).toEqual([]);
+    return w.sessions.map((s) => {
+      // E2: every stroke or claim that started ended exactly once, and nothing followed its end.
+      expect(s.open).toBe(false);
+      expect(s.calls.filter((c) => c !== 'down' && c !== 'move')).toHaveLength(1);
+      return `${s.kind} ${s.calls[s.calls.length - 1] ?? ''}`;
+    });
+  } finally {
+    w.destroy();
+  }
+}
+
+const after = (dt: number, op: Op): Step => ({ dt, op });
+const fingerDown = (x: number): Step =>
+  after(0, { kind: 'touchDown', finger: 1, x, y: 400, size: 8 });
+/** Past the grazing buffer: a 1-finger Draw contact is a stroke now (a claim left of `CLAIM_X`). */
+const grazed = after(CONFIG.grazingMs, { kind: 'wait' });
+const penLands = [after(10, { kind: 'penDown', x: 600, y: 400 }), after(10, { kind: 'penUp' })];
+
+/**
+ * One fixed input per ending the property must reach. Random runs reach some of them only rarely (a claimed finger
+ * that turns into a palm), so these run first in every run of the property, whatever its seed.
+ */
+const ENDINGS: readonly (readonly [key: string, input: PropertyInput])[] = [
+  [
+    'tool up',
+    ['draw', true, false, [fingerDown(300), grazed, after(10, { kind: 'touchUp', finger: 1 })]],
+  ],
+  ['tool cancel:palm', ['draw', true, false, [fingerDown(300), grazed, ...penLands]]],
+  [
+    'tool cancel:system',
+    ['draw', true, false, [fingerDown(300), grazed, after(10, { kind: 'touchCancel', finger: 1 })]],
+  ],
+  [
+    'tool cancel:lifecycle',
+    ['draw', false, false, [fingerDown(300), grazed, after(10, { kind: 'hidden' })]],
+  ],
+  [
+    'claim up',
+    ['draw', true, true, [fingerDown(100), grazed, after(10, { kind: 'touchUp', finger: 1 })]],
+  ],
+  ['claim cancel:palm', ['draw', true, true, [fingerDown(100), grazed, ...penLands]]],
+];
+
 describe('[GEST-1] random pen, finger and palm interleavings (fast-check)', () => {
+  it.each(ENDINGS)('reaches "%s" in its fixed example', (key, input) => {
+    expect(endings(...input)).toContain(key);
+  });
+
   it('keep E2, E3 and E4 in every 1-finger mode, standalone or in a Safari tab, with and without claims', () => {
     /** How often each ending happened over all runs, so the property is never vacuous. */
     const seen = new Map<string, number>();
@@ -844,33 +905,12 @@ describe('[GEST-1] random pen, finger and palm interleavings (fast-check)', () =
         fc.boolean(),
         fc.array(stepArb, { minLength: 1, maxLength: 60 }),
         (mode, standalone, claimLeft, steps) => {
-          const w = world({ mode, standalone, claimLeft });
-          try {
-            for (const step of steps) w.apply(step);
-            w.finish();
-            expect(w.violations).toEqual([]);
-            for (const s of w.sessions) {
-              // E2: every stroke or claim that started ended exactly once, and nothing followed its end.
-              expect(s.open).toBe(false);
-              expect(s.calls.filter((c) => c !== 'down' && c !== 'move')).toHaveLength(1);
-              const key = `${s.kind} ${s.calls[s.calls.length - 1] ?? ''}`;
-              seen.set(key, (seen.get(key) ?? 0) + 1);
-            }
-          } finally {
-            w.destroy();
-          }
+          for (const key of endings(mode, standalone, claimLeft, steps))
+            seen.set(key, (seen.get(key) ?? 0) + 1);
         },
       ),
-      { numRuns: 300 },
+      { numRuns: 300, examples: ENDINGS.map(([, input]) => input) },
     );
-    for (const key of [
-      'tool up',
-      'tool cancel:palm',
-      'tool cancel:system',
-      'tool cancel:lifecycle',
-      'claim up',
-      'claim cancel:palm',
-    ])
-      expect(seen.get(key) ?? 0, key).toBeGreaterThan(0);
+    for (const [key] of ENDINGS) expect(seen.get(key) ?? 0, key).toBeGreaterThan(0);
   });
 });

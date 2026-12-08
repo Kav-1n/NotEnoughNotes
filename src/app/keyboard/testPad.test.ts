@@ -1,18 +1,26 @@
 // @vitest-environment jsdom
 /**
  * GEST-3 on a real engine (B12 item 7, J8, J15; coordinator ruling of 2026-12-08, msg_80253b0126f3): the Test Pad
- * session composes the editor's router, palm shield, recogniser and ballpoint over `createTestServices`, and this
- * file drives it with DOM pointer events. No module mocks. The harness E2E for GEST-3 moved to B13.
+ * session composes the editor's router, palm shield, recogniser and scribble filter over `createTestServices`, and this
+ * file drives it with DOM pointer events. No module mocks. The pad has no tool of its own (zero imports between B3,
+ * B3s and B12): these tests install the fixture pen (`src/test/fixturePen.ts`) through `TestPadDeps.install`, where
+ * B13 installs B3's pens (msg_20fbf241ba2c). The harness E2E for GEST-3 moved to B13.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BALLPOINT_ID } from '@/engine/builtin/ballpoint';
+import type { PagesApi } from '@/engine';
 import { CHIP_KINDS, type ChipKind } from '@/engine/gestures/events';
 import { DEFAULT_GESTURES } from '@/model/prefs';
+import { FIXTURE_PEN_ID, installFixturePen } from '@/test/fixturePen';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
 import { t } from '@/ui/strings';
 import { TOUCH_REFRESH_MS, type TouchDetail } from '../editor/hud/touchDetails';
-import { createTestPadSession, type TestPadDeps, type TestPadSession } from './testPad';
+import {
+  createTestPadSession,
+  TEST_PAD_PAGE_ID,
+  type TestPadDeps,
+  type TestPadSession,
+} from './testPad';
 
 /** A `Path2D` stand-in (jsdom has none): the renderer only traces outlines into it. */
 class FakePath2D {
@@ -61,10 +69,12 @@ afterEach(async () => {
   announce.mockReset();
 });
 
+/** Opens a pad with the fixture pen (B13 passes B3's pens) unless `extra` installs something else. */
 function open(extra: Partial<Pick<TestPadDeps, 'install'>> = {}): TestPadSession {
   session = createTestPadSession({
     services: handle.services,
     announce,
+    install: installFixturePen,
     ...extra,
   });
   return session;
@@ -186,6 +196,36 @@ function drag(c: Contact, start: number): void {
   fire('pointerup', { ...c, y: c.y + 120 });
 }
 
+type Pt = readonly [x: number, y: number];
+
+/** A handwritten-looking word: a wavy line 100 px wide (the INK-6 E2E's shape, moved onto the pad's page). */
+function word(): Pt[] {
+  return Array.from({ length: 21 }, (_, i): Pt => [350 + i * 5, 350 + 8 * Math.sin(i * 0.9)]);
+}
+
+/** A zigzag of 10 near-vertical legs (y 310 ↔ 390) across the word, 4 samples a leg (the INK-6 E2E's scribble). */
+function zigzag(): Pt[] {
+  const points: Pt[] = [[340, 310]];
+  for (let leg = 0; leg < 10; leg += 1) {
+    const x0 = 340 + leg * 12;
+    const [fromY, toY]: Pt = leg % 2 === 0 ? [310, 390] : [390, 310];
+    for (let s = 1; s <= 4; s += 1) points.push([x0 + 3 * s, fromY + ((toY - fromY) * s) / 4]);
+  }
+  return points;
+}
+
+/** A pen stroke through `points`, one sample every 8 ms from `start`, resting `restMs` at the end before it lifts. */
+function penPath(points: readonly Pt[], start: number, restMs = 0): void {
+  points.forEach(([x, y], i) => {
+    at(start + i * 8);
+    fire(i === 0 ? 'pointerdown' : 'pointermove', { id: 41, x, y, type: 'pen' });
+  });
+  const last = points.at(-1);
+  if (last === undefined) throw new Error('a pen path needs points');
+  at(start + points.length * 8 + restMs);
+  fire('pointerup', { id: 41, x: last[0], y: last[1], type: 'pen' });
+}
+
 describe('[GEST-3] createTestPadSession on a real engine', () => {
   it('mounts a scratch engine on private registries and lists the seven chips', async () => {
     const pad = open();
@@ -207,7 +247,7 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     expect(snap).toMatchObject({ lastGesture: null, canUndo: false, canRedo: false });
     expect(padHost()?.querySelectorAll('.viewport')).toHaveLength(1);
     // Private registries: nothing reaches the app's tool or action registries.
-    expect(handle.services.tools.get(BALLPOINT_ID)).toBeUndefined();
+    expect(handle.services.tools.get(FIXTURE_PEN_ID)).toBeUndefined();
     expect(handle.services.actions.get('history.undo')).toBeUndefined();
     expect(readwrites()).toBe(before);
     expect(errors).not.toHaveBeenCalled();
@@ -267,6 +307,46 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     expect(handle.services.actions.get('history.undo')).toBeUndefined();
     expect(readwrites()).toBe(before);
     expect(set).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('lights the Scribble Erase and Hold Shape chips from real pen strokes, in one in-memory edit each', async () => {
+    const live: { pages: PagesApi | null } = { pages: null };
+    const pad = open({
+      install: (registries) => {
+        const offPen = installFixturePen(registries);
+        const offProbe = registries.extensions.register('b12.test.pages', (ctx) => {
+          live.pages = ctx.pages;
+          return { destroy: () => undefined };
+        });
+        return () => {
+          offProbe();
+          offPen();
+        };
+      },
+    });
+    await settle(pad.mount(container));
+    const strokes = (): number => live.pages?.page(TEST_PAD_PAGE_ID)?.strokeIds().length ?? -1;
+    const before = readwrites();
+
+    penPath(word(), 1_000);
+    await until(() => strokes() === 1);
+    // A scribble over the word erases it and leaves no ink of its own.
+    penPath(zigzag(), 1_500);
+    await until(() => count('scribbleErase') === 1);
+    expect(strokes()).toBe(0);
+    expect(pad.getSnapshot()).toMatchObject({
+      lastGesture: { kind: 'scribbleErase' },
+      canUndo: true,
+    });
+    expect(count('holdShape')).toBe(0);
+
+    // Draw and hold: the pen rests 600 ms (past the 450 ms `snap.delayMs`) before it lifts.
+    penPath(word(), 3_000, 600);
+    await until(() => count('holdShape') === 1);
+    expect(pad.getSnapshot().lastGesture).toMatchObject({ kind: 'holdShape' });
+    expect(count('scribbleErase')).toBe(1);
+    expect(readwrites()).toBe(before);
     expect(errors).not.toHaveBeenCalled();
   });
 
@@ -452,7 +532,7 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
   it('runs the install hook on each mount and its cleanup when the pad goes (B13 seam)', async () => {
     const hold: { emit: (() => void) | null } = { emit: null };
     const cleanups: ReturnType<typeof vi.fn>[] = [];
-    const install = vi.fn<NonNullable<TestPadDeps['install']>>((registries) => {
+    const install = vi.fn<TestPadDeps['install']>((registries) => {
       const off = registries.strokeFilters.register('b12.test.hold', (ctx) => {
         hold.emit = () => {
           ctx.emitGesture({ kind: 'holdShape', at: ctx.clock.now() });

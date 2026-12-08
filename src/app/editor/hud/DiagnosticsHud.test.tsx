@@ -1,7 +1,8 @@
 /**
  * The INK-9 diagnostics HUD and its editor overlay (B12 items 2 and 8; ADR-0006 §10) on a real engine: the Test Pad
- * session composes the editor's router, palm shield, recogniser and ballpoint over `createTestServices`, and its
- * install hook hands over the engine. DOM pointer events drive it; no module mocks.
+ * session composes the editor's router, palm shield, recogniser and scribble filter over `createTestServices`, and its
+ * install hook adds the fixture pen (`src/test/fixturePen.ts`, standing in for B3's pens, which B13 installs) and hands
+ * over the engine. DOM pointer events drive it; no module mocks.
  */
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +10,7 @@ import type { Engine } from '@/engine';
 import { engineRuntime } from '@/engine/core/engine';
 import { createDiagnostics, type PenTelemetry } from '@/engine/diagnostics/diagnostics';
 import { CHIP_KINDS } from '@/engine/gestures/events';
+import { installFixturePen } from '@/test/fixturePen';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
 import { t } from '@/ui/strings';
@@ -192,17 +194,23 @@ describe('[INK-9] on a real engine', () => {
     return tracked;
   }
 
-  /** Mounts a Test Pad and returns its engine. */
+  /** Mounts a Test Pad with the fixture pen and returns its engine. */
   async function mountPad(): Promise<Engine> {
     const captured: { engine: Engine | null } = { engine: null };
     pad = createTestPadSession({
       services: handle.services,
       announce: () => undefined,
-      install: (registries) =>
-        registries.extensions.register('b12.hudTest', (ctx) => {
+      install: (registries) => {
+        const offPen = installFixturePen(registries);
+        const offProbe = registries.extensions.register('b12.hudTest', (ctx) => {
           captured.engine = ctx.engine;
           return { destroy: () => undefined };
-        }),
+        });
+        return () => {
+          offProbe();
+          offPen();
+        };
+      },
     });
     await settle(pad.mount(container));
     if (captured.engine === null) throw new Error('the pad engine did not start');
@@ -436,7 +444,7 @@ describe('[INK-9] on a real engine', () => {
     expect(errors).not.toHaveBeenCalled();
   });
 
-  it('HudOverlay offers the finger-draw tip after a real 1-finger drag with the ballpoint', async () => {
+  it('HudOverlay offers the finger-draw tip after a real 1-finger drag with an ink tool active', async () => {
     const engine = await mountPad();
     renderOverlay(engine);
     act(() => {

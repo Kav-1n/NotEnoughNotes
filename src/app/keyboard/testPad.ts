@@ -2,11 +2,12 @@
  * Headless Gesture Test Pad session (B12 item 7, J8, J15). **Owner: B12.** B13's `GestureTestPad` renders it.
  *
  * Every mount composes a scratch `Engine` with the editor's router, palm shield, recogniser, Pencil mapping and
- * scribble filter over the ballpoint, on an in-memory notebook (`createScratchNotebook`): never persisted, no
- * IndexedDB, no sync, discarded on unmount and on Clear pad. It owns private registries (`createEditorRegistries()`,
- * so its actions never collide with `services.actions`), a private model context and HLC (the device clock never
- * moves), and reads the live `prefs` and `device` stores, so a change in the rows above applies at once. Pencil
- * detection (`markPenSeen`) stays in memory: drawing on the pad writes nothing anywhere.
+ * scribble filter, plus the tools the caller installs (`TestPadDeps.install`; B13: B3's pens), on an in-memory notebook
+ * (`createScratchNotebook`): never persisted, no IndexedDB, no sync, discarded on unmount and on Clear pad. It owns
+ * private registries (`createEditorRegistries()`, so its actions never collide with `services.actions`), a private model
+ * context and HLC (the device clock never moves), and reads the live `prefs` and `device` stores, so a change in the
+ * rows above applies at once. Pencil detection (`markPenSeen`) stays in memory: drawing on the pad writes nothing
+ * anywhere.
  *
  * Lifecycle calls (`mount`, `unmount`, `clear`, `destroy`) run one after another, so React StrictMode's double effect
  * is safe: create the session once and `mount`/`unmount` it in an effect. Unmounting never waits for a pending first
@@ -14,7 +15,6 @@
  * while no editor engine is live.
  */
 import { createEngine, type DeviceSettings, type Engine, type GestureEvent } from '@/engine';
-import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
 import {
   CHIP_KINDS,
   isChipKind,
@@ -59,10 +59,13 @@ export interface TestPadDeps {
     'prefs' | 'device' | 'bridge' | 'scheduler' | 'clock' | 'ids' | 'deviceId'
   >;
   /**
-   * Extra registrations on each mount's private registries, after the ballpoint and the scribble filter (B13: B3's
-   * tools, so draw-and-hold can light the `holdShape` chip). Returns its cleanup.
+   * Registers the pad's tools on each mount's private registries, after the scribble filter, and returns their cleanup.
+   * B13's `GestureTestPad` passes B3's pens: the engine selects the ballpoint (`DEFAULT_TOOL_ID`) at mount, so pen
+   * strokes draw, and the pen core's draw-and-hold lights the `holdShape` chip. B12 imports no B3 module (zero
+   * imports between B3, B3s and B12), so the pad has no tool of its own; without one, touch gestures and the palm
+   * chip still work but a pen draws nothing.
    */
-  readonly install?: (registries: TestPadRegistries) => () => void;
+  readonly install: (registries: TestPadRegistries) => () => void;
   /** Screen-reader announcements: engine Undo/Redo and Reset (default: the app live region). */
   readonly announce?: (message: string) => void;
 }
@@ -269,7 +272,6 @@ export function createTestPadSession(deps: TestPadDeps): TestPadSession {
     let engine: Engine;
     try {
       registrations.push(
-        registries.tools.register(BALLPOINT_ID, createBallpoint),
         registries.strokeFilters.register(
           SCRIBBLE_FILTER_ID,
           createScribbleFilter({
@@ -278,7 +280,7 @@ export function createTestPadSession(deps: TestPadDeps): TestPadSession {
           }),
         ),
       );
-      if (deps.install) registrations.push(deps.install(registries));
+      registrations.push(deps.install(registries));
       container.append(host);
       engine = createEngine({
         notebookId: TEST_PAD_NOTEBOOK_ID,
