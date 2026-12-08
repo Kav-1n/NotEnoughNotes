@@ -1,7 +1,7 @@
 .layer {
   position: fixed;
   inset: 0;
-  z-index: 4;
+  z-index: var(--z-canvas-overlay);
   pointer-events: none;
   overflow: hidden;
 }
@@ -11,6 +11,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  overflow: visible;
 }
 
 .preview {
@@ -22,16 +23,35 @@
   user-select: none;
 }
 
+/* 04 §1.1: a solid 1.5 px border.accent line over a 14% bg.selected fill. */
 .box {
+  fill: var(--bg-selected);
+  fill-opacity: 0.14;
+  stroke: var(--border-accent);
+  stroke-width: 1.5;
+}
+
+/* While a lasso is drawn the outline stays dashed, like the loop. */
+.lasso {
+  fill: none;
+  stroke-dasharray: 6 4;
+}
+
+.draft {
   fill: none;
   stroke: var(--border-accent);
   stroke-width: 1.5;
   stroke-dasharray: 6 4;
 }
 
+/* 10 × 10 pt dots with a 2 px ring (the rotate pill shares the look). */
 .handle {
   fill: var(--bg-surface);
   stroke: var(--border-accent);
+  stroke-width: 2;
+}
+
+.rotatePill {
   stroke-width: 1.5;
 }
 
@@ -40,17 +60,26 @@
   stroke-width: 1.5;
 }
 
+.rotateIcon {
+  position: absolute;
+  display: flex;
+  transform: translate(-50%, -50%);
+  color: var(--icon-accent-active);
+}
+
 .badge {
   position: absolute;
-  transform: translate(-50%, -140%);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--bg-surface);
+  transform: translate(-50%, -50%);
+  padding: var(--space-0-5) var(--space-2);
   border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-elevated);
+  box-shadow: var(--shadow-sm);
   color: var(--text-primary);
   font-family: var(--font-ui);
-  font-size: var(--text-footnote-size, 12px);
-  box-shadow: var(--shadow-sm);
+  font-size: var(--text-footnote-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .node {
@@ -63,4 +92,45 @@
   stroke: var(--border-accent);
   stroke-width: 1;
   stroke-dasharray: 4 3;
+}
+
+/* High contrast: the strong accent and heavier lines. */
+@media (prefers-contrast: more) {
+  .box,
+  .draft,
+  .handle,
+  .stem,
+  .node,
+  .guide {
+    stroke: var(--text-accent-strong);
+  }
+
+  .box,
+  .rotatePill,
+  .stem {
+    stroke-width: 2;
+  }
+
+  .rotateIcon {
+    color: var(--text-accent-strong);
+  }
+}
+
+:root[data-contrast='more'] .box,
+:root[data-contrast='more'] .draft,
+:root[data-contrast='more'] .handle,
+:root[data-contrast='more'] .stem,
+:root[data-contrast='more'] .node,
+:root[data-contrast='more'] .guide {
+  stroke: var(--text-accent-strong);
+}
+
+:root[data-contrast='more'] .box,
+:root[data-contrast='more'] .rotatePill,
+:root[data-contrast='more'] .stem {
+  stroke-width: 2;
+}
+
+:root[data-contrast='more'] .rotateIcon {
+  color: var(--text-accent-strong);
 }

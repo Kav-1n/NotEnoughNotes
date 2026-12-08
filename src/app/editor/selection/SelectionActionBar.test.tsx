@@ -1,0 +1,824 @@
+/**
+ * Component tests for the selection action bar (B3s-fix rulings 5, 7, 8, 13 to 15 and 17) on a fake engine.
+ * - Expected positions come from the design numbers (04-selection-objects §1 and §1.1, components.md §2.1) and the
+ *   engine's hit-zone constants, with local helpers: never from `placeSelectionBar`, so the same tests judge any
+ *   implementation of the bar (the old-code proof in docs/notes/B3s-ui.md runs them against the pre-fix files).
+ * - jsdom does no layout, so `offsetWidth` and `offsetHeight` are mocked: the bar is `BAR_W` × 52, the recolour row
+ *   one 52 pt row of 46 pt swatch cells, and the More menu `MENU_W` × `MENU_H`.
+ */
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { WidthClass } from '@/app/layout';
+import { ServicesProvider, type AppServices } from '@/app/services';
+import { SIZE_PX } from '@/design/tokens';
+import type { Rect } from '@/engine';
+import type { Action, ActionContext } from '@/engine/actions/types';
+import { HANDLE_ZONE_PT, ROTATE_HANDLE_OFFSET_PX } from '@/engine/selection/transform';
+import { HIGHLIGHTER_PALETTE, PEN_PALETTE } from '@/ink';
+import { createTestServices, type TestServicesHandle } from '@/test/services';
+import { OverlayHost, resetOverlayStack, type WritingHand } from '@/ui/overlays';
+import { t } from '@/ui/strings';
+import {
+  BOX,
+  createFakeEngine,
+  imageSelection,
+  inkSelection,
+  READ_ONLY_STATUS,
+  type FakeEngine,
+} from './__fixtures__/engine';
+import { SelectionActionBar } from './SelectionActionBar';
+
+vi.mock('@/engine/core/engine', async () => {
+  const kit = await import('./__fixtures__/engine');
+  return { engineRuntime: kit.runtimeOf };
+});
+
+const TOOLBAR: ActionContext = { screen: 'editor', source: 'toolbar' };
+const MENU: ActionContext = { screen: 'editor', source: 'menu' };
+const KEYBOARD: ActionContext = { screen: 'editor', source: 'keyboard' };
+
+// Design numbers: 04-selection-objects §1 (14 pt gap, 136 pt flip), §1.1 (26 pt rotate pill), components.md §2.1
+// (8 pt satellite gap), the toolbar height token and the engine's 44 pt hit zones.
+const GAP = 14;
+const PILL = 26;
+const SATELLITE_GAP = 8;
+const EDGE = SIZE_PX.edgeBand;
+const BAR_H = SIZE_PX.toolbarHeight;
+// The mocked layout.
+const BAR_W = 320;
+const PALETTE_H = SIZE_PX.touchMin + 8;
+const SWATCH_CELL = SIZE_PX.touchMin + 2;
+const MENU_W = 260;
+const MENU_H = 320;
+const VIEWPORT = { w: 1180, h: 820 } as const;
+
+const BAR_ACTION_IDS: readonly string[] = [
+  'edit.cut',
+  'edit.copy',
+  'edit.duplicate',
+  'edit.delete',
+  'selection.recolor',
+  'selection.convertToText',
+  'selection.reweight',
+  'selection.scale',
+  'selection.shareImage',
+  'selection.moveToPage',
+  'selection.moveHere',
+  'selection.rotate90',
+  'selection.clear',
+  'selection.cancel',
+  'image.crop',
+  'image.bringForward',
+  'image.sendBackward',
+];
+
+type Run = Mock<(ctx: ActionContext, args: unknown) => void>;
+
+interface ActionsKit {
+  run(id: string): Run;
+  /** Turns one action on or off and calls `changed()`, as an owner does. */
+  setEnabled(id: string, on: boolean): void;
+  /** Turns every action on or off without `changed()` (read-only arrives through the status topic). */
+  setWritable(on: boolean): void;
+  unregister(id: string): void;
+}
+
+let handle: TestServicesHandle;
+let services: AppServices;
+
+function setViewport(w: number, h: number): void {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: h });
+}
+
+function laidOut(el: HTMLElement): { readonly w: number; readonly h: number } {
+  if (el.getAttribute('role') === 'toolbar') return { w: BAR_W, h: BAR_H };
+  if (
+    el.getAttribute('role') === 'group' &&
+    el.getAttribute('aria-label') === t('selection.recolor')
+  ) {
+    return { w: el.childElementCount * SWATCH_CELL, h: PALETTE_H };
+  }
+  if (el.id.endsWith('-more')) return { w: MENU_W, h: MENU_H };
+  return { w: 0, h: 0 };
+}
+
+beforeEach(async () => {
+  setViewport(VIEWPORT.w, VIEWPORT.h);
+  handle = await createTestServices();
+  services = handle.services;
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return laidOut(this).w;
+  });
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return laidOut(this).h;
+  });
+});
+
+afterEach(async () => {
+  cleanup();
+  resetOverlayStack();
+  vi.restoreAllMocks();
+  setViewport(1024, 768);
+  await handle.dispose();
+});
+
+function registerActions(
+  ids: readonly string[] = BAR_ACTION_IDS,
+  titles: Readonly<Record<string, string>> = {},
+): ActionsKit {
+  const state = { writable: true };
+  const off = new Set<string>();
+  const runs = new Map<string, Run>();
+  const unregisters = new Map<string, () => void>();
+  for (const id of ids) {
+    const run: Run = vi.fn<(ctx: ActionContext, args: unknown) => void>();
+    runs.set(id, run);
+    const action: Action<unknown> = {
+      id,
+      title: titles[id] ?? id,
+      group: 'edit',
+      enabled: () => state.writable && !off.has(id),
+      run,
+    };
+    unregisters.set(id, services.actions.register(action));
+  }
+  return {
+    run: (id) => {
+      const run = runs.get(id);
+      if (run === undefined) throw new Error(`no test action ${id}`);
+      return run;
+    },
+    setEnabled: (id, on) => {
+      if (on) off.delete(id);
+      else off.add(id);
+      act(() => {
+        services.actions.changed();
+      });
+    },
+    setWritable: (on) => {
+      state.writable = on;
+    },
+    unregister: (id) => {
+      act(() => {
+        unregisters.get(id)?.();
+      });
+    },
+  };
+}
+
+function renderBar(
+  fake: FakeEngine,
+  opts: { readonly widthClass?: WidthClass; readonly hand?: WritingHand } = {},
+): ReturnType<typeof render> {
+  return render(
+    <ServicesProvider services={services}>
+      <OverlayHost />
+      <SelectionActionBar
+        engine={fake.engine}
+        widthClass={opts.widthClass ?? 'regular'}
+        hand={opts.hand ?? 'right'}
+      />
+    </ServicesProvider>,
+  );
+}
+
+function must<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('missing test value');
+  return value;
+}
+
+/** An asymmetric matcher for a float argument (the size steps divide). */
+function near(value: number): unknown {
+  return expect.closeTo(value, 6) as unknown;
+}
+
+function focused(): HTMLElement {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement)) throw new Error('nothing is focused');
+  return el;
+}
+
+function toolbar(): HTMLElement {
+  return screen.getByRole('toolbar', { name: t('selection.barLabel') });
+}
+
+function barButton(name: string): HTMLElement {
+  return within(toolbar()).getByRole('button', { name });
+}
+
+function barRect(): Rect {
+  const el = toolbar();
+  return { x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: BAR_W, h: BAR_H };
+}
+
+function palette(): HTMLElement {
+  return screen.getByRole('group', { name: t('selection.recolor') });
+}
+
+function queryPalette(): HTMLElement | null {
+  return screen.queryByRole('group', { name: t('selection.recolor') });
+}
+
+function openPalette(): HTMLElement {
+  fireEvent.click(barButton(t('selection.recolor')));
+  return palette();
+}
+
+function openMore(): HTMLElement {
+  fireEvent.click(barButton(t('selection.more')));
+  return screen.getByRole('menu', { name: t('selection.more') });
+}
+
+function menuitem(name: string): HTMLElement {
+  return screen.getByRole('menuitem', { name });
+}
+
+function stepper(name: string): HTMLElement {
+  return screen.getByRole('group', { name });
+}
+
+function stepButton(group: HTMLElement, dir: 'up' | 'down'): HTMLElement {
+  return within(group).getByRole('button', {
+    name: t(dir === 'up' ? 'a11y.stepperIncrease' : 'a11y.stepperDecrease'),
+  });
+}
+
+function swatchNames(group: HTMLElement): (string | null)[] {
+  return within(group)
+    .getAllByRole('button')
+    .map((b) => b.getAttribute('aria-label'));
+}
+
+/** The engine's 44 × 44 pt hit zones of the drawn handles: the rotate zone above the top edge and the 8 box handles. */
+function handleZones(box: Rect): Rect[] {
+  const half = HANDLE_ZONE_PT / 2;
+  const zone = (x: number, y: number): Rect => ({
+    x: x - half,
+    y: y - half,
+    w: HANDLE_ZONE_PT,
+    h: HANDLE_ZONE_PT,
+  });
+  const zones = [zone(box.x + box.w / 2, box.y - ROTATE_HANDLE_OFFSET_PX)];
+  for (const fx of [0, 0.5, 1]) {
+    for (const fy of [0, 0.5, 1]) {
+      if (fx !== 0.5 || fy !== 0.5) zones.push(zone(box.x + fx * box.w, box.y + fy * box.h));
+    }
+  }
+  return zones;
+}
+
+function overlaps(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/** With handles drawn, the bar's bottom edge sits at the rotate pill's top − 14 pt and never in the rotate zone. */
+function barBottomAbove(box: Rect): number {
+  const pillTop = box.y - ROTATE_HANDLE_OFFSET_PX - PILL / 2;
+  const rotateZoneTop = box.y - ROTATE_HANDLE_OFFSET_PX - HANDLE_ZONE_PT / 2;
+  return Math.min(pillTop - GAP, rotateZoneTop);
+}
+
+const COBALT = must(PEN_PALETTE.find((s) => s.id === 'cobalt'));
+const MINT = must(HIGHLIGHTER_PALETTE.find((s) => s.id === 'mint'));
+const HIGHLIGHTER_ONLY = { hasPen: false, highlighterOnly: true, penWidth: null } as const;
+
+describe('SelectionActionBar anatomy (D2.1, 04 §1.1)', () => {
+  it('shows Cut, Copy, Duplicate | Recolor, Convert to text | More in that order, with Delete in More only', () => {
+    registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    expect(screen.getByRole('region', { name: t('selection.region') })).toBeTruthy();
+    const names = within(toolbar())
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual([
+      t('selection.cut'),
+      t('selection.copy'),
+      t('selection.duplicate'),
+      t('selection.recolor'),
+      t('selection.convertToText'),
+      t('selection.more'),
+    ]);
+    expect(barButton(t('selection.convertToText')).textContent).toBe(
+      t('selection.convertToTextLabel'),
+    );
+    openMore();
+    expect(menuitem(t('selection.delete'))).toBeTruthy();
+  });
+
+  it('hides Recolor and Convert for an image selection', () => {
+    registerActions();
+    renderBar(createFakeEngine({ selection: imageSelection() }));
+    const names = within(toolbar())
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual([
+      t('selection.cut'),
+      t('selection.copy'),
+      t('selection.duplicate'),
+      t('selection.more'),
+    ]);
+  });
+
+  it('renders nothing for an empty selection and drops every subscription on unmount', () => {
+    registerActions();
+    const fake = createFakeEngine();
+    const view = renderBar(fake);
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    act(() => {
+      fake.set('selection', inkSelection());
+    });
+    expect(toolbar()).toBeTruthy();
+    view.unmount();
+    for (const topic of ['selection', 'status', 'page', 'camera'] as const) {
+      expect(fake.listeners(topic)).toBe(0);
+    }
+  });
+});
+
+describe('SelectionActionBar recolour row and width Stepper (ruling 5)', () => {
+  it('opens the pen palette as one row above the bar, outside the toolbar', () => {
+    registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    const recolor = barButton(t('selection.recolor'));
+    expect(recolor.getAttribute('aria-expanded')).toBe('false');
+    const row = openPalette();
+    expect(toolbar().contains(row)).toBe(false);
+    expect(within(toolbar()).queryByRole('button', { name: t('color.cobalt') })).toBeNull();
+    expect(recolor.getAttribute('aria-expanded')).toBe('true');
+    expect(recolor.getAttribute('aria-controls')).toBe(row.id);
+    const names = swatchNames(row);
+    expect(names).toHaveLength(PEN_PALETTE.length);
+    expect(names).toContain(t('color.cobalt'));
+    expect(names).not.toContain(t('color.mint'));
+    // One row directly above the bar (the bar sits above the box), 8 pt clear of it.
+    expect(parseFloat(row.style.top) + PALETTE_H).toBe(barRect().y - SATELLITE_GAP);
+  });
+
+  it('opens the row below the bar when the bar sits under the box', () => {
+    registerActions();
+    const box = { x: 100, y: 60, w: 200, h: 100 };
+    renderBar(createFakeEngine({ selection: inkSelection({ bounds: box }) }));
+    const row = openPalette();
+    const bar = barRect();
+    expect(bar.y).toBeGreaterThan(box.y + box.h);
+    expect(parseFloat(row.style.top)).toBe(bar.y + bar.h + SATELLITE_GAP);
+  });
+
+  it('recolours with the picked swatch once and keeps the row open with the swatch pressed', () => {
+    const kit = registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    const row = openPalette();
+    fireEvent.click(within(row).getByRole('button', { name: t('color.cobalt') }));
+    expect(kit.run('selection.recolor').mock.calls).toEqual([[TOOLBAR, { color: COBALT.light }]]);
+    const again = palette();
+    expect(
+      within(again)
+        .getByRole('button', { name: t('color.cobalt') })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    // A second press on Recolor closes the row.
+    fireEvent.click(barButton(t('selection.recolor')));
+    expect(queryPalette()).toBeNull();
+  });
+
+  it('shows the highlighter palette for a highlighter-only selection', () => {
+    const kit = registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection(HIGHLIGHTER_ONLY) }));
+    const row = openPalette();
+    const names = swatchNames(row);
+    expect(names).toHaveLength(HIGHLIGHTER_PALETTE.length);
+    expect(names).toContain(t('color.mint'));
+    expect(names).not.toContain(t('color.cobalt'));
+    fireEvent.click(within(row).getByRole('button', { name: t('color.mint') }));
+    expect(kit.run('selection.recolor').mock.calls).toEqual([[TOOLBAR, { color: MINT.light }]]);
+  });
+
+  it('closes the row on a press outside it, not on a press inside it', () => {
+    registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    const row = openPalette();
+    fireEvent.pointerDown(within(row).getByRole('button', { name: t('color.cobalt') }));
+    expect(queryPalette()).not.toBeNull();
+    fireEvent.pointerDown(document.body);
+    expect(queryPalette()).toBeNull();
+    expect(barButton(t('selection.recolor')).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('steps the stroke width by index over the pen quick widths, one reweight per step', () => {
+    const kit = registerActions();
+    const fake = createFakeEngine({ selection: inkSelection({ penWidth: 2.4 }) });
+    renderBar(fake);
+    openMore();
+    const width = stepper(t('toolOptions.width'));
+    expect(within(width).getByText(t('selection.widthValue', { value: 2 }))).toBeTruthy();
+    fireEvent.click(stepButton(width, 'up'));
+    expect(kit.run('selection.reweight').mock.calls).toEqual([[MENU, { index: 2 }]]);
+    // The engine reweights; the snapshot reports the new width and More stays open.
+    act(() => {
+      fake.set('selection', inkSelection({ penWidth: 4 }));
+    });
+    const after = stepper(t('toolOptions.width'));
+    expect(within(after).getByText(t('selection.widthValue', { value: 4 }))).toBeTruthy();
+    expect(stepButton(after, 'up').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(stepButton(after, 'up'));
+    expect(kit.run('selection.reweight')).toHaveBeenCalledTimes(1);
+    fireEvent.click(stepButton(after, 'down'));
+    expect(kit.run('selection.reweight').mock.calls[1]).toEqual([MENU, { index: 1 }]);
+  });
+
+  it('shows the quick width nearest the first pen stroke, a tie going to the thinner width', () => {
+    registerActions();
+    const fake = createFakeEngine({ selection: inkSelection({ penWidth: 3 }) });
+    renderBar(fake);
+    openMore();
+    expect(
+      within(stepper(t('toolOptions.width'))).getByText(t('selection.widthValue', { value: 2 })),
+    ).toBeTruthy();
+    act(() => {
+      fake.set('selection', inkSelection({ penWidth: 0.6 }));
+    });
+    expect(
+      within(stepper(t('toolOptions.width'))).getByText(t('selection.widthValue', { value: 1 })),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ['a highlighter-only selection', inkSelection(HIGHLIGHTER_ONLY)],
+    ['an image selection', imageSelection()],
+  ])('hides the width Stepper for %s and keeps Size', (_name, selection) => {
+    registerActions();
+    renderBar(createFakeEngine({ selection }));
+    openMore();
+    expect(screen.queryByRole('group', { name: t('toolOptions.width') })).toBeNull();
+    expect(stepper(t('selection.size'))).toBeTruthy();
+  });
+
+  it('hides the width Stepper when selection.reweight is not registered', () => {
+    registerActions(BAR_ACTION_IDS.filter((id) => id !== 'selection.reweight'));
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    openMore();
+    expect(screen.queryByRole('group', { name: t('toolOptions.width') })).toBeNull();
+  });
+});
+
+describe('SelectionActionBar placement and fade (ruling 7)', () => {
+  it('sits above the box with its bottom at the rotate pill top − 14 pt, clear of every handle zone', () => {
+    registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    const bar = barRect();
+    expect(bar.y + bar.h).toBe(barBottomAbove(BOX));
+    for (const zone of handleZones(BOX)) expect(overlaps(bar, zone)).toBe(false);
+  });
+
+  it('flips under the box near the top, its top edge outside the bottom handle zones', () => {
+    registerActions();
+    const box = { x: 100, y: 60, w: 200, h: 100 };
+    renderBar(createFakeEngine({ selection: inkSelection({ bounds: box }) }));
+    const bar = barRect();
+    expect(bar.y).toBe(box.y + box.h + HANDLE_ZONE_PT / 2);
+    for (const zone of handleZones(box)) expect(overlaps(bar, zone)).toBe(false);
+  });
+
+  it('sits 14 pt from the box in read-only, where no handle is drawn', () => {
+    registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection(), status: READ_ONLY_STATUS }));
+    const bar = barRect();
+    expect(bar.y + bar.h).toBe(BOX.y - GAP);
+  });
+
+  it('never covers a handle zone, wherever the box is', () => {
+    registerActions();
+    const fake = createFakeEngine({ selection: inkSelection() });
+    renderBar(fake);
+    const boxes: Rect[] = [
+      BOX,
+      { x: 100, y: 60, w: 200, h: 100 },
+      { x: 960, y: 400, w: 200, h: 60 },
+      { x: 24, y: 300, w: 30, h: 20 },
+      { x: 400, y: 186, w: 120, h: 80 },
+      { x: 200, y: 100, w: 500, h: 640 },
+      { x: 60, y: 30, w: 1060, h: 760 },
+      { x: 500, y: 700, w: 160, h: 60 },
+    ];
+    for (const box of boxes) {
+      act(() => {
+        fake.set('selection', inkSelection({ bounds: box }));
+      });
+      const bar = barRect();
+      expect(bar.x).toBeGreaterThanOrEqual(EDGE);
+      expect(bar.x + bar.w).toBeLessThanOrEqual(VIEWPORT.w - EDGE);
+      expect(bar.y).toBeGreaterThanOrEqual(EDGE);
+      for (const zone of handleZones(box)) {
+        expect(overlaps(bar, zone), `box ${JSON.stringify(box)}`).toBe(false);
+      }
+    }
+  });
+
+  it.each(['lasso', 'transform', 'shape'] as const)(
+    'fades out during a %s drag, closes its popups, and comes back at idle',
+    (phase) => {
+      registerActions();
+      const fake = createFakeEngine({ selection: inkSelection() });
+      renderBar(fake);
+      openMore();
+      act(() => {
+        fake.set('selection', inkSelection({ phase }));
+      });
+      expect(toolbar().className).toMatch(/faded/);
+      expect(screen.queryByRole('menu', { name: t('selection.more') })).toBeNull();
+      act(() => {
+        fake.set('selection', inkSelection({ phase: 'idle' }));
+      });
+      expect(toolbar().className).not.toMatch(/faded/);
+    },
+  );
+
+  it('follows the camera and the window size', () => {
+    registerActions();
+    const fake = createFakeEngine({
+      selection: inkSelection({ bounds: { x: 760, y: 300, w: 200, h: 100 } }),
+    });
+    renderBar(fake);
+    const before = barRect();
+    act(() => {
+      fake.scroll(0, 40);
+    });
+    expect(barRect().y).toBe(before.y + 40);
+    act(() => {
+      setViewport(820, 1180);
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(barRect().x + BAR_W).toBeLessThanOrEqual(820 - EDGE);
+  });
+});
+
+describe('SelectionActionBar enabled state and read-only (ruling 8)', () => {
+  it('re-reads enabled on every changed(): disabled controls stay visible and inert', () => {
+    const kit = registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    const controls: [string, string][] = [
+      ['edit.cut', t('selection.cut')],
+      ['edit.copy', t('selection.copy')],
+      ['edit.duplicate', t('selection.duplicate')],
+      ['selection.convertToText', t('selection.convertToText')],
+    ];
+    for (const [id, name] of controls) {
+      kit.setEnabled(id, false);
+      expect(barButton(name).getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(barButton(name));
+      expect(kit.run(id)).not.toHaveBeenCalled();
+      kit.setEnabled(id, true);
+      expect(barButton(name).getAttribute('aria-disabled')).toBeNull();
+      fireEvent.click(barButton(name));
+      expect(kit.run(id).mock.calls).toEqual([[TOOLBAR, undefined]]);
+    }
+  });
+
+  it('keeps a disabled Recolor closed', () => {
+    const kit = registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    kit.setEnabled('selection.recolor', false);
+    const recolor = barButton(t('selection.recolor'));
+    expect(recolor.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(recolor);
+    expect(queryPalette()).toBeNull();
+    expect(recolor.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('follows the status topic into read-only with no changed() call: every writing control is inert', () => {
+    const kit = registerActions();
+    const fake = createFakeEngine({ selection: inkSelection() });
+    renderBar(fake);
+    kit.setWritable(false);
+    act(() => {
+      fake.set('status', READ_ONLY_STATUS);
+    });
+    expect(barRect().y + BAR_H).toBe(BOX.y - GAP);
+    for (const name of [
+      t('selection.cut'),
+      t('selection.copy'),
+      t('selection.duplicate'),
+      t('selection.recolor'),
+      t('selection.convertToText'),
+    ]) {
+      expect(barButton(name).getAttribute('aria-disabled'), name).toBe('true');
+    }
+    openMore();
+    for (const name of [
+      t('selection.shareImage'),
+      t('selection.moveToPage'),
+      t('selection.moveHere'),
+      t('selection.rotateLeft'),
+      t('selection.rotateRight'),
+      t('selection.delete'),
+    ]) {
+      expect(menuitem(name), name).toHaveProperty('disabled', true);
+    }
+    for (const name of [t('toolOptions.width'), t('selection.size')]) {
+      for (const b of within(stepper(name)).getAllByRole('button')) {
+        expect(b.getAttribute('aria-disabled'), name).toBe('true');
+      }
+    }
+  });
+
+  it('disables Move in the page picker when selection.moveToPage turns off', () => {
+    const kit = registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    openMore();
+    fireEvent.click(menuitem(t('selection.moveToPage')));
+    kit.setEnabled('selection.moveToPage', false);
+    const dialog = screen.getByRole('dialog', { name: t('selection.moveToPageTitle') });
+    const move = within(dialog).getByRole('button', { name: t('selection.moveToPageConfirm') });
+    expect(move.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(move);
+    expect(kit.run('selection.moveToPage')).not.toHaveBeenCalled();
+  });
+});
+
+describe('SelectionActionBar More menu (rulings 13, 14 and 17)', () => {
+  it('scales by SIZE_STEP_PCT steps relative to the size when More opened', () => {
+    const kit = registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    openMore();
+    const size = stepper(t('selection.size'));
+    expect(within(size).getByText(t('selection.sizeValue', { value: 100 }))).toBeTruthy();
+    fireEvent.click(stepButton(size, 'up'));
+    fireEvent.click(stepButton(size, 'up'));
+    expect(kit.run('selection.scale').mock.calls).toEqual([
+      [MENU, { percent: near(110) }],
+      [MENU, { percent: near((120 / 110) * 100) }],
+    ]);
+    expect(within(size).getByText(t('selection.sizeValue', { value: 120 }))).toBeTruthy();
+  });
+
+  it('puts the Steppers in the menu’s control group under the ContextMenu default name (ruling 17)', () => {
+    registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    const menu = openMore();
+    const controls = screen.getByRole('group', { name: t('a11y.menuControls') });
+    expect(menu.contains(controls)).toBe(false);
+    expect(within(controls).getByRole('group', { name: t('toolOptions.width') })).toBeTruthy();
+    expect(within(controls).getByRole('group', { name: t('selection.size') })).toBeTruthy();
+  });
+
+  it('lists the rows in design order, the image rows titled by their owners', () => {
+    const kit = registerActions(BAR_ACTION_IDS, {
+      'image.bringForward': 'Forward one layer',
+      'image.sendBackward': 'Back one layer',
+    });
+    renderBar(createFakeEngine({ selection: imageSelection() }));
+    openMore();
+    expect(screen.getAllByRole('menuitem').map((b) => b.textContent)).toEqual([
+      t('selection.shareImage'),
+      t('selection.moveToPage'),
+      t('selection.moveHere'),
+      t('selection.rotateLeft'),
+      t('selection.rotateRight'),
+      t('selection.crop'),
+      'Forward one layer',
+      'Back one layer',
+      t('selection.delete'),
+    ]);
+    fireEvent.click(menuitem(t('selection.rotateLeft')));
+    expect(kit.run('selection.rotate90').mock.calls).toEqual([[MENU, { dir: 'left' }]]);
+  });
+
+  it('leaves out the image rows for ink and when their actions are not registered', () => {
+    registerActions(BAR_ACTION_IDS.filter((id) => id !== 'image.bringForward'));
+    const fake = createFakeEngine({ selection: inkSelection() });
+    renderBar(fake);
+    openMore();
+    const ink = screen.getAllByRole('menuitem').map((b) => b.textContent);
+    expect(ink).not.toContain(t('selection.crop'));
+    expect(ink).not.toContain('image.sendBackward');
+    act(() => {
+      fake.set('selection', imageSelection());
+    });
+    openMore();
+    const image = screen.getAllByRole('menuitem').map((b) => b.textContent);
+    expect(image).toContain('image.sendBackward');
+    expect(image).not.toContain('image.bringForward');
+  });
+
+  it('opens toward the side away from the writing hand', () => {
+    registerActions();
+    const right = renderBar(createFakeEngine({ selection: inkSelection() }), { hand: 'right' });
+    const anchor = (): HTMLElement => {
+      const menu = screen.getByRole('menu', { name: t('selection.more') });
+      const box = menu.closest<HTMLElement>('[id$="-more"]');
+      if (box === null) throw new Error('no More anchor');
+      return box;
+    };
+    openMore();
+    const barRight = barRect().x + BAR_W;
+    expect(parseFloat(anchor().style.left) + MENU_W).toBe(barRight);
+    right.unmount();
+    renderBar(createFakeEngine({ selection: inkSelection() }), { hand: 'left' });
+    openMore();
+    expect(parseFloat(anchor().style.left) + MENU_W).toBeGreaterThan(barRect().x + BAR_W);
+  });
+
+  it('moves the selection to the picked page, counted from the page topic', () => {
+    const kit = registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    openMore();
+    fireEvent.click(menuitem(t('selection.moveToPage')));
+    expect(screen.queryByRole('menu', { name: t('selection.more') })).toBeNull();
+    const dialog = screen.getByRole('dialog', { name: t('selection.moveToPageTitle') });
+    const pages = within(dialog).getByRole('group', { name: t('selection.page') });
+    expect(
+      within(pages).getByText(t('editor.pageIndicator', { current: 2, total: 3 })),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: t('selection.moveToPageConfirm') }));
+    expect(kit.run('selection.moveToPage').mock.calls).toEqual([[MENU, { pageId: 'p2' }]]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('caps the page Stepper at the page total and disables Move on the selection’s own page', () => {
+    const kit = registerActions();
+    renderBar(
+      createFakeEngine({
+        selection: inkSelection(),
+        page: { index: 0, total: 2, pageId: 'p1' },
+      }),
+    );
+    openMore();
+    fireEvent.click(menuitem(t('selection.moveToPage')));
+    const dialog = screen.getByRole('dialog', { name: t('selection.moveToPageTitle') });
+    const pages = within(dialog).getByRole('group', { name: t('selection.page') });
+    expect(
+      within(pages).getByText(t('editor.pageIndicator', { current: 2, total: 2 })),
+    ).toBeTruthy();
+    expect(stepButton(pages, 'up').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(stepButton(pages, 'down'));
+    const move = within(dialog).getByRole('button', { name: t('selection.moveToPageConfirm') });
+    expect(move.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(move);
+    expect(kit.run('selection.moveToPage')).not.toHaveBeenCalled();
+  });
+});
+
+describe('SelectionActionBar keyboard (D2.1)', () => {
+  it('roves with the arrow keys, Home and End, keeping one tab stop', () => {
+    registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    const buttons = within(toolbar()).getAllByRole('button');
+    const first = must(buttons[0]);
+    const last = must(buttons[buttons.length - 1]);
+    act(() => {
+      first.focus();
+    });
+    fireEvent.keyDown(focused(), { key: 'ArrowRight' });
+    expect(focused()).toBe(buttons[1]);
+    fireEvent.keyDown(focused(), { key: 'End' });
+    expect(focused()).toBe(last);
+    fireEvent.keyDown(focused(), { key: 'ArrowRight' });
+    expect(focused()).toBe(first);
+    fireEvent.keyDown(focused(), { key: 'ArrowLeft' });
+    expect(focused()).toBe(last);
+    expect(buttons.filter((b) => b.tabIndex === 0)).toEqual([last]);
+    fireEvent.keyDown(focused(), { key: 'Home' });
+    expect(focused()).toBe(first);
+    expect(buttons.filter((b) => b.tabIndex === 0)).toEqual([first]);
+  });
+
+  it('clears the selection on Escape', () => {
+    const kit = registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    const cut = barButton(t('selection.cut'));
+    act(() => {
+      cut.focus();
+    });
+    fireEvent.keyDown(cut, { key: 'Escape' });
+    expect(kit.run('selection.clear').mock.calls).toEqual([[KEYBOARD, undefined]]);
+  });
+
+  it('closes the recolour row on Escape and returns focus to Recolor without clearing', () => {
+    const kit = registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    const row = openPalette();
+    expect(row.contains(focused())).toBe(true);
+    fireEvent.keyDown(focused(), { key: 'Escape' });
+    expect(queryPalette()).toBeNull();
+    expect(focused()).toBe(barButton(t('selection.recolor')));
+    expect(kit.run('selection.clear')).not.toHaveBeenCalled();
+  });
+
+  it('shows the Move here prompt with Cancel, and Escape cancels', () => {
+    const kit = registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection({ phase: 'moveHere' }) }));
+    expect(within(toolbar()).getByText(t('selection.moveHerePrompt'))).toBeTruthy();
+    expect(toolbar().className).not.toMatch(/faded/);
+    const cancel = barButton(t('common.cancel'));
+    fireEvent.click(cancel);
+    expect(kit.run('selection.cancel').mock.calls).toEqual([[TOOLBAR, undefined]]);
+    fireEvent.keyDown(cancel, { key: 'Escape' });
+    expect(kit.run('selection.cancel').mock.calls[1]).toEqual([KEYBOARD, undefined]);
+    expect(kit.run('selection.clear')).not.toHaveBeenCalled();
+  });
+});

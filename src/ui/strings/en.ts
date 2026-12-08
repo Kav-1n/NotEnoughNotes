@@ -619,79 +619,77 @@ export const en = {
   // region B3
   // endregion B3
   // region B3s
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/design/screens/03-tool-options.md §3.2
   'selection.paste': 'Paste',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §16 (no design copy; V1 to confirm)
   'selection.selectAll': 'Select all',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §16 (no design copy; V1 to confirm)
   'selection.cancel': 'Cancel selection gesture',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §16 (no design copy; V1 to confirm)
   'selection.clear': 'Clear selection',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §16 (no design copy; V1 to confirm)
   'selection.select': 'Select',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §16 (no design copy; V1 to confirm)
   'selection.nudge': 'Nudge',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §13 (no design copy; V1 to confirm)
   'selection.moveHere': 'Move here',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §13 (no design copy; V1 to confirm)
   'selection.rotateLeft': 'Rotate left 90°',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §13 (no design copy; V1 to confirm)
   'selection.rotateRight': 'Rotate right 90°',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §13 (no design copy; V1 to confirm)
   'selection.size': 'Size',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §13 (the Size Stepper readout; no design copy; V1 to confirm)
+  'selection.sizeValue': '{value}%',
+  // src: docs/design/screens/03-tool-options.md §2.1 (the 1 pt, 2 pt and 4 pt quick widths)
+  'selection.widthValue': '{value} pt',
+  // src: docs/task-specs/B3s.md §11 (no design copy; V1 to confirm)
   'editor.contextMenu': 'Canvas menu',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §9 (no design copy; V1 to confirm)
   'selection.editShape': 'Edit shape',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §9 (no design copy; V1 to confirm)
   'selection.shapeEditFailed': "Couldn't edit that shape",
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.more': 'More selection actions',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.bringForward': 'Bring forward',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.sendBackward': 'Send backward',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.strokeWidth': 'Stroke width',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.page': 'Page',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.moveToPageTitle': 'Move to page',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.moveToPageConfirm': 'Move',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.convertToTextLabel': 'Convert to text',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/task-specs/B3s.md §9 (no design copy; V1 to confirm)
   'selection.nodeLabel': 'Shape point {index}',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.cleared': 'Selection cleared',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.barLabel': 'Selection actions',
-  // src: docs/task-specs/B3s.md §17 (landmark name for the floating bar; V1 to confirm)
+  // src: docs/task-specs/B3s.md §7 (no design copy; V1 to confirm)
+  'selection.more': 'More selection actions',
+  // src: docs/task-specs/B3s.md §7 (landmark name for the floating bar; no design copy; V1 to confirm)
   'selection.region': 'Selection',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.moveHerePrompt': 'Tap where the selection should go',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.pasteSkipped': 'Some items could not be pasted into this notebook',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.pasteFailed': "Couldn't paste",
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'selection.nothingToPaste': 'Nothing to paste',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/design/components.md §D2.1
+  'selection.barLabel': 'Selection actions',
+  // src: docs/design/screens/04-selection-objects.md §1.1 (item 5, `sparkles` + "Text")
+  'selection.convertToTextLabel': 'Text',
+  // src: docs/design/screens/04-selection-objects.md §1.1 (item 6, Move to page…)
+  'selection.moveToPageTitle': 'Move to page',
+  // src: docs/task-specs/B3s.md §8 (no design copy; V1 to confirm)
+  'selection.page': 'Page',
+  // src: docs/task-specs/B3s.md §8 (no design copy; V1 to confirm)
+  'selection.moveToPageConfirm': 'Move',
+  // src: docs/design/screens/04-selection-objects.md §1.1 (the degree badge)
   'selection.degrees': '{value}°',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/design/screens/04-selection-objects.md §5
+  'selection.cleared': 'Selection cleared',
+  // src: docs/task-specs/B3s.md §13 (no design copy; V1 to confirm)
+  'selection.moveHerePrompt': 'Tap where the selection should go',
+  // src: docs/task-specs/B3s.md §8 (no design copy; V1 to confirm)
+  'selection.pasteSkipped': 'Some items could not be pasted into this notebook',
+  // src: docs/notes/rulings-B3-B3s.md S5 (no design copy; V1 to confirm)
+  'selection.pasteFailed': "Couldn't paste",
+  // src: docs/notes/server-handoff/ruling-C1-clipboard.md rule 4 step 5 (no design copy; V1 to confirm)
+  'selection.nothingToPaste': 'Nothing to paste',
+  // src: docs/design/screens/03-tool-options.md §2.4
   'toolOptions.lassoTitle': 'Lasso',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
-  'toolOptions.lassoDescription': 'Draw around ink and objects to select them.',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/design/screens/03-tool-options.md §2.4
+  'toolOptions.lassoDescription': 'Draw around ink, text, or images to transform or convert',
+  // src: docs/design/screens/03-tool-options.md §2.4
   'toolOptions.lassoHandwriting': 'Handwriting',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/design/screens/03-tool-options.md §2.4
   'toolOptions.lassoTypedText': 'Typed text',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/design/screens/03-tool-options.md §2.4
   'toolOptions.lassoImages': 'Images',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/design/screens/03-tool-options.md §3.2
   'editor.insertTextBox': 'Insert text box',
-  // src: docs/task-specs/B3s.md §17 (no design copy yet; V1 to confirm)
+  // src: docs/design/screens/03-tool-options.md §3.2
   'editor.insertImage': 'Insert image',
   // src: docs/task-specs/reviews/B3s-fix.md ruling 7 (WCAG 2.5.7 vertex prompt; no design copy yet; V1 to confirm)
   'selection.vertexPrompt': 'Tap where the point should go',

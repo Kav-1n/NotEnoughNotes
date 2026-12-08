@@ -1,7 +1,6 @@
 import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
-import { canvasMenuAction } from './selection/CanvasContextMenu';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { registerSlotFill } from '@/app/slots';
 import type { AppServices } from '@/app/services';
@@ -23,7 +22,6 @@ export function installEditor(services: AppServices): () => void {
       Component: SelectionOverlay,
     }),
   );
-  cleanups.push(services.actions.register(canvasMenuAction));
   cleanups.push(
     registerSlotFill('editor.toolOptionsPanel', {
       id: 'b3s.lassoOptions',

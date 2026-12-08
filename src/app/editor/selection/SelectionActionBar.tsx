@@ -1,327 +1,417 @@
-/** The floating selection action bar (B3s item 7). Items render only when their action is registered. */
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
-import type { Engine } from '@/engine';
-import { engineRuntime } from '@/engine/core/engine';
-import type { IconName } from '@/ui/icons';
-import { PEN_PALETTE } from '@/ink';
-import { IconButton, Stepper } from '@/ui/primitives';
-import { ContextMenu, Popover, type ContextMenuGroup } from '@/ui/overlays';
-import { t } from '@/ui/strings';
-import { useServices } from '@/app/services/context';
+/**
+ * The floating selection action bar (B3s item 7; B3s-fix rulings 5 to 8, 13 to 15 and 17; 04-selection-objects §1.1;
+ * components.md D2.1): a Lavender Glass pill with Cut, Copy and Duplicate | Recolor and Convert to Text | More.
+ * - Recolor opens a one-row palette above or below the bar (`RecolorPalette`); More opens a menu with the Stroke width
+ *   and Size Steppers (`SelectionMoreMenu`); Move to page… opens a page picker (`MoveToPagePicker`).
+ * - A control shows only when its action is registered and is `aria-disabled` from the action's `enabled`, so in
+ *   read-only the writing controls stay visible but inert. The registry's version counter re-renders the bar on every
+ *   `changed()`.
+ * - Placement keeps the bar off every drawn handle's 44 × 44 hit zone (`placeSelectionBar`). While a lasso, transform
+ *   or shape drag runs, the bar fades out and lets pointers through.
+ * - Arrow keys rove between the controls; Escape clears the selection (or cancels Move here), and the engine returns
+ *   focus to the canvas.
+ *
+ * Named exception (ruling 6): this file and `TransformOverlay.tsx` import `engineRuntime` and read only
+ * `camera.toClient`, `camera.subscribe` and `pages.list()`, through the `RuntimeView` type.
+ */
 import {
-  BAR_HEIGHT_COMPACT,
-  BAR_HEIGHT,
-  placeSelectionBar,
-  type BarPlacement,
-} from './placeSelectionBar';
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type JSX,
+  type KeyboardEvent,
+} from 'react';
+import type { Engine } from '@/engine';
+import type { ActionContext } from '@/engine/actions/types';
+import { engineRuntime } from '@/engine/core/engine';
+import type { WidthClass } from '@/app/layout';
+import { useServices } from '@/app/services/context';
+import { SIZE_PX, SPACE_PX } from '@/design/tokens';
+import { Icon, type IconName } from '@/ui/icons';
+import { getOverlayStack, type WritingHand } from '@/ui/overlays';
+import { IconButton } from '@/ui/primitives';
+import { t } from '@/ui/strings';
+import { barFaded, nextRovingIndex, paletteFor, selectionKey, type BarSwatch } from './barModel';
+import {
+  actionEnabled,
+  clientRect,
+  useActionsVersion,
+  useDismissOnOutside,
+  useEngineSnapshot,
+  useMeasuredSize,
+  useVersion,
+  useWindowSize,
+  type RuntimeView,
+} from './hooks';
+import { MoveToPagePicker } from './MoveToPagePicker';
+import { BAR_MAX_WIDTH, placeSelectionBar, type BarRect } from './placeSelectionBar';
+import { RecolorPalette } from './RecolorPalette';
 import styles from './SelectionActionBar.module.css';
+import { moreMenuHasContent, SelectionMoreMenu } from './SelectionMoreMenu';
 
-interface BarItem {
+const TOOLBAR: ActionContext = { screen: 'editor', source: 'toolbar' };
+const MENU: ActionContext = { screen: 'editor', source: 'menu' };
+const KEYBOARD: ActionContext = { screen: 'editor', source: 'keyboard' };
+
+type Popup = 'palette' | 'more' | 'page' | null;
+
+interface ClipControl {
   readonly id: string;
   readonly icon: IconName;
   readonly label: string;
-  readonly args?: unknown;
-  readonly danger?: boolean;
+}
+
+export interface SelectionActionBarProps {
+  readonly engine: Engine;
+  readonly widthClass: WidthClass;
+  /** The writing hand: More and the page picker open toward the other side. */
+  readonly hand: WritingHand;
+}
+
+function cx(...names: (string | false | undefined)[]): string {
+  return names.filter(Boolean).join(' ');
 }
 
 export function SelectionActionBar({
   engine,
   widthClass,
-}: {
-  engine: Engine;
-  widthClass: string;
-}): JSX.Element | null {
-  const services = useServices();
-  const snap = useSyncExternalStore(
-    (cb) => engine.subscribe('selection', cb),
-    () => engine.getSnapshot('selection'),
-  );
-  const actionsVersion = useSyncExternalStore(
-    (cb) => services.actions.subscribe(cb),
-    () => services.actions.list().length,
-  );
-  const [place, setPlace] = useState<BarPlacement | null>(null);
-  const [paletteRaw, setPalette] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [pageOpen, setPageOpen] = useState(false);
-  const [pageNo, setPageNo] = useState(1);
-  const [width, setWidth] = useState(2);
-  const [size, setSize] = useState(100);
-  const palette = paletteRaw && !snap.empty;
-  const ref = useRef<HTMLDivElement>(null);
+  hand,
+}: SelectionActionBarProps): JSX.Element | null {
+  const { actions } = useServices();
+  const snap = useEngineSnapshot(engine, 'selection');
+  const status = useEngineSnapshot(engine, 'status');
+  const page = useEngineSnapshot(engine, 'page');
+  useActionsVersion(actions);
+  const runtime: RuntimeView | undefined = engineRuntime(engine);
+  useVersion(runtime?.camera);
+  const viewport = useWindowSize();
+  const baseId = useId();
+  const paletteId = `${baseId}-palette`;
+  const moreId = `${baseId}-more`;
+  const barRef = useRef<HTMLDivElement>(null);
+  const recolorRef = useRef<HTMLButtonElement>(null);
+  const paletteRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const focusInside = useRef(false);
   const compact = widthClass === 'compact';
-  const runtime = engineRuntime(engine);
+  const readOnly = status.readOnly;
+  const moveHere = snap.phase === 'moveHere';
+  const faded = barFaded(snap);
+  const key = selectionKey(snap);
 
-  useLayoutEffect(() => {
-    const update = (): void => {
-      const b = snap.bounds;
-      const cam = runtime?.camera;
-      if (snap.empty || b === null || snap.pageId === null || cam === undefined) {
-        setPlace(null);
-        return;
-      }
-      const a = cam.toClient(snap.pageId, { x: b.x, y: b.y });
-      const z = cam.toClient(snap.pageId, { x: b.x + b.w, y: b.y + b.h });
-      if (a === null || z === null) {
-        setPlace(null);
-        return;
-      }
-      const w = ref.current?.scrollWidth ?? 460;
-      setPlace(
-        placeSelectionBar(
-          {
-            x: Math.min(a.x, z.x),
-            y: Math.min(a.y, z.y),
-            w: Math.abs(z.x - a.x),
-            h: Math.abs(z.y - a.y),
-          },
-          { w: window.innerWidth, h: window.innerHeight },
-          compact,
-          w,
-        ),
-      );
-    };
-    update();
-    return runtime?.camera.subscribe(update);
-  }, [snap, runtime, compact, actionsVersion]);
+  const registered = (id: string): boolean => actions.get(id) !== undefined;
+  const enabled = (id: string, ctx: ActionContext = TOOLBAR): boolean =>
+    actionEnabled(actions, id, ctx);
+  const clip: ClipControl[] = (
+    [
+      { id: 'edit.cut', icon: 'scissors', label: t('selection.cut') },
+      { id: 'edit.copy', icon: 'copy', label: t('selection.copy') },
+      { id: 'edit.duplicate', icon: 'layers', label: t('selection.duplicate') },
+    ] satisfies ClipControl[]
+  ).filter((c) => registered(c.id));
+  const showRecolor = snap.hasInk && registered('selection.recolor');
+  const showConvert = snap.hasInk && registered('selection.convertToText');
+  const showMore = moreMenuHasContent(actions, snap);
+  const hasControls = clip.length > 0 || showRecolor || showConvert || showMore;
 
-  if (snap.empty || place === null) return null;
-  const run = (id: string, args?: unknown): void => {
-    void services.actions.invoke(id, { screen: 'editor', source: 'toolbar' }, args);
-  };
-  const enabledItem = (it: BarItem): boolean => {
-    const a = services.actions.get(it.id);
-    return a?.enabled({ screen: 'editor', source: 'toolbar' } as never) === true;
-  };
-  const all: BarItem[] = [
-    { id: 'edit.cut', icon: 'scissors', label: t('selection.cut') },
-    { id: 'edit.copy', icon: 'copy', label: t('selection.copy') },
-    { id: 'edit.duplicate', icon: 'layers', label: t('selection.duplicate') },
-    {
-      id: 'selection.rotate90',
-      icon: 'rotate-cw',
-      label: t('selection.rotateRight'),
-      args: { dir: 'right' },
+  const box =
+    runtime !== undefined && !snap.empty && snap.bounds !== null && snap.pageId !== null
+      ? clientRect(runtime.camera, snap.pageId, snap.bounds)
+      : null;
+  const visible = box !== null && (moveHere || hasControls);
+  const measured = useMeasuredSize(barRef, visible);
+
+  // Popups close when the selection, the fade, Move here or read-only changes (a render-time reset, not an effect).
+  const resetKey = `${key}|${String(faded)}|${String(moveHere)}|${String(readOnly)}`;
+  const [popup, setPopup] = useState<Popup>(null);
+  const [seenKey, setSeenKey] = useState(resetKey);
+  if (seenKey !== resetKey) {
+    setSeenKey(resetKey);
+    setPopup(null);
+  }
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const [applied, setApplied] = useState<{
+    readonly key: string;
+    readonly swatch: BarSwatch;
+  } | null>(null);
+
+  // When the bar goes away with focus inside it (Cut, Delete, a remote change), focus returns to the canvas.
+  useEffect(() => {
+    if (visible || !focusInside.current) return;
+    focusInside.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      document.querySelector<HTMLElement>('[data-nen-canvas]')?.focus();
+    }
+  }, [visible]);
+
+  useDismissOnOutside(
+    popup === 'palette' || popup === 'more',
+    [barRef, paletteRef, moreRef],
+    () => {
+      setPopup((p) => (p === 'palette' || p === 'more' ? null : p));
     },
-    { id: 'selection.convertToText', icon: 'file-text', label: t('selection.convertToText') },
-    { id: 'edit.delete', icon: 'trash', label: t('selection.delete'), danger: true },
-  ];
-  const items = all.filter(
-    (it) =>
-      services.actions.get(it.id) !== undefined &&
-      (it.id !== 'selection.convertToText' || snap.hasInk),
   );
-  const reg = (id: string): boolean => services.actions.get(id) !== undefined;
-  const imagesOnly =
-    snap.kinds.length > 0 && !snap.hasInk && snap.kinds.every((k) => k === 'image');
-  const row = (id: string, label: string, icon: IconName, args?: unknown, danger?: boolean) => ({
-    id: id + JSON.stringify(args ?? ''),
-    label,
-    icon,
-    danger,
-    disabled: !enabledItem({ id, icon, label }),
-    onSelect: () => {
-      run(id, args);
-    },
-  });
-  const groups: ContextMenuGroup[] = [
-    {
-      id: 'move',
-      items: [
-        ...(reg('selection.shareImage')
-          ? [row('selection.shareImage', t('selection.shareImage'), 'copy')]
-          : []),
-        {
-          id: 'moveToPage',
-          label: t('selection.moveToPage'),
-          icon: 'chevron-right',
-          onSelect: () => {
-            setPageOpen(true);
-          },
-        },
-        row('selection.moveHere', t('selection.moveHere'), 'chevron-right'),
-        row('selection.rotate90', t('selection.rotateLeft'), 'rotate-ccw', { dir: 'left' }),
-        row('selection.rotate90', t('selection.rotateRight'), 'rotate-cw', { dir: 'right' }),
-        ...(imagesOnly && reg('image.crop')
-          ? [row('image.crop', t('selection.crop'), 'crop')]
-          : []),
-        ...(imagesOnly && reg('image.bringForward')
-          ? [row('image.bringForward', t('selection.bringForward'), 'layers')]
-          : []),
-        ...(imagesOnly && reg('image.sendBackward')
-          ? [row('image.sendBackward', t('selection.sendBackward'), 'layers')]
-          : []),
-        row('edit.delete', t('selection.delete'), 'trash', undefined, true),
-      ],
-    },
-  ];
-  const resolvePage = (): string | undefined => {
-    return runtime?.pages.list()[pageNo - 1]?.id;
+
+  if (box === null || !visible) return null;
+
+  const place = placeSelectionBar(
+    box,
+    viewport,
+    compact,
+    measured !== null && measured.w > 0 ? measured.w : BAR_MAX_WIDTH,
+    { handles: !readOnly, height: measured?.h },
+  );
+  const barRect: BarRect = { x: place.left, y: place.top, w: place.width, h: place.height };
+  // More is the last control: its right edge is the bar's, less the bar's inline padding.
+  const pad = compact ? SPACE_PX['0.5'] : SPACE_PX['1'];
+  const moreAnchor: BarRect = {
+    x: barRect.x + barRect.w - pad - SIZE_PX.touchMin,
+    y: barRect.y,
+    w: SIZE_PX.touchMin + pad,
+    h: barRect.h,
   };
-  const canRecolor = snap.hasInk && services.actions.get('selection.recolor') !== undefined;
+
+  const run = (id: string, args?: unknown): void => {
+    if (!enabled(id)) return;
+    setPopup(null);
+    void actions.invoke(id, TOOLBAR, args);
+  };
+
+  const rovingKeys = moveHere
+    ? ['cancel']
+    : [
+        ...clip.map((c) => c.id),
+        ...(showRecolor ? ['recolor'] : []),
+        ...(showConvert ? ['convert'] : []),
+        ...(showMore ? ['more'] : []),
+      ];
+  const tabStop = focusKey !== null && rovingKeys.includes(focusKey) ? focusKey : rovingKeys[0];
+  const roving = (k: string): { 'data-roving': string; tabIndex: number } => ({
+    'data-roving': k,
+    tabIndex: k === tabStop ? 0 : -1,
+  });
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Escape') {
+      // An open popup takes Escape first (the overlay stack); a bare Escape clears the selection (D2.1).
+      if (event.defaultPrevented || getOverlayStack().length > 0) return;
+      event.preventDefault();
+      void actions.invoke(moveHere ? 'selection.cancel' : 'selection.clear', KEYBOARD);
+      return;
+    }
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-roving]'));
+    const index = items.findIndex((el) => el === document.activeElement);
+    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+    const next = nextRovingIndex(items.length, index, event.key, rtl);
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    items[next]?.focus();
+  };
+
+  const onToolbarFocus = (event: FocusEvent<HTMLDivElement>): void => {
+    const k = event.target instanceof HTMLElement ? event.target.dataset.roving : undefined;
+    if (k !== undefined && k !== focusKey) setFocusKey(k);
+  };
+
+  const palette = paletteFor(snap);
+  const pickedSwatch =
+    applied !== null && applied.key === key && palette.includes(applied.swatch)
+      ? applied.swatch
+      : null;
+  const recolorEnabled = enabled('selection.recolor');
+  const paletteOpen = popup === 'palette';
+  const moreOpen = popup === 'more';
+  const recolorLabel = t('selection.recolor');
+  const convertLabel = t('selection.convertToText');
+
+  const clipGroup = clip.map((c) => (
+    <IconButton
+      key={c.id}
+      icon={c.icon}
+      label={c.label}
+      aria-disabled={enabled(c.id) ? undefined : 'true'}
+      onClick={() => {
+        run(c.id);
+      }}
+      {...roving(c.id)}
+    />
+  ));
+  const inkGroup = [
+    showRecolor && (
+      <button
+        key="recolor"
+        ref={recolorRef}
+        type="button"
+        className={cx(styles.control, styles.recolor, paletteOpen && styles.open)}
+        aria-label={recolorLabel}
+        title={recolorLabel}
+        aria-expanded={paletteOpen}
+        aria-controls={paletteOpen ? paletteId : undefined}
+        aria-disabled={recolorEnabled ? undefined : 'true'}
+        onClick={() => {
+          if (!recolorEnabled) return;
+          setPopup((p) => (p === 'palette' ? null : 'palette'));
+        }}
+        {...roving('recolor')}
+      >
+        <span
+          className={cx(styles.swatchDot, pickedSwatch === null && styles.swatchRing)}
+          style={pickedSwatch === null ? undefined : { background: pickedSwatch.token }}
+          aria-hidden="true"
+        />
+      </button>
+    ),
+    showConvert && (
+      <button
+        key="convert"
+        type="button"
+        className={cx(styles.control, styles.convert)}
+        aria-label={convertLabel}
+        title={convertLabel}
+        aria-disabled={enabled('selection.convertToText') ? undefined : 'true'}
+        onClick={() => {
+          run('selection.convertToText');
+        }}
+        {...roving('convert')}
+      >
+        <Icon name="sparkles" size="sm" />
+        <span className={styles.convertLabel}>{t('selection.convertToTextLabel')}</span>
+      </button>
+    ),
+  ].filter((node): node is JSX.Element => node !== false);
+  const moreGroup = showMore ? (
+    <IconButton
+      icon="ellipsis"
+      label={t('selection.more')}
+      className={moreOpen ? styles.open : undefined}
+      aria-haspopup="menu"
+      aria-expanded={moreOpen}
+      aria-controls={moreOpen ? moreId : undefined}
+      onClick={() => {
+        setPopup((p) => (p === 'more' ? null : 'more'));
+      }}
+      {...roving('more')}
+    />
+  ) : null;
+  const divider = (k: string): JSX.Element => (
+    <span key={k} className={styles.divider} aria-hidden="true" />
+  );
+
+  const content = moveHere ? (
+    <>
+      <span className={styles.prompt}>{t('selection.moveHerePrompt')}</span>
+      <IconButton
+        icon="x"
+        label={t('common.cancel')}
+        onClick={() => {
+          void actions.invoke('selection.cancel', TOOLBAR);
+        }}
+        {...roving('cancel')}
+      />
+    </>
+  ) : (
+    <>
+      {clipGroup}
+      {clipGroup.length > 0 && inkGroup.length > 0 && divider('d1')}
+      {inkGroup}
+      {moreGroup !== null && clipGroup.length + inkGroup.length > 0 && divider('d2')}
+      {moreGroup}
+    </>
+  );
+
+  const ownPageNo =
+    popup === 'page' && runtime !== undefined
+      ? runtime.pages.list().findIndex((p) => p.id === snap.pageId) + 1
+      : 0;
+
   return (
-    <div role="region" aria-label={t('selection.region')} style={{ display: 'contents' }}>
+    <div
+      role="region"
+      aria-label={t('selection.region')}
+      className={styles.region}
+      onFocus={() => {
+        focusInside.current = true;
+      }}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (next instanceof Node && event.currentTarget.contains(next)) return;
+        if (next !== null) focusInside.current = false;
+      }}
+    >
       <div
-        ref={ref}
+        ref={barRef}
         role="toolbar"
         aria-label={t('selection.barLabel')}
-        className={styles.bar}
-        style={{
-          left: place.left,
-          top: place.top,
-          maxWidth: place.width || undefined,
-          height: compact ? BAR_HEIGHT_COMPACT : BAR_HEIGHT,
-        }}
-        onKeyDown={(e) => {
-          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-          const btns = [
-            ...(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []),
-          ];
-          const i = btns.indexOf(document.activeElement as HTMLButtonElement);
-          const next = btns[(i + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length];
-          next?.focus();
-          e.preventDefault();
-          e.stopPropagation();
-        }}
+        aria-orientation="horizontal"
+        className={cx(styles.bar, compact && styles.compact, faded && styles.faded)}
+        style={{ left: place.left, top: place.top }}
+        onKeyDown={onKeyDown}
+        onFocus={onToolbarFocus}
       >
-        {canRecolor && (
-          <IconButton
-            icon="palette"
-            label={t('selection.recolor')}
-            pressed={palette}
-            onClick={() => {
-              setPalette((v) => !v);
-            }}
-          />
-        )}
-        {palette && (
-          <div className={styles.swatches}>
-            {PEN_PALETTE.map((sw) => (
-              <button
-                key={sw.id}
-                type="button"
-                aria-label={t(`color.${sw.id}` as never)}
-                title={t(`color.${sw.id}` as never)}
-                style={{
-                  width: 44,
-                  height: 44,
-                  border: 'none',
-                  background: 'transparent',
-                  display: 'grid',
-                  placeItems: 'center',
-                }}
-                onClick={() => {
-                  run('selection.recolor', { color: sw.light });
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  style={{ width: 22, height: 22, borderRadius: '50%', background: sw.light }}
-                />
-              </button>
-            ))}
-          </div>
-        )}
-        {items.length > 0 && canRecolor && <span className={styles.divider} aria-hidden="true" />}
-        {items.map((it) => (
-          <IconButton
-            key={it.id + JSON.stringify(it.args ?? '')}
-            icon={it.icon}
-            label={it.label}
-            disabled={!enabledItem(it)}
-            className={it.danger === true ? styles.danger : undefined}
-            onClick={() => {
-              run(it.id, it.args);
-            }}
-          />
-        ))}
-        {snap.phase === 'moveHere' && (
-          <span role="status" className={styles.prompt}>
-            {t('selection.moveHerePrompt')}
-          </span>
-        )}
-        <IconButton
-          icon="ellipsis-vertical"
-          label={t('selection.more')}
-          pressed={moreOpen}
-          onClick={() => {
-            setMoreOpen((v) => !v);
+        {content}
+      </div>
+      {paletteOpen && (
+        <RecolorPalette
+          id={paletteId}
+          swatches={palette}
+          highlighter={snap.highlighterOnly}
+          selectedId={pickedSwatch?.id ?? null}
+          disabled={!recolorEnabled}
+          anchor={barRect}
+          viewport={viewport}
+          preferAbove={!place.below}
+          rootRef={paletteRef}
+          returnFocusRef={recolorRef}
+          onPick={(swatch) => {
+            void actions.invoke('selection.recolor', TOOLBAR, { color: swatch.value });
+            setApplied({ key, swatch });
+          }}
+          onClose={() => {
+            setPopup((p) => (p === 'palette' ? null : p));
           }}
         />
-        {moreOpen && (
-          <div
-            style={{
-              position: 'fixed',
-              left: place.left,
-              top: place.top + BAR_HEIGHT + 8,
-              zIndex: 6,
-            }}
-          >
-            <ContextMenu
-              open
-              onClose={() => {
-                setMoreOpen(false);
-              }}
-              label={t('selection.more')}
-              groups={groups}
-              bottomSlotLabel={t('selection.strokeWidth')}
-              bottomSlot={
-                <div>
-                  {snap.hasInk && reg('selection.reweight') && (
-                    <Stepper
-                      label={t('selection.strokeWidth')}
-                      value={width}
-                      min={1}
-                      max={4}
-                      step={1}
-                      onChange={(v) => {
-                        setWidth(v);
-                        run('selection.reweight', { width: v });
-                      }}
-                    />
-                  )}
-                  <Stepper
-                    label={t('selection.size')}
-                    value={size}
-                    min={90}
-                    max={110}
-                    step={10}
-                    displayValue={`${String(size)}%`}
-                    onChange={(v) => {
-                      run('selection.scale', { percent: v });
-                      setSize(100);
-                    }}
-                  />
-                </div>
-              }
-            />
-          </div>
-        )}
-        <Popover
-          open={pageOpen}
+      )}
+      {moreOpen && (
+        <SelectionMoreMenu
+          id={moreId}
+          snap={snap}
+          anchor={moreAnchor}
+          viewport={viewport}
+          preferAbove={!place.below}
+          hand={hand}
+          rootRef={moreRef}
           onClose={() => {
-            setPageOpen(false);
+            // Move to page… swaps More for the page picker in the same click: keep it.
+            setPopup((p) => (p === 'more' ? null : p));
           }}
-          title={t('selection.moveToPageTitle')}
-        >
-          <Stepper
-            label={t('selection.page')}
-            value={pageNo}
-            min={1}
-            max={Math.max(1, runtime?.pages.list().length ?? 1)}
-            onChange={setPageNo}
-          />
-          <IconButton
-            icon="chevron-right"
-            label={t('selection.moveToPageConfirm')}
-            onClick={() => {
-              const id = resolvePage();
-              if (id !== undefined) run('selection.moveToPage', { pageId: id });
-              setPageOpen(false);
-            }}
-          />
-        </Popover>
-      </div>
+          onMoveToPage={() => {
+            setPopup('page');
+          }}
+        />
+      )}
+      {popup === 'page' && (
+        <MoveToPagePicker
+          ownPageNo={ownPageNo}
+          total={page.total}
+          enabled={enabled('selection.moveToPage', MENU)}
+          anchor={barRect}
+          hand={hand}
+          compact={compact}
+          onMove={(pageNo) => {
+            const pageId = runtime?.pages.list()[pageNo - 1]?.id;
+            if (pageId !== undefined) {
+              void actions.invoke('selection.moveToPage', MENU, { pageId });
+            }
+          }}
+          onClose={() => {
+            setPopup((p) => (p === 'page' ? null : p));
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -2,7 +2,16 @@ import type { DeviceSettings } from '@/engine';
 import { clampConfig, PALM_CONFIG_NAMES } from '@/engine/input/config';
 import type { DeviceSettingsStore } from '@/app/services';
 
-const keys = ['oneFingerMode', 'hoverPreview', 'handedness', 'penSeen', 'edgeProtection'] as const;
+// `selection.lassoFilters` is here so the selection extension follows the lasso options panel
+// (B3s-fix ruling 11): the panel writes the device store and the engine reads it on `subscribe`.
+const keys = [
+  'oneFingerMode',
+  'hoverPreview',
+  'handedness',
+  'penSeen',
+  'edgeProtection',
+  'selection.lassoFilters',
+] as const;
 
 export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceSettings {
   return {
