@@ -91,7 +91,7 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 6. B3s: the engine half merges the app half and runs the final E2E and CI → re-check by gemini-4-carbon → merge.
    Then B8 (port 5890, after B3 and B3s) and B6 (port 5888, after B3, B3s and B5).
 7. B12 review → merge. B7 (port 5889, after B4 and B3s) and B10 (port 5891, after B3s and B4): specs ruled
-   2026-12-08; claude-opus-5-5 builds, gemini-4-neon reviews; B11w builds `registerPdfBackupExporter` (B7 R8).
+   2026-12-08; claude-opus-5-5 builds, gemini-4-neon reviews; B11w has `registerPdfBackupExporter` (B7 R8).
 8. G1 (gemini-4-neon, review claude-opus-5-5, port 5907): redraw the eight U1 glyphs to `iconography.md` §0; sheet
    to Kavin before merge.
 9. Wave 3b as dependencies land (B3x 5887, B13 5892, B11v 5894), then B3e → feature-complete.
