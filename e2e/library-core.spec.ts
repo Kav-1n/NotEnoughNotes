@@ -7,6 +7,7 @@ import {
   seedRealNotebook,
   trashEntry,
 } from './support/library.ts';
+import { shot } from './support/shot.ts';
 import { expect, test, waitForAppReady, type Page } from './support/test.ts';
 
 async function open(page: Page, hash = './#/'): Promise<void> {
@@ -518,7 +519,7 @@ test.describe('[SYNC-3] badges', () => {
 
   test('[SYNC-3] flipped bottom-row card menu and quarantine popover stay within 8 +/- 2 pt of trigger at 1180x820', async ({
     page,
-  }) => {
+  }, testInfo) => {
     const initialViewport = page.viewportSize() ?? { width: 1180, height: 820 };
     try {
       await page.setViewportSize({ width: 1180, height: 820 });
@@ -598,6 +599,7 @@ test.describe('[SYNC-3] badges', () => {
         name: /Part of "Card 08" couldn't sync cleanly/i,
       });
       await expect(quarDialog).toBeVisible();
+      await shot(page, testInfo, 'library-quarantine-1180-light');
       const quarBox = await quarDialog.boundingBox();
       expect(quarBox).not.toBeNull();
       if (chipBox && quarBox) {
