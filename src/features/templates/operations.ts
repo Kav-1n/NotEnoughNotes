@@ -12,7 +12,7 @@ import {
   type PageEntry,
 } from '@/model';
 import type { DocStore } from '@/storage';
-import { formatNumber, t, type StringKeyWithoutParams } from '@/ui/strings';
+import { formatNumber, t } from '@/ui/strings';
 // Catalogue guard 5 (P1): this lazy chunk shows editor strings, so it registers the editor catalogues itself.
 import '@/ui/strings/registerEditor';
 import { paperLabelKey, resolvePaperId } from './paper';
@@ -23,13 +23,13 @@ import {
   withTemplate,
   type TemplateSpec,
 } from './procedural';
-import { getActiveTemplatesRuntime } from './runtime';
+import { getActiveTemplatesRuntime, type TemplatesErrorKey } from './editorRuntime';
 import { getPageMarginGeometry, type PageSizePt } from './sizes';
 import type { TemplatesController } from './state';
 
 export interface PageOpsDeps {
   readonly docStore: DocStore;
-  readonly onNotifyError?: (key: StringKeyWithoutParams) => void;
+  readonly onNotifyError?: (key: TemplatesErrorKey) => void;
 }
 
 function currentMeta(ctx: EngineExtensionContext, pageId: string | null): HistoryMeta {

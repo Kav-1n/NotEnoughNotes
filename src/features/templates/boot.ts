@@ -8,12 +8,8 @@ import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import type { PaperTemplateId } from '@/ui/paper';
 import type { StringKeyWithoutParams } from '@/ui/strings';
-import {
-  clearActiveTemplatesRuntime,
-  setActiveTemplatesRuntime,
-  setThumbnailServiceFactory,
-  type TemplatesDeviceLike,
-} from './runtime';
+import type { CustomTemplateDeviceStore } from './custom';
+import { clearThumbnailRuntime, setThumbnailServiceFactory } from './runtime';
 
 export interface LibraryTemplateRegistration {
   readonly id: string;
@@ -39,7 +35,7 @@ export interface TemplatesBootDeps {
   readonly docStore: DocStore;
   readonly blobStore: BlobStore;
   readonly model: ModelContext;
-  readonly device: TemplatesDeviceLike;
+  readonly device: CustomTemplateDeviceStore;
   readonly scheduler: Scheduler;
   readonly clock: Clock;
   readonly ids: IdFactory;
@@ -52,80 +48,46 @@ export interface TemplatesBootDeps {
   readonly registerThumbnailProvider?: () => Unsubscribe;
 }
 
-const BOOT_PROCEDURAL_TEMPLATES: readonly LibraryTemplateRegistration[] = [
-  {
-    id: 'blank',
-    label: 'template.blank',
-    value: { kind: 'blank', spacing: 'college', showMargin: false, lineTint: 'default' },
-    preview: 'blank',
-  },
-  {
-    id: 'lined',
-    label: 'template.lined',
-    value: { kind: 'lined', spacing: 'college', showMargin: true, lineTint: 'default' },
-    preview: 'lined',
-  },
-  {
-    id: 'grid',
-    label: 'template.grid',
-    value: { kind: 'grid', spacing: 'college', showMargin: false, lineTint: 'default' },
-    preview: 'grid',
-  },
-  {
-    id: 'dot',
-    label: 'template.dot',
-    value: { kind: 'dot', spacing: 'college', showMargin: false, lineTint: 'default' },
-    preview: 'dot',
-  },
-  {
-    id: 'cornell',
-    label: 'template.cornell',
-    value: { kind: 'cornell', spacing: 'college', showMargin: false, lineTint: 'default' },
-    preview: 'cornell',
-  },
-  {
-    id: 'music',
-    label: 'template.music',
-    value: { kind: 'music', spacing: 'college', showMargin: false, lineTint: 'default' },
-    preview: 'lined',
-  },
-  {
-    id: 'isometric',
-    label: 'template.isometric',
-    value: { kind: 'isometric', spacing: 'college', showMargin: false, lineTint: 'default' },
-    preview: 'grid',
-  },
-  {
-    id: 'planner',
-    label: 'template.planner',
-    value: { kind: 'planner', spacing: 'college', showMargin: false, lineTint: 'default' },
-    preview: 'lined',
-  },
+const PROCEDURAL_ROWS: readonly (readonly [string, StringKeyWithoutParams, PaperTemplateId])[] = [
+  ['blank', 'template.blank', 'blank'],
+  ['lined', 'template.lined', 'lined'],
+  ['grid', 'template.grid', 'grid'],
+  ['dot', 'template.dot', 'dot'],
+  ['cornell', 'template.cornell', 'cornell'],
+  ['music', 'template.music', 'lined'],
+  ['isometric', 'template.isometric', 'grid'],
+  ['planner', 'template.planner', 'lined'],
 ];
 
-const BOOT_PAGE_SIZES: readonly LibraryPageSizeRegistration[] = [
-  { id: 'a4', label: 'pageSize.a4', value: { w: 595.28, h: 841.89 } },
-  { id: 'letter', label: 'pageSize.letter', value: { w: 612, h: 792 } },
-  { id: 'a5', label: 'pageSize.a5', value: { w: 419.53, h: 595.28 } },
-  { id: 'square', label: 'pageSize.square', value: { w: 612, h: 612 } },
-  { id: 'widescreen', label: 'pageSize.widescreen', value: { w: 960, h: 540 } },
+const SIZE_ROWS: readonly (readonly [string, StringKeyWithoutParams, number, number])[] = [
+  ['a4', 'pageSize.a4', 595.28, 841.89],
+  ['letter', 'pageSize.letter', 612, 792],
+  ['a5', 'pageSize.a5', 419.53, 595.28],
+  ['square', 'pageSize.square', 612, 612],
+  ['widescreen', 'pageSize.widescreen', 960, 540],
 ];
+
+const BOOT_PROCEDURAL_TEMPLATES: readonly LibraryTemplateRegistration[] = PROCEDURAL_ROWS.map(
+  ([id, label, preview]) => ({
+    id,
+    label,
+    value: { kind: id, spacing: 'college', showMargin: id === 'lined', lineTint: 'default' },
+    preview,
+  }),
+);
+
+const BOOT_PAGE_SIZES: readonly LibraryPageSizeRegistration[] = SIZE_ROWS.map(
+  ([id, label, w, h]) => ({ id, label, value: { w, h } }),
+);
 
 /**
- * Lightweight library-side boot entry for B4 (Ruling 7, ADR-0002).
+ * Lightweight library-side boot entry for B4 (Ruling 7 / B4-fix2 Ruling 2, ADR-0002).
  * Imports no editor-side templates modules (`index`, `thumbnails`, `procedural`, `custom`,
  * `background`, `extension`, `actions`, `state`) and defers creating the thumbnail service
  * until the first cover or editor thumbnail request.
  */
 export function bootTemplates(deps: TemplatesBootDeps): Unsubscribe {
   const cleanups: Unsubscribe[] = [];
-
-  setActiveTemplatesRuntime({
-    device: deps.device,
-    blobStore: deps.blobStore,
-    ids: deps.ids,
-    clock: deps.clock,
-  });
 
   // 1. Register blobPins provider for device-local custom templates (N5).
   cleanups.push(
@@ -139,22 +101,23 @@ export function bootTemplates(deps: TemplatesBootDeps): Unsubscribe {
     let unsubLib: Unsubscribe | null = null;
     const syncLib = (): void => {
       unsubLib?.();
-      const customRecords = deps.device.get('pages.customTemplates');
-      const custom: LibraryTemplateRegistration[] = customRecords.map((rec) => ({
-        id: `custom:${rec.id}`,
-        label: 'pages.tabCustom',
-        value: {
-          kind: 'custom',
-          customId: rec.id,
-          name: rec.name,
-          blob: rec.blob,
-          mime: rec.mime,
-          bytes: rec.bytes,
-          sourceKind: rec.sourceKind,
-          naturalSize: rec.naturalSize,
-        },
-        preview: 'blank',
-      }));
+      const custom: LibraryTemplateRegistration[] = deps.device
+        .get('pages.customTemplates')
+        .map((r) => ({
+          id: `custom:${r.id}`,
+          label: 'pages.tabCustom',
+          value: {
+            kind: 'custom',
+            customId: r.id,
+            name: r.name,
+            blob: r.blob,
+            mime: r.mime,
+            bytes: r.bytes,
+            sourceKind: r.sourceKind,
+            naturalSize: r.naturalSize,
+          },
+          preview: 'blank',
+        }));
       unsubLib =
         deps.registerLibraryTemplates?.({
           templates: [...BOOT_PROCEDURAL_TEMPLATES, ...custom],
@@ -192,13 +155,7 @@ export function bootTemplates(deps: TemplatesBootDeps): Unsubscribe {
   }
 
   cleanups.push(() => {
-    clearActiveTemplatesRuntime({
-      device: deps.device,
-      blobStore: deps.blobStore,
-      ids: deps.ids,
-      clock: deps.clock,
-      factory,
-    });
+    clearThumbnailRuntime({ factory });
   });
 
   return () => {

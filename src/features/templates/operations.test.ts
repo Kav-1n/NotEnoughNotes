@@ -901,7 +901,7 @@ describe('D5: custom template asset registered in nb.assets before PageEntry.tem
 describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, multi-duplicate order, split LWW margin', () => {
   it('P9: New page default writes nb.meta.defaults via setDefaults, leaves prefs.defaults untouched, and toast Undo restores previous defaults', async () => {
     const h = await setupHarness();
-    const { setActiveTemplatesRuntime } = await import('./runtime');
+    const { setActiveTemplatesRuntime } = await import('./editorRuntime');
     const undoState: { run: (() => void) | null } = { run: null };
     setActiveTemplatesRuntime({
       device: h.services.device,

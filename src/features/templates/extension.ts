@@ -8,7 +8,7 @@ import type {
 import type { Unsubscribe } from '@/lib/pure/geometry';
 import type { PageAccessor } from '@/model';
 import type { DocStore } from '@/storage';
-import type { StringKeyWithoutParams } from '@/ui/strings';
+import type { TemplatesErrorKey } from './editorRuntime';
 import { registerPageActions } from './actions';
 import { getActiveThumbnailService } from './runtime';
 import {
@@ -27,7 +27,7 @@ export interface TemplatesExtensionDevice {
 export interface TemplatesExtensionDeps {
   readonly docStore: DocStore;
   readonly device: TemplatesExtensionDevice;
-  readonly onNotifyError?: (key: StringKeyWithoutParams) => void;
+  readonly onNotifyError?: (key: TemplatesErrorKey) => void;
 }
 
 const extensionContexts = new WeakMap<Engine, EngineExtensionContext>();

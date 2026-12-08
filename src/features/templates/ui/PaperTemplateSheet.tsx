@@ -14,7 +14,7 @@ import {
   toCustomTemplateSpec,
   type CustomTemplateRecord,
 } from '../custom';
-import { getActiveTemplatesRuntime } from '../runtime';
+import { getActiveTemplatesRuntime } from '../editorRuntime';
 import { applyPaperAndTemplate, hasPageSizeOverflow, type ApplyScope } from '../operations';
 import { PAPER_IDS, PAPER_LABEL_KEYS, resolvePaperId } from '../paper';
 import {
