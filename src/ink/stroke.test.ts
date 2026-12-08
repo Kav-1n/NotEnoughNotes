@@ -127,6 +127,8 @@ describe('assertValidStroke', () => {
     ['a short colour', { ...good, style: { ...good.style, color: '#123456' } }, /color/],
     ['width 0', { ...good, style: { ...good.style, width: 0 } }, /width/],
     ['width NaN', { ...good, style: { ...good.style, width: NaN } }, /width/],
+    ['width 1e40 (Infinity as f32)', { ...good, style: { ...good.style, width: 1e40 } }, /width/],
+    ['width 1e-50 (0 as f32)', { ...good, style: { ...good.style, width: 1e-50 } }, /width/],
     ['stabiliser 101', { ...good, style: { ...good.style, stabiliser: 101 } }, /stabiliser/],
     ['stabiliser 2.5', { ...good, style: { ...good.style, stabiliser: 2.5 } }, /stabiliser/],
     ['nib 180', { ...good, style: { ...good.style, nibAngle: 180 } }, /nibAngle/],
