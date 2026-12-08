@@ -79,6 +79,8 @@ interface Entry {
   height: number;
   claim: TouchClaim | null;
   palm: boolean;
+  /** Was with the recogniser together with another finger: it stays a gesture finger until it lifts. */
+  multi: boolean;
   /** Event time of the lift, or `null` while down. */
   endT: number | null;
 }
@@ -153,8 +155,17 @@ export function createTouchTracker(options: TouchTrackerOptions): TouchTracker {
     for (const entry of entries.values()) {
       if (entry.endT !== null) continue;
       const info = byId.get(entry.id);
-      if (info !== undefined) entry.claim = claimOf(info, entry.palm, gestureTouches, oneFinger);
-      else if (entry.claim !== null) entry.endT = Math.max(entry.startT, now());
+      if (info === undefined) {
+        if (entry.claim !== null) entry.endT = Math.max(entry.startT, now());
+        continue;
+      }
+      // Once two fingers reach the recogniser together it never turns the last one into a scroll or a stroke: a
+      // multi-finger tap, hold or pan ends when a finger lifts (ADR-0006 §3). A touch the shield still holds back
+      // (`held`) does not count: it may yet turn out to be a palm.
+      if (gestureTouches > 1 && info.type === 'touch' && info.route === 'gesture')
+        entry.multi = true;
+      const touches = entry.multi ? Math.max(gestureTouches, 2) : gestureTouches;
+      entry.claim = claimOf(info, entry.palm, touches, oneFinger);
     }
   }
 
@@ -227,6 +238,7 @@ export function createTouchTracker(options: TouchTrackerOptions): TouchTracker {
         height: e.height,
         claim: null,
         palm: palms.has(e.pointerId),
+        multi: false,
         endT: null,
       };
       entries.set(e.pointerId, entry);

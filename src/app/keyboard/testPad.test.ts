@@ -377,10 +377,13 @@ describe('createTestPadSession on a real engine (GEST-3)', () => {
     expect(contact(51)?.claim).toBe('gesture');
     at(1_100);
     fire('pointerup', { id: 51, x: 400, y: 300 });
+    // The finger left behind is still part of the 2-finger sequence, not a lone scrolling finger.
+    await until(() => contact(51)?.ended === true);
+    expect(contact(52)).toMatchObject({ claim: 'gesture', ended: false });
     fire('pointerup', { id: 52, x: 480, y: 300 });
     await until(() => contact(51)?.ended === true && contact(52)?.ended === true);
     expect(contact(51)?.durationMs).toBe(100);
-    expect(contact(52)?.durationMs).toBe(80);
+    expect(contact(52)).toMatchObject({ claim: 'gesture', durationMs: 80 });
 
     slide(53, 2_000);
     await until(() => contact(53)?.claim === 'scroll');
