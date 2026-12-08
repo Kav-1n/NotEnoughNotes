@@ -22,6 +22,7 @@ import type { GestureSettings } from '@/model';
 import { type StringKeyWithoutParams, t } from '@/ui/strings';
 import type { OneFingerMode } from '../services/device';
 import { chordOf } from './keymap';
+import { PENCIL_ACTION_KEY } from './settingsRows';
 
 export type ShortcutCategoryId = 'tools' | 'presets' | 'text' | 'history' | 'zoom' | 'window';
 
@@ -291,17 +292,6 @@ export interface GestureSection {
   /** A note under the rows (the web Pencil note when double-tap and squeeze can't reach Safari). */
   readonly note?: string;
 }
-
-/** The label of each Pencil double-tap and squeeze action (overlay rows and `PencilActionRows`). */
-export const PENCIL_ACTION_KEY: Readonly<Record<PencilAction, StringKeyWithoutParams>> =
-  Object.freeze({
-    system: 'settings.pencilSystem',
-    eraserToggle: 'settings.pencilEraserToggle',
-    previousTool: 'settings.pencilPreviousTool',
-    colorPalette: 'settings.pencilColorPalette',
-    radialPalette: 'settings.radialPalette',
-    off: 'settings.optOff',
-  });
 
 function row(id: string, gesture: string, action: string | null): GestureRow {
   return { id, gesture, action: action ?? t('settings.optOff'), off: action === null };

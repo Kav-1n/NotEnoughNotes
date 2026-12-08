@@ -890,14 +890,6 @@ export const en = {
   // region B11v
   // endregion B11v
   // region B12
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (2/3-finger hold HUD "Undo ×3")
-  'editor.undoRepeatHud': 'Undo ×{count}',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (2/3-finger hold HUD)
-  'editor.redoRepeatHud': 'Redo ×{count}',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §5 (Space held); docs/design/mockups/shortcuts.html
-  'editor.panHold': 'Hold to pan page',
-  // src: no design copy; V1 (history label of a scribble erase, read as "Undid scribble erase")
-  'editor.scribbleEraseLabel': 'scribble erase',
   // src: docs/design/screens/11-settings.md §2.2
   'settings.oneFingerFootnote': 'Two fingers always scroll and zoom regardless of this setting.',
   // src: docs/design/screens/11-settings.md §2.2 (USB-C Pencil note)
@@ -1005,154 +997,10 @@ export const en = {
   'settings.chipLongPress1': 'Long-Press',
   // src: no design copy; V1 (docs/task-specs/B12.md J8 `palm` chip)
   'settings.chipPalm': 'Palm Ignored',
-  // src: no design copy; V1 (title of `view.toggleDiagnosticsHud`)
-  'hud.toggleTitle': 'Show or hide diagnostics HUD',
-  // src: no design copy; V1 (HUD heading)
-  'hud.title': 'Diagnostics',
-  // src: no design copy; V1 (B1b diagnostics `rafHz`)
-  'hud.frameRate': 'Frame rate',
-  // src: no design copy; V1 (B1b diagnostics `moves`)
-  'hud.moves': 'Pointer moves',
-  // src: no design copy; V1 (B1b diagnostics `coalescedPerMove`)
-  'hud.coalesced': 'Coalesced per move',
-  // src: no design copy; V1 (B1b diagnostics `predictedPerMove`)
-  'hud.predicted': 'Predicted per move',
-  // src: no design copy; V1 (B1b diagnostics `moveMsP95`, `moveMsMax`)
-  'hud.moveTime': 'Move time p95 / max',
-  // src: no design copy; V1 (B1b diagnostics `wetMsP95`)
-  'hud.wetTime': 'Wet ink p95',
-  // src: no design copy; V1 (B1b diagnostics `tileMB`)
-  'hud.tiles': 'Tile memory',
-  // src: no design copy; V1 (B1b diagnostics `pen`)
-  'hud.pen': 'Pen',
-  // src: no design copy; V1 (B1b diagnostics `pen` is null)
-  'hud.noPen': 'No pen input yet',
-  // src: no design copy; V1
-  'hud.hzValue': '{value} Hz',
-  // src: no design copy; V1
-  'hud.msPair': '{p95} / {max} ms',
-  // src: no design copy; V1
-  'hud.mbValue': '{value} MB',
-  // src: no design copy; V1 (pressure, altitude, azimuth and twist of the last pen sample)
-  'hud.penPose': 'pressure {pressure} · altitude {altitude}° · azimuth {azimuth}° · twist {twist}°',
-  // src: no design copy; V1 (contact size in points)
-  'hud.contactSize': '{w} × {h} pt',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §10 ("Show touch details": claim, size, timing, gesture)
-  'hud.touchDetails': 'Touch details',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §10; V1 wording
-  'hud.touchRow': '{type} {id} · {claim} · {size} · {duration} ms',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §10; V1 wording
-  'hud.lastGesture': 'Last gesture: {gesture}',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (classifications); V1 wording
-  'hud.claimPalm': 'palm',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2; V1 wording
-  'hud.claimPen': 'pen',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2; V1 wording
-  'hud.claimDraw': 'draw',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2; V1 wording
-  'hud.claimScroll': 'scroll',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2; V1 wording
-  'hud.claimNothing': 'ignored',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2; V1 wording
-  'hud.claimGesture': 'gesture',
-  // src: docs/design/mockups/shortcuts.html (tablist label)
-  'shortcuts.tabsLabel': 'Help category',
-  // src: docs/design/mockups/shortcuts.html (search field label)
-  'shortcuts.filterLabel': 'Filter keyboard shortcuts',
-  // src: docs/design/mockups/shortcuts.html (footer)
-  'shortcuts.typingNote': 'Single-letter keys pause automatically while typing.',
-  // src: no design copy; V1 (empty filter result)
-  'shortcuts.noMatches': 'No shortcuts match “{query}”',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descTools': 'Pen / Highlighter / Eraser',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descToolsMore': 'Lasso / Shapes / Text box',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descPreviousTool': 'Switch back to previous tool',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descRadial': 'Open radial palette',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descWidth': 'Decrease / Increase width',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descPresets': 'Favorite presets 1–9',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descTextFormat': 'Bold / Italic / Underline',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descUndoRedo': 'Undo / Redo',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descClipboard': 'Cut / Copy / Paste',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descDuplicateDelete': 'Duplicate / Delete',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descZoom': 'Zoom in / out / Fit width',
-  // src: docs/design/mockups/shortcuts.html; docs/PRD.md §6.3
-  'shortcuts.descPages': 'Previous / Next page',
-  // src: docs/design/screens/12-help-splash.md §1.1; docs/PRD.md §6.3
-  'shortcuts.descMatches': 'Next / Previous match',
-  // src: docs/design/screens/12-help-splash.md §1.1; docs/PRD.md §6.3
-  'shortcuts.descFocus': 'Focus mode',
-  // src: docs/design/screens/04-selection-objects.md (Arrow keys nudge selected objects 1 pt)
-  'shortcuts.descNudge': 'Nudge 1 pt',
-  // src: docs/design/screens/04-selection-objects.md (Shift + Arrow nudges 10 pt)
-  'shortcuts.descNudgeFar': 'Nudge 10 pt',
-  // src: docs/PRD.md §6.1
-  'shortcuts.catTouch': 'Touch',
-  // src: docs/PRD.md §6.2
-  'shortcuts.catPencil': 'Apple Pencil',
-  // src: docs/PRD.md §6.1
-  'shortcuts.touchTap2': '2-finger tap',
-  // src: docs/PRD.md §6.1
-  'shortcuts.touchTap3': '3-finger tap',
-  // src: docs/PRD.md §6.1
-  'shortcuts.touchHold': '2- or 3-finger hold',
-  // src: docs/PRD.md §6.1
-  'shortcuts.touchHoldAction': 'Repeat undo or redo',
-  // src: docs/PRD.md §6.1
-  'shortcuts.touchPinch': '2-finger pinch',
-  // src: docs/PRD.md §6.1
-  'shortcuts.touchPinchAction': 'Zoom (a fast pinch-in fits the width)',
-  // src: docs/PRD.md §6.1
-  'shortcuts.touchDrag2': '2-finger drag',
-  // src: docs/PRD.md §6.1
-  'shortcuts.touchDrag2Action': 'Scroll the page',
-  // src: docs/PRD.md §6.1
-  'shortcuts.touchDrag1': '1-finger drag',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (empty-canvas double-tap)
-  'shortcuts.touchDoubleTap1': 'Double-tap empty paper',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (fit width, or back to the previous zoom)
-  'shortcuts.touchDoubleTap1Action': 'Zoom in or fit width',
-  // src: docs/PRD.md §6.1 (P1, default Off)
-  'shortcuts.touchTap4': '4-finger tap',
-  // src: docs/PRD.md §6.2
-  'shortcuts.pencilScribble': 'Scribble over ink',
-  // src: docs/PRD.md §6.2
-  'shortcuts.pencilScribbleAction': 'Erase it',
-  // src: docs/PRD.md §6.2
-  'shortcuts.pencilHold': 'Draw and hold',
-  // src: docs/PRD.md §6.2
-  'shortcuts.pencilHoldAction': 'Snap to a shape or straight line',
-  // src: docs/PRD.md §6.2
-  'shortcuts.pencilHover': 'Hover (supported iPads)',
-  // src: docs/PRD.md §6.2
-  'shortcuts.pencilHoverAction': 'Preview the nib or eraser',
-  // src: docs/PRD.md §6.2
-  'shortcuts.pencilDoubleTap': 'Double-tap (Apple Pencil 2, Pro)',
-  // src: docs/PRD.md §6.2
-  'shortcuts.pencilSqueeze': 'Squeeze (Apple Pencil Pro)',
-  // src: docs/design/mockups/shortcuts.html (Space keycap)
-  'shortcuts.keySpace': 'Space',
-  // src: no design copy; V1 (PageUp keycap; docs/PRD.md §6.3 names the key)
-  'shortcuts.keyPageUp': 'Page Up',
-  // src: no design copy; V1 (PageDown keycap; docs/PRD.md §6.3 names the key)
-  'shortcuts.keyPageDown': 'Page Down',
   // src: docs/PRD.md §6.3 ("Find"; title of `find.open`)
   'shortcuts.actionFind': 'Find',
   // src: docs/PRD.md §6.3 ("Sidebar"; title of `view.sidebarToggle`); V1 wording
   'shortcuts.actionSidebar': 'Show or hide sidebar',
-  // src: docs/design/screens/11-settings.md §2.3 (Double option of the 2-finger tap)
-  'shortcuts.touchDoubleTap2': '2-finger double-tap',
-  // src: docs/design/screens/11-settings.md §2.3 (Double option of the 3-finger tap)
-  'shortcuts.touchDoubleTap3': '3-finger double-tap',
   // endregion B12
   // region B13
   // endregion B13

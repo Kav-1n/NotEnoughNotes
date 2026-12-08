@@ -4,13 +4,13 @@ import { DEFAULT_PENCIL_PREFS, type PencilPrefs } from '@/engine/gestures/prefs'
 import { DEFAULT_GESTURES, type GestureSettings } from '@/model';
 import { t } from '@/ui/strings';
 import { formatShortcut } from './format';
+import { PENCIL_ACTION_KEY } from './settingsRows';
 import {
   buildKeyboardSections,
   buildTouchPencilSections,
   categoryOf,
   FAMILY_ROWS,
   GROUP_CATEGORY,
-  PENCIL_ACTION_KEY,
   SHORTCUT_CATEGORIES,
   SHORTCUT_DESCRIPTORS,
   type TouchPencilInput,
