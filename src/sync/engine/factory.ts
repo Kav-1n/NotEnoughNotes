@@ -873,6 +873,12 @@ export function createSyncEngineInternal(
       offlineAttempts++;
       return backoffDelayMs(offlineAttempts - 1, deps.random);
     }
+    if (error instanceof NotFoundError) {
+      // A folder or file this cycle relied on is gone (a create 404s when its parent was deleted
+      // in Drive): rediscover the tree first next time, which reports `folderDeleted` if the root
+      // itself went away (§10).
+      ctx.needsDiscovery = true;
+    }
     failures++;
     failingSince ??= now;
     diagError('sync.cycleFailed', error, { failures });

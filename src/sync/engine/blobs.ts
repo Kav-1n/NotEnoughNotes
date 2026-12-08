@@ -15,6 +15,7 @@ import {
   DriveError,
   isAbort,
   NotFoundError,
+  ParentGoneError,
   RetryableError,
   StorageFullError,
 } from '../drive/errors';
@@ -410,8 +411,14 @@ async function uploadOne(
   ctx.step('blob:uploaded');
 }
 
+/** Failures that end the whole pass: retrying the next blob would only fail the same way. */
 function isGlobalFailure(error: unknown): boolean {
-  return isAbort(error) || error instanceof AuthError || error instanceof StorageFullError;
+  return (
+    isAbort(error) ||
+    error instanceof AuthError ||
+    error instanceof StorageFullError ||
+    error instanceof ParentGoneError
+  );
 }
 
 export interface UploadBlobsOptions {

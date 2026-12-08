@@ -71,6 +71,18 @@ export class NotFoundError extends DriveError {
   }
 }
 
+/**
+ * A `404` on a create (multipart, or the start of a resumable session): a parent folder no longer
+ * exists, so the folder tree must be rediscovered. Unlike a `404` on a chunk or a session query,
+ * it never means an expired upload session.
+ */
+export class ParentGoneError extends NotFoundError {
+  constructor(status: number | null, reason: string | null) {
+    super(status, reason);
+    this.name = 'ParentGoneError';
+  }
+}
+
 /** A create with a client-generated id that already exists. */
 export class ConflictError extends DriveError {
   constructor(status: number | null, reason: string | null) {

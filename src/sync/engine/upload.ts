@@ -6,7 +6,7 @@ import {
 } from '../config';
 import { backoffDelayMs, sleep } from '../drive/backoff';
 import type { CreateMeta, DriveFile } from '../drive/client';
-import { ConflictError, NotFoundError, RetryableError } from '../drive/errors';
+import { ConflictError, NotFoundError, ParentGoneError, RetryableError } from '../drive/errors';
 import type { Ctx, MemorySession } from './context';
 
 /**
@@ -61,6 +61,22 @@ export async function getOrNull(ctx: Ctx, fileId: string): Promise<DriveFile | n
   }
 }
 
+/**
+ * Runs a create. Its `404` means a parent folder is gone (deleted in Drive): the next cycle must
+ * rediscover the folder tree instead of retrying into a folder that no longer exists.
+ */
+export async function creating<T>(ctx: Ctx, create: () => Promise<T>): Promise<T> {
+  try {
+    return await create();
+  } catch (error) {
+    if (error instanceof NotFoundError && !(error instanceof ParentGoneError)) {
+      ctx.needsDiscovery = true;
+      throw new ParentGoneError(error.status, error.reason);
+    }
+    throw error;
+  }
+}
+
 function createMeta(fileId: string, spec: UploadSpec): CreateMeta {
   return {
     id: fileId,
@@ -92,9 +108,9 @@ async function uploadResumable(
     session = null;
   }
   if (session === null) {
-    const { value: uri } = await drive.createResumable(createMeta(fileId, spec), total, {
-      signal: ctx.signal,
-    });
+    const { value: uri } = await creating(ctx, () =>
+      drive.createResumable(createMeta(fileId, spec), total, { signal: ctx.signal }),
+    );
     session = { uri, offset: 0, startedAt: deps.clock.now() };
     ctx.alive();
     await callbacks.saveSession(fileId, session);
@@ -164,9 +180,11 @@ export async function uploadConfirmed(
       const file =
         spec.bytes.byteLength <= MULTIPART_MAX_BYTES
           ? (
-              await ctx.drive.createMultipart(createMeta(fileId, spec), spec.bytes, {
-                signal: ctx.signal,
-              })
+              await creating(ctx, () =>
+                ctx.drive.createMultipart(createMeta(fileId, spec), spec.bytes, {
+                  signal: ctx.signal,
+                }),
+              )
             ).value
           : await uploadResumable(ctx, fileId, spec, callbacks);
       if (file.sha256Checksum === spec.sha) {
@@ -184,6 +202,9 @@ export async function uploadConfirmed(
       if (error instanceof ConflictError) {
         doubt = true;
         continue;
+      }
+      if (error instanceof ParentGoneError) {
+        throw error;
       }
       if (error instanceof NotFoundError) {
         // An expired resumable session (404/410): forget it and check whether the file exists.
