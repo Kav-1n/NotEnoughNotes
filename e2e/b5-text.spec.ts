@@ -247,7 +247,8 @@ async function zoomToBound(
 ): Promise<number> {
   const view = page.locator('.viewport');
   let zoom = (await editorViewport(page))?.zoom ?? 1;
-  for (let i = 0; i < 40; i += 1) {
+  let still = 0;
+  for (let i = 0; i < 60; i += 1) {
     await view.evaluate(
       (el, p) => {
         interface Dom {
@@ -270,7 +271,9 @@ async function zoomToBound(
     );
     await page.waitForTimeout(150);
     const next = (await editorViewport(page))?.zoom ?? zoom;
-    if (next === zoom) break;
+    // A slow WebKit frame can leave the zoom unchanged once; only stop after three unchanged readings.
+    still = next === zoom ? still + 1 : 0;
+    if (still >= 3) break;
     zoom = next;
   }
   return zoom;
