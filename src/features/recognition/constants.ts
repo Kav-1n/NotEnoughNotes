@@ -50,8 +50,8 @@ export const SMALL_MARK_REACH = 1.25;
 /** Heights below this (page pt) count as this, so dots and dashes do not shrink the median to nothing. */
 export const MIN_STROKE_HEIGHT = 4;
 
-/** The rendered line: its height in pixels before the stretch to 384×384, and the white margin around the ink. */
-export const RASTER_LINE_HEIGHT = 96;
-export const RASTER_PADDING_RATIO = 0.2;
-/** The longest rendered side in pixels (a very long line is scaled down to fit). */
-export const RASTER_MAX_WIDTH = 2_048;
+/**
+ * The white margin around a line's ink before it is stretched to the model's square input, as a fraction of the ink
+ * height on every side (IAM line images, TrOCR's training data, are cropped close to the ink).
+ */
+export const RASTER_PADDING_RATIO = 0.1;
