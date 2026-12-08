@@ -73,9 +73,7 @@ export function createTemplatesExtensionFactory(
       if (next !== trackedReturnTarget) {
         trackedReturnTarget = next;
         returnTargetReached =
-          next !== null &&
-          next.targetPageId !== undefined &&
-          ctx.pages.currentId() === next.targetPageId;
+          next?.targetPageId !== undefined && ctx.pages.currentId() === next.targetPageId;
       }
     });
 

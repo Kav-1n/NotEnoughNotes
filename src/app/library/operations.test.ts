@@ -45,8 +45,10 @@ describe('createNotebook D5 custom template check (B4 ruling 5)', () => {
         const nb = notebookOf(doc, services.model);
         expect(nb.asset(sha256)).not.toBeNull();
         expect(nb.asset(sha256)?.kind).toBe('template');
-        expect((nb.meta()?.defaults.template as { blob?: string })?.blob).toBe(sha256);
-        expect((nb.pages.list()[0]?.template as { blob?: string })?.blob).toBe(sha256);
+        const defaultTpl = nb.meta()?.defaults.template as { blob?: string } | undefined;
+        const pageTpl = nb.pages.list()[0]?.template as { blob?: string } | undefined;
+        expect(defaultTpl?.blob).toBe(sha256);
+        expect(pageTpl?.blob).toBe(sha256);
       } finally {
         services.docStore.release(docId);
       }

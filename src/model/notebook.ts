@@ -765,10 +765,9 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
     ): NotebookDefaults {
       assertWritable(ctx, resolveDocId());
       const current = readDefaults();
-      const nextSize = patch.size !== undefined ? patch.size : current.size;
+      const nextSize = patch.size ?? current.size;
       if (
         typeof nextSize !== 'object' ||
-        nextSize === null ||
         typeof nextSize.w !== 'number' ||
         !Number.isFinite(nextSize.w) ||
         nextSize.w <= 0 ||
@@ -778,7 +777,7 @@ export function notebookOf(doc: Y.Doc, ctx: ModelContext): NotebookAccessor {
       ) {
         throw new RangeError('Notebook defaults.size must have finite positive w and h.');
       }
-      const nextPaper = patch.paper !== undefined ? patch.paper : current.paper;
+      const nextPaper = patch.paper ?? current.paper;
       if (typeof nextPaper !== 'string' || nextPaper.trim().length === 0) {
         throw new RangeError('Notebook defaults.paper must be a non-empty string.');
       }

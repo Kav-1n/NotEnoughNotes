@@ -168,8 +168,10 @@ export async function computeThumbContentKey(
     offset += chunk.byteLength;
   }
 
-  if (typeof globalThis.crypto?.subtle?.digest === 'function') {
-    const digest = await globalThis.crypto.subtle.digest('SHA-256', buffer);
+  const subtle = (globalThis as { readonly crypto?: { readonly subtle?: SubtleCrypto } }).crypto
+    ?.subtle;
+  if (typeof subtle?.digest === 'function') {
+    const digest = await subtle.digest('SHA-256', buffer);
     return digestToHex(new Uint8Array(digest));
   }
   return sha256Hex(buffer);
@@ -234,6 +236,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
   let worker: Worker | null = null;
   const workerJobs = new Map<string, PendingWorkerJob>();
   let destroyed = false;
+  const isDestroyed = (): boolean => destroyed;
 
   const notifyPage = (pageId: string): void => {
     const set = pageListeners.get(pageId);
@@ -502,7 +505,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         })
       : null;
 
-    let sawPending = false;
+    const pendingState = { seen: false };
     const trackedBg = rawBg
       ? {
           tone: rawBg.tone.bind(rawBg),
@@ -529,7 +532,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
             }
             const status = rawBg.render(drawCtx, drawPage, view);
             if (status === 'pending') {
-              sawPending = true;
+              pendingState.seen = true;
             }
             return status;
           },
@@ -544,7 +547,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         dpr: 1,
       });
 
-      if (sawPending) {
+      if (pendingState.seen) {
         return null;
       }
 
@@ -678,7 +681,6 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       const cachedDerived = await runInThumbLane(`thumbs.cache:${page.id}`, () =>
         readNewestDerived(page.id),
       );
-      const isDestroyed = (): boolean => destroyed;
       if (isDestroyed()) return;
 
       if (cachedDerived && !memoryCache.has(page.id)) {
@@ -764,7 +766,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         deps.docStore.release(pDocId);
       }
 
-      if (isDestroyed() || !rendered || !contentKey) return;
+      if (isDestroyed() || !rendered) return;
 
       const finalKey = contentKey;
       const finalRendered = rendered;
@@ -777,7 +779,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
           heightPx: finalRendered.heightPx,
           updatedAt: deps.clock.now(),
         });
-        if (destroyed) return;
+        if (isDestroyed()) return;
         putMemory({
           pageId: page.id,
           contentKey: finalKey,
@@ -792,7 +794,8 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       // Best-effort thumbnail pipeline; ignore transient or teardown store errors.
     } finally {
       inFlightPages.delete(page.id);
-      if (!destroyed && !scheduledWorkerRetry && pendingRerunPages.delete(page.id)) {
+      const canRerun = !destroyed && !scheduledWorkerRetry;
+      if (canRerun && pendingRerunPages.delete(page.id)) {
         const latest = latestPages.get(page.id) ?? page;
         void revalidatePage(latest);
       }
@@ -848,7 +851,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
         } finally {
           deps.docStore.release(nbDocId);
         }
-        if (firstPage && !destroyed) {
+        if (!isDestroyed()) {
           await revalidatePage(firstPage);
         }
       });

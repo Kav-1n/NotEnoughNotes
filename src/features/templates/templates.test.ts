@@ -489,7 +489,7 @@ describe('Ruling 6 (P22): custom template background waiting set, retry backoff,
       expect(bg.render(rec, pageB, tile)).toBe('done');
 
       // 3. Releasing pA keeps bitmap alive (pB still holds it); switching pB to lined closes bitmap!
-      bg.release?.('pA');
+      bg.release('pA');
       expect(closeCalls).toBe(0);
       bg.render(rec, { ...pageB, template: { kind: 'lined' } }, tile);
       expect(closeCalls).toBe(1);

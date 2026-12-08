@@ -908,13 +908,15 @@ describe('Ruling 4 (P9) & Nits 22-24: notebook defaults, surrogate-safe clamp, m
       await h.actions.invoke('page.insertAfter', { screen: 'editor', source: 'menu' });
       const created = h.nb.pages.list()[1];
       expect(created?.paper).toBe('ivory');
-      expect((created?.template as { kind?: string })?.kind).toBe('grid');
+      const createdTpl = created?.template as { kind?: string } | undefined;
+      expect(createdTpl?.kind).toBe('grid');
 
       // Toast Undo restores previous defaults
       expect(lastUndo).not.toBeNull();
       lastUndo?.();
       expect(h.nb.meta()?.defaults.paper).toBe('white');
-      expect((h.nb.meta()?.defaults.template as { kind?: string })?.kind).toBe('lined');
+      const restoredTpl = h.nb.meta()?.defaults.template as { kind?: string } | undefined;
+      expect(restoredTpl?.kind).toBe('lined');
     } finally {
       await h.cleanup();
     }

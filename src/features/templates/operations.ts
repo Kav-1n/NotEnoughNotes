@@ -126,12 +126,14 @@ function buildFallbackCloneInput(item: ItemRecord, newId: string): CreateItemInp
     };
   }
   if (item.kind === 'text' && 'autoWidth' in item) {
-    const rawContent = 'content' in item ? item.content : undefined;
+    type TextContent = NonNullable<Extract<CreateItemInput, { kind: 'text' }>['content']>;
+    const rawContent: unknown = 'content' in item ? item.content : undefined;
     if (rawContent !== undefined) {
-      if (typeof rawContent.clone !== 'function') {
+      const cloneable = rawContent as { readonly clone?: () => TextContent };
+      if (typeof cloneable.clone !== 'function') {
         throw new Error('Cannot clone text item content without ItemKind.prepareClone');
       }
-      const cloned = rawContent.clone();
+      const cloned: TextContent = cloneable.clone();
       return {
         id: newId,
         kind: 'text',

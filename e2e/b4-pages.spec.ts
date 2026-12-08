@@ -41,7 +41,11 @@ test('[PAGE-1][PAGE-2][HIST-1] PageIndicatorPill, 320 pt PageNavigator drawer, W
   const cardOrder = () =>
     drawer
       .locator('[data-page-id]')
-      .evaluateAll((els) => els.map((el) => el.getAttribute('data-page-id')));
+      .evaluateAll((els) =>
+        els.map((el) =>
+          (el as { getAttribute(name: string): string | null }).getAttribute('data-page-id'),
+        ),
+      );
 
   expect(await cardOrder()).toEqual([pageIds[0], pageIds[1], pageIds[2]]);
 
@@ -153,7 +157,8 @@ test('[PAGE-2] P3 & P4: 100-page virtualised navigator scroll, bounded URLs, and
   // Scroll through the 100-page grid and confirm bottom pages mount cleanly without broken images
   const scrollBody = drawer.locator('[role="list"]').locator('..');
   await scrollBody.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
+    const scroller = el as { scrollTop: number; scrollHeight: number };
+    scroller.scrollTop = scroller.scrollHeight;
   });
   await expect(drawer.getByRole('button', { name: /100 of 100/i })).toBeVisible();
   const mountedBottom = await drawer.locator('[data-page-id]').count();
@@ -221,7 +226,12 @@ test('[PAGE-1][PAGE-2] responsive geometry 320..1366 pt without setViewportSize,
       if (vp.name === 'landscape') {
         await setColorScheme(ctxPage, 'light');
         await ctxPage.evaluate(() => {
-          document.documentElement.style.fontSize = '200%';
+          const doc = (
+            globalThis as unknown as {
+              document: { documentElement: { style: { fontSize: string } } };
+            }
+          ).document;
+          doc.documentElement.style.fontSize = '200%';
         });
         await expectGeometryPass(ctxPage);
       }
