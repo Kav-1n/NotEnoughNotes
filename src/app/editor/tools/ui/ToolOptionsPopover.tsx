@@ -104,7 +104,7 @@ export function ToolOptionsPopover({
   const [managePresetsOpen, setManagePresetsOpen] = useState(false);
 
   const penType: PenToolId = snapshot.penType ?? 'ballpoint';
-  const activePenId = isPenToolId(toolId) ? toolId : penType;
+  const activePenId: PenToolId = penType;
   const penStyle = snapshot.styles[activePenId] ?? DEFAULT_PEN_STYLE;
   const hlStyle = snapshot.styles.highlighter ?? DEFAULT_PEN_STYLE;
   const eraser = snapshot.eraser ?? DEFAULT_ERASER_OPTIONS;

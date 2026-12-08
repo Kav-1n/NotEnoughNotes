@@ -23,12 +23,45 @@ interface EditorBridge {
 }
 
 async function readSnapDelayMs(page: Page): Promise<number> {
-  return page.evaluate(() => {
+  const val = await page.evaluate(() => {
     const nen = (globalThis as unknown as { __nen?: EditorBridge }).__nen;
     const g = nen?.services?.services.prefs.accessor.get('gestures') as
       { readonly 'snap.delayMs'?: number } | undefined;
-    return g?.['snap.delayMs'] ?? 450;
+    return g?.['snap.delayMs'];
   });
+  if (typeof val !== 'number') {
+    throw new Error(`Expected gestures['snap.delayMs'] to be a number, got ${String(val)}`);
+  }
+  return val;
+}
+
+async function hasInkNear(page: Page, x: number, y: number, halfSpan = 8): Promise<boolean> {
+  return page.evaluate(
+    ({ px, py, span }) => {
+      const nen = (globalThis as unknown as { __nen?: EditorBridge }).__nen;
+      const vp = (
+        globalThis as unknown as {
+          document: {
+            querySelector(
+              s: string,
+            ): { getBoundingClientRect(): { left: number; top: number } } | null;
+          };
+        }
+      ).document.querySelector('.viewport');
+      if (!nen?.editor || !vp) return false;
+      const r = vp.getBoundingClientRect();
+      const bg = nen.editor.probe(r.left + 40, r.top + 40).top?.rgba ?? [255, 255, 255, 255];
+      for (let dy = -span; dy <= span; dy += 2) {
+        for (let dx = -span; dx <= span; dx += 2) {
+          const c = nen.editor.probe(r.left + px + dx, r.top + py + dy).top?.rgba ?? bg;
+          const diff = Math.abs(c[0] - bg[0]) + Math.abs(c[1] - bg[1]) + Math.abs(c[2] - bg[2]);
+          if (diff > 30) return true;
+        }
+      }
+      return false;
+    },
+    { px: x, py: y, span: halfSpan },
+  );
 }
 
 function circlePoints(cx: number, cy: number, r: number, steps = 36): PenStrokePoint[] {
@@ -145,9 +178,12 @@ test('[SHP-1] draw-and-hold snaps line, triangle, rectangle, and ellipse; adjust
     { mode: 'synthetic' },
   );
   await expect.poll(() => strokeCount(page)).toBe(1);
-  // Undo 1 restores raw, undo 2 removes
+  // B3-fix2 ruling 5: verify adjusted rectangle actually expanded right by +40 px
+  await expect.poll(() => hasInkNear(page, rectLast.x + 38, rectLast.y, 10)).toBe(true);
+  // Undo 1 restores raw (no ink at +38 px), undo 2 removes
   await undoBtn.click();
   await expect.poll(() => strokeCount(page)).toBe(1);
+  await expect.poll(() => hasInkNear(page, rectLast.x + 38, rectLast.y, 6)).toBe(false);
   await undoBtn.click();
   await expect.poll(() => strokeCount(page)).toBe(0);
 
@@ -166,6 +202,8 @@ test('[SHP-1] draw-and-hold snaps line, triangle, rectangle, and ellipse; adjust
     { mode: 'synthetic' },
   );
   await expect.poll(() => strokeCount(page)).toBe(1);
+  // B3-fix2 ruling 5: verify adjusted ellipse actually expanded upward by -30 px
+  await expect.poll(() => hasInkNear(page, circleLast.x, circleLast.y - 28, 10)).toBe(true);
 
   // 4) Triangle draw-and-hold
   const tri = trianglePoints(240, 440, 50);
