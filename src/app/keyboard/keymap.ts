@@ -21,7 +21,9 @@
  * 7. Escape (which no action declares) walks `closeTopOverlay()` → `selection.cancel` → `text.stopEditing` →
  *    `selection.clear` → `view.focusToggle` (only while it is checked). A handled Escape is `preventDefault()`ed at
  *    every step, never `stopPropagation()`ed, so `OverlayHost` and B3s's selection bar see it and skip it; an
- *    Escape no step handles is left alone for them.
+ *    Escape no step handles is left alone for them. An Escape that an owner registered through
+ *    `Keymap.registerEscapeOwner` claims (B5's armed text-box handle) never reaches this handler: `createLazyKeymap`
+ *    leaves it to the focused element, unprevented.
  * 8. `⌘C`, `⌘X` and `⌘V` run their action (B3s's `edit.copy`, `edit.cut`, `edit.paste`) but never call
  *    `preventDefault`, so the native clipboard event follows and B3s dedupes the pair (C1 rule 7). They never run
  *    in editables, during IME composition or while an overlay is open, even from an action marked `inEditable`:

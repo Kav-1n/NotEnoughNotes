@@ -10,6 +10,11 @@
  * keys keep their browser defaults, because nothing can tell yet whether an action will take them, except a plain
  * Escape: the keymap would handle it through its chain, so it is `preventDefault()`ed and replayed, which keeps
  * `OverlayHost` and B3s's selection bar from acting on it as well. After a failed import Escape stays with them.
+ *
+ * Escape owners (`registerEscapeOwner`) come first, before and after the load: while one claims Escape, the entry
+ * leaves it to the focused element, unprevented, and never hands it to the handler. B5's armed text-box handle is
+ * one (`src/app/editor/hud/textHandleOwner.ts`): its handle, box and format bar disarm it on Escape, where the
+ * chain's `text.stopEditing` would end the edit.
  */
 import type { ActionContext } from '@/engine/actions';
 
@@ -31,6 +36,11 @@ export interface Keymap {
   readonly platform: KeymapPlatform;
   /** Chords declared by more than one live action, or claiming a reserved chord (empty until loaded). */
   conflicts(): readonly KeymapConflict[];
+  /**
+   * While `owns()` returns true, Escape belongs to the focused element, which handles it itself: the keymap neither
+   * walks its Escape chain nor calls `preventDefault()`. Returns the function that removes the owner.
+   */
+  registerEscapeOwner(owns: () => boolean): () => void;
   dispose(): void;
 }
 
@@ -112,7 +122,12 @@ export function detectKeymapPlatform(nav?: {
 
 /** A keymap without listeners (services built outside `compose()`, unit tests, Test Pad). */
 export function createInertKeymap(platform: KeymapPlatform = 'apple'): Keymap {
-  return { platform, conflicts: () => [], dispose: () => undefined };
+  return {
+    platform,
+    conflicts: () => [],
+    registerEscapeOwner: () => () => undefined,
+    dispose: () => undefined,
+  };
 }
 
 /**
@@ -143,6 +158,7 @@ export function createLazyKeymap<H extends KeyHandler>(
   let failed = false;
   let disposed = false;
   let cancelIdle: (() => void) | null = null;
+  const escapeOwners = new Set<() => boolean>();
 
   const whenLoaded = (): Promise<H | null> =>
     disposed
@@ -169,6 +185,10 @@ export function createLazyKeymap<H extends KeyHandler>(
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape') {
+      // The owner's element handles this Escape itself: no chain, no `preventDefault()`, no replay.
+      for (const owns of escapeOwners) if (owns()) return;
+    }
     const prevented = event.defaultPrevented;
     if (handler !== null) {
       handler.keydown(event, prevented);
@@ -218,6 +238,14 @@ export function createLazyKeymap<H extends KeyHandler>(
   return {
     platform,
     conflicts: () => handler?.conflicts() ?? [],
+    registerEscapeOwner(owns) {
+      // A wrapper per call, so registering the same function twice needs two releases.
+      const owner = (): boolean => owns();
+      escapeOwners.add(owner);
+      return () => {
+        escapeOwners.delete(owner);
+      };
+    },
     loadWhenIdle() {
       if (disposed || handler !== null || pending !== null || cancelIdle !== null) return;
       cancelIdle = (options.idle ?? whenIdle)(() => {

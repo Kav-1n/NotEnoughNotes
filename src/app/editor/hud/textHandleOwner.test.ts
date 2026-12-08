@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 /**
- * B5's armed text-box handle owns the next one-finger tap (B5-fix ruling 3, `textTapOwner.ts`). A real engine with
- * the editor's own registrations (`installEditor`: the ballpoint, B5's text boxes and B12's tap owner) runs on a
- * scratch notebook and is driven with DOM pointer events. B5's document listeners place the box on the tap's up;
- * the router, palm shield and recogniser must give that tap nothing else. No module mocks.
+ * B5's armed text-box handle owns the next one-finger tap and the next Escape (B5-fix ruling 3,
+ * `textHandleOwner.ts`). A real engine with the editor's own registrations (`installEditor`: the ballpoint, B5's text
+ * boxes and B12's owners) runs on a scratch notebook and is driven with DOM pointer and key events. B5's document
+ * listeners place the box on the tap's up; the router, palm shield and recogniser must give that tap nothing else.
+ * Escape goes through the app keymap as `compose()` builds it, whose chain must leave an armed handle to B5. No
+ * module mocks.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createKeyHandler } from '@/app/keyboard/keymap';
+import { createLazyKeymap, type KeymapPlatform } from '@/app/keyboard/lazyKeymap';
 import {
   createEngine,
   type ActionContext,
@@ -18,11 +22,12 @@ import { createScratchNotebook, type ScratchNotebook } from '@/engine/gestures/s
 import { loadTextEditor, textControllerOf, textStateOf } from '@/features/text';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
+import { closeTopOverlay } from '@/ui/overlays';
 import { t } from '@/ui/strings';
 import { createEngineDeviceSettings } from '../deviceSettingsAdapter';
 import { engineStrings } from '../engineStrings';
 import { installEditor } from '../installs';
-import { TEXT_TAP_OWNER_ID } from './textTapOwner';
+import { TEXT_ESCAPE_OWNER_ID, TEXT_TAP_OWNER_ID } from './textHandleOwner';
 
 /** A `Path2D` stand-in (jsdom has none): the renderer only traces outlines into it. */
 class FakePath2D {
@@ -230,11 +235,15 @@ async function boot(): Promise<Rig> {
 
 /** Arms B5's Move handle from the keyboard (Enter on the grip), as B5's own tests do. */
 function arm(): void {
-  const grip = document.querySelector('[data-handle="move"]');
-  if (grip === null) throw new Error('no move grip');
-  grip.dispatchEvent(
+  moveGrip().dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
   );
+}
+
+function moveGrip(): HTMLElement {
+  const grip = document.querySelector<HTMLElement>('[data-handle="move"]');
+  if (grip === null) throw new Error('no move grip');
+  return grip;
 }
 
 function armed(rig: Rig): string | null {
@@ -316,10 +325,10 @@ function tap(rig: Rig, start: number, holdMs: number): void {
 }
 
 describe('[GEST-1][TXT-1] an armed B5 handle owns the next one-finger tap (real engine, installEditor)', () => {
-  it('installEditor registers the tap owner beside B5', async () => {
+  it('installEditor registers the tap and Escape owners beside B5', async () => {
     await boot();
     expect(handle.services.extensions.ids()).toEqual(
-      expect.arrayContaining(['text', TEXT_TAP_OWNER_ID]),
+      expect.arrayContaining(['text', TEXT_TAP_OWNER_ID, TEXT_ESCAPE_OWNER_ID]),
     );
     expect(errors).not.toHaveBeenCalled();
   });
@@ -450,6 +459,112 @@ describe('[GEST-1][TXT-1] an armed B5 handle owns the next one-finger tap (real 
     await flush();
     expect(kinds(rig)).toContain('longPress1');
     expect(rig.contextMenu).toHaveBeenCalledTimes(1);
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The app keymap as `compose()` builds it (the entry's capture-phase window listeners and the matcher over the live
+ * actions, without the app actions), standing in for `services.keymap`: the test services' keymap hands the Escape
+ * owners `installEditor` registers on to it.
+ */
+async function appKeymap(): Promise<void> {
+  const keymap = createLazyKeymap({
+    target: window,
+    doc: document,
+    platform: 'apple',
+    idle: () => () => undefined,
+    load: () =>
+      Promise.resolve((platform: KeymapPlatform) =>
+        createKeyHandler({
+          doc: document,
+          actions: handle.services.actions,
+          closeTopOverlay,
+          screen: () => 'editor',
+          platform,
+          reportConflicts: false,
+        }),
+      ),
+  });
+  cleanups.push(() => {
+    keymap.dispose();
+  });
+  vi.spyOn(handle.services.keymap, 'registerEscapeOwner').mockImplementation((owns) =>
+    keymap.registerEscapeOwner(owns),
+  );
+  await keymap.whenLoaded();
+}
+
+/** Presses Escape on `target`; the keymap's window capture listener sees it first, as in the browser. */
+function escapeOn(target: Element | null): void {
+  if (target === null) throw new Error('no Escape target');
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+  );
+}
+
+function editingBox(rig: Rig): boolean {
+  return (textControllerOf(rig.engine)?.editing() ?? null) !== null;
+}
+
+function invokedIds(invoke: {
+  readonly mock: { readonly calls: readonly unknown[][] };
+}): unknown[] {
+  return invoke.mock.calls.map(([id]) => id);
+}
+
+describe('[GEST-4][TXT-1] an armed B5 handle owns Escape (real engine, installEditor, app keymap)', () => {
+  it('each engine registers one Escape owner that follows the armed handle, removed with the engine', async () => {
+    const release = vi.fn();
+    const register = vi
+      .spyOn(handle.services.keymap, 'registerEscapeOwner')
+      .mockImplementation(() => release);
+    const rig = await boot();
+    expect(register).toHaveBeenCalledTimes(1);
+    const owns = register.mock.calls[0]?.[0];
+    expect(owns?.()).toBe(false);
+    arm();
+    expect(owns?.()).toBe(true);
+    await settle(rig.engine.destroy());
+    engine = null;
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('Escape on the armed grip disarms it and keeps the edit; the next Escape walks the chain and ends it', async () => {
+    await appKeymap();
+    const rig = await boot();
+    const invoke = vi.spyOn(handle.services.actions, 'invoke');
+    const grip = moveGrip();
+    grip.focus();
+    arm();
+    expect(armed(rig)).toBe('move');
+    escapeOn(grip);
+    await flush();
+    expect(armed(rig)).toBeNull();
+    expect(editingBox(rig)).toBe(true);
+    expect(invokedIds(invoke)).not.toContain('text.stopEditing');
+
+    escapeOn(grip);
+    await flush();
+    expect(invokedIds(invoke)).toContain('text.stopEditing');
+    expect(editingBox(rig)).toBe(false);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('Escape in the box while the handle is armed disarms it through B5’s editor and keeps the box focused', async () => {
+    await appKeymap();
+    const rig = await boot();
+    const invoke = vi.spyOn(handle.services.actions, 'invoke');
+    arm();
+    expect(armed(rig)).toBe('move');
+    expect(textBoxFocused()).toBe(true);
+    escapeOn(document.activeElement);
+    await flush();
+    expect(armed(rig)).toBeNull();
+    expect(textBoxFocused()).toBe(true);
+    expect(editingBox(rig)).toBe(true);
+    expect(invokedIds(invoke)).not.toContain('text.stopEditing');
     expect(errors).not.toHaveBeenCalled();
   });
 });

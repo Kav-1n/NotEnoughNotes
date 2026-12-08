@@ -429,6 +429,58 @@ describe('createLazyKeymap', () => {
     expect(keymap.platform).toBe('other');
     expect(load).not.toHaveBeenCalled();
   });
+
+  it('leaves an Escape that a registered owner claims to the page, before and after the load, until removed', async () => {
+    const { win, log, load, keymap, resolveModule } = setup();
+    let claimed = true;
+    const owns = vi.fn(() => claimed);
+    const release = keymap.registerEscapeOwner(owns);
+
+    const early = key({ key: 'Escape' });
+    win.dispatch('keydown', early);
+    expect(early.defaultPrevented).toBe(false);
+    // Neither queued nor a reason to import: the owner's element has handled it by the time the handler could run.
+    expect(load).not.toHaveBeenCalled();
+    const loaded = keymap.whenLoaded();
+    resolveModule();
+    await loaded;
+    expect(log).toEqual(['install apple']);
+
+    const late = key({ key: 'Escape' });
+    win.dispatch('keydown', late);
+    expect(late.defaultPrevented).toBe(false);
+    expect(log).toEqual(['install apple']);
+    // The owner is asked about Escape only; every other key reaches the handler.
+    win.dispatch('keydown', key({ key: 'z', metaKey: true }));
+    expect(log).toEqual(['install apple', 'down ⌘z']);
+    expect(owns).toHaveBeenCalledTimes(2);
+
+    claimed = false;
+    win.dispatch('keydown', key({ key: 'Escape' }));
+    expect(log).toEqual(['install apple', 'down ⌘z', 'down Escape']);
+    claimed = true;
+    release();
+    win.dispatch('keydown', key({ key: 'Escape' }));
+    expect(log).toEqual(['install apple', 'down ⌘z', 'down Escape', 'down Escape']);
+  });
+
+  it('counts each registration of the same owner on its own, and any one claim is enough', () => {
+    const { win, keymap } = setup();
+    const owns = (): boolean => true;
+    const first = keymap.registerEscapeOwner(owns);
+    const second = keymap.registerEscapeOwner(owns);
+    const never = keymap.registerEscapeOwner(() => false);
+    first();
+    const claimed = key({ key: 'Escape' });
+    win.dispatch('keydown', claimed);
+    expect(claimed.defaultPrevented).toBe(false);
+    second();
+    // No owner claims it now: the entry prevents the plain Escape and queues it for the handler.
+    const unclaimed = key({ key: 'Escape' });
+    win.dispatch('keydown', unclaimed);
+    expect(unclaimed.defaultPrevented).toBe(true);
+    never();
+  });
 });
 
 describe('whenIdle', () => {
@@ -466,13 +518,17 @@ describe('whenIdle', () => {
 });
 
 describe('createInertKeymap', () => {
-  it('has a platform, no listeners and no conflicts', () => {
+  it('has a platform, no listeners, no conflicts and Escape owners that nothing consults', () => {
     const keymap = createInertKeymap();
     expect(keymap.platform).toBe('apple');
     expect(keymap.conflicts()).toEqual([]);
+    const owns = vi.fn(() => true);
+    const release = keymap.registerEscapeOwner(owns);
     expect(() => {
+      release();
       keymap.dispose();
     }).not.toThrow();
+    expect(owns).not.toHaveBeenCalled();
     expect(createInertKeymap('other').platform).toBe('other');
   });
 });
