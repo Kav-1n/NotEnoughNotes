@@ -1038,3 +1038,7 @@ and with the user's OK.
 - 2026-12-08 · coordinator (B5-fix ruling 2) · §6 step 4 · editor-only registrations (item kinds, tools,
   backgrounds, stroke filters, editor extensions) move from `compose.ts` to `installEditor` in the lazy editor chunk,
   so the Library's initial JS does not carry them; library-side consumers load the editor installs first.
+- 2026-12-08 · coordinator (B4-fix rulings 4, 7 and 8) · §6.2 · `NotebookAccessor.setDefaults(patch, origin?)`
+  merges, validates and writes `meta.defaults` as one LWW object (outside history). §6.7 · library-side code
+  imports a feature's `boot.ts` (ADR-0002 §2) or nothing. §6 step 4 · B4's compose block may sit after step 7 in
+  `// region B4` (it needs services built later; blob GC runs after it registers its pins).
