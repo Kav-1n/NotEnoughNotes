@@ -9,7 +9,6 @@ import {
   DEFAULT_PAGE_SIZE,
   notebookDocId,
   notebookOf,
-  ordersBetween,
   type LibraryAccessor,
   type ModelContext,
   type NotebookDefaults,
@@ -20,6 +19,7 @@ import type { BlobStore, DocStore } from '@/storage';
 import { PDF_ASSET_KIND, PDF_IMPORT_BATCH, PDF_MIME } from './constants';
 import { isPdfError, PdfError, toPdfError } from './errors';
 import type { PdfHostStore } from './hostStore';
+import { pageOrders } from './orders';
 import { preflightPdf, type Preflight } from './preflight';
 
 export interface IdleBlockerLike {
@@ -136,7 +136,7 @@ export async function writePdfNotebook(
       );
     }, 'local');
     const total = pre.pages.length;
-    const orders = ordersBetween(null, null, total);
+    const orders = pageOrders(null, null, total);
     await runInBatches(deps.scheduler, total, (start, end) => {
       doc.transact(() => {
         for (let index = start; index < end; index++) {

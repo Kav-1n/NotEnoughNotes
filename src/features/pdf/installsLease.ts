@@ -3,7 +3,8 @@
  * raster pool and the open pdf.js documents live in the installs, so letting them go the moment a render returns
  * `'pending'` would cancel the decode whose `invalidate` re-queues the page, and every cover would install the editor
  * again. The lease keeps the installs for `lingerMs` after its last release; a hold in that window reuses them.
- * Library-side and pure: the pdf boot entry re-exports it for compose.
+ * Library-side and pure: the pdf boot's `createInstallsLease` loads it through the lazy `lateBoot.ts` (`holdInstalls`,
+ * one lease per compose `load`).
  */
 
 /** How long the installs outlive the last thumbnail hold. */

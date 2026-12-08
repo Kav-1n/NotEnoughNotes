@@ -1,10 +1,11 @@
 /**
  * State of the PDF host (`b7.pdfHost`, an `'app.overlay'` fill): the password dialog, the import progress pill and the
- * import error pill. Lives in the lazy PDF chunks; the library entry only holds the `runtime.ts` latch that tells
- * `PdfHost` to load its UI the first time this store has something to show.
+ * import error pill. Lives in the lazy PDF chunks: the app's store loads the host UI and registers it through the
+ * boot's `registerHost` the first time it has something to show, so the library entry carries no host UI.
  */
 import type { PasswordRequest } from './passwords';
-import { activatePdfHost } from './runtime';
+import { pdfBindings, type PdfBindings } from './runtime';
+import type { PdfHostUi } from './ui/PdfHostUi';
 
 export interface PdfPasswordAsk {
   readonly id: number;
@@ -151,5 +152,36 @@ export function createPdfHostStore(
   };
 }
 
+let hostUi: Promise<typeof PdfHostUi> | null = null;
+let registeredWith: PdfBindings | null = null;
+
+/**
+ * Mounts the host UI: loads `ui/PdfHostUi` and registers it through the bound `registerHost` (compose's `b7.pdfHost`
+ * fill), once per binding. Without a registrar (unit tests, or after the boot's uninstall) nothing loads.
+ */
+function showPdfHost(): void {
+  const bindings = pdfBindings();
+  if (bindings.registerHost === undefined || registeredWith === bindings) return;
+  const loading = (hostUi ??= import('./ui/PdfHostUi').then((module) => module.PdfHostUi));
+  void loading.then(
+    (Host) => {
+      const current = pdfBindings();
+      if (current.registerHost === undefined || registeredWith === current) return;
+      registeredWith = current;
+      current.registerHost(Host);
+    },
+    (error: unknown) => {
+      if (hostUi === loading) hostUi = null;
+      console.warn('[b7.pdf] the PDF host UI did not load', error);
+    },
+  );
+}
+
 /** The app's single PDF host store (one host per app); its first notice mounts the host UI. */
-export const pdfHostStore: PdfHostStore = createPdfHostStore(undefined, activatePdfHost);
+export const pdfHostStore: PdfHostStore = createPdfHostStore(undefined, showPdfHost);
+
+/** Test helper: forgets the loaded host UI and its registration. */
+export function resetPdfHostForTests(): void {
+  hostUi = null;
+  registeredWith = null;
+}

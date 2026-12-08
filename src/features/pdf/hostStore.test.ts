@@ -1,25 +1,45 @@
 /**
  * The PDF host store (B7 items 1 to 3): one password dialog at a time in request order (cancel and abort resolve
  * `null`), the import progress pill throttled to one update a second (the last page always shows), the import error
- * pill, and the runtime latch that mounts the host UI the first time something shows.
+ * pill, and the app store's first notice, which loads the host UI and registers it through the boot's `registerHost`
+ * (ambiguity 71). Also the late bindings of `runtime.ts`.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createPdfHostStore, pdfHostStore, PROGRESS_THROTTLE_MS } from './hostStore';
 import {
-  activatePdfHost,
-  isPdfHostActive,
-  notifyPdfImported,
-  onPdfImported,
-  pdfjsConfig,
-  pdfRequestBlob,
-  resetPdfRuntimeForTests,
-  setPdfjsConfig,
-  setPdfRequestBlob,
-  subscribePdfHostActive,
-} from './runtime';
+  createPdfHostStore,
+  pdfHostStore,
+  PROGRESS_THROTTLE_MS,
+  resetPdfHostForTests,
+} from './hostStore';
+import { configurePdfjs } from './pdfjs';
+import { bindPdf, pdfBindings, resetPdfRuntimeForTests } from './runtime';
+
+/** The host UI chunk; reading its export counts a load, and `fail` makes the load reject. */
+const ui = vi.hoisted(() => ({
+  loads: 0,
+  fail: false,
+  PdfHostUi: (): null => null,
+}));
+
+vi.mock('./ui/PdfHostUi', () => ({
+  get PdfHostUi() {
+    ui.loads += 1;
+    if (ui.fail) throw new Error('the chunk did not load');
+    return ui.PdfHostUi;
+  },
+}));
+
+/** Lets the dynamic import and its `then` settle. */
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 afterEach(() => {
+  pdfHostStore.dismissError();
+  resetPdfHostForTests();
   resetPdfRuntimeForTests();
+  ui.loads = 0;
+  ui.fail = false;
 });
 
 describe('createPdfHostStore', () => {
@@ -126,40 +146,106 @@ describe('createPdfHostStore', () => {
   });
 });
 
-describe('the PDF runtime', () => {
-  it('activates the host once, the first time the app store shows something', () => {
-    const listener = vi.fn();
-    subscribePdfHostActive(listener);
-    expect(isPdfHostActive()).toBe(false);
-    pdfHostStore.showError('x.pdf');
-    pdfHostStore.dismissError();
-    activatePdfHost();
-    expect(isPdfHostActive()).toBe(true);
-    expect(listener).toHaveBeenCalledTimes(1);
+describe('the PDF bindings', () => {
+  it('binds the late values and releases only its own binding', () => {
+    expect(pdfBindings()).toEqual({});
+    const first = { assetBase: '/a/' };
+    const releaseFirst = bindPdf(first);
+    expect(pdfBindings()).toBe(first);
+
+    const second = { assetBase: '/b/', requestBlob: () => Promise.resolve(new Blob()) };
+    const releaseSecond = bindPdf(second);
+    releaseFirst();
+    expect(pdfBindings()).toBe(second);
+    releaseSecond();
+    releaseSecond();
+    expect(pdfBindings()).toEqual({});
+
+    bindPdf(first);
+    resetPdfRuntimeForTests();
+    expect(pdfBindings()).toEqual({});
   });
 
-  it('keeps late bindings until they are replaced or reset', () => {
-    setPdfjsConfig({ assetBase: '/a/' });
-    setPdfjsConfig({ createWorker: undefined });
-    expect(pdfjsConfig()).toEqual({ assetBase: '/a/', createWorker: undefined });
+  it('lets configurePdfjs set the worker factory and asset base on top of the other bindings', () => {
+    const requestBlob = (): Promise<Blob> => Promise.resolve(new Blob());
+    bindPdf({ requestBlob, assetBase: '/old/' });
+    configurePdfjs({ assetBase: '/pdfjs/' });
+    expect(pdfBindings()).toEqual({ requestBlob, assetBase: '/pdfjs/' });
+  });
+});
 
-    const request = vi.fn(() => Promise.resolve(new Blob()));
-    const release = setPdfRequestBlob(request);
-    expect(pdfRequestBlob()).toBe(request);
-    const other = vi.fn(() => Promise.resolve(new Blob()));
-    setPdfRequestBlob(other);
+describe('the app host store', () => {
+  it('loads and registers the host UI on its first notice, once per binding', async () => {
+    const registerHost = vi.fn();
+    bindPdf({ registerHost });
+    pdfHostStore.showError('a.pdf');
+    pdfHostStore.showError('b.pdf');
+    await vi.waitFor(() => {
+      expect(registerHost).toHaveBeenCalledTimes(1);
+    });
+    expect(registerHost).toHaveBeenCalledWith(ui.PdfHostUi);
+
+    pdfHostStore.dismissError();
+    pdfHostStore.startProgress(2).end();
+    await settle();
+    expect(registerHost).toHaveBeenCalledTimes(1);
+
+    // A new binding (compose ran again after a dispose dropped the fill) registers the loaded UI again.
+    const again = vi.fn();
+    bindPdf({ registerHost: again });
+    pdfHostStore.showError('c.pdf');
+    await vi.waitFor(() => {
+      expect(again).toHaveBeenCalledWith(ui.PdfHostUi);
+    });
+    expect(registerHost).toHaveBeenCalledTimes(1);
+    expect(ui.loads).toBe(1);
+  });
+
+  it('loads nothing without a registrar and registers nothing after the uninstall', async () => {
+    pdfHostStore.showError('a.pdf');
+    await settle();
+    expect(ui.loads).toBe(0);
+
+    const registerHost = vi.fn();
+    const release = bindPdf({ registerHost });
+    pdfHostStore.showError('b.pdf');
     release();
-    expect(pdfRequestBlob()).toBe(other);
+    await settle();
+    expect(ui.loads).toBe(1);
+    expect(registerHost).not.toHaveBeenCalled();
+  });
 
-    const imported: string[] = [];
-    const off = onPdfImported((notebookId, hash) => imported.push(`${notebookId}:${hash}`));
-    notifyPdfImported('nb', 'h');
-    off();
-    notifyPdfImported('nb', 'ignored');
-    expect(imported).toEqual(['nb:h']);
+  it('warns when the host UI does not load and tries again on the next notice', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const registerHost = vi.fn();
+    bindPdf({ registerHost });
+    ui.fail = true;
+    pdfHostStore.showError('a.pdf');
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith('[b7.pdf] the PDF host UI did not load', expect.any(Error));
+    });
+    expect(registerHost).not.toHaveBeenCalled();
 
-    resetPdfRuntimeForTests();
-    expect(pdfjsConfig()).toEqual({});
-    expect(pdfRequestBlob()).toBeUndefined();
+    ui.fail = false;
+    pdfHostStore.showError('b.pdf');
+    await vi.waitFor(() => {
+      expect(registerHost).toHaveBeenCalledWith(ui.PdfHostUi);
+    });
+    expect(ui.loads).toBe(2);
+  });
+
+  it('forgets the loaded UI and its registration on reset', async () => {
+    const registerHost = vi.fn();
+    bindPdf({ registerHost });
+    pdfHostStore.showError('a.pdf');
+    await vi.waitFor(() => {
+      expect(registerHost).toHaveBeenCalledTimes(1);
+    });
+    resetPdfHostForTests();
+    pdfHostStore.showError('b.pdf');
+    await vi.waitFor(() => {
+      expect(registerHost).toHaveBeenCalledTimes(2);
+    });
+    expect(ui.loads).toBe(2);
   });
 });

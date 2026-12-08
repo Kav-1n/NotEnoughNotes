@@ -20,10 +20,11 @@ import { createPdfDocs } from './docs';
 import { createPdfExtension, type OpenExport } from './extension';
 import { pdfHostStore } from './hostStore';
 import type { IdleBlockerLike } from './import';
+import { notifyPdfImported } from './importEvents';
 import { createPdfLinks } from './links';
 import { createPdfOutlineHub } from './outline';
 import { createRasterService } from './raster';
-import { notifyPdfImported, pdfRequestBlob } from './runtime';
+import { pdfBindings } from './runtime';
 import { createPdfTemplateImporter } from './templateImporter';
 import type * as UiModule from './ui';
 
@@ -43,7 +44,7 @@ export interface PdfEditorDeps {
 
 /** Installs the editor side; the returned uninstall is idempotent and releases every registration and cache. */
 export function installPdfEditor(deps: PdfEditorDeps): () => void {
-  const docs = createPdfDocs({ blobStore: deps.blobStore, requestBlob: pdfRequestBlob() });
+  const docs = createPdfDocs({ blobStore: deps.blobStore, requestBlob: pdfBindings().requestBlob });
   const raster = createRasterService({ scheduler: deps.scheduler, docs });
   const links = createPdfLinks({ docs });
   const outlines = createPdfOutlineHub(registerOutlineSource);

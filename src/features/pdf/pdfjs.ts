@@ -6,24 +6,25 @@ import type * as PdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { DOC_IDLE_GRACE_MS } from './constants';
 import { PdfError, toPdfError } from './errors';
-import { pdfjsConfig, setPdfjsConfig, type PdfjsConfig } from './runtime';
+import { bindPdf, pdfBindings, type PdfBindings } from './runtime';
 
 export type Pdfjs = typeof PdfjsLib;
-export type { PdfjsConfig };
+/** pdf.js's worker factory and asset base, as the PDF boot binds them (`runtime.ts`). */
+export type PdfjsConfig = Pick<PdfBindings, 'createPdfWorker' | 'assetBase'>;
 
 let pdfjsPromise: Promise<Pdfjs> | null = null;
 let workerPortSet = false;
 
-/** Sets the worker factory and asset base (the PDF boot does this at startup through `runtime.ts`). */
+/** Sets the worker factory and asset base on top of the current bindings (the PDF boot binds them at startup). */
 export function configurePdfjs(next: PdfjsConfig): void {
-  setPdfjsConfig(next);
+  bindPdf({ ...pdfBindings(), ...next });
 }
 
 function assetBase(): string {
-  return pdfjsConfig().assetBase ?? `${import.meta.env.BASE_URL}pdfjs/`;
+  return pdfBindings().assetBase ?? `${import.meta.env.BASE_URL}pdfjs/`;
 }
 
-/** Loads pdf.js once and installs the worker port from `createWorker()`. */
+/** Loads pdf.js once and installs the worker port from `createPdfWorker()`. */
 export function getPdfjs(): Promise<Pdfjs> {
   if (pdfjsPromise === null) {
     const loading = import('pdfjs-dist').then((lib: Pdfjs) => {
@@ -39,7 +40,7 @@ export function getPdfjs(): Promise<Pdfjs> {
 }
 
 function installWorker(lib: Pdfjs): void {
-  const create = pdfjsConfig().createWorker;
+  const create = pdfBindings().createPdfWorker;
   if (workerPortSet || create === undefined) return;
   lib.GlobalWorkerOptions.workerPort ??= create();
   workerPortSet = true;

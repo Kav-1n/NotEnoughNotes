@@ -1,7 +1,9 @@
 /**
- * B7 item 1 (ARCH §5 step 4, B4-fix ruling 7): the library entry carries only the `boot.ts` entries. Their static
- * import graph never reaches pdf.js, pdf-lib, fontkit, a feature `index.ts`, editor code or the rest of B7, which loads
- * by literal `import()`; compose's region B7 imports nothing but the boots; only `src/app/**` imports the boots.
+ * B7 item 1 (ARCH §5 step 4, B4-fix ruling 7, ambiguity 71): the library entry carries only the `boot.ts` entries and
+ * their late-bound runtimes. Their static import graph reaches no package, no other B7 module, no feature `index.ts`
+ * and no editor code: the rest of B7 (the lazy boot halves, the hosts, pdf.js, pdf-lib, fontkit) loads by literal
+ * `import()`. Compose's region B7 imports nothing but the boots and registers each host's fill on first use; only
+ * `src/app/**` imports the boots.
  */
 import { describe, expect, it } from 'vitest';
 import { getNodeFs, getNodePath } from '@/test/nodeFs';
@@ -12,17 +14,19 @@ const ROOT = path.resolve('.');
 
 const HEAVY_PACKAGES = /^(?:pdfjs-dist|@cantoo\/pdf-lib|@pdf-lib\/fontkit)(?:\/|$)/;
 
-/** The B7 modules the boots may reach statically: the boots, their latches and the two hosts' lazy shells. */
+/** The B7 modules the boots may reach statically: the two boots and their late-bound runtimes. */
 const BOOT_SIDE = new Set([
   'src/features/pdf/boot.ts',
-  'src/features/pdf/constants.ts',
-  'src/features/pdf/installsLease.ts',
   'src/features/pdf/runtime.ts',
-  'src/features/pdf/ui/PdfHost.tsx',
   'src/features/export/boot.ts',
   'src/features/export/runtime.ts',
-  'src/features/export/ui/ExportHost.tsx',
 ]);
+
+/** Each boot's lazy half, loaded by literal `import()` on first use (ambiguity 71). */
+const LAZY_HALVES = [
+  { boot: 'src/features/pdf/boot.ts', half: 'src/features/pdf/lateBoot.ts', spec: './lateBoot' },
+  { boot: 'src/features/export/boot.ts', half: 'src/features/export/host.ts', spec: './host' },
+] as const;
 
 function read(rel: string): string {
   return fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -132,12 +136,25 @@ describe('B7 boot entries', () => {
   const graph = staticGraph(['src/features/pdf/boot.ts', 'src/features/export/boot.ts']);
 
   it('follow relative and @/ imports through the app (the scan is not vacuous)', () => {
-    expect(graph.packages.has('react')).toBe(true);
-    expect([...graph.files].some((file) => file.startsWith('src/ui/strings/'))).toBe(true);
+    const host = staticGraph(['src/features/pdf/ui/PdfHostUi.tsx']);
+    expect(host.packages.has('react')).toBe(true);
+    expect([...host.files].some((file) => file.startsWith('src/ui/strings/'))).toBe(true);
+  });
+
+  it('reach exactly the boots and their runtimes, and no package', () => {
+    expect([...graph.files].sort()).toEqual([...BOOT_SIDE].sort());
+    expect([...graph.packages.keys()]).toEqual([]);
   });
 
   it('never statically reach pdf.js, pdf-lib or fontkit', () => {
     const heavy = [...graph.packages].filter(([spec]) => HEAVY_PACKAGES.test(spec));
+    expect(heavy).toEqual([]);
+  });
+
+  it('load lazy halves that never statically reach pdf.js, pdf-lib or fontkit either', () => {
+    for (const { boot, spec } of LAZY_HALVES) expect(read(boot)).toContain(`import('${spec}')`);
+    const late = staticGraph(LAZY_HALVES.map(({ half }) => half));
+    const heavy = [...late.packages].filter(([spec]) => HEAVY_PACKAGES.test(spec));
     expect(heavy).toEqual([]);
   });
 
@@ -200,5 +217,15 @@ describe('compose region B7', () => {
     expect(dynamic).toEqual(['@/app/editor/installs']);
     const workers = [...region.matchAll(/new URL\(\s*'([^']+)'/g)].map((m) => m[1]);
     expect(workers.sort()).toEqual(['../workers/export.ts', 'pdfjs-dist/build/pdf.worker.min.mjs']);
+  });
+
+  it('registers each host as an app.overlay fill only through its boot’s registerHost, with a cleanup', () => {
+    expect(region.match(/registerSlotFill\(/g)).toHaveLength(2);
+    const fills = [
+      ...region.matchAll(
+        /registerHost: \(Component\) => \{\s*cleanups\.push\(registerSlotFill\('app\.overlay', \{ id: '([^']+)', Component \}\)\);\s*\}/g,
+      ),
+    ].map((m) => m[1]);
+    expect(fills).toEqual(['b7.pdfHost', 'b7.exportHost']);
   });
 });

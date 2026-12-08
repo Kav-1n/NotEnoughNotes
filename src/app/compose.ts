@@ -38,13 +38,8 @@ import { bindThemeToDocument, themeStore } from './theme';
 import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
-import {
-  createInstallsLease,
-  importPdfNotebooks,
-  installPdfBoot,
-  PdfHost,
-} from '@/features/pdf/boot'; // B7
-import { ExportHost, exportLibraryNotebooks, installExportBoot } from '@/features/export/boot'; // B7
+import { createInstallsLease, importPdfNotebooks, installPdfBoot } from '@/features/pdf/boot'; // B7
+import { exportLibraryNotebooks, installExportBoot } from '@/features/export/boot'; // B7
 import { registerLibraryExportAction, registerLibraryImportAction } from './library/extensions'; // B7
 import { registerSlotFill } from './slots'; // B7
 
@@ -130,7 +125,8 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // endregion B6
   // region B7
   // PDF import, text job and host (items 1, 2, 5) and the export sheet, worker and host (items 9 to 11). `services`
-  // exists from step 7: the late closures throw a ReferenceError until then, and both boots wait for it.
+  // exists from step 7: the late closures throw a ReferenceError until then, and both boots wait for it. Each host
+  // registers its 'app.overlay' fill on first use, so the library entry carries no host UI.
   const loadEditorInstalls = async (): Promise<() => void> => {
     const { installEditor } = await import('@/app/editor/installs');
     return installEditor(services);
@@ -145,12 +141,18 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         }),
       idle,
       services: () => services,
+      registerHost: (Component) => {
+        cleanups.push(registerSlotFill('app.overlay', { id: 'b7.pdfHost', Component }));
+      },
     }),
     installExportBoot({
       createWorker: () =>
         new Worker(new URL('../workers/export.ts', import.meta.url), { type: 'module' }),
       services: () => services,
       loadEditorInstalls,
+      registerHost: (Component) => {
+        cleanups.push(registerSlotFill('app.overlay', { id: 'b7.exportHost', Component }));
+      },
     }),
     registerLibraryImportAction('pdf', async ({ services: current, router, folderId }) => {
       await importPdfNotebooks(current, {
@@ -163,8 +165,6 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     registerLibraryExportAction((_context, notebookIds) => {
       exportLibraryNotebooks(notebookIds);
     }),
-    registerSlotFill('app.overlay', { id: 'b7.pdfHost', Component: PdfHost }),
-    registerSlotFill('app.overlay', { id: 'b7.exportHost', Component: ExportHost }),
   );
   // endregion B7
   // region B8

@@ -17,13 +17,8 @@ import {
   resetBackupStoreForTests,
   startBackupRun,
 } from '../backupStore';
-import {
-  exportRequest,
-  openExport,
-  resetExportRuntimeForTests,
-  setExportDeps,
-  type ExportRuntimeDeps,
-} from '../runtime';
+import { exportRequest, openExportRequest, resetExportHostForTests } from '../host';
+import { resetExportRuntimeForTests, setExportDeps, type ExportRuntimeDeps } from '../runtime';
 import { ExportHostUi } from './ExportHostUi';
 import type { ExportSheetProps } from './ExportSheet';
 
@@ -93,7 +88,7 @@ function depsWith(loadEditorInstalls: () => Promise<() => void>): ExportRuntimeD
 
 function openFor(notebookId: string): void {
   act(() => {
-    openExport({
+    openExportRequest({
       notebookIds: [notebookId],
       pageIds: null,
       currentPageId: null,
@@ -115,6 +110,7 @@ function pill(): HTMLElement {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  resetExportHostForTests();
   resetExportRuntimeForTests();
   resetBackupStoreForTests();
   sheets.mounted.length = 0;

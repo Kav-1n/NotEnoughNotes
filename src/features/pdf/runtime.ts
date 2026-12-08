@@ -1,84 +1,40 @@
 /**
- * Late-bound PDF runtime shared by the library entry (`boot.ts`, `ui/PdfHost.tsx`) and the lazy PDF chunks. Plain
- * values and listener sets only, with no runtime imports: the library entry grows at most +1.0 KB gz (P1), so
- * everything heavier loads by literal `import()`.
+ * Late bindings shared by the library entry (`boot.ts`) and the lazy PDF chunks: pdf.js's worker factory and asset
+ * base, B11w's late `requestBlob` and compose's host registrar. One plain object and no runtime imports: the library
+ * entry grows at most +1.0 KB gz (P1), so the text job, the import pipeline and the host UI load by literal `import()`.
  */
 import type { RequestBlob } from './docs';
+import type { PdfHostUi } from './ui/PdfHostUi';
 
-export interface PdfjsConfig {
+export interface PdfBindings {
   /** Creates pdf.js's module worker (`pdfjs-dist/build/pdf.worker.min.mjs`); set once as `workerPort`. */
-  readonly createWorker?: (() => Worker) | undefined;
+  readonly createPdfWorker?: (() => Worker) | undefined;
   /** Base URL of the vendored `cmaps/`, `standard_fonts/`, `wasm/` and `iccs/` folders, ending in `/`. */
   readonly assetBase?: string | undefined;
+  /** B11w's late blob download (`createLateRequestBlob(() => services.sync)`); absent without a sync engine. */
+  readonly requestBlob?: RequestBlob | undefined;
+  /**
+   * Registers the PDF host UI (password dialog, import pills) as compose's `b7.pdfHost` `'app.overlay'` fill. The app's
+   * host store calls it once per binding, the first time it has something to show; compose's dispose drops the fill.
+   */
+  readonly registerHost?: ((Host: typeof PdfHostUi) => void) | undefined;
 }
 
-type ImportListener = (notebookId: string, blobHash: string) => void;
+let bindings: PdfBindings = {};
 
-let pdfjs: PdfjsConfig = {};
-let requestBlob: RequestBlob | undefined;
-let hostActive = false;
-const importListeners = new Set<ImportListener>();
-const hostListeners = new Set<() => void>();
-
-function subscribe<T>(set: Set<T>, listener: T): () => void {
-  set.add(listener);
+/** Binds the late values (the PDF boot at startup); the release forgets only its own binding. */
+export function bindPdf(next: PdfBindings): () => void {
+  bindings = next;
   return () => {
-    set.delete(listener);
+    if (bindings === next) bindings = {};
   };
 }
 
-export function setPdfjsConfig(next: PdfjsConfig): void {
-  pdfjs = { ...pdfjs, ...next };
+export function pdfBindings(): PdfBindings {
+  return bindings;
 }
 
-export function pdfjsConfig(): PdfjsConfig {
-  return pdfjs;
-}
-
-/** B11w's late `requestBlob` (`createLateRequestBlob(() => services.sync)`); `undefined` without a sync engine. */
-export function setPdfRequestBlob(next: RequestBlob | undefined): () => void {
-  requestBlob = next;
-  return () => {
-    if (requestBlob === next) requestBlob = undefined;
-  };
-}
-
-export function pdfRequestBlob(): RequestBlob | undefined {
-  return requestBlob;
-}
-
-/** A PDF became a notebook or was inserted into one: its text is extracted before the rest. */
-export function onPdfImported(listener: ImportListener): () => void {
-  return subscribe(importListeners, listener);
-}
-
-export function notifyPdfImported(notebookId: string, blobHash: string): void {
-  for (const listener of [...importListeners]) listener(notebookId, blobHash);
-}
-
-/**
- * The PDF host latch: false until the host store first has something to show (a password, progress or an error),
- * then true for the rest of the session, so the library entry never loads the host UI it does not need.
- */
-export function activatePdfHost(): void {
-  if (hostActive) return;
-  hostActive = true;
-  for (const listener of [...hostListeners]) listener();
-}
-
-export function isPdfHostActive(): boolean {
-  return hostActive;
-}
-
-export function subscribePdfHostActive(listener: () => void): () => void {
-  return subscribe(hostListeners, listener);
-}
-
-/** Test helper: forgets every late binding and listener. */
+/** Test helper: forgets every late binding. */
 export function resetPdfRuntimeForTests(): void {
-  pdfjs = {};
-  requestBlob = undefined;
-  hostActive = false;
-  importListeners.clear();
-  hostListeners.clear();
+  bindings = {};
 }

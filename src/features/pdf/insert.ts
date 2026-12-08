@@ -5,7 +5,6 @@
  */
 import type { EngineExtensionContext, HistoryMeta } from '@/engine';
 import type { Scheduler } from '@/lib/scheduler';
-import { ordersBetween } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { BlobStore } from '@/storage';
 import { t } from '@/ui/strings';
@@ -13,6 +12,7 @@ import { PDF_ASSET_KIND, PDF_MIME } from './constants';
 import { isPdfError, PdfError, toPdfError } from './errors';
 import type { PdfHostStore } from './hostStore';
 import { runInBatches, withImportBlocker, type IdleBlockerLike } from './import';
+import { pageOrders } from './orders';
 import { preflightPdf, type Preflight } from './preflight';
 import '@/ui/strings/registerEditor';
 
@@ -128,7 +128,7 @@ async function writeInsert(
   const prevOrder = anchorIndex >= 0 ? (list[anchorIndex]?.order ?? null) : null;
   const nextOrder = list[anchorIndex + 1]?.order ?? null;
   const total = pre.pages.length;
-  const orders = ordersBetween(prevOrder, nextOrder, total);
+  const orders = pageOrders(prevOrder, nextOrder, total);
   const meta: HistoryMeta = {
     pageId: anchorIndex >= 0 ? (list[anchorIndex]?.id ?? null) : null,
     camera: ctx.camera.state(),
