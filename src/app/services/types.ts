@@ -13,6 +13,7 @@ import type {
   runBlobGc,
   StorageProblem,
 } from '@/storage';
+import type { Keymap } from '../keyboard/lazyKeymap'; // B12
 import type { IdleGate } from '../pwa'; // B14
 import type { SyncHandle } from '@/sync'; // B11w
 import type { WebTokenAuth } from '@/sync/auth'; // B11w
@@ -80,7 +81,7 @@ export interface AppServices {
   sync?: SyncHandle; // step 6, when a Google client id exists
   // endregion B11w
   // region B12
-  // keymap
+  readonly keymap: Keymap; // the app keymap (compose step 5); inert outside compose()
   // endregion B12
   // region B14
   readonly idle: IdleGate; // the app's one shared idle gate

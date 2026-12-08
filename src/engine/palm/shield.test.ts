@@ -1,0 +1,619 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createFakeClock, type FakeClock } from '@/test/data/fakeClock';
+import { type InputConfigName, resolveInputConfig } from '../input/config';
+import type { GestureConfig, PalmContactEvent, PalmHooks } from '../input/gesture';
+import type { CameraState } from '../types';
+import { createPalmShield, type PalmReason } from './shield';
+
+const PAGE_A: CameraState = { pageId: 'p1', topPt: 100, xPt: 0, zoom: 1, fitWidth: true };
+const PAGE_B: CameraState = { pageId: 'p1', topPt: 400, xPt: 60, zoom: 2, fitWidth: false };
+
+interface RigOptions {
+  readonly overrides?: Partial<Record<InputConfigName, number>>;
+  /** A config the device can never resolve (for example `penArrivalRollbackEaseMs: 0`). */
+  readonly raw?: Partial<GestureConfig>;
+  readonly standalone?: boolean;
+  readonly width?: number;
+  readonly reducedMotion?: boolean;
+  /** `false`: no hooks connected; `'single'`: hooks without `releaseAll`. */
+  readonly hooks?: boolean | 'single';
+  /** `PalmShieldDeps.tapOwned`; left out when unset. */
+  readonly tapOwned?: () => boolean;
+}
+
+function rig(options: RigOptions = {}) {
+  const clock: FakeClock = createFakeClock(1_700_000_000_000, 1000);
+  const config: GestureConfig = { ...resolveInputConfig(options.overrides), ...options.raw };
+  let camera: CameraState = PAGE_A;
+  const restored: CameraState[] = [];
+  const palms: [PalmReason, number][] = [];
+  const shield = createPalmShield({
+    config: () => config,
+    standalone: () => options.standalone ?? true,
+    viewportWidth: () => options.width ?? 1000,
+    now: () => clock.monotonic(),
+    clock,
+    camera: {
+      state: () => camera,
+      restore: (state) => {
+        camera = state;
+        restored.push(state);
+      },
+      reducedMotion: options.reducedMotion ?? false,
+    },
+    onPalm: (reason, id) => {
+      palms.push([reason, id]);
+    },
+    ...(options.tapOwned === undefined ? {} : { tapOwned: options.tapOwned }),
+  });
+  const hooks = {
+    release: vi.fn<PalmHooks['release']>(),
+    reject: vi.fn<PalmHooks['reject']>(),
+    reclassifyAsPalm: vi.fn<PalmHooks['reclassifyAsPalm']>(),
+    rollbackCamera: vi.fn<PalmHooks['rollbackCamera']>(),
+    releaseAll: vi.fn<NonNullable<PalmHooks['releaseAll']>>(),
+  };
+  let disconnect = (): void => undefined;
+  if (options.hooks !== false) {
+    const { releaseAll, ...single } = hooks;
+    disconnect = shield.connect(options.hooks === 'single' ? single : { ...single, releaseAll });
+  }
+
+  function ev(
+    pointerType: PalmContactEvent['pointerType'],
+    kind: PalmContactEvent['kind'],
+    pointerId: number,
+    init: {
+      x?: number;
+      y?: number;
+      t?: number;
+      size?: number;
+      width?: number;
+      height?: number;
+    } = {},
+  ): PalmContactEvent {
+    const size = init.size ?? 10;
+    return {
+      kind,
+      pointerId,
+      pointerType,
+      client: { x: init.x ?? 500, y: init.y ?? 300 },
+      t: init.t ?? clock.monotonic(),
+      width: init.width ?? size,
+      height: init.height ?? size,
+      pressure: pointerType === 'pen' ? 0.5 : 0,
+    };
+  }
+
+  return {
+    shield,
+    clock,
+    hooks,
+    palms,
+    restored,
+    disconnect: () => {
+      disconnect();
+    },
+    camera: () => camera,
+    moveCamera: (to: CameraState) => {
+      camera = to;
+    },
+    touch: (kind: PalmContactEvent['kind'], id: number, init?: Parameters<typeof ev>[3]) =>
+      shield.see(ev('touch', kind, id, init)),
+    pen: (kind: PalmContactEvent['kind'], init?: Parameters<typeof ev>[3], id = 99) =>
+      shield.see(ev('pen', kind, id, init)),
+    mouse: (kind: PalmContactEvent['kind'], init?: Parameters<typeof ev>[3]) =>
+      shield.see(ev('mouse', kind, 7, init)),
+  };
+}
+
+/** A touch let through the grazing buffer (`grazingMs` 50 by default). */
+function liveTouch(r: ReturnType<typeof rig>, id: number, init?: { x?: number; size?: number }) {
+  expect(r.touch('down', id, init)).toBe('hold');
+  r.clock.advance(50);
+  expect(r.hooks.releaseAll).toHaveBeenLastCalledWith([id]);
+}
+
+describe('[GEST-1] palm shield: rule 1, contact size', () => {
+  it.each([
+    [40, 'hold'],
+    [40.01, 'reject'],
+  ] as const)('a %s pt touch-down is %s (palm above contactSizePt)', (size, verdict) => {
+    const r = rig();
+    expect(r.touch('down', 1, { size })).toBe(verdict);
+    expect(r.palms).toEqual(verdict === 'reject' ? [['size', 1]] : []);
+  });
+
+  it('reads the larger of width and height', () => {
+    const r = rig();
+    expect(r.touch('down', 1, { width: 8, height: 40.01 })).toBe('reject');
+    expect(r.touch('down', 2, { width: 40.01, height: 8 })).toBe('reject');
+    expect(r.palms).toEqual([
+      ['size', 1],
+      ['size', 2],
+    ]);
+  });
+
+  it('follows the device threshold within its range', () => {
+    const r = rig({ overrides: { contactSizePt: 32 } });
+    expect(r.touch('down', 1, { size: 32 })).toBe('hold');
+    expect(r.touch('down', 2, { size: 32.01 })).toBe('reject');
+  });
+
+  it('rejects a held touch that grows past the threshold and drops it from the group', () => {
+    const r = rig();
+    expect(r.touch('down', 1)).toBe('hold');
+    expect(r.touch('down', 2)).toBe('hold');
+    expect(r.touch('move', 1, { size: 40 })).toBe('pass');
+    expect(r.touch('move', 1, { size: 40.01 })).toBe('reject');
+    expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
+    r.clock.advance(50);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([2]);
+    expect(r.palms).toEqual([['size', 1]]);
+  });
+
+  it('reclassifies a live touch that grows, rolls its camera claim back and keeps rejecting it', () => {
+    const r = rig();
+    liveTouch(r, 1);
+    r.shield.noteCameraClaim([1], 1000);
+    r.moveCamera(PAGE_B);
+    expect(r.touch('move', 1, { size: 41 })).toBe('reject');
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+    expect(r.touch('move', 1, { size: 10 })).toBe('reject');
+    expect(r.palms).toEqual([['size', 1]]);
+    // The rollback eases (rule 4) towards the camera at the claim's start.
+    r.clock.advance(200);
+    expect(r.camera()).toEqual(PAGE_A);
+    // The palm lifts: a new touch with the same id starts clean.
+    r.touch('up', 1);
+    expect(r.touch('down', 1)).toBe('hold');
+  });
+
+  it('passes moves of touches it never saw go down', () => {
+    const r = rig();
+    expect(r.touch('move', 5, { size: 60 })).toBe('pass');
+    expect(r.palms).toEqual([]);
+  });
+});
+
+describe('[GEST-1] palm shield: rule 2, pen lockout', () => {
+  it('rejects touches while the pen is down', () => {
+    const r = rig();
+    r.pen('down');
+    r.clock.advance(1000);
+    r.pen('move');
+    r.clock.advance(1000);
+    expect(r.touch('down', 1)).toBe('reject');
+    expect(r.palms).toEqual([['lockout', 1]]);
+    expect(r.shield.penBusy(r.clock.monotonic())).toBe(true);
+  });
+
+  it.each([
+    ['up', 299, 'reject'],
+    ['up', 300, 'hold'],
+    ['hover', 299, 'reject'],
+    ['hover', 300, 'hold'],
+    ['cancel', 299, 'reject'],
+    ['cancel', 300, 'hold'],
+  ] as const)('a touch %s + %d ms after a pen %s is %s', (kind, after, verdict) => {
+    const r = rig();
+    if (kind !== 'hover') r.pen('down');
+    r.pen(kind);
+    const t = r.clock.monotonic() + after;
+    expect(r.touch('down', 1, { t })).toBe(verdict);
+    expect(r.shield.penBusy(t)).toBe(verdict === 'reject');
+  });
+
+  it('forgets a pen whose pointerup never came after 2 s without events', () => {
+    const r = rig();
+    r.pen('down');
+    const t0 = r.clock.monotonic();
+    expect(r.touch('down', 1, { t: t0 + 1999 })).toBe('reject');
+    expect(r.touch('down', 2, { t: t0 + 2000 })).toBe('hold');
+    expect(r.shield.penBusy(t0 + 2000)).toBe(false);
+  });
+
+  it('reports the last pen point and time', () => {
+    const r = rig();
+    expect(r.shield.lastPen()).toBeNull();
+    expect(r.shield.lastPenAt()).toBe(Number.NEGATIVE_INFINITY);
+    expect(r.shield.penBusy(0)).toBe(false);
+    r.pen('hover', { x: 12, y: 34, t: 1500 });
+    expect(r.shield.lastPen()).toEqual({ point: { x: 12, y: 34 }, t: 1500 });
+    // An older event never moves the time back.
+    r.pen('move', { x: 1, y: 2, t: 1400 });
+    expect(r.shield.lastPenAt()).toBe(1500);
+  });
+
+  it('ignores mouse events', () => {
+    const r = rig();
+    expect(r.mouse('down', { size: 80 })).toBe('pass');
+    expect(r.touch('down', 1)).toBe('hold');
+    expect(r.palms).toEqual([]);
+  });
+});
+
+describe('[GEST-1] palm shield: rule 3, grazing buffer', () => {
+  it('holds a new touch for grazingMs, then lets it through', () => {
+    const r = rig();
+    expect(r.touch('down', 1)).toBe('hold');
+    r.clock.advance(49);
+    expect(r.hooks.releaseAll).not.toHaveBeenCalled();
+    r.clock.advance(1);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([1]);
+    expect(r.touch('move', 1)).toBe('pass');
+  });
+
+  it('releases touches that land while a group is held together with it', () => {
+    const r = rig();
+    r.touch('down', 1);
+    r.clock.advance(20);
+    expect(r.touch('down', 2)).toBe('hold');
+    r.clock.advance(30);
+    expect(r.hooks.releaseAll).toHaveBeenCalledTimes(1);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([1, 2]);
+    // The next touch starts a new group.
+    expect(r.touch('down', 3)).toBe('hold');
+    r.clock.advance(50);
+    expect(r.hooks.releaseAll).toHaveBeenLastCalledWith([3]);
+  });
+
+  it('times the hold from the event time, not from when the shield sees it', () => {
+    const r = rig();
+    r.touch('down', 1, { t: r.clock.monotonic() - 30 });
+    r.clock.advance(19);
+    expect(r.hooks.releaseAll).not.toHaveBeenCalled();
+    r.clock.advance(1);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([1]);
+  });
+
+  it('releases a tap that lifted inside the buffer, then forgets it', () => {
+    const r = rig();
+    r.touch('down', 1);
+    r.touch('up', 1);
+    r.clock.advance(50);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([1]);
+    expect(r.touch('move', 1, { size: 80 })).toBe('pass');
+  });
+
+  it('falls back to one release per touch without releaseAll', () => {
+    const r = rig({ hooks: 'single' });
+    r.touch('down', 1);
+    r.touch('down', 2);
+    r.clock.advance(50);
+    expect(r.hooks.release.mock.calls).toEqual([[1], [2]]);
+  });
+
+  it('passes touches at once when grazingMs is 0', () => {
+    const r = rig({ overrides: { grazingMs: 0 } });
+    expect(r.touch('down', 1)).toBe('pass');
+    expect(r.clock.pendingTimers()).toBe(0);
+  });
+
+  it('re-checks a touch id that goes down again', () => {
+    const r = rig();
+    r.touch('down', 1);
+    expect(r.touch('down', 1)).toBe('hold');
+    r.clock.advance(50);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([1]);
+  });
+});
+
+describe('[GEST-1] palm shield: rule 4, pen arrival', () => {
+  it.each([
+    [749, true],
+    [750, false],
+  ] as const)(
+    'a pen-down %d ms into a camera claim reclassifies its touches (rollback: %s)',
+    (after, rolled) => {
+      const r = rig();
+      liveTouch(r, 1);
+      const since = r.clock.monotonic();
+      r.shield.noteCameraClaim([1], since);
+      r.moveCamera(PAGE_B);
+      r.pen('down', { t: since + after });
+      expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+      expect(r.palms).toEqual([['pen', 1]]);
+      // Pen-down rolls back at once through the router (a stroke never runs under a moving camera).
+      if (rolled) expect(r.hooks.rollbackCamera).toHaveBeenCalledWith(since);
+      else expect(r.hooks.rollbackCamera).not.toHaveBeenCalled();
+      expect(r.restored).toEqual([]);
+    },
+  );
+
+  it('eases the rollback over 120 ms after a hover', () => {
+    const r = rig();
+    liveTouch(r, 1);
+    r.shield.noteCameraClaim([1], r.clock.monotonic());
+    r.moveCamera(PAGE_B);
+    r.pen('hover');
+    expect(r.hooks.rollbackCamera).not.toHaveBeenCalled();
+    r.clock.advance(16);
+    const first = r.restored[0];
+    expect(first?.topPt).toBeGreaterThan(PAGE_A.topPt);
+    expect(first?.topPt).toBeLessThan(PAGE_B.topPt);
+    expect(first?.fitWidth).toBe(false);
+    r.clock.advance(120);
+    expect(r.camera()).toEqual(PAGE_A);
+    expect(r.clock.pendingTimers()).toBe(0);
+  });
+
+  it('rolls back at once after a hover under reduced motion', () => {
+    const r = rig({ reducedMotion: true });
+    liveTouch(r, 1);
+    const since = r.clock.monotonic();
+    r.shield.noteCameraClaim([1], since);
+    r.pen('hover');
+    expect(r.hooks.rollbackCamera).toHaveBeenCalledWith(since);
+  });
+
+  it('rolls back at once when the ease time is 0 or the page changed', () => {
+    const r = rig({ raw: { penArrivalRollbackEaseMs: 0 } });
+    liveTouch(r, 1);
+    r.shield.noteCameraClaim([1], r.clock.monotonic());
+    r.pen('hover');
+    expect(r.hooks.rollbackCamera).toHaveBeenCalledTimes(1);
+
+    const s = rig();
+    liveTouch(s, 1);
+    s.shield.noteCameraClaim([1], s.clock.monotonic());
+    s.moveCamera({ ...PAGE_B, pageId: 'p2' });
+    s.pen('hover');
+    expect(s.hooks.rollbackCamera).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores the camera itself when no router is connected', () => {
+    const r = rig({ hooks: false, overrides: { grazingMs: 0 } });
+    expect(r.touch('down', 1)).toBe('pass');
+    r.shield.noteCameraClaim([1], r.clock.monotonic());
+    r.moveCamera(PAGE_B);
+    r.pen('down');
+    expect(r.camera()).toEqual(PAGE_A);
+    expect(r.palms).toEqual([['pen', 1]]);
+  });
+
+  it('finishes an easing rollback at once when the pen touches down or a finger lands', () => {
+    const r = rig();
+    liveTouch(r, 1);
+    r.shield.noteCameraClaim([1], r.clock.monotonic());
+    r.moveCamera(PAGE_B);
+    r.pen('hover');
+    r.clock.advance(16);
+    r.pen('down');
+    expect(r.camera()).toEqual(PAGE_A);
+    expect(r.clock.pendingTimers()).toBe(0);
+
+    const s = rig();
+    liveTouch(s, 1);
+    s.shield.noteCameraClaim([1], s.clock.monotonic());
+    s.moveCamera(PAGE_B);
+    s.touch('move', 1, { size: 50 });
+    s.clock.advance(16);
+    expect(s.camera()).not.toEqual(PAGE_A);
+    s.clock.advance(400);
+    expect(s.touch('down', 2)).toBe('hold');
+    expect(s.camera()).toEqual(PAGE_A);
+  });
+
+  it('rejects held touches on arrival without releasing them later', () => {
+    const r = rig();
+    r.touch('down', 1);
+    r.pen('down');
+    expect(r.hooks.reject).toHaveBeenCalledWith(1);
+    expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
+    r.clock.advance(50);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([]);
+    expect(r.palms).toEqual([['pen', 1]]);
+  });
+
+  it('does nothing on a hover while the pen is down, or without touches', () => {
+    const r = rig();
+    r.pen('hover');
+    expect(r.palms).toEqual([]);
+    r.pen('down');
+    r.clock.advance(10);
+    r.pen('hover');
+    expect(r.palms).toEqual([]);
+  });
+
+  it('keeps the claim of the touches still down and drops it once all lifted', () => {
+    const r = rig();
+    liveTouch(r, 1);
+    liveTouch(r, 2);
+    // An ended or unknown touch never joins a claim.
+    r.shield.noteCameraClaim([3], r.clock.monotonic());
+    r.moveCamera(PAGE_B);
+    r.pen('down');
+    expect(r.hooks.rollbackCamera).not.toHaveBeenCalled();
+  });
+
+  it('extends the claim to a finger that joins it and forgets lifted fingers', () => {
+    const r = rig();
+    liveTouch(r, 1);
+    const since = r.clock.monotonic();
+    r.shield.noteCameraClaim([1], since);
+    liveTouch(r, 2);
+    r.shield.extendCameraClaim([2, 8]);
+    r.touch('up', 1);
+    r.moveCamera(PAGE_B);
+    r.pen('down', { t: since + 100 });
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(2);
+    expect(r.hooks.rollbackCamera).toHaveBeenCalledWith(since);
+
+    const s = rig();
+    liveTouch(s, 1);
+    s.shield.noteCameraClaim([1], s.clock.monotonic());
+    s.touch('up', 1);
+    s.shield.extendCameraClaim([1]);
+    liveTouch(s, 2);
+    s.pen('down');
+    expect(s.hooks.rollbackCamera).not.toHaveBeenCalled();
+  });
+});
+
+describe('[GEST-1] palm shield: rule 7, Safari-tab edge guard', () => {
+  it.each([
+    [24, 'reject'],
+    [24.01, 'hold'],
+    [975.99, 'hold'],
+    [976, 'reject'],
+  ] as const)('a touch at x = %s in a 1000 px Safari tab is %s', (x, verdict) => {
+    const r = rig({ standalone: false });
+    expect(r.touch('down', 1, { x })).toBe(verdict);
+    expect(r.shield.edgeGuarded(x)).toBe(verdict === 'reject');
+    if (verdict === 'reject') expect(r.palms).toEqual([['edge', 1]]);
+  });
+
+  it('guards nothing when installed and only the left edge when the width is unknown', () => {
+    expect(rig({ standalone: true }).touch('down', 1, { x: 0 })).toBe('hold');
+    const r = rig({ standalone: false, width: 0 });
+    expect(r.touch('down', 1, { x: 999 })).toBe('hold');
+    expect(r.touch('down', 2, { x: 10 })).toBe('reject');
+  });
+
+  it('follows the device edge band', () => {
+    const r = rig({ standalone: false, overrides: { edgeGuardPt: 32 } });
+    expect(r.shield.edgeGuarded(32)).toBe(true);
+    expect(r.shield.edgeGuarded(32.01)).toBe(false);
+  });
+});
+
+describe('[GEST-1][TXT-1] palm shield: tap owners (B5-fix ruling 3)', () => {
+  it('asks at the raw down and keeps the answer through the buffered release of a quick tap', () => {
+    let armed = true;
+    const r = rig({ tapOwned: () => armed });
+    const seen: boolean[] = [];
+    r.hooks.releaseAll.mockImplementation((ids) => {
+      for (const id of ids) seen.push(r.shield.tapOwned(id));
+    });
+    expect(r.touch('down', 1)).toBe('hold');
+    r.clock.advance(30);
+    // B5 places the box and disarms on the raw up, before the buffer lets the down through.
+    r.touch('up', 1);
+    armed = false;
+    r.clock.advance(20);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([1]);
+    expect(seen).toEqual([true]);
+    // The lifted touch is forgotten after its release.
+    expect(r.shield.tapOwned(1)).toBe(false);
+  });
+
+  it('keeps a live touch owned until it lifts, whatever the owner answers later', () => {
+    let armed = true;
+    const r = rig({ tapOwned: () => armed });
+    liveTouch(r, 1);
+    armed = false;
+    expect(r.shield.tapOwned(1)).toBe(true);
+    r.touch('up', 1);
+    expect(r.shield.tapOwned(1)).toBe(false);
+  });
+
+  it('leaves a touch that landed before the owner armed unowned', () => {
+    let armed = false;
+    const r = rig({ tapOwned: () => armed });
+    r.touch('down', 1);
+    armed = true;
+    expect(r.shield.tapOwned(1)).toBe(false);
+    r.clock.advance(50);
+    expect(r.shield.tapOwned(1)).toBe(false);
+    // A second finger that lands while armed is owned on its own.
+    r.touch('down', 2);
+    expect(r.shield.tapOwned(2)).toBe(true);
+  });
+
+  it('asks once per accepted touch and never for a rejected one or a move', () => {
+    const owner = vi.fn(() => true);
+    const r = rig({ standalone: false, tapOwned: owner });
+    expect(r.touch('down', 1, { size: 80 })).toBe('reject');
+    expect(r.touch('down', 2, { x: 0 })).toBe('reject');
+    r.pen('down');
+    expect(r.touch('down', 3)).toBe('reject');
+    r.pen('up');
+    r.clock.advance(300);
+    expect(owner).not.toHaveBeenCalled();
+    expect(r.shield.tapOwned(1)).toBe(false);
+    expect(r.touch('down', 4)).toBe('hold');
+    r.touch('move', 4, { x: 520 });
+    expect(owner).toHaveBeenCalledTimes(1);
+    expect(r.shield.tapOwned(4)).toBe(true);
+  });
+
+  it('samples a touch the buffer passes at once (grazingMs 0)', () => {
+    const r = rig({ overrides: { grazingMs: 0 }, tapOwned: () => true });
+    expect(r.touch('down', 1)).toBe('pass');
+    expect(r.shield.tapOwned(1)).toBe(true);
+  });
+
+  it('logs a throwing owner and treats the touch as unowned', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const boom = new Error('boom');
+    const r = rig({
+      tapOwned: () => {
+        throw boom;
+      },
+    });
+    expect(r.touch('down', 1)).toBe('hold');
+    expect(r.shield.tapOwned(1)).toBe(false);
+    expect(error).toHaveBeenCalledWith('[engine] tap owner check failed', boom);
+    error.mockRestore();
+  });
+
+  it('owns nothing without the dep, and reset forgets every answer', () => {
+    const plain = rig();
+    plain.touch('down', 1);
+    expect(plain.shield.tapOwned(1)).toBe(false);
+    const r = rig({ tapOwned: () => true });
+    r.touch('down', 1);
+    expect(r.shield.tapOwned(1)).toBe(true);
+    r.shield.reset();
+    expect(r.shield.tapOwned(1)).toBe(false);
+  });
+});
+
+describe('[GEST-1] palm shield lifecycle', () => {
+  it('reset forgets touches, timers and claims, and starts a lockout for a pen that was down', () => {
+    const r = rig();
+    liveTouch(r, 1);
+    r.shield.noteCameraClaim([1], r.clock.monotonic());
+    r.touch('down', 2);
+    r.pen('down', { t: 0 });
+    r.clock.advance(500);
+    r.shield.reset();
+    expect(r.clock.pendingTimers()).toBe(0);
+    const now = r.clock.monotonic();
+    expect(r.touch('down', 3, { t: now + 299 })).toBe('reject');
+    expect(r.touch('down', 4, { t: now + 300 })).toBe('hold');
+    // Without a pen down, reset leaves the lockout alone.
+    const s = rig();
+    s.shield.reset();
+    expect(s.touch('down', 1)).toBe('hold');
+  });
+
+  it('a disconnected router stops the buffer timer; a stale disconnect does nothing', () => {
+    const r = rig();
+    r.touch('down', 1);
+    const unsubscribeOther = r.shield.connect({
+      release: vi.fn(),
+      reject: vi.fn(),
+      reclassifyAsPalm: vi.fn(),
+      rollbackCamera: vi.fn(),
+    });
+    // The first connection was replaced: its disconnect is stale.
+    r.disconnect();
+    expect(r.clock.pendingTimers()).toBe(1);
+    unsubscribeOther();
+    expect(r.clock.pendingTimers()).toBe(0);
+  });
+
+  it('destroy passes everything afterwards and is idempotent', () => {
+    const r = rig({ standalone: false });
+    r.touch('down', 1);
+    r.shield.destroy();
+    r.shield.destroy();
+    expect(r.clock.pendingTimers()).toBe(0);
+    expect(r.touch('down', 2, { size: 80, x: 0 })).toBe('pass');
+    expect(r.pen('down')).toBe('pass');
+    expect(r.shield.edgeGuarded(0)).toBe(false);
+    expect(r.palms).toEqual([]);
+  });
+});

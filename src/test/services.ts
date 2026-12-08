@@ -36,6 +36,7 @@ import { createFakeBridge, type FakeBridge } from '@/platform/testing';
 import { createTestIdleGate, type TestIdleGate, type TestIdleGateHandle } from './idle'; // B14
 import type { SyncHandle } from '@/sync'; // B11w
 import type { WebTokenAuth } from '@/sync/auth'; // B11w
+import { createTestKeymap, type TestKeymap } from './keymap'; // B12
 import {
   type BlobStore,
   createBlobStore,
@@ -131,6 +132,8 @@ export interface TestDeviceSettingValueMap {
   // endregion B10
   // region B12
   // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false)
+  readonly 'palm.fingerDrawTipShown': boolean;
+  readonly 'diagnostics.hud': boolean;
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state
@@ -224,7 +227,7 @@ export interface TestServices {
   sync?: SyncHandle; // step 6, when a Google client id exists
   // endregion B11w
   // region B12
-  // keymap
+  readonly keymap: TestKeymap;
   // endregion B12
   // region B14
   idle: TestIdleGate;
@@ -456,6 +459,10 @@ const TEST_DEVICE_RULES: {
         : [];
     },
   },
+  // region B12
+  'palm.fingerDrawTipShown': testBoolRule(false),
+  'diagnostics.hud': testBoolRule(false),
+  // endregion B12
   // region B14
   'pwa.installDismissed': testBoolRule(false),
   'pwa.installRemindAfter': {
@@ -924,6 +931,7 @@ export async function createTestServices(
     blobPins,
     exportNotebook,
     idle, // B14
+    keymap: createTestKeymap(), // B12
     dispose,
   };
 

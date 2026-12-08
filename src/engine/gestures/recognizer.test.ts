@@ -1,0 +1,1237 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import type { Point } from '@/lib/pure/geometry';
+import type { GestureActionKey } from '@/model';
+import { resolveInputConfig } from '../input/config';
+import type { GestureConfig, GestureContact, GestureInput } from '../input/gesture';
+import {
+  initialRecognizerState,
+  stepRecognizer,
+  tickRecognizer,
+  type OneFingerMode,
+  type RecognizerEffect,
+  type RecognizerEnv,
+  type RecognizerState,
+  type RecognizerStep,
+} from './recognizer';
+
+const CONFIG = resolveInputConfig();
+
+type ActionEffect = Extract<RecognizerEffect, { readonly kind: 'action' }>;
+
+interface EnvState {
+  mode: OneFingerMode;
+  actions: Record<GestureActionKey, string | null>;
+  holdDelayMs: number;
+  textTool: boolean;
+  textEditing: boolean;
+  disabled: Set<string>;
+  empty: (p: Point) => boolean;
+  page: (p: Point) => boolean;
+  lastPenAt: number;
+  penBusyUntil: number;
+  /** Touch ids whose tap another layer owned at their down (`RecognizerEnv.tapOwned`). */
+  owned: Set<number>;
+}
+
+/** The shipped defaults (`DEFAULT_GESTURES`) as `resolveGestureAction` returns them: `'none'` is `null`. */
+function defaultActions(): Record<GestureActionKey, string | null> {
+  return {
+    'touch.tap2': 'history.undo',
+    'touch.tap3': 'history.redo',
+    'touch.doubleTap2': null,
+    'touch.doubleTap3': null,
+    'touch.hold2': 'history.undo',
+    'touch.hold3': 'history.redo',
+    'touch.longPress1': 'menu.context',
+    'touch.tap4': null,
+  };
+}
+
+function envState(over: Partial<EnvState> = {}): EnvState {
+  return {
+    mode: 'scroll',
+    actions: defaultActions(),
+    holdDelayMs: 600,
+    textTool: false,
+    textEditing: false,
+    disabled: new Set(),
+    empty: () => true,
+    page: () => true,
+    lastPenAt: Number.NEGATIVE_INFINITY,
+    penBusyUntil: Number.NEGATIVE_INFINITY,
+    owned: new Set(),
+    ...over,
+  };
+}
+
+/**
+ * Drives the pure recogniser the way the router does: it keeps the touch list, applies `timer` effects as one pending
+ * router timer (fired before any later input), and takes a touch out of the list once a tool claims it.
+ */
+class Driver {
+  state: RecognizerState = initialRecognizerState();
+  timerAt = Number.POSITIVE_INFINITY;
+  /** Every non-timer effect, in order. */
+  readonly log: RecognizerEffect[] = [];
+  /** Every `timer` effect's `at`, in order. */
+  readonly timers: number[] = [];
+  /** `false`: the router timer never fires on its own (a late timer); the next input runs the deadlines. */
+  autoTick = true;
+  readonly env: RecognizerEnv;
+  private readonly live = new Map<number, GestureContact>();
+
+  constructor(
+    readonly s: EnvState = envState(),
+    readonly config: GestureConfig = CONFIG,
+  ) {
+    this.env = {
+      oneFingerMode: () => s.mode,
+      action: (key) => s.actions[key],
+      holdDelayMs: () => s.holdDelayMs,
+      textTool: () => s.textTool,
+      textEditing: () => s.textEditing,
+      enabled: (id) => !s.disabled.has(id),
+      emptyAt: (p) => s.empty(p),
+      pageAt: (p) => s.page(p),
+      lastPenAt: () => s.lastPenAt,
+      penBusy: (t) => t < s.penBusyUntil,
+      tapOwned: (id) => s.owned.has(id),
+    };
+  }
+
+  private apply(step: RecognizerStep): void {
+    this.state = step.state;
+    for (const e of step.effects) {
+      if (e.kind === 'timer') {
+        this.timerAt = e.at;
+        this.timers.push(e.at);
+        continue;
+      }
+      if (e.kind === 'claimTool') this.live.delete(e.id);
+      this.log.push(e);
+    }
+  }
+
+  /** The router timer fires for every deadline up to `t` (before `t` when not `inclusive`). */
+  wait(t: number, inclusive = true): void {
+    for (let guard = 0; guard < 200; guard += 1) {
+      const at = this.timerAt;
+      if (!(inclusive ? at <= t : at < t)) return;
+      this.timerAt = Number.POSITIVE_INFINITY;
+      this.apply(tickRecognizer(this.state, at, this.config, this.env));
+    }
+    throw new Error('the recogniser timer never settled');
+  }
+
+  step(input: GestureInput): void {
+    if (this.autoTick) this.wait(input.t, false);
+    this.apply(stepRecognizer(this.state, input, this.config, this.env));
+  }
+
+  contacts(): GestureContact[] {
+    return [...this.live.values()];
+  }
+
+  down(id: number, x: number, y: number, t: number): void {
+    this.live.set(id, { id, x, y, t });
+    this.step({ kind: 'down', id, t, contacts: this.contacts() });
+  }
+
+  /** Hands two touches to the recogniser at once, as the router does after a draw-mode handover. */
+  handBack(first: GestureContact, second: GestureContact): void {
+    this.live.set(first.id, first);
+    this.live.set(second.id, second);
+    this.step({ kind: 'down', id: second.id, t: second.t, contacts: this.contacts() });
+  }
+
+  move(id: number, x: number, y: number, t: number): void {
+    if (!this.live.has(id)) return;
+    this.live.set(id, { id, x, y, t });
+    this.step({ kind: 'move', t, contacts: this.contacts() });
+  }
+
+  up(id: number, t: number, kind: 'up' | 'cancel' = 'up'): void {
+    if (!this.live.delete(id)) return;
+    this.step({ kind, id, t, contacts: this.contacts() });
+  }
+
+  cancel(id: number, t: number): void {
+    this.up(id, t, 'cancel');
+  }
+
+  penDown(t: number): void {
+    this.step({ kind: 'penDown', t });
+  }
+
+  tap(id: number, x: number, y: number, t: number, holdMs = 50): void {
+    this.down(id, x, y, t);
+    this.up(id, t + holdMs);
+  }
+
+  actions(): ActionEffect[] {
+    return this.log.filter((e): e is ActionEffect => e.kind === 'action');
+  }
+
+  kinds(): string[] {
+    return this.log.map((e) => e.kind);
+  }
+
+  take(): RecognizerEffect[] {
+    return this.log.splice(0, this.log.length);
+  }
+}
+
+function driver(over: Partial<EnvState> = {}): Driver {
+  return new Driver(envState(over));
+}
+
+function action(
+  gesture: ActionEffect['gesture'],
+  actionId: string,
+  point: Point,
+  detail?: ActionEffect['detail'],
+): ActionEffect {
+  return detail === undefined
+    ? { kind: 'action', gesture, actionId, point }
+    : { kind: 'action', gesture, actionId, point, detail };
+}
+
+describe('[GEST-1][TXT-1] 1-finger tap (ADR-0006 §3, J11)', () => {
+  it('selects at the down point once the arrival window closes', () => {
+    const d = driver();
+    d.down(1, 100, 200, 0);
+    d.up(1, 50);
+    expect(d.log).toEqual([]);
+    d.wait(74);
+    expect(d.log).toEqual([]);
+    d.wait(75);
+    expect(d.log).toEqual([action('tap1', 'selection.selectAt', { x: 100, y: 200 })]);
+    // The long-press deadline at down, then the tap deadline; nothing after the tap fired.
+    expect(d.timers).toEqual([450, 75]);
+    expect(d.timerAt).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('inserts a text box with the Text tool, blurring a focused text box first', () => {
+    const d = driver({ textTool: true, textEditing: true });
+    d.tap(1, 30, 40, 0);
+    d.wait(1000);
+    expect(d.log).toEqual([
+      { kind: 'blurText' },
+      action('tap1', 'text.insertAt', { x: 30, y: 40 }),
+    ]);
+  });
+
+  it('fires at the lift when the finger lifts after the arrival window', () => {
+    const d = driver();
+    d.down(1, 10, 10, 0);
+    d.up(1, 100);
+    expect(d.actions()).toEqual([action('tap1', 'selection.selectAt', { x: 10, y: 10 })]);
+  });
+
+  it.each([
+    [240, 1],
+    [241, 0],
+  ])('a %i ms touch gives %i taps (tapMaxDurationMs 240)', (ms, taps) => {
+    const d = driver();
+    d.tap(1, 10, 10, 0, ms);
+    d.wait(5000);
+    expect(d.actions()).toHaveLength(taps);
+  });
+
+  it.each([
+    [12, 1],
+    [12.01, 0],
+  ])('a %f pt drift gives %i taps in Nothing mode (tapSlopPt 12)', (drift, taps) => {
+    const d = driver({ mode: 'nothing' });
+    d.down(1, 100, 100, 0);
+    d.move(1, 100 + drift, 100, 20);
+    d.up(1, 40);
+    d.wait(5000);
+    expect(d.actions()).toHaveLength(taps);
+    if (taps === 1)
+      expect(d.actions()[0]).toEqual(action('tap1', 'selection.selectAt', { x: 100, y: 100 }));
+    else expect(d.log).toEqual([{ kind: 'dragEnd', mode: 'nothing' }]);
+  });
+
+  it('suppresses the tap when a pen event falls between the touch-down and the deadline', () => {
+    for (const [pen, taps] of [
+      [-1, 1],
+      [0, 0],
+      [60, 0],
+      [75, 0],
+    ] as const) {
+      const d = driver({ lastPenAt: pen });
+      d.tap(1, 10, 10, 0);
+      d.wait(1000);
+      expect(d.actions(), `pen at ${String(pen)}`).toHaveLength(taps);
+    }
+  });
+
+  it('a second touch inside the arrival window cancels the first tap', () => {
+    const d = driver();
+    d.tap(1, 100, 100, 0, 30);
+    d.tap(2, 300, 300, 50, 30);
+    d.wait(1000);
+    expect(d.actions()).toEqual([action('tap1', 'selection.selectAt', { x: 300, y: 300 })]);
+  });
+
+  it('a touch landing exactly at the deadline still cancels it (deadlines before an input fire first)', () => {
+    const d = driver();
+    d.tap(1, 100, 100, 0, 30);
+    d.down(2, 300, 300, 75);
+    d.up(2, 400);
+    expect(d.actions()).toEqual([]);
+  });
+});
+
+describe('[GEST-1] empty-canvas double tap (J11)', () => {
+  function doubleTap(over: Partial<EnvState>, gapMs: number, dx: number): Driver {
+    const d = driver(over);
+    d.tap(1, 100, 100, 0);
+    d.wait(75);
+    d.take();
+    // The first tap lifted at 50; the second lands `gapMs` later.
+    d.tap(2, 100 + dx, 100, 50 + gapMs);
+    d.wait(5000);
+    return d;
+  }
+
+  it('toggles zoom when the second tap starts within 300 ms and 24 pt of the first', () => {
+    const d = doubleTap({}, 300, 24);
+    expect(d.log).toEqual([{ kind: 'toggleZoom', point: { x: 124, y: 100 } }]);
+  });
+
+  it.each([
+    ['301 ms apart', 301, 24],
+    ['24.01 pt apart', 300, 24.01],
+  ])('is a plain tap %s', (_label, gap, dx) => {
+    const d = doubleTap({}, gap, dx);
+    expect(d.log).toEqual([action('tap1', 'selection.selectAt', { x: 100 + dx, y: 100 })]);
+  });
+
+  it.each<[string, Partial<EnvState>, string]>([
+    ['over ink', { empty: () => false }, 'selection.selectAt'],
+    ['with the Text tool', { textTool: true }, 'text.insertAt'],
+    ['in Draw mode off a page', { mode: 'draw', page: () => false }, 'selection.selectAt'],
+  ])('never zooms %s', (_label, over, id) => {
+    const d = doubleTap(over, 100, 0);
+    expect(d.log).toEqual([action('tap1', id, { x: 100, y: 100 })]);
+  });
+
+  it('a third tap after the zoom starts over', () => {
+    const d = doubleTap({}, 100, 0);
+    d.take();
+    d.tap(3, 100, 100, 300);
+    d.wait(5000);
+    expect(d.log).toEqual([action('tap1', 'selection.selectAt', { x: 100, y: 100 })]);
+  });
+});
+
+describe('[GEST-1] 1-finger long press', () => {
+  it('runs touch.longPress1 at the finger after 450 ms and ends the sequence', () => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.wait(449);
+    expect(d.log).toEqual([]);
+    d.wait(450);
+    expect(d.log).toEqual([action('longPress1', 'menu.context', { x: 100, y: 100 })]);
+    d.up(1, 600);
+    d.wait(5000);
+    expect(d.actions()).toHaveLength(1);
+  });
+
+  it.each([
+    [9.99, 1],
+    [10, 0],
+  ])('a %f pt drift gives %i long presses (longPressDriftPt 10)', (drift, n) => {
+    const d = driver({ mode: 'nothing' });
+    d.down(1, 100, 100, 0);
+    d.move(1, 100, 100 + drift, 100);
+    d.wait(1000);
+    expect(d.actions()).toHaveLength(n);
+  });
+
+  it('does not fire while the pen is busy', () => {
+    const d = driver({ penBusyUntil: 1000 });
+    d.down(1, 100, 100, 0);
+    d.wait(2000);
+    expect(d.log).toEqual([]);
+  });
+
+  it('schedules nothing when the long-press action is off', () => {
+    const s = envState();
+    s.actions['touch.longPress1'] = null;
+    const d = new Driver(s);
+    d.down(1, 100, 100, 0);
+    expect(d.timers).toEqual([]);
+    d.wait(2000);
+    expect(d.log).toEqual([]);
+  });
+
+  it('blurs a focused text box first', () => {
+    const d = driver({ textEditing: true });
+    d.down(1, 5, 6, 0);
+    d.wait(450);
+    expect(d.log).toEqual([
+      { kind: 'blurText' },
+      action('longPress1', 'menu.context', { x: 5, y: 6 }),
+    ]);
+  });
+});
+
+describe('[GEST-1] 1-finger Scroll mode', () => {
+  it('claims the camera past 8 pt, pans from there and flings on a fast lift', () => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.move(1, 100, 108, 5);
+    expect(d.log).toEqual([]);
+    d.move(1, 100, 108.01, 10);
+    expect(d.take()).toEqual([
+      { kind: 'claimCamera', ids: [1] },
+      { kind: 'claimed', ids: [1], since: 0, join: false },
+      { kind: 'scroll1' },
+    ]);
+    d.move(1, 100, 130, 20);
+    const pan = d.take();
+    expect(pan).toHaveLength(1);
+    expect(pan[0]).toMatchObject({ kind: 'pan', dx: 0 });
+    expect(pan[0]?.kind === 'pan' ? pan[0].dy : 0).toBeCloseTo(21.99, 6);
+    d.up(1, 30);
+    const end = d.take();
+    expect(end.map((e) => e.kind)).toEqual(['momentum', 'dragEnd']);
+    expect(end[1]).toEqual({ kind: 'dragEnd', mode: 'scroll' });
+    d.wait(5000);
+    expect(d.actions()).toEqual([]);
+  });
+
+  it.each([
+    ['0.05 pt/ms', 104, 180, 'release'],
+    ['just over 0.05 pt/ms', 104.01, 180, 'momentum'],
+    ['a sample 81 ms old', 104.01, 181, 'release'],
+  ])('lifting at %s ends with %s (momentum window 80 ms)', (_label, y, liftT, kind) => {
+    const d = driver();
+    d.down(1, 0, 0, 0);
+    d.move(1, 0, 9, 10);
+    d.move(1, 0, 100, 100);
+    d.move(1, 0, y, 180);
+    d.take();
+    d.up(1, liftT);
+    expect(d.kinds()).toEqual([kind, 'dragEnd']);
+  });
+
+  it('blurs a focused text box before it claims the camera', () => {
+    const d = driver({ textEditing: true });
+    d.down(1, 0, 0, 0);
+    d.move(1, 0, 20, 10);
+    expect(d.kinds()).toEqual(['blurText', 'claimCamera', 'claimed', 'scroll1']);
+  });
+
+  it('a cancel releases the camera without dragEnd', () => {
+    const d = driver();
+    d.down(1, 0, 0, 0);
+    d.move(1, 0, 20, 10);
+    d.take();
+    d.cancel(1, 20);
+    expect(d.log).toEqual([{ kind: 'release' }]);
+  });
+
+  it('scrolling cancels the long press', () => {
+    const d = driver();
+    d.down(1, 0, 0, 0);
+    d.move(1, 0, 20, 10);
+    d.wait(2000);
+    expect(d.actions()).toEqual([]);
+  });
+});
+
+describe('[GEST-1] 1-finger Draw and Nothing modes', () => {
+  it('Draw on a page hands the touch to the tool at once, blurring a text box first', () => {
+    const d = driver({ mode: 'draw', textEditing: true });
+    d.down(1, 50, 50, 0);
+    expect(d.log).toEqual([{ kind: 'blurText' }, { kind: 'claimTool', id: 1 }]);
+    expect(d.state.phase).toBe('idle');
+    expect(d.state.tracks).toEqual([]);
+    expect(d.timers).toEqual([]);
+  });
+
+  it('Draw off a page acts as Nothing: a drag reports dragEnd and a tap still selects', () => {
+    const d = driver({ mode: 'draw', page: () => false });
+    d.down(1, 50, 50, 0);
+    d.move(1, 80, 50, 10);
+    d.up(1, 20);
+    expect(d.log).toEqual([{ kind: 'dragEnd', mode: 'nothing' }]);
+    d.take();
+    d.tap(2, 10, 10, 100);
+    d.wait(1000);
+    expect(d.log).toEqual([action('tap1', 'selection.selectAt', { x: 10, y: 10 })]);
+  });
+
+  it('Nothing never claims the camera; a cancelled drag reports nothing', () => {
+    const d = driver({ mode: 'nothing' });
+    d.down(1, 50, 50, 0);
+    d.move(1, 150, 50, 10);
+    d.cancel(1, 20);
+    d.wait(1000);
+    expect(d.log).toEqual([]);
+  });
+});
+
+describe('[GEST-1][TXT-1] a first finger whose tap another layer owns (B5 armed handle)', () => {
+  /** A driver whose touches `ids` were owned at their down (`RecognizerEnv.tapOwned`). */
+  function owning(ids: readonly number[], over: Partial<EnvState> = {}): Driver {
+    return driver({ owned: new Set(ids), ...over });
+  }
+
+  it('runs no tap action and schedules no long press', () => {
+    const d = owning([1]);
+    d.down(1, 100, 100, 0);
+    expect(d.timers).toEqual([]);
+    d.up(1, 50);
+    d.wait(5000);
+    expect(d.log).toEqual([]);
+    // Held past the long-press time, still nothing.
+    d.down(1, 100, 100, 6000);
+    d.wait(8000);
+    d.up(1, 8000);
+    expect(d.log).toEqual([]);
+  });
+
+  it('inserts no text box with the Text tool and blurs nothing', () => {
+    const d = owning([1], { textTool: true, textEditing: true });
+    d.tap(1, 30, 40, 0);
+    d.wait(1000);
+    expect(d.log).toEqual([]);
+  });
+
+  it('pairs with no double tap on either side', () => {
+    // A plain tap, then the owned one: the first still selects, the second neither zooms nor selects.
+    const after = owning([2]);
+    after.tap(1, 100, 100, 0);
+    after.wait(75);
+    expect(after.take()).toEqual([action('tap1', 'selection.selectAt', { x: 100, y: 100 })]);
+    after.tap(2, 100, 100, 150);
+    after.wait(5000);
+    expect(after.log).toEqual([]);
+    // The owned tap first: the next plain tap is a plain tap, not the second of a double tap.
+    const before = owning([1]);
+    before.tap(1, 100, 100, 0);
+    before.tap(2, 100, 100, 150);
+    before.wait(5000);
+    expect(before.log).toEqual([action('tap1', 'selection.selectAt', { x: 100, y: 100 })]);
+  });
+
+  it('scrolls without blurring a focused text box, so the armed handle outlives the scroll', () => {
+    const d = owning([1], { textEditing: true });
+    d.down(1, 0, 0, 0);
+    d.move(1, 0, 20, 10);
+    expect(d.kinds()).toEqual(['claimCamera', 'claimed', 'scroll1']);
+    d.up(1, 20);
+    d.wait(5000);
+    expect(d.log.map((e) => e.kind)).not.toContain('blurText');
+  });
+
+  it('gets no Draw-mode claim: the touch acts as Nothing', () => {
+    const d = owning([1], { mode: 'draw' });
+    d.down(1, 50, 50, 0);
+    expect(d.log).toEqual([]);
+    d.move(1, 80, 50, 10);
+    d.up(1, 20);
+    expect(d.log).toEqual([{ kind: 'dragEnd', mode: 'nothing' }]);
+    d.take();
+    // The next touch is not owned and draws as usual.
+    d.down(2, 50, 50, 100);
+    expect(d.log).toEqual([{ kind: 'claimTool', id: 2 }]);
+  });
+
+  it.each<[string, (d: Driver) => void]>([
+    [
+      'a 1-finger scroll',
+      (d) => {
+        d.down(1, 100, 100, 0);
+        d.move(1, 100, 120, 10);
+        d.move(1, 100, 160, 30);
+        d.up(1, 40);
+      },
+    ],
+    [
+      'a 2-finger tap',
+      (d) => {
+        d.down(1, 100, 100, 0);
+        d.down(2, 200, 100, 20);
+        d.up(1, 100);
+        d.up(2, 120);
+      },
+    ],
+    [
+      'a 2-finger hold',
+      (d) => {
+        d.down(1, 100, 100, 0);
+        d.down(2, 200, 100, 20);
+        d.wait(1000);
+        d.up(1, 1000);
+        d.up(2, 1010);
+      },
+    ],
+    [
+      'a pinch',
+      (d) => {
+        d.down(1, 100, 100, 0);
+        d.down(2, 200, 100, 20);
+        d.move(1, 60, 100, 40);
+        d.move(2, 240, 100, 40);
+        d.move(1, 20, 100, 60);
+        d.move(2, 280, 100, 60);
+        d.up(1, 80);
+        d.up(2, 90);
+      },
+    ],
+  ])('keeps %s exactly as without an owner', (_label, script) => {
+    const plain = driver();
+    script(plain);
+    plain.wait(5000);
+    const owned = owning([1, 2]);
+    script(owned);
+    owned.wait(5000);
+    expect(plain.log.length).toBeGreaterThan(0);
+    expect(owned.log).toEqual(plain.log);
+  });
+
+  it('forgets the ownership when the next sequence starts', () => {
+    const d = owning([1]);
+    d.tap(1, 100, 100, 0);
+    d.wait(1000);
+    expect(d.log).toEqual([]);
+    d.tap(2, 300, 300, 1000);
+    d.wait(2000);
+    expect(d.log).toEqual([action('tap1', 'selection.selectAt', { x: 300, y: 300 })]);
+    d.take();
+    d.down(3, 10, 10, 3000);
+    d.wait(3450);
+    expect(d.log).toEqual([action('longPress1', 'menu.context', { x: 10, y: 10 })]);
+  });
+});
+
+describe('[GEST-1][HIST-1] 2-, 3- and 4-finger taps', () => {
+  it('a 2-finger tap undoes and a 3-finger tap redoes, at the centroid of the downs', () => {
+    const two = driver();
+    two.down(1, 100, 100, 0);
+    two.down(2, 200, 100, 20);
+    two.up(1, 100);
+    two.up(2, 120);
+    expect(two.log).toEqual([action('undo2', 'history.undo', { x: 150, y: 100 })]);
+
+    const three = driver();
+    three.down(1, 0, 0, 0);
+    three.down(2, 90, 0, 10);
+    three.down(3, 0, 90, 20);
+    three.up(1, 100);
+    three.up(2, 110);
+    three.up(3, 120);
+    expect(three.log).toEqual([action('redo3', 'history.redo', { x: 30, y: 30 })]);
+  });
+
+  it.each([
+    [75, 1],
+    [76, 0],
+  ])('a second finger %i ms after the first gives %i taps (multiFingerArrivalMs 75)', (gap, n) => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.down(2, 200, 100, gap);
+    d.up(1, gap + 50);
+    d.up(2, gap + 60);
+    d.wait(5000);
+    expect(d.actions()).toHaveLength(n);
+  });
+
+  it.each([
+    [240, 1],
+    [241, 0],
+  ])('the last lift %i ms after the last down gives %i taps (tapMaxDurationMs 240)', (ms, n) => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.down(2, 200, 100, 20);
+    d.up(1, 100);
+    d.up(2, 20 + ms);
+    d.wait(5000);
+    expect(d.actions()).toHaveLength(n);
+  });
+
+  it.each([
+    [8, 1],
+    [8.01, 0],
+  ])('a finger moving %f pt gives %i taps (panSlopPt 8 starts the pan)', (dy, n) => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.down(2, 200, 100, 20);
+    d.move(1, 100, 100 + dy, 40);
+    d.up(1, 100);
+    d.up(2, 120);
+    d.wait(5000);
+    expect(d.actions()).toHaveLength(n);
+    if (n === 0) expect(d.kinds()).toContain('claimCamera');
+  });
+
+  it('a 4-finger tap runs touch.tap4 when it is bound and nothing when it is off', () => {
+    for (const bound of ['view.focusToggle', null]) {
+      const s = envState();
+      s.actions['touch.tap4'] = bound;
+      const d = new Driver(s);
+      for (let i = 1; i <= 4; i += 1) d.down(i, i * 40, 100, i * 10);
+      for (let i = 1; i <= 4; i += 1) d.up(i, 100 + i * 10);
+      d.wait(5000);
+      expect(d.log).toEqual(bound === null ? [] : [action('tap4', bound, { x: 100, y: 100 })]);
+    }
+  });
+
+  it('five fingers belong to iPadOS', () => {
+    const d = driver();
+    for (let i = 1; i <= 5; i += 1) d.down(i, i * 40, 100, i * 5);
+    expect(d.state.phase).toBe('done');
+    for (let i = 1; i <= 5; i += 1) d.up(i, 100 + i);
+    d.wait(5000);
+    expect(d.log).toEqual([]);
+  });
+
+  it('three fingers while a text box is edited belong to iPadOS; two still undo', () => {
+    const three = driver({ textEditing: true });
+    three.down(1, 0, 0, 0);
+    three.down(2, 50, 0, 5);
+    three.down(3, 100, 0, 10);
+    expect(three.state.phase).toBe('done');
+    three.up(1, 50);
+    three.up(2, 51);
+    three.up(3, 52);
+    three.wait(5000);
+    expect(three.log).toEqual([]);
+
+    const two = driver({ textEditing: true });
+    two.down(1, 0, 0, 0);
+    two.down(2, 50, 0, 5);
+    two.up(1, 50);
+    two.up(2, 60);
+    expect(two.actions()).toEqual([action('undo2', 'history.undo', { x: 25, y: 0 })]);
+  });
+
+  it('three late fingers end the sequence', () => {
+    const d = driver();
+    d.down(1, 0, 0, 0);
+    d.down(2, 50, 0, 100);
+    d.down(3, 100, 0, 110);
+    expect(d.state.phase).toBe('done');
+  });
+
+  it('a palm cancel of one finger drops the tap', () => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.down(2, 200, 100, 20);
+    d.cancel(1, 50);
+    d.up(2, 60);
+    d.wait(5000);
+    expect(d.log).toEqual([]);
+  });
+});
+
+describe('[GEST-1][HIST-1] 2- and 3-finger double taps', () => {
+  function twoFingerTap(d: Driver, t: number): void {
+    d.down(1, 100, 100, t);
+    d.down(2, 200, 100, t + 10);
+    d.up(1, t + 50);
+    d.up(2, t + 60);
+  }
+
+  it('the Double choice (tap2 off, doubleTap2 undo) undoes on the second tap only', () => {
+    const s = envState();
+    s.actions['touch.tap2'] = null;
+    s.actions['touch.doubleTap2'] = 'history.undo';
+    const d = new Driver(s);
+    twoFingerTap(d, 0);
+    d.wait(359);
+    expect(d.log).toEqual([]);
+    twoFingerTap(d, 360);
+    expect(d.log).toEqual([action('undo2', 'history.undo', { x: 150, y: 100 }, { double: true })]);
+    d.wait(5000);
+    expect(d.actions()).toHaveLength(1);
+  });
+
+  it('a lone tap waits doubleTapWindowMs, then runs the single action (nothing when it is off)', () => {
+    for (const single of ['history.undo', null]) {
+      const s = envState();
+      s.actions['touch.tap2'] = single;
+      s.actions['touch.doubleTap2'] = 'view.fitWidth';
+      const d = new Driver(s);
+      twoFingerTap(d, 0);
+      d.wait(359);
+      expect(d.log).toEqual([]);
+      d.wait(360);
+      expect(d.log).toEqual(single === null ? [] : [action('undo2', single, { x: 150, y: 100 })]);
+    }
+  });
+
+  it.each([
+    [300, ['view.fitWidth']],
+    [301, ['history.undo']],
+  ])('a second tap %i ms after the first lift gives %j', (gap, ids) => {
+    const s = envState();
+    s.actions['touch.doubleTap2'] = 'view.fitWidth';
+    const d = new Driver(s);
+    twoFingerTap(d, 0);
+    // The first tap lifted at 60; the second sequence starts `gap` later.
+    twoFingerTap(d, 60 + gap);
+    expect(d.actions().map((a) => a.actionId)).toEqual(ids);
+  });
+
+  it('a 3-finger double tap runs touch.doubleTap3', () => {
+    const s = envState();
+    s.actions['touch.doubleTap3'] = 'history.redoAll';
+    const d = new Driver(s);
+    for (const t0 of [0, 200]) {
+      d.down(1, 0, 0, t0);
+      d.down(2, 30, 0, t0 + 5);
+      d.down(3, 60, 0, t0 + 10);
+      d.up(1, t0 + 50);
+      d.up(2, t0 + 55);
+      d.up(3, t0 + 60);
+    }
+    expect(d.log).toEqual([action('redo3', 'history.redoAll', { x: 30, y: 0 }, { double: true })]);
+  });
+
+  it('a different finger count does not pair: the pending single runs first', () => {
+    const s = envState();
+    s.actions['touch.doubleTap2'] = 'view.fitWidth';
+    const d = new Driver(s);
+    twoFingerTap(d, 0);
+    d.down(1, 0, 0, 100);
+    d.down(2, 30, 0, 105);
+    d.down(3, 60, 0, 110);
+    d.up(1, 150);
+    d.up(2, 155);
+    d.up(3, 160);
+    expect(d.actions().map((a) => a.gesture)).toEqual(['undo2', 'redo3']);
+  });
+});
+
+describe('[GEST-1][HIST-1] 2- and 3-finger hold (HIST-1)', () => {
+  function hold(d: Driver, fingers = 2, t = 0): void {
+    for (let i = 1; i <= fingers; i += 1) d.down(i, i * 50, 100, t + (i - 1) * 10);
+  }
+
+  it('steps after hold.delayMs, then every holdRepeatMs, and its lift is no tap', () => {
+    const d = driver();
+    hold(d);
+    // The second finger landed at 10: the first step is due at 610.
+    d.wait(609);
+    expect(d.log).toEqual([]);
+    d.wait(610);
+    expect(d.log).toEqual([
+      action('undo2', 'history.undo', { x: 75, y: 100 }, { hold: true, count: 1 }),
+    ]);
+    d.wait(729);
+    expect(d.actions()).toHaveLength(1);
+    d.wait(730);
+    d.wait(850);
+    expect(d.actions().map((a) => a.detail?.count)).toEqual([1, 2, 3]);
+    d.up(1, 900);
+    d.up(2, 910);
+    d.wait(5000);
+    expect(d.actions()).toHaveLength(3);
+  });
+
+  it('uses the synced hold.delayMs', () => {
+    const d = driver({ holdDelayMs: 400 });
+    hold(d);
+    d.wait(409);
+    expect(d.log).toEqual([]);
+    d.wait(410);
+    expect(d.actions()).toHaveLength(1);
+  });
+
+  it('reports the gesture once with count 0 when the action is disabled, then stops', () => {
+    const d = driver();
+    d.s.disabled.add('history.undo');
+    hold(d);
+    d.wait(5000);
+    expect(d.log).toEqual([
+      action('undo2', 'history.undo', { x: 75, y: 100 }, { hold: true, count: 0 }),
+    ]);
+    d.up(1, 6000);
+    d.up(2, 6001);
+    expect(d.actions()).toHaveLength(1);
+  });
+
+  it.each([
+    [12, 2],
+    [12.01, 1],
+  ])('a %f pt drift while holding gives %i steps (tapSlopPt 12)', (dx, steps) => {
+    const d = driver();
+    hold(d);
+    d.wait(610);
+    d.move(1, 50 + dx, 100, 620);
+    d.wait(730);
+    expect(d.actions()).toHaveLength(steps);
+  });
+
+  it('a third finger while holding ends the hold', () => {
+    const d = driver();
+    hold(d);
+    d.wait(610);
+    d.down(3, 300, 100, 650);
+    d.wait(5000);
+    expect(d.actions()).toHaveLength(1);
+    expect(d.state.phase).toBe('done');
+  });
+
+  it('a 3-finger hold redoes', () => {
+    const d = driver();
+    hold(d, 3);
+    d.wait(620);
+    expect(d.log).toEqual([
+      action('redo3', 'history.redo', { x: 100, y: 100 }, { hold: true, count: 1 }),
+    ]);
+  });
+
+  it('late fingers and a pan schedule no hold', () => {
+    const late = driver();
+    late.down(1, 50, 100, 0);
+    late.down(2, 100, 100, 76);
+    late.wait(5000);
+    expect(late.actions()).toEqual([]);
+
+    const pan = driver();
+    hold(pan);
+    pan.move(1, 50, 120, 100);
+    pan.wait(5000);
+    expect(pan.actions()).toEqual([]);
+  });
+});
+
+describe('[GEST-1] 2-finger pan and pinch', () => {
+  it('claims the camera once, pans and flings', () => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.down(2, 200, 100, 10);
+    d.move(1, 100, 110, 20);
+    expect(d.take()).toEqual([
+      { kind: 'claimCamera', ids: [1, 2] },
+      { kind: 'claimed', ids: [1, 2], since: 0, join: false },
+    ]);
+    expect(d.state.phase).toBe('panPinch');
+    d.move(2, 200, 110, 30);
+    expect(d.take()).toEqual([{ kind: 'pan', dx: 0, dy: 5 }]);
+    d.up(1, 40);
+    expect(d.take()).toEqual([{ kind: 'momentum', vx: 0, vy: 0.5 }]);
+    expect(d.state.phase).toBe('done');
+    d.up(2, 50);
+    d.wait(5000);
+    expect(d.log).toEqual([]);
+  });
+
+  function pinchIn(d: Driver): void {
+    d.down(1, 100, 100, 0);
+    d.down(2, 300, 100, 10);
+    d.move(2, 285, 100, 110);
+    d.move(2, 270, 100, 120);
+    d.move(2, 255, 100, 130);
+  }
+
+  it('zooms once unlocked and reports a fast closing pinch', () => {
+    const d = driver();
+    pinchIn(d);
+    const zoom = d.log.filter((e) => e.kind === 'zoom');
+    expect(zoom).toHaveLength(1);
+    expect(zoom[0]).toMatchObject({ kind: 'zoom', cx: 185, cy: 100 });
+    expect(zoom[0]?.kind === 'zoom' ? zoom[0].factor : 0).toBeCloseTo(155 / 170, 9);
+    d.take();
+    d.up(2, 140);
+    expect(d.log.at(-1)).toEqual({ kind: 'pinchEnd', fast: true });
+  });
+
+  it('a pinch that rested before the lift is not fast; a pure pan reports no pinchEnd', () => {
+    const rested = driver();
+    pinchIn(rested);
+    rested.take();
+    rested.up(2, 300);
+    expect(rested.log).toEqual([{ kind: 'release' }, { kind: 'pinchEnd', fast: false }]);
+
+    const pan = driver();
+    pan.down(1, 100, 100, 0);
+    pan.down(2, 200, 100, 10);
+    pan.move(1, 100, 120, 20);
+    pan.move(2, 200, 120, 30);
+    pan.up(1, 300);
+    expect(pan.kinds()).not.toContain('pinchEnd');
+  });
+
+  it('a cancel during a pinch releases without pinchEnd', () => {
+    const d = driver();
+    pinchIn(d);
+    d.take();
+    d.cancel(2, 140);
+    expect(d.log).toEqual([{ kind: 'release' }]);
+  });
+
+  it('a third finger ends the pan (iPadOS owns it)', () => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.down(2, 200, 100, 10);
+    d.move(1, 100, 120, 20);
+    d.take();
+    d.down(3, 300, 100, 200);
+    expect(d.log).toEqual([{ kind: 'release' }]);
+    expect(d.state.phase).toBe('done');
+    d.take();
+    d.move(1, 100, 200, 210);
+    d.up(1, 220);
+    d.up(2, 230);
+    d.up(3, 240);
+    d.wait(5000);
+    expect(d.log).toEqual([]);
+  });
+
+  it('a second finger joining a 1-finger scroll continues as a 2-finger pan without a jump', () => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.move(1, 100, 120, 20);
+    d.take();
+    d.down(2, 200, 120, 40);
+    expect(d.take()).toEqual([{ kind: 'claimed', ids: [2], since: 40, join: true }]);
+    expect(d.state.phase).toBe('panPinch');
+    d.move(2, 200, 130, 50);
+    expect(d.take()).toEqual([{ kind: 'pan', dx: 0, dy: 5 }]);
+  });
+
+  it('a scroll joined by two handed-back touches at once releases the camera', () => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.move(1, 100, 120, 20);
+    d.take();
+    d.handBack({ id: 2, x: 200, y: 100, t: 30 }, { id: 3, x: 300, y: 100, t: 40 });
+    expect(d.log).toEqual([{ kind: 'release' }]);
+    expect(d.state.phase).toBe('done');
+  });
+});
+
+describe('[GEST-1] pen down (ADR-0006 §1)', () => {
+  it('releases a running scroll and drops the rest of the sequence', () => {
+    const d = driver();
+    d.down(1, 0, 0, 0);
+    d.move(1, 0, 20, 10);
+    d.take();
+    d.penDown(20);
+    expect(d.log).toEqual([{ kind: 'release' }]);
+    d.move(1, 0, 60, 30);
+    d.up(1, 40);
+    d.wait(5000);
+    expect(d.log).toEqual([{ kind: 'release' }]);
+  });
+
+  it('releases a 2-finger pan', () => {
+    const d = driver();
+    d.down(1, 100, 100, 0);
+    d.down(2, 200, 100, 10);
+    d.move(1, 100, 120, 20);
+    d.take();
+    d.penDown(30);
+    expect(d.log).toEqual([{ kind: 'release' }]);
+  });
+
+  it('still runs a finished 2-finger tap that waits for its double', () => {
+    const s = envState();
+    s.actions['touch.doubleTap2'] = 'view.fitWidth';
+    const d = new Driver(s);
+    d.down(1, 100, 100, 0);
+    d.down(2, 200, 100, 10);
+    d.up(1, 50);
+    d.up(2, 60);
+    d.penDown(100);
+    expect(d.log).toEqual([action('undo2', 'history.undo', { x: 150, y: 100 })]);
+  });
+
+  it('drops a pending 1-finger tap, a long press and a hold', () => {
+    const tap = driver();
+    tap.tap(1, 10, 10, 0, 30);
+    tap.penDown(40);
+    tap.wait(5000);
+    expect(tap.log).toEqual([]);
+
+    const press = driver();
+    press.down(1, 10, 10, 0);
+    press.penDown(100);
+    press.wait(5000);
+    expect(press.log).toEqual([]);
+
+    const held = driver();
+    held.down(1, 10, 10, 0);
+    held.down(2, 60, 10, 10);
+    held.penDown(100);
+    held.wait(5000);
+    expect(held.log).toEqual([]);
+  });
+
+  it('with no touch down it leaves the recogniser idle', () => {
+    const d = driver();
+    d.penDown(10);
+    expect(d.state.phase).toBe('idle');
+    expect(d.log).toEqual([]);
+  });
+});
+
+describe('[GEST-1] deadlines and the router timer', () => {
+  it('a late timer still runs the deadlines, in order, before the next input', () => {
+    const d = driver();
+    d.autoTick = false;
+    d.tap(1, 10, 10, 0, 30);
+    d.down(2, 500, 500, 200);
+    expect(d.log).toEqual([action('tap1', 'selection.selectAt', { x: 10, y: 10 })]);
+  });
+
+  it('a late hold timer steps once and counts the next step from now', () => {
+    const d = driver();
+    d.down(1, 50, 100, 0);
+    d.down(2, 100, 100, 10);
+    d.autoTick = false;
+    // The router timer comes 390 ms late: one step, then the next one 120 ms later.
+    d.timerAt = Number.POSITIVE_INFINITY;
+    const step = tickRecognizer(d.state, 1000, d.config, d.env);
+    expect(step.effects.filter((e) => e.kind === 'action')).toHaveLength(1);
+    expect(step.effects.at(-1)).toEqual({ kind: 'timer', at: 1120 });
+  });
+
+  it('a tick with nothing due changes nothing', () => {
+    const d = driver();
+    const step = tickRecognizer(d.state, 100, d.config, d.env);
+    expect(step.effects).toEqual([]);
+    expect(step.state.phase).toBe('idle');
+  });
+
+  it('starts every sequence from the initial state', () => {
+    expect(initialRecognizerState()).toBe(initialRecognizerState());
+    expect(Object.isFrozen(initialRecognizerState())).toBe(true);
+    expect(initialRecognizerState().timerAt).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
+describe('[GEST-1] draw-mode handover window (ADR-0006 §2 rule 8)', () => {
+  it.each([
+    [250, 1],
+    [251, 0],
+  ])('a finger handed back %i ms after the first down gives %i taps (handoverMs 250)', (t, n) => {
+    const d = driver({ mode: 'draw' });
+    d.handBack({ id: 1, x: 100, y: 100, t: 0 }, { id: 2, x: 200, y: 100, t });
+    d.up(1, t + 50);
+    d.up(2, t + 60);
+    d.wait(5000);
+    expect(d.actions()).toHaveLength(n);
+    if (n === 1)
+      expect(d.actions()[0]).toEqual(action('undo2', 'history.undo', { x: 150, y: 100 }));
+  });
+});
+
+describe('[GEST-1] random touch streams (fast-check)', () => {
+  type Op =
+    | { readonly kind: 'down'; readonly id: number; readonly x: number; readonly y: number }
+    | { readonly kind: 'move'; readonly id: number; readonly dx: number; readonly dy: number }
+    | { readonly kind: 'up' | 'cancel'; readonly id: number }
+    | { readonly kind: 'pen' };
+
+  const coord = fc.integer({ min: 0, max: 800 });
+  const delta = fc.integer({ min: -40, max: 40 });
+  const id = fc.integer({ min: 1, max: 5 });
+  const op: fc.Arbitrary<Op> = fc.oneof(
+    {
+      weight: 3,
+      arbitrary: fc.record({ kind: fc.constant('down' as const), id, x: coord, y: coord }),
+    },
+    {
+      weight: 5,
+      arbitrary: fc.record({ kind: fc.constant('move' as const), id, dx: delta, dy: delta }),
+    },
+    { weight: 3, arbitrary: fc.record({ kind: fc.constant('up' as const), id }) },
+    { weight: 1, arbitrary: fc.record({ kind: fc.constant('cancel' as const), id }) },
+    { weight: 1, arbitrary: fc.record({ kind: fc.constant('pen' as const) }) },
+  );
+  const stream = fc.array(fc.tuple(op, fc.integer({ min: 0, max: 400 })), { maxLength: 60 });
+  const mode = fc.constantFrom<OneFingerMode>('scroll', 'draw', 'nothing');
+
+  it('never leaves the camera driven, pans only while driven and ends idle', () => {
+    fc.assert(
+      fc.property(stream, mode, fc.boolean(), (ops, m, doubles) => {
+        const s = envState({ mode: m, page: (p) => p.x < 600 });
+        if (doubles) {
+          s.actions['touch.doubleTap2'] = 'view.fitWidth';
+          s.actions['touch.tap4'] = 'view.focusToggle';
+        }
+        const d = new Driver(s);
+        const pos = new Map<number, Point>();
+        let t = 0;
+        for (const [o, gap] of ops) {
+          t += gap;
+          if (o.kind === 'pen') d.penDown(t);
+          else if (o.kind === 'down') {
+            if (pos.has(o.id)) continue;
+            pos.set(o.id, { x: o.x, y: o.y });
+            d.down(o.id, o.x, o.y, t);
+          } else if (o.kind === 'move') {
+            const p = pos.get(o.id);
+            if (p === undefined) continue;
+            const next = { x: p.x + o.dx, y: p.y + o.dy };
+            pos.set(o.id, next);
+            d.move(o.id, next.x, next.y, t);
+          } else {
+            if (!pos.delete(o.id)) continue;
+            d.up(o.id, t, o.kind);
+          }
+        }
+        for (const k of [...pos.keys()]) {
+          t += 10;
+          d.up(k, t);
+        }
+        d.wait(t + 10_000);
+
+        let driven = false;
+        const allowed = new Set([
+          'selection.selectAt',
+          'text.insertAt',
+          'history.undo',
+          'history.redo',
+          'menu.context',
+          'view.fitWidth',
+          'view.focusToggle',
+        ]);
+        d.log.forEach((e, i) => {
+          switch (e.kind) {
+            case 'claimCamera':
+              expect(driven).toBe(false);
+              driven = true;
+              break;
+            case 'claimed': {
+              const prev = d.log[i - 1];
+              if (e.join) expect(driven).toBe(true);
+              else expect(prev).toEqual({ kind: 'claimCamera', ids: e.ids });
+              break;
+            }
+            case 'pan':
+            case 'zoom':
+              expect(driven).toBe(true);
+              break;
+            case 'momentum':
+            case 'release':
+              expect(driven).toBe(true);
+              driven = false;
+              break;
+            case 'action':
+              expect(allowed.has(e.actionId)).toBe(true);
+              break;
+            default:
+              break;
+          }
+        });
+        expect(driven).toBe(false);
+        expect(d.state.phase).toBe('idle');
+        expect(d.state.tracks).toEqual([]);
+        expect(d.timerAt).toBe(Number.POSITIVE_INFINITY);
+      }),
+      { numRuns: 300, seed: 1208 },
+    );
+  });
+});

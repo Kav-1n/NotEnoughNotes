@@ -26,6 +26,7 @@ import { t } from '@/ui/strings';
 import type { Router } from '../router';
 import { statusStore } from '../status';
 import { type BlobPins, createBlobPins } from './blobPins';
+import { createInertKeymap, type Keymap } from '../keyboard/lazyKeymap'; // B12
 import { createIdleGate, type IdleGate } from '../pwa'; // B14
 import { openDeviceSettings } from './device';
 import { exportNotebookFromMemory } from './exportNotebook';
@@ -81,6 +82,12 @@ export interface AppServicesRuntime {
   recordProblem(problem: AppStorageProblem): void;
 }
 
+/** B12: the keymap's composition hooks (`attachKeymap`). */
+export interface KeymapHooks {
+  readonly ready?: (services: AppServices) => void;
+  readonly firstRender?: () => void;
+} // B12
+
 export interface ServicesFoundation {
   readonly scheduler: Scheduler;
   readonly origins: OriginRegistry;
@@ -91,6 +98,12 @@ export interface ServicesFoundation {
   readonly blobPins: BlobPins;
   /** B14: compose.ts creates the shared idle gate right after step 2 and hands it over before step 7. */
   attachIdle(idle: IdleGate): void; // B14
+  /**
+   * B12: compose.ts creates the keymap at step 5 and hands it over before step 7. `ready` runs once the services
+   * exist and `firstRender` after the first render (the lazy keymap loads its matcher when the page is idle). The
+   * services own the keymap and dispose it.
+   */
+  attachKeymap(keymap: Keymap, hooks?: KeymapHooks): void; // B12
   finishStep7(editor?: ReturnType<typeof createEditorRegistries>): Promise<AppServicesRuntime>;
 }
 
@@ -163,6 +176,8 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
   const sessionController = createSessionController();
 
   let attachedIdle: IdleGate | null = null; // B14
+  let attachedKeymap: Keymap | null = null; // B12
+  let keymapHooks: KeymapHooks | undefined; // B12
 
   return {
     scheduler,
@@ -177,9 +192,15 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
       attachedIdle = idle; // B14
     },
 
+    attachKeymap(keymap: Keymap, hooks?: KeymapHooks): void {
+      attachedKeymap = keymap; // B12
+      keymapHooks = hooks; // B12
+    },
+
     async finishStep7(editor = createEditorRegistries()): Promise<AppServicesRuntime> {
       // B14: services.idle (fallback only for callers that bypass compose(), e.g. unit tests)
       const idle = attachedIdle ?? createIdleGate({ scheduler, docStore });
+      const keymap = attachedKeymap ?? createInertKeymap(); // B12: inert outside compose()
       // Composition step 7 [B2w]: open `lib` and `prefs` docs + load device-only settings before router starts
       const [libDoc, prefsDoc, deviceResult] = await (async () => {
         try {
@@ -194,6 +215,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
           return [lib, prefs, device] as const;
         } catch (error) {
           idle.dispose(); // B14: failed boot must not leave idle listeners attached
+          keymap.dispose(); // B12: nor keymap listeners
           docStore.destroy();
           broadcast.close();
           throw error;
@@ -298,6 +320,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
           // 1. Unsubscribe feeds and listeners
           statusFeeds.dispose();
           idle.dispose(); // B14
+          keymap.dispose(); // B12
           unsubVisibility();
           win?.removeEventListener('pagehide', markPageHide, { capture: true });
           win?.removeEventListener('pagehide', onPageHide);
@@ -357,6 +380,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
         blobPins,
         exportNotebook: runExportNotebook,
         idle, // B14
+        keymap, // B12
         dispose,
       };
 
@@ -365,6 +389,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
           return;
         }
         firstRenderStarted = true;
+        keymapHooks?.firstRender?.(); // B12
 
         // 1. Request storage persistence asynchronously after first render (SYNC-1, A4x F12)
         void requestPersistence({
@@ -424,6 +449,7 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
       problemSinks.set(services, (problem) => {
         statusFeeds.handleProblem(problem);
       });
+      keymapHooks?.ready?.(services); // B12
 
       return {
         services,

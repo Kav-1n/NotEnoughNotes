@@ -1,6 +1,7 @@
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
 import { showToast } from '@/app/status'; // B4
+import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';
 import {
   BALLPOINT_ID,
@@ -19,6 +20,10 @@ import {
 } from '@/engine/tools';
 import { installTemplatesEditor } from '@/features/templates'; // B4
 import { install as installText } from '@/features/text';
+import { t } from '@/ui/strings'; // B12
+import { registerHudAction } from './hud/hudAction'; // B12
+import { HudOverlay } from './hud/HudOverlay'; // B12
+import { registerTextHandleOwners } from './hud/textHandleOwner'; // B12
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
@@ -113,6 +118,18 @@ export function installEditor(services: AppServices): () => void {
   );
   // endregion B5
   // region B12
+  cleanups.push(
+    services.strokeFilters.register(
+      SCRIBBLE_FILTER_ID,
+      createScribbleFilter({
+        enabled: () => services.prefs.accessor.get('gestures')['scribbleErase.enabled'],
+        label: () => t('editor.scribbleEraseLabel'),
+      }),
+    ),
+    registerSlotFill('editor.overlay', { id: 'b12.hud', Component: HudOverlay }),
+    registerHudAction(services.actions, services.device),
+    registerTextHandleOwners(services.extensions, services.keymap),
+  );
   // endregion B12
   // region B3x
   // endregion B3x
