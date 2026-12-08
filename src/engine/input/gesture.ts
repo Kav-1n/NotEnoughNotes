@@ -114,6 +114,11 @@ export interface PalmHooks {
   // region B12 (merged release)
   /** Lets several held touches through at once, replaying their buffered events merged in one timestamp order. */
   releaseAll?(pointerIds: readonly number[]): void;
+  /**
+   * The system cancelled a held touch (B12-fix ruling 2): its buffered events are dropped and never replayed, its token
+   * is released and the contact forgotten. Not a palm. The shield falls back to `reject` when this is missing.
+   */
+  discard?(pointerId: number): void;
   // endregion B12
 }
 

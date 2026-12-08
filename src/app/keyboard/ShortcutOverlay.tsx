@@ -13,6 +13,9 @@ import { Icon } from '@/ui/icons';
 import { useOverlayBehavior } from '@/ui/overlays';
 import { Button, IconButton, KbdKeycap, SearchField, SegmentedControl } from '@/ui/primitives';
 import { t } from '@/ui/strings';
+// The overlay's rows are editor-catalogue keys (`// region B12` of src/ui/strings/editor.ts). This lazy chunk also
+// opens over the Library, so it registers that catalogue itself (idempotent; P1, scripts/catalogue-guards.test.ts).
+import '@/ui/strings/registerEditor';
 import { type AppServices, useServices } from '../services';
 import { formatShortcut } from './format';
 import styles from './ShortcutOverlay.module.css';
@@ -286,7 +289,15 @@ export default function ShortcutOverlay(): JSX.Element {
             />
           </div>
         </div>
-        <div role="tabpanel" aria-label={tabLabel(tab)} className={styles.body} data-tab={tab}>
+        {/* tabIndex 0 (WAI-ARIA APG tabs): the keyboard can focus and scroll the panel, which at 320 pt overflows and,
+            on Touch & Pencil, has no control of its own (axe scrollable-region-focusable). */}
+        <div
+          role="tabpanel"
+          aria-label={tabLabel(tab)}
+          tabIndex={0}
+          className={styles.body}
+          data-tab={tab}
+        >
           {tab === 'keyboard' ? (
             <KeyboardPanel services={services} />
           ) : (

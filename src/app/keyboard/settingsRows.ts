@@ -2,7 +2,7 @@
  * Pure model behind B12's Settings row groups (B12 item 7, `11-settings.md` §2.2–§2.3, ADR-0006 §2 and §10): the 8
  * per-device palm thresholds in ADR-0006 §2 rule order and "Reset gestures to defaults".
  */
-import { resetGesturePrefs } from '@/engine/gestures/prefs';
+import { type PencilAction, resetGesturePrefs } from '@/engine/gestures/prefs';
 import { GESTURE_RANGES, type PrefsAccessor } from '@/model';
 import type { StringKeyWithoutParams } from '@/ui/strings';
 import type { DeviceSettingsStore, PALM_KEY_RANGES } from '../services/device';
@@ -34,6 +34,20 @@ export const DELAY_STEP_MS = 50;
 
 export const HOLD_DELAY_RANGE = GESTURE_RANGES['hold.delayMs'];
 export const SNAP_DELAY_RANGE = GESTURE_RANGES['snap.delayMs'];
+
+/**
+ * The label of each Pencil double-tap and squeeze action (`PencilActionRows` and the overlay's Touch & Pencil rows).
+ * It lives here, not in `shortcutRows.ts`, so the Settings rows import no overlay row (editor-catalogue) strings.
+ */
+export const PENCIL_ACTION_KEY: Readonly<Record<PencilAction, StringKeyWithoutParams>> =
+  Object.freeze({
+    system: 'settings.pencilSystem',
+    eraserToggle: 'settings.pencilEraserToggle',
+    previousTool: 'settings.pencilPreviousTool',
+    colorPalette: 'settings.pencilColorPalette',
+    radialPalette: 'settings.radialPalette',
+    off: 'settings.optOff',
+  });
 
 export interface GestureResetDeps {
   readonly prefs: { readonly accessor: PrefsAccessor };

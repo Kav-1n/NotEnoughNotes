@@ -22,6 +22,7 @@ import type { GestureSettings } from '@/model';
 import { type StringKeyWithoutParams, t } from '@/ui/strings';
 import type { OneFingerMode } from '../services/device';
 import { chordOf } from './keymap';
+import { PENCIL_ACTION_KEY } from './settingsRows';
 
 export type ShortcutCategoryId = 'tools' | 'presets' | 'text' | 'history' | 'zoom' | 'window';
 
@@ -161,10 +162,34 @@ export const SHORTCUT_DESCRIPTORS: readonly Descriptor[] = Object.freeze([
   },
 ]);
 
+/**
+ * Live action families the sheet folds into one row, so per-key actions do not repeat a title once per key: B3's
+ * `preset.apply:1`…`9` take the mockup row "Favorite presets 1–9", and B3s's `selection.nudge:<dir>` and
+ * `selection.nudgeFar:<dir>` one row each with their four arrow keycaps (04-selection-objects.md: arrows nudge 1 pt,
+ * Shift + Arrow 10 pt). The row id is the family (`preset.apply`).
+ */
+export const FAMILY_ROWS: Readonly<
+  Record<string, { readonly titleKey: StringKeyWithoutParams; readonly caps?: readonly string[] }>
+> = Object.freeze({
+  'preset.apply': { titleKey: 'shortcuts.descPresets', caps: ['1–9'] },
+  'selection.nudge': { titleKey: 'shortcuts.descNudge' },
+  'selection.nudgeFar': { titleKey: 'shortcuts.descNudgeFar' },
+});
+
+const familyOf = (id: string): string | undefined => {
+  const colon = id.indexOf(':');
+  return colon > 0 ? id.slice(0, colon) : undefined;
+};
+
 export interface KeyboardRow {
   readonly id: string;
   readonly title: string;
   readonly keys: readonly string[];
+  /**
+   * Every key a folded keycap stands for, for the filter only (B12-fix nit 4): "1–9" shows one cap, yet typing any
+   * digit finds the row. Absent when `keys` already lists every key.
+   */
+  readonly searchKeys?: readonly string[];
   /** `true` for a PRD §6.3 descriptor (no live action yet). */
   readonly descriptor: boolean;
 }
@@ -176,8 +201,8 @@ export interface KeyboardSection {
 }
 
 /**
- * Keyboard tab sections in mockup order; empty categories are dropped. `query` filters rows by title or keycap
- * (case-insensitive, trimmed).
+ * Keyboard tab sections in mockup order; empty categories are dropped. `query` filters rows by title, keycap or any key
+ * a folded keycap stands for (`searchKeys`), case-insensitive and trimmed.
  */
 export function buildKeyboardSections(
   actions: readonly AnyAction[],
@@ -191,10 +216,31 @@ export function buildKeyboardSections(
     if (list === undefined) byCategory.set(category, [row]);
     else list.push(row);
   };
+  const families = new Map<string, string[]>();
   for (const action of actions) {
     const shortcuts = action.shortcuts ?? [];
     if (shortcuts.length === 0) continue;
     for (const shortcut of shortcuts) live.add(chordOf(shortcut));
+    const family = familyOf(action.id);
+    const fold = family === undefined ? undefined : FAMILY_ROWS[family];
+    if (family !== undefined && fold !== undefined) {
+      const keys = families.get(family);
+      if (keys !== undefined) {
+        keys.push(...shortcuts.map(format));
+        continue;
+      }
+      const first = shortcuts.map(format);
+      families.set(family, first);
+      // `first` is the family's key list: later members push their keys into it, so the filter sees all of them.
+      push(categoryOf(action), {
+        id: family,
+        title: t(fold.titleKey),
+        keys: fold.caps ?? first,
+        ...(fold.caps === undefined ? {} : { searchKeys: first }),
+        descriptor: false,
+      });
+      continue;
+    }
     push(categoryOf(action), {
       id: action.id,
       title: action.title,
@@ -208,14 +254,17 @@ export function buildKeyboardSections(
       id: descriptor.id,
       title: t(descriptor.titleKey),
       keys: descriptor.caps ?? descriptor.chords.map(format),
+      ...(descriptor.caps === undefined ? {} : { searchKeys: descriptor.chords.map(format) }),
       descriptor: true,
     });
   }
   const needle = query.trim().toLocaleLowerCase();
+  const hit = (key: string): boolean => key.toLocaleLowerCase().includes(needle);
   const matches = (row: KeyboardRow): boolean =>
     needle === '' ||
     row.title.toLocaleLowerCase().includes(needle) ||
-    row.keys.some((key) => key.toLocaleLowerCase().includes(needle));
+    row.keys.some(hit) ||
+    row.searchKeys?.some(hit) === true;
   const out: KeyboardSection[] = [];
   for (const category of SHORTCUT_CATEGORIES) {
     const rows = (byCategory.get(category.id) ?? []).filter(matches);
@@ -253,17 +302,6 @@ export interface GestureSection {
   /** A note under the rows (the web Pencil note when double-tap and squeeze can't reach Safari). */
   readonly note?: string;
 }
-
-/** The label of each Pencil double-tap and squeeze action (overlay rows and `PencilActionRows`). */
-export const PENCIL_ACTION_KEY: Readonly<Record<PencilAction, StringKeyWithoutParams>> =
-  Object.freeze({
-    system: 'settings.pencilSystem',
-    eraserToggle: 'settings.pencilEraserToggle',
-    previousTool: 'settings.pencilPreviousTool',
-    colorPalette: 'settings.pencilColorPalette',
-    radialPalette: 'settings.radialPalette',
-    off: 'settings.optOff',
-  });
 
 function row(id: string, gesture: string, action: string | null): GestureRow {
   return { id, gesture, action: action ?? t('settings.optOff'), off: action === null };

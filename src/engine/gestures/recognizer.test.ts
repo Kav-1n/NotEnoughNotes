@@ -328,6 +328,126 @@ describe('[GEST-1] empty-canvas double tap (J11)', () => {
   });
 });
 
+describe('[GEST-1] a gesture between two 1-finger taps breaks the double tap (B12-fix ruling 3)', () => {
+  const SELECT = action('tap1', 'selection.selectAt', { x: 100, y: 100 });
+
+  /**
+   * A 1-finger tap on empty canvas at (100, 100) from 0 to `firstLiftT` ms, then `between`, then a second 1-finger tap
+   * at the same point from `secondT` to `secondT + 20` ms, inside the double-tap window of the first lift. Returns the
+   * effects of `between` and of the second tap.
+   */
+  function tapAround(
+    d: Driver,
+    between: (d: Driver) => void,
+    secondT: number,
+    firstLiftT = 20,
+  ): { readonly between: RecognizerEffect[]; readonly after: RecognizerEffect[] } {
+    d.tap(1, 100, 100, 0, firstLiftT);
+    d.wait(75);
+    expect(d.take()).toEqual([SELECT]);
+    between(d);
+    const mid = d.take();
+    expect(secondT - firstLiftT).toBeLessThanOrEqual(d.config.doubleTapWindowMs);
+    d.tap(9, 100, 100, secondT, 20);
+    d.wait(secondT + 5000);
+    return { between: mid, after: d.take() };
+  }
+
+  it('P8b: a 2-finger Undo (90–120 ms) between the taps', () => {
+    const r = tapAround(
+      driver(),
+      (d) => {
+        d.down(2, 100, 100, 90);
+        d.down(3, 200, 100, 100);
+        d.up(2, 110);
+        d.up(3, 120);
+      },
+      210,
+    );
+    expect(r.between).toEqual([action('undo2', 'history.undo', { x: 150, y: 100 })]);
+    expect(r.after).toEqual([SELECT]);
+  });
+
+  it('P8b: a 1-finger scroll (90–150 ms) between the taps', () => {
+    const r = tapAround(
+      driver(),
+      (d) => {
+        d.down(2, 100, 100, 90);
+        d.move(2, 100, 130, 110);
+        d.move(2, 100, 160, 130);
+        d.up(2, 150);
+      },
+      210,
+    );
+    expect(r.between.map((e) => e.kind)).toEqual(expect.arrayContaining(['scroll1', 'dragEnd']));
+    expect(r.after).toEqual([SELECT]);
+  });
+
+  it('a 1-finger drag in Nothing mode between the taps', () => {
+    const r = tapAround(
+      driver({ mode: 'nothing' }),
+      (d) => {
+        d.down(2, 100, 100, 90);
+        d.move(2, 100, 130, 110);
+        d.up(2, 150);
+      },
+      210,
+    );
+    expect(r.between).toEqual([{ kind: 'dragEnd', mode: 'nothing' }]);
+    expect(r.after).toEqual([SELECT]);
+  });
+
+  it('a cancelled touch between the taps', () => {
+    const r = tapAround(
+      driver(),
+      (d) => {
+        d.down(2, 100, 100, 90);
+        d.cancel(2, 120);
+      },
+      210,
+    );
+    expect(r.between).toEqual([]);
+    expect(r.after).toEqual([SELECT]);
+  });
+
+  it('a long press between the taps (a 1000 ms double-tap window makes it reachable)', () => {
+    // With the shipped 300 ms window and 450 ms long press, no long press fits between two taps of a double tap.
+    const r = tapAround(
+      new Driver(envState(), { ...CONFIG, doubleTapWindowMs: 1000 }),
+      (d) => {
+        d.down(2, 100, 100, 90);
+        d.wait(540);
+        d.up(2, 600);
+      },
+      700,
+    );
+    expect(r.between).toEqual([action('longPress1', 'menu.context', { x: 100, y: 100 })]);
+    expect(r.after).toEqual([SELECT]);
+  });
+
+  it('a still touch held past tapMaxDurationMs (241 ms, no long press) between the taps', () => {
+    // Reachable with the shipped values: the first tap lifts at 70 and fires at 75, the still touch runs 80–321, and
+    // the second tap lands 260 ms after the first lift.
+    const r = tapAround(
+      driver(),
+      (d) => {
+        d.down(2, 100, 100, 80);
+        d.up(2, 321);
+      },
+      330,
+      70,
+    );
+    expect(r.between).toEqual([]);
+    expect(r.after).toEqual([SELECT]);
+  });
+
+  it('two plain taps still zoom (the clears touch only intervening gestures)', () => {
+    const r = tapAround(driver(), () => undefined, 210);
+    expect(r.between).toEqual([]);
+    expect(r.after).toEqual([{ kind: 'toggleZoom', point: { x: 100, y: 100 } }]);
+  });
+});
+
 describe('[GEST-1] 1-finger long press', () => {
   it('runs touch.longPress1 at the finger after 450 ms and ends the sequence', () => {
     const d = driver();

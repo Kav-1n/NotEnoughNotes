@@ -375,6 +375,8 @@ function fireLongPress(x: Ctx, at: number): void {
   if (env.textEditing()) x.effects.push({ kind: 'blurText' });
   x.effects.push({ kind: 'action', gesture: 'longPress1', actionId, point: { x: k.x, y: k.y } });
   d.phase = 'done';
+  // A gesture between two taps breaks the double tap (B12-fix ruling 3).
+  d.lastTap = null;
 }
 
 /** 2/3-finger hold (HIST-1): the first step after `hold.delayMs`, then one every `holdRepeatMs` while enabled. */
@@ -572,6 +574,8 @@ function joinScroll(x: Ctx, k: Track, t: number, n: number): void {
 function enterMulti(x: Ctx, t: number, n: number): void {
   const { d, env, config } = x;
   d.longPressAt = Number.POSITIVE_INFINITY;
+  // A gesture between two taps breaks the double tap (B12-fix ruling 3).
+  d.lastTap = null;
   if (t - d.firstT > d.arrivalMs) d.late = true;
   if (!d.late) d.maxFingers = Math.max(d.maxFingers, n);
   if (n >= 5 || (n >= 3 && (d.late || env.textEditing()))) {
@@ -656,6 +660,7 @@ function moveOne(x: Ctx, t: number): void {
     flushMulti(x);
     d.longPressAt = Number.POSITIVE_INFINITY;
     d.phase = 'scroll';
+    d.lastTap = null;
     d.scroll = [{ t, x: k.x, y: k.y }];
     if (!d.owned && x.env.textEditing()) x.effects.push({ kind: 'blurText' });
     x.effects.push(
@@ -668,6 +673,7 @@ function moveOne(x: Ctx, t: number): void {
   if (d.moved) {
     flushMulti(x);
     d.phase = 'drag';
+    d.lastTap = null;
   }
 }
 
@@ -713,10 +719,12 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
   d.tracks = d.tracks.filter((c) => c.id !== input.id);
   const cancel = input.kind === 'cancel';
   if (cancel) {
-    // A palm reclassification or system cancel: nothing pending on this sequence may fire (E3).
+    // A palm reclassification or system cancel: nothing pending on this sequence may fire (E3), and no later tap pairs
+    // with an earlier one across it (B12-fix ruling 3).
     d.cancelled = true;
     d.longPressAt = Number.POSITIVE_INFINITY;
     d.hold = null;
+    d.lastTap = null;
   }
   const remaining = d.tracks.length;
   switch (d.phase) {
@@ -736,6 +744,9 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
         const fireAt = k.t0 + config.multiFingerArrivalMs;
         d.tap = { point: { x: k.x0, y: k.y0 }, downT: k.t0, liftT: t, fireAt };
         if (fireAt <= t) fireTap(x, t);
+      } else {
+        // A touch that ends as no tap (held past tapMaxDurationMs) breaks the double tap too (B12-fix ruling 3).
+        d.lastTap = null;
       }
       break;
     case 'scroll':
