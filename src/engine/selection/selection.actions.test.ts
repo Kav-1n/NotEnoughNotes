@@ -416,6 +416,37 @@ describe('pointer claims', () => {
     expect(t.runs()).toBe(runs0 + 1);
   });
 
+  it('Escape aborts a shape-vertex drag: later move and up write nothing', () => {
+    const t = setup();
+    const tri = { kind: SHAPE_KIND.triangle, params: [0, 0, 100, 0, 50, 80] };
+    t.strokes.set('a', encodeStroke({ ...stroke(0), shape: tri }));
+    t.pick(['a']);
+    const ask = createInterceptor({ env: t.env, ctrl: t.ctrl, onTap: vi.fn() });
+    const claim = must(ask(at(50, 80)));
+    const runs0 = t.runs();
+    claim.onPointerMove(at(60, 95));
+    expect(t.enabled('selection.cancel')).toBe(true);
+    void t.run('selection.cancel');
+    expect(t.ctrl.phase()).toBe('idle');
+    claim.onPointerMove(at(70, 70));
+    claim.onPointerUp(at(70, 70));
+    expect(t.runs()).toBe(runs0);
+    expect(t.announced).toEqual([]);
+  });
+
+  it('Escape disarms move-here so the next tap does nothing', () => {
+    const t = setup();
+    t.pick(['a']);
+    t.ctrl.setPhase('moveHere');
+    const ask = createInterceptor({ env: t.env, ctrl: t.ctrl, onTap: vi.fn() });
+    const tap = must(ask(at(20, 20)));
+    expect(t.enabled('selection.cancel')).toBe(true);
+    void t.run('selection.cancel');
+    tap.onPointerUp(at(20, 20));
+    expect(t.invoke).not.toHaveBeenCalled();
+    expect(t.enabled('selection.cancel')).toBe(false);
+  });
+
   it('places the selection with the next tap in move-here mode and disarms on a drag', () => {
     const t = setup();
     t.pick(['a']);
