@@ -63,6 +63,16 @@ async function boot(): Promise<void> {
     throw new Error('Missing #root mount container in index.html.');
   }
 
+  if (import.meta.env.VITE_NEN_SP1 === '1') {
+    // B11w: SP1a check page; only builds made with VITE_NEN_SP1=1 contain it (check-dist enforces)
+    const sp1 = await import('@/app/sync/sp1'); // B11w
+    if (sp1.shouldRunSp1(window)) {
+      // B11w
+      await sp1.runSp1(rootElement); // B11w
+      return; // B11w
+    } // B11w
+  } // B11w
+
   let e2eHooks: InstalledE2eHooks | null = null;
   let servicesE2e: ServicesE2eInstaller | null = null; // B2w
   if (import.meta.env.MODE === 'e2e') {
