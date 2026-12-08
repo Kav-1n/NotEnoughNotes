@@ -959,3 +959,291 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
     expect(p3Idx776).toBe(addIdx776 + 1);
   });
 });
+
+describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset change', () => {
+  type Frame = () => void;
+
+  async function setup(presetCount: number) {
+    const handle = await createTestServices();
+    let activeId: ToolId = 'ballpoint';
+    const listeners = new Map<string, Set<() => void>>();
+    const emit = (topic: string): void => {
+      for (const fn of listeners.get(topic) ?? []) fn();
+    };
+    const installed = installTools({
+      tools: {
+        register: () => () => undefined,
+        get: () => undefined,
+        ids: () => [],
+        subscribe: () => () => undefined,
+        activeId: () => activeId,
+        select: (id: ToolId) => {
+          activeId = id;
+          return true;
+        },
+      },
+      actions: handle.services.actions,
+      history: {} as never,
+      hit: {} as never,
+      overlay: {} as never,
+      wet: {} as never,
+      camera: {} as never,
+      pages: {
+        currentId: () => null,
+        page: () => null,
+        pageAt: () => null,
+        edit: () => null,
+      } as never,
+      prefs: handle.services.prefs.accessor,
+      device: {
+        oneFingerMode: 'scroll',
+        palm: {},
+        hoverPreview: true,
+        handedness: 'right',
+        penSeen: false,
+        markPenSeen: () => undefined,
+        subscribe: () => () => undefined,
+        edgeProtection: 'bottom',
+      },
+      ids: handle.services.ids,
+      hlc: handle.services.hlc,
+      clock: handle.services.clock,
+      strings: {
+        pageUnavailable: 'Unavailable',
+        undo: 'Undo',
+        redo: 'Redo',
+        none: 'None',
+        zoomIn: 'Zoom in',
+        zoomOut: 'Zoom out',
+        zoomFit: 'Fit',
+        zoom100: '100%',
+        pageNext: 'Next',
+        pagePrev: 'Prev',
+        canvasLabel: 'Canvas',
+        pageInkLabel: 'Ink',
+        strokeLabel: 'Stroke',
+        pageLabel: () => '1/1',
+        undoAnnounce: () => 'Undid',
+        redoAnnounce: () => 'Redid',
+        historyTyping: 'Typing',
+        pen: 'Pen',
+        ballpoint: 'Ballpoint',
+        fountain: 'Fountain',
+        fineliner: 'Fineliner',
+        highlighter: 'Highlighter',
+        eraser: 'Eraser',
+        shapes: 'Shapes',
+        previousTool: 'Previous',
+        toggleEraser: 'Toggle eraser',
+        widthDecrease: 'Decrease',
+        widthIncrease: 'Increase',
+        nextPreset: 'Next',
+        clearPage: 'Clear',
+        eraseLabel: 'Erase',
+        shapeLabel: 'Shape',
+        applyPreset: (n: number) => `Preset ${String(n)}`,
+      },
+      status: { readOnly: () => false },
+      emit,
+      select: (id: ToolId) => {
+        activeId = id;
+        emit('tool');
+        return true;
+      },
+      activeId: () => activeId,
+    });
+    if (!installed) throw new Error('installTools returned null');
+    const toolsInstalled = installed;
+    for (let i = 1; i <= presetCount; i += 1) {
+      handle.services.prefs.accessor.setPreset(`p-${String(i)}`, {
+        tool: TOOL.ballpoint,
+        color: '#191820FF',
+        width: 1.5 + i * 0.5,
+        stabiliser: 20,
+      });
+    }
+    const fakeEngine = {
+      getSnapshot: (topic: string) => {
+        if (topic === 'tool') return { activeId, previousId: null };
+        if (topic === 'toolSettings') return toolsInstalled.settings.snapshot();
+        return { mounted: true, readOnly: false, localEditCount: 0, pageUnavailable: false };
+      },
+      subscribe: (topic: string, fn: () => void) => {
+        let set = listeners.get(topic);
+        if (!set) {
+          set = new Set();
+          listeners.set(topic, set);
+        }
+        set.add(fn);
+        return () => {
+          set.delete(fn);
+        };
+      },
+    } as unknown as Engine;
+
+    // Prefs notifications reach the components only when the test flushes them, so the toolbar
+    // DOM stays stale across animation frames (WebKit under load).
+    const realObserve = handle.services.prefs.accessor.observe.bind(handle.services.prefs.accessor);
+    const deferred: (() => void)[] = [];
+    handle.services.prefs.accessor.observe = (fn) =>
+      realObserve((change) => {
+        deferred.push(() => {
+          fn(change);
+        });
+      });
+    const flushPrefs = (): void => {
+      act(() => {
+        for (const fn of deferred.splice(0)) fn();
+      });
+    };
+
+    const frames: Frame[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(() => {
+        cb(0);
+      });
+      return frames.length;
+    });
+    const runFrame = (): void => {
+      const fn = frames.shift();
+      if (fn) act(fn);
+    };
+    const drain = (): void => {
+      for (let i = 0; i < 20 && frames.length > 0; i += 1) runFrame();
+    };
+
+    function Harness() {
+      const [, setTick] = useState(0);
+      useEffect(() => {
+        const bump = (): void => {
+          setTick((n) => n + 1);
+        };
+        const offActions = handle.services.actions.subscribe(() => {
+          deferred.push(bump);
+        });
+        const offPrefs = handle.services.prefs.accessor.observe(bump);
+        bump();
+        return () => {
+          offActions();
+          offPrefs();
+        };
+      }, []);
+      const { items } = toolbarItems(handle.services.actions, {
+        mounted: true,
+        toolSettings: toolsInstalled.settings.snapshot(),
+      });
+      const layout = overflowFor(1366, items);
+      return (
+        <ServicesProvider services={handle.services}>
+          <OverlayHost>
+            <ToolsUiOverlay
+              engine={fakeEngine}
+              notebookId="nb1"
+              widthClass="regular"
+              hand="right"
+            />
+            <ToolbarCapsule entries={layout.center} onActivate={() => undefined} />
+          </OverlayHost>
+        </ServicesProvider>
+      );
+    }
+    Object.defineProperty(window, 'innerWidth', { value: 1366, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 820, configurable: true });
+    render(<Harness />);
+    flushPrefs();
+    drain();
+    return { handle, flushPrefs, runFrame, drain, rafSpy, frames };
+  }
+
+  const slot = (n: number): HTMLElement => {
+    const el = document.querySelector<HTMLElement>(`[data-item-id="preset${String(n)}"]`);
+    if (!el) throw new Error(`no preset${String(n)}`);
+    return el;
+  };
+
+  async function removeVia(ctx: Awaited<ReturnType<typeof setup>>, n: number): Promise<void> {
+    slot(n).focus();
+    act(() => {
+      toolsUiStore.openPresetMenu(n - 1, `p-${String(n)}`, {
+        left: 0,
+        top: 0,
+        right: 44,
+        bottom: 44,
+        width: 44,
+        height: 44,
+      });
+    });
+    ctx.flushPrefs();
+    ctx.drain();
+    fireEvent.click(await screen.findByRole('menuitem', { name: /remove/i }));
+  }
+
+  it('focuses the add slot after removing the last preset when the update lands after the first frame', async () => {
+    const ctx = await setup(3);
+    try {
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('filled');
+      await removeVia(ctx, 3);
+      ctx.runFrame(); // first frame: DOM still shows the stale filled preset3
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('add');
+      expect(document.activeElement).toBe(slot(3));
+    } finally {
+      ctx.rafSpy.mockRestore();
+    }
+  });
+
+  it('focuses the replacement after removing an earlier preset when the update lands after the first frame', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 1);
+      ctx.runFrame();
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(1).getAttribute('data-preset-kind')).toBe('filled');
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('add');
+      expect(document.activeElement).toBe(slot(1));
+    } finally {
+      ctx.rafSpy.mockRestore();
+    }
+  });
+
+  it('focuses the new slot after a save from the bar when the update lands after the first frame', async () => {
+    const ctx = await setup(2);
+    try {
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('add');
+      slot(3).focus();
+      await act(async () => {
+        await ctx.handle.services.actions.invoke('preset.saveCurrent', {
+          screen: 'editor',
+          source: 'toolbar',
+        });
+      });
+      ctx.runFrame();
+      ctx.flushPrefs();
+      ctx.drain();
+      expect(slot(3).getAttribute('data-preset-kind')).toBe('filled');
+      expect(document.activeElement).toBe(slot(3));
+    } finally {
+      ctx.rafSpy.mockRestore();
+    }
+  });
+
+  it('falls back after at most 10 frames and leaves no frame running after unmount', async () => {
+    const ctx = await setup(3);
+    try {
+      await removeVia(ctx, 3);
+      for (let i = 0; i < 10; i += 1) ctx.runFrame();
+      expect(ctx.frames.length).toBe(0); // gave up (today's fallback), no loop left behind
+      ctx.flushPrefs();
+      ctx.drain();
+      await removeVia(ctx, 1);
+      expect(ctx.frames.length).toBeGreaterThan(0);
+      cleanup();
+      ctx.drain();
+      expect(ctx.frames.length).toBe(0);
+    } finally {
+      ctx.rafSpy.mockRestore();
+    }
+  });
+});
