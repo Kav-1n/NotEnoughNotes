@@ -42,6 +42,11 @@ export interface CanvasPool<C extends PoolCanvasElement = PoolCanvasElement> {
   adoptBitmap(key: string, bitmap: ImageBitmap): boolean;
   release(key: string): void;
   releaseAll(): void;
+  /**
+   * Engine teardown: releases every entry, drops the free list's canvases and every evict listener, so the pool
+   * holds no canvas or bitmap afterwards (B1b-fix ruling 12).
+   */
+  destroy(): void;
   /** Called after an entry is evicted by the LRU (not on explicit `release`). */
   onEvict(cb: (key: string) => void): Unsubscribe;
   readonly bytes: number;
@@ -167,6 +172,11 @@ export function createCanvasPool<C extends PoolCanvasElement>(
     releaseAll() {
       for (const key of [...entries.keys()]) remove(key);
       free.length = 0;
+    },
+    destroy() {
+      for (const key of [...entries.keys()]) remove(key);
+      free.length = 0;
+      evictListeners.clear();
     },
     onEvict(cb) {
       evictListeners.add(cb);

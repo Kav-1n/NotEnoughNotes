@@ -11,7 +11,11 @@
  * exits `blur`, hidden, `lostpointercapture` and `destroy()` (reason `lifecycle`) discard a stroke shorter than
  * `cancelShortMs` or one that started within `cornerPt` of a bottom screen corner (`onPointerCancel`) and commit any
  * other (`onPointerUp`), so visible ink is never silently dropped. Palm reclassification always rolls back
- * (`onPointerCancel(p, 'palm')`). Every tool or claim contact holds one scheduler contact token, released exactly once.
+ * (`onPointerCancel(p, 'palm')`). Every contact that is not a palm (tool, claim, gesture, pan and held contacts) holds
+ * one scheduler contact token (E4), released exactly once on lift, cancel, reclassification or reject.
+ *
+ * A touch has no pointer capture (ADR-0006 §1), so while any contact is down, window fallback listeners route the
+ * moves, ups and cancels of live contacts that land outside the viewport (B1b-fix ruling 7.1).
  */
 import type { PointerReading, PointerType } from '@/ink';
 import type { Clock, TimerCancel } from '@/lib/clock';
@@ -99,8 +103,12 @@ export interface RouterCaps {
 export interface RouterHost {
   tool(): Tool | null;
   interceptor(): PointerInterceptor | null;
-  /** The page owning a contact that starts at this client point: the page under it, else the nearest one. */
-  ownerAt(clientX: number, clientY: number): PageAt | null;
+  /**
+   * The page owning a contact that starts at this client point: the page under it, else the nearest one. `draws`: the
+   * contact would draw or claim (a pen or primary mouse button without space-pan), so a page that cannot take it
+   * may tell the user; pans, gesture touches and hover pass `false`.
+   */
+  ownerAt(clientX: number, clientY: number, draws?: boolean): PageAt | null;
   /** Client point → page pt of `pageId` (valid outside the page too). */
   toPage(pageId: string, clientX: number, clientY: number): Point;
   config(): GestureConfig;
@@ -124,7 +132,7 @@ export interface RouterHost {
 
 export interface RouterOptions {
   readonly viewport: HTMLElement;
-  /** Receives `blur`. */
+  /** Receives `blur`, and the capture-phase pointer fallback listeners while a contact is down. */
   readonly window: Pick<Window, 'addEventListener' | 'removeEventListener'>;
   readonly onVisibility: (cb: (state: 'visible' | 'hidden') => void) => Unsubscribe;
   readonly clock: Clock;
@@ -174,6 +182,7 @@ interface Contact {
 }
 
 const LINE_PX = 16;
+const WINDOW_POINTER_TYPES = ['pointermove', 'pointerup', 'pointercancel'] as const;
 const EMPTY: readonly PointerReading[] = Object.freeze([]);
 const EMPTY_RAW: readonly RawReading[] = Object.freeze([]);
 
@@ -275,6 +284,8 @@ export function createRouter(options: RouterOptions): Router {
   let spacePan = false;
   let destroyed = false;
   let gestureScale = 1;
+  /** Whether the window fallback listeners are attached (`syncWindowListeners`). */
+  let windowAttached = false;
   const listeners: Unsubscribe[] = [];
 
   // --- helpers -----------------------------------------------------------------------------------------------
@@ -397,8 +408,19 @@ export function createRouter(options: RouterOptions): Router {
     }
   }
 
+  /** Adds a live contact; the window fallback listeners stay attached while any contact is down. */
+  function track(c: Contact): void {
+    contacts.set(c.id, c);
+    syncWindowListeners();
+  }
+
+  function untrack(id: number): void {
+    contacts.delete(id);
+    syncWindowListeners();
+  }
+
   function release(c: Contact): void {
-    contacts.delete(c.id);
+    untrack(c.id);
     tokens.release(c.id);
     if (c.captured) {
       c.captured = false;
@@ -478,10 +500,12 @@ export function createRouter(options: RouterOptions): Router {
         const tool = host.tool();
         if (tool === null) {
           c.route = 'ignored';
+          tokens.release(c.id);
           return;
         }
         c.route = 'tool';
         c.tool = tool;
+        // Keeps the token the gesture contact holds (a second acquire is a no-op).
         tokens.acquire(c.id);
         const p = endPointer(c, t);
         c.last = p;
@@ -498,7 +522,7 @@ export function createRouter(options: RouterOptions): Router {
   }
 
   function endGestureContact(c: Contact, kind: 'up' | 'cancel', t: number): void {
-    contacts.delete(c.id);
+    release(c);
     if (!gestureContacts.delete(c.id)) return;
     stepGesture({ kind, id: c.id, t, contacts: gestureList() });
   }
@@ -532,7 +556,10 @@ export function createRouter(options: RouterOptions): Router {
   function onDown(e: RawPointerEvent): Contact | null {
     const stale = contacts.get(e.pointerId);
     if (stale !== undefined) endContact(stale, 'lifecycle', e.t);
-    const owner = host.ownerAt(e.x, e.y);
+    // Only a pen or primary mouse contact without space-pan draws or claims here (touch claims need an open page).
+    const draws =
+      (e.pointerType === 'pen' || (e.pointerType === 'mouse' && e.button === 0)) && !spacePan;
+    const owner = host.ownerAt(e.x, e.y, draws);
     const c: Contact = {
       id: e.pointerId,
       type: e.pointerType,
@@ -550,7 +577,7 @@ export function createRouter(options: RouterOptions): Router {
       held: null,
       captured: false,
     };
-    contacts.set(c.id, c);
+    track(c);
 
     if (e.pointerType === 'pen') {
       if (!penSeen) {
@@ -585,6 +612,7 @@ export function createRouter(options: RouterOptions): Router {
         }
       }
       c.route = 'gesture';
+      tokens.acquire(c.id);
       gestureContacts.set(c.id, { id: c.id, x: e.x, y: e.y, t: e.t });
       stepGesture({ kind: 'down', id: c.id, t: e.t, contacts: gestureList() });
       return c;
@@ -595,6 +623,7 @@ export function createRouter(options: RouterOptions): Router {
     const left = e.pointerType === 'pen' || e.button === 0;
     if (middle || (left && spacePan)) {
       c.route = 'pan';
+      tokens.acquire(c.id);
       host.camera.begin(e.t);
       return c;
     }
@@ -754,6 +783,11 @@ export function createRouter(options: RouterOptions): Router {
       } catch (error) {
         console.error('[engine] palm shield failed', error);
       }
+      if (existing !== undefined && e.kind === 'move' && verdict === 'reject') {
+        // A palm found on move (ADR-0006 §2 rule 1; B1b-fix ruling 7.4); a held contact is rejected.
+        reclassifyAsPalm(e.pointerId);
+        return null;
+      }
       if (existing?.route === 'held') {
         existing.held?.push(e);
         return existing;
@@ -767,6 +801,8 @@ export function createRouter(options: RouterOptions): Router {
           const c = onDownIgnored(e);
           c.route = 'held';
           c.held = [e];
+          // Undecided, not yet a palm: it holds a token until it is released, rejected or lifts (E4).
+          tokens.acquire(c.id);
           return c;
         }
       }
@@ -812,7 +848,7 @@ export function createRouter(options: RouterOptions): Router {
       held: null,
       captured: false,
     };
-    contacts.set(c.id, c);
+    track(c);
     return c;
   }
 
@@ -840,11 +876,13 @@ export function createRouter(options: RouterOptions): Router {
       case 'gesture':
         gestureContacts.delete(c.id);
         c.route = 'ignored';
+        tokens.release(c.id);
         stepGesture({ kind: 'cancel', id: c.id, t, contacts: gestureList() });
         return;
       case 'held':
         c.held = null;
         c.route = 'ignored';
+        tokens.release(c.id);
         return;
       case 'pan':
       case 'ignored':
@@ -860,7 +898,9 @@ export function createRouter(options: RouterOptions): Router {
             const c = contacts.get(pointerId);
             if (c?.route !== 'held' || c.held === null) return;
             const buffered = [...c.held].sort((a, b) => a.t - b.t);
-            contacts.delete(pointerId);
+            // The replayed down takes a token again if its route needs one (held touches are never captured).
+            tokens.release(pointerId);
+            untrack(pointerId);
             for (const e of buffered) handle(e, true);
           },
           reject(pointerId) {
@@ -869,7 +909,8 @@ export function createRouter(options: RouterOptions): Router {
             const ended = c.held?.some((e) => e.kind === 'up' || e.kind === 'cancel') ?? false;
             c.held = null;
             c.route = 'ignored';
-            if (ended) contacts.delete(pointerId);
+            tokens.release(pointerId);
+            if (ended) untrack(pointerId);
           },
           reclassifyAsPalm,
           rollbackCamera(sinceT) {
@@ -907,13 +948,22 @@ export function createRouter(options: RouterOptions): Router {
     });
   }
 
+  /** Touches that are not palms (`ignored` left out; B1b-fix ruling 7.3): the T4 editable rule counts these. */
   function touchCount(): number {
     let n = 0;
-    for (const c of contacts.values()) if (c.type === 'touch') n += 1;
+    for (const c of contacts.values()) if (c.type === 'touch' && c.route !== 'ignored') n += 1;
     return n;
   }
 
+  /** Any touch on the glass, palms and pen-lockout touches included (WebKit gesture events then come from it). */
+  function anyTouchDown(): boolean {
+    for (const c of contacts.values()) if (c.type === 'touch') return true;
+    return false;
+  }
+
   listen('pointerdown', (e) => {
+    // A new down ends any earlier use of this id: an editable down whose up landed elsewhere must not mask it.
+    editableIds.delete(e.pointerId);
     const type = asPointerType(e.pointerType);
     if (type === null || !host.isCanvasTarget(e.target)) return;
     const editable = (type !== 'touch' || touchCount() === 0) && inFocusedEditable(e.target);
@@ -972,6 +1022,32 @@ export function createRouter(options: RouterOptions): Router {
     handle(raw, false);
   });
 
+  // Window fallback (B1b-fix ruling 7.1). A touch has no pointer capture, so its move, up or cancel can land outside
+  // the viewport (over EditorChrome) and never reach the listeners above; its contact would then stay down and wedge
+  // every later two-finger gesture. While any contact is down, capture-phase window listeners route those events for
+  // live contacts. An event whose path runs through the viewport is left to the viewport listeners, so each event is
+  // handled once.
+  function onWindowPointer(e: PointerEvent): void {
+    if (!contacts.has(e.pointerId) || e.composedPath().includes(viewport)) return;
+    const kind: RawPointerKind =
+      e.type === 'pointermove' ? 'move' : e.type === 'pointerup' ? 'up' : 'cancel';
+    const start = performance.now();
+    const raw = normalizePointerEvent(e, kind, host.caps, host.config());
+    if (raw === null) return;
+    host.tap?.(raw);
+    routeTimedMove(raw, start);
+  }
+
+  function syncWindowListeners(): void {
+    const want = !destroyed && contacts.size > 0;
+    if (want === windowAttached) return;
+    windowAttached = want;
+    for (const type of WINDOW_POINTER_TYPES) {
+      if (want) options.window.addEventListener(type, onWindowPointer, true);
+      else options.window.removeEventListener(type, onWindowPointer, true);
+    }
+  }
+
   listen('lostpointercapture', (e) => {
     const c = contacts.get(e.pointerId);
     if (!c?.captured) return;
@@ -1002,7 +1078,7 @@ export function createRouter(options: RouterOptions): Router {
       gestureScale = 1;
       return;
     }
-    if (e.type !== 'gesturechange' || touchCount() > 0) return;
+    if (e.type !== 'gesturechange' || anyTouchDown()) return;
     const scale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
     const factor = scale / gestureScale;
     gestureScale = scale;
@@ -1081,6 +1157,7 @@ export function createRouter(options: RouterOptions): Router {
       if (destroyed) return;
       endAll();
       destroyed = true;
+      syncWindowListeners();
       for (const off of listeners.splice(0)) off();
       palmUnsub?.();
       tokens.releaseAll();

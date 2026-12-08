@@ -20,6 +20,7 @@ export function engineStrings(translate: typeof t): EngineStrings {
     pageLabel: (current, total) => translate('editor.pageLabel', { current, total }),
     undoAnnounce: (label) => translate('editor.undoAnnounce', { label }),
     redoAnnounce: (label) => translate('editor.redoAnnounce', { label }),
+    historyTyping: translate('editor.historyTyping'),
     // region B3
     // endregion B3
     // region B3s

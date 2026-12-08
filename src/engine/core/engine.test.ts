@@ -21,6 +21,7 @@ import { createActionRegistry } from '../actions';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
 import { installGestures } from '../gestures';
 import type { RawPointerKind, Router } from '../input/router';
+import { OPEN_RETRY_MS } from '../layout/docs';
 import {
   createBackgroundRegistry,
   createEngineExtensionRegistry,
@@ -28,6 +29,7 @@ import {
   createStrokeFilterRegistry,
   createToolRegistry,
 } from '../registries';
+import { SCRATCH_SIDE_PX } from '../render/highlighterScratch';
 import { installSelection } from '../selection';
 import { installTools } from '../tools';
 import type {
@@ -43,7 +45,7 @@ import type {
   Unsubscribe,
 } from '../types';
 import { createDefaultToolSettings, DEFAULT_TOOL_ID, emptySelection } from './defaults';
-import { createEngine, engineRuntime } from './engine';
+import { createEngine, engineRuntime, type EngineHost } from './engine';
 
 // Stand-ins for the B3, B3s and B12 installs. Like B1b's stubs they install nothing, so the core tests never run a
 // tool, selection or gesture implementation (their owners may not edit this file); a test replaces one with
@@ -219,12 +221,14 @@ async function setup(options: SetupOptions = {}) {
       pageLabel: (index, total) => [index, total].join(' / '),
       undoAnnounce: (label) => `Undid ${label}`,
       redoAnnounce: (label) => `Redid ${label}`,
+      historyTyping: 'typing',
     },
   };
   let nextFrame = 0;
   const engineFrames = new Map<number, () => void>();
-  const make = () =>
+  const make = (extra: Pick<EngineHost, 'createCanvas'> = {}) =>
     createEngine(deps, {
+      ...extra,
       frames: {
         request(cb) {
           const id = ++nextFrame;
@@ -260,6 +264,7 @@ async function setup(options: SetupOptions = {}) {
     deps,
     docs,
     kit,
+    clock,
     id,
     notebook,
     page,
@@ -309,6 +314,11 @@ function drawPointer(router: Router, point: Point) {
   };
 }
 
+/** Lets document opens and their callbacks settle. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+}
+
 describe('engine integration', () => {
   it('mounts immutable snapshots, maps coordinates, and releases documents and actions on destroy', async () => {
     const s = await setup();
@@ -349,6 +359,32 @@ describe('engine integration', () => {
     expect(s.docs.refCount(s.id)).toBe(0);
     expect(s.docs.refCount(pageDocId(s.page.id))).toBe(0);
     expect(s.deps.container.childElementCount).toBe(0);
+  });
+
+  it('destroy frees the highlighter scratch and every pooled canvas (ruling 12)', async () => {
+    const s = await setup();
+    const made: HTMLCanvasElement[] = [];
+    const engine = s.make({
+      createCanvas: () => {
+        const canvas = document.createElement('canvas');
+        made.push(canvas);
+        return canvas;
+      },
+    });
+    // A highlighter stroke makes the tile renderer allocate its 512 × 512 scratch canvas.
+    const doc = await s.docs.open(pageDocId(s.page.id));
+    pageOf(doc, s.kit.model).setStroke(
+      'marked',
+      encodeStroke(makeStroke({ x: [10, 90], y: [60, 60], tool: TOOL.highlighter })),
+    );
+    s.docs.release(pageDocId(s.page.id));
+    await s.mount(engine);
+    s.frames.flushAll();
+    expect(made.some((c) => c.width === SCRATCH_SIDE_PX && c.height === SCRATCH_SIDE_PX)).toBe(
+      true,
+    );
+    await engine.destroy();
+    expect(made.filter((c) => c.width !== 0 || c.height !== 0)).toEqual([]);
   });
 
   it('commits one stroke, undoes and redoes it, and refuses a read-only edit', async () => {
@@ -627,6 +663,95 @@ describe('engine integration', () => {
     expect(s.announce).toHaveBeenCalledWith('Page unavailable');
     expect(engine.getSnapshot('status')).toMatchObject({ pageUnavailable: true });
     expect(router.liveTokens).toBe(0);
+    await engine.destroy();
+  });
+
+  it('warns only drawing contacts about an unopened page, until that page opens (B1b-fix ruling 8)', async () => {
+    const s = await setup();
+    const other = s.notebook.pages.create({ id: 'other-page' });
+    const releaseOther = s.docs.hold(pageDocId(other.id));
+    const id = pageDocId(s.page.id);
+    s.docs.fail(id);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const unavailable = () => engine.getSnapshot('status').pageUnavailable;
+    // A middle-button pan, a right click and a finger on the page are no attempt to write: no notice.
+    const { x, y } = point;
+    const middle = rawPointer(router, 'mouse', 2, 1);
+    middle('down', 0, x, y, 4);
+    middle('move', 10, x + 30, y, 4);
+    middle('up', 20, x + 30, y, 0);
+    const right = rawPointer(router, 'mouse', 3, 2);
+    right('down', 30, x, y, 2);
+    right('up', 40, x, y, 0);
+    const finger = rawPointer(router, 'touch', 4);
+    finger('down', 50, x, y, 1);
+    finger('up', 60, x, y, 0);
+    expect(s.announce).not.toHaveBeenCalledWith('Page unavailable');
+    expect(unavailable()).toBe(false);
+    // A pen gets the notice, and the failed page retries at once.
+    const open = vi.spyOn(s.docs, 'open');
+    const pen = drawPointer(router, point);
+    pen('down', 100, 0, 1);
+    pen('up', 120, 10, 0);
+    pen('down', 200, 0, 1);
+    pen('up', 220, 10, 0);
+    expect(s.announce.mock.calls.filter(([m]) => m === 'Page unavailable')).toHaveLength(1);
+    expect(unavailable()).toBe(true);
+    expect(open.mock.calls.filter(([doc]) => doc === id)).toHaveLength(1);
+    // Another page opening leaves the notice up.
+    releaseOther();
+    await settle();
+    expect(runtime.pages.page(other.id)).not.toBeNull();
+    expect(unavailable()).toBe(true);
+    // The page opening on a backoff retry takes it down.
+    s.docs.fail(id, 0);
+    s.clock.advance(OPEN_RETRY_MS);
+    await settle();
+    expect(runtime.pages.page(s.page.id)).not.toBeNull();
+    expect(unavailable()).toBe(false);
+    await engine.destroy();
+  });
+
+  it('takes the notice down when the page leaves the screen and retries it when it is current again', async () => {
+    const s = await setup();
+    s.notebook.pages.create({ id: 'middle-page' });
+    s.notebook.pages.create({ id: 'last-page' });
+    const id = pageDocId(s.page.id);
+    s.docs.fail(id);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const pen = drawPointer(router, point);
+    pen('down', 0, 0, 1);
+    pen('up', 20, 10, 0);
+    expect(engine.getSnapshot('status').pageUnavailable).toBe(true);
+    const step = async () => {
+      for (let i = 0; i < 12; i += 1) {
+        await Promise.resolve();
+        s.frames.step();
+      }
+    };
+    runtime.pages.scrollToPage('middle-page');
+    await step();
+    expect(runtime.pages.currentId()).toBe('middle-page');
+    expect(engine.getSnapshot('status').pageUnavailable).toBe(false);
+    const open = vi.spyOn(s.docs, 'open');
+    runtime.pages.scrollToPage(s.page.id);
+    await step();
+    expect(runtime.pages.currentId()).toBe(s.page.id);
+    expect(open.mock.calls.filter(([doc]) => doc === id)).toHaveLength(1);
+    // Becoming current again is no attempt to write: the notice stays down.
+    expect(engine.getSnapshot('status').pageUnavailable).toBe(false);
     await engine.destroy();
   });
 
@@ -912,6 +1037,207 @@ describe('renderSelection (B1b-fix ruling 3)', () => {
     });
     await expect(render(['picked'], 1)).rejects.toThrow('The canvas is tainted');
     expect(canvases.map((canvas) => [canvas.width, canvas.height])).toEqual([[0, 0]]);
+    await engine.destroy();
+  });
+});
+
+/** Raw touch or mouse events for the router, as `drawPointer` builds pen events (client px). */
+function rawPointer(router: Router, pointerType: 'touch' | 'mouse', pointerId: number, button = 0) {
+  return (kind: RawPointerKind, t: number, x: number, y: number, buttons: number): void => {
+    const sample = {
+      x,
+      y,
+      t,
+      buttons,
+      pressure: buttons === 0 ? 0 : 0.5,
+      tiltX: 0,
+      tiltY: 0,
+      twist: 0,
+    };
+    router.inject({
+      ...sample,
+      kind,
+      pointerType,
+      pointerId,
+      button,
+      width: 1,
+      height: 1,
+      shiftKey: false,
+      altKey: false,
+      samples: [sample],
+      predicted: [],
+    });
+  };
+}
+
+describe('camera direction (B1b-fix ruling 5)', () => {
+  async function scrollable() {
+    const s = await setup();
+    for (let i = 1; i < 6; i += 1) s.notebook.pages.create({ id: `page-${String(i)}` });
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    if (!runtime || !router) throw new Error('Engine did not start');
+    // Where the first page's top-left corner shows on screen: it moves the way the content moves.
+    const top = () => runtime.camera.toClient(s.page.id, { x: 0, y: 0 })?.y ?? Number.NaN;
+    const frame = () =>
+      s.frames.step((ms) => {
+        s.clock.advance(ms);
+      });
+    return { s, engine, runtime, router, top, frame };
+  }
+
+  it('moves the content with two fingers and keeps a fling going the same way, without zooming', async () => {
+    const { engine, runtime, router, top, frame } = await scrollable();
+    const zoom = runtime.camera.zoom();
+    const fitWidth = runtime.camera.isFitWidth();
+    const start = top();
+    const a = rawPointer(router, 'touch', 21);
+    const b = rawPointer(router, 'touch', 22);
+    a('down', 0, 200, 600, 1);
+    b('down', 1, 320, 600, 1);
+    // Interleaved per-finger moves, 20 px up every 8 ms. The gesture starts at the first move (centroid 590) and
+    // follows the centroid to 400: the content goes 190 px up with the fingers (the view scrolls down).
+    for (let i = 1; i <= 10; i += 1) {
+      a('move', i * 8, 200, 600 - i * 20, 1);
+      b('move', i * 8 + 1, 320, 600 - i * 20, 1);
+    }
+    expect(Math.abs(top() - (start - 190))).toBeLessThanOrEqual(1);
+    a('up', 82, 200, 400, 0);
+    b('up', 83, 320, 400, 0);
+    const lifted = top();
+    for (let i = 0; i < 4; i += 1) frame();
+    // The fling carries on upwards.
+    expect(top()).toBeLessThan(lifted - 10);
+    expect(runtime.camera.zoom()).toBe(zoom);
+    expect(runtime.camera.isFitWidth()).toBe(fitWidth);
+    await engine.destroy();
+  });
+
+  it('moves the content with a middle-button drag, and a wheel keeps the platform direction', async () => {
+    const { s, engine, runtime, router, top } = await scrollable();
+    const zoom = runtime.camera.zoom();
+    const start = top();
+    const m = rawPointer(router, 'mouse', 31, 1);
+    m('down', 0, 300, 500, 4);
+    m('move', 10, 300, 450, 4);
+    m('move', 20, 300, 380, 4);
+    m('up', 30, 300, 380, 0);
+    expect(Math.abs(top() - (start - 120))).toBeLessThanOrEqual(1);
+    const viewport = s.deps.container.querySelector('.viewport');
+    if (!viewport) throw new Error('Missing viewport');
+    const dragged = top();
+    viewport.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: 40,
+        clientX: 300,
+        clientY: 380,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    // A positive wheel delta scrolls down, so the content goes up.
+    expect(Math.abs(top() - (dragged - 40))).toBeLessThanOrEqual(1);
+    expect(runtime.camera.zoom()).toBe(zoom);
+    await engine.destroy();
+  });
+});
+
+describe('history restore (B1b-fix ruling 6)', () => {
+  async function sixPages() {
+    const s = await setup();
+    for (let i = 1; i < 6; i += 1) s.notebook.pages.create({ id: `page-${String(i)}` });
+    let extensionHistory: EngineExtensionContext['history'] | undefined;
+    s.deps.extensions.register('probe', (ctx) => {
+      extensionHistory = ctx.history;
+      return { destroy: () => undefined };
+    });
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    if (!runtime) throw new Error('Engine did not start');
+    const settle = async () => {
+      for (let i = 0; i < 12; i += 1) {
+        await Promise.resolve();
+        s.frames.step();
+      }
+      s.frames.flushAll({ maxFrames: 30 });
+    };
+    await settle();
+    /** Zooms in about the viewport centre and jumps to `pageId`: earlier pages leave the screen. */
+    const zoomAndGo = async (pageId: string) => {
+      runtime.camera.setZoom(runtime.camera.fitWidthZoom() * 1.5);
+      runtime.pages.scrollToPage(pageId);
+      await settle();
+    };
+    const pageTop = (pageId: string) => runtime.camera.toClient(pageId, { x: 0, y: 0 })?.y;
+    return {
+      s,
+      engine,
+      runtime,
+      settle,
+      zoomAndGo,
+      pageTop,
+      extensionHistory: () => extensionHistory,
+    };
+  }
+
+  it('hands out a history whose undo and redo restore and announce, never changing zoom', async () => {
+    const { s, engine, runtime, zoomAndGo, pageTop, extensionHistory } = await sixPages();
+    // One history for the engine, the tools, the installs and the extensions (ruling 6.4).
+    expect(vi.mocked(installTools).mock.lastCall?.[0].history).toBe(engine.history);
+    expect(extensionHistory()).toBe(engine.history);
+    const written = runtime.pages.edit(s.page.id, 'Stroke', (page) => {
+      page.setStroke('s1', encodeStroke(makeStroke({ x: [10, 40], y: [20, 50] })));
+    });
+    expect(written).not.toBeNull();
+    await zoomAndGo('page-4');
+    expect(runtime.pages.currentId()).toBe('page-4');
+    const zoom = runtime.camera.zoom();
+    expect(runtime.camera.isFitWidth()).toBe(false);
+
+    // The first page is off screen: undo jumps to it at the current zoom (its stored camera top, the page top).
+    expect(engine.history.undo()?.label).toBe('Stroke');
+    expect(runtime.pages.page(s.page.id)?.stroke('s1')).toBeNull();
+    expect(s.announce).toHaveBeenLastCalledWith('Undid Stroke');
+    expect(runtime.pages.currentId()).toBe(s.page.id);
+    expect(runtime.camera.zoom()).toBe(zoom);
+    expect(runtime.camera.isFitWidth()).toBe(false);
+
+    // The page is on screen now: redo leaves the camera where it is.
+    runtime.camera.panBy(0, 120);
+    const before = pageTop(s.page.id);
+    expect(engine.history.redo()?.label).toBe('Stroke');
+    expect(runtime.pages.page(s.page.id)?.stroke('s1')).not.toBeNull();
+    expect(s.announce).toHaveBeenLastCalledWith('Redid Stroke');
+    expect(pageTop(s.page.id)).toBe(before);
+    expect(runtime.camera.zoom()).toBe(zoom);
+    expect(s.announce).toHaveBeenCalledTimes(2);
+    await engine.destroy();
+  });
+
+  it("restores an unlabeled typing entry's page from its doc id and announces it as typing", async () => {
+    const { s, engine, runtime, zoomAndGo } = await sixPages();
+    const textOrigin = { plugin: 'text-editor' };
+    s.kit.model.origins.registerText(textOrigin);
+    const doc = await s.docs.open(pageDocId('page-1'));
+    // Typing outside `run()`: the entry has no label and no meta (B5's text entries).
+    doc.transact(() => {
+      doc.getMap('strokes').set('typed', encodeStroke(makeStroke({ x: [10, 40], y: [20, 50] })));
+    }, textOrigin);
+    expect(engine.history.top).toMatchObject({ label: '', meta: undefined });
+    await zoomAndGo('page-5');
+    const zoom = runtime.camera.zoom();
+    expect(engine.history.undo()?.label).toBe('');
+    expect(doc.getMap('strokes').has('typed')).toBe(false);
+    expect(s.announce).toHaveBeenLastCalledWith('Undid typing');
+    expect(runtime.pages.currentId()).toBe('page-1');
+    expect(runtime.camera.zoom()).toBe(zoom);
+    expect(engine.history.redo()).not.toBeNull();
+    expect(s.announce).toHaveBeenLastCalledWith('Redid typing');
+    expect(runtime.pages.currentId()).toBe('page-1');
+    s.docs.release(pageDocId('page-1'));
     await engine.destroy();
   });
 });
