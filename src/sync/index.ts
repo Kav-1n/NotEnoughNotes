@@ -48,9 +48,11 @@ export {
 export {
   type DecodedVersion,
   decodeVersionDocs,
+  type DriveVersionSource,
   type LocalVersionSource,
   type RestoredVersionInfo,
   restoreDecodedVersion,
+  restoreDriveVersion,
   restoreLocalVersion,
   restoreVersionAsCopy,
   type VersionRestoreDeps,
@@ -59,4 +61,20 @@ export {
   type VersionRestoreResult,
   type VersionRestoreSource,
 } from './versions/restore';
+// B11v: Drive version manifests, the daily step's host and the Drive reader (V8).
+export type { DriveVersionManifest, DriveVersionSnapshotRef } from './versions/driveManifest';
+export {
+  attachDriveVersionsHost,
+  type DriveVersionNotReady,
+  type DriveVersionRequest,
+  type DriveVersionResult,
+  type DriveVersionsHost,
+  requestDriveVersion,
+} from './versions/driveVersions';
+export {
+  createDriveVersionsReader,
+  createDriveVersionsReaderFor,
+  type DriveVersionEntry,
+  type DriveVersionsReader,
+} from './versions/driveReader';
 // End B11v.

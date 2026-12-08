@@ -45,6 +45,9 @@ import {
   readStringSet,
 } from './records';
 import { type UploadCallbacks, uploadConfirmed } from './upload';
+// B11v: Drive version manifests pin blobs (V8).
+import { readBlobPins } from '../versions/driveVersions';
+// End B11v.
 
 /**
  * Blobs (ADR-0004 §9): images, PDFs and audio live once per SHA-256 in `sync/v1/blobs/`. The
@@ -1047,7 +1050,13 @@ export async function maintainRemoteBlobs(ctx: Ctx, input: BlobMaintenance): Pro
     }
   }
   await healLiveBlobs(ctx, live, bySha);
-  await collectRemoteBlobs(ctx, live, bySha, date, input.viewComplete);
+  // B11v: a blob a retained version manifest names is kept; unreadable pins collect nothing (V8).
+  const pins = [...bySha.keys()].some((sha) => !live.has(sha))
+    ? await readBlobPins(ctx, input.purged)
+    : null;
+  const kept = pins === null || pins === 'unknown' ? live : new Set([...live, ...pins]);
+  await collectRemoteBlobs(ctx, kept, bySha, date, input.viewComplete && pins !== 'unknown');
+  // End B11v.
 }
 
 /**

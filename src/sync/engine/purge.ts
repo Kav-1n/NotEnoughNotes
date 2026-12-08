@@ -31,6 +31,9 @@ import {
   readStringSet,
   VOID_HANDLED_KEY,
 } from './records';
+// B11v: a notebook purge also trashes its version manifests (V9).
+import { listLiveVersionFiles } from '../versions/driveVersions';
+// End B11v.
 
 /**
  * Purge reconciliation (ADR-0004 §10, B11 Deliverable 9). After every pull that applied something
@@ -104,6 +107,12 @@ function recordingEntries(ctx: Ctx, notebookId: string): Promise<RecordingEntry[
 function isSyncFile(props: NenProps | null): props is NenProps {
   return props !== null && (props.k === 'log' || props.k === 'snap');
 }
+
+// B11v: a notebook purge also trashes its version manifests (V9); page targets never match one.
+function isTrashable(props: NenProps | null): props is NenProps {
+  return props !== null && (props.k === 'ver' || isSyncFile(props));
+}
+// End B11v.
 
 async function setTrashed(ctx: Ctx, fileId: string, trashed: boolean): Promise<void> {
   ctx.alive();
@@ -461,11 +470,17 @@ async function trashValidMarkers(
   const done = await ctx.deps.store.tx(['meta'], 'readonly', async (t) =>
     readStringSet(await metaGet(t, PROGRESS_KEY)),
   );
+  // B11v: the full listing holds logs and snapshots only; a notebook target also lists its manifests (V9).
+  const manifests =
+    listing !== undefined && targets.some((target) => target.key.startsWith('notebook:'))
+      ? (await listLiveVersionFiles(ctx)).files
+      : [];
+  // End B11v.
   for (const target of targets) {
     let files: readonly DriveFile[];
     if (listing !== undefined) {
       // A full listing also catches late files uploaded after the marker was first handled.
-      files = listing;
+      files = [...listing, ...manifests]; // B11v: and the version manifests (V9).
     } else if (done[target.key] === true && !purgedNow.has(target.purgedId)) {
       // Handled, and nothing reached its docs since: a target purged here again had a file applied
       // after that (one naming no notebook, B11-fix ruling 11), so its files are listed again.
@@ -476,7 +491,8 @@ async function trashValidMarkers(
     let trashed = 0;
     for (const file of files) {
       const props = parseAppProperties(file.appProperties);
-      if (file.trashed !== true && isSyncFile(props) && target.matches(props)) {
+      if (file.trashed !== true && isTrashable(props) && target.matches(props)) {
+        // B11v: isTrashable (V9).
         await setTrashed(ctx, file.id, true);
         trashed++;
         ctx.step('purge:trash');

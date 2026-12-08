@@ -84,7 +84,16 @@ export interface LocalVersionSource {
   readonly versionId: string;
 }
 
-export type VersionRestoreSource = LocalVersionSource;
+/** A Drive version (a `k=ver` manifest): `loadStates` downloads and verifies the snapshots it names. */
+export interface DriveVersionSource {
+  readonly kind: 'drive';
+  readonly notebookId: string;
+  readonly title: string;
+  readonly createdAt: number;
+  readonly loadStates: (signal?: AbortSignal) => Promise<ReadonlyMap<string, Uint8Array>>;
+}
+
+export type VersionRestoreSource = LocalVersionSource | DriveVersionSource;
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
@@ -278,11 +287,39 @@ export async function restoreLocalVersion(
   }
 }
 
+/**
+ * Restores a Drive version as a new notebook: its snapshots are downloaded and verified, missing blobs fetched, and
+ * nothing is written unless all of that succeeded. A page whose snapshot is gone shows blank in the copy.
+ */
+export async function restoreDriveVersion(
+  deps: VersionRestoreDeps,
+  source: DriveVersionSource,
+  signal?: AbortSignal,
+): Promise<VersionRestoreResult> {
+  const states = await source.loadStates(signal);
+  signal?.throwIfAborted();
+  const decoded = decodeVersionDocs(source.notebookId, states, deps.model, {
+    requireAllPages: false,
+  });
+  try {
+    return await restoreDecodedVersion(
+      deps,
+      { notebookId: source.notebookId, title: source.title, createdAt: source.createdAt },
+      decoded,
+      signal,
+    );
+  } finally {
+    decoded.destroy();
+  }
+}
+
 /** `restoreVersionAsCopy` (B11v deliverable 2): one entry point for every kind of version. */
 export async function restoreVersionAsCopy(
   deps: VersionRestoreDeps,
   source: VersionRestoreSource,
   signal?: AbortSignal,
 ): Promise<VersionRestoreResult> {
-  return restoreLocalVersion(deps, source.notebookId, source.versionId, signal);
+  return source.kind === 'local'
+    ? restoreLocalVersion(deps, source.notebookId, source.versionId, signal)
+    : restoreDriveVersion(deps, source, signal);
 }

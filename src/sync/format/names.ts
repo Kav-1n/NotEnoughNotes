@@ -41,6 +41,13 @@ export function extensionForMime(mime: string): string {
   return EXTENSIONS[base] ?? '';
 }
 
+// B11v: version manifests (V8).
+/** `<notebookId>.<deviceId>.<n>.nenver` in `sync/v1/versions/`. */
+export function verName(notebookId: string, deviceId: string, n: number): string {
+  return `${safe(notebookId)}.${safe(deviceId)}.${String(n)}.nenver`;
+}
+// End B11v.
+
 /** `<sha256>[.ext]` */
 export function blobName(sha256: string, mime: string): string {
   return `${sha256}${extensionForMime(mime)}`;

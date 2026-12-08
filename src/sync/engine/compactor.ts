@@ -14,6 +14,9 @@ import { toCandidate } from './pull';
 import { writeSnapshot } from './push';
 import { listLiveSyncFiles } from './reconcile';
 import { readPendingSnap } from './records';
+// B11v: Drive version manifests (V8).
+import { createPinsLoader, runVersionStep } from '../versions/driveStep';
+// End B11v.
 
 /**
  * Snapshots and compaction (ADR-0004 §8). A doc gets a new snapshot only when all four hold:
@@ -40,6 +43,15 @@ export interface CompactionInput extends DocFiles {
   /** Server time of the listing response (`Date` header). */
   readonly date: number;
   readonly deviceId: string;
+  // B11v: Drive version manifests (V8).
+  /**
+   * A Drive version needs a snapshot that holds every live file now: the size and count thresholds do not apply,
+   * nor (for an explicit request) the quiet time. The other conditions still hold.
+   */
+  readonly version?: { readonly explicit: boolean };
+  /** Snapshot ids a retained version manifest names: never retired (`all`: no snapshot is retired). */
+  readonly pinned?: ReadonlySet<string> | 'all';
+  // End B11v.
 }
 
 export interface CompactionPlan {
@@ -104,9 +116,16 @@ export function planCompaction(input: CompactionInput): CompactionPlan {
     // A log without a readable `createdTime` counts as brand new (never quiet).
     newestLog = Math.max(newestLog, createdMs(f) ?? Number.POSITIVE_INFINITY);
   }
+  // B11v: a version snapshot bypasses the thresholds, and an explicit one the quiet time (V8).
   const enoughLogs =
-    uncovered.length >= SNAPSHOT_MIN_LOGS || uncoveredBytes >= SNAPSHOT_MIN_LOG_BYTES;
-  const quiet = input.logs.length > 0 && newestLog <= input.date - SNAPSHOT_QUIET_MS;
+    input.version !== undefined ||
+    uncovered.length >= SNAPSHOT_MIN_LOGS ||
+    uncoveredBytes >= SNAPSHOT_MIN_LOG_BYTES;
+  const quiet =
+    input.version === undefined
+      ? input.logs.length > 0 && newestLog <= input.date - SNAPSHOT_QUIET_MS
+      : input.version.explicit || newestLog <= input.date - SNAPSHOT_QUIET_MS;
+  // End B11v.
   const allSnapsApplied = input.snaps.every((f) => input.applied.has(f.id));
   const snapshot =
     enoughLogs && quiet && !input.busy && allSnapsApplied
@@ -145,7 +164,11 @@ export function planCompaction(input: CompactionInput): CompactionPlan {
       }
     }
   }
-  return { snapshot, deleteLogs: [...deleteLogs].sort(), retireSnaps: [...retireSnaps].sort() };
+  // B11v: a snapshot a retained version manifest names stays (V8).
+  const pinned = input.pinned;
+  const retire = [...retireSnaps].filter((id) => pinned !== 'all' && pinned?.has(id) !== true);
+  return { snapshot, deleteLogs: [...deleteLogs].sort(), retireSnaps: retire.sort() };
+  // End B11v.
 }
 
 /** Learns (download + verify) the headers of live snapshots not seen this session; null on failure. */
@@ -236,6 +259,9 @@ async function compactDoc(
   docId: string,
   files: DocFiles,
   date: number,
+  // B11v: the version pins, read only when a plan would retire a snapshot (V8).
+  loadPins?: () => Promise<ReadonlySet<string> | 'all'>,
+  // End B11v.
 ): Promise<boolean> {
   if (files.logs.length === 0 && files.snaps.length <= 1) {
     return true;
@@ -246,7 +272,8 @@ async function compactDoc(
     return true;
   }
   const local = await readDocSnapshot(ctx, docId);
-  const plan = planCompaction({
+  // B11v: the input is kept for a second plan with the version pins (V8).
+  const input: CompactionInput = {
     ...files,
     headers,
     applied: new Set(local.sync.applied),
@@ -256,7 +283,12 @@ async function compactDoc(
       readPendingSnap(local.sync.pendingSnap) !== null,
     date,
     deviceId: ctx.deps.deviceId,
-  });
+  };
+  let plan = planCompaction(input);
+  if (plan.retireSnaps.length > 0 && loadPins !== undefined) {
+    plan = planCompaction({ ...input, pinned: await loadPins() });
+  }
+  // End B11v.
   if (plan.snapshot !== null) {
     if (!(await gate(ctx))) {
       return false;
@@ -297,13 +329,20 @@ export async function compact(ctx: Ctx): Promise<boolean> {
   try {
     const { files, date } = await listLiveSyncFiles(ctx);
     const byDoc = groupByDoc(files);
+    // B11v: version pins per pass, and the Drive version step after a full pass (V8).
+    const loadPins = createPinsLoader(ctx);
     for (const docId of sortDocIds(byDoc.keys(), ctx)) {
       ctx.alive();
       const group = byDoc.get(docId);
-      if (group !== undefined && !(await compactDoc(ctx, docId, group, date))) {
+      if (group !== undefined && !(await compactDoc(ctx, docId, group, date, loadPins))) {
         return false;
       }
     }
+    const parts = { verifiedHeaders, gate, groupByDoc, planCompaction, supersededClosure };
+    if (!(await runVersionStep(ctx, files, parts))) {
+      return false;
+    }
+    // End B11v.
     return true;
   } finally {
     ctx.setActivity('idle');
