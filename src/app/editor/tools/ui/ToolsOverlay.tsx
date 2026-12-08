@@ -7,7 +7,7 @@
  *   `HitTestApi`, and renders ToolOptionsPopover, DockPopover, Preset ContextMenu & Dialogs.
  * - `RadialOverlay` (`b3.radial`): registers `palette.radial` and renders `RadialQuickMenu`.
  */
-import { useEffect, useReducer, useState, type JSX } from 'react';
+import { useCallback, useEffect, useReducer, useState, type JSX } from 'react';
 import {
   DEFAULT_RADIAL_SLOTS,
   getToolsRuntime,
@@ -19,9 +19,12 @@ import { isTransientToolId } from '@/engine/tools/toolsState';
 import type { Engine } from '@/engine';
 import { useViewportSize, type WidthClass } from '@/app/layout';
 import { useServices } from '@/app/services';
+import { showToast } from '@/app/status';
+import { useAnnounce } from '@/ui/a11y';
 import { ContextMenu, Dialog, type AnchorRect, type WritingHand } from '@/ui/overlays';
 import { Button, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
+import { barPresetCapacity, findDuplicatePresetIndex } from '../presets';
 import { toolsUiStore, useToolsUiStore } from '../store';
 import { DockPopover, type PuckCornerSetting } from './DockPopover';
 import { RadialQuickMenu } from './RadialQuickMenu';
@@ -52,8 +55,69 @@ function pointToAnchor(
   };
 }
 
+function focusAfterPresetSave(newOneBasedIndex: number): void {
+  const applyFocus = (): void => {
+    const newSlot = document.querySelector<HTMLElement>(
+      `[role="toolbar"] [data-item-id="preset${String(newOneBasedIndex)}"][data-preset-kind="filled"]`,
+    );
+    if (newSlot && !newSlot.hasAttribute('disabled')) {
+      newSlot.focus();
+      return;
+    }
+    const roving = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[role="toolbar"] [data-roving-item]:not([disabled]):not([aria-disabled="true"])',
+      ),
+    );
+    const prevPreset =
+      newOneBasedIndex > 1
+        ? document.querySelector<HTMLElement>(
+            `[role="toolbar"] [data-item-id="preset${String(newOneBasedIndex - 1)}"]`,
+          )
+        : null;
+    if (prevPreset && !prevPreset.hasAttribute('disabled')) {
+      prevPreset.focus();
+      return;
+    }
+    const penBtn = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
+    (penBtn ?? roving[0])?.focus();
+  };
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(applyFocus);
+  } else {
+    applyFocus();
+  }
+}
+
+function focusAfterPresetRemove(removedSlotIndex: number): void {
+  const applyFocus = (): void => {
+    const replacement = document.querySelector<HTMLElement>(
+      `[role="toolbar"] [data-item-id="preset${String(removedSlotIndex + 1)}"][data-preset-kind="filled"]`,
+    );
+    if (replacement && !replacement.hasAttribute('disabled')) {
+      replacement.focus();
+      return;
+    }
+    const addSlot = document.querySelector<HTMLElement>(
+      '[role="toolbar"] [data-preset-kind="add"]:not([disabled])',
+    );
+    if (addSlot) {
+      addSlot.focus();
+      return;
+    }
+    const penBtn = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
+    penBtn?.focus();
+  };
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(applyFocus);
+  } else {
+    applyFocus();
+  }
+}
+
 export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps): JSX.Element {
   const services = useServices();
+  const announce = useAnnounce();
   const [, refresh] = useReducer((v: number) => v + 1, 0);
   const popover = useToolsUiStore((s) => s.popover);
   const presetMenu = useToolsUiStore((s) => s.presetMenu);
@@ -61,6 +125,48 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
   const clearConfirm = useToolsUiStore((s) => s.clearConfirm);
   const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+
+  const saveCurrentPreset = useCallback(
+    (fromBar: boolean): void => {
+      if (engine.getSnapshot('status').readOnly) return;
+      const curSnapshot = engine.getSnapshot('toolSettings');
+      const active = engine.getSnapshot('tool').activeId ?? 'ballpoint';
+      const val = buildPresetValueFromCurrent(curSnapshot, active);
+      const existingPresets = curSnapshot.presets ?? [];
+      const dock = parseToolbarPrefs(services.prefs.accessor.get('toolbar')).dock;
+      const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1024;
+      const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 768;
+      const capacity = barPresetCapacity(vw, vh, dock);
+
+      const dupIdx = findDuplicatePresetIndex(existingPresets, val);
+      if (dupIdx !== -1) {
+        const dup = existingPresets[dupIdx];
+        const n = dupIdx + 1;
+        if (dupIdx < capacity) {
+          if (dup) toolsUiStore.flashPresetFeedback(dup.id, 'highlight');
+          announce(t('toolOptions.presetDuplicateAnnounce', { n }));
+        } else {
+          showToast({ key: 'toolOptions.presetDuplicateAnnounce', params: { n } });
+        }
+        return;
+      }
+
+      const newId = services.ids.newId();
+      const newIdx = existingPresets.length;
+      const nextNum = newIdx + 1;
+      services.prefs.accessor.setPreset(newId, val);
+      if (newIdx < capacity) {
+        toolsUiStore.flashPresetFeedback(newId, 'enter');
+        announce(t('toolOptions.presetSavedAnnounce', { n: nextNum }));
+      } else {
+        showToast({ key: 'toolOptions.presetSavedAnnounce', params: { n: nextNum } });
+      }
+      if (fromBar) {
+        focusAfterPresetSave(nextNum);
+      }
+    },
+    [announce, engine, services],
+  );
 
   // Reset ephemeral Focus Mode & popovers when mounting a notebook editor.
   useEffect(() => {
@@ -118,7 +224,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
         id: 'view.focusToggle',
         group: 'view',
         title: t('editor.focusMode'),
-        icon: 'eye',
+        icon: 'focus-mode',
         inEditable: true,
         shortcuts: [{ key: '.', mod: true }],
         enabled: () => true,
@@ -145,6 +251,31 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
       for (const cleanup of cleanups.reverse()) cleanup();
     };
   }, [engine, services]);
+
+  const isHighlighter = engine.getSnapshot('tool').activeId === 'highlighter';
+
+  // Register preset.saveCurrent separately so toggling highlighter invalidates actions.list()
+  // immediately while the getter keeps action.title synchronous before effects flush (Kavin, 2026-12-08).
+  useEffect(() => {
+    return services.actions.register({
+      id: 'preset.saveCurrent',
+      group: 'presets',
+      get title(): string {
+        return engine.getSnapshot('tool').activeId === 'highlighter'
+          ? t('toolOptions.presetAddHighlighter')
+          : t('toolOptions.presetAdd');
+      },
+      icon: 'plus',
+      enabled: () => !engine.getSnapshot('status').readOnly,
+      run: (ctx) => {
+        const fromBar =
+          ctx.source === 'toolbar' &&
+          typeof document !== 'undefined' &&
+          document.activeElement?.closest('[role="toolbar"]') !== null;
+        saveCurrentPreset(fromBar);
+      },
+    });
+  }, [engine, isHighlighter, saveCurrentPreset, services]);
 
   // Flush debounced tools.state on pagehide and visibilitychange to hidden (B3-fix nit 17).
   useEffect(() => {
@@ -223,9 +354,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
   };
 
   const handleSavePreset = (): void => {
-    const active = engine.getSnapshot('tool').activeId ?? 'ballpoint';
-    const val = buildPresetValueFromCurrent(snapshot, active);
-    services.prefs.accessor.setPreset(services.ids.newId(), val);
+    saveCurrentPreset(false);
   };
 
   const handleReorderPreset = (id: string, newOrder: string): void => {
@@ -393,8 +522,10 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
                   icon: 'trash',
                   danger: true,
                   onSelect: () => {
+                    const removedIdx = presetMenu.slotIndex;
                     handleDeletePreset(presetMenu.presetId);
                     toolsUiStore.closePresetMenu();
+                    focusAfterPresetRemove(removedIdx);
                   },
                 },
               ],
@@ -457,7 +588,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
   );
 }
 
-export function RadialOverlay(_props: EditorOverlayProps): JSX.Element {
+export function RadialOverlay({ engine }: EditorOverlayProps): JSX.Element {
   const services = useServices();
   const viewport = useViewportSize();
   const radial = useToolsUiStore((s) => s.radial);
@@ -466,6 +597,7 @@ export function RadialOverlay(_props: EditorOverlayProps): JSX.Element {
   useEffect(() => {
     const unsubPrefs = services.prefs.accessor.observe(refresh);
     const unsubActions = services.actions.subscribe(refresh);
+    const unsubTools = engine.subscribe('toolSettings', refresh);
     const unreg = services.actions.register({
       id: 'palette.radial',
       group: 'tools',
@@ -486,8 +618,9 @@ export function RadialOverlay(_props: EditorOverlayProps): JSX.Element {
       unreg();
       unsubPrefs();
       unsubActions();
+      unsubTools();
     };
-  }, [services]);
+  }, [engine, services]);
 
   const toolbarPrefs = parseToolbarPrefs(services.prefs.accessor.get('toolbar'));
   const slots = toolbarPrefs.radialSlots ?? DEFAULT_RADIAL_SLOTS;
@@ -502,6 +635,7 @@ export function RadialOverlay(_props: EditorOverlayProps): JSX.Element {
       viewport={viewport}
       slots={slots}
       actions={services.actions}
+      penType={engine.getSnapshot('toolSettings').penType ?? 'ballpoint'}
     />
   );
 }

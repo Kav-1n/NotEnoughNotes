@@ -1,0 +1,2199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>G1 — Custom Glyphs Real-Size Sheet</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 12px;
+      line-height: 16px;
+      background: #111017;
+      -webkit-font-smoothing: antialiased;
+    }
+    svg { display: block; flex-shrink: 0; }
+    .theme-panel {
+      width: 960px;
+      padding: 28px 32px 36px;
+      background: var(--bg-app);
+      color: var(--text-primary);
+    }
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      height: 36px;
+      margin-bottom: 16px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .panel-header h1 {
+      margin: 0;
+      font-size: 18px;
+      line-height: 24px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    .meta {
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-secondary);
+    }
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 16px 20px 18px;
+      margin-bottom: 16px;
+    }
+    .card:last-child { margin-bottom: 0; }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .ba-grid {
+      width: 852px;
+    }
+    .ba-row {
+      display: grid;
+      grid-template-columns: 200px 104px 104px 104px 28px 104px 104px 104px;
+      align-items: center;
+      height: 49px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .ba-row:last-child { border-bottom: none; height: 48px; }
+    .ba-head-group {
+      height: 22px;
+      border-bottom: none;
+    }
+    .ba-head-sub {
+      height: 22px;
+    }
+    .ba-row .th {
+      font-size: 11px;
+      line-height: 20px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+    .ba-head-group .th {
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+    .ba-head-group .th:first-child { text-align: left; padding-left: 8px; }
+    .span-3 { grid-column: span 3; }
+    .glyph-name {
+      text-align: left;
+      padding: 0 8px;
+    }
+    .glyph-name code {
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 600;
+      color: var(--text-primary);
+      display: block;
+    }
+    .glyph-name .sub {
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      display: block;
+    }
+    .icon-cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--icon-primary);
+    }
+    .size-box {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+    }
+    .new-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 10px;
+      line-height: 14px;
+      font-weight: 600;
+      background: var(--bg-selected);
+      color: var(--icon-accent-active);
+    }
+    .ctx-block {
+      margin-bottom: 14px;
+    }
+    .ctx-block:last-child { margin-bottom: 0; }
+    .ctx-title {
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .toolbar-strip {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 8px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-app);
+    }
+    .btn-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      width: 68px;
+    }
+    .tool-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--icon-primary);
+      background: transparent;
+    }
+    .tool-btn.is-selected {
+      background: var(--bg-selected);
+      color: var(--icon-accent-active);
+    }
+    .focus-puck {
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--icon-primary);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+    }
+    .btn-cap {
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      text-align: center;
+      white-space: nowrap;
+    }
+    .eraser-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      padding: 8px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-app);
+    }
+    .seg-control {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 11px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      gap: 4px;
+    }
+    .seg-item {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 6px;
+      width: 124px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 500;
+      color: var(--icon-primary);
+    }
+    .seg-item.is-selected {
+      background: var(--bg-selected);
+      color: var(--icon-accent-active);
+    }
+    .icon-20 {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      color: inherit;
+    }
+    .settings-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      height: 44px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-app);
+      width: 480px;
+      color: var(--icon-primary);
+    }
+    .settings-label {
+      font-size: 13px;
+      line-height: 16px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .settings-sub {
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      margin-right: auto;
+    }
+    .switch-pill {
+      width: 38px;
+      height: 22px;
+      border-radius: 9999px;
+      background: var(--icon-accent-active);
+      padding: 2px;
+      display: inline-flex;
+      justify-content: flex-end;
+      align-items: center;
+    }
+    .switch-knob {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: var(--bg-surface);
+    }
+    .alt-group {
+      margin-bottom: 16px;
+    }
+    .alt-group:last-child { margin-bottom: 0; }
+    .alt-note {
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      margin: -2px 0 8px;
+    }
+    .alt-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .alt-card {
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      background: var(--bg-app);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: 156px;
+    }
+    .alt-sizes {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      height: 24px;
+      color: var(--icon-primary);
+    }
+    .alt-sz {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sz-16 { width: 16px; height: 16px; }
+    .sz-20 { width: 20px; height: 20px; }
+    .sz-24 { width: 24px; height: 24px; }
+    .alt-btn-row {
+      display: flex;
+      gap: 8px;
+    }
+    .alt-cap {
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+    }
+    .focus-pair-card {
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      background: var(--bg-app);
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 240px;
+    }
+    .focus-pair-card.is-recommended {
+      border-color: var(--icon-accent-active);
+    }
+    .pair-head {
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 4px;
+    }
+    .pair-controls {
+      display: flex;
+      gap: 20px;
+    }
+    .pen-compare-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .pen-compare-row {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  </style>
+</head>
+<body>
+
+    <article
+      id="panel-light"
+      class="theme-panel"
+      style="
+        --bg-app: #f8f7fc;
+        --bg-surface: #ffffff;
+        --icon-primary: #2d2a3a;
+        --bg-selected: #ebe4fa;
+        --icon-accent-active: #7151b8;
+        --text-primary: #191820;
+        --text-secondary: #565169;
+        --border-subtle: #d6d2e3;
+      "
+    >
+      <header class="panel-header">
+        <h1>G1 — Custom Glyphs Real-Size Sheet — Light Theme</h1>
+        <span class="meta">NotEnoughNotes · 24×24 grid · Lucide v1.88.0 neighbours · base 4a29b29</span>
+      </header>
+      
+    <section class="card">
+      <h2>1. Before &amp; After (16 / 20 / 24 px · stroke 2.0 at 16 px, 1.75 otherwise)</h2>
+      <div class="ba-grid">
+        <div class="ba-row ba-head-group">
+          <div class="th">Glyph</div>
+          <div class="th span-3">Before (4a29b29)</div>
+          <div class="divider-col"></div>
+          <div class="th span-3">After (G1)</div>
+        </div>
+        <div class="ba-row ba-head-sub">
+          <div class="th"></div>
+          <div class="th">16 px</div><div class="th">20 px</div><div class="th">24 px</div>
+          <div class="divider-col"></div>
+          <div class="th">16 px</div><div class="th">20 px</div><div class="th">24 px</div>
+        </div>
+        
+      <div class="ba-row">
+        <div class="glyph-name"><code>fountain-pen</code><span class="sub">Fountain pen</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M12.5 5.5 18.5 11.5" />
+  <path d="M14.5 3.5a1.5 1.5 0 0 1 2.12 0l3.88 3.88a1.5 1.5 0 0 1 0 2.12l-2 2-6-6 2-2Z" />
+  <path d="M12.5 5.5 6.8 8.3a2 2 0 0 0-1.02 1.24L3.5 20.5l10.96-2.28a2 2 0 0 0 1.24-1.02l2.8-5.7" />
+  <path d="M3.5 20.5 10.6 13.4" />
+  <circle cx="11.75" cy="12.25" r="1.25" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M12.5 5.5 18.5 11.5" />
+  <path d="M14.5 3.5a1.5 1.5 0 0 1 2.12 0l3.88 3.88a1.5 1.5 0 0 1 0 2.12l-2 2-6-6 2-2Z" />
+  <path d="M12.5 5.5 6.8 8.3a2 2 0 0 0-1.02 1.24L3.5 20.5l10.96-2.28a2 2 0 0 0 1.24-1.02l2.8-5.7" />
+  <path d="M3.5 20.5 10.6 13.4" />
+  <circle cx="11.75" cy="12.25" r="1.25" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M12.5 5.5 18.5 11.5" />
+  <path d="M14.5 3.5a1.5 1.5 0 0 1 2.12 0l3.88 3.88a1.5 1.5 0 0 1 0 2.12l-2 2-6-6 2-2Z" />
+  <path d="M12.5 5.5 6.8 8.3a2 2 0 0 0-1.02 1.24L3.5 20.5l10.96-2.28a2 2 0 0 0 1.24-1.02l2.8-5.7" />
+  <path d="M3.5 20.5 10.6 13.4" />
+  <circle cx="11.75" cy="12.25" r="1.25" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>calligraphy-nib</code><span class="sub">Calligraphy nib</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M14.5 3.5 20.5 9.5 11.5 18.5 5.5 12.5 14.5 3.5Z" />
+  <path d="M5.5 12.5 3.25 18.75 7.25 20.75 11.5 18.5" />
+  <path d="M11.5 6.5 17.5 12.5" />
+  <path d="M5.25 19.75 9.5 15.5" />
+  <path d="M16 20.5h4.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M14.5 3.5 20.5 9.5 11.5 18.5 5.5 12.5 14.5 3.5Z" />
+  <path d="M5.5 12.5 3.25 18.75 7.25 20.75 11.5 18.5" />
+  <path d="M11.5 6.5 17.5 12.5" />
+  <path d="M5.25 19.75 9.5 15.5" />
+  <path d="M16 20.5h4.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M14.5 3.5 20.5 9.5 11.5 18.5 5.5 12.5 14.5 3.5Z" />
+  <path d="M5.5 12.5 3.25 18.75 7.25 20.75 11.5 18.5" />
+  <path d="M11.5 6.5 17.5 12.5" />
+  <path d="M5.25 19.75 9.5 15.5" />
+  <path d="M16 20.5h4.5" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+  <path d="M4.62 19.38 11 13" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+  <path d="M4.62 19.38 11 13" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+  <path d="M4.62 19.38 11 13" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>study-tape</code><span class="sub">Study tape</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M3 8.5 4.2 7.5 3 6.5h18l-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1H3l1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1Z" />
+  <path d="M8.5 7 6.5 17" />
+  <path d="M13 7l-2 10" />
+  <path d="M17.5 7l-2 10" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M3 8.5 4.2 7.5 3 6.5h18l-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1H3l1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1Z" />
+  <path d="M8.5 7 6.5 17" />
+  <path d="M13 7l-2 10" />
+  <path d="M17.5 7l-2 10" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M3 8.5 4.2 7.5 3 6.5h18l-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1H3l1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1Z" />
+  <path d="M8.5 7 6.5 17" />
+  <path d="M13 7l-2 10" />
+  <path d="M17.5 7l-2 10" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M3 6h18l-3 6 3 6H3l3-6Z" />
+  <path d="M14 6 10 18" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 6h18l-3 6 3 6H3l3-6Z" />
+  <path d="M14 6 10 18" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M3 6h18l-3 6 3 6H3l3-6Z" />
+  <path d="M14 6 10 18" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>zoom-window</code><span class="sub">Zoom window</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <rect x="3" y="3.5" width="8" height="5.5" rx="1.5" />
+  <rect x="3" y="12.5" width="18" height="8" rx="2" />
+  <path d="M6.5 17.5h11" />
+  <path d="M8 16.5c1-1.6 2-1.6 3 0s2 1.6 3 0" />
+  <path d="M14 6.25h4.5a1.5 1.5 0 0 1 1.5 1.5V9.5" />
+  <path d="m18 7.75 2 1.75 2-1.75" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <rect x="3" y="3.5" width="8" height="5.5" rx="1.5" />
+  <rect x="3" y="12.5" width="18" height="8" rx="2" />
+  <path d="M6.5 17.5h11" />
+  <path d="M8 16.5c1-1.6 2-1.6 3 0s2 1.6 3 0" />
+  <path d="M14 6.25h4.5a1.5 1.5 0 0 1 1.5 1.5V9.5" />
+  <path d="m18 7.75 2 1.75 2-1.75" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <rect x="3" y="3.5" width="8" height="5.5" rx="1.5" />
+  <rect x="3" y="12.5" width="18" height="8" rx="2" />
+  <path d="M6.5 17.5h11" />
+  <path d="M8 16.5c1-1.6 2-1.6 3 0s2 1.6 3 0" />
+  <path d="M14 6.25h4.5a1.5 1.5 0 0 1 1.5 1.5V9.5" />
+  <path d="m18 7.75 2 1.75 2-1.75" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>pencil-only</code><span class="sub">Pencil only → pointer-off (Lucide)</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M13.5 3.8a1.7 1.7 0 0 1 2.4 0l1.3 1.3a1.7 1.7 0 0 1 0 2.4L7.7 17 3.5 18.2 4.7 14l8.8-10.2Z" />
+  <path d="M11.8 5.8 15.2 9.2" />
+  <circle cx="17.5" cy="17.5" r="3.5" />
+  <path d="m15 15 5 5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M13.5 3.8a1.7 1.7 0 0 1 2.4 0l1.3 1.3a1.7 1.7 0 0 1 0 2.4L7.7 17 3.5 18.2 4.7 14l8.8-10.2Z" />
+  <path d="M11.8 5.8 15.2 9.2" />
+  <circle cx="17.5" cy="17.5" r="3.5" />
+  <path d="m15 15 5 5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M13.5 3.8a1.7 1.7 0 0 1 2.4 0l1.3 1.3a1.7 1.7 0 0 1 0 2.4L7.7 17 3.5 18.2 4.7 14l8.8-10.2Z" />
+  <path d="M11.8 5.8 15.2 9.2" />
+  <circle cx="17.5" cy="17.5" r="3.5" />
+  <path d="m15 15 5 5" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>stroke-eraser</code><span class="sub">Stroke eraser</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5c3-2.5 6-2.5 9 0s6 2.5 9 0" stroke-dasharray="2.2 2.4" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5c3-2.5 6-2.5 9 0s6 2.5 9 0" stroke-dasharray="2.2 2.4" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5c3-2.5 6-2.5 9 0s6 2.5 9 0" stroke-dasharray="2.2 2.4" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+  <path d="m8 8.5 8 8" />
+  <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+  <path d="m8 8.5 8 8" />
+  <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+  <path d="m8 8.5 8 8" />
+  <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>partial-eraser</code><span class="sub">Partial eraser</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+  <path d="M11 19.5h2" stroke-dasharray="1.5 2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+  <path d="M11 19.5h2" stroke-dasharray="1.5 2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+  <path d="M11 19.5h2" stroke-dasharray="1.5 2" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+  <path d="m8.5 7 7.5 7.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+  <path d="m8.5 7 7.5 7.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+  <path d="m8.5 7 7.5 7.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>focus-mode</code><span class="sub">Focus mode</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M3.5 8V5.5a2 2 0 0 1 2-2H8" />
+  <path d="M16 3.5h2.5a2 2 0 0 1 2 2V8" />
+  <path d="M20.5 16v2.5a2 2 0 0 1-2 2H16" />
+  <path d="M8 20.5H5.5a2 2 0 0 1-2-2V16" />
+  <rect x="7.5" y="7" width="9" height="10" rx="1.75" />
+  <path d="M10 10.5h4" />
+  <path d="M10 13.5h2.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M3.5 8V5.5a2 2 0 0 1 2-2H8" />
+  <path d="M16 3.5h2.5a2 2 0 0 1 2 2V8" />
+  <path d="M20.5 16v2.5a2 2 0 0 1-2 2H16" />
+  <path d="M8 20.5H5.5a2 2 0 0 1-2-2V16" />
+  <rect x="7.5" y="7" width="9" height="10" rx="1.75" />
+  <path d="M10 10.5h4" />
+  <path d="M10 13.5h2.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M3.5 8V5.5a2 2 0 0 1 2-2H8" />
+  <path d="M16 3.5h2.5a2 2 0 0 1 2 2V8" />
+  <path d="M20.5 16v2.5a2 2 0 0 1-2 2H16" />
+  <path d="M8 20.5H5.5a2 2 0 0 1-2-2V16" />
+  <rect x="7.5" y="7" width="9" height="10" rx="1.75" />
+  <path d="M10 10.5h4" />
+  <path d="M10 13.5h2.5" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></span></div>
+      </div>
+    
+      </div>
+    </section>
+  
+      
+    <section class="card">
+      <h2>2. In Context (20 px inside 44×44 pt targets)</h2>
+      
+      <div class="ctx-block">
+        <div class="ctx-title">Pen family (44×44 pt, idle + selected)</div>
+        <div class="toolbar-strip">
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg></div>
+          <span class="btn-cap">Ballpoint</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+          <span class="btn-cap">Fountain</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen lucide-edit-2" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Fineliner</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil-line" aria-hidden="true"><path d="M13 21h8"></path><path d="m15 5 4 4"></path><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Pencil</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-highlighter" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"></path><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path></svg></div>
+          <span class="btn-cap">Highlighter</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+  <path d="M4.62 19.38 11 13" />
+</svg></div>
+          <span class="btn-cap">Calligraphy</span>
+        </div>
+      </div>
+      </div>
+    
+      <div class="ctx-block">
+        <div class="ctx-title">Eraser mode control next to Lucide eraser</div>
+        <div class="eraser-row">
+          
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eraser" aria-hidden="true"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"></path><path d="m5.082 11.09 8.828 8.828"></path></svg></div>
+          <span class="btn-cap">eraser (Lucide)</span>
+        </div>
+      
+          <div class="seg-control"><div class="seg-item is-selected"><span class="icon-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+  <path d="m8 8.5 8 8" />
+  <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
+</svg></span><span>Whole stroke</span></div><div class="seg-item"><span class="icon-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+  <path d="m8.5 7 7.5 7.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+</svg></span><span>Precise</span></div></div><div class="seg-control"><div class="seg-item"><span class="icon-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+  <path d="m8 8.5 8 8" />
+  <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
+</svg></span><span>Whole stroke</span></div><div class="seg-item is-selected"><span class="icon-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+  <path d="m8.5 7 7.5 7.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+</svg></span><span>Precise</span></div></div>
+        </div>
+      </div>
+    
+      <div class="ctx-block">
+        <div class="ctx-title">Tool row (44×44 pt, idle + selected)</div>
+        <div class="toolbar-strip">
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-lasso" aria-hidden="true"><path d="M3.704 14.467a10 8 0 1 1 3.115 2.375"></path><path d="M7 22a5 5 0 0 1-2-3.994"></path><circle cx="5" cy="16" r="2"></circle></svg></div>
+          <span class="btn-cap">Lasso</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shapes" aria-hidden="true"><path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"></path><rect x="3" y="14" width="7" height="7" rx="1"></rect><circle cx="17.5" cy="17.5" r="3.5"></circle></svg></div>
+          <span class="btn-cap">Shapes</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-type" aria-hidden="true"><path d="M12 4v16"></path><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"></path><path d="M9 20h6"></path></svg></div>
+          <span class="btn-cap">Text</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ruler" aria-hidden="true"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"></path><path d="m14.5 12.5 2-2"></path><path d="m11.5 9.5 2-2"></path><path d="m8.5 6.5 2-2"></path><path d="m17.5 15.5 2-2"></path></svg></div>
+          <span class="btn-cap">Ruler</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 6h18l-3 6 3 6H3l3-6Z" />
+  <path d="M14 6 10 18" />
+</svg></div>
+          <span class="btn-cap">Study tape</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></div>
+          <span class="btn-cap">Zoom box</span>
+        </div>
+      </div>
+      </div>
+    
+      <div class="ctx-block">
+        <div class="ctx-title">Focus puck (44 pt) + toolbar button</div>
+        <div class="toolbar-strip">
+          <div class="btn-wrap">
+            <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></div>
+            <span class="btn-cap">Idle</span>
+          </div>
+        
+          <div class="btn-wrap">
+            <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></div>
+            <span class="btn-cap">Selected</span>
+          </div>
+        
+          <div class="btn-wrap">
+            <div class="focus-puck"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></div>
+            <span class="btn-cap">FocusPuck 44 pt</span>
+          </div>
+        </div>
+      </div>
+    
+    <div class="ctx-block">
+      <div class="ctx-title">Settings row (20 px leading icon — ships Lucide pointer-off)</div>
+      <div class="settings-row">
+        <span class="icon-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span>
+        <span class="settings-label">Apple Pencil only</span>
+        <span class="settings-sub">Draw with Apple Pencil; scroll with finger</span>
+        <span class="switch-pill"><span class="switch-knob"></span></span>
+      </div>
+    </div>
+  
+      
+      <div class="ctx-block">
+        <div class="ctx-title">D4 surface check (#fcfcfc) — Pen family</div>
+        <div class="toolbar-strip" style="background:#fcfcfc">
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg></div>
+          <span class="btn-cap">Ballpoint</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+          <span class="btn-cap">Fountain</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen lucide-edit-2" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Fineliner</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil-line" aria-hidden="true"><path d="M13 21h8"></path><path d="m15 5 4 4"></path><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Pencil</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-highlighter" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"></path><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path></svg></div>
+          <span class="btn-cap">Highlighter</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+  <path d="M4.62 19.38 11 13" />
+</svg></div>
+          <span class="btn-cap">Calligraphy</span>
+        </div>
+      </div>
+      </div>
+    
+    </section>
+  
+      
+    <section class="card">
+      <h2>3. Alternatives (proposals only — not wired)</h2>
+      
+      <div class="alt-group">
+        <div class="ctx-title">Fountain pen: custom vs Lucide pen-tool</div>
+        <div class="alt-note">Lucide pen-tool points up-left; all other writing tools point down-left.</div>
+        <div class="alt-grid">
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+      </div>
+      <div class="alt-cap">fountain-pen (custom)</div>
+    </div>
+  
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="m18 13-.654-4.736a4 4 0 0 0-2.756-3.266l-9.163-2.9a2 2 0 0 0-2.017.493l-.82.819a2 2 0 0 0-.492 2.017l2.9 9.163a4 4 0 0 0 3.266 2.756L13 18"></path><path d="M18.648 12.352a1.205 1.205 0 0 1 1.704 0l1.296 1.296a1.205 1.205 0 0 1 0 1.704l-6.296 6.296a1.205 1.205 0 0 1-1.704 0l-1.296-1.296a1.205 1.205 0 0 1 0-1.704z"></path><path d="m3 3 6.586 6.586"></path><circle cx="11" cy="11" r="2"></circle></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="m18 13-.654-4.736a4 4 0 0 0-2.756-3.266l-9.163-2.9a2 2 0 0 0-2.017.493l-.82.819a2 2 0 0 0-.492 2.017l2.9 9.163a4 4 0 0 0 3.266 2.756L13 18"></path><path d="M18.648 12.352a1.205 1.205 0 0 1 1.704 0l1.296 1.296a1.205 1.205 0 0 1 0 1.704l-6.296 6.296a1.205 1.205 0 0 1-1.704 0l-1.296-1.296a1.205 1.205 0 0 1 0-1.704z"></path><path d="m3 3 6.586 6.586"></path><circle cx="11" cy="11" r="2"></circle></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="m18 13-.654-4.736a4 4 0 0 0-2.756-3.266l-9.163-2.9a2 2 0 0 0-2.017.493l-.82.819a2 2 0 0 0-.492 2.017l2.9 9.163a4 4 0 0 0 3.266 2.756L13 18"></path><path d="M18.648 12.352a1.205 1.205 0 0 1 1.704 0l1.296 1.296a1.205 1.205 0 0 1 0 1.704l-6.296 6.296a1.205 1.205 0 0 1-1.704 0l-1.296-1.296a1.205 1.205 0 0 1 0-1.704z"></path><path d="m3 3 6.586 6.586"></path><circle cx="11" cy="11" r="2"></circle></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="m18 13-.654-4.736a4 4 0 0 0-2.756-3.266l-9.163-2.9a2 2 0 0 0-2.017.493l-.82.819a2 2 0 0 0-.492 2.017l2.9 9.163a4 4 0 0 0 3.266 2.756L13 18"></path><path d="M18.648 12.352a1.205 1.205 0 0 1 1.704 0l1.296 1.296a1.205 1.205 0 0 1 0 1.704l-6.296 6.296a1.205 1.205 0 0 1-1.704 0l-1.296-1.296a1.205 1.205 0 0 1 0-1.704z"></path><path d="m3 3 6.586 6.586"></path><circle cx="11" cy="11" r="2"></circle></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="m18 13-.654-4.736a4 4 0 0 0-2.756-3.266l-9.163-2.9a2 2 0 0 0-2.017.493l-.82.819a2 2 0 0 0-.492 2.017l2.9 9.163a4 4 0 0 0 3.266 2.756L13 18"></path><path d="M18.648 12.352a1.205 1.205 0 0 1 1.704 0l1.296 1.296a1.205 1.205 0 0 1 0 1.704l-6.296 6.296a1.205 1.205 0 0 1-1.704 0l-1.296-1.296a1.205 1.205 0 0 1 0-1.704z"></path><path d="m3 3 6.586 6.586"></path><circle cx="11" cy="11" r="2"></circle></svg></div>
+      </div>
+      <div class="alt-cap">pen-tool (Lucide)</div>
+    </div>
+  </div>
+      </div>
+    
+      <div class="alt-group">
+        <div class="ctx-title">Focus mode (decision c): custom on both controls vs Lucide maximize / minimize pair</div>
+        <div class="alt-note">Recommended: Lucide maximize on Enter focus + Lucide minimize on FocusPuck (&quot;Exit focus&quot;).</div>
+        <div class="alt-grid">
+          <div class="focus-pair-card">
+            <div class="pair-head">Custom focus-mode on both controls</div>
+            <div class="pair-controls">
+              <div class="btn-wrap">
+                <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></div>
+                <span class="btn-cap">Enter focus</span>
+              </div>
+              <div class="btn-wrap">
+                <div class="focus-puck"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></div>
+                <span class="btn-cap">FocusPuck (Exit)</span>
+              </div>
+            </div>
+          </div>
+        
+          <div class="focus-pair-card is-recommended">
+            <div class="pair-head">Lucide maximize + minimize (Recommended)</div>
+            <div class="pair-controls">
+              <div class="btn-wrap">
+                <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg></div>
+                <span class="btn-cap">Enter (maximize)</span>
+              </div>
+              <div class="btn-wrap">
+                <div class="focus-puck"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-minimize" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"></path><path d="M21 8h-3a2 2 0 0 1-2-2V3"></path><path d="M3 16h3a2 2 0 0 1 2 2v3"></path><path d="M16 21v-3a2 2 0 0 1 2-2h3"></path></svg></div>
+                <span class="btn-cap">Exit (minimize)</span>
+              </div>
+            </div>
+          </div>
+        
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg></div>
+      </div>
+      <div class="alt-cap">scan (Lucide)</div>
+    </div>
+  
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fullscreen" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect width="10" height="8" x="7" y="8" rx="1"></rect></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fullscreen" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect width="10" height="8" x="7" y="8" rx="1"></rect></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fullscreen" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect width="10" height="8" x="7" y="8" rx="1"></rect></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fullscreen" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect width="10" height="8" x="7" y="8" rx="1"></rect></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fullscreen" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect width="10" height="8" x="7" y="8" rx="1"></rect></svg></div>
+      </div>
+      <div class="alt-cap">fullscreen (Lucide)</div>
+    </div>
+  </div>
+      </div>
+    
+      <div class="alt-group">
+        <div class="ctx-title">Pencil only: Lucide pointer-off (shipped) vs withdrawn custom drawing</div>
+        <div class="alt-note">Custom drawing withdrawn (failed 16–20 px legibility); row label carries Apple Pencil.</div>
+        <div class="alt-grid">
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></div>
+      </div>
+      <div class="alt-cap">pointer-off (shipped)</div>
+    </div>
+  
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+  <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+  <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+  <path d="m13 12 8 8" />
+</svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+  <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+  <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+  <path d="m13 12 8 8" />
+</svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+  <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+  <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+  <path d="m13 12 8 8" />
+</svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+  <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+  <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+  <path d="m13 12 8 8" />
+</svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+  <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+  <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+  <path d="m13 12 8 8" />
+</svg></div>
+      </div>
+      <div class="alt-cap">pencil-only (withdrawn)</div>
+    </div>
+  </div>
+      </div>
+    
+      <div class="alt-group">
+        <div class="ctx-title">Zoom window: custom vs Lucide scan-search / picture-in-picture-2</div>
+        <div class="alt-note">Custom depicts source box to magnified writing frame directly.</div>
+        <div class="alt-grid">
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></div>
+      </div>
+      <div class="alt-cap">zoom-window (custom)</div>
+    </div>
+  
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg></div>
+      </div>
+      <div class="alt-cap">scan-search (Lucide)</div>
+    </div>
+  
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-picture-in-picture-2" aria-hidden="true"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect width="10" height="7" x="12" y="13" rx="2"></rect></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-picture-in-picture-2" aria-hidden="true"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect width="10" height="7" x="12" y="13" rx="2"></rect></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-picture-in-picture-2" aria-hidden="true"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect width="10" height="7" x="12" y="13" rx="2"></rect></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-picture-in-picture-2" aria-hidden="true"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect width="10" height="7" x="12" y="13" rx="2"></rect></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-picture-in-picture-2" aria-hidden="true"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect width="10" height="7" x="12" y="13" rx="2"></rect></svg></div>
+      </div>
+      <div class="alt-cap">picture-in-picture-2</div>
+    </div>
+  </div>
+      </div>
+    
+      <div class="alt-group">
+        <div class="ctx-title">Pen family comparison at real size (decision b): Current vs Proposed ballpoint-pen</div>
+        <div class="alt-note">Graphite Pencil keeps B3x planned pencil-line; proposed ballpoint-pen replaces pencil for Ballpoint.</div>
+        <div class="pen-compare-stack">
+          <div class="pen-compare-row">
+            <div class="pair-head">Current (Ballpoint = pencil)</div>
+            <div class="toolbar-strip">
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg></div>
+          <span class="btn-cap">Ballpoint</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+          <span class="btn-cap">Fountain</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen lucide-edit-2" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Fineliner</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil-line" aria-hidden="true"><path d="M13 21h8"></path><path d="m15 5 4 4"></path><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Pencil</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-highlighter" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"></path><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path></svg></div>
+          <span class="btn-cap">Highlighter</span>
+        </div>
+      </div>
+          </div>
+        
+          <div class="pen-compare-row">
+            <div class="pair-head">Proposed (Ballpoint = ballpoint-pen)</div>
+            <div class="toolbar-strip">
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M17.5 4.5a2.12 2.12 0 0 1 3 3L9.5 18.5a2 2 0 0 1-.83.5l-4.55 2.5a.5.5 0 0 1-.62-.62L6 16.33a2 2 0 0 1 .5-.83Z" />
+  <path d="m16.5 5.5-2-2a1.41 1.41 0 0 0-2 0l-2 2" />
+</svg></div>
+          <span class="btn-cap">Ballpoint</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+          <span class="btn-cap">Fountain</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen lucide-edit-2" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Fineliner</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil-line" aria-hidden="true"><path d="M13 21h8"></path><path d="m15 5 4 4"></path><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Pencil</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-highlighter" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"></path><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path></svg></div>
+          <span class="btn-cap">Highlighter</span>
+        </div>
+      </div>
+          </div>
+        </div>
+      </div>
+    
+    </section>
+  
+    </article>
+  
+
+    <article
+      id="panel-dark"
+      class="theme-panel"
+      style="
+        --bg-app: #191820;
+        --bg-surface: #222129;
+        --icon-primary: #eae6f5;
+        --bg-selected: #2e234a;
+        --icon-accent-active: #d4c4fa;
+        --text-primary: #f5f3fa;
+        --text-secondary: #beb8cf;
+        --border-subtle: #322f3f;
+      "
+    >
+      <header class="panel-header">
+        <h1>G1 — Custom Glyphs Real-Size Sheet — Dark Theme</h1>
+        <span class="meta">NotEnoughNotes · 24×24 grid · Lucide v1.88.0 neighbours · base 4a29b29</span>
+      </header>
+      
+    <section class="card">
+      <h2>1. Before &amp; After (16 / 20 / 24 px · stroke 2.0 at 16 px, 1.75 otherwise)</h2>
+      <div class="ba-grid">
+        <div class="ba-row ba-head-group">
+          <div class="th">Glyph</div>
+          <div class="th span-3">Before (4a29b29)</div>
+          <div class="divider-col"></div>
+          <div class="th span-3">After (G1)</div>
+        </div>
+        <div class="ba-row ba-head-sub">
+          <div class="th"></div>
+          <div class="th">16 px</div><div class="th">20 px</div><div class="th">24 px</div>
+          <div class="divider-col"></div>
+          <div class="th">16 px</div><div class="th">20 px</div><div class="th">24 px</div>
+        </div>
+        
+      <div class="ba-row">
+        <div class="glyph-name"><code>fountain-pen</code><span class="sub">Fountain pen</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M12.5 5.5 18.5 11.5" />
+  <path d="M14.5 3.5a1.5 1.5 0 0 1 2.12 0l3.88 3.88a1.5 1.5 0 0 1 0 2.12l-2 2-6-6 2-2Z" />
+  <path d="M12.5 5.5 6.8 8.3a2 2 0 0 0-1.02 1.24L3.5 20.5l10.96-2.28a2 2 0 0 0 1.24-1.02l2.8-5.7" />
+  <path d="M3.5 20.5 10.6 13.4" />
+  <circle cx="11.75" cy="12.25" r="1.25" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M12.5 5.5 18.5 11.5" />
+  <path d="M14.5 3.5a1.5 1.5 0 0 1 2.12 0l3.88 3.88a1.5 1.5 0 0 1 0 2.12l-2 2-6-6 2-2Z" />
+  <path d="M12.5 5.5 6.8 8.3a2 2 0 0 0-1.02 1.24L3.5 20.5l10.96-2.28a2 2 0 0 0 1.24-1.02l2.8-5.7" />
+  <path d="M3.5 20.5 10.6 13.4" />
+  <circle cx="11.75" cy="12.25" r="1.25" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M12.5 5.5 18.5 11.5" />
+  <path d="M14.5 3.5a1.5 1.5 0 0 1 2.12 0l3.88 3.88a1.5 1.5 0 0 1 0 2.12l-2 2-6-6 2-2Z" />
+  <path d="M12.5 5.5 6.8 8.3a2 2 0 0 0-1.02 1.24L3.5 20.5l10.96-2.28a2 2 0 0 0 1.24-1.02l2.8-5.7" />
+  <path d="M3.5 20.5 10.6 13.4" />
+  <circle cx="11.75" cy="12.25" r="1.25" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>calligraphy-nib</code><span class="sub">Calligraphy nib</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M14.5 3.5 20.5 9.5 11.5 18.5 5.5 12.5 14.5 3.5Z" />
+  <path d="M5.5 12.5 3.25 18.75 7.25 20.75 11.5 18.5" />
+  <path d="M11.5 6.5 17.5 12.5" />
+  <path d="M5.25 19.75 9.5 15.5" />
+  <path d="M16 20.5h4.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M14.5 3.5 20.5 9.5 11.5 18.5 5.5 12.5 14.5 3.5Z" />
+  <path d="M5.5 12.5 3.25 18.75 7.25 20.75 11.5 18.5" />
+  <path d="M11.5 6.5 17.5 12.5" />
+  <path d="M5.25 19.75 9.5 15.5" />
+  <path d="M16 20.5h4.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M14.5 3.5 20.5 9.5 11.5 18.5 5.5 12.5 14.5 3.5Z" />
+  <path d="M5.5 12.5 3.25 18.75 7.25 20.75 11.5 18.5" />
+  <path d="M11.5 6.5 17.5 12.5" />
+  <path d="M5.25 19.75 9.5 15.5" />
+  <path d="M16 20.5h4.5" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+  <path d="M4.62 19.38 11 13" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+  <path d="M4.62 19.38 11 13" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+  <path d="M4.62 19.38 11 13" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>study-tape</code><span class="sub">Study tape</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M3 8.5 4.2 7.5 3 6.5h18l-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1H3l1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1Z" />
+  <path d="M8.5 7 6.5 17" />
+  <path d="M13 7l-2 10" />
+  <path d="M17.5 7l-2 10" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M3 8.5 4.2 7.5 3 6.5h18l-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1H3l1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1Z" />
+  <path d="M8.5 7 6.5 17" />
+  <path d="M13 7l-2 10" />
+  <path d="M17.5 7l-2 10" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M3 8.5 4.2 7.5 3 6.5h18l-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1-1.2 1 1.2 1H3l1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1 1.2-1-1.2-1Z" />
+  <path d="M8.5 7 6.5 17" />
+  <path d="M13 7l-2 10" />
+  <path d="M17.5 7l-2 10" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M3 6h18l-3 6 3 6H3l3-6Z" />
+  <path d="M14 6 10 18" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 6h18l-3 6 3 6H3l3-6Z" />
+  <path d="M14 6 10 18" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M3 6h18l-3 6 3 6H3l3-6Z" />
+  <path d="M14 6 10 18" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>zoom-window</code><span class="sub">Zoom window</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <rect x="3" y="3.5" width="8" height="5.5" rx="1.5" />
+  <rect x="3" y="12.5" width="18" height="8" rx="2" />
+  <path d="M6.5 17.5h11" />
+  <path d="M8 16.5c1-1.6 2-1.6 3 0s2 1.6 3 0" />
+  <path d="M14 6.25h4.5a1.5 1.5 0 0 1 1.5 1.5V9.5" />
+  <path d="m18 7.75 2 1.75 2-1.75" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <rect x="3" y="3.5" width="8" height="5.5" rx="1.5" />
+  <rect x="3" y="12.5" width="18" height="8" rx="2" />
+  <path d="M6.5 17.5h11" />
+  <path d="M8 16.5c1-1.6 2-1.6 3 0s2 1.6 3 0" />
+  <path d="M14 6.25h4.5a1.5 1.5 0 0 1 1.5 1.5V9.5" />
+  <path d="m18 7.75 2 1.75 2-1.75" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <rect x="3" y="3.5" width="8" height="5.5" rx="1.5" />
+  <rect x="3" y="12.5" width="18" height="8" rx="2" />
+  <path d="M6.5 17.5h11" />
+  <path d="M8 16.5c1-1.6 2-1.6 3 0s2 1.6 3 0" />
+  <path d="M14 6.25h4.5a1.5 1.5 0 0 1 1.5 1.5V9.5" />
+  <path d="m18 7.75 2 1.75 2-1.75" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>pencil-only</code><span class="sub">Pencil only → pointer-off (Lucide)</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M13.5 3.8a1.7 1.7 0 0 1 2.4 0l1.3 1.3a1.7 1.7 0 0 1 0 2.4L7.7 17 3.5 18.2 4.7 14l8.8-10.2Z" />
+  <path d="M11.8 5.8 15.2 9.2" />
+  <circle cx="17.5" cy="17.5" r="3.5" />
+  <path d="m15 15 5 5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M13.5 3.8a1.7 1.7 0 0 1 2.4 0l1.3 1.3a1.7 1.7 0 0 1 0 2.4L7.7 17 3.5 18.2 4.7 14l8.8-10.2Z" />
+  <path d="M11.8 5.8 15.2 9.2" />
+  <circle cx="17.5" cy="17.5" r="3.5" />
+  <path d="m15 15 5 5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M13.5 3.8a1.7 1.7 0 0 1 2.4 0l1.3 1.3a1.7 1.7 0 0 1 0 2.4L7.7 17 3.5 18.2 4.7 14l8.8-10.2Z" />
+  <path d="M11.8 5.8 15.2 9.2" />
+  <circle cx="17.5" cy="17.5" r="3.5" />
+  <path d="m15 15 5 5" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>stroke-eraser</code><span class="sub">Stroke eraser</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5c3-2.5 6-2.5 9 0s6 2.5 9 0" stroke-dasharray="2.2 2.4" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5c3-2.5 6-2.5 9 0s6 2.5 9 0" stroke-dasharray="2.2 2.4" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5c3-2.5 6-2.5 9 0s6 2.5 9 0" stroke-dasharray="2.2 2.4" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+  <path d="m8 8.5 8 8" />
+  <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+  <path d="m8 8.5 8 8" />
+  <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+  <path d="m8 8.5 8 8" />
+  <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>partial-eraser</code><span class="sub">Partial eraser</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+  <path d="M11 19.5h2" stroke-dasharray="1.5 2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+  <path d="M11 19.5h2" stroke-dasharray="1.5 2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M11.5 15.5 6.8 10.8a1.8 1.8 0 0 1 0-2.55l4.45-4.45a1.8 1.8 0 0 1 2.55 0l4.7 4.7a1.8 1.8 0 0 1 0 2.55L14 15.5h-2.5Z" />
+  <path d="M9.5 8.5 14.5 13.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+  <path d="M11 19.5h2" stroke-dasharray="1.5 2" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+  <path d="m8.5 7 7.5 7.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+  <path d="m8.5 7 7.5 7.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+  <path d="m8.5 7 7.5 7.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+</svg></span></div>
+      </div>
+    
+      <div class="ba-row">
+        <div class="glyph-name"><code>focus-mode</code><span class="sub">Focus mode</span></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  
+  <path d="M3.5 8V5.5a2 2 0 0 1 2-2H8" />
+  <path d="M16 3.5h2.5a2 2 0 0 1 2 2V8" />
+  <path d="M20.5 16v2.5a2 2 0 0 1-2 2H16" />
+  <path d="M8 20.5H5.5a2 2 0 0 1-2-2V16" />
+  <rect x="7.5" y="7" width="9" height="10" rx="1.75" />
+  <path d="M10 10.5h4" />
+  <path d="M10 13.5h2.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  
+  <path d="M3.5 8V5.5a2 2 0 0 1 2-2H8" />
+  <path d="M16 3.5h2.5a2 2 0 0 1 2 2V8" />
+  <path d="M20.5 16v2.5a2 2 0 0 1-2 2H16" />
+  <path d="M8 20.5H5.5a2 2 0 0 1-2-2V16" />
+  <rect x="7.5" y="7" width="9" height="10" rx="1.75" />
+  <path d="M10 10.5h4" />
+  <path d="M10 13.5h2.5" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  
+  <path d="M3.5 8V5.5a2 2 0 0 1 2-2H8" />
+  <path d="M16 3.5h2.5a2 2 0 0 1 2 2V8" />
+  <path d="M20.5 16v2.5a2 2 0 0 1-2 2H16" />
+  <path d="M8 20.5H5.5a2 2 0 0 1-2-2V16" />
+  <rect x="7.5" y="7" width="9" height="10" rx="1.75" />
+  <path d="M10 10.5h4" />
+  <path d="M10 13.5h2.5" />
+</svg></span></div>
+        <div class="divider-col"></div>
+        <div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></span></div><div class="icon-cell"><span class="size-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></span></div>
+      </div>
+    
+      </div>
+    </section>
+  
+      
+    <section class="card">
+      <h2>2. In Context (20 px inside 44×44 pt targets)</h2>
+      
+      <div class="ctx-block">
+        <div class="ctx-title">Pen family (44×44 pt, idle + selected)</div>
+        <div class="toolbar-strip">
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg></div>
+          <span class="btn-cap">Ballpoint</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+          <span class="btn-cap">Fountain</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen lucide-edit-2" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Fineliner</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil-line" aria-hidden="true"><path d="M13 21h8"></path><path d="m15 5 4 4"></path><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Pencil</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-highlighter" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"></path><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path></svg></div>
+          <span class="btn-cap">Highlighter</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+  <path d="M4.62 19.38 11 13" />
+</svg></div>
+          <span class="btn-cap">Calligraphy</span>
+        </div>
+      </div>
+      </div>
+    
+      <div class="ctx-block">
+        <div class="ctx-title">Eraser mode control next to Lucide eraser</div>
+        <div class="eraser-row">
+          
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eraser" aria-hidden="true"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"></path><path d="m5.082 11.09 8.828 8.828"></path></svg></div>
+          <span class="btn-cap">eraser (Lucide)</span>
+        </div>
+      
+          <div class="seg-control"><div class="seg-item is-selected"><span class="icon-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+  <path d="m8 8.5 8 8" />
+  <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
+</svg></span><span>Whole stroke</span></div><div class="seg-item"><span class="icon-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+  <path d="m8.5 7 7.5 7.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+</svg></span><span>Precise</span></div></div><div class="seg-control"><div class="seg-item"><span class="icon-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M8.5 18 4.5 14a1.41 1.41 0 0 1 0-2l8-8a1.41 1.41 0 0 1 2 0l6 6a1.41 1.41 0 0 1 0 2l-6 6Z" />
+  <path d="m8 8.5 8 8" />
+  <path d="M3 19.5c3-2 6-2 9 0s6 2 9 0" />
+</svg></span><span>Whole stroke</span></div><div class="seg-item is-selected"><span class="icon-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M9 15.5 5.5 12a1.41 1.41 0 0 1 0-2l7-7a1.41 1.41 0 0 1 2 0L20 8.5a1.41 1.41 0 0 1 0 2l-5 5Z" />
+  <path d="m8.5 7 7.5 7.5" />
+  <path d="M3 19.5h5" />
+  <path d="M16 19.5h5" />
+</svg></span><span>Precise</span></div></div>
+        </div>
+      </div>
+    
+      <div class="ctx-block">
+        <div class="ctx-title">Tool row (44×44 pt, idle + selected)</div>
+        <div class="toolbar-strip">
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-lasso" aria-hidden="true"><path d="M3.704 14.467a10 8 0 1 1 3.115 2.375"></path><path d="M7 22a5 5 0 0 1-2-3.994"></path><circle cx="5" cy="16" r="2"></circle></svg></div>
+          <span class="btn-cap">Lasso</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shapes" aria-hidden="true"><path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"></path><rect x="3" y="14" width="7" height="7" rx="1"></rect><circle cx="17.5" cy="17.5" r="3.5"></circle></svg></div>
+          <span class="btn-cap">Shapes</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-type" aria-hidden="true"><path d="M12 4v16"></path><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"></path><path d="M9 20h6"></path></svg></div>
+          <span class="btn-cap">Text</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ruler" aria-hidden="true"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"></path><path d="m14.5 12.5 2-2"></path><path d="m11.5 9.5 2-2"></path><path d="m8.5 6.5 2-2"></path><path d="m17.5 15.5 2-2"></path></svg></div>
+          <span class="btn-cap">Ruler</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 6h18l-3 6 3 6H3l3-6Z" />
+  <path d="M14 6 10 18" />
+</svg></div>
+          <span class="btn-cap">Study tape</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></div>
+          <span class="btn-cap">Zoom box</span>
+        </div>
+      </div>
+      </div>
+    
+      <div class="ctx-block">
+        <div class="ctx-title">Focus puck (44 pt) + toolbar button</div>
+        <div class="toolbar-strip">
+          <div class="btn-wrap">
+            <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></div>
+            <span class="btn-cap">Idle</span>
+          </div>
+        
+          <div class="btn-wrap">
+            <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></div>
+            <span class="btn-cap">Selected</span>
+          </div>
+        
+          <div class="btn-wrap">
+            <div class="focus-puck"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></div>
+            <span class="btn-cap">FocusPuck 44 pt</span>
+          </div>
+        </div>
+      </div>
+    
+    <div class="ctx-block">
+      <div class="ctx-title">Settings row (20 px leading icon — ships Lucide pointer-off)</div>
+      <div class="settings-row">
+        <span class="icon-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span>
+        <span class="settings-label">Apple Pencil only</span>
+        <span class="settings-sub">Draw with Apple Pencil; scroll with finger</span>
+        <span class="switch-pill"><span class="switch-knob"></span></span>
+      </div>
+    </div>
+  
+      
+      <div class="ctx-block">
+        <div class="ctx-title">D4 surface check (#202025) — Pen family</div>
+        <div class="toolbar-strip" style="background:#202025">
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg></div>
+          <span class="btn-cap">Ballpoint</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+          <span class="btn-cap">Fountain</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen lucide-edit-2" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Fineliner</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil-line" aria-hidden="true"><path d="M13 21h8"></path><path d="m15 5 4 4"></path><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Pencil</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-highlighter" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"></path><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path></svg></div>
+          <span class="btn-cap">Highlighter</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.5 8a3 3 0 0 0-1.7 1.8L3.2 17.1a1 1 0 0 0 .22 1.08l2.4 2.4a1 1 0 0 0 1.08.22l7.3-2.6a3 3 0 0 0 1.8-1.7L18 11" />
+  <path d="M4.62 19.38 11 13" />
+</svg></div>
+          <span class="btn-cap">Calligraphy</span>
+        </div>
+      </div>
+      </div>
+    
+    </section>
+  
+      
+    <section class="card">
+      <h2>3. Alternatives (proposals only — not wired)</h2>
+      
+      <div class="alt-group">
+        <div class="ctx-title">Fountain pen: custom vs Lucide pen-tool</div>
+        <div class="alt-note">Lucide pen-tool points up-left; all other writing tools point down-left.</div>
+        <div class="alt-grid">
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+      </div>
+      <div class="alt-cap">fountain-pen (custom)</div>
+    </div>
+  
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="m18 13-.654-4.736a4 4 0 0 0-2.756-3.266l-9.163-2.9a2 2 0 0 0-2.017.493l-.82.819a2 2 0 0 0-.492 2.017l2.9 9.163a4 4 0 0 0 3.266 2.756L13 18"></path><path d="M18.648 12.352a1.205 1.205 0 0 1 1.704 0l1.296 1.296a1.205 1.205 0 0 1 0 1.704l-6.296 6.296a1.205 1.205 0 0 1-1.704 0l-1.296-1.296a1.205 1.205 0 0 1 0-1.704z"></path><path d="m3 3 6.586 6.586"></path><circle cx="11" cy="11" r="2"></circle></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="m18 13-.654-4.736a4 4 0 0 0-2.756-3.266l-9.163-2.9a2 2 0 0 0-2.017.493l-.82.819a2 2 0 0 0-.492 2.017l2.9 9.163a4 4 0 0 0 3.266 2.756L13 18"></path><path d="M18.648 12.352a1.205 1.205 0 0 1 1.704 0l1.296 1.296a1.205 1.205 0 0 1 0 1.704l-6.296 6.296a1.205 1.205 0 0 1-1.704 0l-1.296-1.296a1.205 1.205 0 0 1 0-1.704z"></path><path d="m3 3 6.586 6.586"></path><circle cx="11" cy="11" r="2"></circle></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="m18 13-.654-4.736a4 4 0 0 0-2.756-3.266l-9.163-2.9a2 2 0 0 0-2.017.493l-.82.819a2 2 0 0 0-.492 2.017l2.9 9.163a4 4 0 0 0 3.266 2.756L13 18"></path><path d="M18.648 12.352a1.205 1.205 0 0 1 1.704 0l1.296 1.296a1.205 1.205 0 0 1 0 1.704l-6.296 6.296a1.205 1.205 0 0 1-1.704 0l-1.296-1.296a1.205 1.205 0 0 1 0-1.704z"></path><path d="m3 3 6.586 6.586"></path><circle cx="11" cy="11" r="2"></circle></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="m18 13-.654-4.736a4 4 0 0 0-2.756-3.266l-9.163-2.9a2 2 0 0 0-2.017.493l-.82.819a2 2 0 0 0-.492 2.017l2.9 9.163a4 4 0 0 0 3.266 2.756L13 18"></path><path d="M18.648 12.352a1.205 1.205 0 0 1 1.704 0l1.296 1.296a1.205 1.205 0 0 1 0 1.704l-6.296 6.296a1.205 1.205 0 0 1-1.704 0l-1.296-1.296a1.205 1.205 0 0 1 0-1.704z"></path><path d="m3 3 6.586 6.586"></path><circle cx="11" cy="11" r="2"></circle></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="m18 13-.654-4.736a4 4 0 0 0-2.756-3.266l-9.163-2.9a2 2 0 0 0-2.017.493l-.82.819a2 2 0 0 0-.492 2.017l2.9 9.163a4 4 0 0 0 3.266 2.756L13 18"></path><path d="M18.648 12.352a1.205 1.205 0 0 1 1.704 0l1.296 1.296a1.205 1.205 0 0 1 0 1.704l-6.296 6.296a1.205 1.205 0 0 1-1.704 0l-1.296-1.296a1.205 1.205 0 0 1 0-1.704z"></path><path d="m3 3 6.586 6.586"></path><circle cx="11" cy="11" r="2"></circle></svg></div>
+      </div>
+      <div class="alt-cap">pen-tool (Lucide)</div>
+    </div>
+  </div>
+      </div>
+    
+      <div class="alt-group">
+        <div class="ctx-title">Focus mode (decision c): custom on both controls vs Lucide maximize / minimize pair</div>
+        <div class="alt-note">Recommended: Lucide maximize on Enter focus + Lucide minimize on FocusPuck (&quot;Exit focus&quot;).</div>
+        <div class="alt-grid">
+          <div class="focus-pair-card">
+            <div class="pair-head">Custom focus-mode on both controls</div>
+            <div class="pair-controls">
+              <div class="btn-wrap">
+                <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></div>
+                <span class="btn-cap">Enter focus</span>
+              </div>
+              <div class="btn-wrap">
+                <div class="focus-puck"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  <rect x="8" y="7" width="8" height="10" rx="2" />
+</svg></div>
+                <span class="btn-cap">FocusPuck (Exit)</span>
+              </div>
+            </div>
+          </div>
+        
+          <div class="focus-pair-card is-recommended">
+            <div class="pair-head">Lucide maximize + minimize (Recommended)</div>
+            <div class="pair-controls">
+              <div class="btn-wrap">
+                <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg></div>
+                <span class="btn-cap">Enter (maximize)</span>
+              </div>
+              <div class="btn-wrap">
+                <div class="focus-puck"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-minimize" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"></path><path d="M21 8h-3a2 2 0 0 1-2-2V3"></path><path d="M3 16h3a2 2 0 0 1 2 2v3"></path><path d="M16 21v-3a2 2 0 0 1 2-2h3"></path></svg></div>
+                <span class="btn-cap">Exit (minimize)</span>
+              </div>
+            </div>
+          </div>
+        
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg></div>
+      </div>
+      <div class="alt-cap">scan (Lucide)</div>
+    </div>
+  
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fullscreen" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect width="10" height="8" x="7" y="8" rx="1"></rect></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fullscreen" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect width="10" height="8" x="7" y="8" rx="1"></rect></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fullscreen" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect width="10" height="8" x="7" y="8" rx="1"></rect></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fullscreen" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect width="10" height="8" x="7" y="8" rx="1"></rect></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fullscreen" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect width="10" height="8" x="7" y="8" rx="1"></rect></svg></div>
+      </div>
+      <div class="alt-cap">fullscreen (Lucide)</div>
+    </div>
+  </div>
+      </div>
+    
+      <div class="alt-group">
+        <div class="ctx-title">Pencil only: Lucide pointer-off (shipped) vs withdrawn custom drawing</div>
+        <div class="alt-note">Custom drawing withdrawn (failed 16–20 px legibility); row label carries Apple Pencil.</div>
+        <div class="alt-grid">
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pointer-off" aria-hidden="true"><path d="M10 4.5V4a2 2 0 0 0-2.41-1.957"></path><path d="M13.9 8.4a2 2 0 0 0-1.26-1.295"></path><path d="M21.7 16.2A8 8 0 0 0 22 14v-3a2 2 0 1 0-4 0v-1a2 2 0 0 0-3.63-1.158"></path><path d="m7 15-1.8-1.8a2 2 0 0 0-2.79 2.86L6 19.7a7.74 7.74 0 0 0 6 2.3h2a8 8 0 0 0 5.657-2.343"></path><path d="M6 6v8"></path><path d="m2 2 20 20"></path></svg></div>
+      </div>
+      <div class="alt-cap">pointer-off (shipped)</div>
+    </div>
+  
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+  <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+  <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+  <path d="m13 12 8 8" />
+</svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+  <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+  <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+  <path d="m13 12 8 8" />
+</svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+  <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+  <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+  <path d="m13 12 8 8" />
+</svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+  <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+  <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+  <path d="m13 12 8 8" />
+</svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.5 1 1-3.5Z" />
+  <path d="M16.5 10a2 2 0 0 1 4 0v4" />
+  <path d="M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5" />
+  <path d="m13 12 8 8" />
+</svg></div>
+      </div>
+      <div class="alt-cap">pencil-only (withdrawn)</div>
+    </div>
+  </div>
+      </div>
+    
+      <div class="alt-group">
+        <div class="ctx-title">Zoom window: custom vs Lucide scan-search / picture-in-picture-2</div>
+        <div class="alt-note">Custom depicts source box to magnified writing frame directly.</div>
+        <div class="alt-grid">
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" stroke-width="2">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <rect x="4" y="3" width="6" height="5" rx="1" />
+  <rect x="4" y="14" width="16" height="6" rx="1" />
+  <path d="M14 5h2.5a2 2 0 0 1 2 2v3" />
+  <path d="m16 7.5 2.5 2.5 2.5-2.5" />
+</svg></div>
+      </div>
+      <div class="alt-cap">zoom-window (custom)</div>
+    </div>
+  
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg></div>
+      </div>
+      <div class="alt-cap">scan-search (Lucide)</div>
+    </div>
+  
+    <div class="alt-card">
+      <div class="alt-sizes">
+        <span class="alt-sz sz-16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-picture-in-picture-2" aria-hidden="true"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect width="10" height="7" x="12" y="13" rx="2"></rect></svg></span>
+        <span class="alt-sz sz-20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-picture-in-picture-2" aria-hidden="true"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect width="10" height="7" x="12" y="13" rx="2"></rect></svg></span>
+        <span class="alt-sz sz-24"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-picture-in-picture-2" aria-hidden="true"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect width="10" height="7" x="12" y="13" rx="2"></rect></svg></span>
+      </div>
+      <div class="alt-btn-row">
+        <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-picture-in-picture-2" aria-hidden="true"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect width="10" height="7" x="12" y="13" rx="2"></rect></svg></div>
+        <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-picture-in-picture-2" aria-hidden="true"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect width="10" height="7" x="12" y="13" rx="2"></rect></svg></div>
+      </div>
+      <div class="alt-cap">picture-in-picture-2</div>
+    </div>
+  </div>
+      </div>
+    
+      <div class="alt-group">
+        <div class="ctx-title">Pen family comparison at real size (decision b): Current vs Proposed ballpoint-pen</div>
+        <div class="alt-note">Graphite Pencil keeps B3x planned pencil-line; proposed ballpoint-pen replaces pencil for Ballpoint.</div>
+        <div class="pen-compare-stack">
+          <div class="pen-compare-row">
+            <div class="pair-head">Current (Ballpoint = pencil)</div>
+            <div class="toolbar-strip">
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg></div>
+          <span class="btn-cap">Ballpoint</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+          <span class="btn-cap">Fountain</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen lucide-edit-2" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Fineliner</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil-line" aria-hidden="true"><path d="M13 21h8"></path><path d="m15 5 4 4"></path><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Pencil</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-highlighter" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"></path><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path></svg></div>
+          <span class="btn-cap">Highlighter</span>
+        </div>
+      </div>
+          </div>
+        
+          <div class="pen-compare-row">
+            <div class="pair-head">Proposed (Ballpoint = ballpoint-pen)</div>
+            <div class="toolbar-strip">
+        <div class="btn-wrap">
+          <div class="tool-btn is-selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M17.5 4.5a2.12 2.12 0 0 1 3 3L9.5 18.5a2 2 0 0 1-.83.5l-4.55 2.5a.5.5 0 0 1-.62-.62L6 16.33a2 2 0 0 1 .5-.83Z" />
+  <path d="m16.5 5.5-2-2a1.41 1.41 0 0 0-2 0l-2 2" />
+</svg></div>
+          <span class="btn-cap">Ballpoint</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20" stroke-width="1.75">
+  <path d="M13 6 15 4a1.41 1.41 0 0 1 2 0l3 3a1.41 1.41 0 0 1 0 2l-2 2Z" />
+  <path d="M13 6 7.2 7.6a3 3 0 0 0-1.78 1.94L3 21l11.46-2.42a3 3 0 0 0 1.94-1.78L18 11" />
+  <path d="M3 21 9.59 14.41" />
+  <circle cx="11" cy="13" r="2" />
+</svg></div>
+          <span class="btn-cap">Fountain</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen lucide-edit-2" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Fineliner</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil-line" aria-hidden="true"><path d="M13 21h8"></path><path d="m15 5 4 4"></path><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></div>
+          <span class="btn-cap">Pencil</span>
+        </div>
+      
+        <div class="btn-wrap">
+          <div class="tool-btn"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-highlighter" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"></path><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path></svg></div>
+          <span class="btn-cap">Highlighter</span>
+        </div>
+      </div>
+          </div>
+        </div>
+      </div>
+    
+    </section>
+  
+    </article>
+  
+</body>
+</html>

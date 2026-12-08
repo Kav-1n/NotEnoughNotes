@@ -46,6 +46,7 @@ export function createTextExtension(deps: TextDeps) {
       {
         id: 'tool.select:text',
         title: t('editor.toolText'),
+        icon: 'type',
         group: 'tools',
         shortcuts: [{ key: 't' }],
         enabled: () => !readOnly(),

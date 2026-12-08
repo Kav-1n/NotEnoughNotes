@@ -7,6 +7,8 @@ export {
   matchHorizontalRow,
   matchVerticalRow,
   overflowFor,
+  usesVerticalDock,
+  VERTICAL_DOCK_MIN_WIDTH,
   type DockRowResult,
   type OverflowOptions,
   type OverflowResult,

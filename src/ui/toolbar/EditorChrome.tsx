@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from 'react';
 import { isTouchBlockedByPalmGuard } from '@/ui/a11y';
-import type { IconName } from '@/ui/icons';
 import type { WritingHand } from '@/ui/overlays';
 import { ToolButton } from '@/ui/primitives';
 import type { SyncIndicatorState } from '@/ui/status';
@@ -18,7 +17,7 @@ import { t } from '@/ui/strings';
 import { DocumentPill } from './DocumentPill';
 import { FocusPuck } from './FocusPuck';
 import { MoreMenu } from './MoreMenu';
-import { dockRowFor, overflowFor } from './overflow';
+import { dockRowFor, overflowFor, usesVerticalDock } from './overflow';
 import styles from './Toolbar.module.css';
 import { ToolbarCapsule, type SyncSlotRenderer } from './ToolbarCapsule';
 import {
@@ -87,7 +86,6 @@ export interface EditorChromeProps {
   readonly focusLongPressMs?: number;
   readonly onExitFocus?: () => void;
   readonly onOpenFocusMenu?: () => void;
-  readonly activeToolIcon?: IconName;
   readonly activeInkColor?: string;
   /** Safe corner for `FocusPuck`; falls back to `hand` when omitted (Amendment 6). */
   readonly puckCorner?: PuckCorner;
@@ -164,7 +162,6 @@ export function EditorChrome({
   focusLongPressMs,
   onExitFocus,
   onOpenFocusMenu,
-  activeToolIcon,
   activeInkColor,
   puckCorner,
   onPuckDragEnd,
@@ -240,7 +237,7 @@ export function EditorChrome({
     [],
   );
 
-  const isVerticalDock = (dock === 'left' || dock === 'right') && width >= 744;
+  const isVerticalDock = usesVerticalDock(dock, width);
 
   const layout = useMemo(
     () => overflowFor(width, items, { largeText, verticalDock: isVerticalDock }),
@@ -260,7 +257,6 @@ export function EditorChrome({
           onExitFocus?.();
         }}
         onOpenMenu={onOpenFocusMenu}
-        icon={activeToolIcon}
         inkColor={activeInkColor}
         label={focusLabel}
         hand={hand}
