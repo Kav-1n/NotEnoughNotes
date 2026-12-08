@@ -113,6 +113,12 @@ export interface CoreConfig {
   readonly hasAngles: boolean;
   /** Record per-sample spine values (for `strokeSpine`). */
   readonly trackSamples: boolean;
+  /**
+   * False leaves a pencil core without its grain: it keeps the same spine but renders no
+   * holes. `spineCore` (read by `strokeSpine`, and so by `strokeBounds`) passes false, because
+   * the grain never changes the centreline and its hole work would be thrown away. Default true.
+   */
+  readonly grain?: boolean;
 }
 
 /** Mutable core state. Treat as opaque outside `core.ts` and the builder. */
@@ -204,7 +210,7 @@ export function createCore(cfg: CoreConfig): InkCore {
     committedK: 0,
     commitsEnabled: true,
     grain:
-      cfg.tool === TOOL.pencil
+      cfg.tool === TOOL.pencil && cfg.grain !== false
         ? createGrain(
             cfg.width,
             profile.smoothing,

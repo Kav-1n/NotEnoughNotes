@@ -247,13 +247,24 @@ export interface StrokeSpine {
 }
 
 /**
+ * The core `strokeSpine` reads: a valid stroke's samples fed to a core that records per-sample
+ * values. A pencil's core is built without its grain: the holes never move the centreline, so
+ * `strokeSpine` and `strokeBounds` do no hole work. Throws on a malformed stroke.
+ */
+export function spineCore(stroke: StrokeData): InkCore {
+  assertValidStroke(stroke);
+  const core = createCore({ ...coreConfigFor(stroke, true), grain: false });
+  feedStroke(core, stroke);
+  return core;
+}
+
+/**
  * The filtered centreline the outline is built on, one entry per sample (grid-snapped `t`),
- * with the effective pressure and the untapered half-width of the sample's kept point.
+ * with the effective pressure and the untapered half-width of the sample's kept point. A
+ * pencil's spine skips the grain (`spineCore`).
  */
 export function strokeSpine(stroke: StrokeData): StrokeSpine {
-  assertValidStroke(stroke);
-  const core = createCore(coreConfigFor(stroke, true));
-  feedStroke(core, stroke);
+  const core = spineCore(stroke);
   const n = core.n;
   const t = new Float64Array(n);
   const s = stroke.samples;

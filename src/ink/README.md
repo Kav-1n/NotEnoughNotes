@@ -199,8 +199,11 @@ export. No texture, no renderer change. Tests: `pencil.test.ts` unless named.
   the first `bodyContours` contours: a flat-opacity approximation for exports that cap path
   counts. `strokeTouches` tests body contours only, so erasing over a hole still erases the
   stroke; `outlineBounds`, `strokeBounds`, the lasso, precise erase and `bakeTransform` are
-  unchanged. Callers pass role `'pen'` to `resolveInkColor` for tools 5 and 6; holes show the
-  paper, so dark paper needs no new colour code.
+  unchanged. `strokeSpine`, which `strokeBounds`, the lasso and precise erase read, takes its
+  core from `spineCore`, built with `grain: false`: the holes never move the centreline, so
+  these queries do no hole work (about 3× faster on `pencilShadingFixture()`). Callers pass
+  role `'pen'` to `resolveInkColor` for tools 5 and 6; holes show the paper, so dark paper
+  needs no new colour code.
 
 | Constant | Value | Why |
 |---|---|---|
