@@ -448,7 +448,7 @@ function Session({
         tabIndex={-1}
         onFocus={(event) => {
           const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
-          const at = buttons.findIndex((b) => b === event.target);
+          const at = buttons.findIndex((b) => b === document.activeElement);
           if (at >= 0) setActive(at);
         }}
         onKeyDown={(event) => {

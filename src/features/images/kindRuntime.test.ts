@@ -115,7 +115,11 @@ describe('image item kind: render', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const s = setup({ blob: new Blob(['x']) });
     const failing = createImagesRuntime({
-      ...({} as never),
+      items: {} as never,
+      extensions: {} as never,
+      store: {} as never,
+      docStore: {} as never,
+      model: {} as never,
       blobStore: { get: () => Promise.resolve(new Blob(['x'])) },
       scheduler: {
         inContact: false,
