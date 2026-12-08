@@ -533,6 +533,8 @@ export const en = {
   'editor.undoAnnounce': 'Undid {label}',
   // src: docs/design/ia.md §5
   'editor.redoAnnounce': 'Redid {label}',
+  // src: docs/design/ia.md §5 (label of an unlabeled typing entry: "Undid typing")
+  'editor.historyTyping': 'typing',
   // src: docs/design/ia.md §4.2
   'editor.opening': 'Opening notebook…',
   // src: docs/ARCHITECTURE.md §7.6

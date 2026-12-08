@@ -88,6 +88,32 @@ describe('createCanvasPool', () => {
     expect(pool.count).toBe(0);
   });
 
+  it('destroy releases every entry, empties the free list and drops the evict listeners', () => {
+    const { create, made } = fakeCanvasFactory();
+    const pool = createCanvasPool({ createCanvas: create, capBytes: 2 * 10 * 10 * 4 });
+    const evicted: string[] = [];
+    pool.onEvict((k) => evicted.push(k));
+    const close = vi.fn();
+    pool.acquire('a', 10, 10);
+    pool.release('a');
+    pool.acquire('b', 10, 10);
+    expect(made).toHaveLength(1);
+    expect(pool.adoptBitmap('bmp', { width: 10, height: 10, close })).toBe(true);
+    pool.destroy();
+    expect(pool.bytes).toBe(0);
+    expect(pool.count).toBe(0);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(made.map((c) => [c.width, c.height])).toEqual([[0, 0]]);
+    // Nothing is kept for reuse: the next canvas is a new one.
+    pool.acquire('c', 10, 10);
+    expect(made).toHaveLength(2);
+    // No listener survives: an LRU eviction after destroy calls nobody.
+    pool.acquire('d', 10, 10);
+    pool.acquire('e', 10, 10);
+    expect(pool.get('c')).toBeUndefined();
+    expect(evicted).toEqual([]);
+  });
+
   it('returns null and frees the canvas when no 2d context is available', () => {
     const c: PoolCanvasElement = { width: 0, height: 0, getContext: () => null };
     const pool = createCanvasPool({ createCanvas: () => c });
