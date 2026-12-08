@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { useSyncExternalStore, type JSX } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DocsMessage } from '@/storage';
 import { createIsolatedIdb, createMemoryBroadcastHub } from '@/test/data';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
@@ -18,7 +18,8 @@ import Library, {
   registerLibraryImportAction,
   registerNotebookProblemSource,
 } from './index';
-import { CoverPreview } from './NewNotebookSheet';
+import { CoverPreview } from './CoverPreview';
+import { warmLibrarySheets } from './lazySheets';
 import { createNotebook } from './operations';
 import { deleteFromTrash } from './trash';
 
@@ -78,6 +79,11 @@ async function chooseMenu(user: string, item: string) {
   fireEvent.click(screen.getByRole('button', { name: user }));
   fireEvent.click(await screen.findByRole('menuitem', { name: item }));
 }
+
+// The library warms its sheet chunks at idle; tests start warm like a user who opens a sheet after the first render.
+beforeAll(async () => {
+  await warmLibrarySheets();
+});
 
 afterEach(async () => {
   cleanup();
@@ -623,5 +629,29 @@ describe('[SYNC-3] badges, Recovered and seams', () => {
       expect(screen.queryByRole('menuitem', { name: 'Import PDF' })).toBeNull();
     });
     expect(screen.getByRole('menuitem', { name: 'Import images' })).toBeTruthy();
+  });
+});
+
+describe('[P1-B] lazy sheets, warm open', () => {
+  it('opens the New notebook sheet in the same render with focus inside, closes on Escape and returns focus to the opener', async () => {
+    const { services, router } = await mount();
+    show(services, router);
+    const opener = screen.getByRole('button', { name: 'New' });
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New notebook' }));
+
+    // No await between the click and these queries: a warm sheet is on screen in the same render, with no fallback.
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('textbox', { name: /title/i })).toBeTruthy();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New' }));
+    });
   });
 });

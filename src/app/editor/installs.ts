@@ -18,12 +18,14 @@ import {
   createShapeTool,
   createToolsExtension,
 } from '@/engine/tools';
+import { install as installImages } from '@/features/images';
 import { installTemplatesEditor } from '@/features/templates'; // B4
 import { install as installText } from '@/features/text';
 import { t } from '@/ui/strings'; // B12
 import { registerHudAction } from './hud/hudAction'; // B12
 import { HudOverlay } from './hud/HudOverlay'; // B12
 import { registerTextHandleOwners } from './hud/textHandleOwner'; // B12
+import { ImagesOverlayFill } from './images/fills';
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
@@ -133,6 +135,29 @@ export function installEditor(services: AppServices): () => void {
   // region B3x
   // endregion B3x
   // region B6
+  cleanups.push(
+    installImages({
+      items: services.items,
+      extensions: services.extensions,
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      model: services.model,
+      scheduler: services.scheduler,
+      clock: services.clock,
+      bridge: services.bridge,
+      onImportError: (filename) => {
+        showToast({
+          key: 'state.importError',
+          params: { filename },
+          tone: 'danger',
+          icon: 'triangle-exclamation-point',
+        });
+      },
+      // requestBlob: createLateRequestBlob(() => services.sync) — wired by whichever of B6 and B11w merges second.
+    }),
+    registerSlotFill('editor.overlay', { id: 'b6.imagesOverlay', Component: ImagesOverlayFill }),
+  );
   // endregion B6
   // region B7
   // endregion B7

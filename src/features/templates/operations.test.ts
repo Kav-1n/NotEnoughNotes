@@ -12,7 +12,7 @@ import {
   pageOf,
   type PageAccessor,
 } from '@/model';
-import { runBlobGc } from '@/storage';
+import { runBlobGc } from '@/storage/blobGc';
 import { createTestServices } from '@/test/services';
 import {
   MAX_CUSTOM_TEMPLATE_BYTES,

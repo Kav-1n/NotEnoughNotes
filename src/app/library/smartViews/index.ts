@@ -5,11 +5,8 @@ export {
   msUntilNextLocalMidnight,
   toLocalCalendarDate,
 } from './evaluate';
-export {
-  SmartViewSheet,
-  type SmartViewSheetProps,
-  type SmartViewSheetSaveValue,
-} from './SmartViewSheet';
+// SmartViewSheet is a lazy chunk (../lazySheets.tsx): import it by path, never through this barrel.
+export type { SmartViewSheetProps, SmartViewSheetSaveValue } from './SmartViewSheet';
 export {
   SmartViewsSidebarSection,
   type SmartViewsSidebarSectionProps,

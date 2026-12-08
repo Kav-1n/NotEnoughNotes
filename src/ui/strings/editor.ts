@@ -209,6 +209,18 @@ export const editorStrings = {
   'color.peach': 'Peach Coral',
   // src: docs/design/tokens.md §2.4
   'color.rose': 'Rose Quartz',
+  // region B14p
+  // src: docs/task-specs/B14p.md §7
+  'editor.laserPointer': 'Laser pointer',
+  // src: docs/task-specs/B14p.md §7
+  'editor.present': 'Present',
+  // src: docs/task-specs/B14p.md §7
+  'editor.exitPresentation': 'Exit presentation',
+  // src: docs/task-specs/B14p.md §7
+  'editor.presentationOn': 'Presentation mode on. Toolbar hidden.',
+  // src: docs/task-specs/B14p.md §7
+  'editor.presentationOff': 'Presentation mode off.',
+  // endregion B14p
   // region B4
   // src: docs/design/screens/05-pages-templates.md §3.4
   'pageSize.custom': 'Custom…',
@@ -338,18 +350,36 @@ export const editorStrings = {
   // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
   'pages.pageSizeShrinkConfirm': 'Resize anyway',
   // endregion B4
-  // region B14p
-  // src: docs/task-specs/B14p.md §7
-  'editor.laserPointer': 'Laser pointer',
-  // src: docs/task-specs/B14p.md §7
-  'editor.present': 'Present',
-  // src: docs/task-specs/B14p.md §7
-  'editor.exitPresentation': 'Exit presentation',
-  // src: docs/task-specs/B14p.md §7
-  'editor.presentationOn': 'Presentation mode on. Toolbar hidden.',
-  // src: docs/task-specs/B14p.md §7
-  'editor.presentationOff': 'Presentation mode off.',
-  // endregion B14p
+  // region B6
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.bringForward': 'Bring forward',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.sendBackward': 'Send backward',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.cropShrink': 'Shrink crop',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.cropExpand': 'Expand crop',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.insertedAnnounce': 'Image inserted',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.croppedAnnounce': 'Image cropped',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleNW': 'Crop handle, top left',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleN': 'Crop handle, top',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleNE': 'Crop handle, top right',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleE': 'Crop handle, right',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleSE': 'Crop handle, bottom right',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleS': 'Crop handle, bottom',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleSW': 'Crop handle, bottom left',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleW': 'Crop handle, left',
+  // endregion B6
   // region B12
   // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (2/3-finger hold HUD "Undo ×3")
   'editor.undoRepeatHud': 'Undo ×{count}',
