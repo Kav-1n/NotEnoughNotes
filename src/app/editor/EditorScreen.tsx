@@ -173,8 +173,7 @@ function NotebookEditor({
   const status = editor?.engine.getSnapshot('status');
   const toolSettings = editor?.engine.getSnapshot('toolSettings');
   const selectionSnap = editor?.engine.getSnapshot('selection') as
-    | { readonly filtersActive?: boolean }
-    | undefined;
+    { readonly filtersActive?: boolean } | undefined;
   const activeToolId =
     (editor?.engine.getSnapshot('tool') as { readonly activeId?: string | null } | undefined)
       ?.activeId ??
@@ -207,9 +206,7 @@ function NotebookEditor({
                 : activeToolId === 'ballpoint'
                   ? 'pencil'
                   : 'pen';
-  const stylesMap = toolSettings?.styles as
-    | Record<string, { readonly color?: string }>
-    | undefined;
+  const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;
   const activeInkColor =
     activeToolId === 'eraser' || activeToolId === 'lasso'
       ? undefined

@@ -89,12 +89,7 @@ export function toolbarItems(
   items: ToolbarItem[];
   more: MoreRowItem[];
 } {
-  const {
-    toolSettings,
-    toolbarPrefs,
-    selectionFiltersActive = false,
-    readOnly = false,
-  } = options;
+  const { toolSettings, toolbarPrefs, selectionFiltersActive = false, readOnly = false } = options;
   const ctx = { screen: 'editor', source: 'toolbar' } as const;
   const items: ToolbarItem[] = [
     { id: 'back', slot: 'back', label: t('nav.backToLibrary'), icon: 'chevron-left' },
@@ -102,9 +97,7 @@ export function toolbarItems(
   ];
 
   const penType = toolSettings?.penType ?? 'ballpoint';
-  const stylesMap = toolSettings?.styles as
-    | Record<string, { readonly color?: string }>
-    | undefined;
+  const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;
   const penColor = (stylesMap?.[penType]?.color ?? DEFAULT_PEN_STYLE.color).slice(0, 7);
   const hlColor = (stylesMap?.highlighter?.color ?? DEFAULT_PEN_STYLE.color).slice(0, 7);
 
