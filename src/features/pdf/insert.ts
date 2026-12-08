@@ -22,6 +22,8 @@ export interface PdfInsertDeps {
   readonly scheduler: Pick<Scheduler, 'enqueue'>;
   readonly idle: { registerBlocker(blocker: IdleBlockerLike): () => void };
   readonly host: PdfHostStore;
+  /** After the insert commits (the text job reads the new pages first). */
+  readonly onInserted?: (notebookId: string, blobHash: string) => void;
 }
 
 export interface InsertOptions {
@@ -189,6 +191,7 @@ async function writeInsert(
     progress.end();
     options.signal?.removeEventListener('abort', onOuterAbort);
   }
+  deps.onInserted?.(ctx.notebookId, blobHash);
   const firstId = created[0];
   if (firstId !== undefined) ctx.pages.scrollToPage(firstId, { smooth: true });
   return true;
