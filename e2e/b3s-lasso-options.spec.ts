@@ -363,7 +363,9 @@ test('at a compact width (375 pt) the options open as the bottom sheet with the 
   await expectLassoPanel(sheet, ALL_ON);
   await expectNoAxeViolationsLightAndDark(page);
 
-  // 03-tool-options asks for a Done button here; U1's Sheet shows its Close button (see docs/notes/B3s-lasso-e2e.md).
+  // TODO(D4c): docs/design/screens/03-tool-options.md line 11 (and line 94) asks for a `Done` 44×44 pt button on the
+  // compact sheet; the Sheet primitive's default is an x labelled Close. Accepts either until D4c ships Done, then
+  // tighten this to /^Done$/ (coordinator ruling, docs/notes/B3s-lasso-e2e.md).
   const dismiss = sheet.getByRole('button', { name: /^(Done|Close)$/ });
   const box = await dismiss.boundingBox();
   expect(box?.width ?? 0, 'sheet dismiss width').toBeGreaterThanOrEqual(MIN_TARGET_PT);

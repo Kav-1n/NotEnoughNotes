@@ -22,7 +22,7 @@ import { PAN_SLOP_PT, QUICK_WIDTHS_PT, ROTATE_SNAP_DEG } from './constants';
 import { INPUT_CONFIG } from '../input/config';
 import { selectionExtension } from './extension';
 import { createSelection, type SelectionEnv } from './index';
-import { controllerFor, DEFAULT_LASSO_FILTERS } from './state';
+import { controllerFor, DEFAULT_LASSO_FILTERS, type LassoFilters } from './state';
 import { clientBox, transformMeasureFixture } from './transform';
 
 function must<T>(v: T | null | undefined): T {
@@ -201,14 +201,16 @@ function setup() {
   const announced: string[] = [];
   const select = vi.fn(() => true);
   const deviceSubs = new Set<() => void>();
+  // The engine's own filter type, so a fake with other field names (`ink`, `text`) no longer compiles: missing
+  // fields read as "off" and made the two filter checks pass even when the engine ignored a filter.
   const device = {
-    lassoFilters: undefined as { ink: boolean; text: boolean; images: boolean } | undefined,
+    lassoFilters: undefined as LassoFilters | undefined,
     subscribe: (cb: () => void) => {
       deviceSubs.add(cb);
       return () => deviceSubs.delete(cb);
     },
   };
-  const setFilters = (f: { ink: boolean; text: boolean; images: boolean }) => {
+  const setFilters = (f: LassoFilters) => {
     device.lassoFilters = f;
     deviceSubs.forEach((cb) => {
       cb();
@@ -335,7 +337,7 @@ describe('selection actions (B3s item 16)', () => {
     await t.run('tool.select:lasso');
     expect(t.select).toHaveBeenCalledWith('lasso');
     expect(t.get('tool.select:lasso').icon).toBe('lasso');
-    t.setFilters({ ink: true, text: false, images: true });
+    t.setFilters({ handwriting: true, typedText: false, images: true });
     expect(t.get('tool.select:lasso').icon).toBe('lasso-select');
     expect(t.get('tool.select:lasso').checked?.(undefined as never)).toBe(false);
   });
@@ -1173,7 +1175,7 @@ describe('ruling 8: review probes P2, P10, P11 (engine side) and remote deletion
     expect(ROTATE_SNAP_DEG).toBe(INPUT_CONFIG.angleLockToleranceDeg.value);
     expect(PAN_SLOP_PT).toBe(INPUT_CONFIG.panSlopPt.value);
     const t = setup();
-    t.setFilters({ ink: false, text: true, images: true });
+    t.setFilters({ handwriting: false, typedText: true, images: true });
     expect(t.ctrl.filters()).not.toEqual(DEFAULT_LASSO_FILTERS);
     expect(t.get('tool.select:lasso').icon).toBe('lasso-select');
   });

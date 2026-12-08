@@ -15,6 +15,14 @@ also found that an engine unit test checks the filters with the wrong field name
 Only the two allowed files are new. No `e2e/support` helper was added, and no product code changed. No push, no
 merge.
 
+Round 2 (at the end of this note) applies the coordinator's rulings on open issues 1, 2, 5 and 6:
+
+- a `TODO(D4c)` on the sheet's dismiss matcher;
+- the engine test's fake device now uses the real filter keys, with one mutation per filter check to prove it;
+- open issue 14 in `docs/notes/B3s-ui.md` is struck.
+
+Still no product code changed.
+
 ## Files
 
 - `e2e/b3s-lasso-options.spec.ts` (new): four tests and their local helpers.
@@ -22,6 +30,9 @@ merge.
 
 No `e2e/support/*.ts` change. The local helpers (`openLassoOptions`, `expectLassoPanel`, `setFilter`, `loopAround`,
 `savedDeviceSetting`) serve only this spec. They can move to `e2e/support` if a second spec needs them.
+
+Round 2 also changes `src/engine/selection/selection.actions.test.ts` and `docs/notes/B3s-ui.md`. The round 2 dispatch
+names both as exceptions; see Round 2.
 
 ## What the tests cover
 
@@ -97,12 +108,16 @@ queue, no full CI), as the task asks.
      to every tool's compact sheet, not only the lasso's.
    - Owner: U1 or B3. The compact branch of `Popover` could pass a Done trailing action, or the design could accept
      Close. It is outside this task's allowed paths and was not changed.
+   - **Ruled (round 2): the spec stands.** D4c (editor chrome and primitives) fixes it, and the coordinator records
+     it in `docs/KNOWN_ISSUES.md` at the merge. Until then the test accepts either label, under a `TODO(D4c)`.
 2. **The anchored popover does not trap focus.**
    - `docs/design/components.md` line 88 (Popover) says "focus trapped while keyboard-navigating".
    - `Popover.tsx` passes `trapFocus: false` to `useOverlayBehavior` (line 166), so Tab moves past the last switch and
      out of the popover.
    - As the task asks, the test asserts only what B3's popover does today: focus on open, Escape, and focus return.
      This is for the coordinator to record for Q2 or U1.
+   - **Ruled (round 2): the spec stands.** Q2 (the accessibility review) fixes it in the shared `Popover`, and the
+     coordinator records it in `docs/KNOWN_ISSUES.md`. The test asserts nothing about it now.
 3. **Observed and not asserted beyond "docked at the bottom": the compact sheet's shape differs from 03-tool-options.**
    - The sheet floats 24 pt above the bottom edge (`--size-bottom-safe-min`) with 20 pt side bands and all four
      corners rounded.
@@ -123,12 +138,96 @@ queue, no full CI), as the task asks.
      reads as "off". They would still pass if the engine ignored the Typed text filter.
    - The real wiring is right: this E2E proves Typed text off removes the text box from a lasso, in both engines.
    - Owner: B3s. Rename the fake's fields so those tests check what they claim.
-6. **Open issue 14 in `docs/notes/B3s-ui.md` is closed by this spec once it merges** (for the coordinator to strike).
+   - **Fixed in round 2** (named exception). The fake now uses the real keys, and each filter check fails when its
+     filter is ignored (Round 2, item 1).
+6. **Open issue 14 in `docs/notes/B3s-ui.md` is closed by this spec once it merges.** **Struck in round 2** on this
+   branch (Round 2, item 2).
 
 ## Follow-ups
 
-- Coordinator: rule on Done against Close (open issue 1) and on the popover focus trap (open issue 2). If Done ships,
-  this spec keeps passing.
-- B3s: rename the fake device's filter fields in `selection.actions.test.ts` (open issue 5).
-- Merge train 3's full CI runs the spec on all three full-suite projects (it also runs on `webkit-landscape`, which
-  was not run here).
+- D4c: give the compact tool-options sheet its Done 44×44 pt button. Then tighten the spec's dismiss matcher to
+  `/^Done$/` (the `TODO(D4c)` in the compact test).
+- Q2: trap focus in the shared `Popover` while keyboard-navigating. Once it does, the keyboard test can assert that
+  Tab stays inside the popover.
+- Coordinator: record both in `docs/KNOWN_ISSUES.md` at the merge, as ruled.
+- Merge train 3's full CI runs the spec on all three full-suite projects. That includes `webkit-landscape`, which
+  was not run here.
+
+## Round 2: rulings, the fake device and open issue 14
+
+- Dispatch `task_26ff86505761`, 2026-12-08, before the gemini-4-carbon review.
+- Same branch; one commit on top of `47f901a`.
+- No product code changed.
+- No E2E rerun: the only change to the spec is a comment.
+
+### Rulings
+
+| Finding | Ruling | Change here |
+|---|---|---|
+| Open issue 1: the compact sheet shows Close, not Done | The spec stands. 03-tool-options asks for a Done 44 pt button on the compact sheet, and the Sheet primitive's default is an x labelled Close. D4c (editor chrome and primitives) fixes it, and the coordinator records it in `KNOWN_ISSUES` at the merge. | The test still matches `/^(Done\|Close)$/`. A `TODO(D4c)` comment above the matcher names `03-tool-options.md` line 11 (and line 94). It says to tighten the matcher to `/^Done$/` once D4c ships Done. |
+| Open issue 2: the anchored popover does not trap focus | The spec stands. `components.md` line 88 asks the anchored Popover to trap focus while keyboard-navigating (`aria-modal="false"`; Escape returns focus to the trigger). Q2 (the accessibility review) fixes it in the shared Popover, and the coordinator records it in `KNOWN_ISSUES`. Assert nothing now. | None. The keyboard test asserts nothing about a focus trap. |
+| Open issue 5: the fake device's field names | Fix the fake in `selection.actions.test.ts` (named exception, that file only) with the real keys. Show that each of its two filter checks fails when its filter is ignored. | Item 1. |
+| Open issue 6: open issue 14 in B3s-ui | Strike it, with a pointer to this spec and commit (named exception). | Item 2. |
+
+### Item 1: the fake device uses the real filter keys
+
+In `src/engine/selection/selection.actions.test.ts`:
+
+- **The type.** The fake device's `lassoFilters` and the `setFilters` helper now use the engine's own `LassoFilters`
+  type (`./state`). A fake with other field names now fails the typecheck (see the type probe below). A two-line
+  comment says why.
+- **The icon check** (line 340) now sets `{ handwriting: true, typedText: false, images: true }`. Its title is
+  "selects the lasso tool through the active-tool API and reflects filters in its icon".
+- **P10** (line 1178) now sets `{ handwriting: false, typedText: true, images: true }`. Its title is "constants come
+  from the input config and the device filters reach the engine".
+
+**How the mutation check was run:**
+
+- Each mutation is a one-line change to engine code. It ran first against the old fake (before the fix), then
+  against the new one.
+- Each run covered the whole file: `npx vitest run src/engine/selection/selection.actions.test.ts --maxWorkers=2`.
+- Each mutation was then undone by hand. `git diff --quiet` on `state.ts` and `extension.ts` confirmed it, and
+  neither file is in the commit.
+
+| Mutation (the filter is ignored) | Old fake (`ink`, `text`) | New fake (real keys) |
+|---|---|---|
+| None (baseline) | 58 passed | 58 passed |
+| A. The icon ignores Typed text. `state.ts` line 193 becomes `const filtersActive = !(filters.handwriting && filters.images);`, dropping `filters.typedText`. | 58 passed: the icon check was vacuous. | **1 failed, 57 passed.** The icon check fails at line 341: `expected 'lasso' to be 'lasso-select'`. |
+| B. Handwriting never reaches the engine. `extension.ts` line 42 becomes `ctrl.setFilters({ ...ctx.device.lassoFilters, handwriting: true });`. | 58 passed: P10 was vacuous. | **1 failed, 57 passed.** P10 fails at line 1179: `expected { handwriting: true, …(2) } to not deeply equal { handwriting: true, …(2) }`. |
+
+With the new fake, each mutation fails its own check and nothing else.
+
+**Type probe:**
+
+- The old literal `{ ink: true, text: false, images: true }` went back in at line 340.
+- `tsc --noEmit -p tsconfig.app.json` then exited 2 with `selection.actions.test.ts(340,20): error TS2353: Object
+  literal may only specify known properties, and 'ink' does not exist in type 'LassoFilters'`.
+- The line was restored before the checks below.
+
+### Item 2: open issue 14 in `docs/notes/B3s-ui.md` struck
+
+Issue 14 is now struck through and followed by this text: "Closed: B3's `ToolOptionsPopover` renders the slot, and
+`e2e/b3s-lasso-options.spec.ts` (commit `47f901a`, note `docs/notes/B3s-lasso-e2e.md`) opens the lasso options from
+the toolbar. The Study Tape row stays deferred."
+
+The last sentence keeps the one part of the issue that is still open. `LassoOptionsPanel.tsx` line 27 says Study Tape
+joins when study tape exists.
+
+### Checks run
+
+- Every check ran after `. scripts/env.sh`, on the final files, under `nice -n 10`.
+- These were light runs only: no queue, no full CI, no E2E.
+
+| Command | Result |
+|---|---|
+| `npx vitest run src/engine/selection/selection.actions.test.ts --maxWorkers=2` (final) | 58 passed. The mutation runs are in the item 1 table. |
+| `scripts/check-changed.sh -V` (Vitest ran on its own, above) | PASS: Prettier and `eslint --cache` on the two changed code files (Markdown is Prettier-ignored), and incremental `tsc` for ink, worker, app and node. |
+| `npm run typecheck` | Exit 0: "All 4 TypeScript projects passed" (ink, worker, app, node; not incremental). |
+
+### Files changed
+
+- `e2e/b3s-lasso-options.spec.ts`: the `TODO(D4c)` comment, three lines in place of one. No test logic changed.
+- `src/engine/selection/selection.actions.test.ts` (named exception): the fake device's type, the two `setFilters`
+  calls and a two-line comment.
+- `docs/notes/B3s-ui.md` (named exception): open issue 14 struck.
+- `docs/notes/B3s-lasso-e2e.md`: this section. The outcome, files, open issues and follow-ups now point to it.
