@@ -35,8 +35,8 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
   only uses Lucide `pointer-off`, Ballpoint gets the new glyph, Fineliner `pen`, Graphite Pencil `pencil-line`, Focus
   mode `maximize` to enter and `minimize` on the exit puck. U2 presets approved (15:19 UTC) with the highlighter add
   label and the add row first in More. B8 audio check (22:00 UTC): a one-time notice after a reload or crash
-  mid-recording (Resume recording, Dismiss), and the Recordings pill beside the mic ships now, not in V1 (B8 spec
-  amendment).
+  mid-recording (Resume recording, Dismiss), and the Recordings pill ships now, not in V1, in the recording pill's
+  place above the page pill (B8 spec amendment).
 - **Owner rules (2026-12-08):** anything UI related (design, front-end work, UI fix rounds, UI reviews) uses only
   claude-opus-5-5 or gemini-4-neon, one family authoring and the other reviewing; gemini-4-carbon may also do UI
   design, paired with claude-opus-5-5 (20:51 and 21:13 UTC, `MODEL_ROUTING.md`). Every icon or glyph we draw follows
