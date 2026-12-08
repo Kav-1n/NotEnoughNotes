@@ -4,7 +4,7 @@ export interface LibrarySeam<T> {
   readonly register: (next: T) => () => void;
 }
 
-/** A single-slot registry that later tasks fill (B4, B6, B7, B10, B11w, B12); `null` while unfilled. */
+/** A single-slot registry that later tasks fill (B4, B7, B10, B11w, B12); `null` while unfilled. */
 export function createLibrarySeam<T>(): LibrarySeam<T> {
   let value: T | null = null;
   const listeners = new Set<() => void>();
