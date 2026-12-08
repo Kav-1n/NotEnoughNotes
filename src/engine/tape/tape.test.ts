@@ -31,6 +31,7 @@ import {
   parsePresets,
   PENCIL_ID,
 } from '@/engine/tools';
+import { isTransientToolId } from '@/engine/tools/toolsState';
 import type { Ctx2D, TileView } from '@/engine/types';
 import { createNotebookHistory } from '@/model';
 import { createIdFactory } from '@/lib/ids';
@@ -546,5 +547,10 @@ describe('[B1p Seams] Renderer proof: one fill with OUTLINE_FILL_RULE and role p
     });
     expect(strokeBounds(pencil).w).toBeGreaterThan(0);
     renderer.destroy();
+  });
+
+  it('keeps pencil and tape non-transient (B14p seam)', () => {
+    expect(isTransientToolId(PENCIL_ID)).toBe(false);
+    expect(isTransientToolId(TAPE_ID)).toBe(false);
   });
 });

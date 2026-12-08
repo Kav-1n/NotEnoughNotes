@@ -375,4 +375,40 @@ export const editorStrings = {
   // src: docs/task-specs/B14p.md §7
   'editor.presentationOff': 'Presentation mode off.',
   // endregion B14p
+  // region B3x
+  // src: docs/task-specs/B3x.md §16
+  'editor.toolPencil': 'Pencil',
+  // src: docs/task-specs/B3x.md §16
+  'editor.toolTape': 'Study Tape',
+  // src: docs/task-specs/B3x.md §16
+  'editor.tapeToggle': 'Reveal or hide tape',
+  // src: docs/task-specs/B3x.md §16
+  'editor.tapeRevealAll': 'Reveal all tape',
+  // src: docs/task-specs/B3x.md §16
+  'editor.tapeHideAll': 'Hide all tape',
+  // src: docs/task-specs/B3x.md §16
+  'editor.tapeRevealed': 'Tape revealed',
+  // src: docs/task-specs/B3x.md §16
+  'editor.tapeHidden': 'Tape hidden',
+  // src: docs/task-specs/B3x.md §16
+  'editor.tapeOptionsHint': 'Tap a strip to reveal or hide it.',
+  // src: docs/task-specs/B3x.md §16
+  'editor.zoomBox': 'Zoom box',
+  // src: docs/task-specs/B3x.md §16
+  'editor.zoomBoxClose': 'Close zoom box',
+  // src: docs/task-specs/B3x.md §16
+  'editor.zoomBoxNewLine': 'New line',
+  // src: docs/task-specs/B3x.md §16
+  'editor.zoomBoxBack': 'Move frame left',
+  // src: docs/task-specs/B3x.md §16
+  'editor.zoomBoxAdvance': 'Move frame right',
+  // src: docs/task-specs/B3x.md §16
+  'editor.zoomBoxMagnification': 'Magnification',
+  // src: docs/task-specs/B3x.md §16
+  'editor.zoomBoxAutoAdvance': 'Auto-advance',
+  // src: docs/task-specs/B3x.md §16
+  'editor.zoomBoxFrame': 'Writing frame',
+  // src: docs/task-specs/B3x.md §16
+  'selection.filterStudyTape': 'Study Tape',
+  // endregion B3x
 } as const;

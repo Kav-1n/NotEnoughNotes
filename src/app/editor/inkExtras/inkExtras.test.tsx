@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestServices } from '@/test/services';
 import { ServicesProvider } from '@/app/services/context';
 import { findChordConflicts } from '@/app/keyboard/keymap';
-import { ICON_NAMES, isIconName } from '@/ui/icons';
+import '@/ui/strings/registerEditor';
+import { isIconName } from '@/ui/icons';
 import { ToolOptionsPopover } from '@/app/editor/tools/ui/ToolOptionsPopover';
 import { LassoOptionsPanel } from '@/app/editor/selection/LassoOptionsPanel';
 import { DEFAULT_TOOLS_STATE } from '@/engine/tools';
@@ -274,7 +275,6 @@ describe('[INK-8] ZoomBoxPane', () => {
     expect(isIconName('pencil-line')).toBe(true);
     expect(isIconName('study-tape')).toBe(true);
     expect(isIconName('zoom-window')).toBe(true);
-    expect(ICON_NAMES).toContain('pencil-line');
 
     ext.destroy();
     overlayEl.remove();
