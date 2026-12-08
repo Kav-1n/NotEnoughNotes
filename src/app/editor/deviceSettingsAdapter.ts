@@ -2,7 +2,17 @@ import type { DeviceSettings } from '@/engine';
 import { clampConfig, PALM_CONFIG_NAMES } from '@/engine/input/config';
 import type { DeviceSettingsStore } from '@/app/services';
 
-const keys = ['oneFingerMode', 'hoverPreview', 'handedness', 'penSeen', 'edgeProtection'] as const;
+// `selection.lassoFilters` is here so the selection extension follows the lasso options panel
+// (B3s-fix ruling 11): the panel writes the device store and the engine reads it on `subscribe`.
+const keys = [
+  'oneFingerMode',
+  'hoverPreview',
+  'handedness',
+  'penSeen',
+  'edgeProtection',
+  'tools.state',
+  'selection.lassoFilters',
+] as const;
 
 export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceSettings {
   return {
@@ -44,8 +54,24 @@ export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceS
     },
     // endregion B1b
     // region B3
+    get toolsState() {
+      return device.get('tools.state');
+    },
+    setToolsState(value) {
+      void device.set('tools.state', value).catch((error: unknown) => {
+        console.error('[editor] failed to save tools state', error);
+      });
+    },
     // endregion B3
     // region B3s
+    get lassoFilters() {
+      return device.get('selection.lassoFilters');
+    },
+    setLassoFilters(filters) {
+      void device.set('selection.lassoFilters', filters).catch((error: unknown) => {
+        console.error('[editor] failed to save lasso filters', error);
+      });
+    },
     // endregion B3s
     // region B3x
     // endregion B3x

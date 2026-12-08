@@ -1,10 +1,13 @@
 import { useEffect, useReducer, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
+import { INPUT_CONFIG } from '@/engine/input/config';
+import { DEFAULT_PEN_STYLE, parseToolbarPrefs } from '@/engine/tools/prefs';
+import type { IconName } from '@/ui/icons';
 import { useAnnounce } from '@/ui/a11y';
 import { ProgressIndicator } from '@/ui/overlays';
 import { SafetyBanner } from '@/ui/status';
 import { t } from '@/ui/strings';
-import { EditorChrome, type AnchorRect } from '@/ui/toolbar';
+import { EditorChrome, type AnchorRect, type DockPosition, type PuckCorner } from '@/ui/toolbar';
 import { useLargeText, useViewportSize, useWidthClass } from '../layout';
 import { useServices } from '../services';
 import { Slot } from '../slots';
@@ -13,6 +16,7 @@ import type { ScreenComponentProps } from '../router';
 import { useStatusStore } from '../status';
 import { mountEngine } from './mountEngine';
 import { watchNotebook } from './purgeWatch';
+import { buildPresetValueFromCurrent, toolsUiStore, useToolsUiStore } from './tools';
 import { toolbarItems } from './toolbarItems';
 import styles from './EditorScreen.module.css';
 
@@ -35,6 +39,7 @@ function NotebookEditor({
   const routedPage = useRef(pageId);
   const [editor, setEditor] = useState<MountedEditor | null>(null);
   const [opening, showOpening] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [, refresh] = useReducer((value: number) => value + 1, 0);
   const { width, height } = useViewportSize();
   const widthClass = useWidthClass();
@@ -43,6 +48,9 @@ function NotebookEditor({
   const library = services.library.accessor;
   const entry = library.notebooks.get(notebookId);
   const hand = services.device.get('handedness');
+  const focusMode = useToolsUiStore((s) => s.focusMode);
+  const puckCornerSetting = services.device.get('toolbar.puckCorner');
+  const toolbarPrefs = parseToolbarPrefs(services.prefs.accessor.get('toolbar'));
 
   useEffect(() => {
     const container = host.current;
@@ -85,6 +93,9 @@ function NotebookEditor({
     const refreshActions = services.actions.subscribe(refresh);
     const refreshEntry = library.observe(refresh);
     const refreshHand = services.device.subscribe('handedness', refresh);
+    const refreshPuckCorner = services.device.subscribe('toolbar.puckCorner', refresh);
+    const refreshPrefs = services.prefs.accessor.observe(refresh);
+    let unsubSelection: (() => void) | undefined;
     if (isActive()) {
       session = mountEngine({
         services,
@@ -97,6 +108,7 @@ function NotebookEditor({
       mounted.current = current;
       // Tool settings change outside the action registry (B3 swaps its own in at mount): slots re-read them.
       unsubscribeTools = current.engine.subscribe('toolSettings', refresh);
+      unsubSelection = current.engine.subscribe('selection', refresh);
       setEditor(current);
       void current.ready.then(
         () => {
@@ -126,7 +138,10 @@ function NotebookEditor({
       refreshActions();
       refreshEntry();
       refreshHand();
+      refreshPuckCorner();
+      refreshPrefs();
       unsubscribeTools?.();
+      unsubSelection?.();
       mounted.current = null;
       void stop(true).catch((error: unknown) => {
         console.error('[editor] failed to close notebook', error);
@@ -155,22 +170,115 @@ function NotebookEditor({
     };
   }, [pageId]);
 
-  const { items, more } = toolbarItems(services.actions);
   const status = editor?.engine.getSnapshot('status');
+  const toolSettings = editor?.engine.getSnapshot('toolSettings');
+  const selectionSnap = editor?.engine.getSnapshot('selection') as
+    { readonly filtersActive?: boolean } | undefined;
+  const activeToolId =
+    (editor?.engine.getSnapshot('tool') as { readonly activeId?: string | null } | undefined)
+      ?.activeId ??
+    toolSettings?.activeId ??
+    'ballpoint';
+  const { items, more } = toolbarItems(services.actions, {
+    mounted: status?.mounted === true,
+    ...(toolSettings ? { toolSettings } : {}),
+    toolbarPrefs,
+    selectionFiltersActive: selectionSnap?.filtersActive === true,
+    readOnly: status?.readOnly === true,
+  });
   // Slot fills mount only against an installed engine, never the stub state before `docs.open` settles.
   const slotProps =
     editor && status?.mounted === true ? { engine: editor.engine, notebookId } : null;
+
+  const activeToolIcon: IconName =
+    activeToolId === 'highlighter'
+      ? 'highlighter'
+      : activeToolId === 'eraser'
+        ? 'eraser'
+        : activeToolId === 'shape'
+          ? 'shapes'
+          : activeToolId === 'lasso'
+            ? 'lasso'
+            : activeToolId === 'text'
+              ? 'type'
+              : activeToolId === 'fountain'
+                ? 'fountain-pen'
+                : activeToolId === 'ballpoint'
+                  ? 'pencil'
+                  : 'pen';
+  const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;
+  const activeInkColor =
+    activeToolId === 'eraser' || activeToolId === 'lasso'
+      ? undefined
+      : (
+          stylesMap?.[
+            activeToolId === 'shape' ? (toolSettings?.penType ?? 'ballpoint') : activeToolId
+          ]?.color ?? DEFAULT_PEN_STYLE.color
+        ).slice(0, 7);
   function activate(id: string, rect: AnchorRect): void {
     if (id === 'back') {
       router.back();
       return;
     }
-    void services.actions.invoke(id, {
-      screen: 'editor',
-      source: 'toolbar',
-      point: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
+    if (id.startsWith('preset.pin:')) {
+      if (toolSettings && status?.readOnly !== true) {
+        const val = buildPresetValueFromCurrent(toolSettings, activeToolId);
+        services.prefs.accessor.setPreset(services.ids.newId(), val);
+      }
+      return;
+    }
+    const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const ctx = { screen: 'editor', source: 'toolbar', point } as const;
+    const action = services.actions.get(id);
+    if (id.startsWith('tool.select:') && action?.checked?.(ctx)) {
+      toolsUiStore.openToolPopover(activeToolId, rect, false);
+      return;
+    }
+    void services.actions.invoke(id, ctx);
+  }
+
+  function handleItemMenu(id: string, rect: AnchorRect): void {
+    const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    if (id === 'tool.previous') {
+      void services.actions.invoke('palette.radial', {
+        screen: 'editor',
+        source: 'toolbar',
+        point,
+      });
+      return;
+    }
+    if (id.startsWith('preset.apply:')) {
+      const n = Number(id.slice('preset.apply:'.length));
+      const preset = toolSettings?.presets?.[n - 1];
+      if (preset) {
+        toolsUiStore.openPresetMenu(n - 1, preset.id, rect);
+      }
+    }
+  }
+
+  function handleDockDragEnd(dock: DockPosition): void {
+    const current = parseToolbarPrefs(services.prefs.accessor.get('toolbar'));
+    services.prefs.accessor.set('toolbar', { ...current, dock });
+  }
+
+  function handlePuckDragEnd(corner: PuckCorner): void {
+    void services.device.set('toolbar.puckCorner', corner).catch((error: unknown) => {
+      console.error('[editor] failed to save puck corner', error);
     });
   }
+
+  function handleOpenFocusMenu(): void {
+    const resolvedCorner: PuckCorner =
+      puckCornerSetting === 'auto' ? (hand === 'left' ? 'topRight' : 'topLeft') : puckCornerSetting;
+    const px = resolvedCorner.endsWith('Right') ? width - 48 : 48;
+    const py = resolvedCorner.startsWith('bottom') ? height - 48 : 48;
+    void services.actions.invoke('palette.radial', {
+      screen: 'editor',
+      source: 'toolbar',
+      point: { x: px, y: py },
+    });
+  }
+
   function zoom(next: number): void {
     const camera = mounted.current?.runtime.camera;
     if (!camera) return;
@@ -179,13 +287,37 @@ function NotebookEditor({
   }
   return (
     <section className={styles.editor}>
-      <header role="banner" className={styles.chrome} aria-label={t('editor.controlsLabel')}>
+      <header
+        role="banner"
+        className={styles.chrome}
+        aria-label={t('editor.controlsLabel')}
+        style={moreOpen ? { pointerEvents: 'auto' } : undefined}
+      >
         <h1 className={styles.visuallyHidden}>{entry?.title ?? t('editor.canvasLabel')}</h1>
         <EditorChrome
           width={width}
           height={height}
           items={items}
+          moreOpen={moreOpen}
+          onMoreOpenChange={setMoreOpen}
           onActivate={activate}
+          onItemMenu={handleItemMenu}
+          longPressMs={INPUT_CONFIG.longPressMs.value}
+          focusLongPressMs={INPUT_CONFIG.longPressMs.value}
+          dock={toolbarPrefs.dock}
+          onDockDragEnd={handleDockDragEnd}
+          focusMode={focusMode}
+          onExitFocus={() => {
+            void services.actions.invoke('view.focusToggle', {
+              screen: 'editor',
+              source: 'toolbar',
+            });
+          }}
+          onOpenFocusMenu={handleOpenFocusMenu}
+          activeToolIcon={activeToolIcon}
+          {...(activeInkColor !== undefined ? { activeInkColor } : {})}
+          {...(puckCornerSetting !== 'auto' ? { puckCorner: puckCornerSetting } : {})}
+          onPuckDragEnd={handlePuckDragEnd}
           title={entry?.title ?? ''}
           largeText={largeText}
           hand={hand}

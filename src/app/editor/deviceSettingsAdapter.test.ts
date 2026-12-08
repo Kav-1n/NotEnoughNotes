@@ -26,6 +26,27 @@ describe('editor device settings', () => {
     }
   });
 
+  it('notifies the engine when the lasso filters change (B3s-fix ruling 11)', async () => {
+    const { services, dispose } = await createTestServices();
+    try {
+      const adapter = createEngineDeviceSettings(services.device);
+      let calls = 0;
+      const off = adapter.subscribe(() => {
+        calls += 1;
+      });
+      const next = { handwriting: true, typedText: false, images: true };
+      await services.device.set('selection.lassoFilters', next);
+      expect(calls).toBeGreaterThan(0);
+      expect(adapter.lassoFilters).toEqual(next);
+      off();
+      const after = calls;
+      await services.device.set('selection.lassoFilters', { ...next, images: false });
+      expect(calls).toBe(after);
+    } finally {
+      await dispose();
+    }
+  });
+
   it('retains the 200 most recently opened valid camera states', () => {
     const views = Object.fromEntries(
       Array.from({ length: 205 }, (_, i) => [
