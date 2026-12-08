@@ -4,7 +4,14 @@
  */
 import { span, type Rect } from '@/lib/pure/geometry';
 import { invariant } from '@/lib/pure/assert';
-import { coreAdd, coreRender, createCore, pointRadius, type InkCore } from './core';
+import {
+  coreAdd,
+  coreRender,
+  createCore,
+  pointRadius,
+  type CoreRender,
+  type InkCore,
+} from './core';
 import { canRender } from './pens';
 import {
   clampPosition,
@@ -20,7 +27,7 @@ import {
   snapPos,
 } from './quant';
 import { assertValidStroke } from './stroke';
-import type { StrokeData } from './types';
+import { TOOL, type StrokeData, type ToolCode } from './types';
 
 /** The outline algorithm this build writes. */
 export const INK_ALGORITHM_VERSION = 1 as const;
@@ -29,12 +36,18 @@ export const SUPPORTED_ALGORITHM_VERSIONS: readonly number[] = Object.freeze([1]
 
 /**
  * A filled outline: `points` holds x, y pairs (page pt); `contours` holds the vertex index
- * where each closed contour starts (one contour today; empty for an empty outline). Fill
- * with `OUTLINE_FILL_RULE`. Treat both arrays as read-only.
+ * where each closed contour starts (empty for an empty outline). Fill with
+ * `OUTLINE_FILL_RULE`. Treat every field as read-only.
+ *
+ * `bodyContours` absent: every contour is body (one contour for tools 1–4 and tape). Present
+ * (the pencil): the first `bodyContours` contours are the body and every later contour is a
+ * grain hole, a quad wound opposite to the body and lying strictly inside it, so the one
+ * nonzero fill shows paper through it.
  */
 export interface Outline {
   readonly points: Float64Array;
   readonly contours: Uint32Array;
+  readonly bodyContours?: number;
 }
 
 /** Fill rule for outlines (and for the lasso). */
@@ -57,14 +70,56 @@ export function toOutline(points: Float64Array): Outline {
 }
 
 /**
+ * A pencil outline: the body contour, then one 4-vertex contour per hole quad
+ * (`bodyContours: 1`). An empty body gives the empty outline.
+ */
+export function pencilOutline(body: Float64Array, holes: Float64Array): Outline {
+  if (body.length === 0) {
+    return toOutline(body);
+  }
+  const bodyLen = body.length / 2;
+  const count = holes.length / 8;
+  const points = new Float64Array(body.length + holes.length);
+  points.set(body, 0);
+  points.set(holes, body.length);
+  const contours = new Uint32Array(1 + count);
+  for (let h = 0; h < count; h++) {
+    contours[h + 1] = bodyLen + h * 4;
+  }
+  return { points, contours, bodyContours: 1 };
+}
+
+/** The outline of a core render of `tool`: the pencil's adds its grain holes. */
+export function renderOutline(tool: ToolCode, render: CoreRender): Outline {
+  return tool === TOOL.pencil
+    ? pencilOutline(render.points, render.holes)
+    : toOutline(render.points);
+}
+
+/** Options of `traceOutline`. */
+export interface TraceOptions {
+  /**
+   * Trace only the body contours (the first `bodyContours`): a flat-opacity approximation of a
+   * pencil stroke without its grain, for exports that cap path counts (B7). Default false: the
+   * full outline, exact under nonzero fill.
+   */
+  readonly bodyOnly?: boolean;
+}
+
+/**
  * Emits the canonical path: for each contour, `moveTo` the midpoint of the last and first
  * vertex, then one `quadraticCurveTo(p_i, mid(p_i, p_i+1))` per vertex, then `closePath`
  * (perfect-freehand's SVG helper, closed). Contours under 3 vertices become straight lines.
+ * `bodyOnly` skips the grain hole contours.
  */
-export function traceOutline(outline: Outline, sink: PathSink): void {
+export function traceOutline(outline: Outline, sink: PathSink, options?: TraceOptions): void {
   const { points, contours } = outline;
   const total = points.length / 2;
-  for (let c = 0; c < contours.length; c++) {
+  const count =
+    options?.bodyOnly === true && outline.bodyContours !== undefined
+      ? Math.min(contours.length, outline.bodyContours)
+      : contours.length;
+  for (let c = 0; c < count; c++) {
     const start = contours[c] ?? 0;
     const end = c + 1 < contours.length ? (contours[c + 1] ?? total) : total;
     const n = end - start;
@@ -113,7 +168,8 @@ export function vertexBounds(points: Float64Array, from: number, to: number): Re
 
 /**
  * The bounding box of an outline's vertices, or `null` when empty. The traced path (midpoint
- * quadratics) stays inside the vertices' convex hull, so this box contains it.
+ * quadratics) stays inside the vertices' convex hull, so this box contains it. Pencil holes lie
+ * inside the body, so they never widen it.
  */
 export function outlineBounds(outline: Outline): Rect | null {
   return vertexBounds(outline.points, 0, outline.points.length / 2);
@@ -163,8 +219,8 @@ const EMPTY_OUTLINE: Outline = Object.freeze({
 
 /**
  * The outline of a stored stroke, bit-identical to the builder's `finish().outline` for the
- * same samples (E1). Tools that cannot render yet (pencil, tape) give an empty outline.
- * Throws on a malformed stroke or an unsupported `algorithmVersion`.
+ * same samples (E1). Tools 1–6 draw (the pencil with its grain holes); any other tool code gives
+ * an empty outline. Throws on a malformed stroke or an unsupported `algorithmVersion`.
  */
 export function outlineStroke(stroke: StrokeData): Outline {
   assertValidStroke(stroke);
@@ -178,7 +234,7 @@ export function outlineStroke(stroke: StrokeData): Outline {
   // algorithmVersion 1 is the only version; dispatch here when a second one exists.
   const core = createCore(coreConfigFor(stroke, false));
   feedStroke(core, stroke);
-  return toOutline(coreRender(core).points);
+  return renderOutline(stroke.tool, coreRender(core));
 }
 
 /** Per-sample filtered centreline: position, time, effective pressure and untapered half-width. */
@@ -191,13 +247,24 @@ export interface StrokeSpine {
 }
 
 /**
+ * The core `strokeSpine` reads: a valid stroke's samples fed to a core that records per-sample
+ * values. A pencil's core is built without its grain: the holes never move the centreline, so
+ * `strokeSpine` and `strokeBounds` do no hole work. Throws on a malformed stroke.
+ */
+export function spineCore(stroke: StrokeData): InkCore {
+  assertValidStroke(stroke);
+  const core = createCore({ ...coreConfigFor(stroke, true), grain: false });
+  feedStroke(core, stroke);
+  return core;
+}
+
+/**
  * The filtered centreline the outline is built on, one entry per sample (grid-snapped `t`),
- * with the effective pressure and the untapered half-width of the sample's kept point.
+ * with the effective pressure and the untapered half-width of the sample's kept point. A
+ * pencil's spine skips the grain (`spineCore`).
  */
 export function strokeSpine(stroke: StrokeData): StrokeSpine {
-  assertValidStroke(stroke);
-  const core = createCore(coreConfigFor(stroke, true));
-  feedStroke(core, stroke);
+  const core = spineCore(stroke);
   const n = core.n;
   const t = new Float64Array(n);
   const s = stroke.samples;

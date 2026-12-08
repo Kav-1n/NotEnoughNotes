@@ -9,8 +9,10 @@ the coordinator moves them to **Resolved**.
 - (B0) Informational `npm audit` reports 4 moderate dev-only advisories (`glob`/`minimatch` inside
   `workbox-build@7.4.1`, pinned by ADR-0005 §1). The production gate (`--omit=dev`, high) reports 0. Re-check at S1.
 - (B3) Auto-Fill Closed Shapes is not built: codec v1 has no fill field (ADR-0003 §3). Needs a codec amendment first.
-- (B3) Pencil tool (codec tool 5) is deferred: B1a has no pencil model. Follow-up: B1p's pencil model (wave 3b),
-  then B3x.
+- (B3) Pencil tool (codec tool 5) is deferred: B1p's pencil model is merged (`eaff126`); B3x wires the tool.
+- (B1p) A crafted stroke record below the decode caps can take about 0.75 s to outline (bounded; re-check
+  `c80d767`). Short-circuiting the `windowEnd` and spent loops could halve it with identical output. Grain
+  appearance on a Retina iPad and the hardware time budgets are unverified until B3x and Q1.
 - (B3s) WebKit `ClipboardItem` PNG write inside a user gesture is unverified on iPadOS; B3s records the result, Q1
   confirms on a real iPad (unverified).
 - (B4) Page rotation (`page.rotate90`) is not in v1: PRD `PAGE-2` does not ask for it and rotating every stroke,
@@ -96,6 +98,13 @@ the coordinator moves them to **Resolved**.
   storage type and the E2E repeats the prefix string. The next task that edits `src/storage/index.ts` adds them.
 - (B2w) `e2e/b2w-boot.spec.ts:451` is flaky on WebKit: its VersionError half sometimes boots to the library, so the
   `addInitScript` override of `indexedDB.open` was not in effect for that load (cause unverified). Q3.
+- (CI) Load flakes at server load 36–51 on 8 vCPU (B1p CI #4, 2026-12-08): WebKit takes about 5 s to reopen the
+  editor, so the 5 s polls at `e2e/editor-core.spec.ts:27` and `:58` can time out (tests `:7`, `:43`; the stroke
+  survives); the Retry click in `e2e/b2w-boot.spec.ts:329` can chase a detaching banner button; LIB-5
+  (`e2e/library-core.spec.ts:30`, 300 ms) measures 337–349 ms. Follow-up: longer post-reload polls (test infra).
+- (CI) `e2e/shell.spec.ts:29` fails intermittently on axe colour contrast for the library pill and the empty-state
+  button (seen on b3-tools, b5-text, b9-library, b1p-pencil), likely axe running mid-transition. Follow-up: wait for
+  transitions before axe (Q2).
 - (V1) Undo and redo do not briefly highlight the changed bounds (B1b-fix ruling 6.2).
 - (Q3) The pinch unlock's A, A, B, B order (B1b Decision 9) and the B1b-fix ruling 7 token changes have no
   dedicated test.
