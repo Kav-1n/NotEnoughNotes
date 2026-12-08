@@ -2,7 +2,7 @@ import { useEffect, useState, type JSX } from 'react';
 import { getPersistence, requestPersistence } from '@/storage';
 import { Icon } from '@/ui/icons';
 import { Badge, Button } from '@/ui/primitives';
-import { formatBytes, t, type StringKeyWithoutParams } from '@/ui/strings';
+import { formatBytes, t } from '@/ui/strings';
 import { InstallCoachMark, useInstallHint } from '../../pwa/installHint';
 import { pwaStatus, type PwaUpdateCheckResult } from '../../pwaEvents';
 import { useServices } from '../../services';
@@ -84,7 +84,7 @@ export default function SyncSection(): JSX.Element {
       showToast({
         key: (result.granted
           ? 'settings.protectionGrantedToast'
-          : 'settings.protectionDeniedToast') as unknown as StringKeyWithoutParams,
+          : 'settings.protectionDeniedToast') as unknown as 'brand.name',
         tone: result.granted ? 'success' : 'warning',
       });
     } finally {

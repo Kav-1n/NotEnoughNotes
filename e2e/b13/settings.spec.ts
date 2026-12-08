@@ -4,6 +4,33 @@ import { setColorScheme } from '../support/media.ts';
 import { shot } from '../support/shot.ts';
 import { expect, test, waitForAppReady } from '../support/test.ts';
 
+interface BrowserGlobals {
+  document: {
+    documentElement: {
+      getAttribute(name: string): string | null;
+      scrollWidth: number;
+      clientWidth: number;
+    } | null;
+    querySelector(sel: string): { click(): void } | null;
+    getAnimations(): readonly { readonly constructor?: { readonly name?: string } }[];
+  };
+  MutationObserver: new (cb: () => void) => {
+    observe(target: unknown, opts: Record<string, unknown>): void;
+  };
+  IDBDatabase: {
+    prototype: {
+      transaction: (
+        this: unknown,
+        storeNames: string | Iterable<string>,
+        mode?: string,
+        options?: unknown,
+      ) => unknown;
+    };
+  };
+  __nenSeenThemes?: (string | null)[];
+  __nenIdbRwCount?: number;
+}
+
 test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaults, Test Pad, and About', () => {
   test('[SET-1] System/Light/Dark persists with theme-color, zero transition animations on switch, and no light flash across reload', async ({
     page,
@@ -16,12 +43,13 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await expect(page.getByTestId('settings-pane-general')).toBeVisible();
 
     // Switch to Dark and verify zero CSSTransition animations right after switch
-    const transitionCount = await page.evaluate(() => {
-      const darkBtn = document.querySelector<HTMLButtonElement>(
+    const transitionCount = await page.evaluate((): number => {
+      const g = globalThis as unknown as BrowserGlobals;
+      const darkBtn = g.document.querySelector(
         '[data-testid="settings-row-theme"] [role="radio"][aria-checked="false"]:last-of-type',
       );
       darkBtn?.click();
-      return document.getAnimations().filter((anim) => anim.constructor?.name === 'CSSTransition')
+      return g.document.getAnimations().filter((anim) => anim.constructor?.name === 'CSSTransition')
         .length;
     });
     expect(transitionCount).toBe(0);
@@ -29,7 +57,9 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     const darkMetas = await page
       .locator('meta[name="theme-color"]')
-      .evaluateAll((els) => els.map((el) => el.getAttribute('content')));
+      .evaluateAll((els): (string | null)[] =>
+        els.map((el) => (el as { getAttribute(n: string): string | null }).getAttribute('content')),
+      );
     expect(darkMetas.every((c) => c === '#191820')).toBe(true);
 
     // Enable Reduce transparency
@@ -40,17 +70,17 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
 
     // Reload with OS light + MutationObserver from addInitScript to prove zero light flash (R6)
     await page.addInitScript(() => {
+      const g = globalThis as unknown as BrowserGlobals;
       const seenThemes: (string | null)[] = [];
-      (globalThis as unknown as { __nenSeenThemes?: (string | null)[] }).__nenSeenThemes =
-        seenThemes;
+      g.__nenSeenThemes = seenThemes;
       const record = (): void => {
-        if (document.documentElement) {
-          seenThemes.push(document.documentElement.getAttribute('data-theme'));
+        if (g.document.documentElement) {
+          seenThemes.push(g.document.documentElement.getAttribute('data-theme'));
         }
       };
       record();
-      const obs = new MutationObserver(record);
-      obs.observe(document, {
+      const obs = new g.MutationObserver(record);
+      obs.observe(g.document, {
         childList: true,
         subtree: true,
         attributes: true,
@@ -62,8 +92,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await waitForAppReady(page);
 
     const seenThemes = await page.evaluate(
-      () =>
-        (globalThis as unknown as { __nenSeenThemes?: (string | null)[] }).__nenSeenThemes ?? [],
+      (): (string | null)[] => (globalThis as unknown as BrowserGlobals).__nenSeenThemes ?? [],
     );
     expect(seenThemes).not.toContain('light');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -126,14 +155,15 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
 
     // Monitor IndexedDB readwrite transactions while interacting with the Test Pad
     await page.evaluate(() => {
-      const g = globalThis as unknown as { __nenIdbRwCount?: number };
+      const g = globalThis as unknown as BrowserGlobals;
       g.__nenIdbRwCount = 0;
-      const origTx = IDBDatabase.prototype.transaction;
-      IDBDatabase.prototype.transaction = function (
+      const origTx = g.IDBDatabase.prototype.transaction;
+      g.IDBDatabase.prototype.transaction = function (
+        this: unknown,
         storeNames: string | Iterable<string>,
-        mode?: IDBTransactionMode,
-        options?: IDBTransactionOptions,
-      ): IDBTransaction {
+        mode?: string,
+        options?: unknown,
+      ): unknown {
         if (mode === 'readwrite') {
           g.__nenIdbRwCount = (g.__nenIdbRwCount ?? 0) + 1;
         }
@@ -152,7 +182,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await expect(page.getByTestId('test-pad-chip-undo2')).toHaveAttribute('data-active', 'true');
 
     const rwCount = await page.evaluate(
-      () => (globalThis as unknown as { __nenIdbRwCount?: number }).__nenIdbRwCount ?? -1,
+      (): number => (globalThis as unknown as BrowserGlobals).__nenIdbRwCount ?? -1,
     );
     expect(rwCount).toBe(0);
 
@@ -211,9 +241,10 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
         await expect(page.getByTestId('settings-row-theme')).toBeVisible();
       }
 
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-      );
+      const overflow = await page.evaluate((): boolean => {
+        const el = (globalThis as unknown as BrowserGlobals).document.documentElement;
+        return el !== null && el.scrollWidth > el.clientWidth + 1;
+      });
       expect(overflow, `horizontal overflow at width ${String(width)}`).toBe(false);
 
       if (width === 320 || width === 744 || width === 1024) {

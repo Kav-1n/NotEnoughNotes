@@ -50,9 +50,15 @@ function makeFakeRouter(initial: Route): Router & { readonly navigateCalls: Rout
 
 function makeFakeTestPadSession(): {
   readonly session: TestPadSession;
+  readonly undoSpy: ReturnType<typeof vi.fn>;
+  readonly clearSpy: ReturnType<typeof vi.fn>;
+  readonly resetSpy: ReturnType<typeof vi.fn>;
   triggerChip(kind: 'undo2' | 'redo3' | 'scribbleErase' | 'holdShape' | 'scroll1'): void;
 } {
   const listeners = new Set<() => void>();
+  const undoSpy = vi.fn(() => Promise.resolve(true));
+  const clearSpy = vi.fn(() => Promise.resolve());
+  const resetSpy = vi.fn(() => Promise.resolve());
   let snapshot: TestPadSnapshot = {
     mounted: true,
     chips: [
@@ -72,10 +78,10 @@ function makeFakeTestPadSession(): {
   const session: TestPadSession = {
     mount: vi.fn(() => Promise.resolve()),
     unmount: vi.fn(() => Promise.resolve()),
-    clear: vi.fn(() => Promise.resolve()),
-    resetDefaults: vi.fn(() => Promise.resolve()),
+    clear: clearSpy,
+    resetDefaults: resetSpy,
     setShowTouchDetails: vi.fn(),
-    undo: vi.fn(() => Promise.resolve(true)),
+    undo: undoSpy,
     redo: vi.fn(() => Promise.resolve(false)),
     getSnapshot: () => snapshot,
     subscribe(cb) {
@@ -89,6 +95,9 @@ function makeFakeTestPadSession(): {
 
   return {
     session,
+    undoSpy,
+    clearSpy,
+    resetSpy,
     triggerChip(kind) {
       snapshot = {
         ...snapshot,
@@ -315,14 +324,14 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
   });
 
   it('GestureTestPad illuminates chips on gesture, shows keyboard/button equivalents, and wires Clear/Undo/Reset', () => {
-    const { session, triggerChip } = makeFakeTestPadSession();
-    render(<GestureTestPad session={session} />);
+    const fakePad = makeFakeTestPadSession();
+    render(<GestureTestPad session={fakePad.session} />);
 
     expect(screen.getByTestId('test-pad-equivalents').textContent).toContain('⌘Z');
     expect(screen.getByTestId('test-pad-chip-undo2').getAttribute('data-active')).toBe('false');
 
     act(() => {
-      triggerChip('undo2');
+      fakePad.triggerChip('undo2');
     });
     expect(screen.getByTestId('test-pad-chip-undo2').getAttribute('data-active')).toBe('true');
 
@@ -330,8 +339,8 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
     fireEvent.click(screen.getByTestId('test-pad-clear'));
     fireEvent.click(screen.getByTestId('test-pad-reset'));
 
-    expect(session.undo).toHaveBeenCalledTimes(1);
-    expect(session.clear).toHaveBeenCalledTimes(1);
-    expect(session.resetDefaults).toHaveBeenCalledTimes(1);
+    expect(fakePad.undoSpy).toHaveBeenCalledTimes(1);
+    expect(fakePad.clearSpy).toHaveBeenCalledTimes(1);
+    expect(fakePad.resetSpy).toHaveBeenCalledTimes(1);
   });
 });

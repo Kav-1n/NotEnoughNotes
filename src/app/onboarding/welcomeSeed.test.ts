@@ -1,15 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  createHlc,
-  createOriginRegistry,
-  isTrashed,
-  libraryOf,
-  LOAD_ORIGIN,
-  notebookDocId,
-  notebookOf,
-  pageDocId,
-  pageOf,
-} from '@/model';
+import { isTrashed, notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
 import {
   isReservedClientId,
   WELCOME_NOTEBOOK_ID,
@@ -19,7 +9,6 @@ import {
 import { applySeed, loadDevice, openLocalStore } from '@/storage';
 import { createFakeClock, createIsolatedIdb } from '@/test/data';
 import { createTestServices } from '@/test/services';
-import * as Y from 'yjs';
 import { createBootLoadDeviceOptions } from '../services/boot';
 import { shouldAutoOpenWelcome } from './firstRun';
 import { reopenWelcome } from './reopen';
@@ -106,43 +95,30 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
     }
   });
 
-  it('R15: trash made on device A after seed wins merge on fresh device B', () => {
+  it('R15: trash made on device A after seed wins merge on fresh device B', async () => {
     const bundle = buildWelcomeSeedBundle();
-    const libUpdate = bundle.updates.find((u) => u.docId === 'lib')?.updateV2;
-    expect(libUpdate).toBeDefined();
-    if (!libUpdate) return;
-
-    const clock = createFakeClock();
-    const docA = new Y.Doc({ guid: 'lib', gc: true });
-    const docB = new Y.Doc({ guid: 'lib', gc: true });
+    const devA = await createTestServices();
+    const devB = await createTestServices();
     try {
-      Y.applyUpdateV2(docA, libUpdate, LOAD_ORIGIN);
-      Y.applyUpdateV2(docB, libUpdate, LOAD_ORIGIN);
+      const libUpdate = bundle.updates.find((u) => u.docId === 'lib')?.updateV2;
+      expect(libUpdate).toBeDefined();
+      if (!libUpdate) return;
 
-      const modelA = {
-        origins: createOriginRegistry(),
-        hlc: createHlc({
-          clock,
-          initial: { ms: clock.now() + 10_000, counter: 1 },
-        }),
-        clock,
-        ids: { newId: () => 'id00000000000001' },
-        deviceId: 'deviceA000000001',
-        isReadOnly: () => false,
-      };
-      const libA = libraryOf(docA, modelA);
-      libA.trash({ kind: 'notebook', id: WELCOME_NOTEBOOK_ID });
+      await devA.services.docStore.applyRemote('lib', libUpdate, (sync) => sync);
+      await devB.services.docStore.applyRemote('lib', libUpdate, (sync) => sync);
 
-      const deltaFromA = Y.encodeStateAsUpdateV2(docA);
-      Y.applyUpdateV2(docB, deltaFromA, 'remote');
+      devA.services.library.accessor.trash({ kind: 'notebook', id: WELCOME_NOTEBOOK_ID });
+      await devA.services.docStore.flush();
+      const stateFromA = await devA.services.docStore.exportState('lib');
 
-      const libB = libraryOf(docB, modelA);
-      const entryB = libB.notebooks.get(WELCOME_NOTEBOOK_ID);
+      await devB.services.docStore.applyRemote('lib', stateFromA, (sync) => sync);
+
+      const entryB = devB.services.library.accessor.notebooks.get(WELCOME_NOTEBOOK_ID);
       expect(entryB).not.toBeNull();
       expect(entryB !== null && isTrashed(entryB)).toBe(true);
     } finally {
-      docA.destroy();
-      docB.destroy();
+      await devA.dispose();
+      await devB.dispose();
     }
   });
 
@@ -151,18 +127,14 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
     const navigate = vi.fn();
     const router = { navigate };
     try {
-      // Seed WELCOME_NOTEBOOK_ID directly via applySeed into the test store & open lib
       const bundle = buildWelcomeSeedBundle();
       const libUpdate = bundle.updates.find((u) => u.docId === 'lib')?.updateV2;
       if (libUpdate) {
-        Y.applyUpdateV2(handle.services.library.doc, libUpdate, LOAD_ORIGIN);
+        await handle.services.docStore.applyRemote('lib', libUpdate, (sync) => sync);
       }
 
       // Path 1: live WELCOME_NOTEBOOK_ID -> opens directly
-      const res1 = await reopenWelcome(
-        handle.services as unknown as Parameters<typeof reopenWelcome>[0],
-        router,
-      );
+      const res1 = await reopenWelcome(handle.services, router);
       expect(res1).toEqual({ path: 'live', notebookId: WELCOME_NOTEBOOK_ID });
       expect(navigate).toHaveBeenLastCalledWith({
         kind: 'editor',
@@ -171,10 +143,7 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
 
       // Path 2: trashed WELCOME_NOTEBOOK_ID -> restores and opens
       handle.services.library.accessor.trash({ kind: 'notebook', id: WELCOME_NOTEBOOK_ID });
-      const res2 = await reopenWelcome(
-        handle.services as unknown as Parameters<typeof reopenWelcome>[0],
-        router,
-      );
+      const res2 = await reopenWelcome(handle.services, router);
       expect(res2).toEqual({ path: 'restored', notebookId: WELCOME_NOTEBOOK_ID });
       const restoredEntry = handle.services.library.accessor.notebooks.get(WELCOME_NOTEBOOK_ID);
       expect(restoredEntry !== null && !isTrashed(restoredEntry)).toBe(true);
@@ -184,10 +153,7 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
       handle.services.library.accessor.markPurged({ kind: 'notebook', id: WELCOME_NOTEBOOK_ID });
 
       // Path 4: missing -> creates a fresh copy with new id and records it in onboarding.welcomeCopies
-      const res4 = await reopenWelcome(
-        handle.services as unknown as Parameters<typeof reopenWelcome>[0],
-        router,
-      );
+      const res4 = await reopenWelcome(handle.services, router);
       expect(res4.path).toBe('createdCopy');
       expect(res4.notebookId).not.toBe(WELCOME_NOTEBOOK_ID);
       expect(handle.services.device.get('onboarding.welcomeCopies')).toEqual([res4.notebookId]);
@@ -203,10 +169,7 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
 
       // Path 3: existing copy in onboarding.welcomeCopies -> opens newest and drops dead ids
       await handle.services.device.set('onboarding.welcomeCopies', ['dead-id', res4.notebookId]);
-      const res3 = await reopenWelcome(
-        handle.services as unknown as Parameters<typeof reopenWelcome>[0],
-        router,
-      );
+      const res3 = await reopenWelcome(handle.services, router);
       expect(res3).toEqual({ path: 'existingCopy', notebookId: res4.notebookId });
       expect(handle.services.device.get('onboarding.welcomeCopies')).toEqual([res4.notebookId]);
     } finally {
@@ -217,7 +180,6 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
   it('production clean-first-run path always seeds and auto-navigates on default Library URL only', async () => {
     const handle = await createTestServices();
     try {
-      // Production boot options always include loadSeed
       const bootOpts = createBootLoadDeviceOptions({ clock: handle.clock });
       expect(typeof bootOpts.loadSeed).toBe('function');
 
@@ -232,11 +194,10 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
         }),
       ).toBe(false);
 
-      // Apply Welcome seed
       const bundle = buildWelcomeSeedBundle();
       const libUpdate = bundle.updates.find((u) => u.docId === 'lib')?.updateV2;
       if (libUpdate) {
-        Y.applyUpdateV2(handle.services.library.doc, libUpdate, LOAD_ORIGIN);
+        await handle.services.docStore.applyRemote('lib', libUpdate, (sync) => sync);
       }
 
       // Clean first run on default Library URL ('', '#', '#/') -> auto-navigate

@@ -27,7 +27,7 @@ function makeMemoryStorage(): StorageLike & { readonly map: Map<string, string> 
 }
 
 function installThemeColorMetas(doc: Document): void {
-  doc.head.innerHTML = '';
+  doc.head.replaceChildren();
   const light = doc.createElement('meta');
   light.setAttribute('name', 'theme-color');
   light.setAttribute('media', '(prefers-color-scheme: light)');
@@ -148,21 +148,22 @@ describe('[SET-1] themePersistence, pre-JS theme-hint.js, and transition suppres
       if (idx >= 0) rafQueue.splice(idx, 1);
     });
 
-    const origMatchMedia = window.matchMedia;
+    const origDescriptor = Object.getOwnPropertyDescriptor(window, 'matchMedia');
     const mediaHolder: { listener: (() => void) | null } = { listener: null };
-    window.matchMedia = vi.fn().mockImplementation(
-      () =>
-        ({
-          matches: false,
-          media: '(prefers-color-scheme: dark)',
-          addEventListener: (_event: string, listener: () => void) => {
-            mediaHolder.listener = listener;
-          },
-          removeEventListener: () => {
-            mediaHolder.listener = null;
-          },
-        }) as unknown as MediaQueryList,
-    );
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation(() => ({
+        matches: false,
+        media: '(prefers-color-scheme: dark)',
+        addEventListener: (_event: string, listener: () => void) => {
+          mediaHolder.listener = listener;
+        },
+        removeEventListener: () => {
+          mediaHolder.listener = null;
+        },
+      })),
+    });
 
     const flushFrame = (): void => {
       const batch = rafQueue.splice(0, rafQueue.length);
@@ -206,7 +207,11 @@ describe('[SET-1] themePersistence, pre-JS theme-hint.js, and transition suppres
       expect(document.documentElement.hasAttribute('data-theme-switching')).toBe(false);
     } finally {
       unbind();
-      window.matchMedia = origMatchMedia;
+      if (origDescriptor) {
+        Object.defineProperty(window, 'matchMedia', origDescriptor);
+      } else {
+        Reflect.deleteProperty(window, 'matchMedia');
+      }
     }
   });
 
@@ -218,9 +223,11 @@ describe('[SET-1] themePersistence, pre-JS theme-hint.js, and transition suppres
       'utf8',
     );
     const runHintScript = (): void => {
-      // Execute the same-origin pre-JS script directly in jsdom's global scope.
-      // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call
-      new Function(scriptSource)();
+      // Execute the classic same-origin pre-JS script inside jsdom by appending a script tag.
+      const script = document.createElement('script');
+      script.textContent = scriptSource;
+      document.head.append(script);
+      script.remove();
     };
 
     // 1. Dark hint

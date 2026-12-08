@@ -128,9 +128,7 @@ function readPackageLicenseText(pkgDir: string, fallbackLicense: string): string
   return `Licensed under ${fallbackLicense}.`;
 }
 
-export function extractProductionPackagesFromLock(
-  lock: PackageLockJson,
-): readonly {
+export function extractProductionPackagesFromLock(lock: PackageLockJson): readonly {
   readonly lockKey: string;
   readonly name: string;
   readonly version: string;

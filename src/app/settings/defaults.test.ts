@@ -42,9 +42,7 @@ describe('[SET-1] New notebook defaults parser and prefs.defaults persistence', 
       const fromB13 = parseNewNotebookDefaults(handle.services.prefs.accessor.get('defaults'));
       expect(fromB13).toEqual(next);
 
-      const fromB9 = notebookDefaults(
-        handle.services as unknown as Parameters<typeof notebookDefaults>[0],
-      );
+      const fromB9 = notebookDefaults(handle.services);
       expect(fromB9.size).toEqual({ w: 500, h: 700 });
       expect(fromB9.paper).toBe('ivory');
       expect(fromB9.template).toEqual(next.template);
