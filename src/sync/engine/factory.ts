@@ -144,6 +144,15 @@ function deferred<T>(): Deferred<T> {
 
 const noop = (): void => undefined;
 
+/** A request that never reached Drive or never came back (§12 offline). */
+function isOfflineError(error: unknown): boolean {
+  return (
+    error instanceof RetryableError &&
+    error.status === null &&
+    (error.reason === 'network' || error.reason === 'timeout')
+  );
+}
+
 const OFF_STATUS: SyncStatus = {
   state: 'off',
   account: null,
@@ -211,6 +220,13 @@ export function createSyncEngineInternal(
   let hidePushPending = false;
   /** A local `lib`/`nb:` change (where purge markers live) awaits upload; sweep once it is up. */
   let purgeAfterPush = false;
+  /**
+   * B11-fix ruling 3: the first cycle after start, and after `offline`, a blocked state or an auth
+   * error, pulls (and sweeps purges) before it pushes, so work done while this tab could not pull
+   * meets every purge while it is still unuploaded. `pushOnHide` pushes nothing until that pull
+   * has completed.
+   */
+  let pullFirst = true;
 
   // --- Failures ---
   let failures = 0;
@@ -359,6 +375,7 @@ export function createSyncEngineInternal(
     const now = deps.clock.now();
     driveFullSince ??= now;
     driveFullUntil = now + STORAGE_FULL_RETRY_MS;
+    pullFirst = true;
   }
 
   function clearDriveFull(): void {
@@ -699,6 +716,7 @@ export function createSyncEngineInternal(
         }
         leader = true;
         bootstrapped = false;
+        pullFirst = true;
         leaderMessage = null;
         followerTimer = clearTimer(followerTimer);
         const held = deferred<undefined>();
@@ -751,6 +769,7 @@ export function createSyncEngineInternal(
       return;
     }
     if (!deps.online.online()) {
+      pullFirst = true;
       flushWaiters();
       publish(false);
       return;
@@ -848,6 +867,7 @@ export function createSyncEngineInternal(
       return pollInterval();
     }
     if (error instanceof AuthError) {
+      pullFirst = true;
       if (error.insufficientScope) {
         missingPermissionSince ??= now;
         return null;
@@ -864,12 +884,9 @@ export function createSyncEngineInternal(
       markDriveFull();
       return pollInterval();
     }
-    if (
-      error instanceof RetryableError &&
-      error.status === null &&
-      (error.reason === 'network' || error.reason === 'timeout')
-    ) {
+    if (isOfflineError(error)) {
       offline = true;
+      pullFirst = true;
       offlineAttempts++;
       return backoffDelayMs(offlineAttempts - 1, deps.random);
     }
@@ -928,20 +945,33 @@ export function createSyncEngineInternal(
       publish(false);
     }
     if (ctx.folderProblem !== null) {
+      pullFirst = true;
       return;
+    }
+    // Ruling 3: after start, `offline`, a blocked state or an auth error, pull and sweep first.
+    const pullFirstNow = pullFirst;
+    let reconciled = false;
+    if (pullFirstNow) {
+      reconciled = await pullPhase();
+      if (!reconciled) {
+        // A reconciliation sweeps itself; otherwise sweep now, before anything is pushed.
+        ctx.purgeDue = true;
+      }
     }
     if (ctx.purgeDue) {
       await runPurges(ctx, { orphans: false });
     }
+    if (pullFirstNow) {
+      pullFirst = false;
+    }
     if (canWrite()) {
       await pushPhase();
     }
-    const pulled = await pullChanges(ctx);
-    if (pulled === 'needsReconcile' || repairPending || (await reconcileDue())) {
-      await reconcile(ctx);
-      if (canWrite()) {
-        await compactPhase();
-      }
+    if (!pullFirstNow) {
+      reconciled = await pullPhase();
+    }
+    if (reconciled && canWrite()) {
+      await compactPhase();
     }
     if (ctx.purgeDue) {
       await runPurges(ctx, { orphans: false });
@@ -958,6 +988,16 @@ export function createSyncEngineInternal(
       repairPending = false;
       ctx.forceRetry = false;
     }
+  }
+
+  /** The pull, then a full reconciliation when one is due; `true` when it ran. */
+  async function pullPhase(): Promise<boolean> {
+    const pulled = await pullChanges(ctx);
+    if (pulled === 'needsReconcile' || repairPending || (await reconcileDue())) {
+      await reconcile(ctx);
+      return true;
+    }
+    return false;
   }
 
   async function compactPhase(): Promise<void> {
@@ -1148,6 +1188,8 @@ export function createSyncEngineInternal(
     }
     if (deps.online.online()) {
       trigger();
+    } else {
+      pullFirst = true;
     }
     publish(false);
   }
@@ -1318,6 +1360,7 @@ export function createSyncEngineInternal(
     bindingState = 'ok';
     boundSub = account.sub;
     bootstrapped = false;
+    pullFirst = true;
     ctx.folderProblem = null;
     ctx.updateRequired = false;
     ctx.needsDiscovery = true;
@@ -1354,16 +1397,22 @@ export function createSyncEngineInternal(
         return 'nothing';
       }
       if (
+        pullFirst ||
         ctx.folders.ids === null ||
         ctx.folderProblem !== null ||
         missingPermissionSince !== null ||
         authFailed ||
         !canWrite()
       ) {
+        // Ruling 3: nothing is pushed before the first pull after start or a reconnect; the
+        // changes are durable in IndexedDB and the next foreground cycle pulls first.
         return 'nothing';
       }
       return (await pushPhase()) ? 'pushed' : 'timedOut';
     } catch (error) {
+      if (isOfflineError(error) || error instanceof AuthError) {
+        pullFirst = true;
+      }
       if (!isAbort(error)) {
         diagError('sync.hiddenPushFailed', error);
       }

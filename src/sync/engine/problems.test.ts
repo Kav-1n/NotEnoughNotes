@@ -305,13 +305,13 @@ describe('global problems (§14)', () => {
     async () => {
       const traffic: Traffic[] = [];
       const { sim } = await createSimHarness({
-        devices: 2,
+        devices: 3,
         seed: 2114,
         prefix: 'b11-pr-update',
         beforeFetch: recorder(traffic),
       });
       try {
-        const [a, b] = [sim.device(0), sim.device(1)];
+        const [a, b, c] = [sim.device(0), sim.device(1), sim.device(2)];
         await sim.settle();
         await createNotebook(a, 'Before');
         await sim.converge();
@@ -319,7 +319,7 @@ describe('global problems (§14)', () => {
         // A v1 device keeps working offline meanwhile.
         b.online.setOnline(false);
         const fromB = await createNotebook(b, 'From B');
-        await addStroke(b, fromB.pageId, 'v1-stroke');
+        await addStroke(b, fromB.pageId, 'offline-stroke');
 
         // A newer app version starts the v2 format next to v1.
         const syncId = a.engine().ctx.folders.ids?.sync;
@@ -341,6 +341,16 @@ describe('global problems (§14)', () => {
           problem: { code: 'sync.updateRequired', actions: [] },
         });
 
+        // A v1 device that has not met v2 yet pushes before it pulls (every cycle but the first
+        // after start or a reconnect does), then meets v2 and stops as well.
+        const fromC = await createNotebook(c, 'From C');
+        await addStroke(c, fromC.pageId, 'v1-stroke');
+        await sim.sync(2);
+        expect((await statusOf(sim, c)).problem?.code).toBe('sync.updateRequired');
+        expect(
+          sim.drive.files(sim.account.sub).some((f) => f.appProperties.nb === fromC.notebookId),
+        ).toBe(true);
+
         // Pushes stop: local work stays local (and pending).
         traffic.length = 0;
         const fromA = await createNotebook(a, 'From A');
@@ -350,17 +360,31 @@ describe('global problems (§14)', () => {
         expect(writesBy(traffic, 0)).toEqual([]);
         expect((await statusOf(sim, a)).pendingChanges).toBeGreaterThan(0);
 
-        // Pulls continue: the v1 device's work arrives.
+        // Back online, the offline v1 device pulls before it pushes (B11-fix ruling 3): it meets
+        // v2 first, so its offline work stays local and pending as well.
         b.online.setOnline(true);
         await sim.sync(1);
+        const offline = await statusOf(sim, b);
+        expect(offline.problem?.code).toBe('sync.updateRequired');
+        expect(offline.pendingChanges).toBeGreaterThan(0);
+        expect(writesBy(traffic, 1)).toEqual([]);
+        expect(
+          sim.drive.files(sim.account.sub).filter((f) => f.appProperties.nb === fromB.notebookId),
+        ).toEqual([]);
+        expect((await allStrokes(b)).get('offline-stroke')).toEqual([
+          strokeBytes('offline-stroke'),
+        ]);
+
+        // Pulls continue: the v1 device's work arrives.
         const before = sim.clock.now();
         await sim.sync(0);
         expect((await allStrokes(a)).get('v1-stroke')).toEqual([strokeBytes('v1-stroke')]);
         const notebooks = await editLibrary(a, (library) =>
           library.notebooks.list().map((entry) => entry.id),
         );
-        expect(notebooks).toContain(fromB.notebookId);
+        expect(notebooks).toContain(fromC.notebookId);
         expect(notebooks).toContain(fromA.notebookId);
+        expect(notebooks).not.toContain(fromB.notebookId);
         const status = await statusOf(sim, a);
         expect(status.lastSyncAt).toBeGreaterThanOrEqual(before);
         expect(status.problem?.code).toBe('sync.updateRequired');

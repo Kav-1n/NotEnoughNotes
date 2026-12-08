@@ -271,9 +271,30 @@ describe('leadership', () => {
         await tabs.advance(HIDDEN_PUSH_TIMEOUT_MS + SECOND);
         expect(device.locks.holder(SYNC_LOCK_NAME)).toBeNull();
 
-        // Lock free: flush, then one push, well inside the bound, and the lock is released.
+        // B11-fix ruling 3: a tab that has not pulled yet pushes nothing, even with the lock free.
         await addStroke(device, pageId, 'hide-2');
-        const known = fileIds(sim);
+        let known = fileIds(sim);
+        log.length = 0;
+        expect(await tabs.drain(tab.engine.handle.pushOnHide(), { moveClock: false })).toBe(
+          'nothing',
+        );
+        expect(log).toEqual(['flush']);
+        expect(newLogs(sim, known, docId)).toHaveLength(0);
+        await tabs.settle();
+        expect(device.locks.holder(SYNC_LOCK_NAME)).toBeNull();
+
+        // Once it has led, its first cycle pulls and then pushes; hidden, it gives the lock up.
+        tab.visibility.setVisible(true);
+        await tabs.settle();
+        expect(device.locks.holder(SYNC_LOCK_NAME)).toBe('tab-b');
+        expect(newLogs(sim, known, docId)).toHaveLength(1);
+        tab.visibility.setVisible(false);
+        await tabs.advance(HIDDEN_PUSH_TIMEOUT_MS + SECOND);
+        expect(device.locks.holder(SYNC_LOCK_NAME)).toBeNull();
+
+        // Lock free: flush, then one push, well inside the bound, and the lock is released.
+        await addStroke(device, pageId, 'hide-2b');
+        known = fileIds(sim);
         log.length = 0;
         const pushedAt = clock.now();
         expect(await tabs.drain(tab.engine.handle.pushOnHide(), { moveClock: false })).toBe(

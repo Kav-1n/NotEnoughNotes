@@ -1074,8 +1074,8 @@ describe('sync invariants (ADR-0004 §17, D8)', () => {
         }
 
         // 3. Valid purges. Work another device did after the deletion (3a) or still had not
-        //    uploaded when the marker arrived (3b) is saved first, as a recovered copy that every
-        //    device then holds; only then does the purged notebook's content go, everywhere.
+        //    uploaded when the marker arrived (3b, 3c) is saved first, as a recovered copy that
+        //    every device then holds; only then does the purged notebook's content go, everywhere.
         const recoveredStrokes = async (device: SimDevice, from: string) => {
           const copies = await editLibrary(device, (library) =>
             library.notebooks
@@ -1118,23 +1118,24 @@ describe('sync invariants (ADR-0004 §17, D8)', () => {
         }
         await expectPurgedEverywhere(later.notebookId, later.pageId);
 
-        // 3b. Not uploaded yet when the marker arrived (here Drive refused the upload as full,
-        //     which stops pushes but not pulls).
+        // 3b. Not uploaded yet when the marker arrived (here Drive refuses this device's uploads
+        //     as full, which stops its pushes but not its pulls; the marker arrives by a pull).
         const unuploaded = await createNotebook(a, 'Purged');
         await addStroke(a, unuploaded.pageId, 'p2');
         await sim.converge();
-        b.online.setOnline(false);
-        await addStroke(b, unuploaded.pageId, 'unuploaded');
-        await trashNotebook(a, unuploaded.notebookId);
-        await purgeNotebook(sim, a, unuploaded.notebookId);
-        await sim.sync(0);
+        const fromB = b.services().deviceId;
         sim.drive.injectFault({
           route: 'createMultipart',
           fault: 'storageFull',
           times: Infinity,
-          match: (info) => info.appProperties?.nb === unuploaded.notebookId,
+          match: (info) => info.appProperties?.dev === fromB,
         });
-        b.online.setOnline(true);
+        await addStroke(b, unuploaded.pageId, 'unuploaded');
+        await sim.sync(1);
+        expect((await statusOf(sim, b)).problem?.code).toBe('sync.driveFull');
+        await trashNotebook(a, unuploaded.notebookId);
+        await purgeNotebook(sim, a, unuploaded.notebookId);
+        await sim.sync(0);
         await sim.sync(1);
         expect((await statusOf(sim, b)).problem?.code).toBe('sync.driveFull');
         sim.drive.clearFaults();
@@ -1147,17 +1148,18 @@ describe('sync invariants (ADR-0004 §17, D8)', () => {
         }
         await expectPurgedEverywhere(unuploaded.notebookId, unuploaded.pageId);
 
-        // 3c. Older work an offline device uploads (push comes first, §12) before it learns of
-        //     the purge is part of what was deleted forever: it goes to Drive's trash with the
-        //     rest of the notebook (§10's second layer), never straight out of existence.
-        const uploaded = await createNotebook(a, 'Uploaded');
-        await addStroke(a, uploaded.pageId, 'p3');
+        // 3c. Older work an offline device did before the deletion. Back online, its first cycle
+        //     pulls (and sweeps purges) before it pushes (B11-fix ruling 3), so the work is still
+        //     unuploaded when the marker arrives and is saved as in 3b; none of it reaches the
+        //     purged notebook's files.
+        const older = await createNotebook(a, 'Purged');
+        await addStroke(a, older.pageId, 'p3');
         await sim.converge();
         b.online.setOnline(false);
-        await addStroke(b, uploaded.pageId, 'older');
+        await addStroke(b, older.pageId, 'older');
         await sim.advance(MINUTE);
-        await trashNotebook(a, uploaded.notebookId);
-        await purgeNotebook(sim, a, uploaded.notebookId);
+        await trashNotebook(a, older.notebookId);
+        await purgeNotebook(sim, a, older.notebookId);
         await sim.sync(0);
         const known = fileIds(sim);
         b.online.setOnline(true);
@@ -1168,16 +1170,15 @@ describe('sync invariants (ADR-0004 §17, D8)', () => {
             (file) =>
               !known.has(file.id) &&
               file.appProperties.k === 'log' &&
-              file.appProperties.doc === pageDocId(uploaded.pageId),
+              file.appProperties.doc === pageDocId(older.pageId),
           );
-        expect(lateLogs.length).toBeGreaterThan(0);
-        for (const file of lateLogs) {
-          expect(file.effectiveTrashed).toBe(true);
-        }
+        expect(lateLogs).toEqual([]);
         for (const device of [a, b]) {
-          expect((await allStrokes(device)).get('older')).toBeUndefined();
+          const strokes = await recoveredStrokes(device, older.notebookId);
+          expect(strokes.get('older')).toEqual([strokeBytes('older')]);
+          expect(strokes.get('p3')).toEqual([strokeBytes('p3')]);
         }
-        await expectPurgedEverywhere(uploaded.notebookId, uploaded.pageId);
+        await expectPurgedEverywhere(older.notebookId, older.pageId);
         expect(await convergenceProblems(sim)).toEqual([]);
       } finally {
         await sim.dispose();

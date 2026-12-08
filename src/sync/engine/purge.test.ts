@@ -538,4 +538,89 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
       }
     }, 60_000);
   });
+
+  describe('back online, the first cycle pulls before it pushes (B11-fix ruling 3)', () => {
+    /** a deletes the notebook forever while b, offline, holds a stroke it made before that. */
+    async function purgedWhileOffline(seed: number, prefix: string) {
+      const { sim } = await createSimHarness({ devices: 2, seed, prefix });
+      await sim.settle();
+      const a = sim.device(0);
+      const b = sim.device(1);
+      const { notebookId, pageId } = await createNotebook(a, 'Field Notes');
+      await addStroke(a, pageId, 'p3');
+      await sim.converge();
+      b.online.setOnline(false);
+      await addStroke(b, pageId, 'older');
+      await sim.advance(MINUTE);
+      await trashNotebook(a, notebookId);
+      await purgeNotebook(sim, a, notebookId);
+      await sim.sync(0);
+      const known = new Set(sim.drive.files(sim.account.sub).map((file) => file.id));
+      /** Log or snapshot files of the purged notebook that reached Drive after the purge. */
+      const lateFiles = () =>
+        syncFiles(sim, (props) => props.nb === notebookId).filter((file) => !known.has(file.id));
+      return { sim, b, notebookId, pageId, lateFiles };
+    }
+
+    async function expectSavedEverywhere(
+      sim: Simulator,
+      notebookId: string,
+      pageId: string,
+    ): Promise<void> {
+      for (const device of sim.devices) {
+        const copies = await editLibrary(device, (library) =>
+          library.notebooks
+            .list({ includeTrashed: true })
+            .filter((entry) => entry.recoveredFrom === notebookId),
+        );
+        expect(copies.map((entry) => entry.title)).toEqual(['Recovered Field Notes']);
+        const strokes = await allStrokes(device);
+        expect(strokes.get('older')).toEqual([strokeBytes('older')]);
+        expect(strokes.get('p3')).toEqual([strokeBytes('p3')]);
+        const local = await localDocIds(sim, device);
+        expect(local).not.toContain(notebookDocId(notebookId));
+        expect(local).not.toContain(pageDocId(pageId));
+        expect(await reconstructionProblems(sim, device)).toEqual([]);
+      }
+      expect(liveSyncFiles(sim).some((entry) => entry.file.appProperties.nb === notebookId)).toBe(
+        false,
+      );
+      expect(await convergenceProblems(sim)).toEqual([]);
+    }
+
+    it('3c by the cycle: the offline strokes end in a recovered copy, none in the purged notebook', async () => {
+      const { sim, b, notebookId, pageId, lateFiles } = await purgedWhileOffline(
+        9131,
+        'purge-pull-first-cycle',
+      );
+      try {
+        b.online.setOnline(true);
+        await sim.sync(1);
+        expect(lateFiles()).toEqual([]);
+        await sim.converge();
+        expect(lateFiles()).toEqual([]);
+        await expectSavedEverywhere(sim, notebookId, pageId);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
+
+    it('3c by pushOnHide right after the reconnect: nothing is pushed before that pull', async () => {
+      const { sim, b, notebookId, pageId, lateFiles } = await purgedWhileOffline(
+        9132,
+        'purge-pull-first-hide',
+      );
+      try {
+        b.online.setOnline(true);
+        b.visibility.setVisible(false);
+        expect(await sim.drain(b.engine().handle.pushOnHide(), 'hide push')).toBe('nothing');
+        expect(lateFiles()).toEqual([]);
+        await sim.converge();
+        expect(lateFiles()).toEqual([]);
+        await expectSavedEverywhere(sim, notebookId, pageId);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
+  });
 });
