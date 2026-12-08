@@ -622,3 +622,189 @@ I viewed every PNG: montages of all widths in both themes, the state row, and th
   - VoiceOver on the toast and on the More rows;
   - whether any iPadOS setting raises this PWA's root font size.
 - **Mutations:** I re-ran only the one for ruling 1; for rulings 3 and 5 I rely on the note (`U2.md:161-172`).
+
+## Re-check 2 (2026-12-08)
+
+**Re-check 2 verdict: PASS.** 0 blockers, 0 majors, 2 minors, 4 nits.
+
+- Reviewer: claude-opus-5-5.
+- Head: `c68444f`. Code is in `a1c21c0`, a strict-TS test fix in `0251158`, the note in `c68444f`, all on top of my re-check `877ab5c`.
+- Contract: `docs/task-specs/reviews/U2-fix2.md` (in `27fd7ec`).
+
+All nine rulings landed, and every gate and spec I ran is green. The code does what the rulings ask, which I confirmed with probes and two mutations. The two minors are about the large-text work in ruling 4:
+- the E2E's check on the preset labels measures the colour swatch, not the name, so it cannot fail;
+- at 200%, two of three default names still lose their number ("Prese…").
+
+Neither is a blocker or a major, so both go to `docs/KNOWN_ISSUES.md` with the nits. No PNG changed, and the add slot's label is unchanged.
+
+### Rulings
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 Media-path high contrast | Met | `Toolbar.module.css:605-607`, inside `@media (prefers-contrast: more)` (`:582`). It has the same specificity (0,3,0) as the dark override (`:516-528`) and comes later, so it wins. The attribute rules are kept (`:621-652`). The E2E at `u2-presets.spec.ts:539-565` removes both attributes, calls `emulateMedia({ colorScheme: 'dark', contrast: 'more' })`, and expects `rgb(245, 243, 250)` on the face and the well. See probe A. |
+| 2 Focus Mode capacity | Met | `presets.ts:142-143` returns 0 while `toolsUiStore.getSnapshot().focusMode` is on. The only caller is `ToolsOverlay.tsx:138`. `tools/store.ts` imports only React, the emitter and a type from `@/ui/toolbar` (`:5-7`), so there is no import cycle. Unit test at `presets.test.tsx:457-479`: capacity goes 4, then 0, then 4, and a radial save shows the toast "Saved as preset 2". E2E at `u2-presets.spec.ts:568-598`: one toast pill reading "Saved as preset 3". See probe B and mutation 1. |
+| 3 Rename at 375 pt (option A) | Met (nit 4) | The E2E keeps the prefs rename with the TODO(B13) comment and a corrected comment (`u2-presets.spec.ts:334`), then checks the More row. The component test at `presets.test.tsx:512-661` renders the real `ToolbarPresetsSection` and the real `MoreMenu` at `overflowFor(375)` (`:621-626`). It clicks Rename, changes the input, clicks Save (`:645-648`), and asserts the row's text and accessible name. |
+| 4 Large text | Met in code. E2E only half effective (minor 1). Residual at 200% (minor 2). | Only rows with a detail truncate (`ContextMenu.tsx:187`, `:206-208`). The lead has a floor of `calc(var(--space-6) + 6ch)` (`Overlays.module.css:259-261`) and the label has `min-width: 6ch` (`:279-284`). The trail and the detail shrink and ellipsize (`:286-292`, `:294-304`). E2E at `u2-presets.spec.ts:265-317`. The unit check at `overlays.test.tsx:840-841` works: mutation 2 fails it. Probe C at 200%: no label without a detail truncates (long ones wrap to 84 px rows), and every row is at least 44 px tall. |
+| 5 Note residues | Met | `editor.ts:216` and `U2.md:44` both cite `U2-fix.md` ruling 2. `U2.md:48` and `:63` say line 242. `:64` and `:80-84` give 56 after, 104 in all, 2.7 MB after, 2.0 MB before and a 7.0 KB `index.html`. The tree matches: 48 and 56 PNGs, `du` 2.0M and 2.7M, 7118 bytes. |
+| 6 Captions | Met | `index.html:174-183`, HTML only. md5 sums show that the look-alike captures (661 p1, p3 and p4; 776 and 1000 p3 and p4) are byte-identical to each other in both the before and the after set, so a caption that ignores the phase is right. |
+| 7 Dock helper | Met | `overflow.ts:15-20` exports `VERTICAL_DOCK_MIN_WIDTH` and `usesVerticalDock`, and `index.ts:10-11` re-exports them. They are used at `EditorChrome.tsx:220` (plus the import at `:20`; nothing else in that file changes) and at `presets.ts:144`. `ToolbarDock` (`prefs.ts:102`) and `DockPosition` (`types.ts:33`) are the same union. |
+| 8 Box check | Partly met (nit 3) | `u2-presets.spec.ts:253-263` compares the row with the box of `getByRole('menu')`. That element is the unclipped list, not the scroller. |
+| 9 Trail only with a detail | Met | `ContextMenu.tsx:213-232`. Unit test at `overlays.test.tsx:836-838`: two children, and the last one is "S". |
+
+**Unchanged items.**
+- `git diff --stat ed8c198 c68444f -- docs/design/brand/sheets/U2/` lists only `index.html`, so 0 PNGs changed.
+- The add slot's label is still "Save current pen as preset" (`editor.ts:213`).
+
+**ContextMenu stays additive.** I compared the code with `a8536a2`. A caller that sets none of the new fields gets the same DOM as before:
+- empty class names are filtered out;
+- `aria-label={undefined}` renders nothing;
+- the label span gets no class;
+- a shortcut renders as the bare span again.
+
+The only CSS change those callers get is `.menuItemLead { flex: 1 1 auto }`, which has no visible effect. Only MoreMenu passes the new fields (`MoreMenu.tsx:84-92`, with the swatch only when `presetKind` is `'filled'`, and `fillWidth` at `:233`). All six ContextMenu specs I ran pass (see Commands).
+
+### Probes (findings 1, 2 and 4 of the re-check)
+
+The probes are in `/tmp/nen-u2r/probes/r2.spec.ts`, with a copy in `.shots/U2r/r2/`. I ran them on chromium-landscape with 1 worker: 3 passed (21.8 s).
+
+**A, high contrast (1366×820, two presets).** Border of the idle faces in each mode:
+- Media dark plus more contrast, no attributes: 2 px `rgb(245, 243, 250)`. The well is the same colour, dashed. This was the re-check's minor 1; it is fixed.
+- `data-theme=dark` plus media more contrast: the same.
+- Media light plus more contrast: 2 px `rgb(25, 24, 32)`.
+- Attribute `data-contrast=more`: 2 px `rgb(245, 243, 250)`.
+- Dark without high contrast: 1 px `rgb(75, 69, 97)`, unchanged.
+- Preset 1 selected, under high contrast: 3 px accent `rgb(188, 165, 242)`, while preset 2 keeps the high-contrast ring.
+- Duplicate highlight, under high contrast: the face keeps the 2 px high-contrast ring, plus its fill and halo, instead of the accent ring.
+  - This happens because `.presetSlot .presetFace` (`:601-603`, media form) and `:639-641` (attribute form) restate the border after `.presetSlotHighlight .presetFace` (`:479-484`).
+  - The two paths agree, it was the same before this round, and the highlight is still visible. I do not count it as a finding.
+
+Files: `A-contrast.json`, `A1-media-dark-more.png` (bright rings next to a bright dashed well), `A3-media-light-more.png`, `A6-media-dark-more-selected.png`.
+
+**B, Focus Mode (1366×820, one preset).** I turned on `view.focusToggle`, then ran `preset.saveCurrent` from the radial twice.
+- While Focus Mode is on, the bar shows 0 slots.
+- The first save shows exactly one toast, "Saved as preset 2". The second shows exactly one toast, "Already saved as preset 2", and the preset count stays at 2.
+- No slot gets a feedback attribute.
+- After leaving Focus Mode, the bar shows 2 filled slots and the add slot.
+- File: `B-focus.json`.
+
+**C, large text (375×812, three presets, coarse pointer).** Figures are clientWidth/scrollWidth in px.
+
+| Root font size | Rows without a detail | Preset labels | Detail |
+|---|---|---|---|
+| 100% | None truncated | 60/60 each | Whole |
+| 150% | None truncated; two rows wrap to 63 px | 90/90 each | Ellipsized, for example "Fountain · …" |
+| 200% | None truncated; three rows wrap to 84 px | Preset 1 114/114, Preset 2 114/118, Preset 3 114/119 | Ellipsized |
+
+Every row is at least 44 px tall. The re-check's 0 px name is gone. The residual at 200% is minor 2; `C-375-200.png` shows "Preset 1 Fount…" and "Prese… Highli…".
+
+Two more checks, both for the E2E:
+- **Ruling 4 E2E.** With the label forced to 0 px at 200% (`collapsedLabel200` in `C-375.json`), the real label is 0 px. The element the E2E measures is still 12 px wide, because it is the swatch (minor 1).
+- **Nit 8.** The scroller is `.menu.menuFillWidth`, 226 px tall, from 541 to 767. The `role="menu"` list runs from 426 to 1146.
+  - After `scrollIntoViewIfNeeded`, the add row (713 to 757) is inside both.
+  - With the card scrolled back to the top, the row (835 to 879) is clipped by the scroller but still inside the list box (nit 3).
+
+Files: `C-375.json` and `C-375-{100,150,200}.png`.
+
+### Mutations, re-run by me
+
+1. **Ruling 2.** I deleted the Focus Mode guard at `presets.ts:143` and ran `presets.test.tsx`.
+   - Result: **1 failed, 5 passed**. The failure is at `presets.test.tsx:464`: "expected 4 to be +0".
+   - Log: `mut-r2.log`.
+2. **Ruling 4.** I put back the old condition at `ContextMenu.tsx:207` (`item.detail !== undefined || (inline && fillWidth)`).
+   - `overlays.test.tsx`: **1 failed**, at `:841`. So the unit check works; I had suspected it might not.
+   - After `npm run build:e2e`, E2E `u2-presets.spec.ts:197` on chromium-landscape: **1 failed** at `:307` ("Expected: <= 232, Received: 405").
+   - This mutation exercises only the half for rows without a detail. The half for preset rows cannot fail (probe C).
+   - Logs: `mut-r4-vitest.log`, `mut-r4-e2e.log`.
+
+Each time I restored the file with `git checkout --`. After mutation 2 I rebuilt `dist-e2e` and re-ran `:197`: **1 passed (14.8 s)** (`restore-r4-e2e.log`). `git status --short` is empty afterwards.
+
+### Commands
+
+Every shell ran `. scripts/env.sh` first, with `E2E_PORT=5908` and `E2E_WORKERS=2`. Logs are in `/tmp/nen-u2r/r2/`, copied to `.shots/U2r/r2/`.
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | PASS, 4 projects, 30 s |
+| `npm run lint` (`--max-warnings 0`) | PASS, 80 s |
+| Vitest `--maxWorkers=2` on `src/app/editor src/ui/toolbar src/ui/overlays src/ui/strings scripts/catalogue-guards.test.ts` | PASS, 22 files, 224 tests, 21.6 s |
+| `npm run build` and `check:bundle` | PASS. Initial JS 188.3 KB gz against 188.0 at `a8536a2`, so +0.3 within the +0.5 limit. Editor chunk 117.0 KB, precache 5.28 MB. |
+| `npm run build:e2e` | PASS |
+| `u2-presets`, chromium-landscape | 4 passed (28.2 s) |
+| `u2-presets`, webkit-portrait, `nice -n 10` | 4 passed (53.3 s) |
+| `b3-toolbar`, chromium-landscape | 7 passed (39.5 s) |
+| `b3-toolbar`, webkit-portrait, `nice -n 10` | 7 passed (1.5 m) |
+| `b3s-anatomy`, chromium-landscape | 3 passed (41.3 s) |
+| `b3s-selection-fix`, chromium-landscape | 21 passed (1.1 m) |
+| `b3s-selection`, chromium-landscape | 5 passed (20.4 s) |
+| `b3-tools`, chromium-landscape | 5 passed (24.6 s) |
+| Probes A, B and C, chromium-landscape, `--workers=1` | 3 passed (21.8 s) |
+| Mutations 1 and 2, restore, rebuild and re-run | As above |
+
+The builder ran library-core (18), library-layout (3), u1-a11y-and-shell (13) and b9b-smart-views (2) and reported them green (`U2.md:239-243`). I did not re-run those four.
+
+### Findings
+
+1. **Minor: the ruling 4 E2E's check on preset labels measures the swatch.** `e2e/u2-presets.spec.ts:290-291` and `:304-305`.
+   - **What is wrong:**
+     - `lead.querySelector('span:last-child')` returns the first span that is the last child of its parent. In a preset row that is `.menuItemSwatch`: the last child of `.menuItemIconWrap`, which comes before the label (`ContextMenu.tsx:192-200`).
+     - So "every preset label wider than 0" measures a 12 px bar, and a name squeezed to 0 px still passes.
+     - Only the half for rows without a detail (`:307`) checks anything. That is also the only place the builder's mutation failed, although `U2.md:221` says "preset label collapsed".
+   - **Evidence:** in probe C, the E2E's pick on all three preset rows is `_menuItemSwatch_*`, 12 px, `isLabel: false`, at 100%, 150% and 200%. With the label forced to 0 px, the pick is still 12 px (`collapsedLabel200`).
+   - **Suggested fix:** measure the label itself, with `lead.lastElementChild` or `[class*="menuItemLabelTruncate"]`. For the default names, also assert `scrollWidth <= clientWidth + 1` (see minor 2).
+
+2. **Minor (what is left of the re-check's minor 4): at 200%, two default names lose their number.** `src/ui/overlays/Overlays.module.css:259-261`, `:279-284`, `:286-292`.
+   - **What is wrong:**
+     - The lead and the trail both shrink, so the lead drops to its floor of `calc(var(--space-6) + 6ch)`.
+     - That floor leaves the label 114 px. "Preset 2" needs 118 px and "Preset 3" needs 119 px (about 6.2ch), so both show as "Prese…".
+     - The detail is also ellipsized ("Highli…"), so only the icon and the swatch tell those two rows apart. "Preset 1" (112 px) fits.
+     - At 150% every name fits, and only the detail gives way, as intended.
+   - **Evidence:** probe C, the table above, and `C-375-200.png`.
+   - **Why only minor:**
+     - Ruling 4 asked for a floor of "about 6ch", so this is inside the contract.
+     - The accessible names are whole.
+     - It is still unverified whether iPadOS can raise this PWA's root font size.
+   - **Suggested fix:**
+     - Let the detail give way before the name. For example, give `.menuItemLeadWithDetail` `flex-shrink: 0` with a cap such as `max-width: 70%`, or raise the floor to about 7ch.
+     - Then assert in the E2E that the default names do not truncate at 200%.
+
+3. **Nit: the Nit 8 box check cannot fail.** `e2e/u2-presets.spec.ts:253-263`.
+   - **What is wrong:**
+     - `getByRole('menu', { name: 'More options' })` is `.menuList` (`ContextMenu.tsx:141-148`), the full list, 720 px tall.
+     - The element that scrolls is its parent, `.menu.menuFillWidth` (`ContextMenu.tsx:131-137`, `Overlays.module.css:143-146`).
+     - A row is always inside its own list, so the check passes even when the row is clipped. `U2.md:209` calls the `role="menu"` element the scroller.
+   - **Evidence:** probe C, Nit 8 above.
+   - **Suggested fix:** use `await expect(moreAdd).toBeInViewport({ ratio: 1 })`, or take the box of the scrolling parent (`getByRole('menu', ...).locator('..')`).
+
+4. **Nit: the component rename sets the value instead of typing.** `src/app/editor/tools/presets.test.tsx:647`.
+   - **What is wrong:** it uses `fireEvent.change`, but the ruling and `U2.md:204` say typing.
+   - **Why it matters little:** the test still drives the real Rename, input and Save path, and `@testing-library/user-event` 14.6.14 is already installed.
+   - **Suggested fix:** `await userEvent.clear(input)` and `await userEvent.type(input, 'Compact Ink')`.
+
+5. **Nit: two different tests for "has a detail".** `ContextMenu.tsx:187` and `:207` test `item.detail !== undefined`, but `:213` tests whether it is truthy.
+   - **What is wrong:** a caller that passes `detail: ''` gets the floor and a truncating label but no trail.
+   - **Impact today:** none. MoreMenu always passes a non-empty detail.
+   - **Suggested fix:** use one test in all three places.
+
+6. **Nit (process, closed by my runs): the builder's list of ContextMenu specs is incomplete.**
+   - **What is wrong:** `U2.md:239-243` omits b3s-anatomy, b3s-selection-fix, b3s-selection and b3-tools, which also open a ContextMenu.
+   - **Status:** I ran all four on chromium-landscape and all pass (see Commands). Nothing is left to do.
+
+### Follow-ups for `docs/KNOWN_ISSUES.md`
+
+1. Minor 1: in the ruling 4 E2E, measure the real label, not the swatch.
+2. Minor 2: at 200% and 375 pt, keep "Preset N" whole in More by letting the detail give way first, and assert it.
+3. Nit 3: replace the box check with `toBeInViewport({ ratio: 1 })` or the scroller's box.
+4. Nits 4 and 5: type with `userEvent` in the rename test, and use one "has a detail" test in ContextMenu.
+5. Carried from the re-check (product, not U2's): a preset that lives in More cannot be renamed or updated from where the student sees it.
+6. Carried, B13: once the `#/settings` routes are registered, do the 375 pt rename through Settings and drop the TODO at `u2-presets.spec.ts:334`.
+7. Carried, owner: the add slot's label for a highlighter variant is still the coordinator's question to the owner. I asked for no change.
+
+### Unverified
+
+- **Real iPad:**
+  - Increase Contrast reaching `prefers-contrast: more` in the installed PWA's WebKit;
+  - VoiceOver on the toast and on the More rows;
+  - whether any iPadOS setting raises this PWA's root font size.
+- **WebKit:**
+  - The probes ran on chromium only. The u2-presets E2E, including the `emulateMedia` and 200% checks, passes on webkit-portrait.
+  - The detail text is drawn by `::after` (`Overlays.module.css:306-308`). Whether its ellipsis renders in WebKit is (unverified).
