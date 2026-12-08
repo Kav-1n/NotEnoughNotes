@@ -42,6 +42,13 @@ export {
   RETRY_MAX_BACKOFF_MS,
   VERSION_CHANGE_FLUSH_TIMEOUT_MS,
 } from './localStore';
+export {
+  opDocIds,
+  pendingOpStats,
+  readDocOps,
+  type PendingOpStat,
+  type ReadDocOpsOptions,
+} from './opsQuery';
 export { getPersistence, requestPersistence, type RequestPersistenceOptions } from './persistence';
 export type {
   CopyNotebookOptions,
