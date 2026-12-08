@@ -29,6 +29,7 @@ import {
   createStrokeFilterRegistry,
   createToolRegistry,
 } from '../registries';
+import { SCRATCH_SIDE_PX } from '../render/highlighterScratch';
 import { installSelection } from '../selection';
 import { installTools } from '../tools';
 import type {
@@ -44,7 +45,7 @@ import type {
   Unsubscribe,
 } from '../types';
 import { createDefaultToolSettings, DEFAULT_TOOL_ID, emptySelection } from './defaults';
-import { createEngine, engineRuntime } from './engine';
+import { createEngine, engineRuntime, type EngineHost } from './engine';
 
 // Stand-ins for the B3, B3s and B12 installs. Like B1b's stubs they install nothing, so the core tests never run a
 // tool, selection or gesture implementation (their owners may not edit this file); a test replaces one with
@@ -225,8 +226,9 @@ async function setup(options: SetupOptions = {}) {
   };
   let nextFrame = 0;
   const engineFrames = new Map<number, () => void>();
-  const make = () =>
+  const make = (extra: Pick<EngineHost, 'createCanvas'> = {}) =>
     createEngine(deps, {
+      ...extra,
       frames: {
         request(cb) {
           const id = ++nextFrame;
@@ -357,6 +359,32 @@ describe('engine integration', () => {
     expect(s.docs.refCount(s.id)).toBe(0);
     expect(s.docs.refCount(pageDocId(s.page.id))).toBe(0);
     expect(s.deps.container.childElementCount).toBe(0);
+  });
+
+  it('destroy frees the highlighter scratch and every pooled canvas (ruling 12)', async () => {
+    const s = await setup();
+    const made: HTMLCanvasElement[] = [];
+    const engine = s.make({
+      createCanvas: () => {
+        const canvas = document.createElement('canvas');
+        made.push(canvas);
+        return canvas;
+      },
+    });
+    // A highlighter stroke makes the tile renderer allocate its 512 × 512 scratch canvas.
+    const doc = await s.docs.open(pageDocId(s.page.id));
+    pageOf(doc, s.kit.model).setStroke(
+      'marked',
+      encodeStroke(makeStroke({ x: [10, 90], y: [60, 60], tool: TOOL.highlighter })),
+    );
+    s.docs.release(pageDocId(s.page.id));
+    await s.mount(engine);
+    s.frames.flushAll();
+    expect(made.some((c) => c.width === SCRATCH_SIDE_PX && c.height === SCRATCH_SIDE_PX)).toBe(
+      true,
+    );
+    await engine.destroy();
+    expect(made.filter((c) => c.width !== 0 || c.height !== 0)).toEqual([]);
   });
 
   it('commits one stroke, undoes and redoes it, and refuses a read-only edit', async () => {

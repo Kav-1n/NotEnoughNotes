@@ -1211,6 +1211,9 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     exclusions.clear();
     const closingDocs = pageDocs.destroy();
     tiles.destroy();
+    // The highlighter scratch (512 × 512) and the pool's released canvases go with the engine (ruling 12).
+    renderer.destroy();
+    pool.destroy();
     for (const instance of backgroundByKind.values()) instance.destroy();
     backgroundByKind.clear();
     engineHistory.destroy();
