@@ -32,8 +32,9 @@ export interface DriveVersionsReader {
   /** The notebook's readable manifests, newest first. */
   list(notebookId: string, signal?: AbortSignal): Promise<DriveVersionEntry[]>;
   /**
-   * The verified doc states (`nb:<id>` and `pg:<id>`, Yjs V2) a manifest names. A page whose snapshot is gone is
-   * left out (the copy shows it blank); a missing notebook snapshot is `missing`, a bad one `corrupt`.
+   * The verified doc states (`nb:<id>` and `pg:<id>`, Yjs V2) a manifest names. Any listed snapshot that is gone
+   * (404) is `missing` and a bad one `corrupt`, so the restore writes nothing. A page the manifest does not list was
+   * never written; the copy shows it blank.
    */
   loadStates(
     manifest: DriveVersionManifest,
@@ -137,10 +138,8 @@ export function createDriveVersionsReaderFor(drive: ReaderDrive): DriveVersionsR
           if (!(error instanceof NotFoundError)) {
             throw error;
           }
-          if (docId === nbId) {
-            throw new VersionRestoreError('missing', docId);
-          }
-          continue;
+          // A listed snapshot is a doc the version holds: losing it would blank that doc in the copy.
+          throw new VersionRestoreError('missing', docId);
         }
         if ((await sha256Hex(bytes)) !== ref.sha256) {
           throw new VersionRestoreError('corrupt', docId);

@@ -2,6 +2,7 @@ import type * as Y from 'yjs';
 import type { Scheduler } from '@/lib/scheduler';
 import {
   isHlc,
+  isPurgeValid,
   type LibraryAccessor,
   libraryOf,
   LOCAL_ORIGIN,
@@ -19,6 +20,7 @@ import {
   LocalVersionCorruptError,
   readVerifiedLocalVersionDocs,
   ScratchDocError,
+  withLocalVersionRead,
 } from '@/storage/versions';
 
 /**
@@ -209,6 +211,25 @@ function liveFolder(lib: LibraryAccessor, folderId: string | null): string | nul
   return folderId;
 }
 
+/**
+ * A validly purged notebook keeps no versions (V4): restoring one is `notFound` (detail: the notebook id), checked
+ * before anything is read or written and again just before the copy is written.
+ */
+function assertNotPurged(lib: LibraryAccessor, notebookId: string): void {
+  if (isPurgeValid(lib.notebooks.get(notebookId))) {
+    throw new VersionRestoreError('notFound', notebookId);
+  }
+}
+
+async function checkNotPurged(deps: VersionRestoreDeps, notebookId: string): Promise<void> {
+  const libDoc = await deps.docStore.open('lib');
+  try {
+    assertNotPurged(libraryOf(libDoc, deps.model), notebookId);
+  } finally {
+    deps.docStore.release('lib');
+  }
+}
+
 async function placement(
   deps: VersionRestoreDeps,
   version: RestoredVersionInfo,
@@ -216,6 +237,7 @@ async function placement(
   const libDoc = await deps.docStore.open('lib');
   try {
     const lib = libraryOf(libDoc, deps.model);
+    assertNotPurged(lib, version.notebookId);
     const original = lib.notebooks.get(version.notebookId);
     const title = version.title.trim() !== '' ? version.title : (original?.title ?? '');
     return {
@@ -260,19 +282,22 @@ export async function restoreLocalVersion(
   versionId: string,
   signal?: AbortSignal,
 ): Promise<VersionRestoreResult> {
-  const row = await getLocalVersion(deps.store, notebookId, versionId);
-  if (row === null) {
-    throw new VersionRestoreError('notFound', versionId);
-  }
-  let states: Map<string, Uint8Array>;
-  try {
-    states = await readVerifiedLocalVersionDocs(row);
-  } catch (error) {
-    if (error instanceof LocalVersionCorruptError) {
-      throw new VersionRestoreError('corrupt', error.docId);
+  await checkNotPurged(deps, notebookId);
+  // The read guard keeps a purge from deleting the row while its bytes are read (fix round 1).
+  const { row, states } = await withLocalVersionRead(deps.store, notebookId, async () => {
+    const found = await getLocalVersion(deps.store, notebookId, versionId);
+    if (found === null) {
+      throw new VersionRestoreError('notFound', versionId);
     }
-    throw error;
-  }
+    try {
+      return { row: found, states: await readVerifiedLocalVersionDocs(found) };
+    } catch (error) {
+      if (error instanceof LocalVersionCorruptError) {
+        throw new VersionRestoreError('corrupt', error.docId);
+      }
+      throw error;
+    }
+  });
   signal?.throwIfAborted();
   const decoded = decodeVersionDocs(notebookId, states, deps.model, { requireAllPages: true });
   try {
@@ -289,13 +314,15 @@ export async function restoreLocalVersion(
 
 /**
  * Restores a Drive version as a new notebook: its snapshots are downloaded and verified, missing blobs fetched, and
- * nothing is written unless all of that succeeded. A page whose snapshot is gone shows blank in the copy.
+ * nothing is written unless all of that succeeded. A listed snapshot that is gone aborts (`missing`); a page the
+ * manifest does not list was never written and shows blank in the copy.
  */
 export async function restoreDriveVersion(
   deps: VersionRestoreDeps,
   source: DriveVersionSource,
   signal?: AbortSignal,
 ): Promise<VersionRestoreResult> {
+  await checkNotPurged(deps, source.notebookId);
   const states = await source.loadStates(signal);
   signal?.throwIfAborted();
   const decoded = decodeVersionDocs(source.notebookId, states, deps.model, {

@@ -258,22 +258,34 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
   // to record lightweight watermarks without holding doc states or op values in memory (Ruling 4).
   const watermarks = new Map<string, StoredDocWatermark>();
   const versionsScan = await store.tx(['docs', 'ops', 'versions'], 'readonly', async (tx) => {
-    // B11v (V2): the blobs of every valid version row join the referenced set; a malformed row
-    // blocks deletion. Values are read one row at a time (a row's `docs` stays an out-of-line `Blob`).
-    const versionHashes = new Set<string>();
+    // B11v (V2): the blobs of every valid version row join the referenced set, recorded per notebook so the rows of
+    // a validly purged notebook drop out after the `lib` scan (fix round 1); a malformed row blocks deletion unless
+    // its notebook is validly purged. Values are read one row at a time (a row's `docs` stays an out-of-line `Blob`).
+    const versionHashesByNotebook = new Map<string, Set<string>>();
     const versionKeys = new Set<string>();
-    let malformedVersion = false;
+    const malformedNotebooks = new Set<string>();
+    let malformedUnkeyed = false;
     let versionCursor = await tx.objectStore('versions').openCursor();
     while (versionCursor !== null) {
-      const row = readLocalVersionAt(versionCursor.key, versionCursor.value);
+      const key: unknown = versionCursor.key;
+      const row = readLocalVersionAt(key, versionCursor.value);
       if (row === null) {
-        malformedVersion = true;
+        if (isLocalVersionKey(key)) {
+          malformedNotebooks.add(key[0]);
+        } else {
+          malformedUnkeyed = true;
+        }
       } else {
+        let hashes = versionHashesByNotebook.get(row.notebookId);
+        if (hashes === undefined) {
+          hashes = new Set<string>();
+          versionHashesByNotebook.set(row.notebookId, hashes);
+        }
         for (const hash of row.blobs) {
-          versionHashes.add(hash);
+          hashes.add(hash);
         }
       }
-      versionKeys.add(JSON.stringify(versionCursor.key));
+      versionKeys.add(JSON.stringify(key));
       versionCursor = await versionCursor.continue();
     }
 
@@ -312,7 +324,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
       });
     }
 
-    return { versionHashes, versionKeys, malformedVersion };
+    return { versionHashesByNotebook, versionKeys, malformedNotebooks, malformedUnkeyed };
   });
 
   const allStoredDocIds = new Set<string>(watermarks.keys());
@@ -326,7 +338,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     isReadOnly: (id) => docs.isReadOnly(id),
   };
 
-  let deletionBlocked = versionsScan.malformedVersion;
+  let deletionBlocked = versionsScan.malformedUnkeyed;
   const validlyPurgedNotebooks = new Set<string>();
 
   if (allStoredDocIds.has('lib')) {
@@ -352,6 +364,23 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
           libScratch.doc.destroy();
         }
       }
+    }
+  }
+
+  // B11v fix round 1: the rows of a validly purged notebook (left behind by a purge from before the fix, or by one
+  // whose row delete failed) reference nothing and their malformed rows block nothing; the boot prune deletes them.
+  // Without a readable `lib` no notebook counts as purged, so every row keeps its blobs.
+  const versionHashes = new Set<string>();
+  for (const [notebookId, hashes] of versionsScan.versionHashesByNotebook) {
+    if (!validlyPurgedNotebooks.has(notebookId)) {
+      for (const hash of hashes) {
+        versionHashes.add(hash);
+      }
+    }
+  }
+  for (const notebookId of versionsScan.malformedNotebooks) {
+    if (!validlyPurgedNotebooks.has(notebookId)) {
+      deletionBlocked = true;
     }
   }
 
@@ -712,7 +741,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
       globalReferencedHashes.has(hash) ||
       protectedByOpenNotebook.has(hash) ||
       pinnedHashes.has(hash) ||
-      versionsScan.versionHashes.has(hash)
+      versionHashes.has(hash)
     ) {
       continue;
     }

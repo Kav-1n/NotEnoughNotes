@@ -374,7 +374,99 @@ export async function listLocalVersionNotebooks(store: LocalStore): Promise<stri
   return [...new Set(keys.map((key) => key[0]))];
 }
 
-/** Deletes the given rows (`durability: 'strict'`); a missing key is a no-op. */
+/**
+ * In-process read guard (B11v fix round 1): a restore holds a read on its notebook from `getLocalVersion` until
+ * `readVerifiedLocalVersionDocs` has every byte, and a delete of that notebook's rows waits for those reads, so a row
+ * never vanishes mid-read (an IndexedDB `Blob` can fail to read once its row is gone). A waiting delete holds back new
+ * reads, so a stream of restores cannot starve a purge. Reads never wait while they hold the guard: no deadlock.
+ */
+interface VersionGuard {
+  readers: number;
+  deletes: number;
+  readonly waiters: (() => void)[];
+}
+
+const versionGuards = new WeakMap<LocalStore, Map<string, VersionGuard>>();
+
+function guardOf(store: LocalStore, notebookId: string): VersionGuard {
+  let guards = versionGuards.get(store);
+  if (guards === undefined) {
+    guards = new Map();
+    versionGuards.set(store, guards);
+  }
+  let guard = guards.get(notebookId);
+  if (guard === undefined) {
+    guard = { readers: 0, deletes: 0, waiters: [] };
+    guards.set(notebookId, guard);
+  }
+  return guard;
+}
+
+function waitForGuard(guard: VersionGuard): Promise<void> {
+  return new Promise((resolve) => {
+    guard.waiters.push(resolve);
+  });
+}
+
+function releaseGuard(store: LocalStore, notebookId: string, guard: VersionGuard): void {
+  for (const wake of guard.waiters.splice(0)) {
+    wake();
+  }
+  const guards = versionGuards.get(store);
+  if (guard.readers === 0 && guard.deletes === 0 && guards?.get(notebookId) === guard) {
+    guards.delete(notebookId);
+  }
+}
+
+/** Runs `read` while no delete of the notebook's rows runs; deletes that start meanwhile wait for it. */
+export async function withLocalVersionRead<T>(
+  store: LocalStore,
+  notebookId: string,
+  read: () => Promise<T>,
+): Promise<T> {
+  let guard = guardOf(store, notebookId);
+  while (guard.deletes > 0) {
+    await waitForGuard(guard);
+    guard = guardOf(store, notebookId);
+  }
+  guard.readers += 1;
+  try {
+    return await read();
+  } finally {
+    guard.readers -= 1;
+    releaseGuard(store, notebookId, guard);
+  }
+}
+
+async function withLocalVersionDelete(
+  store: LocalStore,
+  notebookIds: readonly string[],
+  run: () => Promise<void>,
+): Promise<void> {
+  const held = [...new Set(notebookIds)].map((notebookId) => {
+    const guard = guardOf(store, notebookId);
+    guard.deletes += 1;
+    return { notebookId, guard };
+  });
+  try {
+    for (const { guard } of held) {
+      while (guard.readers > 0) {
+        await waitForGuard(guard);
+      }
+    }
+    await run();
+  } finally {
+    for (const { notebookId, guard } of held) {
+      guard.deletes -= 1;
+      releaseGuard(store, notebookId, guard);
+    }
+  }
+}
+
+/**
+ * Deletes the given rows (`durability: 'strict'`); a missing key is a no-op. Waits for in-flight reads of their
+ * notebooks (`withLocalVersionRead`).
+ */
 export async function deleteLocalVersions(
   store: LocalStore,
   keys: readonly LocalVersionKey[],
@@ -382,28 +474,38 @@ export async function deleteLocalVersions(
   if (keys.length === 0) {
     return;
   }
-  await store.tx(
-    ['versions'],
-    'readwrite',
-    async (tx) => {
-      const versions = tx.objectStore('versions');
-      for (const [notebookId, versionId] of keys) {
-        await versions.delete([notebookId, versionId]);
-      }
-    },
-    { durability: 'strict' },
+  await withLocalVersionDelete(
+    store,
+    keys.map(([notebookId]) => notebookId),
+    () =>
+      store.tx(
+        ['versions'],
+        'readwrite',
+        async (tx) => {
+          const versions = tx.objectStore('versions');
+          for (const [notebookId, versionId] of keys) {
+            await versions.delete([notebookId, versionId]);
+          }
+        },
+        { durability: 'strict' },
+      ),
   );
 }
 
-/** Deletes every row of one notebook, malformed ones included (a validly purged notebook, V4). */
+/**
+ * Deletes every row of one notebook, malformed ones included (a validly purged notebook, V4). Waits for in-flight
+ * reads of the notebook (`withLocalVersionRead`).
+ */
 export async function deleteNotebookVersions(store: LocalStore, notebookId: string): Promise<void> {
-  await store.tx(
-    ['versions'],
-    'readwrite',
-    async (tx) => {
-      await tx.objectStore('versions').delete(notebookRange(notebookId));
-    },
-    { durability: 'strict' },
+  await withLocalVersionDelete(store, [notebookId], () =>
+    store.tx(
+      ['versions'],
+      'readwrite',
+      async (tx) => {
+        await tx.objectStore('versions').delete(notebookRange(notebookId));
+      },
+      { durability: 'strict' },
+    ),
   );
 }
 

@@ -32,6 +32,7 @@ import {
   type PurgeRecoveryMetaEntry,
   type PurgeRecoveryMetaMap,
 } from './types';
+import { deleteNotebookVersions } from './versions';
 
 /**
  * Local purge, remote-purge reconciliation sweep, and deep copy with new IDs
@@ -631,6 +632,9 @@ async function purgeLocalInternal(
       { durability: 'strict' },
     );
 
+    // B11v fix round 1: a purged notebook keeps no local versions (V4). After the commit, so the purge never fails
+    // on it; a delete that fails is retried by the boot prune, and blob GC ignores a purged notebook's rows meanwhile.
+    await deleteNotebookVersions(store, target.notebookId).catch(() => undefined);
     scheduleBackgroundBlobGc(deps);
     return;
   }
