@@ -347,6 +347,7 @@ export function SearchResults({
     <div className={styles.root}>
       <div className={styles.filters}>
         <SegmentedControl<SearchFilter>
+          className={styles.segments ?? ''}
           label={t('search.filterLabel')}
           value={filter}
           onChange={setFilter}

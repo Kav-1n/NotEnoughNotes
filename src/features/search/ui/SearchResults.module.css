@@ -20,6 +20,19 @@
   flex: 0 0 auto;
 }
 
+/* The filter segments are equal where they fit (components §3.1) and never narrower than their labels. U1's
+   SegmentedControl gives each segment an equal share of the track, which squeezes the longer labels at every width
+   and overlaps them at 320 pt (U1 follow-up). Here each column is at least its label's width and the spare room is
+   shared out evenly; when even the labels' own widths don't fit, the strip above scrolls sideways and the page never
+   does. Two classes, so the order of the CSS modules doesn't matter. */
+.filters .segments {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(max-content, 1fr);
+  flex: 0 1 auto;
+  max-width: none;
+}
+
 .indexing {
   display: inline-flex;
   align-items: center;
