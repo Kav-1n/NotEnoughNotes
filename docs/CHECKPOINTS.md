@@ -297,3 +297,46 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
 - **Next:** Stage B2 re-check and merge; B3, B1p and B11 merges after their reviews; B14p after B3 and Stage B; B5
   (ticket 72 running) and B4 (ticket 73) reviews. Feature-complete ≈ 2026-12-09 evening, tested PWA ≈ 2026-12-10
   midday (± 1 day each); the five later picks add about 25–33 h.
+
+## CP-9 — 2026-12-08 (B9b merged; B11 fix round; owner rules for UI design models and icons; no new importers)
+
+- **B9b merged** (`4c23e46`; Smart Views, the LIB-5 P1 half): final round `ba53b95` by gemini-4-hydrogen. Nit 2:
+  `useLongPress` clears its click suppression on the tick after `pointerup` or `pointercancel`; nit 3: a jsdom
+  long-press test on a real sidebar row; nit 1: the `// region B9b` line in `src/model/history.ts` that adds
+  `lib.smartViews` to the library undo scope is accepted as a named exception to B9b's paths. Combined full CI
+  ticket 74 on `1ec33a7`: stages 1–6 pass (717 node and 149 jsdom tests), E2E 285/286 (the one failure is WebKit
+  `editor-core:7`, Stage B's unload data loss), stages 8–9 pass. The merge's non-docs tree equals `1ec33a7`, so no
+  CI ran on the merge. Long-press on a real iPad is unverified (Q1).
+- **B11 review** (gemini-4-carbon, `aabecb3` on `Kav-1n/b11-drive-sync`): FIX NEEDED, 2 blockers, 3 major, 5 minor,
+  3 nits. Blockers: a device that holds no copy clears a void purge marker, so a restored notebook is lost when
+  Drive's trash expires; two offline devices' recovery copies collide in `reconcilePurges` and the second device's
+  strokes are deleted (SYNC-2 seed 99991). Majors: *Use a new folder* adopts blobs inside the trashed old root; the
+  *Moved to Trash elsewhere* check misses page edits and fires on valid purges; remote blob GC never runs. Rulings
+  `reviews/B11-fix.md` (`5eab0ed`, 15): void markers are never cleared and each device acts once per marker;
+  recovery dedupe is device-local (a duplicate copy is accepted); the first cycle after start or reconnect pulls
+  before it pushes; blob dedupe stays inside the active root; remote blob GC is conservative and only trashes; ops
+  queries without `ops.getAll()`. Fixer claude-opus-5-5, re-check gemini-4-carbon; ADR-0004 §6, §9 and §10 are
+  amended at merge. B11w keeps building on B11's unchanged `SyncHandle`; its SP1a run also records whether Drive's
+  `Date` header is readable from the browser (B11 proposal 6).
+- **B5** ticket 72 failed stage 7: 13 WebKit tests could not tap *Text box* in the More menu because the canvas
+  layer took the tap, the bug B3 fixes (B3 ruling 14). B5's E2E helper picks the item by keyboard until B3 lands;
+  whichever of B3 and B5 merges second restores the pointer tap. Also seen: the Chromium `shell:29` axe contrast
+  check caught mid theme switch (known load flake) and ENOENT on trace files after another run cleared
+  `test-results/`. Re-queued.
+- **B4** ticket 73 failed stage 6: initial JS 212 KB gzip over the 200 KB budget; the ink layer now loads lazily
+  (`f0a1869`); ticket 75 running.
+- **Owner (Kavin) rules, 2026-12-08:**
+  - UI design work (directions, themes and tokens, icons and glyphs, screen restyles, UI reviews) uses Antigravity
+    gemini-4-neon and claude-opus-5-5 together, one authoring and the other reviewing (default: Neon authors, Opus
+    reviews). Running tasks keep their models; the rule applies to the next UI tasks and to reviews not yet
+    started. Changed: B14p and V1 (Neon builds, Opus reviews), B13 and Q2 (Opus reviews), D4a–D4d, U2 and G1 (Neon
+    authors, Opus reviews), B5 and B11w (Neon reviews) (`MODEL_ROUTING.md`, `TASKS.md`).
+  - Icons: any icon or glyph we draw matches the grid, stroke weight, line caps and corner radius of the Lucide
+    icons beside it, has no stray nodes or wobbly paths and reads at real size in light and dark. The reviewer
+    checks it side by side at 1x and 2x, and Kavin gets a real-size sheet before it merges (`iconography.md` §0).
+    G1 redraws the eight U1 glyphs to this rule. U2 replaces the row of identical empty `+` preset slots with one
+    *Save current pen as preset* well (`components.md` §1.3 amended).
+  - Importers: none beyond PDF (B7) and images (IMG-1); page management as planned, with no page rotation and no
+    Help-hint task.
+- **Next:** Stage B2 re-check and merge; B3 re-check, then U2; B11 and B1p fix rounds; B5 and B4 reviews after
+  their CIs; G1; B14p after B3 and Stage B.
