@@ -273,7 +273,7 @@ describe('D5: a blob is never deleted while a live doc, trash entry, version or 
     history.destroy(); // Releases `pg:p1` pin!
     expect(docStore.isOpen(pgId)).toBe(false);
 
-    // 3. Non-empty `versions` store blocks ALL blob deletions!
+    // 3. A malformed `versions` row blocks ALL blob deletions (B11v V2; valid rows only pin their blobs).
     await store.tx(['versions'], 'readwrite', async (tx) => {
       await tx.objectStore('versions').put({ snap: true }, ['nb-1', 'v1']);
     });

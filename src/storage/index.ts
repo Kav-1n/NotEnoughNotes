@@ -106,3 +106,36 @@ export {
   type TxOptions,
   UnknownDocKindError,
 } from './types';
+// B11v: local version rows (V3).
+export {
+  compareVersionsNewestFirst,
+  deleteLocalVersions,
+  deleteNotebookVersions,
+  getLocalVersion,
+  InvalidLocalVersionError,
+  isLocalVersionId,
+  isLocalVersionKey,
+  listLocalVersionKeys,
+  listLocalVersionNotebooks,
+  listLocalVersions,
+  type LocalVersion,
+  LocalVersionCorruptError,
+  type LocalVersionDoc,
+  type LocalVersionDocId,
+  type LocalVersionKey,
+  type LocalVersionSummary,
+  packLocalVersionDocs,
+  putLocalVersion,
+  readLocalVersion,
+  readLocalVersionAt,
+  readLocalVersionDoc,
+  readVerifiedLocalVersionDocs,
+  summarizeLocalVersion,
+} from './versions';
+// B11v: copy from decoded docs (V5).
+export {
+  copyNotebookFromScratch,
+  type CopyNotebookFromScratchOptions,
+  type ScratchNotebookSource,
+} from './purge';
+// End B11v.

@@ -1,0 +1,456 @@
+import { sha256Hex } from '@/lib/sha256';
+import { type DocId, type HlcTimestamp, isHlc, parseDocId } from '@/model';
+import { isUnsupportedIdbBlobError } from './localStore';
+import type { LocalStore } from './types';
+
+/**
+ * Local version rows in the IndexedDB `versions` store (B11v V3; ADR-0003 §§5, 10).
+ *
+ * A row is `{ notebookId, versionId, createdAt, deviceId, deviceName, title, docIndex, docs, blobs, editedAt }`
+ * under the out-of-line key `[notebookId, versionId]`. `docs` is one `Blob` holding the V2 state of the notebook's
+ * `nb:` doc and every non-purged `pg:` doc back to back; `docIndex` locates each doc in it with its SHA-256.
+ * IndexedDB keeps the `Blob` out of line, so listing rows never loads their bytes (the `Uint8Array` fallback for
+ * hosts that cannot store a `Blob`, Windows WinCairo WebKit only, does). `editedAt` is the V4 change marker: the
+ * newest local edit (`DocStore.lastLocalAt`) across the notebook's docs when the version was taken.
+ *
+ * Rows are immutable: written once, deleted only by retention or a purge. Blob GC (V2) relies on it.
+ */
+
+export const LOCAL_VERSION_MAX_TEXT = 4096;
+export const LOCAL_VERSION_MAX_ID = 128;
+export const LOCAL_VERSION_MAX_DOCS = 100_000;
+export const LOCAL_VERSION_MAX_BLOBS = 1_000_000;
+
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+export type LocalVersionDocId = `nb:${string}` | `pg:${string}`;
+
+export interface LocalVersionDoc {
+  readonly docId: LocalVersionDocId;
+  readonly offset: number;
+  readonly length: number;
+  readonly sha256: string;
+}
+
+export interface LocalVersion {
+  readonly notebookId: string;
+  readonly versionId: string;
+  readonly createdAt: number;
+  readonly deviceId: string;
+  readonly deviceName: string;
+  readonly title: string;
+  readonly docIndex: readonly LocalVersionDoc[];
+  readonly docs: Blob | Uint8Array;
+  readonly blobs: readonly string[];
+  /** The newest local edit the version holds (V4 change marker); `null` when there was none. */
+  readonly editedAt: HlcTimestamp | null;
+}
+
+/** A row without its bytes, for lists. */
+export interface LocalVersionSummary {
+  readonly notebookId: string;
+  readonly versionId: string;
+  readonly createdAt: number;
+  readonly deviceId: string;
+  readonly deviceName: string;
+  readonly title: string;
+  readonly bytes: number;
+  readonly docCount: number;
+  readonly blobs: readonly string[];
+  readonly editedAt: HlcTimestamp | null;
+}
+
+export type LocalVersionKey = readonly [notebookId: string, versionId: string];
+
+export class InvalidLocalVersionError extends Error {
+  constructor(message = 'Invalid local version row') {
+    super(message);
+    this.name = 'InvalidLocalVersionError';
+  }
+}
+
+/** A stored version whose bytes no longer match its `docIndex` digests (restore aborts with zero writes). */
+export class LocalVersionCorruptError extends Error {
+  readonly docId: string | null;
+
+  constructor(docId: string | null, message = 'Local version bytes do not match their digest') {
+    super(message);
+    this.name = 'LocalVersionCorruptError';
+    this.docId = docId;
+  }
+}
+
+/** Ids as the version store keys them: what `parseDocId` accepts after `nb:`, bounded. */
+export function isLocalVersionId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= LOCAL_VERSION_MAX_ID &&
+    parseDocId(`nb:${value}`) !== null
+  );
+}
+
+function isBoundedText(value: unknown, min: number): value is string {
+  return typeof value === 'string' && value.length >= min && value.length <= LOCAL_VERSION_MAX_TEXT;
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function byteSize(docs: unknown): number | null {
+  if (docs instanceof Blob) {
+    return docs.size;
+  }
+  if (docs instanceof Uint8Array) {
+    return docs.byteLength;
+  }
+  return null;
+}
+
+function readDocIndex(raw: unknown, notebookId: string, total: number): LocalVersionDoc[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > LOCAL_VERSION_MAX_DOCS) {
+    return null;
+  }
+  const out: LocalVersionDoc[] = [];
+  const seen = new Set<string>();
+  let expectedOffset = 0;
+  let notebookDocs = 0;
+  for (const entry of raw as readonly unknown[]) {
+    if (typeof entry !== 'object' || entry === null) {
+      return null;
+    }
+    const { docId, offset, length, sha256 } = entry as Record<string, unknown>;
+    if (typeof docId !== 'string' || docId.length > LOCAL_VERSION_MAX_ID + 3 || seen.has(docId)) {
+      return null;
+    }
+    const parsed = parseDocId(docId);
+    if (parsed === null || (parsed.kind !== 'nb' && parsed.kind !== 'pg')) {
+      return null;
+    }
+    if (parsed.kind === 'nb') {
+      if (parsed.id !== notebookId) {
+        return null;
+      }
+      notebookDocs += 1;
+    }
+    if (
+      !isNonNegativeInteger(offset) ||
+      !isNonNegativeInteger(length) ||
+      offset !== expectedOffset
+    ) {
+      return null;
+    }
+    if (typeof sha256 !== 'string' || !SHA256_RE.test(sha256)) {
+      return null;
+    }
+    seen.add(docId);
+    expectedOffset += length;
+    out.push({ docId: parsed.docId, offset, length, sha256 });
+  }
+  if (notebookDocs !== 1 || expectedOffset !== total) {
+    return null;
+  }
+  return out;
+}
+
+function readBlobList(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length > LOCAL_VERSION_MAX_BLOBS) {
+    return null;
+  }
+  const out = new Set<string>();
+  for (const hash of raw as readonly unknown[]) {
+    if (typeof hash !== 'string' || !SHA256_RE.test(hash)) {
+      return null;
+    }
+    out.add(hash);
+  }
+  return [...out];
+}
+
+/**
+ * Validates a stored row. Never throws: anything malformed (or a value a getter makes throw) reads as `null`.
+ * Extra fields are tolerated; an invalid `editedAt` reads as `null` (the row then counts as older than any edit).
+ */
+export function readLocalVersion(value: unknown): LocalVersion | null {
+  try {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return null;
+    }
+    const raw = value as Record<string, unknown>;
+    const { notebookId, versionId, createdAt, deviceId, deviceName, title, docs } = raw;
+    if (!isLocalVersionId(notebookId) || !isLocalVersionId(versionId)) {
+      return null;
+    }
+    if (typeof createdAt !== 'number' || !Number.isFinite(createdAt) || createdAt < 0) {
+      return null;
+    }
+    if (!isBoundedText(deviceId, 1) || !isBoundedText(deviceName, 0) || !isBoundedText(title, 0)) {
+      return null;
+    }
+    const total = byteSize(docs);
+    if (total === null) {
+      return null;
+    }
+    const docIndex = readDocIndex(raw.docIndex, notebookId, total);
+    const blobs = readBlobList(raw.blobs);
+    if (docIndex === null || blobs === null) {
+      return null;
+    }
+    return {
+      notebookId,
+      versionId,
+      createdAt,
+      deviceId,
+      deviceName,
+      title,
+      docIndex,
+      docs: docs as Blob | Uint8Array,
+      blobs,
+      editedAt: isHlc(raw.editedAt) ? raw.editedAt : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** `readLocalVersion` plus the check that the row sits under its own `[notebookId, versionId]` key. */
+export function readLocalVersionAt(key: unknown, value: unknown): LocalVersion | null {
+  if (!isLocalVersionKey(key)) {
+    return null;
+  }
+  const row = readLocalVersion(value);
+  if (row?.notebookId !== key[0] || row.versionId !== key[1]) {
+    return null;
+  }
+  return row;
+}
+
+export function isLocalVersionKey(key: unknown): key is LocalVersionKey {
+  return (
+    Array.isArray(key) &&
+    key.length === 2 &&
+    typeof key[0] === 'string' &&
+    typeof key[1] === 'string'
+  );
+}
+
+export function summarizeLocalVersion(row: LocalVersion): LocalVersionSummary {
+  return {
+    notebookId: row.notebookId,
+    versionId: row.versionId,
+    createdAt: row.createdAt,
+    deviceId: row.deviceId,
+    deviceName: row.deviceName,
+    title: row.title,
+    bytes: byteSize(row.docs) ?? 0,
+    docCount: row.docIndex.length,
+    blobs: row.blobs,
+    editedAt: row.editedAt,
+  };
+}
+
+/** Newest first: `createdAt` descending, then `versionId` descending (a stable total order). */
+export function compareVersionsNewestFirst(
+  a: { readonly createdAt: number; readonly versionId: string },
+  b: { readonly createdAt: number; readonly versionId: string },
+): number {
+  if (a.createdAt !== b.createdAt) {
+    return b.createdAt - a.createdAt;
+  }
+  return a.versionId < b.versionId ? 1 : a.versionId > b.versionId ? -1 : 0;
+}
+
+function notebookRange(notebookId: string): IDBKeyRange {
+  return IDBKeyRange.bound([notebookId], [notebookId, []]);
+}
+
+/** Stores that could not hold a `Blob` once keep writing bytes (WinCairo WebKit; mirrors `BlobStore`). */
+const preferBytes = new WeakMap<LocalStore, true>();
+
+async function asBytes(docs: Blob | Uint8Array): Promise<Uint8Array> {
+  return docs instanceof Uint8Array ? docs : new Uint8Array(await docs.arrayBuffer());
+}
+
+/**
+ * Writes one row (`durability: 'strict'`). Throws `InvalidLocalVersionError` for a row the validator rejects, so a
+ * stored row is always readable. A host that rejects `Blob` values gets the bytes instead.
+ */
+export async function putLocalVersion(store: LocalStore, row: LocalVersion): Promise<void> {
+  const valid = readLocalVersion(row);
+  if (valid === null) {
+    throw new InvalidLocalVersionError();
+  }
+  const write = async (docs: Blob | Uint8Array): Promise<void> => {
+    const value: LocalVersion = { ...valid, docs };
+    await store.tx(
+      ['versions'],
+      'readwrite',
+      async (tx) => {
+        await tx.objectStore('versions').put(value, [valid.notebookId, valid.versionId]);
+      },
+      { durability: 'strict' },
+    );
+  };
+  if (preferBytes.has(store) && valid.docs instanceof Blob) {
+    await write(await asBytes(valid.docs));
+    return;
+  }
+  try {
+    await write(valid.docs);
+  } catch (err: unknown) {
+    if (!isUnsupportedIdbBlobError(err) || !(valid.docs instanceof Blob)) {
+      throw err;
+    }
+    preferBytes.set(store, true);
+    await write(await asBytes(valid.docs));
+  }
+}
+
+export async function getLocalVersion(
+  store: LocalStore,
+  notebookId: string,
+  versionId: string,
+): Promise<LocalVersion | null> {
+  const key: [string, string] = [notebookId, versionId];
+  const value = await store.tx(['versions'], 'readonly', async (tx) =>
+    tx.objectStore('versions').get(key),
+  );
+  return value === undefined ? null : readLocalVersionAt(key, value);
+}
+
+/** One notebook's valid rows without their bytes, newest first. Malformed rows are skipped. */
+export async function listLocalVersions(
+  store: LocalStore,
+  notebookId: string,
+): Promise<LocalVersionSummary[]> {
+  const out = await store.tx(['versions'], 'readonly', async (tx) => {
+    const rows: LocalVersionSummary[] = [];
+    let cursor = await tx.objectStore('versions').openCursor(notebookRange(notebookId));
+    while (cursor !== null) {
+      const row = readLocalVersionAt(cursor.key, cursor.value);
+      if (row !== null) {
+        rows.push(summarizeLocalVersion(row));
+      }
+      cursor = await cursor.continue();
+    }
+    return rows;
+  });
+  return out.sort(compareVersionsNewestFirst);
+}
+
+/** Every stored key (valid or not) of one notebook, or of all notebooks when `notebookId` is omitted. */
+export async function listLocalVersionKeys(
+  store: LocalStore,
+  notebookId?: string,
+): Promise<LocalVersionKey[]> {
+  return store.tx(['versions'], 'readonly', async (tx) => {
+    const keys: LocalVersionKey[] = [];
+    const range = notebookId === undefined ? null : notebookRange(notebookId);
+    let cursor = await tx.objectStore('versions').openKeyCursor(range);
+    while (cursor !== null) {
+      keys.push(cursor.key);
+      cursor = await cursor.continue();
+    }
+    return keys;
+  });
+}
+
+/** The ids of every notebook that has at least one stored row (valid or not). */
+export async function listLocalVersionNotebooks(store: LocalStore): Promise<string[]> {
+  const keys = await listLocalVersionKeys(store);
+  return [...new Set(keys.map((key) => key[0]))];
+}
+
+/** Deletes the given rows (`durability: 'strict'`); a missing key is a no-op. */
+export async function deleteLocalVersions(
+  store: LocalStore,
+  keys: readonly LocalVersionKey[],
+): Promise<void> {
+  if (keys.length === 0) {
+    return;
+  }
+  await store.tx(
+    ['versions'],
+    'readwrite',
+    async (tx) => {
+      const versions = tx.objectStore('versions');
+      for (const [notebookId, versionId] of keys) {
+        await versions.delete([notebookId, versionId]);
+      }
+    },
+    { durability: 'strict' },
+  );
+}
+
+/** Deletes every row of one notebook, malformed ones included (a validly purged notebook, V4). */
+export async function deleteNotebookVersions(store: LocalStore, notebookId: string): Promise<void> {
+  await store.tx(
+    ['versions'],
+    'readwrite',
+    async (tx) => {
+      await tx.objectStore('versions').delete(notebookRange(notebookId));
+    },
+    { durability: 'strict' },
+  );
+}
+
+/** The bytes of one `docIndex` entry (not verified; see `readVerifiedLocalVersionDocs`). */
+export async function readLocalVersionDoc(
+  row: LocalVersion,
+  entry: LocalVersionDoc,
+): Promise<Uint8Array> {
+  if (row.docs instanceof Uint8Array) {
+    return row.docs.slice(entry.offset, entry.offset + entry.length);
+  }
+  return new Uint8Array(
+    await row.docs.slice(entry.offset, entry.offset + entry.length).arrayBuffer(),
+  );
+}
+
+/**
+ * Reads every doc of a row and checks each SHA-256 against `docIndex`. Throws `LocalVersionCorruptError` on the
+ * first mismatch (or an unreadable `Blob`), before the caller writes anything.
+ */
+export async function readVerifiedLocalVersionDocs(
+  row: LocalVersion,
+): Promise<Map<LocalVersionDocId, Uint8Array>> {
+  const out = new Map<LocalVersionDocId, Uint8Array>();
+  for (const entry of row.docIndex) {
+    let bytes: Uint8Array;
+    try {
+      bytes = await readLocalVersionDoc(row, entry);
+    } catch {
+      throw new LocalVersionCorruptError(entry.docId, 'Local version bytes are unreadable');
+    }
+    if (bytes.byteLength !== entry.length || (await sha256Hex(bytes)) !== entry.sha256) {
+      throw new LocalVersionCorruptError(entry.docId);
+    }
+    out.set(entry.docId, bytes);
+  }
+  return out;
+}
+
+/** Packs doc states into the row layout: one `Blob` plus its `docIndex` with each SHA-256. */
+export async function packLocalVersionDocs(
+  states: readonly (readonly [DocId, Uint8Array])[],
+): Promise<{ readonly docs: Blob; readonly docIndex: LocalVersionDoc[] }> {
+  const docIndex: LocalVersionDoc[] = [];
+  const parts: Uint8Array[] = [];
+  let offset = 0;
+  for (const [docId, bytes] of states) {
+    const parsed = parseDocId(docId);
+    if (parsed === null || (parsed.kind !== 'nb' && parsed.kind !== 'pg')) {
+      throw new InvalidLocalVersionError(`Not a notebook or page doc: ${docId}`);
+    }
+    docIndex.push({
+      docId: parsed.docId,
+      offset,
+      length: bytes.byteLength,
+      sha256: await sha256Hex(bytes),
+    });
+    parts.push(bytes);
+    offset += bytes.byteLength;
+  }
+  return { docs: new Blob(parts as BlobPart[]), docIndex };
+}
