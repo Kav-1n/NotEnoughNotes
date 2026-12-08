@@ -192,8 +192,8 @@ export. No texture, no renderer change. Tests: `pencil.test.ts` unless named.
   ±2⁴⁴ pt, so below the cap every lattice index is a safe integer. These bounds change only
   records that hung or spent the whole budget before (widths over 2²⁰ pt, segments spanning
   over 2²⁴ lattice columns or rows, about 3.75 × 10⁷ pt at 16 pt), plus, through the
-  skipped-column bound, strokes of over 2²² segments (200 times `MAX_SAMPLES`, in memory only).
-  No UI produces any of them: the algorithm version stays 1 and every golden is unchanged.
+  skipped-column bound, strokes of over 2²² segments (about 210 times `MAX_SAMPLES`, in memory
+  only). No UI produces any of them: the algorithm version stays 1 and every golden is unchanged.
 - **Equivariance exception (ruling P6).** The body contours move with the stroke within B1a's
   bound; the holes are re-sampled from the lattice where the stroke lands, so a moved pencil
   stroke shows a different grain of the same density (`[equivariance]`).
