@@ -51,12 +51,16 @@ interface DragState {
   readonly start: NormRect;
 }
 
+function cx(...parts: (string | undefined)[]): string {
+  return parts.filter((p) => p !== undefined).join(' ');
+}
+
 function clipPath(c: NormRect): string {
   const x1 = c.x * 100;
   const y1 = c.y * 100;
   const x2 = (c.x + c.w) * 100;
   const y2 = (c.y + c.h) * 100;
-  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x1}% ${y1}%, ${x1}% ${y2}%, ${x2}% ${y2}%, ${x2}% ${y1}%, ${x1}% ${y1}%)`;
+  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${String(x1)}% ${String(y1)}%, ${String(x1)}% ${String(y2)}%, ${String(x2)}% ${String(y2)}%, ${String(x2)}% ${String(y1)}%, ${String(x1)}% ${String(y1)}%)`;
 }
 
 function Session({
@@ -69,11 +73,21 @@ function Session({
   readonly revision: number;
 }): JSX.Element | null {
   const [, tick] = useState(0);
-  useEffect(() => controller.subscribeCamera(() => tick((n) => n + 1)), [controller]);
+  useEffect(
+    () =>
+      controller.subscribeCamera(() => {
+        tick((n) => n + 1);
+      }),
+    [controller],
+  );
   useEffect(() => {
-    const onResize = (): void => tick((n) => n + 1);
+    const onResize = (): void => {
+      tick((n) => n + 1);
+    };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+    };
   }, []);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -124,7 +138,9 @@ function Session({
       }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+    };
   }, [controller]);
 
   const widthPx = fullFrame.w * zoom;
@@ -151,7 +167,7 @@ function Session({
   const onPointerMove = useCallback(
     (event: ReactPointerEvent<HTMLButtonElement>) => {
       const d = drag.current;
-      if (d === null || d.pointerId !== event.pointerId) return;
+      if (d?.pointerId !== event.pointerId) return;
       const dx = event.clientX - d.startX;
       const dy = event.clientY - d.startY;
       const c = Math.cos(-session.fullFrame.rot);
@@ -166,7 +182,7 @@ function Session({
   const onPointerUp = useCallback(
     (event: ReactPointerEvent<HTMLButtonElement>) => {
       const d = drag.current;
-      if (d === null || d.pointerId !== event.pointerId) return;
+      if (d?.pointerId !== event.pointerId) return;
       drag.current = null;
       controller.endDrag();
     },
@@ -176,7 +192,7 @@ function Session({
   const onPointerCancel = useCallback(
     (event: ReactPointerEvent<HTMLButtonElement>) => {
       const d = drag.current;
-      if (d === null || d.pointerId !== event.pointerId) return;
+      if (d?.pointerId !== event.pointerId) return;
       drag.current = null;
       controller.rollbackDrag(d.start);
     },
@@ -202,7 +218,10 @@ function Session({
     [1, 1],
     [0, 1],
   ].map(([fx, fy]) =>
-    controller.toClient(session.pageId, rotateAbout(fullFrame, (fx ?? 0) * fullFrame.w, (fy ?? 0) * fullFrame.h)),
+    controller.toClient(
+      session.pageId,
+      rotateAbout(fullFrame, (fx ?? 0) * fullFrame.w, (fy ?? 0) * fullFrame.h),
+    ),
   );
   const ys = corners.flatMap((p) => (p === null ? [] : [p.y]));
   const xs = corners.flatMap((p) => (p === null ? [] : [p.x]));
@@ -239,7 +258,7 @@ function Session({
             top: centre.y - heightPx / 2,
             width: widthPx,
             height: heightPx,
-            transform: `rotate(${fullFrame.rot}rad)`,
+            transform: `rotate(${String(fullFrame.rot)}rad)`,
           }}
         >
           <canvas
@@ -254,18 +273,18 @@ function Session({
             className={styles.frame}
             data-testid="image-crop-frame"
             style={{
-              left: `${draft.x * 100}%`,
-              top: `${draft.y * 100}%`,
-              width: `${draft.w * 100}%`,
-              height: `${draft.h * 100}%`,
+              left: `${String(draft.x * 100)}%`,
+              top: `${String(draft.y * 100)}%`,
+              width: `${String(draft.w * 100)}%`,
+              height: `${String(draft.h * 100)}%`,
             }}
           >
             {session.dragging ? (
               <>
-                <span className={`${styles.guide} ${styles.guideV}`} style={{ left: '33.333%' }} />
-                <span className={`${styles.guide} ${styles.guideV}`} style={{ left: '66.666%' }} />
-                <span className={`${styles.guide} ${styles.guideH}`} style={{ top: '33.333%' }} />
-                <span className={`${styles.guide} ${styles.guideH}`} style={{ top: '66.666%' }} />
+                <span className={cx(styles.guide, styles.guideV)} style={{ left: '33.333%' }} />
+                <span className={cx(styles.guide, styles.guideV)} style={{ left: '66.666%' }} />
+                <span className={cx(styles.guide, styles.guideH)} style={{ top: '33.333%' }} />
+                <span className={cx(styles.guide, styles.guideH)} style={{ top: '66.666%' }} />
               </>
             ) : null}
           </div>
@@ -281,8 +300,8 @@ function Session({
                 data-testid={`image-crop-handle-${handle}`}
                 aria-label={HANDLE_LABEL[handle]()}
                 style={{
-                  left: `${(draft.x + a.fx * draft.w) * 100}%`,
-                  top: `${(draft.y + a.fy * draft.h) * 100}%`,
+                  left: `${String((draft.x + a.fx * draft.w) * 100)}%`,
+                  top: `${String((draft.y + a.fy * draft.h) * 100)}%`,
                 }}
                 onPointerDown={onPointerDown(handle)}
                 onPointerMove={onPointerMove}
@@ -301,28 +320,55 @@ function Session({
         aria-label={t('selection.crop')}
         tabIndex={-1}
         data-testid="image-crop-bar"
-        style={{ top: clampedTop, left: Math.min(Math.max(imageMidX, EDGE_GAP_PX), vw - EDGE_GAP_PX), translate: '-50% 0' }}
+        style={{
+          top: clampedTop,
+          left: Math.min(Math.max(imageMidX, EDGE_GAP_PX), vw - EDGE_GAP_PX),
+          translate: '-50% 0',
+        }}
       >
         <IconButton
           icon="zoom-out"
           label={t('selection.cropShrink')}
           data-testid="image-crop-shrink"
-          onClick={() => controller.step(-1)}
+          onClick={() => {
+            controller.step(-1);
+          }}
         />
         <IconButton
           icon="zoom-in"
           label={t('selection.cropExpand')}
           data-testid="image-crop-expand"
-          onClick={() => controller.step(1)}
+          onClick={() => {
+            controller.step(1);
+          }}
         />
         <span className={styles.sep} aria-hidden="true" />
-        <Button variant="ghost" icon="rotate-ccw" data-testid="image-crop-reset" onClick={() => controller.reset()}>
+        <Button
+          variant="ghost"
+          icon="rotate-ccw"
+          data-testid="image-crop-reset"
+          onClick={() => {
+            controller.reset();
+          }}
+        >
           {t('selection.resetCrop')}
         </Button>
-        <Button variant="ghost" data-testid="image-crop-cancel" onClick={() => controller.cancel()}>
+        <Button
+          variant="ghost"
+          data-testid="image-crop-cancel"
+          onClick={() => {
+            controller.cancel();
+          }}
+        >
           {t('common.cancel')}
         </Button>
-        <Button variant="primary" data-testid="image-crop-done" onClick={() => controller.commit()}>
+        <Button
+          variant="primary"
+          data-testid="image-crop-done"
+          onClick={() => {
+            controller.commit();
+          }}
+        >
           {t('common.done')}
         </Button>
       </div>
@@ -331,7 +377,13 @@ function Session({
 }
 
 function rotateAbout(
-  f: { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly rot: number },
+  f: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+    readonly rot: number;
+  },
   lx: number,
   ly: number,
 ): { x: number; y: number } {
@@ -351,6 +403,6 @@ export function CropOverlay({ engine }: { readonly engine: Engine }): JSX.Elemen
     (cb) => (controller ? controller.state.subscribe(cb) : () => undefined),
     () => (controller ? controller.state.getSnapshot() : null),
   );
-  if (controller === null || snap === null || snap.cropping === null) return null;
+  if (controller === null || snap?.cropping == null) return null;
   return <Session controller={controller} session={snap.cropping} revision={snap.revision} />;
 }

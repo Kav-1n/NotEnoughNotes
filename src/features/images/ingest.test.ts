@@ -39,7 +39,10 @@ describe('decodeAndNormalizeImage', () => {
   it('stores a PNG ≤ 4096 px stripped of tEXt/eXIf', async () => {
     const codec = createFakeCodec();
     const out = await decodeAndNormalizeImage(
-      blobOf(makePng({ width: 300, height: 200, colourType: 6, text: true, exif: true }), 'image/png'),
+      blobOf(
+        makePng({ width: 300, height: 200, colourType: 6, text: true, exif: true }),
+        'image/png',
+      ),
       codec,
     );
     expect(out.mime).toBe('image/png');
@@ -61,7 +64,10 @@ describe('decodeAndNormalizeImage', () => {
 
   it('downscales a > 4096 px image through decode resize options', async () => {
     const codec = createFakeCodec();
-    const out = await decodeAndNormalizeImage(blobOf(makeJpeg({ width: 8000, height: 6000 }), 'image/jpeg'), codec);
+    const out = await decodeAndNormalizeImage(
+      blobOf(makeJpeg({ width: 8000, height: 6000 }), 'image/jpeg'),
+      codec,
+    );
     expect(codec.resizes.at(-1)).toEqual({ width: 4096, height: 3072 });
     expect(Math.max(out.px.w, out.px.h)).toBeLessThanOrEqual(4096);
     expect(out.px).toEqual({ w: 4096, h: 3072 });
@@ -76,15 +82,24 @@ describe('decodeAndNormalizeImage', () => {
         return fail;
       },
     });
-    const out = await decodeAndNormalizeImage(blobOf(makeJpeg({ width: 100, height: 80 }), 'image/jpeg'), codec);
+    const out = await decodeAndNormalizeImage(
+      blobOf(makeJpeg({ width: 100, height: 80 }), 'image/jpeg'),
+      codec,
+    );
     expect(codec.encodes).toHaveLength(1);
     expect(out.mime).toBe('image/jpeg');
   });
 
   it('re-encodes opaque WebP as JPEG and alpha WebP as PNG', async () => {
-    const opaque = await decodeAndNormalizeImage(blobOf(makeWebp(64, 48, false), 'image/webp'), createFakeCodec());
+    const opaque = await decodeAndNormalizeImage(
+      blobOf(makeWebp(64, 48, false), 'image/webp'),
+      createFakeCodec(),
+    );
     expect(opaque.mime).toBe('image/jpeg');
-    const alpha = await decodeAndNormalizeImage(blobOf(makeWebp(64, 48, true), 'image/webp'), createFakeCodec());
+    const alpha = await decodeAndNormalizeImage(
+      blobOf(makeWebp(64, 48, true), 'image/webp'),
+      createFakeCodec(),
+    );
     expect(alpha.mime).toBe('image/png');
   });
 
@@ -99,14 +114,17 @@ describe('decodeAndNormalizeImage', () => {
 
   it('rejects files that cannot be decoded', async () => {
     const codec = createFakeCodec({ failDecode: () => true });
-    await expect(decodeAndNormalizeImage(blobOf(Uint8Array.from([1, 2, 3]), 'image/png'), codec)).rejects.toBeInstanceOf(
-      ImageImportError,
-    );
+    await expect(
+      decodeAndNormalizeImage(blobOf(Uint8Array.from([1, 2, 3]), 'image/png'), codec),
+    ).rejects.toBeInstanceOf(ImageImportError);
     await expect(
       decodeAndNormalizeImage(blobOf(Uint8Array.from([1]), 'application/pdf'), createFakeCodec()),
     ).rejects.toBeInstanceOf(ImageImportError);
     await expect(
-      decodeAndNormalizeImage(blobOf(makeWebp(8, 8, false), 'image/webp'), createFakeCodec({ failEncode: true })),
+      decodeAndNormalizeImage(
+        blobOf(makeWebp(8, 8, false), 'image/webp'),
+        createFakeCodec({ failEncode: true }),
+      ),
     ).rejects.toBeInstanceOf(ImageImportError);
   });
 
@@ -145,7 +163,7 @@ describe('insertImageFiles (D5)', () => {
     const created: Record<string, unknown>[] = [];
     const puts: Blob[] = [];
     let edits = 0;
-    const edit = vi.fn(<T,>(_id: string, label: string, fn: (p: never) => T) => {
+    const edit = vi.fn(<T>(_id: string, label: string, fn: (p: never) => T) => {
       edits += 1;
       log.push(`edit:${label}`);
       const accessor = {
@@ -154,7 +172,7 @@ describe('insertImageFiles (D5)', () => {
         createItem: (input: Record<string, unknown>) => {
           log.push('createItem');
           created.push(input);
-          return { id: `item-${created.length}` };
+          return { id: `item-${String(created.length)}` };
         },
       };
       return { value: fn(accessor as never) };
@@ -176,10 +194,10 @@ describe('insertImageFiles (D5)', () => {
       },
       selection: { set },
       blobStore: {
-        put: async (blob) => {
+        put: (blob) => {
           puts.push(blob);
           log.push('put');
-          return `sha-${puts.length}`;
+          return Promise.resolve(`sha-${String(puts.length)}`);
         },
       },
       codec: opts.codec ?? createFakeCodec(),
@@ -211,15 +229,29 @@ describe('insertImageFiles (D5)', () => {
       'registerAsset:sha-2',
       'createItem',
     ]);
-    expect(h.created[0]).toMatchObject({ kind: 'image', blob: 'sha-1', crop: null, mime: 'image/jpeg' });
-    expect(h.created[1]?.z as string > (h.created[0]?.z as string)).toBe(true);
-    expect(h.set).toHaveBeenCalledWith({ empty: false, pageId: 'p1', strokeIds: [], itemIds: ['item-1', 'item-2'] });
+    expect(h.created[0]).toMatchObject({
+      kind: 'image',
+      blob: 'sha-1',
+      crop: null,
+      mime: 'image/jpeg',
+    });
+    expect((h.created[1]?.z as string) > (h.created[0]?.z as string)).toBe(true);
+    expect(h.set).toHaveBeenCalledWith({
+      empty: false,
+      pageId: 'p1',
+      strokeIds: [],
+      itemIds: ['item-1', 'item-2'],
+    });
     expect(h.announce).toHaveBeenCalledWith('Image inserted');
   });
 
   it('shows the import error toast for a corrupt file and writes nothing', async () => {
     const h = harness({ codec: createFakeCodec({ failDecode: () => true }) });
-    const ids = await insertImageFiles(h.env, [blobOf(Uint8Array.from([0, 1, 2]), 'image/png', 'broken.png')], target);
+    const ids = await insertImageFiles(
+      h.env,
+      [blobOf(Uint8Array.from([0, 1, 2]), 'image/png', 'broken.png')],
+      target,
+    );
     expect(ids).toEqual([]);
     expect(h.onImportError).toHaveBeenCalledWith('broken.png');
     expect(h.edits()).toBe(0);
@@ -231,7 +263,10 @@ describe('insertImageFiles (D5)', () => {
     const h = harness();
     const ids = await insertImageFiles(
       h.env,
-      [blobOf(Uint8Array.from([1]), 'application/pdf', 'x.pdf'), blobOf(makePng({ width: 20, height: 20 }), 'image/png', 'ok.png')],
+      [
+        blobOf(Uint8Array.from([1]), 'application/pdf', 'x.pdf'),
+        blobOf(makePng({ width: 20, height: 20 }), 'image/png', 'ok.png'),
+      ],
       target,
     );
     expect(ids).toHaveLength(1);
@@ -240,7 +275,13 @@ describe('insertImageFiles (D5)', () => {
 
   it('does nothing in a read-only notebook', async () => {
     const h = harness({ readOnly: true });
-    expect(await insertImageFiles(h.env, [blobOf(makePng({ width: 20, height: 20 }), 'image/png')], target)).toEqual([]);
+    expect(
+      await insertImageFiles(
+        h.env,
+        [blobOf(makePng({ width: 20, height: 20 }), 'image/png')],
+        target,
+      ),
+    ).toEqual([]);
     expect(h.puts).toHaveLength(0);
   });
 });

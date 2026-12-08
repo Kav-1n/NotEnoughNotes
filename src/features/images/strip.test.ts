@@ -13,28 +13,42 @@ import { parseImageHeader } from './header';
 
 describe('metadata strip', () => {
   it('drops APP1 (EXIF/GPS), APP13 and COM from a JPEG but keeps the ICC profile and the scan byte for byte', () => {
-    const src = makeJpeg({ width: 40, height: 30, orientation: 1, gps: true, icc: true, iptc: true, comment: true });
+    const src = makeJpeg({
+      width: 40,
+      height: 30,
+      orientation: 1,
+      gps: true,
+      icc: true,
+      iptc: true,
+      comment: true,
+    });
     expect(indexOfBytes(src, GPS_MARKER)).toBeGreaterThan(0);
     const out = stripJpeg(src);
     expect(out).not.toBeNull();
-    expect(indexOfBytes(out!, GPS_MARKER)).toBe(-1);
-    expect(indexOfBytes(out!, 'Photoshop')).toBe(-1);
-    expect(indexOfBytes(out!, 'shot at home')).toBe(-1);
-    expect(indexOfBytes(out!, 'Exif')).toBe(-1);
-    expect(indexOfBytes(out!, ICC_MARKER)).toBeGreaterThan(0);
-    expect([...out!.subarray(out!.length - SCAN_BYTES.length - 2)]).toEqual([...SCAN_BYTES, 0xff, 0xd9]);
-    expect(parseImageHeader(out!)).toMatchObject({ width: 40, height: 30, orientation: 1 });
+    if (out === null) throw new Error('strip returned null');
+    expect(indexOfBytes(out, GPS_MARKER)).toBe(-1);
+    expect(indexOfBytes(out, 'Photoshop')).toBe(-1);
+    expect(indexOfBytes(out, 'shot at home')).toBe(-1);
+    expect(indexOfBytes(out, 'Exif')).toBe(-1);
+    expect(indexOfBytes(out, ICC_MARKER)).toBeGreaterThan(0);
+    expect([...out.subarray(out.length - SCAN_BYTES.length - 2)]).toEqual([
+      ...SCAN_BYTES,
+      0xff,
+      0xd9,
+    ]);
+    expect(parseImageHeader(out)).toMatchObject({ width: 40, height: 30, orientation: 1 });
   });
 
   it('removes tEXt and eXIf chunks from a PNG and keeps the rest', () => {
     const src = makePng({ width: 8, height: 8, text: true, exif: true });
     const out = stripPng(src);
     expect(out).not.toBeNull();
-    expect(indexOfBytes(out!, 'tEXt')).toBe(-1);
-    expect(indexOfBytes(out!, PNG_TEXT_MARKER)).toBe(-1);
-    expect(indexOfBytes(out!, 'eXIf')).toBe(-1);
-    expect(indexOfBytes(out!, 'IDAT')).toBeGreaterThan(0);
-    expect(parseImageHeader(out!)).toMatchObject({ width: 8, height: 8 });
+    if (out === null) throw new Error('strip returned null');
+    expect(indexOfBytes(out, 'tEXt')).toBe(-1);
+    expect(indexOfBytes(out, PNG_TEXT_MARKER)).toBe(-1);
+    expect(indexOfBytes(out, 'eXIf')).toBe(-1);
+    expect(indexOfBytes(out, 'IDAT')).toBeGreaterThan(0);
+    expect(parseImageHeader(out)).toMatchObject({ width: 8, height: 8 });
   });
 
   it('returns null for malformed bytes', () => {

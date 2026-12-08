@@ -36,7 +36,9 @@ export class ImageImportError extends Error {
 }
 
 /** The MIME type to treat `file` as: its own, or one derived from the extension when it is empty. */
-export function acceptedImageMime(file: Pick<Blob, 'type'> & { readonly name?: string }): string | null {
+export function acceptedImageMime(
+  file: Pick<Blob, 'type'> & { readonly name?: string },
+): string | null {
   const type = file.type.toLowerCase();
   if ((IMAGE_MIME_TYPES as readonly string[]).includes(type)) return type;
   if (type !== '') return null;
@@ -81,7 +83,10 @@ export async function decodeAndNormalizeImage(
   const info: ImageHeaderInfo | null = await readImageHeader(file);
   const longest = info === null ? 0 : Math.max(info.uprightWidth, info.uprightHeight);
 
-  if (info !== null && (info.format === 'png' || (info.format === 'jpeg' && info.orientation === 1))) {
+  if (
+    info !== null &&
+    (info.format === 'png' || (info.format === 'jpeg' && info.orientation === 1))
+  ) {
     if (longest <= MAX_IMAGE_EDGE_PX) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const stripped = stripImageMetadata(bytes, info.format);
@@ -97,7 +102,10 @@ export async function decodeAndNormalizeImage(
 
   // Re-encode upright.
   const target = info === null ? null : fitLongEdge(info.uprightWidth, info.uprightHeight);
-  const resize = info !== null && target !== null && longest > MAX_IMAGE_EDGE_PX ? { width: target.w, height: target.h } : undefined;
+  const resize =
+    info !== null && target !== null && longest > MAX_IMAGE_EDGE_PX
+      ? { width: target.w, height: target.h }
+      : undefined;
   let decoded: DecodedImage;
   try {
     decoded = await codec.decode(file, resize);
@@ -108,7 +116,8 @@ export async function decodeAndNormalizeImage(
     const fit = fitLongEdge(decoded.width, decoded.height);
     const sniffed = sniffFormat(new Uint8Array(await file.slice(0, 32).arrayBuffer()));
     const isPng = info?.format === 'png' || sniffed === 'png' || declared === 'image/png';
-    const mime: 'image/png' | 'image/jpeg' = isPng || info?.hasAlpha === true ? 'image/png' : 'image/jpeg';
+    const mime: 'image/png' | 'image/jpeg' =
+      isPng || info?.hasAlpha === true ? 'image/png' : 'image/jpeg';
     let out: Blob;
     try {
       out = await codec.encode(decoded, fit.w, fit.h, mime, JPEG_ENCODE_QUALITY);
@@ -246,7 +255,10 @@ export async function insertImageFiles(
         .at(-1)?.z ?? null;
     prepared.forEach(({ image, sha256 }, index) => {
       const size = initialSize(image.px, { w: page.w, h: page.h });
-      const frame = box === null ? placeFrame(size, page, target.at, index) : besideFrame(size, page, box, index);
+      const frame =
+        box === null
+          ? placeFrame(size, page, target.at, index)
+          : besideFrame(size, page, box, index);
       notebook?.registerAsset(
         { sha256, kind: 'image', mime: image.mime, bytes: image.blob.size },
         LOCAL_ORIGIN,

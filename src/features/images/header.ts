@@ -23,7 +23,13 @@ function u16be(b: Uint8Array, o: number): number {
   return ((b[o] ?? 0) << 8) | (b[o + 1] ?? 0);
 }
 function u32be(b: Uint8Array, o: number): number {
-  return ((b[o] ?? 0) * 0x1000000 + ((b[o + 1] ?? 0) << 16) + ((b[o + 2] ?? 0) << 8) + (b[o + 3] ?? 0)) >>> 0;
+  return (
+    ((b[o] ?? 0) * 0x1000000 +
+      ((b[o + 1] ?? 0) << 16) +
+      ((b[o + 2] ?? 0) << 8) +
+      (b[o + 3] ?? 0)) >>>
+    0
+  );
 }
 function u16le(b: Uint8Array, o: number): number {
   return (b[o] ?? 0) | ((b[o + 1] ?? 0) << 8);
@@ -153,7 +159,13 @@ function parseWebp(b: Uint8Array): ImageHeaderInfo | null {
     if (type === 'VP8L') {
       if (b[d] !== 0x2f) return null;
       const bits = u32le(b, d + 1);
-      return finish('webp', (bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1, 1, ((bits >>> 28) & 1) === 1);
+      return finish(
+        'webp',
+        (bits & 0x3fff) + 1,
+        ((bits >>> 14) & 0x3fff) + 1,
+        1,
+        ((bits >>> 28) & 1) === 1,
+      );
     }
     if (type === 'VP8 ') {
       if (b[d + 3] !== 0x9d || b[d + 4] !== 0x01 || b[d + 5] !== 0x2a) return null;
@@ -171,7 +183,8 @@ export function sniffFormat(b: Uint8Array): ImageFormat | null {
   if (b.length >= 8 && PNG_SIGNATURE.every((v, i) => b[i] === v)) return 'png';
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
   if (b.length >= 12 && ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WEBP') return 'webp';
-  if (b.length >= 12 && ascii(b, 4, 4) === 'ftyp' && HEIF_BRANDS.includes(ascii(b, 8, 4))) return 'heic';
+  if (b.length >= 12 && ascii(b, 4, 4) === 'ftyp' && HEIF_BRANDS.includes(ascii(b, 8, 4)))
+    return 'heic';
   return null;
 }
 

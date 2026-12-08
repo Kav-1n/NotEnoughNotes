@@ -53,6 +53,7 @@ export function createImageCache(deps: ImageCacheDeps): ImageCache {
   const timers = new Set<TimerCancel>();
   let bytes = 0;
   let destroyed = false;
+  const isDestroyed = (): boolean => destroyed;
 
   function evict(): void {
     for (const [key, entry] of entries) {
@@ -92,7 +93,7 @@ export function createImageCache(deps: ImageCacheDeps): ImageCache {
         return;
       }
       const image = await deps.codec.decode(blob);
-      if (destroyed) {
+      if (isDestroyed()) {
         image.close();
         return;
       }
@@ -141,7 +142,10 @@ export function createImageCache(deps: ImageCacheDeps): ImageCache {
         case 'loading':
           return { state: 'loading' };
         case 'missing':
-          return { state: 'missing', showMessage: monotonicNow(deps.clock) - entry.since >= MISSING_FLASH_MS };
+          return {
+            state: 'missing',
+            showMessage: monotonicNow(deps.clock) - entry.since >= MISSING_FLASH_MS,
+          };
         case 'failed':
           return { state: 'failed' };
       }

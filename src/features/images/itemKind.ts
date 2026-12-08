@@ -105,13 +105,26 @@ export function transformFrame(f: Frame, m: Matrix): Frame {
 
 const FULL: NormRect = { x: 0, y: 0, w: 1, h: 1 };
 
-function placeholderPalette(tone: 'light' | 'dark' | 'unknown'): { fill: string; stroke: string; text: string } {
+function placeholderPalette(tone: 'light' | 'dark' | 'unknown'): {
+  fill: string;
+  stroke: string;
+  text: string;
+} {
   return tone === 'dark'
-    ? { fill: 'rgba(255,255,255,0.08)', stroke: 'rgba(255,255,255,0.28)', text: 'rgba(255,255,255,0.86)' }
+    ? {
+        fill: 'rgba(255,255,255,0.08)',
+        stroke: 'rgba(255,255,255,0.28)',
+        text: 'rgba(255,255,255,0.86)',
+      }
     : { fill: 'rgba(60,50,90,0.07)', stroke: 'rgba(60,50,90,0.28)', text: 'rgba(40,34,64,0.88)' };
 }
 
-function drawPlaceholder(ctx: Ctx2D, f: Frame, tone: 'light' | 'dark' | 'unknown', message: string | null): void {
+function drawPlaceholder(
+  ctx: Ctx2D,
+  f: Frame,
+  tone: 'light' | 'dark' | 'unknown',
+  message: string | null,
+): void {
   const p = placeholderPalette(tone);
   ctx.save();
   ctx.translate(f.x + f.w / 2, f.y + f.h / 2);
@@ -124,7 +137,7 @@ function drawPlaceholder(ctx: Ctx2D, f: Frame, tone: 'light' | 'dark' | 'unknown
   if (message !== null) {
     const size = Math.max(10, Math.min(14, f.w / 12));
     ctx.fillStyle = p.text;
-    ctx.font = `${size}px system-ui, -apple-system, sans-serif`;
+    ctx.font = `${String(size)}px system-ui, -apple-system, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(message, 0, 0, Math.max(10, f.w - 12));
@@ -132,7 +145,10 @@ function drawPlaceholder(ctx: Ctx2D, f: Frame, tone: 'light' | 'dark' | 'unknown
   ctx.restore();
 }
 
-export function createImageKind(runtime: ImagesRuntime, blobStore: Pick<BlobStore, 'get'>): ItemKind {
+export function createImageKind(
+  runtime: ImagesRuntime,
+  blobStore: Pick<BlobStore, 'get'>,
+): ItemKind {
   return {
     kind: 'image',
     layer: 'canvas',
@@ -185,15 +201,15 @@ export function createImageKind(runtime: ImagesRuntime, blobStore: Pick<BlobStor
           return 'done';
       }
     },
-    async exportPart(item: ItemRecord, _env: ExportEnv): Promise<ExportItem> {
+    exportPart(item: ItemRecord, _env: ExportEnv): Promise<ExportItem> {
       const img = asImage(item);
-      return {
+      return Promise.resolve({
         kind: 'image',
         sha256: img.blob,
         mime: img.mime === 'image/png' ? 'image/png' : 'image/jpeg',
         frame: img.frame,
         crop: img.crop,
-      };
+      });
     },
     async prepareClone(item, o) {
       const img = asImage(item);

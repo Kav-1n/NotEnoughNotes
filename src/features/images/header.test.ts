@@ -12,7 +12,10 @@ describe('image header reader', () => {
   });
 
   it('treats a JPEG without EXIF as orientation 1', () => {
-    expect(parseImageHeader(makeJpeg({ width: 10, height: 20 }))).toMatchObject({ orientation: 1, uprightWidth: 10 });
+    expect(parseImageHeader(makeJpeg({ width: 10, height: 20 }))).toMatchObject({
+      orientation: 1,
+      uprightWidth: 10,
+    });
   });
 
   it('reads PNG size and alpha from the colour type and tRNS', () => {
@@ -22,11 +25,18 @@ describe('image header reader', () => {
       height: 20,
       hasAlpha: false,
     });
-    expect(parseImageHeader(makePng({ width: 30, height: 20, colourType: 6 }))?.hasAlpha).toBe(true);
+    expect(parseImageHeader(makePng({ width: 30, height: 20, colourType: 6 }))?.hasAlpha).toBe(
+      true,
+    );
   });
 
   it('reads WebP VP8X size and alpha flag', () => {
-    expect(parseImageHeader(makeWebp(640, 480, true))).toMatchObject({ format: 'webp', width: 640, height: 480, hasAlpha: true });
+    expect(parseImageHeader(makeWebp(640, 480, true))).toMatchObject({
+      format: 'webp',
+      width: 640,
+      height: 480,
+      hasAlpha: true,
+    });
     expect(parseImageHeader(makeWebp(640, 480, false))?.hasAlpha).toBe(false);
   });
 

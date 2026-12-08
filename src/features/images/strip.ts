@@ -13,7 +13,13 @@ function u16(b: Uint8Array, o: number): number {
   return ((b[o] ?? 0) << 8) | (b[o + 1] ?? 0);
 }
 function u32(b: Uint8Array, o: number): number {
-  return ((b[o] ?? 0) * 0x1000000 + ((b[o + 1] ?? 0) << 16) + ((b[o + 2] ?? 0) << 8) + (b[o + 3] ?? 0)) >>> 0;
+  return (
+    ((b[o] ?? 0) * 0x1000000 +
+      ((b[o + 1] ?? 0) << 16) +
+      ((b[o + 2] ?? 0) << 8) +
+      (b[o + 3] ?? 0)) >>>
+    0
+  );
 }
 
 function concat(parts: readonly Uint8Array[]): Uint8Array {

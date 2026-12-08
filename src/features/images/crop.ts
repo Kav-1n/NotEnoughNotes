@@ -87,8 +87,10 @@ export function moveHandle(
   let bottom = crop.y + crop.h;
   if (handle.includes('w')) left = clamp(left + dx, 0, right - min.w);
   if (handle.includes('e')) right = clamp(right + dx, left + min.w, 1);
-  if (handle === 'nw' || handle === 'n' || handle === 'ne') top = clamp(top + dy, 0, bottom - min.h);
-  if (handle === 'sw' || handle === 's' || handle === 'se') bottom = clamp(bottom + dy, top + min.h, 1);
+  if (handle === 'nw' || handle === 'n' || handle === 'ne')
+    top = clamp(top + dy, 0, bottom - min.h);
+  if (handle === 'sw' || handle === 's' || handle === 'se')
+    bottom = clamp(bottom + dy, top + min.h, 1);
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 

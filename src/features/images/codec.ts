@@ -14,7 +14,10 @@ export interface DecodedImage {
 
 export interface ImageCodec {
   /** Decodes upright; with `resize` the result is already that size (the orientation is applied first). */
-  decode(blob: Blob, resize?: { readonly width: number; readonly height: number }): Promise<DecodedImage>;
+  decode(
+    blob: Blob,
+    resize?: { readonly width: number; readonly height: number },
+  ): Promise<DecodedImage>;
   /** Draws `src` into a `width × height` canvas and encodes it. JPEG output is flattened on white. */
   encode(
     src: DecodedImage,
@@ -56,7 +59,7 @@ async function decodeViaImageElement(
     const width = resize?.width ?? img.naturalWidth;
     const height = resize?.height ?? img.naturalHeight;
     const canvas = makeCanvas(width, height);
-    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+    const ctx = canvas.getContext('2d');
     if (ctx === null) throw new Error('2D canvas unavailable');
     ctx.drawImage(img, 0, 0, width, height);
     return { width, height, source: canvas, close: () => undefined };
@@ -95,7 +98,7 @@ export function createBrowserCodec(): ImageCodec {
     },
     async encode(src, width, height, mime, quality) {
       const canvas = makeCanvas(width, height);
-      const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+      const ctx = canvas.getContext('2d');
       if (ctx === null) throw new Error('2D canvas unavailable');
       if (mime === 'image/jpeg') {
         ctx.fillStyle = '#ffffff';

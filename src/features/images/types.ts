@@ -1,7 +1,4 @@
-import type {
-  EngineExtensionRegistry,
-  ItemKindRegistry,
-} from '@/engine';
+import type { EngineExtensionRegistry, ItemKindRegistry } from '@/engine';
 import type { Clock } from '@/lib/clock';
 import type { Scheduler } from '@/lib/scheduler';
 import type { ModelContext, NormRect } from '@/model';

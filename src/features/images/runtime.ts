@@ -38,7 +38,9 @@ export function createImagesRuntime(deps: ImagesDeps): ImagesRuntime {
     scheduler: deps.scheduler,
     clock: deps.clock,
     requestBlob: deps.requestBlob,
-    onChange: (sha) => changes.emit(sha),
+    onChange: (sha) => {
+      changes.emit(sha);
+    },
   });
   const offOnline = deps.bridge.onOnline((now) => {
     online = now;
@@ -51,7 +53,9 @@ export function createImagesRuntime(deps: ImagesDeps): ImagesRuntime {
     missingMessage(sha256) {
       const device = deps.deviceNameFor?.(sha256) ?? null;
       if (device !== null) return t('blob.notUploadedYet', { device });
-      return online && deps.requestBlob !== undefined ? t('blob.downloading') : t('blob.availableOnline');
+      return online && deps.requestBlob !== undefined
+        ? t('blob.downloading')
+        : t('blob.availableOnline');
     },
     onChange: (cb) => changes.subscribe(cb),
     destroy() {

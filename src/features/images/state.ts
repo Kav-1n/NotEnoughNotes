@@ -24,7 +24,11 @@ export function createImagesState(onChange: () => void): MutableImagesState {
     getSnapshot: () => snapshot,
     set(patch) {
       const next = { ...snapshot, ...patch };
-      if ((Object.keys(next) as (keyof ImagesSnapshot)[]).every((k) => Object.is(next[k], snapshot[k]))) {
+      if (
+        (Object.keys(next) as (keyof ImagesSnapshot)[]).every((k) =>
+          Object.is(next[k], snapshot[k]),
+        )
+      ) {
         return;
       }
       snapshot = next;
@@ -37,6 +41,7 @@ export function createImagesState(onChange: () => void): MutableImagesState {
 const states = new WeakMap<Engine, ImagesState>();
 const controllers = new WeakMap<Engine, unknown>();
 
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- typed call-site cast seam
 export function bindImages<C>(engine: Engine, state: ImagesState, controller: C): () => void {
   states.set(engine, state);
   controllers.set(engine, controller);
@@ -51,6 +56,7 @@ export function imagesStateOf(engine: Engine): ImagesState | null {
   return states.get(engine) ?? null;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- typed call-site cast seam
 export function imagesControllerOfRaw<C>(engine: Engine): C | null {
   return (controllers.get(engine) as C | undefined) ?? null;
 }

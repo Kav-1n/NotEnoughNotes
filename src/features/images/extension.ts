@@ -31,7 +31,10 @@ import type { CropSessionState, ImagesDeps } from './types';
 export interface ImagesController {
   readonly state: ImagesState;
   /** Client position of a page point (for the overlay). */
-  toClient(pageId: string, at: { readonly x: number; readonly y: number }): { x: number; y: number } | null;
+  toClient(
+    pageId: string,
+    at: { readonly x: number; readonly y: number },
+  ): { x: number; y: number } | null;
   zoom(): number;
   subscribeCamera(cb: () => void): () => void;
   /** The decoded bitmap of the open crop session, once ready. */
@@ -62,7 +65,9 @@ export function createImagesExtension(
 ): (ctx: EngineExtensionContext) => EngineExtension {
   return (ctx) => {
     const readOnly = (): boolean => ctx.engine.getSnapshot('status').readOnly;
-    const state = createImagesState(() => ctx.actions.changed());
+    const state = createImagesState(() => {
+      ctx.actions.changed();
+    });
     const offs: (() => void)[] = [];
     let lastTap: { itemId: string; at: { x: number; y: number }; time: number } | null = null;
 
@@ -72,7 +77,9 @@ export function createImagesExtension(
       blobStore: deps.blobStore,
       codec: runtime.codec,
       readOnly,
-      announce: (m) => ctx.announce(m),
+      announce: (m) => {
+        ctx.announce(m);
+      },
       onImportError: (filename) => deps.onImportError?.(filename),
       insertedAnnouncement: () => t('image.insertedAnnounce'),
     };
@@ -94,9 +101,9 @@ export function createImagesExtension(
 
     function soleImage(): Selected | null {
       const sel = selectedItems();
-      if (sel === null || sel.items.length !== 1) return null;
+      if (sel?.items.length !== 1) return null;
       const item = sel.items[0];
-      if (item === undefined || item.kind !== 'image') return null;
+      if (item?.kind !== 'image') return null;
       return { pageId: sel.pageId, item: item as Selected['item'] };
     }
 
@@ -146,7 +153,8 @@ export function createImagesExtension(
       const session = current();
       if (session === null) return;
       const draft = roundCrop(clampCrop(session.draft, session.minFraction));
-      const unchanged = session.initial === null ? isFullCrop(draft) : sameCrop(session.initial, draft);
+      const unchanged =
+        session.initial === null ? isFullCrop(draft) : sameCrop(session.initial, draft);
       if (unchanged || readOnly()) {
         closeSession();
         return;
@@ -164,7 +172,7 @@ export function createImagesExtension(
 
     function resetCropNow(): void {
       const sel = soleImage();
-      if (sel === null || sel.item.crop === null || readOnly()) return;
+      if (!sel?.item.crop || readOnly()) return;
       const frame = fullFrameOf(sel.item.frame, sel.item.crop);
       ctx.pages.edit(sel.pageId, 'image.resetCrop', (page) => {
         page.updateItem(sel.item.id, { frame, crop: null });
@@ -183,7 +191,7 @@ export function createImagesExtension(
         sel.itemIds[0] === session.itemId &&
         !sel.hasInk;
       const page = ctx.pages.page(session.pageId);
-      if (!stillSelected || page === null || page.item(session.itemId) === null || readOnly()) {
+      if (!stillSelected || !page?.item(session.itemId) || readOnly()) {
         closeSession();
       }
     }
@@ -205,7 +213,7 @@ export function createImagesExtension(
       handleTap(itemId, at) {
         if (readOnly()) return false;
         const sel = soleImage();
-        if (sel === null || sel.item.id !== itemId) {
+        if (sel?.item.id !== itemId) {
           lastTap = null;
           return false;
         }
@@ -246,7 +254,10 @@ export function createImagesExtension(
       dragTo(handle, start, dx, dy) {
         const session = current();
         if (session === null) return;
-        setDraft(moveHandle(start, handle, dx, dy, session.minFraction), { dragging: true, handle });
+        setDraft(moveHandle(start, handle, dx, dy, session.minFraction), {
+          dragging: true,
+          handle,
+        });
       },
       endDrag() {
         const session = current();
@@ -274,18 +285,25 @@ export function createImagesExtension(
       },
       cancel: closeSession,
       commit,
-      announce: (m) => ctx.announce(m),
+      announce: (m) => {
+        ctx.announce(m);
+      },
     };
     offs.push(bindImages(ctx.engine, state, controller));
 
     // --- insert -------------------------------------------------------------------------------------------------
-    function insertTarget(point: { x: number; y: number } | undefined): { pageId: string; at: { x: number; y: number } } | null {
+    function insertTarget(
+      point: { x: number; y: number } | undefined,
+    ): { pageId: string; at: { x: number; y: number } } | null {
       if (point !== undefined) {
         const hit = ctx.pages.pageAt(point);
         if (hit !== null) return { pageId: hit.pageId, at: hit.at };
       }
       const rect = ctx.overlay.element.getBoundingClientRect();
-      const centre = ctx.pages.pageAt({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+      const centre = ctx.pages.pageAt({
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      });
       if (centre !== null) return { pageId: centre.pageId, at: centre.at };
       const id = ctx.pages.currentId();
       const bounds = id === null ? null : ctx.pages.bounds(id);
@@ -308,14 +326,18 @@ export function createImagesExtension(
       if (sel === null || readOnly()) return;
       const move = planZMove(ctx.pages.page(sel.pageId)?.items() ?? [], sel.items, direction);
       if (move === null) return;
-      ctx.pages.edit(sel.pageId, direction === 'forward' ? 'image.bringForward' : 'image.sendBackward', (page) => {
-        for (const [id, z] of move) page.updateItem(id, { z });
-      });
+      ctx.pages.edit(
+        sel.pageId,
+        direction === 'forward' ? 'image.bringForward' : 'image.sendBackward',
+        (page) => {
+          for (const [id, z] of move) page.updateItem(id, { z });
+        },
+      );
     }
 
     const allImages = (): boolean => {
       const sel = selectedItems();
-      return sel !== null && sel.items.every((i) => i.kind === 'image');
+      return sel?.items.every((i) => i.kind === 'image') === true;
     };
     const canMove = (direction: 'forward' | 'backward'): boolean => {
       const sel = selectedItems();
@@ -323,7 +345,7 @@ export function createImagesExtension(
       return planZMove(ctx.pages.page(sel.pageId)?.items() ?? [], sel.items, direction) !== null;
     };
 
-    const actions: Action<void>[] = [
+    const actions: Action[] = [
       {
         id: 'image.insert',
         title: t('editor.toolImage'),
@@ -364,7 +386,9 @@ export function createImagesExtension(
         icon: 'layers',
         group: 'edit',
         enabled: () => allImages() && canMove('forward'),
-        run: () => zMove('forward'),
+        run: () => {
+          zMove('forward');
+        },
       },
       {
         id: 'image.sendBackward',
@@ -372,7 +396,9 @@ export function createImagesExtension(
         icon: 'layers',
         group: 'edit',
         enabled: () => allImages() && canMove('backward'),
-        run: () => zMove('backward'),
+        run: () => {
+          zMove('backward');
+        },
       },
     ];
     for (const action of actions) offs.push(ctx.actions.register(action));
@@ -383,7 +409,7 @@ export function createImagesExtension(
         id: IMAGES_PASTE_SOURCE_ID,
         accepts: acceptsImageTypes,
         async paste(files, target) {
-          await insertImageFiles(insertEnv, files as (Blob & { name?: string })[], target);
+          await insertImageFiles(insertEnv, files, target);
         },
       }),
     );
@@ -413,7 +439,7 @@ export function createImagesExtension(
         if (readOnly()) return;
         const hit = ctx.pages.pageAt({ x: event.clientX, y: event.clientY });
         if (hit === null) return;
-        const box = (event.target as Element | null)?.closest?.('[data-item-id]') ?? null;
+        const box = (event.target as Element | null)?.closest('[data-item-id]') ?? null;
         const besideItemId = box?.getAttribute('data-item-id') ?? null;
         void insertImageFiles(insertEnv, files, { pageId: hit.pageId, at: hit.at, besideItemId });
       };
@@ -469,7 +495,9 @@ export function planZMove(
   } else {
     const sibling = [...sorted.slice(0, first)].reverse().find((i) => !ids.has(i.id));
     if (sibling === undefined) return null;
-    const before = [...sorted.slice(0, sorted.indexOf(sibling))].reverse().find((i) => !ids.has(i.id));
+    const before = [...sorted.slice(0, sorted.indexOf(sibling))]
+      .reverse()
+      .find((i) => !ids.has(i.id));
     let prev: string | null = before?.z ?? null;
     for (const item of ordered) {
       prev = orderBetween(prev, sibling.z);

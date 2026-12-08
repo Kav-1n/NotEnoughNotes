@@ -1,11 +1,21 @@
 /** Byte-level image fixtures and a fake codec for the B6 tests (no real decoder in Node or jsdom). */
 import type { DecodedImage, ImageCodec } from '../codec';
 
-const enc = (s: string): number[] => [...s].map((c) => c.charCodeAt(0));
+const enc = (s: string): number[] => Array.from({ length: s.length }, (_, i) => s.charCodeAt(i));
 const be16 = (n: number): number[] => [(n >> 8) & 0xff, n & 0xff];
-const be32 = (n: number): number[] => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+const be32 = (n: number): number[] => [
+  (n >>> 24) & 0xff,
+  (n >>> 16) & 0xff,
+  (n >>> 8) & 0xff,
+  n & 0xff,
+];
 const le16 = (n: number): number[] => [n & 0xff, (n >> 8) & 0xff];
-const le32 = (n: number): number[] => [n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >>> 24) & 0xff];
+const le32 = (n: number): number[] => [
+  n & 0xff,
+  (n >> 8) & 0xff,
+  (n >> 16) & 0xff,
+  (n >>> 24) & 0xff,
+];
 
 function segment(marker: number, body: readonly number[]): number[] {
   return [0xff, marker, ...be16(body.length + 2), ...body];
@@ -47,9 +57,15 @@ export const ICC_MARKER = 'ICC_PROFILE';
 export const SCAN_BYTES = [0x12, 0x34, 0x56, 0x78, 0xff, 0x00, 0x9a];
 
 export function makeJpeg(o: JpegOptions): Uint8Array {
-  const bytes: number[] = [0xff, 0xd8, ...segment(0xe0, [...enc('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0])];
+  const bytes: number[] = [
+    0xff,
+    0xd8,
+    ...segment(0xe0, [...enc('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]),
+  ];
   if (o.orientation !== undefined || o.gps === true) {
-    bytes.push(...segment(0xe1, exifBody(o.orientation ?? 1, o.gps === true ? enc(GPS_MARKER) : [])));
+    bytes.push(
+      ...segment(0xe1, exifBody(o.orientation ?? 1, o.gps === true ? enc(GPS_MARKER) : [])),
+    );
   }
   if (o.icc === true) bytes.push(...segment(0xe2, [...enc(ICC_MARKER), 0, 1, 1, 9, 9, 9]));
   if (o.iptc === true) bytes.push(...segment(0xed, [...enc('Photoshop 3.0'), 0, 8, 66, 73, 77]));
@@ -87,7 +103,9 @@ export const PNG_TEXT_MARKER = 'Author';
 
 export function makePng(o: PngOptions): Uint8Array {
   const bytes: number[] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  bytes.push(...chunk('IHDR', [...be32(o.width), ...be32(o.height), 8, o.colourType ?? 2, 0, 0, 0]));
+  bytes.push(
+    ...chunk('IHDR', [...be32(o.width), ...be32(o.height), 8, o.colourType ?? 2, 0, 0, 0]),
+  );
   if (o.text === true) bytes.push(...chunk('tEXt', [...enc(PNG_TEXT_MARKER), 0, ...enc('Kav1n')]));
   if (o.exif === true) bytes.push(...chunk('eXIf', [...enc('MM'), 0, 42, 0, 0, 0, 8]));
   bytes.push(...chunk('IDAT', [0x78, 0x9c, 0x63, 0, 0, 0, 2, 0, 1]));
@@ -98,13 +116,45 @@ export function makePng(o: PngOptions): Uint8Array {
 export function makeWebp(width: number, height: number, alpha: boolean): Uint8Array {
   const w = width - 1;
   const h = height - 1;
-  const vp8x = [alpha ? 0x10 : 0, 0, 0, 0, w & 0xff, (w >> 8) & 0xff, (w >> 16) & 0xff, h & 0xff, (h >> 8) & 0xff, (h >> 16) & 0xff];
-  const body = [...enc('WEBP'), ...enc('VP8X'), ...le32(vp8x.length), ...vp8x, ...enc('VP8 '), ...le32(4), 0, 0, 0, 0];
+  const vp8x = [
+    alpha ? 0x10 : 0,
+    0,
+    0,
+    0,
+    w & 0xff,
+    (w >> 8) & 0xff,
+    (w >> 16) & 0xff,
+    h & 0xff,
+    (h >> 8) & 0xff,
+    (h >> 16) & 0xff,
+  ];
+  const body = [
+    ...enc('WEBP'),
+    ...enc('VP8X'),
+    ...le32(vp8x.length),
+    ...vp8x,
+    ...enc('VP8 '),
+    ...le32(4),
+    0,
+    0,
+    0,
+    0,
+  ];
   return Uint8Array.from([...enc('RIFF'), ...le32(body.length), ...body]);
 }
 
 export function makeHeic(): Uint8Array {
-  return Uint8Array.from([...be32(24), ...enc('ftyp'), ...enc('heic'), 0, 0, 0, 0, ...enc('mif1'), ...enc('heic')]);
+  return Uint8Array.from([
+    ...be32(24),
+    ...enc('ftyp'),
+    ...enc('heic'),
+    0,
+    0,
+    0,
+    0,
+    ...enc('mif1'),
+    ...enc('heic'),
+  ]);
 }
 
 export function blobOf(bytes: Uint8Array, type: string, name?: string): File {
@@ -150,7 +200,7 @@ export function createFakeCodec(options: FakeCodecOptions = {}): FakeCodec {
     encodes,
     closed,
     open: () => opened - closed.length,
-    async decode(blob, resize) {
+    decode(blob, resize) {
       decodes.push(blob);
       resizes.push(resize);
       if (options.failDecode?.(blob) === true) throw new Error('decode failed');
@@ -166,12 +216,14 @@ export function createFakeCodec(options: FakeCodecOptions = {}): FakeCodec {
           closed.push(id);
         },
       };
-      return image;
+      return Promise.resolve(image);
     },
-    async encode(_src, width, height, mime) {
-      if (options.failEncode === true) throw new Error('encode failed');
+    encode(_src, width, height, mime) {
+      if (options.failEncode === true) return Promise.reject(new Error('encode failed'));
       encodes.push({ width, height, mime });
-      return new Blob([`encoded:${mime}:${width}x${height}`], { type: mime });
+      return Promise.resolve(
+        new Blob([`encoded:${mime}:${String(width)}x${String(height)}`], { type: mime }),
+      );
     },
   };
 }
