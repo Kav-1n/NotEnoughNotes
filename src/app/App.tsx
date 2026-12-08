@@ -17,7 +17,6 @@ import type { Composition } from './compose';
 import { useWidthClass } from './layout';
 import type { pwaStatus } from './pwaEvents';
 import {
-  EmptyLibrary,
   getRegisteredScreen,
   RegisteredScreenOutlet,
   screenKindForRoute,
@@ -61,7 +60,7 @@ function isRouteRegistered(route: Route): boolean {
   return getRegisteredScreen(kind) !== undefined;
 }
 
-function isRootEmptyLibraryRoute(route: Route): boolean {
+function isLibraryRoot(route: Route): boolean {
   return route.kind === 'library' && route.folderId === undefined && route.query === undefined;
 }
 
@@ -121,16 +120,15 @@ export function App({ boot, composition }: AppProps): JSX.Element {
     boot.onFirstRender?.();
   }, [boot]);
 
-  // Until B9, B1b, and B13 register their screens, unregistered non-root routes land on `#/` (replace)
+  // Until B1b and B13 register their screens, unregistered non-root routes land on `#/` (replace)
   const registered = isRouteRegistered(route);
   useEffect(() => {
-    if (!registered && !isRootEmptyLibraryRoute(route)) {
+    if (!registered && !isLibraryRoot(route)) {
       router.navigate({ kind: 'library' }, { replace: true });
     }
   }, [registered, route, router]);
 
   const skipLink = resolveSkipLink(route);
-  const isCompact = widthClass === 'compact';
   const isSettingsSheet = widthClass !== 'compact' && widthClass !== 'medium';
   const settingsOpen = route.kind === 'settings' && registered;
   const activeBaseRoute = settingsOpen ? baseRoute : route;
@@ -209,12 +207,12 @@ export function App({ boot, composition }: AppProps): JSX.Element {
     };
   }, [settingsOpen]);
 
-  const renderScreen = (targetRoute: Route): JSX.Element => {
+  const renderScreen = (targetRoute: Route): JSX.Element | null => {
     const kind = screenKindForRoute(targetRoute);
     if (getRegisteredScreen(kind)) {
       return <RegisteredScreenOutlet kind={kind} route={targetRoute} router={router} />;
     }
-    return <EmptyLibrary compact={isCompact} />;
+    return null;
   };
 
   return (

@@ -162,7 +162,7 @@ function NotebookEditor({
     editor && status?.mounted === true ? { engine: editor.engine, notebookId } : null;
   function activate(id: string, rect: AnchorRect): void {
     if (id === 'back') {
-      router.navigate({ kind: 'library' });
+      router.back();
       return;
     }
     void services.actions.invoke(id, {

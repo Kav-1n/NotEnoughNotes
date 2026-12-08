@@ -7,6 +7,7 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
 const DEFAULT_DIST_DIR = path.join(REPO_ROOT, 'dist');
 const DEFAULT_EDITOR_SRC_DIR = path.join(REPO_ROOT, 'src', 'app', 'editor');
+const DEFAULT_LIBRARY_SRC_DIR = path.join(REPO_ROOT, 'src', 'app', 'library');
 
 export const INITIAL_JS_GZIP_BUDGET_BYTES = 200 * 1024; // 200 KB gzip
 export const EDITOR_JS_GZIP_BUDGET_BYTES = 250 * 1024; // 250 KB gzip
@@ -18,6 +19,13 @@ export const PRECACHE_RAW_BUDGET_BYTES = 12 * 1024 * 1024; // 12 MB raw
  */
 export const EDITOR_ROUTE_ENTRY = 'src/app/editor/index.tsx';
 export const EDITOR_MANIFEST_SRC_PATTERN = /^(?:src\/)?app\/editor\/index\.[jt]sx?$/;
+
+/**
+ * Fixed Library route entry (B9, R8): dynamically imported by the router, but the Library is the home screen,
+ * so its static closure counts toward the initial JS budget.
+ */
+export const LIBRARY_ROUTE_ENTRY = 'src/app/library/index.tsx';
+export const LIBRARY_MANIFEST_SRC_PATTERN = /^(?:src\/)?app\/library\/index\.[jt]sx?$/;
 
 export interface ViteManifestChunk {
   readonly file: string;
@@ -69,6 +77,17 @@ export function findEditorManifestKey(manifest: ViteManifest): string | null {
   return null;
 }
 
+export function findLibraryManifestKey(manifest: ViteManifest): string | null {
+  for (const [key, chunk] of Object.entries(manifest)) {
+    if (key === 'index.html') continue;
+    const src = (chunk.src ?? key).replaceAll('\\', '/');
+    if (LIBRARY_MANIFEST_SRC_PATTERN.test(src)) {
+      return key;
+    }
+  }
+  return null;
+}
+
 function hasAnyFileRecursively(dir: string): boolean {
   if (!fs.existsSync(dir)) {
     return false;
@@ -107,6 +126,7 @@ function formatMb(bytes: number): string {
 
 export interface BundleCheckOptions {
   readonly editorSrcDir?: string;
+  readonly librarySrcDir?: string;
 }
 
 export interface BundleCheckResult {
@@ -125,6 +145,7 @@ export function checkBundleBudgets(
 ): BundleCheckResult {
   const errors: string[] = [];
   const editorSrcDir = options.editorSrcDir ?? DEFAULT_EDITOR_SRC_DIR;
+  const librarySrcDir = options.librarySrcDir ?? DEFAULT_LIBRARY_SRC_DIR;
   const manifestPath = path.join(distDir, '.vite', 'manifest.json');
   const swPath = path.join(distDir, 'sw.js');
 
@@ -165,6 +186,21 @@ export function checkBundleBudgets(
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  const libraryKey = findLibraryManifestKey(manifest);
+  if (libraryKey !== null) {
+    try {
+      for (const relFile of collectStaticJsFiles(manifest, libraryKey)) {
+        initialJsFiles.add(relFile);
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  } else if (hasAnyFileRecursively(librarySrcDir)) {
+    errors.push(
+      `Files exist under "${librarySrcDir}", but Vite manifest has no matching Library entry for "${LIBRARY_ROUTE_ENTRY}" (${String(LIBRARY_MANIFEST_SRC_PATTERN)}). Ensure the router dynamically imports "${LIBRARY_ROUTE_ENTRY}".`,
+    );
   }
 
   let initialJsGzipBytes = 0;

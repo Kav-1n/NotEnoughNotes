@@ -17,11 +17,17 @@ export interface SeedBundle {
   readonly updates: readonly SeedUpdate[];
 }
 
+// region B13 ids
+// endregion B13 ids
+
 /**
  * Reserved Yjs client IDs owned by shipped frozen seed bundles.
  * Empty in B2; B13 adds its Welcome bundle client ID.
  */
-export const RESERVED_CLIENT_IDS: ReadonlySet<number> = new Set<number>();
+export const RESERVED_CLIENT_IDS: ReadonlySet<number> = new Set<number>([
+  // region B13 reserved
+  // endregion B13 reserved
+]);
 
 export function isReservedClientId(clientId: number, extraReserved?: ReadonlySet<number>): boolean {
   return RESERVED_CLIENT_IDS.has(clientId) || (extraReserved?.has(clientId) ?? false);
