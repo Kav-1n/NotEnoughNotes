@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
+import { isPurgeValid, notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
 import type { FakeFileView } from '@/sync/testing/fakeDrive';
 import type { SimDevice, Simulator } from '@/sync/testing/simulator';
 import { installUnhandledRejectionGuard } from '@/test/data';
 import {
   addPage,
   addStroke,
+  allStrokes,
   createNotebook,
   createSimHarness,
   editLibrary,
@@ -13,14 +14,22 @@ import {
   purgePage,
   readPages,
   readStrokes,
+  restoreNotebook,
   restorePage,
   strokeBytes,
   trashNotebook,
   trashPage,
 } from '@/test/sync/devices';
-import { convergenceProblems, liveSyncFiles, localDocIds } from '@/test/sync/oracle';
+import {
+  convergenceProblems,
+  liveSyncFiles,
+  localDocIds,
+  reconstructionProblems,
+} from '@/test/sync/oracle';
 
 installUnhandledRejectionGuard();
+
+const HOUR = 3_600_000;
 
 /**
  * Purge reconciliation paths of ADR-0004 §10 that the invariant tests (D8) do not reach: orphaned
@@ -33,6 +42,14 @@ function entryOf(device: SimDevice, notebookId: string) {
     library.notebooks
       .list({ includeTrashed: true, includePurged: true })
       .find((entry) => entry.id === notebookId),
+  );
+}
+
+function pageEntryOf(device: SimDevice, notebookId: string, pageId: string) {
+  return device.edit(notebookDocId(notebookId), (doc, services) =>
+    notebookOf(doc, services.model)
+      .pages.list({ includeTrashed: true, includePurged: true })
+      .find((page) => page.id === pageId),
   );
 }
 
@@ -55,6 +72,63 @@ function diagnosticsSince(device: SimDevice, from: number, code: string): unknow
     .slice(from)
     .filter((entry) => entry.code === code)
     .map((entry) => entry.detail);
+}
+
+/** Drive's 30-day trash expiry (or "Empty trash"): the matching trashed files are gone for good. */
+function expireDriveTrash(
+  sim: Simulator,
+  match: (props: Record<string, string>) => boolean,
+): number {
+  const expired = syncFiles(sim, match).filter((file) => file.effectiveTrashed);
+  for (const file of expired) {
+    sim.drive.adminDelete(sim.account.sub, file.id);
+  }
+  return expired.length;
+}
+
+/** Syncs the devices in turn (`converge` would also bring back the devices kept offline). */
+async function syncRounds(sim: Simulator, indexes: readonly number[], rounds = 3): Promise<void> {
+  for (let round = 0; round < rounds; round++) {
+    for (const index of indexes) {
+      await sim.sync(index);
+    }
+  }
+}
+
+/**
+ * The device pushes its local changes, then loses the network before its pull completes and stays
+ * offline: the other devices see its changes before it sees theirs.
+ */
+async function pushThenDrop(sim: Simulator, index: number): Promise<void> {
+  sim.drive.injectFault({ route: 'changes', fault: 'networkBefore', times: 50 });
+  try {
+    await sim.sync(index);
+  } finally {
+    sim.device(index).online.setOnline(false);
+    sim.drive.clearFaults();
+  }
+}
+
+/** Every device holds the restored notebook and every stroke, and Drive's live files rebuild it. */
+async function expectRestored(
+  sim: Simulator,
+  devices: readonly SimDevice[],
+  notebookId: string,
+  pageId: string,
+  strokeIds: readonly string[],
+): Promise<void> {
+  for (const device of devices) {
+    const strokes = await readStrokes(device, pageId);
+    for (const id of strokeIds) {
+      expect(strokes.get(id), `${id} on device ${String(device.index)}`).toEqual(strokeBytes(id));
+    }
+    // The marker stays on the live entry as a harmless field (B11-fix ruling 1).
+    const entry = await entryOf(device, notebookId);
+    expect(entry?.deletedAt).toBeUndefined();
+    expect(entry?.purgedAt).toBeDefined();
+    expect(await reconstructionProblems(sim, device)).toEqual([]);
+  }
+  expect(await convergenceProblems(sim)).toEqual([]);
 }
 
 describe('purge reconciliation (ADR-0004 §10)', () => {
@@ -107,7 +181,7 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
     }
   });
 
-  it('a page purge that raced with a restore is undone: files untrashed, page re-uploaded, marker cleared', async () => {
+  it('a page purge that raced with a restore is undone: files untrashed, page re-uploaded, marker kept', async () => {
     const { sim } = await createSimHarness({ devices: 2, seed: 4102, prefix: 'purge-void-page' });
     try {
       await sim.settle();
@@ -136,10 +210,15 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
 
       b.online.setOnline(true);
       await sim.converge();
-      const cleared = sim.devices.flatMap((device) =>
-        diagnosticsSince(device, 0, 'sync.voidMarkerCleared'),
-      );
-      expect(cleared).toContainEqual({ kind: 'page' });
+      // Each device handles the marker once (ruling 1); b, the holder, re-uploads the page.
+      for (const device of [a, b]) {
+        expect(diagnosticsSince(device, 0, 'sync.voidMarkerHandled')).toEqual([
+          expect.objectContaining({ kind: 'page' }),
+        ]);
+      }
+      expect(diagnosticsSince(b, 0, 'sync.voidMarkerHandled')).toEqual([
+        expect.objectContaining({ uploaded: 1 }),
+      ]);
       for (const file of pageFiles) {
         expect(sim.drive.file(sim.account.sub, file.id)?.effectiveTrashed).toBe(false);
       }
@@ -150,6 +229,10 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
         const strokes = await readStrokes(device, pageId);
         expect(strokes.get('v1')).toEqual(strokeBytes('v1'));
         expect(strokes.get('v2')).toEqual(strokeBytes('v2'));
+        // The marker stays as a harmless field: the page is live, not purged.
+        const entry = await pageEntryOf(device, notebookId, pageId);
+        expect(entry?.purgedAt).toBeDefined();
+        expect(entry !== undefined && isPurgeValid(entry)).toBe(false);
       }
       expect(await convergenceProblems(sim)).toEqual([]);
     } finally {
@@ -198,5 +281,207 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
     } finally {
       await sim.dispose();
     }
+  });
+
+  describe('void markers are handled once per device and never cleared (B11-fix ruling 1)', () => {
+    it('P1a: the purging device learns of the restore first; both devices keep every stroke', async () => {
+      const { sim } = await createSimHarness({ devices: 2, seed: 4104, prefix: 'purge-void-p1a' });
+      try {
+        await sim.settle();
+        const a = sim.device(0);
+        const b = sim.device(1);
+        const { notebookId, pageId } = await createNotebook(a, 'Lecture Notes');
+        await addStroke(a, pageId, 'v1');
+        await sim.converge();
+        await trashNotebook(a, notebookId);
+        await sim.converge();
+
+        // b restores the notebook and syncs while a is offline; a then deletes it forever.
+        a.online.setOnline(false);
+        await restoreNotebook(b, notebookId);
+        await addStroke(b, pageId, 'b1');
+        await sim.sync(1);
+        await purgeNotebook(sim, a, notebookId);
+        a.online.setOnline(true);
+        await sim.converge();
+
+        await expectRestored(sim, [a, b], notebookId, pageId, ['v1', 'b1']);
+        // Each device handled the marker once; b, the holder, re-uploaded both docs.
+        expect(diagnosticsSince(a, 0, 'sync.voidMarkerHandled')).toEqual([
+          expect.objectContaining({ kind: 'notebook' }),
+        ]);
+        expect(diagnosticsSince(b, 0, 'sync.voidMarkerHandled')).toEqual([
+          expect.objectContaining({ kind: 'notebook', uploaded: 2 }),
+        ]);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
+
+    it('P1b: Drive trash expired and the purging device learns of the restore first; the holder re-uploads', async () => {
+      const { sim } = await createSimHarness({ devices: 2, seed: 4105, prefix: 'purge-void-p1b' });
+      try {
+        await sim.settle();
+        const a = sim.device(0);
+        const b = sim.device(1);
+        const { notebookId, pageId } = await createNotebook(a, 'Chem Midterm');
+        await addStroke(a, pageId, 'v1');
+        await sim.converge();
+        await trashNotebook(a, notebookId);
+        await sim.converge();
+
+        // a deletes the notebook forever; its Drive files then leave Drive's trash for good.
+        await purgeNotebook(sim, a, notebookId);
+        await sim.sync(0);
+        expect(expireDriveTrash(sim, (props) => props.nb === notebookId)).toBeGreaterThan(0);
+        // b has not pulled since: it restores the notebook, its push lands, its pull does not.
+        expect((await entryOf(b, notebookId))?.purgedAt).toBeUndefined();
+        await restoreNotebook(b, notebookId);
+        await addStroke(b, pageId, 'b1');
+        await pushThenDrop(sim, 1);
+        // a learns of the restore while b is away; it holds no doc of the notebook.
+        await sim.sync(0);
+        await sim.sync(0);
+        expect((await entryOf(a, notebookId))?.deletedAt).toBeUndefined();
+        b.online.setOnline(true);
+        await sim.converge();
+        await sim.advance(25 * HOUR);
+        await sim.converge();
+
+        expect(liveSyncFiles(sim).some((entry) => entry.doc === notebookDocId(notebookId))).toBe(
+          true,
+        );
+        await expectRestored(sim, [a, b], notebookId, pageId, ['v1', 'b1']);
+        expect(diagnosticsSince(a, 0, 'sync.voidMarkerHandled')).toHaveLength(1);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
+
+    it('3 devices, Drive trash expired: two holders, one with a stale view, keep every stroke everywhere', async () => {
+      const { sim } = await createSimHarness({
+        devices: 3,
+        seed: 4106,
+        prefix: 'purge-void-three',
+      });
+      try {
+        await sim.settle();
+        const a = sim.device(0);
+        const b = sim.device(1);
+        const c = sim.device(2);
+        const { notebookId, pageId } = await createNotebook(a, 'Field Notes');
+        await addStroke(a, pageId, 'v1');
+        await sim.converge();
+
+        // c keeps writing offline, so its view of the notebook goes stale.
+        c.online.setOnline(false);
+        await addStroke(c, pageId, 'c1');
+        await trashNotebook(a, notebookId);
+        await syncRounds(sim, [0, 1], 1);
+        // a deletes the notebook forever; its Drive files then leave Drive's trash for good.
+        await purgeNotebook(sim, a, notebookId);
+        await sim.sync(0);
+        expect(expireDriveTrash(sim, (props) => props.nb === notebookId)).toBeGreaterThan(0);
+        // c comes back while the purge is still valid (nobody has restored the notebook yet).
+        c.online.setOnline(true);
+        await sim.sync(2);
+        await sim.sync(2);
+        // b, which has not pulled since the trash, restores it: its push lands, its pull does not.
+        expect((await entryOf(b, notebookId))?.purgedAt).toBeUndefined();
+        await restoreNotebook(b, notebookId);
+        await addStroke(b, pageId, 'b1');
+        await pushThenDrop(sim, 1);
+        // a and c learn of the restore while b is away.
+        await syncRounds(sim, [0, 2], 2);
+        for (const device of [a, c]) {
+          expect((await entryOf(device, notebookId))?.deletedAt).toBeUndefined();
+        }
+        b.online.setOnline(true);
+        await sim.converge();
+        await sim.advance(25 * HOUR);
+        await sim.converge();
+
+        for (const device of [a, b, c]) {
+          const strokes = await allStrokes(device);
+          for (const id of ['v1', 'b1', 'c1']) {
+            expect(strokes.get(id) ?? [], `${id} on device ${String(device.index)}`).toContainEqual(
+              strokeBytes(id),
+            );
+          }
+          expect(await reconstructionProblems(sim, device)).toEqual([]);
+        }
+        expect(await convergenceProblems(sim)).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    }, 120_000);
+
+    it('a fresh device that joins later handles the marker once and untrashes no file of a purged page', async () => {
+      const { sim } = await createSimHarness({
+        devices: 3,
+        seed: 4107,
+        prefix: 'purge-void-fresh',
+        autoStart: false,
+      });
+      try {
+        const a = sim.device(0);
+        const b = sim.device(1);
+        const d = sim.device(2);
+        // d has never synced; it joins at the end.
+        d.online.setOnline(false);
+        sim.start();
+        await sim.settle();
+        const { notebookId, pageId } = await createNotebook(a, 'Seminar');
+        const goner = await addPage(a, notebookId);
+        await addStroke(a, pageId, 'v1');
+        await addStroke(a, goner, 'g1');
+        await syncRounds(sim, [0, 1]);
+        // One page is deleted forever: its files go to Drive's trash and must stay there.
+        await trashPage(a, notebookId, goner);
+        await purgePage(sim, a, notebookId, goner);
+        await syncRounds(sim, [0, 1]);
+        const gonerFiles = syncFiles(sim, (props) => props.doc === pageDocId(goner));
+        expect(gonerFiles.length).toBeGreaterThan(0);
+        for (const file of gonerFiles) {
+          expect(file.effectiveTrashed).toBe(true);
+        }
+
+        // The notebook's delete forever races with b's restore, and a learns of the restore first.
+        await trashNotebook(a, notebookId);
+        await syncRounds(sim, [0, 1], 1);
+        await purgeNotebook(sim, a, notebookId);
+        await sim.sync(0);
+        expect((await entryOf(b, notebookId))?.purgedAt).toBeUndefined();
+        await restoreNotebook(b, notebookId);
+        await addStroke(b, pageId, 'b1');
+        await pushThenDrop(sim, 1);
+        await sim.sync(0);
+        await sim.sync(0);
+        b.online.setOnline(true);
+        await syncRounds(sim, [0, 1], 4);
+
+        // d joins and converges with the others.
+        await sim.converge();
+        expect(diagnosticsSince(d, 0, 'sync.voidMarkerHandled')).toEqual([
+          expect.objectContaining({ kind: 'notebook', untrashed: 0 }),
+        ]);
+        for (const file of gonerFiles) {
+          const now = sim.drive.file(sim.account.sub, file.id);
+          expect(now?.effectiveTrashed).toBe(true);
+          // Never untrashed and trashed again: the file was not touched at all.
+          expect(now?.version).toBe(file.version);
+        }
+        for (const device of [a, b, d]) {
+          expect(await localDocIds(sim, device)).not.toContain(pageDocId(goner));
+          expect(await readPages(device, notebookId)).toEqual([pageId]);
+          const strokes = await readStrokes(device, pageId);
+          expect(strokes.get('v1')).toEqual(strokeBytes('v1'));
+          expect(strokes.get('b1')).toEqual(strokeBytes('b1'));
+        }
+        expect(await convergenceProblems(sim)).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    }, 120_000);
   });
 });

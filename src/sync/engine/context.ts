@@ -38,7 +38,8 @@ export const STEP_NAMES = [
   'purge:trash',
   'void:untrash',
   'void:snapshot',
-  'void:clear',
+  // Renamed from 'void:clear' in place (B11-fix ruling 1), so seeded scripts pick the same steps.
+  'void:record',
   'blob:uploading',
   'blob:uploaded',
   'blob:downloaded',

@@ -298,6 +298,12 @@ export function readFolders(raw: unknown): FoldersRecord {
 
 // --- Meta access inside a transaction -------------------------------------------------------------
 
+/**
+ * Void markers this device has handled (B11-fix ruling 1), a string set: `<target>@<purgedAt>/<purgeOf>`
+ * once handled, `<that>|<step>` for each finished step before then. Device-local; a reset clears it.
+ */
+export const VOID_HANDLED_KEY = 'sync.voidHandled';
+
 export async function metaGet(t: LocalTx, key: string): Promise<unknown> {
   return t.objectStore('meta').get(key);
 }

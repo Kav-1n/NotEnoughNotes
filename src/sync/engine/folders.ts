@@ -21,6 +21,7 @@ import {
   metaPut,
   readFolders,
   readProblem,
+  VOID_HANDLED_KEY,
 } from './records';
 import { getOrNull } from './upload';
 
@@ -274,8 +275,8 @@ export interface ResetOptions {
 /**
  * Forgets everything known about the old root in one transaction (local data is never touched):
  * `applied`, `syncedSV`, pending uploads and quarantine/unsupported entries are cleared, blob rows
- * fall back to `local`/`remote`, and every doc with local state is queued for a `forceApply`
- * snapshot (`folders.reseed`) so the new root receives all of it (§10).
+ * fall back to `local`/`remote`, void-marker records are dropped, and every doc with local state
+ * is queued for a `forceApply` snapshot (`folders.reseed`) so the new root receives all of it (§10).
  */
 export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<void> {
   const { store, blobStore } = ctx.deps;
@@ -349,6 +350,8 @@ export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<v
       await metaPut(t, 'sync.folders', value);
       await metaDelete(t, 'sync.lastReconcileAt');
       await metaDelete(t, 'sync.pageToken');
+      // Void-marker records (ruling 1) name the old root's files; the reseed re-uploads every doc.
+      await metaDelete(t, VOID_HANDLED_KEY);
       if (options.adopt !== undefined) {
         await metaDelete(t, 'sync.idPool');
         await metaPut(t, 'sync.binding', { sub: options.adopt.sub, email: options.adopt.email });

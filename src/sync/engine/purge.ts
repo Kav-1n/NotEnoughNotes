@@ -6,7 +6,9 @@ import {
   type NotebookEntry,
   notebookOf,
   type PageEntry,
+  type RecordingEntry,
   SYSTEM_ORIGIN,
+  type TrashFields,
 } from '@/model';
 import { type ReconciledVoidMarker, reconcilePurges } from '@/storage';
 import type { DriveFile } from '../drive/client';
@@ -14,18 +16,28 @@ import { NotFoundError } from '../drive/errors';
 import { type DriveQuery, Q } from '../drive/query';
 import { type NenProps, parseAppProperties } from '../format/appProperties';
 import { createCanCollect, localNotebookIds } from './blobs';
-import { type Ctx, hasLocalState, readDocSnapshot } from './context';
+import { type Ctx, hasLocalState, readDocSnapshot, sortDocIds } from './context';
 import { writeSnapshot } from './push';
-import { hasProblem, metaGet, metaPut, readProblem, readStringSet } from './records';
+import {
+  type FolderIds,
+  hasProblem,
+  metaGet,
+  metaPut,
+  readProblem,
+  readStringSet,
+  VOID_HANDLED_KEY,
+} from './records';
 
 /**
  * Purge reconciliation (ADR-0004 §10, B11 Deliverable 9). After every pull that applied something
  * and on the first cycle after `start()`:
  * 1. the local sweep (`reconcilePurges`, B2) purges validly marked notebooks and pages, saving
  *    later or unuploaded local changes into a recovered copy first (D8);
- * 2. every void marker (a purge raced with a restore) is undone on Drive: its files are untrashed,
- *    `forceApply` snapshots of its docs are uploaded, and only then is the marker cleared (a crash
- *    in between repeats the earlier steps, never skips them);
+ * 2. every void marker (a purge raced with a restore) is handled once per device and marker (B11-fix
+ *    ruling 1): the device untrashes the target's trashed files in the active root and uploads
+ *    `forceApply` snapshots of every target doc it holds, then records that in `meta`. No device
+ *    ever clears the marker: it is the signal that makes every holder re-upload, so a device
+ *    without the docs must not be able to erase it (a crash repeats steps, never skips them);
  * 3. the Drive files of every valid marker are trashed (never deleted), once per marker and again
  *    for late files seen in a full reconciliation listing;
  * 4. after a full reconciliation, `nb:` docs with no library entry are re-linked as
@@ -74,6 +86,12 @@ function pageEntries(ctx: Ctx, notebookId: string): Promise<PageEntry[] | null> 
   );
 }
 
+function recordingEntries(ctx: Ctx, notebookId: string): Promise<RecordingEntry[] | null> {
+  return withScratch(ctx, `nb:${notebookId}`, (doc) =>
+    notebookOf(doc, ctx.deps.model).recordings.list({ includeTrashed: true, includePurged: true }),
+  );
+}
+
 function isSyncFile(props: NenProps | null): props is NenProps {
   return props !== null && (props.k === 'log' || props.k === 'snap');
 }
@@ -89,87 +107,294 @@ async function setTrashed(ctx: Ctx, fileId: string, trashed: boolean): Promise<v
   }
 }
 
-// --- Void markers ---------------------------------------------------------------------------------
+// --- Void markers (B11-fix ruling 1) ---------------------------------------------------------------
 
-function voidQuery(marker: ReconciledVoidMarker): DriveQuery | null {
+/**
+ * One void marker as this device handles it. `key` names the target and the marker's `purgedAt`
+ * and `purgeOf`, so a later trash and purge of the same target (which overwrites both) is a new
+ * marker that is handled again.
+ */
+interface VoidTarget {
+  readonly marker: VoidableMarker;
+  readonly key: string;
+  /** `sync.purgeTrashed` keys of this target start with this prefix (`null`: none exist). */
+  readonly trashPrefix: string | null;
+}
+
+/**
+ * Folder markers need nothing on Drive: folders live in `lib`, which no purge trashes or deletes
+ * locally (and the notebooks of a purged folder carry markers of their own).
+ */
+type VoidableMarker = Exclude<ReconciledVoidMarker, { readonly kind: 'folder' }>;
+
+function markerKey(prefix: string, fields: TrashFields): string {
+  return `${prefix}@${hlcKey(fields.purgedAt)}/${hlcKey(fields.purgeOf)}`;
+}
+
+function stillVoid(fields: TrashFields | undefined): fields is TrashFields {
+  return (
+    fields !== undefined &&
+    (fields.purgedAt !== undefined || fields.purgeOf !== undefined) &&
+    !isPurgeValid(fields)
+  );
+}
+
+/** Reads the marker's fields from the stored docs (`null`: gone or no longer void; next pass). */
+async function voidTarget(
+  ctx: Ctx,
+  marker: ReconciledVoidMarker,
+  library: readonly NotebookEntry[] | null,
+): Promise<VoidTarget | null> {
   switch (marker.kind) {
-    case 'notebook':
-      return Q.and(Q.appProp('nb', marker.notebookId), Q.trashed(true));
-    case 'page':
-      return Q.and(Q.appProp('doc', `pg:${marker.pageId}`), Q.trashed(true));
     case 'folder':
-    case 'recording':
-      // Folders live in `lib`; recordings are blobs, which purge never trashes.
       return null;
-  }
-}
-
-async function voidDocIds(ctx: Ctx, marker: ReconciledVoidMarker): Promise<string[]> {
-  switch (marker.kind) {
     case 'notebook': {
-      const pages = (await pageEntries(ctx, marker.notebookId)) ?? [];
-      return [`nb:${marker.notebookId}`, ...pages.map((p) => `pg:${p.id}`)];
+      const entry = library?.find((e) => e.id === marker.notebookId);
+      return stillVoid(entry)
+        ? {
+            marker,
+            key: markerKey(`notebook:${marker.notebookId}`, entry),
+            trashPrefix: `notebook:${marker.notebookId}:`,
+          }
+        : null;
     }
-    case 'page':
-      return [`pg:${marker.pageId}`];
-    case 'folder':
-      return ['lib'];
-    case 'recording':
-      return [`nb:${marker.notebookId}`];
+    case 'page': {
+      const pages = await pageEntries(ctx, marker.notebookId);
+      const entry = pages?.find((p) => p.id === marker.pageId);
+      return stillVoid(entry)
+        ? {
+            marker,
+            key: markerKey(`page:${marker.pageId}`, entry),
+            trashPrefix: `page:${marker.pageId}:`,
+          }
+        : null;
+    }
+    case 'recording': {
+      const recordings = await recordingEntries(ctx, marker.notebookId);
+      const entry = recordings?.find((r) => r.id === marker.recordingId);
+      return stillVoid(entry)
+        ? {
+            marker,
+            key: markerKey(`recording:${marker.notebookId}/${marker.recordingId}`, entry),
+            trashPrefix: null,
+          }
+        : null;
+    }
   }
 }
 
-/** Clears the marker through the managed doc (a local write that the next push uploads). */
-async function clearMarker(ctx: Ctx, marker: ReconciledVoidMarker): Promise<boolean> {
-  const { deps } = ctx;
-  if (marker.kind === 'notebook' || marker.kind === 'folder') {
-    if (deps.docStore.isReadOnly('lib')) {
-      return false;
-    }
-    const id = marker.kind === 'notebook' ? marker.notebookId : marker.folderId;
-    ctx.alive();
-    deps.library().clearVoidMarker({ kind: marker.kind, id }, SYSTEM_ORIGIN);
-    return true;
+/**
+ * Log and snapshot files of the target in the active root's `log` and `snap` folders, trashed or
+ * not (a file in an old, trashed root is never untrashed into the user's Drive).
+ */
+async function targetFiles(
+  ctx: Ctx,
+  ids: FolderIds,
+  marker: VoidableMarker,
+): Promise<readonly DriveFile[]> {
+  let match: DriveQuery;
+  if (marker.kind === 'notebook') {
+    match = Q.appProp('nb', marker.notebookId);
+  } else if (marker.kind === 'page') {
+    match = Q.appProp('doc', `pg:${marker.pageId}`);
+  } else {
+    // A recording's audio is a blob, which purge never trashes; its entry lives in the `nb:` doc.
+    return [];
   }
-  const nbDocId = `nb:${marker.notebookId}` as const;
-  if (deps.docStore.isReadOnly(nbDocId)) {
+  const scope = Q.or(Q.inParents(ids.log), Q.inParents(ids.snap));
+  const { value } = await ctx.drive.list(Q.and(match, scope), { signal: ctx.signal });
+  return value.filter((file) => isSyncFile(parseAppProperties(file.appProperties)));
+}
+
+/**
+ * Every doc of the target this device may hold: for a notebook its `nb:` doc and every page doc
+ * it knows of (from the local `nb:` doc, the Drive files and the session cache) except pages that
+ * are validly purged; for a page its `pg:` doc; for a recording its `nb:` doc.
+ */
+function targetDocIds(
+  ctx: Ctx,
+  marker: VoidableMarker,
+  pages: readonly PageEntry[],
+  files: readonly DriveFile[],
+  purgedPages: ReadonlySet<string>,
+): string[] {
+  if (marker.kind === 'page') {
+    return [`pg:${marker.pageId}`];
+  }
+  if (marker.kind === 'recording') {
+    return [`nb:${marker.notebookId}`];
+  }
+  const notebookId = marker.notebookId;
+  const out = new Set<string>([`nb:${notebookId}`]);
+  const addPage = (docId: string): void => {
+    if (docId.startsWith('pg:') && !purgedPages.has(docId.slice(3))) {
+      out.add(docId);
+    }
+  };
+  for (const page of pages) {
+    addPage(`pg:${page.id}`);
+  }
+  for (const file of files) {
+    addPage(parseAppProperties(file.appProperties)?.doc ?? '');
+  }
+  for (const [docId, nb] of ctx.nbOf) {
+    if (nb === notebookId) {
+      addPage(docId);
+    }
+  }
+  return sortDocIds(out, ctx);
+}
+
+async function addVoidRecords(ctx: Ctx, keys: readonly string[]): Promise<void> {
+  ctx.alive();
+  await ctx.deps.store.tx(['meta'], 'readwrite', async (t) => {
+    const current = readStringSet(await metaGet(t, VOID_HANDLED_KEY));
+    const next = { ...current };
+    for (const key of keys) {
+      next[key] = true;
+    }
+    await metaPut(t, VOID_HANDLED_KEY, next);
+  });
+}
+
+/** The marker is handled: one record replaces its progress, and its old Drive-trash record goes. */
+async function finishVoidTarget(ctx: Ctx, target: VoidTarget): Promise<void> {
+  ctx.alive();
+  const progress = `${target.key}|`;
+  await ctx.deps.store.tx(['meta'], 'readwrite', async (t) => {
+    const handled = readStringSet(await metaGet(t, VOID_HANDLED_KEY));
+    const next: Record<string, true> = { [target.key]: true };
+    for (const key of Object.keys(handled)) {
+      if (!key.startsWith(progress)) {
+        next[key] = true;
+      }
+    }
+    await metaPut(t, VOID_HANDLED_KEY, next);
+    const { trashPrefix } = target;
+    if (trashPrefix !== null) {
+      const trashed = readStringSet(await metaGet(t, PROGRESS_KEY));
+      const kept = Object.fromEntries(
+        Object.keys(trashed)
+          .filter((key) => !key.startsWith(trashPrefix))
+          .map((key) => [key, true] as const),
+      );
+      if (Object.keys(kept).length !== Object.keys(trashed).length) {
+        await metaPut(t, PROGRESS_KEY, kept);
+      }
+    }
+  });
+}
+
+/**
+ * Should the page files of a notebook target wait for its `nb:` doc? Only that doc says which
+ * pages are validly purged, and their files must stay in Drive's trash. They wait while this
+ * device lacks the doc but can still get it: one of the doc's files is in the active root (it was
+ * just untrashed if it was trashed) and no problem keeps it from applying. Otherwise nothing can
+ * tell the pages apart, and every page file comes back (a resurrected page beats a lost one).
+ */
+async function pagesWaitForNotebook(
+  ctx: Ctx,
+  notebookId: string,
+  files: readonly DriveFile[],
+): Promise<boolean> {
+  const docId = `nb:${notebookId}`;
+  if (!files.some((file) => parseAppProperties(file.appProperties)?.doc === docId)) {
     return false;
   }
-  ctx.alive();
-  const doc = await deps.docStore.open(nbDocId);
-  try {
-    const nb = notebookOf(doc, deps.model);
-    if (marker.kind === 'page') {
-      nb.pages.clearVoidMarker(marker.pageId, SYSTEM_ORIGIN);
-    } else {
-      nb.recordings.clearVoidMarker(marker.recordingId, SYSTEM_ORIGIN);
-    }
-  } finally {
-    deps.docStore.release(nbDocId);
-  }
-  return true;
+  const rec = await ctx.deps.store.tx(['sync'], 'readonly', async (t) =>
+    t.objectStore('sync').get(docId),
+  );
+  return !hasProblem(readProblem(rec?.problem));
 }
 
-async function undoVoidMarker(ctx: Ctx, marker: ReconciledVoidMarker): Promise<void> {
-  const query = voidQuery(marker);
-  if (query !== null) {
-    const { value: files } = await ctx.drive.list(query, { signal: ctx.signal });
+/**
+ * Handles one void marker on this device (ruling 1). Every device untrashes the target's trashed
+ * files once (skipping files of pages it knows to be validly purged), so a device that trashed
+ * them under a stale view undoes its own trash as soon as it learns of the restore. A device that
+ * holds local state for the target then uploads `forceApply` snapshots of every target doc it
+ * holds. The record is written only when every step succeeded; a failed or skipped upload, or page
+ * files still waiting for the `nb:` doc, leave it for a later pass, which repeats only the steps
+ * not yet recorded. No doc is ever created.
+ */
+async function handleVoidTarget(
+  ctx: Ctx,
+  ids: FolderIds,
+  target: VoidTarget,
+  handled: Readonly<Record<string, true>>,
+): Promise<void> {
+  const { marker, key } = target;
+  const pages = marker.kind === 'notebook' ? await pageEntries(ctx, marker.notebookId) : null;
+  const purgedPages = new Set(
+    (pages ?? []).filter((page) => isPurgeValid(page)).map((page) => page.id),
+  );
+  const files = await targetFiles(ctx, ids, marker);
+  const untrashKey = `${key}|untrash`;
+  let complete = true;
+  let untrashed = 0;
+  if (handled[untrashKey] !== true) {
+    const waitForPages =
+      marker.kind === 'notebook' &&
+      pages === null &&
+      (await pagesWaitForNotebook(ctx, marker.notebookId, files));
     for (const file of files) {
-      if (file.trashed === true && isSyncFile(parseAppProperties(file.appProperties))) {
-        await setTrashed(ctx, file.id, false);
+      const doc = parseAppProperties(file.appProperties)?.doc ?? '';
+      const page = marker.kind === 'notebook' && doc.startsWith('pg:') ? doc.slice(3) : null;
+      if (file.trashed !== true || (page !== null && (waitForPages || purgedPages.has(page)))) {
+        continue;
       }
+      await setTrashed(ctx, file.id, false);
+      untrashed++;
+    }
+    if (waitForPages) {
+      // The `nb:` doc arrives with a later pull, which makes the next purge pass due.
+      complete = false;
+    } else {
+      await addVoidRecords(ctx, [untrashKey]);
     }
   }
   ctx.step('void:untrash');
-  for (const docId of await voidDocIds(ctx, marker)) {
-    await writeSnapshot(ctx, docId, { forceApply: true });
+  let uploaded = 0;
+  for (const docId of targetDocIds(ctx, marker, pages ?? [], files, purgedPages)) {
+    const docKey = `${key}|${docId}`;
+    if (handled[docKey] === true || !hasLocalState(await readDocSnapshot(ctx, docId))) {
+      continue;
+    }
+    if ((await writeSnapshot(ctx, docId, { forceApply: true })) === 'confirmed') {
+      await addVoidRecords(ctx, [docKey]);
+      uploaded++;
+    } else {
+      // Read-only here (a newer schema): retried on a later pass, the record stays unwritten.
+      complete = false;
+    }
   }
   ctx.step('void:snapshot');
-  if (await clearMarker(ctx, marker)) {
-    await ctx.deps.docStore.flush();
-    ctx.diag('sync.voidMarkerCleared', { kind: marker.kind });
+  if (!complete) {
+    ctx.diag('sync.voidMarkerPending', { kind: marker.kind, untrashed, uploaded });
+    return;
   }
-  ctx.step('void:clear');
+  await finishVoidTarget(ctx, target);
+  ctx.diag('sync.voidMarkerHandled', { kind: marker.kind, untrashed, uploaded });
+  ctx.step('void:record');
+}
+
+async function handleVoidMarkers(
+  ctx: Ctx,
+  ids: FolderIds,
+  markers: readonly ReconciledVoidMarker[],
+): Promise<void> {
+  if (markers.length === 0) {
+    return;
+  }
+  const handled = await ctx.deps.store.tx(['meta'], 'readonly', async (t) =>
+    readStringSet(await metaGet(t, VOID_HANDLED_KEY)),
+  );
+  const library = markers.some((m) => m.kind === 'notebook') ? await libraryEntries(ctx) : null;
+  for (const marker of markers) {
+    const target = await voidTarget(ctx, marker, library);
+    if (target !== null && handled[target.key] !== true) {
+      await handleVoidTarget(ctx, ids, target, handled);
+    }
+  }
 }
 
 // --- Drive trash for valid markers ------------------------------------------------------------------
@@ -315,10 +540,9 @@ export async function runPurges(ctx: Ctx, options: PurgeRunOptions): Promise<voi
     ctx.step('purge:local');
   }
   // A newer `sync/vN` on Drive stops every Drive write (§3); the local half above still runs.
-  if (ctx.folders.ids !== null && !ctx.updateRequired) {
-    for (const marker of result.voidMarkers) {
-      await undoVoidMarker(ctx, marker);
-    }
+  const ids = ctx.folders.ids;
+  if (ids !== null && !ctx.updateRequired) {
+    await handleVoidMarkers(ctx, ids, result.voidMarkers);
     await trashValidMarkers(ctx, new Set(result.skippedInUse), options.listing);
   }
   if (options.orphans) {
