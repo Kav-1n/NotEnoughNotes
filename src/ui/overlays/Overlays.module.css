@@ -85,8 +85,8 @@
   min-height: 0;
 }
 
-.sheetCompact .sheetBody {
-  padding: var(--space-3);
+.sheetBodyDense {
+  padding-block: var(--space-3);
   gap: var(--space-3);
 }
 
@@ -318,6 +318,10 @@
   font-size: var(--text-caption-size);
   color: var(--text-tertiary);
   flex-shrink: 0;
+}
+
+.menuItemActive .menuShortcut {
+  color: var(--text-secondary);
 }
 
 @media (any-pointer: fine) {

@@ -240,6 +240,7 @@ export function MoreMenu({
         title={titleHeader ?? t('editor.more')}
         detent="medium"
         compact
+        dense
       >
         {statusRow ? (
           <div data-more-status-row="true" className={styles.moreStatusRow}>
