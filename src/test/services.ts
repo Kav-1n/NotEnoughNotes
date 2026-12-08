@@ -34,6 +34,7 @@ import {
 import type { PlatformBridge } from '@/platform';
 import { createFakeBridge, type FakeBridge } from '@/platform/testing';
 import { createTestIdleGate, type TestIdleGate, type TestIdleGateHandle } from './idle'; // B14
+import { createTestKeymap, type TestKeymap } from './keymap'; // B12
 import {
   type BlobStore,
   createBlobStore,
@@ -96,7 +97,17 @@ export interface TestDeviceSettingValueMap {
   readonly 'selection.lassoFilters': { handwriting: boolean; typedText: boolean; images: boolean };
   // endregion B3s
   // region B4
-  // B4: pages.navigatorTab, pages.customTemplates
+  readonly 'pages.navigatorTab': 'pages' | 'outlines' | 'bookmarks';
+  readonly 'pages.customTemplates': readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly blob: string;
+    readonly mime: string;
+    readonly bytes: number;
+    readonly sourceKind: 'image' | 'pdf';
+    readonly naturalSize: { readonly w: number; readonly h: number };
+    readonly createdAt: number;
+  }[];
   // endregion B4
   // region B5
   // B5: none yet
@@ -119,6 +130,8 @@ export interface TestDeviceSettingValueMap {
   // endregion B10
   // region B12
   // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false)
+  readonly 'palm.fingerDrawTipShown': boolean;
+  readonly 'diagnostics.hud': boolean;
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state
@@ -210,7 +223,7 @@ export interface TestServices {
   canCollect?: Parameters<typeof runBlobGc>[0]['canCollect'];
   // endregion B11w
   // region B12
-  // keymap
+  readonly keymap: TestKeymap;
   // endregion B12
   // region B14
   idle: TestIdleGate;
@@ -331,6 +344,68 @@ const TEST_DEVICE_RULES: {
     },
   },
   // endregion B3s
+  // region B4
+  'pages.navigatorTab': testEnumRule(['pages', 'outlines', 'bookmarks'] as const, 'pages'),
+  'pages.customTemplates': {
+    defaultValue: [],
+    parse(raw: unknown) {
+      if (!Array.isArray(raw)) return [];
+      const out: {
+        readonly id: string;
+        readonly name: string;
+        readonly blob: string;
+        readonly mime: string;
+        readonly bytes: number;
+        readonly sourceKind: 'image' | 'pdf';
+        readonly naturalSize: { readonly w: number; readonly h: number };
+        readonly createdAt: number;
+      }[] = [];
+      const seen = new Set<string>();
+      for (const entry of raw as unknown[]) {
+        if (typeof entry !== 'object' || entry === null) continue;
+        const r = entry as Record<string, unknown>;
+        const ns = r.naturalSize as Record<string, unknown> | null | undefined;
+        if (
+          typeof r.id !== 'string' ||
+          r.id.length === 0 ||
+          seen.has(r.id) ||
+          typeof r.name !== 'string' ||
+          typeof r.blob !== 'string' ||
+          !/^[0-9a-f]{64}$/i.test(r.blob) ||
+          typeof r.mime !== 'string' ||
+          typeof r.bytes !== 'number' ||
+          !Number.isFinite(r.bytes) ||
+          r.bytes < 0 ||
+          (r.sourceKind !== 'image' && r.sourceKind !== 'pdf') ||
+          typeof r.createdAt !== 'number' ||
+          !Number.isFinite(r.createdAt) ||
+          typeof ns !== 'object' ||
+          ns === null ||
+          typeof ns.w !== 'number' ||
+          !Number.isFinite(ns.w) ||
+          ns.w <= 0 ||
+          typeof ns.h !== 'number' ||
+          !Number.isFinite(ns.h) ||
+          ns.h <= 0
+        ) {
+          continue;
+        }
+        seen.add(r.id);
+        out.push({
+          id: r.id,
+          name: r.name,
+          blob: r.blob,
+          mime: r.mime,
+          bytes: r.bytes,
+          sourceKind: r.sourceKind,
+          naturalSize: { w: ns.w, h: ns.h },
+          createdAt: r.createdAt,
+        });
+      }
+      return out;
+    },
+  },
+  // endregion B4
   // B9
   'library.view': testEnumRule(['grid', 'list'] as const, 'grid'),
   'library.sort': {
@@ -380,6 +455,10 @@ const TEST_DEVICE_RULES: {
         : [];
     },
   },
+  // region B12
+  'palm.fingerDrawTipShown': testBoolRule(false),
+  'diagnostics.hud': testBoolRule(false),
+  // endregion B12
   // region B14
   'pwa.installDismissed': testBoolRule(false),
   'pwa.installRemindAfter': {
@@ -848,6 +927,7 @@ export async function createTestServices(
     blobPins,
     exportNotebook,
     idle, // B14
+    keymap: createTestKeymap(), // B12
     dispose,
   };
 

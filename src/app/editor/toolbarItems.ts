@@ -67,6 +67,10 @@ const EXTRA_MORE = [
   // endregion B8
   // region B10
   // endregion B10
+  // region B14p
+  ['tool.select:laser', 'tools', 'laser'],
+  ['view.presentToggle', 'share', 'presentation'],
+  // endregion B14p
 ] as const;
 
 export interface ToolbarItemsOptions {
@@ -186,12 +190,16 @@ export function toolbarItems(
   for (const [id, group, icon] of EXTRA_MORE) {
     const action = actions.get(id);
     if (action) {
+      const menuCtx = { ...ctx, source: 'menu' } as const;
+      const shortcut = ariaKeyShortcuts(action.shortcuts);
       more.push({
         id,
         group,
         icon,
         label: action.title,
-        disabled: !action.enabled({ ...ctx, source: 'menu' }),
+        disabled: !action.enabled(menuCtx),
+        ...(action.checked && { pressed: action.checked(menuCtx) }),
+        ...(shortcut && { ariaKeyShortcuts: shortcut }),
       });
     }
   }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { PAPER_TOKENS, type PaperId } from '../src/design/tokens.ts';
+import { INK_TOKENS, PAPER_TOKENS, type PaperId } from '../src/design/tokens.ts';
 import {
   compareWithSpecimen,
   formatCssColorValue,
@@ -276,5 +276,38 @@ describe('scripts/tokens.ts', () => {
     const formattedReport = compareWithSpecimen(committedCss, SPECIMEN_CSS);
     expect(formattedReport.missingInGenerated).toEqual([]);
     expect(formattedReport.valueDifferences).toEqual([]);
+  });
+
+  it('emits INK_TOKENS.laser and passes >= 3:1 WCAG 1.4.11 contrast on all five papers', () => {
+    expect(INK_TOKENS.laser.core).toBe('#F02D22');
+    expect(INK_TOKENS.laser.glow).toBe('rgba(240, 45, 34, 0.35)');
+
+    const channel = (hex: string, offset: number): number => {
+      const c = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = (hex: string): number =>
+      0.2126 * channel(hex, 1) + 0.7152 * channel(hex, 3) + 0.0722 * channel(hex, 5);
+    const contrast = (a: string, b: string): number => {
+      const l1 = luminance(a);
+      const l2 = luminance(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+
+    const ratios: Record<PaperId, number> = {
+      white: contrast(INK_TOKENS.laser.core, PAPER_TOKENS.white.surface),
+      ivory: contrast(INK_TOKENS.laser.core, PAPER_TOKENS.ivory.surface),
+      lavenderMist: contrast(INK_TOKENS.laser.core, PAPER_TOKENS.lavenderMist.surface),
+      dark: contrast(INK_TOKENS.laser.core, PAPER_TOKENS.dark.surface),
+      oled: contrast(INK_TOKENS.laser.core, PAPER_TOKENS.oled.surface),
+    };
+    for (const ratio of Object.values(ratios)) {
+      expect(ratio).toBeGreaterThanOrEqual(3.0);
+    }
+    expect(ratios.white).toBeCloseTo(4.11, 1);
+    expect(ratios.ivory).toBeCloseTo(3.82, 1);
+    expect(ratios.lavenderMist).toBeCloseTo(3.72, 1);
+    expect(ratios.dark).toBeCloseTo(3.87, 1);
+    expect(ratios.oled).toBeCloseTo(5.1, 1);
   });
 });

@@ -1,4 +1,6 @@
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCheck,
   GripVertical,
   EllipsisVertical,
@@ -34,6 +36,7 @@ import {
   PencilLine,
   Pipette,
   Play,
+  Presentation,
   Redo2,
   RotateCcw,
   RotateCw,
@@ -67,6 +70,8 @@ import {
  * scripts/catalogue-guards.test.ts fails if it does.
  */
 export const EDITOR_ICON_MAP = {
+  'arrow-up': ArrowUp,
+  'arrow-down': ArrowDown,
   'check-check': CheckCheck,
   'grip-vertical': GripVertical,
   'ellipsis-vertical': EllipsisVertical,
@@ -85,6 +90,7 @@ export const EDITOR_ICON_MAP = {
   ruler: Ruler,
   hand: Hand,
   laser: Laser,
+  presentation: Presentation,
   'image-plus': ImagePlus,
   camera: Camera,
   'sticky-note': StickyNote,

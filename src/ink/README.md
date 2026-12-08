@@ -27,6 +27,7 @@ stamp, the audio reference and the sample pool.
 | `erase.ts` | `preciseErase` and `sliceStroke` (INK-5 precise eraser) | B1b, B3 |
 | `transform.ts` | `bakeTransform`, `isSimilarity` (move, scale, rotate, mirror baked into samples) | B3 |
 | `shapes/` | `recognizeShape` (hold-to-shape), `straightLine`, `shapeSamples` (returns `null` for a fit `isValidShape` rejects: keep the raw or previous stroke), `shapeVertices`, `SHAPE_CONFIG` | B1b, B3, B12 |
+| `scribble.ts` | INK-6 scribble-to-erase: `isScribbleStroke` (path length, sharp alternating reversals in one window; loops never count), `findScribbleEraseTargets` (overlap, ink contact, and the shading, hatching and cross-hatching exceptions), `SCRIBBLE_CONFIG`, `SCRIBBLE_TOOLS` | B12 (`engine/gestures/scribbleFilter.ts`) |
 | `codec/` | `encodeStroke` / `decodeStroke` (binary stroke record v1, ADR-0003 §3), varints | B1b, B7, B10, B13 |
 | `color.ts` | Pen and highlighter palettes, dark-paper adaptation (`resolveInkColor`), contrast helpers | B1b, B7, B13 |
 | `stroke.ts` | `assertValidStroke`, HLC/audio/shape validation, recording-id bytes | codec, builder, B2 |

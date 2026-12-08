@@ -1750,6 +1750,62 @@ describe('B3-fix2 rulings 2, 8 & 13 (latch, mutation kills, source-scan, eraser 
       rig3.destroy();
     }
   });
+
+  it('[APP-4] transient tool guard: recordActiveTool/setActiveAndPrevious ignore laser; tool.previous returns to last drawing tool', async () => {
+    const rig = await createRig();
+    try {
+      const rt = getToolsRuntime(rig.actions);
+      if (!rt) throw new Error('missing runtime');
+
+      // Select highlighter so state has activeId = highlighter, previousId = ballpoint.
+      await rig.actions.invoke('tool.select:highlighter', { screen: 'editor', source: 'toolbar' });
+      rt.settings.flush();
+      const savedBefore = rig.savedToolsState;
+      expect(rt.settings.state.activeId).toBe(HIGHLIGHTER_ID);
+      expect(rt.settings.state.previousId).toBe(BALLPOINT_ID);
+
+      // recordActiveTool('laser') is a no-op and does not schedule persistence.
+      rt.settings.recordActiveTool('laser');
+      rig.clock.advance(200);
+      expect(rt.settings.state.activeId).toBe(HIGHLIGHTER_ID);
+      expect(rt.settings.state.previousId).toBe(BALLPOINT_ID);
+      expect(rig.savedToolsState).toBe(savedBefore);
+
+      // setActiveAndPrevious('laser', ...) leaves state unchanged.
+      rt.settings.setActiveAndPrevious('laser', BALLPOINT_ID);
+      expect(rt.settings.state.activeId).toBe(HIGHLIGHTER_ID);
+      expect(rt.settings.state.previousId).toBe(BALLPOINT_ID);
+
+      // setActiveAndPrevious(id, 'laser') stores previousId: null.
+      rt.settings.setActiveAndPrevious(FOUNTAIN_ID, 'laser');
+      expect(rt.settings.state.activeId).toBe(FOUNTAIN_ID);
+      expect(rt.settings.state.previousId).toBeNull();
+
+      // When active tool is transient ('laser'), tool.previous is enabled even when previousId is null,
+      // and invoking it returns to settings.state.activeId (fountain).
+      const prevAction = rig.actions.get('tool.previous');
+      if (!prevAction) throw new Error('missing tool.previous');
+      expect(prevAction.enabled({ screen: 'editor', source: 'keyboard' })).toBe(false);
+
+      rt.env.tools.register('laser', () => ({
+        onPointerDown: () => undefined,
+        onPointerMove: () => undefined,
+        onPointerUp: () => undefined,
+        onPointerCancel: () => undefined,
+        cursor: () => ({ css: 'crosshair' }),
+        deactivate: () => undefined,
+      }));
+      rt.selectTool('laser');
+      expect(rig.activeId).toBe('laser');
+      expect(rt.settings.state.activeId).toBe(FOUNTAIN_ID);
+      expect(prevAction.enabled({ screen: 'editor', source: 'keyboard' })).toBe(true);
+
+      await rig.actions.invoke('tool.previous', { screen: 'editor', source: 'keyboard' });
+      expect(rig.activeId).toBe(FOUNTAIN_ID);
+    } finally {
+      rig.destroy();
+    }
+  });
 });
 
 describe('B3-fix3 rulings 2 & 8 (real-tool overlay lifecycle, MAX_SAMPLES cap)', () => {
