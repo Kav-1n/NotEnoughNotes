@@ -16,7 +16,8 @@ import {
   versionsRuntime,
   type BackupJob,
 } from './state';
-import { versionsText } from './strings';
+import { showVersionsToast, versionsText } from './strings'; // B3e (E6): showVersionsToast
+import { t } from '@/ui/strings'; // B3e (E6)
 
 /**
  * The one library backup job at a time (B11v Deliverable 3): export to a `.nenbackup` file, or import a `.nenbackup`
@@ -171,8 +172,54 @@ export interface RunImportOptions {
   readonly folderId?: string | null;
 }
 
-function announceImported(notebookIds: readonly string[]): void {
+function announceImported(
+  notebookIds: readonly string[],
+  elements = 0, // B3e (E6)
+  elementsSkipped = 0, // B3e (E6)
+): void {
   const [only] = notebookIds;
+  const openAction =
+    notebookIds.length === 1 && only !== undefined
+      ? {
+          key: 'sync.openRestored' as const,
+          run: () => {
+            openNotebook(only);
+          },
+        }
+      : undefined;
+
+  // B3e (E6): mention element counts when either count is above 0.
+  if (elements > 0 || elementsSkipped > 0) {
+    const notebooks =
+      notebookIds.length === 1 && only !== undefined
+        ? t('settings.backupImportedOne')
+        : t('settings.backupImportedMany', { count: notebookIds.length });
+    if (elements > 0 && elementsSkipped > 0) {
+      showVersionsToast({
+        key: 'settings.backupImportedWithElementsSkipped',
+        params: { notebooks, elements, skipped: elementsSkipped },
+        tone: 'success',
+        ...(openAction !== undefined ? { action: openAction } : {}),
+      });
+    } else if (elements > 0) {
+      showVersionsToast({
+        key: 'settings.backupImportedWithElements',
+        params: { notebooks, elements },
+        tone: 'success',
+        ...(openAction !== undefined ? { action: openAction } : {}),
+      });
+    } else {
+      showVersionsToast({
+        key: 'settings.backupImportedElementsSkippedOnly',
+        params: { notebooks, skipped: elementsSkipped },
+        tone: 'success',
+        ...(openAction !== undefined ? { action: openAction } : {}),
+      });
+    }
+    return;
+  }
+  // end B3e (E6)
+
   if (notebookIds.length === 1 && only !== undefined) {
     showToast({
       key: 'settings.backupImportedOne',
@@ -241,7 +288,7 @@ export async function runImport(
       },
     );
     if (!result.cancelled) {
-      announceImported(result.notebookIds);
+      announceImported(result.notebookIds, result.elements, result.elementsSkipped); // B3e (E6)
     } else if (result.imported === 0) {
       showToast({ key: 'settings.backupImportCancelled' });
     } else {

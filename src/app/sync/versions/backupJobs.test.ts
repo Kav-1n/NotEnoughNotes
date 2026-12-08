@@ -341,6 +341,30 @@ describe('runImport', () => {
     expect(getActiveToast()?.action).toBeUndefined();
   });
 
+  // B3e (E6): R3 import summary includes element counts when elements > 0 or elementsSkipped > 0
+  it('mentions imported and skipped elements in the import summary when present (B3e R3)', async () => {
+    install();
+    importBackup.mockResolvedValueOnce(
+      imported(['nb-1', 'nb-2'], { elements: 3, elementsSkipped: 1 }),
+    );
+    await runImport(Promise.resolve([file()]), { origin: 'card' });
+    expect(getActiveToast()?.message).toContain('3 elements imported');
+    expect(getActiveToast()?.message).toContain('1 skipped');
+
+    resetToasts();
+    importBackup.mockResolvedValueOnce(imported(['nb-1'], { elements: 2, elementsSkipped: 0 }));
+    await runImport(Promise.resolve([file()]), { origin: 'card' });
+    expect(getActiveToast()?.message).toContain('2 elements imported');
+    expect(getActiveToast()?.action?.label).toBe(t('sync.openRestored'));
+
+    resetToasts();
+    importBackup.mockResolvedValueOnce(
+      imported(['nb-1', 'nb-2'], { elements: 0, elementsSkipped: 2 }),
+    );
+    await runImport(Promise.resolve([file()]), { origin: 'card' });
+    expect(getActiveToast()?.message).toContain('2 elements skipped');
+  });
+
   it('reports a cancelled import, with what it finished first', async () => {
     install();
     importBackup.mockResolvedValueOnce(imported([], { cancelled: true, total: 4 }));

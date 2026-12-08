@@ -1,4 +1,11 @@
-import { formatString, registerStrings, type ExtractPlaceholders } from '@/ui/strings';
+import { showToast } from '@/app/status'; // B3e (E6)
+import type { ToastTone } from '@/ui/overlays'; // B3e (E6)
+import {
+  formatString,
+  registerStrings,
+  type ExtractPlaceholders,
+  type StringKey, // B3e (E6)
+} from '@/ui/strings';
 
 /**
  * B11v's strings that only lazy chunks render (P1 string rules; B11w-fix ruling 1): the version history sheet, the
@@ -51,6 +58,15 @@ export const versionsStrings = {
   'settings.backupImporting': 'Importing…',
   // src: B11v fix round 1 (review issue 4: the live region hears an export cancel, which shows no toast)
   'settings.backupExportCancelled': 'Export cancelled. Nothing was saved.',
+  // B3e (E6)
+  // src: docs/notes/B3e-review.md R3 (E6 item 8)
+  'settings.backupImportedWithElements': '{notebooks} · {elements} elements imported',
+  // src: docs/notes/B3e-review.md R3 (E6 item 8)
+  'settings.backupImportedWithElementsSkipped':
+    '{notebooks} · {elements} elements imported, {skipped} skipped',
+  // src: docs/notes/B3e-review.md R3 (E6 item 8)
+  'settings.backupImportedElementsSkippedOnly': '{notebooks} · {skipped} elements skipped',
+  // end B3e (E6)
 } as const;
 
 registerStrings(versionsStrings);
@@ -89,3 +105,28 @@ export function versionsText(
 ): string {
   return format(key, params);
 }
+
+// B3e (E6): typed toast helper for lazy versionsStrings keys (keeps en.ts and StringKey lean).
+const rawShowToast = showToast as (options: {
+  readonly key: StringKey;
+  readonly params?: Readonly<Record<string, string | number>>;
+  readonly tone?: ToastTone;
+  readonly action?: { readonly key: StringKey; readonly run: () => void };
+}) => () => void;
+
+export function showVersionsToast<K extends KeysWithParams>(options: {
+  readonly key: K;
+  readonly params: Readonly<Record<Placeholders<K>, string | number>>;
+  readonly tone?: ToastTone;
+  readonly action?: { readonly key: 'sync.openRestored'; readonly run: () => void };
+}): () => void {
+  return rawShowToast({
+    key: options.key as string as StringKey,
+    params: options.params,
+    ...(options.tone !== undefined ? { tone: options.tone } : {}),
+    ...(options.action !== undefined
+      ? { action: { key: options.action.key, run: options.action.run } }
+      : {}),
+  });
+}
+// end B3e (E6)

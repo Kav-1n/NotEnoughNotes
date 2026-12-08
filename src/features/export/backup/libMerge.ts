@@ -187,6 +187,7 @@ export function mergeLibrary(
         elementsSkipped += 1;
       }
     }
+    // end B3e (E6)
   }, LOCAL_ORIGIN);
 
   return { folders, tags, smartViews, elements, elementsSkipped }; // B3e (E6)
