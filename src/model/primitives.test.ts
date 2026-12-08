@@ -45,6 +45,7 @@ import {
   TAB_ORIGIN,
   TRASH_RETENTION_MS,
 } from './index';
+import { WELCOME_SEED_CLIENT_ID } from './seed';
 
 installUnhandledRejectionGuard();
 
@@ -595,8 +596,8 @@ describe('D4: newer schema marks doc read-only and blocks writes', () => {
 });
 
 describe('model/seed', () => {
-  it('ships empty RESERVED_CLIENT_IDS in B2 and builds deterministic byte-identical SeedBundles', () => {
-    expect(RESERVED_CLIENT_IDS.size).toBe(0);
+  it('reserves only the B13 Welcome seed client id and builds deterministic byte-identical SeedBundles', () => {
+    expect([...RESERVED_CLIENT_IDS]).toEqual([WELCOME_SEED_CLIENT_ID]);
     expect(isReservedClientId(1)).toBe(false);
     expect(isReservedClientId(77, new Set([77]))).toBe(true);
 

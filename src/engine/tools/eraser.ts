@@ -7,6 +7,7 @@
  */
 import { TOOL, encodeStroke, preciseErase, type Point } from '@/ink';
 import { HistoryBusyError, type HistoryGroup } from '@/model';
+import { createTapeShieldSession, type TapeShieldSession } from '../tape/shield'; // B3x: named exception 3
 import type { CancelReason, HistoryMeta, Tool, ToolContext, ToolFactory } from '../types';
 import { createHoverPreview } from './hover';
 import { DEFAULT_ERASER_OPTIONS, DEFAULT_HOVER_PREVIEW } from './prefs';
@@ -17,6 +18,7 @@ interface EraserContact {
   readonly pointerId: number;
   readonly pageId: string;
   readonly group: HistoryGroup<HistoryMeta>;
+  readonly tapeShield: TapeShieldSession; // B3x: named exception 3
   lastAt: Point;
   erasedAny: boolean;
 }
@@ -38,14 +40,22 @@ export const createEraser: ToolFactory = (ctx: ToolContext): Tool => {
 
     const toDelete: string[] = [];
     const toReplace: { readonly id: string; readonly pieces: Uint8Array[] }[] = [];
+    const eligibleIds: string[] = [];
 
     for (const id of hitIds) {
       const stroke = ctx.hit.stroke(c.pageId, id);
       if (stroke === null) continue;
       if (opts.highlighterOnly && stroke.tool !== TOOL.highlighter) continue;
-      // region B3x
-      // B3x named exception 3: tapeShield check goes here.
-      // endregion B3x
+      eligibleIds.push(id);
+    }
+
+    // region B3x
+    const allowedIds = c.tapeShield.filter(eligibleIds, path, radius, opts.mode);
+    // endregion B3x
+
+    for (const id of allowedIds) {
+      const stroke = ctx.hit.stroke(c.pageId, id);
+      if (stroke === null) continue;
       if (opts.mode === 'stroke') {
         toDelete.push(id);
       } else {
@@ -91,6 +101,7 @@ export const createEraser: ToolFactory = (ctx: ToolContext): Tool => {
         pointerId: p.pointerId,
         pageId: p.pageId,
         group,
+        tapeShield: createTapeShieldSession(page, (id) => ctx.hit.stroke(p.pageId, id)),
         lastAt: pts[pts.length - 1] ?? p.at,
         erasedAny: false,
       };

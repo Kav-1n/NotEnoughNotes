@@ -11,6 +11,7 @@ import {
   isVoidMarker,
   libraryOf,
   LOAD_ORIGIN,
+  LOCAL_ORIGIN,
   type ModelContext,
   type NotebookEntry,
   notebookDocId,
@@ -31,6 +32,7 @@ import {
   type PurgeRecoveryMetaEntry,
   type PurgeRecoveryMetaMap,
 } from './types';
+import { deleteNotebookVersions } from './versions';
 
 /**
  * Local purge, remote-purge reconciliation sweep, and deep copy with new IDs
@@ -242,6 +244,95 @@ async function readPurgeRecoveryMap(store: LocalStore): Promise<PurgeRecoveryMet
   return out;
 }
 
+/** Device-local `meta` key of pre-copy recovery intents (B11-fix ruling 2). */
+const RECOVERY_INTENTS_KEY = 'purge.recoveryIntents';
+
+/**
+ * Written before a recovery copy writes any doc: the ids the copy uses and the op watermarks it
+ * covers. A re-run after a crash reuses the ids, so it rewrites the same docs instead of making a
+ * second copy, and when the copy's `lib` entry already exists it only records the recovery
+ * (B11-fix ruling 2). Writing the recovery record drops the intent in the same transaction.
+ */
+interface PurgeRecoveryIntent extends PurgeRecoveryMetaEntry {
+  /** Source page id → the copy's page id. */
+  readonly pageIds: Readonly<Record<string, string>>;
+  /**
+   * `deletedAt` of the purge the sweep copies for. A later sweep of that same purge finishes the
+   * copy even when the changes it covers were uploaded in between.
+   */
+  readonly forDeletedAt?: HlcTimestamp;
+}
+
+/** How a recovery copy picks up an interrupted attempt (B11-fix ruling 2). */
+interface RecoveryCopyResume {
+  /** The interrupted attempt's intent; its ids are reused. */
+  readonly reuse?: PurgeRecoveryIntent | undefined;
+  /** Stored in the new intent; see {@link PurgeRecoveryIntent.forDeletedAt}. */
+  readonly forDeletedAt?: HlcTimestamp;
+}
+
+function isPurgeRecoveryIntent(raw: unknown): raw is PurgeRecoveryIntent {
+  if (!isPurgeRecoveryMetaEntry(raw)) {
+    return false;
+  }
+  const { pageIds, forDeletedAt } = raw as {
+    readonly pageIds?: unknown;
+    readonly forDeletedAt?: unknown;
+  };
+  return (
+    typeof pageIds === 'object' &&
+    pageIds !== null &&
+    Object.values(pageIds).every((val) => typeof val === 'string' && val.length > 0) &&
+    (forDeletedAt === undefined || isHlc(forDeletedAt))
+  );
+}
+
+/** True when `intent` is an unfinished copy for the purge whose `deletedAt` is given. */
+function resumesPurge(intent: PurgeRecoveryIntent | undefined, deletedAt: HlcTimestamp): boolean {
+  return intent?.forDeletedAt !== undefined && compareHlc(intent.forDeletedAt, deletedAt) === 0;
+}
+
+function validRecoveryIntents(raw: unknown): Record<string, PurgeRecoveryIntent> {
+  const out: Record<string, PurgeRecoveryIntent> = {};
+  if (typeof raw === 'object' && raw !== null) {
+    for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+      if (isPurgeRecoveryIntent(val)) {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+async function readRecoveryIntent(
+  store: LocalStore,
+  recoveryKey: string,
+): Promise<PurgeRecoveryIntent | undefined> {
+  const raw = await store.tx(['meta'], 'readonly', async (tx) =>
+    tx.objectStore('meta').get(RECOVERY_INTENTS_KEY),
+  );
+  const intents = validRecoveryIntents(raw);
+  return Object.hasOwn(intents, recoveryKey) ? intents[recoveryKey] : undefined;
+}
+
+async function writeRecoveryIntent(
+  store: LocalStore,
+  recoveryKey: string,
+  intent: PurgeRecoveryIntent,
+): Promise<void> {
+  await store.tx(
+    ['meta'],
+    'readwrite',
+    async (tx) => {
+      const metaStore = tx.objectStore('meta');
+      const next = validRecoveryIntents(await metaStore.get(RECOVERY_INTENTS_KEY));
+      next[recoveryKey] = intent;
+      await metaStore.put(next, RECOVERY_INTENTS_KEY);
+    },
+    { durability: 'strict' },
+  );
+}
+
 async function writePurgeRecoveryEntry(
   store: LocalStore,
   recoveryKey: string,
@@ -261,8 +352,18 @@ async function writePurgeRecoveryEntry(
           }
         }
       }
-      next[recoveryKey] = entry;
+      next[recoveryKey] = { copyNotebookId: entry.copyNotebookId, maxOpByDoc: entry.maxOpByDoc };
       await metaStore.put(next, 'purge.recoveries');
+      // The copy is recorded, so its intent (B11-fix ruling 2) has done its job.
+      const intents = validRecoveryIntents(await metaStore.get(RECOVERY_INTENTS_KEY));
+      if (Object.hasOwn(intents, recoveryKey)) {
+        const rest = Object.fromEntries(
+          Object.entries(intents).filter(([key]) => key !== recoveryKey),
+        );
+        await (Object.keys(rest).length === 0
+          ? metaStore.delete(RECOVERY_INTENTS_KEY)
+          : metaStore.put(rest, RECOVERY_INTENTS_KEY));
+      }
     },
     { durability: 'strict' },
   );
@@ -531,6 +632,9 @@ async function purgeLocalInternal(
       { durability: 'strict' },
     );
 
+    // B11v fix round 1: a purged notebook keeps no local versions (V4). After the commit, so the purge never fails
+    // on it; a delete that fails is retried by the boot prune, and blob GC ignores a purged notebook's rows meanwhile.
+    await deleteNotebookVersions(store, target.notebookId).catch(() => undefined);
     scheduleBackgroundBlobGc(deps);
     return;
   }
@@ -625,11 +729,136 @@ export async function purgeLocal(deps: PurgeDeps, target: PurgeTarget): Promise<
   await purgeLocalInternal(deps, target, createSweepIndex());
 }
 
+interface PageIdPair {
+  readonly oldPageId: string;
+  readonly newPageId: string;
+}
+
+/**
+ * The page half of the id rewrite shared by `copyNotebookWithNewIds` and `copyNotebookFromScratch` (B11v V5):
+ * writes `pg:<newPageId>` with the source page's `meta` (re-keyed), `strokes` and `items` cloned.
+ */
+async function writeCopiedPageDoc(
+  docStore: DocStore,
+  srcPage: Y.Doc,
+  newPageId: string,
+  newNotebookId: string,
+  origin: WriteOrigin,
+): Promise<void> {
+  const newPgDocId = pageDocId(newPageId);
+  const newPgDoc = await docStore.open(newPgDocId);
+  try {
+    newPgDoc.transact(() => {
+      const srcMeta = srcPage.getMap<unknown>('meta');
+      const dstMeta = newPgDoc.getMap<unknown>('meta');
+      srcMeta.forEach((val, key) => {
+        dstMeta.set(key, deepCloneYValue(val));
+      });
+      dstMeta.set('pageId', newPageId);
+      dstMeta.set('notebookId', newNotebookId);
+
+      const srcStrokes = srcPage.getMap<unknown>('strokes');
+      const dstStrokes = newPgDoc.getMap<unknown>('strokes');
+      srcStrokes.forEach((val, strokeId) => {
+        dstStrokes.set(strokeId, deepCloneYValue(val));
+      });
+
+      const srcItems = srcPage.getMap<unknown>('items');
+      const dstItems = newPgDoc.getMap<unknown>('items');
+      srcItems.forEach((val, itemId) => {
+        dstItems.set(itemId, deepCloneYValue(val));
+      });
+    }, origin);
+  } finally {
+    docStore.release(newPgDocId);
+  }
+}
+
+/**
+ * The notebook half of the shared id rewrite (B11v V5): writes `nb:<newNotebookId>` with the source `meta`
+ * (re-keyed), the listed pages under their new ids, every recording not validly purged under its own
+ * `recordingId` (ADR-0003 §10, A4 F15) and the asset registry without `unrefAt`.
+ */
+async function writeCopiedNotebookDoc(
+  docStore: DocStore,
+  srcNb: Y.Doc,
+  newNotebookId: string,
+  pageIdPairs: readonly PageIdPair[],
+  options: { readonly clearPageTrash: boolean; readonly origin: WriteOrigin },
+): Promise<void> {
+  const newNbDocId = notebookDocId(newNotebookId);
+  const newNbDoc = await docStore.open(newNbDocId);
+  try {
+    newNbDoc.transact(() => {
+      const srcMeta = srcNb.getMap<unknown>('meta');
+      const dstMeta = newNbDoc.getMap<unknown>('meta');
+      srcMeta.forEach((val, key) => {
+        dstMeta.set(key, deepCloneYValue(val));
+      });
+      dstMeta.set('notebookId', newNotebookId);
+      if (!dstMeta.has('schema')) {
+        dstMeta.set('schema', 1);
+      }
+
+      const srcPages = srcNb.getMap<unknown>('pages');
+      const dstPages = newNbDoc.getMap<unknown>('pages');
+      for (const { oldPageId, newPageId } of pageIdPairs) {
+        const rawPage = srcPages.get(oldPageId);
+        if (rawPage instanceof Y.Map) {
+          const clonedPage = deepCloneYValue(rawPage) as Y.Map<unknown>;
+          dstPages.set(newPageId, clonedPage);
+          if (options.clearPageTrash) {
+            // Recovering specific purged/trashed pages into a live notebook: clear trash/purge markers.
+            clonedPage.delete('deletedAt');
+            clonedPage.delete('purgedAt');
+            clonedPage.delete('purgeOf');
+          }
+        }
+      }
+
+      // ADR-0003 §10 (A4 F15): keep `recordingId` keys intact so 12-byte stroke audio refs stay valid!
+      const srcRecordings = srcNb.getMap<unknown>('recordings');
+      const dstRecordings = newNbDoc.getMap<unknown>('recordings');
+      srcRecordings.forEach((val, recId) => {
+        if (val instanceof Y.Map) {
+          const recMap = val as Y.Map<unknown>;
+          const deletedAt = recMap.get('deletedAt');
+          const purgedAt = recMap.get('purgedAt');
+          const purgeOf = recMap.get('purgeOf');
+          const validPurge = isPurgeValid({
+            deletedAt: isHlc(deletedAt) ? deletedAt : undefined,
+            purgedAt: isHlc(purgedAt) ? purgedAt : undefined,
+            purgeOf: isHlc(purgeOf) ? purgeOf : undefined,
+          });
+          if (!validPurge) {
+            dstRecordings.set(recId, deepCloneYValue(val));
+          }
+        } else {
+          dstRecordings.set(recId, deepCloneYValue(val));
+        }
+      });
+
+      const srcAssets = srcNb.getMap<unknown>('assets');
+      const dstAssets = newNbDoc.getMap<unknown>('assets');
+      srcAssets.forEach((val, sha) => {
+        const clonedAsset = deepCloneYValue(val);
+        dstAssets.set(sha, clonedAsset);
+        if (clonedAsset instanceof Y.Map && clonedAsset.has('unrefAt')) {
+          clonedAsset.delete('unrefAt');
+        }
+      });
+    }, options.origin);
+  } finally {
+    docStore.release(newNbDocId);
+  }
+}
+
 async function copyNotebookWithNewIdsInternal(
   deps: PurgeDeps,
   sourceId: string,
   options: CopyNotebookOptions,
   targetWatermarkDocIds?: readonly DocId[],
+  resume: RecoveryCopyResume = {},
 ): Promise<{
   readonly result: CopyNotebookResult;
   readonly coveredMaxOpByDoc: Map<string, number>;
@@ -674,8 +903,14 @@ async function copyNotebookWithNewIdsInternal(
   );
 
   const sourceNbDocId = notebookDocId(sourceId);
-  const newNotebookId = model.ids.newId();
-  const pageIdPairs: { readonly oldPageId: string; readonly newPageId: string }[] = [];
+  // An interrupted earlier attempt's ids are reused, so a re-run rewrites the same docs (ruling 2).
+  const { reuse, forDeletedAt } = resume;
+  const newNotebookId = reuse?.copyNotebookId ?? model.ids.newId();
+  const reusedPageId = (oldPageId: string): string | undefined =>
+    reuse !== undefined && Object.hasOwn(reuse.pageIds, oldPageId)
+      ? reuse.pageIds[oldPageId]
+      : undefined;
+  const pageIdPairs: PageIdPair[] = [];
 
   // Record newest op keys BEFORE reading source content so any concurrent sibling-tab write
   // during or after the copy is detected by `purgeLocal` and triggers a fresh copy on retry (Ruling 6).
@@ -711,7 +946,7 @@ async function copyNotebookWithNewIdsInternal(
       if (sourcePagesMap.get(p.id) instanceof Y.Map) {
         pageIdPairs.push({
           oldPageId: p.id,
-          newPageId: model.ids.newId(),
+          newPageId: reusedPageId(p.id) ?? model.ids.newId(),
         });
       }
     }
@@ -722,6 +957,16 @@ async function copyNotebookWithNewIdsInternal(
           ? pageIdPairs.map((p) => pageDocId(p.oldPageId))
           : [sourceNbDocId, ...pageIdPairs.map((p) => pageDocId(p.oldPageId))];
       coveredMaxOpByDoc = await snapshotNewestOpKeys(store, inferredIds);
+    }
+
+    if (options.recoveredFrom !== undefined) {
+      // Before any doc is written: a crash from here on re-runs into the same ids (ruling 2).
+      await writeRecoveryIntent(store, options.recoveredFrom, {
+        copyNotebookId: newNotebookId,
+        pageIds: Object.fromEntries(pageIdPairs.map((p) => [p.oldPageId, p.newPageId])),
+        maxOpByDoc: Object.fromEntries(coveredMaxOpByDoc),
+        ...(forDeletedAt !== undefined ? { forDeletedAt } : {}),
+      });
     }
 
     // Step 1: write all copied `pg:<newPageId>` docs FIRST.
@@ -737,104 +982,17 @@ async function copyNotebookWithNewIdsInternal(
         Y.applyUpdateV2(oldPgScratch, Y.encodeStateAsUpdateV2(srcPg), LOAD_ORIGIN);
       });
       try {
-        const newPgDocId = pageDocId(newPageId);
-        const newPgDoc = await docStore.open(newPgDocId);
-        try {
-          newPgDoc.transact(() => {
-            const srcMeta = oldPgScratch.getMap<unknown>('meta');
-            const dstMeta = newPgDoc.getMap<unknown>('meta');
-            srcMeta.forEach((val, key) => {
-              dstMeta.set(key, deepCloneYValue(val));
-            });
-            dstMeta.set('pageId', newPageId);
-            dstMeta.set('notebookId', newNotebookId);
-
-            const srcStrokes = oldPgScratch.getMap<unknown>('strokes');
-            const dstStrokes = newPgDoc.getMap<unknown>('strokes');
-            srcStrokes.forEach((val, strokeId) => {
-              dstStrokes.set(strokeId, deepCloneYValue(val));
-            });
-
-            const srcItems = oldPgScratch.getMap<unknown>('items');
-            const dstItems = newPgDoc.getMap<unknown>('items');
-            srcItems.forEach((val, itemId) => {
-              dstItems.set(itemId, deepCloneYValue(val));
-            });
-          }, origin);
-        } finally {
-          docStore.release(newPgDocId);
-        }
+        await writeCopiedPageDoc(docStore, oldPgScratch, newPageId, newNotebookId, origin);
       } finally {
         oldPgScratch.destroy();
       }
     }
 
     // Step 2: write `nb:<newNotebookId>` SECOND (re-keying pages, keeping `recordingId`s and unknown fields).
-    const newNbDocId = notebookDocId(newNotebookId);
-    const newNbDoc = await docStore.open(newNbDocId);
-    try {
-      newNbDoc.transact(() => {
-        const srcMeta = sourceNbScratch.getMap<unknown>('meta');
-        const dstMeta = newNbDoc.getMap<unknown>('meta');
-        srcMeta.forEach((val, key) => {
-          dstMeta.set(key, deepCloneYValue(val));
-        });
-        dstMeta.set('notebookId', newNotebookId);
-        if (!dstMeta.has('schema')) {
-          dstMeta.set('schema', 1);
-        }
-
-        const srcPages = sourceNbScratch.getMap<unknown>('pages');
-        const dstPages = newNbDoc.getMap<unknown>('pages');
-        for (const { oldPageId, newPageId } of pageIdPairs) {
-          const rawPage = srcPages.get(oldPageId);
-          if (rawPage instanceof Y.Map) {
-            const clonedPage = deepCloneYValue(rawPage) as Y.Map<unknown>;
-            dstPages.set(newPageId, clonedPage);
-            if (explicitFilter !== null) {
-              // Recovering specific purged/trashed pages into a live notebook: clear trash/purge markers.
-              clonedPage.delete('deletedAt');
-              clonedPage.delete('purgedAt');
-              clonedPage.delete('purgeOf');
-            }
-          }
-        }
-
-        // ADR-0003 §10 (A4 F15): keep `recordingId` keys intact so 12-byte stroke audio refs stay valid!
-        const srcRecordings = sourceNbScratch.getMap<unknown>('recordings');
-        const dstRecordings = newNbDoc.getMap<unknown>('recordings');
-        srcRecordings.forEach((val, recId) => {
-          if (val instanceof Y.Map) {
-            const recMap = val as Y.Map<unknown>;
-            const deletedAt = recMap.get('deletedAt');
-            const purgedAt = recMap.get('purgedAt');
-            const purgeOf = recMap.get('purgeOf');
-            const validPurge = isPurgeValid({
-              deletedAt: isHlc(deletedAt) ? deletedAt : undefined,
-              purgedAt: isHlc(purgedAt) ? purgedAt : undefined,
-              purgeOf: isHlc(purgeOf) ? purgeOf : undefined,
-            });
-            if (!validPurge) {
-              dstRecordings.set(recId, deepCloneYValue(val));
-            }
-          } else {
-            dstRecordings.set(recId, deepCloneYValue(val));
-          }
-        });
-
-        const srcAssets = sourceNbScratch.getMap<unknown>('assets');
-        const dstAssets = newNbDoc.getMap<unknown>('assets');
-        srcAssets.forEach((val, sha) => {
-          const clonedAsset = deepCloneYValue(val);
-          dstAssets.set(sha, clonedAsset);
-          if (clonedAsset instanceof Y.Map && clonedAsset.has('unrefAt')) {
-            clonedAsset.delete('unrefAt');
-          }
-        });
-      }, origin);
-    } finally {
-      docStore.release(newNbDocId);
-    }
+    await writeCopiedNotebookDoc(docStore, sourceNbScratch, newNotebookId, pageIdPairs, {
+      clearPageTrash: explicitFilter !== null,
+      origin,
+    });
   } finally {
     sourceNbScratch.destroy();
   }
@@ -923,6 +1081,112 @@ export async function copyNotebookWithNewIds(
   const { result } = await copyNotebookWithNewIdsInternal(deps, sourceId, options);
   return result;
 }
+
+// B11v: copy from decoded docs (V5).
+
+/**
+ * Where `copyNotebookFromScratch` reads each page doc (`undefined` = a blank page): a map of decoded docs, or a lazy
+ * source that decodes one page at a time so a large notebook is never held in memory at once (backup import). The
+ * copy has finished with a returned doc (its page doc is written) before it asks for the next one.
+ */
+export interface ScratchPageSource {
+  get(pageId: string): Y.Doc | undefined | Promise<Y.Doc | undefined>;
+}
+
+/** Decoded source docs: the `nb:` doc and the page docs it lists, keyed by page id (a blank page has none). */
+export interface ScratchNotebookSource {
+  readonly nb: Y.Doc;
+  readonly pages: ScratchPageSource;
+}
+
+export interface CopyNotebookFromScratchOptions {
+  readonly title: string;
+  /** The copy's folder exactly as given (`null` = the root); the caller checks that it is live. */
+  readonly folder: string | null;
+  /** Defaults to `LOCAL_ORIGIN`: restore and import are user actions. */
+  readonly origin?: WriteOrigin;
+  /** Puts the copy straight into Trash with `deletedAt` = now, in the same `lib` transaction (V13). */
+  readonly trashed?: boolean;
+  readonly tags?: readonly string[];
+  readonly starred?: boolean;
+  readonly cover?: unknown;
+}
+
+/**
+ * Copies decoded docs under a fresh `notebookId` and fresh `pageId`s (B11v V5): every page the `nb:` doc lists
+ * and does not validly purge (trashed pages included) gets a new id; page docs are written first, the `nb:` doc
+ * second (recording ids kept, asset registry without `unrefAt`), and the `lib` entry last, after a flush, so an
+ * interrupted copy never shows a half-written notebook. The source docs are only read.
+ */
+export async function copyNotebookFromScratch(
+  deps: PurgeDeps,
+  source: ScratchNotebookSource,
+  options: CopyNotebookFromScratchOptions,
+): Promise<CopyNotebookResult> {
+  const { docStore, model, scheduler } = deps;
+  const origin: WriteOrigin = options.origin ?? LOCAL_ORIGIN;
+  const newNotebookId = model.ids.newId();
+  const srcPagesMap = source.nb.getMap<unknown>('pages');
+  const pageIdPairs: PageIdPair[] = [];
+  for (const page of notebookOf(source.nb, model).pages.list({ includeTrashed: true })) {
+    if (!isPurgeValid(page) && srcPagesMap.get(page.id) instanceof Y.Map) {
+      pageIdPairs.push({ oldPageId: page.id, newPageId: model.ids.newId() });
+    }
+  }
+
+  for (const { oldPageId, newPageId } of pageIdPairs) {
+    const srcPage = await source.pages.get(oldPageId);
+    if (srcPage === undefined) {
+      continue;
+    }
+    if (scheduler !== undefined) {
+      await scheduler.enqueue({
+        lane: 'compaction',
+        label: 'copy.fromScratch',
+        run(): boolean {
+          return false;
+        },
+      });
+    }
+    await writeCopiedPageDoc(docStore, srcPage, newPageId, newNotebookId, origin);
+  }
+  await writeCopiedNotebookDoc(docStore, source.nb, newNotebookId, pageIdPairs, {
+    clearPageTrash: false,
+    origin,
+  });
+
+  // Every `pg:` and `nb:` op is durably committed BEFORE the `lib` entry exists.
+  await docStore.flush();
+
+  const libDoc = await docStore.open('lib');
+  try {
+    const libAcc = libraryOf(libDoc, model);
+    libDoc.transact(() => {
+      libAcc.notebooks.create(
+        {
+          id: newNotebookId,
+          title: options.title,
+          folder: options.folder,
+          pageCount: pageIdPairs.length,
+          ...(options.tags !== undefined ? { tags: options.tags } : {}),
+          ...(options.starred !== undefined ? { starred: options.starred } : {}),
+          ...(options.cover !== undefined ? { cover: options.cover } : {}),
+        },
+        origin,
+      );
+      if (options.trashed === true) {
+        libAcc.notebooks.trash(newNotebookId, origin);
+      }
+    }, origin);
+  } finally {
+    docStore.release('lib');
+  }
+  await docStore.flush();
+
+  return { notebookId: newNotebookId, pageIds: pageIdPairs.map((p) => p.newPageId) };
+}
+
+// End B11v.
 
 async function hasUnuploadedOrLaterLocalChanges(
   store: LocalStore,
@@ -1085,6 +1349,9 @@ async function prunePurgedDocWatermarks(
  * - Checks key-only `nb:<id>` stored data first so already-purged tombstones do 0 decodes and 0 op scans.
  * - Builds the orphan page index at most once per sweep, decoding each stored `nb:` doc at most once and only unlisted `pg:` docs.
  * - Guards against sibling-tab write races via `byDoc` op-key watermarks and `meta['purge.recoveries']`.
+ * - The recovery dedupe is device-local (B11-fix ruling 2): only this device's `purge.recoveries`
+ *   record can make its copy unnecessary, and a pre-copy intent (`purge.recoveryIntents`) makes a
+ *   re-run after a crash finish the same copy instead of making a second one.
  */
 export async function reconcilePurges(
   deps: PurgeDeps,
@@ -1117,22 +1384,38 @@ export async function reconcilePurges(
     }
   }
 
-  const findExistingRecovery = async (oldKey: string): Promise<boolean> => {
-    return withReadOnlyDoc(
-      store,
-      docStore,
-      'lib',
-      (libDoc) => libraryOf(libDoc, model).findRecoveredFrom(oldKey) !== null,
-    );
-  };
-
   const sweepIndex = createSweepIndex();
   // Ruling 16: before this sweep's own purges, which write fresh watermarks.
   await prunePurgedDocWatermarks(deps, allNotebooks, sweepIndex);
   let cachedRecoveryMap: PurgeRecoveryMetaMap | null = null;
   const getRecoveryMeta = async (key: string): Promise<PurgeRecoveryMetaEntry | undefined> => {
     cachedRecoveryMap ??= await readPurgeRecoveryMap(store);
-    return cachedRecoveryMap[key];
+    return Object.hasOwn(cachedRecoveryMap, key) ? cachedRecoveryMap[key] : undefined;
+  };
+
+  /**
+   * Finishes a copy a crash interrupted (B11-fix ruling 2): when the intent's `lib` entry exists the
+   * copy is complete, so only its recovery record is written; otherwise the intent is returned and
+   * the next copy reuses its ids.
+   */
+  const settleRecoveryIntent = async (key: string): Promise<PurgeRecoveryIntent | undefined> => {
+    const intent = await readRecoveryIntent(store, key);
+    if (intent === undefined) {
+      return undefined;
+    }
+    const copied = await withReadOnlyDoc(
+      store,
+      docStore,
+      'lib',
+      (libDoc) => libDoc.getMap<unknown>('notebooks').get(intent.copyNotebookId) instanceof Y.Map,
+    );
+    if (!copied) {
+      return intent;
+    }
+    await writePurgeRecoveryEntry(store, key, intent);
+    cachedRecoveryMap = null;
+    recovered.push(intent.copyNotebookId);
+    return undefined;
   };
 
   for (const nbEntry of allNotebooks) {
@@ -1171,13 +1454,16 @@ export async function reconcilePurges(
         docIds,
         deletedAt,
       );
-      const existingInLib = changedHere ? await findExistingRecovery(nbEntry.id) : false;
-      const prevRecoveryMeta = existingInLib ? await getRecoveryMeta(nbEntry.id) : undefined;
+      const pendingIntent = await settleRecoveryIntent(nbEntry.id);
+      // Ruling 2: only this device's own recovery record can make its copy unnecessary. A copy
+      // another device made (its `recoveredFrom` in the synced `lib`) never holds this device's
+      // later changes, so it never suppresses this device's copy; two copies beat a loss.
+      const prevRecoveryMeta = changedHere ? await getRecoveryMeta(nbEntry.id) : undefined;
 
       const needsCopy =
-        changedHere &&
-        (!existingInLib ||
-          (prevRecoveryMeta !== undefined &&
+        resumesPurge(pendingIntent, deletedAt) ||
+        (changedHere &&
+          (prevRecoveryMeta === undefined ||
             hasNewerOpsThanRecovery(preWatermarks, prevRecoveryMeta)));
 
       let expectedWatermarks: ReadonlyMap<string, number> = preWatermarks;
@@ -1191,6 +1477,7 @@ export async function reconcilePurges(
             origin: SYSTEM_ORIGIN,
           },
           docIds,
+          { reuse: pendingIntent, forDeletedAt: deletedAt },
         );
         cachedRecoveryMap = null;
         recovered.push(copied.result.notebookId);
@@ -1275,18 +1562,16 @@ export async function reconcilePurges(
         pageDeletedAt,
       );
 
-      const existingPageRecovery = changedHere
-        ? (await findExistingRecovery(pageRecoveryKey)) ||
-          (await findExistingRecovery(pageEntry.id))
-        : false;
-      const prevPageMeta = existingPageRecovery
+      const pendingPageIntent = await settleRecoveryIntent(pageRecoveryKey);
+      // Ruling 2, as for notebooks: this device's own record only (older records used the bare id).
+      const prevPageMeta = changedHere
         ? ((await getRecoveryMeta(pageRecoveryKey)) ?? (await getRecoveryMeta(pageEntry.id)))
         : undefined;
 
       const needsPageCopy =
-        changedHere &&
-        (!existingPageRecovery ||
-          (prevPageMeta !== undefined && hasNewerOpsThanRecovery(prePageWatermarks, prevPageMeta)));
+        resumesPurge(pendingPageIntent, pageDeletedAt) ||
+        (changedHere &&
+          (prevPageMeta === undefined || hasNewerOpsThanRecovery(prePageWatermarks, prevPageMeta)));
 
       let expectedPageWatermarks: ReadonlyMap<string, number> = prePageWatermarks;
       if (needsPageCopy) {
@@ -1300,6 +1585,7 @@ export async function reconcilePurges(
             origin: SYSTEM_ORIGIN,
           },
           [pgDocId],
+          { reuse: pendingPageIntent, forDeletedAt: pageDeletedAt },
         );
         cachedRecoveryMap = null;
         recovered.push(copied.result.notebookId);

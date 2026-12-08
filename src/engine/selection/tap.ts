@@ -1,4 +1,5 @@
 /** Tap select (B3s item 3). Hit order: item, else stroke; tap handlers (newest first), then `ItemKind.onTap`. */
+import { TOOL } from '@/ink'; // B3x: named exception 4
 import type { ActionContext } from '../actions/types';
 import type { Point, TapEvent } from '../types';
 import { hitAt } from './ops';
@@ -38,6 +39,19 @@ export function selectAtPoint(
     return;
   }
   if (strokeId !== null) {
+    // B3x: named exception 4 — finger tap on a tool-6 Study Tape strip toggles it if tape.toggleAt is enabled.
+    if (ctx.source === 'gesture') {
+      const stroke = env.hit.stroke(pageId, strokeId);
+      if (stroke !== null && stroke.tool === TOOL.tape) {
+        const toggle = env.actions.get('tape.toggleAt');
+        const point = ctx.point ?? env.camera.toClient(pageId, at) ?? undefined;
+        const toggleCtx: ActionContext = point !== undefined ? { ...ctx, point } : ctx;
+        if (toggle?.enabled(toggleCtx)) {
+          void env.actions.invoke('tape.toggleAt', toggleCtx);
+          return;
+        }
+      }
+    }
     ctrl.api.set({ empty: false, pageId, strokeIds: [strokeId], itemIds: [] });
     return;
   }

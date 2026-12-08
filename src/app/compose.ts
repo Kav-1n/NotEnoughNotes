@@ -1,4 +1,6 @@
+import { createLateRequestBlob } from '@/app/sync/lateRequestBlob'; // B8
 import { createEditorRegistries } from '@/engine/registries';
+import { composeAudioLazily } from '@/features/audio/boot'; // B8
 import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
@@ -32,9 +34,11 @@ import {
   createFallbackMemoryLocalStore,
   type DeviceBroadcast,
 } from './services'; // B2w
-import { resetSlots } from './slots';
-import { resetStatusStore, resetToasts, statusStore } from './status';
+import { registerSlotFill, resetSlots } from './slots';
+import { resetStatusStore, resetToasts, showToast, statusStore } from './status';
+import { composeSyncLazily } from './sync/lazy'; // B11w
 import { bindThemeToDocument, themeStore } from './theme';
+import { hydrateTheme } from './theme/hydrateTheme'; // B13
 import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
@@ -96,6 +100,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         ...(input.ids !== undefined ? { ids: input.ids } : {}),
       }),
     )); // B2w
+  const firstRunModule = device.firstRun ? import('./onboarding/firstRun').catch(() => null) : null; // B13
 
   // Step 1 & Step 2 [B2w]: scheduler, origins, nen-docs broadcast, docStore, blobStore
   const servicesFoundation = beginAppServices({
@@ -168,6 +173,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   );
   // endregion B7
   // region B8
+  // GlobalRecordingPillFill lazy-registers in step 6 on first active recording so Library boot stays lean.
   // endregion B8
   // region B10
   // endregion B10
@@ -243,6 +249,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   cleanups.push(startLayoutObserver(win));
   cleanups.push(startVisualViewportSync(win));
   // region B13 theme
+  hydrateTheme(services.device, themeStore);
   // endregion B13 theme
   cleanups.push(bindThemeToDocument(win.document));
 
@@ -258,10 +265,58 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   ); // B14
   // Seam [B8]: step 6 — AudioService
   // region B8 step6
+  const audio = await composeAudioLazily({
+    store: services.store,
+    docStore: services.docStore,
+    blobStore: services.blobStore,
+    model: services.model,
+    library: services.library.accessor,
+    device: services.device,
+    bridge: services.bridge,
+    scheduler: services.scheduler,
+    idle: services.idle,
+    clock: services.clock,
+    ids: services.ids,
+    announce,
+    showToast,
+    requestBlob: createLateRequestBlob(() => services.sync),
+  });
+  servicesRuntime.setAudio(audio);
+  let pillFillRegistered = false;
+  let offPillFill: (() => void) | undefined;
+  cleanups.push(
+    audio.subscribe(() => {
+      if (pillFillRegistered || audio.state().kind === 'idle') return;
+      pillFillRegistered = true;
+      void import('./audio/GlobalRecordingPillFill').then(({ GlobalRecordingPillFill }) => {
+        if (!disposed) {
+          offPillFill = registerSlotFill('app.overlay', {
+            id: 'b8.recordingPillGlobal',
+            Component: GlobalRecordingPillFill,
+          });
+        }
+      });
+    }),
+    () => offPillFill?.(),
+  );
+  if (import.meta.env.MODE === 'e2e') {
+    let audioE2eCleaned = false;
+    let removeAudioE2e: (() => void) | undefined;
+    cleanups.push(() => {
+      audioE2eCleaned = true;
+      removeAudioE2e?.();
+    });
+    void import('./audio/e2e').then(({ installAudioE2eHooks }) => {
+      if (!audioE2eCleaned) {
+        removeAudioE2e = installAudioE2eHooks(services);
+      }
+    });
+  }
   // endregion B8 step6
   // Seam [B11w]: step 6 — AuthProvider + SyncEngine, services.canCollect = createCanCollect(services.store), pushOnHide beside hidden flush, sync slot fills
-  // region B13 onboarding
-  // endregion B13 onboarding
+  const syncComposition = await composeSyncLazily(services); // B11w: lazy chunk, awaited before the first render
+  cleanups.push(syncComposition.bindPushOnHide()); // B11w: push on hide, its own line beside B2w's hidden flush
+  cleanups.push(() => void syncComposition.dispose()); // B11w: stop, close the channel, dispose the handle
   // B9
   cleanups.push(
     registerScreen('library', {
@@ -284,6 +339,12 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     }),
   );
   // region B13 screen
+  cleanups.push(
+    registerScreen('settings', {
+      load: () => import('@/app/settings'),
+      skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToContent' },
+    }),
+  );
   // endregion B13 screen
 
   // E2E-only UI-kit gallery screen registration (dead-code eliminated from production `dist/`).
@@ -297,6 +358,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   }
 
   // Step 8 [U1]: build router from registered screens and start it (after boot step 2 completeAuthRedirect)
+  const startHash = win.location.hash; // B13: capture before router.start() normalizes '' -> '#/'
   const router = createRouter(win, { allowGallery });
   router.setFolderParentLookup((id) => {
     const folders = services.library.accessor.folders.list();
@@ -304,6 +366,22 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     return folders.some((folder) => folder.id === parent) ? (parent ?? null) : null;
   }); // B9
   router.start();
+  // region B13 onboarding
+  {
+    let disposed = false;
+    let stop: (() => void) | null = null;
+    // B14's preloadError handler makes a failed chunk resolve undefined, so the catch covers the callback too.
+    void import('./onboarding/install')
+      .then(({ installOnboarding }) => {
+        if (!disposed) stop = installOnboarding(services, router, win);
+      })
+      .catch(() => undefined);
+    cleanups.push(() => {
+      disposed = true;
+      stop?.();
+    });
+  }
+  // endregion B13 onboarding
   const initialRoute = router.current();
   if (
     initialRoute.kind === 'editor' &&
@@ -311,7 +389,30 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   ) {
     router.navigate({ kind: 'library' }, { replace: true });
     announce(t('editor.notFound'));
+    // region B13 first run
+  } else if (firstRunModule !== null) {
+    const mod = await firstRunModule;
+    if (mod !== null) {
+      try {
+        mod.maybeAutoOpenWelcome(
+          {
+            firstRun: device.firstRun,
+            startHash,
+            initialRoute,
+            library: services.library.accessor,
+            device: services.device,
+            skipFirstRun: mod.isE2eFirstRunSkipped(),
+          },
+          (route, opts) => {
+            router.navigate(route, opts);
+          },
+        );
+      } catch {
+        // Stay on Library.
+      }
+    }
   }
+  // endregion B13 first run
   servicesRuntime.bindRouter(router); // B2w
   cleanups.push(() => {
     router.dispose();

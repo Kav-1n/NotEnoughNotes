@@ -568,3 +568,41 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   `requestBlob` wiring `44057f4`) and the U2 focus hand-off fix (claude-sonnet-5-5 `ctx_43de016b4b81`), one full CI,
   then merge. Then train 9: B3x after fix round 2 and its verification, B13 after its re-check (claude-opus-5-5
   `ctx_8f5d48ae7ce5` on `066f22d`), and B10, B7 and B11v after their reviews; then feature-complete.
+
+## CP-18 — 2026-12-08 (merge train 8: B11 and B11w Drive sync, B8 audio, the LIB-4 purge fix)
+
+- **Merge train 8** (`0eed99d`; `Kav1n/train-8-stage` at `e0daa0a`): the sync train (`41a339c`: B11 Drive sync core
+  `8a3dd30` with its re-check note `178a477`, B11w sign-in, sync wiring and UI `a0c4ece`, stacked on train 7 `ec701d1`;
+  the integration commit `f499b87` with the P1 repoints and B6's `requestBlob` wired, the E4 pending-count fix
+  `6140d6f`, the cover thumbnail fix `48de910`, the review PASS `7d6737f`, `49b733e` keeping the sync core out of the
+  editor chunk, and the 90-minute E2E timeout `41a339c`), B8 audio recording and playback (`1717528`: re-check PASS
+  `ca47841` and its `requestBlob` wiring `44057f4`; merged `e4d4b4d`) and the LIB-4 Trash purge fix (`bf5bba5`: a purge
+  skipped on `DocInUseError` retries once the doc is released; merged `e0daa0a`). Train 8 fixes review
+  (`docs/notes/train8-fixes-review.md`): LIB-4 PASS, U2 FIX NEEDED (blocker U1), so the U2 focus hand-off fix
+  (`4ee42af`, merged as `2dccf0c`) was reset out of train 8; its re-fix lands in train 9. ADR-0004 §3–§14 amended
+  (B11-fix and B11w rulings). Library entry 186.5 KB gz, editor chunk 166.6 KB (train 7: 184.6 and 163.1).
+  Full CI (ticket 169 on `e0daa0a`, 20:03–21:13 UTC) passed all 9 stages: 3,079 Vitest tests (241 files); E2E 835
+  passed, 66 skipped and 0 failed of 901 on the 8 projects (52.6 min, no retries); check:deps clean; audit 0 production
+  vulnerabilities. The merge adds only docs and main's tooling commit `bd73242` (`scripts/check-changed.sh`, which CI
+  does not run), so it needs no second CI.
+- **Ticket 162** (the sync train's own CI on `41a339c`, now history): stages 1–6 passed (3,040 Vitest tests; library
+  entry 185.5 KB gz, editor chunk 164.3 KB); E2E ran 878 tests: 809 passed, 66 skipped and 3 failed, all on WebKit:
+  [LIB-4] 30-day expiry in both orientations (the Trash purge race, fixed by `bf5bba5`) and U2 [TOOL-2] on
+  webkit-landscape (the preset focus hand-off race; its re-fix lands in train 9); stages 8–9 did not run.
+- **KNOWN_ISSUES:** new open entries for the sync train (B11 and B11w re-check findings, a sync Vitest load flake, lazy
+  chunks that resolve `undefined`, the sync-train review's follow-ups), B8 (re-check minors and nits, the `compose()`
+  notes), LIB-4 (a held doc delays its purge; the train 8 fixes review's three follow-ups) and the incremental `tsc`
+  false alarm; B6's `requestBlob` entry now says it is wired. Resolved: LIB-4's WebKit expiry case, the E4 pending count
+  and the `docStore.recovered()` gate; U2's focus race is a new open entry until its re-fix lands in train 9.
+- **Next:** train 9: B3x (re-check 2 PASS `b5858a6`, staged), B13 (re-check PASS `dbca804`, staged), B10 and B7
+  (building, then gemini-4-neon reviews), B11v (gemini-4-carbon review FIX NEEDED `4b6eec2`: 0 blockers, 3 majors, 3
+  minors, 2 nits; claude-opus-5-5 fix round 1 done at `35ec302` with all 8 items fixed; gemini-4-neon re-check
+  `ctx_d41ac2641bfb` running) and the U2 focus re-fix (re-check PASS `a69061f`, staged) → one full CI → feature-complete
+  (target Dec 9 evening UTC); B3e (started early on train 9 at `3e76e6a`) is built (`123c59c`) and in its
+  claude-opus-5-5 review: it joins train 9 if it passes before that CI, otherwise it merges after. Owner rule (20:51
+  UTC, amended 21:13): UI work is authored and reviewed by claude-opus-5-5 or gemini-4-neon, gemini-4-carbon may also
+  take UI design work when needed, and one family authors while the other reviews (`docs/MODEL_ROUTING.md`). Kavin asked
+  for quality checks before merge: gemini-4-neon passed the U2 focus fix (`9dad891`: 0 blockers, 0 majors, 2 minors, 2
+  nits), and the claude-opus-5-5 check of the B8 audio UI is running; train 8 merged without waiting for it, so B8
+  fixes, if any, ride train 9 as a follow-up. Then wave 4 (D4a–D4d with Q1, Q3 and S1; then Q2, V1 Phase B and H1) and
+  the R7 picks (C2, C8, C4, C3 and C6 specs drafted; C6a, the codec flag bits C6 needs, builds early).

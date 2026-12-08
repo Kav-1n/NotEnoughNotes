@@ -247,7 +247,14 @@ export const DEVICE_KEY_SPECS = {
   // B5: none yet
   // endregion B5
   // region B8
-  // B8: audio device-only state
+  'audio.playbackRate': {
+    defaultValue: 1,
+    parse(raw: unknown): 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 {
+      return raw === 0.5 || raw === 0.75 || raw === 1 || raw === 1.25 || raw === 1.5 || raw === 2
+        ? raw
+        : 1;
+    },
+  },
   // endregion B8
   // region B9
   'library.view': enumSpec(['grid', 'list'], 'grid'),
@@ -311,6 +318,24 @@ export const DEVICE_KEY_SPECS = {
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state
+  'appearance.theme': enumSpec(['system', 'light', 'dark'] as const, 'system'),
+  'appearance.reduceTransparency': booleanSpec(false),
+  'tips.enabled': booleanSpec(true),
+  ...(() => {
+    const list: DeviceKeySpec<readonly string[]> = {
+      defaultValue: [],
+      parse: (raw: unknown): readonly string[] =>
+        Array.isArray(raw)
+          ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+          : [],
+    };
+    return {
+      'tips.shown': list,
+      'onboarding.progress': list,
+      'onboarding.completed': booleanSpec(false),
+      'onboarding.welcomeCopies': list,
+    };
+  })(),
   // endregion B13
   // region B14
   'pwa.installDismissed': booleanSpec(false),
@@ -323,6 +348,9 @@ export const DEVICE_KEY_SPECS = {
   // endregion B14
   // region B3x
   // B3x: tape.lassoFilter, zoomBox.magnification, zoomBox.autoAdvance
+  'tape.lassoFilter': booleanSpec(true),
+  'zoomBox.magnification': clampedNumberSpec(2.5, 1.5, 4),
+  'zoomBox.autoAdvance': booleanSpec(true),
   // endregion B3x
   // region B7
   // B7: PDF / export device-only state

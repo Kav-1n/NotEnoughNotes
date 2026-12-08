@@ -16,6 +16,7 @@ import { t, type StringKeyWithoutParams } from '@/ui/strings';
 import styles from './LassoOptionsPanel.module.css';
 
 const KEY = 'selection.lassoFilters';
+const TAPE_FILTER_KEY = 'tape.lassoFilter'; // B3x: named exception 5
 
 type LassoFilters = DeviceSettingValue<typeof KEY>;
 
@@ -39,11 +40,23 @@ export function LassoOptionsPanel({
   const subscribe = useCallback((cb: () => void) => device.subscribe(KEY, cb), [device]);
   const read = useCallback((): LassoFilters => device.get(KEY), [device]);
   const filters = useSyncExternalStore(subscribe, read);
+  // B3x: named exception 5 — Study Tape lasso filter row
+  const subscribeTape = useCallback(
+    (cb: () => void) => device.subscribe(TAPE_FILTER_KEY, cb),
+    [device],
+  );
+  const readTape = useCallback((): boolean => device.get(TAPE_FILTER_KEY), [device]);
+  const studyTape = useSyncExternalStore(subscribeTape, readTape);
   if (toolId !== 'lasso') return null;
 
   const setFilter = (key: keyof LassoFilters, value: boolean): void => {
     device.set(KEY, { ...filters, [key]: value }).catch((error: unknown) => {
       console.error('[editor] failed to save the lasso filters', error);
+    });
+  };
+  const setStudyTape = (value: boolean): void => {
+    device.set(TAPE_FILTER_KEY, value).catch((error: unknown) => {
+      console.error('[editor] failed to save the study tape lasso filter', error);
     });
   };
 
@@ -70,6 +83,11 @@ export function LassoOptionsPanel({
             </div>
           );
         })}
+        {/* B3x: named exception 5 — Study Tape filter row */}
+        <div className={styles.row}>
+          <span id={`${titleId}-studyTape`}>{t('selection.filterStudyTape')}</span>
+          <Switch checked={studyTape} labelledBy={`${titleId}-studyTape`} onChange={setStudyTape} />
+        </div>
       </div>
     </section>
   );

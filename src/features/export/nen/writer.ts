@@ -2,6 +2,10 @@ import { type Zippable, zipSync } from 'fflate';
 import { sha256Hex } from '@/lib/sha256';
 import { parseDocId } from '@/model';
 import type { NenManifest, NenManifestBlob, NenManifestDoc, WriteNenInput } from './types';
+// B11v: the archive entry limit (V12).
+import { MAX_ARCHIVE_ENTRIES } from '../backup/limits';
+import { BackupExportError } from '../backup/types';
+// End B11v.
 
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const SAFE_PATH_SEGMENT_RE = /^[A-Za-z0-9:_-]+$/;
@@ -38,6 +42,20 @@ export async function writeNen(input: WriteNenInput): Promise<Blob> {
   if (!Number.isFinite(exportedAt)) {
     throw new RangeError('writeNen requires a finite exportedAt timestamp.');
   }
+
+  // B11v (V12): the importers refuse more than MAX_ARCHIVE_ENTRIES entries (the ZIP count is 16-bit), so refuse such
+  // a notebook before any blob is read or `zipSync` builds an archive whose entry count would wrap.
+  const uniqueBlobs = new Map(blobs.map((blob) => [blob.sha256, blob.data]));
+  const entryCount = docs.length + uniqueBlobs.size + 1;
+  if (entryCount > MAX_ARCHIVE_ENTRIES) {
+    let declaredBytes = 0;
+    for (const doc of docs) declaredBytes += doc.state.byteLength;
+    for (const data of uniqueBlobs.values()) {
+      declaredBytes += data instanceof Uint8Array ? data.byteLength : data.size;
+    }
+    throw new BackupExportError('tooManyEntries', declaredBytes, entryCount);
+  }
+  // End B11v.
 
   const zipEntries: Zippable = {};
   const manifestDocs: NenManifestDoc[] = [];

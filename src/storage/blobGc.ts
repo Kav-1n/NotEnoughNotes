@@ -13,11 +13,13 @@ import {
   notebookOf,
   pageDocId,
   parseDocId,
+  type RegisterAssetInput,
   SYSTEM_ORIGIN,
   TRASH_RETENTION_MS,
 } from '@/model';
 import type { DocStore } from './docStore';
-import type { BlobSyncRecord, LocalStore } from './types';
+import type { BlobSyncRecord, LocalStore, SyncRecord } from './types';
+import { isLocalVersionKey, readLocalVersionAt } from './versions';
 
 /**
  * Local content-addressed blob garbage collection in the `compaction` lane
@@ -25,6 +27,13 @@ import type { BlobSyncRecord, LocalStore } from './types';
  * - Walks `docs` with a cursor one record at a time and streams `ops` per doc via `byDoc`,
  *   yielding between docs in the `compaction` lane so it never holds all records at once.
  * - Reads blob metadata via key cursors on `blobs.byTouchedAt` without loading blob data bytes.
+ * - Holds a notebook whose remote state sync has not fully applied: it stamps no `unrefAt` and
+ *   loses no blob or registry entry meanwhile (B11-fix ruling 7, see `syncHoldsDoc`).
+ * - Re-registers a blob a notebook references without a registry entry when the bytes are stored
+ *   here (another device removed the entry while this one was offline; B11-fix ruling 7).
+ * - Keeps every blob a local version row references (B11v V2): step 1 walks `versions` with a cursor
+ *   through the V3 validator and records the scanned keys; a malformed row blocks deletion, and a key
+ *   that was not scanned cancels step 5. Rows are immutable, so one deleted meanwhile is safe.
  */
 
 export const BLOB_UNREF_RETENTION_MS = TRASH_RETENTION_MS; // 30 days
@@ -46,6 +55,10 @@ export interface BlobGcReport {
   readonly skippedOpenNotebooks: readonly string[];
   readonly deletionBlocked: boolean;
   readonly cancelledByConcurrentOps: boolean;
+  /** Notebooks held by unapplied remote state (B11-fix ruling 7). */
+  readonly heldNotebooks: readonly string[];
+  /** Referenced blobs registered again from their local bytes (B11-fix ruling 7). */
+  readonly reregistered: readonly string[];
 }
 
 interface StoredDocWatermark {
@@ -170,6 +183,73 @@ function collectPageBlobReferences(pageDoc: Y.Doc, out: Set<string>): void {
   });
 }
 
+/** Item blobs with the asset kind a re-registration would use (the item's `kind`, else `image`). */
+function collectPageBlobKinds(pageDoc: Y.Doc, out: Map<string, string>): void {
+  const itemsMap = pageDoc.getMap<unknown>('items');
+  itemsMap.forEach((raw) => {
+    if (raw instanceof Y.Map) {
+      const item = raw as Y.Map<unknown>;
+      const blob = item.get('blob');
+      if (typeof blob === 'string' && blob.length > 0) {
+        const kind = item.get('kind');
+        out.set(blob, typeof kind === 'string' && kind.length > 0 ? kind : 'image');
+      }
+    }
+  });
+}
+
+/**
+ * Whether sync state shows remote content of a doc that this device has not applied (B11-fix
+ * ruling 7): a problem (quarantined, unsupported or newer-schema files), a pending log or snapshot
+ * upload, or listed Drive files not applied yet. Storage reads only presence; `src/sync` owns the
+ * values. A page without any sync record (a blank page has no doc anywhere) holds nothing.
+ */
+function syncHoldsDoc(rec: SyncRecord | undefined): boolean {
+  if (rec === undefined) {
+    return false;
+  }
+  return (
+    (rec.problem !== undefined && rec.problem !== null) ||
+    rec.pending !== undefined ||
+    (rec.pendingSnap !== undefined && rec.pendingSnap !== null) ||
+    (rec.unapplied !== undefined && rec.unapplied.length > 0)
+  );
+}
+
+/** One read of the sync records of a notebook's `nb:` doc and its pages (key lookups only). */
+async function syncHoldsNotebook(store: LocalStore, docIds: readonly string[]): Promise<boolean> {
+  return store.tx(['sync'], 'readonly', async (tx) => {
+    const syncStore = tx.objectStore('sync');
+    for (const docId of docIds) {
+      if (syncHoldsDoc(await syncStore.get(docId))) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+/**
+ * Registry inputs for blobs a notebook references without an entry, from the local blob records
+ * (B11-fix ruling 7). Only blobs stored here qualify. This rare repair reads each record once (a
+ * `Blob` handle, or the bytes under the WebKit `Uint8Array` fallback).
+ */
+async function readLocalAssets(
+  store: LocalStore,
+  refs: readonly (readonly [string, string])[],
+): Promise<RegisterAssetInput[]> {
+  return store.tx(['blobs'], 'readonly', async (tx) => {
+    const out: RegisterAssetInput[] = [];
+    for (const [sha256, kind] of refs) {
+      const rec = await tx.objectStore('blobs').get(sha256);
+      if (rec !== undefined) {
+        out.push({ sha256, kind, mime: rec.mime, bytes: rec.bytes });
+      }
+    }
+    return out;
+  });
+}
+
 export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport> {
   const { store, docs, scheduler, clock } = options;
   const nowMs = clock.now();
@@ -177,8 +257,37 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
   // Step 1: walk `docs` one record at a time with a cursor and `ops.byDoc` with key cursors
   // to record lightweight watermarks without holding doc states or op values in memory (Ruling 4).
   const watermarks = new Map<string, StoredDocWatermark>();
-  const versionsCount = await store.tx(['docs', 'ops', 'versions'], 'readonly', async (tx) => {
-    const vCount = await tx.objectStore('versions').count();
+  const versionsScan = await store.tx(['docs', 'ops', 'versions'], 'readonly', async (tx) => {
+    // B11v (V2): the blobs of every valid version row join the referenced set, recorded per notebook so the rows of
+    // a validly purged notebook drop out after the `lib` scan (fix round 1); a malformed row blocks deletion unless
+    // its notebook is validly purged. Values are read one row at a time (a row's `docs` stays an out-of-line `Blob`).
+    const versionHashesByNotebook = new Map<string, Set<string>>();
+    const versionKeys = new Set<string>();
+    const malformedNotebooks = new Set<string>();
+    let malformedUnkeyed = false;
+    let versionCursor = await tx.objectStore('versions').openCursor();
+    while (versionCursor !== null) {
+      const key: unknown = versionCursor.key;
+      const row = readLocalVersionAt(key, versionCursor.value);
+      if (row === null) {
+        if (isLocalVersionKey(key)) {
+          malformedNotebooks.add(key[0]);
+        } else {
+          malformedUnkeyed = true;
+        }
+      } else {
+        let hashes = versionHashesByNotebook.get(row.notebookId);
+        if (hashes === undefined) {
+          hashes = new Set<string>();
+          versionHashesByNotebook.set(row.notebookId, hashes);
+        }
+        for (const hash of row.blobs) {
+          hashes.add(hash);
+        }
+      }
+      versionKeys.add(JSON.stringify(key));
+      versionCursor = await versionCursor.continue();
+    }
 
     const throughOpByDoc = new Map<string, number | undefined>();
     let docCursor = await tx.objectStore('docs').openCursor();
@@ -215,7 +324,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
       });
     }
 
-    return vCount;
+    return { versionHashesByNotebook, versionKeys, malformedNotebooks, malformedUnkeyed };
   });
 
   const allStoredDocIds = new Set<string>(watermarks.keys());
@@ -229,7 +338,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     isReadOnly: (id) => docs.isReadOnly(id),
   };
 
-  let deletionBlocked = versionsCount > 0;
+  let deletionBlocked = versionsScan.malformedUnkeyed;
   const validlyPurgedNotebooks = new Set<string>();
 
   if (allStoredDocIds.has('lib')) {
@@ -258,6 +367,23 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     }
   }
 
+  // B11v fix round 1: the rows of a validly purged notebook (left behind by a purge from before the fix, or by one
+  // whose row delete failed) reference nothing and their malformed rows block nothing; the boot prune deletes them.
+  // Without a readable `lib` no notebook counts as purged, so every row keeps its blobs.
+  const versionHashes = new Set<string>();
+  for (const [notebookId, hashes] of versionsScan.versionHashesByNotebook) {
+    if (!validlyPurgedNotebooks.has(notebookId)) {
+      for (const hash of hashes) {
+        versionHashes.add(hash);
+      }
+    }
+  }
+  for (const notebookId of versionsScan.malformedNotebooks) {
+    if (!validlyPurgedNotebooks.has(notebookId)) {
+      deletionBlocked = true;
+    }
+  }
+
   const nbDocIds: `nb:${string}`[] = [];
   const allPgDocIds = new Set<`pg:${string}`>();
 
@@ -277,11 +403,13 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
   const protectedByOpenNotebook = new Set<string>();
   const registryUnrefAges = new Map<string, (number | undefined)[]>();
   const skippedOpenNotebooks: string[] = [];
+  const heldNotebooks: string[] = [];
 
   interface PendingRegistryMutation {
     readonly nbDocId: `nb:${string}`;
     readonly toMarkUnref: readonly string[];
     readonly toClearUnref: readonly string[];
+    readonly toRegister: readonly RegisterAssetInput[];
   }
   const pendingMutations: PendingRegistryMutation[] = [];
   const visitedPgDocIds = new Set<`pg:${string}`>();
@@ -381,7 +509,13 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
       continue;
     }
 
-    const nbRefs = new Set<string>();
+    const nbRefs = new Map<string, string>(); // sha -> asset kind for a re-registration
+    // B11-fix ruling 7: remote state sync has not applied (on the `nb:` doc, which may list more
+    // pages, or on any page) may reference blobs this device cannot see yet.
+    let held = await syncHoldsNotebook(store, [
+      nbDocId,
+      ...allPages.filter((p) => !isPurgeValid(p)).map((p) => pageDocId(p.id)),
+    ]);
     for (const p of allPages) {
       const pgId = pageDocId(p.id);
       visitedPgDocIds.add(pgId);
@@ -389,34 +523,38 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
         continue;
       }
       if (p.pdf !== undefined && p.pdf.blob.length > 0) {
-        nbRefs.add(p.pdf.blob);
+        nbRefs.set(p.pdf.blob, 'pdf');
         globalReferencedHashes.add(p.pdf.blob);
       }
       const templateBlob = extractTemplateBlobHash(p.template);
       if (templateBlob !== null) {
-        nbRefs.add(templateBlob);
+        nbRefs.set(templateBlob, 'template');
         globalReferencedHashes.add(templateBlob);
       }
       if (allStoredDocIds.has(pgId)) {
         await yieldGcSlice(scheduler, 'blobGc.scanPage');
+        // A page whose references cannot be read holds the notebook too (B11-fix ruling 7).
         if (docs.isReadOnly(pgId)) {
           deletionBlocked = true;
+          held = true;
           continue;
         }
         const pgScratch = await loadSingleScratchDoc(store, pgId, watermarks);
         if (!pgScratch.ok) {
           deletionBlocked = true;
+          held = true;
           continue;
         }
         try {
           if (isScratchNewerSchema(pgScratch.doc, 'pg')) {
             deletionBlocked = true;
+            held = true;
             continue;
           }
-          const pageBlobs = new Set<string>();
-          collectPageBlobReferences(pgScratch.doc, pageBlobs);
-          for (const sha of pageBlobs) {
-            nbRefs.add(sha);
+          const pageBlobs = new Map<string, string>();
+          collectPageBlobKinds(pgScratch.doc, pageBlobs);
+          for (const [sha, kind] of pageBlobs) {
+            nbRefs.set(sha, kind);
             globalReferencedHashes.add(sha);
           }
         } finally {
@@ -431,7 +569,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
       }
       for (const seg of rec.segments) {
         if (seg.blob.length > 0) {
-          nbRefs.add(seg.blob);
+          nbRefs.set(seg.blob, 'audio');
           globalReferencedHashes.add(seg.blob);
         }
       }
@@ -439,6 +577,9 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
 
     const toMarkUnref: string[] = [];
     const toClearUnref: string[] = [];
+    if (held) {
+      heldNotebooks.push(nbId);
+    }
 
     for (const asset of allAssets) {
       const referencedInNb = nbRefs.has(asset.sha256);
@@ -447,6 +588,9 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
         if (asset.unrefAt !== undefined) {
           toClearUnref.push(asset.sha256);
         }
+        effectiveUnrefAt = undefined;
+      } else if (held) {
+        // Held: no new stamp, and no entry of this notebook expires meanwhile (ruling 7).
         effectiveUnrefAt = undefined;
       } else if (asset.unrefAt === undefined) {
         toMarkUnref.push(asset.sha256);
@@ -461,11 +605,18 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
       ages.push(effectiveUnrefAt);
     }
 
-    if (toMarkUnref.length > 0 || toClearUnref.length > 0) {
+    // A reference without a registry entry (another device's GC removed it while this device was
+    // offline) is registered again from the local bytes, so the blob stays live (ruling 7).
+    const registered = new Set(allAssets.map((asset) => asset.sha256));
+    const unregistered = [...nbRefs].filter(([sha]) => !registered.has(sha));
+    const toRegister = unregistered.length > 0 ? await readLocalAssets(store, unregistered) : [];
+
+    if (toMarkUnref.length > 0 || toClearUnref.length > 0 || toRegister.length > 0) {
       pendingMutations.push({
         nbDocId,
         toMarkUnref,
         toClearUnref,
+        toRegister,
       });
     }
   }
@@ -498,9 +649,11 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     await yieldGcSlice(scheduler, 'blobGc.idle');
   }
 
-  // Step 3: apply `markUnref` / `clearUnref` registry updates (`system` origin) on closed notebooks.
+  // Step 3: apply re-registrations and `markUnref` / `clearUnref` registry updates (`system`
+  // origin) on closed notebooks.
   const markedUnref: string[] = [];
   const clearedUnref: string[] = [];
+  const reregistered: string[] = [];
 
   for (const mut of pendingMutations) {
     if (docs.isOpen(mut.nbDocId) || docs.isReadOnly(mut.nbDocId)) {
@@ -509,6 +662,12 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     const nbDoc = await docs.open(mut.nbDocId);
     try {
       const nbAcc = notebookOf(nbDoc, readCtx);
+      for (const input of mut.toRegister) {
+        if (nbAcc.asset(input.sha256) === null) {
+          nbAcc.registerAsset(input, SYSTEM_ORIGIN);
+          reregistered.push(input.sha256);
+        }
+      }
       for (const sha of mut.toClearUnref) {
         nbAcc.clearUnref(sha, SYSTEM_ORIGIN);
         clearedUnref.push(sha);
@@ -555,6 +714,8 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
       skippedOpenNotebooks,
       deletionBlocked: true,
       cancelledByConcurrentOps: false,
+      heldNotebooks,
+      reregistered,
     };
   }
 
@@ -579,7 +740,8 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     if (
       globalReferencedHashes.has(hash) ||
       protectedByOpenNotebook.has(hash) ||
-      pinnedHashes.has(hash)
+      pinnedHashes.has(hash) ||
+      versionHashes.has(hash)
     ) {
       continue;
     }
@@ -626,10 +788,13 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
       skippedOpenNotebooks,
       deletionBlocked: false,
       cancelledByConcurrentOps: false,
+      heldNotebooks,
+      reregistered,
     };
   }
 
-  // Step 5: atomic delete re-checking `versions` empty and that scanned docs gained no ops (key cursors, no `getAll`).
+  // Step 5: atomic delete re-checking that no unscanned `versions` row appeared (B11v V2) and that
+  // scanned docs gained no ops (key cursors, no `getAll`).
   const step5State = { cancelledByConcurrentOps: false };
   const deletedHashes: string[] = [];
 
@@ -637,10 +802,14 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     ['blobs', 'docs', 'ops', 'versions'],
     'readwrite',
     async (tx) => {
-      const currentVersions = await tx.objectStore('versions').count();
-      if (currentVersions > 0) {
-        step5State.cancelledByConcurrentOps = true;
-        return;
+      let versionKeyCursor = await tx.objectStore('versions').openKeyCursor();
+      while (versionKeyCursor !== null) {
+        const key: unknown = versionKeyCursor.key;
+        if (!isLocalVersionKey(key) || !versionsScan.versionKeys.has(JSON.stringify(key))) {
+          step5State.cancelledByConcurrentOps = true;
+          return;
+        }
+        versionKeyCursor = await versionKeyCursor.continue();
       }
 
       let docKeyCursor = await tx.objectStore('docs').openKeyCursor();
@@ -700,11 +869,18 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
   );
 
   // Clean up expired asset registry entries on closed notebooks once their local blobs are deleted.
+  // A held notebook keeps every entry (B11-fix ruling 7).
   if (deletedHashes.length > 0 && !step5State.cancelledByConcurrentOps) {
     const deletedSet = new Set(deletedHashes);
+    const heldSet = new Set(heldNotebooks);
     for (const nbDocId of nbDocIds) {
       const nbId = nbDocId.slice(3);
-      if (validlyPurgedNotebooks.has(nbId) || docs.isOpen(nbDocId) || docs.isReadOnly(nbDocId)) {
+      if (
+        validlyPurgedNotebooks.has(nbId) ||
+        heldSet.has(nbId) ||
+        docs.isOpen(nbDocId) ||
+        docs.isReadOnly(nbDocId)
+      ) {
         continue;
       }
       const nbDoc = await docs.open(nbDocId);
@@ -734,5 +910,7 @@ export async function runBlobGc(options: RunBlobGcOptions): Promise<BlobGcReport
     skippedOpenNotebooks,
     deletionBlocked: false,
     cancelledByConcurrentOps: step5State.cancelledByConcurrentOps,
+    heldNotebooks,
+    reregistered,
   };
 }
