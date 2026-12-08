@@ -1,3 +1,4 @@
+import { expectNoAxeViolations } from './support/axe.ts';
 import { openEditor, strokeCount } from './support/editor.ts';
 import {
   fingerDoubleTap,
@@ -10,6 +11,8 @@ import {
   type TimedTouchStep,
   type TouchPoint,
 } from './support/fingers.ts';
+import { expectGeometryPass } from './support/geometry.ts';
+import { setColorScheme, settleTransitions } from './support/media.ts';
 import { drawPenStroke, type PenStrokePoint } from './support/pen.ts';
 import { shot } from './support/shot.ts';
 import { insertBoxAt, selectTextTool } from './support/text.ts';
@@ -76,6 +79,11 @@ const TWO: readonly TouchPoint[] = [
   { x: 440, y: 420 },
 ];
 const THREE: readonly TouchPoint[] = [...TWO, { x: 560, y: 420 }];
+
+/** The full touch projects; `@layout` bodies run only on the layout matrix (B5 convention). */
+const FULL = ['webkit-landscape', 'webkit-portrait', 'chromium-landscape'];
+
+const TIP_TEXT = 'Drawing with your finger? Turn on Draw with finger';
 
 /** Touch checks run on the landscape touch projects (B1b-fix ruling 11). */
 function touchProjects(testInfo: TestInfo): void {
@@ -197,6 +205,35 @@ async function touchTap(page: Page, at: TouchPoint, holdMs = 90): Promise<void> 
     { type: 'down', finger: 0, x: at.x, y: at.y, t: 0 },
     { type: 'up', finger: 0, x: at.x, y: at.y, t: holdMs },
   ]);
+}
+
+/**
+ * Spec item 9 on the finger-draw tip: the R10 geometry audit (44 pt targets, the 20 pt edge band), then axe and a
+ * screenshot in light and in dark. A mouse rests on the toast's icon end first: action toasts pause on hover (U1
+ * ToastPill), so its 8 s timer cannot end the checks early, and the pointer stays off its Draw button.
+ */
+async function checkTip(
+  page: Page,
+  testInfo: TestInfo,
+  toast: Locator,
+  name: string,
+): Promise<void> {
+  const box = await toast.boundingBox();
+  if (!box) throw new Error('no tip toast');
+  await page.mouse.move(box.x + box.height / 2, box.y + box.height / 2);
+  await settleTransitions(page);
+  await expectGeometryPass(page);
+  for (const scheme of ['light', 'dark'] as const) {
+    await setColorScheme(page, scheme);
+    await settleTransitions(page);
+    await expect(toast).toBeVisible();
+    // TODO(Q2): StatusHost mounts U1's ToastPill outside any landmark, so axe best-practice 'region' flags the toast's
+    // message span on every toast. Only 'region' is off, and only in this call, so the tip's contrast, names and
+    // target sizes are still checked; the rule comes back on once StatusHost is fixed (coordinator, msg_bd202a685e3b).
+    await expectNoAxeViolations(page, { disableRules: ['region'] });
+    await shot(page, testInfo, `${name}-${scheme}`);
+  }
+  await setColorScheme(page, 'light');
 }
 
 /** Pen steps of a line from `a` to `b` starting at `t0`, `n` moves `stepMs` apart, lifted one step later. */
@@ -462,14 +499,37 @@ test('[GEST-1] after a 1-finger drag with no Pencil seen, the tip offers Draw wi
   const vp = canvas(page);
   await fingerSequence(vp, drag1({ x: 500, y: 620 }, { x: 500, y: 260 }));
   const toast = page.getByTestId('nen-toast-pill');
-  await expect(toast).toContainText('Drawing with your finger? Turn on Draw with finger');
+  await expect(toast).toContainText(TIP_TEXT);
   await expect.poll(() => deviceValue(page, 'palm.fingerDrawTipShown')).toBe(true);
-  await shot(page, testInfo, 'finger-draw-tip');
+  await checkTip(page, testInfo, toast, 'finger-draw-tip');
 
   await toast.getByRole('button', { name: 'Draw' }).click();
   await expect.poll(() => deviceValue(page, 'oneFingerMode')).toBe('draw');
   await fingerSequence(vp, drag1({ x: 300, y: 300 }, { x: 600, y: 360 }, 10));
   await expect.poll(() => strokeCount(page)).toBe(1);
+});
+
+// The layout projects (@layout) run only tagged specs: the tip's geometry, axe and screenshots once per layout project.
+test('[GEST-1] @layout the finger-draw tip fits the layout matrix and passes R10 and axe', async ({
+  page,
+}, testInfo) => {
+  test.skip(FULL.includes(testInfo.project.name), 'full projects run the untagged spec');
+  await openEditor(page, 3);
+  const vp = canvas(page);
+  const box = await vp.boundingBox();
+  if (!box) throw new Error('no canvas');
+  // Canvas-relative points, so the drag stays on the canvas at 320 pt too.
+  const x = box.width / 2;
+  await fingerSequence(vp, drag1({ x, y: box.height * 0.75 }, { x, y: box.height * 0.35 }));
+  const toast = page.getByTestId('nen-toast-pill');
+  await expect(toast).toContainText(TIP_TEXT);
+  const size = page.viewportSize();
+  const tip = await toast.boundingBox();
+  if (!size || !tip) throw new Error('no tip box');
+  expect(tip.x).toBeGreaterThanOrEqual(0);
+  expect(tip.x + tip.width).toBeLessThanOrEqual(size.width + 0.5);
+  expect(tip.y + tip.height).toBeLessThanOrEqual(size.height + 0.5);
+  await checkTip(page, testInfo, toast, 'finger-draw-tip');
 });
 
 test('[GEST-1] an empty-canvas double tap zooms in around the tap, and the next one returns to fit width', async ({
@@ -727,6 +787,42 @@ test('[GEST-1][TXT-1] an armed text-box handle owns the next 1-finger tap', asyn
   const ids = (await invocations(page)).map((c) => c.id);
   expect(ids).not.toContain('text.insertAt');
   expect(ids).not.toContain('selection.selectAt');
+});
+
+// KNOWN_ISSUES (B5): the unfocused toggle is B5's `ItemKind.onTap`, which B3s's `selection.selectAt` calls for the
+// one-finger tap this recogniser reports.
+test('[GEST-1][TXT-1] a 1-finger tap toggles a checkbox in an unfocused text box, in one Undo step', async ({
+  page,
+}, testInfo) => {
+  touchProjects(testInfo);
+  await openEditor(page);
+  await selectTextTool(page);
+  await insertBoxAt(page, 160, 200);
+  await page.keyboard.type('[ ] buy milk');
+  await page.keyboard.press('Escape');
+  const live = page.locator('.text-layer [contenteditable="true"]');
+  await expect(live).toHaveCount(0);
+  const checkbox = page.locator('.text-layer [data-text-root] input[role="checkbox"]').first();
+  await expect(checkbox).toHaveAttribute('aria-checked', 'false');
+  await page
+    .getByRole('button', { name: /Ballpoint|Pen/ })
+    .first()
+    .click();
+  const vp = await canvas(page).boundingBox();
+  const cb = await checkbox.boundingBox();
+  if (!vp || !cb) throw new Error('no canvas or checkbox');
+
+  await spyActions(page);
+  await touchTap(page, { x: cb.x + cb.width / 2 - vp.x, y: cb.y + cb.height / 2 - vp.y });
+  await expect(checkbox).toHaveAttribute('aria-checked', 'true');
+  const select = (await invocations(page)).find((c) => c.id === 'selection.selectAt');
+  expect(select?.source).toBe('gesture');
+  // The box toggles in place: no edit starts and the finger draws nothing.
+  await expect(live).toHaveCount(0);
+  expect(await strokeCount(page)).toBe(0);
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(checkbox).toHaveAttribute('aria-checked', 'false');
 });
 
 test('[GEST-1][TXT-1] over a focused text box one finger passes through, three fingers go to iPadOS and edge touches stay cancelled', async ({

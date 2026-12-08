@@ -30,6 +30,7 @@ interface NenHooks {
       };
     };
   };
+  readonly editor?: { snapshot: (topic: string) => unknown };
   readonly hud?: {
     setVisible: (on: boolean) => void;
     visible: () => boolean;
@@ -75,6 +76,17 @@ async function deviceValue(page: Page, key: string): Promise<unknown> {
   return page.evaluate(
     (k) => (globalThis as unknown as HudWindow).__nen.services.services.device.get(k),
     key,
+  );
+}
+
+/** The engine's active tool id (`snapshot('tool').activeId`, as B3's specs read it). */
+async function activeToolId(page: Page): Promise<string | null> {
+  return page.evaluate(
+    () =>
+      (
+        (globalThis as unknown as HudWindow).__nen.editor?.snapshot('tool') as
+          { readonly activeId?: string } | undefined
+      )?.activeId ?? null,
   );
 }
 
@@ -259,6 +271,8 @@ test('[INK-6][HIST-1] a scribble over a word erases it in one Undo step; cursive
   );
   expect(enabled).toBe(true);
   const vp = canvas(page);
+  const tool = await activeToolId(page);
+  expect(tool).not.toBeNull();
 
   await drawPenStroke(page, vp, word());
   await expect.poll(() => strokeCount(page)).toBe(1);
@@ -267,6 +281,8 @@ test('[INK-6][HIST-1] a scribble over a word erases it in one Undo step; cursive
   await expect.poll(() => strokeCount(page)).toBe(0);
   await page.waitForTimeout(300);
   expect(await strokeCount(page)).toBe(0);
+  // The erase never touches the tool: the pen stays, and B3's eraser "Return to previous tool" is not tripped.
+  expect(await activeToolId(page)).toBe(tool);
 
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => strokeCount(page)).toBe(1);
@@ -276,6 +292,7 @@ test('[INK-6][HIST-1] a scribble over a word erases it in one Undo step; cursive
   await expect.poll(() => strokeCount(page)).toBe(2);
   await page.waitForTimeout(300);
   expect(await strokeCount(page)).toBe(2);
+  expect(await activeToolId(page)).toBe(tool);
 });
 
 test('[INK-9] the HUD passes axe in light and dark', async ({ page }, testInfo) => {
