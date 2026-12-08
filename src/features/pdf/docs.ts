@@ -12,7 +12,7 @@ import {
   requestPassword,
   sessionPassword,
 } from './passwords';
-import { acquireDoc, openPdf, type DocLease } from './pdfjs';
+import { acquireDoc, openPdf, type DocLease, type OpenedPdf } from './pdfjs';
 
 /** B11w's `SyncEngine.requestBlob` (read structurally; features never import `src/sync`). */
 export type RequestBlob = (
@@ -126,25 +126,36 @@ export function createPdfDocs(deps: PdfDocsDeps): PdfDocs {
     }
   }
 
+  async function readPdf(
+    hash: string,
+    prompt: { filename: string | null } | null,
+  ): Promise<OpenedPdf> {
+    const bytes = await readBytes(hash);
+    const opened = await openPdf(bytes, {
+      password: sessionPassword(hash),
+      ...(prompt === null
+        ? {}
+        : {
+            onPassword: (wrong: boolean) => requestPassword({ filename: prompt.filename, wrong }),
+          }),
+    });
+    if (opened.password !== null) rememberPassword(hash, opened.password);
+    return opened;
+  }
+
+  /** One more lease on the shared document; reopens it only if it closed meanwhile. */
+  function leaseOf(hash: string): Promise<DocLease> {
+    return acquireDoc(hash, () => readPdf(hash, null));
+  }
+
   async function open(hash: string, prompt: { filename: string | null } | null): Promise<DocLease> {
     // Status listeners run after `load` registered the promise, so a listener that acquires joins it.
     await Promise.resolve();
-    if (statuses.get(hash)?.kind !== 'downloading') setStatus(hash, { kind: 'loading' });
+    // A document already shown keeps `ready` while it reopens: no status churn on every render.
+    const before = statuses.get(hash)?.kind;
+    if (before !== 'downloading' && before !== 'ready') setStatus(hash, { kind: 'loading' });
     try {
-      const lease = await acquireDoc(hash, async () => {
-        const bytes = await readBytes(hash);
-        const opened = await openPdf(bytes, {
-          password: sessionPassword(hash),
-          ...(prompt === null
-            ? {}
-            : {
-                onPassword: (wrong: boolean) =>
-                  requestPassword({ filename: prompt.filename, wrong }),
-              }),
-        });
-        if (opened.password !== null) rememberPassword(hash, opened.password);
-        return opened;
-      });
+      const lease = await acquireDoc(hash, () => readPdf(hash, prompt));
       if (destroyed) {
         lease.release();
         throw new PdfError('cancelled');
@@ -153,12 +164,11 @@ export function createPdfDocs(deps: PdfDocsDeps): PdfDocs {
       return lease;
     } catch (error) {
       const failure = toPdfError(error);
-      const current = statuses.get(hash)?.kind;
       if (isPdfError(failure, 'locked') || isPdfError(failure, 'password-cancelled')) {
         setStatus(hash, { kind: 'locked' });
       } else if (isPdfError(failure, 'invalid')) {
         setStatus(hash, { kind: 'invalid', at: now() });
-      } else if (current === 'loading' || current === 'downloading') {
+      } else if (!isPdfError(failure, 'missing') && !destroyed) {
         // `missing` already set its status; anything else is unexpected and reported as unavailable.
         setStatus(hash, { kind: 'unavailable', at: now() });
       }
@@ -167,8 +177,20 @@ export function createPdfDocs(deps: PdfDocsDeps): PdfDocs {
   }
 
   function load(hash: string, prompt: { filename: string | null } | null): Promise<DocLease> {
+    if (destroyed) return Promise.reject(new PdfError('cancelled'));
     const running = inflight.get(hash);
-    if (running !== undefined && prompt === null) return running;
+    // A joiner takes its own lease once the running open settles, so each caller releases only its own.
+    if (running !== undefined && prompt === null) {
+      return running.then(
+        () => {
+          if (destroyed) throw new PdfError('cancelled');
+          return leaseOf(hash);
+        },
+        (error: unknown) => {
+          throw toPdfError(error);
+        },
+      );
+    }
     const promise = open(hash, prompt);
     inflight.set(hash, promise);
     const settle = (): void => {
