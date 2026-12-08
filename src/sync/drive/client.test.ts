@@ -77,6 +77,7 @@ interface Harness {
 interface SetupOptions {
   readonly fetch?: (drive: FakeDrive) => SyncFetch;
   readonly random?: () => number;
+  readonly gate?: (signal: AbortSignal | undefined) => Promise<void>;
 }
 
 function setup(options: SetupOptions = {}): Harness {
@@ -93,6 +94,7 @@ function setup(options: SetupOptions = {}): Harness {
     clock,
     timers: createClockTimers(clock),
     random: options.random ?? (() => 0.5),
+    gate: options.gate,
   });
   return { clock, drive, client, auth };
 }
@@ -636,6 +638,153 @@ describe('Drive client faults, timeouts and retries', () => {
     await turns();
     expect(napping()).toBeInstanceOf(AbortedError);
     h.drive.clearFaults();
+  });
+});
+
+/** A contact gate the test opens and closes (the engine passes `Scheduler.quiet`). */
+interface TestGate {
+  closed: boolean;
+  /** Calls so far (one before and one after every attempt). */
+  calls: number;
+  open(): void;
+  readonly gate: (signal: AbortSignal | undefined) => Promise<void>;
+}
+
+function createGate(): TestGate {
+  const waiting = new Set<() => void>();
+  const state: TestGate = {
+    closed: false,
+    calls: 0,
+    open() {
+      state.closed = false;
+      for (const resume of [...waiting]) {
+        resume();
+      }
+    },
+    gate(signal) {
+      state.calls++;
+      if (!state.closed) {
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve, reject) => {
+        const resume = (): void => {
+          waiting.delete(resume);
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        };
+        const onAbort = (): void => {
+          waiting.delete(resume);
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        waiting.add(resume);
+      });
+    },
+  };
+  return state;
+}
+
+describe('Drive client contact gate (B11-fix ruling 17)', () => {
+  it('starts no request while the gate is closed, and the wait is never timed', async () => {
+    const gate = createGate();
+    const sent: string[] = [];
+    const h = setup({
+      gate: gate.gate,
+      fetch: (drive) => (request) => {
+        sent.push(`${request.method} ${new URL(request.url).pathname}`);
+        return drive.fetch(request);
+      },
+    });
+    gate.closed = true;
+    const promise = h.client.getStartPageToken();
+    const outcome = observe(promise);
+    await turns();
+    h.clock.advance(3 * METADATA_TIMEOUT_MS);
+    await turns();
+    expect(sent).toEqual([]);
+    expect(outcome()).toBe(PENDING);
+
+    gate.open();
+    const { value } = await drain(h.clock, promise);
+    expect(typeof value).toBe('string');
+    expect(sent).toEqual(['GET /drive/v3/changes/startPageToken']);
+  });
+
+  it('holds the work after a response that arrives during contact until the gate opens', async () => {
+    const gate = createGate();
+    let sent = 0;
+    const h = setup({
+      gate: gate.gate,
+      fetch: (drive) => (request) => {
+        sent++;
+        // The pen touches down while the request is in flight.
+        gate.closed = true;
+        return drive.fetch(request);
+      },
+    });
+    const promise = h.client.getStartPageToken();
+    const outcome = observe(promise);
+    await turns();
+    h.clock.advance(3 * METADATA_TIMEOUT_MS);
+    await turns();
+    expect(sent).toBe(1);
+    expect(outcome()).toBe(PENDING);
+
+    gate.open();
+    const { value } = await drain(h.clock, promise);
+    expect(typeof value).toBe('string');
+    expect(sent).toBe(1);
+    expect(gate.calls).toBe(2);
+  });
+
+  it('gates every retry: a 503 during contact is retried only after the gate opens', async () => {
+    const gate = createGate();
+    let sent = 0;
+    const h = setup({
+      gate: gate.gate,
+      fetch: (drive) => (request) => {
+        sent++;
+        if (sent === 1) {
+          gate.closed = true;
+          return Promise.resolve(jsonResponse(503, googleError(503, 'backendError')));
+        }
+        return drive.fetch(request);
+      },
+    });
+    const promise = h.client.getStartPageToken();
+    const outcome = observe(promise);
+    await turns();
+    h.clock.advance(2 * BACKOFF_MAX_MS);
+    await turns();
+    expect(sent).toBe(1);
+    expect(outcome()).toBe(PENDING);
+
+    gate.open();
+    const { value } = await drain(h.clock, promise);
+    expect(typeof value).toBe('string');
+    expect(sent).toBe(2);
+    // Before and after each of the two attempts.
+    expect(gate.calls).toBe(4);
+  });
+
+  it('rejects with AbortedError when the signal aborts at the gate', async () => {
+    const gate = createGate();
+    let sent = 0;
+    const h = setup({
+      gate: gate.gate,
+      fetch: (drive) => (request) => {
+        sent++;
+        return drive.fetch(request);
+      },
+    });
+    gate.closed = true;
+    const controller = new AbortController();
+    const outcome = observe(h.client.getStartPageToken({ signal: controller.signal }));
+    await turns();
+    controller.abort();
+    await turns();
+    expect(outcome()).toBeInstanceOf(AbortedError);
+    expect(sent).toBe(0);
   });
 });
 

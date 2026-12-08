@@ -510,6 +510,8 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
   let tokenCounter = 0;
   let sessionCounter = 0;
   const requests: FakeRequestLogEntry[] = [];
+  /** Requests that hang until their signal aborts (see `hang`). */
+  const hanging = new Set<Request>();
 
   function account(sub: string): Account {
     const acc = accounts.get(sub);
@@ -776,14 +778,23 @@ export function createFakeDrive(options: FakeDriveOptions): FakeDrive {
     return null;
   }
 
+  /**
+   * Answers never; rejects with an `AbortError` once the request's signal aborts. The request stays
+   * in `hanging` until then: Node's `Request` follows the signal it was built with only through a
+   * WeakRef to its own AbortController, so a hanging request that nothing else holds (the engine's
+   * client builds it inline) would be collected, and the client's timeout or abort would never reach
+   * it. A browser keeps such a signal alive while its source can still abort it.
+   */
   function hang(request: Request): Promise<Response> {
     return new Promise<Response>((_resolve, reject) => {
       const fail = (): void => {
+        hanging.delete(request);
         reject(new DOMException('The operation was aborted.', 'AbortError'));
       };
       if (request.signal.aborted) {
         fail();
       } else {
+        hanging.add(request);
         request.signal.addEventListener('abort', fail, { once: true });
       }
     });

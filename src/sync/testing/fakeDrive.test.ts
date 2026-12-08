@@ -264,6 +264,48 @@ async function turns(count = 20): Promise<void> {
   }
 }
 
+/** `until` gives up after this many turns (far beyond any thread-pool delay; a test bug). */
+const MAX_WAIT_TURNS = 1_000_000;
+
+/**
+ * Waits turn by turn until `predicate` holds. FakeDrive hashes a body with WebCrypto on the thread
+ * pool before it commits, which can take any number of turns on a loaded machine, so a test waits
+ * for the effect instead of a fixed number of turns.
+ */
+async function until(predicate: () => boolean, label: string): Promise<void> {
+  for (let turn = 0; !predicate(); turn++) {
+    if (turn >= MAX_WAIT_TURNS) {
+      throw new Error(`FakeDrive test: ${label} never happened`);
+    }
+    await yieldTurn();
+  }
+}
+
+interface NodeBuiltins {
+  readonly getBuiltinModule?: (id: string) => unknown;
+}
+
+/**
+ * V8's `gc()`, which runs a full collection. The test process does not expose it, so this turns
+ * `--expose-gc` on for one new context and off again (the way Jest's leak detector does).
+ */
+function exposeGc(): () => void {
+  const node = (globalThis as { process?: NodeBuiltins }).process;
+  const v8 = node?.getBuiltinModule?.('node:v8') as
+    { setFlagsFromString(flags: string): void } | undefined;
+  const vm = node?.getBuiltinModule?.('node:vm') as
+    { runInNewContext(code: string): unknown } | undefined;
+  if (v8 === undefined || vm === undefined) {
+    throw new Error('FakeDrive test: gc() needs Node 22.3 or later');
+  }
+  v8.setFlagsFromString('--expose-gc');
+  try {
+    return vm.runInNewContext('gc') as () => void;
+  } finally {
+    v8.setFlagsFromString('--no-expose-gc');
+  }
+}
+
 describe('FakeDrive routing and auth', () => {
   it('rejects foreign origins and logs unknown routes as 404', async () => {
     const h = setup();
@@ -1044,15 +1086,19 @@ describe('FakeDrive fault switches', () => {
     ] as const) {
       const controller = new AbortController();
       h.drive.injectFault({ route: 'createMultipart', fault });
+      const logged = h.drive.requests.length;
       const outcome = observe(
         upload(h, { id: nth(ids, index), name: fault }, undefined, controller.signal),
       );
+      // FakeDrive logs a request once it has handled it, and `timeoutAfter` commits first (a
+      // WebCrypto hash on the thread pool): wait for the entry, then check that the request hangs.
+      await until(() => h.drive.requests.length > logged, `the ${fault} request`);
       await turns();
       expect(outcome(), fault).toBe(PENDING);
       expect(h.drive.requests.at(-1), fault).toMatchObject({ status: 'hang', fault });
       expect(exists(index), fault).toBe(fault === 'timeoutAfter');
       controller.abort();
-      await turns();
+      await until(() => outcome() !== PENDING, `the ${fault} abort`);
       expect(outcome(), fault).toMatchObject({ name: 'AbortError' });
     }
 
@@ -1069,6 +1115,33 @@ describe('FakeDrive fault switches', () => {
     expect(altered.status).toBe(200);
     expect((await altered.arrayBuffer()).byteLength).toBe(0);
     expect(h.drive.requests.at(-1)).toMatchObject({ route: 'getMedia', fault: 'alter' });
+  });
+
+  it('keeps a hanging request alive, so its abort still arrives after a garbage collection', async () => {
+    // Node's Request follows the signal it was built with only through a WeakRef to its own
+    // AbortController. A hanging request that nothing else holds (the engine's client builds it
+    // inline) would be collected, and the client's timeout or abort would never reach it.
+    const gc = exposeGc();
+    const h = setup();
+    const id = await h.drive.plant(ACCOUNT, { name: 'x', parents: [] });
+    for (const fault of ['timeoutBefore', 'timeoutAfter'] as const) {
+      const controller = new AbortController();
+      h.drive.injectFault({ route: 'get', fault });
+      const logged = h.drive.requests.length;
+      const outcome = observe(h.call(`/drive/v3/files/${id}`, { signal: controller.signal }));
+      await until(() => h.drive.requests.length > logged, `the ${fault} request`);
+      expect(h.drive.requests.at(-1), fault).toMatchObject({ status: 'hang', fault });
+      // The turns end the job that built the request, so its WeakRef no longer pins anything.
+      await turns();
+      gc();
+      await turns();
+      gc();
+      expect(outcome(), fault).toBe(PENDING);
+      // The abort reaches the request synchronously and the rejection needs only microtasks.
+      controller.abort();
+      await turns();
+      expect(outcome(), fault).toMatchObject({ name: 'AbortError' });
+    }
   });
 
   it('draws seeded random faults reproducibly, only where they apply', async () => {

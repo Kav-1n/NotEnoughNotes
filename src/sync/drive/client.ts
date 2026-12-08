@@ -12,6 +12,7 @@ import {
   AuthError,
   classifyResponse,
   FatalError,
+  isAbort,
   NotFoundError,
   RetryableError,
 } from './errors';
@@ -154,6 +155,14 @@ export interface DriveClientDeps {
   readonly clock: Clock;
   readonly timers: SyncTimers;
   readonly random: () => number;
+  /**
+   * Awaited right before every attempt of every request and again after each response (B11-fix
+   * ruling 17, ARCHITECTURE §9 E4): the engine passes `Scheduler.quiet`, so no Drive request
+   * starts during Pencil contact, and the work after a request that was already in flight waits
+   * for the contact to end. It rejects with an `AbortError` when the signal aborts. The wait
+   * never counts against a request's timeout.
+   */
+  readonly gate?: ((signal: AbortSignal | undefined) => Promise<void>) | undefined;
 }
 
 type Expect = 'json' | 'bytes' | 'none' | 'session' | 'upload';
@@ -357,13 +366,35 @@ export function createDriveClient(deps: DriveClientDeps): DriveClient {
     }
   }
 
+  /** Waits at `deps.gate` (ruling 17); an abort while waiting is an `AbortedError`. */
+  async function passGate(
+    gate: (signal: AbortSignal | undefined) => Promise<void>,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    try {
+      await gate(signal);
+    } catch (error: unknown) {
+      throw isAbort(error) ? new AbortedError() : error;
+    }
+  }
+
   async function exchange(ex: Exchange, signal: AbortSignal | undefined): Promise<ExchangeResult> {
+    const gate = deps.gate;
     for (let authAttempt = 0; ; authAttempt++) {
       const token = await deps.getAccessToken();
       if (token === null || token.length === 0) {
         throw new AuthError(null, 'noToken');
       }
+      if (gate !== undefined) {
+        // Ruling 17: every attempt (each retry, page and chunk) starts only outside contact; the
+        // fetch follows in the same turn.
+        await passGate(gate, signal);
+      }
       const result = await exchangeOnce(ex, token, signal);
+      if (gate !== undefined) {
+        // Ruling 17: a request in flight when a contact began finishes; the work after it waits.
+        await passGate(gate, signal);
+      }
       const ok =
         (result.status >= 200 && result.status < 300) ||
         (result.status === 308 && (ex.expect === 'upload' || ex.expect === 'session'));
