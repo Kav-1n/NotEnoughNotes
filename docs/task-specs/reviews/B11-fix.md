@@ -113,6 +113,10 @@ list it in your note and message the coordinator before you commit it.
     Proposal 5 (`PendingUpload.session`) is a follow-up in KNOWN_ISSUES. Proposal 6 (`Date` and CORS) waits for
     B11w's SP1a run. If SP1a shows the header hidden, the skew comes from the server-stamped `createdTime` in
     responses; the coordinator assigns that.
+    **Added 2026-12-08 06:15 (SP1a result):** the `Date` header is readable through CORS (`drive.headers`, skew
+    −357 ms), so proposal 6 is accepted as built: keep the skew from `Date` with its existing fallback, and make no
+    `createdTime` change. `Content-Range` of a 206 download is not readable (`drive.media`), so nothing may depend on
+    it; the `Range` header of a 308 and the session `Location` are readable. Details in ADR-0004 §13.3 (amended).
 
 16. **Added 2026-12-08 05:55 (Stage B landed): no sync before the unload-stash recovery.** B1b-fix Stage B is on
     integration at `66ef1c6`. Merge it first. `DocStore.recovered()` (`src/storage/docStore.ts`) settles `true` once

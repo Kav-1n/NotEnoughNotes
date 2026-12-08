@@ -216,12 +216,14 @@ describe('scribble filter', () => {
     ]);
   });
 
-  it('erases with the fountain pen, fineliner and pencil; a pencil target fades nothing (no outline yet)', () => {
+  it('erases with the fountain pen, fineliner and pencil; a pencil target fades with its grain (B1p outline)', () => {
     for (const tool of [TOOL.fountain, TOOL.fineliner, TOOL.pencil] as const) {
       const h = harness({ w: word(TOOL.pencil) });
       expect(h.filter.onStrokeEnd(end(scribble(tool))), `tool ${String(tool)}`).toBe(true);
       expect(h.deleted).toEqual(['w']);
-      expect(fades(h)).toHaveLength(0);
+      expect(fades(h)).toHaveLength(1);
+      // The grain holes are opposite-wound contours: nonzero fill shows paper through them, as on the canvas.
+      expect(fades(h)[0]?.querySelector('path')?.getAttribute('fill-rule')).toBe('nonzero');
     }
   });
 

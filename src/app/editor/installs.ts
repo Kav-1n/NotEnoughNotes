@@ -1,10 +1,12 @@
 import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
 import type { AppServices } from '@/app/services';
+import { registerSlotFill } from '@/app/slots';
 import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
+import { install as installText } from '@/features/text';
 import { t } from '@/ui/strings'; // B12
-import { registerSlotFill } from '../slots'; // B12
 import { registerHudAction } from './hud/hudAction'; // B12
 import { HudOverlay } from './hud/HudOverlay'; // B12
+import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 
 export function installEditor(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -18,6 +20,19 @@ export function installEditor(services: AppServices): () => void {
   // region B4
   // endregion B4
   // region B5
+  cleanups.push(
+    installText({
+      items: services.items,
+      tools: services.tools,
+      extensions: services.extensions,
+      origins: services.origins,
+      docStore: services.docStore,
+      idle: services.idle,
+    }),
+    registerSlotFill('editor.overlay', { id: 'b5.formatBar', Component: TextFormatBarFill }),
+    registerSlotFill('editor.overlay', { id: 'b5.linkChip', Component: TextLinkChipFill }),
+    registerSlotFill('editor.toolOptionsPanel', { id: 'text', Component: TextToolOptionsFill }),
+  );
   // endregion B5
   // region B12
   cleanups.push(

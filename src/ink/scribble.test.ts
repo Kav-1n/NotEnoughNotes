@@ -461,12 +461,27 @@ describe('findScribbleEraseTargets', () => {
     expect(erase(second, [line([24, 5], [24, 95])])).toEqual(['t0']);
   });
 
-  it('tests a pencil scribble by its spine while the pencil has no outline', () => {
+  it('erases with a pencil scribble: its outline is the body, and the grain holes never count (B1p)', () => {
     const pencil = vzig({ tool: TOOL.pencil });
-    expect(outlineStroke(pencil).points.length).toBe(0);
+    const outline = outlineStroke(pencil);
+    expect(outline.points.length).toBeGreaterThan(0);
+    expect(outline.bodyContours).toBe(1);
     expect(erase(pencil, [across(50)])).toEqual(['t0']);
     expect(erase(pencil, [line([-10, 50], [58, 50], TOOL.pencil)])).toEqual(['t0']);
     expect(erase(pencil, [beside])).toEqual([]);
+  });
+
+  it('tests a scribble that has no outline by its spine against each target outline', () => {
+    const noOutline = { points: new Float64Array(0), contours: new Uint32Array(0) };
+    const scribble = vzig();
+    const run = (targets: readonly StrokeData[]) =>
+      findScribbleEraseTargets(
+        { stroke: scribble, outline: noOutline, bounds: strokeBounds(scribble) },
+        targets.map((stroke, i) => ({ id: `t${String(i)}`, stroke })),
+      );
+    expect(run([across(50)])).toEqual(['t0']);
+    expect(run([line([-10, 50], [58, 50], TOOL.pencil)])).toEqual(['t0']);
+    expect(run([beside])).toEqual([]);
   });
 
   it('never erases with the highlighter or tape', () => {

@@ -650,9 +650,10 @@ function shades(target: StrokeSpine, scribble: readonly Point[]): boolean {
 /**
  * The ids of the strokes a scribble erases, in candidate order: empty when `input.stroke` is not scribble-shaped
  * (rules 1–3) or erases nothing (see the module comment). Candidates are the strokes whose bounds meet the inflated
- * box (`HitTestApi.strokesInRect`), so the strokes it hatches up to are among them. A scribble whose outline is empty
- * (the pencil, until it renders) is tested by its spine against each candidate's outline instead; when neither has an
- * outline, the spines alone decide (the mid-leg test below measures them with both half widths).
+ * box (`HitTestApi.strokesInRect`), so the strokes it hatches up to are among them. Only body contours count
+ * (`strokeTouches`): a pencil's grain holes never stop a scribble from touching it. A scribble whose outline is empty
+ * (a tool code ink cannot render) is tested by its spine against each candidate's outline instead; when neither has
+ * an outline, the spines alone decide (the mid-leg test below measures them with both half widths).
  */
 export function findScribbleEraseTargets(
   input: ScribbleInput,

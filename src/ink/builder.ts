@@ -17,7 +17,7 @@ import {
   type InkCore,
 } from './core';
 import { canRender } from './pens';
-import { INK_ALGORITHM_VERSION, toOutline, vertexBounds, type Outline } from './outline';
+import { INK_ALGORITHM_VERSION, renderOutline, vertexBounds, type Outline } from './outline';
 import {
   HALF_PI,
   clampPosition,
@@ -97,6 +97,9 @@ interface DirtyState {
   readonly committedRight: number;
   readonly fullBounds: Rect | null;
   readonly volatileBounds: Rect | null;
+  /** Pencil hole quads and how many lead ones are settled (`CoreRender`). */
+  readonly holes: Float64Array;
+  readonly finalHoles: number;
 }
 
 function unionNullable(a: Rect | null, b: Rect | null): Rect | null {
@@ -133,8 +136,27 @@ function dirtyState(r: CoreRender): DirtyState {
     committedRight: r.committedRight,
     fullBounds,
     volatileBounds: r.full ? fullBounds : vertexBounds(r.points, from, to),
+    holes: r.holes,
+    finalHoles: r.finalHoles,
   };
 }
+
+/** Bounds of the hole quads from hole `from` on (4 vertices each), or null. */
+function holeBounds(holes: Float64Array, from: number): Rect | null {
+  return vertexBounds(holes, from * 4, holes.length / 2);
+}
+
+const EMPTY_RENDER: CoreRender = Object.freeze({
+  points: new Float64Array(0),
+  full: true,
+  committedLeft: 0,
+  committedRight: 0,
+  left: 0,
+  right: 0,
+  endCap: 0,
+  holes: new Float64Array(0),
+  finalHoles: 0,
+});
 
 function normaliseStyle(style: StrokeStyle): StrokeStyle {
   return {
@@ -289,18 +311,7 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
   }
 
   function render(): CoreRender {
-    cached ??=
-      core !== null && canRender({ tool })
-        ? coreRender(core)
-        : {
-            points: new Float64Array(0),
-            full: true,
-            committedLeft: 0,
-            committedRight: 0,
-            left: 0,
-            right: 0,
-            endCap: 0,
-          };
+    cached ??= core !== null && canRender({ tool }) ? coreRender(core) : EMPTY_RENDER;
     return cached;
   }
 
@@ -323,7 +334,7 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
       invariant(!finished, 'peek after finish');
       if (core === null || predicted.length === 0 || !canRender({ tool })) {
         shown = render();
-        return toOutline(shown.points);
+        return renderOutline(tool, shown);
       }
       const c = core;
       const snap = coreSnapshot(c);
@@ -338,16 +349,21 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
       }
       shown = coreRender(c);
       coreRestore(c, snap);
-      return toOutline(shown.points);
+      return renderOutline(tool, shown);
     },
     current() {
       shown = render();
-      return toOutline(shown.points);
+      return renderOutline(tool, shown);
     },
     dirtyBounds() {
       const now = shown ?? render();
       const prev = reported;
-      if (prev !== null && !rebuilt && sameArray(prev.points, now.points)) {
+      if (
+        prev !== null &&
+        !rebuilt &&
+        sameArray(prev.points, now.points) &&
+        sameArray(prev.holes, now.holes)
+      ) {
         reported = dirtyState(now);
         return null;
       }
@@ -362,7 +378,15 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
         return unionNullable(prev.fullBounds, next.fullBounds);
       }
       const [from, to] = volatileRange(now, prev.committedLeft, prev.committedRight);
-      return unionNullable(prev.volatileBounds, vertexBounds(now.points, from, to));
+      // Settled holes never change; any later hole may appear, move or disappear.
+      const holes = unionNullable(
+        holeBounds(prev.holes, prev.finalHoles),
+        holeBounds(now.holes, prev.finalHoles),
+      );
+      return unionNullable(
+        unionNullable(prev.volatileBounds, vertexBounds(now.points, from, to)),
+        holes,
+      );
     },
     finish({ createdAt, audio }) {
       invariant(!finished, 'finish called twice');
@@ -383,7 +407,7 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
           : {}),
         ...(twistOn ? { twist: buf.twist.slice(0, n) } : {}),
       };
-      const outline = toOutline(render().points);
+      const outline = renderOutline(tool, render());
       const stroke: StrokeData = {
         tool,
         style,
