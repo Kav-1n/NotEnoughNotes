@@ -17,18 +17,28 @@ import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import { paperTokensFor, paperTone } from './paper';
 import { parseTemplateSpec } from './procedural';
-import {
-  THUMB_DEFAULT_WIDTH_PX,
-  THUMB_RENDERER_VERSION,
-  drawSchematicDomItem,
-  extractDomItemColor,
-  type ThumbWorkerDomItem,
-  type ThumbWorkerImageItem,
-  type ThumbWorkerRequest,
-  type ThumbWorkerResult,
+import type {
+  ThumbWorkerDomItem,
+  ThumbWorkerImageItem,
+  ThumbWorkerRequest,
+  ThumbWorkerResult,
 } from './worker';
 
-export { THUMB_RENDERER_VERSION, THUMB_DEFAULT_WIDTH_PX };
+export const THUMB_RENDERER_VERSION = 1;
+export const THUMB_DEFAULT_WIDTH_PX = 280;
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const DEFAULT_TEXT_HEX = '#191820';
+
+function extractDomItemColorLocal(style: unknown): string {
+  if (typeof style === 'object' && style !== null && 'color' in style) {
+    const raw = (style as { readonly color?: unknown }).color;
+    if (typeof raw === 'string' && HEX_COLOR_RE.test(raw)) {
+      return raw;
+    }
+  }
+  return DEFAULT_TEXT_HEX;
+}
 
 export const THUMBNAIL_DEBOUNCE_MS = 1_000;
 export const MAX_THUMB_MEMORY_ENTRIES = 64;
@@ -375,6 +385,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
 
       // Draw schematic DOM items on fallback path too (N9).
       if (accessor !== null) {
+        const { drawSchematicDomItem } = await import('./worker');
         const tokens = paperTokensFor(page.paper);
         const mode = paperTone(page.paper);
         ctx.save();
@@ -383,7 +394,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
           if (item.kind === 'text' && 'style' in item) {
             drawSchematicDomItem(
               ctx,
-              { frame: item.frame, color: extractDomItemColor(item.style) },
+              { frame: item.frame, color: extractDomItemColorLocal(item.style) },
               mode,
               tokens.surface,
             );
@@ -443,7 +454,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
             imageItems.push({ frame: item.frame, crop: item.crop, bitmap });
           }
         } else if (item.kind === 'text' && 'style' in item) {
-          domItems.push({ frame: item.frame, color: extractDomItemColor(item.style) });
+          domItems.push({ frame: item.frame, color: extractDomItemColorLocal(item.style) });
         }
       }
     }

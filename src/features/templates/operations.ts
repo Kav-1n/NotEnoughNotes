@@ -1,6 +1,5 @@
 import type { PaperId } from '@/design/tokens';
 import type { EngineExtensionContext, HistoryMeta } from '@/engine';
-import { decodeStroke, strokeBounds } from '@/ink';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_BOOKMARK_LABEL_LENGTH,
@@ -496,15 +495,22 @@ export function applyPaperAndTemplate(
 /**
  * Checks whether any stroke or live item on `accessor` extends past `baseWidthPt` into the right margin.
  */
-export function hasMarginOverflow(accessor: PageAccessor, baseWidthPt: number): boolean {
-  for (const strokeId of accessor.strokeIds()) {
-    const bytes = accessor.stroke(strokeId);
-    if (!bytes) continue;
-    const decoded = decodeStroke(bytes);
-    if (!decoded.ok) continue;
-    const bounds = strokeBounds(decoded.stroke);
-    if (bounds.x + bounds.w > baseWidthPt) {
-      return true;
+export async function hasMarginOverflow(
+  accessor: PageAccessor,
+  baseWidthPt: number,
+): Promise<boolean> {
+  const strokeIds = accessor.strokeIds();
+  if (strokeIds.length > 0) {
+    const { decodeStroke, strokeBounds } = await import('@/ink');
+    for (const strokeId of strokeIds) {
+      const bytes = accessor.stroke(strokeId);
+      if (!bytes) continue;
+      const decoded = decodeStroke(bytes);
+      if (!decoded.ok) continue;
+      const bounds = strokeBounds(decoded.stroke);
+      if (bounds.x + bounds.w > baseWidthPt) {
+        return true;
+      }
     }
   }
   for (const item of accessor.items()) {
@@ -566,12 +572,12 @@ export async function toggleRightMargin(
     const openAccessor = ctx.pages.page(pageId);
     let overflow: boolean;
     if (openAccessor) {
-      overflow = hasMarginOverflow(openAccessor, geom.baseWidthPt);
+      overflow = await hasMarginOverflow(openAccessor, geom.baseWidthPt);
     } else {
       const pDocId = pageDocId(pageId);
       const doc = await deps.docStore.open(pDocId);
       try {
-        overflow = hasMarginOverflow(pageOf(doc, ctx.model), geom.baseWidthPt);
+        overflow = await hasMarginOverflow(pageOf(doc, ctx.model), geom.baseWidthPt);
       } finally {
         deps.docStore.release(pDocId);
       }
