@@ -5,11 +5,14 @@
 - **Branch:** `Kav-1n/b1p-pencil`, from integration `638f693`. At the integration owner's request, `c673c89`
   cherry-picks integration `d6c083e` (20 s Vitest timeouts) and `7b978c6` merges integration at `9d186bd` (node Vitest
   `isolate: true`), with no conflict. The final commit hash is in the `worker_done` message.
+- **Review fixes (B1p-fix, 2026-12-08):** `cce3c8b` merges integration `6b14abe`; the fixes for the review `e8a1f37`
+  of `308da71` follow it. §19 maps each ruling to its commits and tests and gives the hang proof and full CI #3.
 
 ## 1. Outcome
 
 All 13 deliverables of `docs/task-specs/B1p.md` and ruling P8 have landed, every acceptance item is met (§14), and
-the full CI passed all 9 stages at `308da71`, the last code commit (§15).
+the full CI passed all 9 stages at `308da71`, the last code commit before the review (§15). The review fixes of
+2026-12-08 (one major issue, one minor, three nits) and their CI are in §19.
 
 - **Pencil (tool 5).** A round, untapered pen. Its width follows pressure and tilt. Its shading and paper grain are
   outline geometry: small hole quads inside the body, wound opposite to it (negative shoelace in page coordinates,
@@ -35,7 +38,7 @@ version bump, once B3x and Q1 have seen it on an iPad.
 |---|---|
 | `src/ink/pens.ts` | Pencil and tape profiles. Pencil case of `penHalfWidth` and `tapHalfWidth` (new trailing `altitude` argument, default π/2). Pencil `maxHalfWidth`. `canRender` covers 1–6. Width and tape constants, `isTapeRevealed`. |
 | `src/ink/core.ts` | Per-kept-point altitude plane `kalt`, filled in streaming and batch from the same samples and snapshotted. The grain state is settled after each commit and rendered fresh for the tail. `CoreConfig.grain` (default true) lets a pencil core skip its grain. |
-| `src/ink/pencil.ts` (new) | Coverage, lattice hashes, `grainCell`, hole geometry, ownership, `holeFits`, settle and render passes, dot grain, the cell and visit bounds. |
+| `src/ink/pencil.ts` (new) | Coverage, lattice hashes, `grainCell`, hole geometry, ownership, `holeFits`, settle and render passes, dot grain, the cell and visit bounds; since B1p-fix the width cap and the lattice-loop guards (§19). |
 | `src/ink/outline.ts` | `Outline.bodyContours`, `traceOutline(…, { bodyOnly })`, tool 5 dispatch (`pencilOutline`, `renderOutline`). `spineCore`: `strokeSpine`, and so `strokeBounds`, builds its core without the grain (§16). |
 | `src/ink/builder.ts` | Tool 5 in `push`, `peek`, `current` and `finish`. `dirtyBounds` adds the bounds of unsettled holes, before and after. |
 | `src/ink/hit.ts` | `strokeTouches` tests body contours only. |
@@ -50,8 +53,11 @@ version bump, once B3x and Q1 have seen it on an iPad.
 | `src/test/ink/pencilGolden.ts` (new), `src/test/ink/tapeGolden.ts` (new) | Version 1 goldens of tools 5 and 6 (§12). |
 | `src/test/ink/ink.bench.ts` | Pencil and tape bench rows (§13). |
 | `src/engine/spatial/strokeIndex.test.ts` | One test, under the coordinator's exception (§16). |
+| `src/ink/stroke.ts`, `src/ink/stroke.test.ts` (B1p-fix) | `assertValidStroke` checks the width as f32 (§19). |
 
-The branch changes 25 files (+5,016 / −97) against integration `9d186bd`, this note aside. `vitest.config.ts` is
+Before the review fixes the branch changed 25 files (+5,016 / −97) against integration `9d186bd`, this note aside.
+B1p-fix changes 10 files under `src/ink` (+374 / −33 against the merge `cce3c8b`): `stroke.ts` and `stroke.test.ts`
+for the first time and 8 of the 25 again (§19). `vitest.config.ts` is
 integration's (the cherry-pick and the merge, §16). `outlineGolden.ts`, `scribble.ts`, `package.json` and
 `package-lock.json` are unchanged. No other `src/engine`, `src/model` or `src/features` file is touched.
 
@@ -60,7 +66,7 @@ integration's (the cherry-pick and the merge, §16). `outlineGolden.ts`, `scribb
 | Module | New or changed exports | Purpose | Consumers |
 |---|---|---|---|
 | `pens` | `PENCIL_PRESSURE_WIDTH_MIN`, `PENCIL_TILT_ONSET`, `PENCIL_MAX_TILT_WIDEN`, `PENCIL_SMOOTHING`, `TAPE_SMOOTHING`, `TAPE_REVEALED_ALPHA`, `pencilTilt`, `pencilPressureWiden`, `pencilTiltWiden`, `isTapeRevealed` | Pencil width factors and the tape reveal rule. `canRender` is now true for tools 1–6. `penProfile`, `penHalfWidth`, `tapHalfWidth`, `maxHalfWidth` and `maxFootprintRadius` cover tools 5 and 6. | B3x, B7, B3 (hover ring) |
-| `pencil` | `PENCIL_MIN_COVERAGE`, `PENCIL_MAX_COVERAGE`, `PENCIL_FULL_PRESSURE`, `PENCIL_TILT_LIGHTEN`, `PENCIL_GRAIN_CELL_PT`, `PENCIL_GRAIN_AREA_PT`, `PENCIL_GRAIN_HOLE_PT`, `PENCIL_GRAIN_JITTER`, `PENCIL_GRAIN_MARGIN`, `PENCIL_GRAIN_TURNS`, `PENCIL_GRAIN_MAX_CELLS`, `PENCIL_GRAIN_MAX_VISITS`, `pencilCoverage`, `toothAt`, `grainCell`, `grainHoleSide`, `grainClearance` | Shading and the paper tooth | B3x (tile cost, docs), Q1 |
+| `pencil` | `PENCIL_MIN_COVERAGE`, `PENCIL_MAX_COVERAGE`, `PENCIL_FULL_PRESSURE`, `PENCIL_TILT_LIGHTEN`, `PENCIL_GRAIN_CELL_PT`, `PENCIL_GRAIN_AREA_PT`, `PENCIL_GRAIN_HOLE_PT`, `PENCIL_GRAIN_JITTER`, `PENCIL_GRAIN_MARGIN`, `PENCIL_GRAIN_TURNS`, `PENCIL_GRAIN_MAX_CELLS`, `PENCIL_GRAIN_MAX_VISITS`, `PENCIL_GRAIN_MAX_WIDTH_PT` (B1p-fix), `pencilCoverage`, `toothAt`, `grainCell`, `grainHoleSide`, `grainClearance` | Shading and the paper tooth | B3x (tile cost, docs), Q1 |
 | `outline` | `Outline.bodyContours?`, `traceOutline(outline, sink, options?)`, `TraceOptions` (`{ bodyOnly?: boolean }`) | Body plus reverse-wound holes; `bodyOnly` traces the first `bodyContours` contours | B1b (unchanged call), B7 |
 
 - The module-level helpers `grainHash`, `grainJitter`, `grainTurn`, `writeHole`, `holeFits` and the grain passes
@@ -93,7 +99,8 @@ pencil and tape constant is exported from index.ts, finite and positive' checks.
 | `PENCIL_GRAIN_MARGIN` | 0.1 | Clearance beyond the half-diagonal, in cells. Holes stay off the body's edge, so the edge stays a clean line. |
 | `PENCIL_GRAIN_TURNS` | 8 | Hole rotations in π/16 steps over a square's quarter turn: no visible grid direction. |
 | `PENCIL_GRAIN_MAX_CELLS` | 2¹⁸ | Bounds the decided cells and the hole count of hostile records. Hand-drawn pencil decides at most about 800 cells per 100 pt (measured 741 at 16 pt and 764 at 40 pt, held flat and pressed hard), so only about 30,000 pt of continuous stroke reaches it. |
-| `PENCIL_GRAIN_MAX_VISITS` | 2²⁴ | Bounds the grain's work on hostile records (about 0.5 s; 561 ms measured for a 1,000 pt wide record under load). A record of 20,000 samples stays under it up to about 40 pt wide (§4). |
+| `PENCIL_GRAIN_MAX_VISITS` | 2²⁴ | Bounds the grain's work on hostile records (about 0.5 s; 561 ms measured for a 1,000 pt wide record under load). A record of 20,000 samples stays under it up to about 40 pt wide (§4). Since B1p-fix it also bounds the lattice columns a stroke's segments pass over without a visit (at most four per segment), and a segment whose column or row range cannot be walked within it spends it at once (§19). |
+| `PENCIL_GRAIN_MAX_WIDTH_PT` (B1p-fix) | 2²⁰ pt | The widest pencil with grain, decided once per stroke from the f32 width; a wider one is solid graphite with zero holes. At 2²⁰ pt the narrowest capsule holds over four times `PENCIL_GRAIN_MAX_CELLS` cells, so every wider stroke spent its grain budget on its first segment or its dot, or hung (§19). |
 | Hash seeds (`pencil.ts`) | tooth `0x1b873593`, jitter `0x2c1b3c6d`, turn `0x297a2d39` | murmur3's 32-bit finaliser over `imul(ix, 0x27d4eb2d) ^ imul(iy, 0x165667b1) ^ seed`. The turn is `hash >>> 29`. A frozen table pins them. |
 | `TAPE_SMOOTHING` (`pens.ts`) | 0.5 | perfect-freehand's default; the width is constant. |
 | `TAPE_REVEALED_ALPHA` (`pens.ts`) | `'4D'` (77/255 ≈ 30 %) | Inside the allowed 25–40 %: the strip stays visibly tinted, and the worst row of the contrast table is 5.60 : 1. The worst row falls to 4.82 at `'59'` and to 4.10 at `'66'` (40 %), below AA (§10). |
@@ -103,7 +110,7 @@ pencil and tape constant is exported from index.ts, finite and positive' checks.
 - **Width.** `wP(p) = 0.65 + 0.35 × clamp(p)`. `τ = clamp(1 − alt / (π/3))`. `wT = 1 + 1.5 × τ²`. The half-width
   is `half × wP × wT`, and `maxHalfWidth = 2.5 × half`.
 - **Coverage.** `pencilCoverage = 0.25 + 0.7 × clamp(p) × (1 − 0.5 × τ)`.
-- **Cell and hole.** `grainCell(w) = max(0.6, √(0.3125 × w))` gives 0.6 pt up to w ≈ 1.15, then 0.79 at 2 pt, 1.12
+- **Cell and hole.** `grainCell(w) = max(0.6, √(0.3125 × fround(w)))` (NaN, zero or negative `w` give 0.6) gives 0.6 pt up to w ≈ 1.15, then 0.79 at 2 pt, 1.12
   at 4 pt, 1.58 at 8 pt and 2.24 at 16 pt. The hole side is `cell / 2`. The clearance is
   `ρ = side × √½ + 0.1 × cell ≈ 0.454 × cell`.
 - **Ownership capsule.** The capsule radius is `wP × (half × wT − ρ / 0.65)`, and a segment takes the smaller of its
@@ -153,6 +160,10 @@ The README's pencil section holds the full description. These are the points a r
     (20,000) therefore stays under the bound up to about 40 pt wide: 9.9 M visits at 24 pt and 14.8 M at 36 pt.
   - **The fix.** Until late in the task one cap of 2¹⁸ *visits* did both jobs, which stopped the grain partway
     along ordinary shading (§16).
+  - **Widths and spans (B1p-fix).** A pencil wider than `PENCIL_GRAIN_MAX_WIDTH_PT` (2²⁰ pt) has no grain. A
+    segment whose column range, or one column's row range, cannot be walked within the visit bound spends it at
+    once; skipped columns count against a second bound of 2²⁴; a dot whose lattice box cannot be walked within its
+    2¹⁸ visits gets no holes. No lattice loop runs without spending budget (§19).
 - **Queries skip the grain.** `strokeSpine`, which `strokeBounds`, the spatial index, the lasso and precise erase
   read, takes its core from `spineCore`, built with `grain: false`. The grain only reads the kept planes and writes
   its own state, so the spine is bit-identical and these queries do no hole work (§16).
@@ -194,12 +205,13 @@ Files are under `src/ink/` unless named. Property tests (`[…]`) are seeded (§
 | Grain stability: precise erase | '[grain] precise erase: holes farther than D from every cut are identical in the pieces' |
 | Monotonicity | '[monotone] mean coverage (filled over body area, rastered) rises with pressure and altitude; the half-width follows' |
 | Equivariance exception | '[equivariance] the body moves with the stroke within the B1a bound; holes are re-sampled on the lattice' |
-| Hostile records | 'hostile records give finite outlines with a bounded hole count'; 'the grain reaches the end of long, dense shading; only hostile records reach its bounds' (a 3,000 pt line and 20 zig-zag passes keep their grain to the end; a 1,000 pt wide record stops at exactly 2²⁴ visits, segments 10⁶ pt long at exactly 2¹⁸ cells) |
+| Hostile records | 'hostile records give finite outlines with a bounded hole count'; 'the grain reaches the end of long, dense shading; only hostile records reach its bounds' (a 3,000 pt line and 20 zig-zag passes keep their grain to the end; a 1,000 pt wide record stops at exactly 2²⁴ visits, segments 10⁶ pt long at exactly 2¹⁸ cells). Since B1p-fix the first also covers 10³⁶ and 3.4 × 10³⁸ pt wide records, codec-wide 16 pt segments and a 16 pt stroke in the codec's far corner, batch and streaming, and 'lattice loops that cannot finish within the budget spend it at once, without walking' is new (§19) |
 | Goldens | 'golden outlines (algorithmVersion 1): body within 1e-9 pt, hole cells exact, holes by digest'; the tape golden test |
 | No-vanish (C1) | `short.test.ts` '[C1a] tool 5: body area >= 0.7 x the tap body, filled area >= 0.5 x the body (grain)' |
 | Tape contrast table | `tape.test.ts` 'recomputes every row: Obsidian ink over and through each revealed strip on every paper' |
 | D3 | '[D3] decode failures and unknown tools still give no outline and never throw'; `src/engine/spatial/strokeIndex.test.ts` 'counts decode failures and skips strokes it cannot render' |
 | Ruling P8 | `transform.test.ts` '[P8] extreme finite matrices that would not encode return the input stroke (R2-1)'; `shapes/shapes.test.ts` '[P8] a raw duration that overflows gives null; times spread as (acc / perimeter) · duration' |
+| B1p-fix rulings 1–5 | §19 |
 
 ## 6. Property tests: seeds, runs, times
 
@@ -402,7 +414,7 @@ the 2,000 per 100 pt, so `[budget]` decides how far those two levers can go.
 
 | Width | Smallest stroke body / tap body (≥ 0.7) | Smallest filled share (≥ 0.5) |
 |---|---|---|
-| 1 pt | 1.714 | 1 (no hole fits) |
+| 1 pt | 1.714 | 1 (holes can fit at 1 pt upright; these short samples hit no hole cell) |
 | 2 pt | 1.377 | 0.915 |
 | 4 pt | 1.209 | 0.978 |
 | 8 pt | 1.125 | 0.937 |
@@ -668,7 +680,7 @@ whole pencil stroke a mean of 49.5 ms.
   - Bench: §13.
   - CI: green. The second full CI, at `308da71` after the merge of integration `9d186bd`, passed all 9 stages in
     881.54 s, with 886 unit tests and 264 E2E tests (§15). The first, at `9532940`, failed on one B1a property's
-    timeout (§16).
+    timeout (§16). Full CI #3, after the review fixes: §19.
   - `git diff 638f693 -- package.json package-lock.json` is empty.
   - Production files in `src/ink` import only `src/ink` and `src/lib/pure`. A check of every import path in
     `git ls-files 'src/ink/**/*.ts'` (tests excluded) found nothing else.
@@ -693,6 +705,7 @@ workers.
 | `npx vitest bench --run src/test/ink/ink.bench.ts` | 2 projects, 14 benches passed, 137.72 s (§13) |
 | Full CI #1, one line: `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5886 -r "$PWD" -c 'timeout 2700 npm run ci'` (ticket 55; its slot started 02:18:48 UTC at `9532940`) | **FAILED at stage 5**, 406.28 s. Stages 1–4 passed: format 12.66 s, lint 65.65 s, typecheck 19.62 s, tokens 1.11 s. Stage 5 (307.24 s): 85 files, 824 of 825 tests passed; B1a's arbitrary-strokes property in `outline.test.ts` hit the 20 s timeout. Cause and fix: §16 (`3003661`, `142270c`) |
 | Full CI #2, the same line (ticket 67, at `308da71`, after the merge `7b978c6` of integration `9d186bd`; its slot started 03:18:53 UTC) | **ALL 9 STAGES PASSED**, 881.54 s: format 13.38 s, lint 53.71 s, typecheck 19.20 s, tokens 0.91 s, test:coverage 231.41 s, build 4.32 s, e2e 554.29 s, check:deps 2.18 s, audit 2.14 s (0 production vulnerabilities). Unit: 90 files, 886 tests passed (node 752, jsdom 134); the arbitrary-strokes property took 8,287 ms. E2E: 264 passed, 6 skipped (3 in each of webkit-landscape and webkit-portrait, the same skips as in other branches' CIs that day). Coverage, statements / branches / functions / lines: `ink` 98.56 / 81.22 / 100 / 98.86 (other branches' CIs that day, whose `ink` is integration's: 98.34 / 81.38 / 100 / 98.78); `ink/codec` 99.64 / 90.76 / 100 / 99.57; `ink/shapes` 97.42 / 86.76 / 100 / 97.51; `pencil.ts` 99.66 / 76.25 / 100 / 99.65. `outline.ts` lines fell from 100 to 97.77 %. Of its two uncovered lines, 232 is the `!canRender` return of `outlineStroke`, which no valid stroke reaches (§16, D3), and 78 is the empty-body return of `pencilOutline`, which a pencil builder reaches through `current()` or `peek()` before its first sample, a case the builder test checks for tool 1 only (§17). `pencil.ts` line 330 is the early return of `reserveGrain`, which its one caller, the core growing its planes, never takes |
+| Full CI #3, the same line (B1p-fix, ticket 83, at `bf9a094`) | §19 |
 
 **Tail of full CI #2** (`npm run ci` at `308da71`, colour codes removed):
 
@@ -847,15 +860,22 @@ re-frozen goldens and no version bump.
 - **Monotone on the mean only.** One stroke at one lattice placement can get slightly lighter as pressure rises
   (worst −0.030 on a 2 pt line aligned with the lattice, §9).
 - **Overlapping light strokes are not darker.** Strokes of one width share the lattice (spec, Out of scope: backlog).
-- **Hostile cost.** A hostile record can spend about 0.5 s of grain work (2²⁴ visits) per stroke before its body
-  turns solid. Hand-drawn strokes stay far below the bounds (§4).
+- **Hostile cost.** A hostile record no wider than 2²⁰ pt can still spend most of a second of grain work per stroke
+  before its body turns solid: the slowest I measured, 20,000 samples 1 pt apart at 2²⁰ pt, took 752 ms on this
+  server (§19). Wider records, and segments the budget cannot walk, now cost a few ms. Hand-drawn strokes stay far
+  below the bounds (§4).
 - **Scaled strokes.** A `bakeTransform` scale-up multiplies the width and length together, so a long stroke scaled
-  up a lot can reach the visit bound and lose its grain past that point (unverified on real notes).
+  up a lot can reach the visit bound and lose its grain past that point (unverified on real notes). A pencil scaled
+  past `PENCIL_GRAIN_MAX_WIDTH_PT` (65,536 times a 16 pt pencil) has no grain at all (§19). Today `bakeTransform`
+  has no caller outside `src/ink` and its bench.
+- **Skip bound (for the re-check, §19).** The bound on skipped lattice columns can change the grain of an in-memory
+  stroke of more than 2²² segments (about 210 times `MAX_SAMPLES`) that neither hung nor spent its budget before.
+  No stored or hand-drawn stroke comes near that.
 - **Bench numbers are server upper bounds.** The iPad numbers and the Retina look are unverified (§13).
-- **One reachable line untested.** No test asks a pencil builder for `current()` or `peek()` before its first sample,
-  which runs `outline.ts` line 78 (the empty-body return of `pencilOutline`). CI #2's coverage report showed it after
-  the gate; two assertions in the builder test 'peek with nothing stored or an empty prediction …' would cover it.
-  I left it out so that the commit the CI checked stays the last code commit.
+- **One reachable line untested (resolved by nit 4, §19).** No test asked a pencil builder for `current()` or
+  `peek()` before its first sample, which runs `outline.ts` line 78 (the empty-body return of `pencilOutline`).
+  CI #2's coverage report showed it after the gate. `1fd762d` adds the two assertions to the builder test 'peek with
+  nothing stored or an empty prediction …'.
 
 **Follow-ups:**
 - **B3x.** The pixel check inside a grain hole (§11); tile cost with `pencilShadingFixture()`; the tape colour from
@@ -869,3 +889,216 @@ re-frozen goldens and no version bump.
 ## 18. Inspected screenshots
 
 None. B1p has no UI and adds no E2E test; the rasters of §8 stand in for pictures.
+
+## 19. Review fixes (2026-12-08)
+
+The review `docs/notes/B1p-review.md` (`e8a1f37`, by gemini-4-carbon, of the code at `308da71`) found 0 blockers,
+1 major issue, 1 minor issue and 3 nits: FIX NEEDED. The coordinator's rulings are in
+`docs/task-specs/reviews/B1p-fix.md`.
+
+- **Merge.** `cce3c8b` merges integration `6b14abe` with `--no-ff`, as the rulings ask, with no conflict.
+  Integration has since moved to `e1d9927`: the B9b Smart Views merge `4c23e46` plus docs (specs, reviews, TASKS and
+  a checkpoint). That change (56 files) touches nothing in `src/ink`, `src/test/ink`, `vitest.config.ts`,
+  `vite.config.ts`, `scripts/`, the package files or the TypeScript, ESLint, Playwright and Prettier configs, so I
+  did not merge again before full CI #3.
+- **Paths.** The fixes change 10 files under `src/ink` (+374 / −33 against `cce3c8b`), plus this note.
+  `scribble.ts`, `src/test/ink`, `package.json`, `package-lock.json` and every file outside `src/ink` are unchanged.
+  No existing assertion changed: the fixes add cases and assertions, and the two lists of exported names gain
+  `PENCIL_GRAIN_MAX_WIDTH_PT`.
+- **Outputs.** Every golden is bit-identical. `src/test/ink` (goldens and fixtures) is unchanged since `308da71`, the
+  golden tests pass, and `python3 scripts/ink-adaptive-golden.py --check` reports its file up to date. The algorithm
+  version stays 1, and `src/ink/README.md` says why in § Pencil (Hostile records) and § Algorithm version.
+
+| Ruling | Fix | Commits | Tests |
+|---|---|---|---|
+| 1, major: every record `decodeStroke` accepts outlines in bounded time | No grain past `PENCIL_GRAIN_MAX_WIDTH_PT` (2²⁰ pt); guards on the lattice loops of `decideSegment` and `dotGrain`; skipped columns count against a bound | `0a4e80e`; `386563d` (a far-corner case); `bf9a094` (a README figure) | `pencil.test.ts`: 'hostile records give finite outlines with a bounded hole count' (extended); 'lattice loops that cannot finish within the budget spend it at once, without walking' (new); 'the grain reaches the end of long, dense shading; only hostile records reach its bounds' (extended); 'every pencil and tape constant is exported from index.ts, finite and positive'. `index.test.ts`: 'exports exactly the documented runtime names, all defined' |
+| 2, minor: `assertValidStroke` checks the width as f32 | `Math.fround(st.width)` must be finite and > 0 | `bc92423` | `stroke.test.ts`: the `assertValidStroke` rows 'width 1e40 (Infinity as f32)' and 'width 1e-50 (0 as f32)'. `pencil.test.ts`: 'a width that is not finite and > 0 as f32 is rejected everywhere, as the codec and builder did' (new) |
+| Nit 3: `grainCell` rounds and clamps | `Math.fround` inside; NaN, zero or negative input gives the 0.6 pt floor cell | `0a4e80e` | `pencil.test.ts`: 'grainCell rounds the width to f32 like stored strokes; NaN, zero or negative give the floor cell' (new) |
+| Nit 4: two empty-body assertions | `pencil.current()` and `pencil.peek([])` before the first `push` | `1fd762d` | `builder.test.ts`: 'peek with nothing stored or an empty prediction shows the stored ink; the pencil draws (B1p)' |
+| Nit 5: the 1 pt comment and row | The `short.test.ts:211` comment and §9's 1 pt row | `1fd762d`; this note | — |
+
+### Ruling 1: bounded grain for any f32 width and any coordinates
+
+**Why `308da71` hung.**
+- `decideSegment` walks the lattice columns `ixFirst` to `ixLast` of a segment's capsule. A column the capsule
+  cannot reach did `continue` before any visit was counted, so passing it spent no budget.
+- The first column of every segment is such a column: its reach ends at least 0.36 cell before the segment's
+  leftmost point (`ixFirst` has a one-column margin, and the jitter is at most 0.14 cell).
+- Past 2⁵³, `ix + 1 === ix`, so `ix++` stands still on that first column for ever. At 10³⁶ pt the cell is about
+  5.6 × 10¹⁷ pt and `ixFirst` about −5.8 × 10¹⁷. The review puts the threshold between about 1.7 × 10³¹ pt (full
+  pressure, altitude 0) and 6.8 × 10³² pt (no pressure, upright).
+- Taps never hung: `dotGrain` counts a visit for every cell, so its bound of 2¹⁸ visits stops it. Below the
+  threshold a wide line walked until its 2²⁴ visits ran out: the existing `width: 1e30` line made no hole that way.
+
+**The fix** (`0a4e80e`, `pencil.ts`):
+1. **Width cap.** `createGrain` returns null when `Math.fround(width)` is not at most `PENCIL_GRAIN_MAX_WIDTH_PT`
+   (2²⁰ pt, about 370 m). The stroke then has no grain: a solid body with zero holes, the existing hostile-record
+   fallback. It is decided once per stroke from the f32 width, the same way in batch and streaming, so E1 holds.
+   - **Why 2²⁰.** The cell is √(0.3125 w), and the narrowest capsule (no pressure, upright) has a radius of about
+     0.325 w − ρ, so its disc holds about 1.06 w cells. At 2²⁰ pt that is about 1.11 M cells, over four times
+     `PENCIL_GRAIN_MAX_CELLS` (2¹⁸). The narrowest dot's lattice box is about 1,125² ≈ 1.27 M cells, 4.8 times its
+     2¹⁸ visits. So every wider stroke that did not hang already spent its whole grain budget on its first segment
+     or its dot.
+   - The smallest cap with that property is about 2.5 × 10⁵ pt. 2¹⁶ pt would not do: its disc holds about 69,000
+     cells, so the cap would remove grain that fits the budget.
+   - Below the cap, with positions clamped to ±2⁴⁴ pt (`MAX_ABS_POSITION`), every lattice index stays below about
+     2.9 × 10¹³, far inside the safe integers. The reviewer computed the lattice safe up to a width of about
+     2.2 × 10¹¹ pt.
+   - The test pins both sides. At the cap, a line of 5 samples 2²³ pt apart, without pressure, decides exactly
+     `PENCIL_GRAIN_MAX_CELLS` cells, all on its first segment (every hole at x < 2²³), with visits to spare. The
+     next f32 width, 2²⁰ + 0.125, has no grain.
+2. **Loop guards.** `walkable(first, last, budget)` is true when both ends are safe integers and the range is at
+   most the budget.
+   - `decideSegment`: a segment whose column range, or one column's row range, is not walkable within 2²⁴ spends
+     the whole visit bound at once and returns. Walking would have spent it: each reached column has at least
+     3 rows, and a segment skips at most 4 columns.
+   - `dotGrain`: a dot whose lattice box is not walkable within 2¹⁸ cells, in width or height, gets no holes at
+     once. Walking spent its 2¹⁸ visits in the box's first column, which lies outside the disc, so the output is
+     the same.
+3. **Skipped columns count.** A column the capsule cannot reach adds one to the new `PencilGrain.skips`. The grain
+   stops when skips reach 2²⁴, as it does for visits and cells (`spent`), and `renderGrain` saves and restores skips
+   with them. Skips have their own bound because charging them to the visit bound would change outputs near that
+   bound (the 1,000 pt wide record of §4 stops at exactly 2²⁴ visits).
+
+No other grain loop can run unbounded. Settle and render walk the stroke's kept points, `holeFits` and the window
+polygons walk one window's vertices, and `rollback` walks the cells one render decided.
+
+**What changes.** The rulings allow changes only to records that hung or spent the whole budget:
+- Widths over 2²⁰ pt lose the holes they made before their budget ran out. For example, a 2²¹ pt line had 91,389
+  holes and now has none.
+- A segment whose column range, or one column's row range, exceeds 2²⁴ cells (about 3.75 × 10⁷ pt at 16 pt and
+  10⁷ pt at 1 pt) loses the holes the old walk made there before it spent the budget.
+- Through the skip bound, an in-memory stroke of more than 2²² segments (about 210 times `MAX_SAMPLES`) can lose the
+  grain of its later segments. This is the one change that can reach a record that did not spend its budget (see
+  Left open below).
+- No UI can produce any of these, so the algorithm version stays 1. Every golden, fixture and existing test output
+  is bit-identical.
+- Through `outlineStroke` and the builder, the unsafe-index branches and the dot guard cannot be reached below the
+  cap (a dot's box there is at most a few thousand cells wide). The synthetic-plane test covers them.
+
+**Tests** (`pencil.test.ts`; "both ways" means through `outlineStroke` and through the streaming builder `drive`,
+which also checks E1: the finished outline equals `outlineStroke` of the finished stroke, bit for bit):
+- 'hostile records give finite outlines with a bounded hole count', extended:
+  - The ruling's cases: codec round trips (`encodeStroke`, then `decodeStroke`) at widths 10³⁶ and 3.4 × 10³⁸,
+    horizontal (`x: [10, 20], y: [0, 0]`), vertical (`x: [10, 10], y: [0, 20]`) and a tap (`x: [5], y: [5]`),
+    both ways. Every outline has finite points and no hole.
+  - 16 pt segments across the codec's whole range (±2⁴⁴ pt), horizontal and vertical, both ways, solid.
+  - A 16 pt stroke at in-memory coordinates of ±10³⁰⁰ pt, both ways, solid. `StrokeData` may hold any finite
+    number; the core clamps it to ±2⁴⁴ pt.
+  - A short 16 pt stroke in the codec's far corner (x from 2⁴⁴ − 20 to 2⁴⁴ − 10 pt, y = 2⁴⁴ pt), both ways, keeps
+    its grain (`386563d`).
+- 'lattice loops that cannot finish within the budget spend it at once, without walking', new:
+  - Synthetic grain planes at 10²⁰ pt, and spans of 10⁸ pt, give no holes through `renderGrain` and leave the
+    budget as it was.
+  - `dotGrain` at 10²⁰ pt, or with a 10⁷ pt radius, gives no holes; a normal dot gives some.
+  - A grain whose skips are spent makes no holes.
+- 'the grain reaches the end of long, dense shading; only hostile records reach its bounds', extended:
+  - The 3,000 pt line skips columns, at most 4 per settled segment.
+  - Segments 4 × 10⁷ pt long, along x and along y, spend the visit bound at once and decide no cell.
+  - The cap's two sides and the line at the cap, above.
+- `PENCIL_GRAIN_MAX_WIDTH_PT` joins the exported-name lists of 'every pencil and tape constant is exported from
+  index.ts, finite and positive' and of `index.test.ts`.
+
+### Hang proof and timings
+
+**Hang proof** (05:00–05:03 UTC, load about 20).
+- I made a temporary worktree of `308da71` (its `node_modules` linked; removed afterwards).
+- Each run was one Vitest process:
+  `timeout <limit> nice -n 10 npx vitest run src/ink/pencil.test.ts --project node --maxWorkers=1 -t 'hostile records give finite outlines with a bounded hole count'`.
+- "New" is `pencil.test.ts` of `0a4e80e`; the far-corner case of `386563d` came later. "Old" is the file of
+  `308da71`, run at head as a temporary copy.
+
+| Test file | Code | Result |
+|---|---|---|
+| New | `308da71` | **Timed out:** exit 124 after 120.1 s (`timeout 120`) |
+| Old | `308da71` | Passed, 893 ms (3.1 s wall) |
+| Old | `0a4e80e` | Passed, 514 ms (2.5 s wall) |
+| New | `0a4e80e` | Passed, 796 ms (3.3 s wall). With the far-corner case (`386563d`): 483 ms |
+
+**Per-case timings** (04:27–04:58 UTC, load about 20).
+- Each case ran in its own Vitest process under `timeout`, timed in-process with `performance.now()`. The cases came
+  from a temporary probe test, deleted before any commit.
+- "Codec" means a round trip, then `outlineStroke`. "Builder" means pushing every sample into
+  `createOutlineBuilder`, then finishing.
+
+| Case | `308da71` | Fix (`0a4e80e`) |
+|---|---|---|
+| **Existing case:** 10³⁰ pt line, `x: [0, 10]` | 427.6 ms, 0 holes | **2.4 ms**, 0 holes |
+| **Existing case:** 10³⁰ pt tap | 21.3 ms | **2.1 ms** |
+| Codec, 10³⁶ pt, horizontal / vertical | timed out (60 s / 30 s) | 3.6 / 4.0 ms |
+| Codec, 3.4 × 10³⁸ pt, horizontal / vertical | timed out (30 s each) | 3.7 / 7.6 ms |
+| Builder, 10³⁶ pt, horizontal / vertical | timed out (30 s each) | 4.8 / 7.4 ms |
+| Builder, 3.4 × 10³⁸ pt, horizontal / vertical | timed out (30 s each) | 5.3 / 4.9 ms |
+| Codec, tap at 10³⁶ / 3.4 × 10³⁸ pt | 13.5 / 20.7 ms | 3.2 / 7.9 ms |
+| Builder, tap at 10³⁶ / 3.4 × 10³⁸ pt | 31.6 / 62.1 ms | 5.7 / 5.3 ms |
+| 16 pt, x from 10²⁰ to 10²⁰ + 10⁶ (clamped to a dot at 2⁴⁴) | 2.9 ms, 6 holes | 2.6 ms, 6 holes |
+| 16 pt, `x: [10, 20]`, y from 10²⁰ to 10²⁰ + 10⁶ (clamped to y = 2⁴⁴) | 24.3 ms, 10 holes | 4.2 ms, 10 holes |
+| 2²⁰ pt (the cap), line `x: [0, 10]` | 323.0 ms, 96,461 holes | 267.9 ms, 96,461 holes |
+| 2²⁰ + 0.125 pt, the same line | 360.3 ms, 96,461 holes | 3.2 ms, 0 holes |
+| 2²¹ pt, the same line | 418.8 ms, 91,389 holes | 2.6 ms, 0 holes |
+| 2²⁰ pt, 20,000 samples 530,000 pt apart | 260.8 ms, 99,684 holes | 247.8 ms, 99,684 holes |
+| 2²⁰ pt, 20,000 samples 1 pt apart | 952.5 ms, 94,735 holes | 752.2 ms, 94,735 holes |
+| 16 pt, 20,000 samples 1 pt apart | 256.3 ms, 14,912 holes | 123.0 ms, 14,912 holes |
+
+- **The existing `width: 1e30` case** went from 427.6 to 2.4 ms for the line and from 21.3 to 2.1 ms for the tap.
+  The whole old test took 893 ms on `308da71` and 514 ms on the fix. The reviewer measured about 2.86 s for it in CI
+  with coverage.
+- Where the hole count is unchanged, the old and new code take the same path, so those time differences are noise
+  (one run each on a loaded server).
+- Below the cap a record still costs at most its budgets. The slowest I found, 20,000 samples 1 pt apart at 2²⁰ pt,
+  took 752 ms (§17, Hostile cost).
+
+### Rulings 2 to 5
+
+- **Ruling 2** (`bc92423`).
+  - `assertValidStroke` now requires `Math.fround(st.width)` to be finite and > 0 (the message reads 'style.width
+    must be finite and > 0 as f32').
+  - So `outlineStroke`, `strokeSpine` and `strokeBounds` reject widths of 10⁴⁰ (Infinity as f32) and 10⁻⁵⁰ (0 as
+    f32), as `encodeStroke`, `createOutlineBuilder` and P8's `bakeTransform` guard already did.
+  - The widest and narrowest f32 widths, 3.4 × 10³⁸ and 10⁻⁴⁵ pt, still outline (solid).
+  - `encodeStroke` calls `assertValidStroke` first, so its own f32 width check in `codec/index.ts` is now redundant.
+    I left it in place: it is harmless, and removing it is outside this ruling.
+- **Nit 3** (`0a4e80e`).
+  - `grainCell` rounds the width with `Math.fround` and keeps the 0.6 pt floor as `s > 0.6 ? s : 0.6`, so NaN, ±0,
+    −1, −10³⁰, −∞ and 10⁻⁵⁰ all give 0.6.
+  - It is idempotent for stored (f32) widths, so no golden moves. The test checks 11 f32 widths up to the cap
+    against B1p's formula, and checks that 5 widths that are not f32 values give the cell of their f32 rounding.
+  - `grainCell(∞)` is ∞, but no stroke reaches it. `createGrain` checks the cap first, and nothing else in
+    `src/ink` calls `grainCell` (`@/ink` exports it).
+  - The README line that documents `grainCell` mentions the rounding.
+- **Nit 4** (`1fd762d`). Before the first `push`, `pencil.current()` and `pencil.peek([])` both have no points. This
+  runs `outline.ts` line 78, the empty-body return of `pencilOutline`, which CI #2's coverage left uncovered.
+- **Nit 5** (`1fd762d` and this note). The `short.test.ts` comment and §9's 1 pt row now say that holes can fit at
+  1 pt upright (capsule radius up to 0.081 pt), but these short 0° and −45° samples hit no hole cell.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `check-changed.sh -b Kav1n/feat-notenoughnotes-ipad-app -V`, after each change | PASS (Prettier, ESLint, the four `tsc` projects). ci-slot's pre-flight passed again at `bf9a094` |
+| `timeout 1800 nice -n 10 npx vitest run src/ink src/test/ink src/engine/spatial/strokeIndex.test.ts --maxWorkers=2 --project node`, on the code of `1fd762d` (one comment reworded since) | **15 files, 287 tests passed** (282 before the fixes), 70.05 s at load about 36. `pencil.test.ts`: 34 tests, 40.4 s |
+| The hostile test alone, after the far-corner case (`386563d`) | Passed, 483 ms |
+| `python3 scripts/ink-adaptive-golden.py --check`, at `bf9a094` | Up to date. `git diff --stat 308da71 HEAD -- src/test/ink` is empty |
+| `timeout 600 nice -n 10 npx vitest bench --run src/test/ink/ink.bench.ts --maxWorkers=1`, on the code of `1fd762d` | 2 projects, 14 benches passed, 169.31 s at load about 37. Node p50 / p95 per pointermove: tools 1–4 0.0129 / 0.0233 ms; pencil 2.5 pt 0.0328 / 0.0867 ms; pencil 8 pt 0.0405 / 0.0840 ms; tape 12 pt 0.0106 / 0.0193 ms. Sample and vertex counts equal §13's. Pencil `outlineStroke` means were 0.72 / 5.90 / 10.7 ms, against 0.45 / 5.41 / 8.44 ms in §13 (rme ±18–25 %). The fix adds two range checks per segment and one counter per skipped column, so I put the gap down to load |
+| Full CI #3 | Below |
+
+### Full CI #3
+
+`/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5886 -r "$PWD" -c 'timeout 2700 npm run ci'`
+at `bf9a094`, queued at 05:25 UTC as ticket 83. Log:
+`/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/b1p-pencil-20261208-052518.log`.
+
+Result: pending.
+
+### Left open
+
+- **Skip bound** (for the re-check). This is the one change outside "hung or spent the whole budget".
+  - An in-memory stroke of more than 2²² segments whose capsules mostly reach no lattice column can stop its grain
+    early. For example, a 1 pt vertical line exactly on a cell border reaches no column: each segment skips its
+    four columns and visits nothing.
+  - The codec stores at most 20,000 samples, and a hand-drawn stroke would need hours of continuous drawing to
+    reach 2²² kept points.
+  - Charging skips to the visit bound instead would change stored records near that bound, so I kept the separate
+    bound.
+- **Hostile cost below the cap** (§17): most of a second per stroke at worst on this server.
+- **Scaled strokes** (§17): a future lasso scale past 2²⁰ pt drops the grain. No such caller exists yet.
