@@ -1,7 +1,7 @@
 # Screen 01 — Library, Folders, Trash & New Notebook
 
 *Routes: `#/` (optional `?folder=<id>`), `#/tag/<id>`, `#/view/<id>` (Smart View, B9b R1), `#/starred`, `#/recent`, `#/trash`*  
-*Presentation: Full-screen Library Shell with floating inset `Sidebar` (pinned at `≥ 1024 pt`, overlay drawer at `< 1024 pt`), plus `New` popover menu and centered/bottom `New Notebook` sheet*  
+*Presentation: Full-screen Library Shell with flush full-height `Sidebar` (pinned at `≥ 1024 pt`, overlay drawer at `< 1024 pt`), crisp `10px` notebook cards, plus opaque `New` popover menu and centered/bottom `New Notebook` sheet*  
 *PRD IDs: `LIB-1`, `LIB-2`, `LIB-3`, `LIB-4`, `LIB-5` (P1), `IMG-1`, `PDF-1`, `SYNC-3`*  
 *Mockup: [`../mockups/library.html`](../mockups/library.html)*
 
@@ -17,8 +17,8 @@ The Library is the calm home for all notebooks, nested folders, `#tags`, Starred
 
 | Width Class | Sidebar | Main Header & Safe Insets | Folder Tiles | Notebook Grid / List |
 |---|---|---|---|---|
-| **wide** (`1366+`) | Pinned inset Lavender Glass (`width: 288 pt`, `left: 20 pt`, `top: 52 pt`, `bottom: 24 pt`, `radius.xl`) | `padding: 20 pt 24 pt 0 328 pt` | Horizontal wrap (`minmax(200px, 1fr)`) | 4–5 columns (`minmax(196px, 1fr)`, `gap: 16 pt`) |
-| **expanded** (`1024–1365`) | Pinned inset Lavender Glass (`width: 268 pt`, `left: 20 pt`, `top: 52 pt`, `bottom: 24 pt`, `radius.xl`; collapsible via `⌘\`; becomes overlay at `≥ 150%` text size) | `padding: 20 pt 24 pt 0 308 pt` | Horizontal wrap (`minmax(190px, 1fr)`) | 3–4 columns (`minmax(192px, 1fr)`, `gap: 16 pt`) |
+| **wide** (`1366+`) | Flush full-height pinned opaque sidebar (`width: 288 pt`, `100dvh`, `1px` `--border-subtle` inline-end hairline divider, `2px` in high contrast; nav keeps top clearance for `72×44 pt` window controls) | `padding: 20 pt 24 pt 0 312 pt` | Horizontal wrap (`minmax(200px, 1fr)`) | 4–5 columns (`minmax(196px, 1fr)`, `gap: 16 pt`, `10px` cards) |
+| **expanded** (`1024–1365`) | Flush full-height pinned opaque sidebar (`width: 268 pt`, `100dvh`, `1px` `--border-subtle` inline-end hairline divider; collapsible via `⌘\`; becomes overlay drawer at `≥ 150%` text size) | `padding: 20 pt 24 pt 0 292 pt` | Horizontal wrap (`minmax(190px, 1fr)`) | 3–4 columns (`minmax(192px, 1fr)`, `gap: 16 pt`, `10px` cards) |
 | **regular** (`744–1023`) | Collapsed behind `panel-left` (`44×44`, `left: 80 pt, top: 20 pt`); opens as `304 pt` floating overlay drawer over `bg.scrim` | `padding: 20 pt 20 pt 0 80 pt` (clears `72×44` window controls) + lockup + sync chip | 2–3 columns | 3 columns (`minmax(184px, 1fr)`, `gap: 16 pt`) |
 | **medium** (`507–743`) | Overlay drawer (`304 pt`) | `padding: 20 pt 20 pt 0 80 pt` + lockup + sync icon; search expands on tap | 2 columns | 2–3 columns (`minmax(168px, 1fr)`, `gap: 14 pt`) |
 | **compact** (`320–506`) | Overlay drawer (`min(296px, 100vw - 40px)`) + `‹ All notebooks` back pill inside subfolders/views | `padding: 48 pt 20 pt 0 20 pt`: 2-line root lockup (collapses on scroll) above `[sidebar toggle] [title, truncating] [sync icon] [… (Sort, View, Select, Gestures & shortcuts)] [New]` | Stacked full-width pills | 2 columns (`minmax(136px, 1fr)`, `gap: 12 pt`) or List |
