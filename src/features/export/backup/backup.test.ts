@@ -870,7 +870,7 @@ describe('importNenBackup', () => {
     const gone = lib.tags.create({ name: 'gone' }, 'local');
     const clash = lib.tags.create({ name: 'clash' }, 'local');
     const goneView = lib.smartViews.create(
-      { name: 'Gone', tags: [gone.id], tagMode: 'any' },
+      { name: 'Gone', tags: [gone.id, clash.id], tagMode: 'any' },
       'local',
     );
     const mixedView = lib.smartViews.create(
@@ -890,20 +890,24 @@ describe('importNenBackup', () => {
     await target.services.docStore.flush();
     await importNenBackup(importDeps(target), file);
 
-    // A tag-only view of a deleted tag: its tag is no live tag and no notebook carries it, so it matches nothing.
-    expect(targetLib.smartViews.get(goneView.id)?.tags).toEqual([gone.id]);
-    expect(targetLib.tags.get(gone.id)).toBeNull();
-    expect(targetLib.notebooks.list().filter((entry) => entry.tags.includes(gone.id))).toEqual([]);
-    // A merged tag still remaps; a dead id the target uses gets one fresh id, shared by every view.
-    const mixed = required(targetLib.smartViews.get(mixedView.id)).tags;
-    expect(mixed).toHaveLength(3);
-    expect(mixed[0]).toBe(exam.id);
-    expect(mixed[2]).toBe(gone.id);
-    const fresh = required(mixed[1]);
+    // A view of deleted tags only: no live tag has its ids and no notebook carries them, so it matches nothing.
+    // A view's tags read back sorted by id, so these checks never depend on their order.
+    const goneTags = required(targetLib.smartViews.get(goneView.id)).tags;
+    expect(goneTags).toHaveLength(2);
+    expect(goneTags).toContain(gone.id);
+    const fresh = required(goneTags.find((id) => id !== gone.id));
     expect(fresh).not.toBe(clash.id);
+    expect(targetLib.tags.get(gone.id)).toBeNull();
     expect(targetLib.tags.get(fresh)).toBeNull();
     expect(targetLib.tags.get(other.id)?.name).toBe('homework');
-    expect(targetLib.notebooks.list().filter((entry) => entry.tags.includes(fresh))).toEqual([]);
+    const carriers = targetLib.notebooks
+      .list()
+      .filter((entry) => entry.tags.includes(gone.id) || entry.tags.includes(fresh));
+    expect(carriers).toEqual([]);
+    // A merged tag still remaps, and a dead id the target uses gets one fresh id, the same in every view.
+    const mixed = required(targetLib.smartViews.get(mixedView.id)).tags;
+    expect(mixed).toHaveLength(3);
+    expect(new Set(mixed)).toEqual(new Set([exam.id, fresh, gone.id]));
   });
 
   it('refuses a damaged archive with zero writes: checksums, decoding, schema, paths and ZIP structure', async () => {
