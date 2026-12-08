@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { useSyncExternalStore, type JSX } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bindSearchResults, type SearchClient, type SearchResultsDeps } from '@/features/search';
 import { createIsolatedIdb } from '@/test/data';
@@ -97,6 +97,21 @@ const wait = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
+/**
+ * Waits for exactly `expected`, then waits again and re-checks, so a late duplicate still fails. Polling (not a fixed
+ * sleep) keeps the first check honest under CPU load.
+ */
+async function expectSettledAnnouncements(messages: string[], expected: string[]): Promise<void> {
+  await waitFor(
+    () => {
+      expect(messages).toEqual(expected);
+    },
+    { timeout: 5_000 },
+  );
+  await wait(600);
+  expect(messages).toEqual(expected);
+}
+
 afterEach(async () => {
   cleanup();
   resetSlots();
@@ -142,14 +157,17 @@ describe('[SRCH-1] Library announce with a search provider (B10 R13)', () => {
     const field = screen.getAllByRole('searchbox')[0];
     if (field === undefined) throw new Error('no search field');
     fireEvent.change(field, { target: { value: 'alg' } });
-    await screen.findByRole('heading', { name: /Notebooks/ });
-    await wait(600);
-    expect(messages).toEqual(['1 match found in 1 notebook']);
+    // The provider's results load through their own lazy import(); under CPU load that first module transform can
+    // outlast Testing Library's 1 s default.
+    await screen.findByRole('heading', { name: /Notebooks/ }, { timeout: 8_000 });
+    await expectSettledAnnouncements(messages, ['1 match found in 1 notebook']);
 
     fireEvent.change(field, { target: { value: 'zzz' } });
     await screen.findByText('No matches for "zzz"');
-    await wait(600);
-    expect(messages).toEqual(['1 match found in 1 notebook', 'No matches for "zzz"']);
+    await expectSettledAnnouncements(messages, [
+      '1 match found in 1 notebook',
+      'No matches for "zzz"',
+    ]);
   });
 
   it('keeps B9’s own announcement when no provider is registered', async () => {
@@ -161,7 +179,6 @@ describe('[SRCH-1] Library announce with a search provider (B10 R13)', () => {
     const field = screen.getAllByRole('searchbox')[0];
     if (field === undefined) throw new Error('no search field');
     fireEvent.change(field, { target: { value: 'alg' } });
-    await wait(600);
-    expect(messages).toEqual(['1 result']);
+    await expectSettledAnnouncements(messages, ['1 result']);
   });
 });
