@@ -1,0 +1,58 @@
+/*
+ * The canvas context menu (B3s item 11; B3s-fix ruling 12; 03-tool-options §3.2). The menu draws its own glass;
+ * this file places it and styles the radial-palette pill. Tokens only: placement (`left`, `top`) is the one inline
+ * style.
+ */
+
+/* Positions the menu at the press point. */
+.anchor {
+  position: fixed;
+  z-index: var(--z-popover);
+}
+
+/* "Open radial palette": the prominent top pill (ruling 12: 44 pt minimum height, accent tokens). */
+.radialPill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--size-touch-min);
+  margin-block-end: var(--space-1);
+  padding-inline: var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: var(--accent-subtle);
+  color: var(--text-accent);
+  font: inherit;
+  font-size: var(--text-callout-size);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  transition: border-color var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.radialPill:hover:not(:disabled) {
+  border-color: var(--border-accent);
+}
+
+.radialPill:disabled {
+  color: var(--text-disabled);
+  opacity: 0.48;
+  cursor: default;
+}
+
+@media (prefers-contrast: more) {
+  .radialPill {
+    border-color: var(--border-accent);
+  }
+}
+
+:root[data-contrast='more'] .radialPill {
+  border-color: var(--border-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radialPill {
+    transition: none;
+  }
+}

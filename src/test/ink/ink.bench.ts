@@ -8,8 +8,12 @@
  * warns that the module runner's export getters add overhead, so the numbers are upper bounds.
  *
  * Each benchmark is a Vitest 5 context `bench`, reported in the table after its test. The
- * per-pointermove test also prints p50/p95/max over every individual move, because the
+ * per-pointermove tests also print p50/p95/max over every individual move, because the
  * budget is a p95 per event and the table reports per-iteration statistics.
+ *
+ * B1p adds the pencil (tool 5) and tape (tool 6) rows in the last describe: push + peek per
+ * pointermove, the pencil's `outlineStroke` at 100 and 1,000 pt (with vertex counts) and a
+ * whole stroke of each. Q1 runs them on an iPad.
  */
 import { describe, expect, test } from 'vitest';
 import {
@@ -27,7 +31,8 @@ import {
   type StrokeData,
   type ToolCode,
 } from '@/ink';
-import { HLC, reading, style } from './fixtures';
+import { HLC, makeStroke, reading, style } from './fixtures';
+import { bodyEnd } from './raster';
 
 const RUN = { time: 400, warmupTime: 100 } as const;
 /** Building the 3,000-stroke page and the brute-force lasso pass outlast the 60 s default. */
@@ -58,10 +63,14 @@ function handwriting(n: number, x0: number, y0: number, phase: number): PointerR
   return out;
 }
 
-function draw(tool: ToolCode, readings: readonly PointerReading[]): StrokeData {
+function draw(
+  tool: ToolCode,
+  readings: readonly PointerReading[],
+  width = tool === 4 ? 12 : 2.5,
+): StrokeData {
   const b = createOutlineBuilder({
     tool,
-    style: style({ width: tool === 4 ? 12 : 2.5 }),
+    style: style({ width }),
     pointerType: 'pen',
     twistSeen: false,
   });
@@ -86,6 +95,56 @@ function percentile(sorted: readonly number[], p: number): number {
 }
 
 const STROKE_READINGS = handwriting(480, 50, 100, 0);
+
+/** The shortest prefix of a handwriting path whose polyline is at least `length` pt long. */
+function handwritingOfLength(length: number): PointerReading[] {
+  // Samples advance about 1.2 pt on average; the path doubles until it is long enough.
+  for (let n = Math.ceil(length) + 2; ; n *= 2) {
+    const all = handwriting(n, 50, 100, 0);
+    let acc = 0;
+    for (let i = 1; i < all.length; i++) {
+      const a = all[i - 1];
+      const b = all[i];
+      if (a === undefined || b === undefined) break;
+      acc += Math.hypot(b.x - a.x, b.y - a.y);
+      if (acc >= length) return all.slice(0, i + 1);
+    }
+  }
+}
+
+/** One `STROKE_READINGS` stroke as 240 moves of push (2 coalesced) + peek (2 predicted). */
+function strokeMoves(
+  tool: ToolCode,
+  width: number,
+  onMove: (ms: number) => void = () => undefined,
+): void {
+  const b = createOutlineBuilder({
+    tool,
+    style: style({ width }),
+    pointerType: 'pen',
+    twistSeen: false,
+  });
+  for (let i = 0; i + COALESCED <= STROKE_READINGS.length; i += COALESCED) {
+    const t0 = performance.now();
+    b.push(STROKE_READINGS.slice(i, i + COALESCED));
+    b.peek(STROKE_READINGS.slice(i + COALESCED, i + 2 * COALESCED));
+    onMove(performance.now() - t0);
+  }
+  b.finish({ createdAt: HLC });
+}
+
+/** Prints p50/p95/max of the push + peek time of every move over `strokes` strokes. */
+function logPointermoves(label: string, tool: ToolCode, width: number, strokes: number): void {
+  const moves: number[] = [];
+  for (let s = 0; s < strokes; s++) {
+    strokeMoves(tool, width, (ms) => moves.push(ms));
+  }
+  moves.sort((a, b) => a - b);
+  console.info(
+    `[bench] ${label} pointermove (push + peek): n=${String(moves.length)} p50=${percentile(moves, 0.5).toFixed(4)} ms ` +
+      `p95=${percentile(moves, 0.95).toFixed(4)} ms max=${(moves[moves.length - 1] ?? NaN).toFixed(3)} ms`,
+  );
+}
 
 describe('builder', () => {
   test(
@@ -229,6 +288,80 @@ describe('codec', () => {
         }),
         RUN,
       );
+    },
+    BENCH_TIMEOUT_MS,
+  );
+});
+
+describe('pencil and tape (B1p)', () => {
+  test(
+    'pencil push + peek per pointermove (480-sample stroke, 2 coalesced, 2 predicted)',
+    async ({ bench }) => {
+      logPointermoves('pencil 2.5 pt', 5, 2.5, 40);
+      logPointermoves('pencil 8 pt', 5, 8, 40);
+      const result = await bench(
+        'whole stroke: 240 moves of push + peek, then finish (pencil 2.5 pt)',
+        () => {
+          strokeMoves(5, 2.5);
+        },
+      ).run(RUN);
+      expect(result.latency.mean).toBeGreaterThan(0);
+    },
+    BENCH_TIMEOUT_MS,
+  );
+
+  test(
+    'pencil outlineStroke per stroke at 100 and 1,000 pt',
+    async ({ bench }) => {
+      const short = draw(5, handwritingOfLength(100));
+      const long = draw(5, handwritingOfLength(1000));
+      // The vertex budget's worst case: 16 pt at the lowest coverage, tilted flat (wider).
+      const path = handwritingOfLength(1000);
+      const worst = makeStroke({
+        tool: 5,
+        style: { width: 16 },
+        x: path.map((r) => r.x),
+        y: path.map((r) => r.y),
+        t: path.map((r) => r.t),
+        pressure: path.map(() => 0),
+        altitude: path.map(() => 0.3),
+        azimuth: path.map(() => 1),
+      });
+      const rows: [string, StrokeData][] = [
+        ['pencil 100 pt (2.5 pt, handwriting)', short],
+        ['pencil 1,000 pt (2.5 pt, handwriting)', long],
+        ['pencil 1,000 pt (16 pt, pressure 0, altitude 0.3)', worst],
+      ];
+      for (const [label, s] of rows) {
+        const o = outlineStroke(s);
+        const vertices = o.points.length / 2;
+        const body = bodyEnd(o);
+        console.info(
+          `[bench] ${label}: ${String(s.samples.x.length)} samples, ${String(vertices)} vertices ` +
+            `(${String(body)} body, ${String((vertices - body) / 4)} holes)`,
+        );
+      }
+      await bench.compare(
+        bench('pencil 100 pt (2.5 pt, handwriting)', () => outlineStroke(short)),
+        bench('pencil 1,000 pt (2.5 pt, handwriting)', () => outlineStroke(long)),
+        bench('pencil 1,000 pt (16 pt, pressure 0, altitude 0.3)', () => outlineStroke(worst)),
+        RUN,
+      );
+    },
+    BENCH_TIMEOUT_MS,
+  );
+
+  test(
+    'tape push + peek per pointermove (480-sample stroke, 2 coalesced, 2 predicted)',
+    async ({ bench }) => {
+      logPointermoves('tape 12 pt', 6, 12, 40);
+      const result = await bench(
+        'whole stroke: 240 moves of push + peek, then finish (tape 12 pt)',
+        () => {
+          strokeMoves(6, 12);
+        },
+      ).run(RUN);
+      expect(result.latency.mean).toBeGreaterThan(0);
     },
     BENCH_TIMEOUT_MS,
   );

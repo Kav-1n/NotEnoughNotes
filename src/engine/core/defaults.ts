@@ -35,6 +35,18 @@ const empty: SelectionSnapshot = Object.freeze({
   pageId: null,
   strokeIds: Object.freeze([]),
   itemIds: Object.freeze([]),
+  bounds: null,
+  kinds: Object.freeze([]),
+  hasInk: false,
+  shape: null,
+  phase: 'idle',
+  preview: null,
+  shapeDraft: null,
+  hasPen: false,
+  highlighterOnly: false,
+  penWidth: null,
+  inkColor: null,
+  filtersActive: false,
 });
 
 export const emptySelection: SelectionApi = {

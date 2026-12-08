@@ -6,14 +6,17 @@
 
 ---
 
+> Amended 2026-12-08 (B10 R3, R7): folders are not indexed (notebooks are found by title and `#tags`); the model
+> download is ≈ 76 MB, shown as `{size}` from the model manifest.
+
 ## 1. Global Library Search (`SRCH-1`, `SRCH-2`, `LIB-3`)
 
 ### 1.1 Entry & Behavior
 - **Trigger:** Tapping the Library `SearchField` or pressing `⌘F` from any Library screen.
 - **Performance & Scope:** Queries MiniSearch in the `search` worker (`≤ 150 ms`/keystroke across 10,000 pages) with prefix + fuzzy tolerance across:
-  1. **Notebooks & Folders** (titles and `#tags`)
+  1. **Notebooks** (titles and `#tags`; folders are not indexed and stay browsable in the Library sidebar)
   2. **Typed Text & PDFs** (all typed text boxes and extracted PDF text)
-  3. **Handwriting** (recognized ink lines when the opt-in ~60 MB on-device English HWR model is installed)
+  3. **Handwriting** (recognized ink lines when the opt-in ≈ 76 MB on-device English HWR model is installed)
 - **Filter Strip:** Below the search input, interactive `TagChip` and source filter pills (**All**, **Titles**, **Typed & PDF**, **Handwriting**) refine hits in one tap.
 
 ### 1.2 Grouped Results & Jump-to-Hit
@@ -24,7 +27,7 @@
   - Matched snippet with highlighted query term (`bg.selected` + `text.accent` bold, never color alone)
   - Source pill (`Typed`, `PDF`, `Handwriting`)
 - Tapping any hit navigates directly to `#/n/<notebookId>?page=<pageId>` with the matched bounding box / stroke highlighted on canvas.
-- **Opt-In HWR Banner (when model is not yet installed):** Under the *Handwriting* group (or bottom of results), displays a calm non-blocking card: *"Search your handwritten notes offline — download the ~60 MB English model (runs 100% on-device)."* with a 1-tap **`Download (~60 MB)`** button (`SRCH-2`) that streams progress without blocking browsing.
+- **Opt-In HWR Banner (when model is not yet installed):** Under the *Handwriting* group (or bottom of results), displays a calm non-blocking card: *"Search your handwritten notes offline — download the {size} English model (runs 100% on-device)."* with a 1-tap **`Download ({size})`** button (`SRCH-2`) that streams progress without blocking browsing.
 - **Clearing Search:** Tapping the `44×44` clear `×` button or `Escape` restores the prior folder/tag view immediately.
 
 ---

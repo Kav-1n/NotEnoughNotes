@@ -50,6 +50,7 @@ describe('src/ui/icons/Icon', () => {
     expect(isIconName('square')).toBe(true);
     expect(isIconName('fountain-pen')).toBe(true);
     expect(isIconName('focus-mode')).toBe(true);
+    expect(isIconName('chevron-up')).toBe(true);
     expect(isIconName('nonexistent-icon')).toBe(false);
     expect(isIconName(undefined)).toBe(false);
     expect(isIconName(42)).toBe(false);
