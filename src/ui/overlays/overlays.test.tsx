@@ -107,27 +107,45 @@ describe('src/ui/overlays — OverlayHost, focus return, Escape & closeTopOverla
     expect(dialog.getAttribute('data-sheet-detent')).toBe('medium');
   });
 
-  it('computePopoverPosition pins bottom edge when flipping above, caps maxBlockSize in both directions, and handles short windows', () => {
-    // Opens below: pinned to anchor.bottom + 8, maxBlockSize capped at bottomSafe (24)
+  it('computePopoverPosition pins bottom edge when flipping above, supplies --popover-space in both directions, and handles short windows', () => {
+    const spaceOf = (style: Record<string, unknown>) => style['--popover-space'];
+
+    // No anchor: sets no --popover-space and no inline maxBlockSize
+    const noAnchorPos = computePopoverPosition(null, 'right', 1180, 820, 320);
+    expect(noAnchorPos.maxBlockSize).toBeUndefined();
+    expect(spaceOf(noAnchorPos as Record<string, unknown>)).toBeUndefined();
+
+    // Opens below: pinned to anchor.bottom + 8, --popover-space capped at bottomSafe (24)
     const belowAnchor = { left: 400, top: 100, right: 444, bottom: 144, width: 44, height: 44 };
     const belowPos = computePopoverPosition(belowAnchor, 'right', 1180, 820, 320);
     expect(belowPos.insetBlockStart).toBe('152px');
     expect(belowPos.insetBlockEnd).toBeUndefined();
-    expect(belowPos.maxBlockSize).toBe(`${String(820 - 24 - 152)}px`);
+    expect(belowPos.maxBlockSize).toBeUndefined();
+    expect(spaceOf(belowPos as Record<string, unknown>)).toBe(`${String(820 - 24 - 152)}px`);
 
-    // Opens above (flipped): pinned to vh - anchor.top + 8, maxBlockSize capped at minTop (48)
+    // Opens above (flipped): pinned to vh - anchor.top + 8, --popover-space capped at minTop (48)
     const aboveAnchor = { left: 400, top: 620, right: 444, bottom: 664, width: 44, height: 44 };
     const abovePos = computePopoverPosition(aboveAnchor, 'right', 1180, 820, 320);
     expect(abovePos.insetBlockStart).toBeUndefined();
     expect(abovePos.insetBlockEnd).toBe(`${String(820 - 620 + 8)}px`);
-    expect(abovePos.maxBlockSize).toBe(`${String(620 - 8 - 48)}px`);
+    expect(abovePos.maxBlockSize).toBeUndefined();
+    expect(spaceOf(abovePos as Record<string, unknown>)).toBe(`${String(620 - 8 - 48)}px`);
 
-    // Short window (vh = 300): flipped popover caps maxBlockSize strictly between minTop (48) and anchor.top - 8
-    const shortAnchor = { left: 400, top: 210, right: 444, bottom: 254, width: 44, height: 44 };
-    const shortPos = computePopoverPosition(shortAnchor, 'right', 1180, 300, 320);
-    expect(shortPos.insetBlockStart).toBeUndefined();
-    expect(shortPos.insetBlockEnd).toBe(`${String(300 - 210 + 8)}px`);
-    expect(shortPos.maxBlockSize).toBe(`${String(210 - 8 - 48)}px`);
+    // Short window (vh = 300), anchor low (top 210): more room above -> flips above with 154px space
+    const shortLowAnchor = { left: 400, top: 210, right: 444, bottom: 254, width: 44, height: 44 };
+    const shortLowPos = computePopoverPosition(shortLowAnchor, 'right', 1180, 300, 320);
+    expect(shortLowPos.insetBlockStart).toBeUndefined();
+    expect(shortLowPos.insetBlockEnd).toBe(`${String(300 - 210 + 8)}px`);
+    expect(shortLowPos.maxBlockSize).toBeUndefined();
+    expect(spaceOf(shortLowPos as Record<string, unknown>)).toBe(`${String(210 - 8 - 48)}px`);
+
+    // Short window (vh = 300), anchor high (top 60): more room below -> stays below with 164px space
+    const shortHighAnchor = { left: 400, top: 60, right: 444, bottom: 104, width: 44, height: 44 };
+    const shortHighPos = computePopoverPosition(shortHighAnchor, 'right', 1180, 300, 320);
+    expect(shortHighPos.insetBlockStart).toBe('112px');
+    expect(shortHighPos.insetBlockEnd).toBeUndefined();
+    expect(shortHighPos.maxBlockSize).toBeUndefined();
+    expect(spaceOf(shortHighPos as Record<string, unknown>)).toBe('164px');
   });
 
   it('Popover backdrop and Sheet scrim preventDefault on mousedown and return focus to trigger', () => {

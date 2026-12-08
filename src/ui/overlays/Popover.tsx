@@ -73,7 +73,9 @@ export function computePopoverPosition(
   const gap = 8;
   const bottomSafe = SIZE_PX.bottomSafeMin;
   const preferredTop = anchor.bottom + gap;
-  const flipAbove = preferredTop + 200 > vh - bottomSafe;
+  const spaceBelow = vh - bottomSafe - preferredTop;
+  const spaceAbove = anchor.top - gap - minTop;
+  const flipAbove = preferredTop + 200 > vh - bottomSafe && spaceAbove > spaceBelow;
 
   // Right-handed users write on the right -> open toward the left (non-writing side);
   // Left-handed users write on the left -> open toward the right (non-writing side).
@@ -82,21 +84,21 @@ export function computePopoverPosition(
 
   if (flipAbove) {
     const insetBlockEnd = Math.max(bottomSafe, vh - anchor.top + gap);
-    const maxBlockSize = Math.max(0, vh - insetBlockEnd - minTop);
+    const space = Math.max(0, vh - insetBlockEnd - minTop);
     return {
       insetBlockEnd: `${String(Math.round(insetBlockEnd))}px`,
       insetInlineStart: `${String(Math.round(clampedLeft))}px`,
-      maxBlockSize: `${String(Math.round(maxBlockSize))}px`,
-    };
+      '--popover-space': `${String(Math.round(space))}px`,
+    } as CSSProperties;
   }
 
   const top = Math.max(minTop, preferredTop);
-  const maxBlockSize = Math.max(0, vh - bottomSafe - top);
+  const space = Math.max(0, vh - bottomSafe - top);
   return {
     insetBlockStart: `${String(Math.round(top))}px`,
     insetInlineStart: `${String(Math.round(clampedLeft))}px`,
-    maxBlockSize: `${String(Math.round(maxBlockSize))}px`,
-  };
+    '--popover-space': `${String(Math.round(space))}px`,
+  } as CSSProperties;
 }
 
 export function Popover({

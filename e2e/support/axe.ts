@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { settleTransitions } from './media.ts';
 import { expect, type Page } from './test.ts';
 
 /**
@@ -23,26 +24,7 @@ export async function expectNoAxeViolations(
   options: AxeCheckOptions = {},
 ): Promise<void> {
   // Wait for running CSS transitions (e.g. theme switches) so axe checks steady-state contrast (B9-fix2 ruling 9).
-  await page
-    .waitForFunction(
-      () => {
-        const g = globalThis as unknown as {
-          readonly CSSTransition?: new (...args: never[]) => unknown;
-          readonly document?: {
-            readonly getAnimations?: () => readonly { readonly playState?: string }[];
-          };
-        };
-        if (typeof g.CSSTransition === 'undefined') return true;
-        const animations = g.document?.getAnimations?.() ?? [];
-        const TransitionCtor = g.CSSTransition;
-        return !animations.some(
-          (anim) => anim instanceof TransitionCtor && anim.playState === 'running',
-        );
-      },
-      undefined,
-      { timeout: 2000 },
-    )
-    .catch(() => undefined);
+  await settleTransitions(page, 2_000).catch(() => undefined);
 
   let builder = new AxeBuilder({ page }).withTags([...NEN_AXE_TAGS]);
   if (options.disableRules && options.disableRules.length > 0) {

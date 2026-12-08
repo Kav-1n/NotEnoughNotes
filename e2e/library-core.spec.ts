@@ -494,11 +494,9 @@ test.describe('[SYNC-3] badges', () => {
       const popBox = await pop.boundingBox();
       expect(popBox).not.toBeNull();
       if (chipBox && popBox) {
-        const gapBelow = Math.abs(popBox.y - (chipBox.y + chipBox.height));
-        const gapAbove = Math.abs(chipBox.y - (popBox.y + popBox.height));
-        const nearGap = Math.min(gapBelow, gapAbove);
-        expect(nearGap).toBeGreaterThanOrEqual(6);
-        expect(nearGap).toBeLessThanOrEqual(10);
+        const gapBelow = popBox.y - (chipBox.y + chipBox.height);
+        expect(gapBelow).toBeGreaterThanOrEqual(6);
+        expect(gapBelow).toBeLessThanOrEqual(10);
       }
       await expect(page.getByRole('button', { name: 'Retry now' })).toBeVisible();
       await page.getByRole('button', { name: 'Retry now' }).click();
@@ -612,6 +610,120 @@ test.describe('[SYNC-3] badges', () => {
       await page.setViewportSize(initialViewport);
     }
   });
+
+  test('[SYNC-3] popover respects 60vh cap on tall content and stays >= 24 pt above bottom from a mid-screen chip', async ({
+    page,
+  }) => {
+    const initialViewport = page.viewportSize() ?? { width: 1180, height: 820 };
+    try {
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await open(page);
+      const ids = await seedLibraryEntries(page, [
+        { title: 'Tall 01' },
+        { title: 'Tall 02' },
+        { title: 'Tall 03' },
+        { title: 'Tall 04' },
+        { title: 'Tall 05' },
+        { title: 'Tall 06' },
+      ]);
+      const midId = ids[4] ?? '';
+      await page.evaluate((id) => {
+        const g = globalThis as unknown as {
+          __nen?: {
+            library?: {
+              registerProblemSource: (src: {
+                get(k: string): { quarantined?: boolean } | undefined;
+                subscribe(fn: () => void): () => void;
+              }) => () => void;
+            };
+          };
+        };
+        g.__nen?.library?.registerProblemSource({
+          get: (k) => (k === id ? { quarantined: true } : undefined),
+          subscribe: () => () => undefined,
+        });
+      }, midId);
+
+      // 1. Tall content inside Library options popover stays <= 0.6 * innerHeight (+1 pt tolerance).
+      await page.getByRole('button', { name: 'Library options' }).click();
+      const moreDialog = page.getByRole('dialog', { name: 'Library options' });
+      await expect(moreDialog).toBeVisible();
+      await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          document: {
+            querySelector: (s: string) => { appendChild: (el: unknown) => void } | null;
+            createElement: (t: string) => { style: { height: string; flexShrink: string } };
+          };
+        };
+        const dlg = g.document.querySelector('[role="dialog"][aria-label="Library options"]');
+        if (dlg) {
+          const spacer = g.document.createElement('div');
+          spacer.style.height = '900px';
+          spacer.style.flexShrink = '0';
+          dlg.appendChild(spacer);
+        }
+      });
+      const moreBox = await moreDialog.boundingBox();
+      expect(moreBox).not.toBeNull();
+      expect(moreBox?.height ?? Infinity).toBeLessThanOrEqual(0.6 * 820 + 1);
+      await page.keyboard.press('Escape');
+      await expect(moreDialog).toHaveCount(0);
+
+      // 2. Below popover from a mid-screen chip (bottom ~460) with tall content ends >= 24 pt above window bottom.
+      const chip = page.getByRole('button', { name: /Sync issue/ });
+      await chip.scrollIntoViewIfNeeded();
+      await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          document: {
+            querySelector: (
+              s: string,
+            ) => { getBoundingClientRect: () => { bottom: number } } | null;
+          };
+          scrollBy: (x: number, y: number) => void;
+        };
+        for (const btn of (
+          g.document as unknown as {
+            querySelectorAll: (s: string) => Iterable<{
+              textContent: string | null;
+              getBoundingClientRect: () => { bottom: number };
+            }>;
+          }
+        ).querySelectorAll('button')) {
+          if (btn.textContent?.includes('Sync issue')) {
+            const delta = btn.getBoundingClientRect().bottom - 460;
+            g.scrollBy(0, delta);
+            break;
+          }
+        }
+      });
+      await chip.click();
+      const quarDialog = page.getByRole('dialog', {
+        name: /Part of "Tall 05" couldn't sync cleanly/i,
+      });
+      await expect(quarDialog).toBeVisible();
+      await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          document: {
+            querySelector: (s: string) => { appendChild: (el: unknown) => void } | null;
+            createElement: (t: string) => { style: { height: string; flexShrink: string } };
+          };
+        };
+        const dlg = g.document.querySelector('[role="dialog"][aria-modal="false"]');
+        if (dlg) {
+          const spacer = g.document.createElement('div');
+          spacer.style.height = '900px';
+          spacer.style.flexShrink = '0';
+          dlg.appendChild(spacer);
+        }
+      });
+      const quarBox = await quarDialog.boundingBox();
+      expect(quarBox).not.toBeNull();
+      expect((quarBox?.y ?? 0) + (quarBox?.height ?? 0)).toBeLessThanOrEqual(820 - 24 + 1);
+      await page.keyboard.press('Escape');
+    } finally {
+      await page.setViewportSize(initialViewport);
+    }
+  });
 });
 
 test.describe('[LIB-1] [LIB-2] tree disclosure geometry and outside-tap focus return', () => {
@@ -623,7 +735,8 @@ test.describe('[LIB-1] [LIB-2] tree disclosure geometry and outside-tap focus re
       await open(page);
       const longName = 'A very long academic semester folder name exceeding forty characters';
       const parentId = await createFolder(page, longName);
-      await createFolder(page, 'Child Folder', parentId);
+      const childId = await createFolder(page, 'Child Folder', parentId);
+      await createFolder(page, 'Grandchild Folder', childId);
       await createFolder(page, 'Leaf Folder');
 
       for (const size of [
@@ -638,15 +751,41 @@ test.describe('[LIB-1] [LIB-2] tree disclosure geometry and outside-tap focus re
         const tree = page.getByRole('tree', { name: 'Folders' });
         await expect(tree).toBeVisible();
 
-        // Every tree row (parent and leaf) is 44 +/- 1 pt tall.
+        // Every tree row (parent and leaf) is 44 +/- 1 pt tall, disclosures share one x,
+        // and folder icons indent by 16 * (level - 1).
         const items = tree.getByRole('treeitem');
         const count = await items.count();
-        expect(count).toBe(3);
+        expect(count).toBe(4);
+        const disclosureXs: number[] = [];
+        let level1IconX: number | null = null;
         for (let i = 0; i < count; i++) {
-          const rowBox = await items.nth(i).boundingBox();
+          const row = items.nth(i);
+          const rowBox = await row.boundingBox();
           expect(rowBox).not.toBeNull();
           expect(rowBox?.height ?? 0).toBeGreaterThanOrEqual(43);
           expect(rowBox?.height ?? 0).toBeLessThanOrEqual(45);
+
+          const level = Number(await row.getAttribute('aria-level'));
+          const iconBox = await row.locator('svg').first().boundingBox();
+          expect(iconBox).not.toBeNull();
+          if (iconBox) {
+            if (level === 1 && level1IconX === null) level1IconX = iconBox.x;
+            if (level1IconX !== null) {
+              expect(Math.abs(iconBox.x - (level1IconX + 16 * (level - 1)))).toBeLessThanOrEqual(1);
+            }
+          }
+
+          const rowDisc = row.locator('span[aria-hidden="true"]');
+          if ((await rowDisc.count()) > 0) {
+            const box = await rowDisc.boundingBox();
+            expect(box).not.toBeNull();
+            if (box) disclosureXs.push(box.x);
+          }
+        }
+        expect(disclosureXs.length).toBeGreaterThanOrEqual(2);
+        const firstDiscX = disclosureXs[0] ?? 0;
+        for (const x of disclosureXs) {
+          expect(Math.abs(x - firstDiscX)).toBeLessThanOrEqual(1);
         }
 
         // Disclosure chevron on the 40+ char folder is >= 44x44 and toggles without navigating.
@@ -682,8 +821,9 @@ test.describe('[LIB-1] [LIB-2] tree disclosure geometry and outside-tap focus re
 
   test('[LIB-2] outside tap on Library options menu returns focus to the trigger at 1180 and 320', async ({
     page,
-  }) => {
+  }, testInfo) => {
     const initialViewport = page.viewportSize() ?? { width: 1180, height: 820 };
+    const useTouch = testInfo.project.use.hasTouch === true;
     try {
       await open(page);
       for (const size of [
@@ -693,14 +833,23 @@ test.describe('[LIB-1] [LIB-2] tree disclosure geometry and outside-tap focus re
         await page.setViewportSize(size);
         const moreBtn = page.getByRole('button', { name: 'Library options' });
         await expect(moreBtn).toBeVisible();
-        await moreBtn.focus();
-        await moreBtn.click();
-        await expect(page.getByRole('menu', { name: 'Library options' })).toBeVisible();
-
-        // Tap outside the popover (at 1180) or above the medium sheet (at 320).
         const tapX = size.width >= 1024 ? 360 : 160;
         const tapY = size.width >= 1024 ? 300 : 120;
-        await page.mouse.click(tapX, tapY);
+
+        if (useTouch) {
+          const btnBox = await moreBtn.boundingBox();
+          expect(btnBox).not.toBeNull();
+          if (btnBox) {
+            await page.touchscreen.tap(btnBox.x + btnBox.width / 2, btnBox.y + btnBox.height / 2);
+          }
+          await expect(page.getByRole('menu', { name: 'Library options' })).toBeVisible();
+          await page.touchscreen.tap(tapX, tapY);
+        } else {
+          await moreBtn.focus();
+          await moreBtn.click();
+          await expect(page.getByRole('menu', { name: 'Library options' })).toBeVisible();
+          await page.mouse.click(tapX, tapY);
+        }
         await expect(page.getByRole('menu', { name: 'Library options' })).toHaveCount(0);
         await expect(moreBtn).toBeFocused();
       }
