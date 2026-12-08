@@ -260,8 +260,8 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 
 - A tool implements `Tool` (`onPointerDown/Move/Up/Cancel`, `onHover`, `cursor`, `renderOverlay`, `deactivate`).
   Built-in tools: pen, highlighter, eraser, lasso, shape, text, image. Panning is a gesture (ADR-0006 §3) or Space
-  held (B12's `view.panHold`), never a toolbar tool. Later: tape (P1), zoom box (P1),
-  laser (P2). Tools are registered by id (§9).
+  held (B12's `view.panHold`), never a toolbar tool. Later: tape (P1), zoom box (P1), laser (pulled into v1.0 by
+  owner decision 2026-12-08: B14p, an app-layer transient tool). Tools are registered by id (§9).
 - **Spatial index:** one rbush per loaded page with entries for strokes, images and text boxes (bounding boxes in
   page pt). Precise tests run after the bbox query.
 - **Lasso:** freeform polygon (nonzero rule); a stroke is selected when ≥ 60% of its filtered-spine length is inside
@@ -371,3 +371,5 @@ The engine never imports `storage`, `ui` or a feature. `app/` injects what it ne
   budget (S3); pan is a gesture and B12's Space-held `view.panHold`, not a toolbar tool (J5, B3-2).
 - 2026-12-07 · coordinator (B9b rulings) · §4 · library route `#/view/<id>` for a saved Smart View, built like
   `#/tag/<id>` (Back goes to `#/`; a missing id shows an empty state, never a redirect).
+- 2026-12-08 · owner decision (R7 C1) · §8 · the laser moves from "later (P2)" to v1.0 as B14p, built in the app
+  layer on the public `Tool` contract and never stored as the active tool.

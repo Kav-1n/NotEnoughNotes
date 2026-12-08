@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { resolveInputConfig } from './config';
 import type { GestureContact, GestureEffect, GestureInput } from './gesture';
-import { minimalPanPinch, type PanPinchState } from './minimalPanPinch';
+import { minimalPanPinch, PINCH_UNLOCK_STEPS, type PanPinchState } from './minimalPanPinch';
 
 const CONFIG = resolveInputConfig();
 
@@ -58,9 +58,13 @@ describe('minimalPanPinch', () => {
       ...twoDown,
       { kind: 'move', t: 10, contacts: [c(1, 90, 100), c(2, 210, 100)] },
       { kind: 'move', t: 20, contacts: [c(1, 30, 100), c(2, 270, 100)] },
+      { kind: 'move', t: 30, contacts: [c(1, -90, 100), c(2, 390, 100)] },
     ]);
     expect(r.effects[0]).toEqual({ kind: 'claimCamera', ids: [1, 2] });
-    expect(r.effects[1]).toEqual({ kind: 'zoom', factor: 2, cx: 150, cy: 100 });
+    // The second move past the slop unlocks zoom from its distance (240), so the third zooms 240 → 480.
+    expect(r.effects.filter((e) => e.kind === 'zoom')).toEqual([
+      { kind: 'zoom', factor: 2, cx: 150, cy: 100 },
+    ]);
     // Rotating the pair around its centroid at equal distance yields no zoom and no pan.
     const rot = run([
       ...twoDown,
@@ -68,6 +72,94 @@ describe('minimalPanPinch', () => {
       { kind: 'move', t: 20, contacts: [c(1, 150, 60), c(2, 150, 160)] },
     ]);
     expect(rot.effects.filter((e) => e.kind === 'zoom' || e.kind === 'pan')).toEqual([]);
+  });
+
+  /** One finger moves per event, as DOM pointer events deliver a two-finger drag. */
+  function interleaved(
+    steps: readonly (readonly [number, number])[],
+    gap = 100,
+    horizontal = true,
+  ) {
+    const inputs: GestureInput[] = [
+      { kind: 'down', id: 1, t: 0, contacts: [c(1, 100, 100)] },
+      {
+        kind: 'down',
+        id: 2,
+        t: 1,
+        contacts: [c(1, 100, 100), horizontal ? c(2, 100 + gap, 100) : c(2, 100, 100 + gap)],
+      },
+    ];
+    let a = { x: 100, y: 100 };
+    let b = horizontal ? { x: 100 + gap, y: 100 } : { x: 100, y: 100 + gap };
+    let t = 2;
+    for (const [dx, dy] of steps) {
+      a = { x: a.x + dx, y: a.y + dy };
+      inputs.push({ kind: 'move', t: (t += 8), contacts: [c(1, a.x, a.y), c(2, b.x, b.y)] });
+      b = { x: b.x + dx, y: b.y + dy };
+      inputs.push({ kind: 'move', t: (t += 1), contacts: [c(1, a.x, a.y), c(2, b.x, b.y)] });
+    }
+    return run(inputs);
+  }
+
+  it('never zooms on the interleaved per-finger moves of a pure pan (P1b), whatever the finger axis', () => {
+    // The re-review probe: 100 px apart side by side, 8 steps of 31.25 px down. One lagging finger skews the
+    // distance to hypot(100, 31.25) for a step; that is inside the slop and never zooms.
+    const down = interleaved(Array.from({ length: 8 }, () => [0, 31.25] as const));
+    expect(down.effects.filter((e) => e.kind === 'zoom')).toEqual([]);
+    expect(down.effects[0]).toEqual({ kind: 'claimCamera', ids: [1, 2] });
+    const pans = down.effects.filter((e) => e.kind === 'pan');
+    expect(pans.every((e) => e.dx === 0 && e.dy > 0)).toBe(true);
+    expect(pans.reduce((sum, e) => sum + e.dy, 0)).toBeCloseTo(250 - 31.25 / 2, 9);
+    // Along the finger axis the lagging finger skews the distance by a whole step (31.25 > 8) for one event.
+    const sideways = interleaved(Array.from({ length: 8 }, () => [31.25, 0] as const));
+    expect(sideways.effects.filter((e) => e.kind === 'zoom')).toEqual([]);
+    const stacked = interleaved(
+      Array.from({ length: 8 }, () => [0, -40] as const),
+      120,
+      false,
+    );
+    expect(stacked.effects.filter((e) => e.kind === 'zoom')).toEqual([]);
+  });
+
+  it('never zooms on any interleaved pure translation (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.tuple(
+            fc.double({ min: -60, max: 60, noNaN: true }),
+            fc.double({ min: -60, max: 60, noNaN: true }),
+          ),
+          { minLength: 1, maxLength: 24 },
+        ),
+        fc.integer({ min: 20, max: 300 }),
+        fc.boolean(),
+        (steps, gap, horizontal) => {
+          const r = interleaved(steps, gap, horizontal);
+          expect(r.effects.filter((e) => e.kind === 'zoom')).toEqual([]);
+        },
+      ),
+    );
+  });
+
+  it('unlocks zoom on interleaved per-finger pinch moves and zooms from the unlock distance', () => {
+    const inputs: GestureInput[] = [...twoDown];
+    let a = 100;
+    let b = 200;
+    let t = 5;
+    for (let i = 0; i < 6; i += 1) {
+      a -= 10;
+      inputs.push({ kind: 'move', t: (t += 8), contacts: [c(1, a, 100), c(2, b, 100)] });
+      b += 10;
+      inputs.push({ kind: 'move', t: (t += 1), contacts: [c(1, a, 100), c(2, b, 100)] });
+    }
+    const r = run(inputs);
+    const zooms = r.effects.filter((e) => e.kind === 'zoom');
+    expect(zooms.length).toBeGreaterThan(0);
+    expect(r.state.zooming).toBe(true);
+    // Distances 110 (activates; first past the slop), 120 (second: unlocks), then zooms 120 → 220.
+    const product = zooms.reduce((p, e) => p * e.factor, 1);
+    expect(product).toBeCloseTo(220 / 120, 9);
+    expect(PINCH_UNLOCK_STEPS).toBe(2);
   });
 
   it('flings with momentum above 0.05 pt/ms over the last 80 ms, else releases', () => {
