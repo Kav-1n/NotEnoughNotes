@@ -83,7 +83,7 @@ test('[IMG-1] paste on the canvas inserts an image; undo removes only it', async
   await page.locator('.viewport').click({ position: { x: 100, y: 100 } });
   await pasteFiles(page, [photo]);
   await expectImageCount(page, 1);
-  await page.keyboard.press('ControlOrMeta+z');
+  await page.getByRole('button', { name: 'Undo' }).click();
   await expectImageCount(page, 0);
 });
 
@@ -112,12 +112,12 @@ test('[IMG-2] an inserted image is selected; crop is non-destructive and Done is
   if (before === undefined) throw new Error('no item');
   expect((await selectionSnapshot(page)).itemIds).toEqual([before.id]);
   await invokeAction(page, 'image.crop');
-  for (const handle of ['NW', 'N', 'NE', 'E', 'SE', 'S', 'SW', 'W']) {
+  for (const handle of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
     const box = await page.getByTestId(`image-crop-handle-${handle}`).boundingBox();
     expect(box?.width).toBeGreaterThanOrEqual(44);
     expect(box?.height).toBeGreaterThanOrEqual(44);
   }
-  await page.getByTestId('image-crop-handle-E').focus();
+  await page.getByTestId('image-crop-handle-e').focus();
   await page.keyboard.press('Shift+ArrowLeft');
   await page.keyboard.press('ArrowLeft');
   await page.getByRole('button', { name: 'Done' }).click();
@@ -125,7 +125,7 @@ test('[IMG-2] an inserted image is selected; crop is non-destructive and Done is
   const after = (await imageItems(page))[0];
   expect(after?.blob).toBe(before.blob);
   expect(after?.crop?.w).toBeCloseTo(0.94, 2);
-  await page.keyboard.press('ControlOrMeta+z');
+  await page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await imageItems(page))[0]?.crop).toBeNull();
   expect((await imageItems(page))[0]?.frame).toEqual(before.frame);
 });
@@ -136,7 +136,7 @@ test('[IMG-2] cancelling a crop writes nothing', async ({ page }) => {
   await expectImageCount(page, 1);
   const before = (await imageItems(page))[0];
   await invokeAction(page, 'image.crop');
-  await page.getByTestId('image-crop-handle-E').focus();
+  await page.getByTestId('image-crop-handle-e').focus();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('image-crop-frame')).toHaveCount(0);

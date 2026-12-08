@@ -417,7 +417,8 @@ export function createImagesExtension(
     offs.push(
       ctx.selection.registerPasteSource({
         id: IMAGES_PASTE_SOURCE_ID,
-        accepts: acceptsImageTypes,
+        // A pasted file reports the type `Files` (clipboard `types`); each file is then filtered by its own MIME.
+        accepts: (types) => types.includes('Files') || acceptsImageTypes(types),
         async paste(files, target) {
           await insertImageFiles(insertEnv, files, target);
         },
