@@ -1,4 +1,4 @@
-export { en, type StringKey } from './en';
+export { catalog as en, registerStrings, type StringKey } from './t';
 export { formatBytes, formatDate, formatNumber, formatRelativeTime } from './format';
 export {
   t,

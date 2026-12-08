@@ -1,0 +1,354 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * CI stage 5 guards for the lazy editor catalogues (P1 slice A).
+ *
+ * Library code (the static closure of `src/main.tsx` and `src/app/library/index.tsx`, the same set `check-bundle`
+ * budgets as "initial JS") must not use strings or icons that only the editor chunk registers:
+ *   1. no literal in the initial closure equals a key of `src/ui/strings/editor.ts`;
+ *   2. every `t('…')` literal anywhere resolves in the core or editor catalogue, and no key is in both;
+ *   3. no literal in the initial closure equals an icon name of `src/ui/icons/editorIcons.ts`
+ *      (`Icon.tsx`'s core registry is what the library has);
+ *   4. the initial closure never imports the editor catalogue modules themselves.
+ * A moved key or icon used from library code would otherwise render as a key or an empty box until the editor
+ * has been opened. Fix a failure by moving the key (or icon) back to `en.ts` (or the `CORE_ICON_MAP`).
+ *
+ * Source-based on purpose: no build, so it runs on every branch in stage 5. Imports are found with a small scanner
+ * (static `import`/`export … from`, `import type` skipped, `import()` skipped), so a literal that is only reachable
+ * through a dynamic `import()` is not counted as library code, exactly like the bundler.
+ */
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export const INITIAL_ROOTS = ['src/main.tsx', 'src/app/library/index.tsx'] as const;
+export const EDITOR_STRINGS_FILE = 'src/ui/strings/editor.ts';
+export const EDITOR_ICONS_FILE = 'src/ui/icons/editorIcons.ts';
+const CORE_STRINGS_FILE = 'src/ui/strings/en.ts';
+const ICON_FILE = 'src/ui/icons/Icon.tsx';
+
+const SOURCE_EXT_RE = /\.tsx?$/;
+const TEST_FILE_RE = /\.test\.tsx?$/;
+
+/** Removes block and line comments (a line comment must not follow a `:` or a quote, so URLs survive). */
+export function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+}
+
+/** Specifiers of static value imports and re-exports (`import type` / `export type` and `import()` excluded). */
+export function staticImportSpecifiers(source: string): string[] {
+  const code = stripComments(source);
+  const found: string[] = [];
+  const fromRe =
+    /(?:^|[\n;])\s*(?:import|export)\s+(type\s+)?(?:[^;'"`]*?\sfrom\s*)?['"]([^'"]+)['"]/g;
+  for (const m of code.matchAll(fromRe)) {
+    const specifier = m[2];
+    if (m[1] === undefined && specifier !== undefined) found.push(specifier);
+  }
+  return found;
+}
+
+/** Every quoted string literal's text in a source file (comments removed). */
+export function stringLiterals(source: string): Set<string> {
+  const code = stripComments(source);
+  const out = new Set<string>();
+  for (const m of code.matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)) {
+    if (m[2] !== undefined) out.add(m[2]);
+  }
+  return out;
+}
+
+export interface SourceHost {
+  read(file: string): string;
+  exists(file: string): boolean;
+}
+
+/** Resolves `@/x`, `./x`, `../x` to a repo-relative `.ts`/`.tsx` file, or null for packages and assets. */
+export function resolveImport(host: SourceHost, from: string, specifier: string): string | null {
+  let base: string;
+  if (specifier.startsWith('@/')) base = `src/${specifier.slice(2)}`;
+  else if (specifier.startsWith('.'))
+    base = path.posix.normalize(path.posix.join(path.posix.dirname(from), specifier));
+  else return null;
+  const candidates = [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`, base];
+  for (const candidate of candidates) {
+    if (SOURCE_EXT_RE.test(candidate) && host.exists(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Static closure (value imports only, test files skipped) of the given roots. */
+export function staticClosure(host: SourceHost, roots: readonly string[]): Set<string> {
+  const seen = new Set<string>();
+  const queue = [...roots];
+  for (const file of queue) {
+    if (seen.has(file)) continue;
+    seen.add(file);
+    for (const specifier of staticImportSpecifiers(host.read(file))) {
+      const resolved = resolveImport(host, file, specifier);
+      if (resolved !== null && !TEST_FILE_RE.test(resolved)) queue.push(resolved);
+    }
+  }
+  return seen;
+}
+
+/** Quoted keys at the start of an object-literal line: `'a.b': …` or `"a.b": …` (strings) / `'a-b': Comp,` (icons). */
+export function catalogueKeys(source: string): string[] {
+  const keys: string[] = [];
+  for (const m of source.matchAll(/^ {2}(?:(['"])([^'"\n]+)\1|([A-Za-z][A-Za-z0-9]*)):/gm)) {
+    const key = m[2] ?? m[3];
+    if (key !== undefined) keys.push(key);
+  }
+  return keys;
+}
+
+export interface GuardInput {
+  readonly host: SourceHost;
+  readonly closure: ReadonlySet<string>;
+  readonly coreKeys: readonly string[];
+  readonly editorKeys: readonly string[];
+  readonly coreIcons: readonly string[];
+  readonly editorIcons: readonly string[];
+  /** Repo-relative non-test source files scanned for `t('…')` literals. */
+  readonly allSourceFiles: readonly string[];
+}
+
+const SKIPPED_FOR_LITERALS = new Set([
+  CORE_STRINGS_FILE,
+  EDITOR_STRINGS_FILE,
+  ICON_FILE,
+  EDITOR_ICONS_FILE,
+]);
+
+/** Guards 1, 3 and 4: library-closure files must not use editor-only keys or icons or import their catalogues. */
+export function checkLibraryClosure(input: GuardInput): string[] {
+  const errors: string[] = [];
+  const editorKeys = new Set(input.editorKeys);
+  const editorIcons = new Set(input.editorIcons);
+  for (const file of input.closure) {
+    if (file === EDITOR_STRINGS_FILE || file === EDITOR_ICONS_FILE) {
+      errors.push(
+        `${file} is in the library's initial closure: it must only be imported from the editor chunk (src/app/editor/installs.ts).`,
+      );
+      continue;
+    }
+    if (SKIPPED_FOR_LITERALS.has(file)) continue;
+    for (const literal of stringLiterals(input.host.read(file))) {
+      if (editorKeys.has(literal)) {
+        errors.push(
+          `${file}: string key "${literal}" is editor-only (src/ui/strings/editor.ts) but this file is library code; move the key to en.ts.`,
+        );
+      }
+      if (editorIcons.has(literal)) {
+        errors.push(
+          `${file}: icon "${literal}" is editor-only (src/ui/icons/editorIcons.ts) but this file is library code; move it to CORE_ICON_MAP in Icon.tsx.`,
+        );
+      }
+    }
+  }
+  return errors;
+}
+
+/** Guard 2: unique keys across catalogues, and every `t('…')` literal resolves in core or editor. */
+export function checkCatalogueKeys(input: GuardInput): string[] {
+  const errors: string[] = [];
+  const core = new Set(input.coreKeys);
+  const editor = new Set(input.editorKeys);
+  for (const key of editor) {
+    if (core.has(key)) errors.push(`string key "${key}" is in both en.ts and editor.ts.`);
+  }
+  for (const key of input.editorIcons) {
+    if (input.coreIcons.includes(key))
+      errors.push(`icon "${key}" is in both CORE_ICON_MAP and EDITOR_ICON_MAP.`);
+  }
+  const known = new Set([...core, ...editor]);
+  const callRe = /\b(?:t|tPlural)\(\s*['"]([a-zA-Z0-9]+\.[^'"]+)['"]/g;
+  for (const file of input.allSourceFiles) {
+    for (const m of stripComments(input.host.read(file)).matchAll(callRe)) {
+      const key = m[1];
+      if (key !== undefined && !known.has(key)) {
+        errors.push(`${file}: t("${key}") is in neither en.ts nor editor.ts.`);
+      }
+    }
+  }
+  return errors;
+}
+
+function repoHost(): SourceHost {
+  return {
+    read: (file) => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8'),
+    exists: (file) => {
+      const abs = path.join(REPO_ROOT, file);
+      return fs.existsSync(abs) && fs.statSync(abs).isFile();
+    },
+  };
+}
+
+function listSourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(path.join(REPO_ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...listSourceFiles(rel));
+    else if (SOURCE_EXT_RE.test(entry.name) && !TEST_FILE_RE.test(entry.name)) out.push(rel);
+  }
+  return out;
+}
+
+function iconMapKeys(source: string, mapName: string): string[] {
+  const start = source.indexOf(`const ${mapName} = {`);
+  if (start < 0) throw new Error(`${mapName} not found`);
+  const end = source.indexOf('\n}', start);
+  return catalogueKeys(
+    source
+      .slice(start, end + 2)
+      .split('\n')
+      .slice(1)
+      .join('\n'),
+  );
+}
+
+function liveInput(): GuardInput {
+  const host = repoHost();
+  return {
+    host,
+    closure: staticClosure(host, INITIAL_ROOTS),
+    coreKeys: catalogueKeys(host.read(CORE_STRINGS_FILE)).filter((k) => k.includes('.')),
+    editorKeys: catalogueKeys(host.read(EDITOR_STRINGS_FILE)).filter((k) => k.includes('.')),
+    coreIcons: iconMapKeys(host.read(ICON_FILE), 'CORE_ICON_MAP'),
+    editorIcons: iconMapKeys(host.read(EDITOR_ICONS_FILE), 'EDITOR_ICON_MAP'),
+    allSourceFiles: listSourceFiles('src'),
+  };
+}
+
+describe('catalogue guards on the repository', () => {
+  const input = liveInput();
+
+  it('finds a plausible initial closure and catalogues (the scanner is not silently empty)', () => {
+    expect(input.closure.has('src/app/library/index.tsx')).toBe(true);
+    expect(input.closure.has('src/ui/icons/Icon.tsx')).toBe(true);
+    expect(input.closure.has('src/app/editor/index.tsx')).toBe(false);
+    expect(input.coreKeys.length).toBeGreaterThan(300);
+    expect(input.editorKeys.length).toBeGreaterThan(100);
+    expect(input.coreIcons.length).toBeGreaterThan(40);
+    expect(input.editorIcons.length).toBeGreaterThan(40);
+  });
+
+  it('library code uses no editor-only string key or icon and never imports the editor catalogues', () => {
+    expect(checkLibraryClosure(input)).toEqual([]);
+  });
+
+  it('keys are unique across catalogues and every t() literal resolves', () => {
+    expect(checkCatalogueKeys(input)).toEqual([]);
+  });
+});
+
+describe('catalogue guard helpers', () => {
+  const files = new Map<string, string>([
+    [
+      'src/main.tsx',
+      "import { a } from './a';\nimport type { T } from './types';\nvoid import('./lazy');\n",
+    ],
+    ['src/a.ts', "export { b } from '@/b';\nexport const a = 'x';\n"],
+    ['src/b/index.ts', "import './side';\nexport const b = 'editor.only';\n"],
+    ['src/b/side.ts', "export const s = 'cloud';\n"],
+    ['src/lazy.ts', "export const l = 'lazy.key';\n"],
+    ['src/types.ts', 'export type T = string;\n'],
+  ]);
+  const host: SourceHost = {
+    read: (f) => files.get(f) ?? '',
+    exists: (f) => files.has(f),
+  };
+
+  it('stripComments keeps URLs and removes comments', () => {
+    expect(stripComments("const u = 'http://x'; // note\n/* b */ const v = 1;")).toBe(
+      "const u = 'http://x'; \n const v = 1;",
+    );
+  });
+
+  it('staticImportSpecifiers skips type imports and dynamic import()', () => {
+    expect(staticImportSpecifiers(files.get('src/main.tsx') ?? '')).toEqual(['./a']);
+    expect(
+      staticImportSpecifiers(
+        "import {\n  x,\n  type Y,\n} from '@/m';\nexport * from './n';\nexport type { Z } from './o';",
+      ),
+    ).toEqual(['@/m', './n']);
+    expect(staticImportSpecifiers("import './side';")).toEqual(['./side']);
+  });
+
+  it('staticClosure follows static imports, barrels and side-effect imports but not import()', () => {
+    expect([...staticClosure(host, ['src/main.tsx'])].sort()).toEqual([
+      'src/a.ts',
+      'src/b/index.ts',
+      'src/b/side.ts',
+      'src/main.tsx',
+    ]);
+  });
+
+  it('stringLiterals reads all quote styles', () => {
+    expect([...stringLiterals('f("a.b", \'c-d\', `e`)')].sort()).toEqual(['a.b', 'c-d', 'e']);
+  });
+
+  it('catalogueKeys reads quoted and bare keys', () => {
+    expect(
+      catalogueKeys("  'a.b': 'x',\n  \"c.d\": 'y',\n  ruler: Ruler,\n  'rotate-cw': RotateCw,\n"),
+    ).toEqual(['a.b', 'c.d', 'ruler', 'rotate-cw']);
+  });
+
+  const base: GuardInput = {
+    host,
+    closure: new Set(['src/main.tsx', 'src/a.ts', 'src/b/index.ts']),
+    coreKeys: ['core.one'],
+    editorKeys: ['editor.only'],
+    coreIcons: ['cloud'],
+    editorIcons: ['eraser'],
+    allSourceFiles: [],
+  };
+
+  it('checkLibraryClosure reports an editor key used by library code', () => {
+    const errors = checkLibraryClosure(base);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('src/b/index.ts');
+    expect(errors[0]).toContain('editor.only');
+  });
+
+  it('checkLibraryClosure reports an editor icon used by library code and an imported catalogue module', () => {
+    const iconHost: SourceHost = {
+      read: (f) => (f === 'src/uses.tsx' ? '<Icon name="eraser" />' : ''),
+      exists: () => true,
+    };
+    const errors = checkLibraryClosure({
+      ...base,
+      host: iconHost,
+      closure: new Set(['src/uses.tsx', EDITOR_STRINGS_FILE]),
+    });
+    expect(errors.some((e) => e.includes('icon "eraser"'))).toBe(true);
+    expect(errors.some((e) => e.includes(EDITOR_STRINGS_FILE))).toBe(true);
+  });
+
+  it('checkCatalogueKeys reports duplicate keys and unknown t() literals', () => {
+    const tHost: SourceHost = {
+      read: () => "t('core.one'); t('nope.missing'); tPlural(1, {});",
+      exists: () => true,
+    };
+    const errors = checkCatalogueKeys({
+      ...base,
+      host: tHost,
+      coreKeys: ['core.one', 'dup.key'],
+      editorKeys: ['dup.key'],
+      coreIcons: ['eraser'],
+      allSourceFiles: ['src/x.ts'],
+    });
+    expect(errors).toEqual([
+      'string key "dup.key" is in both en.ts and editor.ts.',
+      'icon "eraser" is in both CORE_ICON_MAP and EDITOR_ICON_MAP.',
+      'src/x.ts: t("nope.missing") is in neither en.ts nor editor.ts.',
+    ]);
+  });
+
+  it('passes a clean input', () => {
+    expect(checkLibraryClosure({ ...base, closure: new Set(['src/a.ts']) })).toEqual([]);
+    expect(checkCatalogueKeys(base)).toEqual([]);
+  });
+});
