@@ -194,7 +194,101 @@ describe('[PAGE-3] Decoupled D1 papers, parseTemplateSpec, withTemplate & 8 proc
         pdf: { blob: 'a'.repeat(64), pageIndex: 0, rotation: 0 },
       }),
     ).toBe('light');
+
+    // Render procedural template via background
+    const rec = createRecordingContext();
+    const tile = {
+      pageId: darkPage.id,
+      rect: { x: 0, y: 0, w: darkPage.size.w, h: darkPage.size.h },
+      zoom: 1,
+      dpr: 1,
+      scale: 1,
+      widthPx: 600,
+      heightPx: 842,
+    };
+    expect(bg.render(rec as unknown as CanvasRenderingContext2D, darkPage, tile)).toBe('done');
+    expect(rec.calls().some((c) => c.method === 'fillRect')).toBe(true);
     bg.destroy();
+  });
+
+  it('renders custom template backgrounds through pending -> ready -> release -> destroy', async () => {
+    const invalidated: (string | undefined)[] = [];
+    const closeSpy = () => undefined;
+    const origCreateBitmap = globalThis.createImageBitmap;
+    (globalThis as unknown as { createImageBitmap: unknown }).createImageBitmap = () =>
+      Promise.resolve({ width: 200, height: 300, close: closeSpy });
+    try {
+      const factory = createTemplateBackgroundFactory({
+        blobStore: {
+          put: () => Promise.resolve('a'.repeat(64)),
+          get: (hash) =>
+            Promise.resolve(
+              hash === 'a'.repeat(64)
+                ? new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })
+                : null,
+            ),
+          has: () => Promise.resolve(true),
+        },
+      });
+      const bg = factory.create({
+        invalidate: (id) => invalidated.push(id),
+        paperVar: () => '',
+      });
+      const customPage = {
+        id: 'p-custom',
+        order: 'a0',
+        size: PAGE_SIZE_PRESETS.a4,
+        template: {
+          kind: 'custom',
+          customId: 'c1',
+          name: 'Custom',
+          blob: 'a'.repeat(64),
+          mime: 'image/png',
+          bytes: 3,
+          sourceKind: 'image',
+          naturalSize: { w: 200, h: 300 },
+        },
+        paper: 'white',
+        bookmarked: false,
+        createdAt: { ms: 0, counter: 0 },
+      };
+      const tile = {
+        pageId: customPage.id,
+        rect: { x: 0, y: 0, w: customPage.size.w, h: customPage.size.h },
+        zoom: 1,
+        dpr: 1,
+        scale: 1,
+        widthPx: 600,
+        heightPx: 842,
+      };
+      const rec = createRecordingContext();
+      expect(bg.render(rec as unknown as CanvasRenderingContext2D, customPage, tile)).toBe(
+        'pending',
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(invalidated).toContain('p-custom');
+      expect(bg.render(rec as unknown as CanvasRenderingContext2D, customPage, tile)).toBe('done');
+      expect(rec.calls().some((c) => c.method === 'drawImage')).toBe(true);
+
+      // Missing blob fails gracefully
+      const missingPage = {
+        ...customPage,
+        id: 'p-missing',
+        template: { ...customPage.template, blob: 'b'.repeat(64) },
+      };
+      expect(bg.render(rec as unknown as CanvasRenderingContext2D, missingPage, tile)).toBe(
+        'pending',
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(bg.render(rec as unknown as CanvasRenderingContext2D, missingPage, tile)).toBe('done');
+
+      bg.release('p-custom');
+      bg.release('p-missing');
+      bg.destroy();
+    } finally {
+      (globalThis as unknown as { createImageBitmap: unknown }).createImageBitmap =
+        origCreateBitmap;
+    }
   });
 
   it('fast-check: renderProceduralTemplate emits only finite in-bounds coordinates across 25%..800% zoom', () => {

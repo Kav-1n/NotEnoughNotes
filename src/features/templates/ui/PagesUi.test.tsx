@@ -7,6 +7,7 @@ import { registerOutlineSource } from '../custom';
 import { createTemplatesExtensionFactory } from '../extension';
 import { templatesControllerOf } from '../state';
 import { AddPageEndCard } from './AddPageEndCard';
+import { LibraryCoverThumbnail } from './LibraryCoverThumbnail';
 import { PageIndicatorPill } from './PageIndicatorPill';
 import { PagesOverlay } from './PagesOverlay';
 
@@ -274,6 +275,109 @@ describe('[PAGE-1][PAGE-2][PAGE-3] Pages UI components', () => {
       expect(screen.getByTestId('paper-template-sheet')).toBeTruthy();
       fireEvent.click(screen.getByRole('radio', { name: 'Ivory' }));
       expect(h.nb.pages.get(h.p1.id)?.paper).toBe('ivory');
+
+      // Exercise PaperTemplateSheet controls: template selection, spacing, contrast, scope, size, orientation, margin
+      fireEvent.click(screen.getByRole('radio', { name: 'Grid' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Strong' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'All pages' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Letter' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Landscape' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Custom…' }));
+      fireEvent.change(screen.getByLabelText('Width'), { target: { value: '10' } });
+      expect(screen.getByRole('alert')).toBeTruthy();
+      fireEvent.change(screen.getByLabelText('Width'), { target: { value: '500' } });
+      fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+      expect(screen.getByText(/No custom templates/i)).toBeTruthy();
+      fireEvent.click(screen.getByRole('switch', { name: 'Expand right margin (+50%)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('supports compact Sheet mode, Grid Manager, select mode, bookmarks editing, Go-to-page, conditional actions & LibraryCoverThumbnail', async () => {
+    const h = await setupUiHarness();
+    try {
+      // Register conditional page.clear and export.pages actions
+      const clearSpy = vi.fn();
+      const exportSpy = vi.fn();
+      h.ctx.actions.register({
+        id: 'page.clear',
+        title: 'Clear page',
+        group: 'pages',
+        enabled: () => true,
+        run: clearSpy,
+      });
+      h.ctx.actions.register({
+        id: 'export.pages',
+        title: 'Export selected',
+        group: 'pages',
+        enabled: () => true,
+        run: exportSpy,
+      });
+
+      const ctrl = templatesControllerOf(h.engine);
+      if (!ctrl) throw new Error('expected templates controller');
+      ctrl.setNavigatorOpen(true);
+
+      const { rerender } = render(
+        <>
+          <PagesOverlay
+            engine={h.engine}
+            notebookId={h.notebookId}
+            widthClass="compact"
+            hand="left"
+          />
+          <LibraryCoverThumbnail notebookId={h.notebookId} />
+        </>,
+      );
+
+      // Compact mode renders Sheet (no drawer testid)
+      expect(screen.queryByTestId('page-navigator-drawer')).toBeNull();
+
+      // Open Go to page form and jump to page 2
+      fireEvent.click(screen.getByRole('button', { name: 'Go to page…' }));
+      fireEvent.change(screen.getByLabelText(/Page number/i), { target: { value: '2' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+
+      // Open per-page menu: Clear page appears because page.clear is registered
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for page 1' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Clear page' }));
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+
+      // Bookmark page 1 and edit label in Bookmarks tab
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for page 1' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Bookmark page' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Bookmarks' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Change…' }));
+      fireEvent.change(screen.getByLabelText('Bookmark label'), {
+        target: { value: 'Key formula' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(h.nb.pages.get(h.p1.id)?.bookmarkLabel).toBe('Key formula');
+
+      // Switch back to Pages, enter Select mode, select page 1 and click Export
+      fireEvent.click(screen.getByRole('tab', { name: 'Pages' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+      const checkboxes = screen.getAllByRole('checkbox');
+      const firstCb = checkboxes[0];
+      if (firstCb) fireEvent.click(firstCb);
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      expect(exportSpy).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+      // Open margin shrink confirm dialog and confirm
+      ctrl.openMarginShrinkConfirm(h.p1.id);
+      rerender(
+        <PagesOverlay
+          engine={h.engine}
+          notebookId={h.notebookId}
+          widthClass="expanded"
+          hand="right"
+        />,
+      );
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Turn off margin' }));
     } finally {
       await h.dispose();
     }

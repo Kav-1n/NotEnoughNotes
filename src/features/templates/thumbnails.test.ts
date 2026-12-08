@@ -8,7 +8,7 @@ import {
   computeThumbContentKey,
   createThumbnailService,
 } from './thumbnails';
-import { drawSchematicDomItem, extractDomItemColor } from './worker';
+import { drawSchematicDomItem, extractDomItemColor, handleThumbWorkerRequest } from './worker';
 
 function makeStrokeBytes(x1: number): Uint8Array {
   return encodeStroke({
@@ -234,6 +234,171 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
       expect(lanes).toEqual(['thumbnails']);
       endContact();
       service.destroy();
+    } finally {
+      await services.dispose();
+    }
+  });
+
+  it('renders procedural, custom, image, highlighter, pen and DOM items in worker handleThumbWorkerRequest', async () => {
+    const origOffscreen = globalThis.OffscreenCanvas;
+    class FakeOffscreenCanvas {
+      width: number;
+      height: number;
+      private rec = createRecordingContext();
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        return this.rec;
+      }
+      convertToBlob(opts?: { type?: string }) {
+        return Promise.resolve(
+          new Blob([new Uint8Array([1, 2, 3])], { type: opts?.type ?? 'image/png' }),
+        );
+      }
+    }
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = FakeOffscreenCanvas;
+    try {
+      const closed: number[] = [];
+      const fakeBitmap = {
+        width: 100,
+        height: 100,
+        close: () => {
+          closed.push(1);
+        },
+      } as unknown as ImageBitmap;
+
+      const hlStroke = encodeStroke({
+        algorithmVersion: 1,
+        tool: TOOL.highlighter,
+        style: { color: '#fce87aff', width: 12, stabiliser: 0, dashed: false, nibAngle: 'auto' },
+        samples: {
+          x: new Float64Array([20, 120]),
+          y: new Float64Array([30, 30]),
+          t: new Float64Array([0, 16]),
+        },
+        createdAt: { ms: 1000, counter: 0 },
+        pressureMode: 'none',
+      });
+
+      const res = await handleThumbWorkerRequest({
+        page: { size: DEFAULT_PAGE_SIZE, paper: 'white', template: { kind: 'lined' } },
+        thumbWidthPx: 280,
+        strokes: [makeStrokeBytes(80), hlStroke],
+        imageItems: [
+          {
+            frame: { x: 10, y: 10, w: 80, h: 60, rot: 0.2 },
+            crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 },
+            bitmap: fakeBitmap,
+          },
+        ],
+        domItems: [{ frame: { x: 20, y: 100, w: 120, h: 40, rot: 0.1 }, color: '#7151B8' }],
+      });
+      expect(res.widthPx).toBe(280);
+      expect(res.heightPx).toBeGreaterThan(280);
+      expect(res.blob.size).toBe(3);
+      expect(closed).toHaveLength(1);
+
+      const customBitmap = {
+        width: 200,
+        height: 300,
+        close: () => {
+          closed.push(2);
+        },
+      } as unknown as ImageBitmap;
+      const customRes = await handleThumbWorkerRequest({
+        page: {
+          size: DEFAULT_PAGE_SIZE,
+          paper: 'dark',
+          template: {
+            kind: 'custom',
+            customId: 'c1',
+            name: 'C',
+            blob: 'a'.repeat(64),
+            mime: 'image/png',
+            bytes: 10,
+            sourceKind: 'image',
+            naturalSize: { w: 200, h: 300 },
+          },
+        },
+        customTemplateBitmap: customBitmap,
+        strokes: [],
+        imageItems: [],
+        domItems: [],
+      });
+      expect(customRes.widthPx).toBe(280);
+      expect(closed).toHaveLength(2);
+    } finally {
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
+    }
+  });
+
+  it('revalidates via fake worker and covers requestNotebookCover + subscribeNotebookCover', async () => {
+    const { services, frames } = await createTestServices();
+    try {
+      const nbId = services.ids.newId();
+      const nbDocId = `nb:${nbId}` as const;
+      const nbDoc = await services.docStore.open(nbDocId);
+      const { notebookOf } = await import('@/model');
+      const nb = notebookOf(nbDoc, services.model);
+      nb.ensureMeta({ notebookId: nbId }, 'local');
+      nb.pages.create({ order: 'a0' }, 'local');
+
+      const fakeWorker = {
+        onmessage: null as ((ev: MessageEvent<unknown>) => void) | null,
+        onerror: null as (() => void) | null,
+        postMessage(msg: { id: string }) {
+          queueMicrotask(() => {
+            fakeWorker.onmessage?.({
+              data: {
+                id: msg.id,
+                ok: true,
+                result: {
+                  blob: new Blob([new Uint8Array([7, 8, 9])], { type: 'image/png' }),
+                  widthPx: 280,
+                  heightPx: 396,
+                },
+              },
+            } as MessageEvent<unknown>);
+          });
+        },
+        terminate: vi.fn(),
+      } as unknown as Worker;
+
+      const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:worker-thumb');
+      const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+
+      try {
+        const service = createThumbnailService({
+          store: services.store,
+          docStore: services.docStore,
+          blobStore: services.blobStore,
+          model: services.model,
+          backgrounds: services.backgrounds,
+          scheduler: services.scheduler,
+          clock: services.clock,
+          ids: services.ids,
+          bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: true } },
+          createWorker: () => fakeWorker,
+        });
+
+        let coverEvents = 0;
+        const unsubCover = service.subscribeNotebookCover(nbId, () => {
+          coverEvents++;
+        });
+        service.requestNotebookCover(nbId);
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 60));
+        expect(coverEvents).toBeGreaterThanOrEqual(1);
+        expect(service.getNotebookCover(nbId)?.url).toBe('blob:worker-thumb');
+        unsubCover();
+        service.destroy();
+      } finally {
+        createSpy.mockRestore();
+        revokeSpy.mockRestore();
+      }
+      services.docStore.release(nbDocId);
     } finally {
       await services.dispose();
     }

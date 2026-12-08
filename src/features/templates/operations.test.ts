@@ -16,10 +16,14 @@ import { createTestServices } from '@/test/services';
 import {
   MAX_CUSTOM_TEMPLATE_BYTES,
   deleteCustomTemplate,
+  getPdfTemplateImporter,
   importImageTemplate,
+  registerPdfTemplateImporter,
+  subscribePdfTemplateImporter,
   toCustomTemplateSpec,
 } from './custom';
 import { createTemplatesExtensionFactory } from './extension';
+import { getActiveTemplatesRuntime, getActiveThumbnailService, install } from './index';
 import {
   applyPaperAndTemplate,
   setBookmarkLabel,
@@ -568,6 +572,82 @@ describe('[PAGE-2][HIST-1] 12 actions, positional insert, duplicate, reorder & s
       h.history.undo();
       expect(h.nb.pages.list().map((p) => p.id)).toEqual([h.p1.id, h.p2.id]);
       expect(p2Acc.stroke('keep-me')).not.toBeNull();
+
+      // Insert before, reorder to end, goTo by pageNumber, navigatorToggle with tab/gridManager, apply default scope
+      await h.actions.invoke(
+        'page.insertBefore',
+        { screen: 'editor', source: 'menu' },
+        { pageId: h.p1.id },
+      );
+      expect(h.nb.pages.list()).toHaveLength(3);
+      await h.actions.invoke(
+        'page.reorder',
+        { screen: 'editor', source: 'gesture' },
+        { pageId: h.p1.id, beforePageId: null },
+      );
+      await h.actions.invoke(
+        'page.goTo',
+        { screen: 'editor', source: 'menu' },
+        { pageNumber: 2, recordReturn: true },
+      );
+      await h.actions.invoke(
+        'page.navigatorToggle',
+        { screen: 'editor', source: 'menu' },
+        { tab: 'bookmarks', gridManager: true },
+      );
+      expect(templatesStateOf(h.engine)?.getSnapshot().gridOpen).toBe(true);
+      expect(templatesStateOf(h.engine)?.getSnapshot().tab).toBe('bookmarks');
+
+      applyPaperAndTemplate(h.ctx, {
+        scope: 'default',
+        paper: 'lavenderMist',
+        template: { kind: 'dot', spacing: 'narrow' },
+        size: { w: 612, h: 792 },
+      });
+      expect(h.services.prefs.accessor.get('defaults')).toBeTruthy();
+
+      // PDF template importer seam registration & unsubscribe
+      let pdfEvents = 0;
+      const unsubSub = subscribePdfTemplateImporter(() => {
+        pdfEvents++;
+      });
+      const unsubImp = registerPdfTemplateImporter(() =>
+        Promise.resolve({ ok: false as const, errorKey: 'state.importError' }),
+      );
+      expect(getPdfTemplateImporter()).not.toBeNull();
+      expect(pdfEvents).toBe(1);
+      unsubImp();
+      expect(getPdfTemplateImporter()).toBeNull();
+      unsubSub();
+
+      // Verify install(deps) wires backgrounds, extensions, blobPins, thumbnails and library seams
+      const libReg = vi.fn(() => () => undefined);
+      const thumbReg = vi.fn(() => () => undefined);
+      const unsubInstall = install({
+        backgrounds: h.services.backgrounds,
+        extensions: h.services.extensions,
+        blobPins: h.services.blobPins,
+        store: h.services.store,
+        docStore: h.services.docStore,
+        blobStore: h.services.blobStore,
+        model: h.services.model,
+        prefs: h.services.prefs.accessor,
+        device: h.services.device,
+        scheduler: h.services.scheduler,
+        clock: h.services.clock,
+        ids: h.services.ids,
+        bridge: h.services.bridge,
+        createWorker: () => ({ terminate: () => undefined }) as unknown as Worker,
+        registerLibraryTemplates: libReg,
+        registerThumbnailProvider: thumbReg,
+      });
+      expect(libReg).toHaveBeenCalledTimes(1);
+      expect(thumbReg).toHaveBeenCalledTimes(1);
+      expect(getActiveThumbnailService()).not.toBeNull();
+      expect(getActiveTemplatesRuntime().device).toBe(h.services.device);
+      unsubInstall();
+      expect(getActiveThumbnailService()).toBeNull();
+
       h.services.docStore.release(p2DocId);
     } finally {
       await h.cleanup();
