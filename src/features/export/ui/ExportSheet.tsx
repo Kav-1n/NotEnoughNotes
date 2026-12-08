@@ -484,7 +484,11 @@ export function ExportSheet({
                 value={phase.total > 0 ? Math.round((phase.done / phase.total) * 100) : 0}
               />
             ) : (
-              <ProgressIndicator showLabel label={t('export.preparingNen')} />
+              // The spinner has no visible label of its own, so the sheet shows one beside it.
+              <div className={styles.progressRow}>
+                <ProgressIndicator label={t('export.preparingNen')} />
+                <span className={styles.progressText}>{t('export.preparingNen')}</span>
+              </div>
             )}
           </div>
         ) : null}
