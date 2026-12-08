@@ -360,3 +360,216 @@ its run.
   `crop-pens-webkit-1x.png`, `crop-tools-webkit-{1x,2x}.png`, `crop-focus-webkit-1x.png`,
   `sheet-dark-2x-{top,mid,bottom}.png`, per-group real-size and zoom PNGs, and `metrics.json`. They were made by
   `zoom.mjs` and `crop.mjs`.
+
+## Re-check (2026-12-08)
+
+VERDICT (eight glyphs): FIX NEEDED
+VERDICT (ballpoint proposal): PASS
+
+Reviewer claude-opus-5-5; author gemini-4-neon. Head `e039a27`: code commit `bbc161d`, then a notes-only commit. I
+read the change as `git diff 4a29b29...e039a27` and checked it against the rulings in `docs/task-specs/reviews/G1-fix.md`
+(integration branch) and the "Fix round" section of `docs/notes/G1.md`.
+
+Seven of the eight glyphs and the ballpoint now pass. One defect blocks the final sheet: `pencil-only` still shows no
+finger at 16–20 px (major 1). Either a third redraw or a coordinator ruling to ship Lucide `pointer-off` in that slot
+clears it. Counts: 0 blocker, 1 major, 4 minor, 6 nit.
+
+### CI evidence and my runs
+- **CI ticket 100 on `bbc161d`.** Log: `~/.local/state/NotEnoughNotes/ci-logs/g1-glyphs-20261208-072026.log`.
+  - All 9 stages passed in 1096.47 s.
+  - Unit: 939/939 (node 780, jsdom 159; 95 files).
+  - E2E: 303 passed, 27 skipped, 0 failed.
+  - Audit: passed; it lists 4 moderate dev-only advisories.
+  - `e039a27` changes only `docs/` (`git diff --stat bbc161d e039a27 -- . ':(exclude)docs'` is empty), so the ticket
+    covers the head.
+- **Scope.** 20 files changed, all inside the allowed paths:
+  - the 8 masters, `proposed/ballpoint-pen.svg` and the 5 sheet files;
+  - `iconography.md`, `G1.md`, and `G1-review.md` (my `3b417a3`);
+  - `icon-sheet.ts`, `customGlyphs.test.tsx` and `customGlyphs.tsx`.
+
+  No change to `Icon.tsx`, the package file or the lockfile. The ballpoint is unwired: no file under `src/` refers to
+  it, only `scripts/icon-sheet.ts`. Integration has moved on to `03c5e8f`, but none of the G1 files changed there, so
+  no conflict is expected.
+- **Unit tests:** `npx vitest run src/ui/icons --maxWorkers=2` → 2 files, 7/7 passed.
+- **Typecheck:** `npm run typecheck` → all 4 projects passed.
+- **Sheet regeneration:** `node scripts/icon-sheet.ts --out .shots/G1r/recheck/sheet` → all 5 outputs are
+  byte-identical (`cmp`) to the committed sheet files.
+  - The header and the Before column name `4a29b29`.
+  - The PNGs are 960×2425 and 1920×4850, 272–660 KB each.
+  - No glyph shows a `new` badge.
+- **Real-size renders** (`.shots/G1r/recheck/zoom.mjs`): WebKit and Chromium; DPR 1 and 2; light and dark; 16, 20 and
+  24 px. Also crops of the committed light and dark sheets.
+- **Mutation probes** (`.shots/G1r/recheck/probes.mjs`). Each probe mutates `focus-mode` in the master and/or the
+  component, runs the glyph test, then restores both with `git checkout`. `git status` was clean afterwards.
+
+| Probe | Mutation | Result |
+|---|---|---|
+| P1 | master `x` 8→9 | FAIL, identity ✓ |
+| P2 | component `x` 8→9 | FAIL, identity ✓ |
+| P3 | `rx` 2→1 in both | FAIL, `rect rx violates Lucide rule` ✓ |
+| P4 | child `stroke-linecap="butt"`, `stroke-linejoin="miter"` | FAIL, `forbidden attr "stroke-linecap" on <rect>` ✓ |
+| P5 | `<g transform="translate(2 0)">` wrapper | FAIL, `forbidden element <g>` ✓ |
+| P6 | `<text>` in the component only | FAIL, identity plus `forbidden element <text>` ✓ |
+| P7 | sharp path corner `M3 7V3h4` | passes (optional; the author skipped it and listed the sharp vertices) |
+| P8 | child `stroke="#000"` | **passes** (hole, minor 4) |
+| P9 | `<line x1="0" y1="0" x2="1" y2="1">` | **passes** (hole, minor 4) |
+
+### Rulings
+All measurements are mine:
+- **Ink** is relative to Lucide `pencil` = 1.00 at stroke 2.
+- **Centroid** is (dx, dy) in units from (12, 12).
+- **Visible gap** = centre-to-centre distance − 1.75.
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 `pencil-only` | **Not met** | **Done:** slash gaps 3.89 / 3.89 / 3.90 → 2.14 / 2.14 / 2.15 visible (to stylus, finger, palm); `pointer-off` card on the sheet (`icon-sheet.ts:193-203`). **Not done:** the finger (`pencil-only.svg:3`, `M16.5 10a2 2 0 0 1 4 0v4`) is an arch with one leg and no nail arc, and the acceptance test fails (major 1); the stylus edges are not parallel (minor 1). Ink 1.07, centroid (0.49, −0.27). |
+| 2 erasers | Met | The × is gone. **Ink:** `stroke-eraser` 1.17, `partial-eraser` 1.03, Lucide `eraser` 1.20 (−2.5 % and −14.3 %, both inside 15 %). **`stroke-eraser`:** its corner (8.5, 18) rests on the wave just right of the crest (7.5, 18), with a closest centre distance of 0.07 (intentional contact), and the wave is unbroken (`stroke-eraser.svg:4`). **`partial-eraser`:** its face (x 9–15 at y 15.5) is centred on the gap x 8–16 (`partial-eraser.svg:2,4-5`), 4.0 → 2.25 visible. No extra marks. Both read without labels at 20 px. |
+| 3 `calligraphy-nib` | Met | **Cap:** byte-identical to `fountain-pen.svg:2` (`calligraphy-nib.svg:2`). **Nib:** mirror-symmetric about x + y = 24; r 3 shoulders; square-cut tip 3.39 long with r 1 corners (`:3`); slit on the axis, ending at the tip's midpoint (`:4`). Sharp vertices only at the two collar seams. Ink 1.07, centroid (−0.47, 0.47). It reads as a broad nib and no longer shares a silhouette with `highlighter`, `eraser` or `ruler`. |
+| 4 ballpoint | Met | **Clip** (`ballpoint-pen.svg:3`): starts 0.11 from the barrel edge, so it reads as attached; rises at right angles, then runs 2.83 units parallel to the barrel. Its free end is 3.81 from the barrel → 2.06 visible (`G1.md:120` says 2.49; minor 2). **Tip:** Lucide-`pen` cone; no plunger. Ink 0.96 (`pen` 0.95, `pencil` 1.00), centroid (0.02, −0.48). Current/Proposed row on the sheet (`icon-sheet.ts:220-248`). |
+| 5 2 px gaps | Met | `zoom-window` 4.0 / 4.0 → 2.25. `fountain-pen` hole to flank 4.17 → 2.42; nib widened to (7.2, 7.6) / (16.4, 16.8), still symmetric about x + y = 24. `study-tape` 5.69 → 3.94. `partial-eraser` 4.0 → 2.25. `G1.md:15`, `:17` and `:25` are corrected; other stale lines remain (minor 3). |
+| 6 `zoom-window` | Met | Arrowhead arms 3.54 (`zoom-window.svg:5`). Ink 1.27, a little above the ruled ~1.2 (nit 1). Centroid (−0.15, 0.03). |
+| 7 `study-tape` | Met | One 3-unit notch per end; one stripe 5.69 from both notch vertices (`study-tape.svg:2-3`). Ink 1.16, centroid (0, 0). |
+| 8 test | Met | `DOMParser` tree compare (`customGlyphs.test.tsx:112-120`, `:403`). Element and attribute deny-lists as ruled (`:47-60`, `:62-72`). P4–P6 fail for the right reason. P7 skipped, with a vertex list at `G1.md:122-129` (its `pencil-only` line is wrong; minor 2). Holes: P8 and P9 (minor 4). |
+| 9 `focus-mode` | Met | Geometry unchanged. The sheet shows the custom glyph on both controls beside Lucide `maximize` + `minimize`, with the pair marked "Recommended" (`icon-sheet.ts:161-191`). |
+| 10 script reuse | Met | Captions and `selectedIndex` (`icon-sheet.ts:471`, `:504`); `subLabel` (`:568`); `--out` and `--id` (`:343-345`); the `new` badge (`:421`); a merge-base error with no silent fallback (`:326-339`). Left over: the title and "After (G1)" are fixed text (nit 5). |
+| 11 script nits | Met | `resizeSvgMarkup` touches only the `<svg>` tag (`:366`). PNG size is checked (`:1125`) before writing (`:1128`). Geometry is whole-pixel. The base label is `4a29b29`. Panel height uses `Math.ceil` (`:1100`): 2425 px at 1x, 4850 px at 2x. |
+| 12 small geometry, docs | Met | `partial-eraser` is centred at x 12. `iconography.md:157` says the cap path is shared on purpose. |
+
+### New findings
+
+#### Major
+1. **`pencil-only` still shows no finger at 16 or 20 px, so ruling 1's acceptance test fails.**
+   `pencil-only.svg:3-5` = `customGlyphs.tsx:93-95`.
+   - **What is drawn:** the `-off` gaps remove the finger's left side entirely. Two loose pieces remain: a hook above
+     the slash (`M16.5 10a2 2 0 0 1 4 0v4`) and a curve below it (`M11.5 16.5 14 20a2.5 2.5 0 0 0 2 1h.5`).
+   - **What a student sees:** at 16, 20 and 24 px, at 1x and 2x, in light and dark, in WebKit and Chromium, the right
+     half reads as "?" plus "//" plus "(" — a pencil with speed lines. Nothing in it reads as a finger.
+   - **Comparison:** Lucide `pointer-off`, beside it on the sheet (`icon-sheet.ts:193-203`), reads as "touch off" at
+     every size. The custom glyph does not say "Pencil draws, finger does not". The stylus itself reads well.
+   - **The note:** "recognisable pointing fingertip" (`G1.md:96`) does not hold.
+   - **Evidence:** `.shots/G1r/recheck/crops/po-light-1x.png`, `po-light-2x.png`, `po-dark-2x.png`;
+     `zoom/pencilonly-*`; `sheetcrops/d1-c.png`.
+   - **Fix:** either of these.
+     - **(a) Recommended:** ship Lucide `pointer-off` (ISC, already installed) in the `pencil-only` slot.
+       - That is one `ICON_MAP` entry in `Icon.tsx`, which B3 owns, so it waits for B3.
+       - The label "Apple Pencil only" (`src/ui/strings/en.ts:148`) supplies the Pencil. The sheet's settings row
+         also carries the sub-label "Draw with Apple Pencil; scroll with finger" (`icon-sheet.ts:143`).
+       - Two custom attempts have failed at 16 px, and I doubt 24 units can hold a stylus plus a crossed finger that
+         both still read at that size.
+     - **(b)** A third redraw. Draw one complete fingertip — both sides, a rounded tip and a nail arc — sized like the
+       index finger of Lucide `pointer`. The slash crosses only its base, with the 2 px gaps. Judge it beside
+       `pointer-off` at 16 and 20 px before Kavin sees it.
+   - The other seven glyphs do not depend on this choice.
+
+#### Minor
+1. **The `pencil-only` stylus edges are still not parallel** (`pencil-only.svg:2`).
+   - **Edges:** the lower edge lies on x + y = 19.5, at 45°. The upper edge runs from (3.5, 11) to (10, 3.5): x + y goes
+     from 14.5 to 13.5, at 49.1°.
+   - **Result:** the stylus narrows from 4.24 to 3.54 toward the tip. That is the v1 taper, moved 0.5 left.
+   - **Tip:** (2.5, 14.5) sits midway between the shoulders but 0.35 off the cap axis (x + y = 16.5).
+   - **Fix, if the custom glyph stays:** `M10 3.5a2.12 2.12 0 0 1 3 3L6 13.5l-3.75.75.75-3.75Z`. This gives shoulders
+     (6, 13.5) and (3, 10.5), both edges at 45°, width 4.24 throughout, and the tip (2.25, 14.25) on the cap axis. The
+     slash gaps do not change.
+2. **The notes describe geometry that is not in the files.**
+
+   | Claim | Where | Actual |
+   |---|---|---|
+   | "parallel 45° stylus edges (`x+y=14` and `x+y=20`)" | `G1.md:96` | Edges at x + y = 19.5 and 13.5 → 14.5 |
+   | Shoulders "(3.5, 10.5), (6.5, 13.5)" | `G1.md:127` | (3.5, 11) and (6, 13.5) |
+   | "tangent fillets" | `G1.md:100` | Not tangent (nit 2) |
+   | Ballpoint clip gap "2.49 px" | `G1.md:120` | 2.06, because the barrel flares (nit 6) |
+   | "Parallel-edged 45° stylus" | `iconography.md:152` | Not parallel (minor 1) |
+
+   `iconography.md` is the design source of truth, so it must match the file. **Fix:** correct these lines, or redraw
+   to match them.
+3. **Stale v1 text in `G1.md` contradicts the rulings and the fix round.** None of these lines is marked superseded:
+   - `:12-14` describe the v1 glyphs:
+     - `calligraphy-nib`: "`5×sqrt(2)` flat tip";
+     - `study-tape`: "two crisp 6 px notches per end and two diagonal stripes";
+     - `zoom-window`: "`rx=2` on the 18×8 bottom box", plus the inner ruled line.
+   - `:37` says "Keep custom `focus-mode`", and `:81` asks custom versus `maximize`. Ruling 9 recommends the
+     `maximize` + `minimize` pair.
+   - `:38` says "Keep custom `pencil-only`".
+   - `:41` and `:79` give Graphite Pencil plain `pencil` and describe a "click-top" ballpoint. But the sheet note
+     (`icon-sheet.ts:222`) and `G1.md:99` keep `pencil-line` for Pencil, and the plunger is gone.
+   - `:45-51` give the v1 sheet sizes and the v1 refinement pass (the `stroke-eraser` ×).
+
+   Someone resuming from this note would wire the wrong pen mapping. **Fix:** mark these lines superseded, or rewrite
+   them to match the fix round.
+4. **The rule test misses hard-coded colours and any geometry outside `path`, `circle` and `rect`.**
+   - **Colours:** `FORBIDDEN_CHILD_ATTRS` (`customGlyphs.test.tsx:62-72`) does not include `stroke`. A child
+     `stroke="#000"` passes (P8), and that would break dark mode.
+   - **Geometry:** the geometry test (`:467-511`) checks only `path`, `circle` and `rect`. A `<line>` from (0, 0)
+     passes (P9), and so would `polyline`, `polygon` and `ellipse`.
+   - **Elements:** the deny-lists also miss `marker`, `symbol`, `pattern`, gradients, `script` and `a`.
+   - **Fix:** switch to allow-lists.
+     - Elements: {`path`, `circle`, `rect`}, which is what the masters use. A new element type must come with its own
+       geometry check.
+     - Child attributes: {`d`, `cx`, `cy`, `r`, `x`, `y`, `width`, `height`, `rx`, `ry`}.
+
+#### Nit
+1. **`zoom-window` ink is 1.27**, a little above the ruled ~1.1–1.2. It ties with `fountain-pen` as the heaviest
+   custom glyph; in its row, `shapes` is 1.20 and `lasso` 1.10. It is much lighter than v1 (1.63). No action unless
+   Kavin finds it heavy.
+2. **The `fountain-pen` r 3 fillets are about 6° and 4.6° off tangent** (`fountain-pen.svg:3`) since the nib was
+   widened. At each shoulder, the fillet's two ends lie 1.51 and 1.57 from the corner where the straight edges would
+   meet, so no circle can touch both edges at those points. It cannot be seen at icon size, but `G1.md:100` calls the
+   fillets tangent. **Fix (optional):** r ≈ 2.5 with equal tangent lengths, or correct the note.
+3. **The `partial-eraser` body is about 10 % smaller than `stroke-eraser`'s** (about 15.3 × 12.9 against 16.8 × 14.4
+   units), and the two sit side by side in the eraser-mode control. It is within the ruled 15 % ink band. **Fix
+   (optional):** match the two bodies, moving the split line down as far as the 2 px gap requires.
+4. **At 1x and 16 px, the two small counters beside the `calligraphy-nib` slit fill in at the tip.** The tip then
+   reads as a solid chisel edge, which is still correct. No action.
+5. **Some sheet text is fixed:** `scripts/icon-sheet.ts:69` (`SHEET_TITLE`, "G1 — …") and `:449` ("After (G1)"). A U2
+   or D4 run with `--id` will still say G1. **Fix:** derive both from `--id`.
+6. **The ballpoint barrel flares.** Its upper edge runs at 40.7° (`ballpoint-pen.svg:2`, the closing edge
+   (4.6, 15.6) → (17.5, 4.5)), so the barrel widens from 4.24 to 5.52 toward the tip and the cone axis sits 0.64 off
+   the cap axis. It reads as a grip at 24 px and is not visible at 20 px; Lucide `pen` has parallel edges. **Fix (when
+   wiring):** move the upper shoulder onto x + y = 22 so that both edges run at 45°.
+
+### Updated recommendations
+**(b) Pen family.** Adopt the Proposed mapping, wired after B3:
+- Ballpoint = `proposed/ballpoint-pen`;
+- Fineliner = Lucide `pen`;
+- Pencil = Lucide `pencil-line`.
+
+This replaces my first-review "do not adopt as drawn": the ballpoint is redrawn, and the real-size row I asked for
+is on the sheet.
+- **Why:** in the Proposed row, only the Pencil is drawn as a pencil (band line plus baseline). In the Current row,
+  the universal "edit" pencil stands for Ballpoint and differs from `pencil-line` only by the baseline.
+- **Caveat:** Ballpoint and Fineliner still differ only by the clip at 16–20 px. The pen picker's labels or tooltips
+  and the stroke preview must carry that difference. Fix nit 6 when wiring.
+
+**(c) Focus mode.** Unchanged: Lucide `maximize` on "Enter focus" and Lucide `minimize` on FocusPuck "Exit focus",
+wired after B3 (`ICON_MAP` plus the FocusPuck default).
+- **Why:** the real-size comparison on the sheet (`icon-sheet.ts:161-191`) confirms it. The pair reads as enter and
+  exit. The custom glyph puts the same "expand" picture on the exit control, and it is heavier (ink 1.09 against
+  0.69).
+- **Fallback:** if the coordinator wants one state-neutral glyph on both controls, the custom `focus-mode` is still
+  acceptable as drawn.
+
+### What a student sees at 20 px
+- **`fountain-pen`:** a capped pen pointing down-left, with a pointed nib, a round breather hole and a slit — a
+  fountain pen.
+- **`calligraphy-nib`:** the same capped collar on a wider nib that ends in a flat, square-cut edge with a slit and no
+  hole — a broad calligraphy nib, clearly different from the fountain pen beside it.
+- **`study-tape`:** a horizontal strip with a V-notch at each end and one diagonal stripe — a piece of tape. It is
+  busier at 16 px but still reads as a strip.
+- **`zoom-window`:** a small box at top left and a curved arrow that drops into a wide, short frame below — "small area
+  into a big writing box".
+- **`pencil-only`:** a clear stylus at top left, but on the right a hook, a slash and a loose curve that read as a
+  question mark and speed lines, not a crossed-out finger.
+- **`stroke-eraser`:** a tilted eraser with a band, sitting on a wave that runs unbroken beneath it from edge to edge
+  — "erase the whole stroke".
+- **`partial-eraser`:** a slightly smaller tilted eraser hovering over a straight line with a gap right under it —
+  "erase part of a stroke".
+- **`focus-mode`:** four rounded corner brackets around a small portrait page — "expand", the same picture whether the
+  control enters or exits.
+- **Ballpoint (proposal):** a Lucide-style pen with a conical tip and a small hooked clip near its back end — a
+  ballpoint, told apart from the fineliner only by that clip.
+
+### Evidence files (gitignored, this worktree)
+`.shots/G1r/recheck/` contains:
+- logs: `vitest-icons.log`, `typecheck.log`, `probes-summary.log`, `probe-*.log`, `zoom.log`, `sheet-run.log`;
+- scripts: `probes.mjs`, `zoom.mjs`, `crops.mjs`, `sheetcrops.mjs`;
+- folders: `zoom/` (renders and `metrics.json`), `crops/`, `sheetcrops/`, and `sheet/` (the regenerated sheet).
