@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { notebookProblemSource } from '@/app/library/problems';
 import { createFakeBridge, type FakeBridge } from '@/platform/testing';
 import type { LocalStore } from '@/storage';
 import type { AuthAccount } from '@/sync';
@@ -243,17 +244,33 @@ describe('composeSync with a client id', () => {
 
     expect(syncViewStore.getState().controls).not.toBeNull();
     expect(syncViewStore.getState().auth.status).toBe('signedOut');
+    // B9's feed, through the library chunk's own exports (`import('@/app/library')`).
+    expect(notebookProblemSource.get()).not.toBeNull();
 
     await drainPromise(composition.dispose(), h.drainOptions);
     expect(syncViewStore.getState().controls).toBeNull();
+    expect(notebookProblemSource.get()).toBeNull();
+  });
+
+  it('installs the sync UI without B9 feeds when the library chunk fails to load', async () => {
+    const h = await setup();
+    const composition = await compose(h, {
+      librarySeams: () => Promise.reject(new Error('library chunk failed')),
+    });
+
+    expect(syncViewStore.getState().controls).not.toBeNull();
+    expect(notebookProblemSource.get()).toBeNull();
+    expect(codes(composition)).toContain('app.libraryUnavailable');
   });
 
   it('installs no sync UI for engine-only callers (installUi: false)', async () => {
     const h = await setup();
-    const composition = await compose(h, { installUi: false });
+    const librarySeams = vi.fn(() => Promise.reject(new Error('not loaded')));
+    const composition = await compose(h, { installUi: false, librarySeams });
 
     expect(composition.sync).not.toBeNull();
     expect(syncViewStore.getState().controls).toBeNull();
+    expect(librarySeams).not.toHaveBeenCalled();
   });
 
   it('disposes once: stops the engine, closes the channel and clears the services fields', async () => {

@@ -936,3 +936,187 @@ RE-CHECK 2 VERDICT: FIX NEEDED
 - **Clean-up:** under the disk rule, I deleted none of my scratch outputs. Under `/home/kav1nraavii/.gemini/antigravity-cli/brain/f85dfcb7-1b11-485a-bf38-89de27da1116/scratch/`:
   - `head-16c9787` and `base-3a7b639` are registered git worktrees with hard-linked `node_modules` plus `dist` and `dist-e2e`. Remove them with `git worktree remove`.
   - `dist-e2e-probe-centre` is T3's build.
+
+## Re-check 3 (2026-12-08)
+
+RE-CHECK 3 VERDICT: FIX NEEDED
+
+- **Commits re-checked:** `1bb9298` (code and tests) and `336e6d1` (the note's "Fix round 3" section) on `Kav-1n/b3-tools`, against the rulings in `docs/task-specs/reviews/B3-fix3.md` (integration `79c00f6`).
+  - The fix diff `be5be6d..1bb9298` has 8 files, +239/−6. All of them are inside B3's allowed paths ([B3.md:35-55](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/docs/task-specs/B3.md#L35-L55)), except the line that ruling 1 names: [EditorScreen.integration.test.tsx:98](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/EditorScreen.integration.test.tsx#L98). That line is the only change in the file.
+  - Integration has no "Merge Kav1n/train-1" commit yet, so no integration merge was due (ruling 4: "after the integration merge if you make one").
+- **Reviewer:** Antigravity claude-opus-5-5; the fixer was gemini-4-neon. Date: 2026-12-08.
+- **Method:**
+  - I read the rulings, the fix diff and the note's "Fix round 3" section ([B3.md:196-237](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/docs/notes/B3.md#L196-L237)). Every line reference below is at `1bb9298`, or at `336e6d1` for the note.
+  - Light checks ran on the clean head in b3-tools (see below).
+  - 8 mutation runs, plus one check of the fix that I suggest for finding 1, all in b3-tools.
+    - Each edit was applied on its own and run against the named tests. Each was then restored with `git restore`.
+    - The TOOL-3 probe needed an e2e rebuild. I rebuilt `dist-e2e` from the clean head before the E2E runs.
+  - No full CI and no CI ticket (B3-fix3, "Done means").
+- **Counts:** blocker 0, major 0, minor 1, nit 4. **None of them blocks the merge.**
+
+**Summary:**
+- **Rulings 1 to 7 and 9 are met, and so is ruling 8's anchor check.**
+  - The tests for rulings 1, 2 and 3 fail on the faults they guard against:
+    - R1-guard: the guard is deleted;
+    - R2-M1f: re-check 2's M1f;
+    - R3-centre: the radial opens at the viewport centre (Received 462).
+  - The anchor check fails when a corner drag resizes about the centre (R8-anchor).
+- **Finding 1 (minor): ruling 8's cap tests pass when the snap rule ignores the cap.**
+  - Both cap tests still pass with `canSnap: () => true` in the pen or the highlighter. That is re-check 2's n18 mutation, the one ruling 8 was written for.
+  - One sample over the cap, `commit()` drops the shape on its own, because the raw stroke splits into two pieces. So the test's "does not snap" half holds whatever `canSnap` returns.
+  - A four-line test change fixes it. F1 and F2 show it kills both mutations.
+- **Bundle:** −4 B gz of initial JS against `16c9787`, within the +0.2 KB limit.
+- All light checks and the three E2E runs pass.
+
+### Light checks (clean head)
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` (4 projects) | Pass |
+| `check-changed.sh -T -V`: Prettier and ESLint on the 56 files changed since `3a7b639` (tsc and Vitest ran on their own) | Pass |
+| Vitest on `src/engine/tools`, `src/engine/overlay`, `src/app/editor` and `src/app/services/device`, `--maxWorkers=2` | 12 files and 110 tests passed (103 at `16c9787`) |
+| `npm run build` and `check-bundle` | Initial JS 193.1 KB, editor chunk 87.9 KB, precache 5.20 MB: all pass |
+
+### E2E (single spec, `dist-e2e` built from `336e6d1`)
+
+| Spec | Project | Result |
+|---|---|---|
+| `b3-toolbar` | chromium-landscape | 7 passed |
+| `b3-tools` | chromium-landscape | 5 passed |
+| `b3-toolbar` | webkit-portrait | 7 passed |
+
+### Bundle (`npm run build`, `check-bundle`)
+
+| Metric | `16c9787` | `1bb9298` | Change |
+|---|---|---|---|
+| Initial JS (library entry), gz | 197,736 B (193.1 KB) | 197,732 B (193.1 KB) | −4 B |
+| Editor chunk per `check-bundle`, gz | 89,982 B (87.9 KB) | 90,005 B (87.9 KB) | +23 B (budget 250 KB) |
+| Precache, raw (225 files) | 5,447,637 B | 5,447,729 B | +92 B (budget 12 MB) |
+
+- **The initial set at `1bb9298`:** `index` 176,453 B, `library` 17,819 B, `history` 2,082 B, `rolldown-runtime` 448 B and `trash` 930 B.
+- **Against `3a7b639`,** the initial JS is still +990 B (+0.97 KB), within ruling 4's 2 KB limit.
+
+### Probes (temporary edits, each restored)
+
+"Killed" names the failing test. "Survived" means every test in the run still passed.
+
+| # | Ruling | Mutation | Run | Result |
+|---|---|---|---|---|
+| R1-guard | 1 | Delete the early return at [toolbarItems.ts:104-106](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/toolbarItems.ts#L104-L106) | `src/app/editor` | **Killed** at `chromeBinding.test.tsx:110`: "expected [ 'back', 'more', 'pen', …(8) ] to deeply equal [ 'back', 'more' ]". 1 failed, 32 passed |
+| R1-screen | 1 (extra) | Make [EditorScreen.tsx:183](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/EditorScreen.tsx#L183) always pass `mounted: true` | `src/app/editor` | **Survived:** 33 of 33 passed (nit 2) |
+| R2-M1f | 2 | Make the real pen's `overlayActive` return `true` (`pen.ts:299`) | `tools.test.ts -t "ruling 2: real"` | **Killed:** the ballpoint row fails at `tools.test.ts:1822`, "expected 1 to be +0" (a width write on activation). The other three rows pass, as they should |
+| R3-centre | 3 | Make `handleOpenFocusMenu` send the viewport centre ([EditorScreen.tsx:278](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/EditorScreen.tsx#L278)), then run `npm run build:e2e` | `b3-toolbar.spec.ts -g "TOOL-3"`, chromium-landscape | **Killed** at `b3-toolbar.spec.ts:395`: "Expected: <= 1, Received: 462" |
+| R8-anchor | 8 | Make the corner branch of `adjustBoxInLocalFrame` (`drawHold.ts`) resize about the centre | `tools.test.ts -t "R1e & R1f"` | **Killed** at `tools.test.ts:1534`: "expected 10 to be less than or equal to 0.5" |
+| R8-cap-pen | 8 | Make the pen's `canSnap` return `true` ([pen.ts:227](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/pen.ts#L227)) | `tools.test.ts -t "ruling 8: "` | **Survived:** 2 passed (finding 1) |
+| R8-cap-hl | 8 | Make the highlighter's `canSnap` return `true` ([highlighter.ts:140](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/highlighter.ts#L140)) | As above | **Survived:** 2 passed (finding 1) |
+| R8-cap-lt | 8 (extra) | Use `<` instead of `<=` in the pen's rule | As above | **Killed** at `tools.test.ts:1889`: "expected undefined to be 1" |
+| F0 to F2 | 8 (fix check) | Apply finding 1's suggested test change: on clean code (F0), with R8-cap-pen (F1) and with R8-cap-hl (F2) | As above | **F0:** 2 passed. **F1 and F2: killed.** The mutated tool's row fails at the new line (`:1894` in the patched file): "haptics at MAX_SAMPLES + 1: expected [ 'alignment' ] to deeply equal []". The patched file passes Prettier, ESLint and `npm run typecheck` |
+
+**Tally:**
+- 5 of the 8 mutations are killed.
+- R8-cap-pen and R8-cap-hl are finding 1.
+- R1-screen is nit 2.
+
+### Rulings 1–9
+
+| # | Evidence at `1bb9298` | Tests, mutations, probes | Verdict |
+|---|---|---|---|
+| 1 | The early return is back at [toolbarItems.ts:104-106](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/toolbarItems.ts#L104-L106), with `mounted = true` as the default (`:93`). `EditorScreen.tsx:183` passes `status?.mounted === true`. The named line, `EditorScreen.integration.test.tsx:98`, matches the ruling word for word | [chromeBinding.test.tsx:92-120](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/tools/chromeBinding.test.tsx#L92-L120): with `mounted: false`, `toolbarItems` gives only `back` and `more`; with `mounted: true`, it gives the pen, highlighter, eraser, shapes and undo slots. Note line 224. R1-guard red; R1-screen green | **Met** (nit 2) |
+| 2 | A table over the real ballpoint, highlighter, eraser and shape at [tools.test.ts:1752-1852](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/tools.test.ts#L1752-L1852). For each tool: no width write on activation (`:1822`); `onHover(p)` sizes the canvas (200×100 at dpr 2); `onHover(null)` clears it once; the canvas is still sized at `OVERLAY_RELEASE_IDLE_MS − 1` (`:1841`) and released at the threshold | Note line 225. R2-M1f red | **Met** |
+| 3 | [b3-toolbar.spec.ts:394-396](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/e2e/b3-toolbar.spec.ts#L394-L396) | Note line 226. R3-centre red | **Met** |
+| 4 | Note lines 217-220: +0.97 KB at `16c9787` against `3a7b639`, and 193.1 KB and 87.9 KB at `1bb9298` | Bundle table | **Met** |
+| 5 | Note lines 213-214. `tools.state` is parsed field by field with defaults. A breaking change takes a new key, such as `tools.state.v2`, and migrates from the old one | — | **Met** |
+| 6 | The top band at [b3-toolbar.spec.ts:127-128](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/e2e/b3-toolbar.spec.ts#L127-L128); `'Top'` is in the dock loop at `:106`. Both layout loops wait two animation frames after `setViewportSize` (`:481-494` and `:514-526`) | E2E table | **Met** (nit 5) |
+| 7 | `DEFAULT_TOOLS_STATE.shapeAngleLock` is used at [pen.ts:204-205](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/pen.ts#L204-L205), [shape.ts:98](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/shape.ts#L98) and `ToolOptionsPopover.tsx:115`. The field stays optional ([types.ts:285](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/types.ts#L285)). The ruling allows that, because `src/engine/core/defaults.ts:53` builds a snapshot without the field, and that file is outside B3 | Typecheck; tools tests | **Met for `shapeAngleLock`** (nit 4) |
+| 8 | The anchor check is at [tools.test.ts:1529-1535](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/tools.test.ts#L1529-L1535). The cap table is at [tools.test.ts:1854-1892](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/tools.test.ts#L1854-L1892) | R8-anchor and R8-cap-lt red. R8-cap-pen and R8-cap-hl green | **Anchor check met. Cap tests not met** (finding 1, nit 3) |
+| 9 | Note line 210 | — | **Met** (no action) |
+
+### Findings
+
+#### 1. [minor] Ruling 8's cap tests pass when the snap rule ignores the cap
+- **Where:**
+  - **The tests:** [tools.test.ts:1854-1892](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/tools.test.ts#L1854-L1892), "ruling 8: %s snaps at MAX_SAMPLES and does not snap at MAX_SAMPLES + 1".
+  - **The rule:** `canSnap: () => builder.sampleCount <= MAX_SAMPLES` at [pen.ts:227](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/pen.ts#L227) and [highlighter.ts:140](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/highlighter.ts#L140). `drawHold` reads it when the hold timer fires ([drawHold.ts:443](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/drawHold.ts#L443)).
+- **What is wrong:**
+  - **What was asked:** ruling 8 asks for tests of "the pens' own snap rule", and "Done means" asks that they fail on the named mutation. That mutation is re-check 2's n18, the pen's rule always true (re-check 2's mutation table and nit 8).
+  - **What happens:** both tests still pass with `canSnap: () => true` in the pen (R8-cap-pen) or in the highlighter (R8-cap-hl).
+  - **Why:**
+    - The test reads only the stored stroke after pointer up (`rig.storedStrokes()[0]?.shape?.kind`, `:1883`).
+    - One sample over the cap, the raw stroke splits into two pieces. `commit()` then stores the raw pieces and drops the shape, whether or not the hold snapped ([pen.ts:133-142](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/pen.ts#L133-L142), [highlighter.ts:84-93](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/highlighter.ts#L84-L93)).
+    - So the "does not snap" half holds whatever `canSnap` returns.
+  - **The note's evidence** (note line 227) is the `<` mutant, which the at-cap half catches (R8-cap-lt). Nothing shows the over-cap half failing.
+  - **What `canSnap` guards:** without the cap, a stroke over 20,000 samples snaps during the hold, then goes back to raw ink on lift. Nothing is lost. During the hold:
+    - the wet layer morphs into the shape;
+    - the `alignment` haptic fires (F1 and F2 show it);
+    - `holdShape` is emitted ([pen.ts:236-243](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/pen.ts#L236-L243), [highlighter.ts:149-156](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/highlighter.ts#L149-L156)).
+- **Merge:** this does not block. The gap is in a test only, the code is right, and strokes that long are rare.
+- **Fix:** record the haptics once the hold delay has passed, before pointer up. F0 to F2 checked this change:
+
+  ```ts
+  // In the ruling 8 test, before runWithCount:
+  let hapticsAtHold: string[] = [];
+  // In runWithCount, right after rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50):
+  hapticsAtHold = [...rig.haptics];
+  // After the MAX_SAMPLES expect, then after the MAX_SAMPLES + 1 expect:
+  expect(hapticsAtHold, 'haptics at MAX_SAMPLES').toEqual(['alignment']);
+  expect(hapticsAtHold, 'haptics at MAX_SAMPLES + 1').toEqual([]);
+  ```
+
+  Then show R8-cap-pen and R8-cap-hl failing in the note.
+
+#### 2. [nit] Ruling 1's unit test calls `toolbarItems` directly, so the screen's wiring is untested
+- **Where:** [chromeBinding.test.tsx:92-120](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/tools/chromeBinding.test.tsx#L92-L120) registers five actions and calls `toolbarItems(actions, { mounted })`. The screen passes `mounted: status?.mounted === true` at [EditorScreen.tsx:183](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/EditorScreen.tsx#L183).
+- **What is wrong:**
+  - If that line always passes `true` (R1-screen), all 33 tests in `src/app/editor` still pass, and re-check 2's pop-in is back.
+  - The Stage B line (`EditorScreen.integration.test.tsx:98`) only waits for the Pen button, which would then be there at once.
+  - The ruling's "all of them in one render" is checked as one function call.
+- **Fix (optional):** the same file already renders `EditorScreen` with `mountEngine` mocked, and captures `EditorChrome`'s props ([chromeBinding.test.tsx:14-37](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/editor/tools/chromeBinding.test.tsx#L14-L37)).
+  - Let the mocked status snapshot start with `mounted: false` and flip it through `subscribe`.
+  - Expect only `back` and `more` in the captured `items` first, then the full set in the first render after the flip.
+
+#### 3. [nit] The note shows no failure for ruling 8's anchor check or its over-cap half
+- Note line 227 shows only the `<` mutant, which fails the at-cap half.
+- "Done means" asks the note to show how ruling 8's tests fail. Add:
+  - R8-anchor (red at `tools.test.ts:1534`);
+  - after finding 1's fix, R8-cap-pen and R8-cap-hl.
+
+#### 4. [nit] Ruling 7, read word for word: four literal `true`s remain in `pen.ts` and `shape.ts`
+- Ruling 7 ends: "Either way, no literal `true` in `pen.ts` or `shape.ts`."
+  - The `shapeAngleLock` fallbacks are gone.
+  - `ctx.settings.hoverPreview?.() ?? true` remains at [pen.ts:299](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/pen.ts#L299) and `:302`, and at [shape.ts:175](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/tools/shape.ts#L175) and `:178`. It was already there at `16c9787`.
+  - The same `hoverPreview` fallback is at `eraser.ts:144` and `:147`, and at `highlighter.ts:219` and `:222`.
+  - `highlighterStraight ?? true` is at `highlighter.ts:129` and `ToolOptionsPopover.tsx:114`.
+- The device default is `hoverPreview: booleanSpec(true)` ([keys.ts:137](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/app/services/device/keys.ts#L137)). The settings channel's `hoverPreview?()` is optional ([types.ts:338](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/src/engine/types.ts#L338)).
+- The coordinator should say whether ruling 7 covers these. If it does, either make `hoverPreview()` required on the channel, or add one named engine default for both flags.
+
+#### 5. [nit] Two small details (optional)
+- The two-frame wait is written out twice ([b3-toolbar.spec.ts:481-494](file:///home/kav1nraavii/orca/workspaces/NotEnoughNotes/b3-tools/e2e/b3-toolbar.spec.ts#L481-L494) and `:514-526`). One helper would do.
+- The restored guard lost its comment, which read "No stub tool buttons before the engine reports mounted (no pop-in; B1b Stage A ruling)". With the comment back, a later refactor is less likely to delete the guard again, as `383d7d2` did.
+
+### Verified correct
+
+- **Scope:** every changed file is inside B3's allowed paths, and the named exception is the ruled line and nothing else.
+- **Rulings:** 1 to 6, 7 (for `shapeAngleLock`), 8 (the anchor check) and 9, as in the table.
+- **The tests for rulings 1, 2 and 3 fail on the named faults,** as the note says (note lines 224-226).
+  - The centre build fails ruling 3's test in my probe too.
+  - My probe moved the point in `handleOpenFocusMenu`; the note used a `ToolsOverlay.tsx` mutant.
+- **No integration merge was due:** integration `79c00f6` has no train-1 merge.
+- **The tree is clean** after every probe, and `dist-e2e` is built from the clean head.
+
+### Unverified
+
+- Real iPad and Apple Pencil behaviour: the radial's position on a device, and the snap preview for very long strokes.
+- Machine load during the runs: a load average of 34 to 45.
+
+### For the coordinator
+
+- **No finding blocks the merge.** If the head goes into merge train 2 as it is, finding 1 can follow as a test-only change.
+- **Finding 1's fix is the four-line test change above.**
+  - F0 to F2 show it passes on the head and fails on both mutations.
+  - The patched file passes Prettier, ESLint and the typecheck.
+  - Nits 2, 3 and 5 can go with it.
+- **Nit 4:** say whether ruling 7 covers the `hoverPreview` and `highlighterStraight` fallbacks.
+- **Clean-up:** I deleted none of my scratch outputs. Under `/home/kav1nraavii/.gemini/antigravity-cli/brain/f85dfcb7-1b11-485a-bf38-89de27da1116/scratch/`:
+  - `head-16c9787` and `base-3a7b639` are registered git worktrees, with hard-linked `node_modules` plus `dist` and `dist-e2e`. Remove them with `git worktree remove`.
+  - `dist-e2e-probe-centre` is re-check 2's T3 build.
+  - This round's scripts and logs are the `rc3-*` files.

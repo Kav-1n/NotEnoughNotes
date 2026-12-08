@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Clock } from '@/lib/clock';
 import { openLocalStore, type LocalStore } from '@/storage';
 import { createFakeClock } from '@/test/data/fakeClock';
@@ -13,7 +13,9 @@ import {
   loadAuthRedirectRecord,
   type AuthRedirectResult,
 } from './redirect';
+import type * as RedirectModule from './redirect';
 import {
+  IDLE_FOR_MS,
   RENEW_BEFORE_EXPIRY_MS,
   SILENT_RENEWAL_BUDGET_MS,
   createActivityTracker,
@@ -33,6 +35,33 @@ const NOW = 1_800_000_000_000;
 const TOKEN = 'ya29.secret-token';
 const ACCOUNT = { sub: 'sub-1', email: 'a@example.com' };
 
+/** Lets a test hold `storePendingRedirect()` open after its write, or fail the withdraw (B11w-fix ruling 2). */
+const redirectHold = vi.hoisted(() => ({
+  next: null as { gate: Promise<void>; reached: () => void } | null,
+  failWithdraw: false,
+}));
+
+vi.mock('./redirect', async (importOriginal) => {
+  const actual = await importOriginal<typeof RedirectModule>();
+  return {
+    ...actual,
+    storePendingRedirect: async (...args: Parameters<typeof actual.storePendingRedirect>) => {
+      const previous = await actual.storePendingRedirect(...args);
+      const hold = redirectHold.next;
+      redirectHold.next = null;
+      if (hold !== null) {
+        hold.reached();
+        await hold.gate;
+      }
+      return previous;
+    },
+    withdrawPendingRedirect: (...args: Parameters<typeof actual.withdrawPendingRedirect>) =>
+      redirectHold.failWithdraw
+        ? Promise.reject(new Error('disk'))
+        : actual.withdrawPendingRedirect(...args),
+  };
+});
+
 type Responder = (request: Request) => Promise<Response> | Response;
 
 interface Setup {
@@ -41,7 +70,7 @@ interface Setup {
   readonly assigned: string[];
   readonly requests: Request[];
   readonly diagnostics: string[];
-  readonly flush: ReturnType<typeof vi.fn>;
+  readonly flush: Mock<() => Promise<void>>;
   readonly beforeLeave: ReturnType<typeof vi.fn>;
   setNow(value: number): void;
   setOnline(value: boolean): void;
@@ -53,6 +82,8 @@ const auths: WebTokenAuth[] = [];
 afterEach(() => {
   for (const auth of auths.splice(0)) auth.dispose();
   for (const store of stores.splice(0)) store.close();
+  redirectHold.next = null;
+  redirectHold.failWithdraw = false;
 });
 
 async function openStore(): Promise<LocalStore> {
@@ -291,6 +322,51 @@ describe('createWebTokenAuth: verify()', () => {
     await expect(auth.confirmAccount()).resolves.toBe(false);
   });
 
+  it('persists verified only once the binding names the confirmed account (B11w-fix ruling 3)', async () => {
+    const other = { sub: 'sub-2', email: 'b@example.com' };
+    const s = await setup({ auth: {}, binding: other });
+    await expect(s.auth.verify()).resolves.toBe('mismatch');
+    // The S7 prompt is still open: nothing is confirmed, so nothing is stored.
+    await expect(s.auth.persistVerified()).resolves.toBe(false);
+    await expect(s.auth.confirmAccount()).resolves.toBe(true);
+    // Before the rebind the binding still names the old account: a crash or a reload here shows S7 again.
+    await expect(s.auth.persistVerified()).resolves.toBe(false);
+    expect(await get(s.store, AUTH_META_KEY)).toMatchObject({ verified: false });
+    const crashed = await setup({ store: s.store });
+    await expect(crashed.auth.verify()).resolves.toBe('mismatch');
+    crashed.auth.dispose();
+
+    // `resolve('adoptAccount')` rebinds the install to the confirmed account; now the merge is kept.
+    await put(s.store, 'sync.binding', ACCOUNT);
+    await expect(s.auth.persistVerified()).resolves.toBe(true);
+    expect(await get(s.store, AUTH_META_KEY)).toMatchObject({ accessToken: TOKEN, verified: true });
+    const reloaded = await setup({ store: s.store, online: false });
+    expect(reloaded.auth.state()).toEqual({ status: 'verified', account: ACCOUNT });
+    expect(reloaded.auth.problem()).toBeNull();
+    await expect(reloaded.auth.verify()).resolves.toBe('offline');
+    await expect(reloaded.auth.getAccessToken()).resolves.toBe(TOKEN);
+  });
+
+  it('persists nothing once disposed, and never rejects when the store fails', async () => {
+    const other = { sub: 'sub-2', email: 'b@example.com' };
+    const confirmedAndRebound = async (): Promise<Setup> => {
+      const s = await setup({ auth: {}, binding: other });
+      await s.auth.verify();
+      await s.auth.confirmAccount();
+      await put(s.store, 'sync.binding', ACCOUNT);
+      return s;
+    };
+    const disposed = await confirmedAndRebound();
+    disposed.auth.dispose();
+    await expect(disposed.auth.persistVerified()).resolves.toBe(false);
+    expect(await get(disposed.store, AUTH_META_KEY)).toMatchObject({ verified: false });
+
+    const failing = await confirmedAndRebound();
+    failing.store.close();
+    await expect(failing.auth.persistVerified()).resolves.toBe(false);
+    expect(failing.diagnostics).toContain('auth.persistVerifiedFailed');
+  });
+
   it('reports missingPermission without the drive.file grant', async () => {
     const { auth } = await setup({ auth: { scopes: ['openid', 'email'] } });
     await expect(auth.verify()).resolves.toBe('missingPermission');
@@ -520,6 +596,175 @@ describe('createWebTokenAuth: renewSilently()', () => {
     });
     await stale.auth.verify();
     expect(stale.auth.state().status).toBe('verified');
+  });
+});
+
+describe('createWebTokenAuth: renewSilently() asks again before it navigates (B11w-fix ruling 2)', () => {
+  /** An older silent round trip, outside the 30-min budget: an aborted attempt must restore it. */
+  const OLD_ATTEMPT = NOW - 2 * SILENT_RENEWAL_BUDGET_MS;
+  const trackers: ActivityTracker[] = [];
+
+  afterEach(() => {
+    for (const tracker of trackers.splice(0)) tracker.dispose();
+  });
+
+  interface Gate {
+    readonly reached: Promise<void>;
+    release(): void;
+  }
+
+  interface IdleSetup extends Setup {
+    readonly idle: ReturnType<typeof createTestIdleGate>;
+    readonly clock: ReturnType<typeof createFakeClock>;
+  }
+
+  function gate(): { promise: Promise<void>; resolve: () => void } {
+    let resolve = (): void => undefined;
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  /** Holds the next `docStore.flush()` open. */
+  function holdFlush(s: Setup): Gate {
+    const open = gate();
+    const reached = gate();
+    s.flush.mockImplementationOnce(() => {
+      reached.resolve();
+      return open.promise;
+    });
+    return { reached: reached.promise, release: open.resolve };
+  }
+
+  /** Holds the next `storePendingRedirect()` open once its record is written. */
+  function holdStore(): Gate {
+    const open = gate();
+    const reached = gate();
+    redirectHold.next = { gate: open.promise, reached: reached.resolve };
+    return { reached: reached.promise, release: open.resolve };
+  }
+
+  /** The real rule: a cold start, idle, the token in its last 5 minutes, work waiting. */
+  async function idleSetup(): Promise<IdleSetup> {
+    const clock = createFakeClock(NOW, 0);
+    const idle = createTestIdleGate(true);
+    const tracker = createActivityTracker({ clock, idle, visibility: createFakeVisibility(true) });
+    trackers.push(tracker);
+    const store = await openStore();
+    await put(store, AUTH_REDIRECT_KEY, { pending: null, lastSilentAt: OLD_ATTEMPT });
+    const s = await setup({
+      store,
+      auth: { verified: true, expiresAt: NOW + 4 * 60_000 },
+      binding: ACCOUNT,
+      activity: tracker,
+      clock,
+    });
+    return { ...s, idle, clock };
+  }
+
+  const changes: Record<
+    'busy' | 'offline' | 'signedOut' | 'disposed',
+    (s: IdleSetup) => Promise<void>
+  > = {
+    busy: (s) => {
+      s.idle.setIdle(false);
+      return Promise.resolve();
+    },
+    offline: (s) => {
+      s.setOnline(false);
+      return Promise.resolve();
+    },
+    signedOut: (s) => s.auth.signOut(),
+    disposed: (s) => {
+      s.auth.dispose();
+      return Promise.resolve();
+    },
+  };
+
+  it.each([
+    ['flush', 'busy'],
+    ['flush', 'offline'],
+    ['flush', 'signedOut'],
+    ['flush', 'disposed'],
+    ['storePendingRedirect', 'busy'],
+    ['storePendingRedirect', 'offline'],
+    ['storePendingRedirect', 'signedOut'],
+    ['storePendingRedirect', 'disposed'],
+  ] as const)(
+    '%s held, then %s: no navigation, no pending redirect, the budget kept',
+    async (wait, change) => {
+      const s = await idleSetup();
+      const held = wait === 'flush' ? holdFlush(s) : holdStore();
+      const renewing = s.auth.renewSilently();
+      await held.reached;
+      await changes[change](s);
+      held.release();
+      await expect(renewing).resolves.toBe('unavailable');
+      expect(s.assigned).toEqual([]);
+      expect(await loadAuthRedirectRecord(s.store)).toEqual({
+        pending: null,
+        lastSilentAt: OLD_ATTEMPT,
+      });
+      expect(s.diagnostics).toContain('auth.renewAborted');
+      if (change === 'busy' || change === 'offline') {
+        // "Not now" only: the token stays usable, and no Reconnect chip appears while the user writes.
+        expect(s.auth.state()).toEqual({ status: 'verified', account: ACCOUNT });
+        expect(s.auth.renewal().lastSilentAt).toBe(OLD_ATTEMPT);
+      }
+    },
+  );
+
+  it('still navigates exactly once when the moment stays safe through both waits', async () => {
+    const s = await idleSetup();
+    const flush = holdFlush(s);
+    const stored = holdStore();
+    const renewing = s.auth.renewSilently();
+    await flush.reached;
+    flush.release();
+    await stored.reached;
+    expect(s.assigned).toEqual([]);
+    stored.release();
+    await expect(renewing).resolves.toBe('navigating');
+    expect(s.assigned).toHaveLength(1);
+    const p = params(s.assigned[0]);
+    expect(p.get('prompt')).toBe('none');
+    const record = await loadAuthRedirectRecord(s.store);
+    expect(record.pending).toMatchObject({ state: p.get('state'), mode: 'silent' });
+    expect(record.lastSilentAt).toBe(NOW);
+    expect(s.auth.renewal().lastSilentAt).toBe(NOW);
+    expect(s.diagnostics).not.toContain('auth.renewAborted');
+  });
+
+  it('renews at the next safe moment after an aborted attempt', async () => {
+    const s = await idleSetup();
+    const stored = holdStore();
+    const renewing = s.auth.renewSilently();
+    await stored.reached;
+    s.idle.setIdle(false);
+    stored.release();
+    await expect(renewing).resolves.toBe('unavailable');
+    expect(s.assigned).toEqual([]);
+    s.idle.setIdle(true);
+    s.clock.advance(IDLE_FOR_MS);
+    await expect(s.auth.renewSilently()).resolves.toBe('navigating');
+    expect(s.assigned).toHaveLength(1);
+    expect((await loadAuthRedirectRecord(s.store)).lastSilentAt).toBe(NOW + IDLE_FOR_MS);
+  });
+
+  it('keeps the budget spent when the withdraw fails (the safe side)', async () => {
+    const s = await idleSetup();
+    redirectHold.failWithdraw = true;
+    const stored = holdStore();
+    const renewing = s.auth.renewSilently();
+    await stored.reached;
+    s.idle.setIdle(false);
+    stored.release();
+    await expect(renewing).resolves.toBe('unavailable');
+    expect(s.assigned).toEqual([]);
+    expect(s.diagnostics).toContain('auth.withdrawFailed');
+    expect((await loadAuthRedirectRecord(s.store)).lastSilentAt).toBe(NOW);
+    expect(s.auth.renewal().lastSilentAt).toBe(NOW);
   });
 });
 

@@ -1,6 +1,7 @@
 /**
  * B11w's sign-in barrel (Coordinator ruling 16). `src/app/sync` imports `@/sync/auth`, never deeper files, with one
- * exception: `src/app/sync/bootRedirect.ts` is in the entry chunk and imports `@/sync/auth/redirect` directly, so the
+ * exception: `src/app/sync/bootRedirect.ts` is in the entry chunk and imports `@/sync/auth/redirect` directly (its
+ * types statically, its code with `import()` only when the URL holds an OAuth answer; B11w-fix ruling 1), so the
  * provider below and the Drive client stay in the lazy step-6 chunk. B11's contract types stay in `./types` and are
  * re-exported here for convenience.
  */

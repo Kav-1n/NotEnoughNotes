@@ -1,8 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { restoreFromDriveHandler, type LibraryActionContext } from '@/app/library/extensions';
-import { notebookProblemSource } from '@/app/library/problems';
+import {
+  registerRestoreFromDriveHandler,
+  restoreFromDriveHandler,
+  type LibraryActionContext,
+} from '@/app/library/extensions';
+import { notebookProblemSource, registerNotebookProblemSource } from '@/app/library/problems';
 import { resetSlots, Slot } from '@/app/slots';
 import { getActiveToast, resetStatusStore, resetToasts, statusStore } from '@/app/status';
 import type { AuthState, SyncStatus } from '@/sync';
@@ -30,8 +34,9 @@ import {
   syncOverlayStore,
 } from '../overlays';
 import { INITIAL_SYNC_VIEW, syncViewStore, type SyncControls } from '../store';
+import { syncText } from '../strings';
 import { BACKED_UP_REFRESH_MS, stateBadge } from '../viewText';
-import { installSyncUi, type InstallSyncUiDeps } from './install';
+import { installSyncUi, type InstallSyncUiDeps, type SyncLibrarySeams } from './install';
 
 const EMAIL = 'kav1n@example.com';
 const VERIFIED: AuthState = { status: 'verified', account: { sub: 'sub-1', email: EMAIL } };
@@ -43,6 +48,11 @@ const CANDIDATE: AuthState = {
 };
 const INTERACTIVE_OK: AuthRedirectResult = { handled: true, outcome: 'ok', mode: 'interactive' };
 const NOW = Date.UTC(2026, 11, 8, 9, 0, 0);
+/** B9's seams, the functions `@/app/library` re-exports (compose takes them from that chunk). */
+const LIBRARY: SyncLibrarySeams = {
+  registerNotebookProblemSource,
+  registerRestoreFromDriveHandler,
+};
 
 interface Setup {
   readonly auth?: AuthState;
@@ -50,6 +60,8 @@ interface Setup {
   readonly status?: Partial<SyncStatus>;
   readonly online?: boolean;
   readonly redirectResult?: AuthRedirectResult;
+  /** `null`: the library chunk failed to load. */
+  readonly library?: SyncLibrarySeams | null;
 }
 
 interface Harness {
@@ -95,6 +107,7 @@ function install(setup: Setup = {}): Harness {
     sync,
     online,
     services: fakeServices(clock),
+    library: setup.library === undefined ? LIBRARY : setup.library,
     record: (code) => recorded.push(code),
     redirectResult: setup.redirectResult,
   });
@@ -239,6 +252,19 @@ describe('installSyncUi', () => {
     expect(restoreFromDriveHandler.get()).not.toBeNull();
     h.uninstall();
     expect(restoreFromDriveHandler.get()).toBeNull();
+  });
+
+  it('installs the fills but no B9 feed when the library chunk failed to load', () => {
+    const h = install({ library: null });
+    render(<Surfaces />);
+    expect(surface('chip').querySelector('[data-sync-presentation="chipFull"]')).not.toBeNull();
+    expect(notebookProblemSource.get()).toBeNull();
+    act(() => {
+      h.auth.set(SIGNED_OUT);
+    });
+    expect(restoreFromDriveHandler.get()).toBeNull();
+    h.uninstall();
+    expect(syncViewStore.getState()).toEqual(INITIAL_SYNC_VIEW);
   });
 
   it('forgets an answered merge question once the mismatch ends', () => {
@@ -560,7 +586,7 @@ describe('sync popover', () => {
     const confirm = screen.getByRole('alertdialog', { name: t('sync.signOutConfirmTitle') });
     fireEvent.click(within(confirm).getByRole('button', { name: t('sync.signOut') }));
     await waitFor(() => {
-      expect(getLiveRegionSnapshot().message).toBe(t('sync.announceMergeCancelled'));
+      expect(getLiveRegionSnapshot().message).toBe(syncText('sync.announceMergeCancelled'));
     });
     expect(h.sync.calls).toEqual(['signOut']);
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -645,7 +671,7 @@ describe('AccountMergeDialog (S7)', () => {
     expect(h.auth.confirmCalls()).toBe(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(getLiveRegionSnapshot().message).toBe(
-      t('sync.announceMergeConfirmed', { email: 'other@example.com' }),
+      syncText('sync.announceMergeConfirmed', { email: 'other@example.com' }),
     );
   });
 
@@ -654,7 +680,7 @@ describe('AccountMergeDialog (S7)', () => {
     render(<Surfaces />);
     fireEvent.click(within(mergeDialog()).getByRole('button', { name: t('common.cancel') }));
     await waitFor(() => {
-      expect(getLiveRegionSnapshot().message).toBe(t('sync.announceMergeCancelled'));
+      expect(getLiveRegionSnapshot().message).toBe(syncText('sync.announceMergeCancelled'));
     });
     expect(h.sync.calls).toEqual(['signOut']);
     act(() => {

@@ -12,6 +12,7 @@ import {
   readAuthMetaRecord,
   readAuthRedirectRecord,
   storePendingRedirect,
+  withdrawPendingRedirect,
   type AuthRedirectMode,
   type AuthRedirectResult,
 } from './redirect';
@@ -90,8 +91,17 @@ export interface WebTokenAuth extends AuthProvider {
   whenReady(): Promise<void>;
   /** userinfo + `drive.file` + binding check (B11w Deliverable 2); single flight. */
   verify(): Promise<VerifyOutcome>;
-  /** Accepts a different account after the S7 dialog; the caller then runs `resolve('adoptAccount')`. */
+  /**
+   * Accepts a different account after the S7 dialog, in memory only; the caller then runs `resolve('adoptAccount')`
+   * and, once that rebind succeeded, `persistVerified()`.
+   */
   confirmAccount(): Promise<boolean>;
+  /**
+   * Stores `verified: true` for the confirmed account once `sync.binding` names it (B11w-fix ruling 3: after the S7
+   * Merge rebind), so a reload offline keeps the merged account. Before the rebind the binding check fails and nothing
+   * is stored, so a reload asks again. Never rejects; false when nothing was stored.
+   */
+  persistVerified(): Promise<boolean>;
   /** The S7/S8 problem found by the last `verify()`, if any. */
   problem(): AuthProblem | null;
   /** Inputs of the renewal scheduler: stored token expiry, the last silent attempt, a failed silent answer. */
@@ -451,19 +461,49 @@ export function createWebTokenAuth(deps: WebTokenAuthDeps): WebTokenAuth {
     await deps.beforeLeave();
   };
 
+  /**
+   * Best effort. When the withdraw fails, the stored `lastSilentAt` still holds this attempt, so memory follows it and
+   * the 30-min budget waits (the safe side); the stale `state` expires on its own.
+   */
+  const withdraw = async (
+    mode: AuthRedirectMode,
+    state: string,
+    previousLastSilentAt: number | undefined,
+    attemptAt: number,
+  ): Promise<void> => {
+    try {
+      await withdrawPendingRedirect(store, state, previousLastSilentAt);
+    } catch {
+      diagnostic('auth.withdrawFailed');
+      if (mode === 'silent') {
+        lastSilentAt = attemptAt;
+      }
+    }
+  };
+
+  /**
+   * Stores the pending redirect, then navigates. `stillWanted` (silent renewal) is asked once more after the store,
+   * right before `nav.assign`: when it fails the redirect is withdrawn and nothing navigates (false).
+   */
   const redirect = async (
     mode: AuthRedirectMode,
     params: Pick<AuthorizeUrlOptions, 'prompt' | 'loginHint'>,
-  ): Promise<void> => {
+    stillWanted: () => boolean = () => true,
+  ): Promise<boolean> => {
     const state = createAuthState(deps.randomBytes);
     const now = clock.now();
-    await storePendingRedirect(store, {
+    const previousLastSilentAt = await storePendingRedirect(store, {
       state,
       createdAt: now,
       returnRoute: currentRoute(),
       mode,
       ...(mode === 'silent' ? { resume: 'sync' as const } : {}),
     });
+    // Before `lastSilentAt` moves: the default safe-moment rule reads it, and this attempt has not left yet.
+    if (!stillWanted()) {
+      await withdraw(mode, state, previousLastSilentAt, now);
+      return false;
+    }
     if (mode === 'silent') {
       lastSilentAt = now;
     }
@@ -475,6 +515,7 @@ export function createWebTokenAuth(deps: WebTokenAuthDeps): WebTokenAuth {
         ...params,
       }),
     );
+    return true;
   };
 
   const defaultSafeMoment = (): boolean =>
@@ -534,9 +575,26 @@ export function createWebTokenAuth(deps: WebTokenAuthDeps): WebTokenAuth {
       toReconnect();
       return 'unavailable';
     }
+    // B11w-fix ruling 2: the flush, the camera save and the redirect record are awaited, and meanwhile the user may
+    // start a stroke, a recording or typing, go offline, sign out or close the app. The moment is asked again after
+    // `leave()` and right before `nav.assign`. A failed check only means "not now": the state stays as it was and the
+    // scheduler's next safe moment (at least `RENEWAL_RETRY_MS` later) tries again.
+    const stillSafe = (): boolean =>
+      !disposed &&
+      status !== 'signedOut' &&
+      current !== null &&
+      problem === null &&
+      online.online() &&
+      safe();
     try {
       await leave();
-      await redirect('silent', { prompt: 'none', loginHint: hint });
+      if (
+        !stillSafe() ||
+        !(await redirect('silent', { prompt: 'none', loginHint: hint }, stillSafe))
+      ) {
+        diagnostic('auth.renewAborted');
+        return 'unavailable';
+      }
     } catch {
       diagnostic('auth.renewLeaveFailed');
       toReconnect();
@@ -620,10 +678,40 @@ export function createWebTokenAuth(deps: WebTokenAuthDeps): WebTokenAuth {
       const next = candidate;
       problem = null;
       candidate = null;
-      // Verified in memory only: `meta.auth` becomes `verified: true` on the next verify, once
-      // `resolve('adoptAccount')` has rebound the install, so a reload before that asks again.
+      // Verified in memory only: `meta.auth` becomes `verified: true` through `persistVerified()` (or the next verify)
+      // once `resolve('adoptAccount')` has rebound the install, so a reload before that asks again.
       setState('verified', next);
       return Promise.resolve(true);
+    },
+    async persistVerified() {
+      try {
+        await ready;
+        const record = current;
+        const confirmed = account;
+        if (
+          disposed ||
+          !isVerified() ||
+          record === null ||
+          confirmed === null ||
+          problem !== null
+        ) {
+          return false;
+        }
+        // The binding is the proof the rebind happened: until `adoptAccount` wrote it, it names the old account.
+        const check = await checkBinding(store, confirmed);
+        if (check !== 'match' || !stillCurrent(record.accessToken) || !isVerified()) {
+          return false;
+        }
+        await markVerified(record.accessToken);
+        if (!stillCurrent(record.accessToken)) {
+          return false;
+        }
+        current = { ...record, verified: true };
+        return true;
+      } catch {
+        diagnostic('auth.persistVerifiedFailed');
+        return false;
+      }
     },
     problem: () => problem,
     renewal: () => ({
