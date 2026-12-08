@@ -169,10 +169,15 @@
   box-shadow: var(--shadow-glass);
 }
 
-/* Positions the More menu (the menu draws its own glass). */
+/*
+ * Positions the More menu (the menu draws its own glass). The inline max-height caps it to the room beside the bar;
+ * as a flex column, the menu (a scroll container, so its minimum height is 0) shrinks to fit and scrolls.
+ */
 .menuAnchor {
   position: fixed;
   z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
 }
 
 .steppers {

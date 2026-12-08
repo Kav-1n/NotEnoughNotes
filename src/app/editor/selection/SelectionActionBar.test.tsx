@@ -21,6 +21,7 @@ import { t } from '@/ui/strings';
 import {
   BOX,
   createFakeEngine,
+  EDITABLE_STATUS,
   imageSelection,
   inkSelection,
   READ_ONLY_STATUS,
@@ -232,6 +233,14 @@ function openPalette(): HTMLElement {
 function openMore(): HTMLElement {
   fireEvent.click(barButton(t('selection.more')));
   return screen.getByRole('menu', { name: t('selection.more') });
+}
+
+/** The positioned box around the open More menu. */
+function moreAnchor(): HTMLElement {
+  const menu = screen.getByRole('menu', { name: t('selection.more') });
+  const box = menu.closest<HTMLElement>('[id$="-more"]');
+  if (box === null) throw new Error('no More anchor');
+  return box;
 }
 
 function menuitem(name: string): HTMLElement {
@@ -484,11 +493,21 @@ describe('SelectionActionBar placement and fade (ruling 7)', () => {
     for (const zone of handleZones(box)) expect(overlaps(bar, zone)).toBe(false);
   });
 
-  it('sits 14 pt from the box in read-only, where no handle is drawn', () => {
+  it('sits 14 pt from the box in read-only, where no handle is drawn, and above the pill again on edit', () => {
     registerActions();
-    renderBar(createFakeEngine({ selection: inkSelection(), status: READ_ONLY_STATUS }));
-    const bar = barRect();
-    expect(bar.y + bar.h).toBe(BOX.y - GAP);
+    const fake = createFakeEngine({ selection: inkSelection() });
+    renderBar(fake);
+    const bottom = (): number => barRect().y + barRect().h;
+    expect(bottom()).toBe(barBottomAbove(BOX));
+    // The status topic alone moves it: no changed() call (ruling 8).
+    act(() => {
+      fake.set('status', READ_ONLY_STATUS);
+    });
+    expect(bottom()).toBe(BOX.y - GAP);
+    act(() => {
+      fake.set('status', EDITABLE_STATUS);
+    });
+    expect(bottom()).toBe(barBottomAbove(BOX));
   });
 
   it('never covers a handle zone, wherever the box is', () => {
@@ -708,19 +727,49 @@ describe('SelectionActionBar More menu (rulings 13, 14 and 17)', () => {
   it('opens toward the side away from the writing hand', () => {
     registerActions();
     const right = renderBar(createFakeEngine({ selection: inkSelection() }), { hand: 'right' });
-    const anchor = (): HTMLElement => {
-      const menu = screen.getByRole('menu', { name: t('selection.more') });
-      const box = menu.closest<HTMLElement>('[id$="-more"]');
-      if (box === null) throw new Error('no More anchor');
-      return box;
-    };
     openMore();
     const barRight = barRect().x + BAR_W;
-    expect(parseFloat(anchor().style.left) + MENU_W).toBe(barRight);
+    expect(parseFloat(moreAnchor().style.left) + MENU_W).toBe(barRight);
     right.unmount();
     renderBar(createFakeEngine({ selection: inkSelection() }), { hand: 'left' });
     openMore();
-    expect(parseFloat(anchor().style.left) + MENU_W).toBeGreaterThan(barRect().x + BAR_W);
+    expect(parseFloat(moreAnchor().style.left) + MENU_W).toBeGreaterThan(barRect().x + BAR_W);
+  });
+
+  it('never covers the bar or the box: with room on neither side it stays away from the box, capped, while that shows half of it', () => {
+    registerActions();
+    // A 560 pt window with the box 320 pt down: the bar sits above the box, 177 pt from the top edge, 271 pt from the
+    // bottom one.
+    const short = 560;
+    setViewport(VIEWPORT.w, short);
+    renderBar(createFakeEngine({ selection: inkSelection({ bounds: { ...BOX, y: 320 } }) }));
+    openMore();
+    const bar = barRect();
+    expect(bar.y + bar.h).toBeLessThanOrEqual(320);
+    const roomAbove = bar.y - SATELLITE_GAP - EDGE;
+    const roomBelow = short - SIZE_PX.bottomSafeMin - (bar.y + bar.h + SATELLITE_GAP);
+    expect(Math.max(roomAbove, roomBelow)).toBeLessThan(MENU_H);
+    expect(roomBelow).toBeGreaterThan(roomAbove);
+    expect(roomAbove).toBeGreaterThanOrEqual(MENU_H / 2);
+    expect(parseFloat(moreAnchor().style.top)).toBe(EDGE);
+    expect(parseFloat(moreAnchor().style.maxHeight)).toBe(roomAbove);
+  });
+
+  it('never covers the bar: with too little room away from the box it opens on the roomier side, capped to it', () => {
+    registerActions();
+    const short = 420; // a short window: the bar sits 85 pt down, so there is room for neither side's menu
+    setViewport(VIEWPORT.w, short);
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    openMore();
+    const menuBox = moreAnchor();
+    const bar = barRect();
+    const roomAbove = bar.y - SATELLITE_GAP - EDGE;
+    const roomBelow = short - SIZE_PX.bottomSafeMin - (bar.y + bar.h + SATELLITE_GAP);
+    expect(Math.max(roomAbove, roomBelow)).toBeLessThan(MENU_H);
+    expect(roomAbove).toBeLessThan(MENU_H / 2);
+    expect(roomBelow).toBeGreaterThan(roomAbove);
+    expect(parseFloat(menuBox.style.top)).toBe(bar.y + bar.h + SATELLITE_GAP);
+    expect(parseFloat(menuBox.style.maxHeight)).toBe(roomBelow);
   });
 
   it('moves the selection to the picked page, counted from the page topic', () => {

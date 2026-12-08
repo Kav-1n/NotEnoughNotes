@@ -2,8 +2,8 @@
  * Small React stores and helpers for the selection UI (B3s-fix rulings 7, 8 and 12). `useEngineSnapshot` follows one
  * engine topic, `useVersion` re-renders on every notification of a source with no snapshot of its own (the camera),
  * `useActionsVersion` on every action registry notification (`changed()` included, so `enabled` is re-read),
- * `useWindowSize` on resizes and `useMeasuredSize` when an element's laid-out size changes; `useDismissOnOutside`
- * closes a non-modal popup on a press outside it.
+ * `useWindowSize` on resizes, `useMeasuredSize` when an element's laid-out size changes and `useNaturalSize` when the
+ * height a capped, scrolling popup wants changes; `useDismissOnOutside` closes a non-modal popup on a press outside it.
  */
 import {
   useCallback,
@@ -170,6 +170,44 @@ export function useMeasuredSize(ref: RefObject<HTMLElement | null>, active: bool
     };
   }, [ref, active]);
   return active ? size : null;
+}
+
+/**
+ * The size a popup wants, for one that is capped to the room beside its anchor and then scrolls (the More menu): its
+ * laid-out width, and the height of its first child (the scrolling menu) uncapped, that is the child's whole content
+ * plus its borders, held to the child's own CSS `max-height`. Placing by the capped height instead would keep the
+ * popup on whichever side capped it first. Measured before paint after every render, and again whenever a
+ * ResizeObserver reports a change in the popup, the menu or the menu's children (rows, a late font). jsdom does no
+ * layout: there the popup's own `offsetHeight` is the floor.
+ */
+export function useNaturalSize(ref: RefObject<HTMLElement | null>): Size | null {
+  const [size, setSize] = useState<Size | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null) return undefined;
+    const scroller = el.firstElementChild instanceof HTMLElement ? el.firstElementChild : el;
+    const measure = (): void => {
+      const borders = scroller.offsetHeight - scroller.clientHeight;
+      const cap = Number.parseFloat(getComputedStyle(scroller).maxHeight);
+      const wanted = Math.min(
+        scroller.scrollHeight + borders,
+        Number.isFinite(cap) ? cap : Number.POSITIVE_INFINITY,
+      );
+      const w = el.offsetWidth;
+      const h = Math.max(el.offsetHeight, wanted);
+      setSize((prev) => (prev !== null && prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (scroller !== el) observer.observe(scroller);
+    for (const child of Array.from(scroller.children)) observer.observe(child);
+    return () => {
+      observer.disconnect();
+    };
+  });
+  return size;
 }
 
 /**

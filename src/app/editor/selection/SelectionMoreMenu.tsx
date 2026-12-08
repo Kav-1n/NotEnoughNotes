@@ -3,7 +3,10 @@
  * Share image, Move to page…, Move here | Rotate left and right 90°, and for images Crop and the z-order rows |
  * Delete, with the Stroke width and Size Steppers below the list. A row shows only when its action is registered and is
  * disabled from the action's `enabled`, so read-only keeps the rows visible but inert. It opens one row above or below
- * the bar, away from the box, lined up with More on the side away from the writing hand.
+ * the bar, away from the box, lined up with More on the side away from the writing hand. It never covers the bar: when
+ * it fits on neither side (a short landscape window), it stays away from the box while that room shows at least half
+ * of it, so the Steppers' previews stay visible, else it takes the roomier side; either way it is capped to the room
+ * on its side and scrolls (`placeBeside`).
  */
 import { useState, type JSX, type ReactNode, type RefObject } from 'react';
 import type { SelectionSnapshot } from '@/engine';
@@ -20,7 +23,7 @@ import {
 import { Stepper } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { imagesOnly, nearestQuickWidthIndex, quickWidthAt, sizeStepPercent } from './barModel';
-import { actionEnabled, useActionsVersion, useMeasuredSize } from './hooks';
+import { actionEnabled, useActionsVersion, useNaturalSize } from './hooks';
 import { placeBeside, type BarRect, type Size } from './placeSelectionBar';
 import styles from './SelectionActionBar.module.css';
 
@@ -171,7 +174,7 @@ export function SelectionMoreMenu({
 }: SelectionMoreMenuProps): JSX.Element {
   const { actions } = useServices();
   useActionsVersion(actions);
-  const size = useMeasuredSize(rootRef, true);
+  const size = useNaturalSize(rootRef);
   const [sizePct, setSizePct] = useState(SIZE_START_PCT);
 
   const groups = moreMenuGroups(actions, snap, onMoveToPage);
@@ -239,7 +242,7 @@ export function SelectionMoreMenu({
       ref={rootRef}
       id={id}
       className={styles.menuAnchor}
-      style={{ left: place.left, top: place.top }}
+      style={{ left: place.left, top: place.top, maxHeight: place.maxHeight }}
     >
       <ContextMenu
         open

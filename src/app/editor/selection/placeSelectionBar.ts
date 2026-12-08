@@ -46,6 +46,11 @@ export const BAR_HEIGHT: number = SIZE_PX.toolbarHeight;
 export const BAR_HEIGHT_COMPACT: number = SIZE_PX.toolbarHeightCompact;
 /** Bar to satellite gap: `space.2`, the popover anchor gap (components.md §2.1). */
 export const SATELLITE_GAP: number = SPACE_PX['2'];
+/**
+ * When a satellite fits on neither side, it stays on its preferred side (away from the box) while the room there shows
+ * at least this share of it; below that share, a capped satellite is too short to use and it takes the roomier side.
+ */
+export const SATELLITE_MIN_SHOWN = 0.5;
 
 export interface BarPlacement {
   readonly left: number;
@@ -142,11 +147,16 @@ export interface SatellitePlacement {
   readonly width: number;
   /** The satellite opened above its anchor. */
   readonly above: boolean;
+  /** The room on that side: a taller satellite is capped to it and scrolls (the More menu). */
+  readonly maxHeight: number;
 }
 
 /**
- * Places a satellite of `size` next to `anchor` (the bar): on the `preferAbove` side when it fits in the safe area,
- * else on the other side, else clamped. `align` lines it up with the anchor: `center`, `start` (left edges, so it
+ * Places a satellite of `size` next to `anchor` (the bar): on the `preferAbove` side (away from the box) when it fits
+ * in the safe area, else on the other side. When it fits on neither, it stays on the preferred side while the room
+ * there shows at least `SATELLITE_MIN_SHOWN` of it, so the selection stays visible for live previews (the page remains
+ * visible: components.md §2.1), else it takes the roomier side. `maxHeight` caps it to the room on its side, where it
+ * scrolls, so it never covers its anchor. `align` lines it up with the anchor: `center`, `start` (left edges, so it
  * extends right) or `end` (right edges, so it extends left).
  */
 export function placeBeside(
@@ -165,15 +175,24 @@ export function placeBeside(
         : anchor.x + anchor.w / 2 - width / 2;
   const left = clamp(rawLeft, BAR_EDGE_MIN, viewport.w - BAR_EDGE_MIN - width);
   const minTop = BAR_EDGE_MIN;
-  const maxTop = Math.max(minTop, viewport.h - BAR_BOTTOM_MIN - size.h);
-  const aboveTop = anchor.y - SATELLITE_GAP - size.h;
-  const belowTop = anchor.y + anchor.h + SATELLITE_GAP;
-  const fits = (top: number): boolean => top >= minTop && top <= maxTop;
-  const preferred = preferAbove ? aboveTop : belowTop;
-  const other = preferAbove ? belowTop : aboveTop;
-  if (fits(preferred)) return { left, top: preferred, width, above: preferAbove };
-  if (fits(other)) return { left, top: other, width, above: !preferAbove };
-  return { left, top: clamp(preferred, minTop, maxTop), width, above: preferAbove };
+  const maxBottom = Math.max(minTop, viewport.h - BAR_BOTTOM_MIN);
+  // Above, the satellite's bottom edge is the gap above the anchor; below, its top edge is the gap under it.
+  const aboveBottom = Math.min(anchor.y - SATELLITE_GAP, maxBottom);
+  const belowTop = Math.max(anchor.y + anchor.h + SATELLITE_GAP, minTop);
+  const roomAbove = Math.max(0, aboveBottom - minTop);
+  const roomBelow = Math.max(0, maxBottom - belowTop);
+  const fitsAbove = size.h <= roomAbove;
+  const fitsBelow = size.h <= roomBelow;
+  const roomPreferred = preferAbove ? roomAbove : roomBelow;
+  let above: boolean;
+  if (preferAbove ? fitsAbove : fitsBelow) above = preferAbove;
+  else if (preferAbove ? fitsBelow : fitsAbove) above = !preferAbove;
+  else if (roomPreferred >= size.h * SATELLITE_MIN_SHOWN) above = preferAbove;
+  else above = roomAbove >= roomBelow;
+  const maxHeight = above ? roomAbove : roomBelow;
+  const height = Math.min(Math.max(0, size.h), maxHeight);
+  const top = clamp(above ? aboveBottom - height : belowTop, minTop, maxBottom - height);
+  return { left, top, width, above, maxHeight };
 }
 
 /**

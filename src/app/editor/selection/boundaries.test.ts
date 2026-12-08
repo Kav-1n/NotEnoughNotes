@@ -134,7 +134,7 @@ describe('rulings 7, 12 and 15: styles', () => {
     }
   });
 
-  it('keeps every literal inline style to the placement (left and top)', () => {
+  it('keeps every literal inline style to the placement (left, top and the More menu’s height cap)', () => {
     for (const name of sources().filter((n) => n.endsWith('.tsx'))) {
       const styles = [...read(name).matchAll(/style=\{\{([^}]*)\}\}/g)].map((m) => m[1] ?? '');
       for (const style of styles) {
@@ -142,7 +142,9 @@ describe('rulings 7, 12 and 15: styles', () => {
           .split(',')
           .map((p) => p.split(':')[0]?.trim() ?? '')
           .filter((k) => k.length > 0);
-        expect(['left', 'top'], `${name}: ${style}`).toEqual(expect.arrayContaining(keys));
+        expect(['left', 'top', 'maxHeight'], `${name}: ${style}`).toEqual(
+          expect.arrayContaining(keys),
+        );
       }
     }
   });

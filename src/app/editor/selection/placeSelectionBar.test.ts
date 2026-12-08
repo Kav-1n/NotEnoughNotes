@@ -91,9 +91,10 @@ describe('placeSelectionBar with handles drawn (B3s-fix ruling 7)', () => {
 
   it('draws handles by default', () => {
     const box = { x: 400, y: 400, w: 240, h: 120 };
-    expect(placeSelectionBar(box, VIEW, false)).toEqual(
-      placeSelectionBar(box, VIEW, false, 460, { handles: true }),
-    );
+    const byDefault = placeSelectionBar(box, VIEW, false);
+    expect(byDefault).toEqual(placeSelectionBar(box, VIEW, false, 460, { handles: true }));
+    // …which is not the read-only placement: the handles move the bar.
+    expect(byDefault).not.toEqual(placeSelectionBar(box, VIEW, false, 460, { handles: false }));
   });
 
   it('flips with the bar’s top edge where 04 §1 puts it, with or without handles', () => {
@@ -222,12 +223,25 @@ describe('placeSelectionBar safe area', () => {
 
 describe('placeBeside (the recolour row and the More menu)', () => {
   const bar = { x: 300, y: 300, w: 400, h: 52 };
+  const SAT_GAP = 8; // components.md §2.1: the popover anchor gap, space.2
 
   it('opens 8 pt from the bar on the preferred side, centred', () => {
     const above = placeBeside(bar, { w: 300, h: 52 }, VIEW, true);
-    expect(above).toEqual({ left: 350, top: 300 - 8 - 52, width: 300, above: true });
+    expect(above).toEqual({
+      left: 350,
+      top: 300 - 8 - 52,
+      width: 300,
+      above: true,
+      maxHeight: 300 - 8 - EDGE,
+    });
     const below = placeBeside(bar, { w: 300, h: 52 }, VIEW, false);
-    expect(below).toEqual({ left: 350, top: 300 + 52 + 8, width: 300, above: false });
+    expect(below).toEqual({
+      left: 350,
+      top: 300 + 52 + 8,
+      width: 300,
+      above: false,
+      maxHeight: VIEW.h - BOTTOM - (300 + 52 + 8),
+    });
   });
 
   it('falls back to the other side when the preferred side has no room', () => {
@@ -237,6 +251,69 @@ describe('placeBeside (the recolour row and the More menu)', () => {
     const q = placeBeside({ ...bar, y: 700 }, { w: 300, h: 120 }, VIEW, false);
     expect(q.above).toBe(true);
     expect(q.top).toBe(700 - 8 - 120);
+    expect(q.maxHeight).toBeGreaterThanOrEqual(120);
+  });
+
+  it('stays away from the box, capped, when neither side has room but its side shows half of it', () => {
+    // A More menu taller than the room on either side of the bar (a short landscape window) scrolls on the side away
+    // from the box, so the selection stays visible for the Stroke width and Size previews.
+    const menu = { w: 256, h: 420 };
+    // Room: 352 pt above (preferred), 356 pt below.
+    expect(placeBeside({ ...bar, y: 380 }, menu, VIEW, true)).toMatchObject({
+      above: true,
+      top: EDGE,
+      maxHeight: 380 - 8 - EDGE,
+    });
+    // Room: 372 pt above, 336 pt below (preferred).
+    expect(placeBeside({ ...bar, y: 400 }, menu, VIEW, false)).toMatchObject({
+      above: false,
+      top: 400 + 52 + 8,
+      maxHeight: VIEW.h - BOTTOM - (400 + 52 + 8),
+    });
+  });
+
+  it('takes the roomier side, capped, when its side would show less than half of it', () => {
+    const menu = { w: 256, h: 420 };
+    const short = { w: 1180, h: 520 };
+    // Room: 72 pt above (preferred, under half of 420), 336 pt below.
+    expect(placeBeside({ ...bar, y: 100 }, menu, short, true)).toMatchObject({
+      above: false,
+      top: 100 + 52 + 8,
+      maxHeight: short.h - BOTTOM - (100 + 52 + 8),
+    });
+    // Room: 332 pt above, 76 pt below (preferred, under half of 420).
+    expect(placeBeside({ ...bar, y: 360 }, menu, short, false)).toMatchObject({
+      above: true,
+      top: EDGE,
+      maxHeight: 360 - 8 - EDGE,
+    });
+  });
+
+  it('never comes within 8 pt of a bar inside the safe area, is capped only when no side has room, and picks its side by fit, then by the room away from the box', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 400, max: 1400 }),
+        fc.double({ min: 0, max: 1, noNaN: true }),
+        fc.record({ w: fc.integer({ min: 0, max: 900 }), h: fc.integer({ min: 1, max: 1600 }) }),
+        fc.boolean(),
+        (h, at, size, preferAbove) => {
+          const anchor = { x: 200, y: EDGE + at * (h - BOTTOM - HEIGHT - EDGE), w: 400, h: HEIGHT };
+          const p = placeBeside(anchor, size, { w: 1180, h }, preferAbove);
+          const shown = Math.min(size.h, p.maxHeight);
+          if (p.above) expect(p.top + shown).toBeLessThanOrEqual(anchor.y - SAT_GAP + 1e-6);
+          else expect(p.top).toBeGreaterThanOrEqual(anchor.y + anchor.h + SAT_GAP - 1e-6);
+          const roomAbove = Math.max(0, anchor.y - SAT_GAP - EDGE);
+          const roomBelow = Math.max(0, h - BOTTOM - (anchor.y + anchor.h + SAT_GAP));
+          const roomPreferred = preferAbove ? roomAbove : roomBelow;
+          const roomOther = preferAbove ? roomBelow : roomAbove;
+          if (size.h <= Math.max(roomAbove, roomBelow)) expect(shown).toBe(size.h);
+          if (size.h <= roomPreferred) expect(p.above).toBe(preferAbove);
+          else if (size.h <= roomOther) expect(p.above).toBe(!preferAbove);
+          else if (roomPreferred >= size.h * 0.5) expect(p.above).toBe(preferAbove);
+          else expect(p.above).toBe(roomAbove >= roomBelow);
+        },
+      ),
+    );
   });
 
   it('aligns to the bar’s start or end and clamps into the window', () => {
@@ -251,7 +328,7 @@ describe('placeBeside (the recolour row and the More menu)', () => {
     fc.assert(
       fc.property(
         boxArb,
-        fc.record({ w: fc.integer({ min: 0, max: 900 }), h: fc.integer({ min: 0, max: 300 }) }),
+        fc.record({ w: fc.integer({ min: 0, max: 900 }), h: fc.integer({ min: 0, max: 1600 }) }),
         fc.integer({ min: 320, max: 1400 }),
         fc.integer({ min: 400, max: 1400 }),
         fc.boolean(),
@@ -261,7 +338,8 @@ describe('placeBeside (the recolour row and the More menu)', () => {
           expect(p.left).toBeGreaterThanOrEqual(EDGE);
           expect(p.left + p.width).toBeLessThanOrEqual(w - EDGE + 1e-6);
           expect(p.top).toBeGreaterThanOrEqual(EDGE);
-          expect(p.top + size.h).toBeLessThanOrEqual(h - BOTTOM + 1e-6);
+          expect(p.maxHeight).toBeGreaterThanOrEqual(0);
+          expect(p.top + Math.min(size.h, p.maxHeight)).toBeLessThanOrEqual(h - BOTTOM + 1e-6);
         },
       ),
     );
