@@ -239,7 +239,7 @@ test('[TOOL-2] presets save/reorder/delete, keys 1-9 apply preset, Focus Mode to
   await selectTool(page, 'Pen');
   await page.getByRole('button', { name: 'Pen', exact: true }).first().click();
   await expect(page.getByRole('dialog', { name: 'Pen options' })).toBeVisible();
-  await page.getByRole('button', { name: 'Save current' }).click();
+  await page.getByRole('button', { name: 'Save current', exact: true }).click();
   await page.getByRole('button', { name: 'Manage presets' }).click();
   const moveUps = page.getByRole('button', { name: 'Move up' });
   await expect(moveUps.nth(1)).toBeEnabled();

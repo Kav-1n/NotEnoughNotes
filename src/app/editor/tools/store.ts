@@ -33,11 +33,17 @@ export interface ClearConfirmState {
   readonly resolve: (confirmed: boolean) => void;
 }
 
+export interface PresetFeedbackState {
+  readonly presetId: string;
+  readonly kind: 'enter' | 'highlight';
+}
+
 export interface ToolsUiSnapshot {
   readonly focusMode: boolean;
   readonly popover: ToolsPopoverState | null;
   readonly radial: RadialOverlayState | null;
   readonly presetMenu: PresetMenuState | null;
+  readonly presetFeedback: PresetFeedbackState | null;
   readonly pipetteActive: boolean;
   readonly clearConfirm: ClearConfirmState | null;
 }
@@ -47,12 +53,21 @@ const INITIAL: ToolsUiSnapshot = Object.freeze({
   popover: null,
   radial: null,
   presetMenu: null,
+  presetFeedback: null,
   pipetteActive: false,
   clearConfirm: null,
 });
 
 const emitter = createEmitter();
 let state: ToolsUiSnapshot = INITIAL;
+let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearFeedbackTimer(): void {
+  if (feedbackTimer !== null) {
+    clearTimeout(feedbackTimer);
+    feedbackTimer = null;
+  }
+}
 
 function setState(patch: Partial<ToolsUiSnapshot>): void {
   state = Object.freeze({ ...state, ...patch });
@@ -63,6 +78,7 @@ export const toolsUiStore = {
   getSnapshot: (): ToolsUiSnapshot => state,
   subscribe: (cb: () => void) => emitter.subscribe(cb),
   reset(): void {
+    clearFeedbackTimer();
     state.clearConfirm?.resolve(false);
     state = INITIAL;
     emitter.emit();
@@ -118,6 +134,17 @@ export const toolsUiStore = {
   closePresetMenu(): void {
     if (state.presetMenu === null) return;
     setState({ presetMenu: null });
+  },
+  flashPresetFeedback(presetId: string, kind: 'enter' | 'highlight'): void {
+    clearFeedbackTimer();
+    setState({ presetFeedback: { presetId, kind } });
+    const durationMs = kind === 'enter' ? 200 : 650;
+    feedbackTimer = setTimeout(() => {
+      feedbackTimer = null;
+      if (state.presetFeedback?.presetId === presetId && state.presetFeedback.kind === kind) {
+        setState({ presetFeedback: null });
+      }
+    }, durationMs);
   },
   setPipetteActive(active: boolean): void {
     setState({ pipetteActive: active, ...(active ? { popover: null } : {}) });
