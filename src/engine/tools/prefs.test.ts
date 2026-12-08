@@ -155,6 +155,7 @@ describe('engine/tools/prefs validators', () => {
       TOOL.fountain,
       TOOL.fineliner,
       TOOL.highlighter,
+      TOOL.pencil, // B3x named exception 1
     ]);
   });
 
