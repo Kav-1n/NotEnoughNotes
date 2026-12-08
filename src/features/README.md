@@ -2,6 +2,10 @@
 
 - **Purpose:** Self-contained product feature modules registered into the engine by `src/app/` (ADR-0002 §1, §2, §9).
 - **May import (`src/`):** `engine`, `model`, `storage`, `ink`, `ui`, `design`, `platform`, `lib` (`lib/pure`), and **another feature only through its `index.ts`**. React and `.tsx` files are allowed in `features/text/**` and `features/*/ui/**` only.
+- **Public entries:**
+  - `features/<name>/index.ts` — the full feature API (editor-side install, engine extensions, registries).
+  - `features/<name>/boot.ts` — optional lightweight library-side boot entry (importable **only** from `src/app/**`, never from another feature or a worker, and never deeper `boot/<x>` paths). Holds small startup wiring (e.g. `blobPins`, data-only library catalogues, lazy cover providers) without pulling editor-only code into the initial bundle.
+  - `features/<name>/worker.ts` — pure worker entry importable from `src/workers/**`.
 - **Feature folders & allowed npm packages (created by their owning tasks):**
   - `features/templates/` — Procedural paper templates and page sizes (Owner: B4; npm: none beyond React/Lucide in `ui/`).
   - `features/text/` — Typed rich text boxes (TipTap 3 + Yjs) and static renderer, KaTeX in P1 (Owner: B5; npm: `@tiptap/*` including `@tiptap/pm/*` — never direct `prosemirror-*` — `katex`, `yjs`, React/Lucide).

@@ -1,5 +1,5 @@
 import { lazy, Suspense, type JSX } from 'react';
-import { loadTemplatesUi } from '@/features/templates';
+import { loadLibraryCoverThumbnail, loadTemplatesUi } from '@/features/templates/boot';
 import type { SlotMap } from '@/app/slots';
 
 const LazyPageIndicatorPill = lazy(() =>
@@ -10,7 +10,7 @@ const LazyAddPageEndCard = lazy(() =>
 );
 const LazyPagesOverlay = lazy(() => loadTemplatesUi().then((m) => ({ default: m.PagesOverlay })));
 const LazyLibraryCoverThumbnail = lazy(() =>
-  loadTemplatesUi().then((m) => ({ default: m.LibraryCoverThumbnail })),
+  loadLibraryCoverThumbnail().then((m) => ({ default: m.LibraryCoverThumbnail })),
 );
 
 export function PageIndicatorSlotFill(props: SlotMap['editor.pageIndicator']): JSX.Element {

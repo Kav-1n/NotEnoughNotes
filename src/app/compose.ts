@@ -1,5 +1,5 @@
 import { createEditorRegistries } from '@/engine/registries';
-import { installTemplates } from '@/features/templates'; // B4
+import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
 import type { FrameSource } from '@/lib/scheduler'; // B2w
@@ -30,7 +30,7 @@ import {
   type DeviceBroadcast,
 } from './services'; // B2w
 import { resetSlots } from './slots';
-import { resetStatusStore, resetToasts, showToast, statusStore } from './status';
+import { resetStatusStore, resetToasts, statusStore } from './status';
 import { bindThemeToDocument, themeStore } from './theme';
 import { LibraryCoverThumbnailFill } from './editor/pages'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
@@ -128,17 +128,18 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   const servicesRuntime = await servicesFoundation.finishStep7(editor); // B2w
   const { services } = servicesRuntime; // B2w
 
-  // B4: step 4 — pages, paper, templates, Page Navigator & thumbnail service
+  // region B4
+  // Placed after step 7 because bootTemplates needs services.device, services.store,
+  // services.docStore, services.blobStore, and services.model; blob GC cannot run until
+  // after first render and scheduler.quiet().
   cleanups.push(
-    installTemplates({
+    bootTemplates({
       backgrounds: services.backgrounds,
-      extensions: services.extensions,
       blobPins: services.blobPins,
       store: services.store,
       docStore: services.docStore,
       blobStore: services.blobStore,
       model: services.model,
-      prefs: services.prefs.accessor,
       device: services.device,
       scheduler: services.scheduler,
       clock: services.clock,
@@ -148,11 +149,9 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         new Worker(new URL('../workers/thumbs.ts', import.meta.url), { type: 'module' }),
       registerLibraryTemplates,
       registerThumbnailProvider: () => registerThumbnailProvider(LibraryCoverThumbnailFill),
-      onNotifyError: () => {
-        showToast({ key: 'pages.duplicateFailed', tone: 'danger' });
-      },
     }),
-  ); // B4
+  );
+  // endregion B4
 
   // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
   cleanups.push(startLayoutObserver(win));

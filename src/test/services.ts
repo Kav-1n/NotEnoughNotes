@@ -303,7 +303,7 @@ const TEST_DEVICE_RULES: {
   handedness: testEnumRule(['left', 'right'] as const, 'right'),
   penSeen: testBoolRule(false),
   'editor.lastView': { defaultValue: {}, parse: parseLastView },
-  // B4
+  // region B4
   'pages.navigatorTab': testEnumRule(['pages', 'outlines', 'bookmarks'] as const, 'pages'),
   'pages.customTemplates': {
     defaultValue: [],
@@ -364,6 +364,7 @@ const TEST_DEVICE_RULES: {
       return out;
     },
   },
+  // endregion B4
   // B9
   'library.view': testEnumRule(['grid', 'list'] as const, 'grid'),
   'library.sort': {

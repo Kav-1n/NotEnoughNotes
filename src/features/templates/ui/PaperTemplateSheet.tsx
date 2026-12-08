@@ -3,7 +3,8 @@ import { PAPER_TOKENS, type PaperId } from '@/design/tokens';
 import type { EngineExtensionContext } from '@/engine';
 import { Sheet } from '@/ui/overlays';
 import { PaperPreview, type PaperTemplateId } from '@/ui/paper';
-import { Button, IconButton, SegmentedControl, Stepper, Switch, TextField } from '@/ui/primitives';
+import { Button, IconButton, SegmentedControl, Stepper, TextField } from '@/ui/primitives';
+import { Switch } from '@/ui/primitives/Switch';
 import { formatNumber, t, type StringKeyWithoutParams } from '@/ui/strings';
 import {
   deleteCustomTemplate,
@@ -13,7 +14,7 @@ import {
   toCustomTemplateSpec,
   type CustomTemplateRecord,
 } from '../custom';
-import { getActiveTemplatesRuntime } from '../index';
+import { getActiveTemplatesRuntime } from '../runtime';
 import { applyPaperAndTemplate, type ApplyScope } from '../operations';
 import { PAPER_IDS, PAPER_LABEL_KEYS, resolvePaperId } from '../paper';
 import {

@@ -3,7 +3,7 @@ import type { Clock } from '@/lib/clock';
 import type { IdFactory } from '@/lib/ids';
 import type { Unsubscribe } from '@/lib/pure/geometry';
 import type { Scheduler } from '@/lib/scheduler';
-import type { ModelContext, PageSize, PrefsAccessor } from '@/model';
+import type { ModelContext, PrefsAccessor } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import type { PaperTemplateId } from '@/ui/paper';
@@ -27,11 +27,7 @@ import {
   type OutlineSource,
   type PdfTemplateImporter,
 } from './custom';
-import {
-  createTemplatesExtensionFactory,
-  extensionContextOf,
-  type TemplatesExtensionDevice,
-} from './extension';
+import { createTemplatesExtensionFactory, extensionContextOf } from './extension';
 import {
   PAPER_IDS,
   PAPER_LABEL_KEYS,
@@ -102,24 +98,24 @@ import {
   type ThumbnailService,
 } from './thumbnails';
 
-export interface LibraryTemplateRegistration {
-  readonly id: string;
-  readonly label: StringKeyWithoutParams;
-  readonly value: unknown;
-  readonly preview: PaperTemplateId;
-}
-
-export interface LibraryPageSizeRegistration {
-  readonly id: string;
-  readonly label: StringKeyWithoutParams;
-  readonly value: PageSize;
-}
-
-export interface BlobPinsLike {
-  register(provider: () => Iterable<string> | Promise<Iterable<string>>): Unsubscribe;
-}
-
-export type TemplatesDeviceLike = CustomTemplateDeviceStore & TemplatesExtensionDevice;
+import {
+  bootTemplates,
+  loadLibraryCoverThumbnail,
+  loadTemplatesUi,
+  type BlobPinsLike,
+  type LibraryPageSizeRegistration,
+  type LibraryTemplateRegistration,
+  type TemplatesBootDeps,
+} from './boot';
+import {
+  clearActiveTemplatesRuntime,
+  ensureThumbnailService,
+  getActiveTemplatesRuntime,
+  getActiveThumbnailService,
+  setActiveTemplatesRuntime,
+  setActiveThumbnailService,
+  type TemplatesDeviceLike,
+} from './runtime';
 
 export interface TemplatesDeps {
   readonly backgrounds: PageBackgroundRegistry;
@@ -142,32 +138,6 @@ export interface TemplatesDeps {
   }) => Unsubscribe;
   readonly registerThumbnailProvider?: (service: ThumbnailService) => Unsubscribe;
   readonly onNotifyError?: (key: StringKeyWithoutParams) => void;
-}
-
-let activeThumbnailService: ThumbnailService | null = null;
-let activeDevice: TemplatesDeviceLike | null = null;
-let activeBlobStore: BlobStore | null = null;
-let activeIds: IdFactory | null = null;
-let activeClock: Clock | null = null;
-
-export function getActiveThumbnailService(): ThumbnailService | null {
-  return activeThumbnailService;
-}
-
-export function getActiveTemplatesRuntime(): {
-  readonly thumbnails: ThumbnailService | null;
-  readonly device: TemplatesDeviceLike | null;
-  readonly blobStore: BlobStore | null;
-  readonly ids: IdFactory | null;
-  readonly clock: Clock | null;
-} {
-  return {
-    thumbnails: activeThumbnailService,
-    device: activeDevice,
-    blobStore: activeBlobStore,
-    ids: activeIds,
-    clock: activeClock,
-  };
 }
 
 function previewForProcedural(id: ProceduralTemplateId): PaperTemplateId {
@@ -214,8 +184,95 @@ function buildLibraryRegistrations(customTemplates: readonly CustomTemplateRecor
   };
 }
 
+export interface TemplatesEditorDeps {
+  readonly backgrounds: PageBackgroundRegistry;
+  readonly extensions: EngineExtensionRegistry;
+  readonly store: LocalStore;
+  readonly docStore: DocStore;
+  readonly blobStore: BlobStore;
+  readonly model: ModelContext;
+  readonly device: TemplatesDeviceLike;
+  readonly scheduler: Scheduler;
+  readonly clock: Clock;
+  readonly ids: IdFactory;
+  readonly bridge: PlatformBridge;
+  readonly createWorker: () => Worker;
+  readonly onNotifyError?: (key: StringKeyWithoutParams) => void;
+}
+
 /**
- * Installs B4 (pages, paper, templates, Page Navigator, and thumbnail service) at composition step 4 (N1, ARCH §5).
+ * Editor-side installation for B4 (Ruling 7): registers the `'template'` background factory,
+ * the `'templates'` engine extension (12 actions + `templatesStateOf`), and ensures the
+ * thumbnail service is ready for the Page Navigator.
+ */
+export function installTemplatesEditor(deps: TemplatesEditorDeps): Unsubscribe {
+  const cleanups: Unsubscribe[] = [];
+
+  setActiveTemplatesRuntime({
+    device: deps.device,
+    blobStore: deps.blobStore,
+    ids: deps.ids,
+    clock: deps.clock,
+  });
+
+  // 1. Register `'template'` background factory (stacks over B1b's plain background, N3).
+  cleanups.push(
+    deps.backgrounds.register(
+      'template',
+      createTemplateBackgroundFactory({ blobStore: deps.blobStore }),
+    ),
+  );
+
+  // 2. Ensure thumbnail service exists (reuses boot's lazy factory when booted, or creates directly).
+  let createdLocally: ThumbnailService | null = null;
+  if (getActiveThumbnailService() === null) {
+    void ensureThumbnailService().then((svc) => {
+      if (svc === null && getActiveThumbnailService() === null) {
+        createdLocally = createThumbnailService({
+          store: deps.store,
+          docStore: deps.docStore,
+          blobStore: deps.blobStore,
+          model: deps.model,
+          backgrounds: deps.backgrounds,
+          scheduler: deps.scheduler,
+          clock: deps.clock,
+          ids: deps.ids,
+          bridge: deps.bridge,
+          createWorker: deps.createWorker,
+        });
+        setActiveThumbnailService(createdLocally);
+      }
+    });
+  }
+
+  // 3. Register per-engine `'templates'` extension (owns 12 page actions & templatesStateOf, N1).
+  cleanups.push(
+    deps.extensions.register(
+      'templates',
+      createTemplatesExtensionFactory({
+        docStore: deps.docStore,
+        device: deps.device,
+        ...(deps.onNotifyError ? { onNotifyError: deps.onNotifyError } : {}),
+      }),
+    ),
+  );
+
+  cleanups.push(() => {
+    if (createdLocally) {
+      clearActiveTemplatesRuntime({ service: createdLocally });
+      createdLocally = null;
+    }
+  });
+
+  return () => {
+    for (let i = cleanups.length - 1; i >= 0; i--) {
+      cleanups[i]?.();
+    }
+  };
+}
+
+/**
+ * Full B4 installation (D1 public API, used by tests and non-split hosts).
  */
 export function install(deps: TemplatesDeps): Unsubscribe {
   const cleanups: Unsubscribe[] = [];
@@ -259,22 +316,25 @@ export function install(deps: TemplatesDeps): Unsubscribe {
     bridge: deps.bridge,
     createWorker: deps.createWorker,
   });
-  activeThumbnailService = thumbnails;
-  activeDevice = deps.device;
-  activeBlobStore = deps.blobStore;
-  activeIds = deps.ids;
-  activeClock = deps.clock;
+  setActiveTemplatesRuntime({
+    device: deps.device,
+    blobStore: deps.blobStore,
+    ids: deps.ids,
+    clock: deps.clock,
+  });
+  setActiveThumbnailService(thumbnails);
 
   if (deps.registerThumbnailProvider) {
     cleanups.push(deps.registerThumbnailProvider(thumbnails));
   }
   cleanups.push(() => {
-    thumbnails.destroy();
-    if (activeThumbnailService === thumbnails) activeThumbnailService = null;
-    if (activeDevice === deps.device) activeDevice = null;
-    if (activeBlobStore === deps.blobStore) activeBlobStore = null;
-    if (activeIds === deps.ids) activeIds = null;
-    if (activeClock === deps.clock) activeClock = null;
+    clearActiveTemplatesRuntime({
+      device: deps.device,
+      blobStore: deps.blobStore,
+      ids: deps.ids,
+      clock: deps.clock,
+      service: thumbnails,
+    });
   });
 
   // 4. Register blobPins provider for device-local custom templates (N5).
@@ -303,14 +363,19 @@ export function install(deps: TemplatesDeps): Unsubscribe {
   };
 }
 
-export { install as installTemplates };
-
-/**
- * Lazy entry point for B4's React UI components (loaded by thin `React.lazy` slot wrappers in `src/app/editor/pages/`).
- */
-export function loadTemplatesUi() {
-  return import('./ui');
-}
+export {
+  bootTemplates,
+  getActiveTemplatesRuntime,
+  getActiveThumbnailService,
+  install as installTemplates,
+  loadLibraryCoverThumbnail,
+  loadTemplatesUi,
+  type BlobPinsLike,
+  type LibraryPageSizeRegistration,
+  type LibraryTemplateRegistration,
+  type TemplatesBootDeps,
+  type TemplatesDeviceLike,
+};
 
 export {
   DEFAULT_PROCEDURAL_SPEC,

@@ -23,7 +23,6 @@ import {
 } from '@/ui/overlays';
 import { PaperPreview, type PaperTemplateId } from '@/ui/paper';
 import {
-  Badge,
   Button,
   IconButton,
   SegmentedControl,
@@ -31,9 +30,10 @@ import {
   TextField,
   type SegmentedOption,
 } from '@/ui/primitives';
+import { Badge } from '@/ui/primitives/Badge';
 import { formatNumber, t } from '@/ui/strings';
 import { getOutlineSources, subscribeOutlineSources, type OutlineEntry } from '../custom';
-import { getActiveThumbnailService } from '../index';
+import { getActiveThumbnailService } from '../runtime';
 import { setBookmarkLabel } from '../operations';
 import { resolvePaperId } from '../paper';
 import { parseTemplateSpec } from '../procedural';

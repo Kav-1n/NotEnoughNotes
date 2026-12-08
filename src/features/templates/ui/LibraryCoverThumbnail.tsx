@@ -1,8 +1,12 @@
 import { useEffect, useSyncExternalStore, type JSX } from 'react';
 import { PaperPreview } from '@/ui/paper';
-import { getActiveThumbnailService } from '../index';
+import {
+  ensureThumbnailService,
+  getActiveThumbnailService,
+  subscribeThumbnailServiceReady,
+} from '../runtime';
 import type { ThumbnailEntry } from '../thumbnails';
-import styles from './Pages.module.css';
+import styles from './LibraryCoverThumbnail.module.css';
 
 export interface LibraryCoverThumbnailProps {
   readonly notebookId: string;
@@ -13,7 +17,23 @@ function noopSubscribe(): () => void {
 }
 
 export function LibraryCoverThumbnail({ notebookId }: LibraryCoverThumbnailProps): JSX.Element {
-  const service = getActiveThumbnailService();
+  const service = useSyncExternalStore(
+    subscribeThumbnailServiceReady,
+    getActiveThumbnailService,
+    () => null,
+  );
+
+  useEffect(() => {
+    let active = true;
+    void ensureThumbnailService().then((svc) => {
+      if (active && svc) {
+        svc.requestNotebookCover(notebookId);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [notebookId]);
 
   useEffect(() => {
     service?.requestNotebookCover(notebookId);

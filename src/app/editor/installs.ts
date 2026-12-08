@@ -1,6 +1,8 @@
 import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
+import { installTemplatesEditor } from '@/features/templates'; // B4
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots'; // B4
+import { showToast } from '@/app/status'; // B4
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
 
 export function installEditor(services: AppServices): () => void {
@@ -14,6 +16,24 @@ export function installEditor(services: AppServices): () => void {
   // endregion B3s
   // region B4
   cleanups.push(
+    installTemplatesEditor({
+      backgrounds: services.backgrounds,
+      extensions: services.extensions,
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      model: services.model,
+      device: services.device,
+      scheduler: services.scheduler,
+      clock: services.clock,
+      ids: services.ids,
+      bridge: services.bridge,
+      createWorker: () =>
+        new Worker(new URL('../../workers/thumbs.ts', import.meta.url), { type: 'module' }),
+      onNotifyError: (key) => {
+        showToast({ key, tone: 'danger' });
+      },
+    }),
     registerSlotFill('editor.pageIndicator', {
       id: 'b4.pageIndicator',
       Component: PageIndicatorSlotFill,
