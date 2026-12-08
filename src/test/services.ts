@@ -91,7 +91,7 @@ export interface TestDeviceSettingValueMap {
   // B3: tools.state, toolbar.puckCorner ('auto' | PuckCorner, default 'auto')
   // endregion B3
   // region B3s
-  // B3s: selection.lassoFilters (default all true)
+  readonly 'selection.lassoFilters': { handwriting: boolean; typedText: boolean; images: boolean };
   // endregion B3s
   // region B4
   // B4: pages.navigatorTab, pages.customTemplates
@@ -293,6 +293,20 @@ const TEST_DEVICE_RULES: {
   handedness: testEnumRule(['left', 'right'] as const, 'right'),
   penSeen: testBoolRule(false),
   'editor.lastView': { defaultValue: {}, parse: parseLastView },
+  // region B3s
+  'selection.lassoFilters': {
+    defaultValue: { handwriting: true, typedText: true, images: true },
+    parse(raw: unknown): { handwriting: boolean; typedText: boolean; images: boolean } {
+      const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+      const flag = (v: unknown): boolean => (typeof v === 'boolean' ? v : true);
+      return {
+        handwriting: flag(o.handwriting),
+        typedText: flag(o.typedText),
+        images: flag(o.images),
+      };
+    },
+  },
+  // endregion B3s
   // B9
   'library.view': testEnumRule(['grid', 'list'] as const, 'grid'),
   'library.sort': {

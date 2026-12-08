@@ -1,6 +1,9 @@
 import { BALLPOINT_ID, createBallpoint } from '@/engine/builtin/ballpoint';
-import type { AppServices } from '@/app/services';
+import { lassoToolFactory, selectionExtension } from '@/engine/selection';
+import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
+import { SelectionOverlay } from './selection/SelectionOverlay';
 import { registerSlotFill } from '@/app/slots';
+import type { AppServices } from '@/app/services';
 import { install as installText } from '@/features/text';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 
@@ -12,6 +15,22 @@ export function installEditor(services: AppServices): () => void {
   // region B3
   // endregion B3
   // region B3s
+  cleanups.push(services.tools.register('lasso', lassoToolFactory));
+  cleanups.push(services.extensions.register('b3s.selection', selectionExtension));
+  cleanups.push(
+    registerSlotFill('editor.overlay', {
+      id: 'b3s.selectionOverlay',
+      order: 20,
+      Component: SelectionOverlay,
+    }),
+  );
+  cleanups.push(
+    registerSlotFill('editor.toolOptionsPanel', {
+      id: 'b3s.lassoOptions',
+      order: 20,
+      Component: LassoOptionsPanel,
+    }),
+  );
   // endregion B3s
   // region B4
   // endregion B4

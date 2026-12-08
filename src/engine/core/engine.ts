@@ -315,6 +315,10 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       });
     },
     excludeFromTiles: (id, ids) => exclusions.exclude(id, ids),
+    hold: (id) =>
+      layout.get(id) === undefined
+        ? { ready: Promise.resolve(null), release: () => undefined }
+        : pageDocs.hold(id),
     subscribe: (cb) => pagesChanged.subscribe(cb),
   };
   const hit: HitTestApi = {
