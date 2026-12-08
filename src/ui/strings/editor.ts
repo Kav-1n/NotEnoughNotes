@@ -209,4 +209,49 @@ export const editorStrings = {
   'color.peach': 'Peach Coral',
   // src: docs/design/tokens.md §2.4
   'color.rose': 'Rose Quartz',
+  // region B7
+  // src: docs/design/ia.md §4.2 S17 (password Dialog field label)
+  'state.pdfPasswordField': 'Password',
+  // src: docs/design/ia.md §4.2 S17 (pdf.js INCORRECT_PASSWORD)
+  'state.pdfPasswordWrong': 'That password didn’t work. Try again.',
+  // src: docs/design/ia.md §4.2 S17 (password Dialog primary action)
+  'state.pdfUnlock': 'Unlock',
+  // src: docs/design/ia.md §4.2 S17 (ToastPill progress)
+  'state.importProgress': 'Importing PDF · {done} of {total} pages',
+  // src: docs/design/screens/05-pages-templates.md (page menu; More menu Page group)
+  'pages.insertPdf': 'Insert PDF…',
+  // src: docs/design/screens/09-export.md §2.1
+  'export.subtitle': '{title} ({count} pages)',
+  // src: docs/design/screens/09-export.md §2.1
+  'export.subtitleOne': '{title} (1 page)',
+  // src: docs/design/screens/09-export.md §1 (determinate progress)
+  'export.progress': 'Preparing page {done} of {total}…',
+  // src: docs/design/screens/09-export.md §1
+  'export.readyFile': '{filename} · {size} · Vector ink',
+  // src: docs/design/screens/09-export.md §2.5
+  'export.readySummary': '{size} · {count} pages ready',
+  // src: docs/design/screens/09-export.md §2.5
+  'export.readySummaryOne': '{size} · 1 page ready',
+  // src: docs/design/screens/09-export.md §2.4
+  'export.rangeCount': '{count} pages selected',
+  // src: docs/design/screens/09-export.md §2.4
+  'export.rangeCountOne': '1 page selected',
+  // src: docs/design/screens/09-export.md §2.4 (live validation)
+  'export.rangeInvalid': 'Enter pages like 1–3, 5',
+  // src: docs/design/screens/09-export.md §3
+  'export.encryptedNote':
+    'Encrypted source PDF pages export at 300 dpi if decryption isn’t permitted by the file.',
+  // src: docs/design/screens/09-export.md §3 (worker failure)
+  'export.failed': 'Couldn’t prepare this export. Try again.',
+  // src: docs/design/screens/09-export.md §2.5 (ready pill size, megabytes)
+  'export.sizeMb': '{size} MB',
+  // src: docs/design/screens/09-export.md §2.5 (ready pill size, kilobytes)
+  'export.sizeKb': '{size} KB',
+  // src: docs/PRD.md §5.11 SYNC-3 (Export PDF backups progress)
+  'export.backupProgress': 'Exporting PDF backups · {done} of {total} notebooks',
+  // src: docs/PRD.md §5.11 SYNC-3
+  'export.backupDone': 'PDF backups exported',
+  // src: docs/PRD.md §5.11 SYNC-3 (some notebooks failed)
+  'export.backupPartial': '{done} of {total} PDF backups exported',
+  // endregion B7
 } as const;
