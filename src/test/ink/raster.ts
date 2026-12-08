@@ -4,8 +4,9 @@
  * regions, for example a round cap that wraps 1.5 turns, once); winding numbers at points
  * (`windingAt`, and `windingField` for many points); a page-anchored pixel raster
  * (`rasterize`, whose pixel centres depend only on the global pixel index, so tiles and the
- * whole window sample the same points); and the pencil's body and hole split (`bodyOutline`,
- * `holeQuads`, B1p).
+ * whole window sample the same points); and, for the pencil (B1p), the body and hole split
+ * (`bodyOutline`, `holeQuads`) and the body and filled areas on page-anchored scanlines
+ * (`gridAreas`).
  */
 import { OUTLINE_FILL_RULE, traceOutline, type Outline, type PathSink } from '@/ink/outline';
 
@@ -112,6 +113,74 @@ export function filledArea(outline: Outline, scanlines = 400): number {
 
 /** Compile-time guard: `filledArea` implements the nonzero rule only. */
 export const FILL_RULE_CHECKED: 'nonzero' = OUTLINE_FILL_RULE;
+
+/**
+ * The body and the full filled area (pt², nonzero rule) of an outline in one pass, on
+ * page-anchored scanlines y = (k + 0.5)·dy with exact crossings along each line. Unlike
+ * `filledArea`, the lines do not depend on the outline's bounds, so two outlines are sampled on
+ * the same lines and a hole they share is measured identically in both (B1p monotonicity).
+ */
+export function gridAreas(outline: Outline, dy: number): { body: number; full: number } {
+  const bodyRings = flattenOutline(bodyOutline(outline)).length;
+  const rings = flattenOutline(outline);
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const r of rings) {
+    for (let i = 1; i < r.length; i += 2) {
+      const y = r[i] ?? 0;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (!(maxY > minY)) {
+    return { body: 0, full: 0 };
+  }
+  const k0 = Math.floor(minY / dy - 0.5);
+  const lines = Math.ceil(maxY / dy - 0.5) - k0 + 1;
+  const rows: { x: number; w: number; body: boolean }[][] = Array.from({ length: lines }, () => []);
+  rings.forEach((r, ri) => {
+    const body = ri < bodyRings;
+    const n = r.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const x0 = r[i * 2] ?? 0;
+      const y0 = r[i * 2 + 1] ?? 0;
+      const x1 = r[j * 2] ?? 0;
+      const y1 = r[j * 2 + 1] ?? 0;
+      if (y0 === y1) {
+        continue;
+      }
+      const lo = Math.min(y0, y1);
+      const hi = Math.max(y0, y1);
+      const first = Math.max(0, Math.floor(lo / dy - 0.5) - k0);
+      const last = Math.min(lines - 1, Math.ceil(hi / dy - 0.5) - k0);
+      for (let k = first; k <= last; k++) {
+        const y = (k0 + k + 0.5) * dy;
+        if (y < lo || y >= hi) {
+          continue;
+        }
+        rows[k]?.push({ x: x0 + ((y - y0) / (y1 - y0)) * (x1 - x0), w: y1 > y0 ? 1 : -1, body });
+      }
+    }
+  });
+  let body = 0;
+  let full = 0;
+  for (const row of rows) {
+    row.sort((a, b) => a.x - b.x);
+    let windBody = 0;
+    let windFull = 0;
+    for (let i = 0; i + 1 < row.length; i++) {
+      const c = row[i];
+      const next = row[i + 1];
+      if (c === undefined || next === undefined) continue;
+      if (c.body) windBody += c.w;
+      windFull += c.w;
+      if (windBody !== 0) body += (next.x - c.x) * dy;
+      if (windFull !== 0) full += (next.x - c.x) * dy;
+    }
+  }
+  return { body, full };
+}
 
 /** Index of the first vertex after an outline's body contours (all vertices when it has none). */
 export function bodyEnd(outline: Outline): number {

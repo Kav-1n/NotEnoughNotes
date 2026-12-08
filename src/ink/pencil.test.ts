@@ -74,18 +74,31 @@ import {
   snapPos,
 } from './quant';
 import type { PointerReading, PointerType } from './sample';
+import { bakeTransform } from './transform';
 import { TOOL, type PressureMode, type StrokeData, type ToolCode } from './types';
 import {
   HLC,
   INK_SEED,
+  boundaryHausdorff,
+  equivarianceBound,
   goldenStrokes,
   makeStroke,
+  mapPairs,
   pencilGoldenStrokes,
   reading,
   readingsArb,
+  rigidMotionArb,
   style,
 } from '@/test/ink/fixtures';
-import { bodyOutline, filledArea, holeQuads, rasterize, windingField } from '@/test/ink/raster';
+import { PENCIL_GOLDEN, goldenDigest } from '@/test/ink/pencilGolden';
+import {
+  bodyOutline,
+  filledArea,
+  gridAreas,
+  holeQuads,
+  rasterize,
+  windingField,
+} from '@/test/ink/raster';
 
 /** Run counts per property (all seeded with `INK_SEED`). */
 const RUNS = Object.freeze({
@@ -99,9 +112,10 @@ const RUNS = Object.freeze({
   tiles: 60,
   erase: 100,
   monotone: 40,
-  prefix: 150,
+  prefix: 400,
   fraction: 150,
-  budget: 100,
+  budget: 200,
+  equivariance: 100,
 });
 
 /** Timeout of the seeded properties: CI runs them under load with coverage (about 6× idle). */
@@ -151,8 +165,6 @@ function copyOutline(o: Outline): Outline {
     ...(o.bodyContours === undefined ? {} : { bodyContours: o.bodyContours }),
   };
 }
-
-const EMPTY: Outline = { points: new Float64Array(0), contours: new Uint32Array(0) };
 
 /** Signed area of vertices [from, to) as a closed polygon (positive = counter-clockwise, y up). */
 function shoelace(p: ArrayLike<number>, from: number, to: number): number {
@@ -276,10 +288,13 @@ function grainProblem(o: Outline, width: number): string | null {
 /**
  * Why a stored pencil stroke breaks the stored-stroke invariants, or `null`: deterministic
  * outline, finite vertices, finite spine with monotone time, every vertex (holes included)
- * inside `strokeBounds`, and `grainProblem`.
+ * inside `strokeBounds`, and `grainProblem`. Counts outlines with holes in `seen.grained`.
  */
-function storedProblem(s: StrokeData): string | null {
+function storedProblem(s: StrokeData, seen?: { grained: number }): string | null {
   const o = outlineStroke(s);
+  if (seen !== undefined && holeQuads(o).length > 0) {
+    seen.grained++;
+  }
   const d = outlineDiff(o, outlineStroke(s));
   if (d !== null) {
     return `not deterministic: ${d}`;
@@ -454,7 +469,10 @@ interface Gesture {
  * 0.25–4 pt at 1–12 ms, pressure and altitude walking by up to ±0.15; a pen may report zero
  * pressure throughout (a USB-C Pencil, stored as simulated).
  */
-function handReadingsArb(pointerType: PointerType, angles: boolean): fc.Arbitrary<PointerReading[]> {
+function handReadingsArb(
+  pointerType: PointerType,
+  angles: boolean,
+): fc.Arbitrary<PointerReading[]> {
   const step = fc.record({
     turn: fc.double({ min: -1, max: 1, noNaN: true }),
     len: fc.double({ min: 0.25, max: 4, noNaN: true }),
@@ -647,7 +665,6 @@ function drive(
   raster: boolean,
 ): { stroke: StrokeData; outline: Outline; problem: string | null; changed: number } {
   const b = createOutlineBuilder(g.options);
-  let latest: Outline = EMPTY;
   let reported: Outline | null = null;
   let problem: string | null = null;
   let changed = 0;
@@ -658,6 +675,7 @@ function drive(
     b.push(g.readings.slice(i, i + n));
     i += n;
     const view = g.views[step % g.views.length] ?? 0;
+    let latest: Outline;
     if (view === 0) {
       latest = copyOutline(b.current());
     } else {
@@ -742,6 +760,54 @@ const pencilStrokeArb: fc.Arbitrary<StrokeData> = fc
     });
   });
 
+/**
+ * Long pencil strokes, so that holes settle well before the last reading (fast-check's bias
+ * makes most of `pencilStrokeArb`'s steps zero or tiny): 60–300 pt in steps of 0.5–4 pt at
+ * 4–12 ms, the heading turning by up to ±0.3 rad and pressure and altitude walking by up to
+ * ±0.1 per step (a seeded run, too long for an `fc.array`); any width, stabiliser and mode.
+ */
+const longPencilArb: fc.Arbitrary<StrokeData> = fc
+  .record({
+    width: fc.integer({ min: 1, max: 96 }).map((v) => v / 4),
+    stabiliser: fc.constantFrom(0, 0, 25, 60, 100),
+    mode: fc.constantFrom<PressureMode>('measured', 'measured', 'simulated', 'none'),
+    angles: fc.boolean(),
+    x0: fc.double({ min: -500, max: 500, noNaN: true }),
+    y0: fc.double({ min: -500, max: 500, noNaN: true }),
+    length: fc.double({ min: 60, max: 300, noNaN: true }),
+    step: fc.double({ min: 0.5, max: 4, noNaN: true }),
+    seed: fc.nat(),
+  })
+  .map((o) => {
+    const rand = mulberry32(o.seed);
+    const n = Math.ceil(o.length / o.step);
+    const az = rand() * 6.28;
+    let h = (rand() * 2 - 1) * Math.PI;
+    const x = [o.x0];
+    const y = [o.y0];
+    const t = [0];
+    const p = [rand()];
+    const a = [rand() * HALF_PI];
+    for (let i = 0; i < n; i++) {
+      h += (rand() - 0.5) * 0.6;
+      x.push((x[i] ?? 0) + o.step * Math.cos(h));
+      y.push((y[i] ?? 0) + o.step * Math.sin(h));
+      t.push((t[i] ?? 0) + 4 + rand() * 8);
+      p.push(clamp((p[i] ?? 0) + (rand() - 0.5) * 0.2, 0, 1));
+      a.push(clamp((a[i] ?? 0) + (rand() - 0.5) * 0.2, 0, HALF_PI));
+    }
+    return makeStroke({
+      tool: TOOL.pencil,
+      style: { width: o.width, stabiliser: o.stabiliser },
+      x,
+      y,
+      t,
+      pressureMode: o.mode,
+      ...(o.mode === 'measured' ? { pressure: p } : {}),
+      ...(o.angles ? { altitude: a, azimuth: a.map(() => az) } : {}),
+    });
+  });
+
 /** Feeds sample i of a stored stroke to a core exactly as `feedStroke` does; returns the time code. */
 function feedSample(core: InkCore, s: StrokeData, i: number, tq: number): number {
   const c = s.samples;
@@ -771,6 +837,133 @@ function pathDistance(path: readonly Point[], px: number, py: number): number {
     best = Math.min(best, Math.hypot(a.x + u * dx - px, a.y + u * dy - py));
   }
   return best;
+}
+
+/** Raw polyline length of a stroke's samples (pt). */
+function rawLength(s: StrokeData): number {
+  const { x, y } = s.samples;
+  let len = 0;
+  for (let i = 1; i < x.length; i++) {
+    len += Math.hypot((x[i] ?? 0) - (x[i - 1] ?? 0), (y[i] ?? 0) - (y[i - 1] ?? 0));
+  }
+  return len;
+}
+
+/** A small seeded generator (mulberry32) for sample runs too long for an `fc.array`. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A smooth centreline for the monotonicity pairs (pressure and angle planes come per pair). */
+interface Spine {
+  readonly width: number;
+  readonly x: number[];
+  readonly y: number[];
+  readonly az: number;
+}
+
+/**
+ * Width 2–16 pt, 150–300 pt long in steps of 1–3 pt, turning by at most π/2 in all: the
+ * curvature radius stays ≥ 95 pt, above the widest half-width (20 pt), so the body never folds.
+ */
+const spineArb: fc.Arbitrary<Spine> = fc
+  .record({
+    width: fc.integer({ min: 8, max: 64 }).map((v) => v / 4),
+    x0: fc.double({ min: -300, max: 300, noNaN: true }),
+    y0: fc.double({ min: -300, max: 300, noNaN: true }),
+    heading: fc.double({ min: -Math.PI, max: Math.PI, noNaN: true }),
+    turn: fc.double({ min: -HALF_PI, max: HALF_PI, noNaN: true }),
+    step: fc.double({ min: 1, max: 3, noNaN: true }),
+    length: fc.double({ min: 150, max: 300, noNaN: true }),
+    az: fc.double({ min: 0, max: 6.28, noNaN: true }),
+  })
+  .map((o) => {
+    const n = Math.ceil(o.length / o.step);
+    const x = [o.x0];
+    const y = [o.y0];
+    let h = o.heading;
+    for (let i = 0; i < n; i++) {
+      h += o.turn / n;
+      x.push((x[i] ?? 0) + o.step * Math.cos(h));
+      y.push((y[i] ?? 0) + o.step * Math.sin(h));
+    }
+    return { width: o.width, x, y, az: o.az };
+  });
+
+/** A measured pencil stroke along a spine, moved by (dx, dy), at constant pressure (and altitude). */
+function spineStroke(
+  sp: Spine,
+  pressure: number,
+  altitude: number | null,
+  dx = 0,
+  dy = 0,
+): StrokeData {
+  return makeStroke({
+    tool: TOOL.pencil,
+    style: { width: sp.width, stabiliser: 0 },
+    x: sp.x.map((v) => v + dx),
+    y: sp.y.map((v) => v + dy),
+    pressureMode: 'measured',
+    pressure: sp.x.map(() => pressure),
+    ...(altitude === null
+      ? {}
+      : { altitude: sp.x.map(() => altitude), azimuth: sp.x.map(() => sp.az) }),
+  });
+}
+
+/** Scanline spacing (pt) of the coverage measurement: at least 6 lines across the smallest hole. */
+const COVERAGE_DY = 0.05;
+
+/** Placements per mean-coverage measurement. */
+const PHASES = 8;
+
+/**
+ * Where a monotonicity stroke is placed: `PHASES` moves by whole cells to unrelated cells (7 and
+ * 11 cells per step, so every placement meets other teeth) plus a fraction of a cell, with the
+ * x and y fractions spread evenly over [0, 1) (k/8 and 3k mod 8 / 8). The grain is anchored to
+ * the page, so the cells one stroke meets depend on where it lands; the coverage the pencil
+ * promises is the mean over where it lands, and these placements sample it evenly.
+ */
+function placements(width: number): [number, number][] {
+  const cell = grainCell(Math.fround(width));
+  return Array.from({ length: PHASES }, (_, k) => [
+    cell * (7 * k + k / PHASES),
+    cell * (11 * k + ((3 * k) % PHASES) / PHASES),
+  ]);
+}
+
+/**
+ * Allowed drop of mean coverage within a monotonicity pair. Mean coverage over placements is
+ * monotone by construction: pressure changes only which cells hold a hole (the hole size, the
+ * lattice and the share of the body that can hold holes stay the same), and a more upright
+ * pencil keeps more cells solid and also narrows the share that can hold holes. `PHASES`
+ * placements sample that mean with a little noise: the worst drop measured on adversarial
+ * lattice-aligned lines was 0.0001 (`docs/notes/B1p.md`), while a pressure step of 0.25 raises
+ * the coverage formula by at least 0.0875. A single placement can drop by a few hundredths at
+ * narrow widths (a lattice row enters the band that can hold holes), hence the mean.
+ */
+const MONOTONE_TOL = 1e-3;
+
+/**
+ * Mean coverage of a spine stroke over `placements` (total filled over total body area, rastered
+ * under nonzero on page-anchored scanlines).
+ */
+function meanCoverage(sp: Spine, pressure: number, altitude: number | null): number {
+  let full = 0;
+  let body = 0;
+  for (const [dx, dy] of placements(sp.width)) {
+    const a = gridAreas(outlineStroke(spineStroke(sp, pressure, altitude, dx, dy)), COVERAGE_DY);
+    full += a.full;
+    body += a.body;
+  }
+  return full / body;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -852,7 +1045,8 @@ describe('pencil and tape pens (B1p)', () => {
         (w, p1, p2, a1, a2) => {
           const [plo, phi] = p1 <= p2 ? [p1, p2] : [p2, p1];
           const [alo, ahi] = a1 <= a2 ? [a1, a2] : [a2, a1];
-          const hw = (p: number, a: number): number => penHalfWidth(TOOL.pencil, w, p, 1, 0, 1, 0, a);
+          const hw = (p: number, a: number): number =>
+            penHalfWidth(TOOL.pencil, w, p, 1, 0, 1, 0, a);
           expect(hw(plo, alo)).toBeLessThanOrEqual(hw(phi, alo));
           expect(hw(plo, alo)).toBeGreaterThanOrEqual(hw(plo, ahi));
           expect(hw(plo, ahi)).toBeGreaterThanOrEqual((w / 2) * PENCIL_PRESSURE_WIDTH_MIN);
@@ -974,7 +1168,10 @@ describe('pencil grain lattice (B1p)', () => {
       expect(side / cell).toBeCloseTo(PENCIL_GRAIN_HOLE_PT / PENCIL_GRAIN_CELL_PT, 12);
       // Neighbouring hole centres are at least (1 − 2J)·cell apart, more than two half-diagonals.
       expect((1 - 2 * PENCIL_GRAIN_JITTER) * cell).toBeGreaterThan(2 * side * Math.SQRT1_2);
-      expect(grainClearance(cell)).toBeCloseTo(side * Math.SQRT1_2 + PENCIL_GRAIN_MARGIN * cell, 12);
+      expect(grainClearance(cell)).toBeCloseTo(
+        side * Math.SQRT1_2 + PENCIL_GRAIN_MARGIN * cell,
+        12,
+      );
     }
     expect(grainCell(1)).toBe(PENCIL_GRAIN_CELL_PT);
     expect(grainCell(16)).toBe(Math.sqrt(5));
@@ -1034,6 +1231,32 @@ describe('pencil outlines (B1p)', () => {
     }
   });
 
+  it('golden outlines (algorithmVersion 1): body within 1e-9 pt, hole cells exact, holes by digest', () => {
+    expect(INK_ALGORITHM_VERSION).toBe(1);
+    const strokes = pencilGoldenStrokes();
+    expect(Object.keys(PENCIL_GOLDEN)).toEqual(strokes.map((g) => g.name));
+    for (const { name, stroke } of strokes) {
+      const want = PENCIL_GOLDEN[name] ?? { body: [], cells: [], holes: '' };
+      const o = outlineStroke(stroke);
+      const body = bodyOutline(o).points;
+      expect(body.length, name).toBe(want.body.length);
+      let worst = 0;
+      for (let i = 0; i < body.length; i++) {
+        worst = Math.max(worst, Math.abs((body[i] ?? 0) - (want.body[i] ?? 0)));
+      }
+      expect(worst, name).toBeLessThanOrEqual(1e-9);
+      const q = holeQuads(o);
+      const cell = grainCell(Math.fround(stroke.style.width));
+      const cells: number[] = [];
+      for (let h = 0; h < q.length / 8; h++) {
+        const [cx, cy] = holeCentre(q, h);
+        cells.push(Math.floor(cx / cell), Math.floor(cy / cell));
+      }
+      expect(cells, name).toEqual(want.cells);
+      expect(goldenDigest(q), name).toBe(want.holes);
+    }
+  });
+
   it('traceOutline: bodyOnly traces the body alone; tape and tools 1–4 trace the same either way', () => {
     const calls = (o: Outline, bodyOnly: boolean): string[] => {
       const log: string[] = [];
@@ -1080,20 +1303,73 @@ describe('pencil outlines (B1p)', () => {
     expect(strokeTouches(o, [{ x: cx + 1000, y: cy }], 0.05)).toBe(false);
   });
 
-  it('hostile records give finite outlines with a bounded hole count', () => {
-    const cases = [
-      makeStroke({ tool: TOOL.pencil, style: { width: 16 }, x: [0, 1e6], y: [0, 0], pressure: [0.1, 0.1] }),
-      makeStroke({ tool: TOOL.pencil, style: { width: 1e30 }, x: [0, 10], y: [0, 0] }),
-      makeStroke({ tool: TOOL.pencil, style: { width: 1e30 }, x: [5], y: [5] }),
-      makeStroke({ tool: TOOL.pencil, style: { width: 1e-6 }, x: [0, 10, 20], y: [0, 5, 0] }),
-    ];
-    for (const s of cases) {
-      const o = outlineStroke(s);
-      expect(o.points.length).toBeGreaterThan(0);
-      expect(o.points.every((v) => Number.isFinite(v))).toBe(true);
-      expect(holeQuads(o).length / 8).toBeLessThanOrEqual(PENCIL_GRAIN_MAX_CELLS);
+  it('self-overlap: a hole under another pass of the same stroke stays graphite; elsewhere paper shows', () => {
+    // A hairpin out along y = 0.21 and back along y = 2.21 at 8 pt and measured pressure 0
+    // (half-width 2.6 pt, coverage 0.25): the passes overlap in a 3.2 pt band where the traced
+    // body winds twice. A reverse-wound hole there leaves winding 1 (filled: darker graphite,
+    // spec item 5); where the body winds once, the hole leaves 0 and the paper shows.
+    const x: number[] = [];
+    const y: number[] = [];
+    for (let i = 0; i <= 100; i++) {
+      x.push(i + 0.37);
+      y.push(0.21);
     }
-  }, SLOW);
+    for (let i = 100; i >= 0; i--) {
+      x.push(i + 0.37);
+      y.push(2.21);
+    }
+    const o = outlineStroke(
+      makeStroke({
+        tool: TOOL.pencil,
+        style: { width: 8 },
+        x,
+        y,
+        pressureMode: 'measured',
+        pressure: x.map(() => 0),
+      }),
+    );
+    expect(grainProblem(o, 8)).toBeNull();
+    const body = windingField(bodyOutline(o));
+    const full = windingField(o);
+    const q = holeQuads(o);
+    let hidden = 0;
+    let shown = 0;
+    for (let h = 0; h < q.length / 8; h++) {
+      const [cx, cy] = holeCentre(q, h);
+      const wb = Math.abs(body(cx, cy));
+      expect(wb).toBeGreaterThan(0);
+      expect(Math.abs(full(cx, cy))).toBe(wb - 1);
+      if (wb >= 2) hidden++;
+      else shown++;
+    }
+    expect(hidden).toBeGreaterThan(0);
+    expect(shown).toBeGreaterThan(0);
+  });
+
+  it(
+    'hostile records give finite outlines with a bounded hole count',
+    () => {
+      const cases = [
+        makeStroke({
+          tool: TOOL.pencil,
+          style: { width: 16 },
+          x: [0, 1e6],
+          y: [0, 0],
+          pressure: [0.1, 0.1],
+        }),
+        makeStroke({ tool: TOOL.pencil, style: { width: 1e30 }, x: [0, 10], y: [0, 0] }),
+        makeStroke({ tool: TOOL.pencil, style: { width: 1e30 }, x: [5], y: [5] }),
+        makeStroke({ tool: TOOL.pencil, style: { width: 1e-6 }, x: [0, 10, 20], y: [0, 5, 0] }),
+      ];
+      for (const s of cases) {
+        const o = outlineStroke(s);
+        expect(o.points.length).toBeGreaterThan(0);
+        expect(o.points.every((v) => Number.isFinite(v))).toBe(true);
+        expect(holeQuads(o).length / 8).toBeLessThanOrEqual(PENCIL_GRAIN_MAX_CELLS);
+      }
+    },
+    SLOW,
+  );
 
   it('[D3] decode failures and unknown tools still give no outline and never throw', () => {
     const first = pencilGoldenStrokes()[0];
@@ -1125,277 +1401,619 @@ describe('pencil outlines (B1p)', () => {
 });
 
 describe('pencil properties (B1p)', () => {
-  it('[E1] any push split plus peeks: finish().outline equals outlineStroke(finish().stroke) bit for bit, holes included', () => {
-    let grained = 0;
-    fc.assert(
-      fc.property(gestureArb, (g) => {
-        const live = drive(g, false);
-        expect(live.problem).toBeNull();
-        const batch = createOutlineBuilder(g.options);
-        batch.push(g.readings);
-        const once = batch.finish({ createdAt: HLC });
-        expect(outlineDiff(once.outline, live.outline)).toBeNull();
-        const bytes = encodeStroke(live.stroke);
-        expect(encodeStroke(once.stroke)).toEqual(bytes);
-        const back = decodeStroke(bytes);
-        expect(back.ok).toBe(true);
-        if (!back.ok) return;
-        expect(outlineDiff(outlineStroke(back.stroke), live.outline)).toBeNull();
-        expect(outlineDiff(outlineStroke(live.stroke), live.outline)).toBeNull();
-        expect(encodeStroke(back.stroke)).toEqual(bytes);
-        if (holeQuads(live.outline).length > 0) grained++;
-      }),
-      seeded(RUNS.e1),
-    );
-    expect(grained).toBeGreaterThan(RUNS.e1 / 4);
-  }, SLOW);
-
-  it('[E1] dirtyBounds covers every changed segment and pixel after a sharp turn, holes included', () => {
-    let changed = 0;
-    fc.assert(
-      fc.property(turnGestureArb, (g) => {
-        const r = drive(g, true);
-        expect(r.problem).toBeNull();
-        changed += r.changed;
-      }),
-      seeded(RUNS.turns),
-    );
-    expect(changed).toBeGreaterThan(0);
-  }, SLOW);
-
-  it('[E1] dirtyBounds covers every changed pixel of dense handwriting, holes included', () => {
-    let changed = 0;
-    fc.assert(
-      fc.property(denseGestureArb, (g) => {
-        const r = drive(g, true);
-        expect(r.problem).toBeNull();
-        changed += r.changed;
-      }),
-      seeded(RUNS.dense),
-    );
-    expect(changed).toBeGreaterThan(0);
-  }, SLOW);
-
-  it('stored strokes: deterministic, finite, monotone time, inside strokeBounds, holes on the lattice inside the body', () => {
-    fc.assert(
-      fc.property(pencilStrokeArb, (s) => {
-        expect(storedProblem(s)).toBeNull();
-      }),
-      seeded(RUNS.stored),
-    );
-  }, SLOW);
-
-  it('builder-made strokes keep the stored-stroke invariants', () => {
-    fc.assert(
-      fc.property(
-        fc.oneof(
-          handReadingsArb('pen', true),
-          handReadingsArb('touch', false),
-          readingsArb({ angles: true, twist: true, wild: true, maxLength: 80 }),
-        ),
-        fc.integer({ min: 1, max: 96 }).map((v) => v / 4),
-        fc.constantFrom(0, 0, 30, 100),
-        (readings, width, stabiliser) => {
-          const pointerType = readings[0]?.pointerType ?? 'pen';
-          const b = createOutlineBuilder({
-            tool: TOOL.pencil,
-            style: style({ width, stabiliser }),
-            pointerType,
-            twistSeen: true,
-          });
-          b.push(readings);
-          const { stroke } = b.finish({ createdAt: HLC });
-          expect(storedProblem(stroke)).toBeNull();
-        },
-      ),
-      seeded(RUNS.built),
-    );
-  }, SLOW);
-
-  it('[grain] page-anchored: the raster of the whole stroke equals the union of tile rasters', () => {
-    let holePixels = 0;
-    fc.assert(
-      fc.property(
-        pencilStrokeArb,
-        fc.nat({ max: 3 }),
-        fc.double({ min: 0.2, max: 0.8, noNaN: true }),
-        fc.double({ min: 0.2, max: 0.8, noNaN: true }),
-        (s, kind, fa, fb) => {
-          const whole = outlineStroke(s);
-          const box = outlineBounds(whole);
-          if (box === null) return;
-          const back = decodeStroke(encodeStroke(s));
+  it(
+    '[E1] any push split plus peeks: finish().outline equals outlineStroke(finish().stroke) bit for bit, holes included',
+    () => {
+      let grained = 0;
+      fc.assert(
+        fc.property(gestureArb, (g) => {
+          const live = drive(g, false);
+          expect(live.problem).toBeNull();
+          const batch = createOutlineBuilder(g.options);
+          batch.push(g.readings);
+          const once = batch.finish({ createdAt: HLC });
+          expect(outlineDiff(once.outline, live.outline)).toBeNull();
+          const bytes = encodeStroke(live.stroke);
+          expect(encodeStroke(once.stroke)).toEqual(bytes);
+          const back = decodeStroke(bytes);
           expect(back.ok).toBe(true);
           if (!back.ok) return;
-          const again = outlineStroke(back.stroke);
-          const step = Math.max(0.25, Math.max(box.w, box.h) / 200);
-          const [i0, j0, cols, rows] = windowFor(box, step);
-          const full = rasterize(whole, i0, j0, cols, rows, step);
-          const body = rasterize(bodyOutline(whole), i0, j0, cols, rows, step);
-          for (let k = 0; k < full.length; k++) {
-            if (body[k] === 1 && full[k] === 0) holePixels++;
-          }
-          const ca = Math.max(1, Math.min(cols - 1, Math.floor(cols * fa)));
-          const cb = Math.max(ca + 1, Math.min(cols - 1, Math.floor(cols * fb)));
-          const ra = Math.max(1, Math.min(rows - 1, Math.floor(rows * fb)));
-          const tiles: [number, number, number, number][] =
-            kind === 0
-              ? [
-                  [0, 0, ca, rows],
-                  [ca, 0, cols - ca, rows],
-                ]
-              : kind === 1
+          expect(outlineDiff(outlineStroke(back.stroke), live.outline)).toBeNull();
+          expect(outlineDiff(outlineStroke(live.stroke), live.outline)).toBeNull();
+          expect(encodeStroke(back.stroke)).toEqual(bytes);
+          if (holeQuads(live.outline).length > 0) grained++;
+        }),
+        seeded(RUNS.e1),
+      );
+      expect(grained).toBeGreaterThan(RUNS.e1 / 4);
+    },
+    SLOW,
+  );
+
+  it(
+    '[E1] dirtyBounds covers every changed segment and pixel after a sharp turn, holes included',
+    () => {
+      let changed = 0;
+      fc.assert(
+        fc.property(turnGestureArb, (g) => {
+          const r = drive(g, true);
+          expect(r.problem).toBeNull();
+          changed += r.changed;
+        }),
+        seeded(RUNS.turns),
+      );
+      expect(changed).toBeGreaterThan(0);
+    },
+    SLOW,
+  );
+
+  it(
+    '[E1] dirtyBounds covers every changed pixel of dense handwriting, holes included',
+    () => {
+      let changed = 0;
+      fc.assert(
+        fc.property(denseGestureArb, (g) => {
+          const r = drive(g, true);
+          expect(r.problem).toBeNull();
+          changed += r.changed;
+        }),
+        seeded(RUNS.dense),
+      );
+      expect(changed).toBeGreaterThan(0);
+    },
+    SLOW,
+  );
+
+  it(
+    'stored strokes: deterministic, finite, monotone time, inside strokeBounds, holes on the lattice inside the body',
+    () => {
+      const seen = { grained: 0 };
+      fc.assert(
+        fc.property(pencilStrokeArb, (s) => {
+          expect(storedProblem(s, seen)).toBeNull();
+        }),
+        seeded(RUNS.stored),
+      );
+      expect(seen.grained).toBeGreaterThan(RUNS.stored / 4);
+    },
+    SLOW,
+  );
+
+  it(
+    'builder-made strokes keep the stored-stroke invariants',
+    () => {
+      const seen = { grained: 0 };
+      fc.assert(
+        fc.property(
+          fc.oneof(
+            handReadingsArb('pen', true),
+            handReadingsArb('touch', false),
+            readingsArb({ angles: true, twist: true, wild: true, maxLength: 80 }),
+          ),
+          fc.integer({ min: 1, max: 96 }).map((v) => v / 4),
+          fc.constantFrom(0, 0, 30, 100),
+          (readings, width, stabiliser) => {
+            const pointerType = readings[0]?.pointerType ?? 'pen';
+            const b = createOutlineBuilder({
+              tool: TOOL.pencil,
+              style: style({ width, stabiliser }),
+              pointerType,
+              twistSeen: true,
+            });
+            b.push(readings);
+            const { stroke } = b.finish({ createdAt: HLC });
+            expect(storedProblem(stroke, seen)).toBeNull();
+          },
+        ),
+        seeded(RUNS.built),
+      );
+      expect(seen.grained).toBeGreaterThan(RUNS.built / 4);
+    },
+    SLOW,
+  );
+
+  it(
+    '[grain] page-anchored: the raster of the whole stroke equals the union of tile rasters',
+    () => {
+      let holePixels = 0;
+      fc.assert(
+        fc.property(
+          pencilStrokeArb,
+          fc.nat({ max: 3 }),
+          fc.double({ min: 0.2, max: 0.8, noNaN: true }),
+          fc.double({ min: 0.2, max: 0.8, noNaN: true }),
+          (s, kind, fa, fb) => {
+            const whole = outlineStroke(s);
+            const box = outlineBounds(whole);
+            if (box === null) return;
+            const back = decodeStroke(encodeStroke(s));
+            expect(back.ok).toBe(true);
+            if (!back.ok) return;
+            const again = outlineStroke(back.stroke);
+            const step = Math.max(0.25, Math.max(box.w, box.h) / 200);
+            const [i0, j0, cols, rows] = windowFor(box, step);
+            const full = rasterize(whole, i0, j0, cols, rows, step);
+            const body = rasterize(bodyOutline(whole), i0, j0, cols, rows, step);
+            for (let k = 0; k < full.length; k++) {
+              if (body[k] === 1 && full[k] === 0) holePixels++;
+            }
+            const ca = Math.max(1, Math.min(cols - 1, Math.floor(cols * fa)));
+            const cb = Math.max(ca + 1, Math.min(cols - 1, Math.floor(cols * fb)));
+            const ra = Math.max(1, Math.min(rows - 1, Math.floor(rows * fb)));
+            const tiles: [number, number, number, number][] =
+              kind === 0
                 ? [
-                    [0, 0, cols, ra],
-                    [0, ra, cols, rows - ra],
+                    [0, 0, ca, rows],
+                    [ca, 0, cols - ca, rows],
                   ]
-                : kind === 2
+                : kind === 1
                   ? [
-                      [0, 0, ca, ra],
-                      [ca, 0, cols - ca, ra],
-                      [0, ra, ca, rows - ra],
-                      [ca, ra, cols - ca, rows - ra],
+                      [0, 0, cols, ra],
+                      [0, ra, cols, rows - ra],
                     ]
-                  : [
-                      [0, 0, ca, rows],
-                      [ca, 0, cb - ca, rows],
-                      [cb, 0, cols - cb, rows],
-                    ];
-          let covered = 0;
-          for (const [ti, tj, tc, tr] of tiles) {
-            if (tc <= 0 || tr <= 0) continue;
-            const tile = rasterize(again, i0 + ti, j0 + tj, tc, tr, step);
-            for (let j = 0; j < tr; j++) {
-              for (let i = 0; i < tc; i++) {
-                const want = full[(tj + j) * cols + ti + i];
-                if (tile[j * tc + i] !== want) {
-                  throw new Error(`tile pixel (${String(ti + i)}, ${String(tj + j)}) differs`);
+                  : kind === 2
+                    ? [
+                        [0, 0, ca, ra],
+                        [ca, 0, cols - ca, ra],
+                        [0, ra, ca, rows - ra],
+                        [ca, ra, cols - ca, rows - ra],
+                      ]
+                    : [
+                        [0, 0, ca, rows],
+                        [ca, 0, cb - ca, rows],
+                        [cb, 0, cols - cb, rows],
+                      ];
+            let covered = 0;
+            for (const [ti, tj, tc, tr] of tiles) {
+              if (tc <= 0 || tr <= 0) continue;
+              const tile = rasterize(again, i0 + ti, j0 + tj, tc, tr, step);
+              for (let j = 0; j < tr; j++) {
+                for (let i = 0; i < tc; i++) {
+                  const want = full[(tj + j) * cols + ti + i];
+                  if (tile[j * tc + i] !== want) {
+                    throw new Error(`tile pixel (${String(ti + i)}, ${String(tj + j)}) differs`);
+                  }
+                  covered++;
                 }
-                covered++;
+              }
+            }
+            expect(covered).toBe(cols * rows);
+          },
+        ),
+        seeded(RUNS.tiles),
+      );
+      expect(holePixels).toBeGreaterThan(0);
+    },
+    SLOW,
+  );
+
+  it(
+    '[grain] precise erase: holes farther than D from every cut are identical in the pieces',
+    () => {
+      let kept = 0;
+      let carried = 0;
+      const caseArb = fc
+        .record({
+          width: fc.integer({ min: 2, max: 48 }).map((v) => v / 4),
+          mode: fc.constantFrom<PressureMode>('measured', 'none', 'simulated'),
+          stabiliser: fc.constantFrom(0, 0, 25),
+          angles: fc.boolean(),
+          x0: fc.double({ min: -200, max: 200, noNaN: true }),
+          y0: fc.double({ min: -200, max: 200, noNaN: true }),
+          slope: fc.double({ min: -1, max: 1, noNaN: true }),
+          p0: fc.double({ min: 0, max: 1, noNaN: true }),
+          a0: fc.double({ min: 0, max: HALF_PI, noNaN: true }),
+          az: fc.double({ min: 0, max: 6.28, noNaN: true }),
+          steps: fc.array(
+            fc.record({
+              dx: fc.double({ min: 1, max: 2, noNaN: true }),
+              ds: fc.double({ min: -0.2, max: 0.2, noNaN: true }),
+              dp: fc.double({ min: -0.1, max: 0.1, noNaN: true }),
+              da: fc.double({ min: -0.1, max: 0.1, noNaN: true }),
+            }),
+            { minLength: 29, maxLength: 79, size: 'medium' },
+          ),
+          at: fc.double({ min: 0.15, max: 0.85, noNaN: true }),
+          radius: fc.double({ min: 0.25, max: 4, noNaN: true }),
+        })
+        .map((o) => {
+          const x = [o.x0];
+          const y = [o.y0];
+          const p = [o.p0];
+          const a = [o.a0];
+          let slope = o.slope;
+          let gap = 0;
+          for (const st of o.steps) {
+            slope = clamp(slope + st.ds, -1, 1);
+            const dx = st.dx * o.width;
+            gap = Math.max(gap, Math.hypot(dx, slope * dx));
+            x.push((x[x.length - 1] ?? 0) + dx);
+            y.push((y[y.length - 1] ?? 0) + slope * dx);
+            p.push(clamp((p[p.length - 1] ?? 0) + st.dp, 0, 1));
+            a.push(clamp((a[a.length - 1] ?? 0) + st.da, 0, HALF_PI));
+          }
+          const stroke = makeStroke({
+            tool: TOOL.pencil,
+            style: { width: o.width, stabiliser: o.stabiliser },
+            x,
+            y,
+            pressureMode: o.mode,
+            ...(o.mode === 'measured' ? { pressure: p } : {}),
+            ...(o.angles ? { altitude: a, azimuth: a.map(() => o.az) } : {}),
+          });
+          const k = Math.round(o.at * (x.length - 1));
+          const r3 = 3 * maxFootprintRadius(stroke);
+          const cx = x[k] ?? 0;
+          const cy = y[k] ?? 0;
+          const path: Point[] = [
+            { x: cx, y: cy - r3 },
+            { x: cx, y: cy + r3 },
+          ];
+          return { stroke, path, radius: o.radius, gap };
+        });
+      fc.assert(
+        fc.property(caseArb, ({ stroke, path, radius, gap }) => {
+          const pieces = preciseErase(stroke, path, radius);
+          if (pieces === null) return;
+          const w = Math.fround(stroke.style.width);
+          const R = maxFootprintRadius(stroke);
+          const D =
+            tailWindow(penProfile(TOOL.pencil, w)) +
+            4 * R +
+            2 * grainClearance(grainCell(w)) +
+            0.5 * w +
+            2 * gap;
+          const cuts: Point[] = [];
+          for (const piece of pieces) {
+            const { x, y } = piece.samples;
+            cuts.push({ x: x[0] ?? 0, y: y[0] ?? 0 });
+            cuts.push({ x: x[x.length - 1] ?? 0, y: y[y.length - 1] ?? 0 });
+          }
+          const far = (cx: number, cy: number): boolean =>
+            cuts.every((c) => Math.hypot(c.x - cx, c.y - cy) > D);
+          const oq = holeQuads(outlineStroke(stroke));
+          const originalKeys = new Set<string>();
+          for (let h = 0; h < oq.length / 8; h++) originalKeys.add(holeKey(oq, h));
+          const pieceKeys = new Set<string>();
+          for (const piece of pieces) {
+            const pq = holeQuads(outlineStroke(piece));
+            for (let h = 0; h < pq.length / 8; h++) {
+              const key = holeKey(pq, h);
+              pieceKeys.add(key);
+              const [cx, cy] = holeCentre(pq, h);
+              if (far(cx, cy)) {
+                expect(originalKeys.has(key), `piece hole at (${String(cx)}, ${String(cy)})`).toBe(
+                  true,
+                );
+                kept++;
               }
             }
           }
-          expect(covered).toBe(cols * rows);
-        },
-      ),
-      seeded(RUNS.tiles),
-    );
-    expect(holePixels).toBeGreaterThan(0);
-  }, SLOW);
-
-  it('[grain] precise erase: holes farther than D from every cut are identical in the pieces', () => {
-    let kept = 0;
-    let carried = 0;
-    const caseArb = fc
-      .record({
-        width: fc.integer({ min: 2, max: 48 }).map((v) => v / 4),
-        mode: fc.constantFrom<PressureMode>('measured', 'none', 'simulated'),
-        stabiliser: fc.constantFrom(0, 0, 25),
-        angles: fc.boolean(),
-        x0: fc.double({ min: -200, max: 200, noNaN: true }),
-        y0: fc.double({ min: -200, max: 200, noNaN: true }),
-        slope: fc.double({ min: -1, max: 1, noNaN: true }),
-        p0: fc.double({ min: 0, max: 1, noNaN: true }),
-        a0: fc.double({ min: 0, max: HALF_PI, noNaN: true }),
-        az: fc.double({ min: 0, max: 6.28, noNaN: true }),
-        steps: fc.array(
-          fc.record({
-            dx: fc.double({ min: 1, max: 2, noNaN: true }),
-            ds: fc.double({ min: -0.2, max: 0.2, noNaN: true }),
-            dp: fc.double({ min: -0.1, max: 0.1, noNaN: true }),
-            da: fc.double({ min: -0.1, max: 0.1, noNaN: true }),
-          }),
-          { minLength: 29, maxLength: 79, size: 'medium' },
-        ),
-        at: fc.double({ min: 0.15, max: 0.85, noNaN: true }),
-        radius: fc.double({ min: 0.25, max: 4, noNaN: true }),
-      })
-      .map((o) => {
-        const x = [o.x0];
-        const y = [o.y0];
-        const p = [o.p0];
-        const a = [o.a0];
-        let slope = o.slope;
-        let gap = 0;
-        for (const st of o.steps) {
-          slope = clamp(slope + st.ds, -1, 1);
-          const dx = st.dx * o.width;
-          gap = Math.max(gap, Math.hypot(dx, slope * dx));
-          x.push((x[x.length - 1] ?? 0) + dx);
-          y.push((y[y.length - 1] ?? 0) + slope * dx);
-          p.push(clamp((p[p.length - 1] ?? 0) + st.dp, 0, 1));
-          a.push(clamp((a[a.length - 1] ?? 0) + st.da, 0, HALF_PI));
-        }
-        const stroke = makeStroke({
-          tool: TOOL.pencil,
-          style: { width: o.width, stabiliser: o.stabiliser },
-          x,
-          y,
-          pressureMode: o.mode,
-          ...(o.mode === 'measured' ? { pressure: p } : {}),
-          ...(o.angles ? { altitude: a, azimuth: a.map(() => o.az) } : {}),
-        });
-        const k = Math.round(o.at * (x.length - 1));
-        const r3 = 3 * maxFootprintRadius(stroke);
-        const cx = x[k] ?? 0;
-        const cy = y[k] ?? 0;
-        const path: Point[] = [
-          { x: cx, y: cy - r3 },
-          { x: cx, y: cy + r3 },
-        ];
-        return { stroke, path, radius: o.radius, gap };
-      });
-    fc.assert(
-      fc.property(caseArb, ({ stroke, path, radius, gap }) => {
-        const pieces = preciseErase(stroke, path, radius);
-        if (pieces === null) return;
-        const w = Math.fround(stroke.style.width);
-        const R = maxFootprintRadius(stroke);
-        const D =
-          tailWindow(penProfile(TOOL.pencil, w)) +
-          4 * R +
-          2 * grainClearance(grainCell(w)) +
-          0.5 * w +
-          2 * gap;
-        const cuts: Point[] = [];
-        for (const piece of pieces) {
-          const { x, y } = piece.samples;
-          cuts.push({ x: x[0] ?? 0, y: y[0] ?? 0 });
-          cuts.push({ x: x[x.length - 1] ?? 0, y: y[y.length - 1] ?? 0 });
-        }
-        const far = (cx: number, cy: number): boolean =>
-          cuts.every((c) => Math.hypot(c.x - cx, c.y - cy) > D);
-        const oq = holeQuads(outlineStroke(stroke));
-        const originalKeys = new Set<string>();
-        for (let h = 0; h < oq.length / 8; h++) originalKeys.add(holeKey(oq, h));
-        const pieceKeys = new Set<string>();
-        for (const piece of pieces) {
-          const pq = holeQuads(outlineStroke(piece));
-          for (let h = 0; h < pq.length / 8; h++) {
-            const key = holeKey(pq, h);
-            pieceKeys.add(key);
-            const [cx, cy] = holeCentre(pq, h);
-            if (far(cx, cy)) {
-              expect(originalKeys.has(key), `piece hole at (${String(cx)}, ${String(cy)})`).toBe(
+          for (let h = 0; h < oq.length / 8; h++) {
+            const [cx, cy] = holeCentre(oq, h);
+            if (far(cx, cy) && pathDistance(path, cx, cy) > radius + 2 * R) {
+              expect(pieceKeys.has(holeKey(oq, h)), `hole at (${String(cx)}, ${String(cy)})`).toBe(
                 true,
               );
-              kept++;
+              carried++;
+            }
+          }
+        }),
+        seeded(RUNS.erase),
+      );
+      expect(kept).toBeGreaterThan(0);
+      expect(carried).toBeGreaterThan(0);
+    },
+    SLOW,
+  );
+
+  it(
+    '[monotone] mean coverage (filled over body area, rastered) rises with pressure and altitude; the half-width follows',
+    () => {
+      let worst = Infinity;
+      let rose = 0;
+      fc.assert(
+        fc.property(
+          spineArb,
+          fc.double({ min: 0, max: 0.75, noNaN: true }),
+          fc.double({ min: 0, max: 1, noNaN: true }),
+          fc.option(fc.double({ min: 0, max: HALF_PI, noNaN: true }), { nil: null }),
+          fc.double({ min: 0.3, max: 1, noNaN: true }),
+          fc.double({ min: 0, max: HALF_PI - 0.26, noNaN: true }),
+          fc.double({ min: 0, max: 1, noNaN: true }),
+          (sp, pLo, u, alt, p, aLo, v) => {
+            const pHi = Math.min(1, pLo + 0.25 + u * (0.75 - pLo));
+            const aHi = Math.min(HALF_PI, aLo + 0.26 + v * (HALF_PI - 0.26 - aLo));
+            const pairs: [number, number | null, number, number | null, number][] = [
+              // More pressure: at least as wide and at least as dark.
+              [pLo, alt, pHi, alt, 1],
+              // More upright: at most as wide and at least as dark.
+              [p, aLo, p, aHi, -1],
+            ];
+            for (const [p0, a0, p1, a1, widen] of pairs) {
+              const margin = meanCoverage(sp, p1, a1) - meanCoverage(sp, p0, a0);
+              worst = Math.min(worst, margin);
+              if (margin > 0) rose++;
+              expect(margin).toBeGreaterThanOrEqual(-MONOTONE_TOL);
+              const a = strokeSpine(spineStroke(sp, p0, a0)).halfWidth;
+              const b = strokeSpine(spineStroke(sp, p1, a1)).halfWidth;
+              expect(b.length).toBe(a.length);
+              expect(a.findIndex((h, k) => widen * ((b[k] ?? 0) - h) < 0)).toBe(-1);
+            }
+          },
+        ),
+        seeded(RUNS.monotone),
+      );
+      expect(rose).toBeGreaterThan(RUNS.monotone);
+    },
+    SLOW,
+  );
+
+  it(
+    '[prefix] settled holes never change as the stroke grows; the last render equals outlineStroke',
+    () => {
+      // Runs in which holes settled before the last sample (the prefix check is not vacuous).
+      let settledEarly = 0;
+      fc.assert(
+        fc.property(
+          fc.oneof(pencilStrokeArb, longPencilArb),
+          fc.array(fc.integer({ min: 1, max: 12 }), { minLength: 1, maxLength: 20 }),
+          (s, batches) => {
+            const core = createCore(coreConfigFor(s, false));
+            const n = s.samples.x.length;
+            let prev = new Float64Array(0);
+            let prevFinal = 0;
+            let tq = 0;
+            let i = 0;
+            let step = 0;
+            let early = false;
+            while (i < n) {
+              const end = Math.min(n, i + (batches[step % batches.length] ?? 1));
+              for (; i < end; i++) tq = feedSample(core, s, i, tq);
+              step++;
+              const r = coreRender(core);
+              expect(r.finalHoles).toBeGreaterThanOrEqual(prevFinal);
+              expect(r.finalHoles * 8).toBeLessThanOrEqual(r.holes.length);
+              const keep = prevFinal * 8;
+              expect(bitDiff(r.holes.subarray(0, keep), prev.subarray(0, keep))).toBeNull();
+              if (i < n && r.finalHoles > 0) early = true;
+              prev = r.holes.slice();
+              prevFinal = r.finalHoles;
+            }
+            const last = renderOutline(TOOL.pencil, coreRender(core));
+            expect(outlineDiff(last, outlineStroke(s))).toBeNull();
+            const keep = prevFinal * 8;
+            expect(bitDiff(holeQuads(last).subarray(0, keep), prev.subarray(0, keep))).toBeNull();
+            if (early) settledEarly++;
+          },
+        ),
+        seeded(RUNS.prefix),
+      );
+      expect(settledEarly).toBeGreaterThan(RUNS.prefix / 4);
+    },
+    SLOW,
+  );
+
+  it(
+    '[fraction] holes take at most half of the body raster area: taps and strokes, widths 0.5–16, any coverage',
+    () => {
+      let worst = 0;
+      let grained = 0;
+      const check = (s: StrokeData): void => {
+        const o = outlineStroke(s);
+        const box = outlineBounds(o);
+        expect(box).not.toBeNull();
+        if (box === null) return;
+        const lines = Math.min(2000, Math.max(50, Math.ceil(box.h / 0.02)));
+        const body = filledArea(bodyOutline(o), lines);
+        const full = filledArea(o, lines);
+        const holes = holeQuads(o).length / 8;
+        const side = grainHoleSide(grainCell(Math.fround(s.style.width)));
+        expect(body).toBeGreaterThan(0);
+        // Holes add no ink, take at most half of the body, and so do their exact areas.
+        expect(full).toBeLessThanOrEqual(body * (1 + 1e-9));
+        expect(full).toBeGreaterThanOrEqual(0.5 * body);
+        expect(holes * side * side).toBeLessThanOrEqual(0.5 * body);
+        worst = Math.max(worst, 1 - full / body);
+        if (holes > 0) grained++;
+      };
+      const fractionArb = fc
+        .record({
+          width: fc.integer({ min: 2, max: 64 }).map((v) => v / 4),
+          p: fc.oneof(fc.constant(0), fc.double({ min: 0, max: 1, noNaN: true })),
+          alt: fc.oneof(fc.constant(0), fc.double({ min: 0, max: HALF_PI, noNaN: true })),
+          az: fc.double({ min: 0, max: 6.28, noNaN: true }),
+          kind: fc.constantFrom('tap', 'short', 'long'),
+          u: fc.double({ min: 0, max: 1, noNaN: true }),
+          n: fc.integer({ min: 1, max: 40 }),
+          turn: fc.double({ min: -0.5, max: 0.5, noNaN: true }),
+          x0: fc.double({ min: -300, max: 300, noNaN: true }),
+          y0: fc.double({ min: -300, max: 300, noNaN: true }),
+          heading: fc.double({ min: -Math.PI, max: Math.PI, noNaN: true }),
+          stabiliser: fc.constantFrom(0, 0, 30),
+        })
+        .map((o) => {
+          const len = o.kind === 'tap' ? 0 : o.kind === 'short' ? 3 * o.u : 3 + 57 * o.u;
+          const n = o.kind === 'tap' ? Math.min(o.n, 3) : Math.max(2, o.n);
+          const x = [o.x0];
+          const y = [o.y0];
+          let h = o.heading;
+          for (let i = 1; i < n; i++) {
+            h += o.turn;
+            x.push((x[i - 1] ?? 0) + (len / (n - 1)) * Math.cos(h));
+            y.push((y[i - 1] ?? 0) + (len / (n - 1)) * Math.sin(h));
+          }
+          return makeStroke({
+            tool: TOOL.pencil,
+            style: { width: o.width, stabiliser: o.stabiliser },
+            x,
+            y,
+            pressureMode: 'measured',
+            pressure: x.map(() => o.p),
+            altitude: x.map(() => o.alt),
+            azimuth: x.map(() => o.az),
+          });
+        });
+      fc.assert(fc.property(fractionArb, check), seeded(RUNS.fraction));
+      // Every tap: 7 widths × 3 pressures × 3 tilts × 3 lattice positions × 1 or 3 samples.
+      const spots: readonly (readonly [number, number])[] = [
+        [0, 0],
+        [123.456, -78.9],
+        [-310.27, 250.13],
+      ];
+      for (const width of [0.5, 1, 2, 4, 8, 12, 16]) {
+        for (const p of [0, 0.5, 1]) {
+          for (const alt of [0, Math.PI / 4, HALF_PI]) {
+            for (const [x0, y0] of spots) {
+              for (const n of [1, 3]) {
+                const x = Array.from({ length: n }, () => x0);
+                check(
+                  makeStroke({
+                    tool: TOOL.pencil,
+                    style: { width },
+                    x,
+                    y: x.map(() => y0),
+                    pressureMode: 'measured',
+                    pressure: x.map(() => p),
+                    altitude: x.map(() => alt),
+                    azimuth: x.map(() => 0.7),
+                  }),
+                );
+              }
             }
           }
         }
-        for (let h = 0; h < oq.length / 8; h++) {
-          const [cx, cy] = holeCentre(oq, h);
-          if (far(cx, cy) && pathDistance(path, cx, cy) > radius + 2 * R) {
-            expect(pieceKeys.has(holeKey(oq, h)), `hole at (${String(cx)}, ${String(cy)})`).toBe(
-              true,
+      }
+      expect(grained).toBeGreaterThan(RUNS.fraction / 4);
+    },
+    SLOW,
+  );
+
+  it(
+    '[budget] at most 2,000 vertices per 100 pt at the lowest coverage, widths 0.5–16',
+    () => {
+      let worst = 0;
+      let grained = 0;
+      const per100 = (s: StrokeData): number => {
+        const o = outlineStroke(s);
+        if (holeQuads(o).length > 0) grained++;
+        return ((o.points.length / 2) * 100) / rawLength(s);
+      };
+      const budgetArb = fc
+        .record({
+          width: fc.integer({ min: 2, max: 64 }).map((v) => v / 4),
+          spacing: fc.double({ min: 0.05, max: 4, noNaN: true }),
+          length: fc.double({ min: 100, max: 300, noNaN: true }),
+          alt: fc.oneof(
+            fc.constant(0),
+            fc.constant(Math.PI / 4),
+            fc.constant(HALF_PI),
+            fc.double({ min: 0, max: HALF_PI, noNaN: true }),
+          ),
+          p: fc.oneof(
+            fc.constant(0),
+            fc.constant(0),
+            fc.constant(0),
+            fc.double({ min: 0, max: 1, noNaN: true }),
+          ),
+          az: fc.double({ min: 0, max: 6.28, noNaN: true }),
+          x0: fc.double({ min: -300, max: 300, noNaN: true }),
+          y0: fc.double({ min: -300, max: 300, noNaN: true }),
+          heading: fc.double({ min: -Math.PI, max: Math.PI, noNaN: true }),
+          seed: fc.integer(),
+        })
+        .map((o) => {
+          // Turns of up to ±0.05 rad per pt: handwriting-like curves at any sample spacing.
+          const random = mulberry32(o.seed);
+          const n = Math.ceil(o.length / o.spacing);
+          const x = [o.x0];
+          const y = [o.y0];
+          let h = o.heading;
+          for (let i = 0; i < n; i++) {
+            h += (random() * 2 - 1) * 0.05 * o.spacing;
+            x.push((x[i] ?? 0) + o.spacing * Math.cos(h));
+            y.push((y[i] ?? 0) + o.spacing * Math.sin(h));
+          }
+          return makeStroke({
+            tool: TOOL.pencil,
+            style: { width: o.width },
+            x,
+            y,
+            pressureMode: 'measured',
+            pressure: x.map(() => o.p),
+            altitude: x.map(() => o.alt),
+            azimuth: x.map(() => o.az),
+          });
+        });
+      fc.assert(
+        fc.property(budgetArb, (s) => {
+          const v = per100(s);
+          worst = Math.max(worst, v);
+          expect(v).toBeLessThanOrEqual(2000);
+        }),
+        seeded(RUNS.budget),
+      );
+      // Straight 100 and 200 pt lines at pressure 0 for the six widths of the note's table.
+      for (const width of [0.5, 1, 2, 4, 8, 16]) {
+        for (const alt of [0, Math.PI / 4, HALF_PI]) {
+          for (const length of [100, 200]) {
+            const x = Array.from({ length: length + 1 }, (_, i) => 0.37 + i);
+            const v = per100(
+              makeStroke({
+                tool: TOOL.pencil,
+                style: { width },
+                x,
+                y: x.map(() => 5.11),
+                pressureMode: 'measured',
+                pressure: x.map(() => 0),
+                altitude: x.map(() => alt),
+                azimuth: x.map(() => 0.3),
+              }),
             );
-            carried++;
+            worst = Math.max(worst, v);
+            expect(v).toBeLessThanOrEqual(2000);
           }
         }
-      }),
-      seeded(RUNS.erase),
-    );
-    expect(kept).toBeGreaterThan(0);
-    expect(carried).toBeGreaterThan(0);
-  }, SLOW);
+      }
+      expect(grained).toBeGreaterThan(RUNS.budget / 2);
+    },
+    SLOW,
+  );
+
+  it(
+    '[equivariance] the body moves with the stroke within the B1a bound; holes are re-sampled on the lattice',
+    () => {
+      // The page-anchored grain is the one exception to ADR-0002 equivariance (spec item 13):
+      // body contours (pencil and tape) stay within `equivarianceBound`, and the moved pencil's
+      // holes are the lattice holes of the cells it lands on (`grainProblem`). Short and long
+      // strokes (`pencilStrokeArb`, `longPencilArb`), half of them retooled as tape. The distance
+      // is sampled every 0.05 pt (B1a: 0.01), so a pass proves the bound to within 0.025 pt.
+      let grained = 0;
+      fc.assert(
+        fc.property(
+          fc.oneof(pencilStrokeArb, longPencilArb),
+          fc.boolean(),
+          rigidMotionArb,
+          (pencil, tape, m) => {
+            const s: StrokeData = tape ? { ...pencil, tool: TOOL.tape } : pencil;
+            const moved = bakeTransform(s, m);
+            const after = outlineStroke(moved);
+            const baked = bodyOutline(after).points;
+            const expected = mapPairs(m, bodyOutline(outlineStroke(s)).points);
+            expect(baked.length > 0).toBe(expected.length > 0);
+            expect(boundaryHausdorff(baked, expected, 0.05)).toBeLessThanOrEqual(
+              equivarianceBound(s),
+            );
+            if (!tape) {
+              if (holeQuads(after).length > 0) grained++;
+              expect(grainProblem(after, moved.style.width)).toBeNull();
+            }
+          },
+        ),
+        seeded(RUNS.equivariance),
+      );
+      expect(grained).toBeGreaterThan(RUNS.equivariance / 4);
+    },
+    SLOW,
+  );
 });
