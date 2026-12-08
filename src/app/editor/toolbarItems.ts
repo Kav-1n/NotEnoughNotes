@@ -90,7 +90,6 @@ export function toolbarItems(
   more: MoreRowItem[];
 } {
   const {
-    mounted = true,
     toolSettings,
     toolbarPrefs,
     selectionFiltersActive = false,
@@ -102,15 +101,12 @@ export function toolbarItems(
     { id: 'more', slot: 'more', label: t('editor.more'), icon: 'ellipsis' },
   ];
 
-  // No stub tool buttons before the engine reports mounted (no pop-in; B1b Stage A ruling).
-  if (!mounted) {
-    return { items, more: [] };
-  }
-
   const penType = toolSettings?.penType ?? 'ballpoint';
-  const stylesMap = toolSettings?.styles as Record<string, { readonly color: string }> | undefined;
-  const penColor = (stylesMap?.[penType] ?? DEFAULT_PEN_STYLE).color.slice(0, 7);
-  const hlColor = (stylesMap?.highlighter ?? DEFAULT_PEN_STYLE).color.slice(0, 7);
+  const stylesMap = toolSettings?.styles as
+    | Record<string, { readonly color?: string }>
+    | undefined;
+  const penColor = (stylesMap?.[penType]?.color ?? DEFAULT_PEN_STYLE.color).slice(0, 7);
+  const hlColor = (stylesMap?.highlighter?.color ?? DEFAULT_PEN_STYLE.color).slice(0, 7);
 
   for (const [slotKey, mappedId] of Object.entries(SLOTS)) {
     const slot = slotKey as ToolbarSlotId;

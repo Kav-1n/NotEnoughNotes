@@ -207,15 +207,17 @@ function NotebookEditor({
                 : activeToolId === 'ballpoint'
                   ? 'pencil'
                   : 'pen';
-  const stylesMap = toolSettings?.styles as Record<string, { readonly color: string }> | undefined;
+  const stylesMap = toolSettings?.styles as
+    | Record<string, { readonly color?: string }>
+    | undefined;
   const activeInkColor =
     activeToolId === 'eraser' || activeToolId === 'lasso'
       ? undefined
       : (
           stylesMap?.[
             activeToolId === 'shape' ? (toolSettings?.penType ?? 'ballpoint') : activeToolId
-          ] ?? DEFAULT_PEN_STYLE
-        ).color.slice(0, 7);
+          ]?.color ?? DEFAULT_PEN_STYLE.color
+        ).slice(0, 7);
   function activate(id: string, rect: AnchorRect): void {
     if (id === 'back') {
       router.back();

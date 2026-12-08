@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BALLPOINT_ID } from '@/engine/builtin/ballpoint';
+import { BALLPOINT_ID } from '@/engine/tools/ballpoint';
 import { type DocId, notebookDocId, notebookOf, pageDocId } from '@/model';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
