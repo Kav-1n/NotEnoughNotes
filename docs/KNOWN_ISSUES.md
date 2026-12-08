@@ -22,6 +22,15 @@ the coordinator moves them to **Resolved**.
   through `blobPins`); pages that use one still carry its blob to other devices as a notebook asset (N5).
 - (B5) A text style field written by a newer client is kept but not adjusted when B5 rewrites the style (for
   example `size` on a uniform scale), because writes spread the raw stored object (D3; B5 ruling T16).
+- (B5) After a voided remote delete during an open typing burst, the session stays on the detached DOM host
+  (`pageView.ts` drops the host before the text controller voids the delete): the text is kept and a static box
+  remounts, but focus is lost and the format bar stays until the next tap. Fix: remount the live editor on the new
+  host and assert it in the ruling 1B test (B5 re-check minor, `c3c268c`).
+- (B5) A finger tap on a checkbox in an unfocused text box does nothing yet: B5's `ItemKind.onTap` toggles it
+  (one undo step), but B12's one-finger tap and B3s's `selection.selectAt` must route the tap there. B12 and B3s
+  wire it; the unfocused-checkbox and link-chip E2Es follow.
+- (B5) `e2e/support/text.ts` picks *Text box* in the More menu by keyboard, because the canvas took the tap before
+  B3 ruling 14. B3's merge restores the pointer tap.
 - (B2) A page doc of a purged notebook whose `nb:` doc never reached this device stays stored: hidden, not lost,
   because the purge sweep skips tombstones with no stored `nb:` doc (B2-fix ruling 3). Q3 decides if Repair clears it.
 - (U1) The `pickFiles` cancel path (`<input type="file">` `cancel` event, `focus` fallback) is unverified on real
@@ -101,7 +110,10 @@ the coordinator moves them to **Resolved**.
 - (CI) Load flakes at server load 36–51 on 8 vCPU (B1p CI #4, 2026-12-08): WebKit takes about 5 s to reopen the
   editor, so the 5 s polls at `e2e/editor-core.spec.ts:27` and `:58` can time out (tests `:7`, `:43`; the stroke
   survives); the Retry click in `e2e/b2w-boot.spec.ts:329` can chase a detaching banner button; LIB-5
-  (`e2e/library-core.spec.ts:30`, 300 ms) measures 337–349 ms. Follow-up: longer post-reload polls (test infra).
+  (`e2e/library-core.spec.ts:30`, 300 ms) measures 337–349 ms. B5 CI ticket 97 (load 36): the Retry click in
+  `e2e/pwa-shell.spec.ts:424` chases a detaching button too, and LIB-3 (`e2e/library-core.spec.ts:348`) missed
+  `Bulk 09xx` 5 s after the 200,000 px wheel on WebKit (re-run 2/2). Follow-up: longer post-reload polls and a
+  render wait after the wheel (test infra).
 - (CI) `e2e/shell.spec.ts:29` fails intermittently on axe colour contrast for the library pill and the empty-state
   button (seen on b3-tools, b5-text, b9-library, b1p-pencil), likely axe running mid-transition. Follow-up: wait for
   transitions before axe (Q2).

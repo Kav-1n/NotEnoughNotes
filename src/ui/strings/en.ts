@@ -422,6 +422,80 @@ export const en = {
   // region B4
   // endregion B4
   // region B5
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.formatBar': 'Text formatting',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.bold': 'Bold',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.italic': 'Italic',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.underline': 'Underline',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.strike': 'Strikethrough',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.blockStyle': 'Text style',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.heading1': 'Heading 1',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.heading2': 'Heading 2',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.heading3': 'Heading 3',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.body': 'Body',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.listBullet': 'Bulleted list',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.listNumbered': 'Numbered list',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.listCheck': 'Checklist',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.face': 'Font',
+  // src: no design copy; V1
+  'text.faceInter': 'Inter',
+  // src: no design copy; V1
+  'text.faceNewsreader': 'Newsreader',
+  // src: no design copy; V1
+  'text.faceMono': 'JetBrains Mono',
+  // src: no design copy; V1
+  'text.faceHand': 'Patrick Hand',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.size': 'Text size',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.sizeDecrease': 'Smaller text',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.sizeIncrease': 'Larger text',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.color': 'Text colour',
+  // src: no design copy; V1
+  'text.insertBox': 'Insert text box',
+  // src: docs/design/screens/04-selection-objects.md §2.2
+  'text.linkOpen': 'Open link',
+  // src: no design copy; V1
+  'text.linkPrompt': 'Open this link?',
+  // src: docs/design/screens/04-selection-objects.md §2.1
+  'text.moveHandle': 'Move text box',
+  // src: docs/design/screens/04-selection-objects.md §2.1
+  'text.resizeStart': 'Resize text box from the left',
+  // src: docs/design/screens/04-selection-objects.md §2.1
+  'text.resizeEnd': 'Resize text box from the right',
+  // src: no design copy; V1
+  'text.handleArmed': 'Handle selected. Tap where to place it.',
+  // src: no design copy; V1
+  'text.deletedElsewhere': 'This text box was deleted on another device.',
+  // src: no design copy; V1
+  'text.cannotEdit': "This text box was made by a newer version and can't be edited here.",
+  // src: docs/design/screens/03-tool-options.md §2.6
+  'toolOptions.textFont': 'Font Family',
+  // src: docs/design/screens/03-tool-options.md §2.6
+  'toolOptions.textSize': 'Default Size',
+  // src: docs/design/screens/03-tool-options.md §2.6
+  'toolOptions.textColor': 'Default Color',
+  // src: docs/design/screens/03-tool-options.md §2.6
+  'toolOptions.textWidthMode': 'Width',
+  // src: docs/design/screens/03-tool-options.md §2.6
+  'toolOptions.textAutoWidth': 'Auto-width',
+  // src: docs/design/screens/03-tool-options.md §2.6
+  'toolOptions.textFixedWidth': 'Fixed-width',
   // endregion B5
   // region B6
   // endregion B6

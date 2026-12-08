@@ -149,7 +149,7 @@ content like the rest of the entry (ADR-0003 §2, amended 2026-12-07).
 |---|---|
 | Main | input, wet ink, camera, tiles (time-sliced), React chrome, Yjs docs, IndexedDB writes, sync orchestration |
 | `pdf.js` worker | PDF parsing and operator lists |
-| `search` worker | MiniSearch indexing and queries; owns the `search` store |
+| `search` worker | MiniSearch indexing and queries; the main thread persists its index to the `search` store (amended 2026-12-08, B10 R4) |
 | `recognition` worker | TrOCR inference (opt-in) |
 | `export` worker | vector PDF export from a serialisable export plan |
 | `thumbs` worker | thumbnails with `OffscreenCanvas` where the content allows |
@@ -801,9 +801,10 @@ pure `ink/` outlines and returns PDF bytes (deterministic for the same plan and 
 (fresh user activation) and *Save* (ADR-0005 §3).
 
 ### 7.9 Search and recognition
-Page changes → debounce 2 s per page → the `search` worker replaces that page's document (typed text, PDF text,
-recognised text) and persists the index lazily. Recognition (opt-in model) waits for `quiet(2000)` and runs one line
-at a time in the `recognition` worker; results go to `derived` (not synced), then to search and to the page's
+Page changes → debounce 2 s per page → the `search` worker replaces that page's document (fields `typed`, `pdf` and
+`hwr`); the main thread persists the serialised index lazily with `store.tx(['search'])`, only in the tab holding the
+Web Lock `'nen-index'` (amended 2026-12-08, B10 R4). Recognition (opt-in model) waits for `quiet(2000)` and runs one
+line at a time in the `recognition` worker; results go to `derived` (not synced), then to search and to the page's
 accessible label. *Convert to text* runs at foreground priority with a preview (ADR-0005 §5–§6).
 
 ### 7.10 Audio
@@ -1035,10 +1036,14 @@ and with the user's OK.
 - 2026-12-08 · coordinator (B5 ruling 2) · §6.5 · `ExportEnv` gains `page: PageAccessor`; B7 builds one
   `ExportEnv` per exported page and B5's text `exportPart` returns runs from
   `measureText(item, env.page.textFragment(item.id))`.
-- 2026-12-08 · coordinator (B5-fix ruling 2) · §6 step 4 · editor-only registrations (item kinds, tools,
+- 2026-12-08 · coordinator (B5-fix ruling 2) · §5 step 4 · editor-only registrations (item kinds, tools,
   backgrounds, stroke filters, editor extensions) move from `compose.ts` to `installEditor` in the lazy editor chunk,
   so the Library's initial JS does not carry them; library-side consumers load the editor installs first.
 - 2026-12-08 · coordinator (B4-fix rulings 4, 7 and 8) · §6.2 · `NotebookAccessor.setDefaults(patch, origin?)`
   merges, validates and writes `meta.defaults` as one LWW object (outside history). §6.7 · library-side code
-  imports a feature's `boot.ts` (ADR-0002 §2) or nothing. §6 step 4 · B4's compose block may sit after step 7 in
+  imports a feature's `boot.ts` (ADR-0002 §2) or nothing. §5 step 4 · B4's compose block may sit after step 7 in
   `// region B4` (it needs services built later; blob GC runs after it registers its pins).
+- 2026-12-08 · coordinator (B10 rulings R3, R4) · §4, §7.9 · the `search` worker indexes and answers queries; the
+  main thread persists its serialised index with `store.tx(['search'])`, only in the tab holding the Web Lock
+  `'nen-index'`; page documents carry the fields `typed`, `pdf` and `hwr`. (B7 R10) The two entries above read
+  "§6 step 4"; they are corrected to §5 step 4, where the composition steps live.

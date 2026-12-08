@@ -6,6 +6,8 @@
 
 ---
 
+> Amended 2026-12-08 (B10 R7): the English HWR model download is ≈ 76 MB (model plus ONNX Runtime).
+
 ## 1. Freeform Lasso Selection & Transform (`SEL-1`, `SEL-2`, `SEL-3`)
 
 ### 1.1 Visual Anatomy on Canvas
@@ -20,7 +22,7 @@
     2. **Copy** (`copy`, `⌘C` — also places transparent PNG on system clipboard, `SEL-2`)
     3. **Duplicate** (`copy-plus` / `layers`, `⌘D`)
     4. **Recolor** (active ink swatch circle; tapping expands a compact 1-row quick palette directly above/below the bar + Stroke Width stepper for ink selections without corrupting text/images)
-    5. **Convert to Text** (`sparkles` + `"Text"`, `SEL-3` — shown when ink is included; if the opt-in ~60 MB English HWR model is not yet installed, opens a calm inline prompt offering 1-tap download with progress & Cancel!)
+    5. **Convert to Text** (`sparkles` + `"Text"`, `SEL-3` — shown when ink is included; if the opt-in ≈ 76 MB English HWR model is not yet installed, opens a calm inline prompt offering 1-tap download with progress & Cancel!)
     6. **More (`ellipsis`)**: *Share as image*, *Move to page…* (opens compact page picker), and **Delete** (`trash` in `status.danger`, `Backspace`). *(Note: Lock/Unlock is not in the PRD and is omitted from the shipped menu; see `D2f.md` proposals.)*
   - While actively dragging or resizing the selection, `SelectionActionBar` fades smoothly to `opacity: 0` (`pointer-events: none`) so ink alignment stays unobstructed, reappearing on `pointerup`.
 
