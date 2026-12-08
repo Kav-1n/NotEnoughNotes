@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { INPUT_CONFIG, PALM_CONFIG_NAMES, clampConfig } from './config';
+import { INPUT_CONFIG, PALM_CONFIG_NAMES, clampConfig, resolveInputConfig } from './config';
 import type { InputConfigName } from './config';
 
 const names = Object.keys(INPUT_CONFIG) as InputConfigName[];
+
+/** Entries that count things; they move in whole steps. */
+const COUNTS: readonly InputConfigName[] = ['scribbleMinReversals', 'predictionMaxSamples'];
+
+/** The smallest step of each unit (B12 Tests: ±1 ms, ±0.01 pt, ±0.1°; ratios 0.01, speeds 0.001 pt/ms, counts 1). */
+function unitStep(name: InputConfigName): number {
+  if (COUNTS.includes(name)) return 1;
+  if (name.endsWith('PtPerMs')) return 0.001;
+  if (name.endsWith('Ms')) return 1;
+  if (name.endsWith('Pt')) return 0.01;
+  if (name.endsWith('Deg')) return 0.1;
+  if (name.endsWith('Ratio')) return 0.01;
+  throw new Error(`no unit step for ${name}`);
+}
 
 describe('INPUT_CONFIG', () => {
   it('is frozen, entries included', () => {
@@ -53,5 +67,59 @@ describe('clampConfig boundaries on both sides', () => {
     expect(clampConfig(name, e.max + 1)).toBe(e.max);
     expect(clampConfig(name, Number.NaN)).toBe(e.value);
     expect(clampConfig(name, Number.POSITIVE_INFINITY)).toBe(e.value);
+  });
+});
+
+describe('clampConfig one unit step either side of every boundary', () => {
+  it('knows the unit of every entry', () => {
+    for (const name of names) expect(unitStep(name)).toBeGreaterThan(0);
+  });
+
+  it.each(names)('%s', (name) => {
+    const e = INPUT_CONFIG[name];
+    const step = unitStep(name);
+    expect(clampConfig(name, e.min - step)).toBe(e.min);
+    expect(clampConfig(name, e.max + step)).toBe(e.max);
+    if (e.min < e.max) {
+      // A ranged (device-tunable) entry passes values one step inside its range unchanged.
+      expect(clampConfig(name, e.min + step)).toBe(e.min + step);
+      expect(clampConfig(name, e.max - step)).toBe(e.max - step);
+    } else {
+      // An unranged entry (min = max = value) cannot be moved by an override at all.
+      expect(clampConfig(name, e.value + step)).toBe(e.value);
+      expect(clampConfig(name, e.value - step)).toBe(e.value);
+    }
+  });
+});
+
+describe('resolveInputConfig', () => {
+  it('resolves every entry to its value without overrides, frozen', () => {
+    const resolved = resolveInputConfig();
+    expect(Object.isFrozen(resolved)).toBe(true);
+    expect(Object.keys(resolved)).toEqual(names);
+    for (const name of names) expect(resolved[name]).toBe(INPUT_CONFIG[name].value);
+  });
+
+  it('clamps device overrides of the palm thresholds and ignores overrides of unranged entries', () => {
+    const resolved = resolveInputConfig({
+      contactSizePt: 31.99,
+      penLockoutMs: 601,
+      grazingMs: 0,
+      edgeGuardPt: 16.01,
+      handoverMs: Number.NaN,
+      panSlopPt: 20,
+    });
+    expect(resolved.contactSizePt).toBe(32);
+    expect(resolved.penLockoutMs).toBe(600);
+    expect(resolved.grazingMs).toBe(0);
+    expect(resolved.edgeGuardPt).toBe(16.01);
+    expect(resolved.handoverMs).toBe(250);
+    expect(resolved.panSlopPt).toBe(8);
+    expect(resolved.penArrivalMs).toBe(750);
+  });
+
+  it('lets only the eight palm thresholds of ADR-0006 §2 vary', () => {
+    const ranged = names.filter((name) => INPUT_CONFIG[name].min < INPUT_CONFIG[name].max);
+    expect(ranged).toEqual([...PALM_CONFIG_NAMES]);
   });
 });
