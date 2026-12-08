@@ -117,6 +117,12 @@ export const REMOTE_BLOB_GC_MIN_FILE_AGE_MS = 1 * DAY;
 
 /** §10 (B11 Deliverable 6): `trashedElsewhere` fires when the newest local edit is within 7 days. */
 export const TRASHED_ELSEWHERE_WINDOW_MS = 7 * DAY;
+/**
+ * §10 (B11-fix ruling 8): an orphaned `nb:` doc is re-linked only when two full reconciliations at
+ * least 24 h apart both found it without a library entry, so an entry that is still on its way
+ * from another device is never replaced by a "Recovered notebook" placeholder.
+ */
+export const ORPHAN_RELINK_AFTER_MS = 1 * DAY;
 
 // --- ADR-0004 §14 Status -----------------------------------------------------------------------
 

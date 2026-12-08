@@ -11,6 +11,7 @@ import {
   type TrashFields,
 } from '@/model';
 import { type ReconciledVoidMarker, reconcilePurges } from '@/storage';
+import { ORPHAN_RELINK_AFTER_MS } from '../config';
 import type { DriveFile } from '../drive/client';
 import { NotFoundError } from '../drive/errors';
 import { type DriveQuery, Q } from '../drive/query';
@@ -21,8 +22,11 @@ import { activeFolders, inFolders } from './folders';
 import { writeSnapshot } from './push';
 import {
   hasProblem,
+  metaDelete,
   metaGet,
   metaPut,
+  ORPHAN_SEEN_KEY,
+  readOrphanSeen,
   readProblem,
   readStringSet,
   VOID_HANDLED_KEY,
@@ -484,13 +488,20 @@ async function trashValidMarkers(
 
 // --- Orphans --------------------------------------------------------------------------------------
 
-/** §10: a stored `nb:` doc without any library entry is re-linked, so its notes stay reachable. */
+/**
+ * §10: a stored `nb:` doc without any library entry is re-linked, so its notes stay reachable. B11-fix
+ * ruling 8: only when two full reconciliations at least {@link ORPHAN_RELINK_AFTER_MS} apart found it
+ * orphaned (first-seen time in `meta`, *Repair* included). An entry that another device created but
+ * has not uploaded yet (or that a lagging listing missed) arrives meanwhile, and a placeholder never
+ * races it: Yjs keeps one of two concurrent entries, with every field of the other lost.
+ */
 async function relinkOrphans(ctx: Ctx): Promise<void> {
   const { deps } = ctx;
   const lib = await readDocSnapshot(ctx, 'lib');
   if (
     !hasLocalState(lib) ||
     hasProblem(readProblem(lib.sync.problem)) ||
+    (lib.sync.unapplied?.length ?? 0) > 0 ||
     deps.docStore.isReadOnly('lib')
   ) {
     return;
@@ -501,18 +512,50 @@ async function relinkOrphans(ctx: Ctx): Promise<void> {
   }
   const known = new Set(entries.map((e) => e.id));
   const orphans = (await localNotebookIds(ctx)).filter((id) => !known.has(id));
-  if (orphans.length === 0) {
+  const now = ctx.drive.serverNow();
+  ctx.alive();
+  const { due, fresh } = await deps.store.tx(['meta'], 'readwrite', async (t) => {
+    const seen = readOrphanSeen(await metaGet(t, ORPHAN_SEEN_KEY));
+    const next: Record<string, number> = {};
+    const dueIds: string[] = [];
+    let firstSeen = 0;
+    for (const id of orphans) {
+      const at = seen[id];
+      // A first sighting, or a time ahead of the clock (it moved back): the wait starts now.
+      if (at === undefined || at > now) {
+        next[id] = now;
+        firstSeen++;
+        continue;
+      }
+      // Kept until the notebook is listed, so a crash before the re-link repeats it next time.
+      next[id] = at;
+      if (now - at >= ORPHAN_RELINK_AFTER_MS) {
+        dueIds.push(id);
+      }
+    }
+    // Ids that are listed again (or whose doc is gone) are dropped: their wait ends.
+    if (Object.keys(next).length === 0) {
+      await metaDelete(t, ORPHAN_SEEN_KEY);
+    } else {
+      await metaPut(t, ORPHAN_SEEN_KEY, next);
+    }
+    return { due: dueIds, fresh: firstSeen };
+  });
+  if (fresh > 0) {
+    ctx.diag('sync.orphansSeen', { count: fresh });
+  }
+  if (due.length === 0) {
     return;
   }
   ctx.alive();
   const library = deps.library();
-  for (const id of orphans) {
+  for (const id of due) {
     if (library.notebooks.get(id) === null) {
       library.notebooks.create({ id, title: deps.titles.orphan() }, SYSTEM_ORIGIN);
     }
   }
   await deps.docStore.flush();
-  ctx.diag('sync.orphansRelinked', { count: orphans.length });
+  ctx.diag('sync.orphansRelinked', { count: due.length });
 }
 
 /**

@@ -22,6 +22,7 @@ import {
   metaDelete,
   metaGet,
   metaPut,
+  ORPHAN_SEEN_KEY,
   readFolders,
   readProblem,
   VOID_HANDLED_KEY,
@@ -380,7 +381,7 @@ export interface ResetOptions {
 /**
  * Forgets everything known about the old root in one transaction (local data is never touched):
  * `applied`, `syncedSV`, pending uploads and quarantine/unsupported entries are cleared, blob rows
- * fall back to `local`/`remote`, void-marker and remote blob GC records are dropped, and every doc
+ * fall back to `local`/`remote`, void-marker, remote blob GC and orphan records are dropped, and every doc
  * with local state is queued for a `forceApply` snapshot (`folders.reseed`) so the new root receives
  * all of it (§10).
  */
@@ -468,6 +469,8 @@ export async function resetSyncState(ctx: Ctx, options: ResetOptions): Promise<v
       await metaDelete(t, BLOB_GONE_KEY);
       await metaDelete(t, BLOB_PURGE_SEEN_KEY);
       await metaDelete(t, BLOB_GC_WAKE_KEY);
+      // Orphan sightings (ruling 8) start over: a re-link waits for two reconciliations again.
+      await metaDelete(t, ORPHAN_SEEN_KEY);
       if (options.adopt !== undefined) {
         await metaDelete(t, 'sync.idPool');
         await metaPut(t, 'sync.binding', { sub: options.adopt.sub, email: options.adopt.email });

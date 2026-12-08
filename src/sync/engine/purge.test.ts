@@ -26,6 +26,7 @@ import {
   localDocIds,
   reconstructionProblems,
 } from '@/test/sync/oracle';
+import { ORPHAN_RELINK_AFTER_MS } from '../config';
 
 installUnhandledRejectionGuard();
 
@@ -134,7 +135,7 @@ async function expectRestored(
 }
 
 describe('purge reconciliation (ADR-0004 §10)', () => {
-  it('re-links a notebook doc with no library entry as "Recovered notebook" after a full reconciliation', async () => {
+  it('re-links a notebook doc with no library entry as "Recovered notebook" after two full reconciliations 24 h apart', async () => {
     const { sim } = await createSimHarness({ devices: 2, seed: 4101, prefix: 'purge-orphan' });
     try {
       await sim.settle();
@@ -159,7 +160,23 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
         expect(await localDocIds(sim, device)).toContain(notebookDocId(notebookId));
       }
 
+      // B11-fix ruling 8: the first full reconciliation that finds the orphan only records it, and
+      // so does another one within 24 h (Repair follows the same rule).
       const from = a.diagnostics.length;
+      await sim.drain(a.engine().handle.resolve('repair'), 'repair');
+      await sim.settle();
+      expect(diagnosticsSince(a, from, 'sync.orphansSeen')).toEqual([{ count: 1 }]);
+      expect(diagnosticsSince(a, from, 'sync.orphansRelinked')).toEqual([]);
+      expect(await entryOf(a, notebookId)).toBeUndefined();
+      await sim.advance(ORPHAN_RELINK_AFTER_MS - HOUR);
+      await sim.drain(a.engine().handle.resolve('repair'), 'repair');
+      await sim.settle();
+      expect(diagnosticsSince(a, from, 'sync.orphansSeen')).toEqual([{ count: 1 }]);
+      expect(diagnosticsSince(a, from, 'sync.orphansRelinked')).toEqual([]);
+      expect(await entryOf(a, notebookId)).toBeUndefined();
+
+      // A full reconciliation at least 24 h after the first sighting re-links it.
+      await sim.advance(2 * HOUR);
       await sim.drain(a.engine().handle.resolve('repair'), 'repair');
       await sim.settle();
       expect(diagnosticsSince(a, from, 'sync.orphansRelinked')).toEqual([{ count: 1 }]);
@@ -174,9 +191,84 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
       }
       // A notebook that is already listed is never re-linked again.
       const again = a.diagnostics.length;
+      await sim.advance(ORPHAN_RELINK_AFTER_MS + HOUR);
       await sim.drain(a.engine().handle.resolve('repair'), 'repair');
       await sim.settle();
       expect(diagnosticsSince(a, again, 'sync.orphansRelinked')).toEqual([]);
+      expect(diagnosticsSince(a, again, 'sync.orphansSeen')).toEqual([]);
+      expect(diagnosticsSince(b, 0, 'sync.orphansRelinked')).toEqual([]);
+      expect(await convergenceProblems(sim)).toEqual([]);
+    } finally {
+      await sim.dispose();
+    }
+  });
+
+  it('an orphan re-link never replaces an entry still on its way: title, folder, tags, star and cover survive (B11-fix ruling 8)', async () => {
+    const { sim } = await createSimHarness({ devices: 2, seed: 4108, prefix: 'purge-orphan-race' });
+    try {
+      await sim.settle();
+      const a = sim.device(0);
+      const b = sim.device(1);
+      const listed = await createNotebook(a, 'Listed');
+      await sim.converge();
+      // a writes a notebook doc before its library entry and a push runs between the two writes
+      // (one of the windows in the B11 note's open issue 9): b holds the doc without any entry.
+      const notebookId = a.services().ids.newId();
+      const pageId = await a.edit(notebookDocId(notebookId), (doc, services) => {
+        const notebook = notebookOf(doc, services.model);
+        notebook.ensureMeta({ notebookId });
+        return notebook.pages.create().id;
+      });
+      await a.edit(pageDocId(pageId), (doc, services) => {
+        pageOf(doc, services.model).ensureMeta({ notebookId, pageId });
+      });
+      await addStroke(a, pageId, 'kept');
+      await sim.sync(0);
+      a.online.setOnline(false);
+      await sim.sync(1);
+      expect(await localDocIds(sim, b)).toContain(notebookDocId(notebookId));
+      expect(await entryOf(b, notebookId)).toBeUndefined();
+
+      // b's full reconciliation finds the orphan and only records it (at 2e01742 it re-linked it).
+      await sim.drain(b.engine().handle.resolve('repair'), 'repair');
+      await sim.settle();
+      expect(diagnosticsSince(b, 0, 'sync.orphansSeen')).toEqual([{ count: 1 }]);
+      expect(await entryOf(b, notebookId)).toBeUndefined();
+
+      // Meanwhile a, offline, writes the real entry.
+      const COVER = { kind: 'color', color: '#BCA5F2' };
+      const real = await editLibrary(a, (library) => {
+        const folder = library.folders.create({ name: 'Science' });
+        const tag = library.tags.create({ name: 'Exam' });
+        library.notebooks.create({
+          id: notebookId,
+          title: 'Biology',
+          folder: folder.id,
+          tags: [tag.id],
+          starred: true,
+          cover: COVER,
+        });
+        return { folder: folder.id, tag: tag.id };
+      });
+      a.online.setOnline(true);
+      await sim.converge();
+
+      // Two days on, both devices have run their daily full reconciliations: nothing is re-linked.
+      await sim.advance(2 * ORPHAN_RELINK_AFTER_MS + HOUR);
+      await sim.converge();
+      for (const device of [a, b]) {
+        expect(diagnosticsSince(device, 0, 'sync.orphansRelinked')).toEqual([]);
+        expect(await entryOf(device, notebookId)).toMatchObject({
+          title: 'Biology',
+          folder: real.folder,
+          tags: [real.tag],
+          starred: true,
+          cover: COVER,
+        });
+        expect(await readPages(device, notebookId)).toEqual([pageId]);
+        expect((await readStrokes(device, pageId)).get('kept')).toEqual(strokeBytes('kept'));
+        expect((await entryOf(device, listed.notebookId))?.title).toBe('Listed');
+      }
       expect(await convergenceProblems(sim)).toEqual([]);
     } finally {
       await sim.dispose();

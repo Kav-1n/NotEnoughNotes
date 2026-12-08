@@ -339,6 +339,28 @@ export function readStringSet(raw: unknown): Record<string, true> {
   return out;
 }
 
+// --- Orphaned notebook docs (B11-fix ruling 8) ---------------------------------------------------
+
+/**
+ * Notebook ids whose `nb:` doc a full reconciliation found without a library entry: id → when it
+ * was first found (Drive clock estimate, ms). Device-local; a reset clears it.
+ */
+export const ORPHAN_SEEN_KEY = 'sync.orphanSeen';
+
+export function readOrphanSeen(raw: unknown): Record<string, number> {
+  if (!isRecord(raw)) {
+    return {};
+  }
+  const out: Record<string, number> = {};
+  for (const [id, value] of Object.entries(raw)) {
+    const at = readNumber(value);
+    if (at !== null) {
+      out[id] = at;
+    }
+  }
+  return out;
+}
+
 // --- Remote blob GC candidates (B11-fix ruling 6) --------------------------------------------------
 
 /**
