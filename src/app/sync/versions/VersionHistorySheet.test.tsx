@@ -45,9 +45,18 @@ const NOTEBOOKS = [
 
 const listLocal = vi.mocked(listLocalVersions);
 const restore = vi.mocked(restoreVersionAsCopy);
+/** The local versions manager's pin (retention keeps the listed rows) and the unpin each call returns. */
+const unpins: ReturnType<typeof vi.fn<() => void>>[] = [];
+const pin = vi.fn<LocalVersionsManager['pin']>(() => {
+  const unpin = vi.fn<() => void>();
+  unpins.push(unpin);
+  return unpin;
+});
 
 afterEach(() => {
   cleanup();
+  pin.mockClear();
+  unpins.length = 0;
   resetOverlayStack();
   resetLiveRegion();
   resetToasts();
@@ -105,7 +114,12 @@ function runtime(
       },
     },
   } as unknown as AppServices;
-  return { services, appVersion: '1.0.0', local: {} as LocalVersionsManager, drive };
+  return {
+    services,
+    appVersion: '1.0.0',
+    local: { pin } as unknown as LocalVersionsManager,
+    drive,
+  };
 }
 
 function fakeDrive(list: DriveVersionsReader['list']): VersionsDrive & {
@@ -398,6 +412,32 @@ describe('VersionHistorySheet', () => {
     fireEvent.change(select, { target: { value: 'nb-mech' } });
     await rows('local', 1);
     expect(listLocal).toHaveBeenLastCalledWith({ name: 'store' }, 'nb-mech');
+  });
+
+  it('pins the rows it lists until it shows another notebook or closes (fix round 1)', async () => {
+    listLocal.mockImplementation((_store, notebookId) =>
+      Promise.resolve(
+        notebookId === 'nb-mech'
+          ? [summary('nb-mech', 'v2', AT + 60_000), summary('nb-mech', 'v1', AT)]
+          : [summary('nb-alg', 'a1', AT)],
+      ),
+    );
+    const { unmount } = renderSheet({
+      request: { kind: 'history', notebookId: 'nb-mech', selector: true },
+    });
+    await rows('local', 2);
+    expect(pin.mock.calls).toEqual([['nb-mech', ['v2', 'v1']]]);
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'nb-alg' } });
+    await rows('local', 1);
+    expect(pin.mock.calls).toEqual([
+      ['nb-mech', ['v2', 'v1']],
+      ['nb-alg', ['a1']],
+    ]);
+    expect(unpins.map((unpin) => unpin.mock.calls.length)).toEqual([1, 0]);
+
+    unmount();
+    expect(unpins.map((unpin) => unpin.mock.calls.length)).toEqual([1, 1]);
   });
 
   it('starts the selector at the last notebook opened in this tab', async () => {

@@ -491,6 +491,35 @@ describe('createLocalVersions (B11v V4)', () => {
     expect(left).not.toContain('old20');
   });
 
+  it('keeps the rows an open version history pins through retention, until every holder unpins (fix round 1)', async () => {
+    const rig = await createRig();
+    await rig.seedNotebook('nb-1');
+    for (let i = 0; i < 20; i++) {
+      await putRow(rig, 'nb-1', `old${String(i).padStart(2, '0')}`, START - (10 + i) * DAY);
+    }
+    const { versions } = rig.manager();
+    // The sheet lists the twenty rows and pins them; another holder pins the oldest one too.
+    const listed = (await listLocalVersions(rig.store, 'nb-1')).map((row) => row.versionId);
+    expect(listed).toHaveLength(20);
+    const unpinSheet = versions.pin('nb-1', listed);
+    const unpinOther = versions.pin('nb-1', ['old19']);
+
+    // A 21st version (as the 10-minute interval takes one) would push old19 out of the newest twenty.
+    const summary = await rig.drive(versions.create('nb-1', 'explicit'));
+    expect(await count(rig, 'nb-1')).toBe(21);
+    unpinSheet();
+    unpinSheet(); // a second unpin releases nothing more
+    await rig.drive(versions.prune('nb-1'));
+    expect(await count(rig, 'nb-1')).toBe(21);
+
+    unpinOther();
+    await rig.drive(versions.prune('nb-1'));
+    const left = (await listLocalVersions(rig.store, 'nb-1')).map((row) => row.versionId);
+    expect(left).toHaveLength(20);
+    expect(left[0]).toBe(summary?.versionId);
+    expect(left).not.toContain('old19');
+  });
+
   it('prunes once per boot at the first idle moment, and never deletes a malformed row', async () => {
     const rig = await createRig();
     await rig.seedNotebook('nb-live');
