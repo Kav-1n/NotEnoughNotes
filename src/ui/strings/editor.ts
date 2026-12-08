@@ -1,6 +1,6 @@
 /**
- * Editor-route string catalogue. Registered into `t` by `installEditor` (src/app/editor/installs.ts), so these
- * keys cost nothing in the library entry. Rules (enforced by scripts/catalogue-guards.test.ts):
+ * Editor-route string catalogue. Plain data, registered into `t` by `src/ui/strings/registerEditor.ts` (the editor route
+ * reaches it through src/app/editor/installs.ts), so these keys cost nothing in the library entry. Rules (enforced by scripts/catalogue-guards.test.ts):
  * - a key lives in exactly one catalogue (here or in en.ts);
  * - library code (the initial closure) must not use a key from this file.
  * Every key needs a `// src:` comment unless it is verbatim in docs/design/ia.md §8.

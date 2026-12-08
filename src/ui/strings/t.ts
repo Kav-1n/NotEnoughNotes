@@ -10,7 +10,8 @@ export type StringKey = keyof StringCatalog;
 
 /**
  * The live catalogue behind `t()`. It starts as the core catalogue; `registerStrings` merges more in.
- * Exported as `en` from `@/ui/strings` for callers that index it directly (toasts).
+ * It is sparse until the editor catalogue registers, so nothing indexes it directly: use `formatString`.
+ * Exported from this module only for the registration test; `@/ui/strings` does not re-export it.
  */
 export const catalog: StringCatalog = { ...en } as StringCatalog;
 
@@ -34,6 +35,29 @@ function lookup(key: StringKey): string {
     console.warn(`[strings] "${key}" is not registered; did library code use an editor-only key?`);
   }
   return key;
+}
+
+const PLACEHOLDER_RE = /\{([a-zA-Z0-9_]+)\}/g;
+
+/**
+ * The one formatter behind `t()`, `tPlural()` and toasts: catalogue lookup (a dev warning once and the raw key as
+ * fallback when the key is not registered yet), then `{name}` interpolation (an unknown name stays as written).
+ * It does not type-check anything: callers must check keys and params themselves, as `t()` and `showToast`'s
+ * overloads do.
+ */
+export function formatString(
+  key: StringKey,
+  params?: Readonly<Record<string, string | number>>,
+): string {
+  const template = lookup(key);
+  if (!params) return template;
+  return template.replace(PLACEHOLDER_RE, (match, name: string) => {
+    if (Object.prototype.hasOwnProperty.call(params, name)) {
+      const value = params[name];
+      return value !== undefined ? String(value) : match;
+    }
+    return match;
+  });
 }
 
 export type ExtractPlaceholders<S extends string> =
@@ -64,17 +88,7 @@ export function t<K extends KeysWithParams>(
   params: Readonly<Record<ExtractPlaceholders<StringCatalog[K]>, string | number>>,
 ): string;
 export function t(key: StringKey, params?: Readonly<Record<string, string | number>>): string {
-  const template: string = lookup(key);
-  if (!params) {
-    return template;
-  }
-  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => {
-    if (Object.prototype.hasOwnProperty.call(params, name)) {
-      const value = params[name];
-      return value !== undefined ? String(value) : match;
-    }
-    return match;
-  });
+  return formatString(key, params);
 }
 
 export interface PluralKeySet<
@@ -106,13 +120,5 @@ export function tPlural(
       : enPluralRules.select(count) === 'one'
         ? forms.one
         : forms.other;
-  const merged: Record<string, string | number> = { count, ...extraParams };
-  const template: string = lookup(chosenKey);
-  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => {
-    if (Object.prototype.hasOwnProperty.call(merged, name)) {
-      const value = merged[name];
-      return value !== undefined ? String(value) : match;
-    }
-    return match;
-  });
+  return formatString(chosenKey, { count, ...extraParams });
 }

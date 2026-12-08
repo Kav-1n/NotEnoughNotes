@@ -60,8 +60,9 @@ import {
 } from './customGlyphs';
 
 /**
- * Icons used only by the editor route. Registered into the `Icon` registry when this module loads (it is imported
- * by `src/app/editor/installs.ts`, so it lives in the editor chunk and costs nothing in the library entry).
+ * Icons used only by the editor route. Plain data: `src/ui/strings/registerEditor.ts` registers it into the `Icon`
+ * registry (the editor route reaches that file through `src/app/editor/installs.ts`, so this map lives in the editor
+ * chunk and costs nothing in the library entry).
  * `IconName` stays the full union (Icon.tsx derives it from this map). Library code must not use these names:
  * scripts/catalogue-guards.test.ts fails if it does.
  */

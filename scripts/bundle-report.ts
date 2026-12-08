@@ -215,6 +215,11 @@ export function packageOf(moduleKey: string): string | null {
   return first;
 }
 
+/** Icon name of a Lucide module key (`…/icons/eraser.mjs` or `.js` → `eraser`). */
+export function lucideIconName(moduleKey: string): string {
+  return path.basename(moduleKey).replace(/\.m?js$/, '');
+}
+
 /** `lucide-react` icon modules live under `…/dist/esm/icons/<name>.mjs`. */
 export function isLucideIcon(moduleKey: string): boolean {
   return packageOf(moduleKey) === 'lucide-react' && /\/icons\/[^/]+\.m?js$/.test(moduleKey);
@@ -800,7 +805,7 @@ export function renderReport({ head, base, top }: ReportInput): string {
       new Set(
         initialModules(m)
           .filter((x) => isLucideIcon(x.key))
-          .map((x) => path.basename(x.key, '.js')),
+          .map((x) => lucideIconName(x.key)),
       );
     const baseIcons = lucide(base);
     const headIcons = lucide(head);

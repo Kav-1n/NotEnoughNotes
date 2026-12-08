@@ -1,6 +1,7 @@
-export { catalog as en, registerStrings, type StringKey } from './t';
+export { registerStrings, type StringKey } from './t';
 export { formatBytes, formatDate, formatNumber, formatRelativeTime } from './format';
 export {
+  formatString,
   t,
   tPlural,
   type ExtractPlaceholders,

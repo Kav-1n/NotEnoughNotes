@@ -6,6 +6,7 @@ import {
   deltaRows,
   groupRows,
   isLucideIcon,
+  lucideIconName,
   mergeModules,
   moduleKeyOf,
   packageOf,
@@ -222,5 +223,12 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--base'])).toThrow(/Missing value/);
     expect(() => parseArgs(['--top', 'x'])).toThrow(/positive integer/);
     expect(() => parseArgs(['stray'])).toThrow(/Unexpected argument/);
+  });
+});
+
+describe('lucideIconName', () => {
+  it('strips .mjs and .js from Lucide module keys', () => {
+    expect(lucideIconName('node_modules/lucide-react/dist/esm/icons/eraser.mjs')).toBe('eraser');
+    expect(lucideIconName('node_modules/lucide-react/dist/esm/icons/pen-line.js')).toBe('pen-line');
   });
 });

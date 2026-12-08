@@ -155,7 +155,7 @@ const registry = new Map<string, IconComponent>(Object.entries(CORE_ICON_MAP));
 /** Names of the icons registered so far (core at load; editor icons once the editor chunk has loaded). */
 export const ICON_NAMES: IconName[] = Object.keys(CORE_ICON_MAP) as IconName[];
 
-/** Adds icons to the registry. Idempotent. Used by `editorIcons.ts` when the editor route loads. */
+/** Adds icons to the registry. Idempotent. Called by `src/ui/strings/registerEditor.ts` for the editor icons. */
 export function registerIcons(icons: Readonly<Record<string, IconComponent>>): void {
   for (const [name, component] of Object.entries(icons)) {
     if (!registry.has(name)) ICON_NAMES.push(name as IconName);
