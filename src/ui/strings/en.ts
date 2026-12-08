@@ -595,140 +595,16 @@ export const en = {
   // region B3x
   // endregion B3x
   // region B4
+  // Library-side B4 keys only; editor-only B4 keys live in src/ui/strings/editor.ts (Ruling 2).
   // src: docs/design/screens/05-pages-templates.md §3.4
   'pageSize.a5': 'A5',
   // src: docs/design/screens/05-pages-templates.md §3.4
   'pageSize.square': 'Square',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.custom': 'Custom…',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.pdfOriginal': 'PDF original ({w} × {h} pt)',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.widthLabel': 'Width',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.heightLabel': 'Height',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.unitLabel': 'Unit',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.unitMm': 'mm',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.unitIn': 'in',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.unitPt': 'pt',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.invalidDimension': 'Enter a width and height between 1 in (72 pt) and 40 in (2880 pt).',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.orientationLabel': 'Orientation',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.portrait': 'Portrait',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pageSize.landscape': 'Landscape',
-  // src: docs/design/screens/05-pages-templates.md §3.1
-  'pages.applyScopeLabel': 'Apply to',
-  // src: docs/design/screens/05-pages-templates.md §3.2
-  'pages.paperCaption':
-    'Ink adapts automatically on dark paper without changing your saved strokes. Imported PDFs keep their printed colors.',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.tabProcedural': 'Built-in',
   // src: docs/design/screens/05-pages-templates.md §3.3
   'pages.tabCustom': 'Custom',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.spacingLabel': 'Line spacing',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.spacingNarrow': 'Narrow (28 pt)',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.spacingCollege': 'College (34 pt)',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.spacingWide': 'Wide (42 pt)',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.showMarginLine': 'Margin line',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.lineColorLabel': 'Line contrast',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.lineColorDefault': 'Default',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.lineColorSubtle': 'Subtle',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.lineColorStrong': 'Strong',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pages.marginRight50Hint':
-    'Adds 50% blank annotation space to the right of this page or PDF slide.',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pages.marginShrinkTitle': 'Turn off expanded right margin?',
-  // src: docs/design/screens/05-pages-templates.md §3.4
-  'pages.marginShrinkConfirm': 'Turn off margin',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.importCustomTemplate': 'Import image or PDF page',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.customTemplateNameLabel': 'Template name',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.deleteCustomTemplate': 'Remove template',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.customTemplateTooLarge': 'Choose an image 20 MB or smaller.',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.customTemplateInvalidType': 'Choose a PNG, JPEG, WebP, GIF, or HEIC image.',
-  // src: docs/design/screens/05-pages-templates.md §3.3
-  'pages.emptyCustomTemplates': 'No custom templates saved on this iPad yet.',
-  // src: docs/design/screens/05-pages-templates.md §2.1
-  'pages.expandGrid': 'Expand to grid view',
-  // src: docs/design/screens/05-pages-templates.md §2.1
-  'pages.collapseGrid': 'Back to drawer',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.closeNavigator': 'Close page navigator',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.goToPage': 'Go to page…',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.goToPageInputLabel': 'Page number (1–{total})',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.goToPageCta': 'Go',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.actionsForPage': 'Actions for page {page}',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.activeBadge': 'Current',
-  // src: docs/design/screens/05-pages-templates.md §4
-  'pages.movedBefore': 'Moved page {from} before page {to}',
-  // src: docs/design/screens/05-pages-templates.md §4
-  'pages.movedAfter': 'Moved page {from} after page {to}',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.jumpedToPage': 'Jumped to page {page}',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.jumpedToOutline': 'Jumped to page {page}: {title}',
-  // src: docs/design/screens/05-pages-templates.md §4
-  'pages.reorderPage': 'Reorder page',
-  // src: docs/task-specs/B4.md N8
-  'pages.duplicateFailed': "Couldn't duplicate page. Try again.",
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.bookmarkLabelTitle': 'Bookmark label',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.bookmarkLabelPlaceholder': 'Add a short label…',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.emptyBookmarksTitle': 'No bookmarked pages',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.emptyBookmarksBody': 'Bookmark important pages from the page menu to jump back quickly.',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.emptyOutlinesTitle': 'No outline entries',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.emptyOutlinesBody': 'Outlines appear here when a PDF includes a table of contents.',
-  // src: docs/design/screens/05-pages-templates.md §2.2
-  'pages.selectHint': 'Select pages to duplicate, export, or delete',
-  // src: docs/task-specs/reviews/B4-fix.md ruling 9 (minor 14)
-  'pages.cardLabelBookmarked': '{page}, bookmarked',
-  // src: docs/task-specs/reviews/B4-fix.md ruling 9 (minor 14)
-  'pages.cardLabelBookmarkedNamed': '{page}, bookmarked: {label}',
-  // src: docs/task-specs/reviews/B4-fix.md ruling 4
-  'pages.defaultUpdated': 'New pages in this notebook will use {template} on {paper}.',
   // src: docs/task-specs/reviews/B4-fix.md ruling 5
   'pages.customTemplateMissingFallback':
     'Custom template was unavailable. Using Lined paper instead.',
-  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 34)
-  'pages.customTemplateRemoved': 'Removed custom template “{name}”.',
-  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
-  'pages.pageSizeShrinkTitle': 'Shrink page size?',
-  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
-  'pages.pageSizeShrinkBody':
-    'Content outside the smaller page size will be hidden until you enlarge the page again.',
-  // src: docs/task-specs/reviews/B4-fix.md ruling 10 (nit 35)
-  'pages.pageSizeShrinkConfirm': 'Resize anyway',
   // endregion B4
   // region B5
   // src: docs/design/screens/04-selection-objects.md §2.2
@@ -1060,6 +936,117 @@ export const en = {
   // region B11v
   // endregion B11v
   // region B12
+  // src: docs/design/screens/11-settings.md §2.2
+  'settings.oneFingerFootnote': 'Two fingers always scroll and zoom regardless of this setting.',
+  // src: docs/design/screens/11-settings.md §2.2 (USB-C Pencil note)
+  'settings.usbcPencilNote':
+    'When a Pencil reports no pressure, like Apple Pencil (USB-C), line width follows your writing speed automatically.',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.touchHistoryHeading': 'Touch history gestures',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.canvasGesturesHeading': 'Canvas & pen gestures',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.tap2UndoLabel': '2-finger tap to undo',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.tap3RedoLabel': '3-finger tap to redo',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.holdRepeatLabel': 'Hold to repeat undo and redo',
+  // src: docs/PRD.md §6.1 (2/3-finger hold "600 ms delay", customizable "Delay / Off")
+  'settings.holdDelayLabel': 'Hold delay',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.longPressLabel': '1-finger long-press',
+  // src: docs/design/mockups/settings.html (Gestures pane, 1-finger long-press row)
+  'settings.longPressSub': 'Ignored automatically while Apple Pencil is writing',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.longPressContext': 'Context menu',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.scribbleEraseLabel': 'Scribble to erase',
+  // src: docs/design/mockups/settings.html (Gestures pane, Scribble-to-erase row)
+  'settings.scribbleEraseSub': 'Scratch back and forth over strokes with any pen',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.holdSnapLabel': 'Draw & hold shape snap',
+  // src: docs/design/mockups/settings.html (Gestures pane, Draw & hold shape snap row)
+  'settings.holdSnapSub': 'Pause briefly at stroke end to snap lines, circles, and polygons',
+  // src: docs/design/screens/11-settings.md §2.3 ("hold delay selector")
+  'settings.snapDelayLabel': 'Shape hold delay',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.pinchSnapLabel': 'Fast pinch-in fits width',
+  // src: docs/design/screens/11-settings.md §2.3
+  'settings.tap4FocusLabel': '4-finger stationary tap for Focus mode',
+  // src: docs/design/mockups/settings.html (Gestures pane, 4-finger tap row; "(default Off)" dropped)
+  'settings.tap4FocusSub': 'Stationary tap only — never interferes with iPadOS swipes',
+  // src: no design copy; V1 (announced after Reset gestures to defaults)
+  'settings.resetDone': 'Gestures reset to defaults',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §10 (Test Pad)
+  'settings.showTouchDetails': 'Show touch details',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §8, §10
+  'settings.edgeProtectionLabel': 'Edge protection',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §8 (Off / Bottom / All edges)
+  'settings.edgeProtectionBottom': 'Bottom',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §8 (Off / Bottom / All edges)
+  'settings.edgeProtectionAll': 'All edges',
+  // src: no design copy; V1 (what edge protection does, native shell only per ADR-0006 §8)
+  'settings.edgeProtectionHint':
+    'System swipes from these edges need a second swipe while you write.',
+  // src: docs/PRD.md INK-9; docs/adr/0006-input-gestures-platform-bridge.md §10
+  'settings.diagnosticsHud': 'Diagnostics HUD',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §10 ("Palm thresholds (advanced, with Test Pad)")
+  'settings.palmHeading': 'Palm rejection (advanced)',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmContactSize': 'Contact size',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmPenLockout': 'Pen lockout',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmGrazing': 'Grazing buffer',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmPenArrival': 'Pen arrival',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmCancelShort': 'Cancelled strokes',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmCorner': 'Corner swipes',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmEdgeGuard': 'Edge guard',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  'settings.palmHandover': 'Draw-mode handover',
+  // src: no design copy; V1 (slider value in milliseconds)
+  'settings.msValue': '{value} ms',
+  // src: no design copy; V1 (slider value in points)
+  'settings.ptValue': '{value} pt',
+  // src: no design copy; V1 (docs/task-specs/B12.md item 7 "Advanced group")
+  'settings.advancedHeading': 'Advanced',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (Pencil double-tap)
+  'settings.pencilDoubleTapLabel': 'Pencil double-tap',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (Pencil squeeze)
+  'settings.pencilSqueezeLabel': 'Pencil squeeze',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`system`: the iPadOS preferred action)
+  'settings.pencilSystem': 'System setting',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`eraserToggle`)
+  'settings.pencilEraserToggle': 'Switch to eraser',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`previousTool`)
+  'settings.pencilPreviousTool': 'Previous tool',
+  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`colorPalette`)
+  'settings.pencilColorPalette': 'Color palette',
+  // src: docs/PRD.md §6.2 (WebKit gap: 1-tap Previous Tool and long-press Radial Palette)
+  'settings.pencilWebNote':
+    'Safari can’t detect Pencil double-tap or squeeze. Use the Previous tool button, and long-press it for the radial palette.',
+  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  'settings.chipUndo2': '2-Finger Undo',
+  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  'settings.chipRedo3': '3-Finger Redo',
+  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  'settings.chipScribbleErase': 'Scribble Erase',
+  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  'settings.chipHoldShape': 'Hold Shape',
+  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  'settings.chipScroll1': '1-Finger Scroll',
+  // src: no design copy; V1 (docs/task-specs/B12.md J8 `longPress1` chip)
+  'settings.chipLongPress1': 'Long-Press',
+  // src: no design copy; V1 (docs/task-specs/B12.md J8 `palm` chip)
+  'settings.chipPalm': 'Palm Ignored',
+  // src: docs/PRD.md §6.3 ("Find"; title of `find.open`)
+  'shortcuts.actionFind': 'Find',
+  // src: docs/PRD.md §6.3 ("Sidebar"; title of `view.sidebarToggle`); V1 wording
+  'shortcuts.actionSidebar': 'Show or hide sidebar',
   // endregion B12
   // region B13
   // endregion B13

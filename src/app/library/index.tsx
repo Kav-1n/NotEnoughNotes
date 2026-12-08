@@ -48,7 +48,14 @@ import {
   shortcutSheetAction,
 } from './extensions';
 import { LibraryRootHeader } from './LibraryRootHeader';
-import { NewNotebookSheet } from './NewNotebookSheet';
+import {
+  MoveSheet,
+  NameSheet,
+  NewNotebookSheet,
+  SmartViewSheet,
+  TagsSheet,
+  warmLibrarySheetsWhenIdle,
+} from './lazySheets';
 import { NotebookCard } from './NotebookCard';
 import {
   createNotebook,
@@ -57,7 +64,6 @@ import {
   recordRecent,
   type NewNotebook,
 } from './operations';
-import { MoveSheet, NameSheet, TagsSheet } from './OperationSheet';
 import { notebookProblemSource } from './problems';
 import { breadcrumbs, compareNotebooks, projectFolders } from './projection';
 import { restoreTrashedNotebook } from './restore';
@@ -68,7 +74,6 @@ import {
   evaluateSmartView,
   msUntilNextLocalMidnight,
   smartViewEditPatch,
-  SmartViewSheet,
   SmartViewsSidebarSection,
 } from './smartViews';
 import smartViewsStyles from './smartViews/SmartViews.module.css';
@@ -237,6 +242,8 @@ export default function Library({ route, router }: ScreenComponentProps) {
       setSnapshot(readLibrary(lib));
     });
   }, [lib]);
+  // Fetch the sheet chunks at idle after the first render so the first open needs no network (P1 slice B).
+  useEffect(() => warmLibrarySheetsWhenIdle(), []);
   useEffect(() => services.docStore.subscribe(refreshProblems), [services]);
   useEffect(() => problems?.subscribe(refreshProblems), [problems]);
   useEffect(() => {

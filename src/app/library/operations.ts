@@ -71,19 +71,35 @@ export async function createNotebook(
       readonly mime?: unknown;
       readonly bytes?: unknown;
     };
-    const exists = await services.blobStore.has(tplRec.blob);
-    if (exists) {
-      customAsset = {
-        sha256: tplRec.blob,
-        mime: typeof tplRec.mime === 'string' && tplRec.mime.length > 0 ? tplRec.mime : 'image/png',
-        bytes:
-          typeof tplRec.bytes === 'number' && Number.isFinite(tplRec.bytes) && tplRec.bytes >= 0
-            ? tplRec.bytes
-            : 0,
-      };
+    const mimeStr = typeof tplRec.mime === 'string' && tplRec.mime.length > 0 ? tplRec.mime : null;
+    const bytesNum =
+      typeof tplRec.bytes === 'number' && Number.isFinite(tplRec.bytes) && tplRec.bytes >= 0
+        ? tplRec.bytes
+        : null;
+    if (mimeStr !== null && bytesNum !== null) {
+      const exists = await services.blobStore.has(tplRec.blob);
+      if (exists) {
+        customAsset = {
+          sha256: tplRec.blob,
+          mime: mimeStr,
+          bytes: bytesNum,
+        };
+      } else {
+        effectiveDefaults = { ...input.defaults, template: { kind: 'lined' } };
+        showToast({ key: 'pages.customTemplateMissingFallback', tone: 'warning' });
+      }
     } else {
-      effectiveDefaults = { ...input.defaults, template: { kind: 'lined' } };
-      showToast({ key: 'pages.customTemplateMissingFallback', tone: 'warning' });
+      const stored = await services.blobStore.get(tplRec.blob);
+      if (stored) {
+        customAsset = {
+          sha256: tplRec.blob,
+          mime: mimeStr ?? (stored.type || 'image/png'),
+          bytes: bytesNum ?? stored.size,
+        };
+      } else {
+        effectiveDefaults = { ...input.defaults, template: { kind: 'lined' } };
+        showToast({ key: 'pages.customTemplateMissingFallback', tone: 'warning' });
+      }
     }
   }
 

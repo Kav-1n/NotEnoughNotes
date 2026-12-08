@@ -193,6 +193,7 @@ export const DEVICE_KEY_SPECS = {
       readonly createdAt: number;
     }
     const HEX64_RE = /^[0-9a-f]{64}$/i;
+    const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     const spec: DeviceKeySpec<readonly CustomTemplateDeviceRecord[]> = {
       defaultValue: [],
       parse(raw: unknown): readonly CustomTemplateDeviceRecord[] {
@@ -202,32 +203,24 @@ export const DEVICE_KEY_SPECS = {
         for (const entry of raw as unknown[]) {
           if (typeof entry !== 'object' || entry === null) continue;
           const r = entry as Record<string, unknown>;
+          const ns = r.naturalSize as Record<string, unknown> | null | undefined;
           if (
             typeof r.id !== 'string' ||
-            r.id.length === 0 ||
+            !r.id ||
             seen.has(r.id) ||
             typeof r.name !== 'string' ||
             typeof r.blob !== 'string' ||
             !HEX64_RE.test(r.blob) ||
             typeof r.mime !== 'string' ||
-            typeof r.bytes !== 'number' ||
-            !Number.isFinite(r.bytes) ||
+            !fin(r.bytes) ||
             r.bytes < 0 ||
             (r.sourceKind !== 'image' && r.sourceKind !== 'pdf') ||
-            typeof r.createdAt !== 'number' ||
-            !Number.isFinite(r.createdAt) ||
-            typeof r.naturalSize !== 'object' ||
-            r.naturalSize === null
-          ) {
-            continue;
-          }
-          const ns = r.naturalSize as Record<string, unknown>;
-          if (
-            typeof ns.w !== 'number' ||
-            !Number.isFinite(ns.w) ||
+            !fin(r.createdAt) ||
+            typeof ns !== 'object' ||
+            ns === null ||
+            !fin(ns.w) ||
             ns.w <= 0 ||
-            typeof ns.h !== 'number' ||
-            !Number.isFinite(ns.h) ||
+            !fin(ns.h) ||
             ns.h <= 0
           ) {
             continue;
@@ -343,6 +336,8 @@ export const DEVICE_KEY_SPECS = {
   // endregion B10
   // region B12
   // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false)
+  'palm.fingerDrawTipShown': booleanSpec(false),
+  'diagnostics.hud': booleanSpec(false),
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state

@@ -1,6 +1,7 @@
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
-import { showToast } from '@/app/status'; // B4
+import { showToast } from '@/app/status';
+import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';
 import {
   BALLPOINT_ID,
@@ -17,10 +18,16 @@ import {
   createShapeTool,
   createToolsExtension,
 } from '@/engine/tools';
+import { install as installImages } from '@/features/images';
 import { installTemplatesEditor } from '@/features/templates'; // B4
 import { installSearchEditor } from '@/features/search'; // B10
 import { installRecognitionEditor } from '@/features/recognition'; // B10
 import { install as installText } from '@/features/text';
+import { t } from '@/ui/strings'; // B12
+import { registerHudAction } from './hud/hudAction'; // B12
+import { HudOverlay } from './hud/HudOverlay'; // B12
+import { registerTextHandleOwners } from './hud/textHandleOwner'; // B12
+import { ImagesOverlayFill } from './images/fills';
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
 import { ConvertSheetFill, FindBarFill } from './search/fills'; // B10
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
@@ -81,11 +88,9 @@ export function installEditor(services: AppServices): () => void {
       createWorker: () =>
         new Worker(new URL('../../workers/thumbs.ts', import.meta.url), { type: 'module' }),
       onNotifyError: (key) => {
-        showToast({ key, tone: 'danger' } as unknown as Parameters<typeof showToast>[0]);
+        showToast({ key, tone: 'danger' });
       },
-      onToast: (opts) => {
-        showToast(opts as Parameters<typeof showToast>[0]);
-      },
+      onToast: (opts) => showToast(opts),
     }),
     registerSlotFill('editor.pageIndicator', {
       id: 'b4.pageIndicator',
@@ -117,10 +122,45 @@ export function installEditor(services: AppServices): () => void {
   );
   // endregion B5
   // region B12
+  cleanups.push(
+    services.strokeFilters.register(
+      SCRIBBLE_FILTER_ID,
+      createScribbleFilter({
+        enabled: () => services.prefs.accessor.get('gestures')['scribbleErase.enabled'],
+        label: () => t('editor.scribbleEraseLabel'),
+      }),
+    ),
+    registerSlotFill('editor.overlay', { id: 'b12.hud', Component: HudOverlay }),
+    registerHudAction(services.actions, services.device),
+    registerTextHandleOwners(services.extensions, services.keymap),
+  );
   // endregion B12
   // region B3x
   // endregion B3x
   // region B6
+  cleanups.push(
+    installImages({
+      items: services.items,
+      extensions: services.extensions,
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      model: services.model,
+      scheduler: services.scheduler,
+      clock: services.clock,
+      bridge: services.bridge,
+      onImportError: (filename) => {
+        showToast({
+          key: 'state.importError',
+          params: { filename },
+          tone: 'danger',
+          icon: 'triangle-exclamation-point',
+        });
+      },
+      // requestBlob: createLateRequestBlob(() => services.sync) — wired by whichever of B6 and B11w merges second.
+    }),
+    registerSlotFill('editor.overlay', { id: 'b6.imagesOverlay', Component: ImagesOverlayFill }),
+  );
   // endregion B6
   // region B7
   // endregion B7

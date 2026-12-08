@@ -2,7 +2,7 @@ import type { LibraryAccessor } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { DocStore } from '@/storage';
 import { statusStore, type StatusHandlers } from '../status';
-import { resolveExportTarget } from './exportNotebook';
+import { resolveExportTarget } from './exportTarget';
 import type { AppSession } from './session';
 import type { StorageActionsController } from './storageActions';
 import type { AppStorageProblem } from './types';

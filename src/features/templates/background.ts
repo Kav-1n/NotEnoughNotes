@@ -220,7 +220,7 @@ export function createTemplateBackgroundFactory(deps: TemplateBackgroundDeps): B
           // Page switched away from a custom template -> release its bitmap refcount (Ruling 6).
           detachPageFromBlob(page.id);
 
-          const sink = createCanvasPathSink(ctx);
+          const sink = createCanvasPathSink(ctx, tile.scale > 0 ? 1 / tile.scale : 0);
           renderProceduralTemplate(sink, page, spec, tile.rect);
           renderMarginExtension(ctx, page, tile);
           return 'done';

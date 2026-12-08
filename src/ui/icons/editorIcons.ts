@@ -1,4 +1,6 @@
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCheck,
   GripVertical,
   EllipsisVertical,
@@ -68,6 +70,8 @@ import {
  * scripts/catalogue-guards.test.ts fails if it does.
  */
 export const EDITOR_ICON_MAP = {
+  'arrow-up': ArrowUp,
+  'arrow-down': ArrowDown,
   'check-check': CheckCheck,
   'grip-vertical': GripVertical,
   'ellipsis-vertical': EllipsisVertical,

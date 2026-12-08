@@ -8,7 +8,10 @@ import type { PlatformBridge } from '@/platform';
 import { type DeviceInfo, type DocBroadcast, loadDevice, type LocalStore } from '@/storage'; // B2w
 import { announce } from '@/ui/a11y';
 import { t } from '@/ui/strings';
+import { dropHudLaunch, noteHudLaunch } from './editor/hud/launchFlag'; // B12
+import { createLazyKeymap } from './keyboard/lazyKeymap'; // B12
 import { startLayoutObserver, startVisualViewportSync } from './layout';
+import { registerShortcutSheetAction } from './library/extensions'; // B12
 import { bindUpdateController, createIdleGate } from './pwa'; // B14
 import { pwaStatus as sharedPwaStatus, type pwaStatus } from './pwaEvents'; // B14
 import {
@@ -33,7 +36,7 @@ import {
 import { resetSlots } from './slots';
 import { resetStatusStore, resetToasts, statusStore } from './status';
 import { bindThemeToDocument, themeStore } from './theme';
-import { LibraryCoverThumbnailFill } from './editor/pages'; // B4
+import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
 import { COVERS, readCover } from './library/covers'; // B10
@@ -126,6 +129,42 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B8
   // endregion B8
   // Seam [B12]: step 5 — keymap (src/app/keyboard) bound to actions + closeTopOverlay
+  noteHudLaunch(win.location); // B12: `?hud=1` before step 8's router normalizes the URL
+  const keymap = createLazyKeymap({
+    target: win,
+    doc: win.document,
+    load: async () => {
+      const { installAppKeyboard } = await import('./keyboard/appKeyboard');
+      return (platform) => installAppKeyboard(win, editor.actions, platform);
+    },
+  }); // B12: the matcher, app actions and `⌘/` overlay load once the page is idle after first paint
+  servicesFoundation.attachKeymap(keymap, {
+    firstRender: () => {
+      keymap.loadWhenIdle();
+    },
+    ready: () => {
+      // Runs once step 7 has built the services, so a failed boot leaves nothing behind.
+      cleanups.push(
+        registerShortcutSheetAction(() => {
+          void keymap.whenLoaded().then((keyboard) => {
+            keyboard?.openShortcuts();
+          });
+        }),
+        dropHudLaunch,
+      );
+      if (import.meta.env.MODE === 'e2e') {
+        let offHudHooks: (() => void) | null = null;
+        let hudHooksDisposed = false;
+        void import('./editor/hud/e2e').then(({ installHudHooks }) => {
+          if (!hudHooksDisposed) offHudHooks = installHudHooks();
+        });
+        cleanups.push(() => {
+          hudHooksDisposed = true;
+          offHudHooks?.();
+        });
+      }
+    },
+  }); // B12
 
   // Step 7 [B2w]: open `lib` & `prefs` docs, build ModelContext & accessors, load DeviceSettings
   const servicesRuntime = await servicesFoundation.finishStep7(editor); // B2w

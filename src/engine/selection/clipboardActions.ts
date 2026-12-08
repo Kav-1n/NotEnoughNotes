@@ -32,11 +32,10 @@ function isEditable(e: Event): boolean {
   return targetElement(e)?.closest(EDITABLE) != null;
 }
 
-/** The B5 box the event landed in: the `data-item-id` of the closest `.text-layer` host. */
+/** The B5 box the event landed in: the `[data-item-id]` host inside `.text-layer` (the layer itself has no id). */
 function boxItemId(e: Event): string | null {
-  const host = targetElement(e)?.closest<HTMLElement>('.text-layer');
   return (
-    host?.dataset.itemId ?? host?.closest<HTMLElement>('[data-item-id]')?.dataset.itemId ?? null
+    targetElement(e)?.closest<HTMLElement>('.text-layer [data-item-id]')?.dataset.itemId ?? null
   );
 }
 

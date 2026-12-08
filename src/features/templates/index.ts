@@ -7,7 +7,6 @@ import type { ModelContext, PrefsAccessor } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import type { PaperTemplateId } from '@/ui/paper';
-import type { StringKeyWithoutParams } from '@/ui/strings';
 import { createTemplateBackgroundFactory } from './background';
 import {
   deleteCustomTemplate,
@@ -108,14 +107,18 @@ import {
   type TemplatesBootDeps,
 } from './boot';
 import {
-  clearActiveTemplatesRuntime,
-  ensureThumbnailService,
+  clearActiveEditorRuntime,
   getActiveTemplatesRuntime,
-  getActiveThumbnailService,
   setActiveTemplatesRuntime,
-  setActiveThumbnailService,
   type TemplatesDeviceLike,
+  type TemplatesErrorKey,
   type TemplatesToastFn,
+} from './editorRuntime';
+import {
+  clearThumbnailRuntime,
+  ensureThumbnailService,
+  getActiveThumbnailService,
+  setActiveThumbnailService,
 } from './runtime';
 
 export interface TemplatesDeps {
@@ -138,7 +141,7 @@ export interface TemplatesDeps {
     readonly sizes?: readonly LibraryPageSizeRegistration[];
   }) => Unsubscribe;
   readonly registerThumbnailProvider?: (service: ThumbnailService) => Unsubscribe;
-  readonly onNotifyError?: (key: StringKeyWithoutParams) => void;
+  readonly onNotifyError?: (key: TemplatesErrorKey) => void;
 }
 
 function previewForProcedural(id: ProceduralTemplateId): PaperTemplateId {
@@ -198,7 +201,7 @@ export interface TemplatesEditorDeps {
   readonly ids: IdFactory;
   readonly bridge: PlatformBridge;
   readonly createWorker: () => Worker;
-  readonly onNotifyError?: (key: StringKeyWithoutParams) => void;
+  readonly onNotifyError?: (key: TemplatesErrorKey) => void;
   readonly onToast?: TemplatesToastFn;
 }
 
@@ -261,8 +264,14 @@ export function installTemplatesEditor(deps: TemplatesEditorDeps): Unsubscribe {
   );
 
   cleanups.push(() => {
+    clearActiveEditorRuntime({
+      device: deps.device,
+      blobStore: deps.blobStore,
+      ids: deps.ids,
+      clock: deps.clock,
+    });
     if (createdLocally) {
-      clearActiveTemplatesRuntime({ service: createdLocally });
+      clearThumbnailRuntime({ service: createdLocally });
       createdLocally = null;
     }
   });
@@ -331,13 +340,13 @@ export function install(deps: TemplatesDeps): Unsubscribe {
     cleanups.push(deps.registerThumbnailProvider(thumbnails));
   }
   cleanups.push(() => {
-    clearActiveTemplatesRuntime({
+    clearActiveEditorRuntime({
       device: deps.device,
       blobStore: deps.blobStore,
       ids: deps.ids,
       clock: deps.clock,
-      service: thumbnails,
     });
+    clearThumbnailRuntime({ service: thumbnails });
   });
 
   // 4. Register blobPins provider for device-local custom templates (N5).

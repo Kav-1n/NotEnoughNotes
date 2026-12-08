@@ -76,18 +76,30 @@
 .endCardWrap {
   display: flex;
   justify-content: center;
+  width: 100%;
+}
+
+.endCardScale {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: clamp(
+    min(280px, calc(100vw - var(--space-8))),
+    calc(100% * var(--nen-zoom, 1)),
+    min(596px, calc(100vw - var(--space-8)))
+  );
   padding-block-start: var(--space-6);
-  padding-inline: var(--space-4);
+  transform: scale(calc(1 / var(--nen-zoom, 1)));
+  transform-origin: top center;
 }
 
 .endCard {
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
   width: 100%;
-  max-width: 596px;
   min-height: 88px;
   padding: var(--space-4);
   border: 1.5px dashed var(--border-control);
@@ -201,9 +213,17 @@
 }
 
 .drawerBody {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
   padding: var(--space-3);
+}
+
+.sheetBodyInner {
+  display: flex;
+  flex-direction: column;
+  height: min(calc(86dvh - 140px), 620px);
+  min-height: 0;
 }
 
 .drawerFooter {
@@ -376,6 +396,14 @@
 .inlineMenuPopover {
   position: fixed;
   z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.inlineMenuPopover > * {
+  max-height: 100%;
+  overflow-y: auto;
 }
 
 /* Bookmarks & Outlines lists */
@@ -625,7 +653,20 @@
 }
 
 .gridSheet {
-  max-width: min(1120px, calc(100vw - 32px));
+  max-width: min(960px, calc(100vw - 32px));
+  height: min(92dvh, 880px);
+  max-height: min(92dvh, 880px);
+}
+
+.gridSheetBody {
+  height: min(calc(92dvh - 136px), 744px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.gridSheetBody .thumbButton {
+  max-height: 188px;
 }
 
 @media (prefers-reduced-motion: reduce) {
