@@ -144,10 +144,20 @@ async function mountRealEngine() {
   container.getBoundingClientRect = () => containerRect;
   document.body.append(container);
 
-  const recorder = createRecordingContext();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-    recorder as unknown as CanvasRenderingContext2D,
-  );
+  const recorders = new Map<HTMLCanvasElement, ReturnType<typeof createRecordingContext>>();
+  const recorderFor = (canvas: HTMLCanvasElement) => {
+    let rec = recorders.get(canvas);
+    if (!rec) {
+      rec = createRecordingContext();
+      recorders.set(canvas, rec);
+    }
+    return rec;
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+    this: HTMLCanvasElement,
+  ) {
+    return recorderFor(this) as unknown as CanvasRenderingContext2D;
+  });
   // Mock pointer capture on Element so jsdom supports setPointerCapture
   const captured = new Set<number>();
   Element.prototype.setPointerCapture = vi.fn((id: number) => {
@@ -277,6 +287,10 @@ async function mountRealEngine() {
     });
   }
 
+  const wetCanvas = container.querySelector<HTMLCanvasElement>('canvas.wet');
+  if (!wetCanvas) throw new Error('expected engine canvas.wet');
+  const wetRecorder = recorderFor(wetCanvas);
+
   return {
     engine,
     bridge,
@@ -285,7 +299,7 @@ async function mountRealEngine() {
     frames,
     viewport,
     page,
-    recorder,
+    wetRecorder,
     drawHorizontalLine,
     strokes,
     destroy: () => {
@@ -334,7 +348,7 @@ describe('B3-fix real engine integration (rulings 2 & 4 E2)', () => {
       const rig = await mountRealEngine();
       try {
         const pid = 7;
-        const fillBefore = rig.recorder.calls('fill').length;
+        const fillBefore = rig.wetRecorder.calls('fill').length;
         rig.viewport.dispatchEvent(
           makePointerEvent('pointerdown', { pointerId: pid, clientX: 140, clientY: 160 }),
         );
@@ -343,9 +357,10 @@ describe('B3-fix real engine integration (rulings 2 & 4 E2)', () => {
           makePointerEvent('pointermove', { pointerId: pid, clientX: 240, clientY: 160 }),
         );
         rig.frames.flushAll({ maxFrames: 10 });
-        expect(rig.recorder.calls('fill').length).toBeGreaterThan(fillBefore);
+        const fillDuring = rig.wetRecorder.calls('fill').length;
+        expect(fillDuring).toBeGreaterThan(fillBefore);
 
-        const clearBefore = rig.recorder.calls('clearRect').length;
+        const clearBefore = rig.wetRecorder.calls('clearRect').length;
 
         if (trigger === 'blur') {
           window.dispatchEvent(new Event('blur'));
@@ -358,12 +373,13 @@ describe('B3-fix real engine integration (rulings 2 & 4 E2)', () => {
         }
         rig.frames.flushAll({ maxFrames: 10 });
 
-        // Wet ink cleared and nothing committed
-        const clearAfter = rig.recorder.calls('clearRect').length;
+        // Wet canvas specifically cleared and nothing committed
+        const clearAfter = rig.wetRecorder.calls('clearRect').length;
         expect(clearAfter).toBeGreaterThan(clearBefore);
         expect(rig.page.strokeIds()).toHaveLength(0);
 
-        // Subsequent move and up for the cancelled pointer do nothing
+        // Subsequent move and up for the cancelled pointer do nothing (no new wet fills, no commit)
+        const fillAfterCancel = rig.wetRecorder.calls('fill').length;
         rig.clock.advance(10);
         rig.viewport.dispatchEvent(
           makePointerEvent('pointermove', { pointerId: pid, clientX: 300, clientY: 160 }),
@@ -378,6 +394,7 @@ describe('B3-fix real engine integration (rulings 2 & 4 E2)', () => {
           }),
         );
         rig.frames.flushAll({ maxFrames: 10 });
+        expect(rig.wetRecorder.calls('fill').length).toBe(fillAfterCancel);
         expect(rig.page.strokeIds()).toHaveLength(0);
       } finally {
         rig.destroy();

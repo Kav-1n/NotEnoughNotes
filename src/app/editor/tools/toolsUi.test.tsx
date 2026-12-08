@@ -44,8 +44,13 @@ import {
   toolsUiStore,
 } from './index';
 
+const ORIG_INNER_WIDTH = window.innerWidth;
+const ORIG_INNER_HEIGHT = window.innerHeight;
+
 afterEach(() => {
   cleanup();
+  Object.defineProperty(window, 'innerWidth', { value: ORIG_INNER_WIDTH, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: ORIG_INNER_HEIGHT, configurable: true });
 });
 
 describe('B3 pure UI helpers (toolbarOrder, placeRadial)', () => {
@@ -192,9 +197,19 @@ describe('B3 Settings exports (ToolbarPresetsSection, HoverPreviewRows, WritingH
         expect(Array.isArray(parsed.hidden)).toBe(true);
       }
 
-      // Change puck corner to Bottom right
+      // Change puck corner to Bottom right (click + APG keyboard navigation)
+      const cornerGroup = screen.getByRole('radiogroup', { name: 'Focus puck corner' });
+      const cornerButtons = Array.from(
+        cornerGroup.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+      );
+      expect(cornerButtons.map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+      const firstCorner = cornerButtons[0];
+      if (!firstCorner) throw new Error('missing first corner radio');
+      fireEvent.keyDown(firstCorner, { key: 'ArrowDown' });
+      expect(device.get('toolbar.puckCorner')).toBe('topLeft');
       fireEvent.click(screen.getByRole('radio', { name: 'Bottom right' }));
       expect(device.get('toolbar.puckCorner')).toBe('bottomRight');
+      expect(cornerButtons.map((b) => b.tabIndex)).toEqual([-1, -1, -1, -1, 0]);
 
       // Hide Shapes tool
       fireEvent.click(screen.getByRole('switch', { name: 'Shapes' }));
@@ -470,10 +485,26 @@ describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
     // 4 dock radios + 5 puck corner radios
     expect(radios.length).toBeGreaterThanOrEqual(9);
     const cornerGroup = screen.getByRole('radiogroup', { name: 'Focus puck corner' });
-    const cornerButtons = Array.from(cornerGroup.querySelectorAll('[role="radio"]'));
+    const cornerButtons = Array.from(
+      cornerGroup.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    );
     expect(cornerButtons).toHaveLength(5);
+    // Ruling 6: APG roving tabindex (only selected radio has tabIndex 0)
+    expect(cornerButtons.map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+
+    // Ruling 6: ArrowRight, ArrowDown, End, Home, ArrowLeft navigate and select
+    const autoBtn = screen.getByRole('radio', { name: 'Automatic' });
+    fireEvent.keyDown(autoBtn, { key: 'ArrowRight' });
+    expect(onPuckCornerChange).toHaveBeenLastCalledWith('topLeft');
+    fireEvent.keyDown(autoBtn, { key: 'End' });
+    expect(onPuckCornerChange).toHaveBeenLastCalledWith('bottomRight');
+    fireEvent.keyDown(autoBtn, { key: 'ArrowLeft' });
+    expect(onPuckCornerChange).toHaveBeenLastCalledWith('bottomRight');
+    fireEvent.keyDown(autoBtn, { key: 'Home' });
+    expect(onPuckCornerChange).toHaveBeenLastCalledWith('auto');
+
     fireEvent.click(screen.getByRole('radio', { name: 'Bottom left' }));
-    expect(onPuckCornerChange).toHaveBeenCalledWith('bottomLeft');
+    expect(onPuckCornerChange).toHaveBeenLastCalledWith('bottomLeft');
   });
 });
 
@@ -798,6 +829,35 @@ describe('B3-fix ToolsUiOverlay & RadialOverlay (rulings 4, 6, 8)', () => {
 
       // Ruling 4: NEVER calls set('presets', ...) or set('palette', ...)
       expect(setSpy.mock.calls.some(([k]) => k === 'presets' || k === 'palette')).toBe(false);
+
+      // B3-fix2 nit 8: ToolsUiOverlay flushes debounced tools.state on pagehide,
+      // visibilitychange (hidden), and ToolOptionsPopover close
+      const flushSpy = vi.spyOn(installed.settings, 'flush');
+      flushSpy.mockClear();
+      window.dispatchEvent(new Event('pagehide'));
+      expect(flushSpy).toHaveBeenCalledTimes(1);
+
+      const origVis = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+      try {
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(flushSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        if (origVis) Object.defineProperty(document, 'visibilityState', origVis);
+        else delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState;
+      }
+
+      // Open and close ToolOptionsPopover -> flushes tools.state
+      await act(async () => {
+        await actions.invoke('tool.options', {
+          screen: 'editor',
+          source: 'toolbar',
+          point: { x: 200, y: 80 },
+        });
+      });
+      flushSpy.mockClear();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(flushSpy).toHaveBeenCalledTimes(1);
     } finally {
       installed.destroy();
       await handle.dispose();

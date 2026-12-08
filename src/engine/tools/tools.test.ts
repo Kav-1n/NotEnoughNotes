@@ -1,5 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
+import toolsStateSource from './toolsState.ts?raw';
 import {
   SHAPE_KIND,
   TOOL,
@@ -37,6 +38,7 @@ import { createDrawHold, morphStroke } from './drawHold';
 import { readGesturePrefs } from './gesturePrefs';
 import {
   BALLPOINT_ID,
+  CLEAR_PAGE_CONFIRM_THRESHOLD,
   ERASER_ID,
   FINELINER_ID,
   FOUNTAIN_ID,
@@ -52,6 +54,7 @@ import {
   getToolsRuntime,
   installTools,
 } from './index';
+import { DEFAULT_ERASER_OPTIONS } from './toolsState';
 
 function reading(x: number, y: number, t: number, pressure = 0.5): PointerReading {
   return { x, y, t, pressure, tiltX: 0, tiltY: 0, twist: 0, buttons: 1, pointerType: 'pen' };
@@ -1134,8 +1137,11 @@ describe('B3-fix rulings 1, 2, 6, 7 & nits 13, 17', () => {
             paramAt(baseParams, 0) - baseCx,
             paramAt(baseParams, 1) - baseCy,
           );
+          const snapPointerDist = Math.hypot(last.x - baseCx, last.y - baseCy);
+          const newPointerDist = Math.hypot(dragged.x - baseCx, dragged.y - baseCy);
+          const expectedDist = baseDist * (newPointerDist / snapPointerDist);
           const newDist = Math.hypot(paramAt(p, 0) - newCx, paramAt(p, 1) - newCy);
-          expect(newDist).toBeGreaterThan(baseDist + 5);
+          expect(Math.abs(newDist - expectedDist)).toBeLessThanOrEqual(0.5);
         }
 
         dragRig.history.undo();
@@ -1155,22 +1161,29 @@ describe('B3-fix rulings 1, 2, 6, 7 & nits 13, 17', () => {
     expect(readGesturePrefs(unbound)).toEqual(DEFAULT_GESTURES);
   });
 
-  it('ruling 6: draw-and-hold drift of exact INPUT_CONFIG.snapDriftPt snaps, above resets', async () => {
+  it('ruling 7: move of exact snapDriftPt keeps hold timer and snaps; drift + 0.01 resets timer and does not snap', async () => {
     const drift = INPUT_CONFIG.snapDriftPt.value;
-    const rig = await createRig({ reducedMotion: true });
-    try {
-      const pen = rig.makeTool(createBallpoint);
-      const pts = lineReadings(20, 40, 180, 40, 12, 10);
-      const last = feedReadings(pen, pts);
-      pen.onPointerMove(pointer([reading(last.x + drift, last.y, last.t + 100)]));
-      rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 20);
-      pen.onPointerUp(
-        pointer([reading(last.x + drift, last.y, last.t + 100 + DEFAULT_GESTURES['snap.delayMs'])]),
-      );
-      expect(rig.storedStrokes()[0]?.shape?.kind).toBe(SHAPE_KIND.line);
-    } finally {
-      rig.destroy();
-    }
+    const delay = DEFAULT_GESTURES['snap.delayMs'];
+
+    const runCase = async (moveDx: number) => {
+      const rig = await createRig({ reducedMotion: true });
+      try {
+        const pen = rig.makeTool(createBallpoint);
+        const pts = lineReadings(20, 40, 180, 40, 12, 10);
+        const last = feedReadings(pen, pts);
+        // Advance to delay - 50, then move by moveDx, then advance 60 (total = delay + 10)
+        rig.clock.advance(delay - 50);
+        pen.onPointerMove(pointer([reading(last.x + moveDx, last.y, last.t + delay - 50)]));
+        rig.clock.advance(60);
+        pen.onPointerUp(pointer([reading(last.x + moveDx, last.y, last.t + delay + 10)]));
+        return rig.storedStrokes()[0]?.shape?.kind;
+      } finally {
+        rig.destroy();
+      }
+    };
+
+    expect(await runCase(drift)).toBe(SHAPE_KIND.line);
+    expect(await runCase(drift + 0.01)).toBeUndefined();
   });
 
   it('ruling 6: highlighter angle lock snaps at angleLockToleranceDeg and does not snap just over', async () => {
@@ -1256,7 +1269,7 @@ describe('B3-fix rulings 1, 2, 6, 7 & nits 13, 17', () => {
     }
   });
 
-  it('ruling 6 & nit 13: page.clear confirms at 21 items, not at 20, and refuses above 20 with no confirm hook', async () => {
+  it('ruling 6 & nit 13: page.clear confirms above CLEAR_PAGE_CONFIRM_THRESHOLD, not at threshold, and refuses above with no confirm hook', async () => {
     const rig = await createRig();
     try {
       const pen = rig.makeTool(createBallpoint);
@@ -1265,22 +1278,22 @@ describe('B3-fix rulings 1, 2, 6, 7 & nits 13, 17', () => {
         pen.onPointerDown(pointer([reading(10, y, 0)]));
         pen.onPointerUp(pointer([reading(50, y, 10)]));
       };
-      for (let i = 0; i < 20; i++) drawStroke(i);
-      expect(rig.page.strokeIds()).toHaveLength(20);
+      for (let i = 0; i < CLEAR_PAGE_CONFIRM_THRESHOLD; i++) drawStroke(i);
+      expect(rig.page.strokeIds()).toHaveLength(CLEAR_PAGE_CONFIRM_THRESHOLD);
 
       const confirmSpy = vi.fn(() => Promise.resolve(true));
       getToolsRuntime(rig.actions)?.setClearPageConfirm(confirmSpy);
-      const cleared20 = await rig.actions.invoke('page.clear', {
+      const clearedAtLimit = await rig.actions.invoke('page.clear', {
         screen: 'editor',
         source: 'menu',
       });
-      expect(cleared20).toBe(true);
+      expect(clearedAtLimit).toBe(true);
       expect(confirmSpy).not.toHaveBeenCalled();
       expect(rig.page.strokeIds()).toHaveLength(0);
 
       rig.history.undo();
-      drawStroke(20);
-      expect(rig.page.strokeIds()).toHaveLength(21);
+      drawStroke(CLEAR_PAGE_CONFIRM_THRESHOLD);
+      expect(rig.page.strokeIds()).toHaveLength(CLEAR_PAGE_CONFIRM_THRESHOLD + 1);
 
       getToolsRuntime(rig.actions)?.setClearPageConfirm(null);
       expect(rig.actions.get('page.clear')?.enabled({ screen: 'editor', source: 'menu' })).toBe(
@@ -1291,15 +1304,15 @@ describe('B3-fix rulings 1, 2, 6, 7 & nits 13, 17', () => {
         source: 'menu',
       });
       expect(refused).toBe(false);
-      expect(rig.page.strokeIds()).toHaveLength(21);
+      expect(rig.page.strokeIds()).toHaveLength(CLEAR_PAGE_CONFIRM_THRESHOLD + 1);
 
       getToolsRuntime(rig.actions)?.setClearPageConfirm(confirmSpy);
-      const cleared21 = await rig.actions.invoke('page.clear', {
+      const clearedAbove = await rig.actions.invoke('page.clear', {
         screen: 'editor',
         source: 'menu',
       });
-      expect(cleared21).toBe(true);
-      expect(confirmSpy).toHaveBeenCalledWith(21);
+      expect(clearedAbove).toBe(true);
+      expect(confirmSpy).toHaveBeenCalledWith(CLEAR_PAGE_CONFIRM_THRESHOLD + 1);
       expect(rig.page.strokeIds()).toHaveLength(0);
     } finally {
       rig.destroy();
@@ -1382,6 +1395,342 @@ describe('B3-fix rulings 1, 2, 6, 7 & nits 13, 17', () => {
       expect(rig.savedToolsState?.styles.ballpoint?.width).toBe(4.5);
     } finally {
       rig.destroy();
+    }
+  });
+});
+
+describe('B3-fix2 rulings 2, 8 & 13 (latch, mutation kills, source-scan, eraser default)', () => {
+  it('ruling 2: dead-zone latch returns rectangle and ellipse to snapped params within 0.01 when dragged 20pt out and back', async () => {
+    const cases = [
+      {
+        name: 'rectangle',
+        pts: rectMidEdgeReadings(220, 200, 140, 90, 0),
+        outDx: 20,
+        outDy: 0,
+      },
+      {
+        name: 'ellipse',
+        pts: circleTopReadings(200, 200, 60),
+        outDx: 0,
+        outDy: -20,
+      },
+    ] as const;
+
+    for (const c of cases) {
+      const baseRig = await createRig({ reducedMotion: true });
+      let baseParams: readonly number[];
+      try {
+        const pen = baseRig.makeTool(createBallpoint);
+        const last = feedReadings(pen, c.pts);
+        baseRig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+        pen.onPointerUp(pointer([last]));
+        const s = baseRig.storedStrokes()[0];
+        if (!s?.shape) throw new Error(`missing base shape for ${c.name}`);
+        baseParams = s.shape.params;
+      } finally {
+        baseRig.destroy();
+      }
+
+      const rig = await createRig({ reducedMotion: true });
+      try {
+        const pen = rig.makeTool(createBallpoint);
+        const last = feedReadings(pen, c.pts);
+        rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+        let t = last.t + DEFAULT_GESTURES['snap.delayMs'] + 50;
+        // Drag 20 pt out in 2 pt steps
+        for (let step = 1; step <= 10; step++) {
+          t += 10;
+          pen.onPointerMove(
+            pointer([reading(last.x + (c.outDx * step) / 10, last.y + (c.outDy * step) / 10, t)]),
+          );
+        }
+        // Drag back to exact snap point in 1 pt steps (crosses back into dead zone!)
+        for (let step = 19; step >= 0; step--) {
+          t += 10;
+          pen.onPointerMove(
+            pointer([reading(last.x + (c.outDx * step) / 20, last.y + (c.outDy * step) / 20, t)]),
+          );
+        }
+        pen.onPointerUp(pointer([reading(last.x, last.y, t + 10)]));
+        const s = rig.storedStrokes()[0];
+        if (!s?.shape) throw new Error(`missing returned shape for ${c.name}`);
+        expect(s.shape.params.length).toBe(baseParams.length);
+        for (let i = 0; i < baseParams.length; i++) {
+          expect(Math.abs(paramAt(s.shape.params, i) - paramAt(baseParams, i))).toBeLessThanOrEqual(
+            0.01,
+          );
+        }
+      } finally {
+        rig.destroy();
+      }
+    }
+  });
+
+  it('nit 8 (R1e & R1f): corner drag resizes both axes keeping opposite corner anchored; mid-edge drag applies normal only', async () => {
+    // R1e: rectangle closed at top-right corner (+hw, -hh)
+    const hw = 70;
+    const hh = 45;
+    const cx = 220;
+    const cy = 200;
+    const cornerPath = [
+      { x: cx + hw, y: cy - hh },
+      { x: cx + hw, y: cy + hh },
+      { x: cx - hw, y: cy + hh },
+      { x: cx - hw, y: cy - hh },
+      { x: cx + hw, y: cy - hh },
+    ];
+    const cornerPts: PointerReading[] = [];
+    let t = 0;
+    for (let s = 0; s < cornerPath.length - 1; s++) {
+      const a = cornerPath[s];
+      const b = cornerPath[s + 1];
+      if (!a || !b) continue;
+      for (let i = s === 0 ? 0 : 1; i <= 10; i++) {
+        const u = i / 10;
+        cornerPts.push(reading(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, t));
+        t += 10;
+      }
+    }
+
+    const baseRig = await createRig({ reducedMotion: true });
+    let baseW: number;
+    let baseH: number;
+    try {
+      const pen = baseRig.makeTool(createBallpoint);
+      const last = feedReadings(pen, cornerPts);
+      baseRig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+      pen.onPointerUp(pointer([last]));
+      const p = baseRig.storedStrokes()[0]?.shape?.params;
+      if (!p) throw new Error('missing corner base');
+      baseW = paramAt(p, 2);
+      baseH = paramAt(p, 3);
+    } finally {
+      baseRig.destroy();
+    }
+
+    const cornerRig = await createRig({ reducedMotion: true });
+    try {
+      const pen = cornerRig.makeTool(createBallpoint);
+      const last = feedReadings(pen, cornerPts);
+      cornerRig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+      const dragged = reading(last.x + 20, last.y - 20, last.t + 600);
+      pen.onPointerMove(pointer([dragged]));
+      pen.onPointerUp(pointer([dragged]));
+      const p = cornerRig.storedStrokes()[0]?.shape?.params;
+      if (!p) throw new Error('missing corner adjusted');
+      expect(Math.abs(paramAt(p, 2) - (baseW + 20))).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(paramAt(p, 3) - (baseH + 20))).toBeLessThanOrEqual(0.5);
+    } finally {
+      cornerRig.destroy();
+    }
+
+    // R1f: mid-right-edge drag (+20, +15) grows width by 20 ± 0.5 and leaves height unchanged within 0.5
+    const edgePts = rectMidEdgeReadings(220, 200, 140, 90, 0);
+    const edgeRig = await createRig({ reducedMotion: true });
+    try {
+      const pen = edgeRig.makeTool(createBallpoint);
+      const last = feedReadings(pen, edgePts);
+      edgeRig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+      const dragged = reading(last.x + 20, last.y + 15, last.t + 600);
+      pen.onPointerMove(pointer([dragged]));
+      pen.onPointerUp(pointer([dragged]));
+      const p = edgeRig.storedStrokes()[0]?.shape?.params;
+      if (!p) throw new Error('missing edge adjusted');
+      expect(Math.abs(paramAt(p, 2) - 160)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(paramAt(p, 3) - 90)).toBeLessThanOrEqual(0.5);
+    } finally {
+      edgeRig.destroy();
+    }
+  });
+
+  it('nit 8 (R2d): highlighter reads live snap.delayMs from prefs', async () => {
+    const rig = await createRig({ reducedMotion: true });
+    try {
+      rig.prefs.setGesture('snap.delayMs', 300);
+      const hl = rig.makeTool(createHighlighter);
+      const pts = lineReadings(20, 100, 180, 100, 12, 10);
+      const last = feedReadings(hl, pts);
+      rig.clock.advance(299);
+      expect(rig.gestures).toHaveLength(0);
+      rig.clock.advance(1);
+      expect(rig.gestures).toHaveLength(1);
+      hl.onPointerUp(pointer([last]));
+      expect(rig.storedStrokes()[0]?.shape?.kind).toBe(SHAPE_KIND.line);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('nit 8 (R7c, R7d, R7e): morphStroke aligns reversed closed strokes, and pen + highlighter draw adjusted shape on wet layer', async () => {
+    const rig = await createRig({ reducedMotion: true });
+    try {
+      // R7c: closed circle raw vs reversed target -> morph at 0.5 stays near perimeter (radius ~ 60, not collapsed to 0)
+      const pts = circleTopReadings(200, 200, 60, 40);
+      const pen = rig.makeTool(createBallpoint);
+      const last = feedReadings(pen, pts);
+      pen.onPointerUp(pointer([last]));
+      const raw = rig.storedStrokes()[0];
+      if (!raw) throw new Error('missing circle raw');
+      const target = shapeSamples({ kind: SHAPE_KIND.ellipse, params: [200, 200, 60, 60, 0] }, raw);
+      if (!target) throw new Error('missing circle target');
+      // Reverse target coordinates to verify alignment prevents twisting through centre
+      const revTarget: StrokeData = {
+        ...target,
+        samples: {
+          ...target.samples,
+          x: Float64Array.from(target.samples.x).reverse(),
+          y: Float64Array.from(target.samples.y).reverse(),
+        },
+      };
+      const mid = morphStroke(raw, revTarget, 0.5);
+      let minRadius = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < mid.samples.x.length; i++) {
+        const r = Math.hypot((mid.samples.x[i] ?? 0) - 200, (mid.samples.y[i] ?? 0) - 200);
+        if (r < minRadius) minRadius = r;
+      }
+      expect(minRadius).toBeGreaterThan(45);
+
+      // R7d: pen onAdjust draws adjusted shape onto wet layer
+      const linePts = lineReadings(20, 40, 180, 40, 12, 10);
+      const lastLine = feedReadings(pen, linePts);
+      rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+      const drawsAfterSnap = rig.wetDraws.length;
+      const movedPen = reading(lastLine.x + 40, lastLine.y, lastLine.t + 600);
+      pen.onPointerMove(pointer([movedPen]));
+      expect(rig.wetDraws.length).toBeGreaterThan(drawsAfterSnap);
+      const wetAdjustedPen = rig.wetDraws.at(-1)?.outline;
+      pen.onPointerUp(pointer([movedPen]));
+      const committedPen = rig.storedStrokes().at(-1);
+      if (!wetAdjustedPen || !committedPen) throw new Error('missing pen adjusted');
+      expectOutlinesMatchPointByPoint(wetAdjustedPen, outlineStroke(committedPen), 0.15);
+
+      // R7e: highlighter onAdjust draws adjusted shape onto wet layer
+      const hl = rig.makeTool(createHighlighter);
+      const hlPts = lineReadings(20, 120, 180, 120, 12, 10);
+      const lastHl = feedReadings(hl, hlPts);
+      rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 50);
+      const hlDrawsAfterSnap = rig.wetDraws.length;
+      const movedHl = reading(lastHl.x + 40, lastHl.y, lastHl.t + 600);
+      hl.onPointerMove(pointer([movedHl]));
+      expect(rig.wetDraws.length).toBeGreaterThan(hlDrawsAfterSnap);
+      const wetAdjustedHl = rig.wetDraws.at(-1)?.outline;
+      hl.onPointerUp(pointer([movedHl]));
+      const committedHl = rig.storedStrokes().at(-1);
+      if (!wetAdjustedHl || !committedHl) throw new Error('missing hl adjusted');
+      expectOutlinesMatchPointByPoint(wetAdjustedHl, outlineStroke(committedHl), 0.15);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('nit 8 (n17b & n18): tools.state debounces (no write at 149ms, writes at 151ms); canSnap=false prevents snap', async () => {
+    const rig = await createRig({ reducedMotion: true });
+    try {
+      const rt = getToolsRuntime(rig.actions);
+      if (!rt) throw new Error('missing runtime');
+      rt.settings.setStyle(BALLPOINT_ID, { width: 5.5 });
+      rig.clock.advance(149);
+      expect(rig.savedToolsState).toBeUndefined();
+      rig.clock.advance(2);
+      expect(rig.savedToolsState?.styles.ballpoint?.width).toBe(5.5);
+
+      // n18: createDrawHold with canSnap=false does not snap
+      const pts = lineReadings(20, 40, 180, 40, 12, 10);
+      const pen = rig.makeTool(createBallpoint);
+      const last = feedReadings(pen, pts);
+      pen.onPointerUp(pointer([last]));
+      const raw = rig.storedStrokes()[0];
+      if (!raw) throw new Error('missing raw');
+      let snapped = false;
+      const hold = createDrawHold({
+        mode: 'shape',
+        clock: rig.clock,
+        enabled: true,
+        delayMs: DEFAULT_GESTURES['snap.delayMs'],
+        angleLock: true,
+        reducedMotion: true,
+        canSnap: () => false,
+        getPoints: () => ({ x: raw.samples.x, y: raw.samples.y, t: raw.samples.t }),
+        getRawStroke: () => raw,
+        onSnap: () => {
+          snapped = true;
+        },
+        onAdjust: () => undefined,
+      });
+      hold.onPoint({ x: 180, y: 40 }, 120);
+      rig.clock.advance(DEFAULT_GESTURES['snap.delayMs'] + 100);
+      expect(snapped).toBe(false);
+      expect(hold.snapped).toBe(false);
+      hold.cancel();
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('nit 8 (R5a): toolsState.ts imports only types from @/ink (zero runtime @/ink imports)', () => {
+    const inkImports = [
+      ...toolsStateSource.matchAll(/^import\s+(.+?)\s+from\s+['"]@\/ink['"];?$/gm),
+    ];
+    for (const m of inkImports) {
+      expect(m[0]).toMatch(/^import\s+type\s+/);
+    }
+  });
+
+  it('ruling 13: eraser autoDeselect is on by default, returns to previous tool (or pen if none), and stays active when turned off', async () => {
+    expect(DEFAULT_ERASER_OPTIONS.autoDeselect).toBe(true);
+
+    // 1) With previous tool = highlighter, one erase stroke returns to highlighter
+    const rig1 = await createRig();
+    try {
+      const pen = rig1.makeTool(createBallpoint);
+      const last = feedReadings(pen, lineReadings(20, 40, 180, 40, 12, 10));
+      pen.onPointerUp(pointer([last]));
+
+      await rig1.actions.invoke('tool.select:highlighter', { screen: 'editor', source: 'toolbar' });
+      await rig1.actions.invoke('tool.select:eraser', { screen: 'editor', source: 'toolbar' });
+      expect(rig1.activeId).toBe(ERASER_ID);
+
+      const eraser = rig1.makeTool(createEraser);
+      eraser.onPointerDown(pointer([reading(100, 40, 0)]));
+      eraser.onPointerUp(pointer([reading(100, 40, 10)]));
+      expect(rig1.activeId).toBe(HIGHLIGHTER_ID);
+    } finally {
+      rig1.destroy();
+    }
+
+    // 2) With no previous tool, one erase stroke returns to pen (ballpoint)
+    const rig2 = await createRig();
+    try {
+      const rt = getToolsRuntime(rig2.actions);
+      if (!rt) throw new Error('missing runtime');
+      rt.settings.setActiveAndPrevious(ERASER_ID, null);
+      await rig2.actions.invoke('tool.select:eraser', { screen: 'editor', source: 'toolbar' });
+      rt.settings.setActiveAndPrevious(ERASER_ID, null);
+      expect(rig2.activeId).toBe(ERASER_ID);
+
+      const eraser = rig2.makeTool(createEraser);
+      eraser.onPointerDown(pointer([reading(100, 40, 0)]));
+      eraser.onPointerUp(pointer([reading(100, 40, 10)]));
+      expect(rig2.activeId).toBe(BALLPOINT_ID);
+    } finally {
+      rig2.destroy();
+    }
+
+    // 3) With autoDeselect = false, eraser stays active after a stroke
+    const rig3 = await createRig();
+    try {
+      const rt = getToolsRuntime(rig3.actions);
+      if (!rt) throw new Error('missing runtime');
+      rt.settings.setEraser?.({ autoDeselect: false });
+      await rig3.actions.invoke('tool.select:eraser', { screen: 'editor', source: 'toolbar' });
+      expect(rig3.activeId).toBe(ERASER_ID);
+
+      const eraser = rig3.makeTool(createEraser);
+      eraser.onPointerDown(pointer([reading(100, 40, 0)]));
+      eraser.onPointerUp(pointer([reading(100, 40, 10)]));
+      expect(rig3.activeId).toBe(ERASER_ID);
+    } finally {
+      rig3.destroy();
     }
   });
 });

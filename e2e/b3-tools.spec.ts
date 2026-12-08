@@ -1,5 +1,6 @@
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openEditor, strokeCount } from './support/editor.ts';
+import { setColorScheme, settleTransitions } from './support/media.ts';
 import { drawPenStroke } from './support/pen.ts';
 import { shot } from './support/shot.ts';
 import { expect, test } from './support/test.ts';
@@ -142,7 +143,7 @@ test('shapes tool commits a stroke on lift and eraser removes it', async ({ page
   await expect.poll(() => strokeCount(page)).toBe(0);
 });
 
-test('dock popover toggle, radial light/dark axe, focus mode >= 95% canvas, and zero overflow @layout', async ({
+test('dock popover toggle, radial light/dark axe, and focus mode >= 95% canvas', async ({
   page,
 }, testInfo) => {
   await openEditor(page);
@@ -160,12 +161,16 @@ test('dock popover toggle, radial light/dark axe, focus mode >= 95% canvas, and 
   await page.getByRole('menuitem', { name: 'Open radial palette' }).click();
   const radial = page.getByRole('menu', { name: 'Open radial palette' });
   await expect(radial).toBeVisible();
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'radial-light');
-  await page.emulateMedia({ colorScheme: 'dark' });
+  await setColorScheme(page, 'dark');
+  await settleTransitions(page);
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'radial-dark');
-  await page.emulateMedia({ colorScheme: 'light' });
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
   await page.keyboard.press('Escape');
   await expect(radial).toHaveCount(0);
 
@@ -197,8 +202,11 @@ test('dock popover toggle, radial light/dark axe, focus mode >= 95% canvas, and 
   expect(ratio).toBeGreaterThanOrEqual(0.95);
   await exitFocus.click();
   await expect(page.getByRole('button', { name: 'Pen', exact: true }).first()).toBeVisible();
+});
 
-  // Zero horizontal overflow at every @layout width
+test('editor has zero horizontal overflow @layout', async ({ page }) => {
+  await openEditor(page);
+
   const noOverflow = await page.evaluate(() => {
     const doc = (
       globalThis as unknown as {

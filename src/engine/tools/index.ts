@@ -163,7 +163,11 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     },
     onReturnToPrevious: () => {
       if (destroyed) return;
-      void env.actions.invoke('tool.previous', { screen: 'editor', source: 'gesture' });
+      if (settings.state.previousId !== null) {
+        void env.actions.invoke('tool.previous', { screen: 'editor', source: 'gesture' });
+      } else {
+        selectTool(settings.state.penType);
+      }
     },
   });
 
