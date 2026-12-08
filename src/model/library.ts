@@ -124,11 +124,62 @@ export interface TagPatch {
   readonly order?: string;
 }
 
+// region B9b
+export type SmartViewTagMode = 'any' | 'all';
+export type SmartViewDateField = 'edited' | 'created';
+export type SmartViewDatePreset = 'today' | 'last7d' | 'last30d' | 'custom';
+
+export interface SmartViewFilter {
+  readonly tags: readonly string[];
+  readonly tagMode: SmartViewTagMode;
+  readonly starred: boolean | null;
+  readonly dateField: SmartViewDateField | null;
+  readonly datePreset: SmartViewDatePreset | null;
+  readonly dateFrom: string | null;
+  readonly dateTo: string | null;
+}
+
+export interface SmartViewRecord extends SmartViewFilter {
+  readonly id: string;
+  readonly name: string;
+  readonly order: string;
+  readonly createdAt: HlcTimestamp;
+}
+
+export interface CreateSmartViewInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly order?: string;
+  readonly tags?: readonly string[];
+  readonly tagMode?: SmartViewTagMode;
+  readonly starred?: boolean | null;
+  readonly dateField?: SmartViewDateField | null;
+  readonly datePreset?: SmartViewDatePreset | null;
+  readonly dateFrom?: string | null;
+  readonly dateTo?: string | null;
+}
+
+export interface SmartViewPatch {
+  readonly name?: string;
+  readonly order?: string;
+  readonly tags?: readonly string[];
+  readonly tagMode?: SmartViewTagMode;
+  readonly starred?: boolean | null;
+  readonly dateField?: SmartViewDateField | null;
+  readonly datePreset?: SmartViewDatePreset | null;
+  readonly dateFrom?: string | null;
+  readonly dateTo?: string | null;
+}
+// endregion B9b
+
 export interface LibraryChange {
   readonly metaChanged: boolean;
   readonly notebooks: IdDiff;
   readonly folders: IdDiff;
   readonly tags: IdDiff;
+  // region B9b
+  readonly smartViews: IdDiff;
+  // endregion B9b
   readonly origin: OriginKind;
 }
 
@@ -184,12 +235,26 @@ export interface LibraryTagsApi {
   delete(id: string, origin?: WriteOrigin): void;
 }
 
+// region B9b
+export interface LibrarySmartViewsApi {
+  get(id: string): SmartViewRecord | null;
+  list(): SmartViewRecord[];
+  create(input: CreateSmartViewInput, origin?: WriteOrigin): SmartViewRecord;
+  update(id: string, patch: SmartViewPatch, origin?: WriteOrigin): SmartViewRecord | null;
+  move(id: string, order: string, origin?: WriteOrigin): SmartViewRecord | null;
+  delete(id: string, origin?: WriteOrigin): void;
+}
+// endregion B9b
+
 export interface LibraryAccessor {
   meta(): LibraryMeta | null;
   ensureMeta(origin?: WriteOrigin): LibraryMeta;
   readonly notebooks: LibraryNotebooksApi;
   readonly folders: LibraryFoldersApi;
   readonly tags: LibraryTagsApi;
+  // region B9b
+  readonly smartViews: LibrarySmartViewsApi;
+  // endregion B9b
   /** Convenience alias for `notebooks.create` (including B11's `create(existingId)` orphan re-link). */
   create(input: CreateNotebookInput | string, origin?: WriteOrigin): NotebookEntry;
   touchModified(notebookId: string, atMs?: number, origin?: WriteOrigin): void;
@@ -309,6 +374,9 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
   const foldersMap = doc.getMap<unknown>('folders');
   const notebooksMap = doc.getMap<unknown>('notebooks');
   const tagsMap = doc.getMap<unknown>('tags');
+  // region B9b
+  const smartViewsMap = doc.getMap<unknown>('smartViews');
+  // endregion B9b
 
   function ensureMetaFieldsInTx(): void {
     if (!metaMap.has('schema')) {
@@ -428,6 +496,103 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       order: isValidOrderKey(orderRaw) ? orderRaw : 'a0',
     };
   }
+
+  // region B9b
+  function readValidYmd(val: unknown): string | null {
+    if (typeof val !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      return null;
+    }
+    const [yStr, mStr, dStr] = val.split('-');
+    const y = Number(yStr);
+    const m = Number(mStr);
+    const d = Number(dStr);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+      return null;
+    }
+    return val;
+  }
+
+  function readSmartViewEntry(id: string, raw: unknown): SmartViewRecord | null {
+    if (!isYMap(raw)) {
+      return null;
+    }
+    const rawName = raw.get('name');
+    const name =
+      typeof rawName === 'string' && rawName.trim().length > 0 ? rawName.trim() : 'Smart View';
+    const orderRaw = raw.get('order');
+    const order = isValidOrderKey(orderRaw) ? orderRaw : 'a0';
+    const createdAt = readObservedHlc(raw.get('createdAt'), ctx.hlc);
+
+    const tagsVal = raw.get('tags');
+    const tagIds: string[] = [];
+    if (isYMap(tagsVal)) {
+      tagsVal.forEach((flag, tagId) => {
+        if (flag === true) {
+          tagIds.push(tagId);
+        }
+      });
+      tagIds.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    }
+
+    const rawTagMode = raw.get('tagMode');
+    const tagMode: SmartViewTagMode = rawTagMode === 'all' ? 'all' : 'any';
+
+    const rawStarred = raw.get('starred');
+    const starred: boolean | null = typeof rawStarred === 'boolean' ? rawStarred : null;
+
+    const rawDateField = raw.get('dateField');
+    const dateField: SmartViewDateField | null =
+      rawDateField === 'edited' || rawDateField === 'created' ? rawDateField : null;
+
+    const rawDatePreset = raw.get('datePreset');
+    const datePreset: SmartViewDatePreset | null =
+      rawDatePreset === 'today' ||
+      rawDatePreset === 'last7d' ||
+      rawDatePreset === 'last30d' ||
+      rawDatePreset === 'custom'
+        ? rawDatePreset
+        : null;
+
+    return {
+      id,
+      name,
+      order,
+      createdAt,
+      tags: tagIds,
+      tagMode,
+      starred,
+      dateField,
+      datePreset,
+      dateFrom: readValidYmd(raw.get('dateFrom')),
+      dateTo: readValidYmd(raw.get('dateTo')),
+    };
+  }
+
+  function syncSmartViewTagsInTx(m: Y.Map<unknown>, tagIds: readonly string[]): void {
+    let tagsYMap = m.get('tags');
+    if (!(tagsYMap instanceof Y.Map)) {
+      tagsYMap = new Y.Map<unknown>();
+      m.set('tags', tagsYMap);
+    }
+    const typedTags = tagsYMap as Y.Map<unknown>;
+    const nextSet = new Set(tagIds);
+    const toDelete: string[] = [];
+    typedTags.forEach((_v, k) => {
+      if (!nextSet.has(k)) {
+        toDelete.push(k);
+      }
+    });
+    for (const k of toDelete) {
+      typedTags.delete(k);
+    }
+    for (const k of nextSet) {
+      if (typedTags.get(k) !== true) {
+        typedTags.set(k, true);
+      }
+    }
+  }
+  // endregion B9b
 
   function applyMarkPurgedOnMap(entryMap: Y.Map<unknown>): boolean {
     const trash = readTrashFields(entryMap, ctx.hlc);
@@ -1131,6 +1296,126 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
     },
   };
 
+  // region B9b
+  const smartViewsApi: LibrarySmartViewsApi = {
+    get(id: string): SmartViewRecord | null {
+      return readSmartViewEntry(id, smartViewsMap.get(id));
+    },
+
+    list(): SmartViewRecord[] {
+      const list: SmartViewRecord[] = [];
+      smartViewsMap.forEach((raw, id) => {
+        const rec = readSmartViewEntry(id, raw);
+        if (rec !== null) {
+          list.push(rec);
+        }
+      });
+      list.sort((a, b) => compareOrderAndId(a.order, a.id, b.order, b.id));
+      return list;
+    },
+
+    create(input: CreateSmartViewInput, origin: WriteOrigin = LOCAL_ORIGIN): SmartViewRecord {
+      assertWritable(ctx, DOC_ID);
+      const id = input.id ?? ctx.ids.newId();
+      const existingList = this.list();
+      const lastOrder = existingList[existingList.length - 1]?.order ?? null;
+      const order = input.order ?? orderBetween(lastOrder, null);
+      invariant(isValidOrderKey(order), 'Invalid order key');
+
+      doc.transact(() => {
+        ensureMetaFieldsInTx();
+        const existing = smartViewsMap.get(id);
+        let m: Y.Map<unknown>;
+        if (isYMap(existing)) {
+          m = existing;
+        } else {
+          m = new Y.Map<unknown>();
+          smartViewsMap.set(id, m);
+        }
+        const trimmedName = input.name.trim() || 'Smart View';
+        setMapFieldIfChanged(m, 'name', trimmedName);
+        if (!m.has('order') || input.order !== undefined) {
+          setMapFieldIfChanged(m, 'order', order);
+        }
+        if (!m.has('createdAt')) {
+          m.set('createdAt', ctx.hlc.now());
+        }
+        syncSmartViewTagsInTx(m, input.tags ?? []);
+        setMapFieldIfChanged(m, 'tagMode', input.tagMode ?? 'any');
+        setMapFieldIfChanged(m, 'starred', input.starred ?? null);
+        setMapFieldIfChanged(m, 'dateField', input.dateField ?? null);
+        setMapFieldIfChanged(m, 'datePreset', input.datePreset ?? null);
+        setMapFieldIfChanged(m, 'dateFrom', readValidYmd(input.dateFrom ?? null));
+        setMapFieldIfChanged(m, 'dateTo', readValidYmd(input.dateTo ?? null));
+      }, origin);
+
+      const created = this.get(id);
+      invariant(created !== null, 'Created smart view entry must exist');
+      return created;
+    },
+
+    update(
+      id: string,
+      patch: SmartViewPatch,
+      origin: WriteOrigin = LOCAL_ORIGIN,
+    ): SmartViewRecord | null {
+      assertWritable(ctx, DOC_ID);
+      const raw = smartViewsMap.get(id);
+      if (!(raw instanceof Y.Map)) {
+        return null;
+      }
+      const m = raw as Y.Map<unknown>;
+      if (patch.order !== undefined) {
+        invariant(isValidOrderKey(patch.order), 'Invalid order key');
+      }
+      doc.transact(() => {
+        if (patch.name !== undefined) {
+          setMapFieldIfChanged(m, 'name', patch.name.trim() || 'Smart View');
+        }
+        if (patch.order !== undefined) {
+          setMapFieldIfChanged(m, 'order', patch.order);
+        }
+        if (patch.tags !== undefined) {
+          syncSmartViewTagsInTx(m, patch.tags);
+        }
+        if (patch.tagMode !== undefined) {
+          setMapFieldIfChanged(m, 'tagMode', patch.tagMode);
+        }
+        if (patch.starred !== undefined) {
+          setMapFieldIfChanged(m, 'starred', patch.starred);
+        }
+        if (patch.dateField !== undefined) {
+          setMapFieldIfChanged(m, 'dateField', patch.dateField);
+        }
+        if (patch.datePreset !== undefined) {
+          setMapFieldIfChanged(m, 'datePreset', patch.datePreset);
+        }
+        if (patch.dateFrom !== undefined) {
+          setMapFieldIfChanged(m, 'dateFrom', readValidYmd(patch.dateFrom));
+        }
+        if (patch.dateTo !== undefined) {
+          setMapFieldIfChanged(m, 'dateTo', readValidYmd(patch.dateTo));
+        }
+      }, origin);
+      return this.get(id);
+    },
+
+    move(id: string, order: string, origin: WriteOrigin = LOCAL_ORIGIN): SmartViewRecord | null {
+      return this.update(id, { order }, origin);
+    },
+
+    delete(id: string, origin: WriteOrigin = LOCAL_ORIGIN): void {
+      assertWritable(ctx, DOC_ID);
+      if (!smartViewsMap.has(id)) {
+        return;
+      }
+      doc.transact(() => {
+        smartViewsMap.delete(id);
+      }, origin);
+    },
+  };
+  // endregion B9b
+
   function resolveTarget(
     target: LibraryTarget,
   ): { kind: 'notebook' | 'folder'; id: string } | null {
@@ -1172,6 +1457,9 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
     notebooks: notebooksApi,
     folders: foldersApi,
     tags: tagsApi,
+    // region B9b
+    smartViews: smartViewsApi,
+    // endregion B9b
 
     create(input: CreateNotebookInput | string, origin: WriteOrigin = LOCAL_ORIGIN): NotebookEntry {
       return notebooksApi.create(input, origin);
@@ -1301,6 +1589,9 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
       let prevNotebooks = collectValidKeys(notebooksMap);
       let prevFolders = collectValidKeys(foldersMap);
       let prevTags = collectValidKeys(tagsMap);
+      // region B9b
+      let prevSmartViews = collectValidKeys(smartViewsMap);
+      // endregion B9b
 
       const computeDiff = (
         map: Y.Map<unknown>,
@@ -1363,10 +1654,16 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
         const nbRes = computeDiff(notebooksMap, prevNotebooks, tr);
         const fldRes = computeDiff(foldersMap, prevFolders, tr);
         const tagRes = computeDiff(tagsMap, prevTags, tr);
+        // region B9b
+        const svRes = computeDiff(smartViewsMap, prevSmartViews, tr);
+        // endregion B9b
 
         prevNotebooks = nbRes.nextSet;
         prevFolders = fldRes.nextSet;
         prevTags = tagRes.nextSet;
+        // region B9b
+        prevSmartViews = svRes.nextSet;
+        // endregion B9b
 
         const hasChanges =
           metaChanged ||
@@ -1378,7 +1675,12 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
           fldRes.diff.removed.length > 0 ||
           tagRes.diff.added.length > 0 ||
           tagRes.diff.updated.length > 0 ||
-          tagRes.diff.removed.length > 0;
+          tagRes.diff.removed.length > 0 ||
+          // region B9b
+          svRes.diff.added.length > 0 ||
+          svRes.diff.updated.length > 0 ||
+          svRes.diff.removed.length > 0;
+        // endregion B9b
 
         if (!hasChanges) {
           return;
@@ -1389,6 +1691,9 @@ export function libraryOf(doc: Y.Doc, ctx: ModelContext): LibraryAccessor {
           notebooks: nbRes.diff,
           folders: fldRes.diff,
           tags: tagRes.diff,
+          // region B9b
+          smartViews: svRes.diff,
+          // endregion B9b
           origin: ctx.origins.classify(tr.origin),
         });
       };

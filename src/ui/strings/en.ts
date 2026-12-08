@@ -745,6 +745,97 @@ export const en = {
   'library.actionsGroupLabel': 'Actions',
   // endregion B9
   // region B9b
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewsHeading': 'Smart Views',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.newSmartView': 'New smart view',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.editSmartView': 'Edit filter',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.editSmartViewEllipsis': 'Edit filter…',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.renameSmartViewTitle': 'Rename smart view',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.renameSmartViewEllipsis': 'Rename…',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.deleteSmartViewTitle': 'Delete smart view?',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.deleteSmartViewEllipsis': 'Delete…',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.deleteSmartViewBody':
+    '"{name}" will be deleted. Notebooks matching this Smart View will not be deleted.',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewMenuA11y': 'Smart view options for {name}',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewMissingTitle': 'Smart view not found',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewMissingBody': 'This smart view may have been deleted on another device.',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDeletedTag': 'Deleted tag',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewNameLabel': 'Name',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewNamePlaceholder': 'e.g. Exam Prep',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewTagsLabel': 'Tags',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewTagModeLabel': 'Tag match',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewTagModeAny': 'Any',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewTagModeAll': 'All',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewNoTagsHint': 'Create a tag on any notebook to filter by #tags.',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewStarredLabel': 'Starred',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewStarredAny': 'Any',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewStarredOnly': 'Starred only',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewUnstarredOnly': 'Unstarred only',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateFieldLabel': 'Date',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateAny': 'Any time',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateEdited': 'Last edited',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateCreated': 'Created',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDatePresetLabel': 'Range',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateToday': 'Today',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateLast7d': 'Last 7 days',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateLast30d': 'Last 30 days',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateCustom': 'Custom',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateFrom': 'From',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateTo': 'To',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewDateRangeError': 'Start date must be on or before end date.',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewMatchCountOne': '1 notebook matches',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewMatchCount': '{count} notebooks match',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.smartViewPredicateRequired': 'Choose at least one filter condition to save.',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.emptySmartViewTitle': 'No matching notebooks',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.emptySmartViewBody': 'No notebooks match this Smart View filter right now.',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.undoCreateSmartView': 'Create smart view',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.undoUpdateSmartView': 'Update smart view',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.undoRenameSmartView': 'Rename smart view',
+  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  'library.undoDeleteSmartView': 'Delete smart view',
   // endregion B9b
   // region B10
   // endregion B10
