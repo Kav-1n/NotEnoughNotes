@@ -17,9 +17,7 @@ import {
   type CreateDocStoreOptions,
   type DocBroadcast,
   type DocStore,
-  reconcilePurges,
   requestPersistence,
-  runBlobGc,
   type StorageProblem,
 } from '@/storage';
 import { t } from '@/ui/strings';
@@ -28,7 +26,6 @@ import { statusStore } from '../status';
 import { type BlobPins, createBlobPins } from './blobPins';
 import { createIdleGate, type IdleGate } from '../pwa'; // B14
 import { openDeviceSettings } from './device';
-import { exportNotebookFromMemory } from './exportNotebook';
 import { createSessionController } from './session';
 import { wireStatusFeeds } from './statusFeeds';
 import { createStorageActionsController } from './storageActions';
@@ -211,6 +208,10 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
 
       const runExportNotebook = async (explicitId?: string): Promise<void> => {
         if (disposed) return;
+        // Loaded on the first export: the module is not needed for the first paint (P1 slice B).
+        const { exportNotebookFromMemory } = await import('./exportNotebook');
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- dispose() can run while the chunk loads
+        if (disposed) return;
         await exportNotebookFromMemory(
           {
             docStore,
@@ -391,6 +392,11 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
             const recoveredAll = await docStore.recovered();
             if (isStopped() || !recoveredAll) return;
 
+            // Loaded here, not statically: purge and blob GC stay out of the library entry (P1 slice B).
+            // A rejected import runs and deletes nothing and ends in the catch below.
+            const { reconcilePurges } = await import('@/storage/purge');
+            if (isStopped()) return;
+
             await reconcilePurges(
               {
                 store,
@@ -403,6 +409,9 @@ export function beginAppServices(options: CreateAppServicesOptions): ServicesFou
               },
             );
 
+            if (isStopped()) return;
+
+            const { runBlobGc } = await import('@/storage/blobGc');
             if (isStopped()) return;
 
             // Read `services.canCollect` at run time (B11w assigns it in compose step 6; absent = B2 default).

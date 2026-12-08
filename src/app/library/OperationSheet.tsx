@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { Sheet } from '@/ui/overlays';
 import { Button, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
-import { FolderPicker } from './NewNotebookSheet';
+import { FolderPicker } from './FolderPicker';
 import type { FolderProjection } from './projection';
 import styles from './Library.module.css';
 
