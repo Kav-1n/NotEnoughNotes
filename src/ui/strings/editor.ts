@@ -209,4 +209,34 @@ export const editorStrings = {
   'color.peach': 'Peach Coral',
   // src: docs/design/tokens.md §2.4
   'color.rose': 'Rose Quartz',
+  // region B6
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.bringForward': 'Bring forward',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.sendBackward': 'Send backward',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.cropShrink': 'Shrink crop',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'selection.cropExpand': 'Expand crop',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.insertedAnnounce': 'Image inserted',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.croppedAnnounce': 'Image cropped',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleNW': 'Crop handle, top left',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleN': 'Crop handle, top',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleNE': 'Crop handle, top right',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleE': 'Crop handle, right',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleSE': 'Crop handle, bottom right',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleS': 'Crop handle, bottom',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleSW': 'Crop handle, bottom left',
+  // src: docs/task-specs/B6.md Deliverable 7
+  'image.cropHandleW': 'Crop handle, left',
+  // endregion B6
 } as const;
