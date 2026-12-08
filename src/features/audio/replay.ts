@@ -299,9 +299,26 @@ export function createReplayController(
       }
 
       matchedIds.push(strokeId);
+      const nextBbox = strokeBounds(decoded);
       const prev = previousMap.get(strokeId);
+      const sampleLen = decoded.samples.x.length;
+      const sameGeometry =
+        prev !== undefined &&
+        (prev.data === decoded ||
+          (prev.data.samples.x.length === sampleLen &&
+            prev.data.samples.x[0] === decoded.samples.x[0] &&
+            prev.data.samples.y[0] === decoded.samples.y[0] &&
+            prev.data.samples.x[sampleLen - 1] === decoded.samples.x[sampleLen - 1] &&
+            prev.data.samples.y[sampleLen - 1] === decoded.samples.y[sampleLen - 1] &&
+            prev.bbox.x === nextBbox.x &&
+            prev.bbox.y === nextBbox.y &&
+            prev.bbox.w === nextBbox.w &&
+            prev.bbox.h === nextBbox.h));
+
       if (
-        prev?.data.createdAt.ms === decoded.createdAt.ms &&
+        prev !== undefined &&
+        sameGeometry &&
+        prev.data.createdAt.ms === decoded.createdAt.ms &&
         prev.data.createdAt.counter === decoded.createdAt.counter &&
         prev.data.style.color === decoded.style.color &&
         prev.data.style.width === decoded.style.width
@@ -314,7 +331,7 @@ export function createReplayController(
           data: decoded,
           offsetMs: decoded.audio.offsetMs,
           durationMs: strokeDurationOf(decoded),
-          bbox: strokeBounds(decoded),
+          bbox: nextBbox,
           path: null,
         });
       }

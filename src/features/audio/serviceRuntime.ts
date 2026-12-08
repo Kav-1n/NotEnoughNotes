@@ -647,6 +647,11 @@ export function createAudioServiceRuntime(
           syncPlayerState();
         }
       },
+      onPlaybackBlocked: () => {
+        if (handleRef !== null && activePlayer === handleRef) {
+          deps.announce?.(t('audio.playbackPausedAnnounce'));
+        }
+      },
     });
 
     const unsubNotebook = nbAcc.observe(() => {
@@ -813,7 +818,10 @@ export function createAudioServiceRuntime(
       const nbDoc = await deps.docStore.open(nbDocId);
       try {
         const nbAcc = notebookOf(nbDoc, deps.model);
-        const updated = nbAcc.recordings.rename(recordingId, title, AUDIO_ORIGIN);
+        const allList = nbAcc.recordings.list({ includeTrashed: true });
+        const posIdx = allList.findIndex((r) => r.id === recordingId);
+        const fallbackTitle = t('audio.defaultTitle', { index: posIdx >= 0 ? posIdx + 1 : 1 });
+        const updated = nbAcc.recordings.rename(recordingId, title, AUDIO_ORIGIN, fallbackTitle);
         if (updated !== null && activeRec?.recordingId === recordingId) {
           activeRec = { ...activeRec, title: updated.title };
           if (currentState.kind === 'recording' || currentState.kind === 'paused') {

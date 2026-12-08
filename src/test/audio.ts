@@ -270,13 +270,17 @@ export interface FakePlaybackHostHandle {
   readonly liveUrls: ReadonlySet<string>;
   readonly revokedUrls: readonly string[];
   readonly maxConcurrentLiveUrls: number;
+  readonly playCallCount: number;
   setOnline(online: boolean): void;
+  failPlayOnCall(callNumber: number): void;
 }
 
 export function createFakePlaybackHost(initialOnline = true): FakePlaybackHostHandle {
   let online = initialOnline;
   let urlSeq = 0;
   let maxConcurrentLiveUrls = 0;
+  let playCalls = 0;
+  const failingPlayCalls = new Set<number>();
   const liveUrls = new Set<string>();
   const revokedUrls: string[] = [];
   const elements: FakeAudioElementHandle[] = [];
@@ -302,6 +306,13 @@ export function createFakePlaybackHost(initialOnline = true): FakePlaybackHostHa
         ontimeupdate: null,
         onerror: null,
         play(): Promise<void> {
+          playCalls += 1;
+          if (failingPlayCalls.delete(playCalls)) {
+            paused = true;
+            return Promise.reject(
+              new DOMException('Autoplay blocked without user gesture', 'NotAllowedError'),
+            );
+          }
           paused = false;
           ended = false;
           return Promise.resolve();
@@ -354,8 +365,14 @@ export function createFakePlaybackHost(initialOnline = true): FakePlaybackHostHa
     get maxConcurrentLiveUrls() {
       return maxConcurrentLiveUrls;
     },
+    get playCallCount() {
+      return playCalls;
+    },
     setOnline(nextOnline: boolean): void {
       online = nextOnline;
+    },
+    failPlayOnCall(callNumber: number): void {
+      failingPlayCalls.add(callNumber);
     },
   };
 }

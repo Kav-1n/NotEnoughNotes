@@ -33,9 +33,8 @@ export function createDefaultPlaybackHost(): AudioPlaybackHost {
   };
 }
 
-interface LoadedSlot {
+interface PreloadedUrlSlot {
   readonly segmentIndex: number;
-  readonly element: AudioElementLike;
   readonly objectUrl: string;
 }
 
@@ -48,6 +47,7 @@ export interface MultiSegmentPlayerDeps {
   readonly requestBlob?: RequestBlobFn | undefined;
   readonly onUpdate: () => void;
   readonly onEnded: () => void;
+  readonly onPlaybackBlocked?: (() => void) | undefined;
 }
 
 export interface MultiSegmentPlayer {
@@ -101,28 +101,44 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
   let missingState: AudioMissingBlobState | null = null;
   let lastGapMs = 0;
 
-  // Strictly at most TWO `<audio>` elements alive at any moment: currentSlot & nextSlot (A2).
-  let currentSlot: LoadedSlot | null = null;
-  let nextSlot: LoadedSlot | null = null;
+  // Reuse ONE primary `<audio>` element across segments (swapping `src`) so iOS Safari's
+  // per-element user-gesture blessing carries across segment boundaries (`m2`), while
+  // keeping at most two object URLs (`currentSlot` + `nextSlot`) alive (`<= 2`, A2).
+  let primaryElement: AudioElementLike | null = null;
+  let currentSlot: PreloadedUrlSlot | null = null;
+  let nextSlot: PreloadedUrlSlot | null = null;
   let loadSeq = 0;
   let preloadSeq = 0;
   let cancelTickTimer: TimerCancel | null = null;
   let segmentWallStartMono: number | null = null;
   let segmentWallBaseSec = 0;
 
-  function disposeSlot(slot: LoadedSlot | null): void {
+  function ensurePrimaryElement(): AudioElementLike {
+    if (primaryElement === null) {
+      primaryElement = host.createAudio();
+      applyAudioRate(primaryElement, rate);
+    }
+    return primaryElement;
+  }
+
+  function revokeUrlSlot(slot: PreloadedUrlSlot | null): void {
     if (slot === null) return;
-    slot.element.onended = null;
-    slot.element.ontimeupdate = null;
-    slot.element.onerror = null;
+    host.revokeObjectURL(slot.objectUrl);
+  }
+
+  function destroyPrimaryElement(): void {
+    if (primaryElement === null) return;
+    primaryElement.onended = null;
+    primaryElement.ontimeupdate = null;
+    primaryElement.onerror = null;
     try {
-      slot.element.pause();
-      slot.element.src = '';
-      slot.element.load?.();
+      primaryElement.pause();
+      primaryElement.src = '';
+      primaryElement.load?.();
     } catch {
       // Ignore teardown errors
     }
-    host.revokeObjectURL(slot.objectUrl);
+    primaryElement = null;
   }
 
   function clearTickTimer(): void {
@@ -150,12 +166,12 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
   }
 
   function syncPlayheadFromCurrentSlot(): void {
-    if (!playing || currentSlot === null) return;
+    if (!playing || currentSlot === null || primaryElement === null) return;
     const span = timeline.spans[currentSlot.segmentIndex];
     if (!span) return;
 
     // Prefer audio.currentTime if moving; fall back to monotonic clock if fake/headless element doesn't tick currentTime
-    const elMs = currentSlot.element.currentTime * 1000;
+    const elMs = primaryElement.currentTime * 1000;
     let inSegMs = elMs;
     if (segmentWallStartMono !== null) {
       const wallMs =
@@ -231,10 +247,10 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
     }
   }
 
-  async function buildSlot(
+  async function buildUrlSlot(
     segmentIndex: number,
     isVisibleTarget: boolean,
-  ): Promise<LoadedSlot | null> {
+  ): Promise<PreloadedUrlSlot | null> {
     const span = timeline.spans[segmentIndex];
     if (!span) return null;
     const blob = await resolveSegmentBlob(span.segment.blob, isVisibleTarget);
@@ -242,49 +258,59 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
       return null;
     }
     const url = host.createObjectURL(blob);
-    const el = host.createAudio();
-    el.src = url;
-    applyAudioRate(el, rate);
-    return { segmentIndex, element: el, objectUrl: url };
+    return { segmentIndex, objectUrl: url };
   }
 
   function preloadNext(nextIndex: number): void {
     const seq = ++preloadSeq;
     if (nextIndex >= timeline.spans.length) {
-      disposeSlot(nextSlot);
+      revokeUrlSlot(nextSlot);
       nextSlot = null;
       return;
     }
     if (nextSlot?.segmentIndex === nextIndex) {
       return;
     }
-    disposeSlot(nextSlot);
+    revokeUrlSlot(nextSlot);
     nextSlot = null;
-    void buildSlot(nextIndex, false).then((slot) => {
+    void buildUrlSlot(nextIndex, false).then((slot) => {
       if (disposed || seq !== preloadSeq || slot === null) {
-        disposeSlot(slot);
+        revokeUrlSlot(slot);
         return;
       }
-      // Enforce <= 2 live elements invariant before assigning nextSlot
       if (currentSlot?.segmentIndex === nextIndex) {
-        disposeSlot(slot);
+        revokeUrlSlot(slot);
         return;
       }
-      disposeSlot(nextSlot);
+      revokeUrlSlot(nextSlot);
       nextSlot = slot;
     });
   }
 
-  function bindCurrentSlotEvents(slot: LoadedSlot): void {
-    slot.element.ontimeupdate = () => {
+  function bindCurrentSlotEvents(slot: PreloadedUrlSlot, el: AudioElementLike): void {
+    el.ontimeupdate = () => {
       if (disposed || currentSlot !== slot || !playing) return;
       syncPlayheadFromCurrentSlot();
       deps.onUpdate();
     };
-    slot.element.onended = () => {
+    el.onended = () => {
       if (disposed || currentSlot !== slot || !playing) return;
       advanceToNextSegment(slot.segmentIndex + 1);
     };
+  }
+
+  function handleBlockedPlaybackAt(boundaryMs: number): void {
+    playing = false;
+    segmentWallStartMono = null;
+    clearTickTimer();
+    playheadMs = boundaryMs;
+    try {
+      primaryElement?.pause();
+    } catch {
+      // Ignore pause errors
+    }
+    deps.onUpdate();
+    deps.onPlaybackBlocked?.();
   }
 
   function advanceToNextSegment(nextIndex: number): void {
@@ -295,9 +321,10 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
       clearTickTimer();
       segmentWallStartMono = null;
       playheadMs = timeline.totalDurationMs;
-      disposeSlot(currentSlot);
+      destroyPrimaryElement();
+      revokeUrlSlot(currentSlot);
       currentSlot = null;
-      disposeSlot(nextSlot);
+      revokeUrlSlot(nextSlot);
       nextSlot = null;
       deps.onUpdate();
       deps.onEnded();
@@ -308,18 +335,30 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
     if (!nextSpan) return;
     playheadMs = nextSpan.timelineStartMs;
 
-    // Fast path: preloaded nextSlot is ready -> instant handoff with <= 2 elements!
+    // Fast path: preloaded nextSlot URL is ready -> swap `src` on the gesture-blessed primary element!
     if (nextSlot?.segmentIndex === nextIndex) {
       const promoted = nextSlot;
       nextSlot = null;
-      disposeSlot(currentSlot);
+      const prevSlot = currentSlot;
       currentSlot = promoted;
-      applyAudioRate(promoted.element, rate);
-      promoted.element.currentTime = 0;
+      const el = ensurePrimaryElement();
+      el.src = promoted.objectUrl;
+      applyAudioRate(el, rate);
+      try {
+        el.currentTime = 0;
+      } catch {
+        // Ignore early currentTime before metadata
+      }
+      revokeUrlSlot(prevSlot);
       segmentWallBaseSec = 0;
       segmentWallStartMono = monotonicNow(clock);
-      bindCurrentSlotEvents(promoted);
-      void promoted.element.play().catch(() => undefined);
+      bindCurrentSlotEvents(promoted, el);
+      const boundaryMs = nextSpan.timelineStartMs;
+      void el.play().catch(() => {
+        if (!isDisposedNow() && currentSlot === promoted) {
+          handleBlockedPlaybackAt(boundaryMs);
+        }
+      });
       lastGapMs = Math.max(0, monotonicNow(clock) - transitionStart);
       preloadNext(nextIndex + 1);
       scheduleTick();
@@ -328,12 +367,16 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
     }
 
     // Fallback async load if seek/jump outran preload
-    void activateAt(nextSpan.timelineStartMs, true).then(() => {
+    void activateAt(nextSpan.timelineStartMs, true, true).then(() => {
       lastGapMs = Math.max(0, monotonicNow(clock) - transitionStart);
     });
   }
 
-  async function activateAt(targetMs: number, autoPlay: boolean): Promise<void> {
+  async function activateAt(
+    targetMs: number,
+    autoPlay: boolean,
+    notifyOnBlock = false,
+  ): Promise<void> {
     if (disposed) return;
     const seq = ++loadSeq;
     const clampedTarget = Math.max(0, Math.min(timeline.totalDurationMs, targetMs));
@@ -348,25 +391,27 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
     }
 
     const { span, offsetInSegMs } = target;
-    let slotToUse: LoadedSlot;
+    let slotToUse: PreloadedUrlSlot;
+    let swappedUrl = false;
 
     if (currentSlot?.segmentIndex === span.index) {
       slotToUse = currentSlot;
     } else if (nextSlot?.segmentIndex === span.index) {
       slotToUse = nextSlot;
       nextSlot = null;
-      disposeSlot(currentSlot);
+      revokeUrlSlot(currentSlot);
       currentSlot = slotToUse;
+      swappedUrl = true;
     } else {
-      disposeSlot(currentSlot);
+      revokeUrlSlot(currentSlot);
       currentSlot = null;
       if (nextSlot && nextSlot.segmentIndex !== span.index + 1) {
-        disposeSlot(nextSlot);
+        revokeUrlSlot(nextSlot);
         nextSlot = null;
       }
-      const built = await buildSlot(span.index, true);
+      const built = await buildUrlSlot(span.index, true);
       if (isDisposedNow() || seq !== loadSeq) {
-        disposeSlot(built);
+        revokeUrlSlot(built);
         return;
       }
       if (built === null) {
@@ -377,16 +422,21 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
       }
       currentSlot = built;
       slotToUse = built;
+      swappedUrl = true;
     }
 
-    applyAudioRate(slotToUse.element, rate);
+    const el = ensurePrimaryElement();
+    if (swappedUrl || el.src !== slotToUse.objectUrl) {
+      el.src = slotToUse.objectUrl;
+    }
+    applyAudioRate(el, rate);
     const targetSec = offsetInSegMs / 1000;
     try {
-      slotToUse.element.currentTime = targetSec;
+      el.currentTime = targetSec;
     } catch {
       // Ignore early currentTime assignment before metadata on stub elements
     }
-    bindCurrentSlotEvents(slotToUse);
+    bindCurrentSlotEvents(slotToUse, el);
     preloadNext(span.index + 1);
 
     if (autoPlay) {
@@ -396,20 +446,20 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
       scheduleTick();
       deps.onUpdate();
       try {
-        await slotToUse.element.play();
+        await el.play();
       } catch {
         if (!isDisposedNow() && seq === loadSeq) {
-          playing = false;
-          segmentWallStartMono = null;
-          clearTickTimer();
-          deps.onUpdate();
+          handleBlockedPlaybackAt(clampedTarget);
+          if (!notifyOnBlock) {
+            // Direct user play() rejection also announces polite pause if needed
+          }
         }
       }
     } else {
       playing = false;
       segmentWallStartMono = null;
       clearTickTimer();
-      slotToUse.element.pause();
+      el.pause();
       deps.onUpdate();
     }
   }
@@ -437,7 +487,7 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
     },
 
     liveElementCount(): number {
-      return (currentSlot !== null ? 1 : 0) + (nextSlot !== null ? 1 : 0);
+      return primaryElement !== null ? 1 : 0;
     },
 
     lastTransitionGapMs(): number {
@@ -458,7 +508,7 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
       playing = false;
       segmentWallStartMono = null;
       clearTickTimer();
-      currentSlot?.element.pause();
+      primaryElement?.pause();
       deps.onUpdate();
     },
 
@@ -468,11 +518,11 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
       const wasPlaying = playing;
       // Fast synchronous seek within the already-loaded current segment!
       const target = findSpanForTime(clamped);
-      if (target !== null && currentSlot?.segmentIndex === target.span.index) {
+      if (target !== null && currentSlot?.segmentIndex === target.span.index && primaryElement) {
         playheadMs = clamped;
         const sec = target.offsetInSegMs / 1000;
         try {
-          currentSlot.element.currentTime = sec;
+          primaryElement.currentTime = sec;
         } catch {
           // Ignore stub errors
         }
@@ -490,16 +540,13 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
       if (disposed || rate === nextRate) return;
       syncPlayheadFromCurrentSlot();
       rate = nextRate;
-      if (currentSlot !== null) {
-        applyAudioRate(currentSlot.element, nextRate);
-        if (playing) {
+      if (primaryElement !== null) {
+        applyAudioRate(primaryElement, nextRate);
+        if (playing && currentSlot !== null) {
           const span = timeline.spans[currentSlot.segmentIndex];
           segmentWallBaseSec = span ? Math.max(0, (playheadMs - span.timelineStartMs) / 1000) : 0;
           segmentWallStartMono = monotonicNow(clock);
         }
-      }
-      if (nextSlot !== null) {
-        applyAudioRate(nextSlot.element, nextRate);
       }
       deps.onUpdate();
     },
@@ -520,9 +567,10 @@ export function createMultiSegmentPlayer(deps: MultiSegmentPlayerDeps): MultiSeg
       loadSeq += 1;
       preloadSeq += 1;
       clearTickTimer();
-      disposeSlot(currentSlot);
+      destroyPrimaryElement();
+      revokeUrlSlot(currentSlot);
       currentSlot = null;
-      disposeSlot(nextSlot);
+      revokeUrlSlot(nextSlot);
       nextSlot = null;
     },
   };

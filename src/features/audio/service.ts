@@ -65,6 +65,10 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
       .quiet(undefined, abort.signal)
       .then(async () => {
         if (!ok()) return;
+        const count = await deps.store.tx(['recChunks'], 'readonly', (tx) =>
+          tx.objectStore('recChunks').count(),
+        );
+        if (count <= 0 || !ok()) return;
         const r = await load();
         if (r && ok()) await r.runBootRecovery(abort.signal);
       })

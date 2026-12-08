@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Ctx2D, EngineExtensionContext, TapEvent } from '@/engine/types';
 
 type TapHandler = (tap: TapEvent) => boolean;
-import { TOOL, type StrokeData } from '@/ink';
+import { bakeTransform, TOOL, type PathSink, type StrokeData } from '@/ink';
 import { createEmitter } from '@/lib/emitter';
 import { AUDIO_ORIGIN, notebookDocId, notebookOf } from '@/model';
 import { createTestAudioHarness } from '@/test/audio';
@@ -416,6 +416,94 @@ describe('src/features/audio/replay — phase transitions, ref-counted tile excl
       expect(registeredTap).toBeNull();
 
       controller.destroy();
+
+      // m1: Lasso move via bakeTransform preserves createdAt/color/width while translating samples;
+      // replay cache must rebuild Path2D & bounds at the translated coordinates!
+      interface SpyPath extends PathSink {
+        readonly minX: number;
+        readonly maxX: number;
+        readonly minY: number;
+        readonly maxY: number;
+      }
+      const filledPaths: SpyPath[] = [];
+      const makeSpyPath = (): SpyPath => {
+        let minX = Number.POSITIVE_INFINITY;
+        let maxX = Number.NEGATIVE_INFINITY;
+        let minY = Number.POSITIVE_INFINITY;
+        let maxY = Number.NEGATIVE_INFINITY;
+        const see = (x: number, y: number): void => {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        };
+        return {
+          get minX() {
+            return minX;
+          },
+          get maxX() {
+            return maxX;
+          },
+          get minY() {
+            return minY;
+          },
+          get maxY() {
+            return maxY;
+          },
+          moveTo(x, y) {
+            see(x, y);
+          },
+          lineTo(x, y) {
+            see(x, y);
+          },
+          quadraticCurveTo(cpx, cpy, x, y) {
+            see(cpx, cpy);
+            see(x, y);
+          },
+          bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y) {
+            see(cp1x, cp1y);
+            see(cp2x, cp2y);
+            see(x, y);
+          },
+          closePath() {
+            // no-op
+          },
+        };
+      };
+      const baseCtx2d = spy2d.ctx2d;
+      const pathTrackingCtx = Object.create(baseCtx2d) as Ctx2D & {
+        fill(path: unknown): void;
+      };
+      pathTrackingCtx.fill = (path: unknown) => {
+        if (path && typeof path === 'object' && 'minX' in path) {
+          filledPaths.push(path as SpyPath);
+        }
+      };
+
+      const moveController = createReplayController(ctx, harness.audio, onSnapshot, {
+        getContext2d: () => pathTrackingCtx,
+        makePath: makeSpyPath,
+      });
+
+      await harness.audio.play(nb.id, recA.id, 0);
+      expect(filledPaths.length).toBeGreaterThanOrEqual(2);
+      const initialS1MinX = filledPaths[0]?.minX ?? 0;
+      expect(initialS1MinX).toBeLessThan(80);
+
+      filledPaths.length = 0;
+      const origS1 = strokes.get('s1');
+      if (!origS1) throw new Error('missing s1');
+      const movedS1 = bakeTransform(origS1, [1, 0, 0, 1, 220, 140]);
+      expect(movedS1.createdAt).toEqual(origS1.createdAt);
+      expect(movedS1.style.color).toBe(origS1.style.color);
+      expect(movedS1.style.width).toBe(origS1.style.width);
+      strokes.set('s1', movedS1);
+      pageObs.emit();
+
+      expect(filledPaths.length).toBeGreaterThanOrEqual(2);
+      expect(filledPaths.some((p) => p.minX > 250 && p.minY > 180)).toBe(true);
+      moveController.destroy();
+
       h.services.docStore.release(nbDocId);
       await harness.audio.dispose();
     } finally {

@@ -829,4 +829,156 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
       await h.dispose();
     }
   });
+
+  it('m2, m3, m4, n1, n2, n4: blocked 2nd-segment play pauses politely at boundary, empty boot skips runtime load, 0-chunk stop trashes row, resume announces distinctly, and partial chunks keep real elapsed ms', async () => {
+    const h = await createTestServices();
+    try {
+      // m3: Boot with autoRecover: true when recChunks is empty -> checks count() === 0 and never enqueues audio.recover.scan
+      const enqueueLabels: string[] = [];
+      const origEnqueue = h.services.scheduler.enqueue.bind(h.services.scheduler);
+      const spiedScheduler = {
+        ...h.services.scheduler,
+        enqueue(task: Parameters<typeof origEnqueue>[0], signal?: AbortSignal) {
+          enqueueLabels.push(task.label ?? '');
+          return origEnqueue(task, signal);
+        },
+      };
+      const emptyBoot = createTestAudioHarness({
+        ...h.services,
+        scheduler: spiedScheduler,
+        library: h.services.library.accessor,
+        autoRecover: true,
+      });
+      for (let i = 0; i < 4; i++) {
+        h.frames.step((ms) => {
+          h.clock.advance(ms);
+        }, 60);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      expect(enqueueLabels).not.toContain('audio.recover.scan');
+      await emptyBoot.audio.dispose();
+
+      // m4: Start then stop before first chunk -> trashes empty row with AUDIO_ORIGIN and shows nothingRecordedToast
+      const nb = h.services.library.accessor.notebooks.create({ title: 'Minor & Nit Suite' });
+      const harness = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        autoRecover: false,
+        captureOptions: {
+          autoTimesliceClock: undefined,
+          emitTailOnStop: false,
+          supportedMimeTypes: ['audio/mp4'],
+        },
+      });
+
+      await harness.audio.record(nb.id);
+      // n2: Pause then Resume announces distinct 'Recording resumed'
+      harness.audio.pause();
+      harness.audio.resume();
+      expect(harness.announcements).toContain(t('audio.resumedAnnounce'));
+      expect(t('audio.resumedAnnounce')).not.toBe(t('audio.startedAnnounce'));
+
+      await harness.audio.stop();
+      expect(harness.toasts).toContainEqual(
+        expect.objectContaining({ key: 'audio.nothingRecordedToast', tone: 'neutral' }),
+      );
+      expect(harness.toasts.some((item) => item.key === 'audio.savedToast')).toBe(false);
+
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      const nbAcc = notebookOf(nbDoc, h.services.model);
+      expect(nbAcc.recordings.list()).toEqual([]);
+      expect(nbAcc.recordings.listTrash()).toHaveLength(1);
+
+      // n4: Partial chunk emitted at 350 ms stores real elapsed 350 ms (not 1000 ms)
+      await harness.audio.record(nb.id);
+      const partialRecId =
+        harness.audio.state().kind === 'recording' ? harness.audio.state().recordingId : '';
+      const rec = harness.capture.latestRecorder();
+      h.clock.advance(350);
+      rec?.emitChunk(new Uint8Array([1, 2, 3]));
+      await vi.waitFor(async () => {
+        const rows = await readSegmentChunks(h.services.store, partialRecId, 0);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.durationMs).toBe(350);
+      });
+      await harness.audio.stop();
+      expect(nbAcc.recordings.get(partialRecId)?.segments[0]?.durationMs).toBe(350);
+
+      // n1: Blank rename uses caller's localized defaultTitle ('Recording 2' for 2nd recording entry)
+      await harness.audio.renameRecording(nb.id, partialRecId, '   ');
+      expect(nbAcc.recordings.get(partialRecId)?.title).toBe('Recording 2');
+
+      // m2: Multi-segment playback whose 2nd play() rejects pauses at boundary (1000 ms), announces politely, and Play resumes from 1000 ms
+      const seg0Sha = await h.services.blobStore.put(
+        new Blob([new Uint8Array([1, 2])], { type: 'audio/mp4' }),
+        'audio/mp4',
+      );
+      const seg1Sha = await h.services.blobStore.put(
+        new Blob([new Uint8Array([3, 4])], { type: 'audio/mp4' }),
+        'audio/mp4',
+      );
+      const multi = nbAcc.recordings.create(
+        { id: 'rec_m2_block', title: 'Safari Handoff' },
+        AUDIO_ORIGIN,
+      );
+      nbAcc.registerAsset(
+        { sha256: seg0Sha, kind: 'audio', mime: 'audio/mp4', bytes: 2 },
+        AUDIO_ORIGIN,
+      );
+      nbAcc.registerAsset(
+        { sha256: seg1Sha, kind: 'audio', mime: 'audio/mp4', bytes: 2 },
+        AUDIO_ORIGIN,
+      );
+      nbAcc.recordings.appendSegment(
+        multi.id,
+        { blob: seg0Sha, startMs: 0, durationMs: 1_000, mime: 'audio/mp4' },
+        AUDIO_ORIGIN,
+      );
+      nbAcc.recordings.appendSegment(
+        multi.id,
+        { blob: seg1Sha, startMs: 1_000, durationMs: 1_500, mime: 'audio/mp4' },
+        AUDIO_ORIGIN,
+      );
+
+      const nextCall = harness.playback.playCallCount + 2;
+      harness.playback.failPlayOnCall(nextCall);
+
+      await harness.audio.play(nb.id, multi.id, 0);
+      await vi.waitFor(() => {
+        expect(harness.playback.liveUrls.size).toBe(2);
+      });
+
+      // Advance past segment 0 boundary (1000 ms) -> 2nd play() rejects!
+      h.clock.advance(1_050);
+      await vi.waitFor(() => {
+        expect(harness.audio.state()).toMatchObject({
+          kind: 'pausedPlayback',
+          recordingId: multi.id,
+          positionMs: 1_000,
+        });
+      });
+      expect(harness.announcements).toContain(t('audio.playbackPausedAnnounce'));
+      // Reused single primary <audio> element!
+      expect(harness.audio.playerDiagnostics()?.liveElementCount).toBe(1);
+
+      // User taps Play -> continues cleanly right from the 1000 ms boundary!
+      await harness.audio.play(nb.id, multi.id);
+      expect(harness.audio.state()).toMatchObject({
+        kind: 'playing',
+        recordingId: multi.id,
+        positionMs: 1_000,
+      });
+      h.clock.advance(500);
+      expect(harness.audio.state()).toMatchObject({
+        kind: 'playing',
+        positionMs: 1_500,
+      });
+
+      h.services.docStore.release(nbDocId);
+      await harness.audio.dispose();
+    } finally {
+      await h.dispose();
+    }
+  });
 });

@@ -58,10 +58,12 @@ describe('NotebookRecordingsApi.rename (B8 A10, D6)', () => {
     expect(same?.title).toBe('Thermodynamics Week 3');
     expect(txCount).toBe(1);
 
-    // Blank / whitespace-only title falls back to B2 default "Recording"
-    const fallback = nb.recordings.rename(rec.id, '   ');
-    expect(fallback?.title).toBe('Recording');
-    expect(nb.recordings.get(rec.id)?.title).toBe('Recording');
+    // Blank / whitespace-only title uses caller-provided fallback (or retains existing title when omitted, n1)
+    const keptExisting = nb.recordings.rename(rec.id, '   ');
+    expect(keptExisting?.title).toBe('Thermodynamics Week 3');
+    const fallback = nb.recordings.rename(rec.id, '   ', AUDIO_ORIGIN, 'Recording 1');
+    expect(fallback?.title).toBe('Recording 1');
+    expect(nb.recordings.get(rec.id)?.title).toBe('Recording 1');
 
     // Missing recording returns null without throwing
     expect(nb.recordings.rename('missing_id_00001', 'Nope')).toBeNull();
