@@ -24,6 +24,13 @@ export function isPenToolId(id: string): id is PenToolId {
   return (PEN_TOOL_IDS as readonly string[]).includes(id);
 }
 
+/** Transient tools (e.g. laser pointer) never persist as activeId or previousId (B14p). */
+export const TRANSIENT_TOOL_IDS: ReadonlySet<string> = new Set(['laser']);
+
+export function isTransientToolId(id: string): boolean {
+  return TRANSIENT_TOOL_IDS.has(id);
+}
+
 /** Obsidian `ink.pen.obsidian` (`#191820FF`) and Sunbeam Yellow (`#FCE87AFF`); pinned in `prefs.test.ts`. */
 export const DEFAULT_PEN_COLOR = '#191820FF';
 export const DEFAULT_HIGHLIGHTER_COLOR = '#FCE87AFF';
@@ -96,6 +103,9 @@ export const DEFAULT_ERASER_OPTIONS: EraserOptions = Object.freeze({
   autoDeselect: true,
 });
 
+/** Engine fallback for `ToolSettingsApi.hoverPreview?.()` (matches `keys.ts` device default). */
+export const DEFAULT_HOVER_PREVIEW = true;
+
 export const DEFAULT_TOOLS_STATE: ToolsState = Object.freeze({
   activeId: 'ballpoint',
   previousId: null,
@@ -163,9 +173,14 @@ export function parseToolsState(raw: unknown): ToolsState {
   const penType: PenToolId =
     typeof raw.penType === 'string' && isPenToolId(raw.penType) ? raw.penType : 'ballpoint';
   const activeId =
-    typeof raw.activeId === 'string' && raw.activeId.length > 0 ? raw.activeId : 'ballpoint';
+    typeof raw.activeId === 'string' && raw.activeId.length > 0 && !isTransientToolId(raw.activeId)
+      ? raw.activeId
+      : 'ballpoint';
   const previousId =
-    typeof raw.previousId === 'string' && raw.previousId.length > 0 && raw.previousId !== activeId
+    typeof raw.previousId === 'string' &&
+    raw.previousId.length > 0 &&
+    raw.previousId !== activeId &&
+    !isTransientToolId(raw.previousId)
       ? raw.previousId
       : null;
 

@@ -35,6 +35,7 @@ import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 import { TapeOptionsPanel, ZoomBoxPane } from './inkExtras'; // B3x
 import { RadialOverlay, ToolsUiOverlay } from './tools';
+import { LASER_ID, PresentOverlay, createLaserTool } from './present';
 
 export function installEditor(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -128,7 +129,20 @@ export function installEditor(services: AppServices): () => void {
   // endregion B8
   // region B10
   // endregion B10
+  // region B14p
+  cleanups.push(services.tools.register(LASER_ID, createLaserTool));
+  cleanups.push(
+    registerSlotFill('editor.overlay', { id: 'b14p.present', Component: PresentOverlay }),
+  );
+  // endregion B14p
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();
   };
 }
+
+// region P1 (editor catalogues)
+// One import registers the editor strings and icons (idempotent). It sits at the end of the file so feature branches
+// that edit the import block or the regions above never conflict with it. ES imports are hoisted, so this runs when
+// the module loads, before `EditorScreen` renders its first label.
+import '@/ui/strings/registerEditor';
+// endregion P1

@@ -68,6 +68,10 @@ const EXTRA_MORE = [
   // endregion B8
   // region B10
   // endregion B10
+  // region B14p
+  ['tool.select:laser', 'tools', 'laser'],
+  ['view.presentToggle', 'share', 'presentation'],
+  // endregion B14p
 ] as const;
 
 export interface ToolbarItemsOptions {
@@ -95,12 +99,22 @@ export function toolbarItems(
   items: ToolbarItem[];
   more: MoreRowItem[];
 } {
-  const { toolSettings, toolbarPrefs, selectionFiltersActive = false, readOnly = false } = options;
+  const {
+    mounted = true,
+    toolSettings,
+    toolbarPrefs,
+    selectionFiltersActive = false,
+    readOnly = false,
+  } = options;
   const ctx = { screen: 'editor', source: 'toolbar' } as const;
   const items: ToolbarItem[] = [
     { id: 'back', slot: 'back', label: t('nav.backToLibrary'), icon: 'chevron-left' },
     { id: 'more', slot: 'more', label: t('editor.more'), icon: 'ellipsis' },
   ];
+  // No stub tool buttons before the engine reports mounted (no pop-in; B1b Stage A ruling).
+  if (!mounted) {
+    return { items, more: [] };
+  }
 
   const penType = toolSettings?.penType ?? 'ballpoint';
   const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;
@@ -184,12 +198,16 @@ export function toolbarItems(
   for (const [id, group, icon] of EXTRA_MORE) {
     const action = actions.get(id);
     if (action) {
+      const menuCtx = { ...ctx, source: 'menu' } as const;
+      const shortcut = ariaKeyShortcuts(action.shortcuts);
       more.push({
         id,
         group,
         icon,
         label: action.title,
-        disabled: !action.enabled({ ...ctx, source: 'menu' }),
+        disabled: !action.enabled(menuCtx),
+        ...(action.checked && { pressed: action.checked(menuCtx) }),
+        ...(shortcut && { ariaKeyShortcuts: shortcut }),
       });
     }
   }

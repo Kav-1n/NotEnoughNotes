@@ -51,6 +51,7 @@ import {
 } from './prefs';
 import { createToolSettings, type ToolSettingsController } from './settings';
 import { SHAPE_ID, createShapeTool } from './shape';
+import { isTransientToolId } from './toolsState';
 
 export {
   BALLPOINT_DEFAULT_STYLE,
@@ -365,8 +366,13 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     title: s.previousTool,
     icon: 'arrow-left-right',
     shortcuts: [{ key: 'x' }],
-    enabled: () => isEnabled() && settings.state.previousId !== null,
+    enabled: () =>
+      isEnabled() && (isTransientToolId(currentActiveId()) || settings.state.previousId !== null),
     run: () => {
+      if (isTransientToolId(currentActiveId())) {
+        selectTool(settings.state.activeId);
+        return;
+      }
       const prev = settings.state.previousId;
       if (prev !== null) selectTool(prev);
     },

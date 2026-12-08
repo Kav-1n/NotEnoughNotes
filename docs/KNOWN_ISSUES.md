@@ -29,14 +29,9 @@ the coordinator moves them to **Resolved**.
   `renderSelection`) and B10 register their actions.
 - (B3s) No 1,000-stroke transform timing on WebKit was recorded (B3s-fix ruling 16); Q1 measures it on the server and on
   a real iPad.
-- (B3, B3s) The E2E that opens the lasso options from B3's toolbar (`editor.toolOptionsPanel` slot in
-  `ToolOptionsPopover`) is owed now that both have merged (B3s-fix2 open issue 14).
 - (B3) `EditorScreen.tsx` passes a controlled `moreOpen` to `EditorChrome` and sets `pointer-events: auto` on the
   `<header>` while More is open, so More items are clickable over `<main>` (accepted, B3 ruling 14). U1 follow-up:
   `EditorChrome` handles that layering itself.
-- (B3) Until merge train 2 lands B3-fix3 (`1bb9298`), the editor toolbar shows a disabled stub Pen before the engine
-  mounts (B3 re-check 2 finding 1). B3-fix4, the last B3 round, tightens ruling 8's cap tests and names the
-  hover-preview and highlighter-straight defaults.
 - (B4) Page rotation (`page.rotate90`) is not in v1: PRD `PAGE-2` does not ask for it and rotating every stroke,
   item and PDF background is a risky bulk rewrite (B4 ruling N7). Backlog; V1 removes the Rotate rows from
   `05-pages-templates.md`.
@@ -136,8 +131,10 @@ the coordinator moves them to **Resolved**.
 - (B2) `src/storage/index.ts` does not export `UNLOAD_STASH_PREFIX`, `UNLOAD_STASH_MAX_BYTES`,
   `UNLOAD_STASH_RECOVERY_WAIT_MS`, `UnloadStashStorage` or `UnloadStashOptions`, so `createAppServices` derives the
   storage type and the E2E repeats the prefix string. The next task that edits `src/storage/index.ts` adds them.
-- (B2w) `e2e/b2w-boot.spec.ts:451` is flaky on WebKit: its VersionError half sometimes boots to the library, so the
-  `addInitScript` override of `indexedDB.open` was not in effect for that load (cause unverified). Q3.
+- (B2w, T1, Q3) The VersionError half of `e2e/b2w-boot.spec.ts:465` (was `:451`) boots to the library in about 3 of
+  20 WebKit runs (5 of 60 in T1's repeat): the `addInitScript` override of `indexedDB.open` was not in effect for that
+  load. No app bug is known; WebKit's GC probably collects the unrooted expando on `globalThis.indexedDB` (T1 review).
+  Q3 fixes the test: `Object.defineProperty` on `globalThis`, or override `IDBFactory.prototype.open`.
 - (CI) Load flakes at server load 36–51 on 8 vCPU (B1p CI #4, 2026-12-08): WebKit takes about 5 s to reopen the
   editor, so the 5 s polls at `e2e/editor-core.spec.ts:27` and `:58` can time out (tests `:7`, `:43`; the stroke
   survives); the Retry click in `e2e/b2w-boot.spec.ts:329` can chase a detaching banner button; LIB-5
@@ -148,12 +145,55 @@ the coordinator moves them to **Resolved**.
 - (CI) `e2e/shell.spec.ts:29` fails intermittently on axe colour contrast for the library pill and the empty-state
   button (seen on b3-tools, b5-text, b9-library, b1p-pencil), likely axe running mid-transition. Follow-up: wait for
   transitions before axe (Q2).
-- (CI) The merged suite runs 538 E2E tests at 2 workers; at load 35–45 merge train 1's E2E took 29.0 of the 30 min
-  Playwright `globalTimeout` (ticket 114). Merge train 2 raises it to 60 min (`01f0d6e`, also on `b4-pages` as
-  `5600e53`) and queues with `timeout 4500`; until train 2 merges, branches cherry-pick `01f0d6e` before their final CI.
+- (CI) The merged suite runs about 538 E2E tests at 2 workers. Merge train 1's E2E took 29.0 of the then 30 min
+  Playwright `globalTimeout` (ticket 114); merge trains 2 and 3 raised it to 60 min (`01f0d6e`) and the web-first
+  `expect` timeout to 15 s (`9a66952`), after train 2's ticket 123 failed on five WebKit 5 s `expect` timeouts at load
+  about 40. Trains queue with `timeout 4500`. T1 hardened the known load flakes (`7518351`); keep the "(CI)" entries
+  until a few merge CIs run clean. In T1's repeat runs, one WebKit `Reload` click in the D7 test
+  (`e2e/pwa-shell.spec.ts:427`) hung 116 s (cause unverified; T1 bounds the wait), and the causes of the
+  `pwa-shell.spec.ts:348` and `shell.spec.ts:213` failures are unverified (probably axe mid-transition, now waited on).
 - (V1) Undo and redo do not briefly highlight the changed bounds (B1b-fix ruling 6.2).
 - (Q3) The pinch unlock's A, A, B, B order (B1b Decision 9) and the B1b-fix ruling 7 token changes have no
   dedicated test.
+- (P1) The catalogue guards (`scripts/catalogue-guards.test.ts`) read literal keys only: a `tPlural` key passed
+  through a named `PluralKeySet` constant and template keys such as `` t(`editor.${reason}`) `` (`EditorScreen.tsx:67`)
+  are not checked, so a moved key used that way would render raw. Keep such namespaces whole in one catalogue (P1
+  review minor 4 and nit 6).
+- (P1, B4, U2) `src/ui/primitives/index.ts` still exports `ToolButton` and `Stepper` (about 0.33 KB gz each in the
+  library entry) because `b4-pages` imports them through the barrel and `u2-presets` edits `ToolbarCapsule.tsx`.
+  Remove the exports and import them by path once B4 and U2 have merged (P1 slice A).
+- (B3s, D4c) The compact lasso-options sheet shows Close (the Sheet default) where `03-tool-options.md` asks for a
+  44 pt Done button; `e2e/b3s-lasso-options.spec.ts` accepts both (`TODO(D4c)`).
+- (U1, Q2) The anchored `Popover` does not trap focus while keyboard-navigating (`components.md` line 88:
+  `aria-modal="false"`, Escape returns focus to the trigger). Q2 fixes it in the shared Popover.
+- (B3, D4c) The lasso tool swaps its icon to `lasso-select` when a filter is off but shows no "tiny active dot"
+  (`03-tool-options.md:50`). D4c or V1 decides whether the icon swap is enough (lasso E2E review nit 4).
+- (B3, D4c, Q2) Toolbar tool buttons never set `aria-expanded` while `ToolOptionsPopover` is open
+  (`components.md:49`, `toolbarItems.ts`).
+- (T1, Q3) `LocalStore.tx` retries an `UnknownError` by itself within about 6.25 s after `clearFaults()`, so the
+  `toPass` blocks at `e2e/b2w-boot.spec.ts:410`, `e2e/pwa-shell.spec.ts:475`, LIB-5 (`e2e/library-core.spec.ts:68`)
+  and `e2e/editor-core.spec.ts:29` pass even if the Retry click does nothing. Q3 makes them prove that Retry ran (T1
+  review minor 1).
+- (T1, Q3) T1 review nits: a load lag over 2 s can trigger Reload before the test clicks it; `waitForEditorReady`
+  assumes the editor unmounted first; the `settleTransitions` at `e2e/pwa-shell.spec.ts:372` is redundant.
+- (B14p, Q1) The B14p E2E hash leave (`e2e/b14p-present.spec.ts:284-303`) does not assert the wake-lock release
+  (the unmet part of ruling 6); jsdom covers every exit path (`present.test.tsx:234-302`). Wrap
+  `__nen.services.services.bridge.acquireWakeLock` in `page.evaluate`, count acquires and releases, and assert they
+  match after the puck exit and the hash leave (confirmation N1).
+- (B14p) No unit test pins the laser trail's `t` interpolation (`laserTool.ts:85-98`) or its opaque core
+  (`:259-277`): mutants X9 and X9b survive. Add a four-sample coalesced move over 12 ms and a `globalAlpha === 1`
+  check to `laserTool.test.ts` (confirmation N3).
+- (B14p, H1) The laser core is stroked at the width of each segment's newer end, so long synthetic segments show
+  faint width steps at the joints (`laserTool.ts:270-272`); at 120–240 Hz Pencil input they should vanish
+  (unverified). Fix only if it shows on an iPad (confirmation N4).
+- (B14p, Q1) The focus check after the puck exit accepts `focus` or `more` (`b14p-present.spec.ts:265-266`); assert
+  `focus` when `[data-item-id="focus"]` is in the chrome and `more` otherwise (confirmation N5).
+- (B14p, U1, Q2) The More menu's toggle rows (Presentation, Focus) are plain `menuitem`s: use `menuitemcheckbox`
+  with `aria-checked`, and `aria-keyshortcuts` (B14p ruling 7).
+- (B14p, B12) Four B14p E2E cases are `test.fixme` until B12 merges: `K`, ⌘., Escape and the 4-finger tap.
+  Whichever of B12 and B14p merges second lifts them (B14p ruling 3) and may switch to B12's `keymapMod`.
+- (B14p, H1) Unverified without an iPad: Pencil hover for the laser, `navigator.wakeLock` keeping the screen awake,
+  VoiceOver in presentation, and the trail's look and frame time at 120 Hz.
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
@@ -161,5 +201,9 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (B3, B3s) The lasso-options E2E from B3's toolbar: `e2e/b3s-lasso-options.spec.ts` (`02bb8bb`, confirmed by
+  gemini-4-carbon), merged by merge trains 2 and 3 (`a626251`).
+- (B3) The disabled stub Pen before the engine mounts: fixed by B3-fix3 (`1bb9298`); B3-fix4 (`ff7a144`) tightened the
+  cap tests and named the defaults; both merged by merge trains 2 and 3 (`a626251`).
 - (B5) `e2e/support/text.ts` picked *Text box* in the More menu by keyboard because the canvas took the tap before B3
   ruling 14; B3 restored the pointer tap (`7a4d00e`, merged by merge train 1 `1b34f28`).
