@@ -393,15 +393,43 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     },
   });
 
+  function isPresetActive(preset: StoredPreset): boolean {
+    const toolId = TOOL_CODE_TO_ID[preset.tool];
+    if (!toolId || currentActiveId() !== toolId) return false;
+    const style = settings.style(toolId);
+    if (style.color.toUpperCase() !== preset.color.toUpperCase()) return false;
+    if (Math.abs(style.width - preset.width) >= 0.01) return false;
+    if (style.stabiliser !== preset.stabiliser) return false;
+    if (toolId === FOUNTAIN_ID) {
+      return style.nibAngle === (preset.nibAngle ?? 'auto');
+    }
+    return true;
+  }
+
+  function presetIconName(preset: StoredPreset): string {
+    const id = TOOL_CODE_TO_ID[preset.tool];
+    if (id === 'fountain') return 'fountain-pen';
+    if (id === 'highlighter') return 'highlighter';
+    if (id === 'ballpoint') return 'ballpoint-pen';
+    return 'pen';
+  }
+
   for (let n = 1; n <= 9; n++) {
     const idx = n - 1;
     pushAction({
       id: `preset.apply:${String(n)}`,
       group: 'presets',
       title: s.applyPreset(n),
-      icon: 'pen',
+      get icon(): string {
+        const preset = settings.snapshot().presets?.[idx];
+        return preset ? presetIconName(preset) : 'pen';
+      },
       shortcuts: [{ key: String(n) }],
       enabled: () => isEnabled() && settings.snapshot().presets?.[idx] !== undefined,
+      checked: () => {
+        const preset = settings.snapshot().presets?.[idx];
+        return preset !== undefined && isPresetActive(preset);
+      },
       run: () => {
         const preset = settings.snapshot().presets?.[idx];
         if (preset !== undefined) {

@@ -146,7 +146,7 @@ const CORE_ICON_MAP = {
   monitor: Monitor,
   contrast: Contrast,
 
-  // §3 Custom Glyphs (8 project-owned 24x24 glyphs)
+  // §3 Custom Glyphs (7 project-owned 24x24 glyphs live in editorIcons.ts)
 } as const satisfies Record<string, IconComponent>;
 
 /** Every icon name, core and editor. Stays the full union so `Action.icon` and call sites type-check everywhere. */

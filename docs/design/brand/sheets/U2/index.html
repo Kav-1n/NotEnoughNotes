@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>U2 Preset Slots — Real-Size Before &amp; After Sheet (1x default)</title>
+    <style>
+      :root {
+        font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+        color: #191820;
+        background: #f8f7fc;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 6px;
+      }
+      p.lead {
+        margin: 0 0 16px;
+        color: #565169;
+        font-size: 14px;
+      }
+      .controls {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        margin-bottom: 20px;
+        flex-wrap: wrap;
+      }
+      .controls label {
+        font-size: 13px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 28px 0 10px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid #d6d2e3;
+      }
+      p.section-note {
+        margin: 0 0 12px;
+        font-size: 13px;
+        color: #565169;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        margin-bottom: 16px;
+      }
+      .state-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      figure {
+        margin: 0;
+        padding: 12px;
+        border-radius: 12px;
+        border: 1px solid #d6d2e3;
+        background: #ffffff;
+        overflow-x: auto;
+      }
+      figure.dark {
+        background: #191820;
+        border-color: #322f3f;
+        color: #f5f3fa;
+      }
+      figcaption {
+        font-size: 12px;
+        font-weight: 600;
+        margin-bottom: 8px;
+        color: #565169;
+      }
+      figure.dark figcaption {
+        color: #beb8cf;
+      }
+      /* Default: exact 1x real size (2x Retina PNGs rendered at half their natural pixel width via srcset 2x). */
+      img {
+        display: block;
+        height: auto;
+        max-width: none;
+      }
+      body.fit-width img {
+        max-width: 100%;
+      }
+      @media (max-width: 1100px) {
+        .row {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>U2 Preset Slots — Real-Size Toolbar Sheet</h1>
+    <p class="lead">
+      Opens at <strong>1x real CSS size</strong> (2x device-scale captures via
+      <code>srcset="… 2x"</code>). Comparing <code>a8536a2</code> (before, left) against U2 (after,
+      right) across widths 375 (bar + More sheet), 661, 776, 1000, and 1366 pt, in Light and Dark
+      themes, with 0, 1, 3, and 4 presets (3 and 4 include two Ballpoint presets in Obsidian 1.5 and
+      Cobalt Blue 3.0), plus a 1366 state row.
+    </p>
+    <div class="controls">
+      <label>
+        <input id="fitToggle" type="checkbox" />
+        Fit to column width
+      </label>
+    </div>
+    <main id="root"></main>
+    <script>
+      const widths = [
+        {
+          key: '375',
+          label: '375 pt (compact bar)',
+          note: 'Presets live in More at 375 pt, so the bar is identical across 0, 1, 3, and 4 presets.',
+        },
+        {
+          key: '375-more',
+          label: '375 pt (compact More sheet)',
+          note: 'Scrolled so the single add row (at 0, 1, 3 presets) or Preset 4 (at 4 presets, no add row) is visible.',
+        },
+        { key: '661', label: '661 pt (k = 1 preset slot)' },
+        { key: '776', label: '776 pt (k = 2 preset slots)' },
+        { key: '1000', label: '1000 pt (k = 3 preset slots)' },
+        { key: '1366', label: '1366 pt (k = 4 preset slots)' },
+      ];
+      const themes = ['light', 'dark'];
+      const counts = [0, 1, 3, 4];
+      const states = [
+        { key: 'selected', label: 'Selected (Preset 1 active, 2 pt transparent glass inner gap)' },
+        { key: 'focus', label: 'Focus-visible (keyboard focus ring on Preset 2)' },
+        { key: 'highlight', label: 'Duplicate highlight (accent ring + halo on unselected Preset 1)' },
+        { key: 'readonly', label: 'Read-only notebook (presets & add well disabled)' },
+      ];
+      const root = document.getElementById('root');
+
+      function make2xImg(src, alt) {
+        const img = document.createElement('img');
+        img.src = src;
+        img.srcset = `${src} 2x`;
+        img.alt = alt;
+        img.loading = 'lazy';
+        return img;
+      }
+
+      for (const w of widths) {
+        for (const theme of themes) {
+          const h2 = document.createElement('h2');
+          h2.textContent = `${w.label} · ${theme}`;
+          root.appendChild(h2);
+          if (w.note) {
+            const p = document.createElement('p');
+            p.className = 'section-note';
+            p.textContent = w.note;
+            root.appendChild(p);
+          }
+
+          for (const p of counts) {
+            const name =
+              w.key === '375-more' ? `w375-${theme}-p${p}-more.png` : `w${w.key}-${theme}-p${p}.png`;
+            const row = document.createElement('div');
+            row.className = 'row';
+            for (const phase of ['before', 'after']) {
+              const fig = document.createElement('figure');
+              if (theme === 'dark') fig.className = 'dark';
+              const cap = document.createElement('figcaption');
+              let suffix = '';
+              if (w.key === '375') {
+                suffix = ' · presets live in More';
+              } else if (
+                (w.key === '661' && (p === 1 || p === 3 || p === 4)) ||
+                (w.key === '776' && (p === 3 || p === 4)) ||
+                (w.key === '1000' && (p === 3 || p === 4))
+              ) {
+                suffix = ' · the rest live in More';
+              }
+              cap.textContent = `${phase.toUpperCase()} — ${p} preset${p === 1 ? '' : 's'}${suffix} (${name})`;
+              fig.append(cap, make2xImg(`${phase}/${name}`, `${phase} ${w.label} ${theme} ${p} presets`));
+              row.appendChild(fig);
+            }
+            root.appendChild(row);
+          }
+        }
+      }
+
+      for (const theme of themes) {
+        const h2 = document.createElement('h2');
+        h2.textContent = `1366 pt state row · ${theme}`;
+        root.appendChild(h2);
+        const grid = document.createElement('div');
+        grid.className = 'state-grid';
+        for (const st of states) {
+          const name = `state-${st.key}-${theme}.png`;
+          const fig = document.createElement('figure');
+          if (theme === 'dark') fig.className = 'dark';
+          const cap = document.createElement('figcaption');
+          cap.textContent = `AFTER — ${st.label} (${name})`;
+          fig.append(cap, make2xImg(`after/${name}`, `${st.label} ${theme}`));
+          grid.appendChild(fig);
+        }
+        root.appendChild(grid);
+      }
+
+      document.getElementById('fitToggle').addEventListener('change', (e) => {
+        document.body.classList.toggle('fit-width', e.target.checked);
+      });
+    </script>
+  </body>
+</html>

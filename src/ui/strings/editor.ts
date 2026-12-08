@@ -534,6 +534,22 @@ export const editorStrings = {
   // src: docs/design/screens/11-settings.md §2.3 (Double option of the 3-finger tap)
   'shortcuts.touchDoubleTap3': '3-finger double-tap',
   // endregion B12
+  // region U2
+  // src: docs/design/components.md §1.3
+  'toolOptions.presetAdd': 'Save current pen as preset',
+  // src: docs/design/components.md §1.3 (Kavin, 2026-12-08)
+  'toolOptions.presetAddHighlighter': 'Save current highlighter as preset',
+  // src: docs/design/components.md §1.3
+  'toolOptions.presetAriaLabel': '{name}: {pen}, {color}, {width}',
+  // src: docs/task-specs/reviews/U2-fix.md ruling 2
+  'toolOptions.presetMoreDetail': '{pen} · {width}',
+  // src: docs/design/components.md §1.3
+  'toolOptions.presetCustomColor': 'custom color',
+  // src: docs/task-specs/U2.md §2
+  'toolOptions.presetSavedAnnounce': 'Saved as preset {n}',
+  // src: docs/task-specs/U2.md §2
+  'toolOptions.presetDuplicateAnnounce': 'Already saved as preset {n}',
+  // endregion U2
   // region B3x
   // src: docs/task-specs/B3x.md §16
   'editor.toolPencil': 'Pencil',

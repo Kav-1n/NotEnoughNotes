@@ -15,6 +15,8 @@ import type {
 } from '@/storage';
 import type { Keymap } from '../keyboard/lazyKeymap'; // B12
 import type { IdleGate } from '../pwa'; // B14
+import type { SyncHandle } from '@/sync'; // B11w
+import type { WebTokenAuth } from '@/sync/auth'; // B11w
 import type { BlobPins } from './blobPins';
 import type { DeviceBroadcast, DeviceSettingsStore, DeviceStorageProblem } from './device';
 import type { AppSession } from './session';
@@ -75,6 +77,8 @@ export interface AppServices {
   // region B11w
   // auth, sync
   canCollect?: Parameters<typeof runBlobGc>[0]['canCollect'];
+  auth?: WebTokenAuth; // step 6, when a Google client id exists
+  sync?: SyncHandle; // step 6, when a Google client id exists
   // endregion B11w
   // region B12
   readonly keymap: Keymap; // the app keymap (compose step 5); inert outside compose()

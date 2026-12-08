@@ -53,7 +53,7 @@ export function registerEngineActions(options: EngineActionOptions): Unsubscribe
       id: 'tool.select:ballpoint',
       group: 'tools',
       title: strings.ballpoint,
-      icon: 'pen',
+      icon: 'ballpoint-pen',
       enabled: () => enabled() && !readOnly() && hasTool(DEFAULT_TOOL_ID),
       checked: () => activeId() === DEFAULT_TOOL_ID,
       run: () => {
