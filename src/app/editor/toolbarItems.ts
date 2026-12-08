@@ -63,6 +63,7 @@ const EXTRA_MORE = [
   // region B8
   // endregion B8
   // region B10
+  ['find.inNotebook', 'page', 'file-search'],
   // endregion B10
 ] as const;
 

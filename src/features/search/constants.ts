@@ -19,3 +19,9 @@ export const SNIPPET_WIDTH = 120;
 export const INDEX_LOCK_NAME = 'nen-index';
 /** Cross-tab channel for derived text (B7 `pdfText`, B10 `hwr`; Seams). */
 export const DERIVED_CHANNEL = 'nen-derived';
+/** The find bar runs its query this long after the last keystroke (item 6). */
+export const FIND_DEBOUNCE_MS = 150;
+/** The find bar stops collecting hits here (a one-letter query in a huge notebook stays responsive). */
+export const FIND_MAX_HITS = 5_000;
+/** Centring a hit animates over the smooth-spring duration (`--motion-smooth-duration`, 07 §2.1). */
+export const FIND_JUMP_MS = 425;

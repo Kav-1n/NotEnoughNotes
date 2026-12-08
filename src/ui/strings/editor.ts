@@ -218,8 +218,6 @@ export const editorStrings = {
   'search.nextMatch': 'Next match',
   // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
   'search.closeFind': 'Close find',
-  // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
-  'search.findLabel': 'Find in notebook',
   // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
   'recognition.convertNeedsModel':
     'Convert to text uses the on-device English handwriting model. Download it once to continue.',

@@ -1,7 +1,14 @@
 /**
- * Search feature API (B10 item 1; ADR-0002 §2): types, constants and, once the find bar lands, the editor
- * installer and `loadSearchUi()`. Library-side code imports `./boot` instead (B4-fix ruling 7).
+ * Search feature API (B10 item 1; ADR-0002 §2): types, constants, the editor installer (`'b10.find'` extension) and
+ * `loadSearchUi()`. Library-side code imports `./boot` instead (B4-fix ruling 7).
  */
+import type { EngineExtensionFactory } from '@/engine/types';
+import type { ModelContext } from '@/model';
+import type { DocStore, LocalStore } from '@/storage';
+import { createFindExtension } from './extension';
+import type { SearchClient } from './types';
+import type * as UiModule from './ui';
+
 export {
   DERIVED_CHANNEL,
   INDEX_DEBOUNCE_MS,
@@ -9,6 +16,13 @@ export {
   PERSIST_INTERVAL_MS,
   SNIPPET_WIDTH,
 } from './constants';
+export {
+  findControllerOf,
+  subscribeFindBinding,
+  type FindController,
+  type FindHit,
+  type FindSnapshot,
+} from './find';
 export type {
   FindPage,
   FindResult,
@@ -27,3 +41,30 @@ export type {
   SearchStatus,
   TextRange,
 } from './types';
+
+/** What `installSearchEditor` needs from the app services (structural: features never import `src/app/**`). */
+export interface SearchEditorServices {
+  readonly extensions: { register(id: string, factory: EngineExtensionFactory): () => void };
+  readonly search?: Pick<SearchClient, 'find' | 'subscribeIndex'> | undefined;
+  readonly docStore: Pick<DocStore, 'open' | 'release'>;
+  readonly store: LocalStore;
+  readonly model: ModelContext;
+}
+
+/** Registers the `'b10.find'` extension (a no-op without `services.search`, e.g. in fixtures). */
+export function installSearchEditor(services: SearchEditorServices): () => void {
+  const search = services.search;
+  if (search === undefined) return () => undefined;
+  return services.extensions.register(
+    'b10.find',
+    createFindExtension({
+      search,
+      docStore: services.docStore,
+      store: services.store,
+      model: services.model,
+    }),
+  );
+}
+
+/** The editor-only search UI chunk (the find bar). */
+export const loadSearchUi = (): Promise<typeof UiModule> => import('./ui');

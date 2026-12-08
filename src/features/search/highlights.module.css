@@ -1,0 +1,36 @@
+/* Find highlights (B10 item 6, 07 §2.1): inside the engine's screen-space `.overlay` (pointer-events none). */
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.layer[hidden],
+.box[hidden] {
+  display: none;
+}
+
+.box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--status-warning);
+  border-radius: var(--radius-xs);
+  background: var(--hl-yellow);
+  pointer-events: none;
+}
+
+.box[data-current='true'] {
+  outline: 2.2px solid var(--accent-solid);
+  outline-offset: 1px;
+}
+
+@media (prefers-contrast: more) {
+  .box {
+    border-width: 2px;
+  }
+}
+
+:root[data-contrast='more'] .box {
+  border-width: 2px;
+}

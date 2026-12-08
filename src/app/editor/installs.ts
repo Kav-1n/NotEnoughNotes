@@ -18,8 +18,10 @@ import {
   createToolsExtension,
 } from '@/engine/tools';
 import { installTemplatesEditor } from '@/features/templates'; // B4
+import { installSearchEditor } from '@/features/search'; // B10
 import { install as installText } from '@/features/text';
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
+import { FindBarFill } from './search/fills'; // B10
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
@@ -123,6 +125,10 @@ export function installEditor(services: AppServices): () => void {
   // region B8
   // endregion B8
   // region B10
+  cleanups.push(
+    installSearchEditor(services),
+    registerSlotFill('editor.overlay', { id: 'b10.findBar', Component: FindBarFill }),
+  );
   // endregion B10
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();
