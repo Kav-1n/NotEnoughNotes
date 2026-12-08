@@ -1,4 +1,6 @@
+import { createLateRequestBlob } from '@/app/sync/lateRequestBlob'; // B8
 import { createEditorRegistries } from '@/engine/registries';
+import { composeAudioLazily } from '@/features/audio/boot'; // B8
 import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
@@ -32,8 +34,9 @@ import {
   createFallbackMemoryLocalStore,
   type DeviceBroadcast,
 } from './services'; // B2w
-import { resetSlots } from './slots';
-import { resetStatusStore, resetToasts, statusStore } from './status';
+import { registerSlotFill, resetSlots } from './slots';
+import { resetStatusStore, resetToasts, showToast, statusStore } from './status';
+import { composeSyncLazily } from './sync/lazy'; // B11w
 import { bindThemeToDocument, themeStore } from './theme';
 import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
@@ -122,6 +125,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B7
   // endregion B7
   // region B8
+  // GlobalRecordingPillFill lazy-registers in step 6 on first active recording so Library boot stays lean.
   // endregion B8
   // region B10
   // endregion B10
@@ -211,8 +215,58 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   ); // B14
   // Seam [B8]: step 6 — AudioService
   // region B8 step6
+  const audio = await composeAudioLazily({
+    store: services.store,
+    docStore: services.docStore,
+    blobStore: services.blobStore,
+    model: services.model,
+    library: services.library.accessor,
+    device: services.device,
+    bridge: services.bridge,
+    scheduler: services.scheduler,
+    idle: services.idle,
+    clock: services.clock,
+    ids: services.ids,
+    announce,
+    showToast,
+    requestBlob: createLateRequestBlob(() => services.sync),
+  });
+  servicesRuntime.setAudio(audio);
+  let pillFillRegistered = false;
+  let offPillFill: (() => void) | undefined;
+  cleanups.push(
+    audio.subscribe(() => {
+      if (pillFillRegistered || audio.state().kind === 'idle') return;
+      pillFillRegistered = true;
+      void import('./audio/GlobalRecordingPillFill').then(({ GlobalRecordingPillFill }) => {
+        if (!disposed) {
+          offPillFill = registerSlotFill('app.overlay', {
+            id: 'b8.recordingPillGlobal',
+            Component: GlobalRecordingPillFill,
+          });
+        }
+      });
+    }),
+    () => offPillFill?.(),
+  );
+  if (import.meta.env.MODE === 'e2e') {
+    let audioE2eCleaned = false;
+    let removeAudioE2e: (() => void) | undefined;
+    cleanups.push(() => {
+      audioE2eCleaned = true;
+      removeAudioE2e?.();
+    });
+    void import('./audio/e2e').then(({ installAudioE2eHooks }) => {
+      if (!audioE2eCleaned) {
+        removeAudioE2e = installAudioE2eHooks(services);
+      }
+    });
+  }
   // endregion B8 step6
   // Seam [B11w]: step 6 — AuthProvider + SyncEngine, services.canCollect = createCanCollect(services.store), pushOnHide beside hidden flush, sync slot fills
+  const syncComposition = await composeSyncLazily(services); // B11w: lazy chunk, awaited before the first render
+  cleanups.push(syncComposition.bindPushOnHide()); // B11w: push on hide, its own line beside B2w's hidden flush
+  cleanups.push(() => void syncComposition.dispose()); // B11w: stop, close the channel, dispose the handle
   // region B13 onboarding
   // endregion B13 onboarding
   // B9

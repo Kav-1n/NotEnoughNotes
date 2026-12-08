@@ -771,7 +771,8 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
         { recoveredTitle: (t) => `Recovered ${t}` },
       ),
     );
-    // `findRecoveredFrom` found `manualPreCrashCopy`, so ZERO duplicate copies were created, and `nb-sweep-crash` was purged!
+    // The copy wrote this device's `purge.recoveries` record for `nb-sweep-crash` and no later op exists, so ZERO
+    // duplicate copies were created, and `nb-sweep-crash` was purged!
     expect(sweepAfterPreCrashCopy.recovered).toEqual([]);
     expect(sweepAfterPreCrashCopy.purged).toEqual(['nb-sweep-crash']);
     expect(manualPreCrashCopy.notebookId).toBeTruthy();

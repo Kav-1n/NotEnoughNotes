@@ -242,6 +242,95 @@ async function readPurgeRecoveryMap(store: LocalStore): Promise<PurgeRecoveryMet
   return out;
 }
 
+/** Device-local `meta` key of pre-copy recovery intents (B11-fix ruling 2). */
+const RECOVERY_INTENTS_KEY = 'purge.recoveryIntents';
+
+/**
+ * Written before a recovery copy writes any doc: the ids the copy uses and the op watermarks it
+ * covers. A re-run after a crash reuses the ids, so it rewrites the same docs instead of making a
+ * second copy, and when the copy's `lib` entry already exists it only records the recovery
+ * (B11-fix ruling 2). Writing the recovery record drops the intent in the same transaction.
+ */
+interface PurgeRecoveryIntent extends PurgeRecoveryMetaEntry {
+  /** Source page id → the copy's page id. */
+  readonly pageIds: Readonly<Record<string, string>>;
+  /**
+   * `deletedAt` of the purge the sweep copies for. A later sweep of that same purge finishes the
+   * copy even when the changes it covers were uploaded in between.
+   */
+  readonly forDeletedAt?: HlcTimestamp;
+}
+
+/** How a recovery copy picks up an interrupted attempt (B11-fix ruling 2). */
+interface RecoveryCopyResume {
+  /** The interrupted attempt's intent; its ids are reused. */
+  readonly reuse?: PurgeRecoveryIntent | undefined;
+  /** Stored in the new intent; see {@link PurgeRecoveryIntent.forDeletedAt}. */
+  readonly forDeletedAt?: HlcTimestamp;
+}
+
+function isPurgeRecoveryIntent(raw: unknown): raw is PurgeRecoveryIntent {
+  if (!isPurgeRecoveryMetaEntry(raw)) {
+    return false;
+  }
+  const { pageIds, forDeletedAt } = raw as {
+    readonly pageIds?: unknown;
+    readonly forDeletedAt?: unknown;
+  };
+  return (
+    typeof pageIds === 'object' &&
+    pageIds !== null &&
+    Object.values(pageIds).every((val) => typeof val === 'string' && val.length > 0) &&
+    (forDeletedAt === undefined || isHlc(forDeletedAt))
+  );
+}
+
+/** True when `intent` is an unfinished copy for the purge whose `deletedAt` is given. */
+function resumesPurge(intent: PurgeRecoveryIntent | undefined, deletedAt: HlcTimestamp): boolean {
+  return intent?.forDeletedAt !== undefined && compareHlc(intent.forDeletedAt, deletedAt) === 0;
+}
+
+function validRecoveryIntents(raw: unknown): Record<string, PurgeRecoveryIntent> {
+  const out: Record<string, PurgeRecoveryIntent> = {};
+  if (typeof raw === 'object' && raw !== null) {
+    for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+      if (isPurgeRecoveryIntent(val)) {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+async function readRecoveryIntent(
+  store: LocalStore,
+  recoveryKey: string,
+): Promise<PurgeRecoveryIntent | undefined> {
+  const raw = await store.tx(['meta'], 'readonly', async (tx) =>
+    tx.objectStore('meta').get(RECOVERY_INTENTS_KEY),
+  );
+  const intents = validRecoveryIntents(raw);
+  return Object.hasOwn(intents, recoveryKey) ? intents[recoveryKey] : undefined;
+}
+
+async function writeRecoveryIntent(
+  store: LocalStore,
+  recoveryKey: string,
+  intent: PurgeRecoveryIntent,
+): Promise<void> {
+  await store.tx(
+    ['meta'],
+    'readwrite',
+    async (tx) => {
+      const metaStore = tx.objectStore('meta');
+      const next = validRecoveryIntents(await metaStore.get(RECOVERY_INTENTS_KEY));
+      next[recoveryKey] = intent;
+      await metaStore.put(next, RECOVERY_INTENTS_KEY);
+    },
+    { durability: 'strict' },
+  );
+}
+
 async function writePurgeRecoveryEntry(
   store: LocalStore,
   recoveryKey: string,
@@ -261,8 +350,18 @@ async function writePurgeRecoveryEntry(
           }
         }
       }
-      next[recoveryKey] = entry;
+      next[recoveryKey] = { copyNotebookId: entry.copyNotebookId, maxOpByDoc: entry.maxOpByDoc };
       await metaStore.put(next, 'purge.recoveries');
+      // The copy is recorded, so its intent (B11-fix ruling 2) has done its job.
+      const intents = validRecoveryIntents(await metaStore.get(RECOVERY_INTENTS_KEY));
+      if (Object.hasOwn(intents, recoveryKey)) {
+        const rest = Object.fromEntries(
+          Object.entries(intents).filter(([key]) => key !== recoveryKey),
+        );
+        await (Object.keys(rest).length === 0
+          ? metaStore.delete(RECOVERY_INTENTS_KEY)
+          : metaStore.put(rest, RECOVERY_INTENTS_KEY));
+      }
     },
     { durability: 'strict' },
   );
@@ -630,6 +729,7 @@ async function copyNotebookWithNewIdsInternal(
   sourceId: string,
   options: CopyNotebookOptions,
   targetWatermarkDocIds?: readonly DocId[],
+  resume: RecoveryCopyResume = {},
 ): Promise<{
   readonly result: CopyNotebookResult;
   readonly coveredMaxOpByDoc: Map<string, number>;
@@ -674,7 +774,13 @@ async function copyNotebookWithNewIdsInternal(
   );
 
   const sourceNbDocId = notebookDocId(sourceId);
-  const newNotebookId = model.ids.newId();
+  // An interrupted earlier attempt's ids are reused, so a re-run rewrites the same docs (ruling 2).
+  const { reuse, forDeletedAt } = resume;
+  const newNotebookId = reuse?.copyNotebookId ?? model.ids.newId();
+  const reusedPageId = (oldPageId: string): string | undefined =>
+    reuse !== undefined && Object.hasOwn(reuse.pageIds, oldPageId)
+      ? reuse.pageIds[oldPageId]
+      : undefined;
   const pageIdPairs: { readonly oldPageId: string; readonly newPageId: string }[] = [];
 
   // Record newest op keys BEFORE reading source content so any concurrent sibling-tab write
@@ -711,7 +817,7 @@ async function copyNotebookWithNewIdsInternal(
       if (sourcePagesMap.get(p.id) instanceof Y.Map) {
         pageIdPairs.push({
           oldPageId: p.id,
-          newPageId: model.ids.newId(),
+          newPageId: reusedPageId(p.id) ?? model.ids.newId(),
         });
       }
     }
@@ -722,6 +828,16 @@ async function copyNotebookWithNewIdsInternal(
           ? pageIdPairs.map((p) => pageDocId(p.oldPageId))
           : [sourceNbDocId, ...pageIdPairs.map((p) => pageDocId(p.oldPageId))];
       coveredMaxOpByDoc = await snapshotNewestOpKeys(store, inferredIds);
+    }
+
+    if (options.recoveredFrom !== undefined) {
+      // Before any doc is written: a crash from here on re-runs into the same ids (ruling 2).
+      await writeRecoveryIntent(store, options.recoveredFrom, {
+        copyNotebookId: newNotebookId,
+        pageIds: Object.fromEntries(pageIdPairs.map((p) => [p.oldPageId, p.newPageId])),
+        maxOpByDoc: Object.fromEntries(coveredMaxOpByDoc),
+        ...(forDeletedAt !== undefined ? { forDeletedAt } : {}),
+      });
     }
 
     // Step 1: write all copied `pg:<newPageId>` docs FIRST.
@@ -1085,6 +1201,9 @@ async function prunePurgedDocWatermarks(
  * - Checks key-only `nb:<id>` stored data first so already-purged tombstones do 0 decodes and 0 op scans.
  * - Builds the orphan page index at most once per sweep, decoding each stored `nb:` doc at most once and only unlisted `pg:` docs.
  * - Guards against sibling-tab write races via `byDoc` op-key watermarks and `meta['purge.recoveries']`.
+ * - The recovery dedupe is device-local (B11-fix ruling 2): only this device's `purge.recoveries`
+ *   record can make its copy unnecessary, and a pre-copy intent (`purge.recoveryIntents`) makes a
+ *   re-run after a crash finish the same copy instead of making a second one.
  */
 export async function reconcilePurges(
   deps: PurgeDeps,
@@ -1117,22 +1236,38 @@ export async function reconcilePurges(
     }
   }
 
-  const findExistingRecovery = async (oldKey: string): Promise<boolean> => {
-    return withReadOnlyDoc(
-      store,
-      docStore,
-      'lib',
-      (libDoc) => libraryOf(libDoc, model).findRecoveredFrom(oldKey) !== null,
-    );
-  };
-
   const sweepIndex = createSweepIndex();
   // Ruling 16: before this sweep's own purges, which write fresh watermarks.
   await prunePurgedDocWatermarks(deps, allNotebooks, sweepIndex);
   let cachedRecoveryMap: PurgeRecoveryMetaMap | null = null;
   const getRecoveryMeta = async (key: string): Promise<PurgeRecoveryMetaEntry | undefined> => {
     cachedRecoveryMap ??= await readPurgeRecoveryMap(store);
-    return cachedRecoveryMap[key];
+    return Object.hasOwn(cachedRecoveryMap, key) ? cachedRecoveryMap[key] : undefined;
+  };
+
+  /**
+   * Finishes a copy a crash interrupted (B11-fix ruling 2): when the intent's `lib` entry exists the
+   * copy is complete, so only its recovery record is written; otherwise the intent is returned and
+   * the next copy reuses its ids.
+   */
+  const settleRecoveryIntent = async (key: string): Promise<PurgeRecoveryIntent | undefined> => {
+    const intent = await readRecoveryIntent(store, key);
+    if (intent === undefined) {
+      return undefined;
+    }
+    const copied = await withReadOnlyDoc(
+      store,
+      docStore,
+      'lib',
+      (libDoc) => libDoc.getMap<unknown>('notebooks').get(intent.copyNotebookId) instanceof Y.Map,
+    );
+    if (!copied) {
+      return intent;
+    }
+    await writePurgeRecoveryEntry(store, key, intent);
+    cachedRecoveryMap = null;
+    recovered.push(intent.copyNotebookId);
+    return undefined;
   };
 
   for (const nbEntry of allNotebooks) {
@@ -1171,13 +1306,16 @@ export async function reconcilePurges(
         docIds,
         deletedAt,
       );
-      const existingInLib = changedHere ? await findExistingRecovery(nbEntry.id) : false;
-      const prevRecoveryMeta = existingInLib ? await getRecoveryMeta(nbEntry.id) : undefined;
+      const pendingIntent = await settleRecoveryIntent(nbEntry.id);
+      // Ruling 2: only this device's own recovery record can make its copy unnecessary. A copy
+      // another device made (its `recoveredFrom` in the synced `lib`) never holds this device's
+      // later changes, so it never suppresses this device's copy; two copies beat a loss.
+      const prevRecoveryMeta = changedHere ? await getRecoveryMeta(nbEntry.id) : undefined;
 
       const needsCopy =
-        changedHere &&
-        (!existingInLib ||
-          (prevRecoveryMeta !== undefined &&
+        resumesPurge(pendingIntent, deletedAt) ||
+        (changedHere &&
+          (prevRecoveryMeta === undefined ||
             hasNewerOpsThanRecovery(preWatermarks, prevRecoveryMeta)));
 
       let expectedWatermarks: ReadonlyMap<string, number> = preWatermarks;
@@ -1191,6 +1329,7 @@ export async function reconcilePurges(
             origin: SYSTEM_ORIGIN,
           },
           docIds,
+          { reuse: pendingIntent, forDeletedAt: deletedAt },
         );
         cachedRecoveryMap = null;
         recovered.push(copied.result.notebookId);
@@ -1275,18 +1414,16 @@ export async function reconcilePurges(
         pageDeletedAt,
       );
 
-      const existingPageRecovery = changedHere
-        ? (await findExistingRecovery(pageRecoveryKey)) ||
-          (await findExistingRecovery(pageEntry.id))
-        : false;
-      const prevPageMeta = existingPageRecovery
+      const pendingPageIntent = await settleRecoveryIntent(pageRecoveryKey);
+      // Ruling 2, as for notebooks: this device's own record only (older records used the bare id).
+      const prevPageMeta = changedHere
         ? ((await getRecoveryMeta(pageRecoveryKey)) ?? (await getRecoveryMeta(pageEntry.id)))
         : undefined;
 
       const needsPageCopy =
-        changedHere &&
-        (!existingPageRecovery ||
-          (prevPageMeta !== undefined && hasNewerOpsThanRecovery(prePageWatermarks, prevPageMeta)));
+        resumesPurge(pendingPageIntent, pageDeletedAt) ||
+        (changedHere &&
+          (prevPageMeta === undefined || hasNewerOpsThanRecovery(prePageWatermarks, prevPageMeta)));
 
       let expectedPageWatermarks: ReadonlyMap<string, number> = prePageWatermarks;
       if (needsPageCopy) {
@@ -1300,6 +1437,7 @@ export async function reconcilePurges(
             origin: SYSTEM_ORIGIN,
           },
           [pgDocId],
+          { reuse: pendingPageIntent, forDeletedAt: pageDeletedAt },
         );
         cachedRecoveryMap = null;
         recovered.push(copied.result.notebookId);

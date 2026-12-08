@@ -894,6 +894,10 @@ export const en = {
   // region B11
   // endregion B11
   // region B11w
+  // The sync strings only lazy chunks render are in src/app/sync/strings.ts, registered with registerStrings()
+  // (B11w-fix ruling 1). This one stays because U1's showToast takes a typed StringKey.
+  // src: B11w (offline sign-in guard; wording for V1 to confirm, see docs/notes/B11w.md)
+  'sync.signInOffline': "You're offline. Sign in to Google Drive once you're connected.",
   // endregion B11w
   // region B11v
   // endregion B11v

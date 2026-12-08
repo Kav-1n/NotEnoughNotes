@@ -28,7 +28,7 @@ const EXPECTED_B2W_KEYS: readonly DeviceSettingKey[] = [
   'penSeen',
 ];
 
-const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B3', 'B3s', 'B4', 'B9', 'B12', 'B14']);
+const FILLED_OWNER_BLOCKS = new Set(['B1b', 'B3', 'B3s', 'B4', 'B8', 'B9', 'B12', 'B14']);
 
 const EXPECTED_OWNER_BLOCKS = [
   { id: 'B1b', mentions: ['editor.lastView'] },
@@ -36,7 +36,7 @@ const EXPECTED_OWNER_BLOCKS = [
   { id: 'B3s', mentions: ['selection.lassoFilters'] },
   { id: 'B4', mentions: ['pages.navigatorTab', 'pages.customTemplates'] },
   { id: 'B5', mentions: ['none yet'] },
-  { id: 'B8', mentions: ['B8'] },
+  { id: 'B8', mentions: ['audio.playbackRate'] },
   {
     id: 'B9',
     mentions: [
@@ -66,6 +66,7 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'selection.lassoFilters',
       'pages.navigatorTab',
       'pages.customTemplates',
+      'audio.playbackRate',
       'library.view',
       'library.sort',
       'library.sidebarCollapsed',

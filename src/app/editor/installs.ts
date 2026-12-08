@@ -1,6 +1,7 @@
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
 import { showToast } from '@/app/status';
+import { createLateRequestBlob } from '@/app/sync/lateRequestBlob'; // B11w
 import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';
 import {
@@ -18,10 +19,12 @@ import {
   createShapeTool,
   createToolsExtension,
 } from '@/engine/tools';
+import { install as installAudio } from '@/features/audio';
 import { install as installImages } from '@/features/images';
 import { installTemplatesEditor } from '@/features/templates'; // B4
 import { install as installText } from '@/features/text';
 import { t } from '@/ui/strings'; // B12
+import { AudioOverlayFill, FocusPuckBadgeFill, ResumeBannerFill } from './audio/fills';
 import { registerHudAction } from './hud/hudAction'; // B12
 import { HudOverlay } from './hud/HudOverlay'; // B12
 import { registerTextHandleOwners } from './hud/textHandleOwner'; // B12
@@ -135,6 +138,7 @@ export function installEditor(services: AppServices): () => void {
   // region B3x
   // endregion B3x
   // region B6
+  const requestSyncBlob = createLateRequestBlob(() => services.sync);
   cleanups.push(
     installImages({
       items: services.items,
@@ -154,7 +158,10 @@ export function installEditor(services: AppServices): () => void {
           icon: 'triangle-exclamation-point',
         });
       },
-      // requestBlob: createLateRequestBlob(() => services.sync) — wired by whichever of B6 and B11w merges second.
+      // B11w Deliverable 4: the cache asks once per missing hash, for an image item it is rendering.
+      requestBlob: async (sha256) => {
+        await requestSyncBlob(sha256, 'visible');
+      },
     }),
     registerSlotFill('editor.overlay', { id: 'b6.imagesOverlay', Component: ImagesOverlayFill }),
   );
@@ -162,6 +169,25 @@ export function installEditor(services: AppServices): () => void {
   // region B7
   // endregion B7
   // region B8
+  cleanups.push(
+    installAudio({
+      extensions: services.extensions,
+      audio: services.audio,
+    }),
+    registerSlotFill('editor.overlay', {
+      id: 'b8.audioOverlay',
+      order: 30,
+      Component: AudioOverlayFill,
+    }),
+    registerSlotFill('editor.banner', {
+      id: 'b8.resumeBanner',
+      Component: ResumeBannerFill,
+    }),
+    registerSlotFill('editor.puckAccessory', {
+      id: 'b8.puckBadge',
+      Component: FocusPuckBadgeFill,
+    }),
+  );
   // endregion B8
   // region B10
   // endregion B10
