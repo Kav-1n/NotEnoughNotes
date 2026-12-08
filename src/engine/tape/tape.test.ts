@@ -10,6 +10,7 @@ import {
   decodeStroke,
   INK_ALGORITHM_VERSION,
   isTapeRevealed,
+  maxFootprintRadius,
   OUTLINE_FILL_RULE,
   outlineStroke,
   PEN_PALETTE,
@@ -1394,6 +1395,34 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
       h.dispose();
     }
 
+    // Ruling 3 (m3, kills M-R3b): thick candidate (width 20 -> footprint radius 10) under strip
+    // edge (y=111, strip bottom y=112), precise eraser (size 12 -> radius 6) passing at y=121
+    // (9 pt from strip edge: > radius 6, <= radius + candRadius 16, and <= 16 from spine y=111)
+    {
+      const h = await createRealEraserHarness({ mode: 'precise', size: 12 });
+      const thickInk = makeStroke(
+        TOOL.ballpoint,
+        '#191820FF',
+        20,
+        horizontalLine(111, 100, 240, 24),
+        {
+          ms: 1000,
+          counter: 0,
+        },
+      );
+      h.page.setStroke('ink-thick', encodeStroke(thickInk), 'local');
+      h.page.setStroke('tape-t', encodeStroke(tapeT), 'local');
+      h.syncIndex();
+      h.gesture([
+        [
+          { x: 160, y: 121 },
+          { x: 200, y: 121 },
+        ],
+      ]);
+      expect(h.page.stroke('ink-thick')).not.toBeNull();
+      h.dispose();
+    }
+
     // Remote covered strip appearing mid-gesture joins when candidates include it
     {
       const strokes = new Map<string, StrokeData>([['ink-x', inkX]]);
@@ -1411,7 +1440,7 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
     }
   });
 
-  it('[fast-check] ruling 1 multi-batch session property over random strips, ink, highlighters, and batch splits', async () => {
+  it('[fast-check] ruling 1 & m3 multi-batch session property over random strip position, angle, width, ink, highlighters, and batch splits', async () => {
     const strokeSpecArb = fc.record({
       kind: fc.constantFrom<'pen' | 'highlighter' | 'coveredTape' | 'revealedTape'>(
         'pen',
@@ -1419,32 +1448,45 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
         'coveredTape',
         'revealedTape',
       ),
-      y: fc.constantFrom(100, 110, 180),
+      y: fc.constantFrom(100, 112, 180),
+      stripX0: fc.integer({ min: 110, max: 160 }),
+      stripY: fc.integer({ min: 92, max: 124 }),
+      stripDy: fc.integer({ min: -24, max: 24 }),
+      stripWidth: fc.integer({ min: 12, max: 36 }),
       ms: fc.integer({ min: 1000, max: 1004 }),
       counter: fc.integer({ min: 0, max: 3 }),
     });
+
+    function linePts(x0: number, y0: number, x1: number, y1: number, steps = 20): Point[] {
+      const pts: Point[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const f = i / steps;
+        pts.push({ x: x0 + (x1 - x0) * f, y: y0 + (y1 - y0) * f });
+      }
+      return pts;
+    }
 
     await fc.assert(
       fc.asyncProperty(
         fc.array(strokeSpecArb, { minLength: 2, maxLength: 6 }),
         fc.constantFrom<'stroke' | 'precise'>('stroke', 'precise'),
+        fc.constantFrom(80, 140),
         fc.constantFrom(100, 116, 180),
         fc.integer({ min: 1, max: 3 }),
-        async (specs, mode, eraseY, batchCount) => {
+        async (specs, mode, eraseX0, eraseY, batchCount) => {
           const hWithTape = await createRealEraserHarness({ mode, size: 12 });
           const hNoTape = await createRealEraserHarness({ mode, size: 12 });
 
           const items = specs.map((spec, i) => {
             const id = `k${String(i)}`;
             const createdAt = { ms: spec.ms, counter: spec.counter };
-            const y = spec.kind === 'coveredTape' || spec.kind === 'revealedTape' ? 100 : spec.y;
             let stroke: StrokeData;
             if (spec.kind === 'pen') {
               stroke = makeStroke(
                 TOOL.ballpoint,
                 '#191820FF',
                 2,
-                horizontalLine(y, 80, 220, 20),
+                horizontalLine(spec.y, 60, 240, 24),
                 createdAt,
               );
             } else if (spec.kind === 'highlighter') {
@@ -1452,24 +1494,35 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
                 TOOL.highlighter,
                 '#FACC1566',
                 16,
-                horizontalLine(y, 80, 220, 20),
+                horizontalLine(spec.y, 60, 240, 24),
                 createdAt,
               );
             } else if (spec.kind === 'coveredTape') {
               stroke = makeStroke(
                 TOOL.tape,
                 '#7151B8FF',
-                24,
-                horizontalLine(100, 80, 220, 20),
+                spec.stripWidth,
+                linePts(spec.stripX0, spec.stripY, spec.stripX0 + 100, spec.stripY + spec.stripDy),
                 createdAt,
               );
             } else {
               stroke = withTapeRevealed(
-                makeStroke(TOOL.tape, '#7151B8FF', 24, horizontalLine(100, 80, 220, 20), createdAt),
+                makeStroke(
+                  TOOL.tape,
+                  '#7151B8FF',
+                  spec.stripWidth,
+                  linePts(
+                    spec.stripX0,
+                    spec.stripY,
+                    spec.stripX0 + 100,
+                    spec.stripY + spec.stripDy,
+                  ),
+                  createdAt,
+                ),
                 true,
               );
             }
-            return { id, stroke, kind: spec.kind, y };
+            return { id, stroke, kind: spec.kind };
           });
 
           // Insert in reverse order so map order != createdAt order
@@ -1485,25 +1538,32 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
 
           const batches: Point[][] = [];
           for (let b = 0; b < batchCount; b++) {
-            const x = 120 + b * 20;
+            const x = eraseX0 + b * 20;
             batches.push([{ x, y: eraseY }]);
           }
           hWithTape.gesture(batches);
           hNoTape.gesture(batches);
 
-          const coveredStrips = items.filter((it) => it.kind === 'coveredTape');
-          const coveredOutlines = coveredStrips.map((s) => outlineStroke(s.stroke));
+          const coveredStrips = items
+            .filter((it) => it.kind === 'coveredTape')
+            .map((s) => ({ ...s, outline: outlineStroke(s.stroke) }));
 
           for (const item of items) {
             if (item.kind === 'coveredTape' || item.kind === 'revealedTape') continue;
-            const meetsCovered = item.y === 100 || item.y === 110;
-            const underCovered =
-              meetsCovered &&
-              coveredStrips.some(
-                (strip) =>
-                  item.kind === 'highlighter' ||
-                  compareStrokeOrder(item.id, item.stroke, strip.id, strip.stroke) < 0,
-              );
+            const candPts: Point[] = [];
+            for (let i = 0; i < item.stroke.samples.x.length; i++) {
+              candPts.push({
+                x: item.stroke.samples.x[i] ?? 0,
+                y: item.stroke.samples.y[i] ?? 0,
+              });
+            }
+            const candRadius = maxFootprintRadius(item.stroke);
+            const underCovered = coveredStrips.some(
+              (strip) =>
+                (item.kind === 'highlighter' ||
+                  compareStrokeOrder(item.id, item.stroke, strip.id, strip.stroke) < 0) &&
+                strokeTouches(strip.outline, candPts, candRadius),
+            );
 
             if (underCovered) {
               if (mode === 'stroke') {
@@ -1514,10 +1574,13 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
                   .strokeIds()
                   .map((sid) => hWithTape.index.get(sid)?.data)
                   .filter((s): s is StrokeData => s?.tool === item.stroke.tool);
-                const { x, y } = item.stroke.samples;
-                for (let i = 0; i < x.length; i++) {
-                  const pt = { x: x[i] ?? 0, y: y[i] ?? 0 };
-                  const insideStrip = coveredOutlines.some((o) => strokeTouches(o, [pt], 0));
+                for (const pt of candPts) {
+                  const insideStrip = coveredStrips.some(
+                    (strip) =>
+                      (item.kind === 'highlighter' ||
+                        compareStrokeOrder(item.id, item.stroke, strip.id, strip.stroke) < 0) &&
+                      strokeTouches(strip.outline, [pt], 0),
+                  );
                   if (!insideStrip) continue;
                   const kept = surviving.some((s) => {
                     for (let j = 0; j < s.samples.x.length; j++) {
@@ -1545,7 +1608,7 @@ describe('[INK-7] Eraser shield regression probes (rulings 1, 2, 3)', () => {
           hNoTape.dispose();
         },
       ),
-      { numRuns: 30, seed: 0xb303 },
+      { numRuns: 40, seed: 0xb303 },
     );
   });
 });
