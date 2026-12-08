@@ -113,7 +113,7 @@ function parseSvgTree(markup: string): ParsedNode {
   const doc = parser.parseFromString(markup.trim(), 'image/svg+xml');
   const parseError = doc.querySelector('parsererror');
   if (parseError) {
-    throw new Error(`Invalid SVG XML: ${parseError.textContent ?? 'parsererror'}`);
+    throw new Error(`Invalid SVG XML: ${parseError.textContent || 'parsererror'}`);
   }
   const root = doc.documentElement;
   if (root.tagName !== 'svg') {

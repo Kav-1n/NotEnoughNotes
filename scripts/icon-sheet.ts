@@ -331,7 +331,8 @@ function parseCliArgs(): CliArgs {
       ).trim();
     } catch (err) {
       throw new Error(
-        `Could not determine merge base with Kav1n/feat-notenoughnotes-ipad-app. Pass --base <commit> explicitly. (${String(err)})`,
+        `Could not determine merge base with Kav1n/feat-notenoughnotes-ipad-app. Pass --base <commit> explicitly.`,
+        { cause: err },
       );
     }
     if (!baseCommit) {
@@ -609,7 +610,7 @@ function renderAltCard(caption: string, icon: IconSource): string {
 
 function renderAlternativesSection(): string {
   const groups = ALTERNATIVES.map((group) => {
-    let body = '';
+    let body: string;
 
     if (group.kind === 'focus-pair' && group.focusPairs) {
       const pairCards = group.focusPairs
@@ -1090,13 +1091,14 @@ async function generateSheets(): Promise<void> {
     });
     const measurePage = await measureCtx.newPage();
     await measurePage.setContent(html, { waitUntil: 'load' });
-    const targetHeights = await measurePage.evaluate(() => {
-      const heights: Record<string, number> = {};
-      for (const el of document.querySelectorAll<HTMLElement>('[id^="panel-"]')) {
-        heights[el.id] = Math.ceil(el.getBoundingClientRect().height);
+    const targetHeights: Record<string, number> = {};
+    for (const theme of THEMES) {
+      const box = await measurePage.locator(`#panel-${theme.id}`).boundingBox();
+      if (!box) {
+        throw new Error(`Panel #panel-${theme.id} has no bounding box.`);
       }
-      return heights;
-    });
+      targetHeights[theme.id] = Math.ceil(box.height);
+    }
     await measureCtx.close();
 
     for (const scale of [1, 2] as const) {
@@ -1107,18 +1109,14 @@ async function generateSheets(): Promise<void> {
       const page = await context.newPage();
       await page.setContent(html, { waitUntil: 'load' });
 
-      // Lock exact integer panel heights so 2x is strictly 2 * 1x
-      await page.evaluate((heights) => {
-        for (const [id, h] of Object.entries(heights)) {
-          const el = document.getElementById(id);
-          if (el) {
-            el.style.height = `${String(h)}px`;
-          }
-        }
-      }, targetHeights);
-
       for (const theme of THEMES) {
         const panel = page.locator(`#panel-${theme.id}`);
+        const h = targetHeights[theme.id];
+        if (h !== undefined) {
+          await panel.evaluate((el, px) => {
+            (el as unknown as { style: { height: string } }).style.height = `${String(px)}px`;
+          }, h);
+        }
         const outName = `${sheetId}-${theme.id}-${String(scale)}x.png`;
         const outPath = path.join(outDir, outName);
         const pngBuffer = await panel.screenshot();
