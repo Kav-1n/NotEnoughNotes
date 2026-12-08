@@ -814,6 +814,7 @@ describe('Popover side (B3s-fix2 ruling 2)', () => {
                 id: 'plain',
                 label: 'Shapes',
                 icon: 'shapes',
+                shortcut: 'S',
                 onSelect,
               },
             ],
@@ -832,5 +833,11 @@ describe('Popover side (B3s-fix2 ruling 2)', () => {
     const plainItem = screen.getByRole('menuitem', { name: 'Shapes' });
     expect(plainItem.getAttribute('aria-label')).toBeNull();
     expect(plainItem.querySelector('[style*="background-color"]')).toBeNull();
+    // Nit 9: shortcut-only row renders bare shortcut span directly under the button (no .menuItemTrail wrapper)
+    expect(plainItem.children).toHaveLength(2);
+    expect(plainItem.lastElementChild?.textContent).toBe('S');
+    // Ruling 4: plain rows without detail do not receive truncation class even in inline fillWidth menus
+    const plainLabel = plainItem.querySelector('span > span');
+    expect(plainLabel?.className ?? '').not.toContain('menuItemLabelTruncate');
   });
 });

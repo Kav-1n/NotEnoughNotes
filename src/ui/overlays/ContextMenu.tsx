@@ -181,7 +181,14 @@ export function ContextMenu({
                       onClose();
                     }}
                   >
-                    <span className={styles.menuItemLead}>
+                    <span
+                      className={[
+                        styles.menuItemLead,
+                        item.detail !== undefined ? styles.menuItemLeadWithDetail : undefined,
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
                       {item.icon ? (
                         item.swatch ? (
                           <span className={styles.menuItemIconWrap} aria-hidden="true">
@@ -197,30 +204,30 @@ export function ContextMenu({
                       ) : null}
                       <span
                         className={
-                          item.detail !== undefined || (inline && fillWidth)
-                            ? styles.menuItemLabelTruncate
-                            : undefined
+                          item.detail !== undefined ? styles.menuItemLabelTruncate : undefined
                         }
                       >
                         {item.label}
                       </span>
                     </span>
-                    {item.detail || item.shortcut ? (
+                    {item.detail ? (
                       <span className={styles.menuItemTrail}>
-                        {item.detail ? (
-                          <span
-                            className={styles.menuItemDetail}
-                            data-detail={item.detail}
-                            aria-hidden={item.ariaLabel !== undefined ? 'true' : undefined}
-                          >
-                            {item.ariaLabel === undefined ? item.detail : null}
-                          </span>
-                        ) : null}
+                        <span
+                          className={styles.menuItemDetail}
+                          data-detail={item.detail}
+                          aria-hidden={item.ariaLabel !== undefined ? 'true' : undefined}
+                        >
+                          {item.ariaLabel === undefined ? item.detail : null}
+                        </span>
                         {item.shortcut ? (
                           <span className={styles.menuShortcut} aria-hidden="true">
                             {item.shortcut}
                           </span>
                         ) : null}
+                      </span>
+                    ) : item.shortcut ? (
+                      <span className={styles.menuShortcut} aria-hidden="true">
+                        {item.shortcut}
                       </span>
                     ) : null}
                   </button>

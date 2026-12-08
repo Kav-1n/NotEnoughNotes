@@ -7,7 +7,13 @@ import { HIGHLIGHTER_PALETTE, OKABE_ITO_PALETTE, PEN_PALETTE, TOOL, type ToolCod
 import { TOOL_CODE_TO_ID, type StoredPreset, type ToolbarDock } from '@/engine/tools/prefs';
 import type { IconName } from '@/ui/icons';
 import { t } from '@/ui/strings';
-import { matchHorizontalRow, matchVerticalRow, type ToolbarSlotId } from '@/ui/toolbar';
+import {
+  matchHorizontalRow,
+  matchVerticalRow,
+  usesVerticalDock,
+  type ToolbarSlotId,
+} from '@/ui/toolbar';
+import { toolsUiStore } from './store';
 
 export const MAX_BAR_PRESETS = 4;
 
@@ -134,7 +140,8 @@ export function buildPresetShortLabel(
 
 /** Number of preset slots (`0..4`) rendered in the toolbar for the current viewport and dock. */
 export function barPresetCapacity(width: number, height: number, dock: ToolbarDock): number {
-  const isVertical = (dock === 'left' || dock === 'right') && width >= 744;
+  if (toolsUiStore.getSnapshot().focusMode) return 0;
+  const isVertical = usesVerticalDock(dock, width);
   const tokens = isVertical ? matchVerticalRow(height).items : matchHorizontalRow(width).center;
   let count = 0;
   for (const tok of tokens) {

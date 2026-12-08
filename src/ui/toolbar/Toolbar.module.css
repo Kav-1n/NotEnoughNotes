@@ -602,6 +602,10 @@
     border: 2px solid var(--glass-hc-border);
   }
 
+  .presetSlot:not(.presetSlotSelected, .presetSlotHighlight) .presetFace {
+    border-color: var(--glass-hc-border);
+  }
+
   .presetSlotSelected .presetFace {
     border: 3px solid var(--border-accent);
     padding: var(--space-0-5);

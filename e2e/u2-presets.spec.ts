@@ -250,9 +250,76 @@ test('[TOOL-2] at 375 pt compact width, one-line More rows, visible toast confir
   await page.getByRole('button', { name: 'More options', exact: true }).click();
   await moreAdd.scrollIntoViewIfNeeded();
   await expect(moreAdd).toBeVisible();
+  // Nit 8: verify the scrolled add row's bounding box lies inside its scroller's bounding box
+  const addBoxInScroller = await moreAdd.boundingBox();
+  const scrollerBox = await page.getByRole('menu', { name: 'More options' }).boundingBox();
+  expect(addBoxInScroller).not.toBeNull();
+  expect(scrollerBox).not.toBeNull();
+  if (addBoxInScroller && scrollerBox) {
+    expect(addBoxInScroller.y).toBeGreaterThanOrEqual(scrollerBox.y - 1);
+    expect(addBoxInScroller.y + addBoxInScroller.height).toBeLessThanOrEqual(
+      scrollerBox.y + scrollerBox.height + 1,
+    );
+  }
+
+  // Ruling 4: At 375 pt, 3 presets, 200% root font size -> every preset label has width > 0,
+  // no non-preset row truncates (scrollWidth <= clientWidth), and every row is >= 44 pt tall.
+  await page.evaluate(() => {
+    (
+      globalThis as unknown as {
+        document: { documentElement: { style: { fontSize: string } } };
+      }
+    ).document.documentElement.style.fontSize = '200%';
+  });
+  await settleTransitions(page);
+  const largeTextMetrics = await page.evaluate(() => {
+    interface DomEl {
+      readonly scrollWidth: number;
+      readonly clientWidth: number;
+      getBoundingClientRect(): { width: number; height: number };
+      querySelector(s: string): DomEl | null;
+    }
+    const g = globalThis as unknown as {
+      document: {
+        querySelectorAll(s: string): ArrayLike<DomEl>;
+      };
+    };
+    const items = Array.from(g.document.querySelectorAll('[role="menu"] [role="menuitem"]'));
+    return items.map((el) => {
+      const hasDetail = el.querySelector('[data-detail]') !== null;
+      const lead = el.querySelector('span');
+      const labelSpan = lead?.querySelector('span:last-child') ?? null;
+      return {
+        hasDetail,
+        rowHeight: el.getBoundingClientRect().height,
+        labelWidth: labelSpan ? labelSpan.getBoundingClientRect().width : 0,
+        labelScrollWidth: labelSpan ? labelSpan.scrollWidth : 0,
+        labelClientWidth: labelSpan ? labelSpan.clientWidth : 0,
+      };
+    });
+  });
+  expect(largeTextMetrics.length).toBeGreaterThan(3);
+  for (const row of largeTextMetrics) {
+    expect(row.rowHeight).toBeGreaterThanOrEqual(44);
+    if (row.hasDetail) {
+      expect(row.labelWidth).toBeGreaterThan(0);
+    } else {
+      expect(row.labelScrollWidth).toBeLessThanOrEqual(row.labelClientWidth + 1);
+    }
+  }
+  await page.evaluate(() => {
+    (
+      globalThis as unknown as {
+        document: { documentElement: { style: { fontSize: string } } };
+      }
+    ).document.documentElement.style.fontSize = '';
+  });
+  await settleTransitions(page);
+
   const moreP2 = page.getByRole('menuitem', {
     name: 'Preset 2: Fountain, Lavender, 2.5 points',
   });
+  await moreP2.scrollIntoViewIfNeeded();
   await moreP2.click();
   await expect
     .poll(() =>
@@ -264,7 +331,8 @@ test('[TOOL-2] at 375 pt compact width, one-line More rows, visible toast confir
     )
     .toBe('fountain');
 
-  // Rename and remove at 375 pt via Pen options -> Manage presets
+  // TODO(B13): rename through Settings once B13 registers the #/settings routes
+  // (real ToolbarPresetsSection -> MoreMenu rename is covered by component test in presets.test.tsx)
   await page.evaluate(() => {
     const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
     nen?.services?.services.prefs.accessor.setPreset('c-p2', {
@@ -467,6 +535,67 @@ test('[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring 
       }),
     )
     .toBe('rgb(188, 165, 242)');
+
+  // Ruling 1 (fix2): Media-path high contrast (dark + contrast: more) with NO data-theme or data-contrast attributes
+  await page.evaluate(() => {
+    const docEl = (
+      globalThis as unknown as {
+        document: { documentElement: { removeAttribute(k: string): void } };
+      }
+    ).document.documentElement;
+    docEl.removeAttribute('data-theme');
+    docEl.removeAttribute('data-contrast');
+  });
+  await page.emulateMedia({ colorScheme: 'dark', contrast: 'more' });
+  await settleTransitions(page);
+  const mediaDarkHcBorders = await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      document: { querySelector(s: string): unknown };
+      getComputedStyle(el: unknown): { borderTopColor: string };
+    };
+    const face = g.document.querySelector('[data-item-id="preset2"] [data-preset-face="true"]');
+    const well = g.document.querySelector('[data-preset-kind="add"] > span');
+    return {
+      face: g.getComputedStyle(face).borderTopColor,
+      well: g.getComputedStyle(well).borderTopColor,
+    };
+  });
+  expect(mediaDarkHcBorders.face).toBe('rgb(245, 243, 250)');
+  expect(mediaDarkHcBorders.well).toBe('rgb(245, 243, 250)');
+  await page.emulateMedia({ colorScheme: 'dark', contrast: 'no-preference' });
+  await setColorScheme(page, 'dark');
+
+  // Ruling 2 (fix2): Focus Mode hides the toolbar -> saving from radial shows a visible ToastPill
+  await page.evaluate(async () => {
+    const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
+    await nen?.services?.services.actions.invoke('view.focusToggle', {
+      screen: 'editor',
+      source: 'toolbar',
+    });
+  });
+  await expect(page.locator('[role="toolbar"]')).toHaveCount(0);
+  await page.evaluate(async () => {
+    const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
+    await nen?.services?.services.actions.invoke('tool.select:fineliner', {
+      screen: 'editor',
+      source: 'radial',
+    });
+    await nen?.services?.services.actions.invoke('preset.saveCurrent', {
+      screen: 'editor',
+      source: 'radial',
+    });
+  });
+  const focusToast = page.getByTestId('nen-toast-pill');
+  await expect(focusToast).toBeVisible();
+  await expect(focusToast).toContainText('Saved as preset 3');
+  await page.evaluate(async () => {
+    const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
+    await nen?.services?.services.actions.invoke('view.focusToggle', {
+      screen: 'editor',
+      source: 'toolbar',
+    });
+  });
+  await expect(page.locator('[data-item-id="preset2"]')).toBeVisible();
 
   // Ruling 5(b): Dark theme with data-contrast="more" -> unselected ring and add well get #f5f3fa, not #4b4561
   await page.evaluate(() => {

@@ -256,6 +256,10 @@
   flex: 1 1 auto;
 }
 
+.menuItemLeadWithDetail {
+  min-width: calc(var(--space-6) + 6ch);
+}
+
 .menuItemIconWrap {
   display: inline-flex;
   flex-direction: column;
@@ -276,14 +280,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
+  min-width: 6ch;
 }
 
 .menuItemTrail {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .menuItemDetail {
@@ -293,6 +298,9 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .menuItemDetail:empty::after {

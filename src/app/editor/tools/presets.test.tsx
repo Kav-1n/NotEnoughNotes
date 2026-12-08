@@ -2,6 +2,7 @@
  * Unit tests for U2 preset slot model, accessible label builder, duplicate detection,
  * `preset.saveCurrent` action, and ToolbarCapsule filled/add slot rendering.
  */
+import { useEffect, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '@/ui/strings/registerEditor';
@@ -14,8 +15,9 @@ import { getActiveToast, resetToasts } from '@/app/status';
 import { createTestServices } from '@/test/services';
 import { LiveRegion } from '@/ui/a11y';
 import { OverlayHost } from '@/ui/overlays';
-import { ToolbarCapsule, overflowFor } from '@/ui/toolbar';
+import { MoreMenu, ToolbarCapsule, overflowFor } from '@/ui/toolbar';
 import { toolbarItems } from '../toolbarItems';
+import { ToolbarPresetsSection } from './settings';
 import {
   PRESET_SLOTS,
   barPresetCapacity,
@@ -452,6 +454,30 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
       expect(getActiveToast()?.message).toBe('Already saved as preset 1');
       resetToasts();
 
+      // Ruling 2 (fix2): Focus Mode sets barPresetCapacity to 0 and shows a toast for radial saves even at 1366 pt
+      Object.defineProperty(window, 'innerWidth', { value: 1366, configurable: true });
+      fireEvent(window, new Event('resize'));
+      expect(barPresetCapacity(1366, 820, 'top')).toBe(4);
+      act(() => {
+        toolsUiStore.toggleFocus();
+      });
+      expect(barPresetCapacity(1366, 820, 'top')).toBe(0);
+      installed.settings.setPenType('fountain');
+      await act(async () => {
+        await handle.services.actions.invoke('preset.saveCurrent', {
+          screen: 'editor',
+          source: 'radial',
+        });
+      });
+      expect(getActiveToast()?.message).toBe('Saved as preset 2');
+      resetToasts();
+      act(() => {
+        toolsUiStore.toggleFocus();
+      });
+      expect(barPresetCapacity(1366, 820, 'top')).toBe(4);
+      // Restore ballpoint as active so Preset 1 remains active for ToolbarCapsule assertion below
+      installed.settings.setPenType('ballpoint');
+
       // Render ToolbarCapsule with the saved preset + add slot
       const { items } = toolbarItems(handle.services.actions, {
         mounted: true,
@@ -477,6 +503,161 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
       // Read-only disables preset.saveCurrent
       readOnly = true;
       expect(saveAction?.enabled({ screen: 'editor', source: 'toolbar' })).toBe(false);
+    } finally {
+      installed.destroy();
+      await handle.dispose();
+    }
+  });
+
+  it('renaming a preset in real ToolbarPresetsSection updates the real MoreMenu row label and accessible name (Ruling 3)', async () => {
+    const handle = await createTestServices();
+    let activeId: ToolId = 'ballpoint';
+    const settingsListeners = new Set<() => void>();
+    const installed = installTools({
+      tools: {
+        register: () => () => undefined,
+        get: () => undefined,
+        ids: () => [],
+        subscribe: () => () => undefined,
+        activeId: () => activeId,
+        select: (id) => {
+          activeId = id;
+          return true;
+        },
+      },
+      actions: handle.services.actions,
+      status: { readOnly: () => false },
+      emit: (topic) => {
+        if (topic === 'toolSettings') {
+          for (const fn of settingsListeners) fn();
+        }
+      },
+      history: {} as never,
+      hit: {} as never,
+      overlay: {} as never,
+      wet: {} as never,
+      camera: {} as never,
+      pages: {
+        currentId: () => null,
+        page: () => null,
+        pageAt: () => null,
+        edit: () => null,
+      } as never,
+      prefs: handle.services.prefs.accessor,
+      device: {
+        oneFingerMode: 'scroll',
+        palm: {},
+        hoverPreview: true,
+        handedness: 'right',
+        penSeen: false,
+        markPenSeen: () => undefined,
+        subscribe: () => () => undefined,
+        edgeProtection: 'bottom',
+      },
+      ids: handle.services.ids,
+      hlc: handle.services.hlc,
+      clock: handle.services.clock,
+      strings: {
+        pageUnavailable: 'Unavailable',
+        undo: 'Undo',
+        redo: 'Redo',
+        none: 'None',
+        zoomIn: 'Zoom in',
+        zoomOut: 'Zoom out',
+        zoomFit: 'Fit',
+        zoom100: '100%',
+        pageNext: 'Next',
+        pagePrev: 'Prev',
+        canvasLabel: 'Canvas',
+        pageInkLabel: 'Ink',
+        strokeLabel: 'Stroke',
+        pageLabel: () => '1/1',
+        undoAnnounce: () => 'Undid',
+        redoAnnounce: () => 'Redid',
+        historyTyping: 'Typing',
+        pen: 'Pen',
+        ballpoint: 'Ballpoint',
+        fountain: 'Fountain',
+        fineliner: 'Fineliner',
+        highlighter: 'Highlighter',
+        eraser: 'Eraser',
+        shapes: 'Shapes',
+        previousTool: 'Previous',
+        toggleEraser: 'Toggle eraser',
+        widthDecrease: 'Decrease',
+        widthIncrease: 'Increase',
+        nextPreset: 'Next',
+        clearPage: 'Clear',
+        eraseLabel: 'Erase',
+        shapeLabel: 'Shape',
+        applyPreset: (n) => `Preset ${String(n)}`,
+      },
+    });
+    handle.services.prefs.accessor.setPreset('c-p1', {
+      tool: TOOL.fountain,
+      color: '#7151B8FF',
+      width: 2.5,
+      stabiliser: 35,
+    });
+
+    function SettingsAndMoreHarness(): JSX.Element {
+      const [toolSettings, setToolSettings] = useState(() => installed.settings.snapshot());
+      useEffect(() => {
+        const onChange = (): void => {
+          setToolSettings(installed.settings.snapshot());
+        };
+        settingsListeners.add(onChange);
+        return () => {
+          settingsListeners.delete(onChange);
+        };
+      }, []);
+
+      const { items } = toolbarItems(handle.services.actions, {
+        mounted: true,
+        toolSettings,
+      });
+      const layout = overflowFor(375, items);
+
+      return (
+        <ServicesProvider services={handle.services}>
+          <OverlayHost>
+            <ToolbarPresetsSection />
+            <MoreMenu
+              open
+              compact
+              onClose={() => undefined}
+              items={layout.moreItems}
+              showTitle={false}
+              title=""
+              zoomPercent={100}
+              onZoomOut={() => undefined}
+              onZoomIn={() => undefined}
+              onZoomReset={() => undefined}
+              onActivate={() => undefined}
+            />
+          </OverlayHost>
+        </ServicesProvider>
+      );
+    }
+
+    try {
+      render(<SettingsAndMoreHarness />);
+      expect(
+        screen.getByRole('menuitem', { name: 'Preset 1: Fountain, Lavender, 2.5 points' }),
+      ).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+      const input = screen.getByRole('textbox', { name: 'Rename' });
+      fireEvent.change(input, { target: { value: 'Compact Ink' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      const renamedRow = screen.getByRole('menuitem', {
+        name: 'Compact Ink: Fountain, Lavender, 2.5 points',
+      });
+      expect(renamedRow.textContent).toContain('Compact Ink');
+      expect(renamedRow.getAttribute('aria-label')).toBe(
+        'Compact Ink: Fountain, Lavender, 2.5 points',
+      );
     } finally {
       installed.destroy();
       await handle.dispose();

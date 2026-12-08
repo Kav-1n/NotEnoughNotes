@@ -213,7 +213,7 @@ export const editorStrings = {
   'toolOptions.presetAdd': 'Save current pen as preset',
   // src: docs/design/components.md §1.3
   'toolOptions.presetAriaLabel': '{name}: {pen}, {color}, {width}',
-  // src: docs/design/components.md §1.3
+  // src: docs/task-specs/reviews/U2-fix.md ruling 2
   'toolOptions.presetMoreDetail': '{pen} · {width}',
   // src: docs/design/components.md §1.3
   'toolOptions.presetCustomColor': 'custom color',

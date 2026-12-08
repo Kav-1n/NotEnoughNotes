@@ -171,7 +171,16 @@
               const fig = document.createElement('figure');
               if (theme === 'dark') fig.className = 'dark';
               const cap = document.createElement('figcaption');
-              const suffix = w.key === '375' ? ' · presets live in More' : '';
+              let suffix = '';
+              if (w.key === '375') {
+                suffix = ' · presets live in More';
+              } else if (
+                (w.key === '661' && (p === 1 || p === 3 || p === 4)) ||
+                (w.key === '776' && (p === 3 || p === 4)) ||
+                (w.key === '1000' && (p === 3 || p === 4))
+              ) {
+                suffix = ' · the rest live in More';
+              }
               cap.textContent = `${phase.toUpperCase()} — ${p} preset${p === 1 ? '' : 's'}${suffix} (${name})`;
               fig.append(cap, make2xImg(`${phase}/${name}`, `${phase} ${w.label} ${theme} ${p} presets`));
               row.appendChild(fig);

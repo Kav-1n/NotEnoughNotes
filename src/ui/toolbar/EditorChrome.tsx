@@ -17,7 +17,7 @@ import { t } from '@/ui/strings';
 import { DocumentPill } from './DocumentPill';
 import { FocusPuck } from './FocusPuck';
 import { MoreMenu } from './MoreMenu';
-import { dockRowFor, overflowFor } from './overflow';
+import { dockRowFor, overflowFor, usesVerticalDock } from './overflow';
 import styles from './Toolbar.module.css';
 import { ToolbarCapsule, type SyncSlotRenderer } from './ToolbarCapsule';
 import {
@@ -217,7 +217,7 @@ export function EditorChrome({
     [],
   );
 
-  const isVerticalDock = (dock === 'left' || dock === 'right') && width >= 744;
+  const isVerticalDock = usesVerticalDock(dock, width);
 
   const layout = useMemo(
     () => overflowFor(width, items, { largeText, verticalDock: isVerticalDock }),
