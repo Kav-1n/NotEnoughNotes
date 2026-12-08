@@ -214,20 +214,25 @@ export const TEST_SYNC_STATUS: SyncStatus = {
 };
 
 /**
- * The provider half the sync UI reads (`state`, `problem`, `subscribe`, `confirmAccount`), driven by the test. It
- * holds no token: `account` carries the `sub` and `email` the UI shows.
+ * The provider half the sync UI reads and calls (`state`, `problem`, `subscribe`, `confirmAccount`, `persistVerified`),
+ * driven by the test. It holds no token: `account` carries the `sub` and `email` the UI shows.
  */
 export interface FakeUiAuth {
   state(): AuthState;
   problem(): AuthProblem | null;
   subscribe(listener: () => void): () => void;
   confirmAccount(): Promise<boolean>;
+  persistVerified(): Promise<boolean>;
   /** Sets the state and the S7/S8 problem (default `null`), then notifies. */
   set(state: AuthState, problem?: AuthProblem | null): void;
   /** What the next `confirmAccount()` resolves to (default `true`). */
   confirmResult: boolean;
   /** Number of `confirmAccount()` calls. */
   readonly confirmCalls: () => number;
+  /** What the next `persistVerified()` resolves to (default `true`). */
+  persistResult: boolean;
+  /** Number of `persistVerified()` calls. */
+  readonly persistCalls: () => number;
   /** Number of live subscriptions. */
   readonly listeners: () => number;
 }
@@ -239,6 +244,7 @@ export function createFakeUiAuth(
   let state: AuthState = initial ?? { status: 'signedOut', account: null };
   let current = problem;
   let confirmCalls = 0;
+  let persistCalls = 0;
   const listeners = new Set<() => void>();
   const auth: FakeUiAuth = {
     state: () => state,
@@ -253,6 +259,10 @@ export function createFakeUiAuth(
       confirmCalls += 1;
       return Promise.resolve(auth.confirmResult);
     },
+    persistVerified() {
+      persistCalls += 1;
+      return Promise.resolve(auth.persistResult);
+    },
     set(next, nextProblem = null) {
       state = next;
       current = nextProblem;
@@ -262,6 +272,8 @@ export function createFakeUiAuth(
     },
     confirmResult: true,
     confirmCalls: () => confirmCalls,
+    persistResult: true,
+    persistCalls: () => persistCalls,
     listeners: () => listeners.size,
   };
   return auth;

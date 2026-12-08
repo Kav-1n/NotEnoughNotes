@@ -16,6 +16,7 @@ import {
 } from '../extensions';
 import { resetSyncOverlays, syncOverlayStore } from '../overlays';
 import { INITIAL_SYNC_VIEW, syncViewStore } from '../store';
+import { syncText } from '../strings';
 import { installSyncUi, type InstallSyncUiDeps } from '../ui/install';
 import { stateBadge } from '../viewText';
 import { SyncSettingsSection, useSyncAvailable } from './SyncSettingsSection';
@@ -48,6 +49,7 @@ function install(auth: AuthState = VERIFIED, status: Partial<SyncStatus> = {}): 
       sync,
       online: createFakeOnline(true),
       services,
+      library: null,
       record: (code) => recorded.push(code),
     }),
   );
@@ -110,7 +112,7 @@ describe('SyncSettingsSection', () => {
     render(<SyncSettingsSection />);
     expect(section().getAttribute('data-sync-settings')).toBe('off');
     expect(within(section()).getByRole('heading', { level: 2 }).textContent).toBe(t('sync.off'));
-    expect(within(section()).getByText(t('sync.offBody'))).toBeTruthy();
+    expect(within(section()).getByText(syncText('sync.offBody'))).toBeTruthy();
     fireEvent.click(action('turnOn'));
     expect(syncOverlayStore.getState().connectOpen).toBe(true);
   });

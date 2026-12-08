@@ -1,5 +1,5 @@
 import { useRef, type JSX } from 'react';
-import { SyncStatusIndicator } from '@/ui/status';
+import { SyncStatusIndicator } from '@/ui/status/SyncStatusIndicator';
 import { anchorOf, openSyncPopover } from '../overlays';
 import { useSyncView } from '../store';
 import styles from './SyncUi.module.css';

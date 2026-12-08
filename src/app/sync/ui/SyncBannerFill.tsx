@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import type { SlotMap } from '@/app/slots';
 import type { NotebookProblem } from '@/sync';
-import { SafetyBanner } from '@/ui/status';
+import { SafetyBanner } from '@/ui/status/SafetyBanner';
 import { t } from '@/ui/strings';
 import { useSyncView } from '../store';
 

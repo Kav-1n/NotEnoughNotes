@@ -3,6 +3,7 @@ import type { AuthProblem, AuthState } from '@/sync/auth';
 import type { IconName } from '@/ui/icons';
 import { t } from '@/ui/strings';
 import { DRIVE_STORAGE_URL } from '../links';
+import { syncText } from '../strings';
 
 /**
  * Problem → keys → action (B11w Deliverable 5; B11's codes, ARCH §6.9; ia.md §8 wording). Pure: the popover and the
@@ -231,7 +232,7 @@ export function problemRows({
       tone: 'warning',
       icon: 'cloud-exclamation-point',
       title: t('sync.reconnectBannerTitle'),
-      body: t('sync.reconnectDetailBody'),
+      body: syncText('sync.reconnectDetailBody'),
       actions: [
         {
           id: 'reconnect',

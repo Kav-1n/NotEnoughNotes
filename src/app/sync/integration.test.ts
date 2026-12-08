@@ -16,7 +16,7 @@ import {
   type LocalStore,
 } from '@/storage';
 import type { AuthAccount, SyncEngine, SyncHandle } from '@/sync';
-import type { WebTokenAuth } from '@/sync/auth';
+import { AUTH_META_KEY, type WebTokenAuth } from '@/sync/auth';
 import { IDLE_FOR_MS } from '@/sync/auth/renewal';
 import { USERINFO_TIMEOUT_MS } from '@/sync/auth/webTokenAuth';
 import {
@@ -50,6 +50,7 @@ import {
 import { t } from '@/ui/strings';
 import { composeSync } from './compose';
 import type { SyncComposition } from './lazy';
+import { syncText } from './strings';
 import { createSyncControls } from './ui/controls';
 
 /**
@@ -408,6 +409,10 @@ function readBinding(store: LocalStore): Promise<unknown> {
   return store.tx(['meta'], 'readonly', (tx) => tx.objectStore('meta').get('sync.binding'));
 }
 
+function readAuthMeta(store: LocalStore): Promise<unknown> {
+  return store.tx(['meta'], 'readonly', (tx) => tx.objectStore('meta').get(AUTH_META_KEY));
+}
+
 async function putBlobSync(store: LocalStore, sha: string): Promise<void> {
   await store.tx(['blobSync'], 'readwrite', async (tx) => {
     await tx
@@ -747,9 +752,68 @@ describe('S7: sign-out, Cancel, revoked tokens and Drive full never remove or hi
       expect(await readBinding(d.services.store)).toMatchObject({ sub: ACCOUNT.sub });
       expect(await snapshot(w, d, [kept.pageId])).toEqual(before);
       expect(w.drive.files(OTHER.sub)).toEqual([]);
-      expect(announced).toEqual([t('sync.announceMergeCancelled')]);
+      expect(announced).toEqual([syncText('sync.announceMergeCancelled')]);
       expect(recorded).toEqual([]);
       expectDriveUntouched(w, kept.notebookId);
+    },
+    LONG,
+  );
+
+  it(
+    'keeps a merged account verified through an offline reload, and asks again after a crash before the rebind',
+    async () => {
+      const w = createWorld();
+      const d = await addDevice(w, 'a', 65);
+      const first = await signedIn(w, d);
+      await drainPromise(first.engine.signOut(), w.drain);
+      await until(w, () => first.engine.status().state === 'off', 'off');
+      await drainPromise(first.composition.dispose(), w.drain);
+
+      // B11w-fix ruling 3. Merge is tapped, then the app dies before `adoptAccount` rebinds the install: the
+      // confirmation lived in memory only, so the next start shows S7 again.
+      await seedTestSignIn(d.services.store, w.drive, OTHER, { now: w.clock.now() });
+      const crashed = await composeDevice(w, d);
+      await until(w, () => crashed.auth.problem() === 'mismatch', 'mismatch');
+      await expect(drainPromise(crashed.auth.confirmAccount(), w.drain)).resolves.toBe(true);
+      await drainPromise(crashed.composition.dispose(), w.drain);
+      expect(await readAuthMeta(d.services.store)).toMatchObject({ verified: false });
+
+      const second = await composeDevice(w, d);
+      await until(w, () => second.auth.problem() === 'mismatch', 'S7 again');
+      expect(await readBinding(d.services.store)).toMatchObject({ sub: ACCOUNT.sub });
+
+      const recorded: string[] = [];
+      const controls = createSyncControls({
+        auth: second.auth,
+        sync: second.sync,
+        hand: () => 'right',
+        notebookTitle: () => '',
+        now: () => w.clock.now(),
+        record: (code) => recorded.push(code),
+        announce: () => undefined,
+        online: () => true,
+      });
+      await drainPromise(controls.confirmMerge(), w.drain);
+      await until(w, () => second.engine.status().state === 'synced', 'merged');
+      expect(recorded).toEqual([]);
+      expect(await readBinding(d.services.store)).toMatchObject({ sub: OTHER.sub });
+      expect(await readAuthMeta(d.services.store)).toMatchObject({ verified: true });
+      await drainPromise(second.composition.dispose(), w.drain);
+
+      // Offline, then reloaded: the merged account is still this install's verified account (no S7, not unverified).
+      const offline = createTestSyncPlatform({
+        drive: w.drive,
+        clock: w.clock,
+        hub: createStatusChannelHub(),
+        locks: createFakeLockManager().provider('tab-a-reloaded'),
+        online: false,
+      });
+      const reloaded = await composeDevice(w, { ...d, platform: offline });
+      await drainPromise(reloaded.auth.whenReady(), w.drain);
+      await settle(w);
+      expect(reloaded.auth.state()).toEqual({ status: 'verified', account: OTHER });
+      expect(reloaded.auth.problem()).toBeNull();
+      await expect(drainPromise(reloaded.auth.verify(), w.drain)).resolves.toBe('offline');
     },
     LONG,
   );

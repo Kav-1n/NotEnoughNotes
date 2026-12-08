@@ -1,6 +1,7 @@
 import { useRef, type JSX } from 'react';
 import type { SlotMap } from '@/app/slots';
-import { ReconnectChip, SyncStatusIndicator } from '@/ui/status';
+import { ReconnectChip } from '@/ui/status/ReconnectChip';
+import { SyncStatusIndicator } from '@/ui/status/SyncStatusIndicator';
 import { anchorOf, openSyncPopover, useSyncOverlays } from '../overlays';
 import { useSyncView } from '../store';
 import styles from './SyncUi.module.css';
