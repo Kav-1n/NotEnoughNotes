@@ -120,8 +120,6 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // endregion B7
   // region B8
   // endregion B8
-  // region B10
-  // endregion B10
   // Seam [B12]: step 5 — keymap (src/app/keyboard) bound to actions + closeTopOverlay
 
   // Step 7 [B2w]: open `lib` & `prefs` docs, build ModelContext & accessors, load DeviceSettings
@@ -152,6 +150,8 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     }),
   );
   // endregion B4
+  // region B10
+  // endregion B10
 
   // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
   cleanups.push(startLayoutObserver(win));
