@@ -724,7 +724,6 @@ function ToolbarFixture({
         onOpenFocusMenu={() => {
           setMoreOpen(true);
         }}
-        activeToolIcon="fountain-pen"
         activeInkColor="var(--ink-lavender)"
         {...(puckCorner !== undefined ? { puckCorner } : {})}
         onPuckDragEnd={setPuckCorner}

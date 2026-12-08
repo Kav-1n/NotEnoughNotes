@@ -224,7 +224,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
         id: 'view.focusToggle',
         group: 'view',
         title: t('editor.focusMode'),
-        icon: 'eye',
+        icon: 'focus-mode',
         inEditable: true,
         shortcuts: [{ key: '.', mod: true }],
         enabled: () => true,
@@ -588,7 +588,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
   );
 }
 
-export function RadialOverlay(_props: EditorOverlayProps): JSX.Element {
+export function RadialOverlay({ engine }: EditorOverlayProps): JSX.Element {
   const services = useServices();
   const viewport = useViewportSize();
   const radial = useToolsUiStore((s) => s.radial);
@@ -597,6 +597,7 @@ export function RadialOverlay(_props: EditorOverlayProps): JSX.Element {
   useEffect(() => {
     const unsubPrefs = services.prefs.accessor.observe(refresh);
     const unsubActions = services.actions.subscribe(refresh);
+    const unsubTools = engine.subscribe('toolSettings', refresh);
     const unreg = services.actions.register({
       id: 'palette.radial',
       group: 'tools',
@@ -617,8 +618,9 @@ export function RadialOverlay(_props: EditorOverlayProps): JSX.Element {
       unreg();
       unsubPrefs();
       unsubActions();
+      unsubTools();
     };
-  }, [services]);
+  }, [engine, services]);
 
   const toolbarPrefs = parseToolbarPrefs(services.prefs.accessor.get('toolbar'));
   const slots = toolbarPrefs.radialSlots ?? DEFAULT_RADIAL_SLOTS;
@@ -633,6 +635,7 @@ export function RadialOverlay(_props: EditorOverlayProps): JSX.Element {
       viewport={viewport}
       slots={slots}
       actions={services.actions}
+      penType={engine.getSnapshot('toolSettings').penType ?? 'ballpoint'}
     />
   );
 }

@@ -19,6 +19,7 @@ import {
   installTools,
 } from '@/engine/tools';
 import type { Engine, HistoryMeta, ToolId, ToolSettingsSnapshot } from '@/engine/types';
+import { createActionRegistry } from '@/engine/actions';
 import { createToolRegistry } from '@/engine/registries';
 import { createNotebookHistory } from '@/model';
 import { createMemoryDocs, createModelKit } from '@/engine/__fixtures__/model';
@@ -716,6 +717,7 @@ describe('B3-fix ToolsUiOverlay & RadialOverlay (rulings 4, 6, 8)', () => {
           expect(sc.key).not.toBe(' ');
         }
       }
+      expect(actions.get('view.focusToggle')?.icon).toBe('focus-mode');
 
       // Ruling 8: palette.radial with source: 'menu' and a point uses ctx.point (not viewport centre)
       Object.defineProperty(window, 'innerWidth', { value: 1180, configurable: true });
@@ -902,5 +904,59 @@ describe('B3-fix ToolsUiOverlay & RadialOverlay (rulings 4, 6, 8)', () => {
 
     const ballpointBtn = screen.getByRole('radio', { name: 'Ballpoint' });
     expect(ballpointBtn.querySelector('svg')?.innerHTML).toBe(ballpointInner);
+  });
+
+  it('G1 wiring fix M1 & m1: view.focusToggle uses focus-mode and RadialQuickMenu resolves pen icon by penType', () => {
+    const actions = createActionRegistry();
+    actions.register({
+      id: 'tool.select:pen',
+      group: 'tools',
+      title: 'Pen',
+      icon: 'pen',
+      enabled: () => true,
+      run: () => undefined,
+    });
+
+    const { container: bpExpected } = render(<Icon name="ballpoint-pen" size={24} />);
+    const { container: flExpected } = render(<Icon name="pen" size={24} />);
+    const bpInner = bpExpected.querySelector('svg')?.innerHTML;
+    const flInner = flExpected.querySelector('svg')?.innerHTML;
+    expect(bpInner).toBeTruthy();
+    expect(flInner).toBeTruthy();
+    expect(bpInner).not.toBe(flInner);
+
+    const { rerender } = render(
+      <OverlayHost>
+        <RadialQuickMenu
+          open
+          onClose={() => undefined}
+          point={{ x: 400, y: 400 }}
+          viewport={{ width: 1024, height: 768 }}
+          slots={[{ actionId: 'tool.select:pen' }]}
+          actions={actions}
+          penType="ballpoint"
+        />
+      </OverlayHost>,
+    );
+    expect(screen.getByRole('menuitem', { name: 'Pen' }).querySelector('svg')?.innerHTML).toBe(
+      bpInner,
+    );
+
+    rerender(
+      <OverlayHost>
+        <RadialQuickMenu
+          open
+          onClose={() => undefined}
+          point={{ x: 400, y: 400 }}
+          viewport={{ width: 1024, height: 768 }}
+          slots={[{ actionId: 'tool.select:pen' }]}
+          actions={actions}
+          penType="fineliner"
+        />
+      </OverlayHost>,
+    );
+    expect(screen.getByRole('menuitem', { name: 'Pen' }).querySelector('svg')?.innerHTML).toBe(
+      flInner,
+    );
   });
 });

@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from 'react';
 import { isTouchBlockedByPalmGuard } from '@/ui/a11y';
-import type { IconName } from '@/ui/icons';
 import type { WritingHand } from '@/ui/overlays';
 import { ToolButton } from '@/ui/primitives';
 import type { SyncIndicatorState } from '@/ui/status';
@@ -87,7 +86,6 @@ export interface EditorChromeProps {
   readonly focusLongPressMs?: number;
   readonly onExitFocus?: () => void;
   readonly onOpenFocusMenu?: () => void;
-  readonly activeToolIcon?: IconName;
   readonly activeInkColor?: string;
   /** Safe corner for `FocusPuck`; falls back to `hand` when omitted (Amendment 6). */
   readonly puckCorner?: PuckCorner;
@@ -164,7 +162,6 @@ export function EditorChrome({
   focusLongPressMs,
   onExitFocus,
   onOpenFocusMenu,
-  activeToolIcon,
   activeInkColor,
   puckCorner,
   onPuckDragEnd,
@@ -260,7 +257,6 @@ export function EditorChrome({
           onExitFocus?.();
         }}
         onOpenMenu={onOpenFocusMenu}
-        icon={activeToolIcon}
         inkColor={activeInkColor}
         label={focusLabel}
         hand={hand}

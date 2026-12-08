@@ -2,7 +2,6 @@ import { useEffect, useReducer, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { INPUT_CONFIG } from '@/engine/input/config';
 import { DEFAULT_PEN_STYLE, parseToolbarPrefs } from '@/engine/tools/prefs';
-import type { IconName } from '@/ui/icons';
 import { useAnnounce } from '@/ui/a11y';
 import { ProgressIndicator } from '@/ui/overlays';
 import { SafetyBanner } from '@/ui/status';
@@ -194,24 +193,6 @@ function NotebookEditor({
   const slotProps =
     editor && status?.mounted === true ? { engine: editor.engine, notebookId } : null;
 
-  const activeToolIcon: IconName =
-    activeToolId === 'highlighter'
-      ? 'highlighter'
-      : activeToolId === 'eraser'
-        ? 'eraser'
-        : activeToolId === 'shape'
-          ? 'shapes'
-          : activeToolId === 'lasso'
-            ? 'lasso'
-            : activeToolId === 'laser'
-              ? 'laser'
-              : activeToolId === 'text'
-                ? 'type'
-                : activeToolId === 'fountain'
-                  ? 'fountain-pen'
-                  : activeToolId === 'ballpoint'
-                    ? 'ballpoint-pen'
-                    : 'pen';
   const stylesMap = toolSettings?.styles as Record<string, { readonly color?: string }> | undefined;
   const activeInkColor =
     activeToolId === 'eraser' || activeToolId === 'lasso' || activeToolId === 'laser'
@@ -314,7 +295,6 @@ function NotebookEditor({
             });
           }}
           onOpenFocusMenu={handleOpenFocusMenu}
-          activeToolIcon={activeToolIcon}
           {...(activeInkColor !== undefined ? { activeInkColor } : {})}
           {...(puckCornerSetting !== 'auto' ? { puckCorner: puckCornerSetting } : {})}
           onPuckDragEnd={handlePuckDragEnd}

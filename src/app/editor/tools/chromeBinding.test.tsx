@@ -196,6 +196,14 @@ describe('B3-fix ruling 6: EditorScreen chrome binding prop mapping', () => {
       enabled: () => true,
       run: () => undefined,
     });
+    actions.register({
+      id: 'view.focusToggle',
+      group: 'view',
+      title: 'Focus mode',
+      icon: 'focus-mode',
+      enabled: () => true,
+      run: () => undefined,
+    });
     const res = toolbarItems(actions, {
       mounted: true,
       toolSettings: {
@@ -215,5 +223,6 @@ describe('B3-fix ruling 6: EditorScreen chrome binding prop mapping', () => {
     });
     expect(res.items.find((i) => i.slot === 'pen')?.icon).toBe('ballpoint-pen');
     expect(res.items.find((i) => i.slot === 'preset1')?.icon).toBe('ballpoint-pen');
+    expect(res.items.find((i) => i.slot === 'focus')?.icon).toBe('focus-mode');
   });
 });

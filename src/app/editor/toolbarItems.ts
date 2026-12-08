@@ -13,6 +13,7 @@ import {
   buildPresetMoreDetail,
   buildPresetShortLabel,
   formatPresetWidth,
+  penTypeIcon,
   presetIcon,
   resolvePresetSlots,
   type PresetFeedbackState,
@@ -119,8 +120,7 @@ export function toolbarItems(
     const fallback: IconName = slot === 'undo' ? 'undo-2' : slot === 'redo' ? 'redo-2' : 'pen';
     let icon: IconName = action.icon && isIconName(action.icon) ? action.icon : fallback;
     if (slot === 'pen') {
-      icon =
-        penType === 'fountain' ? 'fountain-pen' : penType === 'ballpoint' ? 'ballpoint-pen' : 'pen';
+      icon = penTypeIcon(penType);
     } else if (slot === 'lasso' && selectionFiltersActive) {
       icon = 'lasso-select';
     }

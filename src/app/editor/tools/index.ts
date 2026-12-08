@@ -9,6 +9,7 @@ export {
   buildPresetShortLabel,
   findDuplicatePresetIndex,
   formatPresetWidth,
+  penTypeIcon,
   presetColorName,
   presetIcon,
   presetToolName,

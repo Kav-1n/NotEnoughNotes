@@ -32,13 +32,20 @@ interface PresetToolMeta {
 }
 
 const PRESET_TOOL_META: Readonly<Record<string, PresetToolMeta>> = Object.freeze({
-  ballpoint: { icon: 'pencil', nameKey: 'editor.toolBallpoint' },
+  ballpoint: { icon: 'ballpoint-pen', nameKey: 'editor.toolBallpoint' },
   fountain: { icon: 'fountain-pen', nameKey: 'editor.toolFountain' },
   fineliner: { icon: 'pen', nameKey: 'editor.toolFineliner' },
   highlighter: { icon: 'highlighter', nameKey: 'editor.toolHighlighter' },
   // region B3x
   // endregion B3x
 });
+
+/** Shared pen-type icon resolver for the Pen toolbar slot and the radial palette (G1 ruling m1). */
+export function penTypeIcon(penType: string): IconName {
+  if (penType === 'fountain') return 'fountain-pen';
+  if (penType === 'ballpoint') return 'ballpoint-pen';
+  return 'pen';
+}
 
 const PEN_COLOR_KEYS = {
   obsidian: 'color.obsidian',

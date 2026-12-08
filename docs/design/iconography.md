@@ -102,7 +102,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Present** | `presentation` | `<Presentation />` | Presentation mode toggle (More → Share) |
 | **Apple Pencil Only** | `pointer-off` | `<PointerOff />` | Role name `pencil-only` in `editorIcons.ts` (Kavin approved, 2026-12-08 15:06 UTC) |
 | **Enter Focus Mode** | `maximize` | `<Maximize />` | Role name `focus-mode` in `editorIcons.ts` (Kavin approved, 2026-12-08 15:06 UTC) |
-| **Exit Focus Mode** | `minimize` | `<Minimize />` | Default `FocusPuck` exit icon (Kavin approved, 2026-12-08 15:06 UTC) |
+| **Exit Focus Mode** | `minimize` | `<Minimize />` | `FocusPuck` exit icon for Focus Mode and Presentation Mode, paired with the active ink dot (G1 decision 4, Kavin approved 2026-12-08 15:06 UTC) |
 
 ### 2.4 Library & Navigation
 | Function | Lucide Icon Name | React Component | Notes |

@@ -396,13 +396,24 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     return true;
   }
 
+  function presetIconName(preset: StoredPreset): string {
+    const id = TOOL_CODE_TO_ID[preset.tool];
+    if (id === 'fountain') return 'fountain-pen';
+    if (id === 'highlighter') return 'highlighter';
+    if (id === 'ballpoint') return 'ballpoint-pen';
+    return 'pen';
+  }
+
   for (let n = 1; n <= 9; n++) {
     const idx = n - 1;
     pushAction({
       id: `preset.apply:${String(n)}`,
       group: 'presets',
       title: s.applyPreset(n),
-      icon: 'pen',
+      get icon(): string {
+        const preset = settings.snapshot().presets?.[idx];
+        return preset ? presetIconName(preset) : 'pen';
+      },
       shortcuts: [{ key: String(n) }],
       enabled: () => isEnabled() && settings.snapshot().presets?.[idx] !== undefined,
       checked: () => {

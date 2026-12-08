@@ -1045,14 +1045,26 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
     }
   });
 
-  it('G1 ruling 9: FocusPuck defaults to the Lucide minimize icon for Exit focus', () => {
+  it('G1 ruling 9 & M2: FocusPuck and EditorChrome focus puck render Lucide minimize', () => {
     const { container: puck } = render(<FocusPuck longPressMs={400} onRestore={() => undefined} />);
     const { container: expected } = render(
       <FocusPuck longPressMs={400} icon="minimize" onRestore={() => undefined} />,
     );
-    const puckSvg = puck.querySelector('svg')?.innerHTML;
     const expectedSvg = expected.querySelector('svg')?.innerHTML;
-    expect(puckSvg).toBeTruthy();
-    expect(puckSvg).toBe(expectedSvg);
+    expect(expectedSvg).toBeTruthy();
+    expect(puck.querySelector('svg')?.innerHTML).toBe(expectedSvg);
+
+    const { container: chrome } = render(
+      <EditorChrome
+        width={1180}
+        items={SAMPLE_ITEMS}
+        onActivate={() => undefined}
+        title="Lecture"
+        focusMode
+        activeInkColor="#7151B8"
+        onExitFocus={() => undefined}
+      />,
+    );
+    expect(chrome.querySelector('[data-testid="nen-focus-puck"] svg')?.innerHTML).toBe(expectedSvg);
   });
 });
