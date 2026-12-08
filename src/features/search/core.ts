@@ -23,7 +23,7 @@ import type {
 } from './types';
 
 /** Bump when the document shape or the tokenizer changes: older records rebuild. */
-export const INDEX_VERSION = 1;
+export { INDEX_VERSION } from './constants';
 export const DEFAULT_QUERY_LIMIT = 200;
 /** Fuzzy matching applies to terms of at least this many characters; shorter terms match exactly. */
 export const FUZZY_MIN_LENGTH = 4;

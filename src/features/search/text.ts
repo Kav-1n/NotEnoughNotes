@@ -2,6 +2,7 @@
  * Text processing shared by indexing, queries, snippets and find highlights (ADR-0005 §5, B10 item 2).
  * Pure: no DOM, no storage. Safe in the `search` worker, the in-process fallback and the main thread.
  */
+import { SNIPPET_WIDTH } from './constants';
 import type { TextRange } from './types';
 
 /** Letters and numbers: the fallback word pattern and the re-split after normalisation. */
@@ -105,7 +106,7 @@ export function processText(text: string): string[] {
 }
 
 /** Characters of context a snippet keeps around its first match (recorded in docs/notes/B10.md). */
-export const SNIPPET_WIDTH = 120;
+export { SNIPPET_WIDTH };
 const ELLIPSIS = '…';
 
 /** Ranges of `text` whose words yield a term in `terms`, in order. */
