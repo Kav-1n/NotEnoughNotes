@@ -18,7 +18,7 @@ interface PresetsBridge {
           | undefined;
         invoke(
           id: string,
-          ctx: { screen: 'editor'; source: 'keyboard' | 'toolbar' | 'menu' },
+          ctx: { screen: 'editor'; source: 'keyboard' | 'toolbar' | 'menu' | 'radial' },
         ): Promise<unknown>;
       };
       readonly prefs: {

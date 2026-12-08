@@ -462,7 +462,7 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
         toolsUiStore.toggleFocus();
       });
       expect(barPresetCapacity(1366, 820, 'top')).toBe(0);
-      installed.settings.setPenType('fountain');
+      installed.settings.setPenType?.('fountain');
       await act(async () => {
         await handle.services.actions.invoke('preset.saveCurrent', {
           screen: 'editor',
@@ -476,7 +476,7 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
       });
       expect(barPresetCapacity(1366, 820, 'top')).toBe(4);
       // Restore ballpoint as active so Preset 1 remains active for ToolbarCapsule assertion below
-      installed.settings.setPenType('ballpoint');
+      installed.settings.setPenType?.('ballpoint');
 
       // Render ToolbarCapsule with the saved preset + add slot
       const { items } = toolbarItems(handle.services.actions, {
@@ -593,6 +593,8 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
         applyPreset: (n) => `Preset ${String(n)}`,
       },
     });
+    if (!installed) throw new Error('installTools returned null');
+    const toolsInstalled = installed;
     handle.services.prefs.accessor.setPreset('c-p1', {
       tool: TOOL.fountain,
       color: '#7151B8FF',
@@ -600,11 +602,11 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
       stabiliser: 35,
     });
 
-    function SettingsAndMoreHarness(): JSX.Element {
-      const [toolSettings, setToolSettings] = useState(() => installed.settings.snapshot());
+    function SettingsAndMoreHarness() {
+      const [toolSettings, setToolSettings] = useState(() => toolsInstalled.settings.snapshot());
       useEffect(() => {
         const onChange = (): void => {
-          setToolSettings(installed.settings.snapshot());
+          setToolSettings(toolsInstalled.settings.snapshot());
         };
         settingsListeners.add(onChange);
         return () => {
@@ -627,12 +629,6 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
               compact
               onClose={() => undefined}
               items={layout.moreItems}
-              showTitle={false}
-              title=""
-              zoomPercent={100}
-              onZoomOut={() => undefined}
-              onZoomIn={() => undefined}
-              onZoomReset={() => undefined}
               onActivate={() => undefined}
             />
           </OverlayHost>
@@ -659,7 +655,7 @@ describe('U2 preset.saveCurrent action & ToolbarCapsule rendering', () => {
         'Compact Ink: Fountain, Lavender, 2.5 points',
       );
     } finally {
-      installed.destroy();
+      toolsInstalled.destroy();
       await handle.dispose();
     }
   });
