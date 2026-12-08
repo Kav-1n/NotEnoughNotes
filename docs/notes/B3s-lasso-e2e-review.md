@@ -54,3 +54,23 @@ None.
 5. **`e2e/b3s-lasso-options.spec.ts:244` — `not.toHaveAttribute('aria-modal', 'true')` instead of `toHaveAttribute('aria-modal', 'false')`.**
    - **Evidence:** `docs/design/components.md:88` and `src/ui/overlays/Popover.tsx:211` explicitly render `aria-modal="false"` on the anchored `Popover`; the negative matcher would also pass if `aria-modal` were omitted.
    - **Suggested fix:** Replace with `await expect(dialog).toHaveAttribute('aria-modal', 'false');`.
+
+## Round 3 confirmation
+
+CONFIRMED (`b2be194..ebb43ae`, 2026-12-08 UTC, Gemini 4 Carbon).
+
+- **Minor 1 (`src/engine/selection/selection.actions.test.ts:1179`):** `P10` now asserts `expect(t.ctrl.filters()).toEqual({ handwriting: false, typedText: true, images: true })`; `DEFAULT_LASSO_FILTERS` remains imported for the other four tests that use it.
+- **Minor 2 (`e2e/b3s-lasso-options.spec.ts:300`):** `await waitForAppReady(page);` runs immediately after `await page.reload();` before the canvas visibility and `__nen.editor` checks.
+- **Nit 3 (`e2e/b3s-lasso-options.spec.ts:89-93`, `:279`, `:283`, `:289`, `:295`, `:305`):** `expectLassoIcon` checks both `svg.lucide-<icon>` (`1`) and `svg.lucide-<other>` (`0`) on the toolbar Lasso button across seeding (`lasso`), off (`lasso-select`), back on (`lasso`), off again (`lasso-select`), and post-reload (`lasso-select`).
+- **Nit 4:** Deferred to `docs/KNOWN_ISSUES.md` by the coordinator.
+- **Nit 5 (`e2e/b3s-lasso-options.spec.ts:256`):** Tightened to `await expect(dialog).toHaveAttribute('aria-modal', 'false')`.
+- **Nothing weakened:** No existing assertion, wait, or helper was removed or loosened; none of the changes depends on Safari-specific behaviour.
+
+### Round 3 checks run
+
+| Step | Command / Probe | Result |
+|---|---|---|
+| `P10` all-false probe | `src/engine/selection/extension.ts:42` hardcoded to `ctrl.setFilters({ handwriting: false, typedText: false, images: false })`, run `selection.actions.test.ts`, then `git restore` | **FAIL as expected** (exit 1): 1 failed (`P10` at `selection.actions.test.ts:1179:30`), 57 passed |
+| Unit tests (restored) | `npx vitest run src/engine/selection/selection.actions.test.ts --maxWorkers=2` | **PASS** — 58 passed (471 ms) |
+| Changed-file checks | `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh -V` | **PASS** — Prettier, `eslint --cache`, incremental `tsc` (4 projects) |
+| Build + Playwright (`chromium-landscape`) | `nice -n 10 npm run build:e2e && E2E_PORT=5902 E2E_WORKERS=2 timeout 900 npx playwright test e2e/b3s-lasso-options.spec.ts --project=chromium-landscape` | **PASS** — 4 passed (19.3 s) |
