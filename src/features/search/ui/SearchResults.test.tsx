@@ -10,7 +10,13 @@ import type {
   SearchHit,
   SearchResultsDeps,
 } from '../types';
-import { Highlighted, RESULTS_ANNOUNCE_MS, SearchResults, sizeLabel } from './SearchResults';
+import {
+  Highlighted,
+  RESULTS_ANNOUNCE_MS,
+  SearchResults,
+  hitHref,
+  sizeLabel,
+} from './SearchResults';
 
 afterEach(() => {
   cleanup();
@@ -201,16 +207,16 @@ describe('[SRCH-1] Library search results', () => {
     const search = fakeSearch(() => result(HITS));
     render(<SearchResults query="bio" open={() => undefined} deps={deps(search)} />);
     const notebooks = await screen.findByRole('region', { name: /^Notebooks/ });
-    expect(within(notebooks).getByRole('button', { name: /Biology notes/ })).toBeTruthy();
+    expect(within(notebooks).getByRole('link', { name: /Biology notes/ })).toBeTruthy();
     const typed = screen.getByRole('region', { name: /^Typed text & PDFs/ });
-    const row = within(typed).getByRole('button');
+    const row = within(typed).getByRole('link');
     expect(row.textContent).toContain('Semester 1');
     expect(row.textContent).toContain('Science');
     expect(row.textContent).toContain('Page 2');
     expect(row.textContent).toContain('Typed');
     expect(within(row).getByText('bio', { selector: 'mark' })).toBeTruthy();
     const ink = screen.getByRole('region', { name: /^Handwriting/ });
-    expect(within(ink).getByRole('button').textContent).toContain('Lab journal');
+    expect(within(ink).getByRole('link').textContent).toContain('Lab journal');
     expect(screen.getByRole('radio', { name: 'All (3)' }).getAttribute('aria-checked')).toBe(
       'true',
     );
@@ -234,16 +240,45 @@ describe('[SRCH-1] Library search results', () => {
     const open = vi.fn<(notebookId: string, pageId?: string) => void>();
     render(<SearchResults query=" bio " open={open} deps={deps(search)} />);
     const typed = await screen.findByRole('region', { name: /^Typed text & PDFs/ });
-    fireEvent.click(within(typed).getByRole('button'));
+    fireEvent.click(within(typed).getByRole('link'));
     expect(open).toHaveBeenCalledWith('nb1', 'pg1');
     expect(takePendingReveal('nb1')).toEqual({ notebookId: 'nb1', pageId: 'pg1', query: 'bio' });
     fireEvent.click(
-      within(screen.getByRole('region', { name: /^Notebooks/ })).getByRole('button', {
+      within(screen.getByRole('region', { name: /^Notebooks/ })).getByRole('link', {
         name: /Biology notes/,
       }),
     );
     expect(open).toHaveBeenLastCalledWith('nb1', undefined);
     expect(takePendingReveal('nb1')).toBeNull();
+  });
+
+  it('renders each hit as a link to its editor route and leaves modified clicks to the browser', async () => {
+    const search = fakeSearch(() => result(HITS));
+    const open = vi.fn<(notebookId: string, pageId?: string) => void>();
+    render(<SearchResults query="bio" open={open} deps={deps(search)} />);
+    const typed = await screen.findByRole('region', { name: /^Typed text & PDFs/ });
+    const row = within(typed).getByRole('link');
+    expect(row.getAttribute('href')).toBe('#/n/nb1?page=pg1');
+    expect(
+      within(screen.getByRole('region', { name: /^Notebooks/ }))
+        .getByRole('link', { name: /Biology notes/ })
+        .getAttribute('href'),
+    ).toBe('#/n/nb1');
+    for (const modifier of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey'] as const) {
+      // `fireEvent` returns false only when a handler prevented the default (the browser's own link behaviour).
+      expect(fireEvent.click(row, { [modifier]: true })).toBe(true);
+    }
+    expect(open).not.toHaveBeenCalled();
+    expect(takePendingReveal('nb1')).toBeNull();
+    expect(fireEvent.click(row)).toBe(false);
+    expect(open).toHaveBeenCalledWith('nb1', 'pg1');
+    expect(takePendingReveal('nb1')).toEqual({ notebookId: 'nb1', pageId: 'pg1', query: 'bio' });
+  });
+
+  it('encodes ids in the hit route', () => {
+    expect(hitHref({ notebookId: 'a b/c', pageId: 'p?1' })).toBe('#/n/a%20b%2Fc?page=p%3F1');
+    expect(hitHref({ notebookId: 'nb1', pageId: '' })).toBe('#/n/nb1');
+    expect(hitHref({ notebookId: 'nb1' })).toBe('#/n/nb1');
   });
 
   it('announces once after typing settles and again only when the message changes', async () => {

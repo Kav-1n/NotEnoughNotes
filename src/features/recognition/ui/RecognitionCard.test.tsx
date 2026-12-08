@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { getLiveRegionSnapshot, resetLiveRegion, subscribeLiveRegion } from '@/ui/a11y';
-import { resetOverlayStack } from '@/ui/overlays';
+import { OverlayHost, resetOverlayStack } from '@/ui/overlays';
 import { t } from '@/ui/strings';
 import type { InstalledModel, RecognitionProgress, RecognitionState } from '../types';
 import { sizeLabel } from './format';
@@ -151,6 +151,42 @@ describe('RecognitionCard', () => {
     await waitFor(() => {
       expect(button(t('settings.hwrRemove')).getAttribute('aria-disabled')).toBeNull();
     });
+  });
+
+  it('returns focus to Remove when the dialog is cancelled or dismissed, and to Download once removed', async () => {
+    const f = fake({ kind: 'ready', model: MODEL });
+    render(
+      <OverlayHost>
+        <RecognitionCard client={f.client} />
+      </OverlayHost>,
+    );
+    const remove = button(t('settings.hwrRemove'));
+    const openDialog = (): HTMLElement => {
+      remove.focus();
+      fireEvent.click(remove);
+      return screen.getByRole('alertdialog', { name: t('recognition.removeTitle') });
+    };
+
+    fireEvent.click(within(openDialog()).getByRole('button', { name: t('common.cancel') }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(remove);
+
+    openDialog();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(remove);
+    expect(f.remove).not.toHaveBeenCalled();
+
+    fireEvent.click(within(openDialog()).getByRole('button', { name: t('settings.hwrRemove') }));
+    expect(f.remove).toHaveBeenCalledTimes(1);
+    // While removing, focus stays on the (disabled) Remove button rather than falling to the body.
+    expect(document.activeElement).toBe(remove);
+    expect(remove.getAttribute('aria-disabled')).toBe('true');
+    await waitFor(() => {
+      expect(remove.getAttribute('aria-disabled')).toBeNull();
+    });
+    f.set({ kind: 'off', missing: false });
+    expect(document.activeElement).toBe(button(t('settings.hwrDownload', { size })));
   });
 
   it('hides background progress when nothing is queued', () => {

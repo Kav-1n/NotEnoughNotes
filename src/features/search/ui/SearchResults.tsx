@@ -3,7 +3,14 @@
  * while the Library search field holds a query. Uses core strings and icons only: it loads from the Library, so it
  * never imports the editor catalogue.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore, type JSX } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+  type MouseEvent,
+} from 'react';
 import { useAnnounce } from '@/ui/a11y';
 import { Icon } from '@/ui/icons';
 import { EmptyState, ProgressIndicator } from '@/ui/overlays';
@@ -56,6 +63,17 @@ const SOURCE_LABEL = {
   pdf: 'search.sourcePdf',
   hwr: 'search.sourceHandwriting',
 } as const;
+
+/**
+ * The editor route of a hit (07 §1.2: a tap opens `#/n/<notebookId>?page=<pageId>`). Mirrors the router's
+ * `formatRoute({ kind: 'editor' })` (ia.md), which a feature may not import.
+ */
+export function hitHref(hit: Pick<SearchHit, 'notebookId' | 'pageId'>): string {
+  const base = `#/n/${encodeURIComponent(hit.notebookId)}`;
+  return hit.pageId !== undefined && hit.pageId.length > 0
+    ? `${base}?page=${encodeURIComponent(hit.pageId)}`
+    : base;
+}
 
 /** Whole megabytes of the manifest's download total (R7 `{size}`). */
 export function sizeLabel(bytes: number): string {
@@ -138,15 +156,20 @@ function ResultRow({ hit, deps, query, open }: RowProps): JSX.Element | null {
   const trail = folderTrail(deps, entry.folder);
   const color = hit.kind === 'notebook' ? (deps.coverColor?.(entry.cover) ?? null) : null;
   const titleHit = hit.source === 'title';
-  const onClick = (): void => {
+  const onClick = (event: MouseEvent<HTMLAnchorElement>): void => {
+    // A modified click keeps the browser's own link behaviour (new tab or window), as B9's notebook cards do.
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
     if (hit.pageId !== undefined) {
       setPendingReveal({ notebookId: hit.notebookId, pageId: hit.pageId, query });
     }
     open(hit.notebookId, hit.pageId);
   };
+  // A link, like the collection's cards it replaces: the row navigates, and links are what assistive technology and
+  // B9's tests look for in the Library.
   return (
     <li className={styles.item}>
-      <button type="button" className={styles.row} onClick={onClick}>
+      <a href={hitHref(hit)} className={styles.row} onClick={onClick}>
         <span
           className={color === null ? styles.thumbPaper : styles.thumbCover}
           style={color === null ? undefined : { background: color }}
@@ -188,7 +211,7 @@ function ResultRow({ hit, deps, query, open }: RowProps): JSX.Element | null {
         ) : (
           <Icon name="chevron-right" size="md" className={styles.chevron ?? ''} />
         )}
-      </button>
+      </a>
     </li>
   );
 }
