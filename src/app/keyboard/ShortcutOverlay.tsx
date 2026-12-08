@@ -259,7 +259,8 @@ export default function ShortcutOverlay(): JSX.Element {
         className={styles.sheet}
         data-testid="shortcut-overlay"
       >
-        <header className={styles.head}>
+        {/* Plain divs: a <header> or <footer> here would add a second banner or contentinfo landmark. */}
+        <div className={styles.head}>
           <div className={styles.titleRow}>
             <span className={styles.badge}>
               <Icon name="keyboard" size={19} />
@@ -278,7 +279,7 @@ export default function ShortcutOverlay(): JSX.Element {
             />
             <IconButton icon="x" label={t('common.close')} onClick={closeShortcutOverlay} />
           </div>
-        </header>
+        </div>
         <div role="tabpanel" aria-label={tabLabel(tab)} className={styles.body} data-tab={tab}>
           {tab === 'keyboard' ? (
             <KeyboardPanel services={services} />
@@ -286,7 +287,7 @@ export default function ShortcutOverlay(): JSX.Element {
             <TouchPencilPanel services={services} />
           )}
         </div>
-        <footer className={styles.foot}>
+        <div className={styles.foot}>
           {tab === 'keyboard' ? (
             <p className={styles.footNote}>
               {t('shortcuts.typingNote')} {t('shortcuts.reservedNote')}
@@ -295,7 +296,7 @@ export default function ShortcutOverlay(): JSX.Element {
           <Button variant="primary" pill className={styles.done} onClick={closeShortcutOverlay}>
             {t('common.done')}
           </Button>
-        </footer>
+        </div>
       </div>
     </div>
   );

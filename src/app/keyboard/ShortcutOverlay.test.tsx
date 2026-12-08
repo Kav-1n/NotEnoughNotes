@@ -62,6 +62,8 @@ describe('ShortcutOverlay', () => {
     expect(document.activeElement).toBe(keyboard);
     const panel = within(dialog()).getByRole('tabpanel', { name: t('shortcuts.tabKeyboard') });
     expect(panel.dataset.tab).toBe('keyboard');
+    // The sheet's head and foot add no landmarks next to the page's own banner (axe landmark-no-duplicate-banner).
+    expect(dialog().querySelector('header, footer')).toBeNull();
 
     // Escape goes through the overlay stack (the keymap's closeTopOverlay step).
     act(() => {
