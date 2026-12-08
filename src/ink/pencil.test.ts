@@ -17,6 +17,7 @@ import {
   INK_ALGORITHM_VERSION,
   SUPPORTED_ALGORITHM_VERSIONS,
   coreConfigFor,
+  feedStroke,
   outlineBounds,
   outlineStroke,
   renderOutline,
@@ -31,6 +32,7 @@ import {
   PENCIL_GRAIN_JITTER,
   PENCIL_GRAIN_MARGIN,
   PENCIL_GRAIN_MAX_CELLS,
+  PENCIL_GRAIN_MAX_VISITS,
   PENCIL_GRAIN_TURNS,
   PENCIL_MAX_COVERAGE,
   PENCIL_MIN_COVERAGE,
@@ -1102,6 +1104,7 @@ const EXPECTED_CONSTANTS = [
   'PENCIL_GRAIN_JITTER',
   'PENCIL_GRAIN_MARGIN',
   'PENCIL_GRAIN_MAX_CELLS',
+  'PENCIL_GRAIN_MAX_VISITS',
   'PENCIL_GRAIN_TURNS',
   'PENCIL_MAX_COVERAGE',
   'PENCIL_MAX_TILT_WIDEN',
@@ -1367,6 +1370,108 @@ describe('pencil outlines (B1p)', () => {
         expect(o.points.every((v) => Number.isFinite(v))).toBe(true);
         expect(holeQuads(o).length / 8).toBeLessThanOrEqual(PENCIL_GRAIN_MAX_CELLS);
       }
+    },
+    SLOW,
+  );
+
+  it(
+    'the grain reaches the end of long, dense shading; only hostile records reach its bounds',
+    () => {
+      // Held flat and pressed hard, the widest capsules overlap most: each segment visits about
+      // 330 cells at 16 pt. Before the visit bound was split from the cell bound, the grain of
+      // this line stopped at x = 424 and that of the zig-zag after 6 of its 20 passes.
+      const flat = (width: number, p: number, x: number[], y: number[]): StrokeData =>
+        makeStroke({
+          tool: TOOL.pencil,
+          style: { width },
+          x,
+          y,
+          t: x.map((_, i) => i * 4),
+          pressure: x.map(() => p),
+          altitude: x.map(() => 0),
+          azimuth: x.map(() => 1),
+        });
+      const grained = (
+        s: StrokeData,
+      ): { visits: number; cells: number; settled: number; centres: [number, number][] } => {
+        const core = createCore(coreConfigFor(s, false));
+        feedStroke(core, s);
+        const g = core.grain;
+        if (g === null) throw new Error('a pencil core has grain state');
+        const { visits, cells, settled } = g;
+        const o = renderOutline(TOOL.pencil, coreRender(core));
+        expect(o.points.every((v) => Number.isFinite(v))).toBe(true);
+        const q = holeQuads(o);
+        const centres = Array.from({ length: q.length / 8 }, (_, h) => holeCentre(q, h));
+        return { visits, cells, settled, centres };
+      };
+      const xs = (n: number, step: number): number[] =>
+        Array.from({ length: n }, (_, i) => 0.37 + i * step);
+      const lastX = (centres: readonly [number, number][]): number =>
+        centres.reduce((m, [x]) => Math.max(m, x), -Infinity);
+
+      // A straight 3,000 pt line, samples 0.5 pt apart: holes in every 500 pt of it.
+      const lineX = xs(6001, 0.5);
+      const line = grained(
+        flat(
+          16,
+          1,
+          lineX,
+          lineX.map(() => 5.11),
+        ),
+      );
+      expect(line.visits / line.settled).toBeLessThan(400);
+      expect(line.visits).toBeLessThan(PENCIL_GRAIN_MAX_VISITS / 4);
+      expect(line.cells).toBeLessThan(PENCIL_GRAIN_MAX_CELLS / 8);
+      for (let band = 0; band < 6; band++) {
+        const inBand = line.centres.filter(([x]) => x >= band * 500 && x < (band + 1) * 500);
+        expect(inBand.length, `holes in band ${String(band)} (500 pt each)`).toBeGreaterThan(1000);
+      }
+
+      // Zig-zag shading: 20 passes of 200 pt, 0.6 × width apart, samples every 1 pt.
+      const zx: number[] = [];
+      const zy: number[] = [];
+      for (let pass = 0; pass < 20; pass++) {
+        for (let i = 0; i <= 200; i++) {
+          zx.push(pass % 2 === 0 ? i : 200 - i);
+          zy.push((pass + i / 200) * 9.6);
+        }
+      }
+      const zig = grained(flat(16, 0.7, zx, zy));
+      for (let pass = 0; pass < 20; pass++) {
+        const inPass = zig.centres.filter(([, y]) => y >= pass * 9.6 && y < (pass + 1) * 9.6);
+        expect(inPass.length, `holes in pass ${String(pass)}`).toBeGreaterThan(50);
+      }
+
+      // Hostile: 1,000 pt wide, so every segment revisits about 900 cells; the visit bound
+      // stops the grain about 2,000 pt in and the rest of the 20,000 pt body is solid graphite.
+      const wideX = xs(20001, 1);
+      const wide = grained(
+        flat(
+          1000,
+          1,
+          wideX,
+          wideX.map(() => 5.11),
+        ),
+      );
+      expect(wide.visits).toBe(PENCIL_GRAIN_MAX_VISITS);
+      expect(wide.cells).toBeLessThan(PENCIL_GRAIN_MAX_CELLS);
+      expect(lastX(wide.centres)).toBeLessThan(5000);
+
+      // Hostile: segments 10⁶ pt long; the cell bound stops the grain first.
+      const far = grained(
+        makeStroke({
+          tool: TOOL.pencil,
+          style: { width: 16 },
+          x: [0, 1e6, 2e6, 3e6],
+          y: [0, 0, 0, 0],
+          pressure: [0.1, 0.1, 0.1, 0.1],
+        }),
+      );
+      expect(far.cells).toBe(PENCIL_GRAIN_MAX_CELLS);
+      expect(far.visits).toBeLessThan(PENCIL_GRAIN_MAX_VISITS);
+      expect(far.centres.length).toBeLessThanOrEqual(PENCIL_GRAIN_MAX_CELLS);
+      expect(lastX(far.centres)).toBeLessThan(1e6);
     },
     SLOW,
   );

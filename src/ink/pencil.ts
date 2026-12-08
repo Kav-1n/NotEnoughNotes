@@ -54,13 +54,22 @@ export const PENCIL_GRAIN_MARGIN = 0.1;
 /** Number of hole rotations: multiples of π/16 (a square repeats every π/2). */
 export const PENCIL_GRAIN_TURNS = 8;
 /**
- * Most lattice cells one stroke's grain visits, counted in segment order. A guard against
- * hostile records (a decoded stroke may hold segments 10¹³ pt long or a width of 10³⁰ pt): past
- * it the rest of the body is solid graphite. Hand-drawn pencil visits about 1,000 cells per
- * 100 pt at any width (README § Pencil), so only one continuous stroke longer than about
- * 26,000 pt of dense shading reaches it.
+ * Most lattice cells one stroke's grain decides, counted in segment order: it bounds the
+ * decided set and the hole count of hostile records (a decoded stroke may hold segments
+ * 10¹³ pt long or a width of 10³⁰ pt). Past it the rest of the body is solid graphite.
+ * Hand-drawn pencil decides at most about 800 cells per 100 pt at any width (README § Pencil),
+ * so only one continuous stroke longer than about 30,000 pt reaches it.
  */
 export const PENCIL_GRAIN_MAX_CELLS = 2 ** 18;
+/**
+ * Most lattice cells one stroke's grain visits, counted in segment order: the work bound for
+ * hostile records. Consecutive capsules overlap, so a segment revisits most of its
+ * neighbour's cells: held flat and pressed hard, hand-drawn pencil visits about 21 cells per
+ * segment per point of width (about 330 at 16 pt), so a record of the most samples
+ * (`MAX_SAMPLES`, 20,000) stays under this bound up to about 40 pt wide. Past it the rest of
+ * the body is solid graphite.
+ */
+export const PENCIL_GRAIN_MAX_VISITS = 2 ** 24;
 
 /**
  * How much of the lead's footprint is graphite, in [`PENCIL_MIN_COVERAGE`,
@@ -274,6 +283,8 @@ export interface PencilGrain {
   settled: number;
   /** Lattice cells visited so far (settled segments, plus the render in progress). */
   visits: number;
+  /** Lattice cells decided so far (settled segments, plus the render in progress). */
+  cells: number;
   /** Hole quads of the settled segments, 8 numbers each. */
   readonly holes: number[];
   /** Decided cells: ix → set of iy. */
@@ -305,6 +316,7 @@ export function createGrain(
     kr: new Float64Array(capacity),
     settled: 0,
     visits: 0,
+    cells: 0,
     holes: [],
     decided: new Map(),
     undo: [],
@@ -478,6 +490,11 @@ function decide(g: PencilGrain, ix: number, iy: number, rendering: boolean): boo
   return true;
 }
 
+/** True once the stroke's grain has used up its visits or its decided cells. */
+function spent(g: PencilGrain): boolean {
+  return g.visits >= PENCIL_GRAIN_MAX_VISITS || g.cells >= PENCIL_GRAIN_MAX_CELLS;
+}
+
 function rollback(g: PencilGrain): void {
   for (let i = 0; i < g.undo.length; i += 2) {
     const column = g.decided.get(g.undo[i] ?? 0);
@@ -503,7 +520,7 @@ function decideSegment(
   polygon: () => number,
   rendering: boolean,
 ): void {
-  if (!(radius > 0) || g.visits >= PENCIL_GRAIN_MAX_CELLS) {
+  if (!(radius > 0) || spent(g)) {
     return;
   }
   const x0 = planes.kx[j] ?? 0;
@@ -544,7 +561,7 @@ function decideSegment(
     const iyFirst = Math.floor((Math.min(ya, yb) - radius) / cell) - 1;
     const iyLast = Math.floor((Math.max(ya, yb) + radius) / cell) + 1;
     for (let iy = iyFirst; iy <= iyLast; iy++) {
-      if (g.visits >= PENCIL_GRAIN_MAX_CELLS) {
+      if (spent(g)) {
         return;
       }
       g.visits++;
@@ -558,6 +575,7 @@ function decideSegment(
       if (ex * ex + ey * ey > r2 || !decide(g, ix, iy, rendering)) {
         continue;
       }
+      g.cells++;
       if (toothAt(ix, iy) < pencilCoverage(p0 + (p1 - p0) * t, t0 + (t1 - t0) * t)) {
         continue;
       }
@@ -650,7 +668,7 @@ export function renderGrain(
   window: number,
 ): GrainRender {
   const tail: number[] = [];
-  const visits = g.visits;
+  const { visits, cells } = g;
   for (let j = g.settled; j + 1 < planes.K; j++) {
     const radius = segmentRadius(g, planes, j);
     const reach = segmentReach(g, radius);
@@ -663,6 +681,7 @@ export function renderGrain(
   }
   rollback(g);
   g.visits = visits;
+  g.cells = cells;
   return joinHoles(g, tail);
 }
 
@@ -670,8 +689,9 @@ export function renderGrain(
  * The holes of a dot (one kept point) of radius `r` drawn as a 13-gon: cells within
  * `r·cos²(π/13) − ρ·wP(p)/PENCIL_PRESSURE_WIDTH_MIN` of the centre (the 13-gon's traced fill
  * contains the disc of radius r·cos²(π/13), the in-circle of its edge midpoints), decided at
- * the point's pressure and altitude. Like a segment, a dot visits at most
- * `PENCIL_GRAIN_MAX_CELLS` cells; past that its body is solid graphite.
+ * the point's pressure and altitude. A dot visits at most `PENCIL_GRAIN_MAX_CELLS` cells (a
+ * hand-drawn one visits under a thousand), so it decides at most that many; past that its body
+ * is solid graphite.
  */
 export function dotGrain(g: PencilGrain, planes: GrainPlanes, r: number): GrainRender {
   const tail: number[] = [];
