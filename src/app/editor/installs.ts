@@ -4,7 +4,6 @@ import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { registerSlotFill } from '@/app/slots';
 import type { AppServices } from '@/app/services';
-import { registerSlotFill } from '@/app/slots';
 import { install as installText } from '@/features/text';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 
