@@ -1,6 +1,7 @@
 import { useMemo, useState, type JSX } from 'react';
 import { Wordmark } from '@/ui/brand';
 import { Icon } from '@/ui/icons';
+import '@/ui/strings/registerEditor';
 import {
   ContextMenu,
   Dialog,
