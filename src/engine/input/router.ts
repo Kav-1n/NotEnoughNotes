@@ -103,8 +103,12 @@ export interface RouterCaps {
 export interface RouterHost {
   tool(): Tool | null;
   interceptor(): PointerInterceptor | null;
-  /** The page owning a contact that starts at this client point: the page under it, else the nearest one. */
-  ownerAt(clientX: number, clientY: number): PageAt | null;
+  /**
+   * The page owning a contact that starts at this client point: the page under it, else the nearest one. `draws`: the
+   * contact would draw or claim (a pen or primary mouse button without space-pan), so a page that cannot take it
+   * may tell the user; pans, gesture touches and hover pass `false`.
+   */
+  ownerAt(clientX: number, clientY: number, draws?: boolean): PageAt | null;
   /** Client point → page pt of `pageId` (valid outside the page too). */
   toPage(pageId: string, clientX: number, clientY: number): Point;
   config(): GestureConfig;
@@ -552,7 +556,10 @@ export function createRouter(options: RouterOptions): Router {
   function onDown(e: RawPointerEvent): Contact | null {
     const stale = contacts.get(e.pointerId);
     if (stale !== undefined) endContact(stale, 'lifecycle', e.t);
-    const owner = host.ownerAt(e.x, e.y);
+    // Only a pen or primary mouse contact without space-pan draws or claims here (touch claims need an open page).
+    const draws =
+      (e.pointerType === 'pen' || (e.pointerType === 'mouse' && e.button === 0)) && !spacePan;
+    const owner = host.ownerAt(e.x, e.y, draws);
     const c: Contact = {
       id: e.pointerId,
       type: e.pointerType,

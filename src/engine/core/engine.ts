@@ -111,6 +111,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   let layout = computeLayout([]);
   let origin = { left: 0, top: 0 };
   let wanted: readonly string[] = [];
+  let lastCurrentId: string | null = null;
   let destroyed = false;
   let mounted = false;
   let notebookOpened = false;
@@ -376,17 +377,18 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     );
     requestFrame();
   }
-  let pageUnavailable = false;
+  /**
+   * Pages a drawing contact was refused on because their document is not open (B1b-fix ruling 8). The notice
+   * (`status.pageUnavailable`) shows while one is left; each leaves the set when it opens or leaves the screen.
+   */
+  const unavailablePages = new Set<string>();
   let writesRefused = false;
   const pageDocs = createPageDocs({
     docs,
     model,
     history,
     onOpened(pageId, page) {
-      if (pageUnavailable) {
-        pageUnavailable = false;
-        emit('status');
-      }
+      unavailablePages.delete(pageId);
       views.set(
         pageId,
         createPageView({
@@ -490,7 +492,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
           readOnly: readOnly(),
           localEditCount,
           decodeFailures: [...views.values()].reduce((n, v) => n + v.index.decodeFailures, 0),
-          pageUnavailable,
+          pageUnavailable: unavailablePages.size > 0,
         });
         break;
     }
@@ -663,7 +665,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     const { width, height, dpr } = cameraModel.viewport();
     const top = cameraModel.toWorld({ x: 0, y: 0 });
     const bottom = cameraModel.toWorld({ x: width, y: height });
-    const fallback = current()?.index ?? 0;
+    const currentPage = current();
+    const fallback = currentPage?.index ?? 0;
     const [first, last] = layout.rangeForRows(top.y, bottom.y) ?? [fallback, fallback];
     const next = layout.pages
       .slice(Math.max(0, first - OPEN_PAGES), last + OPEN_PAGES + 1)
@@ -671,6 +674,20 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     if (next.length !== wanted.length || next.some((id, i) => id !== wanted[i])) {
       wanted = next;
       pageDocs.setWanted(wanted);
+    }
+    // A page that failed to open retries when it becomes current (B1b-fix ruling 8).
+    const currentId = currentPage?.id ?? null;
+    if (currentId !== lastCurrentId) {
+      lastCurrentId = currentId;
+      if (currentId !== null) pageDocs.retry(currentId);
+    }
+    if (unavailablePages.size > 0) {
+      const before = unavailablePages.size;
+      for (const id of unavailablePages) {
+        const index = layout.get(id)?.index;
+        if (index === undefined || index < first || index > last) unavailablePages.delete(id);
+      }
+      if (unavailablePages.size !== before) emit('status');
     }
     const pageTiles: TilePageView[] = [];
     let needsPrefetch = false;
@@ -962,14 +979,19 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       host: {
         tool: () => (readOnly() || history.busy ? null : activeTool),
         interceptor: () => (readOnly() || history.busy ? null : interceptor),
-        ownerAt: (x, y) => {
+        ownerAt: (x, y, draws = false) => {
           const owner = pages.pageAt({ x, y });
           if (owner === null || readOnly() || pageDocs.get(owner.pageId) !== null) return owner;
           // The page document is not open: refuse the contact before any ink is drawn (never drop a stroke silently).
-          if (!pageUnavailable) {
-            pageUnavailable = true;
-            deps.announce(deps.strings.pageUnavailable);
-            emit('status');
+          // Only a contact that would draw or claim gets the notice, and a failed page retries now (ruling 8).
+          if (draws) {
+            pageDocs.retry(owner.pageId);
+            const first = unavailablePages.size === 0;
+            unavailablePages.add(owner.pageId);
+            if (first) {
+              deps.announce(deps.strings.pageUnavailable);
+              emit('status');
+            }
           }
           return null;
         },

@@ -1083,3 +1083,60 @@ describe('router: input routing hardening (B1b-fix ruling 7)', () => {
     expect(rig.router.liveTokens).toBe(0);
   });
 });
+
+describe('router: page owner intent (B1b-fix ruling 8)', () => {
+  beforeEach(() => {
+    rig = makeRig();
+  });
+
+  it('asks for the owner with draws only for a pen or primary mouse contact without space-pan', () => {
+    const ownerAt = vi.spyOn(rig.host, 'ownerAt');
+    const drawsFor = (fire: () => void): boolean | undefined => {
+      ownerAt.mockClear();
+      fire();
+      return ownerAt.mock.calls[0]?.[2];
+    };
+    expect(
+      drawsFor(() => {
+        penStroke(rig, 10);
+      }),
+    ).toBe(true);
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 20 });
+    const mouse = { pointerId: 2, pointerType: 'mouse' as const };
+    expect(
+      drawsFor(() => firePointer(rig.viewport, 'pointerdown', { ...mouse, timeStamp: 30 })),
+    ).toBe(true);
+    firePointer(rig.viewport, 'pointerup', { ...mouse, timeStamp: 40 });
+    expect(
+      drawsFor(() =>
+        firePointer(rig.viewport, 'pointerdown', { ...mouse, button: 1, timeStamp: 50 }),
+      ),
+    ).toBe(false);
+    firePointer(rig.viewport, 'pointerup', { ...mouse, button: 1, timeStamp: 60 });
+    expect(
+      drawsFor(() =>
+        firePointer(rig.viewport, 'pointerdown', { ...mouse, button: 2, timeStamp: 70 }),
+      ),
+    ).toBe(false);
+    firePointer(rig.viewport, 'pointerup', { ...mouse, button: 2, timeStamp: 80 });
+    const touch = { pointerId: 3, pointerType: 'touch' as const };
+    expect(
+      drawsFor(() => firePointer(rig.viewport, 'pointerdown', { ...touch, timeStamp: 900 })),
+    ).toBe(false);
+    firePointer(rig.viewport, 'pointerup', { ...touch, timeStamp: 910 });
+    rig.router.setSpacePanActive(true);
+    expect(
+      drawsFor(() => {
+        penStroke(rig, 1000);
+      }),
+    ).toBe(false);
+    firePointer(rig.viewport, 'pointerup', { timeStamp: 1010 });
+    rig.router.setSpacePanActive(false);
+    expect(
+      drawsFor(() =>
+        firePointer(rig.viewport, 'pointermove', { buttons: 0, clientX: 40, timeStamp: 1100 }),
+      ),
+    ).toBeUndefined();
+    expect(ownerAt).toHaveBeenCalledTimes(1); // the hover asked without an intent
+  });
+});

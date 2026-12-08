@@ -21,6 +21,7 @@ import { createActionRegistry } from '../actions';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
 import { installGestures } from '../gestures';
 import type { RawPointerKind, Router } from '../input/router';
+import { OPEN_RETRY_MS } from '../layout/docs';
 import {
   createBackgroundRegistry,
   createEngineExtensionRegistry,
@@ -309,6 +310,11 @@ function drawPointer(router: Router, point: Point) {
       predicted: [],
     });
   };
+}
+
+/** Lets document opens and their callbacks settle. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
 }
 
 describe('engine integration', () => {
@@ -629,6 +635,95 @@ describe('engine integration', () => {
     expect(s.announce).toHaveBeenCalledWith('Page unavailable');
     expect(engine.getSnapshot('status')).toMatchObject({ pageUnavailable: true });
     expect(router.liveTokens).toBe(0);
+    await engine.destroy();
+  });
+
+  it('warns only drawing contacts about an unopened page, until that page opens (B1b-fix ruling 8)', async () => {
+    const s = await setup();
+    const other = s.notebook.pages.create({ id: 'other-page' });
+    const releaseOther = s.docs.hold(pageDocId(other.id));
+    const id = pageDocId(s.page.id);
+    s.docs.fail(id);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const unavailable = () => engine.getSnapshot('status').pageUnavailable;
+    // A middle-button pan, a right click and a finger on the page are no attempt to write: no notice.
+    const { x, y } = point;
+    const middle = rawPointer(router, 'mouse', 2, 1);
+    middle('down', 0, x, y, 4);
+    middle('move', 10, x + 30, y, 4);
+    middle('up', 20, x + 30, y, 0);
+    const right = rawPointer(router, 'mouse', 3, 2);
+    right('down', 30, x, y, 2);
+    right('up', 40, x, y, 0);
+    const finger = rawPointer(router, 'touch', 4);
+    finger('down', 50, x, y, 1);
+    finger('up', 60, x, y, 0);
+    expect(s.announce).not.toHaveBeenCalledWith('Page unavailable');
+    expect(unavailable()).toBe(false);
+    // A pen gets the notice, and the failed page retries at once.
+    const open = vi.spyOn(s.docs, 'open');
+    const pen = drawPointer(router, point);
+    pen('down', 100, 0, 1);
+    pen('up', 120, 10, 0);
+    pen('down', 200, 0, 1);
+    pen('up', 220, 10, 0);
+    expect(s.announce.mock.calls.filter(([m]) => m === 'Page unavailable')).toHaveLength(1);
+    expect(unavailable()).toBe(true);
+    expect(open.mock.calls.filter(([doc]) => doc === id)).toHaveLength(1);
+    // Another page opening leaves the notice up.
+    releaseOther();
+    await settle();
+    expect(runtime.pages.page(other.id)).not.toBeNull();
+    expect(unavailable()).toBe(true);
+    // The page opening on a backoff retry takes it down.
+    s.docs.fail(id, 0);
+    s.clock.advance(OPEN_RETRY_MS);
+    await settle();
+    expect(runtime.pages.page(s.page.id)).not.toBeNull();
+    expect(unavailable()).toBe(false);
+    await engine.destroy();
+  });
+
+  it('takes the notice down when the page leaves the screen and retries it when it is current again', async () => {
+    const s = await setup();
+    s.notebook.pages.create({ id: 'middle-page' });
+    s.notebook.pages.create({ id: 'last-page' });
+    const id = pageDocId(s.page.id);
+    s.docs.fail(id);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    const router = runtime?.router();
+    const point = runtime?.camera.toClient(s.page.id, { x: 42, y: 51 });
+    if (!runtime || !router || !point) throw new Error('Engine did not start');
+    const pen = drawPointer(router, point);
+    pen('down', 0, 0, 1);
+    pen('up', 20, 10, 0);
+    expect(engine.getSnapshot('status').pageUnavailable).toBe(true);
+    const step = async () => {
+      for (let i = 0; i < 12; i += 1) {
+        await Promise.resolve();
+        s.frames.step();
+      }
+    };
+    runtime.pages.scrollToPage('middle-page');
+    await step();
+    expect(runtime.pages.currentId()).toBe('middle-page');
+    expect(engine.getSnapshot('status').pageUnavailable).toBe(false);
+    const open = vi.spyOn(s.docs, 'open');
+    runtime.pages.scrollToPage(s.page.id);
+    await step();
+    expect(runtime.pages.currentId()).toBe(s.page.id);
+    expect(open.mock.calls.filter(([doc]) => doc === id)).toHaveLength(1);
+    // Becoming current again is no attempt to write: the notice stays down.
+    expect(engine.getSnapshot('status').pageUnavailable).toBe(false);
     await engine.destroy();
   });
 
