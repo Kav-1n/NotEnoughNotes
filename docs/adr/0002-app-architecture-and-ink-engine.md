@@ -373,3 +373,7 @@ The engine never imports `storage`, `ui` or a feature. `app/` injects what it ne
   `#/tag/<id>` (Back goes to `#/`; a missing id shows an empty state, never a redirect).
 - 2026-12-08 · owner decision (R7 C1) · §8 · the laser moves from "later (P2)" to v1.0 as B14p, built in the app
   layer on the public `Tool` contract and never stored as the active tool.
+- 2026-12-08 · coordinator (B4-fix ruling 7) · §2 · a feature may add `features/<x>/boot.ts`, a second public
+  entry importable only from `app/`, for library-side duties (B9 seam registrations, blob pins, lazy covers).
+  `boot.ts` never imports the feature's `index.ts`, which may re-export it; editor registrations stay behind
+  `index.ts` and install from `installEditor`.

@@ -144,8 +144,9 @@ function allFinite(a: Float64Array): boolean {
 }
 
 /**
- * Throws (`invariant`) unless the stroke is structurally sound: tool 1–6, a valid style,
- * at least one sample, equal-length finite columns, a pressure plane exactly when measured,
+ * Throws (`invariant`) unless the stroke is structurally sound: tool 1–6, a valid style (its
+ * width finite and > 0 once rounded to f32, as the codec stores it and the core uses it), at
+ * least one sample, equal-length finite columns, a pressure plane exactly when measured,
  * altitude and azimuth together. Sample count and the codec's position range are not
  * checked here (the encoder checks them).
  */
@@ -153,7 +154,8 @@ export function assertValidStroke(stroke: StrokeData): void {
   invariant(Number.isInteger(stroke.tool) && stroke.tool >= 1 && stroke.tool <= 6, 'bad tool');
   const st = stroke.style;
   invariant(isColorHex(st.color), 'style.color must be #RRGGBBAA');
-  invariant(Number.isFinite(st.width) && st.width > 0, 'style.width must be finite and > 0');
+  const width32 = Math.fround(st.width);
+  invariant(Number.isFinite(width32) && width32 > 0, 'style.width must be finite and > 0 as f32');
   invariant(
     Number.isInteger(st.stabiliser) && st.stabiliser >= 0 && st.stabiliser <= 100,
     'style.stabiliser must be an integer 0–100',
