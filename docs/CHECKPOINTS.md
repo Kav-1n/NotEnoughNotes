@@ -496,3 +496,55 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   tokens, exercise checks, Reopen double tap); B3x and B13 fix rulings being drafted; B11w waits for B11's re-check.
 - **Next:** trains 5 and 6; B3x and B13 fix rounds (both merge B12's fix head); B11 re-check and the sync train
   (B11, B11w, B11v with the P1 repoints and B6's `requestBlob` wiring); B10, B7, B8 and B11v reviews.
+
+## CP-16 — 2026-12-08 (merge trains 5 and 6: B4, B6, P1 slice B, B12; train 7 and the sync train staged)
+
+- **Merge trains 5 and 6** (`4447ad2`; `Kav1n/train-6` at `47f36c1`, which contains train 5 `8ac9cfb`): B14p N2
+  (`d6550ae`), B4 pages after re-check 2 (`c194fff`) with its train-6 fix (`5e90a00`: the add-page end card keeps
+  its physical size at every zoom), B6 images (re-check PASS `4a9f3bc`), P1 slice B (`a9f50a9`; gemini-4-carbon
+  review PASS `856702d`) and B12 gestures after its fix round (`e68f6fb`; gemini-4-carbon re-check PASS `94573d1`,
+  no findings). Library entry 184.5 KB gz, editor chunk 160.6 KB.
+  Full CI ticket 157 passed stages 1–6; stage 7 stopped at Playwright's 60-minute global timeout (load average near
+  45) after 746 of 807 tests: 672 passed, 73 skipped, and the known WebKit dark-mode axe flake failed once
+  (`b4-pages:780` on webkit-portrait; it passed alone). The 61 tests it did not reach ran one spec file per command:
+  58 passed, 2 skipped by design, and the same flake failed once on webkit-slim and passed alone. Stages 8–9 passed
+  with `--from 8`. The merge's non-docs tree equals `47f36c1`.
+- **CI history:** ticket 145 (train 5) failed at stage 7 on an orphaned `vite preview` (KNOWN_ISSUES, CI); ticket
+  150 was cancelled when train 5 folded into train 6. Ticket 147 failed stage 7 on 16 add-page end-card geometry
+  checks (fixed by `5e90a00`), INK-2 on webkit-portrait and the known WebKit dark-mode axe flake in `b4-pages`
+  (2/2 alone). INK-2 bisected to the B4 merge `776113f`: ruled paper, now the default, counted as ink in the probe
+  window; the coordinator's test fix `47f36c1` counts only ink-dark pixels and still fails with smoothing off.
+  Ticket 154 stopped on its guard (B4's fix not yet merged); ticket 156 was cancelled to add the INK-2 fix.
+  Ticket 157 is the run above (KNOWN_ISSUES, CI: the global timeout).
+- **Owner answers:** G1 icons approved (15:06 UTC: Apple Pencil only uses Lucide `pointer-off`; a new Ballpoint
+  glyph, Fineliner `pen`, Graphite Pencil `pencil-line`; Focus mode `maximize` to enter, `minimize` on the exit
+  puck). U2 presets approved to merge (15:19 UTC) with "Save current highlighter as preset" and the add row first
+  in More.
+- **Reviews and rounds:** the G1 wiring check (`fe6d600`: the Enter-focus control still showed `eye`, the exit
+  puck the active tool) → last wiring round `dfddd5b` (merges train 6 and U2) → claude-opus-5-5 re-check PASS
+  (`9dc8c1f`). U2's polish check (`f969e2b`: the denser sheet body reached every compact sheet) → polish fix
+  `7d9cafc` (More only) → claude-opus-5-5 re-check PASS (`28a2bd6`). B8 built (`0d2e0e4`) → claude-sonnet-5-5
+  review FIX NEEDED (`3fa6f8c`: a failed chunk write stops all later persistence; a re-recovery appends a duplicate
+  segment) → fix round on rulings `d9c854a`. B3x's fix round on the same rulings finished (`36c2b75`; coverage
+  ticket 159 above every threshold) → claude-opus-5-5 re-check; B13's is in its final checks. B11's
+  gemini-4-carbon re-check PASS (`178a477`: all 8 guard mutations killed; 3 minors and 2 nits go to KNOWN_ISSUES).
+- **Sync train staged** (`Kav1n/sync-train-stage`, worktree `train3`): B11 (`8a3dd30`) and B11w (`a0c4ece`) with
+  the coordinator's integration commit `f499b87` (P1 repoints, direct `SafetyBanner` imports, the
+  `restoreTrashedNotebook` re-export, B6's `requestBlob` wired, E4 flipped to `it`). Two E4 integration tests failed
+  on B11's contact gate (ruling 17) against B11w's wiring → claude-opus-5-5 fix `6140d6f` (a local commit counts as
+  pending at once, even during a contact) with a stricter E4 sign-in test. Two B11w offline E2E cases then failed
+  on train 6's lazy cover chunk: after B14's prevented `vite:preloadError`, a failed `import()` resolves to
+  `undefined` → cover fix `48de910` (a module-level loader renders the plain fill and retries on the next mount
+  and when the window comes back online) and a gemini-4-carbon review PASS of the round (`7d6737f`: 0 blockers,
+  0 majors, 3 minors, 2 nits). Its minor 3 is fixed in the train: `49b733e` imports `BlobUnavailableError` by
+  path, so the editor chunk no longer links the sync core (202.2 → 164.3 KB gz). `41a339c` raises Playwright's
+  global timeout to 90 minutes. Full CI ticket 162 is in line. B11v follows in a later train so that it does not
+  hold up B11 and B11w.
+- **Train 7 staged** (`Kav1n/train-7-stage`, worktree `train2`): B12's lift of B14p's four `test.fixme` cases
+  (`988ecac`), G1 after its re-check (`9dc8c1f`, which carries U2 `21a9cae`; merge `26e07a3`, with the re-check's
+  one-line `components.md` fix `2774b5f`), U2's polish fix after its re-check (`28a2bd6`; merge `e6bca94`) and the
+  coordinator's E2E fix `91a0e66` (`settleTransitions` waits two frames, then until no transition is listed). B8
+  rides a later train. Full CI ticket 160 started at 17:08 UTC. The sync train merges train 7 before its own CI,
+  so the two CIs can run at the same time.
+- **Next:** train 7's CI, then the sync train's (stacked on train 7); the B3x and B13 re-checks and trains; the B10
+  and B7 reviews, the B8 re-check and B11v's review.

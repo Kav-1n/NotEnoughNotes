@@ -99,6 +99,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Internal Note Link** | `link` / `external-link` | `<Link />` / `<ExternalLink />` | Cross-note hyperlinks & URLs |
 | **Show / Hide Layers or Tape** | `eye` / `eye-off` | `<Eye />` / `<EyeOff />` | Reveal all Study Tape covers |
 | **Present** | `presentation` | `<Presentation />` | Presentation mode toggle (More → Share) |
+| **Move Page Up / Down** | `arrow-up` / `arrow-down` | `<ArrowUp />` / `<ArrowDown />` | Page Navigator menu (B4) |
 
 ### 2.4 Library & Navigation
 | Function | Lucide Icon Name | React Component | Notes |
