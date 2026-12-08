@@ -420,3 +420,205 @@ Result: PARTIAL - NOT A MERGE PASS (run full `npm run ci` before merging) · Tot
   - The known WebKit item, `editor-core.spec.ts:7`, passed on webkit-landscape and webkit-portrait (and on chromium-landscape).
 - **Audit:** it passed with 4 moderate findings: the `glob` and `minimatch` advisories, which reach the app through `workbox-build` and `vite-plugin-pwa`. They are not U2's, because U2 changes no dependency (neither `package.json` nor the lockfile is in the diff).
 - **What it proves:** together with stages 1–6 of ticket 103, every CI stage has now passed on U2's sources (Evidence runs covers the one file that changed in between). It does not replace the full `npm run ci` the Seams require after the B3 re-merge, and the fix round needs that run anyway.
+
+## Re-check (2026-12-08)
+
+**Re-check verdict: FIX NEEDED.** 0 blockers, 0 majors, 4 minors, 5 nits.
+
+- Reviewer: claude-opus-5-5.
+- Head: `f40a7a7`. Code is in `1f87848` and `fe9d543`, the sheets in `ed8c198`, the note in `f40a7a7`.
+- Contract: `docs/task-specs/reviews/U2-fix.md`.
+
+The fix round lands almost the whole review:
+- one add slot;
+- visible confirmation off the bar;
+- one-line More rows at 375 pt;
+- focus hand-off after save and remove;
+- 40 pt rings and the badge cap;
+- tokens and hover gating.
+
+The three merges are clean, and every gate I ran is green. Four things keep it from PASS:
+- **Ruling 5:** on the real iPadOS Increase Contrast path, the dark override still beats the high-contrast ring.
+- **Ruling 1:** a save made in Focus Mode gets no toast.
+- **Ruling 8:** the 375 pt rename is a prefs write, not a UI action.
+- **New:** at large text, every row in the compact More sheet truncates, and at 200% one preset's name disappears.
+
+Each fix is small, about an hour in total, and none of them changes an image on the sheet. **The sheet the owner sees is final** (see Sheets).
+
+### Rulings
+
+| # | Status | Evidence |
+|---|---|---|
+| Merges, strings | Met | `0aacea4` and `678c035` equal a clean `git merge-tree` replay. `c5a92b2` conflicted only in the `toolbarItems.ts` destructuring and kept both sides (`mounted = true` at :89, and `presetFeedback = null`). My region script finds 0 lost or resurrected lines across 8 files and 3 merges; the B1b region going from 91 to 2 lines is P1 moving those keys. U2's 6 keys sit at `src/ui/strings/editor.ts:212-223`, each with a `// src:` line. `en.ts` loses only B3's old `presetAdd` ("Pin current pen to preset {n}"), and B3's keys stay at `en.ts:465-471`. Catalogue guards 20/20, `strings.test.ts` 7/7. |
+| 1 Toast off the bar | Partly met (minor 2) | One `saveCurrentPreset` at `ToolsOverlay.tsx:128-168`. Capacity at `:135-138` comes from `barPresetCapacity` (`presets.ts:136-146`), which uses the toolbar's own row tables. Duplicate: in-bar feedback at `:144-146`, toast at `:147-149`. Save: in-bar feedback at `:157-159`, toast at `:160-162`. The toast path makes no extra announce. E2E: `u2-presets.spec.ts:218-221` and `:239-241` (375 pt); `:349-353` and `:363-364` (1180×820, including a duplicate of a preset that lives in More). My mutation re-run fails as it should (below). Gap: Focus Mode. |
+| 2 More rows | Met (see minor 4) | `ariaLabel`, `detail`, `swatch` and `fillWidth` in `ContextMenu.tsx:15-23`, `:46-50`, `:132-137`, `:165`, `:182-226`. MoreMenu (`toMenuItem` at `MoreMenu.tsx:65`) sets `fillWidth` only for the inline compact sheet (`:233`). Rows are 44 to 52 pt (`:213-215`, `:234-236`), and accessible names equal the slot labels. The add row can be reached by scrolling (see the open point below). |
+| 3 Focus hand-off | Met | `focusAfterPresetSave` at `ToolsOverlay.tsx:57-89`, `focusAfterPresetRemove` at `:91-115`, `fromBar` at `:249-254`. `toBeFocused` checks at `u2-presets.spec.ts:112`, `:178` and `:186`. The Pen-button fallback has no UI case that can reach it: Remove needs a bar slot, and the slot that moves up or the add slot always takes focus first. |
+| 4 Badge cap | Met | `Toolbar.module.css:494-503` sets `min(0.625rem, 12px)`. The E2E box check at 150% and 200% is at `:381-439`. |
+| 5 Specificity | Partly met (minor 1) | The highlight is fixed: `:518` and `:526` exclude `.presetSlotHighlight`, E2E at `:446-469`. The HC selected ring is 3 px accent (`:605-610`, `:639-644`). The attribute form is fixed (`:635-648`, E2E at `:471-517`). The media form is not; see minor 1. |
+| 6 Sheets | Met (nit 6) | 48 before and 56 after. The mouse is parked before each capture, the 375 More card is scrolled, and the state row exists. `index.html` uses `srcset` 2x (`:147`) and keeps the fit toggle (`:112`, `:202-203`). |
+| 7 Ring geometry | Met | `.presetFace` and `.presetAddWell` are 40 px (`--space-10`). The selected gap comes from padding plus `background-clip: content-box` (`:456-462`). No capture shows touching rings. |
+| 8 Test gaps | Partly met (minor 3) | TODO(B12) at `:128`. The 820×1180 k = 2 case is at `:317-341` and passes on webkit-portrait. `presets.test.tsx:284` asserts the status text (`:428`, `:440`) and the toast (`:441-452`). Apply (`:253-265`) and duplicate (`:239-241`) go through More. The rename does not go through the UI (`:267-277`). Remove goes through Pen options (`:307-314`). |
+| 9 One save | Met | The action (`:243-256`) and `handleSavePreset` (`:341-343`) both call `saveCurrentPreset`. |
+| 10 Note | Mostly met (nit 5) | Contrast 4.76 and 6.73 (`U2.md:22`). The bundle is measured against `a8536a2` at both ends. `b3-toolbar.spec.ts:224` (`:48`), `toolsUi.test.tsx:666-673` (`:49`), 7 tests. The `toolbar.test.tsx` citation and "Full CI green" are gone. The `/tmp` worktree is listed (`:152`, `:194`), with failure evidence (`:161-172`) and the open point (`:148`). The coordinator already changed §1.2 to 12×3 in `d42cd70`. |
+| 11 Add slot gated | Met | `toolbarItems.ts:143` (`saveAction`), with a unit test. |
+| 12 Tokens | Met | Uses `--space-10`, `--space-3`, `--space-0-5`, `--motion-reduced-duration` and `--motion-micro-duration`. The raw 1.5 px dash, 3 px bar and 2 or 3 px borders have no token: `tokens.css` defines no border widths. §1.3 records the dark ring token. |
+| 13 Hover | Met | `@media (hover: hover)` at `Toolbar.module.css:383-390` and `:444-449`. |
+
+**ContextMenu is additive.** This holds for every caller except MoreMenu, which opts in.
+- The new props are optional and off by default, and `aria-label={undefined}` renders nothing.
+- The label and menu classes change only when a row has a `detail` or the menu is both inline and fill-width.
+- There is one structural change for existing rows: a shortcut is now wrapped in `.menuItemTrail`, and `.menuItemLead` grows (`flex: 1 1 auto`).
+- Only `MoreMenu.tsx:92` and `:139` pass shortcuts. There are no DOM snapshots, and the overlays tests pass. The visible effect is nit 9.
+
+**Allowed paths.** The fix commits touch only allowed paths:
+- `src/app/editor/tools/**`, `src/ui/toolbar/**` and `toolbarItems.ts`;
+- the named ContextMenu exception;
+- `editor.ts` and `en.ts`, per P1;
+- components §1.3;
+- tests.
+
+### Mutation (ruling 1), re-run by me
+
+1. In `ToolsOverlay.tsx:161` I replaced the off-bar save toast with `announce(t('toolOptions.presetSavedAnnounce', { n: nextNum }))`.
+2. I ran `npm run build:e2e`, then `u2-presets` on chromium-landscape.
+   - Result: **2 failed, 2 passed (20.3 s)**.
+   - The failures are at `:220` and `:352`: `expect(getByTestId('nen-toast-pill')).toBeVisible()`, "element(s) not found".
+   - Log: `/tmp/nen-u2r/mut-e2e.log`.
+3. I restored the file with `git checkout -- src/app/editor/tools/ui/ToolsOverlay.tsx` and rebuilt `dist-e2e` (`/tmp/nen-u2r/restore-build.log`).
+4. Re-run: **4 passed (18.2 s)** (`/tmp/nen-u2r/restore-e2e.log`).
+
+`git status --short` is empty afterwards. I did not re-run the mutations for rulings 3 and 5; for those I rely on the note's evidence (`U2.md:161-172`).
+
+### Commands
+
+Every shell ran `. scripts/env.sh` first, with `E2E_PORT=5908`.
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | PASS, 4 projects, 42 s |
+| `npm run lint` (`--max-warnings 0`) | PASS, 4 m 46 s |
+| Vitest `--maxWorkers=2` on `src/app/editor src/ui/toolbar src/ui/overlays src/ui/strings scripts/catalogue-guards.test.ts` | PASS, 22 files, 223 tests, 55 s |
+| `npm run build` and `check:bundle` | PASS. Library initial JS is 188.3 KB gz against 188.0 at `a8536a2`, so +0.3 within the +0.5 limit. Editor chunk 117.0 KB, precache 5.28 MB. |
+| `npm run build:e2e` | PASS |
+| `u2-presets`, chromium-landscape, `--workers=2` | 4 passed (21.0 s) |
+| `u2-presets`, webkit-portrait, `nice -n 10` | 4 passed (1.2 m) |
+| `b3-toolbar`, chromium-landscape | 7 passed (34.6 s) |
+| `b3-toolbar`, webkit-portrait, `nice -n 10` | 6 passed, 1 failed. The failure is `:429`, "axe passes in light and dark on pen": `settleTransitions` timed out (3 s) at `:423` while the load average was about 48 on 8 cores. Run alone with `--workers=1`, it passed (1.0 m). I count it as a load flake, not U2's. |
+| Mutation and restore | As above |
+| Probes `.shots/U2r/probe2.spec.ts` (3 passed) and `probe3.spec.ts` (1 passed), chromium-landscape | See the findings and the open point |
+
+Logs are under `/tmp/nen-u2r/`.
+
+### Open point: the add row at 375 pt with three presets
+
+The row can be reached by scrolling the More card, so this is not a finding.
+- The card (`.menu.menuFillWidth`) shows 224 pt of an 801 pt list.
+- The add row starts 68 pt below the card's bottom edge (row top 835, card bottom 767). About 112 pt of scroll brings it fully into view.
+- A Playwright click with auto-scroll and no `force` saved preset 4 and showed the toast.
+- Evidence: `.shots/U2r/probe2-out/B-375.json`, `B-375-before-scroll.png`, `B-375-after-scroll.png`.
+
+The row sits mid-list, before the page and zoom rows, so a fling to the end scrolls past it.
+
+### Findings
+
+1. **Minor: the high-contrast ring still loses on the real path (ruling 5).** `src/ui/toolbar/Toolbar.module.css:515-529` against `:601-603`.
+   - **What is wrong:**
+     - The dark override `:where(...) .presetSlot:not(.presetSlotSelected, .presetSlotHighlight) .presetFace` has specificity (0,3,0) and excludes only `[data-contrast='more']`.
+     - The media-form HC rule `.presetSlot .presetFace`, inside `@media (prefers-contrast: more)` (`:582`), has (0,2,0), so the override wins.
+     - `applyTheme.ts:7` says the app never sets `data-contrast` (B15 reserves it). So the media form is the path iPadOS Increase Contrast takes.
+     - The add well is fine: its HC rule (`:612-614`, (0,2,0)) beats the override's (0,1,0).
+   - **Evidence:**
+     - With `page.emulateMedia({ colorScheme: 'dark', contrast: 'more' })` and no attributes, idle faces draw 2 px `rgb(75, 69, 97)` (#4b4561) on the island's `rgb(25, 24, 32)`, about 1.95:1. The well draws `rgb(245, 243, 250)`. `data-theme=dark` gives the same result.
+     - Light with more contrast is correct, and so is the attribute form.
+     - Files: `.shots/U2r/probe2-out/C-contrast.json`, `C-media-dark-more.png` (dim rings next to a bright well) and `C-attr-dark-more.png`.
+     - The E2E (`u2-presets.spec.ts:471-517`) sets only the attribute, which is why it passes. My first review asked for both forms (`:171` above).
+   - **Suggested fix:**
+     - In the `@media (prefers-contrast: more)` block, select idle faces with the same chain: `.presetSlot:not(.presetSlotSelected, .presetSlotHighlight) .presetFace { border-color: var(--glass-hc-border); }`. That is equal specificity and later in the source, so it wins.
+     - Add an E2E case that uses `emulateMedia({ colorScheme: 'dark', contrast: 'more' })` with no attribute and expects `rgb(245, 243, 250)`.
+
+2. **Minor: no visible confirmation in Focus Mode (ruling 1).** `ToolsOverlay.tsx:135-138`, `presets.ts:136-146`.
+   - **What is wrong:** capacity comes from the viewport and dock only. In Focus Mode no toolbar renders, so a save or a duplicate flashes a slot nobody can see and shows no toast.
+     - `preset.saveCurrent` is in the `presets` group. `src/app/editor/tools/settings/index.tsx:47` makes that group eligible for a radial slot.
+     - The radial palette stays available in Focus Mode (long-press on the Focus Puck, `components.md:77`).
+   - **Evidence:** at 1366×820 with one preset, I ran `view.focusToggle`, then `preset.saveCurrent` with source `radial`. Preset 2 was saved, with 0 toolbars and 0 toasts; only the live region said "Saved as preset 2" (`.shots/U2r/probe2-out/A-focus.json`).
+   - **Suggested fix:** return 0 from the capacity while `toolsUiStore.getSnapshot().focusMode` is on, or pass in the toolbar's rendered preset count instead of recomputing it. Add a unit or E2E case.
+
+3. **Minor: the 375 pt rename is not a UI action (ruling 8).** `e2e/u2-presets.spec.ts:267-277`.
+   - **What is wrong:**
+     - The rename is a direct `prefs.accessor.setPreset(...)` with `name: 'Compact Ink'`.
+     - The comment says "via Pen options -> Manage presets", but Manage presets has no rename (`ToolOptionsPopover.tsx:251-290`: Move up, Move down, Remove).
+     - More rows have no secondary actions, so "rename through More" cannot be done as the ruling is written.
+     - At k = 0 the only UI rename is in Settings (`src/app/editor/tools/settings/index.tsx:326-432`). The slot menu (`ToolsOverlay.tsx:491-500`) needs a bar slot.
+   - **Suggested fix:** do the 375 pt rename through Settings, or have the coordinator restate the ruling, and correct the comment.
+   - **Product follow-up (not U2's):** a preset that lives in More cannot be updated or renamed from where the student sees it.
+
+4. **Minor, new in this round: large text truncates every compact More row and can hide a preset's name.** `src/ui/overlays/ContextMenu.tsx:198-203`, `Overlays.module.css:282-287`.
+   - **What is wrong:**
+     - `menuItemLabelTruncate` applies when `item.detail !== undefined || (inline && fillWidth)`. So every row of the compact sheet truncates, not only the preset rows that ruling 2 names.
+     - The trail never shrinks (`flex-shrink: 0`, and the detail is `nowrap`), so a long detail squeezes the label to nothing.
+   - **Evidence:** measured at 375 pt with three presets and a coarse pointer. Files: `.shots/U2r/probe3-out/D-375-large-text.json` and `D-375-more-{100,150,200}.png`. Figures are scrollWidth/clientWidth in px.
+
+     | Root font size | Truncated labels |
+     |---|---|
+     | 100% | None |
+     | 150% | 4: "Switch back to previous tool" (311/223), "Save current pen as preset" (293/231), Preset 2 (89/49), Preset 3 (89/85) |
+     | 200% | 6: the same four plus "Open radial palette" and Preset 1. Preset 2's label is 0 px wide, so only "Highlighter · 16.0" shows. |
+
+   - **Why it matters:** ruling 4 makes 150% and 200% a mode this project checks, and WCAG 1.4.4 asks for no loss of content at 200%. As in my first review, it is unverified whether iPadOS can raise this PWA's root font size.
+   - **Suggested fix:**
+     - Truncate only rows that have a `detail`.
+     - Give the label a minimum width before the detail gives way, for example `min-width: 6ch` on the label, and let `.menuItemTrail` and `.menuItemDetail` shrink and ellipsize.
+     - Add a 200% check to the 375 pt test: preset labels wider than 0, and non-preset rows not truncated.
+
+5. **Nit: note residues.**
+   - `docs/notes/U2.md:44` gives `docs/task-specs/reviews/U2-fix.md` as the source of `presetMoreDetail`, but the code says `components.md §1.3` (`editor.ts:216`), and §1.3 does not describe More rows. Point the code's `// src:` line at the ruling.
+   - `:63` still says "exact match on line 168". The ruling names `:224`; it is `:242` now, after B3-fix4's helper.
+   - `:64` and `:80-84` still count 48 after PNGs, 96 in all and 2.1 MB. The fix-round list at `:192-193` is correct.
+
+6. **Nit: captions for look-alike pairs.** `docs/design/brand/sheets/U2/index.html:129-131`, `:174`.
+   - Only the 375 captures get "presets live in More".
+   - These sets look identical and have no "the rest live in More" caption: 661 p1/p3/p4, 776 p3/p4 and 1000 p3/p4.
+   - The fix is HTML only; no PNG changes.
+
+7. **Nit: the dock rule is duplicated.** `presets.ts:137` restates the `width >= 744` rule from `EditorChrome.tsx:220`. If one changes, saves get the wrong feedback, so share one helper. Minor 2 starts from this same recomputation.
+
+8. **Nit: weak reachability check.** At `u2-presets.spec.ts:251-252`, `scrollIntoViewIfNeeded` plus `toBeVisible()` also passes for a row its scroller clips. `toBeInViewport()`, or a check that the row's box sits inside the scroller's box, would prove reachability. Today the real proof is the click at `:218`.
+
+9. **Nit: empty trail on touch.**
+   - At `ContextMenu.tsx:208-225`, a shortcut-only row now renders `.menuItemTrail`.
+   - On a coarse pointer the shortcut is `display: none` (`Overlays.module.css:302-314`), but the empty trail still takes the 8 px gap of `.menuItem` (`:217`). That is 8 px of label width lost in the compact sheet. Only MoreMenu passes shortcuts.
+   - Fix: render the trail only when it holds a detail, or keep the bare shortcut span as before.
+
+### Sheets
+
+**Fit for the owner, and final.** None of the four minors changes a captured image: there are no high-contrast, Focus Mode or large-text captures.
+
+I viewed every PNG: montages of all widths in both themes, the state row, and the 375 More set at full size. I checked:
+- the rings sit on 40 pt insets and do not touch;
+- there is one dashed well;
+- the badges stay inside the rings;
+- no stray hover or focus rings;
+- selected, focus-visible, highlight and read-only are correct in both themes (the focus ring overlapping its neighbours is normal);
+- the 375 More captures are scrolled so the add row shows.
+
+`index.html` opens at 1x (`img.srcset = src + ' 2x'`, `:147`) and offers "Fit to column width". Every PNG is under 100 KB.
+
+- `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/u2-presets/docs/design/brand/sheets/U2/index.html`
+- `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/u2-presets/docs/design/brand/sheets/U2/before/` (48 PNGs, from `a8536a2`)
+- `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/u2-presets/docs/design/brand/sheets/U2/after/` (56 PNGs, including `state-{selected,focus,highlight,readonly}-{light,dark}.png`)
+
+### Fix list for the next round (about an hour, no recapture)
+
+1. Minor 1: add the high-contrast idle-face rule with equal specificity in the media block, plus an `emulateMedia` E2E.
+2. Minor 2: make the capacity 0 in Focus Mode, plus a test.
+3. Minor 3: do the 375 pt rename through Settings (or the coordinator restates the ruling), and fix the comment.
+4. Minor 4: truncate only rows with a detail, give the label a minimum width, and add a 200% check.
+5. Nits 5 to 9 as convenient; 5 and 6 are text-only.
+
+### Unverified
+
+- **Real iPad:**
+  - Increase Contrast reaching `prefers-contrast: more` in the installed PWA's WebKit;
+  - VoiceOver on the toast and on the More rows;
+  - whether any iPadOS setting raises this PWA's root font size.
+- **Mutations:** I re-ran only the one for ruling 1; for rulings 3 and 5 I rely on the note (`U2.md:161-172`).
