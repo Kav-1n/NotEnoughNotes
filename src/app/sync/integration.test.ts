@@ -910,10 +910,10 @@ describe('E4: nothing from sync runs during a Pencil contact', () => {
     LONG,
   );
 
-  // B11 gap (reported to the coordinator on 2026-12-08): the engine's push side (the cycle trigger, its timers and
-  // polls, and the device-file write) never checks `scheduler.inContact`; in `src/sync` only pull's apply
-  // (`scheduler.quiet`) and the compactor do. ARCHITECTURE §9 E4 and the B11w spec ("push never starts during contact")
-  // need every Drive write held until the contact ends. Turn `it.fails` into `it` once B11 gates the push side.
+  // E4, B11-fix ruling 17 (integration 184e705): no cycle, push, poll, device-file write, purge sweep or remote blob
+  // GC may start while `scheduler.inContact`; work that comes during a contact waits for `scheduler.quiet()`. The B11
+  // engine this branch builds on does not gate its push side yet (only pull's apply and the compactor check contact),
+  // so this is `it.fails`. Turn it into `it` in the commit that merges integration after B11 lands.
   it.fails(
     'starts no Drive write while a contact is held',
     async () => {
