@@ -8,7 +8,7 @@ import { outlineStroke } from './outline';
 import { penProfile } from './pens';
 import type { StrokeData, ToolCode } from './types';
 import { boundaryHausdorff, equivarianceBound, makeStroke } from '@/test/ink/fixtures';
-import { filledArea } from '@/test/ink/raster';
+import { bodyOutline, filledArea } from '@/test/ink/raster';
 
 const TOOLS: readonly ToolCode[] = [1, 2, 3, 4];
 const PRESSURES = [0.2, 0.5, 1] as const;
@@ -165,3 +165,52 @@ describe('short strokes (C1)', () => {
 });
 
 const TAPS_DIGEST = '35098e35';
+
+/** The pencil's C1 rows (B1p spec, No-vanish): widths 1–8 pt, a tap and 0.5–3 pt strokes. */
+const PENCIL_WIDTHS = [1, 2, 4, 8] as const;
+const PENCIL_LENGTHS = Array.from({ length: 11 }, (_, i) => 0.5 + i / 4);
+
+/** Scanlines for the pencil rows: at least 8 across the smallest grain hole of these widths. */
+const PENCIL_SCANLINES = 400;
+
+describe('short pencil strokes (C1, B1p)', () => {
+  it('[C1a] tool 5: body area >= 0.7 x the tap body, filled area >= 0.5 x the body (grain)', () => {
+    // Per width: the smallest stroke body over its tap body, and the smallest filled share.
+    const worst = new Map<number, { body: number; fill: number }>();
+    for (const w of PENCIL_WIDTHS) {
+      const row = { body: Infinity, fill: Infinity };
+      worst.set(w, row);
+      for (const p of PRESSURES) {
+        for (const dir of [0, -Math.PI / 4]) {
+          for (const n of [1, 2, 5, 8]) {
+            const tap = outlineStroke(
+              n === 1
+                ? makeStroke({ tool: 5, style: { width: w }, x: [100], y: [100], pressure: [p] })
+                : straight(5, w, 0, n, p, dir),
+            );
+            const a0 = filledArea(bodyOutline(tap), PENCIL_SCANLINES);
+            const rows: [number, ReturnType<typeof outlineStroke>][] = [[0, tap]];
+            if (n > 1) {
+              for (const L of PENCIL_LENGTHS) {
+                rows.push([L, outlineStroke(straight(5, w, L, n, p, dir))]);
+              }
+            }
+            for (const [L, o] of rows) {
+              const at = `w=${String(w)} p=${String(p)} dir=${dir.toFixed(2)} n=${String(n)} L=${String(L)}`;
+              const body = filledArea(bodyOutline(o), PENCIL_SCANLINES);
+              const fill = filledArea(o, PENCIL_SCANLINES) / body;
+              expect(body / a0, at).toBeGreaterThanOrEqual(0.7);
+              expect(fill, at).toBeGreaterThanOrEqual(0.5);
+              if (L > 0) row.body = Math.min(row.body, body / a0);
+              row.fill = Math.min(row.fill, fill);
+            }
+          }
+        }
+      }
+    }
+    // At 1 pt upright holes can fit (capsule radius up to 0.081 pt), but these short 0° and −45°
+    // strokes at (100, 100) hit no hole cell, so the 1 pt row stays solid; 8 pt shows grain.
+    expect(worst.get(1)?.fill).toBe(1);
+    expect(worst.get(8)?.fill).toBeLessThan(1);
+  }, 300_000);
+});

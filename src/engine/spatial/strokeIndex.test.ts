@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeStroke, TOOL } from '@/ink';
+import { encodeStroke, TOOL, type ToolCode } from '@/ink';
 import { makeStroke, type StrokeParts } from '@/test/ink/fixtures';
 import { compareZ, createStrokeIndex, INDEX_PAD_PT } from './strokeIndex';
 
@@ -46,13 +46,17 @@ describe('createStrokeIndex', () => {
     expect(bad).toMatchObject({ kind: 'skipped', reason: 'decode' });
     expect(idx.decodeFailures).toBe(1);
     expect(idx.size).toBe(0);
-    const pencil = idx.put('pencil', line(0, 0, 10, 0, { tool: TOOL.pencil }));
-    expect(pencil).toBeNull();
+    // Tools 1–6 all render since B1p, so an out-of-range code stands in for an unrenderable stroke.
+    const unknown = idx.put('unknown', line(0, 0, 10, 0, { tool: 7 as ToolCode }));
+    expect(unknown).toBeNull();
     expect(idx.unrenderable).toBe(1);
     expect(idx.size).toBe(0);
     idx.remove('ok');
-    idx.remove('pencil');
+    idx.remove('unknown');
     expect(idx.decodeFailures).toBe(0);
+    expect(idx.unrenderable).toBe(0);
+    const pencil = idx.put('pencil', line(0, 0, 10, 0, { tool: TOOL.pencil }));
+    expect(pencil?.id).toBe('pencil');
     expect(idx.unrenderable).toBe(0);
   });
 
