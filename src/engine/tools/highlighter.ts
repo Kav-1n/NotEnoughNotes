@@ -140,6 +140,7 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
         angleLock: true,
         reducedMotion: ctx.camera.reducedMotion,
         canSnap: () => builder.sampleCount <= MAX_SAMPLES,
+        screenScale: () => ctx.camera.zoom(),
         getPoints: () => ({ x: pointsX, y: pointsY }),
         getRawStroke: () => {
           if (cachedRaw === null) {

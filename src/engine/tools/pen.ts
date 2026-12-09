@@ -228,6 +228,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           reducedMotion: ctx.camera.reducedMotion,
           // Nit 18: do not snap when the raw stroke would split into multiple pieces.
           canSnap: () => builder.sampleCount <= MAX_SAMPLES,
+          screenScale: () => ctx.camera.zoom(),
           getPoints: () => ({ x: pointsX, y: pointsY }),
           getRawStroke: () => {
             if (cachedRaw === null) {
