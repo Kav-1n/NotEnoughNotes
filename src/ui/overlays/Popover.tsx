@@ -158,7 +158,6 @@ export function Popover({
   const containerRef = useRef<HTMLDivElement>(null);
   const [needsTabStop, setNeedsTabStop] = useState(false);
   const [naturalHeight, setNaturalHeight] = useState(0);
-  const [measuredWidth, setMeasuredWidth] = useState(0);
 
   const isCompact = compact ?? detectCompact();
 
@@ -175,19 +174,13 @@ export function Popover({
     setNeedsTabStop(getFocusableElements(containerRef.current).length === 0);
   }, [open, isCompact, children]);
 
-  // Measure actual rendered width (so wider callers like Elements 340 pt keep the 20 pt edge band)
-  // and natural height when a named side is used.
+  // A named side needs the popover's natural height (its content, uncapped) to pick the side that shows it whole.
   useLayoutEffect(() => {
     const el = containerRef.current;
-    if (!open || isCompact || !el) return;
-    const rectW = Math.ceil(el.getBoundingClientRect().width);
-    if (rectW > 0 && rectW !== measuredWidth) {
-      setMeasuredWidth(rectW);
-    }
-    if (side !== 'auto') {
+    if (open && !isCompact && side !== 'auto' && el) {
       setNaturalHeight(Math.ceil(el.scrollHeight + el.offsetHeight - el.clientHeight));
     }
-  }, [open, isCompact, side, width, children, measuredWidth]);
+  }, [open, isCompact, side, children]);
 
   if (!open) {
     return null;
@@ -203,16 +196,7 @@ export function Popover({
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1180;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 820;
-  const effectiveWidth = measuredWidth > 0 ? measuredWidth : width;
-  const posStyle = computePopoverPosition(
-    anchorRect,
-    hand,
-    vw,
-    vh,
-    effectiveWidth,
-    side,
-    naturalHeight,
-  );
+  const posStyle = computePopoverPosition(anchorRect, hand, vw, vh, width, side, naturalHeight);
 
   return (
     <>

@@ -1205,4 +1205,30 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       ext.destroy();
     }
   });
+
+  it('positions ElementsPopover with width={340} so a 507 pt viewport keeps the 20 pt right edge band (T11a Issue 5)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    const origW = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 507 });
+
+    try {
+      openElementsPopover({ anchorPoint: { x: 490, y: 40 } });
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="medium" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 507 - 20 (edgeBand) - 340 = 147px (default 320 would give 167px, leaving 0 pt right band)
+      const dialog = screen.getByRole('dialog', { name: 'Elements' });
+      expect(dialog.style.insetInlineStart).toBe('147px');
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origW });
+      ext.destroy();
+    }
+  });
 });
