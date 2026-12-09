@@ -657,13 +657,14 @@ describe('fitCentreline', () => {
         ...sampled([touch((7 * Math.PI) / 6), [100, 60]], 0.5).slice(2),
       ];
       const { fitted, segs, seam } = ringChecked(tear);
-      expect(fitted.parts.slice(0, 2)).toEqual(['100 60 m', '113.4 83.1 l']);
+      // The straight side is one line, a little past where it touches the circle, which stays within a run's slack.
+      expect(fitted.parts.slice(0, 2)).toEqual(['100 60 m', '117.6 90.4 l']);
       expect(fitted.parts.at(-1)).toBe('100 60 l');
       expect(seam).toBeGreaterThanOrEqual(110);
       expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
     });
 
-    it('keeps a cusp sharp where the contour doubles back, and its straight return one line', () => {
+    it('keeps a cusp sharp where the contour doubles back, and its straight sides lines', () => {
       const { fitted, segs, seam } = ringChecked(
         sampled(
           [
@@ -675,14 +676,8 @@ describe('fitCentreline', () => {
           0.5,
         ),
       );
-      expect(fitted.parts).toEqual([
-        '100 100 m',
-        '150 100 l',
-        '114 102.7 l',
-        '112.7 102.8 111.2 103.1 110 103 c',
-        '109.1 102.9 108 102.4 107.1 102.1 c',
-        '100 100 l',
-      ]);
+      // Each side is a straight run, so the return turns by 21° at (110, 103) as the contour does.
+      expect(fitted.parts).toEqual(['100 100 m', '150 100 l', '110 103 l', '100 100 l']);
       // It turns back by 175.71° at (150, 100) and by about 163.5° at the start.
       expect(sharpest(segs)).toBeGreaterThanOrEqual(170);
       expect(seam).toBeGreaterThanOrEqual(150);
@@ -696,20 +691,38 @@ describe('fitCentreline', () => {
       expect(seam).toBeLessThan(SMOOTH_DEG);
     });
 
-    it('follows a wavy ring with about two smooth cubics per wave, across the start too', () => {
+    it('follows a wavy ring with two smooth cubics per wave and a line at each inflection, across the start too', () => {
       const { fitted, segs, seam } = ringChecked(wavyRing(1200));
       expect(fitted.parts[0]).toBe('200 150 m');
-      expect(segs.every((seg) => seg.length === 4)).toBe(true);
-      expect(segs.length).toBeLessThanOrEqual(52);
+      // Where the waves turn from one side to the other the ring keeps within a run's slack of a line for 3.5 pt or so.
+      const lines = segs.filter((seg) => seg.length === 2);
+      expect(lines.length).toBeGreaterThanOrEqual(40);
+      expect(lines.length).toBeLessThanOrEqual(48);
+      expect(lines.every((seg) => chordOf(seg) >= 3)).toBe(true);
+      expect(segs.length - lines.length).toBeLessThanOrEqual(52);
       expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
       expect(seam).toBeLessThan(SMOOTH_DEG);
     });
 
     it('rounds a 12-gon, whose vertices turn by 30°, smoothly across its start at a vertex', () => {
-      const { fitted, segs, seam } = ringChecked(regular(12, 20));
-      expect(fitted.parts[0]).toBe('170 150 m');
+      // Sides 2.6 pt long, shorter than a straight run.
+      const { fitted, segs, seam } = ringChecked(regular(12, 5));
+      expect(fitted.parts[0]).toBe('155 150 m');
       expect(segs.every((seg) => seg.length === 4)).toBe(true);
-      expect(segs.length).toBeLessThanOrEqual(20);
+      expect(segs.length).toBeLessThanOrEqual(12);
+      expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
+      expect(seam).toBeLessThan(SMOOTH_DEG);
+      // Sides 10.4 pt long are straight runs: twelve lines, which turn at the vertices as the contour does.
+      const large = ringChecked(regular(12, 20));
+      expect(large.fitted.parts[0]).toBe('170 150 m');
+      expect(large.segs).toHaveLength(12);
+      expect(large.segs.every((seg) => seg.length === 2)).toBe(true);
+    });
+
+    it('writes no line round a circle of radius 50, from whose 3 pt chords it strays by more than a run’s slack', () => {
+      // A chord 3 pt long strays 0.0225 pt from it.
+      const { segs, seam } = ringChecked(arc(100, 100, 50, 0, 2 * Math.PI).slice(0, -2));
+      expect(segs.every((seg) => seg.length === 4)).toBe(true);
       expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
       expect(seam).toBeLessThan(SMOOTH_DEG);
     });
@@ -726,16 +739,37 @@ describe('fitCentreline', () => {
       expect(short.every((seg) => seg.length === 2)).toBe(true);
     });
 
-    it('writes a straight side as one line where the fit splits it', () => {
+    it('writes each straight side of a thin stroke as one line, into its round caps', () => {
+      // A stroke 0.8 pt wide: each side runs on until its cap leaves it by a run's slack, and each cap is under a
+      // point across, so two lines, which cut its arc by 0.08 pt at most.
       expect(ringChecked(stadium(0.4, 60)).fitted.parts).toEqual([
         '160.4 100 m',
-        '160 100.7 158.8 100.4 158 100.4 c',
-        '102 100.4 l',
-        '101.2 100.4 100 100.7 99.6 100 c',
-        '100 99.3 101.2 99.6 102 99.6 c',
-        '158 99.6 l',
-        '158.8 99.6 160 99.3 160.4 100 c',
+        '160.1 100.4 l',
+        '99.9 100.4 l',
+        '99.6 100 l',
+        '99.9 99.6 l',
+        '160.1 99.6 l',
+        '160.4 100 l',
       ]);
+    });
+
+    it('keeps the straight sides of a wider stroke straight, its caps’ cubics leaving along them', () => {
+      // Caps of radius 2 pt: cubics, which would bow a side by up to the fit tolerance if they reached into it.
+      const { segs, seam } = ringChecked(stadium(2, 30, 0.1));
+      const lines = segs.filter((seg) => seg.length === 2);
+      expect(lines).toHaveLength(2);
+      expect(lines.every((seg) => chordOf(seg) >= 30)).toBe(true);
+      expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
+      expect(seam).toBeLessThan(SMOOTH_DEG);
+      // Between the caps' centres the written path keeps to the sides within the 0.1 pt grid's rounding.
+      const curve = dense(segs);
+      for (let k = 0; k + 1 < curve.length; k += 2) {
+        const x = curve[k] ?? 0;
+        const y = curve[k + 1] ?? 0;
+        if (x >= 100 && x <= 130) {
+          expect(Math.min(Math.abs(y - 98), Math.abs(y - 102))).toBeLessThanOrEqual(0.05 + 1e-9);
+        }
+      }
     });
 
     it('ignores flat caps', () => {

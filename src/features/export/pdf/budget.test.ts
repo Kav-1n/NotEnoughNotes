@@ -293,28 +293,28 @@ const CASES: readonly PenCase[] = [
     pen: BALLPOINT,
     drafts: words,
     family: 'variable',
-    measured: { bytes: 271.2, content: 788.7 },
+    measured: { bytes: 284.2, content: 822.9 },
   },
   {
     name: 'fountain 2.5 pt words',
     pen: FOUNTAIN,
     drafts: words,
     family: 'variable',
-    measured: { bytes: 231.1, content: 665.7 },
+    measured: { bytes: 241.6, content: 697.2 },
   },
   {
     name: 'fineliner 1.5 pt words',
     pen: FINELINER,
     drafts: words,
     family: 'uniform',
-    measured: { bytes: 119.2, content: 328.6 },
+    measured: { bytes: 120.8, content: 333.3 },
   },
   {
     name: 'fineliner 2 pt words',
     pen: { ...FINELINER, width: 2 },
     drafts: words,
     family: 'uniform',
-    measured: { bytes: 196.6, content: 554.8 },
+    measured: { bytes: 204.9, content: 579.5 },
   },
   {
     name: 'highlighter 16 pt straight swipes',
@@ -328,14 +328,14 @@ const CASES: readonly PenCase[] = [
     pen: HIGHLIGHTER,
     drafts: () => swipes('wavy'),
     family: 'uniform',
-    measured: { bytes: 106.2, content: 272.9 },
+    measured: { bytes: 106.1, content: 273.0 },
   },
   {
     name: 'pencil 2 pt words',
     pen: PENCIL,
     drafts: words,
     family: null,
-    measured: { bytes: 270.3, content: 787.1 },
+    measured: { bytes: 282.3, content: 819.5 },
   },
 ];
 
@@ -429,7 +429,7 @@ const MIXES: readonly MixCase[] = [
       [TOOL.fountain, 0.3],
     ],
     family: 'variable',
-    measured: { bytes: 463.3, content: 1277.6 },
+    measured: { bytes: 463.3, content: 1276.7 },
   },
   {
     name: 'uniform mix: fineliner 70 %, highlighter 30 %',
@@ -438,7 +438,7 @@ const MIXES: readonly MixCase[] = [
       [TOOL.highlighter, 0.3],
     ],
     family: 'uniform',
-    measured: { bytes: 329.1, content: 892.2 },
+    measured: { bytes: 329.1, content: 892.0 },
   },
 ];
 

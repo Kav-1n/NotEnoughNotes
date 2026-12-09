@@ -32,6 +32,11 @@
  *   there would cost bytes and draw nothing a line does not: a piece whose ends lie closer than that is written as a
  *   line when its points lie within the fit tolerance of its chord and the line passes the check (meeting its
  *   neighbours as a corner does, C0), and a line that follows a line becomes one line when that passes the check.
+ * - Straight runs (closed contours): three or more spine points whose inner points lie within `RUN_SLACK_PT` of the
+ *   chord between the outer two, at least `RUN_MIN_PT` apart, are one line, and the curves on either side leave and
+ *   join it along its direction (G1); no other line merges with it. Without this the straight side of a thin stroke's
+ *   outline took a cubic from inside the round cap, where the direction measured across the split is tens of degrees
+ *   off, and that cubic bowed the side outward by up to the fit tolerance: a 0.8 pt dash read as a lens at 400 %.
  * - Deterministic: only +, −, ×, ÷, √ (all correctly rounded in IEEE 754), rounding and comparisons decide anything,
  *   so the same spine gives the same bytes in every JavaScript engine.
  *
@@ -58,6 +63,13 @@ const TANGENT_REACH_PT = 1;
 const SPLIT_REACH_PT = 0.5;
 /** A cubic whose control points lie within this (pt) of its chord, and not beyond its ends, is written as a line. */
 const LINE_SLACK_PT = 0.05;
+/**
+ * Closed contours: the inner points of a straight run lie within this (pt) of its chord, a tenth of the fit tolerance.
+ * A chord of `RUN_MIN_PT` strays this far from a circle of radius 56 pt, so tighter curves never make a run.
+ */
+const RUN_SLACK_PT = 0.02;
+/** Closed contours: a straight run's chord is at least this long (pt), three times the corner reach. */
+const RUN_MIN_PT = 3;
 /** At most this many spine points are walked to find a chord's far end. */
 const MAX_WALK = 64;
 /** Newton reparameterisations per fit. */
@@ -98,6 +110,8 @@ interface Segment {
   /** The written segment flattened, without its first point: x, y pairs `from..to` of the fitter's `written`. */
   readonly from: number;
   readonly to: number;
+  /** A straight run's line (closed contours, see the header): no line merges with it. */
+  readonly run: boolean;
 }
 
 /** A piece of a stretch to fit: spine points first..last, tangent (t1x, t1y) at first (forward), (t2x, t2y) at last (backward). */
@@ -357,7 +371,7 @@ class CentrelineFitter {
     if (!atCorner) {
       const [cx, cy] = this.seamTangent();
       if (cx !== 0 || cy !== 0) {
-        this.fitStretch(0, last, [-cx, -cy], [cx, cy]);
+        this.fitRuns(0, last, [-cx, -cy], [cx, cy]);
         return;
       }
     }
@@ -460,7 +474,8 @@ class CentrelineFitter {
       const e = breaks[k + 1] ?? b;
       const t1 = k === 0 && start !== null ? start : this.tangent(s, 1, e);
       const t2 = k + 2 === breaks.length && end !== null ? end : this.tangent(e, -1, s);
-      this.fitStretch(s, e, t1, t2);
+      if (this.closed) this.fitRuns(s, e, t1, t2);
+      else this.fitStretch(s, e, t1, t2);
     }
   }
 
@@ -543,14 +558,14 @@ class CentrelineFitter {
   }
 
   /**
-   * Closed contours (see the header): when the last segment is a line that ends at spine point `first`, replaces it
-   * with the line from its start to `last` and returns true if that line passes the check; else returns false and
-   * changes nothing.
+   * Closed contours (see the header): when the last segment is a line that ends at spine point `first` and is not a
+   * straight run's, replaces it with the line from its start to `last` and returns true if that line passes the check;
+   * else returns false and changes nothing.
    */
   private mergeLine(first: number, last: number): boolean {
     if (!this.closed) return false;
     const prev = this.segments[this.segments.length - 1];
-    if (prev?.controls !== null || prev.last !== first) return false;
+    if (prev?.controls !== null || prev.last !== first || prev.run) return false;
     if (this.check(prev.first, last, false) >= 0) return false;
     const { fx, fy, fn } = this;
     this.segments.pop();
@@ -562,14 +577,21 @@ class CentrelineFitter {
       written[from + 2 * k - 1] = fy[k] ?? 0;
     }
     this.writtenLength = from + 2 * (fn - 1);
-    this.segments.push({ first: prev.first, last, controls: null, from, to: this.writtenLength });
+    this.segments.push({
+      first: prev.first,
+      last,
+      controls: null,
+      from,
+      to: this.writtenLength,
+      run: false,
+    });
     return true;
   }
 
-  /** Whether every spine point strictly between a and b lies within the fit tolerance of the chord a–b. */
-  private straight(a: number, b: number): boolean {
+  /** Whether every spine point strictly between a and b lies within `slack` (the fit tolerance) of the chord a–b. */
+  private straight(a: number, b: number, slack = this.tol): boolean {
     const { xs, ys } = this;
-    const tol2 = this.tol * this.tol;
+    const tol2 = slack * slack;
     const ax = xs[a] ?? 0;
     const ay = ys[a] ?? 0;
     const bx = xs[b] ?? 0;
@@ -578,6 +600,63 @@ class CentrelineFitter {
       if (dist2ToSegment(xs[i] ?? 0, ys[i] ?? 0, ax, ay, bx, by) > tol2) return false;
     }
     return true;
+  }
+
+  /**
+   * Closed contours (see the header): fits spine points a..b (no corner between them; tangents as `fitStretch`) with
+   * each straight run among them one line, which the curves on either side leave and join along its direction.
+   */
+  private fitRuns(
+    a: number,
+    b: number,
+    t1: readonly [number, number],
+    t2: readonly [number, number],
+  ): void {
+    const { xs, ys } = this;
+    let s = a;
+    let ts = t1;
+    for (let p = a; p + 2 <= b;) {
+      const q = this.runEnd(p, b);
+      if (q < 0) {
+        p++;
+        continue;
+      }
+      const d = this.unit((xs[q] ?? 0) - (xs[p] ?? 0), (ys[q] ?? 0) - (ys[p] ?? 0));
+      const back: [number, number] = [-d[0], -d[1]];
+      if (p > s) this.fitStretch(s, p, ts, back);
+      this.setLine(p, q);
+      // The line keeps to the run within its slack and the rounding, so it passes; if it ever did not, the run would be
+      // fitted as any stretch is, along its direction at both ends.
+      if (this.tryAppend(p, q, false, true) >= 0) this.fitStretch(p, q, d, back);
+      s = q;
+      ts = d;
+      p = q;
+    }
+    if (s < b) this.fitStretch(s, b, ts, t2);
+  }
+
+  /**
+   * The far end of a straight run from spine point p (at most b, which is at least p + 2), or -1 when there is none at
+   * least `RUN_MIN_PT` long. It doubles the run while it stays straight, then halves the step back to its last
+   * straight end, so a long side costs O(n log n) and not O(n²); the run found is straight, whatever lies past it.
+   */
+  private runEnd(p: number, b: number): number {
+    if (!this.straight(p, p + 2, RUN_SLACK_PT)) return -1;
+    let lo = p + 2;
+    let hi = -1;
+    for (let span = 4; hi < 0 && lo < b; span *= 2) {
+      const k = Math.min(p + span, b);
+      if (this.straight(p, k, RUN_SLACK_PT)) lo = k;
+      else hi = k;
+    }
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (this.straight(p, mid, RUN_SLACK_PT)) lo = mid;
+      else hi = mid;
+    }
+    const dx = (this.xs[lo] ?? 0) - (this.xs[p] ?? 0);
+    const dy = (this.ys[lo] ?? 0) - (this.ys[p] ?? 0);
+    return dx * dx + dy * dy >= RUN_MIN_PT * RUN_MIN_PT ? lo : -1;
   }
 
   /** Fits spine points a..b (no corner between them) with tangent t1 at a (forward) and t2 at b (backward). */
@@ -852,11 +931,11 @@ class CentrelineFitter {
   /**
    * Appends the segment in `bez` (a line when `curve` is false or the cubic hugs its chord) if it passes the check,
    * returning -1; else returns the spine point strictly between first and last to split at, or `first` when there is
-   * none.
+   * none. `run`: the line of a straight run, which neither merges with the line before it nor takes the next one.
    */
-  private tryAppend(first: number, last: number, curve: boolean): number {
+  private tryAppend(first: number, last: number, curve: boolean, run = false): number {
     const isCurve = curve && !this.nearlyLine();
-    if (!isCurve && this.mergeLine(first, last)) return -1;
+    if (!isCurve && !run && this.mergeLine(first, last)) return -1;
     const at = this.check(first, last, isCurve);
     if (at >= 0) return at;
     const { bez, fx, fy, fn } = this;
@@ -875,6 +954,7 @@ class CentrelineFitter {
         : null,
       from,
       to: this.writtenLength,
+      run,
     });
     return -1;
   }
@@ -897,7 +977,7 @@ class CentrelineFitter {
     written[from] = rounded(xs[last] ?? 0, s);
     written[from + 1] = rounded(ys[last] ?? 0, s);
     this.writtenLength = from + 2;
-    this.segments.push({ first, last, controls: null, from, to: from + 2 });
+    this.segments.push({ first, last, controls: null, from, to: from + 2, run: false });
   }
 
   /** Flattens the written segment in `bez` (a line unless `curve`) into fx, fy. */

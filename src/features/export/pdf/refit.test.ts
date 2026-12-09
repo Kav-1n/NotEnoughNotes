@@ -212,6 +212,41 @@ function flattened(parts: readonly string[]): Float64Array {
   return Float64Array.from(points);
 }
 
+/** The polyline `p` (x, y pairs) with each of its segments split into steps of at most 0.1 pt. */
+function densified(p: Float64Array): Float64Array {
+  const out: number[] = [p[0] ?? 0, p[1] ?? 0];
+  for (let i = 2; i + 1 < p.length; i += 2) {
+    const ax = p[i - 2] ?? 0;
+    const ay = p[i - 1] ?? 0;
+    const bx = p[i] ?? 0;
+    const by = p[i + 1] ?? 0;
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.1));
+    for (let k = 1; k <= steps; k++) {
+      out.push(ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps);
+    }
+  }
+  return Float64Array.from(out);
+}
+
+/** The lines (`l`) of a written contour, in order, each as its start and end: x0, y0, x1, y1. */
+function linesOf(parts: readonly string[]): (readonly [number, number, number, number])[] {
+  const out: (readonly [number, number, number, number])[] = [];
+  let x = 0;
+  let y = 0;
+  for (const part of parts) {
+    const fields = part.split(' ');
+    const op = fields.pop();
+    if (op === 'h') continue;
+    const v = fields.map(Number);
+    const nx = v[v.length - 2] ?? 0;
+    const ny = v[v.length - 1] ?? 0;
+    if (op === 'l') out.push([x, y, nx, ny]);
+    x = nx;
+    y = ny;
+  }
+  return out;
+}
+
 /** The polygon `p` (x, y pairs) closed: its first point again at the end. */
 function closedRing(p: Float64Array): Float64Array {
   const out = new Float64Array(p.length + 2);
@@ -450,6 +485,62 @@ describe('writeOutlinePath with the refit (B7g)', () => {
     },
   );
 
+  it.each([30, 8])(
+    'writes each side of a %s pt ballpoint dash as one line on the engine’s edge, not a bowed lens',
+    { timeout: 30_000 },
+    (len) => {
+      const outline = outlineStroke(
+        make(
+          TOOL.ballpoint,
+          1,
+          polyline(
+            [
+              [100, 200],
+              [100 + len, 200],
+            ],
+            2,
+          ),
+        ),
+      );
+      const report = written(outline, true);
+      expect(report).toHaveLength(1);
+      expect(report[0]?.refit).toBe(true);
+      // The engine's edges along the dash, clear of its round caps: a stroke 0.8 pt wide.
+      const engine = outlinePolygons(single(outline, 0), 0.01)[0] ?? new Float64Array(0);
+      let top = -Infinity;
+      let bottom = Infinity;
+      for (let i = 0; i + 1 < engine.length; i += 2) {
+        const x = engine[i] ?? 0;
+        if (x < 101 || x > 99 + len) continue;
+        top = Math.max(top, engine[i + 1] ?? 0);
+        bottom = Math.min(bottom, engine[i + 1] ?? 0);
+      }
+      expect(top - bottom).toBeCloseTo(0.8, 2);
+      const contour = contoursOf(write(outline, { bodyOnly: true }))[0] ?? [];
+      // Each side is lines along its edge, all but the last point or so where it meets a cap. (A corner the fitter
+      // finds where the side meets the starting cap may split that side's line in two.)
+      const lines = linesOf(contour);
+      for (const edge of [top, bottom]) {
+        const along = lines
+          .filter(([, y0, , y1]) => Math.abs(y0 - edge) <= 0.05 && Math.abs(y1 - edge) <= 0.05)
+          .reduce((sum, [x0, , x1]) => sum + Math.abs(x1 - x0), 0);
+        expect(along).toBeGreaterThanOrEqual(len - 1);
+      }
+      // Before the straight runs a cubic from a cap onto a side dipped about 0.19 pt into the dash. (The engine's outline
+      // goes once round a dot of radius 0.4 at the dash's end, so the check stops short of that.)
+      const points = densified(flattened(contour));
+      let checked = 0;
+      for (let i = 0; i + 1 < points.length; i += 2) {
+        const x = points[i] ?? 0;
+        const y = points[i + 1] ?? 0;
+        if (x < 100 || x > 99.5 + len) continue;
+        expect(Math.min(Math.abs(y - top), Math.abs(y - bottom))).toBeLessThanOrEqual(0.05 + 1e-9);
+        checked++;
+      }
+      expect(checked).toBeGreaterThanOrEqual(15 * len);
+    },
+  );
+
   it('gives the same bytes every time, whatever it wrote before', () => {
     const outline = outlineStroke(make(TOOL.ballpoint, 2, WORDS[3] ?? wave()));
     const first = write(outline);
@@ -521,12 +612,12 @@ describe('writeOutlinePath with the refit (B7g)', () => {
   );
 
   it.each([
-    // Pen, tool, width, and the largest share of the B7f writer's bytes (measured: 0.621, 0.558, 0.625, 0.633, 0.644).
-    ['ballpoint', TOOL.ballpoint, 2, 0.65],
-    ['fountain', TOOL.fountain, 2.5, 0.59],
-    ['pencil body', TOOL.pencil, 2, 0.66],
-    ['fineliner', TOOL.fineliner, 16, 0.66],
-    ['highlighter', TOOL.highlighter, 16, 0.67],
+    // Pen, tool, width, and the largest share of the B7f writer's bytes (measured: 0.646, 0.593, 0.652, 0.582, 0.619).
+    ['ballpoint', TOOL.ballpoint, 2, 0.67],
+    ['fountain', TOOL.fountain, 2.5, 0.62],
+    ['pencil body', TOOL.pencil, 2, 0.68],
+    ['fineliner', TOOL.fineliner, 16, 0.61],
+    ['highlighter', TOOL.highlighter, 16, 0.65],
   ] as const)(
     'writes a corpus of words with the %s in fewer bytes than the B7f writer',
     { timeout: 30_000 },
