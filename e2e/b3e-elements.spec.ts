@@ -321,9 +321,15 @@ test.describe('B3e — Elements (stickers)', () => {
       // RC2-4: assert the stamped element is centred on the drop point within a few pixels
       const screenCenter = await page.evaluate(
         ({ pageId, bounds }) => {
-          const zoom =
-            (globalThis as unknown as NenBridge).__nen?.editor?.snapshot('viewport')?.zoom ?? 1;
-          const pageEl = document.querySelector(`[data-page-id="${pageId}"]`);
+          const g = globalThis as unknown as NenBridge & {
+            readonly document: {
+              querySelector(
+                sel: string,
+              ): { getBoundingClientRect(): { readonly x: number; readonly y: number } } | null;
+            };
+          };
+          const zoom = g.__nen?.editor?.snapshot('viewport')?.zoom ?? 1;
+          const pageEl = g.document.querySelector(`[data-page-id="${pageId}"]`);
           const rect = pageEl?.getBoundingClientRect();
           if (!rect) return null;
           return {
@@ -444,10 +450,22 @@ test.describe('B3e — Elements (stickers)', () => {
         if (tag === '1024-popover') {
           const optBtn = dialog.getByRole('button', { name: 'Options for Element 1', exact: true });
           const chipStyle = await optBtn.evaluate((btn) => {
-            const corner = btn.parentElement;
+            const g = globalThis as unknown as {
+              getComputedStyle(
+                el: unknown,
+                pseudo?: string | null,
+              ): {
+                readonly backgroundColor: string;
+                readonly color: string;
+                readonly borderTopStyle: string;
+                readonly borderTopWidth: string;
+                readonly borderTopLeftRadius: string;
+              };
+            };
+            const corner = (btn as unknown as { readonly parentElement: unknown }).parentElement;
             if (!corner) return null;
-            const before = getComputedStyle(corner, '::before');
-            const fg = getComputedStyle(btn).color;
+            const before = g.getComputedStyle(corner, '::before');
+            const fg = g.getComputedStyle(btn).color;
             const parseRgb = (css: string): [number, number, number, number] | null => {
               const m = css.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
               if (!m) return null;
@@ -510,11 +528,19 @@ test.describe('B3e — Elements (stickers)', () => {
           await settleTransitions(page);
           await shot(page, testInfo, `1024-reduced-transparency-${scheme}`);
           const rtInfo = await dialog.evaluate((el) => {
-            const cs = getComputedStyle(el);
+            const g = globalThis as unknown as {
+              getComputedStyle(target: unknown): {
+                readonly backgroundColor: string;
+                readonly backgroundImage: string;
+                readonly backdropFilter: string;
+              };
+              matchMedia(q: string): { readonly matches: boolean };
+            };
+            const cs = g.getComputedStyle(el);
             const bg = cs.backgroundColor;
             const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
             return {
-              matches: globalThis.matchMedia('(prefers-reduced-transparency: reduce)').matches,
+              matches: g.matchMedia('(prefers-reduced-transparency: reduce)').matches,
               bg,
               bgImage: cs.backgroundImage,
               backdrop: cs.backdropFilter,
