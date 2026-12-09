@@ -46,6 +46,10 @@ function relativeLuminance(c: RgbColor): number {
   return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
 }
 
+/**
+ * Computes WCAG 2.2 contrast ratio from computed RGB/RGBA strings. Assumes opaque backgrounds
+ * (as all D4 chrome tokens are opaque; alpha foregrounds are composited over `bgRaw`).
+ */
 function contrastRatio(fgRaw: string, bgRaw: string): number {
   const bg = parseRgb(bgRaw);
   const fg = compositeOver(parseRgb(fgRaw), bg);
@@ -139,6 +143,11 @@ async function applyDriver(page: Page, driver: Driver): Promise<void> {
   await settleTransitions(page);
 }
 
+/**
+ * Resolves global CSS custom properties on a probe `<span>` appended to `document.body`.
+ * Note: module-scoped custom property overrides on nested elements are not reflected here;
+ * component-specific checks read computed styles directly from the rendered control.
+ */
 async function resolveColorVars(
   page: Page,
   varNames: readonly string[],
@@ -169,6 +178,7 @@ test('[SET-1] D4 colour pairs meet WCAG 2.2 AA in light, dark, high contrast and
 
   const tokenNames = [
     '--bg-app',
+    '--bg-scrim',
     '--glass-bg',
     '--bg-surface-subtle',
     '--bg-selected',
@@ -195,6 +205,9 @@ test('[SET-1] D4 colour pairs meet WCAG 2.2 AA in light, dark, high contrast and
     { label: 'system-dark', theme: 'system', scheme: 'dark', effective: 'dark' },
     { label: 'explicit-light', theme: 'light', scheme: 'dark', effective: 'light' },
     { label: 'explicit-dark', theme: 'dark', scheme: 'light', effective: 'dark' },
+    // Explicit Dark under a dark OS scheme also hits the tokens.css (0,1,0) vs (0,2,0)
+    // system-dark specificity loss under hc-media (KNOWN_ISSUES: "(D4) src/design/tokens.css…").
+    { label: 'explicit-dark-dark-scheme', theme: 'dark', scheme: 'dark', effective: 'dark' },
   ];
 
   const drivers: readonly Driver[] = ['base', 'hc-attr', 'hc-media', 'rt-attr'];
@@ -208,12 +221,42 @@ test('[SET-1] D4 colour pairs meet WCAG 2.2 AA in light, dark, high contrast and
       const c = await resolveColorVars(page, tokenNames);
       const tag = `${app.label}/${driver}`;
 
-      // Note: Under system-dark + hc-media, the KNOWN_ISSUES entry
-      // "(D4) src/design/tokens.css (generated from docs/design/tokens.json): the
-      // prefers-reduced-transparency block…" applies: @media (prefers-contrast: more) uses (0,1,0)
-      // selectors that lose to @media (prefers-color-scheme: dark) :root:not([data-theme='light'])
-      // (0,2,0), so token overrides fall back to the dark palette (which still meets WCAG 2.2 AA).
-      // We assert WCAG AA in every case without pinning the lost override.
+      // Verify that the requested theme and driver actually took effect (Minor 4)
+      const modeState = await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          readonly document: {
+            readonly documentElement: { getAttribute(k: string): string | null };
+          };
+          matchMedia(query: string): { readonly matches: boolean };
+        };
+        return {
+          dataTheme: g.document.documentElement.getAttribute('data-theme'),
+          hcMediaMatches: g.matchMedia('(prefers-contrast: more)').matches,
+        };
+      });
+      if (app.theme === 'system') {
+        expect(modeState.dataTheme, `${tag} data-theme absent for system`).toBeNull();
+      } else {
+        expect(modeState.dataTheme, `${tag} data-theme`).toBe(app.theme);
+      }
+      expect(c['--bg-app'], `${tag} --bg-app`).toBe(
+        app.effective === 'dark' ? 'rgb(16, 16, 17)' : 'rgb(249, 250, 251)',
+      );
+      expect(modeState.hcMediaMatches, `${tag} matchMedia(prefers-contrast: more)`).toBe(
+        driver === 'hc-media',
+      );
+      if (driver === 'rt-attr') {
+        expect(c['--bg-scrim'], `${tag} opaque --bg-scrim under rt-attr`).toBe(
+          app.effective === 'dark' ? 'rgb(16, 16, 17)' : 'rgb(225, 230, 234)',
+        );
+      }
+
+      // Note: Under system-dark + hc-media and explicit-dark-dark-scheme + hc-media, the
+      // KNOWN_ISSUES entry "(D4) src/design/tokens.css (generated from docs/design/tokens.json):
+      // the prefers-reduced-transparency block…" applies: @media (prefers-contrast: more) uses
+      // (0,1,0) selectors that lose to @media (prefers-color-scheme: dark)
+      // :root:not([data-theme='light']) (0,2,0), so token overrides fall back to the dark palette
+      // (which still meets WCAG 2.2 AA). We assert WCAG AA in every case without pinning the bug.
 
       const sidebarPanel = await page.evaluate(() => {
         const g = globalThis as unknown as GlobalDomLike;

@@ -1,10 +1,5 @@
 import { openEditor, strokeCount } from './support/editor.ts';
-import {
-  auditPageGeometry,
-  expectGeometryPass,
-  measureCanvasShare,
-  v1MinCanvasPctFor,
-} from './support/geometry.ts';
+import { expectGeometryPass, measureCanvasShare, v1MinCanvasPctFor } from './support/geometry.ts';
 import { seedRealNotebook, settleAnimations } from './support/library.ts';
 import { setColorScheme, setReducedMotion, settleTransitions } from './support/media.ts';
 import { drawPenStroke } from './support/pen.ts';
@@ -182,12 +177,14 @@ async function inspectPinnedSidebar(page: Page): Promise<{
   readonly boxShadow: string;
   readonly borderRightWidth: string;
   readonly markTop: number | null;
+  readonly navScrollWidth: number;
+  readonly navClientWidth: number;
 } | null> {
   return page.evaluate(() => {
     const g = globalThis as unknown as GlobalDomLike;
     const nav = g.document.querySelector('nav[aria-label="Library navigation"]');
     const panel = nav?.parentElement;
-    if (!panel) return null;
+    if (!nav || !panel) return null;
     const rect = panel.getBoundingClientRect();
     const cs = g.getComputedStyle(panel);
     const mark = panel.querySelector('[data-wordmark-variant]');
@@ -200,6 +197,8 @@ async function inspectPinnedSidebar(page: Page): Promise<{
       boxShadow: cs.boxShadow,
       borderRightWidth: cs.borderRightWidth,
       markTop: mark ? mark.getBoundingClientRect().top : null,
+      navScrollWidth: nav.scrollWidth,
+      navClientWidth: nav.clientWidth,
     };
   });
 }
@@ -271,7 +270,15 @@ async function measureBandState(
       throw new Error(`Missing host (${String(Boolean(host))}) or container "${sel}"`);
     }
     const hostRect = host.getBoundingClientRect();
-    const expectedBand = g.innerHeight - hostRect.top + 16;
+    const space4Raw = (
+      g.getComputedStyle(g.document.documentElement) as unknown as {
+        getPropertyValue(prop: string): string;
+      }
+    )
+      .getPropertyValue('--space-4')
+      .trim();
+    const space4Px = Number.parseFloat(space4Raw) || 16;
+    const expectedBand = g.innerHeight - hostRect.top + space4Px;
     const containerPadBottom = Number.parseFloat(g.getComputedStyle(container).paddingBottom);
     const rootScrollPadBottom = Number.parseFloat(
       g.getComputedStyle(g.document.documentElement).scrollPaddingBottom,
@@ -407,7 +414,7 @@ test('[GEST-1][TOOL-1] @layout capsule at each edge, Focus puck in each corner a
   }
 });
 
-test('[LIB-1] pinned sidebar at 1024, 1112 and 1180 pt and drawer open/close transition pass R10', async ({
+test('[LIB-1] pinned sidebar at 1024, 1112 and 1180 pt and drawer open/close end states pass R10', async ({
   page,
 }) => {
   await setReducedMotion(page, 'no-preference');
@@ -431,43 +438,29 @@ test('[LIB-1] pinned sidebar at 1024, 1112 and 1180 pt and drawer open/close tra
       expect(Math.abs(info?.left ?? -1)).toBeLessThanOrEqual(1);
       expect(Math.abs(info?.top ?? -1)).toBeLessThanOrEqual(1);
       expect(info?.markTop ?? 0).toBeGreaterThanOrEqual(44);
+      expect(
+        info?.navScrollWidth ?? 999,
+        `pinned nav overflow at ${String(vp.width)} (${scheme})`,
+      ).toBeLessThanOrEqual((info?.navClientWidth ?? 0) + 1);
       await expectGeometryPass(page);
     }
   }
 
-  // Drawer open/close transition at 820x1180: sample while moving as well as at rest
+  // Drawer open and close end states at 820x1180 (drawer currently mounts/unmounts without CSS motion)
   await page.setViewportSize({ width: 820, height: 1180 });
   for (const scheme of SCHEMES) {
     await setColorScheme(page, scheme);
     await settleTransitions(page);
     await expectGeometryPass(page);
 
-    const openBtn = page.getByRole('button', { name: 'Open sidebar' });
-    await openBtn.click();
-
-    // Sample while opening (immediately + 60 ms)
-    const openMid1 = await auditPageGeometry(page);
-    expect(openMid1.overflow, `${scheme} drawer open-mid1 overflow`).toBe(0);
-    await page.waitForTimeout(60);
-    const openMid2 = await auditPageGeometry(page);
-    expect(openMid2.overflow, `${scheme} drawer open-mid2 overflow`).toBe(0);
-
-    // Rest (open)
+    await page.getByRole('button', { name: 'Open sidebar' }).click();
     const drawer = page.getByRole('dialog', { name: 'Library navigation' });
     await expect(drawer).toBeVisible();
     await settleTransitions(page);
     await settleAnimations(page);
     await expectGeometryPass(page);
 
-    // Sample while closing (immediately + 60 ms)
     await page.keyboard.press('Escape');
-    const closeMid1 = await auditPageGeometry(page);
-    expect(closeMid1.overflow, `${scheme} drawer close-mid1 overflow`).toBe(0);
-    await page.waitForTimeout(60);
-    const closeMid2 = await auditPageGeometry(page);
-    expect(closeMid2.overflow, `${scheme} drawer close-mid2 overflow`).toBe(0);
-
-    // Rest (closed)
     await expect(drawer).toHaveCount(0);
     await settleTransitions(page);
     await expectGeometryPass(page);
@@ -484,6 +477,7 @@ test('[LIB-1][TOOL-1] 200% text keeps the sidebar, drawer and islands free of ov
   await setRootTextPercent(page, 200);
 
   const viewports = [
+    { width: 320, height: 800 },
     { width: 744, height: 1133 },
     { width: 1024, height: 768 },
     { width: 1180, height: 820 },
@@ -504,9 +498,22 @@ test('[LIB-1][TOOL-1] 200% text keeps the sidebar, drawer and islands free of ov
       await expectGeometryPass(page);
       const drawerOverflow = await drawer.evaluate((el) => {
         const node = el as unknown as DomElementLike;
-        return { scrollWidth: node.scrollWidth, clientWidth: node.clientWidth };
+        const nav = node.querySelector('nav[aria-label="Library navigation"]');
+        return {
+          dialogSw: node.scrollWidth,
+          dialogCw: node.clientWidth,
+          navSw: nav?.scrollWidth ?? -1,
+          navCw: nav?.clientWidth ?? -1,
+        };
       });
-      expect(drawerOverflow.scrollWidth).toBeLessThanOrEqual(drawerOverflow.clientWidth + 1);
+      expect(drawerOverflow.dialogSw, `drawer dialog @ ${String(vp.width)}`).toBeLessThanOrEqual(
+        drawerOverflow.dialogCw + 1,
+      );
+      expect(drawerOverflow.navCw, `drawer nav present @ ${String(vp.width)}`).toBeGreaterThan(0);
+      expect(
+        drawerOverflow.navSw,
+        `drawer .sidebarNav overflow @ ${String(vp.width)}`,
+      ).toBeLessThanOrEqual(drawerOverflow.navCw + 1);
       await page.keyboard.press('Escape');
       await expect(drawer).toHaveCount(0);
     } else {
@@ -514,13 +521,20 @@ test('[LIB-1][TOOL-1] 200% text keeps the sidebar, drawer and islands free of ov
         const g = globalThis as unknown as GlobalDomLike;
         const nav = g.document.querySelector('nav[aria-label="Library navigation"]');
         const sb = nav?.parentElement;
-        if (!sb) return null;
-        return { scrollWidth: sb.scrollWidth, clientWidth: sb.clientWidth };
+        if (!nav || !sb) return null;
+        return {
+          sbSw: sb.scrollWidth,
+          sbCw: sb.clientWidth,
+          navSw: nav.scrollWidth,
+          navCw: nav.clientWidth,
+        };
       });
       expect(sidebarOverflow).not.toBeNull();
-      expect(sidebarOverflow?.scrollWidth ?? 999).toBeLessThanOrEqual(
-        (sidebarOverflow?.clientWidth ?? 0) + 1,
-      );
+      expect(sidebarOverflow?.sbSw ?? 999).toBeLessThanOrEqual((sidebarOverflow?.sbCw ?? 0) + 1);
+      expect(
+        sidebarOverflow?.navSw ?? 999,
+        `pinned .sidebarNav overflow @ ${String(vp.width)}`,
+      ).toBeLessThanOrEqual((sidebarOverflow?.navCw ?? 0) + 1);
     }
 
     // Editor islands at 200% text
@@ -626,47 +640,76 @@ test('[APP-1] the docked banner band follows the measured banner height at 100, 
           `last row clear on ${route} ${String(row.width)} @ ${String(pct)}%`,
         ).toBeLessThanOrEqual((lastClear?.hostTop ?? 0) + 1);
 
-        // Tab walk keeps focused controls clear of the banner
+        // Settled Tab walk keeps every focused control clear of the banner and reaches the last row (Major 1)
         await page.evaluate(() => {
           const g = globalThis as unknown as GlobalDomLike;
           g.scrollTo(0, 0);
           const first = g.document.querySelector('#main-content a, #main-content button');
           first?.focus();
         });
+        const maxSteps = 200;
         let steps = 0;
-        while (steps < 120) {
-          const check = await page.evaluate(() => {
+        let reachedLastRow = false;
+        while (steps < maxSteps) {
+          const snap = await page.evaluate(() => {
             const g = globalThis as unknown as GlobalDomLike;
             const active = g.document.activeElement;
             const main = g.document.querySelector('#main-content');
             const host = g.document.querySelector('[data-testid="nen-status-host"]');
             if (!active || !main || !main.contains(active) || !host) {
-              return { inMain: false, overlaps: false, label: '' };
+              return { inMain: false, inLastRow: false, label: '' };
             }
-            const r = active.getBoundingClientRect();
-            const h = host.getBoundingClientRect();
-            const overlaps =
-              r.width > 0 &&
-              r.height > 0 &&
-              r.bottom > h.top + 1 &&
-              r.top < h.bottom - 1 &&
-              r.right > h.left + 1 &&
-              r.left < h.right - 1;
+            const items = [...g.document.querySelectorAll('#main-content li')];
+            const last = items[items.length - 1] ?? null;
             return {
               inMain: true,
-              overlaps,
+              inLastRow: last !== null && last.contains(active),
               label: active.getAttribute('aria-label') ?? active.tagName,
             };
           });
-          if (!check.inMain) break;
-          expect(
-            check.overlaps,
-            `focused "${check.label}" clear of banner on ${route} ${String(row.width)} @ ${String(pct)}% (step ${String(steps)})`,
-          ).toBe(false);
+          if (!snap.inMain) break;
+          if (snap.inLastRow) reachedLastRow = true;
+
+          await expect
+            .poll(
+              async () =>
+                page.evaluate(() => {
+                  const g = globalThis as unknown as GlobalDomLike;
+                  const active = g.document.activeElement;
+                  const host = g.document.querySelector('[data-testid="nen-status-host"]');
+                  if (!active || !host) return false;
+                  const banner =
+                    (host as unknown as { readonly firstElementChild: DomElementLike | null })
+                      .firstElementChild ?? host;
+                  const r = active.getBoundingClientRect();
+                  const h = banner.getBoundingClientRect();
+                  return (
+                    r.width > 0 &&
+                    r.height > 0 &&
+                    r.bottom > h.top + 1 &&
+                    r.top < h.bottom - 1 &&
+                    r.right > h.left + 1 &&
+                    r.left < h.right - 1
+                  );
+                }),
+              {
+                timeout: 800,
+                message: `focused "${snap.label}" clear of banner on ${route} ${String(row.width)} @ ${String(pct)}% (step ${String(steps)})`,
+              },
+            )
+            .toBe(false);
+
           await page.keyboard.press('Tab');
           steps += 1;
         }
-        expect(steps).toBeGreaterThan(0);
+        expect(
+          steps,
+          `Tab walk hit cap on ${route} ${String(row.width)} @ ${String(pct)}%`,
+        ).toBeLessThan(maxSteps);
+        expect(
+          reachedLastRow,
+          `Tab walk reached last row on ${route} ${String(row.width)} @ ${String(pct)}%`,
+        ).toBe(true);
       }
     }
 
@@ -712,6 +755,298 @@ test('[APP-1] the docked banner band follows the measured banner height at 100, 
         .toBeLessThanOrEqual(1);
     }
   }
+
+  // 3. Compact Settings (320x800 @ 100, 150, 200%): last control clear, settled Tab walk, and kind change (Major 2)
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('./#/settings/sync');
+  await expect(page.getByTestId('settings-local-storage')).toBeVisible();
+  // Dismiss B14's position:fixed install coach mark (KNOWN_ISSUES: "(B13, B14) The install coach mark covers Settings")
+  const coachClose = page
+    .getByRole('region', { name: 'Add to your Home Screen' })
+    .getByRole('button', { name: 'Close' });
+  if ((await coachClose.count()) > 0 && (await coachClose.isVisible())) {
+    await coachClose.click();
+  }
+  await ensureCantSaveBanner(page);
+
+  for (const pct of [100, 150, 200] as const) {
+    await setRootTextPercent(page, pct);
+    await expect
+      .poll(async () => {
+        const m = await measureBandState(page, '[class*="stackShell"]');
+        return Math.abs(m.containerPadBottom - m.expectedBand);
+      })
+      .toBeLessThanOrEqual(1);
+
+    // At maximum scroll of .settingsOverlayStack, the last interactive control sits wholly clear above the banner
+    const lastCompact = await page.evaluate(() => {
+      const g = globalThis as unknown as GlobalDomLike;
+      const scroller = g.document.querySelector('[class*="settingsOverlayStack"]') as
+        (DomElementLike & { scrollTop: number }) | null;
+      const host = g.document.querySelector('[data-testid="nen-status-host"]');
+      if (!scroller || !host) return null;
+      scroller.scrollTop = scroller.scrollHeight;
+      const banner =
+        (host as unknown as { readonly firstElementChild: DomElementLike | null })
+          .firstElementChild ?? host;
+      const bannerTop = banner.getBoundingClientRect().top;
+      const controls = [
+        ...scroller.querySelectorAll(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])',
+        ),
+      ].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      const last = controls[controls.length - 1];
+      if (!last) return null;
+      return {
+        label: last.getAttribute('aria-label') ?? last.tagName,
+        lastBottom: last.getBoundingClientRect().bottom,
+        bannerTop,
+      };
+    });
+    expect(lastCompact, `compact Settings last control @ ${String(pct)}%`).not.toBeNull();
+    expect(
+      lastCompact?.lastBottom ?? 9999,
+      `compact Settings last control "${lastCompact?.label ?? ''}" clear @ ${String(pct)}%`,
+    ).toBeLessThanOrEqual((lastCompact?.bannerTop ?? 0) + 1);
+
+    // Settled Tab walk across .settingsOverlayStack keeps every focused control clear and reaches the last control
+    await page.evaluate(() => {
+      const g = globalThis as unknown as GlobalDomLike;
+      const scroller = g.document.querySelector('[class*="settingsOverlayStack"]') as
+        (DomElementLike & { scrollTop: number }) | null;
+      if (!scroller) return;
+      scroller.scrollTop = 0;
+      const first = scroller.querySelector(
+        'button:not([disabled]), a[href], input:not([disabled])',
+      );
+      first?.focus();
+    });
+    let compactSteps = 0;
+    let reachedLastControl = false;
+    while (compactSteps < 60) {
+      const stepInfo = await page.evaluate(() => {
+        const g = globalThis as unknown as GlobalDomLike;
+        const active = g.document.activeElement;
+        const scroller = g.document.querySelector('[class*="settingsOverlayStack"]');
+        if (!active || !scroller || !scroller.contains(active)) {
+          return { inStack: false, isLast: false, label: '' };
+        }
+        const controls = [
+          ...scroller.querySelectorAll(
+            'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])',
+          ),
+        ].filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        const last = controls[controls.length - 1] ?? null;
+        return {
+          inStack: true,
+          isLast: last === active,
+          label: active.getAttribute('aria-label') ?? active.tagName,
+        };
+      });
+      if (!stepInfo.inStack) break;
+      if (stepInfo.isLast) reachedLastControl = true;
+
+      await expect
+        .poll(
+          async () =>
+            page.evaluate(() => {
+              const g = globalThis as unknown as GlobalDomLike;
+              const active = g.document.activeElement;
+              const host = g.document.querySelector('[data-testid="nen-status-host"]');
+              if (!active || !host) return false;
+              const banner =
+                (host as unknown as { readonly firstElementChild: DomElementLike | null })
+                  .firstElementChild ?? host;
+              const r = active.getBoundingClientRect();
+              const h = banner.getBoundingClientRect();
+              return (
+                r.width > 0 &&
+                r.height > 0 &&
+                r.bottom > h.top + 1 &&
+                r.top < h.bottom - 1 &&
+                r.right > h.left + 1 &&
+                r.left < h.right - 1
+              );
+            }),
+          {
+            timeout: 800,
+            message: `compact Settings focused "${stepInfo.label}" clear @ ${String(pct)}% (step ${String(compactSteps)})`,
+          },
+        )
+        .toBe(false);
+
+      if (stepInfo.isLast) break;
+      await page.keyboard.press('Tab');
+      compactSteps += 1;
+    }
+    expect(compactSteps, `compact Settings walk hit cap @ ${String(pct)}%`).toBeLessThan(60);
+    expect(reachedLastControl, `compact Settings walk reached last control @ ${String(pct)}%`).toBe(
+      true,
+    );
+  }
+
+  // Banner-kind switch in compact Settings at 320x800 @ 100%
+  await setRootTextPercent(page, 100);
+  await ensureCantSaveBanner(page);
+  const compactCantSave = await measureBandState(page, '[class*="stackShell"]');
+  await ensureUpdateBanner(page);
+  await expect
+    .poll(async () => {
+      const m = await measureBandState(page, '[class*="stackShell"]');
+      return Math.abs(m.containerPadBottom - m.expectedBand);
+    })
+    .toBeLessThanOrEqual(1);
+  const compactUpdate = await measureBandState(page, '[class*="stackShell"]');
+  expect(compactUpdate.containerPadBottom).toBeLessThan(compactCantSave.containerPadBottom);
+
+  // 4. Dismiss cleanup resets --nen-status-height, #main-content padding, and root scroll-padding (Nit 9)
+  await page.goto('./#/');
+  await waitForAppReady(page);
+  await page.evaluate(() => {
+    const g = globalThis as unknown as GlobalDomLike;
+    g.__nen?.status?.getState().setSave('saved');
+    g.__nen?.status?.getState().setUpdateReady(false);
+  });
+  await expect(page.getByTestId('nen-status-host')).toHaveCount(0);
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const g = globalThis as unknown as GlobalDomLike;
+        const main = g.document.querySelector('#main-content');
+        return {
+          varVal: g.document.documentElement.style.getPropertyValue('--nen-status-height').trim(),
+          mainPad: main
+            ? Math.round(Number.parseFloat(g.getComputedStyle(main).paddingBottom))
+            : -1,
+          rootScrollPad: g.getComputedStyle(g.document.documentElement).scrollPaddingBottom,
+        };
+      }),
+    )
+    .toEqual({ varVal: '', mainPad: 40, rootScrollPad: 'auto' });
+});
+
+test('[APP-1] B8 editor.banner clears the bottom-start page pill and bottom controls at 320, 820 and 1180 pt', async ({
+  page,
+}) => {
+  await setColorScheme(page, 'light');
+  await openEditor(page);
+  await tipsOff(page);
+
+  // Stub getUserMedia to trigger a real B8 mic-error banner inside editor.banner
+  await page.evaluate(() => {
+    const nav = globalThis.navigator as unknown as {
+      mediaDevices?: { getUserMedia?: () => Promise<never> };
+    };
+    if (!nav.mediaDevices) {
+      Object.defineProperty(nav, 'mediaDevices', {
+        configurable: true,
+        value: {},
+      });
+    }
+    if (nav.mediaDevices) {
+      nav.mediaDevices.getUserMedia = () =>
+        Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+    }
+  });
+
+  await invokeAction(page, 'audio.recordToggle');
+  const banner = page.locator('[data-notice-id="b8.micError"]');
+  await expect(banner).toBeVisible();
+
+  const viewports = [
+    { width: 320, height: 800 },
+    { width: 820, height: 1180 },
+    { width: 1180, height: 820 },
+  ] as const;
+
+  for (const vp of viewports) {
+    await page.setViewportSize(vp);
+    for (const scheme of SCHEMES) {
+      await setColorScheme(page, scheme);
+      await settleTransitions(page);
+      await expectGeometryPass(page);
+
+      const rects = await page.evaluate(() => {
+        const g = globalThis as unknown as GlobalDomLike;
+        const b = g.document.querySelector('[data-notice-id="b8.micError"]');
+        const pill = g.document.querySelector('[aria-label*="page navigator"]');
+        const addBtn = g.document.querySelector('button[aria-label="Add page"]');
+        const audioOverlay = g.document.querySelector('[class*="editorAnchor"]');
+        const zoomPane = g.document.querySelector('[aria-label="Zoom Box"]');
+        if (!b || !pill) return null;
+        const br = b.getBoundingClientRect();
+        const pr = pill.getBoundingClientRect();
+        const ar = addBtn ? addBtn.getBoundingClientRect() : null;
+        const aor = audioOverlay ? audioOverlay.getBoundingClientRect() : null;
+        const zr = zoomPane ? zoomPane.getBoundingClientRect() : null;
+        const overlaps = (a: DomRectLike, c: DomRectLike): boolean =>
+          a.width > 0 &&
+          a.height > 0 &&
+          c.width > 0 &&
+          c.height > 0 &&
+          a.left < c.right - 0.5 &&
+          a.right > c.left + 0.5 &&
+          a.top < c.bottom - 0.5 &&
+          a.bottom > c.top + 0.5;
+        return {
+          bannerBottom: br.bottom,
+          pillTop: pr.top,
+          overlapsPill: overlaps(br, pr),
+          overlapsAddPage: ar !== null && overlaps(br, ar),
+          overlapsAudioOverlay: aor !== null && overlaps(br, aor),
+          overlapsZoomPane: zr !== null && overlaps(br, zr),
+        };
+      });
+      expect(rects, `B8 banner & pill @ ${String(vp.width)} (${scheme})`).not.toBeNull();
+      expect(
+        rects?.overlapsPill,
+        `B8 banner overlaps page pill @ ${String(vp.width)} (${scheme})`,
+      ).toBe(false);
+      expect(
+        rects?.bannerBottom ?? 9999,
+        `B8 banner sits above page pill @ ${String(vp.width)} (${scheme})`,
+      ).toBeLessThanOrEqual((rects?.pillTop ?? 0) + 0.5);
+      expect(
+        rects?.overlapsAddPage,
+        `B8 banner overlaps bottom Add page @ ${String(vp.width)} (${scheme})`,
+      ).toBe(false);
+      expect(
+        rects?.overlapsAudioOverlay,
+        `B8 banner overlaps audio overlay @ ${String(vp.width)} (${scheme})`,
+      ).toBe(false);
+      expect(
+        rects?.overlapsZoomPane,
+        `B8 banner overlaps Zoom Box @ ${String(vp.width)} (${scheme})`,
+      ).toBe(false);
+    }
+  }
+
+  // Also verify Zoom Box open alongside the B8 banner at 1180x820
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await setColorScheme(page, 'light');
+  await invokeAction(page, 'zoomBox.toggle');
+  await settleTransitions(page);
+  const zoomClear = await page.evaluate(() => {
+    const g = globalThis as unknown as GlobalDomLike;
+    const b = g.document.querySelector('[data-notice-id="b8.micError"]');
+    const z = g.document.querySelector('[aria-label="Zoom Box"]');
+    if (!b || !z) return { found: false, overlaps: true };
+    const br = b.getBoundingClientRect();
+    const zr = z.getBoundingClientRect();
+    const overlaps =
+      br.left < zr.right - 0.5 &&
+      br.right > zr.left + 0.5 &&
+      br.top < zr.bottom - 0.5 &&
+      br.bottom > zr.top + 0.5;
+    return { found: true, overlaps };
+  });
+  expect(zoomClear.overlaps, 'B8 banner overlaps Zoom Box at 1180x820').toBe(false);
 });
 
 test('[INK-10] 320 pt Elements rename field keeps 3 px focus-ring clearance inside the Sheet scroller', async ({
