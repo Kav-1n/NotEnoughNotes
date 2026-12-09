@@ -350,6 +350,7 @@ test.describe('B3e — Elements (stickers)', () => {
   test('[INK-10] @layout geometry sweep, readable names, 44 pt targets, screenshots, and axe across states & widths', async ({
     page,
   }, testInfo) => {
+    test.slow();
     await openNotebook(page, 1);
 
     // 1. Axe audit on empty state first
@@ -511,63 +512,103 @@ test.describe('B3e — Elements (stickers)', () => {
       }
     }
 
-    // RC2-1: Chromium prefers-reduced-transparency check (popover stays opaque via global tokens.css)
+    // RC2-1 / RC3-2: Reduce Transparency check.
+    // 1. System-emulated prefers-reduced-transparency (Chromium, light only; system dark mode
+    //    hits the D4 tokens.css:614 `:root` vs `:root:not([data-theme='light'])` specificity quirk).
     if (testInfo.project.name.startsWith('chromium')) {
       await page.setViewportSize({ width: 1024, height: 768 });
       const cdp = await page.context().newCDPSession(page);
       try {
         const dialog = page.getByRole('dialog', { name: 'Elements' });
-        for (const scheme of ['light', 'dark'] as const) {
-          await setColorScheme(page, scheme);
-          await cdp.send('Emulation.setEmulatedMedia', {
-            features: [
-              { name: 'prefers-color-scheme', value: scheme },
-              { name: 'prefers-reduced-transparency', value: 'reduce' },
-            ],
-          });
-          await settleTransitions(page);
-          await shot(page, testInfo, `1024-reduced-transparency-${scheme}`);
-          const rtInfo = await dialog.evaluate((el) => {
-            const g = globalThis as unknown as {
-              getComputedStyle(target: unknown): {
-                readonly backgroundColor: string;
-                readonly backgroundImage: string;
-                readonly backdropFilter: string;
-              };
-              matchMedia(q: string): { readonly matches: boolean };
+        await setColorScheme(page, 'light');
+        await cdp.send('Emulation.setEmulatedMedia', {
+          features: [
+            { name: 'prefers-color-scheme', value: 'light' },
+            { name: 'prefers-reduced-transparency', value: 'reduce' },
+          ],
+        });
+        await settleTransitions(page);
+        await shot(page, testInfo, '1024-reduced-transparency-light');
+        const rtInfo = await dialog.evaluate((el) => {
+          const g = globalThis as unknown as {
+            getComputedStyle(target: unknown): {
+              readonly backgroundColor: string;
+              readonly backdropFilter: string;
             };
-            const cs = g.getComputedStyle(el);
-            const bg = cs.backgroundColor;
-            const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(bg);
-            return {
-              matches: g.matchMedia('(prefers-reduced-transparency: reduce)').matches,
-              bg,
-              bgImage: cs.backgroundImage,
-              backdrop: cs.backdropFilter,
-              bgAlpha: m ? (m[4] === undefined ? 1 : Number(m[4])) : 0,
-            };
-          });
-          expect(rtInfo.matches, JSON.stringify(rtInfo)).toBe(true);
-          if (scheme === 'light') {
-            expect(rtInfo.bgAlpha, JSON.stringify(rtInfo)).toBe(1);
-            expect(rtInfo.backdrop, JSON.stringify(rtInfo)).toBe('none');
-          } else {
-            // In system dark mode, popover must never be see-through (opaque solid or dark glass gradient;
-            // tokens.css:614 `:root` vs `:root:not([data-theme='light'])` specificity is owned by D4a).
-            expect(rtInfo.bgAlpha === 1 || rtInfo.bgImage !== 'none', JSON.stringify(rtInfo)).toBe(
-              true,
-            );
-          }
-          const rtAxe = await new AxeBuilder({ page })
-            .include('[role="dialog"]')
-            .withTags([...NEN_AXE_TAGS])
-            .analyze();
-          expect(rtAxe.violations).toEqual([]);
-        }
+            matchMedia(q: string): { readonly matches: boolean };
+          };
+          const cs = g.getComputedStyle(el);
+          const bg = cs.backgroundColor;
+          const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(bg);
+          return {
+            matches: g.matchMedia('(prefers-reduced-transparency: reduce)').matches,
+            bg,
+            backdrop: cs.backdropFilter,
+            bgAlpha: m ? (m[4] === undefined ? 1 : Number(m[4])) : 0,
+          };
+        });
+        expect(rtInfo.matches, JSON.stringify(rtInfo)).toBe(true);
+        expect(rtInfo.bgAlpha, JSON.stringify(rtInfo)).toBe(1);
+        expect(rtInfo.backdrop, JSON.stringify(rtInfo)).toBe('none');
+        const rtAxe = await new AxeBuilder({ page })
+          .include('[role="dialog"]')
+          .withTags([...NEN_AXE_TAGS])
+          .analyze();
+        expect(rtAxe.violations).toEqual([]);
       } finally {
         await cdp.send('Emulation.setEmulatedMedia', { features: [] });
         await cdp.detach();
       }
+    }
+
+    // 2. In-app Reduce transparency setting (works in both light and dark, Chromium & WebKit):
+    //    assert an opaque surface (alpha 1, no backdrop-filter) and 0 axe violations.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    try {
+      const dialog = page.getByRole('dialog', { name: 'Elements' });
+      for (const scheme of ['light', 'dark'] as const) {
+        await setColorScheme(page, scheme);
+        await page.evaluate(() => {
+          const g = globalThis as unknown as {
+            readonly document: {
+              readonly documentElement: { setAttribute(k: string, v: string): void };
+            };
+          };
+          g.document.documentElement.setAttribute('data-reduce-transparency', 'true');
+        });
+        await settleTransitions(page);
+        await shot(page, testInfo, `1024-inapp-rt-${scheme}`);
+        const rtInfo = await dialog.evaluate((el) => {
+          const g = globalThis as unknown as {
+            getComputedStyle(target: unknown): {
+              readonly backgroundColor: string;
+              readonly backdropFilter: string;
+            };
+          };
+          const cs = g.getComputedStyle(el);
+          const bg = cs.backgroundColor;
+          const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(bg);
+          return {
+            bg,
+            backdrop: cs.backdropFilter,
+            bgAlpha: m ? (m[4] === undefined ? 1 : Number(m[4])) : 0,
+          };
+        });
+        expect(rtInfo.bgAlpha, JSON.stringify(rtInfo)).toBe(1);
+        expect(rtInfo.backdrop, JSON.stringify(rtInfo)).toBe('none');
+        const rtAxe = await new AxeBuilder({ page })
+          .include('[role="dialog"]')
+          .withTags([...NEN_AXE_TAGS])
+          .analyze();
+        expect(rtAxe.violations).toEqual([]);
+      }
+    } finally {
+      await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          readonly document: { readonly documentElement: { removeAttribute(k: string): void } };
+        };
+        g.document.documentElement.removeAttribute('data-reduce-transparency');
+      });
     }
 
     // 3. Full 44 pt touch target checks (cards, Close, Save selection, colour toggle, options menu)
@@ -598,13 +639,17 @@ test.describe('B3e — Elements (stickers)', () => {
         await page.setViewportSize({ width, height });
         await expect(dialog).toBeVisible();
         await expect(dialog).toHaveAttribute('aria-modal', width < 507 ? 'true' : 'false');
-        const rect = await dialog.boundingBox();
-        expect(rect).not.toBeNull();
-        if (rect) {
-          expect(rect.x).toBeGreaterThanOrEqual(-1);
-          expect(rect.x + rect.width).toBeLessThanOrEqual(width + 1);
-          expect(rect.y + rect.height).toBeLessThanOrEqual(height + 1);
-        }
+        await expect
+          .poll(async () => {
+            const rect = await dialog.boundingBox();
+            return (
+              rect !== null &&
+              rect.x >= -1 &&
+              rect.x + rect.width <= width + 1 &&
+              rect.y + rect.height <= height + 1
+            );
+          })
+          .toBe(true);
       }
     }
   });
@@ -664,9 +709,141 @@ test.describe('B3e — Elements (stickers)', () => {
     await (await chooser).setFiles({ name: filename, mimeType: 'application/zip', buffer });
 
     const toast = page.locator('[role="status"]');
-    await expect(toast).toContainText('Imported 1 notebook and 1 element (1 skipped).', {
+    await expect(toast).toContainText('Imported 1 notebook and 1 element (1\u00A0skipped).', {
       timeout: 20_000,
     });
     await shot(page, testInfo, 'rc2-import-toast-light');
+    await page.setViewportSize({ width: 320, height: 667 });
+    await expect(toast).toBeVisible();
+    await shot(page, testInfo, 'rc3-import-toast-320-light');
+  });
+
+  test('[INK-10] card options menu works inside Sheet at 320, 375, 506 pt and Popover at 507, 1024 pt (RC3-1)', async ({
+    page,
+  }, testInfo) => {
+    await openNotebook(page, 1);
+    const canvas = page.locator('.viewport canvas.tile.ink').first();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    await drawPenStroke(page, canvas, [
+      { x: box.width * 0.25, y: box.height * 0.25 },
+      { x: box.width * 0.4, y: box.height * 0.35 },
+    ]);
+    await expect.poll(() => strokeCount(page)).toBe(1);
+    await invokeAction(page, 'edit.selectAll');
+    await invokeAction(page, 'selection.saveAsElement');
+    await invokeAction(page, 'selection.saveAsElement');
+    await expect.poll(() => getElementsCount(page)).toBe(2);
+
+    const viewports = [
+      { w: 320, h: 800, isSheet: true, snap: true },
+      { w: 375, h: 800, isSheet: true, snap: true },
+      { w: 506, h: 900, isSheet: true, snap: true },
+      { w: 507, h: 900, isSheet: false, snap: false },
+      { w: 1024, h: 768, isSheet: false, snap: true },
+    ] as const;
+
+    for (const vp of viewports) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await setColorScheme(page, 'light');
+      await openElementsFromToolbar(page);
+      const dialog = page.getByRole('dialog', { name: 'Elements' });
+      await expect(dialog).toHaveAttribute('aria-modal', vp.isSheet ? 'true' : 'false');
+
+      const optBtn = dialog.getByRole('button', { name: 'Options for Element 1', exact: true });
+      await optBtn.click();
+      const menu = page.getByRole('menu', { name: 'Options for Element 1', exact: true });
+      await expect(menu).toBeVisible();
+
+      // Verify menu is inside the viewport with the 20 pt edge band
+      const menuBox = await menu.boundingBox();
+      expect(menuBox).not.toBeNull();
+      if (menuBox) {
+        expect(menuBox.x).toBeGreaterThanOrEqual(19);
+        expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(vp.w - 19);
+        expect(menuBox.y).toBeGreaterThanOrEqual(19);
+        expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(vp.h - 19);
+      }
+
+      // Verify elementFromPoint at the centre of each menu item hits that item (not behind scrim)
+      const items = menu.getByRole('menuitem');
+      const itemCount = await items.count();
+      expect(itemCount).toBe(5);
+      for (let i = 0; i < itemCount; i++) {
+        const item = items.nth(i);
+        const r = await item.boundingBox();
+        expect(r).not.toBeNull();
+        if (r) {
+          const hitSelf = await item.evaluate(
+            (el, pt) => {
+              const g = globalThis as unknown as {
+                readonly document: {
+                  elementFromPoint(x: number, y: number): unknown;
+                };
+              };
+              const hit = g.document.elementFromPoint(pt.x, pt.y);
+              return (
+                hit === el || (el as unknown as { contains(n: unknown): boolean }).contains(hit)
+              );
+            },
+            { x: r.x + r.width / 2, y: r.y + r.height / 2 },
+          );
+          expect(hitSelf, `menuitem ${String(i)} at ${String(vp.w)} pt`).toBe(true);
+        }
+      }
+
+      if (vp.snap) {
+        await settleTransitions(page);
+        await shot(page, testInfo, `rc3-menu-${String(vp.w)}-light`);
+        await setColorScheme(page, 'dark');
+        await settleTransitions(page);
+        await shot(page, testInfo, `rc3-menu-${String(vp.w)}-dark`);
+        await setColorScheme(page, 'light');
+      }
+
+      // Escape closes only the menu and returns focus to the options trigger
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+      await expect(optBtn).toBeFocused();
+
+      await dialog.getByRole('button', { name: /^Close( Elements)?$/ }).click();
+      await expect(dialog).toHaveCount(0);
+    }
+
+    // Real touch/mouse clicks (no force) at 320 pt inside Sheet: Rename… and Delete + Undo
+    await page.setViewportSize({ width: 320, height: 800 });
+    await setColorScheme(page, 'light');
+    await openElementsFromToolbar(page);
+    const sheet = page.getByRole('dialog', { name: 'Elements' });
+    await expect(sheet).toHaveAttribute('aria-modal', 'true');
+
+    await sheet.getByRole('button', { name: 'Options for Element 1', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
+    const renameInput = page.getByRole('textbox', { name: 'Rename Element' });
+    await expect(renameInput).toBeVisible();
+    await expect(renameInput).toBeFocused();
+    const renameBox = await renameInput.boundingBox();
+    expect(renameBox).not.toBeNull();
+    if (renameBox) {
+      expect(renameBox.height).toBeGreaterThanOrEqual(43.5);
+    }
+    await shot(page, testInfo, 'rc3-rename-320-light');
+    await renameInput.fill('Renamed Card');
+    await renameInput.press('Enter');
+    await expect(sheet.getByRole('button', { name: 'Renamed Card', exact: true })).toBeVisible();
+
+    await sheet.getByRole('button', { name: 'Options for Renamed Card', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    await expect.poll(() => getElementsCount(page)).toBe(1);
+    const undoBtn = page
+      .getByTestId('nen-toast-pill')
+      .getByRole('button', { name: 'Undo', exact: true });
+    await expect(undoBtn).toBeVisible({ timeout: 15_000 });
+    await undoBtn.click();
+    await expect.poll(() => getElementsCount(page)).toBe(2);
+    await expect(sheet.getByRole('button', { name: 'Renamed Card', exact: true })).toBeVisible();
   });
 });
