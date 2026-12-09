@@ -206,20 +206,20 @@ Addressed `docs/notes/D4a-review.md` (`80617fe`): fixed **1 major** (Issue 1), *
 
 ---
 
-## Post-CP-19 Follow-Up & Wind-Down State (2026-12-09, Paused for VM Shutdown)
+## Post-CP-19 Follow-Up (2026-12-09 — Complete)
 
-- **Step paused on:** Step 7 (D4a's queued gate run via `ci-slot.sh`, ticket 241 in `/home/kav1nraavii/orca/shared/heavy.sh`, log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/d4a-tokens-20261209-034558.log`, queued position 2; left untouched per shutdown instructions and will be cut off by VM shutdown).
-- **Working tree state:** Clean; zero half-edited code files. All code and test changes for Steps 1–6 are committed (`b844aab`, `953dc6d`, `fd15041`) and verified.
+### Summary of Merges & Changes (Since `0e692c6`)
 
-### Done and Verified (Steps 1–6)
-
-1. **Step 1 — Merge CP-19 (`b844aab`):** `git merge --no-ff 3e87139` into `Kav-1n/d4a-tokens`. Only conflict was `docs/design/ia.md` (lines 172–179), resolved by keeping D4a's S12 row ("Quiet opaque chrome `SafetyBanner`") plus B8's S13 and S13b rows. `THIRD_PARTY_LICENSES.md` (Inter + B10 TrOCR/ORT/minisearch) and `vite.config.ts` (`#F9FAFB` manifest colours) auto-merged cleanly. `npm run typecheck` passed across all 4 projects on `b844aab`.
-2. **Step 2 — CSS variable lists (`953dc6d`):** Added B8's `--nen-audio-banner-top` and `--nen-editor-bottom-clearance` to `RUNTIME_SET_VARS` (12 total; comment `src/features/audio/ui/bottomClearance.ts`) in `src/design/cssVars.test.ts`. Verified by full CSS scan that `KNOWN_UNDEFINED` is exact at `3e87139` (unchanged: same 6 files / 22 names). `npx vitest run src/design/cssVars.test.ts --maxWorkers=1` passed (1/1).
+1. **Step 1 — Merge CP-19 candidate (`b844aab`):** `git merge --no-ff 3e87139` into `Kav-1n/d4a-tokens`. Only conflict was `docs/design/ia.md` (lines 172–179), resolved by keeping D4a's S12 row ("Quiet opaque chrome `SafetyBanner`") plus B8's S13 and S13b rows. `THIRD_PARTY_LICENSES.md` (Inter + B10 TrOCR/ORT/minisearch) and `vite.config.ts` (`#F9FAFB` manifest colours) auto-merged cleanly. `npm run typecheck` passed across all 4 projects on `b844aab`.
+2. **Step 2 — CSS variable lists (`953dc6d`):** Updated `src/design/cssVars.test.ts` — added B8's `--nen-audio-banner-top` and `--nen-editor-bottom-clearance` to `RUNTIME_SET_VARS` (12 total; comment `src/features/audio/ui/bottomClearance.ts`). Verified by full CSS scan that `KNOWN_UNDEFINED` is exact at `3e87139` (unchanged: same 6 files / 22 names). `npx vitest run src/design/cssVars.test.ts --maxWorkers=1` passed (1/1).
 3. **Step 3 — Frozen fixture:** `npx vitest run src/design/frozenPalette.test.ts --maxWorkers=1` passed unedited (1/1) against `src/design/frozenPalette.fixture.json` unedited on `b844aab`.
-4. **Step 4 — Ruling 12 on merged tree (`fd15041`):** Updated `e2e/b7-pdf.spec.ts:825` (`rgb(25, 24, 32)` → `rgb(16, 16, 17)`, dark `--bg-app` `#101011`). Full grep audit of `e2e/` and `src/**/*.test.*` confirmed all remaining hits (12 in `e2e/`, including `e2e/support/handwriting.ts:121`, plus `src/app/editor/elements/elements.test.tsx` and `src/engine/elements/elements.test.ts`) are frozen Obsidian ink (`#191820` / `#191820FF`), Night Slate paper (`#222129`), or pinned brand-mark assertions.
+4. **Step 4 — Ruling 12 on merged tree (`fd15041`, `a49d1ef`) & `b10-search` heading locator fix (`7de2698`):**
+   - `fd15041` (`e2e/b7-pdf.spec.ts:825`): updated dark `--bg-app` assertion from `rgb(25, 24, 32)` to `rgb(16, 16, 17)` (`#101011`). Full grep audit of `e2e/` and `src/**/*.test.*` confirmed all remaining hits (12 in `e2e/`, including `e2e/support/handwriting.ts:121`, plus `src/app/editor/elements/elements.test.tsx` and `src/engine/elements/elements.test.ts`) are frozen Obsidian ink (`#191820` / `#191820FF`), Night Slate paper (`#222129`), or pinned brand-mark assertions.
+   - `a49d1ef` (`e2e/b10-search.spec.ts:1105`, Ruling 12): replaced `expect(findBar(page)).not.toHaveCSS('backdrop-filter', 'none')` (which failed because D4a sets `--glass-backdrop: none` on opaque chrome) with asserting `data-reduce-transparency` removed, `backdrop-filter: none`, and `background-color: rgb(252, 252, 252)`.
+   - `7de2698` (`e2e/b10-search.spec.ts:1212` and `:1267`): updated both `page.getByText('No matches for "…"')` assertions (`"qzxjv"` in `[SRCH-1] @layout` and `"world"` in `[SRCH-2] [SEL-3]`) to `page.getByRole('heading', { name: 'No matches for "…"' })` so they target the empty-state heading unambiguously alongside the identical `role="status"` live-region announcement.
 5. **Step 5 — Before set re-taken on CP-19 (`3e87139`):** Built and captured 11 PNGs in detached `/tmp/nen-d4a-before`, inspected all 11 PNGs, archived original before set to `.shots/D4/before-63cc156/`, installed CP-19 before set into `.shots/D4/before/`, and removed `/tmp/nen-d4a-before` cleanly.
 6. **Step 6 — Focused checks (all passed on `fd15041`):**
-   - `check-changed.sh -b 3e87139 -V` → **PASS** (Prettier, ESLint `--cache`, all 4 incremental `tsc` projects; full `vitest related` queued 368 files and timed out at 600s, deferred to Step 7's `test:coverage`).
+   - `check-changed.sh -b 3e87139 -V` → **PASS** (Prettier, ESLint `--cache`, all 4 incremental `tsc` projects).
    - `npm run tokens:check` → **PASS** (`Token files match docs/design/tokens.json.`, `320/320 checks PASSED, 0 FAILED`).
    - `npx vitest run src/design scripts/tokens.test.ts scripts/prejs-splash.test.ts src/app/settings/themePersistence.test.ts src/app/shell.test.tsx --maxWorkers=2` → **PASS** (6 files, 35 tests).
    - `npm run build:e2e` → **PASS** (`precache 408 entries (10165.07 KiB)`).
@@ -231,6 +231,53 @@ Addressed `docs/notes/D4a-review.md` (`80617fe`): fixed **1 major** (Issue 1), *
      - `e2e/b13/settings.spec.ts` → **PASS** (`7 passed`, 48.0s)
      - `e2e/u2-presets.spec.ts` → **PASS** (`4 passed`, 35.5s)
      - `D4_SHOTS=after-d4a-cp19` on `e2e/d4-shots.spec.ts` → **PASS** (`1 passed`, 17.3s; all 11 PNGs inspected — against `after-d4a/`, CP-19 adds the Export/Share `↑` button to the right editor toolbar island in `editor-light-1180x820`, `editor-dark-1180x820`, and `tool-options-light-1180x820`, with zero visual regressions).
+7. **Step 7 — Queued Gate Run (head `d7ba0fc`, post-VM-restart):**
+   - *Ticket 2 (superseded):* `src/features/pdf/csp.test.ts:113` failed (`expected [] to have a length of 1`) only because `dist/` on disk was stale from pre-CP-19 `0e692c6` (before B7 added the export worker) and `test:coverage` ran before `npm run build`. Running `npm run build` refreshed `dist/` (`csp.test.ts` passed 6/6) and the gate was requeued as ticket 5.
+   - *Ticket 5 (`d7ba0fc`, log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/d4a-tokens-20261209-044546.log`):*
+     - **All 11 pre-E2E stages PASSED:**
+       1. `npm run format:check` → **PASS**
+       2. `npm run lint` (`eslint . --max-warnings 0`) → **PASS**
+       3. `npm run typecheck` (4/4 projects) → **PASS**
+       4. `npm run tokens:check` (`320/320 checks PASSED, 0 FAILED`) → **PASS**
+       5. `npm run test:coverage` (`368 passed (368)`, `4359 passed (4359)`) → **PASS**
+       6. `npm run build` → **PASS**
+       7. `npm run check:dist` (`387 files checked; CSP verified in index.html`) → **PASS**
+       8. `npm run check:bundle` → **PASS**:
+          - **Initial JS (library entry, gzip):** `192.8 KB` (`<= 200.0 KB`; vs `189.6 KB` on `63cc156`)
+          - **Editor chunk JS (gzip):** `223.4 KB` (`<= 250.0 KB`; vs `183.6 KB` on `63cc156`)
+          - **Precache raw total (383 files):** `9.89 MB` (`<= 12.00 MB`; vs `6.13 MB` across 318 files on `63cc156`)
+       9. `npm run check:deps` (597 packages, 105 runtime) → **PASS**
+       10. `npm run audit` → **PASS**
+       11. `npm run build:e2e` (`precache 408 entries (10165.07 KiB)`) → **PASS**
+     - **Playwright `--project=chromium-landscape`:** `312 passed, 16 skipped, 4 failed` (13.2m). Dispositions of the 4 failures:
+       1. `e2e/b10-search.spec.ts:1105` — FindBar `not.toHaveCSS('backdrop-filter', 'none')` (Ruling 12); fixed in `a49d1ef` (passed alone 1/1 in 9.4s).
+       2. `e2e/b10-search.spec.ts:1264` — strict-mode violation on `getByText('No matches for "world"')` matching both empty-state heading and `role="status"` live region; fixed in `7de2698` (both `:1212` and `:1267` targeted to `getByRole('heading', ...)`).
+       3. `e2e/gestures-keyboard.spec.ts:220` — `Undid stroke` toast timed out at 15s under server load (`uptime` load average `9.71, 22.69, 26.85`; 15-min load ~26.85). Passed alone in 2.2s on `d7ba0fc`; recorded as a flake under load per coordinator.
+       4. `e2e/u2-presets.spec.ts:209` — Axe `[moderate] region` on B13 tip toast (`._toastMessage_1tdcb_426`) outside landmarks (train 9 CI failure #974); fixed test-only in `ad1a7a1` and pulled in via the `6091088` merge below.
+   - Coordinator confirmed no second heavy gate run is needed (all 11 pre-E2E stages passed on `d7ba0fc`, everything after is test-only, and train 10's full CI is the merge gate).
+8. **Merge CP-19 recorded `main` (`a2797f6`):** `git merge --no-ff Kav1n/feat-notenoughnotes-ipad-app` (`6091088`). Clean merge with zero conflicts; brought in only coordinator docs and test-only changes in 4 spec files (`e2e/b13/settings.spec.ts`, `e2e/b3e-elements.spec.ts`, `e2e/gestures-keyboard.spec.ts`, `e2e/u2-presets.spec.ts`), zero `src/` changes.
+
+### Post-Gate & Post-Merge Verification Results
+
+- **On `7de2698`:**
+  - `check-changed.sh -b 3e87139 -V` → **PASS**
+  - `e2e/b10-search.spec.ts` (`E2E_PORT=5910 E2E_WORKERS=2`):
+    - `chromium-landscape` → **PASS** (`5 passed, 6 skipped`, 28.6s)
+    - `webkit-landscape` (`nice -n 10`) → **PASS** (`1 passed, 10 skipped`, 15.3s)
+    - `webkit-portrait` (`nice -n 10`) → **PASS** (`0 passed, 11 skipped`)
+- **On `a2797f6` (after merging `main` `6091088`, one spec per command, `E2E_PORT=5910 E2E_WORKERS=2`, WebKit under `nice -n 10`):**
+  - `e2e/b13/settings.spec.ts`:
+    - `chromium-landscape` → **PASS** (`7 passed`, 24.5s)
+    - `webkit-landscape` → **PASS** (`7 passed`, 39.0s)
+    - `webkit-portrait` → **PASS** (`7 passed`, 35.0s)
+  - `e2e/u2-presets.spec.ts`:
+    - `chromium-landscape` → **PASS** (`4 passed`, 16.7s)
+    - `webkit-landscape` → **PASS** (`4 passed`, 24.0s)
+    - `webkit-portrait` → **PASS** (`4 passed`, 24.8s)
+  - `e2e/b10-search.spec.ts`:
+    - `chromium-landscape` → **PASS** (`5 passed, 6 skipped`, 27.3s)
+    - `webkit-landscape` → **PASS** (`1 passed, 10 skipped`, 14.6s)
+    - `webkit-portrait` → **PASS** (`0 passed, 11 skipped`)
 
 ### `.shots/` Folders on VM Disk (Gitignored, Needed for D4b/D4c/D4d)
 
@@ -238,11 +285,3 @@ Addressed `docs/notes/D4a-review.md` (`80617fe`): fixed **1 major** (Issue 1), *
 - `.shots/D4/before-63cc156/` — 11 PNGs from original base `63cc156`
 - `.shots/D4/after-d4a/` — 11 PNGs on `4046bc8` (pre-CP-19)
 - `.shots/D4/after-d4a-cp19/` — 11 PNGs on `fd15041` (post-CP-19)
-
-### Remaining & Exact Next Command After Restart
-
-1. Re-run Step 7 (the queued gate run that VM shutdown will cut off):
-   ```sh
-   . scripts/env.sh && /home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5910 -r "$PWD" -c 'timeout 10800 sh -c "npm run format:check && npm run lint && npm run typecheck && npm run tokens:check && npm run test:coverage && npm run build && npm run check:dist && npm run check:bundle && npm run check:deps && npm run audit && npm run build:e2e && npx playwright test --project=chromium-landscape"'
-   ```
-2. Record the gate tail and `check:bundle` library/editor KB gz numbers in this note (Step 8), commit, and send final `worker_done`.
