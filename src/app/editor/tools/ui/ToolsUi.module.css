@@ -14,6 +14,7 @@
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+  container-type: inline-size;
 }
 
 .sectionTitle {
@@ -120,6 +121,37 @@
     padding-inline: var(--space-1-5);
     font-size: var(--text-caption-size);
     line-height: var(--text-caption-lh);
+  }
+}
+
+/* V1 fix round 2 (issue 8): at 200% root text (~8-9em container), reflow into 2x2 grid and vertical tabs without changing 100% look */
+@container (max-width: 14.5em) {
+  .penTypeControl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .penTypeControl button {
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: break-word;
+  }
+
+  .colorTabStrip {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .colorTabStrip button {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    padding-block: var(--space-1-5);
+    padding-inline: var(--space-2);
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: break-word;
   }
 }
 

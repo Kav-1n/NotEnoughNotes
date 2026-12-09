@@ -6,7 +6,7 @@
  * - Previews go through B1a `resolvePenInk`, `adaptCustomInk`, `resolveHighlighterInk`; stored hex never changes.
  * - Custom colours are written ONLY via `prefs.setPaletteColor` / `prefs.deletePaletteColor`.
  */
-import { useState, type JSX, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type JSX, type PointerEvent } from 'react';
 import {
   DEFAULT_DARK_PAPER,
   HIGHLIGHTER_PALETTE,
@@ -160,8 +160,9 @@ function projectHexToSquare(hex6: string, stops: SquareStops): { u: number; v: n
     q = 0;
   }
 
-  const v = Math.min(1, Math.max(0, p + q));
-  const u = v > 1e-4 ? Math.min(1, Math.max(0, q / v)) : 0;
+  const rawSum = p + q;
+  const v = Math.min(1, Math.max(0, rawSum));
+  const u = rawSum > 1e-4 ? Math.min(1, Math.max(0, q / rawSum)) : 0;
   return { u, v };
 }
 
@@ -195,12 +196,31 @@ export function ColorPicker({
   const currentHex6 = value.slice(0, 7).toUpperCase();
   const [hexDraft, setHexDraft] = useState(currentHex6);
 
-  const [, initC, initH] = srgbToOklch(currentHex6);
-  const initialHue = Number.isFinite(initH) && initC > 0.002 ? initH : 260;
-  const [hue, setHue] = useState<number>(() => initialHue);
-  const [squarePos, setSquarePos] = useState<{ u: number; v: number }>(() =>
-    projectHexToSquare(currentHex6, getSquareStops(initialHue)),
-  );
+  const [pickerPos, setPickerPos] = useState<{ hue: number; u: number; v: number }>(() => {
+    const [, initC, initH] = srgbToOklch(currentHex6);
+    const initialHue = Number.isFinite(initH) && initC > 0.002 ? initH : 260;
+    const pos = projectHexToSquare(currentHex6, getSquareStops(initialHue));
+    return { hue: initialHue, u: pos.u, v: pos.v };
+  });
+  const lastSquareHex6Ref = useRef<string | null>(currentHex6);
+
+  useEffect(() => {
+    if (lastSquareHex6Ref.current === currentHex6) return;
+    lastSquareHex6Ref.current = null;
+    const [, nextC, rawH] = srgbToOklch(currentHex6);
+    setPickerPos((prev) => {
+      const nextHue = Number.isFinite(rawH) && nextC > 0.002 ? rawH : prev.hue;
+      const pos = projectHexToSquare(currentHex6, getSquareStops(nextHue));
+      return { hue: nextHue, u: pos.u, v: pos.v };
+    });
+    setHexDraft((draft) => {
+      const trimmed = draft.trim().toUpperCase();
+      return trimmed === currentHex6 || trimmed === value.toUpperCase() ? draft : currentHex6;
+    });
+  }, [currentHex6, value]);
+
+  const { hue } = pickerPos;
+  const squarePos = { u: pickerPos.u, v: pickerPos.v };
   const squareStops = getSquareStops(hue);
 
   const lightPreview =
@@ -212,18 +232,18 @@ export function ColorPicker({
       ? resolveHighlighterInk(value, 'dark')
       : resolvePenInk(value, 'dark', DEFAULT_DARK_PAPER);
 
-  const selectHex6 = (hex6: string): void => {
+  const selectHex6 = (hex6: string, fromSquare = false): void => {
     const existingAlpha = value.length === 9 ? value.slice(7, 9).toUpperCase() : 'FF';
     const norm = normalizeHex8(`${hex6.slice(0, 7).toUpperCase()}${existingAlpha}`, value);
+    lastSquareHex6Ref.current = fromSquare ? norm.slice(0, 7) : null;
     setHexDraft(norm.slice(0, 7));
     onChange(norm);
   };
 
   const applySquare = (nextU: number, nextV: number, nextH: number): void => {
-    setSquarePos({ u: nextU, v: nextV });
-    setHue(nextH);
+    setPickerPos({ hue: nextH, u: nextU, v: nextV });
     const hex6 = sampleColorSquare(nextU, nextV, getSquareStops(nextH));
-    selectHex6(hex6);
+    selectHex6(hex6, true);
   };
 
   const handleSquarePointerDown = (e: PointerEvent<HTMLDivElement>): void => {
@@ -460,8 +480,10 @@ export function ColorPicker({
                 const trimmed = raw.trim().toUpperCase();
                 if (/^#[0-9A-F]{6}$/.test(trimmed)) {
                   const existingAlpha = value.length === 9 ? value.slice(7, 9).toUpperCase() : 'FF';
+                  lastSquareHex6Ref.current = null;
                   onChange(`${trimmed}${existingAlpha}`);
                 } else if (/^#[0-9A-F]{8}$/.test(trimmed)) {
+                  lastSquareHex6Ref.current = null;
                   onChange(trimmed);
                 }
               }}

@@ -1,3 +1,4 @@
+import { useState, type JSX } from 'react';
 import * as fc from 'fast-check';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -545,6 +546,54 @@ describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
     const thumb = square.querySelector('span');
     expect(thumb?.style.left).toBe('50%');
     expect(thumb?.style.top).toBe('50%');
+  });
+
+  it('V1 issue 7 & nit 6: ColorPicker syncs hue, square thumb, and hex input on swatch tap, typed hex, and bright-white clamp', () => {
+    function ControlledPicker(): JSX.Element {
+      const [color, setColor] = useState('#7151B8FF');
+      return (
+        <ColorPicker
+          mode="pen"
+          value={color}
+          customColors={[]}
+          onChange={setColor}
+          onAddCustomColor={() => undefined}
+          onDeleteCustomColor={() => undefined}
+        />
+      );
+    }
+
+    render(<ControlledPicker />);
+
+    // 1. Tap a curated swatch with a very different hue (Deep Teal)
+    fireEvent.click(screen.getByRole('radio', { name: 'Deep Teal' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+
+    const hueSlider = screen.getByRole<HTMLInputElement>('slider', { name: 'Hue' });
+    const tealHue = Number(hueSlider.value);
+    expect(tealHue).toBeGreaterThan(150);
+    expect(tealHue).toBeLessThan(215);
+
+    const square = screen.getByRole('group', { name: 'Lightness and chroma' });
+    const thumb = square.querySelector('span');
+    expect(thumb).toBeTruthy();
+    const tealLeft = Number.parseFloat(thumb?.style.left ?? '0');
+    expect(tealLeft).toBeGreaterThan(10);
+
+    // 2. Type a new hex value (#D95F02, orange, hue ~55°)
+    const hexInput = screen.getByLabelText<HTMLInputElement>('Hex color');
+    fireEvent.change(hexInput, { target: { value: '#D95F02' } });
+    const orangeHue = Number(hueSlider.value);
+    expect(orangeHue).toBeGreaterThan(35);
+    expect(orangeHue).toBeLessThan(75);
+    expect(hexInput.value).toBe('#D95F02');
+
+    // 3. Nit 6: pure white (#FFFFFF, where p + q > 1) projects cleanly to top-left (u = 0, v = 1)
+    fireEvent.change(hexInput, { target: { value: '#FFFFFF' } });
+    expect(Number.parseFloat(thumb?.style.left ?? '99')).toBeLessThan(1);
+    expect(Number.parseFloat(thumb?.style.top ?? '99')).toBeLessThan(1);
+    // Achromatic white preserves the previous hue rather than jumping to 260
+    expect(Number(hueSlider.value)).toBe(orangeHue);
   });
 
   it('ruling 13 nit 27: DockPopover puck-corner control at 320pt renders accessible 44pt grid buttons', () => {

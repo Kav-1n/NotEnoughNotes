@@ -36,8 +36,7 @@ const BASE_WELCOME_TOP_LIMITS: Readonly<
 };
 const BASE_TOP_TOLERANCE_PX = 8;
 
-// Wait past the default post-pen palm handover window (same 250 ms value as PALM_KEY_RANGES['palm.handoverMs'].defaultValue;
-// imported from zero-dependency src/engine/input/config.ts so tsconfig.node.json does not pull DOM types) plus 50 ms settle.
+// Follows INPUT_CONFIG.handoverMs.value (250 ms, same as PALM_KEY_RANGES['palm.handoverMs'].defaultValue) so tsconfig.node.json stays DOM-free, plus 50 ms settle.
 const POST_PEN_HANDOVER_WAIT_MS = INPUT_CONFIG.handoverMs.value + 50;
 
 const EX1_ZONE: Rect = { x: 48, y: 262, w: 499, h: 160 };

@@ -1,3 +1,18 @@
+/**
+ * V1 D4: Committed WebKit Visual Baselines (docs/task-specs/V1.md §4.3, R4).
+ *
+ * Update procedure (Nit 11):
+ *   1. Rebuild and regenerate all 57 Linux WebKit baselines through the shared server queue:
+ *      /home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD" \
+ *        -c 'timeout 2700 dbus-run-session -- sh -c "npm run build:e2e && npm run e2e:baselines -- --update-snapshots=all --workers=2 && npm run e2e:baselines -- --workers=2"'
+ *   2. Open and visually inspect every changed PNG; verify each file is < 250 KB and the full set
+ *      is < 15 MB.
+ *   3. Commit the updated PNGs in the same commit as the UI change that moved pixels.
+ *
+ * Each case is pinned to exactly one WebKit project (57 PNGs total: 45 webkit-landscape,
+ * 4 webkit-portrait, 2 webkit-split, 6 webkit-slim). D3 automated craft/geometry/truncation gates
+ * live in `e2e/v1-layout.spec.ts` so they run on both Chromium and WebKit.
+ */
 import {
   audioState,
   countRecChunks,
@@ -5,25 +20,34 @@ import {
   startToolbarRecording,
 } from './support/audio.ts';
 import { openEditor, strokeCount } from './support/editor.ts';
-import {
-  V1_SWEEP_WIDTHS,
-  expectGeometryPass,
-  findTruncatedControls,
-  measureCanvasShare,
-} from './support/geometry.ts';
 import { expectImageCount, insertViaPicker, makeImage } from './support/images.ts';
 import { createFolder, seedRealNotebook } from './support/library.ts';
 import { setColorScheme, settleTransitions } from './support/media.ts';
 import { drawPenStroke, type PenStrokePoint } from './support/pen.ts';
 import { invokeAction } from './support/selection.ts';
-import { expect, test, waitForAppReady, type Locator, type Page } from './support/test.ts';
+import {
+  expect,
+  test,
+  waitForAppReady,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from './support/test.ts';
 import { insertBoxAt, selectTextTool } from './support/text.ts';
-
-/**
- * Whole-word, case-insensitive rendered-text placeholder regex (PRD §10, V1 D3 item 3, R7).
- * Checks visible rendered text only (never input `placeholder` attributes or code comments).
- */
-const RENDERED_PLACEHOLDER_RE = /\b(?:lorem|ipsum|coming soon|todos?|tbds?|placeholders?)\b/i;
+import {
+  appOrigin,
+  EXPECTED_HTTP_ERRORS,
+  expectOnDrive,
+  expectSyncState,
+  expireToken,
+  openLibrary,
+  openSyncPanel,
+  seedNotebook as seedSyncNotebook,
+  signIn,
+  syncNow,
+  syncView,
+} from './sync/app.ts';
+import { ACCOUNT_A, createSyncWorld, type SyncWorld } from './sync/routes.ts';
 
 /** Deterministic wall-clock timestamp for V1 D4 visual baselines (docs/task-specs/V1.md §4.2). */
 const BASELINE_FIXED_TIME = new Date('2026-12-06T14:30:00Z');
@@ -51,15 +75,6 @@ interface SeedHooks {
   };
 }
 
-async function readVisibleRenderedText(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const g = globalThis as unknown as {
-      document: { body: { innerText?: string; textContent?: string | null } };
-    };
-    return g.document.body.innerText ?? g.document.body.textContent ?? '';
-  });
-}
-
 async function enterFocusMode(page: Page): Promise<void> {
   const focusBtn = page.getByRole('button', { name: 'Focus mode', exact: true }).first();
   if (await focusBtn.isVisible()) {
@@ -81,9 +96,19 @@ async function freezeBaselineClock(page: Page): Promise<void> {
   await page.clock.setFixedTime(BASELINE_FIXED_TIME);
 }
 
+/** Blurs the active element so non-focus-ring baseline shots never carry an unintended focus ring. */
+async function blurActiveElement(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      document: { activeElement?: { blur?: () => void } | null };
+    };
+    g.document.activeElement?.blur?.();
+  });
+}
+
 /**
- * Waits for web fonts, all running CSS/Web animations (`V1.md:486`), and two rAF frames before
- * taking a deterministic visual baseline screenshot.
+ * Waits for web fonts, all running finite CSS/Web animations (`V1.md:486`), and two rAF frames
+ * before taking a deterministic visual baseline screenshot.
  */
 async function settleForBaseline(page: Page): Promise<void> {
   await page.evaluate(async () => {
@@ -165,10 +190,21 @@ function makeHandwritingLine(
 async function expectBaselineShot(
   page: Page,
   name: string,
-  options?: { readonly mask?: Locator[] },
+  options?: {
+    readonly mask?: Locator[];
+    readonly maskColor?: string;
+    readonly keepFocus?: boolean;
+  },
 ): Promise<void> {
+  if (!options?.keepFocus) {
+    await blurActiveElement(page);
+  }
   await settleForBaseline(page);
-  await expect(page).toHaveScreenshot(name, options);
+  const screenshotOpts: { readonly mask?: Locator[]; readonly maskColor?: string } = {
+    ...(options?.mask ? { mask: options.mask } : {}),
+    ...(options?.maskColor ? { maskColor: options.maskColor } : {}),
+  };
+  await expect(page).toHaveScreenshot(name, screenshotOpts);
 }
 
 /**
@@ -177,10 +213,12 @@ async function expectBaselineShot(
  */
 async function seedDeterministicLibrary(
   page: Page,
-  options: { readonly includeTrashed?: boolean } = {},
+  options: { readonly includeTrashed?: boolean; readonly skipGoto?: boolean } = {},
 ): Promise<{ readonly mathNotebookId: string }> {
-  await page.goto('./#/');
-  await waitForAppReady(page);
+  if (!options.skipGoto) {
+    await page.goto('./#/');
+    await waitForAppReady(page);
+  }
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   const fallFolderId = await createFolder(page, 'Fall 2026');
@@ -312,34 +350,49 @@ async function seedDeterministicLibrary(
   return { mathNotebookId };
 }
 
-/** Opens a deterministic editor page with ink, highlighter, typed text box, and image. */
+/**
+ * Opens a deterministic editor page with ink, highlighter, typed text box, and image.
+ * Scales stroke & text coordinates to the active viewport so narrow widths (320 / 507) never clip
+ * ink off the right edge and the centered image never overlaps the typed text box (nits 3 & 4).
+ */
 async function openSeededEditor(page: Page): Promise<void> {
   await openEditor(page);
   const viewport = page.locator('.viewport');
+  const vp = page.viewportSize() ?? { width: 1180, height: 820 };
+  const isNarrow = vp.width <= 540;
+  const leftX = isNarrow ? Math.round(vp.width * 0.14) : Math.round(vp.width * 0.24);
+  const line1W = isNarrow
+    ? Math.round(vp.width * 0.56)
+    : Math.min(260, Math.round(vp.width * 0.26));
+  const line2W = isNarrow
+    ? Math.round(vp.width * 0.66)
+    : Math.min(320, Math.round(vp.width * 0.31));
+  const hlW = isNarrow ? Math.round(vp.width * 0.48) : Math.min(220, Math.round(vp.width * 0.22));
+  const imgSize = isNarrow ? { width: 160, height: 100 } : { width: 220, height: 130 };
 
-  // 1. Sample Ballpoint handwriting strokes
-  await drawPenStroke(page, viewport, makeHandwritingLine(260, 190, 260, 7, 5), {
+  // 1. Sample Ballpoint handwriting strokes (upper section of page)
+  await drawPenStroke(page, viewport, makeHandwritingLine(leftX, 145, line1W, 6, 5), {
     mode: 'synthetic',
   });
-  await drawPenStroke(page, viewport, makeHandwritingLine(260, 235, 320, 6, 7), {
+  await drawPenStroke(page, viewport, makeHandwritingLine(leftX, 185, line2W, 5, 6), {
     mode: 'synthetic',
   });
   await expect.poll(() => strokeCount(page)).toBe(2);
 
   // 2. Sample Highlighter stroke
   await invokeAction(page, 'tool.select:highlighter');
-  await drawPenStroke(page, viewport, makeHandwritingLine(260, 275, 220, 2, 2, 16), {
+  await drawPenStroke(page, viewport, makeHandwritingLine(leftX, 222, hlW, 2, 2, 16), {
     mode: 'synthetic',
   });
   await expect.poll(() => strokeCount(page)).toBe(3);
 
-  // 3. Sample typed text box
+  // 3. Sample typed text box (well above the viewport-centered image)
   await selectTextTool(page);
-  const editable = await insertBoxAt(page, 260, 320);
+  const editable = await insertBoxAt(page, leftX, 252);
   await editable.fill('Eigenvalues & Spectral Theorem');
 
-  // 4. Sample image
-  await insertViaPicker(page, [await makeImage(page, { width: 220, height: 140 })]);
+  // 4. Sample image (lands near viewport center, below the text box)
+  await insertViaPicker(page, [await makeImage(page, imgSize)]);
   await expectImageCount(page, 1);
 
   // Deselect image and return to Pen tool so resting shots have no selection box
@@ -351,199 +404,36 @@ async function openSeededEditor(page: Page): Promise<void> {
   await waitForSharpInkTiles(page);
 }
 
-// ============================================================================
-// V1 D3: Automated Visual Craft, Geometry, Truncation & Placeholder Gates
-// ============================================================================
+/** Signs ACCOUNT_A in against FakeDrive so real SyncPopover and Library sync chip can be captured. */
+async function signedInSyncWorld(
+  page: Page,
+  context: BrowserContext,
+  baseURL: string | undefined,
+): Promise<SyncWorld> {
+  const world = await createSyncWorld({ origin: appOrigin(baseURL) });
+  await world.connect(context);
+  await openLibrary(page);
+  await signIn(page);
+  await expectSyncState(page, 'synced');
+  return world;
+}
 
-test('[TOOL-1] [TOOL-2] V1 D3: 15-width sweep passes R8 resting canvas share, geometry, and zero truncation in light and dark', async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'webkit-landscape' && testInfo.project.name !== 'chromium-landscape',
-    'D3 sweep runs once on landscape.',
-  );
-  await openEditor(page);
-
-  for (const scheme of ['light', 'dark'] as const) {
-    await setColorScheme(page, scheme);
-    for (const width of V1_SWEEP_WIDTHS) {
-      const height = width < 744 ? 800 : 820;
-      await page.setViewportSize({ width, height });
-      await settleTransitions(page);
-
-      const share = await measureCanvasShare(page, 'resting');
-      expect(
-        share.passed,
-        `${scheme} resting @ ${String(width)}x${String(height)}: canvas=${share.canvasPct.toFixed(2)}% < ${String(share.minCanvasPct)}%`,
-      ).toBe(true);
-      expect(
-        share.audit.errors,
-        `${scheme} resting geometry @ ${String(width)}x${String(height)}:\n${share.audit.errors.join('\n')}`,
-      ).toEqual([]);
-
-      const truncated = await findTruncatedControls(page);
-      expect(
-        truncated,
-        `${scheme} resting truncation @ ${String(width)}x${String(height)}: ${JSON.stringify(truncated)}`,
-      ).toEqual([]);
-    }
-  }
-});
-
-test('[TOOL-2] V1 D3: Focus Mode passes >= 95% canvas share and zero clipping across all 15 widths', async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'webkit-landscape' && testInfo.project.name !== 'chromium-landscape',
-    'D3 Focus Mode sweep runs once on landscape.',
-  );
-  await page.setViewportSize({ width: 1180, height: 820 });
-  await openEditor(page);
-  await enterFocusMode(page);
-  await settleTransitions(page);
-
-  for (const width of V1_SWEEP_WIDTHS) {
-    const height = width < 744 ? 800 : 820;
-    await page.setViewportSize({ width, height });
-    await settleTransitions(page);
-
-    const share = await measureCanvasShare(page, 'focus');
-    expect(
-      share.passed,
-      `focus @ ${String(width)}x${String(height)}: canvas=${share.canvasPct.toFixed(2)}% < ${String(share.minCanvasPct)}%`,
-    ).toBe(true);
-    expect(
-      share.audit.errors,
-      `focus geometry @ ${String(width)}x${String(height)}:\n${share.audit.errors.join('\n')}`,
-    ).toEqual([]);
-
-    const truncated = await findTruncatedControls(page);
-    expect(
-      truncated,
-      `focus truncation @ ${String(width)}x${String(height)}: ${JSON.stringify(truncated)}`,
-    ).toEqual([]);
-  }
-});
-
-test('[LIB-1] [SET-1] V1 D3: Library geometry/truncation sweep and rendered-text placeholder scan across routes (R7)', async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'webkit-landscape' && testInfo.project.name !== 'chromium-landscape',
-    'D3 Library/placeholder sweep runs once on landscape.',
-  );
-  await page.goto('/#/');
-  await page.waitForSelector('main');
-
-  for (const scheme of ['light', 'dark'] as const) {
-    await setColorScheme(page, scheme);
-    for (const width of [320, 507, 744, 1024, 1180, 1366] as const) {
-      await page.setViewportSize({ width, height: width < 744 ? 800 : 820 });
-      await settleTransitions(page);
-      await expectGeometryPass(page);
-      const truncated = await findTruncatedControls(page);
-      expect(
-        truncated,
-        `library ${scheme} @ ${String(width)}: ${JSON.stringify(truncated)}`,
-      ).toEqual([]);
-    }
-  }
-
-  // R7 rendered-text placeholder scan across Library views, Settings sections, and Editor
-  await page.setViewportSize({ width: 1180, height: 820 });
-  await setColorScheme(page, 'light');
-  const routes: readonly { readonly hash: string; readonly heading: string }[] = [
-    { hash: '/#/', heading: 'All notebooks' },
-    { hash: '/#/starred', heading: 'Starred' },
-    { hash: '/#/recent', heading: 'Recent' },
-    { hash: '/#/trash', heading: 'Trash' },
-    { hash: '/#/settings/general', heading: 'General & appearance' },
-    { hash: '/#/settings/gestures', heading: 'Gestures' },
-    { hash: '/#/settings/toolbar', heading: 'Toolbar & presets' },
-    { hash: '/#/settings/sync', heading: 'Sync & storage' },
-    { hash: '/#/settings/about', heading: 'About' },
-  ];
-
-  for (const route of routes) {
-    await page.goto(route.hash);
-    await expect(
-      page.getByRole('heading', { name: route.heading }).first(),
-      `Expected heading "${route.heading}" to be visible on ${route.hash}`,
-    ).toBeVisible();
-    await settleTransitions(page);
-    const text = await readVisibleRenderedText(page);
-    const match = RENDERED_PLACEHOLDER_RE.exec(text);
-    expect(
-      match,
-      `Placeholder token ${JSON.stringify(match?.[0])} found on ${route.hash}`,
-    ).toBeNull();
-  }
-
-  await openEditor(page);
-  await settleTransitions(page);
-  const editorText = await readVisibleRenderedText(page);
-  expect(RENDERED_PLACEHOLDER_RE.exec(editorText)).toBeNull();
-
-  await page.getByRole('button', { name: 'More options', exact: true }).click();
-  await settleTransitions(page);
-  const moreText = await readVisibleRenderedText(page);
-  expect(RENDERED_PLACEHOLDER_RE.exec(moreText)).toBeNull();
-});
-
-test('[TOOL-1] [INK-7] V1 D3 item 11: Pen and Study Tape options popovers have zero truncated controls at 1180x820 and 320x800', async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'webkit-landscape' && testInfo.project.name !== 'chromium-landscape',
-    'D3 item 11 runs once on landscape.',
-  );
-  await openEditor(page);
-
-  for (const vp of [
-    { width: 1180, height: 820 },
-    { width: 320, height: 800 },
-  ] as const) {
-    await page.setViewportSize(vp);
-    await settleTransitions(page);
-
-    const penBtn = page.getByRole('button', { name: /^Pen\b/i }).first();
-    await penBtn.click();
-    await settleTransitions(page);
-    const penDialog = page.getByRole('dialog', { name: 'Pen options' });
-    if (!(await penDialog.isVisible().catch(() => false))) {
-      await penBtn.click();
-    }
-    await expect(penDialog).toBeVisible();
-    await settleTransitions(page);
-    const penTrunc = await findTruncatedControls(page);
-    expect(
-      penTrunc,
-      `Pen options @ ${String(vp.width)}x${String(vp.height)} truncated: ${JSON.stringify(penTrunc)}`,
-    ).toEqual([]);
-    await page.keyboard.press('Escape');
-    await expect(penDialog).toBeHidden();
-
-    await selectMoreItem(page, 'Study Tape');
-    const tapeDialog = page.getByRole('dialog', { name: 'Study Tape' });
-    if (!(await tapeDialog.isVisible().catch(() => false))) {
-      await selectMoreItem(page, 'Study Tape');
-    }
-    await expect(tapeDialog).toBeVisible();
-    await settleTransitions(page);
-    const tapeTrunc = await findTruncatedControls(page);
-    expect(
-      tapeTrunc,
-      `Study Tape options @ ${String(vp.width)}x${String(vp.height)} truncated: ${JSON.stringify(tapeTrunc)}`,
-    ).toEqual([]);
-    await page.keyboard.press('Escape');
-    await expect(tapeDialog).toBeHidden();
-  }
-});
-
-// ============================================================================
-// V1 D4: Committed WebKit Visual Baselines (docs/task-specs/V1.md §4.3, R4)
-// Each case is pinned to exactly one WebKit project (49 PNGs total).
-// ============================================================================
+async function syncUntil(
+  page: Page,
+  done: (view: Awaited<ReturnType<typeof syncView>>) => boolean,
+  message: string,
+  timeout = 30_000,
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        await syncNow(page);
+        return done(await syncView(page));
+      },
+      { timeout, message, intervals: [500, 1_000, 2_000] },
+    )
+    .toBe(true);
+}
 
 test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', () => {
   test.beforeEach(({ browserName }, testInfo) => {
@@ -553,14 +443,103 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     );
   });
 
-  test('[LIB-1] baseline: Library Grid (light & dark)', async ({ page }) => {
-    await freezeBaselineClock(page);
-    await setColorScheme(page, 'light');
-    await seedDeterministicLibrary(page);
-    await expectBaselineShot(page, 'library-grid-light.png');
+  test.describe('signed-in Library & SyncPopover baselines', () => {
+    // Block service workers so FakeDrive routes intercept every fetch (same as e2e/b11w-sync-status.spec.ts).
+    test.use({ serviceWorkers: 'block' });
 
-    await setColorScheme(page, 'dark');
-    await expectBaselineShot(page, 'library-grid-dark.png');
+    test('[LIB-1] [SYNC-1] baseline: Library Grid signed-in with synced status chip (light & dark)', async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await freezeBaselineClock(page);
+      await setColorScheme(page, 'light');
+      await signedInSyncWorld(page, context, baseURL);
+      await seedDeterministicLibrary(page, { skipGoto: true });
+      await syncNow(page);
+      await expectSyncState(page, 'synced');
+      await expectBaselineShot(page, 'library-grid-light.png');
+
+      await setColorScheme(page, 'dark');
+      await expectBaselineShot(page, 'library-grid-dark.png');
+    });
+
+    test('[SYNC-1] baseline: real SyncPopover (reconnect) (light & dark)', async ({
+      page,
+      context,
+      baseURL,
+      errorGuard,
+    }) => {
+      errorGuard.allowConsoleError(EXPECTED_HTTP_ERRORS);
+      await freezeBaselineClock(page);
+      await setColorScheme(page, 'light');
+      const world = await signedInSyncWorld(page, context, baseURL);
+      const seeded = await seedSyncNotebook(page, 'MATH 204 — Lecture 14');
+      await syncNow(page);
+      await expectOnDrive(world, ACCOUNT_A, `nb:${seeded.notebookId}`);
+      await expectSyncState(page, 'synced');
+
+      expect(await expireToken(page)).toBe(true);
+      await expectSyncState(page, 'reconnect');
+      await openSyncPanel(page);
+      const syncDialog = page.getByRole('dialog', { name: 'Google Drive sync' });
+      await expect(syncDialog).toBeVisible();
+      await expectBaselineShot(page, 'sync-popover-reconnect-light.png');
+
+      await setColorScheme(page, 'dark');
+      await expectBaselineShot(page, 'sync-popover-reconnect-dark.png');
+    });
+
+    test('[SYNC-1] [SYNC-2] baseline: real SyncPopover (error) & VersionHistorySheet (light & dark)', async ({
+      page,
+      context,
+      baseURL,
+      errorGuard,
+    }) => {
+      errorGuard.allowConsoleError(EXPECTED_HTTP_ERRORS);
+      await freezeBaselineClock(page);
+      await setColorScheme(page, 'light');
+      const world = await signedInSyncWorld(page, context, baseURL);
+      const seeded = await seedSyncNotebook(page, 'MATH 204 — Lecture 14');
+      await syncNow(page);
+      await expectOnDrive(world, ACCOUNT_A, `nb:${seeded.notebookId}`);
+      await expectSyncState(page, 'synced');
+
+      const root = world.rootFolder(ACCOUNT_A);
+      if (root === null) {
+        throw new Error('Expected Drive root folder after sign-in.');
+      }
+      world.drive.adminTrash(ACCOUNT_A.sub, root.id, true);
+      await syncUntil(
+        page,
+        (view) => view.state === 'error' && view.status.problem?.code === 'sync.folderTrashed',
+        'folder-trashed error state',
+      );
+      await openSyncPanel(page);
+      const syncDialog = page.getByRole('dialog', { name: 'Google Drive sync' });
+      await expect(syncDialog).toBeVisible();
+      await expectBaselineShot(page, 'sync-popover-error-light.png');
+
+      await setColorScheme(page, 'dark');
+      await expectBaselineShot(page, 'sync-popover-error-dark.png');
+
+      // VersionHistorySheet (suppress Safari install coach mark via device pref so idle timer cannot race)
+      await page.keyboard.press('Escape');
+      await expect(syncDialog).toHaveCount(0);
+      await page.evaluate(async () => {
+        const { services } = (globalThis as unknown as SeedHooks).__nen.services;
+        await services.device.set('pwa.installDismissed', true);
+      });
+      await setColorScheme(page, 'light');
+      await page.goto('./#/settings/sync');
+      await expect(page.getByRole('heading', { name: 'Sync & storage' })).toBeVisible();
+      await page.getByRole('button', { name: 'Version history' }).click();
+      await expect(page.getByRole('dialog', { name: 'Version history' })).toBeVisible();
+      await expectBaselineShot(page, 'version-history-sheet-light.png');
+
+      await setColorScheme(page, 'dark');
+      await expectBaselineShot(page, 'version-history-sheet-dark.png');
+    });
   });
 
   test('[LIB-1] baseline: Library Empty State & Trash View (light & dark)', async ({ page }) => {
@@ -679,7 +658,7 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     const editable = await insertBoxAt(page, 280, 320);
     await editable.fill('Fourier Transform Notes');
     await expect(page.getByRole('toolbar', { name: 'Text formatting', exact: true })).toBeVisible();
-    await expectBaselineShot(page, 'text-format-bar-light.png');
+    await expectBaselineShot(page, 'text-format-bar-light.png', { keepFocus: true });
   });
 
   test('[PAGE-1] [TPL-1] baseline: PageNavigator drawer & PaperTemplateSheet (light & dark)', async ({
@@ -736,17 +715,24 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     await selectMoreItem(page, 'Zoom box');
     await expect(page.getByTestId('zoom-box-overview')).toHaveCount(0);
 
-    // RecordingPill (paused so elapsed & level meter are frozen)
+    // RecordingPill (paused so level meter is idle; timer masked to surface colour because
+    // MediaRecorder chunk cadence uses wall-clock performance.now() and varies across loads).
     await setColorScheme(page, 'light');
     await startToolbarRecording(page);
     await expect(page.getByTestId('nen-recording-pill')).toBeVisible();
     await expect.poll(() => countRecChunks(page), { timeout: 6000 }).toBeGreaterThanOrEqual(1);
     await page.getByTestId('nen-recording-pause-resume').click();
     await expect.poll(async () => (await audioState(page)).kind).toBe('paused');
-    await expectBaselineShot(page, 'audio-recording-pill-light.png');
+    await expectBaselineShot(page, 'audio-recording-pill-light.png', {
+      mask: [page.getByTestId('nen-recording-timer')],
+      maskColor: '#fcfcfc',
+    });
 
     await setColorScheme(page, 'dark');
-    await expectBaselineShot(page, 'audio-recording-pill-dark.png');
+    await expectBaselineShot(page, 'audio-recording-pill-dark.png', {
+      mask: [page.getByTestId('nen-recording-timer')],
+      maskColor: '#202025',
+    });
 
     // Stop recording -> open AudioPlayerBar -> pause for deterministic playback bar
     await page.getByTestId('nen-recording-stop').click();
@@ -757,39 +743,18 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     if (await pausePlayBtn.isVisible().catch(() => false)) {
       await pausePlayBtn.click();
     }
+    const audioMasks = [page.getByTestId('nen-audio-time'), page.getByTestId('nen-audio-scrubber')];
     await setColorScheme(page, 'light');
-    await expectBaselineShot(page, 'audio-player-bar-light.png');
+    await expectBaselineShot(page, 'audio-player-bar-light.png', {
+      mask: audioMasks,
+      maskColor: '#fcfcfc',
+    });
 
     await setColorScheme(page, 'dark');
-    await expectBaselineShot(page, 'audio-player-bar-dark.png');
-  });
-
-  test('[SYNC-1] [SYNC-2] baseline: SyncPopover (reconnect & error) & VersionHistorySheet (light & dark)', async ({
-    page,
-  }) => {
-    await freezeBaselineClock(page);
-    await setColorScheme(page, 'light');
-    await page.goto('./#/__gallery/status/sync');
-    await waitForAppReady(page);
-    await expectBaselineShot(page, 'sync-popover-light.png');
-
-    await setColorScheme(page, 'dark');
-    await expectBaselineShot(page, 'sync-popover-dark.png');
-
-    await setColorScheme(page, 'light');
-    await seedDeterministicLibrary(page);
-    await page.goto('./#/settings/sync');
-    await expect(page.getByRole('heading', { name: 'Sync & storage' })).toBeVisible();
-    const dismissInstallHint = page.getByRole('button', { name: "Don't show again" });
-    if (await dismissInstallHint.isVisible().catch(() => false)) {
-      await dismissInstallHint.click();
-    }
-    await page.getByRole('button', { name: 'Version history' }).click();
-    await expect(page.getByRole('dialog', { name: 'Version history' })).toBeVisible();
-    await expectBaselineShot(page, 'version-history-sheet-light.png');
-
-    await setColorScheme(page, 'dark');
-    await expectBaselineShot(page, 'version-history-sheet-dark.png');
+    await expectBaselineShot(page, 'audio-player-bar-dark.png', {
+      mask: audioMasks,
+      maskColor: '#202025',
+    });
   });
 
   test('[SET-1] baseline: Settings 2-pane General & Gestures Test Pad (light & dark)', async ({
@@ -808,9 +773,11 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     await setColorScheme(page, 'light');
     await page.goto('./#/settings/gestures');
     await expect(page.getByRole('heading', { name: 'Gestures' })).toBeVisible();
+    await page.getByTestId('gesture-test-pad').scrollIntoViewIfNeeded();
     await expectBaselineShot(page, 'settings-gestures-light.png');
 
     await setColorScheme(page, 'dark');
+    await page.getByTestId('gesture-test-pad').scrollIntoViewIfNeeded();
     await expectBaselineShot(page, 'settings-gestures-dark.png');
   });
 
@@ -825,45 +792,66 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     await expectBaselineShot(page, 'onboarding-welcome-light.png');
   });
 
-  test('[A11Y-1] baseline: Reduced Transparency & High Contrast (light & dark)', async ({
+  test('[A11Y-1] baseline: Reduced Transparency (PaperSheet & ZoomBox) & High Contrast (light & dark)', async ({
     page,
   }) => {
     await freezeBaselineClock(page);
     await setColorScheme(page, 'light');
     await openSeededEditor(page);
 
-    await page.evaluate(() => {
-      const g = globalThis as unknown as {
-        document: {
-          documentElement: { setAttribute(k: string, v: string): void };
-        };
-      };
-      g.document.documentElement.setAttribute('data-reduce-transparency', 'true');
+    // Enable Reduced Transparency through the app device setting so themeStore preserves it across scheme switches.
+    await page.evaluate(async () => {
+      const { services } = (globalThis as unknown as SeedHooks).__nen.services;
+      await services.device.set('appearance.reduceTransparency', true);
     });
-    await expectBaselineShot(page, 'a11y-reduced-transparency-light.png');
+    const html = page.locator('html');
+    await expect(html).toHaveAttribute('data-reduce-transparency', 'true');
+
+    // 1. Paper & template sheet over seeded content (opaque --bg-scrim under RT)
+    await invokeAction(page, 'page.paperTemplate');
+    await expect(page.getByRole('dialog', { name: 'Paper & template' })).toBeVisible();
+    await expect(html).toHaveAttribute('data-reduce-transparency', 'true');
+    await expectBaselineShot(page, 'a11y-rt-paper-sheet-light.png');
+
+    await setColorScheme(page, 'dark');
+    await expect(html).toHaveAttribute('data-reduce-transparency', 'true');
+    await expectBaselineShot(page, 'a11y-rt-paper-sheet-dark.png');
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Paper & template' })).toHaveCount(0);
+
+    // 2. ZoomBox pane under RT
+    await setColorScheme(page, 'light');
+    await selectMoreItem(page, 'Zoom box');
+    await expect(page.getByTestId('zoom-box-overview')).toBeVisible();
+    await waitForSharpInkTiles(page);
+    await expect(html).toHaveAttribute('data-reduce-transparency', 'true');
+    await expectBaselineShot(page, 'a11y-rt-zoom-box-light.png');
 
     await setColorScheme(page, 'dark');
     await waitForSharpInkTiles(page);
-    await expectBaselineShot(page, 'a11y-reduced-transparency-dark.png');
+    await expect(html).toHaveAttribute('data-reduce-transparency', 'true');
+    await expectBaselineShot(page, 'a11y-rt-zoom-box-dark.png');
 
-    await page.evaluate(() => {
+    // Close ZoomBox and turn RT off before High Contrast
+    await selectMoreItem(page, 'Zoom box');
+    await expect(page.getByTestId('zoom-box-overview')).toHaveCount(0);
+    await page.evaluate(async () => {
+      const { services } = (globalThis as unknown as SeedHooks).__nen.services;
+      await services.device.set('appearance.reduceTransparency', false);
       const g = globalThis as unknown as {
-        document: {
-          documentElement: {
-            removeAttribute(k: string): void;
-            setAttribute(k: string, v: string): void;
-          };
-        };
+        document: { documentElement: { setAttribute(k: string, v: string): void } };
       };
-      g.document.documentElement.removeAttribute('data-reduce-transparency');
       g.document.documentElement.setAttribute('data-contrast', 'more');
     });
     await setColorScheme(page, 'light');
     await waitForSharpInkTiles(page);
+    await expect(html).toHaveAttribute('data-contrast', 'more');
     await expectBaselineShot(page, 'a11y-high-contrast-light.png');
 
     await setColorScheme(page, 'dark');
     await waitForSharpInkTiles(page);
+    await expect(html).toHaveAttribute('data-contrast', 'more');
     await expectBaselineShot(page, 'a11y-high-contrast-dark.png');
   });
 });

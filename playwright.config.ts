@@ -77,6 +77,7 @@ export default defineConfig({
   timeout: 240_000,
   // Web-first assertions wait 15 s, not the 5 s default: on the shared server (load 40 to 55 on 8 vCPUs) opening a
   // notebook in WebKit alone took over 5 s (merge train 2, 2026-12-08). Speed budgets keep their own timed checks.
+  // Linux-only WebKit baselines (no `{platform}` segment; macOS runs would compare against Linux PNGs).
   snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/{arg}-{projectName}{ext}',
   expect: {
     timeout: 15_000,
@@ -84,8 +85,8 @@ export default defineConfig({
       animations: 'disabled',
       caret: 'hide',
       scale: 'css',
-      maxDiffPixelRatio: 0.002,
-      threshold: 0.2,
+      maxDiffPixels: 10,
+      threshold: 0.05,
     },
   },
   // Raised from 600_000 to avoid spurious timeouts on a heavily loaded shared machine (F8), then from 1_800_000:
