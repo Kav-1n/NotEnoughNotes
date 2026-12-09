@@ -340,3 +340,289 @@ row's "of moves" is imprecise, and the palm claim is stated as fact: finding 7. 
   (**unverified** details).
 - Westerman, "Hand Tracking, Finger Identification, and Chordic Manipulation on a Multi-Touch Surface", PhD thesis,
   1999. Chord asynchrony figures come from a search summary (**unverified**).
+
+## Re-check of fix round 1
+
+Date: 2026-12-09 (UTC), 22:38–23:20. Reviewer: Opus (review only, no code changed). Range `3edf40c..eee8c87`
+(`6df192a` fix, `614949a` tests, `eee8c87` note). Port 5955. Handoff `/tmp/coordmsg/train12/handoff-HF4b-fix1.md`,
+builder note `docs/notes/HF4b.md` § Fix round 1.
+
+### Verdict (re-check)
+
+**PASS: 0 blockers, 0 majors, 2 minors (R1 old behaviour, R2 a test gap), 2 nits.**
+
+The late cap closes finding 1. The a1 palm that ended at +375 pt with no palm at bd8e848 is now a palm and the page
+eases back to its start; the +257 pt case is now a unit test that fails on bd8e848. Slow palms that reach 114.6 pt at
+400 or 700 ms are rolled back. Past 750 ms they end the scroll in place, with no momentum. At the 88 pt default no
+finger in the brief's step model crosses 109 pt. The migration drops only raw values below 64, and the new unit tests
+fail on bd8e848 (2 + 2 + 1). The E2E now steps 72.9 → 93.8 pt in all three loops and catches mutants a, b, c1, c2
+and e. Its rollback check is blind, though (R2): the poll passes before the scroll shows, so the no-rollback mutants
+pass it, as the builder's table says for d. The unit tests catch every mutant. Nothing else in the shield changed,
+the three specs pass on all three projects with the gate's counts, and the branch merges cleanly into the five
+branches. R1 is old (bd8e848 behaves the same) and R2 is a test gap; neither blocks release 1.
+
+### New findings
+
+#### R1. MINOR (old; bd8e848 the same, 68f6943 by reading): a palm joining a running scroll undoes the whole scroll
+
+- **Where:** `src/engine/palm/shield.ts:425`. The early branch rolls back whatever the claim's age. `shield.ts:503-506`:
+  `extendCameraClaim` adds the joining id but keeps the scroll's `since` and `before`.
+  `src/engine/gestures/recognizer.ts:571`: `joinScroll` sends `join: true`.
+- **Evidence (probe G1, real engine, `oneFingerMode: 'scroll'`):**
+  - A finger scrolls 193 pt in 1000 ms.
+  - A palm lands as a second contact at 1000 ms at 62.5 pt, drifts with the finger, and reaches 104.2 pt at 1100 ms.
+  - Head and bd8e848: a palm (`size`) is reported, and the camera eases from +214 pt back to 0. The finger's whole
+    second of scrolling is undone, not only the palm's 100 ms.
+  - G2 (same input, but 114.6 pt at 1300 ms, the late branch): the head ends in place at +263 pt, which is right.
+  - 68f6943 rolls back on any growth past 80 pt at any time, so this is not a regression.
+- **Why minor:** it needs a palm that lands during a one-finger scroll and grows more than 12 pt past the cutoff
+  within 150 ms. The cost is a jump back, with no data lost. No finger in the brief's model triggers it. Kavin's
+  report that scrolling fails could include it, so HF4c should know about it.
+- **Fix:** guard the rollback by the claim's age on both branches:
+  `if (c !== null && e.t - c.since < cfg.penArrivalMs) rollback(c, true);`.
+  - For a fresh claim, `since` is at or after the down, so `early` already means young.
+  - With this change applied as mutant g, all 351 palm, gesture and test-pad tests pass, the E2E passes, probes A, B
+    and E are unchanged, and G1 ends in place at +220 pt.
+  - The fuller follow-up is to record the camera when a contact joins and roll back a joined contact only to that
+    point.
+  - Test: G1 as a `shieldEngine` case that expects `palm` and the scroll kept.
+
+#### R2. MINOR: E2E case 8 cannot see the rollback it checks, so the no-rollback mutants pass it
+
+- **Where:** `e2e/gestures-touch.spec.ts:805-807`. The `expect.poll` on `|topPt − topBeforeSlowPalm| < 2` passes
+  on its first sample, taken right after the in-page sequence ends. At that moment the viewport snapshot does not yet
+  show the scroll.
+- **Evidence (browser probe):** a temporary spec on chromium-landscape at port 5955 ran case 8's exact steps, with a
+  viewport snapshot before each event, right after the up, and 900 ms later.
+  - With or without the mutant, `topPt` keeps its start value from the down until after the up. Case 7 behaves the
+    same: its +87.2 pt shows only in the 900 ms snapshot.
+  - Code as is, on a settled page: 900 ms later `topPt` is still the start value (rolled back).
+  - Mutant d (no rollback): 900 ms later the page is **54.5 pt** further on than with the code as is, both after a
+    settled page and straight after case 7. The E2E's first poll sample still reads the start value, so it passes.
+  - This is why d and dL pass the HF4b test (check 4); the builder's table records d as surviving.
+  - Case 6 is blind in the same way, and more: its palm comes at 85 ms, before any scroll reaches the camera, so even
+    with no rollback the page ends where it began (probe: +0 pt at 900 ms).
+  - The rollback is covered at engine level (`shieldEngine.test.ts:563` and its 52.1 → 104.2 pt test; `shield.test.ts`
+    a1), so every mutant is still caught by some test, as check 4 requires.
+- **Why minor:** the core of the fix (a slow palm must not move the page) is checked only at engine level. A
+  browser-only failure of the rollback or its ease would pass the E2E, while the note and the case's comment say
+  "rejected & rolled back". No product defect.
+- **Fix:** in case 8, wait until the camera has settled (for example, poll until two viewport snapshots 250 ms apart
+  are equal) both before reading `topBeforeSlowPalm` and after the sequence, then assert
+  `Math.abs(topPt - topBeforeSlowPalm) < 2` once, without a poll. The first wait matters: case 7's own scroll can
+  land during case 8 (it did in the probe). With mutant d the check then fails by about 54 pt. To catch dE as well,
+  add an early case whose growth comes late in the window (about 140 ms) and check it the same way.
+
+#### R3. NIT: the legacy delete can remove a value another tab has just written
+
+- **Where:** `src/app/services/device/store.ts:96-109`. The cleanup deletes `palm.contactSizePt` in a second
+  read-write transaction, whatever the row holds by then.
+- **Evidence (by reading):** if another tab calls `set('palm.contactSizePt', 96)` between the read-only cursor and
+  this delete, the 96 is lost. That needs the first launch after the update, a legacy row, and a write in the same few
+  milliseconds. The read path is right: only finite numbers below 64 are skipped (pre-HF1 range 32–56, clamped;
+  `08bc308` moved it to 64–112), and `set` clamps to 64–112, so no valid value can be dropped.
+- **Fix:** in the read-write transaction, `get` the row and delete it only if `isLegacyContactSize` still holds.
+
+#### R4. NIT: stale line references in the note
+
+- **Where:** `docs/notes/HF4b.md:82-84` cite `shield.ts:138`, `:145` and `:152` for the three constants; at eee8c87
+  they are at `:136`, `:143` and `:150`. The mutant table's e row (`HF4b.md:237`) cites `:803`; the failing poll is
+  `gestures-touch.spec.ts:804`.
+- **Fix:** correct the four numbers.
+
+### Old findings 1–10
+
+| # | Grade | Status | Evidence |
+|---|---|---|---|
+| 1 | MAJOR | **fixed** | 109 pt late cap with an age-guarded rollback (`shield.ts:150,404-426`). Probes A and B below. The a1 tests fail on bd8e848 |
+| 2 | MINOR | **fixed** | Rows below 64 are dropped (`store.ts:71-109,137`); 64 and 112 are kept. The test fails on bd8e848's `store.ts`. Rows of 64–112 still need retest step 1 |
+| 3 | MINOR | **fixed** | `HF4b.md:27` "Most likely cause (unverified on device)"; step model unverified (`:37-39`); "developer reports" dropped; system gestures unverified (`:70-72`) |
+| 4 | MINOR | **fixed, except the rollback check (R2)** | `STEPS = [72.9, 72.9, 83.4, 83.4, 93.8]` (`gestures-touch.spec.ts:557`) drives the scroll, pan and pinch loops (`:559-654`). Real-time cases 7 and 8 (`:783-807`) run in the page with `setTimeout` (no IPC jitter; the brief said `page.waitForTimeout`). The E2E catches a, b, c1, c2 and e; d, dE and dL pass it (R2) |
+| 5 | MINOR | moved to HF4c | not re-checked |
+| 6 | MINOR | moved to HF4c | not re-checked |
+| 7 | NIT | **fixed** | ADR row 111 characters with the late rule (`HF4b.md:91`); "palms are assumed to land at 93.8 pt and above (H1 calibrates)" (`:99`). The new constants table has stale line numbers (R4) |
+| 8 | NIT | **fixed** | `e2e/support/README.md:13` `96×104.2 px` (matches `fingers.ts:487-488`); `routerInvariants.test.ts` arbitrary {94, 120} and comment 88; `testPad.test.ts` comment 88 |
+| 9 | NIT | **fixed** | Finger and slow-palm limits in the Outcome (`HF4b.md:12-15`); ticket 153 failures (`:148-150`); "reliably" carries the step-model caveat (`:8`) |
+| 10 | NIT | deferred | outside this round, as the coordinator decided |
+
+### Check 1: the late cap and its margins
+
+The +257 pt case (review probe a1, moving to 250 ms) is now `shieldEngine.test.ts:563`: a palm at 200 ms and the
+camera back at the start. It fails on bd8e848 (no palm). Probe A below keeps the palm drifting to 350 ms.
+
+`shield.test.ts:288` (52.1 → 104.2 at 160 ms is a finger) is unchanged; the only test hunk starts at `:315`, and it
+passes. Margins under the step model (41.7, 52.1, … 135.4), each confirmed by probe F (a finger that lands at the
+largest accepted step, +1 step at 100 ms and +2 at 400 ms stays a finger; +3 at 400 ms is a palm and is rolled back):
+
+| Contact size | Early limit (≤ 150 ms) | Late cap | Accepted at down | Early growth OK to | Late growth OK to |
+|---|---|---|---|---|---|
+| 64 | 76 | 85 | ≤ 62.5 | 72.9 | 83.4 |
+| 80 | 92 | 101 | ≤ 72.9 | 83.4 | 93.8 |
+| **88** | **100** | **109** | **≤ 83.4** | **93.8** | **104.2** |
+| 112 | 124 | 133 | ≤ 104.2 | 114.6 | 125 |
+
+- At 88, a realistic finger does not cross the cap. An 83.4 pt lander that reaches 104.2 pt at 400 ms keeps
+  scrolling (D3/F). A thumb that reaches 104.2 pt at 400 ms keeps pinching (E1).
+- A contact counts as a palm late only at 114.6 pt, about 22 mm across at 132 pt per inch. A thumb pressed fully
+  flat in a pinch might reach that (**unverified**). E2: the pinch is undone (zoom 1.23 → 1.00) when that happens
+  within 750 ms. E3: after 750 ms it ends in place. With Draw with finger on, a finger stroke whose contact reaches
+  114.6 pt at any time is discarded (H400 and H1000: 0 strokes; bd8e848 kept 1). Both are by design and belong to H1
+  calibration.
+- The early edge is unchanged: an 83.4 pt lander that flattens two steps to 104.2 pt within 150 ms is a palm (D2,
+  same at bd8e848). The builder's caveat says so.
+- At 112, palms of 93.8 and 104.2 pt pass at the down, and slow palms pass up to 125 pt. Retest step 1 stays
+  essential. At 80 (only a value set after this update), a 72.9 → 93.8 finger is a palm early.
+
+### Probes (real engine: router + shield + recogniser; head eee8c87 vs bd8e848)
+
+A temporary vitest file reused the `shieldEngine.test.ts` rig (`oneFingerMode: 'scroll'`, 3 pages, the Contact size
+default of 88 unless stated). Moves come every 50 ms, -10 pt each, unless stated. Camera values are page pt from the
+start.
+
+| Probe | Input | Head | bd8e848 |
+|---|---|---|---|
+| A (a1, still drifting) | 62.5 → 72.9 @50 → 83.4 @75 → 93.8 @100–150 → 104.2 @175 → 114.6 @200 → 125 @250–350; y 580 → 200 by 350 ms | palm; +204 eases back to **0** | no palm; **+375** |
+| B400 / B700 | slow palm: 72.9 @60, 83.4 @200, 93.8 @300, 104.2, then 114.6 @T, still moving | palm; +64 / +129 eases back to **0** | no palm; +118 / +182 |
+| B800 / B900 / B2000 | as above, 114.6 at 800, 900 or 2000 ms | palm; ends in place at +150 / +172 / +407, **no momentum** after the lift | no palm; +193 / +225 / +461 |
+| C400 / C900 | Pencil lands during a 52.1 finger scroll | `pen` palm, back to 0 / `pen` palm, stays +172; stroke kept | identical |
+| D1 | 83.4 → 93.8 @100 → 104.2 @160 | finger | finger |
+| D2 | 83.4 → 104.2 @140 | palm (early edge, unchanged) | palm |
+| D3 | 72.9 → 93.8 @100 → 104.2 @400 | finger, +97 | finger |
+| D4 | 83.4 → 104.2 @400 → 114.6 @1000 | finger to 1000 ms, then palm; ends in place at +193 | finger, +225 |
+| E1 | pinch, thumb 83.4 → 93.8 @100 → 104.2 @400 | finger; zoom 1.46 | same |
+| E2 / E3 | pinch, thumb reaches 114.6 at 400 / 900 ms | palm; zoom back to 1.00 / ends in place at 1.71 | no palm; 1.46 / 1.91 |
+| F | margins at 64, 80, 88 and 112 (table above) | as predicted, 8 of 8 | no late palms |
+| G1 / G2 | palm joins a long finger scroll (R1) | palm; **+214 → 0** / ends in place at +263 | palm, +214 → 0 / no palm, +311 |
+| H400 / H1000 | Draw with finger: a 52.1 → 83.4 stroke reaches 114.6 at T | palm; 0 strokes | 1 stroke |
+
+The B800 row is the B760 case: moves come every 50 ms, so 114.6 arrives at 800 ms. In every late case the scroll
+ends with no fling: on cancel the recogniser pushes a plain `release` (`recognizer.ts:752-756`), as does
+`minimalPanPinch.ts:189-199`.
+
+### Check 2: the migration
+
+- `src/app/services/device/store.ts:71` `isLegacyContactSize`: true only for the key `palm.contactSizePt` holding a
+  finite number below 64. The load cursor skips that row (`:78-94`), so the default 88 applies. A second read-write
+  transaction then deletes it, and its errors are swallowed (`:96-109`); a failed delete is skipped again on the next
+  load. The reload path treats a legacy value as the default too (`:137`).
+- It cannot drop a valid value. HF1 (`08bc308`) moved the range from 32–56 to 64–112, and `set` clamps to 64–112 and
+  deletes the row when the value equals the default. So every row written since HF1 is 64 or more, and a user who
+  kept HF1's default 80 has no row and now gets 88. Rows of 64 and 112 are kept, as the new test checks.
+- Fail-first: head's `device.test.ts` on bd8e848's `store.ts` fails the legacy test (64 instead of 88).
+- A row of 64–112 set by hand since HF1 stays as it was. Retest step 1 stays.
+
+### Check 4: mutants (unit and E2E), compared with the builder's table
+
+Each mutant is a runtime switch in `touchMove` (`/tmp/hf4b-recheck-mut`, one build). Unit: `src/engine/palm`,
+`src/engine/gestures` and `testPad.test.ts`, 351 tests. E2E: `gestures-touch.spec.ts -g HF4b` on
+`chromium-landscape`, `--retries=0`; head line numbers.
+
+| Mutant | Change in `touchMove` | Unit failed (`shield` / `shieldEngine`) | E2E `-g HF4b` | Builder (unit / `shieldEngine` / E2E) |
+|---|---|---|---|---|
+| none | — | 0 | passed (1.4 m) | — |
+| a | `limit = contactSizePt` | 8 (5 / 3) | **caught** `:611`, topPt 0 | 8 / 3 / caught `:611` |
+| b | early margin 0 | 6 (3 / 3) | **caught** `:611`, topPt 0 | 6 / 3 / caught `:611` |
+| c1 | `early = true` | 6 (4 / 2) | **caught** `:792`, topPt 0 | 6 / 2 / caught `:792` |
+| c2 | `return 'pass'` | 14 (10 / 4) | **caught** `:718`, `drag1` | 14 / 4 / caught `:718` |
+| d | no rollback | 7 (5 / 2) | survived | 7 / 2 / survived |
+| dE | no rollback in the early branch | 5 (4 / 1) | survived | — |
+| dL | no rollback in the late branch | 2 (1 / 1) | survived | — |
+| e | late cap removed (bd8e848) | 4 (2 / 2) | **caught** `:804`, `drag1` | 4 / 2 / caught `:803` |
+| f | roll back at any age | 2 (1 / 1) | survived | — |
+| g | R1 fix: age guard on both branches | 0 | passed (1.4 m) | — |
+
+- The unit tests catch all nine mutants; `shieldEngine.test.ts` alone catches each one (1–4 failures). My a, b, c1,
+  c2, d and e match the builder's table in every count, and d survives the E2E in both.
+- The HF4b E2E catches a, b, c1, c2 and e. d and dL pass it because case 8's poll reads the camera before the scroll
+  shows; dE passes because case 6's palm comes before any scroll reaches the camera (R2). f passes because no E2E palm
+  is older than 750 ms; `shield.test.ts:354` and `shieldEngine.test.ts:606` catch it.
+- g (the R1 fix) changes no test result.
+- I did not run the whole spec against the survivors (stopped for time). The probe under R2 shows why they pass.
+
+### Check 6: no regressions; scope
+
+- `git diff 3edf40c eee8c87 -- src/engine/palm/shield.ts` has four hunks: the header comment (`:2-10`), the new
+  constant (`:150`) and two in `touchMove` (`:404-426`). `touchDown` (edge band `:388`, lockout `:389`, size at the
+  down `:390`), `arrive()` (`:336`, pen arrival), the grazing hold (`:259`) and `rollback` (`:220`) are unchanged.
+- A palm resting while the Pencil writes is still ignored. `touchDown` rejects it as `lockout`, and `touchMove`
+  returns `reject` for any id in `palms` (`:406`) before the new code runs. `shield.test.ts:301` passes. The E2E pen
+  lockout `:909` and edge band `:1002` pass on chromium-landscape and webkit-landscape (portrait skips them, as at
+  the base). Probes C400 and C900 match bd8e848.
+- Scope: 10 files, +466/−75: `shield.ts` and `store.ts`, their tests, `routerInvariants.test.ts`, `testPad.test.ts`,
+  the E2E spec and its README, and the note. The largest file is `e2e/gestures-touch.spec.ts` (46,555 bytes); none is
+  over 1 MB. The secrets grep of the added lines finds nothing. Prettier `--check` and ESLint on the 10 files: clean.
+
+### Check 7: runs at eee8c87 and the builder's gate
+
+One `npm run build:e2e` in `/tmp/hf4b-recheck-head`, then one spec per command:
+`E2E_PORT=5955 timeout 1200 nice -n 10 dbus-run-session -- npx playwright test <spec> --project=chromium-landscape
+--project=webkit-landscape --project=webkit-portrait --workers=2`.
+
+| Spec | Passed | Skipped | Failed | Time |
+|---|---|---|---|---|
+| `e2e/gestures-touch.spec.ts` | 38 | 22 | 0 | 3.1 m |
+| `e2e/b13/settings.spec.ts` | 27 | 0 | 0 | 2.0 m |
+| `e2e/harness.spec.ts` | 4 | 2 | 0 | 8.9 s |
+| **Total** | **69** | **24** | **0** | |
+
+- The HF4b test (`:548`) passed on webkit-landscape (31.2 s), webkit-portrait (30.5 s) and chromium-landscape
+  (1.3 m, with the server load at about 40).
+- Ticket 170 ran the same three specs on the same three projects, from 22:24:34 on the builder's uncommitted tree;
+  the three commits are at 22:33:36. Its log (`hf4b-gestures-20261209-222336.log`) matches the note
+  (`HF4b.md:244-249`): unit 493 passed, typecheck on 4 projects, `eslint . --max-warnings 0`, E2E 69 passed, 24
+  skipped, 0 failed (4.5 m). My runs at eee8c87 give the same counts.
+- Unit at head: 15 files, 493 passed. Fail-first: head's 5 changed test files on bd8e848 give 5 failed, 138 passed
+  (`shield.test.ts` a1 `:319` and > 750 ms `:354`; `shieldEngine.test.ts` a1 `:563` and > 750 ms `:606`;
+  `device.test.ts` legacy row `:219`). The two 83.4 → 104.2 at 400 ms tests (`shield.test.ts:342`,
+  `shieldEngine.test.ts:588`) pass on bd8e848 as well; they guard against mutant c1.
+
+### Check 8: merges
+
+`git merge-tree --write-tree eee8c87 refs/heads/Kav-1n/<branch>`: all clean (exit 0).
+
+| Branch | Head | Result |
+|---|---|---|
+| `ipad-hotfix-3` | `7529559` | clean |
+| `ipad-hotfix-6` | `6b875f9` | clean |
+| `ipad-hotfix-4a` | `bdfc1de` | clean |
+| `ipad-hotfix-4c` | `323d655` | clean |
+| `train-12` | `bb9e71b` | clean |
+
+### Check 9: retest steps for Kavin (updated)
+
+These replace the earlier check 9 steps. Safari tab first, landscape.
+
+1. Settings › Gestures: Contact size must read **88 pt**. A value saved before HF1 now reads 88 by itself. If it
+   reads anything else, drag the slider to 88, or tap **Reset gestures to defaults** (this also resets the gesture
+   and Pencil actions).
+2. In a multi-page note, do each of these 10 times: one-finger scroll with a flat finger, two-finger pan, and pinch
+   in and out. Then do a two-finger tap (undo) and a three-finger tap (redo) 10 times each. All should work.
+3. Write for a minute with your hand resting on the glass. Also rest your hand slowly first, wait two seconds, then
+   write. There must be no stray marks, and the page must not end up moved. A short move that eases back by itself
+   is expected when a palm settles slowly.
+4. Pinch 10 times with a relaxed, flat thumb. If a pinch snaps back to the old zoom, report it.
+5. Scroll with one finger and rest your palm on the glass while the finger is still moving. If the page jumps back to
+   where the scroll began, that is R1: report it.
+6. If you use Draw with finger, draw 10 strokes with a flat finger. None should disappear.
+7. If anything fails, repeat it on the Live gesture test pad and send the chip that lit and the HUD touch-details `w:`
+   values (one decimal) for the finger, the thumb and the palm, at landing and when settled.
+8. Repeat steps 2–6 in the Home Screen app.
+
+### Commands run (re-check; all in /tmp copies except git and reading)
+
+- Copies: `/tmp/hf4b-recheck-head` and `/tmp/hf4b-recheck-mut` (`git archive eee8c87`), `/tmp/hf4b-recheck-base`
+  (`git archive bd8e848`); `cp -al node_modules`, caches copied. All three are deleted.
+- `npx vitest run src/engine/palm src/engine/gestures src/engine/input src/app/services/device
+  src/app/keyboard/testPad.test.ts --maxWorkers=2` at head: 15 files, 493 passed.
+- The same 5 test files on bd8e848: 5 failed, 138 passed (listed in check 7).
+- Probes: a temporary `src/engine/palm/zzProbe.test.ts` in each copy, run with `npx vitest run` at head, at bd8e848
+  and with mutant g; results in the probe table.
+- Mutants: `HF4B_MUT=<m> npx vitest run src/engine/palm src/engine/gestures src/app/keyboard/testPad.test.ts
+  --maxWorkers=2` for each mutant; E2E as in check 4 (`timeout 400 nice -n 10 dbus-run-session`, port 5955).
+- Browser probe (R2): a temporary `e2e/zz-probe8.spec.ts` in the mut copy, `HF4B_MUT=none|d E2E_PORT=5955 timeout 240
+  nice -n 10 dbus-run-session -- npx playwright test e2e/zz-probe8.spec.ts --project=chromium-landscape --workers=1`:
+  1 passed each (11.0 s, 10.5 s), with the snapshots quoted under R2.
+- E2E at head: the three specs on three projects (check 7).
+- `npx prettier --check` and `npx eslint` on the 10 changed files: exit 0.
+- git: `diff --stat` and `diff` of `shield.ts`, the secrets grep, `merge-tree --write-tree` against five branches,
+  and line lengths in `HF4b.md`.
