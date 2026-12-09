@@ -1707,5 +1707,127 @@ test.describe('with the model files', () => {
       expect(hit).toBe(CONFIG_FILE?.bytes);
       expect(routed()).toEqual([]);
     });
+
+    test('[SRCH-2] [SET-2] the Settings card downloads with progress, Cancel stores nothing, and Remove asks first', async ({
+      page,
+      context,
+      errorGuard,
+    }, testInfo) => {
+      test.setTimeout(900_000);
+      // Chromium routes the service worker's own fetches, so the hold keeps the progress on screen (see the Cancel case).
+      onlyOn(testInfo, ['chromium-landscape']);
+      expect(BUILT_MODELS, REBUILD_HINT).toBe(true);
+      errorGuard.allowConsoleError(
+        /Failed to load resource|ERR_FAILED|ERR_ABORTED|AbortError|cancel/i,
+      );
+      errorGuard.allowPageError(/AbortError|cancel/i);
+      const requests = recordRequests(context, 'settings');
+      await page.goto('./');
+      await waitForB10(page);
+      await waitForSwActive(page);
+      await page.reload();
+      await waitForB10(page);
+
+      // Settings, then Handwriting search, from the Library's gear.
+      const settingsHeading = page.getByRole('heading', { level: 1, name: 'Settings' });
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await expect(settingsHeading).toBeVisible();
+      await page.getByRole('button', { name: 'Handwriting search', exact: true }).click();
+      await expect(page).toHaveURL(/#\/settings\/recognition$/);
+      const card = page.getByRole('region', { name: 'English handwriting model' });
+      await expect(card).toHaveAttribute('data-state', 'off');
+      await expect(
+        card.getByText(
+          `${SIZE} download · Runs on this iPad. Your handwriting never leaves your device.`,
+        ),
+      ).toBeVisible();
+      const download = card.getByRole('button', { name: `Download (${SIZE})` });
+      const cancel = card.getByRole('button', { name: 'Cancel', exact: true });
+      // Only used while the dialog is closed: its confirm button has the same name.
+      const remove = card.getByRole('button', { name: 'Remove handwriting model' });
+
+      // No model byte is asked for before Download.
+      expect(requests.entries().filter((e) => MODEL_FILE_RE.test(e.url))).toEqual([]);
+
+      // Download shows its progress (the first part is held) and focuses Cancel. Cancel stores nothing.
+      requests.setPhase('download');
+      const hold = await holdRequests(context, MODEL_FILE_RE);
+      await download.click();
+      await expect(card).toHaveAttribute('data-state', 'downloading');
+      await expect(
+        card.getByText(
+          new RegExp(`^Downloading English handwriting model · \\d+ of ${escapeRegExp(SIZE)}$`),
+        ),
+      ).toBeVisible();
+      await expect(card.getByRole('progressbar')).toBeVisible();
+      await expect(cancel).toBeFocused();
+      await expect.poll(() => hold.first(), { timeout: 30_000 }).not.toBeNull();
+      await shot(page, testInfo, 'settings-card-downloading');
+      await axeBothThemes(page, testInfo, 'settings-card-downloading-dark');
+      await cancel.click();
+      await expect(card).toHaveAttribute('data-state', 'off');
+      await expect(download).toBeFocused();
+      await hold.release();
+      await expect.poll(() => recognitionKind(page), { timeout: 60_000 }).toBe('off');
+      await expect
+        .poll(
+          () =>
+            requests.entries().filter((e) => MODEL_RE.test(e.url) && !e.finished && !e.failed)
+              .length,
+          { timeout: 60_000 },
+        )
+        .toBe(0);
+      await page.waitForTimeout(1000);
+      expect((await modelCacheKeys(page)) ?? []).toEqual([]);
+      expect(await deviceModelInstalled(page)).toBe(false);
+
+      // Download again: the card shows the installed model and says so, and focus stays on its action, now Remove.
+      await recordAnnouncements(page);
+      await download.click();
+      await expect.poll(() => recognitionKind(page), { timeout: 300_000 }).toBe('ready');
+      await expect(card).toHaveAttribute('data-state', 'ready');
+      const installed = `Installed · ${SIZE} on this iPad`;
+      await expect(card.getByText(installed)).toBeVisible();
+      await expect(remove).toBeFocused();
+      await expect.poll(() => announcements(page, /^Installed · /)).toContain(installed);
+      expect(await modelCacheKeys(page)).toEqual(EXPECTED_CACHE_PATHS);
+      expect(await deviceModelInstalled(page)).toBe(true);
+      await shot(page, testInfo, 'settings-card-installed');
+
+      // Remove asks first. Cancel and Escape keep the model, close only the dialog and return focus to Remove.
+      const dialog = page.getByRole('alertdialog', { name: 'Remove handwriting model?' });
+      const keep = dialog.getByRole('button', { name: 'Cancel', exact: true });
+      await remove.click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(
+        'Handwriting will no longer be searchable or convertible until you download the model again.',
+      );
+      await expect(keep).toBeFocused();
+      await shot(page, testInfo, 'settings-card-remove-dialog');
+      await axeBothThemes(page, testInfo, 'settings-card-remove-dialog-dark');
+      await keep.click();
+      await expect(dialog).toBeHidden();
+      await expect(remove).toBeFocused();
+      await remove.press('Enter');
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(settingsHeading).toBeVisible();
+      await expect(page).toHaveURL(/#\/settings\/recognition$/);
+      await expect(remove).toBeFocused();
+      expect(await recognitionKind(page)).toBe('ready');
+      expect(await modelCacheKeys(page)).toEqual(EXPECTED_CACHE_PATHS);
+      expect(await deviceModelInstalled(page)).toBe(true);
+
+      // Confirming removes every file and the key, and focus moves to Download.
+      await remove.click();
+      await dialog.getByRole('button', { name: 'Remove handwriting model' }).click();
+      await expect(dialog).toBeHidden();
+      await expect.poll(() => recognitionKind(page), { timeout: 60_000 }).toBe('off');
+      await expect(card).toHaveAttribute('data-state', 'off');
+      await expect(download).toBeFocused();
+      expect((await modelCacheKeys(page)) ?? []).toEqual([]);
+      expect(await deviceModelInstalled(page)).toBe(false);
+    });
   });
 });
