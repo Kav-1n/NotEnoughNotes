@@ -435,7 +435,9 @@ export function createRecognitionRuntime(deps: RecognitionRuntimeDeps): Recognit
     try {
       await deps.device.set(MODEL_KEY, installed);
     } catch {
-      // The files are cached and verified, but without the key the next session would not know: retry.
+      // Without the key the next session would not know the files: delete them (best effort), so the error's
+      // "Nothing was saved" holds, and a retry downloads again.
+      if (files !== null) await deleteModel(files).catch(() => undefined);
       return FAILED;
     }
     verified = true;

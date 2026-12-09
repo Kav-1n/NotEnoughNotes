@@ -331,9 +331,10 @@ function types(worker: FakeWorker | undefined): string[] {
 }
 
 function fakeDevice(initial: InstalledModel | null) {
-  const state: { value: InstalledModel | null; failSet: boolean } = {
+  const state: { value: InstalledModel | null; failSet: boolean; setError: Error } = {
     value: initial,
     failSet: false,
+    setError: new Error('disk full'),
   };
   const listeners = new Set<() => void>();
   const writes: (InstalledModel | null)[] = [];
@@ -344,7 +345,7 @@ function fakeDevice(initial: InstalledModel | null) {
     get: () => state.value,
     set: (key, value) => {
       expect(key).toBe('recognition.model');
-      if (state.failSet) return Promise.reject(new Error('disk full'));
+      if (state.failSet) return Promise.reject(state.setError);
       // Like the device store: memory and subscribers first, then the write.
       state.value = value;
       writes.push(value);
@@ -606,6 +607,28 @@ describe('recognition runtime: the model state', () => {
     await rig.runtime.download();
     expect(rig.runtime.state()).toMatchObject({ kind: 'ready' });
     expect(rig.device.writes).toHaveLength(1);
+  });
+
+  it('deletes the downloaded files when the key cannot be written, so nothing is saved', async () => {
+    const handle = await services();
+    const rig = createRig(handle);
+    rig.device.state.failSet = true;
+    rig.device.state.setError = new DOMException(
+      'The quota has been exceeded.',
+      'QuotaExceededError',
+    );
+    const cachedAtError: number[] = [];
+    rig.runtime.subscribe(() => {
+      if (rig.runtime.state().kind === 'error') cachedAtError.push(rig.cache.entries.size);
+    });
+    await rig.runtime.download();
+    expect(rig.runtime.state()).toEqual({ kind: 'error', reason: 'failed' });
+    expect(rig.device.writes).toEqual([]);
+    expect(rig.device.state.value).toBeNull();
+    // The files went before the card said "Nothing was saved" (`recognition.downloadFailed`).
+    expect(cachedAtError).not.toHaveLength(0);
+    expect(cachedAtError.filter((size) => size > 0)).toEqual([]);
+    expect(rig.cache.entries.size).toBe(0);
   });
 
   it('cancel stops the download: nothing cached, no key, off', async () => {
