@@ -387,7 +387,9 @@ function NotebookEditor({
         </div>
       )}
       {slotProps && (
-        <Slot name="editor.overlay" {...slotProps} widthClass={widthClass} hand={hand} />
+        <div role="region" aria-label={t('a11y.menuControls')}>
+          <Slot name="editor.overlay" {...slotProps} widthClass={widthClass} hand={hand} />
+        </div>
       )}
       {editor &&
         slotProps &&

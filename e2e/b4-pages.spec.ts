@@ -162,7 +162,7 @@ test('[PAGE-3][PAGE-5][PAGE-6] Paper & template sheet at zoom, custom size valid
   await expect(backPill).toHaveCount(0);
 
   // Reopen navigator and open Paper & template sheet while zoomed
-  await page.getByRole('button', { name: /of 3, page navigator/i }).click();
+  await page.getByRole('button', { name: /of 3\b.*page navigator/i }).click();
   await drawer.getByRole('button', { name: 'Paper & template' }).click();
   const sheet = page.getByTestId('paper-template-sheet');
   await expect(sheet).toBeVisible();
