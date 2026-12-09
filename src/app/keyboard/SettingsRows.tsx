@@ -520,10 +520,12 @@ export function GestureSettingsSection({
                   void device.set('diagnostics.prediction', on);
                 }}
               />
-              <Row title={t('settings.diagnosticsExportTrace')} testId="q1-row-export-trace">
+              {/* The button's own text names this row, so the row has no title to repeat it. */}
+              <div className={styles.row} data-testid="q1-row-export-trace">
                 <Button
                   variant="secondary"
                   pill
+                  icon="download"
                   data-testid="q1-export-trace"
                   onClick={() => {
                     void exportTrace(services.bridge, services.clock.now()).catch(
@@ -533,10 +535,9 @@ export function GestureSettingsSection({
                     );
                   }}
                 >
-                  <Icon name="download" size="sm" />
-                  <span>{t('settings.diagnosticsExportTrace')}</span>
+                  {t('settings.diagnosticsExportTrace')}
                 </Button>
-              </Row>
+              </div>
             </>
           ) : null}
           {testPad === undefined ? null : <TouchDetailsRow testPad={testPad} />}

@@ -297,7 +297,14 @@ describe('[GEST-3] GestureSettingsSection', () => {
       await handle.services.device.set('diagnostics.hud', true);
     });
     const button = screen.getByRole('button', { name: t('settings.diagnosticsExportTrace') });
-    expect(within(screen.getByTestId('q1-row-export-trace')).getByRole('button')).toBe(button);
+    const row = screen.getByTestId('q1-row-export-trace');
+    expect(within(row).getByRole('button')).toBe(button);
+    // The button names the row, so its text shows once; the download icon is the button's own leading icon (a
+    // direct child, spaced from the text by the button's gap) and is hidden from assistive tech.
+    expect(within(row).getAllByText(t('settings.diagnosticsExportTrace'))).toHaveLength(1);
+    expect(button.children).toHaveLength(2);
+    expect(button.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(button.lastElementChild?.textContent).toBe(t('settings.diagnosticsExportTrace'));
     expect(button.tagName).toBe('BUTTON');
     expect(button.getAttribute('type')).toBe('button');
     expect(button.hasAttribute('disabled')).toBe(false);

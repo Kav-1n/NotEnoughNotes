@@ -63,9 +63,11 @@
   margin-inline: var(--space-0);
 }
 
+/* Q1: the label column keeps at least its longest word, so a value wider than the panel (the Pen row's pose line)
+   wraps beside its label instead of collapsing the label column and covering the label. */
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(min-content, 1fr) auto;
   align-items: baseline;
   gap: var(--space-3);
 }

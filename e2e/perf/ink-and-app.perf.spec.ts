@@ -957,6 +957,53 @@ test.describe('Q1 benchmarks', () => {
       diagnostics: false,
     });
     expect(await traceEventCount(page), 'the ring holds the strokes').toBeGreaterThan(0);
+    // Every HUD label stays clear of its value, also where the value wraps (the Pen row's pose line is wider than
+    // the panel): the rendered text boxes of each <dt> and its <dd> never intersect.
+    interface TextBox {
+      readonly left: number;
+      readonly right: number;
+      readonly top: number;
+      readonly bottom: number;
+      readonly width: number;
+      readonly height: number;
+    }
+    interface HudNode {
+      readonly textContent: string | null;
+      readonly nextElementSibling: HudNode | null;
+    }
+    interface HudTextWindow {
+      readonly document: {
+        querySelectorAll(selector: string): ArrayLike<HudNode>;
+        createRange(): {
+          selectNodeContents(node: HudNode): void;
+          getClientRects(): ArrayLike<TextBox>;
+        };
+      };
+    }
+    await expect(panel.locator('dd[data-metric="pen"] span')).toHaveCount(3);
+    const covered = await page.evaluate(() => {
+      const { document } = globalThis as unknown as HudTextWindow;
+      const boxes = (node: HudNode): TextBox[] => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return Array.from(range.getClientRects()).filter((box) => box.width > 0 && box.height > 0);
+      };
+      const crosses = (a: TextBox, b: TextBox): boolean =>
+        a.left < b.right - 0.5 &&
+        b.left < a.right - 0.5 &&
+        a.top < b.bottom - 0.5 &&
+        b.top < a.bottom - 0.5;
+      return Array.from(document.querySelectorAll('[data-testid="diagnostics-hud"] dt')).flatMap(
+        (label) => {
+          const value = label.nextElementSibling;
+          if (value === null) return [];
+          const valueBoxes = boxes(value);
+          const hit = boxes(label).some((a) => valueBoxes.some((b) => crosses(a, b)));
+          return hit ? [label.textContent ?? ''] : [];
+        },
+      );
+    });
+    expect(covered, 'HUD labels covered by their values').toEqual([]);
     for (const scheme of ['light', 'dark'] as const) {
       await setColorScheme(page, scheme);
       await settleTransitions(page);
