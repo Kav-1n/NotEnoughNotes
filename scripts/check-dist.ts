@@ -117,6 +117,29 @@ export function scanTextForForbiddenTokens(relPath: string, content: string): st
   return errors;
 }
 
+// region H2
+/**
+ * Stands in for owner input (such as the public contact address on the legal pages) until the owner supplies it
+ * (H2). Nothing that still holds it may ship, so the audit scans every file in `dist/`, text or binary.
+ */
+export const OWNER_INPUT_MARKER = 'PENDING-OWNER-INPUT';
+
+/** Errors when a `dist/` file still holds {@link OWNER_INPUT_MARKER} (H2). */
+export function findOwnerInputMarker(relPath: string, content: string | Uint8Array): string[] {
+  const found =
+    typeof content === 'string'
+      ? content.includes(OWNER_INPUT_MARKER)
+      : Buffer.from(content.buffer, content.byteOffset, content.byteLength).includes(
+          OWNER_INPUT_MARKER,
+        );
+  return found
+    ? [
+        `${relPath}: contains the "${OWNER_INPUT_MARKER}" placeholder; replace it with the owner's input before release (H2).`,
+      ]
+    : [];
+}
+// endregion H2
+
 // region S1
 /** A start tag opens wherever `<` meets an ASCII letter (WHATWG HTML §13.2.5.6, tag open state). */
 const TAG_OPEN_RE = /<[a-z]/gi;
@@ -640,6 +663,8 @@ export function auditDistDirectory(
     const baseName = path.posix.basename(relPath);
     const fullPath = path.join(distDir, relPath);
 
+    errors.push(...findOwnerInputMarker(relPath, fs.readFileSync(fullPath))); // H2
+
     if (relPath === 'harness.html' || /(?:^|\/)harness(?:\.|\/|-)/.test(relPath)) {
       errors.push(`${relPath}: E2E harness artifact must never be emitted into production dist/.`);
     }
@@ -695,7 +720,8 @@ export function auditDistDirectory(
             `${relPath}: CSP <meta> content does not match ADR-0002 §10.\n  Expected: ${expectedCsp}\n  Actual:   ${cspMetas[0] ?? ''}`,
           );
         }
-        if (relPath === 'index.html' && !hasNoReferrerMeta(text)) {
+        // H2: every page, not only the shell (the legal pages are static HTML beside index.html).
+        if (!hasNoReferrerMeta(text)) {
           errors.push(`${relPath}: missing <meta name="referrer" content="no-referrer"> tag.`);
         }
       }
