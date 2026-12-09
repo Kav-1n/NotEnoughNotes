@@ -195,6 +195,7 @@ export function ElementsPopover({
     readonly left: number;
     readonly top: number;
     readonly portalTarget: HTMLElement | null;
+    readonly triggerEl: HTMLElement | null;
   } | null>(null);
   const menuFloatRef = useRef<HTMLDivElement>(null);
   const [draftName, setDraftName] = useState('');
@@ -293,6 +294,33 @@ export function ElementsPopover({
     window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('resize', onResize);
+    };
+  }, [menuState]);
+
+  // RC4-4: close the card menu on any pointerdown outside it (including inside the popover/Sheet
+  // body or header) and return focus to its "…" trigger.
+  useEffect(() => {
+    if (menuState === null) return;
+    const onPointerDown = (ev: PointerEvent): void => {
+      const target = ev.target as Node | null;
+      if (target === null) return;
+      if (menuFloatRef.current?.contains(target)) return;
+      // Let the trigger button's own onClick toggle the menu closed without re-opening it.
+      if (menuState.triggerEl?.contains(target)) return;
+      const dialogEl = menuState.triggerEl?.closest('[role="dialog"]') ?? null;
+      const insideDialog = dialogEl !== null && dialogEl.contains(target);
+      if (insideDialog) {
+        ev.preventDefault();
+      }
+      const trigger = menuState.triggerEl;
+      setMenuState(null);
+      if (insideDialog && trigger !== null && trigger.isConnected) {
+        trigger.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
     };
   }, [menuState]);
 
@@ -649,7 +677,8 @@ export function ElementsPopover({
                           top: rect.top,
                           bottom: rect.bottom,
                         };
-                        const dialogEl = ev.currentTarget.closest<HTMLElement>('[role="dialog"]');
+                        const triggerEl = ev.currentTarget;
+                        const dialogEl = triggerEl.closest<HTMLElement>('[role="dialog"]');
                         const portalTarget =
                           dialogEl?.getAttribute('aria-modal') === 'true' ? dialogEl : null;
                         const initial = computeCardMenuPosition(
@@ -666,6 +695,7 @@ export function ElementsPopover({
                                 left: initial.left,
                                 top: initial.top,
                                 portalTarget,
+                                triggerEl,
                               },
                         );
                       }}

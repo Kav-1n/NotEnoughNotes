@@ -1110,4 +1110,41 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       ext.destroy();
     }
   });
+
+  it('closes the card options menu on pointerdown outside it in the popover and returns focus to the options trigger (RC4-4)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Tap Outside Card',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      const optBtn = screen.getByRole('button', { name: 'Options for Tap Outside Card' });
+      optBtn.focus();
+      fireEvent.click(optBtn);
+      expect(screen.getByRole('menu', { name: 'Options for Tap Outside Card' })).toBeTruthy();
+
+      // Tap on the popover header title outside the menu
+      const title = screen.getByRole('heading', { name: 'Elements' });
+      fireEvent.pointerDown(title);
+
+      expect(screen.queryByRole('menu', { name: 'Options for Tap Outside Card' })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
+      expect(document.activeElement).toBe(optBtn);
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
 });
