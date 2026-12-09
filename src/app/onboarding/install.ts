@@ -4,6 +4,10 @@ import { WELCOME_NOTEBOOK_ID } from '@/model/seed';
 // Tips use editor-catalogue strings (`tip.*`), so this lazy chunk registers the editor catalogue.
 import '@/ui/strings/registerEditor';
 import { registerTipDispatcher } from '../editor/hud/fingerDrawTip';
+import {
+  getShortcutOverlayState,
+  subscribeShortcutOverlay,
+} from '../keyboard/shortcutOverlayState';
 import type { Router } from '../router';
 import type { AppServices } from '../services';
 import { persistTheme } from '../settings/themePersistence';
@@ -32,8 +36,9 @@ export function isEditableKeyTarget(target: EventTarget | null): boolean {
 
 /**
  * Installs B13 onboarding lazily from `compose.ts` (R4): Welcome overlay fill, ONB-2 tip
- * scheduler + toolbar/radial/shortcut triggers (ruling 6), B12 finger-draw tip takeover,
- * theme persistence, and the single router-backed B11w Sync settings link (ruling 14).
+ * scheduler + toolbar/radial/shortcut triggers (ruling 6), the shortcut overlay as learning the
+ * shortcuts tip (T11c), B12 finger-draw tip takeover, theme persistence, and the single
+ * router-backed B11w Sync settings link (ruling 14).
  */
 export function installOnboarding(
   services: AppServices,
@@ -94,6 +99,14 @@ export function installOnboarding(
     }
   };
   win.addEventListener('keydown', onKeyDown, { capture: true, passive: true });
+
+  // T11c: opening `Gestures & shortcuts` by any route (⌘/, the editor's More menu, the Library's shortcut-sheet
+  // button) counts as having learned the shortcuts tip. This chunk loads lazily, so the overlay may already be open.
+  const onShortcutOverlay = (): void => {
+    if (getShortcutOverlayState().open) tips.recordShortcutOverlayOpened();
+  };
+  onShortcutOverlay();
+  const unsubShortcutOverlay = subscribeShortcutOverlay(onShortcutOverlay);
 
   const unsubExtension = services.extensions.register('b13.onboarding', (ctx) => {
     registerOnboardingEngineContext(ctx);
@@ -172,6 +185,7 @@ export function installOnboarding(
 
   return () => {
     unsubSession();
+    unsubShortcutOverlay();
     win.removeEventListener('keydown', onKeyDown, { capture: true });
     win.removeEventListener('click', onClickCapture, { capture: true });
     unsubSyncLink();

@@ -856,9 +856,44 @@ test.describe('B3e — Elements (stickers)', () => {
     await expect(sheet.getByRole('button', { name: 'Renamed Card', exact: true })).toBeVisible();
   });
 
-  test('[INK-10] T10b: 340 pt edge band (RC3-3), 320 pt rename scroll+toast (RC4-1), resize close (RC4-2), Escape/Enter focus (RC4-3), outside tap (RC4-4)', async ({
+  test('[INK-10] T10b RC3-3: 340 pt Elements popover keeps 20 pt right edge band at 507 pt', async ({
     page,
   }, testInfo) => {
+    await openNotebook(page, 1);
+    const canvas = page.locator('.viewport canvas.tile.ink').first();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    await drawPenStroke(page, canvas, [
+      { x: box.width * 0.25, y: box.height * 0.25 },
+      { x: box.width * 0.4, y: box.height * 0.35 },
+    ]);
+    await expect.poll(() => strokeCount(page)).toBe(1);
+    await invokeAction(page, 'edit.selectAll');
+    await invokeAction(page, 'selection.saveAsElement');
+    await expect.poll(() => getElementsCount(page)).toBe(1);
+
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await setColorScheme(page, 'light');
+    await openElementsFromToolbar(page);
+    await page.setViewportSize({ width: 320, height: 800 });
+    const dialog = page.getByRole('dialog', { name: 'Elements' });
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await page.setViewportSize({ width: 507, height: 820 });
+    await expect(dialog).toHaveAttribute('aria-modal', 'false');
+    await expect
+      .poll(async () => {
+        const rect = await dialog.boundingBox();
+        return rect !== null && rect.x >= 19 && rect.x + rect.width <= 507 - 19;
+      })
+      .toBe(true);
+    await shot(page, testInfo, 't11a-507-edge-band-light');
+  });
+
+  test('[INK-10] T11a Issue 1 & RC4-4: outside tap closes only card menu (no stamp) at 320, 506, and 1024 pt', async ({
+    page,
+  }) => {
     await openNotebook(page, 1);
     const canvas = page.locator('.viewport canvas.tile.ink').first();
     const box = await canvas.boundingBox();
@@ -875,100 +910,226 @@ test.describe('B3e — Elements (stickers)', () => {
     await invokeAction(page, 'selection.saveAsElement');
     await expect.poll(() => getElementsCount(page)).toBe(2);
 
-    // 1. RC3-3: narrow 1180 -> 320 -> 507 with popover open -> right edge keeps 20 pt edge band
-    await page.setViewportSize({ width: 1180, height: 820 });
-    await setColorScheme(page, 'light');
-    await openElementsFromToolbar(page);
-    await page.setViewportSize({ width: 320, height: 800 });
-    const dialog = page.getByRole('dialog', { name: 'Elements' });
-    await expect(dialog).toHaveAttribute('aria-modal', 'true');
-    await page.setViewportSize({ width: 507, height: 820 });
-    await expect(dialog).toHaveAttribute('aria-modal', 'false');
-    await expect
-      .poll(async () => {
-        const rect = await dialog.boundingBox();
-        return rect !== null && rect.x >= 19 && rect.x + rect.width <= 507 - 19;
-      })
-      .toBe(true);
-    await shot(page, testInfo, 't10b-507-edge-band-light');
+    // Reload once so prior save toasts do not sit over Card 2 at 320 pt.
+    await page.reload();
+    await expect(page.locator('.viewport canvas.tile.ink').first()).toBeVisible();
+    await expect.poll(() => strokeCount(page)).toBe(1);
 
-    // 2. RC4-4: tap outside the card menu inside the popover closes only the menu & focuses "…"
+    const widths = [
+      { w: 320, h: 800, isSheet: true },
+      { w: 506, h: 900, isSheet: true },
+      { w: 1024, h: 768, isSheet: false },
+    ] as const;
+
+    for (const vp of widths) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await setColorScheme(page, 'light');
+      await openElementsFromToolbar(page);
+      const dialog = page.getByRole('dialog', { name: 'Elements' });
+      await expect(dialog).toHaveAttribute('aria-modal', vp.isSheet ? 'true' : 'false');
+
+      const optBtn1 = dialog.getByRole('button', { name: 'Options for Element 1', exact: true });
+      await optBtn1.click();
+      const menu1 = page.getByRole('menu', { name: 'Options for Element 1', exact: true });
+      await expect(menu1).toBeVisible();
+
+      // Issue 1: tapping another card closes ONLY the menu (does not stamp Element 2 or close dialog)
+      const card2 = dialog.getByRole('button', { name: 'Element 2', exact: true });
+      const card2Box = await card2.boundingBox();
+      expect(card2Box).not.toBeNull();
+      if (card2Box) {
+        await page.mouse.click(card2Box.x + card2Box.width / 2, card2Box.y + card2Box.height / 2);
+      }
+      await expect(menu1).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+      await expect.poll(() => strokeCount(page)).toBe(1);
+      await expect(optBtn1).toBeFocused();
+
+      // At 1024 pt, also verify tapping the heading outside the menu closes only the menu
+      if (vp.w === 1024) {
+        await optBtn1.click();
+        await expect(menu1).toBeVisible();
+        await dialog.getByRole('heading', { name: 'Elements' }).click();
+        await expect(menu1).toHaveCount(0);
+        await expect(dialog).toBeVisible();
+        await expect(optBtn1).toBeFocused();
+      }
+
+      await dialog.getByRole('button', { name: /^Close( Elements)?$/ }).click();
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+
+  test('[INK-10] T10b RC4-2: resize and Popover/Sheet switch close an open card menu', async ({
+    page,
+  }) => {
+    await openNotebook(page, 1);
+    const canvas = page.locator('.viewport canvas.tile.ink').first();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    await drawPenStroke(page, canvas, [
+      { x: box.width * 0.25, y: box.height * 0.25 },
+      { x: box.width * 0.4, y: box.height * 0.35 },
+    ]);
+    await expect.poll(() => strokeCount(page)).toBe(1);
+    await invokeAction(page, 'edit.selectAll');
+    await invokeAction(page, 'selection.saveAsElement');
+    await expect.poll(() => getElementsCount(page)).toBe(1);
+
     await page.setViewportSize({ width: 1024, height: 768 });
+    await openElementsFromToolbar(page);
+    const dialog = page.getByRole('dialog', { name: 'Elements' });
     const optBtn1 = dialog.getByRole('button', { name: 'Options for Element 1', exact: true });
-    await optBtn1.click();
     const menu1 = page.getByRole('menu', { name: 'Options for Element 1', exact: true });
-    await expect(menu1).toBeVisible();
-    await dialog.getByRole('heading', { name: 'Elements' }).click();
-    await expect(menu1).toHaveCount(0);
-    await expect(dialog).toBeVisible();
-    await expect(optBtn1).toBeFocused();
 
-    // 3. RC4-2: resize / Popover -> Sheet switch closes an open card menu
     await optBtn1.click();
     await expect(menu1).toBeVisible();
     await page.setViewportSize({ width: 768, height: 1024 });
     await expect(menu1).toHaveCount(0);
+
     await optBtn1.click();
     await expect(menu1).toBeVisible();
     await page.setViewportSize({ width: 320, height: 800 });
     await expect(dialog).toHaveAttribute('aria-modal', 'true');
     await expect(menu1).toHaveCount(0);
+  });
 
-    // 4. RC4-1 & RC4-3 at 320 pt Sheet: rename field scrolls inside Sheet body, pending save toast
-    //    is dismissed, elementFromPoint hits its centre, Escape cancels only rename + focuses "…",
-    //    Enter commits + focuses "…".
-    const optBtn2 = dialog.getByRole('button', { name: 'Options for Element 2', exact: true });
-    await optBtn2.click();
-    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
-    const renameInput = page.getByRole('textbox', { name: 'Rename Element' });
-    await expect(renameInput).toBeVisible();
-    await expect(renameInput).toBeFocused();
-    await expect(page.getByTestId('nen-toast-pill')).toHaveCount(0);
+  test('[INK-10] T11a Issue 2, RC4-1 & RC4-3: 320 pt rename scrolls inside scroller, dismisses pending toast, Escape/Enter focus & unmount release', async ({
+    page,
+  }, testInfo) => {
+    await openNotebook(page, 1);
+    const canvas = page.locator('.viewport canvas.tile.ink').first();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
 
-    await expect
-      .poll(async () => {
-        const sheetRect = await dialog.boundingBox();
-        const inputRect = await renameInput.boundingBox();
-        if (!sheetRect || !inputRect) return false;
-        const hitSelf = await renameInput.evaluate(
-          (el, pt) => {
+    await drawPenStroke(page, canvas, [
+      { x: box.width * 0.25, y: box.height * 0.25 },
+      { x: box.width * 0.4, y: box.height * 0.35 },
+    ]);
+    await expect.poll(() => strokeCount(page)).toBe(1);
+    await invokeAction(page, 'edit.selectAll');
+    await invokeAction(page, 'selection.saveAsElement');
+    await invokeAction(page, 'selection.saveAsElement');
+    await invokeAction(page, 'selection.saveAsElement');
+    await expect.poll(() => getElementsCount(page)).toBe(3);
+
+    // Open Elements fresh at 320x800 (RN5 flow that reproduces the WebKit cut-off without scrollIntoView)
+    await page.setViewportSize({ width: 320, height: 800 });
+    await setColorScheme(page, 'light');
+    await openElementsFromToolbar(page);
+    const dialog = page.getByRole('dialog', { name: 'Elements' });
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+
+    const assertFieldInsideScrollerAndHittable = async (
+      input: ReturnType<Page['getByRole']>,
+    ): Promise<void> => {
+      await expect
+        .poll(async () => {
+          return input.evaluate((el) => {
+            interface RectLike {
+              readonly left: number;
+              readonly right: number;
+              readonly top: number;
+              readonly bottom: number;
+              readonly width: number;
+              readonly height: number;
+            }
+            interface ElLike {
+              readonly parentElement: ElLike | null;
+              getBoundingClientRect(): RectLike;
+              closest(sel: string): ElLike | null;
+            }
             const g = globalThis as unknown as {
               readonly document: { elementFromPoint(x: number, y: number): unknown };
+              getComputedStyle(target: ElLike): { readonly overflowY: string };
             };
-            return g.document.elementFromPoint(pt.x, pt.y) === el;
-          },
-          { x: inputRect.x + inputRect.width / 2, y: inputRect.y + inputRect.height / 2 },
-        );
-        return (
-          hitSelf &&
-          inputRect.y >= sheetRect.y - 1 &&
-          inputRect.y + inputRect.height <= sheetRect.y + sheetRect.height + 1
-        );
-      })
-      .toBe(true);
-    await shot(page, testInfo, 't10b-rename-320-light');
+            const node = el as unknown as ElLike;
+            const r = node.getBoundingClientRect();
+            const dlg = node.closest('[role="dialog"]');
+            if (!dlg || r.width === 0 || r.height === 0) return false;
+            const d = dlg.getBoundingClientRect();
+            let sc: ElLike | null = node.parentElement;
+            while (sc && !/(auto|scroll)/.test(g.getComputedStyle(sc).overflowY)) {
+              sc = sc.parentElement;
+            }
+            if (!sc) return false;
+            const s = sc.getBoundingClientRect();
+            const insideDialog = r.top >= d.top - 0.5 && r.bottom <= d.bottom + 0.5;
+            const insideScroller = r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5;
+            const hitCenter =
+              g.document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+            const hitBottomLeft = g.document.elementFromPoint(r.left + 4, r.bottom - 2) === el;
+            const hitBottomRight = g.document.elementFromPoint(r.right - 4, r.bottom - 2) === el;
+            return insideDialog && insideScroller && hitCenter && hitBottomLeft && hitBottomRight;
+          });
+        })
+        .toBe(true);
+    };
 
-    // Escape cancels rename only (Sheet stays open, name unchanged, focus on "…")
+    const renameInput = page.getByRole('textbox', { name: 'Rename Element' });
+
+    // 1. Rename first card (Element 1) -> inside scroller + hittable at centre & bottom corners; Escape cancels only rename
+    const optBtn1 = dialog.getByRole('button', { name: 'Options for Element 1', exact: true });
+    await optBtn1.scrollIntoViewIfNeeded();
+    await optBtn1.click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
+    await expect(renameInput).toBeVisible();
+    await expect(renameInput).toBeFocused();
+    await assertFieldInsideScrollerAndHittable(renameInput);
+    await shot(page, testInfo, 't11a-rename-320-card1-light');
+
     await renameInput.fill('Temp Draft');
     await renameInput.press('Escape');
     await expect(renameInput).toHaveCount(0);
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Element 2', exact: true })).toBeVisible();
-    await expect(optBtn2).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Element 1', exact: true })).toBeVisible();
+    await expect(optBtn1).toBeFocused();
 
-    // Enter saves new name and returns focus to "…" (not document.body)
-    await optBtn2.click();
+    // 2. Rename last card (Element 3) -> inside scroller + hittable at centre & bottom corners; Enter commits + focuses "…"
+    const optBtn3 = dialog.getByRole('button', { name: 'Options for Element 3', exact: true });
+    await optBtn3.scrollIntoViewIfNeeded();
+    await optBtn3.click();
     await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     await expect(renameInput).toBeVisible();
-    await renameInput.fill('Renamed Two');
+    await expect(renameInput).toBeFocused();
+    await assertFieldInsideScrollerAndHittable(renameInput);
+    await shot(page, testInfo, 't11a-rename-320-card3-light');
+
+    await renameInput.fill('Renamed Three');
     await renameInput.press('Enter');
     await expect(renameInput).toHaveCount(0);
     await expect(dialog).toBeVisible();
-    const renamedOpt = dialog.getByRole('button', {
-      name: 'Options for Renamed Two',
+    const renamedOpt3 = dialog.getByRole('button', {
+      name: 'Options for Renamed Three',
       exact: true,
     });
-    await expect(renamedOpt).toBeVisible();
-    await expect(renamedOpt).toBeFocused();
+    await expect(renamedOpt3).toBeVisible();
+    await expect(renamedOpt3).toBeFocused();
+
+    // 3. Pending save toast check (Issue 6): prove a save toast is visible BEFORE Rename…, then dismissed to 0 once field opens
+    await dialog.getByRole('button', { name: /^Close( Elements)?$/ }).click();
+    await expect(dialog).toHaveCount(0);
+    await invokeAction(page, 'edit.selectAll');
+    await invokeAction(page, 'selection.saveAsElement');
+    await expect.poll(() => getElementsCount(page)).toBe(4);
+    await openElementsFromToolbar(page);
+    await expect(page.getByTestId('nen-toast-pill')).toBeVisible();
+
+    const optBtn4 = dialog.getByRole('button', { name: 'Options for Element 4', exact: true });
+    await optBtn4.scrollIntoViewIfNeeded();
+    await optBtn4.click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
+    await expect(renameInput).toBeVisible();
+    await expect(page.getByTestId('nen-toast-pill')).toHaveCount(0, { timeout: 2_000 });
+
+    // 4. Escape owner released on unmount (Issue 6): close Sheet mid-rename, re-open, Escape closes dialog
+    await dialog.getByRole('button', { name: /^Close( Elements)?$/ }).click();
+    await expect(dialog).toHaveCount(0);
+    await openElementsFromToolbar(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
   });
 });

@@ -25,7 +25,7 @@
   /* The 44 pt controls sit centred in the 52 pt (48 pt compact) pill: no block padding to overflow. */
   padding-block: var(--space-0);
   padding-inline: var(--space-1);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-xl);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);
@@ -70,7 +70,7 @@
   min-height: var(--size-touch-min);
   padding: var(--space-0);
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--icon-primary);
   font: inherit;
@@ -87,6 +87,7 @@
 
 .control:active:not([aria-disabled='true']) {
   transform: scale(0.95);
+  background: var(--bg-pressed);
 }
 
 .control[aria-disabled='true'] {
@@ -170,7 +171,7 @@
   padding-block: var(--space-0);
   /* The swatch scroller brings its own start padding; the end keeps the Stepper inside the pill's curve. */
   padding-inline: var(--space-0) var(--space-2);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-xl);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);

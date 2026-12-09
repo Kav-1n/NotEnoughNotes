@@ -35,12 +35,17 @@ export const HTTP_CSP_DIRECTIVES = [...CSP_DIRECTIVES, "frame-ancestors 'none'"]
 
 export const HTTP_CSP_POLICY: string = HTTP_CSP_DIRECTIVES.join('; ');
 
-/** Security headers every static host must send on all paths (`dist/_headers`, ARCH §13). */
+/**
+ * Security headers every static host must send on all paths (`dist/_headers`, ARCH §13).
+ * S1 (R2): `Cross-Origin-Opener-Policy: same-origin`, because sign-in is a full-page redirect (ADR-0004 §13.1) and no
+ * code opens a popup that must keep its opener (links open with `noopener,noreferrer`).
+ */
 export const HTTP_SECURITY_HEADERS = [
   `Content-Security-Policy: ${HTTP_CSP_POLICY}`,
   'Referrer-Policy: no-referrer',
   'X-Content-Type-Options: nosniff',
   'Permissions-Policy: microphone=(self), camera=(), geolocation=(), payment=(), usb=()',
+  'Cross-Origin-Opener-Policy: same-origin', // S1 (R2)
 ] as const;
 
 /**

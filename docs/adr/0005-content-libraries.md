@@ -125,6 +125,9 @@ Rules:
 
 ### 3. Vector PDF export: `@cantoo/pdf-lib` + fontkit
 > Amended 2026-12-06 (A4 F9): outline simplification, grouped Flate content streams, WOFF2 export fonts.
+> Amended 2026-12-09 (B7f; owner decision 1A, coordinator decision B): ε 0.3 pt with trace keeping; the fineliner
+> and the highlighter export as stroked cubic centrelines inside a 0.5 pt parity bound; the pencil as a solid soft
+> stroke (owner decision 2A).
 
 - Export runs in the `export` worker. The main thread builds a serialisable **export plan**: pages with size and
   background; stroke records in the binary v1 codec (ADR-0003); image blob references, transforms and crops; text
@@ -141,9 +144,15 @@ Rules:
   3. highlighters: one transparency group per page with the token blend mode and alpha (`/BM /Multiply`, α 0.48 on
      light pages; `/Screen`, α 0.42 on dark pages), strokes drawn opaque inside the group so overlaps do not darken.
      If a target viewer mis-renders groups, B7 falls back to per-stroke alpha;
-  4. pen ink: filled outline polygons, simplified with ε = 0.15 pt and coordinates rounded to 0.1 pt. Strokes are
-     grouped into Flate-compressed content streams that share `ExtGState` dictionaries; `page.drawSvgPath` is never
-     called per stroke. Size budget: PRD `PDF-2`;
+  4. pen ink: the engine's outline as a nonzero fill, simplified with ε = 0.3 pt, keeping the points the canonical
+     path needs to pass within ε of the engine's path, coordinates rounded to 0.1 pt. The constant-width pens (the
+     fineliner; the highlighter across its chisel, inside its group) are stroked centrelines instead: cubic Béziers
+     fitted within ε of the centre the engine draws, turns sharper than 60° kept as corners, round joins, round caps
+     (fineliner) or flat caps (highlighter), each used only where the stroked centreline lies within 0.5 pt of the
+     engine's outline (checked at export; otherwise the stroke keeps its filled outline). The pencil exports its
+     body outline as a solid soft stroke without grain holes (owner decision 2A), outside the size budget (B7 R9).
+     Strokes are grouped into Flate-compressed content streams that share `ExtGState` dictionaries;
+     `page.drawSvgPath` is never called per stroke. Size budget: PRD `PDF-2` (`PDF_SIZE_BUDGET`);
   5. typed text: real, selectable and searchable text.
 - **Fonts:** subsets of the static WOFF2 files from `@fontsource/inter`, `@fontsource/newsreader`,
   `@fontsource/jetbrains-mono` and `@fontsource/patrick-hand` (latin and latin-ext subsets; 400 and 700, normal and
@@ -442,6 +451,10 @@ Rules:
 - 2026-12-09 · owner (decision 3A) and coordinator (B10 review) · §6 · TrOCR stays; the IAM licence question is
   decided before any public release using Q1's PP-OCRv5 comparison. The opt-in download is ≈ 83 MB
   (82,984,037 B), not ≈ 76 MB.
+- 2026-12-09 · owner (decisions 1A, 2A) and coordinator (B7f decision B, B7f review) · §3 · outlines simplified
+  with ε 0.3 pt and trace keeping; the fineliner and the highlighter as stroked cubic centrelines fitted to the
+  engine's centre inside a 0.5 pt parity bound, falling back to the filled outline; the pencil as a solid soft
+  stroke; budget in PRD `PDF-2`.
 
 ## Verification
 - **PDF round trip (E2E):** import fixture PDFs (text, a link, a rotated page, a password-protected file, 100 pages),

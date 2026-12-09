@@ -21,10 +21,25 @@ import '@/ui/strings/registerEditor';
 import { createEngineDeviceSettings } from '../editor/deviceSettingsAdapter';
 import { engineStrings } from '../editor/engineStrings';
 import { createLaserTool, LASER_ID } from '../editor/present';
+import {
+  closeShortcutOverlay,
+  openShortcutOverlay,
+  resetShortcutOverlay,
+  toggleShortcutOverlay,
+} from '../keyboard/shortcutOverlayState';
 import { getActiveToast, resetToasts } from '../status';
 import { syncSettingsLink } from '../sync/extensions';
 import { getOnboardingEngineContext } from './engineBridge';
 import { installOnboarding, isEditableKeyTarget } from './install';
+import { TIP_QUIET_MS } from './tips';
+
+/**
+ * Fakes only the timers a tip's quiet-window wait (T11c) uses, so `performance.now()` (the 250 ms tool-pick
+ * window) and the engine keep real time.
+ */
+function fakeTipTimers(): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+}
 
 async function mountRealEngine(handle: Awaited<ReturnType<typeof createTestServices>>) {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
@@ -72,10 +87,12 @@ async function mountRealEngine(handle: Awaited<ReturnType<typeof createTestServi
 
 describe('[ONB-2] installOnboarding tip wiring (Ruling 6), Sync link (Ruling 14), and editable target filter (Ruling 17)', () => {
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
     vi.restoreAllMocks();
     document.body.replaceChildren();
     resetToasts();
+    resetShortcutOverlay();
   });
 
   it('Ruling 6: three toolbar Undo taps show tipUndo once; listeners clean up on dispose', async () => {
@@ -86,16 +103,22 @@ describe('[ONB-2] installOnboarding tip wiring (Ruling 6), Sync link (Ruling 14)
     const undoBtn = document.createElement('button');
     undoBtn.setAttribute('data-item-id', 'undo');
     document.body.appendChild(undoBtn);
+    fakeTipTimers();
 
     try {
       undoBtn.click();
       undoBtn.click();
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS);
       expect(getActiveToast()).toBeNull();
 
+      // T11c: the tip waits for the quiet window before it shows.
       undoBtn.click();
+      expect(getActiveToast()).toBeNull();
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS);
       expect(getActiveToast()?.message).toBe(t('onboarding.tipUndo'));
       expect(handle.services.device.get('tips.shown')).toContain('tipUndo');
     } finally {
+      vi.useRealTimers();
       dispose();
       await handle.dispose();
     }
@@ -114,15 +137,18 @@ describe('[ONB-2] installOnboarding tip wiring (Ruling 6), Sync link (Ruling 14)
     document.body.append(penBtn, hlBtn);
 
     const ctx = { screen: 'editor' as const, source: 'toolbar' as const };
+    fakeTipTimers();
     try {
       // Transient laser tool never counts
       hlBtn.click();
       getOnboardingEngineContext(engine1)?.tools.select(LASER_ID);
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS);
       expect(getActiveToast()).toBeNull();
 
       // Programmatic auto-return (no toolbar click) never counts
       await handle1.services.actions.invoke('tool.select:eraser', ctx);
       await handle1.services.actions.invoke('tool.select:ballpoint', ctx);
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS);
       expect(getActiveToast()).toBeNull();
 
       // Real user A-B-A-B toolbar picks
@@ -135,8 +161,10 @@ describe('[ONB-2] installOnboarding tip wiring (Ruling 6), Sync link (Ruling 14)
       penBtn.click();
       await handle1.services.actions.invoke('tool.select:ballpoint', ctx);
 
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS);
       expect(getActiveToast()?.message).toBe(t('onboarding.tipPreviousTool'));
     } finally {
+      vi.useRealTimers();
       await engine1.destroy();
       dispose1();
       await handle1.dispose();
@@ -153,6 +181,7 @@ describe('[ONB-2] installOnboarding tip wiring (Ruling 6), Sync link (Ruling 14)
     const toolBtn = document.createElement('button');
     toolBtn.setAttribute('data-item-id', 'tool');
     document.body.appendChild(toolBtn);
+    fakeTipTimers();
 
     try {
       toolBtn.click();
@@ -162,8 +191,11 @@ describe('[ONB-2] installOnboarding tip wiring (Ruling 6), Sync link (Ruling 14)
       toolBtn.click();
       await handle2.services.actions.invoke('tool.select:fineliner', ctx);
 
+      expect(getActiveToast()).toBeNull();
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS);
       expect(getActiveToast()?.message).toBe(t('onboarding.tipRadial'));
     } finally {
+      vi.useRealTimers();
       await engine2.destroy();
       dispose2();
       await handle2.dispose();
@@ -174,6 +206,7 @@ describe('[ONB-2] installOnboarding tip wiring (Ruling 6), Sync link (Ruling 14)
     const handle = await createTestServices();
     const navigate = vi.fn();
     const dispose = installOnboarding(handle.services, { navigate }, window);
+    fakeTipTimers();
 
     try {
       // Ruling 14: syncSettingsLink works before SettingsScreen ever mounts
@@ -187,9 +220,68 @@ describe('[ONB-2] installOnboarding tip wiring (Ruling 6), Sync link (Ruling 14)
       document.body.appendChild(input);
       expect(isEditableKeyTarget(input)).toBe(true);
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS);
+      expect(getActiveToast()).toBeNull();
+      expect(handle.services.device.get('tips.shown')).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      dispose();
+      await handle.dispose();
+    }
+  });
+
+  it('T11c: opening Gestures & shortcuts drops the queued shortcuts tip with no toast, and the session tip stays free', async () => {
+    const handle = await createTestServices();
+    const dispose = installOnboarding(handle.services, { navigate: vi.fn() }, window);
+
+    const undoBtn = document.createElement('button');
+    undoBtn.setAttribute('data-item-id', 'undo');
+    document.body.appendChild(undoBtn);
+    fakeTipTimers();
+
+    try {
+      // The first hardware keypress queues the shortcuts tip; the overlay opens inside the quiet window (⌘/).
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+      toggleShortcutOverlay();
+      expect(handle.services.device.get('tips.shown')).toEqual(['tipShortcuts']);
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS * 2);
+      expect(getActiveToast()).toBeNull();
+
+      closeShortcutOverlay();
+      undoBtn.click();
+      undoBtn.click();
+      undoBtn.click();
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS);
+      expect(getActiveToast()?.message).toBe(t('onboarding.tipUndo'));
+      expect(handle.services.device.get('tips.shown')).toEqual(['tipShortcuts', 'tipUndo']);
+    } finally {
+      vi.useRealTimers();
+      dispose();
+      await handle.dispose();
+    }
+  });
+
+  it('T11c: an overlay already open when onboarding installs counts, and nothing is recorded after dispose', async () => {
+    const handle = await createTestServices();
+    openShortcutOverlay('touch');
+    let dispose: (() => void) | null = installOnboarding(
+      handle.services,
+      { navigate: vi.fn() },
+      window,
+    );
+
+    try {
+      expect(handle.services.device.get('tips.shown')).toEqual(['tipShortcuts']);
+
+      closeShortcutOverlay();
+      dispose();
+      dispose = null;
+      await handle.services.device.set('tips.shown', []);
+      openShortcutOverlay();
+      expect(handle.services.device.get('tips.shown')).toEqual([]);
       expect(getActiveToast()).toBeNull();
     } finally {
-      dispose();
+      dispose?.();
       await handle.dispose();
     }
   });

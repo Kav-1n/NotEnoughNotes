@@ -306,7 +306,7 @@ export const DEFAULT_MODULE_BOUNDARIES = [
     files: ['src/test/**/*.ts', 'src/test/**/*.tsx'],
     testFiles: ['src/test/**/*.test.ts'],
     allowedSrc: [...ALL_NON_APP_SRC, 'test'],
-    allowedPackages: ['@test', 'yjs', 'fractional-indexing', 'idb', 'rbush'],
+    allowedPackages: ['@test', 'yjs', 'fractional-indexing', 'idb', 'rbush', '@cantoo/pdf-lib'],
     react: 'react-only',
   },
   {

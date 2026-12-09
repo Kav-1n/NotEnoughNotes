@@ -258,12 +258,27 @@
 > constant-width pens as stroked centrelines and simplifies outlines more coarsely, measures, and then replaces the
 > stroke budget above with the measured sizes; until then B7 reports its measured sizes against it.
 
+> Amended 2026-12-09 (B7f, owner decision 1A): the `PDF-2` stroke budget is now B7f's measured one: ≤ 520 KB per
+> 1,000 variable-width strokes (ballpoint, fountain pen) and ≤ 360 KB per 1,000 uniform-width strokes (fineliner,
+> highlighter), on top of ≤ 2× the source PDF; pencil strokes stay outside it (B7 R9). Before B7f the export
+> measured 874.28 KB and 707.05 KB per 1,000 strokes against the old 180 KB and 60 KB (Q1).
+
+> Amended 2026-12-09 (B7f follow-up 2): the `PDF-2` stroke budget is measured per mix on a named reference corpus,
+> as (file bytes − the bytes of the same pages without strokes) ÷ strokes, over 1,000 strokes on 4 blank pages per
+> mix. The variable-width mix is ballpoint 70 % and fountain pen 30 % (≤ 520 KB per 1,000 strokes); the
+> uniform-width mix is fineliner 70 % and highlighter 30 % (≤ 360 KB per 1,000 strokes). The budget applies to each
+> mix, not to each pen. The reference corpus is `generateStrokeData` (seed 0x5101, 4 pages × 250 strokes per mix, as
+> in `src/test/bench/pdf.bench.ts`) until a recorded corpus replaces it: Apple Pencil on iPad at 240 Hz, at least
+> 1,000 strokes per pen of print and cursive, committed under 1 MB, with its statistics (samples per stroke, ink
+> length, turn per sample) documented. B7f's per-pen rows stay as regression guards. On this corpus train 11
+> measures 674.4 KB and 452.1 KB per 1,000 strokes; B7g refits filled outlines to bring both mixes within budget.
+
 - **`PDF-1` — PDF Import & Lossless Annotation** (`P0` · `B7`): *As a user, I can import PDFs quickly as notebooks or inserted pages and annotate them with every tool.*
   - Playwright: Import as "New Notebook" or "Insert at page N"; Page 1 of a 100-page PDF renders ≤ 2.0 s while remaining thumbnails/text index in background.
   - Playwright: Every pen, highlighter, eraser, lasso, shape, text box, and image works over PDFs; PDF text stays sharp at 400% zoom and uninverted in Dark Mode (`PAGE-3`).
   - Playwright + iPad Check (Q1/H1): Password-protected PDFs ask for the password on import, keep it in memory only (never stored or synced) and ask again in a new session or on another device; corrupt PDFs fail cleanly; 500-page scroll stays ≤ 250 MB tiles with 0 Jetsam kills.
 - **`PDF-2` — Compact Vector PDF Export & Share** (`P0` · `B7`): *As a user, I can export a notebook or page range as a compact searchable vector PDF via Share Sheet.*
-  - Playwright + Vitest: Export whole notebook or page range; parsed PDF confirms **vector** ink paths, highlights in each page's blend mode (`INK-3`), searchable text (typed text is real, selectable text in embedded subsets of the note fonts; glyphs no font covers are rasterised at 300 dpi), pages of password-protected PDFs rasterised at 300 dpi unless the PDF library can decrypt them (`B7` checks), and size ≤ 2× source PDF + ≤ 180 KB per 1,000 variable-width strokes (≤ 60 KB per 1,000 uniform-width strokes; images, font subsets and rasterised pages excluded; outline method in ADR-0005 §3).
+  - Playwright + Vitest: Export whole notebook or page range; parsed PDF confirms **vector** ink paths, highlights in each page's blend mode (`INK-3`), searchable text (typed text is real, selectable text in embedded subsets of the note fonts; glyphs no font covers are rasterised at 300 dpi), pages of password-protected PDFs rasterised at 300 dpi unless the PDF library can decrypt them (`B7` checks), and size ≤ 2× source PDF + ≤ 520 KB per 1,000 variable-width strokes (≤ 360 KB per 1,000 uniform-width strokes; images, font subsets, rasterised pages and pencil strokes excluded; outline method in ADR-0005 §3; the constant is `PDF_SIZE_BUDGET`).
   - Playwright: Export defaults to WYSIWYG; a "Print-friendly" option exports white paper, light-paper ink colours and light template lines ((`P1`) "Include paper lines" toggle); when export finishes, the sheet offers **Share** (`navigator.share` with the file, where supported) and **Save** (download) as a second step, because sharing needs a fresh tap.
   - iPad Check (H1): Exported PDF renders razor-sharp vector ink in Apple Files/Preview at 800% zoom.
 - **`PDF-3` — Interactive PDF Links & Outline** (`P1` · `B7`): *As a textbook/planner user, I can tap PDF links and navigate via the PDF TOC outline.*
@@ -619,3 +634,9 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
   simplification, measures, and replaces the stroke budget with the measured sizes.
 - 2026-12-09 · coordinator (B10 review) · §1, §4, §5.4 (`SEL-3`), §5.10 (`SRCH-2`), §5.16 (`SET-2`) · The opt-in
   download is ≈ 83 MB (82,984,037 B: ≈ 68 MB model files, ≈ 15 MB ONNX Runtime), not ≈ 76 MB.
+- 2026-12-09 · owner (decision 1A) and coordinator (B7f review) · §5.8 (`PDF-2`) · The stroke budget is B7f's
+  measured one: ≤ 520 KB per 1,000 variable-width strokes and ≤ 360 KB per 1,000 uniform-width strokes, ≤ 2× the
+  source unchanged, pencil outside (was 180 KB and 60 KB; the export measured 874.28 KB and 707.05 KB before B7f).
+- 2026-12-09 · coordinator (B7f follow-up 2) · §5.8 (`PDF-2`) · The stroke budget is measured per mix on a named
+  reference corpus (Q1's `generateStrokeData`, seed 0x5101) until a recorded Apple Pencil corpus replaces it; train
+  11 measures 674.4 KB and 452.1 KB per 1,000 strokes on it, and B7g refits filled outlines to meet the budget.

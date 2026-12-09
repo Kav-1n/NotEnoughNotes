@@ -8,8 +8,14 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Engine } from '@/engine';
 import { engineRuntime } from '@/engine/core/engine';
-import { createDiagnostics, type PenTelemetry } from '@/engine/diagnostics/diagnostics';
+import {
+  createDiagnostics,
+  type DiagnosticsSnapshot,
+  type PenTelemetry,
+} from '@/engine/diagnostics/diagnostics';
 import { CHIP_KINDS } from '@/engine/gestures/events';
+import { resolveInputConfig } from '@/engine/input/config';
+import { parseTrace } from '@/engine/traces/trace';
 import { installFixturePen } from '@/test/fixturePen';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
@@ -23,11 +29,17 @@ import {
   createHudMetrics,
   DiagnosticsHud,
   gestureLabel,
+  hudFigures,
+  type HudFigures,
 } from './DiagnosticsHud';
 import { installHudHooks } from './e2e';
 import { resetTipDispatchers } from './fingerDrawTip';
 import { HudOverlay } from './HudOverlay';
+import { hudEngine } from './hudEngine';
 import { clearHudForced, isHudForced, setHudForcedByHook } from './hudParam';
+import { dropHudLaunch, noteHudLaunch } from './launchFlag';
+import { openPageDocs, PAGE_DOC_WINDOW } from './limits';
+import { exportTrace } from './traceExport';
 
 describe('[INK-9] createHudMetrics', () => {
   it('keeps one snapshot until B1b publishes, and remembers the last stylus sample', () => {
@@ -51,6 +63,8 @@ describe('[INK-9] createHudMetrics', () => {
     const pen: PenTelemetry = {
       pointerType: 'pen',
       pressure: 0.5,
+      tiltX: 0,
+      tiltY: 0,
       altitude: 1,
       azimuth: 2,
       twist: 0,
@@ -97,6 +111,107 @@ describe('[INK-9][GEST-1] gestureLabel', () => {
       'pen',
       'scroll',
     ]);
+  });
+});
+
+/** A snapshot at every Q1 budget and limit exactly (PRD §7.1; Q1 `P-MOVE`, `P-PAN`, `P-MEM`). */
+function snapshotAt(over: Partial<DiagnosticsSnapshot> = {}): DiagnosticsSnapshot {
+  return {
+    enabled: true,
+    rafHz: 120,
+    frameMsP50: 8.3,
+    frameMsP95: 20,
+    frameMsMax: 33.4,
+    over20MsCount: 3,
+    frameCount: 120,
+    cadence: '120Hz',
+    moves: 10,
+    coalescedPerMove: 2,
+    predictedPerMove: 1,
+    moveMsP95: 4,
+    moveMsMax: 6.2,
+    wetMsP95: 1.5,
+    pen: null,
+    tileMB: 250,
+    prediction: { maxSamples: 2, maxMs: 16 },
+    ...over,
+  };
+}
+
+/** Every figure `hudFigures` returns, in the HUD's row order. */
+const FIGURE_NAMES = [
+  'cadence',
+  'frameMs',
+  'over20',
+  'predict',
+  'moveMs',
+  'wetMs',
+  'tileMB',
+  'pageDocs',
+] as const satisfies readonly (keyof HudFigures)[];
+
+function flagged(figures: HudFigures): string[] {
+  return FIGURE_NAMES.filter((name) => figures[name].alert);
+}
+
+describe('[INK-9] hudFigures (Q1 §4)', () => {
+  it('shows the histogram, prediction, memory and page-document figures, flagging none at their budgets', () => {
+    const figures = hudFigures(snapshotAt(), PAGE_DOC_WINDOW);
+    expect(Object.keys(figures)).toEqual([...FIGURE_NAMES]);
+    expect(flagged(figures)).toEqual([]);
+    expect(figures.cadence.text).toBe(t('hud.hzValue', { value: 120 }));
+    expect(figures.frameMs.text).toBe(t('hud.msTriple', { p50: '8.3', p95: '20.0', max: '33.4' }));
+    expect(figures.over20.text).toBe(t('hud.ofLimit', { value: 3, limit: 120 }));
+    expect(figures.predict.text).toBe(t('hud.predictOn', { samples: 2, ms: 16 }));
+    expect(figures.moveMs.text).toBe(t('hud.msPair', { p95: '4.0', max: '6.2' }));
+    expect(figures.wetMs.text).toBe(t('settings.msValue', { value: '1.5' }));
+    expect(figures.tileMB.text).toBe(
+      t('hud.ofLimit', {
+        value: t('hud.mbValue', { value: '250.0' }),
+        limit: t('hud.mbValue', { value: 250 }),
+      }),
+    );
+    expect(figures.pageDocs.text).toBe(t('hud.ofLimit', { value: 13, limit: 13 }));
+  });
+
+  it.each<[string, Partial<DiagnosticsSnapshot>, number, readonly string[]]>([
+    [
+      'the frame-time p95 (with the frames over 20 ms)',
+      { frameMsP95: 20.1 },
+      13,
+      ['frameMs', 'over20'],
+    ],
+    ['the move-time p95', { moveMsP95: 4.01 }, 13, ['moveMs']],
+    ['the wet-draw p95', { wetMsP95: 1.51 }, 13, ['wetMs']],
+    ['the tile memory', { tileMB: 250.1 }, 13, ['tileMB']],
+    ['the open page documents', {}, 14, ['pageDocs']],
+    [
+      'every figure at once',
+      { frameMsP95: 25, moveMsP95: 5, wetMsP95: 2, tileMB: 260 },
+      20,
+      ['frameMs', 'over20', 'moveMs', 'wetMs', 'tileMB', 'pageDocs'],
+    ],
+  ])('flags %s just past its budget', (_, over, pageDocs, expected) => {
+    expect(flagged(hudFigures(snapshotAt(over), pageDocs))).toEqual(expected);
+  });
+
+  it('allows a few slow frames while the p95 holds, and names the cadence and prediction states', () => {
+    // Frames over 20 ms are counted, but the PRD budget is the p95: 6 of 120 slow frames are not flagged.
+    const someSlow = hudFigures(snapshotAt({ over20MsCount: 6, frameMsP95: 19.9 }), 1);
+    expect(someSlow.over20).toEqual({
+      text: t('hud.ofLimit', { value: 6, limit: 120 }),
+      alert: false,
+    });
+    expect(hudFigures(snapshotAt({ cadence: '60Hz' }), 1).cadence.text).toBe(
+      t('hud.hzValue', { value: 60 }),
+    );
+    expect(hudFigures(snapshotAt({ cadence: null }), 1).cadence.text).toBe('–');
+    const predict = (prediction: DiagnosticsSnapshot['prediction']): string =>
+      hudFigures(snapshotAt({ prediction }), 1).predict.text;
+    expect(predict({ maxSamples: 1, maxMs: 16 })).toBe(t('hud.predictOn', { samples: 1, ms: 16 }));
+    expect(predict({ maxSamples: 0, maxMs: 16 })).toBe(t('hud.predictOff'));
+    expect(predict({ maxSamples: 2, maxMs: 0 })).toBe(t('hud.predictOff'));
+    expect(predict(null)).toBe('–');
   });
 });
 
@@ -244,6 +359,9 @@ describe('[INK-9] on a real engine', () => {
     /** Apple Pencil angles (radians), as Safari reports them. */
     readonly altitude?: number;
     readonly azimuth?: number;
+    /** `PointerEvent.tiltX` / `tiltY` (degrees). */
+    readonly tiltX?: number;
+    readonly tiltY?: number;
   }
 
   /** Moves the services clock (the shield's, the recogniser's and here the tracker's time base) to `ms`. */
@@ -268,8 +386,8 @@ describe('[INK-9] on a real engine', () => {
       button: type === 'pointermove' ? -1 : 0,
       buttons: lifted ? 0 : 1,
       pressure: lifted ? 0 : 0.5,
-      tiltX: 0,
-      tiltY: 0,
+      tiltX: c.tiltX ?? 0,
+      tiltY: c.tiltY ?? 0,
       twist: 0,
       width: size,
       height: size,
@@ -296,24 +414,48 @@ describe('[INK-9] on a real engine', () => {
     expect(diagnostics?.enabled).toBe(true);
     expect(Array.from(hud().querySelectorAll('dt'), (dt) => dt.textContent)).toEqual([
       t('hud.frameRate'),
+      t('hud.cadence'),
+      t('hud.frameTime'),
+      t('hud.overBudget'),
       t('hud.moves'),
       t('hud.coalesced'),
       t('hud.predicted'),
+      t('hud.prediction'),
       t('hud.moveTime'),
       t('hud.wetTime'),
       t('hud.tiles'),
+      t('hud.pageDocs'),
       t('hud.pen'),
     ]);
     expect(Array.from(hud().querySelectorAll('dd'), (dd) => dd.dataset.metric)).toEqual([
       'rafHz',
+      'cadence',
+      'frameMs',
+      'over20',
       'moves',
       'coalesced',
       'predicted',
+      'predict',
       'moveMs',
       'wetMs',
       'tileMB',
+      'pageDocs',
       'pen',
     ]);
+    // Before any frame: no cadence yet, nothing over budget, and the router's default prediction caps.
+    const caps = resolveInputConfig({});
+    expect(metric('cadence').textContent).toBe('–');
+    expect(metric('over20').textContent).toBe(t('hud.ofLimit', { value: 0, limit: 0 }));
+    expect(metric('predict').textContent).toBe(
+      t('hud.predictOn', { samples: caps.predictionMaxSamples, ms: caps.predictionMaxMs }),
+    );
+    const runtime = engineRuntime(engine);
+    const open = runtime === undefined ? 0 : openPageDocs(runtime.pages);
+    expect(open).toBeGreaterThan(0);
+    expect(metric('pageDocs').textContent).toBe(
+      t('hud.ofLimit', { value: open, limit: PAGE_DOC_WINDOW }),
+    );
+    expect(hud().querySelectorAll('[data-alert]')).toHaveLength(0);
     expect(metric('moves').textContent).toBe('0');
     expect(metric('pen').textContent).toBe(t('hud.noPen'));
     // No touch details until a contact or a gesture.
@@ -332,7 +474,7 @@ describe('[INK-9] on a real engine', () => {
     expect(errors).not.toHaveBeenCalled();
   });
 
-  it("shows the last stylus sample's pose and contact size", async () => {
+  it("shows the last stylus sample's pose, its real tilt and contact size", async () => {
     const engine = await mountPad();
     render(<DiagnosticsHud engine={engine} hand="right" />);
     const pen: Contact = {
@@ -343,6 +485,9 @@ describe('[INK-9] on a real engine', () => {
       size: 1,
       altitude: Math.PI / 4,
       azimuth: Math.PI / 2,
+      // Not what altitude and azimuth would give: the HUD shows the browser's own tilt values.
+      tiltX: 31.6,
+      tiltY: -12.4,
     };
     act(() => {
       at(1_000);
@@ -355,10 +500,11 @@ describe('[INK-9] on a real engine', () => {
       at(1_400);
     });
     const pose = t('hud.penPose', { pressure: '0.50', altitude: '45', azimuth: '90', twist: '0' });
+    const tilt = t('hud.penTilt', { x: '32', y: '-12' });
     await waitFor(() => {
       handle.frames.step();
       expect(metric('pen').textContent).toBe(
-        `${pose}${t('hud.contactSize', { w: '1.0', h: '1.0' })}`,
+        `${pose}${tilt}${t('hud.contactSize', { w: '1.0', h: '1.0' })}`,
       );
     });
     expect(Number(metric('moves').textContent)).toBeGreaterThan(0);
@@ -418,6 +564,171 @@ describe('[INK-9] on a real engine', () => {
       ['380px', '300px', '14px'],
     ]);
     expect(rings[0]?.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  /** A Pencil stroke on the pad from `ms`: down, 3 moves 16 ms apart, up (5 router events). */
+  function penStroke(ms: number, id = 51): void {
+    const pen: Contact = { id, x: 400, y: 300, type: 'pen', size: 1 };
+    act(() => {
+      at(ms);
+      fire('pointerdown', pen);
+      for (let step = 1; step <= 3; step += 1) {
+        at(ms + step * 16);
+        fire('pointermove', { ...pen, y: 300 + step * 10 });
+      }
+      at(ms + 4 * 16);
+      fire('pointerup', { ...pen, y: 330 });
+    });
+  }
+
+  it('HudOverlay sets the prediction override only while the HUD shows: ?predict=, then the switch, then the default', async () => {
+    const engine = await mountPad();
+    const diagnostics = engineRuntime(engine)?.diagnostics;
+    if (diagnostics === undefined) throw new Error('no diagnostics');
+    const defaults = resolveInputConfig({});
+    const samples = (): number | undefined => diagnostics.snapshot().prediction?.maxSamples;
+
+    // Hidden: the default (2 samples), whatever the switch says.
+    await act(() => handle.services.device.set('diagnostics.prediction', false));
+    renderOverlay(engine);
+    expect(diagnostics.predictionOverride).toBeNull();
+    expect(samples()).toBe(defaults.predictionMaxSamples);
+    expect(defaults.predictionMaxSamples).toBe(2);
+
+    // Shown with the switch off: off, on the router's config and on the HUD's predict line.
+    await act(() => handle.services.device.set('diagnostics.hud', true));
+    expect(diagnostics.predictionOverride).toBe(0);
+    expect(samples()).toBe(0);
+    await waitFor(() => {
+      expect(metric('predict').textContent).toBe(t('hud.predictOff'));
+    });
+
+    // The switch on: the default again.
+    await act(() => handle.services.device.set('diagnostics.prediction', true));
+    expect(diagnostics.predictionOverride).toBeNull();
+    expect(samples()).toBe(2);
+    await waitFor(() => {
+      expect(metric('predict').textContent).toBe(
+        t('hud.predictOn', { samples: 2, ms: defaults.predictionMaxMs }),
+      );
+    });
+
+    // `?predict=` without `?hud=1` is not noted: the HUD shown by the setting keeps the default.
+    cleanup();
+    expect(diagnostics.predictionOverride).toBeNull();
+    noteHudLaunch({ hash: '', search: '?predict=0' });
+    renderOverlay(engine);
+    expect(diagnostics.predictionOverride).toBeNull();
+    expect(samples()).toBe(2);
+
+    // `?hud=1&predict=1` wins over the switch (off here) for the session.
+    cleanup();
+    await act(() => handle.services.device.set('diagnostics.hud', false));
+    await act(() => handle.services.device.set('diagnostics.prediction', false));
+    noteHudLaunch({ hash: '', search: '?hud=1&predict=1' });
+    renderOverlay(engine);
+    expect(screen.getByTestId('diagnostics-hud')).toBeTruthy();
+    expect(diagnostics.predictionOverride).toBe(1);
+    expect(samples()).toBe(1);
+    await waitFor(() => {
+      expect(metric('predict').textContent).toBe(
+        t('hud.predictOn', { samples: 1, ms: defaults.predictionMaxMs }),
+      );
+    });
+
+    // Hiding the HUD drops the session force and `?predict=` with it: the default.
+    act(() => {
+      clearHudForced();
+    });
+    expect(screen.queryByTestId('diagnostics-hud')).toBeNull();
+    expect(diagnostics.predictionOverride).toBeNull();
+    expect(samples()).toBe(2);
+    dropHudLaunch();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('keeps strokes in the trace ring only while the HUD shows, and Export ink trace downloads them', async () => {
+    const engine = await mountPad();
+    const trace = engineRuntime(engine)?.trace;
+    renderOverlay(engine);
+    // Registered for Settings with every editor, shown or not.
+    expect(hudEngine()?.trace).toBe(trace);
+
+    penStroke(1_000);
+    expect(trace?.ringSize).toBe(0);
+
+    await act(() => handle.services.device.set('diagnostics.hud', true));
+    penStroke(2_000);
+    expect(trace?.ringSize).toBe(5);
+    const saveFile = vi.fn((_blob: Blob, _name: string) => Promise.resolve());
+    await exportTrace({ saveFile }, handle.clock.now());
+    const [blob] = saveFile.mock.calls[0] ?? [];
+    if (blob === undefined) throw new Error('nothing saved');
+    const saved = parseTrace(JSON.parse(await blob.text()));
+    expect(saved.events.map((e) => e.kind)).toEqual(['down', 'move', 'move', 'move', 'up']);
+    expect(saved.events[0]).toMatchObject({ pointerType: 'pen', pointerId: 51, t: 0 });
+    expect(saved.events.at(-1)?.t).toBe(64);
+
+    // Hiding the HUD turns diagnostics off and drops the ring (R8).
+    await act(() => handle.services.device.set('diagnostics.hud', false));
+    expect(trace?.ringSize).toBe(0);
+    expect(trace?.recent().events).toEqual([]);
+    cleanup();
+    expect(hudEngine()).toBeNull();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("window.__nen.hud reads the mounted editor's diagnostics and drives its trace ring", async () => {
+    vi.stubGlobal('__nen', {});
+    const uninstall = installHudHooks();
+    const hooks = window.__nen?.hud;
+    // No editor: nothing to read or drive.
+    expect(hooks?.diagnostics()).toBeNull();
+    expect(hooks?.setDiagnostics(true)).toBe(false);
+    expect(hooks?.resetDiagnostics()).toBe(false);
+    expect(hooks?.trace()).toBeNull();
+    expect(hooks?.setTraceRing(false)).toBe(false);
+
+    const engine = await mountPad();
+    const runtime = engineRuntime(engine);
+    if (runtime === undefined) throw new Error('no runtime');
+    renderOverlay(engine);
+    expect(hooks?.diagnostics()).toMatchObject({
+      enabled: false,
+      pageDocs: openPageDocs(runtime.pages),
+      tileBytes: runtime.tileBytes(),
+      ringSize: 0,
+    });
+
+    // Diagnostics on with the HUD hidden (P-MOVE's runs without the panel): counters and the ring record.
+    expect(hooks?.setDiagnostics(true)).toBe(true);
+    expect(screen.queryByTestId('diagnostics-hud')).toBeNull();
+    penStroke(1_000);
+    expect(hooks?.diagnostics()).toMatchObject({ enabled: true, moves: 3, ringSize: 5 });
+    expect(hooks?.trace()?.events.map((e) => e.kind)).toEqual([
+      'down',
+      'move',
+      'move',
+      'move',
+      'up',
+    ]);
+    expect(hooks?.resetDiagnostics()).toBe(true);
+    expect(hooks?.diagnostics()?.moves).toBe(0);
+
+    // The ring off (the A/B's off rounds) drops what it held and records nothing until it is back on.
+    expect(hooks?.setTraceRing(false)).toBe(true);
+    expect(hooks?.diagnostics()?.ringSize).toBe(0);
+    penStroke(2_000);
+    expect(hooks?.diagnostics()).toMatchObject({ moves: 3, ringSize: 0 });
+    expect(hooks?.setTraceRing(true)).toBe(true);
+    penStroke(3_000);
+    expect(hooks?.diagnostics()?.ringSize).toBe(5);
+
+    // Diagnostics off drop the ring with them.
+    expect(hooks?.setDiagnostics(false)).toBe(true);
+    expect(hooks?.diagnostics()).toMatchObject({ enabled: false, ringSize: 0 });
+    uninstall();
     expect(errors).not.toHaveBeenCalled();
   });
 

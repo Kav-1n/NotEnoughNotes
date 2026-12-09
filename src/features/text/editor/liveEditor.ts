@@ -42,10 +42,32 @@ function listOf(editor: Editor): ListKind {
   return null;
 }
 
-/** The colour of the active `textStyle` mark, or `null` when the selection carries none. */
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * A `<base>` start tag in any case. It matches a little more than the HTML tokenizer would (any `\s`, not only its four
+ * whitespace characters), and a tag it catches is never schema content.
+ */
+const BASE_START_TAG = /<base(?=[\s/>])[^>]*>/gi;
+
+/**
+ * Pasted or dropped HTML with every `<base>` start tag turned into an empty `<!>` comment (S1-F5). ProseMirror parses
+ * clipboard HTML in a detached document that shares the window's policy, so a `<base href>` there fires `base-uri
+ * 'none'`: blocked, but reported. One pass suffices, as the comment cannot join the text around it into a new tag
+ * (`<ba<base>se href=…>` becomes `<ba<!>se href=…>`, a start tag named `ba<!`), and it never ends an HTML comment.
+ */
+export function withoutBaseElements(html: string): string {
+  return html.replace(BASE_START_TAG, '<!>');
+}
+
+/**
+ * The colour of the active `textStyle` mark, or `null` when the selection carries none. Only `#RRGGBB` passes, the
+ * same rule the schema renders by: a synced or imported document can carry any string as the mark's colour, and the
+ * format bar paints this value as a CSS `background` (S1-F2).
+ */
 function markColorOf(editor: Editor): string | null {
   const color: unknown = editor.getAttributes('textStyle').color;
-  return typeof color === 'string' && color !== '' ? color : null;
+  return typeof color === 'string' && HEX.test(color) ? color : null;
 }
 
 export function createLiveEditor(o: LiveEditorOptions): LiveEditor {
@@ -63,6 +85,7 @@ export function createLiveEditor(o: LiveEditorOptions): LiveEditor {
     injectCSS: false,
     editorProps: {
       attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': o.label },
+      transformPastedHTML: withoutBaseElements,
       handleScrollToSelection(view) {
         const c = view.coordsAtPos(view.state.selection.head);
         cb.reveal({ x: c.left, y: c.top, w: 1, h: Math.max(1, c.bottom - c.top) });

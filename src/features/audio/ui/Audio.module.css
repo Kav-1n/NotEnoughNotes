@@ -272,7 +272,7 @@
   block-size: var(--size-touch-min);
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--icon-primary);
   cursor: pointer;
@@ -669,7 +669,7 @@
   inset-block-end: 0;
   inline-size: 2px;
   block-size: 6px;
-  background: var(--accent-highlight, var(--accent-brand));
+  background: var(--accent-brand);
   border-radius: 1px;
   transform: translateX(-1px);
   pointer-events: none;

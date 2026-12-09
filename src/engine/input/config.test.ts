@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { INPUT_CONFIG, PALM_CONFIG_NAMES, clampConfig, resolveInputConfig } from './config';
+import {
+  INPUT_CONFIG,
+  PALM_CONFIG_NAMES,
+  clampConfig,
+  resolveInputConfig,
+  resolveRouterConfig,
+} from './config';
 import type { InputConfigName } from './config';
 
 const names = Object.keys(INPUT_CONFIG) as InputConfigName[];
@@ -51,6 +57,7 @@ describe('[GEST-1][INK-6] INPUT_CONFIG', () => {
   it('has the prediction caps of ADR-0002 §6 and no synced gesture entries', () => {
     expect(INPUT_CONFIG.predictionMaxSamples.value).toBe(2);
     expect(INPUT_CONFIG.predictionMaxMs.value).toBe(16);
+    expect(INPUT_CONFIG.predictionMaxMs).toEqual({ value: 16, min: 16, max: 16 });
     expect(names).not.toContain('holdDelayMs');
     expect(names).not.toContain('snapDelayMs');
     expect(names).not.toContain('highlighterLockDeg');
@@ -118,8 +125,41 @@ describe('[GEST-1] resolveInputConfig', () => {
     expect(resolved.penArrivalMs).toBe(750);
   });
 
-  it('lets only the eight palm thresholds of ADR-0006 §2 vary', () => {
+  it('lets only the eight palm thresholds of ADR-0006 §2 and the Q1 prediction horizon vary', () => {
     const ranged = names.filter((name) => INPUT_CONFIG[name].min < INPUT_CONFIG[name].max);
-    expect(ranged).toEqual([...PALM_CONFIG_NAMES]);
+    expect(ranged).toEqual([...PALM_CONFIG_NAMES, 'predictionMaxSamples']);
+  });
+
+  it('[INK-9] lets the diagnostics HUD override the prediction horizon to 0, 1 or 2 samples (Q1, R4a)', () => {
+    expect(INPUT_CONFIG.predictionMaxSamples).toEqual({ value: 2, min: 0, max: 2 });
+    expect(resolveInputConfig({ predictionMaxSamples: 0 }).predictionMaxSamples).toBe(0);
+    expect(resolveInputConfig({ predictionMaxSamples: 1 }).predictionMaxSamples).toBe(1);
+    expect(resolveInputConfig({ predictionMaxSamples: 2 }).predictionMaxSamples).toBe(2);
+    expect(resolveInputConfig({ predictionMaxSamples: 3 }).predictionMaxSamples).toBe(2);
+    expect(resolveInputConfig({ predictionMaxSamples: -1 }).predictionMaxSamples).toBe(0);
+    // The time cap stays unranged: an override cannot stretch the horizon past ADR-0002 §6's 16 ms.
+    expect(resolveInputConfig({ predictionMaxMs: 40 }).predictionMaxMs).toBe(16);
+  });
+});
+
+describe('[INK-9] resolveRouterConfig (Q1, R7)', () => {
+  const palm = { contactSizePt: 44, penLockoutMs: 601, edgeGuardPt: 16.01 };
+
+  it('equals resolveInputConfig(palm) exactly without an override (the HUD hidden)', () => {
+    expect(resolveRouterConfig(palm, null)).toEqual(resolveInputConfig(palm));
+    expect(resolveRouterConfig({}, null)).toEqual(resolveInputConfig({}));
+    expect(resolveRouterConfig(palm, null).predictionMaxSamples).toBe(2);
+    expect(Object.isFrozen(resolveRouterConfig(palm, null))).toBe(true);
+  });
+
+  it('applies the HUD override to predictionMaxSamples only, clamped to 0..2', () => {
+    const off = resolveRouterConfig(palm, 0);
+    expect(off.predictionMaxSamples).toBe(0);
+    expect({ ...off, predictionMaxSamples: 2 }).toEqual(resolveInputConfig(palm));
+    expect(resolveRouterConfig(palm, 1).predictionMaxSamples).toBe(1);
+    expect(resolveRouterConfig(palm, 2).predictionMaxSamples).toBe(2);
+    expect(resolveRouterConfig(palm, 7).predictionMaxSamples).toBe(2);
+    expect(resolveRouterConfig(palm, 0).predictionMaxMs).toBe(16);
+    expect(Object.isFrozen(off)).toBe(true);
   });
 });

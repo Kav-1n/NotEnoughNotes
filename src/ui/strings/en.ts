@@ -361,6 +361,8 @@ export const en = {
   'a11y.documentControls': 'Document controls',
   // src: docs/design/ia.md §5
   'a11y.notebookCanvas': 'Notebook canvas',
+  // src: docs/design/ia.md §8
+  'a11y.notifications': 'Notifications',
   // src: docs/design/components.md §3.5
   'a11y.clearSearch': 'Clear search',
   // src: docs/design/components.md §3.4
@@ -1090,6 +1092,16 @@ export const en = {
   // src: docs/design/screens/10-onboarding.md §4 (full-screen reason; ia.md §8 has only the lead-in)
   'onboarding.installBenefitFullBody': 'No browser bars, so the page gets all of the screen.',
   // endregion B14
+  // region Q1
+  // src: docs/task-specs/Q1.md §4 (Stroke prediction switch under the Diagnostics HUD switch, `diagnostics.prediction`)
+  'settings.diagnosticsPrediction': 'Stroke prediction',
+  // Coordinator ruling 3 of 2026-12-09: the switch applies only while the Diagnostics HUD is on. V1 wording.
+  // src: docs/task-specs/Q1.md §4 and R7 (prediction A/B for the HUD; ADR-0002 §6 caps)
+  'settings.diagnosticsPredictionHint':
+    'Draws a short predicted tail ahead of the Pencil so ink keeps up with fast strokes. This switch applies only while the Diagnostics HUD is on.',
+  // src: docs/task-specs/Q1.md §4 and R8 (local `.nentrace.json` download of the last 60 s)
+  'settings.diagnosticsExportTrace': 'Export ink trace',
+  // endregion Q1
 } as const;
 
 export type StringKey = keyof typeof en;

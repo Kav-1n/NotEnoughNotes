@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import buttonStyles from './Button.module.css';
 import {
   Badge,
   Button,
@@ -63,6 +64,43 @@ describe('src/ui/primitives', () => {
 
     fireEvent.click(toolBtn);
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('[TOOL-1] ToolButton adds the solid-tile class only when selected', () => {
+    render(
+      <>
+        <ToolButton icon="fountain-pen" label="Pen selected" selected />
+        <ToolButton icon="highlighter" label="Highlighter unselected" selected={false} />
+        <ToolButton icon="eraser" label="Eraser unset" />
+        <ToolButton icon="mic" label="Record toggle" selected tile={false} />
+        <IconButton icon="settings" label="Pressed toggle" pressed />
+      </>,
+    );
+
+    const pen = screen.getByRole('button', { name: 'Pen selected' });
+    expect(pen.getAttribute('aria-pressed')).toBe('true');
+    expect(pen.className).toContain(buttonStyles.selected);
+    expect(pen.className).toContain(buttonStyles.toolSelected);
+
+    const hl = screen.getByRole('button', { name: 'Highlighter unselected' });
+    expect(hl.getAttribute('aria-pressed')).toBe('false');
+    expect(hl.className).not.toContain(buttonStyles.selected);
+    expect(hl.className).not.toContain(buttonStyles.toolSelected);
+
+    const eraser = screen.getByRole('button', { name: 'Eraser unset' });
+    expect(eraser.getAttribute('aria-pressed')).toBeNull();
+    expect(eraser.className).not.toContain(buttonStyles.selected);
+    expect(eraser.className).not.toContain(buttonStyles.toolSelected);
+
+    const record = screen.getByRole('button', { name: 'Record toggle' });
+    expect(record.getAttribute('aria-pressed')).toBe('true');
+    expect(record.className).toContain(buttonStyles.selected);
+    expect(record.className).not.toContain(buttonStyles.toolSelected);
+
+    const toggle = screen.getByRole('button', { name: 'Pressed toggle' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(toggle.className).toContain(buttonStyles.selected);
+    expect(toggle.className).not.toContain(buttonStyles.toolSelected);
   });
 
   it('SegmentedControl supports radiogroup semantics and arrow-key navigation', () => {

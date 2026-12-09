@@ -14,6 +14,13 @@
  * B1p adds the pencil (tool 5) and tape (tool 6) rows in the last describe: push + peek per
  * pointermove, the pencil's `outlineStroke` at 100 and 1,000 pt (with vertex counts) and a
  * whole stroke of each. Q1 runs them on an iPad.
+ *
+ * Q1 adds the PRD §10 rows in the last describe ('Q1 rows'), recorded for `npm run bench`
+ * (`../bench/rows.ts`): push + peek per pointermove for every pen (P-MOVE, the builder's share
+ * of the move budget), the B3s 1,000-stroke `bakeTransform` + `encodeStroke` through direct
+ * function references (P-XFORM, outside the module runner's export getters) and the rbush
+ * queries on the 3,000-stroke P-PAN page (`createStrokeIndex`: a tile query, P-PAN; an eraser
+ * move, P-MOVE).
  */
 import { describe, expect, test } from 'vitest';
 import {
@@ -31,6 +38,10 @@ import {
   type StrokeData,
   type ToolCode,
 } from '@/ink';
+import { transformMeasureFixture } from '@/engine/selection/transform';
+import { createStrokeIndex } from '@/engine/spatial/strokeIndex';
+import { generateStrokeData, mulberry32 } from '../bench/fixtures';
+import { load1, measure, recordRow, rowFrom, summarize, vcpus } from '../bench/rows';
 import { HLC, makeStroke, reading, style } from './fixtures';
 import { bodyEnd } from './raster';
 
@@ -362,6 +373,154 @@ describe('pencil and tape (B1p)', () => {
         },
       ).run(RUN);
       expect(result.latency.mean).toBeGreaterThan(0);
+    },
+    BENCH_TIMEOUT_MS,
+  );
+});
+
+describe('Q1 rows', () => {
+  const MOVE_LABELS = ['before D4 (glass chrome)'] as const;
+
+  test(
+    'P-MOVE: push + peek per pointermove, every pen',
+    () => {
+      const tools: readonly [ToolCode, number][] = [
+        [1, 2.5],
+        [2, 2.5],
+        [3, 2.5],
+        [4, 12],
+        [5, 2.5],
+      ];
+      // Three untimed strokes per pen, then 20 timed strokes per pen; every move is one sample.
+      for (let w = 0; w < 3; w++) for (const [tool, width] of tools) strokeMoves(tool, width);
+      const start = load1();
+      const moves: number[] = [];
+      for (let s = 0; s < 20; s++) {
+        for (const [tool, width] of tools) strokeMoves(tool, width, (ms) => moves.push(ms));
+      }
+      const m = summarize(moves, 3, { start, end: load1(), cpus: vcpus() });
+      expect(m.n).toBeGreaterThan(1000);
+      recordRow(
+        rowFrom(m, {
+          id: 'P-MOVE',
+          metric: 'builder-push-peek',
+          name: 'Outline builder push (2 coalesced) + peek (2 predicted) per pointermove; ballpoint, fountain, fineliner, highlighter, pencil (node)',
+          unit: 'ms',
+          target: '<= 4 ms p95 per move (the builder share; the @perf rows time the whole handler)',
+          pass: m.p95 <= 4,
+          labels: MOVE_LABELS,
+          source: 'vitest',
+          reason: 'warm-ups are 3 strokes per pen; samples are single moves',
+        }),
+      );
+    },
+    BENCH_TIMEOUT_MS,
+  );
+
+  test(
+    'P-XFORM: bakeTransform + encodeStroke on 1,000 strokes (direct references)',
+    () => {
+      const { strokes, matrix } = transformMeasureFixture(1000);
+      // Direct references: Vitest's module runner wraps exports in getters, which a hot loop would pay per call.
+      const bake = bakeTransform;
+      const encode = encodeStroke;
+      let bytes = 0;
+      const m = measure(
+        () => {
+          bytes = 0;
+          for (const s of strokes) bytes += encode(bake(s, matrix)).byteLength;
+        },
+        { warmups: 3, n: 15 },
+      );
+      expect(bytes).toBeGreaterThan(0);
+      recordRow(
+        rowFrom(m, {
+          id: 'P-XFORM',
+          metric: 'bake-encode-1000',
+          name: 'bakeTransform + encodeStroke, 1,000 strokes (B3s transformMeasureFixture), direct references (node)',
+          unit: 'ms',
+          target: '< 20 ms',
+          pass: m.p95 < 20,
+          labels: [],
+          source: 'vitest',
+          extra: { strokes: strokes.length, bytes },
+        }),
+      );
+    },
+    BENCH_TIMEOUT_MS,
+  );
+
+  test(
+    'rbush on the 3,000-stroke page: tile query and eraser move',
+    () => {
+      const index = createStrokeIndex();
+      generateStrokeData(3000).forEach((stroke, i) => {
+        index.put(`s${String(i)}`, stroke);
+      });
+      expect(index.size).toBe(3000);
+      const random = mulberry32(0x5101);
+      // A 512 px tile at 2x is 256 pt at 100 %; tiles land anywhere on the 612 x 792 pt page.
+      const tiles = Array.from({ length: 200 }, () => ({
+        x: random() * (612 - 256),
+        y: random() * (792 - 256),
+        w: 256,
+        h: 256,
+      }));
+      let found = 0;
+      const tile = measure(
+        (i) => {
+          const r = tiles[(i + tiles.length) % tiles.length] ?? { x: 0, y: 0, w: 256, h: 256 };
+          found += index.search(r).length;
+        },
+        { warmups: 20, n: 200 },
+      );
+      expect(found).toBeGreaterThan(0);
+      recordRow(
+        rowFrom(tile, {
+          id: 'P-PAN',
+          metric: 'rbush-tile-query-3000',
+          name: 'StrokeIndex.search of one 256 x 256 pt tile on the 3,000-stroke page (node)',
+          unit: 'ms',
+          target: 'recorded only (part of the <= 20 ms frame and the <= 250 ms settle)',
+          labels: ['before D4 (glass chrome)'],
+          source: 'vitest',
+          extra: { meanHits: Math.round(found / (tile.n + tile.warmups)) },
+        }),
+      );
+      // One eraser pointermove: a 4 pt segment at a seeded spot, 6 pt radius (the brute-force row above scans all).
+      // The outline cache is warm, as on a real page whose tiles drew every stroke before the eraser came.
+      let warmed = 0;
+      for (const e of index.all()) if (index.outline(e.id)) warmed++;
+      expect(warmed).toBe(3000);
+      const segments = Array.from({ length: 200 }, () => {
+        const x = 40 + random() * 530;
+        const y = 40 + random() * 710;
+        return [
+          { x, y },
+          { x: x + 4, y: y + 1 },
+        ];
+      });
+      let erased = 0;
+      const eraser = measure(
+        (i) => {
+          const path = segments[(i + segments.length) % segments.length] ?? [];
+          erased += index.strokesTouching(path, 6).length;
+        },
+        { warmups: 20, n: 200 },
+      );
+      recordRow(
+        rowFrom(eraser, {
+          id: 'P-MOVE',
+          metric: 'rbush-eraser-3000',
+          name: 'StrokeIndex.strokesTouching of one eraser move (4 pt, radius 6 pt) on the 3,000-stroke page (node)',
+          unit: 'ms',
+          target: 'recorded only (part of the <= 4 ms move)',
+          labels: MOVE_LABELS,
+          source: 'vitest',
+          reason: 'outline cache warm (the tiles drew the page first)',
+          extra: { meanHits: Math.round((erased / (eraser.n + eraser.warmups)) * 100) / 100 },
+        }),
+      );
     },
     BENCH_TIMEOUT_MS,
   );

@@ -7,7 +7,8 @@ the coordinator moves them to **Resolved**.
 - (B0) Playwright WebKit on Windows aborts offline `page.reload()` before service-worker interception, so the offline
   reload E2E runs on Chromium only; WebKit asserts SW registration + precache. Re-check on a real iPad (B14, H1).
 - (B0) Informational `npm audit` reports 4 moderate dev-only advisories (`glob`/`minimatch` inside
-  `workbox-build@7.4.1`, pinned by ADR-0005 §1). The production gate (`--omit=dev`, high) reports 0. Re-check at S1.
+  `workbox-build@7.4.1`, pinned by ADR-0005 §1). The production gate (`--omit=dev`, high) reports 0. Re-checked at S1
+  (2026-12-09, `d781bd2`): unchanged.
 - (B3) Auto-Fill Closed Shapes is not built yet. Codec v1 bit 7 `filled` (and bit 8 `dotted`) exist since C6a
   (ADR-0003 §3 amendment); C6 builds the rendering and the UI and closes this entry.
 - (B1p) A crafted stroke record below the decode caps can take about 0.75 s to outline (bounded; re-check
@@ -27,8 +28,11 @@ the coordinator moves them to **Resolved**.
   8 pt gap needs a ruling because it moves the bar's flip point (V1 or D4).
 - (B3s) Share as image and Convert to Text in the selection More menu render once B7 (`selection.shareImage`,
   `renderSelection`) and B10 register their actions.
-- (B3s) No 1,000-stroke transform timing on WebKit was recorded (B3s-fix ruling 16); Q1 measures it on the server and on
-  a real iPad.
+- (B3s, Q1) The 1,000-stroke transform misses its budget on the server: bake and encode take 38.04 ms p50 and 59.51 ms
+  p95 (node, Q1's queued run at load 32.8) against a 20 ms budget, and 27.5 to 54.4 ms in dev runs depending on load.
+  The browser worker round trip and WebKit were not measured (B3s-fix ruling 16); the iPad protocol's optional `P-XFORM`
+  check (lasso about 1,000 strokes, drag and drop) measures it on a real iPad (H1). Q1's review ranks it fourth: verify
+  on the iPad and optimise if it is over 20 ms there (Q1 note, deferred item 5).
 - (B3) `EditorScreen.tsx` passes a controlled `moreOpen` to `EditorChrome` and sets `pointer-events: auto` on the
   `<header>` while More is open, so More items are clickable over `<main>` (accepted, B3 ruling 14). U1 follow-up:
   `EditorChrome` handles that layering itself.
@@ -110,10 +114,6 @@ the coordinator moves them to **Resolved**.
   have touch; and the 60vh popover-cap case (`:614`) can pass without testing anything if its selectors stop
   matching. Q3 hardens both: a mouse pass on every project (or a `@desktop` copy), a boolean from each `evaluate`,
   `scrollHeight > clientHeight` after the append, and the below-chip gap check.
-- (U1, D4c) A hovered selected `SegmentedControl` segment shows primary text, not accent:
-  `.segBtn:hover:not(:disabled)` outranks `.segBtnActive` (`Forms.module.css:38`, `:42`). It shows with trackpad or
-  Pencil hover, perhaps as sticky hover after a tap (unverified). Fix: `.segBtn:not(.segBtnActive):hover:not(:disabled)`
-  or `@media (hover: hover)`.
 - (U1, Q2, H1) `OverlayHost` returns focus to `document.activeElement` as it was when the overlay opened, but
   iPadOS Safari does not focus a tapped `<button>`, so focus may land on `<body>` after an outside tap or Escape
   (unverified; Playwright WebKit focuses tapped buttons, so E2E cannot show it). Fix: pass the trigger as an
@@ -126,12 +126,12 @@ the coordinator moves them to **Resolved**.
   drafter, 2026-12-08). `FormatBar.module.css:12` leaves the format bar transparent, `ToolsUi.module.css:239-243`
   voids the radial halo's blur, border and bloom, `SmartViews.module.css:205` leaves `.filterPill` square and `:139`
   leaves `.dateInput` without a border. D4a adds `cssVars.test.ts` with a `KNOWN_UNDEFINED` map, D4b and D4c fix
-  their files, D4d empties the map.
+  their files, D4d empties the map. D4c's part is done (train 11): its 15 names, the format bar's and the radial halo's
+  among them, are replaced (`a523b57`, `5e6940d`), and the map still lists them; the entry stays open until D4d empties
+  the map.
 - (D4b) `src/app/pwa/installHint.module.css:18` puts `var(--glass-inner-highlight)` in a shadow list; the
   reduced-transparency and high-contrast hooks set it to `none` (`src/design/tokens.css:620-655`), which voids the
   whole shadow. D4b drops it.
-- (B3, D4c) `.hexInput` (`ToolsUi.module.css:127`) uses `--border-subtle` as the field boundary, below 3:1
-  (WCAG 1.4.11). D4c moves it to `--border-control`.
 - (B1b-fix) The unload stash does not cover `unsavedAfterClose` (the closed-store path) or deferred remote updates
   (ruling 15 scope).
 - (B1b-fix) Optional: skip a recovered op whose changes are already stored (a state-vector diff against the stored
@@ -283,20 +283,18 @@ the coordinator moves them to **Resolved**.
   playwright test --list` against the log), run those tests one spec file per command, then `npm run ci -- --from 8`.
   Ticket 160 (train 7, which predates `41a339c`) ran under an outer `timeout 4500` that stopped it at 18:23:30 UTC with
   45 tests not run; they passed one spec file per command (CP-17).
-- (U1, Q2) `StatusHost` mounts `ToastPill` outside any landmark: axe reports `region` (moderate) on the toast, so
-  `checkTip` in `e2e/gestures-touch.spec.ts` turns `region` off with a TODO(Q2). Put the toast host in a landmark and
-  remove the exception (B12 open issue 1). B13's one-time tips now raise it in unrelated tests: in train 9's final CI a
-  tip was up at the axe checks of `u2-presets.spec.ts:57` (on `chromium-landscape`) and of the [GEST-4] @layout overlay
-  test (on every layout project), so `ad1a7a1` and `968a877` turn tips off there, as b10-search and the untagged
-  [GEST-4] test already do. T10a (one Notifications landmark) fixes it in train 11.
-- (B7, B11v, U1) Outside the editor, a PDF import pill or a backup pill covers the `StatusHost` toast: both pill
-  stacks use the toast's bottom offset and `--z-toast` and come later in the DOM
-  (`src/features/pdf/ui/PdfHost.module.css:4-9`, `src/features/export/ui/ExportSheet.module.css:286-291`; the toast
-  adds only `--nen-editor-bottom-clearance`, which is 0 in the library). A sighted user misses the toast while a pill
-  shows; VoiceOver still announces it. Four code comments say the pills sit one row above the toast
-  (`PdfHost.module.css:1`, `PdfHostUi.tsx:24-25`, `ExportHostUi.tsx:23`, `ExportSheet.module.css:283`). Fix: stack
-  the pills one row above the toast, or lift the toast while a pill shows, and correct the comments (T10a review
-  issue 4, PF-1).
+- (B7, B11v, U1) A PDF import pill or a backup pill covers the `StatusHost` toast wherever
+  `--nen-editor-bottom-clearance` is 0: in the library, and in the editor while no bottom chrome shows (no audio banner,
+  audio overlay or bottom-docked toolbar; `src/features/audio/ui/bottomClearance.ts:47-57` then removes the property).
+  Both pill stacks use the toast's bottom offset and `--z-toast` and come later in the DOM
+  (`src/features/pdf/ui/PdfHost.module.css:4-9`, `src/features/export/ui/ExportSheet.module.css:286-291`). A sighted
+  user misses the toast while a pill shows (VoiceOver still announces it), and the pill takes the taps meant for the
+  toast's action: while the PDF error pill shows, the finger-draw tip's "Draw" cannot be tapped (`elementFromPoint` at
+  the toast's centre and over Draw returns the pill). Four code comments say the pills sit one row above the toast
+  (`PdfHost.module.css:1`, `PdfHostUi.tsx:24-25`, `ExportHostUi.tsx:23`, `ExportSheet.module.css:283`). Fix: stack the
+  pills one row above the toast, or lift the toast while a pill shows, and correct the comments; add an E2E hit-test
+  (`elementFromPoint` at the toast's centre returns the toast) in the library and in the editor without bottom chrome
+  (T10a review issue 4 and re-check 1, R1-2; PF-1).
 - (U1, Q2) `SegmentedControl` (`.segBtn` in `src/ui/primitives/Forms.module.css`) gives every segment the same width
   with a 44 px `min-width` that replaces the automatic minimum, so at tablet widths "Touch & Pencil" runs into its
   12 px inline padding (B12 fix round). Size segments by their labels.
@@ -336,11 +334,14 @@ the coordinator moves them to **Resolved**.
 - (U2, H1) Real-iPad checks of the preset bar (Pencil hover, long-press, VoiceOver) are open.
 - (U2, Q1) More at 375×744 with three presets: the add row needs a 23 px scroll; 375×812 fits without one (U2 polish
   check, nit 5).
-- (G1, D4c) Dark theme: the Obsidian ink dot (`rgb(25, 24, 32)`) on the active Pen slot and on the focus puck is
-  almost invisible on dark glass; give the dot a light ring there (G1 wiring check, observation 1).
-- (G1, D4c) At 320 pt the Pen options segmented controls are cramped: "Ballpoint" touches the Fountain glyph, and
-  "Curated | Color-blind safe | Custom" run together. The B3 overflow and axe tests still pass (G1 wiring check,
-  observation 2).
+- (G1, D4c) Dark theme: the Obsidian ink dot (`rgb(25, 24, 32)`) on the focus puck is almost invisible on dark glass;
+  give the dot a light ring there. On the active Pen tile it reads better since D4c's solid active tile (`5ffab00`,
+  train 11) (G1 wiring check, observation 1; D4c review).
+- (G1, D4c) At 320 pt the Pen options segmented controls are cramped: "Ballpoint" touches the Fountain glyph (at 1180 pt
+  too, where "Ballpoi" overlaps the Fountain glyph; D4c review), and "Curated | Color-blind safe | Custom" run together.
+  The B3 overflow and axe tests still pass. Since D4c the custom colour popover's hex row wraps at 320 and 1180 pt
+  ("Save custom color" moves to a second row), one more 52 px row in a popover that already scrolls (G1 wiring check,
+  observation 2; D4c review, re-check 1).
 - (G1, B13) The `pencil-only` icon role (Lucide `PointerOff`) has no rendering call site yet. A library-side
   Settings row needs it in `CORE_ICON_MAP`; the catalogue guard test will flag that (G1 wiring check, nit 3).
 - (G1) `scripts/icon-sheet.ts` still reads the now empty `PROPOSED_DIR` (`:13`, `:409`; it falls back to
@@ -418,7 +419,7 @@ the coordinator moves them to **Resolved**.
   overlay order where a sheet opened from the drawer stacks above it (U1).
 - (U1, B11w) The sync popover is 320 pt wide, not the spec's 348 pt (`08-sync-storage.md` §2): `Popover` defaults
   to 320 pt (`src/ui/overlays/Overlays.module.css:116`). Since T10b (`73dfe5b`) a caller can widen it with its own
-  class and the `width` prop, as Elements does at 340 pt (`src/app/editor/elements/ElementsPopover.tsx:589`); the sync
+  class and the `width` prop, as Elements does at 340 pt (`src/app/editor/elements/ElementsPopover.tsx:645`); the sync
   popover (`src/app/sync/ui/SyncOverlays.tsx:33`) does not do this yet.
 - (B11w, H1) SP1b is still open: on a real iPad, once H1's HTTPS origin exists and the owner agrees, check sign-in,
   `prompt=none` renewal in the Home Screen app, the redirect return to a worker-controlled page, and the missing
@@ -654,17 +655,6 @@ the coordinator moves them to **Resolved**.
   B11w's empty-state "Restore from Google Drive" action (`src/app/library/index.tsx`) never shows. Restore still
   works through the sidebar's Turn on sync. Follow-up (UI, Opus or Neon): offer Restore while the Library holds only
   the Welcome notebook. Found by the train 9 pre-flight.
-- (B13, U1) The shortcuts tip fires on the first hardware keypress even when that key is ⌘/
-  (`src/app/onboarding/tips.ts` `recordHardwareKeypress`), so "Tip: Press ⌘/ anytime for keyboard shortcuts" shows
-  over the shortcut overlay it advertises. Follow-up: skip the tip when the keypress opens the overlay. The tip toast's
-  missing landmark is covered by the (U1, Q2) `StatusHost` entry. `e2e/gestures-keyboard.spec.ts` [GEST-4] turns tips
-  off until then. Found by the train 9 pre-flight.
-- (B13, U1) A tip's announcement can replace the announcement of the action that triggered it. The first hardware
-  shortcut on a device (say ⌘Z) queues the one-time shortcuts tip, whose toast announces through the same single
-  polite live region (`src/ui/a11y/liveRegionBus.ts` keeps only the last message). When the tip lands after "Undid
-  stroke", a VoiceOver user may hear only the tip. This made `e2e/gestures-keyboard.spec.ts:208` time out at `:220`
-  in the D4a and D4b gates; that test now turns tips off (`39c21b5`). Follow-up: show a tip only after the live region
-  has been quiet for about a second, or queue announcements with a short minimum dwell. Found by the train 10 triage.
 - (B2, Q3) A page deleted forever on another iPad loses this iPad's unuploaded strokes on it when its notebook is then
   deleted forever too and both deletions arrive in one pull: the notebook-level recovery copy skips validly purged
   pages (`src/storage/purge.ts`, about lines 949 to 956) and the page doc is purged after it, against D8
@@ -682,8 +672,14 @@ the coordinator moves them to **Resolved**.
   waits for B1b's `PagesApi.setInkLabel`. Follow-up: wire it once it exists. Found by the B10 review.
 - (B10, B4) Search results show a page-number paper tile, not a preview of the page (B4 thumbnails are not wired into
   `SearchResults`). Follow-up (UI, Opus or Neon). Found by the B10 review.
-- (B10, Q1) Search and recognition speed on a real iPad is unmeasured: the p95 of a query over 10,000 pages (one-letter
-  prefixes especially) and the time to recognise one line. Q1 measures both. Found by the B10 review.
+- (B10, Q1) Search and recognition miss their budgets on the server, and the iPad is unmeasured. P-SRCH: a query over
+  10,000 pages takes 274.5 ms p95 for one-character prefixes (50 keystrokes) against 150 ms; two or more characters take
+  125.65 ms p95 (357 keystrokes), and the row's p95 is 168.08 ms (node; the browser row is not measured). Q1's review
+  ranks it third, a must-fix before the PWA ships (B10 follow-up 14; for example a minimum prefix length, a debounce or
+  a result cap). P-HWR: TrOCR takes 1,307.1 ms p50 and 1,489.5 ms p95 per line in wasm against 800 ms; PP-OCRv5 is not
+  measured because no model is pinned (R3; pin one in `scripts/models.lock.json` in a task that owns the model fetch).
+  The iPad protocol (`docs/perf/ipad-protocol.md`) times recognition per line in Step 3 and search in its optional
+  `P-SRCH` check (H1). Found by the B10 review; numbers from Q1 (Q1 note, deferred items 4 and 7, open issue 6).
 - (B3e) Elements tests: the CSS token guard reads only `tokens.css`, so a module-local custom property fails it; the
   chip check runs at 1024 pt only and ignores alpha; no E2E covers Escape mid-drag, a drag from the Sheet or the
   backdrop restore (B3e re-check 3, RC3-2).
@@ -698,27 +694,6 @@ the coordinator moves them to **Resolved**.
   re-check 1, N5).
 - (B3e) Untested: Reduced Motion, focus return, editing after a stamp and a real lasso drag; the "Element 1 in full"
   check sees horizontal overflow only (B3e re-check 1, N7).
-- (B3e) The tap that closes the Elements card menu also does what it lands on: with a card menu open, a tap on
-  another card stamps that element and closes the popover or Sheet, and Close, the colour switch and Save selection
-  act the same way (`src/app/editor/elements/ElementsPopover.tsx:302-325`). Older than T10b, which made a tap outside
-  the menu the normal way to close it; the stamp can be undone. Fix: ignore the next `click` once (a one-shot
-  capture-phase listener) when an outside `pointerdown` inside the dialog closes the menu, with an E2E step (T10b
-  review, issue 1).
-- (B3e, tests) The RC4-1 E2E (`e2e/b3e-elements.spec.ts:917-948`) still passes on WebKit without the
-  `scrollIntoView` call it guards (`ElementsPopover.tsx:246-248`). Fix: seed three elements, open Elements at
-  320x800, rename the first and the last card, hit-test the field with `elementFromPoint` against the scroller's box,
-  and check that the test fails on `webkit-landscape` without `scrollIntoView` (T10b review, issue 2).
-- (B3e, D4c) At 320 pt the Elements rename field ends flush with the scroller, so the bottom of its focus ring is cut
-  off. Fix: `scroll-margin-block: 4px` on `.renameInput` in `src/app/editor/elements/ElementsPopover.module.css`,
-  which D4c owns (T10b review, issue 3).
-- (B3e, tests) T10b test gaps: no test sees `trigger.focus()` (`ElementsPopover.tsx:317-319`) and only the E2E guards
-  the outside `pointerdown`'s `preventDefault` (add a unit assertion; drop `trigger.focus()` or say why it stays);
-  the outside tap runs at 1024 pt only, not at 320 and 506; the toast `toHaveCount(0)` check does not show that a
-  toast was up; one test covers five items; nothing covers the Escape owner's release on unmount (T10b review, issues
-  4 and 6).
-- (U1) `Popover`'s measured-width path (`src/ui/overlays/Popover.tsx:178-190` and `:206`) duplicates the `width`
-  prop that Elements passes (`ElementsPopover.tsx:589`), is untested, and reads `getBoundingClientRect()` on every
-  render of an open non-compact popover. Fix: keep one mechanism (T10b review, issue 5).
 - (D4) `src/design/tokens.css` (generated from `docs/design/tokens.json`): the `prefers-reduced-transparency` block
   (`:613-624`) and the `prefers-contrast: more` block (`:635-649`) use (0,1,0) selectors, so under a dark system
   appearance the (0,2,0) system-dark rule (`:341-342`) wins when the theme is System or Dark: the glass stays (about
@@ -733,6 +708,14 @@ the coordinator moves them to **Resolved**.
   margin was at least 5.5 s at load average 45, so the risk is a flaky run, not a false pass. Fix: a fresh toast per
   width where the loop does not depend on one banner session, or a longer test-only toast duration (T10c review,
   issue 3).
+- (B8, T12a) A second audio segment whose encoded bytes equal an earlier segment's is dropped: M2 idempotence in
+  `sealSegmentFromChunks` (`src/features/audio/chunks.ts:596-597`) matches segments by blob hash alone, so it skips
+  `appendSegment` and deletes the segment's `recChunks` rows. Linux WebKit's deterministic `MediaRecorder` stand-in
+  (`e2e/support/audio.ts:132-258`) makes two segments with the same number of 1 s chunks byte-identical, so
+  `e2e/b8-audio.spec.ts:597` now and then keeps one segment (line 725): train 11's CI failed it on webkit-1024 and
+  webkit-split, a rerun failed on webkit-split, and train 10 (`9cca23d`) failed 1 of 3 runs on webkit-split. On an iPad
+  the same could happen to two silent segments of equal length (unverified). Fix: match the segment's identity, not the
+  hash alone (T12a, train 12; found by train 11's CI).
 - (B8) Dragging the toolbar into the bottom dock measures the capsule while it is still sliding in, so the 76 pt
   fallback stays published until the next window resize (`src/app/editor/audio/fills.tsx:142-159`); invisible while
   the island height is fixed at 52 pt. Fix: measure again on the toolbar's `transitionend` (T10c review, issue 4).
@@ -748,12 +731,6 @@ the coordinator moves them to **Resolved**.
 - (B8, tests) `src/features/audio/replay.test.ts` "… low p95 latency" asserts a wall-clock p95 below 25 ms. Under
   `nice -n 10` at a load of about 50 it failed 3 of 11 runs (30.6 to 51.3 ms): 2 of 5 on B7's head and 1 of 6 on
   `c8ac422`, which has no B7 code (B7 fix round 1).
-- (B3, D4c) The custom colour square in the pen colour picker shows no gradient (inferred from the CSS rules, not yet
-  seen in a shot): its inline background (`src/app/editor/tools/ui/ColorPicker.tsx:321`) reads `var(--surface-canvas)`,
-  which `src/design/tokens.css` never defines (since `f038ae5`), so the whole inline `background` is invalid at
-  computed-value time. The same name leaves the stroke preview (`.strokePreview`, `ToolsUi.module.css:180`) without its
-  background. D4c fixes both (`a523b57` on `Kav-1n/d4c-editor`, lands in train 11): the square's end colours come from
-  the hue, and the preview uses `--bg-surface`. Found by the coordinator from D4a's `KNOWN_UNDEFINED` list.
 - (Tooling) The incremental `tsc` in `scripts/check-changed.sh` can report errors that the full `npm run typecheck`
   does not: on train 9 it flagged `drawImage` and `fillRect` on a `getContext('2d')` result in
   `src/features/images/codec.ts` (fixed by narrowing in `50038de`). Likely cause (inferred): overload matching on a
@@ -763,20 +740,31 @@ the coordinator moves them to **Resolved**.
   outside the engine's 250 MB tile pool (`POOL_CAP_BYTES`). The worst case is 346 MB against ADR-0002 §6's 250 MB.
   The 500-page browser peak is unmeasured (the review's unit probe peaked at 94.2 MiB). Follow-up: let
   `BackgroundEnv` charge rasters to the shared pool, then measure in Q1 (B7 review #3).
-- (B7, PRD §5.8 `PDF-2`; owner decision 2026-12-09) A realistic 20-page export is 4,740.1 KiB. Its counted part is
-  2,834.1 KiB, 2.98× the 950.7 KiB budget, and uniform-width pens are up to 8.2× their budget, because every stroke is
-  a filled outline. B7f, after feature-complete, writes the constant-width pens as stroked centrelines with width `w`
-  (RDP tolerance 0.3 pt) and measures; then the coordinator sets the `PDF-2` budget (owner decision 1A; B7 review
-  #4). The pencil already exports as a solid soft stroke by default (`bodyOnly`, owner decision 2A, `645adbb`). The
-  centreline export is in progress in B7f (train 11).
+- (B7, B7f, Q1, B7g; PRD §5.8 `PDF-2`) The `PDF-2` size budget misses on the reference corpus. PRD §5.8 takes the budget
+  from B7f's measurements, ≤ 2× the source PDF plus 520 KB per 1,000 variable-width strokes (ballpoint, fountain pen)
+  and 360 KB per 1,000 uniform-width strokes (fineliner, highlighter), pencil outside (B7 R9) (`PDF_SIZE_BUDGET`,
+  `src/features/export/pdf/budget.ts`; `9895755`), and measures it per mix on a named reference corpus, Q1's
+  (`generateStrokeData`, seed 0x5101, in `src/test/bench/pdf.bench.ts`). There B7f's export measures 674.4 KB per 1,000
+  variable-width strokes (1.30×) and 452.08 KB per 1,000 uniform-width strokes (1.26×), the pencil 445.34 KB (recorded),
+  while its speed passes (20 pages: p95 1,628 ms against 5 s). B7f writes the fineliner and the highlighter as stroked
+  cubic centrelines where they stay within 0.5 pt of the engine's outline (checked at 0.4 pt on samples 0.2 pt apart),
+  and every other stroke as a filled outline simplified at ε 0.3 pt. Causes (B7f follow-up 2, `86c57cc`): every
+  ballpoint and fountain stroke is an outline by design, so bytes follow ink length, and Q1's writing strokes carry 2.1×
+  the ink of B7f's corpus (105 to 109 pt against 50.8 pt); 501 of 702 fineliner strokes fail the parity check and fall
+  back to outlines (783 B per stroke against 191 B as a centreline), 74 % of the misses at turns of 60° or more, where
+  the stroked round join bulges past the engine's outline, which chamfers its corners. On B7f's corpus the export is
+  within the budget: 3,961.9 KiB, its counted part 2,083.6 KiB, 0.72 of the budget (2.98× the old budget before B7f,
+  when every stroke was an outline; B7 review #4), each pen at 0.05 to 0.79 of its limit
+  (`src/features/export/pdfExport.bench.ts`, `src/features/export/pdf/budget.test.ts`). Fix in progress for train 12 as
+  task B7g: refit each outline contour with `fitCentreline` in a closed-contour mode, which B7f follow-up 2 estimates at
+  479.5 and 336.4 KB per 1,000 strokes on Q1's corpus; sending more fineliner strokes to the centreline (bevel joins, a
+  thinner line) was rejected: it saves at most 2.9 % (B7f note and fix round 1; Q1 note, follow-up 1; B7f follow-up 2).
 - (B7, B11w) PDF backups pick Drive or local from B11w's public status, which cannot show three windows: a stash
   recovery still pending (it reads as `syncing`), the binding check (`bindingState` `'unknown'`), and
   `auth.account.sub` differing from the bound account. In those windows compose hands out the Drive writer. B11w's
   `writeExport` waits for `recoverySettled` and `ensureBinding()`, then throws "Sync is off" when its gate is shut, so
   Drive is never written early, but such a notebook counts as a failed backup rather than a local save. Follow-up: a
   gate query on B11w's public API, and disabling "Export PDF backups" during Reconnect (B11w).
-- (B7, U1) The interrupted-import notice sits outside a landmark, like every toast (see the (U1, Q2) `StatusHost`
-  entry).
 - (B7) Smaller follow-ups from the B7 review's audit: PDF drag-and-drop import (B7 or B9; `PDF-1` does not need it);
   faint tile seams every 1024 px and an unresolved `darkPaperHex` on dark PDF pages (Engine); `pageOrders(prev, next,
   n)` belongs in `@/model`, and PDF pages carry a redundant default `template` (Model); the WebKit anchor-download Save
@@ -816,8 +804,9 @@ the coordinator moves them to **Resolved**.
 - (D4a, Q2) Dark `border.control` on `bg.pressed` is 2.70:1 inside pressed secondary buttons and steppers
   (`src/ui/primitives/Button.module.css:32–34`, `Forms.module.css:185`); the outer boundary stays ≥ 3.23:1, so Q2
   confirms the 1.4.11 reading (D4a review §12).
-- (D4a, D4c) `src/ui/toolbar/Toolbar.module.css:514` names the old `#2c273c` / `#322f3f` / `#4b4561`; the idle preset
-  ring (`--glass-rt-border`, :516–529) is now `#32323C` on `#202025`, 1.28:1 (base 1.59:1) (D4a review §12).
+- (D4a, Q2) The dark idle preset ring (`--glass-rt-border`, `src/ui/toolbar/Toolbar.module.css:515-529`) is `#32323C` on
+  `#202025`, 1.28:1 (base 1.59:1); Q2 decides on a stronger idle boundary. D4c rewrote the stale comment above it
+  (`:514`, `5e6940d`, train 11) (D4a review §12; D4c review).
 - (D4a, Q2 or D4c) Light `text.tertiary` on `bg.selected` is 4.43:1 on the active TagChip count
   (`src/ui/primitives/Indicators.module.css:63–64`, :91–94); older than D4a, which raised it from 4.30 (D4a review §12).
 - (D4a, D4c or a G task) `scripts/icon-sheet.ts` `THEMES` (:272–299) and the sheet page (:737) hard-code the pre-D4
@@ -863,6 +852,178 @@ the coordinator moves them to **Resolved**.
 - (T9a, tests) `EXPECTED_OFFLINE_ERRORS` (`e2e/sync/app.ts:80`) does not allow the keymap's `[keymap] load failed`
   console line (`src/app/keyboard/lazyKeymap.ts:174`), so a B11w device that goes offline before its keymap chunk loads
   fails the error guard. Not seen; it was the same before T9a, with a different message (T9a note).
+- (T10a, U1) `NotificationsPortal` chooses its standalone fallback `<section>` from `hostCount` during render
+  (`src/ui/overlays/NotificationsRegion.tsx:139-145`), but `NotificationsRegion` raises `hostCount` only in its layout
+  effect (`:80-81`). So when a region and an active pill mount in the same commit, or a pill shows before any region
+  mounts, the pill renders in a fallback section first and then remounts into the region: its message is announced
+  again, and focus on its Cancel button is lost (T10a review probes P3, P4). The app cannot reach this today, because
+  the pill hosts register lazily, long after `StatusHost` mounts (`src/features/pdf/hostStore.ts:162-178`,
+  `src/features/export/host.ts:25-35`, `src/app/compose.ts:172,195`); a remount of the overlay subtree, for example an
+  error-boundary reset, would reach it. Fix: render `null` until a layout effect confirms `hostCount === 0`, or drop the
+  fallback and wrap the isolated tests in `NotificationsRegion` (T10a review, nit 5; left as a follow-up, T10a note).
+- (T10a, U1) Every `NotificationsPortal` portals into the one target `<div>`
+  (`src/ui/overlays/NotificationsRegion.tsx:113`, `:139-141`), so the DOM order of `pdf-host-pills` and
+  `export-host-pills`, and with it which stack paints on top (they share a row and `--z-toast`), follows which one
+  appeared first; before T10a it was the fixed `app.overlay` fill order (`src/app/slots/index.tsx:118-122`). It matters
+  only while an import and a backup run at the same time (probe P6). Fix: a fixed target per consumer, for example an
+  `order` prop that picks one of two target divs, or record the change (T10a review, nit 6; left as a follow-up, T10a
+  note).
+- (B3e, H1) On iPadOS Safari and in the installed PWA, check a touch or Apple Pencil tap that closes an Elements card
+  menu: does it send a compatibility `mousedown` after its cancelled `pointerdown` (the paired capture-phase `mousedown`
+  guard, `24ac66b`, `src/app/editor/elements/ElementsPopover.tsx:347-352`, exists only for that case), does its `click`
+  arrive within 1 s of `pointerup` (`CLICK_SUPPRESS_AFTER_UP_MS`, `:50`, `31564d0`), and does a long touch press send a
+  click at all? Playwright's WebKit on Linux swallowed every touch tap's click even with a 0 ms timer, so the runs do
+  not show how much of the 1 s margin iPadOS needs. Also note where focus lands after the menu closes (if the tap does
+  not focus "…", it should return to the control focused before: Close at 320 pt, "Close Elements" at 1024 pt; never
+  `<body>`), and whether VoiceOver and Switch Control send pointer events before their click (T11a review, issues 2 and
+  4, unverified lists and re-check 1).
+- (B3e, U1) Elements passes `width={340}` (`src/app/editor/elements/ElementsPopover.tsx:645`) for its position maths,
+  but its CSS box is `min(21.25rem, calc(100vw - 2.5rem))` (`ElementsPopover.module.css:4`), 340 px only while 1 rem is
+  16 px (`src/design/global.css:13` sets `font-size: 100%`): with a larger default font size the popover is wider than
+  `Popover` assumes (unverified on iPad). Older than T11a: `width={340}` came with T10b (T11a review, unverified list).
+- (B3e, D4d) `.card:hover` (`src/app/editor/elements/ElementsPopover.module.css:77`) is not inside
+  `@media (hover: hover)`, so after a touch tap a card keeps its lavender hover border (seen in the T11a review's touch
+  shots; iPadOS unverified). The T11a review gives the CSS to D4c, whose review does not list it (T11a review, outside
+  scope).
+- (B3e, U1) At 320 pt, save toasts sit over the Elements Sheet's lower cards, one after another and for at least 8 s
+  each (one app-wide FIFO queue, `src/app/status/toasts.ts:60`, `:109`; `ACTION_TOAST_MIN_MS`,
+  `src/ui/overlays/ToastPill.tsx:28`); RC4-1 dismisses them only when a rename starts, and `19e4a3f` reloads the page in
+  the issue 1 E2E to avoid them. Older than T11a (T11a review, outside scope).
+- (B13, H1) Tips wait for `TIP_QUIET_MS` (1.5 s) of live-region quiet since T11c, but the timing is unverified with
+  VoiceOver: on an iPad, at the default and a slow speech rate, check that "Undid stroke" is spoken in full before the
+  shortcuts tip. Tuning means changing that one constant (`src/app/onboarding/tips.ts:39`), its two E2E mirrors and the
+  pin test in `tips.test.ts`, which fails on any change and names both mirrors (T11c note, open issue 1).
+- (B13, U1) Two edge cases of T11c's overlay rule remain. The keymap chunk loads lazily: if it is not loaded at the
+  first ⌘/ and the overlay takes longer than about 1.65 s to open (the 150 ms idle gate plus the 1.5 s quiet window),
+  the shortcuts tip can show just before the overlay opens (not tested). And only the shortcuts tip is kept off the
+  overlay: another tip already queued (for example `tipUndo`) can still show while it is open; a general rule (no tip
+  while a modal is open) needs its own ruling (T11c note, open issues 2 and 3).
+- (B13, tests) `e2e/u2-presets.spec.ts:42` (`ad1a7a1`) and `e2e/b10-search.spec.ts:244` still turn tips off, because
+  their tips are not the overlay's: three tool picks queue the radial tip, and ⌘F queues the shortcuts tip. Both can
+  turn tips on again now that T10a's Notifications landmark has landed (train 11), though T10a's note keeps them off for
+  test determinism (T11c note, follow-up 6; T10a note).
+- (B11w) `src/app/sync/integration.test.ts:907` (E4) can fail under heavy load: `drainUntil` (`src/test/syncHandle.ts`)
+  moves the fake clock 500 ms per quiet round, so slow real-time work during sign-in can push it past the 60 s bound
+  (cause unverified). Seen once at load average 70 in T11c's `check-changed`; the file passed 3 of 3 runs alone.
+  Follow-up: count rounds instead of fake time, or loosen the bound (T11c note, follow-up 9).
+- (D4c, Q2) In Chromium's forced colours the selected tool cannot be told from the others: `.toolSelected` in
+  `src/ui/primitives/Button.module.css` has no `forced-colors` rule, so the selected Pen (white fill, black icon, 1 px
+  black border) looks like the Highlighter next to it. No iPadOS reach (iPadOS has no forced-colours mode), and
+  `aria-pressed` still carries the state. Fix: a `@media (forced-colors: active)` rule, for example `Highlight` and
+  `HighlightText` with `forced-color-adjust: none`, or a 2 px `Highlight` border (D4c review, issue 9; pre-existing by
+  inference from the CSS).
+- (D4c, Q2) The custom colour square shows a neutral bottom row and a saturated right edge, but a tap picks chroma
+  `u × 0.28` at the bottom (for hue 30 it shows rgb(18, 15, 15) and picks #2C0100) and a pale colour at the top right
+  (#FFD0C7 where the square shows a saturated colour): `handleSquarePointer`
+  (`src/app/editor/tools/ui/ColorPicker.tsx:134-143`) does not pick from the plane the gradient draws (`:321`). The
+  top-right mismatch is older than D4c. Fix (TSX): draw the plane on a canvas from the same `oklch → hex` function the
+  tap uses, or change the pick model to the gradient's plane; a ColorPicker follow-up for D4d or Q2 (D4c review, issue
+  10).
+- (D4c, Q2) The [TOOL-1] reduced-transparency check in `e2e/d4c-editor.spec.ts` reads the capsule's `background-color`,
+  which cannot tell RT on from off while `--glass-rt-bg` equals `--glass-bg` (`#fcfcfc` light, `#202025` dark;
+  `src/design/tokens.css:105`, `:109`, `:400`, `:404`, `:478`, `:482`) and `--glass-backdrop` is already `none`, so a
+  broken RT switch would still pass. Fix: also assert a property RT changes (for example `--glass-rt-border` on the
+  island), or wait until Q2 gives RT its own values (D4c review, issue 13).
+- (B3e, D4c, tests) No committed test checks the Elements rename field's focus ring at 320 pt; D4c's check ran as a
+  temporary probe. Follow-up (train 11): commit the 3 px clearance check in `e2e/b3e-elements.spec.ts`: at 320x800
+  rename the first and the last card and check that the field's box, grown by its 3 px ring (2 px outline, 1 px offset),
+  stays inside the scroller (D4c review, issue 17, and re-check 1; D4c note, follow-ups).
+- (D4c, D4d) The toolbar gallery fixture (`#/__gallery/toolbar`, e2e builds only) gives its tools bare ids
+  (`src/app/gallery/GalleryScreen.tsx:55-107`), so `src/ui/toolbar/ToolbarCapsule.tsx:212`, which gives the solid active
+  tile only to ids that start with `tool.select:`, withholds it, and the fixture's pressed Pen shows the tint. No user
+  can reach the fixture and no test reads its tile. Fix (D4d): key that line on the tool slots (`item.slot`) (D4c
+  review, re-check 1, R1-1).
+- (Q1, Engine) The Diagnostics HUD shows "Open page docs" in red above 13 (`alert: pageDocs > PAGE_DOC_WINDOW`,
+  `src/app/editor/hud/DiagnosticsHud.tsx:178`; `PAGE_DOC_WINDOW = 2 * OPEN_PAGES + 1`,
+  `src/app/editor/hud/limits.ts:11`), so 14 with two pages on screen looks like an alarm, though the P-MEM ruling
+  (ADR-0002 §11, ARCHITECTURE §7.2) allows visible pages + 12; `docs/perf/ipad-protocol.md:73` tells the tester this is
+  normal. Showing visible + 12 needs a visible-range API from the engine. The same API would show whether the 2 of 730
+  moving samples with one doc over visible + 12 come from a one-frame lag between the camera and the page window
+  (unverified; every at-rest sample was within the rule) (Q1 review, issue 2; Q1 note, deferred items 8 and 10, open
+  issue 7).
+- (Q1, V1) HUD labels wrap: "Frame time p50 / p95 / max" (`hud.frameTime`, `src/ui/strings/editor.ts:806`) takes three
+  lines at 320 and 507 pt and two at 1024 to 1366 pt (V1 may want a shorter label), and the Pen value can break between
+  a name and its number ("azimuth" / "327°"), which no-break spaces in B12's catalog text would fix (Q1 review, nit 4;
+  Q1 note, open issues 4 and 5).
+- (B13, D4d) In dark Settings the Gesture Test Pad shows a white rectangle:
+  `src/app/settings/GestureTestPad.module.css:33` sets `--bg-surface`, but the scratch `Engine`
+  (`createScratchNotebook`, `src/app/keyboard/testPad.ts:266`) paints its default white paper over it, with clipped dark
+  gutters at the sides (`.shots/Q1/perf-chromium-settings-q1-rows-dark.png`). Older than Q1. Fix: Night Slate paper
+  (`#222129`) with light ink in the dark theme, or a border or inset around the sheet (Q1 review, nit 5; D4d per
+  re-check 1).
+- (Engine, Q1) Pinch settle misses its 250 ms budget on heavy pages: 1,140.8 ms p50 and 1,210.4 ms p95 on the
+  3,000-stroke page and 624.2 / 805.5 ms on the pencil page in Q1's queued run (1.4 to 1.9 s and 565 to 795 ms in dev
+  runs), at every load. Every visible tile is redrawn at the new scale (1,240 tile mutations over 7 pinches). Proposal:
+  promote visible tiles first or progressively, or cache paths per zoom step; an engine design change for the
+  coordinator. Q1's review ranks it second of the ten deferred items and a must-fix before the PWA ships (Q1 note,
+  deferred item 2).
+- (B2, Q1) `runBlobGc` (`src/storage/blobGc.ts:253`) takes 727 ms p50 and 738 ms p95 per sweep of 21 notebooks with no
+  blobs (node, Q1's queued run): it sweeps every notebook and page each time, so the cost grows with the library. In
+  follow-up 1, two runs a minute apart with the code unchanged gave 972 and 744 ms p50: the row moves by up to a third
+  between runs on this server, a spread, not a regression. Recorded only (no budget); Q1's review ranks it fifth and
+  asks for a fix before large libraries; `src/storage/**` needs the coordinator (Q1 note, deferred item 6, follow-up 1).
+- (Q1, H1) Q1's server rows are regression baselines, not verdicts. P-PAN misses 55 fps on this GPU-less server whatever
+  the ink (36.4 fps panning the 3,000-stroke page in the queued run; 46.8, 28.7 and 17.2 fps in dev runs at load 23 to
+  77), so the iPad decides (`docs/perf/ipad-protocol.md`). Q1 follow-up 1 (train 11) re-ran P-COMMIT after Q3 (its
+  budgeted rows still pass) and the node P-PDF rows after B7f: export-20 passes (p95 1,628 ms wall and 1,629 ms CPU;
+  file 1,100.7 KB, 22.6 % smaller) and the size rows miss (see the `PDF-2` entry). P-PAN and P-WET after the D4 glass
+  chrome are scheduled for train 12, once D4b and D4c are both in main. The queued bench ran Chromium only; `--webkit`
+  adds `perf-webkit`, whose browser rows are for the iPad (Q1 note, deferred item 1, open issues 1, 2 and 8, follow-up
+  1).
+- (Q1) Q1 follow-up 1's re-runs were not queued runs, so `docs/perf/bench-baseline.json` keeps the old P-COMMIT and node
+  P-PDF figures, labelled "before Q3" and "before B7f", until the next queued `npm run bench`, and the browser row P-PDF
+  first page keeps "before B7f" (`e2e/perf/app.ts:43`) until the next browser perf run relabels it (a plain label then:
+  B7f does not touch the import path) (Q1 note, open issue 2 and follow-up 1).
+- (S1, B11w) Known limitation: since S1 fix round 1 the boot takes an OAuth redirect's fragment out of the address bar
+  synchronously, before it awaits or renders anything (`scrubBootAuthFragment`, `src/app/sync/bootRedirect.ts:38-53`,
+  called at `src/main.tsx:81`), and keeps it only in memory (`bootHash`) until local storage opens and boot step 2
+  completes the sign-in (`openLocalStoreFn`, `src/main.tsx:96-102`). So if the boot fails or is blocked before then, a
+  reload (the boot failure screen's only action, `src/app/services/BootFailureScreen.tsx:70-74`) finds no token and the
+  user must sign in to Google again. In the same page the sign-in still completes: a blocked open goes ahead once the
+  other tab lets go, and so would a second `openLocalStoreFn` call (`bootHash` is cleared only after the store opens).
+  Accepted: a bearer token left in the URL and its history entry would be worse (`aa34efd`; ADR-0004 §13,
+  `docs/adr/0004-drive-sync-and-auth.md:408-409`; S1 note, fix round 1, minor 1; S1 review, re-check 1).
+- (S1, H1) Three S1 checks need the deployed origin and a real iPad. Headers: deploy `dist/_headers` (written by
+  `npm run build` from `formatHeadersFile()` in `scripts/csp.ts`; the `<meta>` CSP lacks `frame-ancestors 'none'` and
+  does not cover workers), then check `/`, `/index.html`, `/sw.js` and one `/assets/` file with `curl -sSI`: the five
+  security headers on every path byte for byte, `Cache-Control: no-cache` on `/index.html`, `/sw.js` and
+  `/manifest.webmanifest`, the immutable `Cache-Control` on `/assets/*`, and no second CSP. The real Google OAuth round
+  trip on an iPad, in Safari and then the installed app: consent asks only for `drive.file` and the email address, the
+  address bar shows no `#access_token` from the first visible frame (the app replaces the fragment with `#/` before it
+  opens local storage or draws anything) nor after Back, and sign-out revokes the app's access. Live Drive responses:
+  `alt=media` downloads stay on `www.googleapis.com`, with no redirect to `*.googleusercontent.com` (the CSP's
+  `connect-src` does not list it). The steps are in the S1 note, "H1 owner checks on the deployed origin"; run them with
+  SP1b (the (B11w, H1) entry) (S1 note, open issues; S1 review, unverified 1 to 3).
+- (S1, Q3) A Drive file id that is a bare dot segment (`.` or `..`) makes `src/sync/drive/client.ts` build a URL that
+  climbs out of `/files/` (`encodeURIComponent` leaves dots alone). The request stays on the Drive origin with the
+  Bearer header, and ids come only from Drive's own responses, so it needs a hostile Drive (unit test "D7
+  (informational)" in `src/test/security/auth-and-sync.test.ts`). Optional follow-up for Q3, which owns `src/sync/**`:
+  accept only ids matching `^[A-Za-z0-9_-]{1,512}$` in `client.ts` (S1 note, decision D7: recommended, not made; the S1
+  review agrees to leave it to Q3).
+- (B7f, Q1) B7f's centreline export costs CPU: on this server at loads 22 to 29 the 20-page export's median CPU time is
+  4,449 and 4,696 ms against 4,078 and 4,144 ms before B7f (+9 to +13 %; the review measured 4,251 ms), under PRD §7.1's
+  5.0 s desktop limit with little room, and one single export reached 5,361 ms at load 48 to 52.
+  `src/features/export/pdfExport.bench.ts`, which asserts the limit, is not part of `npm run ci`. On Q1's P-PDF fixture
+  the export's CPU p50 rose 3.6 % (1,548.4 against 1,494.1 ms, at a lower load). Follow-ups: profile the centreline fit,
+  its parity check and `keepTrace`; a fast-path check for straight fineliner and highlighter segments that skips
+  building a `PolygonRegion` (B7f review, 12(g)); time the export on an iPad, where §7.1 allows 8.0 s (Q1, H1) (B7f
+  note, CPU and open issue 8; Q1 note, follow-up 1).
+- (B7f, H1) B7f's stroked ink was checked only in pdf.js 6.5.438 on Chromium and WebKit; Apple Preview and the iPad
+  Files app (PDFKit) are unverified. With `PDF-2`'s iPad check (Files or Preview at 800 % zoom), check that the stroked
+  fineliner (round caps and joins) and the stroked highlighter (flat caps and round joins, in an isolated transparency
+  group with Multiply on light pages and Screen on dark ones) look as they do on the canvas: sharp, the same weight as
+  the filled outlines beside them, and with no double-darkening where highlights overlap (B7f review, unverified list).
+- (B7f, tests) The export's parity check (`regionDistance`, `src/features/export/pdf/parity.ts`) measures how far a
+  stroked centreline lies from the engine's outline on samples of both boundaries, so it cannot see a pocket: a
+  winding-0 hole that the engine's outline leaves inside a loop tighter than the half-width, which the stroke paints
+  over (`parity.ts:8-10` says so). A grid check over loops, a hook, words and swipes
+  (`src/features/export/pdf/inkParity.test.ts:306-335`) and the review's probe of 80 tight loops and 32 cursive "e"
+  loops found no such pocket, so it is not a practical defect (B7f review, 12(d)).
+- (B7f, tests) The per-pen `PDF-2` guards in `src/features/export/pdf/budget.test.ts` are measurements: a deliberate
+  change to the pens, the centreline fit or the PDF writer that moves a pen by more than 10 % fails them, so re-measure
+  and update `measured` in `CASES` and say why in that task's note (the `PDF-2` follow-up will need to). Their margins
+  are thin, 2.3 to 3.2 %, where a mutant touches only a few of a pen's strokes (M9a on the wavy highlighter swipes, the
+  centreline mutants on the 2 pt fineliner) (B7f note, fix round 1, open issues 1 and 2).
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
@@ -870,6 +1031,69 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (U1, Q2) `StatusHost` mounted `ToastPill` outside any landmark, so axe reported `region` on the toast and `checkTip`
+  in `e2e/gestures-touch.spec.ts` turned `region` off with a TODO(Q2) (B12 open issue 1). `StatusHost` (toasts and the
+  safety banner), `PdfHostUi` and `ExportHostUi` now share one `<section aria-label="Notifications">` landmark
+  (`NotificationsRegion` / `NotificationsPortal`, `src/ui/overlays/NotificationsRegion.tsx`), mounted only while a
+  notification shows, and `checkTip` runs the `region` rule again (`c621504`, unit `c92e080`, E2E `57f7d4d`; T10a, train
+  11).
+- (B7, U1) The interrupted-import notice sat outside a landmark, like every toast. It is a `StatusHost` toast, so it now
+  shows inside the shared "Notifications" landmark (`c621504`; T10a, train 11).
+- (B3e) The tap that closed the Elements card menu also did what it landed on: a tap on another card stamped that
+  element and closed the popover or Sheet, and Close, the colour switch and Save selection acted the same way (T10b
+  review, issue 1). An outside `pointerdown` inside the dialog that closes the menu now arms a one-shot capture-phase
+  listener that swallows the next `click` (and cancels a paired `mousedown`); it clears on that click, `pointercancel`,
+  the next `pointerdown`, a key press, unmount, or 1 s after the arming pointer's `pointerup`
+  (`CLICK_SUPPRESS_AFTER_UP_MS`). The E2E taps another card at 320, 506 and 1024 pt and checks that nothing is stamped,
+  the dialog stays open and focus returns to the menu's "…" button (`acdb282`, `24ac66b`, `31564d0`, unit `79d9558` and
+  `311be29`, E2E `4fdb07e` and `19e4a3f`; T11a, train 11).
+- (B3e, tests) The RC4-1 E2E passed on WebKit without the `scrollIntoView` call it guards (T10b review, issue 2). It now
+  seeds three elements, opens Elements at 320x800, renames the first and the last card, and checks the field against the
+  scroller and the dialog with `elementFromPoint`; it fails on `webkit-landscape` without `scrollIntoView` (E2E
+  `4fdb07e`; T11a, train 11).
+- (B3e, tests) T10b test gaps (T10b review, issues 4 and 6): T11a drops the redundant `trigger.focus()`, a unit test
+  asserts the outside `pointerdown`'s `defaultPrevented`, the outside tap runs at 320, 506 and 1024 pt, a save toast is
+  shown before Rename… and must be gone within 2 s, the E2E is split into four tests, and the Escape owner's release on
+  unmount is covered (`acdb282`, E2E `4fdb07e` and `b1fa048`; T11a, train 11).
+- (U1) `Popover`'s measured-width path duplicated the `width` prop that Elements passes, was untested, and read
+  `getBoundingClientRect()` on every render of an open non-compact popover (T10b review, issue 5). T11a drops the
+  measurement and keeps the `width` prop (Elements passes `width={340}`), with a 507 pt unit test (`055df41`; T11a,
+  train 11).
+- (B13, U1) The shortcuts tip fired on the first hardware keypress even when that key was ⌘/, so "Tip: Press ⌘/ anytime
+  for keyboard shortcuts" showed over the shortcut overlay it advertises (found by the train 9 pre-flight). Opening
+  Gestures & shortcuts by any route now records the shortcuts tip as learned (`recordShortcutOverlayOpened` in
+  `src/app/onboarding/tips.ts`, wired in `install.ts`), so the tip never shows over the overlay; the [GEST-4] overlay
+  tests run with tips on and check that it never speaks or shows (`cb47ee8`, E2E `f8b2e52`; T11c, train 11).
+- (B13, U1) A tip's announcement could replace the announcement of the action that triggered it: the first hardware
+  shortcut (say ⌘Z) queued the shortcuts tip, whose toast announced through the same single polite live region, so a
+  VoiceOver user might hear only the tip (found by the train 10 triage). A tip now shows only after the live region has
+  been quiet for `TIP_QUIET_MS` (1.5 s) on an idle gate, and every announcement restarts the wait, so the action's own
+  message is spoken first; the [GEST-4] ⌘Z test runs with tips on again (the line from `39c21b5` is gone) and checks the
+  order and the gap. Not yet heard with VoiceOver on an iPad (`cb47ee8`, unit `dbba1cc` and `057deb8`, E2E `f8b2e52` and
+  `47c26f0`; T11c, train 11).
+- (U1, D4c) A hovered selected `SegmentedControl` segment showed primary text, not accent, because
+  `.segBtn:hover:not(:disabled)` outranked `.segBtnActive`. D4c scopes the hover rule to
+  `.segBtn:not(.segBtnActive):hover:not(:disabled)` (`src/ui/primitives/Forms.module.css:38`), with an @desktop E2E
+  guard on `chromium-desktop` (`5ffab00`, E2E `84badf8`; D4c, train 11).
+- (B3, D4c) `.hexInput` used `--border-subtle` as the field boundary, below 3:1 (WCAG 1.4.11). D4c moves it to
+  `--border-control` (3.39:1 light, 3.68:1 dark), with an E2E guard (`a523b57`, E2E `84badf8`; D4c, train 11).
+- (B3, D4c) The custom colour square in the pen colour picker showed no gradient: its inline background
+  (`src/app/editor/tools/ui/ColorPicker.tsx:321`) read `var(--surface-canvas)`, which no token defines, and the same
+  name left the stroke preview without its background. D4c builds the gradient from the hue and gives the preview
+  `--bg-surface`, with an E2E guard (`a523b57`, E2E `84badf8`; D4c, train 11). What a tap picks still differs from what
+  the square shows (see the (D4c, Q2) colour-square entry).
+- (B3e, D4c) At 320 pt the Elements rename field ended flush with the scroller, so the bottom of its focus ring was cut
+  off (T10b review, issue 3). D4c adds `scroll-margin-block: 4px` to `.renameInput`
+  (`src/app/editor/elements/ElementsPopover.module.css:194`); on the tree merged with T11a, a probe at 320x800 found the
+  field and its 3 px ring inside the scroller for the first and the last card in Chromium and WebKit (`aabac68`; D4c,
+  train 11).
+- (B7f, tests) The `[PDF-2]` E2E size check (`e2e/b7-pdf.spec.ts:1133-1139`) leaves kilobytes of headroom over its seven
+  strokes (budget 10,294 B against 4,977 B counted), so no test caught a writer that wrote every filled outline twice
+  (the review's mutant M9a) or the pre-B7f writer (B7f review, issue 1). Fixed by per-pen guards in
+  `src/features/export/pdf/budget.test.ts`: 100 seeded strokes per pen go through `buildPdf`, and each pen's bytes and
+  decoded content bytes per stroke must stay within 110 % of the measured values and, except for the pencil (B7 R9),
+  within `PDF-2`; the test fails on M9a and on the pre-B7f writer for every pen they change. The E2E check is unchanged
+  (`719d649`; B7f, train 11).
 - (U1, Q2) Every toast was capped at about 50vw: `.toast` in `src/ui/overlays/Overlays.module.css` used
   `inset-inline-start: 50%` with a translate, so shrink-to-fit halved the width, and at 320 pt the pill became a
   near-circle with one word per line (B12 open issue 2). B8's fix gives it `inset-inline: var(--size-edge-band)`,

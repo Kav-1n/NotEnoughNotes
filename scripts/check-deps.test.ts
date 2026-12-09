@@ -3,11 +3,15 @@ import {
   DEV_ALLOWED_LICENSES,
   RUNTIME_ALLOWED_LICENSES,
   auditDependencies,
+  auditLicenceNotices, // S1
   evaluateSpdxExpression,
   isNeverAllowedLicenseId,
   isValidApprovedDate,
   isValidExactPackageKey,
+  loadLicenceNoticeInputs, // S1
+  parseLicenceNoticeRows, // S1
   type InstalledPackageInfo,
+  type LicenceNoticeInputs, // S1
 } from './check-deps.ts';
 
 describe('scripts/check-deps.ts — SPDX evaluation & normalisation', () => {
@@ -221,3 +225,228 @@ describe('scripts/check-deps.ts — singleton, exclusion, and exception auditing
     ).toBe(true);
   });
 });
+
+// region S1
+describe('scripts/check-deps.ts — licence-notice parity (S1, PRD §10)', () => {
+  const NOTICES = [
+    '# Third-Party Licences',
+    '## 1. Runtime npm Dependencies',
+    '| Package | Version | Licence | Source URL | Where Used |',
+    '|---|---|---|---|---|',
+    '| `react` | `19.3.1` | MIT | https://github.com/facebook/react | `src/app/` |',
+    '| `@tiptap/core` | `3.35.1` | MIT | https://github.com/ueberdosis/tiptap | `src/features/text/` |',
+    '| `onnxruntime-web` | `1.31.1` | MIT | https://github.com/microsoft/onnxruntime | recognition |',
+    '## 2. Self-Hosted Fonts',
+    '| `@fontsource/inter` | `5.3.1` | OFL-1.1 | https://github.com/rsms/inter | export |',
+    '## 3. Iconography',
+    '| **Lucide Icons** (`lucide-react`) | `1.88.0` | ISC | https://lucide.dev/license | UI icons |',
+    '## 4. Vendored Source',
+    '| `perfect-freehand` (Stephen Ruiz) | `1.2.3` | MIT | https://github.com/steveruizok/perfect-freehand | ink |',
+    '## 5. Opt-in Model Files',
+    '| **TrOCR** `Xenova/trocr-small-handwritten` | revision `abc123`: `onnx/encoder.onnx`, `onnx/decoder.onnx` | MIT | x | y |',
+    '| **ONNX Runtime Web** (`ort-wasm-simd-threaded.wasm`, `ort-wasm-simd-threaded.mjs`) | `1.31.1` | MIT | x | y |',
+    '',
+  ].join('\n');
+  const DIRECT = [
+    { name: '@fontsource/inter', version: '5.3.1', license: 'OFL-1.1' },
+    { name: '@tiptap/core', version: '3.35.1', license: 'MIT' },
+    { name: 'onnxruntime-web', version: '1.31.1', license: 'MIT' },
+    { name: 'react', version: '19.3.1', license: 'MIT' },
+  ] as const;
+  const LOCK = {
+    ort: {
+      version: '1.31.1',
+      license: 'MIT',
+      files: [
+        { name: 'ort-wasm-simd-threaded.wasm', license: 'MIT' },
+        { name: 'ort-wasm-simd-threaded.mjs', license: 'MIT' },
+      ],
+    },
+    model: {
+      repo: 'Xenova/trocr-small-handwritten',
+      revision: 'abc123',
+      license: 'MIT',
+      files: [
+        { path: 'onnx/encoder.onnx', license: 'MIT' },
+        { path: 'onnx/decoder.onnx', license: 'MIT' },
+      ],
+    },
+  };
+  const clean = (): LicenceNoticeInputs => ({
+    directProduction: DIRECT,
+    noticesMarkdown: NOTICES,
+    licensesJson: {
+      generatedFrom: 'package-lock.json',
+      packages: [
+        ...DIRECT.map((p) => ({ ...p, textKey: 't1' })),
+        { name: 'pako', version: '2.1.0', license: '(MIT AND Zlib)', textKey: 't2' },
+        { name: 'perfect-freehand (vendored)', version: '1.2.3', license: 'MIT', textKey: 't1' },
+        {
+          name: 'fdlibm k_sin / k_cos (vendored)',
+          version: 'FreeBSD 0dd5a56',
+          license: 'SunPro',
+          textKey: 't3',
+        },
+      ],
+      texts: { t1: 'MIT', t2: 'pako', t3: 'fdlibm' },
+    },
+    modelsLock: LOCK,
+  });
+
+  it('reads only the npm rows of sections 1 and 2, never asset, vendored or model rows', () => {
+    expect(parseLicenceNoticeRows(NOTICES)).toEqual([
+      { name: 'react', version: '19.3.1', license: 'MIT' },
+      { name: '@tiptap/core', version: '3.35.1', license: 'MIT' },
+      { name: 'onnxruntime-web', version: '1.31.1', license: 'MIT' },
+      { name: '@fontsource/inter', version: '5.3.1', license: 'OFL-1.1' },
+    ]);
+    expect(auditLicenceNotices(clean())).toEqual([]);
+  });
+
+  it('holds for the real THIRD_PARTY_LICENSES.md, package.json, node_modules, licenses.json and models.lock.json', () => {
+    const inputs = loadLicenceNoticeInputs();
+    expect(inputs.directProduction.length).toBeGreaterThanOrEqual(30);
+    expect(parseLicenceNoticeRows(inputs.noticesMarkdown)).toHaveLength(
+      inputs.directProduction.length,
+    );
+    expect(auditLicenceNotices(inputs)).toEqual([]);
+  });
+
+  it('fails on a missing, stale, duplicated or out-of-date row', () => {
+    const base = clean();
+    const missing = auditLicenceNotices({
+      ...base,
+      directProduction: [...DIRECT, { name: 'zustand', version: '5.1.0', license: 'MIT' }],
+    });
+    expect(missing).toEqual([
+      'THIRD_PARTY_LICENSES.md has no row for the production dependency "zustand@5.1.0" (S1, ADR-0007 §8).',
+    ]);
+    const stale = auditLicenceNotices({
+      ...base,
+      directProduction: DIRECT.filter((p) => p.name !== 'react'),
+    });
+    expect(stale).toEqual([
+      'THIRD_PARTY_LICENSES.md has a row for "react", which is not a production dependency in package.json (S1).',
+    ]);
+    const bumped = auditLicenceNotices({
+      ...base,
+      directProduction: DIRECT.map((p) =>
+        p.name === '@tiptap/core' ? { ...p, version: '3.36.0', license: 'Apache-2.0' } : p,
+      ),
+    });
+    expect(bumped).toEqual([
+      'THIRD_PARTY_LICENSES.md lists "@tiptap/core" at 3.35.1, but 3.36.0 is installed (S1).',
+      'THIRD_PARTY_LICENSES.md lists "@tiptap/core" under "MIT", but its package.json says "Apache-2.0" (S1).',
+    ]);
+    const twice = auditLicenceNotices({
+      ...base,
+      noticesMarkdown: `${NOTICES}| \`react\` | \`19.3.1\` | MIT | x | again |\n`,
+    });
+    expect(twice).toEqual(['THIRD_PARTY_LICENSES.md has 2 rows for "react" (S1).']);
+  });
+
+  it('fails when licenses.json lacks a row, disagrees on its version or licence, or is malformed', () => {
+    const base = clean();
+    const json = base.licensesJson as { packages: { name: string; license: string }[] };
+    const lacking = auditLicenceNotices({
+      ...base,
+      licensesJson: { ...json, packages: json.packages.filter((p) => p.name !== 'react') },
+    });
+    expect(lacking).toEqual([
+      expect.stringContaining('src/app/settings/licenses.json lacks "react@19.3.1" (MIT)'),
+    ]);
+    const relicensed = auditLicenceNotices({
+      ...base,
+      licensesJson: {
+        ...json,
+        packages: json.packages.map((p) =>
+          p.name === '@fontsource/inter' ? { ...p, license: 'MIT' } : p,
+        ),
+      },
+    });
+    expect(relicensed).toEqual([
+      expect.stringContaining('lacks "@fontsource/inter@5.3.1" (OFL-1.1)'),
+    ]);
+    for (const broken of [null, [], { packages: {} }, { packages: [{ name: 'react' }] }]) {
+      expect(auditLicenceNotices({ ...base, licensesJson: broken })).toEqual([
+        expect.stringContaining('src/app/settings/licenses.json: not a { packages'),
+      ]);
+    }
+  });
+
+  it('fails when a licenses.json textKey names no non-empty licence text (S1 nit 4)', () => {
+    const base = clean();
+    const json = base.licensesJson as {
+      packages: { name: string; textKey?: unknown }[];
+      texts: Record<string, string>;
+    };
+    const withTexts = (texts: unknown): string[] =>
+      auditLicenceNotices({ ...base, licensesJson: { ...json, texts } });
+    expect(withTexts({})).toHaveLength(json.packages.length);
+    expect(withTexts(null)).toHaveLength(json.packages.length);
+    expect(withTexts({ ...json.texts, t2: '  \n' })).toEqual([
+      'src/app/settings/licenses.json: "pako@2.1.0" has textKey "t2", which names no licence text; run `npm run gen:licenses` (S1).',
+    ]);
+    expect(withTexts({ ...json.texts, t3: 42 })).toEqual([
+      expect.stringContaining('"fdlibm k_sin / k_cos (vendored)@FreeBSD 0dd5a56" has textKey "t3"'),
+    ]);
+    for (const textKey of [undefined, '', 't9', '__proto__', 'toString', 7]) {
+      const errors = auditLicenceNotices({
+        ...base,
+        licensesJson: {
+          ...json,
+          packages: json.packages.map((p) => (p.name === 'react' ? { ...p, textKey } : p)),
+        },
+      });
+      expect(errors).toEqual([
+        `src/app/settings/licenses.json: "react@19.3.1" has textKey "${String(textKey)}", which names no licence text; run \`npm run gen:licenses\` (S1).`,
+      ]);
+    }
+  });
+
+  it('fails when either §4 vendored notice is missing from licenses.json (S1 nit 4)', () => {
+    const base = clean();
+    const json = base.licensesJson as { packages: { name: string }[] };
+    const without = (name: string): string[] =>
+      auditLicenceNotices({
+        ...base,
+        licensesJson: { ...json, packages: json.packages.filter((p) => p.name !== name) },
+      });
+    expect(without('perfect-freehand (vendored)')).toEqual([
+      'src/app/settings/licenses.json lacks the THIRD_PARTY_LICENSES.md §4 vendored notice "perfect-freehand (vendored)"; run `npm run gen:licenses` (S1).',
+    ]);
+    expect(without('fdlibm k_sin / k_cos (vendored)')).toEqual([
+      'src/app/settings/licenses.json lacks the THIRD_PARTY_LICENSES.md §4 vendored notice "fdlibm k_sin / k_cos (vendored)"; run `npm run gen:licenses` (S1).',
+    ]);
+  });
+
+  it('fails when the model notice drifts from models.lock.json or a model licence is not allowlisted', () => {
+    const base = clean();
+    const newRevision = auditLicenceNotices({
+      ...base,
+      modelsLock: { ...LOCK, model: { ...LOCK.model, revision: 'def456' } },
+    });
+    expect(newRevision).toEqual([
+      'THIRD_PARTY_LICENSES.md §5 does not name "def456" from scripts/models.lock.json (S1, ADR-0005 §6).',
+    ]);
+    const newOrt = auditLicenceNotices({
+      ...base,
+      modelsLock: { ...LOCK, ort: { ...LOCK.ort, version: '1.32.0' } },
+    });
+    expect(newOrt).toEqual([expect.stringContaining('does not name "`1.32.0`"')]);
+    const gpl = auditLicenceNotices({
+      ...base,
+      modelsLock: {
+        ...LOCK,
+        model: { ...LOCK.model, files: [{ path: 'onnx/encoder.onnx', license: 'GPL-3.0' }] },
+      },
+    });
+    expect(gpl).toEqual([
+      'scripts/models.lock.json: licence "GPL-3.0" is not on the ADR-0007 §8 runtime allowlist (S1).',
+    ]);
+    expect(auditLicenceNotices({ ...base, modelsLock: {} })).toEqual([
+      'scripts/models.lock.json: missing model.repo, model.revision or ort.version (S1).',
+    ]);
+  });
+});
+// endregion S1

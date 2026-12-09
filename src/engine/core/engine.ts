@@ -8,7 +8,7 @@ import { SMOOTH_SCROLL_MS, ZOOM_QUANTUM } from '../camera/constants';
 import { createDiagnostics } from '../diagnostics/diagnostics';
 import { installGestures } from '../gestures';
 import { createEngineHistory, routeHistory } from '../history/engineHistory';
-import { resolveInputConfig } from '../input/config';
+import { resolveRouterConfig } from '../input/config';
 import { minimalPanPinch } from '../input/minimalPanPinch';
 import { createRouter, type Router, type RawPointerEvent } from '../input/router';
 import { createPageDocs } from '../layout/docs';
@@ -533,6 +533,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     diagnostics.recordPen({
       pointerType: event.pointerType,
       pressure: event.pressure,
+      tiltX: sample?.tiltX ?? 0,
+      tiltY: sample?.tiltY ?? 0,
       altitude: sample?.altitudeAngle ?? null,
       azimuth: sample?.azimuthAngle ?? null,
       twist: sample?.twist ?? 0,
@@ -1097,7 +1099,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     }
   }
 
-  let config = resolveInputConfig(device.palm);
+  let config = resolveRouterConfig(device.palm, diagnostics.predictionOverride);
 
   async function mount(): Promise<void> {
     if (destroyed) return;
@@ -1141,13 +1143,19 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     const initialPage = deps.initial?.pageId ?? initialCamera?.pageId;
     if (initialCamera && initialCamera.pageId === initialPage) camera.restore(initialCamera);
     else if (initialPage) pages.scrollToPage(initialPage);
+    // Q1 (R7): the HUD's prediction override re-resolves the router config; the HUD's predict line shows the caps.
+    const refreshConfig = () => {
+      config = resolveRouterConfig(device.palm, diagnostics.predictionOverride);
+      diagnostics.setPredictionCaps(config);
+    };
     const refreshDevice = () => {
-      config = resolveInputConfig(device.palm);
+      refreshConfig();
       bridge.setEdgeDeferral(device.edgeProtection);
     };
     refreshDevice();
     cleanup.push(
       device.subscribe(refreshDevice),
+      diagnostics.onPredictionOverride(refreshConfig),
       deps.backgrounds.subscribe(refreshBackgrounds),
       deps.items.subscribe(() => {
         for (const view of views.values()) view.refreshItems();

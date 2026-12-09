@@ -20,7 +20,7 @@
   min-height: var(--size-toolbar-height);
   padding-block: var(--space-0);
   padding-inline: var(--space-1-5) var(--space-1);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-xl);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);

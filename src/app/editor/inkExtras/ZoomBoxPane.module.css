@@ -11,7 +11,7 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  z-index: var(--z-base, 1);
+  z-index: 1;
   outline: none;
 }
 
