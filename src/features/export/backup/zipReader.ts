@@ -15,7 +15,8 @@ import { BackupImportError } from './types';
  * directory record and the central directory, checks every declared count, size and offset against the limits
  * before anything else is read, and then reads one entry at a time from the `Blob`, so the archive is never held
  * in memory. It refuses what this app never writes: zip64, multi-disk archives, encryption, methods other than
- * stored and deflate, overlapping entries and data outside the central directory's map.
+ * stored and deflate, symbolic links and other non-regular Unix entries, overlapping entries and data outside the
+ * central directory's map.
  */
 
 const EOCD_SIGNATURE = 0x06054b50;
@@ -29,6 +30,10 @@ const DATA_DESCRIPTOR_MIN_BYTES = 12;
 /** Bits 1 and 2 (deflate options), 3 (data descriptor) and 11 (UTF-8 names). Bit 0 (encryption) is refused. */
 const ALLOWED_FLAGS = 0x0002 | 0x0004 | 0x0008 | 0x0800;
 const FLAG_DATA_DESCRIPTOR = 0x0008;
+/** "Version made by" hosts whose external attributes hold a Unix mode in the high 16 bits (3 Unix, 19 OS X). */
+const UNIX_HOSTS: ReadonlySet<number> = new Set([3, 19]);
+const UNIX_FILE_TYPE_MASK = 0o170000;
+const UNIX_REGULAR_FILE = 0o100000;
 const READ_CHUNK_BYTES = 1024 * 1024;
 const INFLATE_PIECE_BYTES = 16 * 1024;
 const U32_MAX = 0xffffffff;
@@ -193,6 +198,15 @@ export async function readZipDirectory(
     }
     if (method === 0 && compressedSize !== size) {
       throw corrupt(`Stored entry ${String(index)} has different sizes.`);
+    }
+    // S1-F4: this app writes only regular files (host 0, no mode). A Unix mode that is not a regular file (a
+    // symbolic link, directory, device or FIFO) is refused, so a re-zipped archive cannot carry a link.
+    const fileType = (u32(cd, at + 38) >>> 16) & UNIX_FILE_TYPE_MASK;
+    if (UNIX_HOSTS.has(u16(cd, at + 4) >>> 8) && fileType !== 0 && fileType !== UNIX_REGULAR_FILE) {
+      throw new BackupImportError(
+        'badPath',
+        `Entry ${String(index)} is a link, a directory or a special file.`,
+      );
     }
     if (nameLength === 0 || nameLength > MAX_ENTRY_NAME_BYTES) {
       throw new BackupImportError(

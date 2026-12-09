@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { extractPrecacheUrlsFromSw } from './check-bundle.ts';
-import { CSP_POLICY, formatHeadersFile } from './csp.ts';
+import { CSP_POLICY, formatHeadersFile, HTTP_SECURITY_HEADERS } from './csp.ts';
 import { SP1_DIST_MARKER } from '../src/app/sync/sp1/marker.ts'; // B11w
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -72,6 +72,14 @@ export function hasNoReferrerMeta(html: string): boolean {
 }
 
 const CLIENT_SECRET_LITERAL_RE = /\bclient_?secret\b\s*["']?\s*[:=]\s*["'][^"'\r\n]{16,}["']/i;
+// region S1: more secret shapes (PRD §10: 0 bundled secrets)
+/** A Google API key: `AIza` and 35 key characters. */
+const GOOGLE_API_KEY_RE = /AIza[0-9A-Za-z_-]{35}/;
+/** A Google OAuth access token (`ya29.` and its body) or refresh token (`1//0` and its body). */
+const GOOGLE_TOKEN_RE = /\bya29\.[0-9A-Za-z_-]{20,}|\b1\/\/0[0-9A-Za-z_-]{30,}/;
+/** A PEM private key of any kind (`RSA`, `EC`, `OPENSSH`, `ENCRYPTED`, PKCS #8). */
+const PRIVATE_KEY_RE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;
+// endregion S1
 
 /**
  * Scans a text asset in `dist/` for forbidden test hooks and leaked OAuth/API secrets.
@@ -95,8 +103,181 @@ export function scanTextForForbiddenTokens(relPath: string, content: string): st
     // B11w: the SP1a check page is development-only (built only with VITE_NEN_SP1=1)
     errors.push(`${relPath}: contains the SP1a check page; build without VITE_NEN_SP1.`); // B11w
   } // B11w
+  // region S1
+  if (GOOGLE_API_KEY_RE.test(content)) {
+    errors.push(`${relPath}: contains a Google API key ("AIza…") (S1, PRD §10).`);
+  }
+  if (GOOGLE_TOKEN_RE.test(content)) {
+    errors.push(`${relPath}: contains a Google OAuth token ("ya29.…" or "1//0…") (S1, PRD §10).`);
+  }
+  if (PRIVATE_KEY_RE.test(content)) {
+    errors.push(`${relPath}: contains a PEM private key (S1, PRD §10).`);
+  }
+  // endregion S1
   return errors;
 }
+
+// region S1
+/** A start tag opens wherever `<` meets an ASCII letter (WHATWG HTML §13.2.5.6, tag open state). */
+const TAG_OPEN_RE = /<[a-z]/gi;
+/** What ends a script element's text: `</script` and then whitespace, `/` or `>`, whatever follows (`</script foo>`). */
+const SCRIPT_END_TAG_RE = /<\/script[\t\n\f\r />]/i;
+/** An inline event handler attribute name (`onerror`, `onload`); `data-onload` and the like are not. */
+const EVENT_HANDLER_NAME_RE = /^on[a-z]+$/;
+/** The named character references that matter in a URL scheme: `&Tab;`, `&NewLine;` and `&colon;` (any case). */
+const URL_NAMED_REFERENCES: Readonly<Record<string, string>> = {
+  tab: '\t',
+  newline: '\n',
+  colon: ':',
+};
+
+interface HtmlAttribute {
+  readonly name: string;
+  readonly value: string;
+}
+
+interface HtmlStartTag {
+  readonly name: string;
+  readonly attributes: readonly HtmlAttribute[];
+  /** The index just past the tag's `>`, or the end of the file for an unclosed tag. */
+  readonly end: number;
+}
+
+function isHtmlSpace(ch: string | undefined): boolean {
+  return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\f' || ch === '\r';
+}
+
+/**
+ * The start tag at `html[start]` (a `<` and an ASCII letter), read as the HTML tokenizer reads it (WHATWG §13.2.5.8 to
+ * §13.2.5.40): a quoted value runs to its closing quote wherever `>` falls, and `/` or a closing quote ends an
+ * attribute without any whitespace (`<svg/onload=…>`, `<img src="x"onerror=…>`). Names are lower-cased; values stay
+ * raw. An unclosed tag runs to the end of the file.
+ */
+function readStartTag(html: string, start: number): HtmlStartTag {
+  const n = html.length;
+  const endsName = (ch: string | undefined): boolean => isHtmlSpace(ch) || ch === '/' || ch === '>';
+  let i = start + 1;
+  while (i < n && !endsName(html[i])) i += 1;
+  const name = html.slice(start + 1, i).toLowerCase();
+  const attributes: HtmlAttribute[] = [];
+  for (;;) {
+    while (i < n && (isHtmlSpace(html[i]) || html[i] === '/')) i += 1;
+    if (i >= n) return { name, attributes, end: n };
+    if (html[i] === '>') return { name, attributes, end: i + 1 };
+    const nameStart = i;
+    i += 1; // The first character may be `=`, which then starts the name.
+    while (i < n && !endsName(html[i]) && html[i] !== '=') i += 1;
+    const attrName = html.slice(nameStart, i).toLowerCase();
+    let next = i;
+    while (next < n && isHtmlSpace(html[next])) next += 1;
+    let value = '';
+    if (html[next] === '=') {
+      i = next + 1;
+      while (i < n && isHtmlSpace(html[i])) i += 1;
+      const quote = html[i];
+      if (quote === '"' || quote === "'") {
+        const close = html.indexOf(quote, i + 1);
+        value = html.slice(i + 1, close === -1 ? n : close);
+        i = close === -1 ? n : close + 1;
+      } else {
+        const valueStart = i;
+        while (i < n && !isHtmlSpace(html[i]) && html[i] !== '>') i += 1;
+        value = html.slice(valueStart, i);
+      }
+    } else {
+      i = next;
+    }
+    attributes.push({ name: attrName, value });
+  }
+}
+
+function codePointText(codePoint: number): string {
+  const valid =
+    codePoint > 0 && codePoint <= 0x10ffff && (codePoint < 0xd800 || codePoint > 0xdfff);
+  return valid ? String.fromCodePoint(codePoint) : '\ufffd';
+}
+
+/**
+ * `value` with its numeric character references (`&#106;`, `&#x6A`, with or without `;`) and the URL-relevant named
+ * ones decoded, as the tokenizer decodes an attribute value. Decoding more than a browser would only adds false alarms.
+ */
+function decodeCharacterReferences(value: string): string {
+  return value.replace(
+    /&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?|&(tab|newline|colon);?/gi,
+    (_match, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
+      if (hex !== undefined) return codePointText(Number.parseInt(hex, 16));
+      if (dec !== undefined) return codePointText(Number.parseInt(dec, 10));
+      return URL_NAMED_REFERENCES[(named ?? '').toLowerCase()] ?? '';
+    },
+  );
+}
+
+/**
+ * An attribute value as the URL parser sees it (WHATWG URL): references decoded, leading and trailing C0 controls and
+ * spaces stripped, tabs and newlines removed, and `\` read as `/`.
+ */
+function urlText(value: string): string {
+  const decoded = decodeCharacterReferences(value);
+  let first = 0;
+  let last = decoded.length;
+  while (first < last && decoded.charCodeAt(first) <= 0x20) first += 1;
+  while (last > first && decoded.charCodeAt(last - 1) <= 0x20) last -= 1;
+  return decoded
+    .slice(first, last)
+    .replace(/[\t\n\r]/g, '')
+    .replace(/\\/g, '/');
+}
+
+/** Whether a value, read as a URL, has the `javascript:` or `vbscript:` scheme (any case). */
+function isScriptUrl(value: string): boolean {
+  return /^(?:javascript|vbscript):/i.test(urlText(value));
+}
+
+/** The problems of the `<script>` element whose start tag is `tag`. */
+function scriptElementProblems(relPath: string, html: string, tag: HtmlStartTag): string[] {
+  const src = tag.attributes.find((attribute) => attribute.name === 'src');
+  const url = src === undefined ? '' : urlText(src.value);
+  if (url === '') {
+    return [`${relPath}: inline <script> (no src), which the CSP forbids (S1, PRD §10).`];
+  }
+  const errors: string[] = [];
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(url)) {
+    errors.push(`${relPath}: <script src="${url}"> is not a same-origin file (S1, PRD §10).`);
+  }
+  const rest = html.slice(tag.end);
+  const close = rest.search(SCRIPT_END_TAG_RE);
+  if (close === -1) {
+    errors.push(`${relPath}: <script> without a </script> end tag (S1, PRD §10).`);
+  } else if (rest.slice(0, close).trim() !== '') {
+    errors.push(`${relPath}: <script> with an inline body (S1, PRD §10).`);
+  }
+  return errors;
+}
+
+/**
+ * S1 (PRD §10, ADR-0002 §10): an HTML file in `dist/` runs no inline script. Every `<script>` loads a same-origin file
+ * (`src` root-relative or relative, no `//host` or scheme), has no body and is closed; no start tag carries an inline
+ * event handler (`onload=`) or a `javascript:` / `vbscript:` URL in any attribute. The meta CSP would block them
+ * anyway; this keeps the shipped markup from depending on that. Fix round 1: every `<` and letter is read as a start
+ * tag the way a browser tokenizes it (even inside another tag's quoted value, so nothing hides there), and character
+ * references are decoded before the scheme check.
+ */
+export function findInlineScriptProblems(relPath: string, html: string): string[] {
+  const errors: string[] = [];
+  for (const match of html.matchAll(TAG_OPEN_RE)) {
+    const tag = readStartTag(html, match.index);
+    const shown = html.slice(match.index, tag.end).slice(0, 80);
+    if (tag.attributes.some((attribute) => EVENT_HANDLER_NAME_RE.test(attribute.name))) {
+      errors.push(`${relPath}: inline event handler in ${shown} (S1, PRD §10).`);
+    }
+    if (tag.attributes.some((attribute) => isScriptUrl(attribute.value))) {
+      errors.push(`${relPath}: script URL in ${shown} (S1, PRD §10).`);
+    }
+    if (tag.name === 'script') errors.push(...scriptElementProblems(relPath, html, tag));
+  }
+  return errors;
+}
+// endregion S1
 
 interface ManifestIconEntry {
   readonly src?: unknown;
@@ -220,6 +401,8 @@ const EXPORT_WORKER_RE = /^assets\/export-[\w-]+\.m?js$/;
 const EXPORT_WORKER_URL_RE =
   /new Worker\(\s*new URL\(\s*['"`](?:[^'"`]*\/)?(export-[\w-]+\.m?js)['"`]/g;
 const JS_CHUNK_RE = /^assets\/[^/]+\.m?js$/;
+/** S1: any script file anywhere in `dist/`. */
+const SCRIPT_FILE_RE = /\.(?:m?js|cjs)$/i;
 const FONT_CHUNK_RE =
   /^assets\/(?:inter|jetbrains-mono|newsreader|patrick-hand)-latin-\d{3}-(?:normal|italic)-[\w-]+\.js$/;
 /** The export's inline font chunks: Inter, JetBrains Mono and Newsreader in four cuts, Patrick Hand in one. */
@@ -260,6 +443,8 @@ export function unguardedStringEval(source: string): string[] {
  * B7 `[PDF-1]` (ambiguity 53): the header CSP's `script-src` has no `'unsafe-eval'`, so the built pdf.js and PDF
  * chunks, the export worker chunk and the inline font chunks must never evaluate strings. A chunk that is missing (or
  * renamed, so it would pass unscanned) fails too: the pdf.js worker and main builds, one export worker, 13 fonts.
+ * S1 (PRD §10: 0 `eval` / `new Function`): every other script in `dist/` is scanned the same way (app and worker
+ * chunks, `sw.js`, the Workbox runtime, `theme-hint.js`).
  */
 export function auditStringEval(
   allFiles: readonly string[],
@@ -317,6 +502,17 @@ export function auditStringEval(
       'Missing the pdf.js main build (a pdf chunk with "GlobalWorkerOptions.workerSrc") in dist/ (B7).',
     );
   }
+  // region S1
+  const scanned = new Set([...pdf, ...exportWorker, ...fonts]);
+  for (const relPath of allFiles) {
+    if (scanned.has(relPath) || !SCRIPT_FILE_RE.test(relPath)) continue;
+    for (const site of unguardedStringEval(source(relPath))) {
+      errors.push(
+        `${relPath}: evaluates a string (eval or Function), which the CSP blocks (S1, PRD §10): …${site}…`,
+      );
+    }
+  }
+  // endregion S1
   return errors;
 }
 // endregion B7
@@ -353,6 +549,18 @@ export function validateHeadersFile(
   if (!/^\s*Referrer-Policy: no-referrer\s*$/m.test(content)) {
     errors.push('_headers: missing "Referrer-Policy: no-referrer".');
   }
+  // region S1: the `/*` block carries every H1 security header (COOP included, R2).
+  const globalBlock = (content.split(/\n[ \t]*\n/)[0] ?? '').split('\n');
+  if (globalBlock[0]?.trim() !== '/*') {
+    errors.push('_headers: the first block must apply to "/*" (S1, H1).');
+  }
+  for (const header of HTTP_SECURITY_HEADERS) {
+    if (!globalBlock.some((line) => line.trim() === header)) {
+      const name = header.slice(0, header.indexOf(':'));
+      errors.push(`_headers: the "/*" block lacks the exact "${name}" header (S1, H1).`);
+    }
+  }
+  // endregion S1
   if (precacheUrls.some((u) => /(?:^|\/)_headers(?:\?|$)/.test(u))) {
     errors.push('sw.js: "_headers" must never be precached.');
   }
@@ -442,6 +650,17 @@ export function auditDistDirectory(
       );
     }
 
+    // region S1
+    if (/^\.env(?:\.|$)/i.test(baseName)) {
+      errors.push(`${relPath}: environment file must never ship in dist/ (S1, PRD §10).`);
+    }
+    if (relPath.endsWith('.map')) {
+      errors.push(
+        `${relPath}: source map in dist/; vite.config.ts builds without source maps (S1, PRD §10).`,
+      );
+    }
+    // endregion S1
+
     if (relPath.endsWith('.map')) {
       const rawMap = fs.readFileSync(fullPath, 'utf-8');
       try {
@@ -463,6 +682,7 @@ export function auditDistDirectory(
 
       if (ext === '.html') {
         htmlFilesChecked.push(relPath);
+        errors.push(...findInlineScriptProblems(relPath, text)); // S1
         const cspMetas = extractCspMetaContents(text);
         if (cspMetas.length === 0) {
           errors.push(`${relPath}: missing <meta http-equiv="Content-Security-Policy"> tag.`);

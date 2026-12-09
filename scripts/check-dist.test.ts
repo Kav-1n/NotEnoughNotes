@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CSP_POLICY, formatHeadersFile } from './csp.ts';
+import { CSP_POLICY, formatHeadersFile, HTTP_SECURITY_HEADERS } from './csp.ts';
 import {
   auditDistDirectory,
   auditStringEval, // B7
   EXPORT_FONT_CHUNKS, // B7
   extractCspMetaContents,
+  findInlineScriptProblems, // S1
   scanTextForForbiddenTokens,
   stringEvalSites, // B7
   unguardedStringEval, // B7
@@ -317,4 +318,241 @@ describe('scripts/check-dist.ts', () => {
     expect(res.errors).toEqual([expect.stringContaining('Run `npm run build` first')]);
   });
   // endregion B7
+
+  // region S1 (PRD §10 Security gate)
+  /** The two scripts the built `index.html` loads: the theme hint and the app entry, both same-origin files. */
+  const S1_SCRIPTS =
+    '<script src="/theme-hint.js"></script>' +
+    '<script type="module" crossorigin src="/assets/index-abc.js"></script>';
+  const s1Html = (head: string, body = ''): string =>
+    `<!doctype html><html lang="en"><head><meta name="referrer" content="no-referrer">` +
+    `<meta http-equiv="Content-Security-Policy" content="${CSP_POLICY}">${head}</head>` +
+    `<body><div id="root"></div>${body}</body></html>`;
+
+  it('allows only body-less same-origin <script src> files in shipped HTML (S1)', () => {
+    expect(findInlineScriptProblems('index.html', s1Html(S1_SCRIPTS))).toEqual([]);
+    expect(
+      findInlineScriptProblems('index.html', s1Html("<script src='./a.js' defer></script>")),
+    ).toEqual([]);
+    // Attribute values may mention handlers or schemes; only real attributes count.
+    expect(
+      findInlineScriptProblems(
+        'index.html',
+        s1Html('<meta name="description" content="a onload=x javascript: note">'),
+      ),
+    ).toEqual([]);
+    const bad: readonly (readonly [string, string])[] = [
+      ['<script>window.x = 1</script>', 'inline <script> (no src)'],
+      ['<script type="module"></script>', 'inline <script> (no src)'],
+      ['<script src=""></script>', 'inline <script> (no src)'],
+      ['<script src="/a.js">alert(1)</script>', 'inline body'],
+      ['<script src="https://cdn.example.com/a.js"></script>', 'not a same-origin file'],
+      ['<script src="//cdn.example.com/a.js"></script>', 'not a same-origin file'],
+      ['<script src="data:text/javascript,alert(1)"></script>', 'not a same-origin file'],
+      ['<SCRIPT SRC="blob:x"></SCRIPT>', 'not a same-origin file'],
+      ['<img src="x" onerror="alert(1)">', 'inline event handler'],
+      ['<body ONLOAD = "go()">', 'inline event handler'],
+      ['<svg><a xlink:href="javascript:alert(1)"></a></svg>', 'script URL'],
+      ['<a href=" JavaScript:alert(1)">x</a>', 'script URL'],
+      ['<form action="vbscript:x"></form>', 'script URL'],
+    ];
+    for (const [markup, message] of bad) {
+      const errors = findInlineScriptProblems('index.html', s1Html('', markup));
+      expect(errors, markup).toEqual([expect.stringContaining(message)]);
+      expect(errors[0], markup).toContain('(S1, PRD §10)');
+    }
+  });
+
+  it('reads tags as a browser does: no adjacent-attribute, end-tag or character-reference bypass (S1 fix round 1)', () => {
+    const bad: readonly (readonly [string, string])[] = [
+      // The S1 review's four probes.
+      ['<img src="x"onerror="alert(1)">', 'inline event handler'],
+      ['<svg/onload="alert(1)">', 'inline event handler'],
+      ['<script>alert(1)</script foo>', 'inline <script> (no src)'],
+      ['<a href="&#106;avascript:alert(1)">x</a>', 'script URL'],
+      // Handlers after a quote, a slash or an unquoted value, and behind an unclosed quote.
+      ["<img src='x'onerror=alert(1)>", 'inline event handler'],
+      ['<img/src="x"/onerror=alert(1)>', 'inline event handler'],
+      ['<img src="x" onerror=alert(1) title="a>', 'inline event handler'],
+      ['<style><x a="</style><img src=x onerror=alert(1)>"></style>', 'inline event handler'],
+      // Script elements: a body before an odd end tag, unclosed at the end of the file.
+      ['<script src="/a.js">alert(1)</script foo>', 'inline body'],
+      ['<script src="/a.js">alert(1)', 'without a </script> end tag'],
+      ['<script src="/a.js">', 'without a </script> end tag'],
+      ['<script>alert(1)', 'inline <script> (no src)'],
+      ['<script src="&#32;"></script>', 'inline <script> (no src)'],
+      ['<script src="/\\cdn.example.com/a.js"></script>', 'not a same-origin file'],
+      ['<script src="/&#47;cdn.example.com/a.js"></script>', 'not a same-origin file'],
+      ['<script src="/\n/cdn.example.com/a.js"></script>', 'not a same-origin file'],
+      // Script URLs behind numeric and named references, controls, tabs and newlines, in any attribute.
+      ['<a href="&#x6A;avascript:alert(1)">x</a>', 'script URL'],
+      ['<a href="&#X6a&#x61;vascript:alert(1)">x</a>', 'script URL'],
+      ['<a href="&#0000106avascript:alert(1)">x</a>', 'script URL'],
+      ['<a href="java&Tab;script&colon;alert(1)">x</a>', 'script URL'],
+      ['<a href="java&NewLine;script&colon;alert(1)">x</a>', 'script URL'],
+      ['<a href="&#1;&#9;jav\tascript:alert(1)">x</a>', 'script URL'],
+      ['<a title="x"href="javascript:alert(1)">x</a>', 'script URL'],
+      ['<svg><set attributeName="href" to="vbscript:x"/></svg>', 'script URL'],
+    ];
+    for (const [markup, message] of bad) {
+      const errors = findInlineScriptProblems('index.html', s1Html('', markup));
+      expect(errors, markup).toEqual([expect.stringContaining(message)]);
+      expect(errors[0], markup).toContain('(S1, PRD §10)');
+    }
+    const fine = [
+      '<meta name="description" content="Tap to onload=x or javascript:void 0">',
+      "<div title='x onclick=y' data-title=x>",
+      '<div title=onload=x>',
+      '<div data-onload="x" data-onclick=\'y\' aria-label="on" data-on="1">',
+      '<img/src=x/onerror=alert(1)>', // one unquoted src value, as a browser reads it
+      '<a href="/javascript:x">x</a><a href="https://example.com/?u=javascript:alert(1)">y</a>',
+      '<a href="&amp;javascript:x">x</a>',
+      '<script src="/a.js"></script >',
+      '<script src="/a.js">\n  </script>',
+      '<script src="/a.js"></script foo>',
+    ];
+    for (const markup of fine) {
+      expect(findInlineScriptProblems('index.html', s1Html(S1_SCRIPTS, markup)), markup).toEqual(
+        [],
+      );
+    }
+  });
+
+  it('passes the real index.html, with the tags Vite adds to the built copy (S1 fix round 1)', () => {
+    const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'index.html'), 'utf-8');
+    expect(source).toContain('<script src="/theme-hint.js"></script>');
+    const built = source.replace(
+      '<script type="module" src="/src/main.tsx"></script>',
+      '<script type="module" crossorigin src="/assets/index-IGBUsE_o.js"></script>\n' +
+        '    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BLXQ4ufn.js">\n' +
+        '    <link rel="stylesheet" crossorigin href="/assets/index-DE0iMyHn.css">\n' +
+        '  <link rel="manifest" href="/manifest.webmanifest">',
+    );
+    expect(built).toContain('/assets/index-IGBUsE_o.js');
+    expect(findInlineScriptProblems('index.html', source)).toEqual([]);
+    expect(findInlineScriptProblems('index.html', built)).toEqual([]);
+  });
+
+  it('fails the audit on inline scripts in any shipped HTML file and passes the built shape (S1)', () => {
+    const dir = createCompliantFixtureDist();
+    fs.writeFileSync(path.join(dir, 'index.html'), s1Html(S1_SCRIPTS), 'utf-8');
+    fs.writeFileSync(path.join(dir, 'theme-hint.js'), 'void 0;', 'utf-8');
+    expect(auditDistDirectory(dir).errors).toEqual([]);
+    fs.writeFileSync(
+      path.join(dir, 'index.html'),
+      s1Html(S1_SCRIPTS + '<script>localStorage.x = 1</script>'),
+      'utf-8',
+    );
+    expect(auditDistDirectory(dir).errors).toEqual([
+      expect.stringContaining('index.html: inline <script> (no src)'),
+    ]);
+  });
+
+  it.each([
+    ['assets/index-abc.js', 'eval(location.hash.slice(1))'],
+    ['assets/search-abc.js', 'const f = new Function("a", "return a");'],
+    ['sw.js', 'self.__WB_MANIFEST = [{"url":"index.html","revision":"1"}];Function("x");'],
+    ['workbox-abc.js', 'eval("1")'],
+    ['theme-hint.js', 'eval("1")'],
+    ['assets/worker-abc.mjs', 'new Function("")'],
+  ])('fails when the app or worker script %s evaluates a string (S1)', (relPath, code) => {
+    const dir = createCompliantFixtureDist();
+    fs.writeFileSync(path.join(dir, relPath), code, 'utf-8');
+    const res = auditDistDirectory(dir);
+    expect(res.ok).toBe(false);
+    expect(res.errors).toEqual([
+      expect.stringContaining(
+        `${relPath}: evaluates a string (eval or Function), which the CSP blocks (S1`,
+      ),
+    ]);
+  });
+
+  it('allows fontkit’s guarded bind polyfill in any script, as B7 does (S1)', () => {
+    const polyfill =
+      "var b = Function.prototype.bind || function () { return Function('binder', 'x'); };";
+    expect(auditStringEval(['assets/vendor-abc.js'], () => polyfill)).toHaveLength(4); // only B7's missing chunks
+    expect(
+      auditStringEval(['assets/vendor-abc.js'], () =>
+        polyfill.replace('Function.prototype.bind || ', ''),
+      ),
+    ).toHaveLength(5);
+  });
+
+  it('fails on any source map or environment file in dist/ (S1)', () => {
+    const dir = createCompliantFixtureDist();
+    fs.writeFileSync(
+      path.join(dir, 'assets', 'index-abc.js.map'),
+      JSON.stringify({ version: 3, sources: ['a.ts'], mappings: 'AAAA' }),
+      'utf-8',
+    );
+    fs.writeFileSync(path.join(dir, '.env'), 'VITE_X=1', 'utf-8');
+    fs.writeFileSync(path.join(dir, 'assets', '.env.production.local'), 'VITE_X=1', 'utf-8');
+    const errors = auditDistDirectory(dir).errors;
+    expect(errors).toHaveLength(3);
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('assets/index-abc.js.map: source map in dist/'),
+        expect.stringContaining('.env: environment file must never ship in dist/'),
+        expect.stringContaining('assets/.env.production.local: environment file must never ship'),
+      ]),
+    );
+  });
+
+  it('detects Google API keys, OAuth tokens and PEM private keys (S1)', () => {
+    // Built by concatenation, so no scanner ever matches this file itself.
+    const apiKey = 'AI' + 'za' + 'Sy' + 'A'.repeat(33);
+    const accessToken = 'ya' + '29.' + 'a0AfH6SMB'.repeat(4);
+    const refreshToken = '1/' + '/0' + 'gAbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
+    const pem = '-----BEGIN ' + 'RSA PRIVATE' + ' KEY-----\nMIIE\n';
+    const pkcs8 = '-----BEGIN ' + 'PRIVATE' + ' KEY-----\nMIIE\n';
+    for (const [secret, message] of [
+      [apiKey, 'Google API key'],
+      [accessToken, 'Google OAuth token'],
+      [refreshToken, 'Google OAuth token'],
+      [pem, 'PEM private key'],
+      [pkcs8, 'PEM private key'],
+    ] as const) {
+      expect(scanTextForForbiddenTokens('assets/a.js', `const k = "${secret}";`)).toEqual([
+        expect.stringContaining(message),
+      ]);
+    }
+    // Benign look-alikes: words, short strings, public keys, the token type name.
+    for (const benign of [
+      'const AIza = 1; // AIza prefix',
+      'const t = "ya29.short";',
+      '-----BEGIN ' + 'PUBLIC' + ' KEY-----',
+      'headers.set("Authorization", `Bearer ${token}`);',
+      'const ratio = 1/0;',
+    ]) {
+      expect(scanTextForForbiddenTokens('assets/a.js', benign), benign).toEqual([]);
+    }
+  });
+
+  it('requires every exact H1 security header, COOP included, in the "/*" block of _headers (S1)', () => {
+    const headers = formatHeadersFile();
+    expect(HTTP_SECURITY_HEADERS).toContain('Cross-Origin-Opener-Policy: same-origin');
+    expect(validateHeadersFile(headers, [])).toEqual([]);
+    for (const header of HTTP_SECURITY_HEADERS) {
+      const name = header.slice(0, header.indexOf(':'));
+      const without = headers.replace(`  ${header}\n`, '');
+      expect(validateHeadersFile(without, []), name).toContain(
+        `_headers: the "/*" block lacks the exact "${name}" header (S1, H1).`,
+      );
+    }
+    const weakCoop = headers.replace(
+      'Cross-Origin-Opener-Policy: same-origin',
+      'Cross-Origin-Opener-Policy: unsafe-none',
+    );
+    expect(validateHeadersFile(weakCoop, [])).toEqual([
+      '_headers: content does not equal formatHeadersFile() from scripts/csp.ts.',
+      '_headers: the "/*" block lacks the exact "Cross-Origin-Opener-Policy" header (S1, H1).',
+    ]);
+    // A security header that only reaches one path does not count.
+    const [globalBlock = '', ...rest] = headers.split('\n\n');
+    const moved = [globalBlock.replace('/*', '/index.html'), ...rest].join('\n\n');
+    expect(validateHeadersFile(moved, [])).toContain(
+      '_headers: the first block must apply to "/*" (S1, H1).',
+    );
+  });
+  // endregion S1
 });
