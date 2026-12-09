@@ -8,10 +8,14 @@ import {
   tapChoice,
 } from '@/engine/gestures/prefs';
 import { DEFAULT_GESTURES } from '@/model';
-import { createFakeBridge } from '@/platform/testing';
+import { parseTrace, type NenTrace, type TraceRecorder } from '@/engine/traces/trace';
+import { createFakeBridge, type FakeBridge } from '@/platform/testing';
 import { createTestServices } from '@/test/services';
 import { getLiveRegionSnapshot } from '@/ui/a11y';
 import { t } from '@/ui/strings';
+import type { Diagnostics } from '@/engine/diagnostics/diagnostics';
+import { registerHudEngine } from '../editor/hud/hudEngine';
+import { traceFileName } from '../editor/hud/traceExport';
 import { type AppServices, ServicesProvider } from '../services';
 import { PALM_KEY_RANGES } from '../services/device';
 import { PALM_SLIDERS } from './settingsRows';
@@ -245,6 +249,136 @@ describe('[GEST-3] GestureSettingsSection', () => {
   it('has no touch-details switch without a Test Pad session', async () => {
     await renderWith(<GestureSettingsSection />);
     expect(screen.queryByTestId('b12-row-touch-details')).toBeNull();
+  });
+
+  it('[INK-9] shows Stroke prediction and Export ink trace directly below the HUD switch, only while it is on', async () => {
+    const { services } = await renderWith(<GestureSettingsSection testPad={touchDetails()} />);
+    const hudRow = screen.getByTestId('b12-row-hud');
+    expect(screen.queryByTestId('q1-row-prediction')).toBeNull();
+    expect(screen.queryByTestId('q1-row-export-trace')).toBeNull();
+
+    fireEvent.click(within(hudRow).getByRole('switch'));
+    await settle();
+    const rows = [...(hudRow.parentElement?.children ?? [])].map((row) =>
+      row.getAttribute('data-testid'),
+    );
+    expect(rows).toEqual([
+      'b12-row-hud',
+      'q1-row-prediction',
+      'q1-row-export-trace',
+      'b12-row-touch-details',
+    ]);
+    const prediction = screen.getByRole('switch', { name: t('settings.diagnosticsPrediction') });
+    expect(within(screen.getByTestId('q1-row-prediction')).getByRole('switch')).toBe(prediction);
+    expect(prediction.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText(t('settings.diagnosticsPredictionHint'))).toBeTruthy();
+
+    fireEvent.click(prediction);
+    await settle();
+    expect(services.device.get('diagnostics.prediction')).toBe(false);
+    expect(prediction.getAttribute('aria-checked')).toBe('false');
+    await act(async () => {
+      await services.device.set('diagnostics.prediction', true);
+    });
+    expect(prediction.getAttribute('aria-checked')).toBe('true');
+
+    // Turning the HUD off hides both rows and leaves the prediction choice as it was.
+    fireEvent.click(within(hudRow).getByRole('switch'));
+    await settle();
+    expect(screen.queryByTestId('q1-row-prediction')).toBeNull();
+    expect(screen.queryByTestId('q1-row-export-trace')).toBeNull();
+    expect(services.device.get('diagnostics.prediction')).toBe(true);
+  });
+
+  it('[INK-9] Export ink trace is a keyboard-reachable button that downloads a valid 0-event trace with no editor', async () => {
+    const handle = await renderWith(<GestureSettingsSection />);
+    const bridge = handle.bridge as FakeBridge;
+    await act(async () => {
+      await handle.services.device.set('diagnostics.hud', true);
+    });
+    const button = screen.getByRole('button', { name: t('settings.diagnosticsExportTrace') });
+    expect(within(screen.getByTestId('q1-row-export-trace')).getByRole('button')).toBe(button);
+    expect(button.tagName).toBe('BUTTON');
+    expect(button.getAttribute('type')).toBe('button');
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(button.tabIndex).toBe(0);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    const before = getLiveRegionSnapshot().seq;
+
+    fireEvent.click(button);
+    await vi.waitFor(() => {
+      expect(bridge.savedFiles).toHaveLength(1);
+    });
+    const saved = bridge.savedFiles[0];
+    expect(saved?.name).toMatch(/^notenoughnotes-\d{8}-\d{6}\.nentrace\.json$/);
+    expect(saved?.name).toBe(traceFileName(handle.clock.now()));
+    expect(saved?.blob.type).toBe('application/json');
+    const trace = parseTrace(JSON.parse((await saved?.blob.text()) ?? 'null'));
+    expect(trace.events).toEqual([]);
+    expect(trace.viewport.pageId).toBeNull();
+    // Ruling 5: nothing recorded is not an error, so nothing is announced.
+    expect(getLiveRegionSnapshot().seq).toBe(before);
+  });
+
+  it("[INK-9] Export ink trace downloads the mounted editor's rolling ring", async () => {
+    const ring: NenTrace = {
+      format: 'nentrace',
+      version: 1,
+      recordedAt: '2026-12-09T05:00:00.000Z',
+      userAgent: 'test',
+      viewport: {
+        width: 1024,
+        height: 768,
+        dpr: 2,
+        zoom: 1.5,
+        fitWidth: false,
+        pageId: 'pg:1',
+        topPt: 12,
+      },
+      events: [
+        {
+          kind: 'down',
+          pointerId: 1,
+          pointerType: 'pen',
+          button: 0,
+          buttons: 1,
+          t: 0,
+          x: 10,
+          y: 20,
+          width: 1,
+          height: 1,
+          pressure: 0.5,
+          shiftKey: false,
+          altKey: false,
+          samples: [
+            { x: 10, y: 20, t: 0, pressure: 0.5, tiltX: 12, tiltY: -8, twist: 0, buttons: 1 },
+          ],
+          predicted: [],
+        },
+      ],
+    };
+    const unregister = registerHudEngine({
+      diagnostics: {} as Diagnostics,
+      trace: { recent: () => ring } as unknown as TraceRecorder,
+      pageDocs: () => 0,
+      tileBytes: () => 0,
+    });
+    try {
+      const handle = await renderWith(<GestureSettingsSection />);
+      const bridge = handle.bridge as FakeBridge;
+      await act(async () => {
+        await handle.services.device.set('diagnostics.hud', true);
+      });
+      fireEvent.click(screen.getByRole('button', { name: t('settings.diagnosticsExportTrace') }));
+      await vi.waitFor(() => {
+        expect(bridge.savedFiles).toHaveLength(1);
+      });
+      const text = (await bridge.savedFiles[0]?.blob.text()) ?? 'null';
+      expect(parseTrace(JSON.parse(text))).toEqual(ring);
+    } finally {
+      unregister();
+    }
   });
 
   it('Reset restores the gestures, Pencil choices and palm thresholds and announces it', async () => {

@@ -154,10 +154,16 @@ describe('diagnostics', () => {
       frameMsP95: 25,
       frameMsMax: 25,
       over20MsCount: 10,
+      frameCount: 120,
       cadence: '60Hz',
     });
     m.d.reset();
-    expect(m.d.snapshot()).toMatchObject({ frameMsP95: 0, over20MsCount: 0, cadence: null });
+    expect(m.d.snapshot()).toMatchObject({
+      frameMsP95: 0,
+      over20MsCount: 0,
+      frameCount: 0,
+      cadence: null,
+    });
   });
 
   it('[INK-9] names the display cadence 120 Hz or 60 Hz from the frame times', () => {
@@ -236,6 +242,7 @@ describe('[INK-9] frameStats', () => {
       frameMsP95: 0,
       frameMsMax: 0,
       over20MsCount: 0,
+      frameCount: 0,
       cadence: null,
     });
     const buf = new Float64Array([8, 8, 9, 8, 21, 8, 8, 8, 8, 30]);
@@ -244,6 +251,7 @@ describe('[INK-9] frameStats', () => {
       frameMsP95: 30,
       frameMsMax: 30,
       over20MsCount: 2,
+      frameCount: 10,
       cadence: '120Hz',
     });
     // Exactly 20 ms is within the budget.

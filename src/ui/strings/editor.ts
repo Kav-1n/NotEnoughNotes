@@ -799,4 +799,26 @@ export const editorStrings = {
   // src: docs/task-specs/B3e.md §10
   'selection.addToElements': 'Add to Elements',
   // endregion B3e
+  // region Q1
+  // src: docs/task-specs/Q1.md §4
+  'hud.cadence': 'Display cadence',
+  // src: docs/task-specs/Q1.md §4
+  'hud.frameTime': 'Frame time p50 / p95 / max',
+  // src: docs/task-specs/Q1.md §4
+  'hud.msTriple': '{p50} / {p95} / {max} ms',
+  // src: docs/task-specs/Q1.md §4
+  'hud.overBudget': 'Frames over 20 ms',
+  // src: docs/task-specs/Q1.md §4
+  'hud.ofLimit': '{value} / {limit}',
+  // src: docs/task-specs/Q1.md §4
+  'hud.prediction': 'Prediction',
+  // src: docs/task-specs/Q1.md §4
+  'hud.predictOn': 'on ({samples}/{ms} ms)',
+  // src: docs/task-specs/Q1.md §4
+  'hud.predictOff': 'off',
+  // src: docs/task-specs/Q1.md §4
+  'hud.pageDocs': 'Open page docs',
+  // src: docs/task-specs/Q1.md §4
+  'hud.penTilt': 'tilt X {x}° · Y {y}°',
+  // endregion Q1
 } as const;

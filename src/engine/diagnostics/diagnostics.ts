@@ -57,6 +57,8 @@ export interface DiagnosticsSnapshot {
   readonly frameMsMax: number;
   /** Frames of that window over `FRAME_BUDGET_MS`. */
   readonly over20MsCount: number;
+  /** Frame times the window holds now (up to `FRAME_WINDOW`). */
+  readonly frameCount: number;
   /** The display cadence the frame times show, `null` until `CADENCE_MIN_FRAMES` frames. */
   readonly cadence: DisplayCadence | null;
   readonly moves: number;
@@ -123,13 +125,21 @@ interface FrameStats {
   readonly frameMsP95: number;
   readonly frameMsMax: number;
   readonly over20MsCount: number;
+  readonly frameCount: number;
   readonly cadence: DisplayCadence | null;
 }
 
 /** Histogram figures over the first `n` frame times of `buf` (one sorted copy; snapshots only). */
 export function frameStats(buf: Float64Array, n: number): FrameStats {
   if (n === 0) {
-    return { frameMsP50: 0, frameMsP95: 0, frameMsMax: 0, over20MsCount: 0, cadence: null };
+    return {
+      frameMsP50: 0,
+      frameMsP95: 0,
+      frameMsMax: 0,
+      over20MsCount: 0,
+      frameCount: 0,
+      cadence: null,
+    };
   }
   const sorted = Array.from(buf.subarray(0, n)).sort((a, b) => a - b);
   let over = 0;
@@ -139,6 +149,7 @@ export function frameStats(buf: Float64Array, n: number): FrameStats {
     frameMsP95: rank(sorted, 0.95),
     frameMsMax: sorted[n - 1] ?? 0,
     over20MsCount: over,
+    frameCount: n,
     cadence:
       n < CADENCE_MIN_FRAMES ? null : rank(sorted, 0.1) < CADENCE_120HZ_MS ? '120Hz' : '60Hz',
   };
