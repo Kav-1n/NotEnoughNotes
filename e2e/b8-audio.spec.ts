@@ -724,15 +724,20 @@ test('[AUD-1][AUD-2] @layout B8f fix-round: nothing-recorded toast, not-saving p
         globalThis as unknown as {
           __nen?: {
             services?: {
-              prefs?: {
-                accessor?: { get(k: string): unknown; set(k: string, v: unknown): void };
+              services?: {
+                prefs?: {
+                  accessor?: { get(k: string): unknown; set(k: string, v: unknown): void };
+                };
               };
             };
           };
         }
       ).__nen;
-      const cur = (nen?.services?.prefs?.accessor?.get('toolbar') ?? {}) as Record<string, unknown>;
-      nen?.services?.prefs?.accessor?.set('toolbar', { ...cur, dock: 'bottom' });
+      const cur = (nen?.services?.services?.prefs?.accessor?.get('toolbar') ?? {}) as Record<
+        string,
+        unknown
+      >;
+      nen?.services?.services?.prefs?.accessor?.set('toolbar', { ...cur, dock: 'bottom' });
     });
     await setSuppressAudioData(page, true);
     await startToolbarRecording(page);
@@ -755,15 +760,20 @@ test('[AUD-1][AUD-2] @layout B8f fix-round: nothing-recorded toast, not-saving p
         globalThis as unknown as {
           __nen?: {
             services?: {
-              prefs?: {
-                accessor?: { get(k: string): unknown; set(k: string, v: unknown): void };
+              services?: {
+                prefs?: {
+                  accessor?: { get(k: string): unknown; set(k: string, v: unknown): void };
+                };
               };
             };
           };
         }
       ).__nen;
-      const cur = (nen?.services?.prefs?.accessor?.get('toolbar') ?? {}) as Record<string, unknown>;
-      nen?.services?.prefs?.accessor?.set('toolbar', { ...cur, dock: 'top' });
+      const cur = (nen?.services?.services?.prefs?.accessor?.get('toolbar') ?? {}) as Record<
+        string,
+        unknown
+      >;
+      nen?.services?.services?.prefs?.accessor?.set('toolbar', { ...cur, dock: 'top' });
     });
   }
 
