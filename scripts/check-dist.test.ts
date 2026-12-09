@@ -9,6 +9,8 @@ import {
   EXPORT_FONT_CHUNKS, // B7
   extractCspMetaContents,
   findInlineScriptProblems, // S1
+  findOwnerInputMarker, // H2
+  OWNER_INPUT_MARKER, // H2
   scanTextForForbiddenTokens,
   stringEvalSites, // B7
   unguardedStringEval, // B7
@@ -556,3 +558,98 @@ describe('scripts/check-dist.ts', () => {
   });
   // endregion S1
 });
+
+// region H2
+describe('scripts/check-dist.ts (H2 public pages)', () => {
+  const PUBLIC_DIR = path.join(import.meta.dirname, '..', 'public');
+  const MARKER_ERROR = (relPath: string): string =>
+    `${relPath}: contains the "PENDING-OWNER-INPUT" placeholder; replace it with the owner's input before release (H2).`;
+  const page = (body: string): string =>
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="${CSP_POLICY}"><title>Privacy policy | NotEnoughNotes</title></head><body><main>${body}</main></body></html>`;
+
+  it('flags the owner-input placeholder in text and in binary content', () => {
+    expect(OWNER_INPUT_MARKER).toBe('PENDING-OWNER-INPUT');
+    expect(
+      findOwnerInputMarker(
+        'about.html',
+        '<a href="mailto:PENDING-OWNER-INPUT">PENDING-OWNER-INPUT</a>',
+      ),
+    ).toEqual([MARKER_ERROR('about.html')]);
+    const marker = new TextEncoder().encode(OWNER_INPUT_MARKER);
+    expect(findOwnerInputMarker('icons/a.png', new Uint8Array([0x89, 0x50, ...marker, 0]))).toEqual(
+      [MARKER_ERROR('icons/a.png')],
+    );
+    // A view is read within its own bounds only.
+    expect(findOwnerInputMarker('a.bin', marker.subarray(0, marker.length - 1))).toEqual([]);
+    expect(
+      findOwnerInputMarker(
+        'about.html',
+        '<a href="mailto:kav1nraavii@gmail.com">kav1nraavii@gmail.com</a>',
+      ),
+    ).toEqual([]);
+    expect(findOwnerInputMarker('a.bin', new Uint8Array([1, 2, 3]))).toEqual([]);
+  });
+
+  it('fails the audit while any dist file holds the placeholder, and passes once it is replaced', () => {
+    const dir = createCompliantFixtureDist();
+    expect(auditDistDirectory(dir).errors).toEqual([]);
+    fs.writeFileSync(
+      path.join(dir, 'privacy.html'),
+      page('<a href="mailto:PENDING-OWNER-INPUT">PENDING-OWNER-INPUT</a>'),
+      'utf-8',
+    );
+    fs.writeFileSync(
+      path.join(dir, 'icons', 'icon-192.png'),
+      Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from(OWNER_INPUT_MARKER)]),
+    );
+    expect(auditDistDirectory(dir).errors).toEqual([
+      MARKER_ERROR('icons/icon-192.png'),
+      MARKER_ERROR('privacy.html'),
+    ]);
+
+    fs.writeFileSync(
+      path.join(dir, 'privacy.html'),
+      page('<a href="mailto:kav1nraavii@gmail.com">kav1nraavii@gmail.com</a>'),
+      'utf-8',
+    );
+    fs.writeFileSync(path.join(dir, 'icons', 'icon-192.png'), 'png', 'utf-8');
+    expect(auditDistDirectory(dir).errors).toEqual([]);
+  });
+
+  it('passes the shipped About, Privacy and Terms pages and their stylesheet', () => {
+    const dir = createCompliantFixtureDist();
+    for (const name of ['about.html', 'privacy.html', 'terms.html', 'legal.css']) {
+      fs.copyFileSync(path.join(PUBLIC_DIR, name), path.join(dir, name));
+    }
+    const result = auditDistDirectory(dir);
+    expect(result.errors).toEqual([]);
+    expect(result.htmlFilesChecked).toEqual([
+      'about.html',
+      'index.html',
+      'privacy.html',
+      'terms.html',
+    ]);
+  });
+
+  it('requires the no-referrer meta on every page, not only on the shell', () => {
+    const dir = createCompliantFixtureDist();
+    const terms = fs.readFileSync(path.join(PUBLIC_DIR, 'terms.html'), 'utf-8');
+    const without = terms.replace('<meta name="referrer" content="no-referrer" />', '');
+    expect(without).not.toBe(terms);
+    fs.writeFileSync(path.join(dir, 'terms.html'), without, 'utf-8');
+    expect(auditDistDirectory(dir).errors).toEqual([
+      'terms.html: missing <meta name="referrer" content="no-referrer"> tag.',
+    ]);
+  });
+
+  it('rejects a _headers file that does not revalidate "/" (Cloudflare serves the shell there)', () => {
+    const current = formatHeadersFile();
+    // The pre-H2 file: `/index.html`, `/sw.js` and `/manifest.webmanifest` only.
+    const preH2 = current.replace('\n/\n  Cache-Control: no-cache\n', '\n');
+    expect(preH2).not.toBe(current);
+    expect(validateHeadersFile(preH2, [])).toEqual([
+      '_headers: content does not equal formatHeadersFile() from scripts/csp.ts.',
+    ]);
+  });
+});
+// endregion H2

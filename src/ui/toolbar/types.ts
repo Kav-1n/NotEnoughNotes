@@ -55,6 +55,10 @@ export interface ToolbarItem {
   readonly badge?: 'warning' | 'danger';
   /** Optional ink color CSS variable (e.g. `var(--ink-lavender)`) for pen/highlighter bars. */
   readonly inkColor?: string;
+  /** True when the preset's ink swatch has < 3:1 contrast against the light toolbar surface (WCAG 1.4.11). */
+  readonly lowContrastLight?: boolean;
+  /** True when the preset's ink swatch has < 3:1 contrast against the dark toolbar surface (WCAG 1.4.11). */
+  readonly lowContrastDark?: boolean;
   /** Preset rendering variant: `'filled'` renders pen glyph + ink bar + width badge; `'add'` renders dashed well. */
   readonly presetKind?: 'filled' | 'add';
   /** Formatted stroke width shown in the width badge on filled preset slots (e.g. `'1.5'`). */

@@ -315,6 +315,10 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
         }
       };
     },
+    renderSelection: (ids, scale) =>
+      bound === null
+        ? Promise.reject(new Error('selection env is not bound'))
+        : bound.renderSelection(ids, scale),
   };
 
   const controller: SelectionController = {

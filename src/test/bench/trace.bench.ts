@@ -20,7 +20,7 @@ import { measure, recordRow, rowFrom, type Measurement } from './rows';
 const BENCH_TIMEOUT_MS = 300_000;
 const EVENTS_PER_STROKE = 240;
 const STROKES_PER_SAMPLE = 20;
-const LABELS = ['before D4 (glass chrome)'] as const;
+const LABELS = ['after D4 (glass chrome)'] as const;
 
 const VIEWPORT: TraceViewport = {
   width: 1180,

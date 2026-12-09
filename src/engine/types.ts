@@ -421,6 +421,11 @@ export interface SelectionApi {
   registerPasteSource(source: PasteSource): Unsubscribe;
   /** Newest handler first; `true` consumes the tap (seam added 2026-12-07). */
   registerTapHandler(handler: (tap: TapEvent) => boolean): Unsubscribe;
+  /**
+   * Renders the given strokes and items of the current page to a PNG at `scale` device px per pt, through
+   * `SelectionEnv.renderSelection` (seam added 2026-12-09 for C2). Rejects when no selection is installed.
+   */
+  renderSelection(ids: readonly string[], scale: number): Promise<Blob>;
 }
 
 /** Where a paste lands; `at` is in page pt. */

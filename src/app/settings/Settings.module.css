@@ -314,6 +314,27 @@
   align-items: center;
   gap: var(--space-2);
   flex: none;
+  max-width: 100%;
+}
+
+@media (max-width: 599px) {
+  .row {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .rowControl {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .rowControl button {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+    height: auto;
+    padding-block: var(--space-2);
+  }
 }
 
 .footnote {
@@ -408,6 +429,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
+  max-width: 100%;
 }
 
 .liveStatus {
