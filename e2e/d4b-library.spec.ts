@@ -48,10 +48,12 @@ interface GlobalDomLike {
   innerWidth: number;
   innerHeight: number;
   scrollTo: (x: number, y: number) => void;
+  dispatchEvent: (ev: Event) => boolean;
   document: {
     activeElement: DomElementLike | null;
     documentElement: {
       scrollHeight: number;
+      style: { fontSize: string };
       setAttribute: (k: string, v: string) => void;
       removeAttribute: (k: string) => void;
     };
@@ -97,6 +99,11 @@ interface GlobalDomLike {
     pwa?: {
       needRefresh: () => void;
       mountCoachMark: () => void;
+    };
+    status?: {
+      getState: () => {
+        setSave: (state: 'idle' | 'saving' | 'saved' | 'error') => void;
+      };
     };
     services?: {
       services: {
@@ -249,6 +256,30 @@ async function ensureUpdateBanner(page: Page): Promise<void> {
     g.__nen?.pwa?.needRefresh();
   });
   await expect(page.getByTestId('nen-status-host').getByText('Update ready')).toBeVisible();
+}
+
+async function ensureCantSaveBanner(page: Page): Promise<void> {
+  await waitForAppReady(page);
+  await page.evaluate(() => {
+    const g = globalThis as unknown as GlobalDomLike;
+    g.__nen?.status?.getState().setSave('error');
+  });
+  await expect(
+    page.getByTestId('nen-status-host').getByText("Changes aren't saving to this iPad"),
+  ).toBeVisible();
+}
+
+async function setRootTextPercent(page: Page, pct: number): Promise<void> {
+  await page.evaluate((value) => {
+    const g = globalThis as unknown as GlobalDomLike;
+    g.document.documentElement.style.fontSize = `${String(value)}%`;
+    g.dispatchEvent(new Event('resize'));
+  }, pct);
+  if (pct >= 150) {
+    await expect(page.locator('html')).toHaveAttribute('data-large-text', 'true');
+  } else {
+    await expect(page.locator('html')).not.toHaveAttribute('data-large-text', /.+/);
+  }
 }
 
 test.describe('D4b Library shell and flush sidebar', () => {
@@ -684,14 +715,14 @@ test.describe('D4b Library shell and flush sidebar', () => {
     await page.goto('./#/');
     await waitForAppReady(page);
 
-    // Seed enough notebooks for scrolling in grid and Trash
-    const gridSeeds = Array.from({ length: 18 }, (_, i) => ({
+    // Seed enough notebooks so #/ and #/trash scroll across every width and text size
+    const gridSeeds = Array.from({ length: 40 }, (_, i) => ({
       title: `Grid Note ${String(i + 1).padStart(2, '0')}`,
     }));
     await seedLibraryEntries(page, gridSeeds);
     const trashIds = await seedLibraryEntries(
       page,
-      Array.from({ length: 10 }, (_, i) => ({
+      Array.from({ length: 12 }, (_, i) => ({
         title: `Trash Note ${String(i + 1).padStart(2, '0')}`,
       })),
     );
@@ -700,24 +731,40 @@ test.describe('D4b Library shell and flush sidebar', () => {
     }
 
     const host = page.getByTestId('nen-status-host');
-    await ensureUpdateBanner(page);
+    const cases = [
+      { width: 320, height: 800, pct: 100 },
+      { width: 320, height: 800, pct: 125 },
+      { width: 320, height: 800, pct: 150 },
+      { width: 320, height: 800, pct: 200 },
+      { width: 600, height: 900, pct: 150 },
+      { width: 600, height: 900, pct: 160 },
+      { width: 600, height: 900, pct: 200 },
+      { width: 820, height: 1180, pct: 145 },
+      { width: 820, height: 1180, pct: 150 },
+      { width: 820, height: 1180, pct: 200 },
+      { width: 1180, height: 820, pct: 150 },
+      { width: 1180, height: 820, pct: 200 },
+    ] as const;
 
-    for (const vp of [
-      { width: 320, height: 800 },
-      { width: 820, height: 1180 },
-      { width: 1180, height: 820 },
-    ] as const) {
-      await page.setViewportSize(vp);
+    for (const route of ['./#/', './#/trash'] as const) {
+      await page.goto(route);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await ensureCantSaveBanner(page);
 
-      for (const route of ['./#/', './#/trash'] as const) {
-        await page.goto(route);
-        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        // WebKit reloads on `./#/...` navigation, resetting in-memory statusStore.
-        await ensureUpdateBanner(page);
+      for (const c of cases) {
+        const tag = `${route} ${String(c.width)}x${String(c.height)} @ ${String(c.pct)}%`;
+        await page.setViewportSize({ width: c.width, height: c.height });
+        await setRootTextPercent(page, c.pct);
+        await settleAnimations(page);
 
         const hostBox = await host.boundingBox();
-        expect(hostBox).not.toBeNull();
-        const bannerTop = hostBox?.y ?? 0;
+        expect(hostBox, `missing banner host on ${tag}`).not.toBeNull();
+        const bannerRect = {
+          left: hostBox?.x ?? 0,
+          top: hostBox?.y ?? 0,
+          right: (hostBox?.x ?? 0) + (hostBox?.width ?? 0),
+          bottom: (hostBox?.y ?? 0) + (hostBox?.height ?? 0),
+        };
 
         // Scroll to maximum and check the last list item clears the banner
         await page.evaluate(() => {
@@ -741,16 +788,15 @@ test.describe('D4b Library shell and flush sidebar', () => {
             bannerTop: bTop,
             hitStatusHost: topEl?.closest('[data-testid="nen-status-host"]') !== null,
           };
-        }, bannerTop);
+        }, bannerRect.top);
 
-        expect(lastRowCheck).not.toBeNull();
-        expect(
-          lastRowCheck?.bottom ?? Infinity,
-          `last row covered on ${route} at ${String(vp.width)}`,
-        ).toBeLessThanOrEqual(bannerTop + 1);
-        expect(lastRowCheck?.hitStatusHost).toBe(false);
+        expect(lastRowCheck, `no list items on ${tag}`).not.toBeNull();
+        expect(lastRowCheck?.bottom ?? Infinity, `last row covered on ${tag}`).toBeLessThanOrEqual(
+          bannerRect.top + 1,
+        );
+        expect(lastRowCheck?.hitStatusHost, `last row hit status host on ${tag}`).toBe(false);
 
-        // Tab through controls from top of main and confirm no focused control hides under the banner
+        // Tab through every control in #main-content until focus leaves #main-content
         await page.evaluate(() => {
           const g = globalThis as unknown as GlobalDomLike;
           g.scrollTo(0, 0);
@@ -758,48 +804,71 @@ test.describe('D4b Library shell and flush sidebar', () => {
             (DomElementLike & { focus: () => void }) | null;
           main?.focus();
         });
-        for (let step = 0; step < 16; step++) {
+
+        let steps = 0;
+        while (steps < 200) {
+          steps++;
           await page.keyboard.press('Tab');
-          // Wait for WebKit's async focus-scroll to settle before reading the focused rect.
-          await expect
-            .poll(
-              async () =>
-                page.evaluate((bTop) => {
-                  const g = globalThis as unknown as GlobalDomLike;
-                  const active = g.document.activeElement;
-                  if (!active?.closest('#main-content')) return { ok: true };
-                  const r = active.getBoundingClientRect();
-                  const topEl = g.document.elementFromPoint(
-                    r.left + r.width / 2,
-                    r.top + r.height / 2,
-                  );
-                  const hitStatusHost = topEl?.closest('[data-testid="nen-status-host"]') !== null;
-                  return {
-                    ok: r.bottom <= bTop + 1 && !hitStatusHost,
-                    bottom: r.bottom,
-                    bannerTop: bTop,
-                    hitStatusHost,
-                  };
-                }, bannerTop),
-              {
-                timeout: 2000,
-                message: `focused control under banner on ${route} at ${String(vp.width)}`,
-              },
-            )
-            .toMatchObject({ ok: true });
+          const snap = await page.evaluate((b) => {
+            const g = globalThis as unknown as GlobalDomLike;
+            const active = g.document.activeElement;
+            if (!active?.closest('#main-content')) return { inMain: false, intersects: false };
+            const r = active.getBoundingClientRect();
+            const intersects =
+              r.bottom > b.top + 1 &&
+              r.top < b.bottom - 1 &&
+              r.right > b.left + 1 &&
+              r.left < b.right - 1;
+            return { inMain: true, intersects, bottom: r.bottom, top: r.top };
+          }, bannerRect);
+
+          if (!snap.inMain) break;
+          if (snap.intersects) {
+            // Wait for WebKit's async focus-scroll to settle before failing
+            await expect
+              .poll(
+                async () =>
+                  page.evaluate((b) => {
+                    const g = globalThis as unknown as GlobalDomLike;
+                    const active = g.document.activeElement;
+                    if (!active?.closest('#main-content')) return { ok: true };
+                    const r = active.getBoundingClientRect();
+                    const intersects =
+                      r.bottom > b.top + 1 &&
+                      r.top < b.bottom - 1 &&
+                      r.right > b.left + 1 &&
+                      r.left < b.right - 1;
+                    return {
+                      ok: !intersects,
+                      bottom: r.bottom,
+                      top: r.top,
+                      bannerTop: b.top,
+                    };
+                  }, bannerRect),
+                {
+                  timeout: 800,
+                  message: `focused control intersects banner on ${tag} (step ${String(steps)})`,
+                },
+              )
+              .toMatchObject({ ok: true });
+          }
         }
+        expect(steps, `Tab never left #main-content on ${tag}`).toBeLessThan(200);
       }
     }
 
-    // Settings sheet over Library (Issue 8): .detailBody reserves the band at 820x1180 and 1180x820
-    for (const vp of [
-      { width: 820, height: 1180 },
-      { width: 1180, height: 820 },
+    // Settings sheet over Library (Issue 8): .detailBody reserves the band at 100% and 150%
+    for (const sc of [
+      { width: 820, height: 1180, pct: 100 },
+      { width: 820, height: 1180, pct: 150 },
+      { width: 1180, height: 820, pct: 100 },
     ] as const) {
-      await page.setViewportSize(vp);
+      await page.setViewportSize({ width: sc.width, height: sc.height });
       await page.goto('./#/settings/sync');
       await expect(page.getByTestId('settings-local-storage')).toBeVisible();
-      await ensureUpdateBanner(page);
+      await ensureCantSaveBanner(page);
+      await setRootTextPercent(page, sc.pct);
+      await settleAnimations(page);
 
       const hostBox = await host.boundingBox();
       const bannerTop = hostBox?.y ?? 0;
@@ -833,11 +902,12 @@ test.describe('D4b Library shell and flush sidebar', () => {
       for (const c of settingsCheck?.checked ?? []) {
         expect(
           c.bottom,
-          `Settings "${c.label}" covered at ${String(vp.width)}`,
+          `Settings "${c.label}" covered at ${String(sc.width)} @ ${String(sc.pct)}%`,
         ).toBeLessThanOrEqual(bannerTop + 1);
         expect(c.hitStatusHost).toBe(false);
       }
     }
+    await setRootTextPercent(page, 100);
   });
 
   test('[APP-1] Trash-restore toast stacks above the docked banner at 320, 820 and 1180 pt', async ({
@@ -845,21 +915,16 @@ test.describe('D4b Library shell and flush sidebar', () => {
   }) => {
     await page.goto('./#/');
     await waitForAppReady(page);
-
-    await page.evaluate(() => {
-      const g = globalThis as unknown as GlobalDomLike;
-      g.__nen?.pwa?.needRefresh();
-    });
     const host = page.getByTestId('nen-status-host');
-    await expect(host.getByText('Update ready')).toBeVisible();
 
-    for (const vp of [
-      { width: 320, height: 800 },
-      { width: 820, height: 1180 },
-      { width: 1180, height: 820 },
+    for (const tc of [
+      { width: 320, height: 800, pct: 100, cantSave: false },
+      { width: 820, height: 1180, pct: 100, cantSave: false },
+      { width: 820, height: 1180, pct: 150, cantSave: true },
+      { width: 1180, height: 820, pct: 100, cantSave: false },
     ] as const) {
-      await page.setViewportSize(vp);
-      const label = `Restore Target ${String(vp.width)}`;
+      await page.setViewportSize({ width: tc.width, height: tc.height });
+      const label = `Restore Target ${String(tc.width)}-${String(tc.pct)}`;
       await page.evaluate(async (title) => {
         const g = globalThis as unknown as GlobalDomLike;
         const services = g.__nen?.services?.services;
@@ -878,7 +943,12 @@ test.describe('D4b Library shell and flush sidebar', () => {
 
       await page.goto('./#/trash');
       await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
-      await ensureUpdateBanner(page);
+      if (tc.cantSave) {
+        await ensureCantSaveBanner(page);
+      } else {
+        await ensureUpdateBanner(page);
+      }
+      await setRootTextPercent(page, tc.pct);
       await page.getByRole('button', { name: `Restore ${label}`, exact: true }).click();
 
       const toast = page.getByTestId('nen-toast-pill');
@@ -889,9 +959,10 @@ test.describe('D4b Library shell and flush sidebar', () => {
       expect(hostBox).not.toBeNull();
       expect(
         (toastBox?.y ?? 0) + (toastBox?.height ?? 0),
-        `toast overlaps banner at ${String(vp.width)}`,
+        `toast overlaps banner at ${String(tc.width)} @ ${String(tc.pct)}%`,
       ).toBeLessThanOrEqual((hostBox?.y ?? 0) + 1);
     }
+    await setRootTextPercent(page, 100);
   });
 
   test('[APP-1] install hint shadow uses --shadow-lg and pressed menu shortcut uses --text-secondary', async ({
