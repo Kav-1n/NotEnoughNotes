@@ -12,7 +12,7 @@
 
 - **Trigger:** `mic` button (`44×44 pt`) in the Editor Right Utility Pill (`expanded`/`wide`/`regular`) or Overflow menu (`medium`/`compact`).
 - **Palm-Safe Non-Writing Placement (`R12`):**
-  - When Toolbar is docked **Top** (default), **Left**, or **Right**: Audio Pill / Playback Bar / Recordings Pill sits in the **non-writing bottom corner** above the page pill (`bottom: 76 pt`, or `88 pt` below `744 pt`, `left: 20 pt` for right-handed default; `right: 20 pt` for left-handed `P1`, lifting above any active B8 banner with an `8 pt` gap and always clearing `20 pt` side bands).
+  - When Toolbar is docked **Top** (default), **Left**, or **Right**: Audio Pill / Playback Bar sits in the **non-writing bottom corner** above the page pill (`bottom: 76 pt`, or `88 pt` below `744 pt`, `left: 20 pt` for right-handed default; `right: 20 pt` for left-handed `P1`, lifting above any active B8 banner with an `8 pt` gap and always clearing `20 pt` side bands). Recordings are opened via the **More menu → Recordings** row (`audio.openPlayer`, `editor.more` Tools group) or the bottom-corner Recordings pill when the notebook has ≥ 1 live recording (never a standalone top-bar pill).
   - When Toolbar is docked **Bottom**: Audio Pill floats cleanly at **`top: 20 pt`**, centered between Left Document Pill and Right Utility Pill (or at `top: 84 pt` on narrow screens).
   - **Palm Guard:** Audio controls carry `.nen-palm-guarded` (`data-pen-active="true"` ignores touches while a pen contact is active and during post-pen touch lockout) and require a deliberate tap so resting palms never pause or stop a lecture recording.
 - **Interrupted Recording Recovery (`AUD-1`, `R2f`, `R2h`):** Local 1-second chunk flushing runs silently (`recChunks` store, ADR-0003 §5); Screen Wake Lock stays active while recording.
@@ -52,7 +52,7 @@ Opened by tapping the floating **Recordings pill** (in the non-writing bottom co
 
 ### 3.1 In-Canvas Synced Ink Replay & Tap-to-Seek
 - **Progressive Highlighting (`AUD-2`):** While playing back:
-  - Strokes recorded **after** the current playhead render softly dimmed (`opacity: 0.28`) so the page unfolds live as it was written.
+  - Strokes recorded **after** the current playhead render softly dimmed (`opacity: 0.25`, `ADR-0005 §8`) so the page unfolds live as it was written.
   - The stroke written **at the active second** glows with a calm lavender under-halo (`var(--accent-wash)` at low opacity).
   - Strokes written **before** the playhead stay crisp at `opacity: 1`.
 - **Tap-to-Seek (2 s Lead-In):** Finger-tapping any recorded stroke while playback is open seeks immediately to `max(0, tStart - 2000 ms)` so the user hears the context just before writing that word. A quiet caption above the playback bar reads *"Tap any handwritten stroke to jump to that moment"* on first play (dismissible).
